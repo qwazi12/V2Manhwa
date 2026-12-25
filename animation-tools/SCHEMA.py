@@ -1,0 +1,11 @@
+"""Structured record for one manhwa panel. All boxes are x0,y0,x1,y1 as 0-100 percent of the FULL panel."""
+def o(**p): return dict(type='object',properties=p,required=list(p),additionalProperties=False)
+def a(i): return dict(type='array',items=i)
+s={'type':'string'}; box=dict(type='array',items={'type':'number'},minItems=4,maxItems=4)
+def e(*v): return dict(type='string',enum=list(v))
+conf=e('certain','likely','unsure')
+CHAR=o(who=s,how_identified=s,confidence=conf,box=box,facing=s,pose=s,left_hand=s,right_hand=s,feet_and_ground=s,expression=s,eyes=s,mouth=s,hair=s,clothing=s,accessories_and_weapons=s,wounds_and_blood=s,dirt_sweat_tears=s,light_on_them=s,touching=s,action_now=s)
+ITEM=o(kind=e('building','ground','nature','sky_weather','prop','weapon','blood','injury','debris','smoke_dust','fire','energy_magic','light_source','speed_lines','crowd','clothing_detail','damage','animal','other'),name=s,box=box,description=s,colours=s,state_or_motion=s,confidence=conf)
+TEXT=o(kind=e('speech','thought','narration','sound_effect','sign','watermark'),text=s,meaning_in_english=s,speaker=s,box=box)
+PANEL=o(panel=s,summary=s,setting=s,time_and_weather=s,camera=s,lighting=s,main_colours=s,forces_and_direction=s,characters=a(CHAR),elements=a(ITEM),text=a(TEXT),partly_hidden_or_cropped=a(s),what_must_move=a(s),change_since_previous_panel=s,found_on_second_look=a(s),unsure_about=a(s))
+SCHEMA=o(panels=a(PANEL))

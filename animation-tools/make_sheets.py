@@ -1,0 +1,22 @@
+"""Usage: make_sheets.py CROPS_DIR OUT_DIR   Draws every record onto its panel and writes one searchable page (index.html), a full CSV list and a report of gaps."""
+import sys,json,csv,html,cv2,re
+from pathlib import Path
+crops,out=Path(sys.argv[1]),Path(sys.argv[2]); (out/'labelled').mkdir(exist_ok=True)
+COL=dict(person=(80,220,255),blood=(60,60,255),injury=(60,60,255),building=(255,190,90),ground=(170,200,140),nature=(110,210,110),sky_weather=(255,220,170),weapon=(255,120,230),debris=(150,170,200),energy_magic=(255,90,190),fire=(40,140,255),light_source=(130,255,255),damage=(90,120,255))
+recs=sorted((out/'records').glob('*.json')); rows=[]; cards=[]; esc=lambda v:html.escape(str(v))
+for f in recs:
+    p=json.loads(f.read_text()); k=p['panel']; m=cv2.imread(str(crops/f'page{k[:3]}_panel_{k[4:]}.png')); h,w=m.shape[:2]; s=min(1,1400/h); m=cv2.resize(m,None,fx=s,fy=s,interpolation=3); H,W=m.shape[:2]
+    things=[('person',c['who'],c['box'],c['confidence'],'; '.join(f"{a.replace('_',' ')}: {c[a]}" for a in c if a not in('who','box','confidence') and c[a].strip().lower() not in('','none','not visible','n/a'))) for c in p['characters']]+[(e['kind'],e['name'],e['box'],e['confidence'],f"{e['description']} | {e['colours']} | {e['state_or_motion']}") for e in p['elements']]
+    for n,(kind,name,b,conf,d) in enumerate(things,1):
+        c=COL.get(kind,(225,225,225)); x0,y0,x1,y1=[int(v*q/100) for v,q in zip(b,(W,H,W,H))]; cv2.rectangle(m,(x0+1,y0+1),(x1-2,y1-2),(0,0,0),4); cv2.rectangle(m,(x0+1,y0+1),(x1-2,y1-2),c,2)
+        ax=min(max(0,x0),W-26); ay=min(max(0,y0),H-18); cv2.rectangle(m,(ax,ay),(ax+25,ay+17),(0,0,0),-1); cv2.putText(m,str(n),(ax+2,ay+14),0,.48,c,1,cv2.LINE_AA)
+        rows.append([k,n,kind,name,conf,d,*b])
+    for t in p['text']: rows.append([k,'','text/'+t['kind'],t['text'],'',f"{t['meaning_in_english']} | speaker: {t['speaker']}",*t['box']])
+    cv2.imwrite(str(out/'labelled'/f'{k}.jpg'),m,[1,88])
+    facts=''.join(f'<p><b>{a.replace("_"," ")}</b> {esc(p[a])}</p>' for a in('summary','setting','time_and_weather','camera','lighting','main_colours','forces_and_direction','change_since_previous_panel'))
+    lst=''.join(f'<li class="{kind}"><b>{esc(name)}</b> <i>{kind.replace("_"," ")}{"" if conf=="certain" else ", "+conf}</i><br>{esc(d)}</li>' for kind,name,b,conf,d in things)
+    ex=''.join(f'<p><b>{a.replace("_"," ")}</b> {esc("; ".join(p[a]) or "none")}</p>' for a in('what_must_move','partly_hidden_or_cropped','found_on_second_look','unsure_about')); tx=''.join(f'<p><b>{t["kind"].replace("_"," ")}</b> {esc(t["text"])} ({esc(t["meaning_in_english"])}) {esc(t["speaker"])}</p>' for t in p['text'])
+    cards.append(f'<section><img loading="lazy" src="labelled/{k}.jpg" alt="Panel {k}"><div><h2>{k.replace("_"," / ")}</h2>{facts}<ol>{lst}</ol>{tx}{ex}</div></section>')
+with open(out/'every-detail.csv','w',newline='',encoding='utf-8-sig') as fh: c=csv.writer(fh); c.writerow('panel number kind name confidence details x0% y0% x1% y1%'.split()); c.writerows(rows)
+(out/'index.html').write_text('''<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Chapter panel details</title><style>body{background:#15171c;color:#e8e8e8;font:15px/1.45 system-ui;margin:0}header{position:sticky;top:0;background:#15171c;padding:12px 20px;border-bottom:1px solid #333}input{width:min(480px,90%);padding:9px;font-size:16px;background:#22252c;color:#fff;border:1px solid #555;border-radius:6px}section{display:grid;grid-template-columns:minmax(260px,460px) 1fr;gap:22px;padding:20px;border-bottom:1px solid #333}img{width:100%}i{color:#9aa}.blood b,.injury b{color:#ff7272}.person b{color:#ffdc50}.building b{color:#6fc0ff}li{margin:7px 0}@media(max-width:760px){section{grid-template-columns:1fr}}</style><header><input id=q aria-label="Search" placeholder="Search: blood, roof, lantern..."> <span id=n></span></header>'''+''.join(cards)+'''<script>const s=[...document.querySelectorAll('section')],q=document.getElementById('q'),n=document.getElementById('n');function f(){const v=q.value.toLowerCase();let c=0;s.forEach(x=>{const y=x.textContent.toLowerCase().includes(v);x.style.display=y?'':'none';c+=y});n.textContent=c+' panels'}q.oninput=f;f()</script>''',encoding='utf-8')
+have={f.stem for f in recs}; allp=[re.sub(r'page(\d+)_panel_(\d+)',r'\1_\2',f.stem) for f in sorted(crops.glob('page*_panel_*.png'))]; print(len(recs),'panels,',len(rows),'details; no record yet:',len([k for k in allp if k not in have]))

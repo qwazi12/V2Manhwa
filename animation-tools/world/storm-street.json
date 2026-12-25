@@ -1,0 +1,725 @@
+{
+ "laws": {
+  "world": "Storm street",
+  "gravity": 9.81,
+  "exceptions": []
+ },
+ "weather": {
+  "rain": 1,
+  "wet_at_start": 0.6
+ },
+ "places": [
+  {
+   "id": "shop",
+   "kind": "building",
+   "foot": [
+    -4,
+    6,
+    6,
+    12
+   ],
+   "h": 5,
+   "material": "stone",
+   "source": "our own test world",
+   "roof": true
+  },
+  {
+   "id": "shop door",
+   "kind": "door",
+   "in": "shop",
+   "foot": [
+    1,
+    5.9,
+    2.1,
+    6.6
+   ],
+   "h": 2.2,
+   "material": "wood",
+   "source": "our own test world"
+  },
+  {
+   "id": "flats",
+   "kind": "building",
+   "foot": [
+    7.5,
+    6,
+    18,
+    13
+   ],
+   "h": 9,
+   "material": "stone",
+   "source": "our own test world",
+   "roof": true
+  },
+  {
+   "id": "kerb",
+   "kind": "platform",
+   "foot": [
+    -20,
+    3.2,
+    20,
+    6
+   ],
+   "h": 0.15,
+   "material": "stone",
+   "source": "our own test world"
+  },
+  {
+   "id": "tree",
+   "kind": "tree",
+   "foot": [
+    -7.2,
+    4.3,
+    -6.9,
+    4.6
+   ],
+   "h": 3.2,
+   "base": 0.15,
+   "material": "plant",
+   "source": "our own test world"
+  }
+ ],
+ "entities": [
+  {
+   "id": "runner",
+   "kind": "character",
+   "size": [
+    0.5,
+    1.76,
+    0.4
+   ],
+   "mass": 72,
+   "material": "flesh",
+   "source": "our own test world",
+   "hair": 0.45,
+   "tone": 95,
+   "path": [
+    [
+     0,
+     -11,
+     2.2
+    ],
+    [
+     2.8,
+     1.5,
+     2.2,
+     "runs home through the rain"
+    ],
+    [
+     3.5,
+     3.2,
+     2.0,
+     "keeps going, then hears the sign tear"
+    ],
+    [
+     4.2,
+     3.4,
+     1.4,
+     "jumps back from the falling sign"
+    ],
+    [
+     5.4,
+     3.4,
+     1.4
+    ],
+    [
+     7.6,
+     1.5,
+     5.2,
+     "goes round the sign to the door"
+    ],
+    [
+     8.4,
+     1.5,
+     6.9,
+     "goes inside"
+    ]
+   ]
+  },
+  {
+   "id": "neighbour",
+   "kind": "crowd",
+   "size": [
+    0.5,
+    1.68,
+    0.4
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "our own test world",
+   "yaw": 180,
+   "tone": 150,
+   "pos": [
+    -2.5,
+    0.99,
+    5.2
+   ],
+   "loose": false,
+   "path": [
+    [
+     0,
+     -2.5,
+     5.2
+    ],
+    [
+     3.95,
+     -2.5,
+     5.2
+    ],
+    [
+     4.5,
+     -3.4,
+     5.4,
+     "steps back from the crash"
+    ]
+   ]
+  },
+  {
+   "id": "car",
+   "kind": "vehicle",
+   "size": [
+    4.3,
+    1.45,
+    1.8
+   ],
+   "mass": 1300,
+   "material": "metal",
+   "source": "our own test world",
+   "wheels": true,
+   "path": [
+    [
+     0,
+     18,
+     -2.5
+    ],
+    [
+     6,
+     -20,
+     -2.5,
+     "drives past"
+    ]
+   ]
+  },
+  {
+   "id": "shop sign",
+   "kind": "object",
+   "size": [
+    1.6,
+    0.5,
+    0.06
+   ],
+   "mass": 14,
+   "material": "metal",
+   "source": "our own test world",
+   "pos": [
+    3.6,
+    3.3,
+    5.9
+   ],
+   "held_by": "shop",
+   "state": {
+    "fixed": "yes"
+   }
+  },
+  {
+   "id": "crate",
+   "kind": "object",
+   "size": [
+    0.5,
+    0.4,
+    0.4
+   ],
+   "mass": 6,
+   "material": "wood",
+   "source": "our own test world",
+   "pos": [
+    5.2,
+    0.35,
+    4.6
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 0",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -6.5,
+    0.02,
+    1.0
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 1",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -6.19,
+    0.18,
+    4.0
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 2",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -5.88,
+    0.02,
+    1.2
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 3",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -5.57,
+    0.18,
+    4.0
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 4",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -5.26,
+    0.02,
+    1.4
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 5",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -4.95,
+    0.18,
+    4.0
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 6",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -4.640000000000001,
+    0.02,
+    1.6
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 7",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -4.33,
+    0.18,
+    4.0
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 8",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -4.02,
+    0.02,
+    1.8
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 9",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -3.71,
+    0.18,
+    4.0
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 10",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -3.4,
+    0.02,
+    2.0
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 11",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -3.09,
+    0.18,
+    4.0
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 12",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -2.7800000000000002,
+    0.02,
+    2.2
+   ],
+   "loose": true
+  },
+  {
+   "id": "leaf 13",
+   "kind": "debris",
+   "size": [
+    0.06,
+    0.02,
+    0.05
+   ],
+   "mass": 0.002,
+   "material": "leaf",
+   "source": "our own test world",
+   "pos": [
+    -2.4699999999999998,
+    0.18,
+    4.0
+   ],
+   "loose": true
+  }
+ ],
+ "forces": [
+  {
+   "id": "storm wind",
+   "kind": "wind",
+   "dir": [
+    1,
+    0,
+    0.12
+   ],
+   "strength": [
+    [
+     0,
+     6
+    ],
+    [
+     2.6,
+     7
+    ],
+    [
+     3.0,
+     16
+    ],
+    [
+     3.8,
+     16
+    ],
+    [
+     4.6,
+     8
+    ],
+    [
+     9,
+     7
+    ]
+   ],
+   "gust": 0.25,
+   "cause": "the storm front crossing the street"
+  }
+ ],
+ "lights": [
+  {
+   "id": "street lamp",
+   "kind": "point",
+   "pos": [
+    -1,
+    5.5,
+    1.5
+   ],
+   "strength": 1,
+   "reach": 9,
+   "colour": [
+    255,
+    214,
+    150
+   ],
+   "source": "our own test world"
+  },
+  {
+   "id": "shop window",
+   "kind": "point",
+   "pos": [
+    0,
+    1.6,
+    5.7
+   ],
+   "strength": 0.35,
+   "reach": 3,
+   "colour": [
+    255,
+    240,
+    210
+   ],
+   "casts": false,
+   "source": "our own test world"
+  }
+ ],
+ "events": [
+  {
+   "t": 3.1,
+   "cause": "the strongest gust tears the sign loose",
+   "effects": [
+    {
+     "id": "shop sign",
+     "set": {
+      "fixed": "no"
+     },
+     "impulse": [
+      0.6,
+      0,
+      -2.2
+     ],
+     "spin": 140
+    }
+   ]
+  },
+  {
+   "t": 3.95,
+   "cause": "the sign crashes onto the kerb",
+   "loud": 7,
+   "at": [
+    3.9,
+    0.2,
+    4.2
+   ],
+   "effects": [
+    {
+     "id": "shop sign",
+     "set": {
+      "condition": "bent"
+     }
+    },
+    {
+     "id": "runner",
+     "set": {
+      "mood": "startled"
+     }
+    },
+    {
+     "id": "neighbour",
+     "set": {
+      "mood": "startled"
+     }
+    }
+   ]
+  }
+ ],
+ "shots": [
+  {
+   "id": "1 wide",
+   "t0": 0,
+   "t1": 3.0,
+   "eye": [
+    -3,
+    1.6,
+    -8
+   ],
+   "look": [
+    -2,
+    1.4,
+    3
+   ],
+   "eye2": [
+    0,
+    1.6,
+    -8
+   ],
+   "look2": [
+    1,
+    1.4,
+    3
+   ],
+   "fov": 62,
+   "what": "Running through the rain",
+   "axis": [
+    "runner",
+    "neighbour"
+   ],
+   "shows": [
+    {
+     "id": "neighbour",
+     "t": 1.5,
+     "streams": "right"
+    },
+    {
+     "id": "shop sign",
+     "t": 2.7,
+     "state": {
+      "fixed": "yes"
+     }
+    }
+   ]
+  },
+  {
+   "id": "2 sign falls",
+   "t0": 3.0,
+   "t1": 5.2,
+   "eye": [
+    2.2,
+    1.3,
+    -3.2
+   ],
+   "look": [
+    3.2,
+    1.6,
+    5
+   ],
+   "fov": 60,
+   "what": "The gust tears the sign down",
+   "axis": [
+    "runner",
+    "neighbour"
+   ],
+   "shows": [
+    {
+     "id": "shop sign",
+     "t": 4.8,
+     "state": {
+      "condition": "bent"
+     }
+    }
+   ]
+  },
+  {
+   "id": "3 home",
+   "t0": 5.2,
+   "t1": 8.6,
+   "eye": [
+    -1.5,
+    1.7,
+    -3.5
+   ],
+   "look": [
+    2,
+    1.1,
+    5
+   ],
+   "fov": 58,
+   "what": "The sign still lies there",
+   "shows": [
+    {
+     "id": "shop sign",
+     "t": 7,
+     "state": {
+      "condition": "bent",
+      "fixed": "no"
+     }
+    }
+   ]
+  }
+ ]
+}

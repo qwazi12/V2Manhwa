@@ -1,0 +1,17 @@
+"""A second, unrelated world: a modern street in a storm. Proves the engine is not built around one chapter."""
+import json; from pathlib import Path
+own='our own test world'; wind=[[0,6],[2.6,7],[3.0,16],[3.8,16],[4.6,8],[9,7]]
+d=dict(laws=dict(world='Storm street',gravity=9.81,exceptions=[]),weather=dict(rain=1,wet_at_start=.6),
+ places=[dict(id='shop',kind='building',foot=[-4,6,6,12],h=5,material='stone',source=own,roof=True),dict(id='shop door',kind='door',**{'in':'shop'},foot=[1,5.9,2.1,6.6],h=2.2,material='wood',source=own),dict(id='flats',kind='building',foot=[7.5,6,18,13],h=9,material='stone',source=own,roof=True),dict(id='kerb',kind='platform',foot=[-20,3.2,20,6],h=.15,material='stone',source=own),dict(id='tree',kind='tree',foot=[-7.2,4.3,-6.9,4.6],h=3.2,base=.15,material='plant',source=own)],
+ entities=[dict(id='runner',kind='character',size=[.5,1.76,.4],mass=72,material='flesh',source=own,hair=.45,tone=95,path=[[0,-11,2.2],[2.8,1.5,2.2,'runs home through the rain'],[3.5,3.2,2.0,'keeps going, then hears the sign tear'],[4.2,3.4,1.4,'jumps back from the falling sign'],[5.4,3.4,1.4],[7.6,1.5,5.2,'goes round the sign to the door'],[8.4,1.5,6.9,'goes inside']]),
+  dict(id='neighbour',kind='crowd',size=[.5,1.68,.4],mass=70,material='flesh',source=own,yaw=180,tone=150,pos=[-2.5,.99,5.2],loose=False,path=[[0,-2.5,5.2],[3.95,-2.5,5.2],[4.5,-3.4,5.4,'steps back from the crash']]),
+  dict(id='car',kind='vehicle',size=[4.3,1.45,1.8],mass=1300,material='metal',source=own,wheels=True,path=[[0,18,-2.5],[6,-20,-2.5,'drives past']]),
+  dict(id='shop sign',kind='object',size=[1.6,.5,.06],mass=14,material='metal',source=own,pos=[3.6,3.3,5.9],held_by='shop',state={'fixed':'yes'}),
+  dict(id='crate',kind='object',size=[.5,.4,.4],mass=6,material='wood',source=own,pos=[5.2,.35,4.6],loose=True)]+[dict(id=f'leaf {i}',kind='debris',size=[.06,.02,.05],mass=.002,material='leaf',source=own,pos=[-6.5+i*.31,.18 if i%2 else .02,4.0 if i%2 else 1.0+i*.1],loose=True) for i in range(14)],
+ forces=[dict(id='storm wind',kind='wind',dir=[1,0,.12],strength=wind,gust=.25,cause='the storm front crossing the street')],
+ lights=[dict(id='street lamp',kind='point',pos=[-1,5.5,1.5],strength=1,reach=9,colour=[255,214,150],source=own),dict(id='shop window',kind='point',pos=[0,1.6,5.7],strength=.35,reach=3,colour=[255,240,210],casts=False,source=own)],
+ events=[dict(t=3.1,cause='the strongest gust tears the sign loose',effects=[{'id':'shop sign','set':{'fixed':'no'},'impulse':[.6,0,-2.2],'spin':140}]),dict(t=3.95,cause='the sign crashes onto the kerb',loud=7,at=[3.9,.2,4.2],effects=[{'id':'shop sign','set':{'condition':'bent'}},{'id':'runner','set':{'mood':'startled'}},{'id':'neighbour','set':{'mood':'startled'}}])],
+ shots=[dict(id='1 wide',t0=0,t1=3.0,eye=[-3,1.6,-8],look=[-2,1.4,3],eye2=[0,1.6,-8],look2=[1,1.4,3],fov=62,what='Running through the rain',axis=['runner','neighbour'],shows=[dict(id='neighbour',t=1.5,streams='right'),dict(id='shop sign',t=2.7,state={'fixed':'yes'})]),
+  dict(id='2 sign falls',t0=3.0,t1=5.2,eye=[2.2,1.3,-3.2],look=[3.2,1.6,5],fov=60,what='The gust tears the sign down',axis=['runner','neighbour'],shows=[dict(id='shop sign',t=4.8,state={'condition':'bent'})]),
+  dict(id='3 home',t0=5.2,t1=8.6,eye=[-1.5,1.7,-3.5],look=[2,1.1,5],fov=58,what='The sign still lies there',shows=[dict(id='shop sign',t=7,state={'condition':'bent','fixed':'no'})])])
+json.dump(d,open(Path(__file__).with_name('storm-street.json'),'w'),indent=1)

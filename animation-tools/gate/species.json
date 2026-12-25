@@ -1,0 +1,6 @@
+{
+ "human":{"arms":2,"legs":2,"digits_per_hand":5,"margin":1.08,
+  "note":"Usual adult joint ranges in degrees; margin allows trained fighters 8 percent more. A species not listed here is rejected until its limbs, digits and ranges are written down with the source panel that shows them.",
+  "neck_turn":80,"neck_up":70,"neck_down":60,"spine_twist":45,"spine_bend_forward":90,"spine_bend_back":30,
+  "shoulder_raise":[0,180],"elbow_bend":[0,150],"wrist_bend":[-80,70],"hip_bend":[-25,130],"knee_bend":[0,160],"ankle_bend":[-50,25]}
+}
