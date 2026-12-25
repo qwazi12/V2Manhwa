@@ -1,0 +1,48 @@
+"""REGRESSION LIBRARY. Every mistake we have already made, kept as a test: the checker named must still catch it.
+python3 regress/run.py [bake.json]   -> exit 1 if any known mistake is no longer caught, or if the current scene repeats one.
+Cases are made by breaking a copy of the current movement plan in exactly the way we once got it wrong, plus the saved old plans."""
+import sys,json,copy,subprocess; from pathlib import Path; import numpy as np
+R=Path(__file__).parent.parent; sys.path.insert(0,str(R/'gates')); sys.path.insert(0,str(R/'grey3d'))
+from interaction_check import events; from blocking import check; from shots34 import SHOTS
+import os
+SHOT=os.environ.get('SHOT','V')
+B=json.load(open(sys.argv[1] if len(sys.argv)>1 else R/'grey3d/bake.json'))['frames']; S={s['id']:s for s in SHOTS}; (A,HAND),(H,_)=S[SHOT]['meet'][:2]; NEXT=SHOTS[[s['id'] for s in SHOTS].index(SHOT)+1]['id']
+def span(i): return [n for n,F in enumerate(B) if S[i]['t'][0]<=F['t']<S[i]['t'][1]]
+def move(F,w,d):
+    for j,p in F['J'][w].items():
+        if j not in('face','right','up','chestf','chestr','spine') and len(p)==3: F['J'][w][j]=[p[0]+d[0],p[1]+d[1],p[2]+d[2]]
+def run_past(f):  # the hero ran past the wounded man and then stood beside him
+    ns=span(SHOT); v=np.array(f[ns[8]]['J'][A]['hip'])-np.array(f[ns[7]]['J'][A]['hip'])
+    for k,n in enumerate(ns[8:]): d=np.array(f[ns[7]]['J'][A]['hip'])+v*(k+1)-np.array(f[n]['J'][A]['hip']); move(f[n],A,d)
+def no_give(f):  # contact with no weight transfer; neither body answered the touch
+    ns=span(SHOT)+span(NEXT)[:12]; r=events(f,[S[SHOT]]); t=next(x['frames'][1] for x in r if x['rule']=='INT-01')
+    for n in ns:
+        if n>t:
+            for w in(A,H):
+                for j in f[n]['J'][w]: f[n]['J'][w][j]=list(f[t]['J'][w][j])
+def let_go(f):  # hand drawn near the body it holds but not on it
+    for n in span(SHOT)[-4:]: f[n]['J'][A][HAND]=[a+b for a,b in zip(f[n]['J'][A][HAND],(.45,.25,-.5))]
+def teleport(f):  # a figure changed place between two frames
+    for n in span(SHOT)[14:]: move(f[n],H,(.5,0,0))
+def instant_stop(f):  # a runner stopped dead with no braking steps
+    ns=span(SHOT)
+    for n in ns[12:]: move(f[n],A,np.array(f[ns[12]]['J'][A]['hip'])-np.array(f[n]['J'][A]['hip']))
+def through(f):  # two bodies shared the same space at the catch
+    for n in span(SHOT)[-8:]: move(f[n],A,np.array(f[n]['J'][H]['hip'])-np.array(f[n]['J'][A]['hip'])+np.array([.05,0,0]))
+def floating(f):  # a body with nothing under it
+    for n in span(SHOT)[-8:]: move(f[n],A,(0,.35,0))
+CASES=[('REG-01 runs past the person he is helping',run_past,{'INT-05','INT-01','INT-02','BLK-03'}),('REG-02 touch with no weight transfer',no_give,{'INT-03'}),('REG-03 hand not on what it holds',let_go,{'INT-02'}),
+ ('REG-04 figure changes place in one frame',teleport,{'BLK-04','INT-05'}),('REG-05 runner stops dead',instant_stop,{'BLK-01','BLK-02'}),('REG-06 two bodies in the same space',through,{'BLK-03'}),('REG-07 body with no support',floating,{'INT-04'})]
+bad=0
+def rules(f,i=SHOT): return {r['rule'] for r in check(f,S[i],held=[H])[0]+events(f,[S[i]]) if r['verdict']=='FAIL'}
+now=rules(B)
+print('current scene, shot '+SHOT+':', 'clean' if not now else 'FAILS '+' '.join(sorted(now))); bad+=bool(now)
+for name,fn,want in CASES:
+    f=copy.deepcopy(B)
+    try: fn(f); got=rules(f)
+    except Exception as x: got=set(); print('   could not build case:',x)
+    ok=bool(got&want); bad+=not ok; print(('CAUGHT ' if ok else 'MISSED ')+name,'|',' '.join(sorted(got)) or 'nothing failed')
+for name,p,tool,want in [('REG-08 knees folded through the body sitting up (saved plan)','grey3d/bake-before-joint.json','grey3d/joint_check.py','FAIL'),('REG-09 elbow bent backwards while holding (saved plan)','grey3d/bake-before-joint.json','grey3d/joint_check.py','elbow')]:
+    if (R/p).exists():
+        o=subprocess.run([sys.executable,str(R/tool),str(R/p)],capture_output=True,text=True).stdout; ok=want in o and 'CHECK: FAIL' in o; bad+=not ok; print(('CAUGHT ' if ok else 'MISSED ')+name)
+sys.exit(1 if bad else 0)

@@ -35,3 +35,11 @@ Example: `world/world_storm_street.py`, an invented street in a storm.
 - An AI does the looking in `image_gate.py`. It can miss faults and can disagree with itself. A person has the last word.
 - Physics is simplified: boxes, bounces, drag and wind. No soft bodies, water simulation or breaking objects.
 - `gate/draw.py` and `run_chapter.py` have not been run on a real job.
+
+## Contact, blocking and regression checks
+
+- `gates/interaction_check.py`: each planned contact as a timed event (approach, touch, grip, weight transfer, support). Rules INT-01 to INT-05.
+- `gates/blocking.py`: spatial blocking on the grey rig. Braking distance against d = v²/(2a), instant stops, bodies sharing space, jumps, foot slide, balance. With a shot id it writes a five-view preview with grid, paths, facing arrows, contact markers and a speed graph. The plan module is named by the `PLAN` environment variable.
+- `regress/run.py`: past mistakes rebuilt as tests. The checker must still catch each one.
+
+Every record is `{rule, verdict, shot, frames, expected, observed}` with verdict PASS, FAIL or NEEDS REVIEW.
