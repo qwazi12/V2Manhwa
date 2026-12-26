@@ -226,13 +226,18 @@ class Figure:
         h=s.h; y=s.face(t); f,r=fr(y); lv=t*1.6+s.style.get('seed',0); L=math.radians(A['lean']+1.2*math.sin(lv*1.7)); cf,cr=fr(y+A['tw']); up=cf*math.sin(L)+UP*math.cos(L)
         for (t0,t1,k,who,joint) in s.hands:                                             # a hand that must stay on someone
             if t0<=t<=t1 and others: w=ease((t-t0)/.25)*ease((t1-t)/.2) if t1<90 else ease((t-t0)/.25); J=others[who]; A[k]=A[k]+(joint(J)-A[k])*w
+        pol={}
+        for (t0,t1,k,who,way) in getattr(s,'poles',()):                                 # an authored bend side for one arm over a stretch of time (s.poles, set by the scene): which way its elbow points, given from someone's body. For an arm laid over another's shoulders, where the usual 'back and down' would put the elbow through them. Blended in and out like a held hand; a function of the time and the scene only
+            if t0<=t<=t1 and others: pol[k]=(way(others[who]),ease((t-t0)/.25)*ease((t1-t)/.2) if t1<90 else ease((t-t0)/.25))
         hp=math.radians(A['hp']+A['lean']*.35); hf,hr=fr(y+A['tw']+A['hd']); hdir=hf*math.sin(hp)*.5+UP*math.cos(hp)*.9+up*.3; hdir/=np.linalg.norm(hdir); nose=hf*math.cos(hp)-UP*math.sin(hp); lift=0.
         for _ in range(8):      # knees and elbows stay above the ground inside the solve. Only if no bend direction clears it does the whole body rise (lift) and every limb is solved again. No joint is moved afterwards.
             hip=A['hip']+V(0,.004*h*math.sin(lv*2.1)+lift,0); neck=hip+up*TORSO*h; head=neck+hdir*.095*h; need=0.
             J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.,turn=0.,lift=lift/h,pole=0,motion=s.motion(t))
             for n,sg in(('L',-1),('R',1)):
                 a0=hip+r*sg*.05*h; tgt=A[n+'F'].copy(); tgt[1]=max(tgt[1],ANK*h) ; kn,an,ov,tk,sk,pk=ik(a0,tgt,THIGH*h,SHIN*h,f+r*sg*.18+UP*.15,floor=.035*h)
-                sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); el,ha,oa,te,se,pe=ik(sh,ht,UPPER*h,FORE*h,-cf*.7-UP*.6+cr*sg*.5,floor=.02*h,hint2=cr*sg*.8+UP*.6)      # second hint: outward and up, square to the first
+                sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); hn=-cf*.7-UP*.6+cr*sg*.5
+                if n in pol: hn=hn*(1-pol[n][1])+pol[n][0]*pol[n][1]
+                el,ha,oa,te,se,pe=ik(sh,ht,UPPER*h,FORE*h,hn,floor=.02*h,hint2=cr*sg*.8+UP*.6)      # second hint: outward and up, square to the first
                 J.update({n+'hip':a0,n+'knee':kn,n+'ankle':an,n+'sh':sh,n+'elbow':el,n+'hand':ha}); J['over']=max(J['over'],ov/h); J['overarm']=max(J.get('overarm',0),oa/h); J['neckyaw']=A['hd']; J['turn']=max(J['turn'],abs(tk),abs(te)); J['pole']=max(J['pole'],pk,pe); need=max(need,sk,se)
             if need<=1e-9: break
             lift+=2*need+1e-4*h

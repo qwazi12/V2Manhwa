@@ -13,6 +13,17 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 07:46 ET — New rule BLK-08 (no limb through another person); the carry restaged to the panel; preview and evidence
+- Found by measuring, not by any gate: in shots V and W the injured man's arm lay through the hero's chest (0.02 to 0.03 m from the middle of his trunk, 60 frames) and the hero's right arm through his (66 frames). Every gate passed, because only the two trunks were compared. The same fault was in shots E to L (the hero's arm through the woman he holds).
+- gates/blocking.py: rule BLK-08, rules version blk-5. Limits and what is not counted are in CONFIG.md.
+- grey3d/figure.py: `poles`, an authored elbow direction for one arm over a time. With none authored the bake was byte-identical (checked before any was used).
+- grey3d/scene34.py: the carry restaged to source panel 008_001 (arm behind the hero's neck, hero's other arm round his back); the hero's free arm no longer swings through him on arrival; the hero's elbow kept to his own side while he holds the woman's collar (E to J now pass the rule).
+- STILL FAILING: shot K (hero's forearm 0.027 m from the middle of her head, frame 287) and shot L (forearm 0.027 m from the middle of her trunk, frame 331). Three restagings tried and dropped (each traded this for an elbow flip or a joint past its limit). Test SHOT-03 is left failing on purpose and names them.
+- gates/blocking.py preview: overview of everyone, action-group crop, one colour per actor, three-quarter view scaled to fit, contact sheet always ends on the last frame (1920 x 720). Tests PRE-01 to PRE-03.
+- regress/evidence.py: each run of regress/run.py and regress/m2.py records the sha256 of the sources and movement data it judged.
+- Verified on the working machine: M2 53 of 54 (SHOT-03 fails, as above); M1 102 of 102; M0 97 public and 5 private; M3 91; M4 84; regression library 10 of 10 caught (new case REG-10). Sample through the runner: release BLOCKED; one gate FAIL (BLK-08, K and L); joints and movement pass.
+- Not done: the V camera still shows the two bodies overlapping at the moment of the catch (frames 642 to 647); nothing at speed has been approved by a person.
+
 ### 2026-12-26 06:56 ET — Tracks C and D: first modules merged (design-set provenance, exposure sheets, layer stacks)
 - Started at Dot's direction (06:15) as two separate workers, each on its own branch and in its own new folder, no shared file touched. I ran each suite myself on a trial merge and probed the exposure checker with sheets of my own before merging.
 - Track C, commit 60412f9, merged as f7bb651: `design/provenance.py`, rules dsn-1 (DSN-01 to DSN-07), `regress/m3_design.py` 91 of 91. A design set is the pictures of one character or prop with file hashes and source panel regions; views are measured from the pixels; a model sheet must name the views its numbers come from and its bone lengths must follow from them; approval is void when any file or the set's data changes; a made-up set never passes as the design.

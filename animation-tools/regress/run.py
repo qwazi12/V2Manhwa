@@ -8,9 +8,10 @@ R=Path(__file__).parent.parent; sys.path.insert(0,str(R/'gates')); sys.path.inse
 from interaction_check import events; from blocking import check; from shots34 import SHOTS
 import os
 SHOT=os.environ.get('SHOT','V')
-SRC=Path(sys.argv[1]) if len(sys.argv)>1 else None
+SRC=Path(sys.argv[1]) if len(sys.argv)>1 else None; FRESH=SRC is None
 if SRC is None:                      # no file named: bake the current scene from the code into a temporary folder (26 Dec: a saved bake.json older than the scene was being judged in its place)
     import tempfile; SRC=Path(tempfile.mkdtemp())/'bake.json'; subprocess.run([sys.executable,'bake.py','scene34.py',str(SRC)],cwd=R/'grey3d',capture_output=True)
+sys.path.insert(0,str(Path(__file__).resolve().parent)); import evidence; print(evidence.line(evidence.stamp(R,SRC,FRESH)))      # which code and which movement data this run judged
 B=json.load(open(SRC))['frames']; S={s['id']:s for s in SHOTS}; (A,HAND),(H,_)=S[SHOT]['meet'][:2]; NEXT=SHOTS[[s['id'] for s in SHOTS].index(SHOT)+1]['id']
 def span(i): return [n for n,F in enumerate(B) if S[i]['t'][0]<=F['t']<S[i]['t'][1]]
 def move(F,w,d):
@@ -38,7 +39,10 @@ def floating(f):                    # 24 Dec: a body with nothing under it, afte
     t=next(x['frames'][1] for x in events(f,[S[SHOT]]) if x['rule']=='INT-01')
     for n in span(SHOT):
         if n>t: move(f[n],A,(0,.35,0))
-CASES=[('REG-01 runs past the person he is helping',run_past,{'INT-05','INT-01','INT-02','BLK-03'}),('REG-02 touch with no weight transfer',no_give,{'INT-03'}),('REG-03 hand not on what it holds',let_go,{'INT-02'}),
+def arm_through(f):                 # 26 Dec: the carried man's arm lay through the hero's chest, and the gates compared only the two trunks
+    for n in span(SHOT)[-6:]:
+        J=f[n]['J']; c=(np.array(J[A]['hip'])+np.array(J[A]['neck']))/2; s=np.array(J[H]['Lsh']); J[H]['Lelbow']=list(c); J[H]['Lhand']=list(c+(c-s)/np.linalg.norm(c-s)*.28)
+CASES=[('REG-10 an arm through the body of the person beside him',arm_through,{'BLK-08'}),('REG-01 runs past the person he is helping',run_past,{'INT-05','INT-01','INT-02','BLK-03'}),('REG-02 touch with no weight transfer',no_give,{'INT-03'}),('REG-03 hand not on what it holds',let_go,{'INT-02'}),
  ('REG-04 figure changes place in one frame',teleport,{'BLK-04','INT-05'}),('REG-05 runner stops dead',instant_stop,{'BLK-01','BLK-02'}),('REG-06 two bodies in the same space',through,{'BLK-03'}),('REG-07 body with no support',floating,{'INT-04'})]
 bad=0
 def rules(f,i=SHOT): return {(r['rule'],r['observed'].replace("'",' ').replace(':',' ').split()[0]) for r in check(f,S[i],held=[H])[0]+events(f,[S[i]]) if r['verdict']=='FAIL'}

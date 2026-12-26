@@ -276,31 +276,31 @@
    "id": "RUN-02",
    "name": "neither run is releasable and the report says why (exit code 3, not 0)",
    "state": "ok",
-   "detail": "exit codes 3, 3; ch34-sample blocked by ['DRAFT', 'NEEDS REVIEW', 'NO VERDICT']; storm-street by ['DRAFT', 'NO VERDICT']"
+   "detail": "exit codes 3, 3; ch34-sample blocked by ['DRAFT', 'FAIL', 'NEEDS REVIEW', 'NO VERDICT']; storm-street by ['DRAFT', 'NO VERDICT']"
   },
   {
    "id": "RUN-03",
    "name": "the grey preview of movement that fails its gate is made, but only as a DRAFT that can never be released; so is the preview of movement still waiting for a person",
    "state": "ok",
-   "detail": "planted jump: bake blocking gate FAIL, grey RAN, registered as draft: True; the sample: bake blocking gate NEEDS REVIEW, grey registered as draft: True"
+   "detail": "planted jump: bake blocking gate FAIL, grey RAN, registered as draft: True; the sample: bake blocking gate FAIL, grey registered as draft: True"
   },
   {
    "id": "RUN-04",
    "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
    "state": "ok",
-   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1189 findings identical: True"
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1455 findings identical: True"
   },
   {
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 10.8 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 11.5 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
    "name": "a stage that is not a diagnostic and needs movement data that failed its gate does not run; nor does one that needs movement data no person has reviewed yet",
    "state": "ok",
-   "detail": "planted jump: exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [blocking]']. The sample: exit 1; draw: BLOCKED, nothing written: True; because: ['NEEDS REVIEW bake [blocking]', 'NEEDS REVIEW bake [camera]']"
+   "detail": "planted jump: exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [blocking]']. The sample: exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [blocking]', 'NEEDS REVIEW bake [camera]']"
   },
   {
    "id": "RUN-07",
@@ -348,7 +348,7 @@
    "id": "RUN-15",
    "name": "a PASS written into the manifest by hand under a tool name does not stand: the gate is run again and its own result replaces it",
    "state": "ok",
-   "detail": "on record after the forgery: PASS; after the next run: NEEDS REVIEW; the report says: NEEDS REVIEW (the record said PASS by blocking@000000000000; it did not match the check an"
+   "detail": "on record after the forgery: PASS; after the next run: FAIL; the report says: FAIL (the record said PASS by blocking@000000000000; it did not match the check and was re"
   },
   {
    "id": "RUN-16",
@@ -438,7 +438,7 @@
    "id": "GATE-02",
    "name": "all of a gate's evidence is kept on record, the passing lines too",
    "state": "ok",
-   "detail": "the movement gate returned 34 lines; 34 are on record, 32 of them passes"
+   "detail": "the movement gate returned 36 lines; 36 are on record, 32 of them passes"
   },
   {
    "id": "TXP-01",

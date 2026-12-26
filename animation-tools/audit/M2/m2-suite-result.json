@@ -1,6 +1,23 @@
 {
- "total": 48,
- "passed": 48,
+ "total": 54,
+ "passed": 53,
+ "evidence": {
+  "sources": {
+   "grey3d/scene34.py": "2ccc25b1d4958c0cda8ecd1bab91bbf974341366c298c532e83135b3352b5d10",
+   "grey3d/shots34.py": "fb732b1d86d90137ed7784e45c9cc4fbe600f98ab1d468f0b919945fccf56e79",
+   "grey3d/figure.py": "d660f79841f4be2cedb49f3969ffa67e6e117605299ceea9acbeca195452aa82",
+   "grey3d/bake.py": "57f081be86aeb8d2c750eb5ed4b646ab6886178ba27e83170cfb3e7028a36781",
+   "grey3d/cam.py": "c7c69512726839acb34613233464f7b90689ba407c70d01e0c1d3701761c62a6",
+   "grey3d/run_table.json": "7b4f0656f8e88e74732eb3dec08267439c77c0a4f2ae2da29de82fedd9abf0f8",
+   "gates/movement.py": "06c68bbce4c4a67f3a182a08d18e63aafcee1909472843b42d4a9f4ce0e38f9a",
+   "gates/blocking.py": "d8d836c54c1e27de6ebf1e25330401221d75c4bb649ad2e3d864cf9506b5bb31",
+   "gates/continuity.py": "26ed609bf0fdfa21f53b740d3fe99af7dc63224c608842ef622cc12536be5909",
+   "gates/interaction_check.py": "74b4b603a511e299013615da96046921565295f87a029eb1509dd57061c8aeef"
+  },
+  "sources_sha256": "cdf59d366b35d0f5bad5d58a8aeb9fb9c921767df7e865d1c7ea84bc715b9bba",
+  "data_sha256": null,
+  "data": "made in process from these sources"
+ },
  "tests": [
   {
    "id": "IK-01",
@@ -172,15 +189,21 @@
   },
   {
    "id": "SHOT-01",
-   "name": "the sample scene through the blocking gate: no shot fails; with straight-line paths and feet that ride the body (the two old faults put back) shots fail again",
+   "name": "the sample scene through the blocking gate: no shot fails a rule of paths, stops, jumps, feet, balance or shared space; with straight-line paths and feet that ride the body (the two old faults put back) shots fail again. Limbs through bodies (BLK-08) are judged apart, in SHOT-03",
    "state": "ok",
    "detail": "fails now: none; negative control: {'D': ['BLK-02', 'BLK-05'], 'M': ['BLK-01', 'BLK-02'], 'N': ['BLK-05'], 'V': ['BLK-02', 'BLK-05']}"
+  },
+  {
+   "id": "SHOT-03",
+   "name": "the sample scene through the blocking gate: in no shot does an arm or a leg pass through another person (BLK-08). This test is expected to FAIL until the shots it names are restaged; it is not to be relaxed",
+   "state": "FAIL",
+   "detail": "shots that fail now: ['K', 'L']"
   },
   {
    "id": "SHOT-02",
    "name": "reported, not judged: what the blocking gate leaves for a person to look at in grey at speed",
    "state": "ok",
-   "detail": "L: BLK-02 x6, BLK-04 x4; V: BLK-05 x1"
+   "detail": "E: BLK-08 x1; F: BLK-08 x1; G: BLK-08 x1; H: BLK-08 x1; J: BLK-08 x1; K: BLK-08 x1; L: BLK-02 x6, BLK-04 x4; V: BLK-05 x1, BLK-08 x1; W: BLK-08 x1"
   },
   {
    "id": "CHK-07",
@@ -192,7 +215,7 @@
    "id": "SEQ-01",
    "name": "the sample scene, every frame, every figure: no knee or elbow changes the side it bends to in one frame, none snaps, and the rig never had to choose a bend side itself; with one knee put on the other side of its leg from one frame on (the fault put back) the gate fails",
    "state": "ok",
-   "detail": "sample: {'MOV-10': ['NEEDS REVIEW'], 'MOV-11': ['PASS'], 'MOV-12': ['PASS']}; left for a person: [('E', 'MOV-10')]; negative control: ['FAIL', 'NEEDS REVIEW']"
+   "detail": "sample: {'MOV-10': ['NEEDS REVIEW'], 'MOV-11': ['PASS'], 'MOV-12': ['PASS']}; left for a person: [('K', 'MOV-10'), ('M', 'MOV-10'), ('V', 'MOV-10')]; negative control: ['FAIL', 'NEEDS REVIEW']"
   },
   {
    "id": "SEQ-02",
@@ -288,7 +311,37 @@
    "id": "SEQ-07",
    "name": "shot V, the catch: the falling man drops before he is held, the hero sinks under the weight after it arrives and on a wider base than he stands on, then both rise together; their torsos never share space. Negative control: with the old keys the falling man never drops, he is lifted as he arrives",
    "state": "ok",
-   "detail": "he drops 0.06 of his height; the hero sinks 0.07 of his, 3 frame(s) after, feet 1.7 times as wide as when he stands; then they rise 0.08 and 0.14; closest the torsos come: 0.21 m; old keys: he drops 0.00"
+   "detail": "he drops 0.06 of his height; the hero sinks 0.07 of his, 3 frame(s) after, feet 1.7 times as wide as when he stands; then they rise 0.08 and 0.13; closest the torsos come: 0.21 m; old keys: he drops 0.00"
+  },
+  {
+   "id": "BLK-08a",
+   "name": "a made-up pair: an arm straight through the other trunk fails; the same arm bent round behind it passes; one passing 0.08 m from its middle is left for a person; a hand laid on the chest passes (the hand end of a forearm is not counted); an arm through the head fails",
+   "state": "ok",
+   "detail": "through: [('FAIL', 'trunk'), ('PASS', 'head')]; round behind: [('PASS', 'head'), ('PASS', 'trunk')]; 0.08 m: [('NEEDS REVIEW', 'trunk'), ('PASS', 'head')]; hand on chest: [('PASS', 'head'), ('PASS', 'trunk')]; through the head: [('FAIL', 'head'), ('PASS', 'trunk')]"
+  },
+  {
+   "id": "SEQ-08",
+   "name": "shots V and W, the carry (source panel 008_001): the injured man's arm lies behind the hero's neck, not through him. Through the catch and the carry no limb of either comes nearer than 0.06 m to the middle of the other's trunk or 0.07 m to the middle of his head; from 38.0 s his elbow is behind the hero's shoulders, his hand in front of the hero's far shoulder, and the hero's other hand is behind his back. Negative control: the arm laid straight across from his shoulder to the hero's far side, as it was (it measured 0.02 to 0.03 m from the middle of the hero's trunk), comes within 0.06 m and fails",
+   "state": "ok",
+   "detail": "his limbs to the hero: trunk 0.081 m (frame 653, Lelbow to Lhand), head 0.202 m; the hero's to him: trunk 0.101 m (frame 643, Relbow to Rhand), head 0.119 m; his elbow is at least 0.12 m behind the hero's shoulders; his hand 0.12 m or more in front and 0.19 m or more to the hero's left; the hero's right hand at least 0.11 m behind his back; the old arm: 0.024 m"
+  },
+  {
+   "id": "PRE-01",
+   "name": "grey preview: every actor present in a shot is in its overview and camera view, the action crop is a subset that holds every actor the plan names, and at least one shot leaves a far-off actor out of the crop (so the crop is doing something)",
+   "state": "ok",
+   "detail": "22 shots; present but not drawn: 0; plan-named actors outside the crop: none; actors kept out of a crop: 94, e.g. ('A', 'ancestor')"
+  },
+  {
+   "id": "PRE-02",
+   "name": "grey preview: the contact sheet of a shot of any length holds its first and its LAST frame, at most twelve cells, none twice. Negative control: taking twelve cells from the front misses the last frame of a 31-frame shot",
+   "state": "ok",
+   "detail": "checked 1 to 399 frames; a 31-frame shot: [0, 3, 5, 8, 11, 14, 16, 19, 22, 25, 27, 30]; the old rule ended on frame 22 of 30"
+  },
+  {
+   "id": "PRE-03",
+   "name": "grey preview: no two actors of the film share a colour, and none is the red kept for arrows and touch marks. Negative control: a palette of three colours for this cast does repeat",
+   "state": "ok",
+   "detail": "8 actors, 8 colours"
   }
  ]
 }

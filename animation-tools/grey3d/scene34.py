@@ -38,15 +38,20 @@ F={'hero':runner('hero',1.80,0,2.2,0,0,'dig',(-24.4,2.0),'knee',dict(arm=.2,phas
 'fifth':runner('fifth',1.75,-4.3,2.0,5,.06,'dig low',(-29.8,1.9),'elbows',dict(arm=.24,phase=.53,lean=-1),.12)}
 h,p=F['hero'],F['ponytail']; X=-18.65                                                   # where the hero digs in
 h.path=h.path[:4]+[[14.05,X+.28,2.2],[14.55,X+.40,2.05],[15.2,X+.46,2.0],[20.9,X+.85,2.1],[22.8,X+1.0,2.1],[23.05,X+.9,2.0,'sharp'],*throw(23.05,(X+.9,2.0),23.9,(-24.6,2.0)),[35.60,-24.6,2.0],[35.85,-24.3,2.05],[36.15,-23.3,2.2],[36.5,-22.1,2.42],[36.7,-21.68,2.44],[36.86,-21.44,2.46],[37.02,-21.37,2.46],[37.14,-21.36,2.46]]
-h.poses=[[10,'run'],[13.44,'yanked',{},.24],[14.02,'dig',{},.42],[14.8,'dig one',dict(tw=14),.4],[22.85,'shield',{},.6],[23.21,'struck',{},.15],[23.47,'wrap',{},.26],[23.76,'brace',{},.28],[23.92,'touch',dict(tw=14,hp=-12,LH=(.22,-.12,.04)),.16],[24.1,'downed',{},.18],[24.65,'on side',{},.5],[25.5,'elbows',{},.35],[25.74,'elbows',dict(hu=.2,lean=58),.24],[26.14,'dig',{},.4,'step'],[26.56,'stand',dict(hu=.34,lean=28),.42,'step'],[27.15,'guard',{},.35],[35.8,'sprint',{},.25],[36.74,'brake',{},.16],[36.9,'brake',dict(hu=.44,hf=-.02,lean=4,hp=12,LF=(.24,0,-.12),RF=(-.10,0,.12)),.16],[37.12,'carry',dict(hu=.395,lean=-2,LF=(.14,0,-.16),RF=(-.14,0,.14)),.22],[37.75,'carry',dict(hu=.45,lean=8),.6],[38.6,'carry',dict(hu=.485,lean=10),.8]]      # the catch: he brakes, steps in beside the falling man, sinks and leans back as the weight lands on him, then lifts
+h.poses=[[10,'run'],[13.44,'yanked',{},.24],[14.02,'dig',{},.42],[14.8,'dig one',dict(tw=14),.4],[22.85,'shield',{},.6],[23.21,'struck',{},.15],[23.47,'wrap',{},.26],[23.76,'brace',{},.28],[23.92,'touch',dict(tw=14,hp=-12,LH=(.22,-.12,.04)),.16],[24.1,'downed',{},.18],[24.65,'on side',{},.5],[25.5,'elbows',{},.35],[25.74,'elbows',dict(hu=.2,lean=58),.24],[26.14,'dig',{},.4,'step'],[26.56,'stand',dict(hu=.34,lean=28),.42,'step'],[27.15,'guard',{},.35],[35.8,'sprint',{},.25],[36.74,'brake',dict(LH=(.12,-.16,-.2)),.16],[36.9,'brake',dict(hu=.44,hf=-.02,lean=4,hp=12,LF=(.24,0,-.12),RF=(-.10,0,.12),LH=(.14,-.14,-.18)),.16],[37.12,'carry',dict(hu=.395,lean=-2,LF=(.14,0,-.16),RF=(-.14,0,.14)),.22],[37.75,'carry',dict(hu=.45,lean=8),.6],[38.6,'carry',dict(hu=.485,lean=10),.8]]      # the catch: he brakes, steps in beside the falling man, sinks and leans back as the weight lands on him, then lifts
 h.yaw=[[0,180],[26.25,180],[26.9,8],[36.62,8],[37.08,-84]]; h.gait=h.gait+[dict(name='sprint',t0=35.5,cycle=1.8,stance=.24,phase=.1,lift=.24,lean=22,hu=.465)]
 p.path=[[10.2,-.55,1.75],[13.15,-16.2,1.75],[13.47,-17.35,1.75,9.5],[13.7,-17.45,1.72,9.5],[14.1,-17.2,1.7],[14.3,-17.1,1.68],[14.62,-17.28,1.62],[14.95,-17.76,1.6],[15.2,-17.84,1.6],[20.9,-17.42,1.6],[21.9,-17.45,1.6],[22.6,-17.95,1.75],[23.05,-18.1,1.8,'sharp'],*throw(23.05,(-18.1,1.8),23.9,(-25.6,1.6))]
 p.poses=[[10,'run'],[13.49,'yanked',{},.24],[14.05,'dig low',{},.42],[14.4,'slide',{},.28],[15.0,'gripped',{},.45],[22.85,'sheltered',{},.6],[23.23,'jolt',{},.15],[23.49,'tuck',{},.26],[23.78,'untuck',{},.28],[23.93,'touch',{},.15],[24.11,'crash',{},.18],[24.36,'slide',{},.25],[24.85,'on side',{},.45],[27.9,'elbows',{},.8]]
 h.hands=[(14.62,22.3,'LH','ponytail',lambda J:J['neck']-J['spine']*.05+J['chestf']*.02-UP*-.09),(22.65,24.12,'LH','ponytail',lambda J:J['neck']-J['spine']*.2-J['chestf']*.12-J['chestr']*.08),
- (36.94,99,'LH','younghoon',lambda J:J['Lhand']),(36.8,99,'RH','younghoon',lambda J:J['neck']-J['spine']*.26-J['chestf']*.13+J['chestr']*.02)]
+ (37.3,99,'LH','younghoon',lambda J:J['Lhand']+np.array([0,-.04,-.07])),(36.8,99,'RH','younghoon',lambda J:J['neck']-J['spine']*.24-J['chestf']*.13-J['chestr']*.08)]      # the left hand takes his wrist once it is over the shoulder; the right goes under his raised arm and round behind his back
 # younghoon's fall in V: he pitches forward over his feet as his legs go, is stopped low, and only then is lifted
-F['younghoon']=Figure('younghoon',1.80,[[27.6,-17.19,5.19],[28.2,-17.6,5.0],[29.8,-18.7,4.5],[30.3,-19.35,4.2],[30.55,-19.45,4.15],[31.2,-20.3,3.75],[31.45,-20.4,3.7],[32.3,-21.25,3.25],[36.7,-21.3,3.22],[37.14,-21.8,2.68],[39.7,-21.8,2.68]],[[27.6,207],[32.15,207],[32.5,193],[34.9,193],[36.55,262]],
- [[27.6,'walk'],[32.45,'hurt',{},.3],[32.95,'cough',{},.35],[33.5,'hurt',{},.4],[34.0,'cough',{},.3],[34.5,'head back',{},.28],[35.4,'sag',{},.5],[36.5,'sag',dict(hu=.36,lean=34),.7],[36.98,'caught',dict(hu=.30,lean=42,hp=34,LF=(.03,0,-.08),RF=(-.16,0,.10),LH=(.1,-.2,.08),RH=(.1,-.22,-.06)),.26],[37.2,'carried',dict(hu=.34,lean=46),.22],[37.95,'carried',{},.7],[38.7,'carried',dict(hu=.42,lean=47),.7]],[dict(name='walk',t0=27.6,cycle=.62,stance=.62,phase=.93,lift=.05,lean=26,hu=.485,run=False,hold='hurt',hp=16)],None,dict(seed=9),.62)
+F['younghoon']=Figure('younghoon',1.80,[[27.6,-17.19,5.19],[28.2,-17.6,5.0],[29.8,-18.7,4.5],[30.3,-19.35,4.2],[30.55,-19.45,4.15],[31.2,-20.3,3.75],[31.45,-20.4,3.7],[32.3,-21.25,3.25],[36.7,-21.3,3.22],[37.14,-21.8,2.68],[37.45,-21.76,2.79],[39.7,-21.76,2.79]],[[27.6,207],[32.15,207],[32.5,193],[34.9,193],[36.55,262]],
+ [[27.6,'walk'],[32.45,'hurt',{},.3],[32.95,'cough',{},.35],[33.5,'hurt',{},.4],[34.0,'cough',{},.3],[34.5,'head back',{},.28],[35.4,'sag',{},.5],[36.5,'sag',dict(hu=.36,lean=34,LH=(.08,-.22,-.16)),.7],[36.98,'caught',dict(hu=.30,lean=42,hp=34,LF=(.03,0,-.08),RF=(-.16,0,.10),LH=(.05,.04,-.27),RH=(.1,-.22,-.06)),.26],[37.2,'carried',dict(hu=.36,lean=36),.22],[37.75,'carried',dict(hu=.415,lean=32,hp=46),.55],[38.6,'carried',dict(hu=.45,lean=32,hp=52),.8]],[dict(name='walk',t0=27.6,cycle=.62,stance=.62,phase=.93,lift=.05,lean=26,hu=.485,run=False,hold='hurt',hp=16)],None,dict(seed=9),.62)
+# THE CARRY (source panel 008_001): his arm goes over the back of the hero's neck and ends in front of the hero's far shoulder, where the hero holds the wrist; the hero's other arm is round his back.
+# The elbow is told to point up and behind the hero so the arm lies over his shoulders, not through his chest
+F['younghoon'].hands=[(36.9,37.42,'LH','hero',lambda J:J['neck']+J['spine']*.10-J['chestf']*.18-J['chestr']*.06),(37.17,99,'LH','hero',lambda J:J['Lsh']+J['spine']*.03+J['chestf']*.12+J['chestr']*.02)]      # his left arm is out to his left as he falls; the hero comes in low in front of it, so it lies behind the hero's neck with the hand on the front of the hero's far shoulder: as far as an arm laid behind the neck reaches
+F['younghoon'].poles=[(36.9,99,'L','hero',lambda J:UP*.8+np.array([0,0,1.2]))]      # up and away from the camera: behind the hero once he has turned. A fixed direction, so the elbow does not swing round with the hero's turn
+h.poles=[(14.62,24.12,'L','ponytail',lambda J:J['chestr']*1.0+UP*.5-J['chestf']*.3),(37.0,99,'L','hero',lambda J:-J['spine']*.9+J['chestf']*.35-J['chestr']*.3),(36.8,99,'R','younghoon',lambda J:-UP*1.0-J['chestr']*.4)]      # the hero's own elbow stays out to his side and forward as he lifts the arm over his head and holds the wrist at his chest
 F['ancestor']=Figure('ancestor',1.5,[[0,9,5]],[[0,-150]],[[0,'sit up',dict(hu=.2,lean=0,hp=0,LF=(.1,.1,.12),RF=(.1,.1,-.12),LH=(.12,-.24,.04),RH=(.12,-.24,-.04))]],hair=0)
 from shots34 import SHOTS
 FORMS={e['who']:e['forms'] for s in SHOTS for e in s.get('enter',[]) if isinstance(e,dict) and e.get('forms')}      # who forms out of the haze, and over what time: authored in the plan (enter=[dict(..., forms=(t0,t1))]), nowhere else
@@ -66,13 +71,16 @@ def at(t,others=None):
 h.at=at
 for _s in SHOTS:                                                 # the plan is the one place a skid is authored; the rig lets a planted foot slide nowhere else
     for _e in _s.get('slip',[]): F[_e['who']].slides.append((_e['t'][0],_e['t'][1],_e.get('foot','both')))
+CARRY=36.9
 ORDER=['ponytail','younghoon','hero','spiky','topknot','fourth','fifth','ancestor']
 def frame(t):
     J={}
+    pre={'hero':F['hero'].at(t,None)} if t>=CARRY else {}      # the injured man's arm is laid over the hero's shoulders, so he needs to know where they are before the hero's hands reach for him. The hero's trunk and shoulders do not depend on his hands; this first pass is seen only by those solved before the hero
     for i in ORDER:
         a,b=SHOW.get(i,(0,99))
-        if a<=t<b: J[i]=F[i].at(t,J)
-        elif i=='younghoon': J[i]=F[i].at(max(t,a),J); J[i]['hide']=1
+        O=J if 'hero' in J or not pre else {**J,**pre}
+        if a<=t<b: J[i]=F[i].at(t,O)
+        elif i=='younghoon': J[i]=F[i].at(max(t,a),O); J[i]['hide']=1
     return {k:v for k,v in J.items() if 'hide' not in v}
 def cam(t):
     q=CAM.shot(SHOTS,t); e,l,f,r=CAM.path(q,t,lambda i,u:F[i].root(u)); return (q['t'][0],q['t'][1],q['id']+' '+q['panel'],q['beat'],0,0,f,r),e,l

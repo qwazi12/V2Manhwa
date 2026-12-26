@@ -3,13 +3,32 @@ One world state per timestamp, shown from five views at once (top, side, front, 
 contact markers and a speed graph. Checks (records {rule,verdict,shot,frames,expected,observed}):
 BLK-01 braking distance against d=v^2/(2a)   BLK-02 no instant stop or start   BLK-03 no body passes through another
 BLK-04 no position jump   BLK-05 planted feet do not slide   BLK-06 balance: hips stay over the support unless moving, falling or held
+BLK-08 no arm or leg passes through another person's trunk or head (BLK-03 looks at the two trunks only)
 FRC-04 a body off the ground falls like one. Outside forces and skids must be authored in the plan (see check): a word exempts nothing."""
 import sys,json,math,subprocess,cv2,numpy as np; from pathlib import Path
 HERE=Path(__file__).parent; sys.path.insert(0,str(HERE)); sys.path.insert(0,str(HERE.parent/'grey3d')); from interaction_check import rec,V,events
 BONES=[('hip','neck'),('neck','head'),('Lsh','Rsh'),('Lhip','Rhip')]+[(s+a,s+b) for s in'LR' for a,b in(('sh','elbow'),('elbow','hand'),('hip','knee'),('knee','ankle'))]
 AMAX=7.0   # m/s^2: about the most a shoe on stone can brake a runner (friction about 0.7)
 def segd(a,b,c,d,n=9): return min(float(np.linalg.norm((a+(b-a)*u)-(c+(d-c)*v))) for u in np.linspace(0,1,n) for v in np.linspace(0,1,n))
-RULES='blk-4'
+RULES='blk-5'
+LIMBS=[(s+a,s+b,end) for s in'LR' for a,b,end in(('sh','elbow',1.),('elbow','hand',.7),('hip','knee',1.),('knee','ankle',.7))]      # the last 30% of a forearm or shin is left out: a hand or a foot may lie on a body
+THRU=dict(trunk=(.06,.10),head=(.07,.11))      # metres from the middle line of a limb to the middle line of another's trunk (hip to neck), or to the middle of their head: nearer than the first is inside any body (FAIL); nearer than the second is inside a body of ordinary build and is left for a person
+_U=np.linspace(0,1,21)
+def _near(p1,q1,p2,q2):
+    X=p1[None]+(q1-p1)[None]*_U[:,None]; Y=p2[None]+(q2-p2)[None]*_U[:,None]; return float(np.sqrt(((X[:,None,:]-Y[None,:,:])**2).sum(-1)).min())
+def through(frames,ns,a,b):
+    """closest any limb of a comes to the trunk and to the head of b over the frames ns: {'trunk':(metres,frame,limb),'head':(...)} or {} if never together"""
+    out={}
+    for n in ns:
+        J=frames[n]['J']
+        if a not in J or b not in J or float(np.linalg.norm(V(frames[n],a,'hip')-V(frames[n],b,'hip')))>1.8: continue
+        hip,neck,head=V(frames[n],b,'hip'),V(frames[n],b,'neck'),V(frames[n],b,'head')
+        for p,q,end in LIMBS:
+            if p not in J[a] or q not in J[a]: continue
+            P=V(frames[n],a,p); Q=P+(V(frames[n],a,q)-P)*end
+            for kind,d in(('trunk',_near(P,Q,hip,neck)),('head',_near(P,Q,head,head))):
+                if kind not in out or d<out[kind][0]: out[kind]=(d,n,p+' to '+q)
+    return out
 def _hz(v): return np.array([v[0],v[-1]],float)
 def _ang(a,b):
     na,nb=np.linalg.norm(a),np.linalg.norm(b)
@@ -145,55 +164,91 @@ def check(frames,shot,fps=24,held=()):
             m,n=min(d)
             pair={a,b} in [{p,q} for (p,_),(q,_) in zip(shot.get('meet',[])[::2],shot.get('meet',[])[1::2])]; lim=.16 if pair else .2
             R.append(rec('BLK-03',m>=lim,i,[n,n],f'torsos stay {lim:.2f} m or more apart (two bodies cannot share space; a planned hold may press them together to 0.16)',f'{a} and {b}: {m:.2f} m apart at closest'))
+            for p_,q_ in((a,b),(b,a)):
+                for kind,(d_,n_,limb) in through(frames,ns,p_,q_).items():
+                    lo_,hi_=THRU[kind]; R.append(rec('BLK-08',d_>=hi_,i,[n_,n_],f"no arm or leg passes through another person: its middle line stays {hi_:.2f} m or more from the middle of their {kind} (under {lo_:.2f} m it is inside any body; the hand and foot ends are not counted)",f"{p_}: {limb} comes within {d_:.3f} m of the middle of {q_}'s {kind}",review=d_>=lo_))
     return R,SP,ns,who
-COL={0:(60,60,60),1:(40,90,200),2:(200,120,40),3:(60,150,60),4:(150,60,150)}
+PAL=[(60,60,60),(200,90,40),(40,120,220),(60,150,60),(150,60,150),(160,150,0),(40,80,130),(170,90,230),(0,140,140),(230,170,60)]   # one colour per actor of the whole film (blue, green, red order), the same in every shot; red is kept for facing arrows and touches
+GROUP,MOVED=6.0,.5      # the action group is the actors the plan names for the shot (focus, extra, meet) and anyone who comes within GROUP metres of one of them AND whose pelvis travels more than MOVED metres in the shot. Someone lying still nearby is in the overview and the camera view, not in the crop
+def group(frames,shot,ns,who):
+    """the actors the action crop is fitted to. Everyone else is still drawn, in the overview and the camera view."""
+    hip=lambda n,w:V(frames[n],w,'hip')*[1,0,1]; here=[w for w in who if any(w in frames[n]['J'] for n in ns)]
+    named=[w for w in dict.fromkeys([shot.get('focus')]+list(shot.get('extra',[]))+[p for p,_ in shot.get('meet',[])]) if w in here]
+    if not named and here:
+        n0=ns[0]; at=[w for w in here if w in frames[n0]['J']] or here; md=np.median([hip(next(n for n in ns if w in frames[n]['J']),w) for w in at],axis=0); named=[min(at,key=lambda w:float(np.linalg.norm(hip(next(n for n in ns if w in frames[n]['J']),w)-md)))]
+    near=lambda w:any(w in frames[n]['J'] and a_ in frames[n]['J'] and float(np.linalg.norm(hip(n,w)-hip(n,a_)))<=GROUP for n in ns for a_ in named)
+    def moved(w): P=[V(frames[n],w,'hip') for n in ns if w in frames[n]['J']]; return sum(float(np.linalg.norm(b-a)) for a,b in zip(P,P[1:]))>MOVED
+    return [w for w in here if w in named or (near(w) and moved(w))]
+def sheet_cells(n,most=12):
+    """Which frames of an n-frame shot go on its contact sheet (positions 0..n-1): spread over the shot, the first and the LAST always among them."""
+    return sorted({int(round(x)) for x in np.linspace(0,n-1,min(most,n))}) if n>0 else []
+def colours(cast):
+    """One colour per actor of the whole film; no two share one while the film has no more actors than PAL has colours."""
+    cast=sorted(cast); return {w:PAL[i%len(PAL)] for i,w in enumerate(cast)}
 def views(frames,shot,SP,ns,who,out):
+    """The diagnostic clip and contact sheet of one shot. EVERY actor in the shot is drawn: in the overview (top view of the whole shot, whole
+    paths) and in the camera view. The top, side, front and three-quarter views are cropped to the action group so that an actor far away does
+    not shrink the action to nothing. The contact sheet always holds the first and the LAST frame of the shot."""
     from cam import project
-    keep=[w for w in who if w in [shot.get('focus')]+list(shot.get('extra',[]))+[p for p,_ in shot.get('meet',[])]] or who; who=keep
-    P=np.array([V(frames[n],w,j) for n in ns for w in who if w in frames[n]['J'] for j in('hip','head','Lankle','Rankle','Lhand','Rhand')]); lo,hi=P.min(0)-.6,P.max(0)+.6; lo[1]=0; hi[1]=max(hi[1],2.1); c=(lo+hi)/2; W_,H_=480,360
-    def fit(a,b,flipx=False):
+    colr=colours({w for f in frames for w in f['J']}).get; who=[w for w in who if any(w in frames[n]['J'] for n in ns)]; grp=group(frames,shot,ns,who) or who; W_,H_=480,360
+    def box(ws):
+        P=np.array([V(frames[n],w,j) for n in ns for w in ws if w in frames[n]['J'] for j in('hip','head','Lankle','Rankle','Lhand','Rhand')]); lo,hi=P.min(0)-.6,P.max(0)+.6; lo[1]=0; hi[1]=max(hi[1],2.1); return lo,hi,(lo+hi)/2
+    lo,hi,c=box(grp); LO,HI,CC=box(who)
+    def fit(a,b,lo=lo,hi=hi,c=c):
         s=min((W_-30)/(hi[a]-lo[a]),(H_-50)/(hi[b]-lo[b]))
-        return lambda p:(int(W_/2+(-1 if flipx else 1)*(p[a]-c[a])*s),int(H_/2+22-(p[b]-c[b])*s))
-    q=np.array([[.8,0,.6],[0,1,0],[-.6,0,.8]]); iso=lambda p:(int(W_/2+((p-c)@q[0])*70),int(H_/2+30-(p[1]-c[1])*70-((p-c)@q[2])*22))
-    VW=[('TOP (x right, z away)',fit(0,2)),('SIDE (from the front, x right)',fit(0,1)),('FRONT (down the x axis)',fit(2,1)),('THREE-QUARTER',iso)]
-    C=shot.get('meet',[]); ev=events(frames,[shot]); touch=next((r['frames'][1] for r in ev if r['rule']=='INT-01'),None); cells=[]; mx=max(max(v) for v in SP.values()) or 1
-    vw=cv2.VideoWriter(str(out)+'.tmp.mp4',cv2.VideoWriter_fourcc(*'mp4v'),24,(W_*3,H_*2))
+        return lambda p:(int(W_/2+(p[a]-c[a])*s),int(H_/2+22-(p[b]-c[b])*s))
+    q=np.array([[.8,0,.6],[0,1,0],[-.6,0,.8]]); cn=np.array([[x_,y_,z_] for x_ in(lo[0],hi[0]) for y_ in(lo[1],hi[1]) for z_ in(lo[2],hi[2])])-c; si=min((W_-30)/(2*np.abs(cn@q[0]).max()),(H_-60)/(2*(np.abs(cn[:,1])+.314*np.abs(cn@q[2])).max()))      # the three-quarter view is scaled to hold the whole action box, as the other three are
+    iso=lambda p:(int(W_/2+((p-c)@q[0])*si),int(H_/2+22-(p[1]-c[1])*si-((p-c)@q[2])*si*.314))
+    VW=[(f'OVERVIEW from above: all {len(who)} in the shot',fit(0,2,LO,HI,CC),who,(LO,HI)),('ACTION, TOP (x right, z away)',fit(0,2),grp,(lo,hi)),('ACTION, SIDE (from the front, x right)',fit(0,1),grp,(lo,hi)),('ACTION, FRONT (down the x axis)',fit(2,1),grp,(lo,hi)),('ACTION, THREE-QUARTER',iso,grp,None),('CAMERA: everyone it sees',None,who,None)]
+    C=shot.get('meet',[]); ev=events(frames,[shot]); touch=next((r['frames'][1] for r in ev if r['rule']=='INT-01'),None); cells={}; mx=max([max(SP[w]) for w in grp if SP.get(w)] or [1]) or 1
+    pick=sheet_cells(len(ns))      # twelve cells spread over the shot, the first and the last frame always among them
+    vw=cv2.VideoWriter(str(out)+'.tmp.mp4',cv2.VideoWriter_fourcc(*'mp4v'),24,(W_*4,H_*2))
     for k,n in enumerate(ns):
         F=frames[n]; T=[]
-        for name,f in VW+[('CAMERA',None)]:
-            m=np.full((H_,W_,3),245,np.uint8)
+        for vi,(name,f,ws,bx) in enumerate(VW):
+            m=np.full((H_,W_,3),245,np.uint8); over=vi==0
             if f is None: f=lambda p,F=F:tuple(int(v*W_/1280)+(0,45)[q] for q,v in enumerate(project(np.array(F['eye'],float),np.array(F['look'],float),F['fov'],F['roll'],np.array(p,float))[0]))
-            else:
-                for g in np.arange(math.floor(lo[0]),hi[0]+1,.5):
-                    try: cv2.line(m,f(np.array([g,0,lo[2]])),f(np.array([g,0,hi[2]])),(222,222,222),1)
+            elif bx is not None:
+                l_,h_=bx; st=.5 if max(h_[0]-l_[0],h_[2]-l_[2])<14 else 5.
+                for g in np.arange(math.floor(l_[0]/st)*st,h_[0]+st,st):
+                    try: cv2.line(m,f(np.array([g,0,l_[2]])),f(np.array([g,0,h_[2]])),(222,222,222),1)
                     except Exception: pass
-                for g in np.arange(math.floor(lo[2]),hi[2]+1,.5): cv2.line(m,f(np.array([lo[0],0,g])),f(np.array([hi[0],0,g])),(222,222,222),1)
-            for wi,w in enumerate(who):
+                for g in np.arange(math.floor(l_[2]/st)*st,h_[2]+st,st): cv2.line(m,f(np.array([l_[0],0,g])),f(np.array([h_[0],0,g])),(222,222,222),1)
+                if over: cv2.rectangle(m,f(np.array([lo[0],0,lo[2]])),f(np.array([hi[0],0,hi[2]])),(150,150,150),1); cv2.putText(m,f'grid {st:g} m; box = the action crop',(8,H_-8),0,.4,(90,90,90),1,16)
+            for w in ws:
                 if w not in F['J']: continue
-                sv=float(F.get('diag',{}).get(w,{}).get('seen',1.)); col=tuple(int(245+(c_-245)*sv) for c_ in COL[wi%5])      # a figure that is forming out of haze is drawn as faint as the rig says it is
+                sv=float(F.get('diag',{}).get(w,{}).get('seen',1.)); col=tuple(int(245+(c_-245)*sv) for c_ in colr(w))      # a figure that is forming out of haze is drawn as faint as the rig says it is
                 if sv<.02: continue
                 try:
-                    cv2.polylines(m,[np.int32([f(V(frames[x],w,'hip')*[1,0,1]) for x in ns[:k+1] if w in frames[x]['J']])],False,tuple(int(v*.5+120) for v in col),1,16)
-                    for a,b in BONES: cv2.line(m,f(V(F,w,a)),f(V(F,w,b)),col,3,16)
-                    cv2.circle(m,f(V(F,w,'head')),7,col,-1,16); cv2.arrowedLine(m,f(V(F,w,'hip')*[1,0,1]),f(V(F,w,'hip')*[1,0,1]+np.array(F['J'][w]['face'])*[1,0,1]*.45),(0,0,220),2,16,tipLength=.3)
+                    if over: cv2.polylines(m,[np.int32([f(V(frames[x],w,'hip')*[1,0,1]) for x in ns if w in frames[x]['J']])],False,tuple(int(v*.3+170) for v in col),1,16)      # the whole path of the shot, faint
+                    cv2.polylines(m,[np.int32([f(V(frames[x],w,'hip')*[1,0,1]) for x in ns[:k+1] if w in frames[x]['J']])],False,tuple(int(v*.5+120) for v in col) if not over else col,1 if not over else 2,16)
+                    for a,b in BONES: cv2.line(m,f(V(F,w,a)),f(V(F,w,b)),col,1 if over else 3,16)
+                    cv2.circle(m,f(V(F,w,'head')),3 if over else 7,col,-1,16); cv2.arrowedLine(m,f(V(F,w,'hip')*[1,0,1]),f(V(F,w,'hip')*[1,0,1]+np.array(F['J'][w]['face'])*[1,0,1]*(.9 if over else .45)),(0,0,220),1 if over else 2,16,tipLength=.3)
+                    if over: x_,y_=f(V(F,w,'hip')*[1,0,1]); cv2.putText(m,w,(x_+6,y_-6),0,.38,col,1,16)
                 except Exception: pass
-            if touch is not None and n>=touch:
+            if touch is not None and n>=touch and not over:
                 for (a,h),(b,j) in zip(C[::2],C[1::2]):
                     try: cv2.circle(m,f(V(F,a,h)),9,(0,0,255),2,16)
                     except Exception: pass
             cv2.putText(m,name,(8,18),0,.5,(0,0,0),1,16); T.append(m)
-        g=np.full((H_,W_,3),255,np.uint8); cv2.putText(g,f"SPEED m/s   shot {shot['id']}   t={F['t']:.2f}s  frame {n}",(8,18),0,.5,(0,0,0),1,16)
-        for wi,w in enumerate(who):
-            pts=np.int32([(30+x*(W_-50)/max(1,len(SP[w])-1),H_-30-v/mx*(H_-80)) for x,v in enumerate(SP[w])]); cv2.polylines(g,[pts],False,COL[wi%5],2,16); cv2.putText(g,w,(W_-130,40+18*wi),0,.5,COL[wi%5],1,16)
+        g=np.full((H_,W_,3),255,np.uint8); cv2.putText(g,f"SPEED m/s (action group)  shot {shot['id']}  t={F['t']:.2f}s  frame {n}",(8,18),0,.45,(0,0,0),1,16)
+        for w in grp:
+            if not SP.get(w): continue
+            pts=np.int32([(30+x*(W_-50)/max(1,len(SP[w])-1),H_-30-v/mx*(H_-80)) for x,v in enumerate(SP[w])]); cv2.polylines(g,[pts],False,colr(w),2,16)
         x=int(30+k*(W_-50)/max(1,len(ns)-2)); cv2.line(g,(x,30),(x,H_-25),(0,0,255),1)
         if touch is not None: xt=int(30+(touch-ns[0])*(W_-50)/max(1,len(ns)-2)); cv2.line(g,(xt,30),(xt,H_-25),(0,160,0),1); cv2.putText(g,'touch',(xt+3,H_-32),0,.4,(0,160,0),1,16)
         cv2.putText(g,f'{mx:.1f}',(2,52),0,.4,(0,0,0),1); cv2.putText(g,'0',(12,H_-28),0,.4,(0,0,0),1)
-        fr=np.vstack([np.hstack(T[:3]),np.hstack(T[3:]+[g])]); vw.write(fr)
-        if k%2==0: cells.append(cv2.resize(fr,(720,360),interpolation=cv2.INTER_AREA))
+        lg=np.full((H_,W_,3),255,np.uint8); cv2.putText(lg,f"WHO IS IN SHOT {shot['id']} ({len(who)}), frame {n} of {ns[0]} to {ns[-1]}",(8,18),0,.45,(0,0,0),1,16); cv2.putText(lg,str(shot.get('beat',''))[:62],(8,38),0,.4,(90,90,90),1,16)
+        for i_,w in enumerate(who):
+            y_=64+24*i_; cv2.rectangle(lg,(10,y_-11),(34,y_+3),colr(w),-1); note=('action crop' if w in grp else 'overview and camera only')+('' if w in F['J'] else ', not in this frame')+(f", forming {float(F['diag'][w]['seen']):.2f}" if w in F['J'] and float(F.get('diag',{}).get(w,{}).get('seen',1.))<1 else ''); cv2.putText(lg,f'{w}: {note}',(42,y_),0,.45,(0,0,0),1,16)
+        fr=np.vstack([np.hstack(T[:4]),np.hstack(T[4:]+[g,lg])]); vw.write(fr)
+        if k in pick:
+            cl=cv2.resize(fr,(960,360),interpolation=cv2.INTER_AREA); cv2.rectangle(cl,(0,340),(330,360),(255,255,255),-1); cv2.putText(cl,f"shot {shot['id']} frame {n}"+('  LAST FRAME OF THE SHOT' if k==len(ns)-1 else '  first frame' if k==0 else ''),(6,355),0,.5,(0,0,200) if k==len(ns)-1 else (0,0,0),1,16); cells[k]=cl
     vw.release(); subprocess.run(['ffmpeg','-v','error','-y','-i',str(out)+'.tmp.mp4','-pix_fmt','yuv420p',str(out)+'.mp4']); Path(str(out)+'.tmp.mp4').unlink()
-    cells=cells[::max(1,len(cells)//12)][:12]
+    cells=[cells[k] for k in pick]
     while len(cells)%3: cells.append(np.full_like(cells[0],255))
     cv2.imwrite(str(out)+'.png',np.vstack([np.hstack(cells[r:r+3]) for r in range(0,len(cells),3)]))
+    return dict(shot=shot['id'],everyone=who,action=grp,sheet_frames=[ns[k] for k in pick],last=ns[-1])
 if __name__=='__main__':
     import planfile; A=planfile.args(3,'gates/blocking.py PLAN.py BAKE.json OUT_DIR [SHOT_ID|all]'); SHOTS=planfile.load(A[0]).SHOTS; sys.argv=[sys.argv[0]]+A[3:]
     B=json.load(open(A[1]))['frames']; out=Path(A[2]); out.mkdir(parents=True,exist_ok=True); bad=0
