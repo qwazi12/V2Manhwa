@@ -25,7 +25,14 @@ other rule version neither clears nor hides them.
   m.record('sheet:V_pair1','sheet','PASS',evidence=[{'rule':..,'verdict':'PASS','observed':..}],rule_version='sheet-1')
   m.findings('bake','blocking')                           open findings of the current version
   m.resolve('bake','blocking',finding_id,by=Signer(key_path,name),reason='...',evidence='what was looked at')
-  guard(m,ids,POLICY,mode)                                mode 'release' stops on any problem; mode 'draft' returns them
+  guard(m,ids,POLICY,mode,witness)                        mode 'release' stops on any problem; mode 'draft' returns them
+
+RELEASE NEVER READS A MACHINE VERDICT FROM THE RECORD. guard(...,'release') and promote() need a witness: a function
+witness(artifact, version, fingerprint, gate, rule_version) that returns the verdict the calling process found by running that check
+itself on exactly that version, or None. It is asked for every machine gate of every file in the set and of everything those were
+made from. No witness, or None for a gate: UNVERIFIED. A record that says something else than the check found: RECORD DIFFERS.
+The runner (studio/run.py --release) is the one caller that has such a witness (studio/gateset.py fills it as it runs each check).
+A tool that calls guard or promote the old way, with whatever PASS is written in the record, releases nothing.
 
 WRITES. Every change is one transaction: take the exclusive lock, read the file as it is on disk NOW, apply the one change, write a
 temporary file, flush it to disk, and swap it in. Two tools writing at once can neither lose each other's records nor leave half a file.
@@ -37,7 +44,7 @@ the signer holds a role that may take that decision. They are verified again eve
 stands: a decision copied elsewhere, edited, replayed, or signed by a key that is unknown, revoked or of the wrong role does not count.
 
 Problem codes: UNREGISTERED, MISSING FILE, CHANGED, RECORD CHANGED, STALE INPUT, CYCLE, UNKNOWN KIND, NO REQUIREMENTS, NO VERDICT,
-STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED, UNSIGNED, BAD SIGNATURE."""
+STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED, UNSIGNED, BAD SIGNATURE, NOT BUILT, UNVERIFIED, RECORD DIFFERS."""
 import json,hashlib,os,datetime,fcntl,time,contextlib,uuid,sys; from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent)); import signer as SG
 LOCK_WAIT=30
@@ -87,8 +94,13 @@ class Manifest:
         if s.d.get('schema')!=SCHEMA: raise SystemExit(f"{s.path} is manifest schema {s.d.get('schema')}; this tool writes schema {SCHEMA}. Old approvals are not carried over: move the old file aside and register again.")
     def _write(s):
         s.d['rev']=s.d.get('rev',0)+1; t=s.path.with_name(f'{s.path.name}.{os.getpid()}.tmp')
-        with open(t,'w') as f: f.write(json.dumps(s.d,indent=1,ensure_ascii=False)); f.flush(); os.fsync(f.fileno())
-        os.replace(t,s.path)
+        try:
+            with open(t,'w') as f: f.write(json.dumps(s.d,indent=1,ensure_ascii=False)); f.flush(); os.fsync(f.fileno())
+            os.replace(t,s.path)
+        except BaseException:
+            s.d['rev']-=1
+            if t.exists(): t.unlink()
+            raise
     @contextlib.contextmanager
     def _lock(s):
         s.root.mkdir(parents=True,exist_ok=True); f=open(s.path.with_name(s.path.name+'.lock'),'w'); t0=time.time()
@@ -212,6 +224,20 @@ class Manifest:
                 if not any(e.get('verdict')=='NEEDS REVIEW' for e in v['evidence']): add('NEEDS REVIEW','the check named no finding to decide; run it again',g)
                 for e in o: add('NEEDS REVIEW',f"{e['finding']}  {e.get('observed','')}"[:240],g)
         return P
+    def unwitnessed(s,ids,policy,witness):
+        """release only: the machine gates, of these files and of everything they were made from, whose verdict the calling process
+        did not find for itself on exactly this version, or found different from what the record says"""
+        P=[]; H=policy.get('human',{}); todo=set()
+        for i in ids: todo|={i}|s._upstream(i)
+        for i in sorted(todo):
+            a=s.d['artifacts'].get(i)
+            if not a: continue
+            for g,rv in gates_for(policy,a['kind'])[0].items():
+                if g in H or str(rv).startswith('not-'): continue
+                w=witness(i,a['version'],a['fp'],g,rv) if callable(witness) else None; v=s.verdict(i,g,rv)
+                if w not in VERDICTS: P.append(dict(code='UNVERIFIED',artifact=i,gate=g,detail='the process asking for this release did not run this check itself on this version. A verdict on record is never taken on trust for a release; release through the runner (studio/run.py --release)'))
+                elif not v or v['verdict']!=w: P.append(dict(code='RECORD DIFFERS',artifact=i,gate=g,detail=f"the check found {w}; the record says {v['verdict'] if v else 'nothing'}. Nothing is released while they differ"))
+        return P
     def problems(s,ids,policy,_seen=None,_path=()):
         """problems of these artifacts and of everything they were made from"""
         seen=set() if _seen is None else _seen; P=[]
@@ -221,29 +247,32 @@ class Manifest:
             seen.add(i); a=s.d['artifacts'].get(i); P+=s.own(i,policy)
             if a: P+=s.problems([p['id'] for p in a['parents']],policy,seen,_path+(i,))
         return P
-def guard(m,ids,policy,mode):
-    """mode 'release': raise Blocked on any problem, including a source with no release permission. mode 'draft': return the problems."""
+def guard(m,ids,policy,mode,witness=None):
+    """mode 'release': raise Blocked on any problem, including a source with no release permission and any machine gate the caller
+    did not witness for itself (see RELEASE at the top). mode 'draft': return the problems of the record."""
     if mode not in('release','draft'): raise SystemExit("say what this is for: --release (approved inputs only) or --draft (diagnosis; marked DRAFT, never releasable)")
     if not isinstance(policy,dict) or 'gates' not in policy: raise SystemExit('the release policy is missing: nothing can be judged releasable without it')
     P=m.problems(ids,policy)
     if mode=='release':
         if not m.source_ok(): P.insert(0,dict(code='NOT AUTHORISED',artifact='source',gate=None,detail='no release permission signed by the owner is on record for the source material: '+(m.d['source'].get('note') or '')))
+        P+=m.unwitnessed(ids,policy,witness)
         if P: raise Blocked(P)
     return P
-def promote(m,i,policy,dest):
+def promote(m,i,policy,dest,witness=None):
     """copy an artifact into the release folder. Only possible when it and everything under it is clean.
-    This is the low-level step. The way to release is the runner (studio/run.py --release), which runs every gate again first so that
-    no machine verdict is taken from the record. What this step cannot be talked past by any caller: the owner's signatures, verified here.
+    This is the low-level step. The way to release is the runner (studio/run.py --release), which runs every gate again first and
+    hands this step what it found (witness). Without that, or where the record says something else, nothing is released: a machine
+    verdict is never taken from the record. Nor can any caller talk this step past the owner's signatures, verified here.
     Judged, copied and judged again under the lock, against the manifest as it is on disk at that moment (never this object's older copy).
     The copy is made beside the destination and its bytes are compared with the registered hash before it is moved into place, read-only:
     a file changed between the check and the copy cannot reach the release folder."""
     import shutil
     with m._tx():
-        guard(m,[i],policy,'release'); a=m.d['artifacts'][i]; dest=Path(dest); dest.parent.mkdir(parents=True,exist_ok=True); tmp=dest.with_name(f'{dest.name}.{os.getpid()}.staged')
+        guard(m,[i],policy,'release',witness); a=m.d['artifacts'][i]; dest=Path(dest); dest.parent.mkdir(parents=True,exist_ok=True); tmp=dest.with_name(f'{dest.name}.{os.getpid()}.staged')
         try:
             shutil.copyfile(m.file(i),tmp)
             if sha(tmp)!=a['sha256']: raise Blocked([dict(code='CHANGED',artifact=i,gate=None,detail='the file changed between the check and the copy; nothing was released')])
-            guard(m,[i],policy,'release')                       # and everything it was made from is still what was judged
+            guard(m,[i],policy,'release',witness)               # and everything it was made from is still what was judged
             os.chmod(tmp,0o444); os.replace(tmp,dest)
         finally:
             if tmp.exists(): tmp.unlink()

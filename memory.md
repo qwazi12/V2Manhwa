@@ -13,6 +13,16 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 04:04 ET — M1 correction after Dot's independent test: publish as one switch, release boundary
+- Dot ran regress/m1.py at 1bc2927 from a fresh export: 75 of 75. Dot then reproduced one defect: a two-output stage whose second file failed to move left one new file and one old file on disk (record unchanged, so it failed closed, but a good file was damaged and there was no report row). Also two output ids could point at one file.
+- Fix (studio/run.py): nothing published is ever written over. Each successful attempt becomes one read-only folder OUT/.store/STAGE/VERSION/ by one rename; the manifest names that version for all of the stage's files in one write. OUT/NAME is a link to the version on record, repaired by every run. A publish failure is a FAILED row in the report; unrecorded versions are removed.
+- Output paths: no two outputs the same file (tidied path, capitals, accent storage), none inside another, none on a name the runner keeps.
+- Release boundary (studio/manifest.py, gateset.py): guard(...,'release') and promote() never read a machine verdict from the record. They need the checks the calling process ran itself on that exact version (problem codes UNVERIFIED, RECORD DIFFERS). The runner releases only a file made or confirmed in that run. Old-style callers (film/comp.py, film/chapter.py) release nothing.
+- Tests added: TXP-01 to TXP-07, REL-04 to REL-06. RUN-19 fixture rewritten for the new layout.
+- Verified on the working machine: regress/m1.py 92 of 92; regress/m0.py 97 of 97 public, 5 of 5 private; regress/run.py nine caught. Clean clone result is in the commit that follows this entry's handoff note.
+- Limit stated: the links in OUT are a view. A hostile local process could swap a link between the runner's check and a command reading it; the record and the versions cannot be changed that way and any tampering shows as CHANGED.
+- Not done here: rig contract coverage corrections and contract-approval wiring (next), M2 limb repair (after Dot verifies this correction). Sample still blocked. No art, spend or release.
+
 ### 2026-12-26 — Limb shrinkage diagnosed (measurement only, nothing repaired); one missed input added to the sample project
 - Experiment in a scratch copy, repository untouched: the sample baked four ways and measured by the movement gate.
   - as it is: 73 limb-length findings (58 legs, 15 arms), shots D to O; 0 through-the-floor findings.

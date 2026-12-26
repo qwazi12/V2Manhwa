@@ -167,13 +167,16 @@ def studio(sheet='PASS',auth=True):
         if k=='s2' and sheet!='PASS': m.record(k,'sheet',sheet,[find(sheet,obs='test defect')],rule_version=RV(m,k,'sheet'))
         else: passes(m,k)
     (d/'film.mp4').write_text('film made of s1 s2'); m.register('film','film','film.mp4',parents=['bake','s1','s2'],frames=[0,24]); passes(m,'film'); return d,m
+# a stand-in for a checker in tests whose subject is another rule: "the fixture's check, run again, finds what the fixture recorded".
+# That a release is refused without checks of the caller's own, or when they disagree with the record, is tested in regress/m1.py (REL-04 to REL-06).
+AGREE=lambda m:(lambda i,version,fp,g,rv:(m.verdict(i,g,rv) or {}).get('verdict'))
 def codes(m,ids=('film',),policy=None):
-    try: guard(m,list(ids),policy or POLICY,'release'); return set()
+    try: guard(m,list(ids),policy or POLICY,'release',AGREE(m)); return set()
     except Blocked as x: return {(q['code'],q['artifact']) for q in x.problems}
 def expect(i,name,got,want): report(i,name,want<=got if want else not got,f"release blocked by: {sorted(got) or 'nothing'}; wanted {sorted(want) or 'nothing'}")
 def rebuild(d,m,text): (d/'film.mp4').write_text(text); m.register('film','film','film.mp4',parents=['bake','s1','s2'],frames=[0,24])
 d,m=studio(); expect('POS-06','a clean made-up studio under the real policy, with test stand-ins for the two film checks that are not built yet: release allowed',codes(m),set())
-dest=d/'release/film.mp4'; promote(m,'film',POLICY,dest); report('POS-06b','the clean film is copied into the release folder and logged',dest.exists() and len(m.d['releases'])==1,f'{len(m.d["releases"])} release recorded')
+dest=d/'release/film.mp4'; promote(m,'film',POLICY,dest,AGREE(m)); report('POS-06b','the clean film is copied into the release folder and logged',dest.exists() and len(m.d['releases'])==1,f'{len(m.d["releases"])} release recorded')
 d,m=studio(); expect('POS-06c','the same clean studio under the policy as shipped: the film checks that are not built yet block it, whatever is written for them',codes(m,policy=CK.POLICY),{('NOT BUILT','film')})
 d,m=studio(sheet='FAIL'); expect('REG-14','a failed drawing sheet under the film',codes(m),{('FAIL','s2')})
 d,m=studio(); (d/'s2.png').unlink(); expect('REG-15','a drawing missing from disk',codes(m),{('MISSING FILE','s2')})

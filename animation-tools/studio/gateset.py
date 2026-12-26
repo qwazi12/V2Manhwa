@@ -9,6 +9,10 @@ R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'g
 import policy as CK, timeline, continuity, blocking, movement, interaction_check
 from manifest import sha
 rec=CK.rec
+SEEN={}                                                         # what THIS process found by running the checks itself. Held in memory only, never written or read from anywhere
+def witness(m):
+    """for manifest.guard and promote: the verdict this process found for exactly that version of a file, or None if it ran no such check"""
+    k=str(Path(m.path).resolve()); return lambda i,version,fp,gate,rv:SEEN.get((k,i,version,fp,gate,rv))
 class Ctx:
     """what a check may look at: the file being judged, the project it belongs to, and a way to make the file again"""
     def __init__(s,root,project,file,rerun=None): s.root=Path(root); s.project=project; s.file=Path(file); s.rerun=rerun; s._c={}
@@ -60,7 +64,7 @@ def run_gates(m,i,policy,ctx):
         try: E=list(fn(ctx))
         except (Exception,SystemExit) as x: E=[rec(g.upper(),'FAIL',f'the check itself stopped without a verdict: {type(x).__name__}: {x}'[:220],'the check runs to the end and returns its evidence')]
         if not E: E=[rec(g.upper(),'NEEDS REVIEW','the check produced no evidence')]
-        v=CK.agg(E); keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=lambda X:json.loads(json.dumps([[e.get(k) for k in('rule','verdict','shot','frames','expected','observed')] for e in X]))
+        v=CK.agg(E); SEEN[(str(Path(m.path).resolve()),i,a['version'],a['fp'],g,rv)]=v; keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=lambda X:json.loads(json.dumps([[e.get(k) for k in('rule','verdict','shot','frames','expected','observed')] for e in X]))
         if was and was['verdict']==v and was.get('tool')==tool and K(was['evidence'])==K(keep): out[g]=v; continue
         m.record(i,g,v,keep,rule_version=rv,tool=tool); out[g]=v if not was or was['verdict']==v else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
     return out

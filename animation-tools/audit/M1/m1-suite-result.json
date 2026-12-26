@@ -1,6 +1,6 @@
 {
- "total": 82,
- "passed": 82,
+ "total": 92,
+ "passed": 92,
  "tests": [
   {
    "id": "MOV-N1",
@@ -294,7 +294,7 @@
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.2 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.0 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
@@ -342,7 +342,7 @@
    "id": "RUN-14",
    "name": "an input changes while the stage that reads it is running: nothing that stage made is registered",
    "state": "ok",
-   "detail": "b: FAILED (input a changed while the stage was running (it is not the v); registered: False; c: BLOCKED"
+   "detail": "b: FAILED (failed 2 time(s), last: exit 1. Nothing was published; see l); registered: False; c: BLOCKED"
   },
   {
    "id": "RUN-15",
@@ -439,6 +439,66 @@
    "name": "all of a gate's evidence is kept on record, the passing lines too",
    "state": "ok",
    "detail": "the movement gate returned 102 lines; 102 are on record, 28 of them passes"
+  },
+  {
+   "id": "TXP-01",
+   "name": "control: a stage that makes two files publishes both as one version; a change makes both again as the next version, and the old version is cleared away",
+   "state": "ok",
+   "detail": "first run: versions {'a': 1, 'b': 1}, read {'a': 'one', 'b': 'one'}; after the change: versions {'a': 2, 'b': 2}, read {'a': 'two', 'b': 'two', 'c': 'two'}; versions kept on disk: 1; the published file and its folder are read-only: True"
+  },
+  {
+   "id": "TXP-02",
+   "name": "the publish itself fails (an error when the new version is moved into place): both earlier files are untouched, still version 1, the failure is a row in the report, and the next run publishes cleanly",
+   "state": "ok",
+   "detail": "exit 1; on record {'a': 1, 'b': 1}, read {'a': 'one', 'b': 'one', 'c': 'one'}; ab: FAILED (could not publish what the stage made (OSError: [Errno 5] injected: the disk ref); c: BLOCKED; next run: {'a': 2, 'b': 2}, read {'a': 'two', 'b': 'two', 'c': 'two'}"
+  },
+  {
+   "id": "TXP-03",
+   "name": "the new version is in place but the record cannot be written (Dot's case: the failure falls after the first step of the publish): the record still names the earlier version of BOTH files, both are intact, the unrecorded version is removed, and the next run publishes cleanly",
+   "state": "ok",
+   "detail": "exit 1; on record {'a': 1, 'b': 1}, read {'a': 'one', 'b': 'one', 'c': 'one'}; versions on disk: 1; half-written record files left: 0; ab: FAILED; next run: {'a': 2, 'b': 2}, read {'a': 'two', 'b': 'two', 'c': 'two'}"
+  },
+  {
+   "id": "TXP-04",
+   "name": "the runner is killed after the new version is in place and before it is recorded: the record is whole and names the earlier version of both files, both intact; the next run clears the orphan and publishes cleanly",
+   "state": "ok",
+   "detail": "killed (exit 9); on record {'a': 1, 'b': 1}, read {'a': 'one', 'b': 'one', 'c': 'one'}; versions on disk 2 (one of them unrecorded); next run: {'a': 2, 'b': 2}, read {'a': 'two', 'b': 'two', 'c': 'two'}, versions on disk 1"
+  },
+  {
+   "id": "TXP-05",
+   "name": "the runner is killed after the record is switched and before the links in the output folder are moved: the record names the new version of BOTH files (never one old, one new); the next run points the output folder at it and makes what depends on it again",
+   "state": "ok",
+   "detail": "killed (exit 9); on record {'a': 2, 'b': 2}, the record's files read {'a': 'two', 'b': 'two'}, the output folder still showed {'a': 'one', 'b': 'one', 'c': 'one'}; next run: ab CURRENT, c RAN, output folder reads {'a': 'two', 'b': 'two', 'c': 'two'}"
+  },
+  {
+   "id": "TXP-06",
+   "name": "two outputs that are, or could be, the same file are refused before anything runs; two different files in one folder are accepted",
+   "state": "ok",
+   "detail": "two outputs, one file (Dot's case): refused; the same file written two ways: refused; the same file through a dot: refused; names that differ only in capitals: refused; names that differ only in how an accent is stored: refused; an output inside another output: refused; another stage's file: refused; the manifest's own name: refused; the runner's log folder: refused; control, two files in one folder: RAN"
+  },
+  {
+   "id": "TXP-07",
+   "name": "a later command cannot write over a published file; and one that swaps its own file into the output folder changes neither the record nor the version, the link is put back, and what was made after it read the real file",
+   "state": "ok",
+   "detail": "writing over a.txt: refused, it still reads 'one', problems of a: none; after a swap: the output folder's a.txt is a link again (True) and reads 'one', version 1"
+  },
+  {
+   "id": "REL-04",
+   "name": "a tool that releases the old way, straight from the record (everything PASS on record, the owner's permission signed), releases nothing; the same file goes out only with the checks this process ran itself",
+   "state": "ok",
+   "detail": "on record: PASS; the old call: [('UNVERIFIED', 'world')], file released: False; guard the old way: ['UNVERIFIED']; with this process's own checks: released"
+  },
+  {
+   "id": "REL-05",
+   "name": "a failing world with a PASS forged into the record and the owner's permission: the low-level step refuses it without the checks (UNVERIFIED) and with them (the check found FAIL, the record says PASS)",
+   "state": "ok",
+   "detail": "on record: PASS; the old call: [('UNVERIFIED', 'world')]; with this process's checks: [('RECORD DIFFERS', 'world')]; anything released: False"
+  },
+  {
+   "id": "REL-06",
+   "name": "only what this run made and checked can go out: a file put into the record by hand with a PASS is not released by the runner or by the low-level step, and a check made on one version does not cover the next version of the same file",
+   "state": "ok",
+   "detail": "runner asked to release the stray file: exit 3, released: None; low-level step: [('UNVERIFIED', 'stray')]; the world file replaced by a new version with a PASS written for it: [('UNVERIFIED', 'world')]; anything released: False"
   },
   {
    "id": "RIG-P1",

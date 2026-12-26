@@ -5,6 +5,8 @@ How to run, stop, resume, re-run, read the logs, read a failure, and release. Ma
     python3 studio/run.py projects/NAME.json [--out DIR]
 Everything a project makes goes into its output folder (default `out/NAME/`, not in git): the files, `manifest.json`, `gate-report.md`, `gate-report.json`, `logs/`.
 
+Where the files really are: every successful stage becomes one read-only folder, `OUT/.store/STAGE/VERSION/`, and `manifest.json` names the version in force for each file. `OUT/NAME` is a link to that version, kept for people and for `{out}` in commands. The manifest is the truth; the links are checked before every stage and repaired by every run. Nothing that was published is ever written over: a new result is a new version, the record switches to it in one write, and the old version is removed by a later run once no record names it.
+
 Exit code | Meaning
 ---|---
 0 | every stage completed and nothing blocks a release
@@ -14,6 +16,8 @@ Exit code | Meaning
 
 ## Stop, pause, resume
 Stop the runner at any time (Ctrl-C or kill). Nothing half-made is published: each attempt writes into its own folder under `OUT/.staging/` and files appear in `OUT/` only when the whole stage succeeded. Run the same command again to resume: finished stages are kept (CURRENT), unfinished ones run. Staging folders left by a killed runner are removed by the next run.
+
+If a run dies or fails while publishing: the record still names a complete, intact version of every file (the earlier one, or the new one for all of a stage's files together, never a mix). Run the same command again. It clears what the dead run left in `.staging/` and `.store/`, puts the links right and carries on. A stage that could not publish is a FAILED row in the report with the reason.
 
 ## Re-run
 Run the same command. A stage runs again only if something it depends on changed: its command, an input file, a script it runs or imports, the Python version, or the policy. To force everything, delete the output folder. Gates are run again on every run whatever is on record.
@@ -29,11 +33,13 @@ State | What happened | What to do
 FAILED | the command failed every allowed attempt, or wrote no output, or an input changed while it ran | read `logs/STAGE.log`; fix; run again
 BLOCKED | an input is failed, unchecked, stale or a draft | fix the stage it names first
 RAN (DRAFT) | a diagnostic preview: made so you can look, never releasable | nothing; it is for looking
-Problem codes in the report: UNREGISTERED, MISSING FILE, CHANGED, RECORD CHANGED, STALE INPUT, CYCLE, UNKNOWN KIND, NO REQUIREMENTS, NO VERDICT, STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED, UNSIGNED, BAD SIGNATURE, NOT BUILT.
+Problem codes in the report: UNREGISTERED, MISSING FILE, CHANGED, RECORD CHANGED, STALE INPUT, CYCLE, UNKNOWN KIND, NO REQUIREMENTS, NO VERDICT, STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED, UNSIGNED, BAD SIGNATURE, NOT BUILT, UNVERIFIED, RECORD DIFFERS.
 
 ## Release
     python3 studio/run.py projects/NAME.json --release FILE_ID DEST
 The only way a file leaves a project. The run must end clear in that same run (gates run again, owner's signatures verified). Otherwise nothing is copied. Undo: delete DEST; the release is listed under `releases` in the manifest.
+
+What can be released is only a file a stage of the project made or confirmed in that same run. The release step never reads a machine verdict from the record: it accepts only the checks that run performed itself, on exactly that version (problem codes UNVERIFIED, RECORD DIFFERS). A tool that calls `manifest.guard(..., 'release')` or `manifest.promote` the old way, as `film/comp.py` and `film/chapter.py` do, releases nothing.
 Nothing can be released today: nobody is enrolled as owner, so no source carries release permission, and the film checks `sequence` and `shot`, the plate check and the sound check are not built.
 
 ## People's decisions (signatures)

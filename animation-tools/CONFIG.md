@@ -15,6 +15,8 @@ A stage is one of:
 - a command: `{"id", "needs": [earlier stage ids], "run": ["{py}", script, args...], "cwd": folder inside the tools, "makes": [{"id", "kind", "path", "shot"?, "frames"?}], "retries": 0-5 (default 1), "timeout": seconds (default 3600), "diagnostic": true|false}`
 
 Placeholders in `run`: `{py}` this Python, `{root}` the tools, `{out}` the project's published files (read only), `{stage}` this attempt's folder (write here; paths in `makes` are relative to it).
+
+Output paths: relative, inside the output folder, no two outputs of a project the same file (compared after tidying the path, ignoring capitals and how accents are stored), none inside another, none on a name the runner keeps (`manifest.json`, `manifest.json.lock`, `gate-report.md`, `gate-report.json`, `logs/`, anything starting with a dot).
 Rules checked before anything runs: unique plain ids; needs only earlier stages; the command is this Python; output paths relative; kinds known to the policy; source files inside the tools or the project folder; output folder not inside the tools' code.
 Projects today: `ch34-sample.json` (the 708-frame regression scene), `storm-street.json` (a second, unrelated scene). Both grey only.
 
