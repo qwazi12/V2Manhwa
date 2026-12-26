@@ -6,7 +6,7 @@ A check that crashes, or stops the process, is a FAIL on record. A check that re
 All of a gate's evidence is kept on the verdict, the passing lines too, so what was covered can be read back."""
 import sys,json,hashlib,importlib.util; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'world')]
-import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract
+import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors
 from manifest import sha
 rec=CK.rec
 SEEN={}                                                         # what THIS process found by running the checks itself. Held in memory only, never written or read from anywhere
@@ -73,7 +73,8 @@ ROUTES={
          'blocking':(g_blocking,['gates/blocking.py']),
          'contact':(lambda c:interaction_check.events(c.bake()['frames'],c.plan().SHOTS),['gates/interaction_check.py']),
          'timeline':(lambda c:timeline.check_plan(c.plan().SHOTS,c.bake()['fps'])+timeline.check_bake(c.bake(),c.plan().SHOTS),['gates/timeline.py']),
-         'continuity':(lambda c:continuity.check(c.bake()['frames'],c.plan().SHOTS,c.bake()['fps']),['gates/continuity.py'])},
+         'continuity':(lambda c:continuity.check(c.bake()['frames'],c.plan().SHOTS,c.bake()['fps']),['gates/continuity.py']),
+         'actors':(lambda c:world_actors.check(c.bake(),c.plan()),['gates/world_actors.py'])},
  'world':{'world':(g_world,['world/qa.py','world/engine.py'])},
  'design':{'sheetdata':(g_sheetdata,['gates/rigcontract.py'])},
  'rig':{'rig':(g_rig,['gates/rigcontract.py'])},

@@ -15,6 +15,10 @@ held drawing sits on a frame the camera has moved from the two cameras. Every ga
   ASM-06 depth      the plate is laid on the set and seen from each frame's camera (backdrop.py): a ground anchor and a wall anchor sit where the
                     camera sees them, early and late. One flat crop (--flat-bg, a draft fallback) is refused where the ground would visibly slide
   ASM-07 paint      how much of a frame the plate has no paint for (hidden from the guide camera, or outside the plate)
+  ASM-08 lineage    every layer was drawn over this guide pack, or over an earlier one (--earlier) in which its own actors and the camera of the shot
+                    are unchanged; a layer whose actor has changed is STALE and fails, and nobody else's layer falls with it
+  ASM-09 props      the world-prop layer (SHOT/props/) names the loose things it draws and has paint where the camera sees each of them
+  ASM-10 alive      a conscious actor in the picture (plan STATES) is not one held drawing for more than ALIVE_HOLD frames
   VID-01 video      the video has exactly the exported frames, each decoded frame is its exported frame within MAX_VIDEO_ERR, and is nearer
                     to it than to the frame before or after (so the frames are in order)
 Exit 0 PASS, 3 a person must look, 1 FAIL, 2 wrong use."""
@@ -24,8 +28,8 @@ import numpy as np, cv2
 HERE=Path(__file__).resolve().parent; R=HERE.parent
 for d in ('gates','grey3d','finish'):
     if str(R/d) not in sys.path: sys.path.insert(0,str(R/d))
-import planfile,timeline,parents,exposure as EX,layers as LY,guides as GD,backdrop as BK,cam as CAM
-RULES='asm-2'
+import planfile,timeline,parents,exposure as EX,layers as LY,guides as GD,backdrop as BK,cam as CAM,world_actors as WA
+RULES='asm-3'
 STILL=0.05                                  # metres a second: below this for every joint, on a frame, the actor is not moving (a hold, with the measured reason)
 HIP_RUN,HIP_WALK,JOINT_WALK=2.2,0.4,1.0     # metres a second, diagnostic defaults: the hips travel at a run / a walk; below a walk, the fastest joint still acts (walk) or barely moves (dialogue)
 MAX_VIDEO_ERR=2.5                          # mean difference a channel (of 255) allowed between an exported frame and the same frame decoded from the video
@@ -34,6 +38,11 @@ CRF=12
 BG_SS=2                                     # the background is projected at this many times the canvas and reduced, so far ground does not shimmer
 ANCHOR_MAX=1.5                              # pixels: the built background must show a ground anchor and a wall anchor this near to where the frame's camera sees them
 SLIDE_MAX=1.5                               # pixels: one flat crop is refused when it would let the ground slide this far under the actors over the shot
+HAIR_ONLY='only the hair guide differs'       # a layer drawn over an earlier pack whose actor's body and camera are the same and whose hair guide has moved: for a person, with the distance
+ALIVE_HOLD=24                               # frames: a conscious actor in the picture is not one held drawing for longer than this (plan STATES; gates/world_actors.py)
+PROP_NEAR=10                                # pixels, added to a loose thing's own size on screen: paint this near to where the camera sees it counts as that thing
+PROP_FOUND=0.8                              # share of the loose things in view that must have paint where the camera sees them
+SHEET_COLS,SHEET_ROWS=8,6                   # the sheet of every decoded frame: frames a page
 NO_PAINT_MAX=0.005                          # share of a frame the plate may have no paint for (hidden in the guide, or outside it) before a person must look
 def rec(rule,verdict,shot,frames,expected,observed): return dict(rule=rule,verdict=verdict,shot=shot,frames=frames,expected=expected,observed=observed)
 def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
@@ -58,7 +67,7 @@ def still_frames(FR,actor,a,N):
         J0,J1=FR[n0]['J'].get(actor),FR[n1]['J'].get(actor)
         return max(float(np.linalg.norm(np.array(J1[j],float)-np.array(J0[j],float)))*24 for j in GD.POINTS if j in J0 and j in J1) if J0 and J1 else 99.0
     v=[top(a+k-1,a+k) if k else top(a,a+1) if N>1 else 0.0 for k in range(N)]; return [x<STILL for x in v],v
-def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,places=(),flat_bg=False):
+def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,places=(),flat_bg=False,B=None,packs=None):
     F=[]; s=next(x for x in G['shots'] if x['id']==sid); a,b=s['timeline']; N=b-a+1; rows=s['frame_list']; W,H=G['canvas']; O=Path(out)/sid; O.mkdir(parents=True); D=Path(ddir)/sid; gdir=Path(gdir)
     MR=next((r for r in records['records'] if r['type']=='movement' and r['shot']==sid),None); DR={r['actor']:r for r in records['records'] if r['type']=='design'}
     # ASM-01
@@ -78,21 +87,31 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
     need={}; allow={}; over={}
     for k,r in enumerate(rows):
         for w,f in r['files']['actors'].items(): allow.setdefault(w,[False]*N)[k]=True; need.setdefault(w,[False]*N)[k]=fig(f)
-        for o in r['limb_in_front']: over.setdefault(o['actor'],[False]*N)[k]=True
     # the drawings given
     given={}; odd=[]
     if D.is_dir():
         for sub in sorted(p for p in D.iterdir() if p.is_dir() and p.name!='bg'):
             for f in sorted(sub.iterdir()):
+                if f.name in SIDE: continue
                 m=re.fullmatch(re.escape(sub.name)+r'-(\d{4})\.png',f.name)
                 if m and a<=int(m.group(1))<=b: given.setdefault(sub.name,{})[int(m.group(1))-a]=f
                 else: odd.append(f'{sub.name}/{f.name}')
     def role(name):
         if name=='fx': return None,'fx'
+        if name=='props': return None,'props'
+        if '+' in name and len(set(name.split('+')))==len(name.split('+'))>1 and all(w in allow for w in name.split('+')): return name,'group'
         for suf in ('-injury','-over'):
             if name.endswith(suf) and name[:-len(suf)] in allow: return name[:-len(suf)],suf[1:]
         return (name,'base') if name in allow else (None,None)
     drawings=[]; sheet_layers=[]; stack_layers=[]; miss=[]; info=[]; (O/'drawings').mkdir()
+    groups={n:n.split('+') for n in given if role(n)[1]=='group'}; member={w:g for g,ws in groups.items() for w in ws}
+    miss+=[f'{w} is drawn alone and also inside {g}: one of the two' for w,g in member.items() if w in given]
+    over={}
+    for k,r in enumerate(rows):
+        for o in r['limb_in_front']:
+            if member.get(o['actor']) and member.get(o['actor'])==member.get(o.get('in_front_of')): continue      # inside one drawing of both, the drawing itself puts the limb in front
+            over.setdefault(o['actor'],[False]*N)[k]=True
+    F+=lineage(sid,a,b,D,given,role,gdir,B,packs)
     def add_layer(name,kind,actor,on,why_off,place_actor=None):
         g=given.get(name,{}); X=[]; cur=None; held=[None]*N
         for k in range(N):
@@ -105,7 +124,8 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
             src=g[k]; i=f'{name}-{a+k:04d}'; rel=f'drawings/{name}/{i}.png'; (O/rel).parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(src,O/rel); d=dict(id=i,file=rel,sha256=sha(O/rel),size=[W,H])
             if kind=='character':
                 pr={}
-                if actor in DR: pr['design']=dict(id=DR[actor]['id'],sha256=DR[actor]['sha256'])
+                if isinstance(actor,list): pr['designs']=[dict(id=DR[w]['id'],sha256=DR[w]['sha256']) for w in actor if w in DR]
+                elif actor in DR: pr['design']=dict(id=DR[actor]['id'],sha256=DR[actor]['sha256'])
                 if MR: pr['movement']=dict(id=MR['id'],sha256=MR['sha256'])
                 d['parents']=pr
             drawings.append(d)
@@ -117,14 +137,17 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
                 X.append(dict(drawing=f'{name}-{a+held[k]:04d}',first=k,last=j)); k=j+1
         for x,y in runs([h is None and not on[k] for k,h in enumerate(held)]): X.append(dict(drawing=None,first=x,last=y))
         M=[]; cls=[]
-        st,sv=still_frames(FR,actor,a,N) if kind=='character' else ([False]*N,[0]*N)
+        who=actor if isinstance(actor,list) else [actor]; label=' and '.join(who) if kind=='character' else ''
+        if kind=='character': SS_=[still_frames(FR,w,a,N) for w in who]; st=[all(x[0][k] for x in SS_) for k in range(N)]; sv=[max(x[1][k] for x in SS_) for k in range(N)]
+        else: st,sv=[False]*N,[0]*N
+        def sclass(k0,k1): return max((speed_class(FR,w,a,k0,k1) for w in who),key=lambda c:(('dialogue','walk','run').index(c[0]),c[1],c[2]))
         for x,y in runs(on):
             if kind!='character': M.append(dict(first=x,last=y,motion='effects')); continue
             quiet=[r_ for r_ in ([max(x,q0-1),q1] for q0,q1 in runs([x<=k<=y and st[k] for k in range(N)])) if r_[1]-r_[0]+1>=4]      # at least 4 frames with one unchanged pose: the frame the pose is reached on, and every frame after it on which no joint has moved
             k=x
             for q0,q1 in quiet+[[y+1,y+1]]:
-                if k<q0: c,hs,ts=speed_class(FR,actor,a,k,q0-1); cls.append(f'{c} on film frames {a+k} to {a+q0-1} (hips {hs} m/s, fastest joint {ts} m/s)'); M.append(dict(first=k,last=q0-1,motion=c))
-                if q0<=y: M.append(dict(first=q0,last=q1,motion='hold',reason=f'the baked movement is still here: no joint of {actor} moves faster than {max(sv[q0:q1+1]):.3f} metres a second on film frames {a+q0} to {a+q1}')); cls.append(f'still on film frames {a+q0} to {a+q1}')
+                if k<q0: c,hs,ts=sclass(k,q0-1); cls.append(f'{c} on film frames {a+k} to {a+q0-1} (hips {hs} m/s, fastest joint {ts} m/s)'); M.append(dict(first=k,last=q0-1,motion=c))
+                if q0<=y: M.append(dict(first=q0,last=q1,motion='hold',reason=f'the baked movement is still here: no joint of {label} moves faster than {max(sv[q0:q1+1]):.3f} metres a second on film frames {a+q0} to {a+q1}')); cls.append(f'still on film frames {a+q0} to {a+q1}')
                 k=q1+1
         for x,y in runs([not v for v in on]): M.append(dict(first=x,last=y,motion='off',reason=why_off))
         X.sort(key=lambda e:e['first']); M.sort(key=lambda e:e['first']); place=None; far=0.0
@@ -139,7 +162,8 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
                 if abs(q[0]-1)>1e-5 or abs(q[1])>.004 or abs(q[2])>.004: place[k]=q; far=max(far,abs(c1[0]-c0[0]),abs(c1[1]-c0[1]))
             if not any(place): place=None
         L=dict(name=name,kind=kind,motion=M,exposures=X)
-        if kind=='character': L['actor']=actor
+        if kind=='character' and isinstance(actor,list): L['actors']=actor
+        elif kind=='character': L['actor']=actor
         sheet_layers.append(L); SL=dict(name=name,kind=kind,exposure=dict(sheet='sheet.json',sha256='',layer=name))
         if place: SL['place']=place
         stack_layers.append(SL); n_on=sum(on); nd=len(set(h for h in held if h is not None)); info.append(f"{name}: {nd} drawing(s) over {n_on} frame(s)"+(f", {round(nd*24/n_on,1)} a second" if n_on else '')+(f"; {'; '.join(cls)}" if cls else '')+(f"; the camera moves a held drawing up to {far:.1f} px" if place else ''))
@@ -155,10 +179,19 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
     E3='two actors whose pictures overlap keep one order from the back through the shot'
     F.append(rec('ASM-03','NEEDS REVIEW' if swaps else 'PASS',sid,[a,b],E3,'; '.join(swaps) if swaps else 'order from the back: '+', '.join(order)))
     unknown=[n for n in given if role(n)==(None,None)]
-    base=[w for w in order if w in given or any(need.get(w,[]))]
+    base=[w for w in order if w in given or member.get(w) in given or any(need.get(w,[]))]
+    def seen_on(w,name):
+        on=[bool(need[w][k] or (allow[w][k] and k in given.get(name,{}))) for k in range(N)]; rr=runs(need[w]); return [on[k] or (bool(rr) and rr[0][0]<=k<=rr[-1][1] and allow[w][k]) for k in range(N)]
     for w in base:
-        on=[bool(need[w][k] or (allow[w][k] and k in given.get(w,{}))) for k in range(N)]
-        rr=runs(need[w]); on=[on[k] or (bool(rr) and rr[0][0]<=k<=rr[-1][1] and allow[w][k]) for k in range(N)]
+        g=member.get(w)
+        if g:
+            ws=[u for u in order if u in groups[g]]; on=seen_on(w,g)
+            if w!=ws[-1]: continue                                  # the drawing of several actors together is laid where the one nearest the camera stands
+            gon=[any(seen_on(u,g)[k] for u in ws) for k in range(N)]; add_layer(g,'character',ws,gon,'none of them is in the picture in the guides',place_actor=ws[-1])
+            for u in ws:
+                if u+'-injury' in given: f0=min(given[u+'-injury']); uo=seen_on(u,g); add_layer(u+'-injury','character',u,[uo[k] and k>=f0 for k in range(N)],'no injury layer was given for these frames, or the actor is not in the picture',place_actor=u)
+            continue
+        on=seen_on(w,w)
         add_layer(w,'character',w,on,'not in the picture in the guides',place_actor=w)
         if w+'-injury' in given:
             f0=min(given[w+'-injury']); add_layer(w+'-injury','character',w,[on[k] and k>=f0 for k in range(N)],'no injury layer was given for these frames, or the actor is not in the picture',place_actor=w)
@@ -169,13 +202,15 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
             add_layer(w+'-over','character',w,on,'no limb of this actor is in front of another actor on these frames',place_actor=w)
     if 'fx' in given: f0=min(given['fx']); add_layer('fx','effects',None,[k>=f0 for k in range(N)],'the effect has not started')
     E2='every layer has a drawing from the first frame the guides show it, and every file given is used'
-    if miss or unknown: F.append(rec('ASM-02','FAIL',sid,[a,b],E2,'; '.join(miss+[f'the folder {n} is not an actor of this shot, ACTOR-injury, ACTOR-over or fx' for n in unknown])))
+    if miss or unknown: F.append(rec('ASM-02','FAIL',sid,[a,b],E2,'; '.join(miss+[f'the folder {n} is not an actor of this shot, ACTOR+ACTOR, ACTOR-injury, ACTOR-over, props or fx' for n in unknown])))
     elif odd: F.append(rec('ASM-02','NEEDS REVIEW',sid,[a,b],E2,f'{len(odd)} file(s) do not follow LAYER-NNNN.png inside the shot and were not used: '+', '.join(odd[:5])))
     else: F.append(rec('ASM-02','PASS',sid,[a,b],E2,'; '.join(info)))
     # background: the window of the painted plate each frame sees, one picture a frame while the camera moves
-    plate=D/'bg'/'bg.png'; gimg=cv2.imread(str(gdir/s['bg']['guide'])); wins=[tuple(r['bg_window']) for r in rows]; bgx=[]; E5='a painted background plate was given for the shot'
-    if plate.is_file():
-        pl=cv2.imread(str(plate)); f=pl.shape[1]/gimg.shape[1]; F.append(rec('ASM-05','PASS' if abs(pl.shape[0]/gimg.shape[0]-f)<.01 and f>=1 else 'NEEDS REVIEW',sid,[a,b],E5,f'bg.png is {pl.shape[1]} by {pl.shape[0]}, {f:g} times the guide; '+('each frame shows one flat crop of it (asked for with --flat-bg: a draft fallback, no depth)' if flat_bg else 'each frame shows it laid on the set (ground, walls, sky) and seen from its own camera')))
+    plate=D/'bg'/'bg.png'; gimg=cv2.imread(str(gdir/s['bg']['guide'])); wins=[tuple(r['bg_window']) for r in rows]; bgx=[]; E5='a painted background plate was given for the shot'; gl=None
+    farp,gndp=D/'bg'/'far.png',D/'bg'/'ground.png'; two=farp.is_file() and gndp.is_file() and not flat_bg
+    if two: gl=cv2.imread(str(gndp),cv2.IMREAD_UNCHANGED); two=gl is not None and gl.ndim==3 and gl.shape[2]==4 and cv2.imread(str(farp)).shape[:2]==gl.shape[:2]
+    if two or plate.is_file():
+        pl=cv2.imread(str(farp if two else plate)); f=pl.shape[1]/gimg.shape[1]; F.append(rec('ASM-05','PASS' if abs(pl.shape[0]/gimg.shape[0]-f)<.01 and f>=1 else 'NEEDS REVIEW',sid,[a,b],E5,(f'far.png and ground.png are {pl.shape[1]} by {pl.shape[0]}, {f:g} times the guide; the ground plate is used on the ground where it has paint, the far plate everywhere else; ' if two else f'bg.png is {pl.shape[1]} by {pl.shape[0]}, {f:g} times the guide; ')+('each frame shows one flat crop of it (asked for with --flat-bg: a draft fallback, no depth)' if flat_bg else 'each frame shows it laid on the set (ground, walls, sky) and seen from its own camera')))
     else: pl=None; F.append(rec('ASM-05','NEEDS REVIEW',sid,[a,b],E5,'no bg.png was given: the grey set of the guides stands in as the background'))
     last=None; prev_bg=None; Cg=s['bg']['guide_camera']; gs=(gimg.shape[1],gimg.shape[0]); cams=[json.dumps(r['camera'],sort_keys=True) for r in rows]; nopaint=[]
     if pl is not None: F+=depth_check(sid,a,b,rows,FR,Cg,gs,places,wins,W,H,flat_bg)
@@ -184,7 +219,9 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
         if key!=last:
             i=f'bg-{a+k:04d}'; rel=f'drawings/bg/{i}.png'; (O/rel).parent.mkdir(parents=True,exist_ok=True)
             if pl is not None and not flat_bg:
-                gx,gy,what,hid,outp=BK.look(Cg,gs,r['camera'],(W*BG_SS,H*BG_SS),places); im=cv2.resize(BK.paint(pl,gx,gy,f),(W,H),interpolation=cv2.INTER_AREA); nopaint.append((float((hid|outp).mean()),a+k,float(hid.mean()),float(outp.mean())))
+                gx,gy,what,hid,outp=BK.look(Cg,gs,r['camera'],(W*BG_SS,H*BG_SS),places); im=BK.paint(pl,gx,gy,f)
+                if two: g4=BK.paint(gl,gx,gy,f); al=(g4[...,3:].astype(np.float32)/255)*(what==1)[...,None]; im=(im*(1-al)+g4[...,:3]*al+.5).astype(np.uint8)
+                im=cv2.resize(im,(W,H),interpolation=cv2.INTER_AREA); nopaint.append((float((hid|outp).mean()),a+k,float(hid.mean()),float(outp.mean())))
             elif pl is not None: x0,y0,x1,y1=wins[k]; Mx=np.array([[(x1-x0)/W*f,0,x0*f],[0,(y1-y0)/H*f,y0*f]],np.float64); im=cv2.warpAffine(pl,Mx,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REPLICATE)
             else: im=cv2.imread(str(gdir/r['files']['plate']))
             if bgx and prev_bg is not None and np.array_equal(prev_bg,im): bgx[-1]['last']=k; last=key; continue      # the camera moved and the picture did not change (a flat part of the plate): the same picture is held, not counted again
@@ -197,6 +234,29 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
         c='camera' if e['first']==e['last'] else 'still'
         if bgm and bgm[-1]['motion']==c: bgm[-1]['last']=e['last']
         else: bgm.append(dict(first=e['first'],last=e['last'],motion=c))
+    if 'props' in given:
+        g=given['props']; held=[None]*N; cur=None; hs={k:sha(f) for k,f in g.items()}
+        for k in range(N):
+            if k in g and cur is not None and hs[k]==hs[cur]: pass      # the same picture again (nothing in it moved and neither did the camera): it is held, not counted as another
+            elif k in g: cur=k
+            elif cur is not None and cams[k]!=cams[cur]: cur=None      # a prop picture is one camera's view of the things: it cannot be held while the camera moves
+            held[k]=cur
+        gaps=runs([h is None for h in held]); PX=[]
+        for k in sorted(set(h for h in held if h is not None)): i=f'props-{a+k:04d}'; rel=f'drawings/props/{i}.png'; (O/rel).parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(g[k],O/rel); drawings.append(dict(id=i,file=rel,sha256=sha(O/rel),size=[W,H]))
+        for x,y in runs([h is not None for h in held]):
+            k=x
+            while k<=y:
+                j=k
+                while j<y and held[j+1]==held[k]: j+=1
+                PX.append(dict(drawing=f'props-{a+held[k]:04d}',first=k,last=j)); k=j+1
+        F+=props_check(sid,a,b,D/'props',g,gaps,rows,FR,B,places,W,H)
+        if not gaps:
+            pm_=[]
+            for e in PX:
+                c='camera' if e['first']==e['last'] else 'still'
+                if pm_ and pm_[-1]['motion']==c: pm_[-1]['last']=e['last']
+                else: pm_.append(dict(first=e['first'],last=e['last'],motion=c))
+            sheet_layers.insert(0,dict(name='props',kind='camera',motion=pm_,exposures=PX)); stack_layers.insert(0,dict(name='props',kind='background-overlay',exposure=dict(sheet='sheet.json',sha256='',layer='props')))
     sheet_layers.insert(0,dict(name='bg',kind='camera',motion=bgm,exposures=bgx)); stack_layers.insert(0,dict(name='bg',kind='background',exposure=dict(sheet='sheet.json',sha256='',layer='bg')))
     files={}
     if draft:
@@ -208,6 +268,7 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
     for l in stack_layers:
         if 'exposure' in l: l['exposure']['sha256']=h
     (O/'stack.json').write_text(json.dumps(dict(format='layers-1',shot=sid,canvas=[W,H],colour='sRGB8',fps=24,frames=N,files=files,layers=stack_layers),indent=1))
+    F+=alive(P,FR,sid,a,b,sheet_layers)
     ps=next(x for x in P.SHOTS if x['id']==sid); F+=EX.check(O/'sheet.json',dict(ps,f=(a,b+1)),records); L=LY.check(O/'stack.json'); F+=L; man=None; failed=EX.verdict(F)=='FAIL'
     if failed and diagnostic and EX.verdict(L)!='FAIL':            # a failed shot is exported only when asked for, and every frame says it is blocked
         st=json.loads((O/'stack.json').read_text()); (O/'plates').mkdir(exist_ok=True); marks=[]
@@ -220,6 +281,101 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
         except LY.StackError as x: F.append(rec('EXPORT-01','FAIL',sid,[a,b],'the shot exports',str(x)))
     else: F.append(rec('EXPORT-01','FAIL',sid,[a,b],'the shot exports','not exported: the shot fails its checks'))
     return dict(shot=sid,blocked=failed,timeline=[a,b],findings=F,export=(O/'frames') if man else None,export_sha=sha(O/'frames'/'export.json') if man else None,layers=info,cadence=EX.cadence(sheet))
+SIDE=('drawn-over.json','props.json')
+def alive(P,FR,sid,a,b,sheet_layers):
+    """ASM-10: the drawing schedule is held to the world state of the plan. A conscious actor who is in the picture is not one drawing held for more than
+    ALIVE_HOLD frames, however still the movement file has them: someone alive breathes, shifts their weight and looks. An unconscious one may be held."""
+    if not getattr(P,'STATES',None): return []
+    E10=f'a conscious actor in the picture (plan STATES) is not one held drawing for more than {ALIVE_HOLD} frames; an unconscious one may be held'; bad=[]; ok=[]; unk=[]
+    for L in sheet_layers:
+        who=L.get('actors') or ([L['actor']] if L.get('actor') else [])
+        if L['kind']!='character' or not who or L['name'].endswith(('-injury','-over')): continue
+        worst=0
+        for x in L['exposures']:
+            if x['drawing'] is None: continue
+            n=x['last']-x['first']+1; worst=max(worst,n)
+            if n<=ALIVE_HOLD: continue
+            C={w:[WA.conscious_at(P,w,FR[a+k]['t']) for k in range(x['first'],x['last']+1)] for w in who}; aw=[w for w in who if max((y_-x_+1 for x_,y_ in runs([c is True for c in C[w]])),default=0)>ALIVE_HOLD]
+            if aw: st=WA.state_at(P.STATES.get(aw[0]),FR[a+x['first']]['t']) or {}; bad.append(f"{L['name']}: one drawing ({x['drawing']}) is held for {n} frames (film frames {a+x['first']} to {a+x['last']}) while {' and '.join(aw)} is conscious ({st.get('state','')})")
+            elif any(c is None for w in who for c in C[w]): unk.append(f"{L['name']}: held {n} frames and the plan gives no state there")
+        if not any(q.startswith(L['name']+':') for q in bad+unk): ok.append(f"{L['name']} (longest hold {worst})")
+    if bad: return [rec('ASM-10','FAIL',sid,[a,b],E10,'; '.join(bad))]
+    if unk: return [rec('ASM-10','NEEDS REVIEW',sid,[a,b],E10,'; '.join(unk))]
+    return [rec('ASM-10','PASS',sid,[a,b],E10,'; '.join(ok) or 'no character layer')]
+def lineage(sid,a,b,D,given,role,gdir,B,packs):
+    """ASM-08: which guide pack each layer was drawn over. A layer drawn over an earlier pack stands only while what it was drawn from is the same now:
+    its own actors' joints and the camera of this shot (parents.actor_sha), or for props every loose thing and the camera (parents.props_sha)."""
+    E8="every layer was drawn over this guide pack, or over an earlier one in which that layer's own actors and the camera of this shot have not changed since"
+    cur=sha(Path(gdir)/'guides.json'); packs=dict(packs or {}); packs.setdefault(cur,str(gdir)); bad=[]; kept=[]; said=0; old={}; soft=[]
+    for name in sorted(given):
+        who,kind=role(name); actors=name.split('+') if kind=='group' else [who] if who else []
+        f=D/name/'drawn-over.json'; gsha=None
+        if f.is_file():
+            try: gsha=json.loads(f.read_text()).get('guides_sha256') or 'nothing'
+            except Exception: gsha='unreadable'
+        if gsha is None:
+            if len(packs)>1 and (actors or kind=='props'): bad.append(f'{name}: several guide packs were given and the layer does not say which one it was drawn over (drawn-over.json)')
+            continue
+        said+=1
+        if gsha==cur: continue
+        if gsha not in packs: bad.append(f'{name}: it says it was drawn over the guide pack {str(gsha)[:12]}, which was not given'); continue
+        if gsha not in old:
+            od=Path(packs[gsha]); OG=json.loads((od/'guides.json').read_text()); pm=od/'movement.json'; os_=next((x for x in OG['shots'] if x['id']==sid),None)
+            old[gsha]=json.loads(pm.read_text()) if os_ is not None and list(os_['timeline'])==[a,b] and pm.is_file() and sha(pm)==OG['movement']['sha256'] else None
+        OB=old[gsha]
+        if OB is None: bad.append(f'{name}: the earlier guide pack {gsha[:12]} does not hold this shot on these film frames with its own copy of the movement file'); continue
+        if kind=='props': ch=['the loose things or the camera'] if parents.props_sha(OB,a,b)!=parents.props_sha(B,a,b) else []
+        else:
+            dif=[w for w in actors if parents.actor_sha(OB,a,b,w)!=parents.actor_sha(B,a,b,w)]; ch=[w for w in dif if parents.actor_sha(OB,a,b,w,'body')!=parents.actor_sha(B,a,b,w,'body')]
+            for w in dif:
+                if w in ch: continue
+                far=(0.,a)                                     # the body and the camera are the same, frame for frame: how far has the hair guide moved in the picture
+                for n in range(a,b+1):
+                    f=B['frames'][n]; h0,h1=OB['frames'][n]['J'][w].get('hair') or [],f['J'][w].get('hair') or []
+                    for u,v_ in zip(h0,h1):
+                        d=float(np.linalg.norm(np.array(CAM.project(np.array(f['eye'],float),np.array(f['look'],float),f['fov'],f.get('roll',0) or 0,np.array(u,float),GD.W,GD.H)[0])-np.array(CAM.project(np.array(f['eye'],float),np.array(f['look'],float),f['fov'],f.get('roll',0) or 0,np.array(v_,float),GD.W,GD.H)[0])))
+                        if d>far[0]: far=(d,n)
+                soft.append(f"{name}: {w}'s body and the camera are the same on every frame; {HAIR_ONLY}, by up to {far[0]:.1f} px (film frame {far[1]}), because what {w} did before this shot has changed")
+        if ch: bad.append(f"{name}: STALE. {', '.join(ch)} in this shot has changed since the guide pack {gsha[:12]} it was drawn over; it must be drawn again over the present guide")
+        else: kept.append(f'{name} (pack {gsha[:12]})')
+    if bad: return [rec('ASM-08','FAIL',sid,[a,b],E8,'; '.join(bad)+(f". Not stale, and not to be drawn again for this: {', '.join(kept)}" if kept else '')+(f". For a person: {'; '.join(soft)}" if soft else ''))]
+    if soft: return [rec('ASM-08','NEEDS REVIEW',sid,[a,b],E8,'; '.join(soft)+'. A person decides whether that hair is drawn again'+(f". Standing unchanged: {', '.join(k for k in kept if not any(s_.startswith(k.split(' (')[0]+':') for s_ in soft))}" if kept else ''))]
+    if not said and len(packs)==1: return []
+    return [rec('ASM-08','PASS',sid,[a,b],E8,(f"drawn over an earlier pack and still standing, their own actors and the camera unchanged: {', '.join(kept)}" if kept else 'every layer says it was drawn over this pack'))]
+def props_check(sid,a,b,folder,g,gaps,rows,FR,B,places,W,H):
+    """ASM-09: the world-prop layer draws the loose things of the scene, where the camera sees them. Each picture is held against the movement file:
+    a thing in view must have paint where the camera sees it, and paint must lie on a thing."""
+    E9=f'the prop layer has a picture for every frame, names the things it draws, at least {PROP_FOUND:.0%} of the loose things in view have paint where the camera sees them, and no paint lies where the scene has no such thing'
+    if gaps: return [rec('ASM-09','FAIL',sid,[a,b],E9,'no prop picture for film frames '+', '.join(f'{a+x} to {a+y}' for x,y in gaps[:4])+' (a prop picture is one camera view: it cannot be held while the camera moves)')]
+    ids=None; pj=folder/'props.json'
+    if pj.is_file():
+        try: ids=json.loads(pj.read_text()).get('entities')
+        except Exception: ids=None
+    S=(B or {}).get('stones') or {}
+    if not isinstance(ids,list) or not ids: return [rec('ASM-09','NEEDS REVIEW',sid,[a,b],E9,'props.json does not name the things this layer draws (entities: [ids])')]
+    ghost=[i for i in ids if i not in S]
+    if ghost: return [rec('ASM-09','FAIL',sid,[a,b],E9,f'{len(ghost)} thing(s) named are not in the movement file: '+', '.join(map(str,ghost[:5])))]
+    tot=hit_=0; stray=0; worst=None
+    for k,f in sorted(g.items()):
+        im=cv2.imread(str(f),cv2.IMREAD_UNCHANGED)
+        if im is None or im.ndim!=3 or im.shape[2]!=4: return [rec('ASM-09','FAIL',sid,[a+k,a+k],E9,f'{f.name} is not an RGBA picture')]
+        al=im[...,3]>40; C=rows[k]['camera']; e=np.array(C['eye'],float); cover=np.zeros((H,W),np.uint8); miss_=[]
+        for i,pz in FR[a+k].get('st',{}).items():
+            p=np.array(pz[:3],float); xy,kz=CAM.project(e,np.array(C['look'],float),C['fov'],C.get('roll',0) or 0,p,W,H)
+            if kz<0: continue
+            r_=int(PROP_NEAR+kz*max(S.get(i,[.2,.1,.2]))/2); x,y=int(round(xy[0])),int(round(xy[1]))
+            if not (0<=x<W and 0<=y<H): continue
+            t,_=BK.hit(e,(p+np.array([0,.02,0])-e)[None,None,:],places)
+            if t[0,0]<.999: continue                               # behind a wall from this camera
+            cv2.circle(cover,(x,y),r_,1,-1)
+            if i not in ids: continue
+            tot+=1; y0,y1,x0,x1=max(0,y-r_),min(H,y+r_+1),max(0,x-r_),min(W,x+r_+1)
+            if al[y0:y1,x0:x1].any(): hit_+=1
+            else: miss_.append(i)
+        n,lab,stats,_c=cv2.connectedComponentsWithStats(al.astype(np.uint8)); st_=sum(1 for j in range(1,n) if stats[j,cv2.CC_STAT_AREA]>=12 and not cover[lab==j].any()); stray+=st_
+        if (miss_ or st_) and worst is None: worst=f"film frame {a+k}: "+(f"no paint at {', '.join(miss_[:4])}" if miss_ else '')+(f"{'; ' if miss_ else ''}{st_} patch(es) of paint where no loose thing is" if st_ else '')
+    share=hit_/tot if tot else 1.0; ob=f'{len(g)} prop picture(s), {len(ids)} thing(s) named; {hit_} of {tot} sightings of a named thing have paint where the camera sees it ({share:.0%}); {stray} patch(es) of paint lie where the scene has no loose thing'+(f'; first: {worst}' if worst else '')
+    return [rec('ASM-09','PASS' if share>=PROP_FOUND and not stray else 'NEEDS REVIEW',sid,[a,b],E9,ob)]
 def depth_check(sid,a,b,rows,FR,Cg,gs,places,wins,W,H,flat_bg):
     """ASM-06: a ground anchor under the actors and an anchor on the first wall or building the guide camera looks at, early and late in the shot: where the built
     background shows each, against where the frame's own camera sees that spot (cam.project, the rule the joints use); and how far one flat crop would let the ground slide"""
@@ -277,32 +433,39 @@ def film(out,shots,W,H,name='draft'):
     pick=[]
     for S_ in shots:
         a,b=S_['timeline']; pick+=sorted({int(round(x)) for x in np.linspace(a,b,min(8,b-a+1))})
-    ok,got,worst=video_check(v,order,W,H,pick,FD/'contact-sheet.jpg')
-    facts=dict(video=f'film/{name}.mp4',sha256=sha(v),frames=got,seconds=round(got/24,3),first=ns[0],last=ns[-1],canvas=[W,H],worst_frame_error=round(worst[0],3),worst_frame=worst[1],contact_sheet='film/contact-sheet.jpg',contact_frames=pick,shots=[dict(id=S_['shot'],timeline=S_['timeline'],export=S_['export_sha']) for S_ in shots])
+    ok,got,worst=video_check(v,order,W,H,pick,FD/'contact-sheet.jpg',FD/'every-frame')
+    pages=sorted(p.name for p in (FD/'every-frame').glob('*.jpg')) if (FD/'every-frame').is_dir() else []
+    facts=dict(video=f'film/{name}.mp4',sha256=sha(v),frames=got,seconds=round(got/24,3),first=ns[0],last=ns[-1],canvas=[W,H],worst_frame_error=round(worst[0],3),worst_frame=worst[1],contact_sheet='film/contact-sheet.jpg',contact_frames=pick,every_frame_sheets=[f'film/every-frame/{p}' for p in pages],shots=[dict(id=S_['shot'],timeline=S_['timeline'],export=S_['export_sha']) for S_ in shots])
     return [rec('VID-01','PASS' if ok else 'FAIL','film',[ns[0],ns[-1]],E+f' within {MAX_VIDEO_ERR} of 255 a channel on average',f'{got} frame(s) decoded from the video, {len(order)} exported; the worst frame ({worst[1]}) differs by {worst[0]:.2f} of 255 on average; the contact sheet is cut from the decoded video and shows the first and last frame of every shot')],facts
-def video_check(v,order,W,H,pick=(),sheet=None):
+def video_check(v,order,W,H,pick=(),sheet=None,every=None):
     """decode the video and hold every frame to the exported picture it should be. order: [(film frame, shot, exported PNG)] -> (ok, frames decoded, (worst mean difference, its film frame))"""
-    raw=subprocess.run(['ffmpeg','-v','error','-i',str(v),'-f','rawvideo','-pix_fmt','bgr24','-'],capture_output=True).stdout; got=len(raw)//(W*H*3); worst=(0.0,None); cells=[]
+    raw=subprocess.run(['ffmpeg','-v','error','-i',str(v),'-f','rawvideo','-pix_fmt','bgr24','-'],capture_output=True).stdout; got=len(raw)//(W*H*3); worst=(0.0,None); cells=[]; allc=[]
     E=[cv2.imread(str(f)) for _,_,f in order]; diff=lambda d,e: float(np.abs(d.astype(np.int16)-e.astype(np.int16)).mean()); wrong=[]
     for i,(n,sid,f) in enumerate(order[:got]):
         d=np.frombuffer(raw,np.uint8,W*H*3,i*W*H*3).reshape(H,W,3); err=diff(d,E[i])
         if err>worst[0]: worst=(err,n)
         for j in (i-1,i+1):                                      # a decoded frame is nearer to its own exported picture than to its neighbours': the frames are in order
             if 0<=j<len(E) and diff(E[j],E[i])>=ORDER_MIN and diff(d,E[j])<err: wrong.append(n); break      # two exported frames that are almost one picture cannot be told apart after compression, and are not judged
+        if every is not None: c=cv2.resize(d,(W//4,H//4),interpolation=cv2.INTER_AREA); cv2.rectangle(c,(0,0),(150,18),(0,0,0),-1); cv2.putText(c,f'{sid} {n}  {i/24:.2f}s',(4,13),cv2.FONT_HERSHEY_SIMPLEX,.45,(255,255,255),1); allc.append(c)
         if n in pick: c=cv2.resize(d,(W//4,H//4),interpolation=cv2.INTER_AREA); cv2.rectangle(c,(0,0),(92,18),(0,0,0),-1); cv2.putText(c,f'{sid} {n}',(4,13),cv2.FONT_HERSHEY_SIMPLEX,.45,(255,255,255),1); cells.append(c)
     if wrong and worst[0]<=MAX_VIDEO_ERR: worst=(99.0,wrong[0])      # out of order counts as the worst there is
+    if every is not None and allc:                                # every decoded frame, in order, with its shot, film frame and time in the video: nothing is picked
+        Path(every).mkdir(parents=True,exist_ok=True); per=SHEET_COLS*SHEET_ROWS
+        for pg in range(0,len(allc),per):
+            cs=allc[pg:pg+per]+[np.zeros_like(allc[0])]*((-len(allc[pg:pg+per]))%SHEET_COLS); cv2.imwrite(str(Path(every)/f'frames-{order[pg][0]:05d}-{order[min(pg+per,len(allc))-1][0]:05d}.jpg'),np.vstack([np.hstack(cs[i:i+SHEET_COLS]) for i in range(0,len(cs),SHEET_COLS)]),[cv2.IMWRITE_JPEG_QUALITY,88])
     while cells and len(cells)%8: cells.append(np.zeros_like(cells[0]))
     if sheet and cells: cv2.imwrite(str(sheet),np.vstack([np.hstack(cells[i:i+8]) for i in range(0,len(cells),8)]),[cv2.IMWRITE_JPEG_QUALITY,90])
     return got==len(order) and len(raw)==got*W*H*3 and worst[0]<=MAX_VIDEO_ERR,got,worst
-def build(plan,bake,version,gdir,ddir,designs,out,ids,diagnostic=False,flat_bg=False):
+def build(plan,bake,version,gdir,ddir,designs,out,ids,diagnostic=False,flat_bg=False,earlier=()):
     t0=time.time(); out=Path(out)
     if out.exists() and any(out.iterdir()): raise SystemExit(f'{out} is not empty: an assembly is never written over')
     out.mkdir(parents=True,exist_ok=True); P=planfile.load(str(plan)); G=json.loads((Path(gdir)/'guides.json').read_text()); BKE=json.loads(Path(bake).read_text()); FR=BKE['frames']; DJ=json.loads(Path(designs).read_text())
     records=dict(format='parents-1',records=parents.movement(plan,bake,version)+[r for r in DJ.get('records',[]) if r.get('type')=='design']); (out/'records.json').write_text(json.dumps(records,indent=1))
     draft=any(r.get('draft') for r in records['records'] if r['type']=='design') or (Path(ddir)/'FIXTURE.txt').is_file(); S=[]; F=[]
+    packs={sha(Path(d)/'guides.json'):str(d) for d in [gdir,*earlier]}
     for sid in ids:
         if not any(x['id']==sid for x in G['shots']): F.append(rec('ASM-01','FAIL',sid,[0,0],'the guide pack holds the shot',f'the guide pack has no shot {sid}')); continue
-        r=shot(P,G,gdir,bake,FR,ddir,records,out,sid,draft,diagnostic,BKE.get('places') or [],flat_bg); S.append(r); F+=r['findings']
+        r=shot(P,G,gdir,bake,FR,ddir,records,out,sid,draft,diagnostic,BKE.get('places') or [],flat_bg,BKE,packs); S.append(r); F+=r['findings']
     facts={}
     blocked=any(r.get('blocked') for r in S)
     if S and all(r['export'] for r in S): W,H=G['canvas']; vf,facts=film(out,S,W,H,'blocked-diagnostic' if blocked else 'draft'); F+=vf
@@ -316,9 +479,11 @@ def build(plan,bake,version,gdir,ddir,designs,out,ids,diagnostic=False,flat_bg=F
     (out/'report.md').write_text('\n'.join(L)+'\n'); return rep
 if __name__=='__main__':
     A=sys.argv[1:]
-    diag='--diagnostic' in A; flat='--flat-bg' in A; A=[x for x in A if x not in ('--diagnostic','--flat-bg')]
+    diag='--diagnostic' in A; flat='--flat-bg' in A; early=[]
+    if '--earlier' in A: i=A.index('--earlier'); early=A[i+1].split(','); del A[i:i+2]
+    A=[x for x in A if x not in ('--diagnostic','--flat-bg')]
     if len(A)!=8: print(__doc__.split('\n')[1]); sys.exit(2)
-    rep=build(*A[:7],A[7].split(','),diagnostic=diag,flat_bg=flat)
+    rep=build(*A[:7],A[7].split(','),diagnostic=diag,flat_bg=flat,earlier=early)
     for f in rep['findings']:
         if f['verdict']!='PASS': print(f"{f['rule']} {f['verdict']} | {f['shot']} | {f['observed'][:300]}")
     print(f"verdict: {rep['verdict']} ({sum(f['verdict']=='FAIL' for f in rep['findings'])} fail, {sum(f['verdict']=='NEEDS REVIEW' for f in rep['findings'])} for a person, {sum(f['verdict']=='PASS' for f in rep['findings'])} pass); {rep['seconds']} s, peak memory {rep['peak_memory_mb']} MB"); sys.exit({'PASS':0,'FAIL':1}.get(rep['verdict'],3))

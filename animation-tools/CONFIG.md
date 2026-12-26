@@ -25,7 +25,7 @@ Projects today: `ch34-sample.json` (the 708-frame regression scene), `storm-stre
 Kind | Gates and rule versions
 ---|---
 plan | coverage cov-2, frames tl-2
-bake | source src-1, joints jnt-1, movement mov-8, camera cam-4, blocking blk-6, contact int-1, timeline tl-2, continuity cut-3
+bake | source src-1, joints jnt-1, movement mov-8, camera cam-4, blocking blk-6, contact int-1, timeline tl-2, continuity cut-3, actors wld-1
 sheet | sheet sheet-1
 design | sheetdata sheetdata-1, design owner-design-1 (a person, role owner)
 rig | rig rig-2
@@ -58,10 +58,11 @@ These three checkers run on their own from the command line and from their tests
 What | Where | Rules | Read
 ---|---|---|---
 Design set: the pictures of one character or prop (views, expressions, props), each with its file hash and the source panel region it comes from, or marked inferred | `design/provenance.py` | dsn-1 (DSN-01 to DSN-07) | `design/README.md`
-Exposure sheet: which drawing is on which frame of which layer, per shot | `finish/exposure.py` | exp-4 (EXP-01 to EXP-06); typed parent records and draft design records from `finish/parents.py` | `finish/README.md`
+Exposure sheet: which drawing is on which frame of which layer, per shot | `finish/exposure.py` | exp-5 (EXP-01 to EXP-06; exp-5: a drawing of several actors names the design of each); typed parent records and draft design records from `finish/parents.py` | `finish/README.md`
 Layer stack, compositing and frame export | `finish/layers.py` | lay-3 (LAY-01 to LAY-05, EXPORT-01; out of the picture; camera placement of held drawings) | `finish/README.md`
 Guide pack for the artist: pose pictures, frame ids, camera, joints | `finish/guides.py` (pictures by Blender through `grey3d/render.py`) | guides-1 (GDE-01) | `finish/README.md`
-Assembly: drawings to sheet, stack, frames, video, contact sheet | `finish/assemble.py` | asm-2 (ASM-01, 02, 03, 05, 06, 07, VID-01), background bkd-1 (`finish/backdrop.py`) | `finish/README.md`
+Assembly: drawings to sheet, stack, frames, video, contact sheet | `finish/assemble.py` | asm-3 (ASM-01, 02, 03, 05 to 10, VID-01), background bkd-1 (`finish/backdrop.py`) | `finish/README.md`
+World actors: everybody in a scene has a state, a reason and an answer to what happens, on screen or off | `gates/world_actors.py` | wld-1 (WLD-01 to WLD-07) | below
 
 - **Measurements are bound to pictures.** A model sheet names the turnaround views its numbers come from (`"parents": [{"asset", "sha256"}]`); DSN-06 fails a sheet with no parents, with a parent that is not the file on disk, or with a bone length that does not follow from the landmarks on those views. An approval names every file hash and the set's own data; any change voids it (DSN-07). A made-up set (`"fixture": true`) never passes as the design.
 - **Cadence (finished film is always 24 frames a second).** Fewest drawings a second, and the longest a drawing may be held: dialogue 8 (3 frames), walk 12 (2), run 12 (2), action 24 (1), moving camera 24 (1), continuous effects 24 (1). A hold must be declared with a reason and goes to a person. Copies of one drawing under different names are one drawing (EXP-04).
@@ -125,6 +126,44 @@ Measured in the body's own frame (spine and chest), so a whole body that turns d
 ## Elbows (grey3d/figure.py, ik)
 
 - An arm's bend is asked for by a hint (behind, down and outward of the chest). An arm that swings through the line of that hint would have its elbow flip sides in one frame. A second hint (outward and up, `hint2`) takes over smoothly inside 25 degrees of that line (`POLE2`), so the elbow's side is a continuous function of where the arm points. Outside 25 degrees nothing changes. The solve still uses one frame alone. Legs have one hint only.
+
+## Everybody is somebody (gates/world_actors.py, wld-1)
+
+A gate of every movement file, required by the release policy (`actors`). The plan states, for every actor and for the whole film, what
+they are doing and why; the gate measures the baked joints in world space against it. The camera is never acting: where an actor is in the
+picture is reported and never judged.
+
+    STATES={actor: [dict(t=(from, to), state='in words', conscious=True|False, posture='standing|crouching|kneeling|low|lying|moving|carried|thrown|floating',
+                         condition='injury and energy', support='what holds them up', attention=actor | (x,y,z) | None, goal='what they are trying to do',
+                         source='panel id' | 'own choice', still='why they may be motionless', cannot=['stand'|'walk'|'run'], moved_by='what moves an unconscious body',
+                         ignores={event id: 'why'}, appears='where from', leaves='where to')]}
+    EVENTS=[dict(id=, t=(from, to), at=actor | (x,y,z), by=[who does it], reach=metres, what='in words', source=, force=True when it moves bodies itself)]
+
+Rule | Checks | Verdicts
+---|---|---
+WLD-01 state | Every actor in the movement has a complete state at every moment it exists; every actor the plan names is in the movement | FAIL
+WLD-02 stillness | A conscious actor with no joint over `LOW` for `LONG` or more needs a stated reason in every state the stretch runs through, must breathe (chest and shoulders travel `BREATH`), and must look at what the plan says they attend to on `ON_SHARE` of the frames. The stretch is followed across state changes and cuts | FAIL. Longer than `REVIEW_AFTER`: NEEDS REVIEW even when justified. An unconscious actor must not move unless `moved_by` says what moves them; unconscious by our own choice: NEEDS REVIEW
+WLD-03 answer | Each conscious actor within an event's reach turns to it (nose `TURN` nearer), or a joint speeds up (`MOVE` and twice the level before), or their travel changes (`SWERVE`), before `REACT` after it ends | no answer: FAIL; `ignores` with a reason: NEEDS REVIEW; an answer sooner than `REACT_MIN` to an event that is not a force: NEEDS REVIEW
+WLD-04 continuity | No actor jumps (`JUMP` m/s), appears or vanishes without `appears` / `leaves`, in or out of the picture | FAIL
+WLD-05 posture | The pelvis is in the band the stated posture gives on `POSTURE_SHARE` of the frames; nothing the state says they `cannot` do is done | FAIL
+WLD-06 copies | No two actors move every joint the same at the same time for `COPY_FOR` | FAIL
+WLD-07 own choice | States the source does not show are listed for a person | NEEDS REVIEW
+
+Setting | Value
+---|---
+`LOW`, `LONG`, `REVIEW_AFTER` | 0.06 m/s, 3.0 s, 8.0 s
+`BREATH` | 0.004 m
+`ON_TARGET`, `ON_SHARE` | 45 degrees, 0.6
+`REACT`, `REACT_MIN` | 1.2 s, 0.1 s
+`TURN`, `MOVE`, `SWERVE` | 20 degrees, 0.20 m/s, 0.6 m/s
+`JUMP` | 16 m/s
+`COPY`, `COPY_FOR` | 0.01 m/s, 2.0 s
+`POSTURES` (pelvis height as a share of body height) | lying 0 to 0.15, low 0 to 0.27, kneeling 0.18 to 0.38, crouching 0.26 to 0.46, standing 0.40 up
+
+All are diagnostic defaults. The rig gives two things for this, both off unless a scene asks: `figure.watch` (the head follows a person or
+a point, within a limit) and `style['breath']` (the chest rises). What it does not do: it does not judge whether a reaction is the right
+one for the story, and it reads joints, not finished pictures; the drawing schedule is held to the same states by ASM-10 (`finish/README.md`).
+Wind, cloth, dust and other materials are not modelled yet.
 
 ## Entrances that form (gates/continuity.py, rule PRES-03)
 

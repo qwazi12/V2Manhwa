@@ -3,14 +3,15 @@ General to every project. A gate listed here that no tool records yet blocks on 
 the stage that answers it is built. `human` names the gates only a person answers, and the role that may (studio/signer.py)."""
 import sys,subprocess; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]
-import timeline,continuity,blocking,coverage,movement,rigcontract
+import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors
 POLICY=dict(
  human={'playback':'owner','review':'reviewer','design':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  given=['design'],                                # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
-  'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-4','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
+  'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-4','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES,
+            'actors':world_actors.RULES},            # everybody in the scene has a state, a reason and an answer to what happens, on screen or off (gates/world_actors.py)
   'sheet': {'sheet':'sheet-1'},
   'design':{'sheetdata':rigcontract.SHEET_RULES,   # model sheet data: complete and well formed (gates/rigcontract.py)
             'design':'owner-design-1'},           # and it is the design: only the owner's signature says so

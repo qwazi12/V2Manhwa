@@ -15,7 +15,7 @@ import sys,json,hashlib,posixpath,importlib.util
 from pathlib import Path
 import numpy as np,cv2
 
-RULES='exp-4'
+RULES='exp-5'
 FORMAT='exposure-1'
 FPS=24
 MAX_FRAMES=14400                # ten minutes: longer than any one shot, small enough to judge frame by frame
@@ -330,18 +330,19 @@ def _origin(sheet,sid,records):
     for l in sheet['layers']:
         if l['kind']!='character': continue
         absent=[]; fr={}; actor=l.get('actor') if isinstance(l.get('actor'),str) and l['actor'].strip() else None
+        group=sorted(set(l['actors'])) if actor is None and isinstance(l.get('actors'),list) and len(l['actors'])>1 and all(isinstance(w,str) and w.strip() for w in l['actors']) else None      # a contact group: several actors in one drawing, each with their own design
         for x in l['exposures']:
             if x['drawing'] is None: continue
             u=fr.setdefault(x['drawing'],[x['first'],x['last']]); u[0]=min(u[0],x['first']); u[1]=max(u[1],x['last'])
-        if kind=='typed' and fr and actor is None: open_.append(f'layer {l["name"]} does not say which actor it draws, so its design set and movement cannot be matched to anyone')
+        if kind=='typed' and fr and actor is None and not group: open_.append(f'layer {l["name"]} does not say which actor it draws, so its design set and movement cannot be matched to anyone')
         for i in fr:
             count+=1; d=T[i]
             if 'parents' not in d: absent.append(i); continue
             p=d['parents']; bad=[]
             if not isinstance(p,dict) or not p: bad.append('the parents entry is empty')
             else:
-                for k in ('design','movement'):
-                    q=p.get(k)
+                drawn=[]
+                for k,q in ([('design',q_) for q_ in p['designs']] if group and isinstance(p.get('designs'),list) and p['designs'] else [('design',p.get('design'))])+[('movement',p.get('movement'))]:
                     if not isinstance(q,dict) or not isinstance(q.get('id'),str) or not q['id'].strip(): bad.append(f'no {k} id'); continue
                     if not ishash(q.get('sha256')): bad.append(f'the {k} parent {q["id"]} has no sha256 of 64 small hex letters'); continue
                     if kind=='none': continue
@@ -350,13 +351,20 @@ def _origin(sheet,sid,records):
                     if r['sha256']!=q['sha256']: bad.append(f'the {k} parent {q["id"]} is on record with a different sha256 ({str(r["sha256"])[:12]}, the drawing says {q["sha256"][:12]})'); continue
                     if kind!='typed': continue
                     if r['type']!=k: bad.append(f'{q["id"]} is on record as {"a design set" if r["type"]=="design" else "movement data"}, and the drawing names it as its {k}'); continue
-                    if k=='design':
+                    if k=='design' and group:
+                        if r['actor'] not in group: bad.append(f'the design set {q["id"]} is the design of {r["actor"]}; this layer draws {", ".join(group)} together')
+                        else:
+                            drawn.append(r['actor'])
+                            if r.get('draft') and (m_:=f'the design {q["id"]} of {r["actor"]} is a DRAFT ({r.get("status","not approved")}): drawings made from it are drafts') not in open_: open_.append(m_)
+                    elif k=='design':
                         if actor is not None and r['actor']!=actor: bad.append(f'the design set {q["id"]} is the {"draft" if r.get("draft") else "approved"} design of {r["actor"]}; this layer draws {actor}')
                         elif r.get('draft') and (m_:=f'the design {q["id"]} of {r["actor"]} is a DRAFT ({r.get("status","not approved")}): drawings made from it are drafts') not in open_: open_.append(m_)
                     else:
                         if r['shot']!=sheet['shot']: bad.append(f'the movement data {q["id"]} was made for shot {r["shot"]}; this sheet is shot {sheet["shot"]}')
+                        elif group and [w for w in group if w not in r['actors']]: bad.append(f'the movement data {q["id"]} holds {", ".join(r["actors"])}; this layer draws {", ".join(group)} together')
                         elif actor is not None and actor not in r['actors']: bad.append(f'the movement data {q["id"]} holds {", ".join(r["actors"])}; this layer draws {actor}')
                         elif tl_ok and not (r['timeline'][0]<=tl[0]+fr[i][0] and tl[0]+fr[i][1]<=r['timeline'][1]): bad.append(f'the movement data {q["id"]} covers the film frames {r["timeline"][0]} to {r["timeline"][1]}; the drawing is on screen on film frames {tl[0]+fr[i][0]} to {tl[0]+fr[i][1]}')
+            if group and not bad and isinstance(p,dict) and sorted(drawn)!=group: bad.append(f'a drawing of {", ".join(group)} together names the design of {", ".join(sorted(drawn)) or "nobody"}: it needs the design of each of them, once')
             if bad: F.append(rec('EXP-06','FAIL',sid,fr[i],E,f'layer {l["name"]}, drawing {i}: '+'; '.join(bad)))
         if absent: F.append(rec('EXP-06','NEEDS REVIEW',sid,[min(fr[i][0] for i in absent),max(fr[i][1] for i in absent)],E+'. A drawing with no stated origin cannot pass',f'layer {l["name"]}: {len(absent)} of {len(fr)} drawing(s) name no parents: {some(absent)}'))
     if kind=='typed' and count and tl is None: open_.append('the sheet does not say which frames of the film it covers (timeline: [first, last]), so the movement data cannot be shown to cover them')

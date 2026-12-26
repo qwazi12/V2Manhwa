@@ -3,7 +3,7 @@
 The film is finished at 24 frames a second. The number of new drawings a second changes with the kind of movement, and every
 frame is built from separate layers put on top of each other in a fixed order. Two checkers hold a shot to that:
 
-- `exposure.py` (rules `exp-4`) checks an exposure sheet: which drawing is on screen on which frame of every layer.
+- `exposure.py` (rules `exp-5`) checks an exposure sheet: which drawing is on screen on which frame of every layer.
 - `layers.py` (rules `lay-1`) checks a layer stack, composites it, writes the frames, and checks an export afterwards.
 
 Both return findings: `{rule, verdict, shot, frames, expected, observed}`. `verdict` is `PASS`, `FAIL` or `NEEDS REVIEW`.
@@ -255,9 +255,9 @@ File names are film frame numbers. The pictures are made by Blender (`grey3d/ren
 by this script from the same file. Rule GDE-01 compares the two: every joint inside the canvas must lie within 14 pixels of that actor's
 figure in their own picture. A pack is never written over. A guide is a diagnostic, never a drawing.
 
-## Assembly (`assemble.py`, rules `asm-1`)
+## Assembly (`assemble.py`, rules `asm-3`)
 
-    python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...] [--diagnostic] [--flat-bg]
+    python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...] [--diagnostic] [--flat-bg] [--earlier PACK[,PACK]]
 
 Drawings follow the pack's contract: `SHOT/LAYER/LAYER-NNNN.png` (1280 x 720 RGBA, NNNN the film frame the drawing is first shown on),
 LAYER an actor, `ACTOR-injury`, `ACTOR-over` (a limb in front of another actor) or `fx`; and `SHOT/bg/bg.png`, one plate over the wide guide.
@@ -275,9 +275,33 @@ ASM-01 pinned | The pack was made from this movement file and plan, for these fi
 ASM-02 presence | Every layer has a drawing from the first frame the guides show it; every folder is a layer of the shot | a missing drawing or an unknown folder is FAIL. A file not named `LAYER-NNNN.png` inside the shot is NEEDS REVIEW
 ASM-03 order | Two actors whose pictures overlap keep one order from the back through the shot | a swap is NEEDS REVIEW (one stack order per shot)
 ASM-05 background | A painted plate was given | without one the grey set stands in: NEEDS REVIEW
+ASM-08 lineage | Every layer was drawn over this guide pack, or over an earlier pack given with `--earlier` in which that layer's own actors and the shot's camera are the same joints on every frame (a layer folder says which pack in `drawn-over.json`: `{"guides_sha256": ...}`) | a layer whose actor has changed is STALE: FAIL, and only that layer falls. A pack not given: FAIL. Body and camera the same but the hair guide moved (what the actor did before the shot changed): NEEDS REVIEW with the distance in pixels
+ASM-09 props | `SHOT/props/props-NNNN.png` with `props.json` (`{"entities": [stone ids]}`) draws loose things of the movement file. Each named thing the camera sees has paint within its on-screen size plus `PROP_NEAR`; no paint sits away from all of them; a picture is held only while camera and things are still | an unknown id or a held picture under a moving camera is FAIL; a thing without paint, paint without a thing, or no `entities` is NEEDS REVIEW
+ASM-10 alive | With `STATES` in the plan (`gates/world_actors.py`): a conscious actor in the picture is not one held drawing for more than `ALIVE_HOLD` (24) frames | FAIL. An unconscious actor may be held. A hold where the plan gives no state: NEEDS REVIEW
 VID-01 video | The video has exactly the exported frames; each decoded frame differs from its exported frame by at most `MAX_VIDEO_ERR` on average and is nearer to it than to the frame before or after | anything else is FAIL
 
+### Two people drawn as one (a contact group)
+
+Where two bodies hold each other, two separately made drawings do not meet at the hands. A folder named `ACTOR+ACTOR` (for example
+`hero+younghoon`) is one drawing of both. It is one layer of the stack, placed where its front-most member stands; its drawings name one
+design record per member (`parents.designs`) and the movement record must hold every member (EXP-06). A member also drawn alone in the
+same shot is a FAIL. The limb-in-front layer is not asked for between members of one group. It counts as one drawing, not two.
+
+### Loose things (the props layer)
+
+`SHOT/props/` is a typed layer of things the movement file moves (the stones), drawn per frame through the shot's camera. It sits directly
+above the background. It is checked against where the camera sees each named thing (ASM-09), so it cannot be arbitrary scatter.
+
+### Every frame, to look at
+
+`film/every-frame/frames-AAAAA-BBBBB.jpg`: every frame decoded from the finished video, 8 across, each with its shot, film frame and time.
+`film/contact-sheet.jpg` stays as the short overview.
+
 ### The painted background (backdrop.py, bkd-1)
+
+Two plates may be given in place of one: `bg/far.png` (walls, buildings, sky) and `bg/ground.png` (RGBA, the ground). Each pixel takes the
+ground plate where the camera's ray lands on the ground and the far plate elsewhere.
+
 
 `SHOT/bg/bg.png` is one plate painted over the pack's `bg-guide.jpg`: the set from one fixed wide camera. A frame's camera stands somewhere else,
 so the plate is laid on the set the movement file states (the ground at height 0, each wall and building as a box, the sky at no distance) and
@@ -311,8 +335,10 @@ Setting | Value | Meaning
 `MAX_VIDEO_ERR` | 2.5 of 255 | largest mean difference between an exported frame and the same frame decoded from the video
 `ORDER_MIN` | 1.0 of 255 | neighbouring frames more alike than this are not judged for order
 `CRF` | 12 | H.264 quality of the review video
+`ALIVE_HOLD` | 24 frames | longest one drawing of a conscious actor is held (ASM-10)
+`PROP_NEAR`, `PROP_FOUND` | 10 px, 0.8 | how near paint must be to a loose thing, and the share of sightings that must have paint
 
-`fixture_art.py GUIDES_DIR OUT_DIR` writes made-up drawings in code for the synthetic control. `regress/m5_assemble.py` (16 tests) runs the
+`fixture_art.py GUIDES_DIR OUT_DIR` writes made-up drawings in code for the synthetic control. `regress/m5_assemble.py` (28 tests) runs the
 whole chain on a made-up scene with a stand-in painter, so it needs ffmpeg and no Blender.
 
 ## What this does not do

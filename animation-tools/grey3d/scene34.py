@@ -65,6 +65,36 @@ F['younghoon'].hands=[(36.9,37.42,'LH','hero',lambda J:J['neck']+J['spine']*.10-
 F['younghoon'].poles=[(36.9,99,'L','hero',lambda J:UP*.8+np.array([0,0,1.2])),(37.3,99,'L','hero',lambda J:UP*1.0-J['chestr']*.45-J['chestf']*.35)]      # up and away from the camera: behind the hero once he has turned. A fixed direction, so the elbow does not swing round with the hero's turn
 h.poles=[(14.62,24.3,'L','ponytail',lambda J:J['chestr']*1.0+UP*.5-J['chestf']*.3),(37.0,99,'L','hero',lambda J:-J['spine']*.9+J['chestf']*.35-J['chestr']*.3),(36.8,99,'R','younghoon',lambda J:-UP*1.0-J['chestr']*.4),(37.3,99,'R','hero',lambda J:-J['chestf']*1.0-UP*.35+J['chestr']*.1)]      # the hero's own elbow stays out to his side and forward as he lifts the arm over his head and holds the wrist at his chest
 F['ancestor']=Figure('ancestor',1.5,[[0,9,5]],[[0,-150]],[[0,'sit up',dict(hu=.2,lean=0,hp=0,LF=(.1,.1,.12),RF=(.1,.1,-.12),LH=(.12,-.24,.04),RH=(.12,-.24,-.04))]],hair=0)
+# >>> recovery
+# AFTER THE BLAST NOBODY IS A PROP (26 Dec, owner). Until this block every disciple stopped for good about 28 s in and the hero stood in one pose from 27.15 to
+# 35.8 s; the world actor gate (gates/world_actors.py) fails that. Each of them now has their own strand, at their own time, answering what happens: someone is
+# heard coming through the haze, he coughs blood, his legs give and the hero catches him. Nobody is given a second fall and nobody stands who was thrown that hard:
+# they get as far as their knees. What the source does not show is our own choice and is marked so in the plan (STATES in shots34.py).
+# The hero's and the wounded man's frames from 35.9 s on (shots V and W) are left exactly as they were, so drawings made of those two still stand.
+HE=(-21.0,1.5,3.4)                                               # where the wounded man stops and falls, at about head height: what the ones who are solved before him look at
+def more(i,keys,yaw=(),watch=(),breath=None):
+    f=F[i]; f.poses=f.poses+keys; f.yaw=f.yaw+[list(k) for k in yaw]; f.watch=list(watch)
+    if breath: f.style=dict(f.style,breath=breath)
+# topknot, 2.8 m from the catch: hears the steps behind him and twists to look, shuffles round on his knees to face it, braces a hand on his thigh, gets a foot under him at the
+# cough, pushes up off his knee when the man's legs go and his arm gives (back onto the knee, not a fall), follows the hero's run with his head, and is half up again at the end
+more('topknot',[[30.3,'kneel',dict(tw=28,hp=14),.7],[32.9,'kneel',dict(lean=18,hp=8,LH=(.1,-.26,-.02)),.6],[33.85,'knee',dict(lean=26,hp=6,LH=(.12,-.25,-.04)),.9,'step'],[36.2,'knee',dict(hu=.335,lean=30,hp=4,LH=(.14,-.24,-.04),RH=(.14,-.2,.06)),.55],[36.85,'knee',dict(hu=.262,lean=38,hp=10,LH=(.12,-.27,-.04),RH=(.1,-.27,.05)),.5],[38.0,'knee',dict(hu=.3,lean=20,hp=4,LH=(.12,-.2,-.05),RH=(.14,-.18,.07)),.9],[39.55,'knee',dict(hu=.36,hf=.03,lean=22,hp=2,LH=(.14,-.2,-.05),RH=(.2,-.1,.06)),1.2]],
+     yaw=[(30.6,180),(32.3,300)],watch=[(29.6,35.6,'younghoon',70),(35.6,37.15,'hero',70),(37.15,99,'younghoon',70)],breath=(28.2,.5,.006))
+# (a neck on a body lying on its front turns less: those three crawl round to face it and their heads follow 45 degrees, not 70)
+# ponytail, beside where the hero was: lifts her head and crawls round on her elbows to see, pushes up onto her hands at the cough, and gets to her knees when he runs from her side
+more('ponytail',[[30.6,'elbows',dict(hu=.14,lean=58,hp=-34,tw=20),.8],[33.9,'elbows',dict(hu=.19,lean=50,hp=-30,LH=(.22,.02,-.15,1),RH=(.22,.02,.15,1)),.9],[36.7,'kneel',dict(lean=20,hp=10),1.0,'step']],
+     yaw=[(29.2,180),(31.2,320)],watch=[(29.8,99,HE,45)],breath=(26.0,.55,.007))
+# spiky, 5.6 m off: crawls round on his elbows to see, pushes up on his hands at the cough, and gets onto his knees at the catch
+more('spiky',[[32.3,'elbows',dict(hu=.14,lean=58,hp=-30),.5],[34.0,'elbows',dict(hu=.19,lean=48,hp=-24,LH=(.22,.02,-.16,1),RH=(.22,.02,.16,1)),.8],[37.3,'kneel',dict(lean=26,hp=6),1.2,'step']],
+     yaw=[(30.4,180),(32.2,320)],watch=[(31.4,99,HE,45)],breath=(26.5,.42,.006))
+# fourth, 7 m off: looks over his shoulder, turns round on his knees at the cough, gets a foot under him when the man falls
+more('fourth',[[31.9,'kneel',dict(tw=30,hp=12),.8],[35.4,'kneel',dict(lean=14,hp=6),.8],[36.9,'knee',dict(lean=22,hp=4),1.0,'step'],[39.3,'knee',dict(hu=.34,lean=20,LH=(.12,-.2,-.05),RH=(.12,-.2,.05)),1.2]],
+     yaw=[(33.1,180),(35.0,285)],watch=[(31.3,99,HE,70)],breath=(26.2,.38,.005))
+# fifth, furthest and worst winded: slow to lift his head, drags himself round late, and has only got up onto his forearms by the end
+more('fifth',[[32.9,'elbows',dict(hu=.13,hp=-34,tw=24),1.0],[38.2,'elbows',dict(hu=.17,lean=54,hp=-30),1.2]],
+     yaw=[(34.0,180),(36.6,315)],watch=[(32.4,99,HE,45)],breath=(26.0,.5,.008))
+# the hero, 27.15 to 35.8 s: he knows the man (the guard drops), starts forward at the cough with a hand coming up, and is leaning in when the legs go. His feet stay where they were
+_i=next(k for k,q in enumerate(h.poses) if q[1]=='sprint'); h.poses=h.poses[:_i]+[[31.95,'guard',dict(hu=.51,lean=2,tw=-4,LH=(.12,-.24,-.03),RH=(.08,-.28,.05)),.5],[33.5,'guard',dict(hu=.5,lean=12,hp=4,LH=(.24,-.14,-.04),RH=(.1,-.26,.06)),.5],[35.2,'guard',dict(hu=.49,lean=14,hp=2,LH=(.2,-.16,-.04),RH=(.1,-.24,.06)),.6]]+h.poses[_i:]
+# <<< recovery
 from shots34 import SHOTS
 FORMS={e['who']:e['forms'] for s in SHOTS for e in s.get('enter',[]) if isinstance(e,dict) and e.get('forms')}      # who forms out of the haze, and over what time: authored in the plan (enter=[dict(..., forms=(t0,t1))]), nowhere else
 SHOW=dict(ancestor=(0,23.1),younghoon=(FORMS['younghoon'][0],99))

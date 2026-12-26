@@ -12,7 +12,7 @@
    "id": "MOV-N2",
    "name": "a hand is 1.5 m somewhere else for one frame",
    "state": "ok",
-   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-02', 'S'), ('MOV-08', 'S')]; wanted ('MOV-02', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-02', 'S'), ('MOV-08', 'S'), ('MOV-11', 'S')]; wanted ('MOV-02', 'S')"
   },
   {
    "id": "MOV-N3",
@@ -90,7 +90,7 @@
    "id": "MOV-N7",
    "name": "two bodies in the same place",
    "state": "ok",
-   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-05', 'S'), ('MOV-10', 'S'), ('MOV-10', 'T')]; wanted ('MOV-05', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-05', 'S'), ('MOV-10', 'T')]; wanted ('MOV-05', 'S')"
   },
   {
    "id": "MOV-N8",
@@ -288,19 +288,19 @@
    "id": "RUN-04",
    "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
    "state": "ok",
-   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1451 findings identical: True"
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1554 findings identical: True"
   },
   {
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 11.8 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 12.4 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
    "name": "a stage that is not a diagnostic and needs movement data that failed its gate does not run; nor does one that needs movement data no person has reviewed yet",
    "state": "ok",
-   "detail": "planted jump: exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [blocking]']. The sample: exit 1; draw: BLOCKED, nothing written: True; because: ['NEEDS REVIEW bake [blocking]', 'NEEDS REVIEW bake [camera]']"
+   "detail": "planted jump: exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [actors]']. The sample: exit 1; draw: BLOCKED, nothing written: True; because: ['NEEDS REVIEW bake [actors]', 'NEEDS REVIEW bake [blocking]']"
   },
   {
    "id": "RUN-07",
@@ -414,7 +414,7 @@
    "id": "GEN-01",
    "name": "no general tool names the sample chapter or carries a plan of its own: each must be told which plan and which data",
    "state": "ok",
-   "detail": "20 general tools searched, chapter names found: none; run with no plan, each refuses with its usage line: True"
+   "detail": "21 general tools searched, chapter names found: none; run with no plan, each refuses with its usage line: True"
   },
   {
    "id": "RUN-21",
@@ -516,7 +516,7 @@
    "id": "RIG-P2",
    "name": "a character designed with one arm shorter: data that matches the declared left and right lengths passes; a symmetric body against that contract fails",
    "state": "ok",
-   "detail": "asymmetric body, asymmetric contract: ['PASS']; symmetric body, asymmetric contract: ['FAIL']; hero: Rupper is not its declared length in 43 frame(s), worst 1.11 times its rest length at frame 11"
+   "detail": "asymmetric body, asymmetric contract: ['PASS']; symmetric body, asymmetric contract: ['FAIL']; hero: Rupper is not its declared length in 43 frame(s), worst 1.11 times its rest length at frame 5 "
   },
   {
    "id": "RIG-P3",
@@ -528,7 +528,7 @@
    "id": "RIG-P4",
    "name": "a bent limb keeps its length: the forearm swung to a different angle at the elbow passes (shoulder-to-hand distance changes, bone lengths do not)",
    "state": "ok",
-   "detail": "MOV-09: ['PASS']; shoulder to hand was 0.44 m, is 0.49 m"
+   "detail": "MOV-09: ['PASS']; shoulder to hand was 0.49 m, is 0.11 m"
   },
   {
    "id": "RIG-R1",

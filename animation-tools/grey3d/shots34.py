@@ -38,6 +38,49 @@ P(id='W',t=(37.2,39.7),panel='008_001',size='medium',angle='eye',move='dolly in'
 ]
 for _s in SHOTS: _s['hover']=HOVER
 
+# WORLD ACTORS (gates/world_actors.py): what everybody is doing, and why, for the whole film, on screen or off. Written before the movement is keyed.
+# source: a panel id where the source shows it; 'own choice' where it does not, and those are listed for a person every time the gate runs.
+def _st(t0,t1,state,posture,condition,support,goal,**k): return dict(dict(t=(t0,t1),state=state,posture=posture,conscious=True,condition=condition,support=support,goal=goal,attention=None,source='own choice'),**k)
+VORTEX=(9,1,5); HE=(-21.0,1.5,3.4)
+EVENTS=[
+ dict(id='pull',t=(13.08,13.6),at=VORTEX,by=['ancestor'],reach=99,what='the pull of the storm catches them',source='005_001',force=True),
+ dict(id='blast',t=(23.0,23.2),at=VORTEX,by=['ancestor'],reach=99,what='the beam strikes and it explodes',source='006_002, 006_003, 006_004',force=True),
+ dict(id='steps',t=(26.0,31.6),at=(-18.7,1.5,4.5),by=['younghoon'],reach=14,what='someone is coming through the haze: heard first, then seen',source='006_006'),
+ dict(id='cough',t=(32.9,34.2),at='younghoon',by=['younghoon'],reach=14,what='he coughs blood',source='006_007'),
+ dict(id='catch',t=(35.4,37.2),at='younghoon',by=['younghoon','hero'],reach=14,what='his legs give; the hero runs in and catches him',source='007_001, 008_001')]
+def _group(low='own choice'):
+    return [_st(10.2,13.08,'running from the storm','moving','frightened, running flat out','feet','get away from it'),
+            _st(13.08,23.0,'caught by the pull, dug in on the stone','low','straining against the pull','hands, knees and feet on the stone','not be dragged in',still='holding on with everything: the pull is stronger than a body',source=low),
+            _st(23.0,24.75,'thrown by the blast','thrown','hit by the blast','nothing, then the ground','none: thrown')]
+_down=lambda t1,who:_st(24.75,t1,'down where '+who+' landed, winded','lying','winded by the landing, no wound shown','the ground','get breath back',still='winded: getting breath back before moving')
+STATES={
+ 'hero':_group('005_001')+[_st(24.75,26.1,'down where he landed, getting up','low','winded, unhurt','the ground, then hands and feet','get up and find the others'),
+   _st(26.1,31.6,'on his feet, on guard, staring into the haze','standing','tense, breathing hard','both feet','find out who is coming',attention=HE,still='braced and staring at a shape in the haze: he does not know yet who it is',source='006_005'),
+   _st(31.6,35.5,'knows him; starts forward as the man coughs and sways','standing','shocked: he killed this man','both feet','reach him',attention='younghoon',still='held where he is by the shock of seeing him alive'),
+   _st(35.5,37.2,'runs in and catches him','moving','all out','feet','catch him before he hits the stone',attention='younghoon'),
+   _st(37.2,39.7,'holds him up, the arm over his shoulders','standing','carrying a grown man','both feet','keep him up',attention='younghoon',still='carrying dead weight: only his head and back move',source='008_001')],
+ 'ponytail':_group('005_001')+[_down(29.2,'she'),
+   _st(29.2,36.0,'up on her elbows, turned to look; pushes up on her hands when he coughs','low','winded, shaken','forearms, then hands, and knees','see who it is',attention=HE,still='too spent to get up yet: watching'),
+   _st(36.0,39.7,'gets to her knees as the hero runs from her side','kneeling','unsteady','knees','get up and follow him',attention=HE,still='on her knees, watching them')],
+ 'topknot':_group()+[_down(28.0,'he'),
+   _st(28.0,30.6,'on his knees, getting his breath; hears steps behind him','kneeling','winded','knees','get his breath',still='getting his breath'),
+   _st(30.6,35.4,'shuffles round on his knees to face it, braces a hand on his thigh, gets a foot under him at the cough','kneeling','winded, shaky','knees, then one foot and one knee','get up and help',attention='younghoon',still='watching the wounded man, gathering himself'),
+   _st(35.4,37.2,'pushes up off his knee as the man falls; his arm gives and he is back down; follows the hero with his head','kneeling','arms shaking','one foot and one knee','get to them',attention='hero'),
+   _st(37.2,39.7,'straightens on one knee and starts up again, watching them','kneeling','shaky but rising','one foot and one knee','get to them',attention='younghoon',still='gathering himself for the second try')],
+ 'spiky':_group()+[_down(30.4,'he'),
+   _st(30.4,36.2,'crawls round on his elbows to see; pushes up on his hands at the cough','low','winded, bruised','forearms, then hands, and knees','see what is happening',attention=HE,still='too spent to get up yet: watching'),
+   _st(36.2,39.7,'gets onto his knees as the hero catches the man','kneeling','winded, bruised','knees','get up',attention=HE,still='on his knees, watching')],
+ 'fourth':_group()+[_down(27.0,'he'),
+   _st(27.0,33.1,'on his knees; looks over his shoulder at the steps','kneeling','winded','knees','get his breath',still='getting his breath'),
+   _st(33.1,39.7,'turns round on his knees at the cough; gets a foot under him when the man falls','kneeling','winded, unsteady','knees, then one foot and one knee','get up and help',attention=HE,still='watching, gathering himself')],
+ 'fifth':_group()+[_down(31.9,'he'),
+   _st(31.9,39.7,'the worst winded: slow to lift his head, drags himself round late, is up on his forearms by the end','low','badly winded','forearms and knees','see what is happening',attention=HE,still='badly winded: he can do no more than lift his head and turn')],
+ 'younghoon':[_st(27.6,32.3,'staggers out of the haze','moving','severely wounded, bleeding','his own feet, barely','reach the others',source='006_006',cannot=['run'],appears='forms out of the haze as it thins (plan: enter in shot O)'),
+   _st(32.3,35.4,'stands swaying; coughs blood; his head snaps back','standing','severely wounded, failing','his own feet, failing','stay on his feet',source='006_007, 007_001',cannot=['run']),
+   _st(35.4,36.9,'his legs give; he falls forward','crouching','collapsing','nothing: falling','none: falling',cannot=['run']),
+   _st(36.9,39.7,'caught and held up, his arm over the hero\'s shoulders, head hanging','carried','barely conscious; his wounds are severe','the hero','none: held up',source='008_001',cannot=['run'],still='dead weight on the hero: he does nothing for himself')],
+ 'ancestor':[dict(t=(10.2,23.1),state='stand-in for the centre of the storm; not a person',conscious=False,posture='floating',condition='not a body',support='hangs above the ground in the source',goal='none',attention=None,source='004_002',leaves='destroyed in the blast (plan: exit in shot L)')]}
+
 # What the generic camera rules measure against in THIS scene. axis: where the danger is; the line of action runs from the group to it,
 # and every camera stays on one side of that line. line: the same line as two points on the ground, for the camera diagram only.
 ANCHORS=dict(axis=(9,1,5),line=((-34,0,2),(14,0,4.6)))

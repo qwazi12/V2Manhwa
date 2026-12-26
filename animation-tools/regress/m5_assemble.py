@@ -81,6 +81,64 @@ PIL=WALL+[dict(id='pillar',kind='building',foot=[1.2,-1.2,1.5,-.9],h=3)]; B4=sce
 report('BKD-P2','paint the plate cannot have is measured, not hidden: with a pillar near the camera, the trucking camera sees wall and ground the guide camera could not, and ASM-07 reports that share of the frame for a person',v(FKp,'ASM-07')=='NEEDS REVIEW' and 'hidden' in said(FKp,'ASM-07') and v(FKp,'ASM-06')=='PASS',f"ASM-07 {v(FKp,'ASM-07')} | {said(FKp,'ASM-07')}")
 Kx=AS.build(PLAN,B4,'test-1',T/'g5',T/'d5',ds,T/'bk-o12',['S1']); FKx=Kx['findings']
 report('BKD-N3','a pack made for one set is not used with another: the guide pack of the scene without the pillar is refused against the movement file that has it, although every frame of the shot is the same',v(FKx,'ASM-01')=='FAIL' and Kx['verdict']=='FAIL',f"ASM-01 {v(FKx,'ASM-01')} | {said(FKx,'ASM-01')}")
+# a drawing of two actors together, lineage of each layer, world props, a far and a ground plate, every decoded frame on a sheet
+def gsha(g): return hashlib.sha256((T/g/'guides.json').read_bytes()).hexdigest()
+def over_(d,sid,layer,g): (T/d/sid/layer/'drawn-over.json').write_text(json.dumps(dict(guides_sha256=gsha(g))))
+def together(d):
+    D_=T/d/'S2'; (D_/'a+b').mkdir()
+    last={}                                                       # one drawing of both on every frame either was drawn on; the one not redrawn there is as last drawn
+    for n in sorted({f.stem.split('-')[1] for w in 'ab' for f in (D_/w).glob(f'{w}-*.png')}):
+        for w in 'ab':
+            if (D_/w/f'{w}-{n}.png').is_file(): last[w]=cv2.imread(str(D_/w/f'{w}-{n}.png'),cv2.IMREAD_UNCHANGED).astype(np.float32)
+        A_=last.get('a'); B_=last.get('b'); O_=A_ if B_ is None else B_ if A_ is None else None
+        if O_ is None: al=A_[...,3:]/255; O_=np.dstack([A_[...,:3]*al+B_[...,:3]*(1-al),np.maximum(A_[...,3],B_[...,3])])
+        cv2.imwrite(str(D_/'a+b'/f'a+b-{n}.png'),O_.astype(np.uint8))
+shutil.copytree(T/'d',T/'d7'); together('d7'); shutil.rmtree(T/'d7'/'S2'/'a'); shutil.rmtree(T/'d7'/'S2'/'b'); Gp=AS.build(PLAN,BAKE,'test-1',T/'g',T/'d7',ds,T/'grp1',['S2']); FG=Gp['findings']; shg=json.loads((T/'grp1'/'S2'/'sheet.json').read_text()); lg=next(l for l in shg['layers'] if l['name']=='a+b'); dg=next(d_ for d_ in shg['drawings'] if d_['id'].startswith('a+b-'))
+report('GRP-P1','two actors who hold each other may be one drawing: the layer a+b names both actors, each of its drawings names the design of each of them and the movement of the shot, the shot assembles with nothing failed and the verdict stays NEEDS REVIEW (drafts)',sorted(lg.get('actors') or [])==['a','b'] and len(dg['parents']['designs'])==2 and v(FG,'EXP-06')=='NEEDS REVIEW' and v(FG,'ASM-02')=='PASS' and Gp['verdict']=='NEEDS REVIEW' and (T/'grp1'/'film'/'draft.mp4').is_file(),f"layer a+b actors {lg.get('actors')}, {len(dg['parents']['designs'])} design parents a drawing; EXP-06 {v(FG,'EXP-06')}, ASM-02 {v(FG,'ASM-02')}, verdict {Gp['verdict']}")
+Gn=AS.build(PLAN,BAKE,'test-1',T/'g',T/'d7',designs('ds3',who=('a',)),T/'grp2',['S2']); FGn=Gn['findings']
+report('GRP-N1','a drawing of two actors needs the design of each: with only one design on record, EXP-06 fails and names what is missing',v(FGn,'EXP-06')=='FAIL' and Gn['verdict']=='FAIL',f"EXP-06 {v(FGn,'EXP-06')} | {said(FGn,'EXP-06')}")
+shutil.copytree(T/'d',T/'d8'); together('d8'); Gc=AS.build(PLAN,BAKE,'test-1',T/'g',T/'d8',ds,T/'grp3',['S2']); FGc=Gc['findings']
+report('GRP-N2','an actor is not drawn twice: a alone and a inside a+b on the same shot fails ASM-02',v(FGc,'ASM-02')=='FAIL' and 'alone and also inside' in said(FGc,'ASM-02'),f"ASM-02 {v(FGc,'ASM-02')} | {said(FGc,'ASM-02')}")
+GD.build(PLAN,B2,'test-1',T/'gN',['S1','S2'],painter=Painter()); shutil.copytree(T/'d',T/'d9'); over_('d9','S1','a','g'); over_('d9','S1','b','g'); Ls=AS.build(PLAN,B2,'test-1',T/'gN',T/'d9',ds,T/'lin1',['S1'],earlier=[T/'g']); FLs=Ls['findings']
+report('LIN-N1','when one actor is changed, that actor\'s layer falls and nothing else: a\'s hand was moved after the drawings were made over the earlier pack; a\'s layer is STALE and the shot fails, and b is not named',v(FLs,'ASM-08')=='FAIL' and 'a: STALE' in said(FLs,'ASM-08') and 'b: STALE' not in said(FLs,'ASM-08') and Ls['verdict']=='FAIL' and not (T/'lin1'/'film').exists(),f"ASM-08 {v(FLs,'ASM-08')} | {said(FLs,'ASM-08')}")
+FA.build(T/'gN',T/'dN'); shutil.copytree(T/'d9',T/'d10'); shutil.rmtree(T/'d10'/'S1'/'a'); shutil.copytree(T/'dN'/'S1'/'a',T/'d10'/'S1'/'a'); over_('d10','S1','a','gN'); Lk=AS.build(PLAN,B2,'test-1',T/'gN',T/'d10',ds,T/'lin2',['S1'],earlier=[T/'g']); FLk=Lk['findings']; kept=next((f['observed'] for f in FLk if f['rule']=='ASM-08'),'')
+report('LIN-P1','the unchanged actor\'s drawings are not made again: with a redrawn over the new pack and b still on the drawings made over the earlier one, ASM-08 passes and says b stands because b\'s own joints and the camera are unchanged; the shot assembles',v(FLk,'ASM-08')=='PASS' and 'b (pack' in kept and Lk['verdict']=='NEEDS REVIEW' and (T/'lin2'/'film'/'draft.mp4').is_file(),f"ASM-08 {v(FLk,'ASM-08')} | {kept[:150]}; verdict {Lk['verdict']}")
+def haired(B_,dx):
+    B_=copy.deepcopy(B_)
+    for f_ in B_['frames']:
+        if 'b' in f_['J']: h_=f_['J']['b']['head']; f_['J']['b']['hair']=[[h_[0]+dx*k,h_[1]-.08*k,h_[2]] for k in (1,2,3)]
+    return B_
+H0,H1,H2=T/'h0.json',T/'h1.json',T/'h2.json'; H0.write_text(json.dumps(haired(json.loads(Path(B2).read_text()),.02))); H1.write_text(json.dumps(haired(json.loads(Path(B2).read_text()),.05)))
+GD.build(PLAN,H0,'test-1',T/'gH0',['S1','S2'],painter=Painter()); GD.build(PLAN,H1,'test-1',T/'gH1',['S1','S2'],painter=Painter()); FA.build(T/'gH0',T/'dH'); over_('dH','S1','a','gH0'); over_('dH','S1','b','gH0'); Lh=AS.build(PLAN,H1,'test-1',T/'gH1',T/'dH',ds,T/'lin4',['S1'],earlier=[T/'gH0']); FLh=Lh['findings']; oh=next((f['observed'] for f in FLh if f['rule']=='ASM-08'),'')
+report('LIN-R1','only the hair guide of an actor moved (their body and the camera are the same joints on every frame, because something they did BEFORE the shot changed): the layer is not thrown away and not waved through; ASM-08 sends it to a person with the distance in pixels, and the shot still assembles',v(FLh,'ASM-08')=='NEEDS REVIEW' and 'only the hair guide differs' in oh and ' px ' in oh and 'a (pack' in oh and (T/'lin4'/'film'/'draft.mp4').is_file(),f"ASM-08 {v(FLh,'ASM-08')} | {oh[:330]}")
+shutil.copytree(T/'d10',T/'d11'); (T/'d11'/'S1'/'b'/'drawn-over.json').unlink(); Lu=AS.build(PLAN,B2,'test-1',T/'gN',T/'d11',ds,T/'lin3',['S1'],earlier=[T/'g']); FLu=Lu['findings']
+report('LIN-N2','with several packs given, a layer that does not say which one it was drawn over is not guessed at: ASM-08 fails',v(FLu,'ASM-08')=='FAIL' and 'does not say which' in said(FLu,'ASM-08'),f"ASM-08 {v(FLu,'ASM-08')} | {said(FLu,'ASM-08')}")
+STN={'stone 0':[.3,.2,.3],'stone 1':[.2,.12,.2]}; SP={'stone 0':[1.4,.1,1.0,0],'stone 1':[-1.2,.06,2.2,30]}; frp=copy.deepcopy(FR)
+for f_ in frp: f_['st']=SP
+B5=T/'bake5.json'; B5.write_text(json.dumps(dict(fps=24,frames=frp,h=dict(a=1.75,b=1.75),hair=dict(a=0,b=0),places=WALL,stones=STN)))
+def props_pack(name,extra=None,drop=None,ids=('stone 0','stone 1')):
+    g=f'g{name}'; d=T/f'd{name}'
+    if not (T/g).exists(): GD.build(PLAN,B5,'test-1',T/g,['S1','S2'],painter=Painter())
+    shutil.copytree(T/'d',d); (d/'S1'/'props').mkdir()
+    for n in range(8):
+        if n==drop: continue
+        im=np.zeros((GD.H,GD.W,4),np.uint8); c=frp[n]
+        for i,p in SP.items(): xy=CAM.project(np.array(c['eye'],float),np.array(c['look'],float),c['fov'],0,np.array(p[:3],float),GD.W,GD.H)[0]; cv2.circle(im,(int(xy[0]),int(xy[1])),9,(90,90,100,255),-1)
+        if extra: cv2.circle(im,extra,9,(90,90,100,255),-1)
+        cv2.imwrite(str(d/'S1'/'props'/f'props-{n:04d}.png'),im)
+    (d/'S1'/'props'/'props.json').write_text(json.dumps(dict(entities=list(ids)))); return g,f'd{name}'
+g_,d_=props_pack('p1'); Pp=AS.build(PLAN,B5,'test-1',T/g_,T/d_,ds,T/'prp1',['S1']); FPp=Pp['findings']; stp=json.loads((T/'prp1'/'S1'/'stack.json').read_text())['layers']
+report('PRP-P1','loose things of the world are their own typed layer: the prop pictures name the things they draw, each thing has paint where the camera of the frame sees it, the layer lies straight over the background and under every actor, and a picture repeated while nothing moves is held, not counted again',v(FPp,'ASM-09')=='PASS' and [l['name'] for l in stp[:2]]==['bg','props'] and stp[1]['kind']=='background-overlay' and v(FPp,'EXP-04')!='FAIL' and Pp['verdict']=='NEEDS REVIEW',f"ASM-09 {v(FPp,'ASM-09')} | {next(f['observed'] for f in FPp if f['rule']=='ASM-09')[:170]}; bottom of the stack: {[l['name'] for l in stp[:2]]}")
+g_,d_=props_pack('p2',extra=(200,150)); Ps=AS.build(PLAN,B5,'test-1',T/g_.replace('p2','p1'),T/d_,ds,T/'prp2',['S1']); FPs=Ps['findings']
+report('PRP-N1','rocks scattered where the scene has none are seen: a patch of paint far from every loose thing of the movement file makes ASM-09 NEEDS REVIEW',v(FPs,'ASM-09')=='NEEDS REVIEW' and '8 patch(es) of paint lie where the scene has no loose thing' in next(f['observed'] for f in FPs if f['rule']=='ASM-09'),f"ASM-09 {v(FPs,'ASM-09')} | {said(FPs,'ASM-09')}")
+g_,d_=props_pack('p3',ids=('stone 0','stone 9')); Pg=AS.build(PLAN,B5,'test-1',T/'gp1',T/d_,ds,T/'prp3',['S1']); FPg=Pg['findings']; g_,d_=props_pack('p4',drop=3); Pm=AS.build(PLAN,B5,'test-1',T/'gp1',T/d_,ds,T/'prp4',['S1']); FPm=Pm['findings']
+report('PRP-N2','a prop layer cannot name a thing the scene does not hold, and cannot skip a frame while the camera moves: each fails ASM-09',v(FPg,'ASM-09')=='FAIL' and v(FPm,'ASM-09')=='FAIL',f"unknown thing: ASM-09 {v(FPg,'ASM-09')} | {said(FPg,'ASM-09')[:90]}; missing frame: ASM-09 {v(FPm,'ASM-09')} | {said(FPm,'ASM-09')[:110]}")
+gj5=json.loads((T/'g5'/'guides.json').read_text()); Cg5=gj5['shots'][0]['bg']['guide_camera']; shutil.copytree(T/'d',T/'d12'); far=np.dstack([np.tile(np.linspace(70,150,2560,dtype=np.uint8),(1440,1))]*3); far[::40]=(60,60,60); gnd=np.zeros((1440,2560,4),np.uint8); eg,Rg=BK.rays(Cg5,2560,1440); _,wg=BK.hit(eg,Rg,WALL); gnd[wg==1]=(120,140,120,255)
+for p,col,img in ((GP,RED,gnd),(WP,BLUE,far)): gx,gy,_=BK.to_guide(Cg5,(GD.W,GD.H),np.array(p,float)); cv2.circle(img,(int(round(gx*2-.5)),int(round(gy*2-.5))),10,col+((255,) if img.shape[2]==4 else ()),-1,cv2.LINE_AA)
+cv2.imwrite(str(T/'d12'/'S1'/'bg'/'far.png'),far); cv2.imwrite(str(T/'d12'/'S1'/'bg'/'ground.png'),gnd); K2=AS.build(PLAN,B3,'test-1',T/'g5',T/'d12',ds,T/'bg2',['S1']); FK2=K2['findings']; b2=sorted((T/'bg2'/'S1'/'drawings'/'bg').glob('*.png')); f2,l2=cv2.imread(str(b2[0])),cv2.imread(str(b2[-1])); n2=int(b2[-1].stem.split('-')[1]); e2=[float(np.linalg.norm(mark(im,col)-true_px(n,p))) for im,n in ((f2,0),(l2,n2)) for p,col in ((GP,RED),(WP,BLUE))]
+report('BKD-P3','a far plate and a ground plate are used together: the ground plate on the ground where it has paint, the far plate everywhere else; the mark on each is found where the camera of the frame sees that spot',max(e2)<=1.5 and v(FK2,'ASM-06')=='PASS' and 'far.png and ground.png' in next(f['observed'] for f in FK2 if f['rule']=='ASM-05'),f"marks found {', '.join(f'{e:.2f}' for e in e2)} px from the camera's own projection; ASM-05 | {next(f['observed'] for f in FK2 if f['rule']=='ASM-05')[:110]}")
+pages=sorted((T/'o1'/'film'/'every-frame').glob('*.jpg')); pim=cv2.imread(str(pages[0])) if pages else None
+report('SHT-P1','every decoded frame is put on a sheet with its shot, film frame and time, not a pick of them: the 16 frames of the two shots are on the sheet the report names',len(pages)==1 and pages[0].name=='frames-00000-00015.jpg' and pim.shape[:2]==(2*GD.H//4,8*GD.W//4) and A['film'].get('every_frame_sheets')==['film/every-frame/frames-00000-00015.jpg'],f"{[p.name for p in pages]}, {pim.shape[1]} by {pim.shape[0]} (8 across, 2 rows of {GD.W//4} by {GD.H//4})")
 ds2=designs('ds2',swap={'a':'b'}); E_=run('o5','g','d',ds2); FE=E_['findings']
 report('ASM-N4','a layer cannot borrow another actor\'s design: with no design record for a on file, a\'s drawings name no design and EXP-06 fails',v(FE,'EXP-06')=='FAIL' and E_['verdict']=='FAIL',f"EXP-06 {v(FE,'EXP-06')} | {said(FE,'EXP-06')[:110]}")
 d3=T/'d3'; shutil.copytree(T/'d',d3); (d3/'S1'/'dragon').mkdir(); shutil.copyfile(sorted((d3/'S1'/'a').iterdir())[0],d3/'S1'/'dragon'/'dragon-0000.png'); G_=run('o6','g','d3',ds); FG=G_['findings']

@@ -3,9 +3,9 @@
  "passed": 56,
  "evidence": {
   "sources": {
-   "grey3d/scene34.py": "36dbb84ff70569194b76df4685b4982014635214b372d3297d4fcacad08bde25",
-   "grey3d/shots34.py": "fb732b1d86d90137ed7784e45c9cc4fbe600f98ab1d468f0b919945fccf56e79",
-   "grey3d/figure.py": "03dd4557c0724289a9775782a7ab48efc1ea740a5148b14361d0ed61f800513e",
+   "grey3d/scene34.py": "0ad0c7ab218c25c8d3f53e4498f5cd16df91d12d171ab4f15185a077a282e2b5",
+   "grey3d/shots34.py": "856de65b3b76002c5fe50455465e0b8a17259a3e37ae461fcd3139cf084388b0",
+   "grey3d/figure.py": "bedd36a81bc80e82b4e66e0598fd0ddb92ddd95394ce92d0b2b42af0e4e29be6",
    "grey3d/bake.py": "57f081be86aeb8d2c750eb5ed4b646ab6886178ba27e83170cfb3e7028a36781",
    "grey3d/cam.py": "c7c69512726839acb34613233464f7b90689ba407c70d01e0c1d3701761c62a6",
    "grey3d/run_table.json": "7b4f0656f8e88e74732eb3dec08267439c77c0a4f2ae2da29de82fedd9abf0f8",
@@ -14,7 +14,7 @@
    "gates/continuity.py": "26ed609bf0fdfa21f53b740d3fe99af7dc63224c608842ef622cc12536be5909",
    "gates/interaction_check.py": "74b4b603a511e299013615da96046921565295f87a029eb1509dd57061c8aeef"
   },
-  "sources_sha256": "35338b0825038e8905b6b39d812b5a6286dbb8cc4138fa52b4893e8f4f4a0977",
+  "sources_sha256": "6f0ad624f883839e60c1988bf428c53eed2c70e3481a1e9954e77e35ca90f683",
   "data_sha256": null,
   "data": "made in process from these sources"
  },
@@ -95,13 +95,13 @@
    "id": "LIMB-04",
    "name": "the movement gate on the same three versions of the scene: repaired, no limb changes length and nothing is through the floor; the old way fails on length; with no limit the lengths hold but joints go through the ground",
    "state": "ok",
-   "detail": "repaired: {'MOV-01': 0, 'MOV-08': 0}; the old way: {'MOV-01': 0, 'MOV-08': 76}; no floor limit: {'MOV-01': 20, 'MOV-08': 0}"
+   "detail": "repaired: {'MOV-01': 0, 'MOV-08': 0}; the old way: {'MOV-01': 0, 'MOV-08': 85}; no floor limit: {'MOV-01': 20, 'MOV-08': 0}"
   },
   {
    "id": "LIMB-05",
    "name": "reported, not judged: how far the bend had to turn to keep a knee or an elbow off the ground. A large turn means the pose itself asks for a joint under the ground",
    "state": "ok",
-   "detail": "turned in 1648 figure-frames of 4848; median 14 degrees, largest 24; it is in the baked rig report as turn and lift"
+   "detail": "turned in 2100 figure-frames of 4848; median 10 degrees, largest 24; it is in the baked rig report as turn and lift"
   },
   {
    "id": "CHK-01",

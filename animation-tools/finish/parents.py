@@ -19,6 +19,16 @@ def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def frames_sha(B,a,b):
     """the sha256 of one stretch of the baked movement alone: film frames a to b (both counted) as baked, with the heights, the frame rate and the set (places, stones) they are read with. Two movement files that differ only in other shots give the same value for this one."""
     return hashlib.sha256(json.dumps(dict(fps=B.get('fps'),unit=B.get('unit'),h=B.get('h'),hair=B.get('hair'),places=B.get('places'),stones=B.get('stones'),frames=B['frames'][a:b+1]),sort_keys=True,separators=(',',':')).encode()).hexdigest()
+def _h(o): return hashlib.sha256(json.dumps(o,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+def actor_sha(B,a,b,actor,part='all'):
+    """the sha256 of what ONE actor's drawings of a shot stand on: that actor's joints on film frames a to b, the camera of those frames, the actor's
+    height and hair. It stays the same when only other actors, the set or other shots change, so those drawings need not be made again.
+    part='body' leaves the hair out (the hair is driven by everything the head did before, so it can differ a little when only an earlier shot changed)."""
+    J=lambda F:F['J'].get(actor) if part=='all' or F['J'].get(actor) is None else {k:v for k,v in F['J'][actor].items() if k!='hair'}
+    return _h(dict(fps=B.get('fps'),unit=B.get('unit'),h=(B.get('h') or {}).get(actor),hair=(B.get('hair') or {}).get(actor),frames=[dict(t=F.get('t'),eye=F.get('eye'),look=F.get('look'),fov=F.get('fov'),roll=F.get('roll'),J=J(F)) for F in B['frames'][a:b+1]]))
+def props_sha(B,a,b):
+    """the sha256 of what a shot's world-prop drawings stand on: every loose thing's size, its place on film frames a to b, and the camera of those frames"""
+    return _h(dict(stones=B.get('stones'),frames=[dict(eye=F.get('eye'),look=F.get('look'),fov=F.get('fov'),roll=F.get('roll'),st=F.get('st')) for F in B['frames'][a:b+1]]))
 def movement(plan_path,bake_path,version):
     import planfile,timeline
     if not isinstance(version,str) or not version.strip(): raise ValueError('the movement data needs a stated version')
@@ -27,7 +37,7 @@ def movement(plan_path,bake_path,version):
         a,b=G[s['id']]; ns=[n for n in range(a,min(b,len(F)))]
         if b<=a or len(ns)!=b-a: continue                               # the baked data does not hold every frame of this shot: no record, so nothing can be drawn from it
         who=sorted({w for n in ns for w in F[n]['J']})
-        if who: R.append(dict(type='movement',id=f"movement:{s['id']}:{h[:12]}",sha256=h,shot=s['id'],timeline=[a,b-1],actors=who,version=version,frames_sha256=frames_sha(B,a,b-1)))
+        if who: R.append(dict(type='movement',id=f"movement:{s['id']}:{h[:12]}",sha256=h,shot=s['id'],timeline=[a,b-1],actors=who,version=version,frames_sha256=frames_sha(B,a,b-1),actor_frames_sha256={w:actor_sha(B,a,b-1,w) for w in who}))
     return R
 def design(set_path,sheets=(),panels_dir=None):
     import provenance

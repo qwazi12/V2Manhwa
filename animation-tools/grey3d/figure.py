@@ -233,11 +233,18 @@ class Figure:
         pol={}; lev=fr(y+A['tw'])[1]      # the level line across the chest, for the usual bend side of an arm (the shoulders may be tipped)
         for (t0,t1,k,who,way) in getattr(s,'poles',()):                                 # an authored bend side for one arm over a stretch of time (s.poles, set by the scene): which way its elbow points, given from someone's body. For an arm laid over another's shoulders, where the usual 'back and down' would put the elbow through them. Blended in and out like a held hand; a function of the time and the scene only
             if t0<=t<=t1 and others: pol.setdefault(k,[]).append((way(others[who]),ease((t-t0)/.25)*ease((t1-t)/.2) if t1<90 else ease((t-t0)/.25)))      # in the order written: a later one takes over from an earlier one smoothly
+        for (t0,t1,tg,lim) in getattr(s,'watch',()):                                     # opt-in (s.watch, set by the scene): the head follows someone or a point of the world, as far as a neck turns (lim degrees from the chest). Eased in, and out if it ends
+            p=(others or {}).get(tg,{}).get('head') if isinstance(tg,str) else V(*tg)
+            if t0<=t<=t1 and p is not None:
+                w=ease((t-t0)/.45)*(ease((t1-t)/.45) if t1<90 else 1); d=p-(A['hip']+up*TORSO*h+UP*.08*h); rel=max(-lim,min(lim,((math.degrees(math.atan2(d[2],d[0]))-(y+A['tw'])+180)%360)-180)); dn=-math.degrees(math.atan2(d[1],math.hypot(d[0],d[2])))
+                A['hd']=A['hd']+(rel-A['hd'])*w; A['hp']=A['hp']+((dn-A['lean']*.35)-A['hp'])*w
+        bz=0.; br=s.style.get('breath')                                                 # opt-in (style breath=(from, breaths a second, depth as a share of body height)): the chest rises and falls. Nobody has it unless the scene gives it
+        if br and t>=br[0]: bz=br[2]*h*ease((t-br[0])/1.)*math.sin(2*math.pi*br[1]*(t-br[0])+s.style.get('seed',0))
         hp=math.radians(A['hp']+A['lean']*.35); hf,hr=fr(y+A['tw']+A['hd']); hdir=hf*math.sin(hp)*.5+UP*math.cos(hp)*.9+up*.3
         if A.get('ht',0): hdir=hdir+hr*math.tan(math.radians(A['ht']))*float(np.linalg.norm(hdir))      # the head tipped to its own right
         hdir/=np.linalg.norm(hdir); nose=hf*math.cos(hp)-UP*math.sin(hp); lift=0.
         for _ in range(8):      # knees and elbows stay above the ground inside the solve. Only if no bend direction clears it does the whole body rise (lift) and every limb is solved again. No joint is moved afterwards.
-            hip=A['hip']+V(0,.004*h*math.sin(lv*2.1)+lift,0); neck=hip+up*TORSO*h; head=neck+hdir*.095*h; need=0.
+            hip=A['hip']+V(0,.004*h*math.sin(lv*2.1)+lift,0); neck=hip+up*(TORSO*h+bz); head=neck+hdir*.095*h; need=0.
             J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.,turn=0.,lift=lift/h,pole=0,motion=s.motion(t))
             for n,sg in(('L',-1),('R',1)):
                 a0=hip+r*sg*.05*h; tgt=A[n+'F'].copy(); tgt[1]=max(tgt[1],ANK*h) ; kn,an,ov,tk,sk,pk=ik(a0,tgt,THIGH*h,SHIN*h,f+r*sg*.18+UP*.15,floor=.035*h)

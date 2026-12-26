@@ -1,0 +1,173 @@
+{
+ "suite": "m6-world",
+ "rules": {
+  "world": "wld-1",
+  "assemble": "asm-3"
+ },
+ "passed": 27,
+ "of": 27,
+ "tests": [
+  {
+   "id": "WLD-P1",
+   "name": "waiting is not a fault: a conscious actor who stands still for 5 s, breathing, watching what the plan says they watch, with a stated reason, passes",
+   "state": "ok",
+   "detail": "verdict PASS; WLD-02 PASS | a: no joint faster than 0.011 m/s for 5.00 s (film frames 0 to 119, in the picture) while the plan has them: waiting. Chest and shoulders travel 12.0 mm; looks at the stated point on 100% of film fram"
+  },
+  {
+   "id": "WLD-N1",
+   "name": "a conscious actor of whom nothing moves for 5 s fails, reason or no reason: not breathing",
+   "state": "ok",
+   "detail": "WLD-02 FAIL |  0 to 119, in the picture) while the plan has them: waiting. Chest and shoulders travel 0.0 mm; looks at the stated point on 100% of film frames 0 to 119 (mean 0 degrees off). Reason given: waiting for the gate to open. But nothing of them moves: not breathing"
+  },
+  {
+   "id": "WLD-N2",
+   "name": "a conscious actor who is still for 5 s with no reason in the plan fails, breathing or not: nobody stops like a prop",
+   "state": "ok",
+   "detail": "WLD-02 FAIL |  in the picture) while the plan has them: waiting. Chest and shoulders travel 12.0 mm; looks at the stated point on 100% of film frames 0 to 119 (mean 0 degrees off). The plan gives no reason to be still in: waiting. A conscious actor does not stop like a prop"
+  },
+  {
+   "id": "WLD-N3",
+   "name": "the plan says they watch something and they face away from it: fails",
+   "state": "ok",
+   "detail": "WLD-02 FAIL | frames 0 to 119, in the picture) while the plan has them: waiting. Chest and shoulders travel 12.0 mm; looks at the stated point on 0% of film frames 0 to 119 (mean 180 degrees off). Reason given: watching the gate. But they are not looking where the plan says"
+  },
+  {
+   "id": "WLD-N4",
+   "name": "the camera is never acting: a frozen actor the camera trucks past crosses the picture and still fails exactly as with a locked camera",
+   "state": "ok",
+   "detail": "the actor travels 2709 px across the picture and not a millimetre in the world; WLD-02 FAIL | 00 s (film frames 0 to 119, out of the picture) while the plan has them: waiting. Chest and shoulders travel 0"
+  },
+  {
+   "id": "WLD-R3",
+   "name": "a long stillness is looked at, not waved through: 12 s of justified, breathing, attentive waiting is NEEDS REVIEW, never PASS",
+   "state": "ok",
+   "detail": "WLD-02 NEEDS REVIEW | es 0 to 287 (mean 0 degrees off). Reason given: waiting for the gate to open. Longer than 8 s: a person judges whether the stillness reads as intended"
+  },
+  {
+   "id": "WLD-P2",
+   "name": "someone the source shows unconscious lies perfectly still and passes",
+   "state": "ok",
+   "detail": "verdict PASS; WLD-02 | a is unconscious (knocked out; from panel 1) and does not move by themself (fastest joint 0.000 m/s)"
+  },
+  {
+   "id": "WLD-N5",
+   "name": "an unconscious body does not twitch: a hand that jumps with nothing said to move it fails",
+   "state": "ok",
+   "detail": "WLD-02 FAIL | a is unconscious (knocked out) and moves by themself on 2 frame(s), up to 1.87 m/s, with nothing said to move them"
+  },
+  {
+   "id": "WLD-R4",
+   "name": "deciding that someone is unconscious is not ours to do quietly: when the source does not show it, a person confirms it",
+   "state": "ok",
+   "detail": "WLD-02 NEEDS REVIEW, WLD-07 NEEDS REVIEW | by themself (fastest joint 0.000 m/s). That they are unconscious is our own choice, not the source: a person confirms it"
+  },
+  {
+   "id": "WLD-P3",
+   "name": "an actor who turns to what happens has answered it, and how long they took is measured",
+   "state": "ok",
+   "detail": "WLD-03 PASS | s, 30 at nearest; fastest joint 0.92 m/s (level before 0.01); pelvis velocity changes by up to 0.0 m/s; answers 0.29 s after it starts (film frame 55)"
+  },
+  {
+   "id": "WLD-N6",
+   "name": "an actor within reach of an event who neither turns nor moves fails; with a stated reason not to answer it goes to a person, it never passes by itself",
+   "state": "ok",
+   "detail": "no reason: WLD-03 FAIL | s velocity changes by up to 0.0 m/s; no answer, and the plan gives no reason: they neither turn to it nor move; with a reason: NEEDS REVIEW"
+  },
+  {
+   "id": "WLD-P4",
+   "name": "nobody is made to answer what they could not notice: 4 m from an event that carries 2 m, no answer is asked",
+   "state": "ok",
+   "detail": "WLD-03 absent for an actor 4.0 m from an event with a reach of 2 m"
+  },
+  {
+   "id": "WLD-P5",
+   "name": "someone already moving answers by changing what they do: a walker who stops at the bang has answered it",
+   "state": "ok",
+   "detail": "WLD-03 PASS | stest joint 1.20 m/s (level before 1.20); pelvis velocity changes by up to 1.2 m/s; answers 0.12 s after it starts (film frame 51)"
+  },
+  {
+   "id": "WLD-P6",
+   "name": "out of the picture is not out of the world: an actor who keeps walking after the camera cuts away is followed frame by frame and passes",
+   "state": "ok",
+   "detail": "WLD-04 PASS | a: on every film frame from 0 to 119, fastest across the ground 1.0 m/s; in the picture on 50% of them and followed just the same on the rest"
+  },
+  {
+   "id": "WLD-N7",
+   "name": "no jump behind a cut: an actor who is 3 m further on at the first frame of the next shot fails, though nobody saw it",
+   "state": "ok",
+   "detail": "WLD-04 FAIL | a: jumps 3.04 m between film frames 59 and 60 (73 m/s)"
+  },
+  {
+   "id": "WLD-N8",
+   "name": "nobody vanishes: an actor who stops existing mid-film fails unless the plan says where they went",
+   "state": "ok",
+   "detail": "WLD-04 FAIL | a: is gone after film frame 69 with nothing in the plan saying where to; with leaves= in the plan: PASS"
+  },
+  {
+   "id": "WLD-N9",
+   "name": "a missing background actor, an actor with no state, and a plan with no states at all each fail",
+   "state": "ok",
+   "detail": "named in the plan, not in the movement: FAIL | the plan gives c 1 state(s) and c is nowhere in the movement file: a missing act; in the movement, no state: FAIL; no STATES: FAIL"
+  },
+  {
+   "id": "WLD-N10",
+   "name": "a state is complete or it is not a state: one with no condition fails",
+   "state": "ok",
+   "detail": "WLD-01 FAIL | a: state 1 ((0, 99)) lacks condition"
+  },
+  {
+   "id": "WLD-N11",
+   "name": "the body is in the posture its state says, and does not do what the state says it cannot: said to stand and lying fails; legs broken and standing fails",
+   "state": "ok",
+   "detail": "said standing, lying: FAIL | a, standing guard: said to be standing (pelvis 0.4 to 9 of body height) and is so on 0% of; cannot stand, stands: FAIL | d, and the pelvis is above 0.42 of body height on 120 frame(s) from film frame 0"
+  },
+  {
+   "id": "WLD-N12",
+   "name": "nobody is a copy: two actors whose every joint moves the same at the same time fail; the same wave a third of a second apart passes",
+   "state": "ok",
+   "detail": "in step: FAIL | a and b move as one copied body for 4.96 s (film frames 1 to 119); out of step: PASS"
+  },
+  {
+   "id": "ASM-10",
+   "name": "the drawing schedule is held to it too: one drawing of a conscious actor held 60 frames fails; of an unconscious one it passes; held 12 frames it passes; a plan with no states adds no finding (the exposure gate still sends the hold to a person)",
+   "state": "ok",
+   "detail": "conscious, 60 frames: FAIL | a: one drawing (a-0000) is held for 60 frames (film frames 0 to 59) while a is conscious (waiting); unconscious, 60: PASS; conscious, 12: PASS"
+  },
+  {
+   "id": "WLD-R0",
+   "name": "the rig changes of 26 Dec (a head that follows, a chest that breathes) change nobody they are not given to: the scene with the recovery cut out bakes to the very file the old drawings were made over",
+   "state": "ok",
+   "detail": "sha256 b5d2fe579894e916, wanted b5d2fe579894e916"
+  },
+  {
+   "id": "WLD-R1",
+   "name": "KNOWN MISTAKE, 26 Dec: the kneeling disciple held as one drawing for 91 frames while the hero catches a falling man 2.6 m away. Before the repair the gate fails him: barely moving for 11.04 s over film frames 443 to 707, with no answer to the cough or to the catch",
+   "state": "ok",
+   "detail": "WLD-02 FAIL frames [443, 707] | topknot: no joint faster than 0.046 m/s for 11.04 s (film frames 443 to 707, out of the picture; unanswered events: 2"
+  },
+  {
+   "id": "WLD-R2",
+   "name": "it was never only him: before the repair all five disciples and the hero fail, each by name",
+   "state": "ok",
+   "detail": "failing before the repair: fifth, fourth, hero, ponytail, spiky, topknot (19 findings)"
+  },
+  {
+   "id": "WLD-R5",
+   "name": "the scene as it is now: nothing fails; every disciple answers the steps, the cough and the catch, nobody answers sooner than a person can react, and no two of them answer the catch at the same moment",
+   "state": "ok",
+   "detail": "verdict NEEDS REVIEW; answered too soon: nobody; seconds to answer the catch: fifth 0.29, topknot 0.33, ponytail 0.42, fourth 0.75, spiky 0.88"
+  },
+  {
+   "id": "WLD-R6",
+   "name": "the repair touches who it is for: in shots V and W the bodies of the hero and the wounded man are the same joints on every frame as before, and the disciples are not",
+   "state": "ok",
+   "detail": "body unchanged: {'V': ['hero', 'younghoon'], 'W': ['hero', 'younghoon']}; changed: {'V': ['topknot', 'ponytail', 'spiky'], 'W': ['topknot', 'ponytail', 'spiky']}"
+  },
+  {
+   "id": "RUN-W1",
+   "name": "it is a gate of the pipeline, not a note: the release policy requires it of every movement file and the runner has a check wired to it",
+   "state": "ok",
+   "detail": "policy bake gates: source, joints, movement, camera, blocking, contact, timeline, continuity, actors"
+  }
+ ]
+}

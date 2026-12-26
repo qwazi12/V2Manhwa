@@ -1,11 +1,11 @@
 {
  "suite": "m5-assemble",
  "rules": {
-  "assemble": "asm-2",
+  "assemble": "asm-3",
   "guides": "guides-1"
  },
- "passed": 16,
- "of": 16,
+ "passed": 28,
+ "of": 28,
  "tests": [
   {
    "id": "GDE-P1",
@@ -23,7 +23,7 @@
    "id": "ASM-P1",
    "name": "the whole chain on fixture drawings: both shots assemble, nothing fails, and the verdict is NEEDS REVIEW (never PASS) because the designs are drafts; the video has all 16 frames and each decoded frame is the exported frame; b is declared out of the picture before they walk in; a held drawing is moved by the trucking camera; the four frames a stands still are a hold with the measured reason; the time and memory are reported",
    "state": "ok",
-   "detail": "verdict NEEDS REVIEW, 0 fail; video 16 frames, worst frame error 0.722; b off on frames [(0, 1)]; placement used: True; hold: [(4, 7)]; 9.7 s, 1024 MB"
+   "detail": "verdict NEEDS REVIEW, 0 fail; video 16 frames, worst frame error 0.722; b off on frames [(0, 1)]; placement used: True; hold: [(4, 7)]; 9.7 s, 998 MB"
   },
   {
    "id": "ASM-N1",
@@ -80,6 +80,78 @@
    "detail": "ASM-01 FAIL | the guide pack was made from another movement file, and the frames of this shot are not the same in it"
   },
   {
+   "id": "GRP-P1",
+   "name": "two actors who hold each other may be one drawing: the layer a+b names both actors, each of its drawings names the design of each of them and the movement of the shot, the shot assembles with nothing failed and the verdict stays NEEDS REVIEW (drafts)",
+   "state": "ok",
+   "detail": "layer a+b actors ['b', 'a'], 2 design parents a drawing; EXP-06 NEEDS REVIEW, ASM-02 PASS, verdict NEEDS REVIEW"
+  },
+  {
+   "id": "GRP-N1",
+   "name": "a drawing of two actors needs the design of each: with only one design on record, EXP-06 fails and names what is missing",
+   "state": "ok",
+   "detail": "EXP-06 FAIL | layer a+b, drawing a+b-0008: a drawing of a, b together names the design of a: it needs the design of each of them, once"
+  },
+  {
+   "id": "GRP-N2",
+   "name": "an actor is not drawn twice: a alone and a inside a+b on the same shot fails ASM-02",
+   "state": "ok",
+   "detail": "ASM-02 FAIL | a is drawn alone and also inside a+b: one of the two; b is drawn alone and also inside a+b: one of the two"
+  },
+  {
+   "id": "LIN-N1",
+   "name": "when one actor is changed, that actor's layer falls and nothing else: a's hand was moved after the drawings were made over the earlier pack; a's layer is STALE and the shot fails, and b is not named",
+   "state": "ok",
+   "detail": "ASM-08 FAIL | a: STALE. a in this shot has changed since the guide pack 9f244491e37e it was drawn over; it must be drawn again over the present guide. Not stale, and not to be drawn ag"
+  },
+  {
+   "id": "LIN-P1",
+   "name": "the unchanged actor's drawings are not made again: with a redrawn over the new pack and b still on the drawings made over the earlier one, ASM-08 passes and says b stands because b's own joints and the camera are unchanged; the shot assembles",
+   "state": "ok",
+   "detail": "ASM-08 PASS | drawn over an earlier pack and still standing, their own actors and the camera unchanged: b (pack 9f244491e37e); verdict NEEDS REVIEW"
+  },
+  {
+   "id": "LIN-R1",
+   "name": "only the hair guide of an actor moved (their body and the camera are the same joints on every frame, because something they did BEFORE the shot changed): the layer is not thrown away and not waved through; ASM-08 sends it to a person with the distance in pixels, and the shot still assembles",
+   "state": "ok",
+   "detail": "ASM-08 NEEDS REVIEW | b: b's body and the camera are the same on every frame; only the hair guide differs, by up to 22.1 px (film frame 0), because what b did before this shot has changed. A person decides whether that hair is drawn again. Standing unchanged: a (pack fdc4f959e58d)"
+  },
+  {
+   "id": "LIN-N2",
+   "name": "with several packs given, a layer that does not say which one it was drawn over is not guessed at: ASM-08 fails",
+   "state": "ok",
+   "detail": "ASM-08 FAIL | b: several guide packs were given and the layer does not say which one it was drawn over (drawn-over.json)"
+  },
+  {
+   "id": "PRP-P1",
+   "name": "loose things of the world are their own typed layer: the prop pictures name the things they draw, each thing has paint where the camera of the frame sees it, the layer lies straight over the background and under every actor, and a picture repeated while nothing moves is held, not counted again",
+   "state": "ok",
+   "detail": "ASM-09 PASS | 8 prop picture(s), 2 thing(s) named; 16 of 16 sightings of a named thing have paint where the camera sees it (100%); 0 patch(es) of paint lie where the scene has no loose; bottom of the stack: ['bg', 'props']"
+  },
+  {
+   "id": "PRP-N1",
+   "name": "rocks scattered where the scene has none are seen: a patch of paint far from every loose thing of the movement file makes ASM-09 NEEDS REVIEW",
+   "state": "ok",
+   "detail": "ASM-09 NEEDS REVIEW | 8 prop picture(s), 2 thing(s) named; 16 of 16 sightings of a named thing have paint where the camera sees it (100%); 8 patch(es) of paint lie where the scene has no loose"
+  },
+  {
+   "id": "PRP-N2",
+   "name": "a prop layer cannot name a thing the scene does not hold, and cannot skip a frame while the camera moves: each fails ASM-09",
+   "state": "ok",
+   "detail": "unknown thing: ASM-09 FAIL | 1 thing(s) named are not in the movement file: stone 9; missing frame: ASM-09 FAIL | no prop picture for film frames 3 to 3 (a prop picture is one camera view: it cannot be held while the camera "
+  },
+  {
+   "id": "BKD-P3",
+   "name": "a far plate and a ground plate are used together: the ground plate on the ground where it has paint, the far plate everywhere else; the mark on each is found where the camera of the frame sees that spot",
+   "state": "ok",
+   "detail": "marks found 0.47, 0.39, 0.57, 0.37 px from the camera's own projection; ASM-05 | far.png and ground.png are 2560 by 1440, 2 times the guide; the ground plate is used on the ground where it ha"
+  },
+  {
+   "id": "SHT-P1",
+   "name": "every decoded frame is put on a sheet with its shot, film frame and time, not a pick of them: the 16 frames of the two shots are on the sheet the report names",
+   "state": "ok",
+   "detail": "['frames-00000-00015.jpg'], 2560 by 360 (8 across, 2 rows of 320 by 180)"
+  },
+  {
    "id": "ASM-N4",
    "name": "a layer cannot borrow another actor's design: with no design record for a on file, a's drawings name no design and EXP-06 fails",
    "state": "ok",
@@ -89,7 +161,7 @@
    "id": "ASM-N5",
    "name": "a folder of drawings that is not a layer of the shot is not silently dropped: ASM-02 fails and names it",
    "state": "ok",
-   "detail": "ASM-02 FAIL | the folder dragon is not an actor of this shot, ACTOR-injury, ACTOR-over or fx"
+   "detail": "ASM-02 FAIL | the folder dragon is not an actor of this shot, ACTOR+ACTOR, ACTOR-injury, ACTOR-over, props or fx"
   },
   {
    "id": "ASM-N6",
