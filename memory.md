@@ -19,6 +19,9 @@
 - Rights check and owner release permission before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 14:50 ET — Hair guide with other points no longer passes lineage (asm-5)
+- Found by Dot on 5125767: ASM-08 compared only hair points that had a partner, so a guide whose points were missing, cut short or added to passed. Now a different number of points is a different guide and the layer is STALE; the half-pixel allowance holds only between the same points.
+- Test LIN-N3: missing, truncated and extra each FAIL with no video; the same three points moved by less than half a pixel PASS. M5 31 of 31.
 ### 2026-12-26 14:40 ET — One air for hair, cloth, branches, leaves, dust and loose things (air-1); guide pictures without impact shake
 - New world/air.py (rules AIR-01 to AIR-08) and regress/m7_air.py (17 tests, all pass). Every entity has a record (id, material, attachment; unknown mass, drag, stiffness stay unknown and go to a person) and asks one field, World.field. Tested on a made-up yard: one gust moves hair, a sash, a branch with a leaf and dust, each the way the air goes, each beginning at its own moment (branch 0.17 s, sash 0.21 s, hair 0.25 s after the air), each back or settled after; a set stone does not move; the same hair behind a wall moves 6 cm against 33 cm in the open; still air moves nothing. Faults put in by hand all fail: frozen in wind, against the wind, swaying in calm, early, left blown, torn root, dust restarted as at a cut, unknown material, twin id.
 - world/engine.py: field() takes a gain per force; shelter behind solids for worlds whose laws say shelter: true (others unchanged); strand(stiff=) now uses stiffness (it was accepted and ignored, found by Dot).

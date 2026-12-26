@@ -29,7 +29,7 @@ HERE=Path(__file__).resolve().parent; R=HERE.parent
 for d in ('gates','grey3d','finish'):
     if str(R/d) not in sys.path: sys.path.insert(0,str(R/d))
 import planfile,timeline,parents,exposure as EX,layers as LY,guides as GD,backdrop as BK,cam as CAM,world_actors as WA
-RULES='asm-4'
+RULES='asm-5'
 STILL=0.05                                  # metres a second: below this for every joint, on a frame, the actor is not moving (a hold, with the measured reason)
 HIP_RUN,HIP_WALK,JOINT_WALK=2.2,0.4,1.0     # metres a second, diagnostic defaults: the hips travel at a run / a walk; below a walk, the fastest joint still acts (walk) or barely moves (dialogue)
 MAX_VIDEO_ERR=2.5                          # mean difference a channel (of 255) allowed between an exported frame and the same frame decoded from the video
@@ -345,12 +345,15 @@ def lineage(sid,a,b,D,given,role,gdir,B,packs,needs=None):
             dif=[w for w in actors if parents.actor_sha(OB,a,b,w)!=parents.actor_sha(B,a,b,w)]; ch=[w for w in dif if parents.actor_sha(OB,a,b,w,'body')!=parents.actor_sha(B,a,b,w,'body')]
             for w in dif:
                 if w in ch: continue
-                far=(0.,a)                                     # the body and the camera are the same, frame for frame: how far has the hair guide moved in the picture
+                far=(0.,a); topo=None                          # the body and the camera are the same, frame for frame: how far has the hair guide moved in the picture
                 for n in range(a,b+1):
                     f=B['frames'][n]; h0,h1=OB['frames'][n]['J'][w].get('hair') or [],f['J'][w].get('hair') or []
+                    if len(h0)!=len(h1):                       # a hair guide with other points is another guide: nothing is measured between points that have no partner (asm-5)
+                        topo=topo or (n,len(h0),len(h1)); continue
                     for u,v_ in zip(h0,h1):
                         d=float(np.linalg.norm(np.array(CAM.project(np.array(f['eye'],float),np.array(f['look'],float),f['fov'],f.get('roll',0) or 0,np.array(u,float),GD.W,GD.H)[0])-np.array(CAM.project(np.array(f['eye'],float),np.array(f['look'],float),f['fov'],f.get('roll',0) or 0,np.array(v_,float),GD.W,GD.H)[0])))
                         if d>far[0]: far=(d,n)
+                if topo: ch.append(f"{w} (the hair guide has {topo[2]} point(s) where the pack it was drawn over has {topo[1]}, from film frame {topo[0]}: not the same guide, so nothing can be measured between them)"); continue
                 if far[0]>=HAIR_SEEN: soft.append(f"{name}: {w}'s body and the camera are the same on every frame; {HAIR_ONLY}, by up to {far[0]:.1f} px (film frame {far[1]}), because what {w} did before this shot has changed")
         if ch: bad.append(f"{name}: STALE. {', '.join(ch)} in this shot has changed since the guide pack {gsha[:12]} it was drawn over; it must be drawn again over the present guide")
         else: kept.append(f'{name} (pack {gsha[:12]})')

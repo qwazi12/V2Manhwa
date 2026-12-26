@@ -119,6 +119,16 @@ def haired(B_,dx):
 H0,H1,H2=T/'h0.json',T/'h1.json',T/'h2.json'; H0.write_text(json.dumps(haired(json.loads(Path(B2).read_text()),.02))); H1.write_text(json.dumps(haired(json.loads(Path(B2).read_text()),.05)))
 GD.build(PLAN,H0,'test-1',T/'gH0',['S1','S2'],painter=Painter()); GD.build(PLAN,H1,'test-1',T/'gH1',['S1','S2'],painter=Painter()); FA.build(T/'gH0',T/'dH'); over_('dH','S1','a','gH0'); over_('dH','S1','b','gH0'); Lh=AS.build(PLAN,H1,'test-1',T/'gH1',T/'dH',ds,T/'lin4',['S1'],earlier=[T/'gH0']); FLh=Lh['findings']; oh=next((f['observed'] for f in FLh if f['rule']=='ASM-08'),'')
 report('LIN-R1','only the hair guide of an actor moved (their body and the camera are the same joints on every frame, because something they did BEFORE the shot changed): the layer is not thrown away and not waved through; ASM-08 sends it to a person with the distance in pixels, and the shot still assembles',v(FLh,'ASM-08')=='NEEDS REVIEW' and 'only the hair guide differs' in oh and ' px ' in oh and 'a (pack' in oh and (T/'lin4'/'film'/'draft.mp4').is_file(),f"ASM-08 {v(FLh,'ASM-08')} | {oh[:330]}")
+def retopo(src,keep):
+    B_=json.loads(Path(src).read_text())
+    for f_ in B_['frames']:
+        if 'b' in f_['J']: h_=f_['J']['b']['hair']; f_['J']['b']['hair']=(h_+[[h_[-1][0],h_[-1][1]-.08,h_[-1][2]]])[:keep] if keep else []
+    return B_
+TP={}
+for nm,keep in (('missing',0),('truncated',2),('extra',4)):
+    Hx=T/f'h-{nm}.json'; Hx.write_text(json.dumps(retopo(H0,keep))); GD.build(PLAN,Hx,'test-1',T/f'gH-{nm}',['S1'],painter=Painter()); Lx=AS.build(PLAN,Hx,'test-1',T/f'gH-{nm}',T/'dH',ds,T/f'lin5-{nm}',['S1'],earlier=[T/'gH0']); TP[nm]=(v(Lx['findings'],'ASM-08'),said(Lx['findings'],'ASM-08'),(T/f'lin5-{nm}'/'film').exists())
+H3=T/'h3.json'; H3.write_text(json.dumps(haired(json.loads(Path(B2).read_text()),.0201))); GD.build(PLAN,H3,'test-1',T/'gH3',['S1'],painter=Painter()); Lt=AS.build(PLAN,H3,'test-1',T/'gH3',T/'dH',ds,T/'lin6',['S1'],earlier=[T/'gH0']); FLt=Lt['findings']
+report('LIN-N3','FOUND BY DOT in 5125767: a hair guide whose points were missing, cut short or added to passed, because only points that had a partner were measured. Now each of the three is STALE and the shot fails with no video; the same three points moved by less than half a pixel still pass',all(x[0]=='FAIL' and 'not the same guide' in x[1] and not x[2] for x in TP.values()) and v(FLt,'ASM-08')=='PASS',' ; '.join(f"{k}: {x[0]}" for k,x in TP.items())+f" | {TP['truncated'][1][:230]} | same three points, a hair's breadth moved: {v(FLt,'ASM-08')}")
 shutil.copytree(T/'d10',T/'d11'); (T/'d11'/'S1'/'b'/'drawn-over.json').unlink(); Lu=AS.build(PLAN,B2,'test-1',T/'gN',T/'d11',ds,T/'lin3',['S1'],earlier=[T/'g']); FLu=Lu['findings']
 report('LIN-N2','with several packs given, a layer that does not say which one it was drawn over is not guessed at: ASM-08 fails',v(FLu,'ASM-08')=='FAIL' and 'does not say which' in said(FLu,'ASM-08'),f"ASM-08 {v(FLu,'ASM-08')} | {said(FLu,'ASM-08')}")
 STN={'stone 0':[.3,.2,.3],'stone 1':[.2,.12,.2]}; SP={'stone 0':[1.4,.1,1.0,0],'stone 1':[-1.2,.06,2.2,30]}; frp=copy.deepcopy(FR)
