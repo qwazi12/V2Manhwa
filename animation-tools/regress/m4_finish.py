@@ -25,7 +25,12 @@ def cloud(k): a=blank(); cv2.ellipse(a,(20+2*k,12),(18,6),0,0,360,(255,255,255,2
 def spark(k): a=blank(); cv2.circle(a,(140-3*k,40+(k*7)%20),3+k%3,(40,220,255,160),-1); return a           # a spark that moves and pulses
 def border(): a=blank(); a[:4]=a[-4:]=(0,0,0,255); a[:,:4]=a[:,-4:]=(0,0,0,255); return a                     # a foreground frame
 ORIGIN=dict(design=dict(id='design-set-test',sha256=hashlib.sha256(b'made-up design set').hexdigest()),movement=dict(id='movement-test',sha256=hashlib.sha256(b'made-up movement data').hexdigest()))
-RECORDS={v['id']:v['sha256'] for v in ORIGIN.values()}
+RECORDS={v['id']:v['sha256'] for v in ORIGIN.values()}      # sha256 only: can show a file is the one named, never whose it is (EXP-06 leaves it for a person)
+F0=48                                                            # the film frame every made-up shot starts on (its plan starts at 2.0 s)
+def typed(shot,frames=24,**over):
+    """parents-1 records for one made-up shot: the hero's design set and this shot's movement over its film frames. over: extra records, or changes to 'design'/'movement'"""
+    d=dict(type='design',id='design-set-test',sha256=ORIGIN['design']['sha256'],actor='hero',version='1'); m=dict(type='movement',id='movement-test',sha256=ORIGIN['movement']['sha256'],shot=shot,timeline=[F0,F0+frames-1],actors=['hero'],version='test')
+    d.update(over.get('design',{})); m.update(over.get('movement',{})); return dict(format='parents-1',records=[d,m]+list(over.get('more',[])))
 
 class Shot:
     """a made-up shot in its own folder: sheet.json (exposure-1), stack.json (layers-1), drawings/ and plates/.
@@ -42,10 +47,10 @@ class Shot:
             return X
         whole=lambda m:[dict(first=0,last=frames-1,motion=m)]
         D.append(dict(id='bg',file='drawings/bg.png',sha256=put(s.dir/'drawings/bg.png',ground()),size=[W,H]))
-        s.sheet=dict(format='exposure-1',shot=name,fps=24,frames=frames,drawings=D,layers=[
+        s.sheet=dict(format='exposure-1',shot=name,fps=24,frames=frames,timeline=[F0,F0+frames-1],drawings=D,layers=[
             dict(name='bg',kind='background',motion=whole('still'),exposures=[dict(drawing='bg',first=0,last=frames-1)]),
             dict(name='clouds',kind='camera',motion=whole('camera'),exposures=series('c',cloud,cam_on)),
-            dict(name='hero',kind='character',motion=whole(motion),exposures=series('h',hero,on,ORIGIN if parents else None)),
+            dict(name='hero',kind='character',actor='hero',motion=whole(motion),exposures=series('h',hero,on,ORIGIN if parents else None)),
             dict(name='sparks',kind='effects',motion=whole('effects'),exposures=series('s',spark,fx_on))])
         ref=lambda l:dict(sheet='sheet.json',sha256='',layer=l)
         s.stack=dict(format='layers-1',shot=name,canvas=[W,H],colour='sRGB8',fps=24,frames=frames,
@@ -62,7 +67,7 @@ class Shot:
     def layer(s,n): return next(l for l in s.sheet['layers'] if l['name']==n)
     def slayer(s,n): return next(l for l in s.stack['layers'] if l['name']==n)
     def drawing(s,i): return next(d for d in s.sheet['drawings'] if d['id']==i)
-    def exp(s,plan=True,**k): k.setdefault('records',RECORDS); return EX.check(s.sheet_path,s.plan if plan else None,**k)      # the records are given unless a test is about their absence
+    def exp(s,plan=True,**k): k.setdefault('records',typed(s.name,s.N)); return EX.check(s.sheet_path,s.plan if plan else None,**k)      # the records are given unless a test is about their absence
     def lay(s): return LY.check(s.stack_path)
 def v(F,rule):
     V=[f['verdict'] for f in F if f['rule']==rule]; return 'FAIL' if 'FAIL' in V else 'NEEDS REVIEW' if 'NEEDS REVIEW' in V else 'PASS' if V else 'NOT JUDGED'
@@ -109,10 +114,10 @@ neg('EXP-02-N4','the plan gives the shot 1.5 seconds (36 frames) and the sheet h
 def f(b): b.plan=dict(id='another-shot',t=(2.0,3.0))
 neg('EXP-02-N5','the plan shot given is a different shot','EXP-02',f,must='another-shot')
 b=Shot('EXP-02-R1'); F=b.exp(plan=False); report('EXP-02-R1','with no plan shot the length is compared with nothing: that is for a person, never a pass',v(F,'EXP-02')=='NEEDS REVIEW' and EX.verdict(F)=='NEEDS REVIEW',f"EXP-02 {v(F,'EXP-02')} | {said(F,'EXP-02')}")
-b=Shot('EXP-02-P2'); b.plan=dict(id=b.name,t=(2.0,3.0),f=(100,124)); A=b.exp(); b.plan=dict(id=b.name,t=(2.0,3.0),f=(100,126)); B=b.exp()
+b=Shot('EXP-02-P2'); b.sheet['timeline']=[100,123]; b.save(); b.plan=dict(id=b.name,t=(2.0,3.0),f=(100,124)); A=b.exp(); b.plan=dict(id=b.name,t=(2.0,3.0),f=(100,126)); B=b.exp()
 report('EXP-02-P2','a plan that states the frame range is held to it: frames 100 to 123 pass, frames 100 to 125 fail',v(A,'EXP-02')=='PASS' and v(B,'EXP-02')=='FAIL',f"EXP-02 {v(A,'EXP-02')} | {said(A,'EXP-02')[:100]}  ||  EXP-02 {v(B,'EXP-02')} | {said(B,'EXP-02')}")
 sys.path[:0]=[str(R/'grey3d'),str(R/'gates')]; import timeline as TL; from shots34 import SHOTS; PA=next(s for s in SHOTS if s['id']=='A'); PD=next(s for s in SHOTS if s['id']=='D'); G=TL.ranges(SHOTS)
-b=Shot('A'); b.plan=PA; A=b.exp(); k=Shot('D',frames=26); k.plan=PD; B=k.exp(); k.plan=dict(PD,f=G['D']); C=k.exp()
+b=Shot('A'); b.plan=PA; A=b.exp(); k=Shot('D',frames=26); k.plan=PD; B=k.exp(); k.plan=dict(PD,f=G['D']); k.sheet['timeline']=[G['D'][0],G['D'][1]-1]; k.save(); C=k.exp()
 report('EXP-02-P3','a shot dict straight from the sample plan works: shot A (10.2 s to 11.2 s) is 24 frames. Shot D (13.08 s to 14.2 s) is 27 frames by its own times but owns 26 on the film\'s whole-frame timeline: a sheet of 26 fails against the times alone and passes when the plan shot states the timeline\'s frame range',v(A,'EXP-02')=='PASS' and v(B,'EXP-02')=='FAIL' and v(C,'EXP-02')=='PASS' and G['D'][1]-G['D'][0]==26,f"A: EXP-02 {v(A,'EXP-02')}; D by its times: EXP-02 {v(B,'EXP-02')} | {said(B,'EXP-02')}; D with f={tuple(G['D'])}: EXP-02 {v(C,'EXP-02')}")
 # EXP-03 cadence
 pair('EXP-03-A','a run on twos (12 a second) passes; the same run on threes (8 a second) fails','EXP-03',dict(motion='run',on=2),dict(motion='run',on=3))
@@ -168,16 +173,47 @@ def f(b): b.drawing('h03')['parents']['design']['sha256']='not-a-hash'; b.save()
 neg('EXP-06-N2','a parent named with something that is not a sha256','EXP-06',f,must='no sha256')
 def f(b): del b.drawing('h03')['parents']['movement']; b.save()
 neg('EXP-06-N3','a drawing that names its design set but not its movement data','EXP-06',f,must='no movement id')
-b=Shot('EXP-06-N4'); A=b.exp(records=RECORDS); B=b.exp(records=dict(RECORDS,**{'movement-test':'0'*64}))
-report('EXP-06-N4','when the records are given, the parents are looked up in them: the same hashes pass, movement data on record with a different sha256 fails',v(A,'EXP-06')=='PASS' and v(B,'EXP-06')=='FAIL',f"EXP-06 {v(A,'EXP-06')} | {said(A,'EXP-06')[:120]}  ||  EXP-06 {v(B,'EXP-06')} | {said(B,'EXP-06')}")
+b=Shot('EXP-06-N4'); A=b.exp(); B=b.exp(records=typed(b.name,movement=dict(sha256='0'*64)))
+report('EXP-06-N4','when typed records are given, the parents are looked up in them: the same hashes pass, movement data on record with a different sha256 fails',v(A,'EXP-06')=='PASS' and v(B,'EXP-06')=='FAIL',f"EXP-06 {v(A,'EXP-06')} | {said(A,'EXP-06')[:120]}  ||  EXP-06 {v(B,'EXP-06')} | {said(B,'EXP-06')}")
 b=Shot('EXP-06-N5'); A=b.exp(records=None); B=b.exp(records={k:x for k,x in RECORDS.items() if k!='movement-test'}); C=b.exp(records={})
 report('EXP-06-N5','no records given: the parents a drawing names were compared with nothing, so the rule is left for a person and the sheet does not pass (26 Dec: it passed). A parent that is not among the records given, or records that are empty, fail',v(A,'EXP-06')=='NEEDS REVIEW' and EX.verdict(A)=='NEEDS REVIEW' and v(B,'EXP-06')=='FAIL' and v(C,'EXP-06')=='FAIL',f"no records: EXP-06 {v(A,'EXP-06')}, sheet {EX.verdict(A)} | {said(A,'EXP-06')[:110]}  ||  one parent missing: {v(B,'EXP-06')} | {said(B,'EXP-06')[:90]}  ||  empty records: {v(C,'EXP-06')}")
+# ---- typed records (exp-3, Dot 26 Dec 08:00): a file that is valid, approved and correctly hashed, but belongs to another actor or another shot, must fail
+OTHER=dict(design=dict(type='design',id='design-set-villain',sha256=hashlib.sha256(b'the villain design set').hexdigest(),actor='villain',version='3'),movement=dict(type='movement',id='movement-other-shot',sha256=hashlib.sha256(b'movement of another shot').hexdigest(),shot='SOME-OTHER-SHOT',timeline=[F0,F0+23],actors=['hero'],version='test'))
+def swap(name,kind,rid,**rk):
+    b=Shot(name); r=typed(b.name,more=[OTHER['design'],OTHER['movement']],**rk); h=next(x['sha256'] for x in r['records'] if x['id']==rid)
+    for d in b.sheet['drawings']:
+        if 'parents' in d: d['parents'][kind]=dict(id=rid,sha256=h)
+    b.save(); return b.exp(records=r)
+b=Shot('EXP-06-T1'); A=b.exp(records=typed(b.name,more=[OTHER['design'],OTHER['movement']])); B=swap('EXP-06-T2','design','design-set-villain'); C=swap('EXP-06-T3','movement','movement-other-shot')
+report('EXP-06-T1','typed records: the hero layer drawn from the hero design and from this shot\'s movement over its own film frames passes, with other valid records also on file. The same sheet naming ANOTHER ACTOR\'s approved design, with that design\'s correct sha256, fails; naming ANOTHER SHOT\'s movement record, with its correct sha256, fails. Each swapped file is valid on its own',v(A,'EXP-06')=='PASS' and EX.verdict(A)=='PASS' and v(B,'EXP-06')=='FAIL' and 'approved design of villain' in said(B,'EXP-06') and v(C,'EXP-06')=='FAIL' and 'made for shot SOME-OTHER-SHOT' in said(C,'EXP-06'),f"intended: EXP-06 {v(A,'EXP-06')}, sheet {EX.verdict(A)}  ||  another actor's design: {v(B,'EXP-06')} | {said(B,'EXP-06')[:150]}  ||  another shot's movement: {v(C,'EXP-06')} | {said(C,'EXP-06')[:150]}")
+b=Shot('EXP-06-T4'); A=b.exp(records=typed(b.name,movement=dict(timeline=[F0,F0+11]))); B=b.exp(records=typed(b.name,movement=dict(actors=['villain']))); C=swap('EXP-06-T4c','design','movement-test'); nf=sum(f['verdict']=='FAIL' for f in A if f['rule']=='EXP-06')
+report('EXP-06-T4','typed records, coverage: movement data of the right shot that covers only its first 12 film frames fails every drawing shown after them and none before; movement data that does not hold the layer\'s actor fails; a movement record named as the design set fails',v(A,'EXP-06')=='FAIL' and nf==6 and 'covers the film frames 48 to 59' in said(A,'EXP-06') and v(B,'EXP-06')=='FAIL' and 'holds villain' in said(B,'EXP-06') and v(C,'EXP-06')=='FAIL' and 'on record as movement data' in said(C,'EXP-06'),f"half covered: {nf} of 12 drawings fail | {said(A,'EXP-06')[:150]}  ||  actor not in the data: {v(B,'EXP-06')} | {said(B,'EXP-06')[:90]}  ||  wrong kind: {v(C,'EXP-06')} | {said(C,'EXP-06')[:90]}")
+b=Shot('EXP-06-T5'); del b.sheet['timeline']; b.save(); A=b.exp(); b=Shot('EXP-06-T5b'); del b.layer('hero')['actor']; b.save(); B=b.exp(); b=Shot('EXP-06-T5c'); C=b.exp(records=RECORDS); b=Shot('EXP-06-T5d'); b.sheet['timeline']=[F0,F0+30]; b.save(); D_=b.exp()
+report('EXP-06-T5','what cannot be bound is never a pass: a sheet that does not say which film frames it covers, a character layer that does not say which actor it draws, and records that give only a sha256 are each left for a person; a sheet whose film frames are not as long as the sheet fails',[v(x,'EXP-06') for x in (A,B,C)]==['NEEDS REVIEW']*3 and all(EX.verdict(x)=='NEEDS REVIEW' for x in (A,B,C)) and v(D_,'EXP-06')=='FAIL',f"no film frames: {v(A,'EXP-06')} | {said(A,'EXP-06')[:80]}  ||  no actor: {v(B,'EXP-06')} | {said(B,'EXP-06')[:70]}  ||  sha256 only: {v(C,'EXP-06')} | {said(C,'EXP-06')[:90]}  ||  wrong length: {v(D_,'EXP-06')}")
+b=Shot('EXP-06-T6'); r=typed(b.name); del r['records'][0]['version']; A=b.exp(records=r); r=typed(b.name); r['records'].append(dict(r['records'][1])); B=b.exp(records=r); C=b.exp(records=dict(format='parents-1')); D_=b.exp(records=[1,2])
+report('EXP-06-T6','records that cannot be relied on fail the rule outright: a record with no version, an id used twice, a parents-1 file with no list, something that is not records at all',all(v(x,'EXP-06')=='FAIL' for x in (A,B,C,D_)),f"no version: {said(A,'EXP-06')[:80]}  ||  id twice: {said(B,'EXP-06')[:80]}  ||  no list: {said(C,'EXP-06')[:70]}  ||  not records: {said(D_,'EXP-06')[:70]}")
+b=Shot('EXP-02-T1'); A=EX.check(b.sheet_path,dict(id=b.name,f=(F0,F0+24)),typed(b.name)); B=EX.check(b.sheet_path,dict(id=b.name,f=(F0+24,F0+48)),typed(b.name))
+report('EXP-02-T1','exact film frames: a sheet that covers the frames the plan gives the shot passes; the same number of frames in another place in the film fails (it is a different stretch of film)',EX.verdict(A)=='PASS' and v(B,'EXP-02')=='FAIL',f"same frames: {EX.verdict(A)}  ||  24 frames later: EXP-02 {v(B,'EXP-02')} | {said(B,'EXP-02')}")
+# ---- the records are made from the locked plan and the files on record (finish/parents.py), not written to fit a sheet
+import parents as PAR
+PDIR=T/'PAR'; PDIR.mkdir(exist_ok=True); (PDIR/'plan.py').write_text("SHOTS=[dict(id='P1',t=(0.0,1.0)),dict(id='P2',t=(1.0,2.0)),dict(id='P3',t=(2.0,3.0))]\n")
+(PDIR/'bake.json').write_text(json.dumps(dict(frames=[dict(t=n/24,J=({'hero':{}} if n<24 else {'hero':{},'villain':{}})) for n in range(60)])))      # 60 frames: P1 and P2 whole, P3 only half
+MR=PAR.movement(PDIR/'plan.py',PDIR/'bake.json','bake-v7'); got=[(r['shot'],r['timeline'],r['actors'],r['version']) for r in MR]; bh=sha(PDIR/'bake.json')
+def psheet(name,shot,first):
+    b=Shot(name); b.sheet['shot']=shot; b.sheet['timeline']=[first,first+23]; b.plan=dict(id=shot,f=(first,first+24)); r=next(x for x in MR if x['shot']=='P2')
+    for d in b.sheet['drawings']:
+        if 'parents' in d: d['parents']['movement']=dict(id=r['id'],sha256=r['sha256'])
+    b.save(); return b.exp(records=dict(format='parents-1',records=MR+[typed('x')['records'][0]]))
+A=psheet('PAR-a','P2',24); B=psheet('PAR-b','P1',0); (PDIR/'set.json').write_text(json.dumps(dict(format='design-set-1',id='x',fixture=True))); dr,why=PAR.design(PDIR/'set.json')
+try: PAR.movement(PDIR/'plan.py',PDIR/'bake.json',''); nov=False
+except ValueError: nov=True
+report('PAR-01','parent records made from the plan and the baked file: one per shot the data holds whole, with the plan\'s exact film frames, the actors in the data and the stated version, all carrying the sha256 of the baked file; a shot the data holds only half of gets none. A sheet of shot P2 drawn from P2\'s record passes; a sheet of shot P1 naming P2\'s record (same file, same sha256) fails. A design set that does not pass its own check gives no record, and movement with no stated version is refused',got==[('P1',[0,23],['hero'],'bake-v7'),('P2',[24,47],['hero','villain'],'bake-v7')] and all(r['sha256']==bh for r in MR) and EX.verdict(A)=='PASS' and v(B,'EXP-06')=='FAIL' and 'made for shot P2' in said(B,'EXP-06') and dr is None and bool(why) and nov,f"records: {got}  ||  P2 from P2: {EX.verdict(A)}  ||  P1 from P2: {v(B,'EXP-06')} | {said(B,'EXP-06')[:110]}  ||  design set: {str(why)[:90]}")
 # the cadence report and the command line
 a=EX.cadence(Shot('EXP-CAD-twos',motion='walk',on=2).sheet)['hero'][0]; c=EX.cadence(Shot('EXP-CAD-threes',motion='run',on=3).sheet)['hero'][0]
 report('EXP-CAD','the cadence report gives the measured numbers: a walk on twos is 12 drawings a second with a longest hold of 2 frames, a run on threes is 8 a second with a longest hold of 3',(a['drawings'],a['per_second'],a['longest_hold'])==(12,12.0,2) and (c['drawings'],c['per_second'],c['longest_hold'])==(8,8.0,3),f"walk: {a['drawings']} drawings, {a['per_second']} a second, hold {a['longest_hold']}; run: {c['drawings']} drawings, {c['per_second']} a second, hold {c['longest_hold']}")
 def cli(*a): p=subprocess.run([sys.executable,'-B',*map(str,a)],cwd=R,capture_output=True,text=True); return p.returncode,(p.stdout+p.stderr).strip().splitlines()
 b=Shot('EXP-CLI'); (T/'plan_cli.py').write_text("SHOTS=[dict(id='EXP-CLI',t=(2.0,3.0)),dict(id='EXP-CLI-bad',t=(3.0,4.0))]\n"); k=Shot('EXP-CLI-bad',motion='run',on=3)
-(T/'records_cli.json').write_text(json.dumps(RECORDS)); RC=('--records',T/'records_cli.json')
+RJ=typed('EXP-CLI'); RJ['records'].append(dict(RJ['records'][1],id='movement-test-bad',shot='EXP-CLI-bad')); (T/'records_cli.json').write_text(json.dumps(RJ)); RC=('--records',T/'records_cli.json')
 c0,o0=cli('finish/exposure.py',b.sheet_path,T/'plan_cli.py',*RC); c1,o1=cli('finish/exposure.py',k.sheet_path,T/'plan_cli.py',*RC); c3,o3=cli('finish/exposure.py',b.sheet_path,*RC); c2,o2=cli('finish/exposure.py'); c4,o4=cli('finish/exposure.py',b.sheet_path,T/'plan_cli.py')
 report('EXP-CLI','the command prints what is not a pass and a verdict line, and its exit code is 0 only for PASS: 1 for FAIL, 3 when a person must look, 2 for wrong use',(c0,c1,c3,c2,c4)==(0,1,3,2,3) and any(l.startswith('EXP-06 NEEDS REVIEW') for l in o4) and o0[-1].startswith('verdict: PASS') and o1[-1].startswith('verdict: FAIL') and any(l.startswith('EXP-03 FAIL') for l in o1) and o3[-1].startswith('verdict: NEEDS REVIEW'),f"good shot with its plan: exit {c0}, {o0[-1][:40]}; run on threes: exit {c1}, {o1[-1][:40]}; no plan: exit {c3}, {o3[-1][:40]}; no arguments: exit {c2}")
 

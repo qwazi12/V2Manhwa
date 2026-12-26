@@ -3,7 +3,7 @@
 The film is finished at 24 frames a second. The number of new drawings a second changes with the kind of movement, and every
 frame is built from separate layers put on top of each other in a fixed order. Two checkers hold a shot to that:
 
-- `exposure.py` (rules `exp-2`) checks an exposure sheet: which drawing is on screen on which frame of every layer.
+- `exposure.py` (rules `exp-3`) checks an exposure sheet: which drawing is on screen on which frame of every layer.
 - `layers.py` (rules `lay-1`) checks a layer stack, composites it, writes the frames, and checks an export afterwards.
 
 Both return findings: `{rule, verdict, shot, frames, expected, observed}`. `verdict` is `PASS`, `FAIL` or `NEEDS REVIEW`.
@@ -17,12 +17,13 @@ Only the standard library, numpy and OpenCV are used. No picture is stored in th
 
 From `animation-tools/`:
 
-    python3 finish/exposure.py SHEET.json [PLAN.py] [--records RECORDS.json]   # check a sheet; PLAN.py is a shot plan with SHOTS; RECORDS.json is {parent id: sha256} of the design sets and movement data on record
+    python3 finish/exposure.py SHEET.json [PLAN.py] [--records RECORDS.json]   # check a sheet; PLAN.py is a shot plan with SHOTS; RECORDS.json is a parents-1 file of typed records (below), made by finish/parents.py
+    python3 finish/parents.py PLAN.py BAKE.json VERSION [SET.json ...]   # print the parents-1 records for a plan and its baked movement (and any design sets that pass their own check)
     python3 finish/exposure.py cadence SHEET.json       # drawings a second and longest hold, layer by layer
     python3 finish/layers.py check STACK.json           # check a layer stack
     python3 finish/layers.py export STACK.json OUT_DIR  # write frame_00000.png ... and export.json
     python3 finish/layers.py verify OUT_DIR/export.json # is the export still what its inputs produce
-    python3 regress/m4_finish.py [OUT.json]             # the tests (85), no settings and no network needed
+    python3 regress/m4_finish.py [OUT.json]             # the tests (91), no settings and no network needed
 
 Each command prints every finding that is not a pass, then one verdict line.
 
@@ -44,17 +45,29 @@ From Python:
     layers.export(stack_path, out_dir)           -> the manifest (also written as out_dir/export.json)
     layers.verify(manifest_path)                 -> findings
 
+## Parent records (`parents-1`)
+
+What EXP-06 compares a sheet's parents with. Made by `finish/parents.py` from the locked shot plan and the files on record, never written to fit a sheet.
+
+    {"format": "parents-1", "records": [
+      {"type": "design",   "id": "...", "sha256": "...", "actor": "hero", "version": "2"},
+      {"type": "movement", "id": "...", "sha256": "...", "shot": "V", "timeline": [617, 647], "actors": ["hero", "younghoon"], "version": "..."}]}
+
+- `timeline` is `[first, last]` in whole film frames, both counted, from `gates/timeline.ranges` on the plan. A sheet's own `timeline` uses the same numbers, and EXP-02 holds it to the plan shot's stated frame range `f`.
+- `parents.movement` gives one record per shot the baked file holds whole: the sha256 of the baked file, the shot, its film frames, the actors in the data and the version stated by whoever registered it. A shot the data holds only part of gets no record.
+- `parents.design` gives a record only for a design set that is not a fixture and passes its own check (`design/provenance.py`). No real design set exists yet, so no design record can be made for the sample; the tests use made-up records.
+
 ## The exposure sheet (`exposure-1`)
 
 One JSON file for one shot. Drawing files are named by paths relative to the folder the sheet is in.
 
-    {"format": "exposure-1", "shot": "B", "fps": 24, "frames": 24,
+    {"format": "exposure-1", "shot": "B", "fps": 24, "frames": 24, "timeline": [24, 47],
      "drawings": [
        {"id": "h00", "file": "drawings/h00.png", "sha256": "...", "size": [1920, 1080],
         "parents": {"design":   {"id": "design set id",    "sha256": "..."},
                     "movement": {"id": "movement data id", "sha256": "..."}}}],
      "layers": [
-       {"name": "hero", "kind": "character",
+       {"name": "hero", "kind": "character", "actor": "hero",
         "motion":    [{"first": 0, "last": 23, "motion": "walk"}],
         "exposures": [{"drawing": "h00", "first": 0, "last": 1}]}]}
 
@@ -95,7 +108,7 @@ EXP-02 coverage | On every layer every frame from 0 to the last shows exactly on
 EXP-03 cadence | Every frame of a layer is in exactly one motion span. Inside a span no drawing is held longer than its class allows. A hold is measured whole: a drawing that stays on across the line between two motion spans is one hold and must fit the limit of both. Frames inside a `hold` or `still` span are not counted | a hold that is too long is FAIL. A frame with no motion class, or with two, is FAIL. A `hold` with a reason is NEEDS REVIEW; a `hold` with no reason is FAIL
 EXP-04 genuine drawings | Two exposures next to each other on a layer that name different drawings must be different pictures. Compared by file (sha256) and by the decoded picture as it can be seen (colour under fully transparent pixels does not count) | the same file, or the same picture, under two ids is FAIL. A pair that differs in fewer than 4 pixels, or by no more than 2 of 255 anywhere, is NEEDS REVIEW. A pair that could not be compared is NEEDS REVIEW
 EXP-05 files | Every drawing file is named by a path inside the folder of the sheet, exists, is an 8 bit PNG that decodes, has the declared size and the declared sha256 | anything else is FAIL. A drawing in the table that is never exposed is NEEDS REVIEW
-EXP-06 origin | Every drawing on a character layer names its parents: `design` (the design set) and `movement` (the movement data), each with an `id` and a `sha256`. Each parent must be in `records` with the same sha256 | no `parents` at all is NEEDS REVIEW. No `records` given is NEEDS REVIEW: the names were compared with nothing (exp-1 passed this; exp-2 does not). `parents` that is empty, misses one of the two, has a malformed sha256, names a parent that is not in the records, or disagrees with the records is FAIL
+EXP-06 origin | Every drawing on a character layer names its parents: `design` (the design set) and `movement` (the movement data), each with an `id` and a `sha256`. In the typed records each must be there with the same sha256 and the right type; the design must be the design of the actor the layer draws (layer `actor`); the movement must be of this sheet's shot, hold that actor, and cover the film frames the drawing is on screen (sheet `timeline` + the exposure's frames) | FAIL: a parent missing from the records, a different sha256, the wrong type, **another actor's design or another shot's movement even though that file is valid and correctly hashed**, frames the movement does not cover, a `timeline` that is not as long as the sheet, records that cannot be read (no version, an id twice). NEEDS REVIEW, never PASS: no `parents`, no records given, records that give only a sha256 (`{id: sha256}`), a sheet with no `timeline`, a character layer with no `actor`
 
 EXP-04 is the rule against faking a cadence by renaming copies: a walk on fours whose drawings are each saved twice under
 two ids looks like a walk on twos to EXP-03, and fails EXP-04.
@@ -211,10 +224,11 @@ Name | Value | Meaning
 
 ## What this does not do
 
-- EXP-06 checks that parents are named and well formed, and compares them with `records`; without records it does not pass.
-  It does not open the parent files, and it does not yet check that the design set is the right one for that actor, that
-  the movement data covers this shot and these frames, or which pose version a drawing was made from. The runner does not
-  supply the records yet: until it does, a sheet checked by hand needs `--records`.
+- EXP-06 compares the parents a drawing names with typed records: right file, right type, the layer's actor, this shot,
+  these film frames. It does not open the parent files themselves. The version in a record is a string stated by whoever
+  registers the file; it is not yet read from the runner's store, and a drawing is not yet tied to the pose inside the
+  movement data it was drawn over. The runner does not make or supply the records yet: until it does, a sheet checked by
+  hand needs `--records` with a file from `finish/parents.py`. No real design set exists, so no real design record can.
 - The cadence classes are taken from the sheet as written. Whether a span really is a walk and not a run is not measured.
 - `verify` trusts the manifest it is given. Binding a manifest to the studio record is the runner's job.
 - A shot's frame count here is round((end - start) x 24), as asked. The timeline gate gives some shots one frame more or
