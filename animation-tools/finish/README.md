@@ -3,7 +3,7 @@
 The film is finished at 24 frames a second. The number of new drawings a second changes with the kind of movement, and every
 frame is built from separate layers put on top of each other in a fixed order. Two checkers hold a shot to that:
 
-- `exposure.py` (rules `exp-3`) checks an exposure sheet: which drawing is on screen on which frame of every layer.
+- `exposure.py` (rules `exp-4`) checks an exposure sheet: which drawing is on screen on which frame of every layer.
 - `layers.py` (rules `lay-1`) checks a layer stack, composites it, writes the frames, and checks an export afterwards.
 
 Both return findings: `{rule, verdict, shot, frames, expected, observed}`. `verdict` is `PASS`, `FAIL` or `NEEDS REVIEW`.
@@ -23,7 +23,7 @@ From `animation-tools/`:
     python3 finish/layers.py check STACK.json           # check a layer stack
     python3 finish/layers.py export STACK.json OUT_DIR  # write frame_00000.png ... and export.json
     python3 finish/layers.py verify OUT_DIR/export.json # is the export still what its inputs produce
-    python3 regress/m4_finish.py [OUT.json]             # the tests (91), no settings and no network needed
+    python3 regress/m4_finish.py [OUT.json]             # the tests (96), no settings and no network needed
 
 Each command prints every finding that is not a pass, then one verdict line.
 
@@ -221,6 +221,75 @@ Name | Value | Meaning
 - A stack that fails its check is not exported, and an export never writes into a folder that holds anything.
 - Anything in an export folder that the manifest does not list fails EXPORT-01, whatever it is.
 - The commands exit 3, not 0, on NEEDS REVIEW, so a caller that reads only the exit code cannot take it for a pass.
+
+## Out of the picture (`off`, exp-4 and lay-2)
+
+A character who enters or leaves the frame shows no drawing on the frames they are outside it. The sheet says so in two places that must
+agree frame for frame: an exposure written `{"drawing": null, "first": a, "last": b}` and a motion span `{"motion": "off", "reason": "..."}`.
+EXP-03 fails a frame with no drawing that is not declared off, a frame declared off that shows a drawing, and an off span with no reason.
+Only a character or effects layer can be off. The stack composites nothing for that layer on those frames. Whether the actor really is
+outside the picture there is not judged by the sheet: `assemble.py` takes it from the guide pack (ASM-02).
+
+## Placement (`place`, lay-3)
+
+A character or effects layer of a stack may carry `"place"`: one entry a frame, `null` or `[scale, x, y]`. The picture for that frame is
+drawn at `x' = scale * x + x`, `y' = scale * y + y`. It is how the camera moves a held drawing: a drawing on twos under a trucking camera
+stays put in the world on its second frame. A placement is not a drawing. The sheet still counts only the drawings (EXP-03), and the
+placement is part of the stack file, so changing it makes an export stale.
+
+## Draft designs
+
+`parents.draft_design(view_manifest, actor, out)` makes a design record for a candidate nobody has approved. It reads every picture the
+manifest names and refuses if one is missing or its sha256 differs. The record carries `"draft": true`: EXP-06 checks the binding as for
+any design, and its verdict is then NEEDS REVIEW at best, never PASS.
+
+## The guide pack (`guides.py`, format `guides-1`)
+
+    python3 finish/guides.py PLAN.py BAKE.json VERSION OUT_DIR SHOT[,SHOT...] [--blender PATH]
+
+For every film frame of each shot, at 1280 x 720 through the shot's camera: the whole grey frame, the set alone, everyone on white, and
+each actor alone; plus one wide picture of the set per shot (`bg-guide.jpg`). `guides.json` holds the sha256 and version of the movement
+file, the movement record of each shot, and per frame the camera, who is in the picture, every joint in pixels with its depth, the order
+from the back, limbs in front of another actor, the window of the wide set picture that frame sees, and the sha256 of every picture.
+File names are film frame numbers. The pictures are made by Blender (`grey3d/render.py`, needs Blender installed); the numbers are made
+by this script from the same file. Rule GDE-01 compares the two: every joint inside the canvas must lie within 14 pixels of that actor's
+figure in their own picture. A pack is never written over. A guide is a diagnostic, never a drawing.
+
+## Assembly (`assemble.py`, rules `asm-1`)
+
+    python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...]
+
+Drawings follow the pack's contract: `SHOT/LAYER/LAYER-NNNN.png` (1280 x 720 RGBA, NNNN the film frame the drawing is first shown on),
+LAYER an actor, `ACTOR-injury`, `ACTOR-over` (a limb in front of another actor) or `fx`; and `SHOT/bg/bg.png`, one plate over the wide guide.
+For each shot it writes `sheet.json`, `stack.json`, the copied drawings and `frames/` (the export); for all shots `film/draft.mp4`,
+`film/contact-sheet.jpg`, `records.json`, `report.json` and `report.md`. Nothing is set by hand:
+
+- which frames a layer is on: from the guides (the actor's own picture shows a figure);
+- the motion class: from the speed of the baked joints (settings below); a stretch of 4 frames or more with one unchanged pose is a `hold` whose reason states the measured speed, and goes to a person;
+- where a held drawing sits when the camera has moved: from the two cameras, for the actor's hips (`place`);
+- the movement records: made here from the plan and the movement file, never read from the pack or a sheet.
+
+Rule | What it checks | Verdicts
+---|---|---
+ASM-01 pinned | The pack was made from this movement file and plan, for these film frames, and its pictures are unchanged | anything else is FAIL and the shot is not assembled
+ASM-02 presence | Every layer has a drawing from the first frame the guides show it; every folder is a layer of the shot | a missing drawing or an unknown folder is FAIL. A file not named `LAYER-NNNN.png` inside the shot is NEEDS REVIEW
+ASM-03 order | Two actors whose pictures overlap keep one order from the back through the shot | a swap is NEEDS REVIEW (one stack order per shot)
+ASM-05 background | A painted plate was given | without one the grey set stands in: NEEDS REVIEW
+VID-01 video | The video has exactly the exported frames; each decoded frame differs from its exported frame by at most `MAX_VIDEO_ERR` on average and is nearer to it than to the frame before or after | anything else is FAIL
+
+Every rule of the sheet (EXP), the stack (LAY) and the export (EXPORT-01) runs too. A shot that fails is not exported, and then no video is made.
+With draft designs, or fixture drawings, every frame carries a `DRAFT not approved` mark with the shot and film frame, and the verdict cannot be PASS.
+
+Setting | Value | Meaning
+---|---|---
+`STILL` | 0.05 m/s | below this for every joint, the actor is not moving on that frame
+`HIP_RUN`, `HIP_WALK`, `JOINT_WALK` | 2.2, 0.4, 1.0 m/s | hips at a run; hips at a walk; fastest joint that still counts as walking pace acting. Diagnostic defaults
+`MAX_VIDEO_ERR` | 2.5 of 255 | largest mean difference between an exported frame and the same frame decoded from the video
+`ORDER_MIN` | 1.0 of 255 | neighbouring frames more alike than this are not judged for order
+`CRF` | 12 | H.264 quality of the review video
+
+`fixture_art.py GUIDES_DIR OUT_DIR` writes made-up drawings in code for the synthetic control. `regress/m5_assemble.py` (9 tests) runs the
+whole chain on a made-up scene with a stand-in painter, so it needs ffmpeg and no Blender.
 
 ## What this does not do
 

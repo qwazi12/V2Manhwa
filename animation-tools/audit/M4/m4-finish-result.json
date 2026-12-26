@@ -1,0 +1,582 @@
+{
+ "total": 96,
+ "passed": 96,
+ "tests": [
+  {
+   "id": "EXP-P1",
+   "name": "a good made-up shot (a walk on twos, clouds and sparks on ones, parents named, as long as the plan says) passes every rule",
+   "state": "ok",
+   "detail": "PASS; EXP-01 PASS, EXP-02 PASS, EXP-03 PASS, EXP-04 PASS, EXP-05 PASS, EXP-06 PASS"
+  },
+  {
+   "id": "EXP-01-N1",
+   "name": "a sheet at 25 frames a second",
+   "state": "ok",
+   "detail": "untouched shot: EXP-01 PASS; with the fault: EXP-01 FAIL, wanted FAIL | fps is 25; finished film is always 24"
+  },
+  {
+   "id": "EXP-01-N2",
+   "name": "a layer of a kind nobody defined",
+   "state": "ok",
+   "detail": "untouched shot: EXP-01 PASS; with the fault: EXP-01 FAIL, wanted FAIL | layer sparks has the kind 'smoke'; known kinds are background, character, effects, camera"
+  },
+  {
+   "id": "EXP-01-N3",
+   "name": "a motion class that is not one of the owner's",
+   "state": "ok",
+   "detail": "untouched shot: EXP-01 PASS; with the fault: EXP-01 FAIL, wanted FAIL | layer hero, frames 0 to 23: the motion class 'sprint' is not one of dialogue, walk, run, action, camera, effects, hold, still, off"
+  },
+  {
+   "id": "EXP-01-N4",
+   "name": "one drawing id used for two drawings",
+   "state": "ok",
+   "detail": "untouched shot: EXP-01 PASS; with the fault: EXP-01 FAIL, wanted FAIL | the drawing id h00 is used twice"
+  },
+  {
+   "id": "EXP-01-N5",
+   "name": "one layer name used for two layers",
+   "state": "ok",
+   "detail": "untouched shot: EXP-01 PASS; with the fault: EXP-01 FAIL, wanted FAIL | the layer name hero is used twice"
+  },
+  {
+   "id": "EXP-01-N6",
+   "name": "the frame count written twice in the file with two values",
+   "state": "ok",
+   "detail": "untouched shot: EXP-01 PASS; with the fault: EXP-01 FAIL, wanted FAIL | the sheet cannot be read: the name \"frames\" is written twice in one block"
+  },
+  {
+   "id": "EXP-01-N7",
+   "name": "a character layer classed still, which would dodge the cadence with no reason given",
+   "state": "ok",
+   "detail": "untouched shot: EXP-01 PASS; with the fault: EXP-01 FAIL, wanted FAIL | layer hero, frames 0 to 23: a character layer cannot be classed still; it may be dialogue, walk, run, action, hold, off. A character that is not moving is a hold, declared with a reason"
+  },
+  {
+   "id": "EXP-01-N8",
+   "name": "a sheet file cut short, so it is not valid JSON",
+   "state": "ok",
+   "detail": "untouched shot: EXP-01 PASS; with the fault: EXP-01 FAIL, wanted FAIL | the sheet cannot be read: it is not valid JSON (line 1035)"
+  },
+  {
+   "id": "EXP-02-N1",
+   "name": "a one-frame gap: frame 7 of the hero layer has no drawing",
+   "state": "ok",
+   "detail": "untouched shot: EXP-02 PASS; with the fault: EXP-02 FAIL, wanted FAIL | layer hero: no drawing on frame 7 (1 frame(s) empty)"
+  },
+  {
+   "id": "EXP-02-N2",
+   "name": "two drawings on one frame of one layer",
+   "state": "ok",
+   "detail": "untouched shot: EXP-02 PASS; with the fault: EXP-02 FAIL, wanted FAIL | layer hero: more than one drawing on frame 8"
+  },
+  {
+   "id": "EXP-02-N3",
+   "name": "an exposure that runs one frame past the end of the shot",
+   "state": "ok",
+   "detail": "untouched shot: EXP-02 PASS; with the fault: EXP-02 FAIL, wanted FAIL | layer hero: 1 exposure(s) reach outside, the first is drawing h11 on frames 22 to 24"
+  },
+  {
+   "id": "EXP-02-N4",
+   "name": "the plan gives the shot 1.5 seconds (36 frames) and the sheet has 24",
+   "state": "ok",
+   "detail": "untouched shot: EXP-02 PASS; with the fault: EXP-02 FAIL, wanted FAIL | the sheet has 24 frames, 12 fewer than the plan"
+  },
+  {
+   "id": "EXP-02-N5",
+   "name": "the plan shot given is a different shot",
+   "state": "ok",
+   "detail": "untouched shot: EXP-02 PASS; with the fault: EXP-02 FAIL, wanted FAIL | the sheet is for shot EXP-02-N5, the plan shot given is another-shot"
+  },
+  {
+   "id": "EXP-02-R1",
+   "name": "with no plan shot the length is compared with nothing: that is for a person, never a pass",
+   "state": "ok",
+   "detail": "EXP-02 NEEDS REVIEW | the sheet has 24 frames; no plan shot was given, so the length was compared with nothing"
+  },
+  {
+   "id": "EXP-02-P2",
+   "name": "a plan that states the frame range is held to it: frames 100 to 123 pass, frames 100 to 125 fail",
+   "state": "ok",
+   "detail": "EXP-02 PASS | 4 layers, 24 frames each, no gap and no overlap; the plan gives this shot the frames 100 to 123, 24   ||  EXP-02 FAIL | the sheet has 24 frames, 2 fewer than the plan"
+  },
+  {
+   "id": "EXP-02-P3",
+   "name": "a shot dict straight from the sample plan works: shot A (10.2 s to 11.2 s) is 24 frames. Shot D (13.08 s to 14.2 s) is 27 frames by its own times but owns 26 on the film's whole-frame timeline: a sheet of 26 fails against the times alone and passes when the plan shot states the timeline's frame range",
+   "state": "ok",
+   "detail": "A: EXP-02 PASS; D by its times: EXP-02 FAIL | the sheet has 26 frames, 1 fewer than the plan; D with f=(70, 96): EXP-02 PASS"
+  },
+  {
+   "id": "EXP-03-A",
+   "name": "a run on twos (12 a second) passes; the same run on threes (8 a second) fails",
+   "state": "ok",
+   "detail": "EXP-03 PASS | bg: still, 1 drawing(s); clouds: camera 24 a second (longest hold 1); hero: run 12 a secon  ||  EXP-03 FAIL | layer hero, frames 0 to 23, run: 8 drawing(s) in 24 frames, 8 a second, longest hold 3 frame(s); 8 hold(s) are too long, the longest is drawing h00 on frames 0 to 2 (3 frames)"
+  },
+  {
+   "id": "EXP-03-B",
+   "name": "a walk on twos (12 a second) passes; the same walk on fours (6 a second) fails",
+   "state": "ok",
+   "detail": "EXP-03 PASS | bg: still, 1 drawing(s); clouds: camera 24 a second (longest hold 1); hero: walk 12 a seco  ||  EXP-03 FAIL | layer hero, frames 0 to 23, walk: 6 drawing(s) in 24 frames, 6 a second, longest hold 4 frame(s); 6 hold(s) are too long, the longest is drawing h00 on frames 0 to 3 (4 frames)"
+  },
+  {
+   "id": "EXP-03-C",
+   "name": "quiet dialogue on threes (8 a second) passes; on fours (6 a second) it fails",
+   "state": "ok",
+   "detail": "EXP-03 PASS | bg: still, 1 drawing(s); clouds: camera 24 a second (longest hold 1); hero: dialogue 8 a s  ||  EXP-03 FAIL | layer hero, frames 0 to 23, dialogue: 6 drawing(s) in 24 frames, 6 a second, longest hold 4 frame(s); 6 hold(s) are too long, the longest is drawing h00 on frames 0 to 3 (4 frames)"
+  },
+  {
+   "id": "EXP-03-D",
+   "name": "fast action on ones (24 a second) passes; on twos it fails",
+   "state": "ok",
+   "detail": "EXP-03 PASS | bg: still, 1 drawing(s); clouds: camera 24 a second (longest hold 1); hero: action 24 a se  ||  EXP-03 FAIL | layer hero, frames 0 to 23, action: 12 drawing(s) in 24 frames, 12 a second, longest hold 2 frame(s); 12 hold(s) are too long, the longest is drawing h00 on frames 0 to 1 (2 frames)"
+  },
+  {
+   "id": "EXP-03-E",
+   "name": "a continuous effect that changes every frame passes; one that changes every second frame fails",
+   "state": "ok",
+   "detail": "EXP-03 PASS | bg: still, 1 drawing(s); clouds: camera 24 a second (longest hold 1); hero: walk 12 a seco  ||  EXP-03 FAIL | layer sparks, frames 0 to 23, effects: 12 drawing(s) in 24 frames, 12 a second, longest hold 2 frame(s); 12 hold(s) are too long, the longest is drawing s00 on frames 0 to 1 (2 frames)"
+  },
+  {
+   "id": "EXP-03-F",
+   "name": "a moving camera layer that changes every frame passes; one that changes every second frame fails",
+   "state": "ok",
+   "detail": "EXP-03 PASS | bg: still, 1 drawing(s); clouds: camera 24 a second (longest hold 1); hero: walk 12 a seco  ||  EXP-03 FAIL | layer clouds, frames 0 to 23, camera: 12 drawing(s) in 24 frames, 12 a second, longest hold 2 frame(s); 12 hold(s) are too long, the longest is drawing c00 on frames 0 to 1 (2 frames)"
+  },
+  {
+   "id": "EXP-03-P2",
+   "name": "more drawings than the class asks for is fine: quiet dialogue on ones passes",
+   "state": "ok",
+   "detail": "EXP-03 PASS | bg: still, 1 drawing(s); clouds: camera 24 a second (longest hold 1); hero: dialogue 24 a second (longest hold 1); sparks: effects 24 a seco"
+  },
+  {
+   "id": "EXP-03-R1",
+   "name": "a drawing held for the whole shot, declared as a hold with a reason: for a person to judge, not a fail and not a pass",
+   "state": "ok",
+   "detail": "untouched shot: EXP-03 PASS; with the fault: EXP-03 NEEDS REVIEW, wanted NEEDS REVIEW | layer hero, frames 0 to 23, hold: 1 drawing(s) in 24 frames, 1 a second, longest hold 24 frame(s); reason given: he freezes when he hears the voice"
+  },
+  {
+   "id": "EXP-03-N1",
+   "name": "the same hold declared with no reason",
+   "state": "ok",
+   "detail": "untouched shot: EXP-03 PASS; with the fault: EXP-03 FAIL, wanted FAIL | layer hero, frames 0 to 23, hold: 1 drawing(s) in 24 frames, 1 a second, longest hold 24 frame(s); the hold gives no reason"
+  },
+  {
+   "id": "EXP-03-N2",
+   "name": "a walk on fours with its motion spans cut so that no span holds more than two frames of any drawing: the hold is measured whole, across the cuts, and fails",
+   "state": "ok",
+   "detail": "longest hold inside any one span 2 frames, measured whole 4; EXP-03 FAIL | layer hero, frames 0 to 1, walk: 1 drawing(s) in 2 frames, 12 a second, longest hold 2 frame(s); 1 hold(s) are too long, the longest is drawing h00 on frames 0 to 3 (4 frames, counted across the line between tw"
+  },
+  {
+   "id": "EXP-03-N3",
+   "name": "two frames of a layer carry no motion class, so their cadence cannot be judged",
+   "state": "ok",
+   "detail": "untouched shot: EXP-03 PASS; with the fault: EXP-03 FAIL, wanted FAIL | layer hero: no motion class on frames 12 to 13"
+  },
+  {
+   "id": "EXP-03-P3",
+   "name": "a declared hold, then a walk on twos that starts from the held drawing: the frames inside the hold are not counted against the walk, so nothing fails and the hold alone goes to a person",
+   "state": "ok",
+   "detail": "EXP-03 NEEDS REVIEW; failures: none | layer hero, frames 0 to 11, hold: 1 drawing(s) in 12 frames, 2 a second, longest hold 12 frame(s); reason given: he waits for the door"
+  },
+  {
+   "id": "EXP-04-N1",
+   "name": "copies of one drawing given different ids, to make a walk on fours look like a walk on twos: caught as one drawing counted twice (the cadence rule alone is fooled, which is why this rule exists)",
+   "state": "ok",
+   "detail": "untouched: EXP-04 PASS; with copies: EXP-03 PASS, EXP-04 FAIL | layer hero, drawings h00 and h01 next to each other from frame 0: the two files are the same, byte for byte (one sha256): one file under two names"
+  },
+  {
+   "id": "EXP-04-N2",
+   "name": "the copies are saved again with another compression, so the files differ byte for byte but decode to the same picture",
+   "state": "ok",
+   "detail": "untouched shot: EXP-04 PASS; with the fault: EXP-04 FAIL, wanted FAIL | layer hero, drawings h00 and h01 next to each other from frame 0: the two files decode to exactly the same picture"
+  },
+  {
+   "id": "EXP-04-N3",
+   "name": "the copies differ only in colour hidden under fully transparent pixels, which nobody can see",
+   "state": "ok",
+   "detail": "untouched shot: EXP-04 PASS; with the fault: EXP-04 FAIL, wanted FAIL | layer hero, drawings h00 and h01 next to each other from frame 0: the two files decode to exactly the same picture"
+  },
+  {
+   "id": "EXP-04-R1",
+   "name": "a copy with a single pixel changed: almost one picture, for a person to look at",
+   "state": "ok",
+   "detail": "untouched shot: EXP-04 PASS; with the fault: EXP-04 NEEDS REVIEW, wanted NEEDS REVIEW | layer hero, drawings h00 and h01 next to each other from frame 0: 1 of 14400 pixels differ, by at most 255 of 255: almost one picture"
+  },
+  {
+   "id": "EXP-05-N1",
+   "name": "one pixel of a drawing changed after the sheet was written",
+   "state": "ok",
+   "detail": "untouched shot: EXP-05 PASS; with the fault: EXP-05 FAIL, wanted FAIL | drawing h03, drawings/h03.png: its sha256 starts cfda156bba5a, the sheet says 72b69c5d3fb4: the file is not the one the sheet was written for"
+  },
+  {
+   "id": "EXP-05-N2",
+   "name": "a drawing file is missing",
+   "state": "ok",
+   "detail": "untouched shot: EXP-05 PASS; with the fault: EXP-05 FAIL, wanted FAIL | drawing h03, drawings/h03.png: the file is missing or cannot be opened"
+  },
+  {
+   "id": "EXP-05-N3",
+   "name": "a drawing file that does not decode (its hash is declared correctly, so only decoding can catch it)",
+   "state": "ok",
+   "detail": "untouched shot: EXP-05 PASS; with the fault: EXP-05 FAIL, wanted FAIL | drawing h03, drawings/h03.png: the file does not decode as a picture"
+  },
+  {
+   "id": "EXP-05-N4",
+   "name": "a drawing declared 320 by 180 that is 160 by 90",
+   "state": "ok",
+   "detail": "untouched shot: EXP-05 PASS; with the fault: EXP-05 FAIL, wanted FAIL | drawing h03, drawings/h03.png: it is 160 by 90 pixels, the sheet says 320 by 180"
+  },
+  {
+   "id": "EXP-05-N5",
+   "name": "a drawing named by a path that leaves the folder of the sheet",
+   "state": "ok",
+   "detail": "untouched shot: EXP-05 PASS; with the fault: EXP-05 FAIL, wanted FAIL | drawing h03: the path ../elsewhere.png is absolute or leaves the folder"
+  },
+  {
+   "id": "EXP-05-N6",
+   "name": "a lossy picture saved under a .png name",
+   "state": "ok",
+   "detail": "untouched shot: EXP-05 PASS; with the fault: EXP-05 FAIL, wanted FAIL | drawing h03, drawings/h03.png: the file is not a PNG picture"
+  },
+  {
+   "id": "EXP-05-R1",
+   "name": "a drawing listed in the table but never exposed",
+   "state": "ok",
+   "detail": "untouched shot: EXP-05 PASS; with the fault: EXP-05 NEEDS REVIEW, wanted NEEDS REVIEW | 1 drawing(s) are listed but never exposed: spare"
+  },
+  {
+   "id": "EXP-06-R1",
+   "name": "character drawings that name no parents: a drawing with no stated origin cannot pass",
+   "state": "ok",
+   "detail": "EXP-06 NEEDS REVIEW | layer hero: 12 of 12 drawing(s) name no parents: h00, h01, h02, h03, h04, h05 and 6 more"
+  },
+  {
+   "id": "EXP-06-N1",
+   "name": "a parents entry that is there but empty",
+   "state": "ok",
+   "detail": "untouched shot: EXP-06 PASS; with the fault: EXP-06 FAIL, wanted FAIL | layer hero, drawing h03: the parents entry is empty"
+  },
+  {
+   "id": "EXP-06-N2",
+   "name": "a parent named with something that is not a sha256",
+   "state": "ok",
+   "detail": "untouched shot: EXP-06 PASS; with the fault: EXP-06 FAIL, wanted FAIL | layer hero, drawing h03: the design parent design-set-test has no sha256 of 64 small hex letters"
+  },
+  {
+   "id": "EXP-06-N3",
+   "name": "a drawing that names its design set but not its movement data",
+   "state": "ok",
+   "detail": "untouched shot: EXP-06 PASS; with the fault: EXP-06 FAIL, wanted FAIL | layer hero, drawing h03: no movement id"
+  },
+  {
+   "id": "EXP-06-N4",
+   "name": "when typed records are given, the parents are looked up in them: the same hashes pass, movement data on record with a different sha256 fails",
+   "state": "ok",
+   "detail": "EXP-06 PASS | 12 character drawing(s): each design set is on record with the same sha256 as the approved design of the actor its layer  ||  EXP-06 FAIL | layer hero, drawing h00: the movement parent movement-test is on record with a different sha256 (000000000000, the drawing says 1a632378e76e)"
+  },
+  {
+   "id": "EXP-06-N5",
+   "name": "no records given: the parents a drawing names were compared with nothing, so the rule is left for a person and the sheet does not pass (26 Dec: it passed). A parent that is not among the records given, or records that are empty, fail",
+   "state": "ok",
+   "detail": "no records: EXP-06 NEEDS REVIEW, sheet NEEDS REVIEW | 12 character drawing(s) name a design set and movement data, but no record of those was given to compare them   ||  one parent missing: FAIL | layer hero, drawing h00: the movement parent movement-test is not among the records given  ||  empty records: FAIL"
+  },
+  {
+   "id": "EXP-06-T1",
+   "name": "typed records: the hero layer drawn from the hero design and from this shot's movement over its own film frames passes, with other valid records also on file. The same sheet naming ANOTHER ACTOR's approved design, with that design's correct sha256, fails; naming ANOTHER SHOT's movement record, with its correct sha256, fails. Each swapped file is valid on its own",
+   "state": "ok",
+   "detail": "intended: EXP-06 PASS, sheet PASS  ||  another actor's design: FAIL | layer hero, drawing h00: the design set design-set-villain is the approved design of villain; this layer draws hero  ||  another shot's movement: FAIL | layer hero, drawing h00: the movement data movement-other-shot was made for shot SOME-OTHER-SHOT; this sheet is shot EXP-06-T3"
+  },
+  {
+   "id": "EXP-06-T4",
+   "name": "typed records, coverage: movement data of the right shot that covers only its first 12 film frames fails every drawing shown after them and none before; movement data that does not hold the layer's actor fails; a movement record named as the design set fails",
+   "state": "ok",
+   "detail": "half covered: 6 of 12 drawings fail | layer hero, drawing h06: the movement data movement-test covers the film frames 48 to 59; the drawing is on screen on film frames 60 to 61  ||  actor not in the data: FAIL | layer hero, drawing h00: the movement data movement-test holds villain; this layer draws h  ||  wrong kind: FAIL | layer hero, drawing h00: movement-test is on record as movement data, and the drawing name"
+  },
+  {
+   "id": "EXP-06-T5",
+   "name": "what cannot be bound is never a pass: a sheet that does not say which film frames it covers, a character layer that does not say which actor it draws, and records that give only a sha256 are each left for a person; a sheet whose film frames are not as long as the sheet fails",
+   "state": "ok",
+   "detail": "no film frames: NEEDS REVIEW | the sheet does not say which frames of the film it covers (timeline: [first, las  ||  no actor: NEEDS REVIEW | layer hero does not say which actor it draws, so its design set and mo  ||  sha256 only: NEEDS REVIEW | 12 character drawing(s): each parent was found among the records with the same sha256, but  ||  wrong length: FAIL"
+  },
+  {
+   "id": "EXP-06-T6",
+   "name": "records that cannot be relied on fail the rule outright: a record with no version, an id used twice, a parents-1 file with no list, something that is not records at all",
+   "state": "ok",
+   "detail": "no version: the records given cannot be used: record design-set-test names no version  ||  id twice: the records given cannot be used: the record id movement-test is used twice  ||  no list: the records given cannot be used: the records file has no list of reco  ||  not records: the records given cannot be used: the records given are neither {paren"
+  },
+  {
+   "id": "EXP-02-T1",
+   "name": "exact film frames: a sheet that covers the frames the plan gives the shot passes; the same number of frames in another place in the film fails (it is a different stretch of film)",
+   "state": "ok",
+   "detail": "same frames: PASS  ||  24 frames later: EXP-02 FAIL | the sheet says it covers the film frames [48, 71]"
+  },
+  {
+   "id": "PAR-01",
+   "name": "parent records made from the plan and the baked file: one per shot the data holds whole, with the plan's exact film frames, the actors in the data and the stated version, all carrying the sha256 of the baked file; a shot the data holds only half of gets none. A sheet of shot P2 drawn from P2's record passes; a sheet of shot P1 naming P2's record (same file, same sha256) fails. A design set that does not pass its own check gives no record, and movement with no stated version is refused",
+   "state": "ok",
+   "detail": "records: [('P1', [0, 23], ['hero'], 'bake-v7'), ('P2', [24, 47], ['hero', 'villain'], 'bake-v7')]  ||  P2 from P2: PASS  ||  P1 from P2: FAIL | layer hero, drawing h00: the movement data movement:P2:3031b3cee5b9 was made for shot P2; this sheet is shot P  ||  design set: design set 'x': its own check is FAIL, so it is not an approved design (DSN-01 FAIL; DSN-0"
+  },
+  {
+   "id": "EXP-CAD",
+   "name": "the cadence report gives the measured numbers: a walk on twos is 12 drawings a second with a longest hold of 2 frames, a run on threes is 8 a second with a longest hold of 3",
+   "state": "ok",
+   "detail": "walk: 12 drawings, 12.0 a second, hold 2; run: 8 drawings, 8.0 a second, hold 3"
+  },
+  {
+   "id": "EXP-CLI",
+   "name": "the command prints what is not a pass and a verdict line, and its exit code is 0 only for PASS: 1 for FAIL, 3 when a person must look, 2 for wrong use",
+   "state": "ok",
+   "detail": "good shot with its plan: exit 0, verdict: PASS (0 fail, 0 for a person, 6; run on threes: exit 1, verdict: FAIL (9 fail, 0 for a person, 4; no plan: exit 3, verdict: NEEDS REVIEW (0 fail, 1 for a p; no arguments: exit 2"
+  },
+  {
+   "id": "OFF-P1",
+   "name": "a character who is out of the picture for the last 6 frames of a shot (no drawing there, motion class off, with a reason) passes the sheet and the stack; the layer is in the picture on frame 10 and not on frame 20; the shot exports and verifies",
+   "state": "ok",
+   "detail": "sheet PASS, stack PASS; hero seen on frame 10: True, on frame 20: False; 24 frames exported, verify PASS"
+  },
+  {
+   "id": "OFF-N1",
+   "name": "out of the picture cannot be used to hide missing drawings: frames with no drawing that are not declared off fail; frames declared off that show a drawing fail; off with no reason fails; a background can never be off",
+   "state": "ok",
+   "detail": "no drawing, not declared: FAIL | layer hero: on frames 18 to 23 the exposures and the off spans disagree (6 frame(s) with no drawing outside an off span,  ||  declared off but drawn: FAIL  ||  no reason: FAIL | layer hero, frames 18 to 23: declared out of the picture with no reaso  ||  background off: EXP-01 FAIL | layer bg, frames 12 to 23: a background layer cannot be classed off; it may be still, hold"
+  },
+  {
+   "id": "PLACE-P1",
+   "name": "a drawing held on twos and moved 7 pixels by the camera on its second frame: the stack passes, the held frame shows the same drawing 7 pixels to the right, the drawn frame is untouched, and the sheet still counts 12 drawings a second (a placement is not a drawing)",
+   "state": "ok",
+   "detail": "stack PASS, sheet PASS; hero left edge frame 0: 12 then 12; frame 1: 12 then 19; cadence 12.0 a second"
+  },
+  {
+   "id": "PLACE-P2",
+   "name": "a scaled, part-pixel placement composites the same twice and exports; changing a placement afterwards makes the export stale (the stack is no longer the one exported)",
+   "state": "ok",
+   "detail": "stack PASS; same twice: True; verify PASS; after the placement changed: FAIL | the export is stale, 1 input(s) are not what the frames were made from: the stack file stack.json was changed "
+  },
+  {
+   "id": "PLACE-N1",
+   "name": "a placement that cannot be relied on fails the stack: one entry short, a scale of 9, a placement on the background, an entry that is not a number",
+   "state": "ok",
+   "detail": "short: FAIL; scale 9: FAIL; background: FAIL; not a number: FAIL | layer hero: place must be a list with one entry a frame, each null or [scale, x, y] with a scale fro"
+  },
+  {
+   "id": "LAY-P1",
+   "name": "a good made-up stack (background, cloud overlay, character, effects, foreground frame) passes every rule",
+   "state": "ok",
+   "detail": "PASS; LAY-01 PASS, LAY-02 PASS, LAY-03 PASS, LAY-04 PASS, LAY-05 PASS"
+  },
+  {
+   "id": "LAY-01-N1",
+   "name": "layers in the wrong order: the effects layer under the character",
+   "state": "ok",
+   "detail": "untouched shot: LAY-01 PASS; with the fault: LAY-01 FAIL, wanted FAIL | layer hero (character) lies above layer sparks (effects); the order from the bottom is background, then background-overlay, then character, then effects, then foreground"
+  },
+  {
+   "id": "LAY-01-N2",
+   "name": "the bottom layer is not the background",
+   "state": "ok",
+   "detail": "untouched shot: LAY-01 PASS; with the fault: LAY-01 FAIL, wanted FAIL | the bottom layer is clouds, kind background-overlay; the bottom layer must be the background"
+  },
+  {
+   "id": "LAY-01-N3",
+   "name": "a stack at 12 frames a second",
+   "state": "ok",
+   "detail": "untouched shot: LAY-01 PASS; with the fault: LAY-01 FAIL, wanted FAIL | fps is 12; finished film is always 24"
+  },
+  {
+   "id": "LAY-01-N4",
+   "name": "a layer of a kind nobody defined",
+   "state": "ok",
+   "detail": "untouched shot: LAY-01 PASS; with the fault: LAY-01 FAIL, wanted FAIL | layer frame has the kind 'matte'; known kinds are background, background-overlay, character, effects, foreground"
+  },
+  {
+   "id": "LAY-01-N5",
+   "name": "a layer with a picture for 23 of the 24 frames",
+   "state": "ok",
+   "detail": "untouched shot: LAY-01 PASS; with the fault: LAY-01 FAIL, wanted FAIL | layer frame lists 23 images; the shot has 24 frames and every frame needs one"
+  },
+  {
+   "id": "LAY-01-N6",
+   "name": "a character layer that takes its drawings from an effects layer of the sheet",
+   "state": "ok",
+   "detail": "untouched shot: LAY-01 PASS; with the fault: LAY-01 FAIL, wanted FAIL | layer hero is a character layer but takes its drawings from the sheet layer sparks, which is of kind effects"
+  },
+  {
+   "id": "LAY-01-N7",
+   "name": "a colour setting other than sRGB8",
+   "state": "ok",
+   "detail": "untouched shot: LAY-01 PASS; with the fault: LAY-01 FAIL, wanted FAIL | the colour is 'linear16'; only sRGB8 is handled"
+  },
+  {
+   "id": "LAY-01-N8",
+   "name": "two background layers",
+   "state": "ok",
+   "detail": "untouched shot: LAY-01 PASS; with the fault: LAY-01 FAIL, wanted FAIL | 2 layers are of kind background; there is one background, and what lies over it is a background-overlay"
+  },
+  {
+   "id": "LAY-02-N1",
+   "name": "one pixel of a layer picture changed after the stack was written",
+   "state": "ok",
+   "detail": "untouched shot: LAY-02 PASS; with the fault: LAY-02 FAIL, wanted FAIL | plates/frame.png (layer frame on frames 0 to 23): its sha256 starts af171fd3dd19, the one declared starts 6d124ce2f54d: the file is not the one the stack was written for"
+  },
+  {
+   "id": "LAY-02-N2",
+   "name": "a layer picture of 80 by 45 on a canvas of 160 by 90",
+   "state": "ok",
+   "detail": "untouched shot: LAY-02 PASS; with the fault: LAY-02 FAIL, wanted FAIL | plates/frame.png (layer frame on frames 0 to 23): it is 80 by 45 pixels, the canvas is 160 by 90"
+  },
+  {
+   "id": "LAY-02-N3",
+   "name": "a layer above the bottom whose picture has no alpha channel",
+   "state": "ok",
+   "detail": "untouched shot: LAY-02 PASS; with the fault: LAY-02 FAIL, wanted FAIL | plates/frame.png (layer frame on frames 0 to 23): it has no alpha channel, and it is used above the bottom layer"
+  },
+  {
+   "id": "LAY-02-N4",
+   "name": "the exposure sheet edited after the stack was written",
+   "state": "ok",
+   "detail": "untouched shot: LAY-02 PASS; with the fault: LAY-02 FAIL, wanted FAIL | layer clouds: the exposure sheet sheet.json is not the one the stack was written for (its sha256 starts 8b1b9d5a5611, the stack says 86f057960a76)"
+  },
+  {
+   "id": "LAY-02-N5",
+   "name": "a drawing the sheet points to is missing",
+   "state": "ok",
+   "detail": "untouched shot: LAY-02 PASS; with the fault: LAY-02 FAIL, wanted FAIL | drawings/h03.png (layer hero on frames 6 to 7): the file is missing or cannot be opened"
+  },
+  {
+   "id": "LAY-02-N6",
+   "name": "one pixel of a drawing reached through the exposure sheet changed afterwards",
+   "state": "ok",
+   "detail": "untouched shot: LAY-02 PASS; with the fault: LAY-02 FAIL, wanted FAIL | drawings/h03.png (layer hero on frames 6 to 7): its sha256 starts cfda156bba5a, the one declared starts 72b69c5d3fb4: the file is not the one the stack was written for"
+  },
+  {
+   "id": "LAY-03-N1",
+   "name": "a background with a transparent hole of 200 pixels",
+   "state": "ok",
+   "detail": "untouched shot: LAY-03 PASS; with the fault: LAY-03 FAIL, wanted FAIL | layer bg is not fully opaque on frames 0 to 23; on frame 0 (plates/bg.png) 200 of 14400 pixels let what is behind show through"
+  },
+  {
+   "id": "LAY-03-N2",
+   "name": "a background that is very slightly see-through everywhere (alpha 254 of 255)",
+   "state": "ok",
+   "detail": "untouched shot: LAY-03 PASS; with the fault: LAY-03 FAIL, wanted FAIL | layer bg is not fully opaque on frames 0 to 23; on frame 0 (plates/bg.png) 14400 of 14400 pixels let what is behind show through"
+  },
+  {
+   "id": "LAY-04-P1",
+   "name": "compositing against values worked out by hand: a half-transparent layer (alpha 128) over the background, an opaque part, a fully transparent part, and a second layer (alpha 64) over the result",
+   "state": "ok",
+   "detail": "red, green, blue at four places: [(150, 100, 100), (10, 20, 30), (100, 150, 200), (176, 139, 139)]; by hand [(150, 100, 100), (10, 20, 30), (100, 150, 200), (176, 139, 139)]; array (90, 160, 3) uint8"
+  },
+  {
+   "id": "LAY-04-P2",
+   "name": "the same frame composited twice is the same bytes; another frame is another picture; a frame past the end is refused",
+   "state": "ok",
+   "detail": "frame 5 twice: same; frame 6 differs from frame 5 in 683 pixels; frame 24 refused: True"
+  },
+  {
+   "id": "LAY-04-N1",
+   "name": "a compositor that does not give the same pixels the second time (planted by swapping the blend for one that depends on how often it has run)",
+   "state": "ok",
+   "detail": "real blend: LAY-04 PASS; planted blend: LAY-04 FAIL | 24 of 24 frames came out different the second time: frames 0 to 23"
+  },
+  {
+   "id": "LAY-04-N2",
+   "name": "frames 6 and 7 cannot be composited because their drawing is gone",
+   "state": "ok",
+   "detail": "untouched shot: LAY-04 PASS; with the fault: LAY-04 FAIL, wanted FAIL | 2 of 24 frames cannot be composited: frames 6 to 7; frame 6: the file is missing or cannot be opened"
+  },
+  {
+   "id": "LAY-05-N1",
+   "name": "the sheet shows a character drawing on frames 6 and 7, and that drawing is an empty picture",
+   "state": "ok",
+   "detail": "untouched shot: LAY-05 PASS; with the fault: LAY-05 FAIL, wanted FAIL | layer hero is fully transparent on frames 6 to 7; on frame 6 the sheet shows drawing h03 (drawings/h03.png), which has no visible pixel"
+  },
+  {
+   "id": "LAY-05-R1",
+   "name": "a layer that is fully transparent for the whole shot",
+   "state": "ok",
+   "detail": "untouched shot: LAY-05 PASS; with the fault: LAY-05 NEEDS REVIEW, wanted NEEDS REVIEW | layer frame (foreground) never puts a visible pixel in the picture on any of the 24 frames: it is fully transparent, or always behind fully opaque pixels of the layers above"
+  },
+  {
+   "id": "LAY-05-R2",
+   "name": "a fully opaque foreground over everything: the four layers under it never put a visible pixel in the picture, and each is reported",
+   "state": "ok",
+   "detail": "untouched: LAY-05 PASS; covered: LAY-05 NEEDS REVIEW, layers reported as never seen: ['bg', 'clouds', 'hero', 'sparks']"
+  },
+  {
+   "id": "EXPORT-P1",
+   "name": "an export holds numbered PNG frames and a manifest, the frames are the composited pictures, and it verifies",
+   "state": "ok",
+   "detail": "EXPORT-01 PASS; 24 frames and export.json; frame 5 read back equals the composite: True; manifest lists 24 frame hashes, the stack hash and 63 input hashes (62 pictures and the sheet)"
+  },
+  {
+   "id": "EXPORT-N1",
+   "name": "an exported frame edited afterwards",
+   "state": "ok",
+   "detail": "fresh export: EXPORT-01 PASS; with the fault: EXPORT-01 FAIL | frame_00007.png: it was changed after the export (its sha256 starts 5814b3e3b1f5, the manifest says aa5fe45eccd7); it is 979 bytes, the manifest says 970"
+  },
+  {
+   "id": "EXPORT-N2",
+   "name": "an exported frame deleted",
+   "state": "ok",
+   "detail": "fresh export: EXPORT-01 PASS; with the fault: EXPORT-01 FAIL | 1 frame(s) the manifest lists are missing from the folder: frame_00007.png"
+  },
+  {
+   "id": "EXPORT-N3",
+   "name": "an extra frame put in the folder",
+   "state": "ok",
+   "detail": "fresh export: EXPORT-01 PASS; with the fault: EXPORT-01 FAIL | the folder holds 1 thing(s) the manifest does not list: frame_00024.png"
+  },
+  {
+   "id": "EXPORT-N4",
+   "name": "an input drawing edited after the export: the frames are stale",
+   "state": "ok",
+   "detail": "fresh export: EXPORT-01 PASS; with the fault: EXPORT-01 FAIL | the export is stale, 1 input(s) are not what the frames were made from: the input drawings/h03.png was changed after the export"
+  },
+  {
+   "id": "EXPORT-N5",
+   "name": "the stack file edited after the export: the frames are stale",
+   "state": "ok",
+   "detail": "fresh export: EXPORT-01 PASS; with the fault: EXPORT-01 FAIL | the export is stale, 1 input(s) are not what the frames were made from: the stack file stack.json was changed after the export"
+  },
+  {
+   "id": "EXPORT-N6",
+   "name": "the exposure sheet edited after the export: the frames are stale",
+   "state": "ok",
+   "detail": "fresh export: EXPORT-01 PASS; with the fault: EXPORT-01 FAIL | the export is stale, 1 input(s) are not what the frames were made from: the input sheet.json was changed after the export"
+  },
+  {
+   "id": "EXPORT-N7",
+   "name": "the manifest edited to list one frame fewer than the folder holds",
+   "state": "ok",
+   "detail": "fresh export: EXPORT-01 PASS; with the fault: EXPORT-01 FAIL | the folder holds 1 thing(s) the manifest does not list: frame_00023.png"
+  },
+  {
+   "id": "EXPORT-N8",
+   "name": "a stack that fails its check (a hole in the background) is not exported: nothing is written",
+   "state": "ok",
+   "detail": "refused: the stack fails its check, so nothing was exported: LAY-03 layer bg is not fully opaque on frames 0 to 23; on frame 0 (plates/bg.png) 200 of 14400 pix; export folder made: False"
+  },
+  {
+   "id": "EXPORT-N9",
+   "name": "exporting into a folder that already holds files is refused and the files there are left as they were",
+   "state": "ok",
+   "detail": "refused: the export folder out already holds files; nothing was written; the 25 files there are unchanged: True"
+  },
+  {
+   "id": "EXPORT-P2",
+   "name": "exporting the same stack twice gives the same frames and the same manifest, byte for byte (the manifest carries no clock time)",
+   "state": "ok",
+   "detail": "manifests equal: True; all 24 frames have the same sha256 in both folders"
+  },
+  {
+   "id": "LAY-CLI",
+   "name": "the command line: check, export and verify give exit 0 on a good stack; a stack in the wrong order fails check and is not exported; a verify after a frame is deleted fails; wrong use is exit 2",
+   "state": "ok",
+   "detail": "check 0, check with wrong order 1, export 0, verify 0, export with wrong order 1 (not exported: the stack fails its check, so nothing was expo), verify after deleting a frame 1, no arguments 2"
+  },
+  {
+   "id": "HYG-01",
+   "name": "the fixtures lived only in the temporary folder: no picture or video sits in finish/ or regress/, and the temporary folder is gone",
+   "state": "ok",
+   "detail": "pictures made for this run: 7591, all in the temporary folder, now removed; media files in finish/ and regress/: none"
+  }
+ ]
+}

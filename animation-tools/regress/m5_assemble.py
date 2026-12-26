@@ -1,0 +1,66 @@
+"""M5 ASSEMBLY SUITE: guide pack -> drawings -> sheet, stack, frames, video, on a made-up scene that needs no Blender and no settings.
+  python3 regress/m5_assemble.py [OUT.json]
+Every test builds its own files in a temporary folder. The guide pictures are painted by a stand-in painter in code (the real one is Blender);
+everything after the pictures is the real code path. Exit 0 only when every test passes."""
+import sys,json,copy,shutil,tempfile,hashlib,subprocess
+from pathlib import Path
+import numpy as np, cv2
+R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'finish'),str(R/'gates'),str(R/'grey3d')]
+import guides as GD, assemble as AS, fixture_art as FA, exposure as EX
+T=Path(tempfile.mkdtemp(prefix='m5-')); OUT=[]
+def report(i,name,ok,detail): OUT.append(dict(id=i,name=name,state='ok' if ok else 'FAIL',detail=detail)); print(('ok   ' if ok else 'FAIL ')+f'{i:10}{name}  |  {detail}',flush=True)
+def v(F,rule): return EX.verdict([f for f in F if f['rule']==rule]) if any(f['rule']==rule for f in F) else 'absent'
+def said(F,rule): return next((f['observed'] for f in F if f['rule']==rule and f['verdict']!='PASS'),'')[:170]
+if not shutil.which('ffmpeg'): print('ffmpeg is not installed: the suite cannot run (not run, not a pass)'); sys.exit(1)
+# a made-up scene: two people, 16 frames, two shots of 8; the camera trucks in the first shot; "b" walks in from outside the frame in the first
+def person(x,z,lift=0.0,arm=0.0):
+    J=dict(hip=[x,1.0,z],neck=[x,1.5,z],head=[x,1.7,z],Lsh=[x-.2,1.45,z],Rsh=[x+.2,1.45,z],Lelbow=[x-.3,1.2+arm,z],Relbow=[x+.3,1.2,z],Lhand=[x-.35,.95+2*arm,z-.05],Rhand=[x+.35,.95,z],Lhip=[x-.1,1.0,z],Rhip=[x+.1,1.0,z],Lknee=[x-.1,.5+lift,z-.1*bool(lift)],Rknee=[x+.1,.5,z],Lankle=[x-.1,.05+lift,z],Rankle=[x+.1,.05,z])
+    return {k:[round(c,4) for c in p] for k,p in J.items()}
+FR=[]
+for n in range(16):
+    J={'a':person(-.6+.02*n,0,lift=.12*(n%2),arm=.03*n),'b':person(3.4-.3*n if n<8 else 1.0+.01*n,.6,lift=.1*((n+1)%2))}
+    if n>=12: J['a']=person(-.6+.02*12,0,lift=0,arm=.36)                                     # a stands still for the last four frames
+    FR.append(dict(t=n/24,n=n,what='',eye=[.05*min(n,7),1.2,-5.0],look=[.05*min(n,7),1.1,0],fov=50,roll=0,J=J,st={}))
+BAKE=T/'bake.json'; BAKE.write_text(json.dumps(dict(fps=24,frames=FR,h=dict(a=1.75,b=1.75),hair=dict(a=0,b=0),places=[],stones={})))
+PLAN=T/'plan.py'; PLAN.write_text("SHOTS=[dict(id='S1',t=(0.0,8/24),panel='new',beat='walk in',meet=[]),dict(id='S2',t=(8/24,16/24),panel='new',beat='stand')]\n")
+class Painter:                                                    # stands in for Blender: each actor as thick grey strokes over their joints
+    def jobs(s,J,name):
+        for j in J:
+            im=np.full((GD.H,GD.W,3),255,np.uint8) if not j.get('plate') else np.dstack([np.tile(np.linspace(60,220,GD.W,dtype=np.uint8),(GD.H,1))]*3)
+            for w in j['who']:
+                P=GD.actor2d(j['frame'],w)
+                for p,q,wd in FA.BONES:
+                    if p in P and q in P: cv2.line(im,(int(P[p][0]),int(P[p][1])),(int(P[q][0]),int(P[q][1])),(110,110,110),wd+8)
+            Path(j['out']).parent.mkdir(parents=True,exist_ok=True); cv2.imwrite(j['out'],im,[cv2.IMWRITE_JPEG_QUALITY,95])
+    def views(s,folder,a,b,name):
+        for n in range(a,b+1): cv2.imwrite(str(Path(folder)/f'{n:04d}.jpg'),np.full((GD.H,GD.W,3),128,np.uint8))
+def pack(name,shots=('S1','S2')): return GD.build(PLAN,BAKE,'test-1',T/name,list(shots),painter=Painter())
+def designs(name,who=('a','b'),swap=None):
+    Rr=[]
+    for w in who:
+        p=T/name/f'{w}.json'; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(json.dumps(dict(format='design-fixture-1',actor=w))); Rr.append(dict(type='design',id=f'design-fixture:{w}',sha256=hashlib.sha256(p.read_bytes()).hexdigest(),actor=(swap or {}).get(w,w),version='fixture',draft=True,status='FIXTURE'))
+    q=T/name/'designs.json'; q.write_text(json.dumps(dict(format='parents-1',records=Rr))); return q
+def run(name,g,d,ds,bake=BAKE): return AS.build(PLAN,bake,'test-1',T/g,T/d,ds,T/name,['S1','S2'])
+M=pack('g'); C=M['check']; s1=M['shots'][0]; inb=[r['n'] for r in s1['frame_list'] if 'b' in r['in_picture']]
+report('GDE-P1','the guide pack of the made-up scene: two shots of 8 film frames with the plan\'s frame numbers, the movement record of each, the camera and every joint per frame; b is outside the picture at the start of the first shot and is listed only once inside; pictures and numbers agree',[s['timeline'] for s in M['shots']]==[[0,7],[8,15]] and C['verdict']=='PASS' and inb and inb[0]>0 and s1['movement_record']['shot']=='S1' and M['movement']['sha256']==AS.sha(BAKE),f"timelines {[s['timeline'] for s in M['shots']]}; b in the picture from film frame {inb[0] if inb else None}; GDE-01 {C['verdict']}, worst miss {C['worst']['px']} px over {C['joints']} joints")
+g2=T/'g2'; shutil.copytree(T/'g',g2); f=g2/s1['frame_list'][5]['files']['actors']['a']; im=cv2.imread(str(f)); cv2.imwrite(str(f),np.roll(im,90,axis=1)); bad=GD.agree(g2,json.loads((g2/'guides.json').read_text()))
+report('GDE-N1','a guide picture that does not show the baked pose is caught: one actor picture moved 90 pixels sideways fails the agreement check',bad['verdict']=='FAIL' and bad['worst']['px']>14,f"GDE-01 {bad['verdict']}, worst miss {bad['worst']}")
+FA.build(T/'g',T/'d'); ds=designs('ds'); A=run('o1','g','d',ds); F=A['findings']; film=A['film']; lay={l['name']:l for l in json.loads((T/'o1'/'S1'/'sheet.json').read_text())['layers']}; st=json.loads((T/'o1'/'S1'/'stack.json').read_text()); placed=any('place' in l for l in st['layers']); offb=[m for m in lay['b']['motion'] if m['motion']=='off']; hold=[m for l in json.loads((T/'o1'/'S2'/'sheet.json').read_text())['layers'] if l['name']=='a' for m in l['motion'] if m['motion']=='hold']
+report('ASM-P1','the whole chain on fixture drawings: both shots assemble, nothing fails, and the verdict is NEEDS REVIEW (never PASS) because the designs are drafts; the video has all 16 frames and each decoded frame is the exported frame; b is declared out of the picture before they walk in; a held drawing is moved by the trucking camera; the four frames a stands still are a hold with the measured reason; the time and memory are reported',A['verdict']=='NEEDS REVIEW' and not any(f['verdict']=='FAIL' for f in F) and v(F,'VID-01')=='PASS' and film['frames']==16 and v(F,'EXP-06')=='NEEDS REVIEW' and bool(offb) and placed and bool(hold) and A['seconds']>0 and A['peak_memory_mb']>0 and A['draft'] and (T/'o1'/'film'/'contact-sheet.jpg').is_file(),f"verdict {A['verdict']}, {sum(f['verdict']=='FAIL' for f in F)} fail; video {film.get('frames')} frames, worst frame error {film.get('worst_frame_error')}; b off on frames {[(m['first'],m['last']) for m in offb]}; placement used: {placed}; hold: {[(m['first'],m['last']) for m in hold]}; {A['seconds']} s, {A['peak_memory_mb']} MB")
+d2=T/'d2'; shutil.copytree(T/'d',d2); first=sorted((d2/'S1'/'a').iterdir())[0]; first.unlink(); B=run('o2','g','d2',ds); FB=B['findings']
+report('ASM-N1','a missing drawing stops the film: with the first drawing of an actor gone, ASM-02 and the sheet fail, the shot is not exported and no video is made',v(FB,'ASM-02')=='FAIL' and v(FB,'EXP-02')=='FAIL' and v(FB,'VID-01')=='FAIL' and not (T/'o2'/'film').exists() and B['verdict']=='FAIL',f"ASM-02 {v(FB,'ASM-02')} | {said(FB,'ASM-02')[:80]}; EXP-02 {v(FB,'EXP-02')}; VID-01 {v(FB,'VID-01')} | {said(FB,'VID-01')[:60]}")
+Cc=run('o3','g2','d',ds); FC=Cc['findings']
+report('ASM-N2','a guide pack changed after it was made is stale: the shot whose guide picture changed fails ASM-01 and nothing of it is assembled',v([f for f in FC if f['shot']=='S1'],'ASM-01')=='FAIL' and not (T/'o3'/'S1'/'sheet.json').exists() and Cc['verdict']=='FAIL',f"S1 ASM-01 {v([f for f in FC if f['shot']=='S1'],'ASM-01')} | {said(FC,'ASM-01')[:110]}")
+B2=T/'bake2.json'; fr2=copy.deepcopy(FR); fr2[3]['J']['a']['Lhand'][1]+=.2; B2.write_text(json.dumps(dict(fps=24,frames=fr2,h=dict(a=1.75,b=1.75),hair=dict(a=0,b=0),places=[],stones={}))); D_=run('o4','g','d',ds,bake=B2); FD=D_['findings']
+report('ASM-N3','drawings made over one version of the movement cannot be assembled against another: with one hand moved in the movement file, every shot fails ASM-01',all(v([f for f in FD if f['shot']==s],'ASM-01')=='FAIL' for s in ('S1','S2')) and D_['verdict']=='FAIL',f"ASM-01 {v(FD,'ASM-01')} | {said(FD,'ASM-01')[:90]}")
+ds2=designs('ds2',swap={'a':'b'}); E_=run('o5','g','d',ds2); FE=E_['findings']
+report('ASM-N4','a layer cannot borrow another actor\'s design: with no design record for a on file, a\'s drawings name no design and EXP-06 fails',v(FE,'EXP-06')=='FAIL' and E_['verdict']=='FAIL',f"EXP-06 {v(FE,'EXP-06')} | {said(FE,'EXP-06')[:110]}")
+d3=T/'d3'; shutil.copytree(T/'d',d3); (d3/'S1'/'dragon').mkdir(); shutil.copyfile(sorted((d3/'S1'/'a').iterdir())[0],d3/'S1'/'dragon'/'dragon-0000.png'); G_=run('o6','g','d3',ds); FG=G_['findings']
+report('ASM-N5','a folder of drawings that is not a layer of the shot is not silently dropped: ASM-02 fails and names it',v(FG,'ASM-02')=='FAIL' and 'dragon' in said(FG,'ASM-02'),f"ASM-02 {v(FG,'ASM-02')} | {said(FG,'ASM-02')[:110]}")
+vid=T/'o1'/'film'/'draft.mp4'; order=[(n,'S1' if n<8 else 'S2',T/'o1'/('S1' if n<8 else 'S2')/'frames'/f'frame_{n%8:05d}.png') for n in range(16)]; ok0,got0,w0=AS.video_check(vid,order,GD.W,GD.H)
+sw=list(order); sw[5],sw[6]=(5,'S1',order[6][2]),(6,'S1',order[5][2]); ok1,_,w1=AS.video_check(vid,sw,GD.W,GD.H); ok2,got2,_=AS.video_check(vid,order[:-1],GD.W,GD.H)
+tp=T/'tamper.png'; im=cv2.imread(str(order[3][2])); cv2.rectangle(im,(300,200),(800,560),(255,255,255),-1); cv2.imwrite(str(tp),im); tm=list(order); tm[3]=(3,'S1',tp); ok3,_,w3=AS.video_check(vid,tm,GD.W,GD.H)
+report('VID-N1','the video check has teeth: the real video passes against its own exported frames; it fails when two frames are in the wrong order, when the video has a frame more than was exported, and when one exported frame is not the picture in the video',ok0 and got0==16 and not ok1 and not ok2 and not ok3,f"own frames: {ok0} (worst {w0[0]:.2f}); two frames swapped: {ok1} (worst {w1[0]:.2f} at {w1[1]}); one frame too many: {ok2} ({got2} decoded, 15 expected); one frame painted over: {ok3} (worst {w3[0]:.2f} at {w3[1]})")
+ok=sum(o['state']=='ok' for o in OUT); bad=[o['id'] for o in OUT if o['state']!='ok']; print(f"M5 assembly suite: {ok} of {len(OUT)} passed"+(f"; FAILED: {', '.join(bad)}" if bad else ''))
+if len(sys.argv)>1: Path(sys.argv[1]).parent.mkdir(parents=True,exist_ok=True); Path(sys.argv[1]).write_text(json.dumps(dict(suite='m5-assemble',rules=dict(assemble=AS.RULES,guides=GD.FORMAT),passed=ok,of=len(OUT),tests=OUT),indent=1))
+shutil.rmtree(T,ignore_errors=True); sys.exit(0 if not bad else 1)

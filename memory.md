@@ -16,6 +16,14 @@
 - Rights check and owner release permission before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 11:16 ET — Guide pack, assembler, synthetic control end to end at 1280 x 720 (M3 and M4 together, owner's instruction)
+- Owner: proceed with M3 and M4 together; use Dot's seven candidate model sheets for a private draft, never marked approved; synthetic control separately; then the real catch (V, W); then the full 504 frames. No stop at grey or stills.
+- New finish/guides.py (guides-1): per film frame the grey view, set, people, each actor alone, camera, joints in pixels, order, limbs in front, backdrop window; pictures by Blender, numbers by code, GDE-01 holds them together. Pack for V and W (film frames 617 to 707, 568 pictures) made from the runner's pinned movement and handed to Dot with the layer contract.
+- New finish/assemble.py (asm-1): drawings to exposure sheet, layer stack, exported frames, video and a contact sheet cut from the decoded video. Presence from the guides, motion class from baked joint speed, held drawings placed by the camera, movement records made from plan and movement file. ASM-01, 02, 03, 05, VID-01.
+- Formats: a layer can be out of the picture (exp-4, lay-2); a stack can place a held drawing for the camera (lay-3); draft design records bound to candidate picture hashes keep EXP-06 at NEEDS REVIEW.
+- Synthetic control (fixture drawings made in code, kept apart from real art): V and W, 91 frames, 1280 x 720, 3.79 s of video; 0 FAIL, verdict NEEDS REVIEW as it must be; VID-01 PASS (worst frame differs 1.07 of 255); 85 s, peak memory 831 MB. Measured on this machine.
+- Tests: new regress/m5_assemble.py 9 of 9; M4 96 of 96; M3 91 of 91 (working machine).
+- Not done: the real drawings (Dot is drawing from the pack); C and D gates and these stages in the runner and policy; the film frames in the runner's own manifest; body envelope; contract lengths in the bake; plan-authoritative presence. Found by the control: the last 1.2 s of W is a dead hold in the movement; spiky is wholly hidden in V.
 ### 2026-12-26 10:46 ET — Exposure check: typed parent records (EXP-06, exp-3); records made from the plan and the baked file
 - Dot's 08:00 acceptance fixtures. finish/exposure.py, rules exp-3: records are typed (parents-1). A design record says whose design it is; a movement record says which shot, which exact film frames and which actors. A drawing passes only with the design of the actor its layer draws and the movement of its own shot over the film frames it is on. A valid, correctly hashed file of another actor or another shot is FAIL.
 - A sheet states its film frames (`timeline`: [first, last]) and a character layer its `actor`. Missing either, no records, or records that give only a sha256: NEEDS REVIEW, never PASS. EXP-02 holds the sheet's film frames to the plan shot's stated range.

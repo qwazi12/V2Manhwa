@@ -1,0 +1,258 @@
+"""ASSEMBLE shots from drawings: guide pack + drawings + records -> exposure sheet, layer stack, exported frames, video, contact sheet.
+  python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...]
+DRAWINGS_DIR follows the layer contract of the guide pack: SHOT/LAYER/LAYER-NNNN.png (NNNN the film frame the drawing is first shown on),
+LAYER an actor, ACTOR-injury, ACTOR-over or fx; and SHOT/bg/bg.png, one plate painted over the pack's bg-guide. DESIGNS.json is a parents-1
+file of design records (finish/parents.py). The movement records are made here from PLAN and BAKE, never taken from the pack or a sheet.
+Nothing is decided by hand: which frames a layer is on comes from the guides, its motion class from the speed of the baked joints, where a
+held drawing sits on a frame the camera has moved from the two cameras. Every gate runs and is reported; a missing drawing is a FAIL.
+  ASM-01 pinned     the guide pack was made from this movement file and this plan, for these film frames, and its pictures are unchanged
+  ASM-02 presence   every layer has a drawing from the first frame the guides show it; no file is left unused or unrecognised
+  ASM-03 order      two actors whose pictures overlap keep the same order from the back through the shot (one layer order per shot)
+  ASM-05 background a painted plate was given (without one the grey set of the guides stands in, for a person to see)
+  VID-01 video      the video has exactly the exported frames, each decoded frame is its exported frame within MAX_VIDEO_ERR, and is nearer
+                    to it than to the frame before or after (so the frames are in order)
+Exit 0 PASS, 3 a person must look, 1 FAIL, 2 wrong use."""
+import sys,json,math,hashlib,shutil,subprocess,time,resource,re
+from pathlib import Path
+import numpy as np, cv2
+HERE=Path(__file__).resolve().parent; R=HERE.parent
+for d in ('gates','grey3d','finish'):
+    if str(R/d) not in sys.path: sys.path.insert(0,str(R/d))
+import planfile,timeline,parents,exposure as EX,layers as LY,guides as GD
+RULES='asm-1'
+STILL=0.05                                  # metres a second: below this for every joint, on a frame, the actor is not moving (a hold, with the measured reason)
+HIP_RUN,HIP_WALK,JOINT_WALK=2.2,0.4,1.0     # metres a second, diagnostic defaults: the hips travel at a run / a walk; below a walk, the fastest joint still acts (walk) or barely moves (dialogue)
+MAX_VIDEO_ERR=2.5                          # mean difference a channel (of 255) allowed between an exported frame and the same frame decoded from the video
+ORDER_MIN=1.0                              # two neighbouring exported frames that differ by less than this (mean of 255) are too alike for the order check
+CRF=12
+def rec(rule,verdict,shot,frames,expected,observed): return dict(rule=rule,verdict=verdict,shot=shot,frames=frames,expected=expected,observed=observed)
+def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+def runs(flags):
+    out=[]
+    for n,f in enumerate(flags):
+        if f and out and out[-1][1]==n-1: out[-1][1]=n
+        elif f: out.append([n,n])
+    return out
+def speed_class(FR,actor,a,k0,k1):
+    """the motion class of an actor over shot frames k0..k1, from the baked joints: -> (class, hip metres a second, fastest joint metres a second), 90th centile"""
+    hip=[]; top=[]
+    for n in range(a+k0+1,a+k1+1):
+        J0,J1=FR[n-1]['J'].get(actor),FR[n]['J'].get(actor)
+        if not J0 or not J1: continue
+        d=[float(np.linalg.norm(np.array(J1[j],float)-np.array(J0[j],float)))*24 for j in GD.POINTS if j in J0 and j in J1]; hip.append(float(np.linalg.norm(np.array(J1['hip'],float)-np.array(J0['hip'],float)))*24); top.append(max(d))
+    if not hip: return 'dialogue',0.0,0.0
+    h,t=float(np.percentile(hip,90)),float(np.percentile(top,90)); return ('run' if h>=HIP_RUN else 'walk' if h>=HIP_WALK or t>=JOINT_WALK else 'dialogue'),round(h,2),round(t,2)
+def still_frames(FR,actor,a,N):
+    """per shot frame: is every joint of the actor slower than STILL, from the frame before and to the frame after (the first frame looks ahead only)"""
+    def top(n0,n1):
+        J0,J1=FR[n0]['J'].get(actor),FR[n1]['J'].get(actor)
+        return max(float(np.linalg.norm(np.array(J1[j],float)-np.array(J0[j],float)))*24 for j in GD.POINTS if j in J0 and j in J1) if J0 and J1 else 99.0
+    v=[top(a+k-1,a+k) if k else top(a,a+1) if N>1 else 0.0 for k in range(N)]; return [x<STILL for x in v],v
+def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft):
+    F=[]; s=next(x for x in G['shots'] if x['id']==sid); a,b=s['timeline']; N=b-a+1; rows=s['frame_list']; W,H=G['canvas']; O=Path(out)/sid; O.mkdir(parents=True); D=Path(ddir)/sid; gdir=Path(gdir)
+    MR=next((r for r in records['records'] if r['type']=='movement' and r['shot']==sid),None); DR={r['actor']:r for r in records['records'] if r['type']=='design'}
+    # ASM-01
+    bad=[]; TR=timeline.ranges(P.SHOTS)
+    if G['movement']['sha256']!=sha(bake_path): bad.append('the guide pack was made from another movement file')
+    if MR is None: bad.append('the movement file does not hold this shot whole')
+    if list(TR[sid])!=[a,b+1]: bad.append(f'the plan gives the shot film frames {TR[sid][0]} to {TR[sid][1]-1}; the pack says {a} to {b}')
+    used=[f for r in rows for f in r['files']['actors'].values()]+[s['bg']['guide']]; stale=[f for f in used if not (gdir/f).is_file() or sha(gdir/f)!=G['files'].get(f)]
+    if stale: bad.append(f'{len(stale)} guide picture(s) are missing or changed since the pack was made, first {stale[0]}')
+    E1='the guide pack was made from this movement file and plan, for these film frames, and its pictures are unchanged'
+    if bad: return dict(shot=sid,findings=[rec('ASM-01','FAIL',sid,[a,b],E1,'; '.join(bad))],export=None)
+    F.append(rec('ASM-01','PASS',sid,[a,b],E1,f"movement {G['movement']['sha256'][:12]} version {MR['version']}; film frames {a} to {b}; {len(used)} guide pictures unchanged"))
+    # what the guides show
+    def fig(f): im=cv2.imread(str(gdir/f)); return im is not None and bool((im.min(axis=2)<235).any())
+    need={}; allow={}; over={}
+    for k,r in enumerate(rows):
+        for w,f in r['files']['actors'].items(): allow.setdefault(w,[False]*N)[k]=True; need.setdefault(w,[False]*N)[k]=fig(f)
+        for o in r['limb_in_front']: over.setdefault(o['actor'],[False]*N)[k]=True
+    # the drawings given
+    given={}; odd=[]
+    if D.is_dir():
+        for sub in sorted(p for p in D.iterdir() if p.is_dir() and p.name!='bg'):
+            for f in sorted(sub.iterdir()):
+                m=re.fullmatch(re.escape(sub.name)+r'-(\d{4})\.png',f.name)
+                if m and a<=int(m.group(1))<=b: given.setdefault(sub.name,{})[int(m.group(1))-a]=f
+                else: odd.append(f'{sub.name}/{f.name}')
+    def role(name):
+        if name=='fx': return None,'fx'
+        for suf in ('-injury','-over'):
+            if name.endswith(suf) and name[:-len(suf)] in allow: return name[:-len(suf)],suf[1:]
+        return (name,'base') if name in allow else (None,None)
+    drawings=[]; sheet_layers=[]; stack_layers=[]; miss=[]; info=[]; (O/'drawings').mkdir()
+    def add_layer(name,kind,actor,on,why_off,place_actor=None):
+        g=given.get(name,{}); X=[]; cur=None; held=[None]*N
+        for k in range(N):
+            if not on[k]: cur=None; continue
+            if k in g: cur=k
+            held[k]=cur
+        gaps=runs([on[k] and held[k] is None for k in range(N)])
+        if gaps: miss.append(f'{name}: no drawing on film frames '+', '.join(f'{a+x} to {a+y}' for x,y in gaps[:4]))
+        for k in sorted(set(h for h in held if h is not None)):
+            src=g[k]; i=f'{name}-{a+k:04d}'; rel=f'drawings/{name}/{i}.png'; (O/rel).parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(src,O/rel); d=dict(id=i,file=rel,sha256=sha(O/rel),size=[W,H])
+            if kind=='character':
+                pr={}
+                if actor in DR: pr['design']=dict(id=DR[actor]['id'],sha256=DR[actor]['sha256'])
+                if MR: pr['movement']=dict(id=MR['id'],sha256=MR['sha256'])
+                d['parents']=pr
+            drawings.append(d)
+        for x,y in runs([h is not None for h in held]):
+            k=x
+            while k<=y:
+                j=k
+                while j<y and held[j+1]==held[k]: j+=1
+                X.append(dict(drawing=f'{name}-{a+held[k]:04d}',first=k,last=j)); k=j+1
+        for x,y in runs([h is None and not on[k] for k,h in enumerate(held)]): X.append(dict(drawing=None,first=x,last=y))
+        M=[]; cls=[]
+        st,sv=still_frames(FR,actor,a,N) if kind=='character' else ([False]*N,[0]*N)
+        for x,y in runs(on):
+            if kind!='character': M.append(dict(first=x,last=y,motion='effects')); continue
+            quiet=[r_ for r_ in ([max(x,q0-1),q1] for q0,q1 in runs([x<=k<=y and st[k] for k in range(N)])) if r_[1]-r_[0]+1>=4]      # at least 4 frames with one unchanged pose: the frame the pose is reached on, and every frame after it on which no joint has moved
+            k=x
+            for q0,q1 in quiet+[[y+1,y+1]]:
+                if k<q0: c,hs,ts=speed_class(FR,actor,a,k,q0-1); cls.append(f'{c} on film frames {a+k} to {a+q0-1} (hips {hs} m/s, fastest joint {ts} m/s)'); M.append(dict(first=k,last=q0-1,motion=c))
+                if q0<=y: M.append(dict(first=q0,last=q1,motion='hold',reason=f'the baked movement is still here: no joint of {actor} moves faster than {max(sv[q0:q1+1]):.3f} metres a second on film frames {a+q0} to {a+q1}')); cls.append(f'still on film frames {a+q0} to {a+q1}')
+                k=q1+1
+        for x,y in runs([not v for v in on]): M.append(dict(first=x,last=y,motion='off',reason=why_off))
+        X.sort(key=lambda e:e['first']); M.sort(key=lambda e:e['first']); place=None; far=0.0
+        if place_actor:
+            place=[None]*N
+            for k in range(N):
+                d=held[k]
+                if d is None or d==k or place_actor not in FR[a+d]['J']: continue
+                Pw=FR[a+d]['J'][place_actor]['hip']; c0,z0=GD.proj(FR[a+d],Pw); c1,z1=GD.proj(FR[a+k],Pw)
+                if not c0 or not c1: continue
+                sc=z0/z1; q=[round(sc,5),round(c1[0]-sc*c0[0],3),round(c1[1]-sc*c0[1],3)]
+                if abs(q[0]-1)>1e-5 or abs(q[1])>.004 or abs(q[2])>.004: place[k]=q; far=max(far,abs(c1[0]-c0[0]),abs(c1[1]-c0[1]))
+            if not any(place): place=None
+        L=dict(name=name,kind=kind,motion=M,exposures=X)
+        if kind=='character': L['actor']=actor
+        sheet_layers.append(L); SL=dict(name=name,kind=kind,exposure=dict(sheet='sheet.json',sha256='',layer=name))
+        if place: SL['place']=place
+        stack_layers.append(SL); n_on=sum(on); nd=len(set(h for h in held if h is not None)); info.append(f"{name}: {nd} drawing(s) over {n_on} frame(s)"+(f", {round(nd*24/n_on,1)} a second" if n_on else '')+(f"; {'; '.join(cls)}" if cls else '')+(f"; the camera moves a held drawing up to {far:.1f} px" if place else ''))
+    # order of the actors from the back: by median place in the guides' order; a swap between actors whose pictures overlap is reported
+    rank={}
+    for r in rows:
+        for i,w in enumerate(r['back_to_front']): rank.setdefault(w,[]).append(i/max(1,len(r['back_to_front'])-1) if len(r['back_to_front'])>1 else .5)
+    order=sorted(rank,key=lambda w:float(np.median(rank[w]))); swaps=[]
+    for i,u in enumerate(order):
+        for v_ in order[i+1:]:
+            fl=[r['n'] for r in rows if u in r['back_to_front'] and v_ in r['back_to_front'] and r['back_to_front'].index(u)>r['back_to_front'].index(v_) and box_overlap(r['joints_px'][u],r['joints_px'][v_])]
+            if fl: swaps.append(f'{v_} is behind {u} on film frames {fl[0]} to {fl[-1]} ({len(fl)} frame(s)), in front of them elsewhere')
+    E3='two actors whose pictures overlap keep one order from the back through the shot'
+    F.append(rec('ASM-03','NEEDS REVIEW' if swaps else 'PASS',sid,[a,b],E3,'; '.join(swaps) if swaps else 'order from the back: '+', '.join(order)))
+    unknown=[n for n in given if role(n)==(None,None)]
+    base=[w for w in order if w in given or any(need.get(w,[]))]
+    for w in base:
+        on=[bool(need[w][k] or (allow[w][k] and k in given.get(w,{}))) for k in range(N)]
+        rr=runs(need[w]); on=[on[k] or (bool(rr) and rr[0][0]<=k<=rr[-1][1] and allow[w][k]) for k in range(N)]
+        add_layer(w,'character',w,on,'not in the picture in the guides',place_actor=w)
+        if w+'-injury' in given:
+            f0=min(given[w+'-injury']); add_layer(w+'-injury','character',w,[on[k] and k>=f0 for k in range(N)],'no injury layer was given for these frames, or the actor is not in the picture',place_actor=w)
+    for w in order:
+        if w+'-over' in given or any(over.get(w,[])):
+            on=[bool(over.get(w,[False]*N)[k] or k in given.get(w+'-over',{})) for k in range(N)]; rr=runs(on)
+            if rr: on=[rr[0][0]<=k<=rr[-1][1] and allow[w][k] for k in range(N)]
+            add_layer(w+'-over','character',w,on,'no limb of this actor is in front of another actor on these frames',place_actor=w)
+    if 'fx' in given: f0=min(given['fx']); add_layer('fx','effects',None,[k>=f0 for k in range(N)],'the effect has not started')
+    E2='every layer has a drawing from the first frame the guides show it, and every file given is used'
+    if miss or unknown: F.append(rec('ASM-02','FAIL',sid,[a,b],E2,'; '.join(miss+[f'the folder {n} is not an actor of this shot, ACTOR-injury, ACTOR-over or fx' for n in unknown])))
+    elif odd: F.append(rec('ASM-02','NEEDS REVIEW',sid,[a,b],E2,f'{len(odd)} file(s) do not follow LAYER-NNNN.png inside the shot and were not used: '+', '.join(odd[:5])))
+    else: F.append(rec('ASM-02','PASS',sid,[a,b],E2,'; '.join(info)))
+    # background: the window of the painted plate each frame sees, one picture a frame while the camera moves
+    plate=D/'bg'/'bg.png'; gimg=cv2.imread(str(gdir/s['bg']['guide'])); wins=[tuple(r['bg_window']) for r in rows]; bgx=[]; E5='a painted background plate was given for the shot'
+    if plate.is_file():
+        pl=cv2.imread(str(plate)); f=pl.shape[1]/gimg.shape[1]; F.append(rec('ASM-05','PASS' if abs(pl.shape[0]/gimg.shape[0]-f)<.01 and f>=1 else 'NEEDS REVIEW',sid,[a,b],E5,f'bg.png is {pl.shape[1]} by {pl.shape[0]}, {f:g} times the guide; each frame shows its window of it (one flat plate: no parallax between ground and wall)'))
+    else: pl=None; F.append(rec('ASM-05','NEEDS REVIEW',sid,[a,b],E5,'no bg.png was given: the grey set of the guides stands in as the background'))
+    last=None; prev_bg=None
+    for k,r in enumerate(rows):
+        key=wins[k] if pl is not None else k
+        if key!=last:
+            i=f'bg-{a+k:04d}'; rel=f'drawings/bg/{i}.png'; (O/rel).parent.mkdir(parents=True,exist_ok=True)
+            if pl is not None: x0,y0,x1,y1=wins[k]; Mx=np.array([[(x1-x0)/W*f,0,x0*f],[0,(y1-y0)/H*f,y0*f]],np.float64); im=cv2.warpAffine(pl,Mx,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REPLICATE)
+            else: im=cv2.imread(str(gdir/r['files']['plate']))
+            if bgx and prev_bg is not None and np.array_equal(prev_bg,im): bgx[-1]['last']=k; last=key; continue      # the camera moved and the picture did not change (a flat part of the plate): the same picture is held, not counted again
+            prev_bg=im; cv2.imwrite(str(O/rel),im,[cv2.IMWRITE_PNG_COMPRESSION,3]); drawings.append(dict(id=i,file=rel,sha256=sha(O/rel),size=[W,H])); bgx.append(dict(drawing=i,first=k,last=k)); last=key
+        else: bgx[-1]['last']=k
+    bgm=[]
+    for e in bgx:
+        c='camera' if e['first']==e['last'] else 'still'
+        if bgm and bgm[-1]['motion']==c: bgm[-1]['last']=e['last']
+        else: bgm.append(dict(first=e['first'],last=e['last'],motion=c))
+    sheet_layers.insert(0,dict(name='bg',kind='camera',motion=bgm,exposures=bgx)); stack_layers.insert(0,dict(name='bg',kind='background',exposure=dict(sheet='sheet.json',sha256='',layer='bg')))
+    files={}
+    if draft:
+        (O/'plates').mkdir(); marks=[]
+        for k in range(N):
+            m=np.zeros((H,W,4),np.uint8); cv2.rectangle(m,(W-330,0),(W,26),(0,0,0,255),-1); cv2.putText(m,f'DRAFT  not approved  {sid} {a+k:04d}',(W-322,18),cv2.FONT_HERSHEY_SIMPLEX,.55,(255,255,255,255),1,cv2.LINE_8); rel=f'plates/mark-{a+k:04d}.png'; cv2.imwrite(str(O/rel),m,[cv2.IMWRITE_PNG_COMPRESSION,3]); files[rel]=sha(O/rel); marks.append(rel)
+        stack_layers.append(dict(name='draft-mark',kind='foreground',images=marks))
+    sheet=dict(format='exposure-1',shot=sid,fps=24,frames=N,timeline=[a,b],drawings=drawings,layers=sheet_layers); (O/'sheet.json').write_text(json.dumps(sheet,indent=1)); h=sha(O/'sheet.json')
+    for l in stack_layers:
+        if 'exposure' in l: l['exposure']['sha256']=h
+    (O/'stack.json').write_text(json.dumps(dict(format='layers-1',shot=sid,canvas=[W,H],colour='sRGB8',fps=24,frames=N,files=files,layers=stack_layers),indent=1))
+    ps=next(x for x in P.SHOTS if x['id']==sid); F+=EX.check(O/'sheet.json',dict(ps,f=(a,b+1)),records); L=LY.check(O/'stack.json'); F+=L; man=None
+    if EX.verdict(L)!='FAIL':
+        try: man=LY.export(O/'stack.json',O/'frames'); F+=LY.verify(O/'frames'/'export.json')
+        except LY.StackError as x: F.append(rec('EXPORT-01','FAIL',sid,[a,b],'the shot exports',str(x)))
+    else: F.append(rec('EXPORT-01','FAIL',sid,[a,b],'the shot exports','not exported: the layer stack fails'))
+    return dict(shot=sid,timeline=[a,b],findings=F,export=(O/'frames') if man else None,export_sha=sha(O/'frames'/'export.json') if man else None,layers=info,cadence=EX.cadence(sheet))
+def box_overlap(A,B):
+    ax=[p[0] for p in A.values()]; ay=[p[1] for p in A.values()]; bx=[p[0] for p in B.values()]; by=[p[1] for p in B.values()]
+    return bool(ax and bx and min(ax)<max(bx) and min(bx)<max(ax) and min(ay)<max(by) and min(by)<max(ay))
+def film(out,shots,W,H):
+    """join the exported shots into one video, then decode it and hold every frame to what was exported -> (findings, facts)"""
+    out=Path(out); FD=out/'film'; (FD/'frames').mkdir(parents=True); order=[]; a0=shots[0]['timeline'][0]
+    for S_ in shots:
+        a,b=S_['timeline']; man=json.loads((S_['export']/'export.json').read_text())
+        for r in man['frame_files']: n=a+r['n']; shutil.copyfile(S_['export']/r['file'],FD/'frames'/f'film_{n:05d}.png'); order.append((n,S_['shot'],S_['export']/r['file']))
+    ns=[n for n,_,_ in order]; E='the video has exactly the exported frames, in order, and each decoded frame is the exported frame'
+    if ns!=list(range(ns[0],ns[0]+len(ns))): return [rec('VID-01','FAIL','film',[ns[0],ns[-1]],E,'the shots do not follow each other frame for frame, so no video was made')],{}
+    v=FD/'draft.mp4'; p=subprocess.run(['ffmpeg','-v','error','-y','-framerate','24','-start_number',str(ns[0]),'-i',str(FD/'frames'/'film_%05d.png'),'-c:v','libx264','-crf',str(CRF),'-preset','medium','-pix_fmt','yuv420p','-fflags','+bitexact','-map_metadata','-1',str(v)],capture_output=True,text=True)
+    if p.returncode: return [rec('VID-01','FAIL','film',[ns[0],ns[-1]],E,'ffmpeg could not make the video: '+p.stderr.strip()[-200:])],{}
+    pick=[]
+    for S_ in shots:
+        a,b=S_['timeline']; pick+=sorted({int(round(x)) for x in np.linspace(a,b,min(8,b-a+1))})
+    ok,got,worst=video_check(v,order,W,H,pick,FD/'contact-sheet.jpg')
+    facts=dict(video='film/draft.mp4',sha256=sha(v),frames=got,seconds=round(got/24,3),first=ns[0],last=ns[-1],canvas=[W,H],worst_frame_error=round(worst[0],3),worst_frame=worst[1],contact_sheet='film/contact-sheet.jpg',contact_frames=pick,shots=[dict(id=S_['shot'],timeline=S_['timeline'],export=S_['export_sha']) for S_ in shots])
+    return [rec('VID-01','PASS' if ok else 'FAIL','film',[ns[0],ns[-1]],E+f' within {MAX_VIDEO_ERR} of 255 a channel on average',f'{got} frame(s) decoded from the video, {len(order)} exported; the worst frame ({worst[1]}) differs by {worst[0]:.2f} of 255 on average; the contact sheet is cut from the decoded video and shows the first and last frame of every shot')],facts
+def video_check(v,order,W,H,pick=(),sheet=None):
+    """decode the video and hold every frame to the exported picture it should be. order: [(film frame, shot, exported PNG)] -> (ok, frames decoded, (worst mean difference, its film frame))"""
+    raw=subprocess.run(['ffmpeg','-v','error','-i',str(v),'-f','rawvideo','-pix_fmt','bgr24','-'],capture_output=True).stdout; got=len(raw)//(W*H*3); worst=(0.0,None); cells=[]
+    E=[cv2.imread(str(f)) for _,_,f in order]; diff=lambda d,e: float(np.abs(d.astype(np.int16)-e.astype(np.int16)).mean()); wrong=[]
+    for i,(n,sid,f) in enumerate(order[:got]):
+        d=np.frombuffer(raw,np.uint8,W*H*3,i*W*H*3).reshape(H,W,3); err=diff(d,E[i])
+        if err>worst[0]: worst=(err,n)
+        for j in (i-1,i+1):                                      # a decoded frame is nearer to its own exported picture than to its neighbours': the frames are in order
+            if 0<=j<len(E) and diff(E[j],E[i])>=ORDER_MIN and diff(d,E[j])<err: wrong.append(n); break      # two exported frames that are almost one picture cannot be told apart after compression, and are not judged
+        if n in pick: c=cv2.resize(d,(W//4,H//4),interpolation=cv2.INTER_AREA); cv2.rectangle(c,(0,0),(92,18),(0,0,0),-1); cv2.putText(c,f'{sid} {n}',(4,13),cv2.FONT_HERSHEY_SIMPLEX,.45,(255,255,255),1); cells.append(c)
+    if wrong and worst[0]<=MAX_VIDEO_ERR: worst=(99.0,wrong[0])      # out of order counts as the worst there is
+    while cells and len(cells)%8: cells.append(np.zeros_like(cells[0]))
+    if sheet and cells: cv2.imwrite(str(sheet),np.vstack([np.hstack(cells[i:i+8]) for i in range(0,len(cells),8)]),[cv2.IMWRITE_JPEG_QUALITY,90])
+    return got==len(order) and len(raw)==got*W*H*3 and worst[0]<=MAX_VIDEO_ERR,got,worst
+def build(plan,bake,version,gdir,ddir,designs,out,ids):
+    t0=time.time(); out=Path(out)
+    if out.exists() and any(out.iterdir()): raise SystemExit(f'{out} is not empty: an assembly is never written over')
+    out.mkdir(parents=True,exist_ok=True); P=planfile.load(str(plan)); G=json.loads((Path(gdir)/'guides.json').read_text()); FR=json.loads(Path(bake).read_text())['frames']; DJ=json.loads(Path(designs).read_text())
+    records=dict(format='parents-1',records=parents.movement(plan,bake,version)+[r for r in DJ.get('records',[]) if r.get('type')=='design']); (out/'records.json').write_text(json.dumps(records,indent=1))
+    draft=any(r.get('draft') for r in records['records'] if r['type']=='design') or (Path(ddir)/'FIXTURE.txt').is_file(); S=[]; F=[]
+    for sid in ids:
+        if not any(x['id']==sid for x in G['shots']): F.append(rec('ASM-01','FAIL',sid,[0,0],'the guide pack holds the shot',f'the guide pack has no shot {sid}')); continue
+        r=shot(P,G,gdir,bake,FR,ddir,records,out,sid,draft); S.append(r); F+=r['findings']
+    facts={}
+    if S and all(r['export'] for r in S): W,H=G['canvas']; vf,facts=film(out,S,W,H); F+=vf
+    else: F.append(rec('VID-01','FAIL','film',[0,0],'a video of the shots','no video was made: not every shot exported'))
+    v=EX.verdict(F); rep=dict(format='assembly-1',rules=dict(assemble=RULES,exposure=EX.RULES,layers=LY.RULES),verdict=v,draft=draft,fixture=(Path(ddir)/'FIXTURE.txt').is_file(),movement=dict(sha256=sha(bake),version=version),plan=sha(plan),guides=sha(Path(gdir)/'guides.json'),records=sha(out/'records.json'),
+        shots=[dict(id=r['shot'],timeline=r.get('timeline'),layers=r.get('layers'),cadence=r.get('cadence')) for r in S],film=facts,seconds=round(time.time()-t0,1),peak_memory_mb=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/(1048576 if sys.platform=='darwin' else 1024)),findings=F)
+    (out/'report.json').write_text(json.dumps(rep,indent=1)); L=[f"# Assembly report: shots {', '.join(ids)}",'',f"Verdict: **{v}**"+('  (DRAFT: nothing here is approved or may be released)' if draft else ''),'',f"- movement {rep['movement']['sha256'][:12]} version {version}",f"- {rep['seconds']} s, peak memory {rep['peak_memory_mb']} MB"]
+    if facts: L+=[f"- video {facts['video']}: {facts['frames']} frames, {facts['seconds']} s, {facts['canvas'][0]} x {facts['canvas'][1]}, film frames {facts['first']} to {facts['last']}",f"- contact sheet {facts['contact_sheet']} (from the decoded video)"]
+    for r in S: L+=['',f"## Shot {r['shot']}, film frames {r['timeline'][0]} to {r['timeline'][1]}" if r.get('timeline') else f"## Shot {r['shot']}"]+[f'- {x}' for x in (r.get('layers') or [])]
+    L+=['','## Findings that are not a pass','']+([f"- {f['rule']} {f['verdict']} | {f['shot']} | frames {f['frames']} | {f['observed']}" for f in F if f['verdict']!='PASS'] or ['- none'])+['','## Passed','']+[f"- {f['rule']} | {f['shot']} | {f['observed'][:260]}" for f in F if f['verdict']=='PASS']
+    (out/'report.md').write_text('\n'.join(L)+'\n'); return rep
+if __name__=='__main__':
+    A=sys.argv[1:]
+    if len(A)!=8: print(__doc__.split('\n')[1]); sys.exit(2)
+    rep=build(*A[:7],A[7].split(','))
+    for f in rep['findings']:
+        if f['verdict']!='PASS': print(f"{f['rule']} {f['verdict']} | {f['shot']} | {f['observed'][:300]}")
+    print(f"verdict: {rep['verdict']} ({sum(f['verdict']=='FAIL' for f in rep['findings'])} fail, {sum(f['verdict']=='NEEDS REVIEW' for f in rep['findings'])} for a person, {sum(f['verdict']=='PASS' for f in rep['findings'])} pass); {rep['seconds']} s, peak memory {rep['peak_memory_mb']} MB"); sys.exit({'PASS':0,'FAIL':1}.get(rep['verdict'],3))

@@ -15,7 +15,7 @@ import sys,json,hashlib,posixpath,importlib.util
 from pathlib import Path
 import numpy as np,cv2
 
-RULES='exp-3'
+RULES='exp-4'
 FORMAT='exposure-1'
 FPS=24
 MAX_FRAMES=14400                # ten minutes: longer than any one shot, small enough to judge frame by frame
@@ -27,10 +27,11 @@ CADENCE={'dialogue':(8,3),      # quiet dialogue or subtle acting: 8 to 12 a sec
          'action':(24,1),       # fast action, impacts and intricate movements: 24
          'camera':(24,1),       # camera motion updates at 24
          'effects':(24,1)}      # continuous effects update at 24
-RESTING=('hold','still')        # hold: a deliberate hold, declared with a reason, for a person to judge. still: nothing on this layer is moving
+RESTING=('hold','still','off')  # off: the layer is out of the picture on these frames and shows no drawing (exposure with "drawing": null); declared with a reason.
+                                # hold: a deliberate hold, declared with a reason, for a person to judge. still: nothing on this layer is moving
 MOTIONS=tuple(CADENCE)+RESTING
 # which classes a layer of each kind may use. A character that does not move is a hold and says why; only a layer that carries no acting may be still.
-ALLOWED={'background':('still','hold'),'character':('dialogue','walk','run','action','hold'),'effects':('effects','still','hold'),'camera':('camera','still','hold')}
+ALLOWED={'background':('still','hold'),'character':('dialogue','walk','run','action','hold','off'),'effects':('effects','still','hold','off'),'camera':('camera','still','hold')}
 NEAR_LEVEL=2                    # two neighbouring drawings where no channel of any pixel differs by more than this are a near copy (NEEDS REVIEW)
 NEAR_PIXELS=4                   # ... and so are two that differ in fewer pixels than this
 PNG=b'\x89PNG\r\n\x1a\n'
@@ -128,6 +129,7 @@ def problems(sheet):
         if not isinstance(X,list) or not X: P.append(f'layer {n} has no exposures'); X=[]
         for x in X:
             if not isinstance(x,dict) or not isint(x.get('first')) or not isint(x.get('last')) or x['first']>x['last']: P.append(f'layer {n} has an exposure without whole first and last frames in order'); continue
+            if 'drawing' in x and x['drawing'] is None: continue      # out of the picture on these frames: no drawing, on purpose (EXP-03 holds it to an `off` motion span)
             if not isinstance(x.get('drawing'),str) or x['drawing'] not in ids: P.append(f'layer {n}, {span(x["first"],x["last"])}: the drawing {x.get("drawing")!r} is not in the drawings table')
     return P
 
@@ -150,6 +152,9 @@ def layout(layer,frames):
     """per frame: the drawing shown (None unless exactly one is), the index of its motion span (None unless exactly one holds it)"""
     c,d,_=per_frame(layer['exposures'],frames,lambda k,s:s['drawing']); m,w,_=per_frame(layer['motion'],frames,lambda k,s:k)
     return [x if n==1 else None for n,x in zip(c,d)],[x if n==1 else None for n,x in zip(m,w)]
+def off_frames(layer,frames):
+    """the frames a layer is declared out of the picture on (an exposure with "drawing": null)"""
+    return {n for x in layer['exposures'] if x['drawing'] is None for n in range(max(x['first'],0),min(x['last'],frames-1)+1)}
 def moving(layer,M,n): return M[n] is not None and layer['motion'][M[n]]['motion'] not in RESTING
 def holds(layer,frames):
     """every unbroken run of one drawing over frames that are in motion: [first,last,drawing]. A hold that runs across the line between
@@ -212,11 +217,16 @@ def _cadence(sheet,sid):
         if gap: F.append(rec('EXP-03','FAIL',sid,[gap[0][0],gap[-1][1]],E,f'layer {nm}: no motion class on {said(gap)}'))
         if over: F.append(rec('EXP-03','FAIL',sid,[over[0][0],over[-1][1]],E,f'layer {nm}: more than one motion class on {said(over)}'))
         if out: F.append(rec('EXP-03','FAIL',sid,[min(s['first'] for s in out),max(s['last'] for s in out)],f'no motion span reaches outside the shot, frames 0 to {N-1}',f'layer {nm}: {len(out)} motion span(s) reach outside, the first is {span(out[0]["first"],out[0]["last"])}'))
+        offx={n for x in l['exposures'] if x['drawing'] is None for n in range(max(x['first'],0),min(x['last'],N-1)+1)}; offm={n for m in l['motion'] if m['motion']=='off' for n in range(max(m['first'],0),min(m['last'],N-1)+1)}
+        if offx!=offm: R=stretches([(n in offx)!=(n in offm) for n in range(N)]); F.append(rec('EXP-03','FAIL',sid,[R[0][0],R[-1][1]],'a layer shows no drawing on exactly the frames it is declared out of the picture (motion class off), and nowhere else',f'layer {nm}: on {said(R)} the exposures and the off spans disagree ({len(offx-offm)} frame(s) with no drawing outside an off span, {len(offm-offx)} frame(s) inside an off span that show a drawing)'))
         if any(x!=1 for x in cx): F.append(rec('EXP-03','NEEDS REVIEW',sid,[0,N-1],'the cadence of every layer is judged',f'layer {nm}: not judged, because not every frame shows exactly one drawing (see EXP-02)')); continue
         H=holds(l,N); rows=C[nm]
         for m,row in zip(l['motion'],rows):
             a,b=m['first'],m['last']; cls=m['motion']; fr=[a,b]; seen=f'layer {nm}, {span(a,b)}, {cls}: {row["drawings"]} drawing(s) in {row["frames"]} frames, {row["per_second"]:g} a second, longest hold {row["longest_hold"]} frame(s)'
             if cls=='still': continue
+            if cls=='off':
+                if not isinstance(m.get('reason'),str) or not m['reason'].strip(): F.append(rec('EXP-03','FAIL',sid,fr,'frames a layer is out of the picture are declared with a reason',f'layer {nm}, {span(a,b)}: declared out of the picture with no reason'))
+                continue
             if cls=='hold':
                 why=m.get('reason')
                 if not isinstance(why,str) or not why.strip(): F.append(rec('EXP-03','FAIL',sid,fr,'a deliberate hold is declared with a reason',seen+'; the hold gives no reason'))
@@ -233,7 +243,9 @@ def _files(sheet,base,sid):
     """EXP-05 -> (findings, what was found per drawing id: dict(sha, digest of the visible pixels) or None when the file could not be used)"""
     N=sheet['frames']; F=[]; found={}; used={}
     for l in sheet['layers']:
-        for x in l['exposures']: u=used.setdefault(x['drawing'],[x['first'],x['last']]); u[0]=min(u[0],x['first']); u[1]=max(u[1],x['last'])
+        for x in l['exposures']:
+            if x['drawing'] is None: continue
+            u=used.setdefault(x['drawing'],[x['first'],x['last']]); u[0]=min(u[0],x['first']); u[1]=max(u[1],x['last'])
     E='every drawing file is there, is a PNG that decodes, has the declared size and the declared sha256'
     for d in sheet['drawings']:
         i=d['id']; fr=used.get(i,[0,N-1]); found[i]=None; p=inside(d['file'])
@@ -262,7 +274,7 @@ def _genuine(sheet,base,found,sid):
         X=sorted(l['exposures'],key=lambda x:(x['first'],x['last'])); done=set()
         for x,y in zip(X,X[1:]):
             a,b=x['drawing'],y['drawing']
-            if a==b or frozenset((a,b)) in done: continue
+            if a is None or b is None or a==b or frozenset((a,b)) in done: continue
             done.add(frozenset((a,b))); pairs+=1; fr=[x['first'],y['last']]; who=f'layer {l["name"]}, drawings {a} and {b} next to each other from frame {x["first"]}'; why=None
             if inside(T[a]['file']) is not None and inside(T[a]['file'])==inside(T[b]['file']): why='both ids name the same file'
             elif T[a]['sha256']==T[b]['sha256']: why='the two files are the same, byte for byte (one sha256): one file under two names'
@@ -283,6 +295,7 @@ def read_records(records):
     kind 'none': nothing was given. kind 'flat': {parent id: sha256}, which can show that a file is the one named and nothing about whose it is.
     kind 'typed': {"format":"parents-1","records":[...]} where each record says what it is and what it is for:
       {"type":"design","id","sha256","actor","version"}                                   an approved design set of ONE actor
+          (with "draft": true it is a candidate nobody has approved: it can be bound to, and EXP-06 is then NEEDS REVIEW, never PASS)
       {"type":"movement","id","sha256","shot","timeline":[first,last],"actors":[...],"version"}   movement data of ONE shot over exact film frames
     The typed records are to be made from the locked shot plan and the registered versions (finish/parents.py), not written to fit a sheet."""
     if records is None: return 'none',{},[]
@@ -297,6 +310,7 @@ def read_records(records):
             if not isinstance(r.get('version'),str) or not r['version'].strip(): P.append(f'record {i} names no version'); continue
             if r.get('type')=='design':
                 if not isinstance(r.get('actor'),str) or not r['actor'].strip(): P.append(f'design record {i} names no actor'); continue
+                if 'draft' in r and not isinstance(r['draft'],bool): P.append(f'design record {i}: draft must be true or false'); continue
             elif r.get('type')=='movement':
                 t=r.get('timeline'); A=r.get('actors')
                 if not isinstance(r.get('shot'),str) or not r['shot'].strip(): P.append(f'movement record {i} names no shot'); continue
@@ -316,7 +330,9 @@ def _origin(sheet,sid,records):
     for l in sheet['layers']:
         if l['kind']!='character': continue
         absent=[]; fr={}; actor=l.get('actor') if isinstance(l.get('actor'),str) and l['actor'].strip() else None
-        for x in l['exposures']: u=fr.setdefault(x['drawing'],[x['first'],x['last']]); u[0]=min(u[0],x['first']); u[1]=max(u[1],x['last'])
+        for x in l['exposures']:
+            if x['drawing'] is None: continue
+            u=fr.setdefault(x['drawing'],[x['first'],x['last']]); u[0]=min(u[0],x['first']); u[1]=max(u[1],x['last'])
         if kind=='typed' and fr and actor is None: open_.append(f'layer {l["name"]} does not say which actor it draws, so its design set and movement cannot be matched to anyone')
         for i in fr:
             count+=1; d=T[i]
@@ -335,7 +351,8 @@ def _origin(sheet,sid,records):
                     if kind!='typed': continue
                     if r['type']!=k: bad.append(f'{q["id"]} is on record as {"a design set" if r["type"]=="design" else "movement data"}, and the drawing names it as its {k}'); continue
                     if k=='design':
-                        if actor is not None and r['actor']!=actor: bad.append(f'the design set {q["id"]} is the approved design of {r["actor"]}; this layer draws {actor}')
+                        if actor is not None and r['actor']!=actor: bad.append(f'the design set {q["id"]} is the {"draft" if r.get("draft") else "approved"} design of {r["actor"]}; this layer draws {actor}')
+                        elif r.get('draft') and (m_:=f'the design {q["id"]} of {r["actor"]} is a DRAFT ({r.get("status","not approved")}): drawings made from it are drafts') not in open_: open_.append(m_)
                     else:
                         if r['shot']!=sheet['shot']: bad.append(f'the movement data {q["id"]} was made for shot {r["shot"]}; this sheet is shot {sheet["shot"]}')
                         elif actor is not None and actor not in r['actors']: bad.append(f'the movement data {q["id"]} holds {", ".join(r["actors"])}; this layer draws {actor}')

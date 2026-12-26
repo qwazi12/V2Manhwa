@@ -20,7 +20,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import exposure as E
 from exposure import rec,Malformed,Unreadable,isint,ishash,sha256,span,some,inside
 
-RULES='lay-1'
+RULES='lay-3'
 FORMAT='layers-1'
 EXPORT_FORMAT='export-1'
 FPS=24
@@ -35,6 +35,16 @@ MANIFEST='export.json'          # the name of the export's manifest (manifest.js
 NAME='frame_{:05d}.png'
 
 class StackError(ValueError): pass
+PLACE_SCALE=(0.25,4.0)          # the smallest and largest scale a placement may give a picture
+def place_ok(q): return q is None or (isinstance(q,list) and len(q)==3 and all(isinstance(v,(int,float)) and not isinstance(v,bool) and v==v and abs(v)<1e6 for v in q) and PLACE_SCALE[0]<=q[0]<=PLACE_SCALE[1])
+def placed(a,q):
+    """a picture (BGRA, straight alpha) moved for the camera: x' = s*x + tx, y' = s*y + ty with q = [s, tx, ty]. Colour is carried
+    weighted by alpha, so a soft edge does not pick up a dark fringe. The picture itself is not changed: this is where the camera puts it."""
+    if q is None or (q[0]==1 and q[1]==0 and q[2]==0): return a
+    h,w=a.shape[:2]; M=np.array([[q[0],0,q[1]],[0,q[0],q[2]]],np.float64); al=a[...,3].astype(np.float32); pm=a[...,:3].astype(np.float32)*(al[...,None]/255.0)
+    al2=cv2.warpAffine(al,M,(w,h),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT,borderValue=0); pm2=cv2.warpAffine(pm,M,(w,h),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT,borderValue=0)
+    out=np.zeros_like(a); A=np.clip(np.rint(al2),0,255).astype(np.uint8); nz=al2>0.5; out[...,3]=np.where(nz,A,0)
+    out[...,:3][nz]=np.clip(np.rint(pm2[nz]*(255.0/al2[nz][:,None])),0,255).astype(np.uint8); return out
 
 def over(dst,src):
     """plain "over" with straight alpha, in whole numbers: out = (src * a + dst * (255 - a) + 127) // 255. dst is an opaque
@@ -51,7 +61,7 @@ class Stack:
         except OSError: raise Malformed('the file is missing or cannot be opened')
         try: s.d=E.parse_json(raw.decode('utf-8'))
         except UnicodeDecodeError: raise Malformed('it is not text')
-        s.sha=sha256(raw); s.cache=OrderedDict(); s.lookup=[]; s.drawing=[]; s.sheets={}; s.bad=[('LAY-01',p) for p in s._form()]
+        s.sha=sha256(raw); s.cache=OrderedDict(); s.lookup=[]; s.drawing=[]; s.sheets={}; s.place={}; s.bad=[('LAY-01',p) for p in s._form()]
         if not s.bad: s._sheets()
         if not s.bad: s.shot=s.d['shot']; s.frames=s.d['frames']; s.w,s.h=s.d['canvas']; s.names=[l['name'] for l in s.d['layers']]; s.kinds=[l['kind'] for l in s.d['layers']]
     def _form(s):
@@ -75,6 +85,7 @@ class Stack:
             if n in names: P.append(f'the layer name {n} is used twice')
             names.add(n)
             if l.get('kind') not in KINDS: P.append(f'layer {n} has the kind {l.get("kind")!r}; known kinds are {", ".join(KINDS)}')
+            if 'place' in l and (l.get('kind') not in ('character','effects') or not isinstance(l['place'],list) or (N is not None and len(l['place'])!=N) or not all(place_ok(q) for q in l['place'])): P.append(f'layer {n}: place must be a list with one entry a frame, each null or [scale, x, y] with a scale from {PLACE_SCALE[0]} to {PLACE_SCALE[1]}, and only a character or effects layer may have one')
             if ('images' in l)==('exposure' in l): P.append(f'layer {n} must have either a list of images, one a frame, or a reference to an exposure sheet layer, and not both'); continue
             if 'images' in l:
                 I=l['images']
@@ -95,6 +106,7 @@ class Stack:
         d=s.d; N=d['frames']
         for l in d['layers']:
             n=l['name']
+            s.place[n]=l.get('place')
             if 'images' in l: s.lookup.append([(inside(f),d['files'][f]) for f in l['images']]); s.drawing.append(None); continue
             x=l['exposure']; rel=inside(x['sheet']); here=posixpath.dirname(rel)
             if rel not in s.sheets:
@@ -112,14 +124,15 @@ class Stack:
             sl=next((q for q in sheet['layers'] if q['name']==x['layer']),None)
             if sl is None: s.bad.append(('LAY-01',f'layer {n}: the exposure sheet {rel} has no layer named {x["layer"]}')); continue
             if sl['kind'] not in SHEET_KIND[l['kind']]: s.bad.append(('LAY-01',f'layer {n} is a {l["kind"]} layer but takes its drawings from the sheet layer {sl["name"]}, which is of kind {sl["kind"]}')); continue
-            D,_=E.layout(sl,N); T={q['id']:q for q in sheet['drawings']}; none=E.stretches([q is None for q in D])
+            D,_=E.layout(sl,N); T={q['id']:q for q in sheet['drawings']}; OFF=E.off_frames(sl,N); none=E.stretches([q is None and k not in OFF for k,q in enumerate(D)])
+            if OFF and l['kind'] not in ('character','effects'): s.bad.append(('LAY-01',f'layer {n} is a {l["kind"]} layer; only a character or effects layer can be out of the picture, and the sheet layer {sl["name"]} is on {len(OFF)} frame(s)')); continue
             if none: s.bad.append(('LAY-01',f'layer {n}: the sheet layer {sl["name"]} does not show exactly one drawing on {E.said(none)}')); continue
-            files=[inside(posixpath.join(here,T[q]['file'])) if inside(T[q]['file']) else None for q in D]
+            files=['' if q is None else inside(posixpath.join(here,T[q]['file'])) if inside(T[q]['file']) else None for q in D]      # '' = out of the picture on that frame
             if None in files: s.bad.append(('LAY-01',f'layer {n}: drawing {D[files.index(None)]} in the sheet is named by a path that is absolute or leaves its folder')); continue
-            s.lookup.append([(f,T[q]['sha256']) for f,q in zip(files,D)]); s.drawing.append(D)
+            s.lookup.append([None if q is None else (f,T[q]['sha256']) for f,q in zip(files,D)]); s.drawing.append(D)
     def inputs(s):
         """every file the frames are made from: the exposure sheets and every picture any frame uses -> sorted [(file, sha256)]"""
-        return sorted({(r,h) for r,(_,h) in s.sheets.items()}|{k for L in s.lookup for k in L})
+        return sorted({(r,h) for r,(_,h) in s.sheets.items()}|{k for L in s.lookup for k in L if k is not None})
     def picture(s,rel,sha):
         """the decoded picture (BGRA, whether the file has alpha). Refuses a file that is not the one named, or not the canvas size."""
         k=(rel,sha)
@@ -136,7 +149,9 @@ class Stack:
         if not isint(n) or not 0<=n<s.frames: raise StackError(f'there is no frame {n}; the shot has frames 0 to {s.frames-1}')
         out=np.zeros((s.h,s.w,3),np.uint8)
         for li,L in enumerate(s.lookup):
-            a,alpha=s.picture(*L[n])
+            if L[n] is None: continue                                # this layer is out of the picture on this frame
+            a,alpha=s.picture(*L[n]); q=s.place.get(s.names[li])
+            if q and q[n] is not None: a=placed(a,q[n])
             if li and not alpha: raise Unreadable(f'layer {s.names[li]}: {L[n][0]} has no alpha channel, so it would cover everything under it')
             out=over(out,a)
         return out
@@ -144,7 +159,8 @@ class Stack:
         """which layers put a visible pixel in frame n: a pixel that is not fully transparent and not behind a fully opaque pixel of a layer above"""
         hid=np.zeros((s.h,s.w),bool); out=[False]*len(s.lookup)
         for li in range(len(s.lookup)-1,-1,-1):
-            a=s.picture(*s.lookup[li][n])[0][...,3]; out[li]=bool(((a>0)&~hid).any()); hid|=a==255
+            if s.lookup[li][n] is None: continue
+            q=s.place.get(s.names[li]); a=s.picture(*s.lookup[li][n])[0]; a=(placed(a,q[n]) if q and q[n] is not None else a)[...,3]; out[li]=bool(((a>0)&~hid).any()); hid|=a==255
         return out
 
 def composite(stack_path,n):
@@ -166,7 +182,9 @@ def check(stack_path):
     # LAY-02: every picture, once
     use={}                                                       # (file, sha256) -> {layer index: [first frame, last frame]}
     for li,L in enumerate(S.lookup):
-        for n,k in enumerate(L): u=use.setdefault(k,{}).setdefault(li,[n,n]); u[1]=n
+        for n,k in enumerate(L):
+            if k is None: continue
+            u=use.setdefault(k,{}).setdefault(li,[n,n]); u[1]=n
     info={}; G=[]
     for k in sorted(use):
         rel,sha=k; who=', '.join(f'layer {S.names[li]} on {span(*fr)}' for li,fr in use[k].items()); fr=[min(a for a,_ in use[k].values()),max(b for _,b in use[k].values())]; info[k]=None
@@ -195,7 +213,7 @@ def check(stack_path):
                 if T is None: raise StackError(lost)
                 digest[p][n]=sha256(T.frame(n).tobytes())
                 if p==0:
-                    key=tuple(L[n] for L in T.lookup)
+                    key=(tuple(L[n] for L in T.lookup),tuple(tuple(q[n]) if q and q[n] is not None else None for q in (T.place.get(nm) for nm in T.names)))
                     if key not in memo: memo[key]=T.seen(n)
                     shown=[a or b for a,b in zip(shown,memo[key])]
             except (Unreadable,StackError) as x: fault.setdefault(n,str(x))
@@ -208,7 +226,7 @@ def check(stack_path):
     E5='a character or effects layer is not fully transparent on a frame where its exposure sheet shows a drawing'; G=[]
     for li,L in enumerate(S.lookup):
         if S.drawing[li] is not None and S.kinds[li] in ('character','effects'):
-            R=E.stretches([info[k] is not None and info[k]['empty'] for k in L])
+            R=E.stretches([k is not None and info[k] is not None and info[k]['empty'] for k in L])
             if R: n=R[0][0]; G.append(rec('LAY-05','FAIL',sid,[R[0][0],R[-1][1]],E5,f'layer {S.names[li]} is fully transparent on {E.said(R)}; on frame {n} the sheet shows drawing {S.drawing[li][n]} ({L[n][0]}), which has no visible pixel'))
         if not shown[li]: G.append(rec('LAY-05','NEEDS REVIEW',sid,W,'every layer puts a visible pixel in the picture on some frame',f'layer {S.names[li]} ({S.kinds[li]}) never puts a visible pixel in the picture'+(f' on the {N-blind} of {N} frames that could be read' if blind else f' on any of the {N} frames')+': it is fully transparent, or always behind fully opaque pixels of the layers above'))
     if blind and not G: G.append(rec('LAY-05','NEEDS REVIEW',sid,W,E5,f'{blind} of {N} frames could not be read (see LAY-04), so what the layers show there is not known'))

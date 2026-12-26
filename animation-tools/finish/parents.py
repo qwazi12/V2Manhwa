@@ -33,6 +33,23 @@ def design(set_path,sheets=(),panels_dir=None):
     if v!='PASS': return None,f"design set {S.get('id')!r}: its own check is {v}, so it is not an approved design ("+'; '.join(f"{f['rule']} {f['verdict']}" for f in F if f['verdict']!='PASS')[:200]+')'
     if S.get('fixture') is not False or S.get('kind')!='character': return None,f"design set {S.get('id')!r} is {'a fixture' if S.get('fixture') is not False else 'not a character'}: it is nobody's approved design"
     return dict(type='design',id=f"design:{S['subject']}:{S['id']}:v{S['version']}",sha256=sha(set_path),actor=S['subject'],version=str(S['version'])),None
+def draft_design(view_manifest,actor,out_path):
+    """a DRAFT design record for one actor from a candidate view manifest ({actor: {views:[{role,file,sha256}], neutral_expression:{file,sha256}, raw_sheet, raw_sheet_sha256, status}}),
+    for private draft work before anyone has approved a design. Every picture the manifest names is read and must have the sha256 it states;
+    the files are only read. Writes OUT_PATH (design-draft-1: the actor, the status as the manifest gives it, every file with its sha256, the
+    sha256 of the manifest) and returns the record, marked draft. A draft record lets EXP-06 check the binding and keeps its verdict at NEEDS REVIEW."""
+    vm=Path(view_manifest); M=json.loads(vm.read_text())
+    if actor not in M: raise ValueError(f'the view manifest holds no actor {actor}')
+    A=M[actor]; base=vm.parent; files=[]
+    for role,f,h in [(v['role'],v['file'],v['sha256']) for v in A.get('views',[])]+([('neutral-expression',A['neutral_expression']['file'],A['neutral_expression']['sha256'])] if A.get('neutral_expression') else [])+([('sheet',A['raw_sheet'],A['raw_sheet_sha256'])] if A.get('raw_sheet') else []):
+        p=base/f
+        if not p.is_file(): raise ValueError(f'{actor}: the design picture {f} is missing')
+        if sha(p)!=h: raise ValueError(f'{actor}: the design picture {f} is not the one the manifest names (its sha256 starts {sha(p)[:12]}, the manifest says {h[:12]})')
+        files.append(dict(role=role,file=f,sha256=h))
+    if not any(x['role'] in ('front','side','back','threequarter') for x in files): raise ValueError(f'{actor}: the manifest names no turnaround view')
+    D=dict(format='design-draft-1',actor=actor,status=str(A.get('status','CANDIDATE')),approved=False,manifest=dict(file=vm.name,sha256=sha(vm)),files=files,note='a candidate nobody has approved; joint measurements are not part of it')
+    out=Path(out_path); out.parent.mkdir(parents=True,exist_ok=True); out.write_text(json.dumps(D,indent=1,sort_keys=True)+'\n'); h=sha(out)
+    return dict(type='design',id=f'design-draft:{actor}:{h[:12]}',sha256=h,actor=actor,version='draft-'+h[:8],draft=True,status=D['status'])
 def records(plan_path,bake_path,version,sets=(),sheets=(),panels_dir=None):
     R=movement(plan_path,bake_path,version); why=[]
     for p in sets:

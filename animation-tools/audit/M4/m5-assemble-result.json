@@ -1,0 +1,65 @@
+{
+ "suite": "m5-assemble",
+ "rules": {
+  "assemble": "asm-1",
+  "guides": "guides-1"
+ },
+ "passed": 9,
+ "of": 9,
+ "tests": [
+  {
+   "id": "GDE-P1",
+   "name": "the guide pack of the made-up scene: two shots of 8 film frames with the plan's frame numbers, the movement record of each, the camera and every joint per frame; b is outside the picture at the start of the first shot and is listed only once inside; pictures and numbers agree",
+   "state": "ok",
+   "detail": "timelines [[0, 7], [8, 15]]; b in the picture from film frame 1; GDE-01 PASS, worst miss 0.0 px over 438 joints"
+  },
+  {
+   "id": "GDE-N1",
+   "name": "a guide picture that does not show the baked pose is caught: one actor picture moved 90 pixels sideways fails the agreement check",
+   "state": "ok",
+   "detail": "GDE-01 FAIL, worst miss {'px': 77.4, 'frame': 5, 'actor': 'a', 'joint': 'Lhand'}"
+  },
+  {
+   "id": "ASM-P1",
+   "name": "the whole chain on fixture drawings: both shots assemble, nothing fails, and the verdict is NEEDS REVIEW (never PASS) because the designs are drafts; the video has all 16 frames and each decoded frame is the exported frame; b is declared out of the picture before they walk in; a held drawing is moved by the trucking camera; the four frames a stands still are a hold with the measured reason; the time and memory are reported",
+   "state": "ok",
+   "detail": "verdict NEEDS REVIEW, 0 fail; video 16 frames, worst frame error 0.722; b off on frames [(0, 1)]; placement used: True; hold: [(4, 7)]; 6.6 s, 403 MB"
+  },
+  {
+   "id": "ASM-N1",
+   "name": "a missing drawing stops the film: with the first drawing of an actor gone, ASM-02 and the sheet fail, the shot is not exported and no video is made",
+   "state": "ok",
+   "detail": "ASM-02 FAIL | a: no drawing on film frames 0 to 1; EXP-02 FAIL; VID-01 FAIL | no video was made: not every shot exported"
+  },
+  {
+   "id": "ASM-N2",
+   "name": "a guide pack changed after it was made is stale: the shot whose guide picture changed fails ASM-01 and nothing of it is assembled",
+   "state": "ok",
+   "detail": "S1 ASM-01 FAIL | 1 guide picture(s) are missing or changed since the pack was made, first S1/a/0005.jpg"
+  },
+  {
+   "id": "ASM-N3",
+   "name": "drawings made over one version of the movement cannot be assembled against another: with one hand moved in the movement file, every shot fails ASM-01",
+   "state": "ok",
+   "detail": "ASM-01 FAIL | the guide pack was made from another movement file"
+  },
+  {
+   "id": "ASM-N4",
+   "name": "a layer cannot borrow another actor's design: with no design record for a on file, a's drawings name no design and EXP-06 fails",
+   "state": "ok",
+   "detail": "EXP-06 FAIL | layer a, drawing a-0000: no design id"
+  },
+  {
+   "id": "ASM-N5",
+   "name": "a folder of drawings that is not a layer of the shot is not silently dropped: ASM-02 fails and names it",
+   "state": "ok",
+   "detail": "ASM-02 FAIL | the folder dragon is not an actor of this shot, ACTOR-injury, ACTOR-over or fx"
+  },
+  {
+   "id": "VID-N1",
+   "name": "the video check has teeth: the real video passes against its own exported frames; it fails when two frames are in the wrong order, when the video has a frame more than was exported, and when one exported frame is not the picture in the video",
+   "state": "ok",
+   "detail": "own frames: True (worst 0.72); two frames swapped: False (worst 3.57 at 5); one frame too many: False (16 decoded, 15 expected); one frame painted over: False (worst 26.70 at 3)"
+  }
+ ]
+}
