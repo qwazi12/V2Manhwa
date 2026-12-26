@@ -2,17 +2,27 @@
 
 ## Current State
 - This repo is the single home for the manhwa animation tools (owner decision, 2026-12-25). Code and plans only: no panels, pictures, video or audio are stored here.
-- Tools live in `animation-tools/` on branch `feature/animation-tools`.
+- Tools live in `animation-tools/` on branch `main` (owner instruction, 2026-12-25). `feature/animation-tools` is left in place and not used.
 - Local folders are given by environment settings: `MANHWA_PROJECT` (the chapter's project folder with `crops/`, `pages/`, `audio/`) and `PIXEL_STUDIO` (only for the old shot test). Tools stop with an error if one is missing.
-- Chapter 34 sample (about 30 seconds, 22 shots): review cut 2 rendered. Sequence gate: 6 shots pass, 16 fail (too few drawings per movement).
+- Roadmap: M0 and M1 closed (accepted by Dot). M2 (movement of the chapter 34 sample in grey) in progress: its suite is 56 of 56 as of 2026-12-26 10:45 ET. M3 (design sets) and M4 (exposure sheets, layer stacks) exist as standalone tested modules, not wired into the runner.
+- The chapter 34 sample (21 seconds of shots, 708 baked frames with handles) is grey movement only. No gate fails on it; its release is BLOCKED (no owner permission on record) and items remain for a person. No drawing, colour or finished video exists. Earlier drawn cuts stay blocked.
 
 ## Pending / Next
-- Full chapter 34 animation: plan every shot from the whole chapter, block in grey, pass the gates, then draw.
-- In-between drawings so every movement has a drawing each 1/12 second.
-- Missing checkers: prop and grip, effects (numeric), likeness between frames.
-- Rights check before any finished video is published.
+- Typed parent records for the exposure check (actor and design id, shot and exact timeline frame range, pose version), derived from the locked plan and registered versions; the runner supplies them.
+- Integration proof on one hard beat (the V catch): baked rig, source-linked redraw and clean-up, exposure sheet, composite, on the same shot and frame ids, one run at 1280 x 720 with time and memory measured. Internal; no paid generation.
+- Design, exposure and layer gates wired into the runner and the release policy. Bake reads bone lengths from the rig contract. Plan-authoritative actor presence. Pinned stage inputs.
+- A body envelope from approved character dimensions for BLK-08, with named surface contacts, in place of limits on middle lines.
+- Real model sheets (none exists), then the full 21-second review candidate (504 output frames), then a second story.
+- Rights check and owner release permission before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 10:45 ET — Shots K and L re-spaced; every limb reported (BLK-08, blk-6); M2 suite green
+- Dot's 08:00 direction. gates/blocking.py, rules blk-6: every limb that comes too near another person is its own finding (pair, limb, first and last frame, number of frames, closest clearance and its frame). Under blk-5 only the worst limb of a pair was reported; in shot L a thigh inside her trunk (0.050 m, frames 308 to 309) hid behind a forearm.
+- grey3d/scene34.py, the shield and the throw: she is hauled past his left side a full half metre clear and ends ahead and to his left (hips 0.52 m apart at closest; were 0.41). One grip on the back of her collar from 14.6 s to the landing (`collar(down,out)`: a point on the back, square to the spine), in place of two holds with a gap, the second aimed inside her trunk when she leaned. The two fly at one speed (`together(...)`); she slides further after landing. His elbow direction is kept to 24.3 s so it does not flip at the release.
+- Tests: BLK-08b (two limbs, each its own finding; negative control), SEQ-09 (K and L, with the old staging as negative control: forearm 0.027 m from her head and trunk, thigh 0.050 m). SHOT-03 now passes; its wording no longer says it is expected to fail.
+- Verified on the working machine: M2 56 of 56; M1 102 of 102; M0 97 of 97 public and 5 of 5 private; M3 91 of 91; M4 85 of 85; regression library exit 0, ten caught. Sample through the runner: no gate FAIL; release BLOCKED (no owner permission on record).
+- Left for a person, new with this change: MOV-11 on shot E (hero's left elbow opens fast at frame 111, the first grab, 1577 degrees a second); BLK-08 near-misses on E at frames 111 to 113 (0.084 m). MOV-10 on K is gone; on M it is 46 degrees (was 83).
+- Not watched at speed by a person. Not artistic approval.
 ### 2026-12-26 07:53 ET — Exposure check: named parents with no record no longer pass (EXP-06, exp-2)
 - Dot's finding: EXP-06 returned PASS when no records were given, although the design set and movement data a drawing named had been compared with nothing.
 - finish/exposure.py, rules exp-2: no records given is NEEDS REVIEW; a parent not among the records, or on record with a different sha256, is FAIL. The command takes `--records RECORDS.json`.

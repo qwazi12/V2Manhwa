@@ -10,7 +10,7 @@ HERE=Path(__file__).parent; sys.path.insert(0,str(HERE)); sys.path.insert(0,str(
 BONES=[('hip','neck'),('neck','head'),('Lsh','Rsh'),('Lhip','Rhip')]+[(s+a,s+b) for s in'LR' for a,b in(('sh','elbow'),('elbow','hand'),('hip','knee'),('knee','ankle'))]
 AMAX=7.0   # m/s^2: about the most a shoe on stone can brake a runner (friction about 0.7)
 def segd(a,b,c,d,n=9): return min(float(np.linalg.norm((a+(b-a)*u)-(c+(d-c)*v))) for u in np.linspace(0,1,n) for v in np.linspace(0,1,n))
-RULES='blk-5'
+RULES='blk-6'
 LIMBS=[(s+a,s+b,end) for s in'LR' for a,b,end in(('sh','elbow',1.),('elbow','hand',.7),('hip','knee',1.),('knee','ankle',.7))]      # the last 30% of a forearm or shin is left out: a hand or a foot may lie on a body
 THRU=dict(trunk=(.06,.10),head=(.07,.11))      # metres from the middle line of a limb to the middle line of another's trunk (hip to neck), or to the middle of their head: nearer than the first is inside any body (FAIL); nearer than the second is inside a body of ordinary build and is left for a person
 _U=np.linspace(0,1,21)
@@ -28,6 +28,22 @@ def through(frames,ns,a,b):
             P=V(frames[n],a,p); Q=P+(V(frames[n],a,q)-P)*end
             for kind,d in(('trunk',_near(P,Q,hip,neck)),('head',_near(P,Q,head,head))):
                 if kind not in out or d<out[kind][0]: out[kind]=(d,n,p+' to '+q)
+    return out
+def through_all(frames,ns,a,b):
+    """every limb of a against the trunk and the head of b over the frames ns, each on its own: {(limb,kind):dict(d=closest metres, n=frame of closest, near=[frames nearer than the review limit], fail=[frames nearer than the fail limit])}. Nothing hides behind a worse limb."""
+    out={}
+    for n in ns:
+        J=frames[n]['J']
+        if a not in J or b not in J or float(np.linalg.norm(V(frames[n],a,'hip')-V(frames[n],b,'hip')))>1.8: continue
+        hip,neck,head=V(frames[n],b,'hip'),V(frames[n],b,'neck'),V(frames[n],b,'head')
+        for p,q,end in LIMBS:
+            if p not in J[a] or q not in J[a]: continue
+            P=V(frames[n],a,p); Q=P+(V(frames[n],a,q)-P)*end
+            for kind,d in(('trunk',_near(P,Q,hip,neck)),('head',_near(P,Q,head,head))):
+                o=out.setdefault((p+' to '+q,kind),dict(d=d,n=n,near=[],fail=[]))
+                if d<o['d']: o['d'],o['n']=d,n
+                if d<THRU[kind][1]: o['near'].append(n)
+                if d<THRU[kind][0]: o['fail'].append(n)
     return out
 def _hz(v): return np.array([v[0],v[-1]],float)
 def _ang(a,b):
@@ -165,8 +181,15 @@ def check(frames,shot,fps=24,held=()):
             pair={a,b} in [{p,q} for (p,_),(q,_) in zip(shot.get('meet',[])[::2],shot.get('meet',[])[1::2])]; lim=.16 if pair else .2
             R.append(rec('BLK-03',m>=lim,i,[n,n],f'torsos stay {lim:.2f} m or more apart (two bodies cannot share space; a planned hold may press them together to 0.16)',f'{a} and {b}: {m:.2f} m apart at closest'))
             for p_,q_ in((a,b),(b,a)):
-                for kind,(d_,n_,limb) in through(frames,ns,p_,q_).items():
-                    lo_,hi_=THRU[kind]; R.append(rec('BLK-08',d_>=hi_,i,[n_,n_],f"no arm or leg passes through another person: its middle line stays {hi_:.2f} m or more from the middle of their {kind} (under {lo_:.2f} m it is inside any body; the hand and foot ends are not counted)",f"{p_}: {limb} comes within {d_:.3f} m of the middle of {q_}'s {kind}",review=d_>=lo_))
+                TA=through_all(frames,ns,p_,q_)
+                for kind,(lo_,hi_) in THRU.items():
+                    E_=f"no arm or leg passes through another person: its middle line stays {hi_:.2f} m or more from the middle of their {kind} (under {lo_:.2f} m it is inside any body; the hand and foot ends are not counted)"
+                    hit=sorted(((l,o) for (l,k),o in TA.items() if k==kind and o['near']),key=lambda x:x[1]['d'])      # every limb that comes too near is its own finding: pair, limb, frames, clearance
+                    for limb,o in hit:
+                        bad=o['fail'] or o['near']; R.append(rec('BLK-08',False,i,[bad[0],bad[-1]],E_,f"{p_}: {limb}, frames {bad[0]} to {bad[-1]} ({len(bad)} frame{'s' if len(bad)>1 else ''} {'under %.2f'%lo_ if o['fail'] else 'under %.2f'%hi_} m), comes within {o['d']:.3f} m (frame {o['n']}) of the middle of {q_}'s {kind}",review=not o['fail']))
+                    if not hit:
+                        c=[(o['d'],o['n'],l) for (l,k),o in TA.items() if k==kind]
+                        if c: d_,n_,limb=min(c); R.append(rec('BLK-08',True,i,[n_,n_],E_,f"{p_}: {limb} comes within {d_:.3f} m of the middle of {q_}'s {kind}"))
     return R,SP,ns,who
 PAL=[(60,60,60),(200,90,40),(40,120,220),(60,150,60),(150,60,150),(160,150,0),(40,80,130),(170,90,230),(0,140,140),(230,170,60)]   # one colour per actor of the whole film (blue, green, red order), the same in every shot; red is kept for facing arrows and touches
 GROUP,MOVED=6.0,.5      # the action group is the actors the plan names for the shot (focus, extra, meet) and anyone who comes within GROUP metres of one of them AND whose pelvis travels more than MOVED metres in the shot. Someone lying still nearby is in the overview and the camera view, not in the crop
