@@ -1,4 +1,4 @@
-"""M8 SOURCE COMPOSITION SUITE: a shot made from a panel is framed as the panel is (gates/composition.py, rules cmp-1).
+"""M8 SOURCE COMPOSITION SUITE: a shot made from a panel is framed as the panel is (gates/composition.py, rules cmp-2).
   python3 regress/m8_composition.py [OUT.json]
 Made-up scene: one figure, one camera, one made-up panel record. Each fault is put in one at a time. Then the real sample: shots H, Q and T
 as they were planned until 26 Dec (H and T close-ups where their panels are extreme close-ups; Q a full shot that cut the man's feet) must
@@ -49,6 +49,17 @@ FULL = record(camera='Tall vertical full-body shot, approximately frontal.', fac
 Fa = C.check(scene(dist=8, aim=(0, 0.9, 0), face=toward), plan(size='full'), FULL); Fc = C.check(scene(dist=8, aim=(0, 1.5, 0), face=toward), plan(size='full'), FULL)
 Fx = C.check(scene(dist=1.1, aim=(0, 1.62, 0)), plan(), record())
 report('CMP-N6', "a full shot shows the whole figure: aimed at his middle, head to foot is in the picture and it passes; aimed at his head, the same shot at the same size cuts his feet and fails. A close-up, which cuts the body by design, gets no such finding", v(Fa, 'CMP-05') == 'PASS' and v(Fa, 'CMP-02') == 'PASS' and v(Fc, 'CMP-05') == 'FAIL' and v(Fc, 'CMP-02') == 'PASS' and v(Fx, 'CMP-05') == 'absent', f"whole: {said(Fa, 'CMP-05')} ;; cut: {said(Fc, 'CMP-05')} ;; close-up: CMP-05 {v(Fx, 'CMP-05')}")
+# ---- a subject that is not there, or has no feet to be seen (found by Dot, 26 Dec 15:31)
+Bf = scene(dist=8, aim=(0, 0.9, 0), face=toward); Bg = copy.deepcopy(Bf); Ba = copy.deepcopy(Bf); Bn = copy.deepcopy(Bf)
+for f in Bg['frames'][:14]: del f['J']['a']
+for f in Ba['frames']: del f['J']['a']['Lankle'], f['J']['a']['Rankle']
+for f in Bn['frames'][5:9]: del f['J']['a']['nose']
+Fg = C.check(Bg, plan(size='full'), FULL); Fz = C.check(Ba, plan(size='full'), FULL); Fd = C.check(Bg, plan(size='full', absent=dict(over=(0, 13 / 24), why='he has not stepped out of the haze yet')), FULL)
+try: Fn = C.check(Bn, plan(size='full'), FULL); crash = ''
+except Exception as ex: Fn = []; crash = type(ex).__name__
+report('CMP-N8', 'a subject who is not there cannot pass: taken out of the movement file for 14 of 24 frames, the shot fails CMP-07 at those frames and the full shot fails CMP-05 (it used to count only the frames he was on, and pass). Without ankles on every frame both fail. Without the way the face points on four frames it fails and does not crash. On the whole scene CMP-07 passes', v(Fa, 'CMP-07') == 'PASS' and v(Fg, 'CMP-07') == 'FAIL' and v(Fg, 'CMP-05') == 'FAIL' and v(Fz, 'CMP-07') == 'FAIL' and v(Fz, 'CMP-05') == 'FAIL' and not crash and v(Fn, 'CMP-07') == 'FAIL',
+       f"gone: {said(Fg, 'CMP-07')} ;; CMP-05 {said(Fg, 'CMP-05')[:80]} ;; no ankles: {said(Fz, 'CMP-07')[:110]} ;; no nose: {crash or said(Fn, 'CMP-07')[:90]}")
+report('CMP-W3', "an absence the plan declares, with the times and the reason, is not a failure and not a pass: it goes to a person with the reason; the frames outside the declared times must still be whole", v(Fd, 'CMP-07') == 'NEEDS REVIEW' and v(Fd, 'CMP-05') == 'PASS' and v(C.check(Bg, plan(size='full', absent=dict(over=(0, 5 / 24), why='late')), FULL), 'CMP-07') == 'FAIL', said(Fd, 'CMP-07'))
 TQ = record(camera='Extreme close-up in three-quarter view, the face angled toward screen left.'); r2 = 2 ** -0.5
 views = [C.check(scene(face=fc), plan(), TQ) for fc in ((-r2, 0, -r2), (-1, 0, 0), (-0.94, 0, -0.34), (-0.5, 0.7, -0.5), (0, 1, 0))]
 report('CMP-N7', "the view is the panel's: where the record says three-quarter, a face turned 45 degrees from the camera passes, a full profile fails, one just past the band is for a person; a head tipped far back but turned the same 45 degrees is still three-quarter, and a face pointing straight up has no turn to measure and is for a person", [v(f, 'CMP-06') for f in views] == ['PASS', 'FAIL', 'NEEDS REVIEW', 'PASS', 'NEEDS REVIEW'], ' ;; '.join(f"{v(f, 'CMP-06')}: {said(f, 'CMP-06')[:70]}" for f in views))
@@ -80,6 +91,15 @@ FO, FN = then_and_now('Q', dict(cam=((-24.6, 1.5, 1.4), (-19.7, .95, 4.0), 36, 0
 report('CMP-R2', "KNOWN FAULT, found by this gate on 26 Dec: shot Q is the panel's full-body shot of the man staggering out of the haze, and as he came toward the camera his feet left the bottom of the picture for the last quarter of the shot. With the camera it had then it fails; as it is now he is whole on every frame", v(FO, 'CMP-05') == 'FAIL' and v(FN, 'CMP-05') == 'PASS' and v(FN, 'CMP-02') == 'PASS' and v(FN, 'CMP-06') == 'PASS', f"then: {said(FO, 'CMP-05')} ;; now: {said(FN, 'CMP-05')}; {said(FN, 'CMP-02')}; {said(FN, 'CMP-06')}")
 FO, FN = then_and_now('T', dict(cam=((-21.75, 1.12, 2.05), (-21.4, 1.38, 3.25), 42, 0), to=((-21.75, 1.12, 2.05), (-21.4, 1.5, 3.25), 42, 0), over=(34.3, 34.8)), 'close-up')
 report('CMP-R3', "KNOWN FAULT, found by this gate on 26 Dec: shot T (he coughs blood, panel 007_001, an extreme close-up from below) was planned as a close-up, with the head at four tenths of the picture and drifting to the right edge as it snapped back. Then it fails on the word and on the size; now both pass, the view is the panel's three-quarter and the head stays in the panel's third", v(FO, 'CMP-01') == 'FAIL' and v(FO, 'CMP-02') == 'FAIL' and all(v(FN, r) == 'PASS' for r in ALL + ('CMP-06',)), f"then: CMP-01 {v(FO, 'CMP-01')}, CMP-02 {v(FO, 'CMP-02')} | {said(FO, 'CMP-02')}, CMP-04 {v(FO, 'CMP-04')} ;; now: {said(FN, 'CMP-02')}; {said(FN, 'CMP-06')}; {said(FN, 'CMP-04')[:90]}")
+def without(sid, fn):
+    Bx = copy.deepcopy(BR); fn(Bx); only = [s_ if s_['id'] == sid else dict(s_, panel='new') for s_ in PR.SHOTS]; return [f for f in C.check(Bx, types.SimpleNamespace(SHOTS=only, SOURCE_CAST=PR.SOURCE_CAST), REC) if f['shot'] == sid]
+def gone(Bx):
+    for n in range(471, 501): del Bx['frames'][n]['J']['younghoon']
+def footless(Bx):
+    for n in range(471, 514): del Bx['frames'][n]['J']['younghoon']['Lankle'], Bx['frames'][n]['J']['younghoon']['Rankle']
+Fg = without('Q', gone); Fz = without('Q', footless); FQ = without('Q', lambda Bx: None)
+report('CMP-R4', "KNOWN FAULT, found by Dot on 26 Dec: in shot Q of the real sample, with the man taken out of frames 471 to 500, or with both his ankles taken off all 43 frames, CMP-05 reported 0 frames cut and passed. Both now fail, on CMP-07 with the frames named and on CMP-05; the shot as it is passes both", v(Fg, 'CMP-07') == 'FAIL' and v(Fg, 'CMP-05') == 'FAIL' and v(Fz, 'CMP-07') == 'FAIL' and v(Fz, 'CMP-05') == 'FAIL' and v(FQ, 'CMP-07') == 'PASS' and v(FQ, 'CMP-05') == 'PASS',
+       f"gone 471 to 500: {said(Fg, 'CMP-07')[:150]} ;; no ankles: {said(Fz, 'CMP-05')[:110]} ;; as it is: {said(FQ, 'CMP-07')}")
 ok = sum(o['state'] == 'ok' for o in OUT); bad = [o['id'] for o in OUT if o['state'] != 'ok']; print(f"M8 composition suite: {ok} of {len(OUT)} passed" + (f"; FAILED: {', '.join(bad)}" if bad else ''))
 if len(sys.argv) > 1: Path(sys.argv[1]).parent.mkdir(parents=True, exist_ok=True); Path(sys.argv[1]).write_text(json.dumps(dict(suite='m8-composition', rules=dict(composition=C.RULES), passed=ok, of=len(OUT), tests=OUT), indent=1))
 shutil.rmtree(T_, ignore_errors=True); sys.exit(0 if not bad else 1)

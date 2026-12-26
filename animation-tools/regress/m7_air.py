@@ -1,4 +1,4 @@
-"""M7 AIR SUITE: one air for everything (world/air.py, rules air-2; World.field with shelter; hair in the bake from the world's own field).
+"""M7 AIR SUITE: one air for everything (world/air.py, rules air-3; World.field with shelter; hair in the bake from the world's own field).
   python3 regress/m7_air.py [OUT.json]
 A made-up yard with one gust: hair, a sash, a branch with a leaf, dust on the ground, a set paving stone, and the same hair in the lee of a wall.
 Then each fault, one at a time, put into the tracks by hand. Then the real sample scene: how far its hair's own wind is from the world's field
@@ -83,6 +83,26 @@ for k, (who, fn) in cases.items():
     except Exception as x: got[k] = ('CRASH ' + type(x).__name__, [], str(x)[:60])
 solo = air.check(W, [E[1]], {'sash': dict(T['sash'], points=T['sash']['points'][:1])}, 0, t1=10); norange = air.check(W, E, T, 0)
 report('AIR-N13', "KNOWN FAULT, found by Dot on 26 Dec: a sash track cut to its first frame passed (the number of frames was read off the track itself), a missing track and a short second track crashed. Now the caller states the range, and a short, missing, extra, misshapen or not-a-number track is a FAIL for that thing with nothing else claimed about it; no range given is a FAIL of the whole check", all(g[0] == 'FAIL' and not g[1] for g in got.values()) and v(solo, 'AIR-00', 'sash') == 'FAIL' and len(solo) == 2 and air.verdict(norange) == 'FAIL' and len(norange) == 1 and all(v(F, 'AIR-00', e['id']) == 'PASS' for e in E), '; '.join(f"{k}: {g[0]} ({g[2][:58]})" for k, g in got.items()) + f"; the one sash alone, one frame: {v(solo, 'AIR-00', 'sash')}; no range: {norange[0]['observed'][:60]}")
+# ---- Dot's case of 26 Dec 15:31 (air-3): a loose leaf whose record says it has no drag
+def wind(strength): return engine.World(dict(laws=dict(gravity=9.81, shelter=False), places=[], entities=[], forces=[dict(id='w', kind='wind', dir=[1, 0, 0], strength=strength)], events=[], shots=[dict(t0=0, t1=12)], lights=[]))
+Wc = wind([[0, 8], [12, 8]]); Wq = wind([[0, 0], [12, 0]]); nd = air.entity('leaf, no drag', 'leaf', 'free', (0, 20, 0), mass=.1, drag=0., stiff=0.); dr = air.entity('leaf, drag', 'leaf', 'free', (0, 20, 0), mass=.001, drag=.004, stiff=0.)
+Tn = air.simulate(Wc, [nd], 0, 2); Fn_ = air.check(Wc, [nd], Tn, 0, t1=2); xn = Tn[nd['id']]['points'][-1][0][0]; yn = Tn[nd['id']]['points'][-1][0][1]
+Td = air.simulate(Wc, [dr], 0, 2); xd = Td[dr['id']]['points'][-1][0][0]; Fforged = air.check(Wc, [nd], {nd['id']: Td[dr['id']]}, 0, t1=2); Fd_ = air.check(Wc, [dr], Td, 0, t1=2)
+report('AIR-N14', "KNOWN FAULT, found by Dot on 26 Dec: a loose leaf of 0.1 kg with drag 0, let go at 20 m in a steady wind, was carried 7.5 m downwind in 2 s and passed, though its own record gives the air no hold on it. Now it falls straight (free fall, 19.6 m in 2 s) and passes for not being carried; the track of a leaf that IS carried, handed in under the no-drag record, fails; a leaf with drag is carried and passes", abs(xn) < 1e-6 and abs((20 - yn) - 19.62) < .05 and v(Fn_, 'AIR-02', nd['id']) == 'PASS' and air.verdict(Fn_) != 'FAIL' and v(Fforged, 'AIR-02', nd['id']) == 'FAIL' and xd > 1 and v(Fd_, 'AIR-02', dr['id']) == 'PASS' and v(Fd_, 'AIR-03', dr['id']) == 'PASS',
+       f"no drag: x {xn:.3f} m, fell {20 - yn:.2f} m, {said(Fn_, 'AIR-02', nd['id'])[:80]} ;; carried track under that record: {said(Fforged, 'AIR-02', nd['id'])[:110]} ;; with drag: x {xd:.2f} m")
+hi = air.entity('leaf, no drag', 'leaf', 'free', (0, 5, 0), mass=.1, drag=0., stiff=0.); Tq = air.simulate(Wq, [hi], 0, .6); Fq = air.check(Wq, [hi], Tq, 0, t1=.6); fell = 5 - Tq[hi['id']]['points'][-1][0][1]
+hd = air.entity('leaf, drag', 'leaf', 'free', (0, 5, 0), mass=.001, drag=.004, stiff=0.); Tqd = air.simulate(Wq, [hd], 0, 2); Fqd = air.check(Wq, [hd], Tqd, 0, t1=2)
+def up(t):
+    for k, P in enumerate(t[hi['id']]['points']): P[0][1] = 5 + .02 * k
+def side(t):
+    for k, P in enumerate(t[hi['id']]['points']): P[0][0] += .01 * k
+def plunge(t):
+    for k, P in enumerate(t[hi['id']]['points']): P[0][1] = 5 - 12 * (k / 24) ** 2
+bad_ = {}
+for nm, fn in (('rises', up), ('wanders', side), ('falls faster than free fall', plunge)):
+    t = copy.deepcopy(Tq); fn(t); bad_[nm] = v(air.check(Wq, [hi], t, 0, t1=.6), 'AIR-07', hi['id'])
+report('AIR-P6', 'gravity is not "moving in still air": the same no-drag leaf let go in calm falls as free fall and passes (it used to be failed for moving); a leaf with drag falls slower, slipping a little from side to side, and passes. A loose thing that rises, wanders sideways or drops faster than free fall in still air fails', v(Fq, 'AIR-07', hi['id']) == 'PASS' and air.verdict(Fq) == 'PASS' and v(Fqd, 'AIR-07', hd['id']) == 'PASS' and all(x == 'FAIL' for x in bad_.values()),
+       f"fell {fell:.3f} m in 0.6 s: {said(Fq, 'AIR-07', hi['id'])[:90]} ;; with drag: {said(Fqd, 'AIR-07', hd['id'])[:80]} ;; " + ', '.join(f'{k} {x}' for k, x in bad_.items()))
 # ---- a truck past two fixed things at two depths
 near, far = (0., 1., 4.), (0., 1., 12.); px = lambda e, p: CAM.project(np.array(e, float), np.array(e, float) + np.array([0, 0, 1.]), 50, 0, np.array(p, float), 1280, 720)[0]
 fn, ff = float(px((1, 1.5, 0), near)[0] - px((0, 1.5, 0), near)[0]), float(px((1, 1.5, 0), far)[0] - px((0, 1.5, 0), far)[0])

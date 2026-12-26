@@ -1,10 +1,10 @@
 {
  "suite": "m7-air",
  "rules": {
-  "air": "air-2"
+  "air": "air-3"
  },
- "passed": 21,
- "of": 21,
+ "passed": 23,
+ "of": 23,
  "tests": [
   {
    "id": "AIR-P1",
@@ -113,6 +113,18 @@
    "name": "KNOWN FAULT, found by Dot on 26 Dec: a sash track cut to its first frame passed (the number of frames was read off the track itself), a missing track and a short second track crashed. Now the caller states the range, and a short, missing, extra, misshapen or not-a-number track is a FAIL for that thing with nothing else claimed about it; no range given is a FAIL of the whole check",
    "state": "ok",
    "detail": "one_frame: FAIL (the track has 1 frame(s), the range has 241); second_short: FAIL (the track has 100 frame(s), the range has 241); gone: FAIL (no track for this entity); extra: FAIL (a track for something that is not among the entities); nan: FAIL (frame 30 has a point that is not three finite numbers); shape: FAIL (frame 30 has 1 point(s); a thing attached as root has 2); the one sash alone, one frame: FAIL; no range: no usable time range was given (t0, t1, frames a second): ho"
+  },
+  {
+   "id": "AIR-N14",
+   "name": "KNOWN FAULT, found by Dot on 26 Dec: a loose leaf of 0.1 kg with drag 0, let go at 20 m in a steady wind, was carried 7.5 m downwind in 2 s and passed, though its own record gives the air no hold on it. Now it falls straight (free fall, 19.6 m in 2 s) and passes for not being carried; the track of a leaf that IS carried, handed in under the no-drag record, fails; a leaf with drag is carried and passes",
+   "state": "ok",
+   "detail": "no drag: x 0.000 m, fell 19.62 m, air of 8.0 m/s2 for 2.04 s; drag 0; travels 0.0 cm sideways with the air ;; carried track under that record: air of 8.0 m/s2 for 2.04 s; drag 0; travels 710.1 cm sideways with the air: the air cannot have done that ;; with drag: x 7.10 m"
+  },
+  {
+   "id": "AIR-P6",
+   "name": "gravity is not \"moving in still air\": the same no-drag leaf let go in calm falls as free fall and passes (it used to be failed for moving); a leaf with drag falls slower, slipping a little from side to side, and passes. A loose thing that rises, wanders sideways or drops faster than free fall in still air fails",
+   "state": "ok",
+   "detail": "fell 1.669 m in 0.6 s: falls 1.669 m in the 0.62 s before any air moves (free fall would be 1.669 m), 0.0 mm side ;; with drag: falls 4.305 m in the 2.04 s before any air moves (free fall would be 19.620 m),  ;; rises FAIL, wanders FAIL, falls faster than free fall FAIL"
   },
   {
    "id": "CAM-P1",

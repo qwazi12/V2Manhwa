@@ -34,7 +34,7 @@ import numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import MAT, V
-RULES = 'air-2'
+RULES = 'air-3'
 ATTACH = ('root', 'stem', 'ground', 'free', 'rigid')
 EVENT_MIN = 0.5      # m/s2: the open field above this is an air event
 RESP_MIN = 0.02      # m: an exposed thing that can move travels at least this in an event
@@ -44,6 +44,7 @@ ROOT_MAX = 0.001     # m: an anchored end stays this near its anchor
 LEN_MAX = 0.03       # share: a strand keeps its length within this
 ONSET = 0.1          # share of its largest travel at which a thing counts as having begun to answer
 CALM = 0.004         # m: with no air moving, nothing travels more than this
+LEAF_SLIP = 0.12     # m: a loose leaf with drag, falling in still air, may slip this far from side to side
 DECAY_S = 4.0        # s after the air stops by which an attached thing is back within DECAY_SHARE of its largest travel
 DECAY_SHARE = 0.35
 JUMP = 12.0          # m/s between two frames: more is a jump
@@ -110,9 +111,14 @@ class Grain:
     """one loose light thing in the air: carried toward the wind's speed, falling at its own rate, fluttering if it is a leaf; it stops where it lands"""
     def __init__(s, p, v, material, phase=0.0, of=None):
         s.p, s.v, s.mat, s.ph, s.down = np.array(p, float), np.array(v, float), material, phase, False
+        s.nodrag = bool(of and known(of) and of['drag'] == 0)      # stated to have no drag: the air has no hold on it, it only falls
         s.tau = lag(of) if of else .15 / max(MAT[material]['catch'], .05); s.ws = 9.81 * s.tau if of and known(of) and of['drag'] > 0 else SETTLE.get(material, 1.0)   # with linear drag a thing falls at g x mass/drag
     def step(s, W, t, dt):
         if s.down: return s.p.copy()
+        if s.nodrag:
+            g = V(0, -float(W.law.get('gravity', 9.81)), 0); s.p = s.p + s.v * dt + .5 * g * dt * dt; s.v = s.v + g * dt      # exact free fall
+            if s.p[1] <= W.floor(s.p) + .002: s.p[1] = W.floor(s.p) + .002; s.v[:] = 0; s.down = True
+            return s.p.copy()
         u = W.field(s.p, t) * U_PER_A; tau, ws = s.tau, s.ws
         if s.mat == 'leaf': u = u + V(math.sin(t * 5 + s.ph), 0, math.cos(t * 4.1 + s.ph)) * .25 * min(1., s.p[1])       # a falling leaf slips from side to side
         s.v = (u - V(0, ws, 0)) + (s.v - (u - V(0, ws, 0))) * math.exp(-dt / tau); s.p = s.p + s.v * dt      # exact for linear drag, steady for any lag
@@ -237,7 +243,7 @@ def check(W, ents, T, t0, fps=24, t1=None):
             A, B = tr['points'][k - 1], tr['points'][k]
             for i in range(min(len(A), len(B))):
                 d = float(np.linalg.norm(np.array(B[i]) - np.array(A[i]))) * fps
-                if d > JUMP: jumps.append((k, round(d, 1)))
+                if d > JUMP + (float(W.law.get('gravity', 9.81)) * k / fps if a == 'free' else 0): jumps.append((k, round(d, 1)))      # a loose thing may also be as fast as its fall has made it
         bad8 = []
         if jumps: bad8.append(f"jumps on {len(jumps)} frame(s), first frame {jumps[0][0]} at {jumps[0][1]} m/s")
         if a == 'ground':
@@ -246,14 +252,23 @@ def check(W, ents, T, t0, fps=24, t1=None):
         F.append(rec('AIR-08', 'FAIL' if bad8 else 'PASS', e['id'], [0, n - 1], f'no jump over {JUMP} m/s between two frames; grains are never recreated', '; '.join(bad8) or ('continuous through every frame' + (f"; {tr['lifted'][-1]} grain(s) lifted in all, each followed from then on" if a == 'ground' else ''))))
         # how far it travels: from where it was when the air began
         def travel(k0, k1):
-            p0 = pt(e, k0) if a != 'ground' else at
-            D = [(k, pt(e, k)) for k in range(k0, k1 + 1)]; D = [(k, float(np.linalg.norm((p - p0)[[0, 2]])), p - p0) for k, p in D if p is not None]
+            p0 = pt(e, k0) if a != 'ground' else at; v0 = np.zeros(3)
+            if a == 'free' and k0 >= 1:                        # a loose thing keeps the sideways speed it came in with: what the air did is the travel beyond that
+                v0 = (pt(e, k0) - pt(e, k0 - 1)) * fps; v0[1] = 0
+            D = [(k, pt(e, k)) for k in range(k0, k1 + 1)]; D = [(k, float(np.linalg.norm((p - p0 - v0 * (k - k0) / fps)[[0, 2]])), p - p0 - v0 * (k - k0) / fps) for k, p in D if p is not None]
             return D
         if a == 'rigid':                              # in every direction, on every frame, air or no air
             off3 = [float(np.linalg.norm(np.array(P[0], float) - at)) for P in tr['points']]; k3 = int(np.argmax(off3))
             F.append(rec('AIR-04', 'PASS' if max(off3) <= 1e-9 else 'FAIL', e['id'], [0, n - 1], 'a rigid thing does not move at all, in any direction, on any frame', f"at most {max(off3) * 1000:.2f} mm from where it is set" + (f" (frame {k3}: {', '.join(f'{c} {d * 1000:+.1f} mm' for c, d in zip('xyz', np.array(tr['points'][k3][0], float) - at) if abs(d) > 1e-9)})" if max(off3) > 1e-9 else ''))); continue
         # AIR-07 calm
-        if calm_to > 1:
+        if calm_to > 1 and a == 'free':                 # a loose thing in still air may fall, no faster than free fall; it may not rise or wander
+            g_ = float(W.law.get('gravity', 9.81)); p0 = pt(e, 0); P_ = [pt(e, k) - p0 for k in range(calm_to)]; slip = max(float(np.linalg.norm(d[[0, 2]])) for d in P_); rise = max(float(d[1]) for d in P_); fast = max(-float(d[1]) - .5 * g_ * (k / fps) ** 2 for k, d in enumerate(P_))
+            lim = LEAF_SLIP if e['material'] == 'leaf' and not (known(e) and e['drag'] == 0) else CALM; bad7 = []
+            if slip > lim: bad7.append(f"drifts {slip * 1000:.1f} mm sideways (limit {lim * 1000:.0f} mm)")
+            if rise > CALM: bad7.append(f"rises {rise * 1000:.1f} mm")
+            if fast > CALM: bad7.append(f"falls {fast * 1000:.1f} mm further than free fall")
+            F.append(rec('AIR-07', 'FAIL' if bad7 else 'PASS', e['id'], [0, calm_to - 1], f'with no air moving a loose thing only falls: no faster than free fall, never upward, and not sideways by more than {lim * 1000:.0f} mm', '; '.join(bad7) or f"falls {max(-float(d[1]) for d in P_):.3f} m in the {calm_to / fps:.2f} s before any air moves (free fall would be {.5 * g_ * ((calm_to - 1) / fps) ** 2:.3f} m), {slip * 1000:.1f} mm sideways"))
+        elif calm_to > 1:
             D = travel(0, calm_to - 1); far = max((float(np.linalg.norm(vv)) for _, _, vv in D), default=0.0) if a != 'ground' else float(tr['lifted'][calm_to - 1])
             F.append(rec('AIR-07', 'FAIL' if far > (CALM if a != 'ground' else 0) else 'PASS', e['id'], [0, calm_to - 1], f'with no air moving nothing travels more than {CALM * 1000:.0f} mm and no grain is lifted', (f"travels {far * 1000:.1f} mm" if a != 'ground' else f"{int(far)} grain(s) lifted") + f" in the {calm_to / fps:.2f} s before any air moves"))
         for (ea, eb) in EV:
@@ -269,6 +284,8 @@ def check(W, ents, T, t0, fps=24, t1=None):
                 good = (peak <= SHELTER_SHARE * pk) if pk else not moved
                 F.append(rec('AIR-04', 'PASS' if good else 'FAIL', e['id'], [ea, eb], f'a sheltered thing moves at most {SHELTER_SHARE:.0%} of the same thing in the open', f"sheltered (the air here is {here:.1f} of {opn:.1f} m/s2 in the open); {unit}" + (f"; the same thing in the open ({peer['id']}) travels {pk * 100:.1f} cm" if pk else ''))); continue
             E2 = f'in an air event an exposed thing that can move does move (at least {RESP_MIN * 100:.0f} cm, or a grain lifted), or its record says why not'
+            if a != 'ground' and known(e) and e['drag'] == 0:      # the record says the air has no hold on it: it must not be carried
+                F.append(rec('AIR-02', 'FAIL' if moved else 'PASS', e['id'], [ea, eb], 'a thing whose record says it has no drag is not carried by the air: beyond the sideways speed it came in with it travels under ' + f'{RESP_MIN * 100:.0f} cm', f"air of {opn:.1f} m/s2 for {(eb - ea + 1) / fps:.2f} s; drag 0; {unit} sideways with the air" + (': the air cannot have done that' if moved else ''))); continue
             if not moved:
                 F.append(rec('AIR-02', 'NEEDS REVIEW' if e.get('reason') else 'FAIL', e['id'], [ea, eb], E2, f"air of {opn:.1f} m/s2 for {(eb - ea + 1) / fps:.2f} s; {unit}" + (f". Reason given: {e['reason']}" if e.get('reason') else '. No reason is given'))); continue
             F.append(rec('AIR-02', 'PASS', e['id'], [ea, eb], E2, f"air of {opn:.1f} m/s2 for {(eb - ea + 1) / fps:.2f} s; {unit}"))

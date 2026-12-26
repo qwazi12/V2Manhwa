@@ -30,7 +30,7 @@ import numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent / 'grey3d'), str(Path(__file__).resolve().parent)]
 import cam as CAM
 from camera_gate import SIZE as HEAD   # head height as a share of picture height, per shot size: the camera gate's table, not a second one
-RULES = 'cmp-1'; W, H = 1280, 720
+RULES = 'cmp-2'; W, H = 1280, 720
 BAND_OF = {'medium close-up': 'close-up'}   # the record's word -> the camera gate's band
 HEAD_OF_HEIGHT = 0.135                      # a head as a share of a figure's height: the camera gate's own figure
 EDGE = 0.10          # share of a band's edge value: this near outside is for a person, further is a fail
@@ -86,15 +86,28 @@ def measure(B, a, b, who):
     out = []; h = B['h'][who]
     for n in range(a, b + 1):
         f = B['frames'][n]; J = f['J'].get(who)
-        if not J: continue
+        if not J or any(x not in J for x in ('head', 'hip', 'nose')): continue      # coverage() reports these frames; they are never dropped in silence
         e, l = np.array(f['eye'], float), np.array(f['look'], float); P = lambda p: CAM.project(e, l, f['fov'], f.get('roll', 0) or 0, np.array(p, float), W, H)
         hp, k = P(J['head'])
         if k <= 0: continue
         r = max(1e-6, 0.065 * h * k); np_, _ = P(np.array(J['head'], float) + np.array(J['nose'], float) * 0.065 * h); bp, _ = P((np.array(J['head']) + np.array(J['hip'])) / 2)   # J['nose'] is the way the face points, a direction: the nose is one head radius along it
         to = (e - np.array(J['head'], float))[[0, 2]]; nz = np.array(J['nose'], float); flat = nz[[0, 2]]
         ang = math.degrees(math.acos(max(-1, min(1, float(flat @ to) / (np.linalg.norm(flat) * np.linalg.norm(to)))))) if np.linalg.norm(flat) > 0.3 * np.linalg.norm(nz) and np.linalg.norm(to) > 1e-6 else None
-        top, _ = P(np.array(J['head'], float) + np.array([0, 0.09 * h, 0])); feet = [P(J[x])[0] for x in ('Lankle', 'Rankle') if x in J]; whole = top[1] >= 0 and all(0 <= q[0] <= W and q[1] <= H for q in feet) and 0 <= hp[0] <= W
+        top, _ = P(np.array(J['head'], float) + np.array([0, 0.09 * h, 0])); feet = [P(J[x])[0] for x in ('Lankle', 'Rankle') if x in J]; whole = len(feet) == 2 and top[1] >= 0 and all(0 <= q[0] <= W and q[1] <= H for q in feet) and 0 <= hp[0] <= W
         out.append((n, k * HEAD_OF_HEIGHT * h / H, 100 * hp[0] / W, 100 * bp[0] / W, (np_[0] - hp[0]) / r, ang, whole))
+    return out
+
+
+def coverage(B, a, b, who, need):
+    """frames of the shot on which the subject cannot be measured, and why: [(frame, reason)]"""
+    out = []
+    for n in range(a, b + 1):
+        f = B['frames'][n]; J = f['J'].get(who)
+        if not J: out.append((n, 'not in the movement file')); continue
+        lack = [x for x in need if x not in J]
+        if lack: out.append((n, 'without ' + ', '.join(lack))); continue
+        _, k = CAM.project(np.array(f['eye'], float), np.array(f['look'], float), f['fov'], f.get('roll', 0) or 0, np.array(J['head'], float), W, H)
+        if k <= 0: out.append((n, 'behind the camera'))
     return out
 
 
@@ -116,6 +129,13 @@ def check(B, P, records):
         if ch is None:
             F.append(rec('CMP-00', 'PASS' if not R.get('characters') else 'NEEDS REVIEW', sid, [a, b], E0, f"the record of {panels[0]} shows no character" if not R.get('characters') else f"the record of {panels[0]} shows {len(R['characters'])} character(s), none found as {who} (SOURCE_CAST word: {word!r}); size, facing and place of the subject are not checked")); continue
         F.append(rec('CMP-00', 'PASS', sid, [a, b], E0, f"{who} is \"{ch['who'][:40]}\" in the record of {panels[0]}" + (f" (record sha256 {R['_sha256'][:12]})" if R.get('_sha256') else '')))
+        full = BAND_OF.get(src or plan, src or plan) == 'full'; miss = coverage(B, a, b, who, ('head', 'hip', 'nose') + (('Lankle', 'Rankle') if full else ())); dec = s.get('absent') or {}
+        told = {n for n in range(a, b + 1) if dec.get('over') and dec.get('why') and dec['over'][0] - 1e-6 <= B['frames'][n]['t'] <= dec['over'][1] + 1e-6}; und = [(n, w) for n, w in miss if n not in told]
+        E7 = "the subject is in the movement file, in front of the camera, with the joints the measures need, on every frame of the shot; or the plan says over which times it is absent and why (absent=dict(over=(t0, t1), why='...'))"
+        kinds = lambda L: '; '.join(f"{sum(1 for _, w in L if w == k)} frame(s) {k}" for k in dict.fromkeys(w for _, w in L))
+        if und: F.append(rec('CMP-07', 'FAIL', sid, [und[0][0], und[-1][0]], E7, f"{who} cannot be measured on {len(und)} of {b - a + 1} frame(s), from frame {und[0][0]}: {kinds(und)}. The plan declares no absence there"))
+        elif miss: F.append(rec('CMP-07', 'NEEDS REVIEW', sid, [miss[0][0], miss[-1][0]], E7, f"{who} cannot be measured on {len(miss)} of {b - a + 1} frame(s) ({kinds(miss)}), as the plan declares: {dec['why']}"))
+        else: F.append(rec('CMP-07', 'PASS', sid, [a, b], E7, f"{who} is measured on all {b - a + 1} frame(s)"))
         M = measure(B, a, b, who)
         if not M: F.append(rec('CMP-02', 'FAIL', sid, [a, b], 'the subject is in front of the camera', f"{who} is not in front of the camera on any frame of the shot")); continue
         q = len(M) // 4; mid = M[q:len(M) - q] or M; head = float(np.median([m[1] for m in mid])); want = src or plan; band = BAND_OF.get(want, want)
@@ -134,7 +154,7 @@ def check(B, P, records):
         elif got_side.startswith('neither') or s.get('flip'): F.append(rec('CMP-03', 'NEEDS REVIEW', sid, [mid[0][0], mid[-1][0]], E3, f"the record says {fs}; in the frame {who} faces {got_side}" + (f". The plan's reason: {s['flip']}" if s.get('flip') else '')))
         else: F.append(rec('CMP-03', 'FAIL', sid, [mid[0][0], mid[-1][0]], E3, f"the record says {fs}; in the frame {who} faces {got_side}"))
         if band == 'full':
-            cut = [m[0] for m in M if not m[6]]; F.append(rec('CMP-05', 'FAIL' if len(cut) > CUT_MAX * len(M) else 'PASS', sid, [a, b], f'a full shot shows the subject from head to foot (cut on at most {CUT_MAX:.0%} of the frames)', f"{who} is cut by the edge of the picture on {len(cut)} of {len(M)} frame(s)" + (f', from frame {cut[0]}' if cut else '')))
+            cut = sorted({m[0] for m in M if not m[6]} | {n for n, _ in und}); F.append(rec('CMP-05', 'FAIL' if len(cut) > CUT_MAX * (b - a + 1) else 'PASS', sid, [a, b], f'a full shot shows the subject from head to foot (cut, or not there to be seen, on at most {CUT_MAX:.0%} of the frames)', f"{who} is cut by the edge of the picture or cannot be seen whole on {len(cut)} of {b - a + 1} frame(s)" + (f', from frame {cut[0]}' if cut else '')))
         vw = view_of(R.get('camera'), ch.get('facing'))
         if vw:
             angs = [m[5] for m in mid if m[5] is not None]; lo, hi = VIEW[vw]; E6 = f'the subject is seen as the record says ({vw}): seen from above, the face is turned {lo} to {hi} degrees away from the camera'

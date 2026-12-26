@@ -1,16 +1,16 @@
 {
  "suite": "m8-composition",
  "rules": {
-  "composition": "cmp-1"
+  "composition": "cmp-2"
  },
- "passed": 18,
- "of": 18,
+ "passed": 21,
+ "of": 21,
  "tests": [
   {
    "id": "CMP-P1",
    "name": "framed as the panel is: an extreme close-up in profile, facing left, in the middle. Every rule passes",
    "state": "ok",
-   "detail": "CMP-01 PASS: both say extreme close-up; CMP-00 PASS: a is \"FIGURE (the test figure)\" in the record of p1; CMP-02 PASS: a's head is 73% of the picture's height: that is extreme close-up; CMP-03 PASS: left in both; CMP-06 PASS: a's face is turned 90 degrees away from the camera: that is profile; CMP-04 PASS: panel: centre of the subject's box at 50% of the width (middle third);"
+   "detail": "CMP-01 PASS: both say extreme close-up; CMP-00 PASS: a is \"FIGURE (the test figure)\" in the record of p1; CMP-07 PASS: a is measured on all 24 frame(s); CMP-02 PASS: a's head is 73% of the picture's height: that is extreme close-up; CMP-03 PASS: left in both; CMP-06 PASS: a's face is turned 90 degrees away from the camera: that is profile; CMP-04 PASS: panel: centre of the subject's box at 50% of the width (middle third);"
   },
   {
    "id": "CMP-N1",
@@ -76,7 +76,19 @@
    "id": "CMP-N6",
    "name": "a full shot shows the whole figure: aimed at his middle, head to foot is in the picture and it passes; aimed at his head, the same shot at the same size cuts his feet and fails. A close-up, which cuts the body by design, gets no such finding",
    "state": "ok",
-   "detail": "whole: a is cut by the edge of the picture on 0 of 24 frame(s) ;; cut: a is cut by the edge of the picture on 24 of 24 frame(s), from frame 0 ;; close-up: CMP-05 absent"
+   "detail": "whole: a is cut by the edge of the picture or cannot be seen whole on 0 of 24 frame(s) ;; cut: a is cut by the edge of the picture or cannot be seen whole on 24 of 24 frame(s), from frame 0 ;; close-up: CMP-05 absent"
+  },
+  {
+   "id": "CMP-N8",
+   "name": "a subject who is not there cannot pass: taken out of the movement file for 14 of 24 frames, the shot fails CMP-07 at those frames and the full shot fails CMP-05 (it used to count only the frames he was on, and pass). Without ankles on every frame both fail. Without the way the face points on four frames it fails and does not crash. On the whole scene CMP-07 passes",
+   "state": "ok",
+   "detail": "gone: a cannot be measured on 14 of 24 frame(s), from frame 0: 14 frame(s) not in the movement file. The plan declares no absence there ;; CMP-05 a is cut by the edge of the picture or cannot be seen whole on 14 of 24 frame(s) ;; no ankles: a cannot be measured on 24 of 24 frame(s), from frame 0: 24 frame(s) without Lankle, Rankle. The plan declares ;; no nose: a cannot be measured on 4 of 24 frame(s), from frame 5: 4 frame(s) without nose. The plan "
+  },
+  {
+   "id": "CMP-W3",
+   "name": "an absence the plan declares, with the times and the reason, is not a failure and not a pass: it goes to a person with the reason; the frames outside the declared times must still be whole",
+   "state": "ok",
+   "detail": "a cannot be measured on 14 of 24 frame(s) (14 frame(s) not in the movement file), as the plan declares: he has not stepped out of the haze yet"
   },
   {
    "id": "CMP-N7",
@@ -94,7 +106,7 @@
    "id": "RUN-C1",
    "name": "it is a gate of the pipeline: the release policy requires it of every movement file and the runner has a check wired to it",
    "state": "ok",
-   "detail": "policy: composition cmp-1; routed: True"
+   "detail": "policy: composition cmp-2; routed: True"
   },
   {
    "id": "CMP-R1",
@@ -106,13 +118,19 @@
    "id": "CMP-R2",
    "name": "KNOWN FAULT, found by this gate on 26 Dec: shot Q is the panel's full-body shot of the man staggering out of the haze, and as he came toward the camera his feet left the bottom of the picture for the last quarter of the shot. With the camera it had then it fails; as it is now he is whole on every frame",
    "state": "ok",
-   "detail": "then: younghoon is cut by the edge of the picture on 11 of 43 frame(s), from frame 503 ;; now: younghoon is cut by the edge of the picture on 0 of 43 frame(s); younghoon's head is 10% of the picture's height: that is full; younghoon's face is turned 7 degrees away from the camera: that is frontal"
+   "detail": "then: younghoon is cut by the edge of the picture or cannot be seen whole on 11 of 43 frame(s), from frame 503 ;; now: younghoon is cut by the edge of the picture or cannot be seen whole on 0 of 43 frame(s); younghoon's head is 10% of the picture's height: that is full; younghoon's face is turned 7 degrees away from the camera: that is frontal"
   },
   {
    "id": "CMP-R3",
    "name": "KNOWN FAULT, found by this gate on 26 Dec: shot T (he coughs blood, panel 007_001, an extreme close-up from below) was planned as a close-up, with the head at four tenths of the picture and drifting to the right edge as it snapped back. Then it fails on the word and on the size; now both pass, the view is the panel's three-quarter and the head stays in the panel's third",
    "state": "ok",
    "detail": "then: CMP-01 FAIL, CMP-02 FAIL | younghoon's head is 40% of the picture's height: that is close-up, CMP-04 NEEDS REVIEW ;; now: younghoon's head is 65% of the picture's height: that is extreme close-up or close-up; younghoon's face is turned 52 degrees away from the camera: that is three-quarter; panel: centre of the subject's box at 50% of the width (middle third); frame: younghoon's "
+  },
+  {
+   "id": "CMP-R4",
+   "name": "KNOWN FAULT, found by Dot on 26 Dec: in shot Q of the real sample, with the man taken out of frames 471 to 500, or with both his ankles taken off all 43 frames, CMP-05 reported 0 frames cut and passed. Both now fail, on CMP-07 with the frames named and on CMP-05; the shot as it is passes both",
+   "state": "ok",
+   "detail": "gone 471 to 500: younghoon cannot be measured on 30 of 43 frame(s), from frame 471: 30 frame(s) not in the movement file. The plan declares no absence there ;; no ankles: younghoon is cut by the edge of the picture or cannot be seen whole on 43 of 43 frame(s), from frame 471 ;; as it is: younghoon is measured on all 43 frame(s)"
   }
  ]
 }

@@ -26,7 +26,7 @@ Projects today: `ch34-sample.json` (the 708-frame regression scene), `storm-stre
 Kind | Gates and rule versions
 ---|---
 plan | coverage cov-2, frames tl-2
-bake | source src-1, joints jnt-1, movement mov-8, camera cam-4, blocking blk-6, contact int-1, timeline tl-2, continuity cut-3, actors wld-1, composition cmp-1
+bake | source src-1, joints jnt-1, movement mov-8, camera cam-4, blocking blk-6, contact int-1, timeline tl-2, continuity cut-3, actors wld-1, composition cmp-2
 sheet | sheet sheet-1
 design | sheetdata sheetdata-1, design owner-design-1 (a person, role owner)
 rig | rig rig-2
@@ -64,8 +64,8 @@ Layer stack, compositing and frame export | `finish/layers.py` | lay-3 (LAY-01 t
 Guide pack for the artist: pose pictures, frame ids, camera, joints | `finish/guides.py` (pictures by Blender through `grey3d/render.py`) | guides-1 (GDE-01) | `finish/README.md`
 Assembly: drawings to sheet, stack, frames, video, contact sheet | `finish/assemble.py` | asm-5 (ASM-01, 02, 03, 05 to 10, VID-01), background bkd-2 (`finish/backdrop.py`) | `finish/README.md`
 World actors: everybody in a scene has a state, a reason and an answer to what happens, on screen or off | `gates/world_actors.py` | wld-1 (WLD-01 to WLD-07) | below
-One air: hair, cloth, branches, leaves, dust and loose things answer one field, each as what it is | `world/air.py`, `world/engine.py` | air-2 (AIR-00 to AIR-08) | below; not yet a runner stage
-Source composition: a shot made from a panel is framed as the panel is | `gates/composition.py` | cmp-1 (CMP-00 to CMP-06) | below; a gate of every movement file
+One air: hair, cloth, branches, leaves, dust and loose things answer one field, each as what it is | `world/air.py`, `world/engine.py` | air-3 (AIR-00 to AIR-08) | below; not yet a runner stage
+Source composition: a shot made from a panel is framed as the panel is | `gates/composition.py` | cmp-2 (CMP-00 to CMP-07) | below; a gate of every movement file
 
 - **Measurements are bound to pictures.** A model sheet names the turnaround views its numbers come from (`"parents": [{"asset", "sha256"}]`); DSN-06 fails a sheet with no parents, with a parent that is not the file on disk, or with a bone length that does not follow from the landmarks on those views. An approval names every file hash and the set's own data; any change voids it (DSN-07). A made-up set (`"fixture": true`) never passes as the design.
 - **Cadence (finished film is always 24 frames a second).** Fewest drawings a second, and the longest a drawing may be held: dialogue 8 (3 frames), walk 12 (2), run 12 (2), action 24 (1), moving camera 24 (1), continuous effects 24 (1). A hold must be declared with a reason and goes to a person. Copies of one drawing under different names are one drawing (EXP-04).
@@ -168,7 +168,7 @@ a point, within a limit) and `style['breath']` (the chest rises). What it does n
 one for the story, and it reads joints, not finished pictures; the drawing schedule is held to the same states by ASM-10 (`finish/README.md`).
 Wind, cloth, dust and other materials are not modelled yet.
 
-## One air for everything (world/air.py, air-2; world/engine.py)
+## One air for everything (world/air.py, air-3; world/engine.py)
 
 Hair, cloth, branches, leaves, dust and loose things ask one field, `World.field(p, t)`, and each answers as what it is. Nothing chooses a
 direction of its own, and nothing is reset by a camera cut: the simulation takes no camera.
@@ -177,7 +177,7 @@ Built and tested on made-up scenes. **Not yet a stage of the runner.** The sampl
 
 An entity record (`air.entity`): `id` (never changes), `material` (one of `engine.MAT`), `attach`, `at`, and what is known of it.
 `mass` (kg), `drag` (kg/s, linear: force = drag x speed through the air) and `stiff` may be `None`: unknown and not guessed; the record then goes
-to a person and the material's default is used. When mass and drag are both known they are used (air-2): the thing answers the field at
+to a person and the material's default is used. A thing whose record states drag 0 is not carried by the air at all (air-3; found by Dot): a loose one falls as exact free fall, AIR-02 passes it for NOT travelling with the air and fails a track that does. What the air did to a loose thing is its sideways travel beyond the sideways speed it came into the event with. When mass and drag are both known they are used (air-2): the thing answers the field at
 `1 - exp(-T_REF x drag / mass)` of what dust does (`T_REF` 0.2 s: the share of the air's speed a loose thing of that mass and drag picks up
 in that time), a loose grain closes on the air's speed in `mass / drag` seconds and falls at `g x mass / drag`. So a heavier thing of the same
 drag answers less, and two things with the same drag for their mass move alike. Gravity pulls all alike. This is linear drag, a model choice.
@@ -199,8 +199,8 @@ AIR-03 direction | it goes the way the air goes there, within `DIR_MAX` 60 degre
 AIR-04 still | a rigid thing does not move at all, in any direction, on any frame, air or no air; a sheltered thing moves at most `SHELTER_SHARE` 50% of its `peer` in the open
 AIR-05 attached | a fixed end stays within 1 mm of its anchor on every frame; a strand never grows longer than its length
 AIR-06 timing | nothing starts before the air does; `DECAY_S` 4 s after it stops an attached thing is back within 35% and dust has settled
-AIR-07 calm | with no air moving nothing travels more than `CALM` 4 mm and no grain is lifted
-AIR-08 unbroken | no jump over `JUMP` 12 m/s between frames; grains are never recreated (the count lifted never goes down)
+AIR-07 calm | with no air moving nothing travels more than `CALM` 4 mm and no grain is lifted. A loose (free) thing may fall: no faster than free fall, never upward, and sideways no more than 4 mm (a leaf with drag: `LEAF_SLIP` 12 cm)
+AIR-08 unbroken | no jump over `JUMP` 12 m/s between frames (a loose thing may also be as fast as its fall has made it); grains are never recreated (the count lifted never goes down)
 
 An air event is a stretch in which the open field is above `EVENT_MIN` 0.5 m/s2. All limits are diagnostic defaults.
 
@@ -222,7 +222,7 @@ What this is not: a fluid solver. Air does not flow round things, shelter is a s
 anchor is a fixed place in the world: it is not yet carried by an animated bone (the sample's hair is, but through the bake, not through this file).
 Cloth here is a strand, not a surface. Nothing draws from these tracks yet.
 
-## Framed as the panel is (gates/composition.py, cmp-1)
+## Framed as the panel is (gates/composition.py, cmp-2)
 A shot whose plan names a source panel must look like that panel: same size, same view, same side, same place, and the whole figure where the
 panel shows one. It is measured on the baked camera and joints, against the panel's record. It does not judge acting, drawing or likeness.
 
@@ -235,6 +235,7 @@ CMP-03 | the subject faces the side of the picture the record says | opposite: F
 CMP-04 | close shots: the head is in the same third of the frame, left to right, as the subject's box in the panel | neighbouring third: NEEDS REVIEW; opposite: FAIL
 CMP-05 | a full shot shows the subject from the top of the head to both feet | cut on more than `CUT_MAX` (10%) of the shot's frames: FAIL
 CMP-06 | the view is the record's (frontal 0 to 35, three-quarter 25 to 65, profile 60 to 115, from behind 110 to 180): the turn, seen from above, between where the face points and the line to the camera | outside: FAIL; within `VIEW_EDGE` (10 degrees): NEEDS REVIEW; face pointing straight up or down: NEEDS REVIEW; record names no view: no finding
+CMP-07 | the subject is in the movement file, in front of the camera, with the joints the measures need (head, hip, the way the face points; both ankles for a full shot) on every frame of the shot | FAIL, with the frames. An absence the plan declares (`absent=dict(over=(t0, t1), why='...')`, times in seconds) is NEEDS REVIEW with the reason, never a pass. CMP-05 counts a frame he cannot be seen whole on as cut (cmp-2; found by Dot)
 
 All numbers are diagnostic defaults. A shot with no source panel gets no finding. A panel with no character in it (a beam, a blast) is
 judged on its stated size only. The subject is the shot's `focus`, else `on`, else the first of `who`.
