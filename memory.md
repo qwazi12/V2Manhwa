@@ -13,6 +13,16 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 — Limb shrinkage diagnosed (measurement only, nothing repaired); one missed input added to the sample project
+- Experiment in a scratch copy, repository untouched: the sample baked four ways and measured by the movement gate.
+  - as it is: 73 limb-length findings (58 legs, 15 arms), shots D to O; 0 through-the-floor findings.
+  - knee floor clamp off: 15 (arms only); 17 through-the-floor findings appear.
+  - elbow floor clamp off: 58 (legs only).
+  - both off: 0 limb-length findings; 17 through-the-floor findings.
+- Cause, now measured: in `grey3d/figure.py` the knee and the elbow are pushed up to a floor height AFTER the limb is solved, and the limb is not solved again, so the bone is shortened. The clamps were hiding knees that the solve puts under the floor. Repair belongs to M2: keep the joint above the floor inside the solve (bend direction or hip height), never by moving one joint afterwards. No tolerance was changed.
+- `projects/ch34-sample.json` now lists `grey3d/run_table.json` (the rig reads it by itself, so the import walk could not find it). Known limit, as stated: data a script opens by itself must be listed.
+- Tests run: `regress/m1.py` 82 of 82.
+
 ### 2026-12-26 — Rig contract check (movement gate mov-5, MOV-09), to Dot's direction
 - `animation-tools/gates/rigcontract.py`: a versioned contract per character (format `rig-contract-1`): model sheet id (required), unit, scale, skeleton (bone to two joints), separate left and right rest lengths, tolerance (at most 0.10), and declared stretch entries (bone, frames, bounds, reason). A plan gives it as `RIG`.
 - MOV-09 measures every bone in every frame from the baked joints against the contract. FAIL when a limb is not its declared length outside a declared stretch. NEEDS REVIEW, never PASS, with no contract, no contract for a character, an unreadable contract, a missing rest length, no model sheet, or a tolerance above 0.10. For a character with a usable contract the contract judges limb length instead of MOV-08 (only it can allow a declared stretch).

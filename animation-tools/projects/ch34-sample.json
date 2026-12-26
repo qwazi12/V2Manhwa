@@ -13,6 +13,7 @@
     "grey3d/scene34.py",
     "grey3d/shots34.py",
     "grey3d/figure.py",
+    "grey3d/run_table.json",
     "grey3d/cam.py",
     "grey3d/bake.py",
     "world/engine.py",
