@@ -23,7 +23,7 @@
    "id": "ASM-P1",
    "name": "the whole chain on fixture drawings: both shots assemble, nothing fails, and the verdict is NEEDS REVIEW (never PASS) because the designs are drafts; the video has all 16 frames and each decoded frame is the exported frame; b is declared out of the picture before they walk in; a held drawing is moved by the trucking camera; the four frames a stands still are a hold with the measured reason; the time and memory are reported",
    "state": "ok",
-   "detail": "verdict NEEDS REVIEW, 0 fail; video 16 frames, worst frame error 0.722; b off on frames [(0, 1)]; placement used: True; hold: [(4, 7)]; 10.0 s, 985 MB"
+   "detail": "verdict NEEDS REVIEW, 0 fail; video 16 frames, worst frame error 0.722; b off on frames [(0, 1)]; placement used: True; hold: [(4, 7)]; 10.0 s, 973 MB"
   },
   {
    "id": "ASM-N1",

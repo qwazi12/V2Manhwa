@@ -38,6 +38,7 @@ CRF=12
 BG_SS=2                                     # the background is projected at this many times the canvas and reduced, so far ground does not shimmer
 ANCHOR_MAX=1.5                              # pixels: the built background must show a ground anchor and a wall anchor this near to where the frame's camera sees them
 SLIDE_MAX=1.5                               # pixels: one flat crop is refused when it would let the ground slide this far under the actors over the shot
+HAIR_SEEN=0.5                               # pixels: a hair guide that moved less than this is not a change anyone can see or draw
 HAIR_ONLY='only the hair guide differs'       # a layer drawn over an earlier pack whose actor's body and camera are the same and whose hair guide has moved: for a person, with the distance
 ALIVE_HOLD=24                               # frames: a conscious actor in the picture is not one held drawing for longer than this (plan STATES; gates/world_actors.py)
 PROP_NEAR=10                                # pixels, added to a loose thing's own size on screen: paint this near to where the camera sees it counts as that thing
@@ -322,6 +323,7 @@ def lineage(sid,a,b,D,given,role,gdir,B,packs,needs=None):
     cur=sha(Path(gdir)/'guides.json'); packs=dict(packs or {}); packs.setdefault(cur,str(gdir)); bad=[]; kept=[]; said=0; old={}; soft=[]
     for name in sorted(given):
         who,kind=role(name); actors=name.split('+') if kind=='group' else [who] if who else []
+        if kind is None: continue                          # not a layer of this shot at all: ASM-02 says so
         if kind=='over': actors=actors+sorted(w for w in (needs or {}).get(name,()) if w and w not in actors)
         f=D/name/'drawn-over.json'; gsha=None
         if f.is_file():
@@ -349,7 +351,7 @@ def lineage(sid,a,b,D,given,role,gdir,B,packs,needs=None):
                     for u,v_ in zip(h0,h1):
                         d=float(np.linalg.norm(np.array(CAM.project(np.array(f['eye'],float),np.array(f['look'],float),f['fov'],f.get('roll',0) or 0,np.array(u,float),GD.W,GD.H)[0])-np.array(CAM.project(np.array(f['eye'],float),np.array(f['look'],float),f['fov'],f.get('roll',0) or 0,np.array(v_,float),GD.W,GD.H)[0])))
                         if d>far[0]: far=(d,n)
-                soft.append(f"{name}: {w}'s body and the camera are the same on every frame; {HAIR_ONLY}, by up to {far[0]:.1f} px (film frame {far[1]}), because what {w} did before this shot has changed")
+                if far[0]>=HAIR_SEEN: soft.append(f"{name}: {w}'s body and the camera are the same on every frame; {HAIR_ONLY}, by up to {far[0]:.1f} px (film frame {far[1]}), because what {w} did before this shot has changed")
         if ch: bad.append(f"{name}: STALE. {', '.join(ch)} in this shot has changed since the guide pack {gsha[:12]} it was drawn over; it must be drawn again over the present guide")
         else: kept.append(f'{name} (pack {gsha[:12]})')
     if bad: return [rec('ASM-08','FAIL',sid,[a,b],E8,'; '.join(bad)+(f". Not stale, and not to be drawn again for this: {', '.join(kept)}" if kept else '')+(f". For a person: {'; '.join(soft)}" if soft else ''))]
