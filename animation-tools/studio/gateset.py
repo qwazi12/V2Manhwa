@@ -38,7 +38,7 @@ def g_world(c):
 ROUTES={
  'bake':{'source':(g_source,['grey3d/bake.py']),
          'joints':(lambda c:CK.tool('JNT',['joint_check.py',c.file],R/'grey3d'),['grey3d/joint_check.py']),
-         'movement':(lambda c:movement.check(c.bake(),c.plan().SHOTS,rig=getattr(c.plan(),'RIG',None)),['gates/movement.py']),
+         'movement':(lambda c:movement.check(c.bake(),c.plan().SHOTS,rig=getattr(c.plan(),'RIG',None)),['gates/movement.py','gates/rigcontract.py']),
          'camera':(g_camera,['grey3d/camera_gate.py','grey3d/cam.py']),
          'blocking':(g_blocking,['gates/blocking.py']),
          'contact':(lambda c:interaction_check.events(c.bake()['frames'],c.plan().SHOTS),['gates/interaction_check.py']),

@@ -7,7 +7,7 @@ Field | Meaning
 `name` | short plain name; also the default output folder `out/NAME/`
 `about` | one line for the report
 `source.origin`, `source.note` | where the material came from. A project file cannot grant release permission: only the owner's signature can
-`plan` | path of the shot plan (a Python file with `SHOTS`, optional `ANCHORS`, optional `RIG`), for projects with baked movement
+`plan` | path of the shot plan (a Python file with `SHOTS`, optional `ANCHORS`, optional `RIG`: the rig contract, format in `gates/rigcontract.py`), for projects with baked movement
 `stages` | list, in order
 
 A stage is one of:
@@ -22,7 +22,7 @@ Projects today: `ch34-sample.json` (the 708-frame regression scene), `storm-stre
 Kind | Gates and rule versions
 ---|---
 plan | coverage cov-2, frames tl-2
-bake | source src-1, joints jnt-1, movement mov-4, camera cam-3, blocking blk-2, contact int-1, timeline tl-2, continuity cut-2
+bake | source src-1, joints jnt-1, movement mov-5, camera cam-3, blocking blk-2, contact int-1, timeline tl-2, continuity cut-2
 sheet | sheet sheet-1
 world | world world-1
 preview | review review-1 (a person, role reviewer)

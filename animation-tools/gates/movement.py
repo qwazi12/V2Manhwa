@@ -9,15 +9,18 @@ MOV-03 the rig REPORTS it reached what it was asked to reach: legs always, settl
 MOV-04 the head turns no more than 80 degrees from the chest, MEASURED from the baked joints         FAIL
        (head facing against chest facing, around the spine). The rig's own neck figure is not used.
 MOV-08 no limb changes length: every upper arm, forearm, thigh and shin, measured from the baked      FAIL
-       joints, stays within 3% of that figure's usual length
+       joints, stays within 3% of that figure's usual length. For a character with a usable rig contract
+       the contract judges instead (MOV-09), because only it can allow a declared stretch.
 MOV-05 two heads, or two bodies, are never in the same place                                        FAIL
-MOV-09 the limbs are compared with the character's declared rest lengths (a versioned rig contract      NEEDS REVIEW until one is given
-       linked to an approved model sheet). MOV-08 alone cannot show a limb that is wrong all the time.
+MOV-09 every limb measures the rest length declared for that character in a versioned rig contract     FAIL; NEEDS REVIEW with no usable contract
+       taken from a model sheet (gates/rigcontract.py), except where the contract declares a stretch.
+       MOV-08 alone cannot show a limb that is wrong all the time. Proportions are never invented here.
 MOV-06 who is in the picture in each shot (reported, never a fault here; the camera gate judges framing)
 Planted feet are judged by the blocking gate (BLK-05) and held contacts by the contact gate (INT), not here.
 check(bake, shots) -> records {rule, verdict, shot, frames, expected, observed}"""
 import sys,json,math,numpy as np; from pathlib import Path
-RULES='mov-4'; LIM=dict(hip=9.5,head=11.0); OTHER=17.0; PARTS=('hip','neck','head','Lknee','Rknee','Lankle','Rankle','Lhand','Rhand'); FAST=('hip','head','Lhand','Rhand','Lankle','Rankle'); ANK=.04
+sys.path.insert(0,str(Path(__file__).resolve().parent)); import rigcontract
+RULES='mov-5'; LIM=dict(hip=9.5,head=11.0); OTHER=17.0; PARTS=('hip','neck','head','Lknee','Rknee','Lankle','Rankle','Lhand','Rhand'); FAST=('hip','head','Lhand','Rhand','Lankle','Rankle'); ANK=.04
 A=lambda v:np.array(v,float)
 SEG=dict(upper=('sh','elbow'),fore=('elbow','hand'),thigh=('hip','knee'),shin=('knee','ankle')); FACING=('nose','chestf','spine')
 fin=lambda v:isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v); vec=lambda v:isinstance(v,list) and len(v)==3 and all(fin(x) for x in v)
@@ -42,7 +45,7 @@ def check(B,shots,rig=None):
     for s in shots:
         for e in s.get('forces',[]):
             for w in e['on']: force.setdefault(w,[]).append((c(e['t'][0]),c(e['t'][1])+1))
-    thrown={}; seen={}
+    thrown={}; seen={}; CON=rigcontract.usable(rig); CLEN={}; WHO=set()
     for n,f in enumerate(F):
         J=f['J']; D=f.get('diag',{})
         if n in broken: continue                                # already failed under MOV-00; nothing in it can be measured
@@ -59,6 +62,10 @@ def check(B,shots,rig=None):
                 if g>80: add('MOV-04',w,'neck',n,g)
             for s_ in 'LR':
                 for nm,(p_,q_) in SEG.items(): LEN.setdefault((w,s_+nm),[]).append((n,float(np.linalg.norm(A(j[s_+p_])-A(j[s_+q_])))))
+            if w in CON:
+                for b_n,(p_,q_) in rigcontract.bones(rig,w).items():
+                    if p_ in j and q_ in j and vec(j[p_]) and vec(j[q_]): CLEN.setdefault((w,b_n),[]).append((n,float(np.linalg.norm(A(j[p_])-A(j[q_])))))
+            WHO.add(w)
             air=min(j['Lankle'][1],j['Rankle'][1])>ANK*h+.03 if 'Lankle' in j else False
             thrown[w]=any(a<=n<b for a,b in force.get(w,[])) or (thrown.get(w,False) and (air or any(a<=n-1<b for a,b in force.get(w,[]))))
             if n and w in F[n-1]['J'] and sid(n)==sid(n-1):
@@ -76,6 +83,7 @@ def check(B,shots,rig=None):
                 q=float(np.linalg.norm((A(J[I[a]]['hip'])+A(J[I[a]]['neck'])-A(J[I[b]]['hip'])-A(J[I[b]]['neck']))/2))
                 if q<.27: add('MOV-05',f'{I[a]} and {I[b]}','bodies in the same place',n,q)
     for (w,seg),v in LEN.items():
+        if w in CON: continue                                   # the contract judges this character's limbs (MOV-09)
         med=float(np.median([d for _,d in v]))
         for n,d in v:
             if med>1e-6 and abs(d/med-1)>.03: add('MOV-08',w,f'{seg} changes length',n,d/med)
@@ -84,7 +92,7 @@ def check(B,shots,rig=None):
         worst=max(v,key=lambda q:abs(q[1]-1)) if rule=='MOV-08' else (min if rule in('MOV-01','MOV-05') else max)(v,key=lambda q:q[1]); R.append(rec(rule,'FAIL',shot,[v[0][0],v[-1][0]],want[rule],f'{who}: {what} in {len(v)} frame(s), worst {worst[1]:.2f} {unit[rule]} at frame {worst[0]}'))
     for r_ in('MOV-01','MOV-02','MOV-03','MOV-04','MOV-05','MOV-08'):
         if not any(x['rule']==r_ for x in R): R.append(rec(r_,'PASS','all',[0,len(F)-1],want[r_],f'no fault in {len(F)} frames'))
-    R.append(rec('MOV-09','NEEDS REVIEW','all',[0,len(F)-1],'limb lengths compared with rest lengths declared in a versioned rig contract linked to an approved model sheet','no rig contract was given: limbs were compared only with each figure\'s own usual length, which cannot show a limb that is wrong all the time' if rig is None else 'a rig contract was given, but the comparison against it is not built yet'))
+    R+=rigcontract.compare(CLEN,rig,WHO,sid,rec,len(F))
     for i,v in seen.items(): R.append(rec('MOV-06','PASS',i,list(G.get(i,(0,0))),'reported','in the picture: '+(', '.join(f'{w} {sum(x)}/{len(x)}' for w,x in v.items() if any(x)) or 'nobody')))
     return R
 if __name__=='__main__':

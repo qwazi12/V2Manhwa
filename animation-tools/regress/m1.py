@@ -270,6 +270,34 @@ v_=Manifest(d/'manifest.json').verdict('w','world')
 report('GATE-01','a checker that stops the process instead of returning a verdict is a FAIL on record, not a silent exit',o_.get('world')=='FAIL' and v_ and v_['verdict']=='FAIL' and 'SystemExit' in v_['evidence'][0]['observed'],f"gate result: {o_.get('world')}; on record: {v_['verdict'] if v_ else None}: {v_['evidence'][0]['observed'][:70] if v_ else ''}")
 full=MV.check(BAKE,SHOTS); onrec=Manifest(T/'ch34b/manifest.json').verdict('bake','movement',MV.RULES)['evidence']
 report('GATE-02','all of a gate\'s evidence is kept on record, the passing lines too',len(onrec)==len(full) and any(e['verdict']=='PASS' for e in onrec) and len(onrec)>3,f"the movement gate returned {len(full)} lines; {len(onrec)} are on record, {sum(e['verdict']=='PASS' for e in onrec)} of them passes")
+# ---- the rig contract (MOV-09): one fixture character, the sample's hero through one clean shot, measured against a made-up fixture contract
+import rigcontract as RC
+SS=next(q for q in SHOTS if q['id']=='S'); FXB=dict(BAKE,frames=[dict(f_,J={'hero':copy.deepcopy(f_['J']['hero'])},diag={'hero':copy.deepcopy(f_['diag']['hero'])}) for f_ in (BAKE['frames'][n] for n in span('S'))],h={'hero':BAKE['h']['hero']})
+blen=lambda j,b:float(np.linalg.norm(np.array(j[RC.HUMANOID[b][0]])-np.array(j[RC.HUMANOID[b][1]])))
+REST={b:round(float(np.median([blen(f_['J']['hero'],b) for f_ in FXB['frames']])),4) for b in RC.HUMANOID}
+def contract(**k): return dict(characters={'hero':dict(dict(format=RC.FORMAT,version=1,model_sheet='fixture-sheet-1',unit='m',scale=1.0,rest=dict(REST),tol=.03),**k)})
+def resize(b,bone,k,frames=None):                              # make one bone k times as long, moving everything below it along, so no other bone changes
+    p_,q_=RC.HUMANOID[bone]; below={'elbow':['hand'],'knee':['ankle']}.get(q_[1:],[])
+    for n,f_ in enumerate(b['frames']):
+        if frames and not frames[0]<=n<=frames[1]: continue
+        j=f_['J']['hero']; a_,c_=np.array(j[p_]),np.array(j[q_]); d_=(c_-a_)*(k-1); j[q_]=list(map(float,c_+d_))
+        for x in below: j[q_[0]+x]=list(map(float,np.array(j[q_[0]+x])+d_))
+def rig9(b,rig): R_=MV.check(b,[SS],rig=rig); return {r['verdict'] for r in R_ if r['rule']=='MOV-09'},{r['verdict'] for r in R_ if r['rule']=='MOV-08'},[r['observed'] for r in R_ if r['rule']=='MOV-09']
+v9,v8,o9=rig9(FXB,contract()); report('RIG-P1','control: the fixture character measured against its own fixture contract passes',v9=={'PASS'},f"MOV-09: {sorted(v9)}; {o9[0][:110]}")
+b=copy.deepcopy(FXB); resize(b,'Lthigh',.85); n9,n8,_=rig9(b,None); v9,v8,o9=rig9(b,contract())
+report('RIG-N1','a thigh is 15% short in EVERY frame: its own average cannot see it, the contract can',n8=={'PASS'} and n9=={'NEEDS REVIEW'} and 'FAIL' in v9 and any('Lthigh' in o for o in o9),f"without a contract: limb-length check {sorted(n8)}, MOV-09 {sorted(n9)}; with the contract: MOV-09 {sorted(v9)}; {next((o for o in o9 if 'Lthigh' in o),'')[:120]}")
+b=copy.deepcopy(FXB); resize(b,'Rupper',.90); asym=contract(rest=dict(REST,Rupper=round(REST['Rupper']*.90,4))); v9,_,o9=rig9(b,asym); w9,_,p9=rig9(FXB,asym)
+report('RIG-P2','a character designed with one arm shorter: data that matches the declared left and right lengths passes; a symmetric body against that contract fails',v9=={'PASS'} and 'FAIL' in w9 and any('Rupper' in o for o in p9),f"asymmetric body, asymmetric contract: {sorted(v9)}; symmetric body, asymmetric contract: {sorted(w9)}; {next((o for o in p9 if 'Rupper' in o),'')[:100]}")
+st_=dict(bone='Lfore',frames=[3,6],min=1.0,max=1.25,reason='fixture: a declared reach-stretch'); b=copy.deepcopy(FXB); resize(b,'Lfore',1.20,(3,6)); v9,v8,o9=rig9(b,contract(stretch=[st_])); u9,_,_=rig9(b,contract()); b2=copy.deepcopy(FXB); resize(b2,'Lfore',1.20,(5,8)); x9,_,_=rig9(b2,contract(stretch=[st_])); b3=copy.deepcopy(FXB); resize(b3,'Lfore',1.45,(3,6)); y9,_,_=rig9(b3,contract(stretch=[st_]))
+report('RIG-P3','a declared style exception: a forearm stretched 1.2 times in the frames the contract names passes; undeclared, outside those frames, or beyond its bound, it fails',v9=={'PASS'} and 'declared stretch used' in o9[0] and 'FAIL' in u9 and 'FAIL' in x9 and 'FAIL' in y9,f"declared, inside frames and bound: {sorted(v9)}; same body, no stretch declared: {sorted(u9)}; stretched outside the declared frames: {sorted(x9)}; 1.45 times against a bound of 1.25: {sorted(y9)}")
+b=copy.deepcopy(FXB)
+for f_ in b['frames']: j=f_['J']['hero']; e_,h_=np.array(j['Lelbow']),np.array(j['Lhand']); j['Lhand']=list(map(float,e_+np.array([0,0,1.])*np.linalg.norm(h_-e_)))
+v9,_,o9=rig9(b,contract()); reach=lambda B_:float(np.linalg.norm(np.array(B_['frames'][0]['J']['hero']['Lsh'])-np.array(B_['frames'][0]['J']['hero']['Lhand'])))
+report('RIG-P4','a bent limb keeps its length: the forearm swung to a different angle at the elbow passes (shoulder-to-hand distance changes, bone lengths do not)',v9=={'PASS'} and abs(reach(b)-reach(FXB))>.02,f"MOV-09: {sorted(v9)}; shoulder to hand was {reach(FXB):.2f} m, is {reach(b):.2f} m")
+c_=contract(); c_['characters']['hero']['model_sheet']=''; a9,_,ao=rig9(FXB,c_); b9,_,bo=rig9(FXB,dict(characters={})); c2=contract(); del c2['characters']['hero']['rest']['Lshin']; c9,_,co=rig9(FXB,c2); c3=contract(tol=.5); d9,_,_=rig9(FXB,c3)
+report('RIG-R1','proportions are never invented: a contract that names no model sheet, a character with no contract, a missing rest length, or a tolerance loosened to 50% is NEEDS REVIEW, not PASS',a9=={'NEEDS REVIEW'} and b9=={'NEEDS REVIEW'} and c9=={'NEEDS REVIEW'} and d9=={'NEEDS REVIEW'},f"no model sheet: {sorted(a9)}; no contract for the character: {sorted(b9)}; rest length missing: {sorted(c9)}; tolerance 0.5: {sorted(d9)}")
+b=copy.deepcopy(FXB); resize(b,'Lthigh',.85,(5,8)); v9,v8,o9=rig9(b,contract()); half=copy.deepcopy(contract()); half['characters']['hero']['scale']=.5; h9,_,_=rig9(FXB,half)
+report('RIG-N2','with a contract in force a limb that changes length for four frames is still caught, and a body twice the size its contract declares fails',('FAIL' in v9) and ('FAIL' in h9),f"thigh 15% short for four frames: MOV-09 {sorted(v9)}; full-size body against a half-scale contract: {sorted(h9)}")
 r9_=[r for r in full if r['rule']=='MOV-09']; report('MOV-R2','with no rig contract declaring rest lengths, the movement gate says so as a finding instead of passing on its own median',len(r9_)==1 and r9_[0]['verdict']=='NEEDS REVIEW',f"{[(r['rule'],r['verdict']) for r in r9_]}")
 L=[json.loads(x) for x in (T/'ch34/logs/run.jsonl').read_text().splitlines()]; report('RUN-13','every run writes a structured log: time, level, service and run id on every line',all({'timestamp','level','service','runId','message'}<=set(x) for x in L) and len({x['runId'] for x in L})>=2,f"{len(L)} lines, {len({x['runId'] for x in L})} runs")
 shutil.rmtree(T,ignore_errors=True); bad=[o for o in OUT if o['state']=='FAIL']

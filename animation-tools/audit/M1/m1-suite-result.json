@@ -1,6 +1,6 @@
 {
- "total": 75,
- "passed": 75,
+ "total": 82,
+ "passed": 82,
  "tests": [
   {
    "id": "MOV-N1",
@@ -294,7 +294,7 @@
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.0 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.1 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
@@ -414,7 +414,7 @@
    "id": "GEN-01",
    "name": "no general tool names the sample chapter or carries a plan of its own: each must be told which plan and which data",
    "state": "ok",
-   "detail": "19 general tools searched, chapter names found: none; run with no plan, each refuses with its usage line: True"
+   "detail": "20 general tools searched, chapter names found: none; run with no plan, each refuses with its usage line: True"
   },
   {
    "id": "RUN-21",
@@ -439,6 +439,48 @@
    "name": "all of a gate's evidence is kept on record, the passing lines too",
    "state": "ok",
    "detail": "the movement gate returned 102 lines; 102 are on record, 28 of them passes"
+  },
+  {
+   "id": "RIG-P1",
+   "name": "control: the fixture character measured against its own fixture contract passes",
+   "state": "ok",
+   "detail": "MOV-09: ['PASS']; hero: every limb within 3% of its declared rest length in 344 measurements (contract version 1, model sheet fi"
+  },
+  {
+   "id": "RIG-N1",
+   "name": "a thigh is 15% short in EVERY frame: its own average cannot see it, the contract can",
+   "state": "ok",
+   "detail": "without a contract: limb-length check ['PASS'], MOV-09 ['NEEDS REVIEW']; with the contract: MOV-09 ['FAIL']; hero: Lthigh is not its declared length in 43 frame(s), worst 0.85 times its rest length at frame 18 (contract version 1"
+  },
+  {
+   "id": "RIG-P2",
+   "name": "a character designed with one arm shorter: data that matches the declared left and right lengths passes; a symmetric body against that contract fails",
+   "state": "ok",
+   "detail": "asymmetric body, asymmetric contract: ['PASS']; symmetric body, asymmetric contract: ['FAIL']; hero: Rupper is not its declared length in 43 frame(s), worst 1.11 times its rest length at frame 11"
+  },
+  {
+   "id": "RIG-P3",
+   "name": "a declared style exception: a forearm stretched 1.2 times in the frames the contract names passes; undeclared, outside those frames, or beyond its bound, it fails",
+   "state": "ok",
+   "detail": "declared, inside frames and bound: ['PASS']; same body, no stretch declared: ['FAIL']; stretched outside the declared frames: ['FAIL']; 1.45 times against a bound of 1.25: ['FAIL']"
+  },
+  {
+   "id": "RIG-P4",
+   "name": "a bent limb keeps its length: the forearm swung to a different angle at the elbow passes (shoulder-to-hand distance changes, bone lengths do not)",
+   "state": "ok",
+   "detail": "MOV-09: ['PASS']; shoulder to hand was 0.44 m, is 0.49 m"
+  },
+  {
+   "id": "RIG-R1",
+   "name": "proportions are never invented: a contract that names no model sheet, a character with no contract, a missing rest length, or a tolerance loosened to 50% is NEEDS REVIEW, not PASS",
+   "state": "ok",
+   "detail": "no model sheet: ['NEEDS REVIEW']; no contract for the character: ['NEEDS REVIEW']; rest length missing: ['NEEDS REVIEW']; tolerance 0.5: ['NEEDS REVIEW']"
+  },
+  {
+   "id": "RIG-N2",
+   "name": "with a contract in force a limb that changes length for four frames is still caught, and a body twice the size its contract declares fails",
+   "state": "ok",
+   "detail": "thigh 15% short for four frames: MOV-09 ['FAIL']; full-size body against a half-scale contract: ['FAIL']"
   },
   {
    "id": "MOV-R2",

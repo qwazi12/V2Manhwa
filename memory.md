@@ -13,6 +13,13 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 — Rig contract check (movement gate mov-5, MOV-09), to Dot's direction
+- `animation-tools/gates/rigcontract.py`: a versioned contract per character (format `rig-contract-1`): model sheet id (required), unit, scale, skeleton (bone to two joints), separate left and right rest lengths, tolerance (at most 0.10), and declared stretch entries (bone, frames, bounds, reason). A plan gives it as `RIG`.
+- MOV-09 measures every bone in every frame from the baked joints against the contract. FAIL when a limb is not its declared length outside a declared stretch. NEEDS REVIEW, never PASS, with no contract, no contract for a character, an unreadable contract, a missing rest length, no model sheet, or a tolerance above 0.10. For a character with a usable contract the contract judges limb length instead of MOV-08 (only it can allow a declared stretch).
+- Fixtures (regress/m1.py): RIG-P1 control; RIG-N1 limb short in every frame (its own average cannot see it); RIG-P2 declared left/right asymmetry, both directions; RIG-P3 declared style exception inside, outside and beyond its bound; RIG-P4 bent limb keeps its length; RIG-R1 proportions never invented; RIG-N2 change of length and wrong scale still caught.
+- Not done: no real character has a contract (no approved model sheets exist; numbers are not invented), so the sample's MOV-09 is still NEEDS REVIEW. This check does not decide whether the model sheet is approved; wiring the contract as a registered file with the owner's signed design approval is proposed to Dot, not built. The limb shrinkage in shots D to O is not diagnosed (M2).
+- Tests actually run: `regress/m1.py` 82 of 82; `regress/m0.py` 97 of 97 public, 5 of 5 private; `regress/run.py` nine of nine caught. Sample unchanged: RELEASE BLOCKED.
+
 ### 2026-12-26 — M1 step 5 and Dot's runner review: staging, lineage, one release path, chapter names out of general tools
 - Runner (`animation-tools/studio/run.py`) rewritten around a stage transaction, to Dot's static review of f3c5728:
   - every attempt writes into its own staging folder; outputs count only if that attempt wrote all of them (exit 0 with no output is a failure; an old file is never taken for new); nothing is published on failure and earlier outputs stay as they were;
