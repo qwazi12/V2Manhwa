@@ -82,9 +82,9 @@
   },
   {
    "id": "MOV-R1",
-   "name": "measured from the joints, the real sample has limbs that change length; the rig never reported it",
+   "name": "measured from the joints, the sample has no limb that changes length any more (before the M2 limb repair it had, in shots D to O, and the rig never reported it: regress/m2.py LIMB-04 keeps that old fault as its negative control, MOV-N9 plants one here)",
    "state": "ok",
-   "detail": "limbs change length in shots ['D', 'E', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'O']; the rig's own reach report (MOV-03) fails in: none"
+   "detail": "limbs change length in shots none; the rig's own reach report (MOV-03) fails in: none"
   },
   {
    "id": "MOV-N7",
@@ -288,7 +288,7 @@
    "id": "RUN-04",
    "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
    "state": "ok",
-   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1220 findings identical: True"
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1148 findings identical: True"
   },
   {
    "id": "RUN-05",
@@ -300,7 +300,7 @@
    "id": "RUN-06",
    "name": "a stage that is not a diagnostic and needs the failing movement data does not run",
    "state": "ok",
-   "detail": "exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [blocking]', 'FAIL bake [movement]']"
+   "detail": "exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [blocking]', 'NEEDS REVIEW bake [camera]']"
   },
   {
    "id": "RUN-07",
@@ -438,7 +438,7 @@
    "id": "GATE-02",
    "name": "all of a gate's evidence is kept on record, the passing lines too",
    "state": "ok",
-   "detail": "the movement gate returned 102 lines; 102 are on record, 28 of them passes"
+   "detail": "the movement gate returned 30 lines; 30 are on record, 29 of them passes"
   },
   {
    "id": "TXP-01",

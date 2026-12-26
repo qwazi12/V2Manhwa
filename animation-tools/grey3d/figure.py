@@ -12,10 +12,23 @@ def lerp(K,t,smooth=False):
     for a,b in zip(K,K[1:]):
         if t<=b[0]: u=(t-a[0])/(b[0]-a[0]); u=ease(u) if smooth else u; return V(*a[1:])+(V(*b[1:])-V(*a[1:]))*u
     return V(*K[-1][1:])
-def ik(a,b,l1,l2,hint):
-    """Middle joint between a and b, bent toward hint. Also returns the reachable end and how far the target was out of reach."""
-    d=b-a; n=np.linalg.norm(d); over=max(0,n-(l1+l2)*.999); n2=min(max(n,abs(l1-l2)+1e-4),(l1+l2)*.999); e=d/max(n,1e-9); end=a+e*n2 if over else b
-    c=(l1*l1+n2*n2-l2*l2)/(2*n2); h=math.sqrt(max(0,l1*l1-c*c)); q=hint-e*(hint@e); q=q/max(np.linalg.norm(q),1e-9); return a+e*c+q*h,end,over
+def ik(a,b,l1,l2,hint,floor=None):
+    """Middle joint between a and b, bent toward hint. BOTH BONES KEEP THEIR LENGTH, always: when the target is too far or too near, the end
+    moves to where the limb can reach, and no joint is moved after the solve.
+    floor: the middle joint is kept at or above this height INSIDE the solve, by turning the bend about the line a-b by the least angle that
+    clears it. If no direction clears it, the joint is put at its highest and `short` says by how much it is still under: the caller must then
+    raise the root and solve again (Figure.at does).
+    Returns the middle joint, the reachable end, how far the target was out of reach, the turn in degrees, and short."""
+    d=b-a; n=np.linalg.norm(d); hi=(l1+l2)*.999; n2=min(max(n,abs(l1-l2)+1e-4),hi); over=max(0,n-hi); e=d/max(n,1e-9); end=b if n2==n else a+e*n2
+    c=(l1*l1+n2*n2-l2*l2)/(2*n2); h=math.sqrt(max(0,l1*l1-c*c)); q=hint-e*(hint@e); q=q/max(np.linalg.norm(q),1e-9); C=a+e*c; turn=0.; short=0.
+    if floor is not None and h>1e-9:
+        k=(floor-C[1])/h
+        if k>q[1]:                                                  # the plain bend would put the joint under the floor
+            v=np.cross(e,q); R=math.hypot(q[1],v[1]); ph=math.atan2(v[1],q[1])
+            if k>=R: th=ph; short=(k-R)*h                           # no direction clears it
+            else: w=math.acos(max(-1.,min(1.,k/R))); th=ph-w if ph>0 else ph+w      # the edge of the clear arc nearest the plain bend
+            q=q*math.cos(th)+v*math.sin(th); turn=math.degrees(th)
+    return C+q*h,end,over,turn,short
 P={ # hu pelvis height, hf pelvis ahead of feet, lean chest forward, tw chest turned from pelvis, hd head turned from chest, hp nose down. Hands: 3 numbers from the shoulder, 4 = from the ground under the root.
  'stand':dict(hu=.52,hf=0,lean=2,LH=(.03,-.31,-.04),RH=(.03,-.31,.04),LF=(.02,0,-.06),RF=(-.03,0,.07)),
  'guard':dict(hu=.50,hf=0,lean=6,tw=-12,LH=(.16,-.18,-.02),RH=(.1,-.24,.06),LF=(.13,0,-.08),RF=(-.12,0,.1)),
@@ -93,13 +106,17 @@ class Figure:
         def one(k): return s.step(next(g for g in s.gait if g['name']==k[1]),t) if k[1] not in P else s.raw(dict(P[k[1]],**(k[2] if len(k)>2 else {})),t)
         A=one(a); take=(b[3] if len(b)>3 else .3); u=ease((t-(b[0]-take))/take) if b is not a else 0      # each move into the next pose takes 'take' seconds
         if u>0: B=one(b); A={k:A[k]+(B[k]-A[k])*u for k in A}
-        h=s.h; y=s.face(t); f,r=fr(y); lv=t*1.6+s.style.get('seed',0); hip=A['hip']+V(0,.004*h*math.sin(lv*2.1),0); L=math.radians(A['lean']+1.2*math.sin(lv*1.7)); cf,cr=fr(y+A['tw']); up=cf*math.sin(L)+UP*math.cos(L); neck=hip+up*TORSO*h
+        h=s.h; y=s.face(t); f,r=fr(y); lv=t*1.6+s.style.get('seed',0); L=math.radians(A['lean']+1.2*math.sin(lv*1.7)); cf,cr=fr(y+A['tw']); up=cf*math.sin(L)+UP*math.cos(L)
         for (t0,t1,k,who,joint) in s.hands:                                             # a hand that must stay on someone
             if t0<=t<=t1 and others: w=ease((t-t0)/.25)*ease((t1-t)/.2) if t1<90 else ease((t-t0)/.25); J=others[who]; A[k]=A[k]+(joint(J)-A[k])*w
-        hp=math.radians(A['hp']+A['lean']*.35); hf,hr=fr(y+A['tw']+A['hd']); hdir=hf*math.sin(hp)*.5+UP*math.cos(hp)*.9+up*.3; hdir/=np.linalg.norm(hdir); head=neck+hdir*.095*h; nose=hf*math.cos(hp)-UP*math.sin(hp)
-        J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.)
-        for n,sg in(('L',-1),('R',1)):
-            a0=hip+r*sg*.05*h; tgt=A[n+'F'].copy(); tgt[1]=max(tgt[1],ANK*h) ; kn,an,ov=ik(a0,tgt,THIGH*h,SHIN*h,f+r*sg*.18+UP*.15); kn[1]=max(kn[1],.035*h)
-            sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); el,ha,oa=ik(sh,ht,UPPER*h,FORE*h,-cf*.7-UP*.6+cr*sg*.5); el[1]=max(el[1],.02*h)
-            J.update({n+'hip':a0,n+'knee':kn,n+'ankle':an,n+'sh':sh,n+'elbow':el,n+'hand':ha}); J['over']=max(J['over'],ov/h); J['overarm']=max(J.get('overarm',0),oa/h); J['neckyaw']=A['hd']
+        hp=math.radians(A['hp']+A['lean']*.35); hf,hr=fr(y+A['tw']+A['hd']); hdir=hf*math.sin(hp)*.5+UP*math.cos(hp)*.9+up*.3; hdir/=np.linalg.norm(hdir); nose=hf*math.cos(hp)-UP*math.sin(hp); lift=0.
+        for _ in range(8):      # knees and elbows stay above the ground inside the solve. Only if no bend direction clears it does the whole body rise (lift) and every limb is solved again. No joint is moved afterwards.
+            hip=A['hip']+V(0,.004*h*math.sin(lv*2.1)+lift,0); neck=hip+up*TORSO*h; head=neck+hdir*.095*h; need=0.
+            J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.,turn=0.,lift=lift/h)
+            for n,sg in(('L',-1),('R',1)):
+                a0=hip+r*sg*.05*h; tgt=A[n+'F'].copy(); tgt[1]=max(tgt[1],ANK*h) ; kn,an,ov,tk,sk=ik(a0,tgt,THIGH*h,SHIN*h,f+r*sg*.18+UP*.15,floor=.035*h)
+                sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); el,ha,oa,te,se=ik(sh,ht,UPPER*h,FORE*h,-cf*.7-UP*.6+cr*sg*.5,floor=.02*h)
+                J.update({n+'hip':a0,n+'knee':kn,n+'ankle':an,n+'sh':sh,n+'elbow':el,n+'hand':ha}); J['over']=max(J['over'],ov/h); J['overarm']=max(J.get('overarm',0),oa/h); J['neckyaw']=A['hd']; J['turn']=max(J['turn'],abs(tk),abs(te)); need=max(need,sk,se)
+            if need<=1e-9: break
+            lift+=2*need+1e-4*h
         return J

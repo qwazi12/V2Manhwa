@@ -13,6 +13,14 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 04:32 ET — M1 accepted by Dot; M2 started: limb solve repaired
+- Dot (Drive, on the 04:06 note): independent run of regress/m1.py at 4f083b1 from a clean archive, 92 of 92; own injection and path-clash cases pass. "Engineering M1 is accepted and closed for this scope." Proceed with M2. Dot also relayed an owner target: first complete reusable build and full 21-second review sample within 48 hours (about 2026-12-28 03:54 ET); a target, not leave to skip a gate, spend or publish.
+- grey3d/figure.py: the two floor clamps after the limb solve are gone. ik() takes a floor: the bend turns about the hip-ankle (shoulder-hand) line by the least angle that clears it; if none does, Figure.at raises the whole body and solves every limb again. A target too near no longer leaves a bone the wrong length (the end moves). The rig report gains turn (degrees) and lift.
+- Sample, measured by the movement gate: limb-length findings 73 before, 0 after; nothing through the floor; fastest knee and elbow unchanged (15.0 and 13.2 m/s), so no bend flips. Bend turned in 1634 of 4834 figure-frames, median 15 degrees, largest 27; body never had to rise. Pelvis, spine, head, ankles and hands identical to a solve with no floor limit, every frame.
+- Sample gates now: movement NEEDS REVIEW (only MOV-09: no rig contract), blocking FAIL (D, L, M, U, V: sudden changes of speed and sliding feet), camera and continuity NEEDS REVIEW. Release BLOCKED.
+- New suite regress/m2.py: 10 of 10 (IK-01 to IK-05, LIMB-01 to LIMB-05), each repair test with the old way as its negative control. regress/m1.py 102 of 102 (MOV-R1 now states the repaired sample; the old fault lives in m2 LIMB-04 and MOV-N9). regress/m0.py 97 public, 5 private. regress/run.py nine caught.
+- Next: shots D, L, M, U, V (blocking), then N and O.
+
 ### 2026-12-26 04:20 ET — Rig contract: coverage gaps closed (Dot's review), model sheet approval wired
 - Dot reviewed gates/rigcontract.py at 4b1affc: compare() could PASS with one bone measured, a custom skeleton could leave limbs out, the unit was declared but not used. Dot also said: build the contract-approval wiring; fixture contracts allowed for grey diagnostics, never released.
 - gates/rigcontract.py rewritten (formats model-sheet-1, rig-contract-2, rig-set-2; rules rig-2, sheetdata-1). A contract names a trusted skeleton schema (SKELETONS; today humanoid, 8 bones) and cannot define its own. Units m/cm/mm declared by the contract and by the baked data and converted. Every bone must be measured in every frame the character is in, per shot: anything not measured is a FAIL. Stretch frames are whole numbers the data must have.

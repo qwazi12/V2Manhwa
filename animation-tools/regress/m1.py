@@ -67,7 +67,7 @@ def f(b,s): b['frames'][list(span('S'))[6]]['J']['hero']['Rhand'][1]=float('inf'
 mneg('MOV-N11','a joint at infinity cannot be passed',f,('MOV-00','all'))
 def f(b,s): b['frames'][list(span('S'))[6]]['diag']['hero'].pop('root')
 mneg('MOV-N12','a rig report with a field missing cannot be passed',f,('MOV-00','all'))
-short=sorted({k[1] for k in MB if k[0]=='MOV-08'}); report('MOV-R1','measured from the joints, the real sample has limbs that change length; the rig never reported it',bool(short) and not any(k[0]=='MOV-03' for k in MB),f"limbs change length in shots {short}; the rig's own reach report (MOV-03) fails in: {sorted(k[1] for k in MB if k[0]=='MOV-03') or 'none'}")
+short=sorted({k[1] for k in MB if k[0]=='MOV-08'}); report('MOV-R1','measured from the joints, the sample has no limb that changes length any more (before the M2 limb repair it had, in shots D to O, and the rig never reported it: regress/m2.py LIMB-04 keeps that old fault as its negative control, MOV-N9 plants one here)',not short and not any(k[0]=='MOV-03' for k in MB),f"limbs change length in shots {short or 'none'}; the rig's own reach report (MOV-03) fails in: {sorted(k[1] for k in MB if k[0]=='MOV-03') or 'none'}")
 def f(b,s):
     for n in span('S'): F_=b['frames'][n]; F_['J']['spiky']=copy.deepcopy(F_['J']['hero']); shift(F_,'spiky',(.05,0,0))      # standing inside the hero for the whole shot
 mneg('MOV-N7','two bodies in the same place',f,('MOV-05','S'))

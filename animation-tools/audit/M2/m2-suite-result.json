@@ -1,0 +1,66 @@
+{
+ "total": 10,
+ "passed": 10,
+ "tests": [
+  {
+   "id": "IK-01",
+   "name": "both bones keep their exact length in 4000 made-up solves with a floor, whatever the target; the old way (solve, then push the joint up) does not",
+   "state": "ok",
+   "detail": "largest error of a bone's length: 7.8e-16; the bend was turned in 465 of them; negative control, the old way: a bone the wrong length in 465"
+  },
+  {
+   "id": "IK-02",
+   "name": "the middle joint is never under its floor when some bend direction clears it, and a target in reach is reached exactly (so a planted foot or a held hand does not move)",
+   "state": "ok",
+   "detail": "deepest under the floor: 1.4e-16; furthest an in-reach end is from its target: 0.0e+00; solves where no direction clears (reported as short, never hidden): 1"
+  },
+  {
+   "id": "IK-03",
+   "name": "least turn: a bend that already clears the floor is left exactly as it was; one that does not is turned only until the joint is ON the floor, no further",
+   "state": "ok",
+   "detail": "bends already clear, left untouched: True; turned ones resting exactly on the floor: True (464 cases)"
+  },
+  {
+   "id": "IK-04",
+   "name": "a target too far or too near moves the END of the limb, never a bone: too far is reported as out of reach; too near (inside the difference of the two bones) used to leave the second bone the wrong length",
+   "state": "ok",
+   "detail": "too far: bones exact (error 1.1e-16), out of reach by 1.30; too near: bones exact (error 5.6e-17), end 0.080 from the target"
+  },
+  {
+   "id": "IK-05",
+   "name": "when no bend direction clears the floor (a made-up body lying with its pelvis in the ground and legs straight) the whole body rises and every limb is solved again: knees clear, bones exact, the rise is in the rig report",
+   "state": "ok",
+   "detail": "body raised 0.027 m; lowest knee 0.0595 m against a floor of 0.0595 m; largest error of a leg bone's length: 5.6e-17"
+  },
+  {
+   "id": "LIMB-01",
+   "name": "the sample scene, all 708 frames, every figure: every thigh, shin, upper arm and forearm is its exact length; the old way shortened them",
+   "state": "ok",
+   "detail": "largest error now: 1.5e-14 of the bone; negative control, the old way: 21% short at worst"
+  },
+  {
+   "id": "LIMB-02",
+   "name": "no knee or elbow is under its floor, and the scene without any floor limit does put knees under it (so the limit is doing the work, not luck)",
+   "state": "ok",
+   "detail": "lowest knee against its floor: -0.0000 m, lowest elbow: -0.0000 m; with no limit the lowest knee is -0.117 m"
+  },
+  {
+   "id": "LIMB-03",
+   "name": "the repair moves knees and elbows only: pelvis, spine, head, shoulders, hip joints, ankles and hands are where they are with no floor limit at all, in every frame (planted feet and held hands are untouched)",
+   "state": "ok",
+   "detail": "largest difference of any of those joints: 0.0e+00 m; frames in which the body had to rise: 0"
+  },
+  {
+   "id": "LIMB-04",
+   "name": "the movement gate on the same three versions of the scene: repaired, no limb changes length and nothing is through the floor; the old way fails on length; with no limit the lengths hold but joints go through the ground",
+   "state": "ok",
+   "detail": "repaired: {'MOV-01': 0, 'MOV-08': 0}; the old way: {'MOV-01': 0, 'MOV-08': 73}; no floor limit: {'MOV-01': 17, 'MOV-08': 0}"
+  },
+  {
+   "id": "LIMB-05",
+   "name": "reported, not judged: how far the bend had to turn to keep a knee or an elbow off the ground. A large turn means the pose itself asks for a joint under the ground",
+   "state": "ok",
+   "detail": "turned in 1634 figure-frames of 4834; median 15 degrees, largest 27; it is in the baked rig report as turn and lift"
+  }
+ ]
+}
