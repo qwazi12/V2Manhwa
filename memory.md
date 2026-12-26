@@ -16,6 +16,15 @@
 - Rights check and owner release permission before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 12:20 ET — The painted background is laid on the set and seen from each frame's camera (Dot's 11:13 note)
+- Before: one flat crop of the plate per frame. Measured on Dot's real V plate: a flat crop put the ground under the actors up to 94 px from where the camera sees it and let it slide 188 px over the shot. Dot was right to reject it.
+- Now (finish/backdrop.py, bkd-1; assembler asm-2): the plate is projected onto the set the movement file states (ground, each wall and building as a box, sky at no distance) and looked at from the frame's camera. Every pixel is plate paint.
+- ASM-06: a ground anchor and a wall anchor must be shown within 1.5 px of the camera's own projection, early and late. V: 0.6 and 0.3 px; W: 0.5 and 0.6 px. --flat-bg stays as a draft fallback and FAILS where the ground would slide 1.5 px or more.
+- ASM-07: share of a frame the plate has no paint for (hidden from the guide camera, or outside the plate). V and W: 0.00%.
+- The set (places, stones) is now part of a shot's frame hash; a pack made for another set is refused. The pack's own movement copy, checked against its stated sha256, is what proves a shot unchanged.
+- Tests: M5 suite 16 of 16 (new: marks painted on ground and wall land where the camera sees them, measured in the exported pictures; flat crop refused; a background built 3 px off is caught; missing paint measured; wrong set refused). M4 96, M3 91, M2 56, M1 102, M0 97 + 5 private, regression library exit 0.
+- Limit, stated in the README: a thing painted on the plate that the set does not hold (rubble, a cart) leans when the camera moves; it belongs on its own layer.
+- Real V from Dot's drawings re-assembled on the projected background: still FAIL for the duplicate files only (EXP-04); diagnostic copy carries the BLOCKED bar.
 ### 2026-12-26 11:47 ET — Dot's real V drawings through the pipeline; W pose corrected against panel 008_001; per-shot movement lineage
 - Dot delivered V art (hero, younghoon, topknot, ponytail, spiky, injury, over, painted background) and rejected the W pose against the source panel.
 - V from Dot's drawings assembles at 1280 x 720 (31 frames, real characters on the painted plate). Verdict FAIL, correctly: topknot was delivered as copies of one file under new names (EXP-04, 9 times). A failed shot is now NOT exported; --diagnostic exports it with a red BLOCKED bar as blocked-diagnostic.mp4 and the verdict stays FAIL (test ASM-N6).

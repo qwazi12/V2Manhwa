@@ -257,7 +257,7 @@ figure in their own picture. A pack is never written over. A guide is a diagnost
 
 ## Assembly (`assemble.py`, rules `asm-1`)
 
-    python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...] [--diagnostic]
+    python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...] [--diagnostic] [--flat-bg]
 
 Drawings follow the pack's contract: `SHOT/LAYER/LAYER-NNNN.png` (1280 x 720 RGBA, NNNN the film frame the drawing is first shown on),
 LAYER an actor, `ACTOR-injury`, `ACTOR-over` (a limb in front of another actor) or `fx`; and `SHOT/bg/bg.png`, one plate over the wide guide.
@@ -277,6 +277,28 @@ ASM-03 order | Two actors whose pictures overlap keep one order from the back th
 ASM-05 background | A painted plate was given | without one the grey set stands in: NEEDS REVIEW
 VID-01 video | The video has exactly the exported frames; each decoded frame differs from its exported frame by at most `MAX_VIDEO_ERR` on average and is nearer to it than to the frame before or after | anything else is FAIL
 
+### The painted background (backdrop.py, bkd-1)
+
+`SHOT/bg/bg.png` is one plate painted over the pack's `bg-guide.jpg`: the set from one fixed wide camera. A frame's camera stands somewhere else,
+so the plate is laid on the set the movement file states (the ground at height 0, each wall and building as a box, the sky at no distance) and
+looked at again from the frame's camera. Near ground slides more than the far wall, by what the camera move makes it. Every pixel is plate paint.
+
+| Rule | Expected | Otherwise |
+|---|---|---|
+| ASM-06 depth | A ground anchor under the actors and an anchor on the first wall or building the guide camera looks at are shown within 1.5 pixels of where the frame's own camera sees them (`cam.project`, the rule the joints use), early and late in the shot | FAIL. With `--flat-bg` (one crop for everything: a draft fallback) the shot FAILS when the ground would slide 1.5 pixels or more under the actors over the shot |
+| ASM-07 paint | The plate has paint for all but 0.5% of every frame | NEEDS REVIEW with the share hidden from the guide camera and the share outside the plate; the nearest paint is used there |
+
+Limits, stated: only what the movement file lists has depth. A thing painted on the plate that the set does not hold (rubble, a cart) is treated
+as paint on whatever is behind it and leans when the camera moves; it belongs on a layer of its own. The set is part of a shot's frame hash, so a
+pack made for one set is refused against another.
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `BG_SS` | 2 | the background is projected at twice the canvas and reduced |
+| `ANCHOR_MAX` | 1.5 px | how near the anchors must be shown |
+| `SLIDE_MAX` | 1.5 px | the slide at which a flat crop is refused |
+| `NO_PAINT_MAX` | 0.5% | share of a frame without paint before a person must look |
+
 Every rule of the sheet (EXP), the stack (LAY) and the export (EXPORT-01) runs too. A shot with any FAIL is not exported, and then no video is made.
 `--diagnostic` exports it all the same, so the fault can be looked at: every frame of the failed shot carries a red BLOCKED bar, the video is
 `film/blocked-diagnostic.mp4`, and the verdict stays FAIL. It is never a result.
@@ -290,7 +312,7 @@ Setting | Value | Meaning
 `ORDER_MIN` | 1.0 of 255 | neighbouring frames more alike than this are not judged for order
 `CRF` | 12 | H.264 quality of the review video
 
-`fixture_art.py GUIDES_DIR OUT_DIR` writes made-up drawings in code for the synthetic control. `regress/m5_assemble.py` (11 tests) runs the
+`fixture_art.py GUIDES_DIR OUT_DIR` writes made-up drawings in code for the synthetic control. `regress/m5_assemble.py` (16 tests) runs the
 whole chain on a made-up scene with a stand-in painter, so it needs ffmpeg and no Blender.
 
 ## What this does not do

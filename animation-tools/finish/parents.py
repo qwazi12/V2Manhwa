@@ -17,8 +17,8 @@ for d in ('gates','design'):
 FORMAT='parents-1'
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def frames_sha(B,a,b):
-    """the sha256 of one stretch of the baked movement alone: film frames a to b (both counted) as baked, with the heights and frame rate they are read with. Two movement files that differ only in other shots give the same value for this one."""
-    return hashlib.sha256(json.dumps(dict(fps=B.get('fps'),unit=B.get('unit'),h=B.get('h'),hair=B.get('hair'),frames=B['frames'][a:b+1]),sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    """the sha256 of one stretch of the baked movement alone: film frames a to b (both counted) as baked, with the heights, the frame rate and the set (places, stones) they are read with. Two movement files that differ only in other shots give the same value for this one."""
+    return hashlib.sha256(json.dumps(dict(fps=B.get('fps'),unit=B.get('unit'),h=B.get('h'),hair=B.get('hair'),places=B.get('places'),stones=B.get('stones'),frames=B['frames'][a:b+1]),sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def movement(plan_path,bake_path,version):
     import planfile,timeline
     if not isinstance(version,str) or not version.strip(): raise ValueError('the movement data needs a stated version')

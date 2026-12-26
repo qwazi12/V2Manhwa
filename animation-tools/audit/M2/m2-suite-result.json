@@ -3,7 +3,7 @@
  "passed": 56,
  "evidence": {
   "sources": {
-   "grey3d/scene34.py": "f886239c34726b593c0db38cfb3342d936b193dc48e3644d3e48c7b239c36397",
+   "grey3d/scene34.py": "36dbb84ff70569194b76df4685b4982014635214b372d3297d4fcacad08bde25",
    "grey3d/shots34.py": "fb732b1d86d90137ed7784e45c9cc4fbe600f98ab1d468f0b919945fccf56e79",
    "grey3d/figure.py": "03dd4557c0724289a9775782a7ab48efc1ea740a5148b14361d0ed61f800513e",
    "grey3d/bake.py": "57f081be86aeb8d2c750eb5ed4b646ab6886178ba27e83170cfb3e7028a36781",
@@ -14,7 +14,7 @@
    "gates/continuity.py": "26ed609bf0fdfa21f53b740d3fe99af7dc63224c608842ef622cc12536be5909",
    "gates/interaction_check.py": "74b4b603a511e299013615da96046921565295f87a029eb1509dd57061c8aeef"
   },
-  "sources_sha256": "2229416d0a63a0dbbea194dca5a9b53b9b90714d8b40a2fed1176f561b6572ad",
+  "sources_sha256": "35338b0825038e8905b6b39d812b5a6286dbb8cc4138fa52b4893e8f4f4a0977",
   "data_sha256": null,
   "data": "made in process from these sources"
  },
