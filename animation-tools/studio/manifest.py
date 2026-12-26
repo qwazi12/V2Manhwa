@@ -84,8 +84,12 @@ class Manifest:
             except BaseException: s._load(); raise
             finally: s._held=False
     def save(s):
-        """write this copy as it stands, under the lock. For repair by hand and for tests that tamper; tools use the methods below."""
-        with s._lock(): s._write()
+        """write this copy as it stands, under the lock. For repair by hand and for tests that tamper; tools use the methods below.
+        Compare-and-swap: refused if the file on disk has moved on since this copy was read, so a stale copy can never overwrite newer records."""
+        with s._lock():
+            disk=json.loads(s.path.read_text()).get('rev',0) if s.path.exists() else s.d.get('rev',0)
+            if disk!=s.d.get('rev',0): raise SystemExit(f'{s.path}: this copy was read at revision {s.d.get("rev",0)} and the file is now at revision {disk}. Nothing was written. Read it again and repeat the change.')
+            s._write()
     def file(s,i): return s.root/s.d['artifacts'][i]['path']
     def source(s,origin,authorised,by='',note=''):
         with s._tx(): s.d['source']=dict(origin=origin,authorised=bool(authorised),by=by,date=now(),note=note)

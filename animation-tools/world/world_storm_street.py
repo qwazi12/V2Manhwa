@@ -14,4 +14,4 @@ d=dict(laws=dict(world='Storm street',gravity=9.81,exceptions=[]),weather=dict(r
  shots=[dict(id='1 wide',t0=0,t1=3.0,eye=[-3,1.6,-8],look=[-2,1.4,3],eye2=[0,1.6,-8],look2=[1,1.4,3],fov=62,what='Running through the rain',axis=['runner','neighbour'],shows=[dict(id='neighbour',t=1.5,streams='right'),dict(id='shop sign',t=2.7,state={'fixed':'yes'})]),
   dict(id='2 sign falls',t0=3.0,t1=5.2,eye=[2.2,1.3,-3.2],look=[3.2,1.6,5],fov=60,what='The gust tears the sign down',axis=['runner','neighbour'],shows=[dict(id='shop sign',t=4.8,state={'condition':'bent'})]),
   dict(id='3 home',t0=5.2,t1=8.6,eye=[-1.5,1.7,-3.5],look=[2,1.1,5],fov=58,what='The sign still lies there',shows=[dict(id='shop sign',t=7,state={'condition':'bent','fixed':'no'})])])
-json.dump(d,open(Path(__file__).with_name('storm-street.json'),'w'),indent=1)
+import sys; json.dump(d,open(sys.argv[1] if len(sys.argv)>1 else Path(__file__).with_name('storm-street.json'),'w'),indent=1)

@@ -1,6 +1,10 @@
 """M1 REGRESSION SUITE: the production system itself. Grows with each M1 step; regress/m0.py stays the suite for the approval mechanism.
 python3 regress/m1.py [OUT.json]      exit 1 if any test fails. Needs only this repository: it bakes the grey movement data into a temporary folder.
 
+Step 1b: manifest writes under failure (a stale copy, a writer that dies, two writers and a file downstream).
+Step 3: the one runner. Both projects go through the same command; outputs are reproducible; a second run does no work; an interrupted run
+picks up where it stopped; a failed gate or a failed command blocks what depends on it; a diagnostic stage still runs but only as a DRAFT.
+
 Step 2: the movement and camera gates read the BAKED data, never the scene. Each negative test first shows the untouched baked data has no
 failure of that rule, then plants one fault in a copy of the baked data only. The scene code is not touched, so a gate that still read the
 scene would miss every one of them."""
@@ -69,6 +73,63 @@ for n in span(on['id']): b['frames'][n]['diag'].pop(on['on'],None)
 try: cfail(b); ok=False
 except SystemExit: ok=True
 report('CAM-N5','a travelling camera with no baked path point to travel with is refused, not guessed',ok,'refused' if ok else 'ran anyway')
+# ================= step 1b: manifest writes under failure
+from manifest import Manifest,guard,Blocked; import check as CK, signal, time
+def refuses(fn,exc=(ValueError,Blocked,SystemExit)):
+    try: fn(); return False
+    except exc: return True
+EV=[dict(rule='T',verdict='PASS',observed='fixture')]; POL=dict(raw=['panel'],gates={'film':{'look':'t-1'}})
+def mini():
+    d=Path(tempfile.mkdtemp(dir=T)); m=Manifest(d/'manifest.json'); (d/'p').write_text('A'); m.register('p','panel','p'); (d/'f').write_text('film'); m.register('film','film','f',parents=['p']); m.record('film','look','PASS',EV,rule_version='t-1'); return d,m
+d,m=mini(); old=Manifest(d/'manifest.json'); (d/'q').write_text('q'); m.register('q','panel','q'); old.d['artifacts'].pop('film'); r_=refuses(old.save); n=Manifest(d/'manifest.json')
+report('TX-01','a stale whole copy cannot overwrite newer records (compare-and-swap on the revision)',r_ and 'film' in n.d['artifacts'] and 'q' in n.d['artifacts'],f"refused: {r_}; newer records still on file: {'q' in n.d['artifacts'] and 'film' in n.d['artifacts']}")
+d,m=mini(); rev=Manifest(d/'manifest.json').d['rev']
+DIE='import sys,os,fcntl,signal; p=sys.argv[1]; f=open(p+"/manifest.json.lock","w"); fcntl.flock(f,fcntl.LOCK_EX); open(p+f"/manifest.json.{os.getpid()}.tmp","w").write("{ half a rec"); os.kill(os.getpid(),signal.SIGKILL)'
+subprocess.run([sys.executable,'-c',DIE,str(d)]); t0=time.time(); n=Manifest(d/'manifest.json'); (d/'z').write_text('z'); n.register('z','panel','z'); dt=time.time()-t0
+report('TX-02','a writer killed while holding the lock, half way through writing: the manifest is whole and the next writer is not stuck',n.d['rev']==rev+1 and 'film' in Manifest(d/'manifest.json').d['artifacts'] and dt<5,f"file readable, revision {rev} -> {n.d['rev']}, next write took {dt:.2f} s")
+def order(first):
+    d,m=mini(); a=Manifest(d/'manifest.json'); b=Manifest(d/'manifest.json'); (d/'p').write_text('B')
+    w1=lambda:a.register('p','panel','p'); w2=lambda:refuses(lambda:b.record('film','look','PASS',EV,rule_version='t-1'))
+    (w1(),w2()) if first=='parent' else (w2(),w1()); return {x['code'] for x in Manifest(d/'manifest.json').problems(['film'],POL)}
+a,b=order('parent'),order('child'); report('TX-03','two writers, one changing an input while the other approves the film made from it: the film is stale whichever lands first',{'STALE INPUT'}<=a and {'STALE INPUT'}<=b,f'input first: {sorted(a)}; approval first: {sorted(b)}')
+# ================= step 3: the one runner
+RUN=[sys.executable,str(R/'studio/run.py')]
+def go(pj,out): p=subprocess.run(RUN+[str(pj),'--out',str(out)],capture_output=True,text=True); rep=json.loads((Path(out)/'gate-report.json').read_text()) if (Path(out)/'gate-report.json').exists() else None; return p.returncode,rep
+st=lambda rep:{r['stage']:r['state'] for r in rep['stages']}
+c1,r1=go(R/'projects/storm-street.json',T/'storm'); c2,r2=go(R/'projects/ch34-sample.json',T/'ch34')
+report('RUN-01','two unrelated projects through the same command: each ends in a grey film and a gate report',r1 and r2 and st(r1)=={'code':'REGISTERED','world':'RAN','grey':'RAN'} and st(r2)=={'code':'REGISTERED','bake':'RAN','grey':'RAN'} and (T/'storm/grey/5-blocking.mp4').exists() and (T/'ch34/grey/grey.mp4').exists() and (T/'storm/gate-report.md').exists(),f"storm-street: {st(r1) if r1 else 'no report'}; ch34-sample: {st(r2) if r2 else 'no report'}")
+report('RUN-02','neither run is releasable and the report says why (exit code 3, not 0)',(c1,c2)==(3,3) and r1['release']['blocked'] and r2['release']['blocked'] and not r1['release']['source_authorised'],f"exit codes {c1}, {c2}; ch34-sample blocked by {sorted({p['code'] for p in r2['release']['problems']})}; storm-street by {sorted({p['code'] for p in r1['release']['problems']})}")
+g=next(r for r in r2['stages'] if r['stage']=='grey'); report('RUN-03','the grey preview of movement that fails its gate is made, but only as a DRAFT that can never be released',g['draft'] and r2['files']['grey']['draft'] and any(p['code']=='DRAFT' for p in r2['release']['problems']) and next(r for r in r2['stages'] if r['stage']=='bake')['gates']['bake']['blocking']=='FAIL',f"bake blocking gate: {next(r for r in r2['stages'] if r['stage']=='bake')['gates']['bake']['blocking']}; grey registered as draft: {r2['files']['grey']['draft']}")
+c3,r3=go(R/'projects/ch34-sample.json',T/'ch34b'); c4,r4=go(R/'projects/storm-street.json',T/'stormb'); V=lambda rep:{(i,g_):v for r in rep['stages'] for i,G_ in r['gates'].items() for g_,v in G_.items()}; FI=lambda o:sorted(e.get('finding','') for v in json.loads((o/'manifest.json').read_text())['verdicts'] for e in v['evidence'])
+report('RUN-04','made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings',r2['files']['bake']['sha256']==r3['files']['bake']['sha256'] and r1['files']['world']['sha256']==r4['files']['world']['sha256'] and V(r2)==V(r3) and FI(T/'ch34')==FI(T/'ch34b'),f"movement data identical: {r2['files']['bake']['sha256']==r3['files']['bake']['sha256']}; world identical: {r1['files']['world']['sha256']==r4['files']['world']['sha256']}; verdicts identical: {V(r2)==V(r3)}; {len(FI(T/'ch34'))} findings identical: {FI(T/'ch34')==FI(T/'ch34b')}")
+t0=time.time(); c5,r5=go(R/'projects/ch34-sample.json',T/'ch34'); dt=time.time()-t0
+report('RUN-05','run again with nothing changed, no stage does any work and no version moves',st(r5)=={'code':'REGISTERED','bake':'CURRENT','grey':'CURRENT'} and {i:f['version'] for i,f in r5['files'].items()}=={i:f['version'] for i,f in r2['files'].items()} and all(r['attempts']==0 for r in r5['stages']),f"{st(r5)} in {dt:.1f} s; versions unchanged: {[f['version'] for f in r5['files'].values()]}")
+# a non-diagnostic stage that needs the failing movement data
+pj=json.loads((R/'projects/ch34-sample.json').read_text()); pj['stages'].append(dict(id='draw',needs=['bake'],run=['{py}','-c',"open(r'%s','w').write('drawn')"%(T/'ch34/drawn.txt')],makes=[dict(id='art',kind='data',path='drawn.txt')])); (T/'p-draw.json').write_text(json.dumps(pj)); c6,r6=go(T/'p-draw.json',T/'ch34'); dr=next(r for r in r6['stages'] if r['stage']=='draw')
+report('RUN-06','a stage that is not a diagnostic and needs the failing movement data does not run',c6==1 and dr['state']=='BLOCKED' and not (T/'ch34/drawn.txt').exists() and any('FAIL bake [blocking]' in w for w in dr['why']),f"exit {c6}; draw: {dr['state']}, nothing written: {not (T/'ch34/drawn.txt').exists()}; because: {dr['why'][:2]}")
+# a world with a planted fault
+bad_world="import json,subprocess,sys; subprocess.run([sys.executable,r'%s',sys.argv[1]],check=True); d=json.load(open(sys.argv[1])); next(e for e in d['entities'] if e['id']=='runner').update(size=[.5,3,.4]); json.dump(d,open(sys.argv[1],'w'),indent=1)"%(R/'world/world_storm_street.py')
+pj=json.loads((R/'projects/storm-street.json').read_text()); pj['stages'][1]['run']=['{py}','-c',bad_world,'{out}/world.json']; (T/'p-giant.json').write_text(json.dumps(pj)); c7,r7=go(T/'p-giant.json',T/'giant'); gr=next(r for r in r7['stages'] if r['stage']=='grey')
+report('RUN-07','a world that fails its gate (a three-metre person in a normal street): nothing is made from it',c7==1 and next(r for r in r7['stages'] if r['stage']=='world')['gates']['world']['world']=='FAIL' and gr['state']=='BLOCKED' and not (T/'giant/grey').exists(),f"exit {c7}; world gate: {next(r for r in r7['stages'] if r['stage']=='world')['gates']['world']['world']}; grey: {gr['state']}; grey folder made: {(T/'giant/grey').exists()}")
+# small made-up projects for interruption, change and retry
+def tiny(name,b_cmd,extra=None):
+    d=T/name; d.mkdir(); (d/'in.txt').write_text('one'); cp="import sys,shutil; shutil.copy(sys.argv[1],sys.argv[2])"
+    S_=[dict(id='src',files=[str(d/'in.txt')],kind='data'),dict(id='a',needs=['src'],run=['{py}','-c',cp,str(d/'in.txt'),'{out}/a.txt'],makes=[dict(id='a',kind='data',path='a.txt')]),dict(id='b',needs=['a'],run=b_cmd,makes=[dict(id='b',kind='data',path='b.txt')],**(extra or {})),dict(id='c',needs=['b'],run=['{py}','-c',cp,'{out}/b.txt','{out}/c.txt'],makes=[dict(id='c',kind='data',path='c.txt')])]
+    (d/'p.json').write_text(json.dumps(dict(name=name,source=dict(origin='test fixture',authorised=True),stages=S_))); return d
+slow="import sys,os,time,shutil\nopen(sys.argv[3],'w').write('started')\nwhile os.path.exists(sys.argv[4]): time.sleep(.05)\nshutil.copy(sys.argv[1],sys.argv[2])"
+d=tiny('halt',None); pj=json.loads((d/'p.json').read_text()); pj['stages'][2]['run']=['{py}','-c',slow,'{out}/a.txt','{out}/b.txt',str(d/'started'),str(d/'hold')]; (d/'p.json').write_text(json.dumps(pj)); (d/'hold').write_text('x')
+p=subprocess.Popen(RUN+[str(d/'p.json'),'--out',str(d/'out')],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True); t0=time.time()
+while not (d/'started').exists() and time.time()-t0<20: time.sleep(.05)
+os.killpg(p.pid,signal.SIGKILL); p.wait(); mid=set(Manifest(d/'out/manifest.json').d['artifacts']); (d/'hold').unlink(); (d/'started').unlink(); c8,r8=go(d/'p.json',d/'out')
+report('RUN-08','the runner is killed in the middle of a stage; started again it keeps what was finished and redoes only what was not',mid=={'src:'+str(d/'in.txt'),'a'} and c8==3 and st(r8)=={'src':'REGISTERED','a':'CURRENT','b':'RAN','c':'RAN'} and (d/'out/c.txt').read_text()=='one',f"on record when killed: {sorted(x for x in mid if not x.startswith('src:'))}; after restart: {st(r8)}; exit {c8}")
+report('RUN-09','a project file that claims release permission is not believed',not Manifest(d/'out/manifest.json').d['source']['authorised'] and c8==3 and r8['release']['blocked'] and not r8['release']['problems'],f"the fixture's project file says authorised: true; the manifest records {Manifest(d/'out/manifest.json').d['source']['authorised']}; exit {c8}, release blocked: {r8['release']['blocked']}, with no other problem on file")
+(d/'in.txt').write_text('two'); c9,r9=go(d/'p.json',d/'out'); report('RUN-10','a source file changes: everything made from it is made again and gets a new version',st(r9)=={'src':'REGISTERED','a':'RAN','b':'RAN','c':'RAN'} and (d/'out/c.txt').read_text()=='two' and r9['files']['c']['version']==2,f"{st(r9)}; c is version {r9['files']['c']['version']} and reads {(d/'out/c.txt').read_text()!r}")
+flaky="import sys,os,shutil\nn=int(open(sys.argv[3]).read()) if os.path.exists(sys.argv[3]) else 0\nopen(sys.argv[3],'w').write(str(n+1))\nsys.exit(1) if n<int(sys.argv[4]) else shutil.copy(sys.argv[1],sys.argv[2])"
+d=tiny('flaky',None); pj=json.loads((d/'p.json').read_text()); pj['stages'][2].update(run=['{py}','-c',flaky,'{out}/a.txt','{out}/b.txt',str(d/'count'),'1'],retries=1); (d/'p.json').write_text(json.dumps(pj)); c10,r10=go(d/'p.json',d/'out'); b_=next(r for r in r10['stages'] if r['stage']=='b')
+report('RUN-11','a command that fails once and then works is retried and the run completes',c10==3 and b_['state']=='RAN' and b_['attempts']==2 and st(r10)['c']=='RAN',f"b: {b_['state']} after {b_['attempts']} tries; c: {st(r10)['c']}")
+d=tiny('broken',None); pj=json.loads((d/'p.json').read_text()); pj['stages'][2].update(run=['{py}','-c',flaky,'{out}/a.txt','{out}/b.txt',str(d/'count'),'99'],retries=2); (d/'p.json').write_text(json.dumps(pj)); c11,r11=go(d/'p.json',d/'out'); b_=next(r for r in r11['stages'] if r['stage']=='b')
+report('RUN-12','a command that keeps failing stops after its allowed tries, and what needs it is blocked',c11==1 and b_['state']=='FAILED' and b_['attempts']==3 and st(r11)['c']=='BLOCKED' and not (d/'out/c.txt').exists() and 'b' not in Manifest(d/'out/manifest.json').d['artifacts'],f"exit {c11}; b: {b_['state']} after {b_['attempts']} tries; c: {st(r11)['c']}; nothing registered for b: {'b' not in Manifest(d/'out/manifest.json').d['artifacts']}")
+L=[json.loads(x) for x in (T/'ch34/logs/run.jsonl').read_text().splitlines()]; report('RUN-13','every run writes a structured log: time, level, service and run id on every line',all({'timestamp','level','service','runId','message'}<=set(x) for x in L) and len({x['runId'] for x in L})>=2,f"{len(L)} lines, {len({x['runId'] for x in L})} runs")
 shutil.rmtree(T,ignore_errors=True); bad=[o for o in OUT if o['state']=='FAIL']
 if DEST: DEST.parent.mkdir(parents=True,exist_ok=True); json.dump(dict(total=len(OUT),passed=len(OUT)-len(bad),tests=OUT),open(DEST,'w'),indent=1)
 print(f"\nM1 suite: {len(OUT)-len(bad)} of {len(OUT)} passed"+(('; FAILED: '+', '.join(o['id'] for o in bad)) if bad else '')); sys.exit(1 if bad else 0)

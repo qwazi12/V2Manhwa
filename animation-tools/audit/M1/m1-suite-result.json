@@ -1,6 +1,6 @@
 {
- "total": 15,
- "passed": 15,
+ "total": 31,
+ "passed": 31,
  "tests": [
   {
    "id": "MOV-N1",
@@ -91,6 +91,102 @@
    "name": "a travelling camera with no baked path point to travel with is refused, not guessed",
    "state": "ok",
    "detail": "refused"
+  },
+  {
+   "id": "TX-01",
+   "name": "a stale whole copy cannot overwrite newer records (compare-and-swap on the revision)",
+   "state": "ok",
+   "detail": "refused: True; newer records still on file: True"
+  },
+  {
+   "id": "TX-02",
+   "name": "a writer killed while holding the lock, half way through writing: the manifest is whole and the next writer is not stuck",
+   "state": "ok",
+   "detail": "file readable, revision 3 -> 4, next write took 0.00 s"
+  },
+  {
+   "id": "TX-03",
+   "name": "two writers, one changing an input while the other approves the film made from it: the film is stale whichever lands first",
+   "state": "ok",
+   "detail": "input first: ['STALE INPUT']; approval first: ['STALE INPUT']"
+  },
+  {
+   "id": "RUN-01",
+   "name": "two unrelated projects through the same command: each ends in a grey film and a gate report",
+   "state": "ok",
+   "detail": "storm-street: {'code': 'REGISTERED', 'world': 'RAN', 'grey': 'RAN'}; ch34-sample: {'code': 'REGISTERED', 'bake': 'RAN', 'grey': 'RAN'}"
+  },
+  {
+   "id": "RUN-02",
+   "name": "neither run is releasable and the report says why (exit code 3, not 0)",
+   "state": "ok",
+   "detail": "exit codes 3, 3; ch34-sample blocked by ['DRAFT', 'FAIL', 'NEEDS REVIEW', 'NO VERDICT']; storm-street by ['NO VERDICT']"
+  },
+  {
+   "id": "RUN-03",
+   "name": "the grey preview of movement that fails its gate is made, but only as a DRAFT that can never be released",
+   "state": "ok",
+   "detail": "bake blocking gate: FAIL; grey registered as draft: True"
+  },
+  {
+   "id": "RUN-04",
+   "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
+   "state": "ok",
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 54 findings identical: True"
+  },
+  {
+   "id": "RUN-05",
+   "name": "run again with nothing changed, no stage does any work and no version moves",
+   "state": "ok",
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 0.1 s; versions unchanged: [1, 1]"
+  },
+  {
+   "id": "RUN-06",
+   "name": "a stage that is not a diagnostic and needs the failing movement data does not run",
+   "state": "ok",
+   "detail": "exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [blocking]', 'NEEDS REVIEW bake [continuity]']"
+  },
+  {
+   "id": "RUN-07",
+   "name": "a world that fails its gate (a three-metre person in a normal street): nothing is made from it",
+   "state": "ok",
+   "detail": "exit 1; world gate: FAIL; grey: BLOCKED; grey folder made: False"
+  },
+  {
+   "id": "RUN-08",
+   "name": "the runner is killed in the middle of a stage; started again it keeps what was finished and redoes only what was not",
+   "state": "ok",
+   "detail": "on record when killed: ['a']; after restart: {'src': 'REGISTERED', 'a': 'CURRENT', 'b': 'RAN', 'c': 'RAN'}; exit 3"
+  },
+  {
+   "id": "RUN-09",
+   "name": "a project file that claims release permission is not believed",
+   "state": "ok",
+   "detail": "the fixture's project file says authorised: true; the manifest records False; exit 3, release blocked: True, with no other problem on file"
+  },
+  {
+   "id": "RUN-10",
+   "name": "a source file changes: everything made from it is made again and gets a new version",
+   "state": "ok",
+   "detail": "{'src': 'REGISTERED', 'a': 'RAN', 'b': 'RAN', 'c': 'RAN'}; c is version 2 and reads 'two'"
+  },
+  {
+   "id": "RUN-11",
+   "name": "a command that fails once and then works is retried and the run completes",
+   "state": "ok",
+   "detail": "b: RAN after 2 tries; c: RAN"
+  },
+  {
+   "id": "RUN-12",
+   "name": "a command that keeps failing stops after its allowed tries, and what needs it is blocked",
+   "state": "ok",
+   "detail": "exit 1; b: FAILED after 3 tries; c: BLOCKED; nothing registered for b: True"
+  },
+  {
+   "id": "RUN-13",
+   "name": "every run writes a structured log: time, level, service and run id on every line",
+   "state": "ok",
+   "detail": "13 lines, 3 runs"
   }
  ]
 }

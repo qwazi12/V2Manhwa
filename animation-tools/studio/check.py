@@ -12,11 +12,13 @@ R=Path(__file__).resolve().parent.parent; G=R/'grey3d'; FILM=R/'film'; sys.path[
 from manifest import Manifest,guard,sha,Blocked
 import timeline,continuity,blocking,coverage,movement
 POLICY=dict(
- raw=['panel'],                                   # source panels are inputs: release permission is judged on the source record, not by a gate
+ raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
   'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-2','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
   'sheet': {'sheet':'sheet-1'},
+  'world': {'world':'world-1'},                   # a world file passes the world gate (scale, collision, support, cause, continuity, light, camera)
+  'preview':{'review':'review-1'},                # a grey preview is for looking at: only a reviewer's recorded look could clear it, and it is never the film
   'plate': {'plate':'not-built'},                 # no background check exists yet: blocks until one is built (M3)
   'sound': {'sound':'not-built'},                 # no sound check exists yet: blocks until one is built (M4)
   'film':  {'timeline':timeline.RULES,
@@ -30,19 +32,11 @@ def rec(rule,verdict,obs,exp='',shot='all',frames=None): return dict(rule=rule,v
 def tool(rule,cmd,cwd,ok=None,keep=('FAIL','stretch','EXCEPTION')):
     p=subprocess.run([PY,*map(str,cmd)],cwd=cwd,capture_output=True,text=True); o=p.stdout+p.stderr; good=(p.returncode==0) if ok is None else (ok in o)
     return [rec(rule,'PASS' if good else 'FAIL',l.strip()[:200]) for l in o.splitlines() if any(k in l for k in keep)] or [rec(rule,'PASS' if good else 'FAIL',o.strip().splitlines()[-1][:200] if o.strip() else 'no output')]
-def bake_gates(m,i='bake',plan='shots34',scene='scene34'):
-    import interaction_check; SHOTS=importlib.import_module(plan).SHOTS; f=m.file(i); B=json.loads(f.read_text()); F=B['frames']; out={}
-    with tempfile.TemporaryDirectory() as t:
-        subprocess.run([PY,'bake.py',t+'/b.json'],cwd=G,capture_output=True); same=Path(t+'/b.json').exists() and sha(t+'/b.json')==sha(f)
-        out['source']=[rec('SRC-01','PASS' if same else 'FAIL','the movement data is exactly what the scene and shot plan produce' if same else 'the movement data on file is not what the scene and shot plan produce now','checks that read the scene are only valid for a bake made from it')]
-        out['camera']=tool('CAM',['camera_gate.py',plan,f,t+'/cam'],G,ok='GATE: PASS')          # measured from the baked file
-    out['joints']=tool('JNT',['joint_check.py',f],G); out['movement']=movement.check(B,SHOTS)       # read from the baked file
-    out['blocking']=[]; out['contact']=interaction_check.events(F,SHOTS)
-    for s in SHOTS:
-        held=[b for (a,h),(b,j) in zip(s.get('meet',[])[::2],s.get('meet',[])[1::2])]+s.get('falling',[]); out['blocking']+=[r for r in blocking.check(F,s,held=held)[0]]
-    out['timeline']=timeline.check_plan(SHOTS,B['fps'])+timeline.check_bake(B,SHOTS); out['continuity']=continuity.check(F,SHOTS,B['fps'])
-    for g,E in out.items(): m.record(i,g,agg(E),[e for e in E if e['verdict']!='PASS'] or E[:3],rule_version=POLICY['gates']['bake'][g],tool=g)
-    return {g:agg(E) for g,E in out.items()}
+def bake_gates(m,i='bake'):
+    """the sample's movement data through the routed gates (studio/gateset.py is the one place a gate is wired to its check)"""
+    import gateset
+    def rerun(t): subprocess.run([PY,'bake.py',str(Path(t)/'bake.json')],cwd=G,capture_output=True); return Path(t)/'bake.json'
+    return gateset.run_gates(m,i,POLICY,gateset.Ctx(root=R,project=dict(plan='grey3d/shots34.py'),file=m.file(i),rerun=rerun))
 def open_manifest():
     f=FILM/'manifest.json'
     if f.exists() and json.loads(f.read_text()).get('schema')!=2: os.replace(f,FILM/'manifest.schema1.json'); print('the old manifest was moved to manifest.schema1.json; its approvals are not carried over')
