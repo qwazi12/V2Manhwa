@@ -47,3 +47,12 @@ Run a different authorised scene through M0–M4 with no code edits.
 Done when: it completes, and the list of things Claude still had to type is written down and is shorter than the scene's shot list.
 
 Order matters: M0 first, because every later milestone relies on a stage being able to trust what it is handed.
+
+## Roadmap revision, 2026-12-26 (after owner and Dot review)
+1. **M0 is reported in `audit/M0/M0-EVIDENCE.md`.** It adds, beyond the list above: release and draft are separate and a draft can never be released; source permission is recorded in the manifest from the start; checks run on baked data and on the delivered file's decoded frames; fixtures have a clean baseline per fault, and allowed cases (holds, declared cuts, declared releases, out of view) are tested too.
+2. **Design contract before detailed animation.** `design/CONTRACT.md` sets the minimum character and prop pack. Rig scale and costume and prop anchors are required before M2; finished art and colour remain M3.
+3. **M2 is technical motion acceptance, not final anime acceptance.** Order inside M2: grey blocking reviewed at speed in several views, then pencil keys, then in-betweens drawn between approved keys with the time-sampled rig as guide. Camera and effects cadence stay independent of drawing cadence. First shots: N support, V arrival and contact, W weight and hold.
+4. **Final art and layered export are accepted at M4.**
+5. **M5 is stricter.** A second, unrelated, authorised story must run with no shot-specific code edits and no hand-built per-shot drawing briefs. Any creative or owner approval given along the way is logged.
+6. **Labels.** The 21-second reference is 504 frames at 24 fps. Our build of that passage is 29.5 s, 708 frames. They are named separately everywhere from now on.
+7. **Held back until coverage and design are settled:** shot-level cuts and additions to the 96-shot plan, the 24 gap shots (not approved by default), and ancestor and phoenix packs. Violent moments are to be implied through silhouette, impact and reaction.

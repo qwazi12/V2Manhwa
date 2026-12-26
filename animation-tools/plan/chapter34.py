@@ -78,6 +78,19 @@ ROWS='''
 6K|020_002|1.8|The hero's amber eye narrows|eye narrows
 6L|021_001|2.6|The hero grips his glowing blade and gives a grim chuckle|blade lights, stance settles, small laugh
 '''
+# Panels left out on purpose, each with its reason (plan/coverage.py fails any panel that is neither in a shot nor listed here).
+# Only panels with no story content are listed. Panels that carry story or dialogue stay unaccounted for until a person decides.
+EXCLUDED={
+ '001_001':'chapter title and scanlation credits page, no story content',
+ '002_001':'series title logo, no story content',
+ '002_002':'credit line "original work", a 272x16 strip, no story content',
+ '011_001':'a 437x69 sliver of a balloon border cut off by the panel splitter, no content of its own',
+ '019_002':'a 48x4 pixel sliver from the panel splitter, nothing in it',
+ '021_002':'a 227x2 pixel line from the panel splitter, nothing in it',
+ '021_003':'publisher logo, no story content',
+ '021_004':'blank 55x36 scrap of the end page, nothing in it',
+ '021_005':'scanlation group promotional graphic, no story content',
+}
 def rows():
     import sys,os; sys.path.insert(0,os.path.join(os.path.dirname(__file__),'..','grey3d')); from shots34 import SHOTS
     R=[dict(zip(('id','panel','sec','what','moves'),l.split('|')),seq=l[0],state='to plan in grey') for l in ROWS.strip().split('\n')]

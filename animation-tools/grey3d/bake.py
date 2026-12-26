@@ -1,4 +1,5 @@
-"""Positions of everything for every frame, for Blender. Loose stones come from the world engine's physics."""
+"""Positions of everything for every frame, for Blender. Loose stones come from the world engine's physics.
+bake.py [OUT.json]   (default bake.json here)"""
 import json; from scene34 import *; from engine import World
 W=World('../world/ch34-courtyard.json'); N=int(round((T1-T0)*FPS)); O=dict(fps=FPS,places=W.d['places'],h={i:F[i].h for i in F},hair={i:F[i].hair for i in F},frames=[],stones={i:e['size'] for i,e in W.ent.items() if e['kind']=='debris'})
 def pull(t): return max(0,min(1,(23.0-t)/.1)) if t<23.1 else 0
@@ -20,4 +21,4 @@ for n in range(N):
             S[i]=[p,o]; q['hair']=[[round(float(x),4) for x in v] for v in p]
         fr_[i]=q
     O['frames'].append(dict(t=round(t,4),n=c[2],what=c[3],eye=e.tolist(),look=l.tolist(),fov=c[6],roll=c[7],J=fr_,st={i:[*map(float,W.at(i,t)['p']),float(W.at(i,t)['yaw'])] for i in O['stones']}))
-json.dump(O,open('bake.json','w')); print(N,'frames baked')
+import sys; json.dump(O,open(sys.argv[1] if len(sys.argv)>1 else 'bake.json','w')); print(N,'frames baked')

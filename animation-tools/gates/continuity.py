@@ -1,0 +1,76 @@
+"""CONTINUITY GATE: what must stay true across cuts and through shots, measured on the baked movement data (not the plan).
+Records {rule, verdict, shot, frames, expected, observed}.
+PRES-01 required people   everyone the shot names (focus, extra, on, meet, contact) is in the data for the whole shot; nobody appears or
+                          vanishes inside a shot unless the plan says so: enter=['name'], exit=['name']. Being out of the camera's view is fine.
+CUT-01 position           across a cut everyone is where their own movement would put them (step across the cut no larger than the steps
+                          beside it allow). A cut to another place or time is declared: jump='reason'.
+CUT-02 cast               the people in the world are the same before and after a cut, unless the plan says who enters or leaves.
+CUT-03 holds carry        a hold that exists on the last frame of a shot exists on the first frame of the next, unless the next shot
+                          declares release=[('who','hand','reason')].
+CON-01 holds last         once a hand is on what it holds (declared by meet= or contact=, or carried in from the shot before) it stays
+                          on until a declared release. A declared hold that never touches fails.
+python3 gates/continuity.py [bake.json]"""
+import sys,json,numpy as np
+RULES='cut-1'
+TOUCH,KEEP=.10,.14
+V=lambda F,w,j:np.array(F['J'][w][j],float)
+def rec(rule,verdict,shot,fr,exp,obs): return dict(rule=rule,verdict=verdict,shot=shot,frames=fr,expected=exp,observed=obs)
+def seg(p,a,b): ab=b-a; t=np.clip((p-a)@ab/max(1e-9,ab@ab),0,1); return float(np.linalg.norm(p-(a+t*ab)))
+def dist(F,a,h,b,j):
+    if a not in F['J'] or b not in F['J']: return 9.0
+    return min(float(np.linalg.norm(V(F,a,h)-V(F,b,j))),seg(V(F,a,h),V(F,b,'hip'),V(F,b,'neck'))-.11)
+def pairs(s,key): C=s.get(key,[]); return [(a,h,b,j) for (a,h),(b,j) in zip(C[::2],C[1::2])]
+def check(frames,shots,fps=24):
+    R=[]; held=[]; prev=None; span={s['id']:[n for n,F in enumerate(frames) if s['t'][0]<=F['t']<s['t'][1]] for s in shots}
+    for s in shots:
+        i=s['id']; ns=span[i]
+        if not ns: R.append(rec('PRES-01','FAIL',i,[0,0],'the shot has frames in the movement data','none')); prev=None; continue
+        fr=[ns[0],ns[-1]]; ent=set(s.get('enter',[])); ext=set(s.get('exit',[])); rel={(r[0],r[1]):(r[2] if len(r)>2 else '') for r in s.get('release',[])}
+        # ---- who is there
+        need={s.get('focus'),s.get('on'),*s.get('extra',[]),*[x for p in pairs(s,'meet')+pairs(s,'contact') for x in(p[0],p[2])]}-{None}
+        for w in sorted(need):
+            n_in=[n for n in ns if w in frames[n]['J']]
+            if not n_in: R.append(rec('PRES-01','FAIL',i,fr,f'{w} is in the movement data (the shot names them)','absent from every frame of the shot'))
+        everyone=set().union(*[set(frames[n]['J']) for n in ns])
+        for w in sorted(everyone):
+            p=[w in frames[n]['J'] for n in ns]
+            if all(p): continue
+            comes=[ns[k] for k in range(1,len(p)) if p[k] and not p[k-1]]; goes=[ns[k] for k in range(1,len(p)) if p[k-1] and not p[k]]
+            bad=(comes and w not in ent) or (goes and w not in ext) or len(comes)+len(goes)>1
+            if bad: R.append(rec('PRES-01','FAIL',i,[(comes+goes)[0],(comes+goes)[-1]],f'{w} is there for the whole shot, or the plan declares the entrance or exit',f"{w} {'appears at frame %d'%comes[0] if comes else ''}{' and ' if comes and goes else ''}{'vanishes at frame %d'%goes[0] if goes else ''} with no enter/exit in the plan"))
+        # ---- the cut into this shot
+        if prev is not None:
+            a,b=frames[ns[0]-1],frames[ns[0]]; cut=[ns[0]-1,ns[0]]; A,B=set(a['J']),set(b['J'])
+            for w in sorted((B-A)-ent): R.append(rec('CUT-02','FAIL',i,cut,f'the same people before and after the cut ({w} was not there, and the plan declares no entrance)',f'{w} appears on the cut'))
+            for w in sorted((A-B)-ext-set(prev.get('exit',[]))): R.append(rec('CUT-02','FAIL',i,cut,f'the same people before and after the cut ({w} was there, and the plan declares no exit)',f'{w} is gone after the cut'))
+            worst=None
+            for w in sorted(A&B):
+                d=float(np.linalg.norm(V(b,w,'hip')-V(a,w,'hip'))); before=float(np.linalg.norm(V(a,w,'hip')-V(frames[ns[0]-2],w,'hip'))) if ns[0]>=2 and w in frames[ns[0]-2]['J'] else 0
+                after=float(np.linalg.norm(V(frames[ns[1]],w,'hip')-V(b,w,'hip'))) if len(ns)>1 and w in frames[ns[1]]['J'] else 0; lim=max(.30,1.6*max(before,after)+.05)
+                if d>lim and (worst is None or d-lim>worst[0]): worst=(d-lim,w,d,lim)
+            if worst and s.get('jump'): R.append(rec('CUT-01','PASS',i,cut,'positions agree across the cut, or the plan declares a change of place or time',f"{worst[1]} moves {worst[2]:.2f} m on the cut; declared: {s['jump']}"))
+            elif worst: R.append(rec('CUT-01','FAIL',i,cut,f'across the cut nobody moves more than their own movement allows ({worst[3]:.2f} m here)',f'{worst[1]} is {worst[2]:.2f} m from where the last frame left them'))
+            else: R.append(rec('CUT-01','PASS',i,cut,'positions agree across the cut','everyone is where the last frame left them'))
+        # ---- holds
+        carried=[]
+        for p in held:
+            a,h,b,j=p; d0=dist(frames[ns[0]],a,h,b,j)
+            if (a,h) in rel and d0>KEEP: R.append(rec('CUT-03','PASS',i,[ns[0]-1,ns[0]],'a hold carries across the cut unless the plan releases it',f"{a}'s {h} lets go of {b}; declared: {rel[(a,h)]}"))
+            elif d0>KEEP: R.append(rec('CUT-03','FAIL',i,[ns[0]-1,ns[0]],f"{a}'s {h} is still on {b} after the cut (within {KEEP} m), or the plan declares release",f"{a}'s {h} is {d0:.2f} m from {b} on the first frame; no release in the plan"))
+            else: carried.append(p)
+        held=[]
+        for p,kind in [(p,'carried') for p in carried]+[(p,k) for k in('contact','meet') for p in pairs(s,k) if p not in carried]:
+            a,h,b,j=p; D=[dist(frames[n],a,h,b,j) for n in ns]; k=next((q for q,x in enumerate(D) if x<TOUCH),None)
+            if k is None: R.append(rec('CON-01','FAIL',i,fr,f"{a}'s {h} reaches {b} (within {TOUCH} m) at some point in the shot",f'closest {min(D):.2f} m')); continue
+            brk=next((q for q in range(k,len(D)) if D[q]>KEEP),None)
+            if brk is None: held.append(p); R.append(rec('CON-01','PASS',i,[ns[k],ns[-1]],'the hand stays on what it holds',f"{a}'s {h} on {b} ({kind}), never more than {max(D[k:]):.2f} m away")); continue
+            if (a,h) in rel: R.append(rec('CON-01','PASS',i,[ns[brk],ns[brk]],'the hand stays on until a declared release',f"{a}'s {h} lets go of {b} at frame {ns[brk]}; declared: {rel[(a,h)]}"))
+            else: R.append(rec('CON-01','FAIL',i,[ns[brk],ns[-1]],f"{a}'s {h} stays on {b} (within {KEEP} m) to the end of the shot, or the plan declares release",f'{D[brk]:.2f} m away at frame {ns[brk]} ({kind} hold), up to {max(D[brk:]):.2f} m; no release in the plan'))
+        prev=s
+    return R
+if __name__=='__main__':
+    from pathlib import Path; R_=Path(__file__).resolve().parent.parent; sys.path.insert(0,str(R_/'grey3d')); from shots34 import SHOTS
+    R=check(json.load(open(sys.argv[1] if len(sys.argv)>1 else R_/'grey3d/bake.json'))['frames'],SHOTS)
+    for r in R:
+        if r['verdict']!='PASS' or '-v' in sys.argv: print(r['rule'],r['verdict'],r['shot'],r['frames'],'|',r['observed'],'| expected:',r['expected'])
+    f=[r for r in R if r['verdict']=='FAIL']; print(f"CONTINUITY: {'FAIL' if f else 'PASS'} ({len(R)} checks, {len(f)} failed)"); sys.exit(1 if f else 0)

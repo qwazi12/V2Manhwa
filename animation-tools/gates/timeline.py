@@ -1,0 +1,50 @@
+"""TIMELINE GATE. One integer timeline for the whole film: every frame belongs to exactly one shot, and what was delivered is counted, not assumed.
+Records {rule, verdict, shot, frames, expected, observed}. Rules version: see RULES.
+TL-01 frame counts   the movement data holds exactly the frames the plan asks for, in total and shot by shot
+TL-02 timestamps     frame n is at T0 + n/fps, none missing, none repeated
+TL-03 plan           shots follow each other with no gap or overlap; a stated frame range `f` agrees with the times
+TL-04 delivered file the encoded video has exactly the planned number of frames, evenly spaced (decoded packet times, not the plan)
+TL-05 row plans      a plan written in seconds per shot gives whole frames for every shot
+python3 gates/timeline.py [bake.json]      python3 gates/timeline.py video FILE FRAMES"""
+import math,json,subprocess,sys
+RULES='tl-1'
+def rec(rule,verdict,shot,fr,exp,obs): return dict(rule=rule,verdict=verdict,shot=shot,frames=fr,expected=exp,observed=obs)
+def ranges(shots,fps=24):
+    """integer frame range [first, end) of every shot: frame n belongs to the shot whose time span holds T0 + n/fps"""
+    T0=shots[0]['t'][0]; c=lambda t:int(math.ceil((t-T0)*fps-1e-6)); return {s['id']:(c(s['t'][0]),c(s['t'][1])) for s in shots}
+def check_plan(shots,fps=24):
+    R=[]; G=ranges(shots,fps)
+    for a,b in zip(shots,shots[1:]):
+        if abs(a['t'][1]-b['t'][0])>1e-9: R.append(rec('TL-03','FAIL',b['id'],list(G[b['id']]),f"starts where {a['id']} ends",f"{a['id']} ends at {a['t'][1]} s, {b['id']} starts at {b['t'][0]} s"))
+    for s in shots:
+        a,b=G[s['id']]
+        if b<=a: R.append(rec('TL-03','FAIL',s['id'],[a,b],'a shot owns at least one frame',f'{b-a} frames'))
+        if 'f' in s and tuple(s['f'])!=(a,b): R.append(rec('TL-03','FAIL',s['id'],[a,b],f'stated frame range agrees with the times: {a} to {b}',f"stated {tuple(s['f'])}"))
+    return R or [rec('TL-03','PASS','all',[0,G[shots[-1]['id']][1]],'shots follow each other with no gap or overlap',f'{len(shots)} shots, {G[shots[-1]["id"]][1]} frames')]
+def check_bake(bake,shots):
+    fps=bake['fps']; F=bake['frames']; G=ranges(shots,fps); N=G[shots[-1]['id']][1]; T0=shots[0]['t'][0]; R=[]
+    R.append(rec('TL-01','PASS' if len(F)==N else 'FAIL','all',[0,N],f'{N} frames in the movement data',f'{len(F)} frames'))
+    for s in shots:
+        a,b=G[s['id']]; got=[n for n,f in enumerate(F) if f['n'].split()[0]==s['id']]
+        if got!=list(range(a,b)): R.append(rec('TL-01','FAIL',s['id'],[a,b],f'frames {a} to {b-1} ({b-a} frames) carry this shot',f'{len(got)} frames carry it'+(f', numbers {got[0]} to {got[-1]}' if got else '')))
+    bad=[n for n,f in enumerate(F) if abs(f['t']-(T0+n/fps))>6e-4]
+    R.append(rec('TL-02','FAIL' if bad else 'PASS','all',[bad[0],bad[-1]] if bad else [0,len(F)],f'frame n is at {T0} + n/{fps} s',f'{len(bad)} frames at the wrong time, first is frame {bad[0]} at {F[bad[0]]["t"]} s (should be {T0+bad[0]/fps:.4f})' if bad else 'every frame on time'))
+    return R
+def check_rows(rows,fps=24):
+    """rows: [{'id','sec'}]"""
+    bad=[(r['id'],r['sec']) for r in rows if abs(r['sec']*fps-round(r['sec']*fps))>1e-6]; tot=sum(r['sec'] for r in rows)
+    return [rec('TL-05','FAIL' if bad else 'PASS','all',[0,round(tot*fps)],f'every shot length is a whole number of frames at {fps} a second',(f'{len(bad)} of {len(rows)} shots are not: '+', '.join(f'{i} {s}s={s*fps:.1f}' for i,s in bad[:8])+(' ...' if len(bad)>8 else '')+f'. Rounding each shot gives {sum(round(r["sec"]*fps) for r in rows)} frames, the total length gives {round(tot*fps)}') if bad else f'{len(rows)} shots, {round(tot*fps)} frames')]
+def check_video(path,frames,fps=24):
+    p=subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',str(path)],capture_output=True,text=True)
+    if p.returncode: return [rec('TL-04','FAIL','all',[0,frames],'a readable video file',(p.stderr.strip() or 'ffprobe could not read it')[:120])]
+    T=sorted(float(x.split(',')[0]) for x in p.stdout.split() if x.strip(',')); R=[rec('TL-04','PASS' if len(T)==frames else 'FAIL','all',[0,frames],f'{frames} frames in the delivered file',f'{len(T)} frames')]
+    gap=[k for k in range(1,len(T)) if abs(T[k]-T[k-1]-1/fps)>1.5e-3]
+    R.append(rec('TL-04','FAIL' if gap or (T and abs(T[0])>1e-3) else 'PASS','all',[gap[0],gap[-1]] if gap else [0,len(T)],f'frames {1/fps:.4f} s apart, starting at 0',f'{len(gap)} uneven steps, first after frame {gap[0]-1} ({T[gap[0]]-T[gap[0]-1]:.4f} s)' if gap else ('first frame at %.3f s'%T[0] if T and abs(T[0])>1e-3 else 'evenly spaced')))
+    return R
+if __name__=='__main__':
+    from pathlib import Path; R_=Path(__file__).resolve().parent.parent
+    if len(sys.argv)>1 and sys.argv[1]=='video': R=check_video(sys.argv[2],int(sys.argv[3]))
+    else:
+        sys.path.insert(0,str(R_/'grey3d')); from shots34 import SHOTS; R=check_plan(SHOTS)+check_bake(json.load(open(sys.argv[1] if len(sys.argv)>1 else R_/'grey3d/bake.json')),SHOTS)
+    for r in R: print(r['rule'],r['verdict'],r['shot'],r['frames'],'|',r['observed'],'| expected:',r['expected'])
+    sys.exit(1 if any(r['verdict']=='FAIL' for r in R) else 0)

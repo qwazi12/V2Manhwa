@@ -1,5 +1,5 @@
 """Whole-chapter drawing route. One fixed courtyard, one background plate per sequence and direction, six drawings per shot staged from its manhwa panel.
-chapter.py plates | draw [IDS] | judge [IDS] | fix [IDS] | comp OUT.mp4       (needs MANHWA_PROJECT)
+chapter.py plates | draw [IDS] | judge [IDS] | fix [IDS] | comp OUT.mp4 --release|--draft       (needs MANHWA_PROJECT)
 k shots: characters on green over the sequence's plate (background cannot flicker). f shots: six whole pictures (effects and crowds, where everything moves)."""
 import sys,os,json,cv2,importlib.util,numpy as np; from pathlib import Path; from concurrent.futures import ThreadPoolExecutor
 O=Path(__file__).resolve().parent; C=O/'ch'; sys.path.insert(0,str(O.parent/'gate')); from common import ask,o,a,e,S,N
@@ -126,7 +126,9 @@ def prompt(s,k,fix=None):
     if panel(s): add(panel(s),"the original comic panel this shot is staged from. Take the staging, pose, expression and drawing style from it. Never copy its lettering, balloons or sound-effect marks")
     if k==2: add(C/'sheets'/f"{s['id']}_1.png","the finished first sheet of this same shot, moments 1 to 6. Yours continues it")
     for w in s['who']:
-        for r in CREF[w][:1 if len(s['who'])>1 else 2]: add(r,f"original art of {w.upper()}, for face, hair and clothes")
+        for r in CREF[w][:1 if len(s['who'])>1 else 2]:
+            if not Path(r).exists(): raise SystemExit(f"BLOCKED: the reference picture of {w} for shot {s['id']} is missing ({Path(r).name}). A drawing is never requested without the character's reference.")
+            add(r,f"original art of {w.upper()}, for face, hair and clothes")
     fr=dict(W='Full figures, with room above the heads and below the feet.',M='Medium shot.',C='Close-up.')[s['fr']]
     part=("" if s['n']==1 else f"This shot has twelve drawings on two sheets. This is sheet {k}: moments {1 if k==1 else 7} to {6 if k==1 else 12}. "+("Stop half way through the movement." if k==1 else "Begin exactly where sheet 1 ended and finish the movement; keep figures the same size and in the same place as sheet 1."))
     who=' '.join(LOOK[w] for w in s['who'])
@@ -200,8 +202,14 @@ def frames(i):
             b,g,r=cv2.split(c); k=np.clip((g-np.maximum(r,b)-18)/55,0,1); al=cv2.GaussianBlur(1-k,(0,0),.7)[...,None]; c[...,1]=np.minimum(g,np.maximum(r,b)+12)
             im=bg.astype(np.float32).copy(); x=int((.5 if s['fr']=='C' else s['cx'])*W-c.shape[1]/2); a0,a1=max(0,x),min(W,x+c.shape[1]); im[:,a0:a1]=im[:,a0:a1]*(1-al[:,a0-x:a1-x])+c[:,a0-x:a1-x]*al[:,a0-x:a1-x]; out.append(np.clip(im,0,255).astype(np.uint8))
     return [out[min(len(out)-1,j*len(out)//nf)] for j in range(nf)]
-def comp(dst):
+def comp(dst,mode=None):
     import subprocess
+    # RELEASE GUARD (studio/manifest.py): release needs every sheet registered, unchanged and passed, and a plan in whole frames. Draft marks every frame.
+    sys.path[:0]=[str(O.parent/'studio'),str(O.parent/'gates')]; from manifest import Manifest,guard,Blocked; import timeline
+    M=Manifest(C/'manifest.json',project='chapter 34, whole chapter'); ids=[f"sheet:{i}_{k}" for i,s in SH.items() for k in range(1,s['n']+1)]; P=guard(M,ids,{'sheet':['sheet']},mode)
+    tl=[r for r in timeline.check_rows([r for r in PL.rows() if r['seq']!='2']) if r['verdict']=='FAIL']
+    if mode=='release' and tl: raise Blocked([dict(code='FAIL',artifact='plan',gate='timeline',detail=tl[0]['observed'])])
+    if mode=='draft' and 'draft' not in Path(dst).name.lower(): raise SystemExit('a draft file must have "draft" in its name')
     pr=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{W}x{H}','-r','24','-i','-','-c:v','libx264','-crf','17','-pix_fmt','yuv420p',dst],stdin=subprocess.PIPE); sample=cv2.VideoCapture(str(O/'film-silent.mp4')); miss=[]
     for r in PL.rows():
         if r['seq']=='2': continue
@@ -212,7 +220,9 @@ def comp(dst):
                 pr.stdin.write(m.tobytes())
         F=frames(r['id'])
         if F is None: miss.append(r['id']); F=[np.full((H,W,3),40,np.uint8)]*int(round(r['sec']*24)); [cv2.putText(F[0],f"{r['id']} not drawn",(60,360),0,1.4,(200,200,200),2)]
-        for m in F: pr.stdin.write(m.tobytes())
+        for m in F:
+            if mode=='draft': m=m.copy(); cv2.putText(m,'DRAFT - NOT APPROVED',(20,H-24),0,.9,(0,0,0),5,16); cv2.putText(m,'DRAFT - NOT APPROVED',(20,H-24),0,.9,(0,220,255),2,16)
+            pr.stdin.write(m.tobytes())
     pr.stdin.close(); pr.wait(); print('missing',miss)
 if __name__=='__main__':
     c=sys.argv[1]; ids=sys.argv[2:] or list(SH)
@@ -220,4 +230,4 @@ if __name__=='__main__':
     elif c=='draw': draw(ids)
     elif c=='judge': judge(ids)
     elif c=='fix': draw(list({k.split('_')[0] for k in F}),F) if (F:={p.stem:json.load(open(p))['fix'] for p in (C/'gate').glob('*_?.json') if json.load(open(p))['verdict']=='FAIL' and json.load(open(p))['fix'] and (not sys.argv[2:] or p.stem.split('_')[0] in sys.argv[2:])}) else print('nothing to fix')
-    elif c=='comp': comp(sys.argv[2])
+    elif c=='comp': comp(sys.argv[2],'release' if '--release' in sys.argv else 'draft' if '--draft' in sys.argv else None)

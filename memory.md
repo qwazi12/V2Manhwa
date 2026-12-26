@@ -13,6 +13,16 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 01:32 ET — M0 built: gates now block (not closed: two decision lists open)
+- Owner and Dot approved M0 first, with three changes: gates must really block; minimum design specs before detailed animation; a second story must run with no hand-coded shots. No full renders until the foundation works.
+- Built: studio/manifest.py (versions, hashes, inputs, verdicts, waivers, release and draft, source permission), release guard wired into film/comp.py and film/chapter.py, studio/check.py, gates/timeline.py, gates/continuity.py, plan/coverage.py, regress/m0.py. Evidence: animation-tools/audit/M0/M0-EVIDENCE.md.
+- Verified by running: regress/m0.py 39 of 39 (each fault against a clean baseline, plus allowed cases); regress/run.py 9 of 9; real comp.py --release exits 1 and leaves the delivered film untouched.
+- The new gates found four real faults in the untouched sample: plan one frame longer than the scene (fixed), three undeclared events (declared in the plan), and shot N foot slide (fixed in the grey scene: the turn now happens while he is down; my judgement from the five-view check, not an approved performance).
+- Sample state: movement data passes all but blocking (NEEDS REVIEW on D, L, M, U, V). All 37 sample sheets are stale because the movement changed. Release blocked.
+- Open for a person: the five review flags; 11 story panels with no shot or exclusion; 59 of 74 whole-chapter shot lengths are not whole frames.
+- Not done in M0: movement and camera checks still read the scene (accepted only via the re-bake equality check); manifest not yet wired into drawing, guides, plates, sound; no orchestrator (M1); no hold accounting in the delivered picture (needs exposure sheets, M2).
+- Added design/CONTRACT.md (specification only) and a roadmap revision.
+
 ### 2026-12-26 01:09 ET — Work now lands on main
 - Owner asked that commits go to main. main was fast-forwarded from 561307c to 1d3b707 (all six animation-tools commits, no merge commit, no force). Whole tree scanned first: no private details, no media, no key or env files.
 - From now on commit directly on main. feature/animation-tools is left in place at the same commit and is no longer used.
