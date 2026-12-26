@@ -1,0 +1,228 @@
+[
+ {
+  "step": "plan gate self-test",
+  "cmd": "test_plan_gate.py",
+  "exit": 0,
+  "seconds": 0.03,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "caught: leg too long",
+   "caught: touched but no reaction",
+   "ALL PASS"
+  ]
+ },
+ {
+  "step": "world engine self-test (planted faults + physics)",
+  "cmd": "test_world.py",
+  "exit": 0,
+  "seconds": 2.46,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "rain: runner is soaked, feet splash",
+   "hair follows the same wind",
+   "ALL PASS"
+  ]
+ },
+ {
+  "step": "world gate on the courtyard",
+  "cmd": "qa.py ch34-courtyard.json",
+  "exit": 0,
+  "seconds": 1.0,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "WORLD HOLDS TOGETHER"
+  ]
+ },
+ {
+  "step": "bake: scene -> positions of every joint every frame",
+  "cmd": "bake.py",
+  "exit": 0,
+  "seconds": 3.98,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "708 frames baked"
+  ]
+ },
+ {
+  "step": "bake is reproducible (same bytes twice)",
+  "ran": true,
+  "passed": true
+ },
+ {
+  "step": "joint range check",
+  "cmd": "joint_check.py",
+  "exit": 0,
+  "seconds": 0.35,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "stretch hero L elbow elbow 8 frames, 22.07-37.28s, up to 151",
+   "stretch hero L knee knee 1 frames, 26.28-26.28s, up to 137",
+   "JOINT CHECK: PASS"
+  ]
+ },
+ {
+  "step": "movement check",
+  "cmd": "check3d.py",
+  "exit": 0,
+  "seconds": 0.86,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "U new {'younghoon': '19/19', 'topknot': '19/19'}",
+   "V new {'younghoon': '31/31', 'hero': '31/31', 'topknot': '31/31'}",
+   "W 008_001 {'younghoon': '60/60', 'hero': '60/60', 'topknot': '60/60'}"
+  ]
+ },
+ {
+  "step": "camera gate",
+  "cmd": "camera_gate.py shots34 scene34 TMP/cam",
+  "exit": 0,
+  "seconds": 0.89,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "EXCEPTION O focus | younghoon should be seen, is in only 14 of 38 frames | reason: the shape is meant to appear only late in the shot",
+   "CAMERA GATE: PASS"
+  ]
+ },
+ {
+  "step": "blocking gate, all shots",
+  "cmd": "gates/blocking.py all",
+  "exit": 1,
+  "seconds": 3.02,
+  "ran": true,
+  "passed": false,
+  "tail": [
+   "   BLK-05 NEEDS REVIEW [617, 647] younghoon: 0.070 m (this body is falling or held: feet may drag) | expected: a planted foot moves less than 0.03 m per frame",
+   "   BLK-05 NEEDS REVIEW [617, 647] hero: 0.058 m | expected: a planted foot moves less than 0.03 m per frame",
+   "W PASS"
+  ]
+ },
+ {
+  "step": "contact events",
+  "cmd": "gates/interaction_check.py",
+  "exit": 0,
+  "seconds": 0.11,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "INT-03 PASS V [642, 655] | held body moves 0.25 m, supporter dips 0.067 m",
+   "INT-04 PASS V [642, 647] | both supported in every frame",
+   "INT-05 PASS V [641, 642] | no pass at speed, largest move in one frame 0.15 m"
+  ]
+ },
+ {
+  "step": "regression library",
+  "cmd": "regress/run.py",
+  "exit": 0,
+  "seconds": 3.18,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "CAUGHT REG-07 body with no support | BLK-04 INT-02 INT-04 INT-05",
+   "CAUGHT REG-08 knees folded through the body sitting up (saved plan)",
+   "CAUGHT REG-09 elbow bent backwards while holding (saved plan)"
+  ]
+ },
+ {
+  "step": "all gates, one report",
+  "cmd": "gates/run_all.py",
+  "exit": 1,
+  "seconds": 8.23,
+  "ran": true,
+  "passed": false,
+  "tail": [
+   "PASS         Regression library      regress/run.py: nine past mistakes must still be caught",
+   "",
+   "RESULT: BLOCKED by Character identity, Motion continuity, Biomechanics, Ground contact, World continuity, Environmental physics, Effects, Narrative continuity, "
+  ]
+ },
+ {
+  "step": "chapter plan totals",
+  "cmd": "plan/chapter34.py",
+  "exit": 0,
+  "seconds": 0.02,
+  "ran": true,
+  "passed": true,
+  "tail": [
+   "4 The firestorm 15 25.8",
+   "5 The phoenix and the sword 16 27.2",
+   "6 The barrier 12 23.2"
+  ]
+ },
+ {
+  "step": "FAULT: incorrect frame count",
+  "planted": "drop_frames",
+  "caught_by": {},
+  "passed": false,
+  "ran": true
+ },
+ {
+  "step": "FAULT: inconsistent positions across a cut",
+  "planted": "shift_after_cut",
+  "caught_by": {},
+  "passed": false,
+  "ran": true
+ },
+ {
+  "step": "FAULT: broken contact",
+  "planted": "hand_off",
+  "caught_by": {},
+  "passed": false,
+  "ran": true
+ },
+ {
+  "step": "FAULT: missing character in a shot",
+  "planted": "remove_person",
+  "caught_by": {},
+  "passed": false,
+  "ran": true
+ },
+ {
+  "step": "FAULT: stale approval, gate/lock.py",
+  "passed": true,
+  "ran": true,
+  "note": "accepts the approved file, refuses it after one byte changes"
+ },
+ {
+  "step": "FAULT: stale approval, film assembly",
+  "ran": true,
+  "passed": false,
+  "note": "film/comp.py and film/chapter.py never read a gate verdict or a hash (need_pass used: False). A failed or changed sheet is assembled like any other."
+ },
+ {
+  "step": "FAULT: missing drawing, film/chapter.py",
+  "ran": true,
+  "passed": false,
+  "note": "frames() returns nothing (True); comp then writes a grey placeholder card and finishes with exit 0"
+ },
+ {
+  "step": "FAULT: missing character reference, film/chapter.py",
+  "ran": true,
+  "passed": false,
+  "note": "the reference is dropped without a word; the drawing request goes out with 2 pictures and no likeness reference"
+ },
+ {
+  "step": "FAULT: missing drawing, film/comp.py",
+  "ran": false,
+  "passed": null,
+  "note": "not executed (would start a render). By reading: cell() calls cv2.imread(...).astype with no check, so it would stop with an AttributeError, not a named error."
+ },
+ {
+  "step": "frame count, sample film vs shot plan",
+  "ran": true,
+  "passed": true,
+  "note": "plan 708, file 708"
+ },
+ {
+  "step": "frame count, whole-chapter rough cut vs plan",
+  "ran": true,
+  "passed": false,
+  "note": "plan 3826, file 3820; nothing in the pipeline compares them"
+ }
+]

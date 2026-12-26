@@ -195,8 +195,10 @@ def frames(i):
     for c in L:
         if s['mode']=='f': m=cv2.resize(c,(W,int(W*c.shape[0]/c.shape[1])),interpolation=cv2.INTER_CUBIC); y=(m.shape[0]-H)//2; out.append(m[y:y+H])
         else:
-            c=cv2.resize(c,(int(H*c.shape[1]/c.shape[0]),H),interpolation=cv2.INTER_CUBIC).astype(np.float32); b,g,r=cv2.split(c); k=np.clip((g-np.maximum(r,b)-18)/55,0,1); al=cv2.GaussianBlur(1-k,(0,0),.7)[...,None]; c[...,1]=np.minimum(g,np.maximum(r,b)+12)
-            im=bg.astype(np.float32).copy(); x=int(s['cx']*W-c.shape[1]/2); a0,a1=max(0,x),min(W,x+c.shape[1]); im[:,a0:a1]=im[:,a0:a1]*(1-al[:,a0-x:a1-x])+c[:,a0-x:a1-x]*al[:,a0-x:a1-x]; out.append(np.clip(im,0,255).astype(np.uint8))
+            if s['fr']=='C': c=cv2.resize(c,(W,int(W*c.shape[0]/c.shape[1])),interpolation=cv2.INTER_CUBIC); y=(c.shape[0]-H)//2; c=c[y:y+H].astype(np.float32)      # a close-up fills the frame
+            else: c=cv2.resize(c,(int(H*c.shape[1]/c.shape[0]),H),interpolation=cv2.INTER_CUBIC).astype(np.float32)
+            b,g,r=cv2.split(c); k=np.clip((g-np.maximum(r,b)-18)/55,0,1); al=cv2.GaussianBlur(1-k,(0,0),.7)[...,None]; c[...,1]=np.minimum(g,np.maximum(r,b)+12)
+            im=bg.astype(np.float32).copy(); x=int((.5 if s['fr']=='C' else s['cx'])*W-c.shape[1]/2); a0,a1=max(0,x),min(W,x+c.shape[1]); im[:,a0:a1]=im[:,a0:a1]*(1-al[:,a0-x:a1-x])+c[:,a0-x:a1-x]*al[:,a0-x:a1-x]; out.append(np.clip(im,0,255).astype(np.uint8))
     return [out[min(len(out)-1,j*len(out)//nf)] for j in range(nf)]
 def comp(dst):
     import subprocess

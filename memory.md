@@ -13,6 +13,14 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 00:58 ET — Studio audit (no implementation)
+- Owner asked for a full capability and architecture audit before any more production. Done, read-only for the pipeline; only an audit folder and a diagnostic script were added.
+- Where: animation-tools/audit/2026-12-26/ (summary and capability matrix, architecture, gates and diagnostic, gaps and roadmap, inventory, diagnostic.json).
+- Verified by running today: world self-test, world gate, bake (reproducible), joint, movement, camera, blocking, contact, regression (9 of 9), all-gates report. Not run: drawing, plates, Blender guides, compositing, sound, AI judges.
+- Findings: 23 departments = 0 operational, 14 partial, 5 prototype, 4 missing (in-betweens, colour, production management, plus no orchestrator). Gates are advisory: assembly reads no verdict. Four of four faults planted in the baked movement were missed. Plan omits three panels the recap script uses (004_001, 004_005, 004_006).
+- Last night's 10 plates and 81 sheets: kept as rough reference only. Independent judge finished: 31 pass, 50 fail.
+- Next (not started, waits for owner): milestone M0, make the gates real.
+
 ### 2026-12-25 — Whole-chapter plan
 - Owner asked for the full chapter animation. Read all 93 panels in order: one location (the palace courtyard at night), six sequences.
 - Added `animation-tools/plan/chapter34.py` (96 shots, 2 min 39 s: 72 staged from panels, 24 new gap drawings) and `film/plan_sheet.py` (planning sheet builder).
