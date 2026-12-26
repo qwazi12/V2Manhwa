@@ -1,0 +1,220 @@
+# finish: exposure sheets and layer stacks (track D)
+
+The film is finished at 24 frames a second. The number of new drawings a second changes with the kind of movement, and every
+frame is built from separate layers put on top of each other in a fixed order. Two checkers hold a shot to that:
+
+- `exposure.py` (rules `exp-1`) checks an exposure sheet: which drawing is on screen on which frame of every layer.
+- `layers.py` (rules `lay-1`) checks a layer stack, composites it, writes the frames, and checks an export afterwards.
+
+Both return findings: `{rule, verdict, shot, frames, expected, observed}`. `verdict` is `PASS`, `FAIL` or `NEEDS REVIEW`.
+`frames` is `[first, last]`, both counted. `expected` and `observed` are plain words with the measured numbers.
+Missing or uncertain evidence is never a `PASS`. No findings at all is not a pass either.
+
+Nothing here is wired into the studio runner or the release policy yet. No video is encoded and no outside program is run.
+Only the standard library, numpy and OpenCV are used. No picture is stored in this repository.
+
+## How to run
+
+From `animation-tools/`:
+
+    python3 finish/exposure.py SHEET.json [PLAN.py]     # check a sheet; PLAN.py is a shot plan with SHOTS
+    python3 finish/exposure.py cadence SHEET.json       # drawings a second and longest hold, layer by layer
+    python3 finish/layers.py check STACK.json           # check a layer stack
+    python3 finish/layers.py export STACK.json OUT_DIR  # write frame_00000.png ... and export.json
+    python3 finish/layers.py verify OUT_DIR/export.json # is the export still what its inputs produce
+    python3 regress/m4_finish.py [OUT.json]             # the tests (84), no settings and no network needed
+
+Each command prints every finding that is not a pass, then one verdict line.
+
+Exit code | Meaning
+---|---
+0 | PASS
+1 | FAIL (or nothing was exported)
+3 | NEEDS REVIEW: nothing failed, a person has to look
+2 | wrong use
+
+From Python:
+
+    import exposure, layers                      # with animation-tools/finish on the path
+    exposure.check(sheet_path, shot=None, records=None) -> findings
+    exposure.cadence(sheet)                      -> {layer: [one entry per motion span]}
+    exposure.verdict(findings)                   -> 'PASS' | 'FAIL' | 'NEEDS REVIEW'
+    layers.check(stack_path)                     -> findings
+    layers.composite(stack_path, n)              -> numpy uint8 array (height, width, 3), red green blue
+    layers.export(stack_path, out_dir)           -> the manifest (also written as out_dir/export.json)
+    layers.verify(manifest_path)                 -> findings
+
+## The exposure sheet (`exposure-1`)
+
+One JSON file for one shot. Drawing files are named by paths relative to the folder the sheet is in.
+
+    {"format": "exposure-1", "shot": "B", "fps": 24, "frames": 24,
+     "drawings": [
+       {"id": "h00", "file": "drawings/h00.png", "sha256": "...", "size": [1920, 1080],
+        "parents": {"design":   {"id": "design set id",    "sha256": "..."},
+                    "movement": {"id": "movement data id", "sha256": "..."}}}],
+     "layers": [
+       {"name": "hero", "kind": "character",
+        "motion":    [{"first": 0, "last": 23, "motion": "walk"}],
+        "exposures": [{"drawing": "h00", "first": 0, "last": 1}]}]}
+
+Field | Meaning
+---|---
+`fps` | must be 24
+`frames` | how many frames the shot has; they are numbered 0 to frames - 1
+`drawings` | the table of drawings: `id`, `file`, `sha256` of the file, `size` as [width, height] in pixels, and `parents` for character drawings
+`layers` | bottom to top. `kind` is `background`, `character`, `effects` or `camera`
+`motion` | spans `{first, last, motion}`, both frames counted; a `hold` also carries `reason`
+`exposures` | `{drawing, first, last}`: this drawing is held on these frames
+
+A `camera` layer is a layer whose pictures change because the camera moves (a panned or zoomed plate, one picture a frame).
+
+### The cadence table (`CADENCE` in `exposure.py`)
+
+Motion class | What it is for | Fewest drawings a second | Longest hold
+---|---|---|---
+`dialogue` | quiet dialogue or subtle acting (8 to 12) | 8 | 3 frames
+`walk` | walking and ordinary movement (12) | 12 | 2 frames
+`run` | running and complex interactions (12 to 24) | 12 | 2 frames
+`action` | fast action, impacts and intricate movements (24) | 24 | 1 frame
+`camera` | camera motion | 24 | 1 frame
+`effects` | continuous effects | 24 | 1 frame
+`hold` | a deliberate hold, with a `reason` | none | a person decides
+`still` | nothing on this layer is moving | none | none
+
+Which class a layer may use (`ALLOWED`): a background is `still` or `hold`; a character is `dialogue`, `walk`, `run`, `action`
+or `hold`; an effects layer is `effects`, `still` or `hold`; a camera layer is `camera`, `still` or `hold`.
+More drawings than a class asks for is always fine.
+
+### The rules
+
+Rule | What it checks | Verdicts
+---|---|---
+EXP-01 well formed | The file is JSON with no name written twice in one block; format `exposure-1`; fps 24; frames a whole number from 1 to 14400; every drawing has an id (used once), a file, a sha256 and a size; every layer has a name (used once), a known kind, motion spans and exposures; every motion class is known and allowed for that kind of layer; every exposure names a drawing in the table | anything wrong is FAIL, and the other rules are not judged
+EXP-02 coverage | On every layer every frame from 0 to the last shows exactly one drawing: no gap, no overlap, nothing outside the shot. With a plan shot: the sheet is for that shot and `frames` equals round((end - start) x 24). If the plan shot states a frame range `f=(first, end)`, that range is used in place of the times | a gap, an overlap, an exposure outside the shot, or a length that differs from the plan is FAIL. With no plan shot the length is compared with nothing: NEEDS REVIEW
+EXP-03 cadence | Every frame of a layer is in exactly one motion span. Inside a span no drawing is held longer than its class allows. A hold is measured whole: a drawing that stays on across the line between two motion spans is one hold and must fit the limit of both. Frames inside a `hold` or `still` span are not counted | a hold that is too long is FAIL. A frame with no motion class, or with two, is FAIL. A `hold` with a reason is NEEDS REVIEW; a `hold` with no reason is FAIL
+EXP-04 genuine drawings | Two exposures next to each other on a layer that name different drawings must be different pictures. Compared by file (sha256) and by the decoded picture as it can be seen (colour under fully transparent pixels does not count) | the same file, or the same picture, under two ids is FAIL. A pair that differs in fewer than 4 pixels, or by no more than 2 of 255 anywhere, is NEEDS REVIEW. A pair that could not be compared is NEEDS REVIEW
+EXP-05 files | Every drawing file is named by a path inside the folder of the sheet, exists, is an 8 bit PNG that decodes, has the declared size and the declared sha256 | anything else is FAIL. A drawing in the table that is never exposed is NEEDS REVIEW
+EXP-06 origin | Every drawing on a character layer names its parents: `design` (the design set) and `movement` (the movement data), each with an `id` and a `sha256`. When `records` is given, each parent must be in it with the same sha256 | no `parents` at all is NEEDS REVIEW. `parents` that is empty, misses one of the two, has a malformed sha256, or disagrees with the records is FAIL
+
+EXP-04 is the rule against faking a cadence by renaming copies: a walk on fours whose drawings are each saved twice under
+two ids looks like a walk on twos to EXP-03, and fails EXP-04.
+
+### Settings
+
+Name | Value | Meaning
+---|---|---
+`FPS` | 24 | the only frame rate accepted
+`MAX_FRAMES` | 14400 | the longest shot accepted (ten minutes)
+`CADENCE` | the table above | fewest drawings a second and longest hold for each class
+`ALLOWED` | see above | which classes a layer of each kind may use
+`NEAR_PIXELS` | 4 | two neighbouring drawings that differ in fewer pixels than this go to a person
+`NEAR_LEVEL` | 2 | ... and so do two where no channel of any pixel differs by more than this (of 255)
+
+## The layer stack (`layers-1`)
+
+One JSON file for one shot. Files are named by paths relative to the folder the stack is in.
+
+    {"format": "layers-1", "shot": "B", "canvas": [1920, 1080], "colour": "sRGB8", "fps": 24, "frames": 24,
+     "files": {"plates/bg.png": "sha256 ..."},
+     "layers": [
+       {"name": "bg",   "kind": "background", "images": ["plates/bg.png", "... one for every frame"]},
+       {"name": "hero", "kind": "character",
+        "exposure": {"sheet": "sheet.json", "sha256": "sha256 of the sheet file", "layer": "hero"}}]}
+
+A layer gets its pictures in one of two ways, never both:
+
+- `images`: a list with one file for every frame. Each file has its sha256 in the `files` table.
+- `exposure`: a reference to a layer of an exposure sheet. The picture for a frame is the drawing the sheet shows on that
+  frame. The stack carries the sha256 of the sheet; the sheet carries the sha256 of every drawing. A drawing's path is read
+  relative to the folder of the sheet.
+
+Kinds, in the only order allowed from the bottom: `background`, `background-overlay`, `character`, `effects`, `foreground`.
+A character layer may only point at a `character` layer of a sheet, an effects layer only at an `effects` layer, the other
+kinds only at a `background` or `camera` layer.
+
+### The rules
+
+Rule | What it checks | Verdicts
+---|---|---
+LAY-01 well formed | Format `layers-1`; canvas [width, height]; colour `sRGB8`; fps 24; frames from 1 to 14400; layer names used once; known kinds in the allowed order; the bottom layer is the background and there is exactly one background; every layer has `images` (one for every frame, each with a sha256) or `exposure`; a sheet it points to is well formed, is for the same shot with the same number of frames, has the named layer, of a kind that fits, with exactly one drawing on every frame | anything wrong is FAIL, and the other rules are not judged
+LAY-02 files | Every picture exists, is an 8 bit PNG that decodes, is exactly the canvas size and has the declared sha256; an exposure sheet is the file whose sha256 the stack names; every picture used above the bottom layer has an alpha channel | anything else is FAIL
+LAY-03 no holes | The bottom layer is fully opaque (alpha 255 on every pixel) on every frame | any pixel that is not, or a bottom picture that could not be used, is FAIL
+LAY-04 repeatable | Every frame from 0 to the last can be composited, and compositing it twice, each time reading the stack and its files again from disk, gives the same pixels byte for byte | a frame that cannot be composited, or that comes out different, is FAIL
+LAY-05 shown | A character or effects layer that points at an exposure sheet is not a fully transparent picture on a frame where the sheet shows a drawing. Every layer puts a visible pixel in the picture on some frame: a pixel that is not fully transparent and not behind a fully opaque pixel of a layer above | an empty picture where the sheet shows a drawing is FAIL. A layer that is never seen in the whole shot is NEEDS REVIEW
+
+### Compositing
+
+`composite(stack_path, n)` puts the layers of frame n on top of each other from the bottom with plain "over" and straight
+(not premultiplied) alpha, in whole numbers:
+
+    out = (top x alpha + under x (255 - alpha) + 127) // 255      for red, green and blue, alpha from 0 to 255
+
+It works on the stored sRGB values as they are, with no conversion to linear light and no colour profile. The result is an
+opaque picture, `uint8`, shape (height, width, 3), red green blue. A file that is not the one named (its sha256 differs), is
+not the canvas size, or has no alpha channel above the bottom layer is refused with an error, never used.
+
+### Export and verify (`export-1`)
+
+`export(stack_path, out_dir)` checks the stack first. A stack that FAILs is not exported. `out_dir` must be new or empty:
+nothing is ever written over. The frames are written into a folder beside `out_dir` and moved into place only when every
+frame and the manifest are written, so a stopped export leaves nothing half-made in `out_dir`. To undo an export, delete its folder.
+
+The folder then holds `frame_00000.png`, `frame_00001.png`, ... and `export.json`:
+
+Field | Meaning
+---|---
+`format`, `rules` | `export-1` and the rules version that checked the stack
+`shot`, `frames`, `canvas`, `fps`, `colour` | copied from the stack
+`check` | the verdict of the stack check at export: `PASS` or `NEEDS REVIEW`
+`stack` | `file` (the stack, relative to the export folder) and its `sha256`
+`inputs` | every exposure sheet and every picture any frame uses: `file` (relative to the folder of the stack) and `sha256`
+`frame_files` | for every frame: `n`, `file`, `sha256` and `bytes` of the PNG, and `pixels`, the sha256 of the frame as raw red green blue bytes
+
+The manifest carries no clock time, so exporting the same stack twice gives the same manifest byte for byte.
+
+`verify(manifest_path)` has one rule:
+
+Rule | What it checks | Verdicts
+---|---|---
+EXPORT-01 | The folder holds exactly the frames the manifest lists and nothing else beside the manifest; every frame decodes, is the canvas size, and has the listed sha256 and byte count; the stack and every input still have the sha256 they had at export | a missing, extra or changed frame is FAIL. An input or the stack changed or gone since the export (a stale export) is FAIL
+
+### Settings
+
+Name | Value | Meaning
+---|---|---
+`FPS` | 24 | the only frame rate accepted
+`COLOUR` | `sRGB8` | the only colour setting accepted
+`KINDS` | see above | the layer kinds, in the only order allowed
+`SHEET_KIND` | see above | which kind of sheet layer each kind of stack layer may point at
+`MAX_SIDE` | 16384 | the widest or tallest canvas accepted
+`KEEP` | 16 | decoded pictures kept in memory at once
+`PNG_LEVEL` | 3 | compression of exported frames (lossless; fixed so the same pixels give the same file)
+`MANIFEST` | `export.json` | the name of the export manifest (`manifest.json` is the studio runner's own name)
+
+## Choices made where the brief was silent (the stricter one each time)
+
+- Only 8 bit PNG is accepted, told by the first bytes of the file and not by its name. It is lossless and decodes the same everywhere.
+- A sheet checked with no plan shot cannot pass EXP-02: its length was compared with nothing.
+- `action` means 24 drawings a second. Movement that only needs 12 to 24 is classed `run`.
+- A character layer cannot be classed `still`. A character that does not move is a `hold` with a reason, and goes to a person.
+- A hold is measured across the line between two motion spans, so cutting a span into short pieces does not hide a long hold.
+- Every frame of every layer must be in exactly one motion span.
+- Paths must stay inside the folder of the sheet or the stack. An absolute path, or one that climbs out with `..`, fails.
+- A name written twice in one JSON block fails (JSON readers usually keep the last one without a word).
+- EXP-04 looks at the picture as it can be seen, so copies that differ only under fully transparent pixels are still copies. Near copies go to a person.
+- There is exactly one background layer and it is the bottom layer. Every layer has a picture on every frame; a layer with nothing to show uses a fully transparent picture.
+- "Never puts a visible pixel in the picture" counts a layer that is always hidden behind opaque layers above, not only one that is transparent.
+- A stack that fails its check is not exported, and an export never writes into a folder that holds anything.
+- Anything in an export folder that the manifest does not list fails EXPORT-01, whatever it is.
+- The commands exit 3, not 0, on NEEDS REVIEW, so a caller that reads only the exit code cannot take it for a pass.
+
+## What this does not do
+
+- EXP-06 checks that parents are named and well formed, and compares them with `records` when given. It does not open the
+  parent files: whether the named design set and movement data are on record is for the runner to supply.
+- The cadence classes are taken from the sheet as written. Whether a span really is a walk and not a run is not measured.
+- `verify` trusts the manifest it is given. Binding a manifest to the studio record is the runner's job.
+- A shot's frame count here is round((end - start) x 24), as asked. The timeline gate gives some shots one frame more or
+  fewer (it rounds the film as a whole). A plan shot that states `f=(first, end)` is held to that range.
+- Exported PNG bytes depend on the version of the PNG writer. `pixels` in the manifest is the hash to compare across machines.
