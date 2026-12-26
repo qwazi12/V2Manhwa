@@ -1,8 +1,12 @@
 """CAMERA GATE. camera_gate.py PLAN_MODULE BAKE.json OUT_DIR      (a scene module name in place of BAKE.json measures the live scene: for authoring only)
-Measures the camera and the bodies AS BAKED against the shot plan: the gate reads the movement data, never the scene. A written reason (ok='...') in the plan turns a fault into a noted exception. Exit 1 on any fault."""
+Measures the camera and the bodies AS BAKED against the shot plan: the gate reads the movement data, never the scene.
+A written reason (ok='...') in the plan does NOT pass a fault. It turns it into an EXCEPTION the plan asks for, which is a NEEDS REVIEW finding:
+a person decides it against the baked frames. The author of the plan cannot waive it.
+The line of action is the scene's own: the plan names its anchor (ANCHORS=dict(axis=(x,y,z))). With none named, screen direction is not
+judged against any default and that is itself a NEEDS REVIEW finding. Exit 1 on any fault."""
 import sys,importlib,math,numpy as np; from pathlib import Path
 from cam import *
-FPS=24; W,H=1280,720; LIM=(2,4); RULES='cam-2'
+FPS=24; W,H=1280,720; LIM=(2,4); RULES='cam-3'
 class Live:
     """the scene itself, for authoring. Not what the gate is recorded from."""
     def __init__(s,sc): s.sc=sc
@@ -68,12 +72,12 @@ def run(S,sc,goal):
             if v<n*.6: add(s,'contact',f'{w} {j_} is out of the picture, the grip cannot be understood')
         v=C[0][1]-C[0][0]; el=math.degrees(math.asin(v[1]/np.linalg.norm(v))); real_a='high' if el<-9 else 'low' if el>1.5 else 'eye'; m['el']=el
         if real_a!=s['angle']: add(s,'angle',f"called {s['angle']}, camera looks {'down' if el<0 else 'up'} {abs(el):.0f} degrees",'FAIL' if abs(el)>12 or s['angle']!='eye' and real_a!=s['angle'] and not(s['angle']=='low' and C[0][0][1]<.75) else 'note')
-        right=np.cross([0,1,0],D[0]); at=A(goal)-(C[0][1]); m['side']=float(right@at)/np.linalg.norm(at); m['D']=D[0]; m['E']=C[0][0]; m['Eend']=C[-1][0]; m['Dend']=D[-1]; m['look']=C[0][1]
+        right=np.cross([0,1,0],D[0]); at=None if goal is None else A(goal)-(C[0][1]); m['side']=None if at is None else float(right@at)/np.linalg.norm(at); m['D']=D[0]; m['E']=C[0][0]; m['Eend']=C[-1][0]; m['Dend']=D[-1]; m['look']=C[0][1]
         M.append(m)
     # across cuts
     for p,m in zip([None]+M[:-1],M):
         s=m['s']
-        if m['side']<-.05: add(s,'axis','camera crossed the line: danger is now on the left of the screen')
+        if m['side'] is not None and m['side']<-.05: add(s,'axis','camera crossed the line of action: its anchor is now on the left of the screen')
         if p and (p['s'].get('focus'),p['s'].get('part','head'))==(s.get('focus'),s.get('part','head')) and s.get('focus') and p['size'] and m['size']:
             g=math.degrees(math.acos(max(-1,min(1,p['Dend']@m['D'])))); q=max(p['size'],m['size'])/max(1e-6,min(p['size'],m['size']))
             if g<30 and q<1.5: add(s,'jump cut',f"same subject, {g:.0f} degrees and {q:.1f}x size from shot {p['s']['id']}")
@@ -84,19 +88,22 @@ def run(S,sc,goal):
     for m in M:                                                     # longest run with the same size, angle and place
         key=(m['s']['size'],m['s']['angle'],m['s']['move']); st=st+m['n'] if key==prev else m['n']; prev=key
         if st/FPS>LIM[1]: add(m['s'],'pacing',f'{st/FPS:.1f} s without a change of size, angle or movement')
+    if goal is None and S: X.append((S[0]['id'],'REVIEW','axis','the plan names no line-of-action anchor (ANCHORS axis), so screen direction across cuts was not judged'))
     return X,M
+def verdict(X): return 'FAIL' if any(x[1]=='FAIL' for x in X) else 'NEEDS REVIEW' if any(x[1] in('EXCEPTION','REVIEW') for x in X) else 'PASS'
 def report(S,X,M,out,name,start):
-    L=[f'# Shot list and camera check: {name}','',f'Verdict: **{"FAIL" if any(x[1]=="FAIL" for x in X) else "PASS"}**. {len(S)} shots, {sum(m["n"] for m in M)} frames at 24 a second, average {sum(m["n"] for m in M)/len(M)/24:.2f} s per shot.','',"The check measures the camera path and framing. It does not judge taste: that needs a person watching at normal speed.",'','| Shot | Time (s) | Frames | Drawings on twos | Source | Size, angle, lens | Move, top speed | Beat | Audience feels | Composition | Why this camera | Light |','|---|---|---|---|---|---|---|---|---|---|---|---|']
+    L=[f'# Shot list and camera check: {name}','',f'Verdict: **{verdict(X)}**. {len(S)} shots, {sum(m["n"] for m in M)} frames at 24 a second, average {sum(m["n"] for m in M)/len(M)/24:.2f} s per shot.','',"The check measures the camera path and framing. It does not judge taste: that needs a person watching at normal speed.",'','| Shot | Time (s) | Frames | Drawings on twos | Source | Size, angle, lens | Move, top speed | Beat | Audience feels | Composition | Why this camera | Light |','|---|---|---|---|---|---|---|---|---|---|---|---|']
     f=0
     for s,m in zip(S,M): L.append(f"| {s['id']} | {s['t'][0]-start:.2f} to {s['t'][1]-start:.2f} | {f} to {f+m['n']-1} | {math.ceil(m['n']/2)} | {s['panel']} | {s['size']}, {s['angle']}, {s['cam'][2]} deg | {s['move']}, {m['speed']:.1f} m/s | {s['beat']} | {s['feel']} | {s['compose']} | {s['why']} | {s['light']} |"); f+=m['n']
     L+=['','## Camera positions (metres: right, up, away)','| Shot | From | Looking at | To | Travels with |','|---|---|---|---|---|']+[f"| {s['id']} | {tuple(round(float(v),2) for v in m['E'])} | {tuple(round(float(v),2) for v in m['look'])} | {tuple(round(float(v),2) for v in m['Eend'])} | {s.get('on','')} |" for s,m in zip(S,M)]
     L+=['','## Findings']+([f'- {a} {b}: {c}, {d}' for a,b,c,d in X] or ['- none']); Path(out,'SHOT-LIST-AND-CAMERA-CHECK.md').write_text('\n'.join(L)+'\n')
-def diagram(S,M,sc,out,goal):
+def diagram(S,M,sc,out,anchors):
     import cv2
     Z=36; ox,oz=34,18; w,h=int(48*Z),int(32*Z); m=np.full((h,w,3),250,np.uint8); P=lambda p:(int((p[0]+ox)*Z),int(h-(p[2]+oz)*Z))
     for i in range(-34,14,2): cv2.line(m,P((i,0,-18)),P((i,0,14)),(232,232,232),1)
     for i in range(-18,14,2): cv2.line(m,P((-34,0,i)),P((14,0,i)),(232,232,232),1)
-    cv2.line(m,P((-34,0,2)),P((14,0,4.6)),(120,120,230),2); cv2.putText(m,'line of action: cameras stay below it',P((-12,0,5.2)),0,.55,(90,90,220),1,16); cv2.circle(m,P(goal),20,(60,60,220),3); cv2.putText(m,'danger',P((7.6,0,6.1)),0,.55,(60,60,220),1,16)
+    if anchors.get('line'): a_,b_=anchors['line']; cv2.line(m,P(a_),P(b_),(120,120,230),2); cv2.putText(m,'line of action: cameras stay on one side of it',P(((a_[0]+b_[0])/2-8,0,(a_[2]+b_[2])/2+1.6)),0,.55,(90,90,220),1,16)
+    if anchors.get('axis'): g_=anchors['axis']; cv2.circle(m,P(g_),20,(60,60,220),3); cv2.putText(m,'axis anchor',P((g_[0]-1.4,0,g_[2]+1.1)),0,.55,(60,60,220),1,16)
     R=np.random.default_rng(4); used=[]
     for s,k in zip(S,M):
         c=tuple(int(v) for v in R.integers(20,170,3)); a,b=P(k['E']),P(k['Eend']); d=k['D']/np.hypot(k['D'][0],k['D'][2]); f=math.radians(s['cam'][2]/2)
@@ -107,7 +114,7 @@ def diagram(S,M,sc,out,goal):
         used.append((x,y)); cv2.putText(m,s['id'],(x,y),0,.62,c,2,16)
     cv2.putText(m,'CAMERA PATHS FROM ABOVE   dot = start, arrow = travel, thin lines = view, 1 square = 2 m',(20,34),0,.75,(40,40,40),2,16); cv2.imwrite(str(Path(out,'camera-paths.png')),m)
 if __name__=='__main__':
-    import json; P=importlib.import_module(sys.argv[1]); sc=Baked(json.loads(Path(sys.argv[2]).read_text()),P.SHOTS) if sys.argv[2].endswith('.json') else Live(importlib.import_module(sys.argv[2])); out=sys.argv[3]; Path(out).mkdir(parents=True,exist_ok=True); goal=getattr(P,'DANGER',(9,1,5))
-    X,M=run(P.SHOTS,sc,goal); report(P.SHOTS,X,M,out,sys.argv[1],P.SHOTS[0]['t'][0]); diagram(P.SHOTS,M,sc,out,goal)
-    for a,b,c,d in X: print(b,a,c,'|',d)
-    bad=sum(x[1]=='FAIL' for x in X); print('CAMERA GATE:','FAIL, %d faults'%bad if bad else 'PASS'); sys.exit(bool(bad))
+    import json; P=importlib.import_module(sys.argv[1]); sc=Baked(json.loads(Path(sys.argv[2]).read_text()),P.SHOTS) if sys.argv[2].endswith('.json') else Live(importlib.import_module(sys.argv[2])); out=sys.argv[3]; Path(out).mkdir(parents=True,exist_ok=True); anchors=getattr(P,'ANCHORS',{})
+    X,M=run(P.SHOTS,sc,anchors.get('axis')); report(P.SHOTS,X,M,out,sys.argv[1],P.SHOTS[0]['t'][0]); diagram(P.SHOTS,M,sc,out,anchors)
+    for a,b,c,d in X: print('NEEDS REVIEW (the plan asks for an exception)' if b=='EXCEPTION' else 'NEEDS REVIEW' if b=='REVIEW' else b,a,c,'|',d)
+    bad=sum(x[1]=='FAIL' for x in X); rev=sum(x[1] in('EXCEPTION','REVIEW') for x in X); print('CAMERA GATE:','FAIL, %d faults'%bad if bad else 'NEEDS REVIEW, %d to decide'%rev if rev else 'PASS'); sys.exit(bool(bad))

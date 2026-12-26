@@ -24,8 +24,8 @@ def g_source(c):
     with tempfile.TemporaryDirectory() as t: p=c.rerun(t); same=p.exists() and CK.sha(p)==CK.sha(c.file)
     return [rec('SRC-01','PASS' if same else 'FAIL','made again from its inputs, the file comes out byte for byte the same' if same else 'made again from its inputs, the file comes out different (or not at all)','the file on record is exactly what its inputs produce')]
 def g_camera(c):
-    import camera_gate as CG; P=c.plan(); X,_=CG.run(P.SHOTS,CG.Baked(c.bake(),P.SHOTS),getattr(P,'DANGER',(9,1,5)))
-    return [rec('CAM-'+rule,'FAIL' if sev=='FAIL' else 'PASS',f'{sev}: {msg}'[:220],shot=i) for i,sev,rule,msg in X if sev!='note'] or [rec('CAM','PASS',f'no camera fault in {len(P.SHOTS)} shots')]
+    import camera_gate as CG; P=c.plan(); K=CG.Baked(c.bake(),P.SHOTS); X,_=CG.run(P.SHOTS,K,getattr(P,'ANCHORS',{}).get('axis')); V=dict(FAIL='FAIL',EXCEPTION='NEEDS REVIEW',REVIEW='NEEDS REVIEW')
+    return [rec('CAM-'+rule,V[sev],('the plan asks for an exception; a person decides it against the baked frames: ' if sev=='EXCEPTION' else '')+msg[:230],'the measured camera matches the plan' if sev!='REVIEW' else 'the plan names the anchor of its line of action',shot=i,frames=list(K.G[i])) for i,sev,rule,msg in X if sev in V] or [rec('CAM','PASS',f'no camera fault in {len(P.SHOTS)} shots')]
 def g_blocking(c):
     F=c.bake()['frames']; E=[]
     for s in c.plan().SHOTS: held=[b for (a,h),(b,j) in zip(s.get('meet',[])[::2],s.get('meet',[])[1::2])]+s.get('falling',[]); E+=blocking.check(F,s,held=held)[0]
@@ -45,17 +45,20 @@ ROUTES={
  'world':{'world':(g_world,['world/qa.py','world/engine.py'])},
 }
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
-def run_gates(m,i,policy,ctx,only_missing=False):
-    """answer every routed gate the policy requires of this file and record each verdict. Returns {gate: verdict or why it was not run}."""
+def run_gates(m,i,policy,ctx):
+    """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken
+    on trust. If what is on record is exactly what the check finds now (same verdict, same evidence, same checker code) nothing is written.
+    If it differs, the check's own result replaces it and the difference is reported. Returns {gate: verdict or why it was not run}."""
     from manifest import gates_for
     a=m.d['artifacts'][i]; gates,bad=gates_for(policy,a['kind']); out={}
     for g,rv in gates.items():
         r=routed(a['kind'],g)
         if not r: out[g]='NOT RUN: answered by a person, or by a stage that is not built yet'; continue
-        if only_missing and m.verdict(i,g,rv): out[g]=m.verdict(i,g,rv)['verdict']; continue
         fn,files=r
         try: E=list(fn(ctx))
         except Exception as x: E=[rec(g.upper(),'FAIL',f'the check itself crashed: {type(x).__name__}: {x}'[:220],'the check runs to the end')]
         if not E: E=[rec(g.upper(),'NEEDS REVIEW','the check produced no evidence')]
-        v=CK.agg(E); m.record(i,g,v,[e for e in E if e['verdict']!='PASS'] or E[:3],rule_version=rv,tool=f'{g}@{ident(files)}'); out[g]=v
+        v=CK.agg(E); keep=[e for e in E if e['verdict']!='PASS'] or E[:3]; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=lambda X:json.loads(json.dumps([[e.get(k) for k in('rule','verdict','shot','frames','expected','observed')] for e in X]))
+        if was and was['verdict']==v and was.get('tool')==tool and K(was['evidence'])==K(keep): out[g]=v; continue
+        m.record(i,g,v,keep,rule_version=rv,tool=tool); out[g]=v if not was else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
     return out

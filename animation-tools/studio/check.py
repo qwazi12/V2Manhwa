@@ -15,7 +15,7 @@ POLICY=dict(
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
-  'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-2','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
+  'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-3','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
   'sheet': {'sheet':'sheet-1'},
   'world': {'world':'world-1'},                   # a world file passes the world gate (scale, collision, support, cause, continuity, light, camera)
   'preview':{'review':'review-1'},                # a grey preview is for looking at: only a reviewer's recorded look could clear it, and it is never the film

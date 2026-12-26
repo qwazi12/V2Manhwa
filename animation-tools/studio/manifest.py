@@ -195,10 +195,20 @@ def guard(m,ids,policy,mode):
         if P: raise Blocked(P)
     return P
 def promote(m,i,policy,dest):
-    """copy an artifact into the release folder. Only possible when it and everything under it is clean."""
+    """copy an artifact into the release folder. Only possible when it and everything under it is clean.
+    Judged, copied and judged again under the lock, against the manifest as it is on disk at that moment (never this object's older copy).
+    The copy is made beside the destination and its bytes are compared with the registered hash before it is moved into place, read-only:
+    a file changed between the check and the copy cannot reach the release folder."""
     import shutil
-    with m._tx():                                               # judged and copied under the lock, against what is on disk at that moment
-        guard(m,[i],policy,'release'); a=m.d['artifacts'][i]; Path(dest).parent.mkdir(parents=True,exist_ok=True); shutil.copy(m.file(i),dest)
+    with m._tx():
+        guard(m,[i],policy,'release'); a=m.d['artifacts'][i]; dest=Path(dest); dest.parent.mkdir(parents=True,exist_ok=True); tmp=dest.with_name(f'{dest.name}.{os.getpid()}.staged')
+        try:
+            shutil.copyfile(m.file(i),tmp)
+            if sha(tmp)!=a['sha256']: raise Blocked([dict(code='CHANGED',artifact=i,gate=None,detail='the file changed between the check and the copy; nothing was released')])
+            guard(m,[i],policy,'release')                       # and everything it was made from is still what was judged
+            os.chmod(tmp,0o444); os.replace(tmp,dest)
+        finally:
+            if tmp.exists(): tmp.unlink()
         m.d['releases'].append(dict(artifact=i,sha256=a['sha256'],fp=a['fp'],version=a['version'],to=str(dest),time=now()))
     return dest
 if __name__=='__main__':

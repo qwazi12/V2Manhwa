@@ -5,12 +5,16 @@ Step 1b: manifest writes under failure (a stale copy, a writer that dies, two wr
 Step 3: the one runner. Both projects go through the same command; outputs are reproducible; a second run does no work; an interrupted run
 picks up where it stopped; a failed gate or a failed command blocks what depends on it; a diagnostic stage still runs but only as a DRAFT.
 
+Step 2b (Dot's corrections): the neck and limb lengths are MEASURED from the baked joints, the rig's own report is not taken as proof; a
+camera exception written in the plan is a finding for a person, not a pass; the line of action is the scene's own anchor; a promotion is
+re-checked against the bytes actually copied; gates are run every time, so a verdict written into the manifest by hand does not stand.
+
 Step 2: the movement and camera gates read the BAKED data, never the scene. Each negative test first shows the untouched baked data has no
-failure of that rule, then plants one fault in a copy of the baked data only. The scene code is not touched, so a gate that still read the
+failure of that rule IN THAT SHOT, then plants one fault in a copy of the baked data only. The scene code is not touched, so a gate that still read the
 scene would miss every one of them."""
 import sys,os,json,copy,tempfile,subprocess,shutil,numpy as np; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]; DEST=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else None; os.chdir(R/'grey3d')
-import movement as MV, timeline as TL, camera_gate as CG; from shots34 import SHOTS
+import movement as MV, timeline as TL, camera_gate as CG; from shots34 import SHOTS,ANCHORS
 T=Path(tempfile.mkdtemp()); OUT=[]; p=subprocess.run([sys.executable,'bake.py',str(T/'bake.json')],cwd=R/'grey3d',capture_output=True,text=True)
 if not (T/'bake.json').exists(): sys.exit('could not bake the movement data from this checkout:\n'+p.stdout+p.stderr)
 BAKE=json.loads((T/'bake.json').read_text()); G=TL.ranges(SHOTS); span=lambda i:range(*G[i])
@@ -19,11 +23,11 @@ def shift(F,w,d):
     for j,q in F['J'][w].items():
         if isinstance(q,list) and len(q)==3 and not isinstance(q[0],list) and j not in('face','right','up','chestf','chestr','spine','nose'): F['J'][w][j]=[q[0]+d[0],q[1]+d[1],q[2]+d[2]]
 mfail=lambda b,sh=SHOTS:{(r['rule'],r['shot']) for r in MV.check(b,sh) if r['verdict']=='FAIL'}
-MB=mfail(BAKE); print('--- baseline, movement gate on the untouched baked data:','clean' if not MB else f'ALREADY FAILS {sorted(MB)}')
+MB=mfail(BAKE); print('--- baseline, movement gate on the untouched baked data:','clean' if not MB else f'ALREADY FAILS, and stays failed: {sorted(MB)}')
 def mneg(i,name,plant,want,shots=None):
-    b=copy.deepcopy(BAKE); sh=copy.deepcopy(shots or SHOTS); plant(b,sh); new=mfail(b,sh)-MB; report(i,name,not MB and want in new,f"baseline clean: {not MB}; new failures: {sorted(new) or 'none'}; wanted {want}")
+    b=copy.deepcopy(BAKE); sh=copy.deepcopy(shots or SHOTS); plant(b,sh); new=mfail(b,sh)-MB; report(i,name,want not in MB and want in new,f"untouched data already fails this rule there: {want in MB}; new failures: {sorted(new) or 'none'}; wanted {want}")
 def mpos(i,name,plant):
-    b=copy.deepcopy(BAKE); sh=copy.deepcopy(SHOTS); plant(b,sh); new=mfail(b,sh)-MB; report(i,name,not MB and not new,f"baseline clean: {not MB}; new failures: {sorted(new) or 'none'}; wanted none")
+    b=copy.deepcopy(BAKE); sh=copy.deepcopy(SHOTS); plant(b,sh); new=mfail(b,sh)-MB; report(i,name,not new,f"new failures: {sorted(new) or 'none'}; wanted none")
 def f(b,s):
     for n in list(span('S'))[5:9]: b['frames'][n]['J']['hero']['Lankle'][1]=-.05
 mneg('MOV-N1','a foot goes 5 cm under the floor in the baked data',f,('MOV-01','S'))
@@ -41,8 +45,22 @@ def f(b,s): d=b['frames'][list(span('S'))[6]]['diag']['hero']; d['arm']=.05; d['
 mneg('MOV-N5','a settled hand is short of what it holds',f,('MOV-03','S'))
 def f(b,s): d=b['frames'][list(span('S'))[6]]['diag']['hero']; d['arm']=.05; d['moving']=True
 mpos('MOV-P2','a hand still travelling between poses is not judged for reach',f)
-def f(b,s): b['frames'][list(span('S'))[6]]['diag']['hero']['neck']=95
-mneg('MOV-N6','a head turned 95 degrees from the chest',f,('MOV-04','S'))
+def turn(b,deg):
+    j=b['frames'][list(span('S'))[6]]['J']['hero']; up=np.array(j['spine'],float); up/=np.linalg.norm(up); cf=np.array(j['chestf'],float); cf=cf-(cf@up)*up; cf/=np.linalg.norm(cf); a=np.radians(deg); j['nose']=list(map(float,cf*np.cos(a)+np.cross(up,cf)*np.sin(a)))
+def f(b,s): turn(b,95); b['frames'][list(span('S'))[6]]['diag']['hero']['neck']=0.
+mneg('MOV-N6','a head turned 95 degrees from the chest in the joints, while the rig reports 0',f,('MOV-04','S'))
+def f(b,s): turn(b,70); b['frames'][list(span('S'))[6]]['diag']['hero']['neck']=95.
+mpos('MOV-P3','the rig reports 95 degrees but the joints measure 70: the measurement decides, not the report',f)
+def f(b,s):
+    for n in list(span('S'))[5:9]: j=b['frames'][n]['J']['hero']; h_,k_=np.array(j['Lhip']),np.array(j['Lknee']); j['Lknee']=list(map(float,h_+(k_-h_)*.85))
+mneg('MOV-N9','a thigh is 15% short for four frames while the rig reports nothing wrong',f,('MOV-08','S'))
+def f(b,s): b['frames'][list(span('S'))[6]]['diag']['hero']['over']=float('nan')
+mneg('MOV-N10','a rig report with a number that is not a number cannot be passed',f,('MOV-00','all'))
+def f(b,s): b['frames'][list(span('S'))[6]]['J']['hero']['Rhand'][1]=float('inf')
+mneg('MOV-N11','a joint at infinity cannot be passed',f,('MOV-00','all'))
+def f(b,s): b['frames'][list(span('S'))[6]]['diag']['hero'].pop('root')
+mneg('MOV-N12','a rig report with a field missing cannot be passed',f,('MOV-00','all'))
+short=sorted({k[1] for k in MB if k[0]=='MOV-08'}); report('MOV-R1','measured from the joints, the real sample has limbs that change length; the rig never reported it',bool(short) and not any(k[0]=='MOV-03' for k in MB),f"limbs change length in shots {short}; the rig's own reach report (MOV-03) fails in: {sorted(k[1] for k in MB if k[0]=='MOV-03') or 'none'}")
 def f(b,s):
     for n in span('S'): F_=b['frames'][n]; F_['J']['spiky']=copy.deepcopy(F_['J']['hero']); shift(F_,'spiky',(.05,0,0))      # standing inside the hero for the whole shot
 mneg('MOV-N7','two bodies in the same place',f,('MOV-05','S'))
@@ -50,7 +68,7 @@ def f(b,s):
     for n in span('S'): b['frames'][n].pop('diag')
 mneg('MOV-N8','baked data that carries no rig measurements cannot be passed',f,('MOV-00','all'))
 # ---- camera, from the baked camera
-def cfail(b): return {(i,rule) for i,sev,rule,msg in CG.run(SHOTS,CG.Baked(b,SHOTS),(9,1,5))[0] if sev=='FAIL'}
+def cfail(b,axis=ANCHORS['axis']): return {(i,rule) for i,sev,rule,msg in CG.run(SHOTS,CG.Baked(b,SHOTS),axis)[0] if sev=='FAIL'}
 CB=cfail(BAKE); print('--- baseline, camera gate on the untouched baked data:','clean' if not CB else f'ALREADY FAILS {sorted(CB)}')
 def cneg(i,name,plant,want):
     b=copy.deepcopy(BAKE); plant(b); new=cfail(b)-CB; report(i,name,not CB and want in new,f"baseline clean: {not CB}; new failures: {sorted(new) or 'none'}; wanted {want}")
@@ -73,6 +91,17 @@ for n in span(on['id']): b['frames'][n]['diag'].pop(on['on'],None)
 try: cfail(b); ok=False
 except SystemExit: ok=True
 report('CAM-N5','a travelling camera with no baked path point to travel with is refused, not guessed',ok,'refused' if ok else 'ran anyway')
+# ================= step 2b: camera exception, scene anchors
+import gateset, types
+class Fix(gateset.Ctx):
+    def __init__(s,b,plan): s._b=b; s._p=plan
+    def bake(s): return s._b
+    def plan(s): return s._p
+PL=types.SimpleNamespace(SHOTS=SHOTS,ANCHORS=ANCHORS); E=gateset.g_camera(Fix(BAKE,PL)); o=[e for e in E if e['shot']=='O']
+report('CAM-N6','a camera exception written in the plan is a finding for a person to decide, never a pass',bool(o) and all(e['verdict']=='NEEDS REVIEW' for e in o) and gateset.CK.agg(E)=='NEEDS REVIEW',f"shot O: {[(e['rule'],e['verdict']) for e in o]}; camera gate as a whole: {gateset.CK.agg(E)}")
+E=gateset.g_camera(Fix(BAKE,types.SimpleNamespace(SHOTS=SHOTS))); a_=[e for e in E if e['rule']=='CAM-axis']
+report('CAM-N7','a plan that names no line-of-action anchor is not judged against a built-in default; that is a finding',len(a_)==1 and a_[0]['verdict']=='NEEDS REVIEW' and not cfail(BAKE,None),f"axis: {[(e['verdict'],e['observed'][:60]) for e in a_]}")
+x0,y0,z0=ANCHORS['axis']; mirror=cfail(BAKE,(x0,y0,-40.)); report('CAM-N8','the axis rule measures against the anchor the scene gives: with the anchor on the other side, cameras have crossed the line',any(r=='axis' for _,r in mirror) and not any(r=='axis' for _,r in CB),f"with the scene's own anchor: {sorted(i for i,r in CB if r=='axis') or 'no crossing'}; anchor moved behind the cameras: crossing in {len([1 for _,r in mirror if r=='axis'])} shots")
 # ================= step 1b: manifest writes under failure
 from manifest import Manifest,guard,Blocked; import check as CK, signal, time
 def refuses(fn,exc=(ValueError,Blocked,SystemExit)):
@@ -92,6 +121,17 @@ def order(first):
     w1=lambda:a.register('p','panel','p'); w2=lambda:refuses(lambda:b.record('film','look','PASS',EV,rule_version='t-1'))
     (w1(),w2()) if first=='parent' else (w2(),w1()); return {x['code'] for x in Manifest(d/'manifest.json').problems(['film'],POL)}
 a,b=order('parent'),order('child'); report('TX-03','two writers, one changing an input while the other approves the film made from it: the film is stale whichever lands first',{'STALE INPUT'}<=a and {'STALE INPUT'}<=b,f'input first: {sorted(a)}; approval first: {sorted(b)}')
+import manifest as MF, shutil as SH
+d,m=mini(); m.source('test fixture',True,by='test'); MF.promote(m,'film',POL,d/'release/film'); n=Manifest(d/'manifest.json')
+report('TX-04','control: a clean, permitted file is released, read-only, and the release is on record',(d/'release/film').read_text()=='film' and not os.access(d/'release/film',os.W_OK) and len(n.d['releases'])==1 and len(list((d/'release').iterdir()))==1,f"released: {(d/'release/film').exists()}, writable: {os.access(d/'release/film',os.W_OK)}, releases on record: {len(n.d['releases'])}")
+d,m=mini(); m.source('test fixture',True,by='test'); real=SH.copyfile
+def swap(a,b,*k,**kw): Path(a).write_text('swapped after the check'); return real(a,b,*k,**kw)
+SH.copyfile=swap
+try: r_=refuses(lambda:MF.promote(m,'film',POL,d/'release/film'))
+finally: SH.copyfile=real
+report('TX-05','the file is swapped between the check and the copy: nothing reaches the release folder',r_ and not list((d/'release').iterdir()) and not Manifest(d/'manifest.json').d['releases'],f"refused: {r_}; files in the release folder: {len(list((d/'release').iterdir()))}; releases on record: {len(Manifest(d/'manifest.json').d['releases'])}")
+d,m=mini(); m.source('test fixture',True,by='test'); stale=Manifest(d/'manifest.json'); Manifest(d/'manifest.json').record('film','look','FAIL',[dict(rule='T',verdict='FAIL',observed='fixture: failed after the first tool read the manifest')],rule_version='t-1'); r_=refuses(lambda:MF.promote(stale,'film',POL,d/'release/film'))
+report('TX-06','a tool holding an older copy of the manifest, in which the film still passed, cannot release it',r_ and not (d/'release/film').exists(),f"refused: {r_}; released: {(d/'release/film').exists()}")
 # ================= step 3: the one runner
 RUN=[sys.executable,str(R/'studio/run.py')]
 def go(pj,out): p=subprocess.run(RUN+[str(pj),'--out',str(out)],capture_output=True,text=True); rep=json.loads((Path(out)/'gate-report.json').read_text()) if (Path(out)/'gate-report.json').exists() else None; return p.returncode,rep
@@ -129,6 +169,11 @@ d=tiny('flaky',None); pj=json.loads((d/'p.json').read_text()); pj['stages'][2].u
 report('RUN-11','a command that fails once and then works is retried and the run completes',c10==3 and b_['state']=='RAN' and b_['attempts']==2 and st(r10)['c']=='RAN',f"b: {b_['state']} after {b_['attempts']} tries; c: {st(r10)['c']}")
 d=tiny('broken',None); pj=json.loads((d/'p.json').read_text()); pj['stages'][2].update(run=['{py}','-c',flaky,'{out}/a.txt','{out}/b.txt',str(d/'count'),'99'],retries=2); (d/'p.json').write_text(json.dumps(pj)); c11,r11=go(d/'p.json',d/'out'); b_=next(r for r in r11['stages'] if r['stage']=='b')
 report('RUN-12','a command that keeps failing stops after its allowed tries, and what needs it is blocked',c11==1 and b_['state']=='FAILED' and b_['attempts']==3 and st(r11)['c']=='BLOCKED' and not (d/'out/c.txt').exists() and 'b' not in Manifest(d/'out/manifest.json').d['artifacts'],f"exit {c11}; b: {b_['state']} after {b_['attempts']} tries; c: {st(r11)['c']}; nothing registered for b: {'b' not in Manifest(d/'out/manifest.json').d['artifacts']}")
+d=tiny('moved',None); pj=json.loads((d/'p.json').read_text()); pj['stages'][2]['run']=['{py}','-c',"import sys,shutil; open(sys.argv[1],'a').write(' and more'); shutil.copy(sys.argv[1],sys.argv[2])",'{out}/a.txt','{out}/b.txt']; (d/'p.json').write_text(json.dumps(pj)); c12,r12=go(d/'p.json',d/'out'); b_=next(r for r in r12['stages'] if r['stage']=='b')
+report('RUN-14','an input changes while the stage that reads it is running: nothing that stage made is registered',c12==1 and b_['state']=='FAILED' and 'b' not in Manifest(d/'out/manifest.json').d['artifacts'] and st(r12)['c']=='BLOCKED',f"b: {b_['state']} ({b_['why'][0][:60]}); registered: {'b' in Manifest(d/'out/manifest.json').d['artifacts']}; c: {st(r12)['c']}")
+import blocking as BKG; mm=Manifest(T/'ch34/manifest.json'); mm.record('bake','blocking','PASS',[dict(rule='BLK',verdict='PASS',observed='written into the manifest by hand')],rule_version=BKG.RULES,tool='blocking@000000000000'); forged=mm.verdict('bake','blocking',BKG.RULES)['verdict']
+c13,r13=go(R/'projects/ch34-sample.json',T/'ch34'); g13=next(r for r in r13['stages'] if r['stage']=='bake')['gates']['bake']['blocking']; now_=Manifest(T/'ch34/manifest.json').verdict('bake','blocking',BKG.RULES)['verdict']
+report('RUN-15','a PASS written into the manifest by hand under a tool name does not stand: the gate is run again and its own result replaces it',forged=='PASS' and now_=='FAIL' and g13.startswith('FAIL (the record said PASS') and st(r13)['bake']=='CURRENT',f"on record after the forgery: {forged}; after the next run: {now_}; the report says: {g13[:90]}")
 L=[json.loads(x) for x in (T/'ch34/logs/run.jsonl').read_text().splitlines()]; report('RUN-13','every run writes a structured log: time, level, service and run id on every line',all({'timestamp','level','service','runId','message'}<=set(x) for x in L) and len({x['runId'] for x in L})>=2,f"{len(L)} lines, {len({x['runId'] for x in L})} runs")
 shutil.rmtree(T,ignore_errors=True); bad=[o for o in OUT if o['state']=='FAIL']
 if DEST: DEST.parent.mkdir(parents=True,exist_ok=True); json.dump(dict(total=len(OUT),passed=len(OUT)-len(bad),tests=OUT),open(DEST,'w'),indent=1)

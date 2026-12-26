@@ -1,66 +1,102 @@
 {
- "total": 31,
- "passed": 31,
+ "total": 45,
+ "passed": 45,
  "tests": [
   {
    "id": "MOV-N1",
    "name": "a foot goes 5 cm under the floor in the baked data",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: [('MOV-01', 'S')]; wanted ('MOV-01', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-01', 'S'), ('MOV-08', 'S')]; wanted ('MOV-01', 'S')"
   },
   {
    "id": "MOV-N2",
    "name": "a hand is 1.5 m somewhere else for one frame",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: [('MOV-02', 'S')]; wanted ('MOV-02', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-02', 'S'), ('MOV-08', 'S')]; wanted ('MOV-02', 'S')"
   },
   {
    "id": "MOV-N3",
    "name": "a body travels at 10 m/s with nothing in the plan to throw it",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: [('MOV-02', 'S')]; wanted ('MOV-02', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-02', 'S')]; wanted ('MOV-02', 'S')"
   },
   {
    "id": "MOV-P1",
    "name": "the same travel under an outside force authored in the plan is inside the raised limit (the blocking gate still judges the force)",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: none; wanted none"
+   "detail": "new failures: none; wanted none"
   },
   {
    "id": "MOV-N4",
    "name": "the rig could not reach a leg target",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: [('MOV-03', 'S')]; wanted ('MOV-03', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-03', 'S')]; wanted ('MOV-03', 'S')"
   },
   {
    "id": "MOV-N5",
    "name": "a settled hand is short of what it holds",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: [('MOV-03', 'S')]; wanted ('MOV-03', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-03', 'S')]; wanted ('MOV-03', 'S')"
   },
   {
    "id": "MOV-P2",
    "name": "a hand still travelling between poses is not judged for reach",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: none; wanted none"
+   "detail": "new failures: none; wanted none"
   },
   {
    "id": "MOV-N6",
-   "name": "a head turned 95 degrees from the chest",
+   "name": "a head turned 95 degrees from the chest in the joints, while the rig reports 0",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: [('MOV-04', 'S')]; wanted ('MOV-04', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-04', 'S')]; wanted ('MOV-04', 'S')"
+  },
+  {
+   "id": "MOV-P3",
+   "name": "the rig reports 95 degrees but the joints measure 70: the measurement decides, not the report",
+   "state": "ok",
+   "detail": "new failures: none; wanted none"
+  },
+  {
+   "id": "MOV-N9",
+   "name": "a thigh is 15% short for four frames while the rig reports nothing wrong",
+   "state": "ok",
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-08', 'S')]; wanted ('MOV-08', 'S')"
+  },
+  {
+   "id": "MOV-N10",
+   "name": "a rig report with a number that is not a number cannot be passed",
+   "state": "ok",
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-00', 'all')]; wanted ('MOV-00', 'all')"
+  },
+  {
+   "id": "MOV-N11",
+   "name": "a joint at infinity cannot be passed",
+   "state": "ok",
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-00', 'all'), ('MOV-02', 'S')]; wanted ('MOV-00', 'all')"
+  },
+  {
+   "id": "MOV-N12",
+   "name": "a rig report with a field missing cannot be passed",
+   "state": "ok",
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-00', 'all')]; wanted ('MOV-00', 'all')"
+  },
+  {
+   "id": "MOV-R1",
+   "name": "measured from the joints, the real sample has limbs that change length; the rig never reported it",
+   "state": "ok",
+   "detail": "limbs change length in shots ['D', 'E', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'O']; the rig's own reach report (MOV-03) fails in: none"
   },
   {
    "id": "MOV-N7",
    "name": "two bodies in the same place",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: [('MOV-05', 'S')]; wanted ('MOV-05', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-05', 'S')]; wanted ('MOV-05', 'S')"
   },
   {
    "id": "MOV-N8",
    "name": "baked data that carries no rig measurements cannot be passed",
    "state": "ok",
-   "detail": "baseline clean: True; new failures: [('MOV-00', 'all')]; wanted ('MOV-00', 'all')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-00', 'all')]; wanted ('MOV-00', 'all')"
   },
   {
    "id": "CAM-N1",
@@ -93,6 +129,24 @@
    "detail": "refused"
   },
   {
+   "id": "CAM-N6",
+   "name": "a camera exception written in the plan is a finding for a person to decide, never a pass",
+   "state": "ok",
+   "detail": "shot O: [('CAM-focus', 'NEEDS REVIEW')]; camera gate as a whole: NEEDS REVIEW"
+  },
+  {
+   "id": "CAM-N7",
+   "name": "a plan that names no line-of-action anchor is not judged against a built-in default; that is a finding",
+   "state": "ok",
+   "detail": "axis: [('NEEDS REVIEW', 'the plan names no line-of-action anchor (ANCHORS axis), so s')]"
+  },
+  {
+   "id": "CAM-N8",
+   "name": "the axis rule measures against the anchor the scene gives: with the anchor on the other side, cameras have crossed the line",
+   "state": "ok",
+   "detail": "with the scene's own anchor: no crossing; anchor moved behind the cameras: crossing in 3 shots"
+  },
+  {
    "id": "TX-01",
    "name": "a stale whole copy cannot overwrite newer records (compare-and-swap on the revision)",
    "state": "ok",
@@ -109,6 +163,24 @@
    "name": "two writers, one changing an input while the other approves the film made from it: the film is stale whichever lands first",
    "state": "ok",
    "detail": "input first: ['STALE INPUT']; approval first: ['STALE INPUT']"
+  },
+  {
+   "id": "TX-04",
+   "name": "control: a clean, permitted file is released, read-only, and the release is on record",
+   "state": "ok",
+   "detail": "released: True, writable: False, releases on record: 1"
+  },
+  {
+   "id": "TX-05",
+   "name": "the file is swapped between the check and the copy: nothing reaches the release folder",
+   "state": "ok",
+   "detail": "refused: True; files in the release folder: 0; releases on record: 0"
+  },
+  {
+   "id": "TX-06",
+   "name": "a tool holding an older copy of the manifest, in which the film still passed, cannot release it",
+   "state": "ok",
+   "detail": "refused: True; released: False"
   },
   {
    "id": "RUN-01",
@@ -132,19 +204,19 @@
    "id": "RUN-04",
    "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
    "state": "ok",
-   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 54 findings identical: True"
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 124 findings identical: True"
   },
   {
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 0.1 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.0 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
    "name": "a stage that is not a diagnostic and needs the failing movement data does not run",
    "state": "ok",
-   "detail": "exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [blocking]', 'NEEDS REVIEW bake [continuity]']"
+   "detail": "exit 1; draw: BLOCKED, nothing written: True; because: ['FAIL bake [blocking]', 'FAIL bake [movement]']"
   },
   {
    "id": "RUN-07",
@@ -183,10 +255,22 @@
    "detail": "exit 1; b: FAILED after 3 tries; c: BLOCKED; nothing registered for b: True"
   },
   {
+   "id": "RUN-14",
+   "name": "an input changes while the stage that reads it is running: nothing that stage made is registered",
+   "state": "ok",
+   "detail": "b: FAILED (input a changed while the stage was running; nothing was reg); registered: False; c: BLOCKED"
+  },
+  {
+   "id": "RUN-15",
+   "name": "a PASS written into the manifest by hand under a tool name does not stand: the gate is run again and its own result replaces it",
+   "state": "ok",
+   "detail": "on record after the forgery: PASS; after the next run: FAIL; the report says: FAIL (the record said PASS by blocking@000000000000; it did not match the check and was re"
+  },
+  {
    "id": "RUN-13",
    "name": "every run writes a structured log: time, level, service and run id on every line",
    "state": "ok",
-   "detail": "13 lines, 3 runs"
+   "detail": "17 lines, 4 runs"
   }
  ]
 }

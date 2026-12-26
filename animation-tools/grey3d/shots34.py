@@ -37,3 +37,7 @@ P(id='V',t=(35.9,37.2),panel='new',size='full',angle='eye',move='truck',cam=((-2
 P(id='W',t=(37.2,39.7),panel='008_001',size='medium',angle='eye',move='dolly in',cam=((-21.58,1.3,-.65),(-21.58,1.14,2.6),50,0),to=((-21.58,1.32,-.25),(-21.58,1.2,2.6),50,0),over=(37.4,39.6),focus='hero',extra=['younghoon'],contact=[('hero','Lhand'),('younghoon','Lhand')],beat='"His wounds are severe."',feel='worry, tenderness',compose='two heads as a diagonal, high right to low left',why='slow approach as the weight settles',light='blue haze'),
 ]
 for _s in SHOTS: _s['hover']=HOVER
+
+# What the generic camera rules measure against in THIS scene. axis: where the danger is; the line of action runs from the group to it,
+# and every camera stays on one side of that line. line: the same line as two points on the ground, for the camera diagram only.
+ANCHORS=dict(axis=(9,1,5),line=((-34,0,2),(14,0,4.6)))

@@ -9,6 +9,9 @@ For every stage the runner does the same things, so no tool decides these for it
                A stage that was interrupted registered nothing, so it simply runs again.
   4. RETRY     a failing command is tried again a bounded number of times ("retries", default 1) with a growing, jittered wait.
   5. GATES     each file made is put through every gate the policy requires of its kind that has a check wired to it (studio/gateset.py).
+               Gates are run on every run. A verdict already on record is never taken on trust: if it does not match what the check finds
+               now, it is replaced and the report says so.
+  5b. INPUTS AGAIN  after a stage's command ends, its inputs are hashed again. If one changed while the stage ran, nothing is registered.
   6. REPORT    OUT/gate-report.md and .json: what ran, what was skipped as current, what was blocked and by what, every verdict and open finding.
 Exit code: 0 everything ran and nothing blocks a release; 3 everything ran but a release is blocked (the report says by what);
 1 a stage failed or was blocked. A project file cannot grant release permission: that is recorded by the owner, never read from here."""
@@ -53,12 +56,14 @@ def run(project,out=None,quiet=False):
                 log('WARN',f'attempt {k+1} of {tries} failed (exit {rc})',stage=sid)
                 if k+1<tries: time.sleep(min(20,.5*2**k)*(1+random.random()*.25))
             if not ok: row.update(state='FAILED',why=[f'the command failed {tries} time(s); see logs/{sid}.log']); log('ERROR','failed',stage=sid,state='FAILED'); continue
+            moved=[i for i in ins if not m.file(i).exists() or sha(m.file(i))!=m.d['artifacts'][i]['sha256']]
+            if moved: row.update(state='FAILED',why=[f'input {i} changed while the stage was running; nothing was registered' for i in moved]); log('ERROR','an input changed during the stage',stage=sid,state='FAILED'); continue
             for o in st['makes']: m.register(o['id'],o['kind'],o['path'],parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=bool(probs),note=f"stage {sid}; key {key}")
             row['state']='RAN'; log('INFO','ran'+(' as a DRAFT: its inputs are not clean' if probs else ''),stage=sid,state='RAN')
         made[sid]=[o['id'] for o in st['makes']]; row['makes']=made[sid]
         def rerun(t,st=st):
             subprocess.run([x.replace('{py}',sys.executable).replace('{out}',str(t)).replace('{root}',str(R)) for x in st['run']],cwd=R/st.get('cwd','.'),capture_output=True); return Path(t)/st['makes'][0]['path']
-        for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,out/o['path'],rerun),only_missing=row['state']=='CURRENT')
+        for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,out/o['path'],rerun))
     # ---- report
     outs=[i for r in S if r['state'] in('RAN','CURRENT') for i in r['makes']]; probs=m.problems(outs,POL) if outs else []; auth=bool(m.d['source'].get('authorised')); bad=[r for r in S if r['state'] in('FAILED','BLOCKED')]
     rep=dict(project=P['name'],runId=rid,time=now(),manifest_rev=m.d.get('rev'),stages=S,release=dict(blocked=bool(probs) or not auth or bool(bad),source_authorised=auth,problems=probs),files={i:dict(kind=a['kind'],version=a['version'],sha256=a['sha256'],draft=a['draft']) for i,a in m.d['artifacts'].items() if not i.startswith('src:')})
