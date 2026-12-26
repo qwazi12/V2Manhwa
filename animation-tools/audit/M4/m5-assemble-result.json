@@ -1,11 +1,11 @@
 {
  "suite": "m5-assemble",
  "rules": {
-  "assemble": "asm-3",
+  "assemble": "asm-4",
   "guides": "guides-1"
  },
- "passed": 28,
- "of": 28,
+ "passed": 30,
+ "of": 30,
  "tests": [
   {
    "id": "GDE-P1",
@@ -23,7 +23,7 @@
    "id": "ASM-P1",
    "name": "the whole chain on fixture drawings: both shots assemble, nothing fails, and the verdict is NEEDS REVIEW (never PASS) because the designs are drafts; the video has all 16 frames and each decoded frame is the exported frame; b is declared out of the picture before they walk in; a held drawing is moved by the trucking camera; the four frames a stands still are a hold with the measured reason; the time and memory are reported",
    "state": "ok",
-   "detail": "verdict NEEDS REVIEW, 0 fail; video 16 frames, worst frame error 0.722; b off on frames [(0, 1)]; placement used: True; hold: [(4, 7)]; 9.7 s, 998 MB"
+   "detail": "verdict NEEDS REVIEW, 0 fail; video 16 frames, worst frame error 0.722; b off on frames [(0, 1)]; placement used: True; hold: [(4, 7)]; 10.0 s, 985 MB"
   },
   {
    "id": "ASM-N1",
@@ -45,9 +45,9 @@
   },
   {
    "id": "ASM-N3b",
-   "name": "the claim that a shot is unchanged cannot be faked: a pack that does not state its shot frames is believed only through its own copy of the movement file, and only when that copy has the sha256 the pack states; a swapped copy is refused",
+   "name": "the claim that a shot is unchanged cannot be faked, and is not taken on the pack's word: against a changed movement file a pack stands for an untouched shot only through its own copy of the old movement, and only when that copy has the sha256 the pack states. With the true copy it passes; with the copy missing, or swapped, it fails, whether or not the pack still states the frames of the shot",
    "state": "ok",
-   "detail": "older pack with its true movement copy: ASM-01 PASS; with a swapped copy: ASM-01 FAIL | the guide pack was made from another movement file, and the pack does not say what the frames of this shot wer"
+   "detail": "true copy: ASM-01 PASS; true copy, frames not stated: PASS; swapped copy, frames stated: FAIL; no copy, frames stated: FAIL | vement file, and its own copy of that file is missing, so nothing proves this shot is unchanged; swapped copy, frames not stated: FAIL"
   },
   {
    "id": "BKD-P1",
@@ -71,13 +71,25 @@
    "id": "BKD-P2",
    "name": "paint the plate cannot have is measured, not hidden: with a pillar near the camera, the trucking camera sees wall and ground the guide camera could not, and ASM-07 reports that share of the frame for a person",
    "state": "ok",
-   "detail": "ASM-07 NEEDS REVIEW | worst frame 7: 2.78% of the picture has no paint of its own (2.78% was hidden behind something from the guide camera, 0.00% lies outside the plate); the nearest paint is "
+   "detail": "ASM-07 NEEDS REVIEW | worst frame 7: 0.67% of the picture has no paint of its own (0.67% was hidden behind something from the guide camera, 0.00% lies outside the plate); the nearest paint is "
   },
   {
    "id": "BKD-N3",
    "name": "a pack made for one set is not used with another: the guide pack of the scene without the pillar is refused against the movement file that has it, although every frame of the shot is the same",
    "state": "ok",
    "detail": "ASM-01 FAIL | the guide pack was made from another movement file, and the frames of this shot are not the same in it"
+  },
+  {
+   "id": "BKD-P4",
+   "name": "a guide camera that is rolled is read as rolled: a camera looking at its own picture (15 degrees of roll) maps every pixel to itself, and where the background code puts four world points in that picture is where the camera rule the joints use puts them (two separate pieces of code)",
+   "state": "ok",
+   "detail": "identity error 0.0000 px (23.8 px before the fix); against cam.project 0.0000 px"
+  },
+  {
+   "id": "BKD-N4",
+   "name": "what an actor stands on is not made up: with a crate between the guide camera and the ground under a's feet, that ground has no paint of its own, and ASM-07 FAILS and names the actor and frame (the same amount of missing paint away from any foot is only for a person: BKD-P2)",
+   "state": "ok",
+   "detail": "ASM-07 FAIL | on 3 frame(s), first film frame 5, the ground within 14 px of a's foot has no paint of its own (the guide camera could not see it, or it is off the plate): what an actor "
   },
   {
    "id": "GRP-P1",

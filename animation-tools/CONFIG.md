@@ -61,7 +61,7 @@ Design set: the pictures of one character or prop (views, expressions, props), e
 Exposure sheet: which drawing is on which frame of which layer, per shot | `finish/exposure.py` | exp-5 (EXP-01 to EXP-06; exp-5: a drawing of several actors names the design of each); typed parent records and draft design records from `finish/parents.py` | `finish/README.md`
 Layer stack, compositing and frame export | `finish/layers.py` | lay-3 (LAY-01 to LAY-05, EXPORT-01; out of the picture; camera placement of held drawings) | `finish/README.md`
 Guide pack for the artist: pose pictures, frame ids, camera, joints | `finish/guides.py` (pictures by Blender through `grey3d/render.py`) | guides-1 (GDE-01) | `finish/README.md`
-Assembly: drawings to sheet, stack, frames, video, contact sheet | `finish/assemble.py` | asm-3 (ASM-01, 02, 03, 05 to 10, VID-01), background bkd-1 (`finish/backdrop.py`) | `finish/README.md`
+Assembly: drawings to sheet, stack, frames, video, contact sheet | `finish/assemble.py` | asm-4 (ASM-01, 02, 03, 05 to 10, VID-01), background bkd-2 (`finish/backdrop.py`) | `finish/README.md`
 World actors: everybody in a scene has a state, a reason and an answer to what happens, on screen or off | `gates/world_actors.py` | wld-1 (WLD-01 to WLD-07) | below
 
 - **Measurements are bound to pictures.** A model sheet names the turnaround views its numbers come from (`"parents": [{"asset", "sha256"}]`); DSN-06 fails a sheet with no parents, with a parent that is not the file on disk, or with a bone length that does not follow from the landmarks on those views. An approval names every file hash and the set's own data; any change voids it (DSN-07). A made-up set (`"fixture": true`) never passes as the design.

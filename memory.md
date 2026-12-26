@@ -19,6 +19,13 @@
 - Rights check and owner release permission before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 14:07 ET — Three defects Dot found in review, fixed with tests (asm-4, bkd-2)
+- A stale guide pack could pass: against a changed movement file, a pack whose own copy of the old movement was missing or swapped was still believed on the frames hash written in it (Dot's 13:10 repro on a3bd1b7). Now only the pack's own movement.json, checked against the sha256 the pack states, can say a shot is unchanged; without it ASM-01 fails. Test ASM-N3b covers true copy, missing copy and swapped copy, with and without the stated hash.
+- A rolled guide camera was read as level (backdrop.to_guide ignored its roll: 23.8 px off at 15 degrees, Dot's 12:31 repro). Fixed; test BKD-P4: a rolled camera looking at its own picture maps every pixel to itself, and four world points land where cam.project puts them.
+- Missing background paint under an actor's foot is now a FAIL (ASM-07), not a share of the frame for a person; test BKD-N4. Missing paint away from any foot stays NEEDS REVIEW.
+- A limb-in-front layer now stands on both actors for lineage (ASM-08). No test of its own yet.
+- Tests: M5 30 of 30, M4 96, M6 27, M1 102.
+- Open, from the same review: the wind that moves hair and the field that moves debris are two separate things and can point opposite ways (Dot measured 179 degrees apart at frame 619). One field for both is part of the wind and materials milestone, not done.
 ### 2026-12-26 13:35 ET — Everybody in the scene is somebody: world actor gate, recovery strands, lineage per layer (owner's 12:05 and 12:07 notes)
 - The fault: the kneeling disciple was one drawing held 91 frames while the hero caught a falling man 2.6 m away. The exposure bookkeeping was right and the acting was dead. Measured on the old movement: no joint of his faster than 0.046 m/s for 11.04 s (film frames 443 to 707). The other four disciples and the hero were as still.
 - New gate gates/world_actors.py (wld-1), required of every movement file by the release policy and run by the runner as `actors`. The plan now states, for every actor over the whole film, a state: what they do, conscious or not, posture, condition, support, attention, goal, source panel or `own choice`; and the events of the scene with their reach. The gate measures the baked joints in world space: WLD-01 state coverage, WLD-02 stillness (reason, breathing, gaze; long stillness to a person), WLD-03 an answer to each event in reach and how long it took, WLD-04 no jump or vanishing on or off screen, WLD-05 posture and `cannot`, WLD-06 no copies, WLD-07 own-choice states listed for a person. The camera never counts as acting.

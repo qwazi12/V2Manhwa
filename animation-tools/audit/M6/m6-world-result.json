@@ -2,7 +2,7 @@
  "suite": "m6-world",
  "rules": {
   "world": "wld-1",
-  "assemble": "asm-3"
+  "assemble": "asm-4"
  },
  "passed": 27,
  "of": 27,

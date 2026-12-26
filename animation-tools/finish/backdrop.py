@@ -1,4 +1,4 @@
-"""THE PAINTED BACKGROUND AS EACH FRAME'S CAMERA SEES IT (version bkd-1).
+"""THE PAINTED BACKGROUND AS EACH FRAME'S CAMERA SEES IT (version bkd-2).
 
 One plate is painted over the pack's bg-guide picture: the set from one fixed wide camera. A frame's camera stands somewhere else, so one crop of
 the plate cannot be right for both the ground at the actors' feet and the wall behind them. Here the plate is laid on the set the movement file
@@ -15,7 +15,7 @@ paint on whatever is behind it, and leans when the camera moves. Where the frame
 camera, the plate has no paint: that share of the frame is measured and reported."""
 import math
 import numpy as np, cv2
-RULES='bkd-1'
+RULES='bkd-2'
 def basis(C):
     e=np.array(C['eye'],float); d=np.array(C['look'],float)-e; d/=np.linalg.norm(d); x=np.cross([0,1,0],d); x/=np.linalg.norm(x); return e,d,x,np.cross(d,x)
 def rays(C,W,H):
@@ -36,7 +36,8 @@ def hit(e,R,places):
 def to_guide(Cg,gsize,q,point=True):
     """world points (or, point=False, directions) -> their place in the guide picture, and the depth along the guide lens"""
     eg,dg,xg,yg=basis(Cg); kg=gsize[0]/2/math.tan(math.radians(Cg['fov'])/2); q=np.asarray(q,float)-eg if point else np.asarray(q,float); z=q@dg
-    with np.errstate(divide='ignore',invalid='ignore'): return gsize[0]/2+kg*(q@xg)/z,gsize[1]/2-kg*(q@yg)/z,z
+    a=math.radians(Cg.get('roll',0) or 0)                 # the guide camera may be rolled too: the same rule as cam.project
+    with np.errstate(divide='ignore',invalid='ignore'): u,v=kg*(q@xg)/z,-kg*(q@yg)/z; return gsize[0]/2+u*math.cos(a)-v*math.sin(a),gsize[1]/2+u*math.sin(a)+v*math.cos(a),z
 def look(Cg,gsize,C,size,places):
     W,H=size; e,R=rays(C,W,H); t,what=hit(e,R,places); solid=what>0; P=e+R*np.where(solid,t,0)[...,None]; eg=basis(Cg)[0]
     gx,gy,z=to_guide(Cg,gsize,np.where(solid[...,None],P-eg,R),point=False); out=~(z>1e-6)|(gx<0)|(gx>gsize[0])|(gy<0)|(gy>gsize[1])

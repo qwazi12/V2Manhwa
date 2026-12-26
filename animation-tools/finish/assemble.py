@@ -29,7 +29,7 @@ HERE=Path(__file__).resolve().parent; R=HERE.parent
 for d in ('gates','grey3d','finish'):
     if str(R/d) not in sys.path: sys.path.insert(0,str(R/d))
 import planfile,timeline,parents,exposure as EX,layers as LY,guides as GD,backdrop as BK,cam as CAM,world_actors as WA
-RULES='asm-3'
+RULES='asm-4'
 STILL=0.05                                  # metres a second: below this for every joint, on a frame, the actor is not moving (a hold, with the measured reason)
 HIP_RUN,HIP_WALK,JOINT_WALK=2.2,0.4,1.0     # metres a second, diagnostic defaults: the hips travel at a run / a walk; below a walk, the fastest joint still acts (walk) or barely moves (dialogue)
 MAX_VIDEO_ERR=2.5                          # mean difference a channel (of 255) allowed between an exported frame and the same frame decoded from the video
@@ -43,6 +43,7 @@ ALIVE_HOLD=24                               # frames: a conscious actor in the p
 PROP_NEAR=10                                # pixels, added to a loose thing's own size on screen: paint this near to where the camera sees it counts as that thing
 PROP_FOUND=0.8                              # share of the loose things in view that must have paint where the camera sees them
 SHEET_COLS,SHEET_ROWS=8,6                   # the sheet of every decoded frame: frames a page
+SUPPORT_R=14                                # pixels round an ankle: the plate must have paint of its own there (what an actor stands on is not guessed from the nearest paint)
 NO_PAINT_MAX=0.005                          # share of a frame the plate may have no paint for (hidden in the guide, or outside it) before a person must look
 def rec(rule,verdict,shot,frames,expected,observed): return dict(rule=rule,verdict=verdict,shot=shot,frames=frames,expected=expected,observed=observed)
 def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
@@ -73,8 +74,9 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
     # ASM-01
     bad=[]; TR=timeline.ranges(P.SHOTS)
     same=G['movement']['sha256']==sha(bake_path); mine=MR and MR.get('frames_sha256'); theirs=s.get('movement_record',{}).get('frames_sha256'); pm=gdir/'movement.json'
-    if not same and pm.is_file() and sha(pm)==G['movement']['sha256']: theirs=parents.frames_sha(json.loads(pm.read_text()),a,b)      # the pack's own copy of the movement file, checked against the sha256 the pack states, says what this shot's frames and set were; only a pack without a copy is taken at its stated word
-    if not same and not (mine and theirs and mine==theirs): bad.append('the guide pack was made from another movement file'+(', and the frames of this shot are not the same in it' if theirs else ', and the pack does not say what the frames of this shot were'))
+    proof=pm.is_file() and sha(pm)==G['movement']['sha256']          # the pack's own copy of the movement file, and it is the file the pack states: the only thing that can say what this shot's frames and set were
+    if not same: theirs=parents.frames_sha(json.loads(pm.read_text()),a,b) if proof else None      # a hash written in the pack is a claim, not the movement; with no verified copy nothing is reused
+    if not same and not (mine and theirs and mine==theirs): bad.append('the guide pack was made from another movement file'+(', and the frames of this shot are not the same in it' if theirs else ', and its own copy of that file is '+('missing' if not pm.is_file() else 'not the file the pack states')+', so nothing proves this shot is unchanged'))
     if MR is None: bad.append('the movement file does not hold this shot whole')
     if list(TR[sid])!=[a,b+1]: bad.append(f'the plan gives the shot film frames {TR[sid][0]} to {TR[sid][1]-1}; the pack says {a} to {b}')
     used=[f for r in rows for f in r['files']['actors'].values()]+[s['bg']['guide']]; stale=[f for f in used if not (gdir/f).is_file() or sha(gdir/f)!=G['files'].get(f)]
@@ -111,7 +113,10 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
         for o in r['limb_in_front']:
             if member.get(o['actor']) and member.get(o['actor'])==member.get(o.get('in_front_of')): continue      # inside one drawing of both, the drawing itself puts the limb in front
             over.setdefault(o['actor'],[False]*N)[k]=True
-    F+=lineage(sid,a,b,D,given,role,gdir,B,packs)
+    needs={}                                             # a limb-in-front layer is cut to the body it lies on: it stands on both actors
+    for r in rows:
+        for o in r['limb_in_front']: needs.setdefault(o['actor']+'-over',set()).add(o.get('in_front_of'))
+    F+=lineage(sid,a,b,D,given,role,gdir,B,packs,needs)
     def add_layer(name,kind,actor,on,why_off,place_actor=None):
         g=given.get(name,{}); X=[]; cur=None; held=[None]*N
         for k in range(N):
@@ -212,8 +217,14 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
     if two or plate.is_file():
         pl=cv2.imread(str(farp if two else plate)); f=pl.shape[1]/gimg.shape[1]; F.append(rec('ASM-05','PASS' if abs(pl.shape[0]/gimg.shape[0]-f)<.01 and f>=1 else 'NEEDS REVIEW',sid,[a,b],E5,(f'far.png and ground.png are {pl.shape[1]} by {pl.shape[0]}, {f:g} times the guide; the ground plate is used on the ground where it has paint, the far plate everywhere else; ' if two else f'bg.png is {pl.shape[1]} by {pl.shape[0]}, {f:g} times the guide; ')+('each frame shows one flat crop of it (asked for with --flat-bg: a draft fallback, no depth)' if flat_bg else 'each frame shows it laid on the set (ground, walls, sky) and seen from its own camera')))
     else: pl=None; F.append(rec('ASM-05','NEEDS REVIEW',sid,[a,b],E5,'no bg.png was given: the grey set of the guides stands in as the background'))
-    last=None; prev_bg=None; Cg=s['bg']['guide_camera']; gs=(gimg.shape[1],gimg.shape[0]); cams=[json.dumps(r['camera'],sort_keys=True) for r in rows]; nopaint=[]
+    last=None; prev_bg=None; Cg=s['bg']['guide_camera']; gs=(gimg.shape[1],gimg.shape[0]); cams=[json.dumps(r['camera'],sort_keys=True) for r in rows]; nopaint=[]; nomask=None; unsup=[]
     if pl is not None: F+=depth_check(sid,a,b,rows,FR,Cg,gs,places,wins,W,H,flat_bg)
+    def stands(k,r):
+        if nomask is None: return
+        for w_ in r['in_picture']:
+            for j_ in ('Lankle','Rankle'):
+                q=r['joints_px'][w_].get(j_)
+                if q and 0<=q[0]<W and 0<=q[1]<H and nomask[max(0,int(q[1])-SUPPORT_R):int(q[1])+SUPPORT_R+1,max(0,int(q[0])-SUPPORT_R):int(q[0])+SUPPORT_R+1].any(): unsup.append((a+k,w_)); return
     for k,r in enumerate(rows):
         key=(wins[k] if flat_bg else cams[k]) if pl is not None else k
         if key!=last:
@@ -221,14 +232,16 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,place
             if pl is not None and not flat_bg:
                 gx,gy,what,hid,outp=BK.look(Cg,gs,r['camera'],(W*BG_SS,H*BG_SS),places); im=BK.paint(pl,gx,gy,f)
                 if two: g4=BK.paint(gl,gx,gy,f); al=(g4[...,3:].astype(np.float32)/255)*(what==1)[...,None]; im=(im*(1-al)+g4[...,:3]*al+.5).astype(np.uint8)
+                nomask=cv2.resize((hid|outp).astype(np.uint8),(W,H),interpolation=cv2.INTER_AREA)>0
                 im=cv2.resize(im,(W,H),interpolation=cv2.INTER_AREA); nopaint.append((float((hid|outp).mean()),a+k,float(hid.mean()),float(outp.mean())))
             elif pl is not None: x0,y0,x1,y1=wins[k]; Mx=np.array([[(x1-x0)/W*f,0,x0*f],[0,(y1-y0)/H*f,y0*f]],np.float64); im=cv2.warpAffine(pl,Mx,(W,H),flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_REPLICATE)
             else: im=cv2.imread(str(gdir/r['files']['plate']))
-            if bgx and prev_bg is not None and np.array_equal(prev_bg,im): bgx[-1]['last']=k; last=key; continue      # the camera moved and the picture did not change (a flat part of the plate): the same picture is held, not counted again
+            if bgx and prev_bg is not None and np.array_equal(prev_bg,im): bgx[-1]['last']=k; last=key; stands(k,r); continue      # the camera moved and the picture did not change (a flat part of the plate): the same picture is held, not counted again
             prev_bg=im; cv2.imwrite(str(O/rel),im,[cv2.IMWRITE_PNG_COMPRESSION,3]); drawings.append(dict(id=i,file=rel,sha256=sha(O/rel),size=[W,H])); bgx.append(dict(drawing=i,first=k,last=k)); last=key
         else: bgx[-1]['last']=k
+        stands(k,r)
     if nopaint:
-        w=max(nopaint); F.append(rec('ASM-07','NEEDS REVIEW' if w[0]>NO_PAINT_MAX else 'PASS',sid,[a,b],f'the plate has paint for all but {NO_PAINT_MAX:.1%} of every frame',f'worst frame {w[1]}: {w[0]:.2%} of the picture has no paint of its own ({w[2]:.2%} was hidden behind something from the guide camera, {w[3]:.2%} lies outside the plate); the nearest paint is used there'))
+        w=max(nopaint); F.append(rec('ASM-07','FAIL' if unsup else 'NEEDS REVIEW' if w[0]>NO_PAINT_MAX else 'PASS',sid,[a,b],f'the plate has paint for all but {NO_PAINT_MAX:.1%} of every frame, and paint of its own under every foot in the picture',(f"on {len(unsup)} frame(s), first film frame {unsup[0][0]}, the ground within {SUPPORT_R} px of {unsup[0][1]}'s foot has no paint of its own (the guide camera could not see it, or it is off the plate): what an actor stands on is not made up from the nearest paint. " if unsup else '')+f'worst frame {w[1]}: {w[0]:.2%} of the picture has no paint of its own ({w[2]:.2%} was hidden behind something from the guide camera, {w[3]:.2%} lies outside the plate); the nearest paint is used there'))
     bgm=[]
     for e in bgx:
         c='camera' if e['first']==e['last'] else 'still'
@@ -302,13 +315,14 @@ def alive(P,FR,sid,a,b,sheet_layers):
     if bad: return [rec('ASM-10','FAIL',sid,[a,b],E10,'; '.join(bad))]
     if unk: return [rec('ASM-10','NEEDS REVIEW',sid,[a,b],E10,'; '.join(unk))]
     return [rec('ASM-10','PASS',sid,[a,b],E10,'; '.join(ok) or 'no character layer')]
-def lineage(sid,a,b,D,given,role,gdir,B,packs):
+def lineage(sid,a,b,D,given,role,gdir,B,packs,needs=None):
     """ASM-08: which guide pack each layer was drawn over. A layer drawn over an earlier pack stands only while what it was drawn from is the same now:
     its own actors' joints and the camera of this shot (parents.actor_sha), or for props every loose thing and the camera (parents.props_sha)."""
     E8="every layer was drawn over this guide pack, or over an earlier one in which that layer's own actors and the camera of this shot have not changed since"
     cur=sha(Path(gdir)/'guides.json'); packs=dict(packs or {}); packs.setdefault(cur,str(gdir)); bad=[]; kept=[]; said=0; old={}; soft=[]
     for name in sorted(given):
         who,kind=role(name); actors=name.split('+') if kind=='group' else [who] if who else []
+        if kind=='over': actors=actors+sorted(w for w in (needs or {}).get(name,()) if w and w not in actors)
         f=D/name/'drawn-over.json'; gsha=None
         if f.is_file():
             try: gsha=json.loads(f.read_text()).get('guides_sha256') or 'nothing'

@@ -255,7 +255,7 @@ File names are film frame numbers. The pictures are made by Blender (`grey3d/ren
 by this script from the same file. Rule GDE-01 compares the two: every joint inside the canvas must lie within 14 pixels of that actor's
 figure in their own picture. A pack is never written over. A guide is a diagnostic, never a drawing.
 
-## Assembly (`assemble.py`, rules `asm-3`)
+## Assembly (`assemble.py`, rules `asm-4`)
 
     python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...] [--diagnostic] [--flat-bg] [--earlier PACK[,PACK]]
 
@@ -275,7 +275,8 @@ ASM-01 pinned | The pack was made from this movement file and plan, for these fi
 ASM-02 presence | Every layer has a drawing from the first frame the guides show it; every folder is a layer of the shot | a missing drawing or an unknown folder is FAIL. A file not named `LAYER-NNNN.png` inside the shot is NEEDS REVIEW
 ASM-03 order | Two actors whose pictures overlap keep one order from the back through the shot | a swap is NEEDS REVIEW (one stack order per shot)
 ASM-05 background | A painted plate was given | without one the grey set stands in: NEEDS REVIEW
-ASM-08 lineage | Every layer was drawn over this guide pack, or over an earlier pack given with `--earlier` in which that layer's own actors and the shot's camera are the same joints on every frame (a layer folder says which pack in `drawn-over.json`: `{"guides_sha256": ...}`) | a layer whose actor has changed is STALE: FAIL, and only that layer falls. A pack not given: FAIL. Body and camera the same but the hair guide moved (what the actor did before the shot changed): NEEDS REVIEW with the distance in pixels
+ASM-01 (asm-4) | Against a changed movement file, a pack stands for an untouched shot only through its own `movement.json`, and only when that copy has the sha256 the pack states. A frames hash written in the pack is a claim and is not believed alone | copy missing or not that file: FAIL
+ASM-08 lineage | A limb-in-front layer (`ACTOR-over`) stands on both the actor and the actor it lies on. Every layer was drawn over this guide pack, or over an earlier pack given with `--earlier` in which that layer's own actors and the shot's camera are the same joints on every frame (a layer folder says which pack in `drawn-over.json`: `{"guides_sha256": ...}`) | a layer whose actor has changed is STALE: FAIL, and only that layer falls. A pack not given: FAIL. Body and camera the same but the hair guide moved (what the actor did before the shot changed): NEEDS REVIEW with the distance in pixels
 ASM-09 props | `SHOT/props/props-NNNN.png` with `props.json` (`{"entities": [stone ids]}`) draws loose things of the movement file. Each named thing the camera sees has paint within its on-screen size plus `PROP_NEAR`; no paint sits away from all of them; a picture is held only while camera and things are still | an unknown id or a held picture under a moving camera is FAIL; a thing without paint, paint without a thing, or no `entities` is NEEDS REVIEW
 ASM-10 alive | With `STATES` in the plan (`gates/world_actors.py`): a conscious actor in the picture is not one held drawing for more than `ALIVE_HOLD` (24) frames | FAIL. An unconscious actor may be held. A hold where the plan gives no state: NEEDS REVIEW
 VID-01 video | The video has exactly the exported frames; each decoded frame differs from its exported frame by at most `MAX_VIDEO_ERR` on average and is nearer to it than to the frame before or after | anything else is FAIL
@@ -297,7 +298,7 @@ above the background. It is checked against where the camera sees each named thi
 `film/every-frame/frames-AAAAA-BBBBB.jpg`: every frame decoded from the finished video, 8 across, each with its shot, film frame and time.
 `film/contact-sheet.jpg` stays as the short overview.
 
-### The painted background (backdrop.py, bkd-1)
+### The painted background (backdrop.py, bkd-2)
 
 Two plates may be given in place of one: `bg/far.png` (walls, buildings, sky) and `bg/ground.png` (RGBA, the ground). Each pixel takes the
 ground plate where the camera's ray lands on the ground and the far plate elsewhere.
@@ -310,7 +311,9 @@ looked at again from the frame's camera. Near ground slides more than the far wa
 | Rule | Expected | Otherwise |
 |---|---|---|
 | ASM-06 depth | A ground anchor under the actors and an anchor on the first wall or building the guide camera looks at are shown within 1.5 pixels of where the frame's own camera sees them (`cam.project`, the rule the joints use), early and late in the shot | FAIL. With `--flat-bg` (one crop for everything: a draft fallback) the shot FAILS when the ground would slide 1.5 pixels or more under the actors over the shot |
-| ASM-07 paint | The plate has paint for all but 0.5% of every frame | NEEDS REVIEW with the share hidden from the guide camera and the share outside the plate; the nearest paint is used there |
+| ASM-07 paint | The plate has paint for all but 0.5% of every frame, and paint of its own within `SUPPORT_R` (14 px) of every ankle in the picture | more than 0.5% missing: NEEDS REVIEW with the share hidden from the guide camera and the share outside the plate; the nearest paint is used there. Missing under a foot: FAIL, naming the actor and frame |
+
+A rolled guide camera is read as rolled (bkd-2; before, `to_guide` ignored its roll, 23.8 px off at 15 degrees).
 
 Limits, stated: only what the movement file lists has depth. A thing painted on the plate that the set does not hold (rubble, a cart) is treated
 as paint on whatever is behind it and leans when the camera moves; it belongs on a layer of its own. The set is part of a shot's frame hash, so a
@@ -338,7 +341,7 @@ Setting | Value | Meaning
 `ALIVE_HOLD` | 24 frames | longest one drawing of a conscious actor is held (ASM-10)
 `PROP_NEAR`, `PROP_FOUND` | 10 px, 0.8 | how near paint must be to a loose thing, and the share of sightings that must have paint
 
-`fixture_art.py GUIDES_DIR OUT_DIR` writes made-up drawings in code for the synthetic control. `regress/m5_assemble.py` (28 tests) runs the
+`fixture_art.py GUIDES_DIR OUT_DIR` writes made-up drawings in code for the synthetic control. `regress/m5_assemble.py` (30 tests) runs the
 whole chain on a made-up scene with a stand-in painter, so it needs ffmpeg and no Blender.
 
 ## What this does not do
