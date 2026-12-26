@@ -288,7 +288,7 @@
    "id": "RUN-04",
    "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
    "state": "ok",
-   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1187 findings identical: True"
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1188 findings identical: True"
   },
   {
    "id": "RUN-05",
@@ -438,7 +438,7 @@
    "id": "GATE-02",
    "name": "all of a gate's evidence is kept on record, the passing lines too",
    "state": "ok",
-   "detail": "the movement gate returned 34 lines; 34 are on record, 30 of them passes"
+   "detail": "the movement gate returned 33 lines; 33 are on record, 30 of them passes"
   },
   {
    "id": "TXP-01",

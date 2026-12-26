@@ -4,10 +4,31 @@ import sys; sys.path.insert(0,'../world')
 from figure import *
 T0,T1,FPS=10.2,39.7,24
 def hop(a,b,peak,n=24): return [[a-.001,0]]+[[a+(b-a)*i/n,peak*4*(i/n)*(1-i/n)] for i in range(n+1)]+[[b+.001,0]]
+# ---- thrown by the blast (shot L). They face left, the blow comes from behind: the chest is punched forward and the head and arms are left behind (hit); the body
+# turns over forward in the air and the arms come round to break the fall, one ahead of the other (thrown); hands and face reach for the ground (reach); the hands
+# land first and the elbows give as the chest comes down (crash); then the body slides on its front until friction stops it (slide) and settles (on side).
+# No tumbling, no flips: the chapter shows them thrown forward and down, nothing more.
+P.update(hit=dict(hu=.27,hf=-.10,lean=44,hp=-30,tw=0,LH=(.02,-.10,-.24),RH=(-.06,-.06,.24),LF=(-.20,.05,-.09),RF=(-.32,.02,.10)),
+ thrown=dict(hu=.36,hf=-.08,lean=60,hp=-12,tw=12,LH=(.22,-.04,-.14),RH=(.12,.06,.20),LF=(-.36,.14,-.10),RF=(-.28,.07,.12)),
+ reach=dict(hu=.30,hf=-.06,lean=76,hp=-28,tw=6,LH=(.26,-.12,-.07),RH=(.21,-.17,.09),LF=(-.42,.11,-.10),RF=(-.36,.05,.10)),
+ touch=dict(hu=.23,hf=-.06,lean=79,hp=-30,tw=0,LH=(.36,.02,-.17,1),RH=(.31,.02,.18,1),LF=(-.42,.08,-.09),RF=(-.36,.03,.10)),      # the hands are down and the pelvis is still up: the arms take the landing first
+ crash=dict(hu=.14,hf=-.08,lean=72,hp=-32,tw=0,LH=(.36,.02,-.17,1),RH=(.29,.02,.18,1),LF=(-.44,0,-.09),RF=(-.36,0,.10)))
+P.update(struck=dict(hu=.37,hf=.03,lean=20,hp=-26,tw=-8,LH=(.20,-.10,.06),RH=(-.04,-.02,.27),LF=(-.08,.07,-.09),RF=(-.22,.04,.11)),
+ wrap=dict(hu=.40,hf=0,lean=50,hp=22,tw=10,LH=(.22,-.10,.06),RH=(.24,-.10,-.06),LF=(.10,.13,-.08),RF=(.00,.09,.10)),
+ brace=dict(hu=.30,hf=-.03,lean=66,hp=6,tw=18,LH=(.22,-.12,.04),RH=(.24,-.16,.10),LF=(-.14,.10,-.09),RF=(-.26,.05,.10)),
+ downed=dict(hu=.13,hf=-.06,lean=74,hp=-16,tw=8,LH=(.36,.02,-.12,1),RH=(.30,.02,.17,1),LF=(-.42,0,-.08),RF=(-.32,0,.09)),
+ jolt=dict(hu=.31,hf=0,lean=44,hp=36,LH=(.10,.03,.04),RH=(.10,.01,-.04),LF=(.06,.06,-.07),RF=(-.08,.03,.08)),
+ tuck=dict(hu=.36,hf=0,lean=58,hp=38,LH=(.12,.06,.03),RH=(.12,.04,-.03),LF=(.12,.13,-.07),RF=(.04,.09,.08)),
+ untuck=dict(hu=.28,hf=-.03,lean=72,hp=4,LH=(.22,-.13,-.08),RH=(.19,-.17,.09),LF=(-.22,.10,-.08),RF=(-.30,.05,.09)))
+def mirror(p): fz=lambda q:(q[0],q[1],-q[2],*q[3:]); return dict(p,LH=fz(p['RH']),RH=fz(p['LH']),LF=fz(p['RF']),RF=fz(p['LF']),tw=-p.get('tw',0))
+def flight(seed,t=23.05):
+    """the five keys of one body's flight and landing; odd seeds lead with the other arm, and each seed is a little early or late and leans a little more or less"""
+    o=.02*((seed%3)-1); K=((.17+o,'hit',dict(lean=40+4*(seed%3)),.15),(.44+o,'thrown',dict(lean=56+5*(seed%3)),.26),(.72+o,'reach',{},.27),(.87,'touch',{},.13),(1.05,'crash',{},.18),(1.30,'slide',{},.25))
+    return [[t+dt,nm,(mirror(dict(P[nm],**ov)) if seed%2 else ov),bl] for dt,nm,ov,bl in K]
 def runner(id,h,dx,z,seed,late,dig,rest,down,style,hair=0):
     a=13.1+late; x=-17.4+dx-5.3*late; H=x-1.25                                   # last stride, then the pull stops them and takes ground back
     path=[[10.2,-2+dx,z],[a,x,z],[a+.32,x-1.15,z,9.5],[a+.55,H,z,9.5],[a+.95,H+.28,z],[15.2,H+.42,z],[22.8,H+1.05,z],[22.93,H+1.05,z],[23.05,H+1.0,z,'sharp'],*throw(23.05,(H+1.0,z),23.9,rest)]      # the blast is a blow: the velocity changes at once there. They fly at one speed, land at 23.9 and friction stops them
-    poses=[[10,'run'],[a+.34,'yanked',{},.24],[a+.92,dig,{},.42],[23.3,'flung',dict(lean=34+6*(seed%3),hp=-10,LF=(-.22,.1,-.1),RF=(-.28,.03,.1)),.28],[24.12,'on side',{},.42],*([[26.75+.4*(seed%4),'elbows',{},.5],[27.45+.4*(seed%4),down,{},.6]] if down=='kneel' else [[27.2+.4*(seed%4),down,{},.9]])]      # getting up in stages with the feet staying behind: first onto the hands and elbows (support), then the weight goes back onto the knees. No leg is swung round or through the body
+    poses=[[10,'run'],[a+.34,'yanked',{},.24],[a+.92,dig,{},.42],*flight(seed),[24.75,'on side',{},.45],*([[26.75+.4*(seed%4),'elbows',{},.5],[27.45+.4*(seed%4),down,{},.6]] if down=='kneel' else [[27.2+.4*(seed%4),down,{},.9]])]      # getting up in stages with the feet staying behind: first onto the hands and elbows (support), then the weight goes back onto the knees. No leg is swung round or through the body
     return Figure(id,h,path,[[0,180]],poses,[dict(name='run',t0=10.2,cycle=1.9+.05*(seed%3),stance=.22,phase=style['phase'],lift=.25+.02*(seed%4),lean=17,hu=.475)],hop(a+.08,a+.42,.1)+hop(23.05,23.9,.55+.15*(seed%3)),dict(style,seed=seed),hair)
 F={'hero':runner('hero',1.80,0,2.2,0,0,'dig',(-24.4,2.0),'knee',dict(arm=.2,phase=.0,lean=2),.16),
 'ponytail':runner('ponytail',1.74,1.45,1.75,1,.05,'dig low',(-25.5,1.6),'elbows',dict(arm=.23,phase=.37,lean=-2),.5),
@@ -17,14 +38,15 @@ F={'hero':runner('hero',1.80,0,2.2,0,0,'dig',(-24.4,2.0),'knee',dict(arm=.2,phas
 'fifth':runner('fifth',1.75,-4.3,2.0,5,.06,'dig low',(-29.8,1.9),'elbows',dict(arm=.24,phase=.53,lean=-1),.12)}
 h,p=F['hero'],F['ponytail']; X=-18.65                                                   # where the hero digs in
 h.path=h.path[:4]+[[14.05,X+.28,2.2],[14.55,X+.40,2.05],[15.2,X+.46,2.0],[20.9,X+.85,2.1],[22.8,X+1.0,2.1],[23.05,X+.9,2.0,'sharp'],*throw(23.05,(X+.9,2.0),23.9,(-24.6,2.0)),[35.60,-24.6,2.0],[35.85,-24.3,2.05],[36.15,-23.3,2.2],[36.5,-22.1,2.42],[36.7,-21.68,2.44],[36.86,-21.44,2.46],[37.02,-21.37,2.46],[37.14,-21.36,2.46]]
-h.poses=[[10,'run'],[13.44,'yanked',{},.24],[14.02,'dig',{},.42],[14.8,'dig one',dict(tw=14),.4],[22.85,'shield',{},.6],[24.1,'on side',{},.4],[25.55,'elbows',{},.35],[25.8,'elbows',dict(hu=.2,lean=58),.25],[26.05,'dig',{},.25,'step'],[26.3,'stand',dict(hu=.34,lean=28),.25,'step'],[27.15,'guard',{},.35],[35.8,'sprint',{},.25],[36.74,'brake',{},.16],[37.0,'carry',dict(hu=.425,lean=10),.26],[37.55,'carry',{},.5],[38.6,'carry',dict(hu=.485,lean=10),.9]]
+h.poses=[[10,'run'],[13.44,'yanked',{},.24],[14.02,'dig',{},.42],[14.8,'dig one',dict(tw=14),.4],[22.85,'shield',{},.6],[23.21,'struck',{},.15],[23.47,'wrap',{},.26],[23.76,'brace',{},.28],[23.92,'touch',dict(tw=14,hp=-12,LH=(.22,-.12,.04)),.16],[24.1,'downed',{},.18],[24.65,'on side',{},.5],[25.55,'elbows',{},.35],[25.8,'elbows',dict(hu=.2,lean=58),.25],[26.05,'dig',{},.25,'step'],[26.3,'stand',dict(hu=.34,lean=28),.25,'step'],[27.15,'guard',{},.35],[35.8,'sprint',{},.25],[36.74,'brake',{},.16],[36.9,'brake',dict(hu=.44,hf=-.02,lean=4,hp=12,LF=(.24,0,-.12),RF=(-.10,0,.12)),.16],[37.12,'carry',dict(hu=.395,lean=-2,LF=(.14,0,-.16),RF=(-.14,0,.14)),.22],[37.75,'carry',dict(hu=.45,lean=8),.6],[38.6,'carry',dict(hu=.485,lean=10),.8]]      # the catch: he brakes, steps in beside the falling man, sinks and leans back as the weight lands on him, then lifts
 h.yaw=[[0,180],[26.25,180],[26.9,8],[36.62,8],[37.08,-84]]; h.gait=h.gait+[dict(name='sprint',t0=35.5,cycle=1.8,stance=.24,phase=.1,lift=.24,lean=22,hu=.465)]
 p.path=[[10.2,-.55,1.75],[13.15,-16.2,1.75],[13.47,-17.35,1.75,9.5],[13.7,-17.45,1.72,9.5],[14.1,-17.2,1.7],[14.3,-17.1,1.68],[14.62,-17.28,1.62],[14.95,-17.76,1.6],[15.2,-17.84,1.6],[20.9,-17.42,1.6],[21.9,-17.45,1.6],[22.6,-17.95,1.75],[23.05,-18.1,1.8,'sharp'],*throw(23.05,(-18.1,1.8),23.9,(-25.6,1.6))]
-p.poses=[[10,'run'],[13.49,'yanked',{},.24],[14.05,'dig low',{},.42],[14.4,'slide',{},.28],[15.0,'gripped',{},.45],[22.85,'sheltered',{},.6],[24.12,'on side',{},.4],[27.9,'elbows',{},.8]]
-h.hands=[(14.62,22.3,'LH','ponytail',lambda J:J['neck']-J['spine']*.05+J['chestf']*.02-UP*-.09),(22.65,23.85,'LH','ponytail',lambda J:J['neck']-J['spine']*.2-J['chestf']*.12-J['chestr']*.08),
+p.poses=[[10,'run'],[13.49,'yanked',{},.24],[14.05,'dig low',{},.42],[14.4,'slide',{},.28],[15.0,'gripped',{},.45],[22.85,'sheltered',{},.6],[23.23,'jolt',{},.15],[23.49,'tuck',{},.26],[23.78,'untuck',{},.28],[23.93,'touch',{},.15],[24.11,'crash',{},.18],[24.36,'slide',{},.25],[24.85,'on side',{},.45],[27.9,'elbows',{},.8]]
+h.hands=[(14.62,22.3,'LH','ponytail',lambda J:J['neck']-J['spine']*.05+J['chestf']*.02-UP*-.09),(22.65,24.12,'LH','ponytail',lambda J:J['neck']-J['spine']*.2-J['chestf']*.12-J['chestr']*.08),
  (36.94,99,'LH','younghoon',lambda J:J['Lhand']),(36.8,99,'RH','younghoon',lambda J:J['neck']-J['spine']*.26-J['chestf']*.13+J['chestr']*.02)]
-F['younghoon']=Figure('younghoon',1.80,[[27.6,-17.19,5.19],[28.2,-17.6,5.0],[29.8,-18.7,4.5],[30.3,-19.35,4.2],[30.55,-19.45,4.15],[31.2,-20.3,3.75],[31.45,-20.4,3.7],[32.3,-21.25,3.25],[36.66,-21.3,3.22],[37.1,-21.8,2.68],[39.7,-21.8,2.68]],[[27.6,207],[32.15,207],[32.5,193],[34.9,193],[36.7,262]],
- [[27.6,'walk'],[32.45,'hurt',{},.3],[32.95,'cough',{},.35],[33.5,'hurt',{},.4],[34.0,'cough',{},.3],[34.5,'head back',{},.28],[35.4,'sag',{},.5],[36.5,'sag',dict(hu=.36,lean=34),.7],[37.1,'carried',{},.36],[38.7,'carried',dict(hu=.42,lean=47),.9]],[dict(name='walk',t0=27.6,cycle=.62,stance=.62,phase=.93,lift=.05,lean=26,hu=.485,run=False,hold='hurt',hp=16)],None,dict(seed=9),.62)
+# younghoon's fall in V: he pitches forward over his feet as his legs go, is stopped low, and only then is lifted
+F['younghoon']=Figure('younghoon',1.80,[[27.6,-17.19,5.19],[28.2,-17.6,5.0],[29.8,-18.7,4.5],[30.3,-19.35,4.2],[30.55,-19.45,4.15],[31.2,-20.3,3.75],[31.45,-20.4,3.7],[32.3,-21.25,3.25],[36.7,-21.3,3.22],[37.14,-21.8,2.68],[39.7,-21.8,2.68]],[[27.6,207],[32.15,207],[32.5,193],[34.9,193],[36.55,262]],
+ [[27.6,'walk'],[32.45,'hurt',{},.3],[32.95,'cough',{},.35],[33.5,'hurt',{},.4],[34.0,'cough',{},.3],[34.5,'head back',{},.28],[35.4,'sag',{},.5],[36.5,'sag',dict(hu=.36,lean=34),.7],[36.98,'caught',dict(hu=.30,lean=42,hp=34,LF=(.03,0,-.08),RF=(-.16,0,.10),LH=(.1,-.2,.08),RH=(.1,-.22,-.06)),.26],[37.2,'carried',dict(hu=.34,lean=46),.22],[37.95,'carried',{},.7],[38.7,'carried',dict(hu=.42,lean=47),.7]],[dict(name='walk',t0=27.6,cycle=.62,stance=.62,phase=.93,lift=.05,lean=26,hu=.485,run=False,hold='hurt',hp=16)],None,dict(seed=9),.62)
 F['ancestor']=Figure('ancestor',1.5,[[0,9,5]],[[0,-150]],[[0,'sit up',dict(hu=.2,lean=0,hp=0,LF=(.1,.1,.12),RF=(.1,.1,-.12),LH=(.12,-.24,.04),RH=(.12,-.24,-.04))]],hair=0)
 from shots34 import SHOTS
 FORMS={e['who']:e['forms'] for s in SHOTS for e in s.get('enter',[]) if isinstance(e,dict) and e.get('forms')}      # who forms out of the haze, and over what time: authored in the plan (enter=[dict(..., forms=(t0,t1))]), nowhere else

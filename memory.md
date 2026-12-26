@@ -13,6 +13,13 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 06:22 ET — M2: shots L (the blast) and V (the catch) posed in grey
+- Shot L: all six thrown bodies now act in the air instead of being carried as one held pose. Runners: hit, thrown, reach, touch, crash, slide (`flight(seed)`, varied per seed). Hero and disciple have their own keys; he keeps hold of her until 24.12 s. Hands reach the ground while the pelvis is still 0.23 of body height up. Nobody turns head-under.
+- Shot V: the falling man now drops (0.06 of his height) before he is held; before, he was lifted as he arrived. The hero sinks 0.07 of his height three frames later on a base 1.7 times as wide as his standing one, then both rise. Trunks never closer than 0.21 m.
+- Tests: m2 46 of 46 (new SEQ-06 flight, SEQ-07 catch, each with a negative control; SEQ-05 now keeps the old catch staging as its case). m1 102 of 102, m0 97 public and 5 private, regression library 9 caught. Sample: no gate fails, 22 findings left for a person, release BLOCKED.
+- Falls short: every thrown body ends in the same prone, propped pose; nobody rolls. In V the hero is beside the falling man with an arm across his back, not under his chest. These are grey poses for Dot to judge at speed, not approved acting.
+- Not done: bake reading rig-contract lengths, plan-authoritative presence, pinned stage inputs, tracks C and D.
+
 ### 2026-12-26 06:00 ET — M2: Dot's 05:15 follow-ups: motion across cuts, exact path acceleration, elbows that cannot flip
 - Movement gate: consecutive frames are compared across cuts (only a real gap in time stops it). That found a real fault the same-shot rule hid: the hero's right elbow swung 81 degrees in one frame on a held hand, exactly on the cut into the last shot.
 - Cause and repair: the arm passed through the line of its bend hint. ik() takes a second hint (`hint2`) that takes over smoothly inside 25 degrees of that line; outside it nothing changes (147 of 4848 figure-frames have an elbow that moved, nothing else moved). Legs still have one hint.

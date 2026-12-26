@@ -1,6 +1,6 @@
 {
- "total": 44,
- "passed": 44,
+ "total": 46,
+ "passed": 46,
  "tests": [
   {
    "id": "IK-01",
@@ -60,7 +60,7 @@
    "id": "LIMB-01",
    "name": "the sample scene, all 708 frames, every figure: every thigh, shin, upper arm and forearm is its exact length; the old way shortened them",
    "state": "ok",
-   "detail": "largest error now: 1.4e-14 of the bone; negative control, the old way: 21% short at worst"
+   "detail": "largest error now: 1.4e-14 of the bone; negative control, the old way: 17% short at worst"
   },
   {
    "id": "LIMB-02",
@@ -78,13 +78,13 @@
    "id": "LIMB-04",
    "name": "the movement gate on the same three versions of the scene: repaired, no limb changes length and nothing is through the floor; the old way fails on length; with no limit the lengths hold but joints go through the ground",
    "state": "ok",
-   "detail": "repaired: {'MOV-01': 0, 'MOV-08': 0}; the old way: {'MOV-01': 0, 'MOV-08': 78}; no floor limit: {'MOV-01': 16, 'MOV-08': 0}"
+   "detail": "repaired: {'MOV-01': 0, 'MOV-08': 0}; the old way: {'MOV-01': 0, 'MOV-08': 76}; no floor limit: {'MOV-01': 20, 'MOV-08': 0}"
   },
   {
    "id": "LIMB-05",
    "name": "reported, not judged: how far the bend had to turn to keep a knee or an elbow off the ground. A large turn means the pose itself asks for a joint under the ground",
    "state": "ok",
-   "detail": "turned in 1650 figure-frames of 4848; median 15 degrees, largest 27; it is in the baked rig report as turn and lift"
+   "detail": "turned in 1645 figure-frames of 4848; median 15 degrees, largest 24; it is in the baked rig report as turn and lift"
   },
   {
    "id": "CHK-01",
@@ -192,7 +192,7 @@
    "id": "SEQ-01",
    "name": "the sample scene, every frame, every figure: no knee or elbow changes the side it bends to in one frame, none snaps, and the rig never had to choose a bend side itself; with one knee put on the other side of its leg from one frame on (the fault put back) the gate fails",
    "state": "ok",
-   "detail": "sample: {'MOV-10': ['NEEDS REVIEW'], 'MOV-11': ['NEEDS REVIEW'], 'MOV-12': ['PASS']}; left for a person: [('E', 'MOV-10'), ('N', 'MOV-11'), ('V', 'MOV-10')]; negative control: ['FAIL', 'NEEDS REVIEW']"
+   "detail": "sample: {'MOV-10': ['NEEDS REVIEW'], 'MOV-11': ['NEEDS REVIEW'], 'MOV-12': ['PASS']}; left for a person: [('E', 'MOV-10'), ('N', 'MOV-11')]; negative control: ['FAIL', 'NEEDS REVIEW']"
   },
   {
    "id": "SEQ-02",
@@ -250,9 +250,9 @@
   },
   {
    "id": "SEQ-05",
-   "name": "the sample scene with arms solved the old way (one hint): the gate finds an elbow swinging round on a held hand, on the cut into the last shot, which the same-shot rule used to hide. With the second hint (SEQ-01) it is gone",
+   "name": "the fault that judging across cuts found, kept as a case: the catch as it was then staged, with arms solved the old way (one hint), has an elbow swinging round on a held hand exactly on the cut into the last shot, which the same-shot rule used to hide. The same staging with the second hint has none",
    "state": "ok",
-   "detail": "shot W: hero: right elbow swings round while the end of the limb is held still and the body is not moving in 1 frame(s"
+   "detail": "shot W: hero: right elbow swings round while the end of the limb is held still and the body is not moving in 1 frame(s; with the second hint: 0 finding(s)"
   },
   {
    "id": "PATH-05",
@@ -265,6 +265,18 @@
    "name": "the sample scene: no ground path asks for more than its keys allow; what the plan allows above 7 m/s^2 is inside its authored force and listed for a person",
    "state": "ok",
    "detail": "hero: 9.5 m/s^2 at 13.42 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13.6; ponytail: 9.5 m/s^2 at 13.47 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at ; topknot: 9.5 m/s^2 at 13.37 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 1; spiky: 9.5 m/s^2 at 13.45 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13.; fourth: 9.5 m/s^2 at 13.40 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13; fifth: 9.5 m/s^2 at 13.48 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13."
+  },
+  {
+   "id": "SEQ-06",
+   "name": "shot L, the blast: every thrown body acts in the air (hands and feet move against the pelvis, not a held pose carried along), puts its hands down before its body is down, never turns head-under, and ends on the ground. Negative control: the hero and the disciple with their old keys are carried through the air as one held pose",
+   "state": "ok",
+   "detail": "least movement of a hand or foot against the pelvis in the air: 0.18 of body height (spiky); hands down first: 6 of 6; furthest the chest goes under the pelvis: -10 degrees; highest pelvis at 24.9 s: 0.09 of height; up to 23.6 s the trunks of the pair tip through 27 degrees or more, with the old keys 1.1"
+  },
+  {
+   "id": "SEQ-07",
+   "name": "shot V, the catch: the falling man drops before he is held, the hero sinks under the weight after it arrives and on a wider base than he stands on, then both rise together; their torsos never share space. Negative control: with the old keys the falling man never drops, he is lifted as he arrives",
+   "state": "ok",
+   "detail": "he drops 0.06 of his height; the hero sinks 0.07 of his, 3 frame(s) after, feet 1.7 times as wide as when he stands; then they rise 0.08 and 0.14; closest the torsos come: 0.21 m; old keys: he drops 0.00"
   }
  ]
 }

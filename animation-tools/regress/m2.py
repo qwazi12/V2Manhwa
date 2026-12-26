@@ -238,8 +238,20 @@ def sweep(h2):
     return big,far
 j_new,f_new=sweep(V(1,.6,0)); j_old,_=sweep(None)
 report('IK-10','an arm swings straight through the line of its bend hint (a made-up arm, 2000 steps of 0.04 degree): with the second hint the elbow never jumps; with one hint (the old way) it flips to the other side in a single step. More than 25 degrees from that line the two give exactly the same elbow',j_new<.004 and j_old>.2 and f_new<1e-12,f'largest elbow step with the second hint: {j_new*1000:.2f} mm; with one hint: {j_old*1000:.0f} mm; largest difference beyond 25 degrees: {f_new:.1e} m')
-one=run(lambda a,b,l1,l2,hint,floor=None,hint2=None:real(a,b,l1,l2,hint,floor=floor)); g2=[q for q in MV.check(bake(one),P.SHOTS) if q['rule']=='MOV-10' and q['verdict']=='FAIL']
-report('SEQ-05','the sample scene with arms solved the old way (one hint): the gate finds an elbow swinging round on a held hand, on the cut into the last shot, which the same-shot rule used to hide. With the second hint (SEQ-01) it is gone',len(g2)>=1 and all('elbow' in q['observed'] for q in g2),'; '.join(f"shot {q['shot']}: {q['observed'][:110]}" for q in g2) or 'nothing found')
+def staged(keys,fn):
+    """the whole sample with some figures' pose keys, path or yaw replaced, solved with fn; everything is put back afterwards"""
+    old={(w,a):getattr(SC.F[w],a) for w in keys for a in keys[w]}
+    try:
+        for w in keys:
+            for a,v in keys[w].items(): setattr(SC.F[w],a,v)
+        return run(fn)
+    finally:
+        for (w,a),v in old.items(): setattr(SC.F[w],a,v)
+hk=SC.F['hero'].poses; yk=SC.F['younghoon'].poses; yp=SC.F['younghoon'].path; i_=next(i for i,k in enumerate(hk) if k[0]>36.8); j_=next(i for i,k in enumerate(yk) if k[0]>36.6)
+OLDV=dict(hero=dict(poses=hk[:i_]+[[37.0,'carry',dict(hu=.425,lean=10),.26],[37.55,'carry',{},.5],[38.6,'carry',dict(hu=.485,lean=10),.9]]),younghoon=dict(poses=yk[:j_]+[[37.1,'carried',{},.36],[38.7,'carried',dict(hu=.42,lean=47),.9]],path=[k for k in yp if k[0]<36]+[[36.66,-21.3,3.22],[37.1,-21.8,2.68]]+[k for k in yp if k[0]>38],yaw=[k for k in SC.F['younghoon'].yaw if k[0]<36]+[[36.7,262]]))      # the catch as it was staged when the fault was found
+onehint=lambda a,b,l1,l2,hint,floor=None,hint2=None:real(a,b,l1,l2,hint,floor=floor); fnd=lambda FR:[q for q in MV.check(bake(FR),P.SHOTS) if q['rule']=='MOV-10' and q['verdict']=='FAIL']
+g2=fnd(staged(OLDV,onehint)); g3=fnd(staged(OLDV,real))
+report('SEQ-05','the fault that judging across cuts found, kept as a case: the catch as it was then staged, with arms solved the old way (one hint), has an elbow swinging round on a held hand exactly on the cut into the last shot, which the same-shot rule used to hide. The same staging with the second hint has none',len(g2)>=1 and all('elbow' in q['observed'] for q in g2) and not g3,('; '.join(f"shot {q['shot']}: {q['observed'][:110]}" for q in g2) or 'nothing found')+f'; with the second hint: {len(g3)} finding(s)')
 GPx=FG.GroundPath([[0,0,0],[1,6,0],[1.2,6,0],[1.4,0,0],[3,0,0]]); rp=GPx.report(); hz2=9600; Xs=np.array([GPx.at(i/hz2) for i in range(3*hz2)]); acc=np.linalg.norm(np.diff(Xs,2,axis=0),axis=1)*hz2*hz2; ex=max(k['accel'] or 0 for k in rp)
 def pth(K,forces=(),who='b'):
     g=FG.GroundPath(K); return sorted({q['verdict'] for q in BL.paths(dict(paths={who:g.report()},frames=[dict(t=0.)]),[dict(id='S',t=(0,9),forces=list(forces))])})
@@ -249,6 +261,34 @@ v=[pth(ok_),pth(sq),pth(sq,[dict(push,t=(0,9))]),pth(pl),pth(pl,[push]),pth(pl,[
 report('PATH-05','acceleration at path keys, exactly: the rig\'s own figure agrees with the path sampled 9600 times a second. Keys with room pass. Keys squeezed together fail, with or without a force (never planned). A key the plan allows 12 m/s^2 fails with no force, is left for a person inside a force that pushes the same way and is strong enough, and fails if the force points the other way, is too weak, or does not cover the whole blend. Data with no path report is left for a person, not passed',abs(ex-acc.max())/ex<.01 and v==[P_,F_,F_,F_,NR,F_,F_,F_] and nopath==NR,f'reported {ex:.2f} m/s^2, sampled {acc.max():.2f}; room {v[0]}; squeezed {v[1]}, in a force {v[2]}; planned, no force {v[3]}; planned in a force {v[4]}; force the other way {v[5]}; too weak {v[6]}; blend not covered {v[7]}; no report {nopath}')
 smp=BL.paths(dict(paths={i:SC.F[i].pathreport() for i in SC.F},frames=[dict(t=SC.T0)]),P.SHOTS)
 report('PATH-06','the sample scene: no ground path asks for more than its keys allow; what the plan allows above 7 m/s^2 is inside its authored force and listed for a person',not any(q['verdict']=='FAIL' for q in smp),'; '.join(f"{q['observed'][:95]}" for q in smp if q['verdict']!='PASS')[:600] or 'nothing over 7 m/s^2')
+# ---- shots L and V posed in grey (Dot, 05:15): the thrown bodies act in the air and land hands first; the catch shows the weight changing hands
+def swap(keys,a,b):
+    """the sample's frames a..b with some figures' pose keys replaced (a negative control), then put back"""
+    old={w:SC.F[w].poses for w in keys}
+    try:
+        for w,k in keys.items(): SC.F[w].poses=k
+        return {n:SC.frame(SC.T0+n/SC.FPS) for n in range(a,b+1)}
+    finally:
+        for w,k in old.items(): SC.F[w].poses=k
+THROWN=['hero','ponytail','topknot','spiky','fourth','fifth']; fa,fb,fc_=fN(23.1),fN(23.85),fN(24.9)
+def acts(FR,w,b=None): R=range(fa,(b or fb)+1); return max(max(N(FR[n][w][k]-FR[n][w]['hip']) for n in R)-min(N(FR[n][w][k]-FR[n][w]['hip']) for n in R) for k in('Lhand','Rhand','Lankle','Rankle'))/SC.F[w].h
+def leans(FR,w,b):
+    A=[math.degrees(math.acos(max(-1,min(1,float((FR[n][w]['neck']-FR[n][w]['hip'])[1]/N(FR[n][w]['neck']-FR[n][w]['hip'])))))) for n in range(fa,b+1)]; return max(A)-min(A)     # how much the trunk tips, degrees
+def handsfirst(FR,w):
+    h=SC.F[w].h; rest=FR[fc_][w]['hip'][1]; n=next((n for n in range(fa,fc_) if min(FR[n][w]['Lhand'][1],FR[n][w]['Rhand'][1])<=.045*h),None); return n is not None and FR[n][w]['hip'][1]>rest+.05*h
+def tips(FR,w): return max(math.degrees(math.asin(max(-1,min(1,float((FR[n][w]['hip']-FR[n][w]['neck'])[1]/N(FR[n][w]['hip']-FR[n][w]['neck'])))))) for n in range(fa,fc_))     # how far the chest is below the pelvis, degrees under level
+ac={w:acts(NEW,w) for w in THROWN}; hf_=[w for w in THROWN if handsfirst(NEW,w)]; tp=max(tips(NEW,w) for w in THROWN); dn=max(NEW[fc_][w]['hip'][1]/SC.F[w].h for w in THROWN)
+fe=fN(23.6); statue=swap(dict(hero=[k for k in SC.F['hero'].poses if k[1] not in('struck','wrap','brace','touch','downed')],ponytail=[k for k in SC.F['ponytail'].poses if k[1] not in('jolt','tuck','untuck','touch','crash','slide')]),0,fe); st={w:leans(statue,w,fe) for w in('hero','ponytail')}; early=min(leans(NEW,w,fe) for w in('hero','ponytail'))
+report('SEQ-06','shot L, the blast: every thrown body acts in the air (hands and feet move against the pelvis, not a held pose carried along), puts its hands down before its body is down, never turns head-under, and ends on the ground. Negative control: the hero and the disciple with their old keys are carried through the air as one held pose',min(ac.values())>.08 and early>12 and len(hf_)==6 and tp<15 and dn<.16 and max(st.values())<2,f"least movement of a hand or foot against the pelvis in the air: {min(ac.values()):.2f} of body height ({min(ac,key=ac.get)}); hands down first: {len(hf_)} of 6; furthest the chest goes under the pelvis: {tp:.0f} degrees; highest pelvis at 24.9 s: {dn:.2f} of height; up to 23.6 s the trunks of the pair tip through {early:.0f} degrees or more, with the old keys {max(st.values()):.1f}")
+def catch(FR):
+    hh,yh=SC.F['hero'].h,SC.F['younghoon'].h; H=lambda t:FR[fN(t)]['hero']['hip'][1]/hh; Y=lambda t:FR[fN(t)]['younghoon']['hip'][1]/yh
+    ym=min(range(fN(36.7),fN(37.25)+1),key=lambda n:FR[n]['younghoon']['hip'][1]); hm=min(range(fN(36.8),fN(37.5)+1),key=lambda n:FR[n]['hero']['hip'][1])
+    wide=N((FR[hm]['hero']['Lankle']-FR[hm]['hero']['Rankle'])*V(1,0,1)); stand=N((FR[fN(39.2)]['hero']['Lankle']-FR[fN(39.2)]['hero']['Rankle'])*V(1,0,1))
+    return dict(fall=Y(36.6)-FR[ym]['younghoon']['hip'][1]/yh,sink=H(36.6)-FR[hm]['hero']['hip'][1]/hh,order=hm-ym,lift_h=H(38.3)-FR[hm]['hero']['hip'][1]/hh,lift_y=Y(38.1)-FR[ym]['younghoon']['hip'][1]/yh,wide=wide/max(stand,1e-6))
+def seg2(p1,q1,p2,q2): return min(N(p1+(q1-p1)*a-p2-(q2-p2)*b) for a in np.linspace(0,1,11) for b in np.linspace(0,1,11))
+cg=catch(NEW); gap=min(seg2(NEW[n]['hero']['hip'],NEW[n]['hero']['neck'],NEW[n]['younghoon']['hip'],NEW[n]['younghoon']['neck']) for n in range(fN(35.9),fN(39.6)))
+oldc_=staged({w:dict(poses=OLDV[w]['poses']) for w in OLDV},real); oc=catch(oldc_)
+report('SEQ-07','shot V, the catch: the falling man drops before he is held, the hero sinks under the weight after it arrives and on a wider base than he stands on, then both rise together; their torsos never share space. Negative control: with the old keys the falling man never drops, he is lifted as he arrives',cg['fall']>.04 and cg['sink']>.05 and cg['order']>=0 and cg['lift_h']>.04 and cg['lift_y']>.08 and cg['wide']>1.3 and gap>=.16 and oc['fall']<.02,f"he drops {cg['fall']:.2f} of his height; the hero sinks {cg['sink']:.2f} of his, {cg['order']} frame(s) after, feet {cg['wide']:.1f} times as wide as when he stands; then they rise {cg['lift_h']:.2f} and {cg['lift_y']:.2f}; closest the torsos come: {gap:.2f} m; old keys: he drops {oc['fall']:.2f}")
 bad=[o for o in OUT if o['state']=='FAIL']
 if DEST: DEST.parent.mkdir(parents=True,exist_ok=True); json.dump(dict(total=len(OUT),passed=len(OUT)-len(bad),tests=OUT),open(DEST,'w'),indent=1)
 print(f"\nM2 suite: {len(OUT)-len(bad)} of {len(OUT)} passed"+(('; FAILED: '+', '.join(o['id'] for o in bad)) if bad else '')); sys.exit(1 if bad else 0)

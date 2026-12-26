@@ -54,6 +54,6 @@ A person's decision counts only when signed with their own Ed25519 key and their
 
 ## Tests
     python3 regress/m1.py        # runner, movement, camera, transactions, signatures, release
-    python3 regress/m2.py        # movement repairs (44 tests): bends and joint speed (MOV-10 to 12, calibrated per motion), getting up without sliding feet, entrances that form (PRES-03), the limb solve (bones keep their length, knees and elbows stay off the ground), paths (no instant change of speed), feet (a planted foot stays on its mark), and the five shots that failed blocking
+    python3 regress/m2.py        # movement repairs (46 tests): bends and joint speed (MOV-10 to 12, calibrated per motion), getting up without sliding feet, entrances that form (PRES-03), the limb solve (bones keep their length, knees and elbows stay off the ground), paths (no instant change of speed), feet (a planted foot stays on its mark), and the five shots that failed blocking
     python3 regress/m0.py        # approvals and gates (set MANHWA_PROJECT for the five private tests; a skip is not a pass)
     python3 regress/run.py       # past mistakes on the sample: each must still be caught
