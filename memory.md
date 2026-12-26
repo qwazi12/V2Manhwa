@@ -13,6 +13,16 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 04:20 ET — Rig contract: coverage gaps closed (Dot's review), model sheet approval wired
+- Dot reviewed gates/rigcontract.py at 4b1affc: compare() could PASS with one bone measured, a custom skeleton could leave limbs out, the unit was declared but not used. Dot also said: build the contract-approval wiring; fixture contracts allowed for grey diagnostics, never released.
+- gates/rigcontract.py rewritten (formats model-sheet-1, rig-contract-2, rig-set-2; rules rig-2, sheetdata-1). A contract names a trusted skeleton schema (SKELETONS; today humanoid, 8 bones) and cannot define its own. Units m/cm/mm declared by the contract and by the baked data and converted. Every bone must be measured in every frame the character is in, per shot: anything not measured is a FAIL. Stretch frames are whole numbers the data must have.
+- grey3d/bake.py writes unit 'm' into the baked data. Movement gate is mov-6.
+- Wiring: policy kinds design (gates sheetdata, and design signed by the owner) and rig (gate rig); policy `given` lists kinds a project is given as files. The runner registers a model sheet as design:NAME and runs its gates; a sheet marked fixture is registered DRAFT. `rigcontract.py extract` makes the contract set from sheets, each contract carrying the sheet file's SHA-256; gate rig passes only if every contract equals a sheet on record as its input. The movement gate reads the contract only from the rig file on record as an input of the bake; a contract in the plan is a finding.
+- Tests added: RIG-N3 to RIG-N7, RIGW-01 to RIGW-05. Made-up values only. No real character has a sheet or a contract.
+- Verified on the working machine: regress/m1.py 102 of 102; regress/m0.py 97 of 97 public, 5 of 5 private; regress/run.py nine caught. Sample unchanged: movement FAIL, blocking FAIL, camera and continuity NEEDS REVIEW, release BLOCKED.
+- Limits: the bake does not yet take its proportions from the contract (the gate measures the result against it); the sample project has no sheet, so its MOV-09 stays NEEDS REVIEW; nobody is enrolled, so no real sheet can be approved.
+- Not done: M2 limb repair (waits for Dot's check of the M1 correction). No art, spend or release.
+
 ### 2026-12-26 04:04 ET — M1 correction after Dot's independent test: publish as one switch, release boundary
 - Dot ran regress/m1.py at 1bc2927 from a fresh export: 75 of 75. Dot then reproduced one defect: a two-output stage whose second file failed to move left one new file and one old file on disk (record unchanged, so it failed closed, but a good file was damaged and there was no report row). Also two output ids could point at one file.
 - Fix (studio/run.py): nothing published is ever written over. Each successful attempt becomes one read-only folder OUT/.store/STAGE/VERSION/ by one rename; the manifest names that version for all of the stage's files in one write. OUT/NAME is a link to the version on record, repaired by every run. A publish failure is a FAILED row in the report; unrecorded versions are removed.

@@ -9,6 +9,10 @@ The project file only says what to run. Nothing in it is authority: it cannot gr
   1. INPUTS    every file a stage reads is registered in the project's manifest: the stages it needs, every script its command names, and
                every script of these tools that those scripts import, followed all the way down. Edit any of them and what was made from
                them is made again. (Data files a script opens by itself are not found this way: list them as source files.)
+     GIVEN     a file stage of a kind the policy lists under `given` (a model sheet, kind "design") is registered under its own id
+               (design:FILE-NAME) and its gates are run like any made file's. The owner's signature on it is what approves it; until
+               then whatever needs it is blocked. A sheet marked "fixture": true is registered as a DRAFT: stages that need it must
+               be diagnostic, everything made from it is a draft, and none of it can be released, signed or not.
   2. BLOCKING  if an input is failed, unchecked, stale or a draft, the stage does not run. A stage marked "diagnostic" (a preview you need
                in order to see what is wrong) still runs. What a diagnostic stage makes is ALWAYS a DRAFT, clean inputs or not: a preview
                is never the film. A stage whose command failed blocks everything that needs it.
@@ -75,7 +79,13 @@ def load(project,out):
         if ('files' in st)==('run' in st): bad.append(f'{sid}: a stage either lists source files or runs one command')
         elif 'files' in st:
             if not isinstance(st['files'],list) or not st['files'] or any(not isinstance(f,str) or not inside(R/f,(R,home)) for f in st['files']): bad.append(f'{sid}: source files must sit inside the tools or the project\'s own folder')
-            if st.get('kind','code') not in POL['raw']: bad.append(f"{sid}: source files are registered as a raw kind ({', '.join(POL['raw'])})")
+            k_=st.get('kind','code'); GIV=POL.get('given',[])
+            if k_ not in POL['raw'] and k_ not in GIV: bad.append(f"{sid}: files are registered as a raw kind ({', '.join(POL['raw'])}) or as a kind a project is given ({', '.join(GIV)})")
+            if k_ in GIV:
+                for f in st['files'] if isinstance(st['files'],list) else []:
+                    i_=f'{k_}:{Path(str(f)).stem}'
+                    if not tok(Path(str(f)).stem) or i_ in made: bad.append(f'{sid}: every {k_} file needs a short plain name of its own, used once in the project ({Path(str(f)).name})')
+                    made.add(i_)
         else:
             for n in st.get('needs',[]):
                 if n not in seen: bad.append(f'{sid}: needs {n}, which is not a stage declared before it (undeclared, or a loop)')
@@ -145,6 +155,12 @@ def run(project,out=None,quiet=False,release=None):
     lost=views()
     if not lost: sweep()
     rel=lambda p:os.path.relpath(p,out); fmt=lambda x,stage:x.replace('{py}',sys.executable).replace('{out}',str(out)).replace('{root}',str(R)).replace('{stage}',str(stage)); made={}; S=[]
+    def given(f,kind):                                          # a file the project is given that has gates of its own (a model sheet): registered under its own id, a fixture as a DRAFT
+        p=(R/f).resolve(); i=f'{kind}:{p.stem}'; a=m.d['artifacts'].get(i)
+        try: fx=json.loads(p.read_text()).get('fixture') is True
+        except Exception: fx=False
+        if not a or sha(p)!=a['sha256'] or bool(a.get('draft'))!=fx: m.register(i,kind,rel(p),draft=fx,note='given to the project'+(' as a FIXTURE: a draft, never releasable' if fx else ''))
+        return i
     def source(f):
         p=(R/f).resolve(); i='src:'+(os.path.relpath(p,R) if inside(p,(R,)) else os.path.relpath(p,home)); a=m.d['artifacts'].get(i)
         if not a or sha(p)!=a['sha256']: m.register(i,'code' if p.suffix=='.py' else 'data',rel(p))
@@ -155,6 +171,11 @@ def run(project,out=None,quiet=False,release=None):
             if 'files' in st:
                 miss=[f for f in st['files'] if not (R/f).is_file()]
                 if miss: row.update(state='FAILED',why=[f'source file missing: {os.path.basename(f)}' for f in miss]); log('ERROR','source files missing',stage=sid,state='FAILED'); continue
+                kind=st.get('kind','code')
+                if kind in POL.get('given',[]):
+                    made[sid]=[given(f,kind) for f in st['files']]; row.update(state='REGISTERED',makes=made[sid],draft=any(m.d['artifacts'][i].get('draft') for i in made[sid]))
+                    for i in made[sid]: row['gates'][i]=gateset.run_gates(m,i,POL,gateset.Ctx(R,P,m.file(i),None,m,i))
+                    log('INFO',f"{len(made[sid])} {kind} file(s) on record"+(' (FIXTURE: draft)' if row['draft'] else ''),stage=sid,state='REGISTERED'); continue
                 made[sid]=[source(f) for f in st['files']]; row.update(state='REGISTERED',makes=made[sid]); log('INFO',f"{len(made[sid])} source files on record",stage=sid,state='REGISTERED'); continue
             need=st.get('needs',[]); dead=[n for n in need if n not in made]
             if dead: row.update(state='BLOCKED',why=[f'needs stage {n}, which did not complete' for n in dead]); log('WARN','blocked',stage=sid,state='BLOCKED'); continue
@@ -211,7 +232,7 @@ def run(project,out=None,quiet=False,release=None):
             made[sid]=[o['id'] for o in st['makes']]; row['makes']=made[sid]
             def rerun(t,st=st,cwd=cwd):
                 subprocess.run([fmt(x,t) for x in st['run']],cwd=cwd,capture_output=True); return Path(t)/st['makes'][0]['path']
-            for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),rerun))
+            for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),rerun,m,o['id']))
         except Exception as x: row.update(state='FAILED',why=row['why']+[f'the runner could not finish this stage ({type(x).__name__}: {str(x)[:140]}). Nothing it made was recorded']); log('ERROR',row['why'][-1][:160],stage=sid,state='FAILED')
     shutil.rmtree(stg,ignore_errors=True)
     try: (out/'.staging').rmdir()

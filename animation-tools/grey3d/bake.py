@@ -6,7 +6,7 @@ if len(sys.argv)<3: sys.exit('usage: python3 bake.py SCENE.py OUT.json')
 sys.path.insert(0,str(Path(__file__).resolve().parent)); sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'gates')); import planfile
 SC=planfile.load(sys.argv[1]); globals().update({k:v for k,v in vars(SC).items() if not k.startswith('__')}); from engine import World
 LIFT=getattr(SC,'HAIR_LIFT',{}); wind=getattr(SC,'wind',lambda t,n,i,a0:0)
-W=World(str(Path(sys.argv[1]).resolve().parent/WORLD)); N=int(round((T1-T0)*FPS)); O=dict(fps=FPS,places=W.d['places'],h={i:F[i].h for i in F},hair={i:F[i].hair for i in F},frames=[],stones={i:e['size'] for i,e in W.ent.items() if e['kind']=='debris'})
+W=World(str(Path(sys.argv[1]).resolve().parent/WORLD)); N=int(round((T1-T0)*FPS)); O=dict(fps=FPS,unit='m',places=W.d['places'],h={i:F[i].h for i in F},hair={i:F[i].hair for i in F},frames=[],stones={i:e['size'] for i,e in W.ent.items() if e['kind']=='debris'})
 S={}
 for n in range(N):
     t=T0+n/FPS; J=frame(t); c,e,l=cam(t); fr_={}; dg={}

@@ -6,7 +6,7 @@ A check that crashes, or stops the process, is a FAIL on record. A check that re
 All of a gate's evidence is kept on the verdict, the passing lines too, so what was covered can be read back."""
 import sys,json,hashlib,importlib.util; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'world')]
-import policy as CK, timeline, continuity, blocking, movement, interaction_check
+import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract
 from manifest import sha
 rec=CK.rec
 SEEN={}                                                         # what THIS process found by running the checks itself. Held in memory only, never written or read from anywhere
@@ -15,7 +15,11 @@ def witness(m):
     k=str(Path(m.path).resolve()); return lambda i,version,fp,gate,rv:SEEN.get((k,i,version,fp,gate,rv))
 class Ctx:
     """what a check may look at: the file being judged, the project it belongs to, and a way to make the file again"""
-    def __init__(s,root,project,file,rerun=None): s.root=Path(root); s.project=project; s.file=Path(file); s.rerun=rerun; s._c={}
+    def __init__(s,root,project,file,rerun=None,m=None,id=None): s.root=Path(root); s.project=project; s.file=Path(file); s.rerun=rerun; s.m=m; s.id=id; s._c={}
+    def parents(s,kind):
+        """the files of this kind that the file being judged was made from, as the record has them: [(artifact id, path)]"""
+        if s.m is None or s.id is None: return []
+        A=s.m.d['artifacts']; return [(p['id'],s.m.file(p['id'])) for p in A[s.id]['parents'] if p['id'] in A and A[p['id']]['kind']==kind]
     def bake(s):
         if 'b' not in s._c: s._c['b']=json.loads(s.file.read_text())
         return s._c['b']
@@ -39,16 +43,40 @@ def g_blocking(c):
 def g_world(c):
     import qa; b,_=qa.check(json.loads(c.file.read_text()))
     return [rec('WORLD-'+x['check'].replace(' ','-'),'FAIL',f"{x['time']} s, {x['thing']}: {x['defect']}"[:220],x['fix']) for x in b] or [rec('WORLD','PASS','the world holds together: no fault in scale, collision, support, cause, continuity, light or camera')]
+def g_movement(c):
+    """the contract is read only from the rig contract file on record as an input of this bake. A contract written into the plan,
+    or lying beside it, is not one: nothing says which model sheet it was made from."""
+    rigs=c.parents('rig'); P=c.plan(); rig=None; note=''
+    if len(rigs)==1:
+        try: rig=json.loads(rigs[0][1].read_text())
+        except Exception: rig={}
+    elif len(rigs)>1: note='more than one rig contract file is an input of this bake, so it is not known which one applies'
+    elif getattr(P,'RIG',None) is not None: note='the plan carries a contract of its own. That does not count: a contract is a file made from a model sheet (gates/rigcontract.py extract), on record, and given to the bake as an input'
+    return movement.check(c.bake(),P.SHOTS,rig=rig,rig_note=note)
+def g_sheetdata(c):
+    try: s=json.loads(c.file.read_text())
+    except Exception as x: return [rec('SHEET-01','FAIL',f'the file cannot be read as model sheet data ({type(x).__name__})','model sheet data that can be read')]
+    P=rigcontract.sheet_problems(s); a=c.m.d['artifacts'].get(c.id,{}) if c.m is not None else {}
+    if not P and bool(s.get('fixture'))!=bool(a.get('draft')): P=['it is marked a fixture but is not on record as a draft' if s.get('fixture') else 'it is on record as a draft but is not marked a fixture']
+    if P: return [rec('SHEET-01','FAIL',q[:220],'complete, well-formed model sheet data') for q in P]
+    return [rec('SHEET-01','PASS',f"model sheet {s['id']} version {s['version']} for {s['character']}: all {len(rigcontract.SKELETONS[s['skeleton']])} bones of the {s['skeleton']} schema, in {s['unit']}"+('. A FIXTURE: for grey development and tests, a draft that can never be released' if s.get('fixture') else '. Whether it is the design is the owner\'s signature, not this line'),'complete, well-formed model sheet data')]
+def g_rig(c):
+    try: rig=json.loads(c.file.read_text())
+    except Exception as x: return [rec('RIG-01','FAIL',f'the file cannot be read as a rig contract set ({type(x).__name__})','a rig contract set that can be read')]
+    P,ok=rigcontract.bind(rig,c.parents('design')); W='every contract is, number for number, a model sheet on record as an input of this file'
+    return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 ROUTES={
  'bake':{'source':(g_source,['grey3d/bake.py']),
          'joints':(lambda c:CK.tool('JNT',['joint_check.py',c.file],R/'grey3d'),['grey3d/joint_check.py']),
-         'movement':(lambda c:movement.check(c.bake(),c.plan().SHOTS,rig=getattr(c.plan(),'RIG',None)),['gates/movement.py','gates/rigcontract.py']),
+         'movement':(g_movement,['gates/movement.py','gates/rigcontract.py']),
          'camera':(g_camera,['grey3d/camera_gate.py','grey3d/cam.py']),
          'blocking':(g_blocking,['gates/blocking.py']),
          'contact':(lambda c:interaction_check.events(c.bake()['frames'],c.plan().SHOTS),['gates/interaction_check.py']),
          'timeline':(lambda c:timeline.check_plan(c.plan().SHOTS,c.bake()['fps'])+timeline.check_bake(c.bake(),c.plan().SHOTS),['gates/timeline.py']),
          'continuity':(lambda c:continuity.check(c.bake()['frames'],c.plan().SHOTS,c.bake()['fps']),['gates/continuity.py'])},
  'world':{'world':(g_world,['world/qa.py','world/engine.py'])},
+ 'design':{'sheetdata':(g_sheetdata,['gates/rigcontract.py'])},
+ 'rig':{'rig':(g_rig,['gates/rigcontract.py'])},
 }
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):

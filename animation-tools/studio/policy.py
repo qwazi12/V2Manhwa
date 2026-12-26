@@ -3,14 +3,18 @@ General to every project. A gate listed here that no tool records yet blocks on 
 the stage that answers it is built. `human` names the gates only a person answers, and the role that may (studio/signer.py)."""
 import sys,subprocess; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]
-import timeline,continuity,blocking,coverage,movement
+import timeline,continuity,blocking,coverage,movement,rigcontract
 POLICY=dict(
- human={'playback':'owner','review':'reviewer'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
+ human={'playback':'owner','review':'reviewer','design':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
+ given=['design'],                                # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
   'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-3','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
   'sheet': {'sheet':'sheet-1'},
+  'design':{'sheetdata':rigcontract.SHEET_RULES,   # model sheet data: complete and well formed (gates/rigcontract.py)
+            'design':'owner-design-1'},           # and it is the design: only the owner's signature says so
+  'rig':   {'rig':rigcontract.RULES},             # a rig contract set: every contract is, number for number, a model sheet on record as its input
   'world': {'world':'world-1'},                   # a world file passes the world gate (scale, collision, support, cause, continuity, light, camera)
   'preview':{'review':'review-1'},                # a grey preview is for looking at: only a reviewer's recorded look could clear it, and it is never the film
   'plate': {'plate':'not-built'},                 # no background check exists yet: blocks until one is built (M3)

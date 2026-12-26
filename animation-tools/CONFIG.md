@@ -7,11 +7,12 @@ Field | Meaning
 `name` | short plain name; also the default output folder `out/NAME/`
 `about` | one line for the report
 `source.origin`, `source.note` | where the material came from. A project file cannot grant release permission: only the owner's signature can
-`plan` | path of the shot plan (a Python file with `SHOTS`, optional `ANCHORS`, optional `RIG`: the rig contract, format in `gates/rigcontract.py`), for projects with baked movement
+`plan` | path of the shot plan (a Python file with `SHOTS`, optional `ANCHORS`), for projects with baked movement. A rig contract written into a plan does not count: see Model sheets below
 `stages` | list, in order
 
 A stage is one of:
 - source files: `{"id", "files": [paths inside the tools or the project's folder], "kind": "code"|"data"|...}` (a raw kind)
+- given files with gates: `{"id", "files": [...], "kind": "design"}`. Each file is registered as `design:FILE-NAME` (names plain and used once) and its gates are run
 - a command: `{"id", "needs": [earlier stage ids], "run": ["{py}", script, args...], "cwd": folder inside the tools, "makes": [{"id", "kind", "path", "shot"?, "frames"?}], "retries": 0-5 (default 1), "timeout": seconds (default 3600), "diagnostic": true|false}`
 
 Placeholders in `run`: `{py}` this Python, `{root}` the tools, `{out}` the project's published files (read only), `{stage}` this attempt's folder (write here; paths in `makes` are relative to it).
@@ -24,22 +25,39 @@ Projects today: `ch34-sample.json` (the 708-frame regression scene), `storm-stre
 Kind | Gates and rule versions
 ---|---
 plan | coverage cov-2, frames tl-2
-bake | source src-1, joints jnt-1, movement mov-5, camera cam-3, blocking blk-2, contact int-1, timeline tl-2, continuity cut-2
+bake | source src-1, joints jnt-1, movement mov-6, camera cam-3, blocking blk-2, contact int-1, timeline tl-2, continuity cut-2
 sheet | sheet sheet-1
+design | sheetdata sheetdata-1, design owner-design-1 (a person, role owner)
+rig | rig rig-2
 world | world world-1
 preview | review review-1 (a person, role reviewer)
 plate | plate: not built
 sound | sound: not built
 film | timeline tl-2, sequence: not wired, shot: not wired, playback owner-1 (a person, role owner)
-Raw kinds (no gates): panel, code, data, report. A gate marked not built or not wired blocks whatever is on record.
+Raw kinds (no gates): panel, code, data, report. Given kinds (files a project is given that still have gates): design. A gate marked not built or not wired blocks whatever is on record.
 Which check answers which gate: `studio/gateset.py` (ROUTES), the one place a gate is wired.
+
+## Model sheets and rig contracts (`gates/rigcontract.py`)
+Item | Value
+---|---
+Model sheet data | one JSON file per character, format `model-sheet-1`: id, version, character, skeleton, unit, scale, tol, rest lengths, stretch entries, optional `fixture`
+Approval | the owner's signature on the sheet's `design` gate. Until then whatever needs the sheet is blocked
+Fixture sheet | `"fixture": true`: registered as a draft. Only diagnostic stages may use it; everything made from it is a draft; never releasable, signed or not
+Rig contract set | made by `python3 gates/rigcontract.py extract OUT.json SHEET.json [...]`, format `rig-set-2`; each contract carries the sheet's id, version and the SHA-256 of the sheet file
+Binding | gate `rig`: every contract equals, number for number, a model sheet on record as an input of the contract file
+Use | the bake stage lists the rig stage in `needs`. The movement gate (MOV-09) reads the contract from that input only
+Skeletons | trusted schemas in `SKELETONS` (today: `humanoid`, 8 bones). A contract names one; it cannot define its own
+Units | `m`, `cm`, `mm`, declared by the contract and by the baked data (`unit`), converted
+Tolerance | default 0.03, at most 0.10
+Coverage | every bone in every frame the character is in, per shot; anything not measured is a FAIL
+Real characters | none has a sheet or a contract. Numbers are never invented
 
 ## People and roles (`studio/signer.py`, `studio/trust/`)
 Setting | Value
 ---|---
 Signature tool | `/usr/bin/ssh-keygen -Y sign|verify`, Ed25519 only
 Namespace | `studio-decision-v1@v2manhwa`
-owner | may: release permission for the source, playback, and anything a reviewer may
+owner | may: release permission for the source, playback, approval of a model sheet (`design`), and anything a reviewer may
 reviewer | may: resolve NEEDS REVIEW findings, record a reviewer's look. May not: override a FAIL, grant release
 Tools | no key, no role; their verdicts are recomputed, never signed
 Enrolled | nobody

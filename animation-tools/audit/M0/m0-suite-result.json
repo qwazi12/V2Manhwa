@@ -385,35 +385,35 @@
    "name": "the same drawing bytes registered again after the movement changed: the old approval is NOT reused",
    "scope": "public",
    "state": "ok",
-   "detail": "s1 is now version 2 with identical bytes; blocked by [('STALE INPUT', 'film'), ('STALE VERDICT', 's1'), ('STALE VERDICT', 's2')]"
+   "detail": "s1 is now version 2 with identical bytes; blocked by [('STALE INPUT', 'film'), ('STALE VERDICT', 's1'), ('STALE VERDICT', 's2'), ('UNVERIFIED', 's1'), ('UNVERIFIED', 's2')]"
   },
   {
    "id": "REG-20",
    "name": "a redrawn sheet: its old approval and the film built on the old one no longer count",
    "scope": "public",
    "state": "ok",
-   "detail": "release blocked by: [('STALE INPUT', 'film'), ('STALE VERDICT', 's2')]; wanted [('STALE INPUT', 'film'), ('STALE VERDICT', 's2')]"
+   "detail": "release blocked by: [('STALE INPUT', 'film'), ('STALE VERDICT', 's2'), ('UNVERIFIED', 's2')]; wanted [('STALE INPUT', 'film'), ('STALE VERDICT', 's2')]"
   },
   {
    "id": "POS-07",
    "name": "repair: redrawn sheet re-checked, film rebuilt and re-checked: release allowed again",
    "scope": "public",
    "state": "ok",
-   "detail": "after rebuild, before re-check: [('STALE VERDICT', 'film')]; after re-check: nothing"
+   "detail": "after rebuild, before re-check: [('STALE VERDICT', 'film'), ('UNVERIFIED', 'film')]; after re-check: nothing"
   },
   {
    "id": "REG-26",
    "name": "a drawing changed and changed back to its approved bytes: the first approval is NOT reused",
    "scope": "public",
    "state": "ok",
-   "detail": "s2 is version 3 with its original bytes; blocked by [('STALE INPUT', 'film'), ('STALE VERDICT', 's2')]"
+   "detail": "s2 is version 3 with its original bytes; blocked by [('STALE INPUT', 'film'), ('STALE VERDICT', 's2'), ('UNVERIFIED', 's2')]"
   },
   {
    "id": "REG-27",
    "name": "the sheet gate's rules moved on after the sheets were approved",
    "scope": "public",
    "state": "ok",
-   "detail": "release blocked by: [('STALE VERDICT', 's1'), ('STALE VERDICT', 's2')]; wanted [('STALE VERDICT', 's1'), ('STALE VERDICT', 's2')]"
+   "detail": "release blocked by: [('STALE VERDICT', 's1'), ('STALE VERDICT', 's2'), ('UNVERIFIED', 's1'), ('UNVERIFIED', 's2')]; wanted [('STALE VERDICT', 's1'), ('STALE VERDICT', 's2')]"
   },
   {
    "id": "REG-21",
@@ -427,7 +427,7 @@
    "name": "unclear evidence blocks until a person resolves that finding, and only for that exact version",
    "scope": "public",
    "state": "ok",
-   "detail": "open: [('NEEDS REVIEW', 'film')]; resolved: nothing; after the file changed: [('STALE VERDICT', 'film')]"
+   "detail": "open: [('NEEDS REVIEW', 'film')]; resolved: nothing; after the file changed: [('STALE VERDICT', 'film'), ('UNVERIFIED', 'film')]"
   },
   {
    "id": "REG-29",
@@ -483,7 +483,7 @@
    "name": "a PASS only under rules the policy does not require is not an approval",
    "scope": "public",
    "state": "ok",
-   "detail": "release blocked by: [('STALE VERDICT', 'film')]"
+   "detail": "release blocked by: [('STALE VERDICT', 'film'), ('UNVERIFIED', 'film')]"
   },
   {
    "id": "REG-39",
@@ -518,14 +518,14 @@
    "name": "the sheet re-registered with identical bytes after the rollback is a new version: its approval and the film's do not carry over",
    "scope": "public",
    "state": "ok",
-   "detail": "sheet is version 2; release blocked by: [('STALE INPUT', 'f2'), ('STALE VERDICT', 's3')]"
+   "detail": "sheet is version 2; release blocked by: [('STALE INPUT', 'f2'), ('STALE VERDICT', 's3'), ('UNVERIFIED', 's3')]"
   },
   {
    "id": "POS-12",
    "name": "control: after the rollback, re-checking the sheet and rebuilding and re-checking both films clears them",
    "scope": "public",
    "state": "ok",
-   "detail": "before re-check: [('STALE VERDICT', 'f2')]; after: nothing"
+   "detail": "before re-check: [('STALE VERDICT', 'f2'), ('UNVERIFIED', 'f2')]; after: nothing"
   },
   {
    "id": "REG-22c",
@@ -595,7 +595,7 @@
    "name": "a film whose movement and shot reviews were never recorded",
    "scope": "public",
    "state": "ok",
-   "detail": "[('NO VERDICT', 'film')]"
+   "detail": "[('NO VERDICT', 'film'), ('UNVERIFIED', 'film')]"
   },
   {
    "id": "REG-31",
@@ -609,7 +609,7 @@
    "name": "the same drawing re-registered for another shot or frame range: its approval does not follow",
    "scope": "public",
    "state": "ok",
-   "detail": "shot changed: [('STALE VERDICT', 's1')]; frames changed: [('STALE VERDICT', 's2')]"
+   "detail": "shot changed: [('STALE VERDICT', 's1'), ('UNVERIFIED', 's1')]; frames changed: [('STALE VERDICT', 's2'), ('UNVERIFIED', 's2')]"
   },
   {
    "id": "REG-31c",

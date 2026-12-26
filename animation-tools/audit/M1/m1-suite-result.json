@@ -1,6 +1,6 @@
 {
- "total": 92,
- "passed": 92,
+ "total": 102,
+ "passed": 102,
  "tests": [
   {
    "id": "MOV-N1",
@@ -294,7 +294,7 @@
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.0 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.3 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
@@ -504,7 +504,7 @@
    "id": "RIG-P1",
    "name": "control: the fixture character measured against its own fixture contract passes",
    "state": "ok",
-   "detail": "MOV-09: ['PASS']; hero: every limb within 3% of its declared rest length in 344 measurements (contract version 1, model sheet fi"
+   "detail": "MOV-09: ['PASS']; hero: all 8 bones of the humanoid schema within 3% of their declared rest length in every one of the 43 frames"
   },
   {
    "id": "RIG-N1",
@@ -541,6 +541,66 @@
    "name": "with a contract in force a limb that changes length for four frames is still caught, and a body twice the size its contract declares fails",
    "state": "ok",
    "detail": "thigh 15% short for four frames: MOV-09 ['FAIL']; full-size body against a half-scale contract: ['FAIL']"
+  },
+  {
+   "id": "RIG-N3",
+   "name": "an omitted bone is never a pass: only one of the eight bones measured (the case that could pass before), one bone never measured, or a contract that leaves a bone out",
+   "state": "ok",
+   "detail": "control, all eight measured: ['PASS']; only Lupper measured: ['FAIL']; Lshin never measured: ['FAIL']; contract with no rest length for Lshin: ['NEEDS REVIEW']"
+  },
+  {
+   "id": "RIG-N4",
+   "name": "measurements missing on frames in the middle of a shot: the character absent from the data for three frames, or a joint that is not a number there, is a FAIL that names those frames",
+   "state": "ok",
+   "detail": "absent in frames 4 to 6: MOV-09 ['FAIL']: hero: no bone could be measured in frame(s) 4 to 6, inside the frames the character is in (it is absent from the data th; a joint not a number in 4 to 6: MOV-09 ['FAIL'], MOV-00 ['FAIL']"
+  },
+  {
+   "id": "RIG-N5",
+   "name": "wrong units: metre lengths declared as centimetres fail; an unknown unit, no unit, or baked data that does not say its unit is a finding, never a pass; the same lengths honestly given in centimetres pass",
+   "state": "ok",
+   "detail": "the baked data says its unit: m; metres declared as cm: ['FAIL']; honestly in cm: ['PASS']; unit 'furlong': ['NEEDS REVIEW']; no unit in the contract: ['NEEDS REVIEW']; no unit in the data: ['NEEDS REVIEW']"
+  },
+  {
+   "id": "RIG-N6",
+   "name": "a contract cannot bring its own skeleton: one with a thigh deleted, one that spells out the standard bones itself, or one naming a schema that does not exist is a finding; a thigh 40% short under the thigh-less contract is not passed",
+   "state": "ok",
+   "detail": "thigh deleted: ['NEEDS REVIEW'] (hero: the contract cannot be used: the skeleton must name a trusted schema (humanoid); it ); the standard bones spelled out: ['NEEDS REVIEW']; schema 'octopus': ['NEEDS REVIEW']; short thigh under the thigh-less contract: ['NEEDS REVIEW']"
+  },
+  {
+   "id": "RIG-N7",
+   "name": "exact frame bounds: a stretch that names frames the data does not have, or gives its frames as anything but whole numbers from 0 up, is a finding, never a pass",
+   "state": "ok",
+   "detail": "frames past the end of the data (43 frames): ['NEEDS REVIEW']; frames as decimals: ['NEEDS REVIEW']; a true/false as a frame: ['NEEDS REVIEW']; a negative frame: ['NEEDS REVIEW']"
+  },
+  {
+   "id": "RIGW-01",
+   "name": "control: a model sheet is given and its data checked; until the owner signs it nothing is made from it; signed, the contract is extracted, bound to that very sheet file, and what needs it runs",
+   "state": "ok",
+   "detail": "unsigned: {'sheets': 'REGISTERED', 'rig': 'BLOCKED', 'use': 'BLOCKED'}, sheet data PASS, because ['NO VERDICT design:dummy-sheet [design]']; signed by the test owner: {'sheets': 'REGISTERED', 'rig': 'RAN', 'use': 'RAN'}; contract gate: PASS (dummy: from design:dummy-sheet (dummy-sheet version 1, e9919ca48860)); problems of what was made from it: 0"
+  },
+  {
+   "id": "RIGW-02",
+   "name": "the sheet changes after it was signed (one number): the signature does not cover the new version, the contract and what was made from it are stale, and nothing is made from the new sheet until the owner signs it",
+   "state": "ok",
+   "detail": "before any run the record shows: ['CHANGED', 'STALE INPUT']; after a run the sheet is version 2, stages {'sheets': 'REGISTERED', 'rig': 'BLOCKED', 'use': 'BLOCKED'}; problems: [('STALE INPUT', 'rig'), ('STALE VERDICT', 'design:dummy-sheet')]"
+  },
+  {
+   "id": "RIGW-03",
+   "name": "a contract that only names a sheet is not bound to it: without the sheet file's own hash, with a number changed, with another version claimed, or for another character, the contract gate fails and nothing is made from it",
+   "state": "ok",
+   "detail": "names the sheet but carries no proof it was read from it: FAIL, dependants blocked (dummy: its model sheet (dummy-sheet, version 1) is not among the files); made from the sheet, then one number changed: FAIL, dependants blocked (dummy: rest is not what the model sheet says); claims a later version of the sheet: FAIL, dependants blocked (dummy: the contract says sheet dummy-sheet version 2; the file on reco); made for another character: FAIL, dependants blocked (other: the sheet on record is for dummy)"
+  },
+  {
+   "id": "RIGW-04",
+   "name": "a fixture sheet for grey development: it is on record as a draft; an ordinary stage will not use it; diagnostic stages do, and everything they make is a draft; even signed by the (test) owner, with the source permitted, nothing made from it is released",
+   "state": "ok",
+   "detail": "ordinary stage: BLOCKED (['DRAFT design:dummy-sheet']); diagnostic stages: {'sheets': 'REGISTERED', 'rig': 'CURRENT', 'use': 'CURRENT'}, drafts: sheet True, contract True, made from it True; release asked with the sheet signed and the source permitted: exit 3, released: None"
+  },
+  {
+   "id": "RIGW-05",
+   "name": "the movement gate takes the contract only from the rig contract file on record as an input of the bake: a contract written into the plan is a finding; with the file on record the limbs are measured against it",
+   "state": "ok",
+   "detail": "contract in the plan only: ['NEEDS REVIEW'] (the plan carries a contract of its own. That does not count: a contrac); contract file on record: fixture body ['PASS'], short thigh ['FAIL']; that file's own gate: PASS"
   },
   {
    "id": "MOV-R2",

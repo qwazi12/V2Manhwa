@@ -42,6 +42,9 @@ The only way a file leaves a project. The run must end clear in that same run (g
 What can be released is only a file a stage of the project made or confirmed in that same run. The release step never reads a machine verdict from the record: it accepts only the checks that run performed itself, on exactly that version (problem codes UNVERIFIED, RECORD DIFFERS). A tool that calls `manifest.guard(..., 'release')` or `manifest.promote` the old way, as `film/comp.py` and `film/chapter.py` do, releases nothing.
 Nothing can be released today: nobody is enrolled as owner, so no source carries release permission, and the film checks `sequence` and `shot`, the plate check and the sound check are not built.
 
+## Model sheets
+Give a project its model sheet data as a file stage of kind `design`, make the contract with `gates/rigcontract.py extract` in a stage that needs it, and let the bake stage need that stage. The owner approves a sheet by signing its `design` gate; nobody is enrolled, so no real sheet can be approved today. For grey development mark the sheet `"fixture": true` and the stages that use it `"diagnostic": true`: they run, everything they make is a draft, nothing of it can be released. Change a sheet and its signature no longer covers it; the contract and everything made from it show as stale.
+
 ## People's decisions (signatures)
 A person's decision counts only when signed with their own Ed25519 key and their role allows it.
 - Resolve a review finding (reviewer or owner): `python3 studio/check.py resolve FILE_ID GATE FINDING_ID KEY_FILE NAME "why" "what was looked at"`
