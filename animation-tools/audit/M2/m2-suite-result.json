@@ -1,6 +1,6 @@
 {
- "total": 38,
- "passed": 38,
+ "total": 44,
+ "passed": 44,
  "tests": [
   {
    "id": "IK-01",
@@ -60,7 +60,7 @@
    "id": "LIMB-01",
    "name": "the sample scene, all 708 frames, every figure: every thigh, shin, upper arm and forearm is its exact length; the old way shortened them",
    "state": "ok",
-   "detail": "largest error now: 1.2e-14 of the bone; negative control, the old way: 21% short at worst"
+   "detail": "largest error now: 1.4e-14 of the bone; negative control, the old way: 21% short at worst"
   },
   {
    "id": "LIMB-02",
@@ -174,7 +174,7 @@
    "id": "SHOT-01",
    "name": "the sample scene through the blocking gate: no shot fails; with straight-line paths and feet that ride the body (the two old faults put back) shots fail again",
    "state": "ok",
-   "detail": "fails now: none; negative control: {'D': ['BLK-02', 'BLK-05'], 'M': ['BLK-01', 'BLK-02'], 'N': ['BLK-05'], 'U': ['BLK-02'], 'V': ['BLK-02', 'BLK-05']}"
+   "detail": "fails now: none; negative control: {'D': ['BLK-02', 'BLK-05'], 'M': ['BLK-01', 'BLK-02'], 'N': ['BLK-05'], 'V': ['BLK-02', 'BLK-05']}"
   },
   {
    "id": "SHOT-02",
@@ -229,6 +229,42 @@
    "name": "shot O: the man in the haze is now judged by the blocking gate from his first frame (speed, jumps, planted feet), and passes",
    "state": "ok",
    "detail": "[('BLK-02', 'PASS'), ('BLK-04', 'PASS'), ('BLK-05', 'PASS'), ('BLK-06', 'PASS')]"
+  },
+  {
+   "id": "CHK-08",
+   "name": "control: on a nearly straight leg (bent 6 degrees) the side it bends to is not defined, so swapping it says nothing and is not called a flip; the same swap on a leg bent 40 degrees fails",
+   "state": "ok",
+   "detail": "bent 6 degrees: ['PASS']; bent 40 degrees: ['FAIL']"
+  },
+  {
+   "id": "CHK-09",
+   "name": "across a cut: a knee that changes sides on the very frame the shot changes (time running on) fails, and the finding is on the new shot; where two seconds really pass between the two frames nothing is compared",
+   "state": "ok",
+   "detail": "on a cut: ['FAIL'], reported on shot ['B']; across a gap of 2 s: ['PASS']"
+  },
+  {
+   "id": "IK-10",
+   "name": "an arm swings straight through the line of its bend hint (a made-up arm, 2000 steps of 0.04 degree): with the second hint the elbow never jumps; with one hint (the old way) it flips to the other side in a single step. More than 25 degrees from that line the two give exactly the same elbow",
+   "state": "ok",
+   "detail": "largest elbow step with the second hint: 0.78 mm; with one hint: 273 mm; largest difference beyond 25 degrees: 0.0e+00 m"
+  },
+  {
+   "id": "SEQ-05",
+   "name": "the sample scene with arms solved the old way (one hint): the gate finds an elbow swinging round on a held hand, on the cut into the last shot, which the same-shot rule used to hide. With the second hint (SEQ-01) it is gone",
+   "state": "ok",
+   "detail": "shot W: hero: right elbow swings round while the end of the limb is held still and the body is not moving in 1 frame(s"
+  },
+  {
+   "id": "PATH-05",
+   "name": "acceleration at path keys, exactly: the rig's own figure agrees with the path sampled 9600 times a second. Keys with room pass. Keys squeezed together fail, with or without a force (never planned). A key the plan allows 12 m/s^2 fails with no force, is left for a person inside a force that pushes the same way and is strong enough, and fails if the force points the other way, is too weak, or does not cover the whole blend. Data with no path report is left for a person, not passed",
+   "state": "ok",
+   "detail": "reported 1039.29 m/s^2, sampled 1039.29; room ['PASS']; squeezed ['FAIL'], in a force ['FAIL']; planned, no force ['FAIL']; planned in a force ['NEEDS REVIEW']; force the other way ['FAIL']; too weak ['FAIL']; blend not covered ['FAIL']; no report ['NEEDS REVIEW']"
+  },
+  {
+   "id": "PATH-06",
+   "name": "the sample scene: no ground path asks for more than its keys allow; what the plan allows above 7 m/s^2 is inside its authored force and listed for a person",
+   "state": "ok",
+   "detail": "hero: 9.5 m/s^2 at 13.42 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13.6; ponytail: 9.5 m/s^2 at 13.47 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at ; topknot: 9.5 m/s^2 at 13.37 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 1; spiky: 9.5 m/s^2 at 13.45 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13.; fourth: 9.5 m/s^2 at 13.40 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13; fifth: 9.5 m/s^2 at 13.48 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13."
   }
  ]
 }

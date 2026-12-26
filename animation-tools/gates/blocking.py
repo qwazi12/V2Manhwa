@@ -9,7 +9,7 @@ HERE=Path(__file__).parent; sys.path.insert(0,str(HERE)); sys.path.insert(0,str(
 BONES=[('hip','neck'),('neck','head'),('Lsh','Rsh'),('Lhip','Rhip')]+[(s+a,s+b) for s in'LR' for a,b in(('sh','elbow'),('elbow','hand'),('hip','knee'),('knee','ankle'))]
 AMAX=7.0   # m/s^2: about the most a shoe on stone can brake a runner (friction about 0.7)
 def segd(a,b,c,d,n=9): return min(float(np.linalg.norm((a+(b-a)*u)-(c+(d-c)*v))) for u in np.linspace(0,1,n) for v in np.linspace(0,1,n))
-RULES='blk-3'
+RULES='blk-4'
 def _hz(v): return np.array([v[0],v[-1]],float)
 def _ang(a,b):
     na,nb=np.linalg.norm(a),np.linalg.norm(b)
@@ -26,6 +26,40 @@ def _runs(ix):
     for i in ix:
         if R and i-R[-1][-1]<=2: R[-1].append(i)
         else: R.append([i])
+    return R
+def paths(B,shots,fps=24):
+    """BLK-07, the whole film, exact (the rig's own path report, not frame samples). At every key of every ground path:
+    - the change of velocity uses no more acceleration than the key was allowed (AMAX unless the plan gives that key its own number).
+      Keys too close together have their blends shortened by the rig and so ask for more than was allowed: FAIL, force or no force.
+      That excess was never planned. The frame rule BLK-02 only sees four times AMAX.
+    - a key the plan allows more than AMAX is a planned excess. It must lie, blend and all, inside a force the plan authors on that
+      body, push the way the force pushes (within 60 degrees), and ask for no more than AMAX plus the force: then NEEDS REVIEW, one
+      finding per body. Otherwise FAIL.
+    - a key where the velocity changes at once by more than one frame's limit must lie inside an authored force: then NEEDS REVIEW,
+      otherwise FAIL. The first key of a path is not judged (the body is already moving when it is first there).
+    No path report in the data: NEEDS REVIEW (nothing was checked)."""
+    P=B.get('paths'); R=[]; DV=AMAX/fps*4
+    if P is None: return [rec('BLK-07',False,'all',[0,0],'the movement data carries the rig\'s path report','none: the acceleration at path keys was not checked',review=True)]
+    T0=B['frames'][0]['t'] if B.get('frames') else 0.; fr=lambda t:max(0,int(round((t-T0)*fps))); sh=lambda t:next((s for s in shots if s['t'][0]<=t<s['t'][1]),None); FE=[e for s in shots for e in s.get('forces',[])]
+    for w,K in P.items():
+        bad=[]; rev=[]; worst=0.
+        for k in K:
+            if k['first']: continue
+            at=f"at {k['t']:.2f} s"; ins=[e for e in FE if w in e['on'] and e['t'][0]-.5/fps<=k['t']-k['half'] and k['t']+k['half']<=e['t'][1]+.5/fps]
+            if k['sharp']:
+                if k['dv']>DV: (rev if ins else bad).append((k['t'],f"velocity changes at once by {k['dv']:.1f} m/s {at}"+(f", inside '{ins[0]['name']}'" if ins else ', inside no authored force on this body')))
+                continue
+            a=k['accel'] or 0.; worst=max(worst,a)
+            if a>k['allowed']*1.02+.01: bad.append((k['t'],f"{a:.1f} m/s^2 {at} where {k['allowed']:.1f} is allowed: keys too close together, the blend was shortened"))
+            elif k['allowed']>AMAX*1.02 and k['dv']>.05:
+                if not ins: bad.append((k['t'],f"the key {at} is allowed {k['allowed']:.1f} m/s^2 (more than {AMAX}) and its blend is not inside any authored force on this body"))
+                else:
+                    e=ins[0]; ang=_ang(np.array(k['dir'],float),_hz(e['dir'])); cap=AMAX+e['accel'] if 'accel' in e else None
+                    if ang>60: bad.append((k['t'],f"the key {at} is allowed {k['allowed']:.1f} m/s^2 but pushes {ang:.0f} degrees away from '{e['name']}'"))
+                    elif cap is not None and a>cap*1.02: bad.append((k['t'],f"{a:.1f} m/s^2 {at}, more than a shoe and '{e['name']}' together can give ({cap:.1f})"))
+                    else: rev.append((k['t'],f"{a:.1f} m/s^2 {at}, planned, inside and along '{e['name']}'"))
+        X=bad or rev; s=sh(X[0][0]) if X else None
+        R.append(dict(rule='BLK-07',verdict='FAIL' if bad else 'NEEDS REVIEW' if rev else 'PASS',shot=s['id'] if s else 'all',frames=[fr(X[0][0]),fr(X[-1][0])] if X else [0,max(0,len(B.get('frames',[]))-1)],expected=f'at every key of a ground path the body gains or loses speed at no more than the key allows ({AMAX} m/s^2, or more only inside a force the plan authors), measured exactly at the key, not at frame samples',observed=f"{w}: "+('; '.join(x for _,x in X[:3])+(f' (+{len(X)-3} more)' if len(X)>3 else '') if X else f'largest {worst:.2f} m/s^2 over {len(K)} keys')))
     return R
 def check(frames,shot,fps=24,held=()):
     """The plan authors every outside force and every allowed skid; a word in the plan exempts nothing.

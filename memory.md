@@ -13,6 +13,13 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 06:00 ET — M2: Dot's 05:15 follow-ups: motion across cuts, exact path acceleration, elbows that cannot flip
+- Movement gate: consecutive frames are compared across cuts (only a real gap in time stops it). That found a real fault the same-shot rule hid: the hero's right elbow swung 81 degrees in one frame on a held hand, exactly on the cut into the last shot.
+- Cause and repair: the arm passed through the line of its bend hint. ik() takes a second hint (`hint2`) that takes over smoothly inside 25 degrees of that line; outside it nothing changes (147 of 4848 figure-frames have an elbow that moved, nothing else moved). Legs still have one hint.
+- Blocking gate blk-4, BLK-07: exact acceleration at every path key from the rig's own report (`paths` in the bake). Unplanned excess (blends shortened because keys are too close) fails; planned excess must sit inside an authored force, along it and within its size. It found blends at 7.3 to 10 m/s^2 in the sample; the paths were re-authored (two storm keys per runner are now planned at 9.5 inside the storm; one squeezed key before the blast and one at the sprint start were moved). Pelvis positions changed by at most 1.7 cm.
+- Tests: m2 44 of 44 (new: CHK-08 near-straight control, CHK-09 across a cut, IK-10 elbow continuity, SEQ-05, PATH-05, PATH-06). m1 102 of 102, m0 97 public and 5 private, regression library 9 caught. Sample: no gate fails; 23 findings left for a person; release BLOCKED.
+- Not done: L flight and V catch are not re-posed yet (Dot said yes to both). Bake does not read lengths from a rig contract. Actor presence is not yet read from the plan. Stage inputs are not pinned. Tracks C and D have no new commit.
+
 ### 2026-12-26 05:46 ET — M2: bend and joint-speed checker; shots N and O repaired; entrances judged
 - Movement gate mov-7: MOV-10 (the side a knee or elbow bends to), MOV-11 (how fast it opens or closes), MOV-12 (the limb solve chose the bend side itself). Measured in the body's own frame, contact-aware. Calibrated per motion: the rig reports `motion` per figure per frame; in the run cycle only the review levels move (45 to 75 degrees, 1200 to 1600 degrees a second), never a FAIL limit.
 - The checker found two real faults in the sample: a knee changing sides by 179 degrees in one frame (shot N) and 156 (shot O), both in the get-up of the two figures who sat up. Repaired at the source: they now rise in stages (hands and elbows, then onto the knees) with the feet staying behind. The hero's rise in N is staged too: propped on his hands, hips up, a foot brought under him, a low turn with lifted steps, then standing.

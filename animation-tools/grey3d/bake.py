@@ -26,4 +26,5 @@ for n in range(N):
         fr_[i]=q; nx=[x for x in F[i].poses if x[0]>t]                 # diag: what only the rig knows (reach of the solver, neck turn, the path point, whether a pose change is under way)
         dg[i]=dict(over=round(float(j['over']),4),arm=round(float(j.get('overarm',0)),4),turn=round(float(j.get('turn',0)),2),lift=round(float(j.get('lift',0)),4),pole=int(j.get('pole',0)),motion=str(j.get('motion','')),seen=round(float(seen(i,t)),3),neck=round(float(j['neckyaw']),2),moving=bool(nx and t>=nx[0][0]-(nx[0][3] if len(nx[0])>3 else .3)),root=[round(float(x),4) for x in F[i].root(t)])
     O['frames'].append(dict(t=round(t,4),n=c[2],what=c[3],eye=e.tolist(),look=l.tolist(),fov=c[6],roll=c[7],J=fr_,diag=dg,st={i:[*map(float,W.at(i,t)['p']),float(W.at(i,t)['yaw'])] for i in O['stones']}))
+O['paths']={i:F[i].pathreport() for i in F if hasattr(F[i],'pathreport')}      # every key of every ground path: the acceleration it really uses, exactly, for the blocking gate (BLK-07)
 json.dump(O,open(sys.argv[2],'w')); print(N,'frames baked')

@@ -71,9 +71,9 @@ def run(fn):
     FG.ik=fn
     try: return [SC.frame(SC.T0+n/SC.FPS) for n in range(N_)]
     finally: FG.ik=real
-NEW=run(real); FREE=run(lambda a,b,l1,l2,hint,floor=None:real(a,b,l1,l2,hint))          # the same scene with no floor limit at all
-def oldik(a,b,l1,l2,hint,floor=None):
-    m,end,over,_,_,_=real(a,b,l1,l2,hint); m=m.copy(); m[1]=max(m[1],floor) if floor is not None else m[1]; return m,end,over,0.,0.,0
+NEW=run(real); FREE=run(lambda a,b,l1,l2,hint,floor=None,hint2=None:real(a,b,l1,l2,hint,hint2=hint2))          # the same scene with no floor limit at all
+def oldik(a,b,l1,l2,hint,floor=None,hint2=None):
+    m,end,over,_,_,_=real(a,b,l1,l2,hint,hint2=hint2); m=m.copy(); m[1]=max(m[1],floor) if floor is not None else m[1]; return m,end,over,0.,0.,0
 OLD=run(oldik); SEG=dict(thigh=('hip','knee',FG.THIGH),shin=('knee','ankle',FG.SHIN),upper=('sh','elbow',FG.UPPER),fore=('elbow','hand',FG.FORE))
 def lens(FR): return max(abs(N(j[s+p]-j[s+q])/(L*SC.F[w].h)-1) for fr in FR for w,j in fr.items() for s in 'LR' for p,q,L in SEG.values())
 def lowest(FR,k,fl): return min((j[s+k][1]-fl*SC.F[w].h) for fr in FR for w,j in fr.items() for s in 'LR')
@@ -219,6 +219,36 @@ p0,w0,n0_=part(False); p1,w1,n1_=part(True)
 report('BLK-PART','someone who enters part-way through a shot (a made-up shot, a second figure there from frame 10): the blocking gate judges them for the frames they are in. Standing still they pass; jumping 1.2 m in one frame they fail. Before, only people there for the whole shot were looked at',not p0 and n0_>=3 and 'b' in w0 and ('BLK-04','FAIL') in p1,f"standing: {n0_} checks on the newcomer, none failing; jumping: {p1}")
 yo=[q for s_ in P.SHOTS if s_['id']=='O' for q in BL.check(frames(NEW),s_,held=[])[0] if q['observed'].startswith('younghoon')]
 report('SEQ-04','shot O: the man in the haze is now judged by the blocking gate from his first frame (speed, jumps, planted feet), and passes',len(yo)>=3 and all(q['verdict']=='PASS' for q in yo),f"{[(q['rule'],q['verdict']) for q in yo]}")
+# ---- asked for by Dot at a1598d5: a nearly straight limb has no bend side to flip; motion is judged across cuts; exact acceleration at path keys
+st1,_=lm(leg(lambda n:6.,phi=lambda n:180. if n>=12 else 0.,root=walkon)); st2,_=lm(leg(lambda n:40.,phi=lambda n:180. if n>=12 else 0.,root=walkon))
+report('CHK-08','control: on a nearly straight leg (bent 6 degrees) the side it bends to is not defined, so swapping it says nothing and is not called a flip; the same swap on a leg bent 40 degrees fails',st1['MOV-10']==P_ and st2['MOV-10']==F_,f'bent 6 degrees: {st1["MOV-10"]}; bent 40 degrees: {st2["MOV-10"]}')
+def lmcut(Fm,gap=0.):
+    for n,f in enumerate(Fm): f['t']=n/24+(gap if n>=12 else 0.)
+    r=MV.limb_motion(Fm,24,lambda n:'A' if n<12 else 'B',set()); return sorted({q['verdict'] for q in r if q['rule']=='MOV-10'}),sorted({q['shot'] for q in r if q['rule']=='MOV-10' and q['verdict']=='FAIL'})
+x1,s1_=lmcut(leg(T60,phi=flip,root=walkon)); x2,_=lmcut(leg(T60,phi=flip,root=walkon),gap=2.)
+report('CHK-09','across a cut: a knee that changes sides on the very frame the shot changes (time running on) fails, and the finding is on the new shot; where two seconds really pass between the two frames nothing is compared',x1==F_ and s1_==['B'] and x2==P_,f'on a cut: {x1}, reported on shot {s1_}; across a gap of 2 s: {x2}')
+def sweep(h2):
+    """an arm of two bones whose hand passes straight through the line of its hint, in 2000 small steps: the largest jump of the elbow between steps"""
+    a=V(0,1.4,0); hint=V(0,-.6,-.7); hn=hint/N(hint); side=np.cross(hn,V(1,0,0)); side/=N(side); pv=None; big=0.; far=0.
+    for i in range(2001):
+        th=math.radians(-40+80*i/2000); d=hn*math.cos(th)+side*math.sin(th); m,_,_,_,_,pl=FG.ik(a,a+d*.5,.3,.27,hint,hint2=h2); m0=FG.ik(a,a+d*.5,.3,.27,hint)[0]
+        if pv is not None: big=max(big,N(m-pv))
+        if abs(math.degrees(th))>=25.01: far=max(far,N(m-m0))
+        pv=m
+    return big,far
+j_new,f_new=sweep(V(1,.6,0)); j_old,_=sweep(None)
+report('IK-10','an arm swings straight through the line of its bend hint (a made-up arm, 2000 steps of 0.04 degree): with the second hint the elbow never jumps; with one hint (the old way) it flips to the other side in a single step. More than 25 degrees from that line the two give exactly the same elbow',j_new<.004 and j_old>.2 and f_new<1e-12,f'largest elbow step with the second hint: {j_new*1000:.2f} mm; with one hint: {j_old*1000:.0f} mm; largest difference beyond 25 degrees: {f_new:.1e} m')
+one=run(lambda a,b,l1,l2,hint,floor=None,hint2=None:real(a,b,l1,l2,hint,floor=floor)); g2=[q for q in MV.check(bake(one),P.SHOTS) if q['rule']=='MOV-10' and q['verdict']=='FAIL']
+report('SEQ-05','the sample scene with arms solved the old way (one hint): the gate finds an elbow swinging round on a held hand, on the cut into the last shot, which the same-shot rule used to hide. With the second hint (SEQ-01) it is gone',len(g2)>=1 and all('elbow' in q['observed'] for q in g2),'; '.join(f"shot {q['shot']}: {q['observed'][:110]}" for q in g2) or 'nothing found')
+GPx=FG.GroundPath([[0,0,0],[1,6,0],[1.2,6,0],[1.4,0,0],[3,0,0]]); rp=GPx.report(); hz2=9600; Xs=np.array([GPx.at(i/hz2) for i in range(3*hz2)]); acc=np.linalg.norm(np.diff(Xs,2,axis=0),axis=1)*hz2*hz2; ex=max(k['accel'] or 0 for k in rp)
+def pth(K,forces=(),who='b'):
+    g=FG.GroundPath(K); return sorted({q['verdict'] for q in BL.paths(dict(paths={who:g.report()},frames=[dict(t=0.)]),[dict(id='S',t=(0,9),forces=list(forces))])})
+sq=[[0,0,0],[1,6,0],[1.2,6,0],[1.4,0,0],[3,0,0]]; ok_=[[0,0,0],[2,6,0],[4,6,0],[6,0,0],[8,0,0]]; pl=[[0,0,0],[4,12,0,12.],[8,12,0]]      # walking at 3 m/s, stopped at 12 m/s^2 at the key at 4 s
+push=dict(name='a made-up wind',on=['b'],t=(3.8,4.3),dir=(-1,0,0),accel=8.); wrong=dict(push,dir=(1,0,0)); weak=dict(push,accel=2.); late_=dict(push,t=(4.0,4.3))
+v=[pth(ok_),pth(sq),pth(sq,[dict(push,t=(0,9))]),pth(pl),pth(pl,[push]),pth(pl,[wrong]),pth(pl,[weak]),pth(pl,[late_])]; nopath=sorted({q['verdict'] for q in BL.paths(dict(frames=[dict(t=0.)]),[])})
+report('PATH-05','acceleration at path keys, exactly: the rig\'s own figure agrees with the path sampled 9600 times a second. Keys with room pass. Keys squeezed together fail, with or without a force (never planned). A key the plan allows 12 m/s^2 fails with no force, is left for a person inside a force that pushes the same way and is strong enough, and fails if the force points the other way, is too weak, or does not cover the whole blend. Data with no path report is left for a person, not passed',abs(ex-acc.max())/ex<.01 and v==[P_,F_,F_,F_,NR,F_,F_,F_] and nopath==NR,f'reported {ex:.2f} m/s^2, sampled {acc.max():.2f}; room {v[0]}; squeezed {v[1]}, in a force {v[2]}; planned, no force {v[3]}; planned in a force {v[4]}; force the other way {v[5]}; too weak {v[6]}; blend not covered {v[7]}; no report {nopath}')
+smp=BL.paths(dict(paths={i:SC.F[i].pathreport() for i in SC.F},frames=[dict(t=SC.T0)]),P.SHOTS)
+report('PATH-06','the sample scene: no ground path asks for more than its keys allow; what the plan allows above 7 m/s^2 is inside its authored force and listed for a person',not any(q['verdict']=='FAIL' for q in smp),'; '.join(f"{q['observed'][:95]}" for q in smp if q['verdict']!='PASS')[:600] or 'nothing over 7 m/s^2')
 bad=[o for o in OUT if o['state']=='FAIL']
 if DEST: DEST.parent.mkdir(parents=True,exist_ok=True); json.dump(dict(total=len(OUT),passed=len(OUT)-len(bad),tests=OUT),open(DEST,'w'),indent=1)
 print(f"\nM2 suite: {len(OUT)-len(bad)} of {len(OUT)} passed"+(('; FAILED: '+', '.join(o['id'] for o in bad)) if bad else '')); sys.exit(1 if bad else 0)

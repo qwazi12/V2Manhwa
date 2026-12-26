@@ -12,7 +12,8 @@ def lerp(K,t,smooth=False):
     for a,b in zip(K,K[1:]):
         if t<=b[0]: u=(t-a[0])/(b[0]-a[0]); u=ease(u) if smooth else u; return V(*a[1:])+(V(*b[1:])-V(*a[1:]))*u
     return V(*K[-1][1:])
-def ik(a,b,l1,l2,hint,floor=None):
+POLE2=.42   # sine of 25 degrees: within this of the hint's own line, the second hint takes over smoothly
+def ik(a,b,l1,l2,hint,floor=None,hint2=None):
     """Middle joint between a and b, bent toward hint. BOTH BONES KEEP THEIR LENGTH, always: when the target is too far or too near, the end
     moves to where the limb can reach, and no joint is moved after the solve.
     floor: the middle joint is kept at or above this height INSIDE the solve, by turning the bend about the line a-b by the least angle that
@@ -23,13 +24,19 @@ def ik(a,b,l1,l2,hint,floor=None):
               bend. The bend is taken toward the first of up, x, z that is clearly not along the limb. Deterministic, and arbitrary: a reviewer
               should look at it.
       pole 2: the two ends are in one place, so the limb has no direction either. It is taken to hang straight down.
+    hint2: a second direction, well away from the first. A limb that swings THROUGH the line of its hint would have its bend flip from one
+    side to the other in an instant there (the hint stops saying anything, then says the opposite). With hint2, inside 25 degrees of that
+    line the bend turns smoothly toward hint2 instead, so the bend direction is a continuous function of where the limb points. Outside
+    25 degrees the answer is exactly the answer without it. Still a function of one frame alone: nothing is remembered between frames.
     Returns the middle joint, the reachable end, how far the end is from the target (too far OR too near), the turn in degrees, short, pole."""
     d=b-a; n=float(np.linalg.norm(d)); hi=(l1+l2)*.999; n2=min(max(n,abs(l1-l2)+1e-4),hi); pole=0
     if n>1e-9: e=d/n
     else: e=-UP; pole=2
     end=b if n2==n else a+e*n2; over=float(np.linalg.norm(b-end))
-    c=(l1*l1+n2*n2-l2*l2)/(2*n2); h=math.sqrt(max(0,l1*l1-c*c)); q=hint-e*(hint@e); qn=float(np.linalg.norm(q)); C=a+e*c; turn=0.; short=0.
-    if not qn>1e-6*max(float(np.linalg.norm(hint)),1e-300):
+    c=(l1*l1+n2*n2-l2*l2)/(2*n2); h=math.sqrt(max(0,l1*l1-c*c)); q=hint-e*(hint@e); qn=float(np.linalg.norm(q)); C=a+e*c; turn=0.; short=0.; ref=max(float(np.linalg.norm(hint)),1e-300)
+    if hint2 is not None and qn<POLE2*ref:
+        u=1-qn/(POLE2*ref); h2=hint2/float(np.linalg.norm(hint2)); q=q/ref+(h2-e*(h2@e))*(u*u*(3-2*u)*POLE2); qn=float(np.linalg.norm(q)); ref=POLE2
+    if not qn>1e-6*ref:
         for ax in(UP,V(1,0,0),V(0,0,1)):
             q=ax-e*(ax@e); qn=float(np.linalg.norm(q))
             if qn>.5: break
@@ -54,7 +61,7 @@ class GroundPath:
     Two neighbouring keys share the stretch between them: if their blends would overlap, both are shortened in proportion. A blend shortened
     that way is sharper than a, and the blocking gate will say so if it is too sharp."""
     def __init__(s,K,a=AMAX):
-        n=len(K); s.t=[float(k[0]) for k in K]; s.p=[V(k[1],k[2]) for k in K]; z=V(0,0); s.v=[z]+[(s.p[i+1]-s.p[i])/max(s.t[i+1]-s.t[i],1e-9) for i in range(n-1)]+[z]; s.h=[0.]*n   # v[i]: velocity into key i; v[i+1]: out of it
+        n=len(K); s.opt=[(K[i][3] if len(K[i])>3 else ('sharp' if i==0 else a)) for i in range(n)]; s.t=[float(k[0]) for k in K]; s.p=[V(k[1],k[2]) for k in K]; z=V(0,0); s.v=[z]+[(s.p[i+1]-s.p[i])/max(s.t[i+1]-s.t[i],1e-9) for i in range(n-1)]+[z]; s.h=[0.]*n   # v[i]: velocity into key i; v[i+1]: out of it
         for i in range(n):
             o=K[i][3] if len(K[i])>3 else ('sharp' if i==0 else a)
             if o=='sharp' or n<2: continue
@@ -63,6 +70,13 @@ class GroundPath:
             d=s.t[i+1]-s.t[i]; w=s.h[i]+s.h[i+1]
             if w>d: s.h[i]*=d/w; s.h[i+1]*=d/w
         if n: s.h[0]=min(s.h[0],9e9)
+    def report(s):
+        """per key, exactly (not sampled at frames): the change of velocity there, the acceleration its blend really uses (None where the velocity changes at once), and the acceleration the key was allowed"""
+        R=[]
+        for i in range(len(s.t)):
+            dv=float(np.linalg.norm(s.v[i+1]-s.v[i])); sharp=s.opt[i]=='sharp' or len(s.t)<2
+            R.append(dict(t=round(s.t[i],4),half=round(float(s.h[i]),4),dv=round(dv,4),accel=None if sharp or s.h[i]<=0 else round(dv/(2*s.h[i]),3),allowed=None if sharp else float(s.opt[i]),sharp=bool(sharp),first=i==0,dir=[round(float(x),4) for x in (s.v[i+1]-s.v[i])]))
+        return R
     def at(s,t):
         i=min(max(bisect.bisect_right(s.t,t)-1,0),len(s.t)-1)
         for c in(i,i+1):
@@ -151,6 +165,8 @@ class Figure:
         for k,sg,q in(('LH',-1,-s1),('RH',1,s1)): sh=neck-UP*.03*h+cr*sg*.115*h; H[k]=sh+cf*(A*q+.05)*h+UP*((-.17+.09*q) if run else -.29)*h+cr*sg*-.01*h
         if g.get('hold'): H.update({k:v for k,v in s.raw(P[g['hold']],t).items() if k in('LH','RH')})
         return dict(hip=hip,lean=lean,tw=tw,hd=0,hp=g.get('hp',-8),**H,**F)
+    def pathreport(s):
+        s.root(s.path[0][0]); return s._path.report() if len(s.path)>1 else []
     def motion(s,t):
         """what the figure is doing at t, for the rig report: 'run' or 'walk' while a gait drives it, '' while a pose does"""
         k=s.poses[max([j for j,k in enumerate(s.poses) if k[0]<=t],default=0)][1]
@@ -216,7 +232,7 @@ class Figure:
             J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.,turn=0.,lift=lift/h,pole=0,motion=s.motion(t))
             for n,sg in(('L',-1),('R',1)):
                 a0=hip+r*sg*.05*h; tgt=A[n+'F'].copy(); tgt[1]=max(tgt[1],ANK*h) ; kn,an,ov,tk,sk,pk=ik(a0,tgt,THIGH*h,SHIN*h,f+r*sg*.18+UP*.15,floor=.035*h)
-                sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); el,ha,oa,te,se,pe=ik(sh,ht,UPPER*h,FORE*h,-cf*.7-UP*.6+cr*sg*.5,floor=.02*h)
+                sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); el,ha,oa,te,se,pe=ik(sh,ht,UPPER*h,FORE*h,-cf*.7-UP*.6+cr*sg*.5,floor=.02*h,hint2=cr*sg*.8+UP*.6)      # second hint: outward and up, square to the first
                 J.update({n+'hip':a0,n+'knee':kn,n+'ankle':an,n+'sh':sh,n+'elbow':el,n+'hand':ha}); J['over']=max(J['over'],ov/h); J['overarm']=max(J.get('overarm',0),oa/h); J['neckyaw']=A['hd']; J['turn']=max(J['turn'],abs(tk),abs(te)); J['pole']=max(J['pole'],pk,pe); need=max(need,sk,se)
             if need<=1e-9: break
             lift+=2*need+1e-4*h

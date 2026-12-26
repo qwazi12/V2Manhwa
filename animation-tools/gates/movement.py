@@ -93,7 +93,7 @@ def limb_motion(F,fps,sid,broken):
                     x=_limb(j,s,kind)
                     if x: x['run']=f.get('diag',{}).get(w,{}).get('motion')=='run'; S.setdefault((w,s,kind),{})[n]=x
     for (w,s,kind),X in S.items():
-        nm=f"{w}: {'left' if s=='L' else 'right'} {JOINT[kind]}"; step=lambda n:(X[n-1],X[n]) if n in X and n-1 in X and sid(n)==sid(n-1) else None
+        nm=f"{w}: {'left' if s=='L' else 'right'} {JOINT[kind]}"; step=lambda n:(X[n-1],X[n]) if n in X and n-1 in X and abs(F[n].get('t',n/fps)-F[n-1].get('t',(n-1)/fps)-1/fps)<.5/fps else None      # across cuts too: a cut changes the camera, not the body. Only a real gap in time between two frames stops the comparison
         tw={n:_twist(*step(n)) for n in X if step(n)}; df={n:X[n]['flex']-X[n-1]['flex'] for n in X if step(n)}
         for n in sorted(df):
             x0,x1=step(n); sg=tw.get(n) or 0.; back=max((abs(tw[m]) for m in(n-1,n+1) if tw.get(m) is not None and tw[m]*sg<0),default=0.); lv=RUN['turn'] if x1['run'] and x0['run'] else 45.; fl=RUN['flex'] if x1['run'] and x0['run'] else FREE; still=float(np.linalg.norm(x1['end']-x0['end']))<.015; held=float(np.linalg.norm(x1['end']-x0['end']))<.015 and float(np.linalg.norm(x1['root']-x0['root']))<.03; t=abs(tw[n]) if tw.get(n) is not None else 0.; near=max(abs(tw.get(n-1) or 0.),abs(tw.get(n+1) or 0.))

@@ -90,7 +90,7 @@
    "id": "MOV-N7",
    "name": "two bodies in the same place",
    "state": "ok",
-   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-05', 'S')]; wanted ('MOV-05', 'S')"
+   "detail": "untouched data already fails this rule there: False; new failures: [('MOV-05', 'S'), ('MOV-10', 'S'), ('MOV-10', 'T')]; wanted ('MOV-05', 'S')"
   },
   {
    "id": "MOV-N8",
@@ -288,7 +288,7 @@
    "id": "RUN-04",
    "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
    "state": "ok",
-   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1179 findings identical: True"
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1187 findings identical: True"
   },
   {
    "id": "RUN-05",

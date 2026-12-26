@@ -37,7 +37,7 @@ def g_camera(c):
     import camera_gate as CG; P=c.plan(); K=CG.Baked(c.bake(),P.SHOTS); X,_=CG.run(P.SHOTS,K,getattr(P,'ANCHORS',{}).get('axis')); V=dict(FAIL='FAIL',EXCEPTION='NEEDS REVIEW',REVIEW='NEEDS REVIEW')
     return [rec('CAM-'+rule,V[sev],('the plan asks for an exception; a person decides it against the baked frames: ' if sev=='EXCEPTION' else '')+msg[:230],'the measured camera matches the plan' if sev!='REVIEW' else 'the plan names the anchor of its line of action',shot=i,frames=list(K.G[i])) for i,sev,rule,msg in X if sev in V] or [rec('CAM','PASS',f'no camera fault in {len(P.SHOTS)} shots')]
 def g_blocking(c):
-    F=c.bake()['frames']; E=[]
+    F=c.bake()['frames']; E=blocking.paths(c.bake(),c.plan().SHOTS,c.bake().get('fps',24))
     for s in c.plan().SHOTS: held=[b for (a,h),(b,j) in zip(s.get('meet',[])[::2],s.get('meet',[])[1::2])]+s.get('falling',[]); E+=blocking.check(F,s,held=held)[0]
     return E
 def g_world(c):

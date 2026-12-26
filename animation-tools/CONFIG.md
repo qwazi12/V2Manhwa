@@ -25,7 +25,7 @@ Projects today: `ch34-sample.json` (the 708-frame regression scene), `storm-stre
 Kind | Gates and rule versions
 ---|---
 plan | coverage cov-2, frames tl-2
-bake | source src-1, joints jnt-1, movement mov-7, camera cam-4, blocking blk-3, contact int-1, timeline tl-2, continuity cut-3
+bake | source src-1, joints jnt-1, movement mov-7, camera cam-4, blocking blk-4, contact int-1, timeline tl-2, continuity cut-3
 sheet | sheet sheet-1
 design | sheetdata sheetdata-1, design owner-design-1 (a person, role owner)
 rig | rig rig-2
@@ -79,6 +79,7 @@ How a body moves over the ground is authored in the scene file; how the gate jud
 - **Feet.** A foot on the ground stays on its mark while the body moves or turns. When it is more than 0.06 of body height (`TOL`) from where the pose wants it, it steps there: lifted, 0.18 s (`STEP`), one foot at a time, the further one first. A foot goes with the pose only when it is not carrying weight on a mark: in the air, in a walk or run (the gait plants it), or with the pelvis under 0.30 of body height (`LOW`: hands and knees or lower). Coming off a mark it is carried to the pose over one step's time, lifted.
 - **Skids.** A foot slides along the ground only inside a skid the plan authors on the shot: `slip=[dict(who=..., foot='L'|'R'|'both', t=(from, to), max=metres, reason='...')]`. The scene hands the same entries to the rig, so the plan is the one place a skid is written. The blocking gate (BLK-05) holds an authored skid to the way the body or the force goes and to `max`, and reports it NEEDS REVIEW for a person; any other slide of a planted foot fails.
 
+- **Acceleration at keys (BLK-07, blk-4).** The bake writes the rig's own path report (`paths`): for every key, the acceleration its blend really uses, exactly. A key that uses more than it was allowed (keys too close together, so the rig shortened the blend) is a FAIL, force or no force. A key the plan allows more than 7 (`[t, x, z, 9.5]`) must have its whole blend inside a force the plan authors on that body, push the way the force pushes (within 60 degrees) and ask for no more than 7 plus the force: then it is NEEDS REVIEW. A sharp key that changes velocity by more than one frame's limit must be inside an authored force. Data with no path report is NEEDS REVIEW.
 - **Low bodies.** A body whose pelvis is under 0.30 of its height (`LOW`) does not have its feet held to marks (a lying or crawling body moves them with it). Where such a body changes pose and its feet change place, mark the pose key `'step'` as a fifth entry, `[t, 'pose', {}, seconds, 'step']`: each foot is then lifted and put down, left then right, no higher than a quarter of the room under the pelvis. Unmarked, the feet travel along the ground.
 
 ## Bends and joint speed (gates/movement.py, rules MOV-10 to MOV-12)
@@ -88,8 +89,13 @@ Measured in the body's own frame (spine and chest), so a whole body that turns d
 - **MOV-10, the side a knee or elbow bends to.** FAIL: 90 degrees or more in one frame; 30 or more with the end of the limb and its root both still (under 1.5 cm and 3 cm in the frame); 45 or more in one frame with quiet frames either side (under a quarter of it); out and straight back within two frames (a pop) at 45 or more each way. NEEDS REVIEW: 45 or more a frame, sustained. Not judged where the limb is nearly straight (under 15 degrees of bend), because the side is not defined there.
 - **MOV-11, how fast a knee or elbow opens or closes.** FAIL: over 2000 degrees a second at a knee, 2500 at an elbow (`FLEXMAX`); or 25 degrees or more one way and back in two successive frames with quiet frames either side (a snap). NEEDS REVIEW: over 800 degrees a second with the end of the limb still (`HELD`), over 1200 otherwise (`FREE`).
 - **MOV-12.** A frame in which the limb solve had to choose the bend side itself (the rig report's `pole`) is NEEDS REVIEW.
+- **Across cuts.** A cut changes the camera, not the body: consecutive frames are compared whether or not the shot changes between them. Only a real gap in time between two frames stops the comparison.
 - **Calibrated per motion.** The rig reports what each figure is doing in every frame (rig report: `motion`, `'run'`, `'walk'` or empty). In the run cycle the 45 degrees above is 75 and the 1200 is 1600 (`RUN`): a sprinting leg turns through a large part of its cycle in one frame of 24. The motion can only move a review level. The FAIL limits of 90 degrees, 2000 and 2500 degrees a second, the held-still rule and the snap rule are the same in every motion.
 - These figures are settings of the gate, not measurements of a character. They were set against the approved run cycle and the sample's faults (two knees changing sides at 179 and 156 degrees in one frame, which the gate found and which are repaired).
+
+## Elbows (grey3d/figure.py, ik)
+
+- An arm's bend is asked for by a hint (behind, down and outward of the chest). An arm that swings through the line of that hint would have its elbow flip sides in one frame. A second hint (outward and up, `hint2`) takes over smoothly inside 25 degrees of that line (`POLE2`), so the elbow's side is a continuous function of where the arm points. Outside 25 degrees nothing changes. The solve still uses one frame alone. Legs have one hint only.
 
 ## Entrances that form (gates/continuity.py, rule PRES-03)
 
