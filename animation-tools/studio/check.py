@@ -81,8 +81,8 @@ if __name__=='__main__':
         E2=timeline.check_rows(M.rows()); m.record('plan:chapter34','frames',agg(E2),[e for e in E2 if e['verdict']!='PASS'] or E2,rule_version=timeline.RULES,tool='gates/timeline.py')
         print(f'{agg(E):13}coverage'); print(f'{agg(E2):13}frames')
     elif c=='findings':
-        for e in m.findings(sys.argv[2],sys.argv[3]): print(f"{e['verdict']:13}{e['finding']}\n             {e.get('observed','')[:200]}")
-    elif c=='resolve': m.resolve(*sys.argv[2:8]); print('recorded for this exact version; every other finding still blocks')
+        for e in m.findings(sys.argv[2],sys.argv[3],rule_version=POLICY['gates'].get(m.d['artifacts'][sys.argv[2]]['kind'],{}).get(sys.argv[3])): print(f"{e['verdict']:13}{e['finding']}\n             {e.get('observed','')[:200]}")
+    elif c=='resolve': m.resolve(*sys.argv[2:8],rule_version=POLICY['gates'].get(m.d['artifacts'][sys.argv[2]]['kind'],{}).get(sys.argv[3])); print('recorded for this exact version; every other finding still blocks')
     else:
         ids=list(m.d['artifacts']); P=guard(m,ids,POLICY,'draft'); print(f"{len(ids)} files in the manifest; source authorised for release: {m.d['source']['authorised']}")
         if not m.d['source']['authorised']: print('  NOT AUTHORISED   source  '+m.d['source']['note'])

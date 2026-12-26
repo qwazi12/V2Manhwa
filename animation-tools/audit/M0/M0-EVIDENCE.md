@@ -1,12 +1,12 @@
 # M0 — make the gates real: what was built, how it was tested, what is still open
-Revised 2026-12-26 after the owner's and Dot's review of the first M0 report. Paths are inside `animation-tools/`.
+Revised 2026-12-26 after the owner's and Dot's two reviews of M0. **Engineering M0 is closed** on the owner's instruction (see the end). Paths are inside `animation-tools/`.
 Python 3.13.2, numpy 2.3.5, OpenCV 5.0.0, ffprobe 8.1.2. No drawing was requested, no film was rendered, nothing was released, and no
 release permission was recorded. The only pictures made are grey five-view diagnostics of one shot and a 12-frame grey test clip.
 
 ## Two separate questions
 | Question | Answer |
 |---|---|
-| Does the mechanism work? Can failed, stale, missing or unapproved work reach a release? | Tested by `regress/m0.py`: **81 of 81 public tests pass**, and a clean made-up studio under the real policy **does** release. Limits are listed at the end. |
+| Does the mechanism work? Can failed, stale, missing or unapproved work reach a release? | Tested by `regress/m0.py`: **91 of 91 public tests pass**, and a clean made-up studio under the real policy **does** release. Limits are listed at the end. |
 | Is the chapter 34 sample ready? | **No. It is blocked**, and stays blocked: 28 failed movement findings in five shots, all old drawings marked draft, three film reviews never recorded, no release permission. |
 
 ## What the review found wrong in the first M0, and what was done
@@ -27,11 +27,14 @@ release permission was recorded. The only pictures made are grey five-view diagn
 | An entrance, exit or release was accepted because the plan declared it | In the camera's view it needs an authored visible cause with its source panel, and is then a finding for a person. A release must be seen: the hand comes away, it does not jump | REG-13d, 13e, POS-09, REG-12c |
 | Story panels could be dropped by listing them as excluded | Three ways only: a shot is staged from it, a shot carries its line or action (with shot, kind, line, reason, kept in story order), or it holds no story | REG-17 to 17f, POS-10 |
 | Each shot's length rounded on its own drifts | Lengths are placed on whole frames by cumulative rounding; the check fails any drift | REG-10g |
+| **Second review, reproduced on 45dbf21:** an input changed and changed back kept its old fingerprint, so a film made from it was never stale | An input's version number is now part of what a file was made from, and is compared. Direct and two-steps-up cases tested, with a control | REG-37, 37b, 37c, POS-12 |
+| **Second review, reproduced on 45dbf21:** an open review under the required rules was hidden by a later PASS recorded under other rules | Findings and decisions are read from the verdict under the rule version the policy requires; nothing recorded under other rules clears or hides them | REG-38, 38b, 38c, POS-11 |
+| Found while fixing the above: a NEEDS REVIEW with no finding line had nothing to decide and so did not block | Refused when recorded; blocks if written in by hand | REG-39, 39b |
 
 ## Test results
 ```
 python3 regress/m0.py audit/M0/m0-suite-result.json
-PUBLIC  (needs only this repository): 81 of 81 passed
+PUBLIC  (needs only this repository): 91 of 91 passed
 PRIVATE (needs the drawn sheets and chapter panels): 5 passed, 0 failed, 0 skipped     <- on the working machine
 ```
 From a clean copy of the repository the five private tests are reported as **SKIP** (not run, not a pass); `--require-private` makes a skip fail the run.
@@ -42,7 +45,7 @@ From a clean copy of the repository the five private tests are reported as **SKI
 | Physics | PHY-00 to PHY-16 | on made-up bodies: unauthored speed change fails; authored and consistent is a finding for a person; wrong direction, too small, wrong person, wrong time fail; skids likewise; floating fails unless the source shows it |
 | Delivered file and timing | REG-10d, 10e, 10f, 10g | short file, unreadable file, part-frame length, rounding drift |
 | Story coverage | REG-17, 17b to 17f; POS-10 | dropped panels, empty reasons, panels that do not exist, bad or out-of-order carried panels, shots too short for their words |
-| Manifest under the real policy | REG-14, 15, 18 to 36; POS-06, 06b, 07, 08 | everything in the table above, plus: clean studio releases, repair unblocks, drafts never release, no permission blocks |
+| Manifest under the real policy | REG-14, 15, 18 to 39; POS-06, 06b, 07, 08, 11, 12 | everything in the table above, plus: clean studio releases, repair unblocks, drafts never release, no permission blocks |
 | Real tools (private) | REAL-01 to 05 | the real sample is blocked; `comp.py --release` exits 1 and leaves the delivered film untouched; no-mode assembly is refused; `chapter.py comp --release` writes nothing; a drawing request with a missing reference is refused |
 
 Each negative test on movement data first shows the untouched baseline has no failure of that rule, then plants one fault in a fresh copy.
@@ -93,6 +96,30 @@ grey scene at M2 (movement acceptance), N, V and W first.
 4. Holds in the delivered picture are not accounted frame by frame; that needs exposure sheets. The file check covers count and spacing only. (M2)
 5. The physics rules are tested on made-up bodies and one human rig. Passing them shows these named faults are caught; it does not certify the physics in general.
 6. The room-for-words rule uses three words a second. There is no dialogue or sound plan yet. (M4)
+
+## The two reproduced cases, old code against fixed code
+```
+OLD code (45dbf21):
+A. input changed and changed back, film not rebuilt: clean before = True | problems after = NONE (approval survived)
+B. open review under r1, then a PASS under r2: blocked before = ['NEEDS REVIEW'] | problems after = NONE (review hidden)
+FIXED code:
+A. ... problems after = ['STALE INPUT']
+B. ... problems after = ['NEEDS REVIEW']
+```
+
+## Closing M0
+The owner's instruction, 26 December: once the two engineering tests pass, close M0 and go to M1; keep the five failed movement shots for M2.
+Both pass, with every earlier test. **Engineering M0 is closed.** This closes the acceptance mechanism only. It approves no shot, no drawing and no release.
+Still blocking, unchanged: the failed movement in D, L, M, U, V; the review finding on O; shot N's performance (the sampled-frame review asks, at M2,
+for support state and centre-of-mass path, hands and elbows in contact or deliberately released during the pivot, and a continuous kneel-to-stand
+weight transfer); the old drawings and film as DRAFT; the film reviews never recorded; no release permission.
+
+Carried into M1 from the review: a signer identity and authority boundary (not text the caller supplies); one runner; every stage registering its
+inputs and outputs; movement and camera checks reading the baked data directly; required-gate routing; exclusive, transaction-safe manifest writes.
+
+Carried into the dialogue plan: 22 words do not fit 1.79 s. Each of the five flagged lines gets a speaker, start and end, source panel and measured
+recording length; meaning is split across neighbouring shots or the scene is lengthened, never rushed or cut to fit. The 708-frame sample is kept
+as a regression fixture, not as a fixed running time. Shot 1Jb stays at 36 frames provisionally, to be proved in a timed animatic.
 
 ## Exact commands
 ```

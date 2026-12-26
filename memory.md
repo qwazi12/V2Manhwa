@@ -13,6 +13,14 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 02:13 ET — Engineering M0 closed; M1 next
+- Dot reproduced two loopholes on 45dbf21; both confirmed here on the old code and fixed. (A) an input changed and changed back kept its fingerprint, so what was made from it was never stale: the input's version number is now part of identity and is compared. (B) an open review under the required rules was hidden by a later PASS under other rules: findings and decisions are read from the verdict under the required rule version only.
+- Also closed: a NEEDS REVIEW with no finding line no longer slips through.
+- Verified by running: regress/m0.py 91 of 91 public, 5 of 5 private on the working machine; regress/run.py nine caught. Real sample still RELEASE BLOCKED.
+- Owner: once these pass, close M0, go to M1, keep D, L, M, U, V for M2. Engineering M0 closed on that instruction. It approves no shot, drawing or release.
+- M1 scope from the review: signer identity and authority boundary, one runner, every stage registering inputs and outputs, baked-data movement and camera checks, required-gate routing, transaction-safe manifest writes.
+- Dialogue: five lines too long for their shots are timed properly later (speaker, start, end, panel, measured length); the 708-frame sample is a regression fixture, not a fixed running time.
+
 ### 2026-12-26 02:02 ET — M0 corrected after owner and Dot review (mechanism tested; sample stays blocked)
 - Owner: proceed with Dot's M0 corrections and regression tests before closing M0; keep the sample blocked.
 - Approval record rebuilt (studio/manifest.py, schema 2): approvals bound to version number, fingerprint (kind, bytes, input fingerprints, shot, frames, draft) and rule version; per-finding decisions replace gate-wide waivers; unknown kinds and empty gate lists fail closed; kind changes, hand edits, input loops and evidence-free passes are refused or blocked.

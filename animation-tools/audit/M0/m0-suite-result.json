@@ -1,7 +1,7 @@
 {
  "public": {
-  "total": 81,
-  "passed": 81
+  "total": 91,
+  "passed": 91
  },
  "private": {
   "total": 5,
@@ -399,7 +399,7 @@
    "name": "a drawing changed and changed back to its approved bytes: the first approval is NOT reused",
    "scope": "public",
    "state": "ok",
-   "detail": "s2 is version 3 with its original bytes; blocked by [('STALE VERDICT', 's2')]"
+   "detail": "s2 is version 3 with its original bytes; blocked by [('STALE INPUT', 'film'), ('STALE VERDICT', 's2')]"
   },
   {
    "id": "REG-27",
@@ -449,6 +449,76 @@
    "scope": "public",
    "state": "ok",
    "detail": "four incomplete decisions refused"
+  },
+  {
+   "id": "REG-38",
+   "name": "an unresolved review under the required rules, then a PASS recorded under different rules: still blocked",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NEEDS REVIEW', 'film')]"
+  },
+  {
+   "id": "POS-11",
+   "name": "control: the same finding resolved under the required rules clears it, with the other verdict still on file",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: nothing"
+  },
+  {
+   "id": "REG-38b",
+   "name": "the same finding decided under different rules does not settle it under the required rules",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NEEDS REVIEW', 'film')]"
+  },
+  {
+   "id": "REG-38c",
+   "name": "a PASS only under rules the policy does not require is not an approval",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('STALE VERDICT', 'film')]"
+  },
+  {
+   "id": "REG-39",
+   "name": "a NEEDS REVIEW that names no finding, and a FAIL that names no failing line, are refused",
+   "scope": "public",
+   "state": "ok",
+   "detail": "three refused"
+  },
+  {
+   "id": "REG-39b",
+   "name": "a manifest edited by hand to show a review with nothing to decide",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NEEDS REVIEW', 'film')]; wanted [('NEEDS REVIEW', 'film')]"
+  },
+  {
+   "id": "REG-37",
+   "name": "a raw input changed and changed back, the film made from it not rebuilt: its approval does not survive",
+   "scope": "public",
+   "state": "ok",
+   "detail": "before: clean; input is now version 3 with its first bytes; release blocked by: [('STALE INPUT', 'f3')]"
+  },
+  {
+   "id": "REG-37b",
+   "name": "the same rollback two steps up: the film is blocked through the sheet between them",
+   "scope": "public",
+   "state": "ok",
+   "detail": "before: clean; release blocked by: [('STALE INPUT', 's3')]"
+  },
+  {
+   "id": "REG-37c",
+   "name": "the sheet re-registered with identical bytes after the rollback is a new version: its approval and the film's do not carry over",
+   "scope": "public",
+   "state": "ok",
+   "detail": "sheet is version 2; release blocked by: [('STALE INPUT', 'f2'), ('STALE VERDICT', 's3')]"
+  },
+  {
+   "id": "POS-12",
+   "name": "control: after the rollback, re-checking the sheet and rebuilding and re-checking both films clears them",
+   "scope": "public",
+   "state": "ok",
+   "detail": "before re-check: [('STALE VERDICT', 'f2')]; after: nothing"
   },
   {
    "id": "REG-22c",

@@ -2,7 +2,8 @@
 Nothing is approved by being on disk. A file may go into a release only if it is registered, unchanged since it was checked,
 built from unchanged inputs, and every gate its kind requires has a PASS for this exact version under the current rules.
 
-IDENTITY. Every registered version has a fingerprint made from: kind, file bytes, every input's fingerprint, shot, frame range, draft flag.
+IDENTITY. Every registered version has a fingerprint made from: kind, file bytes, every input's fingerprint AND version number, shot,
+frame range, draft flag. An input that was changed and changed back has a new version number, so whatever was made from it is stale.
 A verdict or a person's decision counts only for the version number AND fingerprint it was recorded against, and only under the rule
 version the policy asks for now. So none of these can reuse an old approval: the same bytes re-registered after an input changed,
 a file changed and changed back, a gate whose rules moved on, or a record edited by hand.
@@ -13,6 +14,8 @@ A kind the policy does not name, or one with no gates that is not declared raw, 
 FINDINGS. Every non-PASS line of evidence is a finding with its own id (rule/shot/frames/hash of what was observed).
 A NEEDS REVIEW verdict is cleared only when each of its findings has been resolved by a named person with a reason and evidence.
 One decision never covers another finding, another version, or a finding that appears later. A FAIL is fixed, never resolved.
+Findings and decisions are read from the verdict recorded under the rule version the policy requires. A verdict recorded under any
+other rule version neither clears nor hides them.
 
   m=Manifest('film/manifest.json')
   m.source(origin='...', authorised=False)
@@ -33,7 +36,7 @@ class Blocked(SystemExit):
 def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def now(): return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 def fingerprint(kind,sha256,parents,shot,frames,draft):
-    return hashlib.sha256(json.dumps([kind,sha256,sorted((p['id'],p['fp']) for p in parents),shot,frames,bool(draft)],sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([kind,sha256,sorted((p['id'],p['fp'],p['version']) for p in parents),shot,frames,bool(draft)],sort_keys=True).encode()).hexdigest()
 def finding_id(e):
     fr=e.get('frames'); fr='-'.join(map(str,fr)) if isinstance(fr,(list,tuple)) else 'all'
     return f"{e.get('rule','?')}/{e.get('shot','all')}/{fr}/"+hashlib.sha1(str(e.get('observed','')).encode()).hexdigest()[:8]
@@ -80,6 +83,8 @@ class Manifest:
             if e['verdict']!='PASS': e['finding']=finding_id(e)
         if verdict=='PASS' and (not E or any(e['verdict']!='PASS' for e in E)): raise ValueError('a PASS needs evidence, and every line of it must itself be a PASS')
         if verdict!='FAIL' and any(e['verdict']=='FAIL' for e in E): raise ValueError('evidence that contains a FAIL makes the verdict FAIL')
+        if verdict=='NEEDS REVIEW' and not any(e['verdict']=='NEEDS REVIEW' for e in E): raise ValueError('a NEEDS REVIEW names at least one finding for a person to decide; with none there is nothing that could ever clear it')
+        if verdict=='FAIL' and not any(e['verdict']=='FAIL' for e in E): raise ValueError('a FAIL names at least one failing line of evidence')
         if i not in s.d['artifacts']: raise Blocked([dict(code='UNREGISTERED',artifact=i,gate=gate,detail='a verdict needs a registered file to belong to')])
         a=s.d['artifacts'][i]
         if not s.file(i).exists() or sha(s.file(i))!=a['sha256']: raise Blocked([dict(code='CHANGED',artifact=i,gate=gate,detail='the file is not the registered version; register it again before recording a verdict')])
@@ -90,13 +95,13 @@ class Manifest:
         return v[-1] if v else None
     def _resolved(s,i,v,e):
         a=s.d['artifacts'][i]; return any(r['artifact']==i and r['gate']==v['gate'] and r['version']==a['version'] and r['fp']==a['fp'] and r['rule_version']==v['rule_version'] and r['finding']==e['finding'] for r in s.d['resolutions'])
-    def findings(s,i,gate,open_only=True):
-        """findings of the current version's latest verdict for this gate"""
-        v=s.verdict(i,gate); return [e for e in (v['evidence'] if v else []) if e['verdict']!='PASS' and not (open_only and e['verdict']=='NEEDS REVIEW' and s._resolved(i,v,e))]
-    def resolve(s,i,gate,finding,by,reason,evidence):
+    def findings(s,i,gate,open_only=True,rule_version=None):
+        """findings of the current version's latest verdict for this gate under this rule version (any rule version if none is given)"""
+        v=s.verdict(i,gate,rule_version); return [e for e in (v['evidence'] if v else []) if e['verdict']!='PASS' and not (open_only and e['verdict']=='NEEDS REVIEW' and s._resolved(i,v,e))]
+    def resolve(s,i,gate,finding,by,reason,evidence,rule_version=None):
         """a named person settles ONE finding of the current version. Needs who, why and what was looked at."""
         if not (str(by).strip() and str(reason).strip() and str(evidence).strip()): raise ValueError('a decision names who decided, why, and the evidence that was looked at')
-        v=s.verdict(i,gate) if i in s.d['artifacts'] else None; e=next((x for x in (v['evidence'] if v else []) if x.get('finding')==finding),None)
+        v=s.verdict(i,gate,rule_version) if i in s.d['artifacts'] else None; e=next((x for x in (v['evidence'] if v else []) if x.get('finding')==finding),None)
         if e is None: raise ValueError(f'{finding} is not a finding of the current version of {i} [{gate}]')
         if e['verdict']!='NEEDS REVIEW': raise ValueError(f'{finding} is a FAIL. A FAIL is fixed and checked again, never resolved by a decision.')
         a=s.d['artifacts'][i]; s.d['resolutions'].append(dict(artifact=i,version=a['version'],fp=a['fp'],gate=gate,rule_version=v['rule_version'],finding=finding,by=by,reason=reason,evidence=evidence,time=now())); s.save()
@@ -111,7 +116,7 @@ class Manifest:
         for p in a['parents']:
             q=s.d['artifacts'].get(p['id'])
             if not q or not s.file(p['id']).exists(): add('STALE INPUT',f"input {p['id']} is missing")
-            elif sha(s.file(p['id']))!=p['sha256'] or q['fp']!=p['fp']: add('STALE INPUT',f"input {p['id']} changed after this was made (it is now version {q['version']}, this was made from version {p['version']}); make it again and check it again")
+            elif sha(s.file(p['id']))!=p['sha256'] or q['fp']!=p['fp'] or q['version']!=p.get('version'): add('STALE INPUT',f"input {p['id']} changed after this was made (it is now version {q['version']}, this was made from version {p['version']}); make it again and check it again")
         gates,bad=gates_for(policy,a['kind'])
         if bad: add(*bad)
         for g,rv in gates.items():
@@ -124,8 +129,8 @@ class Manifest:
             elif v['verdict']=='FAIL': add('FAIL','; '.join(f"{e.get('rule','')} {e.get('shot','')} {e.get('observed','')}".strip() for e in v['evidence'] if e.get('verdict')=='FAIL')[:300] or 'failed',g)
             elif v['verdict']=='PASS' and not v['evidence']: add('NO EVIDENCE','recorded as PASS with no evidence',g)
             elif v['verdict']=='NEEDS REVIEW':
-                o=s.findings(i,g)
-                if not v['evidence']: add('NEEDS REVIEW','the check produced no evidence; run it again',g)
+                o=s.findings(i,g,rule_version=rv)                    # the findings of THIS verdict, under the rules the policy requires
+                if not any(e.get('verdict')=='NEEDS REVIEW' for e in v['evidence']): add('NEEDS REVIEW','the check named no finding to decide; run it again',g)
                 for e in o: add('NEEDS REVIEW',f"{e['finding']}  {e.get('observed','')}"[:240],g)
         return P
     def problems(s,ids,policy,_seen=None,_path=()):
