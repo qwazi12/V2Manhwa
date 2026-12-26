@@ -52,6 +52,20 @@ Tolerance | default 0.03, at most 0.10
 Coverage | every bone in every frame the character is in, per shot; anything not measured is a FAIL
 Real characters | none has a sheet or a contract. Numbers are never invented
 
+## Design sets, exposure sheets and layer stacks (built and tested; NOT yet part of the runner)
+These three checkers run on their own from the command line and from their tests. `studio/run.py` and the release policy do not call them yet, so nothing in a release depends on them today.
+
+What | Where | Rules | Read
+---|---|---|---
+Design set: the pictures of one character or prop (views, expressions, props), each with its file hash and the source panel region it comes from, or marked inferred | `design/provenance.py` | dsn-1 (DSN-01 to DSN-07) | `design/README.md`
+Exposure sheet: which drawing is on which frame of which layer, per shot | `finish/exposure.py` | exp-1 (EXP-01 to EXP-06) | `finish/README.md`
+Layer stack, compositing and frame export | `finish/layers.py` | lay-1 (LAY-01 to LAY-05, EXPORT-01) | `finish/README.md`
+
+- **Measurements are bound to pictures.** A model sheet names the turnaround views its numbers come from (`"parents": [{"asset", "sha256"}]`); DSN-06 fails a sheet with no parents, with a parent that is not the file on disk, or with a bone length that does not follow from the landmarks on those views. An approval names every file hash and the set's own data; any change voids it (DSN-07). A made-up set (`"fixture": true`) never passes as the design.
+- **Cadence (finished film is always 24 frames a second).** Fewest drawings a second, and the longest a drawing may be held: dialogue 8 (3 frames), walk 12 (2), run 12 (2), action 24 (1), moving camera 24 (1), continuous effects 24 (1). A hold must be declared with a reason and goes to a person. Copies of one drawing under different names are one drawing (EXP-04).
+- **Frame count of a shot.** The film's timeline (`gates/timeline.py`, `ranges`) is the contract. Rounding a shot's own start and end times gives a different count for four sample shots (B, D, M, O, one frame each way), so when this is wired in the sheet is checked against the timeline's frame range, not against the rounded times.
+- **Exit codes** of the three tools: 0 PASS, 1 FAIL, 3 a person must look, 2 wrong use.
+
 ## People and roles (`studio/signer.py`, `studio/trust/`)
 Setting | Value
 ---|---

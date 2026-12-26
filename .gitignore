@@ -7,3 +7,14 @@ animation-tools/out/
 .env*
 id_ed25519*
 id_rsa*
+# no pictures, video or audio in this public repository: fixtures are made at test time in a temporary folder
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.pdf

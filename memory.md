@@ -13,6 +13,14 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 06:56 ET — Tracks C and D: first modules merged (design-set provenance, exposure sheets, layer stacks)
+- Started at Dot's direction (06:15) as two separate workers, each on its own branch and in its own new folder, no shared file touched. I ran each suite myself on a trial merge and probed the exposure checker with sheets of my own before merging.
+- Track C, commit 60412f9, merged as f7bb651: `design/provenance.py`, rules dsn-1 (DSN-01 to DSN-07), `regress/m3_design.py` 91 of 91. A design set is the pictures of one character or prop with file hashes and source panel regions; views are measured from the pixels; a model sheet must name the views its numbers come from and its bone lengths must follow from them; approval is void when any file or the set's data changes; a made-up set never passes as the design.
+- Track D, commit bc46bf7, merged as d66862a: `finish/exposure.py` (exp-1, EXP-01 to EXP-06) and `finish/layers.py` (lay-1, LAY-01 to LAY-05, EXPORT-01), `regress/m4_finish.py` 84 of 84. Cadence per kind of movement, renamed copies caught, layer order, opaque background, repeatable compositing, export manifest, stale export fails.
+- NOT done: none of the three is called by `studio/run.py` or the release policy yet. No real design sheet has ever been run through the design checker (none exists); its tolerances are untested on drawn art. Chin, shoulder, hip and knee are declared, not measured. The approval block is not tied to the signer. Tested only on small made-up pictures.
+- Found by track D: rounding a shot's own times gives a different frame count from the film's timeline for shots B, D, M and O. Decision: the timeline is the contract (CONFIG.md).
+- `.gitignore` now refuses pictures, video, audio and PDF outright.
+
 ### 2026-12-26 06:51 ET — M2: shot O reframed, shot N's knee snap removed (Dot's 06:15 comment)
 - O: only the camera moved. It now stands off the hero's line to the forming figure, so the figure forms in the empty haze to his right, clear of his shoulder (before, it formed directly behind his shoulder and arm). Screen direction and eye line unchanged; nobody was moved to satisfy a score. CAM-focus and PRES-02 stay with a person, as before.
 - N: the hero had 0.15 s to drag a foot 0.79 m under him (knee closing at 1222 degrees a second). He now takes 0.4 s per foot; fastest knee 779 degrees a second, fastest foot 4.8 m/s. The MOV-11 item is gone. The kneelers' feet: three do not move at all; one draws both feet up 0.16 m as he pushes onto his knees (his body is on the ground, this is the pose, not a slide); one creeps 3.7 cm over 0.6 s as he props himself up. Left as they are for Dot to judge at speed.

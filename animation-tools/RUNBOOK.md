@@ -56,4 +56,6 @@ A person's decision counts only when signed with their own Ed25519 key and their
     python3 regress/m1.py        # runner, movement, camera, transactions, signatures, release
     python3 regress/m2.py        # movement repairs (48 tests): bends and joint speed (MOV-10 to 12, calibrated per motion), getting up without sliding feet, entrances that form (PRES-03), the limb solve (bones keep their length, knees and elbows stay off the ground), paths (no instant change of speed), feet (a planted foot stays on its mark), and the five shots that failed blocking
     python3 regress/m0.py        # approvals and gates (set MANHWA_PROJECT for the five private tests; a skip is not a pass)
+    python3 regress/m3_design.py # design sets (91 tests), rules dsn-1: picture files and hashes, source panels, complete views, views measured from the pixels, sheet lengths that follow from the pictures, approval void when anything changes. Made-up mannequins only
+    python3 regress/m4_finish.py # exposure sheets and layer stacks (84 tests), rules exp-1 and lay-1: cadence per kind of movement, real drawing changes, files, origin; layer order, holes, repeatable compositing, frame export and stale export
     python3 regress/run.py       # past mistakes on the sample: each must still be caught (bakes the current scene itself; a saved bake.json is never picked up)
