@@ -13,6 +13,14 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 02:20 ET — M1 steps 1 and 2; working arrangement with Dot
+- Owner's arrangement (26 Dec): Claude Code implements; Dot verifies, directs routine technical work and guides progression through M0 to M5 on the owner's behalf, through the shared Drive handoff folder. Check the folder before each milestone and after each significant task; post dated handoffs with commit, tests, deliverables, open failures, questions. The owner is involved only for significant scope changes, spending, release permission, final artistic approval, or what the two cannot resolve. All existing work is preserved; failed samples stay blocked.
+- M1 step 1 (5c22dcb): every manifest change is one locked, all-or-nothing write. Eight tools writing at once lose nothing; the control without the lock keeps 1 of 8.
+- M1 step 2: the movement gate (gates/movement.py, mov-2) and the camera gate (cam-2) read the baked movement data only. The bake now carries the rig's own measurements per frame (reach, neck turn, path point, pose change under way). Positions, camera and stones in the bake are identical to before. Old and new checks agree on the sample: movement PASS, camera PASS with the one written exception on O. The baked reading uses the true frame ranges; the scene-reading camera check rounded each shot on its own.
+- The blast window hard-coded in the old movement check (23 to 24 s) is gone: the raised speed limit now applies only under a force authored in the plan and while thrown by it.
+- Verified by running: regress/m1.py 15 of 15 (faults planted in the baked data only; one test shows a scene-reading check cannot see them); regress/m0.py 96 of 96 public, 5 of 5 private here; regress/run.py nine caught. Sample still RELEASE BLOCKED.
+- Next in M1: project file and one runner with stages that register inputs and outputs; signer boundary; chapter names out of general tools; second world through the same command.
+
 ### 2026-12-26 02:13 ET — Engineering M0 closed; M1 next
 - Dot reproduced two loopholes on 45dbf21; both confirmed here on the old code and fixed. (A) an input changed and changed back kept its fingerprint, so what was made from it was never stale: the input's version number is now part of identity and is compared. (B) an open review under the required rules was hidden by a later PASS under other rules: findings and decisions are read from the verdict under the required rule version only.
 - Also closed: a NEEDS REVIEW with no finding line no longer slips through.

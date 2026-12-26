@@ -10,12 +10,12 @@ A gate listed here that no tool records yet blocks on purpose: nothing of that k
 import sys,json,subprocess,tempfile,importlib,os; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; G=R/'grey3d'; FILM=R/'film'; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(G),str(R/'plan')]
 from manifest import Manifest,guard,sha,Blocked
-import timeline,continuity,blocking,coverage
+import timeline,continuity,blocking,coverage,movement
 POLICY=dict(
  raw=['panel'],                                   # source panels are inputs: release permission is judged on the source record, not by a gate
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
-  'bake':  {'source':'src-1','joints':'jnt-1','movement':'mov-1','camera':'cam-1','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
+  'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-2','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
   'sheet': {'sheet':'sheet-1'},
   'plate': {'plate':'not-built'},                 # no background check exists yet: blocks until one is built (M3)
   'sound': {'sound':'not-built'},                 # no sound check exists yet: blocks until one is built (M4)
@@ -35,8 +35,8 @@ def bake_gates(m,i='bake',plan='shots34',scene='scene34'):
     with tempfile.TemporaryDirectory() as t:
         subprocess.run([PY,'bake.py',t+'/b.json'],cwd=G,capture_output=True); same=Path(t+'/b.json').exists() and sha(t+'/b.json')==sha(f)
         out['source']=[rec('SRC-01','PASS' if same else 'FAIL','the movement data is exactly what the scene and shot plan produce' if same else 'the movement data on file is not what the scene and shot plan produce now','checks that read the scene are only valid for a bake made from it')]
-        out['camera']=tool('CAM',['camera_gate.py',plan,scene,t+'/cam'],G,ok='GATE: PASS')
-    out['joints']=tool('JNT',['joint_check.py',f],G); out['movement']=tool('MOV',['check3d.py'],G,ok='PASS: no faults')
+        out['camera']=tool('CAM',['camera_gate.py',plan,f,t+'/cam'],G,ok='GATE: PASS')          # measured from the baked file
+    out['joints']=tool('JNT',['joint_check.py',f],G); out['movement']=movement.check(B,SHOTS)       # read from the baked file
     out['blocking']=[]; out['contact']=interaction_check.events(F,SHOTS)
     for s in SHOTS:
         held=[b for (a,h),(b,j) in zip(s.get('meet',[])[::2],s.get('meet',[])[1::2])]+s.get('falling',[]); out['blocking']+=[r for r in blocking.check(F,s,held=held)[0]]

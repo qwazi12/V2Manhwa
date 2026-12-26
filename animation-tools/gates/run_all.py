@@ -13,11 +13,11 @@ def folder(d):
     return ('NOT RUN' if not v else 'FAIL' if bad else 'NEEDS REVIEW' if rev else 'PASS'),[f"fail: {' '.join(bad)}"]*bool(bad)+[f"review: {' '.join(rev)}"]*bool(rev)+[f'{len(v)} shots checked']
 def blocking():
     c,o=run('gates/blocking.py','all'); L=[l for l in o.splitlines() if l[:2].strip() and not l.startswith(' ')]; return ('FAIL' if any('FAIL' in l for l in L) else 'NEEDS REVIEW' if any('REVIEW' in l for l in L) else 'PASS'),[' '.join(l for l in L if 'PASS' not in l)]
-J=tool(G/'joint_check.py'); M=tool(G/'check3d.py',cwd=G,ok='PASS: no faults'); C=tool(G/'camera_gate.py','shots34','scene34','../ch34/camera',cwd=G,ok='GATE: PASS'); B=blocking(); X=tool('regress/run.py'); SQ=folder(F/'gate/seq'); SH=folder(F/'gate/shots')
+J=tool(G/'joint_check.py'); M=tool(R/'gates/movement.py',G/'bake.json','shots34',ok='MOVEMENT GATE: PASS'); C=tool(G/'camera_gate.py','shots34',G/'bake.json','../ch34/camera',cwd=G,ok='GATE: PASS'); B=blocking(); X=tool('regress/run.py'); SQ=folder(F/'gate/seq'); SH=folder(F/'gate/shots')
 c,o=run('gates/interaction_check.py'); I=('FAIL' if 'FAIL' in o else 'PASS',[l[:90] for l in o.splitlines() if 'FAIL' in l])
 T=[('Anatomy','joint_check.py (rig, every frame) + sheet gate (every drawing)',J),('Character identity','sheet gate against the character sheets; sequence gate "identity or costume changes"',SQ),
- ('Motion continuity','sequence_gate.py (drawings in order) + blocking BLK-02/04',SQ),('Biomechanics','joint_check.py + check3d.py + blocking BLK-01 braking',M if M[0]=='FAIL' else B),
- ('Ground contact','check3d.py foot lock + blocking BLK-05/06 + interaction INT-04',B),('Object interaction','interaction_check.py INT-02 grip; props: NO TOOL YET',I),
+ ('Motion continuity','sequence_gate.py (drawings in order) + blocking BLK-02/04',SQ),('Biomechanics','joint_check.py + gates/movement.py + blocking BLK-01 braking',M if M[0]=='FAIL' else B),
+ ('Ground contact','gates/movement.py foot lock + blocking BLK-05/06 + interaction INT-04',B),('Object interaction','interaction_check.py INT-02 grip; props: NO TOOL YET',I),
  ('Action and reaction','interaction_check.py INT-01/03/05 + sequence gate',I),('World continuity','world gate + asset register (plan); sequence gate across cuts',SQ),
  ('Environmental physics','world engine rules (wind, blast) in the plan; picture side judged by the sequence gate only',SQ),('Effects','sequence gate "reset" and "repeat"; no numeric effect checker yet',SQ),
  ('Camera and composition','camera_gate.py',C),('Narrative continuity','story-sheet gate against the chapter panels; shot_gate.py',SH),

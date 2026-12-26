@@ -1,0 +1,96 @@
+{
+ "total": 15,
+ "passed": 15,
+ "tests": [
+  {
+   "id": "MOV-N1",
+   "name": "a foot goes 5 cm under the floor in the baked data",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('MOV-01', 'S')]; wanted ('MOV-01', 'S')"
+  },
+  {
+   "id": "MOV-N2",
+   "name": "a hand is 1.5 m somewhere else for one frame",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('MOV-02', 'S')]; wanted ('MOV-02', 'S')"
+  },
+  {
+   "id": "MOV-N3",
+   "name": "a body travels at 10 m/s with nothing in the plan to throw it",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('MOV-02', 'S')]; wanted ('MOV-02', 'S')"
+  },
+  {
+   "id": "MOV-P1",
+   "name": "the same travel under an outside force authored in the plan is inside the raised limit (the blocking gate still judges the force)",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: none; wanted none"
+  },
+  {
+   "id": "MOV-N4",
+   "name": "the rig could not reach a leg target",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('MOV-03', 'S')]; wanted ('MOV-03', 'S')"
+  },
+  {
+   "id": "MOV-N5",
+   "name": "a settled hand is short of what it holds",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('MOV-03', 'S')]; wanted ('MOV-03', 'S')"
+  },
+  {
+   "id": "MOV-P2",
+   "name": "a hand still travelling between poses is not judged for reach",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: none; wanted none"
+  },
+  {
+   "id": "MOV-N6",
+   "name": "a head turned 95 degrees from the chest",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('MOV-04', 'S')]; wanted ('MOV-04', 'S')"
+  },
+  {
+   "id": "MOV-N7",
+   "name": "two bodies in the same place",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('MOV-05', 'S')]; wanted ('MOV-05', 'S')"
+  },
+  {
+   "id": "MOV-N8",
+   "name": "baked data that carries no rig measurements cannot be passed",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('MOV-00', 'all')]; wanted ('MOV-00', 'all')"
+  },
+  {
+   "id": "CAM-N1",
+   "name": "the baked camera is under the floor for a shot",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('B', 'ground')]; wanted ('B', 'ground')"
+  },
+  {
+   "id": "CAM-N2",
+   "name": "the baked camera jumps 3 m in the middle of a shot",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('K', 'smooth')]; wanted ('K', 'smooth')"
+  },
+  {
+   "id": "CAM-N3",
+   "name": "the person the shot is about is not in the baked picture",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('A', 'focus'), ('A', 'size')]; wanted ('A', 'focus')"
+  },
+  {
+   "id": "CAM-N4",
+   "name": "the same fault is invisible to a check that reads the scene, which is why the gate reads the baked data",
+   "state": "ok",
+   "detail": "scene-reading check: no failures; baked-data check: [('B', 'ground')]"
+  },
+  {
+   "id": "CAM-N5",
+   "name": "a travelling camera with no baked path point to travel with is refused, not guessed",
+   "state": "ok",
+   "detail": "refused"
+  }
+ ]
+}

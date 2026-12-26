@@ -1,21 +1,36 @@
-"""CAMERA GATE. camera_gate.py PLAN_MODULE SCENE_MODULE OUT_DIR [danger x,y,z]
-Measures the real camera path against the shot plan. A written reason (ok='...') in the plan turns a fault into a noted exception. Exit 1 on any fault."""
+"""CAMERA GATE. camera_gate.py PLAN_MODULE BAKE.json OUT_DIR      (a scene module name in place of BAKE.json measures the live scene: for authoring only)
+Measures the camera and the bodies AS BAKED against the shot plan: the gate reads the movement data, never the scene. A written reason (ok='...') in the plan turns a fault into a noted exception. Exit 1 on any fault."""
 import sys,importlib,math,numpy as np; from pathlib import Path
 from cam import *
-FPS=24; W,H=1280,720; LIM=(2,4)
+FPS=24; W,H=1280,720; LIM=(2,4); RULES='cam-2'
+class Live:
+    """the scene itself, for authoring. Not what the gate is recorded from."""
+    def __init__(s,sc): s.sc=sc
+    def h(s,i): return s.sc.F[i].h
+    def shot(s,q):
+        root=lambda i,t:s.sc.F[i].root(t); a,b=q['t']; n=round((b-a)*FPS); T=[a+i/FPS for i in range(n)]
+        return n,[path(q,t,root) for t in T],[s.sc.frame(t) for t in T],[root(q['on'],t)*A((1,0,1)) if q.get('on') else A((0,0,0)) for t in T]
+class Baked:
+    """the baked movement data: camera, bodies and path points exactly as every later stage will receive them"""
+    def __init__(s,B,shots): s.B=B; T0=shots[0]['t'][0]; c=lambda t:int(math.ceil((t-T0)*B['fps']-1e-6)); s.G={q['id']:(c(q['t'][0]),c(q['t'][1])) for q in shots}
+    def h(s,i): return s.B['h'][i]
+    def shot(s,q):
+        a,b=s.G[q['id']]; F=s.B['frames'][a:b]; on=q.get('on')
+        if on and any(on not in f.get('diag',{}) for f in F): raise SystemExit(f"shot {q['id']}: the movement data has no path point for {on}, which the camera travels with. Bake again.")
+        return len(F),[(A(f['eye']),A(f['look']),f['fov'],f['roll']) for f in F],[{w:{k:A(v) for k,v in j.items() if isinstance(v,list) and len(v)==3 and not isinstance(v[0],list)} for w,j in f['J'].items()} for f in F],[A(f['diag'][on]['root'])*A((1,0,1)) if on else A((0,0,0)) for f in F]
 SIZE={'extreme close-up':(.62,9),'close-up':(.27,.72),'medium':(.125,.32),'over-shoulder':(.08,.3),'full':(.05,.135),'wide':(.018,.07),'extreme wide':(0,.03)}      # head height as a part of picture height
 ORDER=['extreme close-up','close-up','medium','over-shoulder','full','wide','extreme wide']
 def run(S,sc,goal):
     X=[]; add=lambda s,rule,msg,sev='FAIL':X.append((s['id'],'EXCEPTION' if sev=='FAIL' and rule in s.get('ok',{}) else sev,rule,msg+(f" | reason: {s['ok'][rule]}" if rule in s.get('ok',{}) else '')))
-    root=lambda i,t:sc.F[i].root(t); M=[]
+    M=[]
     for k,s in enumerate(S):
-        a,b=s['t']; n=round((b-a)*FPS); T=[a+i/FPS for i in range(n)]; C=[path(s,t,root) for t in T]; J=[sc.frame(t) for t in T]; m=dict(s=s,n=n,C=C)
+        a,b=s['t']; n,C,J,o=sc.shot(s); m=dict(s=s,n=n,C=C)
         for f in('beat','feel','why','compose','light'):
             if not s.get(f): add(s,'plan',f'no {f} written')
         if k and abs(S[k-1]['t'][1]-a)>1e-6: add(s,'time','gap or overlap with the shot before')
         if b-a>LIM[1]: add(s,'pacing',f'{b-a:.1f} s in one setup')
         # what the camera really does, relative to what it travels with
-        o=[root(s['on'],t)*A((1,0,1)) if s.get('on') else A((0,0,0)) for t in T]; E=np.array([c[0]-q for c,q in zip(C,o)]); D=np.array([(c[1]-c[0])/np.linalg.norm(c[1]-c[0]) for c in C]); d=E[-1]-E[0]; dist=np.linalg.norm(d); turn=math.degrees(math.acos(min(1,D[0]@D[-1]))); fv=C[-1][2]-C[0][2]
+        E=np.array([c[0]-q for c,q in zip(C,o)]); D=np.array([(c[1]-c[0])/np.linalg.norm(c[1]-c[0]) for c in C]); d=E[-1]-E[0]; dist=np.linalg.norm(d); turn=math.degrees(math.acos(min(1,D[0]@D[-1]))); fv=C[-1][2]-C[0][2]
         along=(d@D[0])/dist if dist>1e-6 else 0; kind=[]
         if dist>.05: kind.append('dolly in' if along>.7 else 'dolly out' if along<-.7 else 'boom' if abs(d[1])>.7*dist else 'truck')
         elif turn>1: kind.append('tilt' if abs(D[-1][1]-D[0][1])>math.hypot(*(D[-1]-D[0])[[0,2]]) else 'pan')
@@ -35,7 +50,7 @@ def run(S,sc,goal):
             r=[]; inside=0; seen=0
             for c,j in zip(C,J):
                 if fo not in j: continue
-                seen+=1; h=sc.F[fo].h; p,q=project(*c,j[fo][s.get('part','head')]); r.append(q*.135*h/H); inside+=(20<p[0]<W-20 and 10<p[1]<H-10 and q>0)
+                seen+=1; h=sc.h(fo); p,q=project(*c,j[fo][s.get('part','head')]); r.append(q*.135*h/H); inside+=(20<p[0]<W-20 and 10<p[1]<H-10 and q>0)
             if seen<n*.95: add(s,'focus',f'{fo} is not in the scene for the whole shot')
             elif inside<seen*.92: add(s,'focus',f"{fo} {s.get('part','head')} is in the picture only {inside} of {seen} frames")
             m['size']=float(np.median(r)) if r else 0
@@ -44,7 +59,7 @@ def run(S,sc,goal):
                 if not lo<=m['size']<=hi: add(s,'size',f"called {s['size']}, head fills {m['size']*100:.0f}% of the height, expected {lo*100:.0f} to {hi*100:.0f}")
             if s['size'] not in('extreme close-up','insert'):
                 j=J[-1].get(fo); 
-                if j: p,q=project(*C[-1],j['head']+A((0,.09*sc.F[fo].h,0))); (p[1]<4) and add(s,'headroom','top of the head is cut at the end of the shot')
+                if j: p,q=project(*C[-1],j['head']+A((0,.09*sc.h(fo),0))); (p[1]<4) and add(s,'headroom','top of the head is cut at the end of the shot')
             for x in s.get('extra',[]):
                 v=sum(1 for c,j in zip(C,J) if x in j and (lambda p:0<p[0]<W and 0<p[1]<H)(project(*c,j[x]['head'])[0]))
                 if v<n*.4: add(s,'focus',f'{x} should be seen, is in only {v} of {n} frames')
@@ -92,7 +107,7 @@ def diagram(S,M,sc,out,goal):
         used.append((x,y)); cv2.putText(m,s['id'],(x,y),0,.62,c,2,16)
     cv2.putText(m,'CAMERA PATHS FROM ABOVE   dot = start, arrow = travel, thin lines = view, 1 square = 2 m',(20,34),0,.75,(40,40,40),2,16); cv2.imwrite(str(Path(out,'camera-paths.png')),m)
 if __name__=='__main__':
-    P=importlib.import_module(sys.argv[1]); sc=importlib.import_module(sys.argv[2]); out=sys.argv[3]; Path(out).mkdir(parents=True,exist_ok=True); goal=getattr(P,'DANGER',(9,1,5))
+    import json; P=importlib.import_module(sys.argv[1]); sc=Baked(json.loads(Path(sys.argv[2]).read_text()),P.SHOTS) if sys.argv[2].endswith('.json') else Live(importlib.import_module(sys.argv[2])); out=sys.argv[3]; Path(out).mkdir(parents=True,exist_ok=True); goal=getattr(P,'DANGER',(9,1,5))
     X,M=run(P.SHOTS,sc,goal); report(P.SHOTS,X,M,out,sys.argv[1],P.SHOTS[0]['t'][0]); diagram(P.SHOTS,M,sc,out,goal)
     for a,b,c,d in X: print(b,a,c,'|',d)
     bad=sum(x[1]=='FAIL' for x in X); print('CAMERA GATE:','FAIL, %d faults'%bad if bad else 'PASS'); sys.exit(bool(bad))
