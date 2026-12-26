@@ -151,6 +151,10 @@ class Figure:
         for k,sg,q in(('LH',-1,-s1),('RH',1,s1)): sh=neck-UP*.03*h+cr*sg*.115*h; H[k]=sh+cf*(A*q+.05)*h+UP*((-.17+.09*q) if run else -.29)*h+cr*sg*-.01*h
         if g.get('hold'): H.update({k:v for k,v in s.raw(P[g['hold']],t).items() if k in('LH','RH')})
         return dict(hip=hip,lean=lean,tw=tw,hd=0,hp=g.get('hp',-8),**H,**F)
+    def motion(s,t):
+        """what the figure is doing at t, for the rig report: 'run' or 'walk' while a gait drives it, '' while a pose does"""
+        k=s.poses[max([j for j,k in enumerate(s.poses) if k[0]<=t],default=0)][1]
+        return '' if k in P else 'run' if next(g for g in s.gait if g['name']==k).get('run',True) else 'walk'
     def mix(s,t):
         """The pose at time t before any limb is solved: scalars and world targets, blended between pose keys. Each move into the next pose takes
         its 'take' seconds. free: a walk or a run, or a move into or out of one, is placing the feet (the gait keeps them on their marks itself)."""
@@ -159,10 +163,10 @@ class Figure:
         A=one(a); take=(b[3] if len(b)>3 else .3); lin=min(1,max(0,(t-(b[0]-take))/take)) if b is not a else 0; u=ease(lin)
         if u>0:
             B=one(b); M={k:A[k]+(B[k]-A[k])*u for k in A}
-            if (a[1] in P)!=(b[1] in P):                                   # into or out of a walk or run: a foot that has to change its place on the ground is stepped there, left then right, not slid
+            if (a[1] in P)!=(b[1] in P) or (len(b)>4 and b[4]=='step'):      # into or out of a walk or run, or a change of pose the scene marks 'step' (a fifth entry in the pose key; for a body so low its feet are not held to marks): a foot that has to change its place on the ground is lifted and put there, left then right, not slid
                 for k,w0 in(('LF',0.),('RF',.4)):
                     d=float(np.linalg.norm((B[k]-A[k])*V(1,0,1)))
-                    if d>.03*s.h and max(A[k][1],B[k][1])<=(ANK+.012)*s.h: q=min(1,max(0,(lin-w0)/.6)); M[k]=A[k]+(B[k]-A[k])*ease(q)+UP*min(.5*d,.06*s.h)*math.sin(math.pi*q)
+                    if d>.03*s.h and max(A[k][1],B[k][1])<=(ANK+.012)*s.h: q=min(1,max(0,(lin-w0)/.6)); M[k]=A[k]+(B[k]-A[k])*ease(q)+UP*min(.5*d,.06*s.h,.25*max(0.,M['hip'][1]-ANK*s.h))*math.sin(math.pi*q)      # no higher than a quarter of the room under the pelvis: a foot lifted high under a body that is nearly on the ground folds the knee past what a knee does
             A=M
         return A,(a[1] not in P or (u>0 and b[1] not in P))
     STEP,TOL,LOW=.18,.06,.30     # a step takes 0.18 s; a planted foot steps when it is 0.06 of body height from where the pose wants it; with the pelvis below 0.30 of body height the body is on hands and knees or lower and its feet are not carrying it on a mark
@@ -209,7 +213,7 @@ class Figure:
         hp=math.radians(A['hp']+A['lean']*.35); hf,hr=fr(y+A['tw']+A['hd']); hdir=hf*math.sin(hp)*.5+UP*math.cos(hp)*.9+up*.3; hdir/=np.linalg.norm(hdir); nose=hf*math.cos(hp)-UP*math.sin(hp); lift=0.
         for _ in range(8):      # knees and elbows stay above the ground inside the solve. Only if no bend direction clears it does the whole body rise (lift) and every limb is solved again. No joint is moved afterwards.
             hip=A['hip']+V(0,.004*h*math.sin(lv*2.1)+lift,0); neck=hip+up*TORSO*h; head=neck+hdir*.095*h; need=0.
-            J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.,turn=0.,lift=lift/h,pole=0)
+            J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.,turn=0.,lift=lift/h,pole=0,motion=s.motion(t))
             for n,sg in(('L',-1),('R',1)):
                 a0=hip+r*sg*.05*h; tgt=A[n+'F'].copy(); tgt[1]=max(tgt[1],ANK*h) ; kn,an,ov,tk,sk,pk=ik(a0,tgt,THIGH*h,SHIN*h,f+r*sg*.18+UP*.15,floor=.035*h)
                 sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); el,ha,oa,te,se,pe=ik(sh,ht,UPPER*h,FORE*h,-cf*.7-UP*.6+cr*sg*.5,floor=.02*h)

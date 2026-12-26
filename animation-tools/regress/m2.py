@@ -82,11 +82,33 @@ tu=[j['turn'] for fr in NEW for j in fr.values() if j['turn']]; li=[j['lift'] fo
 report('LIMB-01',f'the sample scene, all {N_} frames, every figure: every thigh, shin, upper arm and forearm is its exact length; the old way shortened them',ln<1e-9 and lo>.03,f'largest error now: {ln:.1e} of the bone; negative control, the old way: {lo:.0%} short at worst')
 report('LIMB-02','no knee or elbow is under its floor, and the scene without any floor limit does put knees under it (so the limit is doing the work, not luck)',kn>-1e-9 and el>-1e-9 and fk<-.01,f'lowest knee against its floor: {kn:+.4f} m, lowest elbow: {el:+.4f} m; with no limit the lowest knee is {fk:+.3f} m')
 report('LIMB-03','the repair moves knees and elbows only: pelvis, spine, head, shoulders, hip joints, ankles and hands are where they are with no floor limit at all, in every frame (planted feet and held hands are untouched)',moved<1e-12 and not li,f'largest difference of any of those joints: {moved:.1e} m; frames in which the body had to rise: {len(li)}')
-def bake(FR): return dict(fps=SC.FPS,unit='m',h={i:SC.F[i].h for i in SC.F},frames=[dict(J={w:{k:[float(x) for x in v] for k,v in j.items() if getattr(v,'ndim',0)==1} for w,j in fr.items()},diag={w:dict(over=float(j['over']),arm=float(j.get('overarm',0)),neck=float(j['neckyaw']),moving=False,root=[0.,0.,0.]) for w,j in fr.items()},eye=[0,1,-5],look=[0,1,0],fov=40) for fr in FR])
+def bake(FR): return dict(fps=SC.FPS,unit='m',h={i:SC.F[i].h for i in SC.F},frames=[dict(J={w:{k:[float(x) for x in v] for k,v in j.items() if getattr(v,'ndim',0)==1} for w,j in fr.items()},diag={w:dict(over=float(j['over']),arm=float(j.get('overarm',0)),neck=float(j['neckyaw']),moving=False,root=[0.,0.,0.],pole=int(j.get('pole',0)),motion=str(j.get('motion',''))) for w,j in fr.items()},eye=[0,1,-5],look=[0,1,0],fov=40) for fr in FR])
 def mov(FR): r=MV.check(bake(FR),P.SHOTS); return {x:sum(1 for q in r if q['rule']==x and q['verdict']=='FAIL') for x in('MOV-01','MOV-08')}
 g_new,g_old,g_free=mov(NEW),mov(OLD),mov(FREE)
 report('LIMB-04','the movement gate on the same three versions of the scene: repaired, no limb changes length and nothing is through the floor; the old way fails on length; with no limit the lengths hold but joints go through the ground',g_new=={'MOV-01':0,'MOV-08':0} and g_old['MOV-08']>0 and g_free['MOV-08']==0 and g_free['MOV-01']>0,f'repaired: {g_new}; the old way: {g_old}; no floor limit: {g_free}')
 a=sorted(tu); report('LIMB-05','reported, not judged: how far the bend had to turn to keep a knee or an elbow off the ground. A large turn means the pose itself asks for a joint under the ground',bool(a),f'turned in {len(a)} figure-frames of {sum(len(fr) for fr in NEW)}; median {a[len(a)//2]:.0f} degrees, largest {a[-1]:.0f}; it is in the baked rig report as turn and lift')
+# ---- the bend-flip and joint-speed rules of the movement gate (MOV-10, MOV-11, MOV-12), on one made-up leg. Asked for by Dot after the limb repair.
+def leg(theta,phi=lambda n:0.,root=lambda n:V(0,1,0),yaw=lambda n:0.,pole=lambda n:0,n_=24,l=.45):
+    """a made-up left leg hanging from a hip: theta = how far the knee is bent, phi = the side it bends to (about the leg, in the body's own frame), yaw = the whole body turned"""
+    Fm=[]
+    for n in range(n_):
+        th=math.radians(theta(n)); ph=math.radians(phi(n)+yaw(n)); y=math.radians(yaw(n)); r=root(n); L=2*l*math.cos(th/2)
+        Fm.append(dict(J={'dummy':dict(Lhip=r,Lknee=r+V(0,-L/2,0)+V(math.cos(ph),0,math.sin(ph))*l*math.sin(th/2),Lankle=r+V(0,-L,0),spine=V(0,1,0),chestf=V(math.cos(y),0,math.sin(y)))},diag={'dummy':dict(pole=pole(n))}))
+    return Fm
+def lm(Fm): r=MV.limb_motion(Fm,24,lambda n:'S',set()); return {x:sorted({q['verdict'] for q in r if q['rule']==x}) for x in('MOV-10','MOV-11','MOV-12')},' / '.join(q['observed'][7:95] for q in r if q['verdict']!='PASS')
+walkon=lambda n:V(.05*n,1,0); T60=lambda n:60.; P_=['PASS']; F_=['FAIL']; NR=['NEEDS REVIEW']
+c0,_=lm(leg(lambda n:30+40*n/23)); c1,_=lm(leg(lambda n:30+40*n/23,phi=lambda n:8.*n,root=walkon))
+report('CHK-01','control: a made-up leg that bends smoothly, and one whose knee swings round slowly while the body walks on: no finding',c0==c1=={'MOV-10':P_,'MOV-11':P_,'MOV-12':P_},f'{c0}')
+a1,d1=lm(leg(T60,phi=lambda n:180.*(n>=12),root=walkon)); a2,d2=lm(leg(T60,phi=lambda n:60.*(n>=12),root=walkon)); a3,d3=lm(leg(T60,phi=lambda n:60.*(n==12),root=walkon)); a4,d4=lm(leg(T60,phi=lambda n:50.*n,root=walkon))
+report('CHK-02','the knee changes the side it bends to: straight to the other side in one frame, a jump of 60 degrees that stays, and 60 degrees for one frame and back, all fail; the same 50 degrees every frame, sustained, is left for a person',a1['MOV-10']==F_ and a2['MOV-10']==F_ and a3['MOV-10']==F_ and a4['MOV-10']==NR and 'other' not in d4,f'other side: {d1[:70]} | stays: {d2[:60]} | and back: {d3[:75]} | sustained: {a4["MOV-10"]}')
+b1,_=lm(leg(T60,yaw=lambda n:120.*(n>=12))); b2,e2=lm(leg(T60,phi=lambda n:120.*(n>=12)))
+report('CHK-03','measured in the body\'s own frame: the whole body turns 120 degrees in one frame with the leg unchanged in it, and this rule says nothing (other rules judge a body that turns that fast); the knee alone turning 120 degrees fails',b1['MOV-10']==P_ and b2['MOV-10']==F_,f'whole body turned: {b1["MOV-10"]}; knee alone: {b2["MOV-10"]}')
+h1,g1=lm(leg(T60,phi=lambda n:35.*(n>=12))); h2,_=lm(leg(T60,phi=lambda n:35.*(n>=12),root=walkon))
+report('CHK-04','contact-aware: with the foot and the hip still, a knee that swings 35 degrees round in one frame fails; the same 35 degrees while the body walks on does not',h1['MOV-10']==F_ and 'held still' in g1 and h2['MOV-10']==P_,f'held still: {g1[:105]}; walking on: {h2["MOV-10"]}')
+f1,k1=lm(leg(lambda n:20.+90*(n>=12),root=walkon)); f2,_=lm(leg(lambda n:20.+55*(n>=12)+55*(n>=13),root=walkon)); f3,k3=lm(leg(lambda n:60.+30*(n==12),root=walkon)); f4,_=lm(leg(lambda n:40.+55*(n%2),root=walkon)); sq=lambda n:40.+36*(n>=12)+36*(n>=13); f5,k5=lm(leg(sq,root=lambda n:V(0,.9*math.cos(math.radians(sq(n))/2),0)))
+report('CHK-05','a knee closes 90 degrees in one frame (2160 degrees a second): fails. 55 degrees a frame for two frames (1320): left for a person. 30 degrees out and back on a quiet leg: fails as a snap. Back and forth every frame at 55 degrees (a fast cycle): not a snap, left for a person. 36 degrees a frame (864) with the foot planted and the body dropping: left for a person',f1['MOV-11']==F_ and f2['MOV-11']==NR and f3['MOV-11']==F_ and 'snaps' in k3 and f4['MOV-11']==NR and f5['MOV-11']==NR and 'held still' in k5,f'{k1[:70]} | {f2["MOV-11"]} | {k3[:75]} | cycle {f4["MOV-11"]} | planted {f5["MOV-11"]}')
+p1,q1=lm(leg(lambda n:30+40*n/23,pole=lambda n:int(n==5)))
+report('CHK-06','a frame in which the rig chose the bend side itself (the plan gave none) is a finding for a person, not a silent pass',p1['MOV-12']==NR and p1['MOV-10']==P_,q1[:90])
 # ---- paths: a body cannot change velocity in an instant
 K=[[0,0,0],[2,10,0],[3,10,0],[5,10,6]]; GP=FG.GroundPath(K); hz=960; ts=[i/hz for i in range(int(5.5*hz))]; X=np.array([GP.at(t) for t in ts]); Vv=np.diff(X,axis=0)*hz; Aa=np.linalg.norm(np.diff(Vv,axis=0),axis=1)*hz
 lin=lambda t:np.array(FG.lerp(K,t)); away=max(N(GP.at(t)-lin(t)) for t in(.3,1.0,2.5,4.0)); Xl=np.array([lin(t) for t in ts]); Al=np.linalg.norm(np.diff(np.diff(Xl,axis=0)*hz,axis=0),axis=1)*hz
@@ -140,6 +162,63 @@ finally: FG.GroundPath.__init__=gp; FG.Figure.feet=ft; fresh()
 nf=b_new.get('FAIL',{}); of=b_old.get('FAIL',{}); nr=b_new.get('NEEDS REVIEW',{})
 report('SHOT-01','the sample scene through the blocking gate: no shot fails; with straight-line paths and feet that ride the body (the two old faults put back) shots fail again',not nf and len(of)>=3,f"fails now: {dict(nf) or 'none'}; negative control: {({k:sorted(set(v)) for k,v in of.items()})}")
 report('SHOT-02','reported, not judged: what the blocking gate leaves for a person to look at in grey at speed',True,'; '.join(f"{k}: {', '.join(f'{r} x{v.count(r)}' for r in sorted(set(v)))}" for k,v in nr.items()) or 'nothing')
+# ---- calibrated per motion (MOV-10, MOV-11): the rig says when a figure is in its run cycle; only the review levels move, never a hard limit
+def asrun(Fm):
+    for f in Fm: f['diag']['dummy']['motion']='run'
+    return Fm
+pop=lambda n:60. if n==12 else 0.; flip=lambda n:100. if n>=12 else 0.; fast=lambda n:30+(55*(n-10) if 10<=n<=12 else 110 if n>12 else 0); slam=lambda n:30+(90 if n>=12 else 0)
+r1,_=lm(leg(T60,phi=pop,root=walkon)); r2,_=lm(asrun(leg(T60,phi=pop,root=walkon))); r3,_=lm(asrun(leg(T60,phi=flip,root=walkon))); r4,_=lm(leg(fast,root=walkon)); r5,_=lm(asrun(leg(fast,root=walkon))); r6,_=lm(asrun(leg(slam,root=walkon)))
+report('CHK-07','calibrated per motion: a knee turning 60 degrees for one frame and back fails on a figure the rig does not report as running, and is within the run cycle on one it does; a knee changing sides by 100 degrees in one frame fails in the run cycle too. A knee closing at 1320 degrees a second is left for a person outside the run cycle and passes inside it; 2160 fails inside it',r1['MOV-10']==F_ and r2['MOV-10']==P_ and r3['MOV-10']==F_ and r4['MOV-11']==NR and r5['MOV-11']==P_ and r6['MOV-11']==F_,f"60 degree pop: not running {r1['MOV-10']}, running {r2['MOV-10']}; 100 degrees, running {r3['MOV-10']}; 1320 a second: not running {r4['MOV-11']}, running {r5['MOV-11']}; 2160 running {r6['MOV-11']}")
+gs=MV.check(bake(NEW),P.SHOTS); lim=lambda rs:{x:sorted({q['verdict'] for q in rs if q['rule']==x}) for x in('MOV-10','MOV-11','MOV-12')}; g0=lim(gs)
+BRK=[{w:dict(j) for w,j in fr.items()} for fr in NEW]; n0=int(round((26.6-SC.T0)*SC.FPS))
+for fr in BRK[n0:]:
+    j=fr['fourth']; a_,k_,e_=j['Lhip'],j['Lknee'],j['Lankle']; ax=(e_-a_)/N(e_-a_); c_=a_+ax*((k_-a_)@ax); j['Lknee']=c_-(k_-c_)                # the fault, for the negative control: from one frame on, his left knee is on the other side of the leg
+g1=lim(MV.check(bake(BRK),P.SHOTS)); nrs=sorted({(q['shot'],q['rule']) for q in gs if q['rule'] in('MOV-10','MOV-11','MOV-12') and q['verdict']=='NEEDS REVIEW'})
+report('SEQ-01','the sample scene, every frame, every figure: no knee or elbow changes the side it bends to in one frame, none snaps, and the rig never had to choose a bend side itself; with one knee put on the other side of its leg from one frame on (the fault put back) the gate fails',not any('FAIL' in v for v in g0.values()) and g0['MOV-12']==P_ and 'FAIL' in g1['MOV-10'],f"sample: {g0}; left for a person: {nrs or 'nothing'}; negative control: {g1['MOV-10']}")
+# ---- getting up off the ground (shot N) and coming out of the haze (shot O)
+ANKY=lambda w:FG.ANK*SC.F[w].h+.004
+def ground(FR,w,a,b):
+    """the furthest a foot that is on the ground moves along it between two frames, frames a to b"""
+    m=0.
+    for x,y in zip(FR[a:b],FR[a+1:b+1]):
+        if w in x and w in y:
+            for k in('Lankle','Rankle'):
+                if x[w][k][1]<=ANKY(w) and y[w][k][1]<=ANKY(w): m=max(m,N((y[w][k]-x[w][k])*V(1,0,1)))
+    return m
+fN=lambda t:int(round((t-SC.T0)*SC.FPS)); nN=[s_ for s_ in P.SHOTS if s_['id']=='N'][0]; a_,b_=fN(nN['t'][0]),fN(nN['t'][1])-1; c_=fN([s_ for s_ in P.SHOTS if s_['id']=='O'][0]['t'][1])-1; up=[w for w in NEW[a_] if NEW[c_][w]['hip'][1]>NEW[a_][w]['hip'][1]+.1]
+gl={w:ground(NEW,w,a_,c_) for w in up}; hy=[fr['hero']['hip'][1] for fr in NEW[a_:b_+1]]; fc=[fr['hero']['face'] for fr in NEW[a_:b_+1]]; tn=[k for k in range(1,len(fc)) if math.degrees(math.acos(max(-1,min(1,float(fc[k]@fc[k-1])))))>1]; low=max(hy[k] for k in tn)/SC.F['hero'].h if tn else 9
+report('SEQ-02','shots N and O, getting up: every figure that rises does it with no foot sliding on the ground (a foot that changes place is lifted and put down), and the hero turns round while he is still low, before he stands',max(gl.values())<.02 and len(up)>=3 and low<.42 and hy[-1]/SC.F['hero'].h>.48,f"rising: {', '.join(up)}; furthest a foot on the ground moves in one frame: {max(gl.values())*100:.1f} cm; the hero's pelvis is at most {low:.2f} of his height while he turns, {hy[-1]/SC.F['hero'].h:.2f} at the end of the shot")
+def lowfig(step):
+    f=FG.Figure('t',1.8,[[0,0,0]],[[0,0]],[[0,'elbows'],[1.0,'dig',{},.4]+(['step'] if step else [])]); sl=0.; hi=0.; pv=None
+    for i in range(int(1.5*96)):
+        j=f.at(i/96,{}); q={k:j[k] for k in('Lankle','Rankle')}
+        if pv:
+            for k in q:
+                if q[k][1]<=FG.ANK*1.8+.004 and pv[k][1]<=FG.ANK*1.8+.004: sl+=N((q[k]-pv[k])*V(1,0,1))
+                hi=max(hi,q[k][1]-FG.ANK*1.8)
+        pv=q
+    return sl,hi
+s0,h0=lowfig(False); s1,h1=lowfig(True)
+report('FOOT-05','a body low to the ground changes pose and its feet change place (a made-up figure going from its elbows to a crouch): marked step in the plan, each foot is lifted and put down; unmarked (the old way) the feet are dragged along the ground',s1<.03 and h1>.01 and s0>.15,f'marked step: {s1*100:.1f} cm along the ground in all, lifted {h1*100:.1f} cm; unmarked: {s0*100:.1f} cm along the ground')
+import continuity as CN
+def cf(seen,forms=True,n_=60):
+    fr=[dict(t=n/24,eye=[0,1.5,-6],look=[0,1,0],fov=40,J={'a':{k:[0,y,0] for k,y in(('head',1.7),('hip',1.),('Lhand',1.),('Rhand',1.))},**({'b':{k:[1+.03*(n-10),y,2] for k,y in(('head',1.7),('hip',1.),('Lhand',1.),('Rhand',1.))}} if n>=10 else {})},diag={'b':dict(seen=seen(n))}) for n in range(n_)]
+    r=CN.check(fr,[dict(id='S',t=(0,n_/24),focus='a',enter=[dict(who='b',cause='a shape forms in the haze',panel='made up',**(dict(forms=(10/24,2.)) if forms else {}))])])
+    return {x:sorted({q['verdict'] for q in r if q['rule']==x}) for x in('PRES-02','PRES-03')},' / '.join(q['observed'] for q in r if q['rule']=='PRES-03')
+sm=lambda N_:(lambda n:(lambda u:u*u*(3-2*u))(min(1.,max(0.,(n-10)/N_))))
+e1,o1=cf(sm(36)); e2,o2=cf(lambda n:1.); e3,o3=cf(sm(6)); e4,o4=cf(lambda n:1.,forms=False); e5,o5=cf(lambda n:.5+.5*sm(36)(n))
+report('PRES-03','someone the plan says forms out of the haze (a made-up shot): fading up over 36 frames passes this rule and is still left for a person by PRES-02; at full strength on the first frame, up in 6 frames, or starting half visible all fail (the plan says he forms, the data has him pop); with no forms in the plan and full strength at once it is left for a person, and the finding says the data shows nothing',e1=={'PRES-02':NR,'PRES-03':P_} and e2['PRES-03']==F_ and e3['PRES-03']==F_ and e5['PRES-03']==F_ and e4['PRES-03']==NR and 'nothing in the data' in o4,f"36 frames: {e1}; at once: {e2['PRES-03']}; 6 frames: {e3['PRES-03']} ({o3[:80]}); half visible: {e5['PRES-03']}; undeclared: {e4['PRES-03']}")
+nO=[s_ for s_ in P.SHOTS if s_['id']=='O'][0]; k0=next(n for n,fr in enumerate(NEW) if 'younghoon' in fr); yv=[N((NEW[n+1]['younghoon']['hip']-NEW[n]['younghoon']['hip'])*V(1,0,1))*SC.FPS for n in range(k0,fN(31.6))]; sn=[SC.seen('younghoon',SC.T0+n/SC.FPS) for n in range(k0,len(NEW))]; full=next(n for n,v in zip(range(k0,len(NEW)),sn) if v>=.999); gy=ground(NEW,'younghoon',k0,fN(31.6))
+report('SEQ-03','shot O, the man in the haze: he is first there inside shot O, already walking, as faint as nothing; he grows no faster than the gate allows and is at full strength only in the shot the chapter shows him in (006_006); he never jumps and his feet do not slide',nO['t'][0]<=SC.T0+k0/SC.FPS<nO['t'][1] and sn[0]<=.01 and max(b-a for a,b in zip(sn,sn[1:]))<=CN.FORMSTEP and min(yv[:12])>.4 and max(yv)<2. and gy<.02 and 29.8<=SC.T0+full/SC.FPS<31.6 and SC.seen('younghoon',nO['t'][1])<.5,f"first frame {k0} ({SC.T0+k0/SC.FPS:.2f} s) at strength {sn[0]:.2f}, walking at {yv[0]:.2f} m/s; strength at the end of shot O {SC.seen('younghoon',nO['t'][1]):.2f}; full at {SC.T0+full/SC.FPS:.2f} s; largest growth in one frame {max(b-a for a,b in zip(sn,sn[1:])):.3f}; fastest {max(yv):.2f} m/s; furthest a planted foot moves in a frame {gy*100:.1f} cm")
+# ---- someone who enters part-way through a shot is judged by the blocking gate like anyone else
+def part(jump):
+    body=lambda x:{k:[x+dx,y,2.+dz] for k,(dx,y,dz) in dict(hip=(0,.95,0),neck=(0,1.5,0),head=(0,1.7,0),Lankle=(0,.07,-.1),Rankle=(0,.07,.1),Lhand=(0,.9,-.2),Rhand=(0,.9,.2)).items()}
+    fr=[dict(t=n/24,J={'a':body(0.),**({'b':body(3.+(1.2 if jump and n>=20 else 0.))} if n>=10 else {})}) for n in range(36)]
+    r,_,_,who=BL.check(fr,dict(id='S',t=(0,1.5)),held=[]); return sorted({(q['rule'],q['verdict']) for q in r if q['observed'].startswith('b:') and q['verdict']!='PASS'}),who,sum(1 for q in r if q['observed'].startswith('b:'))
+p0,w0,n0_=part(False); p1,w1,n1_=part(True)
+report('BLK-PART','someone who enters part-way through a shot (a made-up shot, a second figure there from frame 10): the blocking gate judges them for the frames they are in. Standing still they pass; jumping 1.2 m in one frame they fail. Before, only people there for the whole shot were looked at',not p0 and n0_>=3 and 'b' in w0 and ('BLK-04','FAIL') in p1,f"standing: {n0_} checks on the newcomer, none failing; jumping: {p1}")
+yo=[q for s_ in P.SHOTS if s_['id']=='O' for q in BL.check(frames(NEW),s_,held=[])[0] if q['observed'].startswith('younghoon')]
+report('SEQ-04','shot O: the man in the haze is now judged by the blocking gate from his first frame (speed, jumps, planted feet), and passes',len(yo)>=3 and all(q['verdict']=='PASS' for q in yo),f"{[(q['rule'],q['verdict']) for q in yo]}")
 bad=[o for o in OUT if o['state']=='FAIL']
 if DEST: DEST.parent.mkdir(parents=True,exist_ok=True); json.dump(dict(total=len(OUT),passed=len(OUT)-len(bad),tests=OUT),open(DEST,'w'),indent=1)
 print(f"\nM2 suite: {len(OUT)-len(bad)} of {len(OUT)} passed"+(('; FAILED: '+', '.join(o['id'] for o in bad)) if bad else '')); sys.exit(1 if bad else 0)

@@ -1,11 +1,11 @@
 """Positions of everything for every frame, for Blender. Loose stones come from the world engine's physics.
 bake.py SCENE.py OUT.json    The scene file gives the figures F, frame(t), cam(t), T0, T1, FPS, the world file WORLD (path, relative to the scene file),
-and, if hair moves: HAIR_LIFT {figure: where the hair is tied} and wind(t, frame number, figure, hair root) -> the air's push on it."""
+and, optionally: seen(figure, t) -> 0 to 1, how much of a figure shows (someone forming out of haze); and, if hair moves: HAIR_LIFT {figure: where the hair is tied} and wind(t, frame number, figure, hair root) -> the air's push on it."""
 import sys,json; from pathlib import Path
 if len(sys.argv)<3: sys.exit('usage: python3 bake.py SCENE.py OUT.json')
 sys.path.insert(0,str(Path(__file__).resolve().parent)); sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'gates')); import planfile
 SC=planfile.load(sys.argv[1]); globals().update({k:v for k,v in vars(SC).items() if not k.startswith('__')}); from engine import World
-LIFT=getattr(SC,'HAIR_LIFT',{}); wind=getattr(SC,'wind',lambda t,n,i,a0:0)
+LIFT=getattr(SC,'HAIR_LIFT',{}); wind=getattr(SC,'wind',lambda t,n,i,a0:0); seen=getattr(SC,'seen',lambda i,t:1.)      # seen(figure, t): how much of the figure shows, 0 to 1 (haze, a fade); written to diag for the gates and every later stage
 W=World(str(Path(sys.argv[1]).resolve().parent/WORLD)); N=int(round((T1-T0)*FPS)); O=dict(fps=FPS,unit='m',places=W.d['places'],h={i:F[i].h for i in F},hair={i:F[i].hair for i in F},frames=[],stones={i:e['size'] for i,e in W.ent.items() if e['kind']=='debris'})
 S={}
 for n in range(N):
@@ -24,6 +24,6 @@ for n in range(N):
                 p[:,1]=np.maximum(p[:,1],.02)
             S[i]=[p,o]; q['hair']=[[round(float(x),4) for x in v] for v in p]
         fr_[i]=q; nx=[x for x in F[i].poses if x[0]>t]                 # diag: what only the rig knows (reach of the solver, neck turn, the path point, whether a pose change is under way)
-        dg[i]=dict(over=round(float(j['over']),4),arm=round(float(j.get('overarm',0)),4),turn=round(float(j.get('turn',0)),2),lift=round(float(j.get('lift',0)),4),pole=int(j.get('pole',0)),neck=round(float(j['neckyaw']),2),moving=bool(nx and t>=nx[0][0]-(nx[0][3] if len(nx[0])>3 else .3)),root=[round(float(x),4) for x in F[i].root(t)])
+        dg[i]=dict(over=round(float(j['over']),4),arm=round(float(j.get('overarm',0)),4),turn=round(float(j.get('turn',0)),2),lift=round(float(j.get('lift',0)),4),pole=int(j.get('pole',0)),motion=str(j.get('motion','')),seen=round(float(seen(i,t)),3),neck=round(float(j['neckyaw']),2),moving=bool(nx and t>=nx[0][0]-(nx[0][3] if len(nx[0])>3 else .3)),root=[round(float(x),4) for x in F[i].root(t)])
     O['frames'].append(dict(t=round(t,4),n=c[2],what=c[3],eye=e.tolist(),look=l.tolist(),fov=c[6],roll=c[7],J=fr_,diag=dg,st={i:[*map(float,W.at(i,t)['p']),float(W.at(i,t)['yaw'])] for i in O['stones']}))
 json.dump(O,open(sys.argv[2],'w')); print(N,'frames baked')

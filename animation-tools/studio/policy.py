@@ -10,7 +10,7 @@ POLICY=dict(
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
-  'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-3','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
+  'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-4','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
   'sheet': {'sheet':'sheet-1'},
   'design':{'sheetdata':rigcontract.SHEET_RULES,   # model sheet data: complete and well formed (gates/rigcontract.py)
             'design':'owner-design-1'},           # and it is the design: only the owner's signature says so

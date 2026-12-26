@@ -1,6 +1,6 @@
 {
- "total": 24,
- "passed": 24,
+ "total": 38,
+ "passed": 38,
  "tests": [
   {
    "id": "IK-01",
@@ -66,7 +66,7 @@
    "id": "LIMB-02",
    "name": "no knee or elbow is under its floor, and the scene without any floor limit does put knees under it (so the limit is doing the work, not luck)",
    "state": "ok",
-   "detail": "lowest knee against its floor: -0.0000 m, lowest elbow: -0.0000 m; with no limit the lowest knee is -0.118 m"
+   "detail": "lowest knee against its floor: -0.0000 m, lowest elbow: -0.0000 m; with no limit the lowest knee is -0.113 m"
   },
   {
    "id": "LIMB-03",
@@ -78,13 +78,49 @@
    "id": "LIMB-04",
    "name": "the movement gate on the same three versions of the scene: repaired, no limb changes length and nothing is through the floor; the old way fails on length; with no limit the lengths hold but joints go through the ground",
    "state": "ok",
-   "detail": "repaired: {'MOV-01': 0, 'MOV-08': 0}; the old way: {'MOV-01': 0, 'MOV-08': 73}; no floor limit: {'MOV-01': 17, 'MOV-08': 0}"
+   "detail": "repaired: {'MOV-01': 0, 'MOV-08': 0}; the old way: {'MOV-01': 0, 'MOV-08': 78}; no floor limit: {'MOV-01': 16, 'MOV-08': 0}"
   },
   {
    "id": "LIMB-05",
    "name": "reported, not judged: how far the bend had to turn to keep a knee or an elbow off the ground. A large turn means the pose itself asks for a joint under the ground",
    "state": "ok",
-   "detail": "turned in 1630 figure-frames of 4834; median 15 degrees, largest 27; it is in the baked rig report as turn and lift"
+   "detail": "turned in 1650 figure-frames of 4848; median 15 degrees, largest 27; it is in the baked rig report as turn and lift"
+  },
+  {
+   "id": "CHK-01",
+   "name": "control: a made-up leg that bends smoothly, and one whose knee swings round slowly while the body walks on: no finding",
+   "state": "ok",
+   "detail": "{'MOV-10': ['PASS'], 'MOV-11': ['PASS'], 'MOV-12': ['PASS']}"
+  },
+  {
+   "id": "CHK-02",
+   "name": "the knee changes the side it bends to: straight to the other side in one frame, a jump of 60 degrees that stays, and 60 degrees for one frame and back, all fail; the same 50 degrees every frame, sustained, is left for a person",
+   "state": "ok",
+   "detail": "other side: left knee changes the side it bends to in one frame in 1 frame(s), wor | stays: left knee jumps to a new bend direction in one frame in 1 fr | and back: left knee turns its bend for a single frame and straight back (a pop) in 2  | sustained: ['NEEDS REVIEW']"
+  },
+  {
+   "id": "CHK-03",
+   "name": "measured in the body's own frame: the whole body turns 120 degrees in one frame with the leg unchanged in it, and this rule says nothing (other rules judge a body that turns that fast); the knee alone turning 120 degrees fails",
+   "state": "ok",
+   "detail": "whole body turned: ['PASS']; knee alone: ['FAIL']"
+  },
+  {
+   "id": "CHK-04",
+   "name": "contact-aware: with the foot and the hip still, a knee that swings 35 degrees round in one frame fails; the same 35 degrees while the body walks on does not",
+   "state": "ok",
+   "detail": "held still: left knee swings round while the end of the limb is held still and the body is not movin; walking on: ['PASS']"
+  },
+  {
+   "id": "CHK-05",
+   "name": "a knee closes 90 degrees in one frame (2160 degrees a second): fails. 55 degrees a frame for two frames (1320): left for a person. 30 degrees out and back on a quiet leg: fails as a snap. Back and forth every frame at 55 degrees (a fast cycle): not a snap, left for a person. 36 degrees a frame (864) with the foot planted and the body dropping: left for a person",
+   "state": "ok",
+   "detail": "left knee opens or closes faster than a body can in 1 frame(s), worst  | ['NEEDS REVIEW'] | left knee snaps one way and back within two frames in 1 frame(s), worst 720 | cycle ['NEEDS REVIEW'] | planted ['NEEDS REVIEW']"
+  },
+  {
+   "id": "CHK-06",
+   "name": "a frame in which the rig chose the bend side itself (the plan gave none) is a finding for a person, not a silent pass",
+   "state": "ok",
+   "detail": "he rig chose the bend side itself in 1 frame(s), worst 1 (1 no usable bend side given, 2"
   },
   {
    "id": "PATH-01",
@@ -138,13 +174,61 @@
    "id": "SHOT-01",
    "name": "the sample scene through the blocking gate: no shot fails; with straight-line paths and feet that ride the body (the two old faults put back) shots fail again",
    "state": "ok",
-   "detail": "fails now: none; negative control: {'D': ['BLK-02', 'BLK-05'], 'M': ['BLK-01', 'BLK-02'], 'U': ['BLK-02'], 'V': ['BLK-02', 'BLK-05']}"
+   "detail": "fails now: none; negative control: {'D': ['BLK-02', 'BLK-05'], 'M': ['BLK-01', 'BLK-02'], 'N': ['BLK-05'], 'U': ['BLK-02'], 'V': ['BLK-02', 'BLK-05']}"
   },
   {
    "id": "SHOT-02",
    "name": "reported, not judged: what the blocking gate leaves for a person to look at in grey at speed",
    "state": "ok",
    "detail": "L: BLK-02 x6, BLK-04 x4; V: BLK-05 x1"
+  },
+  {
+   "id": "CHK-07",
+   "name": "calibrated per motion: a knee turning 60 degrees for one frame and back fails on a figure the rig does not report as running, and is within the run cycle on one it does; a knee changing sides by 100 degrees in one frame fails in the run cycle too. A knee closing at 1320 degrees a second is left for a person outside the run cycle and passes inside it; 2160 fails inside it",
+   "state": "ok",
+   "detail": "60 degree pop: not running ['FAIL'], running ['PASS']; 100 degrees, running ['FAIL']; 1320 a second: not running ['NEEDS REVIEW'], running ['PASS']; 2160 running ['FAIL']"
+  },
+  {
+   "id": "SEQ-01",
+   "name": "the sample scene, every frame, every figure: no knee or elbow changes the side it bends to in one frame, none snaps, and the rig never had to choose a bend side itself; with one knee put on the other side of its leg from one frame on (the fault put back) the gate fails",
+   "state": "ok",
+   "detail": "sample: {'MOV-10': ['NEEDS REVIEW'], 'MOV-11': ['NEEDS REVIEW'], 'MOV-12': ['PASS']}; left for a person: [('E', 'MOV-10'), ('N', 'MOV-11'), ('V', 'MOV-10')]; negative control: ['FAIL', 'NEEDS REVIEW']"
+  },
+  {
+   "id": "SEQ-02",
+   "name": "shots N and O, getting up: every figure that rises does it with no foot sliding on the ground (a foot that changes place is lifted and put down), and the hero turns round while he is still low, before he stands",
+   "state": "ok",
+   "detail": "rising: hero, topknot, fourth; furthest a foot on the ground moves in one frame: 1.5 cm; the hero's pelvis is at most 0.38 of his height while he turns, 0.50 at the end of the shot"
+  },
+  {
+   "id": "FOOT-05",
+   "name": "a body low to the ground changes pose and its feet change place (a made-up figure going from its elbows to a crouch): marked step in the plan, each foot is lifted and put down; unmarked (the old way) the feet are dragged along the ground",
+   "state": "ok",
+   "detail": "marked step: 0.1 cm along the ground in all, lifted 4.5 cm; unmarked: 86.7 cm along the ground"
+  },
+  {
+   "id": "PRES-03",
+   "name": "someone the plan says forms out of the haze (a made-up shot): fading up over 36 frames passes this rule and is still left for a person by PRES-02; at full strength on the first frame, up in 6 frames, or starting half visible all fail (the plan says he forms, the data has him pop); with no forms in the plan and full strength at once it is left for a person, and the finding says the data shows nothing",
+   "state": "ok",
+   "detail": "36 frames: {'PRES-02': ['NEEDS REVIEW'], 'PRES-03': ['PASS']}; at once: ['FAIL']; 6 frames: ['FAIL'] (b appears at frame 10 at strength 0.00; largest change in one frame 0.241; full ); half visible: ['FAIL']; undeclared: ['NEEDS REVIEW']"
+  },
+  {
+   "id": "SEQ-03",
+   "name": "shot O, the man in the haze: he is first there inside shot O, already walking, as faint as nothing; he grows no faster than the gate allows and is at full strength only in the shot the chapter shows him in (006_006); he never jumps and his feet do not slide",
+   "state": "ok",
+   "detail": "first frame 418 (27.62 s) at strength 0.00, walking at 0.75 m/s; strength at the end of shot O 0.35; full at 30.57 s; largest growth in one frame 0.021; fastest 1.45 m/s; furthest a planted foot moves in a frame 0.3 cm"
+  },
+  {
+   "id": "BLK-PART",
+   "name": "someone who enters part-way through a shot (a made-up shot, a second figure there from frame 10): the blocking gate judges them for the frames they are in. Standing still they pass; jumping 1.2 m in one frame they fail. Before, only people there for the whole shot were looked at",
+   "state": "ok",
+   "detail": "standing: 4 checks on the newcomer, none failing; jumping: [('BLK-02', 'FAIL'), ('BLK-04', 'FAIL'), ('BLK-05', 'FAIL')]"
+  },
+  {
+   "id": "SEQ-04",
+   "name": "shot O: the man in the haze is now judged by the blocking gate from his first frame (speed, jumps, planted feet), and passes",
+   "state": "ok",
+   "detail": "[('BLK-02', 'PASS'), ('BLK-04', 'PASS'), ('BLK-05', 'PASS'), ('BLK-06', 'PASS')]"
   }
  ]
 }

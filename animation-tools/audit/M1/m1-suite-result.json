@@ -288,13 +288,13 @@
    "id": "RUN-04",
    "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
    "state": "ok",
-   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1155 findings identical: True"
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1179 findings identical: True"
   },
   {
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 9.5 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 10.7 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
@@ -438,7 +438,7 @@
    "id": "GATE-02",
    "name": "all of a gate's evidence is kept on record, the passing lines too",
    "state": "ok",
-   "detail": "the movement gate returned 30 lines; 30 are on record, 29 of them passes"
+   "detail": "the movement gate returned 34 lines; 34 are on record, 30 of them passes"
   },
   {
    "id": "TXP-01",
@@ -510,7 +510,7 @@
    "id": "RIG-N1",
    "name": "a thigh is 15% short in EVERY frame: its own average cannot see it, the contract can",
    "state": "ok",
-   "detail": "without a contract: limb-length check ['PASS'], MOV-09 ['NEEDS REVIEW']; with the contract: MOV-09 ['FAIL']; hero: Lthigh is not its declared length in 43 frame(s), worst 0.85 times its rest length at frame 26 (contract version 1"
+   "detail": "without a contract: limb-length check ['PASS'], MOV-09 ['NEEDS REVIEW']; with the contract: MOV-09 ['FAIL']; hero: Lthigh is not its declared length in 43 frame(s), worst 0.85 times its rest length at frame 18 (contract version 1"
   },
   {
    "id": "RIG-P2",

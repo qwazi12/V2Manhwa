@@ -3,10 +3,12 @@ Measures the camera and the bodies AS BAKED against the shot plan: the gate read
 A written reason (ok='...') in the plan does NOT pass a fault. It turns it into an EXCEPTION the plan asks for, which is a NEEDS REVIEW finding:
 a person decides it against the baked frames. The author of the plan cannot waive it.
 The line of action is the scene's own: the plan names its anchor (ANCHORS=dict(axis=(x,y,z))). With none named, screen direction is not
-judged against any default and that is itself a NEEDS REVIEW finding. Exit 1 on any fault."""
+judged against any default and that is itself a NEEDS REVIEW finding. Exit 1 on any fault.
+IN THE PICTURE means the viewer can see it: inside the frame AND at a strength of 0.25 or more (SEEN) in the rig report's seen
+(someone still forming out of haze, fainter than that, is not yet in the picture, whatever the frame's edges say)."""
 import sys,importlib,math,numpy as np; from pathlib import Path
 from cam import *
-FPS=24; W,H=1280,720; LIM=(2,4); RULES='cam-3'
+FPS=24; W,H=1280,720; LIM=(2,4); RULES='cam-4'; SEEN=.25
 class Live:
     """the scene itself, for authoring. Not what the gate is recorded from."""
     def __init__(s,sc): s.sc=sc; s.fps=FPS
@@ -14,6 +16,8 @@ class Live:
     def shot(s,q):
         root=lambda i,t:s.sc.F[i].root(t); a,b=q['t']; n=round((b-a)*FPS); T=[a+i/FPS for i in range(n)]
         return n,[path(q,t,root) for t in T],[s.sc.frame(t) for t in T],[root(q['on'],t)*A((1,0,1)) if q.get('on') else A((0,0,0)) for t in T]
+    def strength(s,q):
+        a,b=q['t']; f=getattr(s.sc,'seen',lambda i,t:1.); return [{i:float(f(i,a+k/FPS)) for i in s.sc.F} for k in range(round((b-a)*FPS))]
 class Baked:
     """the baked movement data: camera, bodies and path points exactly as every later stage will receive them"""
     def __init__(s,B,shots): s.B=B; s.fps=B['fps']; T0=shots[0]['t'][0]; c=lambda t:int(math.ceil((t-T0)*B['fps']-1e-6)); s.G={q['id']:(c(q['t'][0]),c(q['t'][1])) for q in shots}
@@ -22,6 +26,8 @@ class Baked:
         a,b=s.G[q['id']]; F=s.B['frames'][a:b]; on=q.get('on')
         if on and any(on not in f.get('diag',{}) for f in F): raise SystemExit(f"shot {q['id']}: the movement data has no path point for {on}, which the camera travels with. Bake again.")
         return len(F),[(A(f['eye']),A(f['look']),f['fov'],f['roll']) for f in F],[{w:{k:A(v) for k,v in j.items() if isinstance(v,list) and len(v)==3 and not isinstance(v[0],list)} for w,j in f['J'].items()} for f in F],[A(f['diag'][on]['root'])*A((1,0,1)) if on else A((0,0,0)) for f in F]
+    def strength(s,q):
+        a,b=s.G[q['id']]; return [{w:float(d.get('seen',1.)) for w,d in f.get('diag',{}).items()} for f in s.B['frames'][a:b]]
 SIZE={'extreme close-up':(.62,9),'close-up':(.27,.72),'medium':(.125,.32),'over-shoulder':(.08,.3),'full':(.05,.135),'wide':(.018,.07),'extreme wide':(0,.03)}      # head height as a part of picture height
 ORDER=['extreme close-up','close-up','medium','over-shoulder','full','wide','extreme wide']
 def run(S,sc,goal):
@@ -29,7 +35,7 @@ def run(S,sc,goal):
     X=[]; add=lambda s,rule,msg,sev='FAIL':X.append((s['id'],'EXCEPTION' if sev=='FAIL' and rule in s.get('ok',{}) else sev,rule,msg+(f" | reason: {s['ok'][rule]}" if rule in s.get('ok',{}) else '')))
     M=[]
     for k,s in enumerate(S):
-        a,b=s['t']; n,C,J,o=sc.shot(s); m=dict(s=s,n=n,C=C)
+        a,b=s['t']; n,C,J,o=sc.shot(s); SV=sc.strength(s) if hasattr(sc,'strength') else [{}]*n; m=dict(s=s,n=n,C=C)
         for f in('beat','feel','why','compose','light'):
             if not s.get(f): add(s,'plan',f'no {f} written')
         if k and abs(S[k-1]['t'][1]-a)>1e-6: add(s,'time','gap or overlap with the shot before')
@@ -53,9 +59,9 @@ def run(S,sc,goal):
         fo=s.get('focus'); m['size']=None
         if fo:
             r=[]; inside=0; seen=0
-            for c,j in zip(C,J):
+            for c,j,sv in zip(C,J,SV):
                 if fo not in j: continue
-                seen+=1; h=sc.h(fo); p,q=project(*c,j[fo][s.get('part','head')]); r.append(q*.135*h/H); inside+=(20<p[0]<W-20 and 10<p[1]<H-10 and q>0)
+                seen+=1; h=sc.h(fo); p,q=project(*c,j[fo][s.get('part','head')]); r.append(q*.135*h/H); inside+=(20<p[0]<W-20 and 10<p[1]<H-10 and q>0 and sv.get(fo,1.)>=SEEN)
             if seen<n*.95: add(s,'focus',f'{fo} is not in the scene for the whole shot')
             elif inside<seen*.92: add(s,'focus',f"{fo} {s.get('part','head')} is in the picture only {inside} of {seen} frames")
             m['size']=float(np.median(r)) if r else 0
@@ -66,7 +72,7 @@ def run(S,sc,goal):
                 j=J[-1].get(fo); 
                 if j: p,q=project(*C[-1],j['head']+A((0,.09*sc.h(fo),0))); (p[1]<4) and add(s,'headroom','top of the head is cut at the end of the shot')
             for x in s.get('extra',[]):
-                v=sum(1 for c,j in zip(C,J) if x in j and (lambda p:0<p[0]<W and 0<p[1]<H)(project(*c,j[x]['head'])[0]))
+                v=sum(1 for c,j,sv in zip(C,J,SV) if x in j and sv.get(x,1.)>=SEEN and (lambda p:0<p[0]<W and 0<p[1]<H)(project(*c,j[x]['head'])[0]))
                 if v<n*.4: add(s,'focus',f'{x} should be seen, is in only {v} of {n} frames')
         for w,j_ in s.get('contact',[]):
             v=sum(1 for c,j in zip(C,J) if w in j and (lambda p:0<p[0]<W and 0<p[1]<H)(project(*c,j[w][j_])[0]))

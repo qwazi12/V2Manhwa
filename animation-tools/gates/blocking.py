@@ -9,11 +9,18 @@ HERE=Path(__file__).parent; sys.path.insert(0,str(HERE)); sys.path.insert(0,str(
 BONES=[('hip','neck'),('neck','head'),('Lsh','Rsh'),('Lhip','Rhip')]+[(s+a,s+b) for s in'LR' for a,b in(('sh','elbow'),('elbow','hand'),('hip','knee'),('knee','ankle'))]
 AMAX=7.0   # m/s^2: about the most a shoe on stone can brake a runner (friction about 0.7)
 def segd(a,b,c,d,n=9): return min(float(np.linalg.norm((a+(b-a)*u)-(c+(d-c)*v))) for u in np.linspace(0,1,n) for v in np.linspace(0,1,n))
-RULES='blk-2'
+RULES='blk-3'
 def _hz(v): return np.array([v[0],v[-1]],float)
 def _ang(a,b):
     na,nb=np.linalg.norm(a),np.linalg.norm(b)
     return 0.0 if na<1e-6 or nb<1e-6 else float(np.degrees(np.arccos(np.clip(a@b/(na*nb),-1,1))))
+def _stretch(ix):
+    """unbroken runs of consecutive numbers"""
+    R=[]
+    for i in ix:
+        if R and i==R[-1][-1]+1: R[-1].append(i)
+        else: R.append([i])
+    return R
 def _runs(ix):
     R=[]
     for i in ix:
@@ -27,12 +34,15 @@ def check(frames,shot,fps=24,held=()):
     slip=[dict(who, foot='L'|'R'|'both', t=(t0,t1), max=metres, reason)]   a planted foot that is meant to skid
     carried=[who]                                                          already moving fast from a force in the shot before
     Over-limit motion with no authored event is a FAIL. With an event it must point the way the force points and stay inside its size;
-    then it is NEEDS REVIEW, one finding per body, to be looked at in grey at speed. Against the force, or bigger than it, is a FAIL."""
-    ns=[n for n,F in enumerate(frames) if shot['t'][0]<=F['t']<shot['t'][1]]; i=shot['id']; R=[]; who=[w for w in frames[ns[0]]['J'] if all(w in frames[n]['J'] for n in ns)]; SP={}
+    then it is NEEDS REVIEW, one finding per body, to be looked at in grey at speed. Against the force, or bigger than it, is a FAIL.
+    WHO IS JUDGED: everyone in the movement data in any frame of the shot, over every unbroken stretch of frames they are in.
+    Someone who enters or leaves part-way is judged like anyone else for the frames they are there (blk-3; before, only people
+    there for the whole shot were looked at, so an entrance was never checked)."""
+    ns=[n for n,F in enumerate(frames) if shot['t'][0]<=F['t']<shot['t'][1]]; i=shot['id']; R=[]; NS=ns; who=list(dict.fromkeys(w for n in NS for w in frames[n]['J'])); SP={w:[0.]*max(0,len(NS)-1) for w in who}
     T=[frames[n]['t'] for n in ns]; DV=AMAX/fps*4; FE=shot.get('forces',[]); SL=shot.get('slip',[])
     ev=lambda w,t:[e for e in FE if w in e['on'] and e['t'][0]-.5/fps<=t<=e['t'][1]+.5/fps]
-    for w in who:
-        P=[V(frames[n],w,'hip') for n in ns]; vel=[_hz(b-a)*fps for a,b in zip(P,P[1:])]; sp=[float(np.linalg.norm(v)) for v in vel]; SP[w]=sp
+    for w,ns in [(w,[NS[k] for k in range(r[0],r[-1]+1)]) for w in who for r in _stretch([k for k,n in enumerate(NS) if w in frames[n]['J']])]:
+        T=[frames[n]['t'] for n in ns]; P=[V(frames[n],w,'hip') for n in ns]; vel=[_hz(b-a)*fps for a,b in zip(P,P[1:])]; sp=[float(np.linalg.norm(v)) for v in vel]; k0=NS.index(ns[0]); SP[w][k0:k0+len(sp)]=sp
         if not sp: continue
         mine=[e for e in FE if w in e['on']]; pushed=bool(mine) or w in shot.get('carried',[])
         # BLK-01 braking distance
@@ -93,9 +103,12 @@ def check(frames,shot,fps=24,held=()):
                 R.append(rec('FRC-04',acc<=-5.0 or cited,i,[ns[run[0]],ns[run[-1]]],'a body with nothing touching the ground falls at about 9.8 m/s^2 (accepted: 5 or more), unless the source shows it hanging in the air and the plan cites the panel',f'{w}: off the ground for {len(run)} frames, vertical acceleration {acc:+.1f} m/s^2'+(f'; authored as hovering: {hov}' if cited else '; hover is claimed with no source panel' if hov else '')))
         off=[(n,float(np.linalg.norm((V(frames[n],w,'hip')-(V(frames[n],w,'Lankle')+V(frames[n],w,'Rankle'))/2)[[0,2]]))) for k,n in enumerate(ns[:-1]) if sp[k]<.5]; bad=[n for n,o in off if o>.42 and w not in held and V(frames[n],w,'hip')[1]>.6]
         R.append(rec('BLK-06',not bad,i,[bad[0],bad[-1]] if bad else [ns[0],ns[-1]],'standing still, the hips are within 0.42 m of the feet unless the body is held or falling','%s: %s'%(w,'off balance in %d frames'%len(bad) if bad else 'supported'),review=True))
+    ns=NS
     for x in range(len(who)):
         for y in range(x+1,len(who)):
-            a,b=who[x],who[y]; d=[(segd(V(frames[n],a,'hip'),V(frames[n],a,'neck'),V(frames[n],b,'hip'),V(frames[n],b,'neck')),n) for n in ns]; m,n=min(d)
+            a,b=who[x],who[y]; d=[(segd(V(frames[n],a,'hip'),V(frames[n],a,'neck'),V(frames[n],b,'hip'),V(frames[n],b,'neck')),n) for n in ns if a in frames[n]['J'] and b in frames[n]['J']]
+            if not d: continue
+            m,n=min(d)
             pair={a,b} in [{p,q} for (p,_),(q,_) in zip(shot.get('meet',[])[::2],shot.get('meet',[])[1::2])]; lim=.16 if pair else .2
             R.append(rec('BLK-03',m>=lim,i,[n,n],f'torsos stay {lim:.2f} m or more apart (two bodies cannot share space; a planned hold may press them together to 0.16)',f'{a} and {b}: {m:.2f} m apart at closest'))
     return R,SP,ns,who
@@ -103,7 +116,7 @@ COL={0:(60,60,60),1:(40,90,200),2:(200,120,40),3:(60,150,60),4:(150,60,150)}
 def views(frames,shot,SP,ns,who,out):
     from cam import project
     keep=[w for w in who if w in [shot.get('focus')]+list(shot.get('extra',[]))+[p for p,_ in shot.get('meet',[])]] or who; who=keep
-    P=np.array([V(frames[n],w,j) for n in ns for w in who for j in('hip','head','Lankle','Rankle','Lhand','Rhand')]); lo,hi=P.min(0)-.6,P.max(0)+.6; lo[1]=0; hi[1]=max(hi[1],2.1); c=(lo+hi)/2; W_,H_=480,360
+    P=np.array([V(frames[n],w,j) for n in ns for w in who if w in frames[n]['J'] for j in('hip','head','Lankle','Rankle','Lhand','Rhand')]); lo,hi=P.min(0)-.6,P.max(0)+.6; lo[1]=0; hi[1]=max(hi[1],2.1); c=(lo+hi)/2; W_,H_=480,360
     def fit(a,b,flipx=False):
         s=min((W_-30)/(hi[a]-lo[a]),(H_-50)/(hi[b]-lo[b]))
         return lambda p:(int(W_/2+(-1 if flipx else 1)*(p[a]-c[a])*s),int(H_/2+22-(p[b]-c[b])*s))
@@ -122,9 +135,11 @@ def views(frames,shot,SP,ns,who,out):
                     except Exception: pass
                 for g in np.arange(math.floor(lo[2]),hi[2]+1,.5): cv2.line(m,f(np.array([lo[0],0,g])),f(np.array([hi[0],0,g])),(222,222,222),1)
             for wi,w in enumerate(who):
-                col=COL[wi%5]
+                if w not in F['J']: continue
+                sv=float(F.get('diag',{}).get(w,{}).get('seen',1.)); col=tuple(int(245+(c_-245)*sv) for c_ in COL[wi%5])      # a figure that is forming out of haze is drawn as faint as the rig says it is
+                if sv<.02: continue
                 try:
-                    cv2.polylines(m,[np.int32([f(V(frames[x],w,'hip')*[1,0,1]) for x in ns[:k+1]])],False,tuple(int(v*.5+120) for v in col),1,16)
+                    cv2.polylines(m,[np.int32([f(V(frames[x],w,'hip')*[1,0,1]) for x in ns[:k+1] if w in frames[x]['J']])],False,tuple(int(v*.5+120) for v in col),1,16)
                     for a,b in BONES: cv2.line(m,f(V(F,w,a)),f(V(F,w,b)),col,3,16)
                     cv2.circle(m,f(V(F,w,'head')),7,col,-1,16); cv2.arrowedLine(m,f(V(F,w,'hip')*[1,0,1]),f(V(F,w,'hip')*[1,0,1]+np.array(F['J'][w]['face'])*[1,0,1]*.45),(0,0,220),2,16,tipLength=.3)
                 except Exception: pass

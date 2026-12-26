@@ -10,13 +10,19 @@ CUT-03 holds carry        a hold that exists on the last frame of a shot exists 
 PRES-02 seen to happen    someone who appears or vanishes inside a shot while in the camera's view needs a visible cause, authored as
                           enter=[dict(who='name', cause='what the viewer sees', panel='006_006')]. No cause: FAIL. With a cause: NEEDS REVIEW,
                           one finding for a person to check in grey. Out of the camera's view it needs no cause. A word alone legitimises nothing.
+PRES-03 shown to happen   the data shows the cause, not only the plan's words. The rig reports how much of each figure shows (diag: seen,
+                          0 to 1). Where the plan says an entrance forms (enter=[dict(..., forms=(t0,t1))]) the figure is no stronger
+                          than 0.1 on its first frame and never grows more than 0.06 in one frame, in this shot and after it: otherwise
+                          FAIL (the plan says he forms; the data has him pop). An exit that forms is judged the same way backwards.
+                          In view with a cause but no forms= and at full strength on the first frame: NEEDS REVIEW, and the finding says
+                          that nothing in the data shows the cause. Gradual and declared: PASS for this rule (PRES-02 still asks a person).
 CON-02 let go, not jump   a declared release is seen: the hand comes away at no more than 0.15 m per frame, and a release on a cut leaves
                           the hand within 0.6 m of what it held.
 CON-01 holds last         once a hand is on what it holds (declared by meet= or contact=, or carried in from the shot before) it stays
                           on until a declared release. A declared hold that never touches fails.
 python3 gates/continuity.py [bake.json]"""
 import sys,json,numpy as np
-RULES='cut-2'
+RULES='cut-3'; FORM0,FORMSTEP=.1,.06      # an entrance that forms: no stronger than a tenth on its first frame, and no more than 0.06 stronger per frame (17 frames, 0.7 s, or longer)
 TOUCH,KEEP=.10,.14
 V=lambda F,w,j:np.array(F['J'][w][j],float)
 def rec(rule,verdict,shot,fr,exp,obs): return dict(rule=rule,verdict=verdict,shot=shot,frames=fr,expected=exp,observed=obs)
@@ -32,6 +38,17 @@ def in_view(F,w,W=1280,H=720):
         q=V(F,w,j)-e; z=q@d
         if z>.05 and abs(k*(q@x)/z)<W/2 and abs(k*(q@y)/z)<H/2: return True
     return False
+def formed(frames,i,n,w,c,word):
+    """PRES-03: does the data show the entrance (or exit) forming, as the plan says"""
+    sv=lambda k:float(frames[k].get('diag',{}).get(w,{}).get('seen',1.)) if w in frames[k]['J'] else None
+    if word=='appears': run=[k for k in range(n,len(frames)) if sv(k) is not None]; first=sv(n)
+    else: run=[k for k in range(n-1,-1,-1) if sv(k) is not None]; first=sv(n-1)
+    step=max([abs(sv(b)-sv(a)) for a,b in zip(run,run[1:]) if abs(b-a)==1],default=0.); k=next((k for k in run if sv(k)>=.999),None); took=abs(k-run[0])+1 if k is not None else None
+    obs=f"{w} {word} at frame {n} at strength {first:.2f}; largest change in one frame {step:.3f}"+(f"; full strength after {took} frames" if took else '; never at full strength')
+    exp=f'an entrance or exit the plan says forms is no stronger than {FORM0} at its first frame and changes by no more than {FORMSTEP} a frame'
+    if c.get('forms'): return rec('PRES-03','PASS' if first<=FORM0 and step<=FORMSTEP else 'FAIL',i,[n,n],exp,obs+('' if first<=FORM0 and step<=FORMSTEP else ': the plan says it forms, the data has it pop'))
+    if first<=FORM0 and step<=FORMSTEP: return rec('PRES-03','NEEDS REVIEW',i,[n,n],exp,obs+': gradual in the data, but the plan does not declare forms=(t0,t1)')
+    return rec('PRES-03','NEEDS REVIEW',i,[n,n],exp,obs+': nothing in the data shows the authored cause; a person must see it in grey')
 def pairs(s,key): C=s.get(key,[]); return [(a,h,b,j) for (a,h),(b,j) in zip(C[::2],C[1::2])]
 def check(frames,shots,fps=24):
     R=[]; held=[]; prev=None; span={s['id']:[n for n,F in enumerate(frames) if s['t'][0]<=F['t']<s['t'][1]] for s in shots}
@@ -54,7 +71,7 @@ def check(frames,shots,fps=24):
                 for n,L,word in [(n,s.get('enter',[]),'appears') for n in comes]+[(n,s.get('exit',[]),'vanishes') for n in goes]:
                     seen=in_view(frames[n if word=='appears' else n-1],w); c=cause(L,w)
                     if not seen: R.append(rec('PRES-02','PASS',i,[n,n],'a change the camera cannot see needs no cause',f"{w} {word} at frame {n}, outside the camera's view"))
-                    elif c: R.append(rec('PRES-02','NEEDS REVIEW',i,[n,n],'someone who appears or vanishes in view has a cause the viewer can see',f"{w} {word} in view at frame {n}; authored cause: {c['cause']} (source {c['panel']}). Check in grey that it reads."))
+                    elif c: R.append(formed(frames,i,n,w,c,word)); R.append(rec('PRES-02','NEEDS REVIEW',i,[n,n],'someone who appears or vanishes in view has a cause the viewer can see',f"{w} {word} in view at frame {n}; authored cause: {c['cause']} (source {c['panel']}). Check in grey that it reads."))
                     else: R.append(rec('PRES-02','FAIL',i,[n,n],'someone who appears or vanishes in view has a cause the viewer can see, authored with its source panel',f"{w} {word} in view at frame {n} with no authored cause: that is a teleport"))
             if bad: R.append(rec('PRES-01','FAIL',i,[(comes+goes)[0],(comes+goes)[-1]],f'{w} is there for the whole shot, or the plan declares the entrance or exit',f"{w} {'appears at frame %d'%comes[0] if comes else ''}{' and ' if comes and goes else ''}{'vanishes at frame %d'%goes[0] if goes else ''} with no enter/exit in the plan"))
         # ---- the cut into this shot
