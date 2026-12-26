@@ -3,7 +3,7 @@
 The film is finished at 24 frames a second. The number of new drawings a second changes with the kind of movement, and every
 frame is built from separate layers put on top of each other in a fixed order. Two checkers hold a shot to that:
 
-- `exposure.py` (rules `exp-1`) checks an exposure sheet: which drawing is on screen on which frame of every layer.
+- `exposure.py` (rules `exp-2`) checks an exposure sheet: which drawing is on screen on which frame of every layer.
 - `layers.py` (rules `lay-1`) checks a layer stack, composites it, writes the frames, and checks an export afterwards.
 
 Both return findings: `{rule, verdict, shot, frames, expected, observed}`. `verdict` is `PASS`, `FAIL` or `NEEDS REVIEW`.
@@ -17,12 +17,12 @@ Only the standard library, numpy and OpenCV are used. No picture is stored in th
 
 From `animation-tools/`:
 
-    python3 finish/exposure.py SHEET.json [PLAN.py]     # check a sheet; PLAN.py is a shot plan with SHOTS
+    python3 finish/exposure.py SHEET.json [PLAN.py] [--records RECORDS.json]   # check a sheet; PLAN.py is a shot plan with SHOTS; RECORDS.json is {parent id: sha256} of the design sets and movement data on record
     python3 finish/exposure.py cadence SHEET.json       # drawings a second and longest hold, layer by layer
     python3 finish/layers.py check STACK.json           # check a layer stack
     python3 finish/layers.py export STACK.json OUT_DIR  # write frame_00000.png ... and export.json
     python3 finish/layers.py verify OUT_DIR/export.json # is the export still what its inputs produce
-    python3 regress/m4_finish.py [OUT.json]             # the tests (84), no settings and no network needed
+    python3 regress/m4_finish.py [OUT.json]             # the tests (85), no settings and no network needed
 
 Each command prints every finding that is not a pass, then one verdict line.
 
@@ -95,7 +95,7 @@ EXP-02 coverage | On every layer every frame from 0 to the last shows exactly on
 EXP-03 cadence | Every frame of a layer is in exactly one motion span. Inside a span no drawing is held longer than its class allows. A hold is measured whole: a drawing that stays on across the line between two motion spans is one hold and must fit the limit of both. Frames inside a `hold` or `still` span are not counted | a hold that is too long is FAIL. A frame with no motion class, or with two, is FAIL. A `hold` with a reason is NEEDS REVIEW; a `hold` with no reason is FAIL
 EXP-04 genuine drawings | Two exposures next to each other on a layer that name different drawings must be different pictures. Compared by file (sha256) and by the decoded picture as it can be seen (colour under fully transparent pixels does not count) | the same file, or the same picture, under two ids is FAIL. A pair that differs in fewer than 4 pixels, or by no more than 2 of 255 anywhere, is NEEDS REVIEW. A pair that could not be compared is NEEDS REVIEW
 EXP-05 files | Every drawing file is named by a path inside the folder of the sheet, exists, is an 8 bit PNG that decodes, has the declared size and the declared sha256 | anything else is FAIL. A drawing in the table that is never exposed is NEEDS REVIEW
-EXP-06 origin | Every drawing on a character layer names its parents: `design` (the design set) and `movement` (the movement data), each with an `id` and a `sha256`. When `records` is given, each parent must be in it with the same sha256 | no `parents` at all is NEEDS REVIEW. `parents` that is empty, misses one of the two, has a malformed sha256, or disagrees with the records is FAIL
+EXP-06 origin | Every drawing on a character layer names its parents: `design` (the design set) and `movement` (the movement data), each with an `id` and a `sha256`. Each parent must be in `records` with the same sha256 | no `parents` at all is NEEDS REVIEW. No `records` given is NEEDS REVIEW: the names were compared with nothing (exp-1 passed this; exp-2 does not). `parents` that is empty, misses one of the two, has a malformed sha256, names a parent that is not in the records, or disagrees with the records is FAIL
 
 EXP-04 is the rule against faking a cadence by renaming copies: a walk on fours whose drawings are each saved twice under
 two ids looks like a walk on twos to EXP-03, and fails EXP-04.
@@ -211,8 +211,10 @@ Name | Value | Meaning
 
 ## What this does not do
 
-- EXP-06 checks that parents are named and well formed, and compares them with `records` when given. It does not open the
-  parent files: whether the named design set and movement data are on record is for the runner to supply.
+- EXP-06 checks that parents are named and well formed, and compares them with `records`; without records it does not pass.
+  It does not open the parent files, and it does not yet check that the design set is the right one for that actor, that
+  the movement data covers this shot and these frames, or which pose version a drawing was made from. The runner does not
+  supply the records yet: until it does, a sheet checked by hand needs `--records`.
 - The cadence classes are taken from the sheet as written. Whether a span really is a walk and not a run is not measured.
 - `verify` trusts the manifest it is given. Binding a manifest to the studio record is the runner's job.
 - A shot's frame count here is round((end - start) x 24), as asked. The timeline gate gives some shots one frame more or

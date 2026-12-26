@@ -14,7 +14,7 @@ import sys,json,hashlib,posixpath,importlib.util
 from pathlib import Path
 import numpy as np,cv2
 
-RULES='exp-1'
+RULES='exp-2'
 FORMAT='exposure-1'
 FPS=24
 MAX_FRAMES=14400                # ten minutes: longer than any one shot, small enough to judge frame by frame
@@ -296,14 +296,16 @@ def _origin(sheet,sid,records):
                     elif records is not None and records[q['id']]!=q['sha256']: bad.append(f'the {k} parent {q["id"]} is on record with a different sha256 ({str(records[q["id"]])[:12]}, the drawing says {q["sha256"][:12]})')
             if bad: F.append(rec('EXP-06','FAIL',sid,fr[i],E,f'layer {l["name"]}, drawing {i}: '+'; '.join(bad)))
         if absent: F.append(rec('EXP-06','NEEDS REVIEW',sid,[min(fr[i][0] for i in absent),max(fr[i][1] for i in absent)],E+'. A drawing with no stated origin cannot pass',f'layer {l["name"]}: {len(absent)} of {len(fr)} drawing(s) name no parents: {some(absent)}'))
+    if not F and count and records is None: F.append(rec('EXP-06','NEEDS REVIEW',sid,[0,N-1],E+'. Named parents that were compared with no record are not verified',f'{count} character drawing(s) name a design set and movement data, but no record of those was given to compare them with: nothing was verified'))      # 26 Dec (Dot): this was a PASS on names nobody had checked
     if not F: F.append(rec('EXP-06','PASS',sid,[0,N-1],E,(f'{count} character drawing(s), each names a design set and movement data with a sha256' if count else 'the sheet has no character layer, so there is nothing to name')+('; each was found among the records given, with the same sha256' if records is not None and count else '; the names are well formed, the parent files themselves were not given to compare' if count else '')))
     return F
 
 def check(sheet_path,shot=None,records=None):
     """Judge one exposure sheet -> findings. shot: the plan's shot dict (id, t=(start,end) in seconds; a stated frame range f=(first,end)
     is used in place of the times when the plan carries one). Without it the length of the shot is compared with nothing and EXP-02 is
-    NEEDS REVIEW. records: optional {parent id: sha256} of the design sets and movement data on record; when given, a parent a drawing
-    names must be among them with the same sha256."""
+    NEEDS REVIEW. records: {parent id: sha256} of the design sets and movement data on record; a parent a drawing names must be among
+    them with the same sha256 (not among them, or a different sha256: FAIL). With no records given the named parents are unverified and
+    EXP-06 is NEEDS REVIEW, never PASS."""
     base=Path(sheet_path).parent; sid=shot.get('id','?') if isinstance(shot,dict) else '?'
     try: sheet=read_json(sheet_path)
     except Malformed as x: return [rec('EXP-01','FAIL',sid,[0,0],'an exposure sheet that can be read',f'the sheet cannot be read: {x}')]
@@ -327,7 +329,12 @@ def plan_shot(plan_path,shot_id):
     p=Path(plan_path).resolve(); sp=importlib.util.spec_from_file_location('plan_'+hashlib.sha1(str(p).encode()).hexdigest()[:8],p); m=importlib.util.module_from_spec(sp); sys.path.insert(0,str(p.parent)); sp.loader.exec_module(m)
     return next((s for s in m.SHOTS if s.get('id')==shot_id),{'id':None})
 if __name__=='__main__':
-    A=sys.argv[1:]; use='usage: python3 finish/exposure.py SHEET.json [PLAN.py]   |   python3 finish/exposure.py cadence SHEET.json'
+    A=sys.argv[1:]; use='usage: python3 finish/exposure.py SHEET.json [PLAN.py] [--records RECORDS.json]   |   python3 finish/exposure.py cadence SHEET.json'; REC=None
+    if '--records' in A:      # {parent id: sha256} of the design sets and movement data on record
+        i=A.index('--records')
+        try: REC=read_json(A[i+1]); assert isinstance(REC,dict) and all(isinstance(k,str) and isinstance(v,str) for k,v in REC.items())
+        except Exception: print(use); print('--records needs a JSON file of {parent id: sha256}'); sys.exit(2)
+        A=A[:i]+A[i+2:]
     if len(A)==2 and A[0]=='cadence':
         try: C=cadence(A[1])
         except Malformed as x: print(f'cannot report the cadence: {x}'); sys.exit(1)
@@ -340,4 +347,4 @@ if __name__=='__main__':
         try: sid=read_json(A[0]).get('shot')
         except (Malformed,AttributeError): sid=None
         shot=plan_shot(A[1],sid)
-    sys.exit(show(check(A[0],shot)))
+    sys.exit(show(check(A[0],shot,REC)))

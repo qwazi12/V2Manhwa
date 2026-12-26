@@ -58,7 +58,7 @@ These three checkers run on their own from the command line and from their tests
 What | Where | Rules | Read
 ---|---|---|---
 Design set: the pictures of one character or prop (views, expressions, props), each with its file hash and the source panel region it comes from, or marked inferred | `design/provenance.py` | dsn-1 (DSN-01 to DSN-07) | `design/README.md`
-Exposure sheet: which drawing is on which frame of which layer, per shot | `finish/exposure.py` | exp-1 (EXP-01 to EXP-06) | `finish/README.md`
+Exposure sheet: which drawing is on which frame of which layer, per shot | `finish/exposure.py` | exp-2 (EXP-01 to EXP-06) | `finish/README.md`
 Layer stack, compositing and frame export | `finish/layers.py` | lay-1 (LAY-01 to LAY-05, EXPORT-01) | `finish/README.md`
 
 - **Measurements are bound to pictures.** A model sheet names the turnaround views its numbers come from (`"parents": [{"asset", "sha256"}]`); DSN-06 fails a sheet with no parents, with a parent that is not the file on disk, or with a bone length that does not follow from the landmarks on those views. An approval names every file hash and the set's own data; any change voids it (DSN-07). A made-up set (`"fixture": true`) never passes as the design.

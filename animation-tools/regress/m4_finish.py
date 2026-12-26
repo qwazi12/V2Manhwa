@@ -1,4 +1,4 @@
-"""M4 FINISH SUITE (track D): exposure sheets (finish/exposure.py, rules exp-1) and layer stacks with frame export (finish/layers.py, rules lay-1).
+"""M4 FINISH SUITE (track D): exposure sheets (finish/exposure.py, rules exp-2) and layer stacks with frame export (finish/layers.py, rules lay-1).
 python3 regress/m4_finish.py [OUT.json]      exit 1 if any test fails. Needs only this repository: no environment settings, no network.
 
 Every rule has a made-up shot that passes it and a negative control: the same shot with exactly one fault planted, which must FAIL that
@@ -62,7 +62,7 @@ class Shot:
     def layer(s,n): return next(l for l in s.sheet['layers'] if l['name']==n)
     def slayer(s,n): return next(l for l in s.stack['layers'] if l['name']==n)
     def drawing(s,i): return next(d for d in s.sheet['drawings'] if d['id']==i)
-    def exp(s,plan=True,**k): return EX.check(s.sheet_path,s.plan if plan else None,**k)
+    def exp(s,plan=True,**k): k.setdefault('records',RECORDS); return EX.check(s.sheet_path,s.plan if plan else None,**k)      # the records are given unless a test is about their absence
     def lay(s): return LY.check(s.stack_path)
 def v(F,rule):
     V=[f['verdict'] for f in F if f['rule']==rule]; return 'FAIL' if 'FAIL' in V else 'NEEDS REVIEW' if 'NEEDS REVIEW' in V else 'PASS' if V else 'NOT JUDGED'
@@ -77,7 +77,7 @@ def pair(i,name,rule,good,bad,side='exp'):
     report(i,name,v(G,rule)=='PASS' and v(B,rule)=='FAIL',f'{rule} {v(G,rule)} | {said(G,rule)[:90]}  ||  {rule} {v(B,rule)} | {said(B,rule)}')
 def edit(p,f): a=cv2.imread(str(p),cv2.IMREAD_UNCHANGED); f(a); put(p,a)
 
-# ================= exposure sheets (exp-1)
+# ================= exposure sheets (exp-2)
 g=Shot('EXP-P1'); F=g.exp(); rules=['EXP-01','EXP-02','EXP-03','EXP-04','EXP-05','EXP-06']
 report('EXP-P1','a good made-up shot (a walk on twos, clouds and sparks on ones, parents named, as long as the plan says) passes every rule',EX.verdict(F)=='PASS' and [f['rule'] for f in F]==rules,f"{EX.verdict(F)}; "+', '.join(f"{f['rule']} {f['verdict']}" for f in F))
 # EXP-01 well formed
@@ -170,13 +170,16 @@ def f(b): del b.drawing('h03')['parents']['movement']; b.save()
 neg('EXP-06-N3','a drawing that names its design set but not its movement data','EXP-06',f,must='no movement id')
 b=Shot('EXP-06-N4'); A=b.exp(records=RECORDS); B=b.exp(records=dict(RECORDS,**{'movement-test':'0'*64}))
 report('EXP-06-N4','when the records are given, the parents are looked up in them: the same hashes pass, movement data on record with a different sha256 fails',v(A,'EXP-06')=='PASS' and v(B,'EXP-06')=='FAIL',f"EXP-06 {v(A,'EXP-06')} | {said(A,'EXP-06')[:120]}  ||  EXP-06 {v(B,'EXP-06')} | {said(B,'EXP-06')}")
+b=Shot('EXP-06-N5'); A=b.exp(records=None); B=b.exp(records={k:x for k,x in RECORDS.items() if k!='movement-test'}); C=b.exp(records={})
+report('EXP-06-N5','no records given: the parents a drawing names were compared with nothing, so the rule is left for a person and the sheet does not pass (26 Dec: it passed). A parent that is not among the records given, or records that are empty, fail',v(A,'EXP-06')=='NEEDS REVIEW' and EX.verdict(A)=='NEEDS REVIEW' and v(B,'EXP-06')=='FAIL' and v(C,'EXP-06')=='FAIL',f"no records: EXP-06 {v(A,'EXP-06')}, sheet {EX.verdict(A)} | {said(A,'EXP-06')[:110]}  ||  one parent missing: {v(B,'EXP-06')} | {said(B,'EXP-06')[:90]}  ||  empty records: {v(C,'EXP-06')}")
 # the cadence report and the command line
 a=EX.cadence(Shot('EXP-CAD-twos',motion='walk',on=2).sheet)['hero'][0]; c=EX.cadence(Shot('EXP-CAD-threes',motion='run',on=3).sheet)['hero'][0]
 report('EXP-CAD','the cadence report gives the measured numbers: a walk on twos is 12 drawings a second with a longest hold of 2 frames, a run on threes is 8 a second with a longest hold of 3',(a['drawings'],a['per_second'],a['longest_hold'])==(12,12.0,2) and (c['drawings'],c['per_second'],c['longest_hold'])==(8,8.0,3),f"walk: {a['drawings']} drawings, {a['per_second']} a second, hold {a['longest_hold']}; run: {c['drawings']} drawings, {c['per_second']} a second, hold {c['longest_hold']}")
 def cli(*a): p=subprocess.run([sys.executable,'-B',*map(str,a)],cwd=R,capture_output=True,text=True); return p.returncode,(p.stdout+p.stderr).strip().splitlines()
 b=Shot('EXP-CLI'); (T/'plan_cli.py').write_text("SHOTS=[dict(id='EXP-CLI',t=(2.0,3.0)),dict(id='EXP-CLI-bad',t=(3.0,4.0))]\n"); k=Shot('EXP-CLI-bad',motion='run',on=3)
-c0,o0=cli('finish/exposure.py',b.sheet_path,T/'plan_cli.py'); c1,o1=cli('finish/exposure.py',k.sheet_path,T/'plan_cli.py'); c3,o3=cli('finish/exposure.py',b.sheet_path); c2,o2=cli('finish/exposure.py')
-report('EXP-CLI','the command prints what is not a pass and a verdict line, and its exit code is 0 only for PASS: 1 for FAIL, 3 when a person must look, 2 for wrong use',(c0,c1,c3,c2)==(0,1,3,2) and o0[-1].startswith('verdict: PASS') and o1[-1].startswith('verdict: FAIL') and any(l.startswith('EXP-03 FAIL') for l in o1) and o3[-1].startswith('verdict: NEEDS REVIEW'),f"good shot with its plan: exit {c0}, {o0[-1][:40]}; run on threes: exit {c1}, {o1[-1][:40]}; no plan: exit {c3}, {o3[-1][:40]}; no arguments: exit {c2}")
+(T/'records_cli.json').write_text(json.dumps(RECORDS)); RC=('--records',T/'records_cli.json')
+c0,o0=cli('finish/exposure.py',b.sheet_path,T/'plan_cli.py',*RC); c1,o1=cli('finish/exposure.py',k.sheet_path,T/'plan_cli.py',*RC); c3,o3=cli('finish/exposure.py',b.sheet_path,*RC); c2,o2=cli('finish/exposure.py'); c4,o4=cli('finish/exposure.py',b.sheet_path,T/'plan_cli.py')
+report('EXP-CLI','the command prints what is not a pass and a verdict line, and its exit code is 0 only for PASS: 1 for FAIL, 3 when a person must look, 2 for wrong use',(c0,c1,c3,c2,c4)==(0,1,3,2,3) and any(l.startswith('EXP-06 NEEDS REVIEW') for l in o4) and o0[-1].startswith('verdict: PASS') and o1[-1].startswith('verdict: FAIL') and any(l.startswith('EXP-03 FAIL') for l in o1) and o3[-1].startswith('verdict: NEEDS REVIEW'),f"good shot with its plan: exit {c0}, {o0[-1][:40]}; run on threes: exit {c1}, {o1[-1][:40]}; no plan: exit {c3}, {o3[-1][:40]}; no arguments: exit {c2}")
 
 # ================= layer stacks (lay-1)
 g=Shot('LAY-P1'); F=g.lay(); rules=['LAY-01','LAY-02','LAY-03','LAY-04','LAY-05']

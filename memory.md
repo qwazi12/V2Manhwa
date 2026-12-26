@@ -13,6 +13,13 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 07:53 ET — Exposure check: named parents with no record no longer pass (EXP-06, exp-2)
+- Dot's finding: EXP-06 returned PASS when no records were given, although the design set and movement data a drawing named had been compared with nothing.
+- finish/exposure.py, rules exp-2: no records given is NEEDS REVIEW; a parent not among the records, or on record with a different sha256, is FAIL. The command takes `--records RECORDS.json`.
+- Test EXP-06-N5 (no records, one parent missing, empty records); EXP-CLI now also covers a run with no records (exit 3).
+- Verified: M4 suite 85 of 85 on the working machine.
+- Not done: the runner does not supply the records yet; actor and design id match, shot and frame coverage and pose version are not checked.
+
 ### 2026-12-26 07:46 ET — New rule BLK-08 (no limb through another person); the carry restaged to the panel; preview and evidence
 - Found by measuring, not by any gate: in shots V and W the injured man's arm lay through the hero's chest (0.02 to 0.03 m from the middle of his trunk, 60 frames) and the hero's right arm through his (66 frames). Every gate passed, because only the two trunks were compared. The same fault was in shots E to L (the hero's arm through the woman he holds).
 - gates/blocking.py: rule BLK-08, rules version blk-5. Limits and what is not counted are in CONFIG.md.
