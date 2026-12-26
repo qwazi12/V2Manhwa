@@ -2,3 +2,8 @@ manifest.json
 *.before-m0.py
 manifest.json.*
 animation-tools/out/
+*.key
+*.pem
+.env*
+id_ed25519*
+id_rsa*

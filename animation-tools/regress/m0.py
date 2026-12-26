@@ -151,13 +151,14 @@ report('REG-17d','a carried panel that names no real shot, kind, line or reason'
 report('REG-17e','a carried panel moved out of story order',('COV-06','001_002') in fails(k2),f'{sorted(fails(k2))}')
 report('REG-17f','a shot too short for the words it carries is flagged for a person, not passed',worst(k3,'COV-07')=='NEEDS REVIEW',worst(k3,'COV-07'))
 # ================= 5. the manifest under the real release policy
+import signer as SG, keys; TRUST,PEOPLE=keys.make(T/'people',dict(owner='owner')); SG.TRUST=TRUST; OWNER=PEOPLE['owner']      # a throwaway key in a throwaway registry; the pinned registry enrols nobody
 EV=lambda rule,obs='fixture: checked and found in order':[dict(rule=rule,verdict='PASS',observed=obs)]
 RV=lambda m,i,g:POLICY['gates'][m.d['artifacts'][i]['kind']][g]
 def passes(m,i):
-    for g,rv in POLICY['gates'][m.d['artifacts'][i]['kind']].items(): m.record(i,g,'PASS',EV(g.upper()),rule_version=rv)
+    for g,rv in POLICY['gates'][m.d['artifacts'][i]['kind']].items(): m.record(i,g,'PASS',EV(g.upper()),rule_version=rv,by=OWNER if g in POLICY.get('human',{}) else None)
 def find(v,shot='A',fr=(3,9),obs='test: is this a hold or a freeze?'): return dict(rule='TEST',verdict=v,shot=shot,frames=list(fr),observed=obs)
 def studio(sheet='PASS',auth=True):
-    d=Path(tempfile.mkdtemp(dir=T)); (d/'bake.json').write_text('bake v1'); (d/'s1.png').write_text('sheet one'); (d/'s2.png').write_text('sheet two'); m=Manifest(d/'manifest.json'); m.source('test fixture',auth,by='test')
+    d=Path(tempfile.mkdtemp(dir=T)); (d/'bake.json').write_text('bake v1'); (d/'s1.png').write_text('sheet one'); (d/'s2.png').write_text('sheet two'); m=Manifest(d/'manifest.json'); m.source('test fixture',auth,by=OWNER if auth else 'test')
     m.register('bake','bake','bake.json'); passes(m,'bake')
     for k in('s1','s2'):
         m.register(k,'sheet',k+'.png',parents=['bake'],shot='A',frames=[0,12])
@@ -187,22 +188,22 @@ d,m=studio(); P2=copy.deepcopy(POLICY); P2['gates']['sheet']['sheet']='sheet-99'
 d,m=studio(); m.d['verdicts']=[v for v in m.d['verdicts'] if not (v['artifact']=='film' and v['gate']=='playback')]; m.save(); expect('REG-21','a required check was never run (the owner has not watched the film)',codes(m),{('NO VERDICT','film')})
 # ---- findings and decisions
 def review(m,F,i='film',g='sequence'): m.record(i,g,'NEEDS REVIEW',F,rule_version=RV(m,i,g)); return [e['finding'] for e in m.findings(i,g,rule_version=RV(m,i,g))]
-d,m=studio(); ids=review(m,[find('NEEDS REVIEW')]); g=codes(m); m.resolve('film','sequence',ids[0],by='owner (test)',reason='test: reviewed at speed, the hold is intended',evidence='test: watched the grey preview twice'); g2=codes(m); rebuild(d,m,'film re-encoded'); g3=codes(m)
+d,m=studio(); ids=review(m,[find('NEEDS REVIEW')]); g=codes(m); m.resolve('film','sequence',ids[0],by=OWNER,reason='test: reviewed at speed, the hold is intended',evidence='test: watched the grey preview twice'); g2=codes(m); rebuild(d,m,'film re-encoded'); g3=codes(m)
 report('REG-22','unclear evidence blocks until a person resolves that finding, and only for that exact version',('NEEDS REVIEW','film') in g and not g2 and ('STALE VERDICT','film') in g3,f'open: {sorted(g)}; resolved: {sorted(g2) or "nothing"}; after the file changed: {sorted(g3)}')
-d,m=studio(); F5=[find('NEEDS REVIEW',shot=s_,obs=f'test flag in shot {s_}') for s_ in 'DLMUV']; ids=review(m,F5); m.resolve('film','sequence',ids[0],by='owner (test)',reason='test',evidence='test'); left=m.findings('film','sequence')
+d,m=studio(); F5=[find('NEEDS REVIEW',shot=s_,obs=f'test flag in shot {s_}') for s_ in 'DLMUV']; ids=review(m,F5); m.resolve('film','sequence',ids[0],by=OWNER,reason='test',evidence='test'); left=m.findings('film','sequence')
 report('REG-29','five review flags, one decision: the other four still block',len(ids)==5 and len(left)==4 and ('NEEDS REVIEW','film') in codes(m),f'{len(ids)} findings, 1 resolved, {len(left)} still open; release blocked: {("NEEDS REVIEW","film") in codes(m)}')
-for x in ids[1:]: m.resolve('film','sequence',x,by='owner (test)',reason='test',evidence='test')
+for x in ids[1:]: m.resolve('film','sequence',x,by=OWNER,reason='test',evidence='test')
 c_all=codes(m); review(m,F5+[find('NEEDS REVIEW',shot='N',obs='test: a new flag on the same file')]); left=m.findings('film','sequence')
 report('REG-28','the same file checked again shows a new flag: earlier decisions do not cover it',not c_all and len(left)==1 and left[0]['shot']=='N' and ('NEEDS REVIEW','film') in codes(m),f'all five resolved: release {"clear" if not c_all else "blocked"}; after the re-check: {len(left)} open ({left[0]["shot"] if left else "-"})')
 d,m=studio(sheet='FAIL'); fid=m.findings('s2','sheet')[0]['finding']
-report('REG-22b','a FAIL cannot be resolved by a decision',refuses(lambda:m.resolve('s2','sheet',fid,by='owner (test)',reason='test',evidence='test')),'refused')
+report('REG-22b','a FAIL cannot be resolved by a decision',refuses(lambda:m.resolve('s2','sheet',fid,by=OWNER,reason='test',evidence='test')),'refused')
 d,m=studio(); ids=review(m,[find('NEEDS REVIEW')])
-report('REG-34','a decision must name who, why and the evidence looked at, and a finding that exists',all(refuses(lambda k=k:m.resolve('film','sequence',**dict(dict(finding=ids[0],by='owner',reason='r',evidence='e'),**k))) for k in(dict(by=''),dict(reason=' '),dict(evidence=''),dict(finding='TEST/Z/0-1/00000000'))),'four incomplete decisions refused')
+report('REG-34','a decision must name who, why and the evidence looked at, and a finding that exists',all(refuses(lambda k=k:m.resolve('film','sequence',**dict(dict(finding=ids[0],by=OWNER,reason='r',evidence='e'),**k))) for k in(dict(by=''),dict(reason=' '),dict(evidence=''),dict(finding='TEST/Z/0-1/00000000'))),'four incomplete decisions refused')
 # ---- a verdict under other rules neither clears nor hides the findings the policy requires (reproduced by the independent review on 45dbf21)
 d,m=studio(); rv=RV(m,'film','sequence'); ids=review(m,[find('NEEDS REVIEW')]); m.record('film','sequence','PASS',EV('SEQ','judged under different rules'),rule_version='some-other-rules'); g=codes(m)
 report('REG-38','an unresolved review under the required rules, then a PASS recorded under different rules: still blocked',('NEEDS REVIEW','film') in g and len(m.findings('film','sequence',rule_version=rv))==1,f'release blocked by: {sorted(g) or "nothing"}')
-m.resolve('film','sequence',ids[0],by='owner (test)',reason='test',evidence='test',rule_version=rv); report('POS-11','control: the same finding resolved under the required rules clears it, with the other verdict still on file',not codes(m),f'release blocked by: {sorted(codes(m)) or "nothing"}')
-d,m=studio(); rv=RV(m,'film','sequence'); F=[find('NEEDS REVIEW')]; ids=review(m,F); m.record('film','sequence','NEEDS REVIEW',F,rule_version='some-other-rules'); m.resolve('film','sequence',ids[0],by='owner (test)',reason='test',evidence='test',rule_version='some-other-rules'); g=codes(m)
+m.resolve('film','sequence',ids[0],by=OWNER,reason='test',evidence='test',rule_version=rv); report('POS-11','control: the same finding resolved under the required rules clears it, with the other verdict still on file',not codes(m),f'release blocked by: {sorted(codes(m)) or "nothing"}')
+d,m=studio(); rv=RV(m,'film','sequence'); F=[find('NEEDS REVIEW')]; ids=review(m,F); m.record('film','sequence','NEEDS REVIEW',F,rule_version='some-other-rules'); m.resolve('film','sequence',ids[0],by=OWNER,reason='test',evidence='test',rule_version='some-other-rules'); g=codes(m)
 report('REG-38b','the same finding decided under different rules does not settle it under the required rules',('NEEDS REVIEW','film') in g,f'release blocked by: {sorted(g) or "nothing"}')
 d,m=studio(); m.d['verdicts']=[v for v in m.d['verdicts'] if not (v['artifact']=='film' and v['gate']=='sequence')]; m.save(); m.record('film','sequence','PASS',EV('SEQ'),rule_version='some-other-rules'); g=codes(m)
 report('REG-38c','a PASS only under rules the policy does not require is not an approval',('STALE VERDICT','film') in g,f'release blocked by: {sorted(g) or "nothing"}')

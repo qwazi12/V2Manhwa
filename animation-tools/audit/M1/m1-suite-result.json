@@ -1,6 +1,6 @@
 {
- "total": 45,
- "passed": 45,
+ "total": 59,
+ "passed": 59,
  "tests": [
   {
    "id": "MOV-N1",
@@ -183,6 +183,90 @@
    "detail": "refused: True; released: False"
   },
   {
+   "id": "SIG-01",
+   "name": "control: the owner signs release permission and playback, a reviewer signs the look and resolves the finding: release is clear",
+   "state": "ok",
+   "detail": "before the reviewer's decision: [('NEEDS REVIEW', 'look')]; after: clear"
+  },
+  {
+   "id": "SIG-02",
+   "name": "unsigned: a tool records the owner's playback as PASS, and a caller types the name \"owner\": neither counts",
+   "state": "ok",
+   "detail": "tool-recorded playback: [('UNSIGNED', 'playback')]; typed name refused when recording and when granting release: True"
+  },
+  {
+   "id": "SIG-03",
+   "name": "wrong role: a reviewer signs the owner's playback and tries to grant release permission",
+   "state": "ok",
+   "detail": "reviewer-signed playback: [('BAD SIGNATURE', 'playback')]; reviewer granting release permission refused: True"
+  },
+  {
+   "id": "SIG-04",
+   "name": "unknown key: decisions signed under a registry somebody made for themselves count for nothing under the real one",
+   "state": "ok",
+   "detail": "under their own registry: clear; under the real registry: [('BAD SIGNATURE', 'playback'), ('BAD SIGNATURE', 'review'), ('NOT AUTHORISED', 'source')]; signing directly refused: True"
+  },
+  {
+   "id": "SIG-05",
+   "name": "an enrolled key with no role: the signature is good and still nothing is granted (signature and role are checked separately)",
+   "state": "ok",
+   "detail": "review refused: True; release permission refused: True"
+  },
+  {
+   "id": "SIG-06",
+   "name": "revoked key: a decision that counted stops counting once its key is revoked, and the key can sign nothing new",
+   "state": "ok",
+   "detail": "before revocation: clear; after: [('NEEDS REVIEW', 'look')]; new decision refused: True"
+  },
+  {
+   "id": "SIG-07",
+   "name": "replay against a new version: an old decision rewritten to point at the re-cut film does not verify",
+   "state": "ok",
+   "detail": "version 1 with its decision: clear; version 2 with the same decision re-pointed by hand: [('NEEDS REVIEW', 'look')]"
+  },
+  {
+   "id": "SIG-08",
+   "name": "replay against new rules: a decision taken under the old rules, re-labelled for the new ones, does not verify",
+   "state": "ok",
+   "detail": "under the new rules: [('NEEDS REVIEW', 'look')]"
+  },
+  {
+   "id": "SIG-09",
+   "name": "changed evidence: a decision or a signed verdict whose evidence was edited after signing does not verify",
+   "state": "ok",
+   "detail": "edited decision: [('NEEDS REVIEW', 'look')]; edited playback verdict: [('BAD SIGNATURE', 'playback')]"
+  },
+  {
+   "id": "SIG-10",
+   "name": "the same signed event on record twice is a replay and does not count",
+   "state": "ok",
+   "detail": "[('BAD SIGNATURE', 'playback')]"
+  },
+  {
+   "id": "SIG-11",
+   "name": "copied to another project: the same file with the same signed records under another project name does not verify",
+   "state": "ok",
+   "detail": "project A: clear; identical file fingerprint in project B: True; project B: [('BAD SIGNATURE', 'playback'), ('BAD SIGNATURE', 'review'), ('NOT AUTHORISED', 'source')]"
+  },
+  {
+   "id": "SIG-12",
+   "name": "self-enrolment: a registry inside the project folder is refused, and the pinned registry enrols nobody, so a test key is no authority there",
+   "state": "ok",
+   "detail": "project-folder registry refused: True; keys in the pinned registry: 0; roles in it: {}; test owner key refused under it: True"
+  },
+  {
+   "id": "SIG-13",
+   "name": "the signature tool is missing: nothing verifies, so nothing is released and nothing can be signed (fails closed)",
+   "state": "ok",
+   "detail": "with the tool: clear; without it: [('BAD SIGNATURE', 'playback'), ('BAD SIGNATURE', 'review'), ('NOT AUTHORISED', 'source')]; signing refused: True"
+  },
+  {
+   "id": "SIG-14",
+   "name": "signed for something else: the same facts signed by the owner's key under another namespace do not verify here",
+   "state": "ok",
+   "detail": "the proper signature verifies: True; the other-namespace signature: [('BAD SIGNATURE', 'playback')]"
+  },
+  {
    "id": "RUN-01",
    "name": "two unrelated projects through the same command: each ends in a grey film and a gate report",
    "state": "ok",
@@ -210,7 +294,7 @@
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.0 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.1 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",

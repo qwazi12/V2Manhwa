@@ -65,7 +65,7 @@ def run(project,out=None,quiet=False):
             subprocess.run([x.replace('{py}',sys.executable).replace('{out}',str(t)).replace('{root}',str(R)) for x in st['run']],cwd=R/st.get('cwd','.'),capture_output=True); return Path(t)/st['makes'][0]['path']
         for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,out/o['path'],rerun))
     # ---- report
-    outs=[i for r in S if r['state'] in('RAN','CURRENT') for i in r['makes']]; probs=m.problems(outs,POL) if outs else []; auth=bool(m.d['source'].get('authorised')); bad=[r for r in S if r['state'] in('FAILED','BLOCKED')]
+    outs=[i for r in S if r['state'] in('RAN','CURRENT') for i in r['makes']]; probs=m.problems(outs,POL) if outs else []; auth=m.source_ok(); bad=[r for r in S if r['state'] in('FAILED','BLOCKED')]
     rep=dict(project=P['name'],runId=rid,time=now(),manifest_rev=m.d.get('rev'),stages=S,release=dict(blocked=bool(probs) or not auth or bool(bad),source_authorised=auth,problems=probs),files={i:dict(kind=a['kind'],version=a['version'],sha256=a['sha256'],draft=a['draft']) for i,a in m.d['artifacts'].items() if not i.startswith('src:')})
     (out/'gate-report.json').write_text(json.dumps(rep,indent=1))
     L=[f"# Gate report: {P['name']}",'',P.get('about',''),'',f"Run {rid}, {rep['time']}. Manifest revision {rep['manifest_rev']}.",'','## Stages','| Stage | State | Tries | Made | Why |','|---|---|---|---|---|']

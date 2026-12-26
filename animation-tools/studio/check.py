@@ -4,7 +4,8 @@ python3 studio/check.py sheets      register the sample's old drawing sheets and
 python3 studio/check.py plan        register the whole-chapter plan and record story coverage and whole-frame timing (needs MANHWA_PROJECT)
 python3 studio/check.py status      what blocks a release right now
 python3 studio/check.py findings ARTIFACT GATE                              open findings of the current version, with their ids
-python3 studio/check.py resolve ARTIFACT GATE FINDING "who" "why" "evidence looked at"     a person settles ONE finding of this exact version
+python3 studio/check.py resolve ARTIFACT GATE FINDING KEY_FILE NAME "why" "evidence looked at"
+                                    an enrolled person settles ONE finding of this exact version, signed with their own key (studio/signer.py)
 POLICY is what each kind of file must pass, and under which rule version, before it may go into a release.
 A gate listed here that no tool records yet blocks on purpose: nothing of that kind can be released until the stage is built."""
 import sys,json,subprocess,tempfile,importlib,os; from pathlib import Path
@@ -12,6 +13,7 @@ R=Path(__file__).resolve().parent.parent; G=R/'grey3d'; FILM=R/'film'; sys.path[
 from manifest import Manifest,guard,sha,Blocked
 import timeline,continuity,blocking,coverage,movement
 POLICY=dict(
+ human={'playback':'owner','review':'reviewer'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
@@ -76,11 +78,11 @@ if __name__=='__main__':
         print(f'{agg(E):13}coverage'); print(f'{agg(E2):13}frames')
     elif c=='findings':
         for e in m.findings(sys.argv[2],sys.argv[3],rule_version=POLICY['gates'].get(m.d['artifacts'][sys.argv[2]]['kind'],{}).get(sys.argv[3])): print(f"{e['verdict']:13}{e['finding']}\n             {e.get('observed','')[:200]}")
-    elif c=='resolve': m.resolve(*sys.argv[2:8],rule_version=POLICY['gates'].get(m.d['artifacts'][sys.argv[2]]['kind'],{}).get(sys.argv[3])); print('recorded for this exact version; every other finding still blocks')
+    elif c=='resolve': import signer; m.resolve(*sys.argv[2:5],signer.Signer(sys.argv[5],sys.argv[6]),*sys.argv[7:9],rule_version=POLICY['gates'].get(m.d['artifacts'][sys.argv[2]]['kind'],{}).get(sys.argv[3])); print('recorded for this exact version; every other finding still blocks')
     else:
-        ids=list(m.d['artifacts']); P=guard(m,ids,POLICY,'draft'); print(f"{len(ids)} files in the manifest; source authorised for release: {m.d['source']['authorised']}")
-        if not m.d['source']['authorised']: print('  NOT AUTHORISED   source  '+m.d['source']['note'])
+        ids=list(m.d['artifacts']); P=guard(m,ids,POLICY,'draft'); print(f"{len(ids)} files in the manifest; source authorised for release by the owner's signature: {m.source_ok()}")
+        if not m.source_ok(): print('  NOT AUTHORISED   source  '+m.d['source']['note'])
         seen={}
         for p in P: seen.setdefault((p['code'],p['artifact'],p.get('gate')),[]).append(p['detail'])
         for (code,art,gate),D in seen.items(): print(f"  {code:17}{art}"+(f" [{gate}]" if gate else '')+(f"  {len(D)} open finding(s), first: " if len(D)>1 else '  ')+D[0][:150])
-        print('RELEASE:','BLOCKED' if P or not m.d['source']['authorised'] else 'clear')
+        print('RELEASE:','BLOCKED' if P or not m.source_ok() else 'clear')

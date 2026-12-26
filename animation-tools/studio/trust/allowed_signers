@@ -1,0 +1,3 @@
+# Enrolled signers, OpenSSH allowed_signers format, one per line:
+#   NAME namespaces="studio-decision-v1@v2manhwa" ssh-ed25519 PUBLIC_KEY
+# Nobody is enrolled. Enrolling the owner is the owner's own act. Never put a private key, or a test key, here.

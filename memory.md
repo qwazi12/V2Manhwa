@@ -13,6 +13,16 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 — M1 step 4: signed decisions (signer identity and authority boundary)
+- `animation-tools/studio/signer.py`: a person's decision counts only with a signature that verifies. OpenSSH `ssh-keygen -Y sign/verify`, Ed25519, called by absolute path with an argument list; missing tool, error or timeout means nothing is accepted. Own namespace. Signature first, role second, checked separately.
+- What is signed: namespace, action, project, artifact, shot, version, fingerprint, gate, rule version, finding id, decision, hash of the evidence, signer name, key id, unique event id, time. Verification rebuilds these from the record as it stands, every time a release is judged.
+- Roles: owner (release permission for the source, playback and artistic acceptance; also what a reviewer may do), reviewer (resolves NEEDS REVIEW findings, records a reviewer's look; never overrides a FAIL, never grants release). Tools have no key and no role.
+- Policy gained `human={'playback':'owner','review':'reviewer'}`. A verdict on such a gate, every resolution, and the source's release permission count only when signed. New problem codes UNSIGNED and BAD SIGNATURE.
+- Trust registry pinned at `animation-tools/studio/trust/` (allowed_signers, roles.json, revoked). **It enrols nobody.** No owner key was created, shared or enrolled; that is the owner's own act. A registry inside a project folder is refused. Test keys are made at test time in a temporary folder (`regress/keys.py`) and are no authority under the pinned registry.
+- Consequence for the real sample: nobody can resolve its review findings or record playback until a person is enrolled. RELEASE BLOCKED, as before.
+- `.gitignore` now also covers `*.key`, `*.pem`, `.env*`, `id_ed25519*`, `id_rsa*`. Verified: no key file is tracked.
+- Tests actually run: `regress/m1.py` 59 of 59 (adds SIG-01..14: authorised control; unsigned and typed name; wrong role; unknown key under a self-made registry; enrolled key with no role; revoked key; replay to a new version, to new rules, to another project; changed evidence; same event twice; self-enrolment; missing tool; other namespace). `regress/m0.py` 96 of 96 public and 5 of 5 private, now using signed decisions. `regress/run.py` nine of nine caught.
+
 ### 2026-12-26 — M1 step 2b: Dot's corrections to steps 1 and 2
 - Movement gate is now `mov-3`. The neck (MOV-04) is measured from the baked joints (head facing against chest facing, around the spine); the rig's own neck figure is no longer used. New MOV-08: every upper arm, forearm, thigh and shin, measured from the joints, stays within 3% of that figure's usual length. MOV-00 now requires every figure in every frame to have finite joints and a complete, finite rig report. MOV-03 (reach) is labelled as the rig's own report, not an independent measurement.
 - **Found by the new measurement, on the real sample:** limbs change length, by up to 21%, in shots D, E, F, G, H, J, K, L, M, N and O. The rig never reported it (its reach report passes everywhere). Likely cause, not yet confirmed: knees and elbows are pushed above the floor after the limb is solved, without solving again. The sample's movement gate is therefore FAIL. Repair belongs to M2; nothing was waived.

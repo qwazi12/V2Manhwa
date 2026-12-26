@@ -12,7 +12,8 @@ POLICY (passed to problems/guard/promote):  dict(gates={kind:{gate:rule_version}
 A kind the policy does not name, or one with no gates that is not declared raw, is blocked. Fail closed.
 
 FINDINGS. Every non-PASS line of evidence is a finding with its own id (rule/shot/frames/hash of what was observed).
-A NEEDS REVIEW verdict is cleared only when each of its findings has been resolved by a named person with a reason and evidence.
+A NEEDS REVIEW verdict is cleared only when each of its findings has been resolved by an enrolled person, SIGNED with their key
+(studio/signer.py), with a reason and evidence. A typed name is not a signature and settles nothing.
 One decision never covers another finding, another version, or a finding that appears later. A FAIL is fixed, never resolved.
 Findings and decisions are read from the verdict recorded under the rule version the policy requires. A verdict recorded under any
 other rule version neither clears nor hides them.
@@ -23,16 +24,22 @@ other rule version neither clears nor hides them.
   m.register('sheet:V_pair1','sheet','sheets/V_pair1.png',parents=['bake'],shot='V',frames=[617,648])
   m.record('sheet:V_pair1','sheet','PASS',evidence=[{'rule':..,'verdict':'PASS','observed':..}],rule_version='sheet-1')
   m.findings('bake','blocking')                           open findings of the current version
-  m.resolve('bake','blocking',finding_id,by='owner',reason='...',evidence='what was looked at')
+  m.resolve('bake','blocking',finding_id,by=Signer(key_path,name),reason='...',evidence='what was looked at')
   guard(m,ids,POLICY,mode)                                mode 'release' stops on any problem; mode 'draft' returns them
 
 WRITES. Every change is one transaction: take the exclusive lock, read the file as it is on disk NOW, apply the one change, write a
 temporary file, flush it to disk, and swap it in. Two tools writing at once can neither lose each other's records nor leave half a file.
 A tool that cannot get the lock in LOCK_WAIT seconds stops with an error; it never writes without it.
 
+PEOPLE. policy['human']={gate: role} names the gates only a person answers (the owner's playback, a reviewer's look). Such a verdict,
+every resolution, and the source's release permission count only while their signature verifies against the pinned trust registry and
+the signer holds a role that may take that decision. They are verified again every time a release is judged, from the record as it
+stands: a decision copied elsewhere, edited, replayed, or signed by a key that is unknown, revoked or of the wrong role does not count.
+
 Problem codes: UNREGISTERED, MISSING FILE, CHANGED, RECORD CHANGED, STALE INPUT, CYCLE, UNKNOWN KIND, NO REQUIREMENTS, NO VERDICT,
-STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED."""
-import json,hashlib,os,datetime,fcntl,time,contextlib; from pathlib import Path
+STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED, UNSIGNED, BAD SIGNATURE."""
+import json,hashlib,os,datetime,fcntl,time,contextlib,uuid,sys; from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent)); import signer as SG
 LOCK_WAIT=30
 SCHEMA=2; VERDICTS=('PASS','FAIL','NEEDS REVIEW')
 class Blocked(SystemExit):
@@ -54,8 +61,27 @@ def gates_for(policy,kind):
     if not isinstance(G[kind],dict) or not all(G[kind].values()): return {},('NO REQUIREMENTS',f"kind '{kind}': every required gate must name its rule version")
     return G[kind],None
 class Manifest:
-    def __init__(s,path,project=''):
-        s.path=Path(path); s.root=s.path.parent; s.project=project; s._held=False; s._load()
+    def __init__(s,path,project='',trust=None):
+        s.path=Path(path); s.root=s.path.parent; s.project=project; s._held=False; s.trust=Path(trust or SG.TRUST).resolve(); r=s.root.resolve()
+        if s.trust!=SG.PINNED.resolve() and (s.trust==r or r in s.trust.parents): raise SystemExit('the trust registry may not live inside a project folder: a project cannot enrol its own signers')
+        s._load()
+    # ---- signed decisions
+    def _facts(s,action,i,gate,rule_version,finding,decision,evidence,who,key,event,time):
+        a=s.d['artifacts'].get(i,{}) if i else {}
+        return dict(ns=SG.NS,action=action,project=s.d.get('project',''),artifact=i or '',shot=a.get('shot'),version=a.get('version'),fp=a.get('fp'),gate=gate or '',rule_version=rule_version or '',finding=finding or '',decision=decision,evidence=SG.digest(evidence),signer=who,key_id=key,event=event,time=time)
+    def _sign(s,by,need,**k):
+        if not isinstance(by,SG.Signer): raise ValueError('a decision is signed with the key of an enrolled person; a typed name is not a signature')
+        ev=uuid.uuid4().hex; t=now(); F=s._facts(who=by.principal,key=by.id,event=ev,time=t,**k); sig=by.sign(SG.canon(F)); SG.verify(F,sig,s.trust,need)
+        return dict(by=by.principal,key_id=by.id,event=ev,time=t,sig=sig)
+    def _signed(s,r,need,**k):
+        """'' if this stored record is a valid signed decision judged NOW against the trust registry, else why it is not"""
+        if not r.get('sig'): return 'unsigned'
+        if [x.get('event') for x in s.d['resolutions']+s.d['verdicts']+[s.d['source']]].count(r.get('event'))!=1: return 'the same signed event is on record more than once (a replay)'
+        try: SG.verify(s._facts(who=r.get('by'),key=r.get('key_id'),event=r.get('event'),time=r.get('time'),**k),r['sig'],s.trust,need); return ''
+        except SG.Refused as x: return str(x)
+    def source_ok(s):
+        """release permission counts only as the owner's signed decision"""
+        z=s.d['source']; return bool(z.get('authorised')) and s._signed(z,'owner',action='source',i=None,gate='',rule_version='',finding='',decision='authorised',evidence=dict(origin=z.get('origin'),note=z.get('note')))==''
     def _load(s):
         s.d=json.loads(s.path.read_text()) if s.path.exists() else dict(schema=SCHEMA,rev=0,project=s.project,source=dict(origin='',authorised=False,by='',date='',note='not recorded'),artifacts={},verdicts=[],resolutions=[],releases=[])
         if s.d.get('schema')!=SCHEMA: raise SystemExit(f"{s.path} is manifest schema {s.d.get('schema')}; this tool writes schema {SCHEMA}. Old approvals are not carried over: move the old file aside and register again.")
@@ -92,7 +118,10 @@ class Manifest:
             s._write()
     def file(s,i): return s.root/s.d['artifacts'][i]['path']
     def source(s,origin,authorised,by='',note=''):
-        with s._tx(): s.d['source']=dict(origin=origin,authorised=bool(authorised),by=by,date=now(),note=note)
+        """where the material comes from. authorised=True is the owner's release permission and must be signed with the owner's key."""
+        with s._tx():
+            sg=s._sign(by,'owner',action='source',i=None,gate='',rule_version='',finding='',decision='authorised',evidence=dict(origin=origin,note=note)) if authorised else dict(by=str(getattr(by,'principal',by) or ''))
+            s.d['source']=dict(origin=origin,authorised=bool(authorised),date=now(),note=note,**sg)
     def _upstream(s,i,seen=None):
         seen=set() if seen is None else seen
         for p in s.d['artifacts'].get(i,{}).get('parents',[]):
@@ -113,9 +142,10 @@ class Manifest:
         frames=list(frames) if frames is not None else None; h=sha(f); fp=fingerprint(kind,h,par,shot,frames,draft); same=bool(old) and old['fp']==fp
         A[i]=dict(id=i,kind=kind,path=str(path),sha256=h,fp=fp,version=(old['version'] if same else (old['version']+1 if old else 1)),parents=par,shot=shot,frames=frames,draft=bool(draft),note=note,registered=(old['registered'] if same else now()))
         return A[i]
-    def record(s,i,gate,verdict,evidence=(),rule_version='',tool=''):
-        with s._tx(): s._record(i,gate,verdict,evidence,rule_version,tool)
-    def _record(s,i,gate,verdict,evidence,rule_version,tool):
+    def record(s,i,gate,verdict,evidence=(),rule_version='',tool='',by=None):
+        """by=Signer(...) for a gate a person answers: the verdict is signed. A checking tool passes no signer."""
+        with s._tx(): s._record(i,gate,verdict,evidence,rule_version,tool,by)
+    def _record(s,i,gate,verdict,evidence,rule_version,tool,by=None):
         if verdict not in VERDICTS: raise ValueError(f'verdict must be one of {VERDICTS}, got {verdict!r}: missing or unclear evidence is NEEDS REVIEW, never PASS')
         if not rule_version: raise ValueError('a verdict names the rule version it was judged under')
         E=[dict(e) for e in evidence]
@@ -129,25 +159,28 @@ class Manifest:
         if i not in s.d['artifacts']: raise Blocked([dict(code='UNREGISTERED',artifact=i,gate=gate,detail='a verdict needs a registered file to belong to')])
         a=s.d['artifacts'][i]
         if not s.file(i).exists() or sha(s.file(i))!=a['sha256']: raise Blocked([dict(code='CHANGED',artifact=i,gate=gate,detail='the file is not the registered version; register it again before recording a verdict')])
-        s.d['verdicts'].append(dict(artifact=i,sha256=a['sha256'],fp=a['fp'],version=a['version'],gate=gate,verdict=verdict,rule_version=rule_version,tool=tool,evidence=E,time=now()))
+        sg=s._sign(by,'reviewer',action='verdict',i=i,gate=gate,rule_version=rule_version,finding='',decision=verdict,evidence=E) if by is not None else dict(time=now())
+        s.d['verdicts'].append(dict(artifact=i,sha256=a['sha256'],fp=a['fp'],version=a['version'],gate=gate,verdict=verdict,rule_version=rule_version,tool=tool,evidence=E,**sg))
     def verdict(s,i,gate,rule_version=None):
         """latest verdict of this gate for the registered version (same version number and fingerprint), or None"""
         a=s.d['artifacts'][i]; v=[x for x in s.d['verdicts'] if x['artifact']==i and x['gate']==gate and x['version']==a['version'] and x.get('fp')==a['fp'] and (rule_version is None or x['rule_version']==rule_version)]
         return v[-1] if v else None
     def _resolved(s,i,v,e):
-        a=s.d['artifacts'][i]; return any(r['artifact']==i and r['gate']==v['gate'] and r['version']==a['version'] and r['fp']==a['fp'] and r['rule_version']==v['rule_version'] and r['finding']==e['finding'] for r in s.d['resolutions'])
+        a=s.d['artifacts'][i]; return any(r['artifact']==i and r['gate']==v['gate'] and r['version']==a['version'] and r['fp']==a['fp'] and r['rule_version']==v['rule_version'] and r['finding']==e['finding']
+            and s._signed(r,'reviewer',action='resolve',i=i,gate=r['gate'],rule_version=r['rule_version'],finding=r['finding'],decision='resolved',evidence=dict(reason=r.get('reason'),evidence=r.get('evidence')))=='' for r in s.d['resolutions'])
     def findings(s,i,gate,open_only=True,rule_version=None):
         """findings of the current version's latest verdict for this gate under this rule version (any rule version if none is given)"""
         v=s.verdict(i,gate,rule_version); return [e for e in (v['evidence'] if v else []) if e['verdict']!='PASS' and not (open_only and e['verdict']=='NEEDS REVIEW' and s._resolved(i,v,e))]
     def resolve(s,i,gate,finding,by,reason,evidence,rule_version=None):
-        """a named person settles ONE finding of the current version. Needs who, why and what was looked at."""
+        """an enrolled person settles ONE finding of the current version, signed with their key. Needs who, why and what was looked at."""
         with s._tx(): s._resolve(i,gate,finding,by,reason,evidence,rule_version)
     def _resolve(s,i,gate,finding,by,reason,evidence,rule_version):
-        if not (str(by).strip() and str(reason).strip() and str(evidence).strip()): raise ValueError('a decision names who decided, why, and the evidence that was looked at')
+        if not (by and str(reason).strip() and str(evidence).strip()): raise ValueError('a decision names who decided, why, and the evidence that was looked at')
         v=s.verdict(i,gate,rule_version) if i in s.d['artifacts'] else None; e=next((x for x in (v['evidence'] if v else []) if x.get('finding')==finding),None)
         if e is None: raise ValueError(f'{finding} is not a finding of the current version of {i} [{gate}]')
         if e['verdict']!='NEEDS REVIEW': raise ValueError(f'{finding} is a FAIL. A FAIL is fixed and checked again, never resolved by a decision.')
-        a=s.d['artifacts'][i]; s.d['resolutions'].append(dict(artifact=i,version=a['version'],fp=a['fp'],gate=gate,rule_version=v['rule_version'],finding=finding,by=by,reason=reason,evidence=evidence,time=now()))
+        a=s.d['artifacts'][i]; sg=s._sign(by,'reviewer',action='resolve',i=i,gate=gate,rule_version=v['rule_version'],finding=finding,decision='resolved',evidence=dict(reason=reason,evidence=evidence))
+        s.d['resolutions'].append(dict(artifact=i,version=a['version'],fp=a['fp'],gate=gate,rule_version=v['rule_version'],finding=finding,reason=reason,evidence=evidence,**sg))
     def own(s,i,policy):
         """problems of this one artifact"""
         P=[]; add=lambda code,detail,gate=None: P.append(dict(code=code,artifact=i,gate=gate,detail=detail)); a=s.d['artifacts'].get(i)
@@ -169,6 +202,8 @@ class Manifest:
                 if cur: add('STALE VERDICT',f"checked under rules {cur['rule_version']}; the rules are now {rv}",g)
                 elif old: add('STALE VERDICT',f"last checked as version {old[-1]['version']} ({old[-1]['verdict']}); this is version {a['version']}",g)
                 else: add('NO VERDICT','never checked',g)
+            elif g in policy.get('human',{}) and (why:=s._signed(v,policy['human'][g],action='verdict',i=i,gate=g,rule_version=v['rule_version'],finding='',decision=v['verdict'],evidence=v['evidence'])):
+                add('UNSIGNED' if why=='unsigned' else 'BAD SIGNATURE',f"only a person ({policy['human'][g]}) answers this gate, with a signature: {why}",g)
             elif v['verdict']=='FAIL': add('FAIL','; '.join(f"{e.get('rule','')} {e.get('shot','')} {e.get('observed','')}".strip() for e in v['evidence'] if e.get('verdict')=='FAIL')[:300] or 'failed',g)
             elif v['verdict']=='PASS' and not v['evidence']: add('NO EVIDENCE','recorded as PASS with no evidence',g)
             elif v['verdict']=='NEEDS REVIEW':
@@ -191,7 +226,7 @@ def guard(m,ids,policy,mode):
     if not isinstance(policy,dict) or 'gates' not in policy: raise SystemExit('the release policy is missing: nothing can be judged releasable without it')
     P=m.problems(ids,policy)
     if mode=='release':
-        if not m.d['source'].get('authorised'): P.insert(0,dict(code='NOT AUTHORISED',artifact='source',gate=None,detail='no release permission is recorded for the source material: '+(m.d['source'].get('note') or '')))
+        if not m.source_ok(): P.insert(0,dict(code='NOT AUTHORISED',artifact='source',gate=None,detail='no release permission signed by the owner is on record for the source material: '+(m.d['source'].get('note') or '')))
         if P: raise Blocked(P)
     return P
 def promote(m,i,policy,dest):

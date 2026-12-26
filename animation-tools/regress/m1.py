@@ -5,6 +5,9 @@ Step 1b: manifest writes under failure (a stale copy, a writer that dies, two wr
 Step 3: the one runner. Both projects go through the same command; outputs are reproducible; a second run does no work; an interrupted run
 picks up where it stopped; a failed gate or a failed command blocks what depends on it; a diagnostic stage still runs but only as a DRAFT.
 
+Step 4: signed decisions. A person's decision counts only with a signature that verifies against the trust registry, made by someone
+whose role may take it. Keys here are throwaway test keys made when the suite runs (regress/keys.py); the pinned registry enrols nobody.
+
 Step 2b (Dot's corrections): the neck and limb lengths are MEASURED from the baked joints, the rig's own report is not taken as proof; a
 camera exception written in the plan is a finding for a person, not a pass; the line of action is the scene's own anchor; a promotion is
 re-checked against the bytes actually copied; gates are run every time, so a verdict written into the manifest by hand does not stand.
@@ -122,16 +125,59 @@ def order(first):
     (w1(),w2()) if first=='parent' else (w2(),w1()); return {x['code'] for x in Manifest(d/'manifest.json').problems(['film'],POL)}
 a,b=order('parent'),order('child'); report('TX-03','two writers, one changing an input while the other approves the film made from it: the film is stale whichever lands first',{'STALE INPUT'}<=a and {'STALE INPUT'}<=b,f'input first: {sorted(a)}; approval first: {sorted(b)}')
 import manifest as MF, shutil as SH
-d,m=mini(); m.source('test fixture',True,by='test'); MF.promote(m,'film',POL,d/'release/film'); n=Manifest(d/'manifest.json')
+import signer as SG, keys
+TRUST,PPL=keys.make(T/'people',dict(owner='owner',rev='reviewer',stranger=None,gone='reviewer')); SG.TRUST=TRUST; OW,RVW=PPL['owner'],PPL['rev']
+d,m=mini(); m.source('test fixture',True,by=OW); MF.promote(m,'film',POL,d/'release/film'); n=Manifest(d/'manifest.json')
 report('TX-04','control: a clean, permitted file is released, read-only, and the release is on record',(d/'release/film').read_text()=='film' and not os.access(d/'release/film',os.W_OK) and len(n.d['releases'])==1 and len(list((d/'release').iterdir()))==1,f"released: {(d/'release/film').exists()}, writable: {os.access(d/'release/film',os.W_OK)}, releases on record: {len(n.d['releases'])}")
-d,m=mini(); m.source('test fixture',True,by='test'); real=SH.copyfile
+d,m=mini(); m.source('test fixture',True,by=OW); real=SH.copyfile
 def swap(a,b,*k,**kw): Path(a).write_text('swapped after the check'); return real(a,b,*k,**kw)
 SH.copyfile=swap
 try: r_=refuses(lambda:MF.promote(m,'film',POL,d/'release/film'))
 finally: SH.copyfile=real
 report('TX-05','the file is swapped between the check and the copy: nothing reaches the release folder',r_ and not list((d/'release').iterdir()) and not Manifest(d/'manifest.json').d['releases'],f"refused: {r_}; files in the release folder: {len(list((d/'release').iterdir()))}; releases on record: {len(Manifest(d/'manifest.json').d['releases'])}")
-d,m=mini(); m.source('test fixture',True,by='test'); stale=Manifest(d/'manifest.json'); Manifest(d/'manifest.json').record('film','look','FAIL',[dict(rule='T',verdict='FAIL',observed='fixture: failed after the first tool read the manifest')],rule_version='t-1'); r_=refuses(lambda:MF.promote(stale,'film',POL,d/'release/film'))
+d,m=mini(); m.source('test fixture',True,by=OW); stale=Manifest(d/'manifest.json'); Manifest(d/'manifest.json').record('film','look','FAIL',[dict(rule='T',verdict='FAIL',observed='fixture: failed after the first tool read the manifest')],rule_version='t-1'); r_=refuses(lambda:MF.promote(stale,'film',POL,d/'release/film'))
 report('TX-06','a tool holding an older copy of the manifest, in which the film still passed, cannot release it',r_ and not (d/'release/film').exists(),f"refused: {r_}; released: {(d/'release/film').exists()}")
+# ================= step 4: signed decisions
+POLH=dict(raw=['panel'],human={'playback':'owner','review':'reviewer'},gates={'film':{'look':'t-1','playback':'own-1','review':'rev-1'}}); RVF=[dict(rule='T',verdict='NEEDS REVIEW',shot='A',frames=[1,2],observed='fixture: is this a hold or a freeze?')]
+def sfix(project='fixture'):
+    d=Path(tempfile.mkdtemp(dir=T)); m=Manifest(d/'manifest.json',project=project); (d/'p').write_text('A'); m.register('p','panel','p'); (d/'f').write_text('film'); m.register('film','film','f',parents=['p']); return d,m
+def machine(m,look='PASS',rv='t-1'): m.record('film','look',look,EV if look=='PASS' else RVF,rule_version=rv,tool='look@fixture')
+def people(m,play=None,review=None): m.record('film','playback','PASS',EV,rule_version='own-1',by=play or OW); m.record('film','review','PASS',EV,rule_version='rev-1',by=review or RVW)
+def held(m,pol=POLH):
+    try: MF.guard(Manifest(m.path,trust=m.trust),['film'],pol,'release'); return set()
+    except Blocked as x: return {(q['code'],q.get('gate') or q['artifact']) for q in x.problems}
+def sig(i,name,ok,detail): report(i,name,ok,detail)
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m,'NEEDS REVIEW'); people(m); b0=held(m); fid=m.findings('film','look')[0]['finding']; m.resolve('film','look',fid,by=RVW,reason='watched at speed: an intended hold',evidence='grey preview, frames 1 to 2'); b1=held(m)
+sig('SIG-01','control: the owner signs release permission and playback, a reviewer signs the look and resolves the finding: release is clear',b0=={('NEEDS REVIEW','look')} and not b1,f"before the reviewer's decision: {sorted(b0)}; after: {sorted(b1) or 'clear'}")
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m); m.record('film','playback','PASS',EV,rule_version='own-1',tool='some-tool'); m.record('film','review','PASS',EV,rule_version='rev-1',by=RVW); b=held(m); typed=refuses(lambda:m.record('film','playback','PASS',EV,rule_version='own-1',by='owner')) and refuses(lambda:m.source('fixture',True,by='owner'))
+sig('SIG-02','unsigned: a tool records the owner\'s playback as PASS, and a caller types the name "owner": neither counts',('UNSIGNED','playback') in b and typed,f"tool-recorded playback: {sorted(b)}; typed name refused when recording and when granting release: {typed}")
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m); people(m,play=RVW); b=held(m); r1=refuses(lambda:m.source('fixture',True,by=RVW))
+sig('SIG-03','wrong role: a reviewer signs the owner\'s playback and tries to grant release permission',('BAD SIGNATURE','playback') in b and r1,f"reviewer-signed playback: {sorted(b)}; reviewer granting release permission refused: {r1}")
+d,m=sfix(); other,OUTS=keys.make(T/'outsider',dict(mallory='owner')); m2=Manifest(d/'manifest.json',trust=other); m2.source('fixture',True,by=OUTS['mallory']); machine(m2); people(m2,play=OUTS['mallory'],review=OUTS['mallory']); own_view=held(m2); b=held(m); r1=refuses(lambda:m.record('film','playback','PASS',EV,rule_version='own-1',by=OUTS['mallory']))
+sig('SIG-04','unknown key: decisions signed under a registry somebody made for themselves count for nothing under the real one',not own_view and {('NOT AUTHORISED','source'),('BAD SIGNATURE','playback'),('BAD SIGNATURE','review')}<=b and r1,f"under their own registry: {sorted(own_view) or 'clear'}; under the real registry: {sorted(b)}; signing directly refused: {r1}")
+d,m=sfix(); r1=refuses(lambda:m.record('film','review','PASS',EV,rule_version='rev-1',by=PPL['stranger'])); r2=refuses(lambda:m.source('fixture',True,by=PPL['stranger']))
+sig('SIG-05','an enrolled key with no role: the signature is good and still nothing is granted (signature and role are checked separately)',r1 and r2,f"review refused: {r1}; release permission refused: {r2}")
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m,'NEEDS REVIEW'); people(m); fid=m.findings('film','look')[0]['finding']; m.resolve('film','look',fid,by=PPL['gone'],reason='r',evidence='e'); b0=held(m); (TRUST/'revoked').write_text(' '.join(Path(str(PPL['gone'].key)+'.pub').read_text().split()[:2])+'\n'); b1=held(m); r1=refuses(lambda:m.resolve('film','look',fid,by=PPL['gone'],reason='r',evidence='e')); (TRUST/'revoked').write_text('')
+sig('SIG-06','revoked key: a decision that counted stops counting once its key is revoked, and the key can sign nothing new',not b0 and ('NEEDS REVIEW','look') in b1 and r1,f"before revocation: {sorted(b0) or 'clear'}; after: {sorted(b1)}; new decision refused: {r1}")
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m,'NEEDS REVIEW'); people(m); fid=m.findings('film','look')[0]['finding']; m.resolve('film','look',fid,by=RVW,reason='r',evidence='e'); b0=held(m); (d/'f').write_text('film, recut'); m.register('film','film','f',parents=['p']); machine(m,'NEEDS REVIEW'); people(m); a=m.d['artifacts']['film']; m.d['resolutions'][-1].update(version=a['version'],fp=a['fp']); m.save(); b1=held(m)
+sig('SIG-07','replay against a new version: an old decision rewritten to point at the re-cut film does not verify',not b0 and a['version']==2 and ('NEEDS REVIEW','look') in b1,f"version 1 with its decision: {sorted(b0) or 'clear'}; version {a['version']} with the same decision re-pointed by hand: {sorted(b1)}")
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m,'NEEDS REVIEW'); people(m); fid=m.findings('film','look')[0]['finding']; m.resolve('film','look',fid,by=RVW,reason='r',evidence='e'); machine(m,'NEEDS REVIEW',rv='t-2'); m.d['resolutions'][-1].update(rule_version='t-2'); m.save(); P2=copy.deepcopy(POLH); P2['gates']['film']['look']='t-2'; b1=held(m,P2)
+sig('SIG-08','replay against new rules: a decision taken under the old rules, re-labelled for the new ones, does not verify',('NEEDS REVIEW','look') in b1,f"under the new rules: {sorted(b1)}")
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m,'NEEDS REVIEW'); people(m); fid=m.findings('film','look')[0]['finding']; m.resolve('film','look',fid,by=RVW,reason='r',evidence='e'); m.d['resolutions'][-1]['evidence']='something else was looked at'; m.save(); b1=held(m)
+d2,m2=sfix(); m2.source('fixture',True,by=OW); machine(m2); people(m2); [v['evidence'][0].update(observed='rewritten after signing') for v in m2.d['verdicts'] if v['gate']=='playback']; m2.save(); b2=held(m2)
+sig('SIG-09','changed evidence: a decision or a signed verdict whose evidence was edited after signing does not verify',('NEEDS REVIEW','look') in b1 and ('BAD SIGNATURE','playback') in b2,f"edited decision: {sorted(b1)}; edited playback verdict: {sorted(b2)}")
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m,'NEEDS REVIEW'); people(m); fid=m.findings('film','look')[0]['finding']; m.resolve('film','look',fid,by=RVW,reason='r',evidence='e'); m.d['verdicts'].append(copy.deepcopy(next(v for v in m.d['verdicts'] if v['gate']=='playback'))); m.save(); b1=held(m)
+sig('SIG-10','the same signed event on record twice is a replay and does not count',('BAD SIGNATURE','playback') in b1,f"{sorted(b1)}")
+d,m=sfix('project A'); m.source('fixture',True,by=OW); machine(m); people(m); b0=held(m); d2,m2=sfix('project B'); m2.d['source']=copy.deepcopy(m.d['source']); m2.d['verdicts']=copy.deepcopy(m.d['verdicts']); m2.save(); same=m2.d['artifacts']['film']['fp']==m.d['artifacts']['film']['fp']; b1=held(m2)
+sig('SIG-11','copied to another project: the same file with the same signed records under another project name does not verify',not b0 and same and {('NOT AUTHORISED','source'),('BAD SIGNATURE','playback'),('BAD SIGNATURE','review')}<=b1,f"project A: {sorted(b0) or 'clear'}; identical file fingerprint in project B: {same}; project B: {sorted(b1)}")
+d,m=sfix(); (d/'trust').mkdir(); [SH.copy(TRUST/n,d/'trust'/n) for n in('allowed_signers','roles.json','revoked')]; r1=refuses(lambda:Manifest(d/'manifest.json',trust=d/'trust')); lines=[l for l in (SG.PINNED/'allowed_signers').read_text().splitlines() if l.strip() and not l.startswith('#')]; pinned=Manifest(d/'manifest.json',trust=SG.PINNED); r2=refuses(lambda:pinned.source('fixture',True,by=OW)) and refuses(lambda:pinned.record('film','playback','PASS',EV,rule_version='own-1',by=OW))
+sig('SIG-12','self-enrolment: a registry inside the project folder is refused, and the pinned registry enrols nobody, so a test key is no authority there',r1 and not lines and json.loads((SG.PINNED/'roles.json').read_text())=={} and r2,f"project-folder registry refused: {r1}; keys in the pinned registry: {len(lines)}; roles in it: {json.loads((SG.PINNED/'roles.json').read_text())}; test owner key refused under it: {r2}")
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m); people(m); b0=held(m); real=SG.BIN; SG.BIN='/nonexistent/ssh-keygen'; SG._seen.clear()
+try: b1=held(m); r1=refuses(lambda:m.record('film','playback','PASS',EV,rule_version='own-1',by=OW))
+finally: SG.BIN=real; SG._seen.clear()
+sig('SIG-13','the signature tool is missing: nothing verifies, so nothing is released and nothing can be signed (fails closed)',not b0 and {('NOT AUTHORISED','source'),('BAD SIGNATURE','playback')}<=b1 and r1,f"with the tool: {sorted(b0) or 'clear'}; without it: {sorted(b1)}; signing refused: {r1}")
+d,m=sfix(); m.source('fixture',True,by=OW); machine(m); people(m); v=next(x for x in m.d['verdicts'] if x['gate']=='playback'); F=m._facts(action='verdict',i='film',gate='playback',rule_version='own-1',finding='',decision='PASS',evidence=v['evidence'],who=v['by'],key=v['key_id'],event=v['event'],time=v['time']); q=subprocess.run([SG.BIN,'-Y','sign','-f',str(OW.key),'-n','git'],input=SG.canon(F),capture_output=True); good=refuses(lambda:(_ for _ in ()).throw(ValueError()) if SG.verify(F,v['sig'],TRUST,'owner')=='owner' else None); v['sig']=q.stdout.decode(); m.save(); b1=held(m)
+sig('SIG-14','signed for something else: the same facts signed by the owner\'s key under another namespace do not verify here',good and q.returncode==0 and ('BAD SIGNATURE','playback') in b1,f"the proper signature verifies: {good}; the other-namespace signature: {sorted(b1)}")
 # ================= step 3: the one runner
 RUN=[sys.executable,str(R/'studio/run.py')]
 def go(pj,out): p=subprocess.run(RUN+[str(pj),'--out',str(out)],capture_output=True,text=True); rep=json.loads((Path(out)/'gate-report.json').read_text()) if (Path(out)/'gate-report.json').exists() else None; return p.returncode,rep
