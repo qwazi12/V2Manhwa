@@ -63,6 +63,7 @@ Layer stack, compositing and frame export | `finish/layers.py` | lay-3 (LAY-01 t
 Guide pack for the artist: pose pictures, frame ids, camera, joints | `finish/guides.py` (pictures by Blender through `grey3d/render.py`) | guides-1 (GDE-01) | `finish/README.md`
 Assembly: drawings to sheet, stack, frames, video, contact sheet | `finish/assemble.py` | asm-4 (ASM-01, 02, 03, 05 to 10, VID-01), background bkd-2 (`finish/backdrop.py`) | `finish/README.md`
 World actors: everybody in a scene has a state, a reason and an answer to what happens, on screen or off | `gates/world_actors.py` | wld-1 (WLD-01 to WLD-07) | below
+One air: hair, cloth, branches, leaves, dust and loose things answer one field, each as what it is | `world/air.py`, `world/engine.py` | air-1 (AIR-01 to AIR-08) | below; not yet a runner stage
 
 - **Measurements are bound to pictures.** A model sheet names the turnaround views its numbers come from (`"parents": [{"asset", "sha256"}]`); DSN-06 fails a sheet with no parents, with a parent that is not the file on disk, or with a bone length that does not follow from the landmarks on those views. An approval names every file hash and the set's own data; any change voids it (DSN-07). A made-up set (`"fixture": true`) never passes as the design.
 - **Cadence (finished film is always 24 frames a second).** Fewest drawings a second, and the longest a drawing may be held: dialogue 8 (3 frames), walk 12 (2), run 12 (2), action 24 (1), moving camera 24 (1), continuous effects 24 (1). A hold must be declared with a reason and goes to a person. Copies of one drawing under different names are one drawing (EXP-04).
@@ -164,6 +165,53 @@ All are diagnostic defaults. The rig gives two things for this, both off unless 
 a point, within a limit) and `style['breath']` (the chest rises). What it does not do: it does not judge whether a reaction is the right
 one for the story, and it reads joints, not finished pictures; the drawing schedule is held to the same states by ASM-10 (`finish/README.md`).
 Wind, cloth, dust and other materials are not modelled yet.
+
+## One air for everything (world/air.py, air-1; world/engine.py)
+
+Hair, cloth, branches, leaves, dust and loose things ask one field, `World.field(p, t)`, and each answers as what it is. Nothing chooses a
+direction of its own, and nothing is reset by a camera cut: the simulation takes no camera.
+
+Built and tested on made-up scenes. **Not yet a stage of the runner, and the sample's hair does not use it yet** (see the switch below).
+
+An entity record (`air.entity`): `id` (never changes), `material` (one of `engine.MAT`), `attach`, `at`, and what is known of it.
+`mass`, `drag`, `stiff` may be `None`: unknown and not guessed; the record then goes to a person and the material's default is used.
+
+attach | what it is | settings
+---|---|---
+`root` | hangs or stands from one fixed end: hair, a sash, a rod | `length`, `stiff` 0 limp to 1 rigid, `rest` direction, `nodes`
+`stem` | bends and springs back: a tree, a pole | `height`, `hz` its own sway rate, `damp`; `leaf=dict(release=m/s2)` lets a leaf go
+`ground` | loose grains the air lifts above a threshold: dust, sand | `lift` m/s2, `rate`
+`free` | not attached: a leaf already in the air |
+`rigid` | does not move in any wind: a wall, a set paving stone |
+
+rule | what it holds
+---|---
+AIR-01 record | an id of its own, a known material and attachment; unknown mass, drag or stiffness is NEEDS REVIEW, never guessed
+AIR-02 answers | in an air event an exposed thing that can move does move; if not, FAIL, or NEEDS REVIEW when its record gives a `reason`
+AIR-03 direction | it goes the way the air goes there, within `DIR_MAX` 60 degrees
+AIR-04 still | a rigid thing does not move at all; a sheltered thing moves at most `SHELTER_SHARE` 50% of its `peer` in the open
+AIR-05 attached | a fixed end stays within 1 mm of its anchor on every frame; a strand never grows longer than its length
+AIR-06 timing | nothing starts before the air does; `DECAY_S` 4 s after it stops an attached thing is back within 35% and dust has settled
+AIR-07 calm | with no air moving nothing travels more than `CALM` 4 mm and no grain is lifted
+AIR-08 unbroken | no jump over `JUMP` 12 m/s between frames; grains are never recreated (the count lifted never goes down)
+
+An air event is a stretch in which the open field is above `EVENT_MIN` 0.5 m/s2. All limits are diagnostic defaults.
+
+Engine changes that go with it:
+
+- `World.field(p, t, gain=None)`: `gain` is `{force id or kind: number}`, how strongly the asker answers each force. Unnamed forces count in full.
+- Shelter: a world whose laws say `shelter: true` gives a wind only 15% of its strength in the lee of a solid (`World.lee`), within 6 times the
+  height the solid stands above the point. Worlds without the law are unchanged, so nothing baked before moves.
+- `World.strand(stiff=...)` now uses stiffness. Before, the value was accepted and ignored. The default 0 behaves as before.
+
+**The sample's hair: `HAIR_AIR`.** `grey3d/bake.py` moves hair by the scene's own `wind()` unless the scene file sets
+`HAIR_AIR=dict(gain={...})`; then every hair node is moved by `World.field` at that node. The sample scene does **not** set it yet, so its bake
+is byte for byte what it was. Measured fault while it is off: hair wind and world field 179.1 degrees apart at film frame 619. With it on they
+are 0.0 degrees apart, no body joint and no stone changes, and hair guides move (shot W: up to 55 px), so every drawing that shows hair
+must be judged again. Switching it on is therefore a decision about drawings, taken with whoever draws them.
+
+What this is not: a fluid solver. Air does not flow round things, shelter is a shadow behind a solid, and grains do not collide.
+Cloth here is a strand, not a surface. Nothing draws from these tracks yet.
 
 ## Entrances that form (gates/continuity.py, rule PRES-03)
 

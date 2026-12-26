@@ -294,7 +294,7 @@
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 12.5 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 12.7 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
@@ -396,7 +396,7 @@
    "id": "REL-02",
    "name": "a machine PASS forged into the record under the checker's own tool name, with the owner's permission in place: the release run checks again and releases nothing",
    "state": "ok",
-   "detail": "on record after the forgery: PASS by world@a30323539cd3; after the release run: FAIL; exit 3; released: None; file in the release folder: False"
+   "detail": "on record after the forgery: PASS by world@4a370fd972c1; after the release run: FAIL; exit 3; released: None; file in the release folder: False"
   },
   {
    "id": "REL-03",

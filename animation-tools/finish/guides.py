@@ -70,7 +70,7 @@ class Blender:
     def __init__(s,exe,bake,logs): s.exe,s.bake,s.logs=exe,bake,Path(logs)
     def jobs(s,J,name):
         jp=s.logs/f'{name}.jobs.json'; jp.write_text(json.dumps(J)); blender(s.exe,s.bake,[s.logs/'_x',jp],s.logs/f'{name}.log'); jp.unlink()
-    def views(s,folder,a,b,name): blender(s.exe,s.bake,[folder,a,b,1],s.logs/f'{name}.log')
+    def views(s,folder,a,b,name): blender(s.exe,s.bake,[folder,a,b,1,'steady'],s.logs/f'{name}.log')
 def build(plan_path,bake_path,version,out,shots,exe='blender',painter=None):
     out=Path(out)
     if out.exists() and any(out.iterdir()): raise SystemExit(f'{out} is not empty: a guide pack is never written over')

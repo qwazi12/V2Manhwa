@@ -1,6 +1,7 @@
 """Blender: draws the baked frames in grey. blender -b --factory-startup -P render.py -- OUT [first last step]"""
 import bpy,json,math,sys,random; from mathutils import Vector as X,Matrix as M
 A=sys.argv[sys.argv.index('--')+1:]; OUT=A[0]; JOBS=json.load(open(A[1])) if len(A)==2 and A[1].endswith('.json') else None      # JOBS: guides for the artist, people only on white
+STEADY=bool(JOBS) or 'steady' in A      # guide pictures are drawn through exactly the camera the movement file states: the grey film's impact shake is left out of them
 B=json.load(open('bake.json')); a,b,st=[int(v) for v in A[1:4]] if len(A)>3 else (0,len(B['frames'])-1,1)
 bpy.ops.wm.read_factory_settings(use_empty=True); s=bpy.context.scene; co=s.collection; C=lambda p:X((p[0],p[2],p[1]))
 def me(op,**k): op(**k); o=bpy.context.object; m=o.data; bpy.data.objects.remove(o); [setattr(p,'use_smooth',True) for p in m.polygons]; return m
@@ -44,7 +45,7 @@ def allo(f): return [v for k,v in f.items() if k!='hair']+f['hair']
 KEEP={o.name for f in FIG.values() for o in ([v for k,v in f.items() if k!='hair']+f['hair'])}
 if JOBS and not JOBS[0].get('plate'): w.color=(1,1,1); d.show_shadows=False; w.use_nodes=False
 for n in (range(len(JOBS)) if JOBS else range(a,b+1,st)):
-    JB=JOBS[n] if JOBS else None; F=JB['frame'] if JB else B['frames'][n]; t=F['t']; e,l=C(F['eye']),C(F['look']); sk=.05*max(0,1-(t-23)/.7) if 23<=t<23.7 else 0; e=e+X((sk*math.sin(n*2.1),0,sk*math.cos(n*2.9))); cam.matrix_world=M.Translation(e)@(l-e).to_track_quat('-Z','Y').to_matrix().to_4x4()@M.Rotation(math.radians(F.get('roll',0)),4,'Z'); cd.angle=math.radians(F['fov'])
+    JB=JOBS[n] if JOBS else None; F=JB['frame'] if JB else B['frames'][n]; t=F['t']; e,l=C(F['eye']),C(F['look']); sk=.05*max(0,1-(t-23)/.7) if 23<=t<23.7 and not STEADY else 0; e=e+X((sk*math.sin(n*2.1),0,sk*math.cos(n*2.9))); cam.matrix_world=M.Translation(e)@(l-e).to_track_quat('-Z','Y').to_matrix().to_4x4()@M.Rotation(math.radians(F.get('roll',0)),4,'Z'); cd.angle=math.radians(F['fov'])
     for i,f in FIG.items():
         on=i in F['J']; [hide(o,not on) for o in allo(f)]
         if on: pose(i,F['J'][i],B['h'][i])

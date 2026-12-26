@@ -1,11 +1,13 @@
 """Positions of everything for every frame, for Blender. Loose stones come from the world engine's physics.
 bake.py SCENE.py OUT.json    The scene file gives the figures F, frame(t), cam(t), T0, T1, FPS, the world file WORLD (path, relative to the scene file),
-and, optionally: seen(figure, t) -> 0 to 1, how much of a figure shows (someone forming out of haze); and, if hair moves: HAIR_LIFT {figure: where the hair is tied} and wind(t, frame number, figure, hair root) -> the air's push on it."""
+and, optionally: seen(figure, t) -> 0 to 1, how much of a figure shows (someone forming out of haze); and, if hair moves: HAIR_LIFT {figure: where the hair is tied} and wind(t, frame number, figure, hair root) -> the air's push on it.
+HAIR_AIR=dict(gain={force id or kind: number}) in the scene file replaces wind(): every node of the hair is then moved by the world's own field at that node
+(World.field, the one the loose stones answer), times the gain the scene declares for hair for each force. One air, one direction, one clock."""
 import sys,json; from pathlib import Path
 if len(sys.argv)<3: sys.exit('usage: python3 bake.py SCENE.py OUT.json')
 sys.path.insert(0,str(Path(__file__).resolve().parent)); sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'gates')); import planfile
 SC=planfile.load(sys.argv[1]); globals().update({k:v for k,v in vars(SC).items() if not k.startswith('__')}); from engine import World
-LIFT=getattr(SC,'HAIR_LIFT',{}); wind=getattr(SC,'wind',lambda t,n,i,a0:0); seen=getattr(SC,'seen',lambda i,t:1.)      # seen(figure, t): how much of the figure shows, 0 to 1 (haze, a fade); written to diag for the gates and every later stage
+LIFT=getattr(SC,'HAIR_LIFT',{}); wind=getattr(SC,'wind',lambda t,n,i,a0:0); AIRH=getattr(SC,'HAIR_AIR',None); seen=getattr(SC,'seen',lambda i,t:1.)      # seen(figure, t): how much of the figure shows, 0 to 1 (haze, a fade); written to diag for the gates and every later stage
 W=World(str(Path(sys.argv[1]).resolve().parent/WORLD)); N=int(round((T1-T0)*FPS)); O=dict(fps=FPS,unit='m',places=W.d['places'],h={i:F[i].h for i in F},hair={i:F[i].hair for i in F},frames=[],stones={i:e['size'] for i,e in W.ent.items() if e['kind']=='debris'})
 S={}
 for n in range(N):
@@ -17,7 +19,7 @@ for n in range(N):
             if st is None or np.linalg.norm(st[0][0]-a0)>1: st=[np.array([a0-UP*L*k for k in range(m+1)])]*2
             p,o=st; sub=3
             for _ in range(sub):
-                w=wind(t,n,i,a0)
+                w=wind(t,n,i,a0) if AIRH is None else np.array([W.field(x_,t,AIRH.get('gain')) for x_ in p])
                 v=(p-o)*.93; o=p.copy(); p=p+v+(w-UP*9.8)*(1/72)**2*2.0; p[0]=a0
                 for _ in range(8):
                     for k in range(m): g=p[k+1]-p[k]; x=np.linalg.norm(g); p[k+1]-=g/max(x,1e-9)*(x-L)*(1 if k==0 else .5); p[k]+=(g/max(x,1e-9)*(x-L)*.5 if k else 0)

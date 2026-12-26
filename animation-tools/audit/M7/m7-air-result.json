@@ -1,0 +1,112 @@
+{
+ "suite": "m7-air",
+ "rules": {
+  "air": "air-1"
+ },
+ "passed": 17,
+ "of": 17,
+ "tests": [
+  {
+   "id": "AIR-P1",
+   "name": "one gust, four kinds of thing in the open: each moves, each the way the air goes, none before the air does, each comes back or settles when it stops",
+   "state": "ok",
+   "detail": "hair: travels 33.2 cm, goes 0 degrees off the air; sash: travels 22.0 cm, goes 0 degrees off the air; branch: travels 8.4 cm, goes 0 degrees off the air; dust: 115 grain(s) lifted, goes 0 degrees off the air"
+  },
+  {
+   "id": "AIR-P2",
+   "name": "each answers as what it is, not all at once: the branch, the sash and the hair begin at different moments, and the leaf lets go of the branch only when the air is strong enough",
+   "state": "ok",
+   "detail": "begin after the air does by: branch 0.17 s, sash 0.21 s, hair 0.25 s; the leaf is on the branch at 1.0 s, loose by the end and on the ground 9.6 m downwind"
+  },
+  {
+   "id": "AIR-P3",
+   "name": "what is fixed stays fixed: the hair and sash stay on their anchors in every frame and never stretch, the set paving stone does not move at all",
+   "state": "ok",
+   "detail": "hair: fixed end at most 0.00 mm from its anchor; end to end at most 0.500 m of 0.500 m; paving: moves 0.00 mm in air of 6.5 m/s2"
+  },
+  {
+   "id": "AIR-P4",
+   "name": "shelter is real: the same hair 1.6 m behind a wall, in the same gust, moves a fraction of what it does in the open",
+   "state": "ok",
+   "detail": "sheltered (the air here is 1.0 of 6.5 m/s2 in the open); travels 6.0 cm; the same thing in the open (hair) travels 33.2 cm"
+  },
+  {
+   "id": "AIR-P5",
+   "name": "no wind, no motion: with the air still for ten seconds nothing travels, no grain is lifted, the leaf stays on the branch, and nothing is failed for not answering",
+   "state": "ok",
+   "detail": "verdict PASS; hair: travels 0.0 mm in the 10.04 s before any air moves; dust: 0 grain(s) lifted in the 10.04 s before any air moves"
+  },
+  {
+   "id": "AIR-N1",
+   "name": "a thing in the wind that does not move fails; with a stated physical reason it goes to a person, it never passes by itself",
+   "state": "ok",
+   "detail": "no reason: FAIL | air of 6.5 m/s2 for 3.12 s; travels 0.0 cm. No reason is given; with a reason: NEEDS REVIEW"
+  },
+  {
+   "id": "AIR-N2",
+   "name": "nothing picks a direction of its own: a sash that streams against the wind fails",
+   "state": "ok",
+   "detail": "AIR-03 FAIL | goes 180 degrees off the air"
+  },
+  {
+   "id": "AIR-N3",
+   "name": "motion added just to have motion fails: hair that sways 3 cm while the air is still",
+   "state": "ok",
+   "detail": "AIR-07 FAIL | travels 30.0 mm in the 1.04 s before any air moves"
+  },
+  {
+   "id": "AIR-N4",
+   "name": "effect does not come before cause: a branch that starts to bend 0.6 s before the gust reaches it fails",
+   "state": "ok",
+   "detail": "AIR-06 FAIL, AIR-07 FAIL | 4 s after the air stops it is still 6.8 cm from where it began (89% of its furthest)"
+  },
+  {
+   "id": "AIR-N5",
+   "name": "when the air stops, a thing does not stay blown: hair left streaming four seconds after the gust fails",
+   "state": "ok",
+   "detail": "AIR-06 FAIL | 4 s after the air stops it is still 30.1 cm from where it began (91% of its furthest)"
+  },
+  {
+   "id": "AIR-N6",
+   "name": "roots stay rooted: hair whose root leaves the head by 5 cm on one frame fails",
+   "state": "ok",
+   "detail": "AIR-05 FAIL | fixed end at most 50.00 mm from its anchor; end to end at most 0.500 m of 0.500 m"
+  },
+  {
+   "id": "AIR-N7",
+   "name": "the rigid and the sheltered are held to it too: a set stone that shifts 1 cm fails, and hair behind the wall that streams as if in the open fails",
+   "state": "ok",
+   "detail": "stone: moves 10.00 mm in air of 6.5 m/s2; hair in the lee: n); travels 33.2 cm; the same thing in the open (hair) travels 33.2 cm"
+  },
+  {
+   "id": "AIR-N8",
+   "name": "a cut is a camera matter, not a world matter: the simulation takes no camera at all, the dust of the gust is followed grain by grain to the ground, and a track in which the dust is started again (as at a cut) fails",
+   "state": "ok",
+   "detail": "115 grains lifted, fastest grain 4.0 m/s between frames; restarted track: jumps on 3 frame(s), first frame 70 at 31.4 m/s; the count of grains lifted goes down: grains were recreated"
+  },
+  {
+   "id": "AIR-N9",
+   "name": "what is not known is said, not guessed: a sash of unknown mass and stiffness is for a person; an unknown material fails; two things with one id fail",
+   "state": "ok",
+   "detail": "sash: cloth, root; not known and not guessed: mass, stiff (the material's default is used); banner: material 'silk' is not known; twin id: FAIL"
+  },
+  {
+   "id": "CAM-P1",
+   "name": "a camera that trucks 1 m past two fixed things, one 4 m off and one 12 m off, moves them across the picture by different amounts, three to one; neither has moved in the world. (That a painted background keeps this, and one flat sliding picture is refused, is tested on the assembler: BKD-P1 and BKD-N1 in the M5 suite.)",
+   "state": "ok",
+   "detail": "near thing -343.1 px, far thing -114.4 px, ratio 3.00"
+  },
+  {
+   "id": "AIR-R1",
+   "name": "KNOWN FAULT, measured by Dot on 26 Dec: in the sample scene the hair was pushed by a wind of its own while the stones answered the world field, almost opposite at film frame 619. With the hair asking the world field (HAIR_AIR), the two are one direction at the three moments measured",
+   "state": "ok",
+   "detail": "the scene file as it is still uses its own wind (the switch is off until the hair guides can be reissued): 0.7, 145.9, 179.1 degrees apart at 22.91, 25.28 and 35.99 s; with the switch on: 0.0, 0.0, 0.0"
+  },
+  {
+   "id": "AIR-R2",
+   "name": "the switch moves hair and nothing else: between the scene baked with its own wind and with the world field, no body joint of anyone differs on any of the 708 frames and no stone differs; the hair does, and by how much in shot W is measured so the drawings that show it can be judged",
+   "state": "ok",
+   "detail": "largest body difference 0.0000 m; stones the same: True; hair guide in shot W moves by up to ponytail 55 px, younghoon 46 px, fifth 18 px, hero 12 px, spiky 8 px, fourth 5 px, topknot 4 px"
+  }
+ ]
+}

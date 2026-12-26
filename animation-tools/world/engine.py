@@ -18,18 +18,32 @@ class World:
         s.d=json.loads(Path(d).read_text()) if not isinstance(d,dict) else d; d=s.d; s.dt=step; s.law=d['laws']; s.g=s.law.get('gravity',9.81); s.places={p['id']:p for p in d['places']}; s.ent={e['id']:e for e in d['entities']}
         s.end=max(q['t1'] for q in d['shots']); s.log=[]; s.hits=[]; s.track={}; s.run()
     # ---- shared forces: hair, cloth, smoke, rain, trees and loose things all ask this one function
-    def field(s,p,t):
-        """Acceleration (m/s2) a perfectly light thing would feel at p."""
+    def field(s,p,t,gain=None):
+        """Acceleration (m/s2) a perfectly light thing would feel at p. gain: {force id or kind: how strongly the asker answers that force}; a force not named counts in full."""
         a=np.zeros(3)
         for f in s.d['forces']:
-            k=key(f['strength'],t)
+            k=key(f['strength'],t)*(1 if gain is None else gain.get(f['id'],gain.get(f['kind'],1)))
             if abs(k)<1e-6: continue
-            if f['kind']=='wind': q=V(*f['dir']); a+=q/np.linalg.norm(q)*k*(1+f.get('gust',0)*math.sin(t*2.1+p[0]*.35)*math.cos(t*1.3+p[2]*.2))
+            if f['kind']=='wind': q=V(*f['dir']); q=q/np.linalg.norm(q); a+=q*k*(1+f.get('gust',0)*math.sin(t*2.1+p[0]*.35)*math.cos(t*1.3+p[2]*.2))*(s.lee(p,q) if s.law.get('shelter') else 1)
             else:
                 r=V(*f['pos'])-p; r[1]*=.3; n=np.linalg.norm(r); 
                 if n<.05: continue
                 R=f.get('radius',10); q=r/n*(1 if f['kind']=='pull' else -1)*k*(R/(R+n)); q[1]+=f.get('lift',0)*k*(R/(R+n)); a+=q
         return a
+    def lee(s,p,q,reach=6.,share=.15):
+        """How much of a wind blowing along q reaches p: `share` of it in the lee of a solid (within `reach` times the height the solid stands above p, straight upwind), all of it elsewhere.
+        Only worlds whose laws say shelter: true use it, so a world baked before this existed does not change."""
+        for b in s.solids():
+            top=b.get('base',0)+b['h']
+            if p[1]>=top: continue
+            lo=V(b['foot'][0],b.get('base',0),b['foot'][1]); hi=V(b['foot'][2],top,b['foot'][3]); d=-q; tn,tf=0.,np.inf
+            for i in (0,2):
+                if abs(d[i])<1e-9:
+                    if not lo[i]<=p[i]<=hi[i]: tn=np.inf
+                    continue
+                a_,b_=(lo[i]-p[i])/d[i],(hi[i]-p[i])/d[i]; tn=max(tn,min(a_,b_)); tf=min(tf,max(a_,b_))
+            if tn<=tf and tn<reach*(top-p[1]): return share
+        return 1.
     def rain(s,t): return key(s.d.get('weather',{}).get('rain',0),t)
     def covered(s,p): return any(q.get('roof') and q['foot'][0]<=p[0]<=q['foot'][2] and q['foot'][1]<=p[2]<=q['foot'][3] and p[1]<q.get('base',0)+q['h'] for q in s.places.values())
     def floor(s,p):
@@ -124,12 +138,14 @@ class World:
         """A hanging strand (hair, sash, robe hem, branch) as a chain. anchor(t)->point. Feels the same field as everything else."""
         m=MAT[material]; L=length/n; dt=1/96; t0=max(0,t-back); A=anchor(t0); P=np.array([A+V(0,-L*i,0) for i in range(n+1)]); O=P.copy()
         for j in range(int((t-t0)/dt)+1):
-            u=t0+j*dt; v=(P-O)*.985; O=P.copy(); f=s.field(P[-1],u)*m['catch']; P=P+v+(f+V(0,-s.g,0))*dt*dt; P[0]=anchor(u)
+            u=t0+j*dt; v=(P-O)*.985; O=P.copy(); f=s.field(P[-1],u)*m['catch']; P=P+v+(f+V(0,-s.g*(1-stiff),0))*dt*dt; P[0]=anchor(u)
             for _ in range(6):
                 for i in range(n):
                     d=P[i+1]-P[i]; q=np.linalg.norm(d); c=d/max(q,1e-9)*(q-L)
                     if i: P[i]+=c*.5; P[i+1]-=c*.5
                     else: P[i+1]-=c
+            if stiff>0:                                       # once a step a stiff strand is drawn back toward hanging straight from the node above (0 limp, 1 rigid); before, stiff was accepted and ignored
+                for i in range(n): P[i+1]+=(P[i]+V(0,-L,0)-P[i+1])*stiff
         return P
 class Camera:
     def __init__(s,q,t,w=1280,h=720):
