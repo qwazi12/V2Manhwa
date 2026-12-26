@@ -42,7 +42,7 @@ UNC = 0.25           # head heights: a landmark with a stated uncertainty over t
 UNC_PX = 4
 LM = dict(head_center='head', neck='neck', pelvis='hip', left_shoulder='Lsh', right_shoulder='Rsh', left_elbow='Lelbow', right_elbow='Relbow', left_wrist='Lhand', right_wrist='Rhand',
           left_hand='Lhand', right_hand='Rhand', left_knee='Lknee', right_knee='Rknee', left_ankle='Lankle', right_ankle='Rankle', left_foot='Lankle', right_foot='Rankle')
-PROXY = {'face_skin_centroid_proxy': 'head'}      # a point that moves with a joint without being it: good for motion, not for where the joint sits
+PROXY = {'face_skin_centroid_proxy': 'head', 'crotch_apex_proxy': 'hip'}      # a point that moves with a joint without being it: good for motion, not for where the joint sits
 REQUIRED = ('head', 'hip', 'Lhand', 'Rhand', 'Lankle', 'Rankle')
 VIS = ('visible', 'occluded', 'out-of-frame', 'ambiguous')
 PROPOSAL = re.compile(r'guide|generat|self|worker|copied|declared|propos', re.I)

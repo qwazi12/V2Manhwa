@@ -1,4 +1,4 @@
-"""M9 EACH ACTOR IN THE DRAWINGS SUITE (finish/art_actors.py, rules art-1).
+"""M9 EACH ACTOR IN THE DRAWINGS SUITE (finish/art_actors.py, rules art-2).
   python3 regress/m9_art.py [OUT.json]
 Made-up scene: two people, a and b, drawn together on one cel (the contact pair case), twelve exposures on twos. a always acts. Each test
 changes what is DRAWN of b, or what is CLAIMED of b, one thing at a time; the cels are painted by code and the observations are read off
