@@ -26,9 +26,14 @@ other rule version neither clears nor hides them.
   m.resolve('bake','blocking',finding_id,by='owner',reason='...',evidence='what was looked at')
   guard(m,ids,POLICY,mode)                                mode 'release' stops on any problem; mode 'draft' returns them
 
+WRITES. Every change is one transaction: take the exclusive lock, read the file as it is on disk NOW, apply the one change, write a
+temporary file, flush it to disk, and swap it in. Two tools writing at once can neither lose each other's records nor leave half a file.
+A tool that cannot get the lock in LOCK_WAIT seconds stops with an error; it never writes without it.
+
 Problem codes: UNREGISTERED, MISSING FILE, CHANGED, RECORD CHANGED, STALE INPUT, CYCLE, UNKNOWN KIND, NO REQUIREMENTS, NO VERDICT,
 STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED."""
-import json,hashlib,os,datetime; from pathlib import Path
+import json,hashlib,os,datetime,fcntl,time,contextlib; from pathlib import Path
+LOCK_WAIT=30
 SCHEMA=2; VERDICTS=('PASS','FAIL','NEEDS REVIEW')
 class Blocked(SystemExit):
     def __init__(s,problems):
@@ -50,18 +55,48 @@ def gates_for(policy,kind):
     return G[kind],None
 class Manifest:
     def __init__(s,path,project=''):
-        s.path=Path(path); s.root=s.path.parent
-        s.d=json.loads(s.path.read_text()) if s.path.exists() else dict(schema=SCHEMA,project=project,source=dict(origin='',authorised=False,by='',date='',note='not recorded'),artifacts={},verdicts=[],resolutions=[],releases=[])
+        s.path=Path(path); s.root=s.path.parent; s.project=project; s._held=False; s._load()
+    def _load(s):
+        s.d=json.loads(s.path.read_text()) if s.path.exists() else dict(schema=SCHEMA,rev=0,project=s.project,source=dict(origin='',authorised=False,by='',date='',note='not recorded'),artifacts={},verdicts=[],resolutions=[],releases=[])
         if s.d.get('schema')!=SCHEMA: raise SystemExit(f"{s.path} is manifest schema {s.d.get('schema')}; this tool writes schema {SCHEMA}. Old approvals are not carried over: move the old file aside and register again.")
-    def save(s): t=s.path.with_suffix('.tmp'); t.write_text(json.dumps(s.d,indent=1,ensure_ascii=False)); os.replace(t,s.path)
+    def _write(s):
+        s.d['rev']=s.d.get('rev',0)+1; t=s.path.with_name(f'{s.path.name}.{os.getpid()}.tmp')
+        with open(t,'w') as f: f.write(json.dumps(s.d,indent=1,ensure_ascii=False)); f.flush(); os.fsync(f.fileno())
+        os.replace(t,s.path)
+    @contextlib.contextmanager
+    def _lock(s):
+        s.root.mkdir(parents=True,exist_ok=True); f=open(s.path.with_name(s.path.name+'.lock'),'w'); t0=time.time()
+        try:
+            while True:
+                try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB); break
+                except OSError:
+                    if time.time()-t0>LOCK_WAIT: raise SystemExit(f'{s.path}: another tool has held the manifest lock for {LOCK_WAIT} s. Nothing was written. Find what is holding it before running this again.')
+                    time.sleep(.02)
+            yield
+        finally: f.close()
+    @contextlib.contextmanager
+    def _tx(s):
+        """one change: lock, read what is on disk now, change it, write it whole. A change that raises writes nothing."""
+        if s._held: yield; return
+        with s._lock():
+            s._held=True; s._load()
+            try: yield; s._write()
+            except BaseException: s._load(); raise
+            finally: s._held=False
+    def save(s):
+        """write this copy as it stands, under the lock. For repair by hand and for tests that tamper; tools use the methods below."""
+        with s._lock(): s._write()
     def file(s,i): return s.root/s.d['artifacts'][i]['path']
-    def source(s,origin,authorised,by='',note=''): s.d['source']=dict(origin=origin,authorised=bool(authorised),by=by,date=now(),note=note); s.save()
+    def source(s,origin,authorised,by='',note=''):
+        with s._tx(): s.d['source']=dict(origin=origin,authorised=bool(authorised),by=by,date=now(),note=note)
     def _upstream(s,i,seen=None):
         seen=set() if seen is None else seen
         for p in s.d['artifacts'].get(i,{}).get('parents',[]):
             if p['id'] not in seen: seen.add(p['id']); s._upstream(p['id'],seen)
         return seen
     def register(s,i,kind,path,parents=(),shot=None,frames=None,draft=False,note=''):
+        with s._tx(): return s._register(i,kind,path,parents,shot,frames,draft,note)
+    def _register(s,i,kind,path,parents,shot,frames,draft,note):
         A=s.d['artifacts']; f=s.root/path; old=A.get(i)
         if not f.exists(): raise Blocked([dict(code='MISSING FILE',artifact=i,detail=f'{path} does not exist, so it cannot be registered')])
         if old and old['kind']!=kind: raise Blocked([dict(code='RECORD CHANGED',artifact=i,detail=f"{i} is registered as kind '{old['kind']}' and cannot become '{kind}'; a different kind of file needs its own id")])
@@ -73,8 +108,10 @@ class Manifest:
             par.append(dict(id=p,sha256=sha(s.file(p)),fp=A[p]['fp'],version=A[p]['version']))
         frames=list(frames) if frames is not None else None; h=sha(f); fp=fingerprint(kind,h,par,shot,frames,draft); same=bool(old) and old['fp']==fp
         A[i]=dict(id=i,kind=kind,path=str(path),sha256=h,fp=fp,version=(old['version'] if same else (old['version']+1 if old else 1)),parents=par,shot=shot,frames=frames,draft=bool(draft),note=note,registered=(old['registered'] if same else now()))
-        s.save(); return A[i]
+        return A[i]
     def record(s,i,gate,verdict,evidence=(),rule_version='',tool=''):
+        with s._tx(): s._record(i,gate,verdict,evidence,rule_version,tool)
+    def _record(s,i,gate,verdict,evidence,rule_version,tool):
         if verdict not in VERDICTS: raise ValueError(f'verdict must be one of {VERDICTS}, got {verdict!r}: missing or unclear evidence is NEEDS REVIEW, never PASS')
         if not rule_version: raise ValueError('a verdict names the rule version it was judged under')
         E=[dict(e) for e in evidence]
@@ -88,7 +125,7 @@ class Manifest:
         if i not in s.d['artifacts']: raise Blocked([dict(code='UNREGISTERED',artifact=i,gate=gate,detail='a verdict needs a registered file to belong to')])
         a=s.d['artifacts'][i]
         if not s.file(i).exists() or sha(s.file(i))!=a['sha256']: raise Blocked([dict(code='CHANGED',artifact=i,gate=gate,detail='the file is not the registered version; register it again before recording a verdict')])
-        s.d['verdicts'].append(dict(artifact=i,sha256=a['sha256'],fp=a['fp'],version=a['version'],gate=gate,verdict=verdict,rule_version=rule_version,tool=tool,evidence=E,time=now())); s.save()
+        s.d['verdicts'].append(dict(artifact=i,sha256=a['sha256'],fp=a['fp'],version=a['version'],gate=gate,verdict=verdict,rule_version=rule_version,tool=tool,evidence=E,time=now()))
     def verdict(s,i,gate,rule_version=None):
         """latest verdict of this gate for the registered version (same version number and fingerprint), or None"""
         a=s.d['artifacts'][i]; v=[x for x in s.d['verdicts'] if x['artifact']==i and x['gate']==gate and x['version']==a['version'] and x.get('fp')==a['fp'] and (rule_version is None or x['rule_version']==rule_version)]
@@ -100,11 +137,13 @@ class Manifest:
         v=s.verdict(i,gate,rule_version); return [e for e in (v['evidence'] if v else []) if e['verdict']!='PASS' and not (open_only and e['verdict']=='NEEDS REVIEW' and s._resolved(i,v,e))]
     def resolve(s,i,gate,finding,by,reason,evidence,rule_version=None):
         """a named person settles ONE finding of the current version. Needs who, why and what was looked at."""
+        with s._tx(): s._resolve(i,gate,finding,by,reason,evidence,rule_version)
+    def _resolve(s,i,gate,finding,by,reason,evidence,rule_version):
         if not (str(by).strip() and str(reason).strip() and str(evidence).strip()): raise ValueError('a decision names who decided, why, and the evidence that was looked at')
         v=s.verdict(i,gate,rule_version) if i in s.d['artifacts'] else None; e=next((x for x in (v['evidence'] if v else []) if x.get('finding')==finding),None)
         if e is None: raise ValueError(f'{finding} is not a finding of the current version of {i} [{gate}]')
         if e['verdict']!='NEEDS REVIEW': raise ValueError(f'{finding} is a FAIL. A FAIL is fixed and checked again, never resolved by a decision.')
-        a=s.d['artifacts'][i]; s.d['resolutions'].append(dict(artifact=i,version=a['version'],fp=a['fp'],gate=gate,rule_version=v['rule_version'],finding=finding,by=by,reason=reason,evidence=evidence,time=now())); s.save()
+        a=s.d['artifacts'][i]; s.d['resolutions'].append(dict(artifact=i,version=a['version'],fp=a['fp'],gate=gate,rule_version=v['rule_version'],finding=finding,by=by,reason=reason,evidence=evidence,time=now()))
     def own(s,i,policy):
         """problems of this one artifact"""
         P=[]; add=lambda code,detail,gate=None: P.append(dict(code=code,artifact=i,gate=gate,detail=detail)); a=s.d['artifacts'].get(i)
@@ -153,8 +192,11 @@ def guard(m,ids,policy,mode):
     return P
 def promote(m,i,policy,dest):
     """copy an artifact into the release folder. Only possible when it and everything under it is clean."""
-    import shutil; guard(m,[i],policy,'release'); a=m.d['artifacts'][i]; Path(dest).parent.mkdir(parents=True,exist_ok=True); shutil.copy(m.file(i),dest)
-    m.d['releases'].append(dict(artifact=i,sha256=a['sha256'],fp=a['fp'],version=a['version'],to=str(dest),time=now())); m.save(); return dest
+    import shutil
+    with m._tx():                                               # judged and copied under the lock, against what is on disk at that moment
+        guard(m,[i],policy,'release'); a=m.d['artifacts'][i]; Path(dest).parent.mkdir(parents=True,exist_ok=True); shutil.copy(m.file(i),dest)
+        m.d['releases'].append(dict(artifact=i,sha256=a['sha256'],fp=a['fp'],version=a['version'],to=str(dest),time=now()))
+    return dest
 if __name__=='__main__':
     import sys; m=Manifest(sys.argv[1]); A=m.d['artifacts']; print(f"{len(A)} artifacts, {len(m.d['verdicts'])} verdicts, {len(m.d['resolutions'])} decisions, source authorised: {m.d['source'].get('authorised')}")
     for i,a in A.items(): print(f"  v{a['version']:<3}{a['kind']:8}{i:28}"+' '.join(f"{v['gate']}={v['verdict']}" for g in sorted({x['gate'] for x in m.d['verdicts'] if x['artifact']==i}) for v in [m.verdict(i,g)] if v))

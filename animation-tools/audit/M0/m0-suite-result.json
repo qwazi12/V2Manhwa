@@ -1,7 +1,7 @@
 {
  "public": {
-  "total": 91,
-  "passed": 91
+  "total": 96,
+  "passed": 96
  },
  "private": {
   "total": 5,
@@ -624,6 +624,41 @@
    "scope": "public",
    "state": "ok",
    "detail": "[('CYCLE', 'film'), ('RECORD CHANGED', 'bake')]"
+  },
+  {
+   "id": "REG-40",
+   "name": "eight tools write to one manifest at the same moment: no record is lost and the file stays whole",
+   "scope": "public",
+   "state": "ok",
+   "detail": "with the lock: 8 of 8 files, 40 of 40 verdicts, 49 writes counted (49 expected), 8 of 8 tools finished"
+  },
+  {
+   "id": "REG-40b",
+   "name": "control: the same eight tools without the lock and re-read do lose records, so the test can tell the difference",
+   "scope": "public",
+   "state": "ok",
+   "detail": "without: 1 of 8 files, 5 of 40 verdicts"
+  },
+  {
+   "id": "REG-40c",
+   "name": "a second tool that opened the manifest earlier does not overwrite what the first has since recorded",
+   "scope": "public",
+   "state": "ok",
+   "detail": "the review recorded by the first tool is still there after the second tool wrote: True"
+  },
+  {
+   "id": "REG-40d",
+   "name": "a change that fails half way writes nothing",
+   "scope": "public",
+   "state": "ok",
+   "detail": "4 of 4 files still on record"
+  },
+  {
+   "id": "REG-40e",
+   "name": "a tool that cannot get the lock stops with an error and writes nothing",
+   "scope": "public",
+   "state": "ok",
+   "detail": "refused after waiting; the source record is unchanged"
   },
   {
    "id": "REG-23",

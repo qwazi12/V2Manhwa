@@ -238,6 +238,34 @@ report('REG-31b','the same drawing re-registered for another shot or frame range
 d,m=studio(); m.d['artifacts']['s1']['frames']=[0,48]; m.save(); g=codes(m); m.d['artifacts']['s2']['kind']='panel'; m.save(); g_=codes(m); expect('REG-31c','a manifest entry edited by hand (frame range, then kind)',g|g_,{('RECORD CHANGED','s1'),('RECORD CHANGED','s2')})
 d,m=studio(); report('REG-32','an input loop is refused when registering',refuses(lambda:m.register('bake','bake','bake.json',parents=['film'])) and refuses(lambda:m.register('s1','sheet','s1.png',parents=['s1'])),'both refused')
 m.d['artifacts']['bake']['parents']=[dict(id='film',sha256=sha(d/'film.mp4'),fp=m.d['artifacts']['film']['fp'],version=1)]; m.save(); g=codes(m); report('REG-32b','an input loop written into the manifest by hand is found, and the check still ends',any(c=='CYCLE' for c,_ in g),f'{sorted(g)}')
+# ---- many tools writing at once
+WORK='''import sys,time; sys.path.insert(0,sys.argv[1]); import manifest as M; from pathlib import Path
+d=Path(sys.argv[2]); k=sys.argv[3]
+if sys.argv[4]=='unlocked':                                   # control: the old way, a private copy written back whole with no lock and no re-read
+    import contextlib
+    @contextlib.contextmanager
+    def tx(s): yield; s._write()
+    M.Manifest._tx=tx
+m=M.Manifest(d/"manifest.json")
+while not (d/"go").exists(): time.sleep(.001)
+(d/f"w{k}.txt").write_text(k); m.register("w"+k,"panel",f"w{k}.txt")
+for n in range(5): m.record("w"+k,"look","PASS",[dict(rule="T",verdict="PASS",observed=f"{k}-{n}")],rule_version="t-1")
+'''
+def crowd(mode,n=8):
+    d=Path(tempfile.mkdtemp(dir=T)); Manifest(d/'manifest.json').source('test fixture',False); P=[subprocess.Popen([sys.executable,'-c',WORK,str(R/'studio'),str(d),str(k),mode],stderr=subprocess.PIPE) for k in range(n)]
+    import time; time.sleep(.6); (d/'go').write_text('go'); err=[p.communicate()[1] for p in P]
+    try: m=Manifest(d/'manifest.json'); return len(m.d['artifacts']),len(m.d['verdicts']),m.d.get('rev',0),[p.returncode for p in P].count(0)
+    except Exception as x: return 0,0,0,f'manifest unreadable: {type(x).__name__}'
+a=crowd('locked'); b=crowd('unlocked')
+report('REG-40','eight tools write to one manifest at the same moment: no record is lost and the file stays whole',a[:2]==(8,40) and a[2]==49 and a[3]==8,f'with the lock: {a[0]} of 8 files, {a[1]} of 40 verdicts, {a[2]} writes counted (49 expected), {a[3]} of 8 tools finished')
+report('REG-40b','control: the same eight tools without the lock and re-read do lose records, so the test can tell the difference',b[:2]!=(8,40),f'without: {b[0]} of 8 files, {b[1]} of 40 verdicts')
+d,m=studio(); m2=Manifest(d/'manifest.json'); ids=review(m,[find('NEEDS REVIEW')]); g=codes(m2); m2.register('s1','sheet','s1.png',parents=['bake'],shot='A',frames=[0,12]); m3=Manifest(d/'manifest.json')
+report('REG-40c','a second tool that opened the manifest earlier does not overwrite what the first has since recorded',len(m3.findings('film','sequence',rule_version=RV(m3,'film','sequence')))==1,f"the review recorded by the first tool is still there after the second tool wrote: {len(m3.findings('film','sequence',rule_version=RV(m3,'film','sequence')))==1}")
+def boom():
+    with m._tx(): m.d['artifacts'].clear(); raise RuntimeError('tool crashed half way')
+n0=len(m3.d['artifacts']); r_=refuses(boom,exc=(RuntimeError,)); report('REG-40d','a change that fails half way writes nothing',r_ and len(Manifest(d/'manifest.json').d['artifacts'])==n0 and len(m.d['artifacts'])==n0,f'{len(Manifest(d/"manifest.json").d["artifacts"])} of {n0} files still on record')
+import fcntl as _f; lk=open(d/'manifest.json.lock','w'); _f.flock(lk,_f.LOCK_EX); import manifest as _M; w0=_M.LOCK_WAIT; _M.LOCK_WAIT=.3
+report('REG-40e','a tool that cannot get the lock stops with an error and writes nothing',refuses(lambda:Manifest(d/'manifest.json').source('changed while locked',False)) and Manifest(d/'manifest.json').d['source']['origin']=='test fixture','refused after waiting; the source record is unchanged'); _M.LOCK_WAIT=w0; lk.close()
 # ---- permission, drafts
 d,m=studio(auth=False); expect('REG-23','source material with no release permission on record',codes(m),{('NOT AUTHORISED','source')})
 d,m=studio(sheet='FAIL'); P=guard(m,['film'],POLICY,'draft'); (d/'draft.mp4').write_text('draft'); m.register('draft','film','draft.mp4',parents=['bake','s1','s2'],draft=True); passes(m,'draft')
