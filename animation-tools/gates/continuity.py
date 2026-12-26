@@ -92,8 +92,8 @@ def check(frames,shots,fps=24):
         prev=s
     return R
 if __name__=='__main__':
-    from pathlib import Path; R_=Path(__file__).resolve().parent.parent; sys.path.insert(0,str(R_/'grey3d')); from shots34 import SHOTS
-    R=check(json.load(open(sys.argv[1] if len(sys.argv)>1 else R_/'grey3d/bake.json'))['frames'],SHOTS)
+    import planfile; A=planfile.args(2,'gates/continuity.py PLAN.py BAKE.json'); SHOTS=planfile.load(A[0]).SHOTS
+    R=check(json.load(open(A[1]))['frames'],SHOTS)
     for r in R:
         if r['verdict']!='PASS' or '-v' in sys.argv: print(r['rule'],r['verdict'],r['shot'],r['frames'],'|',r['observed'],'| expected:',r['expected'])
     f=[r for r in R if r['verdict']=='FAIL']; print(f"CONTINUITY: {'FAIL' if f else 'PASS'} ({len(R)} checks, {len(f)} failed)"); sys.exit(1 if f else 0)

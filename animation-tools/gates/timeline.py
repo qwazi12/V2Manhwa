@@ -57,6 +57,6 @@ if __name__=='__main__':
     from pathlib import Path; R_=Path(__file__).resolve().parent.parent
     if len(sys.argv)>1 and sys.argv[1]=='video': R=check_video(sys.argv[2],int(sys.argv[3]))
     else:
-        sys.path.insert(0,str(R_/'grey3d')); from shots34 import SHOTS; R=check_plan(SHOTS)+check_bake(json.load(open(sys.argv[1] if len(sys.argv)>1 else R_/'grey3d/bake.json')),SHOTS)
+        import planfile; A=planfile.args(2,'gates/timeline.py PLAN.py BAKE.json   |   gates/timeline.py video FILE FRAMES'); SHOTS=planfile.load(A[0]).SHOTS; B_=json.load(open(A[1])); R=check_plan(SHOTS,B_['fps'])+check_bake(B_,SHOTS)
     for r in R: print(r['rule'],r['verdict'],r['shot'],r['frames'],'|',r['observed'],'| expected:',r['expected'])
     sys.exit(1 if any(r['verdict']=='FAIL' for r in R) else 0)

@@ -9,14 +9,14 @@ from cam import *
 FPS=24; W,H=1280,720; LIM=(2,4); RULES='cam-3'
 class Live:
     """the scene itself, for authoring. Not what the gate is recorded from."""
-    def __init__(s,sc): s.sc=sc
+    def __init__(s,sc): s.sc=sc; s.fps=FPS
     def h(s,i): return s.sc.F[i].h
     def shot(s,q):
         root=lambda i,t:s.sc.F[i].root(t); a,b=q['t']; n=round((b-a)*FPS); T=[a+i/FPS for i in range(n)]
         return n,[path(q,t,root) for t in T],[s.sc.frame(t) for t in T],[root(q['on'],t)*A((1,0,1)) if q.get('on') else A((0,0,0)) for t in T]
 class Baked:
     """the baked movement data: camera, bodies and path points exactly as every later stage will receive them"""
-    def __init__(s,B,shots): s.B=B; T0=shots[0]['t'][0]; c=lambda t:int(math.ceil((t-T0)*B['fps']-1e-6)); s.G={q['id']:(c(q['t'][0]),c(q['t'][1])) for q in shots}
+    def __init__(s,B,shots): s.B=B; s.fps=B['fps']; T0=shots[0]['t'][0]; c=lambda t:int(math.ceil((t-T0)*B['fps']-1e-6)); s.G={q['id']:(c(q['t'][0]),c(q['t'][1])) for q in shots}
     def h(s,i): return s.B['h'][i]
     def shot(s,q):
         a,b=s.G[q['id']]; F=s.B['frames'][a:b]; on=q.get('on')
@@ -25,6 +25,7 @@ class Baked:
 SIZE={'extreme close-up':(.62,9),'close-up':(.27,.72),'medium':(.125,.32),'over-shoulder':(.08,.3),'full':(.05,.135),'wide':(.018,.07),'extreme wide':(0,.03)}      # head height as a part of picture height
 ORDER=['extreme close-up','close-up','medium','over-shoulder','full','wide','extreme wide']
 def run(S,sc,goal):
+    FPS=sc.fps                                                  # the frame rate of what is being measured, not a built-in one
     X=[]; add=lambda s,rule,msg,sev='FAIL':X.append((s['id'],'EXCEPTION' if sev=='FAIL' and rule in s.get('ok',{}) else sev,rule,msg+(f" | reason: {s['ok'][rule]}" if rule in s.get('ok',{}) else '')))
     M=[]
     for k,s in enumerate(S):
@@ -114,7 +115,9 @@ def diagram(S,M,sc,out,anchors):
         used.append((x,y)); cv2.putText(m,s['id'],(x,y),0,.62,c,2,16)
     cv2.putText(m,'CAMERA PATHS FROM ABOVE   dot = start, arrow = travel, thin lines = view, 1 square = 2 m',(20,34),0,.75,(40,40,40),2,16); cv2.imwrite(str(Path(out,'camera-paths.png')),m)
 if __name__=='__main__':
-    import json; P=importlib.import_module(sys.argv[1]); sc=Baked(json.loads(Path(sys.argv[2]).read_text()),P.SHOTS) if sys.argv[2].endswith('.json') else Live(importlib.import_module(sys.argv[2])); out=sys.argv[3]; Path(out).mkdir(parents=True,exist_ok=True); anchors=getattr(P,'ANCHORS',{})
+    import json
+    if len(sys.argv)<4: sys.exit('usage: python3 camera_gate.py PLAN_MODULE BAKE.json|SCENE_MODULE OUT_DIR')
+    P=importlib.import_module(sys.argv[1]); sc=Baked(json.loads(Path(sys.argv[2]).read_text()),P.SHOTS) if sys.argv[2].endswith('.json') else Live(importlib.import_module(sys.argv[2])); out=sys.argv[3]; Path(out).mkdir(parents=True,exist_ok=True); anchors=getattr(P,'ANCHORS',{})
     X,M=run(P.SHOTS,sc,anchors.get('axis')); report(P.SHOTS,X,M,out,sys.argv[1],P.SHOTS[0]['t'][0]); diagram(P.SHOTS,M,sc,out,anchors)
     for a,b,c,d in X: print('NEEDS REVIEW (the plan asks for an exception)' if b=='EXCEPTION' else 'NEEDS REVIEW' if b=='REVIEW' else b,a,c,'|',d)
     bad=sum(x[1]=='FAIL' for x in X); rev=sum(x[1] in('EXCEPTION','REVIEW') for x in X); print('CAMERA GATE:','FAIL, %d faults'%bad if bad else 'NEEDS REVIEW, %d to decide'%rev if rev else 'PASS'); sys.exit(bool(bad))

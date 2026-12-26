@@ -1,6 +1,6 @@
 {
- "total": 59,
- "passed": 59,
+ "total": 75,
+ "passed": 75,
  "tests": [
   {
    "id": "MOV-N1",
@@ -276,7 +276,7 @@
    "id": "RUN-02",
    "name": "neither run is releasable and the report says why (exit code 3, not 0)",
    "state": "ok",
-   "detail": "exit codes 3, 3; ch34-sample blocked by ['DRAFT', 'FAIL', 'NEEDS REVIEW', 'NO VERDICT']; storm-street by ['NO VERDICT']"
+   "detail": "exit codes 3, 3; ch34-sample blocked by ['DRAFT', 'FAIL', 'NEEDS REVIEW', 'NO VERDICT']; storm-street by ['DRAFT', 'NO VERDICT']"
   },
   {
    "id": "RUN-03",
@@ -288,13 +288,13 @@
    "id": "RUN-04",
    "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
    "state": "ok",
-   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 124 findings identical: True"
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1220 findings identical: True"
   },
   {
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.1 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 8.0 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
@@ -304,9 +304,9 @@
   },
   {
    "id": "RUN-07",
-   "name": "a world that fails its gate (a three-metre person in a normal street): nothing is made from it",
+   "name": "a world that fails its gate (a three-metre person in a normal street): nothing is published from it, not even the diagnostic preview, which refuses such a world itself",
    "state": "ok",
-   "detail": "exit 1; world gate: FAIL; grey: BLOCKED; grey folder made: False"
+   "detail": "exit 1; world gate: FAIL; grey: FAILED; grey folder made: False"
   },
   {
    "id": "RUN-08",
@@ -342,13 +342,109 @@
    "id": "RUN-14",
    "name": "an input changes while the stage that reads it is running: nothing that stage made is registered",
    "state": "ok",
-   "detail": "b: FAILED (input a changed while the stage was running; nothing was reg); registered: False; c: BLOCKED"
+   "detail": "b: FAILED (input a changed while the stage was running (it is not the v); registered: False; c: BLOCKED"
   },
   {
    "id": "RUN-15",
    "name": "a PASS written into the manifest by hand under a tool name does not stand: the gate is run again and its own result replaces it",
    "state": "ok",
    "detail": "on record after the forgery: PASS; after the next run: FAIL; the report says: FAIL (the record said PASS by blocking@000000000000; it did not match the check and was re"
+  },
+  {
+   "id": "RUN-16",
+   "name": "the command exits 0 without writing its output while a file from an earlier run is still there: the old file is not taken for new",
+   "state": "ok",
+   "detail": "b: FAILED (failed 1 time(s), last: the command exited 0 but this attempt did not ); the earlier file is untouched: True, still version 1; c: BLOCKED"
+  },
+  {
+   "id": "RUN-17",
+   "name": "a stage that should make two files and makes one: neither is published or registered",
+   "state": "ok",
+   "detail": "b: FAILED (failed 1 time(s), last: the command exited 0 but this attempt did not ); b1 published: False; on record: []"
+  },
+  {
+   "id": "RUN-18",
+   "name": "two runners on the same project at the same moment: one copy of each file on record, nothing half-written, nothing left in staging",
+   "state": "ok",
+   "detail": "exit codes [3, 3]; versions {'a': 1, 'b': 1, 'c': 1}; staging left: False"
+  },
+  {
+   "id": "RUN-19",
+   "name": "an input is changed and changed back while the stage runs (same bytes, new version): the stage read a stale snapshot and publishes nothing",
+   "state": "ok",
+   "detail": "input a is version 3 with its first bytes; b: FAILED (input a changed while the stage was running (it is not the v); b published: False"
+  },
+  {
+   "id": "RUN-20",
+   "name": "the script a stage runs is one of its inputs: edit the script and what it made is made again, never reused",
+   "state": "ok",
+   "detail": "first run: RAN; unchanged: CURRENT; after the script was edited: RAN, version 2; the stage before it: CURRENT"
+  },
+  {
+   "id": "RUN-23",
+   "name": "a script imported by the script a stage runs is an input too: edit the imported one and what was made is made again",
+   "state": "ok",
+   "detail": "imported script on record as an input of c: True; after editing it: c RAN, version 2; b CURRENT"
+  },
+  {
+   "id": "REL-01",
+   "name": "control: release goes through the runner. Without the owner's signed permission nothing is copied; with it, and every gate passing in that run, the file is released read-only",
+   "state": "ok",
+   "detail": "before the owner signed: exit 3, released: None; after: exit 0, file in the release folder: True, writable: False"
+  },
+  {
+   "id": "REL-02",
+   "name": "a machine PASS forged into the record under the checker's own tool name, with the owner's permission in place: the release run checks again and releases nothing",
+   "state": "ok",
+   "detail": "on record after the forgery: PASS by world@a30323539cd3; after the release run: FAIL; exit 3; released: None; file in the release folder: False"
+  },
+  {
+   "id": "REL-03",
+   "name": "a gate that is not built yet cannot be satisfied by writing a PASS for it",
+   "state": "ok",
+   "detail": "problems: [('NOT BUILT', 'plate')]; release refused: True"
+  },
+  {
+   "id": "CAM-N9",
+   "name": "the camera gate measures at the frame rate of the data it is given, not a built-in one",
+   "state": "ok",
+   "detail": "data marked 12 fps is measured at 12; the sample at 24"
+  },
+  {
+   "id": "GEN-01",
+   "name": "no general tool names the sample chapter or carries a plan of its own: each must be told which plan and which data",
+   "state": "ok",
+   "detail": "19 general tools searched, chapter names found: none; run with no plan, each refuses with its usage line: True"
+  },
+  {
+   "id": "RUN-21",
+   "name": "a diagnostic stage makes a DRAFT even when its inputs pass: a preview is never the film",
+   "state": "ok",
+   "detail": "storm street world gate: PASS; grey preview registered as draft: True"
+  },
+  {
+   "id": "RUN-22",
+   "name": "a project file that is not valid is refused before anything runs or is written",
+   "state": "ok",
+   "detail": "the same stage id twice: refused; a need that is not declared earlier (or loops back): refused; an absolute output path: refused; an output path that climbs out: refused; a kind the policy does not know: refused; a command that is not this Python: refused; a source file outside the tools and the project: refused; an output folder inside the tools' code: refused"
+  },
+  {
+   "id": "GATE-01",
+   "name": "a checker that stops the process instead of returning a verdict is a FAIL on record, not a silent exit",
+   "state": "ok",
+   "detail": "gate result: FAIL; on record: FAIL: the check itself stopped without a verdict: SystemExit: the checker ga"
+  },
+  {
+   "id": "GATE-02",
+   "name": "all of a gate's evidence is kept on record, the passing lines too",
+   "state": "ok",
+   "detail": "the movement gate returned 102 lines; 102 are on record, 28 of them passes"
+  },
+  {
+   "id": "MOV-R2",
+   "name": "with no rig contract declaring rest lengths, the movement gate says so as a finding instead of passing on its own median",
+   "state": "ok",
+   "detail": "[('MOV-09', 'NEEDS REVIEW')]"
   },
   {
    "id": "RUN-13",

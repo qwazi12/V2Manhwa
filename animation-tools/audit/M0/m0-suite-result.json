@@ -1,7 +1,7 @@
 {
  "public": {
-  "total": 96,
-  "passed": 96
+  "total": 97,
+  "passed": 97
  },
  "private": {
   "total": 5,
@@ -333,7 +333,7 @@
   },
   {
    "id": "POS-06",
-   "name": "a clean made-up studio under the real policy: release allowed",
+   "name": "a clean made-up studio under the real policy, with test stand-ins for the two film checks that are not built yet: release allowed",
    "scope": "public",
    "state": "ok",
    "detail": "release blocked by: nothing; wanted nothing"
@@ -344,6 +344,13 @@
    "scope": "public",
    "state": "ok",
    "detail": "1 release recorded"
+  },
+  {
+   "id": "POS-06c",
+   "name": "the same clean studio under the policy as shipped: the film checks that are not built yet block it, whatever is written for them",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NOT BUILT', 'film')]; wanted [('NOT BUILT', 'film')]"
   },
   {
    "id": "REG-14",
@@ -581,7 +588,7 @@
    "name": "a background plate under the film: no plate check has been built, so it blocks",
    "scope": "public",
    "state": "ok",
-   "detail": "release blocked by: [('NO VERDICT', 'pl')]; wanted [('NO VERDICT', 'pl')]"
+   "detail": "release blocked by: [('NOT BUILT', 'pl')]; wanted [('NOT BUILT', 'pl')]"
   },
   {
    "id": "REG-35b",

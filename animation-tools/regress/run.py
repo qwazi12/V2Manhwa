@@ -9,7 +9,7 @@ import os
 SHOT=os.environ.get('SHOT','V')
 SRC=Path(sys.argv[1]) if len(sys.argv)>1 else R/'grey3d/bake.json'
 if not SRC.exists():                 # a clean checkout has no baked movement data: bake it from the code into a temporary folder
-    import tempfile; SRC=Path(tempfile.mkdtemp())/'bake.json'; subprocess.run([sys.executable,'bake.py',str(SRC)],cwd=R/'grey3d',capture_output=True)
+    import tempfile; SRC=Path(tempfile.mkdtemp())/'bake.json'; subprocess.run([sys.executable,'bake.py','scene34.py',str(SRC)],cwd=R/'grey3d',capture_output=True)
 B=json.load(open(SRC))['frames']; S={s['id']:s for s in SHOTS}; (A,HAND),(H,_)=S[SHOT]['meet'][:2]; NEXT=SHOTS[[s['id'] for s in SHOTS].index(SHOT)+1]['id']
 def span(i): return [n for n,F in enumerate(B) if S[i]['t'][0]<=F['t']<S[i]['t'][1]]
 def move(F,w,d):

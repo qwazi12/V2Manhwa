@@ -16,8 +16,10 @@ Positive tests prove that allowed things pass: a hold, a declared cut, a let-go,
 import sys,os,json,copy,tempfile,subprocess,shutil,numpy as np; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]
 import timeline as TL, continuity as CN, coverage as CV, blocking as BK, check as CK; from manifest import Manifest,guard,promote,Blocked,sha; from shots34 import SHOTS
-POLICY=CK.POLICY; T=Path(tempfile.mkdtemp()); OUT=[]; ARGS=[a for a in sys.argv[1:] if not a.startswith('--')]
-p=subprocess.run([sys.executable,'bake.py',str(T/'bake.json')],cwd=R/'grey3d',capture_output=True,text=True)
+import copy as _copy
+POLICY=_copy.deepcopy(CK.POLICY); POLICY['gates']['film'].update({g:g+'-test' for g,v in CK.POLICY['gates']['film'].items() if str(v).startswith('not-')})   # the real policy, with test stand-ins for the film checks that are not built yet (under the real one nothing of that kind can be released: POS-06c)
+T=Path(tempfile.mkdtemp()); OUT=[]; ARGS=[a for a in sys.argv[1:] if not a.startswith('--')]
+p=subprocess.run([sys.executable,'bake.py','scene34.py',str(T/'bake.json')],cwd=R/'grey3d',capture_output=True,text=True)
 if not (T/'bake.json').exists(): sys.exit('could not bake the movement data from this checkout:\n'+p.stdout+p.stderr)
 BAKE=json.loads((T/'bake.json').read_text()); S={s['id']:s for s in SHOTS}; G=TL.ranges(SHOTS)
 fails=lambda recs:{(r['rule'],r['shot']) for r in recs if r['verdict']=='FAIL'}
@@ -170,8 +172,9 @@ def codes(m,ids=('film',),policy=None):
     except Blocked as x: return {(q['code'],q['artifact']) for q in x.problems}
 def expect(i,name,got,want): report(i,name,want<=got if want else not got,f"release blocked by: {sorted(got) or 'nothing'}; wanted {sorted(want) or 'nothing'}")
 def rebuild(d,m,text): (d/'film.mp4').write_text(text); m.register('film','film','film.mp4',parents=['bake','s1','s2'],frames=[0,24])
-d,m=studio(); expect('POS-06','a clean made-up studio under the real policy: release allowed',codes(m),set())
+d,m=studio(); expect('POS-06','a clean made-up studio under the real policy, with test stand-ins for the two film checks that are not built yet: release allowed',codes(m),set())
 dest=d/'release/film.mp4'; promote(m,'film',POLICY,dest); report('POS-06b','the clean film is copied into the release folder and logged',dest.exists() and len(m.d['releases'])==1,f'{len(m.d["releases"])} release recorded')
+d,m=studio(); expect('POS-06c','the same clean studio under the policy as shipped: the film checks that are not built yet block it, whatever is written for them',codes(m,policy=CK.POLICY),{('NOT BUILT','film')})
 d,m=studio(sheet='FAIL'); expect('REG-14','a failed drawing sheet under the film',codes(m),{('FAIL','s2')})
 d,m=studio(); (d/'s2.png').unlink(); expect('REG-15','a drawing missing from disk',codes(m),{('MISSING FILE','s2')})
 d,m=studio(); (d/'s2.png').write_text('sheet two, touched up'); expect('REG-18','a drawing changed after it was approved',codes(m),{('CHANGED','s2')})
@@ -231,7 +234,7 @@ P3=copy.deepcopy(POLICY); P3['gates']['mystery']={}; expect('REG-30b','a kind li
 P4=copy.deepcopy(POLICY); P4['gates']['mystery']={'look':''}; expect('REG-30c','a required gate with no rule version',codes(m,policy=P4),{('NO REQUIREMENTS','x')})
 d,m=studio(); (d/'p.png').write_text('panel'); m.register('p','panel','p.png'); m.register('film','film','film.mp4',parents=['bake','s1','s2','p'],frames=[0,24]); passes(m,'film'); expect('POS-08','a declared raw input (a source panel) under the film needs no gate',codes(m),set())
 report('REG-36','no release policy given: nothing can be judged releasable',refuses(lambda:guard(m,['film'],None,'release')) and refuses(lambda:guard(m,['film'],{},'release')),'refused')
-d,m=studio(); (d/'pl.png').write_text('background'); m.register('pl','plate','pl.png'); m.register('film','film','film.mp4',parents=['bake','s1','s2','pl'],frames=[0,24]); passes(m,'film'); expect('REG-35','a background plate under the film: no plate check has been built, so it blocks',codes(m),{('NO VERDICT','pl')})
+d,m=studio(); (d/'pl.png').write_text('background'); m.register('pl','plate','pl.png'); m.register('film','film','film.mp4',parents=['bake','s1','s2','pl'],frames=[0,24]); passes(m,'film'); expect('REG-35','a background plate under the film: no plate check has been built, so it blocks',codes(m),{('NOT BUILT','pl')})
 d,m=studio(); m.d['verdicts']=[v for v in m.d['verdicts'] if not (v['artifact']=='film' and v['gate'] in('sequence','shot'))]; m.save(); g=codes(m); report('REG-35b','a film whose movement and shot reviews were never recorded',('NO VERDICT','film') in g,f'{sorted(g)}')
 d,m=studio(); report('REG-31','a registered sheet cannot be re-registered as another kind of file',refuses(lambda:m.register('s1','panel','s1.png')) and m.d['artifacts']['s1']['kind']=='sheet','refused; still a sheet')
 a=m.register('s1','sheet','s1.png',parents=['bake'],shot='B',frames=[0,12]); g=codes(m); b_=m.register('s2','sheet','s2.png',parents=['bake'],shot='A',frames=[0,18]); g_=codes(m)

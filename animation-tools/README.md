@@ -1,5 +1,9 @@
 # Animation tools
 
+## Start here
+- One command runs any project to a grey film and a gate report: `python3 studio/run.py projects/NAME.json`. See `RUNBOOK.md` (run, resume, logs, failures, release, signatures) and `CONFIG.md` (project file, release policy, roles).
+- Nothing here is approved for release. The sample is blocked by failed movement and blocking gates, nobody is enrolled as owner, and the film, plate and sound checks are not all built.
+
 Turns comic panels, or an original story, into planned and checked animation. Code only: no panels, drawings or chapter data are stored here. Use artwork you have the rights to.
 
 Needs Python 3 with OpenCV and NumPy, ffmpeg, and the Codex command line signed in (for reading and drawing pictures). The plan gate and the world engine need no AI.

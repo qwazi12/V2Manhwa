@@ -28,5 +28,5 @@ def events(frames,shots,fps=24):
             R.append(rec('INT-05',(cr is None or sp[cr]<1.6) and jm<.3,i,[ns[cr-1],ns[cr]] if cr else fr,'positions agree before and after: nobody runs past the person they are helping, nobody jumps',(f'passes them at {sp[cr]:.1f} m/s' if cr and sp[cr]>=1.6 else 'no pass at speed')+f', largest move in one frame {jm:.2f} m'))
     return R
 if __name__=='__main__':
-    import json,sys; sys.path.insert(0,'grey3d'); from shots34 import SHOTS
-    for r in events(json.load(open(sys.argv[1] if len(sys.argv)>1 else 'grey3d/bake.json'))['frames'],SHOTS): print(r['rule'],r['verdict'],r['shot'],r['frames'],'|',r['observed'])
+    import json,sys,planfile; A=planfile.args(2,'gates/interaction_check.py PLAN.py BAKE.json'); SHOTS=planfile.load(A[0]).SHOTS
+    for r in events(json.load(open(A[1]))['frames'],SHOTS): print(r['rule'],r['verdict'],r['shot'],r['frames'],'|',r['observed'])

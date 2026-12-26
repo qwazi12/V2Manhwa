@@ -1,10 +1,69 @@
 {
  "name": "storm-street",
  "about": "A second, unrelated world: a modern street in a storm. Our own invention. Grey only.",
- "source": {"origin": "our own test world", "note": "our own material; release permission still has to be recorded by the owner"},
+ "source": {
+  "origin": "our own test world",
+  "note": "our own material; release permission still has to be recorded by the owner"
+ },
  "stages": [
-  {"id": "code", "files": ["world/world_storm_street.py", "world/engine.py", "world/qa.py", "world/deliver.py"]},
-  {"id": "world", "needs": ["code"], "run": ["{py}", "world/world_storm_street.py", "{out}/world.json"], "makes": [{"id": "world", "kind": "world", "path": "world.json"}]},
-  {"id": "grey", "needs": ["world"], "cwd": "world", "run": ["{py}", "deliver.py", "{out}/world.json", "{out}/grey"], "makes": [{"id": "grey", "kind": "preview", "path": "grey/5-blocking.mp4"}, {"id": "contact-sheet", "kind": "preview", "path": "grey/6-contact-sheet.png"}, {"id": "continuity-report", "kind": "report", "path": "grey/7-continuity-report.md"}]}
+  {
+   "id": "code",
+   "files": [
+    "world/world_storm_street.py",
+    "world/engine.py",
+    "world/qa.py",
+    "world/deliver.py"
+   ]
+  },
+  {
+   "id": "world",
+   "needs": [
+    "code"
+   ],
+   "run": [
+    "{py}",
+    "world/world_storm_street.py",
+    "{stage}/world.json"
+   ],
+   "makes": [
+    {
+     "id": "world",
+     "kind": "world",
+     "path": "world.json"
+    }
+   ]
+  },
+  {
+   "id": "grey",
+   "needs": [
+    "world",
+    "code"
+   ],
+   "cwd": "world",
+   "run": [
+    "{py}",
+    "deliver.py",
+    "{out}/world.json",
+    "{stage}/grey"
+   ],
+   "makes": [
+    {
+     "id": "grey",
+     "kind": "preview",
+     "path": "grey/5-blocking.mp4"
+    },
+    {
+     "id": "contact-sheet",
+     "kind": "preview",
+     "path": "grey/6-contact-sheet.png"
+    },
+    {
+     "id": "continuity-report",
+     "kind": "report",
+     "path": "grey/7-continuity-report.md"
+    }
+   ],
+   "diagnostic": true
+  }
  ]
 }

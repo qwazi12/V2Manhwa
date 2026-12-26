@@ -1,4 +1,4 @@
-"""SPATIAL BLOCKING GATE. blocking.py SHOT_ID [bake.json] -> ch34/blocking/ID.{mp4,png,json}
+"""SPATIAL BLOCKING GATE. blocking.py PLAN.py BAKE.json OUT_DIR [SHOT_ID|all] -> OUT_DIR/ID.{mp4,png,json}
 One world state per timestamp, shown from five views at once (top, side, front, three-quarter, the shot's camera) with ground grid, paths, facing arrows,
 contact markers and a speed graph. Checks (records {rule,verdict,shot,frames,expected,observed}):
 BLK-01 braking distance against d=v^2/(2a)   BLK-02 no instant stop or start   BLK-03 no body passes through another
@@ -146,8 +146,8 @@ def views(frames,shot,SP,ns,who,out):
     while len(cells)%3: cells.append(np.full_like(cells[0],255))
     cv2.imwrite(str(out)+'.png',np.vstack([np.hstack(cells[r:r+3]) for r in range(0,len(cells),3)]))
 if __name__=='__main__':
-    import os,importlib; SHOTS=importlib.import_module(os.environ.get('PLAN','shots34')).SHOTS
-    B=json.load(open(sys.argv[2] if len(sys.argv)>2 else HERE.parent/'grey3d/bake.json'))['frames']; out=HERE.parent/'ch34/blocking'; out.mkdir(parents=True,exist_ok=True); bad=0
+    import planfile; A=planfile.args(3,'gates/blocking.py PLAN.py BAKE.json OUT_DIR [SHOT_ID|all]'); SHOTS=planfile.load(A[0]).SHOTS; sys.argv=[sys.argv[0]]+A[3:]
+    B=json.load(open(A[1]))['frames']; out=Path(A[2]); out.mkdir(parents=True,exist_ok=True); bad=0
     for s in SHOTS:
         if len(sys.argv)>1 and sys.argv[1] not in('all',s['id']): continue
         held=[b for (a,h),(b,j) in zip(s.get('meet',[])[::2],s.get('meet',[])[1::2])]+s.get('falling',[]); R,SP,ns,who=check(B,s,held=held); R+=events(B,[s])

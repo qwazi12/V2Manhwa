@@ -46,3 +46,9 @@ def frame(t):
     return {k:v for k,v in J.items() if 'hide' not in v}
 def cam(t):
     q=CAM.shot(SHOTS,t); e,l,f,r=CAM.path(q,t,lambda i,u:F[i].root(u)); return (q['t'][0],q['t'][1],q['id']+' '+q['panel'],q['beat'],0,0,f,r),e,l
+# ---- what the baker needs from this scene besides the figures: its world, and the air the hair moves through
+WORLD='../world/ch34-courtyard.json'
+HAIR_LIFT=dict(ponytail=.05)                                    # where the hair is tied, above (+) or below (-) the back of the head; others -.02
+def pull(t): return max(0,min(1,(23.0-t)/.1)) if t<23.1 else 0
+def wind(t,n,i,a0):                                             # the storm's pull towards the vortex, the blast at 23 s, and a little moving air
+    d=V(9,.9,5)-a0; d/=np.linalg.norm(d); return d*(17*pull(t))*(1+.35*math.sin(t*9+n*.1+len(i)))+(-d*70*max(0,1-(t-23)/.9) if 23<=t<23.9 else 0)+V(math.sin(t*2.3),0,math.cos(t*1.7))*.8

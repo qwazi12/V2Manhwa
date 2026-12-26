@@ -1,4 +1,6 @@
-"""Runs every check that needs no drawing on the chapter 34 sample and writes each verdict into the production manifest.
+"""THE SAMPLE'S OWN ENTRY POINT (chapter 34 regression scene), kept for its tests. Any project, this one included, runs through
+studio/run.py; the release policy is studio/policy.py; neither knows this chapter.
+Runs every check that needs no drawing on the chapter 34 sample and writes each verdict into the production manifest.
 python3 studio/check.py bake        re-check the movement data (source, joints, movement, camera, blocking, contact, timeline, continuity)
 python3 studio/check.py sheets      register the sample's old drawing sheets and film as DRAFT reference (they predate the manifest)
 python3 studio/check.py plan        register the whole-chapter plan and record story coverage and whole-frame timing (needs MANHWA_PROJECT)
@@ -12,32 +14,11 @@ import sys,json,subprocess,tempfile,importlib,os; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; G=R/'grey3d'; FILM=R/'film'; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(G),str(R/'plan')]
 from manifest import Manifest,guard,sha,Blocked
 import timeline,continuity,blocking,coverage,movement
-POLICY=dict(
- human={'playback':'owner','review':'reviewer'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
- raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
- gates={
-  'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
-  'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-3','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES},
-  'sheet': {'sheet':'sheet-1'},
-  'world': {'world':'world-1'},                   # a world file passes the world gate (scale, collision, support, cause, continuity, light, camera)
-  'preview':{'review':'review-1'},                # a grey preview is for looking at: only a reviewer's recorded look could clear it, and it is never the film
-  'plate': {'plate':'not-built'},                 # no background check exists yet: blocks until one is built (M3)
-  'sound': {'sound':'not-built'},                 # no sound check exists yet: blocks until one is built (M4)
-  'film':  {'timeline':timeline.RULES,
-            'sequence':'not-wired',               # film/sequence_gate.py results are not bound to the film's inputs yet: blocks until M1/M2 wires them
-            'shot':'not-wired',                   # film/shot_gate.py likewise
-            'playback':'owner-1'},                # the owner watches the whole film at speed; only a person can record this
- })
-PY=sys.executable
-def agg(E): return 'FAIL' if any(e['verdict']=='FAIL' for e in E) else 'NEEDS REVIEW' if (not E or any(e['verdict']!='PASS' for e in E)) else 'PASS'      # no evidence is never a pass
-def rec(rule,verdict,obs,exp='',shot='all',frames=None): return dict(rule=rule,verdict=verdict,shot=shot,frames=frames,expected=exp,observed=obs)
-def tool(rule,cmd,cwd,ok=None,keep=('FAIL','stretch','EXCEPTION')):
-    p=subprocess.run([PY,*map(str,cmd)],cwd=cwd,capture_output=True,text=True); o=p.stdout+p.stderr; good=(p.returncode==0) if ok is None else (ok in o)
-    return [rec(rule,'PASS' if good else 'FAIL',l.strip()[:200]) for l in o.splitlines() if any(k in l for k in keep)] or [rec(rule,'PASS' if good else 'FAIL',o.strip().splitlines()[-1][:200] if o.strip() else 'no output')]
+from policy import POLICY,PY,agg,rec,tool
 def bake_gates(m,i='bake'):
     """the sample's movement data through the routed gates (studio/gateset.py is the one place a gate is wired to its check)"""
     import gateset
-    def rerun(t): subprocess.run([PY,'bake.py',str(Path(t)/'bake.json')],cwd=G,capture_output=True); return Path(t)/'bake.json'
+    def rerun(t): subprocess.run([PY,'bake.py','scene34.py',str(Path(t)/'bake.json')],cwd=G,capture_output=True); return Path(t)/'bake.json'
     return gateset.run_gates(m,i,POLICY,gateset.Ctx(root=R,project=dict(plan='grey3d/shots34.py'),file=m.file(i),rerun=rerun))
 def open_manifest():
     f=FILM/'manifest.json'

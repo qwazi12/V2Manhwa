@@ -11,11 +11,13 @@ MOV-04 the head turns no more than 80 degrees from the chest, MEASURED from the 
 MOV-08 no limb changes length: every upper arm, forearm, thigh and shin, measured from the baked      FAIL
        joints, stays within 3% of that figure's usual length
 MOV-05 two heads, or two bodies, are never in the same place                                        FAIL
+MOV-09 the limbs are compared with the character's declared rest lengths (a versioned rig contract      NEEDS REVIEW until one is given
+       linked to an approved model sheet). MOV-08 alone cannot show a limb that is wrong all the time.
 MOV-06 who is in the picture in each shot (reported, never a fault here; the camera gate judges framing)
 Planted feet are judged by the blocking gate (BLK-05) and held contacts by the contact gate (INT), not here.
 check(bake, shots) -> records {rule, verdict, shot, frames, expected, observed}"""
 import sys,json,math,numpy as np; from pathlib import Path
-RULES='mov-3'; LIM=dict(hip=9.5,head=11.0); OTHER=17.0; PARTS=('hip','neck','head','Lknee','Rknee','Lankle','Rankle','Lhand','Rhand'); FAST=('hip','head','Lhand','Rhand','Lankle','Rankle'); ANK=.04
+RULES='mov-4'; LIM=dict(hip=9.5,head=11.0); OTHER=17.0; PARTS=('hip','neck','head','Lknee','Rknee','Lankle','Rankle','Lhand','Rhand'); FAST=('hip','head','Lhand','Rhand','Lankle','Rankle'); ANK=.04
 A=lambda v:np.array(v,float)
 SEG=dict(upper=('sh','elbow'),fore=('elbow','hand'),thigh=('hip','knee'),shin=('knee','ankle')); FACING=('nose','chestf','spine')
 fin=lambda v:isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v); vec=lambda v:isinstance(v,list) and len(v)==3 and all(fin(x) for x in v)
@@ -31,7 +33,7 @@ def in_view(f,p,asp=16/9):
     e,l=A(f['eye']),A(f['look']); d=l-e; d/=np.linalg.norm(d); r=np.cross([0,1,0],d); r/=np.linalg.norm(r); u=np.cross(d,r); q=A(p)-e; z=q@d
     if z<.1: return False
     k=1/math.tan(math.radians(f['fov']/2)); return abs((q@r)/z*k)<1 and abs((q@u)/z*k*asp)<1
-def check(B,shots):
+def check(B,shots,rig=None):
     F=B['frames']; fps=B['fps']; H=B.get('h',{}); R=[]; bad={}; T0=shots[0]['t'][0]; c=lambda t:int(math.ceil((t-T0)*fps-1e-6)); G={s['id']:(c(s['t'][0]),c(s['t'][1])) for s in shots}
     sid=lambda n:next((i for i,(a,b) in G.items() if a<=n<b),'all'); add=lambda rule,who,what,n,val:bad.setdefault((rule,sid(n),who,what),[]).append((n,val))
     miss=[n for n,f in enumerate(F) if not whole(f)]; broken=set(miss); LEN={}
@@ -82,10 +84,11 @@ def check(B,shots):
         worst=max(v,key=lambda q:abs(q[1]-1)) if rule=='MOV-08' else (min if rule in('MOV-01','MOV-05') else max)(v,key=lambda q:q[1]); R.append(rec(rule,'FAIL',shot,[v[0][0],v[-1][0]],want[rule],f'{who}: {what} in {len(v)} frame(s), worst {worst[1]:.2f} {unit[rule]} at frame {worst[0]}'))
     for r_ in('MOV-01','MOV-02','MOV-03','MOV-04','MOV-05','MOV-08'):
         if not any(x['rule']==r_ for x in R): R.append(rec(r_,'PASS','all',[0,len(F)-1],want[r_],f'no fault in {len(F)} frames'))
+    R.append(rec('MOV-09','NEEDS REVIEW','all',[0,len(F)-1],'limb lengths compared with rest lengths declared in a versioned rig contract linked to an approved model sheet','no rig contract was given: limbs were compared only with each figure\'s own usual length, which cannot show a limb that is wrong all the time' if rig is None else 'a rig contract was given, but the comparison against it is not built yet'))
     for i,v in seen.items(): R.append(rec('MOV-06','PASS',i,list(G.get(i,(0,0))),'reported','in the picture: '+(', '.join(f'{w} {sum(x)}/{len(x)}' for w,x in v.items() if any(x)) or 'nobody')))
     return R
 if __name__=='__main__':
-    import importlib; sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'grey3d')); B=json.loads(Path(sys.argv[1]).read_text()); R=check(B,importlib.import_module(sys.argv[2] if len(sys.argv)>2 else 'shots34').SHOTS)
+    import planfile; A=planfile.args(2,'gates/movement.py BAKE.json PLAN.py'); B=json.loads(Path(A[0]).read_text()); P_=planfile.load(A[1]); R=check(B,P_.SHOTS,rig=getattr(P_,'RIG',None))
     for r in R:
         if r['verdict']!='PASS' or r['rule']!='MOV-06': print(r['verdict'],r['rule'],r['shot'],'|',r['observed'])
     bad=[r for r in R if r['verdict']=='FAIL']; print('MOVEMENT GATE:','FAIL, %d findings'%len(bad) if bad else 'PASS'); sys.exit(bool(bad))

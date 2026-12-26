@@ -13,6 +13,22 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 — M1 step 5 and Dot's runner review: staging, lineage, one release path, chapter names out of general tools
+- Runner (`animation-tools/studio/run.py`) rewritten around a stage transaction, to Dot's static review of f3c5728:
+  - every attempt writes into its own staging folder; outputs count only if that attempt wrote all of them (exit 0 with no output is a failure; an old file is never taken for new); nothing is published on failure and earlier outputs stay as they were;
+  - commit under the manifest lock: inputs compared again by fingerprint AND version (changed-and-changed-back is caught), then all outputs moved into place and registered together; two runners cannot publish over each other;
+  - lineage: every script a command names, and every script of these tools it imports (followed down), is an input; the resume key also binds command, working folder, outputs (id, kind, path, shot, frames), Python version and policy;
+  - a diagnostic stage always makes a DRAFT; the project file is validated before anything runs (exit 2) and is no authority;
+  - `--release FILE_ID DEST` is the one way out: only at the end of a run that re-ran every gate and ended clear.
+- Gates: a checker that stops the process is a FAIL on record; all of a gate's evidence is kept, passes too. A gate marked not built or not wired can never be satisfied (new problem NOT BUILT). This closed a real hole: the M0 control POS-06 had been releasing a film by recording a PASS under the placeholder rule version; it now uses test stand-ins and POS-06c shows the shipped policy blocks.
+- Policy moved to `studio/policy.py` (general). `studio/check.py` is the sample's own entry point only.
+- Chapter names out of general tools: `grey3d/bake.py SCENE.py OUT.json` (world file, hair tie point and wind moved into `scene34.py`; baked data byte-identical before and after, same sha256); gate command lines take the plan and data as arguments (`gates/planfile.py`), no defaults. `camera_gate.py` measures at the bake's frame rate.
+- Movement gate mov-4: MOV-09, a NEEDS REVIEW finding while no rig contract declares rest lengths (Dot: do not invent proportions; median stays as a supplemental check). The contract itself and the comparison are M2 / design-contract work.
+- Archived (kept, unused): `archive/check3d.py`, `archive/run_all.py`.
+- Added `RUNBOOK.md` and `CONFIG.md`.
+- Not done: `grey3d/render.py` (the Blender guide renderer, used by neither project) still has the sample's tone table; data files a script opens by itself are not found by the import walk and must be listed.
+- Tests actually run: `regress/m1.py` 75 of 75; `regress/m0.py` 97 of 97 public and 5 of 5 private; `regress/run.py` nine of nine caught. Sample: movement FAIL, blocking FAIL, camera and continuity NEEDS REVIEW; RELEASE BLOCKED; a `--release` attempt on its grey preview copies nothing.
+
 ### 2026-12-26 — M1 step 4: signed decisions (signer identity and authority boundary)
 - `animation-tools/studio/signer.py`: a person's decision counts only with a signature that verifies. OpenSSH `ssh-keygen -Y sign/verify`, Ed25519, called by absolute path with an argument list; missing tool, error or timeout means nothing is accepted. Own namespace. Signature first, role second, checked separately.
 - What is signed: namespace, action, project, artifact, shot, version, fingerprint, gate, rule version, finding id, decision, hash of the evidence, signer name, key id, unique event id, time. Verification rebuilds these from the record as it stands, every time a release is judged.

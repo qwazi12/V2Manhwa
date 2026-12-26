@@ -1,11 +1,68 @@
 {
  "name": "ch34-sample",
  "about": "Chapter 34, 'Fall back!' to the catch: the 708-frame regression scene. Grey only.",
- "source": {"origin": "manhwa chapter 34, panels supplied by the recap project", "note": "internal test only; no release permission on record"},
+ "source": {
+  "origin": "manhwa chapter 34, panels supplied by the recap project",
+  "note": "internal test only; no release permission on record"
+ },
  "plan": "grey3d/shots34.py",
  "stages": [
-  {"id": "code", "files": ["grey3d/scene34.py", "grey3d/shots34.py", "grey3d/figure.py", "grey3d/cam.py", "grey3d/bake.py", "world/engine.py", "world/ch34-courtyard.json"]},
-  {"id": "bake", "needs": ["code"], "cwd": "grey3d", "run": ["{py}", "bake.py", "{out}/bake.json"], "makes": [{"id": "bake", "kind": "bake", "path": "bake.json"}]},
-  {"id": "grey", "needs": ["bake"], "diagnostic": true, "run": ["{py}", "gates/grey_preview.py", "{out}/bake.json", "{root}/grey3d/shots34.py", "{out}/grey"], "makes": [{"id": "grey", "kind": "preview", "path": "grey/grey.mp4"}]}
+  {
+   "id": "code",
+   "files": [
+    "grey3d/scene34.py",
+    "grey3d/shots34.py",
+    "grey3d/figure.py",
+    "grey3d/cam.py",
+    "grey3d/bake.py",
+    "world/engine.py",
+    "world/ch34-courtyard.json",
+    "gates/grey_preview.py",
+    "gates/blocking.py",
+    "gates/interaction_check.py"
+   ]
+  },
+  {
+   "id": "bake",
+   "needs": [
+    "code"
+   ],
+   "cwd": "grey3d",
+   "run": [
+    "{py}",
+    "bake.py",
+    "scene34.py",
+    "{stage}/bake.json"
+   ],
+   "makes": [
+    {
+     "id": "bake",
+     "kind": "bake",
+     "path": "bake.json"
+    }
+   ]
+  },
+  {
+   "id": "grey",
+   "needs": [
+    "bake",
+    "code"
+   ],
+   "diagnostic": true,
+   "run": [
+    "{py}",
+    "gates/grey_preview.py",
+    "{out}/bake.json",
+    "{root}/grey3d/shots34.py",
+    "{stage}/grey"
+   ],
+   "makes": [
+    {
+     "id": "grey",
+     "kind": "preview",
+     "path": "grey/grey.mp4"
+    }
+   ]
+  }
  ]
 }

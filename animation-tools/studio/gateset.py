@@ -2,10 +2,12 @@
 A tool does not decide which gates it gets: the policy (studio/check.py POLICY) says what a kind of file must pass, and this table says what
 runs for each. A required gate with no route here is answered by a person or by a stage that is not built yet, and blocks until then.
 The tool named on each verdict is derived here from the checker's own code (gate@hash of its files), never from a string a caller passes.
-A check that crashes is a FAIL. A check that returns nothing is NEEDS REVIEW."""
+A check that crashes, or stops the process, is a FAIL on record. A check that returns nothing is NEEDS REVIEW.
+All of a gate's evidence is kept on the verdict, the passing lines too, so what was covered can be read back."""
 import sys,json,hashlib,importlib.util; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'world')]
-import check as CK, timeline, continuity, blocking, movement, interaction_check
+import policy as CK, timeline, continuity, blocking, movement, interaction_check
+from manifest import sha
 rec=CK.rec
 class Ctx:
     """what a check may look at: the file being judged, the project it belongs to, and a way to make the file again"""
@@ -21,7 +23,7 @@ def ident(files): h=hashlib.sha256(); [h.update((R/f).read_bytes()) for f in fil
 def g_source(c):
     import tempfile
     if not c.rerun: return [rec('SRC-01','NEEDS REVIEW','no way to make this file again was given, so it cannot be shown to be what its inputs produce')]
-    with tempfile.TemporaryDirectory() as t: p=c.rerun(t); same=p.exists() and CK.sha(p)==CK.sha(c.file)
+    with tempfile.TemporaryDirectory() as t: p=c.rerun(t); same=p.exists() and sha(p)==sha(c.file)
     return [rec('SRC-01','PASS' if same else 'FAIL','made again from its inputs, the file comes out byte for byte the same' if same else 'made again from its inputs, the file comes out different (or not at all)','the file on record is exactly what its inputs produce')]
 def g_camera(c):
     import camera_gate as CG; P=c.plan(); K=CG.Baked(c.bake(),P.SHOTS); X,_=CG.run(P.SHOTS,K,getattr(P,'ANCHORS',{}).get('axis')); V=dict(FAIL='FAIL',EXCEPTION='NEEDS REVIEW',REVIEW='NEEDS REVIEW')
@@ -36,7 +38,7 @@ def g_world(c):
 ROUTES={
  'bake':{'source':(g_source,['grey3d/bake.py']),
          'joints':(lambda c:CK.tool('JNT',['joint_check.py',c.file],R/'grey3d'),['grey3d/joint_check.py']),
-         'movement':(lambda c:movement.check(c.bake(),c.plan().SHOTS),['gates/movement.py']),
+         'movement':(lambda c:movement.check(c.bake(),c.plan().SHOTS,rig=getattr(c.plan(),'RIG',None)),['gates/movement.py']),
          'camera':(g_camera,['grey3d/camera_gate.py','grey3d/cam.py']),
          'blocking':(g_blocking,['gates/blocking.py']),
          'contact':(lambda c:interaction_check.events(c.bake()['frames'],c.plan().SHOTS),['gates/interaction_check.py']),
@@ -56,9 +58,9 @@ def run_gates(m,i,policy,ctx):
         if not r: out[g]='NOT RUN: answered by a person, or by a stage that is not built yet'; continue
         fn,files=r
         try: E=list(fn(ctx))
-        except Exception as x: E=[rec(g.upper(),'FAIL',f'the check itself crashed: {type(x).__name__}: {x}'[:220],'the check runs to the end')]
+        except (Exception,SystemExit) as x: E=[rec(g.upper(),'FAIL',f'the check itself stopped without a verdict: {type(x).__name__}: {x}'[:220],'the check runs to the end and returns its evidence')]
         if not E: E=[rec(g.upper(),'NEEDS REVIEW','the check produced no evidence')]
-        v=CK.agg(E); keep=[e for e in E if e['verdict']!='PASS'] or E[:3]; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=lambda X:json.loads(json.dumps([[e.get(k) for k in('rule','verdict','shot','frames','expected','observed')] for e in X]))
+        v=CK.agg(E); keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=lambda X:json.loads(json.dumps([[e.get(k) for k in('rule','verdict','shot','frames','expected','observed')] for e in X]))
         if was and was['verdict']==v and was.get('tool')==tool and K(was['evidence'])==K(keep): out[g]=v; continue
-        m.record(i,g,v,keep,rule_version=rv,tool=tool); out[g]=v if not was else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
+        m.record(i,g,v,keep,rule_version=rv,tool=tool); out[g]=v if not was or was['verdict']==v else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
     return out

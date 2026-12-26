@@ -196,6 +196,7 @@ class Manifest:
         gates,bad=gates_for(policy,a['kind'])
         if bad: add(*bad)
         for g,rv in gates.items():
+            if str(rv).startswith('not-'): add('NOT BUILT',f'no check answers this gate yet ({rv}); nothing of this kind can be released until one is built, whatever is on record',g); continue
             v=s.verdict(i,g,rv)
             if v is None:
                 old=[x for x in s.d['verdicts'] if x['artifact']==i and x['gate']==g]; cur=s.verdict(i,g)
@@ -231,6 +232,8 @@ def guard(m,ids,policy,mode):
     return P
 def promote(m,i,policy,dest):
     """copy an artifact into the release folder. Only possible when it and everything under it is clean.
+    This is the low-level step. The way to release is the runner (studio/run.py --release), which runs every gate again first so that
+    no machine verdict is taken from the record. What this step cannot be talked past by any caller: the owner's signatures, verified here.
     Judged, copied and judged again under the lock, against the manifest as it is on disk at that moment (never this object's older copy).
     The copy is made beside the destination and its bytes are compared with the registered hash before it is moved into place, read-only:
     a file changed between the check and the copy cannot reach the release folder."""
