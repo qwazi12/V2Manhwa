@@ -1,150 +1,230 @@
 {
  "suite": "M9 each actor in the drawings",
- "rules": "art-1",
- "passed": 24,
- "of": 24,
+ "rules": "art-2",
+ "public": {
+  "total": 30,
+  "passed": 30
+ },
+ "private": {
+  "total": 1,
+  "passed": 1,
+  "skipped": 0
+ },
  "tests": [
   {
    "id": "ART-P1",
    "name": "control 1, \"A moves\" and control 3, \"B responds\": both people act in the guide and both are drawn acting; each is judged alone and each passes every rule",
+   "scope": "public",
    "state": "ok",
    "detail": "a: 200 comparison(s) agree with the guide. Largest planned move: left_wrist, frames 0 to 22: planned (+132.1, -106.1) px, drawn (+133.0, -105.8) px: 100%"
   },
   {
    "id": "ART-N1",
    "name": "control 2, \"B frozen\": the cel is redrawn every exposure and a acts, but b is the same picture throughout where the guide has b lean and sink. The layer changes on every exposure; b alone fails, a alone passes",
+   "scope": "public",
    "state": "ok",
    "detail": "89 of 152 comparison(s) fail, from frame 4. Worst: left_shoulder, frames 10 to 16: planned (+22.9, +0.0) px, drawn (-2.7, -0.1) px: -12% of the planned motion along its direction, 25.6 px off it"
   },
   {
    "id": "ART-P2",
    "name": "control 3 again: b is drawn making 85% of the planned move; within the limits, passes",
+   "scope": "public",
    "state": "ok",
    "detail": "152 comparison(s) agree with the guide. Largest planned move: head_center, frames 0 to 22: planned (+117.9, +0.0) px, drawn (+100.6, +0.9) px: 85% of it"
   },
   {
    "id": "ART-N2",
    "name": "control 4, \"camera only, B frozen\": the camera trucks and the guide has b act; b is one picture stuck to the canvas. The camera move does not count as b moving: fails",
+   "scope": "public",
    "state": "ok",
    "detail": "152 of 152 comparison(s) fail, from frame 2. Worst: pelvis, frames 0 to 22: planned (+0.0, +0.0) px, drawn (+316.9, -1.4) px, camera alone (-314.9, +0.0): it moves where the guide holds it"
   },
   {
    "id": "ART-N2b",
    "name": "the other half of it: the camera trucks and b is still in the world, so b must slide across the picture with the camera. Drawn stuck to the canvas, b moves where the guide holds them: fails even with a hold declared",
+   "scope": "public",
    "state": "ok",
    "detail": "110 of 110 comparison(s) fail, from frame 2. Worst: left_wrist, frames 0 to 22: planned (+0.0, +0.0) px, drawn (+317.6, +2.2) px, camera alone (-318.0, +0.0): it moves where the guide holds it"
   },
   {
    "id": "ART-P3",
    "name": "control 5, \"B justified hold\": b is still by plan for the whole shot and drawn still, with the reason on the record: passes. The same with no reason given goes to a person, never passes",
+   "scope": "public",
    "state": "ok",
    "detail": "still by plan for the whole shot, and drawn still (110 comparison(s)); hold: unconscious, held up by a / still by plan for the whole shot, and drawn still (110 comparison(s)); no hold is declared for them"
   },
   {
    "id": "ART-P4",
    "name": "control 6, \"B occluded\": b stands behind a, and the points the observer marks occluded are covered by a in the guide. Accepted: no failure, they are not asked for again, and b is judged on what can be seen",
+   "scope": "public",
    "state": "ok",
    "detail": "covered in the guide: Lankle, Lhand, Lknee, Lsh, hip; 5 point(s) seen, 5 accounted for as covered or out of frame"
   },
   {
    "id": "ART-W1",
    "name": "control 7, \"B overlap ambiguous\": the observer could not tell b's points apart. Nothing is passed on their behalf: b goes to a person on evidence, required points and motion",
+   "scope": "public",
    "state": "ok",
    "detail": "nothing was observed of this actor: they are not checked. in the picture and uncovered in the guide, not observed: head, hip, Lhand, Rhand, Lankle, Rankle"
   },
   {
    "id": "ART-N3",
    "name": "control 8, \"B wrong direction\": b is drawn leaning the other way: fails, with the share of the planned motion shown as negative",
+   "scope": "public",
    "state": "ok",
    "detail": "93 of 152 comparison(s) fail, from frame 2. Worst: left_shoulder, frames 10 to 16: planned (+22.9, +0.0) px, drawn (-22.8, -0.1) px: -99% of the planned motion along its direction, 45.7 px off it"
   },
   {
    "id": "ART-N4",
    "name": "FORGED, copied guide: b is frozen in the art and the record gives the guide's own numbers as b's landmarks. Caught twice over: the points are the guide to the pixel on every exposure, and they sit on empty canvas where nothing is drawn",
+   "scope": "public",
    "state": "ok",
    "detail": "frames 0 to 2: head_center is said to move 10.7 px, and the drawing is pixel for pixel the same around it on both: not an observation"
   },
   {
    "id": "ART-N4b",
    "name": "FORGED with noise added, so the numbers are not the guide's exactly. Without the cels it cannot be caught and the record says so (NEEDS REVIEW: the cel was not read). With the cels it fails: the claimed points are not on paint, and the drawing is pixel for pixel the same where a point is said to move",
+   "scope": "public",
    "state": "ok",
    "detail": "frames 0 to 2: left_wrist is said to move 11.4 px, and the drawing is pixel for pixel the same around it on both: not an observation"
   },
   {
    "id": "ART-N4c",
    "name": "every exposure names the same file and the landmarks move from one to the next: not observations of that file. Each actor fails, on the moving landmarks or on points that are not on that file's paint",
+   "scope": "public",
    "state": "ok",
    "detail": "b: frames 0 and 2 are the same file and the landmarks move 7.4 px more than their stated uncertainty between them / a: right_wrist: (475, 401) is on empty canvas: nothing is drawn there"
   },
   {
    "id": "ART-W2",
    "name": "b's landmarks come from the generator's own sidecar (or the whole record from the drawing worker): a proposal. It is set aside, b is not checked and nothing of b passes; a, observed independently, still passes",
+   "scope": "public",
    "state": "ok",
    "detail": "head_center: generator sidecar: a proposal, not an observation; set aside; pelvis: generator sidecar: a proposal, not an observation; set aside; left_wrist: generator sid"
   },
   {
    "id": "ART-N5",
    "name": "MISSING ACTOR: the cel shows a and b and only a has a record. b is not taken from the layer: fails",
+   "scope": "public",
    "state": "ok",
    "detail": "b is a member of this cel and has no record: nothing was seen of them"
   },
   {
    "id": "ART-N6",
    "name": "FALSE OCCLUSION: b is frozen and every point of b is declared occluded to get past the motion check, with nothing in front of b in the guide: fails",
+   "scope": "public",
    "state": "ok",
    "detail": "head_center: declared occluded, and nothing is in front of it in the guide at frame 0; pelvis: declared occluded, and nothing is in front of it in the guide at frame 0; left_wrist: declared occluded, and nothing is in front of it "
   },
   {
    "id": "ART-N6b",
    "name": "the same trick with \"out of frame\" for a head the guide has in the middle of the picture: fails",
+   "scope": "public",
    "state": "ok",
    "detail": "head_center: declared out of frame, and the guide has it inside the picture at (915, 195)"
   },
   {
    "id": "ART-N7",
    "name": "BROKEN RECORDS, one at a time: a cel changed since it was measured (stale hash), a cel not on disk, frames outside the shot, two exposures of a layer overlapping, the wrong canvas, a shot not in the pack, a point outside the picture, an unknown point, a not-a-number, a record for someone not in the cel. Each fails its rule; none crashes",
+   "scope": "public",
    "state": "ok",
    "detail": "stale FAIL, gone FAIL, badrange FAIL, overlap FAIL, canvas FAIL, shot FAIL, outside FAIL, unknown FAIL, nan FAIL, extra FAIL"
   },
   {
    "id": "ART-N8",
    "name": "no observations at all: the check fails outright, it does not pass an empty list",
+   "scope": "public",
    "state": "ok",
    "detail": "there are no observation records"
   },
   {
    "id": "ART-N9",
    "name": "REGISTRATION: b acts exactly as planned but is drawn 45 cm to the side of the guide for the whole shot. Motion passes; where b is does not",
+   "scope": "public",
    "state": "ok",
    "detail": "furthest: left_knee, 124.5 px from its joint (1.88 head heights; a head is 65 px here)"
   },
   {
    "id": "ART-W3",
    "name": "REQUIRED POINTS: b's left wrist and right ankle are in the picture and uncovered in the guide, and were not observed: for a person, named",
+   "scope": "public",
    "state": "ok",
    "detail": "in the picture and uncovered in the guide, not observed: Lhand, Rankle"
   },
   {
    "id": "ART-W4",
    "name": "PROXY ONLY: all that was measured of b is the centre of the face's skin, not an anatomical point. Moving as planned it is NEEDS REVIEW, never a pass; frozen it is still a failure",
+   "scope": "public",
    "state": "ok",
    "detail": "19 of 20 comparison(s) fail, from frame 4. Worst: face_skin_centroid_proxy, frames 16 to 20: planned (+21.4, +0.0) px, drawn (-1.2, +1.4) px: -6% of the planned motion along its direction, 22.7 px off it (by a proxy)"
   },
   {
    "id": "ART-N10",
    "name": "A FREEZE IN THE MIDDLE: b acts, stops for four exposures while the guide carries on, then acts again a little behind. Judged against the first exposure alone it could pass; judged against the nearest earlier exposure too, it fails",
+   "scope": "public",
    "state": "ok",
    "detail": "12 of 152 comparison(s) fail, from frame 10. Worst: right_wrist, frames 8 to 14: planned (+22.9, +0.0) px, drawn (-1.2, -0.6) px: -5% of the planned motion along its direction, 24.1 px off it"
   },
   {
    "id": "ART-CLI",
    "name": "the command: exit 1 and a written report on the frozen b, exit 0 on the good pair, exit 1 when the movement file in the pack is not the one the pack was made of",
+   "scope": "public",
    "state": "ok",
    "detail": "1, 0, 1"
   },
   {
+   "id": "ART-P5",
+   "name": "THE LEDGER: with the plan's own list of who is drawn on which frames, the good pair passes every rule and the whole check is PASS. Without a list the same records are NEEDS REVIEW, since nothing shows what may be missing. The list reads the same from the art job list, an expected-exposure file and a plain list",
+   "scope": "public",
+   "state": "ok",
+   "detail": "with the ledger: PASS; without: NEEDS REVIEW (no ledger of expected cels was given: who should be in the drawings, and on which frames, )"
+  },
+  {
+   "id": "ART-N11",
+   "name": "BYPASS (a), Dot: b is drawn frozen, and b is taken out of every record's members and actors; the paired picture still shows b. The records alone said nothing of b and passed. With the plan's ledger b fails by name on all 12 exposures while a still passes on its own; without a ledger the check is not a PASS",
+   "scope": "public",
+   "state": "ok",
+   "detail": "12 of the 12 exposure(s) the plan has b drawn on have no observation of them: frames 0 to 1, 2 to 3, 4 to 5, 6 to 7, 8 to 9, 10 to 11 and 6 more ;; without a ledger: NEEDS REVIEW"
+  },
+  {
+   "id": "ART-N12",
+   "name": "BYPASS (b), Dot: a valid set of 12 records with 10 thrown away, leaving only frames 0 to 1 and 22 to 23. Twenty frames were then unseen and nothing said so. With the ledger each actor fails, the 10 missing exposures named; without one the check is not a PASS",
+   "scope": "public",
+   "state": "ok",
+   "detail": "10 of the 12 exposure(s) the plan has a drawn on have no observation of them: frames 2 to 3, 4 to 5, 6 to 7, 8 to 9, 10 to 11, 12 to 13 and 4 more ;; without a ledger: NEEDS REVIEW"
+  },
+  {
+   "id": "ART-N13",
+   "name": "BYPASS (c), Dot: b is drawn frozen, its landmarks are the guide's with noise, and every one states an uncertainty of 500 px. That widened the paint search to the whole picture and every tolerance with it, and b passed motion and the copy check. An uncertainty over a quarter of a head height is now too uncertain to count as seen: the points are set aside, b is not passed on anything, and the check is not a PASS. An uncertainty that is negative, not a number, infinite, a word or a truth value fails the record. One at the limit still counts",
+   "scope": "public",
+   "state": "ok",
+   "detail": "500 px (limit 16.2 px): ART-02 NEEDS REVIEW, ART-04 NEEDS REVIEW, ART-06 absent, overall NEEDS REVIEW ;; head_center: a stated uncertainty of 500 px is over 16 px (0.25 of a head height): too uncertain to count as s ;; invalid: -1 FAIL, nan FAIL, inf FAIL, wide FAIL, True FAIL"
+  },
+  {
+   "id": "ART-N14",
+   "name": "the ledger cuts both ways and is itself checked: an actor observed on an exposure the plan does not have them drawn on fails; a ledger that is empty, has a backward exposure, names nobody or is not a list is refused, not read as \"nothing expected\"; a scope the ledger has nothing for fails",
+   "scope": "public",
+   "state": "ok",
+   "detail": "observed on 1 exposure(s) the plan does not have: frames 4 to 5 ;; five bad ledgers: refused, refused, refused, refused, refused"
+  },
+  {
+   "id": "ART-CLI2",
+   "name": "the command with a ledger: a good pair with the plan's list (as one file or as the job list, one job a line) is PASS and exit 0; the same records with b left out exit 1 on ART-07; an unreadable ledger exits 1; with no ledger the report says NEEDS REVIEW",
+   "scope": "public",
+   "state": "ok",
+   "detail": "0, 0, 1, 1; no ledger: : NEEDS REVIEW"
+  },
+  {
+   "id": "ART-R1s",
+   "name": "THE KNOWN FAULT OF 26 DEC, rebuilt with made-up people: in a pair drawing a acts and b makes about a quarter of the planned movement; all that was measured of b is a face proxy, and nothing was measured of a. The layer changes on every exposure, so the layer gates pass it. Here b fails alone on motion, and a, unmeasured, goes to a person",
+   "scope": "public",
+   "state": "ok",
+   "detail": "19 of 20 comparison(s) fail, from frame 4. Worst: face_skin_centroid_proxy, frames 16 to 20: planned (+21.4, +0.0) px, drawn (+3.8, +1.4) px: 18% of the planned motion along its direction, 17.7 px off"
+  },
+  {
    "id": "ART-R1",
-   "name": "KNOWN FAULT, found by Dot on 26 Dec: in the pair drawings of shot W the hero acts and the wounded man hardly does. From frame 648 to 660 the plan lifts his head about 59 px and it was drawn rising about 14. The exposure and assembly gates passed that layer because it changes on every exposure. On Dot's 30 measured exposures this gate fails him alone; the hero, of whom nothing was measured, is sent to a person, not passed",
+   "name": "KNOWN FAULT, found by Dot on 26 Dec, on the real measurements: in the pair drawings of shot W the hero acts and the wounded man hardly does. From frame 648 to 660 the plan lifts his head about 59 px and it was drawn rising about 14. On the 30 measured exposures, with the expected exposures made from the job list as the ledger, this gate fails him alone on motion; the hero, of whom nothing was measured, is sent to a person, not passed; both are on all 30 exposures of the ledger",
+   "scope": "private",
    "state": "ok",
    "detail": "648 to 660: planned (+26.1, -59.1) px, drawn (+0.9, -13.7) px. 43 of 55 comparison(s) fail, from frame 656. Worst: face_skin_centroid_proxy, frames 670 to 704: planned (-22.1, +28.6) px, drawn (+1.0, -22.2) px, camera alone (-13.1, +17.6): -50% of the planned mot"
   }

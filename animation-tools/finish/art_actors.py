@@ -1,5 +1,5 @@
-"""EACH ACTOR IN THE DRAWINGS THEMSELVES (art-1).
-  python3 finish/art_actors.py PACK_DIR OBSERVATIONS.json [--cels DIR] [--holds HOLDS.json] [REPORT.md]
+"""EACH ACTOR IN THE DRAWINGS THEMSELVES (art-2).
+  python3 finish/art_actors.py PACK_DIR OBSERVATIONS.json [--cels DIR] [--holds HOLDS.json] [--expected LEDGER [--shots W,V]] [REPORT.md]
 
 The exposure and assembly gates judge a layer as a whole, so in a drawing of two people one may act while the other is a still picture, and
 the layer passes. This gate judges every actor alone, on what was SEEN in the delivered drawing, against that actor's own guide.
@@ -23,6 +23,12 @@ method says how it was observed; a method that names the guide, the generator or
                        may not move where the guide holds it. An actor still by plan for the whole shot passes only with a declared hold
   ART-05 required      head, pelvis, wrists and ankles that the guide shows in the picture and uncovered are observed; any missing: NEEDS REVIEW
   ART-06 not a copy    landmarks that are the guide's own numbers, or that move between two exposures of the same file, are not observations: FAIL
+  ART-07 ledger        --expected is the plan's own list of who is drawn on which frames (the art job list, or an expected-exposure file made from
+                       it). Every actor and exposure on it has an observation, and nothing is observed that is not on it: an actor left out of
+                       a record, or records left out, FAIL by name and frames. The list is never taken from the observations. Without one:
+                       NEEDS REVIEW, since nothing then shows what is missing
+An uncertainty is a number of pixels from 0 up (anything else: FAIL). Above UNC of a head height the point is too uncertain to count as seen:
+it is set aside, proves nothing and widens nothing.
 A pass that rests only on a proxy is NEEDS REVIEW; a failure shown by a proxy is still a failure. All limits are diagnostic defaults."""
 import sys, json, re, math, hashlib
 from pathlib import Path
@@ -31,7 +37,9 @@ HERE = Path(__file__).resolve().parent; R = HERE.parent
 for d in ('gates', 'grey3d', 'finish'):
     if str(R / d) not in sys.path: sys.path.insert(0, str(R / d))
 import cam as CAM, guides as GD, fixture_art as FA
-RULES = 'art-1'
+RULES = 'art-2'
+UNC = 0.25           # head heights: a landmark with a stated uncertainty over this (never under UNC_PX) is not counted as seen
+UNC_PX = 4
 LM = dict(head_center='head', neck='neck', pelvis='hip', left_shoulder='Lsh', right_shoulder='Rsh', left_elbow='Lelbow', right_elbow='Relbow', left_wrist='Lhand', right_wrist='Rhand',
           left_hand='Lhand', right_hand='Rhand', left_knee='Lknee', right_knee='Rknee', left_ankle='Lankle', right_ankle='Rankle', left_foot='Lankle', right_foot='Rankle')
 PROXY = {'face_skin_centroid_proxy': 'head'}      # a point that moves with a joint without being it: good for motion, not for where the joint sits
@@ -100,8 +108,25 @@ def picture(path):
     g = im if im.ndim == 2 else im[:, :, :3].min(axis=2); return im, g < 247
 
 
-def check(M, B, O, cels=None, holds=None):
-    """M: the pack's manifest (guides.json). B: its movement file. O: observations. cels: folder the cel paths are under. holds: [(shot, actor)] declared by the plan"""
+def ledger(X):
+    """the plan's list of expected cels as {(shot, actor, first, last)}. Read from the art job list (a list of jobs with shot, actor, exposure), an
+    expected-exposure file (shots[].pair_layer_expected_exposures[] with expected_members) or {expected: [{shot, exposure, members}]}"""
+    E = set(); rows = []
+    if isinstance(X, list): rows = [dict(shot=j.get('shot'), exposure=j.get('exposure'), members=[j.get('actor')]) for j in X if isinstance(j, dict)]
+    elif isinstance(X, dict) and isinstance(X.get('expected'), list): rows = X['expected']
+    elif isinstance(X, dict) and isinstance(X.get('shots'), list): rows = [dict(shot=e.get('shot', s.get('shot')), exposure=e.get('exposure'), members=e.get('expected_members')) for s in X['shots'] if isinstance(s, dict) for e in s.get('pair_layer_expected_exposures') or [] if isinstance(e, dict)]
+    else: raise ValueError('the ledger is not a job list, an expected-exposure file or {expected: [...]}')
+    for r in rows:
+        ex = r.get('exposure') if isinstance(r, dict) else None
+        if not (isinstance(r, dict) and isinstance(r.get('shot'), str) and isinstance(ex, list) and len(ex) == 2 and all(isinstance(x, int) and not isinstance(x, bool) for x in ex) and ex[0] <= ex[1] and isinstance(r.get('members'), list) and r['members'] and all(isinstance(w, str) and w for w in r['members'])): raise ValueError(f'the ledger has a row that is not a shot, an exposure and members: {str(r)[:120]}')
+        E |= {(r['shot'], w, ex[0], ex[1]) for w in r['members']}
+    if not E: raise ValueError('the ledger is empty')
+    return E
+
+
+def check(M, B, O, cels=None, holds=None, expected=None, scope=None):
+    """M: the pack's manifest (guides.json). B: its movement file. O: observations. cels: folder the cel paths are under. holds: [(shot, actor)] declared by the plan.
+    expected: the plan's ledger (see ledger()), never taken from O. scope: the shots of the ledger that are being judged (default: all of it)"""
     F = []; shots = {s['id']: s['timeline'] for s in M.get('shots', [])}; W, H = M.get('canvas', [GD.W, GD.H]); G = Guide(B, (W, H)); holds = {tuple(x) for x in (holds or [])}
     E0 = "the record names a shot and frames of the pack, the pack's canvas and a cel hash; exposures of a layer do not overlap; the cel file is there with that hash"
     R_ = O.get('records') if isinstance(O, dict) else None
@@ -166,6 +191,9 @@ def check(M, B, O, cels=None, holds=None):
                 xy = l.get('xy')
                 if not (isinstance(xy, (list, tuple)) and len(xy) == 2 and all(num(x) for x in xy)): hard.append(f'{lid}: visible, with no position'); continue
                 if not (0 <= xy[0] < W and 0 <= xy[1] < H): hard.append(f'{lid}: ({xy[0]:.0f}, {xy[1]:.0f}) is outside the picture'); continue
+                u = l.get('uncertainty_px'); u = 0 if u is None else u; lim = max(UNC_PX, UNC * G.head_px(a, w))
+                if not (num(u) and u >= 0): hard.append(f'{lid}: uncertainty {u!r} is not a number of pixels from 0 up'); continue
+                if u > lim: soft.append(f'{lid}: a stated uncertainty of {u:.0f} px is over {lim:.0f} px ({UNC} of a head height): too uncertain to count as seen'); continue
                 if r['_paint'] is not None:
                     x0, y0 = int(round(xy[0])), int(round(xy[1])); rad = PAINT + int(l.get('uncertainty_px') or 0)
                     if not r['_paint'][max(0, y0 - rad):y0 + rad + 1, max(0, x0 - rad):x0 + rad + 1].any(): hard.append(f'{lid}: ({xy[0]:.0f}, {xy[1]:.0f}) is on empty canvas: nothing is drawn there'); continue
@@ -238,6 +266,20 @@ def check(M, B, O, cels=None, holds=None):
             why = next((x['hold'] for x in X if x.get('hold')), None) or ('declared by the plan' if (sid, w) in holds else None)
             F.append(rec('ART-04', 'PASS' if why and not only_proxy else 'NEEDS REVIEW', sid, [a0, b0], w, E4, f"still by plan for the whole shot, and drawn still ({pairs} comparison(s))" + (f"; hold: {why}" if why else '; no hold is declared for them') + ('; by a proxy only' if only_proxy else ''))); continue
         F.append(rec('ART-04', 'NEEDS REVIEW' if only_proxy else 'PASS', sid, [a0, b0], w, E4, f"{pairs} comparison(s) agree with the guide. Largest planned move: {best[1] if best else 'under the limit'}" + ('. By a proxy only: a person confirms' if only_proxy else '')))
+    # ---- the plan's ledger: who is drawn on which frames, stated by the plan and never by the observations
+    E7 = "every actor and exposure on the plan's ledger of cels has an observation, and nothing is observed that is not on it"
+    if expected is None: F.append(rec('ART-07', 'NEEDS REVIEW', None, [0, 0], None, E7, "no ledger of expected cels was given: who should be in the drawings, and on which frames, is not checked. An actor or an exposure left out of the records is not noticed"))
+    else:
+        want = {e for e in expected if scope is None or e[0] in scope}; have = set()
+        for r in good:
+            a, b = r['exposure']; have |= {(r['shot'], x.get('actor_id'), a, b) for x in r.get('actors', []) if isinstance(x, dict) and x.get('actor_id') in r['_members']}
+        if scope is not None: have = {h for h in have if h[0] in scope}
+        if not want: F.append(rec('ART-07', 'FAIL', None, [0, 0], None, E7, f"the ledger has nothing for {', '.join(sorted(scope or []))}: nothing can be checked against it"))
+        for sid, w in sorted({e[:2] for e in want | have}):
+            mine = sorted(e[2:] for e in want if e[:2] == (sid, w)); seen_ = {e[2:] for e in have if e[:2] == (sid, w)}; miss = [e for e in mine if e not in seen_]; extra = sorted(seen_ - set(mine)); span = [min(e[0] for e in mine + extra), max(e[1] for e in mine + extra)]
+            def runs(X): return ', '.join(f'{x[0]} to {x[1]}' for x in X[:6]) + (f' and {len(X) - 6} more' if len(X) > 6 else '')
+            if miss or extra: F.append(rec('ART-07', 'FAIL', sid, span, w, E7, '; '.join(([f"{len(miss)} of the {len(mine)} exposure(s) the plan has {w} drawn on have no observation of them: frames {runs(miss)}"] if miss else []) + ([f"observed on {len(extra)} exposure(s) the plan does not have: frames {runs(extra)}"] if extra else []))))
+            else: F.append(rec('ART-07', 'PASS', sid, span, w, E7, f"all {len(mine)} exposure(s) the plan has {w} drawn on are observed, and no other"))
     return F
 
 
@@ -258,10 +300,16 @@ if __name__ == '__main__':
     A = sys.argv[1:]; cels = holds = None
     if '--cels' in A: i = A.index('--cels'); cels = A[i + 1]; del A[i:i + 2]
     if '--holds' in A: i = A.index('--holds'); holds = json.loads(Path(A[i + 1]).read_text()); del A[i:i + 2]
+    expected = scope = None
+    if '--shots' in A: i = A.index('--shots'); scope = set(A[i + 1].split(',')); del A[i:i + 2]
+    if '--expected' in A:
+        i = A.index('--expected'); t = Path(A[i + 1]).read_text(); del A[i:i + 2]
+        try: expected = ledger(json.loads(t) if t.lstrip()[:1] in '[{' and '\n{' not in t.strip() else [json.loads(l) for l in t.splitlines() if l.strip()])
+        except ValueError as e: print(f'ART-07 FAIL: {e}'); sys.exit(1)
     if len(A) < 2: sys.exit(__doc__)
     pack = Path(A[0]); M = json.loads((pack / 'guides.json').read_text()); mv = pack / 'movement.json'
     if hashlib.sha256(mv.read_bytes()).hexdigest() != M['movement']['sha256']: print('ART-00 FAIL: movement.json in the pack is not the movement the pack says it was made of'); sys.exit(1)
-    F = check(M, json.loads(mv.read_text()), json.loads(Path(A[1]).read_text()), cels, holds); v = verdict(F)
+    F = check(M, json.loads(mv.read_text()), json.loads(Path(A[1]).read_text()), cels, holds, expected, scope); v = verdict(F)
     text = f"# Each actor in the drawings ({RULES}): {v}\n{sum(f['verdict'] == 'FAIL' for f in F)} fail, {sum(f['verdict'] == 'NEEDS REVIEW' for f in F)} for a person, {sum(f['verdict'] == 'PASS' for f in F)} pass\n\n" + '\n'.join(summary(F)) + '\n\n' + table(F) + '\n'
     if len(A) > 2: Path(A[2]).write_text(text)
     print(text if len(A) < 3 else '\n'.join(text.split('\n')[:2] + summary(F))); sys.exit(1 if v == 'FAIL' else 0)

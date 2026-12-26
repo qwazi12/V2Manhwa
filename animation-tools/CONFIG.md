@@ -223,6 +223,9 @@ anchor is a fixed place in the world: it is not yet carried by an animated bone 
 Cloth here is a strand, not a surface. Nothing draws from these tracks yet.
 
 ## Framed as the panel is (gates/composition.py, cmp-2)
+The four tests on the real sample (CMP-R1 to R4) read the real panel records, which are private: they run when `MANHWA_PRIVATE_FIXTURES`
+names the folder that holds `composition-records-ch34.json` and are SKIPPED otherwise. No panel text is in the repository's tests.
+
 A shot whose plan names a source panel must look like that panel: same size, same view, same side, same place, and the whole figure where the
 panel shows one. It is measured on the baked camera and joints, against the panel's record. It does not judge acting, drawing or likeness.
 
@@ -251,13 +254,13 @@ Not covered: vertical placement, tilt and canted frames, how much of a group is 
 drawn face. Panel records are not yet registered inputs of the runner, so a changed record does not by itself make an old verdict stale;
 each CMP-00 finding names the record's hash so a person can see which record was read.
 
-## Each actor in the drawings themselves (finish/art_actors.py, art-1)
+## Each actor in the drawings themselves (finish/art_actors.py, art-2)
 Built and tested; NOT yet a stage of the runner, and there is no automatic observer yet (see the limits).
 
 The exposure and assembly gates judge a layer as a whole. In a drawing of two people, one may act while the other is the same picture
 on every exposure, and the layer passes because it changes. This gate judges every actor alone, on what was SEEN in the delivered cel.
 
-    python3 finish/art_actors.py PACK_DIR OBSERVATIONS.json [--cels DIR] [--holds HOLDS.json] [REPORT.md]
+    python3 finish/art_actors.py PACK_DIR OBSERVATIONS.json [--cels DIR] [--holds HOLDS.json] [--expected LEDGER [--shots W,V]] [REPORT.md]
 
 It reads observation records (Dot's landmark contract of 26 Dec): one record per cel exposure with the shot, the first and last film
 frame, the cel's path, sha256 and canvas, who the cel shows (`members`), and per actor a list of landmarks: `id`, `xy` in canvas pixels,
@@ -272,16 +275,62 @@ frame, the cel's path, sha256 and canvas, who the cel shows (`members`), and per
 | ART-04 | the point moves as the guide moves the joint, camera taken out: planned motion over 0.25 head heights (never under 6 px) shows at 45% or more along its direction and within 60% of its length; it does not move where the guide holds it. Compared with the first observed exposure and with the nearest earlier one since which the plan moves it enough (a freeze in the middle) | FAIL. Still by plan all shot: PASS only with a declared hold |
 | ART-05 | head, pelvis, wrists, ankles that the guide shows in the picture and uncovered are observed | NEEDS REVIEW, named |
 | ART-06 | landmarks are observations: not the guide's own numbers on every exposure, not moving between two exposures of the same file, not moving where the cel is pixel for pixel the same around them | FAIL |
+| ART-07 | the plan's ledger (`--expected`): every actor and exposure the plan has drawn is observed, and nothing is observed that the plan does not have. The ledger is the art job list (one job a line), an expected-exposure file made from it, or `{expected: [{shot, exposure, members}]}`; it is never taken from the observations. `--shots` limits it to the shots being judged | FAIL, by actor, with the frames; an unreadable or empty ledger is refused. No ledger: NEEDS REVIEW, since nothing then shows what was left out |
+
+An uncertainty is a number of pixels from 0 up; anything else fails the record. A landmark whose stated uncertainty is over UNC (0.25)
+of a head height, never under 4 px, is too uncertain to count as seen: it is set aside, proves nothing and widens no limit.
+Art-2 closes three ways round art-1 that Dot found on 26 Dec (tests ART-N11 to N13): an actor taken out of the records, records
+thrown away, and an uncertainty of 500 px that made every limit as wide as the picture.
 
 A point that is only a proxy (`face_skin_centroid_proxy`) can fail an actor and can never pass one. All limits are diagnostic defaults,
 stated in head heights of that actor at that depth so they scale with the size of the figure in the shot.
 
-Real regression (test ART-R1): the wounded man in shot W as drawn on 26 Dec. Frames 648 to 660: planned (+26.1, -59.1) px, drawn
-(+0.9, -13.7) px. He fails alone; the hero, of whom nothing was measured, is sent to a person.
+Real regression (test ART-R1, private): the wounded man in shot W as drawn on 26 Dec. Frames 648 to 660: planned (+26.1, -59.1) px, drawn
+(+0.9, -13.7) px. He fails alone; the hero, of whom nothing was measured, is sent to a person. The measurements of real drawings are not in
+the repository: the test runs when `MANHWA_PRIVATE_FIXTURES` names their folder and is reported as SKIPPED otherwise. The same fault is
+rebuilt with made-up people in ART-R1s, which always runs.
 
 Limits, plainly: the gate checks observations, it does not make them. Who observes is not proven by the numbers; with `--cels` a claim
 that does not match the paint is caught (off the paint, or moving where the drawing is unchanged), without them it is not and the
 record is NEEDS REVIEW. Contact between two actors, identity (is that paint really this actor), and acting are not judged here.
+
+## The drawing worker (finish/art_worker.py, work-2)
+Built and tested; NOT yet a stage of the runner. It does not draw: it prepares the request, hands it to a drawer and keeps the books.
+
+    python3 finish/art_worker.py JOBS.jsonl OUT_DIR [--shots Q,S] [--actors NAME] [--ids ID,ID] [--cache DIR] [--workers N] [--tries 2] [--limit SHEETS] [--dry]
+
+JOBS.jsonl is the art job contract as it is written (one cel of one actor for one exposure a line: guide picture with its hash, its pack
+and movement hashes, camera, joints; source panels; model views; output file on the 1280 x 720 canvas). The list is read unchanged.
+The drawer of the command line is Codex with its image tool (`gate/common.py`); the tests bring a painted stand-in.
+
+Step | What happens
+---|---
+input | every file a job names is on disk with the stated hash, the guide belongs to the stated pack and movement. Otherwise the job is REFUSED and its sheet is not drawn
+sheets | consecutive exposures of one actor in one shot go on one pose sheet: six cells for a small figure, two upright cells for a tall one, one wide cell for a figure that fills the frame. All cells of a sheet are cut from the canvas by the same window, so the figure moves in the cells as in the film
+key first | the first sheet of an actor in a shot is drawn first; its first accepted cel is the anchor given to every later sheet of that actor in that shot as the look to match. Later sheets are drawn side by side (`--workers`)
+cache | the drawer's picture is kept, keyed by prompt and layout version, drawer, anchor, and the guide, pack, movement, source and model-view hashes of the sheet's jobs. A hit draws nothing: the kept picture is cut and checked again by the present rules, so a change to cutting or checking costs no drawing, and a kept picture that no longer passes is drawn again. A change to one actor's guide redraws that actor's sheets only. Only a picture with no failed cel is kept
+cut | the returned picture is split, the green keyed out (hard edge), each cell put back on the canvas through the window; then the cel's overall colour is evened to the anchor's (mean and spread of the painted pixels in Lab: tone only, no line or shape is touched)
+out | accepted cels at `OUT_DIR/<outputs.file>` (the layer contract of assembly: SHOT/LAYER/LAYER-NNNN.png); failed ones under `OUT_DIR/rejected/`; `cels.json` (state, hashes, key, measures, seconds a job); `worker-report.json` and `.md` (seconds a stage, drawer calls, cache hits, peak memory, cels an hour)
+
+Rule | Checks | Verdicts
+---|---|---
+WRK-00 | the job's inputs are the files it names | FAIL refused; NEEDS REVIEW for the other jobs of a sheet that was not drawn for it
+WRK-01 | one picture of the sheet's shape came back (within 3%) | FAIL, and the sheet is asked for again up to `--tries`
+WRK-02 | the cel has paint; the figure is not cut by its cell where the guide's is not | FAIL empty; NEEDS REVIEW cut
+WRK-03 | the cel's silhouette is where its guide's is: centre within REG (0.5) head heights and height SIZE (0.72 to 1.4) of the guide's | FAIL beyond REG_FAIL (1.0) or SIZE_FAIL (0.5 to 2.0); NEEDS REVIEW between
+WRK-04 | the cel's overall colour is the anchor's; a difference up to TONE (12 Lab units of 255) is evened out and recorded | NEEDS REVIEW over TONE: evened by TONE only, the worker does not repaint a drawing
+
+Limits, stated plainly. These are the worker's own checks on silhouettes: they can refuse a cel and can never approve one. A figure
+drawn in the same pose on every cell passes them when the pose changes little (WRK-N7 shows it); that is caught by the per-actor gate
+above on independently observed landmarks, which still has no automatic observer. Hands, faces, likeness to the model sheet, contact
+between two actors and the order of overlapping limbs are not judged here. Every cel is a DRAFT. Group contact jobs (two actors who
+touch) are drawn one actor at a time like any other job; nothing yet draws the pair together. Backgrounds are not jobs of the contract and
+are not drawn by the worker. The limits are diagnostic defaults.
+
+First real measurement (26 Dec, shot Q, one actor, 22 cels on 11 sheets of two, Codex's image tool, three sheets at a time): 574 s in
+all, 116 s of drawing a sheet on average, nothing else over a second; every cel within 0.11 head heights of its guide; colour between
+sheets up to 7.3 Lab units apart before evening. That is 138 cels an hour, one actor layer of one shot. It is one measurement on
+one shot, not a rate for the film.
 
 ## Entrances that form (gates/continuity.py, rule PRES-03)
 

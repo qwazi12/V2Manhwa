@@ -3,15 +3,17 @@
 Made-up scene: two people, a and b, drawn together on one cel (the contact pair case), twelve exposures on twos. a always acts. Each test
 changes what is DRAWN of b, or what is CLAIMED of b, one thing at a time; the cels are painted by code and the observations are read off
 what was painted, so a claim that does not match the paint can be told apart. Dot's eight controls of 26 Dec are tests P1 to N3.
-Then the real regression: the wounded man in shot W as drawn on 26 Dec (30 exposures measured by Dot, regress/fixtures/) must fail.
+Then the known fault of 26 Dec (the wounded man of shot W drawn hardly moving): rebuilt with made-up people, and on Dot's real measurements when
+MANHWA_PRIVATE_FIXTURES names the private folder that holds them (they are not in the repository). A skip is not a pass.
 Exit 0 only when every test passes."""
-import sys, json, copy, math, shutil, tempfile, subprocess, hashlib
+import os, sys, json, copy, math, shutil, tempfile, subprocess, hashlib
 from pathlib import Path
 import numpy as np, cv2
 R = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(R / 'finish'), str(R / 'gates'), str(R / 'grey3d')]
 import art_actors as AA, guides as GD, fixture_art as FA, planfile, timeline
 OUT = []; T_ = Path(tempfile.mkdtemp(prefix='m9-'))
-def report(i, name, ok, detail): OUT.append(dict(id=i, name=name, state='ok' if ok else 'FAIL', detail=detail)); print(('ok   ' if ok else 'FAIL ') + f'{i:9}{name}  |  {detail}', flush=True)
+def report(i, name, ok, detail, scope='public'): OUT.append(dict(id=i, name=name, scope=scope, state='ok' if ok else 'FAIL', detail=detail)); print(('ok   ' if ok else 'FAIL ') + f'{i:9}{name}  |  {detail}', flush=True)
+def skip(i, name, why): OUT.append(dict(id=i, name=name, scope='private', state='SKIP', detail=why)); print(f'SKIP {i:9}{name}  |  {why}', flush=True)
 def v(F, rule, who=None):
     X = [f['verdict'] for f in F if f['rule'] == rule and (who is None or f['who'] == who)]; return AA.worst(X) if X else 'absent'
 def said(F, rule, who=None, bad=True): return next((f['observed'] for f in F if f['rule'] == rule and (who is None or f['who'] == who) and (not bad or f['verdict'] != 'PASS')), '')[:230]
@@ -59,8 +61,9 @@ def make(name, B, drawn=None, claim=None, members=('a', 'b'), who=('a', 'b'), me
     O = dict(version='test', records=recs)
     if edit: edit(O)
     return O, (T_ if cels else None)
-def run(name, B, **k):
-    O, c = make(name, B, **k); return AA.check(M0, B, O, c)
+def run(name, B, led=None, **k):
+    O, c = make(name, B, **k); return AA.check(M0, B, O, c, expected=led)
+LED = AA.ledger(dict(expected=[dict(shot='S1', exposure=[n, n + 1], members=['a', 'b']) for n in range(0, N, 2)]))      # the plan's own list of the made-up scene: both people on every exposure
 
 BM = bake(); BS = bake(b_moves=False)
 F = run('p1', BM)
@@ -149,14 +152,63 @@ O, c = make('cli', BM, drawn={'b': {'freeze': BM}}); pk = T_ / 'pack'; pk.mkdir(
 O2, _ = make('cli2', BM); (T_ / 'obs2.json').write_text(json.dumps(O2)); r2 = subprocess.run([sys.executable, str(R / 'finish' / 'art_actors.py'), str(pk), str(T_ / 'obs2.json'), '--cels', str(T_)], capture_output=True, text=True)
 (pk / 'movement.json').write_text(json.dumps(BS)); r3 = subprocess.run([sys.executable, str(R / 'finish' / 'art_actors.py'), str(pk), str(T_ / 'obs2.json')], capture_output=True, text=True)
 report('ART-CLI', 'the command: exit 1 and a written report on the frozen b, exit 0 on the good pair, exit 1 when the movement file in the pack is not the one the pack was made of', r1.returncode == 1 and (T_ / 'rep.md').is_file() and 'b ART-04: FAIL' in r1.stdout and r2.returncode == 0 and r3.returncode == 1 and 'ART-00 FAIL' in r3.stdout, f"{r1.returncode}, {r2.returncode}, {r3.returncode}")
-# ---- the real one
-fx = R / 'regress' / 'fixtures' / 'w-pair-observations-2026-12-26.json'
-subprocess.run([sys.executable, 'bake.py', 'scene34.py', str(T_ / 'bake.json')], cwd=R / 'grey3d', capture_output=True); BR = json.loads((T_ / 'bake.json').read_text()); PR = planfile.load(str(R / 'grey3d' / 'shots34.py')); a, b = timeline.ranges(PR.SHOTS)['W']
-F = AA.check(dict(canvas=[W, H], shots=[dict(id='W', timeline=[a, b - 1])]), BR, json.loads(fx.read_text())); G = AA.Guide(BR); O_ = {r['exposure'][0]: r for r in json.loads(fx.read_text())['records']}
-st = G.still(648, 660, 'younghoon', 'head'); plan = np.array(G.px(660, 'younghoon')['head'][:2]) - np.array(st); cam_ = np.array(st) - np.array(G.px(648, 'younghoon')['head'][:2])
-drawn = np.array(O_[660]['actors'][0]['landmarks'][0]['xy']) - np.array(O_[648]['actors'][0]['landmarks'][0]['xy']) - cam_
-report('ART-R1', 'KNOWN FAULT, found by Dot on 26 Dec: in the pair drawings of shot W the hero acts and the wounded man hardly does. From frame 648 to 660 the plan lifts his head about 59 px and it was drawn rising about 14. The exposure and assembly gates passed that layer because it changes on every exposure. On Dot\'s 30 measured exposures this gate fails him alone; the hero, of whom nothing was measured, is sent to a person, not passed', v(F, 'ART-04', 'younghoon') == 'FAIL' and v(F, 'ART-04', 'hero') == 'NEEDS REVIEW' and v(F, 'ART-05', 'hero') == 'NEEDS REVIEW' and abs(plan[1]) > 45 and abs(drawn[1]) < 20,
-       f"648 to 660: planned ({plan[0]:+.1f}, {plan[1]:+.1f}) px, drawn ({drawn[0]:+.1f}, {drawn[1]:+.1f}) px. {said(F, 'ART-04', 'younghoon')[:200]}")
-bad = [o for o in OUT if o['state'] != 'ok']; print(f"\nM9 EACH ACTOR IN THE DRAWINGS: {len(OUT) - len(bad)} of {len(OUT)} tests pass" + ('' if not bad else '  FAILED: ' + ', '.join(o['id'] for o in bad)))
-if len(sys.argv) > 1: Path(sys.argv[1]).parent.mkdir(parents=True, exist_ok=True); Path(sys.argv[1]).write_text(json.dumps(dict(suite='M9 each actor in the drawings', rules=AA.RULES, passed=len(OUT) - len(bad), of=len(OUT), tests=OUT), indent=1))
-shutil.rmtree(T_, ignore_errors=True); sys.exit(1 if bad else 0)
+# ---- the plan's ledger and the uncertainty bound (Dot's three live bypasses of 26 Dec 15:47, on this suite's own fixture)
+F = run('p5', BM, led=LED); F0 = run('p5b', BM)
+jobs_ = [dict(id=f'S1:{w}:{n:04d}', shot='S1', actor=w, exposure=[n, n + 1]) for n in range(0, N, 2) for w in 'ab']; dot_ = dict(shots=[dict(shot='S1', pair_layer_expected_exposures=[dict(shot='S1', exposure=[n, n + 1], expected_members=['a', 'b']) for n in range(0, N, 2)])])
+report('ART-P5', 'THE LEDGER: with the plan\'s own list of who is drawn on which frames, the good pair passes every rule and the whole check is PASS. Without a list the same records are NEEDS REVIEW, since nothing shows what may be missing. The list reads the same from the art job list, an expected-exposure file and a plain list',
+       AA.verdict(F) == 'PASS' and v(F, 'ART-07', 'a') == 'PASS' and v(F, 'ART-07', 'b') == 'PASS' and AA.verdict(F0) == 'NEEDS REVIEW' and v(F0, 'ART-07') == 'NEEDS REVIEW' and AA.ledger(jobs_) == LED == AA.ledger(dot_) and len(LED) == 24, f"with the ledger: {AA.verdict(F)}; without: {AA.verdict(F0)} ({said(F0, 'ART-07')[:90]})")
+def drop_b(O):
+    for r in O['records']: r['members'] = ['a']; r['actors'] = [x for x in r['actors'] if x['actor_id'] == 'a']
+F = run('n11', BM, led=LED, drawn={'b': {'freeze': BM}}, edit=drop_b); F0 = run('n11b', BM, drawn={'b': {'freeze': BM}}, edit=drop_b)
+report('ART-N11', 'BYPASS (a), Dot: b is drawn frozen, and b is taken out of every record\'s members and actors; the paired picture still shows b. The records alone said nothing of b and passed. With the plan\'s ledger b fails by name on all 12 exposures while a still passes on its own; without a ledger the check is not a PASS',
+       v(F, 'ART-07', 'b') == 'FAIL' and '12 of the 12' in said(F, 'ART-07', 'b') and v(F, 'ART-07', 'a') == 'PASS' and v(F, 'ART-04', 'a') == 'PASS' and AA.verdict(F) == 'FAIL' and AA.verdict(F0) == 'NEEDS REVIEW', f"{said(F, 'ART-07', 'b')[:150]} ;; without a ledger: {AA.verdict(F0)}")
+def keep_ends(O): O['records'] = [r for r in O['records'] if r['exposure'][0] in (0, 22)]
+F = run('n12', BM, led=LED, edit=keep_ends); F0 = run('n12b', BM, edit=keep_ends)
+report('ART-N12', 'BYPASS (b), Dot: a valid set of 12 records with 10 thrown away, leaving only frames 0 to 1 and 22 to 23. Twenty frames were then unseen and nothing said so. With the ledger each actor fails, the 10 missing exposures named; without one the check is not a PASS',
+       all(v(F, 'ART-07', w) == 'FAIL' and '10 of the 12' in said(F, 'ART-07', w) and '2 to 3' in said(F, 'ART-07', w) for w in 'ab') and AA.verdict(F0) != 'PASS', f"{said(F, 'ART-07', 'a')[:170]} ;; without a ledger: {AA.verdict(F0)}")
+def wide(u):
+    def f(O):
+        for r in O['records']:
+            for l in r['actors'][1]['landmarks']: l['uncertainty_px'] = u
+    return f
+F = run('n13', BM, led=LED, drawn={'b': {'freeze': BM}}, claim={'b': BM}, edit=wide(500)); lim = max(AA.UNC_PX, AA.UNC * AA.Guide(BM).head_px(0, 'b'))
+Fu = {str(u): run(f'n13{k}', BM, led=LED, edit=wide(u)) for k, u in enumerate((-1, float('nan'), float('inf'), 'wide', True))}; Fk = run('n13k', BM, led=LED, edit=wide(round(lim, 1)))
+report('ART-N13', 'BYPASS (c), Dot: b is drawn frozen, its landmarks are the guide\'s with noise, and every one states an uncertainty of 500 px. That widened the paint search to the whole picture and every tolerance with it, and b passed motion and the copy check. An uncertainty over a quarter of a head height is now too uncertain to count as seen: the points are set aside, b is not passed on anything, and the check is not a PASS. An uncertainty that is negative, not a number, infinite, a word or a truth value fails the record. One at the limit still counts',
+       v(F, 'ART-02', 'b') == 'NEEDS REVIEW' and v(F, 'ART-04', 'b') != 'PASS' and v(F, 'ART-06', 'b') != 'PASS' and v(F, 'ART-05', 'b') == 'NEEDS REVIEW' and AA.verdict(F) != 'PASS' and all(v(x, 'ART-02', 'b') == 'FAIL' for x in Fu.values()) and v(Fk, 'ART-02', 'b') == 'PASS' and v(Fk, 'ART-04', 'b') == 'PASS',
+       f"500 px (limit {lim:.1f} px): ART-02 {v(F, 'ART-02', 'b')}, ART-04 {v(F, 'ART-04', 'b')}, ART-06 {v(F, 'ART-06', 'b')}, overall {AA.verdict(F)} ;; {said(F, 'ART-02', 'b')[:110]} ;; invalid: {', '.join(f'{k} {v(x, chr(65) + chr(82) + chr(84) + chr(45) + chr(48) + chr(50), chr(98))}' for k, x in Fu.items())}")
+short = {e for e in LED if not (e[1] == 'a' and e[2] == 4)}; F = run('n14', BM, led=short); bad_led = []
+for x in ({}, [], dict(expected=[dict(shot='S1', exposure=[3, 1], members=['a'])]), dict(expected=[dict(shot='S1', exposure=[0, 1], members=[])]), 'a list'):
+    try: AA.ledger(x); bad_led.append('read')
+    except ValueError: bad_led.append('refused')
+Fs = AA.check(M0, BM, make('n14s', BM)[0], T_, expected=LED, scope={'ZZ'})
+report('ART-N14', 'the ledger cuts both ways and is itself checked: an actor observed on an exposure the plan does not have them drawn on fails; a ledger that is empty, has a backward exposure, names nobody or is not a list is refused, not read as "nothing expected"; a scope the ledger has nothing for fails',
+       v(F, 'ART-07', 'a') == 'FAIL' and 'the plan does not have' in said(F, 'ART-07', 'a') and v(F, 'ART-07', 'b') == 'PASS' and bad_led == ['refused'] * 5 and v(Fs, 'ART-07') == 'FAIL', f"{said(F, 'ART-07', 'a')[:120]} ;; five bad ledgers: {', '.join(bad_led)}")
+(T_ / 'led.json').write_text(json.dumps(dict(expected=[dict(shot='S1', exposure=[n, n + 1], members=['a', 'b']) for n in range(0, N, 2)]))); (T_ / 'led.jsonl').write_text('\n'.join(json.dumps(j) for j in jobs_) + '\n'); (T_ / 'ledbad.json').write_text('{}')
+(pk / 'movement.json').write_text(json.dumps(BM)); (pk / 'guides.json').write_text(json.dumps(dict(M0, movement=dict(sha256=hashlib.sha256((pk / 'movement.json').read_bytes()).hexdigest())))); O, c = make('cli3', BM); (T_ / 'obs3.json').write_text(json.dumps(O)); O4, _ = make('cli4', BM, edit=drop_b); (T_ / 'obs4.json').write_text(json.dumps(O4))
+cl = lambda *a: subprocess.run([sys.executable, str(R / 'finish' / 'art_actors.py'), str(pk), *map(str, a)], capture_output=True, text=True)
+q1 = cl(T_ / 'obs3.json', '--cels', T_, '--expected', T_ / 'led.json'); q2 = cl(T_ / 'obs3.json', '--cels', T_, '--expected', T_ / 'led.jsonl', '--shots', 'S1'); q3 = cl(T_ / 'obs4.json', '--cels', T_, '--expected', T_ / 'led.jsonl'); q4 = cl(T_ / 'obs3.json', '--cels', T_, '--expected', T_ / 'ledbad.json'); q5 = cl(T_ / 'obs3.json', '--cels', T_)
+report('ART-CLI2', 'the command with a ledger: a good pair with the plan\'s list (as one file or as the job list, one job a line) is PASS and exit 0; the same records with b left out exit 1 on ART-07; an unreadable ledger exits 1; with no ledger the report says NEEDS REVIEW',
+       q1.returncode == 0 and ': PASS' in q1.stdout.split('\n')[0] and q2.returncode == 0 and ': PASS' in q2.stdout.split('\n')[0] and q3.returncode == 1 and 'ART-07' in q3.stdout and q4.returncode == 1 and 'ART-07 FAIL' in q4.stdout and ': NEEDS REVIEW' in q5.stdout.split('\n')[0], f"{q1.returncode}, {q2.returncode}, {q3.returncode}, {q4.returncode}; no ledger: {q5.stdout.split(chr(10))[0][-14:]}")
+# ---- the known fault in a made-up scene (public), and on the real measurements (private: they are not in the repository)
+Bslow = copy.deepcopy(BM)
+for n_, f_ in enumerate(Bslow['frames']):
+    for q_ in f_['J']['b']: f_['J']['b'][q_] = [BM['frames'][0]['J']['b'][q_][k] + .23 * (BM['frames'][n_]['J']['b'][q_][k] - BM['frames'][0]['J']['b'][q_][k]) for k in range(3)]
+def proxy_and_nothing(O):
+    proxy(O)
+    for r in O['records']: r['actors'][0]['landmarks'] = []
+F = run('r1s', BM, led=LED, drawn={'b': Bslow}, edit=proxy_and_nothing)
+report('ART-R1s', 'THE KNOWN FAULT OF 26 DEC, rebuilt with made-up people: in a pair drawing a acts and b makes about a quarter of the planned movement; all that was measured of b is a face proxy, and nothing was measured of a. The layer changes on every exposure, so the layer gates pass it. Here b fails alone on motion, and a, unmeasured, goes to a person',
+       v(F, 'ART-04', 'b') == 'FAIL' and v(F, 'ART-04', 'a') == 'NEEDS REVIEW' and v(F, 'ART-05', 'a') == 'NEEDS REVIEW' and v(F, 'ART-07', 'a') == 'PASS', said(F, 'ART-04', 'b')[:200])
+PF = os.environ.get('MANHWA_PRIVATE_FIXTURES'); fx = Path(PF) / 'w-pair-observations-v2.json' if PF else None; N_R1 = 'KNOWN FAULT, found by Dot on 26 Dec, on the real measurements: in the pair drawings of shot W the hero acts and the wounded man hardly does. From frame 648 to 660 the plan lifts his head about 59 px and it was drawn rising about 14. On the 30 measured exposures, with the expected exposures made from the job list as the ledger, this gate fails him alone on motion; the hero, of whom nothing was measured, is sent to a person, not passed; both are on all 30 exposures of the ledger'
+if fx is None or not fx.is_file() or not (Path(PF) / 'w-pair-expected-exposures.json').is_file(): skip('ART-R1', N_R1, 'the measurements of the real drawings are private and not in this checkout (set MANHWA_PRIVATE_FIXTURES to their folder)')
+else:
+    subprocess.run([sys.executable, 'bake.py', 'scene34.py', str(T_ / 'bake.json')], cwd=R / 'grey3d', capture_output=True); BR = json.loads((T_ / 'bake.json').read_text()); PR = planfile.load(str(R / 'grey3d' / 'shots34.py')); a, b = timeline.ranges(PR.SHOTS)['W']
+    OR_ = json.loads(fx.read_text()); F = AA.check(dict(canvas=[W, H], shots=[dict(id='W', timeline=[a, b - 1])]), BR, OR_, expected=AA.ledger(json.loads((Path(PF) / 'w-pair-expected-exposures.json').read_text())), scope={'W'}); G = AA.Guide(BR); O_ = {r['exposure'][0]: r for r in OR_['records']}
+    yh = lambda r: next(x for x in r['actors'] if x['actor_id'] == 'younghoon')['landmarks'][0]['xy']
+    st = G.still(648, 660, 'younghoon', 'head'); plan = np.array(G.px(660, 'younghoon')['head'][:2]) - np.array(st); cam_ = np.array(st) - np.array(G.px(648, 'younghoon')['head'][:2]); drawn = np.array(yh(O_[660])) - np.array(yh(O_[648])) - cam_
+    report('ART-R1', N_R1, v(F, 'ART-04', 'younghoon') == 'FAIL' and v(F, 'ART-04', 'hero') == 'NEEDS REVIEW' and v(F, 'ART-05', 'hero') == 'NEEDS REVIEW' and v(F, 'ART-07', 'younghoon') == 'PASS' and v(F, 'ART-07', 'hero') == 'PASS' and abs(plan[1]) > 45 and abs(drawn[1]) < 20,
+           f"648 to 660: planned ({plan[0]:+.1f}, {plan[1]:+.1f}) px, drawn ({drawn[0]:+.1f}, {drawn[1]:+.1f}) px. {said(F, 'ART-04', 'younghoon')[:200]}", scope='private')
+pub = [o for o in OUT if o['scope'] == 'public']; prv = [o for o in OUT if o['scope'] == 'private']; bad = [o for o in OUT if o['state'] == 'FAIL']; sk = [o for o in OUT if o['state'] == 'SKIP']
+print(f"\nM9 EACH ACTOR IN THE DRAWINGS: {sum(o['state'] == 'ok' for o in pub)} of {len(pub)} public tests pass; private (the real measurements): {sum(o['state'] == 'ok' for o in prv)} passed, {len(sk)} skipped" + (' - a skip is not a pass' if sk else '') + ('' if not bad else '  FAILED: ' + ', '.join(o['id'] for o in bad)))
+if len(sys.argv) > 1: Path(sys.argv[1]).parent.mkdir(parents=True, exist_ok=True); Path(sys.argv[1]).write_text(json.dumps(dict(suite='M9 each actor in the drawings', rules=AA.RULES, public=dict(total=len(pub), passed=sum(o['state'] == 'ok' for o in pub)), private=dict(total=len(prv), passed=sum(o['state'] == 'ok' for o in prv), skipped=len(sk)), tests=OUT), indent=1))
+shutil.rmtree(T_, ignore_errors=True); sys.exit(1 if bad or ('--require-private' in sys.argv and sk) else 0)

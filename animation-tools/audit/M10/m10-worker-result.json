@@ -1,0 +1,134 @@
+{
+ "suite": "M10 drawing worker",
+ "rules": "work-2",
+ "passed": 21,
+ "of": 21,
+ "tests": [
+  {
+   "id": "WRK-P1",
+   "name": "the whole path on the made-up scene: 24 jobs (two actors, twelve exposures each) become 4 sheets of six; each sheet is drawn once; every cel lands in its job's file as a 1280 x 720 picture with a clear background, and passes input, shape, paint and registration",
+   "state": "ok",
+   "detail": "4 sheets, 4 drawer calls, states {'DRAWN': 24}, worst registration 0.06 head heights"
+  },
+  {
+   "id": "WRK-P1b",
+   "name": "key first: the first sheet of each actor is drawn with the model views and the source panel (3 pictures); the later sheet of each actor is also given a cel of that first sheet as the look to match (4 pictures), and its record names the sheet the anchor came from",
+   "state": "ok",
+   "detail": "first sheets got [3, 3] pictures, later sheets [4, 4]; anchors ['S1_a_0000-0011', 'S1_b_0000-0011']"
+  },
+  {
+   "id": "WRK-P2",
+   "name": "one window for the whole sheet, so the figure moves across the cells as it moves in the film: the cels of the walking actor are in different places on the canvas, the same places as the guide, and every cel of a sheet shares its window",
+   "state": "ok",
+   "detail": "a's cel box starts at x 441 and ends at x 561; lowest overlap with the guide 85%"
+  },
+  {
+   "id": "WRK-P3",
+   "name": "the cache: the same jobs again draw nothing, every cel comes from the cache byte for byte, and is checked again all the same",
+   "state": "ok",
+   "detail": "0 drawer calls, 24 cache hits, 1.98 s against 2.3 s"
+  },
+  {
+   "id": "WRK-P3b",
+   "name": "a change to the cutting and checking rules costs no drawing: with another rules version and a tighter registration limit the kept pictures are cut and checked again, and nothing is sent to the drawer",
+   "state": "ok",
+   "detail": "0 drawer calls under rules work-test, states {'CACHED': 24}"
+  },
+  {
+   "id": "WRK-P4",
+   "name": "a change to one actor invalidates that actor only: b's guide moves, a's does not. a's 12 cels come from the cache (its anchor is the same cel, byte for byte), b's 12 are drawn again on 2 sheets",
+   "state": "ok",
+   "detail": "2 drawer calls (S1:b:0000-0011, S1:b:0012-0023), states {'CACHED': 12, 'DRAWN': 12}"
+  },
+  {
+   "id": "WRK-N1",
+   "name": "INPUTS, one at a time on one job: a guide hash that is not the file, a pack that is not the guide's, no model view, a source picture not on disk, the wrong canvas. The job is refused before anything is drawn; its sheet is not drawn (the five other jobs on it are NOT DRAWN, not failed); the other three sheets are drawn, the actor's second sheet standing in as the key; no cel of the refused sheet exists",
+   "state": "ok",
+   "detail": "stale guide hash: FAIL, 3 calls, another pack: FAIL, 3 calls, no model view: FAIL, 3 calls, source not on disk: FAIL, 3 calls, wrong canvas: FAIL, 3 calls"
+  },
+  {
+   "id": "WRK-N2",
+   "name": "the drawer returns nothing: every job is FAILED, no cel exists, the run fails",
+   "state": "ok",
+   "detail": "attempt 1: no picture (RuntimeError: the drawer returned nothing)"
+  },
+  {
+   "id": "WRK-N3",
+   "name": "the drawer returns a square picture where the sheet is 3 to 2: refused, not stretched to fit",
+   "state": "ok",
+   "detail": "attempt 1: the picture is 1024 x 1024, not the sheet's shape"
+  },
+  {
+   "id": "WRK-N4",
+   "name": "one cell of each sheet is left empty: that cel is rejected and goes to rejected/, never into the layer folder; the other five of the sheet are kept; an incomplete sheet is not cached",
+   "state": "ok",
+   "detail": "the cel is empty: nothing was drawn in this cell"
+  },
+  {
+   "id": "WRK-N5",
+   "name": "every figure is drawn 42% of a cell to the side of its mannequin: not registered, all rejected",
+   "state": "ok",
+   "detail": "centre 4.60 head heights from the guide's (+136, +2 px; a head is 29 px), height 0.95 of the guide's, boxes overlap 0%"
+  },
+  {
+   "id": "WRK-N6",
+   "name": "every figure is drawn at a third of the size: rejected on size",
+   "state": "ok",
+   "detail": "centre 0.22 head heights from the guide's (+0, -6 px; a head is 29 px), height 0.39 of the guide's, boxes overlap 14%"
+  },
+  {
+   "id": "WRK-N7",
+   "name": "the same pose in every cell (the first one): the walking actor's later cels are away from their guides and are rejected. The leaning actor moves less than the silhouette limits can see, and is NOT caught here: that is what the per-actor gate on observed landmarks is for",
+   "state": "ok",
+   "detail": "a: 6 of 12 rejected; b: 0 of 12 rejected (expected: none, see finish/art_actors.py)"
+  },
+  {
+   "id": "WRK-P5",
+   "name": "a second try: the first sheet comes back shifted, the worker asks again naming the faults, the second is right and is the one kept",
+   "state": "ok",
+   "detail": "8 calls for 4 sheets, kept attempt 2"
+  },
+  {
+   "id": "WRK-N8",
+   "name": "the key sheet of each actor comes back shifted and is rejected: no rejected cel is ever used as the look to match. The next sheet is drawn as the key, without an anchor, and is kept",
+   "state": "ok",
+   "detail": "states {'REJECTED': 12, 'DRAWN': 12}; the later sheets got [3, 3] reference pictures (3 = no anchor)"
+  },
+  {
+   "id": "WRK-P10",
+   "name": "COLOUR between sheets drawn apart: the later sheets come back a little off the key sheet's colour; each cel is evened to the anchor (tone only) and the difference it had is on record. A later sheet in another colour altogether is evened by the limit only and goes to a person: the worker does not repaint a drawing",
+   "state": "ok",
+   "detail": "a little off: 10.0 to 10.9 Lab units before, largest channel difference from the key cel after 3.4 of 255; another colour: 109.9 from the anchor's colour, over the limit: evened by 12.0 only"
+  },
+  {
+   "id": "WRK-P6",
+   "name": "the sheet fits the figure: a small figure goes six to a sheet (a cell is never smaller than the figure plays), a tall one two upright cells, a figure that fills the frame one wide cell; the window keeps the cell's shape",
+   "state": "ok",
+   "detail": "camera at 9 m: 1 sheet(s) of 6, window 386 x 386; camera at 3.2 m: 2 sheet(s) of 2, window 697 x 929; camera at 1.2 m: 4 sheet(s) of 1, window 1532 x 1021"
+  },
+  {
+   "id": "WRK-P7",
+   "name": "the cache key is everything that decides the drawing: the same sheet gives the same key; a different guide, model view, source picture, drawer or anchor each give another",
+   "state": "ok",
+   "detail": "key f72782d8cf4d; five changes (the fifth: another anchor), five other keys"
+  },
+  {
+   "id": "WRK-P8",
+   "name": "keying: a near-green background that is not exactly (0, 255, 0) is cleared, the figure is kept whole, a two-pixel speck is dropped, and the edge of the figure carries no green",
+   "state": "ok",
+   "detail": "1257 px kept of a disc of about 1257"
+  },
+  {
+   "id": "WRK-P9",
+   "name": "handing over to the per-actor gate: the job list is the ledger the gate uses of who is drawn on which frames (every job observed, nothing else). On the good run both actors pass motion from heads read off the paint; on the frozen run the leaning actor, whom the worker's silhouette check let through, fails there. The two checks are meant to be used together",
+   "state": "ok",
+   "detail": "good run ART-04: PASS; frozen run, b: 13 of 20 comparison(s) fail, from frame 4. Worst: head_center, frames 8 to 12: planned (+8.8, +0.0) px, drawn (+25.9, +0.0) px: 294% of the planned mo"
+  },
+  {
+   "id": "WRK-CLI",
+   "name": "the command: a dry run prepares the pose sheets and the request and draws nothing (exit 0); a selection that matches no job exits with an error; the report states times per stage, drawer calls, cache hits, peak memory and cels per hour, and calls everything a draft",
+   "state": "ok",
+   "detail": "dry exit 0, no match exit 1; report: {'validate': 0.0, 'sheet': 0.05, 'draw': 0.21, 'cut': 1.51, 'wall': 2.3}, 286.6 MB, 37496.6 cels an hour with the stand-in"
+  }
+ ]
+}
