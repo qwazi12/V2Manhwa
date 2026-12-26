@@ -249,7 +249,7 @@ any design, and its verdict is then NEEDS REVIEW at best, never PASS.
 
 For every film frame of each shot, at 1280 x 720 through the shot's camera: the whole grey frame, the set alone, everyone on white, and
 each actor alone; plus one wide picture of the set per shot (`bg-guide.jpg`). `guides.json` holds the sha256 and version of the movement
-file, the movement record of each shot, and per frame the camera, who is in the picture, every joint in pixels with its depth, the order
+file (and a copy of it, `movement.json`), the movement record of each shot, and per frame the camera, who is in the picture, every joint in pixels with its depth, the order
 from the back, limbs in front of another actor, the window of the wide set picture that frame sees, and the sha256 of every picture.
 File names are film frame numbers. The pictures are made by Blender (`grey3d/render.py`, needs Blender installed); the numbers are made
 by this script from the same file. Rule GDE-01 compares the two: every joint inside the canvas must lie within 14 pixels of that actor's
@@ -257,7 +257,7 @@ figure in their own picture. A pack is never written over. A guide is a diagnost
 
 ## Assembly (`assemble.py`, rules `asm-1`)
 
-    python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...]
+    python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...] [--diagnostic]
 
 Drawings follow the pack's contract: `SHOT/LAYER/LAYER-NNNN.png` (1280 x 720 RGBA, NNNN the film frame the drawing is first shown on),
 LAYER an actor, `ACTOR-injury`, `ACTOR-over` (a limb in front of another actor) or `fx`; and `SHOT/bg/bg.png`, one plate over the wide guide.
@@ -271,13 +271,15 @@ For each shot it writes `sheet.json`, `stack.json`, the copied drawings and `fra
 
 Rule | What it checks | Verdicts
 ---|---|---
-ASM-01 pinned | The pack was made from this movement file and plan, for these film frames, and its pictures are unchanged | anything else is FAIL and the shot is not assembled
+ASM-01 pinned | The pack was made from this movement file and plan, for these film frames, and its pictures are unchanged. A movement file that has changed only in OTHER shots still stands for this one: the frames of the shot are hashed on their own (`frames_sha256` in the movement record, `parents.frames_sha`), and the report says the file changed elsewhere. A pack that does not state that hash is believed only through its own `movement.json`, and only if that copy has the sha256 the pack states | anything else is FAIL and the shot is not assembled
 ASM-02 presence | Every layer has a drawing from the first frame the guides show it; every folder is a layer of the shot | a missing drawing or an unknown folder is FAIL. A file not named `LAYER-NNNN.png` inside the shot is NEEDS REVIEW
 ASM-03 order | Two actors whose pictures overlap keep one order from the back through the shot | a swap is NEEDS REVIEW (one stack order per shot)
 ASM-05 background | A painted plate was given | without one the grey set stands in: NEEDS REVIEW
 VID-01 video | The video has exactly the exported frames; each decoded frame differs from its exported frame by at most `MAX_VIDEO_ERR` on average and is nearer to it than to the frame before or after | anything else is FAIL
 
-Every rule of the sheet (EXP), the stack (LAY) and the export (EXPORT-01) runs too. A shot that fails is not exported, and then no video is made.
+Every rule of the sheet (EXP), the stack (LAY) and the export (EXPORT-01) runs too. A shot with any FAIL is not exported, and then no video is made.
+`--diagnostic` exports it all the same, so the fault can be looked at: every frame of the failed shot carries a red BLOCKED bar, the video is
+`film/blocked-diagnostic.mp4`, and the verdict stays FAIL. It is never a result.
 With draft designs, or fixture drawings, every frame carries a `DRAFT not approved` mark with the shot and film frame, and the verdict cannot be PASS.
 
 Setting | Value | Meaning
@@ -288,7 +290,7 @@ Setting | Value | Meaning
 `ORDER_MIN` | 1.0 of 255 | neighbouring frames more alike than this are not judged for order
 `CRF` | 12 | H.264 quality of the review video
 
-`fixture_art.py GUIDES_DIR OUT_DIR` writes made-up drawings in code for the synthetic control. `regress/m5_assemble.py` (9 tests) runs the
+`fixture_art.py GUIDES_DIR OUT_DIR` writes made-up drawings in code for the synthetic control. `regress/m5_assemble.py` (11 tests) runs the
 whole chain on a made-up scene with a stand-in painter, so it needs ffmpeg and no Blender.
 
 ## What this does not do

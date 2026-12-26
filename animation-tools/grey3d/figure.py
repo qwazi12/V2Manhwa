@@ -91,7 +91,11 @@ def throw(t0,p0,t1,rest,a=6.5):
     """A body thrown at t0 from ground point p0 that lands at t1 and slides to rest exactly at `rest`: the two keys after [t0,*p0,'sharp'].
     It flies at one steady speed (nothing slows it in the air) and friction stops it after it lands."""
     p0,r=V(*p0),V(*rest); D=float(np.linalg.norm(r-p0)); T=t1-t0; v=a*(-T+math.sqrt(T*T+2*D/a)); d=(r-p0)/max(D,1e-9); land=p0+d*v*T; return [[t1,float(land[0]),float(land[1]),'sharp'],skid(t1,land,d*v,a)]
-P={ # hu pelvis height, hf pelvis ahead of feet, lean chest forward, tw chest turned from pelvis, hd head turned from chest, hp nose down. Hands: 3 numbers from the shoulder, 4 = from the ground under the root.
+def roll(up,cf,cr,side):
+    """the trunk tipped sideways: turned by `side` degrees about its own front-to-back line (cf), + toward its right. Returns the spine and the line of the shoulders, which tips with it. 0 changes nothing."""
+    if not side: return up,cr
+    a=math.radians(side); c,s_=math.cos(a),math.sin(a); k=float(up@cf); u0=up-cf*k; return cf*k+u0*c+cr*(s_*float(np.linalg.norm(u0))),cr*c-(u0/max(float(np.linalg.norm(u0)),1e-9))*s_
+P={ # hu pelvis height, hf pelvis ahead of feet, lean chest forward, side chest tipped to its right (- to its left), tw chest turned from pelvis, hd head turned from chest, hp nose down, ht head tipped to its right. Hands: 3 numbers from the shoulder, 4 = from the ground under the root.
  'stand':dict(hu=.52,hf=0,lean=2,LH=(.03,-.31,-.04),RH=(.03,-.31,.04),LF=(.02,0,-.06),RF=(-.03,0,.07)),
  'guard':dict(hu=.50,hf=0,lean=6,tw=-12,LH=(.16,-.18,-.02),RH=(.1,-.24,.06),LF=(.13,0,-.08),RF=(-.12,0,.1)),
  'push off':dict(hu=.36,hf=.02,lean=24,LH=(-.2,-.16,-.1),RH=(-.2,-.16,.1),LF=(.1,0,-.07),RF=(-.12,0,.07)),
@@ -141,17 +145,17 @@ class Figure:
     def raw(s,p,t):
         """One pose placed at the body's position at time t: scalars plus world targets for hands and feet."""
         h=s.h; o=s.root(t); y=s.face(t); f,r=fr(y); g=lambda q:o+f*q[0]*h+UP*q[1]*h+r*q[2]*h
-        hip=o+f*p.get('hf',0)*h+UP*p['hu']*h; tw=p.get('tw',0); cf,cr=fr(y+tw); L=math.radians(p['lean']); neck=hip+(cf*math.sin(L)+UP*math.cos(L))*TORSO*h; out={}
+        hip=o+f*p.get('hf',0)*h+UP*p['hu']*h; tw=p.get('tw',0); cf,cr=fr(y+tw); L=math.radians(p['lean']); sp,sr=roll(cf*math.sin(L)+UP*math.cos(L),cf,cr,p.get('side',0)); neck=hip+sp*TORSO*h; out={}
         for k,sg in(('LH',-1),('RH',1)):
-            q=p[k]; sh=neck-(cf*math.sin(L)+UP*math.cos(L))*.03*h+cr*sg*.115*h; out[k]=g(q) if len(q)==4 else sh+cf*q[0]*h+UP*q[1]*h+cr*q[2]*h
-        return dict(hip=hip,lean=p['lean'],tw=tw,hd=p.get('hd',0),hp=p.get('hp',0),LF=g(p['LF'])+UP*ANK*h,RF=g(p['RF'])+UP*ANK*h,**out)
+            q=p[k]; sh=neck-sp*.03*h+sr*sg*.115*h; out[k]=g(q) if len(q)==4 else sh+cf*q[0]*h+UP*q[1]*h+cr*q[2]*h
+        return dict(hip=hip,lean=p['lean'],side=p.get('side',0),ht=p.get('ht',0),tw=tw,hd=p.get('hd',0),hp=p.get('hp',0),LF=g(p['LF'])+UP*ANK*h,RF=g(p['RF'])+UP*ANK*h,**out)
     def dist(s,t,a): # ground covered since a
         n=max(1,int((t-a)*48)); Q=[s.root(a+(t-a)*i/n)*V(1,0,1) for i in range(n+1)]; return sum(np.linalg.norm(y-x) for x,y in zip(Q,Q[1:]))
     def runstep(s,g,t):
         """The owner-approved eight-pose run, tabulated by run_table.py. Phase follows ground covered, so planted feet hold their marks. Each runner has a seed, so no two run alike."""
         h=s.h; L=RUN['seeds'][str(int(s.style.get('seed',0))%8)]; n=RUN['per_cycle']; m=len(L)-1; k=(s.dist(t,g['t0'])/(RUN['stride']*h)+g.get('phase',0))*n; k=k%m if k>m else k; i=min(int(k),m-1); u=k-i; q={x:[p+(w-p)*u for p,w in zip(L[i][x],L[i+1][x])] for x in L[i]}
         f,r=fr(s.face(t)); o=s.root(t); W=lambda v:o+f*v[0]*h+UP*v[1]*h+r*v[2]*h; e=math.degrees(math.atan2(q['neck'][0]-q['hip'][0],q['neck'][1]-q['hip'][1]))
-        return dict(hip=W(q['hip']),lean=e,tw=q['tw'][0],hd=0,hp=g.get('hp',-8),LF=W(q['LF']),RF=W(q['RF']),LH=W(q['LH']),RH=W(q['RH']))
+        return dict(hip=W(q['hip']),lean=e,side=0,ht=0,tw=q['tw'][0],hd=0,hp=g.get('hp',-8),LF=W(q['LF']),RF=W(q['RF']),LH=W(q['LH']),RH=W(q['RH']))
     def step(s,g,t):
         """Walk or run. Feet are placed by ground covered, so a planted foot cannot skate."""
         if g.get('run',True): return s.runstep(g,t)
@@ -164,7 +168,7 @@ class Figure:
         s1=math.cos(2*math.pi*d); A=st.get('arm',.2)*(1 if run else .6); lean=g.get('lean',18)+st.get('lean',0); hu=g.get('hu',.475)-.025*bob; hip=o+UP*hu*h; tw=-s1*9; cf,cr=fr(y+tw); L=math.radians(lean); neck=hip+(cf*math.sin(L)+UP*math.cos(L))*TORSO*h; H={}
         for k,sg,q in(('LH',-1,-s1),('RH',1,s1)): sh=neck-UP*.03*h+cr*sg*.115*h; H[k]=sh+cf*(A*q+.05)*h+UP*((-.17+.09*q) if run else -.29)*h+cr*sg*-.01*h
         if g.get('hold'): H.update({k:v for k,v in s.raw(P[g['hold']],t).items() if k in('LH','RH')})
-        return dict(hip=hip,lean=lean,tw=tw,hd=0,hp=g.get('hp',-8),**H,**F)
+        return dict(hip=hip,lean=lean,side=0,ht=0,tw=tw,hd=0,hp=g.get('hp',-8),**H,**F)
     def pathreport(s):
         s.root(s.path[0][0]); return s._path.report() if len(s.path)>1 else []
     def motion(s,t):
@@ -223,21 +227,23 @@ class Figure:
         return {k:(out[k][i]*(1-w)+out[k][i+1]*w if n>1 else out[k][0]) for k in out}
     def at(s,t,others=None):
         A,_=s.mix(t); A.update(s.feet(t))
-        h=s.h; y=s.face(t); f,r=fr(y); lv=t*1.6+s.style.get('seed',0); L=math.radians(A['lean']+1.2*math.sin(lv*1.7)); cf,cr=fr(y+A['tw']); up=cf*math.sin(L)+UP*math.cos(L)
+        h=s.h; y=s.face(t); f,r=fr(y); lv=t*1.6+s.style.get('seed',0); L=math.radians(A['lean']+1.2*math.sin(lv*1.7)); cf,cr=fr(y+A['tw']); up=cf*math.sin(L)+UP*math.cos(L); up,cr=roll(up,cf,cr,A.get('side',0))
         for (t0,t1,k,who,joint) in s.hands:                                             # a hand that must stay on someone
             if t0<=t<=t1 and others: w=ease((t-t0)/.25)*ease((t1-t)/.2) if t1<90 else ease((t-t0)/.25); J=others[who]; A[k]=A[k]+(joint(J)-A[k])*w
-        pol={}
+        pol={}; lev=fr(y+A['tw'])[1]      # the level line across the chest, for the usual bend side of an arm (the shoulders may be tipped)
         for (t0,t1,k,who,way) in getattr(s,'poles',()):                                 # an authored bend side for one arm over a stretch of time (s.poles, set by the scene): which way its elbow points, given from someone's body. For an arm laid over another's shoulders, where the usual 'back and down' would put the elbow through them. Blended in and out like a held hand; a function of the time and the scene only
-            if t0<=t<=t1 and others: pol[k]=(way(others[who]),ease((t-t0)/.25)*ease((t1-t)/.2) if t1<90 else ease((t-t0)/.25))
-        hp=math.radians(A['hp']+A['lean']*.35); hf,hr=fr(y+A['tw']+A['hd']); hdir=hf*math.sin(hp)*.5+UP*math.cos(hp)*.9+up*.3; hdir/=np.linalg.norm(hdir); nose=hf*math.cos(hp)-UP*math.sin(hp); lift=0.
+            if t0<=t<=t1 and others: pol.setdefault(k,[]).append((way(others[who]),ease((t-t0)/.25)*ease((t1-t)/.2) if t1<90 else ease((t-t0)/.25)))      # in the order written: a later one takes over from an earlier one smoothly
+        hp=math.radians(A['hp']+A['lean']*.35); hf,hr=fr(y+A['tw']+A['hd']); hdir=hf*math.sin(hp)*.5+UP*math.cos(hp)*.9+up*.3
+        if A.get('ht',0): hdir=hdir+hr*math.tan(math.radians(A['ht']))*float(np.linalg.norm(hdir))      # the head tipped to its own right
+        hdir/=np.linalg.norm(hdir); nose=hf*math.cos(hp)-UP*math.sin(hp); lift=0.
         for _ in range(8):      # knees and elbows stay above the ground inside the solve. Only if no bend direction clears it does the whole body rise (lift) and every limb is solved again. No joint is moved afterwards.
             hip=A['hip']+V(0,.004*h*math.sin(lv*2.1)+lift,0); neck=hip+up*TORSO*h; head=neck+hdir*.095*h; need=0.
             J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.,turn=0.,lift=lift/h,pole=0,motion=s.motion(t))
             for n,sg in(('L',-1),('R',1)):
                 a0=hip+r*sg*.05*h; tgt=A[n+'F'].copy(); tgt[1]=max(tgt[1],ANK*h) ; kn,an,ov,tk,sk,pk=ik(a0,tgt,THIGH*h,SHIN*h,f+r*sg*.18+UP*.15,floor=.035*h)
-                sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); hn=-cf*.7-UP*.6+cr*sg*.5
-                if n in pol: hn=hn*(1-pol[n][1])+pol[n][0]*pol[n][1]
-                el,ha,oa,te,se,pe=ik(sh,ht,UPPER*h,FORE*h,hn,floor=.02*h,hint2=cr*sg*.8+UP*.6)      # second hint: outward and up, square to the first
+                sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); hn=-cf*.7-UP*.6+lev*sg*.5
+                for way_,w_ in pol.get(n,()): hn=hn*(1-w_)+way_*w_
+                el,ha,oa,te,se,pe=ik(sh,ht,UPPER*h,FORE*h,hn,floor=.02*h,hint2=lev*sg*.8+UP*.6)      # second hint: outward and up, square to the first
                 J.update({n+'hip':a0,n+'knee':kn,n+'ankle':an,n+'sh':sh,n+'elbow':el,n+'hand':ha}); J['over']=max(J['over'],ov/h); J['overarm']=max(J.get('overarm',0),oa/h); J['neckyaw']=A['hd']; J['turn']=max(J['turn'],abs(tk),abs(te)); J['pole']=max(J['pole'],pk,pe); need=max(need,sk,se)
             if need<=1e-9: break
             lift+=2*need+1e-4*h

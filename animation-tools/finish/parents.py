@@ -3,7 +3,8 @@ They are made here from the locked shot plan and the files on record, never writ
 the approved design of the actor its layer draws and the movement of its own shot over the film frames it covers.
   movement(plan_path, bake_path, version)  one record per shot of the plan: the sha256 of the baked movement file, the shot id, the exact film
                                            frames the plan gives the shot ([first, last], both counted, from gates/timeline.ranges) and the
-                                           actors the baked data holds inside those frames. A shot with no baked frame gives no record.
+                                           actors the baked data holds inside those frames, and frames_sha256: the sha256 of those frames alone
+                                           (frames_sha), which stays the same when only other shots change. A shot with no baked frame gives no record.
   design(set_path, sheets, panels_dir)     the record of one design set, or None and the reason. Only a set that is not a fixture and whose
                                            own check (design/provenance.py) passes is anyone's approved design.
   python3 finish/parents.py PLAN.py BAKE.json VERSION [SET.json ...]      prints the parents-1 file; exit 1 if a design set gave no record
@@ -15,15 +16,18 @@ for d in ('gates','design'):
     if str(HERE.parent/d) not in sys.path: sys.path.insert(0,str(HERE.parent/d))
 FORMAT='parents-1'
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def frames_sha(B,a,b):
+    """the sha256 of one stretch of the baked movement alone: film frames a to b (both counted) as baked, with the heights and frame rate they are read with. Two movement files that differ only in other shots give the same value for this one."""
+    return hashlib.sha256(json.dumps(dict(fps=B.get('fps'),unit=B.get('unit'),h=B.get('h'),hair=B.get('hair'),frames=B['frames'][a:b+1]),sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def movement(plan_path,bake_path,version):
     import planfile,timeline
     if not isinstance(version,str) or not version.strip(): raise ValueError('the movement data needs a stated version')
-    P=planfile.load(str(plan_path)); G=timeline.ranges(P.SHOTS); h=sha(bake_path); F=json.loads(Path(bake_path).read_text())['frames']; R=[]
+    P=planfile.load(str(plan_path)); G=timeline.ranges(P.SHOTS); h=sha(bake_path); B=json.loads(Path(bake_path).read_text()); F=B['frames']; R=[]
     for s in P.SHOTS:
         a,b=G[s['id']]; ns=[n for n in range(a,min(b,len(F)))]
         if b<=a or len(ns)!=b-a: continue                               # the baked data does not hold every frame of this shot: no record, so nothing can be drawn from it
         who=sorted({w for n in ns for w in F[n]['J']})
-        if who: R.append(dict(type='movement',id=f"movement:{s['id']}:{h[:12]}",sha256=h,shot=s['id'],timeline=[a,b-1],actors=who,version=version))
+        if who: R.append(dict(type='movement',id=f"movement:{s['id']}:{h[:12]}",sha256=h,shot=s['id'],timeline=[a,b-1],actors=who,version=version,frames_sha256=frames_sha(B,a,b-1)))
     return R
 def design(set_path,sheets=(),panels_dir=None):
     import provenance

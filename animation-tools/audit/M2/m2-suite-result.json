@@ -3,9 +3,9 @@
  "passed": 56,
  "evidence": {
   "sources": {
-   "grey3d/scene34.py": "0e5da9307d6bdc13fc6ffa144f7ca56d9ec8101f4b3917cafb79e0c367dce686",
+   "grey3d/scene34.py": "f886239c34726b593c0db38cfb3342d936b193dc48e3644d3e48c7b239c36397",
    "grey3d/shots34.py": "fb732b1d86d90137ed7784e45c9cc4fbe600f98ab1d468f0b919945fccf56e79",
-   "grey3d/figure.py": "d660f79841f4be2cedb49f3969ffa67e6e117605299ceea9acbeca195452aa82",
+   "grey3d/figure.py": "03dd4557c0724289a9775782a7ab48efc1ea740a5148b14361d0ed61f800513e",
    "grey3d/bake.py": "57f081be86aeb8d2c750eb5ed4b646ab6886178ba27e83170cfb3e7028a36781",
    "grey3d/cam.py": "c7c69512726839acb34613233464f7b90689ba407c70d01e0c1d3701761c62a6",
    "grey3d/run_table.json": "7b4f0656f8e88e74732eb3dec08267439c77c0a4f2ae2da29de82fedd9abf0f8",
@@ -14,7 +14,7 @@
    "gates/continuity.py": "26ed609bf0fdfa21f53b740d3fe99af7dc63224c608842ef622cc12536be5909",
    "gates/interaction_check.py": "74b4b603a511e299013615da96046921565295f87a029eb1509dd57061c8aeef"
   },
-  "sources_sha256": "8394d2e84a814f9c246e2a45dda6790293943080a2b7e65144fe258901910e12",
+  "sources_sha256": "2229416d0a63a0dbbea194dca5a9b53b9b90714d8b40a2fed1176f561b6572ad",
   "data_sha256": null,
   "data": "made in process from these sources"
  },
@@ -191,7 +191,7 @@
    "id": "SHOT-01",
    "name": "the sample scene through the blocking gate: no shot fails a rule of paths, stops, jumps, feet, balance or shared space; with straight-line paths and feet that ride the body (the two old faults put back) shots fail again. Limbs through bodies (BLK-08) are judged apart, in SHOT-03",
    "state": "ok",
-   "detail": "fails now: none; negative control: {'D': ['BLK-02', 'BLK-05'], 'M': ['BLK-01', 'BLK-02'], 'N': ['BLK-05'], 'V': ['BLK-02', 'BLK-05']}"
+   "detail": "fails now: none; negative control: {'D': ['BLK-02', 'BLK-05'], 'M': ['BLK-01', 'BLK-02'], 'N': ['BLK-05'], 'V': ['BLK-02', 'BLK-05'], 'W': ['BLK-05']}"
   },
   {
    "id": "SHOT-03",
@@ -203,7 +203,7 @@
    "id": "SHOT-02",
    "name": "reported, not judged: what the blocking gate leaves for a person to look at in grey at speed",
    "state": "ok",
-   "detail": "E: BLK-08 x2; L: BLK-02 x6, BLK-04 x4; V: BLK-05 x1, BLK-08 x1; W: BLK-08 x1"
+   "detail": "E: BLK-08 x2; L: BLK-02 x6, BLK-04 x4; V: BLK-05 x1, BLK-08 x1; W: BLK-08 x3"
   },
   {
    "id": "CHK-07",
@@ -317,7 +317,7 @@
    "id": "SEQ-07",
    "name": "shot V, the catch: the falling man drops before he is held, the hero sinks under the weight after it arrives and on a wider base than he stands on, then both rise together; their torsos never share space. Negative control: with the old keys the falling man never drops, he is lifted as he arrives",
    "state": "ok",
-   "detail": "he drops 0.06 of his height; the hero sinks 0.07 of his, 3 frame(s) after, feet 1.7 times as wide as when he stands; then they rise 0.08 and 0.13; closest the torsos come: 0.21 m; old keys: he drops 0.00"
+   "detail": "he drops 0.06 of his height; the hero sinks 0.07 of his, 3 frame(s) after, feet 2.1 times as wide as when he stands; then they rise 0.05 and 0.18; closest the torsos come: 0.21 m; old keys: he drops 0.00"
   },
   {
    "id": "BLK-08a",
@@ -335,7 +335,7 @@
    "id": "SEQ-08",
    "name": "shots V and W, the carry (source panel 008_001): the injured man's arm lies behind the hero's neck, not through him. Through the catch and the carry no limb of either comes nearer than 0.06 m to the middle of the other's trunk or 0.07 m to the middle of his head; from 38.0 s his elbow is behind the hero's shoulders, his hand in front of the hero's far shoulder, and the hero's other hand is behind his back. Negative control: the arm laid straight across from his shoulder to the hero's far side, as it was (it measured 0.02 to 0.03 m from the middle of the hero's trunk), comes within 0.06 m and fails",
    "state": "ok",
-   "detail": "his limbs to the hero: trunk 0.081 m (frame 653, Lelbow to Lhand), head 0.202 m; the hero's to him: trunk 0.101 m (frame 643, Relbow to Rhand), head 0.119 m; his elbow is at least 0.12 m behind the hero's shoulders; his hand 0.12 m or more in front and 0.19 m or more to the hero's left; the hero's right hand at least 0.11 m behind his back; the old arm: 0.024 m"
+   "detail": "his limbs to the hero: trunk 0.067 m (frame 655, Lelbow to Lhand), head 0.179 m; the hero's to him: trunk 0.079 m (frame 707, Relbow to Rhand), head 0.119 m; his elbow is at least 0.07 m behind the hero's shoulders; his hand 0.12 m or more in front and 0.14 m or more to the hero's left; the hero's right hand at least 0.11 m behind his back; the old arm: 0.024 m"
   },
   {
    "id": "PRE-01",

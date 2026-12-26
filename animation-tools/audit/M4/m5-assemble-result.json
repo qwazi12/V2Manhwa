@@ -4,8 +4,8 @@
   "assemble": "asm-1",
   "guides": "guides-1"
  },
- "passed": 9,
- "of": 9,
+ "passed": 11,
+ "of": 11,
  "tests": [
   {
    "id": "GDE-P1",
@@ -23,7 +23,7 @@
    "id": "ASM-P1",
    "name": "the whole chain on fixture drawings: both shots assemble, nothing fails, and the verdict is NEEDS REVIEW (never PASS) because the designs are drafts; the video has all 16 frames and each decoded frame is the exported frame; b is declared out of the picture before they walk in; a held drawing is moved by the trucking camera; the four frames a stands still are a hold with the measured reason; the time and memory are reported",
    "state": "ok",
-   "detail": "verdict NEEDS REVIEW, 0 fail; video 16 frames, worst frame error 0.722; b off on frames [(0, 1)]; placement used: True; hold: [(4, 7)]; 6.6 s, 403 MB"
+   "detail": "verdict NEEDS REVIEW, 0 fail; video 16 frames, worst frame error 0.722; b off on frames [(0, 1)]; placement used: True; hold: [(4, 7)]; 6.6 s, 355 MB"
   },
   {
    "id": "ASM-N1",
@@ -39,9 +39,15 @@
   },
   {
    "id": "ASM-N3",
-   "name": "drawings made over one version of the movement cannot be assembled against another: with one hand moved in the movement file, every shot fails ASM-01",
+   "name": "drawings made over one version of the movement cannot be assembled against another: with one hand moved in one frame of the first shot, that shot fails ASM-01; the second shot, whose frames are the same ones, still stands, and the report says the file changed elsewhere",
    "state": "ok",
-   "detail": "ASM-01 FAIL | the guide pack was made from another movement file"
+   "detail": "S1 ASM-01 FAIL | the guide pack was made from another movement file, and the frames of this shot are not th; S2 ASM-01 PASS | the movement file has changed since the pack was made (7f33262bffd0 then, 932055c6ab70 version test-1 now) but not in th"
+  },
+  {
+   "id": "ASM-N3b",
+   "name": "the claim that a shot is unchanged cannot be faked: a pack that does not state its shot frames is believed only through its own copy of the movement file, and only when that copy has the sha256 the pack states; a swapped copy is refused",
+   "state": "ok",
+   "detail": "older pack with its true movement copy: ASM-01 PASS; with a swapped copy: ASM-01 FAIL | the guide pack was made from another movement file, and the pack does not say what the frames of this shot wer"
   },
   {
    "id": "ASM-N4",
@@ -54,6 +60,12 @@
    "name": "a folder of drawings that is not a layer of the shot is not silently dropped: ASM-02 fails and names it",
    "state": "ok",
    "detail": "ASM-02 FAIL | the folder dragon is not an actor of this shot, ACTOR-injury, ACTOR-over or fx"
+  },
+  {
+   "id": "ASM-N6",
+   "name": "a shot that fails any check is not exported, and no video is made: with one drawing delivered twice under two names EXP-04 fails and nothing is exported; asked for a diagnostic, the frames are exported with a red BLOCKED bar, the video is named blocked-diagnostic, and the verdict stays FAIL",
+   "state": "ok",
+   "detail": "plain: EXP-04 FAIL, EXPORT-01 FAIL, video made: False; diagnostic: verdict FAIL, video film/blocked-diagnostic.mp4, red bar on frame: True"
   },
   {
    "id": "VID-N1",

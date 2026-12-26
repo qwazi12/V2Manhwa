@@ -16,6 +16,16 @@
 - Rights check and owner release permission before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 11:47 ET — Dot's real V drawings through the pipeline; W pose corrected against panel 008_001; per-shot movement lineage
+- Dot delivered V art (hero, younghoon, topknot, ponytail, spiky, injury, over, painted background) and rejected the W pose against the source panel.
+- V from Dot's drawings assembles at 1280 x 720 (31 frames, real characters on the painted plate). Verdict FAIL, correctly: topknot was delivered as copies of one file under new names (EXP-04, 9 times). A failed shot is now NOT exported; --diagnostic exports it with a red BLOCKED bar as blocked-diagnostic.mp4 and the verdict stays FAIL (test ASM-N6).
+- Rig: trunk can tip sideways (side) and the head can tip (ht); several bend-side hints for one arm take over from each other in order. Unused, the whole scene bakes identically (708 of 708 frames, checked).
+- W corrected (scene34.py): Younghoon slumps with head down, forearm hangs down the front of the hero's far shoulder, hero holds it near the wrist, hero's right arm round his back, hero dips, bends, steps his feet in and looks down; moves to the last frame. Frames 617 to 647 (V) unchanged; 648 to 707 changed. Movement sha256 b5d2fe57..., runner version 4958762d6d40b296-428111d020b1-1.
+- Gates on the new scene: no FAIL. W has three BLK-08 NEEDS REVIEW near contacts (0.067 to 0.079 m): arms lying on a body. Rig limit stated to Dot: the forearm hangs about 45 degrees off straight down, not straight down from the shoulder cap as in the panel (rigid 0.31 m upper arm; no bone stretched).
+- Per-shot movement lineage: movement records carry frames_sha256; ASM-01 accepts a pack whose shot frames are unchanged in a newer movement file and says so (tests ASM-N3, ASM-N3b: cannot be faked with a swapped copy). Dot's V drawings stay valid against the new file.
+- New W guide pack v2 handed to Dot (361 pictures, GDE-01 PASS, worst 1.0 px).
+- Tests on the working machine: M5 11 of 11, M4 96, M3 91, M2 56, M1 102, M0 97 + 5 private, regression library exit 0.
+- Not done: W drawings (Dot), V redraw of 633 to 647 (Dot), two-plane background with ground projection (Dot asked; single plate is the draft fallback), C and D stages in the runner and policy, body envelope for BLK-08 with a named contact exception.
 ### 2026-12-26 11:16 ET — Guide pack, assembler, synthetic control end to end at 1280 x 720 (M3 and M4 together, owner's instruction)
 - Owner: proceed with M3 and M4 together; use Dot's seven candidate model sheets for a private draft, never marked approved; synthetic control separately; then the real catch (V, W); then the full 504 frames. No stop at grey or stills.
 - New finish/guides.py (guides-1): per film frame the grey view, set, people, each actor alone, camera, joints in pixels, order, limbs in front, backdrop window; pictures by Blender, numbers by code, GDE-01 holds them together. Pack for V and W (film frames 617 to 707, 568 pictures) made from the runner's pinned movement and handed to Dot with the layer contract.

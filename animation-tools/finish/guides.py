@@ -104,7 +104,7 @@ def build(plan_path,bake_path,version,out,shots,exe='blender',painter=None):
         M['shots'].append(dict(id=sid,timeline=[a,b-1],frames=b-a,t=list(s['t']),panel=s.get('panel'),beat=s.get('beat'),feel=s.get('feel'),size=s.get('size'),move=s.get('move'),compose=s.get('compose'),light=s.get('light'),focus=s.get('focus'),meet=s.get('meet'),contact=s.get('contact'),movement_record=MR[sid],actors=seen,
             bg=dict(guide=f'{sid}/bg-guide.jpg',guide_camera=dict(eye=Fg['eye'],look=Fg['look'],fov=round(Fg['fov'],3),roll=0),backdrop_depth_m=Z,note='each frame sees the window bg_window of this guide, fitted for a flat backdrop at backdrop_depth_m; nearer ground and objects slide more than that (parallax) and are not right in a single flat plate'),
             proposed_drawings=dict(note='a proposal, not a rule: on twos from the first frame of the shot, on ones through the last half second of a shot that ends in a catch. Every frame has a guide, so any frame can be drawn',frames=draw),frame_list=rows))
-    (out/'logs').mkdir(); painter=painter or Blender(exe,bake_path,out/'logs'); painter.jobs(people,'people'); painter.jobs(plates,'plates')
+    (out/'logs').mkdir(); shutil.copyfile(bake_path,out/'movement.json'); painter=painter or Blender(exe,bake_path,out/'logs'); painter.jobs(people,'people'); painter.jobs(plates,'plates')
     for S_ in M['shots']:
         a,b=S_['timeline']; tmp=out/S_['id']/'view'; tmp.mkdir(parents=True,exist_ok=True); painter.views(tmp,a,b,f"view-{S_['id']}")
     miss=[]

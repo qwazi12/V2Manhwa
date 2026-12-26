@@ -1,11 +1,14 @@
 """ASSEMBLE shots from drawings: guide pack + drawings + records -> exposure sheet, layer stack, exported frames, video, contact sheet.
-  python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...]
+  python3 finish/assemble.py PLAN.py BAKE.json VERSION GUIDES_DIR DRAWINGS_DIR DESIGNS.json OUT_DIR SHOT[,SHOT...] [--diagnostic]
+A shot with any FAIL is not exported and no video is made. --diagnostic exports it all the same so the fault can be seen: every frame of a failed
+shot then carries a red BLOCKED bar, the video is named blocked-diagnostic.mp4, and the verdict stays FAIL.
 DRAWINGS_DIR follows the layer contract of the guide pack: SHOT/LAYER/LAYER-NNNN.png (NNNN the film frame the drawing is first shown on),
 LAYER an actor, ACTOR-injury, ACTOR-over or fx; and SHOT/bg/bg.png, one plate painted over the pack's bg-guide. DESIGNS.json is a parents-1
 file of design records (finish/parents.py). The movement records are made here from PLAN and BAKE, never taken from the pack or a sheet.
 Nothing is decided by hand: which frames a layer is on comes from the guides, its motion class from the speed of the baked joints, where a
 held drawing sits on a frame the camera has moved from the two cameras. Every gate runs and is reported; a missing drawing is a FAIL.
-  ASM-01 pinned     the guide pack was made from this movement file and this plan, for these film frames, and its pictures are unchanged
+  ASM-01 pinned     the guide pack was made from this movement file (or from one whose frames of this shot are the same) and this plan,
+                    for these film frames, and its pictures are unchanged
   ASM-02 presence   every layer has a drawing from the first frame the guides show it; no file is left unused or unrecognised
   ASM-03 order      two actors whose pictures overlap keep the same order from the back through the shot (one layer order per shot)
   ASM-05 background a painted plate was given (without one the grey set of the guides stands in, for a person to see)
@@ -36,7 +39,7 @@ def runs(flags):
 def speed_class(FR,actor,a,k0,k1):
     """the motion class of an actor over shot frames k0..k1, from the baked joints: -> (class, hip metres a second, fastest joint metres a second), 90th centile"""
     hip=[]; top=[]
-    for n in range(a+k0+1,a+k1+1):
+    for n in range(max(1,a+k0),a+k1+1):                             # the move into each frame of the span, the first included
         J0,J1=FR[n-1]['J'].get(actor),FR[n]['J'].get(actor)
         if not J0 or not J1: continue
         d=[float(np.linalg.norm(np.array(J1[j],float)-np.array(J0[j],float)))*24 for j in GD.POINTS if j in J0 and j in J1]; hip.append(float(np.linalg.norm(np.array(J1['hip'],float)-np.array(J0['hip'],float)))*24); top.append(max(d))
@@ -48,19 +51,21 @@ def still_frames(FR,actor,a,N):
         J0,J1=FR[n0]['J'].get(actor),FR[n1]['J'].get(actor)
         return max(float(np.linalg.norm(np.array(J1[j],float)-np.array(J0[j],float)))*24 for j in GD.POINTS if j in J0 and j in J1) if J0 and J1 else 99.0
     v=[top(a+k-1,a+k) if k else top(a,a+1) if N>1 else 0.0 for k in range(N)]; return [x<STILL for x in v],v
-def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft):
+def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False):
     F=[]; s=next(x for x in G['shots'] if x['id']==sid); a,b=s['timeline']; N=b-a+1; rows=s['frame_list']; W,H=G['canvas']; O=Path(out)/sid; O.mkdir(parents=True); D=Path(ddir)/sid; gdir=Path(gdir)
     MR=next((r for r in records['records'] if r['type']=='movement' and r['shot']==sid),None); DR={r['actor']:r for r in records['records'] if r['type']=='design'}
     # ASM-01
     bad=[]; TR=timeline.ranges(P.SHOTS)
-    if G['movement']['sha256']!=sha(bake_path): bad.append('the guide pack was made from another movement file')
+    same=G['movement']['sha256']==sha(bake_path); mine=MR and MR.get('frames_sha256'); theirs=s.get('movement_record',{}).get('frames_sha256'); pm=gdir/'movement.json'
+    if not same and not theirs and pm.is_file() and sha(pm)==G['movement']['sha256']: theirs=parents.frames_sha(json.loads(pm.read_text()),a,b)      # an older pack: its own copy of the movement file, checked against the sha256 the pack states, says what this shot's frames were
+    if not same and not (mine and theirs and mine==theirs): bad.append('the guide pack was made from another movement file'+(', and the frames of this shot are not the same in it' if theirs else ', and the pack does not say what the frames of this shot were'))
     if MR is None: bad.append('the movement file does not hold this shot whole')
     if list(TR[sid])!=[a,b+1]: bad.append(f'the plan gives the shot film frames {TR[sid][0]} to {TR[sid][1]-1}; the pack says {a} to {b}')
     used=[f for r in rows for f in r['files']['actors'].values()]+[s['bg']['guide']]; stale=[f for f in used if not (gdir/f).is_file() or sha(gdir/f)!=G['files'].get(f)]
     if stale: bad.append(f'{len(stale)} guide picture(s) are missing or changed since the pack was made, first {stale[0]}')
     E1='the guide pack was made from this movement file and plan, for these film frames, and its pictures are unchanged'
     if bad: return dict(shot=sid,findings=[rec('ASM-01','FAIL',sid,[a,b],E1,'; '.join(bad))],export=None)
-    F.append(rec('ASM-01','PASS',sid,[a,b],E1,f"movement {G['movement']['sha256'][:12]} version {MR['version']}; film frames {a} to {b}; {len(used)} guide pictures unchanged"))
+    F.append(rec('ASM-01','PASS',sid,[a,b],E1,(f"movement {G['movement']['sha256'][:12]} version {MR['version']}" if same else f"the movement file has changed since the pack was made ({G['movement']['sha256'][:12]} then, {sha(bake_path)[:12]} version {MR['version']} now) but not in this shot: its frames are the same ones ({mine[:12]})")+f"; film frames {a} to {b}; {len(used)} guide pictures unchanged"))
     # what the guides show
     def fig(f): im=cv2.imread(str(gdir/f)); return im is not None and bool((im.min(axis=2)<235).any())
     need={}; allow={}; over={}
@@ -191,16 +196,22 @@ def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft):
     for l in stack_layers:
         if 'exposure' in l: l['exposure']['sha256']=h
     (O/'stack.json').write_text(json.dumps(dict(format='layers-1',shot=sid,canvas=[W,H],colour='sRGB8',fps=24,frames=N,files=files,layers=stack_layers),indent=1))
-    ps=next(x for x in P.SHOTS if x['id']==sid); F+=EX.check(O/'sheet.json',dict(ps,f=(a,b+1)),records); L=LY.check(O/'stack.json'); F+=L; man=None
-    if EX.verdict(L)!='FAIL':
+    ps=next(x for x in P.SHOTS if x['id']==sid); F+=EX.check(O/'sheet.json',dict(ps,f=(a,b+1)),records); L=LY.check(O/'stack.json'); F+=L; man=None; failed=EX.verdict(F)=='FAIL'
+    if failed and diagnostic and EX.verdict(L)!='FAIL':            # a failed shot is exported only when asked for, and every frame says it is blocked
+        st=json.loads((O/'stack.json').read_text()); (O/'plates').mkdir(exist_ok=True); marks=[]
+        for k in range(N):
+            m=np.zeros((H,W,4),np.uint8); cv2.rectangle(m,(0,H-30),(W,H),(0,0,170,255),-1); cv2.putText(m,f'BLOCKED: fails its checks. Diagnostic only, not a result.  {sid} {a+k:04d}',(10,H-9),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255,255),1,cv2.LINE_8); rel=f'plates/blocked-{a+k:04d}.png'; cv2.imwrite(str(O/rel),m,[cv2.IMWRITE_PNG_COMPRESSION,3]); st['files'][rel]=sha(O/rel); marks.append(rel)
+        st['layers'].append(dict(name='blocked-mark',kind='foreground',images=marks)); (O/'stack.json').write_text(json.dumps(st,indent=1)); L2=LY.check(O/'stack.json')
+        if EX.verdict(L2)=='FAIL': F+=[f for f in L2 if f['verdict']=='FAIL']
+    if (not failed or diagnostic) and EX.verdict(L)!='FAIL':
         try: man=LY.export(O/'stack.json',O/'frames'); F+=LY.verify(O/'frames'/'export.json')
         except LY.StackError as x: F.append(rec('EXPORT-01','FAIL',sid,[a,b],'the shot exports',str(x)))
-    else: F.append(rec('EXPORT-01','FAIL',sid,[a,b],'the shot exports','not exported: the layer stack fails'))
-    return dict(shot=sid,timeline=[a,b],findings=F,export=(O/'frames') if man else None,export_sha=sha(O/'frames'/'export.json') if man else None,layers=info,cadence=EX.cadence(sheet))
+    else: F.append(rec('EXPORT-01','FAIL',sid,[a,b],'the shot exports','not exported: the shot fails its checks'))
+    return dict(shot=sid,blocked=failed,timeline=[a,b],findings=F,export=(O/'frames') if man else None,export_sha=sha(O/'frames'/'export.json') if man else None,layers=info,cadence=EX.cadence(sheet))
 def box_overlap(A,B):
     ax=[p[0] for p in A.values()]; ay=[p[1] for p in A.values()]; bx=[p[0] for p in B.values()]; by=[p[1] for p in B.values()]
     return bool(ax and bx and min(ax)<max(bx) and min(bx)<max(ax) and min(ay)<max(by) and min(by)<max(ay))
-def film(out,shots,W,H):
+def film(out,shots,W,H,name='draft'):
     """join the exported shots into one video, then decode it and hold every frame to what was exported -> (findings, facts)"""
     out=Path(out); FD=out/'film'; (FD/'frames').mkdir(parents=True); order=[]; a0=shots[0]['timeline'][0]
     for S_ in shots:
@@ -208,13 +219,13 @@ def film(out,shots,W,H):
         for r in man['frame_files']: n=a+r['n']; shutil.copyfile(S_['export']/r['file'],FD/'frames'/f'film_{n:05d}.png'); order.append((n,S_['shot'],S_['export']/r['file']))
     ns=[n for n,_,_ in order]; E='the video has exactly the exported frames, in order, and each decoded frame is the exported frame'
     if ns!=list(range(ns[0],ns[0]+len(ns))): return [rec('VID-01','FAIL','film',[ns[0],ns[-1]],E,'the shots do not follow each other frame for frame, so no video was made')],{}
-    v=FD/'draft.mp4'; p=subprocess.run(['ffmpeg','-v','error','-y','-framerate','24','-start_number',str(ns[0]),'-i',str(FD/'frames'/'film_%05d.png'),'-c:v','libx264','-crf',str(CRF),'-preset','medium','-pix_fmt','yuv420p','-fflags','+bitexact','-map_metadata','-1',str(v)],capture_output=True,text=True)
+    v=FD/f'{name}.mp4'; p=subprocess.run(['ffmpeg','-v','error','-y','-framerate','24','-start_number',str(ns[0]),'-i',str(FD/'frames'/'film_%05d.png'),'-c:v','libx264','-crf',str(CRF),'-preset','medium','-pix_fmt','yuv420p','-fflags','+bitexact','-map_metadata','-1',str(v)],capture_output=True,text=True)
     if p.returncode: return [rec('VID-01','FAIL','film',[ns[0],ns[-1]],E,'ffmpeg could not make the video: '+p.stderr.strip()[-200:])],{}
     pick=[]
     for S_ in shots:
         a,b=S_['timeline']; pick+=sorted({int(round(x)) for x in np.linspace(a,b,min(8,b-a+1))})
     ok,got,worst=video_check(v,order,W,H,pick,FD/'contact-sheet.jpg')
-    facts=dict(video='film/draft.mp4',sha256=sha(v),frames=got,seconds=round(got/24,3),first=ns[0],last=ns[-1],canvas=[W,H],worst_frame_error=round(worst[0],3),worst_frame=worst[1],contact_sheet='film/contact-sheet.jpg',contact_frames=pick,shots=[dict(id=S_['shot'],timeline=S_['timeline'],export=S_['export_sha']) for S_ in shots])
+    facts=dict(video=f'film/{name}.mp4',sha256=sha(v),frames=got,seconds=round(got/24,3),first=ns[0],last=ns[-1],canvas=[W,H],worst_frame_error=round(worst[0],3),worst_frame=worst[1],contact_sheet='film/contact-sheet.jpg',contact_frames=pick,shots=[dict(id=S_['shot'],timeline=S_['timeline'],export=S_['export_sha']) for S_ in shots])
     return [rec('VID-01','PASS' if ok else 'FAIL','film',[ns[0],ns[-1]],E+f' within {MAX_VIDEO_ERR} of 255 a channel on average',f'{got} frame(s) decoded from the video, {len(order)} exported; the worst frame ({worst[1]}) differs by {worst[0]:.2f} of 255 on average; the contact sheet is cut from the decoded video and shows the first and last frame of every shot')],facts
 def video_check(v,order,W,H,pick=(),sheet=None):
     """decode the video and hold every frame to the exported picture it should be. order: [(film frame, shot, exported PNG)] -> (ok, frames decoded, (worst mean difference, its film frame))"""
@@ -230,7 +241,7 @@ def video_check(v,order,W,H,pick=(),sheet=None):
     while cells and len(cells)%8: cells.append(np.zeros_like(cells[0]))
     if sheet and cells: cv2.imwrite(str(sheet),np.vstack([np.hstack(cells[i:i+8]) for i in range(0,len(cells),8)]),[cv2.IMWRITE_JPEG_QUALITY,90])
     return got==len(order) and len(raw)==got*W*H*3 and worst[0]<=MAX_VIDEO_ERR,got,worst
-def build(plan,bake,version,gdir,ddir,designs,out,ids):
+def build(plan,bake,version,gdir,ddir,designs,out,ids,diagnostic=False):
     t0=time.time(); out=Path(out)
     if out.exists() and any(out.iterdir()): raise SystemExit(f'{out} is not empty: an assembly is never written over')
     out.mkdir(parents=True,exist_ok=True); P=planfile.load(str(plan)); G=json.loads((Path(gdir)/'guides.json').read_text()); FR=json.loads(Path(bake).read_text())['frames']; DJ=json.loads(Path(designs).read_text())
@@ -238,9 +249,10 @@ def build(plan,bake,version,gdir,ddir,designs,out,ids):
     draft=any(r.get('draft') for r in records['records'] if r['type']=='design') or (Path(ddir)/'FIXTURE.txt').is_file(); S=[]; F=[]
     for sid in ids:
         if not any(x['id']==sid for x in G['shots']): F.append(rec('ASM-01','FAIL',sid,[0,0],'the guide pack holds the shot',f'the guide pack has no shot {sid}')); continue
-        r=shot(P,G,gdir,bake,FR,ddir,records,out,sid,draft); S.append(r); F+=r['findings']
+        r=shot(P,G,gdir,bake,FR,ddir,records,out,sid,draft,diagnostic); S.append(r); F+=r['findings']
     facts={}
-    if S and all(r['export'] for r in S): W,H=G['canvas']; vf,facts=film(out,S,W,H); F+=vf
+    blocked=any(r.get('blocked') for r in S)
+    if S and all(r['export'] for r in S): W,H=G['canvas']; vf,facts=film(out,S,W,H,'blocked-diagnostic' if blocked else 'draft'); F+=vf
     else: F.append(rec('VID-01','FAIL','film',[0,0],'a video of the shots','no video was made: not every shot exported'))
     v=EX.verdict(F); rep=dict(format='assembly-1',rules=dict(assemble=RULES,exposure=EX.RULES,layers=LY.RULES),verdict=v,draft=draft,fixture=(Path(ddir)/'FIXTURE.txt').is_file(),movement=dict(sha256=sha(bake),version=version),plan=sha(plan),guides=sha(Path(gdir)/'guides.json'),records=sha(out/'records.json'),
         shots=[dict(id=r['shot'],timeline=r.get('timeline'),layers=r.get('layers'),cadence=r.get('cadence')) for r in S],film=facts,seconds=round(time.time()-t0,1),peak_memory_mb=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/(1048576 if sys.platform=='darwin' else 1024)),findings=F)
@@ -251,8 +263,9 @@ def build(plan,bake,version,gdir,ddir,designs,out,ids):
     (out/'report.md').write_text('\n'.join(L)+'\n'); return rep
 if __name__=='__main__':
     A=sys.argv[1:]
+    diag='--diagnostic' in A; A=[x for x in A if x!='--diagnostic']
     if len(A)!=8: print(__doc__.split('\n')[1]); sys.exit(2)
-    rep=build(*A[:7],A[7].split(','))
+    rep=build(*A[:7],A[7].split(','),diagnostic=diag)
     for f in rep['findings']:
         if f['verdict']!='PASS': print(f"{f['rule']} {f['verdict']} | {f['shot']} | {f['observed'][:300]}")
     print(f"verdict: {rep['verdict']} ({sum(f['verdict']=='FAIL' for f in rep['findings'])} fail, {sum(f['verdict']=='NEEDS REVIEW' for f in rep['findings'])} for a person, {sum(f['verdict']=='PASS' for f in rep['findings'])} pass); {rep['seconds']} s, peak memory {rep['peak_memory_mb']} MB"); sys.exit({'PASS':0,'FAIL':1}.get(rep['verdict'],3))
