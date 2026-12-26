@@ -13,6 +13,10 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 01:09 ET — Work now lands on main
+- Owner asked that commits go to main. main was fast-forwarded from 561307c to 1d3b707 (all six animation-tools commits, no merge commit, no force). Whole tree scanned first: no private details, no media, no key or env files.
+- From now on commit directly on main. feature/animation-tools is left in place at the same commit and is no longer used.
+
 ### 2026-12-26 00:58 ET — Studio audit (no implementation)
 - Owner asked for a full capability and architecture audit before any more production. Done, read-only for the pipeline; only an audit folder and a diagnostic script were added.
 - Where: animation-tools/audit/2026-12-26/ (summary and capability matrix, architecture, gates and diagnostic, gaps and roadmap, inventory, diagnostic.json).
