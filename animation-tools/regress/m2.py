@@ -261,6 +261,33 @@ v=[pth(ok_),pth(sq),pth(sq,[dict(push,t=(0,9))]),pth(pl),pth(pl,[push]),pth(pl,[
 report('PATH-05','acceleration at path keys, exactly: the rig\'s own figure agrees with the path sampled 9600 times a second. Keys with room pass. Keys squeezed together fail, with or without a force (never planned). A key the plan allows 12 m/s^2 fails with no force, is left for a person inside a force that pushes the same way and is strong enough, and fails if the force points the other way, is too weak, or does not cover the whole blend. Data with no path report is left for a person, not passed',abs(ex-acc.max())/ex<.01 and v==[P_,F_,F_,F_,NR,F_,F_,F_] and nopath==NR,f'reported {ex:.2f} m/s^2, sampled {acc.max():.2f}; room {v[0]}; squeezed {v[1]}, in a force {v[2]}; planned, no force {v[3]}; planned in a force {v[4]}; force the other way {v[5]}; too weak {v[6]}; blend not covered {v[7]}; no report {nopath}')
 smp=BL.paths(dict(paths={i:SC.F[i].pathreport() for i in SC.F},frames=[dict(t=SC.T0)]),P.SHOTS)
 report('PATH-06','the sample scene: no ground path asks for more than its keys allow; what the plan allows above 7 m/s^2 is inside its authored force and listed for a person',not any(q['verdict']=='FAIL' for q in smp),'; '.join(f"{q['observed'][:95]}" for q in smp if q['verdict']!='PASS')[:600] or 'nothing over 7 m/s^2')
+# ---- asked for by Dot at bd19eaa: a limb the checker cannot measure is missing evidence, never a silent pass (MOV-13)
+import copy as _cp
+def whole(Fm):
+    """the made-up leg given the rest of a body: the other leg and two bent arms, so all four limbs can be measured"""
+    Fm=_cp.deepcopy(Fm)
+    for f in Fm:
+        j=f['J']['dummy']; d=V(0,0,.2); u=V(0,.5,0)
+        j.update(Rhip=j['Lhip']+d,Rknee=j['Lknee']+d,Rankle=j['Lankle']+d,Lsh=j['Lhip']+u,Lelbow=j['Lhip']+u+V(.05,-.25,-.05),Lhand=j['Lhip']+u+V(.2,-.4,0),Rsh=j['Lhip']+u+d,Relbow=j['Lhip']+u+d+V(.05,-.25,.05),Rhand=j['Lhip']+u+d+V(.2,-.4,0))
+    return Fm
+def m13(Fm):
+    r=MV.limb_motion(Fm,24,lambda n:'S',set()); g=lambda x:sorted({q['verdict'] for q in r if q['rule']==x}); return g('MOV-13'),g('MOV-10'),' / '.join(q['observed'][:80] for q in r if q['rule']=='MOV-13' and q['verdict']!='PASS')
+def broke(fn,th=T60):
+    Fm=whole(leg(th,root=walkon)); fn(Fm); return m13(Fm)
+def nojoint(Fm):
+    for f in Fm[12:]: del f['J']['dummy']['Lknee']
+def nolength(Fm): Fm[9]['J']['dummy']['Rknee']=Fm[9]['J']['dummy']['Rhip'].copy()
+def nofront(Fm):
+    for f in Fm[5:9]: f['J']['dummy']['chestf']=f['J']['dummy']['spine'].copy()
+def nobody(Fm):
+    for f in Fm: del f['J']['dummy']['spine'],f['J']['dummy']['chestf']
+def backwards(Fm):
+    j=Fm[12]['J']['dummy']
+    for k in('Lknee','Lankle'): j[k]=2*j['Lhip']-j[k]
+g0=m13(whole(leg(T60,root=walkon))); g1=broke(nojoint); g2=broke(nolength); g3=broke(nofront); g4=broke(nobody); g5=broke(backwards); g6=m13(leg(T60,root=walkon)); g7=m13(whole(leg(lambda n:6.,phi=lambda n:180. if n>=12 else 0.,root=walkon)))
+report('CHK-10','a limb that cannot be measured is never a pass. Control: a whole made-up body passes. A knee missing from the data, and a thigh with no length: FAIL. A chest pointing along the spine: left for a person. A body with no spine or chest at all (before, every limb was skipped and the gate passed): FAIL, and a second finding says no limb was compared. A body that has only one leg in the data: FAIL. A bent leg that points the opposite way in the next frame: MOV-10 fails. The one exception stays: a nearly straight leg whose side swaps raises nothing',g0[0]==P_ and g1[0]==F_ and g2[0]==F_ and g3[0]==NR and g4[0]==['FAIL','NEEDS REVIEW'] and g6[0]==F_ and g5[1]==F_ and g7[0]==P_ and g7[1]==P_,f'whole body {g0[0]}; no knee {g1[0]} ({g1[2][:60]}); no length {g2[0]}; no front {g3[0]} ({g3[2][:70]}); no spine or chest {g4[0]}; one leg only {g6[0]}; reversed leg: MOV-10 {g5[1]}; nearly straight: MOV-13 {g7[0]}, MOV-10 {g7[1]}')
+e0=MV.limb_motion([dict(J={'dummy':dict(hip=V(0,1,0))},diag={}) for n in range(6)],24,lambda n:'S',set()); e1=sorted({q['verdict'] for q in e0 if q['rule']=='MOV-13'}); e2=MV.limb_motion(bake(NEW)['frames'],24,lambda n:'S',set()); e3=[q for q in e2 if q['rule']=='MOV-13']
+report('CHK-11','what was compared is stated, not assumed: data in which no limb can be compared at all does not pass MOV-10 to MOV-13 by default, and the sample\'s pass says how many limb comparisons it rests on',e1==['FAIL','NEEDS REVIEW'] and len(e3)==1 and e3[0]['verdict']=='PASS' and 'limb comparisons' in e3[0]['observed'],f"nothing to compare: MOV-13 {e1}; the sample: {e3[0]['observed']}")
 # ---- shots L and V posed in grey (Dot, 05:15): the thrown bodies act in the air and land hands first; the catch shows the weight changing hands
 def swap(keys,a,b):
     """the sample's frames a..b with some figures' pose keys replaced (a negative control), then put back"""

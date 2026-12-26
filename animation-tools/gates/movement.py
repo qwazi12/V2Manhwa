@@ -40,12 +40,18 @@ MOV-11 no knee or elbow opens or closes faster than a body can, or snaps back wi
        The motion is the rig's own account, like MOV-03; it can only move a review level, never a FAIL limit
        of 90 degrees, 2000 or 2500 degrees a second.
 MOV-12 the rig chose the bend side itself in this frame (rig report: pole), because the plan gave none       NEEDS REVIEW
+MOV-13 every arm and leg of every figure can be measured in every frame. A limb that cannot be measured is    FAIL; NEEDS REVIEW
+       missing evidence, never a pass: a joint that is not there, a bone with no length or a value that is not
+       a number is a FAIL; a body with no usable frame of its own (spine and chest pointing the same way) or a
+       bend turn that cannot be worked out is NEEDS REVIEW. One exception, and only this one: a limb bent less
+       than 15 degrees has no bend side, so MOV-10 says nothing about it (its speed is still judged by MOV-11).
+       A gate run in which no limb at all was compared is NEEDS REVIEW.
 MOV-06 who is in the picture in each shot (reported, never a fault here; the camera gate judges framing)
 Planted feet are judged by the blocking gate (BLK-05) and held contacts by the contact gate (INT), not here.
 check(bake, shots) -> records {rule, verdict, shot, frames, expected, observed}"""
 import sys,json,math,numpy as np; from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent)); import rigcontract
-RULES='mov-7'; LIM=dict(hip=9.5,head=11.0); OTHER=17.0; PARTS=('hip','neck','head','Lknee','Rknee','Lankle','Rankle','Lhand','Rhand'); FAST=('hip','head','Lhand','Rhand','Lankle','Rankle'); ANK=.04
+RULES='mov-8'; LIM=dict(hip=9.5,head=11.0); OTHER=17.0; PARTS=('hip','neck','head','Lknee','Rknee','Lankle','Rankle','Lhand','Rhand'); FAST=('hip','head','Lhand','Rhand','Lankle','Rankle'); ANK=.04
 A=lambda v:np.array(v,float)
 SEG=dict(upper=('sh','elbow'),fore=('elbow','hand'),thigh=('hip','knee'),shin=('knee','ankle')); FACING=('nose','chestf','spine')
 fin=lambda v:isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v); vec=lambda v:isinstance(v,list) and len(v)==3 and all(fin(x) for x in v)
@@ -65,25 +71,31 @@ LIMBS=dict(leg=('hip','knee','ankle'),arm=('sh','elbow','hand')); FLEXMAX=dict(l
 def _limb(j,s,kind):
     """one limb in one frame, in the body's own frame: its direction, the side it bends to, how far it is bent"""
     try: r,m,e=(A(j[s+k]) for k in LIMBS[kind]); up=A(j['spine']); fw=A(j['chestf'])
-    except KeyError: return None
-    a=e-r; u1=m-r; u2=e-m; L,l1,l2,nu=(float(np.linalg.norm(x)) for x in(a,u1,u2,up))
-    if min(L,l1,l2,nu)<1e-6 or not all(np.isfinite(x).all() for x in(a,u1,u2,up,fw)): return None
+    except KeyError as k: return dict(bad=f'has no {k.args[0]} in the data',hard=True)
+    a=e-r; u1=m-r; u2=e-m
+    if not all(np.isfinite(x).all() for x in(a,u1,u2,up,fw)): return dict(bad='has a value that is not a number',hard=True)
+    L,l1,l2,nu=(float(np.linalg.norm(x)) for x in(a,u1,u2,up))
+    if min(L,l1,l2)<1e-6: return dict(bad='has a bone with no length, or its two ends in one place',hard=True)
+    if nu<1e-6: return dict(bad='cannot be measured: the body has no spine direction',hard=False)
     up=up/nu; fw=fw-up*(fw@up); nf=float(np.linalg.norm(fw))
-    if nf<1e-6: return None
+    if nf<1e-6: return dict(bad='cannot be measured: the chest points along the spine, so the body has no front',hard=False)
     fw=fw/nf; rt=np.cross(up,fw); body=lambda v:np.array([v@rt,v@up,v@fw]); ah=a/L; p=u1-ah*(u1@ah); pn=float(np.linalg.norm(p))
     return dict(ax=body(ah),p=body(p/pn) if pn>1e-6 else None,flex=math.degrees(math.acos(max(-1.,min(1.,float(u1@u2)/l1/l2)))),end=e,root=r)
 def _twist(x0,x1):
-    """degrees the bend plane turned about the limb between two frames, with the swing of the limb itself taken out"""
-    if x0['p'] is None or x1['p'] is None or min(x0['flex'],x1['flex'])<15: return None
+    """degrees the bend plane turned about the limb between two frames, with the swing of the limb itself taken out.
+    None: the limb is nearly straight in one of the frames (under 15 degrees), the one defined exception. 'reversed': the limb points the
+    opposite way from one frame to the next. 'undefined': bent, and still no answer."""
+    if min(x0['flex'],x1['flex'])<15: return None
+    if x0['p'] is None or x1['p'] is None: return 'undefined'
     a0,a1,p0,p1=x0['ax'],x1['ax'],x0['p'],x1['p']; v=np.cross(a0,a1); s=float(np.linalg.norm(v)); c=float(a0@a1)
     if s>1e-9: k=v/s; g=math.atan2(s,c); p0=p0*math.cos(g)+np.cross(k,p0)*math.sin(g)+k*(k@p0)*(1-math.cos(g))
-    elif c<0: return None
+    elif c<0: return 'reversed'
     p0=p0-a1*(p0@a1); n=float(np.linalg.norm(p0))
-    if n<1e-6: return None
+    if n<1e-6: return 'undefined'
     p0=p0/n; return math.degrees(math.atan2(float(np.cross(p0,p1)@a1),float(p0@p1)))
 def limb_motion(F,fps,sid,broken):
     """MOV-10, MOV-11, MOV-12: see the header."""
-    S={}; bad={}; add=lambda rule,verdict,n,who,what,val:bad.setdefault((rule,verdict,sid(n),who,what),[]).append((n,val))
+    S={}; bad={}; done=0; add=lambda rule,verdict,n,who,what,val:bad.setdefault((rule,verdict,sid(n),who,what),[]).append((n,val))
     for n,f in enumerate(F):
         if n in broken: continue
         for w,j in f['J'].items():
@@ -91,10 +103,15 @@ def limb_motion(F,fps,sid,broken):
             for s in 'LR':
                 for kind in LIMBS:
                     x=_limb(j,s,kind)
-                    if x: x['run']=f.get('diag',{}).get(w,{}).get('motion')=='run'; S.setdefault((w,s,kind),{})[n]=x
+                    if 'bad' in x: add('MOV-13','FAIL' if x['hard'] else 'NEEDS REVIEW',n,f"{w}: {'left' if s=='L' else 'right'} {kind}",x['bad'],1.); continue
+                    x['run']=f.get('diag',{}).get(w,{}).get('motion')=='run'; S.setdefault((w,s,kind),{})[n]=x
     for (w,s,kind),X in S.items():
         nm=f"{w}: {'left' if s=='L' else 'right'} {JOINT[kind]}"; step=lambda n:(X[n-1],X[n]) if n in X and n-1 in X and abs(F[n].get('t',n/fps)-F[n-1].get('t',(n-1)/fps)-1/fps)<.5/fps else None      # across cuts too: a cut changes the camera, not the body. Only a real gap in time between two frames stops the comparison
-        tw={n:_twist(*step(n)) for n in X if step(n)}; df={n:X[n]['flex']-X[n-1]['flex'] for n in X if step(n)}
+        tw={n:_twist(*step(n)) for n in X if step(n)}; df={n:X[n]['flex']-X[n-1]['flex'] for n in X if step(n)}; done+=len(df)
+        for n in [n for n,v in tw.items() if isinstance(v,str)]:
+            if tw[n]=='reversed': add('MOV-10','FAIL',n,nm,'points the opposite way from one frame to the next',180.)
+            else: add('MOV-13','NEEDS REVIEW',n,nm.replace(JOINT[kind],kind),'is bent, and the turn of its bend still cannot be worked out',1.)
+            tw[n]=None
         for n in sorted(df):
             x0,x1=step(n); sg=tw.get(n) or 0.; back=max((abs(tw[m]) for m in(n-1,n+1) if tw.get(m) is not None and tw[m]*sg<0),default=0.); lv=RUN['turn'] if x1['run'] and x0['run'] else 45.; fl=RUN['flex'] if x1['run'] and x0['run'] else FREE; still=float(np.linalg.norm(x1['end']-x0['end']))<.015; held=float(np.linalg.norm(x1['end']-x0['end']))<.015 and float(np.linalg.norm(x1['root']-x0['root']))<.03; t=abs(tw[n]) if tw.get(n) is not None else 0.; near=max(abs(tw.get(n-1) or 0.),abs(tw.get(n+1) or 0.))
             if t>=90: add('MOV-10','FAIL',n,nm,'changes the side it bends to in one frame',t)
@@ -106,11 +123,12 @@ def limb_motion(F,fps,sid,broken):
             if v>FLEXMAX[kind]: add('MOV-11','FAIL',n,nm,'opens or closes faster than a body can',v)
             elif n-1 in df and df[n]*df[n-1]<0 and min(abs(df[n]),abs(df[n-1]))>=25 and max(abs(df.get(n-2,0.)),abs(df.get(n+1,0.)))<min(abs(df[n]),abs(df[n-1]))/3: add('MOV-11','FAIL',n,nm,'snaps one way and back within two frames',min(abs(df[n]),abs(df[n-1]))*fps)
             elif v>(HELD if still else fl): add('MOV-11','NEEDS REVIEW',n,nm,'opens or closes fast with the end of the limb held still' if still else 'opens or closes fast',v)
-    want={'MOV-10':'no knee or elbow changes its bend side between frames: under 90 degrees a frame, under 45 for a single frame, under 30 with the limb held still (body-relative)','MOV-11':f"knee under {FLEXMAX['leg']:.0f}, elbow under {FLEXMAX['arm']:.0f} degrees a second, no snap back within two frames; a person looks above {HELD:.0f} (limb held still), {FREE:.0f}, or {RUN['flex']:.0f} (run cycle)",'MOV-12':'the plan gives every limb a bend side'}
-    unit={'MOV-10':'degrees in one frame','MOV-11':'degrees a second','MOV-12':'(1 no usable bend side given, 2 limb with no direction)'}; R=[]
-    for (rule,verdict,shot,who,what),v in sorted(bad.items()): worst=max(v,key=lambda q:q[1]); R.append(rec(rule,verdict,shot,[v[0][0],v[-1][0]],want[rule],f'{who} {what} in {len(v)} frame(s), worst {worst[1]:.0f} {unit[rule]} at frame {worst[0]}'))
+    want={'MOV-10':'no knee or elbow changes its bend side between frames: under 90 degrees a frame, under 45 for a single frame, under 30 with the limb held still (body-relative)','MOV-11':f"knee under {FLEXMAX['leg']:.0f}, elbow under {FLEXMAX['arm']:.0f} degrees a second, no snap back within two frames; a person looks above {HELD:.0f} (limb held still), {FREE:.0f}, or {RUN['flex']:.0f} (run cycle)",'MOV-12':'the plan gives every limb a bend side','MOV-13':'every arm and leg of every figure can be measured in every frame (a limb that cannot be measured is missing evidence, not a pass)'}
+    unit={'MOV-10':'degrees in one frame','MOV-11':'degrees a second','MOV-12':'(1 no usable bend side given, 2 limb with no direction)','MOV-13':''}; R=[]
+    if not done and len(F)>1 and any(f['J'] for n,f in enumerate(F) if n not in broken): bad[('MOV-13','NEEDS REVIEW','all','no limb','was compared between any two frames')]=[(0,0.)]
+    for (rule,verdict,shot,who,what),v in sorted(bad.items()): worst=max(v,key=lambda q:q[1]); R.append(rec(rule,verdict,shot,[v[0][0],v[-1][0]],want[rule],f'{who} {what} in {len(v)} frame(s), '+(f'worst {worst[1]:.0f} {unit[rule]} at frame {worst[0]}' if unit[rule] else f'first at frame {v[0][0]}')))
     for r_ in want:
-        if not any(x['rule']==r_ for x in R): R.append(rec(r_,'PASS','all',[0,len(F)-1],want[r_],f'no fault in {len(F)} frames'))
+        if not any(x['rule']==r_ for x in R): R.append(rec(r_,'PASS','all',[0,len(F)-1],want[r_],f'no fault in {done} limb comparisons over {len(F)} frames'))
     return R
 def check(B,shots,rig=None,rig_note=''):
     F=B['frames']; fps=B['fps']; H=B.get('h',{}); R=[]; bad={}; T0=shots[0]['t'][0]; c=lambda t:int(math.ceil((t-T0)*fps-1e-6)); G={s['id']:(c(s['t'][0]),c(s['t'][1])) for s in shots}

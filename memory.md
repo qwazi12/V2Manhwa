@@ -13,6 +13,12 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 06:40 ET — M2: a limb the checker cannot measure is no longer a silent pass (MOV-13, mov-8)
+- Dot found it at bd19eaa: `_limb()` returned nothing for a missing joint, a bone with no length or a body with no usable frame, the limb was then skipped, and MOV-10 and MOV-11 passed on comparisons that were never made.
+- Now: missing joint, no length or not-a-number is a MOV-13 FAIL; no usable body frame, or a bent limb whose turn cannot be worked out, is NEEDS REVIEW; a limb that points the opposite way in the next frame is a MOV-10 FAIL (it used to be skipped); a run with no limb compared at all is NEEDS REVIEW. The only exception is a limb bent under 15 degrees. A pass now states how many limb comparisons it rests on (the sample: 19360 over 708 frames, none skipped).
+- Tests CHK-10 and CHK-11. m2 48 of 48, m1 102 of 102, m0 97 public and 5 private, regression library 9 caught on the working machine.
+- Tracks C (design provenance) and D (exposure sheets, layer stacks) were started 06:32 ET as two separate workers on their own branches; nothing of theirs is merged yet.
+
 ### 2026-12-26 06:22 ET — M2: shots L (the blast) and V (the catch) posed in grey
 - Shot L: all six thrown bodies now act in the air instead of being carried as one held pose. Runners: hit, thrown, reach, touch, crash, slide (`flight(seed)`, varied per seed). Hero and disciple have their own keys; he keeps hold of her until 24.12 s. Hands reach the ground while the pelvis is still 0.23 of body height up. Nobody turns head-under.
 - Shot V: the falling man now drops (0.06 of his height) before he is held; before, he was lifted as he arrived. The hero sinks 0.07 of his height three frames later on a base 1.7 times as wide as his standing one, then both rise. Trunks never closer than 0.21 m.

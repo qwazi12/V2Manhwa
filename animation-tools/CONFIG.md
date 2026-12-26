@@ -25,7 +25,7 @@ Projects today: `ch34-sample.json` (the 708-frame regression scene), `storm-stre
 Kind | Gates and rule versions
 ---|---
 plan | coverage cov-2, frames tl-2
-bake | source src-1, joints jnt-1, movement mov-7, camera cam-4, blocking blk-4, contact int-1, timeline tl-2, continuity cut-3
+bake | source src-1, joints jnt-1, movement mov-8, camera cam-4, blocking blk-4, contact int-1, timeline tl-2, continuity cut-3
 sheet | sheet sheet-1
 design | sheetdata sheetdata-1, design owner-design-1 (a person, role owner)
 rig | rig rig-2
@@ -89,6 +89,7 @@ Measured in the body's own frame (spine and chest), so a whole body that turns d
 - **MOV-10, the side a knee or elbow bends to.** FAIL: 90 degrees or more in one frame; 30 or more with the end of the limb and its root both still (under 1.5 cm and 3 cm in the frame); 45 or more in one frame with quiet frames either side (under a quarter of it); out and straight back within two frames (a pop) at 45 or more each way. NEEDS REVIEW: 45 or more a frame, sustained. Not judged where the limb is nearly straight (under 15 degrees of bend), because the side is not defined there.
 - **MOV-11, how fast a knee or elbow opens or closes.** FAIL: over 2000 degrees a second at a knee, 2500 at an elbow (`FLEXMAX`); or 25 degrees or more one way and back in two successive frames with quiet frames either side (a snap). NEEDS REVIEW: over 800 degrees a second with the end of the limb still (`HELD`), over 1200 otherwise (`FREE`).
 - **MOV-12.** A frame in which the limb solve had to choose the bend side itself (the rig report's `pole`) is NEEDS REVIEW.
+- **A limb that cannot be measured (MOV-13).** Missing evidence is never a pass. A joint missing from the data, a bone with no length or a value that is not a number: FAIL. A body with no usable frame of its own, or a bent limb whose turn cannot be worked out: NEEDS REVIEW. A limb that points the opposite way in the next frame is a MOV-10 FAIL. The one exception is a limb bent under 15 degrees, which has no bend side. A run in which no limb was compared at all is NEEDS REVIEW. Every figure is taken to have two arms and two legs.
 - **Across cuts.** A cut changes the camera, not the body: consecutive frames are compared whether or not the shot changes between them. Only a real gap in time between two frames stops the comparison.
 - **Calibrated per motion.** The rig reports what each figure is doing in every frame (rig report: `motion`, `'run'`, `'walk'` or empty). In the run cycle the 45 degrees above is 75 and the 1200 is 1600 (`RUN`): a sprinting leg turns through a large part of its cycle in one frame of 24. The motion can only move a review level. The FAIL limits of 90 degrees, 2000 and 2500 degrees a second, the held-still rule and the snap rule are the same in every motion.
 - These figures are settings of the gate, not measurements of a character. They were set against the approved run cycle and the sample's faults (two knees changing sides at 179 and 156 degrees in one frame, which the gate found and which are repaired).

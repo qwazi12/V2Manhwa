@@ -1,6 +1,6 @@
 {
- "total": 46,
- "passed": 46,
+ "total": 48,
+ "passed": 48,
  "tests": [
   {
    "id": "IK-01",
@@ -108,7 +108,7 @@
    "id": "CHK-04",
    "name": "contact-aware: with the foot and the hip still, a knee that swings 35 degrees round in one frame fails; the same 35 degrees while the body walks on does not",
    "state": "ok",
-   "detail": "held still: left knee swings round while the end of the limb is held still and the body is not movin; walking on: ['PASS']"
+   "detail": "held still: left knee swings round while the end of the limb is held still and the body is not movin / left arm has n; walking on: ['PASS']"
   },
   {
    "id": "CHK-05",
@@ -120,7 +120,7 @@
    "id": "CHK-06",
    "name": "a frame in which the rig chose the bend side itself (the plan gave none) is a finding for a person, not a silent pass",
    "state": "ok",
-   "detail": "he rig chose the bend side itself in 1 frame(s), worst 1 (1 no usable bend side given, 2"
+   "detail": "he rig chose the bend side itself in 1 frame(s), worst 1 (1 no usable bend side given, 2 /"
   },
   {
    "id": "PATH-01",
@@ -265,6 +265,18 @@
    "name": "the sample scene: no ground path asks for more than its keys allow; what the plan allows above 7 m/s^2 is inside its authored force and listed for a person",
    "state": "ok",
    "detail": "hero: 9.5 m/s^2 at 13.42 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13.6; ponytail: 9.5 m/s^2 at 13.47 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at ; topknot: 9.5 m/s^2 at 13.37 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 1; spiky: 9.5 m/s^2 at 13.45 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13.; fourth: 9.5 m/s^2 at 13.40 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13; fifth: 9.5 m/s^2 at 13.48 s, planned, inside and along 'the storm drags them'; 9.5 m/s^2 at 13."
+  },
+  {
+   "id": "CHK-10",
+   "name": "a limb that cannot be measured is never a pass. Control: a whole made-up body passes. A knee missing from the data, and a thigh with no length: FAIL. A chest pointing along the spine: left for a person. A body with no spine or chest at all (before, every limb was skipped and the gate passed): FAIL, and a second finding says no limb was compared. A body that has only one leg in the data: FAIL. A bent leg that points the opposite way in the next frame: MOV-10 fails. The one exception stays: a nearly straight leg whose side swaps raises nothing",
+   "state": "ok",
+   "detail": "whole body ['PASS']; no knee ['FAIL'] (dummy: left leg has no Lknee in the data in 12 frame(s), fir); no length ['FAIL']; no front ['NEEDS REVIEW'] (dummy: left arm cannot be measured: the chest points along the spine, ); no spine or chest ['FAIL', 'NEEDS REVIEW']; one leg only ['FAIL']; reversed leg: MOV-10 ['FAIL']; nearly straight: MOV-13 ['PASS'], MOV-10 ['PASS']"
+  },
+  {
+   "id": "CHK-11",
+   "name": "what was compared is stated, not assumed: data in which no limb can be compared at all does not pass MOV-10 to MOV-13 by default, and the sample's pass says how many limb comparisons it rests on",
+   "state": "ok",
+   "detail": "nothing to compare: MOV-13 ['FAIL', 'NEEDS REVIEW']; the sample: no fault in 19360 limb comparisons over 708 frames"
   },
   {
    "id": "SEQ-06",
