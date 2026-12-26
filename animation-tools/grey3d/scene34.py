@@ -6,7 +6,7 @@ T0,T1,FPS=10.2,39.7,24
 def hop(a,b,peak,n=24): return [[a-.001,0]]+[[a+(b-a)*i/n,peak*4*(i/n)*(1-i/n)] for i in range(n+1)]+[[b+.001,0]]
 def runner(id,h,dx,z,seed,late,dig,rest,down,style,hair=0):
     a=13.1+late; x=-17.4+dx-5.3*late; H=x-1.25                                   # last stride, then the pull stops them and takes ground back
-    path=[[10.2,-2+dx,z],[a,x,z],[a+.32,x-1.15,z],[a+.55,H,z],[a+.95,H+.28,z],[15.2,H+.42,z],[22.8,H+1.05,z],[23.0,H+1.05,z],[23.05,H+1.0,z],[23.9,rest[0]+.9,rest[1]],[24.5,*rest]]
+    path=[[10.2,-2+dx,z],[a,x,z],[a+.32,x-1.15,z],[a+.55,H,z],[a+.95,H+.28,z],[15.2,H+.42,z],[22.8,H+1.05,z],[23.0,H+1.05,z],[23.05,H+1.0,z,'sharp'],*throw(23.05,(H+1.0,z),23.9,rest)]      # the blast is a blow: the velocity changes at once there. They fly at one speed, land at 23.9 and friction stops them
     poses=[[10,'run'],[a+.34,'yanked',{},.24],[a+.92,dig,{},.42],[23.3,'flung',dict(lean=34+6*(seed%3),hp=-10,LF=(-.22,.1,-.1),RF=(-.28,.03,.1)),.28],[24.12,'on side',{},.42],*([[26.75+.4*(seed%4),down,dict(hu=.11,lean=22,LF=(-.02,0,.40),RF=(-.05,0,.32)),.5],[27.2+.4*(seed%4),down,{},.45]] if down=='sit up' else [[27.2+.4*(seed%4),down,{},.9]])]      # legs swing round the side; they cannot fold through the body
     return Figure(id,h,path,[[0,180]],poses,[dict(name='run',t0=10.2,cycle=1.9+.05*(seed%3),stance=.22,phase=style['phase'],lift=.25+.02*(seed%4),lean=17,hu=.475)],hop(a+.08,a+.42,.1)+hop(23.05,23.9,.55+.15*(seed%3)),dict(style,seed=seed),hair)
 F={'hero':runner('hero',1.80,0,2.2,0,0,'dig',(-24.4,2.0),'knee',dict(arm=.2,phase=.0,lean=2),.16),
@@ -16,10 +16,10 @@ F={'hero':runner('hero',1.80,0,2.2,0,0,'dig',(-24.4,2.0),'knee',dict(arm=.2,phas
 'fourth':runner('fourth',1.72,-2.9,2.6,4,-.02,'dig',(-28.4,3.7),'sit up',dict(arm=.19,phase=.82,lean=3),.12),
 'fifth':runner('fifth',1.75,-4.3,2.0,5,.06,'dig low',(-29.8,1.9),'elbows',dict(arm=.24,phase=.53,lean=-1),.12)}
 h,p=F['hero'],F['ponytail']; X=-18.65                                                   # where the hero digs in
-h.path=h.path[:4]+[[14.05,X+.28,2.2],[14.55,X+.40,2.05],[15.2,X+.46,2.0],[20.9,X+.85,2.1],[22.8,X+1.0,2.1],[23.05,X+.9,2.0],[23.9,-23.9,2.0],[24.5,-24.6,2.0],[35.62,-24.6,2.0],[35.85,-24.3,2.05],[36.15,-23.3,2.2],[36.5,-22.1,2.42],[36.7,-21.68,2.44],[36.86,-21.44,2.46],[37.02,-21.37,2.46],[37.14,-21.36,2.46]]
+h.path=h.path[:4]+[[14.05,X+.28,2.2],[14.55,X+.40,2.05],[15.2,X+.46,2.0],[20.9,X+.85,2.1],[22.8,X+1.0,2.1],[23.05,X+.9,2.0,'sharp'],*throw(23.05,(X+.9,2.0),23.9,(-24.6,2.0)),[35.62,-24.6,2.0],[35.85,-24.3,2.05],[36.15,-23.3,2.2],[36.5,-22.1,2.42],[36.7,-21.68,2.44],[36.86,-21.44,2.46],[37.02,-21.37,2.46],[37.14,-21.36,2.46]]
 h.poses=[[10,'run'],[13.44,'yanked',{},.24],[14.02,'dig',{},.42],[14.8,'dig one',dict(tw=14),.4],[22.85,'shield',{},.6],[24.1,'on side',{},.4],[26.0,'elbows',{},.5],[26.5,'knee',{},.5],[27.1,'guard',{},.6],[35.8,'sprint',{},.25],[36.74,'brake',{},.16],[37.0,'carry',dict(hu=.425,lean=10),.26],[37.55,'carry',{},.5],[38.6,'carry',dict(hu=.485,lean=10),.9]]
 h.yaw=[[0,180],[25.9,180],[26.5,8],[36.62,8],[37.08,-84]]; h.gait=h.gait+[dict(name='sprint',t0=35.5,cycle=1.8,stance=.24,phase=.1,lift=.24,lean=22,hu=.465)]
-p.path=[[10.2,-.55,1.75],[13.15,-16.2,1.75],[13.47,-17.35,1.75],[13.7,-17.45,1.72],[14.1,-17.2,1.7],[14.3,-17.1,1.68],[14.62,-17.28,1.62],[14.95,-17.76,1.6],[15.2,-17.84,1.6],[20.9,-17.42,1.6],[21.9,-17.45,1.6],[22.6,-17.95,1.75],[23.05,-18.1,1.8],[23.9,-24.5,1.8],[24.5,-25.6,1.6]]
+p.path=[[10.2,-.55,1.75],[13.15,-16.2,1.75],[13.47,-17.35,1.75],[13.7,-17.45,1.72],[14.1,-17.2,1.7],[14.3,-17.1,1.68],[14.62,-17.28,1.62],[14.95,-17.76,1.6],[15.2,-17.84,1.6],[20.9,-17.42,1.6],[21.9,-17.45,1.6],[22.6,-17.95,1.75],[23.05,-18.1,1.8,'sharp'],*throw(23.05,(-18.1,1.8),23.9,(-25.6,1.6))]
 p.poses=[[10,'run'],[13.49,'yanked',{},.24],[14.05,'dig low',{},.42],[14.4,'slide',{},.28],[15.0,'gripped',{},.45],[22.85,'sheltered',{},.6],[24.12,'on side',{},.4],[27.9,'elbows',{},.8]]
 h.hands=[(14.62,22.3,'LH','ponytail',lambda J:J['neck']-J['spine']*.05+J['chestf']*.02-UP*-.09),(22.65,23.85,'LH','ponytail',lambda J:J['neck']-J['spine']*.2-J['chestf']*.12-J['chestr']*.08),
  (36.94,99,'LH','younghoon',lambda J:J['Lhand']),(36.8,99,'RH','younghoon',lambda J:J['neck']-J['spine']*.26-J['chestf']*.13+J['chestr']*.02)]
@@ -36,6 +36,8 @@ def at(t,others=None):
     for q in('Lsh','Rsh','Lelbow','Relbow','Lhand','Rhand'): J[q]=n+c(J[q]-n)
     J['chestr'],J['chestf']=c(J['chestr']),c(J['chestf']); return J
 h.at=at
+for _s in SHOTS:                                                 # the plan is the one place a skid is authored; the rig lets a planted foot slide nowhere else
+    for _e in _s.get('slip',[]): F[_e['who']].slides.append((_e['t'][0],_e['t'][1],_e.get('foot','both')))
 ORDER=['ponytail','younghoon','hero','spiky','topknot','fourth','fifth','ancestor']
 def frame(t):
     J={}

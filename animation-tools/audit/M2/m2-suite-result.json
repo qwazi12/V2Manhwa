@@ -1,6 +1,6 @@
 {
- "total": 10,
- "passed": 10,
+ "total": 20,
+ "passed": 20,
  "tests": [
   {
    "id": "IK-01",
@@ -36,13 +36,13 @@
    "id": "LIMB-01",
    "name": "the sample scene, all 708 frames, every figure: every thigh, shin, upper arm and forearm is its exact length; the old way shortened them",
    "state": "ok",
-   "detail": "largest error now: 1.5e-14 of the bone; negative control, the old way: 21% short at worst"
+   "detail": "largest error now: 1.2e-14 of the bone; negative control, the old way: 21% short at worst"
   },
   {
    "id": "LIMB-02",
    "name": "no knee or elbow is under its floor, and the scene without any floor limit does put knees under it (so the limit is doing the work, not luck)",
    "state": "ok",
-   "detail": "lowest knee against its floor: -0.0000 m, lowest elbow: -0.0000 m; with no limit the lowest knee is -0.117 m"
+   "detail": "lowest knee against its floor: -0.0000 m, lowest elbow: -0.0000 m; with no limit the lowest knee is -0.118 m"
   },
   {
    "id": "LIMB-03",
@@ -60,7 +60,67 @@
    "id": "LIMB-05",
    "name": "reported, not judged: how far the bend had to turn to keep a knee or an elbow off the ground. A large turn means the pose itself asks for a joint under the ground",
    "state": "ok",
-   "detail": "turned in 1634 figure-frames of 4834; median 15 degrees, largest 27; it is in the baked rig report as turn and lift"
+   "detail": "turned in 1630 figure-frames of 4834; median 15 degrees, largest 27; it is in the baked rig report as turn and lift"
+  },
+  {
+   "id": "PATH-01",
+   "name": "a made-up path with three corners: the body never gains or loses speed faster than 7 m/s^2, and away from the corners it is exactly where and when the keys say; straight lines between keys change speed in an instant",
+   "state": "ok",
+   "detail": "largest acceleration 7.00 m/s^2; furthest from the authored line away from corners 0.0e+00 m; negative control, straight lines: 4800 m/s^2 at a key"
+  },
+  {
+   "id": "PATH-02",
+   "name": "a key marked sharp (a blow the plan authors) changes velocity at once; a path that opens already moving is not slowed; at the last key the body comes to rest on the key",
+   "state": "ok",
+   "detail": "speed just after the sharp key 5.00 m/s (authored 5); speed after the stop 0.000; distance from the last key at rest 0.0e+00 m; opening speed 4.00 m/s (authored 4)"
+  },
+  {
+   "id": "PATH-03",
+   "name": "keys too close together for their blends: the blends are shortened to share the stretch, they never overlap, and the position has no jump",
+   "state": "ok",
+   "detail": "smallest gap between neighbouring blends 0.0e+00 s; fastest the body ever moves 29.9 m/s (authored 30)"
+  },
+  {
+   "id": "PATH-04",
+   "name": "a thrown body: one steady speed all the way through the air (nothing slows it there), then friction alone stops it after it lands, exactly at the place authored",
+   "state": "ok",
+   "detail": "speed in the air 5.707 to 5.707 m/s; slowing after landing 6.50 to 6.50 m/s^2 (authored 6.5); distance from the authored resting place 0.0e+00 m"
+  },
+  {
+   "id": "FOOT-01",
+   "name": "a made-up body in a standing pose is moved 2 m: a foot on the ground does not slide, it stays and then steps, one foot at a time, and ends where the pose wants it; a foot that rides with the body slides the whole way",
+   "state": "ok",
+   "detail": "furthest a foot on the ground moves in one frame: 0.0e+00 m; steps taken: 20; moments with both feet up: 0; feet end 0.071 m from the pose; negative control, riding with the body: 0.021 m every frame"
+  },
+  {
+   "id": "FOOT-02",
+   "name": "the same body turns 120 degrees on the spot: no foot pivots along the ground under it; it steps round",
+   "state": "ok",
+   "detail": "furthest a foot on the ground moves in one frame: 0.0e+00 m; steps taken: 3; moments with both feet up: 0"
+  },
+  {
+   "id": "FOOT-03",
+   "name": "a skid the plan authors: inside it the feet are carried along the ground with the body, no faster; going into it and out of it no foot jumps",
+   "state": "ok",
+   "detail": "inside the skid a foot moves 0.0208 m a frame, the body 0.0208 m; steps inside it: 0; fastest a foot ever moves across the whole move: 2.29 m/s"
+  },
+  {
+   "id": "FOOT-04",
+   "name": "the body drops to hands and knees while moving: its feet stop carrying it and go with the pose, settling there without a jump",
+   "state": "ok",
+   "detail": "fastest a foot ever moves: 2.40 m/s; once down, feet are within 0.0000 m of the pose"
+  },
+  {
+   "id": "SHOT-01",
+   "name": "the sample scene through the blocking gate: no shot fails; with straight-line paths and feet that ride the body (the two old faults put back) shots fail again",
+   "state": "ok",
+   "detail": "fails now: none; negative control: {'D': ['BLK-02', 'BLK-05'], 'M': ['BLK-01', 'BLK-02'], 'U': ['BLK-02'], 'V': ['BLK-02', 'BLK-05']}"
+  },
+  {
+   "id": "SHOT-02",
+   "name": "reported, not judged: what the blocking gate leaves for a person to look at in grey at speed",
+   "state": "ok",
+   "detail": "L: BLK-02 x6, BLK-04 x4; V: BLK-05 x1"
   }
  ]
 }

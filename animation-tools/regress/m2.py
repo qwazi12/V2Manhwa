@@ -4,7 +4,14 @@ Needs only this repository. Made-up bodies and the grey sample scene; no charact
 Limb solve (grey3d/figure.py). The fault it repairs: knees and elbows were pushed up to a floor height AFTER the limb was solved, which
 shortened the bone (73 findings in the sample). Now the floor is a limit inside the solve: the bend turns about the hip-ankle
 (shoulder-hand) line by the least angle that clears it; if no direction clears it the whole body rises and every limb is solved again.
-Each test of the new solve has a negative control: the old way (solve, then push the joint up), kept here only to show the test sees it."""
+Each test of the new solve has a negative control: the old way (solve, then push the joint up), kept here only to show the test sees it.
+
+Paths (GroundPath). The fault: a path was straight lines between keys, so a body changed speed in an instant at every key. Now every change
+of velocity is spread over |dv|/a seconds; a blow the plan authors stays sharp; a thrown body flies at one speed and friction stops it only
+after it lands.
+Feet (Figure.feet). The fault: a foot in a pose rode along with the body, so it slid whenever the body moved, turned or changed pose. Now a
+planted foot stays on its mark and steps when it must; it slides only inside a skid the plan authors.
+Shots D, L, M, U, V of the sample failed the blocking gate on exactly these two faults."""
 import sys,os,json,math,random,numpy as np; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'gates'),str(R/'grey3d'),str(R/'studio')]; DEST=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else None; os.chdir(R/'grey3d')
 import figure as FG, movement as MV, planfile
@@ -57,6 +64,59 @@ def mov(FR): r=MV.check(bake(FR),P.SHOTS); return {x:sum(1 for q in r if q['rule
 g_new,g_old,g_free=mov(NEW),mov(OLD),mov(FREE)
 report('LIMB-04','the movement gate on the same three versions of the scene: repaired, no limb changes length and nothing is through the floor; the old way fails on length; with no limit the lengths hold but joints go through the ground',g_new=={'MOV-01':0,'MOV-08':0} and g_old['MOV-08']>0 and g_free['MOV-08']==0 and g_free['MOV-01']>0,f'repaired: {g_new}; the old way: {g_old}; no floor limit: {g_free}')
 a=sorted(tu); report('LIMB-05','reported, not judged: how far the bend had to turn to keep a knee or an elbow off the ground. A large turn means the pose itself asks for a joint under the ground',bool(a),f'turned in {len(a)} figure-frames of {sum(len(fr) for fr in NEW)}; median {a[len(a)//2]:.0f} degrees, largest {a[-1]:.0f}; it is in the baked rig report as turn and lift')
+# ---- paths: a body cannot change velocity in an instant
+K=[[0,0,0],[2,10,0],[3,10,0],[5,10,6]]; GP=FG.GroundPath(K); hz=960; ts=[i/hz for i in range(int(5.5*hz))]; X=np.array([GP.at(t) for t in ts]); Vv=np.diff(X,axis=0)*hz; Aa=np.linalg.norm(np.diff(Vv,axis=0),axis=1)*hz
+lin=lambda t:np.array(FG.lerp(K,t)); away=max(N(GP.at(t)-lin(t)) for t in(.3,1.0,2.5,4.0)); Xl=np.array([lin(t) for t in ts]); Al=np.linalg.norm(np.diff(np.diff(Xl,axis=0)*hz,axis=0),axis=1)*hz
+report('PATH-01','a made-up path with three corners: the body never gains or loses speed faster than 7 m/s^2, and away from the corners it is exactly where and when the keys say; straight lines between keys change speed in an instant',Aa.max()<7.01 and away<1e-12 and Al.max()>1000,f'largest acceleration {Aa.max():.2f} m/s^2; furthest from the authored line away from corners {away:.1e} m; negative control, straight lines: {Al.max():.0f} m/s^2 at a key')
+GS=FG.GroundPath([[0,0,0],[1,0,0,'sharp'],[2,5,0],[4,5,0]]); v0=N(GS.at(1.01)-GS.at(1.0))/.01; ve=N(GS.at(2.4)-GS.at(2.39))/.01; e_=N(GS.at(9)-V(5,0)); G1=FG.GroundPath([[0,0,0],[1,4,0]]); st=N(G1.at(.005)-G1.at(0))/.005
+report('PATH-02','a key marked sharp (a blow the plan authors) changes velocity at once; a path that opens already moving is not slowed; at the last key the body comes to rest on the key',abs(v0-5)<1e-6 and ve<.01 and e_<1e-9 and abs(st-4)<1e-6,f'speed just after the sharp key {v0:.2f} m/s (authored 5); speed after the stop {ve:.3f}; distance from the last key at rest {e_:.1e} m; opening speed {st:.2f} m/s (authored 4)')
+GO=FG.GroundPath([[0,0,0],[1,6,0],[1.2,6,0],[1.4,0,0],[3,0,0]]); gap=min((GO.t[i+1]-GO.h[i+1])-(GO.t[i]+GO.h[i]) for i in range(len(GO.t)-1)); Xo=np.array([GO.at(i/hz) for i in range(3*hz)]); jump=np.linalg.norm(np.diff(Xo,axis=0),axis=1).max()*hz
+report('PATH-03','keys too close together for their blends: the blends are shortened to share the stretch, they never overlap, and the position has no jump',gap>-1e-12 and jump<31,f'smallest gap between neighbouring blends {gap:.1e} s; fastest the body ever moves {jump:.1f} m/s (authored 30)')
+(tl,lx,lz,_),(tk,rx,rz,ak)=FG.throw(0,(0,0),.8,(-7,1)); GT=FG.GroundPath([[-1,0,0],[0,0,0,'sharp'],[tl,lx,lz,'sharp'],[tk,rx,rz,ak],[9,rx,rz]]); sp=[N(GT.at(i/hz+1/hz)-GT.at(i/hz))*hz for i in range(int(3*hz))]; fl=sp[5:int(.8*hz)-5]; dec=[(sp[i]-sp[i+48])*hz/48 for i in range(int(.82*hz),int((.8+2*(tk-tl))*hz)-60,24)]
+report('PATH-04','a thrown body: one steady speed all the way through the air (nothing slows it there), then friction alone stops it after it lands, exactly at the place authored',max(fl)-min(fl)<1e-6 and all(abs(d-6.5)<.02 for d in dec) and N(GT.at(8)-V(-7,1))<1e-9,f'speed in the air {min(fl):.3f} to {max(fl):.3f} m/s; slowing after landing {min(dec):.2f} to {max(dec):.2f} m/s^2 (authored 6.5); distance from the authored resting place {N(GT.at(8)-V(-7,1)):.1e} m')
+# ---- feet: a planted foot stays on its mark
+def walkfeet(f,t0,t1,hz=96):
+    """how far each foot moves along the ground between samples while it is down, and whether both are ever up at once"""
+    slide=0.; both=0; lifts=0; up_={k:False for k in('LF','RF')}; prev=None; jump=0.
+    for i in range(int((t1-t0)*hz)):
+        F=f.feet(t0+i/hz); dn={k:F[k][1]<=FG.ANK*f.h+.001 for k in F}
+        if prev:
+            for k in F:
+                d=N((F[k]-prev[0][k])*V(1,0,1)); jump=max(jump,d)
+                if dn[k] and prev[1][k]: slide=max(slide,d)
+                if not dn[k] and not up_[k]: lifts+=1
+                up_[k]=not dn[k]
+        both+=not any(dn.values()); prev=(F,dn)
+    return slide*hz/24,both,lifts,jump*hz
+mk=lambda path,yaw,**k:FG.Figure('dummy',1.7,path,yaw,[(0,'stand')],**k)
+f=mk([[0,0,0,'sharp'],[4,2,0]],[[0,0]]); sl,both,lifts,_=walkfeet(f,0,5); ride=max(N((f.mix(t+1/24)[0][k]-f.mix(t)[0][k])*V(1,0,1)) for t in(1.,2.,3.) for k in('LF','RF')); end=max(N((f.feet(8.)[k]-f.mix(8.)[0][k])*V(1,0,1)) for k in('LF','RF'))
+report('FOOT-01','a made-up body in a standing pose is moved 2 m: a foot on the ground does not slide, it stays and then steps, one foot at a time, and ends where the pose wants it; a foot that rides with the body slides the whole way',sl<1e-9 and both==0 and lifts>=4 and end<FG.Figure.TOL*1.7 and ride>.015,f'furthest a foot on the ground moves in one frame: {sl:.1e} m; steps taken: {lifts}; moments with both feet up: {both}; feet end {end:.3f} m from the pose; negative control, riding with the body: {ride:.3f} m every frame')
+f=mk([[0,0,0],[9,0,0]],[[0,0],[1,0],[2.5,120],[9,120]]); sl,both,lifts,_=walkfeet(f,0,5)
+report('FOOT-02','the same body turns 120 degrees on the spot: no foot pivots along the ground under it; it steps round',sl<1e-9 and both==0 and lifts>=2,f'furthest a foot on the ground moves in one frame: {sl:.1e} m; steps taken: {lifts}; moments with both feet up: {both}')
+f=mk([[0,0,0,'sharp'],[4,2,0]],[[0,0]]); f.slides=[(1.,3.,'both')]; sl,both,lifts,jump=walkfeet(f,1.25,2.95); body=N(f.root(2.)-f.root(2.-1/24)); _,_,_,j2=walkfeet(f,.5,3.5)
+report('FOOT-03','a skid the plan authors: inside it the feet are carried along the ground with the body, no faster; going into it and out of it no foot jumps',abs(sl-body)<1e-3 and lifts==0 and j2<3.,f'inside the skid a foot moves {sl:.4f} m a frame, the body {body:.4f} m; steps inside it: {lifts}; fastest a foot ever moves across the whole move: {j2:.2f} m/s')
+FG.P['m2 low']=dict(FG.P['stand'],hu=.2,lean=60); f=FG.Figure('dummy',1.7,[[0,0,0,'sharp'],[4,2,0]],[[0,0]],[(0,'stand'),(2,'m2 low',{},.6)]); _,_,_,jump=walkfeet(f,0,4.5); late=max(N((f.feet(3.5+i/24)[k]-f.mix(3.5+i/24)[0][k])*V(1,0,1)) for i in range(6) for k in('LF','RF')); del FG.P['m2 low']
+report('FOOT-04','the body drops to hands and knees while moving: its feet stop carrying it and go with the pose, settling there without a jump',jump<3. and late<.01,f'fastest a foot ever moves: {jump:.2f} m/s; once down, feet are within {late:.4f} m of the pose')
+# ---- the five shots that failed the blocking gate
+import blocking as BL
+def frames(FR): return [dict(t=SC.T0+n/SC.FPS,J={w:{k:[float(x) for x in v] for k,v in j.items() if getattr(v,'ndim',0)==1} for w,j in fr.items()}) for n,fr in enumerate(FR)]
+def blk(FR):
+    F_=frames(FR); out={}
+    for s_ in P.SHOTS:
+        held=[b for (a,h),(b,j) in zip(s_.get('meet',[])[::2],s_.get('meet',[])[1::2])]+s_.get('falling',[])
+        for r in BL.check(F_,s_,held=held)[0]:
+            if r['verdict']!='PASS': out.setdefault(r['verdict'],{}).setdefault(s_['id'],[]).append(r['rule'])
+    return out
+def fresh():
+    for f in SC.F.values(): f._src=None; f._fsrc=None
+b_new=blk(NEW); gp,ft=FG.GroundPath.__init__,FG.Figure.feet
+def flat(s,K,a=FG.AMAX): gp(s,K,a); s.h=[0.]*len(s.h)
+FG.GroundPath.__init__=flat; FG.Figure.feet=lambda s,t:{k:s.mix(t)[0][k] for k in('LF','RF')}; fresh()
+try: b_old=blk(run(real))
+finally: FG.GroundPath.__init__=gp; FG.Figure.feet=ft; fresh()
+nf=b_new.get('FAIL',{}); of=b_old.get('FAIL',{}); nr=b_new.get('NEEDS REVIEW',{})
+report('SHOT-01','the sample scene through the blocking gate: no shot fails; with straight-line paths and feet that ride the body (the two old faults put back) shots fail again',not nf and len(of)>=3,f"fails now: {dict(nf) or 'none'}; negative control: {({k:sorted(set(v)) for k,v in of.items()})}")
+report('SHOT-02','reported, not judged: what the blocking gate leaves for a person to look at in grey at speed',True,'; '.join(f"{k}: {', '.join(f'{r} x{v.count(r)}' for r in sorted(set(v)))}" for k,v in nr.items()) or 'nothing')
 bad=[o for o in OUT if o['state']=='FAIL']
 if DEST: DEST.parent.mkdir(parents=True,exist_ok=True); json.dump(dict(total=len(OUT),passed=len(OUT)-len(bad),tests=OUT),open(DEST,'w'),indent=1)
 print(f"\nM2 suite: {len(OUT)-len(bad)} of {len(OUT)} passed"+(('; FAILED: '+', '.join(o['id'] for o in bad)) if bad else '')); sys.exit(1 if bad else 0)

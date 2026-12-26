@@ -1,6 +1,6 @@
 """Jointed grey figures. Every joint of every person at any moment, from a path (where they are) and pose keys (what the body does).
 World: x screen right, y up, z away. Yaw 0 faces +x, 180 faces -x, -90 faces the viewer. Pose numbers are parts of body height."""
-import math, numpy as np
+import math, bisect, numpy as np
 V=lambda *a:np.array(a,float); UP=V(0,1,0)
 THIGH,SHIN,TORSO,UPPER,FORE,ANK=.245,.245,.30,.172,.157,.04
 import json,pathlib; RUN=json.loads(pathlib.Path(__file__).with_name('run_table.json').read_text())
@@ -29,6 +29,40 @@ def ik(a,b,l1,l2,hint,floor=None):
             else: w=math.acos(max(-1.,min(1.,k/R))); th=ph-w if ph>0 else ph+w      # the edge of the clear arc nearest the plain bend
             q=q*math.cos(th)+v*math.sin(th); turn=math.degrees(th)
     return C+q*h,end,over,turn,short
+AMAX=7.0   # m/s^2: about the most a shoe on stone can give a body (the blocking gate's figure too)
+class GroundPath:
+    """Where a body is on the ground at any moment. Keys are [t,x,z] or [t,x,z,opt]: straight lines at steady speed between keys, as authored.
+    A BODY CANNOT CHANGE VELOCITY IN AN INSTANT, so every change of velocity at a key is spread evenly over |dv|/a seconds centred on the key
+    (a parabolic blend): a = AMAX unless the key says otherwise. Away from a key's blend the path and its timing are exactly the authored ones.
+    opt, per key: a number = the acceleration available at that key (more than AMAX only where the plan authors a force that adds to it);
+    'sharp' = the velocity really does change at once there (a blow the plan authors as an impulse). The first key is sharp unless it says
+    otherwise (the body is already moving when the scene opens); at the last key the body comes to rest over its blend.
+    Two neighbouring keys share the stretch between them: if their blends would overlap, both are shortened in proportion. A blend shortened
+    that way is sharper than a, and the blocking gate will say so if it is too sharp."""
+    def __init__(s,K,a=AMAX):
+        n=len(K); s.t=[float(k[0]) for k in K]; s.p=[V(k[1],k[2]) for k in K]; z=V(0,0); s.v=[z]+[(s.p[i+1]-s.p[i])/max(s.t[i+1]-s.t[i],1e-9) for i in range(n-1)]+[z]; s.h=[0.]*n   # v[i]: velocity into key i; v[i+1]: out of it
+        for i in range(n):
+            o=K[i][3] if len(K[i])>3 else ('sharp' if i==0 else a)
+            if o=='sharp' or n<2: continue
+            s.h[i]=float(np.linalg.norm(s.v[i+1]-s.v[i]))/float(o)/2
+        for i in range(n-1):
+            d=s.t[i+1]-s.t[i]; w=s.h[i]+s.h[i+1]
+            if w>d: s.h[i]*=d/w; s.h[i+1]*=d/w
+        if n: s.h[0]=min(s.h[0],9e9)
+    def at(s,t):
+        i=min(max(bisect.bisect_right(s.t,t)-1,0),len(s.t)-1)
+        for c in(i,i+1):
+            if c<len(s.t) and s.h[c]>0 and abs(t-s.t[c])<s.h[c]: h=s.h[c]; u=t-(s.t[c]-h); return s.p[c]-s.v[c]*h+s.v[c]*u+(s.v[c+1]-s.v[c])*u*u/(4*h)
+        if t<=s.t[0]: return s.p[0]+s.v[0]*(t-s.t[0])
+        return s.p[i]+s.v[i+1]*(t-s.t[i])
+def skid(t,p,v,a=6.5):
+    """The path key at which a body that is at ground point p=(x,z) at time t, sliding with velocity v=(vx,vz), comes to rest when friction slows
+    it by a m/s^2 from t on (not before: nothing slows a body in the air). Put it after the key [t,*p]; the body is at rest from t+|v|/a."""
+    p,v=V(*p),V(*v); T=float(np.linalg.norm(v))/a; q=p+v*T/2; return [t+T/2,float(q[0]),float(q[1]),a]
+def throw(t0,p0,t1,rest,a=6.5):
+    """A body thrown at t0 from ground point p0 that lands at t1 and slides to rest exactly at `rest`: the two keys after [t0,*p0,'sharp'].
+    It flies at one steady speed (nothing slows it in the air) and friction stops it after it lands."""
+    p0,r=V(*p0),V(*rest); D=float(np.linalg.norm(r-p0)); T=t1-t0; v=a*(-T+math.sqrt(T*T+2*D/a)); d=(r-p0)/max(D,1e-9); land=p0+d*v*T; return [[t1,float(land[0]),float(land[1]),'sharp'],skid(t1,land,d*v,a)]
 P={ # hu pelvis height, hf pelvis ahead of feet, lean chest forward, tw chest turned from pelvis, hd head turned from chest, hp nose down. Hands: 3 numbers from the shoulder, 4 = from the ground under the root.
  'stand':dict(hu=.52,hf=0,lean=2,LH=(.03,-.31,-.04),RH=(.03,-.31,.04),LF=(.02,0,-.06),RF=(-.03,0,.07)),
  'guard':dict(hu=.50,hf=0,lean=6,tw=-12,LH=(.16,-.18,-.02),RH=(.1,-.24,.06),LF=(.13,0,-.08),RF=(-.12,0,.1)),
@@ -68,8 +102,10 @@ P={ # hu pelvis height, hf pelvis ahead of feet, lean chest forward, tw chest tu
  'catch':dict(hu=.25,hf=0,lean=20,hp=16,LH=(.2,-.1,-.02),RH=(.2,-.12,.02),LF=(.16,0,-.13),RF=(-.24,.03,.08)),
 }
 class Figure:
-    def __init__(s,id,h,path,yaw,poses,gait=(),y=None,style=None,hair=0,hands=()): s.id,s.h,s.path,s.yaw,s.poses,s.gait,s.yk,s.style,s.hair,s.hands=id,h,path,yaw,poses,gait,y or [[0,0]],style or {},hair,hands
-    def root(s,t): x,z=lerp(s.path,t); return V(x,lerp(s.yk,t)[0],z)
+    def __init__(s,id,h,path,yaw,poses,gait=(),y=None,style=None,hair=0,hands=()): s.id,s.h,s.path,s.yaw,s.poses,s.gait,s.yk,s.style,s.hair,s.hands=id,h,path,yaw,poses,gait,y or [[0,0]],style or {},hair,hands; s.slides=[]   # slides: [(t0,t1,'L'|'R'|'both')] skids the plan authors; nothing else lets a planted foot slide
+    def root(s,t):
+        if getattr(s,'_src',None) is not s.path: s._src=s.path; s._path=GroundPath(s.path,s.style.get('accel',AMAX))
+        x,z=s._path.at(t); return V(x,lerp(s.yk,t)[0],z)
     def face(s,t):
         for a,b in zip(s.yaw,s.yaw[1:]):
             if a[0]<=t<=b[0]: return a[1]+(b[1]-a[1])*ease((t-a[0])/(b[0]-a[0]))
@@ -101,11 +137,58 @@ class Figure:
         for k,sg,q in(('LH',-1,-s1),('RH',1,s1)): sh=neck-UP*.03*h+cr*sg*.115*h; H[k]=sh+cf*(A*q+.05)*h+UP*((-.17+.09*q) if run else -.29)*h+cr*sg*-.01*h
         if g.get('hold'): H.update({k:v for k,v in s.raw(P[g['hold']],t).items() if k in('LH','RH')})
         return dict(hip=hip,lean=lean,tw=tw,hd=0,hp=g.get('hp',-8),**H,**F)
-    def at(s,t,others=None):
+    def mix(s,t):
+        """The pose at time t before any limb is solved: scalars and world targets, blended between pose keys. Each move into the next pose takes
+        its 'take' seconds. free: a walk or a run, or a move into or out of one, is placing the feet (the gait keeps them on their marks itself)."""
         K=s.poses; i=max([j for j,k in enumerate(K) if k[0]<=t],default=0); a=K[i]; b=K[i+1] if i+1<len(K) else a
         def one(k): return s.step(next(g for g in s.gait if g['name']==k[1]),t) if k[1] not in P else s.raw(dict(P[k[1]],**(k[2] if len(k)>2 else {})),t)
-        A=one(a); take=(b[3] if len(b)>3 else .3); u=ease((t-(b[0]-take))/take) if b is not a else 0      # each move into the next pose takes 'take' seconds
-        if u>0: B=one(b); A={k:A[k]+(B[k]-A[k])*u for k in A}
+        A=one(a); take=(b[3] if len(b)>3 else .3); lin=min(1,max(0,(t-(b[0]-take))/take)) if b is not a else 0; u=ease(lin)
+        if u>0:
+            B=one(b); M={k:A[k]+(B[k]-A[k])*u for k in A}
+            if (a[1] in P)!=(b[1] in P):                                   # into or out of a walk or run: a foot that has to change its place on the ground is stepped there, left then right, not slid
+                for k,w0 in(('LF',0.),('RF',.4)):
+                    d=float(np.linalg.norm((B[k]-A[k])*V(1,0,1)))
+                    if d>.03*s.h and max(A[k][1],B[k][1])<=(ANK+.012)*s.h: q=min(1,max(0,(lin-w0)/.6)); M[k]=A[k]+(B[k]-A[k])*ease(q)+UP*min(.5*d,.06*s.h)*math.sin(math.pi*q)
+            A=M
+        return A,(a[1] not in P or (u>0 and b[1] not in P))
+    STEP,TOL,LOW=.18,.06,.30     # a step takes 0.18 s; a planted foot steps when it is 0.06 of body height from where the pose wants it; with the pelvis below 0.30 of body height the body is on hands and knees or lower and its feet are not carrying it on a mark
+    def feet(s,t):
+        """A PLANTED FOOT STAYS ON ITS MARK. A pose says where each foot belongs relative to the body; when the body moves or turns, a foot on the
+        ground does not ride along with it. It stays where it is in the world until it is too far (TOL) from where the pose wants it, and then it
+        STEPS there: lifted, one foot at a time, the further one first, aimed at where the pose will want it when it lands.
+        A foot rides with the pose only when it is not carrying weight on a mark: in the air, in a walk or run (the gait plants it), or with the
+        body on hands and knees or lower. Coming off its mark it is carried to the pose over one step's time, lifted; it never jumps. Inside a skid the plan authors (s.slides) the foot is carried along from wherever it is: it moves as the pose's foot
+        moves, it does not jump to it. Worked out once per figure by walking through its whole timeline."""
+        src=(s.path,s.poses,s.yaw,s.yk,len(s.slides))
+        if getattr(s,'_fsrc',None) is None or any(a is not b for a,b in zip(s._fsrc[:4],src[:4])) or s._fsrc[4]!=src[4]:
+            s._fsrc=src; hz=96; t0=min(s.path[0][0],s.poses[0][0]) if len(s.path)>1 else s.poses[0][0]; t1=max(s.path[-1][0],s.poses[-1][0])+3; n=int((t1-t0)*hz)+1; h=s.h; pos={}; stp={}; out={k:np.zeros((n,3)) for k in('LF','RF')}
+            sl=lambda k,u:any(a<=u<=b and f in(k[0],'both') for a,b,f in s.slides); flat=V(1,0,1); gz=lambda v:float(np.linalg.norm(v*flat)); was={}; off={}; cur={}
+            for i in range(n):
+                u=t0+i/hz; A,free=s.mix(u); low=A['hip'][1]<s.LOW*h; ride={k:free or low or A[k][1]>(ANK+.012)*h or k not in cur for k in out}
+                for k in out:
+                    a=A[k]
+                    if ride[k]:                                             # not on a mark: it goes with the pose. Coming off a mark (or out of a step) it is carried there over one step's time, lifted; it never jumps and never slides along the ground
+                        stp.pop(k,None)
+                        if k not in off: o=(cur[k]-was[k]) if k in cur else V(0,0,0); off[k]=(u,o,min(.5*gz(o),.06*h))
+                        b,o,lift=off[k]; w=min(1.,(u-b)/s.STEP); cur[k]=a+o*(1-ease(w))+UP*lift*math.sin(math.pi*w); pos[k]=cur[k].copy()
+                    else:
+                        off.pop(k,None); w=None
+                        if k in stp:
+                            b,e,p_,q,lift=stp[k]; w=(u-b)/(e-b)
+                            if w>=1: pos[k]=q; del stp[k]; w=None
+                        if w is not None: c=p_+(q-p_)*ease(w); cur[k]=V(c[0],a[1]+lift*math.sin(math.pi*w),c[2])      # a step in progress is finished even if a skid begins under it
+                        else:
+                            if sl(k,u): pos[k]=pos[k]+(a-was[k])*flat; ride[k]=True     # an authored skid: carried along the ground from where it is, exactly as far as the pose's foot moves
+                            cur[k]=V(pos[k][0],a[1],pos[k][2])               # on its mark: the ground position is held; only its height is the pose's
+                    was[k]=a; out[k][i]=cur[k]
+                if not stp:
+                    far=max((k for k in out if not ride[k]),key=lambda k:gz(A[k]-pos[k]),default=None)
+                    if far and gz(A[far]-pos[far])>s.TOL*h: q=s.mix(u+s.STEP)[0][far]; d=gz(q-pos[far]); stp[far]=(u,u+s.STEP,pos[far].copy(),q.copy(),min(.5*d,.06*h))
+            s._ft=(t0,hz,n,out)
+        t0,hz,n,out=s._ft; x=min(max((t-t0)*hz,0),n-1); i=min(int(x),n-2) if n>1 else 0; w=x-i if n>1 else 0
+        return {k:(out[k][i]*(1-w)+out[k][i+1]*w if n>1 else out[k][0]) for k in out}
+    def at(s,t,others=None):
+        A,_=s.mix(t); A.update(s.feet(t))
         h=s.h; y=s.face(t); f,r=fr(y); lv=t*1.6+s.style.get('seed',0); L=math.radians(A['lean']+1.2*math.sin(lv*1.7)); cf,cr=fr(y+A['tw']); up=cf*math.sin(L)+UP*math.cos(L)
         for (t0,t1,k,who,joint) in s.hands:                                             # a hand that must stay on someone
             if t0<=t<=t1 and others: w=ease((t-t0)/.25)*ease((t1-t)/.2) if t1<90 else ease((t-t0)/.25); J=others[who]; A[k]=A[k]+(joint(J)-A[k])*w

@@ -69,3 +69,12 @@ Variable | Used by | Meaning
 
 ## Times
 Timestamps in manifests and logs are UTC (`...Z`).
+
+## Paths, feet and skids (grey3d/figure.py)
+
+How a body moves over the ground is authored in the scene file; how the gate judges it is in gates/blocking.py. These are the settings.
+
+- **Ground path.** A list of keys `[t, x, z]` or `[t, x, z, option]`. Between keys the body moves in a straight line at one speed. At a key the change of velocity is spread over |change| / a seconds, a = 7 m/s^2 (`AMAX`; a figure's style may set `accel`). Away from the keys the body is exactly where and when the keys say. `option` is a number (that key's own acceleration) or `'sharp'` (the velocity changes at once: a blow, which the plan must also author as a force or the blocking gate fails it). The first key is sharp unless it says otherwise. If two keys are too close for their blends, both blends are shortened; the gate reports it if that is too sharp.
+- **`throw(t0, p0, t1, rest, a=6.5)`** gives the keys for a body thrown at t0 from p0 that lands at t1 and is stopped by friction alone, at `a` m/s^2, exactly at `rest`: one steady speed in the air, slowing only after landing. **`skid(t, p, v, a=6.5)`** gives the key for a body at p moving at v that friction stops.
+- **Feet.** A foot on the ground stays on its mark while the body moves or turns. When it is more than 0.06 of body height (`TOL`) from where the pose wants it, it steps there: lifted, 0.18 s (`STEP`), one foot at a time, the further one first. A foot goes with the pose only when it is not carrying weight on a mark: in the air, in a walk or run (the gait plants it), or with the pelvis under 0.30 of body height (`LOW`: hands and knees or lower). Coming off a mark it is carried to the pose over one step's time, lifted.
+- **Skids.** A foot slides along the ground only inside a skid the plan authors on the shot: `slip=[dict(who=..., foot='L'|'R'|'both', t=(from, to), max=metres, reason='...')]`. The scene hands the same entries to the rig, so the plan is the one place a skid is written. The blocking gate (BLK-05) holds an authored skid to the way the body or the force goes and to `max`, and reports it NEEDS REVIEW for a person; any other slide of a planted foot fails.
