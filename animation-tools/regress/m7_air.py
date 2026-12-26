@@ -1,4 +1,4 @@
-"""M7 AIR SUITE: one air for everything (world/air.py, rules air-1; World.field with shelter; hair in the bake from the world's own field).
+"""M7 AIR SUITE: one air for everything (world/air.py, rules air-2; World.field with shelter; hair in the bake from the world's own field).
   python3 regress/m7_air.py [OUT.json]
 A made-up yard with one gust: hair, a sash, a branch with a leaf, dust on the ground, a set paving stone, and the same hair in the lee of a wall.
 Then each fault, one at a time, put into the tracks by hand. Then the real sample scene: how far its hair's own wind is from the world's field
@@ -15,20 +15,20 @@ def v(F, rule, ent=None):
 def said(F, rule, ent): return next((f['observed'] for f in F if f['rule'] == rule and f['entity'] == ent), '')
 GUST = [[0, 0], [1, 0], [1.6, 8], [3.5, 8], [4.2, 0], [12, 0]]
 def world(strength=GUST, shelter=True): return engine.World(dict(laws=dict(gravity=9.81, shelter=shelter), places=[dict(id='wall', kind='wall', foot=[-20, -1, -19.6, 5], h=3)], entities=[], forces=[dict(id='gust', kind='wind', dir=[1, 0, 0], strength=strength)], events=[], shots=[dict(t0=0, t1=12)], lights=[]))
-def things(): return [air.entity('hair', 'hair', 'root', (2, 1.6, 0), length=.5, stiff=0., mass=.05, drag=1), air.entity('sash', 'cloth', 'root', (3, 1.2, 1), length=.7, stiff=.02, mass=.1, drag=1),
-                     air.entity('branch', 'plant', 'stem', (6, 0, 2), height=3, hz=1.2, damp=.2, mass=5, drag=1, stiff=1, leaf=dict(release=6)), air.entity('dust', 'dust', 'ground', (4, 0, 3), lift=3, rate=10, mass=0, drag=1, stiff=0),
-                     air.entity('paving', 'stone', 'rigid', (5, 0, 0)), air.entity('hair lee', 'hair', 'root', (-18, 1.6, 2), length=.5, stiff=0., mass=.05, drag=1, peer='hair')]
-W = world(); E = things(); T = air.simulate(W, E, 0, 10); F = air.check(W, E, T, 0)
+def things(): return [air.entity('hair', 'hair', 'root', (2, 1.6, 0), length=.5, stiff=0., mass=.05, drag=.3), air.entity('sash', 'cloth', 'root', (3, 1.2, 1), length=.7, stiff=.02, mass=.1, drag=.8),
+                     air.entity('branch', 'plant', 'stem', (6, 0, 2), height=3, hz=1.2, damp=.2, mass=5, drag=17.3, stiff=1, leaf=dict(release=6)), air.entity('dust', 'dust', 'ground', (4, 0, 3), lift=3, rate=10, mass=1e-6, drag=4e-6, stiff=0),
+                     air.entity('paving', 'stone', 'rigid', (5, 0, 0)), air.entity('hair lee', 'hair', 'root', (-18, 1.6, 2), length=.5, stiff=0., mass=.05, drag=.3, peer='hair')]
+W = world(); E = things(); T = air.simulate(W, E, 0, 10); F = air.check(W, E, T, 0, t1=10)
 movers = ('hair', 'sash', 'branch', 'dust'); on = {e['id']: air.onset(W, e, T, 0) for e in E if e['id'] in ('hair', 'sash', 'branch')}
 report('AIR-P1', 'one gust, four kinds of thing in the open: each moves, each the way the air goes, none before the air does, each comes back or settles when it stops', all(v(F, r, m) == 'PASS' for r in ('AIR-02', 'AIR-03', 'AIR-06') for m in movers), '; '.join(f"{m}: {said(F, 'AIR-02', m).split('; ')[1]}, {said(F, 'AIR-03', m)}" for m in movers))
 report('AIR-P2', 'each answers as what it is, not all at once: the branch, the sash and the hair begin at different moments, and the leaf lets go of the branch only when the air is strong enough', len(set(on.values())) == 3 and all(x is not None and x > 0 for x in on.values()) and T['branch']['loose'][24] == 0 and T['branch']['loose'][-1] == 1 and T['branch']['points'][-1][2][1] < .01, 'begin after the air does by: ' + ', '.join(f'{k} {x:.2f} s' for k, x in sorted(on.items(), key=lambda q: q[1])) + f"; the leaf is on the branch at 1.0 s, loose by the end and on the ground {T['branch']['points'][-1][2][0] - 6:.1f} m downwind")
 report('AIR-P3', 'what is fixed stays fixed: the hair and sash stay on their anchors in every frame and never stretch, the set paving stone does not move at all', all(v(F, 'AIR-05', m) == 'PASS' for m in ('hair', 'sash', 'branch', 'hair lee')) and v(F, 'AIR-04', 'paving') == 'PASS', f"hair: {said(F, 'AIR-05', 'hair')}; paving: {said(F, 'AIR-04', 'paving')}")
 report('AIR-P4', 'shelter is real: the same hair 1.6 m behind a wall, in the same gust, moves a fraction of what it does in the open', v(F, 'AIR-04', 'hair lee') == 'PASS', said(F, 'AIR-04', 'hair lee'))
-W0 = world([[0, 0], [12, 0]]); T0 = air.simulate(W0, E, 0, 10); F0 = air.check(W0, E, T0, 0)
-report('AIR-P5', 'no wind, no motion: with the air still for ten seconds nothing travels, no grain is lifted, the leaf stays on the branch, and nothing is failed for not answering', air.verdict(F0) == 'PASS' and all(v(F0, 'AIR-07', e['id']) == 'PASS' for e in E) and v(F0, 'AIR-02') == 'absent' and T0['dust']['lifted'][-1] == 0 and T0['branch']['loose'][-1] == 0, f"verdict {air.verdict(F0)}; hair: {said(F0, 'AIR-07', 'hair')}; dust: {said(F0, 'AIR-07', 'dust')}")
-def faulty(fn): t = copy.deepcopy(T); fn(t); return air.check(W, E, t, 0)
+W0 = world([[0, 0], [12, 0]]); T0 = air.simulate(W0, E, 0, 10); F0 = air.check(W0, E, T0, 0, t1=10)
+report('AIR-P5', 'no wind, no motion: with the air still for ten seconds nothing travels, no grain is lifted, the leaf stays on the branch, and nothing is failed for not answering', air.verdict(F0) == 'PASS' and all(v(F0, 'AIR-07', e['id']) == 'PASS' for e in E if e['attach'] != 'rigid') and v(F0, 'AIR-04', 'paving') == 'PASS' and v(F0, 'AIR-02') == 'absent' and T0['dust']['lifted'][-1] == 0 and T0['branch']['loose'][-1] == 0, f"verdict {air.verdict(F0)}; hair: {said(F0, 'AIR-07', 'hair')}; dust: {said(F0, 'AIR-07', 'dust')}")
+def faulty(fn): t = copy.deepcopy(T); fn(t); return air.check(W, E, t, 0, t1=10)
 def freeze(t): t['hair']['points'] = [copy.deepcopy(t['hair']['points'][0]) for _ in t['hair']['points']]
-Ff = faulty(freeze); Er = [dict(e, reason='tied down under a hood') if e['id'] == 'hair' else e for e in E]; tf = copy.deepcopy(T); freeze(tf); Fr = air.check(W, Er, tf, 0)
+Ff = faulty(freeze); Er = [dict(e, reason='tied down under a hood') if e['id'] == 'hair' else e for e in E]; tf = copy.deepcopy(T); freeze(tf); Fr = air.check(W, Er, tf, 0, t1=10)
 report('AIR-N1', 'a thing in the wind that does not move fails; with a stated physical reason it goes to a person, it never passes by itself', v(Ff, 'AIR-02', 'hair') == 'FAIL' and v(Fr, 'AIR-02', 'hair') == 'NEEDS REVIEW', f"no reason: {v(Ff, 'AIR-02', 'hair')} | {said(Ff, 'AIR-02', 'hair')}; with a reason: {v(Fr, 'AIR-02', 'hair')}")
 def against(t):
     for P in t['sash']['points']: P[1][0] = 2 * P[0][0] - P[1][0]
@@ -57,8 +57,32 @@ def reset_at_cut(t):
     k = 70; t['dust']['points'][k:] = [P[-3:] for P in t['dust']['points'][k:]]; t['dust']['lifted'][k:] = [3] * len(t['dust']['lifted'][k:])
 Fx = faulty(reset_at_cut); cont = max(float(np.linalg.norm(np.array(b) - np.array(a))) * 24 for A, B in zip(T['dust']['points'], T['dust']['points'][1:]) for a, b in zip(A, B))
 report('AIR-N8', 'a cut is a camera matter, not a world matter: the simulation takes no camera at all, the dust of the gust is followed grain by grain to the ground, and a track in which the dust is started again (as at a cut) fails', 'cam' not in air.simulate.__code__.co_varnames and v(F, 'AIR-08', 'dust') == 'PASS' and v(Fx, 'AIR-08', 'dust') == 'FAIL', f"{T['dust']['lifted'][-1]} grains lifted, fastest grain {cont:.1f} m/s between frames; restarted track: {said(Fx, 'AIR-08', 'dust')}")
-Eu = [dict(e, mass=None, stiff=None) if e['id'] == 'sash' else e for e in E] + [air.entity('banner', 'silk', 'root', (0, 2, 0), length=1)]; Fu = air.check(W, Eu, dict(T, banner=T['sash']), 0); Fd = air.check(W, E + [air.entity('hair', 'hair', 'root', (9, 1, 9), length=.3)], T, 0)
+Eu = [dict(e, mass=None, stiff=None) if e['id'] == 'sash' else e for e in E] + [air.entity('banner', 'silk', 'root', (0, 2, 0), length=1)]; Fu = air.check(W, Eu, dict(T, banner=T['sash']), 0, t1=10); Fd = air.check(W, E + [air.entity('hair', 'hair', 'root', (9, 1, 9), length=.3)], T, 0, t1=10)
 report('AIR-N9', 'what is not known is said, not guessed: a sash of unknown mass and stiffness is for a person; an unknown material fails; two things with one id fail', v(Fu, 'AIR-01', 'sash') == 'NEEDS REVIEW' and v(Fu, 'AIR-01', 'banner') == 'FAIL' and v(Fd, 'AIR-01', 'hair') == 'FAIL', f"sash: {said(Fu, 'AIR-01', 'sash')}; banner: {said(Fu, 'AIR-01', 'banner')}; twin id: {v(Fd, 'AIR-01', 'hair')}")
+# ---- Dot's three cases of 26 Dec 14:46 (air-2)
+def sash(i, mass, drag, at=(3, 1.2, 1)): return air.entity(i, 'cloth', 'root', at, length=.7, stiff=.02, mass=mass, drag=drag)
+Em = [sash('light', .1, 1.), sash('heavy', 10., .01), sash('same area, 1 kg', 1., 1.), sash('same area, 4 kg', 4., 1.), sash('twin ratio', .2, 2.)]; Tm = air.simulate(W, Em, 0, 10); Fm = air.check(W, Em, Tm, 0, t1=10)
+far = {e['id']: max(float(np.linalg.norm((np.array(P[1]) - np.array(Tm[e['id']]['points'][0][1]))[[0, 2]])) for P in Tm[e['id']]['points']) for e in Em}
+report('AIR-N10', "KNOWN FAULT, found by Dot on 26 Dec: mass and drag were written in the record and ignored, so a 0.1 kg sash and a 10 kg one of a hundredth the drag moved as one. Now the light one streams and the heavy one barely stirs (and is failed for not answering unless its record says why); of two with the same drag the lighter goes further; two with the same drag for their mass move alike", far['light'] > 20 * far['heavy'] and far['same area, 1 kg'] > 1.5 * far['same area, 4 kg'] and abs(far['light'] - far['twin ratio']) < 1e-9 and v(Fm, 'AIR-02', 'light') == 'PASS' and v(Fm, 'AIR-02', 'heavy') == 'FAIL', '; '.join(f"{k}: {x * 100:.1f} cm" for k, x in far.items()) + f"; heavy: AIR-02 {v(Fm, 'AIR-02', 'heavy')}; {said(Fm, 'AIR-01', 'light')}")
+Eb = [dict(E[0], id='no mass', mass=0), dict(E[0], id='minus drag', drag=-1), dict(E[0], id='nan mass', mass=float('nan')), dict(E[0], id='stiff 3', stiff=3)]; Fb = air.check(W, Eb, {e['id']: T['hair'] for e in Eb}, 0, t1=10)
+report('AIR-N11', 'numbers in a record are checked before they are used: a mass of zero, a drag below zero, a mass that is not a number and a stiffness of 3 each fail the record, and nothing more is claimed about that thing', all(v(Fb, 'AIR-01', e['id']) == 'FAIL' for e in Eb) and not any(f['rule'] not in ('AIR-01',) for f in Fb), '; '.join(f"{e['id']}: {said(Fb, 'AIR-01', e['id'])}" for e in Eb))
+def lifted(t):
+    for P in t['paving']['points'][40:]: P[0][1] += .05
+Fl = faulty(lifted); F0l = air.check(W0, E, (lambda t: (lifted(t), t)[1])(copy.deepcopy(T0)), 0, t1=10)
+report('AIR-N12', 'KNOWN FAULT, found by Dot on 26 Dec: a set paving stone raised 5 cm from frame 40 passed, because only sideways travel was measured. Now a rigid thing is held in every direction on every frame, in a gust and in still air alike', v(Fl, 'AIR-04', 'paving') == 'FAIL' and v(F0l, 'AIR-04', 'paving') == 'FAIL' and v(F0, 'AIR-04', 'paving') == 'PASS', f"in the gust: {said(Fl, 'AIR-04', 'paving')}; in still air: {said(F0l, 'AIR-04', 'paving')}; untouched: {said(F0, 'AIR-04', 'paving')}")
+def cut(t, who, keep): t[who] = dict(t[who], points=t[who]['points'][:keep], lifted=t[who]['lifted'][:keep], loose=t[who]['loose'][:keep])
+def one_frame(t): cut(t, 'sash', 1)
+def second_short(t): cut(t, 'hair', 100)
+def gone(t): del t['sash']
+def extra(t): t['banner'] = copy.deepcopy(t['sash'])
+def nan(t): t['hair']['points'][30][1][0] = float('nan')
+def shape(t): t['hair']['points'][30] = t['hair']['points'][30][:1]
+cases = dict(one_frame=('sash', one_frame), second_short=('hair', second_short), gone=('sash', gone), extra=('banner', extra), nan=('hair', nan), shape=('hair', shape)); got = {}
+for k, (who, fn) in cases.items():
+    try: Fx_ = faulty(fn); got[k] = (v(Fx_, 'AIR-00', who), [f['rule'] for f in Fx_ if f['entity'] == who and f['rule'] not in ('AIR-00', 'AIR-01')], said(Fx_, 'AIR-00', who))
+    except Exception as x: got[k] = ('CRASH ' + type(x).__name__, [], str(x)[:60])
+solo = air.check(W, [E[1]], {'sash': dict(T['sash'], points=T['sash']['points'][:1])}, 0, t1=10); norange = air.check(W, E, T, 0)
+report('AIR-N13', "KNOWN FAULT, found by Dot on 26 Dec: a sash track cut to its first frame passed (the number of frames was read off the track itself), a missing track and a short second track crashed. Now the caller states the range, and a short, missing, extra, misshapen or not-a-number track is a FAIL for that thing with nothing else claimed about it; no range given is a FAIL of the whole check", all(g[0] == 'FAIL' and not g[1] for g in got.values()) and v(solo, 'AIR-00', 'sash') == 'FAIL' and len(solo) == 2 and air.verdict(norange) == 'FAIL' and len(norange) == 1 and all(v(F, 'AIR-00', e['id']) == 'PASS' for e in E), '; '.join(f"{k}: {g[0]} ({g[2][:58]})" for k, g in got.items()) + f"; the one sash alone, one frame: {v(solo, 'AIR-00', 'sash')}; no range: {norange[0]['observed'][:60]}")
 # ---- a truck past two fixed things at two depths
 near, far = (0., 1., 4.), (0., 1., 12.); px = lambda e, p: CAM.project(np.array(e, float), np.array(e, float) + np.array([0, 0, 1.]), 50, 0, np.array(p, float), 1280, 720)[0]
 fn, ff = float(px((1, 1.5, 0), near)[0] - px((0, 1.5, 0), near)[0]), float(px((1, 1.5, 0), far)[0] - px((0, 1.5, 0), far)[0])

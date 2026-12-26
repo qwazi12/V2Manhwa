@@ -1,4 +1,4 @@
-"""ONE AIR FOR EVERYTHING (air-1). Hair, cloth, branches, leaves, dust and loose things all ask the same field (world/engine.py, World.field),
+"""ONE AIR FOR EVERYTHING (air-2). Hair, cloth, branches, leaves, dust and loose things all ask the same field (world/engine.py, World.field),
 and each answers as what it is: its material, how it is attached, how stiff it is, and whether something stands between it and the wind.
 Nothing here decides a direction of its own, and nothing is reset when a camera cuts: a thing's state lives with the thing.
 
@@ -8,15 +8,21 @@ Nothing here decides a direction of its own, and nothing is reset when a camera 
                 'ground' loose grains lying on the ground that the air lifts above a threshold (dust, sand, dry leaves): lift (m/s2), rate
                 'free'   not attached at all (a leaf in the air): moves as a grain from the start
                 'rigid'  does not move in any wind (a wall, a paving stone that is set): it must stay exactly where it is
-        mass, drag, stiff may be None: unknown and NOT guessed; the record is then for a person (AIR-01) and the material's default is used
+        mass (kg), drag (kg/s, linear: force = drag x speed through the air), stiff may be None: unknown and NOT guessed; the record is then
+        for a person (AIR-01) and the material's default is used. When mass and drag are both known they decide how strongly the thing answers
+        the air (gain(), below) and how fast a loose one falls; a heavier thing of the same drag answers less. Gravity pulls all alike.
         leaf=dict(release=m/s2) on a 'stem': a leaf rides the tip and lets go when the air there is stronger than that
   simulate(world, entities, t0, t1, fps)    -> tracks: for every entity and frame, its points (root and tip, or grains), in world metres
   check(world, entities, tracks, t0, fps)   -> findings (rule, verdict, entity, frames, expected, observed)
 
-  AIR-01 record     every entity has an id, a known material and attachment; unknown mass, drag or stiffness is said, not guessed (NEEDS REVIEW)
+  AIR-00 tracks     the tracks are whole: the time range is stated by the caller, every entity has a track and every track an entity, every
+                    frame of the range is there with the points its attachment has, and every number is finite. Anything else: FAIL, and
+                    nothing more is said about that entity (never a pass from a short or missing track, never a crash)
+  AIR-01 record     every entity has an id, a known material and attachment; unknown mass, drag or stiffness is said, not guessed (NEEDS REVIEW);
+                    a mass that is not above zero, a drag below zero or a stiffness outside 0..1 fails
   AIR-02 answers    in an air event an exposed thing that can move does move, or its record says why not
   AIR-03 direction  it moves the way the air goes there (within DIR_MAX), not a way of its own
-  AIR-04 still      a rigid thing does not move at all; a sheltered thing moves much less than the same thing in the open
+  AIR-04 still      a rigid thing does not move at all, in any direction, on any frame; a sheltered thing moves much less than the same in the open
   AIR-05 attached   a root or stem stays on its anchor in every frame and a strand keeps its length
   AIR-06 timing     nothing moves before the air does; lighter, looser things answer sooner; when the air stops, attached things come back and dust settles
   AIR-07 calm       with no air moving, nothing moves
@@ -28,7 +34,7 @@ import numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import MAT, V
-RULES = 'air-1'
+RULES = 'air-2'
 ATTACH = ('root', 'stem', 'ground', 'free', 'rigid')
 EVENT_MIN = 0.5      # m/s2: the open field above this is an air event
 RESP_MIN = 0.02      # m: an exposed thing that can move travels at least this in an event
@@ -43,6 +49,24 @@ DECAY_SHARE = 0.35
 JUMP = 12.0          # m/s between two frames: more is a jump
 U_PER_A = 0.5        # s: the steady wind a grain is carried by is the field times this
 SETTLE = dict(dust=0.25, leaf=0.9, cloth=1.5, hair=2.0)   # m/s a free grain of the material falls at in still air
+T_REF = 0.2          # s: a thing's answer to the air is the share of the air's speed a loose thing of its mass and drag picks up in this time
+POINTS = dict(root=2, rigid=1, free=1)                    # points a frame of a track has, by attachment (stem: 2, or 3 with a leaf; ground: any)
+
+
+def known(e):
+    """mass and drag are both stated and usable"""
+    m, c = e.get('mass'), e.get('drag'); return isinstance(m, (int, float)) and isinstance(c, (int, float)) and math.isfinite(m) and math.isfinite(c) and m > 0 and c >= 0
+
+
+def gain(e):
+    """how strongly the thing answers the field (0 not at all, 1 like dust). With linear drag a loose thing closes on the air's speed as
+    1 - exp(-t drag/mass); its answer is that share after T_REF. Unknown mass or drag: the material's default (and AIR-01 says so)."""
+    return 1 - math.exp(-T_REF * e['drag'] / e['mass']) if known(e) else MAT[e['material']]['catch']
+
+
+def lag(e):
+    """seconds a loose thing takes to close most of the gap to the air's speed: mass/drag when known, else from the material"""
+    return max(e['mass'] / e['drag'], 1e-4) if known(e) and e['drag'] > 0 else .15 / max(MAT[e['material']]['catch'], .05)
 
 
 def entity(id, material, attach, at, **k):
@@ -57,7 +81,7 @@ class Strand:
         a = V(*e['at']); s.P = np.array([a + s.rest * s.L * i for i in range(s.n + 1)]); s.O = s.P.copy()
     def step(s, t, dt):
         a = V(*s.e['at']); v = (s.P - s.O) * .96; s.O = s.P.copy()
-        f = np.array([s.W.field(p, t) for p in s.P]) * s.m['catch']; f[:, 1] -= s.W.g * (1 - s.stiff)
+        f = np.array([s.W.field(p, t) for p in s.P]) * gain(s.e); f[:, 1] -= s.W.g * (1 - s.stiff)
         s.P = s.P + v + f * dt * dt; s.P[0] = a
         if s.stiff > 0:                                # once a step: each node is drawn back toward lying straight on from the node before it
             for i in range(s.n): s.P[i + 1] += (s.P[i] + s.rest * s.L - s.P[i + 1]) * s.stiff
@@ -74,7 +98,7 @@ class Stem:
         s.x = np.zeros(3); s.v = np.zeros(3); s.leaf = None; s.on = bool(e.get('leaf')); s.rng = np.random.default_rng(abs(hash(e['id'])) % 2**32 if False else sum(map(ord, e['id'])))
     def tip(s): return V(*s.e['at']) + V(0, s.h, 0) + s.x
     def step(s, t, dt):
-        a = s.W.field(s.tip(), t) * s.m['catch']; a[1] = 0; s.v = s.v + (a - s.k * s.x - s.c * s.v) * dt; s.x = s.x + s.v * dt
+        a = s.W.field(s.tip(), t) * gain(s.e); a[1] = 0; s.v = s.v + (a - s.k * s.x - s.c * s.v) * dt; s.x = s.x + s.v * dt
         o = [V(*s.e['at']), s.tip()]
         if s.e.get('leaf'):
             if s.on and np.linalg.norm(s.W.field(s.tip(), t)) > float(s.e['leaf']['release']): s.on = False; s.leaf = Grain(s.tip(), s.v.copy(), 'leaf', float(s.rng.uniform(0, 6.28)))
@@ -84,12 +108,14 @@ class Stem:
 
 class Grain:
     """one loose light thing in the air: carried toward the wind's speed, falling at its own rate, fluttering if it is a leaf; it stops where it lands"""
-    def __init__(s, p, v, material, phase=0.0): s.p, s.v, s.mat, s.ph, s.down = np.array(p, float), np.array(v, float), material, phase, False
+    def __init__(s, p, v, material, phase=0.0, of=None):
+        s.p, s.v, s.mat, s.ph, s.down = np.array(p, float), np.array(v, float), material, phase, False
+        s.tau = lag(of) if of else .15 / max(MAT[material]['catch'], .05); s.ws = 9.81 * s.tau if of and known(of) and of['drag'] > 0 else SETTLE.get(material, 1.0)   # with linear drag a thing falls at g x mass/drag
     def step(s, W, t, dt):
         if s.down: return s.p.copy()
-        m = MAT[s.mat]; u = W.field(s.p, t) * U_PER_A; tau = .15 / max(m['catch'], .05); ws = SETTLE.get(s.mat, 1.0)
+        u = W.field(s.p, t) * U_PER_A; tau, ws = s.tau, s.ws
         if s.mat == 'leaf': u = u + V(math.sin(t * 5 + s.ph), 0, math.cos(t * 4.1 + s.ph)) * .25 * min(1., s.p[1])       # a falling leaf slips from side to side
-        s.v = s.v + ((u - V(0, ws, 0)) - s.v) / tau * dt; s.p = s.p + s.v * dt
+        s.v = (u - V(0, ws, 0)) + (s.v - (u - V(0, ws, 0))) * math.exp(-dt / tau); s.p = s.p + s.v * dt      # exact for linear drag, steady for any lag
         if s.p[1] <= W.floor(s.p) + .002: s.p[1] = W.floor(s.p) + .002; s.v[:] = 0; s.down = True
         return s.p.copy()
 
@@ -103,7 +129,7 @@ class Bed:
         if h > thr:
             s.acc += (h - thr) * float(s.e.get('rate', 6.0)) * dt
             while s.acc >= 1:
-                s.acc -= 1; j = s.rng.uniform(-1, 1, 3) * V(.25, 0, .25); s.G.append(Grain(V(*s.e['at']) + j + V(0, .03, 0), V(a[0], 0, a[2]) * .05 + V(0, .5 + .3 * s.rng.random(), 0), s.e['material'])); s.lifted += 1
+                s.acc -= 1; j = s.rng.uniform(-1, 1, 3) * V(.25, 0, .25); s.G.append(Grain(V(*s.e['at']) + j + V(0, .03, 0), V(a[0], 0, a[2]) * .05 + V(0, .5 + .3 * s.rng.random(), 0), s.e['material'], of=s.e)); s.lifted += 1
         return [g.step(s.W, t, dt) for g in s.G]
 
 
@@ -112,7 +138,7 @@ def simulate(W, ents, t0, t1, fps=24, sub=4):
     S = {}
     for e in ents:
         a = e['attach']
-        S[e['id']] = Strand(e, W) if a == 'root' else Stem(e, W) if a == 'stem' else Bed(e, W) if a == 'ground' else Grain(e['at'], (0, 0, 0), e['material']) if a == 'free' else None
+        S[e['id']] = Strand(e, W) if a == 'root' else Stem(e, W) if a == 'stem' else Bed(e, W) if a == 'ground' else Grain(e['at'], (0, 0, 0), e['material'], of=e) if a == 'free' else None
     T = {e['id']: dict(points=[], lifted=[], loose=[]) for e in ents}; dt = 1 / fps / sub
     for n in range(int(round((t1 - t0) * fps)) + 1):
         for e in ents:
@@ -150,8 +176,31 @@ def rec(rule, verdict, ent, frames, expected, observed): return dict(rule=rule, 
 def verdict(F): return 'FAIL' if any(f['verdict'] == 'FAIL' for f in F) else 'NEEDS REVIEW' if any(f['verdict'] == 'NEEDS REVIEW' for f in F) else 'PASS'
 
 
-def check(W, ents, T, t0, fps=24):
-    F = []; ids = [e.get('id') for e in ents]; n = len(next(iter(T.values()))['points']) if T else 0
+def whole(e, tr, n):
+    """what is wrong with one entity's track for a range of n frames ('' if nothing)"""
+    if not isinstance(tr, dict) or not isinstance(tr.get('points'), list): return 'the track has no list of points'
+    if len(tr['points']) != n: return f"the track has {len(tr['points'])} frame(s), the range has {n}"
+    a = e['attach']; want = POINTS.get(a)
+    for k, P in enumerate(tr['points']):
+        if not isinstance(P, list): return f'frame {k} is not a list of points'
+        if want is not None and len(P) != want or a == 'stem' and len(P) != (3 if e.get('leaf') else 2): return f"frame {k} has {len(P)} point(s); a thing attached as {a} has {want if want is not None else (3 if e.get('leaf') else 2)}"
+        for p in P:
+            if not (isinstance(p, (list, tuple)) and len(p) == 3 and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in p)): return f'frame {k} has a point that is not three finite numbers'
+    if a == 'ground':
+        for key in ('lifted', 'loose'):
+            if not isinstance(tr.get(key), list) or len(tr[key]) != n or not all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in tr[key]): return f"the count of grains {key} is not one finite number for each of the {n} frames"
+    if a == 'stem' and e.get('leaf') and (not isinstance(tr.get('loose'), list) or len(tr['loose']) != n): return f'whether the leaf has let go is not stated for each of the {n} frames'
+    return ''
+
+
+def check(W, ents, T, t0, fps=24, t1=None):
+    """t1 is the end of the range the tracks must cover: stated by the caller, never read off the tracks"""
+    F = []; ids = [e.get('id') for e in ents]; E0 = 'the tracks are whole: a stated time range, a track for every entity and an entity for every track, every frame there with the points its attachment has, every number finite'
+    if not isinstance(T, dict): return [rec('AIR-00', 'FAIL', None, [0, 0], E0, 'the tracks are not a table of entity to track')]
+    if t1 is None or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in (t0, t1, fps)) or t1 < t0 or fps <= 0:
+        return [rec('AIR-00', 'FAIL', None, [0, 0], E0, 'no usable time range was given (t0, t1, frames a second): how many frames there should be cannot be read off the tracks themselves')]
+    n = int(round((t1 - t0) * fps)) + 1
+    for k in sorted(set(map(str, T)) - set(map(str, ids))): F.append(rec('AIR-00', 'FAIL', k, [0, n - 1], E0, 'a track for something that is not among the entities'))
     E1 = 'every entity has an id of its own, a known material and attachment; what is not known of it is said, not guessed'
     for e in ents:
         bad = []
@@ -159,9 +208,18 @@ def check(W, ents, T, t0, fps=24):
         if e.get('material') not in MAT: bad.append(f"material {e.get('material')!r} is not known")
         if e.get('attach') not in ATTACH: bad.append(f"attachment {e.get('attach')!r} is not one of {', '.join(ATTACH)}")
         if bad: F.append(rec('AIR-01', 'FAIL', e.get('id'), [0, n - 1], E1, '; '.join(bad))); continue
+        num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+        if e.get('mass') is not None and not (num(e['mass']) and e['mass'] > 0): bad.append(f"mass {e['mass']!r} is not a mass above zero")
+        if e.get('drag') is not None and not (num(e['drag']) and e['drag'] >= 0): bad.append(f"drag {e['drag']!r} is not a number of zero or more")
+        if e.get('stiff') is not None and not (num(e['stiff']) and 0 <= e['stiff'] <= 1): bad.append(f"stiffness {e['stiff']!r} is not between 0 and 1")
+        if bad: F.append(rec('AIR-01', 'FAIL', e.get('id'), [0, n - 1], E1, '; '.join(bad))); continue
         unk = [k for k in ('mass', 'drag', 'stiff') if e.get(k) is None and e['attach'] != 'rigid']
-        F.append(rec('AIR-01', 'NEEDS REVIEW' if unk else 'PASS', e['id'], [0, n - 1], E1, f"{e['material']}, {e['attach']}" + (f"; not known and not guessed: {', '.join(unk)} (the material's default is used)" if unk else '')))
-    ok = [e for e in ents if e.get('id') and ids.count(e['id']) == 1 and e.get('material') in MAT and e.get('attach') in ATTACH]
+        F.append(rec('AIR-01', 'NEEDS REVIEW' if unk else 'PASS', e['id'], [0, n - 1], E1, f"{e['material']}, {e['attach']}" + (f"; not known and not guessed: {', '.join(unk)} (the material's default is used)" if unk else f"; mass {e['mass']} kg, drag {e['drag']} kg/s: answers the air at {gain(e):.2f} of what dust does" if known(e) and e['attach'] != 'rigid' else '')))
+    ok = []; sound = {f['entity'] for f in F if f['rule'] == 'AIR-01' and f['verdict'] != 'FAIL'}
+    for e in [e for e in ents if e.get('id') in sound and ids.count(e['id']) == 1]:
+        w = 'no track for this entity' if e['id'] not in T else whole(e, T[e['id']], n)
+        F.append(rec('AIR-00', 'FAIL' if w else 'PASS', e['id'], [0, n - 1], E0, w or f'{n} frames, every point three finite numbers'))
+        if not w: ok.append(e)
     def pt(e, k):                                   # the point of a thing that shows its answer: the free end, the tip, the grain, or the middle of its grains in the air
         P = T[e['id']]['points'][k]
         if e['attach'] == 'ground': return np.mean(P, axis=0) if P else None
@@ -191,16 +249,17 @@ def check(W, ents, T, t0, fps=24):
             p0 = pt(e, k0) if a != 'ground' else at
             D = [(k, pt(e, k)) for k in range(k0, k1 + 1)]; D = [(k, float(np.linalg.norm((p - p0)[[0, 2]])), p - p0) for k, p in D if p is not None]
             return D
+        if a == 'rigid':                              # in every direction, on every frame, air or no air
+            off3 = [float(np.linalg.norm(np.array(P[0], float) - at)) for P in tr['points']]; k3 = int(np.argmax(off3))
+            F.append(rec('AIR-04', 'PASS' if max(off3) <= 1e-9 else 'FAIL', e['id'], [0, n - 1], 'a rigid thing does not move at all, in any direction, on any frame', f"at most {max(off3) * 1000:.2f} mm from where it is set" + (f" (frame {k3}: {', '.join(f'{c} {d * 1000:+.1f} mm' for c, d in zip('xyz', np.array(tr['points'][k3][0], float) - at) if abs(d) > 1e-9)})" if max(off3) > 1e-9 else ''))); continue
         # AIR-07 calm
         if calm_to > 1:
-            D = travel(0, calm_to - 1); far = max((d for _, d, _ in D), default=0.0) if a != 'ground' else float(tr['lifted'][calm_to - 1])
+            D = travel(0, calm_to - 1); far = max((float(np.linalg.norm(vv)) for _, _, vv in D), default=0.0) if a != 'ground' else float(tr['lifted'][calm_to - 1])
             F.append(rec('AIR-07', 'FAIL' if far > (CALM if a != 'ground' else 0) else 'PASS', e['id'], [0, calm_to - 1], f'with no air moving nothing travels more than {CALM * 1000:.0f} mm and no grain is lifted', (f"travels {far * 1000:.1f} mm" if a != 'ground' else f"{int(far)} grain(s) lifted") + f" in the {calm_to / fps:.2f} s before any air moves"))
         for (ea, eb) in EV:
             end = min(n - 1, eb + int(DECAY_S * fps)); D = travel(max(0, ea - 1), eb); peak = max((d for _, d, _ in D), default=0.0)
             fo = np.mean([_open(W, probe, t0 + k / fps) for k in range(ea, eb + 1)], axis=0); fh = np.array([fo[0], 0, fo[2]]); here = np.mean([np.linalg.norm(W.field(probe, t0 + k / fps)) for k in range(ea, eb + 1)]); opn = float(np.mean([np.linalg.norm(_open(W, probe, t0 + k / fps)) for k in range(ea, eb + 1)]))
             shel = here < .6 * opn
-            if a == 'rigid':
-                F.append(rec('AIR-04', 'PASS' if peak == 0 else 'FAIL', e['id'], [ea, eb], 'a rigid thing does not move at all', f"moves {peak * 1000:.2f} mm in air of {opn:.1f} m/s2")); continue
             if a == 'ground': peak = float(tr['lifted'][eb] - tr['lifted'][max(0, ea - 1)]); moved = peak > 0; unit = f"{int(peak)} grain(s) lifted"
             else: moved = peak >= RESP_MIN; unit = f"travels {peak * 100:.1f} cm"
             if shel:

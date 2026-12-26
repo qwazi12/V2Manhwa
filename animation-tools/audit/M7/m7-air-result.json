@@ -1,16 +1,16 @@
 {
  "suite": "m7-air",
  "rules": {
-  "air": "air-1"
+  "air": "air-2"
  },
- "passed": 17,
- "of": 17,
+ "passed": 21,
+ "of": 21,
  "tests": [
   {
    "id": "AIR-P1",
    "name": "one gust, four kinds of thing in the open: each moves, each the way the air goes, none before the air does, each comes back or settles when it stops",
    "state": "ok",
-   "detail": "hair: travels 33.2 cm, goes 0 degrees off the air; sash: travels 22.0 cm, goes 0 degrees off the air; branch: travels 8.4 cm, goes 0 degrees off the air; dust: 115 grain(s) lifted, goes 0 degrees off the air"
+   "detail": "hair: travels 33.2 cm, goes 0 degrees off the air; sash: travels 22.0 cm, goes 0 degrees off the air; branch: travels 8.4 cm, goes 0 degrees off the air; dust: 115 grain(s) lifted, goes 2 degrees off the air"
   },
   {
    "id": "AIR-P2",
@@ -22,7 +22,7 @@
    "id": "AIR-P3",
    "name": "what is fixed stays fixed: the hair and sash stay on their anchors in every frame and never stretch, the set paving stone does not move at all",
    "state": "ok",
-   "detail": "hair: fixed end at most 0.00 mm from its anchor; end to end at most 0.500 m of 0.500 m; paving: moves 0.00 mm in air of 6.5 m/s2"
+   "detail": "hair: fixed end at most 0.00 mm from its anchor; end to end at most 0.500 m of 0.500 m; paving: at most 0.00 mm from where it is set"
   },
   {
    "id": "AIR-P4",
@@ -76,19 +76,43 @@
    "id": "AIR-N7",
    "name": "the rigid and the sheltered are held to it too: a set stone that shifts 1 cm fails, and hair behind the wall that streams as if in the open fails",
    "state": "ok",
-   "detail": "stone: moves 10.00 mm in air of 6.5 m/s2; hair in the lee: n); travels 33.2 cm; the same thing in the open (hair) travels 33.2 cm"
+   "detail": "stone: at most 10.00 mm from where it is set (frame 40: x +10.0 mm); hair in the lee: n); travels 33.2 cm; the same thing in the open (hair) travels 33.2 cm"
   },
   {
    "id": "AIR-N8",
    "name": "a cut is a camera matter, not a world matter: the simulation takes no camera at all, the dust of the gust is followed grain by grain to the ground, and a track in which the dust is started again (as at a cut) fails",
    "state": "ok",
-   "detail": "115 grains lifted, fastest grain 4.0 m/s between frames; restarted track: jumps on 3 frame(s), first frame 70 at 31.4 m/s; the count of grains lifted goes down: grains were recreated"
+   "detail": "115 grains lifted, fastest grain 2.2 m/s between frames; restarted track: the count of grains lifted goes down: grains were recreated"
   },
   {
    "id": "AIR-N9",
    "name": "what is not known is said, not guessed: a sash of unknown mass and stiffness is for a person; an unknown material fails; two things with one id fail",
    "state": "ok",
    "detail": "sash: cloth, root; not known and not guessed: mass, stiff (the material's default is used); banner: material 'silk' is not known; twin id: FAIL"
+  },
+  {
+   "id": "AIR-N10",
+   "name": "KNOWN FAULT, found by Dot on 26 Dec: mass and drag were written in the record and ignored, so a 0.1 kg sash and a 10 kg one of a hundredth the drag moved as one. Now the light one streams and the heavy one barely stirs (and is failed for not answering unless its record says why); of two with the same drag the lighter goes further; two with the same drag for their mass move alike",
+   "state": "ok",
+   "detail": "light: 23.6 cm; heavy: 0.0 cm; same area, 1 kg: 5.5 cm; same area, 4 kg: 1.5 cm; twin ratio: 23.6 cm; heavy: AIR-02 FAIL; cloth, root; mass 0.1 kg, drag 1.0 kg/s: answers the air at 0.86 of what dust does"
+  },
+  {
+   "id": "AIR-N11",
+   "name": "numbers in a record are checked before they are used: a mass of zero, a drag below zero, a mass that is not a number and a stiffness of 3 each fail the record, and nothing more is claimed about that thing",
+   "state": "ok",
+   "detail": "no mass: mass 0 is not a mass above zero; minus drag: drag -1 is not a number of zero or more; nan mass: mass nan is not a mass above zero; stiff 3: stiffness 3 is not between 0 and 1"
+  },
+  {
+   "id": "AIR-N12",
+   "name": "KNOWN FAULT, found by Dot on 26 Dec: a set paving stone raised 5 cm from frame 40 passed, because only sideways travel was measured. Now a rigid thing is held in every direction on every frame, in a gust and in still air alike",
+   "state": "ok",
+   "detail": "in the gust: at most 50.00 mm from where it is set (frame 40: y +50.0 mm); in still air: at most 50.00 mm from where it is set (frame 40: y +50.0 mm); untouched: at most 0.00 mm from where it is set"
+  },
+  {
+   "id": "AIR-N13",
+   "name": "KNOWN FAULT, found by Dot on 26 Dec: a sash track cut to its first frame passed (the number of frames was read off the track itself), a missing track and a short second track crashed. Now the caller states the range, and a short, missing, extra, misshapen or not-a-number track is a FAIL for that thing with nothing else claimed about it; no range given is a FAIL of the whole check",
+   "state": "ok",
+   "detail": "one_frame: FAIL (the track has 1 frame(s), the range has 241); second_short: FAIL (the track has 100 frame(s), the range has 241); gone: FAIL (no track for this entity); extra: FAIL (a track for something that is not among the entities); nan: FAIL (frame 30 has a point that is not three finite numbers); shape: FAIL (frame 30 has 1 point(s); a thing attached as root has 2); the one sash alone, one frame: FAIL; no range: no usable time range was given (t0, t1, frames a second): ho"
   },
   {
    "id": "CAM-P1",

@@ -64,7 +64,7 @@ Layer stack, compositing and frame export | `finish/layers.py` | lay-3 (LAY-01 t
 Guide pack for the artist: pose pictures, frame ids, camera, joints | `finish/guides.py` (pictures by Blender through `grey3d/render.py`) | guides-1 (GDE-01) | `finish/README.md`
 Assembly: drawings to sheet, stack, frames, video, contact sheet | `finish/assemble.py` | asm-5 (ASM-01, 02, 03, 05 to 10, VID-01), background bkd-2 (`finish/backdrop.py`) | `finish/README.md`
 World actors: everybody in a scene has a state, a reason and an answer to what happens, on screen or off | `gates/world_actors.py` | wld-1 (WLD-01 to WLD-07) | below
-One air: hair, cloth, branches, leaves, dust and loose things answer one field, each as what it is | `world/air.py`, `world/engine.py` | air-1 (AIR-01 to AIR-08) | below; not yet a runner stage
+One air: hair, cloth, branches, leaves, dust and loose things answer one field, each as what it is | `world/air.py`, `world/engine.py` | air-2 (AIR-00 to AIR-08) | below; not yet a runner stage
 Source composition: a shot made from a panel is framed as the panel is | `gates/composition.py` | cmp-1 (CMP-00 to CMP-06) | below; a gate of every movement file
 
 - **Measurements are bound to pictures.** A model sheet names the turnaround views its numbers come from (`"parents": [{"asset", "sha256"}]`); DSN-06 fails a sheet with no parents, with a parent that is not the file on disk, or with a bone length that does not follow from the landmarks on those views. An approval names every file hash and the set's own data; any change voids it (DSN-07). A made-up set (`"fixture": true`) never passes as the design.
@@ -168,15 +168,19 @@ a point, within a limit) and `style['breath']` (the chest rises). What it does n
 one for the story, and it reads joints, not finished pictures; the drawing schedule is held to the same states by ASM-10 (`finish/README.md`).
 Wind, cloth, dust and other materials are not modelled yet.
 
-## One air for everything (world/air.py, air-1; world/engine.py)
+## One air for everything (world/air.py, air-2; world/engine.py)
 
 Hair, cloth, branches, leaves, dust and loose things ask one field, `World.field(p, t)`, and each answers as what it is. Nothing chooses a
 direction of its own, and nothing is reset by a camera cut: the simulation takes no camera.
 
-Built and tested on made-up scenes. **Not yet a stage of the runner, and the sample's hair does not use it yet** (see the switch below).
+Built and tested on made-up scenes. **Not yet a stage of the runner.** The sample's hair asks the same field through the bake (see the switch below).
 
 An entity record (`air.entity`): `id` (never changes), `material` (one of `engine.MAT`), `attach`, `at`, and what is known of it.
-`mass`, `drag`, `stiff` may be `None`: unknown and not guessed; the record then goes to a person and the material's default is used.
+`mass` (kg), `drag` (kg/s, linear: force = drag x speed through the air) and `stiff` may be `None`: unknown and not guessed; the record then goes
+to a person and the material's default is used. When mass and drag are both known they are used (air-2): the thing answers the field at
+`1 - exp(-T_REF x drag / mass)` of what dust does (`T_REF` 0.2 s: the share of the air's speed a loose thing of that mass and drag picks up
+in that time), a loose grain closes on the air's speed in `mass / drag` seconds and falls at `g x mass / drag`. So a heavier thing of the same
+drag answers less, and two things with the same drag for their mass move alike. Gravity pulls all alike. This is linear drag, a model choice.
 
 attach | what it is | settings
 ---|---|---
@@ -188,10 +192,11 @@ attach | what it is | settings
 
 rule | what it holds
 ---|---
-AIR-01 record | an id of its own, a known material and attachment; unknown mass, drag or stiffness is NEEDS REVIEW, never guessed
+AIR-00 tracks | the caller states the time range (`check(..., t0, fps, t1=...)`); every entity has a track and every track an entity; every frame of the range is there with the points its attachment has; every number is finite. Otherwise FAIL for that thing and nothing else is claimed about it. No range given: FAIL of the whole check
+AIR-01 record | an id of its own, a known material and attachment; unknown mass, drag or stiffness is NEEDS REVIEW, never guessed; a mass not above zero, a drag below zero or a stiffness outside 0 to 1 is FAIL
 AIR-02 answers | in an air event an exposed thing that can move does move; if not, FAIL, or NEEDS REVIEW when its record gives a `reason`
 AIR-03 direction | it goes the way the air goes there, within `DIR_MAX` 60 degrees
-AIR-04 still | a rigid thing does not move at all; a sheltered thing moves at most `SHELTER_SHARE` 50% of its `peer` in the open
+AIR-04 still | a rigid thing does not move at all, in any direction, on any frame, air or no air; a sheltered thing moves at most `SHELTER_SHARE` 50% of its `peer` in the open
 AIR-05 attached | a fixed end stays within 1 mm of its anchor on every frame; a strand never grows longer than its length
 AIR-06 timing | nothing starts before the air does; `DECAY_S` 4 s after it stops an attached thing is back within 35% and dust has settled
 AIR-07 calm | with no air moving nothing travels more than `CALM` 4 mm and no grain is lifted
@@ -213,7 +218,8 @@ and world field 179.1 degrees apart at film frame 619. Now they are 0.0 degrees 
 on any frame (test AIR-R2), and hair guides move (shot W: up to 55 px), so every drawing that shows hair made over the earlier movement
 is sent to a person by the assembler with the distance the hair guide moved (ASM-08, NEEDS REVIEW); a drawing whose body or camera guide changed is refused.
 
-What this is not: a fluid solver. Air does not flow round things, shelter is a shadow behind a solid, and grains do not collide.
+What this is not: a fluid solver. Air does not flow round things, shelter is a shadow behind a solid, and grains do not collide. An entity's
+anchor is a fixed place in the world: it is not yet carried by an animated bone (the sample's hair is, but through the bake, not through this file).
 Cloth here is a strand, not a surface. Nothing draws from these tracks yet.
 
 ## Framed as the panel is (gates/composition.py, cmp-1)
