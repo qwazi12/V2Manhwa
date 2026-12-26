@@ -250,6 +250,38 @@ Not covered: vertical placement, tilt and canted frames, how much of a group is 
 drawn face. Panel records are not yet registered inputs of the runner, so a changed record does not by itself make an old verdict stale;
 each CMP-00 finding names the record's hash so a person can see which record was read.
 
+## Each actor in the drawings themselves (finish/art_actors.py, art-1)
+Built and tested; NOT yet a stage of the runner, and there is no automatic observer yet (see the limits).
+
+The exposure and assembly gates judge a layer as a whole. In a drawing of two people, one may act while the other is the same picture
+on every exposure, and the layer passes because it changes. This gate judges every actor alone, on what was SEEN in the delivered cel.
+
+    python3 finish/art_actors.py PACK_DIR OBSERVATIONS.json [--cels DIR] [--holds HOLDS.json] [REPORT.md]
+
+It reads observation records (Dot's landmark contract of 26 Dec): one record per cel exposure with the shot, the first and last film
+frame, the cel's path, sha256 and canvas, who the cel shows (`members`), and per actor a list of landmarks: `id`, `xy` in canvas pixels,
+`visibility` (visible, occluded, out-of-frame, ambiguous), `method`, `uncertainty_px`, and optionally `hold: "reason"`.
+
+| Rule | What must hold | Otherwise |
+|---|---|---|
+| ART-00 | the record names a shot and frames of the pack, the pack's canvas, a cel hash; exposures of a layer do not overlap; with `--cels` the file is on disk with that hash | FAIL; without `--cels` NEEDS REVIEW (hash and paint not checked) |
+| ART-01 | every member of the cel has a record of their own | FAIL: nobody is inferred from the layer |
+| ART-02 | a landmark is a known point, in the picture, on paint; "occluded" has another actor in front in the guide; "out of frame" is outside the guide's frame | FAIL; a proposal (method or observer naming the guide, the generator or the worker; no method) is set aside and the actor goes to a person |
+| ART-03 | an observed point is within 0.5 head heights of its guide joint | NEEDS REVIEW to 1.0, FAIL beyond |
+| ART-04 | the point moves as the guide moves the joint, camera taken out: planned motion over 0.25 head heights (never under 6 px) shows at 45% or more along its direction and within 60% of its length; it does not move where the guide holds it. Compared with the first observed exposure and with the nearest earlier one since which the plan moves it enough (a freeze in the middle) | FAIL. Still by plan all shot: PASS only with a declared hold |
+| ART-05 | head, pelvis, wrists, ankles that the guide shows in the picture and uncovered are observed | NEEDS REVIEW, named |
+| ART-06 | landmarks are observations: not the guide's own numbers on every exposure, not moving between two exposures of the same file, not moving where the cel is pixel for pixel the same around them | FAIL |
+
+A point that is only a proxy (`face_skin_centroid_proxy`) can fail an actor and can never pass one. All limits are diagnostic defaults,
+stated in head heights of that actor at that depth so they scale with the size of the figure in the shot.
+
+Real regression (test ART-R1): the wounded man in shot W as drawn on 26 Dec. Frames 648 to 660: planned (+26.1, -59.1) px, drawn
+(+0.9, -13.7) px. He fails alone; the hero, of whom nothing was measured, is sent to a person.
+
+Limits, plainly: the gate checks observations, it does not make them. Who observes is not proven by the numbers; with `--cels` a claim
+that does not match the paint is caught (off the paint, or moving where the drawing is unchanged), without them it is not and the
+record is NEEDS REVIEW. Contact between two actors, identity (is that paint really this actor), and acting are not judged here.
+
 ## Entrances that form (gates/continuity.py, rule PRES-03)
 
 - The plan says who forms out of haze and over what time, on the shot they first show in: `enter=[dict(who=..., cause='what the viewer sees', panel='source panel', forms=(from, to))]`.
