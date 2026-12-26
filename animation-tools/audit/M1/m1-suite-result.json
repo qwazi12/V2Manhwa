@@ -294,7 +294,7 @@
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 10.7 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 10.8 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
@@ -438,7 +438,7 @@
    "id": "GATE-02",
    "name": "all of a gate's evidence is kept on record, the passing lines too",
    "state": "ok",
-   "detail": "the movement gate returned 34 lines; 34 are on record, 31 of them passes"
+   "detail": "the movement gate returned 34 lines; 34 are on record, 32 of them passes"
   },
   {
    "id": "TXP-01",
@@ -510,7 +510,7 @@
    "id": "RIG-N1",
    "name": "a thigh is 15% short in EVERY frame: its own average cannot see it, the contract can",
    "state": "ok",
-   "detail": "without a contract: limb-length check ['PASS'], MOV-09 ['NEEDS REVIEW']; with the contract: MOV-09 ['FAIL']; hero: Lthigh is not its declared length in 43 frame(s), worst 0.85 times its rest length at frame 18 (contract version 1"
+   "detail": "without a contract: limb-length check ['PASS'], MOV-09 ['NEEDS REVIEW']; with the contract: MOV-09 ['FAIL']; hero: Lthigh is not its declared length in 43 frame(s), worst 0.85 times its rest length at frame 39 (contract version 1"
   },
   {
    "id": "RIG-P2",

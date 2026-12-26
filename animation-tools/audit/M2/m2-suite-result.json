@@ -84,7 +84,7 @@
    "id": "LIMB-05",
    "name": "reported, not judged: how far the bend had to turn to keep a knee or an elbow off the ground. A large turn means the pose itself asks for a joint under the ground",
    "state": "ok",
-   "detail": "turned in 1645 figure-frames of 4848; median 15 degrees, largest 24; it is in the baked rig report as turn and lift"
+   "detail": "turned in 1648 figure-frames of 4848; median 14 degrees, largest 24; it is in the baked rig report as turn and lift"
   },
   {
    "id": "CHK-01",
@@ -192,7 +192,7 @@
    "id": "SEQ-01",
    "name": "the sample scene, every frame, every figure: no knee or elbow changes the side it bends to in one frame, none snaps, and the rig never had to choose a bend side itself; with one knee put on the other side of its leg from one frame on (the fault put back) the gate fails",
    "state": "ok",
-   "detail": "sample: {'MOV-10': ['NEEDS REVIEW'], 'MOV-11': ['NEEDS REVIEW'], 'MOV-12': ['PASS']}; left for a person: [('E', 'MOV-10'), ('N', 'MOV-11')]; negative control: ['FAIL', 'NEEDS REVIEW']"
+   "detail": "sample: {'MOV-10': ['NEEDS REVIEW'], 'MOV-11': ['PASS'], 'MOV-12': ['PASS']}; left for a person: [('E', 'MOV-10')]; negative control: ['FAIL', 'NEEDS REVIEW']"
   },
   {
    "id": "SEQ-02",

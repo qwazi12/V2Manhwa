@@ -13,6 +13,11 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 06:51 ET — M2: shot O reframed, shot N's knee snap removed (Dot's 06:15 comment)
+- O: only the camera moved. It now stands off the hero's line to the forming figure, so the figure forms in the empty haze to his right, clear of his shoulder (before, it formed directly behind his shoulder and arm). Screen direction and eye line unchanged; nobody was moved to satisfy a score. CAM-focus and PRES-02 stay with a person, as before.
+- N: the hero had 0.15 s to drag a foot 0.79 m under him (knee closing at 1222 degrees a second). He now takes 0.4 s per foot; fastest knee 779 degrees a second, fastest foot 4.8 m/s. The MOV-11 item is gone. The kneelers' feet: three do not move at all; one draws both feet up 0.16 m as he pushes onto his knees (his body is on the ground, this is the pose, not a slide); one creeps 3.7 cm over 0.6 s as he props himself up. Left as they are for Dot to judge at speed.
+- Sample: no gate fails, 21 items for a person (was 22), release BLOCKED. m2 48 of 48, m1 102 of 102, m0 97 public and 5 private, regression library 9 caught on the working machine.
+
 ### 2026-12-26 06:40 ET — M2: a limb the checker cannot measure is no longer a silent pass (MOV-13, mov-8)
 - Dot found it at bd19eaa: `_limb()` returned nothing for a missing joint, a bone with no length or a body with no usable frame, the limb was then skipped, and MOV-10 and MOV-11 passed on comparisons that were never made.
 - Now: missing joint, no length or not-a-number is a MOV-13 FAIL; no usable body frame, or a bent limb whose turn cannot be worked out, is NEEDS REVIEW; a limb that points the opposite way in the next frame is a MOV-10 FAIL (it used to be skipped); a run with no limb compared at all is NEEDS REVIEW. The only exception is a limb bent under 15 degrees. A pass now states how many limb comparisons it rests on (the sample: 19360 over 708 frames, none skipped).
