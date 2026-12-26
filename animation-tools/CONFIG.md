@@ -211,7 +211,7 @@ Engine changes that go with it:
 (`gain={'vortex pull': 2.2, 'blast': 1.8, 'night breeze': .7}`; the gains are our own choice, not source fact). Measured fault before: hair wind
 and world field 179.1 degrees apart at film frame 619. Now they are 0.0 degrees apart. Between the two, no body joint and no stone changes
 on any frame (test AIR-R2), and hair guides move (shot W: up to 55 px), so every drawing that shows hair made over the earlier movement
-is stale and the assembler refuses it (ASM-08).
+is sent to a person by the assembler with the distance the hair guide moved (ASM-08, NEEDS REVIEW); a drawing whose body or camera guide changed is refused.
 
 What this is not: a fluid solver. Air does not flow round things, shelter is a shadow behind a solid, and grains do not collide.
 Cloth here is a strand, not a surface. Nothing draws from these tracks yet.
