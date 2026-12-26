@@ -13,6 +13,16 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 02:02 ET — M0 corrected after owner and Dot review (mechanism tested; sample stays blocked)
+- Owner: proceed with Dot's M0 corrections and regression tests before closing M0; keep the sample blocked.
+- Approval record rebuilt (studio/manifest.py, schema 2): approvals bound to version number, fingerprint (kind, bytes, input fingerprints, shot, frames, draft) and rule version; per-finding decisions replace gate-wide waivers; unknown kinds and empty gate lists fail closed; kind changes, hand edits, input loops and evidence-free passes are refused or blocked.
+- Release policy (studio/check.py POLICY): film needs timeline, movement review, shot review, owner playback; plates and sound need checks that do not exist yet. Unwired gates block on purpose.
+- Physics (gates/blocking.py blk-2): the one-word force note exempts nothing. Forces, skids and hover are authored in the plan and the movement must agree. Continuity (cut-2): entrances and exits in view need an authored visible cause; releases must be seen.
+- Coverage (cov-2): staged, carried or excluded. Chapter 34 plan: one shot added (1Jb), ten panels carried, nine excluded; five shots flagged too short for their words. Timing (tl-2): whole frames by cumulative rounding, 97 shots, 3,862 frames.
+- Verified by running: regress/m0.py 81 of 81 public, 5 of 5 private on the working machine; regress/run.py all nine caught as new failures (exits 1 because shot V itself now fails). The suite caught one real bug of mine (chapter.py missing import), fixed.
+- Sample: RELEASE BLOCKED. 28 failed movement findings in D, L, M, U, V; old sheets and film registered as DRAFT; no release permission. Nothing resolved or waived. Repairs belong to M2.
+- Not done: movement and camera checks still read the scene; manifest not wired into drawing, guides, plates, sound; no orchestrator; no proof of who records a decision.
+
 ### 2026-12-26 01:32 ET — M0 built: gates now block (not closed: two decision lists open)
 - Owner and Dot approved M0 first, with three changes: gates must really block; minimum design specs before detailed animation; a second story must run with no hand-coded shots. No full renders until the foundation works.
 - Built: studio/manifest.py (versions, hashes, inputs, verdicts, waivers, release and draft, source permission), release guard wired into film/comp.py and film/chapter.py, studio/check.py, gates/timeline.py, gates/continuity.py, plan/coverage.py, regress/m0.py. Evidence: animation-tools/audit/M0/M0-EVIDENCE.md.

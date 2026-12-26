@@ -13,6 +13,7 @@ ROWS='''
 1H|002_008|2.2|The red figure rises from the steaming pool, eyes glowing|straightens to full height, steam rolls off
 1I|002_009|1.8|Jin Clan cultivators recoil|step back, sleeves come up
 1J|003_001|1.8|The senior disciples stand frozen; one starts to shout|mouth opens, the others stare
+1Jb|004_001|1.5|The hero lunges forward, one hand thrown out: "Everyone, fall back!"|he drives off the back foot, arm snaps out, the others start to turn
 1K|004_002|1.8|A whirl of crimson energy erupts and swallows the imperial party|spiral opens, small figures are pulled in
 1L|004_003|1.8|The emperor reaches out of the red: "A-ancestor! N-no! Save me!"|arm reaches, fingers claw, he is dragged back
 1M|004_004|1.6|The torrent sweeps the retainers off their feet (shown as shapes in the red, not close up)|bodies lift and are carried round
@@ -91,17 +92,34 @@ EXCLUDED={
  '021_004':'blank 55x36 scrap of the end page, nothing in it',
  '021_005':'scanlation group promotional graphic, no story content',
 }
+# Panels no shot is staged from, whose line or action a shot carries instead. Each says which shot, as what, the words or action, and why.
+# These are proposals for the owner: the chapter plan is not approved, and plan/coverage.py still flags any shot too short for its words.
+CARRIED={
+ '004_005':dict(shot='1M',as_='action',line='bodies are thrown inside the red, seen only as dark shapes',why='the same moment as 004_004; the violence is kept to silhouette and aftermath, no close view of injury'),
+ '004_006':dict(shot='1M',as_='sound',line="a guard's scream, cut short, over the shapes in the red",why='the panel is a close view of a man being torn apart; its story content is that the guards die, which the scream and the shapes carry'),
+ '006_008':dict(shot='2S',as_='dialogue',line="So how is he... did he come back to life by absorbing the emperor's body?!",why='the balloon continues the line he starts in 006_007, the panel 2S is staged from'),
+ '008_002':dict(shot='2W',as_='thought',line='Dammit, even his internal organs are injured!',why="the hero's thought as he takes the weight; it follows his spoken line in 008_001, the panel 2W is staged from"),
+ '008_003':dict(shot='3A',as_='sound',line='a low "Hmm..." and a rumble from inside the red, off screen',why='the hum is what makes the hero look round in 3A; the looming figure the panel shows is paid off in 3B and 3D'),
+ '008_008':dict(shot='3F',as_='thought',line='Normally I could dash in and take his head in one go, but...',why="the hero's thought as he looks back in 008_007, the panel 3F is staged from"),
+ '012_003':dict(shot='3Q',as_='thought',line='The reason is obvious.',why="it finishes the thought on the hero's face in 012_002, the panel 3Q is staged from"),
+ '012_006':dict(shot='4B',as_='caption',line='Neither the Jin Clan nor the Makli Clan is truly serious about this war.',why='the caption explains why so few stand and fight; it sits over the wide view of fighters thrown back'),
+ '012_008':dict(shot='4D',as_='dialogue',line='Everyone, we must attack together!',why="it opens the hero's shout that 013_001 continues, the panel 4D is staged from"),
+ '019_003':dict(shot='6B',as_='dialogue',line='Ah, and also...',why='the ancestor says it as he raises his palm in 019_004, the panel 6B is staged from'),
+}
 def rows():
-    import sys,os; sys.path.insert(0,os.path.join(os.path.dirname(__file__),'..','grey3d')); from shots34 import SHOTS
+    import sys,os; sys.path[:0]=[os.path.join(os.path.dirname(__file__),'..','grey3d'),os.path.join(os.path.dirname(__file__),'..','gates')]; from shots34 import SHOTS; from timeline import ranges,allocate
     R=[dict(zip(('id','panel','sec','what','moves'),l.split('|')),seq=l[0],state='to plan in grey') for l in ROWS.strip().split('\n')]
     for r in R: r['sec']=float(r['sec'])
     import json
     def st(i):
         try: return 'review cut 2, movement check: '+json.load(open(os.path.join(os.path.dirname(__file__),'..','film','gate','seq',i+'.json')))['verdict']
         except Exception: return 'review cut 2'
-    S=[dict(id='2'+q['id'],panel=q.get('panel','NEW') or 'NEW',sec=round(q['t'][1]-q['t'][0],2),what=q.get('beat',''),moves='',seq='2',state=st(q['id'])) for q in SHOTS]
+    # WHOLE FRAMES. The sample's shots keep the frame counts of its own movement data; every other length is put on frames by cumulative rounding.
+    G=ranges(SHOTS)
+    for r,n in zip(R,allocate([r['sec'] for r in R])): r['sec_authored']=r['sec']; r['n']=n; r['sec']=n/24
+    S=[dict(id='2'+q['id'],panel=q.get('panel','NEW') or 'NEW',n=G[q['id']][1]-G[q['id']][0],sec=(G[q['id']][1]-G[q['id']][0])/24,sec_authored=round(q['t'][1]-q['t'][0],2),what=q.get('beat',''),moves='',seq='2',state=st(q['id'])) for q in SHOTS]
     R=[r for r in R if r['seq']=='1']+S+[r for r in R if r['seq']>'2']; t=0
-    for r in R: r['t0']=round(t,2); t+=r['sec']
+    for r in R: r['f0']=t; r['t0']=round(t/24,3); t+=r['n']
     return R
 if __name__=='__main__':
     R=rows(); print(len(R),'shots',round(sum(r['sec'] for r in R),1),'s; new',sum(r['panel'].strip().upper().startswith('NEW') or r['panel']=='new' for r in R))

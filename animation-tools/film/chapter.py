@@ -205,8 +205,8 @@ def frames(i):
 def comp(dst,mode=None):
     import subprocess
     # RELEASE GUARD (studio/manifest.py): release needs every sheet registered, unchanged and passed, and a plan in whole frames. Draft marks every frame.
-    sys.path[:0]=[str(O.parent/'studio'),str(O.parent/'gates')]; from manifest import Manifest,guard,Blocked; import timeline
-    M=Manifest(C/'manifest.json',project='chapter 34, whole chapter'); ids=[f"sheet:{i}_{k}" for i,s in SH.items() for k in range(1,s['n']+1)]; P=guard(M,ids,{'sheet':['sheet']},mode)
+    sys.path[:0]=[str(O.parent/'studio'),str(O.parent/'gates')]; from manifest import Manifest,guard,Blocked; import timeline, check as CK
+    M=Manifest(C/'manifest.json',project='chapter 34, whole chapter'); ids=[f"sheet:{i}_{k}" for i,s in SH.items() for k in range(1,s['n']+1)]; P=guard(M,ids,CK.POLICY,mode)
     tl=[r for r in timeline.check_rows([r for r in PL.rows() if r['seq']!='2']) if r['verdict']=='FAIL']
     if mode=='release' and tl: raise Blocked([dict(code='FAIL',artifact='plan',gate='timeline',detail=tl[0]['observed'])])
     if mode=='draft' and 'draft' not in Path(dst).name.lower(): raise SystemExit('a draft file must have "draft" in its name')

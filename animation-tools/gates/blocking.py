@@ -2,28 +2,95 @@
 One world state per timestamp, shown from five views at once (top, side, front, three-quarter, the shot's camera) with ground grid, paths, facing arrows,
 contact markers and a speed graph. Checks (records {rule,verdict,shot,frames,expected,observed}):
 BLK-01 braking distance against d=v^2/(2a)   BLK-02 no instant stop or start   BLK-03 no body passes through another
-BLK-04 no position jump   BLK-05 planted feet do not slide   BLK-06 balance: hips stay over the support unless moving, falling or held"""
+BLK-04 no position jump   BLK-05 planted feet do not slide   BLK-06 balance: hips stay over the support unless moving, falling or held
+FRC-04 a body off the ground falls like one. Outside forces and skids must be authored in the plan (see check): a word exempts nothing."""
 import sys,json,math,subprocess,cv2,numpy as np; from pathlib import Path
 HERE=Path(__file__).parent; sys.path.insert(0,str(HERE)); sys.path.insert(0,str(HERE.parent/'grey3d')); from interaction_check import rec,V,events
 BONES=[('hip','neck'),('neck','head'),('Lsh','Rsh'),('Lhip','Rhip')]+[(s+a,s+b) for s in'LR' for a,b in(('sh','elbow'),('elbow','hand'),('hip','knee'),('knee','ankle'))]
 AMAX=7.0   # m/s^2: about the most a shoe on stone can brake a runner (friction about 0.7)
 def segd(a,b,c,d,n=9): return min(float(np.linalg.norm((a+(b-a)*u)-(c+(d-c)*v))) for u in np.linspace(0,1,n) for v in np.linspace(0,1,n))
+RULES='blk-2'
+def _hz(v): return np.array([v[0],v[-1]],float)
+def _ang(a,b):
+    na,nb=np.linalg.norm(a),np.linalg.norm(b)
+    return 0.0 if na<1e-6 or nb<1e-6 else float(np.degrees(np.arccos(np.clip(a@b/(na*nb),-1,1))))
+def _runs(ix):
+    R=[]
+    for i in ix:
+        if R and i-R[-1][-1]<=2: R[-1].append(i)
+        else: R.append([i])
+    return R
 def check(frames,shot,fps=24,held=()):
+    """The plan authors every outside force and every allowed skid; a word in the plan exempts nothing.
+    forces=[dict(name, on=[who], t=(t0,t1), dir=(x,y,z), accel=m/s^2)]     a steady push or pull
+    forces=[dict(name, on=[who], t=(t0,t1), dir=(x,y,z), impulse=m/s)]     a blow: total speed change inside the window
+    slip=[dict(who, foot='L'|'R'|'both', t=(t0,t1), max=metres, reason)]   a planted foot that is meant to skid
+    carried=[who]                                                          already moving fast from a force in the shot before
+    Over-limit motion with no authored event is a FAIL. With an event it must point the way the force points and stay inside its size;
+    then it is NEEDS REVIEW, one finding per body, to be looked at in grey at speed. Against the force, or bigger than it, is a FAIL."""
     ns=[n for n,F in enumerate(frames) if shot['t'][0]<=F['t']<shot['t'][1]]; i=shot['id']; R=[]; who=[w for w in frames[ns[0]]['J'] if all(w in frames[n]['J'] for n in ns)]; SP={}
+    T=[frames[n]['t'] for n in ns]; DV=AMAX/fps*4; FE=shot.get('forces',[]); SL=shot.get('slip',[])
+    ev=lambda w,t:[e for e in FE if w in e['on'] and e['t'][0]-.5/fps<=t<=e['t'][1]+.5/fps]
     for w in who:
-        P=[V(frames[n],w,'hip') for n in ns]; sp=[float(np.linalg.norm((b-a)[[0,2]])*fps) for a,b in zip(P,P[1:])]; SP[w]=sp
+        P=[V(frames[n],w,'hip') for n in ns]; vel=[_hz(b-a)*fps for a,b in zip(P,P[1:])]; sp=[float(np.linalg.norm(v)) for v in vel]; SP[w]=sp
         if not sp: continue
+        mine=[e for e in FE if w in e['on']]; pushed=bool(mine) or w in shot.get('carried',[])
+        # BLK-01 braking distance
         pk=int(np.argmax(sp)); v=sp[pk]; end=next((k for k in range(pk,len(sp)) if sp[k]<.35),None)
         if v>1.5 and end is not None:
-            d=sum(sp[pk:end])/fps; need=v*v/(2*AMAX); R.append(rec('BLK-01',d>=need,i,[ns[pk],ns[end]],f'stopping from {v:.1f} m/s needs {need:.2f} m or more (d=v^2/2a, a={AMAX})',f'{w} stops in {d:.2f} m over {end-pk} frames, {sum(1 for k in range(pk,end) if min(V(frames[ns[k]],w,"Lankle")[1],V(frames[ns[k]],w,"Rankle")[1])<.12)} of them with a foot down'))
-        dv=[abs(b-a) for a,b in zip(sp,sp[1:])]; k=int(np.argmax(dv)) if dv else 0
-        if dv: R.append(rec('BLK-02',dv[k]<=AMAX/fps*4,i,[ns[k],ns[k+1]],f'speed changes by at most {AMAX/fps*4:.1f} m/s per frame','%s: largest change %.1f m/s in one frame'%(w,dv[k]),review=dv[k]<=AMAX/fps*7))
-        jm=max(float(np.linalg.norm(b-a)) for a,b in zip(P,P[1:])); R.append(rec('BLK-04',jm<.3,i,[ns[0],ns[-1]],'nobody moves more than 0.30 m in one frame',f'{w}: {jm:.2f} m'))
-        sl=0
+            d=sum(sp[pk:end])/fps; need=v*v/(2*AMAX); obs=f'{w} stops in {d:.2f} m over {end-pk} frames, {sum(1 for k in range(pk,end) if min(V(frames[ns[k]],w,"Lankle")[1],V(frames[ns[k]],w,"Rankle")[1])<.12)} of them with a foot down'
+            opp=[e for k in range(pk,end) for e in ev(w,T[k]) if _hz(e['dir'])@vel[pk]<0]
+            if d>=need or not opp: R.append(rec('BLK-01',d>=need,i,[ns[pk],ns[end]],f'stopping from {v:.1f} m/s needs {need:.2f} m or more (d=v^2/2a, a={AMAX})',obs))
+            else:
+                e=opp[0]; need2=(max(0,v-e['impulse'])**2/(2*AMAX)) if 'impulse' in e else v*v/(2*(AMAX+e['accel']))
+                R.append(rec('BLK-01',d>=need2,i,[ns[pk],ns[end]],f"stopping from {v:.1f} m/s against '{e['name']}' needs {need2:.2f} m or more",obs+f"; authored force '{e['name']}' opposes the motion",review=d>=need2) if d<need2 else dict(rule='BLK-01',verdict='NEEDS REVIEW',shot=i,frames=[ns[pk],ns[end]],expected=f"stopping from {v:.1f} m/s against '{e['name']}' needs {need2:.2f} m or more (unaided: {need:.2f} m)",observed=obs+f"; shorter than an unaided stop, inside the authored force '{e['name']}'"))
+        # BLK-02 speed change per frame
+        dv=[abs(b-a) for a,b in zip(sp,sp[1:])]; over=[k for k,x in enumerate(dv) if x>DV]; bad=[]; used={}
+        for k in over:
+            E=ev(w,T[k+1]); dvec=vel[k+1]-vel[k]
+            if not E: bad.append(f'frame {ns[k+1]}: {dv[k]:.1f} m/s in one frame with no authored force on {w}'); continue
+            e=E[0]; ang=_ang(dvec,_hz(e['dir'])); used.setdefault(e['name'],[0.0,e])[0]+=float(np.linalg.norm(dvec))
+            if ang>60: bad.append(f"frame {ns[k+1]}: the change points {ang:.0f} degrees away from '{e['name']}'")
+            elif 'accel' in e and np.linalg.norm(dvec)>DV+e['accel']/fps: bad.append(f"frame {ns[k+1]}: {np.linalg.norm(dvec):.1f} m/s in one frame, more than '{e['name']}' ({e['accel']} m/s^2) can give")
+        for nme,(tot,e) in used.items():
+            if 'impulse' in e and tot>e['impulse']*1.2+DV: bad.append(f"'{nme}' is authored as {e['impulse']} m/s but the body gains {tot:.1f} m/s")
+        k=int(np.argmax(dv)) if dv else 0
+        if dv: R.append(dict(rule='BLK-02',verdict='PASS' if not over else 'FAIL' if bad else 'NEEDS REVIEW',shot=i,frames=[ns[over[0]],ns[over[-1]+1]] if over else [ns[k],ns[k+1]],expected=f'speed changes by at most {DV:.1f} m/s per frame unless an authored force acts on the body, in its direction and within its size',
+            observed=f'{w}: largest change {dv[k]:.1f} m/s in one frame'+('' if not over else '; '+'; '.join(bad[:3]) if bad else f"; {len(over)} frame(s) over the limit, all inside and along {', '.join(repr(x) for x in used)} (total {sum(t for t,_ in used.values()):.1f} m/s)")))
+        # BLK-04 position jump
+        st=[float(np.linalg.norm(b-a)) for a,b in zip(P,P[1:])]; jm=max(st); fast=[k for k,x in enumerate(st) if x>=.3]
+        if not fast: R.append(rec('BLK-04',True,i,[ns[0],ns[-1]],'nobody moves more than 0.30 m in one frame',f'{w}: {jm:.2f} m'))
+        else:
+            gap=[k for k in fast if k>0 and abs(st[k]-st[k-1])>(DV+max([e.get('accel',0)/fps if 'accel' in e else e.get('impulse',0) for e in ev(w,T[k])]+[0]))/fps+.02]
+            ok=pushed and not gap
+            R.append(dict(rule='BLK-04',verdict='NEEDS REVIEW' if ok else 'FAIL',shot=i,frames=[ns[fast[0]],ns[fast[-1]+1]],expected='nobody moves more than 0.30 m in one frame unless an authored force has thrown them, and then the speed builds without a jump',
+                observed=f'{w}: {jm:.2f} m in one frame ({jm*fps:.1f} m/s)'+(f", {len(fast)} fast frame(s), speed continuous, under {', '.join(repr(e['name']) for e in mine) or 'a force carried from the shot before'}" if ok else '; no authored force on this body' if not pushed else f'; the speed itself jumps at frame {ns[gap[0]+1]}')))
+        # BLK-05 planted feet
+        worst=0; badf=[]; okf=[]; fr=[]
         for s in'LR':
-            A=[V(frames[n],w,s+'ankle') for n in ns]; sl=max([sl]+[float(np.linalg.norm((b-a)[[0,2]])) for a,b in zip(A,A[1:]) if a[1]<.075 and b[1]<.075 and abs(b[1]-a[1])<.004]) if False else sl
-            sl=max([sl]+[float(np.linalg.norm((A[q+1]-A[q])[[0,2]])) for q in range(1,len(A)-2) if all(A[z][1]<.075 for z in(q-1,q,q+1,q+2)) and V(frames[ns[q]],w,'hip')[1]>.6])
-        R.append(rec('BLK-05',sl<.03,i,[ns[0],ns[-1]],'a planted foot moves less than 0.03 m per frame',f'{w}: {sl:.3f} m'+(' (this body is falling or held: feet may drag)' if w in held else ''),review=sl<.06 or w in held))
+            A=[V(frames[n],w,s+'ankle') for n in ns]; tot={}
+            for q in range(1,len(A)-2):
+                if not (all(A[z][1]<.075 for z in(q-1,q,q+1,q+2)) and V(frames[ns[q]],w,'hip')[1]>.6): continue
+                dvec=_hz(A[q+1]-A[q]); x=float(np.linalg.norm(dvec)); worst=max(worst,x)
+                if x<.03: continue
+                fr.append(ns[q]); D=[e for e in SL if e['who']==w and e.get('foot','both') in(s,'both') and e['t'][0]-.5/fps<=T[q]<=e['t'][1]+.5/fps]
+                if not D: badf.append(f'{s} foot slides {x:.3f} m at frame {ns[q]} with no authored skid'); continue
+                e=D[0]; ref=vel[q] if sp[q]>.3 else next((_hz(f['dir']) for f in ev(w,T[q])),None); key=(s,e['t'][0]); tot[key]=tot.get(key,0)+x
+                if ref is None: badf.append(f'{s} foot slides at frame {ns[q]} while the body is not moving and no force acts')
+                elif _ang(dvec,ref)>60: badf.append(f'{s} foot slides {_ang(dvec,ref):.0f} degrees away from the way the body is going at frame {ns[q]}')
+                elif x>sp[q]/fps*1.25+.01 and not ev(w,T[q]): badf.append(f'{s} foot slides {x:.3f} m at frame {ns[q]}, faster than the body moves ({sp[q]/fps:.3f} m)')
+                elif tot[key]>e.get('max',.5): badf.append(f"{s} foot skids {tot[key]:.2f} m, more than the {e.get('max',.5)} m authored")
+                else: okf.append(f"{s} foot {x:.3f} m at frame {ns[q]} ({e.get('reason','')})")
+        R.append(dict(rule='BLK-05',verdict='FAIL' if badf else 'NEEDS REVIEW' if okf else 'PASS',shot=i,frames=[min(fr),max(fr)+1] if fr else [ns[0],ns[-1]],expected='a planted foot moves less than 0.03 m per frame unless the plan authors a skid for that foot, and then it slides the way the body is going, no faster, no further than authored',
+            observed=f'{w}: {worst:.3f} m'+('; '+'; '.join(badf[:3])+(f' (+{len(badf)-3} more)' if len(badf)>3 else '') if badf else f'; authored skid, {len(okf)} frame(s): '+'; '.join(okf[:2]) if okf else '')))
+        # FRC-04 off the ground means falling
+        hov=shot.get('hover',{}).get(w)
+        if w not in held:
+            air=[k for k,n in enumerate(ns) if min(V(frames[n],w,'Lankle')[1],V(frames[n],w,'Rankle')[1])>.15 and min(V(frames[n],w,x)[1] for x in('Lhand','Rhand','hip'))>.15]
+            for run in [r for r in _runs(air) if len(r)>=6]:
+                y=[P[k][1] for k in run]; acc=float(np.mean(np.diff(y,2)))*fps*fps
+                import re; cited=bool(hov and re.search(r'\d{3}_\d{3}',hov))
+                R.append(rec('FRC-04',acc<=-5.0 or cited,i,[ns[run[0]],ns[run[-1]]],'a body with nothing touching the ground falls at about 9.8 m/s^2 (accepted: 5 or more), unless the source shows it hanging in the air and the plan cites the panel',f'{w}: off the ground for {len(run)} frames, vertical acceleration {acc:+.1f} m/s^2'+(f'; authored as hovering: {hov}' if cited else '; hover is claimed with no source panel' if hov else '')))
         off=[(n,float(np.linalg.norm((V(frames[n],w,'hip')-(V(frames[n],w,'Lankle')+V(frames[n],w,'Rankle'))/2)[[0,2]]))) for k,n in enumerate(ns[:-1]) if sp[k]<.5]; bad=[n for n,o in off if o>.42 and w not in held and V(frames[n],w,'hip')[1]>.6]
         R.append(rec('BLK-06',not bad,i,[bad[0],bad[-1]] if bad else [ns[0],ns[-1]],'standing still, the hips are within 0.42 m of the feet unless the body is held or falling','%s: %s'%(w,'off balance in %d frames'%len(bad) if bad else 'supported'),review=True))
     for x in range(len(who)):
@@ -31,9 +98,6 @@ def check(frames,shot,fps=24,held=()):
             a,b=who[x],who[y]; d=[(segd(V(frames[n],a,'hip'),V(frames[n],a,'neck'),V(frames[n],b,'hip'),V(frames[n],b,'neck')),n) for n in ns]; m,n=min(d)
             pair={a,b} in [{p,q} for (p,_),(q,_) in zip(shot.get('meet',[])[::2],shot.get('meet',[])[1::2])]; lim=.16 if pair else .2
             R.append(rec('BLK-03',m>=lim,i,[n,n],f'torsos stay {lim:.2f} m or more apart (two bodies cannot share space; a planned hold may press them together to 0.16)',f'{a} and {b}: {m:.2f} m apart at closest'))
-    if shot.get('force'):
-        for r in R:
-            if r['verdict']=='FAIL' and r['rule'] in('BLK-01','BLK-02','BLK-04','BLK-05'): r['verdict']='NEEDS REVIEW'; r['observed']+=' (outside force in this shot: '+shot['force']+')'
     return R,SP,ns,who
 COL={0:(60,60,60),1:(40,90,200),2:(200,120,40),3:(60,150,60),4:(150,60,150)}
 def views(frames,shot,SP,ns,who,out):

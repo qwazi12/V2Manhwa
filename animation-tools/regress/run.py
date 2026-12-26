@@ -1,5 +1,6 @@
 """REGRESSION LIBRARY. Every mistake we have already made, kept as a test: the checker named must still catch it.
 python3 regress/run.py [bake.json]   -> exit 1 if any known mistake is no longer caught, or if the current scene repeats one.
+A case is CAUGHT only when breaking the scene adds a failure of the rule it is meant to trip; failures the unbroken scene already has are subtracted first.
 Cases are made by breaking a copy of the current movement plan in exactly the way we once got it wrong, plus the saved old plans."""
 import sys,json,copy,subprocess; from pathlib import Path; import numpy as np
 R=Path(__file__).parent.parent; sys.path.insert(0,str(R/'gates')); sys.path.insert(0,str(R/'grey3d'))
@@ -34,15 +35,17 @@ def floating(f):                    # 24 Dec: a body with nothing under it
 CASES=[('REG-01 runs past the person he is helping',run_past,{'INT-05','INT-01','INT-02','BLK-03'}),('REG-02 touch with no weight transfer',no_give,{'INT-03'}),('REG-03 hand not on what it holds',let_go,{'INT-02'}),
  ('REG-04 figure changes place in one frame',teleport,{'BLK-04','INT-05'}),('REG-05 runner stops dead',instant_stop,{'BLK-01','BLK-02'}),('REG-06 two bodies in the same space',through,{'BLK-03'}),('REG-07 body with no support',floating,{'INT-04'})]
 bad=0
-def rules(f,i=SHOT): return {r['rule'] for r in check(f,S[i],held=[H])[0]+events(f,[S[i]]) if r['verdict']=='FAIL'}
-now=rules(B)
-print('current scene, shot '+SHOT+':', 'clean' if not now else 'FAILS '+' '.join(sorted(now))); bad+=bool(now)
+def rules(f,i=SHOT): return {(r['rule'],r['observed'].replace("'",' ').replace(':',' ').split()[0]) for r in check(f,S[i],held=[H])[0]+events(f,[S[i]]) if r['verdict']=='FAIL'}
+now=rules(B); show=lambda x:' '.join(sorted(f'{r}({w})' for r,w in x))
+# A case counts only if breaking the scene produces a NEW failure of the rule it is meant to trip. A failure the unbroken scene already has proves nothing.
+print('current scene, shot '+SHOT+':', 'clean' if not now else 'ALREADY FAILS '+show(now)+'  (the scene itself must be repaired; cases below count new failures only)'); bad+=bool(now)
 for name,fn,want in CASES:
     f=copy.deepcopy(B)
-    try: fn(f); got=rules(f)
+    try: fn(f); got=rules(f)-now
     except Exception as x: got=set(); print('   could not build case:',x)
-    ok=bool(got&want); bad+=not ok; print(('CAUGHT ' if ok else 'MISSED ')+name,'|',' '.join(sorted(got)) or 'nothing failed')
+    ok=any(r in want for r,_ in got); bad+=not ok; print(('CAUGHT ' if ok else 'MISSED ')+name,'| new failures:',show(got) or 'none')
 for name,p,tool,want in [('REG-08 knees folded through the body sitting up (saved plan)','grey3d/bake-before-joint.json','grey3d/joint_check.py','FAIL'),('REG-09 elbow bent backwards while holding (saved plan)','grey3d/bake-before-joint.json','grey3d/joint_check.py','elbow')]:
     if (R/p).exists():
         o=subprocess.run([sys.executable,str(R/tool),str(R/p)],capture_output=True,text=True).stdout; ok=want in o and 'CHECK: FAIL' in o; bad+=not ok; print(('CAUGHT ' if ok else 'MISSED ')+name)
+    else: print('SKIP   '+name+' | the saved old movement file is not in this checkout (not run, not a pass)')
 sys.exit(1 if bad else 0)

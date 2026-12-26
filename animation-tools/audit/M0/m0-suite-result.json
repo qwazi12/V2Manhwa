@@ -1,236 +1,615 @@
-[
- {
-  "id": "REG-10",
-  "name": "ten frames missing from the movement data",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: [('TL-01', 'N'), ('TL-01', 'O'), ('TL-01', 'P'), ('TL-01', 'Q'), ('TL-01', 'R'), ('TL-01', 'S'), ('TL-01', 'T'), ('TL-01', 'U'), ('TL-01', 'V'), ('TL-01', 'W'), ('TL-01', 'all'), ('TL-02', 'all')]; wanted TL-01"
+{
+ "public": {
+  "total": 81,
+  "passed": 81
  },
- {
-  "id": "REG-10b",
-  "name": "one frame repeated in the movement data",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: [('TL-01', 'K'), ('TL-01', 'L'), ('TL-01', 'M'), ('TL-01', 'N'), ('TL-01', 'O'), ('TL-01', 'P'), ('TL-01', 'Q'), ('TL-01', 'R'), ('TL-01', 'S'), ('TL-01', 'T'), ('TL-01', 'U'), ('TL-01', 'V'), ('TL-01', 'W'), ('TL-01', 'all'), ('TL-02', 'all')]; wanted TL-02"
+ "private": {
+  "total": 5,
+  "passed": 5,
+  "skipped": 0
  },
- {
-  "id": "REG-11",
-  "name": "a person is 2 m somewhere else after a cut",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: [('CON-01', 'W'), ('CUT-01', 'W'), ('CUT-03', 'W')]; wanted CUT-01"
- },
- {
-  "id": "REG-12",
-  "name": "the hand that caught him is off him in the next shot",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: [('CUT-03', 'W')]; wanted CUT-03"
- },
- {
-  "id": "REG-12b",
-  "name": "a hold lets go in the middle of a shot with no release in the plan",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: [('CON-01', 'F')]; wanted CON-01"
- },
- {
-  "id": "REG-13",
-  "name": "a person the shot names is missing from the movement data",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: [('CUT-02', 'U'), ('CUT-02', 'V'), ('PRES-01', 'U')]; wanted PRES-01"
- },
- {
-  "id": "REG-13b",
-  "name": "a background person blinks out and back inside a shot",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: [('PRES-01', 'S')]; wanted PRES-01"
- },
- {
-  "id": "REG-13c",
-  "name": "someone is gone after a cut with no exit in the plan",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: [('CUT-02', 'T'), ('CUT-02', 'U')]; wanted CUT-02"
- },
- {
-  "id": "REG-10c",
-  "name": "the plan leaves a gap between two shots",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: [('TL-01', 'F'), ('TL-03', 'F')]; wanted TL-03"
- },
- {
-  "id": "POS-01",
-  "name": "a held pose: everyone frozen for twelve frames, then the shot ends on that hold",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: none; wanted none"
- },
- {
-  "id": "POS-02",
-  "name": "a cut to another place or time, declared in the plan",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: none; wanted none"
- },
- {
-  "id": "POS-03",
-  "name": "a hold let go on the cut, declared in the plan",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: none; wanted none"
- },
- {
-  "id": "POS-04",
-  "name": "everyone out of the camera's view for a whole shot (hidden is not missing)",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: none; wanted none"
- },
- {
-  "id": "POS-05",
-  "name": "someone leaves on a cut, declared in the plan",
-  "passed": true,
-  "detail": "baseline clean: True; new failures: none; wanted none"
- },
- {
-  "id": "REG-10d",
-  "name": "delivered file one frame short of the plan",
-  "passed": true,
-  "detail": "12 frames against a plan of 12: pass; against a plan of 13: [('TL-04', 'all')]"
- },
- {
-  "id": "REG-10e",
-  "name": "a file that cannot be read is a FAIL, not a pass",
-  "passed": true,
-  "detail": "missing file checked"
- },
- {
-  "id": "REG-10f",
-  "name": "a shot length that is not a whole number of frames",
-  "passed": true,
-  "detail": "1.5 s and 2.0 s: pass; 1.3 s: [('TL-05', 'all')]"
- },
- {
-  "id": "REG-17",
-  "name": "three narration panels dropped from the plan",
-  "passed": true,
-  "detail": "complete plan: pass; three panels dropped: [('COV-01', 'all')]"
- },
- {
-  "id": "REG-17b",
-  "name": "a panel left out with no real reason given",
-  "passed": true,
-  "detail": "[('COV-01', 'all'), ('COV-03', '004_001'), ('COV-03', '004_005')]"
- },
- {
-  "id": "REG-17c",
-  "name": "a shot staged from a panel that does not exist",
-  "passed": true,
-  "detail": "[('COV-04', '099_001')]"
- },
- {
-  "id": "POS-06",
-  "name": "everything registered, unchanged and passed: release allowed",
-  "passed": true,
-  "detail": "release blocked by: nothing; wanted nothing"
- },
- {
-  "id": "POS-06b",
-  "name": "a clean film is copied into the release folder and logged",
-  "passed": true,
-  "detail": "1 release recorded"
- },
- {
-  "id": "REG-14",
-  "name": "a failed drawing sheet under the film",
-  "passed": true,
-  "detail": "release blocked by: [('FAIL', 's2')]; wanted [('FAIL', 's2')]"
- },
- {
-  "id": "REG-15",
-  "name": "a drawing missing from disk",
-  "passed": true,
-  "detail": "release blocked by: [('MISSING FILE', 's2'), ('STALE INPUT', 'film')]; wanted [('MISSING FILE', 's2')]"
- },
- {
-  "id": "REG-18",
-  "name": "a drawing changed after it was approved",
-  "passed": true,
-  "detail": "release blocked by: [('CHANGED', 's2'), ('STALE INPUT', 'film')]; wanted [('CHANGED', 's2')]"
- },
- {
-  "id": "REG-19",
-  "name": "the movement was changed after the drawings and the film were made",
-  "passed": true,
-  "detail": "release blocked by: [('STALE INPUT', 'film'), ('STALE INPUT', 's1'), ('STALE INPUT', 's2')]; wanted [('STALE INPUT', 'film'), ('STALE INPUT', 's1'), ('STALE INPUT', 's2')]"
- },
- {
-  "id": "REG-20",
-  "name": "a redrawn sheet: its old approval and the film built on the old one no longer count",
-  "passed": true,
-  "detail": "release blocked by: [('STALE INPUT', 'film'), ('STALE VERDICT', 's2')]; wanted [('STALE INPUT', 'film'), ('STALE VERDICT', 's2')]"
- },
- {
-  "id": "POS-07",
-  "name": "repair: redrawn sheet re-checked, film rebuilt and re-checked: release allowed again",
-  "passed": true,
-  "detail": "after rebuild, before re-check: [('STALE VERDICT', 'film')]; after re-check: nothing"
- },
- {
-  "id": "REG-21",
-  "name": "a required check was never run",
-  "passed": true,
-  "detail": "release blocked by: [('NO VERDICT', 'film')]; wanted [('NO VERDICT', 'film')]"
- },
- {
-  "id": "REG-22",
-  "name": "unclear evidence blocks until a person resolves it, and only for that exact version",
-  "passed": true,
-  "detail": "open: [('NEEDS REVIEW', 'film')]; resolved: nothing; after the file changed: [('STALE VERDICT', 'film')]"
- },
- {
-  "id": "REG-22b",
-  "name": "a FAIL cannot be waived",
-  "passed": true,
-  "detail": "waiver refused"
- },
- {
-  "id": "REG-22c",
-  "name": "a verdict that is not PASS, FAIL or NEEDS REVIEW is refused",
-  "passed": true,
-  "detail": "refused"
- },
- {
-  "id": "REG-23",
-  "name": "source material with no release permission on record",
-  "passed": true,
-  "detail": "release blocked by: [('NOT AUTHORISED', 'source')]; wanted [('NOT AUTHORISED', 'source')]"
- },
- {
-  "id": "REG-24",
-  "name": "a draft made from blocked inputs can never be released, whatever its own checks say",
-  "passed": true,
-  "detail": "draft allowed with 1 problem(s) listed; release of it blocked by: [('DRAFT', 'draft'), ('FAIL', 's2')]"
- },
- {
-  "id": "REG-24b",
-  "name": "assembly that does not say release or draft is refused",
-  "passed": true,
-  "detail": "refused"
- },
- {
-  "id": "REG-14r",
-  "name": "film/comp.py --release on the real sample (it has failed sheets)",
-  "passed": true,
-  "detail": "exit 1; BLOCKED; delivered film untouched: True"
- },
- {
-  "id": "REG-24r",
-  "name": "film/comp.py with neither --release nor --draft",
-  "passed": true,
-  "detail": "exit 1"
- },
- {
-  "id": "REG-15r",
-  "name": "film/chapter.py comp --release on last night's unregistered sheets",
-  "passed": true,
-  "detail": "exit 1; BLOCKED; nothing written: True"
- },
- {
-  "id": "REG-16",
-  "name": "a drawing request with the character reference missing",
-  "passed": true,
-  "detail": "BLOCKED: the reference picture of ancestor for shot 3D is mi"
- }
-]
+ "tests": [
+  {
+   "id": "REG-10",
+   "name": "ten frames missing from the movement data",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('TL-01', 'N'), ('TL-01', 'O'), ('TL-01', 'P'), ('TL-01', 'Q'), ('TL-01', 'R'), ('TL-01', 'S'), ('TL-01', 'T'), ('TL-01', 'U'), ('TL-01', 'V'), ('TL-01', 'W'), ('TL-01', 'all'), ('TL-02', 'all')]; wanted TL-01"
+  },
+  {
+   "id": "REG-10b",
+   "name": "one frame repeated in the movement data",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('TL-01', 'K'), ('TL-01', 'L'), ('TL-01', 'M'), ('TL-01', 'N'), ('TL-01', 'O'), ('TL-01', 'P'), ('TL-01', 'Q'), ('TL-01', 'R'), ('TL-01', 'S'), ('TL-01', 'T'), ('TL-01', 'U'), ('TL-01', 'V'), ('TL-01', 'W'), ('TL-01', 'all'), ('TL-02', 'all')]; wanted TL-02"
+  },
+  {
+   "id": "REG-10c",
+   "name": "the plan leaves a gap between two shots",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('TL-01', 'F'), ('TL-03', 'F')]; wanted TL-03"
+  },
+  {
+   "id": "REG-11",
+   "name": "a person is 2 m somewhere else after a cut",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('CON-01', 'W'), ('CUT-01', 'W'), ('CUT-03', 'W')]; wanted CUT-01"
+  },
+  {
+   "id": "REG-12",
+   "name": "the hand that caught him is off him in the next shot",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('CUT-03', 'W')]; wanted CUT-03"
+  },
+  {
+   "id": "REG-12b",
+   "name": "a hold lets go in the middle of a shot with no release in the plan",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('CON-01', 'F')]; wanted CON-01"
+  },
+  {
+   "id": "REG-13",
+   "name": "a person the shot names is missing from the movement data",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('CUT-02', 'U'), ('CUT-02', 'V'), ('PRES-01', 'U')]; wanted PRES-01"
+  },
+  {
+   "id": "REG-13b",
+   "name": "a background person blinks out and back inside a shot",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('PRES-01', 'S')]; wanted PRES-01"
+  },
+  {
+   "id": "REG-13c",
+   "name": "someone is gone after a cut with no exit in the plan",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('CUT-02', 'T'), ('CUT-02', 'U')]; wanted CUT-02"
+  },
+  {
+   "id": "REG-13d",
+   "name": "someone appears in the camera's view and the plan gives only a name, no visible cause",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('PRES-02', 'O')]; wanted PRES-02"
+  },
+  {
+   "id": "REG-13e",
+   "name": "an entrance in view with an authored cause is NEEDS REVIEW for a person, never an automatic pass",
+   "scope": "public",
+   "state": "ok",
+   "detail": "shot O: NEEDS REVIEW"
+  },
+  {
+   "id": "POS-09",
+   "name": "someone removed while outside the camera's view needs no cause",
+   "scope": "public",
+   "state": "ok",
+   "detail": "shot L, the storm's stand-in: PASS"
+  },
+  {
+   "id": "REG-12c",
+   "name": "a declared release where the hand jumps a metre away in one frame",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: [('CON-02', 'M')]; wanted CON-02"
+  },
+  {
+   "id": "POS-01",
+   "name": "a held pose: everyone frozen for the last twelve frames of a shot",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: none; wanted none"
+  },
+  {
+   "id": "POS-02",
+   "name": "a cut to another place or time, declared in the plan",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: none; wanted none"
+  },
+  {
+   "id": "POS-03",
+   "name": "a hold let go on the cut, declared, the hand still close",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: none; wanted none"
+  },
+  {
+   "id": "POS-04",
+   "name": "everyone out of the camera's view for a whole shot (hidden is not missing)",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: none; wanted none"
+  },
+  {
+   "id": "POS-05",
+   "name": "someone leaves on a cut, declared in the plan",
+   "scope": "public",
+   "state": "ok",
+   "detail": "baseline clean: True; new failures: none; wanted none"
+  },
+  {
+   "id": "PHY-00",
+   "name": "baseline: a body walking at a steady 2 m/s passes every physics rule",
+   "scope": "public",
+   "state": "ok",
+   "detail": "no failures"
+  },
+  {
+   "id": "PHY-01",
+   "name": "a body gains 4 m/s in one frame and the plan authors no force",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-02",
+   "name": "the old one-word force note exempts nothing",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-03",
+   "name": "the same gain inside an authored blow, along it and within its size: a finding for a person, not a pass and not a fail",
+   "scope": "public",
+   "state": "ok",
+   "detail": "NEEDS REVIEW"
+  },
+  {
+   "id": "PHY-04",
+   "name": "the authored blow points the other way",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-05",
+   "name": "the authored blow is too small for the gain",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-06",
+   "name": "the authored blow names somebody else",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-07",
+   "name": "the authored blow is at another time",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-08",
+   "name": "a planted foot slides and the plan authors no skid",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-09",
+   "name": "the same slide as an authored skid, the way the body is going: a finding for a person",
+   "scope": "public",
+   "state": "ok",
+   "detail": "NEEDS REVIEW"
+  },
+  {
+   "id": "PHY-10",
+   "name": "an authored skid that slides sideways to the way the body is going",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-11",
+   "name": "an authored skid that runs further than authored",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-12",
+   "name": "a skid authored for the other foot",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-13",
+   "name": "a body hangs in the air for a second without falling",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-14",
+   "name": "a body in the air that falls like one passes",
+   "scope": "public",
+   "state": "ok",
+   "detail": "PASS"
+  },
+  {
+   "id": "PHY-15",
+   "name": "hovering claimed with no source panel",
+   "scope": "public",
+   "state": "ok",
+   "detail": "FAIL"
+  },
+  {
+   "id": "PHY-16",
+   "name": "hovering the source shows, with the panel cited, passes",
+   "scope": "public",
+   "state": "ok",
+   "detail": "PASS"
+  },
+  {
+   "id": "REG-10d",
+   "name": "delivered file one frame short of the plan",
+   "scope": "public",
+   "state": "ok",
+   "detail": "12 frames against a plan of 12: pass; against a plan of 13: [('TL-04', 'all')]"
+  },
+  {
+   "id": "REG-10e",
+   "name": "a file that cannot be read is a FAIL, not a pass",
+   "scope": "public",
+   "state": "ok",
+   "detail": "missing file checked"
+  },
+  {
+   "id": "REG-10f",
+   "name": "a shot length that is not a whole number of frames",
+   "scope": "public",
+   "state": "ok",
+   "detail": "1.5 s and 2.0 s: pass; 1.3 s: [('TL-05', 'all')]"
+  },
+  {
+   "id": "REG-10g",
+   "name": "every shot rounded on its own: whole frames, but the film drifts four frames short",
+   "scope": "public",
+   "state": "ok",
+   "detail": "cumulative rounding: 384 frames, pass; rounded one by one: 380 frames, [('TL-06', 'all')]"
+  },
+  {
+   "id": "REG-17",
+   "name": "three narration panels dropped from the plan",
+   "scope": "public",
+   "state": "ok",
+   "detail": "complete plan: pass; three panels dropped: [('COV-01', 'all')]"
+  },
+  {
+   "id": "REG-17b",
+   "name": "a panel left out with no real reason given",
+   "scope": "public",
+   "state": "ok",
+   "detail": "[('COV-01', 'all'), ('COV-03', '004_001'), ('COV-03', '004_005')]"
+  },
+  {
+   "id": "REG-17c",
+   "name": "a shot staged from a panel that does not exist",
+   "scope": "public",
+   "state": "ok",
+   "detail": "[('COV-04', '099_001')]"
+  },
+  {
+   "id": "POS-10",
+   "name": "a text-only panel carried by the shot before it, with its line and the reason, is accounted for",
+   "scope": "public",
+   "state": "ok",
+   "detail": "pass"
+  },
+  {
+   "id": "REG-17d",
+   "name": "a carried panel that names no real shot, kind, line or reason",
+   "scope": "public",
+   "state": "ok",
+   "detail": "[('COV-01', 'all'), ('COV-05', '001_002')]"
+  },
+  {
+   "id": "REG-17e",
+   "name": "a carried panel moved out of story order",
+   "scope": "public",
+   "state": "ok",
+   "detail": "[('COV-06', '001_002')]"
+  },
+  {
+   "id": "REG-17f",
+   "name": "a shot too short for the words it carries is flagged for a person, not passed",
+   "scope": "public",
+   "state": "ok",
+   "detail": "NEEDS REVIEW"
+  },
+  {
+   "id": "POS-06",
+   "name": "a clean made-up studio under the real policy: release allowed",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: nothing; wanted nothing"
+  },
+  {
+   "id": "POS-06b",
+   "name": "the clean film is copied into the release folder and logged",
+   "scope": "public",
+   "state": "ok",
+   "detail": "1 release recorded"
+  },
+  {
+   "id": "REG-14",
+   "name": "a failed drawing sheet under the film",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('FAIL', 's2')]; wanted [('FAIL', 's2')]"
+  },
+  {
+   "id": "REG-15",
+   "name": "a drawing missing from disk",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('MISSING FILE', 's2'), ('STALE INPUT', 'film')]; wanted [('MISSING FILE', 's2')]"
+  },
+  {
+   "id": "REG-18",
+   "name": "a drawing changed after it was approved",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('CHANGED', 's2'), ('STALE INPUT', 'film')]; wanted [('CHANGED', 's2')]"
+  },
+  {
+   "id": "REG-19",
+   "name": "the movement was changed after the drawings and the film were made",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('STALE INPUT', 'film'), ('STALE INPUT', 's1'), ('STALE INPUT', 's2')]; wanted [('STALE INPUT', 'film'), ('STALE INPUT', 's1'), ('STALE INPUT', 's2')]"
+  },
+  {
+   "id": "REG-25",
+   "name": "the same drawing bytes registered again after the movement changed: the old approval is NOT reused",
+   "scope": "public",
+   "state": "ok",
+   "detail": "s1 is now version 2 with identical bytes; blocked by [('STALE INPUT', 'film'), ('STALE VERDICT', 's1'), ('STALE VERDICT', 's2')]"
+  },
+  {
+   "id": "REG-20",
+   "name": "a redrawn sheet: its old approval and the film built on the old one no longer count",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('STALE INPUT', 'film'), ('STALE VERDICT', 's2')]; wanted [('STALE INPUT', 'film'), ('STALE VERDICT', 's2')]"
+  },
+  {
+   "id": "POS-07",
+   "name": "repair: redrawn sheet re-checked, film rebuilt and re-checked: release allowed again",
+   "scope": "public",
+   "state": "ok",
+   "detail": "after rebuild, before re-check: [('STALE VERDICT', 'film')]; after re-check: nothing"
+  },
+  {
+   "id": "REG-26",
+   "name": "a drawing changed and changed back to its approved bytes: the first approval is NOT reused",
+   "scope": "public",
+   "state": "ok",
+   "detail": "s2 is version 3 with its original bytes; blocked by [('STALE VERDICT', 's2')]"
+  },
+  {
+   "id": "REG-27",
+   "name": "the sheet gate's rules moved on after the sheets were approved",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('STALE VERDICT', 's1'), ('STALE VERDICT', 's2')]; wanted [('STALE VERDICT', 's1'), ('STALE VERDICT', 's2')]"
+  },
+  {
+   "id": "REG-21",
+   "name": "a required check was never run (the owner has not watched the film)",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NO VERDICT', 'film')]; wanted [('NO VERDICT', 'film')]"
+  },
+  {
+   "id": "REG-22",
+   "name": "unclear evidence blocks until a person resolves that finding, and only for that exact version",
+   "scope": "public",
+   "state": "ok",
+   "detail": "open: [('NEEDS REVIEW', 'film')]; resolved: nothing; after the file changed: [('STALE VERDICT', 'film')]"
+  },
+  {
+   "id": "REG-29",
+   "name": "five review flags, one decision: the other four still block",
+   "scope": "public",
+   "state": "ok",
+   "detail": "5 findings, 1 resolved, 4 still open; release blocked: True"
+  },
+  {
+   "id": "REG-28",
+   "name": "the same file checked again shows a new flag: earlier decisions do not cover it",
+   "scope": "public",
+   "state": "ok",
+   "detail": "all five resolved: release clear; after the re-check: 1 open (N)"
+  },
+  {
+   "id": "REG-22b",
+   "name": "a FAIL cannot be resolved by a decision",
+   "scope": "public",
+   "state": "ok",
+   "detail": "refused"
+  },
+  {
+   "id": "REG-34",
+   "name": "a decision must name who, why and the evidence looked at, and a finding that exists",
+   "scope": "public",
+   "state": "ok",
+   "detail": "four incomplete decisions refused"
+  },
+  {
+   "id": "REG-22c",
+   "name": "a verdict that is not PASS, FAIL or NEEDS REVIEW is refused",
+   "scope": "public",
+   "state": "ok",
+   "detail": "refused"
+  },
+  {
+   "id": "REG-33",
+   "name": "a PASS with no evidence, a PASS over a failing line, a review over a failing line, and a verdict with no rule version are all refused",
+   "scope": "public",
+   "state": "ok",
+   "detail": "five refused"
+  },
+  {
+   "id": "REG-33b",
+   "name": "a manifest edited by hand to show a PASS with no evidence",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NO EVIDENCE', 's1')]; wanted [('NO EVIDENCE', 's1')]"
+  },
+  {
+   "id": "REG-30",
+   "name": "a file of a kind the policy does not know, under the film",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('UNKNOWN KIND', 'x')]; wanted [('UNKNOWN KIND', 'x')]"
+  },
+  {
+   "id": "REG-30b",
+   "name": "a kind listed with no gates and not declared a raw input",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NO REQUIREMENTS', 'x')]; wanted [('NO REQUIREMENTS', 'x')]"
+  },
+  {
+   "id": "REG-30c",
+   "name": "a required gate with no rule version",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NO REQUIREMENTS', 'x')]; wanted [('NO REQUIREMENTS', 'x')]"
+  },
+  {
+   "id": "POS-08",
+   "name": "a declared raw input (a source panel) under the film needs no gate",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: nothing; wanted nothing"
+  },
+  {
+   "id": "REG-36",
+   "name": "no release policy given: nothing can be judged releasable",
+   "scope": "public",
+   "state": "ok",
+   "detail": "refused"
+  },
+  {
+   "id": "REG-35",
+   "name": "a background plate under the film: no plate check has been built, so it blocks",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NO VERDICT', 'pl')]; wanted [('NO VERDICT', 'pl')]"
+  },
+  {
+   "id": "REG-35b",
+   "name": "a film whose movement and shot reviews were never recorded",
+   "scope": "public",
+   "state": "ok",
+   "detail": "[('NO VERDICT', 'film')]"
+  },
+  {
+   "id": "REG-31",
+   "name": "a registered sheet cannot be re-registered as another kind of file",
+   "scope": "public",
+   "state": "ok",
+   "detail": "refused; still a sheet"
+  },
+  {
+   "id": "REG-31b",
+   "name": "the same drawing re-registered for another shot or frame range: its approval does not follow",
+   "scope": "public",
+   "state": "ok",
+   "detail": "shot changed: [('STALE VERDICT', 's1')]; frames changed: [('STALE VERDICT', 's2')]"
+  },
+  {
+   "id": "REG-31c",
+   "name": "a manifest entry edited by hand (frame range, then kind)",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('RECORD CHANGED', 's1'), ('RECORD CHANGED', 's2')]; wanted [('RECORD CHANGED', 's1'), ('RECORD CHANGED', 's2')]"
+  },
+  {
+   "id": "REG-32",
+   "name": "an input loop is refused when registering",
+   "scope": "public",
+   "state": "ok",
+   "detail": "both refused"
+  },
+  {
+   "id": "REG-32b",
+   "name": "an input loop written into the manifest by hand is found, and the check still ends",
+   "scope": "public",
+   "state": "ok",
+   "detail": "[('CYCLE', 'film'), ('RECORD CHANGED', 'bake')]"
+  },
+  {
+   "id": "REG-23",
+   "name": "source material with no release permission on record",
+   "scope": "public",
+   "state": "ok",
+   "detail": "release blocked by: [('NOT AUTHORISED', 'source')]; wanted [('NOT AUTHORISED', 'source')]"
+  },
+  {
+   "id": "REG-24",
+   "name": "a draft made from blocked inputs can never be released, whatever its own checks say",
+   "scope": "public",
+   "state": "ok",
+   "detail": "draft allowed with 1 problem(s) listed; release of it blocked by: [('DRAFT', 'draft'), ('FAIL', 's2')]"
+  },
+  {
+   "id": "REG-24b",
+   "name": "assembly that does not say release or draft is refused",
+   "scope": "public",
+   "state": "ok",
+   "detail": "refused"
+  },
+  {
+   "id": "REAL-01",
+   "name": "the real sample is blocked from release",
+   "scope": "private",
+   "state": "ok",
+   "detail": "RELEASE: BLOCKED"
+  },
+  {
+   "id": "REAL-02",
+   "name": "film/comp.py --release on the real sample writes nothing",
+   "scope": "private",
+   "state": "ok",
+   "detail": "exit 1; BLOCKED; delivered film untouched: True"
+  },
+  {
+   "id": "REAL-03",
+   "name": "film/comp.py with neither --release nor --draft is refused",
+   "scope": "private",
+   "state": "ok",
+   "detail": "exit 1"
+  },
+  {
+   "id": "REAL-04",
+   "name": "film/chapter.py comp --release on last night's unregistered sheets writes nothing",
+   "scope": "private",
+   "state": "ok",
+   "detail": "exit 1; BLOCKED; nothing written: True"
+  },
+  {
+   "id": "REAL-05",
+   "name": "a drawing request with the character reference missing is refused",
+   "scope": "private",
+   "state": "ok",
+   "detail": "BLOCKED: the reference picture of ancestor for shot 3D is mi"
+  }
+ ]
+}

@@ -5,7 +5,8 @@ R=Path(__file__).parent.parent; G=R/'grey3d'; F=R/'film'
 def run(*a,cwd=R):
     p=subprocess.run([sys.executable,*map(str,a)],cwd=cwd,capture_output=True,text=True); return p.returncode,p.stdout
 def tool(*a,cwd=R,ok=None):
-    c,o=run(*a,cwd=cwd); good=(c==0) if ok is None else (ok in o); return 'PASS' if good else 'FAIL',[l for l in o.splitlines() if 'FAIL' in l][:6]
+    c,o=run(*a,cwd=cwd); good=(c==0) if ok is None else (ok in o); rev=[l for l in o.splitlines() if l.split()[1:3]==['NEEDS','REVIEW'] or l.startswith('SKIP')]
+    return ('FAIL' if not good else 'NEEDS REVIEW' if rev else 'PASS'),([l for l in o.splitlines() if 'FAIL' in l] or rev)[:6]
 def folder(d):
     v={p.stem:json.loads(p.read_text()).get('verdict','?') for p in sorted(Path(d).glob('*.json'))} if Path(d).exists() else {}
     bad=[k for k,x in v.items() if x=='FAIL']; rev=[k for k,x in v.items() if x in('REVIEW','NEEDS REVIEW')]

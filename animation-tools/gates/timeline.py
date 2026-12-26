@@ -5,9 +5,10 @@ TL-02 timestamps     frame n is at T0 + n/fps, none missing, none repeated
 TL-03 plan           shots follow each other with no gap or overlap; a stated frame range `f` agrees with the times
 TL-04 delivered file the encoded video has exactly the planned number of frames, evenly spaced (decoded packet times, not the plan)
 TL-05 row plans      a plan written in seconds per shot gives whole frames for every shot
+TL-06 no drift       whole-frame lengths come from cumulative rounding: each within one frame of the authored length, the total unchanged
 python3 gates/timeline.py [bake.json]      python3 gates/timeline.py video FILE FRAMES"""
 import math,json,subprocess,sys
-RULES='tl-1'
+RULES='tl-2'
 def rec(rule,verdict,shot,fr,exp,obs): return dict(rule=rule,verdict=verdict,shot=shot,frames=fr,expected=exp,observed=obs)
 def ranges(shots,fps=24):
     """integer frame range [first, end) of every shot: frame n belongs to the shot whose time span holds T0 + n/fps"""
@@ -30,10 +31,21 @@ def check_bake(bake,shots):
     bad=[n for n,f in enumerate(F) if abs(f['t']-(T0+n/fps))>6e-4]
     R.append(rec('TL-02','FAIL' if bad else 'PASS','all',[bad[0],bad[-1]] if bad else [0,len(F)],f'frame n is at {T0} + n/{fps} s',f'{len(bad)} frames at the wrong time, first is frame {bad[0]} at {F[bad[0]]["t"]} s (should be {T0+bad[0]/fps:.4f})' if bad else 'every frame on time'))
     return R
+def allocate(seconds,fps=24):
+    """whole frames for a list of authored lengths by cumulative rounding: each shot is within one frame of what was asked and the total never drifts"""
+    out=[]; T=0.0; F=0
+    for x in seconds: T+=x; n=int(round(T*fps+1e-9))-F; F+=n; out.append(n)
+    return out
 def check_rows(rows,fps=24):
-    """rows: [{'id','sec'}]"""
+    """rows: [{'id','sec'}], optionally 'sec_authored' (what was asked for before it was put on whole frames)"""
     bad=[(r['id'],r['sec']) for r in rows if abs(r['sec']*fps-round(r['sec']*fps))>1e-6]; tot=sum(r['sec'] for r in rows)
-    return [rec('TL-05','FAIL' if bad else 'PASS','all',[0,round(tot*fps)],f'every shot length is a whole number of frames at {fps} a second',(f'{len(bad)} of {len(rows)} shots are not: '+', '.join(f'{i} {s}s={s*fps:.1f}' for i,s in bad[:8])+(' ...' if len(bad)>8 else '')+f'. Rounding each shot gives {sum(round(r["sec"]*fps) for r in rows)} frames, the total length gives {round(tot*fps)}') if bad else f'{len(rows)} shots, {round(tot*fps)} frames')]
+    R=[rec('TL-05','FAIL' if bad else 'PASS','all',[0,round(tot*fps)],f'every shot length is a whole number of frames at {fps} a second',(f'{len(bad)} of {len(rows)} shots are not: '+', '.join(f'{i} {s}s={s*fps:.1f}' for i,s in bad[:8])+(' ...' if len(bad)>8 else '')+f'. Rounding each shot gives {sum(round(r["sec"]*fps) for r in rows)} frames, the total length gives {round(tot*fps)}') if bad else f'{len(rows)} shots, {round(tot*fps)} frames in all')]
+    A=[r for r in rows if 'sec_authored' in r]
+    if A:
+        off=[(r['id'],r['sec']*fps-r['sec_authored']*fps) for r in A if abs(r['sec']*fps-r['sec_authored']*fps)>=1+1e-6]; short=[r['id'] for r in rows if r['sec']*fps<3-1e-6]; drift=sum(r['sec'] for r in A)*fps-sum(r['sec_authored'] for r in A)*fps
+        why=([f"{len(off)} shot(s) moved a frame or more from the authored length: "+', '.join(f'{i} {d:+.1f}' for i,d in off[:6])] if off else [])+([f'total drifts {drift:+.1f} frames from the authored total'] if abs(drift)>=1 else [])+([f"shorter than 3 frames: {', '.join(short[:6])}"] if short else [])
+        R.append(rec('TL-06','FAIL' if why else 'PASS','all',[0,round(tot*fps)],'each whole-frame length is within one frame of the authored length, the total does not drift, and no shot is shorter than 3 frames','; '.join(why) if why else f'{len(A)} authored lengths placed on whole frames; total drift {drift:+.2f} frames'))
+    return R
 def check_video(path,frames,fps=24):
     p=subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',str(path)],capture_output=True,text=True)
     if p.returncode: return [rec('TL-04','FAIL','all',[0,frames],'a readable video file',(p.stderr.strip() or 'ffprobe could not read it')[:120])]

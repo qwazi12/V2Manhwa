@@ -211,7 +211,7 @@ if __name__=='__main__':
         # --draft: for diagnosis only; every frame is marked DRAFT, the file is named so, and it is recorded as never releasable.
         sys.path.insert(0,str(O.parent/'studio')); import check as CK; from manifest import guard
         mode='release' if '--release' in sys.argv else 'draft' if '--draft' in sys.argv else None; M=CK.open_manifest()
-        ids=['bake']+['sheet:'+n for n in J]; P=guard(M,ids,CK.REQUIRED,mode); out=O/('film-silent.mp4' if mode=='release' else 'film-draft.mp4')
+        ids=['bake']+['sheet:'+n for n in J]; P=guard(M,ids,CK.POLICY,mode); out=O/('film-silent.mp4' if mode=='release' else 'film-draft.mp4')
         if P: print(f'DRAFT: {len(P)} problems in the inputs; this file can never be released')
         from multiprocessing import Pool
         p=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{W}x{H}','-r','24','-i','-','-c:v','libx264','-crf','15','-preset','slow','-pix_fmt','yuv420p',str(out)],stdin=subprocess.PIPE)
@@ -219,4 +219,4 @@ if __name__=='__main__':
             for m in q.imap(frame,range(N),4):
                 if mode=='draft': cv2.putText(m,'DRAFT - NOT APPROVED',(20,H-24),0,.9,(0,0,0),5,16); cv2.putText(m,'DRAFT - NOT APPROVED',(20,H-24),0,.9,(0,220,255),2,16)
                 p.stdin.write(m.tobytes())
-        p.stdin.close(); p.wait(); print(N,'frames'); M.register('film','film',out.name,parents=[i for i in ids if i in M.d['artifacts'] and M.file(i).exists()],frames=[0,N],draft=(mode=='draft'))
+        p.stdin.close(); p.wait(); print(N,'frames'); M.register('film' if mode=='release' else 'film-draft','film',out.name,parents=[i for i in ids if i in M.d['artifacts'] and M.file(i).exists()],frames=[0,N],draft=(mode=='draft'))
