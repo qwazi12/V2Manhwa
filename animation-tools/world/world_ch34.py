@@ -1,0 +1,48 @@
+"""Chapter 34, palace courtyard, from 'Fall back!' to the catch. Sizes and distances are our own choice unless a panel is named."""
+import json,random; from pathlib import Path
+own='own choice, not stated in the chapter'; r=random.Random(7); VX=9.0
+S=dict(fall=0,drawn=3.8,run=9.5,hold=14.8,beam=22.4,blast=22.9,dead=25.0,up=26.2,who=27.6,yh=29.8,knee=36.2,catch=38.6,end=41.6)
+G=lambda: (r.uniform(-.25,.25))
+def fleer(i,dx,z,h,tone,kind='character',marks=None,hair=None,off=0):
+    e=dict(id=i,kind=kind,size=[.5,h,.35],mass=70,material='flesh',source='004_001, 005_001; heights are our own choice',tone=tone,state=dict(pose='standing',sleeves='torn' if i!='hero' else 'whole'),
+     faces='ancestor',path=[[0,2.6+dx,z],[2.0+off,2.6+dx,z],[9.0+off,.4+dx,z,'backs away from the vortex'],[S['run']+3.6,-15.6+dx*.8,z-.4,'runs from the vortex'],[S['hold'],-17.4+dx*.7,z-.4,'leaps away and lands facing it'],[S['blast']+.35,-16.6+dx*.7,z-.4,'is dragged back by the pull'],[S['blast']+1.1,-19.2+dx*.6,z-.5,'is thrown by the explosion']])
+    if hair: e['hair']=hair
+    return e
+E=[fleer('hero',0,2.0,1.80,95),fleer('ponytail',-1.1,2.7,1.74,125,hair=.45,off=.08),fleer('topknot',-2.2,3.8,1.70,140,'crowd',off=.05),fleer('spiky',-2.9,2.6,1.76,150,'crowd',off=.12),fleer('fourth',-3.6,4.4,1.72,160,'crowd',off=.03),fleer('fifth',-4.3,3.4,1.75,165,'crowd',off=.1)]
+E[0]['path']+=[[36.4,-19.2,1.5],[S['catch'],-11.1,1.85,'runs to catch Younghoon']]
+E+=[dict(id='ancestor',kind='character',size=[.8,1.0,.8],mass=60,age='child',material='flesh',source='004_002: small seated figure at the centre, does not move',tone=70,state=dict(pose='sitting'),path=[[0,VX,5]]),
+ dict(id='emperor',kind='character',size=[.6,1.72,.4],mass=75,material='flesh',source='004_003',tone=60,state=dict(pose='standing',present='yes'),path=[[0,VX-3.4,6.6],[5.2,VX-3.4,6.6],[8.2,VX-.5,5.2,'is dragged into the vortex']])]
+E+=[dict(id=f'retainer {n}',kind='crowd',size=[.5,1.7,.35],mass=70,material='flesh',source='004_004, 004_005',tone=175,state=dict(pose='standing',present='yes'),path=[[0,VX-4+n*.9,8+n*.5],[6.2+n*.2,VX-4+n*.9,8+n*.5],[8.0+n*.35,VX,5.2,'is swept into the vortex']]) for n in range(3)]
+E+=[dict(id='younghoon',kind='character',size=[.5,1.80,.35],mass=74,material='flesh',source='006_006, 008_007',tone=105,hair=.62,state=dict(pose='hunched',wound='abdomen',present='no'),faces='hero',path=[[0,-2.5,9.0],[27.4,-2.5,9.0],[S['yh'],-4.6,6.8,'walks through the haze after his strike'],[33.6,-9.4,2.6,'staggers toward the hero'],[35.1,-10.0,2.0,'staggers toward the hero']])]
+for n in range(46):
+    far=n%3==0; x,z=(r.uniform(-16,5),r.uniform(1,9)); s=r.uniform(.08,.34); E.append(dict(id=f'stone {n}',kind='debris',size=[round(s,2),round(s*.55,2),round(s*.8,2)],material='stone',source='004_007, 006_002',pos=[round(x,2),round(s*.275,3),round(z,2)],loose=False,catch=.055,tone=115))
+st=[e['id'] for e in E if e['id'].startswith('stone')]; ev=[]
+ev.append(dict(t=.1,cause='the ancestor opens the vortex',effects=[dict(id='hero',set={'mood':'shouting'})]))
+ev.append(dict(t=2.0,cause='the hero orders everyone to fall back',effects=[dict(id=i,set={'mood':'running'}) for i in('hero','ponytail','topknot','spiky','fourth','fifth')]))
+ev.append(dict(t=8.3,cause='the vortex swallows them',effects=[dict(id=i,set={'present':'no'}) for i in('emperor','retainer 0','retainer 1','retainer 2')]))
+X={e['id']:e['pos'][0] for e in E if e['kind']=='debris'}
+for n in range(5):                                                     # the tear travels west behind them
+    hi=5-n*4; hit=[i for i in st if hi-4<=X[i]<hi and int(i.split()[1])%2==0]
+    if hit: ev.append(dict(t=S['run']+n*.95,cause='the pull tears up the paving',effects=[dict(id=i,impulse=[r.uniform(.3,1.6),r.uniform(1.5,4.2),r.uniform(-.6,.6)],spin=r.uniform(-300,300)) for i in hit]))
+ev.append(dict(t=S['hold'],cause='they dig in against the pull',effects=[dict(id=i,set={'pose':'crouched','mood':'bracing'}) for i in('hero','ponytail','topknot','spiky','fourth','fifth')]))
+ev.append(dict(t=S['blast'],cause="Younghoon's strike explodes in the vortex",loud=22,at=[VX,.5,5],effects=[dict(id=i,impulse=[r.uniform(-7,-2),r.uniform(2.5,7),r.uniform(-2,1.5)],spin=r.uniform(-500,500)) for i in st]+[dict(id=i,set={'pose':'lying','mood':'stunned'}) for i in('hero','ponytail','topknot','spiky','fourth','fifth')]+[dict(id='ancestor',set={'present':'no'}),dict(id='younghoon',set={'strength':'spent'})]))
+ev.append(dict(t=27.3,cause='he comes down beyond the haze after his strike',effects=[dict(id='younghoon',set={'present':'yes'})]))
+ev.append(dict(t=S['up'],cause='the hero comes round and gets up',effects=[dict(id='hero',set={'pose':'standing'}),dict(id='ponytail',set={'pose':'sitting'})]))
+ev.append(dict(t=S['who'],cause='footsteps in the haze',effects=[dict(id='hero',set={'mood':'on guard'})]))
+ev.append(dict(t=36.05,cause="Younghoon's strength gives out",effects=[dict(id='younghoon',set={'pose':'kneeling'}),dict(id='hero',set={'mood':'alarmed'})]))
+ev.append(dict(t=S['catch'],cause='the hero gets under his arm',effects=[dict(id='younghoon',set={'pose':'crouched','held':'by the hero'}),dict(id='hero',set={'pose':'crouched'})]))
+W=dict(laws=dict(world='Palace courtyard, chapter 34',gravity=9.81,exceptions=[dict(id='vortex pull',rule='Pulls people, cloth, dust and loose stone toward its seated centre while it lives; weaker with distance',source='004_002 to 005_001'),dict(id='blast',rule='One outward push when the blue strike hits the vortex, then nothing',source='006_003, 006_004')]),weather=dict(rain=0),
+ places=[dict(id='gatehouse',kind='building',foot=[-17,19,-7,24],h=8.5,material='tile',source='006_004; size '+own),dict(id='gate',kind='door',**{'in':'gatehouse'},foot=[-13.4,18.9,-10.6,24.1],h=4.2,material='wood',source='own drawing, frame 18'),dict(id='west wall',kind='wall',foot=[-46,20.5,-17,21.5],h=4,material='stone',source=own),dict(id='east wall',kind='wall',foot=[-7,20.5,34,21.5],h=4,material='stone',source=own),dict(id='paving',kind='floor',foot=[-60,-40,60,20],h=0.0001,material='stone',source='006_002, 006_006')],
+ entities=E,forces=[dict(id='vortex pull',kind='pull',pos=[VX,.6,5],radius=20,lift=.35,supernatural=True,strength=[[0,4],[S['drawn'],9],[S['run'],13],[S['hold'],15],[S['blast'],15],[S['blast']+.05,0]],cause="the ancestor's art, 004_002"),dict(id='blast',kind='push',pos=[VX,.5,5],radius=24,lift=.3,supernatural=True,strength=[[S['blast'],0],[S['blast']+.05,60],[S['blast']+.7,14],[S['blast']+1.6,0]],cause="Younghoon's strike, 006_003"),dict(id='night breeze',kind='wind',dir=[-1,0,.1],strength=[[24,0],[26,1.2],[42,1.0]],gust=.3,cause='air settling back after the blast')],
+ lights=[dict(id='night sky',kind='sun',dir=[-.55,.75,-.35],strength=.30,colour=[150,185,255],source='006_001: cold light from the upper left'),dict(id='vortex glow',kind='point',pos=[VX,1.2,5],reach=13,strength=[[0,.8],[S['run'],1.3],[S['blast'],1.3],[S['dead'],0]],colour=[255,60,60],source='004_002'),dict(id='blue strike',kind='point',pos=[2,14,4],reach=16,strength=[[S['beam']-1.3,0],[S['beam'],2.4],[S['blast'],2.6],[S['blast']+.5,0]],colour=[190,225,255],source='006_002: enters from the upper left')],events=ev,
+ shots=[dict(id='1 fall back',t0=0,t1=3.8,eye=[1,1.5,-7],look=[2.6,1.2,4],fov=60,what='He orders them back',axis=['hero','ancestor'],cast=['hero','ponytail','emperor','ancestor'],shows=[dict(id='hero',t=1,streams='right')]),
+  dict(id='2 drawn in',t0=3.8,t1=9.5,eye=[4,2.0,-5],look=[7,1,5.5],fov=54,what='The emperor and retainers are taken',axis=['hero','ancestor'],cast=['emperor','ancestor','hero'],shows=[dict(id='emperor',t=5.0)]),
+  dict(id='3 run',t0=9.5,t1=14.8,eye=[-.5,1.3,-7],look=[-1.5,1,3],eye2=[-16.4,1.0,-6.5],look2=[-16.2,.9,3],fov=64,what='The wave comes after them',axis=['hero','ancestor'],cast=['hero','ponytail','ancestor'],shows=[dict(id='hero',t=11.8,streams='right',lit_from='right')]),
+  dict(id='4 hold on',t0=14.8,t1=22.4,eye=[-18.5,.9,-3.4],look=[-17,.8,3],fov=55,what='They hold against the pull',axis=['hero','ancestor'],cast=['hero','ponytail','ancestor'],shows=[dict(id='hero',t=20,streams='right',state={'pose':'crouched'})]),
+  dict(id='5 strike',t0=22.4,t1=26.2,eye=[-13,1.9,-10],look=[-6.5,1.6,6],fov=78,what='The strike, the blast, the red dies',axis=['hero','ancestor'],cast=['hero','ponytail','ancestor'],shows=[dict(id='hero',t=23.6,streams='left')]),
+  dict(id='6 who is it',t0=26.2,t1=32.4,eye=[-21.8,1.4,-1.4],look=[-10,1.2,5],fov=56,what='Someone comes through the haze',axis=['hero','younghoon'],cast=['hero','ponytail','younghoon'],shows=[dict(id='hero',t=28,state={'pose':'standing'}),dict(id='younghoon',t=31.5,state={'wound':'abdomen'})]),
+  dict(id='7 collapse',t0=32.4,t1=37.4,eye=[-10.4,1.2,-3.1],look=[-9.9,1.02,2],fov=44.8,what='His strength gives out',cast=['younghoon'],shows=[dict(id='younghoon',t=36.6,state={'pose':'kneeling'},lit_from='left')]),
+  dict(id='8 the catch',t0=37.4,t1=S['end'],eye=[-11,1.3,-3.6],look=[-10.7,.95,2],fov=56,what='He gets there',axis=['hero','younghoon'],cast=['hero','younghoon'],shows=[dict(id='younghoon',t=40,state={'held':'by the hero'}),dict(id='hero',t=40,state={'pose':'crouched'})])])
+FORCE_SOURCES={'vortex pull': '004_002, 005_001, 006_001: hair, cloth and streaks run toward the red storm; strength is our own choice', 'blast': '006_003, 006_004: explosion; that it throws the group is our own link to 006_005, not stated in the chapter', 'night breeze': 'own choice, not stated in the chapter; keeps the haze of 006_006 moving'}
+for f in W["forces"]: f["source"]=FORCE_SOURCES[f["id"]]
+json.dump(W,open(Path(__file__).with_name('ch34-courtyard.json'),'w'),indent=1)

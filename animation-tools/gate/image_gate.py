@@ -17,7 +17,7 @@ im=[W/'frame.png']; extra=''
 for k,t in(('sheet','the approved model sheet'),('before','the approved frame just before'),('after','the approved frame just after')):
     if getattr(z,k): im.append(getattr(z,k)); extra+=f' Image {len(im)} is {t}: compare face, hair, limb lengths, clothing and held items, and report any unexplained change.'
 if z.facts: extra+='\nWritten facts about the design, taken from the original panels. They outrank what you think you see in the sheet, whose views hide some parts. Judge matches_model_sheet by these facts first:\n'+Path(z.facts).read_text()
-if z.plan: extra+='\nThe frame was meant to show this plan; report every difference that changes the action:\n'+Path(z.plan).read_text()[:9000]
+if z.plan: extra+='\nThe frame was meant to show this plan; report every difference that changes the action, contact, limb use or direction. Small differences in position in the picture, size, spacing or exact angle are not faults:\n'+Path(z.plan).read_text()[:9000]
 base=f'''You are the anatomy and movement inspector for an animation studio. Image 1 is frame "{z.frame}".{extra}
 Find reasons to reject it. An attractive picture is not evidence. Do not run commands.
 Work through each figure: count arms, legs, hands and feet and trace each one back to its own shoulder or hip. Decide which way chest, pelvis and head face, then whether neck and spine could do that. Check that elbows and knees bend the right way and that paired limbs match in length once foreshortening is allowed for. Check that the weight is over the feet or that a visible force or motion explains it. Check that hands really touch what they hold, that anyone pushed or pulled reacts, and that hair, cloth, dust and debris all agree with one force. Name limbs by the FIGURE'S OWN left and right.
@@ -50,10 +50,10 @@ for i,x in enumerate(r['hands_and_feet']):
     if min(q.shape[:2])<8: continue
     src=max(x1-x0,y1-y0)/s; g=620/max(q.shape[:2]); f=W/f'part{i+1}.png'; cv2.imwrite(str(f),cv2.resize(q,None,fx=g,fy=g,interpolation=cv2.INTER_CUBIC)); HF.append((x,f,src))
 CL=e(*map(str,range(1,13)),'cannot tell')
-PT=o(number=I,what_it_is=e('hand','foot','neither'),fingers_visible_without_thumb=I,thumb_visible=T,digits_hidden=I,hidden_by=S,seen_from=e('palm side','back of hand','edge','not a hand','cannot tell'),fingers_point_to_clock=CL,thumb_points_to_clock=CL,joined_to_wrist_or_ankle=e('yes','no','cannot tell'),shape=e('correct','wrong','too small to judge'),problem=S)
+PT=o(number=I,what_it_is=e('hand','foot','neither'),fingers_visible_without_thumb=I,thumb_visible=T,digits_hidden=I,hidden_by=S,closed_fist=T,seen_from=e('palm side','back of hand','edge','not a hand','cannot tell'),fingers_point_to_clock=CL,thumb_points_to_clock=CL,joined_to_wrist_or_ankle=e('yes','no','cannot tell'),shape=e('correct','wrong','too small to judge'),problem=S)
 for j in range(0,len(HF),8):
     G=HF[j:j+8]; t=ask(W,f'parts{j//8+1}',o(parts=a(PT)),f'''Each image is an enlarged cut-out from a comic drawing, centred on one hand or foot. Report on images 1 to {len(G)}, using the image number. Do not run commands. You are not told which hand it should be.
-Count only fingers you can separately see at the centre; count the thumb apart. Say how many digits are hidden and by what. For hands, say whether we see the palm or the back, and where the fingers and the thumb point as a clock face (12 = top of the image). If it is blurred or tiny, choose "too small to judge" instead of guessing. A closed fist hides fingertips, not fingers. For feet in shoes put 0 fingers, false, 0. Put "none" in problem if it is right.''',[f for _,f,_ in G])
+Count only fingers you can separately see at the centre; count the thumb apart. Say how many digits are hidden and by what. For hands, say whether we see the palm or the back, and where the fingers and the thumb point as a clock face (12 = top of the image). If it is blurred or tiny, choose "too small to judge" instead of guessing. A closed fist hides fingertips, not fingers: set closed_fist true when all fingers are curled in. For feet in shoes put 0 fingers, false, 0. Put "none" in problem if it is right.''',[f for _,f,_ in G])
     for p in t['parts']:
         if not 1<=p['number']<=len(G): continue
         x,f,src=G[p['number']-1]; n,lab,b=x['owner'],f"{x['side']} {x['kind']}",x['box']; bg='FAIL' if src>=26 else 'REVIEW'
@@ -64,7 +64,7 @@ Count only fingers you can separately see at the centre; count the thumb apart. 
             if v>4: add(n,lab,f'{v} fingers plus thumb','draw four fingers and a thumb',bg,b,'count')
             elif v+p['thumb_visible']<5 and (tot!=5 or len(p['hidden_by'].strip())<3 or p['hidden_by'].lower().startswith('none')): add(n,lab,f"{v} fingers, thumb {'seen' if p['thumb_visible'] else 'not seen'}, {p['digits_hidden']} hidden: does not add up to five",'draw the missing digits or show what covers them','REVIEW',b,'count')
             A1,A2=p['fingers_point_to_clock'],p['thumb_points_to_clock']
-            if p['thumb_visible'] and p['seen_from'] in('palm side','back of hand') and A1.isdigit() and A2.isdigit() and x['side']!='cannot tell':
+            if not p['closed_fist'] and p['thumb_visible'] and p['seen_from'] in('palm side','back of hand') and A1.isdigit() and A2.isdigit() and x['side']!='cannot tell':
                 u,k=[(math.sin(int(c)*math.pi/6),math.cos(int(c)*math.pi/6)) for c in(A1,A2)]; cr=u[0]*k[1]-u[1]*k[0]
                 if abs(cr)>.45:
                     real='right' if (cr>0)!=(p['seen_from']=='palm side') else 'left'

@@ -11,25 +11,25 @@ def span(i): return [n for n,F in enumerate(B) if S[i]['t'][0]<=F['t']<S[i]['t']
 def move(F,w,d):
     for j,p in F['J'][w].items():
         if j not in('face','right','up','chestf','chestr','spine') and len(p)==3: F['J'][w][j]=[p[0]+d[0],p[1]+d[1],p[2]+d[2]]
-def run_past(f):  # the hero ran past the wounded man and then stood beside him
+def run_past(f):                    # 25 Dec: the hero ran past the wounded man and then stood beside him
     ns=span(SHOT); v=np.array(f[ns[8]]['J'][A]['hip'])-np.array(f[ns[7]]['J'][A]['hip'])
     for k,n in enumerate(ns[8:]): d=np.array(f[ns[7]]['J'][A]['hip'])+v*(k+1)-np.array(f[n]['J'][A]['hip']); move(f[n],A,d)
-def no_give(f):  # contact with no weight transfer; neither body answered the touch
+def no_give(f):                     # 25 Dec: contact with no weight transfer; neither body answered the touch
     ns=span(SHOT)+span(NEXT)[:12]; r=events(f,[S[SHOT]]); t=next(x['frames'][1] for x in r if x['rule']=='INT-01')
     for n in ns:
         if n>t:
             for w in(A,H):
                 for j in f[n]['J'][w]: f[n]['J'][w][j]=list(f[t]['J'][w][j])
-def let_go(f):  # hand drawn near the body it holds but not on it
+def let_go(f):                      # 24 Dec: hand drawn near the body it holds but not on it
     for n in span(SHOT)[-4:]: f[n]['J'][A][HAND]=[a+b for a,b in zip(f[n]['J'][A][HAND],(.45,.25,-.5))]
-def teleport(f):  # a figure changed place between two frames
+def teleport(f):                    # 25 Dec: a figure changed place between two frames
     for n in span(SHOT)[14:]: move(f[n],H,(.5,0,0))
-def instant_stop(f):  # a runner stopped dead with no braking steps
+def instant_stop(f):                # 25 Dec: a runner stopped dead with no braking steps
     ns=span(SHOT)
     for n in ns[12:]: move(f[n],A,np.array(f[ns[12]]['J'][A]['hip'])-np.array(f[n]['J'][A]['hip']))
-def through(f):  # two bodies shared the same space at the catch
+def through(f):                     # 25 Dec: two bodies shared the same space at the catch
     for n in span(SHOT)[-8:]: move(f[n],A,np.array(f[n]['J'][H]['hip'])-np.array(f[n]['J'][A]['hip'])+np.array([.05,0,0]))
-def floating(f):  # a body with nothing under it
+def floating(f):                    # 24 Dec: a body with nothing under it
     for n in span(SHOT)[-8:]: move(f[n],A,(0,.35,0))
 CASES=[('REG-01 runs past the person he is helping',run_past,{'INT-05','INT-01','INT-02','BLK-03'}),('REG-02 touch with no weight transfer',no_give,{'INT-03'}),('REG-03 hand not on what it holds',let_go,{'INT-02'}),
  ('REG-04 figure changes place in one frame',teleport,{'BLK-04','INT-05'}),('REG-05 runner stops dead',instant_stop,{'BLK-01','BLK-02'}),('REG-06 two bodies in the same space',through,{'BLK-03'}),('REG-07 body with no support',floating,{'INT-04'})]

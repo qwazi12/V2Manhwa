@@ -1,0 +1,8 @@
+- HERO (Seo Eun-hyun): young man, silver-grey layered hair with fringe, amber-brown eyes, black robe with white collar, white cloth sash, white wrapped forearms and shins, NO sword or scabbard anywhere on him from 004 to 008 (his bare sash is visible in 005_001 and 008_001; the sword first shows in 009_001 and is worn from then on). No white sleeve bands. Light can tint his hair white, blue or brown.
+- YOUNGHOON (Kim Younghoon): lean man, long black hair combed back and tied, narrow face, black robe, dark wrapped forearms; wounded in the belly from 006 on.
+- PONYTAIL DISCIPLE: red-brown high ponytail, fringe over the eyes, black robe, white band on each sleeve.
+- OTHER DISCIPLES: black robes with white sleeve bands. One has a red-brown topknot, one spiky grey-brown hair, others dark hair.
+- EMPEROR: flat crown with hanging beads, thin moustache, navy and gold robe.
+- ANCESTOR (Makli Hwangshin): first an old bearded man with a topknot, all red; from 008 on he is inside the emperor's body: topknot with small crown, moustache, chin beard, violet eyes, navy and gold robe.
+- RETAINERS: bright blue robes, black topknots.
+- JIN CLAN CULTIVATORS: teal or green-blue robes, black topknots, able to fly.

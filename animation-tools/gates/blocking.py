@@ -1,4 +1,4 @@
-"""SPATIAL BLOCKING GATE. blocking.py SHOT_ID [bake.json] -> out/blocking/ID.{mp4,png,json}
+"""SPATIAL BLOCKING GATE. blocking.py SHOT_ID [bake.json] -> ch34/blocking/ID.{mp4,png,json}
 One world state per timestamp, shown from five views at once (top, side, front, three-quarter, the shot's camera) with ground grid, paths, facing arrows,
 contact markers and a speed graph. Checks (records {rule,verdict,shot,frames,expected,observed}):
 BLK-01 braking distance against d=v^2/(2a)   BLK-02 no instant stop or start   BLK-03 no body passes through another
@@ -38,6 +38,7 @@ def check(frames,shot,fps=24,held=()):
 COL={0:(60,60,60),1:(40,90,200),2:(200,120,40),3:(60,150,60),4:(150,60,150)}
 def views(frames,shot,SP,ns,who,out):
     from cam import project
+    keep=[w for w in who if w in [shot.get('focus')]+list(shot.get('extra',[]))+[p for p,_ in shot.get('meet',[])]] or who; who=keep
     P=np.array([V(frames[n],w,j) for n in ns for w in who for j in('hip','head','Lankle','Rankle','Lhand','Rhand')]); lo,hi=P.min(0)-.6,P.max(0)+.6; lo[1]=0; hi[1]=max(hi[1],2.1); c=(lo+hi)/2; W_,H_=480,360
     def fit(a,b,flipx=False):
         s=min((W_-30)/(hi[a]-lo[a]),(H_-50)/(hi[b]-lo[b]))
@@ -50,7 +51,7 @@ def views(frames,shot,SP,ns,who,out):
         F=frames[n]; T=[]
         for name,f in VW+[('CAMERA',None)]:
             m=np.full((H_,W_,3),245,np.uint8)
-            if f is None: f=lambda p,F=F:tuple(int(v*W_/1280) for v in project(F['eye'],F['look'],F['fov'],F['roll'],list(p))[:2])
+            if f is None: f=lambda p,F=F:tuple(int(v*W_/1280)+(0,45)[q] for q,v in enumerate(project(np.array(F['eye'],float),np.array(F['look'],float),F['fov'],F['roll'],np.array(p,float))[0]))
             else:
                 for g in np.arange(math.floor(lo[0]),hi[0]+1,.5):
                     try: cv2.line(m,f(np.array([g,0,lo[2]])),f(np.array([g,0,hi[2]])),(222,222,222),1)
@@ -82,7 +83,7 @@ def views(frames,shot,SP,ns,who,out):
     cv2.imwrite(str(out)+'.png',np.vstack([np.hstack(cells[r:r+3]) for r in range(0,len(cells),3)]))
 if __name__=='__main__':
     import os,importlib; SHOTS=importlib.import_module(os.environ.get('PLAN','shots34')).SHOTS
-    B=json.load(open(sys.argv[2] if len(sys.argv)>2 else HERE.parent/'grey3d/bake.json'))['frames']; out=HERE.parent/'out/blocking'; out.mkdir(parents=True,exist_ok=True); bad=0
+    B=json.load(open(sys.argv[2] if len(sys.argv)>2 else HERE.parent/'grey3d/bake.json'))['frames']; out=HERE.parent/'ch34/blocking'; out.mkdir(parents=True,exist_ok=True); bad=0
     for s in SHOTS:
         if len(sys.argv)>1 and sys.argv[1] not in('all',s['id']): continue
         held=[b for (a,h),(b,j) in zip(s.get('meet',[])[::2],s.get('meet',[])[1::2])]+s.get('falling',[]); R,SP,ns,who=check(B,s,held=held); R+=events(B,[s])

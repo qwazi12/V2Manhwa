@@ -3,3 +3,8 @@ __pycache__/
 *.png
 *.jpg
 *.mp4
+film/plates/*.json
+film/gate/
+ch*/
+*.wav
+*.webp

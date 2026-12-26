@@ -1,0 +1,2952 @@
+{
+ "laws": {
+  "world": "Palace courtyard, chapter 34",
+  "gravity": 9.81,
+  "exceptions": [
+   {
+    "id": "vortex pull",
+    "rule": "Pulls people, cloth, dust and loose stone toward its seated centre while it lives; weaker with distance",
+    "source": "004_002 to 005_001"
+   },
+   {
+    "id": "blast",
+    "rule": "One outward push when the blue strike hits the vortex, then nothing",
+    "source": "006_003, 006_004"
+   }
+  ]
+ },
+ "weather": {
+  "rain": 0
+ },
+ "places": [
+  {
+   "id": "gatehouse",
+   "kind": "building",
+   "foot": [
+    -17,
+    19,
+    -7,
+    24
+   ],
+   "h": 8.5,
+   "material": "tile",
+   "source": "006_004; size own choice, not stated in the chapter"
+  },
+  {
+   "id": "gate",
+   "kind": "door",
+   "in": "gatehouse",
+   "foot": [
+    -13.4,
+    18.9,
+    -10.6,
+    24.1
+   ],
+   "h": 4.2,
+   "material": "wood",
+   "source": "own drawing, frame 18"
+  },
+  {
+   "id": "west wall",
+   "kind": "wall",
+   "foot": [
+    -46,
+    20.5,
+    -17,
+    21.5
+   ],
+   "h": 4,
+   "material": "stone",
+   "source": "own choice, not stated in the chapter"
+  },
+  {
+   "id": "east wall",
+   "kind": "wall",
+   "foot": [
+    -7,
+    20.5,
+    34,
+    21.5
+   ],
+   "h": 4,
+   "material": "stone",
+   "source": "own choice, not stated in the chapter"
+  },
+  {
+   "id": "paving",
+   "kind": "floor",
+   "foot": [
+    -60,
+    -40,
+    60,
+    20
+   ],
+   "h": 0.0001,
+   "material": "stone",
+   "source": "006_002, 006_006"
+  }
+ ],
+ "entities": [
+  {
+   "id": "hero",
+   "kind": "character",
+   "size": [
+    0.5,
+    1.8,
+    0.35
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "004_001, 005_001; heights are our own choice",
+   "tone": 95,
+   "state": {
+    "pose": "standing",
+    "sleeves": "whole"
+   },
+   "faces": "ancestor",
+   "path": [
+    [
+     0,
+     2.6,
+     2.0
+    ],
+    [
+     2.0,
+     2.6,
+     2.0
+    ],
+    [
+     9.0,
+     0.4,
+     2.0,
+     "backs away from the vortex"
+    ],
+    [
+     13.1,
+     -15.6,
+     1.6,
+     "runs from the vortex"
+    ],
+    [
+     14.8,
+     -17.4,
+     1.6,
+     "leaps away and lands facing it"
+    ],
+    [
+     23.25,
+     -16.6,
+     1.6,
+     "is dragged back by the pull"
+    ],
+    [
+     24.0,
+     -19.2,
+     1.5,
+     "is thrown by the explosion"
+    ],
+    [
+     36.4,
+     -19.2,
+     1.5
+    ],
+    [
+     38.6,
+     -11.1,
+     1.85,
+     "runs to catch Younghoon"
+    ]
+   ]
+  },
+  {
+   "id": "ponytail",
+   "kind": "character",
+   "size": [
+    0.5,
+    1.74,
+    0.35
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "004_001, 005_001; heights are our own choice",
+   "tone": 125,
+   "state": {
+    "pose": "standing",
+    "sleeves": "torn"
+   },
+   "faces": "ancestor",
+   "path": [
+    [
+     0,
+     1.5,
+     2.7
+    ],
+    [
+     2.08,
+     1.5,
+     2.7
+    ],
+    [
+     9.08,
+     -0.7000000000000001,
+     2.7,
+     "backs away from the vortex"
+    ],
+    [
+     13.1,
+     -16.48,
+     2.3000000000000003,
+     "runs from the vortex"
+    ],
+    [
+     14.8,
+     -18.169999999999998,
+     2.3000000000000003,
+     "leaps away and lands facing it"
+    ],
+    [
+     23.25,
+     -17.37,
+     2.3000000000000003,
+     "is dragged back by the pull"
+    ],
+    [
+     24.0,
+     -19.86,
+     2.2,
+     "is thrown by the explosion"
+    ]
+   ],
+   "hair": 0.45
+  },
+  {
+   "id": "topknot",
+   "kind": "crowd",
+   "size": [
+    0.5,
+    1.7,
+    0.35
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "004_001, 005_001; heights are our own choice",
+   "tone": 140,
+   "state": {
+    "pose": "standing",
+    "sleeves": "torn"
+   },
+   "faces": "ancestor",
+   "path": [
+    [
+     0,
+     0.3999999999999999,
+     3.8
+    ],
+    [
+     2.05,
+     0.3999999999999999,
+     3.8
+    ],
+    [
+     9.05,
+     -1.8000000000000003,
+     3.8,
+     "backs away from the vortex"
+    ],
+    [
+     13.1,
+     -17.36,
+     3.4,
+     "runs from the vortex"
+    ],
+    [
+     14.8,
+     -18.939999999999998,
+     3.4,
+     "leaps away and lands facing it"
+    ],
+    [
+     23.25,
+     -18.14,
+     3.4,
+     "is dragged back by the pull"
+    ],
+    [
+     24.0,
+     -20.52,
+     3.3,
+     "is thrown by the explosion"
+    ]
+   ]
+  },
+  {
+   "id": "spiky",
+   "kind": "crowd",
+   "size": [
+    0.5,
+    1.76,
+    0.35
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "004_001, 005_001; heights are our own choice",
+   "tone": 150,
+   "state": {
+    "pose": "standing",
+    "sleeves": "torn"
+   },
+   "faces": "ancestor",
+   "path": [
+    [
+     0,
+     -0.2999999999999998,
+     2.6
+    ],
+    [
+     2.12,
+     -0.2999999999999998,
+     2.6
+    ],
+    [
+     9.12,
+     -2.5,
+     2.6,
+     "backs away from the vortex"
+    ],
+    [
+     13.1,
+     -17.919999999999998,
+     2.2,
+     "runs from the vortex"
+    ],
+    [
+     14.8,
+     -19.43,
+     2.2,
+     "leaps away and lands facing it"
+    ],
+    [
+     23.25,
+     -18.630000000000003,
+     2.2,
+     "is dragged back by the pull"
+    ],
+    [
+     24.0,
+     -20.939999999999998,
+     2.1,
+     "is thrown by the explosion"
+    ]
+   ]
+  },
+  {
+   "id": "fourth",
+   "kind": "crowd",
+   "size": [
+    0.5,
+    1.72,
+    0.35
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "004_001, 005_001; heights are our own choice",
+   "tone": 160,
+   "state": {
+    "pose": "standing",
+    "sleeves": "torn"
+   },
+   "faces": "ancestor",
+   "path": [
+    [
+     0,
+     -1.0,
+     4.4
+    ],
+    [
+     2.03,
+     -1.0,
+     4.4
+    ],
+    [
+     9.03,
+     -3.2,
+     4.4,
+     "backs away from the vortex"
+    ],
+    [
+     13.1,
+     -18.48,
+     4.0,
+     "runs from the vortex"
+    ],
+    [
+     14.8,
+     -19.919999999999998,
+     4.0,
+     "leaps away and lands facing it"
+    ],
+    [
+     23.25,
+     -19.12,
+     4.0,
+     "is dragged back by the pull"
+    ],
+    [
+     24.0,
+     -21.36,
+     3.9000000000000004,
+     "is thrown by the explosion"
+    ]
+   ]
+  },
+  {
+   "id": "fifth",
+   "kind": "crowd",
+   "size": [
+    0.5,
+    1.75,
+    0.35
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "004_001, 005_001; heights are our own choice",
+   "tone": 165,
+   "state": {
+    "pose": "standing",
+    "sleeves": "torn"
+   },
+   "faces": "ancestor",
+   "path": [
+    [
+     0,
+     -1.6999999999999997,
+     3.4
+    ],
+    [
+     2.1,
+     -1.6999999999999997,
+     3.4
+    ],
+    [
+     9.1,
+     -3.9,
+     3.4,
+     "backs away from the vortex"
+    ],
+    [
+     13.1,
+     -19.04,
+     3.0,
+     "runs from the vortex"
+    ],
+    [
+     14.8,
+     -20.409999999999997,
+     3.0,
+     "leaps away and lands facing it"
+    ],
+    [
+     23.25,
+     -19.61,
+     3.0,
+     "is dragged back by the pull"
+    ],
+    [
+     24.0,
+     -21.779999999999998,
+     2.9,
+     "is thrown by the explosion"
+    ]
+   ]
+  },
+  {
+   "id": "ancestor",
+   "kind": "character",
+   "size": [
+    0.8,
+    1.0,
+    0.8
+   ],
+   "mass": 60,
+   "age": "child",
+   "material": "flesh",
+   "source": "004_002: small seated figure at the centre, does not move",
+   "tone": 70,
+   "state": {
+    "pose": "sitting"
+   },
+   "path": [
+    [
+     0,
+     9.0,
+     5
+    ]
+   ]
+  },
+  {
+   "id": "emperor",
+   "kind": "character",
+   "size": [
+    0.6,
+    1.72,
+    0.4
+   ],
+   "mass": 75,
+   "material": "flesh",
+   "source": "004_003",
+   "tone": 60,
+   "state": {
+    "pose": "standing",
+    "present": "yes"
+   },
+   "path": [
+    [
+     0,
+     5.6,
+     6.6
+    ],
+    [
+     5.2,
+     5.6,
+     6.6
+    ],
+    [
+     8.2,
+     8.5,
+     5.2,
+     "is dragged into the vortex"
+    ]
+   ]
+  },
+  {
+   "id": "retainer 0",
+   "kind": "crowd",
+   "size": [
+    0.5,
+    1.7,
+    0.35
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "004_004, 004_005",
+   "tone": 175,
+   "state": {
+    "pose": "standing",
+    "present": "yes"
+   },
+   "path": [
+    [
+     0,
+     5.0,
+     8.0
+    ],
+    [
+     6.2,
+     5.0,
+     8.0
+    ],
+    [
+     8.0,
+     9.0,
+     5.2,
+     "is swept into the vortex"
+    ]
+   ]
+  },
+  {
+   "id": "retainer 1",
+   "kind": "crowd",
+   "size": [
+    0.5,
+    1.7,
+    0.35
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "004_004, 004_005",
+   "tone": 175,
+   "state": {
+    "pose": "standing",
+    "present": "yes"
+   },
+   "path": [
+    [
+     0,
+     5.9,
+     8.5
+    ],
+    [
+     6.4,
+     5.9,
+     8.5
+    ],
+    [
+     8.35,
+     9.0,
+     5.2,
+     "is swept into the vortex"
+    ]
+   ]
+  },
+  {
+   "id": "retainer 2",
+   "kind": "crowd",
+   "size": [
+    0.5,
+    1.7,
+    0.35
+   ],
+   "mass": 70,
+   "material": "flesh",
+   "source": "004_004, 004_005",
+   "tone": 175,
+   "state": {
+    "pose": "standing",
+    "present": "yes"
+   },
+   "path": [
+    [
+     0,
+     6.8,
+     9.0
+    ],
+    [
+     6.6000000000000005,
+     6.8,
+     9.0
+    ],
+    [
+     8.7,
+     9.0,
+     5.2,
+     "is swept into the vortex"
+    ]
+   ]
+  },
+  {
+   "id": "younghoon",
+   "kind": "character",
+   "size": [
+    0.5,
+    1.8,
+    0.35
+   ],
+   "mass": 74,
+   "material": "flesh",
+   "source": "006_006, 008_007",
+   "tone": 105,
+   "hair": 0.62,
+   "state": {
+    "pose": "hunched",
+    "wound": "abdomen",
+    "present": "no"
+   },
+   "faces": "hero",
+   "path": [
+    [
+     0,
+     -2.5,
+     9.0
+    ],
+    [
+     27.4,
+     -2.5,
+     9.0
+    ],
+    [
+     29.8,
+     -4.6,
+     6.8,
+     "walks through the haze after his strike"
+    ],
+    [
+     33.6,
+     -9.4,
+     2.6,
+     "staggers toward the hero"
+    ],
+    [
+     35.1,
+     -10.0,
+     2.0,
+     "staggers toward the hero"
+    ]
+   ]
+  },
+  {
+   "id": "stone 0",
+   "kind": "debris",
+   "size": [
+    0.25,
+    0.14,
+    0.2
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -9.2,
+    0.069,
+    2.21
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 1",
+   "kind": "debris",
+   "size": [
+    0.18,
+    0.1,
+    0.14
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -14.48,
+    0.048,
+    5.29
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 2",
+   "kind": "debris",
+   "size": [
+    0.09,
+    0.05,
+    0.07
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -14.78,
+    0.025,
+    5.06
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 3",
+   "kind": "debris",
+   "size": [
+    0.1,
+    0.06,
+    0.08
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -6.89,
+    0.028,
+    1.56
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 4",
+   "kind": "debris",
+   "size": [
+    0.11,
+    0.06,
+    0.09
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -7.09,
+    0.031,
+    7.61
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 5",
+   "kind": "debris",
+   "size": [
+    0.33,
+    0.18,
+    0.26
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -11.31,
+    0.09,
+    6.02
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 6",
+   "kind": "debris",
+   "size": [
+    0.33,
+    0.18,
+    0.27
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -3.88,
+    0.092,
+    4.17
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 7",
+   "kind": "debris",
+   "size": [
+    0.16,
+    0.09,
+    0.12
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -15.02,
+    0.043,
+    7.87
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 8",
+   "kind": "debris",
+   "size": [
+    0.16,
+    0.09,
+    0.13
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -12.97,
+    0.044,
+    1.94
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 9",
+   "kind": "debris",
+   "size": [
+    0.23,
+    0.13,
+    0.18
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    1.14,
+    0.064,
+    2.45
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 10",
+   "kind": "debris",
+   "size": [
+    0.22,
+    0.12,
+    0.18
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -2.58,
+    0.061,
+    3.98
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 11",
+   "kind": "debris",
+   "size": [
+    0.13,
+    0.07,
+    0.11
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -14.68,
+    0.037,
+    1.48
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 12",
+   "kind": "debris",
+   "size": [
+    0.16,
+    0.09,
+    0.13
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -1.71,
+    0.044,
+    4.42
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 13",
+   "kind": "debris",
+   "size": [
+    0.16,
+    0.09,
+    0.13
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -3.7,
+    0.043,
+    4.63
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 14",
+   "kind": "debris",
+   "size": [
+    0.14,
+    0.08,
+    0.11
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    0.68,
+    0.039,
+    6.59
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 15",
+   "kind": "debris",
+   "size": [
+    0.31,
+    0.17,
+    0.25
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -3.94,
+    0.085,
+    5.2
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 16",
+   "kind": "debris",
+   "size": [
+    0.33,
+    0.18,
+    0.27
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -0.68,
+    0.092,
+    3.3
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 17",
+   "kind": "debris",
+   "size": [
+    0.28,
+    0.15,
+    0.22
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -13.52,
+    0.076,
+    4.34
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 18",
+   "kind": "debris",
+   "size": [
+    0.09,
+    0.05,
+    0.07
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -12.81,
+    0.025,
+    4.91
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 19",
+   "kind": "debris",
+   "size": [
+    0.23,
+    0.13,
+    0.18
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -1.97,
+    0.063,
+    7.12
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 20",
+   "kind": "debris",
+   "size": [
+    0.26,
+    0.14,
+    0.21
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    2.39,
+    0.072,
+    3.51
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 21",
+   "kind": "debris",
+   "size": [
+    0.2,
+    0.11,
+    0.16
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -3.52,
+    0.055,
+    5.64
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 22",
+   "kind": "debris",
+   "size": [
+    0.2,
+    0.11,
+    0.16
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    1.64,
+    0.056,
+    8.56
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 23",
+   "kind": "debris",
+   "size": [
+    0.26,
+    0.14,
+    0.21
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -2.05,
+    0.072,
+    1.49
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 24",
+   "kind": "debris",
+   "size": [
+    0.29,
+    0.16,
+    0.23
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -2.41,
+    0.081,
+    8.94
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 25",
+   "kind": "debris",
+   "size": [
+    0.25,
+    0.14,
+    0.2
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -10.02,
+    0.07,
+    4.09
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 26",
+   "kind": "debris",
+   "size": [
+    0.12,
+    0.07,
+    0.1
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -15.53,
+    0.034,
+    4.69
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 27",
+   "kind": "debris",
+   "size": [
+    0.28,
+    0.15,
+    0.22
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -13.54,
+    0.077,
+    1.47
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 28",
+   "kind": "debris",
+   "size": [
+    0.18,
+    0.1,
+    0.15
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -13.28,
+    0.05,
+    2.98
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 29",
+   "kind": "debris",
+   "size": [
+    0.2,
+    0.11,
+    0.16
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    2.3,
+    0.054,
+    1.64
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 30",
+   "kind": "debris",
+   "size": [
+    0.29,
+    0.16,
+    0.23
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -4.46,
+    0.081,
+    8.07
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 31",
+   "kind": "debris",
+   "size": [
+    0.19,
+    0.1,
+    0.15
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    2.14,
+    0.052,
+    3.23
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 32",
+   "kind": "debris",
+   "size": [
+    0.33,
+    0.18,
+    0.26
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -8.47,
+    0.09,
+    8.07
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 33",
+   "kind": "debris",
+   "size": [
+    0.14,
+    0.08,
+    0.11
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -12.83,
+    0.039,
+    2.41
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 34",
+   "kind": "debris",
+   "size": [
+    0.23,
+    0.13,
+    0.19
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -11.1,
+    0.064,
+    4.88
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 35",
+   "kind": "debris",
+   "size": [
+    0.19,
+    0.1,
+    0.15
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -10.48,
+    0.052,
+    1.03
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 36",
+   "kind": "debris",
+   "size": [
+    0.33,
+    0.18,
+    0.26
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -8.25,
+    0.09,
+    5.53
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 37",
+   "kind": "debris",
+   "size": [
+    0.24,
+    0.13,
+    0.19
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -1.5,
+    0.066,
+    5.12
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 38",
+   "kind": "debris",
+   "size": [
+    0.31,
+    0.17,
+    0.25
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -1.8,
+    0.086,
+    1.43
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 39",
+   "kind": "debris",
+   "size": [
+    0.29,
+    0.16,
+    0.23
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    0.38,
+    0.079,
+    8.0
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 40",
+   "kind": "debris",
+   "size": [
+    0.11,
+    0.06,
+    0.09
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -7.76,
+    0.029,
+    4.19
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 41",
+   "kind": "debris",
+   "size": [
+    0.1,
+    0.05,
+    0.08
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -2.68,
+    0.027,
+    1.5
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 42",
+   "kind": "debris",
+   "size": [
+    0.17,
+    0.09,
+    0.13
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -11.62,
+    0.046,
+    2.3
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 43",
+   "kind": "debris",
+   "size": [
+    0.12,
+    0.07,
+    0.1
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -14.9,
+    0.033,
+    1.0
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 44",
+   "kind": "debris",
+   "size": [
+    0.09,
+    0.05,
+    0.07
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    -13.87,
+    0.024,
+    3.91
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  },
+  {
+   "id": "stone 45",
+   "kind": "debris",
+   "size": [
+    0.12,
+    0.07,
+    0.09
+   ],
+   "material": "stone",
+   "source": "004_007, 006_002",
+   "pos": [
+    2.36,
+    0.033,
+    5.91
+   ],
+   "loose": false,
+   "catch": 0.055,
+   "tone": 115
+  }
+ ],
+ "forces": [
+  {
+   "id": "vortex pull",
+   "kind": "pull",
+   "pos": [
+    9.0,
+    0.6,
+    5
+   ],
+   "radius": 20,
+   "lift": 0.35,
+   "supernatural": true,
+   "strength": [
+    [
+     0,
+     4
+    ],
+    [
+     3.8,
+     9
+    ],
+    [
+     9.5,
+     13
+    ],
+    [
+     14.8,
+     15
+    ],
+    [
+     22.9,
+     15
+    ],
+    [
+     22.95,
+     0
+    ]
+   ],
+   "cause": "the ancestor's art, 004_002",
+   "source": "004_002, 005_001, 006_001: hair, cloth and streaks run toward the red storm; strength is our own choice"
+  },
+  {
+   "id": "blast",
+   "kind": "push",
+   "pos": [
+    9.0,
+    0.5,
+    5
+   ],
+   "radius": 24,
+   "lift": 0.3,
+   "supernatural": true,
+   "strength": [
+    [
+     22.9,
+     0
+    ],
+    [
+     22.95,
+     60
+    ],
+    [
+     23.599999999999998,
+     14
+    ],
+    [
+     24.5,
+     0
+    ]
+   ],
+   "cause": "Younghoon's strike, 006_003",
+   "source": "006_003, 006_004: explosion; that it throws the group is our own link to 006_005, not stated in the chapter"
+  },
+  {
+   "id": "night breeze",
+   "kind": "wind",
+   "dir": [
+    -1,
+    0,
+    0.1
+   ],
+   "strength": [
+    [
+     24,
+     0
+    ],
+    [
+     26,
+     1.2
+    ],
+    [
+     42,
+     1.0
+    ]
+   ],
+   "gust": 0.3,
+   "cause": "air settling back after the blast",
+   "source": "own choice, not stated in the chapter; keeps the haze of 006_006 moving"
+  }
+ ],
+ "lights": [
+  {
+   "id": "night sky",
+   "kind": "sun",
+   "dir": [
+    -0.55,
+    0.75,
+    -0.35
+   ],
+   "strength": 0.3,
+   "colour": [
+    150,
+    185,
+    255
+   ],
+   "source": "006_001: cold light from the upper left"
+  },
+  {
+   "id": "vortex glow",
+   "kind": "point",
+   "pos": [
+    9.0,
+    1.2,
+    5
+   ],
+   "reach": 13,
+   "strength": [
+    [
+     0,
+     0.8
+    ],
+    [
+     9.5,
+     1.3
+    ],
+    [
+     22.9,
+     1.3
+    ],
+    [
+     25.0,
+     0
+    ]
+   ],
+   "colour": [
+    255,
+    60,
+    60
+   ],
+   "source": "004_002"
+  },
+  {
+   "id": "blue strike",
+   "kind": "point",
+   "pos": [
+    2,
+    14,
+    4
+   ],
+   "reach": 16,
+   "strength": [
+    [
+     21.099999999999998,
+     0
+    ],
+    [
+     22.4,
+     2.4
+    ],
+    [
+     22.9,
+     2.6
+    ],
+    [
+     23.4,
+     0
+    ]
+   ],
+   "colour": [
+    190,
+    225,
+    255
+   ],
+   "source": "006_002: enters from the upper left"
+  }
+ ],
+ "events": [
+  {
+   "t": 0.1,
+   "cause": "the ancestor opens the vortex",
+   "effects": [
+    {
+     "id": "hero",
+     "set": {
+      "mood": "shouting"
+     }
+    }
+   ]
+  },
+  {
+   "t": 2.0,
+   "cause": "the hero orders everyone to fall back",
+   "effects": [
+    {
+     "id": "hero",
+     "set": {
+      "mood": "running"
+     }
+    },
+    {
+     "id": "ponytail",
+     "set": {
+      "mood": "running"
+     }
+    },
+    {
+     "id": "topknot",
+     "set": {
+      "mood": "running"
+     }
+    },
+    {
+     "id": "spiky",
+     "set": {
+      "mood": "running"
+     }
+    },
+    {
+     "id": "fourth",
+     "set": {
+      "mood": "running"
+     }
+    },
+    {
+     "id": "fifth",
+     "set": {
+      "mood": "running"
+     }
+    }
+   ]
+  },
+  {
+   "t": 8.3,
+   "cause": "the vortex swallows them",
+   "effects": [
+    {
+     "id": "emperor",
+     "set": {
+      "present": "no"
+     }
+    },
+    {
+     "id": "retainer 0",
+     "set": {
+      "present": "no"
+     }
+    },
+    {
+     "id": "retainer 1",
+     "set": {
+      "present": "no"
+     }
+    },
+    {
+     "id": "retainer 2",
+     "set": {
+      "present": "no"
+     }
+    }
+   ]
+  },
+  {
+   "t": 9.5,
+   "cause": "the pull tears up the paving",
+   "effects": [
+    {
+     "id": "stone 20",
+     "impulse": [
+      0.6279350835242005,
+      2.4379517743449943,
+      -0.16300387256606103
+     ],
+     "spin": -226.29466154268306
+    },
+    {
+     "id": "stone 22",
+     "impulse": [
+      1.4036180044299995,
+      4.181377348602728,
+      -0.04081264900807957
+     ],
+     "spin": -9.699206150238354
+    }
+   ]
+  },
+  {
+   "t": 10.45,
+   "cause": "the pull tears up the paving",
+   "effects": [
+    {
+     "id": "stone 10",
+     "impulse": [
+      0.41165006002301524,
+      1.7759065652200547,
+      -0.18883699410839783
+     ],
+     "spin": -141.14586496969196
+    },
+    {
+     "id": "stone 12",
+     "impulse": [
+      1.3775119915580287,
+      1.935884248421365,
+      -0.5722851347457022
+     ],
+     "spin": 270.5913437248213
+    },
+    {
+     "id": "stone 14",
+     "impulse": [
+      0.9867346135547621,
+      1.8958268550275448,
+      0.051806911058537186
+     ],
+     "spin": -283.77450514669886
+    },
+    {
+     "id": "stone 16",
+     "impulse": [
+      0.9865422732197984,
+      4.141953355341227,
+      0.4359900363476027
+     ],
+     "spin": 117.71807154468115
+    },
+    {
+     "id": "stone 24",
+     "impulse": [
+      0.6394497563981705,
+      2.490089437755183,
+      -0.3995495585587964
+     ],
+     "spin": 163.16274504121873
+    },
+    {
+     "id": "stone 38",
+     "impulse": [
+      0.9923701167407428,
+      3.6034482066130784,
+      -0.20440200594268515
+     ],
+     "spin": -166.17499613808891
+    }
+   ]
+  },
+  {
+   "t": 11.4,
+   "cause": "the pull tears up the paving",
+   "effects": [
+    {
+     "id": "stone 6",
+     "impulse": [
+      1.3549646208056736,
+      4.159300336595406,
+      0.4231545584959927
+     ],
+     "spin": 183.64715087140053
+    },
+    {
+     "id": "stone 30",
+     "impulse": [
+      1.3638328263229853,
+      3.497657155014428,
+      -0.32791261196209814
+     ],
+     "spin": 10.583234546103313
+    }
+   ]
+  },
+  {
+   "t": 12.35,
+   "cause": "the pull tears up the paving",
+   "effects": [
+    {
+     "id": "stone 0",
+     "impulse": [
+      0.7622313063614456,
+      1.5782464070016866,
+      -0.5664755094935227
+     ],
+     "spin": -132.34887657058212
+    },
+    {
+     "id": "stone 4",
+     "impulse": [
+      0.6369266722480835,
+      3.369809242590333,
+      0.5478180916096053
+     ],
+     "spin": -31.66339333996592
+    },
+    {
+     "id": "stone 32",
+     "impulse": [
+      1.5181275616591152,
+      4.1677027571477225,
+      0.5460007575855997
+     ],
+     "spin": -81.21846878288034
+    },
+    {
+     "id": "stone 36",
+     "impulse": [
+      0.5866010198951087,
+      2.1124837321729655,
+      -0.36395260389681927
+     ],
+     "spin": -177.3759820342662
+    },
+    {
+     "id": "stone 40",
+     "impulse": [
+      1.1112863166691638,
+      3.9308325122871084,
+      0.4085226327351478
+     ],
+     "spin": -12.31594424307707
+    }
+   ]
+  },
+  {
+   "t": 13.3,
+   "cause": "the pull tears up the paving",
+   "effects": [
+    {
+     "id": "stone 2",
+     "impulse": [
+      1.1488714556933117,
+      3.6590381110940826,
+      -0.49826581625954386
+     ],
+     "spin": 96.3513901229365
+    },
+    {
+     "id": "stone 8",
+     "impulse": [
+      1.48271027881724,
+      3.6122177870648433,
+      0.3001685517965501
+     ],
+     "spin": -13.180353243599825
+    },
+    {
+     "id": "stone 18",
+     "impulse": [
+      0.5320782338388457,
+      3.6306656637547463,
+      -0.2009793601624681
+     ],
+     "spin": 180.49414133801463
+    },
+    {
+     "id": "stone 28",
+     "impulse": [
+      1.5631544756768059,
+      2.56876393668751,
+      -0.11833581855875824
+     ],
+     "spin": 268.0782038789358
+    },
+    {
+     "id": "stone 34",
+     "impulse": [
+      1.24223826532448,
+      1.9590098819241177,
+      -0.4475539592425628
+     ],
+     "spin": -209.30957977110612
+    },
+    {
+     "id": "stone 42",
+     "impulse": [
+      1.4763077244532112,
+      3.6775553514869297,
+      -0.424590829507351
+     ],
+     "spin": 195.90628711523226
+    },
+    {
+     "id": "stone 44",
+     "impulse": [
+      1.5743977264811397,
+      3.2746243903872543,
+      -0.17951098541099653
+     ],
+     "spin": 29.196026392067495
+    }
+   ]
+  },
+  {
+   "t": 14.8,
+   "cause": "they dig in against the pull",
+   "effects": [
+    {
+     "id": "hero",
+     "set": {
+      "pose": "crouched",
+      "mood": "bracing"
+     }
+    },
+    {
+     "id": "ponytail",
+     "set": {
+      "pose": "crouched",
+      "mood": "bracing"
+     }
+    },
+    {
+     "id": "topknot",
+     "set": {
+      "pose": "crouched",
+      "mood": "bracing"
+     }
+    },
+    {
+     "id": "spiky",
+     "set": {
+      "pose": "crouched",
+      "mood": "bracing"
+     }
+    },
+    {
+     "id": "fourth",
+     "set": {
+      "pose": "crouched",
+      "mood": "bracing"
+     }
+    },
+    {
+     "id": "fifth",
+     "set": {
+      "pose": "crouched",
+      "mood": "bracing"
+     }
+    }
+   ]
+  },
+  {
+   "t": 22.9,
+   "cause": "Younghoon's strike explodes in the vortex",
+   "loud": 22,
+   "at": [
+    9.0,
+    0.5,
+    5
+   ],
+   "effects": [
+    {
+     "id": "stone 0",
+     "impulse": [
+      -6.345080739952748,
+      2.564093221702475,
+      1.3981156203321752
+     ],
+     "spin": 149.67466967383064
+    },
+    {
+     "id": "stone 1",
+     "impulse": [
+      -4.3670947645047224,
+      6.70131162275842,
+      -0.4816669713488002
+     ],
+     "spin": 371.74292798940417
+    },
+    {
+     "id": "stone 2",
+     "impulse": [
+      -2.8692237409238945,
+      3.44969051797667,
+      -1.1185781602209115
+     ],
+     "spin": -207.03334732978107
+    },
+    {
+     "id": "stone 3",
+     "impulse": [
+      -5.797303037208327,
+      5.138967256746827,
+      -1.0922232165542645
+     ],
+     "spin": -80.9874472454564
+    },
+    {
+     "id": "stone 4",
+     "impulse": [
+      -6.344631617482583,
+      6.595076753420004,
+      -0.7617559161635938
+     ],
+     "spin": -41.83901352826638
+    },
+    {
+     "id": "stone 5",
+     "impulse": [
+      -4.08325613979075,
+      6.569335485439179,
+      -0.5278010525182719
+     ],
+     "spin": 417.7210843426643
+    },
+    {
+     "id": "stone 6",
+     "impulse": [
+      -4.491755294398843,
+      4.893212330961703,
+      -0.16772695044491792
+     ],
+     "spin": -481.29513209457997
+    },
+    {
+     "id": "stone 7",
+     "impulse": [
+      -4.799375438075283,
+      3.323985492724894,
+      -1.986236313610253
+     ],
+     "spin": 299.1704504922217
+    },
+    {
+     "id": "stone 8",
+     "impulse": [
+      -6.138266438932756,
+      4.630718196078804,
+      0.5381764465658225
+     ],
+     "spin": 56.47562490221321
+    },
+    {
+     "id": "stone 9",
+     "impulse": [
+      -5.37008924475568,
+      4.832569207163665,
+      -0.055953437919135984
+     ],
+     "spin": 284.27247536547554
+    },
+    {
+     "id": "stone 10",
+     "impulse": [
+      -6.469452914475359,
+      5.021332601127785,
+      -1.130269876349185
+     ],
+     "spin": -223.08292953521845
+    },
+    {
+     "id": "stone 11",
+     "impulse": [
+      -3.138694506222558,
+      4.784712963065442,
+      -0.03394714670233334
+     ],
+     "spin": 259.99314259001665
+    },
+    {
+     "id": "stone 12",
+     "impulse": [
+      -2.43755981835094,
+      4.494617771098475,
+      0.14384759520561108
+     ],
+     "spin": 5.553130851221681
+    },
+    {
+     "id": "stone 13",
+     "impulse": [
+      -4.439192637823403,
+      5.617289511467032,
+      -0.41678972707281625
+     ],
+     "spin": 33.28543757917089
+    },
+    {
+     "id": "stone 14",
+     "impulse": [
+      -4.609818409839576,
+      6.736755073923253,
+      0.44726258763100013
+     ],
+     "spin": 376.5354817805934
+    },
+    {
+     "id": "stone 15",
+     "impulse": [
+      -2.289097058482122,
+      3.668165323529608,
+      -0.04170167725799789
+     ],
+     "spin": 443.2670340134838
+    },
+    {
+     "id": "stone 16",
+     "impulse": [
+      -2.8000010830339708,
+      3.1171049615358317,
+      -1.5743231596553677
+     ],
+     "spin": -57.88191172495635
+    },
+    {
+     "id": "stone 17",
+     "impulse": [
+      -6.637269501717559,
+      3.5828744130397143,
+      -1.7440773155956397
+     ],
+     "spin": 169.47214530989572
+    },
+    {
+     "id": "stone 18",
+     "impulse": [
+      -3.080319914134224,
+      6.536618947954451,
+      -1.4594368168095775
+     ],
+     "spin": 216.11988278819615
+    },
+    {
+     "id": "stone 19",
+     "impulse": [
+      -3.6987174240431457,
+      3.1434054906590676,
+      1.089914917799764
+     ],
+     "spin": 467.54478266638387
+    },
+    {
+     "id": "stone 20",
+     "impulse": [
+      -5.902060845990402,
+      6.786268580135438,
+      -0.6061009384895484
+     ],
+     "spin": -12.73922500911982
+    },
+    {
+     "id": "stone 21",
+     "impulse": [
+      -2.050642726278568,
+      6.246001012673265,
+      -1.434868790416923
+     ],
+     "spin": -68.47818200236111
+    },
+    {
+     "id": "stone 22",
+     "impulse": [
+      -4.421974710978205,
+      4.026022649524689,
+      -1.314893668531241
+     ],
+     "spin": -181.47443166230602
+    },
+    {
+     "id": "stone 23",
+     "impulse": [
+      -3.3892458242940715,
+      2.587673176235769,
+      -0.06082413267085185
+     ],
+     "spin": -59.54189819729794
+    },
+    {
+     "id": "stone 24",
+     "impulse": [
+      -6.909590095864812,
+      3.991740501138958,
+      0.18374475862152373
+     ],
+     "spin": 12.262284463455558
+    },
+    {
+     "id": "stone 25",
+     "impulse": [
+      -6.678546037046241,
+      6.932874598603447,
+      0.7592706963415328
+     ],
+     "spin": 471.6959586470741
+    },
+    {
+     "id": "stone 26",
+     "impulse": [
+      -6.476102028635842,
+      3.695039225545839,
+      -1.8614413353007633
+     ],
+     "spin": 278.9974300678922
+    },
+    {
+     "id": "stone 27",
+     "impulse": [
+      -5.647769512393454,
+      3.083000016875548,
+      -0.522110365528186
+     ],
+     "spin": 411.4138161836089
+    },
+    {
+     "id": "stone 28",
+     "impulse": [
+      -2.905105101093592,
+      3.6637405665722875,
+      -1.4772121840857262
+     ],
+     "spin": 419.1715085117713
+    },
+    {
+     "id": "stone 29",
+     "impulse": [
+      -4.147025373033731,
+      5.651878509459781,
+      -1.686882272536173
+     ],
+     "spin": -442.4734875590537
+    },
+    {
+     "id": "stone 30",
+     "impulse": [
+      -3.5589721432572596,
+      4.413926683580752,
+      -1.7465506684688332
+     ],
+     "spin": 438.3497090401628
+    },
+    {
+     "id": "stone 31",
+     "impulse": [
+      -3.827802468517202,
+      6.107328662071254,
+      -1.7069011581791869
+     ],
+     "spin": 356.2286363721488
+    },
+    {
+     "id": "stone 32",
+     "impulse": [
+      -6.666887325627693,
+      6.382487360742308,
+      -0.4117926765947628
+     ],
+     "spin": -160.84822271536382
+    },
+    {
+     "id": "stone 33",
+     "impulse": [
+      -4.234679407709825,
+      6.670011778320522,
+      -1.0624908866289104
+     ],
+     "spin": -370.77520010467117
+    },
+    {
+     "id": "stone 34",
+     "impulse": [
+      -4.365424867364141,
+      3.5729627625760925,
+      -1.6169198722225067
+     ],
+     "spin": -338.5509084023887
+    },
+    {
+     "id": "stone 35",
+     "impulse": [
+      -6.748101413952337,
+      3.40795711945825,
+      -0.9080265857253311
+     ],
+     "spin": -194.99460212077327
+    },
+    {
+     "id": "stone 36",
+     "impulse": [
+      -3.2025087250071937,
+      3.804823756259612,
+      -0.249689900483562
+     ],
+     "spin": -322.10011578707133
+    },
+    {
+     "id": "stone 37",
+     "impulse": [
+      -5.264994889360706,
+      2.5817339828256176,
+      -1.123429353316704
+     ],
+     "spin": -484.6538825449803
+    },
+    {
+     "id": "stone 38",
+     "impulse": [
+      -3.334598082838432,
+      4.979721076050641,
+      -1.3369022622717757
+     ],
+     "spin": -25.239361482266247
+    },
+    {
+     "id": "stone 39",
+     "impulse": [
+      -2.3267858010882305,
+      2.9782660526219114,
+      0.8662204911959988
+     ],
+     "spin": -67.82241421558388
+    },
+    {
+     "id": "stone 40",
+     "impulse": [
+      -4.5249921327119225,
+      6.255762699986002,
+      -0.6241987355344492
+     ],
+     "spin": 6.685952155165637
+    },
+    {
+     "id": "stone 41",
+     "impulse": [
+      -3.561291321546543,
+      6.920982431866587,
+      -0.8005338110388394
+     ],
+     "spin": 332.2865432644495
+    },
+    {
+     "id": "stone 42",
+     "impulse": [
+      -3.4663729917688606,
+      5.361896269982566,
+      -0.5835580195260555
+     ],
+     "spin": -152.44781984476793
+    },
+    {
+     "id": "stone 43",
+     "impulse": [
+      -6.728057316057819,
+      3.084183615178973,
+      -1.7524701454559783
+     ],
+     "spin": 240.88919818292754
+    },
+    {
+     "id": "stone 44",
+     "impulse": [
+      -5.722030616151516,
+      3.234609341243691,
+      -1.7043029455222425
+     ],
+     "spin": 341.2689818507565
+    },
+    {
+     "id": "stone 45",
+     "impulse": [
+      -2.647310893761259,
+      5.517444840589054,
+      -1.0132335119267968
+     ],
+     "spin": -257.78706600751343
+    },
+    {
+     "id": "hero",
+     "set": {
+      "pose": "lying",
+      "mood": "stunned"
+     }
+    },
+    {
+     "id": "ponytail",
+     "set": {
+      "pose": "lying",
+      "mood": "stunned"
+     }
+    },
+    {
+     "id": "topknot",
+     "set": {
+      "pose": "lying",
+      "mood": "stunned"
+     }
+    },
+    {
+     "id": "spiky",
+     "set": {
+      "pose": "lying",
+      "mood": "stunned"
+     }
+    },
+    {
+     "id": "fourth",
+     "set": {
+      "pose": "lying",
+      "mood": "stunned"
+     }
+    },
+    {
+     "id": "fifth",
+     "set": {
+      "pose": "lying",
+      "mood": "stunned"
+     }
+    },
+    {
+     "id": "ancestor",
+     "set": {
+      "present": "no"
+     }
+    },
+    {
+     "id": "younghoon",
+     "set": {
+      "strength": "spent"
+     }
+    }
+   ]
+  },
+  {
+   "t": 27.3,
+   "cause": "he comes down beyond the haze after his strike",
+   "effects": [
+    {
+     "id": "younghoon",
+     "set": {
+      "present": "yes"
+     }
+    }
+   ]
+  },
+  {
+   "t": 26.2,
+   "cause": "the hero comes round and gets up",
+   "effects": [
+    {
+     "id": "hero",
+     "set": {
+      "pose": "standing"
+     }
+    },
+    {
+     "id": "ponytail",
+     "set": {
+      "pose": "sitting"
+     }
+    }
+   ]
+  },
+  {
+   "t": 27.6,
+   "cause": "footsteps in the haze",
+   "effects": [
+    {
+     "id": "hero",
+     "set": {
+      "mood": "on guard"
+     }
+    }
+   ]
+  },
+  {
+   "t": 36.05,
+   "cause": "Younghoon's strength gives out",
+   "effects": [
+    {
+     "id": "younghoon",
+     "set": {
+      "pose": "kneeling"
+     }
+    },
+    {
+     "id": "hero",
+     "set": {
+      "mood": "alarmed"
+     }
+    }
+   ]
+  },
+  {
+   "t": 38.6,
+   "cause": "the hero gets under his arm",
+   "effects": [
+    {
+     "id": "younghoon",
+     "set": {
+      "pose": "crouched",
+      "held": "by the hero"
+     }
+    },
+    {
+     "id": "hero",
+     "set": {
+      "pose": "crouched"
+     }
+    }
+   ]
+  }
+ ],
+ "shots": [
+  {
+   "id": "1 fall back",
+   "t0": 0,
+   "t1": 3.8,
+   "eye": [
+    1,
+    1.5,
+    -7
+   ],
+   "look": [
+    2.6,
+    1.2,
+    4
+   ],
+   "fov": 60,
+   "what": "He orders them back",
+   "axis": [
+    "hero",
+    "ancestor"
+   ],
+   "cast": [
+    "hero",
+    "ponytail",
+    "emperor",
+    "ancestor"
+   ],
+   "shows": [
+    {
+     "id": "hero",
+     "t": 1,
+     "streams": "right"
+    }
+   ]
+  },
+  {
+   "id": "2 drawn in",
+   "t0": 3.8,
+   "t1": 9.5,
+   "eye": [
+    4,
+    2.0,
+    -5
+   ],
+   "look": [
+    7,
+    1,
+    5.5
+   ],
+   "fov": 54,
+   "what": "The emperor and retainers are taken",
+   "axis": [
+    "hero",
+    "ancestor"
+   ],
+   "cast": [
+    "emperor",
+    "ancestor",
+    "hero"
+   ],
+   "shows": [
+    {
+     "id": "emperor",
+     "t": 5.0
+    }
+   ]
+  },
+  {
+   "id": "3 run",
+   "t0": 9.5,
+   "t1": 14.8,
+   "eye": [
+    -0.5,
+    1.3,
+    -7
+   ],
+   "look": [
+    -1.5,
+    1,
+    3
+   ],
+   "eye2": [
+    -16.4,
+    1.0,
+    -6.5
+   ],
+   "look2": [
+    -16.2,
+    0.9,
+    3
+   ],
+   "fov": 64,
+   "what": "The wave comes after them",
+   "axis": [
+    "hero",
+    "ancestor"
+   ],
+   "cast": [
+    "hero",
+    "ponytail",
+    "ancestor"
+   ],
+   "shows": [
+    {
+     "id": "hero",
+     "t": 11.8,
+     "streams": "right",
+     "lit_from": "right"
+    }
+   ]
+  },
+  {
+   "id": "4 hold on",
+   "t0": 14.8,
+   "t1": 22.4,
+   "eye": [
+    -18.5,
+    0.9,
+    -3.4
+   ],
+   "look": [
+    -17,
+    0.8,
+    3
+   ],
+   "fov": 55,
+   "what": "They hold against the pull",
+   "axis": [
+    "hero",
+    "ancestor"
+   ],
+   "cast": [
+    "hero",
+    "ponytail",
+    "ancestor"
+   ],
+   "shows": [
+    {
+     "id": "hero",
+     "t": 20,
+     "streams": "right",
+     "state": {
+      "pose": "crouched"
+     }
+    }
+   ]
+  },
+  {
+   "id": "5 strike",
+   "t0": 22.4,
+   "t1": 26.2,
+   "eye": [
+    -13,
+    1.9,
+    -10
+   ],
+   "look": [
+    -6.5,
+    1.6,
+    6
+   ],
+   "fov": 78,
+   "what": "The strike, the blast, the red dies",
+   "axis": [
+    "hero",
+    "ancestor"
+   ],
+   "cast": [
+    "hero",
+    "ponytail",
+    "ancestor"
+   ],
+   "shows": [
+    {
+     "id": "hero",
+     "t": 23.6,
+     "streams": "left"
+    }
+   ]
+  },
+  {
+   "id": "6 who is it",
+   "t0": 26.2,
+   "t1": 32.4,
+   "eye": [
+    -21.8,
+    1.4,
+    -1.4
+   ],
+   "look": [
+    -10,
+    1.2,
+    5
+   ],
+   "fov": 56,
+   "what": "Someone comes through the haze",
+   "axis": [
+    "hero",
+    "younghoon"
+   ],
+   "cast": [
+    "hero",
+    "ponytail",
+    "younghoon"
+   ],
+   "shows": [
+    {
+     "id": "hero",
+     "t": 28,
+     "state": {
+      "pose": "standing"
+     }
+    },
+    {
+     "id": "younghoon",
+     "t": 31.5,
+     "state": {
+      "wound": "abdomen"
+     }
+    }
+   ]
+  },
+  {
+   "id": "7 collapse",
+   "t0": 32.4,
+   "t1": 37.4,
+   "eye": [
+    -10.4,
+    1.2,
+    -3.1
+   ],
+   "look": [
+    -9.9,
+    1.02,
+    2
+   ],
+   "fov": 44.8,
+   "what": "His strength gives out",
+   "cast": [
+    "younghoon"
+   ],
+   "shows": [
+    {
+     "id": "younghoon",
+     "t": 36.6,
+     "state": {
+      "pose": "kneeling"
+     },
+     "lit_from": "left"
+    }
+   ]
+  },
+  {
+   "id": "8 the catch",
+   "t0": 37.4,
+   "t1": 41.6,
+   "eye": [
+    -11,
+    1.3,
+    -3.6
+   ],
+   "look": [
+    -10.7,
+    0.95,
+    2
+   ],
+   "fov": 56,
+   "what": "He gets there",
+   "axis": [
+    "hero",
+    "younghoon"
+   ],
+   "cast": [
+    "hero",
+    "younghoon"
+   ],
+   "shows": [
+    {
+     "id": "younghoon",
+     "t": 40,
+     "state": {
+      "held": "by the hero"
+     }
+    },
+    {
+     "id": "hero",
+     "t": 40,
+     "state": {
+      "pose": "crouched"
+     }
+    }
+   ]
+  }
+ ]
+}

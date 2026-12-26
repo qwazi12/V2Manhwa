@@ -25,4 +25,5 @@ for f in B['frames']:
         if x['box'] and x['severity']!='note': t=max(2,w//250); a=x['box']; cv2.rectangle(m,(int(a[0]*w/100),int(a[1]*h/100)),(int(a[2]*w/100),int(a[3]*h/100)),C[x['severity']],t)
     s=min(400/w,225/h); m=cv2.resize(m,None,fx=s,fy=s,interpolation=3); c=np.full((262,408,3),26,np.uint8); y,x=4+(225-m.shape[0])//2,4+(400-m.shape[1])//2; c[y:y+m.shape[0],x:x+m.shape[1]]=m; cv2.rectangle(c,(2,2),(405,230),C[v],3); cv2.putText(c,f"{f['id']}  {v}",(6,251),0,.6,C[v],2,cv2.LINE_AA); cells.append(c)
 while len(cells)%6: cells.append(np.full((262,408,3),26,np.uint8))
-cv2.imwrite(str(L/'checked-sheet.png'),np.vstack([np.hstack(cells[i:i+6]) for i in range(0,len(cells),6)])); (L/'faults.txt').write_text('\n'.join(lines)); print('RESULT',json.dumps(tally)); bad=sum(n for v,n in tally.get('new',{}).items() if v!='PASS'); sys.exit(bool(bad))
+cv2.imwrite(str(L/'checked-sheet.png'),np.vstack([np.hstack(cells[i:i+6]) for i in range(0,len(cells),6)])); (L/'faults.txt').write_text('\n'.join(lines)); subprocess.run([sys.executable,str(H/'frame_grid.py'),z.board,str(Path(z.board).resolve().parent/'story-sheet'),'6'],check=True)   # the sheet people read: story chain plus verdicts
+print('RESULT',json.dumps(tally)); bad=sum(n for v,n in tally.get('new',{}).items() if v!='PASS'); sys.exit(bool(bad))

@@ -1,0 +1,96 @@
+[
+ {
+  "id": "hero",
+  "level": 1,
+  "name": "Seo Eun-hyun (the hero)",
+  "match": [
+   "hero",
+   "seo eun"
+  ]
+ },
+ {
+  "id": "younghoon",
+  "level": 1,
+  "name": "Kim Younghoon",
+  "match": [
+   "younghoon"
+  ]
+ },
+ {
+  "id": "ancestor",
+  "level": 1,
+  "name": "Makli Hwangshin (the ancestor)",
+  "match": [
+   "ancestor",
+   "makli hwang"
+  ]
+ },
+ {
+  "id": "emperor",
+  "level": 2,
+  "name": "Makli Jung (the Emperor)",
+  "match": [
+   "emperor",
+   "makli jung"
+  ]
+ },
+ {
+  "id": "ponytail",
+  "level": 2,
+  "name": "Ponytail disciple",
+  "match": [
+   "ponytail"
+  ]
+ },
+ {
+  "id": "topknot",
+  "level": 2,
+  "name": "Topknot disciple",
+  "match": [
+   "topknot disciple",
+   "topknotted disciple",
+   "topknot"
+  ]
+ },
+ {
+  "id": "spiky",
+  "level": 2,
+  "name": "Spiky-haired disciple",
+  "match": [
+   "spiky"
+  ]
+ },
+ {
+  "id": "jin",
+  "level": 2,
+  "name": "Jin clan cultivators",
+  "match": [
+   "jin clan",
+   "jin "
+  ]
+ },
+ {
+  "id": "disciples",
+  "level": 3,
+  "name": "Other disciples",
+  "match": [
+   "disciple"
+  ]
+ },
+ {
+  "id": "retainers",
+  "level": 3,
+  "name": "Imperial retainers",
+  "match": [
+   "retainer"
+  ]
+ },
+ {
+  "id": "others",
+  "level": 3,
+  "name": "Background figures not matched",
+  "match": [
+   ""
+  ]
+ }
+]

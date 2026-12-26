@@ -1,0 +1,11 @@
+s=open('render.py').read()
+def r(a,b,n=1):
+    global s; assert s.count(a)==n,(s.count(a),a); s=s.replace(a,b)
+r("\n B=json.load","\nB=json.load")
+r("beam=ob(cone,(.75,.9,1))","beam=ob(me(bpy.ops.mesh.primitive_cone_add,vertices=20,radius1=1,radius2=.12,depth=1),(.75,.9,1))")
+r("put(beam,c+(v-c)*u,c,.55,.55)","put(beam,c,c+(v-c)*u,1.5)")
+r("for k in range(5):\n    bpy.ops.mesh.primitive_torus_add","for k in range(14):\n    bpy.ops.mesh.primitive_torus_add")
+r("r=grow*(.35+.65*((k/5+t*.22)%1)); o.matrix_world=M.Translation((9,5,.5+.12*math.sin(k*2+t*3)))@M.Rotation(.05*math.sin(t+k),4,'X')","r=grow*(.45+.4*((k*.37+t*.22)%1)+.02*k); o.matrix_world=M.Translation((9,5,.4+.62*k+.12*math.sin(k*2+t*3)))@M.Rotation(.06*math.sin(t+k),4,'X')")
+r("hide(o,die<=.02 or r>grow*(.3+.7*die))","hide(o,die<=.02 or k>14*die)")
+open('render.py','w').write(s)
+s=open('scene34.py').read(); r("(-23.6,4.6)","(-23.4,4.6)"); open('scene34.py','w').write(s)
