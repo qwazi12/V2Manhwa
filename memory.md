@@ -13,6 +13,13 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-26 05:07 ET — Limb solve: degenerate cases fixed (found by Dot at 1898b04)
+- Dot's finding, reproduced first: with the pole along the limb (parallel, antiparallel, near parallel, or no pole) or both ends in one place, ik() returned bones of the wrong length (0.435 and 0.565 for 0.6 and 0.7) and nothing in the report. Cause: a zero vector divided by 1e-9.
+- grey3d/figure.py ik(): a pole that says nothing about the bend side is replaced by the first of up, x, z clearly not along the limb (flag pole 1); coincident ends take the limb to hang straight down (pole 2); the bend direction is squared up to the limb twice; `over` now reports how far the end is from the target whether too far or too near. Returns six values (pole added). The baked rig report carries `pole`.
+- regress/m2.py 24 of 24: IK-06 (parallel, antiparallel, no pole, vertical, slanted), IK-07 (coincident ends), IK-08 (3000 near-singular limbs, 1e-15 to 1e-2 rad, any scale), IK-09 (continuity through clear, turned, no direction clears); each with the old solve as negative control where it applies. m1 102 of 102, m0 97 public and 5 private, regress/run.py nine caught.
+- Sample: 0 of 4834 figure-frames use an arbitrary bend direction; joints differ from the previous bake by at most 0.0001 m (rounding). Gates unchanged; release BLOCKED.
+- Not done yet from Dot's 04:45 and 04:30 comments: bend-flip and joint angular speed checker; bake reading bone lengths from the contract; actor presence from the plan; N and O; pinned inputs.
+
 ### 2026-12-26 04:57 ET — M2: shots D, L, M, U, V no longer fail blocking (paths and feet repaired at the source)
 - Two faults in the rig caused every blocking failure in the five shots. (1) A ground path was straight lines between keys, so a body changed speed in an instant at each key. (2) A foot in a pose rode along with the body, so it slid whenever the body moved, turned or changed pose.
 - grey3d/figure.py: GroundPath (the change of velocity at a key is spread over |change|/a seconds, a = 7 m/s^2; a key can be 'sharp' for a blow the plan authors; throw() and skid() give a flight at one speed and a stop by friction). Figure.feet (a planted foot stays on its mark and steps when it is too far from the pose; it slides only inside a skid the plan authors; it never jumps). No gate or threshold was changed.

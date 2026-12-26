@@ -19,11 +19,11 @@ OUT=[]
 def report(i,name,ok,detail): OUT.append(dict(id=i,name=name,state='ok' if ok else 'FAIL',detail=detail)); print(('ok   ' if ok else 'FAIL ')+f'{i:9}{name}  |  {detail}',flush=True)
 V=FG.V; N=np.linalg.norm
 def old(a,b,l1,l2,hint,floor):                                  # the fault, for the negative controls: solve, then move the joint up
-    m,end,over,_,_=FG.ik(a,b,l1,l2,hint); m=m.copy(); m[1]=max(m[1],floor); return m,end
+    m,end,over,_,_,_=FG.ik(a,b,l1,l2,hint); m=m.copy(); m[1]=max(m[1],floor); return m,end
 rnd=random.Random(7); L1,L2,FL=.44,.44,.063; worst=0.; under=0.; off_end=0.; n_turn=0; n_short=0; old_bad=0; cases=[]
 for _ in range(4000):
     a=V(rnd.uniform(-1,1),rnd.uniform(.02,1.1),rnd.uniform(-1,1)); b=a+V(rnd.uniform(-1,1),rnd.uniform(-1.1,.4),rnd.uniform(-1,1))*rnd.uniform(.05,1.2); b[1]=max(b[1],.07); hint=V(rnd.uniform(-1,1),rnd.uniform(-1,1),rnd.uniform(-1,1)); cases.append((a,b,hint))
-    m,end,over,turn,short=FG.ik(a,b,L1,L2,hint,floor=FL); worst=max(worst,abs(N(m-a)-L1),abs(N(end-m)-L2)); n_turn+=turn!=0; n_short+=short>0
+    m,end,over,turn,short,_=FG.ik(a,b,L1,L2,hint,floor=FL); worst=max(worst,abs(N(m-a)-L1),abs(N(end-m)-L2)); n_turn+=turn!=0; n_short+=short>0
     if not short: under=max(under,FL-m[1])
     n=N(b-a)
     if abs(L1-L2)+1e-4<=n<=(L1+L2)*.999: off_end=max(off_end,N(end-b))
@@ -32,15 +32,38 @@ report('IK-01','both bones keep their exact length in 4000 made-up solves with a
 report('IK-02','the middle joint is never under its floor when some bend direction clears it, and a target in reach is reached exactly (so a planted foot or a held hand does not move)',under<1e-9 and off_end<1e-12 and n_short>0,f'deepest under the floor: {max(under,0):.1e}; furthest an in-reach end is from its target: {off_end:.1e}; solves where no direction clears (reported as short, never hidden): {n_short}')
 least=True; same=True; k=0
 for a,b,hint in cases:
-    m0,_,_,_,_=FG.ik(a,b,L1,L2,hint); m,_,_,turn,short=FG.ik(a,b,L1,L2,hint,floor=FL)
+    m0,_,_,_,_,_=FG.ik(a,b,L1,L2,hint); m,_,_,turn,short,_=FG.ik(a,b,L1,L2,hint,floor=FL)
     if m0[1]>=FL: same=same and turn==0 and N(m-m0)<1e-12
     elif not short: k+=1; least=least and abs(m[1]-FL)<1e-9
 report('IK-03','least turn: a bend that already clears the floor is left exactly as it was; one that does not is turned only until the joint is ON the floor, no further',same and least and k>100,f'bends already clear, left untouched: {same}; turned ones resting exactly on the floor: {least} ({k} cases)')
-a=V(0,1,0); far=V(2,1,0); m,end,over,_,_=FG.ik(a,far,.4,.3,V(0,1,0)); near=a+V(.02,0,0); m2,end2,over2,_,_=FG.ik(a,near,.4,.3,V(0,1,0)); e1=max(abs(N(m-a)-.4),abs(N(end-m)-.3)); e2=max(abs(N(m2-a)-.4),abs(N(end2-m2)-.3))
-report('IK-04','a target too far or too near moves the END of the limb, never a bone: too far is reported as out of reach; too near (inside the difference of the two bones) used to leave the second bone the wrong length',e1<1e-9 and e2<1e-9 and over>0 and N(end-far)>1 and N(end2-near)>.05,f'too far: bones exact (error {e1:.1e}), out of reach by {over:.2f}; too near: bones exact (error {e2:.1e}), end {N(end2-near):.3f} from the target')
+a=V(0,1,0); far=V(2,1,0); m,end,over,_,_,_=FG.ik(a,far,.4,.3,V(0,1,0)); near=a+V(.02,0,0); m2,end2,over2,_,_,_=FG.ik(a,near,.4,.3,V(0,1,0)); e1=max(abs(N(m-a)-.4),abs(N(end-m)-.3)); e2=max(abs(N(m2-a)-.4),abs(N(end2-m2)-.3))
+report('IK-04','a target too far or too near moves the END of the limb, never a bone: too far is reported as out of reach; too near (inside the difference of the two bones) used to leave the second bone the wrong length',e1<1e-9 and e2<1e-9 and over>0 and N(end-far)>1 and N(end2-near)>.05 and abs(over2-N(end2-near))<1e-12,f'too far: bones exact (error {e1:.1e}), out of reach by {over:.2f}; too near: bones exact (error {e2:.1e}), end {N(end2-near):.3f} from the target')
 FG.P['m2 flat']=dict(hu=0.,hf=0,lean=80,LH=(.2,-.1,-.1),RH=(.2,-.1,.1),LF=(.6,0,-.06),RF=(.6,0,.06)); f=FG.Figure('dummy',1.7,[[0,0,0]],[[0,0]],[(0,'m2 flat')]); J=f.at(0.); h=1.7
 bl=max(abs(N(J[s+'knee']-J[s+'hip'])-FG.THIGH*h) for s in 'LR'); bs=max(abs(N(J[s+'ankle']-J[s+'knee'])-FG.SHIN*h) for s in 'LR'); kn=min(J[s+'knee'][1] for s in 'LR')
 report('IK-05','when no bend direction clears the floor (a made-up body lying with its pelvis in the ground and legs straight) the whole body rises and every limb is solved again: knees clear, bones exact, the rise is in the rig report',J['lift']>0 and kn>=.035*h-1e-9 and bl<1e-9 and bs<1e-9,f"body raised {J['lift']*h:.3f} m; lowest knee {kn:.4f} m against a floor of {.035*h:.4f} m; largest error of a leg bone's length: {max(bl,bs):.1e}")
+# ---- the degenerate cases (found by Dot at 1898b04: random sampling does not land on them). The old code divided a zero vector by 1e-9 and returned a limb with bones the wrong length and nothing in the report.
+def bones(a,b,l1,l2,hint,**k): m,end,over,turn,short,pole=FG.ik(V(*a),V(*b),l1,l2,V(*hint),**k); return max(abs(N(m-V(*a))-l1),abs(N(end-m)-l2)),m,end,over,pole
+def old_plain(a,b,l1,l2,hint):
+    a,b,hint=V(*a),V(*b),V(*hint); d=b-a; n=np.linalg.norm(d); hi=(l1+l2)*.999; n2=min(max(n,abs(l1-l2)+1e-4),hi); e=d/max(n,1e-9); end=b if n2==n else a+e*n2
+    c=(l1*l1+n2*n2-l2*l2)/(2*n2); h=math.sqrt(max(0,l1*l1-c*c)); q=hint-e*(hint@e); q=q/max(np.linalg.norm(q),1e-9); m=a+e*c+q*h; return max(abs(N(m-a)-l1),abs(N(end-m)-l2))
+DEG=[('pole along the limb',(0,0,0),(1,0,0),(1,0,0)),('pole against the limb',(0,0,0),(1,0,0),(-1,0,0)),('no pole at all',(0,0,0),(1,0,0),(0,0,0)),('pole along a vertical limb',(0,1,0),(0,0,0),(0,-3,0)),('pole along a slanted limb',(.2,.9,.1),(.7,.3,.5),(.5,-.6,.4))]
+res=[(nm,)+bones(a,b,.6,.7,h_) for nm,a,b,h_ in DEG]; again=[bones(a,b,.6,.7,h_)[1] for nm,a,b,h_ in DEG]; oldw=max(old_plain(a,b,.6,.7,h_) for nm,a,b,h_ in DEG)
+report('IK-06','the pole lies along the limb (parallel, antiparallel) or is no direction at all: both bones exact, the limb still bends (the joint is off the line), the same answer every time, and the solve says the bend direction was its own choice (pole 1)',all(r[1]<1e-12 and r[5]==1 for r in res) and all(N(r[2]-g)==0 for r,g in zip(res,again)) and all(N(np.cross(r[2]-V(*d_[1]),V(*d_[2])-V(*d_[1])))>.05 for r,d_ in zip(res,DEG)) and oldw>.05,f"largest bone error {max(r[1] for r in res):.1e} over {len(res)} cases, all flagged pole 1; negative control, the solve as it was: a bone wrong by {oldw:.3f}")
+r0=bones((0,0,0),(0,0,0),.6,.7,(0,1,0)); r1=bones((.3,.4,.5),(.3,.4,.5),.6,.7,(1,0,0)); r2=bones((0,0,0),(0,0,0),.6,.6,(0,0,0)); o0=old_plain((0,0,0),(0,0,0),.6,.7,(0,1,0))
+report('IK-07','both ends in one place: both bones exact, the end is moved to the nearest place the limb can reach and that distance is reported as out of reach, flagged pole 2',all(r[0]<1e-12 and r[4]==2 for r in(r0,r1,r2)) and abs(r0[3]-(.1+1e-4))<1e-9 and abs(N(r0[2]-V(0,0,0))-r0[3])<1e-12 and r1[4]==2 and o0>.05,f"bone errors {r0[0]:.1e}, {r1[0]:.1e}, {r2[0]:.1e}; end moved {r0[3]:.4f} from the target and reported as such; negative control, the solve as it was: a bone wrong by {o0:.3f}")
+rnd2=random.Random(11); worst_n=0.; wrong_side=0; fb=0; n_n=0; old_n=0.
+for _ in range(3000):
+    a=V(rnd2.uniform(-1,1),rnd2.uniform(0,1),rnd2.uniform(-1,1)); e=V(rnd2.gauss(0,1),rnd2.gauss(0,1),rnd2.gauss(0,1)); e/=N(e); b=a+e*rnd2.uniform(.2,1.2); p_=np.cross(e,V(rnd2.gauss(0,1),rnd2.gauss(0,1),rnd2.gauss(0,1))); p_/=N(p_)
+    ang=10**rnd2.uniform(-15,-2); hint=(e*math.cos(ang)+p_*math.sin(ang))*rnd2.choice((1,-1))*10**rnd2.uniform(-3,3); m,end,over,turn,short,pole=FG.ik(a,b,.6,.7,hint); n_n+=1
+    worst_n=max(worst_n,abs(N(m-a)-.6),abs(N(end-m)-.7)); fb+=pole==1; old_n=max(old_n,old_plain(a,b,.6,.7,hint))
+    if pole==0 and ang>1e-5: q=m-a-e*((m-a)@e); wrong_side+=(q@(hint-e*(hint@e)))<=0
+report('IK-08','near the singularity: 3000 made-up limbs with the pole between a millionth of a billionth of a radian and half a degree off the limb line, at any scale: both bones exact every time; where the pole still says a side, the bend is on that side',worst_n<1e-12 and wrong_side==0 and 0<fb<n_n and old_n>.01,f"largest bone error {worst_n:.1e}; bends on the wrong side of a usable pole: {wrong_side}; treated as no usable pole: {fb} of {n_n}; negative control, the solve as it was: a bone wrong by up to {old_n:.3f}")
+prev=None; big=0.; st_=set(); K=6000
+for j in range(K+1):
+    ay=.45-.35*j/K; m,end,over,turn,short,pole=FG.ik(V(0,ay,0),V(.82,.068,.03),.42,.42,V(.2,0,1),floor=.2); st_.add('short' if short>0 else 'turned' if turn else 'clear')
+    if prev is not None: big=max(big,N(m-prev))
+    prev=m
+report('IK-09','continuity at the joint limit: a hip is lowered in 6000 small steps (a made-up limb and a made-up floor) so the knee goes from clear, to resting on its floor, to no direction clearing; the knee never jumps from one step to the next',st_=={'clear','turned','short'} and big<.02,f"states passed through: {sorted(st_)}; hip step {.35/K*1000:.3f} mm; largest knee step {big*1000:.2f} mm (a flip to the other side would be about {2*.42*1000*.5:.0f} mm)")
 del FG.P['m2 flat']
 # ---- the sample scene, every frame: the repair changes knees and elbows only
 SC=planfile.load('scene34.py'); P=planfile.load('shots34.py'); N_=int(round((SC.T1-SC.T0)*SC.FPS)); real=FG.ik
@@ -50,7 +73,7 @@ def run(fn):
     finally: FG.ik=real
 NEW=run(real); FREE=run(lambda a,b,l1,l2,hint,floor=None:real(a,b,l1,l2,hint))          # the same scene with no floor limit at all
 def oldik(a,b,l1,l2,hint,floor=None):
-    m,end,over,_,_=real(a,b,l1,l2,hint); m=m.copy(); m[1]=max(m[1],floor) if floor is not None else m[1]; return m,end,over,0.,0.
+    m,end,over,_,_,_=real(a,b,l1,l2,hint); m=m.copy(); m[1]=max(m[1],floor) if floor is not None else m[1]; return m,end,over,0.,0.,0
 OLD=run(oldik); SEG=dict(thigh=('hip','knee',FG.THIGH),shin=('knee','ankle',FG.SHIN),upper=('sh','elbow',FG.UPPER),fore=('elbow','hand',FG.FORE))
 def lens(FR): return max(abs(N(j[s+p]-j[s+q])/(L*SC.F[w].h)-1) for fr in FR for w,j in fr.items() for s in 'LR' for p,q,L in SEG.values())
 def lowest(FR,k,fl): return min((j[s+k][1]-fl*SC.F[w].h) for fr in FR for w,j in fr.items() for s in 'LR')

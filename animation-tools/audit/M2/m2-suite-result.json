@@ -1,18 +1,18 @@
 {
- "total": 20,
- "passed": 20,
+ "total": 24,
+ "passed": 24,
  "tests": [
   {
    "id": "IK-01",
    "name": "both bones keep their exact length in 4000 made-up solves with a floor, whatever the target; the old way (solve, then push the joint up) does not",
    "state": "ok",
-   "detail": "largest error of a bone's length: 7.8e-16; the bend was turned in 465 of them; negative control, the old way: a bone the wrong length in 465"
+   "detail": "largest error of a bone's length: 2.8e-16; the bend was turned in 465 of them; negative control, the old way: a bone the wrong length in 465"
   },
   {
    "id": "IK-02",
    "name": "the middle joint is never under its floor when some bend direction clears it, and a target in reach is reached exactly (so a planted foot or a held hand does not move)",
    "state": "ok",
-   "detail": "deepest under the floor: 1.4e-16; furthest an in-reach end is from its target: 0.0e+00; solves where no direction clears (reported as short, never hidden): 1"
+   "detail": "deepest under the floor: 1.7e-16; furthest an in-reach end is from its target: 0.0e+00; solves where no direction clears (reported as short, never hidden): 1"
   },
   {
    "id": "IK-03",
@@ -31,6 +31,30 @@
    "name": "when no bend direction clears the floor (a made-up body lying with its pelvis in the ground and legs straight) the whole body rises and every limb is solved again: knees clear, bones exact, the rise is in the rig report",
    "state": "ok",
    "detail": "body raised 0.027 m; lowest knee 0.0595 m against a floor of 0.0595 m; largest error of a leg bone's length: 5.6e-17"
+  },
+  {
+   "id": "IK-06",
+   "name": "the pole lies along the limb (parallel, antiparallel) or is no direction at all: both bones exact, the limb still bends (the joint is off the line), the same answer every time, and the solve says the bend direction was its own choice (pole 1)",
+   "state": "ok",
+   "detail": "largest bone error 2.2e-16 over 5 cases, all flagged pole 1; negative control, the solve as it was: a bone wrong by 0.235"
+  },
+  {
+   "id": "IK-07",
+   "name": "both ends in one place: both bones exact, the end is moved to the nearest place the limb can reach and that distance is reported as out of reach, flagged pole 2",
+   "state": "ok",
+   "detail": "bone errors 0.0e+00, 0.0e+00, 1.1e-16; end moved 0.1001 from the target and reported as such; negative control, the solve as it was: a bone wrong by 0.671"
+  },
+  {
+   "id": "IK-08",
+   "name": "near the singularity: 3000 made-up limbs with the pole between a millionth of a billionth of a radian and half a degree off the limb line, at any scale: both bones exact every time; where the pole still says a side, the bend is on that side",
+   "state": "ok",
+   "detail": "largest bone error 4.4e-16; bends on the wrong side of a usable pole: 0; treated as no usable pole: 2053 of 3000; negative control, the solve as it was: a bone wrong by up to 0.599"
+  },
+  {
+   "id": "IK-09",
+   "name": "continuity at the joint limit: a hip is lowered in 6000 small steps (a made-up limb and a made-up floor) so the knee goes from clear, to resting on its floor, to no direction clearing; the knee never jumps from one step to the next",
+   "state": "ok",
+   "detail": "states passed through: ['clear', 'short', 'turned']; hip step 0.058 mm; largest knee step 0.66 mm (a flip to the other side would be about 420 mm)"
   },
   {
    "id": "LIMB-01",

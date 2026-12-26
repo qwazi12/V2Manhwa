@@ -18,9 +18,23 @@ def ik(a,b,l1,l2,hint,floor=None):
     floor: the middle joint is kept at or above this height INSIDE the solve, by turning the bend about the line a-b by the least angle that
     clears it. If no direction clears it, the joint is put at its highest and `short` says by how much it is still under: the caller must then
     raise the root and solve again (Figure.at does).
-    Returns the middle joint, the reachable end, how far the target was out of reach, the turn in degrees, and short."""
-    d=b-a; n=np.linalg.norm(d); hi=(l1+l2)*.999; n2=min(max(n,abs(l1-l2)+1e-4),hi); over=max(0,n-hi); e=d/max(n,1e-9); end=b if n2==n else a+e*n2
-    c=(l1*l1+n2*n2-l2*l2)/(2*n2); h=math.sqrt(max(0,l1*l1-c*c)); q=hint-e*(hint@e); q=q/max(np.linalg.norm(q),1e-9); C=a+e*c; turn=0.; short=0.
+    WHEN THE QUESTION HAS NO ANSWER the solve still returns a whole limb and says so in `pole`, it never returns a broken one:
+      pole 1: the hint lies along the limb (parallel, antiparallel, nearly so, or no direction at all), so it says nothing about which way to
+              bend. The bend is taken toward the first of up, x, z that is clearly not along the limb. Deterministic, and arbitrary: a reviewer
+              should look at it.
+      pole 2: the two ends are in one place, so the limb has no direction either. It is taken to hang straight down.
+    Returns the middle joint, the reachable end, how far the end is from the target (too far OR too near), the turn in degrees, short, pole."""
+    d=b-a; n=float(np.linalg.norm(d)); hi=(l1+l2)*.999; n2=min(max(n,abs(l1-l2)+1e-4),hi); pole=0
+    if n>1e-9: e=d/n
+    else: e=-UP; pole=2
+    end=b if n2==n else a+e*n2; over=float(np.linalg.norm(b-end))
+    c=(l1*l1+n2*n2-l2*l2)/(2*n2); h=math.sqrt(max(0,l1*l1-c*c)); q=hint-e*(hint@e); qn=float(np.linalg.norm(q)); C=a+e*c; turn=0.; short=0.
+    if not qn>1e-6*max(float(np.linalg.norm(hint)),1e-300):
+        for ax in(UP,V(1,0,0),V(0,0,1)):
+            q=ax-e*(ax@e); qn=float(np.linalg.norm(q))
+            if qn>.5: break
+        pole=max(pole,1)
+    q=q/qn; q=q-e*(q@e); q=q/float(np.linalg.norm(q))       # squared up to the limb a second time: a long pole nearly along the limb leaves rounding error in the first
     if floor is not None and h>1e-9:
         k=(floor-C[1])/h
         if k>q[1]:                                                  # the plain bend would put the joint under the floor
@@ -28,7 +42,7 @@ def ik(a,b,l1,l2,hint,floor=None):
             if k>=R: th=ph; short=(k-R)*h                           # no direction clears it
             else: w=math.acos(max(-1.,min(1.,k/R))); th=ph-w if ph>0 else ph+w      # the edge of the clear arc nearest the plain bend
             q=q*math.cos(th)+v*math.sin(th); turn=math.degrees(th)
-    return C+q*h,end,over,turn,short
+    return C+q*h,end,over,turn,short,pole
 AMAX=7.0   # m/s^2: about the most a shoe on stone can give a body (the blocking gate's figure too)
 class GroundPath:
     """Where a body is on the ground at any moment. Keys are [t,x,z] or [t,x,z,opt]: straight lines at steady speed between keys, as authored.
@@ -195,11 +209,11 @@ class Figure:
         hp=math.radians(A['hp']+A['lean']*.35); hf,hr=fr(y+A['tw']+A['hd']); hdir=hf*math.sin(hp)*.5+UP*math.cos(hp)*.9+up*.3; hdir/=np.linalg.norm(hdir); nose=hf*math.cos(hp)-UP*math.sin(hp); lift=0.
         for _ in range(8):      # knees and elbows stay above the ground inside the solve. Only if no bend direction clears it does the whole body rise (lift) and every limb is solved again. No joint is moved afterwards.
             hip=A['hip']+V(0,.004*h*math.sin(lv*2.1)+lift,0); neck=hip+up*TORSO*h; head=neck+hdir*.095*h; need=0.
-            J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.,turn=0.,lift=lift/h)
+            J=dict(hip=hip,neck=neck,head=head,nose=nose,up=hdir,chestf=cf,chestr=cr,spine=up,face=f,right=r,over=0.,turn=0.,lift=lift/h,pole=0)
             for n,sg in(('L',-1),('R',1)):
-                a0=hip+r*sg*.05*h; tgt=A[n+'F'].copy(); tgt[1]=max(tgt[1],ANK*h) ; kn,an,ov,tk,sk=ik(a0,tgt,THIGH*h,SHIN*h,f+r*sg*.18+UP*.15,floor=.035*h)
-                sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); el,ha,oa,te,se=ik(sh,ht,UPPER*h,FORE*h,-cf*.7-UP*.6+cr*sg*.5,floor=.02*h)
-                J.update({n+'hip':a0,n+'knee':kn,n+'ankle':an,n+'sh':sh,n+'elbow':el,n+'hand':ha}); J['over']=max(J['over'],ov/h); J['overarm']=max(J.get('overarm',0),oa/h); J['neckyaw']=A['hd']; J['turn']=max(J['turn'],abs(tk),abs(te)); need=max(need,sk,se)
+                a0=hip+r*sg*.05*h; tgt=A[n+'F'].copy(); tgt[1]=max(tgt[1],ANK*h) ; kn,an,ov,tk,sk,pk=ik(a0,tgt,THIGH*h,SHIN*h,f+r*sg*.18+UP*.15,floor=.035*h)
+                sh=neck-up*.03*h+cr*sg*.115*h; ht=A[n+'H'].copy(); ht[1]=max(ht[1],.018*h); el,ha,oa,te,se,pe=ik(sh,ht,UPPER*h,FORE*h,-cf*.7-UP*.6+cr*sg*.5,floor=.02*h)
+                J.update({n+'hip':a0,n+'knee':kn,n+'ankle':an,n+'sh':sh,n+'elbow':el,n+'hand':ha}); J['over']=max(J['over'],ov/h); J['overarm']=max(J.get('overarm',0),oa/h); J['neckyaw']=A['hd']; J['turn']=max(J['turn'],abs(tk),abs(te)); J['pole']=max(J['pole'],pk,pe); need=max(need,sk,se)
             if need<=1e-9: break
             lift+=2*need+1e-4*h
         return J
