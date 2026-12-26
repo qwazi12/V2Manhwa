@@ -13,6 +13,12 @@
 - Rights check before any finished video is published.
 
 ## Log (append-only, newest first)
+### 2026-12-25 — Whole-chapter plan
+- Owner asked for the full chapter animation. Read all 93 panels in order: one location (the palace courtyard at night), six sequences.
+- Added `animation-tools/plan/chapter34.py` (96 shots, 2 min 39 s: 72 staged from panels, 24 new gap drawings) and `film/plan_sheet.py` (planning sheet builder).
+- State: sequence 2 is the sample (review cut 2; 6 of 22 shots pass the movement check). Sequences 1 and 3 to 6 are planned on paper only: not yet blocked in grey, not drawn.
+- Shot lengths and the new gap shots are our own choices, provisional until the owner approves.
+
 ### 2026-12-25 — One repo
 - Moved the full tool set here from the private working copy: film tools, grey 3D tools, all gates, regression library, world engine, chapter 34 plans.
 - Replaced local folder paths with environment settings. Scanned the commit for names, paths and keys: clean.
