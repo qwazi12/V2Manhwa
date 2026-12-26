@@ -288,13 +288,13 @@
    "id": "RUN-04",
    "name": "made twice from nothing, the output is the same: same movement data, same world, same verdicts, same findings",
    "state": "ok",
-   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1554 findings identical: True"
+   "detail": "movement data identical: True; world identical: True; verdicts identical: True; 1601 findings identical: True"
   },
   {
    "id": "RUN-05",
    "name": "run again with nothing changed, no stage does any work and no version moves",
    "state": "ok",
-   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 12.7 s; versions unchanged: [1, 1]"
+   "detail": "{'code': 'REGISTERED', 'bake': 'CURRENT', 'grey': 'CURRENT'} in 12.9 s; versions unchanged: [1, 1]"
   },
   {
    "id": "RUN-06",
@@ -414,7 +414,7 @@
    "id": "GEN-01",
    "name": "no general tool names the sample chapter or carries a plan of its own: each must be told which plan and which data",
    "state": "ok",
-   "detail": "21 general tools searched, chapter names found: none; run with no plan, each refuses with its usage line: True"
+   "detail": "22 general tools searched, chapter names found: none; run with no plan, each refuses with its usage line: True"
   },
   {
    "id": "RUN-21",

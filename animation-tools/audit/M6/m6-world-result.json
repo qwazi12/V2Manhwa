@@ -2,7 +2,7 @@
  "suite": "m6-world",
  "rules": {
   "world": "wld-1",
-  "assemble": "asm-4"
+  "assemble": "asm-5"
  },
  "passed": 27,
  "of": 27,
@@ -135,9 +135,9 @@
   },
   {
    "id": "WLD-R0",
-   "name": "the rig changes of 26 Dec (a head that follows, a chest that breathes) change nobody they are not given to: the scene with the recovery cut out bakes to the very file the old drawings were made over",
+   "name": "the rig changes of 26 Dec (a head that follows, a chest that breathes) change nobody they are not given to: the scene with the recovery cut out (and hair on its own wind, as then) bakes to the very movement the old drawings were made over, in every joint, hair point and stone on every frame",
    "state": "ok",
-   "detail": "sha256 b5d2fe579894e916, wanted b5d2fe579894e916"
+   "detail": "fingerprint of all joints, hair and stones dbaf255fd047532a, wanted dbaf255fd047532a"
   },
   {
    "id": "WLD-R1",
@@ -167,7 +167,7 @@
    "id": "RUN-W1",
    "name": "it is a gate of the pipeline, not a note: the release policy requires it of every movement file and the runner has a check wired to it",
    "state": "ok",
-   "detail": "policy bake gates: source, joints, movement, camera, blocking, contact, timeline, continuity, actors"
+   "detail": "policy bake gates: source, joints, movement, camera, blocking, contact, timeline, continuity, actors, composition"
   }
  ]
 }

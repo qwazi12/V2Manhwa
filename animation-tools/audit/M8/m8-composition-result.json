@@ -1,0 +1,118 @@
+{
+ "suite": "m8-composition",
+ "rules": {
+  "composition": "cmp-1"
+ },
+ "passed": 18,
+ "of": 18,
+ "tests": [
+  {
+   "id": "CMP-P1",
+   "name": "framed as the panel is: an extreme close-up in profile, facing left, in the middle. Every rule passes",
+   "state": "ok",
+   "detail": "CMP-01 PASS: both say extreme close-up; CMP-00 PASS: a is \"FIGURE (the test figure)\" in the record of p1; CMP-02 PASS: a's head is 73% of the picture's height: that is extreme close-up; CMP-03 PASS: left in both; CMP-06 PASS: a's face is turned 90 degrees away from the camera: that is profile; CMP-04 PASS: panel: centre of the subject's box at 50% of the width (middle third);"
+  },
+  {
+   "id": "CMP-N1",
+   "name": "THE SHOT H FAULT, made up: the panel is an extreme close-up; the plan called it a close-up and the camera shows the head small with empty frame. The plan fails for saying a different size than the panel, and the camera fails on what it actually shows",
+   "state": "ok",
+   "detail": "CMP-01 FAIL | the plan says close-up; the record of p1 says extreme close-up. The plan gives no reason ;; CMP-02 FAIL | a's head is 45% of the picture's height: that is close-up"
+  },
+  {
+   "id": "CMP-N1b",
+   "name": "a reason written in the plan does not pass a different size: it goes to a person, and what the camera shows is still measured against the panel",
+   "state": "ok",
+   "detail": "CMP-01 NEEDS REVIEW | the plan says close-up; the record of p1 says extreme close-up. The plan's reason: the line is long and needs room for t ;; CMP-02 FAIL"
+  },
+  {
+   "id": "CMP-N1c",
+   "name": "the measure is against the panel, not against the plan: plan and camera agree on an extreme close-up but the panel is a close-up; the plan fails and the head (far over the close-up band) fails",
+   "state": "ok",
+   "detail": "CMP-01 FAIL | the plan says extreme close-up; the record of p1 says close-up. The plan gives no reason ;; CMP-02 FAIL | a's head is 134% of the picture's height: that is extreme close-up"
+  },
+  {
+   "id": "CMP-N2",
+   "name": "facing is what the picture shows: the figure turned the other way fails; the same figure seen from the far side (so it reads the other way on screen) fails; a stated reason goes to a person",
+   "state": "ok",
+   "detail": "turned: the record says left; in the frame a faces right ;; far side: FAIL ;; with a reason: NEEDS REVIEW"
+  },
+  {
+   "id": "CMP-N2b",
+   "name": "a figure facing the camera where the panel has a profile is not called left or right: it goes to a person",
+   "state": "ok",
+   "detail": "CMP-03 NEEDS REVIEW | the record says left; in the frame a faces neither side (toward or away from the camera)"
+  },
+  {
+   "id": "CMP-N3",
+   "name": "place in the frame: the panel has the subject at the left and the frame has it in the middle (a neighbouring third): for a person. Panel right, frame left (opposite thirds): fail",
+   "state": "ok",
+   "detail": "neighbour: panel: centre of the subject's box at 15% of the width (left third); frame: a's head at 50% (middle third) ;; opposite: panel: centre of the subject's box at 85% of the width (right third); frame: a's head at 31% (left third)"
+  },
+  {
+   "id": "CMP-N4",
+   "name": "no record is not a pass: a shot made from a panel whose record was not given is NEEDS REVIEW and nothing else is claimed",
+   "state": "ok",
+   "detail": "1 finding: CMP-00 NEEDS REVIEW | no record was given for panel p1: the framing of this shot is not checked against its source"
+  },
+  {
+   "id": "CMP-N5",
+   "name": "what the record does not say is not guessed: no size in words, no one side stated, or the subject not found among its characters: each is for a person",
+   "state": "ok",
+   "detail": "no size: the record of p1 states no shot size in words this can read (\"Tall vertical composition wi ;; no side: NEEDS REVIEW ;; not found: the record of p1 shows 1 character(s), none found as a (SOURCE_CAST word: 'FIGURE'); size, facing and place of"
+  },
+  {
+   "id": "CMP-P2",
+   "name": "what it does not judge: a shot with no source panel gets no finding at all; a panel with no character in it (a beam, a blast) is judged on its stated size only",
+   "state": "ok",
+   "detail": "no panel: 0 findings ;; no character: [('CMP-01', 'PASS'), ('CMP-00', 'PASS')]"
+  },
+  {
+   "id": "CMP-W1",
+   "name": "reading the record's words: the longer size name wins over the shorter one inside it, a hand's own left or right is not a side of the picture, and a sentence that names both sides or neither gives none",
+   "state": "ok",
+   "detail": "'medium close-up'; 'extreme close-up'; 'full'; 'medium'; None; 'right'; None; None"
+  },
+  {
+   "id": "CMP-N6",
+   "name": "a full shot shows the whole figure: aimed at his middle, head to foot is in the picture and it passes; aimed at his head, the same shot at the same size cuts his feet and fails. A close-up, which cuts the body by design, gets no such finding",
+   "state": "ok",
+   "detail": "whole: a is cut by the edge of the picture on 0 of 24 frame(s) ;; cut: a is cut by the edge of the picture on 24 of 24 frame(s), from frame 0 ;; close-up: CMP-05 absent"
+  },
+  {
+   "id": "CMP-N7",
+   "name": "the view is the panel's: where the record says three-quarter, a face turned 45 degrees from the camera passes, a full profile fails, one just past the band is for a person; a head tipped far back but turned the same 45 degrees is still three-quarter, and a face pointing straight up has no turn to measure and is for a person",
+   "state": "ok",
+   "detail": "PASS: a's face is turned 45 degrees away from the camera: that is three-quar ;; FAIL: a's face is turned 90 degrees away from the camera: that is profile ;; NEEDS REVIEW: a's face is turned 70 degrees away from the camera: that is profile ;; PASS: a's face is turned 45 degrees away from the camera: that is three-quar ;; NEEDS REVIEW: a's face points nearly straight up or down on most frames: there is no"
+  },
+  {
+   "id": "CMP-W2",
+   "name": "reading the view from the record's words: the camera sentence first, then the character's own facing; a record that names no view gives none, so nothing is judged",
+   "state": "ok",
+   "detail": "'three-quarter'; 'profile'; 'frontal'; 'frontal'; 'from behind'; None"
+  },
+  {
+   "id": "RUN-C1",
+   "name": "it is a gate of the pipeline: the release policy requires it of every movement file and the runner has a check wired to it",
+   "state": "ok",
+   "detail": "policy: composition cmp-1; routed: True"
+  },
+  {
+   "id": "CMP-R1",
+   "name": "KNOWN FAULT, found by Dot on 26 Dec: shot H was planned as a close-up with the profile right of centre and an empty wall, where panel 006_001 is an extreme close-up. With the camera and the word the plan had then, it fails on both; as the shot is now, every rule passes",
+   "state": "ok",
+   "detail": "then: CMP-01 FAIL, CMP-02 FAIL | hero's head is 46% of the picture's height: that is close-up ;; now: hero's head is 74% of the picture's height: that is extreme close-up; left in both; hero's face is turned 64 degrees away from the camera: that is three-quarter or profile; panel: centre of the subject's box at 53% of the width (middle third); frame: hero's head "
+  },
+  {
+   "id": "CMP-R2",
+   "name": "KNOWN FAULT, found by this gate on 26 Dec: shot Q is the panel's full-body shot of the man staggering out of the haze, and as he came toward the camera his feet left the bottom of the picture for the last quarter of the shot. With the camera it had then it fails; as it is now he is whole on every frame",
+   "state": "ok",
+   "detail": "then: younghoon is cut by the edge of the picture on 11 of 43 frame(s), from frame 503 ;; now: younghoon is cut by the edge of the picture on 0 of 43 frame(s); younghoon's head is 10% of the picture's height: that is full; younghoon's face is turned 7 degrees away from the camera: that is frontal"
+  },
+  {
+   "id": "CMP-R3",
+   "name": "KNOWN FAULT, found by this gate on 26 Dec: shot T (he coughs blood, panel 007_001, an extreme close-up from below) was planned as a close-up, with the head at four tenths of the picture and drifting to the right edge as it snapped back. Then it fails on the word and on the size; now both pass, the view is the panel's three-quarter and the head stays in the panel's third",
+   "state": "ok",
+   "detail": "then: CMP-01 FAIL, CMP-02 FAIL | younghoon's head is 40% of the picture's height: that is close-up, CMP-04 NEEDS REVIEW ;; now: younghoon's head is 65% of the picture's height: that is extreme close-up or close-up; younghoon's face is turned 52 degrees away from the camera: that is three-quarter; panel: centre of the subject's box at 50% of the width (middle third); frame: younghoon's "
+  }
+ ]
+}

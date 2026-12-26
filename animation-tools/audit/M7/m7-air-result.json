@@ -100,7 +100,7 @@
    "id": "AIR-R1",
    "name": "KNOWN FAULT, measured by Dot on 26 Dec: in the sample scene the hair was pushed by a wind of its own while the stones answered the world field, almost opposite at film frame 619. With the hair asking the world field (HAIR_AIR), the two are one direction at the three moments measured",
    "state": "ok",
-   "detail": "the scene file as it is still uses its own wind (the switch is off until the hair guides can be reissued): 0.7, 145.9, 179.1 degrees apart at 22.91, 25.28 and 35.99 s; with the switch on: 0.0, 0.0, 0.0"
+   "detail": "the hair's old wind against the world field: 0.7, 145.9, 179.1 degrees; the scene file as it is uses the world field: 0.0, 0.0, 0.0 degrees apart at 22.91, 25.28 and 35.99 s; with the switch on: 0.0, 0.0, 0.0"
   },
   {
    "id": "AIR-R2",

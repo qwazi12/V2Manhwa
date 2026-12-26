@@ -6,6 +6,7 @@
   "note": "internal test only; no release permission on record"
  },
  "plan": "grey3d/shots34.py",
+ "records": "ch34/records",
  "stages": [
   {
    "id": "code",

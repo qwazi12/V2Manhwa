@@ -3,8 +3,8 @@
  "passed": 56,
  "evidence": {
   "sources": {
-   "grey3d/scene34.py": "0ad0c7ab218c25c8d3f53e4498f5cd16df91d12d171ab4f15185a077a282e2b5",
-   "grey3d/shots34.py": "856de65b3b76002c5fe50455465e0b8a17259a3e37ae461fcd3139cf084388b0",
+   "grey3d/scene34.py": "4b4b402fdb2095a2db2a7a43330b5f2f46617df25d5f316349f390072ce45201",
+   "grey3d/shots34.py": "8c7d599fb6d2d6b5a35b49c73be84b5e4b6fae14714216e5022ac4e30717e509",
    "grey3d/figure.py": "bedd36a81bc80e82b4e66e0598fd0ddb92ddd95394ce92d0b2b42af0e4e29be6",
    "grey3d/bake.py": "3653facb34d8d28b34e4adebb7171c87d3610d15d2d041012329916793ed1e37",
    "grey3d/cam.py": "c7c69512726839acb34613233464f7b90689ba407c70d01e0c1d3701761c62a6",
@@ -14,7 +14,7 @@
    "gates/continuity.py": "26ed609bf0fdfa21f53b740d3fe99af7dc63224c608842ef622cc12536be5909",
    "gates/interaction_check.py": "74b4b603a511e299013615da96046921565295f87a029eb1509dd57061c8aeef"
   },
-  "sources_sha256": "72bb2da16f100c2c0fda74f788ddc5a90d01d5be125a2f59a4bfa8cf7096c021",
+  "sources_sha256": "a2fc6bf8c02a58352b3f6d6c7fd4f782e5a481d8249506225ffa8c44ecc03b45",
   "data_sha256": null,
   "data": "made in process from these sources"
  },

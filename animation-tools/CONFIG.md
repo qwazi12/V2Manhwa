@@ -7,7 +7,8 @@ Field | Meaning
 `name` | short plain name; also the default output folder `out/NAME/`
 `about` | one line for the report
 `source.origin`, `source.note` | where the material came from. A project file cannot grant release permission: only the owner's signature can
-`plan` | path of the shot plan (a Python file with `SHOTS`, optional `ANCHORS`), for projects with baked movement. A rig contract written into a plan does not count: see Model sheets below
+`records` | optional: folder of panel records (`PANEL.json`, made by the chapter analyser: the panel's camera sentence and each character's box and facing). The composition gate reads them. They are private source material and are not in this repository; with no folder, or none on disk, every shot made from a panel is NEEDS REVIEW, never a pass
+`plan` | path of the shot plan (a Python file with `SHOTS`, optional `ANCHORS`, optional `SOURCE_CAST`), for projects with baked movement. A rig contract written into a plan does not count: see Model sheets below
 `stages` | list, in order
 
 A stage is one of:
@@ -25,7 +26,7 @@ Projects today: `ch34-sample.json` (the 708-frame regression scene), `storm-stre
 Kind | Gates and rule versions
 ---|---
 plan | coverage cov-2, frames tl-2
-bake | source src-1, joints jnt-1, movement mov-8, camera cam-4, blocking blk-6, contact int-1, timeline tl-2, continuity cut-3, actors wld-1
+bake | source src-1, joints jnt-1, movement mov-8, camera cam-4, blocking blk-6, contact int-1, timeline tl-2, continuity cut-3, actors wld-1, composition cmp-1
 sheet | sheet sheet-1
 design | sheetdata sheetdata-1, design owner-design-1 (a person, role owner)
 rig | rig rig-2
@@ -64,6 +65,7 @@ Guide pack for the artist: pose pictures, frame ids, camera, joints | `finish/gu
 Assembly: drawings to sheet, stack, frames, video, contact sheet | `finish/assemble.py` | asm-5 (ASM-01, 02, 03, 05 to 10, VID-01), background bkd-2 (`finish/backdrop.py`) | `finish/README.md`
 World actors: everybody in a scene has a state, a reason and an answer to what happens, on screen or off | `gates/world_actors.py` | wld-1 (WLD-01 to WLD-07) | below
 One air: hair, cloth, branches, leaves, dust and loose things answer one field, each as what it is | `world/air.py`, `world/engine.py` | air-1 (AIR-01 to AIR-08) | below; not yet a runner stage
+Source composition: a shot made from a panel is framed as the panel is | `gates/composition.py` | cmp-1 (CMP-00 to CMP-06) | below; a gate of every movement file
 
 - **Measurements are bound to pictures.** A model sheet names the turnaround views its numbers come from (`"parents": [{"asset", "sha256"}]`); DSN-06 fails a sheet with no parents, with a parent that is not the file on disk, or with a bone length that does not follow from the landmarks on those views. An approval names every file hash and the set's own data; any change voids it (DSN-07). A made-up set (`"fixture": true`) never passes as the design.
 - **Cadence (finished film is always 24 frames a second).** Fewest drawings a second, and the longest a drawing may be held: dialogue 8 (3 frames), walk 12 (2), run 12 (2), action 24 (1), moving camera 24 (1), continuous effects 24 (1). A hold must be declared with a reason and goes to a person. Copies of one drawing under different names are one drawing (EXP-04).
@@ -205,13 +207,42 @@ Engine changes that go with it:
 - `World.strand(stiff=...)` now uses stiffness. Before, the value was accepted and ignored. The default 0 behaves as before.
 
 **The sample's hair: `HAIR_AIR`.** `grey3d/bake.py` moves hair by the scene's own `wind()` unless the scene file sets
-`HAIR_AIR=dict(gain={...})`; then every hair node is moved by `World.field` at that node. The sample scene does **not** set it yet, so its bake
-is byte for byte what it was. Measured fault while it is off: hair wind and world field 179.1 degrees apart at film frame 619. With it on they
-are 0.0 degrees apart, no body joint and no stone changes, and hair guides move (shot W: up to 55 px), so every drawing that shows hair
-must be judged again. Switching it on is therefore a decision about drawings, taken with whoever draws them.
+`HAIR_AIR=dict(gain={...})`; then every hair node is moved by `World.field` at that node. **The sample scene sets it since 26 Dec**
+(`gain={'vortex pull': 2.2, 'blast': 1.8, 'night breeze': .7}`; the gains are our own choice, not source fact). Measured fault before: hair wind
+and world field 179.1 degrees apart at film frame 619. Now they are 0.0 degrees apart. Between the two, no body joint and no stone changes
+on any frame (test AIR-R2), and hair guides move (shot W: up to 55 px), so every drawing that shows hair made over the earlier movement
+is stale and the assembler refuses it (ASM-08).
 
 What this is not: a fluid solver. Air does not flow round things, shelter is a shadow behind a solid, and grains do not collide.
 Cloth here is a strand, not a surface. Nothing draws from these tracks yet.
+
+## Framed as the panel is (gates/composition.py, cmp-1)
+A shot whose plan names a source panel must look like that panel: same size, same view, same side, same place, and the whole figure where the
+panel shows one. It is measured on the baked camera and joints, against the panel's record. It does not judge acting, drawing or likeness.
+
+Rule | What it checks | Verdicts
+---|---|---
+CMP-00 | the panel has a record, and the shot's subject is found among the record's characters (`SOURCE_CAST` in the plan: actor id to a word of the record's name) | no record, or subject not found: NEEDS REVIEW
+CMP-01 | the size the plan states is the size the record states | different: FAIL; different with `src_differs='reason'` in the plan: NEEDS REVIEW; record states no size: NEEDS REVIEW
+CMP-02 | the camera shows the size the record states: the subject's head as a share of picture height, middle half of the shot's frames, in the camera gate's own bands (`grey3d/camera_gate.py` `SIZE`, one table for both gates) | outside: FAIL; within `EDGE` (10%) of the band: NEEDS REVIEW
+CMP-03 | the subject faces the side of the picture the record says | opposite: FAIL; plan `flip='reason'`: NEEDS REVIEW; toward or away from the camera, or record names no one side: NEEDS REVIEW
+CMP-04 | close shots: the head is in the same third of the frame, left to right, as the subject's box in the panel | neighbouring third: NEEDS REVIEW; opposite: FAIL
+CMP-05 | a full shot shows the subject from the top of the head to both feet | cut on more than `CUT_MAX` (10%) of the shot's frames: FAIL
+CMP-06 | the view is the record's (frontal 0 to 35, three-quarter 25 to 65, profile 60 to 115, from behind 110 to 180): the turn, seen from above, between where the face points and the line to the camera | outside: FAIL; within `VIEW_EDGE` (10 degrees): NEEDS REVIEW; face pointing straight up or down: NEEDS REVIEW; record names no view: no finding
+
+All numbers are diagnostic defaults. A shot with no source panel gets no finding. A panel with no character in it (a beam, a blast) is
+judged on its stated size only. The subject is the shot's `focus`, else `on`, else the first of `who`.
+
+The sample, 26 Dec. On the movement before: H FAIL (plan and camera a close-up, head 46% of the picture; panel 006_001 is an extreme
+close-up), T FAIL (the same, head 40%; panel 007_001), Q FAIL (full shot, feet out of the picture on 11 of 43 frames). Changed, cameras
+only, world positions untouched: H, P and T re-framed as extreme close-ups, T's camera now goes with the head as it snaps back, P turned to
+the panel's three-quarter view, Q widened so he is whole. Now: nothing fails; 8 findings are for a person (three records state no size in
+words; three state no one side; Q's figure faces the camera where the record says left; W shows the hero at 22 degrees where the record
+says three-quarter, and W's camera was left alone because drawings exist over it).
+
+Not covered: vertical placement, tilt and canted frames, how much of a group is in the picture, where the gaze goes, anything about the
+drawn face. Panel records are not yet registered inputs of the runner, so a changed record does not by itself make an old verdict stale;
+each CMP-00 finding names the record's hash so a person can see which record was read.
 
 ## Entrances that form (gates/continuity.py, rule PRES-03)
 

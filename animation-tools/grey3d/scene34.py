@@ -128,6 +128,8 @@ def cam(t):
     q=CAM.shot(SHOTS,t); e,l,f,r=CAM.path(q,t,lambda i,u:F[i].root(u)); return (q['t'][0],q['t'][1],q['id']+' '+q['panel'],q['beat'],0,0,f,r),e,l
 # ---- what the baker needs from this scene besides the figures: its world, and the air the hair moves through
 WORLD='../world/ch34-courtyard.json'
+HAIR_AIR=dict(gain={'vortex pull':2.2,'blast':1.8,'night breeze':.7})   # hair is moved by the world's own field at every node (world/engine.py field), the one the loose stones answer; wind() below is no longer used for it.
+# How strongly hair answers each force is OUR CHOICE: set so it streams near level toward the storm as in panels 005_001 and 006_001; the breeze at the hair material's own catch
 HAIR_LIFT=dict(ponytail=.05)                                    # where the hair is tied, above (+) or below (-) the back of the head; others -.02
 def pull(t): return max(0,min(1,(23.0-t)/.1)) if t<23.1 else 0
 def wind(t,n,i,a0):                                             # the storm's pull towards the vortex, the blast at 23 s, and a little moving air
