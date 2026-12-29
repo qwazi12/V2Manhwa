@@ -1,0 +1,14 @@
+{
+  "name": "ch34-catch-pixel-proof",
+  "note": "Shots U, V, W of the 708-frame chapter 34 movement: he sways, the hero runs in, brakes, reaches, takes the weight and steadies him. The movement file is supplied at run time; it is not in this repository.",
+  "kit": "kits/ch34.json",
+  "first": 598, "last": 707,
+  "width": 384, "height": 216, "margin": 1, "scale": 5,
+  "actors": ["hero", "younghoon", "ponytail", "topknot", "spiky", "fourth", "fifth"],
+  "contact_groups": [["hero", "younghoon"]],
+  "contacts": [{"a": "hero", "joint": "Rhand", "b": "younghoon", "from": 638, "to": 707}],
+  "cadence": {"ones_at": 2.0, "twos_at": 0.15},
+  "leads": ["hero", "younghoon"],
+  "compare": [{"f": 607, "panel": "page006_panel_007"}, {"f": 630, "panel": null}, {"f": 638, "panel": null}, {"f": 655, "panel": "page008_panel_001"}, {"f": 700, "panel": "page008_panel_001"}],
+  "limits": {"flicker_pass": 0.0015, "flicker_review": 0.006, "orphans_pass": 60, "orphans_review": 160, "outline_pass": 0.9, "outline_review": 0.75}
+}
