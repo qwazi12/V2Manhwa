@@ -81,7 +81,10 @@ def main():
         # ---- colours
         out = np.zeros((RH, RW), np.int32)
         # sky: bands with a fixed screen dither, cloud drifting in whole pixels
-        t = fr['t']; tq = (f // 4) * 4 / meta['fps']; yaw = math.atan2(fr['cam']['fwd'][1], fr['cam']['fwd'][0]); pan = int(round(yaw * fr['focal_px'] * .6))
+        t = fr['t']; tq = (f // 4) * 4 / meta['fps']; yaw = math.atan2(fr['cam']['fwd'][1], fr['cam']['fwd'][0]); panr = yaw * fr['focal_px'] * .6
+        if fi and MF[fi - 1]['shot'] == fr['shot'] and abs(panr - pan_prev) < .8: pan = pan_prev      # hold: the far layers may not step back and forth on a rounding edge
+        else: pan = int(round(panr))
+        pan_prev = pan
         g = (yy / RH) * 1.55 * (len(P.sky) - 1) + (bay - .5) * .9; sk = np.clip(np.floor(g + .5), 0, len(P.sky) - 1).astype(np.int32); sky = np.array(P.sky)[sk]
         cx = ((xx + pan + int(tq * 6)) // 3) % 2048; cv = cloudtex[(yy + 20) % 256, cx] - (yy / RH) * .55
         sky = np.where(cv > .60, P.cloud[0], sky); sky = np.where(cv > .72, P.cloud[1], sky); sky = np.where(cv > .86, P.cloud[2], sky)

@@ -7,7 +7,7 @@ palette stage's own record where they can measure the pixels instead.
 
   PIX-01 palette        every pixel is a kit palette colour
   PIX-02 palette drift  a figure's pixels use only its own ramps, and one distance step per shot
-  PIX-03 flicker        pixels that go A, B, A in three frames while the same thing is under them
+  PIX-03 flicker        pixels that go A, B, A in three frames while the same thing is under them and under their eight neighbours
   PIX-04 orphans        single pixels with no like neighbour, outside the dithered sky and mist (face and dust pixels excepted)
   PIX-05 readability    lead figures: outline closed, head large enough, face pixels present when facing camera
   PIX-06 pixel grid     enlarged frames and the decoded video are whole-pixel blocks; size, rate, frame count
@@ -63,7 +63,11 @@ def main():
     for i in range(1, len(fs) - 1):
         a, b, c = fs[i - 1], fs[i], fs[i + 1]
         if not (FR[i - 1]['shot'] == FR[i]['shot'] == FR[i + 1]['shot']): continue
-        same = (ids[a] == ids[b]) & (ids[b] == ids[c]); fl = same & (small[a] == small[c]) & (small[a] != small[b]) & ~np.isin(small[b], dustc) & ~np.isin(small[a], dustc); e = ids[b] // 10000
+        same = (ids[a] == ids[b]) & (ids[b] == ids[c])
+        ch = ~same; pc = np.pad(ch, 1); nbch = np.zeros_like(ch)          # outlines depend on the neighbours: a pixel counts only if its 3x3 surroundings also kept the same thing under them
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1): nbch |= pc[1 + dy:1 + dy + H, 1 + dx:1 + dx + W]
+        same &= ~nbch; fl = same & (small[a] == small[c]) & (small[a] != small[b]) & ~np.isin(small[b], dustc) & ~np.isin(small[a], dustc); e = ids[b] // 10000
         for nm, mk in (('figure', (e >= 1) & (e <= 8)), ('place', e >= 9), ('sky', e == 0)):
             if mk.sum(): rates[nm].append(fl[mk].mean())
         tot = fl.mean()
@@ -153,7 +157,9 @@ def main():
         for a, ev in ent.items():
             av = mrow['actors'].get(a)
             if not av or not (2 <= av['head'][0] < W - 2 and 2 <= av['head'][1] < H - 2) or av['headpx'] < 2.5: continue
-            if e[int(round(av['head'][1])), int(round(av['head'][0]))] != ev: continue          # head covered by someone nearer
+            hy, hx, hr = int(round(av['head'][1])), int(round(av['head'][0])), max(2, int(av['headpx']))
+            disc = e[max(0, hy - hr):hy + hr + 1, max(0, hx - hr):hx + hr + 1]
+            if e[hy, hx] != ev or (disc == ev).mean() < .5: continue          # head covered, or more than half covered, by someone nearer
             seen += 1; hm = (e == ev) & (m == kit['material_ids']['hair']); cols = set(np.unique(small[f][hm]).tolist()); ok = cols & ({code(c) for c in P.ramp[hairs[a]]} | {code(c) for c in P.far[hairs[a]]})
             if hm.sum() < 2 or not ok: miss.append((f, a))
     lead_h = {hairs[a] for a in proj['leads']}

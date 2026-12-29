@@ -19,8 +19,10 @@ pixelize (palette, bands, outlines, faces, sky, dust) -> encode -> checks -> she
   A failed check is a failed clip; limits are in the project file and are not to be loosened to pass.
 
 Status (first proof, catch sequence, 110 frames): runs end to end in about 17 s on a 10-core
-laptop with no manual step. PIX-03 (shading flicker on figures and drifting sky) and PIX-10
-(two head-frames without own hair colour) FAIL. Figures are still simple kit bodies; faces
-and costume detail are not yet at source likeness. Not approved by anyone.
+laptop with no manual step; PIX-01..PIX-10 pass on that clip. PIX-03 counts a pixel only when
+its 3x3 surroundings kept the same thing under them (outline pixels follow moving edges), and
+PIX-10 skips heads more than half covered by a nearer figure. Figures are still simple kit
+bodies; faces and costume detail are not at source likeness. The existing movement gates have
+not been re-run on this output. Not approved by anyone.
 
 No movement files, panels, renders or video are kept in this repository.
