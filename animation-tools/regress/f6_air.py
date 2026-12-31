@@ -248,4 +248,28 @@ class AirTests(unittest.TestCase):
         o['tracks'][0]['provenance']['material_source']='unbound guess'
         self.assertEqual(verdict(A.check(m,s,o)),'FAIL')
 
+    def test_invisible_labels_never_produce_tracks_or_replay_pass(self):
+        for label in ('\u200b'*8,'\u115f\u1160\u3164\uffa0','\u2800\ufe0f\u034f\U000e0100','...'):
+            for target in ('material','field','exposure','contact','no_floor','entity'):
+                m,s,e=self.dust_fixture(120,1/120)
+                if target=='material':e['material_source']=label
+                elif target=='field':s['field']['source']=label
+                elif target=='exposure':e['exposure']['source']=label
+                elif target=='contact':e['settle_contact']['source']=label
+                elif target=='no_floor':
+                    e.update(settle_surface=None,no_surface_reason=label);e.pop('settle_contact')
+                else:e['id']=label
+                with self.subTest(label=repr(label),target=target):
+                    with self.assertRaisesRegex(A.AirError,'visible'):A.simulate(m,s)
+                    self.assertEqual(verdict(A.check(m,s,{})),'FAIL')
+
+    def test_multilingual_provenance_preserves_exact_input(self):
+        m,s,e=self.dust_fixture(120,1/120)
+        label='한지 \u200d e\u0301';e['material_source']=label
+        before=A.digest(s);out=A.simulate(m,s)
+        self.assertEqual(out['tracks'][0]['provenance']['material_source'],label)
+        self.assertEqual(out['inputs']['spec_sha256'],before)
+        self.assertTrue(out['diagnostic_only'])
+        self.assertEqual(verdict(A.check(m,s,out)),'PASS')
+
 if __name__=='__main__': unittest.main(verbosity=2)

@@ -46,7 +46,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))
 from grey3d.motion3_clock import MotionClock, ClockError
 
-VERSION = 'motion3-air-1.1'
+VERSION = 'motion3-air-1.2'
+# Format controls and variation selectors are C/M categories. Hangul
+# fillers are letters (Lo), and the braille blank is a symbol (So).
+_BLANK_GLYPHS = '\u115f\u1160\u3164\uffa0\u2800'
 INPUT = 'motion3-air-1'
 OUTPUT = 'motion3-air-tracks-1'
 EPS = 1e-9
@@ -65,7 +68,9 @@ def require(condition, msg):
 
 def text(value, label, *, missing_review=False):
     if value is None and missing_review: raise ReviewRequired(f'{label} missing')
-    require(isinstance(value, str) and bool(value.strip()), f'{label} must be nonempty text')
+    # Preserve exact IDs and provenance. Empty evidence must never replay as PASS.
+    require(isinstance(value, str) and any(c.isalnum() and c not in _BLANK_GLYPHS for c in value),
+            f'{label} needs a visible letter or number')
     return value
 
 

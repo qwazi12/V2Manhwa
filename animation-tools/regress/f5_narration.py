@@ -330,4 +330,19 @@ class Tests(unittest.TestCase):
         self.assertEqual(result['verdict'],'PASS')
         self.assertTrue(result['production_blocking'])
 
+    def test_27_blank_glyphs_do_not_count_toward_intent(self):
+        for glyph in '\u115f\u1160\u3164\uffa0\u2800\u034f\u200d\ufe0f\U000e0100':
+            for intent in (glyph*8,'Hold now'+glyph*8):
+                parts=fixture();parts[-1]['silences'][0]['intent']=intent
+                with self.subTest(intent=repr(intent)),self.assertRaisesRegex(A.AlignmentError,'visible'):
+                    self.run_align(*parts)
+
+    def test_28_multilingual_intent_preserves_original_pin_and_text(self):
+        parts=fixture();intent='천천히 손을 들어 올린다 \u200d e\u0301'
+        parts[-1]['silences'][0]['intent']=intent
+        args,pins=pack(*parts);result=A.align(*args,pins)
+        self.assertEqual(result['input_sha256']['plan'],sha(args[-1]))
+        self.assertEqual(result['silence_obligations'][0]['intent'],intent)
+        self.assertTrue(result['production_blocking'])
+
 if __name__=='__main__':unittest.main(verbosity=2)
