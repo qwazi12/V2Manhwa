@@ -236,6 +236,8 @@ def execute(m,policy,intent_id,out,exe,exe_sha,probe,probe_sha,*,production_enab
     and master in the normal runner and run final gate before release.
     """
     need(production_enable is True,'production mux execution is not explicitly enabled')
+    import final_on_record as FIN
+    need(policy.get('gates',{}).get('film',{}).get('final-decoded')==FIN.RULES,'current independent final decoder policy missing/stale')
     need(type(timeout) in (int,float) and 0<timeout<=1800,'invalid bounded mux timeout')
     out=Path(out).absolute();need(out.suffix.lower()=='.mov' and out.parent.is_dir() and not out.exists() and not out.is_symlink(),'fresh isolated MOV destination required')
     live,I,rows,D=_fresh(m,policy,intent_id);pins=_pins(exe,exe_sha,probe,probe_sha);pin=dict(intent=D['intent'],parents=D['parents'],guard_closure_sha256=D.get('guard_closure_sha256'),guard_parents=D.get('guard_parents',[]),source_sha256=D['source_sha256'],frames_sha256=sha(enc(rows)),pcm_sha256=D['pcm_sha256'],samples_per_channel=D['samples_per_channel'],rate=I['rate'],size=I['size'])
@@ -255,7 +257,7 @@ def execute(m,policy,intent_id,out,exe,exe_sha,probe,probe_sha,*,production_enab
             # revocation/new signed review cannot race this local publication.
             with m3._lock():
                 m3._load();I3,R3,D3=preflight(m3,policy,intent_id,owner=True);need(enc(I3)==enc(I) and enc(R3)==enc(rows) and enc(D3)==enc(D),'approval or source changed before publish');need(_pins(exe,exe_sha,probe,probe_sha)==pins and _file_identity(movie)==before,'tool/output changed before publish');need(not out.exists() and not out.is_symlink(),'destination appeared during mux');_publish(movie,out);published=True
-            return dict(format='lossless-mux-execution-2',authority='LOCAL_CANDIDATE_NOT_RELEASE_OR_PLAYBACK_APPROVAL',status='NEEDS REVIEW',inputs=pin,tools=pins,command=argv,output=dict(path=str(out),**before),decode_findings=F,registration=dict(required_parents=[D['intent']['id']]+[v['id'] for v in D['parents'].values()],gate='final-decoded-1',playback='independent exact full movie review still owed'))
+            return dict(format='lossless-mux-execution-2',authority='LOCAL_CANDIDATE_NOT_RELEASE_OR_PLAYBACK_APPROVAL',status='NEEDS REVIEW',inputs=pin,tools=pins,command=argv,output=dict(path=str(out),**before),decode_findings=F,registration=dict(required_parents=[D['intent']['id']]+[v['id'] for v in D['parents'].values()],gate='final-decoded',rule_version=policy['gates']['film']['final-decoded'],playback='independent exact full movie review still owed'))
     except MuxFailed:raise
     except Exception as e:raise MuxFailed(dict(format='lossless-mux-failure-2',phase=phase,status='FAIL_LOCAL_OUTPUT_MAY_EXIST_NOT_REGISTERED' if published else 'FAIL_NO_OUTPUT_PUBLISHED',reason=str(e)[:500],inputs=pin,tools=pins)) from e
 
