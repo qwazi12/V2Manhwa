@@ -12,8 +12,15 @@
     "world/world_storm_street.py",
     "world/engine.py",
     "world/qa.py",
-    "world/deliver.py"
-   ]
+    "world/deliver.py",
+    "world/storm-street.json"
+   ],
+   "assets": {
+    "world/storm-street.json": {
+     "sha256": "138fc26405ce55683653d90e7b734ba492cd2c5787a345fcb80e176d7120ad07",
+     "is": "the storm street as data; the script that makes it names it as its default place"
+    }
+   }
   },
   {
    "id": "world",
