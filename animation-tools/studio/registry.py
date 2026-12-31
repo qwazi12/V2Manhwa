@@ -1,0 +1,713 @@
+"""THE RULE REGISTRY: one list of every rule the studio can judge by, and what each one is missing.
+
+Two sources. (1) Gate modules that export REGISTRY (FOUNDATION.md, "Rule registration") are found and read. (2) Rules written before that
+contract are in the LEGACY table below. A legacy row states purpose, limit, tests and checker; it never states whether the rule is wired.
+
+`wired` is worked out from the code each time: starting at the functions in gateset.ROUTES (only for gates the policy requires and does not
+mark not-built) and at run.run, every function they reach is followed. A checker that is not reached is not wired, whatever anybody says.
+
+    python3 studio/registry.py            the gaps, counted and listed (exit 1 while there are any)
+    python3 studio/registry.py --json     the whole registry
+
+What this does not prove: that a named test really exercises its rule (only that the suite contains that test), or that a function that is
+reached is called on every path. A person still reads the tests."""
+import ast, dis, hashlib, importlib, importlib.util, json, re, sys, types
+from pathlib import Path
+R = Path(__file__).resolve().parent.parent
+VERSION = 'registry-1'
+SKIP = {'out', 'archive', 'audit', 'projects', 'regress', '__pycache__', '.store'}
+
+FIELDS = ('id', 'family', 'purpose', 'applies_to', 'inputs', 'unit', 'tolerance', 'tolerance_source', 'department', 'severity', 'controls', 'faults')
+
+# What a rule can apply to. obligations.py makes the entities; this is the shared vocabulary for `applies_to`.
+KINDS = {
+    'story': ['beat', 'panel', 'dialogue', 'narration'],
+    'people': ['character', 'body-part', 'joint', 'finger', 'facial-feature', 'physical-state', 'narrative-state'],
+    'things': ['costume', 'accessory', 'prop', 'weapon', 'material', 'attachment'],
+    'world': ['environment', 'terrain', 'weather', 'light', 'shadow', 'wind', 'particles', 'effect'],
+    'relations': ['contact', 'collision', 'support', 'force', 'reaction'],
+    'camera': ['camera-position', 'camera-move', 'lens', 'eyeline', 'screen-direction', 'composition', 'cut'],
+    'drawing': ['key-pose', 'breakdown', 'inbetween', 'exposure'],
+    'edit': ['asset', 'layer', 'frame', 'shot', 'transition', 'sound-cue', 'export'],
+}
+ALL_KINDS = {k for group in KINDS.values() for k in group}
+STUDIO = 'studio'                                       # applies_to for a rule about the studio's own records, not about anything in a film
+
+# Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
+SUITES = {
+    'm0': 'regress/m0.py', 'm1': 'regress/m1.py', 'm2': 'regress/m2.py', 'm3': 'regress/m3_design.py', 'm4': 'regress/m4_finish.py',
+    'm5': 'regress/m5_assemble.py', 'm6': 'regress/m6_world.py', 'm7': 'regress/m7_air.py', 'm8': 'regress/m8_composition.py',
+    'm9': 'regress/m9_art.py', 'm10': 'regress/m10_worker.py', 'm11': 'regress/m11_qa.py', 'm12': 'regress/m12_series.py',
+    'collision': 'regress/articulated_collision.py', 'dynamics': 'regress/articulated_dynamics.py', 'centroidal': 'regress/centroidal_solver.py',
+    'wrench': 'regress/contact_wrench.py', 'continuity': 'regress/support_continuity.py', 'braking': 'regress/test_translational_braking.py',
+    'reg': 'regress/run.py', 'world': 'world/test_world.py', 'plan': 'gate/test_plan_gate.py',
+    'f1': 'regress/f1_coverage.py', 'f2': 'regress/f2_character.py', 'f3': 'regress/f3_checkers.py', 'f4': 'regress/f4_evidence.py', 'f5': 'regress/f5_planner.py',
+}
+UNTOUCHED = 'untouched'                                 # the fault test also asserts that the same data without the fault passes
+DEFAULT = 'number in the checker; a working default, not calibrated on measured footage'
+LOGIC = 'exact; no number to tune'
+BY_MODEL = 'none: an image model gives the verdict'
+
+
+def rule(id, purpose, unit, tolerance, controls='', faults='', **over):
+    return dict(id=id, purpose=purpose, unit=unit, tolerance=tolerance, controls=controls, faults=faults, **over)
+
+
+def stated_version(file, _cache={}):
+    """the VERSION a gate module states, or RULES in modules from before the contract"""
+    path = R / file
+    if path not in _cache:
+        body = ast.parse(path.read_text()).body if path.is_file() else []
+        said = {t.id: n.value.value for n in body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) for t in n.targets if isinstance(t, ast.Name)}
+        _cache[path] = said.get('VERSION') or said.get('RULES')
+    return _cache[path]
+
+
+def family(name, file, func, applies_to, inputs, department, rules, gate='', severity='block', tolerance_source=DEFAULT):
+    """rows of one family with what they share filled in. ids become name/ID: INT-01 exists in two modules and means two things"""
+    out = []
+    for r in rules:
+        faults = r['faults'].split()
+        controls = [f'{f}#{UNTOUCHED}' for f in faults] if r['controls'] == UNTOUCHED else r['controls'].split()
+        row = dict(family=name, applies_to=applies_to, inputs=inputs, department=department, severity=severity, tolerance_source=tolerance_source)
+        row.update(r)
+        where = row.pop('at', None) or f'{file}:{func}'
+        row.update(id=f"{name}/{r['id']}", emits=r['id'], token=row.pop('token', r['id']), controls=controls, faults=faults, gate=gate, checker=where, version=stated_version(where.partition(':')[0]), legacy=True)
+        out.append(row)
+    return out
+
+
+MOVEMENT = family('movement', 'gates/movement.py', 'check', ['character'], ['bake', 'plan'], 'animation', gate='movement', rules=[
+    rule('MOV-00', 'every figure in every frame is whole: finite joints and a complete rig report', 'field', 'none missing', UNTOUCHED, 'm1:MOV-N8 m1:MOV-N10 m1:MOV-N11 m1:MOV-N12', tolerance_source=LOGIC),
+    rule('MOV-01', 'nothing goes through the floor', 'm', 'in checker', UNTOUCHED, 'm1:MOV-N1', applies_to=['support']),
+    rule('MOV-02', 'no joint moves faster than a body can', 'm/s', 'hip 9.5, head 11, hands and feet 17; x1.2 under an authored force', 'm1:MOV-P1', 'm1:MOV-N2 m1:MOV-N3', applies_to=['joint']),
+    rule('MOV-03', "the rig REPORTS it reached what it was asked to reach (the rig's own account, not a measurement)", 'm', 'in checker', 'm1:MOV-P2 m1:MOV-R1', 'm1:MOV-N4 m1:MOV-N5', applies_to=['contact']),
+    rule('MOV-04', 'the head turns no further from the chest than a neck allows', 'deg', '80', 'm1:MOV-P3', 'm1:MOV-N6', applies_to=['body-part']),
+    rule('MOV-05', 'two heads, or two bodies, are never in the same place', 'm', 'in checker', UNTOUCHED, 'm1:MOV-N7', applies_to=['collision']),
+    rule('MOV-06', 'who is in the picture in each shot', 'person', 'reported only', applies_to=['composition'], severity='report', note='by design it never fails, so it cannot have a fault case'),
+    rule('MOV-08', 'no limb changes length', 'share of length', '0.03', 'm1:MOV-R1', 'm1:MOV-N9 m2:LIMB-04', applies_to=['body-part']),
+    rule('MOV-09', 'every limb measures the rest length in the approved rig contract', 'share of length', "the contract's own tol", 'm1:RIG-P1 m1:RIG-P2 m1:RIG-P3 m1:RIG-P4', 'm1:RIG-N1 m1:RIG-N2 m1:RIG-N3 m1:RIG-N4 m1:RIG-N5 m1:RIG-N6 m1:RIG-N7', at='gates/rigcontract.py:compare', applies_to=['body-part'], tolerance_source='the signed model sheet'),
+    rule('MOV-10', 'no knee or elbow changes the side it bends to from one frame to the next', 'deg per frame', '90; 45 for a jump or a pop; 30 while the end is held still', 'm2:CHK-01 m2:CHK-03 m2:CHK-08', 'm2:CHK-02 m2:CHK-04 m2:CHK-07 m2:CHK-09', at='gates/movement.py:limb_motion', applies_to=['joint'], note='the limit is per frame, so it means something else at another frame rate'),
+    rule('MOV-11', 'no knee or elbow opens or closes faster than a body can, or snaps back', 'deg/s', 'knee 2000, elbow 2500', 'm2:CHK-01', 'm2:CHK-05 m2:CHK-07', at='gates/movement.py:limb_motion', applies_to=['joint']),
+    rule('MOV-12', 'the plan, not the rig, chose the side a limb bends to', 'frame', 'none chosen by the rig', 'm2:CHK-01 m2:SEQ-01', 'm2:CHK-06', at='gates/movement.py:limb_motion', applies_to=['joint'], severity='review', tolerance_source=LOGIC),
+    rule('MOV-13', 'every arm and leg can be measured in every frame', 'frame', 'none unmeasured', f'm2:CHK-10#{UNTOUCHED}', 'm2:CHK-10 m2:CHK-11', at='gates/movement.py:limb_motion', applies_to=['body-part'], tolerance_source=LOGIC),
+])
+
+BLOCKING = family('blocking', 'gates/blocking.py', 'check', ['character'], ['bake', 'plan'], 'animation', gate='blocking', rules=[
+    rule('BLK-01', 'braking distance fits the speed', 'm', 'd = v^2/2a, a = 7 m/s^2', f'reg:REG-05#{UNTOUCHED}', 'reg:REG-05', note='REG-05 accepts BLK-01 or BLK-02, so it does not prove BLK-01 alone'),
+    rule('BLK-02', 'no instant stop or start', 'm/s^2', '7', 'm0:PHY-00', 'm0:PHY-01 m0:PHY-02 m0:PHY-04 m0:PHY-05 m0:PHY-06 m0:PHY-07'),
+    rule('BLK-03', 'no body passes through another', 'm', 'in checker', f'reg:REG-06#{UNTOUCHED}', 'reg:REG-06', applies_to=['collision']),
+    rule('BLK-04', 'no position jump', 'm per frame', 'in checker', 'm2:BLK-PART', 'm2:BLK-PART reg:REG-04'),
+    rule('BLK-05', 'planted feet do not slide', 'm per frame', 'in checker; per frame, so a slow slide passes', 'm0:PHY-00', 'm0:PHY-08 m0:PHY-10 m0:PHY-11 m0:PHY-12', applies_to=['support']),
+    rule('BLK-06', 'standing still, the hips stay over the feet', 'm', '0.42', applies_to=['support']),
+    rule('BLK-07', 'no jerk at the keys of a ground path', 'm/s^2', '7', 'm2:PATH-05', 'm2:PATH-05', at='gates/blocking.py:paths'),
+    rule('BLK-08', 'no limb inside another person', 'm', 'trunk .06 fail / .10 review, head .07 / .11', 'm2:BLK-08a', 'm2:BLK-08a m2:BLK-08b reg:REG-10', applies_to=['collision']),
+    rule('FRC-04', 'a body off the ground falls', 'm/s^2', 'at least 5 downward', 'm0:PHY-14 m0:PHY-16', 'm0:PHY-13 m0:PHY-15', applies_to=['force']),
+])
+
+CONTACT = family('contact', 'gates/interaction_check.py', 'events', ['contact'], ['bake', 'plan'], 'animation', gate='contact', rules=[
+    rule('INT-01', 'the one who arrives slows before the touch, and the reach is on screen', 'm', 'reach .10, keep .14', f'reg:REG-01#{UNTOUCHED}', 'reg:REG-01', note='REG-01 accepts any of four rules, so it does not prove this one alone'),
+    rule('INT-02', 'the hand reaches what it holds and stays on it', 'm', 'reach .10, keep .14', f'reg:REG-03#{UNTOUCHED}', 'reg:REG-03'),
+    rule('INT-03', 'load transfer: the held body moves into the support and the supporter gives', 'm', '.04 / .012', f'reg:REG-02#{UNTOUCHED}', 'reg:REG-02'),
+    rule('INT-04', 'after the touch both keep a foot or knee on the ground', 'm', '.16', f'reg:REG-07#{UNTOUCHED}', 'reg:REG-07', applies_to=['support']),
+    rule('INT-05', 'nobody runs past the person they help, nobody jumps', 'm', 'in checker', f'reg:REG-01#{UNTOUCHED}', 'reg:REG-01 reg:REG-04', note='both tests accept other rules too'),
+])
+
+TIMELINE = family('timeline', 'gates/timeline.py', 'check_bake', ['frame'], ['bake', 'plan'], 'editing', gate='timeline', tolerance_source=LOGIC, rules=[
+    rule('TL-01', 'the movement data has every frame', 'frame', 'none missing', UNTOUCHED, 'm0:REG-10'),
+    rule('TL-02', 'no frame of the movement data is repeated or out of order', 'frame', 'none', UNTOUCHED, 'm0:REG-10b'),
+    rule('TL-03', 'shots follow each other with no gap or overlap', 's', 'none', UNTOUCHED, 'm0:REG-10c', at='gates/timeline.py:check_plan', applies_to=['shot'], inputs=['plan']),
+    rule('TL-04', 'the delivered film has exactly the planned frames', 'frame', 'none', 'm0:REG-10d', 'm0:REG-10d m0:REG-10e', at='gates/timeline.py:check_video', applies_to=['export'], inputs=['film']),
+    rule('TL-05', 'every shot is a whole number of frames', 'frame', 'none', f'm0:REG-10f#{UNTOUCHED}', 'm0:REG-10f', at='gates/timeline.py:check_rows', applies_to=['shot'], inputs=['plan']),
+    rule('TL-06', 'rounding shots does not make the film drift', 'frame', 'in checker', f'm0:REG-10g#{UNTOUCHED}', 'm0:REG-10g', at='gates/timeline.py:check_rows', applies_to=['export'], inputs=['plan']),
+])
+
+CONTINUITY = family('continuity', 'gates/continuity.py', 'check', ['cut'], ['bake', 'plan'], 'layout', gate='continuity', rules=[
+    rule('CON-01', 'a hold does not let go in the middle of a shot without a release', 'm', 'touch .10, keep .14', UNTOUCHED, 'm0:REG-12b', applies_to=['contact']),
+    rule('CON-02', 'a declared release leaves gradually', 'm per frame', '.15', 'm0:POS-03', 'm0:REG-12c', applies_to=['contact']),
+    rule('CUT-01', 'people stay in place across a cut', 'm', 'in checker', 'm0:POS-02', 'm0:REG-11'),
+    rule('CUT-02', 'nobody vanishes on a cut without an exit', 'person', 'none', 'm0:POS-05', 'm0:REG-13c', tolerance_source=LOGIC),
+    rule('CUT-03', 'a hold carries across a cut', 'm', 'keep .14', 'm0:POS-03', 'm0:REG-12'),
+    rule('PRES-01', 'everyone the shot names is in the movement data', 'person', 'none missing', 'm0:POS-04', 'm0:REG-13 m0:REG-13b', applies_to=['character'], tolerance_source=LOGIC),
+    rule('PRES-02', 'nobody appears in view without a visible cause', 'person', 'none', 'm0:POS-09', 'm0:REG-13d m0:REG-13e', applies_to=['character'], tolerance_source=LOGIC),
+    rule('PRES-03', 'something that forms does so where and when the plan says', 'm', '.1 / .06', 'm2:PRES-03', 'm2:PRES-03', at='gates/continuity.py:formed', applies_to=['effect']),
+])
+
+COMPOSITION = family('composition', 'gates/composition.py', 'check', ['composition'], ['bake', 'plan', 'panel records'], 'layout', gate='composition', rules=[
+    rule('CMP-00', "a shot made from a panel has that panel's record, and the record shows the shot's subject", 'record', 'none missing', 'm8:CMP-P1', 'm8:CMP-N4 m8:CMP-N5', tolerance_source=LOGIC, applies_to=['panel']),
+    rule('CMP-01', 'the shot size the plan states is the size the record states', 'size name', 'same', 'm8:CMP-P1', 'm8:CMP-N1 m8:CMP-N1c', tolerance_source=LOGIC),
+    rule('CMP-02', "the size the record states is what the camera shows", 'head share of picture height', 'camera gate SIZE bands, edge .10', 'm8:CMP-P1', 'm8:CMP-N1 m8:CMP-N1b', applies_to=['composition', 'lens']),
+    rule('CMP-03', 'the subject faces the side of the screen the record says', 'side', 'exact', 'm8:CMP-P1', 'm8:CMP-N2 m8:CMP-N2b', applies_to=['screen-direction']),
+    rule('CMP-04', 'the subject sits in the same third of the frame as in the panel', '% of width', '38 / 62', 'm8:CMP-P1', 'm8:CMP-N3'),
+    rule('CMP-05', 'in a full shot the subject is in the picture from head to foot', 'share of frames', '.10', 'm8:CMP-P2', 'm8:CMP-N6 m8:CMP-N8'),
+    rule('CMP-06', 'the subject is seen from the side the record says', 'deg', 'band of the view, edge 10', 'm8:CMP-P1', 'm8:CMP-N7'),
+    rule('CMP-07', "the subject has a head to measure in the shot's frames", 'frame', 'in checker', 'm8:CMP-N8', 'm8:CMP-N8 m8:CMP-W3'),
+])
+
+ACTORS = family('actors', 'gates/world_actors.py', 'check', ['character'], ['bake', 'plan'], 'animation', gate='actors', rules=[
+    rule('WLD-01', 'every actor has a complete state for every frame they exist, and nobody the plan names is missing', 'person', 'none missing', 'm6:WLD-P1 m6:WLD-P2', 'm6:WLD-N9 m6:WLD-N10', at='gates/world_actors.py:w01', applies_to=['character', 'physical-state'], tolerance_source=LOGIC),
+    rule('WLD-02', 'someone conscious who barely moves has a reason, breathes, and looks where the plan says', 'm/s, s, m', 'under .06 for 3 s; breath .004', 'm6:WLD-P1 m6:WLD-P2', 'm6:WLD-N1 m6:WLD-N2 m6:WLD-N3 m6:WLD-N4 m6:WLD-N5', at='gates/world_actors.py:w02', applies_to=['character', 'eyeline']),
+    rule('WLD-03', 'someone conscious within reach of an event answers it, or the plan says why not', 's', '.1 to 1.2 after it', 'm6:WLD-P3 m6:WLD-P4 m6:WLD-P5', 'm6:WLD-N6', at='gates/world_actors.py:w03', applies_to=['reaction']),
+    rule('WLD-04', 'nobody jumps, vanishes or appears between two frames, on screen or off', 'm/s', '16', 'm6:WLD-P6', 'm6:WLD-N7 m6:WLD-N8', at='gates/world_actors.py:w04'),
+    rule('WLD-05', 'the body has the posture the state says and does nothing the state forbids', 'share of time', '.7', UNTOUCHED, 'm6:WLD-N11', at='gates/world_actors.py:w05', applies_to=['character', 'physical-state']),
+    rule('WLD-06', 'two actors do not move as copies of each other', 'm', '.01 over 2 s', 'm6:WLD-N12', 'm6:WLD-N12', at='gates/world_actors.py:w06'),
+    rule('WLD-07', 'states that are our own choice, not from the source, are listed for a person', 'state', 'all listed', f'm6:WLD-R4#{UNTOUCHED}', 'm6:WLD-R4', at='gates/world_actors.py:w07', severity='review', tolerance_source=LOGIC),
+])
+
+AIR = family('air', 'world/air.py', 'check', ['wind'], ['air tracks', 'world file'], 'effects', rules=[
+    rule('AIR-00', 'the tracks are whole: every entity, every frame, every number finite', 'frame', 'none missing', UNTOUCHED, 'm7:AIR-N13', tolerance_source=LOGIC, applies_to=['wind', 'particles']),
+    rule('AIR-01', 'everything the air can move has a known material and attachment', 'field', 'none missing', 'm7:AIR-P1', 'm7:AIR-N9 m7:AIR-N11', tolerance_source=LOGIC, applies_to=['material', 'attachment']),
+    rule('AIR-02', 'an exposed thing that can move does move in an air event', 'm', '.02', 'm7:AIR-P1', 'm7:AIR-N1 m7:AIR-N10'),
+    rule('AIR-03', 'it moves the way the air goes there', 'deg', '60', 'm7:AIR-P1', 'm7:AIR-N2'),
+    rule('AIR-04', 'a rigid thing does not move; a sheltered one moves less', 'share', '.5', 'm7:AIR-P3 m7:AIR-P4', 'm7:AIR-N7 m7:AIR-N12'),
+    rule('AIR-05', 'a root stays on its anchor and a strand keeps its length', 'm, share', '.001, .03', 'm7:AIR-P3', 'm7:AIR-N6', applies_to=['attachment']),
+    rule('AIR-06', 'nothing moves before the air does, and things settle after it', 's', '4, to .35', 'm7:AIR-P1', 'm7:AIR-N4 m7:AIR-N5'),
+    rule('AIR-07', 'with no air moving, nothing moves', 'm', '.004', 'm7:AIR-P5', 'm7:AIR-N3'),
+    rule('AIR-08', 'no jumps between frames, and grains are never recreated', 'm/s', '12', 'm7:AIR-N8', 'm7:AIR-N8', applies_to=['particles', 'wind']),
+])
+
+DESIGN = family('design', 'design/provenance.py', 'check', ['asset'], ['design set', 'image'], 'design', tolerance_source=LOGIC, rules=[
+    rule('DSN-01', 'the set file is well formed', 'field', 'none wrong', 'm3:D01-P', ' '.join(f'm3:D01-N{n}' for n in range(1, 11))),
+    rule('DSN-02', 'every asset file exists, is a picture, and has its declared size and SHA-256', 'file', 'exact', 'm3:D02-P', 'm3:D02-N1 m3:D02-N2 m3:D02-N3 m3:D02-N4', at='design/provenance.py:files_rule'),
+    rule('DSN-03', 'every asset cites a source panel region, or says it is inferred and why', 'asset', 'none missing', 'm3:D03-P', ' '.join(f'm3:D03-N{n}' for n in range(1, 11)), at='design/provenance.py:sources_rule', applies_to=['asset', 'panel']),
+    rule('DSN-04', 'the set is complete: four views and a neutral expression; a prop has a view and what it attaches to', 'view', 'none missing', 'm3:D04-P m3:D04-P2', ' '.join(f'm3:D04-N{n}' for n in range(1, 10)), at='design/provenance.py:complete_rule', applies_to=['character', 'prop']),
+    rule('DSN-05', 'the turnaround views agree with each other, measured from the pixels', 'share', '.02, never above .05', 'm3:D05-P m3:D05-P2', ' '.join(f'm3:D05-N{n}' for n in range(1, 9)), at='design/provenance.py:views_rule', applies_to=['character'], tolerance_source=DEFAULT),
+    rule('DSN-06', 'the model sheet names these views as parents and its bone lengths follow from their landmarks', 'share', '.02, never above .05', 'm3:D06-P m3:D06-P2 m3:D06-P3 m3:D06-P4', ' '.join(f'm3:D06-N{n}' for n in range(1, 15)), at='design/provenance.py:sheets_rule', applies_to=['character', 'body-part'], tolerance_source=DEFAULT),
+    rule('DSN-07', 'the approval covers exactly these files and this data', 'record', 'exact', 'm3:D07-P1 m3:D07-P2', ' '.join(f'm3:D07-N{n}' for n in range(1, 7)), at='design/provenance.py:approval_rule'),
+])
+
+EXPOSURE = family('exposure', 'finish/exposure.py', 'problems', ['exposure'], ['exposure sheet', 'image'], 'animation', rules=[
+    rule('EXP-01', 'the sheet can be read and uses known layer kinds and motion classes', 'field', 'none wrong', 'm4:EXP-P1', ' '.join(f'm4:EXP-01-N{n}' for n in range(1, 9)), tolerance_source=LOGIC),
+    rule('EXP-02', 'every frame of every layer shows exactly one drawing', 'frame', 'none missing', 'm4:EXP-P1', ' '.join(f'm4:EXP-02-N{n}' for n in range(1, 6)), at='finish/exposure.py:_coverage', tolerance_source=LOGIC),
+    rule('EXP-03', 'no drawing is held longer than its motion class allows; a hold has a reason', 'frames held', 'cadence table in the checker', 'm4:EXP-P1 m4:EXP-03-P2 m4:EXP-03-P3', 'm4:EXP-03-N1 m4:EXP-03-N2 m4:EXP-03-N3', at='finish/exposure.py:_cadence', applies_to=['exposure', 'key-pose', 'breakdown', 'inbetween'], tolerance_source="the owner's cadence table"),
+    rule('EXP-04', 'two neighbouring drawings with different ids are different pictures', 'level, pixels', '2, 4', 'm4:EXP-P1', 'm4:EXP-04-N1 m4:EXP-04-N2 m4:EXP-04-N3', at='finish/exposure.py:_genuine', applies_to=['inbetween', 'exposure']),
+    rule('EXP-05', 'every drawing file is there with its declared size and hash', 'file', 'exact', 'm4:EXP-P1', ' '.join(f'm4:EXP-05-N{n}' for n in range(1, 7)), at='finish/exposure.py:_files', tolerance_source=LOGIC),
+    rule('EXP-06', 'every character drawing names the design set and the movement it was drawn from', 'record', 'none missing', 'm4:EXP-P1', ' '.join(f'm4:EXP-06-N{n}' for n in range(1, 6)), at='finish/exposure.py:_origin', tolerance_source=LOGIC),
+])
+
+LAYERS = family('layers', 'finish/layers.py', 'check', ['layer'], ['layer', 'image'], 'compositing', tolerance_source=LOGIC, rules=[
+    rule('LAY-01', 'the stack can be read, with layers in the allowed order of kinds', 'field', 'none wrong', 'm4:LAY-P1', ' '.join(f'm4:LAY-01-N{n}' for n in range(1, 9))),
+    rule('LAY-02', 'every file is there, is the canvas size and has its declared hash', 'file', 'exact', 'm4:LAY-P1', ' '.join(f'm4:LAY-02-N{n}' for n in range(1, 7))),
+    rule('LAY-03', 'the bottom layer is opaque on every frame', 'pixel', 'none transparent', 'm4:LAY-P1', 'm4:LAY-03-N1 m4:LAY-03-N2', applies_to=['layer', 'environment']),
+    rule('LAY-04', 'compositing a frame twice gives the same bytes', 'frame', 'exact', 'm4:LAY-04-P1 m4:LAY-04-P2', 'm4:LAY-04-N1 m4:LAY-04-N2', applies_to=['layer', 'frame']),
+    rule('LAY-05', 'a layer is visible where its exposure sheet shows a drawing', 'pixel', 'at least one', 'm4:LAY-P1', 'm4:LAY-05-N1'),
+    rule('EXPORT-01', 'the export folder holds exactly the frames its manifest lists, and no input has changed', 'frame', 'exact', 'm4:EXPORT-P1', ' '.join(f'm4:EXPORT-N{n}' for n in range(1, 10)), at='finish/layers.py:verify', applies_to=['export', 'frame']),
+])
+
+ASSEMBLE = family('assemble', 'finish/assemble.py', 'shot', ['layer'], ['layer', 'image', 'bake'], 'compositing', rules=[
+    rule('ASM-01', 'the guide pack was made from this movement and this plan', 'file', 'exact', 'm5:ASM-P1', 'm5:ASM-N2 m5:ASM-N3 m5:ASM-N3b m5:BKD-N3', tolerance_source=LOGIC),
+    rule('ASM-02', 'every layer has a drawing from the first frame the guides show it', 'drawing', 'none missing', 'm5:GRP-P1', 'm5:ASM-N1 m5:ASM-N5 m5:GRP-N2', tolerance_source=LOGIC),
+    rule('ASM-03', 'two actors who overlap keep the same front-to-back order through the shot', 'order', 'exact', tolerance_source=LOGIC),
+    rule('ASM-05', 'a painted background plate was given', 'plate', 'one', 'm5:BKD-P1', applies_to=['environment'], severity='review', tolerance_source=LOGIC, note='a missing plate is only sent to a person, and the test that shows it is a control for other rules'),
+    rule('ASM-06', "the plate sits on the set as each frame's camera sees it", 'pixel', '1.5', 'm5:BKD-P1', 'm5:BKD-N1 m5:BKD-N2', at='finish/assemble.py:depth_check', applies_to=['environment', 'terrain']),
+    rule('ASM-07', 'the plate has paint for the whole frame', 'share of frame', '.005', 'm5:BKD-P1', 'm5:BKD-P2 m5:BKD-N4', applies_to=['environment']),
+    rule('ASM-08', 'every layer was drawn over this guide pack, or one in which its actor is unchanged', 'file', 'exact', 'm5:LIN-P1', 'm5:LIN-N1 m5:LIN-N2', at='finish/assemble.py:lineage', tolerance_source=LOGIC),
+    rule('ASM-09', 'the prop layer has paint where the camera sees each loose thing', 'share', '.8', 'm5:PRP-P1', 'm5:PRP-N1 m5:PRP-N2', at='finish/assemble.py:props_check', applies_to=['prop']),
+    rule('ASM-10', 'a conscious actor is not one held drawing for long', 'frame', '24', 'm6:ASM-10', 'm6:ASM-10', at='finish/assemble.py:alive', applies_to=['exposure']),
+    rule('VID-01', 'the video decodes to exactly the exported frames, in order', 'level of 255', '2.5', 'm5:ASM-P1', 'm5:VID-N1', at='finish/assemble.py:film', applies_to=['export', 'frame']),
+    rule('GDE-01', "every joint lies near its actor in that actor's own guide picture", 'pixel', '14', 'm5:GDE-P1', 'm5:GDE-N1', at='finish/guides.py:agree', applies_to=['asset']),
+])
+
+ART_WORKER = family('art_worker', 'finish/art_worker.py', 'do_sheet', ['asset'], ['image', 'guide'], 'drawing', rules=[
+    rule('WRK-00', 'the job is complete and bound to its guide, else no drawing is spent on it', 'file', 'exact', 'm10:WRK-P1', 'm10:WRK-N1', tolerance_source=LOGIC),
+    rule('WRK-01', 'a picture of the right shape came back', 'picture', 'exact', 'm10:WRK-P1', 'm10:WRK-N2 m10:WRK-N3', tolerance_source=LOGIC),
+    rule('WRK-02', 'each cel has paint and is not cut by its window', 'share of border', '.012', 'm10:WRK-P1', 'm10:WRK-N4', at='finish/art_worker.py:measure'),
+    rule('WRK-03', "the cel's silhouette is where its own guide's is", 'head heights', '.5 pass, 1.0 fail; size .72 to 1.4', 'm10:WRK-P1', 'm10:WRK-N5 m10:WRK-N6', at='finish/art_worker.py:measure'),
+    rule('WRK-04', "the cel's overall colour is the anchor's", 'Lab units', '12', 'm10:WRK-P10', 'm10:WRK-P10', severity='review'),
+])
+
+ART_ACTORS = family('art_actors', 'finish/art_actors.py', 'check', ['character'], ['image', 'landmarks', 'guide'], 'drawing', rules=[
+    rule('ART-00', 'the observation record names a shot, frames, canvas and the hash of the drawing', 'record', 'exact', 'm9:ART-P1', 'm9:ART-N7', tolerance_source=LOGIC),
+    rule('ART-01', 'every member of a drawing has a record of their own', 'person', 'none missing', 'm9:ART-P1', 'm9:ART-N5 m9:ART-N7', tolerance_source=LOGIC),
+    rule('ART-02', 'each landmark is a known point on paint, and a claimed occlusion is true', 'head heights', 'uncertainty .25', 'm9:ART-P4', 'm9:ART-N6 m9:ART-N6b m9:ART-N7 m9:ART-N13', applies_to=['joint']),
+    rule('ART-03', 'an observed point is where the guide puts that joint', 'head heights', '.5 pass, 1.0 fail', 'm9:ART-P2', 'm9:ART-N9', applies_to=['joint']),
+    rule('ART-04', 'the drawing moves as the guide moves', 'share of motion', 'at least .45, within .6', 'm9:ART-P1', 'm9:ART-N1 m9:ART-N2 m9:ART-N3 m9:ART-N10', applies_to=['character', 'inbetween']),
+    rule('ART-05', 'head, pelvis, wrists and ankles in view are observed', 'landmark', 'none missing', 'm9:ART-P1', 'm9:ART-W3', applies_to=['body-part'], tolerance_source=LOGIC),
+    rule('ART-06', "landmarks are not the guide's own numbers copied", 'pixel', '.25', 'm9:ART-P1', 'm9:ART-N4 m9:ART-N4c'),
+    rule('ART-07', "everybody on the plan's own list is observed on every frame it names", 'exposure', 'none missing', 'm9:ART-P5', 'm9:ART-N11 m9:ART-N12 m9:ART-N14', applies_to=['character', 'exposure'], tolerance_source=LOGIC),
+])
+
+SEQUENCE = family('sequence', 'qa/sequence.py', 'check', ['inbetween'], ['image', 'observations', 'guide'], 'animation', rules=[
+    rule('SEQ-00', 'there are at least two drawings to compare', 'drawing', '2', 'm11:SEQ-P1', tolerance_source=LOGIC),
+    rule('SEQ-01', "the colour of hair, skin and costume stays the actor's own", 'Lab distance', '5 review, 10 fail', 'm11:SEQ-P1', 'm11:SEQ-N1', applies_to=['costume', 'character']),
+    rule('SEQ-02', 'the head keeps its size against the guide', 'share', '.15 / .30', 'm11:SEQ-P1', 'm11:SEQ-N2', applies_to=['body-part', 'inbetween']),
+    rule('SEQ-03', 'the figure keeps its size against the guide', 'share', '.08 / .16', 'm11:SEQ-P1', 'm11:SEQ-N3'),
+    rule('SEQ-04', 'nothing jumps one way and straight back', 'head heights', '.2', 'm11:SEQ-P1', 'm11:SEQ-N4'),
+    rule('SEQ-05', 'every head, hand and foot in view has paint near it', 'limb', 'none missing', 'm11:SEQ-P1', 'm11:SEQ-N5', applies_to=['body-part']),
+    rule('SEQ-06', "no paint further from the guide's limbs than hair and cloth reach", 'head heights', '1.5', 'm11:SEQ-P1', 'm11:SEQ-N6', applies_to=['body-part', 'costume']),
+    rule('SEQ-07', 'the face is on the side of the head the guide faces', 'share of head', '.2', 'm11:SEQ-P7', 'm11:SEQ-N7', applies_to=['facial-feature', 'eyeline']),
+    rule('SEQ-08', 'drawings change while the guide moves and hold while it holds', 'overlap', '.97', 'm11:SEQ-P1', 'm11:SEQ-N8', applies_to=['inbetween', 'exposure']),
+    rule('SEQ-09', "the figure's middle travels as the guide's does", 'head heights', 'in checker', 'm11:SEQ-P1', 'm11:SEQ-N9'),
+])
+
+INTAKE = family('intake', 'series/intake.py', 'manifest', ['panel'], ['source pages', 'script'], 'story', tolerance_source=LOGIC, rules=[
+    rule('INT-01', 'panel ids are well formed, unique and in reading order', 'panel', 'none wrong', f'm12:M12-04#{UNTOUCHED}', 'm12:M12-04'),
+    rule('INT-02', 'every panel has a crop picture on disk', 'panel', 'none missing', f'm12:M12-04#{UNTOUCHED}', 'm12:M12-04 m12:M12-05'),
+    rule('INT-03', 'a crop is the file listed, at the size described', 'file', 'same SHA-256', f'm12:M12-04#{UNTOUCHED}', 'm12:M12-04'),
+    rule('INT-04', 'the script and segments name only panels that exist', 'panel', 'none wrong', f'm12:M12-04#{UNTOUCHED}', 'm12:M12-04', applies_to=['panel', 'narration']),
+    rule('INT-05', "an analysis record names a panel that exists and states that panel's size", 'record', 'exact'),
+    rule('INT-06', 'every art panel has an analysis record', 'panel', 'none missing', f'm12:M12-03#{UNTOUCHED}', 'm12:M12-03'),
+])
+
+SERIES = family('series', 'series/registry.py', 'validate', ['asset'], ['series registry'], 'design', tolerance_source=LOGIC, rules=[
+    rule('SER-01', 'an entry has an id, a known kind and a known status', 'entry', 'none wrong', f'm12:M12-09#{UNTOUCHED}', 'm12:M12-09'),
+    rule('SER-02', 'source-confirmed has evidence with chapter, panel and a SHA-256', 'entry', 'none missing', f'm12:M12-09#{UNTOUCHED}', 'm12:M12-09'),
+    rule('SER-03', 'source-confirmed on text records alone is said to be so', 'entry', 'all listed', f'm12:M12-10#{UNTOUCHED}', 'm12:M12-10', severity='review'),
+    rule('SER-04', 'inferred says from what; designed says why', 'entry', 'none missing', f'm12:M12-09#{UNTOUCHED}', 'm12:M12-09'),
+    rule('SER-05', 'a character has a level 1, 2 or 3', 'entry', 'none missing', f'm12:M12-10#{UNTOUCHED}', 'm12:M12-10', applies_to=['character']),
+    rule('SER-06', 'a costume or state names an owner that exists', 'entry', 'none wrong', f'm12:M12-09#{UNTOUCHED}', 'm12:M12-09', applies_to=['costume']),
+    rule('SER-07', 'an asset names its files with hashes, and an approval covers exactly those files', 'file', 'exact', f'm12:M12-15#{UNTOUCHED}', 'm12:M12-15'),
+    rule('SER-08', "an asset's files are on disk with the recorded hashes", 'file', 'exact', f'm12:M12-21#{UNTOUCHED}', 'm12:M12-21', at='series/registry.py:Registry.check'),
+    rule('SER-09', "evidence points at a panel of a registered chapter, with that panel's hash", 'panel', 'exact', f'm12:M12-21#{UNTOUCHED}', 'm12:M12-21', at='series/registry.py:Registry.check', applies_to=['asset', 'panel']),
+    rule('SER-10', 'an asset is current', 'asset', 'exact', 'm12:M12-20', 'm12:M12-19', at='series/registry.py:Registry.check'),
+    rule('SER-11', 'nothing first seen after a chapter is given to that chapter', 'asset', 'none', f'm12:M12-17#{UNTOUCHED}', 'm12:M12-17', at='series/registry.py:Registry.design_asset'),
+    rule('SER-12', 'a draft asset is not the approved design', 'asset', 'none', f'm12:M12-13#{UNTOUCHED}', 'm12:M12-13', at='series/registry.py:Registry.check'),
+])
+
+PANEL_COVERAGE = family('coverage', 'plan/coverage.py', 'coverage', ['panel'], ['plan', 'source pages'], 'story', gate='coverage', tolerance_source=LOGIC, rules=[
+    rule('COV-01', 'a panel the narration script relies on is in a shot, or left out with a reason', 'panel', 'none missing', f'm0:REG-17#{UNTOUCHED}', 'm0:REG-17'),
+    rule('COV-02', 'every other panel of the chapter is in a shot, or left out with a reason', 'panel', 'none missing'),
+    rule('COV-03', 'a reason for leaving a panel out says something', 'characters', '8', f'm0:REG-17#{UNTOUCHED}', 'm0:REG-17b'),
+    rule('COV-04', 'a shot is staged from a panel that exists', 'panel', 'none wrong', f'm0:REG-17#{UNTOUCHED}', 'm0:REG-17c', applies_to=['shot']),
+    rule('COV-05', 'a carried panel names its shot, kind, line and reason', 'field', 'none missing', 'm0:POS-10', 'm0:REG-17d'),
+    rule('COV-06', 'carried panels stay in story order', 'panel', 'none out of order', 'm0:POS-10', 'm0:REG-17e'),
+    rule('COV-07', 'a shot is long enough for the words it carries', 'words/s', '3', 'm0:POS-10', 'm0:REG-17f', applies_to=['dialogue', 'narration'], tolerance_source=DEFAULT),
+])
+
+
+def camera(name, purpose, unit, tolerance, controls='', faults='', **over):
+    return rule('CAM-' + name, purpose, unit, tolerance, controls, faults, token=name, **over)
+
+
+CAMERA = family('camera', 'grey3d/camera_gate.py', 'run', ['camera-position'], ['bake', 'plan'], 'layout', gate='camera', rules=[
+    camera('plan', 'every shot states its beat, reason, composition and light', 'field', 'none missing', applies_to=['shot', 'light'], tolerance_source=LOGIC),
+    camera('time', 'shot times are in order', 's', 'none wrong', applies_to=['shot'], tolerance_source=LOGIC),
+    camera('pacing', 'no shot is held too long', 's', '4', applies_to=['shot', 'cut']),
+    camera('move', 'the camera does what the plan says', 'm', 'in checker', applies_to=['camera-move']),
+    camera('smooth', 'no jerk', 'm/s^2', '22', UNTOUCHED, 'm1:CAM-N2', applies_to=['camera-move']),
+    camera('ground', 'the camera stays above the floor', 'm', '.08', UNTOUCHED, 'm1:CAM-N1'),
+    camera('focus', 'the person the shot is about is in the picture', 'share', 'in checker', UNTOUCHED, 'm1:CAM-N3', applies_to=['composition']),
+    camera('size', 'the shot size is what the plan says', 'share of height', 'bands in the checker', applies_to=['composition', 'lens']),
+    camera('headroom', 'heads have room', 'share', 'in checker', applies_to=['composition']),
+    camera('contact', 'the contact the shot is about is in the picture', 'share', 'in checker', applies_to=['composition', 'contact']),
+    camera('angle', 'the camera angle is what the plan says', 'deg', 'in checker'),
+    camera('axis', 'screen direction is kept across cuts', 'side', 'exact', UNTOUCHED, 'm1:CAM-N7', applies_to=['screen-direction']),
+    camera('jump cut', 'no cut to nearly the same view', 'deg', '30, and 1.5x size', applies_to=['cut']),
+    camera('repeat', 'the same view is not used again and again', 'shot', 'in checker', applies_to=['composition']),
+])
+
+JOINTS = family('joints', 'grey3d/joint_check.py', 'measure', ['joint'], ['bake'], 'animation', gate='joints', rules=[
+    rule('JNT', 'every joint is inside human range', 'deg', 'elbow 155, knee 155, hip 180 and others, in the checker', token='', tolerance_source='range chart in the checker',
+         note='regress/run.py REG-08 and REG-09 would be the faults, but they skip: the saved movement file they need is not in the repository'),
+])
+
+
+def world_rule(name, purpose, applies_to, tests):
+    faults = ' '.join('world:' + t.replace(' ', '_') for t in tests)
+    return rule('WORLD-' + name.replace(' ', '-'), purpose, 'see checker', 'in checker', 'world:ALL_PASS', faults, token=name, applies_to=applies_to)
+
+
+WORLD = family('world', 'world/qa.py', 'check', ['environment'], ['world file'], 'layout', gate='world', rules=[
+    world_rule('missing fact', 'every place and thing states its facts and source', ['environment', 'prop', 'material'], ['fact left out']),
+    world_rule('identity', 'every thing is one thing with one id', ['prop', 'character'], []),
+    world_rule('world law', 'magic has a law', ['effect', 'force'], ['magic with no law']),
+    world_rule('scale', 'people and things are a believable size', ['character', 'prop', 'environment'], ['giant in a normal street', 'door too low for them', 'drawn too big']),
+    world_rule('collision', 'nobody walks through things', ['collision'], ['walks through a wall']),
+    world_rule('speed', 'nobody moves too fast, or too slowly for a run', ['character'], ['teleports', 'a run at strolling speed']),
+    world_rule('cause', 'movement and events have a cause', ['character', 'force'], ['moves for no reason', 'event without a cause']),
+    world_rule('support', 'things rest on something', ['support', 'attachment'], ['crate floats', 'sign held by nothing real']),
+    world_rule('reaction', 'a loud event is noticed', ['reaction'], ['nobody reacts to the crash']),
+    world_rule('camera', 'the camera is not inside anything', ['camera-position'], ['camera inside the shop']),
+    world_rule('screen direction', 'the camera stays on its side of the line', ['screen-direction'], ['camera crosses the line']),
+    world_rule('continuity', 'things stay as they were left', ['cut', 'prop'], ['sign mends itself after the cut', 'something drawn that does not exist', 'stands in a shot by accident']),
+    world_rule('forces', 'hair and cloth go with the wind', ['wind', 'costume'], ['hair against the wind']),
+    world_rule('light', 'figures are lit from the side the light is on', ['light', 'shadow'], ['lit from the wrong side']),
+    world_rule('timeline', 'shots follow with no gap', ['shot'], ['gap in time']),
+])
+
+STUDIO_RULES = [
+    *family('gateset', 'studio/gateset.py', 'g_source', ['asset'], ['artifact'], 'studio', tolerance_source=LOGIC, rules=[
+        rule('SRC-01', 'the file on record is exactly what its inputs produce', 'file', 'same SHA-256', note='exercised inside the runner tests, but no test plants a fault for it by name'),
+        rule('SHEET-01', 'model sheet data is complete and well formed', 'field', 'none wrong', 'm1:RIGW-01', at='studio/gateset.py:g_sheetdata', applies_to=['character']),
+        rule('RIG-01', 'a rig contract is, number for number, a model sheet on record', 'number', 'exact', 'm1:RIGW-01', 'm1:RIGW-03', at='studio/gateset.py:g_rig', applies_to=['character', 'joint']),
+    ]),
+    *family('runner', 'studio/run.py', 'run', [STUDIO], ['project file'], 'studio', tolerance_source=LOGIC, rules=[
+        rule('RUNNER', 'one runner: hashes inputs, blocks failed or stale work', 'stage', 'exact', 'm1:RUN-01', 'm1:RUN-06 m1:RUN-07 m1:RUN-10 m1:RUN-14 m1:RUN-16 m1:RUN-19', token=''),
+        rule('MANIFEST', 'every file records what it was made from', 'file', 'same SHA-256', 'm0:POS-06', 'm0:REG-15 m0:REG-18 m0:REG-19', token='', at='studio/manifest.py:Manifest.problems'),
+        rule('RELEASE', 'only the owner can permit a release', 'signature', 'exact', 'm1:SIG-01', 'm1:SIG-02 m1:SIG-04 m1:SIG-11 m1:SIG-13', token='', at='studio/signer.py:verify'),
+        rule('PLAYBACK', 'the owner watches the whole film at speed and signs', 'signature', 'exact', 'm1:SIG-01', 'm1:SIG-02', token='', at='studio/manifest.py:Manifest.own', applies_to=['export']),
+    ]),
+    *family('judges', 'gate/plan_gate.py', 'check', ['character', 'key-pose'], ['drawing plan'], 'drawing', rules=[
+        rule('PLAN-GATE', 'anatomy and plan are checked before a drawing is asked for', 'deg and m', 'species.json and the checker', 'plan:ALL_PASS', 'plan:head_turned_backwards plan:elbow_bends_backwards plan:knee_bends_backwards plan:collar_vanishes', token='', gate=''),
+        rule('IMAGE-GATE', 'every drawing is judged before use', 'drawing', 'an image model decides', token='', at='gate/image_gate.py:', applies_to=['asset', 'finger', 'facial-feature', 'costume'], inputs=['image'], tolerance_source=BY_MODEL),
+        rule('LOCK', 'only approved references are used', 'file', 'exact', token='', at='gate/lock.py:need_pass', applies_to=['asset'], inputs=['image'], tolerance_source=LOGIC),
+        rule('SEQUENCE-JUDGE', 'consecutive frames are judged as a sequence', 'frame', 'an image model decides', token='', at='film/sequence_gate.py:gate', applies_to=['inbetween', 'frame'], inputs=['frame', 'image'], tolerance_source=BY_MODEL),
+        rule('SHOT-JUDGE', 'each shot is judged against its plan', 'shot', 'an image model decides', token='', at='film/shot_gate.py:gate', applies_to=['shot'], inputs=['frame', 'image'], tolerance_source=BY_MODEL),
+    ]),
+]
+
+
+def kernel(name, file, func, purpose, applies_to, inputs, unit, tolerance, suite, controls, faults, **over):
+    refs = lambda names: ' '.join(f'{suite}:test_{n}' for n in names.split())
+    return rule(name, purpose, unit, tolerance, refs(controls), refs(faults), at=f'{file}:{func}', applies_to=applies_to, inputs=inputs, token='', **over)
+
+
+# Physics kernels taken over from another branch: built and tested on their own, called by no gate. Their own files call them drafts that approve nothing.
+KERNELS = family('kernels', '', '', ['support'], ['movement'], 'animation', tolerance_source='set in the kernel; its own text calls it a draft', rules=[
+    kernel('CONTACT-WRENCH', 'world/contact_wrench.py', 'evaluate_frame', 'the forces a body needs can come from the patches it touches, within friction', ['contact', 'support', 'force'], ['support patches', 'inertia', 'friction'], 'N, N m', '1e-6',
+           'wrench', 'static_patch airborne_ballistic', 'outside_patch_no_torque frozen_airborne traction_limit normal_limit missing_inertia detached_support'),
+    kernel('CENTROIDAL', 'world/centroidal_solver.py', 'solve', "the body's centre can travel as asked with the contacts it has", ['support', 'force'], ['contacts', 'friction', 'centre of mass'], 'm, N', 'exact start and end',
+           'centroidal', 'stationary_contact ballistic_exact', 'frozen_airborne_fails friction_limit_fails unknown_phase_fails nan_fails'),
+    kernel('SEGMENT-DYNAMICS', 'world/articulated_dynamics.py', 'estimate', 'momentum of the body segments, as bounds', ['force'], ['joints', 'segment model'], 'kg m^2/s^2', 'bounds, not a limit',
+           'dynamics', 'static rotation_constant ballistic_translation', 'missing_axial model_stale mass_fraction_invalid length_invalid', note='an estimator: it gives numbers to other checks and judges nothing itself'),
+    kernel('PRESSURE', 'world/pressure.py', 'verify_compiled', 'a pressure wave reaches each thing when it should', ['force', 'reaction'], ['world file'], 's', 'in the kernel', '', '', '', note='no test of its own came with it'),
+    kernel('ARTICULATED-COLLISION', 'gates/articulated_collision.py', 'validate', 'no two body parts or objects share space', ['collision', 'body-part'], ['part meshes', 'movement'], 'm', '1e-4',
+           'collision', 'clean_review', 'hand_shoe shoulder_knee cross_actor missing_frame missing_feature motion_limit'),
+    kernel('BRAKING', 'gates/translational_braking.py', 'audit', 'a stop is possible with the ground force there is', ['support', 'force'], ['trajectory', 'world field'], 'm/s^2', '1e-6',
+           'braking', 'feasible_never_approval', 'ground_friction_exceeded air_traction_impossible ground_negative_normal exact_clock missing_actor'),
+    kernel('SUPPORT-CONTINUITY', 'gates/support_continuity.py', 'validate', 'every body is held up, and contacts neither drift nor vanish', ['support', 'contact'], ['bake', 'support plan'], 'm', 'surface .035, attach .04, drift .03',
+           'continuity', 'ground ballistic palm_plant', 'hover_no_force off_floor foot_drift attachment_gap cut_undeclared_release missing_actor', note='it reports SUP-01, SUP-02 or SUP-03 for pass, fail or review: those are verdicts, not three rules'),
+])
+
+LEGACY = [*KERNELS, *MOVEMENT, *BLOCKING, *CONTACT, *TIMELINE, *CONTINUITY, *COMPOSITION, *ACTORS, *AIR, *DESIGN, *EXPOSURE, *LAYERS, *ASSEMBLE, *ART_WORKER,
+          *ART_ACTORS, *SEQUENCE, *INTAKE, *SERIES, *PANEL_COVERAGE, *CAMERA, *JOINTS, *WORLD, *STUDIO_RULES]
+
+
+# ---- new gate modules: find REGISTRY, read it
+
+def modules_with_registry(root=R):
+    """every .py file under the tools with REGISTRY assigned at the top level"""
+    found = []
+    for p in sorted(Path(root).rglob('*.py')):
+        parts = p.relative_to(root).parts
+        if set(parts[:-1]) & SKIP or p.resolve() == Path(__file__).resolve() or 'REGISTRY' not in p.read_text(errors='replace'):
+            continue
+        try:
+            tree = ast.parse(p.read_text())
+        except SyntaxError:
+            found.append(p)                             # it mentions REGISTRY and cannot be read: importing it will say so
+            continue
+        targets = [t for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign)) for t in (n.targets if isinstance(n, ast.Assign) else [n.target])]
+        if any(isinstance(t, ast.Name) and t.id == 'REGISTRY' for t in targets):
+            found.append(p)
+    return found
+
+
+def load_module(path):
+    name = 'registry_of_' + re.sub(r'\W', '_', str(path))
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    sys.path.insert(0, str(Path(path).parent))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(Path(path).parent))
+    return module
+
+
+def collect(root=R):
+    """(rules, findings about modules that could not be read)"""
+    rules, bad = [dict(r) for r in LEGACY], []
+    for path in modules_with_registry(root):
+        rel = path.relative_to(root).as_posix()
+        try:
+            rows = load_module(path).REGISTRY
+            if not isinstance(rows, (list, tuple)) or not all(isinstance(r, dict) for r in rows):
+                raise TypeError('REGISTRY is not a list of dicts')
+        except (Exception, SystemExit) as x:
+            bad.append(finding('UNREADABLE', rel, 'a gate module whose REGISTRY can be read', f'{type(x).__name__}: {x}'))
+            continue
+        if not rows:
+            bad.append(finding('EMPTY', rel, 'a gate module registers its rules', 'REGISTRY is empty'))
+        for r in rows:
+            row = dict(r, legacy=False, module=rel)
+            row.setdefault('emits', row.get('id'))
+            row.setdefault('token', row.get('id'))
+            row['version'] = stated_version(rel)
+            row['checker'] = row.get('checker') or find_checker(path, rel, str(row.get('id') or ''))
+            rules.append(row)
+    return rules, bad
+
+
+def functions(path):
+    """{qualified name: source} of every function and method in a file"""
+    text = Path(path).read_text()
+    out = {}
+
+    def walk(body, prefix=''):
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                walk(node.body, prefix + node.name + '.')
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                out[prefix + node.name] = ast.get_source_segment(text, node) or ''
+    walk(ast.parse(text).body)
+    return out
+
+
+def names(text, token):
+    return re.search(rf'(?<![\w-]){re.escape(token)}(?![\w-])', text) is not None
+
+
+def find_checker(path, rel, rule_id):
+    """the first function of the module that names the rule, or '' when none does"""
+    if not rule_id:
+        return ''
+    return next((f'{rel}:{name}' for name, text in functions(path).items() if names(text, rule_id)), '')
+
+
+# ---- wiring: what the runner really reaches
+
+def code_objects(code):
+    yield code
+    for c in code.co_consts:
+        if isinstance(c, types.CodeType):
+            yield from code_objects(c)
+
+
+def in_tools(module):
+    f = getattr(module, '__file__', None)
+    return bool(f) and Path(f).resolve().is_relative_to(R)
+
+
+def references(fn):
+    """functions and classes of the tools that the code of fn names, and the .py scripts it names"""
+    found, scripts, local = set(), set(), {}
+    for code in code_objects(fn.__code__):
+        current = None
+        for ins in dis.get_instructions(code):
+            op, arg = ins.opname, ins.argval
+            if isinstance(arg, str) and op.startswith('LOAD_CONST') and arg.endswith('.py'):
+                scripts.add(Path(arg).name)
+            if op == 'IMPORT_NAME':
+                try:
+                    current = importlib.import_module(arg) if arg and importlib.util.find_spec(arg) else None
+                except (Exception, SystemExit):
+                    current = None
+                current = current if current is not None and in_tools(current) else None
+            elif op == 'IMPORT_FROM':
+                local[arg] = getattr(current, arg, None)
+                if isinstance(local[arg], (types.FunctionType, type)):
+                    found.add(local[arg])
+            elif op.startswith('STORE_') and op != 'STORE_ATTR' and op != 'STORE_SUBSCR':
+                stored, *then = arg if isinstance(arg, tuple) else (arg,)
+                if current is not None:
+                    local.setdefault(stored, current)
+                current = local.get(then[0]) if then and op.endswith('LOAD_FAST') else None    # one instruction may store one name and load the next
+            elif op.startswith(('LOAD_GLOBAL', 'LOAD_NAME')):
+                current = local.get(arg, fn.__globals__.get(arg))
+            elif op.startswith(('LOAD_FAST', 'LOAD_DEREF')):
+                current = local.get(arg[-1] if isinstance(arg, tuple) else arg)
+            elif op.startswith(('LOAD_ATTR', 'LOAD_METHOD')):
+                current = getattr(current, arg, None) if isinstance(current, (types.ModuleType, type)) else None
+            elif op not in ('PUSH_NULL', 'POP_TOP', 'NOP', 'CACHE', 'RESUME'):
+                current = None
+            if isinstance(current, (types.FunctionType, type)):
+                found.add(current)
+    return found, scripts
+
+
+def where(fn):
+    path = Path(fn.__code__.co_filename).resolve()
+    return (path.relative_to(R).as_posix(), fn.__code__.co_qualname) if path.is_relative_to(R) else None
+
+
+def reach(roots, files=()):
+    """every (file, function) reached from these functions; a script the code names counts whole when the route lists it in `files`"""
+    seen, todo, got = set(), list(roots), set()
+    while todo:
+        item = todo.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        if isinstance(item, type):
+            todo += [f for f in vars(item).values() if isinstance(f, types.FunctionType)]
+            continue
+        if not isinstance(item, types.FunctionType) or where(item) is None:
+            continue
+        got.add(where(item))
+        more, scripts = references(item)
+        todo += more
+        got |= {(f, '*') for f in files if Path(f).name in scripts}
+    return got
+
+
+def wiring(routes=None, policy=None, runner=None):
+    """{(file, function): [kind/gate that reaches it]}. routes and policy default to the real ones"""
+    sys.path[:0] = [str(R / d) for d in ('studio', 'gates', 'grey3d', 'world', 'plan') if str(R / d) not in sys.path]
+    if routes is None or policy is None or runner is None:
+        import gateset, run
+        routes = gateset.ROUTES if routes is None else routes
+        policy = gateset.CK.POLICY if policy is None else policy
+        runner = run.run if runner is None else runner
+    out = {}
+    for kind, gates in policy['gates'].items():
+        for gate, version in gates.items():
+            route = routes.get(kind, {}).get(gate)
+            if route is None or str(version).startswith('not-'):
+                continue
+            for place in reach([route[0]], route[1]):
+                out.setdefault(place, []).append(f'{kind}/{gate}')
+    for place in reach([runner]):
+        out.setdefault(place, []).append('runner')
+    return out
+
+
+def wired(row, wires):
+    file, _, func = str(row.get('checker') or '').partition(':')
+    if not file:
+        return []
+    return sorted(set(wires.get((file, func), []) + wires.get((file, '*'), [])))
+
+
+# ---- validation
+
+def finding(code, about, expected, observed):
+    own = Path(__file__).resolve()
+    digest = hashlib.sha256(own.read_bytes()).hexdigest()
+    return dict(rule='REG-' + code, verdict='FAIL', shot='all', frames=None, expected=expected, observed=str(observed)[:300], entity=str(about), code=code,
+                key='|'.join([f'REG-{code}', str(about), str(about), 'studio/registry.py', VERSION, digest, digest, VERSION, VERSION]), units=[str(about)], unit='rule',
+                evidence=dict(kind='measured', artifact='studio/registry.py', sha256=digest, checker='studio/registry.py:validate', checker_version=VERSION, source='the code of the gates, routes and suites'))
+
+
+def test_exists(ref, suites=SUITES, _cache={}):
+    """'' if the suite contains that test, else why not. Upper and lower case are the same; _ stands for a space in a test named by words"""
+    suite, _, name = str(ref).partition('#')[0].partition(':')
+    if suite not in suites:
+        return f'{ref}: no such suite'
+    path = R / suites[suite]
+    if not path.is_file():
+        return f'{ref}: {suites[suite]} does not exist'
+    if path not in _cache:
+        tree = list(ast.walk(ast.parse(path.read_text())))
+        _cache[path] = [n.value.lower() for n in tree if isinstance(n, ast.Constant) and isinstance(n.value, str)] + [n.name.lower() for n in tree if isinstance(n, ast.FunctionDef)]
+    want = {name.lower(), name.lower().replace('_', ' ')}
+    if name and any(text in want or any(re.match(re.escape(w) + r'(?![\w-])', text) for w in want) for text in _cache[path]):
+        return ''
+    return f'{ref}: no such test in {suites[suite]}'
+
+
+def checker_problem(row, _cache={}):
+    file, _, func = str(row.get('checker') or '').partition(':')
+    if not file:
+        return 'no function of the module names this rule' if not row.get('legacy') else 'none stated'
+    path = R / file
+    if not path.is_file():
+        return f'{file} does not exist'
+    if path not in _cache:
+        _cache[path] = functions(path)
+    if func and func not in _cache[path]:
+        return f'{file} has no function {func}'
+    text = _cache[path][func] if func else path.read_text()
+    if row.get('token') and not names(text, row['token']):
+        return f"{file}:{func} never names {row['token']}"
+    return ''
+
+
+def gaps(row, wires):
+    """[(code, detail)] of one rule"""
+    out = []
+    missing = [f for f in FIELDS if f not in ('controls', 'faults') and row.get(f) in (None, '', [])]
+    if missing:
+        out.append(('INCOMPLETE', 'not stated: ' + ', '.join(missing)))
+    unknown = [k for k in kinds_of(row) if k not in ALL_KINDS and k != STUDIO]
+    if unknown:
+        out.append(('UNKNOWN KIND', f"applies_to {', '.join(map(str, unknown))} is not in registry.KINDS, so nothing in a project would be held to it"))
+    problem = checker_problem(row)
+    if problem:
+        out.append(('NO CHECKER', problem))
+    for field, code in (('controls', 'NO CONTROL'), ('faults', 'NO FAULT')):
+        refs = row.get(field) or []
+        refs = [refs] if isinstance(refs, str) else list(refs)
+        dead = [test_exists(x) for x in refs] if row.get('legacy') or all(':' in str(x) for x in refs) else [own_test(row, x) for x in refs]
+        dead = [d for d in dead if d]
+        if not refs:
+            out.append((code, 'none named'))
+        elif dead:
+            out.append((code, '; '.join(dead)))
+    if not row.get('legacy') and not row.get('version'):
+        out.append(('NO VERSION', 'its module states no VERSION, so old evidence cannot be told from new'))
+    if not wired(row, wires):
+        out.append(('NOT WIRED', 'nothing the runner calls reaches its checker'))
+    return out
+
+
+def own_test(row, name):
+    """new modules may name a test without its suite: any f-suite that contains it will do"""
+    name = str(name)
+    tries = [test_exists(f'{s}:{name}') for s in SUITES if s.startswith('f') and (R / SUITES[s]).is_file()]
+    return '' if any(t == '' for t in tries) else f'{name}: no regress/f*.py suite contains it'
+
+
+def kinds_of(row):
+    a = row.get('applies_to') or []
+    return [a] if isinstance(a, str) else list(a)
+
+
+def validate(rules, wires=None, extra=()):
+    """blocking findings: one line for each gap of each rule. No rules at all is a finding too"""
+    wires = wiring() if wires is None else wires
+    out = list(extra)
+    if not rules:
+        out.append(finding('EMPTY', 'registry', 'at least one rule', 'the registry holds no rules'))
+    seen = {}
+    for row in rules:
+        seen.setdefault(row.get('id'), []).append(row)
+    for id, rows in seen.items():
+        if len(rows) > 1:
+            out.append(finding('DUPLICATE ID', id, 'one meaning for one id', f"{len(rows)} rules: " + '; '.join(str(r.get('purpose')) for r in rows)))
+    for row in rules:
+        for code, detail in gaps(row, wires):
+            out.append(finding(code, row.get('id'), 'a rule with a checker, a control, a fault case and a route from the runner', detail))
+    return out
+
+
+class Registry:
+    """the rules with their gaps and wiring worked out once"""
+
+    def __init__(self, rules=None, wires=None):
+        bad = []
+        if rules is None:
+            rules, bad = collect()
+        self.rules = rules
+        self.wires = wiring() if wires is None else wires
+        self.findings = validate(rules, self.wires, bad)
+        self.by_id = {r.get('id'): r for r in rules}
+        self.gaps = {}
+        for f in self.findings:
+            self.gaps.setdefault(f['entity'], []).append(f"{f['code']}: {f['observed']}")
+
+    def for_kind(self, kind):
+        return [r for r in self.rules if kind in kinds_of(r)]
+
+    def qualify(self, name, gate=None):
+        """the id of the rule a finding names. A bare name two families use is settled by the gate that reported it, or not at all"""
+        if name in self.by_id:
+            return name
+        hits = [r for r in self.rules if r.get('emits') == name]
+        if len(hits) > 1:
+            hits = [r for r in hits if gate and gate in (r.get('gate'), r.get('family'))]
+        return hits[0]['id'] if len(hits) == 1 else None
+
+    def summary(self):
+        legacy = [r for r in self.rules if r.get('legacy')]
+        count = lambda rows, code: len({f['entity'] for f in self.findings if f['code'] == code} & {r['id'] for r in rows})
+        codes = ('NO CHECKER', 'NO CONTROL', 'NO FAULT', 'NOT WIRED', 'DUPLICATE ID', 'INCOMPLETE', 'UNKNOWN KIND', 'NO VERSION')
+        rows = {'legacy': legacy, 'registered by modules': [r for r in self.rules if not r.get('legacy')]}
+        return {name: dict(total=len(rs), clean=sum(1 for r in rs if r.get('id') not in self.gaps), **{c: count(rs, c) for c in codes}) for name, rs in rows.items()}
+
+
+def main():
+    reg = Registry()
+    if '--json' in sys.argv:
+        print(json.dumps(dict(summary=reg.summary(), rules=[dict(r, wired=wired(r, reg.wires), gaps=reg.gaps.get(r.get('id'), [])) for r in reg.rules], findings=reg.findings), indent=1))
+    else:
+        for name, s in reg.summary().items():
+            print(name + ': ' + ', '.join(f'{k} {v}' for k, v in s.items()))
+        for f in reg.findings:
+            print(f"{f['verdict']} {f['code']:13} {f['entity']:28} {f['observed']}")
+    sys.exit(1 if reg.findings else 0)
+
+
+if __name__ == '__main__':
+    main()
