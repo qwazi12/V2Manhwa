@@ -1,0 +1,177 @@
+"""Original nonmusical procedural SFX from exact source-event sound plan.
+Runner: python finish/sound_worker.py build {inputs} {stage}
+No speech synthesis, music, external audio, resampling or automatic ducking.
+"""
+import io,json,math,sys,wave,hashlib
+from fractions import Fraction
+from pathlib import Path
+import numpy as np
+HERE=Path(__file__).resolve().parent; ROOT=HERE.parent
+for d in (HERE,ROOT/'gates',ROOT/'narration',ROOT/'studio'):
+    if str(d) not in sys.path:sys.path.insert(0,str(d))
+import soundplan as SP, soundtrack as ST, align as AL
+from rendered import steady
+RATE=48000; VERSION=RULES='sound-worker-1'; MAX_SAMPLES=RATE*900; MAX_CUES=5000
+PCM_RULES='sound-worker-pcm-1'
+class Refused(ValueError):pass
+
+def need(ok,why):
+    if not ok:raise Refused(why)
+def sha(b):return hashlib.sha256(b).hexdigest()
+def enc(o):return json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+def at(t):
+    x=Fraction(t)*RATE; need(x.denominator==1,'native time is not an exact 48k sample');return x.numerator
+
+def wav_bytes(x):
+    f=io.BytesIO()
+    with wave.open(f,'wb') as w:w.setnchannels(2);w.setsampwidth(2);w.setframerate(RATE);w.writeframes(np.asarray(x,dtype='<i2').tobytes())
+    return f.getvalue()
+def wav_read(b,N):
+    need(AL.wav_duration(b)==Fraction(N,RATE),'supplied PCM duration differs from exact movement')
+    with wave.open(io.BytesIO(b),'rb') as w:
+        need(w.getframerate()==RATE and w.getsampwidth()==2 and w.getnchannels() in (1,2) and w.getnframes()==N,'supplied voice must be complete 48k PCM16 mono/stereo')
+        x=np.frombuffer(w.readframes(N),dtype='<i2').reshape(N,w.getnchannels());return np.repeat(x,2,axis=1) if x.shape[1]==1 else x.copy()
+
+MATERIAL={'stone':(.20,.20),'concrete':(.22,.21),'wood':(.30,.17),'earth':(.07,.17),'dirt':(.07,.17),'sand':(.09,.13),'metal':(.55,.14),'cloth':(.36,.09)}
+def profile(c):
+    k=c['kind']; mat=str(c.get('material') or '').lower(); speed=c.get('speed')
+    if k in ('grip','breath'):return None,'grip alone is not measured impact; exertion does not establish recorded breath/voice'
+    if k=='cloth':return None,'no independently measured garment/material sound event'
+    if k in ('footstep','slide','pushoff','impact','bodyfall'):
+        if type(speed) not in (int,float) or not math.isfinite(speed) or speed<0:return None,'closing/event speed missing'
+        if k in ('footstep','slide') and mat not in MATERIAL:return None,'surface material unknown or unsupported'
+        if k=='impact' and c['cause']['type']=='contact' and speed<SP.SET['impact']:return None,'contact below impact threshold'
+        if k in ('impact','bodyfall','pushoff') and speed<=0:return None,'zero measured event speed: no acoustic onset justified'
+        cut,gain=MATERIAL.get(mat,(.13,.22)); gain*=.70+min(speed,5)*.06
+        return (cut,gain),None
+    if k=='wind' and c['cause']['type']=='wind' and c.get('bed_i') and type(speed) in (int,float) and speed>0:return (.025,min(.10,.035+.008*speed)),None
+    return None,'no supported exact material/event profile'
+def noise(c,n,pr):
+    seed=int.from_bytes(hashlib.sha256(enc([VERSION,c['cause'],c['kind'],c.get('material')])).digest()[:8],'big');rng=np.random.default_rng(seed)
+    white=rng.uniform(-1,1,n); cut,gain=pr
+    width=max(2,int(round(1/cut)));kernel=np.ones(width)/width; x=np.convolve(white,kernel,'full')[:n]; k=c['kind']; t=np.arange(n)/RATE
+    if k in ('wind','slide'):
+        envelope=np.minimum(1,np.minimum((np.arange(n)+1)/max(1,min(n//4,240)),(n-np.arange(n))/max(1,min(n//4,240))))
+    else:
+        envelope=np.exp(-t/max(.015,n/RATE*.16))*np.minimum(1,(np.arange(n)+1)/24)*np.minimum(1,(n-np.arange(n))/120)
+        if k in ('bodyfall','impact'):x=.8*x+.2*white
+    peak=max(np.max(np.abs(x*envelope)),1e-12); y=np.rint(x*envelope/peak*gain*32767).astype(np.int32)
+    return y,seed
+
+def compute(plan,motion,shots,motion_sha,wind=None,skeletons=None,intent=None,voice=None):
+    """Live rederive plan, then render deterministic separate draft stems.
+    voice must already be independently source-bound exact full-film PCM."""
+    expected=SP.build(motion,shots,wind,skeletons or {},motion_sha)
+    need(enc(plan)==enc(expected),'sound plan is not exact current source/event rederivation')
+    F=SP.check(plan,motion,shots,wind,skeletons or {},motion_sha);need(not any(f['verdict']!='PASS' for f in F),'sound plan unresolved or failed')
+    M=SP.XS.Motion(motion);N=at(M.clock.duration);need(0<N<=MAX_SAMPLES and len(plan['cues'])<=MAX_CUES,'bounded worker duration/cue budget exceeded')
+    need(isinstance(intent,dict) and intent.get('format')=='audio-intent-1' and intent.get('narration') in ('spoken','wordless') and intent.get('effects') is True and str(intent.get('reason','')).strip(),'explicit audio intent required')
+    slots=[]; protected=np.zeros(N,bool)
+    for s in plan['slots']:
+        a,b=(at(M.clock.time(i)) for i in s['i']);need(0<=a<b<=N and not protected[a:b].any(),'invalid/overlapping speech slot');protected[a:b]=True;slots.append(dict(id=s['id'],kind=s['kind'],samples=[a,b]))
+    if intent['narration']=='wordless':need(not slots and voice is None,'wordless intent conflicts with supplied voice/slots')
+    else:need(bool(slots),'spoken intent has no exact speech slot')
+    V=np.zeros((N,2),np.int16) if voice is None else np.asarray(voice,dtype=np.int16)
+    need(V.shape==(N,2),'voice shape differs from exact sample clock')
+    unresolved=[]
+    if intent['narration']=='spoken' and voice is None:unresolved.append(dict(id='voice',reason='exact source narration absent; no speech generated'))
+    if voice is not None and np.any(V[~protected]):unresolved.append(dict(id='voice-outside-slot',reason='supplied original samples outside plan speech slots; no automatic alteration'))
+    if np.any(np.abs(V.astype(np.int32))>=32767):unresolved.append(dict(id='voice-peak',reason='source voice at full scale; no automatic normalization'))
+    fx=np.zeros(N,np.int32);safe=np.zeros(N,np.int32);rows=[]
+    for c in plan['cues']:
+        id=c['id'];a=at(M.clock.time(c['i']));b=at(M.clock.time(c['bed_i'][1])) if c.get('bed_i') else a+math.ceil(Fraction(str(c['source']['seconds_min']))*RATE)
+        pr,why=profile(c); r=dict(id=id,cause=c['cause'],kind=c['kind'],requested_samples=[a,b])
+        if not pr or not 0<=a<b<=N or b-a<24:
+            reason=why or 'cue cannot fit exact film/event interval; no truncation';r.update(status='UNRESOLVED',reason=reason);unresolved.append(dict(id=id,reason=reason));rows.append(r);continue
+        y,seed=noise(c,b-a,pr);fx[a:b]+=y;over=bool(protected[a:b].any()) or (voice is not None and bool(np.any(V[a:b])))
+        r.update(status='PROPOSED_PROCEDURAL',samples=[a,b],asset_offset_samples=0,seed=seed,gain_peak=pr[1],asset_pcm_sha256=sha(np.asarray(y,dtype='<i2').tobytes()),mix='WITHHELD_PROTECTED_VOICE' if over else 'INCLUDED_DRAFT')
+        if over:unresolved.append(dict(id=id,reason='overlaps protected supplied narration/slot: effect stem only, no automatic ducking'))
+        else:safe[a:b]+=y
+        rows.append(r)
+    for s in plan.get('cloth_review',[]):unresolved.append(dict(id=f"cloth:{s['actor']}:{s['wind_event']}",reason=s['reason']))
+    need(np.max(np.abs(fx.astype(np.int64)))<32767,'effects sum clips; revise explicit gain plan')
+    mixed=V.astype(np.int32)+safe[:,None];need(np.max(np.abs(mixed.astype(np.int64)))<32767 or np.array_equal(mixed,V),'mix clips; revise cue levels')
+    E=np.repeat(fx.astype(np.int16)[:,None],2,axis=1); Y=mixed.astype(np.int16)
+    need(np.array_equal(Y[protected],V[protected]),'protected voice changed')
+    return dict(effects=E,voice=V,mix=Y),dict(format='sound-worker-report-1',version=VERSION,samples_per_channel=N,sample_rate=RATE,channels=2,rates=plan['rates'],motion_sha256=motion_sha,plan_sha256=sha(enc(plan)),voice_slots=slots,cues=rows,unheard=plan['unheard'],unresolved=unresolved,authority='DRAFT_PROCEDURAL_EFFECTS_NO_MUSIC_NO_SPEECH_GENERATION_NO_RELEASE',status='NEEDS REVIEW',peaks={k:int(np.max(np.abs(x.astype(np.int32)))) for k,x in [('effects',E),('voice',V),('mix',Y)]})
+
+def from_inputs(snapshot):
+    """Reverify exact runner input snapshots, their internal lineage, source voice.
+    No scanning, no hidden defaults, no downloading missing files."""
+    need(isinstance(snapshot,dict) and snapshot,'missing runner input snapshot'); B={}; D={}
+    for i,v in snapshot.items():
+        p=Path(v['path']);need(p.is_file() and not p.is_symlink() and p.stat().st_size<=MAX_SAMPLES*4+64*1024*1024,'unavailable or oversized exact input')
+        b=steady(p);need(sha(b)==v['sha256'],'changed input '+i);B[i]=b
+        if p.suffix=='.json':
+            try:D[i]=json.loads(b)
+            except ValueError:raise Refused('invalid JSON '+i)
+    def pick(fmt,optional=False):
+        ids=[i for i,v in D.items() if isinstance(v,dict) and v.get('format')==fmt];need(len(ids)==1 or optional and not ids,'expected one '+fmt);return ids[0] if ids else None
+    p,m,s,a=(pick(f) for f in ('sound-plan-2','motion-3','shots-1','audio-intent-1'))
+    need(snapshot[p]['kind'] in ('sound-plan','soundplan') and snapshot[m]['kind']=='motion' and snapshot[a]['kind']=='audio-intent','wrong input kinds')
+    by_parent={x['id']:x for x in snapshot[p]['parents']}
+    for i in by_parent:
+        need(i in snapshot and all(by_parent[i].get(k)==snapshot[i].get(z) for k,z in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'stale/missing direct sound plan parent '+i)
+    need({m,s}<=set(by_parent),'motion/shots are not exact sound plan direct parents')
+    raw=pick('wind-1',True); pin=pick('wind-adapter-pin-1',True);contract=pick(SP.WA.CONTRACT,True);wind=None
+    if any((raw,pin,contract)):
+        need(all((raw,pin,contract)) and {raw,pin,contract}<=set(by_parent),'canonical wind source/contract/pin incomplete');wind=dict(raw=B[raw],pin=D[pin]['pin'],contract=D[contract])
+    sk={a:D[i] for a,x in D[m].get('skeletons',{}).items() for i in by_parent if isinstance(D.get(i),dict) and D[i].get('format')=='skeleton-1' and snapshot[i]['sha256']==x.get('sha256')}
+    N=at(SP.XS.Motion(D[m]).clock.duration);v=pick('narration-set-1',True);voice=None;voice_ref=None
+    if v:
+        need(snapshot[v]['kind']=='narration' and D[a]['narration']=='spoken','foreign narration set/intent'); q=D[v];keys=('text','audio','words','scope','plan'); vp={x['id']:x for x in snapshot[v]['parents']}; refs={}
+        for k in keys:
+            ids=[i for i in vp if i in B and snapshot[i]['sha256']==q.get(k)];need(len(ids)==1,'missing/ambiguous narration '+k);i=ids[0];need(all(vp[i].get(x)==snapshot[i].get(y) for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'stale narration parent');refs[k]=i
+        need(set(refs.values())==set(vp),'foreign narration parent')
+        aligned=AL.align(*(B[refs[k]] for k in keys),{k:q[k] for k in keys},D[m]['hz'])
+        need(aligned['duration']==D[p]['seconds_exact'],'narration clock differs from sound plan')
+        # Every measured word must be in an exact original narration slot and
+        # the slot's literal text must match its corresponding archived words.
+        M=SP.XS.Motion(D[m]); slots=D[p]['slots'];need(all(x['kind']=='narration' for x in slots),'multiple dialogue voices need separately authorized timing; no inferred voice identity')
+        words=aligned['words']; covered=[]
+        for slot in slots:
+            a_,b_=(M.clock.time(i) for i in slot['i']); w=[x for x in words if a_<=Fraction(*x['time'][0]) and Fraction(*x['time'][1])<=b_];need(w and ' '.join(x['text'] for x in w)==' '.join(slot['text'].split()),'exact source voice words do not match narration slot');covered.extend(x['i'] for x in w)
+        need(covered==list(range(len(words))),'spoken words outside/duplicated across exact narration slots')
+        voice=wav_read(B[refs['audio']],N);voice_ref=dict(set=v,source_audio=refs['audio'],sha256=q['audio'],aligned_sha256=sha(enc(aligned)))
+    recognized={p,a,m,s}|set(by_parent)|({v}|set(refs.values()) if v else set());need(recognized==set(snapshot),'unexpected direct input: '+','.join(sorted(set(snapshot)-recognized)))
+    stems,report=compute(D[p],D[m],D[s],snapshot[m]['sha256'],wind,sk,D[a],voice)
+    report.update(input_sha256={i:z['sha256'] for i,z in snapshot.items()},source_voice=voice_ref)
+    return stems,report,D[p],D[m]
+
+def write(snapshot,out):
+    out=Path(out);need(out.is_dir() and not any(out.iterdir()),'runner must supply empty attempt folder')
+    stems,R,P,M=from_inputs(snapshot);refs={}
+    for k,x in stems.items():
+        b=wav_bytes(x);name=k+'.wav';(out/name).write_bytes(b);refs[k]=dict(path=name,sha256=sha(b),pcm_sha256=sha(x.astype('<i2').tobytes()))
+    bundle=dict(format='soundtrack-1',mix={k:v for k,v in refs['mix'].items() if k!='pcm_sha256'},files=[dict(rate=r,path='mix.wav',sha256=refs['mix']['sha256']) for r in P['rates']])
+    (out/'soundtrack.json').write_bytes(enc(bundle)); R['stems']=refs;R['soundtrack_sha256']=sha(enc(bundle))
+    # Existing gate is independently called on actual decoded WAV. Its findings
+    # (including missing sound/intent, voice onset, silence and listening review)
+    # are not rewritten or downgraded to PASS by this worker.
+    F=ST.check(bundle,P,M,out,R['motion_sha256']);R['soundtrack_findings']=[dict(rule=f['rule'],verdict=f['verdict'],entity=f.get('entity'),observed=f['observed']) for f in F];R['status']='FAIL' if any(f['verdict']=='FAIL' for f in F) else 'NEEDS REVIEW'
+    (out/'sound-worker-report.json').write_bytes(enc(R));return R
+
+def _snapshot(c):
+    m=c.m;A=m.d['artifacts'];parents=A[c.id]['parents'];D={}
+    for p in parents:
+        i=p['id'];a=A[i];need(all(a[k]==p[k] for k in ('sha256','version','fp')),'stale registered parent '+i);D[i]=dict(path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind=a['kind'],parents=a['parents'],draft=a.get('draft',False))
+    return D
+
+def _f(rule,v,o):return dict(rule=rule,verdict=v,shot='all',frames=None,observed=o,expected='exact current source-event plan and deterministic actual PCM, draft only')
+def pcm_gate(c):
+    try:
+        S,R,_,_=from_inputs(_snapshot(c));k=Path(c.file).stem;need(k in S,'unknown sound worker stem');b=steady(c.file);need(b==wav_bytes(S[k]),'PCM differs from deterministic exact source/event replay');return [_f('SWP-01','PASS',f'{k}: {R["samples_per_channel"]} exact 48k stereo samples, {sha(b)}; technical intermediate only')]
+    except Exception as x:return [_f('SWP-01','FAIL',str(x)[:500])]
+def gate(c):
+    try:
+        snap=_snapshot(c);S,R,P,M=from_inputs(snap);base=Path(c.file).resolve().parent;got=json.loads(steady(c.file));refs={}
+        for k,x in S.items():
+            b=steady(base/(k+'.wav'));need(b==wav_bytes(x),'changed/mismatched actual '+k+' PCM');refs[k]=dict(path=k+'.wav',sha256=sha(b),pcm_sha256=sha(x.astype('<i2').tobytes()))
+        bundle=dict(format='soundtrack-1',mix={k:v for k,v in refs['mix'].items() if k!='pcm_sha256'},files=[dict(rate=r,path='mix.wav',sha256=refs['mix']['sha256']) for r in P['rates']]);need(steady(base/'soundtrack.json')==enc(bundle),'stale soundtrack bundle');R['stems']=refs;R['soundtrack_sha256']=sha(enc(bundle));F=ST.check(bundle,P,M,base,R['motion_sha256']);R['soundtrack_findings']=[dict(rule=f['rule'],verdict=f['verdict'],entity=f.get('entity'),observed=f['observed']) for f in F];R['status']='FAIL' if any(f['verdict']=='FAIL' for f in F) else 'NEEDS REVIEW';need(enc(R)==enc(got),'report differs from independent source/PCM replay')
+        E=[_f('SW-01','PASS',f'{R["samples_per_channel"]} samples, 3 exact stems, {len(R["cues"])} exact cue dispositions')];E.extend(_f('SW-02','FAIL' if f['verdict']=='FAIL' else 'NEEDS REVIEW',f"{f['rule']}: {f['observed']}") for f in F if f['verdict']!='PASS');E.extend(_f('SW-03','NEEDS REVIEW',f"{u['id']}: {u['reason']}") for u in R['unresolved']);E.append(_f('SW-04','NEEDS REVIEW','original procedural effects require independent listening, acoustic/voice and picture review; no production approval'))
+        return E
+    except Exception as x:return [_f('SW-01','FAIL',str(x)[:500])]
+if __name__=='__main__':
+    try:
+        need(len(sys.argv)==4 and sys.argv[1]=='build',__doc__);R=write(json.loads(Path(sys.argv[2]).read_text()),sys.argv[3]);print(R['status'],R['samples_per_channel'],'samples',len(R['unresolved']),'unresolved')
+    except Exception as x:print('REFUSED:',x);sys.exit(2)
