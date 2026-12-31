@@ -6,7 +6,7 @@ frame/PTS/PCM verification, listening/playback and delivery are separately gated
 MOV: lossless libx264rgb RGB24 + 48k stereo PCM16. No AAC, resizing, resampling,
 shortest truncation, frame duplication, music or metadata-injected streams.
 """
-import hashlib,json,sys,os
+import hashlib,json,sys,os,stat,shutil,subprocess,tempfile,time,signal
 from fractions import Fraction
 from pathlib import Path
 import cv2,numpy as np
@@ -14,6 +14,7 @@ ROOT=Path(__file__).resolve().parents[1]
 for d in ('studio','render','gates','narration','finish','grey3d'):
     if str(ROOT/d) not in sys.path:sys.path.insert(0,str(ROOT/d))
 from rendered import steady
+from manifest import Manifest
 from motion3_clock import MotionClock
 import request as RQ
 import align as AL
@@ -57,6 +58,9 @@ def expected_rows(intent,motion,shots,request,candidate,visual,sound_plan,sound_
     need(sound_plan.get('format')=='sound-plan-2' and sound_plan.get('sample_rate')==48000 and sound_plan.get('seconds_exact')==[T.numerator,T.denominator] and sound_plan.get('rates')==[24,48,60],'sound plan clock mismatch')
     need(sound_report.get('format')=='sound-worker-report-1' and sound_report.get('authority')=='DRAFT_PROCEDURAL_EFFECTS_NO_MUSIC_NO_SPEECH_GENERATION_NO_RELEASE' and sound_report.get('status')=='NEEDS REVIEW' and sound_report.get('unresolved')==[] and not any(x.get('verdict')=='FAIL' for x in sound_report.get('soundtrack_findings',[])),'unresolved or failed sound evidence')
     need(sound_report.get('samples_per_channel')==pcm and sound_report.get('sample_rate')==48000 and sound_report.get('channels')==2 and sound_report.get('rates')==[24,48,60] and sound_report.get('plan_sha256')==sha(enc(sound_plan)),'sound report exact clock/plan differs')
+    slots=sound_plan.get('slots',[]); source_voice=sound_report.get('source_voice')
+    if slots:need(isinstance(source_voice,dict) and source_voice.get('sha256') and source_voice.get('source_audio') and all(x.get('kind')=='narration' for x in slots),'exact original narration source missing or unresolved dialogue')
+    else:need(source_voice is None,'unexpected voice source in wordless plan')
     mix=sound_report['stems']['mix'];need(mix['path']=='mix.wav' and mix['sha256']==mix_sha,'approved actual mix differs from sound report')
     return out,pcm,mix['pcm_sha256']
 
@@ -89,7 +93,7 @@ def preflight(m,policy,intent_id,owner=True):
     b=read(m,ids['mix']);need(AL.wav_duration(b)==Fraction(N,48000),'actual PCM duration differs')
     with wave.open(io.BytesIO(b),'rb') as f:
         need(f.getframerate()==48000 and f.getnchannels()==2 and f.getsampwidth()==2 and f.getnframes()==N,'mix not exact stereo PCM16 48k');pcm=f.readframes(N)
-    need(sha(pcm)==pcm_sha,'actual decoded PCM differs');return I,rows,dict(frames_dir=str(base/r),mix_path=str(m.file(ids['mix']).resolve()),samples_per_channel=N,pcm_sha256=pcm_sha,intent=name(m,intent_id),parents=refs)
+    need(sha(pcm)==pcm_sha,'actual decoded PCM differs');return I,rows,dict(frames_dir=str(base/r),mix_path=str(m.file(ids['mix']).resolve()),samples_per_channel=N,pcm_sha256=pcm_sha,intent=name(m,intent_id),parents=refs,source_sha256=sha(enc(m.d['source'])))
 
 def command(I,frames_dir,mix_path,out,exe,exe_sha):
     """Generate exact command; do not run it. Caller pins installed executable."""
@@ -104,6 +108,105 @@ def gate(c):
         import policy as PL
         I,rows,D=preflight(c.m,PL.POLICY,c.id,owner=False);return [dict(rule='MUX-P01',verdict='PASS',shot='all',frames=None,observed=f'{len(rows)} exact approved visual frames, {D["samples_per_channel"]} PCM samples/channel; master plan only',expected='exact registered current visual/source/sound and clock')]
     except Exception as x:return [dict(rule='MUX-P01',verdict='FAIL',shot='all',frames=None,observed=str(x)[:500],expected='exact registered approved visual/source/sound and clock')]
+
+class MuxFailed(Refused):
+    """Failure is a typed return to the trusted runner, not an output film."""
+    def __init__(self,receipt):self.receipt=receipt;super().__init__(receipt['reason'])
+
+def _fresh(m,policy,intent_id):
+    current=Manifest(Path(m.path),project=m.project,trust=m.trust)
+    I,rows,D=preflight(current,policy,intent_id,owner=True);return current,I,rows,D
+
+def _pins(exe,exe_sha,probe,probe_sha):
+    """The independent decoder calls ffmpeg/ffprobe by name. Pin their actual
+    PATH resolution as well as the encoder binary; refuse an ambiguous tool."""
+    out={}
+    for k,p,h in [('ffmpeg',exe,exe_sha),('ffprobe',probe,probe_sha)]:
+        p=Path(p).resolve();chosen=shutil.which(k);need(chosen is not None and Path(chosen).resolve()==p and p.is_file() and os.access(p,os.X_OK),'decoder/encoder path mismatch '+k)
+        need(sha(steady(p))==h,'tool changed '+k);out[k]=dict(path=str(p),sha256=h)
+    return out
+
+def _file_identity(p):
+    """Bounded streaming hash, no full movie buffering. Detect mid-read drift."""
+    p=Path(p);a=p.lstat();need(stat.S_ISREG(a.st_mode) and a.st_size>0 and a.st_nlink==1 and a.st_size<=16*1024**3,'missing/non-regular/oversized master')
+    sig=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns);h=hashlib.sha256()
+    with p.open('rb') as f:
+        for b in iter(lambda:f.read(4*1024*1024),b''):h.update(b)
+        need(sig(os.fstat(f.fileno()))==sig(a),'master changed while hashing')
+    need(sig(p.lstat())==sig(a),'master changed while hashing');return dict(sha256=h.hexdigest(),bytes=a.st_size)
+
+def _verify_actual(m,I,D,staged):
+    """Use separately implemented final decoder; no source comparison with
+    self-reported mux metadata. Actual new MOV is not yet on record."""
+    import final_on_record as FIN
+    ids={k:x['id'] for k,x in D['parents'].items()};x={k:json.loads(read(m,i)) for k,i in ids.items() if k!='mix'}
+    F=FIN.check(staged,I['rate'][0],x['motion'],x['shots'],x['render_request'],x['render_candidate'],x['rendered'],x['sound_plan'],x['sound_report'],m.file(ids['mix']),candidate_base=Path(m.file(ids['render_candidate'])).resolve().parent,observed_base=Path(m.file(ids['rendered'])).resolve().parent,registered=False)
+    return [dict(rule=f['rule'],verdict=f['verdict'],observed=f['observed']) for f in F]
+
+def _verify_child(m,intent_id,staged,pins,timeout,env,private):
+    """Separate independent decoder, bounded wall time and process group. The
+    decoder can read actual media only after the explicit execute guard."""
+    need(timeout>0,'mux time budget exhausted before decode')
+    for k in ('ffmpeg','ffprobe'):need(Path(shutil.which(k,path=env['PATH']) or '/missing').resolve()==Path(pins[k]['path']),'decoder subprocess PATH changed '+k)
+    argv=[sys.executable,str(Path(__file__).resolve()),'verify-existing',str(Path(m.path).resolve()),str(Path(m.trust).resolve()),intent_id,str(staged),pins['ffmpeg']['sha256'],pins['ffprobe']['sha256']]
+    p=subprocess.Popen(argv,cwd=private,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+    try:
+        out,err=p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:os.killpg(p.pid,signal.SIGKILL)
+        except ProcessLookupError:pass
+        p.communicate();raise Refused('independent final decoder exceeded timeout')
+    need(p.returncode==0,'independent decoder process failed: '+err.decode(errors='replace')[-500:])
+    d=json.loads(out);need(d.get('format')=='lossless-mux-decode-handoff-1','wrong independent decoder receipt');return d['findings']
+
+def _actual_ok(F):
+    # FIN-01/05 are honest REVIEW for not-yet-registered output and full human
+    # playback. They cannot substitute exact decode checks or hide any FAIL.
+    need(isinstance(F,list) and bool(F) and all(isinstance(f,dict) for f in F),'no independent decoder evidence')
+    need(not any(f.get('verdict')=='FAIL' for f in F),'independent final decode FAIL')
+    for r in ('FIN-02','FIN-03','FIN-04'):
+        need(sum(f.get('rule')==r and f.get('verdict')=='PASS' for f in F)==1 and all(f.get('verdict')=='PASS' for f in F if f.get('rule')==r),'missing exact independent '+r+' PASS')
+    need(any(f.get('rule')=='FIN-05' and f.get('verdict')=='NEEDS REVIEW' for f in F),'independent playback obligation missing')
+
+def _publish(staged,out):
+    """Single file publication, atomic no-overwrite hard link on same volume.
+    No public/delivery destination is touched; caller registers separately."""
+    os.link(staged,out,follow_symlinks=False); return out
+
+def execute(m,policy,intent_id,out,exe,exe_sha,probe,probe_sha,*,production_enable=False,timeout=1800):
+    """Trusted caller only. The explicit enable is NOT read from project or
+    intent data. Owner must clear the current full-build hold separately; this
+    module never enables itself. No CLI execute switch. This function is built
+    but has not been exercised on any real media under the current hold.
+
+    Returns candidate master receipt after actual independent RGB/PTS/PCM decode.
+    It is not a release or signed playback. No successful output on failed
+    process/preflight/decode. Caller must separately register exact source roles
+    and master in the normal runner and run final gate before release.
+    """
+    need(production_enable is True,'production mux execution is not explicitly enabled')
+    need(type(timeout) in (int,float) and 0<timeout<=1800,'invalid bounded mux timeout')
+    out=Path(out).absolute();need(out.suffix.lower()=='.mov' and out.parent.is_dir() and not out.exists() and not out.is_symlink(),'fresh isolated MOV destination required')
+    live,I,rows,D=_fresh(m,policy,intent_id);pins=_pins(exe,exe_sha,probe,probe_sha);pin=dict(intent=D['intent'],parents=D['parents'],source_sha256=D['source_sha256'],frames_sha256=sha(enc(rows)),pcm_sha256=D['pcm_sha256'],samples_per_channel=D['samples_per_channel'],rate=I['rate'],size=I['size'])
+    def recheck():
+        m2,I2,R2,D2=_fresh(m,policy,intent_id);need(enc(I2)==enc(I) and enc(R2)==enc(rows) and enc(D2)==enc(D),'approval or source bytes changed during mux');need(_pins(exe,exe_sha,probe,probe_sha)==pins,'encoder/decoder changed');return m2
+    phase='preflight';start=time.monotonic();published=False
+    try:
+        with tempfile.TemporaryDirectory(prefix='.master-mux-',dir=out.parent,ignore_cleanup_errors=True) as tmp:
+            private=Path(tmp);movie=private/'master.mov';argv=command(I,D['frames_dir'],D['mix_path'],movie,exe,exe_sha);recheck();phase='encode'
+            # No arbitrary process arguments, no shell, no provider credentials.
+            env={k:os.environ[k] for k in ('HOME','TMPDIR','LANG','LC_ALL','LC_CTYPE') if k in os.environ};env['PATH']=os.pathsep.join(dict.fromkeys([str(Path(pins[k]['path']).parent) for k in ('ffmpeg','ffprobe')]+['/usr/bin','/bin']))
+            left=timeout-(time.monotonic()-start);need(left>0,'master mux elapsed budget exhausted before encode');p=subprocess.run(argv,cwd=private,env=env,capture_output=True,timeout=left)
+            if p.returncode:raise MuxFailed(dict(format='lossless-mux-failure-1',phase=phase,status='FAIL_NO_OUTPUT_PUBLISHED',reason=f'FFmpeg exited {p.returncode}',exit=p.returncode,stderr_sha256=sha(p.stderr),stdout_sha256=sha(p.stdout),inputs=pin,tools=pins))
+            before=_file_identity(movie);phase='decode';m2=recheck();F=_verify_child(m2,intent_id,movie,pins,timeout-(time.monotonic()-start),env,private);_actual_ok(F);need(_file_identity(movie)==before,'master changed during independent decode')
+            phase='publish';need(time.monotonic()-start<=timeout,'master mux exceeded elapsed budget');m3=recheck()
+            # Final source authority checked under the manifest lock; owner
+            # revocation/new signed review cannot race this local publication.
+            with m3._lock():
+                m3._load();I3,R3,D3=preflight(m3,policy,intent_id,owner=True);need(enc(I3)==enc(I) and enc(R3)==enc(rows) and enc(D3)==enc(D),'approval or source changed before publish');need(_pins(exe,exe_sha,probe,probe_sha)==pins and _file_identity(movie)==before,'tool/output changed before publish');need(not out.exists() and not out.is_symlink(),'destination appeared during mux');_publish(movie,out);published=True
+            return dict(format='lossless-mux-execution-1',authority='LOCAL_CANDIDATE_NOT_RELEASE_OR_PLAYBACK_APPROVAL',status='NEEDS REVIEW',inputs=pin,tools=pins,command=argv,output=dict(path=str(out),**before),decode_findings=F,registration=dict(required_parents=[D['intent']['id']]+[v['id'] for v in D['parents'].values()],gate='final-decoded-1',playback='independent exact full movie review still owed'))
+    except MuxFailed:raise
+    except Exception as e:raise MuxFailed(dict(format='lossless-mux-failure-1',phase=phase,status='FAIL_LOCAL_OUTPUT_MAY_EXIST_NOT_REGISTERED' if published else 'FAIL_NO_OUTPUT_PUBLISHED',reason=str(e)[:500],inputs=pin,tools=pins)) from e
 
 def intent_from_snapshot(snapshot,ids,rate):
     """Ordinary runner metadata stage. The intent gains no authority from this
@@ -120,7 +223,11 @@ REGISTRY=[dict(id='MUX-P01',family='master-mux',purpose='exact approved source/v
 
 if __name__=='__main__':
     try:
-        args=sys.argv[1:];need(len(args)==12 and args[0]=='intent','python film/mux_worker.py intent INPUTS.json OUTPUT.json RATE role=id (eight roles)');snapshot=json.loads(Path(args[1]).read_text());out=Path(args[2]);need(not out.exists(),'intent output already exists');ids={}
+        args=sys.argv[1:]
+        if len(args)==7 and args[0]=='verify-existing':
+            import policy as PL
+            current=Manifest(Path(args[1]),trust=Path(args[2]));I,rows,D=preflight(current,PL.POLICY,args[3],owner=True);exe=shutil.which('ffmpeg');probe=shutil.which('ffprobe');need(exe and probe,'actual decoder tools unavailable');_pins(exe,args[5],probe,args[6]);F=_verify_actual(current,I,D,Path(args[4]));_pins(exe,args[5],probe,args[6]);print(enc(dict(format='lossless-mux-decode-handoff-1',findings=F)).decode());sys.exit(0)
+        need(len(args)==12 and args[0]=='intent','python film/mux_worker.py intent INPUTS.json OUTPUT.json RATE role=id (eight roles)');snapshot=json.loads(Path(args[1]).read_text());out=Path(args[2]);need(not out.exists(),'intent output already exists');ids={}
         for x in args[4:]:
             k,sep,v=x.partition('=');need(sep and k not in ids and v,'invalid or repeated role');ids[k]=v
         out.write_bytes(enc(intent_from_snapshot(snapshot,ids,int(args[3]))));print('metadata-only mux intent written; no media or approval')
