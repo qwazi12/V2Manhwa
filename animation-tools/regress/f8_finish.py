@@ -7,7 +7,7 @@ run: the Bloodshot adapter is exercised with a stub program written here. Keys a
 A planted fault counts as caught only when the rule it is meant for FAILS and did not fail in its control (or the request is refused with
 the reason named). A control passes only when nothing FAILS and nothing needs review.
   f8_finish.py --fixture OUT_DIR | --tamper SCENE_DIR OUT_DIR      (used by the runner tests: the made-up scene, and a faulty sheet, as stages of a real project)"""
-import sys,os,json,copy,math,hashlib,tempfile,stat
+import sys,os,json,copy,math,hashlib,tempfile,stat,subprocess
 from fractions import Fraction
 from pathlib import Path
 import numpy as np
@@ -316,22 +316,30 @@ case('BS-STUB',ok,note)
 (m4.root/'result').mkdir(); import shutil; shutil.copytree(T/'bs4',m4.root/'result',dirs_exist_ok=True); m4.register('result','renderresult','result/result.json',parents=['request']); G4=GS.run_gates(m4,'result',POL,GS.Ctx(R,{},m4.file('result'),None,m4,'result'))
 case('BS-RESULT-ON-RECORD',G4.get('backend')=='PASS','the result, registered as made from the request, passes its gate through studio/gateset.py')
 
-# ================================================================ through the one runner
-import run as RUN
+# ================================================================ through the shipped runner
+# The preceding request controls deliberately use disposable keys and a test-only
+# policy in this process. The real runner starts in a fresh process with its own
+# production policy and explicit diagnostics; synthetic scene never earns release.
 def runner(tag,tamper=False):
     h=T/tag; h.mkdir(); fx=['{py}','regress/f8_finish.py','--fixture','{stage}']; o=lambda i,k,p:dict(id=i,kind=k,path=p)
-    made=[o('motion','motion','motion.json'),o('shots','data','shots.json'),o('camera','camera','camera.json'),o('wind','data','wind.json'),o('wind-pin','data','wind-pin.json'),o('wind-contract','data','wind-contract.json'),o('skeleton-ada','skeleton','skeleton-ada.json'),o('skeleton-bo','skeleton','skeleton-bo.json')]
-    sheet=[dict(id='scene',run=fx,makes=made),dict(id='exposure',needs=['scene'],run=['{py}','regress/f8_finish.py','--tamper','{out}','{stage}'] if tamper else ['{py}','finish/xsheet.py','build','{out}/motion.json','{out}/shots.json','{stage}/xsheet.json'],makes=[o('xsheet','xsheet','xsheet.json')])]
-    P_=dict(name=tag,about='a made-up scene through the finishing departments',stages=sheet+[
-        dict(id='layout',needs=['scene','exposure'],run=['{py}','finish/layerplan.py','build','{out}/motion.json','{out}/camera.json','{out}/xsheet.json','{stage}/layerplan.json',str(W),str(H),'{out}/skeleton-ada.json','{out}/skeleton-bo.json'],makes=[o('layerplan','pictureplan','layerplan.json')]),
-        dict(id='sound',needs=['scene'],run=['{py}','finish/soundplan.py','build','{out}/motion.json','{out}/shots.json','{stage}/soundplan.json','{out}/wind.json','{out}/wind-pin.json','{out}/wind-contract.json','{out}/skeleton-ada.json','{out}/skeleton-bo.json'],makes=[o('soundplan','soundplan','soundplan.json')])])
-    (h/'p.json').write_text(json.dumps(P_)); rep,code=RUN.run(h/'p.json',h/'out',quiet=True); return {r['stage']:r for r in rep['stages']},rep
+    made=[o(i,'data',p) for i,p in [('motion','motion.json'),('shots','shots.json'),('camera','camera.json'),('wind','wind.json'),('wind-pin','wind-pin.json'),('wind-contract','wind-contract.json'),('skeleton-ada','skeleton-ada.json'),('skeleton-bo','skeleton-bo.json')]]
+    dependency='grey3d/run_table.json'
+    deps=dict(id='fixture-deps',kind='data',files=[dependency],assets={dependency:dict(sha256=hashlib.sha256((R/dependency).read_bytes()).hexdigest(),is_='synthetic helper lookup')})
+    deps['assets'][dependency]['is']=deps['assets'][dependency].pop('is_')
+    sheet=[deps,dict(id='scene',needs=['fixture-deps'],run=fx,makes=made,diagnostic=True),dict(id='exposure',needs=['scene'],run=['{py}','regress/f8_finish.py','--tamper','{out}','{stage}'] if tamper else ['{py}','finish/xsheet.py','build','{out}/motion.json','{out}/shots.json','{stage}/xsheet.json'],makes=[o('xsheet','xsheet','xsheet.json')],diagnostic=True)]
+    P_=dict(name=tag,about='made-up diagnostic scene through the actual finishing departments',source=dict(origin='synthetic F8 test only'),stages=sheet+[
+        dict(id='layout',needs=['scene','exposure'],run=['{py}','finish/layerplan.py','build','{out}/motion.json','{out}/camera.json','{out}/xsheet.json','{stage}/layerplan.json',str(W),str(H),'{out}/skeleton-ada.json','{out}/skeleton-bo.json'],makes=[o('layerplan','picture-plan','layerplan.json')],diagnostic=not tamper),
+        dict(id='sound',needs=['scene'],run=['{py}','finish/soundplan.py','build','{out}/motion.json','{out}/shots.json','{stage}/soundplan.json','{out}/wind.json','{out}/wind-pin.json','{out}/wind-contract.json','{out}/skeleton-ada.json','{out}/skeleton-bo.json'],makes=[o('soundplan','sound-plan','soundplan.json')],diagnostic=True),
+        dict(id='consume',needs=['layout','sound'],run=['{py}','-c','import pathlib,sys; pathlib.Path(sys.argv[1]).write_text("fixture must not be consumed")','{stage}/never.txt'],makes=[o('consume','data','never.txt')])])
+    (h/'p.json').write_text(json.dumps(P_)); proc=subprocess.run([sys.executable,str(R/'studio/run.py'),str(h/'p.json'),'--out',str(h/'out')],capture_output=True,text=True); (h/'runner.log').write_text(proc.stdout+proc.stderr)
+    report=h/'out'/'gate-report.json'; rep=json.loads(report.read_text()) if report.is_file() else {'stages':[],'release':{'blocked':True,'problems':[]},'error':proc.stderr[-1000:]}
+    return {r['stage']:r for r in rep['stages']},rep
 if not ONLY or ONLY.startswith('RUN'):
-    st,rep=runner('run-ok'); g=lambda s,i,k:st[s]['gates'].get(i,{}).get(k)
-    case('RUN-OK',[st[s]['state'] for s in('scene','exposure','layout','sound')]==['RAN']*4 and g('exposure','xsheet','xsheet')==g('layout','layerplan','layerplan')==g('sound','soundplan','soundplan')=='PASS',
-         'studio/run.py made the sheet, the layer plan and the sound plan as stages and passed each through its gate: '+', '.join(f"{s} {st[s]['state']}" for s in st))
+    st,rep=runner('run-ok'); g=lambda s,i,k:st.get(s,{}).get('gates',{}).get(i,{}).get(k)
+    case('RUN-OK',all(st.get(s,{}).get('state')=='RAN' and st[s]['draft'] for s in ('scene','exposure','layout','sound')) and g('exposure','xsheet','xsheet')==g('layout','layerplan','layerplan')==g('sound','soundplan','soundplan')=='PASS' and st.get('consume',{}).get('state')=='BLOCKED' and rep['release']['blocked'],
+         'actual runner: synthetic inputs remain DRAFT; no production consumer/release: '+', '.join(f"{s} {st[s]['state']}" for s in st))
     st,rep=runner('run-fault',tamper=True)
-    case('RUN-FAULT-BLOCKS',st['exposure']['gates']['xsheet']['xsheet']=='FAIL' and any(q['gate']=='xsheet' and 'held across' in q['detail'] for q in rep['release']['problems']) and st['layout']['state']=='BLOCKED' and any('FAIL xsheet' in w for w in st['layout']['why']) and rep['release']['blocked'],f"a sheet that holds a drawing across a contact: gate FAIL, and the runner did not run layout ({'; '.join(st['layout']['why'])[:80]})")
+    case('RUN-FAULT-BLOCKS',g('exposure','xsheet','xsheet')=='FAIL' and any(q['gate']=='xsheet' and 'held across' in q['detail'] for q in rep['release']['problems']) and st.get('layout',{}).get('state')=='BLOCKED' and any('FAIL xsheet' in w for w in st['layout']['why']) and rep['release']['blocked'],f"actual runner: contact-hold fault blocks non-diagnostic layout ({'; '.join(st.get('layout',{}).get('why',[]))[:80]})")
 
 # ================================================================ every rule has its control and its fault here
 NAMES=open(__file__).read(); REG=[r for mod in(XS,LP,SP,RQ,BK) for r in mod.REGISTRY]
