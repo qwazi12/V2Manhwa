@@ -10,7 +10,7 @@ from pathlib import Path
 
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R/'studio'))
-from manifest import Manifest, fingerprint, sha
+from manifest import Manifest, record_fingerprint, dependency_refs, sha
 from world import background_plan as B
 
 RULES = 'background-record-1'
@@ -54,11 +54,10 @@ def closure(m, i, declared):
         need(p == p.resolve() and p.is_file(), 'missing/symlink registered artifact '+j)
         need(p.is_relative_to(m.root.resolve()) or p in declared or (a['kind']=='code' and p.is_relative_to(R.resolve())), 'outside declared input/root '+j)
         need(sha(p) == a['sha256'], 'changed registered bytes '+j)
-        need(fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws')) == a['fp'],
+        need(record_fingerprint(a) == a['fp'],
              'changed manifest fingerprint '+j)
-        need(len({v['id'] for v in a['parents']}) == len(a['parents']), 'duplicate parents '+j)
         records[j] = (p, a)
-        for ref in a['parents']:
+        for ref in dependency_refs(a):
             walk(ref['id'])
             q = records[ref['id']][1]
             need(all(ref.get(k) == q[k] for k in ('id','version','fp','sha256')), 'stale ancestor '+ref['id'])

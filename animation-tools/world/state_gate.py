@@ -31,7 +31,7 @@ def rows(o,k):
     return {x['id']:x for x in L}
 def snapshot(c):
     """Check exact live identity/bytes across all ancestors, not current path aliases."""
-    from manifest import Manifest,fingerprint
+    from manifest import Manifest,record_fingerprint,dependency_refs
     need(c.m is not None and c.id,'missing studio manifest context')
     m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust); seen={};active=set()
     def walk(i):
@@ -40,11 +40,9 @@ def snapshot(c):
         a=m.d['artifacts'].get(i); need(isinstance(a,dict),'unregistered '+str(i))
         p=m.file(i); need(p.is_file() and not p.is_symlink(),'missing or symbolic registered file '+i)
         need(sha(p)==a['sha256'],'registered bytes changed '+i)
-        need(fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))==a['fp'],'registered identity changed '+i)
+        need(record_fingerprint(a)==a['fp'],'registered identity changed '+i)
         seen[i]=(a,str(p.resolve()));active.add(i)
-        parent_ids=[r['id'] for r in a['parents']]
-        need(len(parent_ids)==len(set(parent_ids)),'duplicate manifest parent '+i)
-        for r in a['parents']:
+        for r in dependency_refs(a):
             walk(r['id']); b=seen[r['id']][0]
             need((r.get('version'),r.get('fp'),r.get('sha256'))==(b['version'],b['fp'],b['sha256']),'stale parent '+r['id'])
         active.remove(i)

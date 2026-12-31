@@ -430,9 +430,14 @@ def gate(c):
     try:
         need(c.m is not None and c.id in c.m.d['artifacts'],'camera has no registered artifact')
         me=R.on_record(c.m,c.id,c.file);A=c.m.d['artifacts'];record=A[c.id]
-        from studio.manifest import fingerprint
+        from studio.manifest import record_fingerprint
+        from assets import pack_gate as PG
+        live=PG.Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
+        declared=PG._declared(c) if hasattr(c,'project') and hasattr(c,'root') else PG.Declared()
+        closure=PG._closure(live,c.id,declared)
+        need(all(A.get(i)==a for i,(_,a) in closure.items()),'stale camera context or guard ancestry')
         def current(a):
-            return fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))==a['fp']
+            return record_fingerprint(a)==a['fp']
         need(current(record),'camera manifest fingerprint differs from registered facts')
         need(me[1]==record['sha256'],'camera actual bytes differ from registered artifact')
         bindings={'camera':me};paths={}
@@ -445,7 +450,9 @@ def gate(c):
             need(p['version']==a['version'] and p['fp']==a['fp'] and p['sha256']==a['sha256'],f'{fmt} registered parent version/fingerprint stale')
             ref=R.on_record(c.m,p['id'],f);need(ref[1]==a['sha256'],f'{fmt} actual bytes stale')
             bindings[name]=ref;paths[name]=f
-        return check(c.file,paths['stage'],paths['motion'],paths['plan'],artifact=me,registered=bindings)
+        result=check(c.file,paths['stage'],paths['motion'],paths['plan'],artifact=me,registered=bindings)
+        need(PG._closure(PG.Manifest(c.m.path,project=c.m.project,trust=c.m.trust),c.id,declared)==closure,'camera ancestry changed during replay')
+        return result
     except Exception as ex:return blocked(str(ex),me)
 
 def _reg(k,purpose):

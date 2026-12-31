@@ -162,8 +162,12 @@ class Tests(unittest.TestCase):
             self.assertTrue(reviewed(rows,'MCAM-09'))
             e=next(x for x in rows if x['rule']=='MCAM-01')['evidence']
             self.assertEqual(e['sha256'],G.sha(c.file.read_bytes()));self.assertEqual(e['version'],m.d['artifacts']['camera']['version'])
+            g=root/'guard.json';g.write_text('{}');m.register('guard','data',g.name)
+            m.register('camera','camera','camera.json',parents=['plan','stage','motion'],draft=True,guard_parents=['guard'])
+            self.assertFalse(any(x['verdict']=='FAIL' for x in G.gate(c)),G.gate(c))
+            g.write_text('{"changed":true}');self.assertTrue(failed(G.gate(c),'MCAM-01'));g.write_text('{}')
             p=root/'stage.json';old=p.read_bytes();p.write_bytes(old+b' ')
             self.assertTrue(failed(G.gate(c),'MCAM-01'))
-            p.write_bytes(old);m.register('camera','camera','camera.json',parents=['stage','motion'],draft=True)
+            p.write_bytes(old);m.register('camera','camera','camera.json',parents=['stage','motion'],draft=True,guard_parents=['guard'])
             self.assertTrue(failed(G.gate(c),'MCAM-01'))
 if __name__=='__main__':unittest.main(verbosity=2)

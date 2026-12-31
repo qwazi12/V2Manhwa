@@ -19,7 +19,7 @@ from collections import defaultdict
 
 R=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(R/'studio'))
-from manifest import Manifest, fingerprint, sha
+from manifest import Manifest, record_fingerprint, dependency_refs, sha
 from assets import pack as P
 
 RULES='pack-record-3'
@@ -66,7 +66,7 @@ def _pin(m,i,declared):
     require(isinstance(a,dict) and type(a.get('version')) is int and a['version']>0 and a.get('id')==i,'invalid or missing record '+str(i))
     p=_inside(m.root.resolve(),m.root.resolve()/a['path'],declared,code=a['kind']=='code')
     require(P.HEX.fullmatch(str(a.get('sha256',''))) and sha(p)==a['sha256'],'changed registered bytes '+i)
-    require(fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))==a.get('fp'),'changed manifest fingerprint '+i)
+    require(record_fingerprint(a)==a.get('fp'),'changed manifest fingerprint '+i)
     return p,a
 
 
@@ -76,8 +76,7 @@ def _closure(m,start,declared):
         require(i not in active,'cycle in registered ancestors')
         if i in records:return
         active.add(i);p,a=_pin(m,i,declared);records[i]=(p,a)
-        require(len({x['id'] for x in a['parents']})==len(a['parents']),'duplicate manifest parent')
-        for ref in a['parents']:
+        for ref in dependency_refs(a):
             j=ref['id'];walk(j);q,b=records[j]
             require((ref.get('version'),ref.get('fp'),ref.get('sha256'))==(b['version'],b['fp'],b['sha256']),'stale registered parent '+j)
         active.remove(i)
@@ -144,7 +143,9 @@ def _record_refs(c,mode):
     # Side files must be ancestors of the catalog, not merely related to the
     # pack. The catalog gate can only credit exactly what it depended on.
     catalog_records=_closure(m,cat_id,declared);by_path=defaultdict(list)
-    for i,(p,b) in catalog_records.items():by_path[p].append((i,b))
+    selected=m._upstream(cat_id)|{cat_id}
+    for i,(p,b) in catalog_records.items():
+        if i in selected:by_path[p].append((i,b))
     used=set()
     def exact_file(folder,ref,kinds,label):
         require(isinstance(ref,dict) and isinstance(ref.get('file'),str) and P.HEX.fullmatch(str(ref.get('sha256',''))),label+': missing source pin')

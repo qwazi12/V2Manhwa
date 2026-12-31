@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'studio'))
-from manifest import Manifest, gates_for, fingerprint, sha
+from manifest import Manifest, gates_for, record_fingerprint, dependency_refs, sha
 
 VERSION='f3-reuse-1'
 FORMAT='asset-reuse-request-1'
@@ -108,7 +108,7 @@ def safe_registered(m,i):
         cur=cur/component;require(not cur.is_symlink(),'symlink artifact '+i)
     require(p.is_file(),'missing artifact '+i)
     require(sha(p)==a['sha256'],'content hash changed '+i)
-    require(fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))==a['fp'],'artifact fingerprint changed '+i)
+    require(record_fingerprint(a)==a['fp'],'artifact fingerprint changed '+i)
     return p
 
 def exact_ancestry(m,seed):
@@ -122,7 +122,7 @@ def exact_ancestry(m,seed):
         active.add(i);p=safe_registered(m,i);a=m.d['artifacts'][i]
         require(p not in paths or paths[p]==i,'different artifact IDs alias same registered path')
         paths[p]=i;st=p.stat();ino=(st.st_dev,st.st_ino);require(ino not in inodes or inodes[ino]==i,'hard-linked artifact alias');inodes[ino]=i;seen=set()
-        for par in a['parents']:
+        for par in dependency_refs(a):
             j=par['id'];require(j not in seen,'duplicate parent record');seen.add(j);visit(j)
             b=m.d['artifacts'][j];require(all(par[k]==b[k] for k in ('version','fp','sha256')),'stale parent snapshot '+j)
         active.remove(i);done.add(i)
