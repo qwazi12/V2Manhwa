@@ -85,3 +85,16 @@ No provider calls or credit spend, no released material, no public main changes.
 - Actor-state Astra ae74cac 24/24; nine previously passing malformed lifecycle/metadata controls now fail. Recompile old actor tracks, preserve physical-force review.
 - **New independent blocker:** Astra reran motion under stricter F3 (aad4f9e) and found both generic story fixtures fail SUP-04: heel/ball contact claims omitted; standalone solver also allowed missing presence and duplicate camera shot IDs. Assigned motion worker exact patch-level measured contact windows, full lifecycle and unique shot guards. Do not treat earlier 8/8 or 7/7 as acceptance of the current stricter code.
 - Bloodshot synthetic 3-still backend smoke: actual lint passes, actual still execution returned "failed to open scene reader"; no output published. Renderer worker investigating concrete CLI/path cause on synthetic input only. No claim of real rendered footage.
+
+### 17:55 ET owner decision and verified code checkpoint
+The owner directed at 17:51 ET that the **entire studio must be built before test videos or samples**. Therefore render/codec/media-producing tests are paused, including small synthetic still or movie smoke tests; retain test code and run only code, data, parser/lint and integration dry-runs. Existing authorized fixture media may be read for checking, not recreated. Build every worker first. The owner also instructed at 17:54 ET to always save to GitHub so both builders read the same information. This branch is the shared code-only GitHub development source; main is preserved until integrated acceptance and later controlled video verification.
+
+New verified engineering results:
+- C3/E3/world/sound/ledger/motion worker/F3/F2 independent combined 4625fed: 332/332 total across ten targeted suites. These are component/integration fixtures, not an end-to-end acceptance.
+- Actor-state, world gate, typed reader, chapter bridge and independent camera at 2ced152: 24+8+10+10+14 data tests passed before the legacy M0/M1 media-producing tasks were stopped for new owner direction.
+- F1 actual combined after fixture digest repair: 202/202. Chapter reader execution: mock 5/5 and bridge 10/10, typed launcher 10/10, planner165/165, no live provider.
+- Motion support/lifecycle/duplicate-shot fix 2a0f817: 8/8 motion,2/2 boundary,15/15 F3. Root actual strict safe rig staging 66ce40d: 6/6, raw producer path ignored, changed current bytes rejected.
+- Native terminal contact release-null fix 96d04a5: pure6/6; actual exposure37 drawings and exact rates, no invented release/footstep/terminal sound.
+- Registered generic pipeline at 1984339: actual source→plan→layout→stage→motion→camera→shots→exposure→layerplan→sound, all data outputs generated. TEMP, export, XS, LP PASS; support, camera, rig and SP held for real review; layout independent replay namespace defect under fix. 52 layers / 396 native export frame rows.
+- Native cel candidate and actual Bloodshot worker integrated as code, final decoder 09a6adc 9/9 pure data tests, no actual final MOV approval.
+- Further active lanes: independent world-plan generator, native grey guide description, general DAG scheduler, difficult generic contact action library, exact mux plan and final route wiring, independent Astra QA. Claude's usage resets 18:10 ET; communicate exact branch claims before resuming.
