@@ -102,15 +102,18 @@ DET = set(LEX['determiners']) | {'whose'}; PREP = set(LEX['prepositions']); ADV 
 TOGETHER = set(LEX['together_words']); BEFORE = set(LEX['before_words']); THEN = set(LEX['then_words']); CLAUSE = TOGETHER | BEFORE | {'after'}
 MANNER = {w: k for k, W in LEX['manner'].items() for w in W}; NEG = set(LEX['negations']) | set(LEX['not_done'])
 ADJ = set(LEX['adjectives']) | set(LEX['expressions']) | {w for W in LEX['qualities'].values() for w in W} | set(LEX['materials']) | {w for w in MANNER if not w.endswith('ly')}
+LIGHT_ = {f for w in LIB['light_verbs'] for f in X.forms(w)}
 PLACES = {w: k for k, W in LEX['places'].items() for w in W}; SURFACES = set(LEX['surfaces']); FIXTURES = set(LEX['fixtures']); WORLD = {w: k for k, W in LEX['world'].items() for w in W}
 PARTS = set(LEX['parts_of_place']); PEOPLE = set(LEX['relations']) | set(LEX['people']); BODY = LEX['body']; NUM = LEX['numbers']; TIMES = LEX['times']; MOVING = set(LEX['moving_words'])
+KNOWN = set(X.VERB_FORMS) | LIGHT_ | DET | POSS | PRON | SELF | PREP | ADV | AUX | START | LINKS | CLAUSE | THEN | NEG | ADJ | set(MANNER) | set(NUM) | set(TIMES) | MOVING | set(LEX['stop']) | set(X.PHRASE_FORMS)
 THINGS = SURFACES | FIXTURES | set(LEX['worn']) | set(LEX['loose']); NOUNS = PEOPLE | set(PLACES) | THINGS | set(BODY) | set(WORLD) | set(LEX['weak_nouns'])
 GENDER = {w: p for p, W in LEX['gendered'].items() for w in W}
-LIGHT = {f for w in LIB['light_verbs'] for f in X.forms(w)}; MUTUAL = {f for w in LEX['mutual_verbs'] for f in X.forms(w)}; CALM = {f for w in LEX['world_verbs']['calm'] for f in X.forms(w)}
+LIGHT = LIGHT_; MUTUAL = {f for w in LEX['mutual_verbs'] for f in X.forms(w)}; CALM = {f for w in LEX['world_verbs']['calm'] for f in X.forms(w)}
 TRAVEL = ('walk', 'run', 'step', 'carry', 'climb', 'enter', 'leave', 'jump'); STILL = ('sit', 'rise', 'kneel', 'crouch', 'lie', 'wait'); PLACED = ('put_down', 'throw', 'give', 'drop')
 FACING = ('look', 'notice', 'turn', 'point', 'shout', 'speak', 'smile', 'nod', 'wave', 'laugh', 'shake_head', 'lunge', 'flinch', 'reach')
 OTHERWARD = ('grip', 'touch', 'hit', 'pull', 'push', 'hold', 'take', 'reinforce', 'lift', 'hug')
 POSTURE = dict(sit='sitting', rise='standing', kneel='kneeling', crouch='crouching', lie='lying', wait='standing')
+NO_AIM = ('with', 'from', 'of', 'out', 'for', 'about', 'after')
 TOWARD = ('to', 'toward', 'towards', 'at', 'into', 'onto', 'on', 'in')
 
 def noun(e):
@@ -131,11 +134,13 @@ class OfflineReader:
         self.group = []            # people introduced together: 'one', 'the other', 'both'
         self.last = []             # who the last action was about
         self.recent = []           # people in the order they were spoken of
-        self.things = []           # things in the order they were spoken of
+        self.things = []           # things in the order they were acted on, for 'it'
+        self.named = []            # (unit, thing) for every thing named
+        self.u = None
         self.place = None
         self.sim = X.Sim(dict(people={}, things={}, world=dict(ground='ground', surfaces={}, wind='calm', sky='clear', light_level='steady')))
         for u in source['units']:
-            self.u = u; self.used = set()
+            self.near_units = {u['id']} | ({self.u['id']} if self.u else set()); self.u = u; self.used = set()
             if any(x['unit'] == u['id'] for x in source['excluded']): continue
             if u['kind'] == 'sentence': self.sentence(tokens(u['text']))
             else: self.panel(u)
@@ -182,7 +187,19 @@ class OfflineReader:
         p = T[j].l; described = j < i - 1
         if p in NUM: return described or NUM[p] > 1 and l.endswith('s')
         return p in DET or p in POSS or p in PREP - ADV and p != 'to'
+    def strange(self, T, i):
+        """a word the lists do not have, standing where a verb stands: said to be unread, never taken for a thing"""
+        t = T[i]; p = T[i - 1] if i else None; n = T[i + 1] if i + 1 < len(T) else None
+        if t.k != 'w' or p is None or t.w[0].isupper() or t.l in KNOWN or X.stem(t.l) in NOUNS or any(X.stem(t.l) == noun(e) for e in self.E.values()): return False
+        person = p.k == 'w' and (X.stem(p.l) in NOUNS and p.l not in ADJ or p.l in PRON - POSS or p.w[0].isupper() and p.l not in DET | POSS or any(X.stem(p.l) == noun(e) for e in self.E.values()))
+        chained = (p.l == ',' or p.l in THEN | ADV) and t.l.endswith(('s', 'ed')); open_ = n is None or n.k != 'w' or n.l in DET | POSS | PRON | PREP | ADV | THEN | CLAUSE | set(MANNER)
+        return (person or chained) and open_
+    def participle(self, T, i):
+        """'carrying a tray' after a clause: the same person goes on doing it"""
+        p = T[i - 1] if i else None; n = T[i + 1] if i + 1 < len(T) else None
+        return T[i].k == 'w' and T[i].l.endswith('ing') and T[i].l in X.VERB_FORMS and p is not None and n is not None and n.l in DET | POSS | PRON and p.l not in DET | POSS | PREP | ADJ | AUX | THEN | START and 'stop' not in X.VERB_FORMS.get(p.l, ())
     def is_verb(self, T, i, gerund=False):
+        if self.strange(T, i) or self.participle(T, i): return True
         if not self.verbish(T, i) or self.noun_here(T, i): return False
         l = T[i].l; p = T[i - 1] if i else None
         if l.endswith('ing') and l not in ('spring', 'fling', 'bring', 'swing'): return gerund or p is None or p.k != 'w' or p.l in AUX | {'and', 'then'} | START
@@ -196,10 +213,10 @@ class OfflineReader:
         l = T[i].l
         if l in SELF: return NP(a, i + 1, head=l)
         if l in PRON:
-            owns = l in POSS and i + 1 < end and T[i + 1].k == 'w' and T[i + 1].l not in PREP | ADV | THEN | CLAUSE and not (self.verbish(T, i + 1) and X.stem(T[i + 1].l) not in NOUNS)
+            owns = l in POSS and i + 1 < end and T[i + 1].k == 'w' and T[i + 1].l not in PREP | ADV | THEN | CLAUSE | DET and not (self.verbish(T, i + 1) and X.stem(T[i + 1].l) not in NOUNS)
             if not owns: return NP(a, i + 1, head=l)
         if l == 'each' and i + 1 < end and T[i + 1].l == 'other': return NP(a, i + 2, head='each other')
-        if l == 'both': return NP(a, i + 1, head='both')
+        if l == 'both': j = i + 1 + (i + 1 < end and T[i + 1].l in DET); return NP(a, j + 1 if j < end and X.stem(T[j].l) in PEOPLE else i + 1, head='both')
         if l in DET or l in POSS: det = l; i += 1
         if i < end and T[i].l == 'other' and det == 'the' and (i + 1 == end or T[i + 1].k != 'w' or self.verbish(T, i + 1)): return NP(a, i + 1, det, head='other')
         if i < end and T[i].l in NUM: num = NUM[T[i].l]; i += 1
@@ -207,12 +224,12 @@ class OfflineReader:
         while i < end and T[i].k == 'w' and T[i].l not in PREP | DET | POSS | PRON | THEN | CLAUSE | AUX | NEG | LINKS:
             w = T[i].l
             if w in ADV and w not in ADJ or w in MANNER and w.endswith('ly') or words and w in MOVING: break
-            if words and self.verbish(T, i) and not self.noun_here(T, i, a): break
+            if words and self.verbish(T, i) and not self.noun_here(T, i, a) or words and self.strange(T, i): break
             words.append(i); i += 1
         if not words: return NP(a, i, det, head='one' if num == 1 else 'two', num=num) if num else None
         h = T[words[-1]]; name = h.w[0].isupper() and h.l not in NOUNS and (words[-1] > 0 or det is None)
         n = NP(a, i, det, [T[w].l for w in words[:-1]], h.l, num, name)
-        odd = [w for w in n.adjs if w not in ADJ and w not in NOUNS and not w.endswith(('ed', 'ing')) and w not in NUM]
+        odd = [w for w in n.adjs if w not in ADJ and w not in NOUNS and X.stem(w) not in NOUNS and not w.endswith(('ed', 'ing')) and w not in NUM]
         if odd and not name: self.fail(self.quote(a, i, T), f"'{odd[0]}' is not a word the reader knows: it may be the noun, and '{h.l}' its verb", 'unread' if h.l.endswith(('s', 'ed')) else 'ambiguous')
         if i + 1 < end and T[i].l == 'of':
             n.of = self.np(T, i + 1, end); n.b = n.of.b if n.of else n.b
@@ -231,10 +248,17 @@ class OfflineReader:
         if form in ('he', 'she'): self.E[i]['pronoun'] = form
         return i
     def both(self):
-        if len(self.group) > 1: return list(self.group)
-        return sorted(list(dict.fromkeys(reversed(self.recent)))[:2], key=self.people().index)
+        if len(self.group) == 2: return list(self.group)
+        who = sorted(list(dict.fromkeys(reversed(self.recent)))[:2], key=self.people().index)
+        if len(self.people()) > 2: self.fail('they / both', f"could be any of {len(self.people())} people; read as {' and '.join(self.E[i]['name'] for i in who)}", 'ambiguous')
+        return who
     def resolve(self, n, T, role, act=None, subject=()):
         """a noun phrase -> (ids, body part or None). role: subject, object, or the preposition it stands after"""
+        ids, part = self.meaning(n, T, role, act, subject); things = [i for i in ids if i in self.E and self.E[i]['kind'] == 'prop']
+        self.named += [(self.u['id'], i) for i in things]
+        if n.head != 'it' and role in ('object', 'subject'): self.things += things
+        return ids, part
+    def meaning(self, n, T, role, act, subject):
         self.use(n.a, n.b); h = n.head; s = X.stem(h); subject = list(subject)
         if h in SELF: return subject, None
         if h == 'each other': return [i for i in self.both() if i not in subject] or subject, None
@@ -244,7 +268,9 @@ class OfflineReader:
             return who, None
         if h == 'it':
             if not self.things: self.fail(h, 'nothing has been named that it can mean')
-            return self.things[-1:], None
+            near = list(dict.fromkeys(i for u, i in self.named if u in self.near_units)); it = self.things[-1]
+            if len(set(near) | {it}) > 1: self.fail(h, f"'it' could be {' or '.join(self.E[i]['name'] for i in near)}; read as {self.E[it]['name']}", 'ambiguous')
+            return [it], None
         if h in PRON: i = self.someone(FORM[h], act, () if role == 'subject' else subject, words=h); return ([i] if i else []), None
         if h == 'one': return self.group[:1], None
         if h == 'other': i = next((g for g in self.group if g not in self.last), None); return ([i] if i else []), None
@@ -255,6 +281,8 @@ class OfflineReader:
         known = [i for i, e in self.E.items() if s == noun(e) or s in e.get('alias', ())]
         doing = next((w for w in n.adjs if w.endswith('ing') and w in X.VERB_FORMS), None)
         if known and n.det not in ('a', 'an', 'another') and not (n.num and n.num > 1):
+            known = self.tell_apart(known, n)
+            if known is None: return self.new(n, T, role, act, owner), None
             if len(known) > 1 and doing: known = [i for i in known if self.is_doing(i, X.VERB_FORMS[doing])] or known
             if len(known) > 1 and 'other' in n.adjs: known = [i for i in known if i not in self.last] or known
             elif len(known) > 1 and n.num == 1 and n.det is None: known = known[:1]          # 'one guard': either will do, then 'the other guard'
@@ -264,6 +292,13 @@ class OfflineReader:
             mates = [i for i in self.group if i not in owner]
             if len(mates) == 1: self.E[mates[0]].setdefault('alias', []).append(s); return mates, None
         return self.new(n, T, role, act, owner), None
+    def tell_apart(self, known, n):
+        """'the older sister', 'the younger sister': the words that tell two of a kind apart. None: someone not met yet"""
+        words = set(n.adjs) & set(LEX['telling'])
+        if not words: return known
+        same = [i for i in known if words & set(self.E[i]['traits'])]; free = [i for i in known if not set(LEX['telling']) & set(self.E[i]['traits'])]
+        if same or not free: return same or None
+        self.E[free[0]]['traits'] += sorted(words); return free[:1]
     def owner(self, n, h, role, act, subject):
         """who 'his' is"""
         if n.det not in POSS or n.det == 'its': return []
@@ -286,20 +321,22 @@ class OfflineReader:
         if s in PLACES and not handled: return [self.new_place(s, prov, traits)]
         if s in SURFACES and role not in ('object', 'subject'):
             return [self.add('surface', s, prov, traits=traits, wet=any(t in LEX['qualities']['wet'] for t in traits), sub=next((t for t in [s] + traits if t in LEX['materials']), None))]
-        agent = role == 'subject' and (act is None or 'character' in ACTIONS[act['verb']]['actor']) and s not in THINGS and s not in BODY
+        does = ACTIONS[act['verb']] if act and act['verb'] else None; acts = does is None or 'character' in does['actor']; helpless = does is not None and ('prop' in does['actor'] or does['purpose'] == 'fall' or act['verb'] in ('sway', 'rise', 'shiver')); suffix = re.search(r'(er|or|ist|ian|man|ant)$', s) is not None
+        agent = role == 'subject' and acts and not (helpless and 'prop' in does['actor']) and s not in THINGS and s not in BODY
         if s in PEOPLE or n.name or agent:
             many = n.num or 1
             if s not in LEX['groups'] and many == 1 and not n.name and (h != s or n.det in ('some', 'these', 'those')): self.fail(self.quote(n.a, n.b, T), 'how many people is not said; read as one figure', 'ambiguous')
-            if agent and s not in PEOPLE and not n.name and not re.search(r'(er|or|ist|ian|man|ant)$', s): self.fail(self.quote(n.a, n.b, T), 'read as a person because it acts; the word list does not have it', 'ambiguous')
+            if s not in PEOPLE and not n.name and not suffix: self.used -= set(range(n.a, n.b)); self.fail(self.quote(n.a, n.b, T), f"'{h}' acts, and the reader does not know what it is"); self.use(n.a, n.b); return []
+            if s not in PEOPLE and not n.name and helpless: self.fail(self.quote(n.a, n.b, T), 'read as a person by the end of the word only: it could be a thing', 'ambiguous')
             name = T[n.b - 1].w if n.name else s; ids = [self.add('character', name + (f' {k + 1}' if many > 1 else ''), prov, traits=list(traits), pronoun=GENDER.get(s), count=3 if s in LEX['groups'] else 1) for k in range(many)]
             if many > 1: self.group = ids
-            elif s in LEX['relations'] and owner: self.group = list(dict.fromkeys(owner + ids))
+            elif s in LEX['relations'] and len(owner) == 1: self.group = list(dict.fromkeys(owner + ids))
             return ids
         if role not in ('object', 'subject') and s not in NOUNS and n.det is None: self.used -= set(range(n.a, n.b)); return []          # 'in silence': no thing
         sub = 'worn' if s in LEX['worn'] else 'loose' if s in LEX['loose'] else 'fixed' if s in FIXTURES else 'held'
         return [self.add('prop', s, prov, sub=sub, traits=traits, owner=owner)]
     def new_place(self, s, prov, traits):
-        if self.place: self.fail(prov['quote'], f"a second place; a plan is made for one, {self.E[self.place]['name']}")
+        if self.place: self.fail(prov['quote'], f"a second place; read as part of the same scene as {self.E[self.place]['name']}", 'ambiguous')
         kind = PLACES.get(s, 'outdoors'); i = self.add('place', s, prov, sub=kind, traits=traits, edge='open' if kind == 'raised' else None); self.place = self.place or i
         for t in traits: self.fact('place', t, prov)
         return i
@@ -318,7 +355,7 @@ class OfflineReader:
         if first and not lead: self.last = start
         own = self.clauses(T, main[1], main[2])
         if made and own and any(p[0] in TOGETHER for p in first): own[0]['join'] = dict(type='during', to=made[-1]['id'])
-        for p in later: self.clauses(T, p[1], p[2])
+        for p in later: self.use(p[1], p[2]); self.fail(self.quote(p[1] - 1, p[2], T), 'whether this really happens is not said')
         self.leftovers(T, mark)
     def parts(self, T):
         """the main clause; the clauses that come first in time; the ones that come later -> each (link word, from, to)"""
@@ -383,6 +420,14 @@ class OfflineReader:
                 m, s2 = self.subject(T, V[k + 1], v + 1); clean = m is not None and s2 > v + 1 and (T[s2 - 1].k != 'w' or T[s2 - 1].l in THEN); nxt = s2 if clean else V[k + 1]
             no = next((T[i].l for i in range(start, v) if T[i].l in NEG), None)
             if no: self.use(start, nxt); self.fail(self.quote(start, nxt, T), f"'{no}': not said to happen, so no action is planned")
+            elif self.strange(T, v):
+                if n is not None: self.last = [x for x in self.resolve(n, T, 'subject')[0] if x in self.sim.people] or self.last
+                self.setting(T, v + 1, nxt); self.use(start, nxt); self.fail(self.quote(start, nxt, T), f"'{T[v].l}' is not in the library")
+            elif self.participle(T, v):
+                e = self.event_at(T, v, None, nxt, None); made += e; before = T[v - 1].l; way = next((x for x in self.ev[::-1] if e and x['actor'] == e[0]['actor'] and x is not e[0]), None)
+                if e and e[0]['verb'] == 'carry' and way and ACTIONS[way['verb']]['purpose'] == 'travel': e[0]['verb'] = 'hold'          # they are walking already: what this adds is the thing in their hands
+                if e and self.ev[-2:-1]: e[0]['join'] = dict(type='during', to=self.ev[-len(e) - 1]['id']) if len(self.ev) > len(e) else e[0]['join']
+                if X.stem(before) in PEOPLE: self.fail(self.quote(v - 1, nxt, T), 'who does this is not certain: read as the one the sentence is about', 'ambiguous')
             else: made += self.event_at(T, v, n, nxt, given)
             at = nxt
         return made
@@ -423,7 +468,7 @@ class OfflineReader:
         l = T[v].l; near = range(v + 1, min(hi, v + 5))
         for second, verb in X.PHRASE_FORMS.get(l, ()):
             hit = next((j for j in near if T[j].k == 'w' and X.stem(T[j].l) == X.stem(second)), None)
-            if hit is None or any(T[j].k != 'w' or T[j].l in PREP - ADV for j in range(v + 1, hit)): continue
+            if hit is None or any(T[j].k != 'w' or T[j].l in PREP - ADV - {'to'} for j in range(v + 1, hit)): continue
             return (verb, {v, hit}, None) if second in ADV | {'go'} else (verb, set(range(v, hit + 1)), self.np(T, v + 1, hi))
         if l in LIGHT:
             j = next((j for j in near if T[j].l in LEX['verb_nouns'] and self.noun_here(T, j, v + 1)), None)
@@ -475,7 +520,8 @@ class OfflineReader:
             by = next((p for p in pps if p[0] == 'by'), None)
             if by is None: self.fail(self.quote(a, v + 1, T), 'a passive with nobody named as doing it'); return []
             return self.make(T, uses, verb, self.resolve(by[1], T, 'subject', act)[0], subj[0] if subj else None, manner=manner)
-        if not subj: self.fail(self.quote(a, v + 1, T), 'who does this is not known'); return []
+        if not subj: self.use(a, hi); self.fail(self.quote(a, hi, T), 'who does this is not known'); return []
+        self.last = [s for s in subj if s in self.sim.people] or self.last
         if gerund and T[v + 1].l in X.VERB_FORMS: [self.was(s, X.VERB_FORMS[T[v + 1].l][0], T, v) for s in subj]
         if objs and X.stem(objs[0].head) in BODY and verb in OTHERWARD and verb == 'lift' and objs[0].det in POSS:
             self.use(objs[0].a, objs[0].b); self.fail(self.quote(v, objs[0].b, T), 'a gesture with a part of their own body: not in the library'); return []
@@ -487,6 +533,7 @@ class OfflineReader:
             if target in subj and k['part']:
                 self.fail(self.quote(v, o.b, T), 'an action on their own body: not in the library'); return []
             if target in subj and not k['mutual']: target = None
+            if verb == 'take' and k['part']: verb = 'grip'          # 'takes her hand'
             if target and self.E.get(target, {}).get('kind') not in ACTIONS[verb]['target']: self.fail(self.quote(v, o.b, T), f"'{T[v].l}' done to a {self.E[target]['kind']} is not in the library"); return []
             for o in objs[1:]: self.fail(self.quote(o.a, o.b, T), 'a second object: what is done with it is not read'); self.use(o.a, o.b)
         for pp in pps: target = self.place_phrase(T, pp, verb, act, subj, target, k)
@@ -508,13 +555,13 @@ class OfflineReader:
         if verb in TRAVEL:
             if (prep == 'into' and kind == 'place' or prep in ('through', 'into') and door) and not any(e['actor'] in subj for e in self.ev): k['enters'] = True
             if verb == 'carry' and prep in ('to', 'toward', 'towards'): k['recipient'] = x
-            elif verb != 'carry' and target is None and prep != 'from':
+            elif verb != 'carry' and target is None and prep not in NO_AIM:
                 target = x
                 if prep not in TOWARD and prep not in ('near', 'beside', 'behind', 'by'): k['passes'] = True          # across, past, along, from: not an arrival
         elif verb in PLACED and prep in TOWARD: k.setdefault('recipient', x)
         elif verb == 'pull' and prep in ('onto', 'on', 'over') and kind in ('place', 'surface'): k['back_onto'] = x
         elif verb == 'fall' and prep in ('off', 'from', 'over'): k['over_edge'] = True
-        elif target is None and kind in ACTIONS[verb]['target'] and (verb in FACING or verb in STILL or prep in TOWARD + ('against', 'over', 'by', 'near')): target = x
+        elif target is None and prep not in NO_AIM and kind in ACTIONS[verb]['target'] and (verb in FACING or verb in STILL or prep in TOWARD + ('against', 'over', 'by', 'near')): target = x
         used = (target, k) != before; home = x == self.place and prep in ('in', 'at', 'on', 'inside')
         if not home and (not used or prep not in TOWARD or verb == 'pull' or o.head in PARTS): k['manner'] = k['manner'] + [where]          # where it happens is kept in words, even when no field holds it
         return target
@@ -538,7 +585,6 @@ class OfflineReader:
                            expression=LEX['expressions'].get(expression), mutual=bool(mutual and t), already=already, arrives=arrives, enters=enters, over_edge=over_edge, back_onto=back_onto)
             if out: e['join'] = dict(type='with', to=out[0]['id'])
             out.append(e)
-            if t in self.E and self.E[t]['kind'] == 'prop': self.things.append(t)
             self.recent += [x for x in (t, i) if x in self.sim.people]
         self.last = [i for i in actors if self.E[i]['kind'] == 'character'] or self.last
         return out

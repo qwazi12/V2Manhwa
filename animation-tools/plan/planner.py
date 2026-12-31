@@ -64,10 +64,10 @@ def opening(reading, people, props, places):
     T = {t['id']: X.thing(t['owner'][0] if t['owner'] and t['kind'] == 'worn' else ground) for t in props}
     for t in T:          # whoever first uses a thing in a way that needs it in the hand has it from the start
         handling = {'holds_target', 'hold_target', 'take_target'}; first = next((x for x in ev if x['target'] == t and handling & set(ACTIONS[x['verb']]['pre'] + ACTIONS[x['verb']]['effects'])), None)
-        if first is None or first['actor'] not in P or 'holds_target' not in ACTIONS[first['verb']]['pre']: continue
+        if first is None or first['actor'] not in P or 'holds_target' not in ACTIONS[first['verb']]['pre'] + ACTIONS[first['read_as']]['pre']: continue
         who = first['actor']; hands = P[who]['hands']; free = [h for h in X.HANDS if hands[h] is None]
         if not free: continue
-        for h in free[:2 if first['verb'] in ('carry', 'pull') else 1]: hands[h] = t
+        for h in free[:2 if first['read_as'] in ('carry', 'pull') else 1]: hands[h] = t
         T[t].update(held_by=who, at=who)
     return dict(people=P, things=T, world=dict(ground=ground, surfaces={s['id']: p['id'] for p in places for s in p['surfaces']}, wind='calm', sky='clear', light_level='steady'))
 
@@ -289,11 +289,14 @@ def contacts(V):
                 r = next((r for r in runs(lambda st: st['people'][a['actor']]['hands'][hand] == x) if r[0] <= at < r[1]), None)
                 if r: start, stop = at if r[0] == at else r[0], r[1]
             add(c, a, (min(s, start), start, [start, stop], stop), load(a, x, start, stop) if c['mode'] == 'grip' else None)
-    for who, p in V.P['opening']['people'].items():          # what is in a hand from the first frame
-        for h, x in p['hands'].items():
-            if x is None: continue
-            r = runs(lambda st: st['people'][who]['hands'][h] == x)[0]
-            if not any((c['a']['actor'], c['a']['part'], c['mode'], c['f']['acquire']) == (who, h, 'grip', 0) for c in out): add(X._contact(who, h, 'prop', x, None, 'grip', X.Sim(V.P['opening'])), next(a for a in V.P['actions'] if a['actor'] == who and a['target'] == x), (0, 0, r, r[1]))
+    held = lambda st, who, h: st['people'][who]['hands'][h]          # then every other time something is in a hand: from the first frame, or handed over by someone else
+    for who in V.P['opening']['people']:
+        for h in X.HANDS:
+            for x in sorted({held(st, who, h) for _, st in steps} - {None}):
+                for a, b in runs(lambda st: held(st, who, h) == x):
+                    if any(c['mode'] == 'grip' and (c['a']['actor'], c['a']['part']) == (who, h) and x in c['b'].values() and c['f']['acquire'] <= a and c['f']['release'] >= b for c in out): continue
+                    by = next((V.A[i] for i in V.order if V.T[i]['effect'] == a and x in (V.A[i]['target'], V.A[i]['actor'])), None) or next((y for y in V.P['actions'] if y['actor'] == who and x == y['target']), V.P['actions'][0])
+                    add(X._contact(who, h, *(('actor', x, V.P['opening']['people'].get(x, {}).get('held_by', {}).get(who)) if x in V.people else ('prop', x, None)), 'grip', X.Sim(V.P['opening'])), by, (a, a, [a, b], b))
     return out
 def sounds(V):
     out = []
@@ -427,7 +430,7 @@ def rows(P):
     def sec(f): return f / FPS
     for s in P['shots']:
         fresh = [u for u in s['units'] if u not in first]; first.update({u: s['id'] for u in fresh}); focus = s['focus'] if s['focus'] in V.people else None; said = '; '.join(a['words'] for a in P['actions'] if a['id'] in s['actions'] and a['words'])
-        S.append(dict(id=s['id'], t=(sec(s['f'][0]), sec(s['f'][1])), panel=fresh[0] if fresh else None, size=s['size'], angle=s['angle'], move=s['move'], focus=focus, part=FOCUS.get(s['part'], 'chest'), extra=s['extra'], contact=[c['id'] for c in P['contacts'] if c['action'] in s['actions']],
+        S.append(dict(id=s['id'], t=(sec(s['f'][0]), sec(s['f'][1])), panel=fresh[0] if fresh else None, size=s['size'], angle=s['angle'], move=s['move'], focus=focus, part=FOCUS.get(s['part'], 'chest'), extra=s['extra'], contact=[(c['a']['actor'], c['a']['part']) for c in P['contacts'] if c['mode'] == 'grip' and c['action'] in s['actions'] and c['a']['actor'] in [s['focus']] + s['extra']],
                       beat=s['beat'], feel=s['feel'], why=s['why'], compose=s['compose'], light=s['light'], cam=None, on=[x for x in [focus] + s['extra'] if x]))
         lines.append(dict(id=s['id'], panel=fresh[0] if fresh else None, sec=sec(s['f'][1] - s['f'][0]), what=s['why'], sec_authored=False))
         for u in fresh[1:]: carried[u] = dict(shot=s['id'], as_='action', line=said, why=f"its action is seen inside shot {s['id']}, which begins with {fresh[0]}")

@@ -311,6 +311,7 @@ for _v, _a in ACTIONS.items():
 def reads_as(quote, verb):
     """does the quote hold a word, or a phrase, the library gives this verb"""
     W = re.findall(r"[a-z']+", quote.lower())
+    if verb == 'grip' and any('take' in VERB_FORMS.get(w, ()) for w in W): return True          # 'takes her hand'
     return any(verb in VERB_FORMS.get(w, ()) or LEX['verb_nouns'].get(w) == verb or any(v == verb and s in W for s, v in PHRASE_FORMS.get(w, ())) for w in W) or verb in ('gust', 'calm', 'rain', 'snow', 'thunder', 'darken', 'show', 'effect')
 
 
