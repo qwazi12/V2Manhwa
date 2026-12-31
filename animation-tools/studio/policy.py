@@ -4,16 +4,36 @@ the stage that answers it is built. `human` names the gates only a person answer
 import sys,subprocess; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]
 import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,composition,rendered,soundtrack,temporal,support,grasp,bodies
-sys.path+=[str(R/'character'),str(R/'finish')]; import art_on_record, conversion, voice, sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
+sys.path+=[str(R),str(R/'character'),str(R/'finish'),str(R/'render'),str(R/'assets'),str(R/'world')]; import art_on_record, conversion, voice, sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
+import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
+from assets import pack_gate as PG
+
 POLICY=dict(
- human={'playback':'owner','review':'reviewer','design':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
+ human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  given=['design','character-sheet','coverage','cel','audio-intent'],   # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
- parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
+ parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','metric-layout','stage','background-layout','background-plate-catalog'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
+ internal=['asset-catalog','asset-pack','metric-layout','stage','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','actor-state','air-tracks','wind-field','background-layout','background-plate-catalog','background-requests','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
+  'plan-2':{'plan':NG.PLAN.RULES+'+'+NG.RULES},
+  'metric-layout':{'layout':NG.RULES,'review':'review-1'},
+  'stage':{'stage':NG.RULES},
+  'actor-state':{'actors':'not-built','actor-art':'not-built'},
+  'air-tracks':{'air':'not-built','physical-air':'not-built'},
+  'wind-field':{'wind':NG.RULES,'physical-wind':'not-built'},
+  'asset-catalog':{'catalog':PG.RULES},
+  'asset-pack':{'pack':PG.RULES,'visual-art':'not-built'},
+  'background-layout':{'layout':'not-built'},
+  'background-plate-catalog':{'catalog':'not-built'},
+  'background-requests':{'background-plan':'not-built','visual':'not-built'},
+  'xsheet':{'xsheet':XS.RULES},
+  'renderrequest':{'request':RQ.RULES,'render':'owner-render-1'},
+  'renderresult':{'backend':RB.RULES},
+  'bloodshot-raster':{'bloodshot-raster':BS.RASTER_RULES},
+  'bloodshotlayers':{'bloodshot-pixels':BS.RULES,'bloodshot-art':'owner-art-1'},
   'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-4','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES,
             'actors':world_actors.RULES,             # everybody in the scene has a state, a reason and an answer to what happens, on screen or off (gates/world_actors.py)
             'composition':composition.RULES},        # a shot made from a source panel is framed as the panel is (size, facing, place), measured against the panel's record (gates/composition.py)
@@ -27,8 +47,8 @@ POLICY=dict(
   'articulation':{'articulation':_AR.VERSION},    # every pose and view put together and approved: before this passes the character is not animated (character/articulation.py readiness)
   'motion':{'temporal':temporal.RULES,'support':support.RULES,'grasp':grasp.RULES,'export':timeline.RULES,'bound':bodies.RULES},      # motion-3
   'camera':{'camera':'not-built'},                # camera-1 has no gate of its own yet: blocks
-  'picture-plan':{'plan':'not-built'},            # picture-plan-2 likewise (gates/rendered.py judges the pictures by it, and nothing judges it)
-  'sound-plan':{'plan':'not-built'},              # sound-plan-2 likewise
+  'picture-plan':{'layerplan':LP.RULES},            # exact registered motion/camera/exposure/skeletons
+  'sound-plan':{'soundplan':SP.RULES},              # exact current motion/shots/wind adapter/skeletons
   'cel':{'cel':'not-built'},                      # one drawn layer. The picture it ends up in is judged; the layer by itself has no gate here yet: blocks
   'drawings':{'assembly':_AS.VERSION+'+'+bodies.RULES},   # drawn actors, part by part, on the skeleton (character/assembly.py judge)
   'art-records':{'actors':art_on_record.RULES},   # what an observer saw in drawings made on the older movement: can fail them, can never pass or cover them (finish/art_on_record.py)

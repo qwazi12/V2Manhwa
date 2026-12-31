@@ -308,7 +308,9 @@ def promote(m,i,policy,dest,witness=None):
     a file changed between the check and the copy cannot reach the release folder."""
     import shutil
     with m._tx():
-        guard(m,[i],policy,'release',witness); a=m.d['artifacts'][i]; dest=Path(dest); dest.parent.mkdir(parents=True,exist_ok=True); tmp=dest.with_name(f'{dest.name}.{os.getpid()}.staged')
+        guard(m,[i],policy,'release',witness); a=m.d['artifacts'][i]
+        if a['kind'] in policy.get('internal',[]):raise Blocked([dict(code='INTERNAL ONLY',artifact=i,gate=None,detail='this typed intermediate is not a final release target')])
+        dest=Path(dest); dest.parent.mkdir(parents=True,exist_ok=True); tmp=dest.with_name(f'{dest.name}.{os.getpid()}.staged')
         try:
             shutil.copyfile(m.file(i),tmp)
             if sha(tmp)!=a['sha256']: raise Blocked([dict(code='CHANGED',artifact=i,gate=None,detail='the file changed between the check and the copy; nothing was released')])
