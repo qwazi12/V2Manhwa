@@ -58,7 +58,12 @@ def pixels(M,P):
 def shot_partition(clock,shots):
     want=0
     if not shots:raise ValueError('no explicit shot plan')
+    ids=set()
     for shot in shots:
+        sid=shot.get('id')
+        if not isinstance(sid,str) or not sid or sid in ids:raise ValueError('missing or duplicate shot ID')
+        ids.add(sid)
+        if not ST.span(shot.get('i'),clock.terminal_i):raise ValueError('invalid shot sample range')
         if shot['i'][0]!=want or shot['i'][1]<=want:raise ValueError(f'shot {shot["id"]} gap/overlap or empty at native sample {want}')
         want=shot['i'][1]
         for rate in ST.EXPORTS:
@@ -127,4 +132,5 @@ def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
         # If an extreme union makes the shot too wide, don't relabel it close-up.
         if maximum<SIZE[size]*.35:raise Refused(sid,f'actual framing would be too small for requested {size} ({maximum:.2f} frame height)')
         out[sid]=records;reports.append(dict(id=sid,i=[a,b],size=size,angle=shot['angle'],move=move,lens_mm=lens,distance_m=distance,max_height_fraction=maximum,policy='engineering draft geometry-derived target and camera amplitudes; artistic review required'))
+    if sum(map(len,out.values()))!=clock.terminal_i:raise ValueError('camera native coverage incomplete')
     return dict(format='camera-1',version=VERSION,hz=[clock.hz.numerator,clock.hz.denominator],samples_n=clock.samples_n,width=width,height=height,basis='rh-yup-m',sensor_width_mm=sensor_width_mm,samples=out,parents=dict(stage_sha256=sha(stage),motion_sha256=sha(motion)),diagnostic_only=True,shots=reports)

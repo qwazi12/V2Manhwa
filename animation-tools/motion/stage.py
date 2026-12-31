@@ -14,7 +14,7 @@
 
 target: {point: [x, y, z]} | {place: [x, z]} | {person, part, patch} | {thing} | {facing: degrees} | {distance: metres} | null
 Right-handed, y up, metres. Time is a whole sample index; rates are fractions. All clock arithmetic is grey3d/motion3_clock.py (one clock)."""
-import json, math, sys
+import hashlib, json, math, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -101,7 +101,11 @@ def from_plan(plan, layout=None):
     """A plan says who does what and when. It gives no metres, kilograms or polygons, so everything of that kind comes from `layout`
     (the same sections as a stage, each record found by its id; requests: {action id: {target, part, params}}) or is listed as unresolved.
     Nothing is filled in silently: a layout value that carries {"declared": reason} is copied to `declared`."""
-    L = layout or {}; un, dec = [], []; hz = rational(HZ); plan_hz = rational((plan.get('timing') or {}).get('hz')); per = exact_index(hz / plan_hz, 'native samples per plan frame')
+    L = layout or {}; un, dec = [], []
+    digest = hashlib.sha256(json.dumps({k:v for k,v in plan.items() if k!='plan_sha256'},sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+    if plan.get('plan_sha256') != digest:
+        un.append(dict(field='plan_sha256',why='plan changed after its semantic seal'))
+    hz = rational(HZ); plan_hz = rational((plan.get('timing') or {}).get('hz')); per = exact_index(hz / plan_hz, 'native samples per plan frame')
     def at(f): return integer(f,'plan frame index') * per
     def take(section, id, field, why):
         v = ((L.get(section) or {}).get(id) or {}).get(field)
@@ -119,7 +123,15 @@ def from_plan(plan, layout=None):
     for p in people:
         if p['posture'] not in POSTURES: un.append(dict(field=f"people.{p['id']}.posture",why='no supported initial standing/crouching posture is stated'))
         presence=(plan.get('presence') or {}).get(p['id'])
-        if not isinstance(presence,list) or any(q.get('state')!='present' for q in presence):un.append(dict(field=f"people.{p['id']}.presence",why='entry/exit or missing presence is unsupported by this movement solver'))
+        cursor=0; valid=isinstance(presence,list) and bool(presence)
+        if valid:
+            for q in presence:
+                f=q.get('f') if isinstance(q,dict) else None
+                if not (span(f,plan['timing']['frames']) and f[0]==cursor and f[1]>cursor and q.get('state')=='present' and isinstance(q.get('reason'),str) and q['reason'].strip()):
+                    valid=False; break
+                cursor=f[1]
+        if not valid or cursor!=plan['timing']['frames']:
+            un.append(dict(field=f"people.{p['id']}.presence",why='entry/exit or missing presence is unsupported by this movement solver; exact contiguous present ranges required'))
     held = {v: (who, h[0]) for who, p in ((plan.get('opening') or {}).get('people') or {}).items() for h, v in (p.get('hands') or {}).items() if v}
     things = []
     for p in plan['props']:
