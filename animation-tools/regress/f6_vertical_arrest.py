@@ -1,5 +1,5 @@
 """Independent vertical point-mass numerical controls; not a 3-D studio catch."""
-import copy,tempfile,unittest
+import copy,json,subprocess,sys,tempfile,unittest
 from pathlib import Path
 import f6_motion as F
 import vertical_arrest as V
@@ -55,7 +55,7 @@ class Tests(unittest.TestCase):
             with self.subTest(kind=kind),self.assertRaises(ValueError):V.solve(s)
     def test_independent_trace_faults(self):
         s=spec();good=V.solve(s);self.assertEqual(V.validate_trace(s,good)['status'],'NEEDS REVIEW')
-        for kind in ('offset','delete','force','position','velocity','reaction','summary','release','approval'):
+        for kind in ('offset','delete','force','position','velocity','reaction','summary','release','approval','continuous'):
             o=copy.deepcopy(good);r=o['samples'][20]
             if kind=='offset':r['i']+=1
             elif kind=='delete':o['samples'].pop(20)
@@ -65,8 +65,20 @@ class Tests(unittest.TestCase):
             elif kind=='reaction':r['holder_ground_N']+=1
             elif kind=='summary':o['metrics']['peak_force_N']=100
             elif kind=='release':o['samples'][-1]['on_held_N'][1]=0
+            elif kind=='continuous':o['continuous']['force_N_coefficients'][3]+=1.
             else:o['diagnostic_only']=False
             with self.subTest(kind=kind),self.assertRaises(ValueError):V.validate_trace(s,o)
+    def test_cli_validates_and_does_not_overwrite(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);a=p/'source.json';b=p/'trace.json';a.write_text(json.dumps(spec()))
+            cli=[sys.executable,str(Path(V.__file__))]
+            self.assertEqual(subprocess.run(cli+[str(a),str(b)],capture_output=True).returncode,0)
+            raw=b.read_bytes()
+            self.assertEqual(subprocess.run(cli+['--validate',str(a),str(b)],capture_output=True).returncode,0)
+            self.assertEqual(subprocess.run(cli+[str(a),str(b)],capture_output=True).returncode,2)
+            self.assertEqual(b.read_bytes(),raw)
+            o=json.loads(raw);o['continuous']['force_N_coefficients'][3]+=1.;b.write_text(json.dumps(o))
+            self.assertEqual(subprocess.run(cli+['--validate',str(a),str(b)],capture_output=True).returncode,2)
     def test_main_solver_never_silently_accepts_vertical_proxy(self):
         s=scene();r=next(x for x in s['requests'] if x['verb']=='slip');r['verb']='fall';r['i']=[400,700];r['phases']={'lean':[400,450],'tip':[450,500],'flight':[500,700]};r['params']={}
         req=next(x for x in s['requests'] if x['verb']=='support');req['params']={'vertical_arrest':spec()}

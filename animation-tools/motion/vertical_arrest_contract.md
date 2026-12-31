@@ -89,3 +89,10 @@ clock rates agree on the continuous arrest; positive force and displacement,
 capacity/clearance/response refusal, native trace tamper cases, and a direct
 test that even a valid 1-D contract cannot silently enter the 3-D worker.
 No footage or actual character proportions are used.
+
+Standalone use: `python3 motion/vertical_arrest.py SOURCE.json NEW_TRACE.json`
+writes a new diagnostic artifact only; it refuses overwrite. `--validate
+SOURCE.json TRACE.json` validates existing serialized evidence, including
+the independently integrated continuous force polynomial, reconstructed
+continuous extrema, boundary conditions and exact native force/position
+consistency. The trace is still REVIEW, not a coupled scene output.

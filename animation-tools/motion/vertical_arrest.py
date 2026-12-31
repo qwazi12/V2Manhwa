@@ -10,7 +10,7 @@ worker must additionally solve and independently verify actual grip, contact
 compliance, both articulated bodies, torque and world/support geometry at
 every native tick before integrating this trace.
 """
-import hashlib,json,math,sys
+import hashlib,json,math,os,sys,tempfile
 from pathlib import Path
 
 import numpy as np
@@ -123,7 +123,7 @@ def solve(spec):
         require(0<=ground_N<=ground,f'holder vertical reaction not feasible at native tick {i}')
         rows.append(dict(i=i,y_m=y,v_y_mps=v,a_y_mps2=acc,on_held_N=[0.,f,0.],on_holder_N=[0.,-f,0.],holder_ground_N=float(ground_N)))
     return dict(format=TRACE,version=VERSION,input_sha256=digest(spec),hz=[c.hz.numerator,c.hz.denominator],samples_n=c.samples_n,
-                contact_id=spec['contact']['id'],native_interval=[a,z],arrest_end_i=b,samples=rows,metrics=dict(peak_force_N=force_peak,peak_force_rate_N_per_s=speed_peak,arrest_travel_m=y0-y1),
+                contact_id=spec['contact']['id'],native_interval=[a,z],arrest_end_i=b,samples=rows,continuous=dict(coordinate='arrest-normalized-u',force_N_coefficients=F.coef.tolist()),metrics=dict(peak_force_N=force_peak,peak_force_rate_N_per_s=speed_peak,arrest_travel_m=y0-y1),
                 diagnostic_only=True,requires_coupled_3d=True,unresolved=['actual grip material compliance and hand posture','3-D rigid/articulated geometry and finite support wrench','holder acceleration and ground force calibration truth','horizontal/rotational impulse','landing or release from suspension'])
 
 def validate_trace(spec,out):
@@ -131,8 +131,8 @@ def validate_trace(spec,out):
     Checks serialized output, not the solver's polynomial or summary.
     No proof of external evidence truth or actual 3-D geometry."""
     c,a,b,z,g,m,mh,grip,rate,ground,y0,v0,clear,ha=read(spec);dt=1/float(c.hz)
-    box(out,('format','version','input_sha256','hz','samples_n','contact_id','native_interval','arrest_end_i','samples','metrics','diagnostic_only','requires_coupled_3d','unresolved'),'vertical trace')
-    require(out.get('format')==TRACE and out.get('version')==VERSION and out.get('input_sha256')==digest(spec),'trace source/version binding mismatch')
+    box(out,('format','version','input_sha256','hz','samples_n','contact_id','native_interval','arrest_end_i','samples','continuous','metrics','diagnostic_only','requires_coupled_3d','unresolved'),'vertical trace')
+    require(out.get('format')==TRACE and type(out.get('version')) is int and out['version']==VERSION and out.get('input_sha256')==digest(spec),'trace source/version binding mismatch')
     require(out.get('diagnostic_only') is True and out.get('requires_coupled_3d') is True,'trace may not claim physical production approval')
     require(out.get('contact_id')==spec['contact']['id'] and out.get('native_interval')==[a,z] and out.get('arrest_end_i')==b and out.get('samples_n')==c.samples_n and rational(out.get('hz'))==c.hz,'trace identity/clock mismatch')
     rows=out.get('samples');require(isinstance(rows,list) and len(rows)==z-a+1,'missing or extra native trace ticks')
@@ -158,10 +158,61 @@ def validate_trace(spec,out):
     require(np.all(abs(np.diff(v)-((f[1:]+f[:-1])/(2*m)-g)*dt)<=rate/m*dt*dt/4+1e-7),'sampled impulse not consistent with force')
     max_acc=max(g,abs(grip/m-g))
     require(np.all(abs(np.diff(y)-(v[:-1]+v[1:])*dt/2)<=max_acc*dt*dt/4+1e-7),'sampled displacement not consistent with velocity')
+    # Reconstruct the declared continuous force record independently.
+    # Integration uses Newton's equation from the authored incoming state,
+    # not the generating solver's chosen smoothstep/bump force formula.
+    model=box(out['continuous'],('coordinate','force_N_coefficients'),'continuous force')
+    require(model['coordinate']=='arrest-normalized-u','continuous force coordinates unknown')
+    coef=model['force_N_coefficients'];require(isinstance(coef,list) and 2<=len(coef)<=9,'bounded polynomial force representation required')
+    F=Poly([num(q,'force coefficient',-1e12,1e12) for q in coef]);T=(b-a)*dt;A=F/m-g
+    Vel=Poly([v0])+T*A.integ();Pos=Poly([y0])+T*Vel.integ()
+    fpts=np.array(extrema(F));dpts=np.array(extrema(F.deriv()));peak_exact=float(np.max(F(fpts)));rate_exact=float(np.max(abs(F.deriv()(dpts))))/T
+    require(float(np.min(F(fpts)))>=-1e-7 and peak_exact<=grip+1e-7 and rate_exact<=rate+1e-7,'continuous reconstructed force exceeds physical envelope')
+    require(abs(F(0))<1e-7 and abs(F(1)-m*g)<1e-7 and abs(F.deriv()(0))<1e-7 and abs(F.deriv()(1))<1e-7,'continuous contact force boundary jumps')
+    require(abs(Vel(1))<1e-7 and float(np.max(Vel(np.array(extrema(Vel)))))<=1e-7,'continuous velocity reversion or nonrest terminal')
+    require(y0-Pos(1)<=clear+1e-7,'continuous obstruction clearance exceeded')
+    u=np.arange(b-a+1)/(b-a)
+    require(np.max(abs(f[:b-a+1]-F(u)))<1e-7 and np.max(abs(v[:b-a+1]-Vel(u)))<1e-7 and np.max(abs(y[:b-a+1]-Pos(u)))<1e-7,'sampled trace does not agree with independently integrated force curve')
+    require(mh*(g+float(np.max(ha)))+peak_exact<=ground+1e-7 and mh*(g+float(np.min(ha)))+float(np.min(F(fpts)))>=-1e-7,'continuous holder reaction envelope violated')
     metrics=box(out['metrics'],('peak_force_N','peak_force_rate_N_per_s','arrest_travel_m'),'trace summary')
     peak=num(metrics['peak_force_N'],'continuous peak',0,grip);slope=num(metrics['peak_force_rate_N_per_s'],'continuous peak slope',0,rate)
+    require(abs(peak_exact-peak)<1e-7 and abs(rate_exact-slope)<1e-7,'continuous capacity summary disagrees with actual force curve')
     require(float(f.max())<=peak+1e-7 and peak<=float(f.max())+rate*dt/2+1e-7,'continuous peak summary inconsistent with sampled force')
     require(float(np.max(abs(np.diff(f))))/dt<=slope+1e-7,'peak-rate summary below measured native slope')
     require(abs(num(metrics['arrest_travel_m'],'travel summary')-(y0-y[b-a]))<1e-7,'arrest travel summary mismatch')
     require(isinstance(out['unresolved'],list) and bool(out['unresolved']),'coupled physics limitations must remain explicit')
     return dict(status='NEEDS REVIEW',native_ticks=len(rows),checked='clock, source hash, signed force, reaction, impulse, displacement, capacity, clearance, suspended terminal',requires_coupled_3d=True)
+
+
+def strict_load(path):
+    def pairs(rows):
+        o={}
+        for k,v in rows:
+            if k in o:raise Refused('duplicate JSON key '+k)
+            o[k]=v
+        return o
+    def bad(v):raise Refused('nonfinite JSON value '+v)
+    return json.loads(Path(path).read_text(encoding='utf-8'),object_pairs_hook=pairs,parse_constant=bad)
+
+def write_new(path,obj):
+    target=Path(path);data=json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n'
+    # Write an exact new artifact, never overwrite a prior diagnostic.
+    temp=None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=target.parent,prefix='.vertical-',delete=False) as f:
+            temp=Path(f.name);f.write(data);f.flush();os.fsync(f.fileno())
+        os.link(temp,target)
+    finally:
+        if temp is not None:temp.unlink(missing_ok=True)
+
+def main(argv):
+    try:
+        if len(argv)==3 and argv[0]=='--validate':
+            print(json.dumps(validate_trace(strict_load(argv[1]),strict_load(argv[2])),sort_keys=True));return 0
+        if len(argv)!=2:raise Refused('usage: vertical_arrest.py SPEC.json NEW_TRACE.json | --validate SPEC.json TRACE.json')
+        spec=strict_load(argv[0]);out=solve(spec);validate_trace(spec,out);write_new(argv[1],out)
+        print('diagnostic trace written; requires coupled 3-D REVIEW');return 0
+    except (ValueError,TypeError,KeyError,ArithmeticError,OSError) as e:
+        print(f'REFUSED: {e}',file=sys.stderr);return 2
+
+if __name__=='__main__':sys.exit(main(sys.argv[1:]))
