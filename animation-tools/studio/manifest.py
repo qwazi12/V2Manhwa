@@ -56,12 +56,37 @@ class Blocked(SystemExit):
         s.problems=problems; super().__init__('BLOCKED, nothing was written:\n'+'\n'.join(f"  {p['code']:16}{p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '')+f"  {p['detail']}" for p in problems))
 def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def now(): return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-def fingerprint(kind,sha256,parents,shot,frames,draft,draws=None):
+def fingerprint(kind,sha256,parents,shot,frames,draft,draws=None,guard_parents=None):
     facts=[kind,sha256,sorted((p['id'],p['fp'],p['version']) for p in parents),shot,frames,bool(draft)]
     # Preserve existing hashes for artifacts without a drawn identity; otherwise
     # side/actor/part are part of the signed immutable artifact fingerprint.
     if draws is not None: facts.append({'draws':draws})
+    # Separate guards are required dependencies but not selected data roles.
+    # Empty/absent guard list preserves the exact historical fingerprint.
+    if guard_parents:
+        facts.append({'guard_parents':sorted((p['id'],p['fp'],p['version'],p['sha256']) for p in guard_parents)})
     return hashlib.sha256(json.dumps(facts,sort_keys=True).encode()).hexdigest()
+def dependency_refs(a):
+    """Exact direct selected and guard refs for security traversal only.
+    Role-specific readers continue to use a['parents'] exclusively.
+    Malformed, repeated or doubly classified references never count.
+    """
+    selected=a['parents'];guards=a.get('guard_parents',[])
+    if type(selected) is not list or type(guards) is not list:raise ValueError('invalid selected/guard dependency lists')
+    seen=set()
+    for r in selected+guards:
+        if not isinstance(r,dict) or set(r)!={'id','version','fp','sha256'}:raise ValueError('invalid immutable dependency reference')
+        i=r['id']
+        if not isinstance(i,str) or not i or i in seen or type(r['version']) is not int or r['version']<=0:raise ValueError('duplicate/invalid selected or guard dependency identity')
+        seen.add(i)
+        for k in ('fp','sha256'):
+            if not isinstance(r[k],str) or len(r[k])!=64 or any(x not in '0123456789abcdef' for x in r[k]):raise ValueError('invalid immutable dependency hash')
+    return selected+guards
+
+def record_fingerprint(a):
+    dependency_refs(a)
+    return fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'),a.get('guard_parents'))
+
 def finding_id(e):
     fr=e.get('frames'); fr='-'.join(map(str,fr)) if isinstance(fr,(list,tuple)) else 'all'
     # Typed findings carry complete scope (rate/sample, exact units, required
@@ -186,13 +211,13 @@ class Manifest:
             if i in checked:return checked[i]
             a=A[i]
             if a.get('id')!=i or type(a.get('version')) is not int or a['version']<1:raise ValueError('invalid source artifact identity')
-            if fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))!=a['fp']:raise ValueError('source fingerprint changed')
+            if record_fingerprint(a)!=a['fp']:raise ValueError('source fingerprint changed')
             path,h,filesystem=_stable_source_sha(root/a['path'])
             if h!=a['sha256']:raise ValueError('source content changed')
             # Each explicit source's current ancestry is exact; changing a
             # parent or substituting a file with the same filename never counts.
             seen=set()
-            for r in a['parents']:
+            for r in dependency_refs(a):
                 j=r['id']
                 if j in seen:raise ValueError('duplicate source parent')
                 seen.add(j);b=exact(j,active+(i,))
@@ -274,25 +299,51 @@ class Manifest:
                 s.d['source']=dict(origin=origin,authorised=True,date=now(),note=note,rule_version=SOURCE_RULE,scope=scope,**sg)
             else:s.d['source']=dict(origin=origin,authorised=False,date=now(),note=note,by=str(getattr(by,'principal',by) or ''))
     def _upstream(s,i,seen=None):
+        """Selected DATA ancestry, kept distinct from guard-only dependencies."""
         seen=set() if seen is None else seen
         for p in s.d['artifacts'].get(i,{}).get('parents',[]):
             if p['id'] not in seen: seen.add(p['id']); s._upstream(p['id'],seen)
         return seen
-    def register(s,i,kind,path,parents=(),shot=None,frames=None,draft=False,note='',draws=None):
-        """draws: for one drawn layer, {actor, side, part}: what it shows, as the project says. Another answer is another version"""
-        with s._tx(): return s._register(i,kind,path,parents,shot,frames,draft,note,draws)
-    def _register(s,i,kind,path,parents,shot,frames,draft,note,draws=None):
+    def _all_upstream(s,i,seen=None):
+        """Full selected + guard ancestry for freshness/cycle/release checks."""
+        seen=set() if seen is None else seen
+        a=s.d['artifacts'].get(i)
+        for p in dependency_refs(a) if a is not None else ():
+            if p['id'] not in seen:seen.add(p['id']);s._all_upstream(p['id'],seen)
+        return seen
+    def register(s,i,kind,path,parents=(),shot=None,frames=None,draft=False,note='',draws=None,guard_parents=()):
+        """Selected data parents and separately immutable guard-only parents.
+        IDs are resolved from current actual registered inputs under the lock.
+        """
+        with s._tx(): return s._register(i,kind,path,parents,shot,frames,draft,note,draws,guard_parents)
+    def _register(s,i,kind,path,parents,shot,frames,draft,note,draws=None,guard_parents=()):
         A=s.d['artifacts']; f=s.root/path; old=A.get(i)
         if not f.exists(): raise Blocked([dict(code='MISSING FILE',artifact=i,detail=f'{path} does not exist, so it cannot be registered')])
         if old and old['kind']!=kind: raise Blocked([dict(code='RECORD CHANGED',artifact=i,detail=f"{i} is registered as kind '{old['kind']}' and cannot become '{kind}'; a different kind of file needs its own id")])
-        par=[]
-        for p in parents:
-            if p==i or i in s._upstream(p): raise Blocked([dict(code='CYCLE',artifact=i,detail=f'{p} is made from {i} (or is {i}), so it cannot also be an input of {i}')])
-            if p not in A: raise Blocked([dict(code='UNREGISTERED',artifact=p,detail=f'input of {i} is not in the manifest')])
-            if not s.file(p).exists(): raise Blocked([dict(code='MISSING FILE',artifact=p,detail=f'input of {i} is missing')])
-            par.append(dict(id=p,sha256=sha(s.file(p)),fp=A[p]['fp'],version=A[p]['version']))
-        frames=list(frames) if frames is not None else None; h=sha(f); fp=fingerprint(kind,h,par,shot,frames,draft,draws); same=bool(old) and old['fp']==fp and old.get('draws')==draws
-        A[i]=dict(id=i,kind=kind,path=str(path),sha256=h,fp=fp,version=(old['version'] if same else (old['version']+1 if old else 1)),parents=par,shot=shot,frames=frames,draft=bool(draft),note=note,registered=(old['registered'] if same else now()),**(dict(draws=draws) if draws else {}))
+        if isinstance(parents,(str,bytes,dict)) or not isinstance(guard_parents,(list,tuple)):
+            raise ValueError('selected/guard parent IDs must be explicit collections')
+        parents=list(parents);guard_parents=list(guard_parents);ids=parents+guard_parents
+        if any(not isinstance(p,str) or not p for p in ids) or len(ids)!=len(set(ids)):
+            raise ValueError('duplicate or invalid selected/guard parent IDs')
+        if old:
+            # Dropping an already owed guard entirely is never an implicit
+            # legacy re-register. If the planned dependency graph truly
+            # changes, a distinct artifact ID / migration is required. A
+            # guard can become a selected direct role only on a new version.
+            previously_owed={r['id'] for r in old.get('guard_parents',[])}
+            if not previously_owed<=set(ids):
+                raise Blocked([dict(code='STALE INPUT',artifact=i,detail='existing guard dependency omitted; use an explicit new artifact identity for changed dependency scope')])
+        def ref(p,guard=False):
+            if p==i or i in s._all_upstream(p): raise Blocked([dict(code='CYCLE',artifact=i,detail=f'{p} depends on {i} (or is {i}); selected or guard input cycle')])
+            if p not in A:raise Blocked([dict(code='UNREGISTERED',artifact=p,detail=f'input of {i} is not in the manifest')])
+            if not s.file(p).exists():raise Blocked([dict(code='MISSING FILE',artifact=p,detail=f'input of {i} is missing')])
+            h=sha(s.file(p));a=A[p]
+            if guard and (h!=a['sha256'] or record_fingerprint(a)!=a['fp']):
+                raise Blocked([dict(code='STALE INPUT',artifact=p,detail=f'guard input of {i} is not the exact current registered file')])
+            return dict(id=p,sha256=h,fp=a['fp'],version=a['version'])
+        par=[ref(p) for p in parents];guards=[ref(p,True) for p in guard_parents]
+        frames=list(frames) if frames is not None else None; h=sha(f); fp=fingerprint(kind,h,par,shot,frames,draft,draws,guards); same=bool(old) and old['fp']==fp and old.get('draws')==draws
+        A[i]=dict(id=i,kind=kind,path=str(path),sha256=h,fp=fp,version=(old['version'] if same else (old['version']+1 if old else 1)),parents=par,shot=shot,frames=frames,draft=bool(draft),note=note,registered=(old['registered'] if same else now()),**(dict(draws=draws) if draws else {}),**(dict(guard_parents=guards) if guards else {}))
         return A[i]
     def record(s,i,gate,verdict,evidence=(),rule_version='',tool='',by=None):
         """by=Signer(...) for a gate a person answers: the verdict is signed. A checking tool passes no signer."""
@@ -343,12 +394,14 @@ class Manifest:
         if not a: add('UNREGISTERED','not in the manifest'); return P
         if not s.file(i).exists(): add('MISSING FILE',f"{a['path']} is gone"); return P
         if sha(s.file(i))!=a['sha256']: add('CHANGED',f"{a['path']} was changed after version {a['version']} was registered; its checks no longer count"); return P
-        if fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))!=a.get('fp'): add('RECORD CHANGED','the manifest entry was edited after it was registered (kind, inputs, shot, frames or draft flag); register it again'); return P
+        try:deps=dependency_refs(a);exact_fp=record_fingerprint(a)
+        except (ValueError,TypeError,KeyError,AttributeError):add('RECORD CHANGED','selected/guard dependency references malformed');return P
+        if exact_fp!=a.get('fp'): add('RECORD CHANGED','the manifest entry was edited after it was registered (kind, selected/guard inputs, shot, frames or draft flag); register it again'); return P
         if a.get('draft'): add('DRAFT','made in draft mode from blocked inputs; make it again from approved inputs')
-        for p in a['parents']:
+        for p in deps:
             q=s.d['artifacts'].get(p['id'])
             if not q or not s.file(p['id']).exists(): add('STALE INPUT',f"input {p['id']} is missing")
-            elif sha(s.file(p['id']))!=p['sha256'] or q['fp']!=p['fp'] or q['version']!=p.get('version'): add('STALE INPUT',f"input {p['id']} changed after this was made (it is now version {q['version']}, this was made from version {p['version']}); make it again and check it again")
+            elif sha(s.file(p['id']))!=p['sha256'] or q.get('sha256')!=p['sha256'] or q['fp']!=p['fp'] or q['version']!=p.get('version'): add('STALE INPUT',f"input {p['id']} changed after this was made (it is now version {q['version']}, this was made from version {p['version']}); make it again and check it again")
         gates,bad=gates_for(policy,a['kind'])
         if bad: add(*bad)
         for g,rv in gates.items():
@@ -373,7 +426,9 @@ class Manifest:
         """release only: the machine gates, of these files and of everything they were made from, whose verdict the calling process
         did not find for itself on exactly this version, or found different from what the record says"""
         P=[]; H=policy.get('human',{}); todo=set()
-        for i in ids: todo|={i}|s._upstream(i)
+        for i in ids:
+            try:todo|={i}|s._all_upstream(i)
+            except (ValueError,TypeError,KeyError,AttributeError):P.append(dict(code='RECORD CHANGED',artifact=i,gate=None,detail='malformed selected/guard dependencies prevent full witness traversal'))
         for i in sorted(todo):
             a=s.d['artifacts'].get(i)
             if not a: continue
@@ -390,7 +445,10 @@ class Manifest:
             if i in _path: P.append(dict(code='CYCLE',artifact=i,gate=None,detail='inputs loop back to this file: '+' -> '.join(_path+(i,)))); continue
             if i in seen: continue
             seen.add(i); a=s.d['artifacts'].get(i); P+=s.own(i,policy)
-            if a: P+=s.problems([p['id'] for p in a['parents']],policy,seen,_path+(i,))
+            if a:
+                try:deps=dependency_refs(a)
+                except (ValueError,TypeError,KeyError,AttributeError):continue # own() already fails malformed refs
+                P+=s.problems([p['id'] for p in deps],policy,seen,_path+(i,))
         return P
 def guard(m,ids,policy,mode,witness=None):
     """mode 'release': raise Blocked on any problem, including a source with no release permission and any machine gate the caller
