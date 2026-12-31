@@ -19,15 +19,15 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'character'))
 import sheet as SH, skeleton as SK, common as CM, notmodelled as NM
 
-VERSION='c3-pack-3'
+VERSION='c3-pack-4'
 # Format controls and variation selectors are C/M categories. Hangul
 # fillers are letters (Lo), and the braille blank is a symbol (So).
 _BLANK_GLYPHS = '\u115f\u1160\u3164\uffa0\u2800'
 CATALOG='actor-asset-catalog-1'
 PACK='actor-asset-pack-1'
-PIN={'sheet.py':'40bdd414c8e1927571a1761527c57960731ccfe52db8119a4961ecfb392b2800',
+PIN={'sheet.py':'3ccb3886f702c801d526e4fddc98a166bd27e5e5fc5b1b843a2349e4f751209b',
      'skeleton.py':'1fb7c1208a93c017aba8fe7473a52c28013547efd92d34e84babbf480601d6fc',
-     'common.py':'de6d3c9a7f6693608307bf1f1e8abfdc787b190a8d30714e79ae0c7fb3104731',
+     'common.py':'40541b8f5af3a3fae9a691b3758299018dfb018468b2c72decd3fb29c0b501e5',
      'notmodelled.py':'ee97bd9c065a17f8000aa30cea09fc095035cbe1a735f83f60eeb3c5d8a53cfd'}
 HEX=re.compile(r'[0-9a-f]{64}\Z')
 ID=re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z')
@@ -38,7 +38,7 @@ STATE_KEYS={'id','costume','hair'}
 COSTUME_KEYS={'name','side','anchor','joins','material','art'}
 HAIR_KEYS={'status','anchor','material','art','sources','reason'}
 PROP_KEYS={'id','owner','side','socket','grip_patch','hand_grip_point','prop_grip_point','source','art'}
-SIGNATURE_KEYS={'action','id','version','actor','catalog_digest','sheet_sha256','skeleton_sha256','adapter','sheet_rule_version','skeleton_rule_version','schema_pins','ns','signer','key_id','at','event','sig'}
+SIGNATURE_KEYS=set(CM.SG.FORM)|{'sig'}
 
 
 class PackError(ValueError):pass
@@ -95,10 +95,28 @@ def compat():
 
 
 def approval_facts(c):
-    return dict(action='approve-actor-asset-catalog',id=c['id'],version=c['version'],actor=c['actor'],
-                catalog_digest=digest({k:v for k,v in c.items() if k!='approval'}),
-                sheet_sha256=c['sheet_sha256'],skeleton_sha256=c['skeleton_sha256'],
-                adapter=VERSION,sheet_rule_version=SH.VERSION,skeleton_rule_version=SK.VERSION,schema_pins=PIN)
+    """Bind all catalog and adapter facts inside the current signer form."""
+    binding=dict(action='approve-actor-asset-catalog',id=c['id'],version=c['version'],actor=c['actor'],
+                 catalog_digest=digest({k:v for k,v in c.items() if k!='approval'}),
+                 sheet_sha256=c['sheet_sha256'],skeleton_sha256=c['skeleton_sha256'],
+                 adapter=VERSION,sheet_rule_version=SH.VERSION,skeleton_rule_version=SK.VERSION,
+                 schema_pins=PIN)
+    return dict(action=binding['action'],artifact=c['id'],version=c['version'],
+                fingerprint=binding['catalog_digest'],entity=c['actor'],unit='catalog',
+                units=['catalog'],decision='approved',checker_version=VERSION,evidence=digest(binding))
+
+
+def decision_matches(record,facts):
+    """Require exact decision scope, including empty fields and strict JSON types.
+
+    Signature, role and replay checks still go through the current C2 signer.
+    Standalone checking uses its process ledger, not a project manifest.
+    """
+    if not isinstance(record,dict) or set(record)!=SIGNATURE_KEYS:return False
+    envelope={k:record[k] for k in ('signer','key_id','time','event')}
+    if not all(isinstance(v,str) and v.strip() for v in envelope.values()):return False
+    expected=CM.SG.facts(**facts,**envelope)
+    return same({k:v for k,v in record.items() if k!='sig'},expected)
 
 
 def binding(p,base,origin):
@@ -246,6 +264,8 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews
     for a in d['assets']:safe_file(dp,a['file'],'approved source design art')
     for a in s['hands']:safe_file(sp,a['file'],'approved source hand art')
     require(d.get('fixture') is False and d.get('subject')==s['character'],'wrong/draft source design')
+    require(decision_matches(s.get('approval'),SH.approval_facts(s)),
+            'character sheet is not currently approved: stale or incorrectly scoped decision')
     F,state=SH.state(sheet_path,panels_dir,trust)
     review_binding=None
     require((reviews_path is None)==(reviews_sha256 is None),'SHT-10 review file and independent SHA required together')
@@ -258,7 +278,7 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews
         facts=[CM.review_facts(f) for f in open_findings];used=set();events=set()
         for rev in reviews:
             require(isinstance(rev,dict) and rev.get('rule')=='SHT-10','only scoped SHT-10 size reviews supported')
-            matches=[n for n,f in enumerate(facts) if all(same(rev.get(k),v) for k,v in f.items())]
+            matches=[n for n,f in enumerate(facts) if decision_matches(rev,f)]
             event=ident(rev.get('event'),'review event')
             require(len(matches)==1 and matches[0] not in used and event not in events,'review is stale, unrelated, reused or ambiguous')
             require(not CM.signature_problem(rev,'reviewer',trust),'invalid SHT-10 reviewer signature')
@@ -276,7 +296,7 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews
     require(c['actor']==s['character']==k['character'],'catalog wrong actor')
     require(c['sheet_sha256']==sr['sha256'] and c['skeleton_sha256']==kr['sha256'],'catalog stale sheet/skeleton binding')
     a=c['approval'];keys(a,SIGNATURE_KEYS,'creative catalog approval')
-    require(all(same(a.get(q),v) for q,v in approval_facts(c).items()),'creative catalog approval stale')
+    require(decision_matches(a,approval_facts(c)),'creative catalog approval stale')
     problem=CM.signature_problem(a,'owner',trust)
     require(not problem,'creative catalog owner approval invalid: '+str(problem))
     have=source_index(s,d);seen={}
