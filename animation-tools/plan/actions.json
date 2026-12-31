@@ -43,6 +43,24 @@
    "wait": "idle_hold"
   }
  },
+ "patches": {
+  "note": "Names of the skin or sole area a contact uses, asked of the skeleton file (FOUNDATION.md, motion-3). They are requests until that file defines them.",
+  "own": {
+   "Rhand": "palm",
+   "Lhand": "palm",
+   "Lball": "sole",
+   "Rball": "sole",
+   "Lknee": "front",
+   "Rknee": "front",
+   "pelvis": "seat",
+   "body": "underside"
+  },
+  "other": {
+   "actor": "around",
+   "prop": "grasp_area",
+   "surface": "under"
+  }
+ },
  "light_verbs": [
   "give",
   "take",
@@ -1083,18 +1101,6 @@
     [
      "dig",
      "heels"
-    ],
-    [
-     "absorb",
-     "force"
-    ],
-    [
-     "absorb",
-     "shock"
-    ],
-    [
-     "take",
-     "weight"
     ]
    ],
    "actor": [
@@ -1139,6 +1145,62 @@
    "silent": null,
    "ends_with": [
     "legs"
+   ]
+  },
+  "absorb": {
+   "words": [],
+   "phrases": [
+    [
+     "absorb",
+     "force"
+    ],
+    [
+     "absorb",
+     "shock"
+    ],
+    [
+     "absorb",
+     "weight"
+    ],
+    [
+     "take",
+     "weight"
+    ],
+    [
+     "take",
+     "strain"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "effort",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.3,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "cloth and joints taking the strain",
+   "silent": null,
+   "ends_with": [
+    "body"
    ]
   },
   "sway": {

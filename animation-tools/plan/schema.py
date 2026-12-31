@@ -20,7 +20,7 @@ import copy, hashlib, json, math, re, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FORMAT = 'plan-2'; RULES = 'pln-1'; FPS = 24
+FORMAT = 'plan-2'; RULES = VERSION = 'pln-1'; FPS = 24
 LIB = json.loads((HERE / 'actions.json').read_text(encoding='utf-8'))
 LEX = json.loads((HERE / 'lexicon.json').read_text(encoding='utf-8'))
 CAM = json.loads((HERE / 'camera.json').read_text(encoding='utf-8'))
@@ -30,6 +30,8 @@ REACTION = round(LIMIT['reaction_s'] * FPS); ANSWER = round(LIMIT['answer_s'] * 
 SIZES = CAM['size_order']; ANGLES = tuple(CAM['angles'])
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 RELATIONS = ('after', 'once', 'during', 'with', 'before', 'answers')
+WHY_UNREAD = ('unread', 'ambiguous', 'unknown')
+PRESENCE = ('on', 'off-camera', 'absent')
 ROLES = ('told', 'connecting', 'consequence', 'reaction', 'closing')
 MODES = ('plant', 'slide', 'grip', 'touch', 'rest')
 PROV = ('source', 'inferred', 'designed', 'unknown')
@@ -245,21 +247,28 @@ def owed(a, sim):
         for i in sorted(sim.people): add(i, 'witnesses')
     return out
 def owed_contacts(a, sim):
-    """the contacts an action claims, sim being the state once its effect has landed -> [dict(actor, part, target, mode)]"""
+    """the contacts an action claims, sim being the state once its effect has landed -> [dict(a, b, mode)]"""
     who, t = a['actor'], a.get('target'); out = []
     if who not in sim.people:
-        return [dict(actor=who, part='body', target=dict(surface=sim.ground), mode='touch')] if a['verb'] == 'land' else []
+        return [_contact(who, 'body', 'surface', sim.ground, None, 'touch', sim)] if a['verb'] == 'land' else []
     under = sim.people[who]['support']; under = under if under in sim.world['surfaces'] else sim.ground
     for k in ACTIONS[a['verb']]['contacts']:
         if k['on'] == 'target':
             if t is None: continue
-            to = dict(actor=t, part=a.get('target_part') or 'chest') if t in sim.people else dict(prop=t) if t in sim.things else dict(surface=t if t in sim.world['surfaces'] else sim.ground)
+            to = ('actor', t) if t in sim.people else ('prop', t) if t in sim.things else ('surface', t if t in sim.world['surfaces'] else sim.ground)
             hands = [h for h in HANDS if sim.people[who]['hands'][h] == t and t is not None] or [a.get('hand') or 'Rhand']
             parts = hands if k['part'] == 'hands' else [a['hand'] if a.get('hand') in hands else hands[0]]
         else:
-            to = dict(surface=t if k['on'] == 'surface' and t in sim.world['surfaces'] else under); parts = PART[k['part']]
-        out += [dict(actor=who, part=p, target=to, mode=k['mode']) for p in parts]
+            to = ('surface', t if k['on'] == 'surface' and t in sim.world['surfaces'] else under); parts = PART[k['part']]
+        out += [_contact(who, p, *to, a.get('target_part'), k['mode'], sim) for p in parts]
     return out
+def _contact(who, part, kind, to, to_part, mode, sim):
+    """both sides of a contact: whose, which part, which patch of it. A patch is a name asked of the skeleton or object file"""
+    own, other = LIB['patches']['own'], LIB['patches']['other']; a = dict(actor=who, part=part, patch=own[part])
+    if kind == 'actor': b = dict(actor=to, part=to_part or 'chest', patch=other['actor'])
+    elif kind == 'prop': b = dict(object=to, surface=to, patch=other['prop'])
+    else: b = dict(object=sim.world['surfaces'].get(to, to), surface=to, patch=other['surface'])
+    return dict(a=a, b=b, mode=mode)
 
 
 # ------------------------------------------------------------------ words
@@ -300,16 +309,16 @@ SHAPE = dict(
     places=dict(id=S, name=S, kind=S, surfaces=list, prov=dict),
     beats=dict(id=S, units=list, purpose=S, summary=S, state=dict, prov=dict),
     actions=dict(id=S, beat=S, unit=S, actor=S, verb=S, read_as=S, role=S, target=(S, O), recipient=(S, O), target_part=(S, O), hand=(S, O), arrives=bool, mutual=bool, manner=list, words=(S, O),
-                 expression=(S, O), affects=list, because_of=(S, O), relations=list, prov=dict),
-    contacts=dict(id=S, actor=S, part=S, target=dict, mode=S, action=S, f=list, load=(dict, O), reason=S, prov=dict),
+                 expression=(S, O), affects=list, because_of=(S, O), event=(S, O), relations=list, prov=dict),
+    contacts=dict(id=S, a=dict, b=dict, mode=S, action=S, f=dict, load=(dict, O), reason=S, prov=dict),
     reactions=dict(id=S, to=S, actor=S, role=S, by=(S, O), none_because=(S, O), prov=dict),
     sounds=dict(id=S, action=S, cue=(S, O), silent_because=(S, O), f=I, prov=dict),
     holds=dict(id=S, who=S, f=list, reason=S, prov=dict),
     connecting=dict(action=S, joins=list, why=S),
     shots=dict(id=S, beats=list, units=list, f=list, purpose=S, size=S, angle=S, move=S, lens=I, axis=dict, focus=S, part=S, extra=list, actions=list, eyelines=list, off_camera=list, compose=S, light=S, beat=S,
                feel=S, why=S, entry=list, exit=list, transition=S, prov=dict),
-    excluded=dict(unit=S, reason=S), unresolved=dict(unit=S, words=S, why=S))
-TOP = set(SHAPE) | set('format rules source reader library fps seconds seconds_prov world stage opening timing plan_sha256'.split())
+    excluded=dict(unit=S, reason=S), unresolved=dict(unit=S, words=S, why=S, kind=S))
+TOP = set(SHAPE) | set('format rules status presence source reader library fps seconds seconds_prov world stage opening timing plan_sha256'.split())
 MAY_BE_EMPTY = set('traits relations owner manner affects extra eyelines off_camera entry exit holds connecting excluded unresolved props reactions contacts surfaces actions units'.split())
 BLANK = re.compile(r'\s*(tbd|todo|\?+|n/?a|none|null|unknown|placeholder|\.\.\.)?\s*', re.I)
 
@@ -322,12 +331,12 @@ def rule(id, purpose, unit, applies_to, tolerance, source, faults, severity='blo
     return wrap
 class Judge:
     """collects what one rule found, and counts what was judged"""
-    def __init__(self, id, unit): self.id, self.unit, self.n, self.F = id, unit, 0, []
+    def __init__(self, id, unit): self.id, self.unit, self.n, self.F, self.units = id, unit, 0, [], []
     def one(self, ok, entity, expected, observed, shot='plan', fr=None, review=False):
-        self.n += 1
+        self.n += 1; self.units.append(str(entity))
         if not ok: self.F.append(rec(self.id, 'NEEDS REVIEW' if review else 'FAIL', entity, expected, observed, shot, fr))
 def rec(rule, verdict, entity, expected, observed, shot='plan', fr=None):
-    return dict(rule=rule, verdict=verdict, shot=shot, frames=fr, entity=entity, expected=str(expected), observed=str(observed), evidence='measured')
+    return dict(rule=rule, verdict=verdict, shot=shot, frames=fr, entity=str(entity), expected=str(expected), observed=str(observed))
 def verdict(F): V = [f['verdict'] for f in F]; return 'FAIL' if 'FAIL' in V or not V else 'NEEDS REVIEW' if 'NEEDS REVIEW' in V else 'PASS'
 
 
@@ -398,7 +407,8 @@ def coverage(V, J):
             if w not in VERB_FORMS: continue
             ok = any(a <= m.start() and m.end() <= b for a, b in claimed) or any(w in x['words'].lower() for x in unread.get(u, []))
             J.one(ok, u, 'every word that can be an action is claimed by one, or noted as something else', f'nothing in the plan comes from the word "{m[0]}"')
-    for x in P['unresolved']: J.one(False, x['unit'], 'everything in the source is understood', f"{x['words']}: {x['why']}", review=True)
+    for x in P['unresolved']: J.one(False, x['unit'], 'everything in the source is understood', f'"{x["words"]}": {x["why"]}', review=True)
+    blocked = any(x['kind'] == 'unread' for x in P['unresolved']); J.one(P['status'] == ('BLOCKED' if blocked else 'COMPLETE'), 'status', 'BLOCKED while any words of the source are unread, else COMPLETE', P['status'])
 
 
 @rule('PLN-03', 'every decision says where it comes from, and what it quotes is really there; people, props and places are never our own invention', 'decisions', 'every record with prov', 0, 'exact', ['F5-F06', 'F5-F07', 'F5-F08'])
@@ -457,6 +467,45 @@ def presence(V, J):
     for s in P['shots']:
         st = V.state_at(s['f'][1] - 1)['people']; here = {i for i in V.people if st.get(i, {}).get('present')}; said = {s['focus']} | set(s['extra']) | {x['who'] for x in s['off_camera']}
         J.one(here <= said, s['id'], 'everyone present is in the picture, or listed as off camera with what they do there', f'not accounted for: {sorted(here - said)}', s['id'], s['f'])
+
+
+@rule('PLN-19', 'every actor is accounted for on every frame: on, off camera or absent, with a reason, as the shots and the states have it', 'actor frames', 'characters', 0, 'exact', ['F5-F38', 'F5-F39'])
+def presence_all_the_time(V, J):
+    P = V.P; J.one(set(P['presence']) == V.people, 'presence', 'a row for everyone', sorted(set(P['presence']) ^ V.people))
+    for who in sorted(V.people):
+        rows = P['presence'].get(who, []); at = 0
+        for r in rows:
+            a, b = r['f']; J.one(a == at and b > a and r['state'] in PRESENCE and len(r['reason']) >= 8, who, f'unbroken from frame {at}, a known state and a reason', r); at = b
+            for s in P['shots']:
+                x, y = max(a, s['f'][0]), min(b, s['f'][1])
+                if x >= y: continue
+                there = V.state_at(x)['people'][who]['present']; seen = who in [s['focus']] + s['extra']; want = 'absent' if not there else 'on' if seen else 'off-camera'
+                J.one(r['state'] == want, who, f"{want} from frame {x}, in {s['id']}", r['state'], s['id'], [x, y])
+        J.one(at == V.N, who, f'accounted for to frame {V.N}', f'to {at}')
+
+
+@rule('PLN-20', 'the plan keeps the meaning: every event of every sentence is one action, by the same person, to the same target, in a shot that lists it; nothing is told that no event says', 'events', 'events of the reading', 0, 'exact', ['F5-F40', 'F5-F41', 'F5-F42'])
+def meaning(V, J):
+    P = V.P; E = P['reader']['events']; by = {}
+    for a in P['actions']:
+        if a['role'] == 'told': by.setdefault(a['event'], []).append(a)
+    if P['reader']['worker'] == 'offline-rules':          # read the source again: what is expected does not come from the plan
+        try: from . import story
+        except ImportError: import story
+        again = story.ledger(story.OfflineReader().read(P['source'])); J.one(again == E, 'reading', 'the events the source gives when it is read again', f"{len(again)} events when read again, {len(E)} in the plan; first difference: {next((x or y for x, y in zip(again + [None] * len(E), E + [None] * len(again)) if x != y), None)}")
+        E = again
+    for e in E:
+        got = by.pop(e['id'], []); J.one(len(got) == 1, e['id'], f"one action for \"{e['quote']}\" ({e['unit']})", f'{len(got)}')
+        if len(got) != 1: continue
+        a = got[0]; d = [f'{k}: {a[k]!r}, told {e[k]!r}' for k in ('unit', 'actor', 'verb', 'target', 'recipient', 'target_part', 'mutual', 'words') if a[k] != e[k]]
+        if e['own_hand'] == 'free' and a['hand'] and any(p and p[0] == a['hand'][0] for p in V.before[a['id']]['people'][a['actor']]['held_by'].values()): d.append(f"{a['hand']} is the hand being held, the source says the free one")
+        J.one(not d, e['id'], f"what \"{e['quote']}\" says", '; '.join(d))
+        J.one(any(a['id'] in s['actions'] and e['unit'] in s['units'] for s in P['shots']), e['id'], 'a named shot that lists the action and its sentence', 'none')
+    for k, extra in sorted(by.items(), key=str): J.one(False, extra[0]['id'], 'a told action has an event behind it', f'{k!r} is no event of the reading')
+    for a in P['actions']: J.one(a['role'] == 'told' or a['event'] is None, a['id'], 'only told actions claim an event', a['event'])
+    P_ = [by_id for by_id in E]; T = V.T; own = {a['event']: a['id'] for a in P['actions'] if a['role'] == 'told'}
+    for x, y in zip(P_, P_[1:]):
+        if x['id'] in own and y['id'] in own and y['join'] == 'next' and not y['already'] and not x['already']: J.one(T[own[x['id']]]['f'][0] <= T[own[y['id']]]['f'][0], f"{x['id']}|{y['id']}", 'events begin in the order the source tells them', f"{own[y['id']]} starts before {own[x['id']]}")
 
 
 @rule('PLN-07', 'the state of each beat is what the actions before it lead to, and no state contradicts itself', 'states', 'beats', 0, 'exact', ['F5-F13', 'F5-F14'])
@@ -523,20 +572,23 @@ def reactions(V, J):
 
 @rule('PLN-12', 'every contact an action needs is claimed for as long as it lasts, and whoever is off their feet has a named load path to the ground', 'contacts', 'actions, grips', 0, 'exact', ['F5-F23', 'F5-F24'])
 def contacts(V, J):
-    C = V.P['contacts']; key = lambda c: (c['actor'], c['part'], canon(c['target']), c['mode']); have = {}
+    C = V.P['contacts']; key = lambda c: canon([c['a'], c['b'], c['mode']]); have = {}
+    for c in C:
+        f = c['f']; h = f.get('hold') or [0, -1]
+        J.one(set(f) == {'approach', 'acquire', 'hold', 'release'} and 0 <= f['approach'] <= f['acquire'] <= h[0] < h[1] <= f['release'] <= V.N, c['id'], 'approach, acquire, hold and release, in that order, inside the film', f)
     for c in C: have.setdefault(c['action'], set()).add(key(c))
     for i, a in V.known():
-        for w in owed_contacts(a, Sim(V.after[i])): J.one(key(w) in have.get(i, ()), i, f"{w['actor']} {w['part']}: {w['mode']} on {' '.join(w['target'].values())}", 'not claimed', V.shot_at(V.T[i]['f'][0]), V.T[i]['f'])
-    grips = [c for c in C if c['mode'] == 'grip' and 'surface' not in c['target']]
+        for w in owed_contacts(a, Sim(V.after[i])): J.one(key(w) in have.get(i, ()), i, f"{w['a']['part']} of {w['a']['actor']}: {w['mode']} on {' '.join(w['b'].values())}", 'not claimed', V.shot_at(V.T[i]['f'][0]), V.T[i]['f'])
+    grips = [c for c in C if c['mode'] == 'grip']; span = lambda c, a, b: c['f']['acquire'] <= a and c['f']['release'] >= b
     steps = [(0, V.P['opening'])] + [(V.T[i]['effect'], V.after[i]) for i in V.order]
     for (a, st), nxt in zip(steps, steps[1:] + [(V.N, None)]):
         b = nxt[0]
         if b <= a: continue
         for who, p in st['people'].items():
             for h, x in p['hands'].items():
-                if x is not None: J.one(any(c['actor'] == who and c['part'] == h and x in c['target'].values() and c['f'][0] <= a and c['f'][1] >= b for c in grips), f'{who}|{x}', f'the grip of {who} on {x} is claimed on frames {a} to {b}', 'no contact covers it', V.shot_at(a), [a, b])
+                if x is not None: J.one(any(c['a']['actor'] == who and c['a']['part'] == h and x in (c['b'].get('actor'), c['b'].get('object')) and span(c, a, b) for c in grips), f'{who}|{x}', f'the grip of {who} on {x} is claimed on frames {a} to {b}', 'no contact covers it', V.shot_at(a), [a, b])
             if p['balance'] == 'held':
-                by = p['support']; ok = any(c['actor'] == by and c['target'].get('actor') == who and c['load'] and c['load'].get('bears') == who and c['load'].get('through') in V.surfaces and c['f'][0] <= a and c['f'][1] >= b for c in grips)
+                by = p['support']; ok = any(c['a']['actor'] == by and c['b'].get('actor') == who and c['load'] and c['load'].get('bears') == who and c['load'].get('through') in V.surfaces and span(c, a, b) for c in grips)
                 J.one(ok, f'{by}|{who}', f'{by} bears {who} through feet on a surface, frames {a} to {b}', 'no such load is claimed', V.shot_at(a), [a, b])
 
 
@@ -628,7 +680,7 @@ def idle_runs(V):
 
 def check(plan):
     """every rule over the plan. A rule that cannot run is a FAIL of that rule, never a silence"""
-    F = []; V = None; broken = None
+    F = []; V = None; broken = None; art = sha(plan)
     for id, r in RULE.items():
         J = Judge(id, r['reg']['unit']); need = None
         try:
@@ -641,8 +693,14 @@ def check(plan):
                 r['fn'](V, J)
         except Exception as x: J.F.append(rec(id, 'FAIL', 'plan', 'the rule can be judged', f'could not be judged: {type(x).__name__}: {x}')); need = J.n + 1
         if not J.F: J.F.append(rec(id, 'PASS' if J.n else 'NEEDS REVIEW', 'plan', r['reg']['purpose'], f'{J.n} {J.unit} judged' if J.n else f'no {J.unit} to judge'))
-        for f in J.F: f.update(covered=[J.n, need or J.n], unit=J.unit)
+        every = sorted(set(J.units))
+        for f in J.F:
+            f['units'] = every if f['entity'] == 'plan' and f['verdict'] == 'PASS' else [f['entity']]
+            f.update(key=' | '.join((id, f['entity'], str(f['frames'] or 'plan'), art)), unit=J.unit, covered=[J.n, need or J.n],
+                     evidence=dict(kind='measured', artifact='plan', sha256=art, checker='plan/schema.py', checker_version=VERSION, source=(plan.get('source') or {}).get('sha256') if isinstance(plan, dict) else None))
         F += J.F
+    seen = {}
+    for f in F: seen[f['key']] = n = seen.get(f['key'], 0) + 1; f['key'] += f' #{n}' if n > 1 else ''
     return F
 REGISTRY = [r['reg'] for r in RULE.values()]
 

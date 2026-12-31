@@ -771,9 +771,68 @@
   "trade",
   "swap"
  ],
+ "gendered": {
+  "he": [
+   "man",
+   "boy",
+   "brother",
+   "father",
+   "son",
+   "husband",
+   "uncle",
+   "king",
+   "gentleman",
+   "waiter"
+  ],
+  "she": [
+   "woman",
+   "girl",
+   "sister",
+   "mother",
+   "daughter",
+   "wife",
+   "aunt",
+   "queen",
+   "lady",
+   "waitress"
+  ]
+ },
+ "moving_words": [
+  "flying",
+  "whipping",
+  "swirling",
+  "scattering",
+  "fluttering",
+  "spinning",
+  "swinging",
+  "rattling",
+  "flapping",
+  "tumbling",
+  "rolling"
+ ],
+ "unread_links": [
+  "who",
+  "whom",
+  "which",
+  "where",
+  "because",
+  "since",
+  "although",
+  "though",
+  "whether",
+  "if",
+  "unless",
+  "than",
+  "like",
+  "except"
+ ],
  "start_words": [
   "start",
-  "begin"
+  "starts",
+  "started",
+  "begin",
+  "begins",
+  "began"
  ],
  "weak_nouns": [
   "balance",
