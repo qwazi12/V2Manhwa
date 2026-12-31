@@ -21,7 +21,7 @@ ONE JSON FILE next to its pictures:
    "expressions": [name],                         the ones the story needs; each must be an expression asset of the design set
    "hands": [{"id", "side", "face": "palm|back", "pose", "file", "sha256", "size", "sources"/"inferred"+"reason",
               "landmarks": {"wrist", "index1", "little1", "thumb4": [x, y]}}],
-   "approval": {"action", "digest", "design_set", ...signature}}      made by sign(): digest is provenance.digest(sheet), everything but this block
+   "approval": {"action", "artifact", "version", "fingerprint", ...signature}}      made by sign() in the form of studio/signer.py: fingerprint is provenance.digest(sheet), everything but this block
 A DRAFT (no approval, or a fixture) can be built and tested with. It never counts as approved, and nothing made from it can pass readiness.
 An approval counts only when an enrolled owner signed it (studio/signer.py). A typed name approves nothing."""
 import json
@@ -280,7 +280,9 @@ def _expressions(who, S, D):
     return s.close(', '.join(s.need))
 
 
-def approval_facts(S): return dict(action='approve-character-sheet', id=S['id'], version=S['version'], digest=PV.digest(S), design_set=S['design_set']['sha256'], model_sheet=S['model_sheet']['sha256'])
+def approval_facts(S):
+    """what an approval is limited to: this sheet, this version, everything in it (fingerprint) and the two files behind it"""
+    return dict(action='approve-character-sheet', artifact=S['id'], version=S['version'], fingerprint=PV.digest(S), unit='sheet', units=['sheet'], decision='approved', evidence=dict(design_set=S['design_set']['sha256'], model_sheet=S['model_sheet']['sha256']))
 def sign(S, owner, at, event): return dict(S, approval=signed(approval_facts(S), owner, at, event))
 
 
