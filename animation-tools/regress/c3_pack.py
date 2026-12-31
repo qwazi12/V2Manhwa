@@ -6,6 +6,21 @@ R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'character'),st
 from assets import pack as P
 import common as CM, fixture as X, keys, skeleton as SK, sheet as SH
 
+def sign_catalog(c,person):
+    # A fresh synthetic decision gets a fresh event. Identical decisions replay.
+    facts=P.approval_facts(c)
+    event='TEST-catalog-'+P.digest([facts,person.id])
+    return CM.signed(facts,person,'2000-01-01T00:00:00Z',event)
+
+
+def settle_sheet(path,owner):
+    # fixture.settle normally reuses a single event across all variants.
+    X.settle(path)
+    sheet=P.read_json(path)
+    event='TEST-sheet-'+P.digest(SH.approval_facts(sheet))
+    path.write_bytes(P.canon(SH.sign(sheet,owner,'2000-01-01T00:00:00Z',event)))
+
+
 class Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -40,7 +55,7 @@ class Tests(unittest.TestCase):
     @classmethod
     def write_catalog(cls,c,sign=True,person='owner'):
         q=copy.deepcopy(c)
-        if sign:q['approval']=CM.signed(P.approval_facts(q),cls.people[person],'2000-01-01T00:00:00Z','TEST-catalog')
+        if sign:q['approval']=sign_catalog(q,cls.people[person])
         cls.catalog_path.write_bytes(P.canon(q))
     @classmethod
     def derive(cls,trust=None):
@@ -81,15 +96,94 @@ class Tests(unittest.TestCase):
                        lambda s:s.pop('uneven')):
             s=P.read_json(self.sheet_path);mutate(s)
             try:
-                self.sheet_path.write_bytes(P.canon(SH.sign(s,self.people['owner'],'2000-01-01T00:00:00Z','TEST-bad-sheet')))
+                self.sheet_path.write_bytes(P.canon(SH.sign(s,self.people['owner'],'2000-01-01T00:00:00Z','TEST-bad-sheet-'+P.digest(s))))
                 with self.assertRaisesRegex(P.PackError,'not currently approved'):self.derive()
             finally:self.sheet_path.write_bytes(old)
     def test_catalog_signature_bound_to_current_checker_rules(self):
         c=P.read_json(self.catalog_path)
-        facts=P.approval_facts(c);facts.update(adapter='c3-pack-1',sheet_rule_version='sht-1',skeleton_rule_version='skl-1')
+        facts=P.approval_facts(c);facts['checker_version']='c3-pack-3'
         c['approval']=CM.signed(facts,self.people['owner'],'2000-01-01T00:00:00Z','TEST-old-rule-approval')
         self.write_catalog(c,False)
         with self.assertRaisesRegex(P.PackError,'approval stale'):self.derive()
+    def catalog_binding(self,c):
+        return dict(action='approve-actor-asset-catalog',id=c['id'],version=c['version'],actor=c['actor'],
+                    catalog_digest=P.digest({k:v for k,v in c.items() if k!='approval'}),
+                    sheet_sha256=CM.sha_file(self.sheet_path),skeleton_sha256=CM.sha_file(self.skeleton_path),
+                    adapter=P.VERSION,sheet_rule_version=SH.VERSION,skeleton_rule_version=SK.VERSION,
+                    schema_pins=dict(P.PIN))
+
+    def test_current_signer_form_and_manifest_boundary(self):
+        c=P.read_json(self.catalog_path);a=c['approval']
+        self.assertEqual(set(a),set(CM.SG.FORM)|{'sig'})
+        self.assertEqual(a['artifact'],c['id'])
+        self.assertEqual(a['entity'],c['actor'])
+        self.assertEqual(a['fingerprint'],P.digest({k:v for k,v in c.items() if k!='approval'}))
+        self.assertEqual(a['evidence'],P.digest(self.catalog_binding(c)))
+        pack=self.derive()
+        self.assertEqual(pack['schema_adapter'],a['checker_version'])
+        self.assertEqual(pack['status'],'NEEDS REVIEW')
+        self.assertFalse(pack['production_eligible'])
+        self.assertTrue(pack['manifest_binding'].startswith('PENDING'))
+        self.assertNotIn('approval',pack)
+
+    def test_signed_wrong_catalog_scope_and_evidence(self):
+        for key,value in [('entity','another'),('artifact','foreign'),('decision','rejected'),
+                          ('version',True),('units',['body']),('project','foreign-project'),
+                          ('fingerprint','0'*64),('gate','production')]:
+            c=copy.deepcopy(self.catalog);facts=P.approval_facts(c);facts[key]=value
+            c['approval']=CM.signed(facts,self.people['owner'],'2000-01-01T00:00:00Z','TEST-wrong-'+key)
+            self.write_catalog(c,False)
+            with self.subTest(key=key),self.assertRaisesRegex(P.PackError,'approval stale'):self.derive()
+        for key in self.catalog_binding(self.catalog):
+            c=copy.deepcopy(self.catalog);facts=P.approval_facts(c)
+            stale=self.catalog_binding(c);stale[key]='stale'
+            facts['evidence']=P.digest(stale)
+            c['approval']=CM.signed(facts,self.people['owner'],'2000-01-01T00:00:00Z','TEST-evidence-'+key)
+            self.write_catalog(c,False)
+            with self.subTest(evidence=key),self.assertRaisesRegex(P.PackError,'approval stale'):self.derive()
+
+    def test_legacy_catalog_form_with_disposable_signature_rejected(self):
+        c=copy.deepcopy(self.catalog);person=self.people['owner']
+        legacy=self.catalog_binding(c)
+        legacy.update(adapter='c3-pack-3',ns=CM.SG.NS,signer=person.principal,key_id=person.id,
+                      at='2000-01-01T00:00:00Z',event='TEST-legacy-catalog')
+        c['approval']=dict(legacy,sig=person.sign(CM.SG.canon(legacy)))
+        self.write_catalog(c,False)
+        with self.assertRaisesRegex(P.PackError,'unknown fields'):self.derive()
+
+    def test_signed_wrong_sheet_scope_and_legacy_envelope(self):
+        old=self.sheet_path.read_bytes()
+        try:
+            for key,value in [('artifact','other'),('unit','catalog'),('units',['other']),
+                              ('version',True),('evidence',{}),('shot','foreign')]:
+                sheet=copy.deepcopy(self.sheet);facts=SH.approval_facts(sheet);facts[key]=value
+                sheet['approval']=CM.signed(facts,self.people['owner'],'2000-01-01T00:00:00Z','TEST-sheet-wrong-'+key)
+                self.sheet_path.write_bytes(P.canon(sheet))
+                with self.subTest(key=key),self.assertRaisesRegex(P.PackError,'incorrectly scoped'):self.derive()
+        finally:self.sheet_path.write_bytes(old)
+        c=P.read_json(self.catalog_path);a=c['approval'];a['at']=a.pop('time')
+        self.write_catalog(c,False)
+        with self.assertRaisesRegex(P.PackError,'unknown fields'):self.derive()
+
+    def test_reused_event_cannot_authorize_changed_catalog_or_cross_action(self):
+        c=P.read_json(self.catalog_path);original=self.derive()
+        for event in (c['approval']['event'],self.sheet['approval']['event']):
+            revised=copy.deepcopy(c);revised['version']+=1
+            revised['approval']=CM.signed(P.approval_facts(revised),self.people['owner'],'2000-01-01T00:00:00Z',event)
+            self.write_catalog(revised,False)
+            with self.assertRaisesRegex(P.PackError,'replay'):self.derive()
+        self.write_catalog(revised)
+        self.assertEqual(self.derive()['catalog']['version'],revised['version'])
+        self.write_catalog(c,False)
+        self.assertEqual(self.derive(),original)
+
+    def test_foreign_signature_and_unregistered_sigil(self):
+        c=P.read_json(self.catalog_path);other=copy.deepcopy(c);other['id']='other'
+        c['approval']['sig']=sign_catalog(other,self.people['owner'])['sig']
+        self.write_catalog(c,False)
+        with self.assertRaisesRegex(P.PackError,'owner approval invalid'):self.derive()
+        self.fault(lambda q:q.update(sigil='unregistered'),'unknown fields')
+
     def test_c2_sht10_reviews_are_independent_current_and_scoped(self):
         # SHT-10 unmeasurable dimensions follow the exact C2 synthetic fixture:
         # cloth obscures the shin gap; existing picture hash and model parents
@@ -103,7 +197,7 @@ class Tests(unittest.TestCase):
             d['approval']=dict(assets=[dict(asset=q['id'],sha256=q['sha256']) for q in d['assets']],set_sha256=PV.digest(d),by='synthetic test only')
             dp.write_bytes(P.canon(d));m=P.read_json(b/'model.json')
             for q in m['parents']:q['sha256']=next(v['sha256'] for v in d['assets'] if v['id']==q['asset'])
-            (b/'model.json').write_bytes(P.canon(m));X.settle(sp,self.people['owner']);s=P.read_json(sp);SK.save(SK.build(s,CM.sha_file(sp)),kp)
+            (b/'model.json').write_bytes(P.canon(m));settle_sheet(sp,self.people['owner']);s=P.read_json(sp);SK.save(SK.build(s,CM.sha_file(sp)),kp)
             c=copy.deepcopy(self.catalog);c.update(sheet_sha256=CM.sha_file(sp),skeleton_sha256=CM.sha_file(kp))
             # Every component fixture cites the previous front source; refresh
             # provenance explicitly to the changed source record under test.
@@ -114,7 +208,7 @@ class Tests(unittest.TestCase):
                     for v in x.values():refresh(v)
                 elif isinstance(x,list):
                     for v in x:refresh(v)
-            refresh(c);c['approval']=CM.signed(P.approval_facts(c),self.people['owner'],'2000-01-01T00:00:00Z','TEST-measured-catalog');cp.write_bytes(P.canon(c))
+            refresh(c);c['approval']=sign_catalog(c,self.people['owner']);cp.write_bytes(P.canon(c))
             F,state=SH.state(sp,b/'panels',self.trust)
             open_=[f for f in F if f['verdict']=='NEEDS REVIEW']
             self.assertEqual(state,'draft');self.assertEqual({f['rule'] for f in open_},{'SHT-10'})
@@ -133,6 +227,16 @@ class Tests(unittest.TestCase):
             bad=copy.deepcopy(CM.review_facts(open_[0]));bad['rule']='SHT-09'
             rp.write_bytes(P.canon([CM.signed(bad,self.people['reviewer'],'2000-01-01T00:00:00Z','TEST-wrong-rule')]))
             with self.assertRaisesRegex(P.PackError,'only scoped SHT-10'):derive(reviews_path=rp,reviews_sha256=CM.sha_file(rp))
+            # A genuine reviewer signature for another scope is still inapplicable.
+            for key,value in [('version',True),('unit','wrong'),('units',[]),('shot','unrelated'),
+                              ('fingerprint','0'*64),('decision','FAIL')]:
+                bad=CM.review_facts(open_[0]);bad[key]=value
+                changed=CM.signed(bad,self.people['reviewer'],'2000-01-01T00:00:00Z','TEST-size-wrong-'+key)
+                rp.write_bytes(P.canon([changed]+rev[1:]))
+                with self.subTest(key=key),self.assertRaisesRegex(P.PackError,'review is stale'):
+                    derive(reviews_path=rp,reviews_sha256=CM.sha_file(rp))
+            rp.write_bytes(P.canon(rev+[rev[0]]))
+            with self.assertRaisesRegex(P.PackError,'reused'):derive(reviews_path=rp,reviews_sha256=CM.sha_file(rp))
             # Same old valid signature attached to a new exact sheet is stale.
             rp.write_bytes(P.canon(rev));s=P.read_json(sp);s['version']+=1;sp.write_bytes(P.canon(SH.sign(s,self.people['owner'],'2000-01-01T00:00:00Z','TEST-revised-sheet')))
             with self.assertRaisesRegex(P.PackError,'review is stale'):derive(reviews_path=rp,reviews_sha256=ref)
@@ -215,14 +319,14 @@ class Tests(unittest.TestCase):
             srcfile=b/'source-prop.png';cv2.imwrite(str(srcfile),img)
             row=dict(id='lantern-test',role='prop:lantern-test',file=srcfile.name,sha256=CM.sha_file(srcfile),size=[28,24],sources=d['assets'][0]['sources'],attaches=dict(subject=s['character'],joint='Lhand'))
             d['assets'].append(row);d['approval']=dict(assets=[dict(asset=x['id'],sha256=x['sha256']) for x in d['assets']],set_sha256=PV.digest(d),by='synthetic test only')
-            dp.write_bytes(P.canon(d));X.settle(sp,self.people['owner']);s=P.read_json(sp);SK.save(SK.build(s,CM.sha_file(sp)),kp);k=P.read_json(kp)
+            dp.write_bytes(P.canon(d));settle_sheet(sp,self.people['owner']);s=P.read_json(sp);SK.save(SK.build(s,CM.sha_file(sp)),kp);k=P.read_json(kp)
             artfile=b/'prop-layer.png';img[1:6,4:8]=(19,22,34,255);cv2.imwrite(str(artfile),img)
             ref=dict(id='design:'+row['id'],sha256=row['sha256'])
             c=copy.deepcopy(self.catalog);c.update(sheet_sha256=CM.sha_file(sp),skeleton_sha256=CM.sha_file(kp),props=[
                 dict(id='lantern-test',owner=s['character'],side='L',socket='Lwrist',grip_patch='Lpalm',hand_grip_point=k['patches']['Lpalm']['center'],prop_grip_point=[0.0,0.0,0.0],source=ref,
                      art=dict(file=artfile.name,sha256=CM.sha_file(artfile),size=[28,24],sources=[ref],reason='synthetic separate prop layer'))])
             def run(c):
-                c=copy.deepcopy(c);c['approval']=CM.signed(P.approval_facts(c),self.people['owner'],'2000-01-01T00:00:00Z','TEST-prop-catalog');cp.write_bytes(P.canon(c))
+                c=copy.deepcopy(c);c['approval']=sign_catalog(c,self.people['owner']);cp.write_bytes(P.canon(c))
                 return P.derive(b,sp,kp,cp,panels_dir=b/'panels',trust=self.trust)
             self.assertEqual(run(c)['props'][0]['grip_patch'],'Lpalm')
             # Active costume aliases prop artwork: all metadata/source refs valid
@@ -335,10 +439,10 @@ class Tests(unittest.TestCase):
                     s=copy.deepcopy(self.sheet);c=copy.deepcopy(self.catalog)
                     part=s['costume'][0];part.update(side=side,anchor=anchor,joins=['hand'])
                     c['states'][0]['costume'][0].update(part)
-                    sp.write_bytes(P.canon(s));X.settle(sp,self.people['owner'])
+                    sp.write_bytes(P.canon(s));settle_sheet(sp,self.people['owner'])
                     SK.save(SK.build(P.read_json(sp),CM.sha_file(sp)),kp)
                     c.update(sheet_sha256=CM.sha_file(sp),skeleton_sha256=CM.sha_file(kp))
-                    c['approval']=CM.signed(P.approval_facts(c),self.people['owner'],'2000-01-01T00:00:00Z','TEST-sided')
+                    c['approval']=sign_catalog(c,self.people['owner'])
                     cp.write_bytes(P.canon(c))
                     def derive():return P.derive(b,sp,kp,cp,panels_dir=b/'panels',trust=self.trust)
                     if valid:self.assertFalse(derive()['production_eligible'])
