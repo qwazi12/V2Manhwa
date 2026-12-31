@@ -543,6 +543,9 @@ class OfflineReader:
         k = dict(mutual=l in MUTUAL and verb in ('look', 'nod', 'smile', 'hug'), manner=manner, expression=next((x for x in inner.adjs if x in LEX['expressions']), None) if inner else None)
         target = None
         if objs and verb in ('give', 'throw') and len(objs) > 1: k['recipient'] = (self.resolve(objs.pop(0), T, 'object', None, subj)[0] or [None])[0]
+        if len(objs) > 1:          # 'brings him a cup': the first noun is not what is brought, so no action is planned from half of it
+            for o in objs: self.use(o.a, o.b)
+            self.fail(self.quote(v, objs[-1].b, T), 'two objects: which one the action is done to is not read'); return []
         if objs:
             o = objs[0]; ids, k['part'] = self.resolve(o, T, 'object', act, subj); target = ids[0] if ids else None; k['mutual'] = k['mutual'] or o.head == 'each other'
             if target in subj and k['part']:
@@ -550,7 +553,6 @@ class OfflineReader:
             if target in subj and not k['mutual']: target = None
             if verb == 'take' and k['part']: verb = 'grip'          # 'takes her hand'
             if target and self.E.get(target, {}).get('kind') not in ACTIONS[verb]['target']: self.fail(self.quote(v, o.b, T), f"'{T[v].l}' done to a {self.E[target]['kind']} is not in the library"); return []
-            for o in objs[1:]: self.fail(self.quote(o.a, o.b, T), 'a second object: what is done with it is not read'); self.use(o.a, o.b)
         for pp in pps: target = self.place_phrase(T, pp, verb, act, subj, target, k)
         if speech and spoken: self.used |= set(spoken); uses = uses | set(spoken); k['words'] = ' '.join(T[i].w.strip('"\u201c\u201d').strip(' ,') for i in spoken) or None
         return self.make(T, uses, verb, subj, target, **k)

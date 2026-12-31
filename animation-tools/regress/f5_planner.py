@@ -187,6 +187,8 @@ def not_hers(): r = read('A girl holds a cup. The cup falls and hits the floor.'
 attempt('F5-U07', 'what a thing does next is not given to a person', not_hers)
 attempt('F5-U09', "'her' is never a crowd", lambda: (lambda r: (event(r, 'lift')['target'] == 'dancer', event(r, 'lift')['target']))(read('A dancer falls. The crowd gasps. Her partner runs to her and lifts her.')))
 attempt('F5-B03', 'someone with full hands puts something down before being handed a thing', lambda: (lambda F: (not [f for f in F if f[1] == 'FAIL'], show(F)))(fired(plan('A cook lifts a crate in a kitchen. A waiter gives the cook a towel.'))))
+def two_objects(): r = read('A boy sits on a bench. A woman brings him a cup.'); return not any(e['verb'] == 'carry' for e in r['events']) and any('brings him a cup' in x['words'] for x in r['unresolved']), r['unresolved']
+attempt('F5-U10', 'of two objects neither is guessed to be the one acted on', two_objects)
 def unlisted(): r = read('A man holds a zorb in a garden.'); return any('zorb' in x['words'] and x['kind'] == 'ambiguous' for x in r['unresolved']), r['unresolved']
 attempt('F5-U08', 'a noun outside the word list is said to be a guess', unlisted)
 
