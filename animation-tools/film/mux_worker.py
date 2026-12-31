@@ -19,9 +19,10 @@ from motion3_clock import MotionClock
 import request as RQ
 import align as AL
 import bloodshot_layers as BL
+import sound_master as SM
 import wave,io
-FORMAT='final-mux-intent-1'; RULES=VERSION='lossless-mux-plan-1'
-MASTER='MOV_LIBX264RGB_LOSSLESS_PCM16_48K_STEREO'; ROLES={'motion':'motion','shots':'data','render_request':'renderrequest','render_candidate':'bloodshot-render-candidate','rendered':'rendered','sound_plan':'sound-plan','sound_report':'sound-worker-report','mix':'sound-worker-pcm'}
+FORMAT='final-mux-intent-2'; RULES=VERSION='lossless-mux-plan-2'
+MASTER='MOV_LIBX264RGB_LOSSLESS_PCM16_48K_STEREO'; ROLES={'motion':'motion','shots':'shot-plan','render_request':'renderrequest','render_candidate':'bloodshot-render-candidate','rendered':'rendered','sound_plan':'sound-plan','sound_report':'sound-worker-report','sound_master':'sound-master','mix':'sound-worker-pcm'}
 class Refused(ValueError):pass
 
 def need(ok,text):
@@ -32,7 +33,7 @@ def name(m,i):
     a=m.d['artifacts'][i];return dict(id=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
 def read(m,i):return BL.read_file(m,i)
 
-def expected_rows(intent,motion,shots,request,candidate,visual,sound_plan,sound_report,mix_sha):
+def expected_rows(intent,motion,shots,request,candidate,visual,sound_plan,sound_report,sound_master,mix_sha):
     """Pure typed cross-contract rederivation. Does not claim media exists.
     Independently verified bytes and approvals are required at plan_on_record."""
     need(intent.get('format')==FORMAT and intent.get('master')==MASTER,'unsupported mux format/profile');r=intent.get('rate');size=intent.get('size')
@@ -62,7 +63,35 @@ def expected_rows(intent,motion,shots,request,candidate,visual,sound_plan,sound_
     if slots:need(isinstance(source_voice,dict) and source_voice.get('sha256') and source_voice.get('source_audio') and all(x.get('kind')=='narration' for x in slots),'exact original narration source missing or unresolved dialogue')
     else:need(source_voice is None,'unexpected voice source in wordless plan')
     mix=sound_report['stems']['mix'];need(mix['path']=='mix.wav' and mix['sha256']==mix_sha,'approved actual mix differs from sound report')
+    master_binding(intent,sound_plan,sound_report,sound_master,pcm,mix_sha)
     return out,pcm,mix['pcm_sha256']
+
+def master_binding(intent,plan,report,master,N,mix_sha):
+    """The independently approved sound master is not an optional report hint.
+    Its exact role pins, sample clock, PCM identities and source narrator must
+    agree with the ninth-role intent and the previously approved sound report."""
+    need(master.get('format')==SM.FORMAT and master.get('version')==SM.VERSION and master.get('authority')=='EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE','missing/stale sound master schema or authority')
+    refs=intent.get('roles') or {};need(set(refs)==set(ROLES),'nine exact mux roles required (old intent refused)');mr=master.get('roles') or {};need(set(mr)==set(SM.BASE) or set(mr)==set(SM.BASE)|set(SM.NARR),'incomplete or foreign sound master roles')
+    for k,r in [('motion','motion'),('shots','shots'),('sound_plan','sound_plan'),('report','sound_report'),('mix','mix')]:need(mr.get(k)==refs.get(r),'sound master belongs to another '+r)
+    need(master.get('clock')==dict(sample_rate=48000,channels=2,samples_per_channel=N,rates=[24,48,60],seconds_exact=plan['seconds_exact']),'sound master exact sample clock differs')
+    stems=report['stems'];e=master.get('pcm') or {};need(e.get('samples_per_channel')==N and e.get('pcm_sha256')=={k:stems[k]['pcm_sha256'] for k in ('effects','voice','mix')} and stems['mix']['sha256']==mix_sha and mr['mix']['sha256']==mix_sha,'sound master stem/mix PCM differs')
+    need(master.get('source_voice')==report.get('source_voice') and master.get('voice_slots')==report.get('voice_slots'),'sound master original narration or protected slots differ')
+    need(master.get('cue_scope')==[dict(id=c['id'],cause=c['cause'],samples=c['samples'],asset_pcm_sha256=c['asset_pcm_sha256']) for c in report['cues']],'sound master causal cue scope differs')
+    b=master.get('soundtrack') or {};need(master.get('soundtrack_ref')==mr['soundtrack'] and b.get('format')=='soundtrack-1' and b.get('mix')==dict(path='mix.wav',sha256=mix_sha) and b.get('files')==[dict(rate=r,path='mix.wav',sha256=mix_sha) for r in (24,48,60)],'sound master soundtrack descriptor differs')
+    return True
+
+def live_master(m,policy,master_id,report_id):
+    """Recompute live master/PCM and exact independent listening findings.
+    A copied historical machine PASS or arbitrary owner signature is no waiver."""
+    need(RQ.gates_for(policy,'sound-master')[0].get('sound-master')==SM.RULES,'current typed sound master gate missing')
+    need(RQ.gates_for(policy,'sound-worker-report')[0].get('listening')==SM.LISTEN_RULES,'current independent listening gate missing')
+    strip=lambda F:[{k:v for k,v in f.items() if k!='finding'} for f in F]
+    a=SM.master_findings(m,policy,master_id);v=m.verdict(master_id,'sound-master',SM.RULES)
+    need(v is not None and v['verdict']=='PASS' and bool(a) and all(f['verdict']=='PASS' for f in a) and enc(strip(v['evidence']))==enc(strip(a)),'live sound-master approval differs from rederived exact PCM')
+    c=type('Ctx',(),{'m':m,'id':report_id})();F=SM.listening_gate(c);old=m.verdict(report_id,'listening',SM.LISTEN_RULES)
+    need(old is not None and old['verdict']=='NEEDS REVIEW' and [f['verdict'] for f in F]==['PASS','NEEDS REVIEW'] and enc(strip(old['evidence']))==enc(strip(F)),'independent listening evidence missing/stale or fabricated PASS')
+    need(not m.findings(report_id,'listening',rule_version=SM.LISTEN_RULES),'exact independent listening review remains open')
+    return a,F
 
 def safe_path(base,relative):
     need(isinstance(relative,str) and not Path(relative).is_absolute() and '..' not in Path(relative).parts,'unsafe frame path');p=base.resolve()
@@ -73,7 +102,7 @@ def safe_path(base,relative):
 def preflight(m,policy,intent_id,owner=True):
     """No machine result is promoted. Validate exact registered source/parent
     graph and actual PNG/PCM bytes (read only). Missing art/voice stays blocked."""
-    need(m.source_ok(),'source permission missing');a=m.d['artifacts'].get(intent_id) or {};need(a.get('kind')=='final-mux-intent','wrong intent kind');I=json.loads(read(m,intent_id));refs=I.get('roles') or {};need(set(refs)==set(ROLES),'missing/extra mux roles');A=m.d['artifacts'];ids={r:v['id'] for r,v in refs.items()};need(len(set(ids.values()))==len(ids),'role alias');par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par) and all(A[i]['kind']=='code' for i in set(par)-set(ids.values())),'intent lacks exact role inputs or has foreign non-code input')
+    need(m.source_ok(),'source permission missing');a=m.d['artifacts'].get(intent_id) or {};need(a.get('kind')=='final-mux-intent','wrong intent kind');I=json.loads(read(m,intent_id));need(I.get('format')==FORMAT,'old mux intent schema refused');refs=I.get('roles') or {};need(set(refs)==set(ROLES),'missing/extra mux roles');A=m.d['artifacts'];ids={r:v['id'] for r,v in refs.items()};need(len(set(ids.values()))==len(ids),'role alias');par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par) and all(A[i]['kind']=='code' for i in set(par)-set(ids.values())),'intent lacks exact role inputs or has foreign non-code input')
     need(all(all(A[i][k]==p[k] for k in ('sha256','version','fp')) for i,p in par.items()),'stale intent parent snapshot')
     for r,i in ids.items():
         need(A[i]['kind']==ROLES[r] and refs[r]==name(m,i) and all(A[i][k]==par[i][k] for k in ('sha256','version','fp')),'stale/foreign mux role '+r)
@@ -86,7 +115,10 @@ def preflight(m,policy,intent_id,owner=True):
     need(ids['render_candidate'] in m._upstream(ids['rendered']) and ids['render_request'] in m._upstream(ids['render_candidate']),'independent visual direct lineage incomplete')
     need(P['motion']['sha256']==A[ids['motion']]['sha256'] and report['motion_sha256']==A[ids['motion']]['sha256'] and report['input_sha256'].get(ids['sound_plan'])==A[ids['sound_plan']]['sha256'] and report['input_sha256'].get(ids['shots'])==A[ids['shots']]['sha256'],'audio source/motion/shot lineage differs')
     need(ids['motion'] in m._upstream(ids['sound_plan']) and ids['shots'] in m._upstream(ids['sound_plan']) and ids['sound_plan'] in m._upstream(ids['sound_report']) and ids['sound_plan'] in m._upstream(ids['mix']),'sound plan/stem lineage incomplete')
-    rows,N,pcm_sha=expected_rows(I,motion,D['shots'],q,candidate,D['rendered'],P,report,A[ids['mix']]['sha256'])
+    master=D['sound_master'];need({ids[k] for k in ('motion','shots','sound_plan','sound_report','mix')}<=set(m._upstream(ids['sound_master'])),'sound master exact registered ancestry missing')
+    for k,v in master['roles'].items():need(v['id'] in A and v==name(m,v['id']),'stale/foreign sound-master direct role '+k)
+    rows,N,pcm_sha=expected_rows(I,motion,D['shots'],q,candidate,D['rendered'],P,report,master,A[ids['mix']]['sha256'])
+    live_master(m,policy,ids['sound_master'],ids['sound_report'])
     base=Path(m.file(ids['render_candidate'])).resolve().parent;visbase=Path(m.file(ids['rendered'])).resolve().parent; W,H=I['size'];r=str(I['rate'][0]);need({p.name for p in (base/r).iterdir()}=={f'f{x["n"]}.png' for x in rows},'extra/missing source frame files')
     for row in rows:
         p=safe_path(base,row['candidate_path']);v=safe_path(visbase,row['reviewed_image_path']);b=steady(p);need(sha(b)==row['image_sha256'] and sha(steady(v))==row['image_sha256'],'source frame bytes changed');im=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED);need(im is not None and im.dtype==np.uint8 and im.shape==(H,W,3) and sha(im.tobytes())==row['decoded_bgr_sha256'],'source decoded frame changed')
@@ -97,7 +129,7 @@ def preflight(m,policy,intent_id,owner=True):
 
 def command(I,frames_dir,mix_path,out,exe,exe_sha):
     """Generate exact command; do not run it. Caller pins installed executable."""
-    need(I.get('master')==MASTER,'wrong master profile');r=I['rate'][0];need(r in (24,48,60),'wrong rate');p=Path(out).absolute();need(p.suffix.lower()=='.mov' and not p.exists(),'fresh MOV path required');e=Path(exe).resolve();need(e.is_file() and os.access(e,os.X_OK) and sha(steady(e))==exe_sha,'unverified FFmpeg executable')
+    need(I.get('format')==FORMAT and set(I.get('roles',{}))==set(ROLES) and I.get('master')==MASTER,'wrong/old master intent or missing ninth role');r=I['rate'][0];need(r in (24,48,60),'wrong rate');p=Path(out).absolute();need(p.suffix.lower()=='.mov' and not p.exists(),'fresh MOV path required');e=Path(exe).resolve();need(e.is_file() and os.access(e,os.X_OK) and sha(steady(e))==exe_sha,'unverified FFmpeg executable')
     return [str(e),'-nostdin','-v','error','-n','-framerate',str(r),'-start_number','0','-i',str(Path(frames_dir)/'f%d.png'),'-i',str(mix_path),'-map','0:v:0','-map','1:a:0','-map_metadata','-1','-map_chapters','-1','-c:v','libx264rgb','-crf','0','-preset','medium','-pix_fmt','rgb24','-fps_mode','passthrough','-video_track_timescale','24000','-c:a','pcm_s16le','-f','mov',str(p)]
 
 def plan_on_record(m,policy,intent_id,out,exe,exe_sha):
@@ -157,7 +189,7 @@ def _verify_child(m,intent_id,staged,pins,timeout,env,private):
         except ProcessLookupError:pass
         p.communicate();raise Refused('independent final decoder exceeded timeout')
     need(p.returncode==0,'independent decoder process failed: '+err.decode(errors='replace')[-500:])
-    d=json.loads(out);need(d.get('format')=='lossless-mux-decode-handoff-1','wrong independent decoder receipt');return d['findings']
+    d=json.loads(out);need(d.get('format')=='lossless-mux-decode-handoff-2','wrong independent decoder receipt');return d['findings']
 
 def _actual_ok(F):
     # FIN-01/05 are honest REVIEW for not-yet-registered output and full human
@@ -197,37 +229,41 @@ def execute(m,policy,intent_id,out,exe,exe_sha,probe,probe_sha,*,production_enab
             # No arbitrary process arguments, no shell, no provider credentials.
             env={k:os.environ[k] for k in ('HOME','TMPDIR','LANG','LC_ALL','LC_CTYPE') if k in os.environ};env['PATH']=os.pathsep.join(dict.fromkeys([str(Path(pins[k]['path']).parent) for k in ('ffmpeg','ffprobe')]+['/usr/bin','/bin']))
             left=timeout-(time.monotonic()-start);need(left>0,'master mux elapsed budget exhausted before encode');p=subprocess.run(argv,cwd=private,env=env,capture_output=True,timeout=left)
-            if p.returncode:raise MuxFailed(dict(format='lossless-mux-failure-1',phase=phase,status='FAIL_NO_OUTPUT_PUBLISHED',reason=f'FFmpeg exited {p.returncode}',exit=p.returncode,stderr_sha256=sha(p.stderr),stdout_sha256=sha(p.stdout),inputs=pin,tools=pins))
+            if p.returncode:raise MuxFailed(dict(format='lossless-mux-failure-2',phase=phase,status='FAIL_NO_OUTPUT_PUBLISHED',reason=f'FFmpeg exited {p.returncode}',exit=p.returncode,stderr_sha256=sha(p.stderr),stdout_sha256=sha(p.stdout),inputs=pin,tools=pins))
             before=_file_identity(movie);phase='decode';m2=recheck();F=_verify_child(m2,intent_id,movie,pins,timeout-(time.monotonic()-start),env,private);_actual_ok(F);need(_file_identity(movie)==before,'master changed during independent decode')
             phase='publish';need(time.monotonic()-start<=timeout,'master mux exceeded elapsed budget');m3=recheck()
             # Final source authority checked under the manifest lock; owner
             # revocation/new signed review cannot race this local publication.
             with m3._lock():
                 m3._load();I3,R3,D3=preflight(m3,policy,intent_id,owner=True);need(enc(I3)==enc(I) and enc(R3)==enc(rows) and enc(D3)==enc(D),'approval or source changed before publish');need(_pins(exe,exe_sha,probe,probe_sha)==pins and _file_identity(movie)==before,'tool/output changed before publish');need(not out.exists() and not out.is_symlink(),'destination appeared during mux');_publish(movie,out);published=True
-            return dict(format='lossless-mux-execution-1',authority='LOCAL_CANDIDATE_NOT_RELEASE_OR_PLAYBACK_APPROVAL',status='NEEDS REVIEW',inputs=pin,tools=pins,command=argv,output=dict(path=str(out),**before),decode_findings=F,registration=dict(required_parents=[D['intent']['id']]+[v['id'] for v in D['parents'].values()],gate='final-decoded-1',playback='independent exact full movie review still owed'))
+            return dict(format='lossless-mux-execution-2',authority='LOCAL_CANDIDATE_NOT_RELEASE_OR_PLAYBACK_APPROVAL',status='NEEDS REVIEW',inputs=pin,tools=pins,command=argv,output=dict(path=str(out),**before),decode_findings=F,registration=dict(required_parents=[D['intent']['id']]+[v['id'] for v in D['parents'].values()],gate='final-decoded-1',playback='independent exact full movie review still owed'))
     except MuxFailed:raise
-    except Exception as e:raise MuxFailed(dict(format='lossless-mux-failure-1',phase=phase,status='FAIL_LOCAL_OUTPUT_MAY_EXIST_NOT_REGISTERED' if published else 'FAIL_NO_OUTPUT_PUBLISHED',reason=str(e)[:500],inputs=pin,tools=pins)) from e
+    except Exception as e:raise MuxFailed(dict(format='lossless-mux-failure-2',phase=phase,status='FAIL_LOCAL_OUTPUT_MAY_EXIST_NOT_REGISTERED' if published else 'FAIL_NO_OUTPUT_PUBLISHED',reason=str(e)[:500],inputs=pin,tools=pins)) from e
 
 def intent_from_snapshot(snapshot,ids,rate):
     """Ordinary runner metadata stage. The intent gains no authority from this
     generator: gate() independently reads actual current parents and approval."""
-    need(type(rate) is int and rate in (24,48,60) and set(ids)==set(ROLES) and len(set(ids.values()))==len(ROLES),'exact eight unique role ids and play rate required')
+    need(type(rate) is int and rate in (24,48,60) and set(ids)==set(ROLES) and len(set(ids.values()))==len(ROLES),'exact nine unique role ids and play rate required')
     refs={}
     for role,i in ids.items():
         a=snapshot.get(i) or {};need(a.get('kind')==ROLES[role],'wrong snapshot role '+role);p=Path(a['path']);need(p.is_file() and not p.is_symlink(),'missing local role '+role);need(sha(steady(p))==a['sha256'],'changed role '+role);refs[role]=dict(id=i,version=a['version'],fingerprint=a['fingerprint'],sha256=a['sha256'])
     need(all(snapshot[i]['kind']=='code' for i in set(snapshot)-set(ids.values())),'unexpected non-code input')
-    q=json.loads(steady(Path(snapshot[ids['render_request']]['path'])));need(q.get('format')=='render-1' and str(rate) in q['rates'],'requested rate not in render request')
-    return dict(format=FORMAT,master=MASTER,rate=[rate,1],size=q['size'],roles=refs)
+    docs={k:json.loads(steady(Path(snapshot[i]['path']))) for k,i in ids.items() if k!='mix'};q=docs['render_request'];need(q.get('format')=='render-1' and str(rate) in q['rates'],'requested rate not in render request')
+    I=dict(format=FORMAT,master=MASTER,rate=[rate,1],size=q['size'],roles=refs)
+    # Source metadata check before any intent exists. Actual approved source
+    # pixels/PCM/independent listening are still separately checked by gate().
+    expected_rows(I,docs['motion'],docs['shots'],q,docs['render_candidate'],docs['rendered'],docs['sound_plan'],docs['sound_report'],docs['sound_master'],refs['mix']['sha256'])
+    return I
 
-REGISTRY=[dict(id='MUX-P01',family='master-mux',purpose='exact approved source/visual/PCM and master clock before any mux',applies_to=['studio'],inputs=['final-mux-intent-1','render-1','rendered-2','sound-worker-report-1','sound-plan-2'],unit='master intent',tolerance='exact source hashes, frame clock and PCM samples',tolerance_source='internal lossless master contract',department='finishing',severity='blocking',checker='film/mux_worker.py',controls=['mux_worker:test_controls','mux_worker:test_metadata_intent'],faults=['mux_worker:test_faults','mux_worker:test_no_source_approval'])]
+REGISTRY=[dict(id='MUX-P01',family='master-mux',purpose='exact approved source/visual/PCM and master clock before any mux',applies_to=['studio'],inputs=['final-mux-intent-2','sound-master-1','render-1','rendered-2','sound-worker-report-1','sound-plan-2'],unit='master intent',tolerance='exact source hashes, frame clock and PCM samples',tolerance_source='internal lossless master contract',department='finishing',severity='blocking',checker='film/mux_worker.py',controls=['mux_worker:test_controls','mux_worker:test_metadata_intent','mux_worker:test_live_listening_no_waiver'],faults=['mux_worker:test_faults','mux_worker:test_sound_master_faults','mux_worker:test_no_source_approval'])]
 
 if __name__=='__main__':
     try:
         args=sys.argv[1:]
         if len(args)==7 and args[0]=='verify-existing':
             import policy as PL
-            current=Manifest(Path(args[1]),trust=Path(args[2]));I,rows,D=preflight(current,PL.POLICY,args[3],owner=True);exe=shutil.which('ffmpeg');probe=shutil.which('ffprobe');need(exe and probe,'actual decoder tools unavailable');_pins(exe,args[5],probe,args[6]);F=_verify_actual(current,I,D,Path(args[4]));_pins(exe,args[5],probe,args[6]);print(enc(dict(format='lossless-mux-decode-handoff-1',findings=F)).decode());sys.exit(0)
-        need(len(args)==12 and args[0]=='intent','python film/mux_worker.py intent INPUTS.json OUTPUT.json RATE role=id (eight roles)');snapshot=json.loads(Path(args[1]).read_text());out=Path(args[2]);need(not out.exists(),'intent output already exists');ids={}
+            current=Manifest(Path(args[1]),trust=Path(args[2]));I,rows,D=preflight(current,PL.POLICY,args[3],owner=True);exe=shutil.which('ffmpeg');probe=shutil.which('ffprobe');need(exe and probe,'actual decoder tools unavailable');_pins(exe,args[5],probe,args[6]);F=_verify_actual(current,I,D,Path(args[4]));_pins(exe,args[5],probe,args[6]);print(enc(dict(format='lossless-mux-decode-handoff-2',findings=F)).decode());sys.exit(0)
+        need(len(args)==13 and args[0]=='intent','python film/mux_worker.py intent INPUTS.json OUTPUT.json RATE role=id (nine roles)');snapshot=json.loads(Path(args[1]).read_text());out=Path(args[2]);need(not out.exists(),'intent output already exists');ids={}
         for x in args[4:]:
             k,sep,v=x.partition('=');need(sep and k not in ids and v,'invalid or repeated role');ids[k]=v
         out.write_bytes(enc(intent_from_snapshot(snapshot,ids,int(args[3]))));print('metadata-only mux intent written; no media or approval')
