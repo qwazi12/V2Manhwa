@@ -15,7 +15,7 @@ import coverage, planfile, timeline, world_actors, camera_gate
 from series import intake, shotseed
 
 A = 'Two young cultivators cross a stone bridge at dusk. A sudden gust sends leaves flying and their robes whipping in the wind. One slips on a wet stone. His companion notices, stops running and plants his feet. The companion lunges forward, catches his wrist and braces himself. The falling cultivator grabs back with his free hand as the two absorb the force. He pulls his friend back onto the bridge. They regain their balance and exchange a relieved look as the wind settles.'
-B = 'In a crowded workshop at noon, an old clockmaker polishes a brass clock. Her apprentice carries a heavy crate through the door, and a customer waits by the window. The apprentice stumbles and drops the crate. The clockmaker puts down the clock and turns. The customer flinches. The clockmaker walks to the apprentice and lifts the crate. "Slow down," she says. The apprentice nods and smiles.'
+B = 'In a crowded workshop at noon, an old clockmaker polishes a brass clock. Her apprentice carries a heavy crate through the door, and a customer waits by the window. The apprentice stumbles and drops the crate. The clockmaker puts down the clock and turns. The customer flinches. The clockmaker walks to the apprentice and lifts the crate. "Slow down," the clockmaker tells the apprentice. The apprentice nods and smiles.'
 T = Path(tempfile.mkdtemp(prefix='f5-')); LINES = []; SEEN = set()
 def report(id, name, ok, detail=''):
     LINES.append(bool(ok)); SEEN.add(id); print(f"{'ok  ' if ok else 'FAIL'} {id:8}{name}  |  {str(detail)[:260]}", flush=True)
@@ -193,8 +193,34 @@ def unlisted(): r = read('A man holds a zorb in a garden.'); return any('zorb' i
 attempt('F5-U08', 'a noun outside the word list is said to be a guess', unlisted)
 
 
+# every word has a place: faults planted in a finished plan, then in the source
+GIVE = plan('An old man and a girl stand in a garden. The man slowly hands the girl his umbrella. The girl smiles.')
+control('F5-W01', 'a gift, its receiver, its owner and its manner are all held', GIVE, None, 3)
+def row(P, word, how=None): return next(r for r in P['reader']['account'] if next(u for u in P['source']['units'] if u['id'] == r['unit'])['text'][slice(*r['span'])] == word and how in (None, r['how']))
+fault('F5-F43', 'a word dropped from the account', 'PLN-21', GIVE, lambda P: rm(P['reader']['account'], row(P, 'umbrella')))
+fault('F5-F44', 'a possessor passed off as a plain word', 'PLN-21', GIVE, lambda P: row(P, 'his').update(how='plain'))
+def no_receiver(P): told(P, 'give').update(recipient=None); next(e for e in P['reader']['events'] if e['verb'] == 'give').update(recipient=None)
+fault('F5-F45', 'a dropped recipient', 'PLN-21', GIVE, no_receiver)
+fault('F5-F46', 'a dropped possessor', 'PLN-21', GIVE, lambda P: next(c for c in P['reader']['cast'] if c['id'] == 'umbrella').update(owner=[]))
+def no_manner(P): told(P, 'give').update(manner=[]); next(e for e in P['reader']['events'] if e['verb'] == 'give').update(manner=[])
+fault('F5-F47', 'a dropped adverb', 'PLN-21', GIVE, no_manner)
+SAYS = plan('A boy sits on a bench. The boy says, "Hello."')
+def hush(P): P['unresolved'] = [x for x in P['unresolved'] if 'spoken to' not in x['why']]
+fault('F5-F48', 'a line said to nobody, and nobody told', 'PLN-21', SAYS, hush)
+def holds(id, name, text, verb, **want): attempt(id, name, lambda: (lambda e: (all(e[k] == v or isinstance(e[k], list) and v in e[k] for k, v in want.items()), {k: e[k] for k in want}))(event(read(text), verb)))
+def left(id, name, text, words): attempt(id, name, lambda: (lambda U: (any(words in x['words'] for x in U if x['kind'] == 'unread'), [x['words'] for x in U]))(read(text)['unresolved']))
+holds('F5-W02', 'two objects, both pronoun led: who receives and what', 'An old man and a girl stand in a garden. The man sees her sleeve and hands her his umbrella.', 'give', target='umbrella', recipient='girl')
+holds('F5-W03', 'an adverb is kept in its own word', 'A boy quietly opens a door.', 'open', manner='quietly')
+left('F5-W04', 'an adverb the reading has no place for', 'A boy still opens a door.', 'still')
+left('F5-W05', 'a gift with no receiver', 'A boy gives a cup.', 'gives a cup')
+left('F5-W06', 'a possessor by name', "A boy opens the king's door.", "king's")
+left('F5-W07', 'a preposition with no place', 'A boy opens a door despite a guard.', 'despite')
+left('F5-W08', 'an expression whose small word changes the verb', 'A boy turns off a lamp.', 'turns off a lamp')
+left('F5-W09', 'a word with letters outside English', 'A boy opens a door na\u00efvely.', 'na\u00efvely')
+
+
 # ------------------------------------------------------------------ the language-model seat: fixtures written by hand, no model behind them
-SA = story.text_source(A); REPLY = {k: v for k, v in read(A).items() if k in ('entities', 'events', 'facts', 'noted', 'unresolved')}; KEPT = []
+SA = story.text_source(A); REPLY = {k: v for k, v in read(A).items() if k in story.SECTIONS}; KEPT = []
 def stored(change=lambda r: None): r = copy.deepcopy(REPLY); change(r); return story.envelope(SA, 'fixture-worker', r, 'fixture')
 def refused(env, source=SA):
     try: story.ReplayReader(env).read(source)
@@ -267,6 +293,6 @@ command('F5-R03', 'command line: too short exits 1 and leaves no plan', A, '3', 
 
 def registry():
     keys = set('id family purpose applies_to inputs unit tolerance tolerance_source department severity controls faults'.split()); gone = [(r['id'], c) for r in X.REGISTRY for c in r['controls'] + r['faults'] if c not in SEEN]
-    return len(X.REGISTRY) == 20 and all(keys <= set(r) and r['faults'] for r in X.REGISTRY) and not gone, gone or f'{len(X.REGISTRY)} rules, every control and fault they name was run here'
+    return len(X.REGISTRY) == 21 and all(keys <= set(r) and r['faults'] for r in X.REGISTRY) and not gone, gone or f'{len(X.REGISTRY)} rules, every control and fault they name was run here'
 attempt('F5-G01', 'the registry names only tests that exist', registry)
 print(f"\n{sum(LINES)} of {len(LINES)} ok"); sys.exit(0 if all(LINES) else 1)

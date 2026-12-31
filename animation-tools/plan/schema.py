@@ -22,7 +22,7 @@ import copy, hashlib, json, math, re, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FORMAT = 'plan-2'; RULES = VERSION = 'pln-1'; FPS = 24
+FORMAT = 'plan-2'; RULES = VERSION = 'pln-2'; FPS = 24
 LIB = json.loads((HERE / 'actions.json').read_text(encoding='utf-8'))
 LEX = json.loads((HERE / 'lexicon.json').read_text(encoding='utf-8'))
 CAM = json.loads((HERE / 'camera.json').read_text(encoding='utf-8'))
@@ -32,6 +32,8 @@ REACTION = round(LIMIT['reaction_s'] * FPS); ANSWER = round(LIMIT['answer_s'] * 
 SIZES = CAM['size_order']; ANGLES = tuple(CAM['angles'])
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 RELATIONS = ('after', 'once', 'during', 'with', 'before', 'answers')
+PLAIN = ('a', 'an', 'the', 'and', 'but', 'then')          # the only words of a source that may be left without a place in the reading: they carry no event, person, number, time or place
+HOW = set('plain unresolved fact named trait owner count verb join manner actor target recipient back_onto affects target_part own_hand expression words record'.split())
 WHY_UNREAD = ('unread', 'ambiguous', 'unknown')
 PRESENCE = ('present', 'absent')          # existence only; what is seen is worked out from the camera, later
 ROLES = ('told', 'connecting', 'consequence', 'reaction', 'closing')
@@ -523,6 +525,44 @@ def meaning(V, J):
     P_ = [by_id for by_id in E]; T = V.T; own = {a['event']: a['id'] for a in P['actions'] if a['role'] == 'told'}
     for x, y in zip(P_, P_[1:]):
         if x['id'] in own and y['id'] in own and y['join'] == 'next' and not y['already'] and not x['already']: J.one(T[own[x['id']]]['f'][0] <= T[own[y['id']]]['f'][0], f"{x['id']}|{y['id']}", 'events begin in the order the source tells them', f"{own[y['id']]} starts before {own[x['id']]}")
+
+
+def _entry(r, word, E, C, facts, unread):
+    """does the field that a row of the account names really hold the word -> what is wrong, or None"""
+    how = r['how']; e = E.get(r['event']); c = C.get(r['entity']); words = re.findall(r"[\w']+", word.lower().replace('\u2019', "'"))
+    if how == 'plain': return None if word.lower() in PLAIN else f'"{word}" is not one of the words that may be passed over: {", ".join(PLAIN)}'
+    if how == 'unresolved': return None if any(word.lower() in x.lower() for x in unread) else 'no unresolved item has this word'
+    if how == 'fact': return None if any(f['what'] == r['of'] and f['value'] == r['entity'] for f in facts) else f"no fact {r['of']}: {r['entity']}"
+    if how in ('named', 'trait', 'owner', 'count'):
+        if c is None: return f"no person, thing or place {r['entity']!r}"
+        if how == 'trait': return None if any(word.lower() in t.lower().split() for t in c['traits']) else f"{c['id']} is not described as {word}"
+        if how == 'owner': return None if r['of'] in C and c['id'] in C[r['of']]['owner'] else f"{r['of']} does not belong to {c['id']}"
+        return None
+    if e is None: return f"no event {r['event']!r}"
+    if how == 'verb': return None
+    if how == 'join': return None if e['join'] in ('during', 'with', 'next') else 'no relation'
+    v = e.get(how)
+    if how == 'manner': return None if any(set(words) & set(m.split()) or r['entity'] and m.split()[-1] == r['entity'] for m in v) else f"the manner of {e['id']} has no \"{word}\""
+    if v in (None, [], False): return f"{e['id']} has no {how}"
+    if how in ('actor', 'target', 'recipient', 'back_onto', 'affects'): return None if r['entity'] and (v == r['entity'] or isinstance(v, list) and r['entity'] in v) else f"the {how} of {e['id']} is {v}, not {r['entity']}"
+    return None if how != 'words' or re.sub(r'\W+', ' ', word).strip().lower() in re.sub(r'\W+', ' ', v).strip().lower() else f"{e['id']} says other words"
+
+
+@rule('PLN-21', 'every word of the source is held by a field of an event, person, thing, place or fact, is one of the few plain words, or is listed as unresolved; and an action that needs a second party has one, or says that it is missing', 'words', 'source words', 0, 'exact', ['F5-F43', 'F5-F44', 'F5-F45', 'F5-F46', 'F5-F47', 'F5-F48'])
+def every_word(V, J):
+    P = V.P; R = P['reader']; out = {x['unit'] for x in P['excluded']}; E = {e['id']: e for e in R['events']}; C = {c['id']: c for c in R['cast']}; un = {}; rows = {}
+    for x in P['unresolved']: un.setdefault(x['unit'], []).append(x['words'])
+    for r in R['account']: rows.setdefault(r['unit'], []).append(r)
+    for u, U in V.units.items():
+        if u in out: continue
+        for r in rows.get(u, []):
+            a, b = r['span']; word = U['text'][a:b]
+            if r['how'] == 'record': bad = None if U['kind'] != 'sentence' and not any(f['text_at'] <= a < f['text_at'] + len(f['text']) for f in U.get('figures', ())) else 'only the fields of a panel record are held as the record'
+            else: bad = _entry(r, word, E, C, P['world']['facts'], un.get(u, [])) if r['how'] in HOW else f"unknown kind {r['how']!r}"
+            J.one(bad is None, u, f'"{word}" is held where the account says', bad)
+        for m in re.finditer(r'\w+', U['text']): J.one(any(r['span'][0] <= m.start() and m.end() <= r['span'][1] for r in rows.get(u, [])), u, 'every word has a place in the reading or is said to be unread', f'"{m[0]}" at {m.start()} is in neither')
+    for e in E.values():
+        if e['verb'] in LEX['second_party'] and not e['recipient'] and not (e['verb'] in ('speak', 'shout') and e['target']): J.one(any(LEX['second_party'][e['verb']] == x['why'] for x in P['unresolved'] if x['unit'] == e['unit']), e['id'], f"{e['verb']}: to whom, or a line that says it is missing", 'neither')
 
 
 @rule('PLN-07', 'the state of each beat is what the actions before it lead to, and no state contradicts itself', 'states', 'beats', 0, 'exact', ['F5-F13', 'F5-F14'])
