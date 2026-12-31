@@ -101,7 +101,7 @@ def actors(c):
             n=clock.samples_n
             for e in sorted(source_people|source_props|set(P['world_object_ids'])):
                 F.append(record(c,'WREC-ACT','PASS',e,'independent story/stage roster and complete native state track bound',[[0,n]]))
-            F.append(record(c,'WREC-ACTV','NEEDS REVIEW',c.id,'declared actor intent, physical behavior and off-camera continuity are not independent visual evidence',[[0,n]],kind='declared'))
+            F.append(record(c,'WREC-ACTV','NEEDS REVIEW',c.id,'current bound actor state and geometry require independent story/performance review; approving this stage does not approve finished image pixels',[[0,n]],kind='proxy'))
         need(snapshot(c)[1]==S,'world inputs changed while actor gate ran')
         return F
     except (Refused,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,OSError) as x:
@@ -119,12 +119,12 @@ def air(c):
         E=rows(sp,'entities');R=rows(ro,'entities');need(set(E)==set(R),'air spec omits or adds entities relative to independent roster')
         for i,r in R.items():
             need(r.get('kind')==E[i].get('kind') and r.get('mode')==E[i].get('mode') and r.get('anchor')==E[i].get('anchor'),'air entity identity/anchor differs '+i)
-            need(isinstance(r.get('source'),str) and any(x.isalnum() for x in r['source']),'air roster source missing '+i)
+            AIR.text(r.get('source'),'air roster source '+i)
         clock=MotionClock(M['hz'],M['samples_n']);exact_scope(a,clock)
         F=lines(c,AIR.check(M,sp,read(c.file)),clock)
         if not any(f['verdict']=='FAIL' for f in F) and {f['entity'] for f in F if f['rule']=='AIR3-03' and f['verdict']=='PASS'}==set(R) and bool(R):
             for e in sorted(R):F.append(record(c,'WREC-AIR','PASS',e,'independent roster and native sampled material model bound',[[0,clock.samples_n]]))
-            F.append(record(c,'WREC-AIRV','NEEDS REVIEW',c.id,'numerical air model and authored material parameters do not prove visible hair/cloth/particle motion or material accuracy',[[0,clock.samples_n]],kind='declared'))
+            F.append(record(c,'WREC-AIRV','NEEDS REVIEW',c.id,'current bound physical model and authored material assumptions require independent stage review; visible hair/cloth/particle pixels are judged downstream',[[0,clock.samples_n]],kind='proxy'))
         if not R:F.append(record(c,'WREC-AIR','NEEDS REVIEW',c.id,'empty independent effect roster needs explicit scope evidence; no air coverage asserted',[c.id],kind='declared',unit='item'))
         need(snapshot(c)[1]==S,'world inputs changed while air gate ran')
         return F
@@ -139,9 +139,9 @@ def _r(i,p,applies,control,fault,source):
                 department='world',severity='blocking',controls=[control],faults=[fault],checker='world/state_gate.py')
 REGISTRY=[
     _r('WREC-ACT','bind the independent cast, props, world objects and native cuts to state tracks',['studio'],'f6_world_on_record:test_actor_control','f6_world_on_record:test_other_cast','manifest, story and metric stage'),
-    _r('WREC-ACTV','withhold actor intent and appearance until independently visually inspected',['character','narrative-state'],'f6_world_on_record:test_actor_control','f6_world_on_record:test_stale_actor_track','declared review; no visual evidence'),
+    _r('WREC-ACTV','withhold actor intent and appearance until independently visually inspected',['character','narrative-state'],'f6_world_on_record:test_actor_control','f6_world_on_record:test_stale_actor_track','scoped stage review; not final pixels'),
     _r('WREC-AIR','bind all secondary effects to independent world roster and sampled motion',['studio'],'f6_world_on_record:test_air_control','f6_world_on_record:test_air_missing_from_spec','manifest, roster and metric stage'),
-    _r('WREC-AIRV','withhold visual and material proof of secondary motion',['wind','particles','costume','material'],'f6_world_on_record:test_air_control','f6_world_on_record:test_air_forged_track','declared review; no visual evidence'),
+    _r('WREC-AIRV','withhold visual and material proof of secondary motion',['wind','particles','costume','material'],'f6_world_on_record:test_air_control','f6_world_on_record:test_air_forged_track','scoped stage review; not final pixels'),
     _r('ACT-00','every existing actor and world object has a current native track',['character','prop'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_world_on_record:test_stale_actor_track','exact native kernel'),
     _r('ACT-02','conscious background characters are not frozen without observed stillness/breathing proxies',['character','physical-state'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_background_missing_state_and_frozen','world/actor_state.py measured proxy'),
     _r('ACT-03','affected actors show a registered event response',['reaction'],'f6_actor_state:test_event_response_and_omission','f6_actor_state:test_event_claim_without_motion','world/actor_state.py native response proxy'),
