@@ -31,7 +31,7 @@ class Tests(unittest.TestCase):
         env=[self.q,self.f.sign('provider-budget',self.b,'owner'),self.f.sign('provider-preflight',self.pre,'reviewer'),self.f.sign('provider-readiness',self.ready,'reviewer'),l];keys=('request','budget','preflight','readiness','ledger');raw={k:G.canon(v) for k,v in zip(keys,env)};return dict(raw,pins={k:G.sha(v) for k,v in raw.items()})
     def authorization(self,g,jobs=('job-a',)):
         q=self.q;reservation=dict(attempt_id=q['attempt_id'],ordinal=q['ordinal'],reserved_micro=q['quote_micro'],quota_units=q['quota_units'],credit_units=q['credit_units'],deadline_ns=self.now+q['timeout_ms']*10**6)
-        a=dict(format=S.AUTH,project='test-project',job_set={'id':'jobs'},jobs=list(jobs),closure_sha256='a'*64,adapter='fixture-no-transport',scope_sha256=G.digest(q['scope']),provider_request_sha256=g['pins']['request'],reservation=reservation,may_launch=False,provider_invoked=False)
+        a=dict(format=S.AUTH,issued_ns=self.now,project='test-project',job_set={'id':'jobs'},jobs=list(jobs),closure_sha256='a'*64,adapter='fixture-no-transport',scope_sha256=G.digest(q['scope']),provider_request_sha256=g['pins']['request'],reservation=reservation,may_launch=False,provider_invoked=False)
         return dict(a,authorization_sha256=S.sha(a))
     def reserve(self,head=None,g=None,a=None,jobs=('job-a',)):
         head=head or self.head;g=g or self.guard(head);a=a or self.authorization(g,jobs)
@@ -41,6 +41,20 @@ class Tests(unittest.TestCase):
         state=S.Store(self.m,'fixture',clock=lambda:self.now).snapshot(self.head);self.assertEqual(len(state['attempts']),1);self.assertEqual(next(iter(state['ledgers'].values()))['rows'][0]['status'],'reserved')
         with self.assertRaisesRegex(ValueError,'head'):self.reserve(old,g,a)
         with self.assertRaises(ValueError):self.store.initialize()
+    def test_issued_time_delay_preserves_shorter_deadline(self):
+        g=self.guard();a=self.authorization(g);deadline=a['reservation']['deadline_ns'];self.now+=250_000_000
+        self.head=self.reserve(g=g,a=a);row=next(iter(self.store.snapshot(self.head)['ledgers'].values()))['rows'][0]
+        self.assertEqual(row['started_ns'],self.now);self.assertEqual(row['deadline_ns'],deadline)
+        self.assertLess(row['deadline_ns'],self.now+self.q['timeout_ms']*10**6)
+    def test_expired_future_and_tampered_issue_time(self):
+        g=self.guard();a=self.authorization(g);old=self.now;self.now+=2*10**9
+        with self.assertRaisesRegex(ValueError,'expired or issued in future'):self.reserve(g=g,a=a)
+        self.now=old-1
+        with self.assertRaisesRegex(ValueError,'expired or issued in future'):self.reserve(g=g,a=a)
+        self.now=old;a['issued_ns']-=100
+        with self.assertRaisesRegex(ValueError,'digest mismatch'):self.reserve(g=g,a=a)
+        a['authorization_sha256']=S.sha({k:v for k,v in a.items() if k!='authorization_sha256'})
+        with self.assertRaisesRegex(ValueError,'scope mismatch'):self.reserve(g=g,a=a)
     def test_dry_run_cannot_promote_and_actual_code_only(self):
         live=S.Store(self.m,'live',clock=lambda:self.now);h=live.initialize();g=self.guard();a=self.authorization(g)
         with self.assertRaises(ValueError):live.reserve(h,a,g,verify_authorization=lambda *x:a)
