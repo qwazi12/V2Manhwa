@@ -13,7 +13,7 @@ import motion_camera as MCAM
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO
 from motion import blender_preview_worker as BP, preview_proof as PRV
 from studio import legacy_on_record as LEG
-from render import worker as RW, proof_on_record as RPO
+from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 
 POLICY=dict(
@@ -60,9 +60,9 @@ POLICY=dict(
   'renderrequest':{'request':RQ.RULES,'render':'owner-render-1'},
   'renderresult':{'backend':RB.RULES},
   'bloodshot-raster':{'bloodshot-raster':BS.RASTER_RULES},
-  'bloodshot-render-candidate':{'bloodshot-render-worker':RW.RULES,'render-proof':RPO.RULES,'render-raster-provenance':'not-built'},
+  'bloodshot-render-candidate':{'bloodshot-render-worker':RW.RULES,'render-proof':RPO.RULES,'render-raster-provenance':RPV.RULES},
   'final-mux-intent':{'master-intent':MUX.RULES,'master-mux':'owner-master-1'},
-  'bloodshotlayers':{'bloodshot-pixels':BS.RULES,'bloodshot-art':'owner-art-1'},
+  'bloodshotlayers':{'bloodshot-pixels':BS.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
   'sound-worker-pcm':{'sound-worker-pcm':SW.PCM_RULES},
   'sound-worker-report':{'sound-worker-report':SW.RULES,'listening':SM.LISTEN_RULES},
   'sound-master':{'sound-master':SM.RULES},

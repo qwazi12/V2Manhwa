@@ -1,0 +1,124 @@
+"""Read-only build preflight over the actual policy/callback rule universe.
+
+Historical registry rules not reached by a current route are not counted as
+active. A route without mapped controls is a real gap, not a guessed pass.
+This never runs tests, invokes media/providers, changes policy or approves
+artifacts. Evidence is current existing regression receipt data only.
+"""
+import argparse,hashlib,importlib.util,json,sys
+from pathlib import Path
+from collections import Counter
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT/'studio'),str(ROOT)]
+import registry as REG
+import gateset as GS
+import policy as PL
+def sha(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+def read_ci():
+    spec=importlib.util.spec_from_file_location('_active_ci_source',ROOT/'regress/ci_source.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module.DATA_ONLY_REVIEWED,module.classify(module.index())
+def refs_of(r,field):
+    x=r.get(field) or []
+    return [x] if isinstance(x,str) else list(x)
+def check_ref(ref,r,receipts,now,approved,ci):
+    ref=str(ref);suite,colon,name=ref.partition(':')
+    if colon:
+        missing=REG.test_exists(ref)
+        paths=[REG.SUITES[suite]] if suite in REG.SUITES else []
+    else:
+        missing=REG.own_test(r,ref)
+        paths=[p for k,p in REG.SUITES.items() if k.startswith('f') and REG.test_exists(k+':'+ref)=='']
+    if missing:return dict(ref=ref,status='MISSING_TEST',why=missing)
+    why=REG.not_run(ref,r,receipts,now)
+    if not why:return dict(ref=ref,status='CURRENT_RECEIPT',paths=paths)
+    review=[Path(x).name for x in paths]
+    safe=[x for x in review if x in approved and not ci.get(x,{}).get('defer') and ci.get(x,{}).get('kind')=='SUITE']
+    return dict(ref=ref,status='DEFERRED_CURRENT_RECEIPT' if safe else 'DEFERRED_CODE_ONLY_REVIEW',
+                paths=paths,why=why,defer_reasons={x:ci.get(x,{}).get('defer',[]) for x in review if x not in safe})
+def rule_meta(r,receipts,now,approved,ci):
+    tests={}
+    for field in ('controls','faults'):
+        refs=refs_of(r,field)
+        tests[field]=[check_ref(x,r,receipts,now,approved,ci) for x in refs] if refs else [dict(ref='',status='MISSING_TEST',why='no '+field+' named')]
+    checker=REG.checker_file(r)
+    return dict(rule=r['id'],checker=r.get('checker'),checker_problem=REG.checker_problem(r),
+                checker_closure_sha256=now[checker] if checker else '',legacy=bool(r.get('legacy')),
+                applies_to=r.get('applies_to'),unknown_kinds=[x for x in REG.kinds_of(r) if x not in REG.ALL_KINDS and x!=REG.STUDIO],tests=tests)
+def pair_status(row):
+    if row['type']=='SIGNER':return 'SOURCE_MISMATCH' if row.get('source_error') else 'SIGNER_REQUIRED'
+    if row['type']=='MISSING_ROUTE':return 'MISSING_ROUTE'
+    if row.get('source_error'):return 'SOURCE_MISMATCH'
+    if not row['rules']:return 'NO_MAPPED_ACTIVE_RULE'
+    if any(x['checker_problem'] or not x['checker_closure_sha256'] for x in row['rules']):return 'CHECKER_METADATA_GAP'
+    if any(x.get('mapping')=='module-declared-unlocalized' for x in row['rules']):return 'RULE_SCOPE_UNLOCALIZED'
+    all_tests=[t for x in row['rules'] for s in x['tests'].values() for t in s]
+    if any(t['status']=='MISSING_TEST' for t in all_tests):return 'TEST_METADATA_GAP'
+    if any(t['status']!='CURRENT_RECEIPT' for t in all_tests):return 'DEFERRED_CURRENT_EVIDENCE'
+    return 'CURRENT_REGRESSION_RECEIPTS'  # not production/visual acceptance
+def build(receipt_source=REG.RECEIPTS):
+    rules,errors=REG.collect();wires=REG.wiring();now=REG.Digests()
+    receipts=REG.read_receipts(receipt_source);approved,ci=read_ci()
+    superseded=REG.active_rule_successors({r['id']:r for r in rules})
+    meta={};out=[];functions={}
+    pairs=PL.POLICY['gates'];human=PL.POLICY['human']
+    for kind,gates in pairs.items():
+        for gate,rv in gates.items():
+            pair=f'{kind}/{gate}';route=GS.ROUTES.get(kind,{}).get(gate);r=dict(kind=kind,gate=gate,rule_version=rv,rules=[])
+            if gate in human:
+                r.update(type='SIGNER',signer=human[gate],source_error='unexpected machine route for human gate' if route else '')
+            elif route is None or str(rv).startswith('not-'):
+                r.update(type='MISSING_ROUTE',source_error='listed not-built' if str(rv).startswith('not-') else 'no exact callback')
+            else:
+                f,files=route;module=Path(f.__code__.co_filename).resolve();files=list(files)
+                own=module.relative_to(ROOT).as_posix() if module.is_relative_to(ROOT) else ''
+                digests={i:now[i] for i in sorted(set(files+[own])) if i}
+                valid=bool(own) and bool(files) and all(digests.values())
+                r.update(type='MACHINE',callback=f.__module__+'.'+f.__qualname__,callback_file=own,route_files=files,
+                         route_tool=f'{gate}@{GS.ident(files)}' if valid else '',route_closure_sha256=sha(digests) if valid else '',
+                         source_error='' if valid else 'missing actual callback or declared source closure')
+                owners={own,files[0]}
+                # A gate which calls a dependency does not become owner of
+                # all dependency rules (e.g. source proof inspecting C2).
+                # Function-level metadata is precise; file-level declarations
+                # map to token-bearing reachable functions when possible.
+                for rule in rules:
+                    ck=REG.checker_file(rule)
+                    if rule['id'] in superseded or ck not in owners:continue
+                    qualified=bool(str(rule.get('checker','')).partition(':')[2])
+                    reached=REG.wired(rule,wires)
+                    token=rule.get('token') or rule.get('emits') or rule['id']
+                    if qualified:
+                        if pair not in reached:continue
+                        mapping='reachable-checker-function'
+                    else:
+                        if ck not in functions:functions[ck]=REG.functions(ROOT/ck)
+                        localized={x for name,text in functions[ck].items() if REG.names(text,token) for x in wires.get((ck,name),[])}
+                        # An explicitly module-level rule is mapped to the
+                        # owning declared callback, but if its emitting
+                        # function cannot be localized that is an open gap.
+                        if localized:
+                            if pair not in localized:continue
+                            mapping='reachable-rule-token'
+                        else:mapping='module-declared-unlocalized'
+                    key=rule['id']
+                    if key not in meta:meta[key]=rule_meta(rule,receipts,now,approved,ci)
+                    r['rules'].append(dict(meta[key],mapping=mapping))
+                r['rules'].sort(key=lambda q:q['rule'])
+                r['historical_compatibility']=own=='studio/legacy_on_record.py'
+            r['status']=pair_status(r);out.append(r)
+    extra=[f'{k}/{g}' for k,gs in GS.ROUTES.items() for g in gs if g not in pairs.get(k,{})]
+    return dict(format='active-gate-audit-1',status='BLOCKED' if errors or extra or any(x['status'] not in ('CURRENT_REGRESSION_RECEIPTS','SIGNER_REQUIRED') for x in out) else 'ROUTED_REGRESSIONS_CURRENT',
+                no_media_or_provider_invoked=True,policy_sha256=sha(PL.POLICY),scope='current policy/callback routes; historical unreachable registry rules excluded',
+                policy_pairs=len(out),counts=dict(Counter(x['status'] for x in out)),module_errors=errors,unused_routes=extra,
+                pairs=out)
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--json',action='store_true');p.add_argument('--receipts',type=Path,default=REG.RECEIPTS);a=p.parse_args()
+    d=build(a.receipts)
+    if a.json:print(json.dumps(d,indent=1))
+    else:
+        print(d['status'],d['policy_pairs'],d['counts'])
+        for x in d['pairs']:
+            if x['status'] not in ('CURRENT_REGRESSION_RECEIPTS','SIGNER_REQUIRED'):print(f"{x['kind']}/{x['gate']}: {x['status']} ({len(x['rules'])} active mapped rules)")
+    return 0 if d['status']=='ROUTED_REGRESSIONS_CURRENT' else 1
+if __name__=='__main__':sys.exit(main())

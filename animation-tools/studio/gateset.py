@@ -106,7 +106,7 @@ import motion_camera as MCAM
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO
 from motion import blender_preview_worker as BP, preview_proof as PRV
 from studio import legacy_on_record as LEG
-from render import worker as RW, proof_on_record as RPO
+from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
@@ -165,8 +165,8 @@ ROUTES={
  'renderrequest':{'request':(RQ.gate,['render/request.py','gates/rendered.py'])},
  'renderresult':{'backend':(RB.gate,['render/backends.py','render/request.py','gates/rendered.py'])},
  'bloodshot-raster':{'bloodshot-raster':(BS.raster_gate,BLOOD)},
- 'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD)},
- 'bloodshot-render-candidate':{'bloodshot-render-worker':(RW.gate,BLOOD+['render/worker.py','grey3d/motion3_clock.py','studio/manifest.py']),'render-proof':(RPO.gate,['render/proof_on_record.py','render/request.py','render/bloodshot_layers.py','finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','studio/manifest.py','gates/rendered.py'])},
+ 'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD),'raster-provenance':(RPV.gate,['render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},
+ 'bloodshot-render-candidate':{'bloodshot-render-worker':(RW.gate,BLOOD+['render/worker.py','grey3d/motion3_clock.py','studio/manifest.py']),'render-proof':(RPO.gate,['render/proof_on_record.py','render/request.py','render/bloodshot_layers.py','finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','studio/manifest.py','gates/rendered.py']),'render-raster-provenance':(RPV.candidate_gate,['render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'final-mux-intent':{'master-intent':(MUX.gate,['film/mux_worker.py','film/final_on_record.py','finish/sound_master.py','gates/timeline.py','gates/rendered.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'bake':{'source':(g_source,['grey3d/bake.py']),
          'joints':(lambda c:CK.tool('JNT',['joint_check.py',c.file],R/'grey3d'),['grey3d/joint_check.py']),
