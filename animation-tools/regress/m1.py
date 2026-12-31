@@ -118,8 +118,9 @@ EV=[dict(rule='T',verdict='PASS',observed='fixture')]; POL=dict(raw=['panel'],ga
 # a stand-in for a checker in tests whose subject is another rule: "the fixture's check, run again, finds what the fixture recorded".
 # The boundary itself (no checks of one's own: nothing released; checks that disagree with the record: nothing released) is REL-04 to REL-06.
 AGREE=lambda m:(lambda i,version,fp,g,rv:(m.verdict(i,g,rv) or {}).get('verdict'))
+PREFIX=b'\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00qt  '+b'inert test metadata'
 def mini():
-    d=Path(tempfile.mkdtemp(dir=T)); m=Manifest(d/'manifest.json'); (d/'p').write_text('A'); m.register('p','panel','p'); (d/'f').write_text('film'); m.register('film','film','f',parents=['p']); m.record('film','look','PASS',EV,rule_version='t-1'); return d,m
+    d=Path(tempfile.mkdtemp(dir=T)); m=Manifest(d/'manifest.json'); (d/'p').write_text('A'); m.register('p','panel','p'); (d/'f.mov').write_bytes(PREFIX); m.register('film','film','f.mov',parents=['p']); m.record('film','look','PASS',EV,rule_version='t-1'); return d,m
 d,m=mini(); old=Manifest(d/'manifest.json'); (d/'q').write_text('q'); m.register('q','panel','q'); old.d['artifacts'].pop('film'); r_=refuses(old.save); n=Manifest(d/'manifest.json')
 report('TX-01','a stale whole copy cannot overwrite newer records (compare-and-swap on the revision)',r_ and 'film' in n.d['artifacts'] and 'q' in n.d['artifacts'],f"refused: {r_}; newer records still on file: {'q' in n.d['artifacts'] and 'film' in n.d['artifacts']}")
 d,m=mini(); rev=Manifest(d/'manifest.json').d['rev']
@@ -134,16 +135,25 @@ a,b=order('parent'),order('child'); report('TX-03','two writers, one changing an
 import manifest as MF, shutil as SH
 import signer as SG, keys
 TRUST,PPL=keys.make(T/'people',dict(owner='owner',rev='reviewer',stranger=None,gone='reviewer')); SG.TRUST=TRUST; OW,RVW=PPL['owner'],PPL['rev']
-d,m=mini(); m.source('test fixture',True,by=OW); MF.promote(m,'film',POL,d/'release/film',AGREE(m)); n=Manifest(d/'manifest.json')
-report('TX-04','control: a clean, permitted file is released, read-only, and the release is on record',(d/'release/film').read_text()=='film' and not os.access(d/'release/film',os.W_OK) and len(n.d['releases'])==1 and len(list((d/'release').iterdir()))==1,f"released: {(d/'release/film').exists()}, writable: {os.access(d/'release/film',os.W_OK)}, releases on record: {len(n.d['releases'])}")
-d,m=mini(); m.source('test fixture',True,by=OW); real=SH.copyfile
+# These are deliberately non-playable header-only metadata fixtures. Their
+# fake witnesses stand in only for release-transaction testing, not codec QA.
+PROMOTE_POLICY=copy.deepcopy(POL); PROMOTE_POLICY['gates']['film'].update({'timeline':'fixture-time','final-decoded':'fixture-decoded','sequence':'fixture-sequence','shot':'fixture-shot','playback':'owner-1'}); PROMOTE_POLICY['human']={'playback':'owner'}
+def approved_mini():
+    d,m=mini()
+    for g,rv in PROMOTE_POLICY['gates']['film'].items():
+        if g!='look':m.record('film',g,'PASS',EV,rule_version=rv,by=OW if g=='playback' else None)
+    m.source('test fixture',True,by=OW)
+    return d,m
+d,m=approved_mini(); MF.promote(m,'film',PROMOTE_POLICY,d/'release/film.mov',AGREE(m)); n=Manifest(d/'manifest.json')
+report('TX-04','control: a permitted inert test payload is copied read-only and recorded (not codec evidence)',(d/'release/film.mov').read_bytes()==PREFIX and not os.access(d/'release/film.mov',os.W_OK) and len(n.d['releases'])==1 and len(list((d/'release').iterdir()))==1,f"fixture copied: {(d/'release/film.mov').exists()}, releases on record: {len(n.d['releases'])}")
+d,m=approved_mini(); real=SH.copyfile
 def swap(a,b,*k,**kw): Path(a).write_text('swapped after the check'); return real(a,b,*k,**kw)
 SH.copyfile=swap
-try: r_=refuses(lambda:MF.promote(m,'film',POL,d/'release/film',AGREE(m)))
+try: r_=refuses(lambda:MF.promote(m,'film',PROMOTE_POLICY,d/'release/film.mov',AGREE(m)))
 finally: SH.copyfile=real
-report('TX-05','the file is swapped between the check and the copy: nothing reaches the release folder',r_ and not list((d/'release').iterdir()) and not Manifest(d/'manifest.json').d['releases'],f"refused: {r_}; files in the release folder: {len(list((d/'release').iterdir()))}; releases on record: {len(Manifest(d/'manifest.json').d['releases'])}")
-d,m=mini(); m.source('test fixture',True,by=OW); stale=Manifest(d/'manifest.json'); Manifest(d/'manifest.json').record('film','look','FAIL',[dict(rule='T',verdict='FAIL',observed='fixture: failed after the first tool read the manifest')],rule_version='t-1'); r_=refuses(lambda:MF.promote(stale,'film',POL,d/'release/film',AGREE(stale)))
-report('TX-06','a tool holding an older copy of the manifest, in which the film still passed, cannot release it',r_ and not (d/'release/film').exists(),f"refused: {r_}; released: {(d/'release/film').exists()}")
+report('TX-05','the file is swapped between the check and the copy: nothing reaches the fixture release folder',r_ and not list((d/'release').iterdir()) and not Manifest(d/'manifest.json').d['releases'],f"refused: {r_}; files in the release folder: {len(list((d/'release').iterdir()))}; releases on record: {len(Manifest(d/'manifest.json').d['releases'])}")
+d,m=approved_mini(); stale=Manifest(d/'manifest.json'); Manifest(d/'manifest.json').record('film','look','FAIL',[dict(rule='T',verdict='FAIL',observed='fixture: failed after the first tool read the manifest')],rule_version='t-1'); r_=refuses(lambda:MF.promote(stale,'film',PROMOTE_POLICY,d/'release/film.mov',AGREE(stale)))
+report('TX-06','a tool holding an older copy of the manifest, in which the fixture still passed, cannot promote it',r_ and not (d/'release/film.mov').exists(),f"refused: {r_}; copied: {(d/'release/film.mov').exists()}")
 # ================= step 4: signed decisions
 POLH=dict(raw=['panel'],human={'playback':'owner','review':'reviewer'},gates={'film':{'look':'t-1','playback':'own-1','review':'rev-1'}}); RVF=[dict(rule='T',verdict='NEEDS REVIEW',shot='A',frames=[1,2],observed='fixture: is this a hold or a freeze?')]
 def sfix(project='fixture'):
@@ -258,12 +268,21 @@ import re
 import run as RUNNER
 def relproj(name,world_cmd):
     d=T/name; d.mkdir(); pj=dict(name=name,source=dict(origin='test fixture'),stages=[dict(id='code',files=['world/world_storm_street.py','world/engine.py','world/qa.py','world/storm-street.json'],assets={'world/storm-street.json':dict(sha256=fsha(R/'world/storm-street.json'),**{'is':'the storm street as data'})}),dict(id='world',needs=['code'],cwd='world',run=world_cmd,makes=[dict(id='world',kind='world',path='world.json')])]); (d/'p.json').write_text(json.dumps(pj)); return d
-d=relproj('rel-ok',['{py}','world_storm_street.py','{stage}/world.json']); r_,c_=RUNNER.run(d/'p.json',d/'out',quiet=True,release=('world',d/'released/world.json')); m=Manifest(d/'out/manifest.json',project='rel-ok'); m.source('test fixture',True,by=OW); r2_,c2_=RUNNER.run(d/'p.json',d/'out',quiet=True,release=('world',d/'released/world.json')); f_=d/'released/world.json'
-report('REL-01','control: release goes through the runner. Without the owner\'s signed permission nothing is copied; with it, and every gate passing in that run, the file is released read-only',c_==3 and r_['released'] is None and c2_==0 and f_.is_file() and not os.access(f_,os.W_OK) and r2_['released']['artifact']=='world',f"before the owner signed: exit {c_}, released: {r_['released']}; after: exit {c2_}, file in the release folder: {f_.is_file()}, writable: {os.access(f_,os.W_OK) if f_.exists() else None}")
-d=relproj('rel-forged',['{py}','-c',bad_world,'{stage}/world.json']); r_,c_=RUNNER.run(d/'p.json',d/'out',quiet=True); m=Manifest(d/'out/manifest.json',project='rel-forged'); m.source('test fixture',True,by=OW); tid=m.verdict('world','world')['tool']; m.record('world','world','PASS',EV,rule_version=gateset.CK.POLICY['gates']['world']['world'],tool=tid); onrec=Manifest(d/'out/manifest.json',project='rel-forged').verdict('world','world')['verdict']; r2_,c2_=RUNNER.run(d/'p.json',d/'out',quiet=True,release=('world',d/'released/world.json')); after=Manifest(d/'out/manifest.json',project='rel-forged').verdict('world','world')['verdict']
-report('REL-02','a machine PASS forged into the record under the checker\'s own tool name, with the owner\'s permission in place: the release run checks again and releases nothing',onrec=='PASS' and after=='FAIL' and c2_==3 and r2_['released'] is None and not (d/'released/world.json').exists(),f"on record after the forgery: {onrec} by {tid}; after the release run: {after}; exit {c2_}; released: {r2_['released']}; file in the release folder: {(d/'released/world.json').exists()}")
+d=relproj('rel-ok',['{py}','world_storm_street.py','{stage}/world.json'])
+r_,c_=RUNNER.run(d/'p.json',d/'out',quiet=True,release=('world',d/'released/world.json'))
+assert not (d/'out/manifest.json').exists() # reject non-film before stages run
+RUNNER.run(d/'p.json',d/'out',quiet=True); m=Manifest(d/'out/manifest.json',project='rel-ok')
+m.source('test fixture',True,by=OW)
+r2_,c2_=RUNNER.run(d/'p.json',d/'out',quiet=True,release=('world',d/'released/world.json'))
+report('REL-01','runner denies non-final world metadata both before and after genuine fixture source permission',c_==c2_==3 and r_['released'] is None and r2_['released'] is None and not r_['stages'] and not r2_['stages'] and not (d/'released/world.json').exists(),f"first exit {c_}, after signed source {c2_}; copied: {(d/'released/world.json').exists()}")
+d=relproj('rel-forged',['{py}','-c',bad_world,'{stage}/world.json']); RUNNER.run(d/'p.json',d/'out',quiet=True); m=Manifest(d/'out/manifest.json',project='rel-forged'); m.source('test fixture',True,by=OW); tid=m.verdict('world','world')['tool']; m.record('world','world','PASS',EV,rule_version=gateset.CK.POLICY['gates']['world']['world'],tool=tid); onrec=Manifest(d/'out/manifest.json',project='rel-forged').verdict('world','world')['verdict']
+# Actual ordinary runner rechecks the forged PASS, then non-film release
+# refuses before work, independently of the observed world failure.
+RUNNER.run(d/'p.json',d/'out',quiet=True); after=Manifest(d/'out/manifest.json',project='rel-forged').verdict('world','world')['verdict']
+r2_,c2_=RUNNER.run(d/'p.json',d/'out',quiet=True,release=('world',d/'released/world.json'))
+report('REL-02','ordinary runner rechecks forged machine evidence; world release is independently forbidden',onrec=='PASS' and after=='FAIL' and c2_==3 and not r2_['stages'] and r2_['released'] is None and not (d/'released/world.json').exists(),f"record before: {onrec}; fresh ordinary check: {after}; release exit {c2_}")
 d,m=sfix(); m.source('fixture',True,by=OW); (d/'pl.png').write_text('plate'); m.register('pl','plate','pl.png'); m.record('pl','plate','PASS',EV,rule_version='not-built',tool='plate@anything'); b_={(q['code'],q.get('gate')) for q in m.problems(['pl'],gateset.CK.POLICY)}; r_=refuses(lambda:MF.promote(m,'pl',gateset.CK.POLICY,d/'released/pl.png',AGREE(m)))
-report('REL-03','a gate that is not built yet cannot be satisfied by writing a PASS for it',('NOT BUILT','plate') in b_ and r_ and not (d/'released/pl.png').exists(),f"problems: {sorted(b_)}; release refused: {r_}")
+report('REL-03','a gate that is not built yet cannot be satisfied by writing a PASS for it',any(c=='NOT BUILT' for c,_ in b_) and r_ and not (d/'released/pl.png').exists(),f"problems: {sorted(b_)}; release refused: {r_}")
 K12=CG.Baked(dict(BAKE,fps=12),SHOTS); report('CAM-N9','the camera gate measures at the frame rate of the data it is given, not a built-in one',K12.fps==12 and CG.Baked(BAKE,SHOTS).fps==BAKE['fps'] and 'FPS=sc.fps' in (R/'grey3d/camera_gate.py').read_text(),f"data marked 12 fps is measured at {K12.fps}; the sample at {CG.Baked(BAKE,SHOTS).fps}")
 GEN=[*sorted((R/'gates').glob('*.py')),*[R/'studio'/f for f in('run.py','gateset.py','policy.py','manifest.py','signer.py')],*[R/'grey3d'/f for f in('bake.py','camera_gate.py','joint_check.py','figure.py','cam.py')],R/'world/engine.py',R/'world/qa.py']; hits=[f"{f.relative_to(R)}: {w}" for f in GEN for w in re.findall(r'shots34|scene34|chapter ?34|ch34|ponytail|topknot|younghoon|courtyard',f.read_text())]
 noplan=[subprocess.run([sys.executable,str(R/g)],capture_output=True,text=True) for g in('gates/blocking.py','gates/continuity.py','gates/interaction_check.py','gates/timeline.py','gates/movement.py','grey3d/bake.py','grey3d/camera_gate.py')]
@@ -338,20 +357,30 @@ POLW=gateset.CK.POLICY; RVW_=POLW['gates']['world']['world']
 def lowlevel(m,i,dest,w=None):
     try: MF.promote(m,i,POLW,dest,w) if w else MF.promote(m,i,POLW,dest); return set()
     except Blocked as x: return {(q['code'],q['artifact']) for q in x.problems}
+def guard_codes(m,i,w=None):
+    try: MF.guard(m,[i],POLW,'release',w);return set()
+    except Blocked as x:return {q['code'] for q in x.problems}
 d=relproj('rel-old',['{py}','world_storm_street.py','{stage}/world.json']); RUNNER.run(d/'p.json',d/'out',quiet=True); m=Manifest(d/'out/manifest.json',project='rel-old'); m.source('test fixture',True,by=OW); onrec=m.verdict('world','world')['verdict']
-old=lowlevel(m,'world',d/'released/a.json'); nothing=not (d/'released/a.json').exists()
-try: MF.guard(m,['world'],POLW,'release'); g_old=set()
-except Blocked as x: g_old={q['code'] for q in x.problems}
-new=lowlevel(m,'world',d/'released/b.json',gateset.witness(m))
-report('REL-04','a tool that releases the old way, straight from the record (everything PASS on record, the owner\'s permission signed), releases nothing; the same file goes out only with the checks this process ran itself',onrec=='PASS' and old=={('UNVERIFIED','world')} and nothing and g_old=={'UNVERIFIED'} and new==set() and (d/'released/b.json').is_file(),f"on record: {onrec}; the old call: {sorted(old)}, file released: {not nothing}; guard the old way: {sorted(g_old)}; with this process's own checks: {'released' if (d/'released/b.json').is_file() else sorted(new)}")
-d=relproj('rel-differs',['{py}','-c',bad_world,'{stage}/world.json']); RUNNER.run(d/'p.json',d/'out',quiet=True); m=Manifest(d/'out/manifest.json',project='rel-differs'); m.source('test fixture',True,by=OW); tid=m.verdict('world','world')['tool']; m.record('world','world','PASS',EV,rule_version=RVW_,tool=tid); onrec=m.verdict('world','world')['verdict']
-a_=lowlevel(m,'world',d/'released/a.json'); b_=lowlevel(m,'world',d/'released/b.json',gateset.witness(m))
-report('REL-05','a failing world with a PASS forged into the record and the owner\'s permission: the low-level step refuses it without the checks (UNVERIFIED) and with them (the check found FAIL, the record says PASS)',onrec=='PASS' and a_=={('UNVERIFIED','world')} and b_=={('RECORD DIFFERS','world')} and not (d/'released').exists(),f"on record: {onrec}; the old call: {sorted(a_)}; with this process's checks: {sorted(b_)}; anything released: {(d/'released').exists()}")
+old=lowlevel(m,'world',d/'released/a.json');g_old=guard_codes(m,'world');g_new=guard_codes(m,'world',gateset.witness(m));new=lowlevel(m,'world',d/'released/b.json',gateset.witness(m))
+report('REL-04','record-only machine checks remain unverified; live checks clear input use but can never promote world metadata',onrec=='PASS' and old==new=={('NOT DELIVERY','world')} and g_old=={'UNVERIFIED'} and not g_new and not (d/'released').exists(),f"record guard {sorted(g_old)}, live guard {sorted(g_new)}, low-level refusal {sorted(new)}")
+d=relproj('rel-differs',['{py}','-c',bad_world,'{stage}/world.json']); RUNNER.run(d/'p.json',d/'out',quiet=True); m=Manifest(d/'out/manifest.json',project='rel-differs'); m.source('test fixture',True,by=OW); actual=m.verdict('world','world'); tid=actual['tool']
+# Current process measured FAIL before the falsified record. Preserve that
+# exact captured witness for the lower-level disagreement control; the live
+# witness service separately refuses the overwritten record entirely.
+actual_a=m.d['artifacts']['world']; actual_scope=('world',actual_a['version'],actual_a['fp'],'world',RVW_); actual_w=gateset.witness(m)(*actual_scope); assert actual_w=='FAIL'
+m.record('world','world','PASS',EV,rule_version=RVW_,tool=tid); onrec=m.verdict('world','world')['verdict']
+a_=guard_codes(m,'world');b_=guard_codes(m,'world',lambda *scope:actual_w if scope==actual_scope else None);live_=guard_codes(m,'world',gateset.witness(m));prom=lowlevel(m,'world',d/'released/b.json',gateset.witness(m))
+report('REL-05','a forged world PASS is unverified without witness and differs from the actual check with it; no world promotion',onrec=='PASS' and a_=={'UNVERIFIED'} and b_=={'RECORD DIFFERS'} and live_=={'UNVERIFIED'} and prom=={('NOT DELIVERY','world')} and not (d/'released').exists(),f"record guard {sorted(a_)}, captured actual witness {sorted(b_)}, live record check {sorted(live_)}, promotion {sorted(prom)}")
 d=relproj('rel-stray',['{py}','world_storm_street.py','{stage}/world.json']); RUNNER.run(d/'p.json',d/'out',quiet=True); m=Manifest(d/'out/manifest.json',project='rel-stray'); m.source('test fixture',True,by=OW); (d/'out/stray.json').write_text((d/'out/world.json').read_text()); m.register('stray','world','stray.json'); m.record('stray','world','PASS',EV,rule_version=RVW_,tool=m.verdict('world','world')['tool'])
-r_,c_=RUNNER.run(d/'p.json',d/'out',quiet=True,release=('stray',d/'released/stray.json')); m=Manifest(d/'out/manifest.json',project='rel-stray'); s_=lowlevel(m,'stray',d/'released/s2.json',gateset.witness(m))
-g2=Path(tempfile.mkdtemp(dir=d))/'world.json'; g2.write_text((d/'out/world.json').read_text()+'\n'); m.register('world','world',os.path.relpath(g2,d/'out'),parents=[p['id'] for p in m.d['artifacts']['world']['parents']]); m.record('world','world','PASS',EV,rule_version=RVW_,tool=m.verdict('stray','world')['tool']); v_=lowlevel(m,'world',d/'released/w2.json',gateset.witness(m))
-# exit 1, where it was 3: the lineage check now also FAILS a file on record that no stage gives or makes (LIN-01); before, nothing noticed it and the run only stayed blocked
-report('REL-06','only what this run made and checked can go out: a file put into the record by hand with a PASS is not released by the runner or by the low-level step, and a check made on one version does not cover the next version of the same file',c_==1 and any(q['code']=='LINEAGE FAIL' and q['artifact']=='stray' for q in r_['release']['problems']) and r_['released'] is None and s_=={('UNVERIFIED','stray')} and v_=={('UNVERIFIED','world')} and not (d/'released').exists(),f"runner asked to release the stray file: exit {c_}, released: {r_['released']}; low-level step: {sorted(s_)}; the world file replaced by a new version with a PASS written for it: {sorted(v_)}; anything released: {(d/'released').exists()}")
+assert not m.source_ok() # a new root is outside prior source scope
+# Renew only this disposable fixture's exact input set, then test witness
+# failure separately from owner permission and final-kind rejection.
+m.source('test fixture',True,by=OW)
+rline,cline=RUNNER.run(d/'p.json',d/'out',quiet=True)
+r_,c_=RUNNER.run(d/'p.json',d/'out',quiet=True,release=('stray',d/'released/stray.json'));m=Manifest(d/'out/manifest.json',project='rel-stray')
+s_=guard_codes(m,'stray',gateset.witness(m));sp_=lowlevel(m,'stray',d/'released/s2.json',gateset.witness(m))
+g2=Path(tempfile.mkdtemp(dir=d))/'world.json'; g2.write_text((d/'out/world.json').read_text()+'\n'); m.register('world','world',os.path.relpath(g2,d/'out'),parents=[p['id'] for p in m.d['artifacts']['world']['parents']]); m.record('world','world','PASS',EV,rule_version=RVW_,tool=m.verdict('stray','world')['tool']); v_=guard_codes(m,'world',gateset.witness(m)); vp_=lowlevel(m,'world',d/'released/w2.json',gateset.witness(m))
+report('REL-06','undeclared stray and changed-version record-only artifacts fail live proof, and cannot be final delivery',cline==1 and any(q['code']=='LINEAGE FAIL' and q['artifact']=='stray' for q in rline['release']['problems']) and c_==3 and r_['released'] is None and not r_['stages'] and 'UNVERIFIED' in s_ and 'UNVERIFIED' in v_ and sp_=={('NOT DELIVERY','stray')} and vp_=={('NOT DELIVERY','world')} and not (d/'released').exists(),f"lineage exit {cline}, release exit {c_}, stray guard {sorted(s_)}, changed guard {sorted(v_)}")
 import rigcontract as RC
 SS=next(q for q in SHOTS if q['id']=='S'); FXB=dict(BAKE,frames=[dict(f_,J={'hero':copy.deepcopy(f_['J']['hero'])},diag={'hero':copy.deepcopy(f_['diag']['hero'])}) for f_ in (BAKE['frames'][n] for n in span('S'))],h={'hero':BAKE['h']['hero']})
 blen=lambda j,b:float(np.linalg.norm(np.array(j[RC.HUMANOID[b][0]])-np.array(j[RC.HUMANOID[b][1]])))

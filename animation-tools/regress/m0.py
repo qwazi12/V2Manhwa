@@ -17,7 +17,11 @@ import sys,os,json,copy,tempfile,subprocess,shutil,numpy as np; from pathlib imp
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]
 import timeline as TL, continuity as CN, coverage as CV, blocking as BK, check as CK; from manifest import Manifest,guard,promote,Blocked,sha; from shots34 import SHOTS
 import copy as _copy
-POLICY=_copy.deepcopy(CK.POLICY); POLICY['gates']['film'].update({g:g+'-test' for g,v in CK.POLICY['gates']['film'].items() if str(v).startswith('not-')})   # the real policy, with test stand-ins for the film checks that are not built yet (under the real one nothing of that kind can be released: POS-06c)
+POLICY=_copy.deepcopy(CK.POLICY)
+# Only the disposable metadata fixture substitutes test checks for the
+# historical unbuilt gates in its actual ancestry. Shipped policy unchanged.
+for _kind in ('bake','sheet','film'):
+    POLICY['gates'][_kind].update({g:g+'-test' for g,v in CK.POLICY['gates'][_kind].items() if str(v).startswith('not-')})
 T=Path(tempfile.mkdtemp()); OUT=[]; ARGS=[a for a in sys.argv[1:] if not a.startswith('--')]
 p=subprocess.run([sys.executable,'bake.py','scene34.py',str(T/'bake.json')],cwd=R/'grey3d',capture_output=True,text=True)
 if not (T/'bake.json').exists(): sys.exit('could not bake the movement data from this checkout:\n'+p.stdout+p.stderr)
@@ -160,13 +164,13 @@ def passes(m,i):
     for g,rv in POLICY['gates'][m.d['artifacts'][i]['kind']].items(): m.record(i,g,'PASS',EV(g.upper()),rule_version=rv,by=OWNER if g in POLICY.get('human',{}) else None)
 def find(v,shot='A',fr=(3,9),obs='test: is this a hold or a freeze?'): return dict(rule='TEST',verdict=v,shot=shot,frames=list(fr),observed=obs)
 def studio(sheet='PASS',auth=True):
-    d=Path(tempfile.mkdtemp(dir=T)); (d/'bake.json').write_text('bake v1'); (d/'s1.png').write_text('sheet one'); (d/'s2.png').write_text('sheet two'); m=Manifest(d/'manifest.json'); m.source('test fixture',auth,by=OWNER if auth else 'test')
-    m.register('bake','bake','bake.json'); passes(m,'bake')
+    d=Path(tempfile.mkdtemp(dir=T)); (d/'bake.json').write_text('bake v1'); (d/'s1.png').write_text('sheet one'); (d/'s2.png').write_text('sheet two'); m=Manifest(d/'manifest.json')
+    m.register('bake','bake','bake.json'); m.source('test fixture',auth,by=OWNER if auth else 'test'); passes(m,'bake')
     for k in('s1','s2'):
         m.register(k,'sheet',k+'.png',parents=['bake'],shot='A',frames=[0,12])
         if k=='s2' and sheet!='PASS': m.record(k,'sheet',sheet,[find(sheet,obs='test defect')],rule_version=RV(m,k,'sheet'))
         else: passes(m,k)
-    (d/'film.mp4').write_text('film made of s1 s2'); m.register('film','film','film.mp4',parents=['bake','s1','s2'],frames=[0,24]); passes(m,'film'); return d,m
+    (d/'film.mp4').write_bytes(b'\x00\x00\x00\x14ftypmp42\x00\x00\x00\x00mp42'+b'inert fixture only'); m.register('film','film','film.mp4',parents=['bake','s1','s2'],frames=[0,24]); passes(m,'film'); return d,m
 # a stand-in for a checker in tests whose subject is another rule: "the fixture's check, run again, finds what the fixture recorded".
 # That a release is refused without checks of the caller's own, or when they disagree with the record, is tested in regress/m1.py (REL-04 to REL-06).
 AGREE=lambda m:(lambda i,version,fp,g,rv:(m.verdict(i,g,rv) or {}).get('verdict'))
@@ -175,9 +179,9 @@ def codes(m,ids=('film',),policy=None):
     except Blocked as x: return {(q['code'],q['artifact']) for q in x.problems}
 def expect(i,name,got,want): report(i,name,want<=got if want else not got,f"release blocked by: {sorted(got) or 'nothing'}; wanted {sorted(want) or 'nothing'}")
 def rebuild(d,m,text): (d/'film.mp4').write_text(text); m.register('film','film','film.mp4',parents=['bake','s1','s2'],frames=[0,24])
-d,m=studio(); expect('POS-06','a clean made-up studio under the real policy, with test stand-ins for the two film checks that are not built yet: release allowed',codes(m),set())
-dest=d/'release/film.mp4'; promote(m,'film',POLICY,dest,AGREE(m)); report('POS-06b','the clean film is copied into the release folder and logged',dest.exists() and len(m.d['releases'])==1,f'{len(m.d["releases"])} release recorded')
-d,m=studio(); expect('POS-06c','the same clean studio under the policy as shipped: the film checks that are not built yet block it, whatever is written for them',codes(m,policy=CK.POLICY),{('NOT BUILT','film')})
+d,m=studio(); expect('POS-06','a clean made-up studio under the real policy, with explicit test stand-ins for unbuilt historical ancestry gates: metadata control allowed',codes(m),set())
+dest=d/'release/film.mp4'; promote(m,'film',POLICY,dest,AGREE(m)); report('POS-06b','the inert header-only test payload is copied into the fixture release folder and logged; not a movie proof',dest.exists() and len(m.d['releases'])==1,f'{len(m.d["releases"])} release recorded')
+d,m=studio(); expect('POS-06c','the same historical fixture under the shipped policy: unbuilt sheet migration gates block it',codes(m,policy=CK.POLICY),{('NOT BUILT','s1'),('NOT BUILT','s2')})
 d,m=studio(sheet='FAIL'); expect('REG-14','a failed drawing sheet under the film',codes(m),{('FAIL','s2')})
 d,m=studio(); (d/'s2.png').unlink(); expect('REG-15','a drawing missing from disk',codes(m),{('MISSING FILE','s2')})
 d,m=studio(); (d/'s2.png').write_text('sheet two, touched up'); expect('REG-18','a drawing changed after it was approved',codes(m),{('CHANGED','s2')})
@@ -218,7 +222,7 @@ d,m=studio(); [v.update(verdict='NEEDS REVIEW') for v in m.d['verdicts'] if v['a
 # ---- an input changed and changed back (reproduced by the independent review on 45dbf21)
 def chain():
     d,m=studio(); (d/'p.png').write_text('panel A'); m.register('p','panel','p.png'); (d/'s3.png').write_text('sheet three'); m.register('s3','sheet','s3.png',parents=['p'],shot='B',frames=[12,24]); passes(m,'s3')
-    (d/'f2.mp4').write_text('film two'); m.register('f2','film','f2.mp4',parents=['s3'],frames=[12,24]); passes(m,'f2'); (d/'f3.mp4').write_text('film three'); m.register('f3','film','f3.mp4',parents=['p'],frames=[0,12]); passes(m,'f3'); return d,m
+    (d/'f2.mp4').write_text('film two'); m.register('f2','film','f2.mp4',parents=['s3'],frames=[12,24]); passes(m,'f2'); (d/'f3.mp4').write_text('film three'); m.register('f3','film','f3.mp4',parents=['p'],frames=[0,12]); passes(m,'f3'); m.source('test fixture',True,by=OWNER); return d,m
 def roll(d,m):
     (d/'p.png').write_text('panel B'); m.register('p','panel','p.png'); (d/'p.png').write_text('panel A'); return m.register('p','panel','p.png')
 d,m=chain(); c0=codes(m,['f3']); c1=codes(m,['f2']); a=roll(d,m); g=codes(m,['f3'])
@@ -226,7 +230,7 @@ report('REG-37','a raw input changed and changed back, the film made from it not
 g=codes(m,['f2']); report('REG-37b','the same rollback two steps up: the film is blocked through the sheet between them',not c1 and ('STALE INPUT','s3') in g,f"before: {sorted(c1) or 'clean'}; release blocked by: {sorted(g) or 'nothing'}")
 b=m.register('s3','sheet','s3.png',parents=['p'],shot='B',frames=[12,24]); g=codes(m,['f2'])
 report('REG-37c','the sheet re-registered with identical bytes after the rollback is a new version: its approval and the film\'s do not carry over',b['version']==2 and {('STALE VERDICT','s3'),('STALE INPUT','f2')}<=g,f"sheet is version {b['version']}; release blocked by: {sorted(g)}")
-passes(m,'s3'); m.register('f2','film','f2.mp4',parents=['s3'],frames=[12,24]); g1=codes(m,['f2']); passes(m,'f2'); m.register('f3','film','f3.mp4',parents=['p'],frames=[0,12]); passes(m,'f3')
+passes(m,'s3'); m.register('f2','film','f2.mp4',parents=['s3'],frames=[12,24]); g1=codes(m,['f2']); passes(m,'f2'); m.register('f3','film','f3.mp4',parents=['p'],frames=[0,12]); passes(m,'f3'); assert not m.source_ok(); m.source('test fixture',True,by=OWNER)
 report('POS-12','control: after the rollback, re-checking the sheet and rebuilding and re-checking both films clears them',('STALE VERDICT','f2') in g1 and not codes(m,['f2','f3']),f"before re-check: {sorted(g1)}; after: {sorted(codes(m,['f2','f3'])) or 'nothing'}")
 report('REG-22c','a verdict that is not PASS, FAIL or NEEDS REVIEW is refused',refuses(lambda:m.record('s1','sheet','LOOKS FINE',EV('X'),rule_version='sheet-1')),'refused')
 report('REG-33','a PASS with no evidence, a PASS over a failing line, a review over a failing line, and a verdict with no rule version are all refused',all(refuses(f_) for f_ in(lambda:m.record('s1','sheet','PASS',[],rule_version='sheet-1'),lambda:m.record('s1','sheet','PASS',[find('FAIL')],rule_version='sheet-1'),lambda:m.record('s1','sheet','NEEDS REVIEW',[find('FAIL')],rule_version='sheet-1'),lambda:m.record('s1','sheet','PASS',EV('X')),lambda:m.record('s1','sheet','PASS',[dict(rule='X',verdict='PASS',observed=' ')],rule_version='sheet-1'))),'five refused')
@@ -235,7 +239,7 @@ d,m=studio(); [v.__setitem__('evidence',[]) for v in m.d['verdicts'] if v['artif
 d,m=studio(); (d/'x.bin').write_text('x'); m.register('x','mystery','x.bin'); m.register('film','film','film.mp4',parents=['bake','s1','s2','x'],frames=[0,24]); passes(m,'film'); expect('REG-30','a file of a kind the policy does not know, under the film',codes(m),{('UNKNOWN KIND','x')})
 P3=copy.deepcopy(POLICY); P3['gates']['mystery']={}; expect('REG-30b','a kind listed with no gates and not declared a raw input',codes(m,policy=P3),{('NO REQUIREMENTS','x')})
 P4=copy.deepcopy(POLICY); P4['gates']['mystery']={'look':''}; expect('REG-30c','a required gate with no rule version',codes(m,policy=P4),{('NO REQUIREMENTS','x')})
-d,m=studio(); (d/'p.png').write_text('panel'); m.register('p','panel','p.png'); m.register('film','film','film.mp4',parents=['bake','s1','s2','p'],frames=[0,24]); passes(m,'film'); expect('POS-08','a declared raw input (a source panel) under the film needs no gate',codes(m),set())
+d,m=studio(); (d/'p.png').write_text('panel'); m.register('p','panel','p.png'); m.register('film','film','film.mp4',parents=['bake','s1','s2','p'],frames=[0,24]); passes(m,'film'); assert not m.source_ok(); m.source('test fixture',True,by=OWNER); expect('POS-08','a declared raw input (a source panel) under the film needs no gate',codes(m),set())
 report('REG-36','no release policy given: nothing can be judged releasable',refuses(lambda:guard(m,['film'],None,'release')) and refuses(lambda:guard(m,['film'],{},'release')),'refused')
 d,m=studio(); (d/'pl.png').write_text('background'); m.register('pl','plate','pl.png'); m.register('film','film','film.mp4',parents=['bake','s1','s2','pl'],frames=[0,24]); passes(m,'film'); expect('REG-35','a background plate under the film: no plate check has been built, so it blocks',codes(m),{('NOT BUILT','pl')})
 d,m=studio(); m.d['verdicts']=[v for v in m.d['verdicts'] if not (v['artifact']=='film' and v['gate'] in('sequence','shot'))]; m.save(); g=codes(m); report('REG-35b','a film whose movement and shot reviews were never recorded',('NO VERDICT','film') in g,f'{sorted(g)}')
