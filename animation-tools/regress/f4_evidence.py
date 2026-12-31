@@ -446,9 +446,16 @@ if ONLY in('','FIX'):
             return line('RND-05','arm',S['bad'],'swap')+line('RND-06','arm|leg',[1,1] if S['worse'] else None,'order')+line('RND-05','leg',None,'')
         GS.ROUTES['sheet-check']['test-rendered']=(route,['gates/rendered.py'])
         def j(o):
-            if not GL.record():
-                true(o); GL.record().source('made up',True,PEOPLE['test-owner'],'synthetic control only')
-            F=true(o); return S['forge'](F) if S['bad'] is None else F
+            F=true(o)
+            # This fixture deliberately redrafts its own original source.
+            # A changed source is not authorized by the previous grant. Renew
+            # using this throwaway test owner only after runner registration,
+            # then run again to independently inspect the fresh repair.
+            mm=GL.record()
+            if mm is not None and not mm.source_ok():
+                mm.source('made up',True,PEOPLE['test-owner'],'synthetic exact-source control only')
+                F=true(o)
+            return S['forge'](F) if S['bad'] is None else F
         return S,j
     def redo(S,o,**k):
         n_[0]+=1; asset=hs/'arm.json'; asset.write_text(json.dumps(dict(shows='an arm',take=n_[0])))

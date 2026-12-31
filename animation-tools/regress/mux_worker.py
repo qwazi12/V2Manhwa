@@ -54,8 +54,8 @@ class Cases(unittest.TestCase):
         from manifest import Manifest
         policy=copy.deepcopy(PL.POLICY);policy['gates']['sound-master']={'sound-master':MW.SM.RULES};policy['gates']['sound-worker-report']={'listening':MW.SM.LISTEN_RULES}
         with tempfile.TemporaryDirectory() as tmp:
-            base=Path(tmp).resolve();project=base/'project';project.mkdir();trust,people=keys.make(base/'keys-only',{'owner-test':'owner','reviewer-test':'reviewer'});m=Manifest(project/'manifest.json',project='mock PCM scope metadata only',trust=trust);m.source('synthetic metadata',True,by=people['owner-test'],note='test fixture only')
-            report=project/'report.json';report.write_text('{}');m.register('report','sound-worker-report',report.name)
+            base=Path(tmp).resolve();project=base/'project';project.mkdir();trust,people=keys.make(base/'keys-only',{'owner-test':'owner','reviewer-test':'reviewer'});m=Manifest(project/'manifest.json',project='mock PCM scope metadata only',trust=trust)
+            report=project/'report.json';report.write_text('{}');m.register('report','sound-worker-report',report.name);m.source('synthetic metadata',True,by=people['owner-test'],note='test fixture only')
             D=dict(format=MW.SM.FORMAT,version=MW.SM.VERSION,roles={'report':MW.SM.pin('report',m.d['artifacts']['report'])},clock=dict(samples_per_channel=48000),pcm=dict(pcm_sha256={'mix':'a'*64,'voice':'b'*64,'effects':'c'*64}),cue_scope=[dict(id='step')],voice_slots=[])
             master=project/'master.json';master.write_bytes(MW.enc(D));m.register('master','sound-master',master.name,parents=['report'])
             def run(i):return GS.run_gates(m,i,policy,GS.Ctx(project,{},m.file(i),m=m,id=i))
