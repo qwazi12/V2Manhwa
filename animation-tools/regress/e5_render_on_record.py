@@ -91,7 +91,7 @@ class Test(unittest.TestCase):
     def test_stale_mock_authority(self):
         class Mock:pass
         m=Mock();a=dict(kind='code',sha256=P.sha(b'a'),parents=[],shot=None,frames=None,draft=False,draws=None,version=1);a['fp']=P.fingerprint(a['kind'],a['sha256'],[],None,None,False,None)
-        parent=dict(id='p',sha256=a['sha256'],fp=a['fp'],version=0);b=dict(a,parents=[parent]);b['fp']=P.fingerprint(b['kind'],b['sha256'],b['parents'],None,None,False,None);m.d={'artifacts':{'p':a,'b':b}}
+        parent=dict(id='p',sha256=a['sha256'],fp=a['fp'],version=2);b=dict(a,parents=[parent]);b['fp']=P.fingerprint(b['kind'],b['sha256'],b['parents'],None,None,False,None);m.d={'artifacts':{'p':a,'b':b}}
         with self.assertRaises(P.Refused):P.parents_current(m,'b')
     def test_mock_live_boundary(self):
         # Mock approval, not actual signer enrolment. Exact registered source

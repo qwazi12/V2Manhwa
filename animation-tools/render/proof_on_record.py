@@ -25,7 +25,7 @@ for _d in ('studio','gates','grey3d','finish','render'):
     if str(ROOT/_d) not in sys.path:sys.path.insert(0,str(ROOT/_d))
 from motion3_clock import MotionClock,ShotClock,validate_partition
 from rendered import finding,stamp_all
-from manifest import Manifest,fingerprint,gates_for
+from manifest import Manifest,fingerprint,gates_for,record_fingerprint,dependency_refs
 import request as RQ
 import bloodshot_layers as BL
 import layerplan as LP
@@ -304,8 +304,8 @@ def source_paths(project,repo,record):
     return allowed
 
 def parents_current(m,i):
-    a=m.d['artifacts'][i];p=a['parents'];need(len({q['id'] for q in p})==len(p),'RPO-01','duplicate direct registered parents')
-    need(a.get('fp')==fingerprint(a['kind'],a['sha256'],p,a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws')),'RPO-01','registered artifact fingerprint changed')
+    a=m.d['artifacts'][i];p=dependency_refs(a)
+    need(a.get('fp')==record_fingerprint(a),'RPO-01','registered artifact fingerprint changed')
     for q in p:
         x=m.d['artifacts'].get(q['id']) or {}
         need(all(q.get(k)==x.get(k) for k in ('sha256','fp','version')),'RPO-01','stale direct registered parent')
@@ -367,9 +367,9 @@ def on_record(m,policy,candidate,*,project=None,repo=ROOT.parent,reload=True,dec
         pin=dict(request_id=qid,ledger_id=lid,source_sha256=sha(canonical(live.d['source'])),request_sha256=A[qid]['sha256'],request_fp=A[qid]['fp'],ledger_sha256=la['sha256'],ledger_fp=la['fp'],input_sha256=sha(canonical(q['inputs'])))
         def rr(ref):
             rid=ref['id'];v=A[rid];need(rid in rasters and v['sha256']==ref['sha256'] and not live.problems([rid],policy),'RPO-01','raster current registered authority missing')
-            # This proof intentionally recognizes current sole-request raster
-            # parent as TECHNICAL only; it cannot authorize actual return lineage.
-            rpar=[p for p in v['parents'] if p['id']==qid];need(len(rpar)==1 and all(p['id']==qid or A[p['id']]['kind'] in ('code','data') for p in v['parents']),'RPO-01','raster not bound to exact request')
+            # Legacy request-only or closed selected source pair; neither
+            # certifies art by itself. Separate RPV independently checks uses.
+            BL.raster_roles(live,v,qid)
             return registered(rid,MAX_PNG)
         base=confined(live.file(candidate),root).parent
         for r,rows in q['rates'].items():

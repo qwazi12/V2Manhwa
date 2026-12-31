@@ -15,7 +15,7 @@ if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 import bloodshot_scene as BS
 import request as RQ
 from rendered import steady
-RULES='bs-layers-1'; RASTER_RULES='bs-raster-1'; FORMAT=BS.FORMAT
+RULES='bs-layers-2'; RASTER_RULES='bs-raster-2'; FORMAT=BS.FORMAT
 
 def req(ok,text): BS.require(ok,text)
 def hash_json(o): return BS.sha(json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False).encode())
@@ -29,13 +29,23 @@ def read_file(m,i,max_bytes=BS.MAX_BYTES):
     st=p.stat(); req(stat.S_ISREG(st.st_mode) and st.st_size<=max_bytes and not getattr(st,'st_flags',0)&0x40000000,'artifact unavailable or exceeds safe local bound')
     b=steady(p); req(BS.sha(b)==m.d['artifacts'][i]['sha256'],'registered artifact byte mismatch'); return b
 
+def raster_roles(m,v,qid=None):
+    """Closed selected parent shapes. Legacy technical-only rasters cannot
+    satisfy separate provenance gate. Guard refs never supply a selected role."""
+    from manifest import dependency_refs,record_fingerprint
+    req(v.get('kind')=='bloodshot-raster','wrong raster kind')
+    refs=dependency_refs(v);req(v.get('fp')==record_fingerprint(v),'raster fingerprint changed')
+    for ref in refs:
+        a=m.d['artifacts'].get(ref['id']) or {}
+        req(all(a.get(k)==ref[k] for k in ('sha256','fp','version')),'stale raster source/guard parent')
+    parents=v['parents']; by={m.d['artifacts'][p['id']]['kind']:p['id'] for p in parents}
+    req(len(by)==len(parents) and set(by) in ({'renderrequest'},{'renderrequest','cel-candidate','cel-return-set'},{'renderrequest','plate','background-plate-catalog'}),'raster requires exact direct request and approved source role pair, or legacy diagnostic request only')
+    req(qid is None or by['renderrequest']==qid,'raster belongs to another renderrequest')
+    return by
+
 def raster_request(m,policy,rid,qid=None):
-    v=m.d['artifacts'].get(rid) or {}; req(v.get('kind')=='bloodshot-raster','wrong raster kind')
-    p=v.get('parents',[]); req(len(p)==1,'raster needs exact direct renderrequest parent')
-    ref=p[0]; parent=m.d['artifacts'].get(ref['id']) or {}
-    req(parent.get('kind')=='renderrequest' and all(parent.get(k)==ref.get(k) for k in ('sha256','fp','version')),'stale/foreign raster request parent')
-    req(qid is None or qid==ref['id'],'raster belongs to another renderrequest')
-    q=json.loads(read_file(m,ref['id'],64*1024*1024)); reasons=RQ.verify(m,policy,q); req(not reasons,'raster request does not stand: '+'; '.join(reasons)[:400]); return q
+    v=m.d['artifacts'].get(rid) or {}; by=raster_roles(m,v,qid);i=by['renderrequest']
+    q=json.loads(read_file(m,i,64*1024*1024)); reasons=RQ.verify(m,policy,q); req(not reasons,'raster request does not stand: '+'; '.join(reasons)[:400]); return q
 
 def raster_pixels(b,q):
     W,H=q['size']; req(type(W) is int and type(H) is int and 16<=W<=3840 and W*9==H*16,'bounded exact 16:9 raster required')
@@ -46,8 +56,8 @@ def raster_pixels(b,q):
 
 def raster_findings(m,policy,i):
     try:
-        q=raster_request(m,policy,i); d=raster_pixels(read_file(m,i,32*1024*1024),q)
-        return [dict(rule='BSR-01',verdict='PASS',shot='all',frames=None,observed=f"Technical raster only: exact request {q['id']}; BGRA {d['decoded_bgra_sha256']}; nonzero/opaque alpha {d['visible_pixels']}/{d['opaque_pixels']}, bbox {d['bbox']}",expected='exact registered request dimensions and pixel bytes; NOT artistic/owner approval')]
+        q=raster_request(m,policy,i); roles=raster_roles(m,m.d['artifacts'][i]); d=raster_pixels(read_file(m,i,32*1024*1024),q)
+        return [dict(rule='BSR-01',verdict='PASS',shot='all',frames=None,observed=f"Technical raster only ({'legacy sole request: no artwork provenance' if len(roles)==1 else 'typed source roles, ledger provenance gate still required'}): exact request {q['id']}; BGRA {d['decoded_bgra_sha256']}; nonzero/opaque alpha {d['visible_pixels']}/{d['opaque_pixels']}, bbox {d['bbox']}",expected='exact registered request dimensions and pixel bytes; NOT artistic/owner approval')]
     except (RQ.Refused,KeyError,IndexError,TypeError,ValueError,OSError,AttributeError,OverflowError) as e:
         return [dict(rule='BSR-01',verdict='FAIL',shot='all',frames=None,observed=str(e)[:500],expected='exact registered RGBA and direct renderrequest parent')]
 
@@ -75,8 +85,8 @@ def inspect(m,policy,i):
         req(v['kind']=='bloodshot-raster' and v['sha256']==ref['sha256'],'wrong raster kind/hash')
         req(RQ.gates_for(policy,v['kind'])[0].get('bloodshot-raster')==RASTER_RULES,'typed raster gate missing/stale')
         req(not m.problems([rid],policy),'raster has a manifest problem')
-        # The exact request already stands; every raster's sole parent must name it.
-        p=v['parents']; req(len(p)==1 and p[0]['id']==qid and all(p[0][k]==m.d['artifacts'][qid][k] for k in ('sha256','fp','version')),'foreign raster request parent')
+        # The exact request already stands; typed sources are separate selected roles.
+        raster_roles(m,v,qid)
         used.add(rid); b=read_file(m,rid,32*1024*1024); raster_bytes+=len(b)
         W,H=q['size']; decoded_bytes+=W*H*4; req(raster_bytes<=BS.MAX_BYTES and decoded_bytes<=2_000_000_000,'raster budget exceeded')
         actual[rid]=raster_pixels(b,q)
