@@ -11,13 +11,16 @@ from f6_motion import STORIES
 from f6_plan_world import data as world_data
 import worker as W
 
-def make_project(h,k):
-    P,_,contract,ss,paths=contract_fixture(k,h); key=next(iter(ss)); raw=h/'story.txt';raw.write_text(STORIES[k])
+def make_project(h,k,source_text=None):
+    # Test author explicitly supplies the setting for the second story; the
+    # incomplete original remains a separate negative regression.
+    if source_text is None:source_text=STORIES[k] if k==0 else 'A clerk waits by a wooden counter in a room. The clerk looks at a clock.'
+    P,_,contract,ss,paths=contract_fixture(k,h,source_text); key=next(iter(ss)); raw=h/'story.txt';raw.write_text(source_text)
     # A real actor-specific numeric fixture, never a production-approved rig.
     # The guide must not be asked to equate fixture-tall with another actor.
     src_rig=Path(paths[key]);rig=json.loads(src_rig.read_text());who=P['characters'][0]['id'];rig['character']=who;src_rig.write_bytes(W.canon(rig)+b'\n')
     contract['actors'][who]['character_id']=who;contract['actors'][who]['skeleton_sha256']=W.sha(src_rig.read_bytes())
-    constraint=write(h/'contract-template.json',contract);world_template=write(h/'world-template.json',world_data(k)[2]); intent=write(h/'audio-intent.json',dict(format='audio-intent-1',narration='wordless',effects=True,reason='explicit diagnostic text-only fixture'))
+    constraint=write(h/'contract-template.json',contract);world_template=write(h/'world-template.json',world_data(k,source_text)[2]); intent=write(h/'audio-intent.json',dict(format='audio-intent-1',narration='wordless',effects=True,reason='explicit diagnostic text-only fixture'))
     helper=h/'helper.py'
     helper.write_text("""import sys,json,hashlib
 from pathlib import Path

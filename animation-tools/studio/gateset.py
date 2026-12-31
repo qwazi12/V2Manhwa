@@ -100,7 +100,7 @@ def g_rig(c):
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG, pack_visual_review as PAV
-from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW
+from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO
@@ -138,6 +138,7 @@ ROUTES={
  'air-roster':{'roster':(NG.world_compile,WORLDPLAN),'material-proof':(WSP.gate,WSPCODE)},
  'world-compile':{'compile':(NG.world_compile,WORLDPLAN),'source-proof':(WSP.gate,WSPCODE)},
  'actor-visibility':{'visibility':(VIS.gate,['world/visibility_worker.py','world/state_gate.py','world/actor_state.py','gates/motion_camera.py','motion/worker.py','grey3d/motion3_clock.py'])},
+ 'source-state-effects':{'source-state-effects':(SSE.gate,['world/source_state_effects.py','plan/schema.py','plan/story.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py'])},
  'prop-continuity':{'prop-continuity':(PCW.gate,['world/prop_continuity.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py','world/background_plan.py','motion/stage.py','plan/schema.py','character/skeleton.py'])},
  'actor-state-tracks':{'actors':(WG.actors,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','world/visibility_worker.py','grey3d/motion3_clock.py']),'actor-art':(APERF.gate,['world/actor_performance.py','world/state_gate.py','world/actor_state.py','world/visibility_worker.py','world/source_proof.py','grey3d/motion3_clock.py','plan/schema.py'])},
  'air-tracks':{'air':(WG.air,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-air':(AINV.gate,['world/air_invariants.py','world/state_gate.py','world/motion3_air.py','world/source_proof.py','grey3d/motion3_clock.py'])},
@@ -151,8 +152,8 @@ ROUTES={
  'asset-catalog':{'catalog':(PG.catalog,PACK)},
  'asset-pack':{'pack':(PG.gate,PACK),'visual-art':(PAV.gate,['assets/pack_visual_review.py']+PACK)},
  'cel-job-set':{'cel-jobs':(CEL.jobs_gate,CELCODE)},
- 'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE),'visual-art':(CVR.return_set,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py'])},
- 'cel-candidate':{'visual-art':(CVR.candidate,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py'])},
+ 'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE),'visual-art':(CVR.return_set,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
+ 'cel-candidate':{'visual-art':(CVR.candidate,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
  'native-preview-plan':{'preview-plan':(BP.gate,['motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','grey3d/motion3_clock.py','studio/manifest.py']),'visual':(PRV.plan_visual_gate,PREVIEW)},
  'native-preview-frame':{'identity':(PRV.frame_gate,PREVIEW)},
  'native-preview-proof':{'proof':(PRV.gate,PREVIEW)},

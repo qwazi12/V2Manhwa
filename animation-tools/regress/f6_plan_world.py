@@ -5,8 +5,8 @@ R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R)]
 from f6_motion import fixture,numeric_skeleton,S
 from world import plan_world as W,actor_state as A,motion3_air as AIR
 
-def data(k):
-    p,l,s=fixture(k);n=s['samples_n'];end=n-1;who=p['characters'][0]['id']
+def data(k,source_text=None):
+    p,l,s=fixture(k,source_text);n=s['samples_n'];end=n-1;who=p['characters'][0]['id']
     d=dict(format=W.FORMAT,plan_sha256=W.raw_sha(W.canon(p)),stage_sha256=W.raw_sha(W.canon(s)),
            actors={who:[dict(i=[0,end],condition='healthy',intent='authored diagnostic movement',attention=dict(kind='point',point_m=[1.,1.55,3.]),breathing=True,still_reason='waiting by counter',source='independent synthetic test directive')]},
            props={x['id']:dict(source='synthetic metric prop fixture',max_speed_mps=5.,attachments=[]) for x in p['props']},
