@@ -44,7 +44,61 @@ import sys,os,re,json,ast,subprocess,hashlib,time,random,uuid,datetime,shutil,un
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio')]
 import policy as PL, gateset, obligations, bodies, conversion, voice; from manifest import Manifest,sha,Blocked,promote
 SKIP={'out','archive','audit','projects'}
-MEDIA={'.png','.jpg','.jpeg','.webp','.gif','.exr','.tif','.tiff','.mp4','.mov','.mkv','.webm','.avi','.wav','.mp3','.aac','.m4a','.flac'}      # a file of these is a picture, a film or a sound, and is made as such: never as a raw kind, which no gate looks at
+MEDIA={'.png','.jpg','.jpeg','.webp','.gif','.exr','.tif','.tiff','.bmp','.heic','.heif','.avif','.mp4','.m4v','.mov','.mkv','.webm','.avi','.mpeg','.mpg','.ts','.mts','.m2ts','.wmv','.flv','.wav','.mp3','.aac','.m4a','.flac','.ogg','.opus','.aif','.aiff'}      # a file of these is a picture, a film or a sound, and is made as such: never as a raw kind, which no gate looks at
+FINAL_SUFFIXES={'.mov','.mp4'}  # exact registered film kind and independently decoded gates are still required
+def movie_signature(p):
+    p=Path(p)
+    with p.open('rb') as f:b=f.read(16)
+    return len(b)>=8 and b[4:8] in (b'ftyp',b'moov',b'mdat',b'free',b'wide',b'skip',b'styp') and (int.from_bytes(b[:4],'big') in (0,1) or 8<=int.from_bytes(b[:4],'big')<=p.stat().st_size)
+def media_signature(p):
+    """Conservative byte-prefix detection, not a decoder or approval.
+    Raw data outputs must not hide recognized media under another filename.
+    An unrecognized signature never makes a file eligible for release.
+    """
+    p=Path(p)
+    with p.open('rb') as f:b=f.read(64)
+    if b.startswith((b'\x89PNG\r\n\x1a\n',b'\xff\xd8\xff',b'GIF87a',b'GIF89a',b'v/1\x01',b'II*\x00',b'MM\x00*',b'BM',b'\x1aE\xdf\xa3',b'fLaC',b'OggS',b'ID3',b'FLV',b'\x00\x00\x01\xba',b'\x00\x00\x01\xb3')):
+        return True
+    if len(b)>=12 and ((b[:4] in (b'RIFF',b'RF64') and b[8:12] in (b'WAVE',b'AVI ',b'WEBP')) or (b[:4]==b'FORM' and b[8:12] in (b'AIFF',b'AIFC'))):return True
+    # ISO BMFF / QuickTime boxes, including an extensionless or renamed MP4/MOV.
+    return movie_signature(p)
+
+def release_target(P,release,POL):
+    """Reject undeclared, intermediate or diagnostic destinations before stages run."""
+    i,dest=release
+    matches=[(st,o) for st in P['stages'] for o in st.get('makes',[]) if o['id']==i]
+    def issue(detail):return dict(code='NOT FINAL FILM',artifact=i,gate='playback',detail=detail)
+    if len(matches)!=1:return issue('release target is not a unique declared stage output')
+    st,o=matches[0]
+    if o['kind']!='film':return issue('only a declared final film can be released, never raw data or another intermediate kind')
+    if st.get('diagnostic') or st.get('draft') or o.get('draft'):
+        return issue('diagnostic or draft output is not a final film')
+    film_gates=POL.get('gates',{}).get('film',{})
+    if (POL.get('human',{}).get('playback')!='owner' or film_gates.get('playback')!='owner-1'
+        or any(not film_gates.get(k) or film_gates[k]=='not-built' for k in ('timeline','final-decoded','sequence','shot'))):
+        return issue('final film policy is missing mandatory decoded-film, semantic or owner playback gates')
+    suffix=Path(o['path']).suffix.lower()
+    if suffix not in FINAL_SUFFIXES or Path(dest).suffix.lower()!=suffix:
+        return issue('final output and release destination must use the same supported film container suffix')
+    return None
+
+def release_registered(m,i,POL,dest):
+    """Second boundary on current registered bytes; low-level promote repeats it."""
+    a=m.d['artifacts'].get(i,{})
+    def issue(detail):return dict(code='NOT FINAL FILM',artifact=i,gate='playback',detail=detail)
+    if a.get('kind')!='film' or a.get('draft'):return issue('registered output is not a non-draft final film')
+    p=m.file(i)
+    if p.suffix.lower() not in FINAL_SUFFIXES or p.suffix.lower()!=Path(dest).suffix.lower():
+        return issue('registered film container suffix differs from the requested release container')
+    try:
+        if not movie_signature(p):return issue('registered film has no recognized container signature')
+    except OSError:return issue('registered film bytes cannot be checked')
+    rv=POL.get('gates',{}).get('film',{}).get('playback')
+    v=m.verdict(i,'playback',rv)
+    if (POL.get('human',{}).get('playback')!='owner' or rv!='owner-1' or not v or v['verdict']!='PASS'
+        or not m._signed(v,'owner',action='verdict',i=i,gate='playback',rule_version=rv,finding='',decision=v['verdict'],evidence=v['evidence'])):
+        return issue('owner-signed playback PASS for the exact registered final film is missing')
+    return None
 obligations.PART_OF.setdefault('motion','movement')          # motion-3 is the movement of a film as much as the older bake is
 def closure(p,seen):
     """the script and every script of these tools it imports, all the way down"""
@@ -173,6 +227,11 @@ def run(project,out=None,quiet=False,release=None):
     except Invalid as x:
         if not quiet: [print('INVALID',b) for b in x.args[0]]
         return dict(project=str(Path(project).name),invalid=x.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
+    if release:
+        problem=release_target(P,release,PL.POLICY)
+        if problem:
+            if not quiet:print('NOT RELEASED',problem['detail'])
+            return dict(project=P['name'],stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[problem])),3
     (out/'logs').mkdir(parents=True,exist_ok=True); rid=uuid.uuid4().hex[:12]; POL=PL.POLICY
     import lineage                                              # here, because lineage reads this module
     def log(level,msg,**k):
@@ -290,7 +349,7 @@ def run(project,out=None,quiet=False,release=None):
                 A=m.d['artifacts']; a=A.get(o['id'])
                 if not a or Path(a['path']).parts[:2]!=('.store',sid) or Path(*Path(a['path']).parts[3:])!=Path(os.path.normpath(o['path'])): return False
                 f=m.file(o['id'])
-                return a['kind']==o['kind'] and f.is_file() and sha(f)==a['sha256'] and a.get('note','').endswith('key '+key) and lineage.proven(m,o['id'],st) and bool(a.get('draft'))==draft and sorted((p['id'],p['fp'],p['version']) for p in a['parents'])==snap
+                return a['kind']==o['kind'] and f.is_file() and not (o['kind'] in POL['raw'] and media_signature(f)) and sha(f)==a['sha256'] and a.get('note','').endswith('key '+key) and lineage.proven(m,o['id'],st) and bool(a.get('draft'))==draft and sorted((p['id'],p['fp'],p['version']) for p in a['parents'])==snap
             if all(current(o) for o in st['makes']): row['state']='CURRENT'; log('INFO','outputs are current, not run again',stage=sid,state='CURRENT')
             else:
                 lost=[i for i in views() if i in ins]
@@ -309,6 +368,14 @@ def run(project,out=None,quiet=False,release=None):
                         try: rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
                         except subprocess.TimeoutExpired: rc=-1; lf.write('timed out\n')
                     lost=[o['id'] for o in st['makes'] if not ((sd/o['path']).is_file() and (sd/o['path']).stat().st_size>0)]
+                    # Check actual raw output bytes, not only filename extensions.
+                    # Never follow a staged symlink while classifying bytes.
+                    for o in st['makes']:
+                        p=sd/o['path']
+                        if o['kind'] in POL['raw'] and p.is_file() and not any(q.is_symlink() for q in (p,*[x for x in p.parents if x!=sd and sd in x.parents])):
+                            try:
+                                if media_signature(p):lost.append(o['id']+' (media bytes disguised as raw data)')
+                            except OSError:lost.append(o['id']+' (cannot classify raw output bytes)')
                     # Do not follow a generated symlink (including nested paths)
                     # or a hardlink to an external input when sealing output.
                     unsafe=[str(p.relative_to(sd)) for p in sd.rglob('*') if p.is_symlink() or (p.is_file() and p.stat().st_nlink>1)]
@@ -325,7 +392,11 @@ def run(project,out=None,quiet=False,release=None):
                     if moved: row.update(state='FAILED',why=[f'input {i} changed while the stage was running (it is not the version this stage read); nothing was published' for i in moved])
                     elif all(current(o) for o in st['makes']): row['state']='CURRENT'; row['why']=['another run published the same work first; this run\'s copy was discarded']
                     else:
-                        for o in st['makes']: os.chmod(sd/o['path'],0o444)
+                        for o in st['makes']:
+                            p=sd/o['path']
+                            if o['kind'] in POL['raw'] and media_signature(p):
+                                raise ValueError('media bytes disguised as raw output: '+o['id'])
+                            os.chmod(p,0o444)
                         slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,[fmt(x,sd) for x in st['run']],began); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
                         for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; receipt {slip}; key {key}",draws=o.get('draws'))
                         row['state']='RAN'
@@ -377,6 +448,8 @@ def run(project,out=None,quiet=False,release=None):
         else:
             try:
                 last=Manifest(out/'manifest.json',project=P['name'],trust=m.trust); last.confirms=confirms
+                problem=release_registered(last,i,POL,dest)
+                if problem:raise Blocked([problem])
                 promote(last,i,POL,dest,gateset.witness(m)); rep['released']=dict(artifact=i,dest=str(dest)); L+=['',f'## Release of {i}',f'**RELEASED** to {dest}']; log('INFO',f'{i} released',state='RELEASED')
             except Blocked as x: code=3; rep['release']['blocked']=True; rep['release']['problems']=x.problems; L+=['',f'## Release of {i}','**NOT RELEASED**']+[f"- {q['code']} {q['artifact']}: {q['detail'][:200]}" for q in x.problems[:40]]; log('WARN',f'{i} not released',state='NOT RELEASED')
         (out/'gate-report.json').write_text(json.dumps(rep,indent=1))

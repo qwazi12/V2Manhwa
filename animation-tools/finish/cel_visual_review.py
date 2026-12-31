@@ -10,11 +10,11 @@ import cv2,numpy as np
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
-from finish import cel_on_record as CEL,cel_geometry_qc as CQ
+from finish import cel_on_record as CEL,cel_geometry_qc as CQ,cel_join_qc as CJ
 from assets import pack_gate as PG
 from manifest import Manifest
 
-RULES='cel-visual-review-2'
+RULES='cel-visual-review-3'
 PART_CHECKS=('actor-identity','side-orientation','anatomy-shape','joint-seam',
              'design-material-colour','pose-registration','occlusion-silhouette')
 HAND_EXTRA=('finger-count-and-side','thumb-opposition','grip-contact')
@@ -124,11 +124,66 @@ def candidate(c):
     except (Bad,ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,SystemExit) as e:
         return [finding(c,'CELV-00','FAIL',str(e)[:300],c.id,'measured')]
 
+MAX_JOIN_FINDINGS=150000
+
+def joins_from_current(c,rows):
+    """Actual pre-composite join checks from independently current canonical
+    skeleton/pose/layer roster, not a renderer's coincident screen labels.
+    A job set must be bounded; large work is partitioned, not silently sampled.
+    """
+    m,rec,a=CEL.parent_scope(c,'cel-return-set')
+    jid=CEL.one(a,rec,'cel-job-set');jobset=CEL.read(rec[jid][0])
+    def bytes_for(ref):
+        p,v=rec[ref['id']];need(CEL.pin(v)==ref,'stale exact source pin in cel jobset')
+        return CEL.RD.steady(p)
+    I=jobset['inputs'];sk={}
+    for who,ref in jobset['packs'].items():
+        p,v=rec[ref['id']];need(CEL.pin(v)==ref,'stale exact actor pack')
+        sid=CEL.one(v,rec,'skeleton');sk[who]=CEL.RD.steady(rec[sid][0])
+    prep=CJ.prepare(jobset,bytes_for(I['motion']),bytes_for(I['camera']),bytes_for(I['plan']),sk)
+    by={r['job']:r for r in rows};jobs={j['id']:j for j in jobset['jobs']}
+    need(len(by)==len(rows) and set(by)==set(jobs),'missing or duplicate actual raster roster')
+    def alpha(jid):
+        r=by.get(jid)
+        if r is None:return None
+        ref=r['cel'];p,v=rec[ref['id']];need(CEL.pin(v)==ref,'candidate changed before join audit')
+        return alpha_current(p,jobs[jid],r['measurements'])
+    groups={};frame_count=join_count=measured_count=0;out=[]
+    # Per native sample/raster set only once, with all exact rate uses in scope.
+    for (r,s,t),group in prep['frames'].items():
+        key=(s,t,tuple(sorted(j['id'] for j in group.values())))
+        groups.setdefault(key,[]).append(r)
+    for (shot,i,_),rates in sorted(groups.items()):
+        rates=sorted(rates,key=int);rate=rates[0];frame_count+=1
+        A=CJ.audit_frame(prep,shot,i,alpha,rate=rate);join_count+=A['required_join_count'];measured_count+=A['measured_join_count']
+        if join_count>MAX_JOIN_FINDINGS:
+            return out+[finding(c,'CELV-05','NEEDS REVIEW','join audit exceeds bounded unit budget; partition native work into exact nonoverlapping scopes, no partial coverage approved',c.id+'/budget')]
+        for q in A['findings']:
+            exact=q.get('exact') or {};unit=f"{shot}/{i}/{','.join(rates)}/{q['entity']}"
+            # No visual seam is owed for two independently measured transparent
+            # out/absent parts. All ambiguous visibility/connector cases stay held.
+            ids=exact.get('jobs') or []
+            invisible=bool(len(ids)==2 and all(jobs[j]['disposition']=='TRANSPARENT_ONLY'
+                         and by[j]['measurements']['visible_pixels']==0 for j in ids))
+            v=q['verdict'];kind='measured' if v=='FAIL' else 'proxy' if q.get('metrics') else 'declared'
+            if invisible and v!='FAIL':v='PASS';kind='measured'
+            d=dict(native_tick=i,shot=shot,rates=sorted(rates),join=q,jobset=prep['jobset_digest'],invisible=invisible)
+            f=finding(c,'CELV-05',v,'two exact absent/out layers are empty' if invisible and v=='PASS' else q['observed'],
+                      unit,kind,dict(scope_sha256=CEL.digest(d),exact=d))
+            out.append(f)
+        if not A['coverage_complete']:
+            out.append(finding(c,'CELV-05','FAIL','incomplete exact canonical join raster roster',f'{shot}/{i}/coverage','measured'))
+    need(groups and join_count>0,'no actual required canonical joins derived')
+    CEL.unchanged(c,m,rec)
+    out.append(finding(c,'CELV-06','PASS',f'{frame_count} exact unique native frame groups, {join_count} required joins, {measured_count} measured joins; scoped unresolved evidence separately held',c.id+'/roster','measured'))
+    return out
+
 def return_set(c):
     try:
         rows,missing=CEL.inspect_returns(c)
         if missing:return [finding(c,'CELV-03','NEEDS REVIEW','required candidate raster jobs missing: '+str(len(missing)),i) for i in missing]
         need(rows,'no returned cels')
+        joined=joins_from_current(c,rows)
         from gateset import witness_rows
         from policy import POLICY
         M=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
@@ -143,8 +198,8 @@ def return_set(c):
                 or M.findings(i,'visual-art',rule_version=rv)
                 or not any(x['rule']=='CELV-01' and x['verdict']=='PASS' for x in live)):
                 open_jobs.append(r['job'])
-        if open_jobs:return [finding(c,'CELV-03','NEEDS REVIEW','exact current candidate visual evidence or signed scopes not yet complete',i) for i in open_jobs]
-        return [finding(c,'CELV-03','PASS','exact current scoped raster review complete for each returned native job',r['job'],'measured') for r in rows]
+        if open_jobs:return joined+[finding(c,'CELV-03','NEEDS REVIEW','exact current candidate visual evidence or signed scopes not yet complete',i) for i in open_jobs]
+        return joined+[finding(c,'CELV-03','PASS','exact current scoped raster review complete for each returned native job',r['job'],'measured') for r in rows]
     except (Bad,ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,SystemExit) as e:
         return [finding(c,'CELV-00','FAIL',str(e)[:300],c.id,'measured')]
 
@@ -152,5 +207,7 @@ REGISTRY=[
  dict(id='CELV-00',family='art-visual',purpose='invalid registered raster or current work-order scope fails',applies_to=['asset','character'],inputs=['cel-candidate','cel-job-set'],unit='native-cel-visual',tolerance='exact',tolerance_source='registered native work order',department='drawing',severity='blocking',controls=['cel_visual_review:test_native_scope'],faults=['cel_visual_review:test_wrong_scope'],checker='finish/cel_visual_review.py:candidate'),
  dict(id='CELV-01',family='art-visual',purpose='exact current raster and native job technical coverage',applies_to=['asset','character'],inputs=['cel-candidate','cel-job-set'],unit='native-cel-visual',tolerance='exact',tolerance_source='registered native work order and decoded raster',department='drawing',severity='blocking',controls=['cel_visual_review:test_native_scope'],faults=['cel_visual_review:test_wrong_scope'],checker='finish/cel_visual_review.py:candidate'),
  dict(id='CELV-02',family='art-visual',purpose='individual independent visual review of every part/side/anatomy/join, source/material and guide scope',applies_to=['asset','character','body-part'],inputs=['cel-candidate','cel-job-set','asset-pack'],unit='native-cel-visual',tolerance='exact',tolerance_source='current approved source and actual raster',department='drawing',severity='blocking',controls=['cel_visual_review:test_scope_per_part'],faults=['cel_visual_review:test_missing_or_unexpected_paint'],checker='finish/cel_visual_review.py:candidate'),
- dict(id='CELV-04',family='art-visual',purpose='quantitative independent alpha geometry evidence, hard detached or missing paint and scoped uncertain stretch/connector/extent',applies_to=['asset','body-part'],inputs=['cel-candidate','cel-job-set'],unit='native-cel-visual',tolerance='exact measurable presence; uncalibrated shape proxy',tolerance_source='independent pose projection and actual decoded alpha',department='drawing',severity='blocking',controls=['cel_geometry_qc:test_controls'],faults=['cel_geometry_qc:test_faults'],checker='finish/cel_visual_review.py:candidate'),
+ dict(id='CELV-04',family='art-visual',purpose='quantitative independent alpha geometry evidence, hard detached or missing paint and scoped uncertain stretch/connector/extent',applies_to=['asset','body-part'],inputs=['cel-candidate','cel-job-set'],unit='native-cel-visual',tolerance='exact measurable presence; uncalibrated shape proxy',tolerance_source='independent pose projection and actual decoded alpha',department='drawing',severity='blocking',controls=['cel_geometry_qc:test_two_unrelated_geometry_controls'],faults=['cel_geometry_qc:test_stretch_30_percent_and_offset'],checker='finish/cel_visual_review.py:candidate'),
+ dict(id='CELV-05',family='art-visual',purpose='independent canonical shared-joint connector review and gross detached bridge failure',applies_to=['body-part','frame'],inputs=['cel-return-set','cel-candidate','asset-pack','skeleton','picture-plan'],unit='native-cel-visual',tolerance='exact registered native adjacency/geometry and measured alpha',tolerance_source='canonical skeleton and actual local visible bridge',department='drawing',severity='blocking',controls=['cel_join_qc:test_real_two_canonical_rig_topologies'],faults=['cel_join_qc:test_detached_ankle_and_neck'],checker='finish/cel_visual_review.py:return_set'),
+ dict(id='CELV-06',family='art-visual',purpose='exact complete native canonical join roster and explicit measured/unmeasured coverage',applies_to=['body-part','frame'],inputs=['cel-return-set','cel-candidate','asset-pack','skeleton','picture-plan'],unit='native-cel-visual',tolerance='exact',tolerance_source='canonical frame job roster',department='drawing',severity='blocking',controls=['cel_join_qc:test_real_two_canonical_rig_topologies'],faults=['cel_join_qc:test_missing_and_wrong_identity'],checker='finish/cel_visual_review.py:return_set'),
  dict(id='CELV-03',family='art-visual',purpose='every returned native job must have exact current independent visual evidence',applies_to=['asset','character','body-part'],inputs=['cel-return-set','cel-candidate'],unit='native-cel-visual',tolerance='exact',tolerance_source='live candidate gates and current signed reviews',department='drawing',severity='blocking',controls=['cel_visual_review:test_native_scope'],faults=['cel_visual_review:test_wrong_scope'],checker='finish/cel_visual_review.py:return_set')]

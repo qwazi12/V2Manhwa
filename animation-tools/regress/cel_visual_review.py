@@ -83,6 +83,35 @@ class Tests(unittest.TestCase):
             with patch.object(C,'make_jobs',return_value=S),patch.object(C,'measure_cel',return_value=meas()):
                 (d/'candidate.txt').write_text('changed')
                 self.assertEqual(V.candidate(c)[0]['verdict'],'FAIL')
+    def test_join_wrapper_current_registered_sources(self):
+        import runpy
+        T=runpy.run_path(str(R/'regress'/'cel_join_qc.py'))
+        J,raws,rig,_=T['fixture'](0);who=next(iter(rig))
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp);M=Manifest(d/'manifest.json',project='join metadata control')
+            def add(i,kind,raw,parents=()):
+                path=d/(i+'.json');path.write_bytes(raw)
+                M.register(i,kind,path.name,parents=list(parents),draft=True)
+                return C.pin(M.d['artifacts'][i])
+            for key,kind,raw in zip(('motion','camera','plan'),('motion','camera','picture-plan'),raws):
+                J['inputs'][key]=add(key,kind,raw)
+            add('rig','skeleton',rig[who]);J['packs'][who]=add('pack','asset-pack',b'{}',['rig'])
+            for j in J['jobs']:j['design']=J['packs'][who]
+            add('jobs','cel-job-set',C.canonical(J),['motion','camera','plan','pack'])
+            rows=[];alphas={}
+            for n,j in enumerate(J['jobs']):
+                ref=add('cel'+str(n),'cel-candidate',b'metadata only',['jobs'])
+                rows.append(dict(job=j['id'],cel=ref,measurements=meas()))
+                alphas[j['id']]=T['arr'](j)
+            add('returns','cel-return-set',b'{}',['jobs']+[r['cel']['id'] for r in rows])
+            c=GS.Ctx(d,{},d/'returns.json',m=M,id='returns')
+            with patch.object(V,'alpha_current',side_effect=lambda _,j,m:alphas[j['id']]):
+                F=V.joins_from_current(c,rows)
+            self.assertTrue(any(f['rule']=='CELV-05' and f['verdict']=='NEEDS REVIEW' and reviewable(f) for f in F),F)
+            self.assertTrue(any(f['rule']=='CELV-06' and f['verdict']=='PASS' for f in F),F)
+            p=d/'motion.json';p.write_bytes(p.read_bytes()+b' ')
+            with patch.object(V,'alpha_current',side_effect=lambda _,j,m:alphas[j['id']]):
+                with self.assertRaises(ValueError):V.joins_from_current(c,rows)
     def test_return_set_missing_unwaivable(self):
         with tempfile.TemporaryDirectory() as tmp:
             d=Path(tmp);M=Manifest(d/'manifest.json',project='return metadata');(d/'ret.json').write_text('{}')
