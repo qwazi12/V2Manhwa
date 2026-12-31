@@ -152,6 +152,9 @@ class ProcessWorker:
         self.clock=clock;self.sleep=sleep;self.term_grace=term_grace;self.kill_grace=kill_grace;self.availability=None
         need(0<term_grace<=5 and 0<kill_grace<=10,'invalid process reap grace')
     def doctor(self):
+        if platform.system()=='Linux':
+            from dag_sandbox_preflight import inspect_linux
+            self.availability=inspect_linux();return self.availability
         if platform.system()!='Darwin' or not SANDBOX.is_file() or not all(hasattr(os,k) for k in ('waitid','WNOWAIT','WEXITED','WNOHANG','killpg')):
             self.availability=dict(available=False,reason='required macOS Seatbelt and non-reaping waitid unavailable');return self.availability
         # Fixed no-op capability probe, NOT a stage command or media creation.
