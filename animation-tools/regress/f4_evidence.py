@@ -289,14 +289,31 @@ if ONLY in('','SND'):
     K('SND-LATE','one cue is 90 ms late','SND-04','thud',every=mix(at(thud=1.29),G0),good=mix(at(thud=1.29),G0))
     K('SND-DOUBLE','one cue is heard twice','SND-05','step1',every=mix(at()+[('step1',.5)],G0),good=mix(at()+[('step1',.5)],G0))
     vid=D_/'mute.mp4'; subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i',f'color=gray:s=64x36:r=24:d={LEN}','-c:v','mpeg4',str(vid)],check=True); K('SND-NO-TRACK','one delivered file has no sound track','SND-01',one=vid)
+    shift_=D_/'later.mp4'; subprocess.run(['ffmpeg','-v','error','-y','-i',str(muxed('early',wav('src2',mix(gain=G0)))),'-c','copy','-output_ts_offset','0.5',str(shift_)],check=True); K('SND-ORIGIN','the sound track of one file starts half a second late','SND-01',one=shift_)
     K('SND-OTHER-MIX','one file misses a cue that the mix has','SND-09',one=mix([x for x in at() if x[0]!='step1'],G0)); K('SND-NOISE','something plays through the authored silence','SND-06',every=mix(gain=G0,quiet=LEN))
     c_=mix(gain=G0); c_[int(.31*r_):int(.31*r_)+40]=1.; K('SND-CLIP','full scale for 40 samples','SND-07',every=c_); K('SND-LOUD','the mix is 6 dB too low','SND-08',every=mix(gain=G0/2),good=mix(gain=G0/2)); K('SND-SHORT','the sound ends 0.4 s before the film','SND-02',every=mix(gain=G0,length=1.6))
     pe=copy.deepcopy(SP); pe['cues'][2].pop('event'); K('SND-EVENT','an event of the movement has no cue and no reason','SND-03','land',plan=pe)
 
 # ================================================================ a real project through the real runner
+# The lines the lead has to add to studio/run.py, made here in memory (nothing is done once they are in the file): a receipt inside the transaction, and no stage starts from a product without one.
+RUN_LINES=[("rid=uuid.uuid4().hex[:12]; POL=PL.POLICY\n","rid=uuid.uuid4().hex[:12]; POL=PL.POLICY\n    import lineage                                              # here, because lineage reads this module\n"),
+ (".replace('{stage}',str(stage)); made={}",".replace('{stage}',str(stage)).replace('{inputs}',str(stg/'inputs.json')); made={}"),
+ ("probs=m.problems(ins,POL); diag=","probs=m.problems(ins,POL)+lineage.unproven(m,ins,P['stages']); diag="),
+ ("a.get('note','').endswith('key '+key) and","a.get('note','').endswith('key '+key) and lineage.proven(m,o['id'],st) and"),
+ ("row['attempts']=k+1; sd=stg/f'{sid}-{k+1}'; sd.mkdir()","row['attempts']=k+1; sd=stg/f'{sid}-{k+1}'; sd.mkdir(); began=now(); (stg/'inputs.json').write_text(json.dumps({i:dict(version=m.d['artifacts'][i]['version'],fingerprint=m.d['artifacts'][i]['fp'],sha256=m.d['artifacts'][i]['sha256']) for i in ins}))"),
+ ("gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen)","slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,[fmt(x,sd) for x in st['run']],began); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen)"),
+ ('note=f"stage {sid}; key {key}"','note=f"stage {sid}; receipt {slip}; key {key}"')]
+def propose():
+    t=Path(RUN.__file__).read_text(); n=0
+    for a,b in RUN_LINES:
+        if b in t: continue
+        assert t.count(a)==1,f'studio/run.py has moved on: {a[:60]}'; t=t.replace(a,b); n+=1
+    if n: exec(compile(t,RUN.__file__,'exec'),RUN.__dict__)
+    return n
+propose()
 KEYSDIR,PEOPLE=KEYS.make(T/'people',{'test-reviewer':'reviewer'}); SG.TRUST=KEYSDIR
 PL.POLICY['gates'].update(rendered={'rendered':RD.RULES},soundtrack={'soundtrack':SN.RULES})        # the lines the lead adds to policy.py and gateset.py, made here in memory
-GS.ROUTES.update(rendered={'rendered':(RD.gate,['gates/rendered.py'])},soundtrack={'soundtrack':(SN.gate,['gates/soundtrack.py'])})
+GS.ROUTES.update(rendered={'rendered':(RD.gate,['gates/rendered.py','studio/observer.py'])},soundtrack={'soundtrack':(SN.gate,['gates/soundtrack.py','gates/rendered.py','studio/observer.py'])})
 def small(name):
     """a small project: two named assets -> layer -> sheet -> look, three made stages in a row"""
     h=T/name; h.mkdir(); (h/'arm.json').write_text('{"shows":"an arm"}'); (h/'leg.json').write_text('{"shows":"a leg"}'); (h/'join.py').write_text("import sys\nopen(sys.argv[1],'w').write('made of '+''.join(open(p).read() for p in sys.argv[2:]))\n")
@@ -321,20 +338,49 @@ if ONLY in('','LIN'):
     report('LIN-RESTORED',a1['sha256']==a2['sha256'] and a1['fp']!=a2['fp'] and not any(z[0]=='look' for z in LN.approvals(m2)) and m2.verdict('look','review','review-1') is None,'an input is changed, used, and put back: the same bytes, and the old approval stays dead',f"the file is the same; version {a1['version']} then {a2['version']}, another fingerprint")
     f,h,Q,m=fresh('lin-swap'); shutil.copyfile(h/'leg.json',h/'arm.json'); RUN.run(str(f),str(h/'out'),quiet=True); SW=ck(f,h); caught('LIN-SWAPPED','another valid asset in its place, everything made again with fresh hashes',SW,LOK,'LIN-05','src:arm.json'); report('LIN-SWAPPED-ONLY',rules(SW,'FAIL')==['LIN-05'],'and nothing but the name in the plan gives it away',rules(SW,'FAIL'))
     f,h,Q,m=fresh('lin-hand'); (h/'out/hand.txt').write_text('typed by hand'); m.register('look','preview','hand.txt',parents=[p['id'] for p in m.d['artifacts']['look']['parents']]); BH=ck(f,h); report('LIN-BY-HAND',any(x['rule']=='LIN-06' and x['entity']=='look' and x['verdict']=='NEEDS REVIEW' and x['evidence']['kind']=='proxy' for x in BH),'a file registered by hand afterwards has only after-the-fact hashes',said(BH,'LIN-06','NEEDS REVIEW'))
+    # receipts. mend(change) makes the project, unlocks the folder of one version, changes something, locks it again
+    recs=lambda F,i:next((x['verdict'],x['observed']) for x in F if x['rule']=='LIN-06' and x['entity']==i)
+    def opened(name,i,change,lock=True):
+        f,h,Q,m=fresh(name); a=m.d['artifacts'][i]; D=h/'out'/Path(*Path(a['path']).parts[:3]); subprocess.run(['chmod','-R','u+w',str(D)]); change(D,a,h)
+        if lock: subprocess.run(['chmod','-R','a-w',str(D)])
+        return f,h,Q
+    def put(h,edit): q=h/'out/manifest.json'; d=json.loads(q.read_text()); edit(d); q.write_text(json.dumps(d))
+    def slip(D,a,h): r=json.loads((D/LN.RECEIPT).read_text()); r['inputs'][0]['sha256']='0'*64; (D/LN.RECEIPT).write_text(json.dumps(r))
+    f,h,Q=opened('lin-slip','layer',slip); caught('LIN-RECEIPT-EDITED','the receipt is changed after the run',ck(f,h),LOK,'LIN-06','layer')
+    f,h,Q=opened('lin-left','layer',lambda D,a,h:(D/'extra.txt').write_text('put here later')); caught('LIN-LEFTOVER','a file is added to a published version',ck(f,h),LOK,'LIN-06','layer')
+    f,h,Q=opened('lin-open','layer',lambda D,a,h:None,lock=False); caught('LIN-UNLOCKED','a published version can be written to',ck(f,h),LOK,'LIN-06','layer')
+    # the forgery that got through before: another file in a folder of its own, with the right key and a line in the log, and no receipt of it
+    def forge(h,i,whole=False):
+        o=h/'out'; m=Manifest(o/'manifest.json',project=h.name); a=m.d['artifacts'][i]; g=Path(a['path']).parts; key=g[2].split('-')[0]; rid='f'*12; D=o/'.store'/g[1]/f'{key}-{rid}-1'; D.mkdir(); (D/g[3]).write_text('never made by any run'); note=a['note']; st=next(s for s in json.loads((h/'project.json').read_text())['stages'] if s['id']==g[1])
+        if whole: note=f"stage {g[1]}; receipt {LN.write_receipt(m,st,key,rid,1,[p['id'] for p in a['parents']],D,st['run'],'2000-01-01T00:00:00Z')}; key {key}"
+        subprocess.run(['chmod','-R','a-w',str(D)]); m.register(i,a['kind'],str(Path(*g[:2],D.name,g[3])),parents=[p['id'] for p in a['parents']],note=note)
+        with open(o/'logs/run.jsonl','a') as l: l.write(json.dumps(dict(runId=rid,stage=g[1],state='RAN'))+'\n')
+    f,h,Q,m=fresh('lin-forge'); forge(h,'look'); caught('LIN-FORGED','a product no run made, with the right key and a line in the run log',ck(f,h),LOK,'LIN-06','look')
+    f,h,Q,m=fresh('lin-whole'); forge(h,'look',True); WF=recs(ck(f,h),'look'); report('LIN-FORGE-WHOLE',WF[0]=='PASS','KNOWN LIMIT, kept here so that nobody forgets it: whoever can write to the output folder can forge receipt, folder, record and log together, and that passes',WF[1])
+    # before drawing and rendering, not only at release: a stage does not start from a product without a good receipt
+    f,h,Q,m=fresh('lin-before'); forge(h,'layer'); m=Manifest(h/'out/manifest.json',project=h.name); UP=LN.unproven(m,['sheet'],Q['stages']); (h/'mark.py').write_text("import sys\nopen(sys.argv[1],'w').write('x')\n"); keep=LN.proven
+    try: LN.proven=lambda m,i,st:i=='layer' or keep(m,i,st); Q['stages'][2]['run'].append('{out}/layer.txt'); f.write_text(json.dumps(Q)); rep,_=RUN.run(str(f),str(h/'out'),quiet=True)       # the runner is told to leave the forged layer: the next stage still refuses it
+    finally: LN.proven=keep
+    row={s['stage']:s for s in rep['stages']}; report('LIN-BEFORE',[(x['code'],x['artifact']) for x in UP]==[('BAD RECEIPT','layer')] and row['sheet']['state']=='BLOCKED' and 'BAD RECEIPT layer' in ' '.join(row['sheet']['why']),'a stage does not start from a forged product, one or many stages back',row['sheet']['why'])
+    rep,_=RUN.run(str(f),str(h/'out'),quiet=True); AG=ck(f,h); control('LIN-OK-AGAIN','and an ordinary run makes the forged product again and goes on',AG,recs(AG,'layer')[0]=='PASS')
+    # an approval, or a check, of older code
+    f,h,Q,m=fresh('lin-code'); e_=dict(RD.finding('LOOK','PASS','looked at',entity='look',units=['look'],unit='file',kind='reviewed',artifact=('look','','','')),shot='all'); m.record('look','review','PASS',[e_],rule_version='review-1',by=PEOPLE['test-reviewer']); was_=ck(f,h)
+    put(h,lambda d:d['verdicts'][-1]['evidence'][0]['evidence'].update(checker_sha256='0'*64)); Z1=[z for z in LN.approvals(Manifest(h/'out/manifest.json')) if z[0]=='look']; new_=copy.deepcopy(e_); new_['evidence']['checker_sha256']='0'*64; m=Manifest(h/'out/manifest.json'); m.record('look','review','PASS',[new_],rule_version='review-1',by=PEOPLE['test-reviewer']); caught('LIN-CODE','an approval given on evidence of other code than the checker has now, under the same version number',ck(f,h),was_,'LIN-04','look')
 
 if ONLY in('','FIX'):
     REG=RD.REGISTRY+SN.REGISTRY+LN.REGISTRY
     def film_project(name,art):
-        h=T/name; h.mkdir(); M,K,P=scene(); P.update(motion=dict(sha256=write(h,'movement.json',M)),camera=dict(sha256=write(h,'camera.json',K))); write(h,'plan.json',P); (h/'art.json').write_text(json.dumps(art)); (h/'settings.json').write_text('{}'); p=[str(h/x) for x in('plan.json','movement.json','camera.json','art.json')]
-        Q=dict(name=name,source=dict(origin='made up'),stages=[dict(id='plans',files=p[:3],kind='data',department='planning'),dict(id='art',files=p[3:],kind='data',department='drawing'),dict(id='other',files=[str(h/'settings.json')],kind='data',department='sound'),
+        h=T/name; h.mkdir(); M,K,P=scene(); P.update(motion=dict(sha256=write(h,'movement.json',M)),camera=dict(sha256=write(h,'camera.json',K))); [p.update(layer='src:art.json') for A in P['actors'].values() for p in A['parts']]; P['set'][0]['layer']='src:ground.json'; write(h,'plan.json',P); (h/'ground.json').write_text('{}'); (h/'art.json').write_text(json.dumps(art)); (h/'settings.json').write_text('{}'); p=[str(h/x) for x in('plan.json','movement.json','camera.json','art.json')]
+        Q=dict(name=name,source=dict(origin='made up'),stages=[dict(id='plans',files=p[:3],kind='data',department='planning'),dict(id='art',files=p[3:],kind='data',department='drawing'),dict(id='ground',files=[str(h/'ground.json')],kind='data',department='drawing'),dict(id='other',files=[str(h/'settings.json')],kind='data',department='sound'),
           dict(id='untouched',needs=['other'],run=['{py}','-c',"import sys;open(sys.argv[1],'w').write('x')",'{stage}/x.txt'],makes=[dict(id='untouched',kind='data',path='x.txt')]),
-          dict(id='picture',needs=['plans','art'],run=['{py}','{root}/regress/f4_evidence.py','--paint',*p,'{stage}/film'],makes=[dict(id='picture',kind='rendered',path='film/rendered.json')],department='compositing')])
+          dict(id='picture',needs=['plans','art','ground'],run=['{py}','{root}/regress/f4_evidence.py','--paint',*p,'{stage}/film','{inputs}'],makes=[dict(id='picture',kind='rendered',path='film/rendered.json')],department='compositing')])
         f=h/'project.json'; f.write_text(json.dumps(Q)); return RP.Project(f,h/'out'),h
     wrong={'colours':{f'ada.{p}':BO[p] for p in ADA if p in BO}}; G,h=film_project('fix-real',wrong); dry=RP.repair(RP.through_runner(G),{},G,REG,dry_run=True); o=next(x for x in dry['orders'] if x['fault']=='identity')
     report('FIX-DRY',dry['status']=='PLANNED' and all(x['status'] in('PLANNED','ESCALATED') for x in dry['orders']) and not (h/'out/logs/repair.json').exists() and json.loads((h/'art.json').read_text())==wrong,'a dry run says what would be done and touches nothing',f"{o['rule']} {o['entity']} {o['frames']}: {o['cause']} -> {o['department']}, stage {o['stage']}, undoes {o['invalidates']}, checks {o['gates']}")
     def redraw(o): (h/'art.json').write_text('{}')
+    dry_=[f for f in dry['findings'] if f['rule']=='RND-13']; report('FIX-BOUND',dry_ and all(f['verdict']=='PASS' for f in dry_),'through the runner every layer is tied to the version on record',said(dry_,'RND-13','PASS'))
     kept=Manifest(h/'out/manifest.json').d['artifacts']['untouched']; res=RP.repair(RP.through_runner(G),dict(drawing=redraw),G,REG); now=Manifest(h/'out/manifest.json').d['artifacts']
-    report('FIX-OK',res['status']=='REPAIRED' and res['orders'] and res['orders'][0]['attempts']==1 and res['orders'][0]['stage']=='art' and now['picture']['version']==2 and now['untouched']==kept,'through the real runner: wrong art is sent to drawing, repaired, made again and checked; the other stages stay as they were',f"{res['status']} {res['why']}; {len(res['orders'])} order(s); picture is version {now['picture']['version']}, untouched is version {now['untouched']['version']}")
+    report('FIX-OK',res['status']=='NOT READY' and not res['ready'] and res['open'] and res['orders'] and all(x['status']=='REPAIRED' for x in res['orders']) and res['orders'][0]['attempts']==1 and res['orders'][0]['stage']=='art' and now['picture']['version']==2 and now['untouched']==kept,'through the real runner: wrong art is sent to drawing, repaired, made again and checked; other stages stay as they were, and the film is NOT READY while a person has fingers to look at',f"{res['status']} {res['why']}; {len(res['orders'])} order(s); picture is version {now['picture']['version']}, untouched is version {now['untouched']['version']}")
     lin=LN.check(str(G.file),str(G.out)); report('FIX-LINEAGE',not fails(lin),'and the lineage of the repaired project is whole',f"fails: {sorted(fails(lin)) or 'none'}")
     # a person's review of one line holds for that exact file and that version of the check
     m=Manifest(h/'out/manifest.json'); line=lambda:[e for e in m.findings('picture','rendered',rule_version=RD.RULES) if e['rule']=='RND-14' and e['entity']=='ada.Lindex' and e['rate']=='48']; e=line()[0]; n0=len(line()); left=lambda:len(m.findings('picture','rendered',rule_version=RD.RULES)); before=left(); m.resolve('picture','rendered',e['finding'],by=PEOPLE['test-reviewer'],reason='the finger is there in every frame',evidence='frames 0 to 23 at 48'); settled=(left(),len(line()))==(before-1,n0-1)
@@ -345,30 +391,44 @@ if ONLY in('','FIX'):
     f=h/'project.json'; f.write_text(json.dumps(dict(name='fix-sound',source=dict(origin='made up'),stages=[dict(id='plans',files=[str(h/'plan.json'),str(h/'movement.json'),str(h/'in/sound.json'),str(h/'in/a.wav')],kind='data'),dict(id='track',needs=['plans'],run=['{py}','-c',"import sys,shutil;[shutil.copy(p,sys.argv[1]) for p in sys.argv[2:]]",'{stage}',str(h/'in/sound.json'),str(h/'in/a.wav')],makes=[dict(id='track',kind='soundtrack',path='sound.json')])])))
     def heard_(): RUN.run(str(f),str(h/'out'),quiet=True); v=Manifest(h/'out/manifest.json').verdict('track','soundtrack',SN.RULES); return v and v['verdict'],v and v['evidence']
     good,_=heard_(); plan.update(silences=[],cues=[dict(id='bell',kind='bell',t=.5,source='tower')]); write(h,'plan.json',plan); badly,E=heard_(); report('SND-RUNNER',good=='PASS' and badly=='FAIL' and any(e['rule']=='SND-04' and e['verdict']=='FAIL' and e['entity']=='bell' for e in E),'the sound gate judges what the runner put on record, against the plan on record',f'{good}, then {badly}')
-    # the loop itself, with a made-up judge
-    f,hs,_=small('fix-loop'); GL=RP.Project(f,hs/'out'); RUN.run(str(f),str(hs/'out'),quiet=True)
+    # the loop itself: a real small project, run by the real runner at every check, with made-up lines about its layer
+    PL.POLICY['gates']['sheet-check']={'made-up':'mu-1'}; GS.ROUTES['sheet-check']={'made-up':(lambda c:[PL.rec('MU','PASS','read')],['gates/rendered.py'])}
+    f,hs,Q=small('fix-loop'); Q['stages'][2]['makes'][0]['kind']='sheet-check'; Q['stages']=Q['stages'][:3]; f.write_text(json.dumps(Q)); GL=RP.Project(f,hs/'out'); true=RP.through_runner(GL); n_=[0]
     def world(**k):
-        S=dict(bad=5,worse=0); S.update(k)
+        S=dict(bad=[4,7],worse=0,forge=lambda F:F); S.update(k)
         def j(o):
-            F=[dict(RD.finding('RND-05','FAIL' if S['bad'] else 'PASS','x',shot='S1',frames=[1,S['bad']] if S['bad'] else None,entity='arm',units=range(9),unit='frames',fault='swap',rate='24'),artifact='layer'),dict(RD.finding('RND-06','FAIL' if S['worse'] else 'PASS','y',shot='S1',entity='arm|leg',units=range(9),unit='frames',fault='order',rate='24'),artifact='layer'),
-               dict(RD.finding('RND-05','PASS','z',shot='S1',entity='leg',units=range(9),unit='frames',rate='24'),artifact='layer')]
-            return [x for x in F if not (S.get('mute') and x['entity']=='arm')]
+            F=true(o); a=GL.record().d['artifacts']['layer']; run=next(x['run'] for x in F if x['run']); at=('layer',a['sha256'],a['version'],a['fp'])
+            def line(rule,ent,bad,fault,**k): L=[dict(RD.finding(rule,'FAIL',f'{ent} is wrong',shot='S1',frames=list(bad),entity=ent,units=range(bad[0],bad[1]+1),unit='frame',fault=fault,rate='24',artifact=at),run=run)] if bad else []; good=set(range(9))-(set(range(bad[0],bad[1]+1)) if bad else set()); return L+[dict(RD.finding(rule,'PASS','right',shot='S1',entity=ent,units=good,unit='frame',rate='24',artifact=at),run=run)]
+            F+=line('RND-05','arm',S['bad'],'swap')+line('RND-06','arm|leg',[1,1] if S['worse'] else None,'order')+line('RND-05','leg',None,''); return [dict(x,artifact=x.get('artifact') or 'layer') for x in (S['forge'](F) if S['bad'] is None else F)]
         return S,j
+    def redo(S,o,**k): n_[0]+=1; (hs/'arm.json').write_text(json.dumps(dict(shows='an arm',take=n_[0]))); S.update(k)
     def loop(worker,name,reg=REG,**k): S,j=world(**k); return RP.repair(j,dict(drawing=lambda o:worker(S,o)),GL,reg,ledger=T/f'{name}.json'),j
-    calls=[]; res,j=loop(lambda S,o:calls.append(o['attempts']),'stuck'); o=res['orders'][0]; report('FIX-STUCK',res['status']=='ESCALATED' and o['status']=='ESCALATED' and len(calls)==RP.NO_PROGRESS,'a repair that never improves is given up and sent to a reviewer',f"{len(calls)} tries; {o['why']}")
-    res=RP.repair(j,dict(drawing=lambda o:calls.append(9)),GL,REG,ledger=T/'stuck.json'); report('FIX-STUCK-AGAIN',res['status']=='ESCALATED' and 9 not in calls,'starting the loop again does not start the count again',res['orders'][0]['why'])
-    def slowly(S,o): S['bad']-=1
-    res,_=loop(slowly,'slow',bad=9); report('FIX-LIMIT',res['orders'][0]['status']=='ESCALATED' and res['orders'][0]['attempts']==RP.MAX_ATTEMPTS,'a repair that improves too slowly stops at the limit',res['orders'][0]['why'])
-    def breaks(S,o): S.update(bad=0,worse=1)
-    res,_=loop(breaks,'breaks'); report('FIX-BREAKS',res['status']=='ESCALATED' and res['orders'][0]['status']=='ESCALATED' and any('RND-06' in b for b in res['orders'][0]['broke']),'a repair that breaks another rule is not a repair',res['orders'][0]['why'])
+    why=lambda res:res['orders'][0]['why']; gave_up=lambda res:res['orders'][0]['status']==res['status']=='ESCALATED' and not res['ready']
+    res,_=loop(lambda S,o:redo(S,o,bad=None),'whole'); report('FIX-READY',res['status']=='READY' and res['ready'] and res['orders'][0]['status']=='REPAIRED' and res['orders'][0]['units']==[4,5,6,7],'repaired, checked again on every frame that had failed, nothing open: ready',f"{res['status']} {res['orders'][0]['why']}")
+    def forged(i,text,forge,want,worker=lambda S,o:redo(S,o,bad=None)): res,_=loop(worker,i,forge=forge); report(i,gave_up(res) and want in why(res),text,why(res))
+    arm=lambda F,g:[y for x in F for y in (g(x) if x['rule']=='RND-05' and x.get('entity')=='arm' else [x])]; ev=lambda x,**k:dict(x,evidence=dict(x['evidence'],**k))
+    forged('FIX-FRAME-0','the failure was at frames 4 to 7, and the pass after it is of the same actor at frame 0',lambda F:arm(F,lambda x:[dict(x,units=[[0,0]])]),'4 of the 4 frame')
+    forged('FIX-PART','the pass after it covers three of the four frames',lambda F:arm(F,lambda x:[dict(x,units=[[0,6]])]),'1 of the 4 frame'); forged('FIX-OTHER-ACTOR','the pass after it is of somebody else',lambda F:arm(F,lambda x:[dict(x,entity='head')]),'no check passes it')
+    forged('FIX-OLD-VERSION','the pass is of the version before',lambda F:arm(F,lambda x:[ev(x,version=x['evidence']['version']-1)]),'another version of the file'); forged('FIX-OLD-CHECK','the pass is of an earlier version of the check',lambda F:arm(F,lambda x:[ev(x,checker_version='rnd-1')]),'the check has changed'); forged('FIX-OLD-CODE','the pass is of other code under the same version number',lambda F:arm(F,lambda x:[ev(x,checker_sha256='0'*64)]),'the check has changed'); forged('FIX-PROXY','the pass is only what somebody says',lambda F:arm(F,lambda x:[ev(x,kind='proxy')]),'not measured')
+    seen_=[]
+    def stale_(F): return arm(F,lambda x:[dict(x,run=seen_[0])])
+    first=lambda S,o:(seen_.append(o['was']['run']),redo(S,o,bad=None)); forged('FIX-OLD-RUN','the pass is from the run before the repair',stale_,'a run after the repair',first)
+    forged('FIX-SAME-FILE','nothing was made again: the file that failed is still there',lambda F:F,'still the version that failed',lambda S,o:S.update(bad=None)); forged('FIX-NOT-RECHECKED','a file made from the repaired one was not checked again',lambda F:[x for x in F if x.get('gate')!='made-up'],'not checked again after the repair: sheet:made-up')
+    pair=lambda S,o:redo(S,o,bad=None,worse=0); res,_=loop(pair,'pair',worse=1); a,b=res['orders']; report('FIX-TOGETHER',res['status']=='READY' and a['status']==b['status']=='REPAIRED' and a['rule']!=b['rule'],'one repair cures two failures: each is shown to be repaired',[x['key'] for x in res['orders']])
+    res,_=loop(pair,'pair-hush',worse=1,forge=lambda F:[x for x in F if x['rule']!='RND-06']); report('FIX-TOGETHER-HUSH',res['status']=='ESCALATED' and [x['status'] for x in res['orders']]==['REPAIRED','ESCALATED'],'the second failure only stops being reported',res['orders'][1]['why'])
+    ask=lambda F:F+[dict(RD.finding('RND-14','NEEDS REVIEW','a person has to look',entity='arm',units=[4],unit='frame',rate='24'),artifact='layer')]
+    res,_=loop(lambda S,o:redo(S,o,bad=None),'open',forge=ask); report('FIX-NOT-READY',res['status']=='NOT READY' and not res['ready'] and len(res['open'])==1 and res['orders'][0]['status']=='REPAIRED','a pass, no failure, and one line for a person: the finding is repaired and the stage is not ready',res['why'])
+    calls=[]; res,j=loop(lambda S,o:calls.append(o['attempts']),'stuck'); o=res['orders'][0]; report('FIX-STUCK',gave_up(res) and len(calls)==RP.NO_PROGRESS,'a repair that never improves is given up and sent to a reviewer',f"{len(calls)} tries; {o['why']}")
+    res=RP.repair(j,dict(drawing=lambda o:calls.append(9)),GL,REG,ledger=T/'stuck.json'); report('FIX-STUCK-AGAIN',res['status']=='ESCALATED' and 9 not in calls,'starting the loop again does not start the count again',why(res))
+    res,_=loop(lambda S,o:redo(S,o,bad=[4,S['bad'][1]-1]),'slow',bad=[4,8]); report('FIX-LIMIT',gave_up(res) and res['orders'][0]['attempts']==RP.MAX_ATTEMPTS,'a repair that improves too slowly stops at the limit',why(res))
+    res,_=loop(lambda S,o:redo(S,o,bad=None,worse=1),'breaks'); report('FIX-BREAKS',gave_up(res) and any('RND-06' in b for b in res['orders'][0]['broke']),'a repair that breaks another rule is not a repair',why(res))
     reg=copy.deepcopy(REG)
-    def loosen(S,o): next(r for r in reg if r['id']=='RND-05')['tolerance']['shape_fail']=0; S['bad']=0
-    res,_=loop(loosen,'loosen',reg); report('FIX-LOOSEN','limits' in res['orders'][0]['why'] and res['orders'][0]['status']=='ESCALATED','a worker that changes a limit gets nothing for it',res['orders'][0]['why'])
-    def hush(S,o): S.update(bad=0,mute=True)
-    res,_=loop(hush,'hush'); report('FIX-HUSH',res['orders'][0]['status']=='ESCALATED','a failure that only stops being reported is not repaired',res['orders'][0]['why'])
+    def loosen(S,o): next(r for r in reg if r['id']=='RND-05')['tolerance']['shape_fail']=0; redo(S,o,bad=None)
+    res,_=loop(loosen,'loosen',reg); report('FIX-LOOSEN','limits' in why(res) and gave_up(res),'a worker that changes a limit gets nothing for it',why(res))
+    forged('FIX-HUSH','a failure that only stops being reported is not repaired',lambda F:arm(F,lambda x:[]),'no check passes it')
     mk=lambda **k:RP.make_order(dict(dict(rule='RND-04',verdict='FAIL',fault='jump',entity='arm',observed='x',artifact='layer'),**k),GL,REG); a,b,c,d=mk(),mk(rule='XYZ-1'),mk(rule='SND-04',fault='late-cue'),mk(version=7)
     report('FIX-UNKNOWN',a['cause']=='unknown' and a['stage']=='layer' and b['status']==c['status']==d['status']=='ESCALATED','an unregistered cause is unknown, not guessed; no rule, no such department, or an old finding goes to a person',f"{a['cause']}; {b['why']}; {c['why']}; {d['why']}")
-    report('FIX-VOIDS',set(a['invalidates'])=={'layer','sheet','look'},'an order lists everything it undoes',a['invalidates'])
+    report('FIX-VOIDS',set(a['invalidates'])=={'layer','sheet'},'an order lists everything it undoes',a['invalidates'])
 if not ONLY:
     ran={i for i,_ in OUT}; named={n[3:] for r in RD.REGISTRY+SN.REGISTRY+LN.REGISTRY for n in r['controls']+r['faults']}; bare=[r['id'] for r in RD.REGISTRY+SN.REGISTRY+LN.REGISTRY if not r['controls'] or not (r['faults'] or r.get('no_fault_reason'))]
     report('REG',named<=ran and not bare,'every registered rule names a control and a fault that ran here',f"not run: {sorted(named-ran) or 'none'}; without one: {bare or 'none'}")

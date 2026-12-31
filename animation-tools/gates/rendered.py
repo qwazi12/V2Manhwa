@@ -4,13 +4,18 @@ What is compared with what (nothing is compared with itself):
   PLAN + MOVEMENT + CAMERA say where every part must be   <->   MASKS say which pixels are that part   <->   PIXELS of the final picture
 The gate works out itself what must be seen. The `expected` block of a record is only a claim, held to that; `observed` never supplies it.
 
-INPUTS (FOUNDATION.md, contract revision 2.1)
+INPUTS (FOUNDATION.md, contract revisions 2.1 and 2.2)
   rendered-2      {format, rates:{"24" or "24000/1001":{frames:[parts-2 ...], video:{path,sha256}}}}      paths are relative to the file
-                  One field is added to parts-2: plate:{path,sha256}, the same frame with nobody in it. It is what tells a part from the background.
+                  plate (2.2): {path, sha256, made_from:{motion,camera,scene,light,effects,settings: {id,version,fingerprint,sha256}, shot,frame,i, layers:[...]}, removed:[layer ids]}: the same
+                  frame with nobody in it. It counts only when it is made from the very versions this frame is bound to and leaves out exactly the layers with somebody on them.
+                  A wrong parent FAILS; a missing one makes the plate count for nothing (NEEDS REVIEW). It comes from the renderer, so by itself it never passes RND-11.
+                  bound_to names scene, light, effects and settings too
   picture-plan-2  what must be seen, from the plan, never from the renderer. Every moment is a native sample index; ranges [a,b] stop before b.
                   {format, motion:{sha256}, camera:{sha256}, fps:[24,[48,1]], size:[w,h], shots:[{id,i:[a,b]}],
-                   actors:{actor:{parts:[{id,name,side,bone:[joint,joint],width,colours:[[b,g,r]]}]}},       width in metres, colours from the approved model sheet
-                   set:[{id,points:[[x,y,z]..],colours}],   effects:[{id,i}],      set pieces that may hide somebody; dust, shadows and the like
+                   actors:{actor:{parts:[{id,name,side,layer,bone:[joint,joint],width,colours:[[b,g,r]]}]}},       width in metres, colours from the approved model sheet
+                   set:[{id,layer,points:[[x,y,z]..],colours}],   effects:[{id,i}],      set pieces that may hide somebody; dust, shadows and the like
+                   layer: id on record of the layer the part is drawn on; without it nothing ties the part to a layer (NEEDS REVIEW)
+                   start:{seconds,reason}: where the film begins in the delivered video, when that is not at 0
                    drawings:{actor:[i..]},                  when each new drawing goes on screen; none listed = a new drawing on every frame
                    holds:[{actor,i,reason}], restyles:[{actor,parts?,i,colours,reason}], redraws:[{actor,parts?,i,reason}], light:{toward:[x,y,z]}}
   camera-1        {format, samples:{shot:[{i, matrix}]}}     the 3 x 4 matrix of parts-2 for every exported sample: (x, y, depth in metres) times depth. Right-handed.
@@ -18,8 +23,8 @@ INPUTS (FOUNDATION.md, contract revision 2.1)
 
 RULES
   RND-01 every output frame of every rate is there, unchanged, the right size, on a native sample, and the plan covers everybody in the movement
-  RND-02 the pixels under a visible mask are that part, not the background
-  RND-03 every expected part is accounted for: seen, or behind something nearer that really covers it, or outside the frame by the camera
+  RND-02 the pixels under a visible mask are that part, not the background; a pixel that could be either proves nothing
+  RND-03 every expected part is accounted for: seen, or behind something nearer that really covers the place where the projection puts it, or outside the frame by the camera
   RND-04 no part jumps in place or size between two frames beyond what movement and camera explain
   RND-05 no part turns into another drawing inside a shot
   RND-06 the nearer part is in front
@@ -28,13 +33,14 @@ RULES
   RND-09 a part is where THIS movement puts it (a frame left from an older movement is not)
   RND-10 a repeated picture is one the plan declares
   RND-11 nothing is drawn that no mask accounts for
-  RND-12 the delivered video shows these frames
+  RND-12 the delivered video shows these frames, each at its own time counted from the start of the film
   RND-13 every record is bound to this movement, skeleton, camera, plan and to layer versions on record, and says who observed and who expected
-  RND-14 fingers and contacts are confirmed by somebody other than the renderer
+  RND-14 fingers and contacts are confirmed by an observer studio/observer.py trusts (nobody is enrolled), or by a person; one that is hidden goes to a person
+  RND-15 parts that are joined are joined in the picture itself: ink runs from one to the other at wrist, ankle and the rest
 A part of which nothing is seen gets NOT APPLICABLE lines, with a typed reason, for the rules that would have to see it; RND-03 judges whether it is really hidden, from
 its projection and the masks of the nearer parts over it. PARTIAL means partly behind something nearer, or cut by the edge of the frame.
-Where numbers cannot decide, the line is NEEDS REVIEW and names frame and part; a person settles it with a signed decision on that exact file and version of this
-check (studio/manifest.py resolve). All limits are in TOL and LANDMARK: engineering choices; none has been tuned on real footage."""
+Where numbers cannot decide, the line is NEEDS REVIEW and names frame and part; a person settles it with a signed review of those very pictures (studio/observer.py
+attest) or a signed decision on that exact file and version of this check (studio/manifest.py resolve). Neither touches a FAIL. All limits are in TOL and LANDMARK: engineering choices; none has been tuned on real footage."""
 import sys,os,re,json,math,hashlib,subprocess
 from collections import defaultdict
 from fractions import Fraction

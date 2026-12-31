@@ -27,7 +27,7 @@ HERE=Path(__file__).resolve().parent
 if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 from rendered import finding as _finding,stamp_all,sha,digest,on_record,parent,rate_of,Bad
 
-VERSION=RULES='snd-2.1'
+VERSION=RULES='snd-2.2'
 def finding(rule,verdict,observed,expected='',*,entity='film',units=(),required=None,unit='files',evidence='measured',rate='plan',fault='',times=None):
     """one line of evidence. units: exactly what was judged (cue ids, 5 ms readings, pieces of the mix, files); required: what had to be"""
     at=':'.join([str(rate)]+[f'{t:g}' for t in times or []])
@@ -44,6 +44,7 @@ TOL=dict(
  apart=.060,                  # seconds: two cues nearer than this cannot be told apart
  double=.80,                  # likeness (0 to 1) at which an extra sound is the same sound again
  gap=.5,                      # seconds of silence that need a reason
+ start=.03,                   # seconds: the sound track may start this far from the start of the film (the padding of compressed formats is about .02)
  length=.05,                  # seconds between the length of the sound and of the film (audio frames of compressed formats are about .02)
  clip=.999, clip_run=3,       # full scale, and how many samples in a row at it are clipping
  mix_lag=.030, mix_like=.90, mix_db=1.5, mix_block=.1)      # start offset in s, likeness (compressed noise reaches about .94), level difference in dB, and the length of the pieces compared
@@ -51,11 +52,13 @@ db=lambda x:20*np.log10(np.maximum(x,1e-9))
 
 def decode(path):
     """-> (samples as float, one column a channel; sample rate). Raises Bad with the reason."""
-    p=subprocess.run(['ffprobe','-v','error','-select_streams','a','-show_entries','stream=sample_rate,channels','-of','json',str(path)],capture_output=True,text=True)
+    p=subprocess.run(['ffprobe','-v','error','-select_streams','a','-show_entries','stream=sample_rate,channels,start_time','-of','json',str(path)],capture_output=True,text=True)
     try: S=json.loads(p.stdout or '{}').get('streams',[])
     except ValueError: S=[]
     if not S: raise Bad('it has no sound track')
     if len(S)>1: raise Bad(f'it has {len(S)} sound tracks; which one is heard depends on the player')
+    late=float(S[0].get('start_time') or 0)
+    if abs(late)>TOL['start']: raise Bad(f'its sound starts at {late:+.3f} s and not with the film')
     r,c=int(S[0]['sample_rate']),int(S[0]['channels']); q=subprocess.run(['ffmpeg','-v','error','-i',str(path),'-map','0:a:0','-f','f32le','-'],capture_output=True)
     if q.returncode or not q.stdout: raise Bad('its sound track does not decode')
     return np.frombuffer(q.stdout,np.float32).reshape(-1,c),r
@@ -209,7 +212,7 @@ def _r(id,purpose,tol,unit,controls,faults,causes={}): return dict(id=id,family=
 _c=lambda cause,department='sound':dict(cause=cause,department=department)
 OK=['f4:SND-OK','f4:SND-OK-SILENT']
 REGISTRY=[
- _r('SND-01','every delivered file has a sound track that decodes',[],'files',OK,['f4:SND-NO-TRACK'],{'file':_c('the video was put together without its sound, or was not delivered','assembly')}),
+ _r('SND-01','every delivered file has a sound track that decodes',['start'],'files',OK,['f4:SND-NO-TRACK','f4:SND-ORIGIN'],{'file':_c('the video was put together without its sound, or was not delivered','assembly')}),
  _r('SND-02','length and sample rate are the plan\'s',['length'],'files',OK,['f4:SND-SHORT'],{'length':_c('the mix was cut or exported with other settings')}),
  _r('SND-03','every noisy event has a cue or a reason to be unheard',['tolerance_max'],'events',OK,['f4:SND-EVENT'],{'no-cue':_c('the sound plan leaves an event out','planning')}),
  _r('SND-04','every cue is heard at its time',['hop','rise','cue_db','tolerance','late','apart'],'cues',OK,['f4:SND-MISSING','f4:SND-LATE'],{'missing-cue':_c('the cue was not put in the mix'),'late-cue':_c('the cue was placed at the wrong time in the mix'),'faint':_c('the cue is too low in the mix')}),

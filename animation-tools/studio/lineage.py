@@ -9,14 +9,21 @@ and everything those import). A caller cannot hand in a list. What is on record 
   LIN-04 approvals   no approval stands on a file when the file, or anything it was made from, has changed since
   LIN-05 named       every asset is the one the plan names. A stage of source files may carry  "assets": {"<file as listed>": {"sha256":..., "is":"what it shows"}}.
                      A file that is not the named one fails however fresh its hash. An asset nobody named is NEEDS REVIEW
-  LIN-06 provenance  the inputs were on record before the product was made. The runner stamps a product with a key made from its command and inputs before it
-                     runs the command; the key is worked out again here and looked up in the run log. A product registered by hand afterwards has only
+  LIN-06 provenance  the product carries a receipt of the run that made it, and the receipt still agrees with everything (below). A product registered by hand has only
                      after-the-fact hashes: they show it has not changed since, not what it was made from (evidence `proxy`, NEEDS REVIEW)
-Limits: a manifest and log forged by hand with a correct key cannot be told from true ones, because machine records are not signed. A data file a script opens by
-itself is found only when the script names it in a plain string.
+
+RECEIPT. The runner writes one with write_receipt() inside the same transaction that publishes and records a product, into the product's own read-only version folder, and its hash
+goes on record with the product. It holds: run, stage, attempt, key; the command as the project gives it and as it was run, folder, Python; every input with version, fingerprint and
+hash as compared at that moment; EVERY file the attempt left, with hash and size (also those that are not registered: masks, frames); the code of the runner and of the checks that answer
+for these products, each as one hash over the file and all it imports; start and end. broken() compares it with record and disk. unproven() does that for the inputs of a stage and
+for all they were made from, BEFORE the stage runs: no drawing or rendering starts from a product without a good receipt.
+WHAT IT DOES NOT PROVE. Receipts are not signed. Somebody who can write to the output folder can make a whole new receipt, folder, manifest entry and log line that agree with each other, with files no
+run ever made, and this check will pass them (regress/f4_evidence.py LIN-FORGE-WHOLE shows it). It finds accidents, products put in by hand, edits, partial forgeries, and products of older code. It does
+not keep out a determined writer: that takes another user account, or a signing key the writer cannot read. For a stage that always makes the same bytes, making it again and comparing is stronger.
+A data file a script opens by itself is found only when the script names it in a plain string.
 
   python3 studio/lineage.py PROJECT.json [--out DIR]        exit 0 clear, 1 FAIL, 3 NEEDS REVIEW"""
-import sys,os,ast,json,hashlib,re
+import sys,os,ast,json,hashlib,re,stat,datetime
 from collections import defaultdict
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
@@ -25,8 +32,9 @@ import run as RUN, policy as PL
 from manifest import Manifest,sha,gates_for,fingerprint
 sys.path.append(str(HERE.parent/'gates'))
 from rendered import finding as _finding,stamp_all
+import observer as OB, gateset as GS
 
-VERSION=RULES='lin-2.1'
+VERSION=RULES='lin-2.2'
 R=RUN.R
 NAMES_A_FILE=re.compile(r'[\w./ -]+\.(json|png|jpg|wav|txt|csv)')
 
@@ -116,6 +124,7 @@ def approvals(m,policy=None):
         if not r.get('decision') and m.verdict(i,r['gate'],r['rule_version']) is not r: continue              # replaced by a later verdict
         now=gates_for(policy,a['kind'])[0].get(r['gate']); why=next((f'{u}: {W[u]}' for u in [i]+sorted(m._upstream(i)) if u in W),'')
         if not why: why=unsigned(m,r,policy)
+        if not why and not r.get('decision'): why=other_code(r['evidence'])
         if not why and now not in(None,r['rule_version']): why=f"it was given under rules {r['rule_version']}; they are now {now}"
         out.append((i,r['gate'],'VOID' if why else 'VALID',why))
     return out
@@ -126,18 +135,70 @@ def unsigned(m,r,policy):
     elif r['gate'] in policy.get('human',{}): bad=m._signed(r,policy['human'][r['gate']],action='verdict',finding='',decision=r['verdict'],evidence=r['evidence'],**k)
     else: return ''
     return f'it carries no valid signature ({bad})' if bad else ''
+def other_code(E):
+    """evidence says which code found it (evidence.checker_sha256: the checker and all it imports). Is that still the code?"""
+    for e in E:
+        e=e.get('evidence') if isinstance(e.get('evidence'),dict) else {}; c,h=e.get('checker'),e.get('checker_sha256')
+        if h and (not (R/str(c)).is_file() or OB.code_of(R/c)!=h): return f'the code of {c}, or of something it uses, has changed since'
+    return ''
+RECEIPT='.receipt.json'
+def files_in(folder):
+    """every file below a folder, except the receipt: {path: {sha256, bytes}}"""
+    F=Path(folder); return {str(p.relative_to(F)):dict(sha256=sha(p),bytes=p.stat().st_size) for p in sorted(F.rglob('*')) if p.is_file() and str(p.relative_to(F))!=RECEIPT}
+def checks_of(st):
+    """{kind:gate: the code that answers it now}, for what a stage makes"""
+    out={}
+    for k in sorted({o['kind'] for o in st['makes']}):
+        for g in PL.POLICY['gates'].get(k) or {}:
+            r=GS.routed(k,g)
+            if r: out[f'{k}:{g}']={f:OB.code_of(R/f) for f in r[1]}
+    return out
+def write_receipt(m,st,key,run,attempt,inputs,folder,command,started):
+    """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
+    A=m.d['artifacts']; o=dict(format='receipt-1',project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
+        inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+    f=Path(folder)/RECEIPT; f.write_text(json.dumps(o,indent=1,sort_keys=True)); os.chmod(f,0o444); return sha(f)
+NOTE=re.compile(r'^stage (.+?); (?:receipt ([0-9a-f]{64}); )?key ([0-9a-f]{16})$')
+def broken(m,i,st):
+    """-> ('none' | 'broken' | 'old' | '', why): the receipt of a product against the record, the stage that makes it, and the disk"""
+    a=m.d['artifacts'][i]; g=Path(a['path']).parts; k=NOTE.match(a.get('note',''))
+    if not k or not k[2]: return 'none','no receipt of a run is on record for it: its hashes show that it has not changed since, not what it was made from'
+    if len(g)<4 or g[:2]!=('.store',st['id']) or k[1]!=st['id']: return 'broken','it is not in the folder of the stage that its receipt is for'
+    D=m.root.joinpath(*g[:3]); f=D/RECEIPT
+    if not f.is_file() or sha(f)!=k[2]: return 'broken','its receipt is gone or is not the one on record'
+    try: r=json.loads(f.read_text()); have=[tuple(p[x] for x in('id','version','fp','sha256')) for p in r['inputs']]
+    except (ValueError,KeyError,TypeError): return 'broken','its receipt cannot be read'
+    if g[2]!=f"{r.get('key')}-{r.get('run')}-{r.get('attempt')}" or r.get('stage')!=st['id'] or r.get('key')!=k[3] or r.get('project')!=m.project: return 'broken','its receipt is of another run, stage or project'
+    if sorted(have)!=sorted(tuple(p[x] for x in('id','version','fp','sha256')) for p in a['parents']): return 'broken','its receipt names other inputs than the record'
+    if (r.get('command'),r.get('cwd'),r.get('makes'))!=(st['run'],st.get('cwd','.'),st['makes']): return 'broken','its receipt is of another command than the project now gives'
+    if files_in(D)!=r.get('files'): return 'broken','the files of its version are not the ones the run left: something was changed, added or taken away'
+    if r['files'].get(os.path.join(*g[3:]),{}).get('sha256')!=a['sha256']: return 'broken','the file on record is not one the run left'
+    if any(stat.S_IMODE(p.stat().st_mode)&0o222 for p in [D,m.file(i),f]): return 'broken','its version can be written to: it was unlocked after it was published'
+    if r.get('runner')!=OB.code_of(HERE/'run.py'): return 'old','it was made by an earlier version of the runner'
+    return '',f"run {r['run']} had its inputs on record before it was made, and left {len(r['files'])} file(s)"
+def proven(m,i,st): return i in m.d['artifacts'] and not broken(m,i,st)[0]
+def unproven(m,ids,stages):
+    """for studio/run.py, before a stage runs: problems of these inputs and of all they were made from, in the form of Manifest.problems()"""
+    by={o['id']:st for st in stages for o in st.get('makes',[])}; todo=set(ids)
+    for i in ids: todo|=m._upstream(i)
+    out=[]
+    for i in sorted(todo):
+        if i in by and i in m.d['artifacts']:
+            w,why=broken(m,i,by[i])
+            if w: out.append(dict(code='NO RECEIPT' if w=='none' else 'BAD RECEIPT',artifact=i,gate='LIN-06',detail=why))
+    return out
 def key_of(st,a):
     """the key studio/run.py stamps on a product before running its command (same recipe; regress/f4_evidence.py holds the two together)"""
     G=PL.POLICY; snap=sorted((p['id'],p['fp'],p['version']) for p in a['parents'])
     return hashlib.sha256(json.dumps([st['run'],st.get('cwd','.'),bool(st.get('diagnostic')),bool(a['draft']),st['makes'],snap,sys.version.split()[0],{k:G['gates'].get(k) for k in sorted({o['kind'] for o in st['makes']})},G.get('human')],sort_keys=True).encode()).hexdigest()[:16]
 def provenance(m,i,q,log):
-    """-> ('recorded before' | 'after the fact' | 'another recipe', why)"""
-    a=m.d['artifacts'][i]; g=Path(a['path']).parts; k=re.search(r'^stage (.+); key ([0-9a-f]{16})$',a.get('note',''))
-    if not k or k[1]!=q['stage'] or len(g)<4 or g[:2]!=('.store',q['stage']) or not g[2].startswith(k[2]+'-'): return 'after the fact','it was put on record by hand: its hashes show that it has not changed since, not what it was made from'
+    """-> ('recorded before' | 'after the fact' | 'another recipe' | 'bad receipt' | 'old runner', why)"""
+    a=m.d['artifacts'][i]; g=Path(a['path']).parts; k=NOTE.match(a.get('note',''))
+    if not k or k[1]!=q['stage'] or len(g)<4 or g[:2]!=('.store',q['stage']) or not g[2].startswith(k[3]+'-'): return 'after the fact','it was put on record by hand: its hashes show that it has not changed since, not what it was made from'
     rid=g[2].split('-')[1]
     if not any((l.get('runId'),l.get('stage'),l.get('state'))==(rid,q['stage'],'RAN') for l in log): return 'after the fact','the run log has no run that made it'
-    if k[2]!=key_of(q['st'],a): return 'another recipe','it was made by another command, policy or Python, or from other inputs, than the project and the record now say'
-    return 'recorded before',f'run {rid} had its inputs on record before it was made'
+    if k[3]!=key_of(q['st'],a): return 'another recipe','it was made by another command, policy or Python, or from other inputs, than the project and the record now say'
+    w,why=broken(m,i,q['st']); return {'':'recorded before','none':'after the fact','broken':'bad receipt','old':'old runner'}[w],why
 
 # ---------------------------------------------------------------- the two compared
 def check(project,out=None):
@@ -167,7 +228,7 @@ def compare(project,out):
         up=sorted(u for u in m._upstream(i) if u in W)
         f('LIN-03','FAIL' if up else 'PASS',f"stale: it is made from {', '.join(up[:4])}, and that has changed" if up else 'everything it is made from is current',i,units={i}|m._upstream(i),unit='artifacts',fault='stale' if up else '')
         if 'st' in q:
-            p,why=provenance(m,i,q,log); v={'recorded before':'PASS','after the fact':'NEEDS REVIEW','another recipe':'FAIL'}[p]
+            p,why=provenance(m,i,q,log); v={'recorded before':'PASS','after the fact':'NEEDS REVIEW','another recipe':'FAIL','bad receipt':'FAIL','old runner':'NEEDS REVIEW'}[p]
             f('LIN-06',v,why,i,evidence='proxy' if p=='after the fact' else 'measured',units=[i],unit='artifacts',fault='' if v=='PASS' else p.replace(' ','-'))
         elif q['stage'] and q['kind']!='code': F.append(named_asset(i,q,need,a))
     Z=approvals(m); void=[z for z in Z if z[2]=='VOID']
@@ -187,9 +248,9 @@ REGISTRY=[
  _r('LIN-01','a file is made from exactly the inputs the project gives it',['f4:LIN-OK'],['f4:LIN-MISSING-INPUT','f4:LIN-EXTRA-INPUT','f4:LIN-UNDECLARED'],{'missing-input':_c('the record lists fewer inputs than the stage has'),'undeclared-input':_c('the stage reads a file it does not declare','planning')}),
  _r('LIN-02','files and inputs are the ones on record',['f4:LIN-OK','f4:LIN-OK-REMADE'],['f4:LIN-CHANGED'],{}),
  _r('LIN-03','nothing is made from something that has since changed',['f4:LIN-OK','f4:LIN-OK-REMADE'],['f4:LIN-DESCENDANTS'],{'stale':_c('an input changed and the stages after it were not run again')}),
- _r('LIN-04','approvals stand only on what was approved',['f4:LIN-OK','f4:LIN-OK-REMADE'],['f4:LIN-APPROVAL','f4:LIN-RESTORED'],{'void-approval':_c('something the approval covered changed after it was given')}),
+ _r('LIN-04','approvals stand only on what was approved',['f4:LIN-OK','f4:LIN-OK-REMADE'],['f4:LIN-APPROVAL','f4:LIN-RESTORED','f4:LIN-CODE'],{'void-approval':_c('something the approval covered changed after it was given')}),
  _r('LIN-05','every asset is the one the plan names',['f4:LIN-OK'],['f4:LIN-SWAPPED'],{'substituted':_c('another asset was put in the place of the named one','drawing')}),
- _r('LIN-06','inputs were on record before the product was made',['f4:LIN-OK'],['f4:LIN-BY-HAND'],{'after-the-fact':_c('the product was registered by hand and not made by the runner')}),
+ _r('LIN-06','inputs were on record before the product was made',['f4:LIN-OK'],['f4:LIN-BY-HAND','f4:LIN-FORGED','f4:LIN-RECEIPT-EDITED','f4:LIN-LEFTOVER'],{'bad-receipt':_c('the product, its record or its receipt was changed by hand after the run'),'after-the-fact':_c('the product was registered by hand and not made by the runner')}),
 ]
 for _r_ in REGISTRY:
     if _r_['id'] in('LIN-01','LIN-04'): _r_['vanish']=['extra-input','undeclared-input','void-approval']      # cured by being gone (studio/repair.py)
