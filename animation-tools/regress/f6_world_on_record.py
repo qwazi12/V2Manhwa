@@ -29,7 +29,7 @@ class Tests(unittest.TestCase):
         story=dict(format='plan-2',characters=copy.deepcopy(stage['people']),props=copy.deepcopy(stage['things']))
         o=ACT.compile_state(M,P);parents=['story','stage','motion','state']
         if modify:modify(M,P,stage,story,o,parents)
-        self.reg('story','story-plan',story);self.reg('stage','motion-stage',stage,['story']);self.reg('motion','motion',M,['stage']);self.reg('state','actor-state-plan',P,['story','stage']);self.reg('tracks',G.ACT_KIND,o,parents,True)
+        self.reg('story','plan-2',story);self.reg('stage','stage',stage,['story']);self.reg('motion','motion',M,['stage']);self.reg('state','actor-state-plan',P,['story','stage']);self.reg('tracks',G.ACT_KIND,o,parents,True)
         return self.run_gate(G.ACT_KIND,G.actors)
     def air(self,modify=None):
         M,P=air_fixture(sec=1);stage=dict(format='stage-1')
@@ -37,14 +37,14 @@ class Tests(unittest.TestCase):
         roster=dict(format='air-roster-1',entities=E)
         o=AIR.simulate(M,P);parents=['stage','motion','roster','spec']
         if modify:modify(M,P,roster,o,parents)
-        self.reg('stage','motion-stage',stage);self.reg('motion','motion',M,['stage']);self.reg('roster','air-roster',roster,['stage']);self.reg('spec','air-spec',P,['roster']);self.reg('tracks',G.AIR_KIND,o,parents,True)
+        self.reg('stage','stage',stage);self.reg('motion','motion',M,['stage']);self.reg('roster','air-roster',roster,['stage']);self.reg('spec','air-spec',P,['roster']);self.reg('tracks',G.AIR_KIND,o,parents,True)
         return self.run_gate(G.AIR_KIND,G.air)
     def test_actor_control(self):
         g,v=self.actor();self.assertEqual(v['verdict'],'NEEDS REVIEW',v);self.assertTrue(any(f['rule']=='WREC-ACT' and f['verdict']=='PASS' and f['entity']=='back' for f in v['evidence']));self.assertIn('NOT RUN',g['visual'])
     def test_other_cast(self):
         _,v=self.actor(lambda M,P,st,S,o,pp:S['characters'].pop());self.assertEqual(v['verdict'],'FAIL');self.assertIn('cast differs',v['evidence'][0]['observed'])
     def test_missing_plan_parent(self):
-        _,v=self.actor(lambda M,P,st,S,o,pp:pp.remove('story'));self.assertEqual(v['verdict'],'FAIL');self.assertIn('exact one direct story-plan',v['evidence'][0]['observed'])
+        _,v=self.actor(lambda M,P,st,S,o,pp:pp.remove('story'));self.assertEqual(v['verdict'],'FAIL');self.assertIn('exact one direct plan-2',v['evidence'][0]['observed'])
     def test_stale_actor_track(self):
         _,v=self.actor(lambda M,P,st,S,o,pp:o['tracks'][0]['samples'].pop());self.assertEqual(v['verdict'],'FAIL');self.assertTrue(any(f['rule']=='ACT-00' for f in v['evidence']))
     def test_air_control(self):

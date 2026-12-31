@@ -83,8 +83,8 @@ def actors(c):
         m,S=snapshot(c);a=S[c.id][0];need(a['kind']==ACT_KIND,'wrong track kind')
         motion_id,M=one(m,S,a,('motion',),'motion-3')
         plan_id,P=one(m,S,a,('actor-state-plan',),ACT.INPUT)
-        story_id,story=one(m,S,a,('story-plan','plan'),'plan-2')
-        stage_id,stage=one(m,S,a,('motion-stage',),'stage-1')
+        story_id,story=one(m,S,a,('plan-2','story-plan','plan'),'plan-2')
+        stage_id,stage=one(m,S,a,('stage','motion-stage'),'stage-1')
         vis=one(m,S,a,('actor-visibility',),ACT.VIS,True)
         # The independent upstream story and spatial plan decide the cast and
         # props. A producer cannot remove a person from both its data+ledger.
@@ -112,7 +112,7 @@ def air(c):
         motion_id,M=one(m,S,a,('motion',),'motion-3')
         spec_id,sp=one(m,S,a,('air-spec',),AIR.INPUT)
         roster_id,ro=one(m,S,a,('air-roster',),'air-roster-1')
-        stage_id,stage=one(m,S,a,('motion-stage',),'stage-1')
+        stage_id,stage=one(m,S,a,('stage','motion-stage'),'stage-1')
         need(stage_id in m._upstream(roster_id),'air roster lacks exact metric stage lineage')
         need(roster_id in m._upstream(spec_id),'air spec lacks independent effect roster lineage')
         need(stage_id in m._upstream(motion_id),'movement lacks exact metric stage lineage')
