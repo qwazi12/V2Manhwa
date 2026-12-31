@@ -1,0 +1,260 @@
+"""F5 PLANNER SUITE (plan/story.py, plan/planner.py, plan/schema.py, plan/actions.json).
+  python3 regress/f5_planner.py
+Three unrelated stories are DATA here and nowhere else: A and B typed, C a made-up chapter that goes through series intake and the shot seed.
+Controls must plan completely. Each fault is planted in a finished plan, the plan is sealed again so its hash is honest, and the rule named
+must be the one that objects. No picture, no movement, no model, no network. Exit 0 only when every line is ok.
+RECORDED FIXTURES: the language-model replies used here were written by hand for this test. They show that a reply is checked, stored and
+replayed. They are not proof that any model, or this studio, understood a story by itself."""
+import copy, json, re, runpy, subprocess, sys, tempfile, types
+from pathlib import Path
+R = Path(__file__).resolve().parent.parent; sys.dont_write_bytecode = True
+sys.path[:0] = [str(R), str(R / 'plan'), str(R / 'gates'), str(R / 'grey3d')]
+import numpy as np
+import planner, schema as X, story
+import coverage, planfile, timeline, world_actors, camera_gate
+from series import intake, shotseed
+
+A = 'Two young cultivators cross a stone bridge at dusk. A sudden gust sends leaves flying and their robes whipping in the wind. One slips on a wet stone. His companion notices, stops running and plants his feet. The companion lunges forward, catches his wrist and braces himself. The falling cultivator grabs back with his free hand as the two absorb the force. He pulls his friend back onto the bridge. They regain their balance and exchange a relieved look as the wind settles.'
+B = 'In a crowded workshop at noon, an old clockmaker polishes a brass clock. Her apprentice carries a heavy crate through the door, and a customer waits by the window. The apprentice stumbles and drops the crate. The clockmaker puts down the clock and turns. The customer flinches. The clockmaker walks to the apprentice and lifts the crate. "Slow down," she says. The apprentice nods and smiles.'
+T = Path(tempfile.mkdtemp(prefix='f5-')); LINES = []; SEEN = set()
+def report(id, name, ok, detail=''):
+    LINES.append(bool(ok)); SEEN.add(id); print(f"{'ok  ' if ok else 'FAIL'} {id:8}{name}  |  {str(detail)[:260]}", flush=True)
+def attempt(id, name, f):
+    """a test that crashes is a failed test, not a missing one"""
+    try: ok, detail = f()
+    except Exception as x: ok, detail = False, f'crashed: {type(x).__name__}: {x}'
+    report(id, name, ok, detail)
+
+
+# ------------------------------------------------------------------ C: a made-up chapter, laid out as the original project stores one
+def person(who, box, now): return dict(who=who, how_identified='made up', confidence='certain', box=box, action_now=now, pose=now)
+PANELS = [('page001_panel_001', 'credits', None, []), ('page002_panel_001', 'art', [person('PELL (Pell Arden)', [10, 5, 80, 95], 'Runs along the street')], []),
+          ('page002_panel_002', 'art', [person('PELL (Pell Arden)', [10, 5, 50, 95], 'Stops'), person('ODA (Oda Wren)', [55, 5, 95, 95], 'Lifts a bucket')], [('prop', 'Bucket')]),
+          ('page003_panel_001', 'art', [person('ODA (Oda Wren)', [10, 5, 80, 95], 'Turns')], []),
+          ('page003_panel_002', 'art', [], [('fire', 'Red sparks')])]
+def chapter():
+    D = T / 'the-salt-canal_1'
+    for d in ('crops', 'pages', 'records'): (D / d).mkdir(parents=True)
+    desc, script, segs = [], [], []
+    for n, (i, role, people, elements) in enumerate(PANELS):
+        desc.append(dict(panel_id=i, file=f'{i}.png', width=60, height=90, bbox=[0, 0, 60, 90], ocr_text='', visual_description='made up', lines=[], source='made up', role=role, is_credits=role == 'credits'))
+        if people is None: continue
+        r = dict(panel=i[4:7] + '_' + i[14:17], summary='made up', setting='a stone street at dawn', characters=people, elements=[dict(kind=k, name=e) for k, e in elements], text=[], what_must_move=[], forces_and_direction='', change_since_previous_panel='', unsure_about=[], size_px=[60, 90])
+        (D / 'records' / (r['panel'] + '.json')).write_text(json.dumps(r)); script.append(dict(scene_id=n, panel_ids=[i], text='made up', silent=False)); segs.append(dict(seg_index=len(segs), panel_id=i, start=4. * n, end=4. * n + 4, beats=[dict(index=0)]))
+    project = dict(id='the-salt-canal_1', url='https://example.test/comics/the-salt-canal-1a2b3c4d/chapter/1', series='The Salt Canal', chapter='1', duration=16., n_segments=4)
+    for f, o in (('descriptions', desc), ('script', script), ('segments', segs), ('source_review', dict(version=1, transfers={})), ('project', project)): (D / f'{f}.json').write_text(json.dumps(o))
+    M = intake.manifest(D, records=D / 'records'); return M, shotseed.seed(M, dict(pell=dict(level=1, name='Pell Arden', match=['pell']), oda=dict(level=2, name='Oda Wren', match=['oda'])))
+
+
+# ------------------------------------------------------------------ helpers
+def fired(P): return {(f['rule'], f['verdict']) for f in X.check(P) if f['verdict'] in ('FAIL', 'NEEDS REVIEW')}
+def show(F): return ' '.join(sorted(f'{r}:{v}' for r, v in F)) or 'nothing'
+def fault(id, name, rule, plan, plant, verdict='FAIL', seal=True):
+    def f():
+        P = copy.deepcopy(plan); before = fired(P); plant(P)
+        if seal: X.seal(P)
+        got = fired(P) - before; return (rule, verdict) in got, f'{rule} must object; new findings: {show(got)}'
+    attempt(id, name, f)
+def told(P, verb, n=0): return [a for a in P['actions'] if a['role'] == 'told' and a['verb'] == verb][n]
+def act(P, i): return next(a for a in P['actions'] if a['id'] == i)
+def when(P, a): return P['timing']['actions'][a['id']]
+def read(text): return story.OfflineReader().read(story.text_source(text))
+def plan(text, seconds=None): return planner.make(story.text_source(text), seconds=seconds)
+def event(r, verb, n=0): return [e for e in r['events'] if e['verb'] == verb][n]
+
+PA, PB = plan(A, 10), plan(B); MC, SC = chapter(); PC = planner.make(story.chapter_source(MC, SC))
+
+
+# ------------------------------------------------------------------ controls
+def control(id, name, P, seconds, units, allowed=()):
+    def f():
+        F = [x for x in X.check(P) if x['verdict'] in ('FAIL', 'NEEDS REVIEW') and x['rule'] not in allowed]; n = {a['unit'] for a in P['actions'] if a['role'] == 'told'} | {x['unit'] for x in P['excluded']}
+        ok = not F and P['status'] == 'COMPLETE' and len(n) == units and (seconds is None or P['seconds'] == seconds)
+        return ok, f"{P['status']}, {P['seconds']:.2f} s, {len(n)} of {units} units, {len(P['actions'])} actions, {len(P['shots'])} shots; " + '; '.join(f"{x['rule']} {x['entity']} {x['observed']}" for x in F)[:300]
+    attempt(id, name, f)
+control('F5-A01', 'story A, 10 seconds: a complete plan, every rule passes', PA, 10, 8)
+control('F5-B01', 'story B, natural length: a complete plan, every rule passes', PB, None, 8)
+control('F5-C01', 'chapter C, through intake and seed: a complete plan; only the gaps the seed found stay open for a person', PC, None, 5, allowed=('PLN-02',))
+
+def last_look():
+    s = PA['shots'][-1]; E = {(e['from'], e['to']): e for e in s['eyelines']}; (a, b), = {tuple(sorted(k)) for k in E}
+    st = PA['beats'][-1]['state']['people']; return len(E) == 2 and {e['eyes'] for e in E.values()} == {'open'} and E[a, b]['screen'] != E[b, a]['screen'] and all(st[i]['eyes'] == 'open' and st[i]['balance'] == 'steady' for i in (a, b)), s['eyelines']
+attempt('F5-A02', 'A ends on a shared look, eyes open, both ways', last_look)
+def told_a():
+    want = ['walk', 'run', 'gust', 'slip', 'notice', 'stop', 'brace', 'lunge', 'grip', 'brace', 'reinforce', 'absorb', 'absorb', 'pull', 'recover', 'recover', 'look', 'look', 'calm']; got = [e['verb'] for e in PA['reader']['events']]
+    g1, g2 = told(PA, 'grip'), told(PA, 'reinforce'); return sorted(want) == sorted(v for v in got if v not in ('fly', 'flap', 'sway')) and g1['actor'] == g2['target'] and g1['target_part'] == 'wrist' and told(PA, 'pull')['actor'] == g1['actor'], got
+attempt('F5-A03', 'A: the events, compared with a list written by hand', told_a)
+attempt('F5-C02', 'C: nothing but the gaps of the seed is unresolved, and the bucket drawn is the bucket lifted', lambda: (len(PC['unresolved']) == len(SC['gaps']) and {x['kind'] for x in PC['unresolved']} == {'unknown'} and [p['id'] for p in PC['props']] == ['bucket'] and ('PLN-02', 'FAIL') not in fired(PC), [(x['why'], x['words'][:60]) for x in PC['unresolved']]))
+attempt('F5-B02', 'B: the background person is in every beat, with a state and a reason', lambda: (next(c for c in PB['characters'] if c['id'] == 'customer') is not None and all('customer' in b['state']['people'] for b in PB['beats']) and PB['presence']['customer'][0]['f'] == [0, PB['timing']['frames']], PB['presence']['customer']))
+
+
+# ------------------------------------------------------------------ faults, one or more for each rule
+def setk(o, **k): o.update(k)
+def rm(L, x): L.remove(x)
+fault('F5-F01', 'a blank field', 'PLN-01', PA, lambda P: setk(P['shots'][0], feel='TBD'))
+fault('F5-F02', 'a field the schema does not know', 'PLN-01', PA, lambda P: setk(P['actions'][0], at_seconds=2.5))
+def uncover(P):
+    for s in P['shots']: s['units'] = [u for u in s['units'] if u != '000_003']
+fault('F5-F03', 'a sentence no shot names', 'PLN-02', PA, uncover)
+def unclaim(P): a = told(P, 'stop'); t = P['source']['units'][3]['text']; i = t.index('feet'); a['prov'].update(span=[i, i + 4], quote='feet')
+fault('F5-F04', 'an action word nothing claims', 'PLN-02', PA, unclaim)
+fault('F5-F05', 'a sentence left out though it is told', 'PLN-02', PA, lambda P: P['excluded'].append(dict(unit='000_002', reason='not needed')))
+fault('F5-F06', 'a quote that is not in the source', 'PLN-03', PA, lambda P: told(P, 'slip')['prov'].update(quote='slides'))
+fault('F5-F07', 'a person of our own invention', 'PLN-03', PB, lambda P: P['characters'][0].update(prov=planner.designed('a nicer face for the story')))
+fault('F5-F08', 'a fact with no source', 'PLN-03', PB, lambda P: P['world']['facts'].append(dict(id='fact_x', what='weather', value='snow', prov=dict(kind='source', unit='000_001', span=[0, 4], quote='snow'))))
+fault('F5-F09', 'a verb the library does not have', 'PLN-04', PA, lambda P: setk(told(P, 'pull'), verb='teleport'))
+fault('F5-F10', 'a target that does not exist', 'PLN-05', PB, lambda P: setk(told(P, 'lift'), target='anvil'))
+fault('F5-F11', 'a missing actor: no state in one beat', 'PLN-06', PB, lambda P: P['beats'][3]['state']['people'].pop('customer'))
+def forget(P): s = next(s for s in P['shots'] if s['off_camera']); s['off_camera'].pop()
+fault('F5-F12', 'someone present that a shot does not account for', 'PLN-06', PB, forget)
+fault('F5-F13', 'a state that contradicts the actions', 'PLN-07', PB, lambda P: setk(P['beats'][-1]['state']['things']['crate'], held_by='customer'))
+fault('F5-F14', 'an opening that cannot exist: steady on nothing', 'PLN-07', PA, lambda P: setk(P['opening']['people'][P['characters'][0]['id']], support=None))
+fault('F5-F15', 'pulls without ever having gripped', 'PLN-08', PA, lambda P: setk(told(P, 'grip'), verb='touch'))
+def early(P): g, p = when(P, told(P, 'grip')), when(P, told(P, 'pull')); p['effect'] = g['effect'] - 1
+fault('F5-F16', 'pulls before the grip has closed', 'PLN-08', PA, early)
+def shift(P, a, d): t = when(P, a); t['f'] = [x + d for x in t['f']]; t['effect'] += d
+fault('F5-F17', 'an action before the one it follows', 'PLN-09', PA, lambda P: shift(P, told(P, 'pull'), -40))
+def overlap(P):
+    a, b = told(P, 'lunge'), told(P, 'stop'); when(P, b)['f'][1] = when(P, a)['f'][0] + 8
+fault('F5-F18', 'one pair of legs doing two things', 'PLN-09', PA, overlap)
+fault('F5-F19', 'a pull in two frames', 'PLN-10', PA, lambda P: when(P, told(P, 'pull')).update(f=[when(P, told(P, 'pull'))['effect'] - 1, when(P, told(P, 'pull'))['effect'] + 1]))
+def too_little():
+    try: plan(A, 3)
+    except planner.PlanError as x: return x.finding['rule'] == 'PLN-10' and 3 < x.seconds_needed < 10, x
+    return False, 'a plan was made'
+attempt('F5-F20', 'too little time: refused, and the least time is said', too_little)
+fault('F5-F21', 'an answer owed and not there', 'PLN-11', PA, lambda P: P['reactions'].pop())
+def wrong_answer(P): r = next(r for r in P['reactions'] if r['by']); r['by'] = next(a['id'] for a in P['actions'] if a['actor'] != r['actor'])
+fault('F5-F22', 'an answer by someone else', 'PLN-11', PA, wrong_answer)
+fault('F5-F23', 'a grip with no contact claimed', 'PLN-12', PA, lambda P: rm(P['contacts'], next(c for c in P['contacts'] if c['mode'] == 'grip' and c['action'] == told(P, 'grip')['id'])))
+fault('F5-F24', 'a hanging person nobody bears', 'PLN-12', PA, lambda P: [setk(c, load=None) for c in P['contacts']])
+fault('F5-F25', 'a gap between two shots', 'PLN-13', PA, lambda P: P['shots'][2].update(f=[P['shots'][2]['f'][0] + 2, P['shots'][2]['f'][1]]))
+def hide(P): s = next(s for s in P['shots'] if told(P, 'pull')['id'] in s['actions']); s['size'] = 'close-up'
+fault('F5-F26', 'a pull told in a close-up that cannot show it', 'PLN-13', PA, hide)
+def same_again(P): a, b = P['shots'][3], P['shots'][4]; b.update(focus=a['focus'], part=a['part'], size=a['size'])
+fault('F5-F27', 'a jump cut', 'PLN-14', PA, same_again)
+fault('F5-F28', 'an eyeline to the wrong side', 'PLN-14', PA, lambda P: [e.update(screen='left') for e in P['shots'][-1]['eyelines']])
+fault('F5-F29', 'the camera crosses the line', 'PLN-14', PB, lambda P: setk(P['shots'][2], axis=dict(P['shots'][2]['axis'], direction=[-1, 0, 0])))
+fault('F5-F30', 'a third shot of the same kind', 'PLN-14', PB, lambda P: [setk(s, size='full', angle='eye', move='static') for s in P['shots'][3:6]])
+fault('F5-F31', 'an action with no sound and no reason', 'PLN-15', PB, lambda P: P['sounds'].pop(3))
+fault('F5-F32', 'stands idle for no reason', 'PLN-16', PB, lambda P: P['holds'].clear())
+attempt('F5-F33', 'a hold over 8 s goes to a person', lambda: ((lambda F: (('PLN-16', 'NEEDS REVIEW') in F, show(F)))(fired(plan('An old woman sits on a bench in a park. A boy waits by the gate.', 20)))))
+fault('F5-F34', 'the last look with eyes shut', 'PLN-17', PA, lambda P: setk(P['shots'][-1]['eyelines'][0], eyes='closed'))
+fault('F5-F35', 'a shared look that is not returned', 'PLN-17', PA, lambda P: setk([a for a in P['actions'] if a['mutual'] and a['verb'] == 'look'][1], target=None))
+fault('F5-F36', 'changed after it was sealed', 'PLN-18', PA, lambda P: setk(P['shots'][0], feel='something else'), seal=False)
+fault('F5-F37', 'made with another library', 'PLN-18', PA, lambda P: setk(P['library'], actions='0' * 64))
+fault('F5-F38', 'frames in which nobody says where someone is', 'PLN-19', PB, lambda P: P['presence']['customer'][0].update(f=[0, 50]))
+fault('F5-F39', 'someone present called absent', 'PLN-19', PB, lambda P: P['presence']['customer'][0].update(state='absent'))
+
+# meaning: the plan is made honestly and fills every field, but from a reading that lost or changed something
+def forged(change):
+    r = read(A); change(r); return planner.make(story.text_source(A), seconds=10, reading=r)
+def drop(r, e):
+    r['events'].remove(e)
+    for x in r['events']:
+        if x['join']['to'] == e['id']: x['join'] = dict(type='next', to=None)
+def meaning(id, name, change):
+    def f(): P = forged(change); F = fired(P); return ('PLN-20', 'FAIL') in F and not any(r == 'PLN-01' for r, _ in F), f"every field filled ({len(P['shots'])} shots); findings: {show(F)}"
+    attempt(id, name, f)
+meaning('F5-F40', 'complete in form, one event dropped', lambda r: drop(r, event(r, 'brace')))
+def swap(r): e = event(r, 'pull'); e['verb'] = e['read_as'] = 'push'
+meaning('F5-F41', 'complete in form, a pull became a push', swap)
+meaning('F5-F42', 'the free hand never grabs back', lambda r: drop(r, event(r, 'reinforce')))
+def held_hand(P): a = told(P, 'reinforce'); a['hand'] = 'Rhand' if a['hand'] == 'Lhand' else 'Lhand'
+fault('F5-M01', 'grabs back with the hand that is held', 'PLN-20', PA, held_hand)
+def other_actor(P): e = P['reader']['events'][2]; a = next(a for a in P['actions'] if a['event'] == e['id']); a['actor'] = e['actor'] = next(c['id'] for c in P['characters'] if c['id'] != a['actor'])
+fault('F5-M02', 'the wrong one slips, and the stored reading agrees', 'PLN-20', PA, other_actor)
+def circle():
+    r = read(B); acts = planner.Builder(r, planner.opening(r, *planner.cast(r))).build(); acts[1]['relations'] = [dict(type='before', to=acts[0]['id'])]; acts[0]['relations'] = [dict(type='before', to=acts[1]['id'])]
+    try: planner.solve(acts, 1.)
+    except planner.PlanError as x: return x.finding['rule'] == 'PLN-09', x
+    return False, 'solved'
+attempt('F5-M03', 'an order that goes round in a circle is refused', circle)
+attempt('F5-M04', 'a rule with nothing to judge says NOT APPLICABLE, with a typed reason', lambda: (lambda F: (len(F) > 0 and all(f['reason']['type'] and f['reason']['why'] for f in F), [(f['rule'], f['reason']['type']) for f in F]))([f for f in X.check(plan('Two boys run across the rooftop.')) if f['verdict'] == 'NOT APPLICABLE']))
+
+
+# ------------------------------------------------------------------ what cannot be read is said, in the exact words, and blocks
+for n, (text, words) in enumerate([('A boy walks into a garden. The boy photosynthesizes.', 'photosynthesizes'), ('A girl walks to the gate. The gate was opened by her.', 'opened'), ('A girl stands in a field. If the bell rings, she runs.', 'If the bell rings'),
+                                   ('A man walks along a road. The dog barks at the man.', 'barks'), ('A man sits in a kitchen. The man does not speak.', 'does not speak')]):
+    def f(text=text, words=words):
+        P = plan(text); un = [x for x in P['unresolved'] if x['kind'] == 'unread']; return P['status'] == 'BLOCKED' and any(words in x['words'] for x in un) and X.verdict(X.check(P)) != 'PASS', [(x['words'], x['why']) for x in un]
+    attempt(f'F5-U{n + 1:02d}', f'unread: "{words}"', f)
+
+
+# ------------------------------------------------------------------ the language-model seat: fixtures written by hand, no model behind them
+SA = story.text_source(A); REPLY = {k: v for k, v in read(A).items() if k in ('entities', 'events', 'facts', 'noted', 'unresolved')}; KEPT = []
+def stored(change=lambda r: None): r = copy.deepcopy(REPLY); change(r); return story.envelope(SA, 'fixture-worker', r, 'fixture')
+def refused(env, source=SA):
+    try: story.ReplayReader(env).read(source)
+    except story.ReaderError as x: return True, x
+    return False, 'accepted'
+def replay():
+    P = planner.make(SA, reader=story.ReplayReader(stored()), seconds=10); Q = planner.make(SA, reader=story.ReplayReader(json.loads(json.dumps(stored()))), seconds=10); F = fired(P); return X.canon(P) == X.canon(Q) and F == {('PLN-18', 'NEEDS REVIEW')}, f'same bytes twice; {show(F)}: a person has to review it'
+attempt('F5-L01', 'a recorded fixture replays to the same plan, and never passes unreviewed', replay)
+def seat(): r = story.ModelReader('fixture-worker', lambda q: copy.deepcopy(REPLY), KEPT.append).read(SA); return r['recorded_as'] == 'live' and KEPT[0]['reply_sha256'] == X.sha(REPLY), 'the reply is stored with its hash'
+attempt('F5-L02', 'the adapter stores what it was told', seat)
+attempt('F5-L03', 'a stored reply that was changed', lambda: refused((lambda e: (e['reply']['events'].pop(), e)[1])(stored())))
+attempt('F5-L04', 'a stored reply about another story', lambda: refused(stored(), story.text_source(B)))
+attempt('F5-L05', 'a reply with a verb outside the library', lambda: refused(stored(lambda r: r['events'][0].update(verb='levitate'))))
+attempt('F5-L06', 'a reply that quotes words the source does not have', lambda: refused(stored(lambda r: r['events'][0]['prov'].update(quote='marches'))))
+
+
+# ------------------------------------------------------------------ same in, same out; a change stays local; no story in the engine
+def fresh():
+    code = f"import sys; sys.path.insert(0, {str(R / 'plan')!r}); import planner, story, schema; print(schema.sha(planner.make(story.text_source(sys.argv[1]))))"
+    out = [subprocess.run([sys.executable, '-c', code, B], capture_output=True, text=True, env=dict(PYTHONHASHSEED=s, PATH='')).stdout.strip() for s in ('1', '2')]; return out == [X.sha(PB)] * 2, out
+attempt('F5-D01', 'the same bytes, in other processes with other hash seeds', fresh)
+def reword():
+    Q = plan(B.replace('The customer flinches.', 'The customer laughs.')); key = lambda P: {(a['event'], a['actor'], a['verb'], a['target']) for a in P['actions'] if a['role'] == 'told'}; d = {(x[1], x[2]) for x in key(PB) ^ key(Q)}
+    same = [b['id'] for b, c in zip(PB['beats'], Q['beats']) if b['summary'] == c['summary']]; early = all(PB['timing']['actions'][a['id']]['f'][0] == Q['timing']['actions'][a['id']]['f'][0] for a in PB['actions'] if a['beat'] in ('b01', 'b02', 'b03', 'b04'))
+    return d == {('customer', 'flinch'), ('customer', 'laugh')} and len(same) == 7 and early and PB['characters'] == Q['characters'], f'changed: {sorted(d)}; {len(same)} of 8 beats unchanged; every start before it unchanged'
+attempt('F5-D02', 'another word in B changes that event and nothing told before it', reword)
+def scan():
+    names = {'cultivator', 'clockmaker', 'apprentice', 'crate', 'workshop', 'pell', 'arden', 'oda', 'wren'}; hits = []
+    for f in ('planner.py', 'schema.py', 'story.py'):
+        W = set(re.findall(r'[a-z]+', (R / 'plan' / f).read_text().lower())); hits += [(f, w) for w in names | {'bridge', 'robe', 'robes', 'leaves', 'wrist_', 'clock_', 'customer', 'gust_'} if w in W and w != 'leaves']
+    words = (R / 'plan' / 'lexicon.json').read_text().lower() + (R / 'plan' / 'actions.json').read_text().lower() + (R / 'plan' / 'camera.json').read_text().lower(); hits += [('data', w) for w in ('cultivator', 'clockmaker', 'pell', 'arden', 'oda wren') if re.search(rf'\b{w}\b', words)]
+    return not hits, hits or 'no story word, name or place in the engine; the two rare trades are in no word list'
+attempt('F5-D03', 'no story in the engine', scan)
+
+
+# ------------------------------------------------------------------ the gates that came before
+class Stand:
+    """stands in for the baked camera so camera_gate.run can be called: every body and lens at one place. Only rules that read the PLAN are looked at"""
+    fps = 24
+    def h(self, i): return 1.7
+    def shot(self, s):
+        n = round((s['t'][1] - s['t'][0]) * 24); a = np.array; body = {k: a((0., 1., 0.)) for k in ('head', 'chest', 'Rhand', 'Lhand')}
+        return n, [(a((0., 1.5, -5.)), a((0., 1.5, 0.)), 40., 0.)] * n, [{i: body for i in s['on']} for _ in range(n)], [a((0., 0., 0.))] * n
+def old_gates(P):
+    p = T / f"plan_{P['plan_sha256'][:8]}.py"; p.write_text(planner.export(P)); M = planfile.load(p); ids = [u['id'] for u in P['source']['units']]
+    C = coverage.coverage(ids, ids, M.ROWS, M.EXCLUDED, M.CARRIED); L = timeline.check_plan(M.SHOTS); K = [x for x in camera_gate.run(M.SHOTS, Stand(), M.ANCHORS['axis'])[0] if x[2] in ('plan', 'time', 'pacing', 'repeat')]
+    N = P['timing']['frames']; J = {j: [0., .9, 0.] for j in world_actors.PTS}; J['nose'] = [0, 0, 1.]; FR = [dict(n=str(n), t=n / 24, J={w: J for w in M.STATES if world_actors.state_at(M.STATES[w], n / 24)}, eye=[0, 1.5, -5], look=[0, 1.5, 0], fov=40) for n in range(N)]
+    W = [f for f in world_actors.w01(world_actors.Scene(dict(frames=FR, fps=24, h={}), M.SHOTS), M.STATES)]
+    bad = [f for f in C + L + W if f['verdict'] == 'FAIL'] + [x for x in K if x[1] == 'FAIL']; return not bad, bad or f'{len(C)} coverage, {len(L)} timeline, {len(W)} state findings, none failing; no plan-level camera finding'
+attempt('F5-E01', 'A exported: coverage, timeline, camera (plan part), world actors (states)', lambda: old_gates(PA))
+attempt('F5-E02', 'B exported: the same gates', lambda: old_gates(PB))
+attempt('F5-E03', 'C exported: the same gates', lambda: old_gates(PC))
+def dropped():
+    p = T / 'broken.py'; p.write_text(planner.export(PA)); M = planfile.load(p); ids = [u['id'] for u in PA['source']['units']]; rows = [dict(r, panel=None if r['panel'] == ids[2] else r['panel']) for r in M.ROWS]; M.CARRIED.pop(ids[2], None)
+    return any(f['verdict'] == 'FAIL' for f in coverage.coverage(ids, ids, rows, M.EXCLUDED, M.CARRIED)), 'the old coverage gate still objects when a sentence is taken out of the export'
+attempt('F5-E04', 'the export does not hide a lost sentence from the old gate', dropped)
+def chain(): D = planner.declarative(PA); return len(D['unresolved']) >= 8 and sum(s['duration_frames'] for s in D['screenplay']['shots']) == PA['timing']['frames'] and all(x['why'] for x in D['unresolved']) and D['scene']['contact_links'], [x['field'] for x in D['unresolved']]
+attempt('F5-E05', 'the declarative export fills what it can and names the rest', chain)
+
+
+# ------------------------------------------------------------------ the command a reviewer runs
+def command(id, name, text, seconds, code, needle):
+    def f():
+        s, o = T / f'{id}.txt', T / f'{id}.json'; s.write_text(text); r = subprocess.run([sys.executable, str(R / 'plan' / 'planner.py'), 'text', str(s), seconds, str(o)], capture_output=True, text=True); note = Path(str(o) + '.reading.txt').read_text()
+        return r.returncode == code and needle in note and o.exists() == (code != 1), f'exit {r.returncode}; {needle!r} in the reading file; plan written: {o.exists()}'
+    attempt(id, name, f)
+command('F5-R01', 'command line: a story read in full exits 0', A, '10', 0, 'UNRESOLVED: 0')
+command('F5-R02', 'command line: a word not read exits 3 and names it', 'A boy walks into a garden. The boy photosynthesizes.', 'natural', 3, 'photosynthesizes')
+command('F5-R03', 'command line: too short exits 1 and leaves no plan', A, '3', 1, 'NO PLAN. PLN-10')
+
+def registry():
+    keys = set('id family purpose applies_to inputs unit tolerance tolerance_source department severity controls faults'.split()); gone = [(r['id'], c) for r in X.REGISTRY for c in r['controls'] + r['faults'] if c not in SEEN]
+    return len(X.REGISTRY) == 20 and all(keys <= set(r) and r['faults'] for r in X.REGISTRY) and not gone, gone or f'{len(X.REGISTRY)} rules, every control and fault they name was run here'
+attempt('F5-G01', 'the registry names only tests that exist', registry)
+print(f"\n{sum(LINES)} of {len(LINES)} ok"); sys.exit(0 if all(LINES) else 1)

@@ -280,7 +280,8 @@ class OfflineReader:
         if s in LEX['weak_nouns'] and role in ('object', 'subject'): self.fail(self.quote(n.a, n.b, T), 'not a thing that can be held or placed; what it means here is not read'); return [], None
         known = [i for i, e in self.E.items() if s == noun(e) or s in e.get('alias', ())]
         doing = next((w for w in n.adjs if w.endswith('ing') and w in X.VERB_FORMS), None)
-        if known and n.det not in ('a', 'an', 'another') and not (n.num and n.num > 1):
+        drawn = any(X.stem(e['name'].split()[-1].lower()) == s for e in self.u.get('elements', ()) if e['name'].split())          # a panel's record lists what is drawn: 'a cup' in it is that cup
+        if known and (drawn or n.det not in ('a', 'an', 'another')) and not (n.num and n.num > 1):
             known = self.tell_apart(known, n)
             if known is None: return self.new(n, T, role, act, owner), None
             if len(known) > 1 and doing: known = [i for i in known if self.is_doing(i, X.VERB_FORMS[doing])] or known

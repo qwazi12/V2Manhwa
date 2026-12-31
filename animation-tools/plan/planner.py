@@ -427,21 +427,27 @@ OLD_POSTURE = dict(sitting='kneeling')          # gates/world_actors.py has no s
 def rows(P):
     """SHOTS, STATES, EVENTS, ANCHORS, ROWS, EXCLUDED, CARRIED: plain values, as plan/coverage.py, grey3d/camera_gate.py, gates/timeline.py and gates/world_actors.py read them"""
     V = X.View(P); src = {a['id']: a['unit'] for a in P['actions'] if a['role'] == 'told'}; S = []; lines = []; carried = {}; first = {}; states = {}
+    told_in = {b['units'][0]: b['summary'] for b in P['beats']}
     def sec(f): return f / FPS
     for s in P['shots']:
-        fresh = [u for u in s['units'] if u not in first]; first.update({u: s['id'] for u in fresh}); focus = s['focus'] if s['focus'] in V.people else None; said = '; '.join(a['words'] for a in P['actions'] if a['id'] in s['actions'] and a['words'])
+        fresh = [u for u in s['units'] if u not in first]; first.update({u: s['id'] for u in fresh}); focus = s['focus'] if s['focus'] in V.people else None
         S.append(dict(id=s['id'], t=(sec(s['f'][0]), sec(s['f'][1])), panel=fresh[0] if fresh else None, size=s['size'], angle=s['angle'], move=s['move'], focus=focus, part=FOCUS.get(s['part'], 'chest'), extra=s['extra'], contact=[(c['a']['actor'], c['a']['part']) for c in P['contacts'] if c['mode'] == 'grip' and c['action'] in s['actions'] and c['a']['actor'] in [s['focus']] + s['extra']],
                       beat=s['beat'], feel=s['feel'], why=s['why'], compose=s['compose'], light=s['light'], cam=None, on=[x for x in [focus] + s['extra'] if x]))
         lines.append(dict(id=s['id'], panel=fresh[0] if fresh else None, sec=sec(s['f'][1] - s['f'][0]), what=s['why'], sec_authored=False))
-        for u in fresh[1:]: carried[u] = dict(shot=s['id'], as_='action', line=said, why=f"its action is seen inside shot {s['id']}, which begins with {fresh[0]}")
+        for u in fresh[1:]: carried[u] = dict(shot=s['id'], as_='action', line=told_in[u], why=f"its action is seen inside shot {s['id']}, which begins with {fresh[0]}")
+    changes = sorted({0, *(V.T[i]['effect'] for i in V.order), *(f for h in P['holds'] for f in h['f'])} - {V.N})
     for who in sorted(V.people):
-        states[who] = []; last = None
-        for f in sorted({0, *(V.T[i]['effect'] for i in V.order)}):
+        spans = []
+        for f in changes:
             c = V.state_at(f)['people'][who]; act = next((V.A[i] for i in V.order[::-1] if V.A[i]['actor'] == who and V.T[i]['effect'] <= f), None); still = next((h['reason'] for h in P['holds'] if h['who'] == who and h['f'][0] <= f < h['f'][1]), None)
-            row = dict(state='present' if c['present'] else 'absent', conscious=c['conscious'], posture=OLD_POSTURE.get(c['posture'], c['posture']), condition=c['balance'], support=c['support'] or ('air' if c['present'] else 'not in the scene'), attention=c['attention'] or 'nothing in particular',
-                       goal=act['verb'] if act else 'wait', source=src.get(act['id'], 'own choice') if act else 'own choice', **({'still': still} if still else {}))
-            if row != last: states[who].append(dict(t=sec(f), **row)); last = row
-    events = [dict(id=i, t=sec(V.T[i]['effect']), at=V.A[i]['actor'], by=V.A[i]['actor'], reach=ACTIONS[V.A[i]['verb']]['reach'], what=describe(V.A[i]), source=src.get(i, 'own choice'), force=None) for i in V.order if ACTIONS[V.A[i]['verb']]['salient']]
+            row = dict(state=describe(act) if act else c['posture'], conscious=c['conscious'], posture=OLD_POSTURE.get(c['posture'], c['posture']), condition=c['balance'], support=c['support'] or 'nothing: in the air', attention=c['attention'] if c['attention'] in V.people else None,
+                       goal=act['verb'] if act else 'wait', source=src.get(act['id'], 'own choice') if act else 'own choice', **({'still': still} if still else {})) if c['present'] else None
+            if spans and spans[-1][1] == row: continue
+            spans.append([f, row])
+        out = [(sec(f), sec(z), row) for (f, row), z in zip(spans, [x[0] for x in spans[1:]] + [V.N])]; states[who] = [dict(t=(a, b), **row) for a, b, row in out if row]
+        if states[who] and out[0][2] is None: states[who][0]['appears'] = 'comes into the scene'
+        if states[who] and out[-1][2] is None: states[who][-1]['leaves'] = 'goes out of the scene'
+    events = [dict(id=i, t=(sec(V.T[i]['f'][0]), sec(V.T[i]['f'][1])), at=V.A[i]['actor'], by=[V.A[i]['actor']], reach=ACTIONS[V.A[i]['verb']]['reach'], what=describe(V.A[i]), source=src.get(i, 'own choice')) for i in V.order if ACTIONS[V.A[i]['verb']]['salient'] and V.A[i]['actor'] in V.people]
     return dict(SHOTS=S, STATES=states, EVENTS=events, ANCHORS=dict(axis=(100.0, 1.0, 0.0)), ROWS=lines, EXCLUDED={x['unit']: x['reason'] for x in P['excluded']}, CARRIED=carried)
 def export(P):
     """the same as a python file of plain values"""

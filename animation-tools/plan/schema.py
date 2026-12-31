@@ -405,7 +405,7 @@ def shape(P, J):
             if not isinstance(r, dict) or set(r) != set(sh): J.one(False, sec, 'exactly the known fields', f'{sorted(set(r) ^ set(sh)) if isinstance(r, dict) else r!r} in {r.get("id") if isinstance(r, dict) else sec}'); continue
             for k, t in sh.items():
                 v = r[k]; nullable = isinstance(t, tuple)
-                ok = isinstance(v, t) and not (t is int and isinstance(v, bool)) and (v is None and nullable or not blank(k, v))
+                ok = isinstance(v, t) and not (t is int and isinstance(v, bool)) and (v is None and nullable or not (blank(k, v) and (sec, k, v) != ('unresolved', 'kind', 'unknown')))
                 J.one(ok, f"{sec}:{r.get('id', '')}.{k}", 'filled, of the right type', repr(v))
 
 
