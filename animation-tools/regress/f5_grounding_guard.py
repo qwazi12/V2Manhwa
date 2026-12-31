@@ -66,4 +66,57 @@ class Test(unittest.TestCase):
         a=[ent('nia','Nia'),ent('table','a table','thing'),ent('ben','Ben'),ent('tree','a tree','thing')]
         self.pair(t,a+[ev('e','walks','walk','nia',places=[['beside','table']])],
                   a+[ev('e','walks','walk','nia',places=[['under','tree']])],'place')
+
+class Integration(unittest.TestCase):
+    def compare(self,t,aa,bb):
+        files=[json.dumps(dict(format=R.FORMAT,reader=name,kind='person',recorded_as='fixture',
+             made_at='2026-01-01T00:00:00Z',source_sha256=R.sha_bytes(t.encode()),records=rs)).encode()
+             for name,rs in [('A',aa),('B',bb)]]
+        reg=R.new_register(t)
+        for f in files:R.register(reg,f,t,'2026-01-01T01:00:00Z')
+        return R.compare(t,files,reg)
+    def test_same_wrong_reference_both_readers_block(self):
+        t='Ada and Ben wait. Ada runs.'
+        a=[ent('ada','Ada'),ent('ben','Ben'),ref('r','Ada',['ben'],2),ev('e','runs','run','ben',2)]
+        b=[dict(r,id='alt'+r['id']) if r['id']=='e' else r for r in a]
+        c=self.compare(t,a,b)
+        self.assertTrue(any(x['relation']=='reference' for x in c['ungrounded']))
+        self.assertTrue(c['reading']['unresolved'])
+    def test_candidate_only_explicit_noun_distinct(self):
+        t='Ada and Ben wait. Ada runs.'
+        a=[ent('ada','Ada'),ent('ben','Ben'),ref('r','Ada',['ada'],2),ev('e','runs','run','ada',2)]
+        b=[dict(r,among=['ada','ben']) if r['id']=='r' else r for r in a]
+        c=self.compare(t,a,b)
+        self.assertEqual(c['disagreements'],[])
+        self.assertEqual(c['candidate_differences'][0]['evidence']['values'],{'A':['ada'],'B':['ada','ben']})
+        self.assertEqual([x['actor'] for x in c['reading']['events']],['ada'])
+    def test_linked_inflection_in_actual_grounding(self):
+        t='Nia closes a box.'
+        records=[ent('nia','Nia'),ent('box','a box','thing'),ev('e','closes','close','nia',target='box'),
+                 state('s','closes','box','closed','e')]
+        self.assertEqual(check(t,records),[])
+        b=[dict(r,id='other') if r['id']=='s' else r for r in records]
+        self.assertEqual(self.compare(t,records,b)['ungrounded'],[])
+        wrong=[dict(r,of='nia') if r['id']=='s' else r for r in records]
+        self.assertIn('state',{x['relation'] for x in self.compare(t,records,wrong)['ungrounded']})
+    def test_unresolved_pronoun_candidates_remain_blocking(self):
+        t='Ada and Ben wait. She runs.'
+        a=[dict(ent('ada','Ada'),pronoun='she'),ent('ben','Ben'),ref('r','She',['ada'],2),ev('e','runs','run','ada',2)]
+        b=[dict(r,among=['ada','ben']) if r['id']=='r' else r for r in a]
+        c=self.compare(t,a,b)
+        self.assertEqual(c['candidate_differences'],[])
+        self.assertEqual(c['disagreements'][0]['relation'],'reference candidates')
+        self.assertTrue(c['reading']['unresolved'])
+    def test_physical_role_mismatch_preserves_identity_but_blocks(self):
+        t='Nia walks beside a wall.'
+        a=[ent('nia','Nia'),ent('wall','a wall','thing'),ev('e','walks','walk','nia',places=[['beside','wall']])]
+        b=[dict(r,what='surface') if r['id']=='wall' else r for r in a]
+        c=self.compare(t,a,b)
+        self.assertEqual(len(c['disagreements']),1)
+        d=c['disagreements'][0]
+        self.assertEqual(d['evidence']['field'],'what')
+        self.assertEqual(d['evidence']['values'],{'A':'thing','B':'surface'})
+        self.assertTrue(c['reading']['unresolved'])
+        self.assertEqual(c['reading']['events'],[])
 if __name__=='__main__':unittest.main()
+

@@ -13,6 +13,9 @@ except ImportError:
     import schema as X, story
 
 KIND = {'person': 'character', 'thing': 'prop', 'surface': 'surface', 'place': 'place'}
+# Explicit lexical synonyms not yet in the compact action library. These
+# denote an action class only, not a manner, quantity or target.
+LEXICAL_ALIASES={'guzzle':'drink','guzzles':'drink','guzzled':'drink','guzzling':'drink'}
 WORDS = re.compile(r"[\w']+", re.UNICODE)
 POINTING = set(story.PRON) | set(story.POSS) | set(story.SELF) | {'one','both','other','another','others'}
 CAUSE = re.compile(r'\b(?:because(?: of)?|due to|as a result(?: of)?|therefore|consequently|so that|caused?|made|forced)\b', re.I)
@@ -22,7 +25,7 @@ STATE_ACTION = {'open': ('open','opened'), 'close': ('closed','shut'),
                 'sit': ('sitting','seated'), 'rise': ('standing','upright')}
 OPPOSITE = {'open': {'closed','shut'}, 'close': {'open','opened'},
             'fall': {'standing','upright'}, 'sit': {'standing','upright'}}
-CLAUSE = re.compile(r'[,;.!?]|\b(?:and|but|while|although|because|whereas|then)\b', re.I)
+CLAUSE = re.compile(r'[,;.!?]|\b(?:but|while|although|because|whereas|then|before|after)\b', re.I)
 def words(s): return [w.lower() for w in WORDS.findall(s)]
 def noun(s): return X.stem(words(s)[-1]) if words(s) else ''
 def clause_at(line, a, b):
@@ -42,7 +45,7 @@ def evaluate(records, text):
     mentions = {u:[] for u in units}
     findings=[]
     def hold(r, rel, why, reason='unsupported'):
-        f=dict(unit=r['unit'],span=r['span'],words=r['quote'],relation=rel,why=why,reason=reason)
+        f=dict(unit=r['unit'],span=r['span'],words=r['quote'],relation=rel,why=why,reason=reason,record_id=r['id'])
         if f not in findings: findings.append(f)
     for r in entities.values():
         mentions[r['unit']].append((r['span'],[r['id']]))
@@ -54,8 +57,6 @@ def evaluate(records, text):
                     and (e['unit'],e['span'][0]) <= (r['unit'],r['span'][0])]
         if len(candidates)==1 and r['means']!=candidates:
             hold(r,'reference',f'explicit noun names {candidates[0]}, not the declared referent')
-        elif not candidates:
-            hold(r,'reference','reference noun has no independently matching earlier entity','ambiguous')
     for e in events.values():
         line=units[e['unit']]; a,b=e['span']; verb=e['verb']
         library=X.ACTIONS[verb]
@@ -65,10 +66,8 @@ def evaluate(records, text):
         target=e.get('target')
         if target and KIND.get(entities[target]['what']) not in library['target']:
             hold(e,'target',f'{entities[target]["what"]} is not a target of {verb} in the action contract')
-        if library.get('needs_target') and not target:
-            hold(e,'target',f'{verb} requires a target')
         tokens=[t for t in story.tokens(line) if a<=t.s and t.e<=b]
-        matched=[t for t in tokens if verb in X.VERB_FORMS.get(t.l,())]
+        matched=[t for t in tokens if verb in X.VERB_FORMS.get(t.l,()) or LEXICAL_ALIASES.get(t.l)==verb]
         # Explicit standing/leaning state as wait is legacy-compatible.
         if verb=='wait' and not matched:
             matched=[t for t in tokens if set(X.VERB_FORMS.get(t.l,())) & {'rise','sit','lie','kneel','crouch','lean'}]
@@ -84,9 +83,13 @@ def evaluate(records, text):
         before=[(s,ids) for s,ids in mentions[e['unit']] if lo<=s[0] and s[1]<=v]
         before.sort(key=lambda x:x[0][1])
         if kind!='world' and before:
+            s,ids=before[-1]
+            invalid_refs={f['record_id'] for f in findings if f['relation']=='reference'}
+            if any(r['id'] in invalid_refs and r['unit']==e['unit'] and r['span']==s for r in refs):
+                hold(e,'actor','pre-verb reference fails independent source identity grounding')
             s,ids=before[-1]; subjects=set(ids)
             for left,leftids in reversed(before[:-1]):
-                if re.fullmatch(r'\s*(?:,\s*)?(?:and|&)\s*',line[left[1]:s[0]],re.I):
+                if left==s or (left[1]<=s[0] and re.fullmatch(r'\s*(?:,\s*)?(?:and|&)\s*',line[left[1]:s[0]],re.I)):
                     subjects.update(leftids); s=left
                 else: break
             # Prepositional noun before the verb can be a modifier, not subject.
@@ -98,6 +101,14 @@ def evaluate(records, text):
                 hold(e,'actor',f'explicit pre-verb mention resolves to {", ".join(sorted(subjects))}, not declared actor')
         elif kind!='world':
             hold(e,'actor','no explicit clause-local subject; inherited subject needs independent resolution','ambiguous')
+        # Conjoined subject nouns may precede one action, but a conjunction
+        # followed by another subject and lexical verb starts another clause.
+        # This prevents stealing spatial predicates from the next action.
+        for joined in re.finditer(r'\band\b',line[v:hi],re.I):
+            j=v+joined.end()
+            later=[t for t in story.tokens(line) if j<=t.s<hi and t.l in X.VERB_FORMS]
+            if any(j<=s[0] and s[1]<=t.s for t in later for s,_ in mentions[e['unit']]):
+                hi=v+joined.start();break
         for prep,ident in e['places']:
             # The actual predicate must occur right before the named local
             # mention; merely appearing anywhere in the sentence is not proof.
@@ -171,3 +182,17 @@ def evaluate(records, text):
                     if not valid:
                         hold(r,'cause','causal direction/attachment not established by supported explicit syntax','ambiguous')
     return findings
+
+def linked_inflection(r, events):
+    """Exact action-derived state, not arbitrary morphological similarity."""
+    ev=next((e for e in events if e['id']==r['when']),None)
+    return bool(ev and r['unit']==ev['unit'] and
+        r['of']==(ev.get('target') if ev['verb'] in ('open','close') else ev['actor']) and
+        ' '.join(words(r['value'])) in STATE_ACTION.get(ev['verb'],()))
+
+def explicit_unique_reference(r, records):
+    w=words(r['quote'])
+    if not w or w[-1] in POINTING:return False
+    candidates=[e['id'] for e in records if e['type']=='entity' and noun(e['name'])==noun(r['quote'])
+                and (e['unit'],e['span'][0]) <= (r['unit'],r['span'][0])]
+    return len(candidates)==1 and candidates==r['means']
