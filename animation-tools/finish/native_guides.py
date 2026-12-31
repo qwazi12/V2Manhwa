@@ -18,7 +18,7 @@ import motion_camera as MC,layerplan as LP,xsheet as XS,rendered as RD
 from assets import pack_gate as PG
 from grey3d.motion3_clock import MotionClock
 
-RULES='native-guides-2'
+RULES='native-guides-3'
 FORMAT='native-guide-scene-1'
 KIND='native-guides'
 EPS=1e-7
@@ -34,6 +34,16 @@ GUIDE_CODE_FILES=(
     'motion/stage.py','motion/worker.py','grey3d/motion3_clock.py',
 )
 GRID=(12,7) # sparse depth queries, not pixel coverage
+
+def guide_code_paths():
+    # Same conservative static closure the ordinary runner registers, including
+    # qualified modules and bare-name aliases. Recompute from actual current
+    # code; explicit primary dependencies must still be present.
+    from studio.code_closure import closure
+    paths=closure(ROOT/'finish/native_guides.py',ROOT,{'out','archive','audit','projects'})
+    required={(ROOT/x).resolve() for x in GUIDE_CODE_FILES}
+    if not required<=paths:raise ValueError('native guide implementation closure omits primary module')
+    return sorted(paths)
 
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -226,7 +236,7 @@ def derive(c,m,rec,a,documents=None):
     required=set(ids.values())|set(skids.values())|set(pids)
     codeids=CEL.direct(a,rec,'code')
     if codeids:
-        expected_code={(ROOT/x).resolve() for x in GUIDE_CODE_FILES}
+        expected_code=set(guide_code_paths())
         actual_code={rec[j][0].resolve() for j in codeids}
         need(len(codeids)==len(actual_code) and actual_code==expected_code,'missing/foreign registered guide implementation code')
         required.update(codeids)
@@ -334,7 +344,7 @@ def snapshot_worker(inputs,output,*,diagnostic=False):
     need(diagnostic,'snapshot guide worker is numerical diagnostic only')
     sp,sh,entries=W.snapshot(inputs)
     need(not any(r['kind']=='asset-pack' for r in entries.values()),'signed pack guide requires in-process witnessed prepare, not snapshot assertion')
-    W.registered_code(entries,*[ROOT/x for x in GUIDE_CODE_FILES])
+    W.registered_code(entries,*guide_code_paths())
     rec={}
     for i,r in entries.items():
         rec[i]=(Path(r['path']),dict(id=i,kind=r['kind'],version=r['version'],fp=r['fingerprint'],sha256=r['sha256'],
