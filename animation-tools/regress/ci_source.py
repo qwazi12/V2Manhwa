@@ -22,6 +22,7 @@
 
 A suite that passes here has passed its own made-up cases on this source. That is not acceptance of the studio."""
 import ast, json, os, re, signal, stat, subprocess, sys, tempfile, time
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,7 +33,18 @@ TOOLS = ('ffmpeg', 'ffprobe', 'ffplay', 'blender', 'bloodshot', 'afconvert', 'af
 TOOL_RE = re.compile(r'(?i)(?<![a-z])(' + '|'.join(TOOLS) + r'|libx26[45])(?![a-z])')
 MAGIC = (b'\x89PNG', b'IHDR', b'IDAT', b'RIFF', b'WAVEfmt', b'ftyp', b'moov')
 MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|webm|avi|m4v|wav|mp3|aac|m4a|flac|ogg)(?![a-z0-9])')
-STUBS = ('ffmpeg', 'ffprobe', 'ffplay', 'blender', 'bloodshot', 'afconvert', 'afplay', 'sox', 'magick', 'convert', 'say')
+DATA_ONLY_REVIEWED = frozenset({
+    'f5_grounding_guard.py','f5_planner.py','f5_chapter_reader_execution.py',
+    'f5_reader_launch.py','f5_chapter_reader_bridge.py','f5_reader_provider.py',
+    'f5_narration.py','f6_metric_layout.py','f6_run_native.py','f6_hard_actions.py',
+    'f6_loaded_catch.py','f6_morphology.py','f6_vertical_arrest.py','f6_plan_world.py',
+    'f4_provider_guard.py','f4_production_preflight.py','dag_runner_adapter.py',
+    'dag_process_worker.py','dag_sandbox_preflight.py','production_contract.py',
+    'f4_project_factory.py','f_air_invariants.py','world_source_proof.py',
+    'visibility_worker.py','prop_continuity.py','source_state_effects.py',
+    'source_permission.py','f4_release_boundary.py','semantic_witness.py'
+})
+STUBS = ('ffmpeg', 'ffprobe', 'ffplay', 'blender', 'bloodshot', 'afconvert', 'afplay', 'sox', 'magick', 'convert', 'say', 'claude', 'codex', 'gemini', 'curl', 'wget')
 
 
 def index():
@@ -43,6 +55,7 @@ def index():
     return by
 
 
+@lru_cache(maxsize=2048)
 def parse(p):
     try: return ast.parse(p.read_text())
     except (SyntaxError, UnicodeDecodeError, OSError): return None
@@ -202,7 +215,9 @@ def guard_dir(folder):
 def run_one(name, timeout, keep):
     with tempfile.TemporaryDirectory() as t:
         d, note = guard_dir(t); log = Path(t) / 'out.txt'
-        env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PATH=str(d) + os.pathsep + os.environ.get('PATH', ''), CI_SOURCE='1')
+        # Do not carry API/provider credentials or shell config into tests.
+        env = {k:os.environ[k] for k in ('HOME','TMPDIR','LANG','LC_ALL','TZ','SYSTEMROOT') if k in os.environ}
+        env.update(PYTHONDONTWRITEBYTECODE='1',PATH=str(d)+os.pathsep+os.defpath,CI_SOURCE='1')
         began = time.monotonic(); state = None
         with open(log, 'wb') as f:
             p = subprocess.Popen([sys.executable, str(HERE / name)], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
@@ -223,7 +238,8 @@ def run_one(name, timeout, keep):
         if keep: Path(keep).mkdir(parents=True, exist_ok=True); (Path(keep) / (Path(name).stem + '.log')).write_text(text)
     ok, total = counts(text)
     if state is None: state = 'BLOCKED-MEDIA' if reached else 'PASSED' if rc == 0 else 'FAILED'
-    if state == 'PASSED' and total is not None and ok != total: state = 'FAILED'      # exit 0 with failing cases printed is not a pass
+    if state == 'PASSED' and (not isinstance(total,int) or total<=0): state='UNVERIFIED'
+    if state == 'PASSED' and ok!=total: state='FAILED'      # exit 0 with failing cases printed is not a pass
     return dict(suite=name, state=state, exit=rc, seconds=secs, passed=ok, total=total, reached=reached, tail=[l[:200] for l in text.strip().splitlines()[-3:]])
 
 
@@ -234,10 +250,23 @@ def main(argv):
         for a in argv[argv.index('--only') + 1:]:
             if a.startswith('--'): break
             only.append(a if a.endswith('.py') else a + '.py')
+    if not only and '--list' not in argv:
+        print('Source-only runner requires an explicit --only list of reviewed suites; use --list for inventory.',file=sys.stderr)
+        return 2
+    available={x.name for x in HERE.glob('*.py') if x.resolve()!=Path(__file__).resolve()}
+    unknown=sorted(set(only)-available)
+    if unknown:
+        print('UNKNOWN SUITES (not run): '+', '.join(unknown),file=sys.stderr)
+        return 2
     C = classify(index()); rows = []
     for name, c in C.items():
         if only and name not in only: continue
         if c['kind'] == 'HELPER': rows.append(dict(suite=name, state='HELPER', why=['defines things for suites; nothing to run'])); continue
+        # Static AST classification is advisory; it cannot prove that dynamic
+        # Python calls do not emit media. Only explicitly reviewed data-only
+        # suite names may run, and static concerns still cause deferral.
+        if name not in DATA_ONLY_REVIEWED:
+            rows.append(dict(suite=name,state='DEFERRED',why=['not in explicitly reviewed data-only suite allowlist']+c['defer']));continue
         if c['defer']: rows.append(dict(suite=name, state='DEFERRED', why=c['defer'])); continue
         if '--list' in argv: rows.append(dict(suite=name, state='WOULD RUN')); continue
         print(f'running {name} ...', file=sys.stderr, flush=True)
@@ -248,7 +277,7 @@ def main(argv):
     for r in rows:
         note = '; '.join(r.get('why', []))[:150] or ('reached for ' + ', '.join(r['reached']) if r.get('reached') else (r['tail'][-1][:110] if r.get('tail') and r['state'] != 'PASSED' else ''))
         print(f"{r['suite']:36}{r['state']:15}{str(r.get('exit', '')):>5}{num(r):>10}{str(r.get('seconds', '')):>9}  {note}")
-    S = {k: [r['suite'] for r in rows if r['state'] == k] for k in ('PASSED', 'FAILED', 'TIMEOUT', 'BLOCKED-MEDIA', 'DEFERRED', 'HELPER', 'WOULD RUN')}
+    S = {k: [r['suite'] for r in rows if r['state'] == k] for k in ('PASSED', 'FAILED', 'UNVERIFIED', 'TIMEOUT', 'BLOCKED-MEDIA', 'DEFERRED', 'HELPER', 'WOULD RUN')}
     summary = dict(python=sys.version.split()[0], timeout_s=timeout, one_at_a_time=True,
                    counts={k.lower(): len(v) for k, v in S.items()},
                    cases=dict(passed=sum(r.get('passed') or 0 for r in rows if r['state'] in ('PASSED', 'FAILED')), total=sum(r.get('total') or 0 for r in rows if r['state'] in ('PASSED', 'FAILED')), suites_without_counts=[r['suite'] for r in rows if r['state'] in ('PASSED', 'FAILED') and r.get('total') is None]),
@@ -257,7 +286,10 @@ def main(argv):
     js = json.dumps(summary, indent=1)
     if arg('--json'): Path(arg('--json')).write_text(js + '\n')
     print(js)
-    return 1 if S['FAILED'] or S['TIMEOUT'] else 0
+    if '--list' in argv:return 0
+    if S['FAILED'] or S['UNVERIFIED'] or S['TIMEOUT'] or S['BLOCKED-MEDIA']:return 1
+    if S['DEFERRED'] or not S['PASSED']:return 3
+    return 0
 
 
 if __name__ == '__main__':
