@@ -12,15 +12,15 @@ import sound_worker as SW
 import motion_camera as MCAM
 import cel_on_record as CEL
 from render import worker as RW
-sys.path.insert(0,str(R/'film')); import final_on_record as FIN
+sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX; sys.path.remove(str(R/'film'))
 
 POLICY=dict(
- human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
+ human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner','master-mux':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  given=['design','character-sheet','coverage','cel','audio-intent'],   # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
  parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
- internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','actor-state-tracks','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','sound-worker-pcm','sound-worker-report','background-layout','background-plate-catalog','background-requests','video'],
+ internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','sound-worker-pcm','sound-worker-report','background-layout','background-plate-catalog','background-requests','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
@@ -45,6 +45,7 @@ POLICY=dict(
   'renderresult':{'backend':RB.RULES},
   'bloodshot-raster':{'bloodshot-raster':BS.RASTER_RULES},
   'bloodshot-render-candidate':{'bloodshot-render-worker':RW.RULES,'render-proof':'not-built'},
+  'final-mux-intent':{'master-intent':MUX.RULES,'master-mux':'owner-master-1'},
   'bloodshotlayers':{'bloodshot-pixels':BS.RULES,'bloodshot-art':'owner-art-1'},
   'sound-worker-pcm':{'sound-worker-pcm':SW.PCM_RULES},
   'sound-worker-report':{'sound-worker-report':SW.RULES,'listening':'not-built'},
