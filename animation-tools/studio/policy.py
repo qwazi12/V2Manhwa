@@ -9,6 +9,7 @@ import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends a
 from assets import pack_gate as PG
 from world import state_gate as WG, background_gate as BG
 import sound_worker as SW
+import motion_camera as MCAM
 
 POLICY=dict(
  human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
@@ -52,7 +53,7 @@ POLICY=dict(
   'skeleton':{'skeleton':_SK.VERSION+'+'+bodies.RULES},   # built from the sheet on record
   'articulation':{'articulation':_AR.VERSION},    # every pose and view put together and approved: before this passes the character is not animated (character/articulation.py readiness)
   'motion':{'temporal':temporal.RULES,'support':support.RULES,'grasp':grasp.RULES,'export':timeline.RULES,'bound':bodies.RULES},      # motion-3
-  'camera':{'camera':'not-built'},                # camera-1 has no gate of its own yet: blocks
+  'camera':{'camera':MCAM.RULES},
   'picture-plan':{'layerplan':LP.RULES},            # exact registered motion/camera/exposure/skeletons
   'sound-plan':{'soundplan':SP.RULES},              # exact current motion/shots/wind adapter/skeletons
   'cel':{'cel':'not-built'},                      # one drawn layer. The picture it ends up in is judged; the layer by itself has no gate here yet: blocks
