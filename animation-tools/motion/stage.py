@@ -6,7 +6,7 @@
              at: {surface, p: [x, z]} | {held_by, hand: "L"|"R"}}]
  objects:  [{id, static: true, p: [x, y, z], q: [w, x, y, z]}]
  surfaces: [{id, object, material, friction: {value|null, source}, local: [[x, y, z], ...]}]      finite, convex, planar; there is no endless floor
- wind:     null | {velocity: [x, y, z] m/s, source, drag_area: {value|null, source}}
+ wind, tracks: null | records of other tools (the air and the actor-state modules): carried into the movement file unchanged, never read here
  requests: [{id, actor, verb, i: [a, b], phases: {name: [a, b]}, target, recipient, part, params}]  native sample indexes, both ends included
  shots:    [{id, i: [a, b], size, angle, move, lens, subject: [ids], axis: {left, right} | null}]
  declared: [{field, value, reason}]      a value nobody measured: the solver uses it and says so; the gates answer NEEDS REVIEW
@@ -73,8 +73,8 @@ def problems(stage, verbs=()):
         if not (sh.get('kind') == 'prism' and type(sh.get('sides')) is int and 4 <= sh['sides'] <= 12 and number(sh.get('radius')) and number(sh.get('height')) or sh.get('kind') == 'box' and vec(sh.get('size'), 3)): P.append(f"thing {t['id']}: its shape is not a prism or a box with sizes")
         if not isinstance(t.get('mass'), dict): P.append(f"thing {t['id']}: mass must be stated as a value with its source, or as null")
         if not (at.get('surface') in surfaces and vec(at.get('p'), 2) or at.get('held_by') in people and at.get('hand') in ('L', 'R')): P.append(f"thing {t['id']}: it lies on no surface and is in no hand")
-    w = stage.get('wind')
-    if w is not None and not (isinstance(w, dict) and vec(w.get('velocity'), 3) and isinstance(w.get('drag_area'), dict)): P.append('wind: a velocity and a drag area (value or null) are needed')
+    for k in ('wind', 'tracks'):
+        if stage.get(k) is not None and not isinstance(stage[k], (dict, list)): P.append(f'{k}: a record of another tool, or nothing')
     for r in stage['requests']:
         if r.get('actor') not in people: P.append(f"request {r['id']}: actor {r.get('actor')!r} is not on the stage")
         if verbs and r.get('verb') not in verbs: P.append(f"request {r['id']}: no action called {r.get('verb')!r}")

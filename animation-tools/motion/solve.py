@@ -7,7 +7,7 @@ ORDER OF WORK, the same for every scene:
   1 actions (actions.py) write each body's plan: plants, height, facing, hands, eyes, and who holds whom
   2 feet: every plant is a fixed place on a finite surface; between plants the foot swings clear of the ground
   3 height and push of the ground: standing height less the crouch; in a flight the body is thrown and falls at g
-  4 centre of mass: the ground pushes at the feet and the body answers (F (C - p) - h C'' = -e, e: what wind or a hold adds). Balance that is lost
+  4 centre of mass: the ground pushes at the feet and the body answers (F (C - p) - h C'' = -e, e: what a hold adds). Balance that is lost
     is integrated forward and never corrected; balance that is given back by a hold makes a force on BOTH bodies, known when both masses are
   5 every sample: pelvis placed so that the centre of mass is where step 4 put it; legs and arms through character/skeleton.py reach();
     ankles flat on the ground; hands turned to what they hold; fingers closed round it; head to what it looks at
@@ -279,7 +279,7 @@ class Solver:
                 w[k] = (ease((k - st['a']) / r) if st['a'] > 0 and not (i and S[i - 1]['b'] + 1 == st['a']) else 1.) * (ease((st['b'] - k) / r) if st['b'] < n - 1 and not (i + 1 < len(S) and S[i + 1]['a'] == st['b'] + 1) else 1.)
                 if i + 1 < len(S) and S[i + 1]['a'] > st['b'] + 1:
                     nx = S[i + 1]; k = np.arange(st['b'] + 1, nx['a']); q = (k - st['b']) / (nx['a'] - st['b']); p0 = pos[st['b']]; p1 = nx['p'] if nx.get('path') is None else nx['path'][0]; e = ease(q)[:, None]
-                    lift = .07 * M['leg'] + .5 * abs(p1[1] - p0[1]); pos[k] = p0 + (p1 - p0) * e + UP * lift * (16 * q * q * (1 - q)**2)[:, None]          # it leaves the ground at once: no hovering; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]
+                    lift = .07 * M['leg'] + .5 * abs(p1[1] - p0[1]); pos[k] = p0 + (p1 - p0) * e + UP * lift * (16 * q * q * (1 - q)**2)[:, None]; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]          # the foot leaves the ground at once: no hovering
                 elif i + 1 == len(S) and st['b'] < n - 1: pos[st['b'] + 1:] = pos[st['b']]; yaw[st['b'] + 1:] = st['yaw']
             P.ankle[s] = pos + UP * M['ankle_h']; P.fyaw[s] = yaw; P.w[s] = w; P.sup[s] = pos + np.stack([np.sin(np.radians(yaw)), 0 * yaw, np.cos(np.radians(yaw))], 1) * M['sole_fwd']
         W = P.w['L'] + P.w['R']; P.cop = (P.w['L'][:, None] * P.sup['L'] + P.w['R'][:, None] * P.sup['R']) / np.maximum(W, 1e-9)[:, None]
@@ -581,7 +581,6 @@ class Solver:
         W = self.W; n = self.n; P_ = self.people
         try:
             for P in P_.values(): self.feet(P); self.height(P); P.pulled = np.zeros((n, 2)); P.hand = {}
-            self.wind()
             order = self.hold_order()
             for i in order:
                 P = P_[i]; self.settle(P)
@@ -630,15 +629,6 @@ class Solver:
             if not ready: raise Refused(None, 'two bodies each hold the other up: that is not built')
             out += ready
         return out
-
-    def wind(self):
-        """a steady wind pushes on a body at about the height of its middle: e = h x force / mass. Without a drag area or a mass it is not applied, and that is said."""
-        w = self.stage.get('wind')
-        if not w: return
-        v = np.array(w['velocity'], float); speed = float(np.linalg.norm(v))
-        for P in self.people.values():
-            if not ST.known(w['drag_area']) or P.mass is None: self.W.unknown(f'wind.on.{P.id}', 'the push of the wind on this body is not known (drag area or mass missing): the body does not answer it'); continue
-            force = .5 * 1.225 * w['drag_area']['value'] * speed * v; P.B.ext += P.hgt[:, None] * force / P.mass; P.wind_force = force
 
     # ---- 6 what was made, measured
     def verify(self):
@@ -725,8 +715,9 @@ class Solver:
         M = dict(format='motion-3', version=1, hz=self.stage['hz'], samples_n=n, basis='rh-yup-m', skeletons={i: dict(path=P.path.name, sha256=P.sha, species='human') for i, P in self.people.items()}, surfaces=surfaces, objects=objects,
                  presence={i: [dict(i=[0, n - 1], state='present', reason='on the stage the whole time, seen or not')] for i in self.people}, samples=rows, contacts=contacts, events=events)
         M['parents'] = dict(stage=self.stage_sha); M['state'] = {i: P.B.states for i, P in self.people.items()}; M['declared'] = W.declared; M['unknown'] = W.unknowns
+        M['passed'] = {k: self.stage[k] for k in ('wind', 'tracks') if self.stage.get(k) is not None}          # other tools' records, carried unchanged: nothing here reads them
         M['things'] = {T.id: dict(events=T.events, mass_kg=T.mass) for T in W.things.values()}
-        M['solver'] = dict(version=VERSION, measures=self.measures, loads=loads, hand_fit_m={g['id']: round(g.get('fit', 0.), 5) for g in W.grips}, wind={i: [round(float(v), 3) for v in P.wind_force] for i, P in self.people.items() if hasattr(P, 'wind_force')},
+        M['solver'] = dict(version=VERSION, measures=self.measures, loads=loads, hand_fit_m={g['id']: round(g.get('fit', 0.), 5) for g in W.grips},
                            shots=self.stage.get('shots') or [])
         return M
 
