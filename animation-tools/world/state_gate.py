@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
 from grey3d.motion3_clock import MotionClock
-VERSION=RULES='world-record-1'
+VERSION=RULES='world-record-2'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
 class Refused(ValueError):pass
 def need(ok,why):
@@ -86,6 +86,12 @@ def actors(c):
         story_id,story=one(m,S,a,('plan-2','story-plan','plan'),'plan-2')
         stage_id,stage=one(m,S,a,('stage','motion-stage'),'stage-1')
         vis=one(m,S,a,('actor-visibility',),ACT.VIS,True)
+        if vis:
+            import gateset as GS,policy as PL
+            vi=vis[0];v=S[vi][0];rv=PL.POLICY['gates'].get('actor-visibility',{}).get('visibility')
+            live=GS.witness_rows(m,vi,v['version'],v['fp'],'visibility',rv)
+            need(bool(live) and any(x['rule']=='VIS-01' and x['verdict']=='PASS' for x in live) and not any(x['verdict']=='FAIL' for x in live),'visibility witness is not current independently rederived numeric geometry')
+
         # The independent upstream story and spatial plan decide the cast and
         # props. A producer cannot remove a person from both its data+ledger.
         source_people=set(rows(story,'characters'));source_props=set(rows(story,'props'))
