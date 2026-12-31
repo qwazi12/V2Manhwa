@@ -34,6 +34,7 @@ VERSION = 'mot-1'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
+HINGE = 200.                  # degrees the trunk leans forward for a body sitting one leg length lower: keeps the ankles inside their range  [measured on the fixture skeleton]
 GAP = .001                    # m of air left between skin and what it holds                                                     [engineering choice]
 LIMITS = dict(speed=17., accel=480., trunk_accel=150.)          # gates/temporal.py SPEED other, ACCEL other and trunk (fail levels): more than this is never written
 UP = np.array([0., 1., 0.])
@@ -98,6 +99,10 @@ def outside(p, P):
     if len(H) < 2: return float(np.linalg.norm(p - H[0])) if len(H) else math.inf
     a, b = H, np.roll(H, -1, 0); ab = b - a; t = np.clip(((p - a) * ab).sum(1) / np.maximum(1e-12, (ab * ab).sum(1)), 0, 1); d = float(np.sqrt(((p - a - t[:, None] * ab)**2).sum(1)).min())
     return -d if len(H) > 2 and (ab[:, 0] * (p - a)[:, 1] - ab[:, 1] * (p - a)[:, 0] >= 0).all() else d
+def kept(P, top, mid, end, bend):
+    """True when the middle joint of a limb bends toward `bend`, as asked: reach() turns it another way when a joint is at its limit, and that would be a jump"""
+    axis = unit(P[end] - P[top]); want = bend - axis * (axis @ bend); got = P[mid] - P[top]; got = got - axis * (axis @ got)
+    return np.linalg.norm(got) < 2e-3 or np.linalg.norm(want) < 1e-9 or unit(want) @ unit(got) > math.cos(math.radians(4))
 def quintic(x0, v0, a0, x1, v1, a1, T, t):
     """the smooth path with given place, speed and acceleration at both ends; t: times from 0 to T -> (len(t), dims)"""
     x0, v0, a0, x1, v1, a1 = (np.atleast_1d(np.asarray(v, float)) for v in (x0, v0, a0, x1, v1, a1)); M = np.array([[T**3, T**4, T**5], [3 * T**2, 4 * T**3, 5 * T**4], [6 * T, 12 * T**2, 20 * T**3]])
@@ -171,6 +176,9 @@ class Thing:
 
 
 # ---- one person at solve time ------------------------------------------------------------------------------------------------------
+def trunk(lean): return {j: dict(flex=lean / 10) for j in ('spine1', 'spine2', 'chest')} if lean else {}
+
+
 class Person:
     def __init__(self, W, p, path, n, hz):
         self.path = Path(path); self.sha = hashlib.sha256(self.path.read_bytes()).hexdigest(); self.sk = sk = SK.load(self.path); self.id = p['id']; self.n = n; self.W = W
@@ -178,10 +186,20 @@ class Person:
         self.mass = float(sk.data['mass_kg']) if ST.number(sk.data.get('mass_kg')) and sk.data['mass_kg'] > 0 else None
         if self.mass is None: W.unknown(f'people.{self.id}.mass', 'the skeleton file states no mass_kg: forces on and from this body are not known')
         M = self.M = dict(leg=leg, arm=arm, hip_half=abs(float(O['Lhip'][0])), ankle_h=-float(sole['center'][1]), sole_fwd=float(sole['center'][2]), sole=[q for q in sole['points']], elbow_rest=12., t_swing=.9 * math.sqrt(leg / G),
-                          standoff=.6 * L('Lhand'), crouch=.25 * leg, palm_w=float(np.ptp([q[2] for q in sk.patches['Lpalm']['points']])), mass=self.mass)
+                          standoff=.6 * L('Lhand'), crouch=.15 * leg, palm_w=float(np.ptp([q[2] for q in sk.patches['Lpalm']['points']])), mass=self.mass)
         M['pelvis_h'] = M['ankle_h'] + EXTEND * leg - float(O['Lhip'][1]); rest = {'root': dict(pos=[0, M['pelvis_h'], 0]), 'Lelbow': dict(flex=12.), 'Relbow': dict(flex=12.)}
         for s in 'LR': rest = sk.reach(rest, s + 'ankle', [float(O[s + 'hip'][0]), M['ankle_h'], 0.], bend=[0, 0, 1.])['pose']
-        M['com_h'] = float(mass_centre(sk.fk(rest))[1]); M['com_fwd'] = float(mass_centre(sk.fk(rest))[2])
+        M['com_h'] = float(mass_centre(sk.fk(rest))[1]); M['com_fwd'] = float(mass_centre(sk.fk(rest))[2]); rows = []
+        for lean in (0., 15., 30., 45., 60.):          # where the pelvis sits against the centre of mass as the body leans and sinks: measured on this skeleton, used to plan the height
+            pel = np.array([0., M['pelvis_h'] - lean / HINGE * leg, 0.])
+            for _ in range(60):
+                pose = dict(trunk(lean), root=dict(pos=pel.tolist(), yaw=0., pitch=.7 * lean))
+                for s in 'LR': pose = sk.reach(pose, s + 'ankle', [float(O[s + 'hip'][0]), M['ankle_h'], -M['sole_fwd']], bend=[0, 0, 1.])['pose']
+                c = mass_centre(sk.fk(pose)); e = np.array([-c[0], 0., -c[2]])
+                if np.abs(e).max() < 1e-6: break
+                pel = pel + e
+            rows.append((lean, pel[2], pel[1] - c[1]))
+        self.cal = np.array(rows).T
         self.B = A.Body(W, self.id, M, hz, n, p['at'], p['facing'], p['surface'], W.surfaces[p['surface']]['y'], p.get('posture', 'standing')); self.shape = {}; self.fail = None
         self.J = np.zeros((n, len(SK.JOINTS), 3)); self.F = np.zeros((n, len(SK.JOINTS), 3, 3)); self.offp = None; self.head = np.zeros((n, 2)); self.reach_use = dict(L=0., R=0., leg=0.)
 
@@ -261,7 +279,7 @@ class Solver:
                 w[k] = (ease((k - st['a']) / r) if st['a'] > 0 and not (i and S[i - 1]['b'] + 1 == st['a']) else 1.) * (ease((st['b'] - k) / r) if st['b'] < n - 1 and not (i + 1 < len(S) and S[i + 1]['a'] == st['b'] + 1) else 1.)
                 if i + 1 < len(S) and S[i + 1]['a'] > st['b'] + 1:
                     nx = S[i + 1]; k = np.arange(st['b'] + 1, nx['a']); q = (k - st['b']) / (nx['a'] - st['b']); p0 = pos[st['b']]; p1 = nx['p'] if nx.get('path') is None else nx['path'][0]; e = ease(q)[:, None]
-                    lift = .07 * M['leg'] + .5 * abs(p1[1] - p0[1]); pos[k] = p0 + (p1 - p0) * e + UP * lift * bump(q)[:, None]; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]
+                    lift = .07 * M['leg'] + .5 * abs(p1[1] - p0[1]); pos[k] = p0 + (p1 - p0) * e + UP * lift * (16 * q * q * (1 - q)**2)[:, None]          # it leaves the ground at once: no hovering; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]
                 elif i + 1 == len(S) and st['b'] < n - 1: pos[st['b'] + 1:] = pos[st['b']]; yaw[st['b'] + 1:] = st['yaw']
             P.ankle[s] = pos + UP * M['ankle_h']; P.fyaw[s] = yaw; P.w[s] = w; P.sup[s] = pos + np.stack([np.sin(np.radians(yaw)), 0 * yaw, np.cos(np.radians(yaw))], 1) * M['sole_fwd']
         W = P.w['L'] + P.w['R']; P.cop = (P.w['L'][:, None] * P.sup['L'] + P.w['R'][:, None] * P.sup['R']) / np.maximum(W, 1e-9)[:, None]
@@ -289,33 +307,55 @@ class Solver:
 
     # ---- 4 centre of mass
     def com(self, P):
-        B = P.B; n, hz = self.n, self.hz; p = P.cop[:, [0, 2]]; F, h = P.push, P.hgt; e = B.ext[:, [0, 2]] + P.pulled; C = np.zeros((n, 2)); dt = 1 / hz
-        still = lambda k: p[k] - e[k] / max(F[k], 1e-6)
+        B = P.B; n, hz = self.n, self.hz; dt = 1 / hz; C = np.zeros((n, 2))
+        def terms(): return P.cop[:, [0, 2]], P.push, P.hgt, B.ext[:, [0, 2]] + P.pulled
+        p, F, h, e = terms()
+        def still(k): return p[k] - e[k] / max(F[k], 1e-6)
         def bvp(a, b, ca, cb):
             if b <= a: C[a] = ca; return
             m = b - a + 1; k = h[a:b + 1] * hz * hz; ab = np.zeros((3, m)); ab[1] = F[a:b + 1] + 2 * k; ab[0, 1:] = -k[:-1]; ab[2, :-1] = -k[1:]; rhs = F[a:b + 1, None] * p[a:b + 1] - e[a:b + 1]
             ab[1, 0] = ab[1, -1] = 1; ab[0, 1] = ab[2, -2] = 0; rhs[0], rhs[-1] = ca, cb; C[a:b + 1] = solve_banded((1, 1), ab, rhs)
-        def state(k): return C[k], (C[k] - C[k - 1]) * hz if k else np.zeros(2), (C[k] - 2 * C[k - 1] + C[k - 2]) * hz * hz if k > 1 else np.zeros(2)
+        def state(k): return C[k].copy(), (C[k] - C[k - 1]) * hz if k else np.zeros(2), (C[k] - 2 * C[k - 1] + C[k - 2]) * hz * hz if k > 1 else np.zeros(2)
         def ode(a, b):
-            c, v, _ = state(a); c = c.copy(); v = v.copy(); m = 8
+            c, v, _ = state(a); m = 8
             for k in range(a, b):
                 for j in range(m):
-                    u = j / m; acc = ((F[k] + (F[k + 1] - F[k]) * u) * (c - p[k] - (p[k + 1] - p[k]) * u) + e[k] + (e[k + 1] - e[k]) * u) / (h[k] + (h[k + 1] - h[k]) * u); v += acc * dt / m; c += v * dt / m
+                    u = j / m; acc = ((F[k] + (F[k + 1] - F[k]) * u) * (c - p[k] - (p[k + 1] - p[k]) * u) + e[k] + (e[k + 1] - e[k]) * u) / (h[k] + (h[k + 1] - h[k]) * u); v = v + acc * dt / m; c = c + v * dt / m
                 C[k + 1] = c
         def path(a, b, c1, v1):
             c0, v0, a0 = state(a); t = np.arange(b - a + 1) * dt; C[a:b + 1] = quintic(c0, v0, a0, c1, v1, 0 * c0, t[-1], t)
+        def catch(a, cap):
+            """the two steps that catch a body going over: the first lands where, with the second beside it, the body comes to rest over them (found by trying: the end is linear in the place)"""
+            nonlocal p, F, h, e
+            M = P.M; b = cap['b']; yaw = cap['yaw']; rq = dict(id=cap['request'], verb='recover'); off = {s: left_of(yaw) * M['hip_half'] * (1 if s == 'L' else -1) - heading(yaw) * M['sole_fwd'] for s in 'LR'}
+            c0, v0, _ = state(a); tau = math.sqrt(h[a] / max(F[a], 1e-6)); x = c0 + v0 * tau
+            if 'first' not in cap:
+                go = x - still(a); side = float(go @ left_of(yaw)[[0, 2]]); fwd = heading(yaw)[[0, 2]] * np.sign(go @ heading(yaw)[[0, 2]] or 1.)
+                cap['first'] = ('L' if side > 0 else 'R') if abs(side) > .02 else min('LR', key=lambda s: float(B.ground(s)[[0, 2]] @ fwd)); f = cap['first']; o = 'LR'[f == 'L']; y = B.ground(f)[1]
+                cap['st'] = {f: B.step(rq, f, a + 2, cap['mid'], np.array([x[0], y, x[1]]) + off[f], yaw), o: B.step(rq, o, cap['mid'] + 2, b - 2, np.array([x[0], y, x[1]]) + off[o], yaw)}
+            def miss(x):
+                nonlocal p, F, h, e
+                for s, st in cap['st'].items(): st['p'] = np.array([x[0], st['p'][1], x[1]]) + off[s]
+                self.feet(P); self.height(P); p, F, h, e = terms(); ode(a, b); c, v, _ = state(b); return c + v * math.sqrt(h[b] / max(F[b], 1e-6)) - still(b)
+            for _ in range(2):
+                r0 = miss(x); J = np.stack([(miss(x + d) - r0) / .05 for d in (np.array([.05, 0.]), np.array([0., .05]))], 1); x = x - np.linalg.solve(J, r0)
+            miss(x)
+            for s, st in cap['st'].items(): st['surface'] = self.W.footing(B, rq, s, st['p'], yaw)
         spans = sorted(B.spans, key=lambda s: s['a']); cur = 0; C[0] = still(0); P.held = np.zeros(n, bool)
         for i, sp in enumerate(spans):
             a = max(sp['a'], cur); nxt = spans[i + 1]['a'] if i + 1 < len(spans) else n - 1
+            if sp['kind'] == 'capture': continue
             if a > cur: bvp(cur, a, C[cur], still(a))
             if sp['kind'] == 'lost':
+                cap = spans[i + 1] if i + 1 < len(spans) and spans[i + 1]['kind'] == 'capture' else None
+                if cap is not None: ode(a, cap['a']); catch(cap['a'], cap); cur = cap['b']; continue
                 if nxt == n - 1 and B.loose_from is None: raise Refused(sp['request'], f'{B.id}: balance is lost at sample {a} and nobody gives it back (no recover, support or pull follows); a fall to the ground is not built', actor=B.id, sample=a)
                 ode(a, nxt); cur = nxt
             elif sp['kind'] == 'lean':
                 way = sp['way'][[0, 2]]; soles = self.soles(P, sp['b']); far = max((q - p[sp['b']]) @ way for q in soles) + .02; path(a, sp['b'], p[sp['b']] + way * far, way * sp['speed']); cur = sp['b']
             elif sp['kind'] == 'caught':
                 c0, v0, _ = state(a); T = (sp['b'] - a) * dt; path(a, sp['b'], c0 + v0 * T / 2, 0 * v0); C[sp['b']:nxt + 1] = C[sp['b']]; P.held[a:nxt + 1] = True; cur = nxt
-            elif sp['kind'] == 'regain': path(a, sp['b'], p[sp['b']] - e[sp['b']] / max(F[sp['b']], 1e-6), np.zeros(2)); P.held[a:sp['b'] + 1] = bool(sp.get('by')); cur = sp['b']
+            elif sp['kind'] == 'regain': path(a, sp['b'], still(sp['b']), np.zeros(2)); P.held[a:sp['b'] + 1] = True; cur = sp['b']
         if cur < n - 1:
             if B.loose_from is not None and cur < B.loose_from: bvp(cur, B.loose_from, C[cur], still(B.loose_from)); cur = B.loose_from
             if B.loose_from is not None: ode(cur, n - 1)
@@ -323,6 +363,28 @@ class Solver:
         acc = np.zeros((n, 2)); acc[1:-1] = (C[2:] - 2 * C[1:-1] + C[:-2]) * hz * hz; P.C = np.stack([C[:, 0], P.Y, C[:, 1]], 1)
         P.lack = F[:, None] * p - (F[:, None] * C - h[:, None] * acc) - e          # what the feet cannot give: m2/s2, times mass over the height of a hold = the force of that hold
         P.lack[[0, -1]] = 0; P.lack[P.air | (F < .05 * G)] = 0
+
+    def lower(self, P):
+        """how much lower the body must sit so that both legs reach their feet without straightening out: from the feet and the path of the body alone"""
+        M = P.M; n = self.n; need = np.zeros(n); yaw = np.radians(P.B.yaw); far = .98 * M['leg']; lean = P.B.lean + HINGE * P.B.crouch / M['leg']
+        top = P.Y + np.interp(lean, P.cal[0], P.cal[2]) + P.sk.offset['Lhip'][1]; mid = P.C[:, [0, 2]] + np.interp(lean, P.cal[0], P.cal[1])[:, None] * np.stack([np.sin(yaw), np.cos(yaw)], 1)
+        for s, g in (('L', 1), ('R', -1)):
+            hip = mid + g * M['hip_half'] * np.stack([np.cos(yaw), -np.sin(yaw)], 1); d = np.linalg.norm(P.ankle[s][:, [0, 2]] - hip, axis=1)
+            if P.B.loose_from is not None: d[P.B.loose_from:] = 0
+            if (d > far).any(): k = int(d.argmax()); raise Refused(self.request_at(P.B, k), f'{P.id}: at sample {k} the {s} foot is {d[k]:.2f} m from under the hip; the leg is {M["leg"]:.2f} m', actor=P.id, sample=k)
+            need = np.maximum(need, top - (P.ankle[s][:, 1] + np.sqrt(np.maximum(0, far**2 - d**2))))
+        if P.B.loose_from is not None: need[P.B.loose_from:] = 0
+        if need.max() < 1e-4: return None
+        w = max(3, round(.2 * self.hz)); pad = np.pad(need, w, mode='edge'); peak = np.array([pad[k:k + 2 * w + 1].max() for k in range(n)]); ker = 16 * np.linspace(0, 1, 2 * w + 3)[1:-1]**2 * (1 - np.linspace(0, 1, 2 * w + 3)[1:-1])**2
+        return np.convolve(np.pad(peak, w, mode='edge'), ker / ker.sum(), mode='valid')
+
+    def settle(self, P):
+        self.com(P)
+        for _ in range(3):
+            more = self.lower(P)
+            if more is None: break
+            P.B.crouch = P.B.crouch + more; self.height(P); self.com(P)
+        self.balance(P)
 
     def soles(self, P, k):
         out = []
@@ -386,10 +448,11 @@ class Solver:
 
     def arm_ik(self, P, s, pose, wrist, Mh):
         """-> ({joint: movements} or None, cost or the reason). The elbow keeps its side: reach() is given the same body-fixed bend every time."""
-        sk = P.sk; base = dict(pose); base[s + 'elbow'] = dict(flex=0.); base.pop(s + 'wrist', None); Pj = sk.fk(base); far = float(np.linalg.norm(wrist - Pj[s + 'shoulder'])); most = EXTEND * P.M['arm']
+        sk = P.sk; base = dict(pose); base[s + 'elbow'] = dict(flex=0.); base.pop(s + 'wrist', None); Pj, Mb = sk.fk(base, frames=True); bend = Mb['chest'] @ np.array([.5 * SK.sign_of(s), -.6, -.7]); far = float(np.linalg.norm(wrist - Pj[s + 'shoulder'])); most = EXTEND * P.M['arm']
         if far > most: return None, f"the {s} wrist is asked {far:.3f} m from the shoulder; the arm reaches {most:.3f} m (bones do not stretch)"
-        r = sk.reach(base, s + 'wrist', wrist)
+        r = sk.reach(base, s + 'wrist', wrist, bend=bend)          # the elbow points out, down and back from the chest, always: its side does not change
         if not r['ok']: return None, r['why']
+        if not kept(sk.fk(r['pose']), s + 'shoulder', s + 'elbow', s + 'wrist', bend): return None, 'the elbow cannot stay on its side there: a shoulder is at its limit'
         out = {s + 'shoulder': dict(r['pose'][s + 'shoulder']), s + 'elbow': dict(r['pose'][s + 'elbow']), s + 'wrist': {}}; P.reach_use[s] = max(P.reach_use[s], far / P.M['arm'])
         if Mh is not None:
             _, Mj = sk.fk(r['pose'], frames=True); R = Mj[s + 'elbow'].T @ Mh; a = math.degrees(math.atan2(-R[2, 0], R[0, 0])); pron, _ = SK.movements(s + 'elbow', rot('y', a)); out[s + 'elbow']['pron'] = pron['pron']; ang, off = SK.movements(s + 'wrist', rot('y', a).T @ R); out[s + 'wrist'] = ang
@@ -399,8 +462,7 @@ class Solver:
         return out, sum(abs(v) for a in out.values() for v in a.values())
 
     def pose(self, P, k, p):
-        B, sk, M = P.B, P.sk, P.M; yaw = float(B.yaw[k]); pose = {'root': dict(pos=[float(v) for v in p], yaw=yaw)}; lean = float(B.lean[k])
-        if lean: pose.update({j: dict(flex=lean / 3) for j in ('spine1', 'spine2', 'chest')})
+        B, sk, M = P.B, P.sk, P.M; yaw = float(B.yaw[k]); lean = float(B.lean[k]) + HINGE * float(B.crouch[k]) / M['leg']; pose = dict(trunk(lean), root=dict(pos=[float(v) for v in p], yaw=yaw, pitch=.7 * lean))          # sitting lower, the hips go back and the trunk forward
         for s in 'LR':
             pose[s + 'shoulder'] = dict(flex=float(B.arm[s]['flex'][k])); pose[s + 'elbow'] = dict(flex=float(B.arm[s]['elbow'][k])); c = float(B.close[s][k])
             if c > 1e-9: pose.update({j: {m: v * c for m, v in a.items()} for j, a in P.hand[s].items()})
@@ -411,6 +473,7 @@ class Solver:
             hip = np.array(p) + SK.root_matrix(yaw) @ sk.offset[s + 'hip']; far = float(np.linalg.norm(at - hip)); P.reach_use['leg'] = max(P.reach_use['leg'], far / M['leg'])
             r = sk.reach(pose, s + 'ankle', at, bend=heading(P.fyaw[s][k]))
             if not r['ok']: return None, f"{s} leg: {r['why']}"
+            if not loose and not kept(sk.fk(r['pose']), s + 'hip', s + 'knee', s + 'ankle', heading(P.fyaw[s][k])): return None, f'{s} leg: the knee cannot keep pointing where the foot points (the foot is turned {A.wrap(P.fyaw[s][k] - yaw):.0f} degrees from the body; a hip is at its limit)'
             pose = r['pose']
         Pj, Mj = sk.fk(pose, frames=True)
         for s in 'LR':
@@ -521,7 +584,7 @@ class Solver:
             self.wind()
             order = self.hold_order()
             for i in order:
-                P = P_[i]; self.com(P); self.balance(P)
+                P = P_[i]; self.settle(P)
                 for g in P.B.holds_me:          # what my balance lacks, the one who holds me gives; the same force pulls on them
                     if not g.get('carries'): continue
                     H = P_[g['actor']]; a, b = g['hold'][0], g['hold'][1] if g['hold'][1] is not None else n - 1; g['lack'] = P.lack.copy()
@@ -540,7 +603,7 @@ class Solver:
                 self.hands_over(k)
                 for i in self.order(k):
                     P = P_[i]; M = P.M
-                    if P.offp is None: P.offp = np.array([-M['com_fwd'] * math.sin(math.radians(P.B.yaw[0])), M['pelvis_h'] - M['com_h'] - P.B.crouch[0], -M['com_fwd'] * math.cos(math.radians(P.B.yaw[0]))])
+                    if P.offp is None: l0 = P.B.lean[0] + HINGE * P.B.crouch[0] / M['leg']; P.offp = heading(P.B.yaw[0]) * float(np.interp(l0, P.cal[0], P.cal[1])) + UP * float(np.interp(l0, P.cal[0], P.cal[2]))
                     p = P.C[k] + P.offp
                     for it in range(40):
                         got, why = self.pose(P, k, p)

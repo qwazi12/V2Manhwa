@@ -15,7 +15,7 @@ AMAX = 7.0                    # m/s2 a body may ask of the ground whatever the s
 TURN_RATE = 720.              # degrees/s: gates/temporal.py TURN plain, review level. A faster turn is refused
 REACTION = .2                 # s before anyone answers something seen: plan/actions.json limits.reaction_s (a rounded textbook value)
 BREATH = 4.                   # s for one breath at rest                                                         [engineering choice]
-STEP_MAX, STANCE_RUN = .6, .7 # share of the leg a flat-footed step, and the hip's travel over a planted running foot, may cover [engineering choice]
+STEP_MAX, STANCE_RUN = .4, .4 # share of the leg a flat-footed step, and the hip's travel over a planted running foot, may cover: more needs the heel to lift, which is not built
 PHASES = dict(idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
               plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
               reach=('extend', 'hover'), grab=('approach', 'close', 'hold'), carry=('lift', 'hold'), give=('offer', 'hold'), support=('take_load', 'hold'), pull=('load', 'draw', 'settle'),
@@ -104,21 +104,22 @@ def look(B, W, rq):
 
 
 def turn(B, W, rq):
-    """pivot: the body turns on the spot with as many steps as the angle needs; each foot is put down again at most a quarter turn on"""
-    a, b = rq['i']; t = rq.get('target') or {}; M = B.M; c = B.centre(); now = B.facing(a)
+    """pivot: the body turns on the spot at a steady rate, eased in and out; the feet are put down again one at a time, each no more than a twelfth of a turn on"""
+    a, b = rq['i']; t = rq.get('target') or {}; M = B.M; c = B.centre(); now = B.facing(a); hz = B.hz
     if 'facing' in t: to = float(t['facing'])
     elif 'point' in t or 'place' in t: p = t.get('point') or [t['place'][0], 0, t['place'][1]]; to = bearing(np.array([p[0], 0, p[2]]) - c * [1, 0, 1])
     elif 'person' in t: to = bearing((W.bodies[t['person']].centre() - c) * [1, 0, 1])
     else: raise Refused(rq['id'], f'{B.id}: a turn needs an angle, a place or a person to face', actor=B.id)
-    d = wrap(to - now); T = (b - a) / B.hz; peak = abs(d) * 1.875 / T
-    if peak > TURN_RATE: raise Refused(rq['id'], f'{B.id}: a turn of {abs(d):.0f} degrees in {T:.2f} s peaks at {peak:.0f} degrees a second; {TURN_RATE:g} is the most (it needs {abs(d) * 1.875 / TURN_RATE:.2f} s)', actor=B.id, limit=TURN_RATE, asked=peak)
+    d = wrap(to - now); T = (b - a) / hz; n = max(2, math.ceil(abs(d) / 30) + 1); Ta = T / n; peak = abs(d) / (T - Ta)
+    if peak > TURN_RATE: raise Refused(rq['id'], f'{B.id}: a turn of {abs(d):.0f} degrees in {T:.2f} s goes at {peak:.0f} degrees a second; {TURN_RATE:g} is the most (it needs {abs(d) / TURN_RATE / (1 - 1 / n):.2f} s)', actor=B.id, limit=TURN_RATE, asked=peak)
     if abs(d) < .5: B.state(rq, 'turns'); return
-    n = max(2, math.ceil(abs(d) / 90) + 1); first = 'L' if d > 0 else 'R'; cuts = np.linspace(a + 1, b - 1, n + 1).round().astype(int); over = max(1, round(.06 * (cuts[1] - cuts[0])))
-    if (cuts[1] - cuts[0]) / B.hz < .8 * M['t_swing']: raise Refused(rq['id'], f'{B.id}: {n} steps do not fit in {T:.2f} s; each needs {M["t_swing"]:.2f} s', actor=B.id)
+    if Ta < .8 * M['t_swing']: raise Refused(rq['id'], f'{B.id}: {n} steps do not fit in {T:.2f} s; they need {.8 * M["t_swing"] * n:.2f} s', actor=B.id)
+    def at(k): x = (np.asarray(k, float) - a) / hz; return d / (T - Ta) * (Ta * ease_area(x / Ta) + np.clip(x - Ta, 0, T - 2 * Ta) + np.clip(x - (T - Ta), 0, Ta) - Ta * ease_area((x - (T - Ta)) / Ta))
+    first = 'L' if d > 0 else 'R'; cuts = np.linspace(a + 1, b - 1, n + 1).round().astype(int); over = max(1, round(.06 * (cuts[1] - cuts[0])))
     for j in range(n):
-        s = first if j % 2 == 0 else 'LR'[first == 'L']; yaw = now + d * min(1., (j + 1) / (n - 1)); p = c + left_of(yaw) * M['hip_half'] * (1 if s == 'L' else -1) - heading(yaw) * M['sole_fwd']
-        W.footing(B, rq, s, p, yaw); B.step(rq, s, int(cuts[j]) + over, int(cuts[j + 1]) - over, p, yaw)
-    ramp(B.yaw, a, b, d); B.state(rq, 'turns', rq['target'])
+        s = first if j % 2 == 0 else 'LR'[first == 'L']; lift, land = int(cuts[j]) + over, int(cuts[j + 1]) - over; again = int(cuts[j + 2]) + over if j + 2 < n else None
+        yaw = now + (float(at((land + again) / 2)) if again else d); B.step(rq, s, lift, land, c + left_of(yaw) * M['hip_half'] * (1 if s == 'L' else -1) - heading(yaw) * M['sole_fwd'], yaw)
+    k = np.arange(a, b + 1); B.yaw[k] += at(k); B.yaw[b + 1:] += d; B.state(rq, 'turns', rq['target'])
 
 
 # ---- going somewhere --------------------------------------------------------------------------------------------------------------
@@ -164,7 +165,7 @@ def walk(B, W, rq, stop=None):
         s = first if k % 2 == 1 else 'LR'[first == 'L']; closing = k >= K - 1; mid = (tau[k] + tau[min(k + 1, K)]) / 2; run_step = o[k] < 0 or (k < K and o[k + 1] < 0)
         along = D if closing else float(dist(mid) - h * accel(mid) / G); wide = M['hip_half'] * (1. if closing else .35 if run_step else .65)
         p = c0 * [1, 0, 1] + [0, B.ground(s)[1], 0] + fwd * (along - M['sole_fwd']) + lft * wide * (1 if s == 'L' else -1)
-        W.footing(B, rq, s, p, psi); B.step(rq, s, at(tau[k - 1] + o[k - 1]), at(tau[k] - o[k]), p, psi)
+        B.step(rq, s, at(tau[k - 1] + o[k - 1]), at(tau[k] - o[k]), p, psi)
         if o[k] < 0: B.flights.append((at(tau[k] + o[k]), at(tau[k] - o[k])))
     kk = np.arange(a, b + 1); t = kk / hz; ph = np.interp(t, tau, np.arange(K + 1)) * math.pi; amp = np.minimum(1., speed(t) / v_walk) * (14 + 10 * np.clip((speed(t) - v_walk) / max(1e-6, v_run - v_walk), 0, 1)); lead = 1 if first == 'L' else -1
     for s, g in (('L', 1), ('R', -1)): B.arm[s]['flex'][kk] += g * lead * amp * np.sin(ph); B.arm[s]['elbow'][kk] += 50 * np.clip((speed(t) - v_walk) / max(1e-6, v_run - v_walk), 0, 1) * (1 if run_ else 0)
@@ -184,14 +185,14 @@ def plant(B, W, rq):
     if 'place' not in t and 'point' not in t: raise Refused(rq['id'], f'{B.id}: a place for the foot is needed', actor=B.id)
     q = np.array([t['place'][0], 0, t['place'][1]] if 'place' in t else [t['point'][0], 0, t['point'][2]], float); s = side_of(B, W, rq, q, 'foot'); o = 'LR'[s == 'L']; yaw = B.facing(rq['i'][0])
     p = q + [0, B.ground(s)[1], 0] - heading(yaw) * M['sole_fwd']; far = float(np.linalg.norm((p - B.ground(o)) * [1, 0, 1]))
-    if far > .9 * M['leg']: raise Refused(rq['id'], f'{B.id}: the place is {far:.2f} m from the other foot; a step covers {.9 * M["leg"]:.2f} m', actor=B.id, asked=far, limit=.9 * M['leg'])
-    W.footing(B, rq, s, p, yaw); B.step(rq, s, ph['lift'][1], ph['swing'][1], p, yaw); B.state(rq, 'plants a foot', t)
+    if far > .5 * M['leg']: raise Refused(rq['id'], f'{B.id}: the place is {far:.2f} m from the other foot; a flat-footed step covers {.5 * M["leg"]:.2f} m', actor=B.id, asked=far, limit=.5 * M['leg'])
+    B.step(rq, s, ph['lift'][1], ph['swing'][1], p, yaw); B.state(rq, 'plants a foot', t)
 
 
 def brace(B, W, rq):
     """set: one foot goes back against the load. lower: the body sinks on bent knees. hold: it stays low until a recover."""
     ph = phases(rq); M = B.M; a = rq['i'][0]; yaw = B.facing(a); against = float((rq.get('params') or {}).get('against', yaw)); s = side_of(B, W, rq, None, 'foot')
-    p = B.ground(s) - heading(against) * .35 * M['leg']; W.footing(B, rq, s, p, yaw); k0, k1 = ph['set']; B.step(rq, s, k0 + max(2, round(.15 * (k1 - k0))), k1, p, yaw)
+    p = B.ground(s) - heading(against) * .35 * M['leg']; k0, k1 = ph['set']; B.step(rq, s, k0 + max(2, round(.15 * (k1 - k0))), k1, p, yaw)
     ramp(B.crouch, *ph['lower'], .05 * M['leg']); ramp(B.lean, *ph['lower'], 6.); B.state(rq, 'braces')
 
 
@@ -203,13 +204,19 @@ def stand_up(B, W, rq):
 
 
 def recover(B, W, rq):
-    """step: the feet come back under the body, one at a time, and the body rises. settle: balance is its own again."""
-    ph = phases(rq); M = B.M; a, b = ph['step']; c = B.centre(); yaw = B.facing(b); B.spans.append(dict(kind='regain', a=a, b=b, request=rq['id']))
-    want = {s: c + left_of(yaw) * M['hip_half'] * (1 if s == 'L' else -1) - heading(yaw) * M['sole_fwd'] for s in 'LR'}; move = [s for s in 'LR' if np.linalg.norm(want[s] - B.ground(s)) > .02 or abs(wrap(B.last(s)['yaw'] - yaw)) > 2]
-    move.sort(key=lambda s: -np.linalg.norm(want[s] - B.ground(s))); cuts = np.linspace(a + 1, b - 1, len(move) + 1).round().astype(int)
-    for j, s in enumerate(move):
-        if (cuts[j + 1] - cuts[j]) / B.hz < .8 * M['t_swing']: raise Refused(rq['id'], f'{B.id}: no time to bring {len(move)} feet back: each step needs {M["t_swing"]:.2f} s', actor=B.id)
-        W.footing(B, rq, s, want[s], yaw); B.step(rq, s, int(cuts[j]) + 2, int(cuts[j + 1]) - 2, want[s], yaw)
+    """step: the feet come back under the body, one at a time, and the body rises. settle: balance is its own again.
+    After balance was lost the first foot lands where it catches the body (the solver finds the place from how the body is moving), the other beside it."""
+    ph = phases(rq); M = B.M; a, b = ph['step']; yaw = B.facing(b); open_ = B.spans[-1]['kind'] if B.spans else None
+    if open_ == 'caught': raise Refused(rq['id'], f'{B.id}: is held up by someone: a pull brings the body back over its feet; it cannot do that alone', actor=B.id)
+    if open_ == 'lost':
+        if (b - a) / B.hz < 2.6 * M['t_swing']: raise Refused(rq['id'], f'{B.id}: catching a lost balance takes two steps, {2.6 * M["t_swing"]:.2f} s or more; {(b - a) / B.hz:.2f} s is given', actor=B.id)
+        B.spans.append(dict(kind='capture', a=a, b=b, mid=a + max(round(1.2 * M['t_swing'] * B.hz), round(.4 * (b - a))), yaw=yaw, request=rq['id']))
+    else:
+        c = B.centre(); want = {s: c + left_of(yaw) * M['hip_half'] * (1 if s == 'L' else -1) - heading(yaw) * M['sole_fwd'] for s in 'LR'}
+        move = [s for s in 'LR' if np.linalg.norm(want[s] - B.ground(s)) > .02 or abs(wrap(B.last(s)['yaw'] - yaw)) > 2]; move.sort(key=lambda s: -np.linalg.norm(want[s] - B.ground(s))); cuts = np.linspace(a + 1, b - 1, len(move) + 1).round().astype(int)
+        for j, s in enumerate(move):
+            if (cuts[j + 1] - cuts[j]) / B.hz < .8 * M['t_swing']: raise Refused(rq['id'], f'{B.id}: no time to bring {len(move)} feet back: each step needs {M["t_swing"]:.2f} s', actor=B.id)
+            B.step(rq, s, int(cuts[j]) + 2, int(cuts[j + 1]) - 2, want[s], yaw)
     ramp(B.crouch, a, b, -float(B.crouch[b])); ramp(B.lean, a, b, -float(B.lean[b]))
     for s in 'LR':
         for g in B.arm[s]['goals']:
@@ -227,7 +234,7 @@ def slip(B, W, rq):
     else: raise Refused(rq['id'], f"{B.id}: a slip needs the friction of the surface, or the distance slid; {B.last(s)['surface']} states neither", actor=B.id)
     if mu is not None and dec > mu * G + 1e-9: raise Refused(rq['id'], f'{B.id}: stopping a slide of {d:.2f} m in {T:.2f} s needs friction {dec / G:.2f}; the surface has {mu:.2f}', actor=B.id, asked=dec / G, limit=mu)
     t = np.arange(k1 - k0 + 1) / B.hz; land = B.ground(s) + way * .12 * M['leg']; path = land + np.outer(dec * T * t - dec * t * t / 2, way)          # lands at dec * T m/s, stands still at the end
-    W.footing(B, rq, s, path[-1], yaw); st = B.step(rq, s, ph['unweight'][0] + 2, k0, land, yaw, mode='slide', path=path, reason=f"slips on {W.surfaces[B.last(s)['surface']]['material']}"); st['b'] = k1
+    st = B.step(rq, s, ph['unweight'][0] + 2, k0, land, yaw, mode='slide', path=path, reason=f"slips on {W.surfaces[B.last(s)['surface']]['material']}"); st['b'] = k1
     B.stances[s].append(dict(a=k1 + 1, b=B.n - 1, p=path[-1], yaw=yaw, surface=st['surface'], mode='plant', reason='after the slip'))
     B.spans.append(dict(kind='lost', a=k0, b=rq['i'][1], request=rq['id'])); B.events.append(dict(kind='slip', i=[k0, k1], request=rq['id'])); B.state(rq, 'slips')
 
