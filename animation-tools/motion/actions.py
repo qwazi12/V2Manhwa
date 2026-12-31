@@ -151,7 +151,7 @@ def walk(B, W, rq, stop=None):
     if D < .02: raise Refused(rq['id'], f'{B.id}: the place is {D:.3f} m away: that is not a {rq["verb"]}', actor=B.id)
     off = wrap(psi - B.facing(a))
     if abs(off) > 30: raise Refused(rq['id'], f'{B.id}: the way lies {off:.0f} degrees off the way the body faces; it turns first (a turn request)', actor=B.id)
-    Ta = min(1., .35 * T) if not run_ else min(1.2, .4 * T); Td = (stop['i'][1] - stop['i'][0]) / hz if stop else Ta; vc = D / (T - Ta / 2 - Td / 2)
+    Ta = min(1., .35 * T) if not run_ else min(4*root,.4*T); Td = (stop['i'][1] - stop['i'][0]) / hz if stop else Ta; vc = D / (T - Ta / 2 - Td / 2)
     Tw, Tmin, Tr, S = (1.25 if run_ else 1.67) * root, (1.0 if run_ else 1.2) * root, .98 * root, .60 * root; v_walk = STEP_MAX * L / (1.2 * root); v_run = STANCE_RUN * L / S; mu = W.friction(B.last('L')['surface']); a_max = min(AMAX, mu * G) if mu is not None else AMAX
     if not run_ and vc > v_walk: raise Refused(rq['id'], f'{B.id}: {D:.2f} m in {T:.2f} s needs {vc:.2f} m/s; a flat-footed walk on a {L:.2f} m leg reaches {v_walk:.2f} (heel-and-toe walking is not built): run, or take longer', actor=B.id, asked=vc, limit=v_walk)
     if vc > v_run: raise Refused(rq['id'], f'{B.id}: {vc:.2f} m/s is asked; this run reaches {v_run:.2f} on a {L:.2f} m leg', actor=B.id, asked=vc, limit=v_run)
@@ -163,7 +163,7 @@ def walk(B, W, rq, stop=None):
     def accel(t): return (speed(t + 1e-3) - speed(t - 1e-3)) / 2e-3
     fast = lambda t: run_ and speed(t) > v_walk * .98
     period = lambda t: Tr if fast(t) else float(np.clip(STEP_MAX * L / max(float(speed(t)), 1e-6), Tmin, Tw))
-    end = b / hz - .1; tau = [t0 + (.2 if run_ else .5) * Tw]
+    end = b/hz-(root/3 if run_ else .1); tau = [t0 + (.2 if run_ else .5) * Tw]
     while tau[-1] < end: tau.append(tau[-1] + period(tau[-1] + .5 * period(tau[-1])))
     tau = tau[:-1]; K = len(tau) - 1
     if K < 2: raise Refused(rq['id'], f'{B.id}: {T:.2f} s is too short for two steps ({2 * Tw + .6:.2f} s or more)', actor=B.id)
@@ -351,13 +351,25 @@ def support(B, W, rq):
     """take_load: the weight of the other comes onto the hold; the one who holds sinks and sets against it, the one held stops going over.
     hold: both stay so. The force is what the held body's balance lacks; it is known only when both masses are."""
     ph = phases(rq); who = (rq.get('target') or {}).get('person') or rq.get('recipient'); a = rq['i'][0]
-    grip = next((g for g in B.grips if g['person'] == who and g['hold'][0] <= ph['take_load'][1] and g['hold'][1] is None), None)
+    candidates=[g for g in B.grips if g['person']==who and g['hold'][0]<=ph['take_load'][1] and g['hold'][1] is None]
+    if len(candidates)>1:raise Refused(rq['id'],'multiple grips need a coupled load-sharing/contact-compliance solver',actor=B.id,contacts=[g['id'] for g in candidates])
+    grip=candidates[0] if candidates else None
     if grip is None: raise Refused(rq['id'], f'{B.id}: holding {who!r} up needs a grip on them first', actor=B.id)
     O = W.bodies[who]; k0=max(ph['take_load'][0],grip['hold'][0]); k1=ph['take_load'][1]
     if k1-k0<round(.2*B.hz):raise Refused(rq['id'],'load transfer requires at least .2 s inside its declared phase',actor=B.id)
     if not O.spans or O.spans[-1]['kind']!='lost' or O.spans[-1]['a']>k0:
         raise Refused(rq['id'],f'{who}: no earlier unbalanced state to catch/support; loaded hold cannot be invented',actor=B.id)
-    if O.loose_from is not None:raise Refused(rq['id'],'vertical fall arrest/load transfer is not solved; only supported horizontal imbalance is implemented',actor=B.id)
+    contract=(rq.get('params') or {}).get('vertical_arrest')
+    if O.loose_from is not None:
+        required=['exact native freefall and acquisition state','source-bound masses and calibrated grip force/rise/compliance limits','actual material grip and finite holder support geometry','opposing 3-D grip/ground torque and horizontal/rotational impulse solve','obstruction clearance and suspended/recovered terminal state']
+        if contract is not None:
+            from vertical_arrest import read
+            try:read(contract)
+            except (ValueError,TypeError,KeyError,ArithmeticError) as e:
+                raise Refused(rq['id'],f'vertical arrest authoring contract refused: {e}',actor=B.id,required=required)
+        raise Refused(rq['id'],'vertical fall arrest/load transfer is not solved in coupled 3-D motion; only supported horizontal imbalance is implemented',actor=B.id,required=required,numerical_kernel='vertical-arrest-1 diagnostic only')
+    if contract is not None:
+        raise Refused(rq['id'],'a vertical arrest contract cannot be silently interpreted as a horizontal support',actor=B.id)
     if B.M['mass'] is None or O.M['mass'] is None:
         raise Refused(rq['id'],'both measured body masses required for load transfer',actor=B.id)
     params=rq.get('params') or {};lower=float(params.get('lower_m',.04*B.M['leg']));lean=float(params.get('lean_deg',0.))
