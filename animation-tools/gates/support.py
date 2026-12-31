@@ -37,10 +37,11 @@ SLACK = .04                      # s either side of a claim for a foot that is j
 SINK = .001                      # m: movement.py MOV-01
 DRIFT = (.03, .01)               # m a planted patch may move IN ALL: BLK-05's 3 cm (there per frame); a person looks from 1 cm [review level engineering choice]
 CREEP = .03 * 24                 # m/s while planted: blocking.py BLK-05, 0.03 m in a film frame. Catches contacts of a few samples
+GAIN = .1                        # m/s a slide may gain by itself                                                         [engineering choice]
 ON = (.2, .5)                    # share of a patch that must lie on the surface: under the first it is not stood on, under the second a person looks [engineering choice]
 AMAX = 7.0                       # m/s2: blocking.py AMAX. As friction: 7.0 / 9.81 = 0.71, whatever the surface claims
 FALL = 2.5                       # m/s2 a free fall may differ from 9.81; FRC-04 accepts 5 or more                      [engineering choice]
-SAG = .003                       # m of path that cannot be told from a fall in a very short flight                     [engineering choice]
+SAG = .0015                      # m of path that cannot be told from a fall in a very short flight                     [engineering choice]
 TILT = (.10, .05)                # m the pressure point may lie outside the contacts (fail, review): stands for the unmeasured angular momentum [engineering choice]
 STATIC = .03                     # m, standing still for STILL s                                                        [engineering choice]
 MOMENT, STILL = .1, .4           # s: how long a body can be out of balance before it shows; at 3 cm and 0.4 s the lean grows by about 3 cm [engineering choice]
@@ -141,11 +142,11 @@ def sinking(M, K):
     """a point sinks when it goes from above to below INSIDE the outline. One that comes from beyond an edge is under the surface, not in it."""
     R = []; exp = f'no joint and no patch goes more than {SINK * 1000:g} mm through a surface (MOV-01)'
     for w in M.actors:
-        P = {j: p[:, None] for j, p in M.X[w].items()}; flat = {k: p for k, p in (M.skeleton[w].patches if w in M.skeleton else {}).items() if 'points' in p}; P.update({f'patch {k}': M.place(w, p, p['points']) for k, p in flat.items()}); found = []; seen = M.need[w].copy()
+        P = {j: p[:, None] for j, p in M.X[w].items()}; flat = {k: p for k, p in (M.skeleton[w].patches if w in M.skeleton else {}).items() if 'points' in p}; P.update({f'patch {k}': M.place(w, p, p['points']) for k, p in flat.items()}); round_ = {f'patch {k}': p for k, p in (M.skeleton[w].patches if w in M.skeleton else {}).items() if 'axis' in p}; P.update({k: M.place(w, p, p['axis']) for k, p in round_.items()}); found = []; seen = M.need[w].copy()
         for name, p in P.items():
             seen &= np.isfinite(p).all((1, 2))
             for s in K.good:
-                q = s.into(M, p); h = s.height(q); i = s.inside(q)
+                q = s.into(M, p); h = s.height(q) - round_.get(name, {}).get('radius', 0.); i = s.inside(q)
                 for c in range(h.shape[1]):
                     for a, b in runs(h[:, c] < -SINK - 2 * M.q):
                         if i[a, c] > .002 and (a > 0 or h[a, c] > -.3): deep = float(-h[a:b + 1, c][i[a:b + 1, c] > 0].min()); found.append((deep, name, s.id, a, b))
@@ -159,7 +160,7 @@ def claims(M, K):
     R = []; ids = {s.id: s for s in K.surfaces}; exp = 'the claimed patch lies on the claimed surface in every sample of its hold'
     for c, a, b in ground_claims(M):
         w, n, e = a.get('actor'), str(c.get('id') or '?'), f"{a.get('actor')}|{b.get('surface')}"; bad, i = grasp.times(M, c); s = ids.get(str(b.get('surface'))); p = M.patch(w, a.get('patch'))
-        bad = bad or (f'{w!r} is not in the movement' if w not in M.actors else '') or (f"surface {b.get('surface')!r} is not in the movement" if s is None else '') or (f"it is on object {s.object}, not {b.get('object')}" if s.object != b.get('object') else '') or (f"mode {c.get('mode')!r}" if c.get('mode') not in ('plant', 'slide', 'grip', 'touch', 'rest') else '') or ('no reason is given' if not str(c.get('reason') or '').strip() else '')
+        bad = bad or (f'{w!r} is not in the movement' if w not in M.actors else '') or (f"surface {b.get('surface')!r} is not in the movement" if s is None else '') or (f"it is on object {s.object}, not {b.get('object')}" if s.object != b.get('object') else '') or (f"mode {c.get('mode')!r}" if c.get('mode') not in ('plant', 'slide', 'grip', 'touch', 'rest') else '') or ('no reason is given' if not str(c.get('reason') or '').strip() and c.get('mode') != 'slide' else '')
         if not bad and w in M.skeleton and (p is None or p.get('part') != a.get('part')): bad = f"{w} has no patch {a.get('patch')!r} on {a.get('part')!r}"
         if not bad and s.why: bad = f'surface {s.id} is not usable'
         if bad: R.append(finding(M, 'SUP-03', 'FAIL', e, exp, bad, [], [n], 'contact')); continue
@@ -181,23 +182,36 @@ def moves(M, s, row, i):
 def quiet_max(v): return np.where(np.isfinite(v).any(1), np.nanmax(np.where(np.isfinite(v), v, -1.), 1), 0.)
 
 
+def landed(M, c, w, patch, sid, start):
+    """the first sample of a plant. Claims that follow each other on the same patch and surface are one plant: cutting a slow slide into short plants does not hide it."""
+    pad = steps(M, SLACK); again = True
+    while again:
+        again = False
+        for d, a, b in ground_claims(M):
+            if d is not c and d.get('mode') != 'slide' and a.get('actor') == w and a.get('patch') == patch and str(b.get('surface')) == sid and not grasp.times(M, d)[0]:
+                h = d['i']['hold']
+                if h[0] < start <= h[1] + 1 + pad: start = h[0]; again = True
+    return start
+
+
 def planted(M, K, c, w, s, row, i, e, n):
-    q = moves(M, s, row, i); first = np.array([q[np.flatnonzero(np.isfinite(q[:, k, 0]))[0], k] if np.isfinite(q[:, k, 0]).any() else [np.nan] * 3 for k in range(q.shape[1])]); need = grasp.only(M, i) & K.down(w, c['a' if c['a'].get('actor') == w else 'b']['patch'], s.id)
+    i = np.arange(landed(M, c, w, c['a' if c['a'].get('actor') == w else 'b']['patch'], s.id, int(i[0])), i[-1] + 1); q = moves(M, s, row, i); first = np.array([q[np.flatnonzero(np.isfinite(q[:, k, 0]))[0], k] if np.isfinite(q[:, k, 0]).any() else [np.nan] * 3 for k in range(q.shape[1])]); need = grasp.only(M, i) & K.down(w, c['a' if c['a'].get('actor') == w else 'b']['patch'], s.id)
     tracks = {f'{n}: drift from where it landed': (quiet_max(norm(q - first)), *DRIFT, i[0])}
-    if i.size > 1: tracks[f'{n}: speed along the ground'] = (quiet_max(np.maximum(0, norm(np.diff(q, axis=0)) - 2 * M.q)) * M.hz / CREEP * DRIFT[0], DRIFT[0], DRIFT[0], i[0] + 1)
+    if i.size > 1: tracks[f'{n}: speed along the ground'] = (np.concatenate([[0.], quiet_max(np.maximum(0, norm(np.diff(q, axis=0)) - 2 * M.q))]) * M.hz / CREEP * DRIFT[0], DRIFT[0], DRIFT[0], i[0])
     R = judge(M, 'SUP-05', e, tracks, f'a planted patch stays within {DRIFT[0] * 100:g} cm of where it landed for the whole contact, and under {CREEP:.2f} m/s (shown here on the same scale: {DRIFT[0]:g} = {CREEP:.2f} m/s)', 'm', need)
     return R
 
 
 def slide(M, K, c, w, s, row, i, e, n):
     """PASS is not given: as in BLK-05, an authored skid that is sound still goes to a person"""
-    exp = 'a slide starts fast and slows no harder than friction allows, or follows the body: within 60 degrees and no faster than 1.25 times it (BLK-05)'; q = np.nanmean(moves(M, s, row, i), 1); k = steps(M, 1 / 24); need = grasp.only(M, i); why = []
+    exp = 'a slide starts fast and slows no harder than friction allows, or follows the body: within 60 degrees and no faster than 1.25 times it (BLK-05)'; q = np.nanmean(moves(M, s, row, i), 1); k = steps(M, 1 / 24); need = grasp.only(M, i); why = [] if str(c.get('reason') or '').strip() else ['no reason is given']
     if i.size <= 2 * k: return [finding(M, 'SUP-06', 'FAIL', e, exp, 'too short to be a slide: it is a contact that is not planted', need, need, about=n)]
     v = (q[k:] - q[:-k]) * M.hz / k; u = norm(v); far = float(norm(q - q[0]).max()); body = s.into(M, mass_centre(lambda j: M.joint(w, j)))[i]; body -= s.height(body)[:, None] * s.n; b = (body[k:] - body[:-k]) * M.hz / k
-    grows = (u[k:] - u[:-k]) * M.hz / k; moving = u > .1; mu = min(AMAX / G, s.mu) if s.mu is not None else AMAX / G
+    grows = (u[k:] - u[:-k]) * M.hz / k; mu = min(AMAX / G, s.mu) if s.mu is not None else AMAX / G
     if far <= DRIFT[0]: why.append(f'it moves {far * 100:.1f} cm: that is a plant')
     driven = (T.angle(v, b) <= 60) & (u <= 1.25 * norm(b) + .24)
-    if (moving[k:] & (grows > .5) & ~driven[k:]).any(): why.append('it gains speed with nothing driving it')
+    alone = (u - np.minimum.accumulate(u) > GAIN) & ~driven
+    if alone.any(): why.append(f'it gains {(u - np.minimum.accumulate(u))[alone].max():.2f} m/s with nothing driving it')
     if (grows < -4 * AMAX).any(): why.append(f'it stops dead: {-grows.min():.0f} m/s2')
     text = f'slides {far * 100:.0f} cm, {u[0]:.2f} m/s at first and {u[-1]:.2f} at the end, friction {mu:.2f}' + ('' if s.mu is not None else ' (assumed: the surface states none)')
     return [finding(M, 'SUP-06', 'FAIL' if why else 'NEEDS REVIEW', e, exp, '; '.join(why + [text]) + ('' if why else '; a person looks at every authored slide'), need, need, about=n)]
@@ -212,7 +226,7 @@ def unclaimed(M, K):
             for c, a, b in ground_claims(M):
                 if a.get('actor') == w and limb(a.get('part')) == part and not grasp.times(M, c)[0]:
                     i = c['i']; x, y = i.get('acquire'), i.get('release'); told[max(0, (i['hold'][0] if x is None else x) - pad):(i['hold'][1] if y is None else y) + pad + 1] = True
-            found += [(a, b, patch, sid) for a, b in runs(K.down(w, patch, sid) & (r['low'] <= RESTS) & ~told)]
+            found += [(a, b, patch, sid) for a, b in runs(K.down(w, patch, sid) & (r['low'] <= RESTS) & ~told)] + [(a, b, patch + ' (just above)', sid) for a, b in runs(K.down(w, patch, sid) & (r['low'] > RESTS) & ~told) if b - a > 2 * pad]
         R.append(finding(M, 'SUP-04', 'FAIL' if found else 'PASS', w, exp, 'not claimed: ' + ', '.join(f'{p} on {s}, samples {a} to {b}' for a, b, p, s in found[:5]) if found else 'every contact is claimed', seen if have else None, M.need[w], at=(min(f[0] for f in found), max(f[1] for f in found)) if found else None))
     return R
 
@@ -377,9 +391,10 @@ def stated_load(M, K, c, w, patch, s, i, e, n):
     exp = 'a stated load is at least what the contact carries when it is alone, and no more than the whole weight (25 percent room)'; L = c.get('load') or {}; claim, unit_ = L.get('claim'), L.get('unit'); say = lambda v, text, done: [finding(M, 'SUP-11', v, e, exp, text, [n] if done else [], [n], 'contact', at=(i[0], i[-1]))]
     m = M.skeleton[w].mass if unit_ == 'N' else 1 / G if unit_ == 'BW' else None
     if not number(claim) or m is None: return say('NEEDS REVIEW', 'the load is not stated, or not in N or BW with a known body mass', False)
-    total = np.maximum(0, G + acceleration(M, mass_centre(lambda j: M.joint(w, j)))[:, 1]) * m; others = np.any([K.down(*k) for k in K.rows if k[0] == w and k[1] != patch and limb(M.patch(w, k[1]).get('part')) != limb(M.patch(w, patch).get('part'))] or [np.zeros(M.n, bool)], 0); alone = i[~others[i]]
+    total = np.maximum(0, G + acceleration(M, mass_centre(lambda j: M.joint(w, j)))[:, 1]) * m; others = np.any([K.down(*k) for k in K.rows if k[0] == w and k[1] != patch and limb(M.patch(w, k[1]).get('part')) != limb(M.patch(w, patch).get('part'))] or [np.zeros(M.n, bool)], 0); alone = i[~others[i]]; edge = steps(M, WINDOW / 2); cut = i[0] < edge or i[-1] >= M.n - edge      # no acceleration can be measured this near the ends of the file
     if not np.isfinite(total[i]).all(): return say('NEEDS REVIEW', 'the weight cannot be measured', False)
     least, most = float(total[alone].max()) if alone.size else 0., float(total[i].max()); good = .75 * least <= claim <= 1.25 * most
+    if not good and cut and claim > most: return say('NEEDS REVIEW', f'{claim:g} {unit_} stated, {most:.4g} measured, but the contact runs past the end of the file', False)
     return say('PASS' if good else 'FAIL', f'{claim:g} {unit_} stated; between {least:.4g} and {most:.4g} measured', True)      # [25 percent: engineering choice]
 
 
@@ -389,17 +404,23 @@ def check(data, base=None):
     if bad: return bad
     try: K = Contacts(M)
     except Exception as x: return [finding(M, r['id'], 'FAIL', 'all', 'surfaces and patches that can be measured', f'{type(x).__name__}: {x}') for r in REGISTRY]
-    return T.guarded(M, [('SUP-01', lambda: shapes(M, K)), ('SUP-02', lambda: sinking(M, K)), ('SUP-03', lambda: claims(M, K)), ('SUP-04', lambda: unclaimed(M, K)), ('SUP-07', lambda: forces(M, K)), ('SUP-10', lambda: stopping(M, K))])
+    C = [c for c, _, _ in ground_claims(M)]; none = {} if C else {'SUP-03': 'no contact with a surface is claimed'}
+    if not [c for c in C if c.get('mode') != 'slide']: none['SUP-05'] = 'nothing is claimed to stay in place on a surface'
+    if not [c for c in C if c.get('mode') == 'slide']: none['SUP-06'] = 'no slide is claimed'
+    if not [c for c in C if c.get('mode') in ('plant', 'slide')]: none['SUP-11'] = 'no plant or slide is claimed'
+    R = T.guarded(M, [('SUP-01', lambda: shapes(M, K)), ('SUP-02', lambda: sinking(M, K)), ('SUP-03', lambda: claims(M, K)), ('SUP-04', lambda: unclaimed(M, K)), ('SUP-07', lambda: forces(M, K)), ('SUP-10', lambda: stopping(M, K))])
+    if any(f['rule'] == 'SUP-03' and f['verdict'] == 'FAIL' for f in R): none = {**{r: 'the claim itself cannot be used, see SUP-03' for r in ('SUP-05', 'SUP-06', 'SUP-11')}, **none}
+    return T.answered(M, R, REGISTRY, none)
 
 
 def _e(*a): return T.entry(*a, family='support', inputs=('motion-3', 'skeleton'))
 _S = ['still', 'walk', 'run', 'turn', 'stop', 'foot partly over an edge']
 REGISTRY = [
     _e('SUP-01', 'surfaces are real polygons', 'surface', 'surfaces', {'planar_m': SINK}, 'MOV-01; FOUNDATION.md', _S, ['surface not planar', 'surface not convex']),
-    _e('SUP-02', 'nothing goes through a surface', 'actor', 'samples', SINK, 'movement.py MOV-01', _S + ['fall over an edge'], ['foot 3 cm in the ground']),
+    _e('SUP-02', 'nothing goes through a surface', 'actor', 'samples', SINK, 'movement.py MOV-01', _S + ['fall over an edge'], ['foot 3 cm in the ground', 'knee inside a block']),
     _e('SUP-03', 'claimed contacts are measured', 'surface contact', 'samples', {'touch_m': TOUCH, 'share': ON}, 'engineering choice', _S, ['plant claimed past the edge', 'plant claimed in the air']),
-    _e('SUP-04', 'no contact without a claim', 'actor', 'samples', {'rests_m': RESTS, 'slack_s': SLACK}, 'engineering choice', _S, ['contact not claimed']),
-    _e('SUP-05', 'a planted patch stays where it landed', 'plant, grip, touch, rest', 'samples', {'drift_m': DRIFT, 'speed': CREEP}, 'blocking.py BLK-05', _S + ['short contact', 'standing on a moving cart'], ['slow 10 cm slide of a plant', 'sliding in a contact of two samples', 'left behind by a moving cart']),
+    _e('SUP-04', 'no contact without a claim', 'actor', 'samples', {'rests_m': RESTS, 'slack_s': SLACK}, 'engineering choice', _S, ['contact not claimed', 'hovering just above the ground']),
+    _e('SUP-05', 'a planted patch stays where it landed', 'plant, grip, touch, rest', 'samples', {'drift_m': DRIFT, 'speed': CREEP}, 'blocking.py BLK-05', _S + ['short contact', 'standing on a moving cart'], ['slow 10 cm slide of a plant', 'slow slide cut into short plants', 'sliding in a contact of two samples', 'left behind by a moving cart']),
     _e('SUP-06', 'a slide is physical', 'slide', 'samples', {'direction': 60, 'times_body': 1.25}, 'blocking.py BLK-05', ['braced slide'], ['slide without a reason', 'slide that speeds up by itself']),
     _e('SUP-07', 'held up, or falling freely', 'actor or joined actors', 'samples', {'fall': FALL, 'sag_m': SAG}, 'FRC-04, tightened; engineering choice', _S + ['fall over an edge', 'hanging from a hold'], ['floating', 'low gravity', 'hanging from a hold that is 3 cm off']),
     _e('SUP-08', 'balance', 'actor or joined actors', 'samples', {'tilt_m': TILT, 'static_m': STATIC, 'moment_s': MOMENT, 'still_s': STILL}, 'contact_wrench.py; sizes engineering choice; BLK-06 is looser', _S, ['standing far outside the feet']),

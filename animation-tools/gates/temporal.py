@@ -40,7 +40,7 @@ JOINTS = tuple(PARENT)
 TURNING = tuple(j for j in JOINTS if j != 'pelvis' and j in PARENT.values())      # joints with something after them: these need a rotation
 
 MIN_HZ = 96                      # below this a fault can sit between samples: NEEDS REVIEW               [engineering choice]
-QUATERNION = 1e-3                # how far a rotation may be from unit length                                        (FOUNDATION.md)
+QUATERNION = 1e-6                # how far a rotation may be from unit length                                        (FOUNDATION.md)
 AGREE = .001                     # m between a joint and where the rotations put it: rounding only, as SKL-03         [engineering choice]
 SPEED = dict(trunk=9.5, head=11., other=17.)                       # m/s, movement.py LIM and OTHER
 EVENT_SPEED = 1.2                                                   # movement.py: 1.2 times while thrown
@@ -84,8 +84,9 @@ def finding(M, rule, verdict, entity, expected, observed, judged=None, need=None
     if at is None: at = (units[0][0], units[-1][1]) if unit == 'sample' and units else (0, max(0, (M.n if M else 1) - 1))
     art, sha = (M.artifact, M.sha) if M else ('', '')
     where = ','.join(f'{a}-{b}' for a, b in units) if unit == 'sample' else ','.join(map(str, units))
-    return dict(key='|'.join([rule, entity, f'{unit}:{about + ":" if about else ""}{where or "none"}', sha]), rule=rule, verdict=verdict, shot='all', frames=[int(at[0]), int(at[1])], frame_base='native samples', expected=expected, observed=observed,
-                entity=entity, unit=unit, units=units, missing=gone, evidence=dict(kind=kind, artifact=art, sha256=sha, checker=f'gates/{CHECKER.get(rule[:3], "?")}', checker_version=VERSIONS.get(rule[:3], '?'), source=source))
+    ids = [rule, entity, f'{unit}:{about + ":" if about else ""}{where or "none"}', art, M.version if M else '', M.fingerprint if M else '', sha, VERSIONS.get(rule[:3], '?')]      # contract 2.1, item 4; the gate's version is that of its rules
+    return dict(key='|'.join(ids), rule=rule, verdict=verdict, shot='all', frames=[int(at[0]), int(at[1])], frame_base='native samples', expected=expected, observed=observed,
+                entity=entity, unit=unit, units=units, missing=gone, fingerprint=ids[5], artifact_version=ids[4], evidence=dict(kind=kind, artifact=art, sha256=sha, checker=f'gates/{CHECKER.get(rule[:3], "?")}', checker_version=VERSIONS.get(rule[:3], '?'), source=source))
 CHECKER = dict(TMP='temporal.py', SUP='support.py', GRP='grasp.py'); VERSIONS = dict(TMP=VERSION)
 
 
@@ -112,7 +113,7 @@ def judge(M, rule, entity, tracks, expected, unit, need=None, source='joints'):
             continue
         good.append(label); seen &= has
         if ok.any() and x.max() > worst[0]: worst = (float(x.max()), label, int(x.argmax()) + first)
-    if good: out.append(finding(M, rule, 'PASS', entity, expected, f'{len(good)} measured: largest {worst[0]:.4g} {unit} ({worst[1]}, sample {worst[2]})' if worst[1] else 'nothing could be measured', seen, need, about='all others' if out else unit, source=source))
+    if good: out.append(finding(M, rule, 'PASS', entity, expected, f'{len(good)} measured: largest {worst[0]:.4g} {unit} ({worst[1]}, sample {worst[2]})' if worst[1] else 'nothing could be measured', seen, need, about=f'{unit}, {good[0]} and {len(good) - 1} more', source=source))
     return out or [finding(M, rule, 'NEEDS REVIEW', entity, expected, 'nothing could be measured: the joints are not in the data', None, need)]
 
 
@@ -122,6 +123,17 @@ def guarded(M, rules):
     for rule, fn in rules:
         try: out += fn()
         except Exception as e: out.append(finding(M, rule, 'FAIL', 'all', 'the check runs to its end', f'the check stopped: {type(e).__name__}: {e}'))
+    return out
+
+
+def answered(M, findings, registry, none):
+    """Every rule of a gate answers. none: {rule: why there is nothing of its kind here}; those give NOT APPLICABLE. Any other silence is a FAIL."""
+    have = {f['rule'] for f in findings}; out = list(findings)
+    for r in registry:
+        if r['id'] in have: continue
+        f = finding(M, r['id'], 'NOT APPLICABLE' if r['id'] in none else 'FAIL', 'all', r['purpose'], none.get(r['id'], 'the rule gave no answer'), [], [], r['applies_to'])
+        if r['id'] in none: f['reason'] = dict(type='nothing of this kind', text=none[r['id']])
+        out.append(f)
     return out
 
 
@@ -150,7 +162,8 @@ def rounding(v):
 
 
 def matrices(q):
-    """(samples, 4) quaternions [w, x, y, z], as in the skeleton file -> (samples, 3, 3). Not-a-number unless the length is 1 within 1e-3."""
+    """(samples, 4) quaternions [w, x, y, z], as in the skeleton file -> (samples, 3, 3). Not-a-number unless the length is 1 within 1e-6.
+    q and -q give the same matrix, so a change of sign is not a turn."""
     n = norm(q); q = np.where((np.abs(n - 1) <= QUATERNION)[:, None], q / np.maximum(n, 1e-9)[:, None], np.nan); w, x, y, z = q.T
     return np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], 1).reshape(-1, 3, 3)
 
@@ -180,7 +193,9 @@ class Motion:
     def __init__(self, source, base=None):
         if isinstance(source, dict): self.data = source; self.artifact = 'in memory'; raw = json.dumps(source, sort_keys=True).encode(); self.base = Path(base or '.')
         else: self.artifact = Path(source).name; raw = Path(source).read_bytes(); self.data = json.loads(raw); self.base = Path(base or Path(source).parent)
-        self.sha = hashlib.sha256(raw).hexdigest(); data = self.data; self.samples = data.get('samples') or []; self.n = len(self.samples); self.hz = rate(data.get('hz'))
+        self.sha = hashlib.sha256(raw).hexdigest(); data = self.data; self.version = str(data.get('version') or 'none')
+        parents = {'skeletons': {w: (s or {}).get('sha256') for w, s in (data.get('skeletons') or {}).items()}, 'parents': data.get('parents')}; self.fingerprint = hashlib.sha256(json.dumps([parents, self.sha], sort_keys=True).encode()).hexdigest()
+        self.samples = data.get('samples') or []; self.n = len(self.samples); self.hz = rate(data.get('hz'))
         self.contacts = data.get('contacts') or []; self.events = data.get('events') or []; self.surfaces = data.get('surfaces') or []
         self.actors = sorted({w for s in self.samples for w in (s.get('actors') or {})} | set(data.get('presence') or {})); self.X, self.turn, self.root, self.there, self.here, self.need, self.bad_turn = {}, {}, {}, {}, {}, {}, {}
         self.skeleton, self.skeleton_problem, self.allowed = {}, {}, {}
@@ -194,7 +209,8 @@ class Motion:
         every = [p.ravel() for x in self.X.values() for p in x.values()]; self.q = rounding(np.concatenate(every)) if every else 0.
 
     def _present(self, w):
-        """samples for which the plan says this actor must be in the data: everything but 'absent'. With no presence list, all of them."""
+        """samples for which this actor must be in the data: everything but 'absent'. With no presence list, all of them. Whether a camera sees
+        the actor is not asked: someone who is out of the picture is checked like everyone else."""
         m = np.ones(self.n, bool)
         for r in (self.data.get('presence') or {}).get(w) or []:
             if r.get('state') == 'absent' and span(r.get('i')): m[r['i'][0]:r['i'][1] + 1] = False
@@ -304,9 +320,9 @@ def presence(M, w):
     exp = 'presence covers every sample once, an absence has a reason, and the body is in the data exactly when it is not absent'; rows = (M.data.get('presence') or {}).get(w); why = []; count = np.zeros(M.n, int)
     if not rows: return finding(M, 'TMP-01', 'NEEDS REVIEW', w, exp, 'the movement does not say when this actor is present', M.there[w], about='presence', kind='declared')
     for r in rows:
-        if not span(r.get('i')) or r['i'][1] >= M.n or r.get('state') not in ('on', 'off-camera', 'absent'): why.append(f'unusable row {r!r}'); continue
+        if not span(r.get('i')) or r['i'][1] >= M.n or r.get('state') not in ('present', 'absent'): why.append(f'unusable row {r!r}'); continue
         count[r['i'][0]:r['i'][1] + 1] += 1
-        if r['state'] != 'on' and not str(r.get('reason') or '').strip(): why.append(f"{r['state']} without a reason")
+        if r['state'] == 'absent' and not str(r.get('reason') or '').strip(): why.append('absent without a reason')
     for mask, text in ((count == 0, 'samples with no state'), (count > 1, 'samples with two states'), (M.need[w] & ~M.there[w], 'samples without the body'), (~M.need[w] & M.there[w], 'samples with a body that is absent')):
         if mask.any(): why.append(f'{mask.sum()} {text}, first {np.flatnonzero(mask)[0]}')
     return finding(M, 'TMP-01', 'FAIL' if why else 'PASS', w, exp, '; '.join(why) or 'presence and data agree', count == 1, about='presence')
@@ -490,15 +506,16 @@ def events(M):
         if long > EVENT_LONGEST[kind]: why.append(f'{long:.2f} s is longer than a {kind} may be ({EVENT_LONGEST[kind]:g} s)')
         if not why: M.allowed.setdefault((w, kind), []).append(e)
         R.append(finding(M, 'TMP-13', 'FAIL' if why else 'PASS', f'{w}|{name}', exp, '; '.join(why + [f'{kind}: {seen}']), [name], [name], 'event', at=r))
-    return R or [finding(M, 'TMP-13', 'PASS', 'all', exp, 'no events are declared, so no limit is raised', ['event list'], ['event list'], 'list')]
+    return R
 
 
 def check(data, base=None):
     """data: the path of a motion-3 file (or its contents, with `base`, the folder the skeleton paths start from). Returns findings."""
     M, bad = opened(data, REGISTRY, base)
     if bad: return bad
-    return guarded(M, [('TMP-13', lambda: events(M)), ('TMP-01', lambda: timeline(M)), ('TMP-02', lambda: order(M)), ('TMP-03', lambda: evidence(M)), ('TMP-04', lambda: joint_motion(M)), ('TMP-07', lambda: turning(M)),
-                       ('TMP-08', lambda: agreement(M)), ('TMP-09', lambda: head(M)), ('TMP-10', lambda: limbs(M)), ('TMP-11', lambda: sides(M)), ('TMP-12', lambda: lengths(M))])
+    none = {} if M.events else {'TMP-13': 'no events are declared, so no limit is raised'}
+    return answered(M, guarded(M, [('TMP-13', lambda: events(M)), ('TMP-01', lambda: timeline(M)), ('TMP-02', lambda: order(M)), ('TMP-03', lambda: evidence(M)), ('TMP-04', lambda: joint_motion(M)), ('TMP-07', lambda: turning(M)),
+                       ('TMP-08', lambda: agreement(M)), ('TMP-09', lambda: head(M)), ('TMP-10', lambda: limbs(M)), ('TMP-11', lambda: sides(M)), ('TMP-12', lambda: lengths(M))]), REGISTRY, none)
 
 
 def entry(id, purpose, applies_to, unit, tolerance, source, controls, faults, family='movement', department='animation', inputs=('motion-3',)):

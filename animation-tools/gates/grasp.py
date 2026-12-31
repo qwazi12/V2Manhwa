@@ -32,6 +32,7 @@ APPROACH = 3 / 24                # s the reach is on screen: INT-01, 3 film fram
 CLOSE = 20.                      # degrees the fingers close while taking hold                                            [engineering choice]
 MOVES, DIPS, LOAD_TIME = .04, .012, .6                # m, m, s: interaction_check.py INT-03
 PULLED = .02                     # m the held body leaves the path it was already on                                      [engineering choice]
+OPENS = .12                      # s to open the hand after the release                                                   [engineering choice]
 LEAVE = .15 * 24                 # m/s: continuity.py CON-02, 0.15 m in a film frame
 FINGERS = ('index', 'middle', 'ring', 'little')
 BODY_PARTS = tuple(s + p for s in 'LR' for p in ('upperarm', 'forearm', 'thigh', 'shin')) + ('torso', 'head')      # GRP-10 looks at these rounded bones
@@ -203,7 +204,7 @@ def letting_go(M, c, g, i):
     if n1 == M.n - 1: return say('PASS', 'held to the last sample', True, (n1, n1))
     if off is None: return say('FAIL', 'the hold ends before the movement does and no release is given', True, (n1, n1))
     w = np.arange(n1, min(M.n, off + steps(M, 1 / 24) + 1)); v = float(relative_speed(M, c)[w[:-1]].max()); why = ['the hand jumps away'] if v > LEAVE else []
-    still = [int(k) for k in range(off, min(M.n, off + steps(M, .25))) if g['held'][k]]
+    still = [int(k) for k in range(off + steps(M, OPENS), min(M.n, off + steps(M, .5))) if g['held'][k]]
     if still: why.append(f'the hand still holds at sample {still[-1]}, after its release')
     return say('FAIL' if why else 'PASS', '; '.join(why + [f"up to {v:.2f} m/s, palm {g['palm'][w[-1]] * 100:.1f} cm away at sample {w[-1]}"]), w.size > 1, (w[0], w[-1]))
 
@@ -261,9 +262,15 @@ def undeclared(M):
 
 
 def check(data, base=None):
-    """data: the path of a motion-3 file, or its contents with `base`. With one actor and no claims there is nothing to judge and the list is empty: that is not a PASS."""
+    """data: the path of a motion-3 file, or its contents with `base`. A rule with nothing to judge says NOT APPLICABLE and why."""
     M, bad = T.opened(data, REGISTRY, base)
-    return bad or T.guarded(M, [('GRP-01', lambda: contacts(M)), ('GRP-10', lambda: undeclared(M))])
+    if bad: return bad
+    C = people(M); full = [c for c in C if c.get('mode') == 'grip']; none = {} if full else {f'GRP-0{k}': 'no grip between two people is claimed' for k in range(1, 9)}
+    if not [c for c in C if c not in full]: none['GRP-09'] = 'no touch or rest between two people is claimed'
+    if len(M.actors) < 2: none['GRP-10'] = 'one actor only'
+    R = T.guarded(M, [('GRP-01', lambda: contacts(M)), ('GRP-10', lambda: undeclared(M))])
+    if any(f['rule'] == 'GRP-01' and f['verdict'] == 'FAIL' for f in R): none = {**{r['id']: 'the claim itself cannot be used, see GRP-01' for r in REGISTRY}, **none}
+    return T.answered(M, R, REGISTRY, none)
 
 
 def _e(*a): return T.entry(*a, family='contact', inputs=('motion-3', 'skeleton'))
