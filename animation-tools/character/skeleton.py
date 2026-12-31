@@ -37,7 +37,7 @@ import json, math
 from collections import namedtuple
 from pathlib import Path
 import numpy as np
-from common import SPECIES, Tally, angle, finding, guarded, number, point, register, sha_file, stamp, unit
+from common import SPECIES, Tally, angle, finding, guarded, number, point, register, sha_file, unit
 import joint_check as JC, figure as FIG
 
 VERSION = 'skl-1'; FORMAT = 'skeleton-1'; TOPOLOGY = 'human-1'
@@ -371,7 +371,7 @@ def check_local(skel, root, local, joints=None):
         a, off = movements(j, from_quaternion(q))
         if off > OFF_AXIS: out.append(finding('SKL-02', 'FAIL', f'{who}|{j}', WANT['SKL-02'], f'turned {off:.0f} degrees about an axis this joint does not have', [j], unit='joint movement'))
         if a: pose[j] = a
-    limits = check_pose(skel, pose); out += [f for f in limits if f['verdict'] != 'PASS'] if out else limits
+    out += check_pose(skel, pose)
     if joints is None: return out
     s = Tally('SKL-03', who, WANT['SKL-03'], JOINTS, 'joint')
     for j in JOINTS:
@@ -427,7 +427,7 @@ BENDS = [f'{s} {n}' for s in 'LR' for n in ('knee', 'hip', 'elbow', 'knee side')
 
 def _bends(skel, J, facing):
     s = Tally('SKL-04', skel.character, WANT['SKL-04'], BENDS, 'joint measure')
-    if _facing(J, facing) is None: s.ask('facing', 'the facing direction is missing or runs along the spine, so forward is not known'); return s.close('')
+    if _facing(J, facing) is None: return [finding('SKL-04', 'NEEDS REVIEW', skel.character, WANT['SKL-04'], 'the facing direction is missing or runs along the spine, so forward is not known', [], BENDS, 'joint measure')]
     seen = JC.measure(_old_names(J, facing))
     for side in 'LR':
         for n in ('knee', 'hip', 'elbow'):
@@ -452,7 +452,7 @@ def hand_side(J, s):
 
 def _sides(skel, J, facing):
     s = Tally('SKL-05', skel.character, WANT['SKL-05'], ['shoulders', 'hips', 'L thumb', 'R thumb', 'L hand', 'R hand'], 'pair'); frame = _facing(J, facing)
-    if frame is None: s.ask('facing', 'the facing direction is missing or runs along the spine, so left and right are not known'); return s.close('')
+    if frame is None: return [finding('SKL-05', 'NEEDS REVIEW', skel.character, WANT['SKL-05'], 'the facing direction is missing or runs along the spine, so left and right are not known', [], s.need, 'pair')]
     left = np.cross(*frame)
     for a, chain in (('shoulder', ('clavicle', 'shoulder')), ('hip', ('hip',))):
         d = J['L' + a] - J['R' + a]; rest = sum(abs(skel.offset[k + j][0]) for k in 'LR' for j in chain)

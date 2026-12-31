@@ -36,16 +36,18 @@ def stamp(findings, artifact, sha256, checker, version, source, shot='all', fram
 
 class Tally:
     """collects the findings of one rule while it goes through the units it has to judge"""
-    def __init__(self, rule, who, want, need, unit): self.rule, self.who, self.want, self.need, self.unit = rule, who, want, [str(n) for n in need], unit; self.done, self.out, self.notes = [], [], []
-    def bad(self, entity, why): self.done.append(str(entity)); self.out.append(finding(self.rule, 'FAIL', f'{self.who}|{entity}', self.want, why, [entity], unit=self.unit))
-    def ask(self, entity, why): self.out.append(finding(self.rule, 'NEEDS REVIEW', f'{self.who}|{entity}', self.want, why, [], [entity], self.unit))
+    def __init__(self, rule, who, want, need, unit): self.rule, self.who, self.want, self.need, self.unit = rule, who, want, [str(n) for n in need], unit; self.good, self.told, self.out, self.notes = [], set(), [], []
+    def bad(self, entity, why): self.told.add(str(entity)); self.out.append(finding(self.rule, 'FAIL', f'{self.who}|{entity}', self.want, why, [entity], unit=self.unit))
+    def ask(self, entity, why): self.told.add(str(entity)); self.out.append(finding(self.rule, 'NEEDS REVIEW', f'{self.who}|{entity}', self.want, why, [], [entity], self.unit))
     def ok(self, entity, note=''):
-        self.done.append(str(entity))
+        self.good.append(str(entity))
         if note: self.notes.append(note)
     def close(self, text):
-        """only when nothing failed and nothing is open: one PASS that lists every unit"""
+        """the failures and open questions, and one PASS naming every other unit. A unit nobody judged is missing there, and holds it back."""
+        rest = [n for n in self.need if n not in self.told]; good = [g for g in self.good if g not in self.told]
+        if not rest and not good: return self.out
         notes = f" ({'; '.join(self.notes)[:200]})" if self.notes else ''
-        return self.out or [finding(self.rule, 'PASS', self.who, self.want, text + notes, self.done, self.need, self.unit)]
+        return self.out + [finding(self.rule, 'PASS', self.who, self.want, (text if not self.out else 'the other units are right') + notes, good, rest, self.unit)]
 
 
 def verdict(findings):
