@@ -48,7 +48,7 @@ def budget_key(a):
     b=a['budget'];return AD.digest(dict(project=a['project'],budget_id=b['id'],budget_version=b['version'],budget_sha256=b['sha256'],scope_sha256=a['scope_sha256']))
 def common(a):return {k:a[k] for k in ('project','authorization_sha256','provider_request_sha256','adapter','executable_sha256','command_sha256','scope_sha256')}|{'attempt_id':a['reservation']['attempt_id']}
 def auth_current(m,a,aid):
-    PC.auth_shape(a);aa,p,_=current(m,aid,'art-execution-authorization');need(same(read(p),a) and a['project']==m.project,'wrong registered authorization');jid=a['job_set']['id'];job,_=resolve(m,a['job_set'],PC.JOB_KIND);need(jid in selected(aa,m),'authorization lacks selected production job set');need(PC.closure_digest(m,jid)==a['closure_sha256'],'job set guard/data lineage changed');need(m.source_ok() and m.d['source']['event']==a['source_event'],'stale/revoked owner source scope');v=signed(m,job,AD.AUTH_GATE,AD.AUTH_RULES,'owner');need(v['event']==a['owner_art_event'],'owner dispatch scope changed');return aa,job
+    PC.auth_shape(a);aa,p,_=current(m,aid,'art-execution-authorization');need(same(read(p),a) and a['project']==m.project,'wrong registered authorization');jid=a['job_set']['id'];job,_=resolve(m,a['job_set'],PC.JOB_KIND);need(jid in selected(aa,m),'authorization lacks selected production job set');need(PC.closure_digest(m,jid)==a['closure_sha256'] and a['inputs']==sorted((pin(m.d['artifacts'][r['id']]) for r in job['parents']),key=lambda p:p['id']),'job set guard/data lineage or selected input roster changed');need(m.source_ok() and m.d['source']['event']==a['source_event'],'stale/revoked owner source scope');v=signed(m,job,AD.AUTH_GATE,AD.AUTH_RULES,'owner');need(v['event']==a['owner_art_event'],'owner dispatch scope changed');return aa,job
 
 def _enrolled(m,a,backend=None):
     """Actual code uses pinned trust + shipped immutable capability only."""
@@ -57,7 +57,22 @@ def _enrolled(m,a,backend=None):
     entry=AE.EXECUTOR_ENROLLED.get(a['adapter']);need(type(entry) is dict and set(entry)=={'identity','backend'},'no enrolled isolated live verifier')
     b=entry['identity'];v=RT.backend_scope(m,a,b,'live');need(backend is None or backend==b,'foreign terminal executor identity');return v,b
 
-def _charge_bundle(m,a,proof,*,fixture=False):
+def runtime_binding(m,a,ta,terminal,runtime,*,fixture=False):
+    """Compare actual durable normalized BEGIN/STARTED/TERMINAL to the
+    independently signed terminal observation. No fabricated process receipt.
+    """
+    exact(runtime,'begin started terminal');b,x,t=(runtime[k] for k in ('begin','started','terminal'));need(type(b) is dict and type(t) is dict and b['format']==RT.BEGIN and b['authorization_sha256']==a['authorization_sha256'] and b['attempt_id']==a['reservation']['attempt_id'] and b['deadline_ns']==a['reservation']['deadline_ns'] and b['backend']==terminal['backend'] and b['lease_sha256']==terminal['lease_sha256'],'durable BEGIN scope differs from signed terminal observation')
+    need(G.hash_ok(b['reservation_event_sha256']) and b['may_launch'] is False and b['provider_invoked'] is False,'invalid durable begin record')
+    if x is not None:
+        RT.process_scope(a,b,x,t['observed_ns']);need(AD.digest(x)==terminal['process_sha256'],'signed terminal process identity differs from actual STARTED record')
+        if not fixture:RT.receipt_scope(m,x,'live','provider-process-start-attestation','executor-started','executor-started-1')
+    else:need(terminal['process_sha256'] is None,'terminal claims an unrecorded process')
+    need(RT.terminal_scope(a,b,x,t,t['observed_ns']),'actual process not independently reaped terminal')
+    need(t['receipt_sha256']==ta['sha256'] and t['receipt']==full(ta) and all(t[k]==terminal[k] for k in ('authorization_sha256','attempt_id','lease_sha256','process_sha256','outcome','observed_ns','group_reaped','independent_reconciliation')),'signed terminal differs from actual persisted terminal witness')
+    if not fixture:RT.receipt_scope(m,t,'live','provider-terminal-attestation','executor-terminal','executor-terminal-1')
+    return True
+
+def _charge_bundle(m,a,proof,*,fixture=False,runtime=None):
     """Pure exact signed evidence validation (not production authority)."""
     ca,cp=resolve(m,proof['charge_evidence'],'provider-charge-attestation');charge=read(cp);aid=role(m,ca,'art-execution-authorization');aa,job=auth_current(m,a,aid);tid=role(m,ca,'provider-terminal-attestation');bid=role(m,ca,'provider-charge-source');need(selected(ca,m)=={aid,tid,bid},'charge must directly bind authorization, terminal and independent billing source');signed(m,ca,'provider-art-charge','provider-art-charge-1')
     ta,tp,_=current(m,tid,'provider-terminal-attestation');terminal=read(tp);signed(m,ta,'executor-terminal','executor-terminal-1');need(ta['sha256']==proof['terminal_evidence_sha256'],'terminal observation bytes differ from charge/settlement')
@@ -79,14 +94,15 @@ def _charge_bundle(m,a,proof,*,fixture=False):
     # Actual enrollment and review of provider-origin evidence are separate
     # from signatures. The backend verifier is a shipped independent supported
     # evidence capability; false/unknown/unenrolled never PASS.
+    if not fixture or runtime is not None:runtime_binding(m,a,ta,terminal,runtime,fixture=fixture)
     if not fixture:
         v,b=_enrolled(m,a,terminal['backend']);need(callable(getattr(v,'verify_terminal_charge_source',None)) and v.verify_terminal_charge_source(m,a,terminal,charge,bill,pin(ra)) is True,'independent actual provider billing/terminal evidence verifier absent or refused')
     return dict(authorization=pin(aa),job_set=pin(job),terminal=pin(ta),charge=pin(ca),source=pin(ba),raw_billing=pin(ra),delivery=pin(da) if da else None,terminal_payload=terminal,delivery_payload=delivery,charge_payload=charge)
 
-def verify_terminal_charge(m,authorization,proof):
+def verify_terminal_charge(m,authorization,proof,*,runtime=None):
     """Shipped live-only callable from Store.settle()/settlement_record()."""
     try:
-        m=live_m(m);_enrolled(m,authorization);r=_charge_bundle(m,authorization,proof);again=live_m(m);need(m.d['rev']==again.d['rev'] and refs(again,[r['charge']['id']])==refs(m,[r['charge']['id']]),'evidence changed during independent verification');return True
+        m=live_m(m);trust=SG.stamp(m.trust);_enrolled(m,authorization);r=_charge_bundle(m,authorization,proof,runtime=runtime);again=live_m(m);need(SG.stamp(again.trust)==trust and m.d['rev']==again.d['rev'] and refs(again,[r['charge']['id']])==refs(m,[r['charge']['id']]),'evidence changed during independent verification');return True
     except (Exception,SystemExit):return False
 
 def _settlement(m,a,d,settled,bundle):
@@ -99,12 +115,12 @@ def _settlement(m,a,d,settled,bundle):
 
 def _actual_settlement(m,a,d):
     from finish.art_dispatch_store import Store
-    st=Store(m,'live');snap=st.snapshot();head=snap['head'];rec=st.reservation_record(head,d['attempt_id']);settled=st.settlement_record(head,d['attempt_id']);need(rec['event_sha256']==d['reservation_event_sha256'] and rec['authorization']==a and rec['attempt']['status']=='completed','current durable reservation differs');return settled
+    st=Store(m,'live');snap=st.snapshot();head=snap['head'];rec=st.reservation_record(head,d['attempt_id']);settled=st.settlement_record(head,d['attempt_id']);need(rec['event_sha256']==d['reservation_event_sha256'] and rec['authorization']==a and rec['attempt']['status']=='completed','current durable reservation differs');a0=snap['attempts'][d['attempt_id']];runtime={k:a0[k] for k in ('begin','started','terminal')};return settled,runtime
 
 def verify_terminal_delivery(m,a,d,settled):
     """PC2 delivery verifier. Witness exact historical event, not mutable head."""
     try:
-        m=live_m(m);_enrolled(m,a);actual=_actual_settlement(m,a,d);need(actual==settled,'caller settlement differs from actual journal');b=_charge_bundle(m,a,actual['proof']);_settlement(m,a,d,actual,b)
+        m=live_m(m);_enrolled(m,a);actual,runtime=_actual_settlement(m,a,d);need(actual==settled,'caller settlement differs from actual journal');b=_charge_bundle(m,a,actual['proof'],runtime=runtime);_settlement(m,a,d,actual,b)
         need(d['authorization']==b['authorization'] and d['terminal_attestation']==b['terminal'] and d['charge_evidence']==b['charge'] and d['terminal_evidence']==b['delivery'],'delivery pin substitution');need(b['delivery_payload'] is not None and d['charged_micro']==actual['proof']['charged_micro'],'completed delivery/charge absent');rows=[]
         for x in d['files']:
             ra,p=resolve(m,x['raw'],PC.RAW_KIND);need(set((b['authorization']['id'],b['terminal']['id'],b['charge']['id'],b['delivery']['id'],d['settlement_attestation']['id'],b['job_set']['id']))<=selected(ra,m),'raw lacks exact settlement/input parents');need(p.stat().st_size==x['bytes'] and ra['sha256']==x['sha256'],'actual raw byte identity/count differs');rows.append({k:x[k] for k in ('job','canvas','sha256','bytes')})
@@ -114,11 +130,11 @@ def verify_terminal_delivery(m,a,d,settled):
 def verify_raw_delivery(c,j,a,t,h,measure):
     """PC2 direct raw scope verifier; raw alpha/anatomy still separate."""
     try:
-        m=live_m(c.m);_enrolled(m,a);ra,p,_=current(m,c.id,PC.RAW_KIND);sid=role(m,ra,'provider-settlement-attestation');sp=read(m.file(sid));d=dict(attempt_id=a['reservation']['attempt_id'],reservation_event_sha256=sp['reservation_event_sha256'],terminal_event_sha256=sp['terminal_event_sha256'],settlement_attestation=pin(m.d['artifacts'][sid]));actual=_actual_settlement(m,a,d);b=_charge_bundle(m,a,actual['proof']);_settlement(m,a,d,actual,b)
+        m=live_m(c.m);_enrolled(m,a);ra,p,_=current(m,c.id,PC.RAW_KIND);sid=role(m,ra,'provider-settlement-attestation');sp=read(m.file(sid));d=dict(attempt_id=a['reservation']['attempt_id'],reservation_event_sha256=sp['reservation_event_sha256'],terminal_event_sha256=sp['terminal_event_sha256'],settlement_attestation=pin(m.d['artifacts'][sid]));actual,runtime=_actual_settlement(m,a,d);b=_charge_bundle(m,a,actual['proof'],runtime=runtime);_settlement(m,a,d,actual,b)
         need(selected(ra,m)=={sid,b['job_set']['id'],b['authorization']['id'],b['terminal']['id'],b['charge']['id'],b['delivery']['id']} and t==b['delivery_payload'] and h==b['charge_payload'],'raw independent terminal/settlement evidence mismatch');want=dict(job=j['id'],canvas=j['canvas'],sha256=ra['sha256'],bytes=p.stat().st_size);need(want in t['files'] and j['id'] in a['jobs'],'raw returned bytes out of scope');need(isinstance(measure,dict),'missing independent decoded raw measurement');return True
     except (Exception,SystemExit):return False
 
-def fixture_validate(m,a,proof):
+def fixture_validate(m,a,proof,*,runtime=None):
     """TEST ONLY: verify real disposable signatures and exact current bytes;
     result never boolean live authority, never provider invocation."""
-    need(m.trust.resolve()!=SG.PINNED.resolve(),'fixture must use disposable trust');b=_charge_bundle(live_m(m),a,proof,fixture=True);return dict(status='FIXTURE_ONLY_VALIDATED',may_launch=False,production_eligible=False,proof=b)
+    need(m.trust.resolve()!=SG.PINNED.resolve(),'fixture must use disposable trust');b=_charge_bundle(live_m(m),a,proof,fixture=True,runtime=runtime);return dict(status='FIXTURE_ONLY_VALIDATED',may_launch=False,production_eligible=False,proof=b)

@@ -196,7 +196,7 @@ class Store:
             ev=[x for x in d['events'] if x['kind']=='SETTLE' and x['body']['attempt_id']==attempt_id];need(len(ev)==1 and not pending(row),'no independently settled terminal event')
             e=ev[0];proof={k:v for k,v in e['body'].items() if k!='provider_ledger'};ce=proof['charge_evidence'];RT.registered(m,ce,'provider-charge-attestation','provider-art-charge','provider-art-charge-1');need(a['terminal'] is not None and proof['terminal_evidence_sha256']==digest_terminal(a['terminal']),'settlement terminal mismatch');RT.receipt_scope(m,a['terminal'],self.mode,'provider-terminal-attestation','executor-terminal','executor-terminal-1')
             from finish import art_execution as AE
-            verifier=getattr(AE,'verify_terminal_charge',None);need(callable(verifier) and verifier(m,a['authorization'],{k:v for k,v in proof.items() if k!='budget_key'}) is True,'independent terminal/charge verifier missing or rejected current record')
+            verifier=getattr(AE,'verify_terminal_charge',None);need(callable(verifier) and verifier(m,a['authorization'],{k:v for k,v in proof.items() if k!='budget_key'},runtime={k:a[k] for k in ('begin','started','terminal')}) is True,'independent terminal/charge verifier missing or rejected current record')
             return dict(format='private-art-settlement-record-1',identity=self.ident,mode=self.mode,head=head,event_sha256=e['hash'],authorization=copy.deepcopy(a['authorization']),attempt=copy.deepcopy(row),proof=copy.deepcopy(proof),terminal=copy.deepcopy(a['terminal']),may_launch=False,provider_invoked=False)
     def settle(self,head,attempt_id,*,status,charged_micro,charge_basis,charge_evidence,terminal_evidence_sha256,verify_settlement=None):
         """Only independent terminal and actual billing proof can settle. A
@@ -213,6 +213,6 @@ class Store:
                 need(verify_settlement is None,'live settlement cannot use injected verdict');RT.registered(m,charge_evidence,'provider-charge-attestation','provider-art-charge','provider-art-charge-1');RT.receipt_scope(m,a['terminal'],self.mode,'provider-terminal-attestation','executor-terminal','executor-terminal-1')
                 from finish import art_execution as AE
                 verifier=getattr(AE,'verify_terminal_charge',None)
-                need(callable(verifier) and verifier(m,a['authorization'],proof) is True,'live independent terminal/charge verifier not enrolled or rejected')
+                need(callable(verifier) and verifier(m,a['authorization'],proof,runtime={k:a[k] for k in ('begin','started','terminal')}) is True,'live independent terminal/charge verifier not enrolled or rejected')
             else:need(callable(verify_settlement) and verify_settlement(m,a['authorization'],proof) is True,'independent terminal/charge attestation missing')
             lm=live_manifest(m);need(M.read_tree(lm,[i])==tree and lm.d['rev']==m.d['rev'],'charge evidence changed during settlement');r.update(status=status,charged_micro=charged_micro,charge_basis=charge_basis,charge_evidence=charge_evidence);return self._append(d,s,'SETTLE',dict(proof,provider_ledger=dict(l,rows=rows),budget_key=k),self.clock())

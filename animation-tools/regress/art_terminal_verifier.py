@@ -2,7 +2,7 @@
 import copy,sys,tempfile,unittest
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'regress')]
-from studio import art_terminal_verifier as V
+from studio import art_terminal_verifier as V,art_executor_runtime as RT
 from finish import art_dispatch as AD,production_cels as PC
 from studio.manifest import Manifest
 from regress import keys
@@ -14,7 +14,9 @@ class Tests(unittest.TestCase):
         a=dict(format=PC.AUTH_FORMAT,version=PC.AUTH_FORMAT,project='proof-test',issued_ns=10,job_set=self.pin('jobs'),jobs=[self.job],inputs=[self.pin('source')],closure_sha256=PC.closure_digest(self.m,'jobs'),provider_request_sha256=self.pin('request')['sha256'],scope_sha256=AD.digest(q['scope']),budget=dict(id='budget',version=1,sha256='4'*64,preflight_sha256='5'*64,readiness_sha256='6'*64,signed_events=['e'],trust_sha256='7'*64),reservation=dict(attempt_id='attempt-1',ordinal=1,reserved_micro=100,quota_units=1,credit_units=0,deadline_ns=50),owner_art_event=self.m.verdict('jobs',AD.AUTH_GATE,AD.AUTH_RULES)['event'],source_event=self.m.d['source']['event'],executable_sha256='8'*64,command_sha256='9'*64,adapter='future-executor',may_launch=False,provider_invoked=False)
         a['authorization_sha256']=AD.digest(a);self.a=a;self.put('auth','art-execution-authorization',a,['jobs']);common=V.common(a);term=dict(format=PC.RECEIPT_EVIDENCE,**{k:common[k] for k in ('project','authorization_sha256','provider_request_sha256','attempt_id','adapter','executable_sha256','command_sha256')},status='completed',files=[dict(job=self.job,canvas=[16,16],sha256='a'*64,bytes=20)])
         self.put('delivery','provider-terminal-delivery-evidence',term,['auth','jobs']);self.sign('delivery','executor-delivery-content','executor-delivery-content-1')
-        terminal=dict(format=V.TERMINAL,**common,backend={'fixture-record-only':True},lease_sha256='b'*64,process_sha256='c'*64,outcome='completed',observed_ns=30,group_reaped=True,independent_reconciliation=False,delivery_evidence=self.pin('delivery'));self.put('terminal','provider-terminal-attestation',terminal,['auth','delivery']);self.sign('terminal','executor-terminal','executor-terminal-1')
+        backend={'fixture-record-only':True};begin=dict(format=RT.BEGIN,authorization_sha256=a['authorization_sha256'],reservation_event_sha256='d'*64,attempt_id='attempt-1',backend=backend,lease_sha256='b'*64,started_intent_ns=12,deadline_ns=50,may_launch=False,provider_invoked=False);started=dict(format=RT.START,authorization_sha256=a['authorization_sha256'],attempt_id='attempt-1',lease_sha256='b'*64,backend_sha256=AD.digest(backend),process_id=77,process_group=77,boot_sha256='c'*64,process_start_ns=13,observed_ns=14,receipt_sha256='f'*64,receipt=None,isolation_verified=True)
+        terminal=dict(format=V.TERMINAL,**common,backend=backend,lease_sha256='b'*64,process_sha256=AD.digest(started),outcome='completed',observed_ns=30,group_reaped=True,independent_reconciliation=False,delivery_evidence=self.pin('delivery'));self.put('terminal','provider-terminal-attestation',terminal,['auth','delivery']);self.sign('terminal','executor-terminal','executor-terminal-1')
+        observed=dict(format=RT.TERMINAL,authorization_sha256=a['authorization_sha256'],attempt_id='attempt-1',lease_sha256='b'*64,backend_sha256=AD.digest(backend),process_sha256=AD.digest(started),outcome='completed',observed_ns=30,receipt_sha256=self.pin('terminal')['sha256'],receipt=AD.ref(self.m.d['artifacts']['terminal']),group_reaped=True,independent_reconciliation=False);self.runtime=dict(begin=begin,started=started,terminal=observed)
         self.put('billing-record','provider-billing-record',{'synthetic':'provider billing evidence bytes'},['auth']);bill=dict(format=V.BILL,**{k:common[k] for k in ('project','authorization_sha256','provider_request_sha256','attempt_id','scope_sha256')},budget_key=V.budget_key(a),raw_billing=self.pin('billing-record'),provider='gemini-api',charge_basis='provider-ledger',charged_micro=20,provider_receipt_id='test-receipt',observed_ns=31)
         self.put('billing-source','provider-charge-source',bill,['auth','billing-record','request']);self.sign('billing-source','provider-charge-source','provider-charge-source-1')
         charge=dict(format='provider-art-charge-1',project=a['project'],budget_key=V.budget_key(a),authorization_sha256=a['authorization_sha256'],provider_request_sha256=a['provider_request_sha256'],attempt_id='attempt-1',status='completed',charged_micro=20,charge_basis='provider-ledger',terminal_evidence_sha256=self.pin('terminal')['sha256'])
@@ -25,6 +27,17 @@ class Tests(unittest.TestCase):
     def check(self):return V.fixture_validate(self.m,self.a,self.proof)
     def test_positive_fixture_never_live(self):
         x=self.check();self.assertEqual(x['status'],'FIXTURE_ONLY_VALIDATED');self.assertFalse(x['production_eligible']);self.assertFalse(V.verify_terminal_charge(self.m,self.a,self.proof))
+    def test_runtime_exact_process_and_terminal_receipt(self):
+        b=V.fixture_validate(self.m,self.a,self.proof,runtime=self.runtime);self.assertFalse(b['production_eligible'])
+        bad=copy.deepcopy(self.runtime);bad['started']['process_id']+=1
+        with self.assertRaisesRegex(ValueError,'process identity differs'):V.fixture_validate(self.m,self.a,self.proof,runtime=bad)
+        bad=copy.deepcopy(self.runtime);bad['terminal']['group_reaped']=False
+        with self.assertRaisesRegex(ValueError,'not independently reaped'):V.fixture_validate(self.m,self.a,self.proof,runtime=bad)
+        bad=copy.deepcopy(self.runtime);bad['terminal']['receipt_sha256']='0'*64
+        with self.assertRaisesRegex(ValueError,'persisted terminal witness'):V.fixture_validate(self.m,self.a,self.proof,runtime=bad)
+    def test_provider_request_derived_guard_stale(self):
+        p=self.m.file('request');orig=p.read_bytes();p.write_bytes(b'changed');self.m.register('request','provider-request',p.name,parents=['jobs']);p.write_bytes(orig);self.m.register('request','provider-request',p.name,parents=['jobs'])
+        with self.assertRaises(ValueError):self.check()
     def test_charge_forged_amount_or_status(self):
         self.proof['charged_micro']=21
         with self.assertRaisesRegex(ValueError,'charge content'):self.check()
