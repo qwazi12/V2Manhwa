@@ -1,6 +1,6 @@
 """FIXTURE, FOR TESTS ONLY. Two made-up bodies and a plain-shape mannequin painter, so the gates run on real pixels.
 Nobody's design, no real character's proportions, never production art. Everything made with it is marked "fixture": true."""
-import json, math
+import json, math, uuid
 from pathlib import Path
 import cv2, numpy as np
 from common import Camera, look_at, sha_bytes, sha_data, sha_file
@@ -182,5 +182,5 @@ def settle(path, owner=None):
     """bind a sheet to its two files as they are now, and sign it again when asked"""
     path = Path(path); S = json.loads(path.read_text()); S.pop('approval', None)
     for k, f in (('design_set', 'set.json'), ('model_sheet', 'model.json')): S[k] = dict(file=f, sha256=sha_file(path.parent / f))
-    if owner: S = SH.sign(S, owner, '2000-01-01T00:00:00Z', 'test-approval')
+    if owner: S = SH.sign(S, owner, '2000-01-01T00:00:00Z', 'test-approval-'+uuid.uuid4().hex)
     save(path, S)

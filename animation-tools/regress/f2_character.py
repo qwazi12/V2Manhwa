@@ -255,6 +255,18 @@ SHEET_BASE = {b.who: SH.state(b.path, b.path.parent / 'panels', TRUST) for b in 
 def _(): return all(st == 'approved' and CM.verdict(F) == 'PASS' for F, st in SHEET_BASE.values()), 'two bodies: four views, hands, expressions, palette, costume, signed: approved'
 
 
+@case('sheet owner event cannot be reused for another sheet')
+def _():
+    # A real enrolled throwaway owner may sign each exact fabrication; the
+    # same event on different facts must nevertheless be refused by the ledger.
+    event='test-different-sheet-event'
+    D=[json.loads((b.path.parent/'set.json').read_text()) for b in (TALL,SMALL)]
+    S=[SH.sign({k:v for k,v in b.sheet.items() if k!='approval'},OWNER,'2000-01-01T00:00:00Z',event) for b in (TALL,SMALL)]
+    first=SH.approval_state(S[0],D[0],TRUST);again=SH.approval_state(S[0],D[0],TRUST)
+    other=SH.approval_state(S[1],D[1],TRUST)
+    return first[0]==again[0]=='approved' and other[0]=='void' and 'replay' in other[1], str((first,again,other))
+
+
 @case('sheet of a fixture stays a draft')
 def _():
     p = X.write_sheet(T / 'draft', 'tall'); F, st = SH.state(p, p.parent / 'panels', TRUST); return st == 'draft' and not fails(F) and says(F, 'SHT-09', 'NEEDS REVIEW'), short(says(F, 'SHT-09', 'NEEDS REVIEW'))
