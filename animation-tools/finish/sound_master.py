@@ -14,11 +14,11 @@ import numpy as np
 ROOT=Path(__file__).resolve().parent.parent
 for d in ('studio','gates','narration','grey3d','finish'):
     if str(ROOT/d) not in sys.path:sys.path.insert(0,str(ROOT/d))
-from rendered import steady
+from rendered import steady,finding
 from motion3_clock import MotionClock
 from manifest import gates_for
 import align as AL
-FORMAT='sound-master-1'; RULES=VERSION='sound-master-2'; LISTEN_RULES='sound-master-listening-2'; RATE=48000; MAX_N=RATE*900
+FORMAT='sound-master-1'; RULES=VERSION='sound-master-3'; LISTEN_RULES='sound-master-listening-3'; RATE=48000; MAX_N=RATE*900
 BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','report':'sound-worker-report','effects':'sound-worker-pcm','voice':'sound-worker-pcm','mix':'sound-worker-pcm','soundtrack':'soundtrack','audio_intent':'audio-intent'}
 NARR={'narration':'narration','narration_text':None,'narration_audio':None,'narration_words':None,'narration_scope':None,'narration_plan':None}
 class Refused(ValueError):pass
@@ -161,7 +161,17 @@ def from_snapshot(snapshot,ids):
 
 def _snap(m,i):
     a=m.d['artifacts'][i];return dict(kind=a['kind'],path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],parents=a['parents'])
-def _f(rule,v,msg):return dict(rule=rule,verdict=v,shot='all',frames=None,observed=msg,expected='exact existing causal source, PCM and independent listening; no fabricated sound')
+def _f(rule,v,msg,D=None):
+    """Typed scope without allocating one object per PCM sample. Inclusive
+    compact units cover every exact sample per channel; explicit half-open
+    scope and channel count are included in the signed finding identity."""
+    rv=LISTEN_RULES if rule.startswith('SML-') else RULES
+    if D is None:
+        return finding(rule,v,msg,'exact existing causal source, PCM and independent listening; no fabricated sound',entity='all',units=(),required=('valid exact scope',),unit='stereo samples per channel',kind='measured',source='registered existing sound scope could not be verified',checker=('finish/sound_master.py',rv),at='invalid-scope')
+    N=D['clock']['samples_per_channel'];need(type(N) is int and 0<N<=MAX_N,'invalid measured sample clock');scope=dict(sample_scope=[0,N],sample_rate=RATE,channels=2,pcm_sha256=D['pcm']['pcm_sha256'],cue_scope_sha256=sha(enc(D['cue_scope'])),voice_slots_sha256=sha(enc(D['voice_slots'])))
+    K='proxy' if rule=='SML-02' else 'measured';source='complete actual registered PCM scope measured; independent human listening not performed' if K=='proxy' else 'current exact registered PCM, cue and original source readback'
+    f=finding(rule,v,msg,'exact existing causal source, PCM and independent listening; no fabricated sound',entity='all',units=((0,N-1),),unit='stereo samples per channel (inclusive range)',kind=K,source=source,checker=('finish/sound_master.py',rv),at=f'samples:0:{N}',**scope);f['units']=[[0,N-1]];return f
+
 
 def _listening_ids(m,report_id):
     A=m.d['artifacts'];a=A[report_id];need(a['kind']=='sound-worker-report','wrong report kind');R=json.loads(read(m.file(report_id),a['sha256']));base=Path(m.file(report_id)).resolve().parent;ids={'report':report_id}
@@ -191,7 +201,7 @@ def listening_gate(c):
     An enrolled reviewer can resolve this finding only for these exact bytes.
     Missing/failed/unresolved cue cannot become a listening waiver."""
     try:
-        ids,snap=_listening_ids(c.m,c.id);D=from_snapshot(snap,ids);N=D['clock']['samples_per_channel'];return [_f('SML-01','PASS',f"Exact current registered sound sources and three PCM stems, {N} samples/channel, digest {D['pcm']['pcm_sha256']['mix']}"),_f('SML-02','NEEDS REVIEW',f"Review full exact half-open stereo samples [0,{N}) at 48k; {len(D['cue_scope'])} exact cue dispositions {sha(enc(D['cue_scope']))}, voice slots {sha(enc(D['voice_slots']))}; mix/effects/voice identities {D['pcm']['pcm_sha256']}; independent listening and semantic synchronization, not automatic approval")]
+        ids,snap=_listening_ids(c.m,c.id);D=from_snapshot(snap,ids);N=D['clock']['samples_per_channel'];return [_f('SML-01','PASS',f"Exact current registered sound sources and three PCM stems, {N} samples/channel, digest {D['pcm']['pcm_sha256']['mix']}",D),_f('SML-02','NEEDS REVIEW',f"Review full exact half-open stereo samples [0,{N}) at 48k; {len(D['cue_scope'])} exact cue dispositions {sha(enc(D['cue_scope']))}, voice slots {sha(enc(D['voice_slots']))}; mix/effects/voice identities {D['pcm']['pcm_sha256']}; independent listening and semantic synchronization, not automatic approval",D)]
     except Exception as e:return [_f('SML-01','FAIL',str(e)[:500])]
 
 def master_findings(m,policy,id):
@@ -204,7 +214,7 @@ def master_findings(m,policy,id):
         # owner approval or a report string claiming someone listened.
         q=m.d['artifacts'][ids['report']];need(gates_for(policy,q['kind'])[0].get('listening')==LISTEN_RULES,'exact independent listening gate missing/stale')
         for i in ids.values():need(not m.problems([i],policy),'blocked/unapproved sound master input '+i)
-        D=from_snapshot({i:_snap(m,i) for i in par},ids);need(enc(D)==enc(G),'sound master not exact current source/PCM replay');return [_f('SM-01','PASS',f"{D['clock']['samples_per_channel']} exact approved samples/channel at 48k, {len(D['cue_scope'])} causal cues and exact original voice/master lineage; internal only")]
+        D=from_snapshot({i:_snap(m,i) for i in par},ids);need(enc(D)==enc(G),'sound master not exact current source/PCM replay');return [_f('SM-01','PASS',f"{D['clock']['samples_per_channel']} exact approved samples/channel at 48k, {len(D['cue_scope'])} causal cues and exact original voice/master lineage; internal only",D)]
     except Exception as e:return [_f('SM-01','FAIL',str(e)[:500])]
 
 def gate(c):

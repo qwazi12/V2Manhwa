@@ -47,16 +47,33 @@ class Cases(unittest.TestCase):
             put('sound_master',B)
             a=MW.intent_from_snapshot(snap,ids,24);self.assertEqual(a['rate'],[24,1]);self.assertEqual(set(a['roles']),set(MW.ROLES));self.assertEqual(a['master'],MW.MASTER);foreign=copy.deepcopy(B);foreign['roles']['mix']['sha256']='0'*64;put('sound_master',foreign);self.assertRaises(MW.Refused,MW.intent_from_snapshot,snap,ids,24);put('sound_master',B);(b/'motion.json').write_text('{}');self.assertRaises(MW.Refused,MW.intent_from_snapshot,snap,ids,24)
     def test_live_listening_no_waiver(self):
+        """Actual shipped GS shaping and Manifest resolution, using only
+        mock readback metadata and disposable test keys. No PCM/media created."""
         from unittest.mock import patch
-        policy={'raw':[],'gates':{'sound-master':{'sound-master':MW.SM.RULES},'sound-worker-report':{'listening':MW.SM.LISTEN_RULES}}};A=[dict(rule='SM-01',verdict='PASS',observed='mock exact PCM')];F=[dict(rule='SML-01',verdict='PASS',observed='mock PCM'),dict(rule='SML-02',verdict='NEEDS REVIEW',observed='exact scope')]
-        class Fake:
-            opened=[];fake=False
-            def verdict(self,i,g,r):return dict(verdict='PASS' if i=='master' or self.fake else 'NEEDS REVIEW',evidence=A if i=='master' else F)
-            def findings(self,*x,**k):return self.opened
-        m=Fake()
-        with patch.object(MW.SM,'master_findings',return_value=A),patch.object(MW.SM,'listening_gate',return_value=F):
-            self.assertEqual(MW.live_master(m,policy,'master','report'),(A,F));m.opened=[{'rule':'SML-02'}];self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report');m.opened=[];m.fake=True;self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report')
-        with patch.object(MW.SM,'master_findings',return_value=[dict(rule='SM-01',verdict='FAIL')]),patch.object(MW.SM,'listening_gate',return_value=F):self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report')
+        import gateset as GS,policy as PL,keys
+        from manifest import Manifest
+        policy=copy.deepcopy(PL.POLICY);policy['gates']['sound-master']={'sound-master':MW.SM.RULES};policy['gates']['sound-worker-report']={'listening':MW.SM.LISTEN_RULES}
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp).resolve();project=base/'project';project.mkdir();trust,people=keys.make(base/'keys-only',{'owner-test':'owner','reviewer-test':'reviewer'});m=Manifest(project/'manifest.json',project='mock PCM scope metadata only',trust=trust);m.source('synthetic metadata',True,by=people['owner-test'],note='test fixture only')
+            report=project/'report.json';report.write_text('{}');m.register('report','sound-worker-report',report.name)
+            D=dict(format=MW.SM.FORMAT,version=MW.SM.VERSION,roles={'report':MW.SM.pin('report',m.d['artifacts']['report'])},clock=dict(samples_per_channel=48000),pcm=dict(pcm_sha256={'mix':'a'*64,'voice':'b'*64,'effects':'c'*64}),cue_scope=[dict(id='step')],voice_slots=[])
+            master=project/'master.json';master.write_bytes(MW.enc(D));m.register('master','sound-master',master.name,parents=['report'])
+            def run(i):return GS.run_gates(m,i,policy,GS.Ctx(project,{},m.file(i),m=m,id=i))
+            with patch.object(PL,'POLICY',policy),patch.object(MW.SM,'_listening_ids',return_value=({},{})),patch.object(MW.SM,'from_snapshot',return_value=D) as mock_pcm:
+                self.assertEqual(run('report')['listening'],'NEEDS REVIEW');old=m.verdict('report','listening',MW.SM.LISTEN_RULES);f=old['evidence'][1];self.assertEqual(f['sample_scope'],[0,48000]);self.assertEqual(f['units'],[[0,47999]]);self.assertEqual(f['missing_units'],[]);self.assertEqual(f['evidence']['kind'],'proxy');self.assertFalse(f.get('legacy'));self.assertEqual(f['entity'],'report');ar=m.d['artifacts']['report'];self.assertEqual(GS.witness_rows(m,'report',ar['version'],ar['fp'],'listening',MW.SM.LISTEN_RULES),old['evidence'])
+                self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report')
+                m.resolve('report','listening',f['finding'],people['reviewer-test'],'mock fixture scope only','mock data-only exact sample and cue scope',rule_version=MW.SM.LISTEN_RULES)
+                self.assertEqual(run('master')['sound-master'],'PASS');a,F=MW.live_master(m,policy,'master','report');self.assertEqual(a,m.verdict('master','sound-master',MW.SM.RULES)['evidence']);self.assertEqual(F,old['evidence']);self.assertEqual(F[1]['units'],[[0,47999]]);am=m.d['artifacts']['master'];self.assertEqual(GS.witness_rows(m,'master',am['version'],am['fp'],'sound-master',MW.SM.RULES),a)
+                # Scoped reviewer approval cannot survive changed readback.
+                changed=copy.deepcopy(D);changed['pcm']['pcm_sha256']['mix']='f'*64;mock_pcm.return_value=changed;self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report');mock_pcm.return_value=D
+                shifted=copy.deepcopy(D);shifted['clock']['samples_per_channel']=47999;mock_pcm.side_effect=lambda snap,ids: shifted if not snap else D
+                with self.assertRaises(MW.Refused) as err:MW.live_master(m,policy,'master','report')
+                self.assertIn('listening',str(err.exception));mock_pcm.side_effect=None
+                # A fabricated whole machine PASS drops the mandatory review.
+                m.record('report','listening','PASS',[old['evidence'][0]],rule_version=MW.SM.LISTEN_RULES,tool=old['tool']);self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report')
+                # A missing scope cannot be settled by a generic signature.
+                invalid=copy.deepcopy(f);invalid['units']=[];invalid['missing_units']=['scope'];m.record('report','listening','NEEDS REVIEW',[old['evidence'][0],invalid],rule_version=MW.SM.LISTEN_RULES,tool=old['tool']);g=m.findings('report','listening',rule_version=MW.SM.LISTEN_RULES)[0];self.assertRaises(ValueError,m.resolve,'report','listening',g['finding'],people['reviewer-test'],'mock','mock scope missing',MW.SM.LISTEN_RULES)
+                self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report')
     def test_no_source_approval(self):
         class M:
             def source_ok(self):return False
