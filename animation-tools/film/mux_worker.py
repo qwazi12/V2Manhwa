@@ -19,9 +19,10 @@ from motion3_clock import MotionClock
 import request as RQ
 import align as AL
 import bloodshot_layers as BL
-import sound_master as SM
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+from finish import sound_master as SM
 import wave,io
-FORMAT='final-mux-intent-2'; RULES=VERSION='lossless-mux-plan-2'
+FORMAT='final-mux-intent-2'; RULES=VERSION='lossless-mux-plan-3'
 MASTER='MOV_LIBX264RGB_LOSSLESS_PCM16_48K_STEREO'; ROLES={'motion':'motion','shots':'shot-plan','render_request':'renderrequest','render_candidate':'bloodshot-render-candidate','rendered':'rendered','sound_plan':'sound-plan','sound_report':'sound-worker-report','sound_master':'sound-master','mix':'sound-worker-pcm'}
 class Refused(ValueError):pass
 
@@ -80,16 +81,28 @@ def master_binding(intent,plan,report,master,N,mix_sha):
     b=master.get('soundtrack') or {};need(master.get('soundtrack_ref')==mr['soundtrack'] and b.get('format')=='soundtrack-1' and b.get('mix')==dict(path='mix.wav',sha256=mix_sha) and b.get('files')==[dict(rate=r,path='mix.wav',sha256=mix_sha) for r in (24,48,60)],'sound master soundtrack descriptor differs')
     return True
 
+def _current_rows(m,i,gate,rv,raw):
+    """Exactly the same shaping/current checker binding as GS.run_gates,
+    without recording, signing, changing verdicts, or manufacturing witnesses."""
+    import gateset as GS
+    from manifest import finding_id
+    a=m.d['artifacts'][i]; route=GS.routed(a['kind'],gate);need(route is not None,'required gate route missing '+gate);files=route[1];need(bool(files) and 'finish/sound_master.py' in files,'wrong live sound master checker route')
+    f=dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']);E=GS.shaped(raw,f,files[0],rv,allowed_checkers=files,verified_transforms={})
+    for e in E:
+        if e['verdict'] in ('FAIL','NEEDS REVIEW'):e['finding']=finding_id(e)
+    old=m.verdict(i,gate,rv);need(old is not None and old.get('tool')==f'{gate}@{GS.ident(files)}' and old.get('sha256')==a['sha256'] and old.get('version')==a['version'] and old.get('fp')==a['fp'] and enc(old['evidence'])==enc(E),'live shaped gate evidence differs from current recorded '+gate)
+    return E,old
+
 def live_master(m,policy,master_id,report_id):
     """Recompute live master/PCM and exact independent listening findings.
+    Compare complete normalized checker rows, not raw legacy dictionaries.
     A copied historical machine PASS or arbitrary owner signature is no waiver."""
     need(RQ.gates_for(policy,'sound-master')[0].get('sound-master')==SM.RULES,'current typed sound master gate missing')
     need(RQ.gates_for(policy,'sound-worker-report')[0].get('listening')==SM.LISTEN_RULES,'current independent listening gate missing')
-    strip=lambda F:[{k:v for k,v in f.items() if k!='finding'} for f in F]
-    a=SM.master_findings(m,policy,master_id);v=m.verdict(master_id,'sound-master',SM.RULES)
-    need(v is not None and v['verdict']=='PASS' and bool(a) and all(f['verdict']=='PASS' for f in a) and enc(strip(v['evidence']))==enc(strip(a)),'live sound-master approval differs from rederived exact PCM')
-    c=type('Ctx',(),{'m':m,'id':report_id})();F=SM.listening_gate(c);old=m.verdict(report_id,'listening',SM.LISTEN_RULES)
-    need(old is not None and old['verdict']=='NEEDS REVIEW' and [f['verdict'] for f in F]==['PASS','NEEDS REVIEW'] and enc(strip(old['evidence']))==enc(strip(F)),'independent listening evidence missing/stale or fabricated PASS')
+    a,v=_current_rows(m,master_id,'sound-master',SM.RULES,SM.master_findings(m,policy,master_id))
+    need(v['verdict']=='PASS' and bool(a) and all(f['verdict']=='PASS' and not f.get('legacy') for f in a),'live sound-master approval differs from rederived exact PCM')
+    c=type('Ctx',(),{'m':m,'id':report_id})();F,old=_current_rows(m,report_id,'listening',SM.LISTEN_RULES,SM.listening_gate(c))
+    need(old['verdict']=='NEEDS REVIEW' and [f['verdict'] for f in F]==['PASS','NEEDS REVIEW'] and all(not f.get('legacy') and f.get('units') and not f.get('missing_units') for f in F),'independent listening evidence missing/stale or fabricated PASS')
     need(not m.findings(report_id,'listening',rule_version=SM.LISTEN_RULES),'exact independent listening review remains open')
     return a,F
 
