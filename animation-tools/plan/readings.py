@@ -91,12 +91,116 @@ def request(text):
              example=__doc__.split('\n\n')[2], verbs={k: a['words'] for k, a in X.ACTIONS.items() if 'world' not in a['actor']}, weather_verbs=[k for k, a in X.ACTIONS.items() if 'world' in a['actor']])
     return dict(R, request_sha256=X.sha(R))
 
-def load(raw, text):
+def chapter_requirements(ctx):
+    """Exact independent scope inventory. Acknowledgement is not proof of interpretation."""
+    rows=[]
+    def add(kind, ident, obj, allowed):
+        rows.append(dict(kind=kind,id=ident,sha256=X.sha(obj),allowed=allowed))
+    for panel in ctx['panels']:
+        ident=panel['panel']; allowed=['credit-only','unresolved'] if panel['credit_only'] else ['read','unresolved']
+        add('panel',ident,panel,allowed)
+        for k in ('description','analysis','figures','elements','location'):
+            val=panel[k]
+            add('panel-'+k,ident,val,['context-only','unresolved'])
+            if isinstance(val,list):
+                for n,r in enumerate(val):add('panel-'+k,ident+':'+str(n),r,['context-only','unresolved'])
+            if isinstance(val,dict):
+                for field,r in sorted(val.items()):add('panel-'+k+'-field',ident+':'+field,r,['context-only','unresolved'])
+        for n,span in enumerate(panel['spans']):add('span',ident+':'+str(n),span,allowed)
+    for ident,e in sorted(ctx['registry_context'].items()):
+        add('registry',ident,e,['context-only','unresolved'])
+        for k in ('descriptor','unknowns','evidence','assets'):
+            val=e[k]
+            if isinstance(val,list):
+                for n,r in enumerate(val):add('registry-'+k,ident+':'+str(n),r,['context-only','unresolved'])
+            else:
+                add('registry-'+k,ident,val,['context-only','unresolved'])
+                if isinstance(val,dict):
+                    for name,r in sorted(val.items()):add('registry-'+k+'-field',ident+':'+name,r,['context-only','unresolved'])
+    add('world','reference',ctx['world_reference'],['context-only','unresolved'])
+    for k in ('script','segments'):
+        for n,r in enumerate(ctx['narration'][k]):add('narration-'+k,str(n),r,['context-only','unresolved'])
+    for n,r in enumerate(ctx['unresolved']):add('upstream-unresolved',str(n),r,['unresolved'])
+    return rows
+
+def chapter_contract(req,text):
+    """Validate caller-pinned enriched request before use; no authority from an editable self-hash."""
+    def need(ok,why):
+        if not ok:raise ReadingsError('chapter request: '+why)
+    try:
+        base=request(text);need(type(req) is dict and set(req)==set(base)|{'chapter_context'},'exact request fields')
+        need(all(req[k]==v for k,v in base.items() if k!='request_sha256'),'base source/reader protocol differs')
+        need(req['request_sha256']==X.sha({k:v for k,v in req.items() if k!='request_sha256'}),'request seal differs')
+        ctx=req['chapter_context'];need(ctx['format']=='chapter-reading-context-1' and ctx['source_sha256']==base['source_sha256'],'context type/source differs')
+        need(ctx['context_sha256']==X.sha({k:v for k,v in ctx.items() if k!='context_sha256'}),'context seal differs')
+        ids=[p['panel'] for p in ctx['panels']]
+        need(ids==ctx['ordered_panels'] and len(ids)==len(set(ids)) and ids,'panel inventory differs')
+        need(all(type(p['credit_only']) is bool for p in ctx['panels']),'malformed panel role')
+        flat=[]
+        for p in ctx['panels']:
+            for x in p['spans']:
+                a,b=x['at'];need(type(a) is int and type(b) is int and 0<=a<b<=len(text) and text[a:b]==x['text'] and x['panel']==p['panel'],'stale/foreign source span')
+                flat.append(x)
+        mapping=[]
+        for u in story.text_source(text)['units']:
+            a,b=u['at'];hits=[x for x in flat if x['at'][0]<b and a<x['at'][1]]
+            need(hits and len({x['panel'] for x in hits})==1,'unbound or multi-panel reader unit')
+            mapping.append(dict(unit=u['id'],at=[a,b],panel=hits[0]['panel'],spans=[x['at'] for x in hits]))
+        need(mapping==ctx['reader_unit_map'],'reader units do not match source spans')
+        need(all(e['id']==k for k,e in ctx['registry_context'].items()),'registry identity differs')
+        rows=chapter_requirements(ctx)
+        need(ctx['response_contract']==dict(format='chapter-reading-coverage-1',required=rows,
+             instruction='Echo request_sha256 and chapter_context_sha256. Return chapter_coverage with exact kind/id/sha256 and status for every required row. Read spans need substantive exact records; unresolved source/context stays blocked. Context-only acknowledges evidence, not verified visual facts.'),'scope contract differs')
+        return ctx
+    except (KeyError,TypeError,ValueError,AttributeError,IndexError) as x:
+        if isinstance(x,ReadingsError):raise
+        raise ReadingsError('malformed chapter request') from x
+
+def chapter_response(E,records,req,text):
+    ctx=chapter_contract(req,text);expected={(r['kind'],r['id']):r for r in chapter_requirements(ctx)}
+    if E.get('request_sha256')!=req['request_sha256'] or E.get('chapter_context_sha256')!=ctx['context_sha256']:
+        raise ReadingsError('response context/request seal differs')
+    rows=E.get('chapter_coverage');seen={}
+    if type(rows) is not list:raise ReadingsError('missing chapter coverage')
+    for r in rows:
+        if type(r) is not dict or set(r)!={'kind','id','sha256','status'}:raise ReadingsError('malformed coverage row')
+        if not all(isinstance(r[k],str) for k in r):raise ReadingsError('malformed coverage field')
+        k=(r['kind'],r['id'])
+        if k in seen or k not in expected or r['sha256']!=expected[k]['sha256'] or r['status'] not in expected[k]['allowed']:
+            raise ReadingsError('duplicate, foreign, stale or invalid coverage row')
+        seen[k]=r['status']
+    if set(seen)!=set(expected):raise ReadingsError('omitted chapter evidence coverage')
+    units=story.text_source(text)['units']
+    for p in ctx['panels']:
+        pid=p['panel'];states=[]
+        for n,sp in enumerate(p['spans']):
+            state=seen['span',pid+':'+str(n)];states.append(state)
+            if state!='read':continue
+            a,b=sp['at'];hits=[u for u in units if u['at'][0]<b and a<u['at'][1]]
+            if not hits:raise ReadingsError('read span has no semantic unit')
+            for u in hits:
+                relevant=[r for r in records if r['unit']==u['id'] and u['at'][0]+r['span'][0]<b and a<u['at'][0]+r['span'][1]]
+                if not relevant or any(r['type']=='unresolved' for r in relevant):
+                    raise ReadingsError('read span lacks substantive or resolved semantic records')
+        if seen['panel',pid]=='read' and (not states or any(x!='read' for x in states) or any(x.get('panel')==pid for x in ctx['unresolved'])):
+            raise ReadingsError('panel read claim conceals missing/unresolved evidence')
+    return [r for r in rows if r['status']=='unresolved']
+
+def load(raw, text, chapter_request=None):
     """a file's bytes -> its records, each with every field and its place in the text. ReadingsError says everything that is wrong with it"""
-    try: E = json.loads(raw)
+    def pairs(rows):
+        o={}
+        for k,v in rows:
+            if k in o:raise ReadingsError('duplicate reading JSON field')
+            o[k]=v
+        return o
+    def bad(v):raise ReadingsError('nonfinite reading JSON value')
+    try: E = json.loads(raw,object_pairs_hook=pairs,parse_constant=bad)
     except ValueError as x: raise ReadingsError(f'not JSON: {x}')
     if not isinstance(E, dict) or E.get('format') != FORMAT: raise ReadingsError(f'not a {FORMAT} file')
-    F = [f'{k} is not a field of a reading' for k in sorted(set(E) - {'format', 'reader', 'kind', 'recorded_as', 'made_at', 'source_sha256', 'records'})]
+    allowed={'format', 'reader', 'kind', 'recorded_as', 'made_at', 'source_sha256', 'records'}
+    if chapter_request is not None:allowed.update(('request_sha256','chapter_context_sha256','chapter_coverage'))
+    F = [f'{k} is not a field of a reading' for k in sorted(set(E) - allowed)]
     if not X.name_of(E.get('reader') or ''): F.append('no reader name')
     if E.get('kind') not in KINDS: F.append(f"kind is one of {', '.join(KINDS)}")
     if E.get('recorded_as') not in ('live', 'fixture', 'computed'): F.append('recorded_as is live or fixture')
@@ -112,6 +216,7 @@ def load(raw, text):
             want = 'event' if r['type'] in ('order', 'cause') or k == 'when' else 'entity'
             F += [f"{r['id']}: {k} {i!r} is no {want} of this reading" for i in named if kinds.get(i) != want and not (k == 'actor' and i == 'world')]
     if F: raise ReadingsError('; '.join(F[:10]))
+    if chapter_request is not None:chapter_response(E,out,chapter_request,text)
     if E['kind'] == 'offline' or X.name_of(E['reader']) == X.name_of(story.OfflineReader.worker):
         if json.loads(offline(text))['records'] != E['records']: raise ReadingsError('it says it is the offline reader, and that reader gives something else')
     return dict(E, records=out, file_sha256=sha_bytes(raw))
@@ -163,12 +268,17 @@ def offline(text):
 
 
 # ------------------------------------------------------------------ the register: who handed in what, and who saw what, in order
-def new_register(text): return dict(format=REGISTER, source_sha256=sha_bytes(text.encode()), entries=[])
+def chapter_seals(req,text):
+    if req is None:return {}
+    ctx=chapter_contract(req,text)
+    return dict(request_sha256=req['request_sha256'],chapter_context_sha256=ctx['context_sha256'])
+def new_register(text,chapter_request=None): return dict(format=REGISTER, source_sha256=sha_bytes(text.encode()), entries=[], **chapter_seals(chapter_request,text))
 def entry(reg, **k):
-    reg['entries'].append(dict(k, prev=X.sha(reg['entries'][-1]) if reg['entries'] else None)); return reg
-def register(reg, raw, text, at=None):
+    reg['entries'].append(dict(k, **{x:reg[x] for x in ('request_sha256','chapter_context_sha256') if x in reg}, prev=X.sha(reg['entries'][-1]) if reg['entries'] else None)); return reg
+def register(reg, raw, text, at=None,chapter_request=None):
     """enter a reading's fingerprint. Its file is not changed"""
-    E = load(raw, text); at = at or now()
+    E = load(raw, text,chapter_request); at = at or now()
+    if {k:reg[k] for k in ('request_sha256','chapter_context_sha256') if k in reg}!=chapter_seals(chapter_request,text):raise ReadingsError('register context differs')
     if reg['source_sha256'] != E['source_sha256']: raise ReadingsError('the register is for another source')
     if moment(E['made_at']) > moment(at): raise ReadingsError('made_at is later than now')
     if any(x['did'] == 'registered' and X.name_of(x['reader']) == X.name_of(E['reader']) for x in reg['entries']): raise ReadingsError(f"{E['reader']} has a reading here already: a first reading is not replaced")
@@ -183,6 +293,8 @@ def blind(reg, files):
     if rows is None: return ['there is no register: a reading that was not registered cannot be shown to be blind']
     if reg['source_sha256'] != files[0]['source_sha256']: F.append('the register is for another source')
     if any(x['prev'] != (X.sha(rows[n - 1]) if n else None) for n, x in enumerate(rows)): F.append('the register was changed: its chain of hashes is broken')
+    seals={k:files[0][k] for k in ('request_sha256','chapter_context_sha256') if k in files[0]}
+    if any({k:a[k] for k in ('request_sha256','chapter_context_sha256') if k in a}!=seals for a in files+[reg]+rows):F.append('register or reading context seal differs')
     place = {x['file_sha256']: n for n, x in enumerate(rows) if x['did'] == 'registered'}
     for a in files:
         if a['file_sha256'] not in place: F.append(f"{a['reader']}: these bytes are not registered"); continue
@@ -366,12 +478,12 @@ def against(A, B, a_name, b_name):
 
 
 # ------------------------------------------------------------------ the comparison
-def compare(text, files, reg, review=None):
+def compare(text, files, reg, review=None,chapter_request=None):
     """text: the story. files: the bytes of each reading. reg: the register. -> {readers, disagreements, ungrounded, reading}; ReadingsError if they may not be compared"""
     if len(files) < 2: raise ReadingsError('two readings or more are compared')
     R = []
     for n, raw in enumerate(files):
-        try: R.append(load(raw, text))
+        try: R.append(load(raw, text,chapter_request))
         except ReadingsError as x: raise ReadingsError(f'reading {n + 1}: {x}')
     F = independent(R)
     if F: raise ReadingsError('not independent: ' + '; '.join(F))
@@ -392,11 +504,23 @@ def compare(text, files, reg, review=None):
         left = [r for r in keep if set(rests(r)) <= ids]
         if len(left) == len(keep): break
         keep = left
+    chapter_findings=[]
+    if chapter_request is not None:
+        ctx=chapter_contract(chapter_request,text)
+        for E in R:
+            for r in chapter_response(E,E['records'],chapter_request,text):
+                chapter_findings.append(dict(reader=E['reader'],kind=r['kind'],id=r['id'],sha256=r['sha256'],reason='unresolved chapter evidence'))
+        for r in chapter_findings:
+            # Attach a real text unit as a pointer, not invented evidence. This
+            # ensures even older planner consumers see a blocking unread entry.
+            matches=[x for x in ctx['reader_unit_map'] if r['id']==x['panel'] or r['id'].startswith(x['panel']+':')]
+            u=next((u for u in source['units'] if matches and u['id']==matches[0]['unit']),source['units'][0])
+            open_(u['id'],u['text'],f"Chapter context obligation {r['kind']} {r['id']} unresolved by {r['reader']}; quote is a navigation anchor only",'unsupported')
     reading = to_reading(source, keep, un)
     readers = [dict(name=E['reader'], kind=E['kind'], recorded_as=E['recorded_as'], made_at=E['made_at'], file_sha256=E['file_sha256']) for E in R]
     reading.update(worker=WORKER, recorded_as='fixture' if any(E['recorded_as'] == 'fixture' for E in R) else 'live', readers=readers, review=review, text_sha256=first['source_sha256'],
                    relations=[dict(type=r['type'], unit=r['unit'], quote=r['quote'], **{k: r[k] for k in FIELDS[r['type']]}) for r in keep if r['type'] in ('reference', 'cause', 'state', 'negation', 'offscreen')])
-    return dict(format='readings-compared-1', source_sha256=first['source_sha256'], readers=readers, disagreements=[{k: v for k, v in r.items() if k != 'record'} for r in rows], ungrounded=loose, reading=reading)
+    return dict(format='readings-compared-1', source_sha256=first['source_sha256'], readers=readers, **(dict(**chapter_seals(chapter_request,text),chapter_context_findings=chapter_findings) if chapter_request is not None else {}), disagreements=[{k: v for k, v in r.items() if k != 'record'} for r in rows], ungrounded=loose, reading=reading)
 
 
 # ------------------------------------------------------------------ what was agreed, in the planner's own terms

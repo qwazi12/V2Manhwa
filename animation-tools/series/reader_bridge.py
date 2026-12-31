@@ -283,6 +283,8 @@ def build(manifest_bytes,registry_bytes,scope_bytes,expected_hashes,authorized_r
              world_reference=(R.get('series') or {}).get('world'),world_authority='registry context only, no invented metric scene',
              narration=narr,unresolved=unresolved,authority='source integration only, no independent semantic/visual approval',
              reader_guidance='Excerpts anchored to one panel describe that same panel. Do not invent an internal time order or duplicate repeated descriptions. Registry inference, narration and analysis labels are context/claims, not proven visual events. Report unresolved items.')
+    ctx['response_contract']=dict(format='chapter-reading-coverage-1',required=readings.chapter_requirements(ctx),
+        instruction='Echo request_sha256 and chapter_context_sha256. Return chapter_coverage with exact kind/id/sha256 and status for every required row. Read spans need substantive exact records; unresolved source/context stays blocked. Context-only acknowledges evidence, not verified visual facts.')
     ctx['context_sha256']=sha_obj(ctx);base=request['request_sha256'];request['chapter_context']=ctx
     request['request_sha256']=readings.X.sha({k:v for k,v in request.items() if k!='request_sha256'})
     F.verify()

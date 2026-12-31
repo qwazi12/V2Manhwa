@@ -17,6 +17,16 @@ no partial response disclosure or unilateral fallback. Committed job IDs are
 never replaced. A fresh job may be requested; accepted responses are never retried.
 No signing, approval, deployment, rendering, or spending occurs here.
 
+For a chapter, supply the exact enriched request object from the independently
+validated series.reader_bridge package (not the outer package): --chapter-request
+and --chapter-request-sha256, plus the exact request.text as source. The caller
+must pin the trusted bridge output; self-seals are integrity links, not authority.
+Both readers see identical whole context bytes and respond with request/context
+seals plus exact coverage rows. Acknowledging registry/context records is not
+visual or semantic proof. Explicit or inferred unresolved obligations block the
+comparison; agreed claims still require independent review. Plain stories keep
+the original request and response schema.
+
 Command config (exact JSON keys):
  {"format":"reader-command-pair-1","version":1,"mode":"mock"|"live",
   "readers":[{"name","argv":[absolute executable, args...],
@@ -151,9 +161,9 @@ def _limits():
     resource.setrlimit(resource.RLIMIT_FSIZE,(MAX_OUTPUT,MAX_OUTPUT))
 
 
-def _validate_response(raw,text,reader,mode):
+def _validate_response(raw,text,reader,mode,chapter_request=None):
     parsed=parse(raw,'reader output')
-    E=readings.load(raw,text)
+    E=readings.load(raw,text,chapter_request)
     need(readings.X.name_of(E['reader'])==readings.X.name_of(reader['name']),'reader identity differs from configured independent reader')
     if mode=='mock':
         need(E['recorded_as']=='fixture','mock command cannot claim live reading evidence')
@@ -162,7 +172,7 @@ def _validate_response(raw,text,reader,mode):
     return E
 
 
-def _run_one(reader,request_bytes,text,mode):
+def _run_one(reader,request_bytes,text,mode,chapter_request=None):
     receipts=[]
     for ordinal in range(1,reader['attempts']+1):
         started=time.monotonic_ns(); row=dict(reader=reader['name'],ordinal=ordinal,wall_started=utc(),status='BLOCKED',request_sha256=sha(request_bytes),command_sha256=sha(canon(reader)))
@@ -193,7 +203,7 @@ def _run_one(reader,request_bytes,text,mode):
                 answer=output.read_bytes();row['response_sha256']=sha(answer)
                 need(code==0,'reader subprocess failed')
                 for f,h in reader['files'].items():_file(f,h)
-                _validate_response(answer,text,reader,mode)
+                _validate_response(answer,text,reader,mode,chapter_request)
             row['status']='REGISTERABLE';row['duration_ns']=time.monotonic_ns()-started;row['wall_finished']=utc();receipts.append(row)
             return answer,receipts
         except (LaunchError,readings.ReadingsError,OSError,subprocess.SubprocessError,TypeError,KeyError) as exc:
@@ -205,7 +215,7 @@ def _run_one(reader,request_bytes,text,mode):
     return None,receipts
 
 
-def launch(source_bytes, source_sha256, config_bytes, config_sha256, output_root, job_id, *, authorize_live=None):
+def launch(source_bytes, source_sha256, config_bytes, config_sha256, output_root, job_id, *, authorize_live=None, chapter_request_bytes=None, chapter_request_sha256=None):
     """Trusted pinned caller artifacts -> atomically published job directory.
 
     authorize_live must be supplied by a trusted integration and validate owner
@@ -218,7 +228,14 @@ def launch(source_bytes, source_sha256, config_bytes, config_sha256, output_root
     except UnicodeError as exc:raise LaunchError('source must be exact UTF-8') from exc
     c=config(config_bytes);need(bool(text.strip()),'empty source')
     request=readings.request(text);need(request['source_sha256']==source_sha256,'request source bytes changed')
-    request_bytes=canon(request)
+    chapter_request=None
+    if chapter_request_bytes is not None or chapter_request_sha256 is not None:
+        _pin(chapter_request_bytes,chapter_request_sha256,'chapter request')
+        chapter_request=parse(chapter_request_bytes,'chapter request')
+        readings.chapter_contract(chapter_request,text)
+        request=chapter_request
+        request_bytes=chapter_request_bytes
+    else:request_bytes=canon(request)
     root=Path(output_root).resolve();need(root.is_dir(),'explicit existing output root required')
     final=root/job_id;lock=root/('.'+job_id+'.lock')
     need(not final.exists() and not final.is_symlink(),'job already exists; no overwrite')
@@ -230,16 +247,18 @@ def launch(source_bytes, source_sha256, config_bytes, config_sha256, output_root
             stage=Path(temporary)
             status=dict(format='reader-launch-status-1',version=1,launcher=VERSION,job_id=job_id,source_sha256=source_sha256,config_sha256=config_sha256,
                         request_sha256=sha(request_bytes),mode=c['mode'],status='BLOCKED',production_blocking=True,attempts=[])
+            if chapter_request is not None:
+                status.update(chapter_context_sha256=chapter_request['chapter_context']['context_sha256'],sealed_request_sha256=chapter_request['request_sha256'])
             authorized=(c['mode']=='mock')
             if c['mode']=='live' and callable(authorize_live):
-                try:authorized=authorize_live(dict(action='run-two-readers',source_sha256=source_sha256,config_sha256=config_sha256,mode='live')) is True
+                try:authorized=authorize_live(dict(action='run-two-readers',source_sha256=source_sha256,config_sha256=config_sha256,mode='live',request_sha256=sha(request_bytes))) is True
                 except Exception:authorized=False
             if not authorized:
                 status['reason']='live provider commands require independent owner authorization; no command invoked'
             else:
                 answers=[]
                 for reader in c['readers']:
-                    answer,receipts=_run_one(reader,request_bytes,text,c['mode']);status['attempts']+=receipts
+                    answer,receipts=_run_one(reader,request_bytes,text,c['mode'],chapter_request);status['attempts']+=receipts
                     if answer is not None:answers.append(answer)
                     # The other reader still runs independently; neither
                     # response has been written to the publication directory.
@@ -247,14 +266,14 @@ def launch(source_bytes, source_sha256, config_bytes, config_sha256, output_root
                     status['reason']='one or both readers exhausted bounded attempts; no response exposed'
                 else:
                     try:
-                        reg=readings.new_register(text)
-                        for answer in answers:readings.register(reg,answer,text)
+                        reg=readings.new_register(text,chapter_request)
+                        for answer in answers:readings.register(reg,answer,text,chapter_request=chapter_request)
                         # Validate independence before any open event.
-                        files=[readings.load(a,text) for a in answers]
+                        files=[readings.load(a,text,chapter_request) for a in answers]
                         problem=readings.independent(files)+readings.blind(reg,files)
                         need(not problem,'readers are not an independently registered pair')
                         for answer in answers:readings.opened(reg,sha(answer),'bridge-comparator')
-                        comparison=readings.compare(text,answers,reg)
+                        comparison=readings.compare(text,answers,reg,chapter_request=chapter_request)
                         _write(stage/'source.txt',source_bytes);_write(stage/'request.json',request_bytes);_write(stage/'config.json',config_bytes)
                         for i,a in enumerate(answers):_write(stage/f'reading-{i+1}.json',a)
                         _write(stage/'register.json',canon(reg));_write(stage/'comparison.json',canon(comparison))
@@ -277,11 +296,12 @@ def main(argv=None):
     p.add_argument('--source',required=True,type=Path);p.add_argument('--source-sha256',required=True)
     p.add_argument('--config',required=True,type=Path);p.add_argument('--config-sha256',required=True)
     p.add_argument('--output-root',required=True,type=Path);p.add_argument('--job-id',required=True)
+    p.add_argument('--chapter-request',type=Path);p.add_argument('--chapter-request-sha256')
     a=p.parse_args(argv)
     try:
-        status,path=launch(a.source.read_bytes(),a.source_sha256,a.config.read_bytes(),a.config_sha256,a.output_root,a.job_id)
+        status,path=launch(a.source.read_bytes(),a.source_sha256,a.config.read_bytes(),a.config_sha256,a.output_root,a.job_id,chapter_request_bytes=a.chapter_request.read_bytes() if a.chapter_request else None,chapter_request_sha256=a.chapter_request_sha256)
         sys.stdout.buffer.write(canon(status));return 3 if status['status']=='NEEDS REVIEW' else 1
-    except (LaunchError,OSError) as exc:
+    except (LaunchError,readings.ReadingsError,OSError) as exc:
         sys.stderr.write('BLOCKED: '+str(exc)+'\n');return 2
 
 
