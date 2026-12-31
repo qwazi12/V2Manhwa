@@ -195,6 +195,11 @@ open(sys.argv[2],'w').write(json.dumps(dict(parts=out)))''')
     TR,WHO=KEYS.make(T/'reviewers',{'test-reviewer':'reviewer'}); WHO=WHO['test-reviewer']; f_=next(f for f in OK if f['rule']=='RND-14' and f['entity']=='ada.Lindex' and f['rate']=='24'); full=OB.review_of(f_); mine=lambda F:[f for f in F if f['rule']=='RND-14' and f['entity']=='ada.Lindex' and f['rate']=='24' and f['frames']==f_['frames']][0]; put=lambda F,*r:OB.attest(F,[OB.sign_review(x,WHO) for x in r],TR)
     less=dict(full,units=full['units'][:3],pictures={k:v for k,v in full['pictures'].items() if int(k)<3}); a_,b_,c_=mine(put(OK,full)),mine(put(OK,less)),mine(OB.attest(OK,[dict(full,signer='test-reviewer')],TR))
     report('REV-OK',a_['verdict']=='PASS' and a_['evidence']['kind']=='reviewed' and sum(x!=y for x,y in zip(OK,put(OK,full)))==1 and c_['verdict']=='NEEDS REVIEW','a signed review of every frame owed settles that one line; the same words with no signature settle nothing',a_['observed'])
+    rate_neutral=dict(f_, unit='frame', rate=24, clock={'i':40}, source_ticks={'4':40})
+    other=dict(rate_neutral, rate=48, clock={'i':20}, source_ticks={'4':20})
+    signed=OB.sign_review(OB.review_of(rate_neutral),WHO)
+    replay=OB.attest([rate_neutral,other],[signed],TR)
+    report('REV-RATE-CLOCK',replay[0]['verdict']=='PASS' and replay[1]['verdict']=='NEEDS REVIEW','the same held image at another clock or rate requires fresh review',str([z['verdict'] for z in replay]))
     report('REV-FEWER',b_['verdict']=='NEEDS REVIEW' and OB.spread_out(b_['missing_units'])==set(full['units'][3:]),'a review of three frames of the ones owed settles nothing: the others are named',b_['observed'])
     bare_=judge({(24,4):dict(bare=['ada.Lboot'])}); bad_=next(f for f in bare_ if f['rule']=='RND-02' and f['verdict']=='FAIL'); report('REV-OVER-FAIL',put(bare_,OB.review_of(bad_))==bare_,'a signed review over a measured FAIL changes nothing',bad_['observed'])
     gone_=judge(edit=lambda d,r:d['plate'].pop('made_from')); mis=next(f for f in gone_ if f.get('fault')=='plate-unproven'); swap=dict(full,pictures=dict(full['pictures'],**{'2':'0'*64})); report('REV-MISSING',put(gone_,OB.review_of(mis))==gone_ and mine(put(OK,swap))['verdict']=='NEEDS REVIEW','a review does not stand in for evidence that is owed and missing, nor count for a picture that was not the one looked at',mis['observed'])
@@ -312,7 +317,7 @@ def propose():
     if n: exec(compile(t,RUN.__file__,'exec'),RUN.__dict__)
     return n
 propose()
-KEYSDIR,PEOPLE=KEYS.make(T/'people',{'test-reviewer':'reviewer'}); SG.TRUST=KEYSDIR
+KEYSDIR,PEOPLE=KEYS.make(T/'people',{'test-reviewer':'reviewer','test-owner':'owner'}); SG.TRUST=KEYSDIR
 PL.POLICY['gates'].update(rendered={'rendered':RD.RULES},soundtrack={'soundtrack':SN.RULES})        # the lines the lead adds to policy.py and gateset.py, made here in memory
 GS.ROUTES.update(rendered={'rendered':(RD.gate,['gates/rendered.py','studio/observer.py'])},soundtrack={'soundtrack':(SN.gate,['gates/soundtrack.py','gates/rendered.py','studio/observer.py'])})
 def small(name):
@@ -392,24 +397,47 @@ if ONLY in('','FIX'):
     f=h/'project.json'; f.write_text(json.dumps(dict(name='fix-sound',source=dict(origin='made up'),stages=[dict(id='plans',files=[str(h/'plan.json'),str(h/'movement.json'),str(h/'in/sound.json'),str(h/'in/a.wav')],kind='data'),dict(id='track',needs=['plans'],run=['{py}','-c',"import sys,shutil;[shutil.copy(p,sys.argv[1]) for p in sys.argv[2:]]",'{stage}',str(h/'in/sound.json'),str(h/'in/a.wav')],makes=[dict(id='track',kind='soundtrack',path='sound.json')])])))
     def heard_(): RUN.run(str(f),str(h/'out'),quiet=True); v=Manifest(h/'out/manifest.json').verdict('track','soundtrack',SN.RULES); return v and v['verdict'],v and v['evidence']
     good,_=heard_(); plan.update(silences=[],cues=[dict(id='bell',kind='bell',t=.5,source='tower')]); write(h,'plan.json',plan); badly,E=heard_(); report('SND-RUNNER',good=='PASS' and badly=='FAIL' and any(e['rule']=='SND-04' and e['verdict']=='FAIL' and e['entity']=='bell' for e in E),'the sound gate judges what the runner put on record, against the plan on record',f'{good}, then {badly}')
-    # the loop itself: a real small project, run by the real runner at every check, with made-up lines about its layer
-    PL.POLICY['gates']['sheet-check']={'made-up':'mu-1'}; GS.ROUTES['sheet-check']={'made-up':(lambda c:[PL.rec('MU','PASS','read')],['gates/rendered.py'])}
+    import rigcontract
+    blocked=T/'unsigned-ready'; blocked.mkdir(); sheet=blocked/'sheet.json'
+    sheet.write_text(json.dumps(dict(format='model-sheet-1',id='sheet',version=1,character='probe',fixture=False,skeleton='humanoid',unit='m',rest={k:.3 for k in rigcontract.HUMANOID})))
+    spec=blocked/'project.json'; spec.write_text(json.dumps(dict(name='unsigned-ready',source=dict(origin='synthetic fixture'),stages=[dict(id='given',kind='design',files=[str(sheet)],assets={str(sheet):dict(sha256=sha(sheet),**{'is':'synthetic model sheet'})})])))
+    out=blocked/'out'; RUN.run(str(spec),str(out),quiet=True); m=Manifest(out/'manifest.json')
+    m.record('design:sheet','design','PASS',[PL.rec('D','PASS','typed unsigned approval')],rule_version='owner-design-1')
+    GG=RP.Project(spec,out); r=RP.repair(RP.through_runner(GG),{},GG,[])
+    report('FIX-RELEASE-BLOCK',not r['ready'] and r['status']=='NOT READY' and any(x['rule']=='RUN-SOURCE' for x in r['open']) and not any(x['rule']=='D' and x['verdict']=='PASS' for x in r['findings']),'actual runner blocked for source and unsigned design: repair cannot claim ready',r['status'])
+    # Use an actual routed synthetic checker. Caller-appended PASS lines
+    # carrying a genuine run ID are not sufficient repair evidence.
+    PL.POLICY['gates']['sheet-check']={'made-up':'mu-1','test-rendered':'tr-1'}
+    GS.ROUTES['sheet-check']={'made-up':(lambda c:[PL.rec('MU','PASS','read')],['gates/rendered.py'])}
     f,hs,Q=small('fix-loop'); Q['stages'][2]['makes'][0]['kind']='sheet-check'; Q['stages']=Q['stages'][:3]; f.write_text(json.dumps(Q)); GL=RP.Project(f,hs/'out'); true=RP.through_runner(GL); n_=[0]
     def world(**k):
         S=dict(bad=[4,7],worse=0,forge=lambda F:F); S.update(k)
+        def route(c):
+            a=c.m.d['artifacts'][c.id]; at=(c.id,a['sha256'],a['version'],a['fp'])
+            def line(rule,ent,bad,fault):
+                L=[RD.finding(rule,'FAIL',f'{ent} is wrong',shot='S1',frames=list(bad),entity=ent,units=range(bad[0],bad[1]+1),unit='frame',fault=fault,rate='24',artifact=at)] if bad else []
+                good=set(range(9))-(set(range(bad[0],bad[1]+1)) if bad else set())
+                return L+[RD.finding(rule,'PASS','right',shot='S1',entity=ent,units=good,unit='frame',rate='24',artifact=at)]
+            return line('RND-05','arm',S['bad'],'swap')+line('RND-06','arm|leg',[1,1] if S['worse'] else None,'order')+line('RND-05','leg',None,'')
+        GS.ROUTES['sheet-check']['test-rendered']=(route,['gates/rendered.py'])
         def j(o):
-            F=true(o); a=GL.record().d['artifacts']['layer']; run=next(x['run'] for x in F if x['run']); at=('layer',a['sha256'],a['version'],a['fp'])
-            def line(rule,ent,bad,fault,**k): L=[dict(RD.finding(rule,'FAIL',f'{ent} is wrong',shot='S1',frames=list(bad),entity=ent,units=range(bad[0],bad[1]+1),unit='frame',fault=fault,rate='24',artifact=at),run=run)] if bad else []; good=set(range(9))-(set(range(bad[0],bad[1]+1)) if bad else set()); return L+[dict(RD.finding(rule,'PASS','right',shot='S1',entity=ent,units=good,unit='frame',rate='24',artifact=at),run=run)]
-            F+=line('RND-05','arm',S['bad'],'swap')+line('RND-06','arm|leg',[1,1] if S['worse'] else None,'order')+line('RND-05','leg',None,''); return [dict(x,artifact=x.get('artifact') or 'layer') for x in (S['forge'](F) if S['bad'] is None else F)]
+            if not GL.record():
+                true(o); GL.record().source('made up',True,PEOPLE['test-owner'],'synthetic control only')
+            F=true(o); return S['forge'](F) if S['bad'] is None else F
         return S,j
-    def redo(S,o,**k): n_[0]+=1; (hs/'arm.json').write_text(json.dumps(dict(shows='an arm',take=n_[0]))); S.update(k)
+    def redo(S,o,**k):
+        n_[0]+=1; asset=hs/'arm.json'; asset.write_text(json.dumps(dict(shows='an arm',take=n_[0])))
+        # This is an invented test source that is deliberately updated, with
+        # its current hash declared; stale source evidence is never accepted.
+        Q['stages'][0]['assets'][str(asset)]['sha256']=sha(asset); f.write_text(json.dumps(Q)); S.update(k)
     def loop(worker,name,reg=REG,**k): S,j=world(**k); return RP.repair(j,dict(drawing=lambda o:worker(S,o)),GL,reg,ledger=T/f'{name}.json'),j
     why=lambda res:res['orders'][0]['why']; gave_up=lambda res:res['orders'][0]['status']==res['status']=='ESCALATED' and not res['ready']
-    res,_=loop(lambda S,o:redo(S,o,bad=None),'whole'); report('FIX-READY',res['status']=='READY' and res['ready'] and res['orders'][0]['status']=='REPAIRED' and res['orders'][0]['units']==[4,5,6,7],'repaired, checked again on every frame that had failed, nothing open: ready',f"{res['status']} {res['orders'][0]['why']}")
+    res,_=loop(lambda S,o:redo(S,o,bad=None),'whole'); report('FIX-READY',res['status']=='READY' and res['ready'] and res['orders'][0]['status']=='REPAIRED' and res['orders'][0]['units']==[4,5,6,7],'repaired, checked again on every frame that had failed, nothing open: ready',f"{res['status']} {res['orders'][0]['why']}; open: {[(x['rule'],x['observed']) for x in res['open']]}")
     def forged(i,text,forge,want,worker=lambda S,o:redo(S,o,bad=None)): res,_=loop(worker,i,forge=forge); report(i,gave_up(res) and want in why(res),text,why(res))
     arm=lambda F,g:[y for x in F for y in (g(x) if x['rule']=='RND-05' and x.get('entity')=='arm' else [x])]; ev=lambda x,**k:dict(x,evidence=dict(x['evidence'],**k))
-    forged('FIX-FRAME-0','the failure was at frames 4 to 7, and the pass after it is of the same actor at frame 0',lambda F:arm(F,lambda x:[dict(x,units=[[0,0]])]),'4 of the 4 frame')
-    forged('FIX-PART','the pass after it covers three of the four frames',lambda F:arm(F,lambda x:[dict(x,units=[[0,6]])]),'1 of the 4 frame'); forged('FIX-OTHER-ACTOR','the pass after it is of somebody else',lambda F:arm(F,lambda x:[dict(x,entity='head')]),'no check passes it')
+    forged('FIX-FRAME-0','the failure was at frames 4 to 7, and the pass after it is of the same actor at frame 0',lambda F:arm(F,lambda x:[dict(x,units=[[0,0]])]),'not a live routed finding')
+    forged('FIX-PART','the pass after it covers three of the four frames',lambda F:arm(F,lambda x:[dict(x,units=[[0,6]])]),'not a live routed finding'); forged('FIX-OTHER-ACTOR','the pass after it is of somebody else',lambda F:arm(F,lambda x:[dict(x,entity='head')]),'no check passes it')
+    forged('FIX-WRONG-CHECKER','a PASS from valid but unrelated checker code cannot repair a registered rule',lambda F:arm(F,lambda x:[ev(x,checker='studio/observer.py',checker_sha256=OB.code_digest(R/'studio/observer.py'),checker_version=OB.VERSION)]),'not the checker registered')
     forged('FIX-OLD-VERSION','the pass is of the version before',lambda F:arm(F,lambda x:[ev(x,version=x['evidence']['version']-1)]),'another version of the file'); forged('FIX-OLD-CHECK','the pass is of an earlier version of the check',lambda F:arm(F,lambda x:[ev(x,checker_version='rnd-1')]),'the check has changed'); forged('FIX-OLD-CODE','the pass is of other code under the same version number',lambda F:arm(F,lambda x:[ev(x,checker_sha256='0'*64)]),'the check has changed'); forged('FIX-PROXY','the pass is only what somebody says',lambda F:arm(F,lambda x:[ev(x,kind='proxy')]),'not measured')
     seen_=[]
     def stale_(F): return arm(F,lambda x:[dict(x,run=seen_[0])])

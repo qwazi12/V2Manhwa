@@ -171,8 +171,11 @@ def spread_out(U):
 def review_of(f,project=''):
     """what a person signs to settle the finding f. Leave out the units that were not looked at, and their pictures."""
     e=f['evidence']; U=sorted(spread_out(f['units'])|spread_out(f['missing_units']),key=str)
-    return dict(action='review',project=project,rule=f['rule'],entity=f['entity'],shot=f['shot'],fault=f.get('fault',''),unit=f['unit'],units=U,pictures={str(u):f['pictures'][str(u)] for u in U if str(u) in f.get('pictures',{})},decision='accepted',
-        **{k:e.get(k) for k in('artifact','version','fingerprint','sha256','checker_version','checker_sha256')})
+    # A displayed frame number is not a time. Bind the rate and optional native
+    # clock evidence as well as the exact artifact and checker. Old signatures
+    # without this scope must be made again, never silently upgraded.
+    return dict(action='review',review_format='review-2',project=project,rule=f['rule'],entity=f['entity'],shot=f['shot'],rate=f.get('rate'),clock=f.get('clock'),source_ticks=f.get('source_ticks'),fault=f.get('fault',''),unit=f['unit'],units=U,pictures={str(u):f['pictures'][str(u)] for u in U if str(u) in f.get('pictures',{})},decision='accepted',
+        **{k:e.get(k) for k in('artifact','version','fingerprint','sha256','checker','checker_version','checker_sha256')})
 def sign_review(facts,person): facts=dict(facts,ns=SG.NS,signer=person.principal,key_id=person.id,at=now(),event=uuid.uuid4().hex); return dict(facts,sig=person.sign(SG.canon(facts)))
 def attest(findings,reviews,trust=None,project=''):
     """the findings, with every NEEDS REVIEW that signed reviews cover in full turned into a PASS of kind `reviewed`. One that is covered in part stays, and says what is left."""
