@@ -56,9 +56,10 @@ class Tests(unittest.TestCase):
             p,s,d=data(0);out=compile(p,s,d,diagnostic=True)
             for name,kind,v in [('plan','plan-2',p),('stage','stage',s),('directives','data',d)]:reg(name,kind,name+'.json',PW.canon(v))
             for name,kind,g in [('actor-state-plan','actor-state-plan','plan'),('air-roster','air-roster','roster'),('air-spec','air-spec','spec'),('world-compile','world-compile','compile')]:
-                raw=PW.serialized_outputs(out)[name+'.json'];f=reg(name,kind,name+'.json',raw,['plan','stage','directives'])
+                raw=PW.serialized_outputs(out)[name+'.json'];parents=['plan','stage','directives']+(['air-roster'] if kind=='air-spec' else []);f=reg(name,kind,name+'.json',raw,parents)
                 v=GS.run_gates(m,name,PL.POLICY,GS.Ctx(R,{},f,m=m,id=name));self.assertEqual(v[g],'NEEDS REVIEW');self.assertTrue(any(x['verdict']=='PASS' for x in m.verdict(name,g)['evidence']))
-                f=reg(name,kind,name+'.json',b'{}',['plan','stage','directives']);v=GS.run_gates(m,name,PL.POLICY,GS.Ctx(R,{},f,m=m,id=name));self.assertEqual(v[g],'FAIL')
+                f=reg(name,kind,name+'.json',b'{}',parents);v=GS.run_gates(m,name,PL.POLICY,GS.Ctx(R,{},f,m=m,id=name));self.assertEqual(v[g],'FAIL')
+                reg(name,kind,name+'.json',raw,parents)
     def test_actual_wind_route_stays_diagnostic(self):
         import wind_adapter as W
         with tempfile.TemporaryDirectory() as tmp:
