@@ -3518,10 +3518,52 @@
    ],
    "words_timed": true
   },
+  "bow": {
+   "words": [
+    "bow"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "look",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.4,
+    "contact": 0.3,
+    "follow_through": 0.2,
+    "settle": 0
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "cloth moving",
+   "silent": null,
+   "ends_with": [
+    "body"
+   ]
+  },
   "nod": {
    "words": [
-    "nod",
-    "bow"
+    "nod"
    ],
    "phrases": [],
    "actor": [
