@@ -4,7 +4,7 @@ Made-up bodies and movements, built here from physics and not from any story. Th
   fault     one thing is broken in a control: the INTENDED rule must fail, and must not have failed in the control
   doubt     something cannot be known: the rule must ask a person, and may neither pass nor fail
   form      findings, registries and files keep the shared contract
-Every case runs at 120, 240 and 480 samples a second, unless its line says otherwise. The cases are shared out over the processors.
+Every case runs at 120, 240 and 480 samples a second, unless its line says otherwise. F3_PROCESSES says how many run side by side (2).
 A body is moved by its centre of mass: the feet are planted first, then the centre of mass is solved from where the ground pushes
 (F C - h C'' = F p), then the pelvis is put where that centre of mass needs it, then legs and arms are solved to their targets."""
 import atexit, hashlib, json, math, multiprocessing, os, shutil, subprocess, sys, tempfile, time
@@ -94,7 +94,7 @@ def closed_hand(radius, gap=.001):
         p = np.array([-O[f'L{f}1'][1], 0.]); way = -1 if f == 'thumb' else 1; A = []
         for n in (2, 3, 4):
             l = float(np.linalg.norm(O[f'L{f}{n}'])); v = centre - p; L = np.linalg.norm(v); a = math.atan2(v[1], v[0]) - way * math.acos(np.clip((l * l + L * L - ring * ring) / (2 * l * L), -1, 1))      # the next joint on the ring, going round
-            if way < 0: a = a % (2 * math.pi)
+            a = a % (2 * math.pi) if way < 0 else a + 2 * math.pi * (bool(A) and a < A[-1])      # a finger closes one way only: the next bone is always further round
             A.append(a); p = p + l * np.array([math.cos(a), math.sin(a)])
         out[f] = A
     return out
@@ -301,7 +301,7 @@ def hang(hz, gap=0.):
 
 def touching(hz, gap=0.):
     """an open hand laid on a forearm"""
-    sc = pull(hz, load=False, gap=gap, fist=.12, thumb_way=-1); sc.contacts[-1].update(mode='touch', load=dict(claim=0, unit='N')); return sc
+    sc = pull(hz, load=False, gap=gap, fist=.12, thumb_way=-1); h = [sc.k(.5), sc.k(1.6)]; sc.contacts[-1].update(mode='touch', load=dict(claim=0, unit='N')); sc.contacts[-1]['i'].update(acquire=h[0], hold=h, release=h[1] + 1); return sc      # it lies there from .5 s on
 
 
 def tilt(b, s, pitch, edge):
@@ -470,7 +470,7 @@ def loads(L, R=None):
 def tilted(hz): sc, b = one_foot(hz); tilt(b, 'R', np.full(sc.n, -math.degrees(math.asin(.12 / .18))), -.05); b.solve(); sc.press('p', 'R', 'foot', 'sole', 0, 99, load=0.); return sc
 def weightless(hz):
     """the feet still touch, the body drops at 8 m/s2 and is thrown sideways at 6: the ground carries almost nothing and cannot do that"""
-    sc = Scene(hz, .3).ground(); b = standing(sc); g = np.maximum(0, sc.t - .1); b.com = b.com + np.stack([0 * g, -4 * g * g, 3 * g * g], 1); b.solve(); return sc
+    sc = Scene(hz, .34).ground(); b = standing(sc); g, h = np.maximum(0, sc.t - .1), np.maximum(0, sc.t - .2); b.com = b.com + np.stack([0 * g, -4 * g * g, 3 * h * h], 1); b.solve(); return sc
 def hanging_still(seconds):
     def f(): sc = still(HZ, seconds); lift(sc, sc.bodies['p'][0]); sc.bodies['p'][0].solve(); return sc.data()
     return f
@@ -575,7 +575,7 @@ def movements(report):
     jobs = [('control', n, hz) for n, (_, rates, _) in CONTROLS.items() for hz in rates if report.wants(n)] + [(kind, k, hz) for kind, L, m in (('fault', FAULTS, 4), ('doubt', DOUBTS, 3)) for k, x in enumerate(L) for hz in (x[m] if len(x) > m else RATES) if report.wants(x[1])]
     jobs.sort(key=lambda j: -j[2])                          # the long ones first
     if not jobs: return
-    with multiprocessing.get_context('spawn').Pool(min(len(jobs), os.cpu_count() or 1)) as pool: out = pool.map(job, jobs, chunksize=1)
+    with multiprocessing.get_context('spawn').Pool(min(len(jobs), int(os.environ.get('F3_PROCESSES', 2)))) as pool: out = pool.map(job, jobs, chunksize=1)
     for x in sorted(out, key=lambda x: (x[0] != 'control', x[0], x[1])): report.say(*x)
 
 

@@ -11,7 +11,7 @@ TL-08 export         every exported frame is a native sample of the movement, fr
 python3 gates/timeline.py [bake.json]      python3 gates/timeline.py video FILE FRAMES [FPS]      FPS: 24 when left out, 48 or 60"""
 import math,json,subprocess,sys
 from fractions import Fraction
-RULES='tl-3'; VERSION=RULES
+RULES='tl-4'; VERSION=RULES
 RATES=(24,48,60)            # FOUNDATION.md: 24 is the baseline, 48 and 60 are export options
 STEP=1.5e-3                 # s two frames may be off at 24 fps. At other rates the same share of a frame (0.75 ms at 48, 0.6 ms at 60)
 def rec(rule,verdict,shot,fr,exp,obs): return dict(rule=rule,verdict=verdict,shot=shot,frames=fr,expected=exp,observed=obs)
@@ -58,6 +58,8 @@ def check_video(path,frames,fps=24):
     T=sorted(float(x.split(',')[0]) for x in p.stdout.split() if x.strip(',')); return check_times(T,frames,fps)
 def check_times(T,frames,fps=24):
     """TL-04 on the shown times of the frames, in seconds, in order"""
+    if isinstance(frames,bool) or not isinstance(frames,int): return [rec('TL-04','FAIL','all',[0,len(T)],'a whole number of planned frames',f'{frames!r}')]
+    if not all(math.isfinite(t) for t in T): return [rec('TL-04','FAIL','all',[0,len(T)],'every frame has a time',f'{sum(not math.isfinite(t) for t in T)} without one')]
     R=[rec('TL-04','PASS' if len(T)==frames else 'FAIL','all',[0,frames],f'{frames} frames in the delivered file',f'{len(T)} frames')]; room=STEP*min(1,24/fps)
     gap=[k for k in range(1,len(T)) if abs(T[k]-T[k-1]-1/fps)>room]
     R.append(rec('TL-04','FAIL' if gap or (T and abs(T[0])>1e-3) else 'PASS','all',[gap[0],gap[-1]] if gap else [0,len(T)],f'frames {1/fps:.4f} s apart, starting at 0',f'{len(gap)} uneven steps, first after frame {gap[0]-1} ({T[gap[0]]-T[gap[0]-1]:.4f} s)' if gap else ('first frame at %.3f s'%T[0] if T and abs(T[0])>1e-3 else 'evenly spaced')))
@@ -69,6 +71,7 @@ def check_clock(T,fps):
     """TL-07 on the shown times: the steps can each be right and still add up to another rate"""
     if exact(fps) not in RATES: return [rec('TL-07','FAIL','all',[0,len(T)],f'a project rate: {RATES}',f'{fps!r}')]
     if not T: return [rec('TL-07','FAIL','all',[0,0],f'frame k at k/{fps} s','no frames')]
+    if not all(math.isfinite(t) for t in T): return [rec('TL-07','FAIL','all',[0,len(T)],f'frame k at k/{fps} s','a frame has no time')]
     fps=int(exact(fps)); room=STEP*24/fps; off=[k for k,t in enumerate(T) if abs(t-k/fps)>room]; k=max(range(len(T)),key=lambda k:abs(T[k]-k/fps))
     return [rec('TL-07','FAIL' if off else 'PASS','all',[off[0],off[-1]] if off else [0,len(T)],f'frame k at k/{fps} s, within {room*1000:.2f} ms, to the last frame',f'{len(off)} frames off the clock, frame {k} by {(T[k]-k/fps)*1000:+.2f} ms' if off else f'at most {abs(T[k]-k/fps)*1000:.2f} ms off')]
 def check_delivered(path,frames,fps=24):
@@ -81,7 +84,7 @@ def check_delivered(path,frames,fps=24):
 def export_samples(samples_n,hz,fps):
     """the native sample of every exported frame, 0 to N-1 without the end; None when a frame would fall between two samples"""
     a,b=exact(hz),exact(fps); step=a/b if a and b else None
-    if step is None or step.denominator>1 or not isinstance(samples_n,int) or samples_n<2 or (samples_n-1)%int(step): return None
+    if step is None or step.denominator>1 or isinstance(samples_n,bool) or not isinstance(samples_n,int) or samples_n<2 or (samples_n-1)%int(step): return None
     return list(range(0,samples_n-1,int(step)))
 def check_export(samples_n,hz,fps):
     F=export_samples(samples_n,hz,fps); return [rec('TL-08','PASS' if F else 'FAIL','all',[0,len(F or [])],f'every frame at {fps} a second is a native sample',f'{len(F)} frames, every {F[1]-F[0] if len(F)>1 else 0} samples' if F else f'{samples_n!r} samples at {hz!r} a second cannot be exported at {fps!r}: a frame falls between samples')]
