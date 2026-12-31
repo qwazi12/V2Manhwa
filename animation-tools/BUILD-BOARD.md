@@ -4,18 +4,18 @@ One table for the whole studio. Updated by the lead at every merge. Contract and
 
 States: **MISSING** no code. **BUILT** code and its own tests. **INTEGRATED** runs through `studio/run.py` in the project-level suite. **VERIFIED** independently attacked and accepted. A green suite alone is BUILT, nothing more.
 
-Last update: 2026-12-31 17:00 ET, base `b204e93`.
+Last update: 2026-12-31 17:06 ET.
 
 | # | Capability | Files | Branch | Owner | Needs | Accepted when | State |
 |---|---|---|---|---|---|---|---|
 | A1 | Series research and canon | `series/` | foundation-repair | lead | - | canon facts carry citations into the plan | BUILT (old pipeline only) |
 | A2 | Story reader and planner | `plan/story.py planner.py schema.py` | fr-planner | planner worker | - | no silent loss on unseen stories; blocks name exact words | BUILT, not reliable |
 | A3 | Two blind readings compared | `plan/readings.py` | fr-planner | planner worker; Dot is second reader | A2 | any disagreement blocks; agreement still needs signed review | in progress |
-| A4 | Narration timing (words to beats) | `narration/align.py`, `regress/f5_narration.py` | Dot's branch | Dot (claimed 16:55) | A2 | measured word times drive shot lengths | MISSING |
-| B1 | Old data to motion-3, exact clock | `grey3d/motion3_clock.py motion3_coordinates.py motion3_conversion.py`, `regress/f6_clock.py f6_coordinates.py f6_conversion.py` | foundation-repair (from dot/f6-compatibility `5c583b0`) | Dot | - | lead and Astra attack it | BUILT; lead's tests pass (397 random cameras agree to 2e-10 px; tampered receipts refused); Astra's attack pending; not wired to the runner |
+| A4 | Narration timing (words to beats) | `narration/align.py`, `regress/f5_narration.py` | foundation-repair | Dot (claimed 16:55) | A2 | measured word times drive shot lengths | BUILT by Dot (`fd8421b`); 20 of 20 re-run by lead; not wired; not attacked |
+| B1 | Old data to motion-3, exact clock | `grey3d/motion3_clock.py motion3_coordinates.py motion3_conversion.py`, `regress/f6_clock.py f6_coordinates.py f6_conversion.py` | foundation-repair (from dot/f6-compatibility `5c583b0`) | Dot | - | lead and Astra attack it | BUILT; Astra found extreme-number faults, Dot fixed (`382491d`), lead replayed them: refused; Astra recheck pending; not wired |
 | B2 | Movement solver, plan to motion-3 | `motion/solve.py actions.py stage.py` | fr-motion | motion worker | C1, A2 | two stories solve with the same code and pass D2 | started |
 | B3 | Action library | `motion/actions.py` | fr-motion | motion worker | C1 | each action has a valid control and planted faults | started |
-| B4 | Background people, props, wind on hair, cloth, leaves | `world/motion3_air.py`, `regress/f6_air.py` (new); `world/air.py` (old) | Dot's branch | Dot (claimed 16:55) | B2 | off-screen people keep state; one wind drives everything | MISSING for motion-3 |
+| B4 | Background people, props, wind on hair, cloth, leaves | `world/motion3_air.py`, `regress/f6_air.py` (new); `world/air.py` (old) | foundation-repair | Dot (claimed 16:55) | B2 | off-screen people keep state; one wind drives everything | BUILT by Dot (`ae7a55c`); 16 of 16 re-run by lead; not wired; not attacked; background people still missing |
 | B5 | Camera from the plan | `motion/camera.py` | fr-motion | motion worker | A2, B2 | subject framed, line of action kept, depth and parallax | started |
 | B6 | Grey preview from registered movement | `motion/preview.py` | fr-motion | motion worker | B2 | made only from files on record | started |
 | C1 | Skeleton and rig | `character/skeleton.py` | fr-character | character worker | - | review faults block | BUILT, review failed, in repair |
@@ -25,7 +25,7 @@ Last update: 2026-12-31 17:00 ET, base `b204e93`.
 | D1 | Coverage: everything owed is checked | `studio/registry.py obligations.py` | fr-coverage | coverage worker | - | Dot's 9 faults block | BUILT, review failed, in repair |
 | D2 | Movement, support, grip, timing gates | `gates/temporal.py support.py grasp.py timeline.py` | fr-checkers | checkers worker | - | Dot's and Astra's faults block at 120, 240, 480 Hz | BUILT, review failed, in repair |
 | D3 | Finished picture and sound gates | `gates/rendered.py soundtrack.py` | fr-evidence | evidence worker | D4 | Astra's faults block; contract 2.2 built | BUILT, review failed, in repair |
-| D4 | Trusted picture observer | `studio/observer.py observe.py` | fr-evidence, fr-integration | evidence and integration workers; real observer: Dot (first trial: 10 of 11 planted faults flagged on 24 made-up pictures, cannot name body parts, not enrolled) | - | list empty; only runner-made receipts count | in progress; no real observer exists |
+| D4 | Trusted picture observer | `studio/observer.py observe.py` | fr-evidence, fr-integration | evidence and integration workers; real observer: Dot (first trial: 10 of 11 planted faults flagged on 24 made-up pictures, cannot name body parts, not enrolled; acquisition step `observer/` built by Dot `675dbf2`, review aid only) | - | list empty; only runner-made receipts count | in progress; no real observer exists |
 | D5 | History of every file | `studio/lineage.py` | fr-evidence | evidence worker | - | forged receipt blocks | BUILT, wired, in repair |
 | D6 | Repair loop | `studio/repair.py` | fr-evidence | evidence worker | D1 | proof on the exact failed units only | BUILT, review failed, in repair |
 | E1 | Exposure sheets from movement | `finish/xsheet.py` | fr-finish | finishing worker | B2 | real drawing cadence; holds declared | started |
