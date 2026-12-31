@@ -38,6 +38,7 @@ if str(R / 'studio') not in sys.path:
     sys.path.insert(0, str(R / 'studio'))
 import registry as REG
 import signer as SG
+from findings import finding_key, reason_of
 VERSION = 'obligations-2'
 
 MET, FAILED, REVIEW, MISSING = 'MET', 'FAILED', 'NEEDS REVIEW', 'MISSING'
@@ -637,8 +638,8 @@ def signed_facts(record, action, project, stamp):
     """what a person signs: every field of SIGNED (as a digest) and, in clear, the file, version, rule, entity and units it is limited to"""
     body = {k: record[k] for k in SIGNED if k in record}
     e = record.get('evidence') if isinstance(record.get('evidence'), dict) else record
-    return dict(ns=SG.NS, action='coverage-' + action, project=project or '', artifact=e.get('artifact'), sha256=e.get('sha256'), record=SG.digest(body), **{k: record.get(k) for k in SCOPE},
-                signer=stamp.get('by'), key_id=stamp.get('key_id'), event=stamp.get('event'), time=stamp.get('time'))
+    return SG.facts('coverage-' + action, project=project or '', artifact=e.get('artifact'), version=e.get('version'), fingerprint=e.get('fingerprint'), sha256=e.get('sha256'), evidence=SG.digest(body),
+                    **{k: record.get(k) for k in SCOPE}, signer=stamp.get('by'), key_id=stamp.get('key_id'), event=stamp.get('event'), time=stamp.get('time'))
 
 
 def sign(record, action, project, signer):
@@ -647,21 +648,18 @@ def sign(record, action, project, signer):
     return dict(record, signed=dict(stamp, sig=signer.sign(SG.canon(signed_facts(record, action, project, stamp)))))
 
 
-def signed_ok(record, action, project, trust):
+def signed_ok(record, action, project, trust, ledger=None):
     """'' if an enrolled reviewer (or the owner) signed exactly this record, else why it does not count"""
     stamp = record.get('signed')
     if not isinstance(stamp, dict) or not stamp.get('sig'):
         return 'it is not signed: a typed name is not a decision'
-    try:
-        SG.verify(signed_facts(record, action, project, stamp), stamp['sig'], trust or SG.TRUST, 'reviewer')
-        return ''
-    except (SG.Refused, TypeError, ValueError) as x:
-        return f'its signature does not count: {x}'
+    why = SG.counts(signed_facts(record, action, project, stamp), stamp['sig'], trust or SG.TRUST, 'reviewer', ledger)
+    return f'its signature does not count: {why}' if why else ''
 
 
 # ---- waivers
 
-def judge_waiver(w, plan, trust=None):
+def judge_waiver(w, plan, trust=None, ledger=None):
     """OBL-03. {id, type, entity, rule, unit, units, reason, artifact, version, fingerprint, sha256, signed}: (obligations it excuses, units, '') or ([], set(), why it is refused).
     It names one entity, one rule, and exact units of one version of one file. It never excuses a failure.
     That something is hidden or out of the picture is read from the parts-2 records of those very frames, never from the waiver"""
@@ -717,16 +715,16 @@ def judge_waiver(w, plan, trust=None):
     outside = units - set.union(*[o['units'] for o in hits])
     if outside:
         return no(f'its range runs outside what is owed ({packed(outside, w.get('unit'))[:3]})')
-    why = signed_ok(w, 'excuse', plan['name'], trust)
+    why = signed_ok(w, 'excuse', plan['name'], trust, ledger)
     return no(why) if why else (hits, units, '')
 
 
-def apply_waivers(plan, trust=None):
+def apply_waivers(plan, trust=None, ledger=None):
     """({obligation id: excused units}, accepted, refused)"""
     excused, accepted, refused = {}, [], []
     for n, w in enumerate(plan['waivers']):
         name = (w.get('id') if isinstance(w, dict) else None) or f'waiver {n + 1}'
-        hits, units, why = judge_waiver(w, plan, trust)
+        hits, units, why = judge_waiver(w, plan, trust, ledger)
         if why:
             refused.append(problem('WAIVER REFUSED', name, why))
             continue
@@ -756,11 +754,6 @@ def same_module(said, registered):
     tidy = lambda x: re.sub(r'\.py$', '', str(x or '').partition(':')[0]).replace('/', '.').strip('.')
     a, b = tidy(said), tidy(registered)
     return bool(a) and (a == b or b.endswith('.' + a))
-
-
-def finding_key(rule, entity, unit_id, artifact, version, fingerprint, sha256, rule_version, checker_version):
-    """the key of FOUNDATION.md 2.1, item 4. unit_id is any short name that tells this finding from the others of that rule and entity"""
-    return '|'.join(str(x) for x in (rule, entity, unit_id, artifact, version, fingerprint, sha256, rule_version, checker_version))
 
 
 def read_key(f):
@@ -803,10 +796,10 @@ def not_current(f, o, rule, files):
     return ''
 
 
-def reconcile(plan, findings, registry=None, trust=None):
+def reconcile(plan, findings, registry=None, trust=None, ledger=None):
     """OBL-02: hold findings to the obligations of generate(). Every obligation comes back with a state, its units and the reasons"""
     registry = registry or REG.Registry()
-    excused, accepted, refused = apply_waivers(plan, trust)
+    excused, accepted, refused = apply_waivers(plan, trust, ledger)
     problems = list(plan['problems']) + refused
     ids = {e['id'] for e in plan['entities']}
     owes = {(o['rule'], o['entity']) for o in plan['obligations']}
@@ -831,7 +824,7 @@ def reconcile(plan, findings, registry=None, trust=None):
                 wrong = 'its key is used twice'
                 keys[str(f['key'])]['wrong'] = wrong
             if not wrong and f['evidence'].get('kind') == 'reviewed':
-                wrong = signed_ok(f, 'review', plan['name'], trust)
+                wrong = signed_ok(f, 'review', plan['name'], trust, ledger)
             f['wrong'] = wrong
             keys.setdefault(str(f.get('key')), f)
             given.setdefault((rule, who if (rule, who) in owes else swapped(who)), []).append(f)
@@ -904,10 +897,10 @@ def settle(o, findings, excused, rule, files):
     return dict(o, state=state, judged=len(got), excused=len(excused), missing=packed(missing, o['unit']), extra=packed(extra, o['unit']), duplicate=packed(twice, o['unit']), why=list(dict.fromkeys(why)))
 
 
-def check(pack, findings, registry=None, trust=None):
+def check(pack, findings, registry=None, trust=None, ledger=None):
     """what a project still owes. The obligations are worked out again here, so nobody can hand in a shorter list"""
     registry = registry or REG.Registry()
-    return reconcile(generate(pack, registry), findings, registry, trust)
+    return reconcile(generate(pack, registry), findings, registry, trust, ledger)
 
 
 # ---- the runner's own record
@@ -1016,7 +1009,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None):
         movement = pack['artifacts'].get('movement')
         if inputs is not None and movement not in inputs and not set(pack.get('more than one movement', [])) & set(inputs):
             return [], None
-        result = check(pack, findings_from_run(m, policy), registry, m.trust)
+        result = check(pack, findings_from_run(m, policy), registry, m.trust, m.ledger())
     except (Exception, SystemExit) as x:
         return [row('', 'project', f'what is owed could not be worked out ({type(x).__name__}: {x})')], None
     owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (inputs is None or o['artifact'] in inputs)]
