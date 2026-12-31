@@ -71,13 +71,13 @@ def gates_for(policy,kind):
     return G[kind],None
 class Manifest:
     def __init__(s,path,project='',trust=None):
-        s.path=Path(path); s.root=s.path.parent; s.project=project; s._held=False; s.trust=Path(trust or SG.TRUST).resolve(); r=s.root.resolve()
+        s.path=Path(path); s.root=s.path.parent; s.project=project; s._held=False; s._events={}; s.trust=Path(trust or SG.TRUST).resolve(); r=s.root.resolve()
         if s.trust!=SG.PINNED.resolve() and (s.trust==r or r in s.trust.parents): raise SystemExit('the trust registry may not live inside a project folder: a project cannot enrol its own signers')
         s._load()
     # ---- signed decisions
     def _facts(s,action,i,gate,rule_version,finding,decision,evidence,who,key,event,time):
         a=s.d['artifacts'].get(i,{}) if i else {}
-        return dict(ns=SG.NS,action=action,project=s.d.get('project',''),artifact=i or '',shot=a.get('shot'),version=a.get('version'),fp=a.get('fp'),gate=gate or '',rule_version=rule_version or '',finding=finding or '',decision=decision,evidence=SG.digest(evidence),signer=who,key_id=key,event=event,time=time)
+        return SG.facts(action,project=s.d.get('project',''),artifact=i or '',shot=a.get('shot'),version=a.get('version'),fingerprint=a.get('fp'),sha256=a.get('sha256',''),gate=gate or '',rule_version=rule_version or '',finding=finding or '',decision=decision,evidence=SG.digest(evidence),signer=who,key_id=key,event=event,time=time)
     def _sign(s,by,need,**k):
         if not isinstance(by,SG.Signer): raise ValueError('a decision is signed with the key of an enrolled person; a typed name is not a signature')
         ev=uuid.uuid4().hex; t=now(); F=s._facts(who=by.principal,key=by.id,event=ev,time=t,**k); sig=by.sign(SG.canon(F)); SG.verify(F,sig,s.trust,need)
@@ -86,8 +86,15 @@ class Manifest:
         """'' if this stored record is a valid signed decision judged NOW against the trust registry, else why it is not"""
         if not r.get('sig'): return 'unsigned'
         if [x.get('event') for x in s.d['resolutions']+s.d['verdicts']+[s.d['source']]].count(r.get('event'))!=1: return 'the same signed event is on record more than once (a replay)'
-        try: SG.verify(s._facts(who=r.get('by'),key=r.get('key_id'),event=r.get('event'),time=r.get('time'),**k),r['sig'],s.trust,need); return ''
-        except SG.Refused as x: return str(x)
+        return SG.counts(s._facts(who=r.get('by'),key=r.get('key_id'),event=r.get('event'),time=r.get('time'),**k),r['sig'],s.trust,need,s.ledger())
+    def ledger(s):
+        """{event id: digest of the decision it was used for} of this project: the one on disk, and what this object has accepted since.
+        Reviews and excuses that live in other files (coverage waivers, a character's reviews) are held to it too: see keep_events"""
+        s._events.update({e:h for e,h in s.d.get('events',{}).items()}); return s._events
+    def keep_events(s):
+        """write down the events accepted since the last time, so that no later call can use one of them for something else"""
+        if set(s._events)-set(s.d.get('events',{})):
+            with s._tx(): pass
     def source_ok(s):
         """release permission counts only as the owner's signed decision"""
         z=s.d['source']; return bool(z.get('authorised')) and s._signed(z,'owner',action='source',i=None,gate='',rule_version='',finding='',decision='authorised',evidence=dict(origin=z.get('origin'),note=z.get('note')))==''
@@ -95,6 +102,7 @@ class Manifest:
         s.d=json.loads(s.path.read_text()) if s.path.exists() else dict(schema=SCHEMA,rev=0,project=s.project,source=dict(origin='',authorised=False,by='',date='',note='not recorded'),artifacts={},verdicts=[],resolutions=[],releases=[])
         if s.d.get('schema')!=SCHEMA: raise SystemExit(f"{s.path} is manifest schema {s.d.get('schema')}; this tool writes schema {SCHEMA}. Old approvals are not carried over: move the old file aside and register again.")
     def _write(s):
+        if s._events: s.d['events']={**s._events,**s.d.get('events',{})}
         s.d['rev']=s.d.get('rev',0)+1; t=s.path.with_name(f'{s.path.name}.{os.getpid()}.tmp')
         try:
             with open(t,'w') as f: f.write(json.dumps(s.d,indent=1,ensure_ascii=False)); f.flush(); os.fsync(f.fileno())
