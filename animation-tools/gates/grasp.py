@@ -1,9 +1,9 @@
 """GRASP GATE for motion-3 movement (FOUNDATION.md). grasp.py MOTION.json
-A hold between two bodies is judged by surfaces: the palm patch and the fingers of one against a round patch (axis and radius) of the OTHER.
-Patches and finger radii come only from the skeleton files named by the movement. Where one is not stated the answer is NEEDS REVIEW;
+A hold between two bodies is judged by surfaces: the palm patch and the fingers of one against the limb of the OTHER, a rounded bone with its
+own radius, at the place the claim names (the patch). Patches and radii come only from the skeleton files named by the movement. Where one is not stated the answer is NEEDS REVIEW;
 there is no default. Distances are signed: air fails and so does going in. Every native sample of the hold is judged.
 
-GRP-01 whose hand, whose arm   the claim names a real hand and another person; the hand has the shape of that side; it is on that part, not on another
+GRP-01 whose hand, whose arm   the claim names a real hand and another person; the hand has the shape of that side; it is on that part and patch, not on another
 GRP-02 palm on the skin        gap up to 1.5 cm, no deeper than 1 cm
 GRP-03 palm faces what it holds
 GRP-04 fingers go round        three fingers or more on the skin and 90 degrees round, the thumb on the skin on the other side
@@ -24,6 +24,7 @@ from temporal import finding, judge, norm, dot, unit, across, angle, steps, runs
 RULES = VERSION = 'grp-1'; T.VERSIONS['GRP'] = VERSION
 GAP = .015                       # m: the 1.5 cm already used for a palm on a wrist (audit GRIP-01); INT-02 allows 10 cm to the joint
 DEEP = .010                      # m a palm or finger may press in: soft skin, and straight finger bones on a round arm    [engineering choice]
+PLACE = .04                      # m the palm may lie beside the patch that is named                                      [engineering choice]
 FACE = 45.                       # degrees between the palm's direction and the limb                                      [engineering choice]
 ROUND, THUMB, SPREAD, ENOUGH = 90., 25., 150., 3      # degrees round the limb: each finger, the thumb, both together; fingers needed [engineering choice]
 SLIP = (.03, .015)               # m against the held part: 3 cm as a planted foot (BLK-05); a person looks from 1.5 cm    [engineering choice]
@@ -35,7 +36,7 @@ PULLED = .02                     # m the held body leaves the path it was alread
 OPENS = .12                      # s to open the hand after the release                                                   [engineering choice]
 LEAVE = .15 * 24                 # m/s: continuity.py CON-02, 0.15 m in a film frame
 FINGERS = ('index', 'middle', 'ring', 'little')
-BODY_PARTS = tuple(s + p for s in 'LR' for p in ('upperarm', 'forearm', 'thigh', 'shin')) + ('torso', 'head')      # GRP-10 looks at these rounded bones
+BODY_PARTS = tuple(s + p for s in 'LR' for p in ('upperarm', 'forearm', 'thigh', 'shin')) + ('torso', 'head')      # GRP-10 looks at these
 
 
 # ---- claims --------------------------------------------------------------------------------------------------------------------
@@ -69,10 +70,16 @@ def unusable(M, c):
 
 
 # ---- surfaces ------------------------------------------------------------------------------------------------------------------
-def capsule(M, w, patch):
-    """(start, end, radius) of a round patch in the world, or None when it is not a round patch with a real radius"""
-    if not patch or 'axis' not in patch or not number(patch.get('radius')) or patch['radius'] <= 0: return None
-    p = M.place(w, patch, patch['axis']); return p[:, 0], p[:, 1], float(patch['radius'])
+def capsule(M, w, part):
+    """(start, end, radius) of a part in the world, or None when the skeleton file does not give it"""
+    if not part: return None
+    p = M.place(w, part, part['axis']); return p[:, 0], p[:, 1], part['radius']
+
+
+def beside(M, w, patch, P, radius):
+    """metres from a point to the patch it should lie on: along the patch when it is past the outline, or the whole way when it is on the back of the limb"""
+    Q = np.array(patch['points'], float); n = np.array(patch['normal'], float); q = M.into(w, patch, P); k = np.cross(n, np.roll(Q, -1, 0) - Q); k /= np.maximum(1e-9, norm(k))[:, None]; k = k * np.sign(dot(Q.mean(0) - Q, k))[:, None]
+    past = np.maximum(0, -np.min([(q - a) @ b for a, b in zip(Q, k)], 0)); return np.where((q - Q[0]) @ n < -radius / 2, norm(q - Q.mean(0)), past)      # half a radius under the patch is 60 degrees round the limb
 
 
 def nearest(P, cap):
@@ -82,7 +89,7 @@ def nearest(P, cap):
 
 def flat(M, w, patch):
     """(middle, outward direction) of a flat patch in the world"""
-    if not patch or 'points' not in patch or not np.isfinite(T.vector(patch.get('normal'))).all(): return None
+    if not patch: return None
     P = np.array(patch['points'], float); return M.place(w, patch, P.mean(0))[:, 0], unit(np.einsum('nij,j->ni', M.turn[w][patch['joint']], np.array(patch['normal'], float)))
 
 
@@ -121,7 +128,7 @@ def grip(M, w, s, palm, cap):
 
 
 def measure(M, c):
-    a, b = c['a'], c['b']; cap = capsule(M, b['actor'], M.patch(b['actor'], b['patch']))
+    a, b = c['a'], c['b']; cap = capsule(M, b['actor'], M.part(b['actor'], b['part'])) if M.patch(b['actor'], b['patch']) else None
     return grip(M, a['actor'], a['part'][0], M.patch(a['actor'], a['patch']), cap)
 
 
@@ -148,13 +155,14 @@ def identity(M, c, g, i):
     if (bend < -.005).any(): why.append(f"in {(bend < -.005).sum()} samples the fingers close to the back of a {'left' if s == 'L' else 'right'} hand")
     if (thumb < 0).any(): why.append('the thumb grows on the side of the little finger')
     if (drawn > FACE).any(): why.append(f'the palm patch looks {drawn.max():.0f} degrees away from the palm the finger roots give')
-    off = g['palm'][i] > GAP
+    off = g['palm'][i] > GAP; o = c['b']; away = beside(M, o['actor'], M.patch(o['actor'], o['patch']), g['point'], M.part(o['actor'], o['part'])['radius'])[i]
+    if (away > PLACE).any() and not off.all(): why.append(f"the palm lies {away.max() * 100:.0f} cm from the patch that is named, {o['patch']}")
     for who in M.actors if off.any() else []:
-        for name, p in (M.skeleton[who].patches if who in M.skeleton else {}).items():
+        for name, p in (M.skeleton[who].parts if who in M.skeleton else {}).items():
             cap = capsule(M, who, p)
-            if cap is None or (who, p['part']) == (c['b']['actor'], c['b']['part']) or who == w and p['part'][0] == s: continue
+            if name not in BODY_PARTS or (who, name) == (c['b']['actor'], c['b']['part']) or who == w and name[0] == s: continue
             other = grip(M, w, s, M.patch(w, c['a']['patch']), cap)
-            if (off & other['held'][i]).any(): why.append(f"the hand holds {who} {p['part']} instead")
+            if (off & other['held'][i]).any(): why.append(f'the hand holds {who} {name} instead')
     return [finding(M, 'GRP-01', 'FAIL' if why else 'PASS', label(c), exp, '; '.join(why) or f"a {'left' if s == 'L' else 'right'} hand, on the part that is named", only(M, i[np.isfinite(bend) & np.isfinite(thumb)]), only(M, i), about=name_of(c))]
 
 
@@ -210,15 +218,11 @@ def letting_go(M, c, g, i):
 
 
 def light(M, c, i):
-    """GRP-09: two patches that touch. Each is taken by its middle or its middle line, so a large flat patch is only judged at its middle."""
+    """GRP-09: the middle of one patch against the limb and the patch of the other. A large flat patch is only judged at its middle."""
     exp = f'the two surfaces meet (at most {GAP * 100:g} cm of air, {DEEP * 100:g} cm deep) for the whole claim; a rest stays within 3 cm; a grip is called a grip'; n, need = name_of(c), only(M, i)
-    (wa, pa), (wb, pb) = ((c[k]['actor'], M.patch(c[k]['actor'], c[k]['patch'])) for k in 'ab'); A, B, ca, cb = flat(M, wa, pa), flat(M, wb, pb), capsule(M, wa, pa), capsule(M, wb, pb)
-    if A and cb: P = A[0]; gap = norm(P - nearest(P, cb)) - cb[2]
-    elif B and ca: P = nearest(B[0], ca); gap = norm(P - B[0]) - ca[2]
-    elif ca and cb: P = (ca[0] + ca[1]) / 2; gap = norm(P - nearest(P, cb)) - ca[2] - cb[2]
-    elif A and B: P = A[0]; v = P - B[0]; gap = np.where(norm(across(v, B[1])) > .05, norm(v), dot(v, B[1]))
-    else: return [finding(M, 'GRP-09', 'NEEDS REVIEW', label(c), exp, 'the skeleton files do not give both surfaces', None, need, about=n)]
-    t = {f'{n}: off the skin': (gap[i], GAP, GAP, i[0]), f'{n}: inside the body': (-gap[i], DEEP, DEEP, i[0])}
+    (wa, pa), (wb, pb) = ((c[k]['actor'], M.patch(c[k]['actor'], c[k]['patch'])) for k in 'ab'); A, B, cb = flat(M, wa, pa), flat(M, wb, pb), capsule(M, wb, M.part(wb, c['b'].get('part')))
+    if not (A and B and cb): return [finding(M, 'GRP-09', 'NEEDS REVIEW', label(c), exp, 'the skeleton files do not give both surfaces', None, need, about=n)]
+    P = A[0]; gap = norm(P - nearest(P, cb)) - cb[2]; t = {f'{n}: off the skin': (gap[i], GAP, GAP, i[0]), f'{n}: inside the body': (-gap[i], DEEP, DEEP, i[0]), f'{n}: beside the patch that is named': (beside(M, wb, pb, P, cb[2])[i], PLACE, PLACE, i[0])}
     if c['mode'] == 'rest': q = M.into(wb, pb, P)[i]; t[f'{n}: moves while it rests'] = (norm(q - q[0]), *SLIP, i[0])
     R = judge(M, 'GRP-09', label(c), t, exp, 'm', need); g = measure(M, c) if c['a'].get('part') in ('Lhand', 'Rhand') and cb else None
     if g and g['held'][i].any(): R.append(finding(M, 'GRP-09', 'NEEDS REVIEW', label(c), exp, f"called a {c['mode']}, but it measures as a full grip in {g['held'][i].sum()} samples", need, need, about=n + ' mode'))
@@ -234,7 +238,7 @@ def contacts(M):
         if c['mode'] != 'grip': R += light(M, c, i); continue
         g = measure(M, c)
         if g is None or not g['known'][i].any():
-            why = 'the skeleton files do not give the palm patch, the round patch it holds, or the finger radius' if g is None else 'the finger or palm joints are not in the data'
+            why = 'the skeleton files do not give the palm patch, the patch and limb it holds, or the finger radii' if g is None else 'the finger or palm joints are not in the data'
             R += [finding(M, f'GRP-0{k}', 'NEEDS REVIEW', label(c), 'palm and fingers against the limb', why, None, only(M, i), about=n) for k in range(1, 9)]; continue
         R += identity(M, c, g, i) + surface(M, c, g, i) + taking(M, c, g, i) + load(M, c, g, i) + letting_go(M, c, g, i)
     return R
@@ -275,7 +279,7 @@ def check(data, base=None):
 def _e(*a): return T.entry(*a, family='contact', inputs=('motion-3', 'skeleton'))
 _C = ['grip and pull']
 REGISTRY = [
-    _e('GRP-01', 'the named hand is on the named person', 'grip', 'samples', {'gap_m': GAP}, 'engineering choice', _C, ["grip on own arm labelled as the other person's", 'hand shaped for the other side']),
+    _e('GRP-01', 'the named hand is on the named person', 'grip', 'samples', {'gap_m': GAP, 'place_m': PLACE}, 'engineering choice', _C, ["grip on own arm labelled as the other person's", 'hand shaped for the other side', 'grip on another face than the one named']),
     _e('GRP-02', 'palm and fingers on the skin, signed', 'grip', 'samples', {'gap_m': GAP, 'deep_m': DEEP}, 'audit GRIP-01 for the gap; depth engineering choice', _C, ['grip 3 cm off', 'grip 3 cm inside', 'two hands at one point']),
     _e('GRP-03', 'palm faces the limb', 'grip', 'samples', FACE, 'engineering choice', _C, ['palm turned away']),
     _e('GRP-04', 'fingers and thumb go round', 'grip', 'samples', {'finger': ROUND, 'thumb': THUMB, 'spread': SPREAD, 'fingers': ENOUGH}, 'engineering choice', _C, ['fist beside the wrist', 'thumb on the wrong side']),

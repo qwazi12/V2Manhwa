@@ -97,6 +97,10 @@ def clip(poly, n, d):
 def area_of(P): return float(np.linalg.norm(sum((np.cross(P[i] - P[0], P[i + 1] - P[0]) for i in range(1, len(P) - 1)), np.zeros(3)))) / 2
 
 
+ROUND = tuple(s + p for s in 'LR' for p in ('upperarm', 'forearm', 'thigh', 'shin')) + ('head', 'torso', 'pelvis')      # parts whose rounded bone can lie on a surface; feet and hands are judged by their patches
+def rounded(M, w): return {'part ' + k: M.part(w, k) for k in ROUND if M.part(w, k)}
+
+
 class Contacts:
     """what is measured: for every body patch and surface, the heights, the area on the surface, and the outline of the contact"""
     def __init__(self, M):
@@ -104,12 +108,12 @@ class Contacts:
         self.rows = {}
         for w in M.actors:
             for name, p in (M.skeleton[w].patches if w in M.skeleton else {}).items():
-                for s in self.good:
-                    if 'points' in p: self.rows[w, name, s.id] = self._measure(M.place(w, p, p['points']), s)
-                    elif 'axis' in p: self.rows[w, name, s.id] = self._round(M.place(w, p, [np.array(p['axis'][0]) * (1 - t) + np.array(p['axis'][1]) * t for t in (0, .25, .5, .75, 1)]), p['radius'], s)
+                for s in self.good: self.rows[w, name, s.id] = self._measure(M.place(w, p, p['points']), s)
+            for name, p in rounded(M, w).items():
+                for s in self.good: self.rows[w, name, s.id] = self._round(M.place(w, p, [np.array(p['axis'][0]) * (1 - t) + np.array(p['axis'][1]) * t for t in (0, .25, .5, .75, 1)]), p['radius'], s)
 
     def _round(self, P, radius, s):
-        """a knee, an elbow, a forearm: it touches along the line of its lowest points"""
+        """a shin, a forearm, the back: it touches along the line of its lowest points"""
         q = s.into(self.M, P) - radius * s.n; h = s.height(q); on = s.inside(q) >= 0; touch = on & (np.abs(h) <= TOUCH) & np.isfinite(h)
         return dict(points=q, height=h, low=h.min(1), on=np.where(touch.any(1), on.mean(1), 0.), outline={int(k): q[k][touch[k]] for k in np.flatnonzero(touch.any(1))}, known=np.isfinite(h).all(1))
 
@@ -129,6 +133,7 @@ class Contacts:
 
 
 def limb(part): return str(part).replace('toes', 'foot') if str(part)[1:] in ('foot', 'toes') else str(part)[0] + 'hand' if str(part)[1:-1] in T.FINGERS else str(part)      # toes go with the foot, fingers with the hand
+def part_of(M, w, name): return name[5:] if name.startswith('part ') else M.patch(w, name)['part']
 def ground_claims(M): return [(c, c[x], c[y]) for c in M.contacts for x, y in ('ab', 'ba') if 'actor' in (c.get(x) or {}) and 'object' in (c.get(y) or {})]
 
 
@@ -142,7 +147,7 @@ def sinking(M, K):
     """a point sinks when it goes from above to below INSIDE the outline. One that comes from beyond an edge is under the surface, not in it."""
     R = []; exp = f'no joint and no patch goes more than {SINK * 1000:g} mm through a surface (MOV-01)'
     for w in M.actors:
-        P = {j: p[:, None] for j, p in M.X[w].items()}; flat = {k: p for k, p in (M.skeleton[w].patches if w in M.skeleton else {}).items() if 'points' in p}; P.update({f'patch {k}': M.place(w, p, p['points']) for k, p in flat.items()}); round_ = {f'patch {k}': p for k, p in (M.skeleton[w].patches if w in M.skeleton else {}).items() if 'axis' in p}; P.update({k: M.place(w, p, p['axis']) for k, p in round_.items()}); found = []; seen = M.need[w].copy()
+        P = {j: p[:, None] for j, p in M.X[w].items()}; flat = {k: p for k, p in (M.skeleton[w].patches if w in M.skeleton else {}).items()}; P.update({f'patch {k}': M.place(w, p, p['points']) for k, p in flat.items()}); round_ = rounded(M, w); P.update({k: M.place(w, p, p['axis']) for k, p in round_.items()}); found = []; seen = M.need[w].copy()
         for name, p in P.items():
             seen &= np.isfinite(p).all((1, 2))
             for s in K.good:
@@ -222,7 +227,7 @@ def unclaimed(M, K):
     for w in M.actors:
         found = []; seen = M.need[w].copy(); have = [k for k in K.rows if k[0] == w]
         for _, patch, sid in have:
-            r = K.rows[w, patch, sid]; told = np.zeros(M.n, bool); seen &= r['known']; part = limb(M.patch(w, patch).get('part'))
+            r = K.rows[w, patch, sid]; told = np.zeros(M.n, bool); seen &= r['known']; part = limb(part_of(M, w, patch))
             for c, a, b in ground_claims(M):
                 if a.get('actor') == w and limb(a.get('part')) == part and not grasp.times(M, c)[0]:
                     i = c['i']; x, y = i.get('acquire'), i.get('release'); told[max(0, (i['hold'][0] if x is None else x) - pad):(i['hold'][1] if y is None else y) + pad + 1] = True
@@ -391,7 +396,7 @@ def stated_load(M, K, c, w, patch, s, i, e, n):
     exp = 'a stated load is at least what the contact carries when it is alone, and no more than the whole weight (25 percent room)'; L = c.get('load') or {}; claim, unit_ = L.get('claim'), L.get('unit'); say = lambda v, text, done: [finding(M, 'SUP-11', v, e, exp, text, [n] if done else [], [n], 'contact', at=(i[0], i[-1]))]
     m = M.skeleton[w].mass if unit_ == 'N' else 1 / G if unit_ == 'BW' else None
     if not number(claim) or m is None: return say('NEEDS REVIEW', 'the load is not stated, or not in N or BW with a known body mass', False)
-    total = np.maximum(0, G + acceleration(M, mass_centre(lambda j: M.joint(w, j)))[:, 1]) * m; others = np.any([K.down(*k) for k in K.rows if k[0] == w and k[1] != patch and limb(M.patch(w, k[1]).get('part')) != limb(M.patch(w, patch).get('part'))] or [np.zeros(M.n, bool)], 0); alone = i[~others[i]]; edge = steps(M, WINDOW / 2); cut = i[0] < edge or i[-1] >= M.n - edge      # no acceleration can be measured this near the ends of the file
+    total = np.maximum(0, G + acceleration(M, mass_centre(lambda j: M.joint(w, j)))[:, 1]) * m; others = np.any([K.down(*k) for k in K.rows if k[0] == w and k[1] != patch and limb(part_of(M, w, k[1])) != limb(part_of(M, w, patch))] or [np.zeros(M.n, bool)], 0); alone = i[~others[i]]; edge = steps(M, WINDOW / 2); cut = i[0] < edge or i[-1] >= M.n - edge      # no acceleration can be measured this near the ends of the file
     if not np.isfinite(total[i]).all(): return say('NEEDS REVIEW', 'the weight cannot be measured', False)
     least, most = float(total[alone].max()) if alone.size else 0., float(total[i].max()); good = .75 * least <= claim <= 1.25 * most
     if not good and cut and claim > most: return say('NEEDS REVIEW', f'{claim:g} {unit_} stated, {most:.4g} measured, but the contact runs past the end of the file', False)

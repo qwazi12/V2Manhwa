@@ -30,23 +30,28 @@ HAND, FINGER, WRIST = .0125, .008, .028      # half the thickness of a hand, a f
 
 
 def flat(part, frame, centre, normal, u, v):
-    c, u, v = (np.array(x, float) for x in (centre, u, v)); return dict(part=part, frame=frame, shape='flat', center=list(c), normal=normal, points=[list(c + a * u + b * v) for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))])
+    c, u, v = (np.array(x, float) for x in (centre, u, v)); return dict(part=part, frame=frame, center=list(c), normal=normal, points=[list(c + a * u + b * v) for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))])
 def bone(frame, a, b, r): return dict(frame=frame, a=list(map(float, a)), b=list(map(float, b)), radius=r)
+
+
+def faces(name, part, frame, a, b, r):
+    """four flat patches round a limb that hangs along y"""
+    side = 1. if name[0] == 'L' else -1.; n = dict(front=[0, 0, 1.], back=[0, 0, -1.], outer=[side, 0, 0.], inner=[-side, 0, 0.]); return {f'{name}_{k}': flat(part, frame, (a + b) / 2 + np.array(v) * r, v, (b - a) / 2, np.cross(v, [0, 1, 0]) * .7 * r) for k, v in n.items()}
 
 
 def make_skeleton(mass):
     zero = (0, 0, 0); parts = dict(head=bone('head', zero, O['head_top'], .08), neck=bone('neck', zero, O['head'], .05), torso=bone('chest', -(O['spine2'] + O['chest']), O['neck'], .10), pelvis=bone('pelvis', zero, O['spine1'], .10)); patches = {}
     for s, x in (('L', 1), ('R', -1)):
         for name, frame, end, r in (('upperarm', 'shoulder', 'elbow', .04), ('forearm', 'elbow', 'wrist', WRIST), ('thigh', 'hip', 'knee', .07), ('shin', 'knee', 'ankle', .05)):
-            parts[s + name] = bone(s + frame, zero, O[s + end], r); patches[s + name] = dict(part=s + name, shape='tube', **bone(s + frame, O[s + end] * .15, O[s + end] * .85, r))
-        patches[s + 'wrist_ring'] = dict(part=s + 'forearm', shape='tube', **bone(s + 'elbow', O[s + 'wrist'] * .7, O[s + 'wrist'] * .99, WRIST)); patches[s + 'knee'] = dict(part=s + 'shin', frame=s + 'knee', shape='cap', center=[0, 0, 0], normal=[0, 0, 1], radius=.05)
+            parts[s + name] = bone(s + frame, zero, O[s + end], r); patches.update(faces(s + name, s + name, s + frame, O[s + end] * .15, O[s + end] * .85, r))
+        patches.update(faces(s + 'wrist_ring', s + 'forearm', s + 'elbow', O[s + 'wrist'] * .7, O[s + 'wrist'] * .99, WRIST))
         parts[s + 'hand'] = bone(s + 'wrist', zero, O[s + 'hand'], HAND); patches[s + 'palm'] = flat(s + 'hand', s + 'wrist', (-x * HAND, -.047, 0), [-x, 0, 0], (0, .034, 0), (0, 0, .03))
         for f in temporal.FINGERS: parts.update({f'{s}{f}{n}': bone(f'{s}{f}{n}', zero, O[f'{s}{f}{n + 1}'], FINGER) for n in (1, 2, 3)})
         parts[s + 'foot'] = bone(s + 'ankle', O[s + 'heel'], O[s + 'ball'], .04); parts[s + 'toes'] = bone(s + 'ball', zero, O[s + 'toe'], .04)
         for name, part, frame, y, a, b in (('sole', 'foot', 'ankle', -ANKLE, -.05, .13), ('heel', 'foot', 'ankle', -ANKLE, -.05, .0), ('ball', 'foot', 'ankle', -ANKLE, .09, .13), ('toe', 'toes', 'ball', 0, 0, .06)):
             patches[s + name] = flat(s + part, s + frame, (0, y, (a + b) / 2), [0, -1, 0], (0, 0, (b - a) / 2), (.04, 0, 0))
     joints = [dict(name=j, parent=temporal.PARENT[j], offset=list(map(float, O.get(j, np.zeros(3))))) for j in temporal.JOINTS]
-    return dict(format='skeleton-1', species='human', topology='human-1', basis='rh-yup-m', quaternion='wxyz', version='1', character='made up', fixture=True, height=1.7, mass_kg=mass, joints=joints, parts=parts, patches=patches)
+    return dict(format='skeleton-1', species='human', topology='human-1', basis='rh-yup-m', quaternion='wxyz', version=1, character='made up', fixture=True, height=1.7, mass_kg=mass, joints=joints, parts=parts, patches=patches)
 
 
 SKELETONS = {}
@@ -278,14 +283,14 @@ def pull(hz, load=True, let_go=True, opens=True, slip=0., stays=0., **hand):
     b.arm['L'] = (np.full(sc.n, 40.), np.full(sc.n, 125.)); b.pitch = 9 * pulls; b.com = b.com + np.outer(pulls, [0, 0, -.045]); b.solve(); a.com = a.com + np.outer(pulls, [0, -.035, -.03]); a.pitch = -3 * pulls
     near, gone = ease((t - .1) / (t0 - .1)), ease((t - t1 - stays - .04) / .35) * let_go; amount = (ease((t - t0 + .2) / .2) if opens else 1.) * (1 - ease((t - t1 - stays) / .2) * let_go)
     take(a, b, 'R', 'L', amount, .16 * (1 - near) + .16 * gone, off=slip * ease((t - t0 - .1) / .6), **hand); a.solve(); k = [sc.k(t0), sc.k(t1) if let_go else sc.n - 1]
-    sc.contact('p', 'Rhand', 'Rpalm', dict(actor='q', part='Lforearm', patch='Lwrist_ring'), k, 'grip', 80., 'N', approach=sc.k(.1), acquire=k[0], release=min(sc.n - 1, k[1] + 1)); return sc
+    sc.contact('p', 'Rhand', 'Rpalm', dict(actor='q', part='Lforearm', patch='Lwrist_ring_outer'), k, 'grip', 80., 'N', approach=sc.k(.1), acquire=k[0], release=min(sc.n - 1, k[1] + 1)); return sc
 
 
 def hang(hz, gap=0.):
     """the light one hangs from the hand of the other, past the edge of the ground"""
     sc = Scene(hz, .8).ground(z1=.17); a = standing(sc, 'p', height=.84); b = Body(sc.n, np.tile([-.02, -.08, .37], (sc.n, 1))); b.yaw = b.yaw + 180.; b.arm['L'] = (np.full(sc.n, 180.), np.zeros(sc.n)); sc.bodies['light'] = (b, 'light'); b.solve()
     a.com = a.com + [0, 0, -.09]; a.pitch = a.pitch + 30.; take(a, b, 'R', 'L', np.ones(sc.n), np.zeros(sc.n), gap=gap, toward=(-.18, 1.2, .0)); a.solve()
-    sc.contact('p', 'Rhand', 'Rpalm', dict(actor='light', part='Lforearm', patch='Lwrist_ring'), [0, sc.n - 1], 'grip', 245., 'N', acquire=None, release=None); return sc
+    sc.contact('p', 'Rhand', 'Rpalm', dict(actor='light', part='Lforearm', patch='Lwrist_ring_outer'), [0, sc.n - 1], 'grip', 245., 'N', acquire=None, release=None); return sc
 
 
 def touching(hz, gap=0.):
@@ -414,7 +419,7 @@ FAULTS = [   # rule, name, the control it is compared with, how to make it
     ('SUP-05', 'slide not declared', 'braced slide', lambda: data_of('braced slide', all_contacts('mode', 'plant'))), ('SUP-06', 'slide without a reason', 'braced slide', lambda: data_of('braced slide', all_contacts('reason', ''))), ('SUP-06', 'slide that speeds up by itself', 'braced slide', lambda: body_of('still', push_foot)),
     ('SUP-07', 'floating', 'still', lambda: body_of('still', lift)), ('SUP-07', 'low gravity', 'run', lambda: run(240, 4.).data()), ('SUP-07', 'hanging from a hold that is 3 cm off', 'hanging from a hold', lambda: hang(240, .03).data()), ('SUP-08', 'standing far outside the feet', 'still', lambda: body_of('still', lean)),
     ('SUP-09', 'stop on ice', 'stop', lambda: data_of('stop', set_(['surfaces', 0, 'friction', 'value'], .05))), ('SUP-10', 'instant stop', 'stop', lambda: body_of('still', halt)), ('SUP-11', 'load of half the real one', WALK, lambda: data_of(WALK, all_contacts('load', dict(claim=.5, unit='BW')))),
-    ('GRP-01', "grip on own arm labelled as the other person's", PULL, lambda: own_arm(240)), ('GRP-01', 'hand shaped for the other side', PULL, lambda: body_of(PULL, back_hand)), ('GRP-02', 'grip 3 cm off', PULL, lambda: pull(240, gap=.03).data()), ('GRP-02', 'grip 3 cm inside', PULL, lambda: pull(240, gap=-.03).data()),
+    ('GRP-01', "grip on own arm labelled as the other person's", PULL, lambda: own_arm(240)), ('GRP-01', 'hand shaped for the other side', PULL, lambda: body_of(PULL, back_hand)), ('GRP-01', 'grip on another face than the one named', PULL, lambda: data_of(PULL, lambda d: d['contacts'][-1]['b'].update(patch='Lwrist_ring_inner'))), ('GRP-02', 'grip 3 cm off', PULL, lambda: pull(240, gap=.03).data()), ('GRP-02', 'grip 3 cm inside', PULL, lambda: pull(240, gap=-.03).data()),
     ('GRP-02', 'two hands at one point', PULL, lambda: same_point(240)), ('GRP-03', 'palm turned away', PULL, lambda: body_of(PULL, turn_palm)), ('GRP-04', 'fist beside the wrist', PULL, lambda: pull(240, fist=1.5).data()), ('GRP-04', 'thumb on the wrong side', PULL, lambda: pull(240, thumb_way=-1).data()),
     ('GRP-05', 'hand never opens before the hold', PULL, lambda: pull(240, opens=False).data()), ('GRP-06', 'hand slides along the arm', PULL, lambda: pull(240, slip=-.06).data()), ('GRP-07', 'hold takes no load', PULL, lambda: pull(240, load=False).data()), ('GRP-08', 'still holding after the release', PULL, lambda: pull(240, stays=.3).data()),
     ('GRP-09', 'touch 4 cm off', 'touch', lambda: touching(240, .04).data()), ('GRP-10', 'grip not claimed', PULL, lambda: data_of(PULL, lambda d: d['contacts'].pop())),
@@ -422,7 +427,7 @@ FAULTS = [   # rule, name, the control it is compared with, how to make it
 DOUBTS = [   # something is not known: the rule must ask, not pass and not fail
     ('TMP-01', 'too few samples a second', lambda: still(60).data()), ('TMP-03', 'no skeleton file', lambda: data_of('still', drop(['skeletons', 'p']))), ('SUP-03', 'no patches on the feet', lambda: data_of('still', drop(['skeletons', 'p']))), ('SUP-09', 'friction not stated', lambda: data_of('still', set_(['surfaces', 0, 'friction', 'value'], None))),
     ('SUP-11', 'load not stated', lambda: data_of('still', all_contacts('load', dict(claim=None, unit='N')))), ('SUP-08', 'body mass unknown while two are joined', lambda: data_of('hanging from a hold', lambda d: mend(d, 'light', lambda s: s.pop('mass_kg')))),
-    ('GRP-02', 'no radius for the held arm', lambda: data_of(PULL, lambda d: mend(d, 'q', lambda s: s['patches']['Lwrist_ring'].pop('radius')))), ('GRP-02', 'no radius for the fingers', lambda: data_of(PULL, lambda d: mend(d, 'p', lambda s: s['parts']['Rindex2'].pop('radius')))),
+    ('GRP-02', 'no radius for the held arm', lambda: data_of(PULL, lambda d: mend(d, 'q', lambda s: s['parts']['Lforearm'].pop('radius')))), ('GRP-02', 'no radius for the fingers', lambda: data_of(PULL, lambda d: mend(d, 'p', lambda s: s['parts']['Rindex2'].pop('radius')))),
     ('GRP-07', 'load of the hold not stated', lambda: data_of(PULL, lambda d: d['contacts'][-1].update(load=dict(claim=None, unit='N')))), ('GRP-09', 'grip called a touch', lambda: data_of(PULL, lambda d: d['contacts'][-1].update(mode='touch'))),
 ]
 

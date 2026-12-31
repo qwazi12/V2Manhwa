@@ -172,20 +172,14 @@ def matrices(q):
 
 class Skeleton:
     """What the gates read from a skeleton file (skeleton-1, character/skeleton.py). ALL its field names are here, nowhere else in the gates.
-    A patch becomes {part, joint, points, normal} when it is flat, or {part, joint, axis: [a, b], radius} when it is round. The parts, the
-    whole limb as a rounded bone, come in the same round form. mass_kg is not in the format yet: without it weights in kilograms are unknown."""
+    A patch is a flat closed outline {part, joint, points, normal}. A part is a whole limb as a rounded bone {part, joint, axis: [a, b], radius}.
+    mass_kg is not in the format yet: without it weights in kilograms are unknown."""
     def __init__(self, d):
         if d.get('format') != 'skeleton-1' or d.get('basis') != 'rh-yup-m' or d.get('quaternion') != 'wxyz': raise ValueError('it is not a skeleton-1 file in rh-yup-m with wxyz rotations')
         self.offsets = {j['name']: np.array(vector(j.get('offset'))) for j in d.get('joints') or []}; self.mass = float(d['mass_kg']) if number(d.get('mass_kg')) and d['mass_kg'] > 0 else None
-        self.patches = {k: self._shape(p, p.get('part')) for k, p in (d.get('patches') or {}).items()}; self.parts = {k: self._shape(p, k) for k, p in (d.get('parts') or {}).items()}
-
-    @staticmethod
-    def _shape(p, part):
-        out = dict(part=part, joint=p.get('frame')); ends = [p.get('a', p.get('center')), p.get('b', p.get('center'))]
-        if p.get('frame') not in PARENT: return out
-        if p.get('shape') == 'flat' and np.isfinite([vector(x) for x in p.get('points') or [None]]).all(): out.update(points=p['points'], normal=vector(p.get('normal')))
-        elif p.get('shape') != 'flat' and np.isfinite([vector(x) for x in ends]).all() and number(p.get('radius')) and p['radius'] > 0: out.update(axis=ends, radius=float(p['radius']))
-        return out
+        fine = lambda points: bool(points) and np.isfinite([vector(x) for x in points]).all()
+        self.patches = {k: dict(part=p.get('part'), joint=p.get('frame'), points=p['points'], normal=vector(p.get('normal'))) for k, p in (d.get('patches') or {}).items() if p.get('frame') in PARENT and fine(p.get('points')) and fine([p.get('normal')])}
+        self.parts = {k: dict(part=k, joint=p.get('frame'), axis=[p['a'], p['b']], radius=float(p['radius'])) for k, p in (d.get('parts') or {}).items() if p.get('frame') in PARENT and fine([p.get('a'), p.get('b')]) and number(p.get('radius')) and p['radius'] > 0}
 
     def finger(self, name): return (self.parts.get(name) or {}).get('radius')
 
@@ -234,6 +228,7 @@ class Motion:
         return p if p is not None else np.full((self.n, 3), np.nan)
 
     def patch(self, w, name): return self.skeleton[w].patches.get(name) if w in self.skeleton else None
+    def part(self, w, name): return self.skeleton[w].parts.get(name) if w in self.skeleton else None
     def place(self, w, patch, points):
         """points given in the axes of a patch's joint, in the world: (samples, points, 3)"""
         return self.joint(w, patch['joint'])[:, None] + np.einsum('nij,kj->nki', self.turn[w][patch['joint']], np.atleast_2d(np.array(points, float)))
