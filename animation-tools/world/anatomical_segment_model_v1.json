@@ -1,0 +1,20 @@
+{
+  "format": "provisional-axisymmetric-body-model-1",
+  "version": "engineering-envelope-1",
+  "status": "PROVISIONAL_NOT_PERSONAL_MEASUREMENT",
+  "description": "Broad engineering sensitivity ranges for adult-like fictional humanoid segments. NOT a transcription of any published table, NOT statistical confidence intervals, NOT applicable to arbitrary nonhuman anatomy. An independently reviewed body contract may replace these bounds; no exact fictional mass is asserted.",
+  "references": [
+    {"title": "de Leva, Adjustments to Zatsiorsky-Seluyanov's segment inertia parameters", "doi": "10.1016/0021-9290(95)00178-6", "url": "https://pubmed.ncbi.nlm.nih.gov/8872282/", "relevance": "Population-dependent segment inertial parameters and importance of joint-center reference landmarks."},
+    {"title": "Dumas, Cheze and Verriest, Adjustments to McConville et al. and Young et al. body segment inertial parameters", "doi": "10.1016/j.jbiomech.2006.02.013", "url": "https://pubmed.ncbi.nlm.nih.gov/16616757/", "relevance": "Axial COM and aligned principal-axis assumptions can be restrictive for full 3-D inverse dynamics."}
+  ],
+  "types": {
+    "head_neck": {"mass_fraction": [0.060, 0.100], "com_fraction": [0.45, 0.85], "k_perpendicular_length": [0.30, 0.75], "k_axial_length": [0.20, 0.60]},
+    "trunk": {"mass_fraction": [0.430, 0.560], "com_fraction": [0.38, 0.62], "k_perpendicular_length": [0.25, 0.50], "k_axial_length": [0.13, 0.30]},
+    "upper_arm": {"mass_fraction": [0.022, 0.035], "com_fraction": [0.35, 0.55], "k_perpendicular_length": [0.23, 0.39], "k_axial_length": [0.07, 0.18]},
+    "forearm": {"mass_fraction": [0.011, 0.021], "com_fraction": [0.35, 0.58], "k_perpendicular_length": [0.23, 0.39], "k_axial_length": [0.06, 0.15]},
+    "hand": {"mass_fraction": [0.004, 0.010], "com_fraction": [0.36, 0.65], "k_perpendicular_length": [0.23, 0.48], "k_axial_length": [0.09, 0.30]},
+    "thigh": {"mass_fraction": [0.085, 0.125], "com_fraction": [0.35, 0.57], "k_perpendicular_length": [0.25, 0.40], "k_axial_length": [0.10, 0.24]},
+    "shank": {"mass_fraction": [0.034, 0.060], "com_fraction": [0.35, 0.57], "k_perpendicular_length": [0.23, 0.40], "k_axial_length": [0.07, 0.18]},
+    "foot": {"mass_fraction": [0.009, 0.020], "com_fraction": [0.36, 0.70], "k_perpendicular_length": [0.23, 0.48], "k_axial_length": [0.10, 0.27]}
+  }
+}
