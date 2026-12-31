@@ -211,5 +211,38 @@ class F6Coordinates(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     C.legacy_camera_projection(**{**good,**changes})
 
+    def test_19_extreme_fov_is_not_usable_camera(self):
+        control=dict(eye=[0,0,0],look=[1,1,1],fov=60.,roll=-90.,width=100,height=1000)
+        spec=C.legacy_camera_projection(**control)
+        native=character_common.Camera(spec)
+        self.assertFalse(native.mirrored)
+        self.assertAlmostEqual(native.focal,100/2/math.tan(math.radians(60)/2))
+        self.close(native.project(C.legacy_position(control['look']))[0],[50,500])
+        for fov in (math.nextafter(180.,0.),1e-160):
+            with self.subTest(fov=fov):
+                for func in (C.legacy_camera,C.legacy_camera_projection):
+                    with self.assertRaises(ValueError):
+                        func(**{**control,'fov':fov})
+
+    def test_20_extreme_translation_is_not_silently_accepted(self):
+        control=dict(eye=[0,0,0],look=[1,1,1],fov=70.,roll=23.,width=1920,height=1080)
+        P=C.legacy_camera_projection(**control)
+        self.close(character_common.Camera(P).project(C.legacy_position(control['look']))[0],[960,540])
+        # Moderate authored metric translation is not forbidden.
+        translated={**control,'eye':[1000]*3,'look':[1001]*3}
+        T=C.legacy_camera_projection(**translated)
+        self.close(character_common.Camera(T).project(C.legacy_position(translated['look']))[0],[960,540],atol=1e-7)
+        bad={**control,'eye':[10**14]*3,'look':[10**14+1]*3}
+        for func in (C.legacy_camera,C.legacy_camera_projection):
+            with self.assertRaises(ValueError):
+                func(**bad)
+
+    def test_21_extreme_yaw_cannot_preserve_offset_or_basis(self):
+        self.assertEqual(C.legacy_yaw(270),360)
+        self.assertEqual(C.legacy_yaw(-450),-360)
+        for yaw in (10**18,-10**18,10**12):
+            with self.subTest(yaw=yaw),self.assertRaises(ValueError):
+                C.legacy_yaw(yaw)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
