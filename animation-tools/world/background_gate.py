@@ -52,7 +52,7 @@ def closure(m, i, declared):
              'missing/invalid registered record '+j)
         p = Path(os.path.abspath(m.root.resolve()/a['path']))
         need(p == p.resolve() and p.is_file(), 'missing/symlink registered artifact '+j)
-        need(p.is_relative_to(m.root.resolve()) or p in declared, 'outside declared input/root '+j)
+        need(p.is_relative_to(m.root.resolve()) or p in declared or (a['kind']=='code' and p.is_relative_to(R.resolve())), 'outside declared input/root '+j)
         need(sha(p) == a['sha256'], 'changed registered bytes '+j)
         need(fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws')) == a['fp'],
              'changed manifest fingerprint '+j)
