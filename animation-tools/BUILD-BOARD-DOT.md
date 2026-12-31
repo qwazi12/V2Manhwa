@@ -1,0 +1,79 @@
+# Studio build board: Dot takeover
+Updated 2026-12-31 17:49 ET. Predecessor: BUILD-BOARD.md at Claude's 17:27 handoff. This addendum supersedes its status column, not FOUNDATION.md or the owner's acceptance criteria. Source checkout and old sample unchanged. All branches/commits below are local development work; **not an approved production release**.
+
+Legend: **Built** = implemented + targeted tests; **Routed draft** = exercised through the actual studio on synthetic fixtures, no approved art; **Open** = integrated verification, semantics or implementation incomplete. Counts refer to pinned synthetic regression suites, not independent end-to-end episode acceptance.
+
+| Lane | Current implementation / evidence | Remaining acceptance |
+|---|---|---|
+| A1 series canon | Existing intake/registry/shotseed; new source-bound chapter reader bridge being implemented | Full chapter and as-of prior series records, exact panel/asset/script provenance, no future spoilers |
+| A2 typed story | Existing planner a83cb93; known unsupported free-text cases deliberately blocked | Live two readers, adjudicated ambiguity, chapter and unrelated story exact coverage |
+| A3 independent reading | 7fee7bb launcher 10 mock tests; Dot registered blind trial 1 fingerprint before seeing Claude's | Claude's distinct registered fingerprint; compare both sealed readings; signed reviewer, no silent semantic loss |
+| A4 narration | Astra 28/28; exact waveform timing and word/shot alignment; voice gate | actual narrated chapter with verified audio/words/film time and all cues |
+| B1 coordinates/clock | Native motion3 conversion, exact clock, prior independent projection and extreme-number checks | actual routed lineage, no legacy mix |
+| B2 motion | b132bee 8/8, a458de5 shipped runner 7/7; two unrelated plan fixtures/native clock | generic metric layout from constraints; supported action semantics, actual complete hard shot |
+| B3 action library | Generic solver supported native walking, waiting/look etc.; unsupported verbs refuse | run/slip/brace/grip/catch/release/prop and complex force controls, exact phase semantics |
+| B4 persistent world | actor/prop state + canonical native wind; root c63e48d/0283158 8/8 actual manifest; Astra air 25/25 | actual source actor-state/effect plan workers, independent stage and final visual validation |
+| B5 camera | Actual solver camera output/matrices, independent MCAM 13/13 under review | exact checker route, lens/axis/framing and stage-level review across multiple subjects |
+| B6 grey preview | Native motion/camera data now emitted by registered worker | actual generic preview worker consuming those same current records; not original hardcoded Last Step |
+| C1 skeleton | Character rig gates; cumulative FK and actor identity corrected (F3) | current full combined tests; approved real models and articulation |
+| C2 sheets | F2 168 baseline, corrected real observation mapping, 38/38 C2 current signature controls | independent full combined F2, actual approved source-faithful sheets |
+| C3 packs | Astra current signer a9680e1: 48/48; on-record 12/12 C3, actual signed synthetic catalog accepted but pack remains review | routed real pack visual and owner approval from actual source, no draft used as approved |
+| C4 drawings | Older gated worker retained; exact new art job/returned cel manifest in progress | runner-derived drawing jobs, receipt for actual model, source/actor/side/pose/camera validation, independent finished pixels |
+| D1 coverage | F1 200/200 previous and combined registry repair 200/201; final fixture closure proof corrected, rerun pending | complete current registry/receipts and real end-to-end coverage incl every unit |
+| D2 physics | d84afbe 426/426 before final narrow TL06/SHA change +15/15 new adversarial, M0 97 public | full current merged suite, exact support/collision and meaningful real choreography |
+| D3 image/audio | F4/F7 151/151 on old base, combined repair32/32; actual typed raster+ledger11/11 | final independent pixel observer and decoded frame/audio checks against approved inputs |
+| D4 observer | obs-2 trusted process evidence, actual canonical per-part mapping, review-only diagnostic wrapper | real semantic observer independent of renderer, actual visual controls, registered/enrolled by owner; registry intentionally empty |
+| D5 lineage | Integrated receipt publication, immutable nested files, actual witness, current source input, 10+1 live boundaries | unsigned whole-folder forgery known limit, maintain exact live revalidation; verify final pipeline |
+| D6 repair | Original three bypasses closed; actual runner coverage/voice refuses partial fixture and repair cannot say READY if runner blocked | actual department workers repair a real defective hard shot and revalidate exact units, final release only when clear |
+| E1 exposure | a27dab2 full per-rate coverage/typed holds, shipped F8 technical positive | actual approved cels and cadence visual readback |
+| E2 layers | Current sampled geometry, prop/occlusion/layer ordering, per-frame ledger | actual real art and independently observed layer associations |
+| E3 world background | E3 sampled planner35/35, manifest gate9/9, canonical signed plate controls | geometry generated from canon, art only once approved, full-resolution coverage and lighting |
+| E4 sound | sound plan causal cues, native wind; 4ce3cb1+80a9698 12/12 original non-musical WAV worker, narration only supplied | typed approved stems then separate final mux exact clock/audio check, no invented cue or unsupported cloth |
+| E5 Bloodshot | 8f91267 real installed hybrid_scene parser 3 synthetic frames + typed raster4dd5067, 21 checks | actual generic GPU/CPU renderer/mux with approved raster, no self-reported landmark approval |
+| E6 export | exact encoded PTS gate with author/actual native prefix checks; old assembly not final | one new approved draft film + audio and full decoded frame check, same scene across 24/48/60 |
+| F1 runner | e3f5e54 typed native/F8/C3/BS routes actual 6 tests, next world/camera/sound route integration | complete combined M1, all relevant exact live rule evidence, no not-built gate bypass |
+| F2 full project | old F_all handcrafted fixture is still diagnostic/incomplete; actual worker & finishing routes individually verified | one generic source-to-motion-to-render hard beat, unrelated story (without code changes), chapter test and no fake release |
+| F3 cache | assets/reuse current typed fingerprint; combined25/25 | approved reusable real assets, invalidation and cache metrics under actual runner |
+| F4 cost/latency | studio/accounting 19 unit controls; no spend, same worker measured wall/compute in actual test receipts | actual sample/chapter acceptance time, storage and model costs with approved budget |
+| K physics kernels | earlier 106/106 independent plus above F3 actual tests | calibrated real geometry/force/visual evidence; no universal claimed correctness |
+
+## Architecture (actual planned integration, not a claim of completion)
+```mermaid
+flowchart TD
+  SRC["Typed story / authorized chapter + canon + narration"] --> READ["Two sealed readers / comparison"]
+  READ --> PLAN["Story plan, beats, coverage, narrator clock"]
+  PLAN --> GEO["Metric scene constraints → layout"]
+  PLAN --> STATE["Persistent world/actor/prop/effect obligations"]
+  GEO --> MOT["Native movement + camera stage / exact clock"]
+  STATE --> MOT
+  ASSET["Approved design sheet → rig → reusable actor/prop pack"] --> MOT
+  MOT --> MG["Independent motion, support, timing, camera, world gates"]
+  MG -->|pass / scoped review| PREV["Grey inspection"]
+  PREV --> JOB["Approved source-bound drawing jobs"]
+  ASSET --> JOB
+  JOB --> CEL["Observed cel + exact exposure + layer ledger"]
+  MG --> CEL
+  STATE --> BG["World-bound backgrounds / wind / particles"]
+  MG --> SFX["Causal sound plan + original SFX + supplied narrator"]
+  CEL --> RQ["Approved render request"]
+  BG --> RQ
+  RQ --> BS["Bloodshot backend (generic)"]
+  BS --> QC["Independent final decoded pixels + continuity"]
+  SFX --> MIX["Exact audio/video mux"]
+  QC --> MIX
+  MIX --> LAST["Timeline, sound, source, coverage, owner playback"]
+  LAST -->|all clear + lawful source/owner signature| RELEASE["Release candidate"]
+  MG -->|failure| REPAIR["Responsible worker repair + revalidate exact units"]
+  QC -->|failure| REPAIR
+  REPAIR --> MG
+```
+Every transfer must use current registered parent hashes. Independently measured technical checks are distinct from source/design/story judgments. A stage-level scoped reviewer may judge complete geometry; missing evidence is unwaivable; final pixels cannot be validated before they exist.
+
+## Still open, highest priority
+1. Finish connecting all actual typed gate routes and actual art job/renderer/mux workers. Do not equate mock reader or parser lint with actual art/render proof.
+2. Finish current combined independent F1/F2/F8/M1/F_all runs, route all relevant rules and produce executable receipts. Unknown/unwired/missing rules block.
+3. Freeze two independent story readings and resolve actual disagreements before plan is promoted; complete heldout test.
+4. Owner-approved source/design/render scope; only then one hard shot through the real studio from the plan, not another standalone Last Step. Independently review anatomy, motion, every relevant character, environment and finished pixels.
+5. Full 10-second Last Step 24/48/60 and unrelated story with no per-story code rewrites. Measure full authorized chapter/narrated recap throughput, not estimate an untested 24–32 hour target.
+
+No provider calls or credit spend, no released material, no public main changes. Claude capped at 17:27; Dot owns takeover integration until an explicit RESUME and non-overlapping handoff.
