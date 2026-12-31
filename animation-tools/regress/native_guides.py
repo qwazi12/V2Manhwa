@@ -144,8 +144,9 @@ class Tests(unittest.TestCase):
         self.assertEqual([x['id'] for x in row['hits']][:2],['opaque-wall','body'])
         self.assertLess(row['hits'][0]['depth_m'],row['hits'][1]['depth_m'])
     def snapshot(self):
-        self.project={'stages':[{'files':[str(R/x) for x in G.GUIDE_CODE_FILES]}]}
-        for rel in G.GUIDE_CODE_FILES:
+        self.code_files=[p.relative_to(R).as_posix() for p in G.guide_code_paths()]
+        self.project={'stages':[{'files':[str(R/x) for x in self.code_files]}]}
+        for rel in self.code_files:
             id='code:'+rel;self.m.register(id,'code',os.path.relpath(R/rel,self.base));self.parents.append(id)
         data={}
         for id in self.parents:
@@ -162,7 +163,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.out,G.prepare(self.m,self.parents,R,self.project))
         self.m.register('guides','native-guides','worker/native-guides.json',parents=self.parents,draft=True)
         self.assertEqual(self.verdict()['verdict'],'NEEDS REVIEW')
-        self.assertEqual(len(self.out['code_inputs']),len(G.GUIDE_CODE_FILES))
+        self.assertEqual(len(self.out['code_inputs']),len(self.code_files))
         # Missing exact implementation source is refused before publishing.
         data.pop('code:'+G.GUIDE_CODE_FILES[0]);p.write_bytes(G.CEL.canonical(data))
         with self.assertRaisesRegex(ValueError,'implementation code'):G.snapshot_worker(p,self.base/'bad',diagnostic=True)
