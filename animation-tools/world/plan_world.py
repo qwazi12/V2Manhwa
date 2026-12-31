@@ -32,6 +32,7 @@ from motion import stage as ST
 from grey3d.motion3_clock import MotionClock,exact_index,rational
 
 FORMAT='world-directives-1'
+PROP_POINT_EPS=1e-6  # motion position serialization is rounded to micrometres
 class WorldPlanError(ValueError):pass
 
 def need(ok,why):
@@ -80,6 +81,38 @@ EVENT={'gust':'wind','calm':'wind','thunder':'sound','rain':'environment','snow'
        'speak':'dialogue','say':'dialogue','shout':'dialogue','fall':'fall','jump':'jump','land':'impact','turn':'turn',
        'enter':'enter','leave':'leave'}
 BEHAVIOR={'walk':'move','run':'move','step':'move','recover':'move','reach':'move','fall':'fall','turn':'turn','look':'turn','notice':'turn','stop':'stop'}
+
+def static_prop_point(stage,motion,clock,target,native_states):
+    """Use the exact same base/support and height interpretation as the
+    motion solver's thing gaze target. Dynamic targets require a new native
+    target-track contract; they cannot be covertly represented by one point."""
+    if any((x['things'][target].get('held_by') is not None or x['things'][target].get('motion')!='still') for x in native_states):
+        return None
+    from motion import solve
+    try:
+        W=solve.World(stage);T=W.things[target]
+        if T.start is None or T.holder0 is not None:return None
+        base=T.start.tolist()
+        if motion is not None:
+            objects=roster(motion['objects'],'motion object')
+            o=objects.get(target)
+            if o is None or o.get('static') is not True:return None
+            rows=ACT.object_transforms(clock,o,target)
+            # Validate actual native base against the independently declared
+            # finite stage surface. Never take the producer's label as truth.
+            if any(abs(a-b)>PROP_POINT_EPS for r in rows for a,b in zip(r['location_m'],base)):return None
+        return (T.start+solve.UP*T.h/2).tolist()
+    except (solve.Refused,ValueError,TypeError,KeyError,IndexError,AttributeError):
+        return None
+
+def prop_attention(att,target,point):
+    if not ST.vec(point,3):return None
+    if att.get('kind')=='prop':
+        need(set(att)=={'kind','prop'} and att.get('prop')==target,'authored prop attention identity contradicts plan target')
+    elif att.get('kind')=='point' and ST.vec(att.get('point_m'),3):
+        need(all(abs(a-b)<=PROP_POINT_EPS for a,b in zip(att['point_m'],point)),'attention point differs from metric look target')
+    else:return None
+    return dict(kind='point',point_m=point)
 
 def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=None,material_verifier=None,diagnostic=False):
     need(type(pins) is dict and set(pins)==({'plan','stage','directives','motion'} if motion_bytes is not None else {'plan','stage','directives'}),'exact independent pin universe required')
@@ -168,6 +201,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             links[w].setdefault(f(start),[]).append(event['id'])
         events.append(event)
     for key in set(declared)-used:un('actor',key[1],'reaction is not independently owed: '+key[0])
+    prop_points={}
     cast=[];transitions=[]
     for w,c in C.items():
         life=[];cursor=0;previous=None
@@ -206,15 +240,26 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             target=row.get('attention')
             if target in C:need(att.get('kind')=='actor' and att.get('actor')==target,'attention contradicts plan actor target')
             if target in Q:
-                if att.get('kind')!='point' or not ST.vec(att.get('point_m'),3):
-                    un('actor',w,'prop attention needs authored metric point');states.append(None);continue
-                # Most recent semantically landed look claims the same named
-                # object. If its metric target has a point, it is authoritative.
+                # The latest semantically landed look must identify exactly
+                # this prop. The stage may use an explicit metric point OR a
+                # typed thing, for which the existing solver gazes at its centre.
                 relevant=[i for i in V.order if f(tim[i]['effect'])<=k and acts[i]['actor']==w and acts[i]['target']==target and acts[i]['verb'] in ('look','notice')]
-                point=((rq.get(relevant[-1],{}).get('target') or {}).get('point') if relevant else None)
-                if point is None:
-                    un('actor',w,'prop attention has no exact metric target');states.append(None);continue
-                need(att['point_m']==point,'attention point differs from metric look target')
+                metric=(rq.get(relevant[-1],{}).get('target') or {}) if relevant else {}
+                point=metric.get('point')
+                if 'thing' in metric:
+                    need(metric['thing']==target,'stage gaze names a different prop than plan')
+                    if target not in prop_points:prop_points[target]=static_prop_point(S,M,clock,target,native_states)
+                    point=prop_points[target]
+                att=prop_attention(att,target,point)
+                if att is None:
+                    un('actor',w,'prop attention has no exact static metric target or authored point/identity; dynamic target track required');states.append(None);continue
+            elif att.get('kind')=='prop':
+                authored=att.get('prop')
+                need(authored in Q,'authored attention names unknown prop')
+                if authored not in prop_points:prop_points[authored]=static_prop_point(S,M,clock,authored,native_states)
+                att=prop_attention(att,authored,prop_points[authored])
+                if att is None:
+                    un('actor',w,'authored prop attention has no exact static metric target');states.append(None);continue
             related=[eid for start,eids in links[w].items() if start==k for eid in eids]
             sr=dict(state='plan '+(a['id']+' '+a['verb'] if a else 'explicit idle state'),condition=d['condition'],conscious=row['conscious'],intent=d['intent'],attention=att,posture=row['posture'],action=verb,source=d['source']+'; plan '+(a['id'] if a else 'state replay'),breathing=d['breathing'],responds_to=related)
             if d.get('still_reason'):

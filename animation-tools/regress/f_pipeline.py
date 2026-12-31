@@ -20,7 +20,13 @@ def make_project(h,k,source_text=None):
     # The guide must not be asked to equate fixture-tall with another actor.
     src_rig=Path(paths[key]);rig=json.loads(src_rig.read_text());who=P['characters'][0]['id'];rig['character']=who;src_rig.write_bytes(W.canon(rig)+b'\n')
     contract['actors'][who]['character_id']=who;contract['actors'][who]['skeleton_sha256']=W.sha(src_rig.read_bytes())
-    constraint=write(h/'contract-template.json',contract);world_template=write(h/'world-template.json',world_data(k,source_text)[2]); intent=write(h/'audio-intent.json',dict(format='audio-intent-1',narration='wordless',effects=True,reason='explicit diagnostic text-only fixture'))
+    constraint=write(h/'contract-template.json',contract)
+    wd=world_data(k,source_text)[2]
+    # Source-led named look target, rather than hand-entering coordinates
+    # from a previous fixture with different metric prop geometry.
+    targets={a['target'] for a in P['actions'] if a['verb'] in ('look','notice') and a['target'] in {p['id'] for p in P['props']}}
+    if len(targets)==1:wd['actors'][who][0]['attention']=dict(kind='prop',prop=next(iter(targets)))
+    world_template=write(h/'world-template.json',wd); intent=write(h/'audio-intent.json',dict(format='audio-intent-1',narration='wordless',effects=True,reason='explicit diagnostic text-only fixture'))
     helper=h/'helper.py'
     helper.write_text("""import sys,json,hashlib
 from pathlib import Path
@@ -92,6 +98,12 @@ def runner(p,out):
     return r,json.loads((out/'gate-report.json').read_text()),json.loads((out/'manifest.json').read_text())
 
 class Pipeline(unittest.TestCase):
+    def test_missing_place_not_inferred_by_planner_cli(self):
+        with tempfile.TemporaryDirectory(prefix='unresolved-source-') as d:
+            h=Path(d);source=h/'story.txt';source.write_text(STORIES[1])
+            r=subprocess.run([sys.executable,str(R/'plan/planner.py'),'text',str(source),'3',str(h/'plan.json')],cwd=R,env=ENV,capture_output=True,text=True,timeout=40)
+            self.assertEqual(r.returncode,3,r.stdout+r.stderr)
+            self.assertIn('PLN-03',r.stdout)
     def test_generic_story_through_finishing(self):
         with tempfile.TemporaryDirectory(prefix='f-pipeline-') as d:
             p,out=make_project(Path(d).resolve(),int(os.environ.get("MANHWA_PIPELINE_STORY","0")));r,rep,m=runner(p,out)

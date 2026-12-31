@@ -38,6 +38,31 @@ class Tests(unittest.TestCase):
                 self.assertEqual(w['air_roster']['format'],'air-roster-1')
                 self.assertEqual(w['actor_state_plan']['cuts'],[x['i'][0] for x in s['shots']])
                 self.assertEqual(W.digest(w),W.digest(compile(p,s,d,m,diagnostic=True)))
+    def test_registered_thing_gaze_static_and_dynamic_hold(self):
+        # Named prop from actual stage/solver, not a hand-supplied gaze pixel
+        # or point; the stage's finite surface and height define its centre.
+        p,s,d=data(1,'A clerk waits by a wooden counter in a room. The clerk looks at a clock.')
+        who=p['characters'][0]['id'];target=next(a['target'] for a in p['actions'] if a['verb']=='look')
+        request=next(a for a in s['requests'] if a['verb']=='look');request['target']={'thing':target}
+        d['actors'][who][0]['attention']={'kind':'prop','prop':target}
+        d['stage_sha256']=W.raw_sha(W.canon(s))
+        with tempfile.TemporaryDirectory() as tmp:
+            M,_,why=S.solve_bundle(s,{'small':numeric_skeleton(Path(tmp),'small')});self.assertIsNotNone(M,why)
+            x=M['samples'][0]['actors'][who]['joints']['head'];y=M['samples'][1]['actors'][who]['joints']['head']
+            d['air']['entities'][0]['initial_tip_velocity_mps']=[(b-a)*240 for a,b in zip(x,y)]
+            out=compile(p,s,d,M,diagnostic=True)
+            self.assertIsNotNone(out['actor_state_plan'],out['unresolved'])
+            thing=next(t for t in s['things'] if t['id']==target);expected=[thing['at']['p'][0],thing['shape']['size'][1]/2,thing['at']['p'][1]]
+            self.assertTrue(all(st['attention']=={'kind':'point','point_m':expected} for st in out['actor_state_plan']['cast'][0]['states']))
+            bad=copy.deepcopy(d);bad['actors'][who][0]['attention']={'kind':'point','point_m':[expected[0],expected[1]+.1,expected[2]]}
+            with self.assertRaisesRegex(W.WorldPlanError,'attention point differs'):compile(p,s,bad,M,diagnostic=True)
+            wrong=copy.deepcopy(d);wrong['actors'][who][0]['attention']={'kind':'prop','prop':'counter'}
+            with self.assertRaisesRegex(W.WorldPlanError,'identity contradicts'):compile(p,s,wrong,M,diagnostic=True)
+            shifted=copy.deepcopy(M);next(x for x in shifted['objects'] if x['id']==target)['transforms'][0]['p'][0]+=.05
+            self.assertIsNone(compile(p,s,d,shifted,diagnostic=True)['actor_state_plan'])
+            dynamic=copy.deepcopy(M);obj=next(x for x in dynamic['objects'] if x['id']==target);obj['static']=False
+            obj['transforms']=[copy.deepcopy(obj['transforms'][0]) for _ in range(M['samples_n'])];obj['transforms'][-1]['p'][0]+=.2
+            out=compile(p,s,d,dynamic,diagnostic=True);self.assertIsNone(out['actor_state_plan']);self.assertTrue(any('static metric target' in q['why'] for q in out['unresolved']))
     def test_missing_author_state_blocks(self):
         p,s,d=data(0);d['actors']={};w=compile(p,s,d,diagnostic=True)
         self.assertIsNone(w['actor_state_plan']);self.assertEqual(w['status'],'BLOCKED')
