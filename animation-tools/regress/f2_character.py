@@ -6,7 +6,7 @@ case needs an approved sheet or a review, it is signed with a key made for this 
 
 A planted fault counts as caught only when the rule it is meant for gives no FAIL on the same scene without the fault and FAILs with it, and the
 finding names the right part. The other rules that newly fail are printed, so a fault that trips the wrong rule shows."""
-import atexit, copy, json, os, shutil, sys, tempfile, time
+import atexit, base64, copy, json, os, shutil, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import cv2, numpy as np
@@ -19,12 +19,17 @@ ONLY = ' '.join(sys.argv[1:]); CASES = []; START = time.time()
 
 class TestObserver:
     """FOR TESTS ONLY, and only in this file: stands where studio/observer.py stands. It trusts exactly the observations this run wrote down in `seen`:
-    the whole observed block, for one picture and one moment. Every record gets a receipt of its own. Production code has no way to it."""
+    the whole observed block, for one picture, one moment, what it was made from and the parts owed. A receipt of the studio's own form goes to the real module. Every record gets a receipt of its own. Production code has no way to it."""
     def __init__(self): self.seen = set()
-    def mark(self, record, picture, clock): return CM.sha_data([record, picture, clock])
-    def enroll(self, ev, when): ev['observed']['receipt'] = f'test-{len(self.seen)}'; self.seen.add(self.mark(ev['observed'], ev['image']['sha256'], when))
-    def trusted(self, record, picture_sha256, clock, artifact): ok = self.mark(record, picture_sha256, clock) in self.seen; return ok, 'enrolled for this test' if ok else 'no receipt for this observation'
-AS.OBSERVER = OBSERVER = TestObserver()
+    def mark(self, *said): return CM.sha_data(said)
+    def enroll(self, ev, when): ev['observed']['receipt'] = f'test-{len(self.seen)}'; self.seen.add(self.mark(ev['observed'], ev['image']['sha256'], when, ev.get('bound_to'), owed(ev)))
+    def trusted(self, record, picture_sha256, clock, artifact, units):
+        if isinstance(record.get('receipt'), dict): return OB.trusted(record, picture_sha256, clock, artifact, units)
+        ok = self.mark(record, picture_sha256, clock, artifact, units) in self.seen; return ok, 'enrolled for this test' if ok else 'no receipt for this observation'
+def owed(ev):
+    """every part of the made-up bodies, and what the evidence expects of others"""
+    who = next(r['actor'] for r in ev['expected']['parts']); return sorted({f'{who}.{side}.{name}' for side, name in list(PT.BODY) + [('C', 'collar')]} | {r['id'] for r in ev['expected']['parts'] if r.get('actor') != who})
+OB = AS.OBSERVER; AS.OBSERVER = OBSERVER = TestObserver()          # OB: the real studio/observer.py
 
 
 def case(name):
@@ -580,6 +585,51 @@ untrusted('asm copied marks moved half a pixel', edit=_nudged, trusted=False)
 untrusted('asm observer named but not trusted', trusted=False)
 
 
+_real, _lock = {}, threading.Lock()
+def real():
+    """the same scene through the real studio/observer.py: an observer lent with test_list, run in a process of its own on the picture alone. This one does
+    not see: it looks the picture up in a table made for this test. So it proves the way a run is recorded and checked, and nothing about seeing."""
+    with _lock:
+        if _real: return _real
+        d = T / 'real'; s = front(); gone = lambda L: L.pop(('L', 'hand')); shots = {}
+        for name, sc, change in (('tall', s, None), ('small', front(SMALL), None), ('tall, no hand', s, gone), ('small, no hand', front(SMALL), gone)):
+            L = sc.paint(); change and change(L); shots[name] = sc.draw(L, d / name.replace(', ', '-').replace(' ', '-'))
+        folder = lambda n: d / n.replace(', ', '-').replace(' ', '-'); raw = lambda n: (folder(n) / shots[n]['image']['path']).read_bytes(); again = lambda b: cv2.imencode('.png', cv2.imdecode(np.frombuffer(b, np.uint8), 1))[1].tobytes()
+        table = {CM.sha_bytes(again(raw(n))): [dict(id=p['id'], landmarks=p['landmarks'], visible_png=base64.b64encode((folder(n) / p['visible']['path']).read_bytes()).decode()) for p in e['observed']['parts']] for n, e in shots.items()}
+        eye = d / 'eye.py'; eye.write_text('import sys, json, hashlib\nT = json.loads(' + repr(json.dumps(table)) + ')\njson.dump(dict(parts=T[hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()]), open(sys.argv[2], "w"))\n')
+        def launch(job, picture):
+            with tempfile.TemporaryDirectory(dir=T) as w:
+                (Path(w) / 'picture.png').write_bytes(again(picture)); q = subprocess.Popen([sys.executable, '-I', job['script'], 'picture.png', 'seen.json'], cwd=w); job.update(pid=q.pid, exit=q.wait()); return json.loads((Path(w) / 'seen.json').read_text())
+        hand = lambda there: lambda parts: any(i.endswith('.L.hand') for i in parts) == there
+        entry = dict(command=[str(eye)], version='1', code=OB.code_digest(eye)); entry['tested'] = OB.try_out(entry, [(n, 'fault' if 'no hand' in n else 'control', raw(n), hand('no hand' not in n)) for n in shots], launch)
+        def judged(units=None, edit=None):
+            ev = copy.deepcopy(shots['tall']); job = OB.begin('made-up reader'); parts = OB.parts_of(launch(job, raw('tall')), folder('tall')); pixels = cv2.imdecode(np.frombuffer(raw('tall'), np.uint8), 1).tobytes()
+            ev['observed'] = dict(source='observer', observer=dict(name='made-up reader', version='1'), parts=parts, receipt=OB.finish(job, raw('tall'), pixels, s.when, ev['bound_to'], units or owed(ev), parts, job['pid'], job['exit']))
+            if edit: edit(ev, folder('tall'))
+            return AS.judge(ev, folder('tall'), s.b.skel, s.P, s.cam, s.b.sheet, s.b.who, s.facing, s.now, (), TRUST, s.when)
+        ids = owed(shots['tall'])
+        def renderer(ev, d): ev['observed']['parts'] = copy.deepcopy(shots['tall']['observed']['parts']); _nudged(ev, d)          # the renderer's own labels under the observer's receipt
+        with OB.test_list({'made-up reader': entry}):
+            _real.update(good=judged(), fewer=judged(ids[1:]), more=judged(ids + ['somebody.L.hand']), other=judged(sorted(set(ids[1:]) | {'somebody.L.hand'})), nudged=judged(edit=_nudged), renderer=judged(edit=renderer),
+                         bound=judged(edit=lambda ev, d: ev['bound_to'].update(plan='8' * 64)), bare=judged(edit=lambda ev, d: ev['observed'].pop('receipt')))
+        _real['after'] = OB.enrolled('made-up reader')[0]; return _real
+def refused_(F, why): f = says(F, 'ASM-15', 'NEEDS REVIEW'); return f is not None and why in f['observed'] and CM.verdict(F) != 'PASS' and not any(f['verdict'] == 'PASS' for f in F if f['rule'].startswith('ASM') and f['rule'] != 'ASM-01')
+
+
+@case('asm run of a lent observer is trusted')
+def _():
+    r_ = real(); F = r_['good']; own = sorted({f['rule'] for f in F if f['verdict'] == 'PASS' and f['rule'].startswith('ASM')}); left = sorted({f['rule'] for f in F if f['verdict'] == 'NEEDS REVIEW'})
+    return OB.__file__.endswith('studio/observer.py') and says(F, 'ASM-15', 'PASS') is not None and 'TEST LIST' in says(F, 'ASM-15', 'PASS')['observed'] and not fails(F) and {'ASM-01', 'ASM-02', 'ASM-05', 'ASM-06', 'ASM-09'} <= set(own) and r_['after'] is None, f'passes {own}; left for review {left}; no FAIL; off the list again afterwards'
+
+
+@case('asm receipt for other parts')
+def _(): r_ = real(); return all(refused_(r_[k], 'other parts than the ones owed') for k in ('fewer', 'more', 'other')), short(says(r_['fewer'], 'ASM-15', 'NEEDS REVIEW'))
+
+
+@case('asm copied marks under a real receipt')
+def _(): r_ = real(); return all(refused_(r_[k], 'not the ones its observer gave') for k in ('nudged', 'renderer')) and refused_(r_['bare'], 'no receipt') and refused_(r_['bound'], 'other versions') and 'ASM-01' in fails(r_['bound']), short(says(r_['nudged'], 'ASM-15', 'NEEDS REVIEW'))
+
+
 @case('asm no observer module')
 def _():
     out = []
@@ -588,7 +638,7 @@ def _():
         def trusted(self, *a):
             if self.answer == 'raise': raise RuntimeError('no receipt store')
             return self.answer
-    for module in (None, Says((1, 'one')), Says(('yes', '')), Says((False, 'no')), Says('raise'), Says(None)): out.append(AS._trust(type('C', (), dict(ev=dict(image=dict(path='a', sha256='b')), observed={}))(), {}, module))
+    for module in (None, Says((1, 'one')), Says(('yes', '')), Says((False, 'no')), Says('raise'), Says(None)): out.append(AS._trust(type('C', (), dict(ev=dict(image=dict(path='a', sha256='b')), observed={}, claims={}, actor='a', expected=[('L', 'hand')]))(), {}, module))
     return not any(ok for ok, _ in out), '; '.join(w for _, w in out)[:300]
 
 

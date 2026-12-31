@@ -21,8 +21,10 @@ What revision 2 leaves open, as this gate reads it:
   bound_to values are SHA-256 strings, or {"sha256": ...}
 Things that are not this body (props, other people, a shadow) are expected parts with another `actor`.
 
-TRUST. An observation is evidence only when studio/observer.py says so: trusted(record, picture_sha256, clock, artifact) -> (bool, why).
-  record = the `observed` block, whole; clock = {shot, frame, i, fps}; artifact = {id, sha256, bound_to} of the picture. It must answer True and nothing like it.
+TRUST. An observation is evidence only when studio/observer.py says so: trusted(record, picture_sha256, clock, artifact, units) -> (bool, why).
+  record = the `observed` block, whole; clock = {shot, frame, i, fps}; artifact = the `bound_to` of the evidence (ASM-01 holds it against what is current);
+  units = the ids of the parts owed: every part this body has, whatever the evidence lists, and the parts of others that it expects. It must answer True and nothing
+  like it. An observer sees only the picture and cannot name layers, so a trusted one may leave `layer` out.
   Anything else, and a missing module, is untrusted: the rules still run and still FAIL, but what would have passed is NEEDS REVIEW with evidence kind "proxy"
   (ASM-01, which this file measures itself on the files, excepted), and ASM-15 says why. So a picture without a trusted observer always needs a person.
 
@@ -49,7 +51,7 @@ import provenance as PV, parts as PT, skeleton as SK
 try: import observer as OBSERVER          # studio/observer.py. Tests put their own in its place; nothing in production can
 except ImportError: OBSERVER = None
 
-VERSION = 'asm-2'; FORMAT = 'parts-2'
+VERSION = 'asm-3'; FORMAT = 'parts-2'
 # Lengths are shares of the body's standing height as it would be drawn at that joint's depth, so they hold at any size and distance.
 # ALL are engineering choices made on plain test figures. None has been tuned on real drawings: they need a reviewer.
 TOL = dict(
@@ -292,7 +294,7 @@ def _canonical(c, s, rows, seen, layers):
         if o is None: continue
         l = by.get((r['actor'], r['side'], r['name']))
         if l is None: s.bad('layers', f"{r['id']}: the canonical list has no layer for this part") if r['actor'] == c.actor else s.ask('layers', f"{r['id']}: the canonical list has no layer for it")
-        elif o.get('layer') != l['id']: s.bad('layers', f"{r['id']}: observed on layer {o.get('layer')!r}, the canonical one is {l['id']!r}")
+        elif o.get('layer') != l['id'] and not (c.independent and 'layer' not in o): s.bad('layers', f"{r['id']}: observed on layer {o.get('layer')!r}, the canonical one is {l['id']!r}")
         for k, want in (('actor', r['actor']), ('side', r['side']), ('name', r['name'])):
             if k in o and o[k] != want: s.bad('layers', f"{r['id']}: observed as {k} {o[k]!r}, expected {want!r}")
     s.ok('layers')
@@ -908,11 +910,16 @@ RULES = (('ASM-02', _present), ('ASM-04', _reuse), ('ASM-05', _joins), ('ASM-06'
          ('ASM-09', _fingers), ('ASM-11', _widths), ('ASM-12', _palette), ('ASM-14', _strays))
 
 
+def _owed(c):
+    """ids of the parts an observer of this picture must have been run for"""
+    own = {f'{c.actor}.{side}.{name}' for side, name in c.expected}
+    return sorted(own | {r['id'] for r in c.claims.get('parts') or [] if _row_ok(r) and r['actor'] != c.actor})
+
+
 def _trust(c, clock, module=None):
     """was the observed side made by an observer the studio trusts, from this picture alone? -> (bool, why)"""
     if module is None: return False, 'studio/observer.py is not there, so no observer is trusted'
-    image = c.ev.get('image') or {}
-    try: ok, why = module.trusted(c.observed, image.get('sha256'), clock, dict(id=image.get('path'), sha256=image.get('sha256'), bound_to=c.ev.get('bound_to')))
+    try: ok, why = module.trusted(c.observed, (c.ev.get('image') or {}).get('sha256'), clock, c.ev.get('bound_to'), _owed(c))
     except Exception as x: return False, f'the observer check broke: {type(x).__name__}: {str(x)[:120]}'
     return ok is True, str(why)
 
@@ -938,7 +945,7 @@ def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, b
     if not_judged: out = [finding(r, 'NEEDS REVIEW', actor, WANT[r], not_judged, [], ['picture'], 'picture') for r in WANT]
     else:
         c = Case(ev, base, skel, joints, projection, sheet, actor); run = lambda rule, fn, *a: guarded(rule, actor, WANT[rule], fn, c, *a); c.twice, c.strange = [], []
-        F = {'ASM-01': run('ASM-01', _read, bound, when)}; c.independent, why = _trust(c, {k: when.get(k) for k in ('shot', 'frame', 'i', 'fps')}, OBSERVER)
+        c.independent, why = _trust(c, {k: when.get(k) for k in ('shot', 'frame', 'i', 'fps')}, OBSERVER); F = {'ASM-01': run('ASM-01', _read, bound, when)}
         if skel.data['sheet']['sha256'] != bound.get('sheet'): F['ASM-01'].append(finding('ASM-01', 'FAIL' if bound.get('sheet') else 'NEEDS REVIEW', f'{actor}|sheet', WANT['ASM-01'], 'stale: the skeleton was built from another version of the character sheet' if bound.get('sheet') else 'the caller did not say which character sheet is current', [], ['sheet'], 'check of the evidence'))
         F['ASM-13'] = run('ASM-13', _hidden); F['ASM-10'] = run('ASM-10', _order)
         F.update({rule: run(rule, fn) for rule, fn in RULES}); F['ASM-03'] = run('ASM-03', _ownership, verdict(F['ASM-10']) == 'PASS')
@@ -968,5 +975,5 @@ REGISTRY = [
     _r('ASM-12', 'part', dict(hue=TOL['hue'], light=TOL['light'], share=TOL['colour_share'], odd=TOL['odd']), ['asm palette of another character', 'asm odd patch in a part']),
     _r('ASM-13', 'claim', dict(least=TOL['hidden'], whole=1., place=TOL['place']), ['asm hidden claim with the mask of the head', 'asm hidden claim with a mask elsewhere', 'asm hidden behind something not nearer', 'asm false hidden claim', 'asm false out of frame claim'], ['assembled hidden far arm']),
     _r('ASM-14', 'check of the picture', TOL['stray'], ['asm extra arm painted only', 'asm mask of nothing', 'asm hole in the colour of the background', 'asm sleeve in the colour of the background']),
-    _r('ASM-15', 'observer', 'none', ['asm renderer relabelled as observer', 'asm copied marks moved half a pixel', 'asm no observer module'], src='exact: studio/observer.py decides'),
+    _r('ASM-15', 'observer', 'none', ['asm renderer relabelled as observer', 'asm copied marks moved half a pixel', 'asm no observer module', 'asm receipt for other parts', 'asm copied marks under a real receipt'], src='exact: studio/observer.py decides'),
 ]
