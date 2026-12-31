@@ -58,7 +58,9 @@ def fingerprint(kind,sha256,parents,shot,frames,draft):
     return hashlib.sha256(json.dumps([kind,sha256,sorted((p['id'],p['fp'],p['version']) for p in parents),shot,frames,bool(draft)],sort_keys=True).encode()).hexdigest()
 def finding_id(e):
     fr=e.get('frames'); fr='-'.join(map(str,fr)) if isinstance(fr,(list,tuple)) else 'all'
-    return f"{e.get('rule','?')}/{e.get('shot','all')}/{fr}/"+hashlib.sha1(str(e.get('observed','')).encode()).hexdigest()[:8]
+    of=str(e.get('observed','')); who={k:e[k] for k in('entity','unit','units') if e.get(k) not in(None,'',[],())}
+    if who: of+='\n'+json.dumps(who,sort_keys=True,default=str)      # two entities with the same words are two findings: one decision never settles both
+    return f"{e.get('rule','?')}/{e.get('shot','all')}/{fr}/"+hashlib.sha1(of.encode()).hexdigest()[:8]
 def gates_for(policy,kind):
     """(gates, problem). A kind must be named by the policy; no gates is allowed only for a declared raw input."""
     G=policy.get('gates',{})
