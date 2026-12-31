@@ -7,7 +7,7 @@ import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,c
 sys.path+=[str(R),str(R/'character'),str(R/'finish'),str(R/'render'),str(R/'assets'),str(R/'world')]; import art_on_record, conversion, voice, sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG
-from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP
+from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE
@@ -31,7 +31,7 @@ POLICY=dict(
   'stage':{'stage':NG.RULES},
   'actor-state-tracks':{'actors':WG.RULES,'actor-art':'not-built'},
   'actor-state-plan':{'plan':NG.RULES,'source-proof':WSP.RULES}, 'actor-visibility':{'visibility':'not-built'},
-  'air-tracks':{'air':WG.RULES,'physical-air':'not-built'},
+  'air-tracks':{'air':WG.RULES,'physical-air':AINV.RULES},
   'air-spec':{'spec':NG.RULES,'material-proof':WSP.RULES},'air-roster':{'roster':NG.RULES,'material-proof':WSP.RULES},
   'world-compile':{'compile':NG.RULES,'source-proof':WSP.RULES},
   'world-directives':{'source-proof':WSP.RULES},

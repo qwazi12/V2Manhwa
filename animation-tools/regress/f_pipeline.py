@@ -13,8 +13,11 @@ import worker as W
 
 def make_project(h,k):
     P,_,contract,ss,paths=contract_fixture(k,h); key=next(iter(ss)); raw=h/'story.txt';raw.write_text(STORIES[k])
+    # A real actor-specific numeric fixture, never a production-approved rig.
+    # The guide must not be asked to equate fixture-tall with another actor.
+    src_rig=Path(paths[key]);rig=json.loads(src_rig.read_text());who=P['characters'][0]['id'];rig['character']=who;src_rig.write_bytes(W.canon(rig)+b'\n')
+    contract['actors'][who]['character_id']=who;contract['actors'][who]['skeleton_sha256']=W.sha(src_rig.read_bytes())
     constraint=write(h/'contract-template.json',contract);world_template=write(h/'world-template.json',world_data(k)[2]); intent=write(h/'audio-intent.json',dict(format='audio-intent-1',narration='wordless',effects=True,reason='explicit diagnostic text-only fixture'))
-    src_rig=Path(paths[key])
     helper=h/'helper.py'
     helper.write_text("""import sys,json,hashlib
 from pathlib import Path
@@ -70,8 +73,9 @@ elif mode=='copy':Path(sys.argv[3]).write_bytes(Path(sys.argv[2]).read_bytes())
       dict(id='shots',needs=['plan','stage','motion','audio-intent'],diagnostic=True,run=['{py}','finish/shot_plan.py','--inputs','{inputs}','--output','{stage}/shot-plan'],makes=[o('shots','shot-plan','shot-plan/shots.json')]),
       dict(id='exposure',needs=['motion','shots'],diagnostic=True,run=['{py}','finish/xsheet.py','build','{out}/motion/motion.json','{out}/shot-plan/shots.json','{stage}/xsheet.json'],makes=[o('xsheet','xsheet','xsheet.json')]),
       dict(id='picture',needs=['motion','camera','exposure','rig'],diagnostic=True,run=['{py}','finish/layerplan.py','build','{out}/motion/motion.json','{out}/camera/camera.json','{out}/xsheet.json','{stage}/layerplan.json','160','120','{out}/rig.json'],makes=[o('layerplan','picture-plan','layerplan.json')]),
+      dict(id='guides',needs=['stage','motion','camera','exposure','picture','rig'],diagnostic=True,run=['{py}','finish/native_guides.py','--inputs','{inputs}','--output','{stage}/guides','--diagnostic'],makes=[o('guides','native-guides','guides/native-guides.json')]),
       dict(id='sound',needs=['motion','shots','rig','wind-source','wind-contract','wind-pin','wind-field'],diagnostic=True,run=['{py}','finish/soundplan.py','build','{out}/motion/motion.json','{out}/shot-plan/shots.json','{stage}/soundplan.json','{out}/wind-source/wind.json','{out}/wind-pin/wind-pin.json','{out}/wind-contract/wind-contract.json','{out}/rig.json'],makes=[o('soundplan','sound-plan','soundplan.json')]),
-      dict(id='production',needs=['picture','sound','actor-tracks','air-tracks'],run=H+['copy',str(raw),'{stage}/never.txt'],makes=[o('never','data','never.txt')])
+      dict(id='production',needs=['picture','sound','actor-tracks','air-tracks','guides'],run=H+['copy',str(raw),'{stage}/never.txt'],makes=[o('never','data','never.txt')])
     ]
     p=write(h/'project.json',dict(name='generic-story-diagnostic-'+str(k),fps=[24,48,60],source=dict(origin='synthetic regions and fixture skeleton, NOT production-approved'),stages=s))
     return p,h/'out'
@@ -83,10 +87,11 @@ class Pipeline(unittest.TestCase):
             print('STAGES',[(x['stage'],x['state'],x.get('gates')) for x in rep['stages']],flush=True)
             print('GATE FINDINGS',[(v['artifact'],v['gate'],[(f.get('rule'),f.get('observed')) for f in v['evidence'] if f.get('verdict') not in ('PASS','NOT APPLICABLE')][:4]) for v in m['verdicts'] if v['artifact'] in ('plan','metric-layout',STAGE,MOTION,'solved-camera','xsheet','layerplan','soundplan','shots')],flush=True)
             self.assertTrue(rep['release']['blocked']);self.assertNotIn('never',m['artifacts'])
-            for sid in ('source','plan','rig','constraints','layout','stage','motion','world-directives','actor-plan','air-roster','air-spec','actor-tracks','air-tracks','wind-authoring','wind-source','wind-contract','wind-pin','wind-field','camera','shots','exposure','picture','sound'):
+            for sid in ('source','plan','rig','constraints','layout','stage','motion','world-directives','actor-plan','air-roster','air-spec','actor-tracks','air-tracks','wind-authoring','wind-source','wind-contract','wind-pin','wind-field','camera','shots','exposure','picture','guides','sound'):
                 log=out/'logs'/(sid+'.log');self.assertIn(row(rep,sid)['state'],('RAN','CURRENT'),(sid,row(rep,sid),log.read_text()[-4000:] if log.exists() else '',r.stdout[-4000:],r.stderr[-2000:]))
             for sid,aid,g in [('plan','plan','plan'),('layout','metric-layout','layout'),('motion',MOTION,'temporal'),('motion',MOTION,'export'),('shots','shots','shots'),('exposure','xsheet','xsheet'),('picture','layerplan','layerplan')]:self.assertEqual(row(rep,sid)['gates'][aid][g],'PASS',(sid,g))
             self.assertEqual(row(rep,'sound')['gates']['soundplan']['soundplan'],'PASS')
+            self.assertEqual(row(rep,'guides')['gates']['guides']['native-guides'],'NEEDS REVIEW');self.assertTrue(any(v['artifact']=='guides' and v['gate']=='native-guides' and any(f['verdict']=='PASS' for f in v['evidence']) for v in m['verdicts']))
             for sid in ('wind-source','wind-contract','wind-pin'):
                 self.assertEqual(row(rep,sid)['gates'][sid][sid],'NEEDS REVIEW');self.assertTrue(any(v['artifact']==sid and v['gate']==sid and any(f['verdict']=='PASS' for f in v['evidence']) for v in m['verdicts']))
             self.assertEqual(row(rep,'wind-field')['gates']['wind-field']['physical-wind'],'NEEDS REVIEW');self.assertTrue(any(v['artifact']=='wind-field' and v['gate']=='physical-wind' and any(f['verdict']=='PASS' for f in v['evidence']) for v in m['verdicts']))

@@ -20,6 +20,8 @@ class Tests(unittest.TestCase):
     return {i:dict(path=str(m.file(i).resolve()),kind=m.d['artifacts'][i]['kind'],version=m.d['artifacts'][i]['version'],fingerprint=m.d['artifacts'][i]['fp'],sha256=m.d['artifacts'][i]['sha256'],draws=None,draft=bool(m.d['artifacts'][i]['draft']),parents=m.d['artifacts'][i]['parents']) for i in ids}
    for mode,kind,gate,parents in [('actors','actor-state-tracks','actors',['plan','stage','motion','actor-plan']),('air','air-tracks','air',['stage','motion','roster','spec'])]:
     e=entries(parents);built=W.build(e,mode);q=reg(mode,kind,next(iter(built.values())),parents);v=G.run_gates(m,mode,P.POLICY,G.Ctx(R,{},q,m=m,id=mode));self.assertEqual(v[gate],'NEEDS REVIEW',m.verdict(mode,gate)['evidence']);self.assertTrue(any(x['verdict']=='PASS' for x in m.verdict(mode,gate)['evidence']))
+    if mode=='air':
+     self.assertEqual(v['physical-air'],'NEEDS REVIEW');self.assertTrue(any(x['verdict']=='PASS' for x in m.verdict(mode,'physical-air')['evidence']))
     broken=entries(parents);broken['motion']['parents']=[]
     with self.assertRaises(ValueError):W.build(broken,mode)
 if __name__=='__main__':unittest.main(verbosity=2)

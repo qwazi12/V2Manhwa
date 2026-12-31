@@ -70,6 +70,17 @@ class Tests(unittest.TestCase):
             fx.ledger['claims'].pop();fx.save_ledger()
             self.assertNotEqual(GS.run_gates(fx.m,'directives',PL.POLICY,fx.ctx('directives'))['source-proof'],'PASS')
         finally:fx.tearDown()
+    def test_exact_registered_external_code_scope(self):
+        from assets import pack_gate as PG
+        with tempfile.TemporaryDirectory(prefix='pack-code-scope-') as x:
+            h=Path(x).resolve();out=h/'out';out.mkdir();helper=h/'explicit.py';helper.write_text('x=1\n');foreign=h/'foreign.py';foreign.write_text('x=2\n')
+            m=Manifest(out/'manifest.json',project='code-scope')
+            def reg(i,k,p):m.register(i,k,os.path.relpath(p,out))
+            reg('script','code',helper);reg('foreign','code',foreign);reg('wrong-kind','data',helper);reg('repo-code','code',R/'finish/native_guides.py')
+            c=GS.Ctx(R,dict(stages=[dict(run=['{py}',str(helper)])]),helper,m=m,id='script');decl=PG._declared(c)
+            self.assertEqual(PG._pin(m,'script',decl)[0],helper);self.assertEqual(PG._pin(m,'repo-code',decl)[0],(R/'finish/native_guides.py').resolve())
+            for i in ('foreign','wrong-kind'):
+                with self.subTest(i=i),self.assertRaises(ValueError):PG._pin(m,i,decl)
     def test_actual_wind_route_stays_diagnostic(self):
         import wind_adapter as W
         with tempfile.TemporaryDirectory() as tmp:

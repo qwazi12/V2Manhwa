@@ -22,7 +22,7 @@ sys.path.insert(0,str(R/'studio'))
 from manifest import Manifest, fingerprint, sha
 from assets import pack as P
 
-RULES='pack-record-1'
+RULES='pack-record-2'
 REGISTRY=[
  dict(id='PAC-01',family='asset',purpose='current catalog/pack and all required ancestor files are exactly on record',
       applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['manifest.json','asset-catalog','asset-pack'],unit='asset',tolerance='exact',tolerance_source='exact manifest and content comparison',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_unregistered_art','c3_pack_gate:test_stale_parent','c3_pack_gate:test_foreign_catalog']),
@@ -51,11 +51,11 @@ def _finding(c,rule,verdict,text,units):
                     checker='assets/pack_gate.py',checker_version=RULES))
 
 
-def _inside(root,path,declared):
+def _inside(root,path,declared,*,code=False):
     """Runner permits source/given files outside out/, but only exact paths
     declared in the current validated project. Never follow arbitrary manifest paths."""
     root=Path(root).resolve(); p=Path(os.path.abspath(path)); resolved=p.resolve()
-    require(resolved.is_relative_to(root) or resolved in declared,'registered file outside output root and declared source inputs')
+    require(resolved.is_relative_to(root) or resolved in declared or (code and (resolved.is_relative_to(R.resolve()) or resolved in getattr(declared,'code',set()))),'registered file outside output root and declared source/code inputs')
     require(p==resolved,'symlink in registered file path')
     require(p.is_file(),'registered file missing')
     return p
@@ -64,7 +64,7 @@ def _inside(root,path,declared):
 def _pin(m,i,declared):
     a=m.d.get('artifacts',{}).get(i)
     require(isinstance(a,dict) and type(a.get('version')) is int and a['version']>0 and a.get('id')==i,'invalid or missing record '+str(i))
-    p=_inside(m.root.resolve(),m.root.resolve()/a['path'],declared)
+    p=_inside(m.root.resolve(),m.root.resolve()/a['path'],declared,code=a['kind']=='code')
     require(P.HEX.fullmatch(str(a.get('sha256',''))) and sha(p)==a['sha256'],'changed registered bytes '+i)
     require(fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))==a.get('fp'),'changed manifest fingerprint '+i)
     return p,a
@@ -85,9 +85,25 @@ def _closure(m,start,declared):
     return records
 
 
+class Declared(set):
+    # Separate script closure from source/art authorization. The code allowance
+    # must not let someone relabel an arbitrary executable path as data/plate.
+    def __init__(self,*args):super().__init__(*args);self.code=set()
+
 def _declared(c):
-    return {(Path(c.root)/f).resolve() for st in (c.project.get('stages') or []) if isinstance(st,dict)
-            for f in st.get('files') or [] if isinstance(f,str)}
+    root=Path(c.root).resolve();stages=[s for s in c.project.get('stages',[]) if isinstance(s,dict)]
+    out=Declared((root/f).resolve() for st in stages for f in st.get('files',[]) if isinstance(f,str))
+    from studio.code_closure import closure
+    for st in stages:
+        cwd=root/st.get('cwd','.')
+        for x in st.get('run',[])[1:]:
+            if not isinstance(x,str) or '{' in x or '}' in x:continue
+            q=Path(os.path.abspath(cwd/x));p=q.resolve()
+            if q==p and p.suffix=='.py' and p.is_file() and not p.is_relative_to(R.resolve()):
+                # Explicit external command operand is already validated by
+                # runner; rederive its local script dependency closure only.
+                out.code.update(closure(p,R,{'out','archive','audit','projects'}))
+    return out
 
 
 def _only(m,a,records,kind):
