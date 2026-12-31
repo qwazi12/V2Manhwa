@@ -1090,6 +1090,14 @@
   "wounded",
   "other",
   "same",
+  "last",
+  "eldest",
+  "elder",
+  "oldest",
+  "youngest",
+  "tallest",
+  "shortest",
+  "larger",
   "sudden",
   "strong",
   "weak"
@@ -1185,8 +1193,149 @@
   "big",
   "small",
   "fat",
-  "thin"
+  "thin",
+  "elder",
+  "oldest",
+  "eldest",
+  "youngest",
+  "tallest",
+  "shortest",
+  "bigger",
+  "smaller",
+  "last",
+  "same"
  ],
+ "sides": {
+  "age": [
+   [
+    "old",
+    "older",
+    "oldest",
+    "elder",
+    "eldest"
+   ],
+   [
+    "young",
+    "younger",
+    "youngest"
+   ]
+  ],
+  "height": [
+   [
+    "tall",
+    "taller",
+    "tallest"
+   ],
+   [
+    "short",
+    "shorter",
+    "shortest"
+   ]
+  ],
+  "size": [
+   [
+    "big",
+    "bigger",
+    "large",
+    "larger"
+   ],
+   [
+    "small",
+    "smaller",
+    "little"
+   ]
+  ],
+  "build": [
+   [
+    "fat"
+   ],
+   [
+    "thin"
+   ]
+  ],
+  "strength": [
+   [
+    "strong",
+    "stronger"
+   ],
+   [
+    "weak",
+    "weaker"
+   ]
+  ],
+  "place": [
+   [
+    "left"
+   ],
+   [
+    "right"
+   ]
+  ],
+  "order": [
+   [
+    "first"
+   ],
+   [
+    "second"
+   ],
+   [
+    "third"
+   ],
+   [
+    "last"
+   ]
+  ],
+  "colour": [
+   [
+    "red",
+    "crimson",
+    "scarlet"
+   ],
+   [
+    "blue"
+   ],
+   [
+    "green"
+   ],
+   [
+    "black"
+   ],
+   [
+    "white"
+   ],
+   [
+    "grey",
+    "gray"
+   ],
+   [
+    "brown"
+   ],
+   [
+    "purple"
+   ],
+   [
+    "orange"
+   ],
+   [
+    "pink"
+   ],
+   [
+    "yellow"
+   ],
+   [
+    "golden"
+   ],
+   [
+    "silver"
+   ]
+  ]
+ },
+ "ordinals": {
+  "first": 0,
+  "second": 1,
+  "third": 2,
+  "last": -1
+ },
  "parts_of_place": [
   "edge",
   "side",

@@ -224,6 +224,60 @@ attempt('F5-W14', 'a pronoun beside words that were not read is never sure', lam
 left('F5-W09', 'a word with letters outside English', 'A boy opens a door na\u00efvely.', 'na\u00efvely')
 
 
+# ------------------------------------------------------------------ who 'the older one' is: words that pick one of several must be held by the choice they made
+def who(text):
+    """[(actor, verb, target)] of what is told after the first sentence, the sentences that carry a question, and the verdict"""
+    r = read(text); first = r['events'][0]['unit']; P = plan(text); return [(e['actor'], e['verb'], e['target']) for e in r['events'] if e['unit'] != first], {x['unit'] for x in r['unresolved']}, X.verdict(X.check(P)), P
+def picks(id, name, text, want, settled=True):
+    def f(): got, open_, v, P = who(text); return got == want and (not open_ and v == 'PASS' if settled else bool(open_) and v == 'NEEDS REVIEW'), f'{v}; {got}; {len(open_)} sentence(s) in question'
+    attempt(id, name, f)
+HELP = 'Two sisters walk through a forest. The older one stumbles over a root. The younger one grabs her sleeve and pulls her up. They laugh.'
+picks('F5-I01', 'the older one stumbles, the younger one helps her: two people', HELP, [('sister_1', 'stumble', 'root'), ('sister_2', 'grip', 'sister_1'), ('sister_2', 'pull', 'sister_1'), ('sister_1', 'laugh', None), ('sister_2', 'laugh', None)])
+picks('F5-I02', 'the first one, the second one', 'Two men sit in a hall. The first one stands. The second one leaves.', [('man_1', 'rise', None), ('man_2', 'leave', None)])
+picks('F5-I03', 'the tall one, the short one', 'Two girls run across a field. The tall one falls. The short one stops.', [('girl_1', 'fall', None), ('girl_2', 'stop', None)])
+PAIRS = [('The older one', 'The younger one'), ('The older boy', 'The younger boy'), ('The younger', 'The older'), ('The first one', 'The second one'), ('The first', 'The second'), ('The bigger one', 'The smaller one'), ('The left boy', 'The right boy'), ('The one on the left', 'The one on the right'),
+         ('The one in red', 'The one in blue'), ('The boy in the red coat', 'The boy in the green coat'), ('The boy with the white scarf', 'The boy with the black scarf'), ('One', 'The other'), ('One', 'The other one'), ('One boy', 'The other boy'), ('The tall one', 'The other one'), ('The strong one', 'The weak one')]
+def pairs():
+    bad = []
+    for a, b in PAIRS:
+        for text, want in ((f'Two boys run in a park. {a} falls. {b} stops.', [('boy_1', 'fall', None), ('boy_2', 'stop', None)]), (f"Two boys run in a park. {a} falls. {b} grabs his arm and pulls him up.", [('boy_1', 'fall', None), ('boy_2', 'grip', 'boy_1'), ('boy_2', 'pull', 'boy_1')])):
+            got, open_, v, P = who(text)
+            if got != want or open_ or v != 'PASS': bad.append((text, got, v))
+    return not bad, bad[:2] or f'{len(PAIRS)} pairs of words, two stories each: two people every time, nothing in question'
+attempt('F5-I04', 'age, order, size, side, clothing, colour, one and other', pairs)
+ONE = [('The older one falls. The older one stands up.', 'same word'), ('The older one falls. The same one stands up.', 'the same one'), ('The older one falls. The elder one stands up.', 'another word for it'), ('The one in red falls. The boy in red stands up.', 'same clothes'), ('The older one falls and stands up.', 'one sentence')]
+def one_person():
+    bad = [(t, g) for t, w in ONE for g, o, v, P in [who('Two boys run in a park. ' + t)] if g != [('boy_1', 'fall', None), ('boy_1', 'rise', None)] or o or v != 'PASS']; return not bad, bad or f'{len(ONE)} controls: one person does both, and it passes'
+attempt('F5-I05', 'one person who really does both', one_person)
+OPEN = ['One falls. The younger one stops.', 'One falls. One stops.', 'One boy falls. Another boy stops.', 'The tall one falls. The younger one stops.', 'The one with the scarf falls. The one with the hat stops.', 'The third one falls.', 'A boy falls.', 'The boy falls.', 'This one falls.', 'One falls. The other one laughs. The other one stops.']
+def in_question():
+    bad = [(t, g, v) for t in OPEN for g, o, v, P in [who('Two boys run in a park. ' + t)] if not o or v != 'NEEDS REVIEW']; return not bad, bad or f'{len(OPEN)} texts whose words do not settle who is meant: each says so and none passes'
+attempt('F5-I06', 'words that do not settle who is meant', in_question)
+def three(): g, o, v, P = who('Three men run in a park. The first one falls. The second one stops. The third one laughs.'); h = who('Three men run in a park. The first one falls. The other one stops.'); return g == [('man_1', 'fall', None), ('man_2', 'stop', None), ('man_3', 'laugh', None)] and not o and bool(h[1]), (g, 'the other of three: ' + h[2])
+attempt('F5-I07', 'three people: counted off they are three; "the other one" of three is a question', three)
+def outside(): g = [who(t)[1] for t in ('An old man walks in a park. Two boys run. The old one falls.', 'Two boys run in a park. Two girls walk. The tall one falls.', 'A man and a woman run in a park. The older one falls.')]; return all(g), g
+attempt('F5-I08', 'someone outside the group, or people who are not of a kind, may be meant', outside)
+picks('F5-I09', 'things too: the red box and the blue box', 'A man opens a red box in a kitchen. He opens a blue box. He closes the red box.', [('man', 'open', 'box_2'), ('man', 'close', 'box')])
+picks('F5-I10', 'nobody is their own brother', 'Two brothers walk in a forest. The older brother falls. His brother grabs his arm and pulls him up.', [('brother_1', 'fall', None), ('brother_2', 'grip', 'brother_1'), ('brother_2', 'pull', 'brother_1')])
+PH = plan(HELP); SWAP = {'sister_1': 'sister_2', 'sister_2': 'sister_1'}
+def swapped(P, unit, choice):
+    for x in P['reader']['events'] + P['actions']:
+        if x['unit'] == unit: x.update(actor=SWAP.get(x['actor'], x['actor']), target=SWAP.get(x['target'], x['target']))
+    for c in P['reader']['choices']:
+        if choice and c['unit'] == unit: c['chosen'] = SWAP[c['chosen']]
+    for r in P['reader']['account']:
+        if r['unit'] == unit: r['entity'] = SWAP.get(r['entity'], r['entity'])
+def not_offline(P): P['reader'].update(worker='another-reader', recorded_as='fixture')          # so that reading the source again does not give it away
+fault('F5-F49', 'two of a group swapped in what is told', 'PLN-22', PH, lambda P: (not_offline(P), swapped(P, '000_003', False)))
+fault('F5-F50', 'swapped in what is told and in the choice as well', 'PLN-22', PH, lambda P: (not_offline(P), swapped(P, '000_003', True)))
+fault('F5-F51', 'a choice taken out', 'PLN-22', PH, lambda P: P['reader']['choices'].pop())
+fault('F5-F52', 'a doubtful choice with its question taken away', 'PLN-22', plan('Two boys run in a park. One falls. The younger one stops.'), lambda P: (not_offline(P), P['unresolved'].clear()))
+def wrong_way(P): not_offline(P); swapped(P, '000_003', True); P['reader']['choices'].clear()
+fault('F5-F53', 'the one who fell does the helping', 'PLN-23', PH, wrong_way, 'NEEDS REVIEW')
+def falls_and_grabs(): F = fired(plan('Two sisters walk in a park. The older one falls and grabs the younger one.')); G = fired(plan('Two sisters walk in a park. The older one falls and stands up. The younger one falls. The older one grabs her arm.')); return ('PLN-23', 'NEEDS REVIEW') in F and not any(r == 'PLN-23' for r, v in G), f'falls and grabs: {show(F)}; back on her feet and helps: {show(G)}'
+attempt('F5-I11', 'falls and grabs someone steady: a person looks; back on her feet and helps: fine', falls_and_grabs)
+
+
 # ------------------------------------------------------------------ the language-model seat: fixtures written by hand, no model behind them
 SA = story.text_source(A); REPLY = {k: v for k, v in read(A).items() if k in story.SECTIONS}; KEPT = []
 def stored(change=lambda r: None): r = copy.deepcopy(REPLY); change(r); return story.envelope(SA, 'fixture-worker', r, 'fixture')
@@ -298,6 +352,6 @@ command('F5-R03', 'command line: too short exits 1 and leaves no plan', A, '3', 
 
 def registry():
     keys = set('id family purpose applies_to inputs unit tolerance tolerance_source department severity controls faults'.split()); gone = [(r['id'], c) for r in X.REGISTRY for c in r['controls'] + r['faults'] if c not in SEEN]
-    return len(X.REGISTRY) == 21 and all(keys <= set(r) and r['faults'] for r in X.REGISTRY) and not gone, gone or f'{len(X.REGISTRY)} rules, every control and fault they name was run here'
+    return len(X.REGISTRY) == 23 and all(keys <= set(r) and r['faults'] for r in X.REGISTRY) and not gone, gone or f'{len(X.REGISTRY)} rules, every control and fault they name was run here'
 attempt('F5-G01', 'the registry names only tests that exist', registry)
 print(f"\n{sum(LINES)} of {len(LINES)} ok"); sys.exit(0 if all(LINES) else 1)

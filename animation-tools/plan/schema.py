@@ -33,7 +33,7 @@ SIZES = CAM['size_order']; ANGLES = tuple(CAM['angles'])
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 RELATIONS = ('after', 'once', 'during', 'with', 'before', 'answers')
 PLAIN = ('a', 'an', 'the', 'and', 'but', 'then')          # the only words of a source that may be left without a place in the reading: they carry no event, person, number, time or place
-HOW = set('plain unresolved fact named trait owner count verb join manner actor target recipient back_onto affects target_part own_hand expression words record'.split())
+HOW = set('plain unresolved fact named trait owner count picked verb join manner actor target recipient back_onto affects target_part own_hand expression words record'.split())
 WHY_UNREAD = ('unread', 'ambiguous', 'unknown')
 PRESENCE = ('present', 'absent')          # existence only; what is seen is worked out from the camera, later
 ROLES = ('told', 'connecting', 'consequence', 'reaction', 'closing')
@@ -527,11 +527,31 @@ def meaning(V, J):
         if x['id'] in own and y['id'] in own and y['join'] == 'next' and not y['already'] and not x['already']: J.one(T[own[x['id']]]['f'][0] <= T[own[y['id']]]['f'][0], f"{x['id']}|{y['id']}", 'events begin in the order the source tells them', f"{own[y['id']]} starts before {own[x['id']]}")
 
 
-def _entry(r, word, E, C, facts, unread):
+def side(phrase):
+    """what a describing word or phrase says of someone -> (what it is about, which of its sides, the thing it is said of). 'the older' and 'the elder' are one side of age"""
+    w = [x for x in re.findall(r"[\w'-]+", phrase.lower()) if x not in LEX['determiners'] and x not in ('in', 'on', 'at', 'with', 'his', 'her', 'their')]; thing = w[-1] if len(w) > 1 else ''
+    for k, sides in LEX['sides'].items():
+        for n, words in enumerate(sides):
+            if w and w[0] in words and len(w) < 3: return (k, n, thing)
+    return ('other', ' '.join(w), '')
+def agrees(a, b): return side(a) == side(b)
+def opposes(a, b):
+    """both cannot be said of one person: older and younger, first and second, a red hat and a blue hat"""
+    (k, m, t), (l, n, u) = side(a), side(b); words = {*a.split(), *b.split()}
+    return k == l != 'other' and m != n and t == u and not ('last' in words and 'first' not in words)          # the second of two is also the last
+def state_word(w): return w.endswith('ing') and w in VERB_FORMS          # 'the falling man': known by what he does now, not a mark he keeps
+
+
+def _entry(r, word, E, C, facts, unread, picks=()):
     """does the field that a row of the account names really hold the word -> what is wrong, or None"""
     how = r['how']; e = E.get(r['event']); c = C.get(r['entity']); words = re.findall(r"[\w']+", word.lower().replace('\u2019', "'"))
     if how == 'plain': return None if word.lower() in PLAIN else f'"{word}" is not one of the words that may be passed over: {", ".join(PLAIN)}'
     if how == 'unresolved': return None if any(word.lower() in x.lower() for x in unread) else 'no unresolved item has this word'
+    if how == 'picked':
+        p = next((p for p in picks if p['id'] == r['of']), None)
+        if p is None: return f"no choice {r['of']!r}"
+        if p['unit'] != r['unit'] or not (p['span'][0] <= r['span'][0] and r['span'][1] <= p['span'][1]) or not any(word.lower() in w.split() for w in p['words']): return f"{p['id']} was not made by this word"
+        return None if p['chosen'] == r['entity'] and c else f"{p['id']} chose {p['chosen']}, not {r['entity']}"
     if how == 'fact': return None if any(f['what'] == r['of'] and f['value'] == r['entity'] for f in facts) else f"no fact {r['of']}: {r['entity']}"
     if how in ('named', 'trait', 'owner', 'count'):
         if c is None: return f"no person, thing or place {r['entity']!r}"
@@ -558,11 +578,53 @@ def every_word(V, J):
         for r in rows.get(u, []):
             a, b = r['span']; word = U['text'][a:b]
             if r['how'] == 'record': bad = None if U['kind'] != 'sentence' and not any(f['text_at'] <= a < f['text_at'] + len(f['text']) for f in U.get('figures', ())) else 'only the fields of a panel record are held as the record'
-            else: bad = _entry(r, word, E, C, P['world']['facts'], un.get(u, [])) if r['how'] in HOW else f"unknown kind {r['how']!r}"
+            else: bad = _entry(r, word, E, C, P['world']['facts'], un.get(u, []), R['choices']) if r['how'] in HOW else f"unknown kind {r['how']!r}"
             J.one(bad is None, u, f'"{word}" is held where the account says', bad)
         for m in re.finditer(r'\w+', U['text']): J.one(any(r['span'][0] <= m.start() and m.end() <= r['span'][1] for r in rows.get(u, [])), u, 'every word has a place in the reading or is said to be unread', f'"{m[0]}" at {m.start()} is in neither')
     for e in E.values():
         if e['verb'] in LEX['second_party'] and not (e['verb'] == 'put_down' and 'down' in e['quote'].lower().split()) and not e['recipient'] and not (e['verb'] in ('speak', 'shout') and e['target']): J.one(any(LEX['second_party'][e['verb']] == x['why'] for x in P['unresolved'] if x['unit'] == e['unit']), e['id'], f"{e['verb']}: to whom, or a line that says it is missing", 'neither')
+
+
+@rule('PLN-22', 'a word that picks out who or what (older, first, other, in red ...) is held by the choice it made: the one chosen fits it, nobody else in question does, and that one is who the event is about', 'choices', 'words that tell people and things apart', 0, 'exact', ['F5-F49', 'F5-F50', 'F5-F51', 'F5-F52'])
+def identity(V, J):
+    """the choices are made again here in told order, from the marks each person was given so far; nothing of the reader's reasons is used"""
+    P = V.P; R = P['reader']; C = {c['id']: c for c in R['cast']}; marks = {i: list(c['marks']) for i, c in C.items()}; E = {e['id']: e for e in R['events']}; un = {}
+    for x in P['unresolved']: un.setdefault(x['unit'], []).append(x['words'])
+    J.none('no-choices', 'no word of the source tells one from another')
+    if R['worker'] == 'offline-rules':          # read the source again: a choice taken out or turned round shows
+        try: from . import story
+        except ImportError: import story
+        again = story.OfflineReader().read(P['source'])['choices']; J.one(canon(again) == canon(R['choices']), 'choices', 'the choices the source gives when it is read again', f"{len(again)} when read again, {len(R['choices'])} in the plan, or not the same ones")
+    for p in R['choices']:
+        i, pool, words, u = p['chosen'], p['candidates'], p['words'], V.units.get(p['unit'], {'text': ''}); told = any(p['quote'] in w or w in p['quote'] for w in un.get(p['unit'], []))
+        J.one(u['text'][p['span'][0]:p['span'][1]] == p['quote'], p['id'], 'its words stand in the source', p['quote'])
+        J.one(i in C and (i in pool or p['by'] == 'new'), p['id'], 'one of those in question, or someone new', f'{i} of {pool}')
+        if i not in C: continue
+        telling = [w for w in words if w not in ('one', 'other', 'another', 'same') and not state_word(w)]; others = [o for o in pool if o != i]
+        wrong = [w for w in telling if any(opposes(w, m) for m in marks[i])]; J.one(not wrong or told, p['id'], f"\"{p['quote']}\" is not said of someone called the opposite", f"{i} is already {', '.join(marks[i])}")
+        rival = [o for o in others if telling and all(any(agrees(w, m) for m in marks.get(o, ())) for w in telling)]; J.one(not rival or told, p['id'], f"\"{p['quote']}\" is said of the one who holds those words", f'{i} was chosen, and they were said of {rival}')
+        open_ = [o for o in others if p['by'] == 'left_over' and not any(opposes(w, m) for w in telling for m in marks.get(o, ()))]; J.one(p['sure'] and not open_ or told, p['id'], 'the words settle it, or an unresolved line says they do not', f"by {p['by']}; {', '.join(open_) or 'nobody else'} not ruled out")
+        lost = []
+        for x in p['events']:
+            v = E.get(x['event'], {}).get(x['field']); v = [m.split()[-1] for m in v] if x['field'] == 'manner' else v if isinstance(v, list) else [v]
+            if i not in v or E[x['event']]['unit'] != p['unit']: lost.append(f"the {x['field']} of {x['event']} is {', '.join(map(str, v))}")
+        J.one(not lost and bool(p['events'] or un.get(p['unit'])), p['id'], f"\"{p['quote']}\" is {i} in what the sentence tells", '; '.join(lost) or 'nothing the sentence tells uses this choice')
+        marks[i] += [w for w in telling if w not in marks[i]]
+
+
+HELPS = ('grip', 'pull', 'lift', 'hold', 'reinforce', 'carry', 'hug')          # what one does for someone in trouble
+@rule('PLN-23', 'someone who catches, pulls or lifts another is not the one last seen falling, unless the other is holding on to them', 'helping acts', 'actions that hold, pull or lift a person', 0, 'exact', ['F5-F53'])
+def helper(V, J):
+    P = V.P; trouble = set(); holding = set(); J.none('no-help', 'nobody holds, pulls or lifts a person')
+    for e in P['reader']['events']:
+        a, t, v = e['actor'], e['target'], e['verb']
+        if v in HELPS and t in V.people and a != t:
+            J.one(a not in trouble or t in trouble or (t, a) in holding, e['id'], f'{a} is on their feet, or {t} is in trouble too', f"{a} was last seen falling and {t} was not: \"{e['quote']}\" may have the two the wrong way round", review=True)
+            holding.add((a, t))
+            if v in ('pull', 'lift'): trouble.discard(t)
+        if ACTIONS[v]['purpose'] == 'fall' and a in V.people: trouble.add(a)
+        elif v == 'recover' or ACTIONS[v]['channel'] == 'legs' and v != 'brace': trouble.discard(a)
+        if v == 'release': holding.discard((a, t))
 
 
 @rule('PLN-07', 'the state of each beat is what the actions before it lead to, and no state contradicts itself', 'states', 'beats', 0, 'exact', ['F5-F13', 'F5-F14'])
