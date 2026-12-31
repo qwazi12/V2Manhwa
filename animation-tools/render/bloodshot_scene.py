@@ -46,7 +46,14 @@ def plan(q,F,ledger,read):
             parts={p['layer']:p for p in e['parts']}; require(len(parts)==len(e['parts']),'duplicate expected part')
             # All set occlusion is already matted into approved full-canvas cels.
             # Sort dynamic actor parts by native depth; other layers retain plan order.
-            order=[l for l in L if l['kind'] in ('background','shadow','set')]+sorted([l for l in L if l['kind']=='part'],key=lambda l:parts.get(l['id'],{}).get('order',-1))+[l for l in L if l['kind']=='effects']
+            def depth(l):
+                p=parts.get(l['id'])
+                if p is None or p.get('state')=='out':return -1
+                value=p.get('order');require(type(value) is int and value>=0,'active part has no exact integer depth order')
+                return value
+            ranks=[(depth(l),l) for l in L if l['kind']=='part'];rank=[n for n,_ in ranks if n>=0]
+            require(len(rank)==len(set(rank)),'duplicate active part depth')
+            order=[l for l in L if l['kind'] in ('background','shadow','set')]+[l for _,l in sorted(ranks,key=lambda x:x[0])]+[l for l in L if l['kind']=='effects']
             require(len(order)==len(L),'unknown layer kind')
             by={v['id']:v for v in A}; row=[]
             for l in order:

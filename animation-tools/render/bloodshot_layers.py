@@ -15,7 +15,7 @@ if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 import bloodshot_scene as BS
 import request as RQ
 from rendered import steady
-RULES='bs-layers-2'; RASTER_RULES='bs-raster-2'; FORMAT=BS.FORMAT
+RULES='bs-layers-3'; RASTER_RULES='bs-raster-2'; FORMAT=BS.FORMAT
 
 def req(ok,text): BS.require(ok,text)
 def hash_json(o): return BS.sha(json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False).encode())
@@ -111,3 +111,11 @@ def findings(m,policy,i):
 def gate(c):
     import policy as PL
     return findings(c.m,PL.POLICY,c.id)
+
+
+def _registry(id,purpose,controls,faults):
+    return dict(id=id,family='bloodshot-technical-layer',purpose=purpose,applies_to=['artifact','layer','frame'],inputs=['render-1','bloodshot-raster','bloodshot-layer-assets-1'],unit='native-layer-use',tolerance='exact bytes/clock/role/visible alpha',tolerance_source='full-canvas prematted layer and exact native request',department='render',severity='blocking',checker='render/bloodshot_layers.py',controls=['e5_bloodshot_registry:'+x for x in controls],faults=['e5_bloodshot_registry:'+x for x in faults])
+REGISTRY=[
+    _registry('BSR-01','actual bounded decoded RGBA and exact selected request/typed source role identity; technical only',['test_raster_live'],['test_raster_changed']),
+    _registry('BSL-01','complete native layer roster, current source bytes, exact alpha/state and source drawing ticks',['test_layer_live'],['test_layer_missing_source','test_layer_actual_raster_stale','test_layer_wrong_source_tick','test_layer_missing_active_depth','test_scene_duplicate_active_depth','test_layer_visible_out']),
+    _registry('BSL-02','actual layer identity/pose/occlusion/matting review remains independent of technical gate',['test_layer_live'],['test_layer_fake_review_refused'])]
