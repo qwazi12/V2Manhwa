@@ -1,0 +1,115 @@
+/// Hybrid Scene. Draws whatever a scene file orders: pictures, and pictures bent over a mesh, back to front.
+/// Holds no character, pose, camera or timing of its own. HYBRID_SCENE names the file, written by the dressing stage.
+namespace bloodshot.hybrid_scene
+
+priv fn bad(what: str) -> bloodshot.Error { bloodshot.err(bloodshot.ErrorKind.Host, "scene file: ${what}") }
+priv fn num(s: str) -> f64 fails { bloodshot.Error } {
+    try { std.num.parse_f64(s)? } catch { _ => fail bad("not a number") }
+}
+priv fn whole(s: str) -> u64 fails { bloodshot.Error } {
+    try { std.num.parse_u64(s)? } catch { _ => fail bad("not a count") }
+}
+
+pub struct Show { warps: Vec<bloodshot.PuppetWarp>, sizes: Vec<u64>, rows: Vec<f64>, starts: Vec<u64>, frames: u64, fps: u64 }
+
+impl bloodshot.Painter for Show {
+    fn draw(c: Show, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let f = std.f64.floor(sample.t_ns.to_f64() * c.fps.to_f64() / 1.0e9 + 0.001).to_u64()
+        let k = if f < c.frames { f } else { c.frames - 1 }
+        let at = c.starts[k]
+        let end = c.starts[k + 1]
+        let root_st = v.style(ui.Style { bg: .Some(ui.Color.srgb(40u8, 30u8, 60u8, 1.0)) })
+        v.stack("root", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            // Skies, bridge and figures run past the frame on purpose.
+            stage.bleed_begin(v)
+            while at < end {
+                let slot = c.rows[at + 1].to_u64().to_u32()
+                if c.rows[at] == 1.0 {
+                    let s = c.rows[at + 6].to_f32()
+                    stage.layer_begin(v, bloodshot.gpu.LayerTransform {
+                        tx: c.rows[at + 4].to_f32(), ty: c.rows[at + 5].to_f32(), sx: s, sy: s,
+                        rotate_deg: c.rows[at + 7].to_f32(), opacity: c.rows[at + 8].to_f32(), blur_px: c.rows[at + 9].to_f32()
+                    })
+                    stage.image(slot, ui.Rect.new(0.0, 0.0, c.rows[at + 2].to_f32(), c.rows[at + 3].to_f32()), 1.0)
+                    stage.layer_end(v)
+                    at += 10
+                } else {
+                    let w = c.rows[at + 2].to_u64()
+                    let n = c.sizes[w]
+                    let to: Vec<bloodshot.RigPoint> = Vec.with_capacity(n)
+                    for i in 0..n { to.push(bloodshot.RigPoint { x: c.rows[at + 5 + i * 2], y: c.rows[at + 6 + i * 2] }) }
+                    stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: c.rows[at + 3].to_f32(), blur_px: c.rows[at + 4].to_f32() })
+                    stage.image(slot, ui.Rect.new(0.0, 0.0, 960.0, 540.0), 1.0)
+                    stage.layer_puppet(c.warps[w], to.view_of(), [])
+                    stage.layer_end(v)
+                    at += 5 + n * 2
+                }
+            }
+            stage.bleed_end(v)
+        }
+    }
+}
+
+pub fn hybrid_scene() -> bloodshot.Scene<Show> needs { std.sys.Env, std.sys.Fs } fails { bloodshot.Error } {
+    let path = std.sys.Env.var("HYBRID_SCENE") ?? ""
+    if path.is_empty() { fail bad("HYBRID_SCENE is not set") }
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail bad("cannot be read") }
+    let lines = text.split("\n")
+    let head = lines[0].split(" ")
+    if head[0] != "hybrid2" { fail bad("unknown version") }
+    let frames = whole(head[1])?
+    let fps = whole(head[2])?
+    let pictures = whole(head[3])?
+    let meshes = whole(head[4])?
+    if lines.len() != 1 + pictures + meshes + frames { fail bad("wrong number of lines") }
+    let images: Vec<bloodshot.ImageSpec> = []
+    for i in 0..pictures { images.push(bloodshot.ImageSpec { slot: (i + 1).to_u32(), path: lines[1 + i].clone() }) }
+    let warps: Vec<bloodshot.PuppetWarp> = []
+    let sizes: Vec<u64> = []
+    for m in 0..meshes {
+        let w = lines[1 + pictures + m].split(" ")
+        let n = whole(w[0])?
+        let q = whole(w[1])?
+        let points: Vec<bloodshot.RigPoint> = Vec.with_capacity(n)
+        let pins: Vec<bloodshot.PuppetPin> = Vec.with_capacity(n)
+        for i in 0..n {
+            points.push(bloodshot.RigPoint { x: num(w[2 + i * 2])?, y: num(w[3 + i * 2])? })
+            pins.push(bloodshot.PuppetPin { vertex: i, driver: .Target { slot: i } })
+        }
+        let faces: Vec<bloodshot.PuppetTriangle> = Vec.with_capacity(q)
+        let b = 2 + n * 2
+        for i in 0..q { faces.push(bloodshot.PuppetTriangle { a: whole(w[b + i * 3])?, b: whole(w[b + i * 3 + 1])?, c: whole(w[b + i * 3 + 2])? }) }
+        let made = try { bloodshot.PuppetWarp.bind(points.view_of(), faces.view_of(), pins.view_of(), [])? } catch {
+            bloodshot.PuppetError { kind, at } => fail bad("mesh ${m}: ${kind} at ${at}")
+        }
+        warps.push(move made)
+        sizes.push(n)
+    }
+    let rows: Vec<f64> = []
+    let starts: Vec<u64> = [0]
+    for f in 0..frames {
+        for q in lines[1 + pictures + meshes + f].split(" ") { rows.push(num(q)?) }
+        starts.push(rows.len())
+    }
+    let ns = frames * 1_000_000_000 / fps
+    bloodshot.Scene<Show> {
+        title: "Hybrid Scene", duration_ns: ns, tl: bloodshot.CompiledTimeline.empty(ns)
+        spec: bloodshot.CanvasSpec { fps: bloodshot.Fps(fps.to_u32()), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Show { warps: move warps, sizes: move sizes, rows: move rows, starts: move starts, frames, fps }
+        images: move images
+        audio: []
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
+        try {
+            params.apply_cli_overrides()?
+            let .Some(opts) = params.finish()? else { return 0u8 }
+            bloodshot.run_scene_cli(hybrid_scene()?, opts)
+        } catch {
+            e => { std.sys.Stdio.eprintln("Hybrid Scene: ${e.detail}"); 1u8 }
+        }
+    }
+}
