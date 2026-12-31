@@ -16,13 +16,15 @@ import numpy as np
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'character'))
-import sheet as SH, skeleton as SK, common as CM
+import sheet as SH, skeleton as SK, common as CM, notmodelled as NM
 
-VERSION='c3-pack-1'
+VERSION='c3-pack-2'
 CATALOG='actor-asset-catalog-1'
 PACK='actor-asset-pack-1'
-PIN={'sheet.py':'a35ac17a018f96b6be5027e0aee134958d85700b4a25d43334f0e833087938c0',
-     'skeleton.py':'cdfab20bd9460ad54403866b3e79a2f8ebc7b7e60f76148c77986674ca073af0'}
+PIN={'sheet.py':'40bdd414c8e1927571a1761527c57960731ccfe52db8119a4961ecfb392b2800',
+     'skeleton.py':'1fb7c1208a93c017aba8fe7473a52c28013547efd92d34e84babbf480601d6fc',
+     'common.py':'de6d3c9a7f6693608307bf1f1e8abfdc787b190a8d30714e79ae0c7fb3104731',
+     'notmodelled.py':'ee97bd9c065a17f8000aa30cea09fc095035cbe1a735f83f60eeb3c5d8a53cfd'}
 HEX=re.compile(r'[0-9a-f]{64}\Z')
 ID=re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z')
 CAT_KEYS={'format','id','version','actor','sheet_sha256','skeleton_sha256','materials','body','feet','states','active_state','props','approval'}
@@ -32,7 +34,7 @@ STATE_KEYS={'id','costume','hair'}
 COSTUME_KEYS={'name','side','anchor','joins','material','art'}
 HAIR_KEYS={'status','anchor','material','art','sources','reason'}
 PROP_KEYS={'id','owner','side','socket','grip_patch','hand_grip_point','prop_grip_point','source','art'}
-SIGNATURE_KEYS={'action','id','version','actor','catalog_digest','sheet_sha256','skeleton_sha256','ns','signer','key_id','at','event','sig'}
+SIGNATURE_KEYS={'action','id','version','actor','catalog_digest','sheet_sha256','skeleton_sha256','adapter','sheet_rule_version','skeleton_rule_version','schema_pins','ns','signer','key_id','at','event','sig'}
 
 
 class PackError(ValueError):pass
@@ -79,6 +81,7 @@ def safe_file(base,ref,label):
 
 
 def compat():
+    require(SH.VERSION=='sht-2' and SK.VERSION=='skl-2' and NM.VERSION=='chr-1','unsupported character checker version; review adapter')
     for f,want in PIN.items():
         require(sha((ROOT/'character'/f).read_bytes())==want,'unsupported character schema; review/update C3 adapter')
 
@@ -86,7 +89,8 @@ def compat():
 def approval_facts(c):
     return dict(action='approve-actor-asset-catalog',id=c['id'],version=c['version'],actor=c['actor'],
                 catalog_digest=digest({k:v for k,v in c.items() if k!='approval'}),
-                sheet_sha256=c['sheet_sha256'],skeleton_sha256=c['skeleton_sha256'])
+                sheet_sha256=c['sheet_sha256'],skeleton_sha256=c['skeleton_sha256'],
+                adapter=VERSION,sheet_rule_version=SH.VERSION,skeleton_rule_version=SK.VERSION,schema_pins=PIN)
 
 
 def binding(p,base,origin):
@@ -182,28 +186,34 @@ def material(key,s):
     return {'palette_key':key,'rgb_by_light':{l:p[key] for l,p in s['palette'].items()}}
 
 
-def collect_refs(s,d):
+def collect_refs(s,d,base,sheet_dir,design_dir):
     # Exact signed source references: roles/IDs and hashes, no new crop inference.
+    def descriptor(space,a,folder):
+        p=safe_file(folder,a['file'],'approved source image')
+        r=binding(p,base,base)
+        require(r['sha256']==a['sha256'],'source image bytes differ from signed source')
+        return {'id':space+':'+a['id'],'sha256':a['sha256'],'file':r['file'],'size':a['size']}
     views={}
     for name,role in SH.VIEWS.items():
         a=[a for a in d['assets'] if a['role']==role]
         require(len(a)==1,'ambiguous or missing turnaround')
-        views[name]={'id':'design:'+a[0]['id'],'sha256':a[0]['sha256']}
+        views[name]={**descriptor('design',a[0],design_dir),'yaw':s['views'][name]['yaw'],'landmarks':s['views'][name]['landmarks']}
     expressions={}
     for name in dict.fromkeys(list(SH.HEAD)+s['expressions']):
         a=[a for a in d['assets'] if a['role']=='expression:'+name]
         require(len(a)==1,'ambiguous or missing expression')
-        expressions[name]={'id':'design:'+a[0]['id'],'sha256':a[0]['sha256']}
+        expressions[name]=descriptor('design',a[0],design_dir)
     hands=[]
     for side in 'LR':
         for face in ('palm','back'):
             a=[x for x in s['hands'] if x['side']==side and x['face']==face]
             require(len(a)>=1,'missing independently approved hand view')
-            hands += [{'side':side,'face':face,'pose':x.get('pose'),'id':'hand:'+x['id'],'sha256':x['sha256']} for x in a]
+            hands += [{'side':side,'face':face,'pose':x.get('pose'),**descriptor('hand',x,sheet_dir),'landmarks':x['landmarks']} for x in a]
+            require(all(set(SH.HAND_MARKS)<=set(x['landmarks']) for x in a),'missing current C2 finger landmarks')
     return {'turnarounds':views,'expressions':expressions,'hands':hands}
 
 
-def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust):
+def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews_path=None,reviews_sha256=None):
     """Verify current approved sources then derive a deterministic (unsigned) pack."""
     compat()
     origin=Path(base).absolute();base=origin.resolve()
@@ -222,11 +232,29 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust):
     for a in s['hands']:safe_file(sp,a['file'],'approved source hand art')
     require(d.get('fixture') is False and d.get('subject')==s['character'],'wrong/draft source design')
     F,state=SH.state(sheet_path,panels_dir,trust)
+    review_binding=None
+    require((reviews_path is None)==(reviews_sha256 is None),'SHT-10 review file and independent SHA required together')
+    if reviews_path is not None:
+        review_binding=binding(reviews_path,base,origin)
+        require(review_binding['sha256']==hexsha(reviews_sha256,'review file SHA'),'stale SHT-10 review bytes')
+        reviews=read_json(reviews_path)
+        require(isinstance(reviews,list) and reviews,'signed SHT-10 reviews must be a nonempty list')
+        open_findings=[f for f in F if f['verdict']=='NEEDS REVIEW' and f['rule']=='SHT-10']
+        facts=[CM.review_facts(f) for f in open_findings];used=set();events=set()
+        for rev in reviews:
+            require(isinstance(rev,dict) and rev.get('rule')=='SHT-10','only scoped SHT-10 size reviews supported')
+            matches=[n for n,f in enumerate(facts) if all(same(rev.get(k),v) for k,v in f.items())]
+            event=ident(rev.get('event'),'review event')
+            require(len(matches)==1 and matches[0] not in used and event not in events,'review is stale, unrelated, reused or ambiguous')
+            require(not CM.signature_problem(rev,'reviewer',trust),'invalid SHT-10 reviewer signature')
+            used.add(matches[0]);events.add(event)
+        require(len(used)==len(open_findings),'SHT-10 review coverage incomplete')
+        F,state=SH.state(sheet_path,panels_dir,trust,reviews)
     require(state=='approved' and CM.verdict(F)=='PASS','character sheet is not currently approved: '+str(state))
     require(k.get('format')==SK.FORMAT and k.get('fixture') is False,'requires nonfixture canonical skeleton')
     integer(k.get('version'),'skeleton version')
     require(same(k,SK.build(s,sr['sha256'],k['version'])),'skeleton differs from canonical current approved sheet geometry')
-    require(not SK.problems(k),'canonical skeleton did not satisfy existing skeleton checks')
+    require(CM.verdict(SK.check_build(k,s,sr['sha256']))=='PASS','canonical skeleton did not satisfy current SKL-01 sheet-bound checks')
     keys(c,CAT_KEYS,'creative catalog')
     require(c['format']==CATALOG,'unsupported creative catalog')
     ident(c['id'],'catalog id');integer(c['version'],'catalog version')
@@ -302,33 +330,37 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust):
     require(props==set(registered),'missing registered prop')
     return dict(format=PACK,version=1,actor=s['character'],sheet={**sr,'id':s['id'],'version':s['version']},
                 skeleton={**kr,'version':k['version'],'topology':k['topology']},catalog={**cr,'id':c['id'],'version':c['version']},
-                schema_adapter=VERSION,source_views=collect_refs(s,d),
-                status='NEEDS REVIEW',production_eligible=False,manifest_binding='PENDING C2 character-sheet manifest policy adapter; no production acceptance',
+                schema_adapter=VERSION,schema_pins=PIN,sheet_rule_version=SH.VERSION,skeleton_rule_version=SK.VERSION,
+                sheet_reviews=review_binding,source_views=collect_refs(s,d,base,sp,dp),
+                measured_dimensions={'height':s['height'],'widths':s['widths'],'offsets':s['offsets'],'uneven':s['uneven']},
+                anatomy_coverage={'modelled':list(NM.MODELLED['human']),'not_modelled':NM.NOT_MODELLED,'status':'NEEDS REVIEW',
+                                  'note':'Component art and sheet measurements do not establish absent/approximate articulated anatomy or shot suitability.'},
+                status='NEEDS REVIEW',production_eligible=False,manifest_binding='PENDING current C2 character-sheet manifest artifact/version/fingerprint/parent/owner policy adapter; legacy model-sheet approval is not C2 approval; no production acceptance',
                 materials=c['materials'],body=c['body'],feet=c['feet'],states=states,active_state=c['active_state'],props=c['props'],
                 verdict_scope='exact approved catalog bytes, source bindings, completeness and declared geometry only; no rendered approval')
 
 
-def verify(pack_path,base,*,panels_dir,trust):
+def verify(pack_path,base,*,panels_dir,trust,reviews_path=None,reviews_sha256=None):
     """Re-derive on actual bytes; never accept a typed PASS or pack metadata alone."""
     p=read_json(pack_path);require(isinstance(p,dict) and p.get('format')==PACK,'unknown asset pack format')
     refs=[safe_file(base,p[n]['file'],n) for n in ('sheet','skeleton','catalog')]
-    expected=derive(base,*refs,panels_dir=panels_dir,trust=trust)
+    expected=derive(base,*refs,panels_dir=panels_dir,trust=trust,reviews_path=reviews_path,reviews_sha256=reviews_sha256)
     require(same(p,expected),'pack not exact deterministic derivation of current approved sources')
     return expected
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=('derive','verify'));parser.add_argument('--root',required=True);parser.add_argument('--panels',required=True);parser.add_argument('--trust',required=True)
-    parser.add_argument('--sheet');parser.add_argument('--skeleton');parser.add_argument('--catalog');parser.add_argument('--pack')
+    parser.add_argument('--sheet');parser.add_argument('--skeleton');parser.add_argument('--catalog');parser.add_argument('--pack');parser.add_argument('--reviews');parser.add_argument('--reviews-sha256')
     a=parser.parse_args(argv)
     try:
         if a.mode=='derive':
             require(all((a.sheet,a.skeleton,a.catalog)),'derive requires sheet skeleton catalog')
-            out=derive(a.root,a.sheet,a.skeleton,a.catalog,panels_dir=a.panels,trust=a.trust)
+            out=derive(a.root,a.sheet,a.skeleton,a.catalog,panels_dir=a.panels,trust=a.trust,reviews_path=a.reviews,reviews_sha256=a.reviews_sha256)
             print(canon(out).decode(),end='')
         else:
             require(a.pack,'verify requires --pack')
-            out=verify(a.pack,a.root,panels_dir=a.panels,trust=a.trust)
+            out=verify(a.pack,a.root,panels_dir=a.panels,trust=a.trust,reviews_path=a.reviews,reviews_sha256=a.reviews_sha256)
             print(json.dumps({'verified':True,'actor':out['actor'],'status':out['status'],'production_eligible':False,'scope':out['verdict_scope']}))
         return 0
     except Exception as ex:

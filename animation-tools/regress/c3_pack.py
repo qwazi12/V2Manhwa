@@ -58,6 +58,84 @@ class Tests(unittest.TestCase):
         p=self.base/'pack.json';p.write_bytes(P.canon(a));self.assertEqual(a,P.verify(p,self.base,panels_dir=self.base/'panels',trust=self.trust))
         a['actor']='wrong';p.write_bytes(P.canon(a))
         with self.assertRaisesRegex(P.PackError,'not exact'):P.verify(p,self.base,panels_dir=self.base/'panels',trust=self.trust)
+    def test_current_c2_adapter_pins_and_measured_source_details(self):
+        P.compat();r=self.derive()
+        self.assertEqual(r['sheet_rule_version'],'sht-2');self.assertEqual(r['skeleton_rule_version'],'skl-2')
+        self.assertEqual(r['schema_pins'],P.PIN)
+        self.assertEqual(r['measured_dimensions']['widths'],self.sheet['widths'])
+        self.assertEqual(r['measured_dimensions']['uneven'],self.sheet['uneven'])
+        self.assertTrue(all(set(SH.HAND_MARKS)<=set(x['landmarks']) and len(x['size'])==2 for x in r['source_views']['hands']))
+        self.assertTrue(any(x['name']=='separate-toes' and x['state']=='absent' for x in r['anatomy_coverage']['not_modelled']))
+        self.assertTrue(any(x['name']=='hair' and x['state']=='absent' for x in r['anatomy_coverage']['not_modelled']))
+        self.assertIn('finger',r['anatomy_coverage']['modelled'])
+        self.assertFalse(r['production_eligible']);self.assertIn('manifest',r['manifest_binding'])
+        old=P.PIN['sheet.py']
+        try:
+            P.PIN['sheet.py']='0'*64
+            with self.assertRaisesRegex(P.PackError,'unsupported character schema'):self.derive()
+        finally:P.PIN['sheet.py']=old
+    def test_current_c2_owner_signed_but_bad_dimensions_or_fingers(self):
+        old=self.sheet_path.read_bytes()
+        for mutate in (lambda s:s['widths'].update(forearm=s['widths']['forearm']*1.35),
+                       lambda s:s['hands'][0]['landmarks'].pop('middle4'),
+                       lambda s:s.pop('uneven')):
+            s=P.read_json(self.sheet_path);mutate(s)
+            try:
+                self.sheet_path.write_bytes(P.canon(SH.sign(s,self.people['owner'],'2000-01-01T00:00:00Z','TEST-bad-sheet')))
+                with self.assertRaisesRegex(P.PackError,'not currently approved'):self.derive()
+            finally:self.sheet_path.write_bytes(old)
+    def test_catalog_signature_bound_to_current_checker_rules(self):
+        c=P.read_json(self.catalog_path)
+        facts=P.approval_facts(c);facts.update(adapter='c3-pack-1',sheet_rule_version='sht-1',skeleton_rule_version='skl-1')
+        c['approval']=CM.signed(facts,self.people['owner'],'2000-01-01T00:00:00Z','TEST-old-rule-approval')
+        self.write_catalog(c,False)
+        with self.assertRaisesRegex(P.PackError,'approval stale'):self.derive()
+    def test_c2_sht10_reviews_are_independent_current_and_scoped(self):
+        # SHT-10 unmeasurable dimensions follow the exact C2 synthetic fixture:
+        # cloth obscures the shin gap; existing picture hash and model parents
+        # are rebound under a disposable owner's key. No real approval.
+        import provenance as PV
+        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+            b=Path(tmp)/'review-project';shutil.copytree(self.base,b);sp=b/'sheet.json';kp=b/'skeleton.json';cp=b/'catalog.json';dp=b/'set.json'
+            d=P.read_json(dp);s=P.read_json(sp);img=cv2.imread(str(b/'front.png'));lm=s['views']['front']['landmarks']
+            a,z=(np.array(lm[k],int) for k in ('Lknee','Rankle'));img[a[1]:z[1],z[0]:a[0]]=(90,90,90);cv2.imwrite(str(b/'front.png'),img)
+            for q in d['assets']:q['sha256']=CM.sha_file(b/q['file'])
+            d['approval']=dict(assets=[dict(asset=q['id'],sha256=q['sha256']) for q in d['assets']],set_sha256=PV.digest(d),by='synthetic test only')
+            dp.write_bytes(P.canon(d));m=P.read_json(b/'model.json')
+            for q in m['parents']:q['sha256']=next(v['sha256'] for v in d['assets'] if v['id']==q['asset'])
+            (b/'model.json').write_bytes(P.canon(m));X.settle(sp,self.people['owner']);s=P.read_json(sp);SK.save(SK.build(s,CM.sha_file(sp)),kp)
+            c=copy.deepcopy(self.catalog);c.update(sheet_sha256=CM.sha_file(sp),skeleton_sha256=CM.sha_file(kp))
+            # Every component fixture cites the previous front source; refresh
+            # provenance explicitly to the changed source record under test.
+            new_front=next(q['sha256'] for q in d['assets'] if q['id']=='front')
+            def refresh(x):
+                if isinstance(x,dict):
+                    if x.get('id')=='design:front':x['sha256']=new_front
+                    for v in x.values():refresh(v)
+                elif isinstance(x,list):
+                    for v in x:refresh(v)
+            refresh(c);c['approval']=CM.signed(P.approval_facts(c),self.people['owner'],'2000-01-01T00:00:00Z','TEST-measured-catalog');cp.write_bytes(P.canon(c))
+            F,state=SH.state(sp,b/'panels',self.trust)
+            open_=[f for f in F if f['verdict']=='NEEDS REVIEW']
+            self.assertEqual(state,'draft');self.assertEqual({f['rule'] for f in open_},{'SHT-10'})
+            def derive(**kw):return P.derive(b,sp,kp,cp,panels_dir=b/'panels',trust=self.trust,**kw)
+            with self.assertRaisesRegex(P.PackError,'not currently approved'):derive()
+            rp=b/'review-records.json'
+            rev=[CM.signed(CM.review_facts(f),self.people['reviewer'],'2000-01-01T00:00:00Z','TEST-sht10-'+str(n)) for n,f in enumerate(open_)]
+            rp.write_bytes(P.canon(rev));ref=CM.sha_file(rp)
+            with self.assertRaisesRegex(P.PackError,'independent SHA'):derive(reviews_path=rp)
+            with self.assertRaisesRegex(P.PackError,'stale SHT-10 review bytes'):derive(reviews_path=rp,reviews_sha256='0'*64)
+            pack=derive(reviews_path=rp,reviews_sha256=ref);self.assertEqual(pack['sheet_reviews']['sha256'],ref);self.assertFalse(pack['production_eligible'])
+            path=b/'review-pack.json';path.write_bytes(P.canon(pack))
+            self.assertEqual(pack,P.verify(path,b,panels_dir=b/'panels',trust=self.trust,reviews_path=rp,reviews_sha256=ref))
+            with self.assertRaisesRegex(P.PackError,'not currently approved'):P.verify(path,b,panels_dir=b/'panels',trust=self.trust)
+            # Correctly signed review of wrong rule cannot grant approval.
+            bad=copy.deepcopy(CM.review_facts(open_[0]));bad['rule']='SHT-09'
+            rp.write_bytes(P.canon([CM.signed(bad,self.people['reviewer'],'2000-01-01T00:00:00Z','TEST-wrong-rule')]))
+            with self.assertRaisesRegex(P.PackError,'only scoped SHT-10'):derive(reviews_path=rp,reviews_sha256=CM.sha_file(rp))
+            # Same old valid signature attached to a new exact sheet is stale.
+            rp.write_bytes(P.canon(rev));s=P.read_json(sp);s['version']+=1;sp.write_bytes(P.canon(SH.sign(s,self.people['owner'],'2000-01-01T00:00:00Z','TEST-revised-sheet')))
+            with self.assertRaisesRegex(P.PackError,'review is stale'):derive(reviews_path=rp,reviews_sha256=ref)
     def test_wrong_actor(self):self.fault(lambda c:c['body'][0].update(actor='wrong'),'wrong actor/side/socket')
     def test_wrong_side(self):self.fault(lambda c:c['body'][0].update(side='R'),'wrong actor/side/socket')
     def test_wrong_socket(self):self.fault(lambda c:c['body'][0].update(socket='Lwrist'),'wrong actor/side/socket')
