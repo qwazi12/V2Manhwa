@@ -142,9 +142,11 @@ class Tests(unittest.TestCase):
         add('mix','sound-worker-pcm',b'not a wav; decoder mocked',['sound_plan'],'.wav')
         self.sr['stems']['mix']['sha256']=ref('mix')['sha256'];add('sound_report','sound-worker-report',self.sr,['mix','sound_plan'])
         roles={k:ref(k) for k in G.ROLES};intent={'format':'final-mux-intent-1','roles':roles,'size':[16,16],'rate':[24,1]}
-        add('intent','final-mux-intent',intent,list(roles));add('film','film',b'not a movie; decoder mocked',['intent',*roles],'.mov')
+        add('intent','final-mux-intent',intent,list(roles));add('code','code',b'not JSON, static code closure',[],'.json')
+        code_old=paths['code'];code_root=Path('/tools/fixture');paths['code']=code_root/'code.json';data[paths['code']]=data.pop(code_old)
+        add('film','film',b'not a movie; decoder mocked',['intent',*roles,'code'],'.mov')
         m=SimpleNamespace(root=base,d={'artifacts':records},file=lambda i:paths[i],_upstream=lambda i:{'rendered':{'render_candidate','motion'},'sound_report':{'mix','sound_plan'},'mix':{'sound_plan'}}.get(i,set()),problems=Mock(return_value=[]))
-        c=SimpleNamespace(id='film',file=paths['film'],m=m)
+        c=SimpleNamespace(id='film',file=paths['film'],m=m,root=code_root)
         def check_mock(*a,**k):return []
         def route():
             with patch.object(Path,'is_file',return_value=True),patch.object(Path,'is_symlink',return_value=False),patch.object(G.TL,'file_sha',side_effect=lambda p:G.digest(data[p])),patch.object(G,'raw',side_effect=lambda p:data[p]),patch.object(G,'check',side_effect=check_mock):
@@ -156,6 +158,7 @@ class Tests(unittest.TestCase):
         # decoder mock. Independent evidence cannot come from another candidate.
         data[paths['render_candidate']]+=b' ';self.assertTrue(any(f['verdict']=='FAIL' for f in route()))
         data[paths['render_candidate']]=data[paths['render_candidate']][:-1]
+        c.root=Path('/unrelated/tools');self.assertTrue(any(f['verdict']=='FAIL' for f in route()));c.root=code_root
         m._upstream=lambda i:set()
         self.assertTrue(any(f['verdict']=='FAIL' for f in route()))
     def test_registered_vs_standalone(self):
