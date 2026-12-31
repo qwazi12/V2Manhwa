@@ -1,0 +1,203 @@
+{
+ "untouched": {
+  "frozen_checker": {
+   "exit": 0,
+   "passed": 11,
+   "failed": []
+  },
+  "corrected_failures": 71
+ },
+ "faults": [
+  {
+   "fault": "one sample deleted at 9.8 s",
+   "frozen_checker": {
+    "exit": 0,
+    "passed": 11,
+    "failed": []
+   },
+   "corrected": {
+    "caught": true,
+    "expected_rule": "TIME-01",
+    "new_failures": [
+     "BIND-01",
+     "BIND-02",
+     "TIME-01",
+     "TL-02"
+    ],
+    "example": "2400 samples, 2401 expected"
+   }
+  },
+  {
+   "fault": "head turned 180 degrees for one sample at 5.0 s",
+   "frozen_checker": {
+    "exit": 0,
+    "passed": 11,
+    "failed": []
+   },
+   "corrected": {
+    "caught": true,
+    "expected_rule": "MOV-04",
+    "new_failures": [
+     "BIND-01",
+     "BIND-02",
+     "MOV-02",
+     "MOV-04",
+     "TURN-01"
+    ],
+    "example": "24 D H: neck in 1 frame(s), worst 180.00 degrees (measured) at fr"
+   }
+  },
+  {
+   "fault": "head turned 180 degrees from 5.0 s to the end",
+   "frozen_checker": {
+    "exit": 0,
+    "passed": 11,
+    "failed": []
+   },
+   "corrected": {
+    "caught": true,
+    "expected_rule": "MOV-04",
+    "new_failures": [
+     "BIND-01",
+     "BIND-02",
+     "MOV-02",
+     "MOV-04",
+     "TURN-01"
+    ],
+    "example": "24 D H: neck in 15 frame(s), worst 180.00 degrees (measured) at f"
+   }
+  },
+  {
+   "fault": "gripped wrist moved 30 cm away from the hand",
+   "frozen_checker": {
+    "exit": 0,
+    "passed": 11,
+    "failed": []
+   },
+   "corrected": {
+    "caught": true,
+    "expected_rule": "GRIP-01",
+    "new_failures": [
+     "BIND-01",
+     "BIND-02",
+     "CON-01",
+     "GRIP-01",
+     "INT-02"
+    ],
+    "example": "H right palm on P wrist: up to 19.6 cm off the skin in 980 of 980 samples"
+   }
+  },
+  {
+   "fault": "rescuer faces the wrong way in one instant at 6 s",
+   "frozen_checker": {
+    "exit": 0,
+    "passed": 11,
+    "failed": []
+   },
+   "corrected": {
+    "caught": true,
+    "expected_rule": "TURN-01",
+    "new_failures": [
+     "BIND-01",
+     "BIND-02",
+     "JNT",
+     "MOV-10",
+     "TURN-01"
+    ],
+    "example": "H body turns 180 degrees in one frame at 6.000 s (24 fps)"
+   }
+  },
+  {
+   "fault": "standing foot slides 1.2 m because the plan says so",
+   "frozen_checker": {
+    "exit": 0,
+    "passed": 11,
+    "failed": []
+   },
+   "corrected": {
+    "caught": true,
+    "expected_rule": "PLANT-01",
+    "new_failures": [
+     "BIND-01",
+     "BIND-02",
+     "BLK-05",
+     "PLANT-01"
+    ],
+    "example": "P R foot, down 8.38 to 10.00 s, slides 103 cm"
+   }
+  },
+  {
+   "fault": "videos older than the movement (12 samples changed)",
+   "frozen_checker": {
+    "exit": 0,
+    "passed": 11,
+    "failed": []
+   },
+   "corrected": {
+    "caught": true,
+    "expected_rule": "BIND-02",
+    "new_failures": [
+     "BIND-01",
+     "BIND-02"
+    ],
+    "example": "scene-24: 89 lines differ from this movement"
+   }
+  },
+  {
+   "fault": "grip picture replaced by the sky in every scene file",
+   "frozen_checker": {
+    "exit": 0,
+    "passed": 11,
+    "failed": []
+   },
+   "corrected": {
+    "caught": true,
+    "expected_rule": "BIND-01",
+    "new_failures": [
+     "BIND-01"
+    ],
+    "example": "scene-24.txt is not the file on record"
+   }
+  },
+  {
+   "fault": "all three videos have no sound",
+   "frozen_checker": {
+    "exit": 0,
+    "passed": 11,
+    "failed": []
+   },
+   "corrected": {
+    "caught": true,
+    "expected_rule": "SND-01",
+    "new_failures": [
+     "BIND-01",
+     "SND-01"
+    ],
+    "example": "24 fps: no sound"
+   }
+  }
+ ],
+ "repairs": [
+  {
+   "repair": "planted feet held where they landed",
+   "rule": "PLANT-01",
+   "before": "FAIL",
+   "after": "PASS",
+   "observed": "every planted foot stays on its mark"
+  },
+  {
+   "repair": "no instant turn",
+   "rule": "TURN-01",
+   "before": "FAIL",
+   "after": "PASS",
+   "observed": "no front turns 90 degrees in a frame"
+  },
+  {
+   "repair": "palms put on the wrists",
+   "rule": "GRIP-01",
+   "before": "FAIL",
+   "after": "PASS",
+   "observed": "all three palms on the wrist"
+  }
+ ]
+}

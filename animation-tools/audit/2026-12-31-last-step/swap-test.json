@@ -1,0 +1,35 @@
+[
+ {
+  "fps": 24,
+  "original": [
+   143
+  ],
+  "swap_removed": [],
+  "swap_put_at": 24,
+  "fault_found": [
+   24
+  ]
+ },
+ {
+  "fps": 48,
+  "original": [
+   285
+  ],
+  "swap_removed": [],
+  "swap_put_at": 48,
+  "fault_found": [
+   48
+  ]
+ },
+ {
+  "fps": 60,
+  "original": [
+   356
+  ],
+  "swap_removed": [],
+  "swap_put_at": 60,
+  "fault_found": [
+   60
+  ]
+ }
+]

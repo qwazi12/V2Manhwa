@@ -1,0 +1,235 @@
+{
+ "timeline|TL-03": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1
+ },
+ "timeline|TL-01": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1
+ },
+ "timeline|TL-02": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1
+ },
+ "movement|MOV-00": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1,
+  ":FAIL": 1
+ },
+ "movement|MOV-01": {
+  "24:FAIL": 3,
+  "48:FAIL": 3,
+  "60:FAIL": 3,
+  ":PASS": 1
+ },
+ "movement|MOV-03": {
+  "24:FAIL": 3,
+  "48:FAIL": 3,
+  "60:FAIL": 3,
+  ":PASS": 1
+ },
+ "movement|MOV-02": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1,
+  ":PASS": 1
+ },
+ "movement|MOV-04": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1,
+  ":PASS": 1
+ },
+ "movement|MOV-05": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1,
+  ":PASS": 1
+ },
+ "movement|MOV-08": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1,
+  ":PASS": 1
+ },
+ "movement|MOV-10": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1,
+  ":PASS": 1
+ },
+ "movement|MOV-11": {
+  "24:PASS": 1,
+  "48:NEEDS REVIEW": 3,
+  "60:NEEDS REVIEW": 2,
+  ":PASS": 1
+ },
+ "movement|MOV-12": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1,
+  ":PASS": 1
+ },
+ "movement|MOV-13": {
+  "24:PASS": 1,
+  "48:PASS": 1,
+  "60:PASS": 1,
+  ":PASS": 1
+ },
+ "movement|MOV-09": {
+  "24:NEEDS REVIEW": 1,
+  "48:NEEDS REVIEW": 1,
+  "60:NEEDS REVIEW": 1,
+  ":NEEDS REVIEW": 1
+ },
+ "movement|MOV-06": {
+  "24:PASS": 9,
+  "48:PASS": 9,
+  "60:PASS": 9
+ },
+ "contact|INT-01": {
+  "24:PASS": 2,
+  "48:PASS": 2,
+  "60:PASS": 2
+ },
+ "contact|INT-02": {
+  "24:PASS": 2,
+  "48:PASS": 2,
+  "60:PASS": 2
+ },
+ "contact|INT-03": {
+  "24:PASS": 1,
+  "24:FAIL": 1,
+  "48:PASS": 1,
+  "48:FAIL": 1,
+  "60:PASS": 1,
+  "60:FAIL": 1
+ },
+ "contact|INT-04": {
+  "24:PASS": 2,
+  "48:PASS": 2,
+  "60:PASS": 2
+ },
+ "contact|INT-05": {
+  "24:PASS": 2,
+  "48:PASS": 2,
+  "60:PASS": 2
+ },
+ "continuity|CUT-01": {
+  "24:PASS": 8,
+  "48:PASS": 8,
+  "60:PASS": 8
+ },
+ "continuity|CON-01": {
+  "24:PASS": 6,
+  "48:PASS": 6,
+  "60:PASS": 6
+ },
+ "continuity|CON-02": {
+  "24:PASS": 2,
+  "48:PASS": 2,
+  "60:PASS": 2
+ },
+ "actors|WLD-01": {
+  "24:FAIL": 1,
+  "48:FAIL": 1,
+  "60:FAIL": 1
+ },
+ "blocking|BLK-07": {
+  "24:NEEDS REVIEW": 1,
+  "48:NEEDS REVIEW": 1,
+  "60:NEEDS REVIEW": 1
+ },
+ "blocking|BLK-02": {
+  "24:PASS": 17,
+  "24:FAIL": 1,
+  "48:PASS": 16,
+  "48:FAIL": 2,
+  "60:PASS": 16,
+  "60:FAIL": 2
+ },
+ "blocking|BLK-04": {
+  "24:PASS": 18,
+  "48:PASS": 18,
+  "60:PASS": 18
+ },
+ "blocking|BLK-05": {
+  "24:PASS": 15,
+  "24:FAIL": 3,
+  "48:PASS": 15,
+  "48:FAIL": 3,
+  "60:PASS": 16,
+  "60:FAIL": 2
+ },
+ "blocking|BLK-06": {
+  "24:PASS": 18,
+  "48:PASS": 18,
+  "60:PASS": 18
+ },
+ "blocking|FRC-04": {
+  "24:FAIL": 1,
+  "48:FAIL": 2,
+  "48:PASS": 1,
+  "60:FAIL": 3,
+  "60:PASS": 1
+ },
+ "blocking|BLK-03": {
+  "24:PASS": 9,
+  "48:PASS": 9,
+  "60:PASS": 9
+ },
+ "blocking|BLK-08": {
+  "24:PASS": 28,
+  "48:PASS": 28,
+  "60:PASS": 28
+ },
+ "blocking|BLK-01": {
+  "24:FAIL": 2,
+  "24:PASS": 1,
+  "48:PASS": 2,
+  "48:FAIL": 2,
+  "60:PASS": 2,
+  "60:FAIL": 2
+ },
+ "camera|CAM-plan": {
+  "24:FAIL": 45,
+  "48:FAIL": 45,
+  "60:FAIL": 45
+ },
+ "camera|CAM-move": {
+  "24:FAIL": 2,
+  "48:FAIL": 2,
+  "60:FAIL": 2
+ },
+ "camera|CAM-size": {
+  "24:FAIL": 1,
+  "48:FAIL": 1,
+  "60:FAIL": 1
+ },
+ "camera|CAM-jump cut": {
+  "24:FAIL": 2,
+  "48:FAIL": 2,
+  "60:FAIL": 2
+ },
+ "camera|CAM-axis": {
+  "24:NEEDS REVIEW": 1,
+  "48:NEEDS REVIEW": 1,
+  "60:NEEDS REVIEW": 1
+ },
+ "joints|JNT": {
+  "24:NEEDS REVIEW": 2,
+  "24:FAIL": 1,
+  "48:NEEDS REVIEW": 2,
+  "48:FAIL": 1,
+  "60:NEEDS REVIEW": 2,
+  "60:FAIL": 1
+ },
+ "camera|CAM-smooth": {
+  "48:FAIL": 1,
+  "60:FAIL": 2
+ }
+}

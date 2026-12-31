@@ -1,0 +1,566 @@
+[
+ {
+  "rule": "MOV-01",
+  "verdict": "FAIL",
+  "observed": "24 fps D: P: through the floor in 33 frame(s), worst -0.20 m at frame 118",
+  "count": 1,
+  "keys": [
+   "24 D P: through the floor in 33 frame(s), worst -0.20 m at frame "
+  ]
+ },
+ {
+  "rule": "MOV-01",
+  "verdict": "FAIL",
+  "observed": "24 fps E: P: through the floor in 33 frame(s), worst -0.18 m at frame 135",
+  "count": 1,
+  "keys": [
+   "24 E P: through the floor in 33 frame(s), worst -0.18 m at frame "
+  ]
+ },
+ {
+  "rule": "MOV-01",
+  "verdict": "FAIL",
+  "observed": "24 fps F: P: through the floor in 15 frame(s), worst -0.20 m at frame 174",
+  "count": 1,
+  "keys": [
+   "24 F P: through the floor in 15 frame(s), worst -0.20 m at frame "
+  ]
+ },
+ {
+  "rule": "MOV-03",
+  "verdict": "FAIL",
+  "observed": "24 fps D: P: leg target out of reach in 3 frame(s), worst 0.10 of body height past reach (rig report) at frame 125",
+  "count": 1,
+  "keys": [
+   "24 D P: leg target out of reach in 3 frame(s), worst 0.10 of body"
+  ]
+ },
+ {
+  "rule": "MOV-03",
+  "verdict": "FAIL",
+  "observed": "24 fps E: P: leg target out of reach in 16 frame(s), worst 0.07 of body height past reach (rig report) at frame 159",
+  "count": 1,
+  "keys": [
+   "24 E P: leg target out of reach in 16 frame(s), worst 0.07 of bod"
+  ]
+ },
+ {
+  "rule": "MOV-03",
+  "verdict": "FAIL",
+  "observed": "24 fps F: P: leg target out of reach in 11 frame(s), worst 0.07 of body height past reach (rig report) at frame 168",
+  "count": 1,
+  "keys": [
+   "24 F P: leg target out of reach in 11 frame(s), worst 0.07 of bod"
+  ]
+ },
+ {
+  "rule": "INT-03",
+  "verdict": "FAIL",
+  "observed": "24 fps E: held body moves 0.01 m, supporter dips 0.006 m",
+  "count": 1,
+  "keys": [
+   "24 E held body moves 0.01 m, supporter dips 0.006 m"
+  ]
+ },
+ {
+  "rule": "WLD-01",
+  "verdict": "FAIL",
+  "observed": "24 fps film: the plan has no STATES: 2 actor(s) in the movement file have no stated purpose, condition or attention",
+  "count": 1,
+  "keys": [
+   "24 film the plan has no STATES: 2 actor(s) in the movement file have"
+  ]
+ },
+ {
+  "rule": "FRC-04",
+  "verdict": "FAIL",
+  "observed": "24 fps A: P: off the ground for 8 frames, vertical acceleration -1.8 m/s^2",
+  "count": 1,
+  "keys": [
+   "24 A P: off the ground for 8 frames, vertical acceleration -1.8 m"
+  ]
+ },
+ {
+  "rule": "BLK-05",
+  "verdict": "FAIL",
+  "observed": "24 fps B: P: 0.068 m; L foot slides 0.068 m at frame 51 with no authored skid; L foot slides 0.062 m at frame 52 with no authored skid; L foot slides 0.056 m at frame 53 with no authored skid (+5 more)",
+  "count": 1,
+  "keys": [
+   "24 B P: 0.068 m; L foot slides 0.068 m at frame 51 with no author"
+  ]
+ },
+ {
+  "rule": "BLK-01",
+  "verdict": "FAIL",
+  "observed": "24 fps D: H stops in 0.29 m over 4 frames, 2 of them with a foot down",
+  "count": 1,
+  "keys": [
+   "24 D H stops in 0.29 m over 4 frames, 2 of them with a foot down"
+  ]
+ },
+ {
+  "rule": "BLK-02",
+  "verdict": "FAIL",
+  "observed": "24 fps D: H: largest change 1.7 m/s in one frame; frame 102: 1.5 m/s in one frame with no authored force on H; frame 104: 1.7 m/s in one frame with no authored force on H; frame 105: 1.3 m/s in one frame with no authored force on H",
+  "count": 1,
+  "keys": [
+   "24 D H: largest change 1.7 m/s in one frame; frame 102: 1.5 m/s i"
+  ]
+ },
+ {
+  "rule": "BLK-05",
+  "verdict": "FAIL",
+  "observed": "24 fps D: P: 0.044 m; L foot slides 0.044 m at frame 102 with no authored skid",
+  "count": 1,
+  "keys": [
+   "24 D P: 0.044 m; L foot slides 0.044 m at frame 102 with no autho"
+  ]
+ },
+ {
+  "rule": "BLK-01",
+  "verdict": "FAIL",
+  "observed": "24 fps F: H stops in 0.18 m over 3 frames, 3 of them with a foot down",
+  "count": 1,
+  "keys": [
+   "24 F H stops in 0.18 m over 3 frames, 3 of them with a foot down"
+  ]
+ },
+ {
+  "rule": "BLK-05",
+  "verdict": "FAIL",
+  "observed": "24 fps F: P: 0.059 m; L foot slides 0.037 m at frame 180 with no authored skid; L foot slides 0.047 m at frame 181 with no authored skid; L foot slides 0.059 m at frame 182 with no authored skid",
+  "count": 1,
+  "keys": [
+   "24 F P: 0.059 m; L foot slides 0.037 m at frame 180 with no autho"
+  ]
+ },
+ {
+  "rule": "JNT",
+  "verdict": "FAIL",
+  "observed": "24 fps all: FAIL P L elbow elbow 2 frames, 2.04-2.08s, up to 167",
+  "count": 1,
+  "keys": [
+   "24 all FAIL P L elbow elbow 2 frames, 2.04-2.08s, up to 167"
+  ]
+ },
+ {
+  "rule": "MOV-01",
+  "verdict": "FAIL",
+  "observed": "48 fps D: P: through the floor in 65 frame(s), worst -0.20 m at frame 236",
+  "count": 1,
+  "keys": [
+   "48 D P: through the floor in 65 frame(s), worst -0.20 m at frame "
+  ]
+ },
+ {
+  "rule": "MOV-01",
+  "verdict": "FAIL",
+  "observed": "48 fps E: P: through the floor in 67 frame(s), worst -0.19 m at frame 269",
+  "count": 1,
+  "keys": [
+   "48 E P: through the floor in 67 frame(s), worst -0.19 m at frame "
+  ]
+ },
+ {
+  "rule": "MOV-01",
+  "verdict": "FAIL",
+  "observed": "48 fps F: P: through the floor in 30 frame(s), worst -0.20 m at frame 348",
+  "count": 1,
+  "keys": [
+   "48 F P: through the floor in 30 frame(s), worst -0.20 m at frame "
+  ]
+ },
+ {
+  "rule": "MOV-03",
+  "verdict": "FAIL",
+  "observed": "48 fps D: P: leg target out of reach in 5 frame(s), worst 0.10 of body height past reach (rig report) at frame 250",
+  "count": 1,
+  "keys": [
+   "48 D P: leg target out of reach in 5 frame(s), worst 0.10 of body"
+  ]
+ },
+ {
+  "rule": "MOV-03",
+  "verdict": "FAIL",
+  "observed": "48 fps E: P: leg target out of reach in 33 frame(s), worst 0.07 of body height past reach (rig report) at frame 329",
+  "count": 1,
+  "keys": [
+   "48 E P: leg target out of reach in 33 frame(s), worst 0.07 of bod"
+  ]
+ },
+ {
+  "rule": "MOV-03",
+  "verdict": "FAIL",
+  "observed": "48 fps F: P: leg target out of reach in 22 frame(s), worst 0.07 of body height past reach (rig report) at frame 357",
+  "count": 1,
+  "keys": [
+   "48 F P: leg target out of reach in 22 frame(s), worst 0.07 of bod"
+  ]
+ },
+ {
+  "rule": "INT-03",
+  "verdict": "FAIL",
+  "observed": "48 fps E: held body moves 0.01 m, supporter dips 0.006 m",
+  "count": 1,
+  "keys": [
+   "48 E held body moves 0.01 m, supporter dips 0.006 m"
+  ]
+ },
+ {
+  "rule": "WLD-01",
+  "verdict": "FAIL",
+  "observed": "48 fps film: the plan has no STATES: 2 actor(s) in the movement file have no stated purpose, condition or attention",
+  "count": 1,
+  "keys": [
+   "48 film the plan has no STATES: 2 actor(s) in the movement file have"
+  ]
+ },
+ {
+  "rule": "FRC-04",
+  "verdict": "FAIL",
+  "observed": "48 fps A: P: off the ground for 16 frames, vertical acceleration -0.6 m/s^2",
+  "count": 1,
+  "keys": [
+   "48 A P: off the ground for 16 frames, vertical acceleration -0.6 "
+  ]
+ },
+ {
+  "rule": "BLK-05",
+  "verdict": "FAIL",
+  "observed": "48 fps B: P: 0.038 m; L foot slides 0.038 m at frame 100 with no authored skid; L foot slides 0.036 m at frame 101 with no authored skid; L foot slides 0.035 m at frame 102 with no authored skid (+3 more)",
+  "count": 1,
+  "keys": [
+   "48 B P: 0.038 m; L foot slides 0.038 m at frame 100 with no autho"
+  ]
+ },
+ {
+  "rule": "FRC-04",
+  "verdict": "FAIL",
+  "observed": "48 fps C: P: off the ground for 6 frames, vertical acceleration +0.0 m/s^2",
+  "count": 1,
+  "keys": [
+   "48 C P: off the ground for 6 frames, vertical acceleration +0.0 m"
+  ]
+ },
+ {
+  "rule": "BLK-01",
+  "verdict": "FAIL",
+  "observed": "48 fps D: H stops in 0.29 m over 8 frames, 4 of them with a foot down",
+  "count": 1,
+  "keys": [
+   "48 D H stops in 0.29 m over 8 frames, 4 of them with a foot down"
+  ]
+ },
+ {
+  "rule": "BLK-02",
+  "verdict": "FAIL",
+  "observed": "48 fps D: H: largest change 1.0 m/s in one frame; frame 204: 0.9 m/s in one frame with no authored force on H; frame 205: 0.8 m/s in one frame with no authored force on H; frame 207: 0.6 m/s in one frame with no authored force on H",
+  "count": 1,
+  "keys": [
+   "48 D H: largest change 1.0 m/s in one frame; frame 204: 0.9 m/s i"
+  ]
+ },
+ {
+  "rule": "BLK-05",
+  "verdict": "FAIL",
+  "observed": "48 fps D: P: 0.043 m; L foot slides 0.043 m at frame 203 with no authored skid",
+  "count": 1,
+  "keys": [
+   "48 D P: 0.043 m; L foot slides 0.043 m at frame 203 with no autho"
+  ]
+ },
+ {
+  "rule": "BLK-01",
+  "verdict": "FAIL",
+  "observed": "48 fps F: H stops in 0.17 m over 5 frames, 5 of them with a foot down",
+  "count": 1,
+  "keys": [
+   "48 F H stops in 0.17 m over 5 frames, 5 of them with a foot down"
+  ]
+ },
+ {
+  "rule": "BLK-02",
+  "verdict": "FAIL",
+  "observed": "48 fps F: H: largest change 0.6 m/s in one frame; frame 396: 0.6 m/s in one frame with no authored force on H",
+  "count": 1,
+  "keys": [
+   "48 F H: largest change 0.6 m/s in one frame; frame 396: 0.6 m/s i"
+  ]
+ },
+ {
+  "rule": "BLK-05",
+  "verdict": "FAIL",
+  "observed": "48 fps F: P: 0.032 m; L foot slides 0.030 m at frame 365 with no authored skid; L foot slides 0.032 m at frame 366 with no authored skid",
+  "count": 1,
+  "keys": [
+   "48 F P: 0.032 m; L foot slides 0.030 m at frame 365 with no autho"
+  ]
+ },
+ {
+  "rule": "JNT",
+  "verdict": "FAIL",
+  "observed": "48 fps all: FAIL P L elbow elbow 4 frames, 2.04-2.10s, up to 167",
+  "count": 1,
+  "keys": [
+   "48 all FAIL P L elbow elbow 4 frames, 2.04-2.10s, up to 167"
+  ]
+ },
+ {
+  "rule": "MOV-01",
+  "verdict": "FAIL",
+  "observed": "60 fps D: P: through the floor in 82 frame(s), worst -0.20 m at frame 295",
+  "count": 1,
+  "keys": [
+   "60 D P: through the floor in 82 frame(s), worst -0.20 m at frame "
+  ]
+ },
+ {
+  "rule": "MOV-01",
+  "verdict": "FAIL",
+  "observed": "60 fps E: P: through the floor in 84 frame(s), worst -0.19 m at frame 336",
+  "count": 1,
+  "keys": [
+   "60 E P: through the floor in 84 frame(s), worst -0.19 m at frame "
+  ]
+ },
+ {
+  "rule": "MOV-01",
+  "verdict": "FAIL",
+  "observed": "60 fps F: P: through the floor in 38 frame(s), worst -0.20 m at frame 435",
+  "count": 1,
+  "keys": [
+   "60 F P: through the floor in 38 frame(s), worst -0.20 m at frame "
+  ]
+ },
+ {
+  "rule": "MOV-03",
+  "verdict": "FAIL",
+  "observed": "60 fps D: P: leg target out of reach in 8 frame(s), worst 0.11 of body height past reach (rig report) at frame 261",
+  "count": 1,
+  "keys": [
+   "60 D P: leg target out of reach in 8 frame(s), worst 0.11 of body"
+  ]
+ },
+ {
+  "rule": "MOV-03",
+  "verdict": "FAIL",
+  "observed": "60 fps E: P: leg target out of reach in 42 frame(s), worst 0.07 of body height past reach (rig report) at frame 411",
+  "count": 1,
+  "keys": [
+   "60 E P: leg target out of reach in 42 frame(s), worst 0.07 of bod"
+  ]
+ },
+ {
+  "rule": "MOV-03",
+  "verdict": "FAIL",
+  "observed": "60 fps F: P: leg target out of reach in 28 frame(s), worst 0.07 of body height past reach (rig report) at frame 447",
+  "count": 1,
+  "keys": [
+   "60 F P: leg target out of reach in 28 frame(s), worst 0.07 of bod"
+  ]
+ },
+ {
+  "rule": "INT-03",
+  "verdict": "FAIL",
+  "observed": "60 fps E: held body moves 0.01 m, supporter dips 0.005 m",
+  "count": 1,
+  "keys": [
+   "60 E held body moves 0.01 m, supporter dips 0.005 m"
+  ]
+ },
+ {
+  "rule": "WLD-01",
+  "verdict": "FAIL",
+  "observed": "60 fps film: the plan has no STATES: 2 actor(s) in the movement file have no stated purpose, condition or attention",
+  "count": 1,
+  "keys": [
+   "60 film the plan has no STATES: 2 actor(s) in the movement file have"
+  ]
+ },
+ {
+  "rule": "FRC-04",
+  "verdict": "FAIL",
+  "observed": "60 fps A: P: off the ground for 20 frames, vertical acceleration -0.4 m/s^2",
+  "count": 1,
+  "keys": [
+   "60 A P: off the ground for 20 frames, vertical acceleration -0.4 "
+  ]
+ },
+ {
+  "rule": "BLK-05",
+  "verdict": "FAIL",
+  "observed": "60 fps B: P: 0.030 m; L foot slides 0.030 m at frame 125 with no authored skid",
+  "count": 1,
+  "keys": [
+   "60 B P: 0.030 m; L foot slides 0.030 m at frame 125 with no autho"
+  ]
+ },
+ {
+  "rule": "FRC-04",
+  "verdict": "FAIL",
+  "observed": "60 fps C: H: off the ground for 6 frames, vertical acceleration +2.4 m/s^2",
+  "count": 1,
+  "keys": [
+   "60 C H: off the ground for 6 frames, vertical acceleration +2.4 m"
+  ]
+ },
+ {
+  "rule": "FRC-04",
+  "verdict": "FAIL",
+  "observed": "60 fps C: P: off the ground for 7 frames, vertical acceleration +0.1 m/s^2",
+  "count": 1,
+  "keys": [
+   "60 C P: off the ground for 7 frames, vertical acceleration +0.1 m"
+  ]
+ },
+ {
+  "rule": "BLK-01",
+  "verdict": "FAIL",
+  "observed": "60 fps D: H stops in 0.32 m over 10 frames, 5 of them with a foot down",
+  "count": 1,
+  "keys": [
+   "60 D H stops in 0.32 m over 10 frames, 5 of them with a foot down"
+  ]
+ },
+ {
+  "rule": "BLK-02",
+  "verdict": "FAIL",
+  "observed": "60 fps D: H: largest change 0.8 m/s in one frame; frame 255: 0.7 m/s in one frame with no authored force on H; frame 256: 0.7 m/s in one frame with no authored force on H; frame 259: 0.6 m/s in one frame with no authored force on H",
+  "count": 1,
+  "keys": [
+   "60 D H: largest change 0.8 m/s in one frame; frame 255: 0.7 m/s i"
+  ]
+ },
+ {
+  "rule": "BLK-05",
+  "verdict": "FAIL",
+  "observed": "60 fps D: P: 0.038 m; L foot slides 0.038 m at frame 253 with no authored skid; L foot slides 0.033 m at frame 254 with no authored skid",
+  "count": 1,
+  "keys": [
+   "60 D P: 0.038 m; L foot slides 0.038 m at frame 253 with no autho"
+  ]
+ },
+ {
+  "rule": "BLK-01",
+  "verdict": "FAIL",
+  "observed": "60 fps F: H stops in 0.18 m over 7 frames, 7 of them with a foot down",
+  "count": 1,
+  "keys": [
+   "60 F H stops in 0.18 m over 7 frames, 7 of them with a foot down"
+  ]
+ },
+ {
+  "rule": "BLK-02",
+  "verdict": "FAIL",
+  "observed": "60 fps F: H: largest change 0.5 m/s in one frame; frame 495: 0.5 m/s in one frame with no authored force on H",
+  "count": 1,
+  "keys": [
+   "60 F H: largest change 0.5 m/s in one frame; frame 495: 0.5 m/s i"
+  ]
+ },
+ {
+  "rule": "JNT",
+  "verdict": "FAIL",
+  "observed": "60 fps all: FAIL P L elbow elbow 5 frames, 2.03-2.10s, up to 167",
+  "count": 1,
+  "keys": [
+   "60 all FAIL P L elbow elbow 5 frames, 2.03-2.10s, up to 167"
+  ]
+ },
+ {
+  "rule": "TIME-01",
+  "verdict": "PASS",
+  "observed": "2401 samples, all on time",
+  "count": 0,
+  "expected": "",
+  "keys": []
+ },
+ {
+  "rule": "TURN-01",
+  "verdict": "FAIL",
+  "observed": "6: P body turns 178 degrees in one frame at 2.833 s (24 fps); P head turns 178 degrees in one frame at 2.833 s (24 fps); P body turns 179 degrees in one frame at 2.812 s (48 fps); P head turns 179 degrees in one frame at 2.812 s (48 fps); P body turns 179 degrees in one frame at 2.800 s (60 fps); P head turns 179 degrees in one frame at 2.800 s (60 fps)",
+  "count": 6,
+  "expected": "",
+  "keys": [
+   "P body turns 178 degrees in one frame at 2.833 s (24 fps)",
+   "P head turns 178 degrees in one frame at 2.833 s (24 fps)",
+   "P body turns 179 degrees in one frame at 2.812 s (48 fps)",
+   "P head turns 179 degrees in one frame at 2.812 s (48 fps)",
+   "P body turns 179 degrees in one frame at 2.800 s (60 fps)",
+   "P head turns 179 degrees in one frame at 2.800 s (60 fps)"
+  ]
+ },
+ {
+  "rule": "PLANT-01",
+  "verdict": "FAIL",
+  "observed": "6: H L foot, down 2.76 to 3.98 s, slides 22 cm; H L foot, down 4.40 to 7.42 s, slides 14 cm; H R foot, down 3.07 to 4.22 s, slides 6 cm; H R foot, down 4.52 to 7.90 s, slides 10 cm; P L foot, down 2.05 to 2.51 s, slides 53 cm; P R foot, down 2.42 to 2.60 s, slides 13 cm",
+  "count": 6,
+  "expected": "",
+  "keys": [
+   "H L foot, down 2.76 to 3.98 s, slides 22 cm",
+   "H L foot, down 4.40 to 7.42 s, slides 14 cm",
+   "H R foot, down 3.07 to 4.22 s, slides 6 cm",
+   "H R foot, down 4.52 to 7.90 s, slides 10 cm",
+   "P L foot, down 2.05 to 2.51 s, slides 53 cm",
+   "P R foot, down 2.42 to 2.60 s, slides 13 cm"
+  ]
+ },
+ {
+  "rule": "GRIP-01",
+  "verdict": "FAIL",
+  "observed": "2: H right palm on P wrist: up to 2.5 cm off the skin in 980 of 980 samples; P right palm on H wrist: up to 2.5 cm off the skin in 980 of 980 samples",
+  "count": 2,
+  "expected": "",
+  "keys": [
+   "H right palm on P wrist: up to 2.5 cm off the skin in 980 of 980 samples",
+   "P right palm on H wrist: up to 2.5 cm off the skin in 980 of 980 samples"
+  ]
+ },
+ {
+  "rule": "BIND-01",
+  "verdict": "PASS",
+  "observed": "74 files unchanged",
+  "count": 0,
+  "expected": "",
+  "keys": []
+ },
+ {
+  "rule": "BIND-02",
+  "verdict": "PASS",
+  "observed": "all three scene files are exactly what this movement gives",
+  "count": 0,
+  "expected": "",
+  "keys": []
+ },
+ {
+  "rule": "ART-01",
+  "verdict": "FAIL",
+  "observed": "2: P right forearm and palm drawn +30% at 8.04 s, over 3% in 66 of 66 frames; H right forearm and palm drawn +29% at 8.04 s, over 3% in 66 of 66 frames",
+  "count": 2,
+  "expected": "",
+  "keys": [
+   "P right forearm and palm drawn +30% at 8.04 s, over 3% in 66 of 66 frames",
+   "H right forearm and palm drawn +29% at 8.04 s, over 3% in 66 of 66 frames"
+  ]
+ },
+ {
+  "rule": "CUT-01",
+  "verdict": "FAIL",
+  "observed": "3: 24 fps: frame 142 to 143 (5.958 s) changes 31.7, the mildest cut 29.8; 48 fps: frame 284 to 285 (5.938 s) changes 33.2, the mildest cut 29.8; 60 fps: frame 355 to 356 (5.933 s) changes 33.1, the mildest cut 29.8",
+  "count": 3,
+  "expected": "",
+  "keys": [
+   "24 fps: frame 142 to 143 (5.958 s) changes 31.7, the mildest cut 29.8",
+   "48 fps: frame 284 to 285 (5.938 s) changes 33.2, the mildest cut 29.8",
+   "60 fps: frame 355 to 356 (5.933 s) changes 33.1, the mildest cut 29.8"
+  ]
+ },
+ {
+  "rule": "SND-01",
+  "verdict": "PASS",
+  "observed": "three soundtracks, none silent",
+  "count": 0,
+  "expected": "",
+  "keys": []
+ }
+]
