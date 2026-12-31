@@ -18,7 +18,7 @@ for p in (ROOT,ROOT/'gates'):
 import rendered as R
 import timeline as TL
 from grey3d.motion3_clock import MotionClock
-RULES=VERSION='final-decoded-2'
+RULES=VERSION='final-decoded-3'
 CHECKER=('film/final_on_record.py',RULES)
 # Internal master is byte-identical RGB and PCM after decode.
 AUDIO_SR=48000;AUDIO_BLOCK=960
@@ -177,30 +177,50 @@ def gate(c):
     """
     me=(getattr(c,'id','film'),'','','')
     try:
-        from studio.manifest import fingerprint
+        from studio.manifest import Manifest,record_fingerprint,dependency_refs
         from studio.policy import POLICY
         import mux_worker as MUX
         A=c.m.d['artifacts'];m=c.m;a=A[c.id]
-        def facts(i):
+        def facts(i,direct=False):
             q=A[i];p=m.file(i)
             # Runner src: code can live in the actual tools checkout rather than
             # OUT. It remains an exact registered code dependency, never a role.
             base=Path(c.root if q['kind']=='code' else m.root).resolve()
             norm=Path(os.path.abspath(p));real=p.resolve()
-            need(norm==real and base in real.parents and p.is_file(),'missing, symlinked or foreign registered file: '+i)
-            cur=base
-            for part in real.relative_to(base).parts:
-                cur=cur/part;need(not cur.is_symlink(),'registered source path traverses symlink: '+i)
-            need(q['fp']==fingerprint(q['kind'],q['sha256'],q['parents'],q.get('shot'),q.get('frames'),q.get('draft'),q.get('draws')),'wrong manifest fingerprint: '+i)
+            declared={(Path(c.root)/f).resolve() for st in (getattr(c,'project',{}).get('stages') or []) for f in st.get('files',[]) if isinstance(f,str)}
+            permitted=base in real.parents or (not direct and real in declared)
+            need(norm==real and permitted and p.is_file(),'missing, symlinked or foreign registered file: '+i)
+            if base in real.parents:
+                cur=base
+                for part in real.relative_to(base).parts:
+                    cur=cur/part;need(not cur.is_symlink(),'registered source path traverses symlink: '+i)
+            need(q.get('id')==i and q['fp']==record_fingerprint(q),'wrong manifest selected/guard fingerprint: '+i)
             need(TL.file_sha(p)==q['sha256'],'registered artifact bytes changed: '+i)
             return q,p
-        a,file=facts(c.id);me=(c.id,a['sha256'],a['version'],a['fp'])
+        def security():
+            checked={};active=set()
+            def walk(i,direct=False):
+                need(i not in active,'cycle in final security closure '+i)
+                if i in checked:return
+                q,p=facts(i,direct);active.add(i)
+                for r in dependency_refs(q):
+                    b=A[r['id']];need(all(r[k]==b[k] for k in ('version','fp','sha256')),'stale selected/guard ancestor '+r['id']);walk(r['id'],i==c.id and r in q['parents'])
+                active.remove(i);checked[i]=(q,p)
+            walk(c.id,True)
+            if hasattr(m,'path'):
+                live=Manifest(m.path,project=m.project,trust=m.trust)
+                need(all(live.d['artifacts'].get(i)==q for i,(q,p) in checked.items()) and all(live.d.get(k)==m.d.get(k) for k in ('source','verdicts','resolutions')),'current final selected/guard closure or approvals changed')
+            # Exact stable digest, including guards. Never reuse this map as
+            # typed source roles (those are selected direct references only).
+            return digest(json.dumps({i:{'record':q,'path':str(p)} for i,(q,p) in checked.items()},sort_keys=True,separators=(',',':'),allow_nan=False).encode()),sorted(checked)
+        before=security()
+        a,file=facts(c.id,True);me=(c.id,a['sha256'],a['version'],a['fp'])
         need(file.resolve()==Path(c.file).resolve(),'wrong final artifact file')
         parents={x['id']:x for x in a['parents']}
         need(len(parents)==len(a['parents']),'duplicate direct parent')
         sources={}
         for i,p in parents.items():
-            v,z=facts(i);need(all(p[k]==v[k] for k in ('version','fp','sha256')),'stale direct parent '+i);sources[i]=(v,z)
+            v,z=facts(i,True);need(all(p[k]==v[k] for k in ('version','fp','sha256')),'stale direct parent '+i);sources[i]=(v,z)
         intents=[]
         for i,(v,z) in sources.items():
             if v['kind']!='code' and z.suffix=='.json':
@@ -217,7 +237,7 @@ def gate(c):
                 d=strict_json(raw(p));need(d.get('format')==fmt,'wrong typed input '+k);docs[k]=d
             else:need(p.suffix.lower()=='.wav','mix role is not WAV')
         intent_parents={p['id']:p for p in sources[intent_id][0]['parents']}
-        need(set(refs.values())<=set(intent_parents),'mux intent missing exact direct role parents')
+        need(set(refs.values())<=set(intent_parents) and all(A[i]['kind']=='code' for i in set(intent_parents)-set(refs.values())),'mux intent missing exact direct role parents or has foreign selected input')
         for i in refs.values():
             v=sources[i][0];need(all(intent_parents[i][k]==v[k] for k in ('version','fp','sha256')),'stale intent parent '+i)
         # Extra code artifacts are the runner's separate dependency closure,
@@ -242,13 +262,15 @@ def gate(c):
         need(pcm.denominator==1,'native duration does not fit exact PCM')
         MUX.master_binding(intent,sp,sr,docs['sound_master'],pcm.numerator,roles['mix']['sha256'])
         MUX.live_master(m,POLICY,refs['sound_master'],refs['sound_report'])
-        problems=m.problems([intent_id,*refs.values()],POLICY)
+        problems=m.problems([r['id'] for r in dependency_refs(a)],POLICY)
         F=check(file,rate,docs['motion'],docs['shots'],request,candidate,docs['rendered'],sp,sr,paths['mix'],candidate_base=paths['render_candidate'].parent,observed_base=paths['rendered'].parent,artifact=me,registered=True)
+        need(security()==before,'final selected/guard closure changed during independent review')
+        problems=m.problems([r['id'] for r in dependency_refs(a)],POLICY)
         if problems:
             # Never allow a generic final reviewer to waive unapproved inputs.
-            F.append(R.finding('FIN-06','NEEDS REVIEW',f'{len(problems)} source approval/current-policy problems, first: {str(problems[0])[:220]}','all input gates independently current',entity='film',units=[],required=['all-source-approvals'],unit='source policy',kind='declared',artifact=me,checker=CHECKER,source='registered parent policy'))
+            F.append(R.finding('FIN-06','NEEDS REVIEW',f'{len(problems)} source approval/current-policy problems, first: {str(problems[0])[:220]}','all input gates independently current',entity='film',units=[],required=['all-source-approvals'],unit='source policy',kind='declared',artifact=me,checker=CHECKER,source='registered parent policy',guard_security_sha256=before[0]))
         else:
-            F.append(R.finding('FIN-06','PASS','exact source policy and approvals current','all input gates independently current',entity='film',units=list(refs.values()),unit='source policy',artifact=me,checker=CHECKER,source='registered parent policy'))
+            F.append(R.finding('FIN-06','PASS','exact source policy and approvals current','all input gates independently current',entity='film',units=[i for i in before[1] if i!=c.id],unit='source policy',artifact=me,checker=CHECKER,source='registered parent policy',guard_security_sha256=before[0]))
         return R.stamp_all(F,me)
     except Exception as e:
         return R.stamp_all([R.finding('FIN-00','FAIL',str(e),'exact current typed direct mux parents',entity='film',unit='film',artifact=me,checker=CHECKER)],me)
