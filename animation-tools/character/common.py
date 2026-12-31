@@ -43,7 +43,7 @@ class Tally:
     """collects the findings of one rule while it goes through the units it has to judge"""
     def __init__(self, rule, who, want, need, unit): self.rule, self.who, self.want, self.need, self.unit = rule, who, want, [str(n) for n in need], unit; self.good, self.told, self.out, self.notes = [], set(), [], []
     def bad(self, entity, why): self.told.add(str(entity)); self.out.append(finding(self.rule, 'FAIL', f'{self.who}|{entity}', self.want, why, [entity], unit=self.unit))
-    def ask(self, entity, why): self.told.add(str(entity)); self.out.append(finding(self.rule, 'NEEDS REVIEW', f'{self.who}|{entity}', self.want, why, [], [entity], self.unit))
+    def ask(self, entity, why, kind='measured'): self.told.add(str(entity)); self.out.append(finding(self.rule, 'NEEDS REVIEW', f'{self.who}|{entity}', self.want, why, [], [entity], self.unit, kind))
     def ok(self, entity, note=''):
         self.good.append(str(entity))
         if note: self.notes.append(note)
@@ -94,10 +94,10 @@ def review_facts(f):
 
 
 def reviewed(findings, reviews, trust=None, never=(), ledger=None):
-    """Turn NEEDS REVIEW into PASS where a signed review covers exactly that finding, artifact, fingerprint and units. Never touches a FAIL, nor the rules in `never`."""
+    """Turn NEEDS REVIEW into PASS where a signed review covers exactly that finding, artifact, fingerprint and units. Never touches a FAIL, nor the rules in `never`, unless all that is open there is who said it (kind "proxy")."""
     out, used = [], set()
     for f in findings:
-        if f['verdict'] == 'NEEDS REVIEW' and f['rule'] not in never and f['missing'] and f['evidence']['sha256']:
+        if f['verdict'] == 'NEEDS REVIEW' and (f['rule'] not in never or f['evidence']['kind'] == 'proxy') and f['missing'] and f['evidence']['sha256']:
             facts = review_facts(f); r = next((r for r in reviews if isinstance(r, dict) and all(r.get(k) == v for k, v in facts.items()) and r.get('event') not in used and not signature_problem(r, 'reviewer', trust, ledger)), None)
             if r: used.add(r['event']); f = dict(f, verdict='PASS', units=f['missing'], missing=[], observed=f"{f['observed']}. Reviewed: {r.get('note', 'accepted')}", evidence=dict(f['evidence'], kind='reviewed', reviewer=r['signer'], event=r['event']))
         out.append(f)

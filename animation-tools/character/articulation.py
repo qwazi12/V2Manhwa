@@ -2,10 +2,15 @@
 
     items(skel)                     the list: every pose in every view, built from the skeleton. Each has the joints, the facing and the camera to draw it with
     readiness(skeleton_path, sheet_path, sources, ...)      -> {"ready", "verdict", "construction", "findings", "blocking"}
-    sources = {item key: {"evidence": parts-2 data, "base": folder of its files, "layers": [{"id", "version", "sha256"}]}}
+    sources = {item key: {"evidence": parts-2 data, "base": folder of its files, "layers": the canonical list, see character/assembly.py IDENTITY}}
 
 A pose or view with no assembled picture blocks. So does a draft sheet: a draft can be built and tested ("construction"), never animated ("ready").
 Every picture is bound to hashes this file works out itself, from the skeleton file, the pose, the camera and this list.
+
+ART-01 AND THE LIMITS. Most poses use movements whose limits are provisional (character/skeleton.py): no source stands behind them. Such a pose is NEEDS REVIEW. A
+signed review can accept it, for exactly these poses on exactly this skeleton and sheet. A pose outside any limit fails and no review helps.
+
+NOT COMPLETE ANATOMY. Ready means: ready for what character/notmodelled.py lists as modelled. The result carries the list of what is not.
 
 THE POSES are generic angles of a human body, not taken from any story: they exist to bend every limb, on both sides, in the ways the actions
 do. They are engineering choices. They prove that a character holds together, not that a walk or a run is well acted.
@@ -14,9 +19,9 @@ import json, math
 from pathlib import Path
 import cv2, numpy as np
 from common import Tally, guarded, look_at, point, register, reviewed, sha_data, sha_file, stamp, verdict
-import assembly as AS, sheet as SH, skeleton as SK
+import assembly as AS, notmodelled as NM, sheet as SH, skeleton as SK
 
-VERSION = 'art-1'
+VERSION = 'art-2'
 TURN = tuple(k * 22.5 if k <= 8 else k * 22.5 - 360 for k in range(16))          # 0 faces the viewer, 90 screen right, 180 away
 def two(**a): return {s + j: dict(m) for s in 'LR' for j, m in a.items()}
 def spine(flex, twist=0): return {j: dict(flex=flex / 3, twist=twist / 3) for j in SK.GROUPS['spine']}
@@ -87,7 +92,7 @@ def _poses(who, skel, suite):
         elif worst != 'PASS': s.ask(i['key'], why)
         else: s.ok(i['key'])
     for a in ACTIONS: s.ok(f'action {a}') if any(i['action'] == a for i in suite) else s.bad(f'action {a}', 'not in the list')
-    return s.close(f'{len(suite)} poses and views, all in range')
+    return s.close(f'{len(suite)} poses and views, all inside the chart')
 
 
 def _marks(source, side, joint):
@@ -128,7 +133,7 @@ def _drawings(who, suite, sources, sheet):
     for n, a in enumerate(keys):
         for b in keys[n + 1:]:
             how = SH.same_drawing(small[a], small[b])
-            if how == 'the same' or how and sheet['asymmetric']: s.bad(b, f'it is {how} of {a}' + (f", but the sides differ: {', '.join(sheet['asymmetric'])}" if how != 'the same' else ''))
+            if how == 'the same' or how and SH.differs(sheet): s.bad(b, f'it is {how} of {a}' + (f", but the sides differ: {', '.join(SH.differs(sheet))}" if how != 'the same' else ''))
             elif how: s.ask(b, f'it is {how} of {a}; the sheet says both sides are alike, so a person must say whether that is right')
     for i in suite: s.ok(i['key'])
     return s.close(f'{len(by)} different pictures')
@@ -166,20 +171,24 @@ def judge_items(suite, skel, skeleton_sha, sheet, sheet_sha, sources, only=None)
     return out
 
 
+def _bare(F): return [dict(f, evidence=dict(kind=f['evidence']['kind'])) for f in F]
+
+
 def conclude(suite, skel, skeleton_sha, sheet, sheet_sha, sources, judged, sheet_findings, sheet_state, reviews=(), trust=None):
     who = sheet['character']; judged = {k: reviewed(F, reviews, trust, never=('ASM-01', 'ASM-02')) for k, F in judged.items()}; F = []
     for rule, fn, args in (('ART-01', _poses, (skel, suite)), ('ART-02', _turn, (skel, suite, sources, judged)), ('ART-03', _drawings, (suite, sources, sheet)), ('ART-04', _assembled, (suite, judged)), ('ART-05', _approved, (skel, sheet_sha, sheet_state))):
         F += guarded(rule, who, WANT[rule], fn, who, *args)
     F = stamp(F, 'articulation suite', sha_data([(k, (v.get('evidence') or {}).get('image', {}).get('sha256')) for k, v in sorted(sources.items())]), 'character/articulation.py', VERSION, 'assembled pictures', parents=[skeleton_sha, sheet_sha])
-    F = SK.stamp_build(skel.data, skeleton_sha) + F; every = F + list(sheet_findings); v = verdict(every)
+    poses = stamp([f for f in _bare(F) if f['rule'] == 'ART-01'], 'pose list', sha_data([(i['key'], i['pose']) for i in suite]), 'character/articulation.py', VERSION, 'posed skeleton', parents=[skeleton_sha, sheet_sha])          # bound to the poses, not to the pictures
+    F = reviewed(poses, reviews, trust) + [f for f in F if f['rule'] != 'ART-01']; F = SK.stamp_build(skel.data, skeleton_sha, sheet, sheet_sha) + F; every = F + list(sheet_findings); v = verdict(every)
     built = verdict([f for f in every if f['rule'] not in ('ART-05', 'SHT-09') and not (f['rule'] == 'SHT-02' and f['units'] + f['missing'] == ['DSN-07'])])          # everything but the approvals
-    return dict(ready=v == 'PASS', verdict=v, construction=built, findings=every, items=judged, blocking=[f for f in every if f['verdict'] in ('FAIL', 'NEEDS REVIEW')])
+    return dict(ready=v == 'PASS', verdict=v, construction=built, findings=every, items=judged, not_modelled=NM.NOT_MODELLED, blocking=[f for f in every if f['verdict'] in ('FAIL', 'NEEDS REVIEW')])
 
 
 def readiness(skeleton_path, sheet_path, sources, panels_dir=None, reviews=(), trust=None, size=(720, 900)):
     """May this character be animated? Only when every rule passes: the sheet's, the skeleton's, every pose and view assembled, and the approval."""
-    skeleton_sha, sheet_sha = sha_file(skeleton_path), sha_file(sheet_path); skel = SK.load(skeleton_path); F, state = SH.state(sheet_path, panels_dir, trust); sheet = json.loads(Path(sheet_path).read_text())
-    if any(f['rule'] == 'SHT-01' and f['verdict'] != 'PASS' for f in F): return dict(ready=False, verdict=verdict(F), construction=verdict(F), findings=F, items={}, blocking=[f for f in F if f['verdict'] != 'PASS'])
+    skeleton_sha, sheet_sha = sha_file(skeleton_path), sha_file(sheet_path); skel = SK.load(skeleton_path); F, state = SH.state(sheet_path, panels_dir, trust, reviews); sheet = json.loads(Path(sheet_path).read_text())
+    if any(f['rule'] == 'SHT-01' and f['verdict'] != 'PASS' for f in F): return dict(ready=False, verdict=verdict(F), construction=verdict(F), findings=F, items={}, not_modelled=NM.NOT_MODELLED, blocking=[f for f in F if f['verdict'] != 'PASS'])
     suite = items(skel, size); judged = judge_items(suite, skel, skeleton_sha, sheet, sheet_sha, sources)
     return conclude(suite, skel, skeleton_sha, sheet, sheet_sha, sources, judged, F, state, reviews, trust)
 
@@ -187,7 +196,7 @@ def readiness(skeleton_path, sheet_path, sources, panels_dir=None, reviews=(), t
 _T = 'f2_character:'
 def _r(id, unit_, tol, src, faults): return register(id, WANT[id], 'every character before it is animated', ['skeleton-1', 'character-sheet-1', 'parts-2 for every item'], unit_, tol, src, [_T + 'suite complete'], [_T + f for f in faults])
 REGISTRY = [
-    _r('ART-01', 'pose', 'the limits of character/skeleton.py', 'joint_check.py, species.json, AAOS values that need a reviewer', ['suite knee past its range']),
+    _r('ART-01', 'pose', 'the limits of character/skeleton.py', 'chart: joint_check.py and species.json; the rest are provisional engineering limits, inside them NEEDS REVIEW', ['suite knee past its range', 'suite poses inside provisional limits need a review']),
     _r('ART-02', 'view of the turn', SH.SIDE_TOL, 'engineering choice', ['suite rear view labelled as front']),
     _r('ART-03', 'picture', f'under {SH.SAME_SHARE} of the figure differs by over {SH.DIFFERS} of 255', 'engineering choice', ['suite one picture for two poses', 'suite profile mirrored for the other side']),
     _r('ART-04', 'pose and view', 'none', 'exact', ['suite one view missing', 'suite sound skeleton, boot detached']),

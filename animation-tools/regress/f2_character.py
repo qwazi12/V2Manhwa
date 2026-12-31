@@ -11,10 +11,20 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import cv2, numpy as np
 R = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(R / 'character'), str(R / 'regress')]
-import articulation as AR, assembly as AS, common as CM, fixture as X, keys, parts as PT, sheet as SH, skeleton as SK
-cv2.setNumThreads(1)
+import articulation as AR, assembly as AS, common as CM, fixture as X, keys, notmodelled as NM, parts as PT, sheet as SH, skeleton as SK
+cv2.setNumThreads(1); WORKERS = int(os.environ.get('F2_WORKERS', 2))
 T = Path(tempfile.mkdtemp()); atexit.register(shutil.rmtree, T, True); TRUST, PEOPLE = keys.make(T / 'people', dict(owner='owner', reviewer='reviewer', stranger=None)); OWNER, REVIEWER = PEOPLE['owner'], PEOPLE['reviewer']
 ONLY = ' '.join(sys.argv[1:]); CASES = []; START = time.time()
+
+
+class TestObserver:
+    """FOR TESTS ONLY, and only in this file: stands where studio/observer.py stands. It trusts exactly the observations this run wrote down in `seen`:
+    the whole observed block, for one picture and one moment. Every record gets a receipt of its own. Production code has no way to it."""
+    def __init__(self): self.seen = set()
+    def mark(self, record, picture, clock): return CM.sha_data([record, picture, clock])
+    def enroll(self, ev, when): ev['observed']['receipt'] = f'test-{len(self.seen)}'; self.seen.add(self.mark(ev['observed'], ev['image']['sha256'], when))
+    def trusted(self, record, picture_sha256, clock, artifact): ok = self.mark(record, picture_sha256, clock) in self.seen; return ok, 'enrolled for this test' if ok else 'no receipt for this observation'
+AS.OBSERVER = OBSERVER = TestObserver()
 
 
 def case(name):
@@ -44,20 +54,22 @@ class Scene:
     """one body, one pose, one camera, painted correctly. Faults change `layers`, the evidence or what the caller says."""
     def __init__(self, body, pose, yaw, rise=0., size=X.SIZE):
         self.b = body; H = body.skel.height; self.pose = body.skel.grounded(dict(pose, root=dict(yaw=yaw))); self.P, self.M = body.skel.fk(self.pose, frames=True); self.cam = X.camera((0, H / 2, 0), H, 5 * H, rise=rise, size=size); self.C = CM.Camera(self.cam)
-        self.facing = SK.root_matrix(yaw) @ np.array([0, 0, 1.]); self.now = dict(motion=CM.sha_data(self.pose), skeleton=body.sha, camera=CM.sha_data(self.cam), plan='4' * 64, sheet=body.sheet_sha, layers=[dict(id='body', version=1, sha256='5' * 64)]); self.when = dict(shot='test', frame=0, i=0, fps=[24, 1])
+        self.facing = SK.root_matrix(yaw) @ np.array([0, 0, 1.]); self.now = dict(motion=CM.sha_data(self.pose), skeleton=body.sha, camera=CM.sha_data(self.cam), plan='4' * 64, sheet=body.sheet_sha, layers=X.layers(body.sheet, body.who)); self.when = dict(shot='test', frame=0, i=0, fps=[24, 1])
         self.base = self.run()
     def paint(self, **kw): return X.paint(self.b.skel, self.b.sheet, self.P, self.M, self.cam, **kw)
     def draw(self, layers, folder, nearer=(), source='observer', picture=None):
         img, shows = X.compose(layers, nearer)
         if picture: img = picture(img, shows)
         return X.evidence(folder, self.b.skel, self.b.sheet, self.b.who, self.P, self.cam, layers, img, shows, self.now, self.when, source)
-    def run(self, layers=None, edit=None, now=None, joints=None, camera=None, reviews=(), folder=None, **kw):
-        """layers: a function that changes the painted parts, or the parts. edit: a function that changes the evidence (ev, folder)"""
+    def run(self, layers=None, edit=None, now=None, joints=None, camera=None, reviews=(), folder=None, when=None, trusted=None, **kw):
+        """layers: a function that changes the painted parts, or the parts. edit: a function that changes the evidence (ev, folder).
+        trusted: whether the test observer vouches for the result, as it does for everything drawn with source "observer"; a fault is then one it reported"""
         L = self.paint() if not isinstance(layers, dict) else layers
         if callable(layers): layers(L)
         d = Path(folder or tempfile.mkdtemp(dir=T)); ev = self.draw(L, d, **kw)
         if edit: edit(ev, d)
-        return AS.judge(ev, d, self.b.skel, joints or self.P, camera or self.cam, self.b.sheet, self.b.who, self.facing, dict(self.now, **(now or {})), reviews, TRUST, self.when)
+        if trusted if trusted is not None else kw.get('source', 'observer') == 'observer': OBSERVER.enroll(ev, when or self.when)
+        return AS.judge(ev, d, self.b.skel, joints or self.P, camera or self.cam, self.b.sheet, self.b.who, self.facing, dict(self.now, **(now or {})), reviews, TRUST, when or self.when)
 
 
 TALL, SMALL = Body('tall'), Body('small')
@@ -75,7 +87,7 @@ def row(ev, side, name, where='observed'): return next((p for p in ev[where]['pa
 # ------------------------------------------------------------------------------------------------ skeleton
 @case('skeleton bodies')
 def _():
-    F = [f for b in (TALL, SMALL) for f in SK.check_build(b.skel.data)]; d = TALL.skel.data; thigh = TALL.skel.length('Lknee') / TALL.skel.height, SMALL.skel.length('Lknee') / SMALL.skel.height
+    F = [f for b in (TALL, SMALL) for f in SK.check_build(b.skel.data, b.sheet, b.sheet_sha)]; d = TALL.skel.data; thigh = TALL.skel.length('Lknee') / TALL.skel.height, SMALL.skel.length('Lknee') / SMALL.skel.height
     return CM.verdict(F) == 'PASS' and abs(thigh[0] - thigh[1]) > .02 and d['version'] == 1, f"two bodies, thigh {thigh[0]:.3f} and {thigh[1]:.3f} of height; {len(d['joints'])} joints, {len(d['patches'])} patches"
 
 
@@ -104,12 +116,12 @@ def _():
     d = copy.deepcopy(TALL.skel.data)
     for j in d['joints']:
         if j['name'][1:] in ('clavicle', 'shoulder'): j['offset'][0] = 0.
-    F = SK.check_build(d); return caught(SK.check_build(TALL.skel.data), F, 'SKL-01', 'shoulder')
+    F = SK.check_build(d, TALL.sheet, TALL.sheet_sha); return caught(SK.check_build(TALL.skel.data, TALL.sheet, TALL.sheet_sha), F, 'SKL-01', 'shoulder')
 
 
 @case('skeleton limits loosened')
 def _():
-    d = copy.deepcopy(TALL.skel.data); next(j for j in d['joints'] if j['name'] == 'Rknee')['dof']['flex']['hard_lo'] = -40; return caught(SK.check_build(TALL.skel.data), SK.check_build(d), 'SKL-01', 'Rknee')
+    d = copy.deepcopy(TALL.skel.data); next(j for j in d['joints'] if j['name'] == 'Rknee')['dof']['flex']['hard_lo'] = -40; return caught(SK.check_build(TALL.skel.data, TALL.sheet, TALL.sheet_sha), SK.check_build(d, TALL.sheet, TALL.sheet_sha), 'SKL-01', 'Rknee')
 
 
 @case('skeleton limits are never looser than the reference chart')
@@ -126,7 +138,7 @@ def _():
     for b in (TALL, SMALL):
         for i in AR.items(b.skel): out += SK.check_pose(b.skel, i['pose']) + SK.check_joints(b.skel, i['joints'], i['facing'])
         root, local = b.skel.to_local(AR.items(b.skel)[20]['pose']); out += SK.check_local(b.skel, root, local, {j: p.tolist() for j, p in b.skel.fk_local(root, local).items()})
-    return CM.verdict(out) == 'PASS', f'{len(out)} findings over the whole pose list of two bodies, and one stored as motion-3'
+    held = [f for f in out if f['verdict'] == 'NEEDS REVIEW']; return not fails(out) and held and all(f['rule'] == 'SKL-02' and f['evidence']['kind'] == 'proxy' and 'provisional' in f['observed'] for f in held), f'{len(out)} findings over the whole pose list of two bodies, and one stored as motion-3: no FAIL; {len(held)} movements inside a provisional limit wait for a person'
 
 
 def pose_fault(name, pose, rule, entity, want='FAIL'):
@@ -137,6 +149,55 @@ pose_fault('pose knee backwards', dict(SPREAD, Rknee=dict(flex=-20)), 'SKL-02', 
 pose_fault('pose finger backwards', dict(SPREAD, Lindex2=dict(flex=-40)), 'SKL-02', 'Lindex2')
 pose_fault('pose unsourced movement', dict(SPREAD, Lclavicle={'raise': 15}), 'SKL-02', 'Lclavicle', 'NEEDS REVIEW')
 pose_fault('pose spine bent past its sum', dict(SPREAD, **{j: dict(flex=45) for j in ('spine1', 'spine2', 'chest')}), 'SKL-02', 'spine')
+
+
+@case('pose inside the chart')
+def _(): F = SK.check_pose(TALL.skel, dict(Lelbow=dict(flex=60), Rknee=dict(flex=70), Rhip=dict(flex=40), neck=dict(turn=20), Lwrist=dict(flex=20))); return CM.verdict(F) == 'PASS', F[0]['observed']
+
+
+@case('pose inside a provisional limit only')
+def _():
+    out = []
+    for j, m, v in (('Lthumb1', 'flex', 14), ('Relbow', 'pron', 40), ('Lhip', 'abd', 10), ('Rball', 'flex', 30), ('Lindex2', 'flex', 20)):
+        F = SK.check_pose(TALL.skel, {j: {m: v}}); f = says(F, 'SKL-02', 'NEEDS REVIEW', j); out.append(CM.verdict(F) == 'NEEDS REVIEW' and f is not None and f['evidence']['kind'] == 'proxy' and 'no source' in f['observed'] and not fails(F))
+    return all(out), short(f)
+
+
+@case('limits say honestly where they come from')
+def _():
+    rows = [(k, m, r) for k, (_, moves) in SK.MOVES.items() for m, (*_, r) in moves.items()]; kinds = {k: sum(r.kind == k for *_, r in rows) for k in ('chart', 'provisional', 'cited', 'none')}; whole = {k: 'read' for k in SK.CITATION}
+    def refused(record):
+        try: SK.cited(0, 1, record); return False
+        except ValueError: return True
+    text = ' '.join(Path(m.__file__).read_text() for m in (SK, AR)); ok = kinds['cited'] == 0 and sum(kinds.values()) == len(rows) and all('provisional' in r.source for *_, r in rows if r.kind == 'provisional') and 'AAOS' not in text
+    return ok and all(refused({k: v for k, v in whole.items() if k != gone}) for gone in whole) and refused('AAOS 1965') and SK.cited(0, 1, whole).kind == 'cited' and SK.limit('Lthumb1', 'flex').hi == 15, f'{kinds}; a citation without its page, axis, coordinate, population or coupled rotation is refused; no limit was widened'
+
+
+@case('tolerances carry their unit and reason')
+def _(): return all(len(v) == 3 and v[1] and len(v[2]) > 30 for v in SK.TOLERANCES.values()) and {'LEN_TOL', 'FK_TOL', 'OFF_AXIS', 'SOCKET'} <= set(SK.TOLERANCES) and all('engineering' in r['tolerance_source'] for r in SK.REGISTRY if r['id'] in ('SKL-01', 'SKL-03', 'SKL-05')), ', '.join(f'{k} {v[0]} {v[1]}' for k, v in SK.TOLERANCES.items())
+
+
+def build_fault(name, entity, change):
+    @case(name)
+    def _():
+        d = change(copy.deepcopy(TALL.skel.data)); alone = SK.check_build(d); return caught(SK.check_build(TALL.skel.data, TALL.sheet, TALL.sheet_sha), SK.check_build(d, TALL.sheet, TALL.sheet_sha), 'SKL-01', entity)[0] and not fails(alone) and CM.verdict(alone) == 'NEEDS REVIEW', short(says(SK.check_build(d, TALL.sheet, TALL.sheet_sha), 'SKL-01', 'FAIL', entity)) + '; without the sheet: ' + CM.verdict(alone)
+def _radius(d): d['parts']['Lforearm']['radius'] *= 1.2; return d
+def _frame(d): q = d['patches']['Lpalm']; q['points'] = [[v + .002 for v in p_] for p_ in q['points']]; q['center'] = [v + .002 for v in q['center']]; return d
+build_fault('skeleton of another body', 'offsets', lambda d: SK.build(dict(SMALL.sheet, character=TALL.who), TALL.sheet_sha))
+build_fault('skeleton with the parts of another body', 'parts', lambda d: dict(d, parts=SMALL.skel.data['parts'], patches=SMALL.skel.data['patches']))
+build_fault('skeleton radius changed', 'Lforearm', _radius)
+build_fault('skeleton patch moved', 'Lpalm', _frame)
+build_fault('skeleton of another sheet', 'sheet', lambda d: dict(d, sheet=dict(d['sheet'], sha256='9' * 64)))
+
+
+@case('needs all modelled')
+def _(): F = NM.check_needs('a', 'human', ['hand', 'finger', 'knee-bend']); return CM.verdict(F) == 'PASS', F[0]['observed']
+@case('needs something not modelled')
+def _():
+    F = [NM.check_needs('a', 'human', ['hand', r['name']]) for r in NM.NOT_MODELLED if r['species'] == 'human']; asked = {'eye', 'jaw', 'face', 'separate-toes', 'shoulder', 'forearm-twist'}
+    return all(CM.verdict(f) == 'NEEDS REVIEW' and not fails(f) for f in F) and asked <= {r['name'] for r in NM.NOT_MODELLED} and all(r['state'] in ('absent', 'approximate') and r['needed_when'] and r['what'] for r in NM.NOT_MODELLED), f'{len(F)} things: ' + short(says(NM.check_needs('a', 'human', ['jaw']), 'CHR-01', 'NEEDS REVIEW'))
+@case('needs of an unknown kind or species')
+def _(): V = [CM.verdict(NM.check_needs('a', *q)) for q in (('human', ['tail']), ('dog', ['head']), ('human', []), ('human', None), ('human', 'hand'))]; return V == ['NEEDS REVIEW'] * 5, 'unknown thing, unknown species, no answer, an empty list, a bare word: all open'
 
 
 @case('local knee turned sideways')
@@ -179,7 +240,7 @@ joints_fault('joints wrong hand', 'SKL-05', 'R hand', lambda Q: _across(Q, 'R', 
 @case('inverse kinematics reaches, and says so when it cannot')
 def _():
     sk = SMALL.skel; P = sk.fk(SPREAD); arm = sk.length('Relbow') + sk.length('Rwrist'); good = sk.reach(SPREAD, 'Rwrist', P['Rshoulder'] + np.array([.1, .1, .8]) * arm); far = sk.reach(SPREAD, 'Rwrist', P['Rshoulder'] + np.array([0, 0, 1.2]) * arm); back = sk.reach(SPREAD, 'Rankle', P['Rhip'] + np.array([0, .3, -.6]) * (sk.length('Rknee') + sk.length('Rankle')))
-    ok = good['ok'] and good['miss'] < .003 and CM.verdict(SK.check_pose(sk, good['pose'])) == 'PASS' and not far['ok'] and far['pose'] == SPREAD and not back['ok'] and 'range' in back['why']
+    ok = good['ok'] and good['miss'] < .003 and not fails(SK.check_pose(sk, good['pose'])) and not far['ok'] and far['pose'] == SPREAD and not back['ok'] and 'range' in back['why']
     return ok, f"hit within {good['miss'] * 1000:.1f} mm; {far['why']}; {back['why'][:120]}"
 
 
@@ -220,6 +281,39 @@ sheet_fault('sheet view missing', 'SHT-01', 'no back view', lambda S, d, D: S['v
 sheet_fault('sheet design set changed', 'SHT-01', 'design_set', lambda S, d, D: X.save(d / 'set.json', dict(D, note='changed')), sign=False)
 sheet_fault('sheet picture changed', 'SHT-02', 'side', _picture, sign=False)
 sheet_fault('sheet shin length differs', 'SHT-03', 'Lshin', _shin, body=SMALL)
+def _widen(part, by): return lambda S, d, D: S['widths'].update({part: S['widths'][part] * by})
+def _longer(by, *joints):
+    def change(S, d, D):
+        for j in joints: S['offsets'][j] = [v * by for v in S['offsets'][j]]
+    return change
+def _uneven(source=True, **said):
+    def change(S, d, D):
+        S['offsets']['Lelbow'][1] *= 1.10; M = json.loads((d / 'model.json').read_text()); M['rest']['Lupper'] *= 1.10; X.save(d / 'model.json', M)
+        size = lambda j: float(np.linalg.norm(S['offsets'][j])); src = D['assets'][0]['sources'] if source is True else source
+        S['uneven'] = [dict(dict(bone='elbow', left=size('Lelbow'), right=size('Relbow'), sources=src), **said)]
+    return change
+def _words(S, d, D): _uneven()(S, d, D); S['uneven'] = []; S['asymmetric'] = ['the left arm is longer']
+sheet_fault('sheet asymmetry in words only', 'SHT-03', 'not declared', _words)
+sheet_fault('sheet uneven bone with wrong lengths', 'SHT-03', 'declared left', _uneven(left=.2))
+sheet_fault('sheet uneven bone without a source', 'SHT-01', 'uneven', _uneven(source=[]))
+sheet_fault('sheet uneven bone from a panel that is another file', 'SHT-03', 'DSN-03', _uneven(source=[dict(panel='made-up-panel', sha256='1' * 64, region=[0, 0, 9, 9])]))
+sheet_fault('sheet uneven said of an even bone', 'SHT-03', 'both sides are alike', lambda S, d, D: S.update(uneven=[dict(bone='knee', left=abs(S['offsets']['Lknee'][1]), right=abs(S['offsets']['Rknee'][1]), sources=D['assets'][0]['sources'])]))
+sheet_fault('sheet forearm width wrong', 'SHT-10', 'L forearm width', _widen('forearm', 1.35))
+sheet_fault('sheet head width wrong', 'SHT-10', 'head width', _widen('head', 1.3))
+sheet_fault('sheet torso depth wrong', 'SHT-10', 'torso depth', _widen('torso', .75))
+sheet_fault('sheet foot width wrong', 'SHT-10', 'L foot width', _widen('foot', .7))
+sheet_fault('sheet foot length wrong', 'SHT-10', 'foot length', _longer(3., 'Ltoe', 'Rtoe', 'Lball', 'Rball'))
+sheet_fault('sheet hand length wrong', 'SHT-10', 'L hand length', _longer(1.4, *(f'{s}{f}{n}' for s in 'LR' for f in SK.FINGERS for n in (1, 2, 3, 4))))
+sheet_fault('sheet finger length wrong', 'SHT-10', 'L palm hand proportions', _longer(1.5, *(f'{s}middle{n}' for s in 'LR' for n in (2, 3, 4))))
+sheet_fault('sheet finger width wrong', 'SHT-10', 'finger widths', _widen('finger', 1.5))
+
+
+@case('sheet uneven bone declared with lengths and source')
+def _():
+    d = Path(tempfile.mkdtemp(dir=T)) / 's'; shutil.copytree(TALL.path.parent, d); p = d / 'sheet.json'; S = json.loads(p.read_text()); D = json.loads((d / 'set.json').read_text()); _uneven()(S, d, D); X.save(p, S); X.settle(p, OWNER)
+    F, st = SH.state(p, d / 'panels', TRUST); f = [f for f in F if f['rule'] == 'SHT-03']; return CM.verdict(f) == 'PASS' and 'SHT-04' in fails(F), f"SHT-03 {CM.verdict(f)}; the untouched pictures still show even arms, so SHT-04 fails: {short(says(F, 'SHT-04'))}"
+
+
 sheet_fault('sheet left right swapped in rear view', 'SHT-04', 'back', _swap_view)
 sheet_fault('sheet rear view is the front mirrored', 'SHT-05', 'back', _mirror_view)
 sheet_fault('sheet costume without anchor', 'SHT-06', 'collar', lambda S, d, D: S['costume'][0].update(anchor='nape'))
@@ -237,6 +331,17 @@ def _():
     d = T / 'unsigned'; shutil.copytree(TALL.path.parent, d); X.settle(d / 'sheet.json'); F, st = SH.state(d / 'sheet.json', d / 'panels', TRUST); f = says(F, 'SHT-09', 'NEEDS REVIEW'); return st == 'draft' and f is not None, f'{short(f)} -> {st}'
 
 
+@case('sheet size nobody can measure needs a signed review')
+def _():
+    d = Path(tempfile.mkdtemp(dir=T)) / 's'; shutil.copytree(TALL.path.parent, d); p = d / 'sheet.json'; D = json.loads((d / 'set.json').read_text()); img = cv2.imread(str(d / 'front.png')); lm = json.loads(p.read_text())['views']['front']['landmarks']
+    a, b = (np.array(lm[k], int) for k in ('Lknee', 'Rankle')); img[a[1]:b[1], b[0]:a[0]] = (90, 90, 90); cv2.imwrite(str(d / 'front.png'), img)          # a cloth hangs between the shins
+    for q in D['assets']: q['sha256'] = CM.sha_file(d / q['file'])
+    D['approval'] = dict(assets=[dict(asset=q['id'], sha256=q['sha256']) for q in D['assets']], set_sha256=X.PV.digest(D), by='test'); X.save(d / 'set.json', D); M = json.loads((d / 'model.json').read_text())
+    for q in M['parents']: q['sha256'] = next(a_['sha256'] for a_ in D['assets'] if a_['id'] == q['asset'])
+    X.save(d / 'model.json', M); X.settle(p, OWNER); F, st = SH.state(p, d / 'panels', TRUST); open_ = [f for f in F if f['verdict'] == 'NEEDS REVIEW']; R_ = [CM.signed(CM.review_facts(f), REVIEWER, '2000-01-01T00:00:00Z', f'size-{n}') for n, f in enumerate(open_)]
+    return not fails(F) and st == 'draft' and {f['rule'] for f in open_} == {'SHT-10'} and SH.state(p, d / 'panels', TRUST, R_)[1] == 'approved', f'{short(open_[0]) if open_ else [short(f) for f in F if f["verdict"] == "FAIL"]} -> {st}; reviewed and signed: approved'
+
+
 # ------------------------------------------------------------------------------------------------ assembled: valid pictures
 def valid(name, body, pose, yaw, rise=0., open_=(), also=None):
     """no FAIL at all, and nothing left open except under the rules named in `open_`, which this view really cannot settle"""
@@ -252,7 +357,7 @@ valid('assembled valid', TALL, SPREAD, 0, 15)
 valid('assembled valid, second body', SMALL, SPREAD, 0, 15)
 valid('assembled valid from behind', SMALL, SPREAD, 180, 0, ('ASM-04', 'ASM-09'))
 valid('assembled valid three-quarter turn', TALL, SPREAD, 45, 0, ('ASM-04', 'ASM-09'))
-valid('assembled valid crouch', SMALL, AR.POSES['crouch'], 45, 0, ('ASM-04', 'ASM-08', 'ASM-09'))
+valid('assembled valid crouch', SMALL, AR.POSES['crouch'], 45, 0, ('ASM-04', 'ASM-08', 'ASM-09', 'ASM-10'))          # thigh and trunk slant past each other: which is in front changes along the crossing
 valid('assembled valid run', TALL, AR.POSES['run drive'], 90, 0, ('ASM-03', 'ASM-04', 'ASM-08', 'ASM-09'))
 valid('assembled foreshortened arm', TALL, POINT, 0, 0, ('ASM-04', 'ASM-08', 'ASM-09'), _short_arm)
 valid('assembled hidden far arm', TALL, HANG, 90, 0, ('ASM-03', 'ASM-04', 'ASM-09'), _far_arm)
@@ -355,6 +460,18 @@ fault('asm order wrong in the paint only', 'ASM-10', 'R forearm', sc=near, pictu
 
 def _third_arm(img, shows):
     l = front().paint()['R', 'forearm'].moved(60, 150); img[l.mask] = l.ink[l.mask]; return img
+def cut(side, name, joint, rows, wide=60, off=0, colour=255):
+    """a strip in the colour of the paper through the finished picture; skeleton, masks and marks stay as they were"""
+    def picture(img, shows): x, y = (int(round(v)) for v in front().C.project(front().P[side + joint])[0]); y += off; at = img[y - rows // 2:y + rows // 2 + 1, x - wide:x + wide]; at[(at != 255).any(axis=2)] = colour; return img
+    return picture
+def _figure(ev, d): m = np.any([cv2.imread(str(d / q['visible']['path']), 0) > 127 for q in ev['observed']['parts']], axis=0); ev['figure'] = X.png(d / 'figure.png', m.astype(np.uint8) * 255)          # the outline as it was before the cut
+fault('asm ink cut at the wrist', 'ASM-05', 'R hand-R forearm', picture=cut('R', 'hand', 'wrist', 3))
+fault('asm ink cut one row at the wrist', 'ASM-05', 'R hand-R forearm', picture=cut('R', 'hand', 'wrist', 1))
+fault('asm ink cut at the ankle', 'ASM-05', 'L foot-L shin', picture=cut('L', 'foot', 'ankle', 3))
+fault('asm ink cut at the ankle, seven rows', 'ASM-05', 'L foot-L shin', picture=cut('L', 'foot', 'ankle', 7))
+fault('asm ink cut at the wrist, old silhouette', 'ASM-05', 'R hand-R forearm', picture=cut('R', 'hand', 'wrist', 7), edit=_figure)
+fault('asm old silhouette', 'ASM-01', 'silhouette is not of this picture', picture=cut('R', 'hand', 'wrist', 7), edit=_figure)
+fault('asm ink cut through the shin', 'ASM-02', 'L shin', picture=cut('L', 'shin', 'knee', 3, off=70))
 fault('asm extra arm painted only', 'ASM-14', 'belong to no part', picture=_third_arm)
 
 
@@ -392,6 +509,45 @@ fault('asm stale sheet', 'ASM-01', 'another version of the character sheet', now
 fault('asm picture of another frame', 'ASM-01', 'frame', edit=lambda ev, d: ev.update(frame=7))
 fault('asm false out of frame claim', 'ASM-13', 'R hand', edit=_hide('out', []))
 fault('asm mask of nothing', 'ASM-14', 'L.shin', edit=_nothing)
+def _exchange_ids(ev, d):
+    for side in ('expected', 'observed'): a, b = (row(ev, k, 'hand', side) for k in 'LR'); a['id'], b['id'] = b['id'], a['id']
+def _exchange_layers(ev, d): a, b = (row(ev, k, 'foot') for k in 'LR'); a['layer'], b['layer'] = b['layer'], a['layer']
+def _version(v):
+    def edit(ev, d): ev['bound_to']['layers'][3]['version'] = v
+    return edit
+def _hidden_with(mask):
+    def edit(ev, d):
+        e = row(ev, 'R', 'hand', 'expected'); head = row(ev, 'C', 'head'); e.update(state='occluded', occluded_by=[head['id']]); ref = head['visible']
+        if mask == 'other': m = cv2.imread(str(d / ref['path']), 0); m = np.roll(m, 3, 1); m[~(cv2.imread(str(d / ref['path']), 0) > 127)] = 0; ref = X.png(d / 'claimed.png', m)          # nearly the head's, in a file of its own
+        ev['observed']['parts'].append(dict(id=e['id'], layer=e['id'], visible=None, amodal=ref, landmarks={}))
+    return edit
+fault('asm hand ids exchanged', 'ASM-01', 'actor.side.part', edit=_exchange_ids)
+fault('asm layers exchanged', 'ASM-01', 'the canonical one is', edit=_exchange_layers)
+fault('asm layer version changed', 'ASM-01', 'canonical ones', edit=_version(9001))
+fault('asm layer version true', 'ASM-01', 'canonical ones', edit=_version(True))
+fault('asm layer fingerprint of another making', 'ASM-01', 'canonical ones', edit=lambda ev, d: [l.update(fingerprint='7' * 64) for l in ev['bound_to']['layers']])
+fault('asm mask of another part', 'ASM-01', 'has the mask of', layers=_drop, edit=_hidden_with('same'))
+fault('asm hidden claim with the mask of the head', 'ASM-13', 'R hand', layers=_drop, edit=_hidden_with('same'))
+fault('asm hidden claim with a mask elsewhere', 'ASM-13', 'not where the body', layers=_drop, edit=_hidden_with('other'))
+
+
+@case('asm true in place of a number')
+def _():
+    s = front(); out = []
+    for k, v in (('frame', True), ('i', True), ('frame', 1.0), ('fps', [24, True]), ('fps', 24.0)):
+        w = dict(s.when, frame=1, i=1, fps=[24, 1] if k != 'fps' or v == 24.0 else [24, 1]); good = s.run(when=w, edit=lambda ev, d: ev.update(w)); F = s.run(when=w, edit=lambda ev, d: ev.update(dict(w, **{k: v}))); out.append(caught(good, F, 'ASM-01', k)[0] and CM.verdict(good) == 'PASS')
+        G = s.run(when=dict(w, **{k: v}), edit=lambda ev, d: ev.update(dict(w, **{k: v}))); out.append('ASM-01' in fails(G))          # both sides wrong together
+    return all(out), f'{sum(out)} of {len(out)}: true, 1.0 and 24.0 are refused as frame, sample or rate, on one side or on both; {short(says(F, "ASM-01"))}'
+
+
+@case('asm hidden behind something not nearer')
+def _():
+    s = near()
+    def edit(ev, d): e = row(ev, 'R', 'forearm', 'expected'); e.update(state='occluded', occluded_by=[f'{TALL.who}.C.torso', f'{TALL.who}.C.pelvis', f'{TALL.who}.R.thigh', f'{TALL.who}.L.thigh'])
+    def drop(L): del L['R', 'forearm']
+    return caught(s.base, s.run(layers=drop, edit=edit), 'ASM-13', 'not nearer')
+
+
 fault('asm reuse declared but wrong', 'ASM-04', 'forearm', layers=copied(('upperarm', 'forearm'), False), edit=_reuse)
 
 
@@ -411,7 +567,70 @@ def _():
 
 @case('asm renderer labels only')
 def _():
-    F = front().run(source='renderer'); a, b = (says(F, r, 'NEEDS REVIEW', 'renderer') for r in ('ASM-08', 'ASM-09')); return a is not None and b is not None and not fails(F), f'{short(a)} / {short(b)}'
+    F = front().run(source='renderer'); a, b = (says(F, r, 'NEEDS REVIEW', 'trusted') for r in ('ASM-08', 'ASM-09')); return a is not None and b is not None and not fails(F), f'{short(a)} / {short(b)}'
+
+
+def untrusted(name, **kw):
+    @case(name)
+    def _():
+        F = front().run(**kw); asm = [f for f in F if f['rule'].startswith('ASM') and f['rule'] != 'ASM-01']; f = says(F, 'ASM-15', 'NEEDS REVIEW'); return f is not None and CM.verdict(F) == 'NEEDS REVIEW' and not fails(F) and not any(f['verdict'] == 'PASS' for f in asm), f'{len(asm)} findings, not one PASS: {short(f)}'
+untrusted('asm renderer relabelled as observer', source='renderer', edit=lambda ev, d: ev['observed'].update(source='observer'))
+def _nudged(ev, d): _copied_marks(ev, d); next(iter(ev['observed']['parts'][0]['landmarks'].values()))[0] += .5
+untrusted('asm copied marks moved half a pixel', edit=_nudged, trusted=False)
+untrusted('asm observer named but not trusted', trusted=False)
+
+
+@case('asm no observer module')
+def _():
+    out = []
+    class Says:
+        def __init__(self, answer): self.answer = answer
+        def trusted(self, *a):
+            if self.answer == 'raise': raise RuntimeError('no receipt store')
+            return self.answer
+    for module in (None, Says((1, 'one')), Says(('yes', '')), Says((False, 'no')), Says('raise'), Says(None)): out.append(AS._trust(type('C', (), dict(ev=dict(image=dict(path='a', sha256='b')), observed={}))(), {}, module))
+    return not any(ok for ok, _ in out), '; '.join(w for _, w in out)[:300]
+
+
+# paint in the colour of the paper
+def _spot(side, name, half=6):
+    def picture(img, shows): ys, xs = np.nonzero(shows[side, name]); y, x = int(np.median(ys)), int(np.median(xs)); img[y - half:y + half + 1, x - half:x + half + 1] = 255; return img
+    return picture
+def _white(side, name, value=255):
+    def picture(img, shows): img[shows[side, name]] = value; return img
+    return picture
+def open_(name, rule, entity, sc=front, **kw):
+    """must be NEEDS REVIEW under this rule, which had nothing open before"""
+    @case(name)
+    def _(): s = sc(TALL); F = s.run(**kw); f = says(F, rule, 'NEEDS REVIEW', entity); return f is not None and says(s.base, rule, 'NEEDS REVIEW', entity) is None and CM.verdict(F) != 'PASS', short(f) + f'; verdict {CM.verdict(F)}'
+open_('asm strip of a strange colour at the wrist', 'ASM-05', 'colour of neither', picture=cut('R', 'hand', 'wrist', 1, colour=(60, 170, 220)))
+open_('asm hole in the colour of the background', 'ASM-14', 'L.thigh', picture=_spot('L', 'thigh'))
+open_('asm small hole in the colour of the background', 'ASM-14', 'L.thigh', picture=_spot('L', 'thigh', 1))
+open_('asm hole with a silhouette that hides it', 'ASM-14', 'L.thigh', picture=_spot('L', 'thigh'), edit=_figure)
+fault('asm sleeve in the colour of the background', 'ASM-14', 'L.forearm', picture=_white('L', 'forearm', 246))
+open_('asm odd patch in a part', 'ASM-12', 'torso', picture=lambda img, shows: _tint(img, shows['C', 'torso']))
+def _tint(img, m): ys, xs = np.nonzero(m); y, x = int(np.median(ys)), int(np.median(xs)); img[y - 14:y + 15, x - 20:x + 21] = (60, 170, 70); return img
+
+
+@case('asm hole cut out of the mask too')
+def _():
+    s = front(); L = s.paint(); l = L['L', 'thigh']; ys, xs = np.nonzero(l.mask); y, x = int(np.median(ys)), int(np.median(xs)); l.mask[y - 5:y + 6, x - 5:x + 6] = False; f = says(s.run(layers=L), 'ASM-14', 'NEEDS REVIEW', 'thigh'); return f is not None, short(f)
+
+
+@case('asm body in the colours of the paper')
+def _():
+    """the sheet itself makes the sleeve nearly white: nothing may be read off it, and nothing may fail for it"""
+    b = copy.copy(TALL); b.sheet = copy.deepcopy(TALL.sheet); b.sheet['palette']['neutral']['forearm'] = [250, 250, 250]; s = front(); ev_dir = Path(tempfile.mkdtemp(dir=T)); ev = s.draw(s.paint(), ev_dir, picture=lambda img, shows: _white('R', 'forearm', 250)(_white('L', 'forearm', 250)(img, shows), shows)); OBSERVER.enroll(ev, s.when)
+    F = AS.judge(ev, ev_dir, b.skel, s.P, s.cam, b.sheet, b.who, s.facing, s.now, (), TRUST, s.when); seam = [says(F, 'ASM-05', 'NEEDS REVIEW', n) for n in ('L forearm-L upperarm', 'L hand-L forearm')]; return all(seam) and not says(F, 'ASM-05') and not says(F, 'ASM-05', 'PASS', 'forearm') and CM.verdict(F) != 'PASS', '; '.join(short(q) for q in seam)
+
+
+@case('asm picture on a mixed background')
+def _():
+    def sky(img, shows):
+        m = np.any(list(shows.values()), axis=0); h, w = m.shape; t = np.linspace(0, 1, h)[:, None]; back = np.stack([np.broadcast_to(30 + 20 * t, (h, w)), np.broadcast_to(150 + 90 * t, (h, w)), np.broadcast_to(120 + 60 * t, (h, w))], 2).astype(np.uint8); return np.where(m[:, :, None], img, back)
+    def with_cut(img, shows): x, y = (int(round(v)) for v in front().C.project(front().P['Rwrist'])[0]); out = sky(img, shows); out[y - 2:y + 3, x - 60:x + 60] = out[y - 2:y + 3, :1]; return out
+    good, bare, bad = front().run(picture=sky, edit=_figure), front().run(picture=sky), front().run(picture=with_cut, edit=_figure); f = says(bad, 'ASM-05', 'NEEDS REVIEW', 'R hand-R forearm')
+    return CM.verdict(good) == 'PASS' and CM.verdict(bare) == 'NEEDS REVIEW' and f is not None, f'with its silhouette {CM.verdict(good)}; without one {CM.verdict(bare)}; cut at the wrist: {short(f)}'
 
 
 @case('asm signed review settles exactly one finding')
@@ -431,7 +650,7 @@ def _():
 @case('asm hidden part with marks on it')
 def _():
     s = scene(TALL, HANG, 90)
-    def edit(ev, d): ev['observed']['parts'].append(dict(id=TALL.who + '.L.forearm', amodal=None, visible=None, layer='x', landmarks=dict(Lelbow=[360, 400], Lwrist=[360, 480])))
+    def edit(ev, d): ev['observed']['parts'].append(dict(id=TALL.who + '.L.forearm', amodal=None, visible=None, layer=TALL.who + '.L.forearm', landmarks=dict(Lelbow=[360, 400], Lwrist=[360, 480])))
     def clean(ev, d): ev['observed']['parts'] = [p for p in ev['observed']['parts'] if not p['id'].endswith('.L.forearm')]; edit(ev, d)
     return caught(s.base, s.run(edit=clean), 'ASM-13', 'L forearm')
 
@@ -458,16 +677,16 @@ class Suite:
     """every pose and view of one body, painted once"""
     size = (480, 600)
     def __init__(self, b):
-        self.b = b; self.items = AR.items(b.skel, self.size); self.dir = T / 'suite'; self.layers = [dict(id='body', version=1, sha256='5' * 64)]
-        with ThreadPoolExecutor(os.cpu_count() or 4) as pool: self.sources = dict(pool.map(lambda i: (i['key'], self.make(i)), self.items)); self.judged = dict(pool.map(lambda i: (i['key'], self.judge(self.sources, i['key'])), self.items))
+        self.b = b; self.items = AR.items(b.skel, self.size); self.dir = T / 'suite'; self.layers = X.layers(b.sheet, b.who)
+        with ThreadPoolExecutor(WORKERS) as pool: self.sources = dict(pool.map(lambda i: (i['key'], self.make(i)), self.items)); self.judged = dict(pool.map(lambda i: (i['key'], self.judge(self.sources, i['key'])), self.items))
         raw = [f for F in self.judged.values() for f in F if f['verdict'] == 'NEEDS REVIEW']; self.open = len(raw)
-        self.unreviewed = self.end(); wanted = [f for f in raw if f['missing']]
-        with ThreadPoolExecutor(os.cpu_count() or 4) as pool: self.reviews = list(pool.map(lambda nf: CM.signed(CM.review_facts(nf[1]), REVIEWER, '2000-01-01T00:00:00Z', f'suite-{nf[0]}'), enumerate(wanted)))
+        self.unreviewed = self.end(); wanted = [f for f in raw if f['missing']] + [f for f in self.unreviewed['findings'] if f['rule'] == 'ART-01' and f['verdict'] == 'NEEDS REVIEW']
+        with ThreadPoolExecutor(WORKERS) as pool: self.reviews = list(pool.map(lambda nf: CM.signed(CM.review_facts(nf[1]), REVIEWER, '2000-01-01T00:00:00Z', f'suite-{nf[0]}'), enumerate(wanted)))
         self.done = self.end(reviews=self.reviews)
     def make(self, i, layers=None, item=None):
         P, M = self.b.skel.fk(i['pose'], frames=True); L = X.paint(self.b.skel, self.b.sheet, P, M, i['camera']); d = Path(tempfile.mkdtemp(dir=T))
         if layers: layers(L)
-        img, shows = X.compose(L); return dict(evidence=X.evidence(d, self.b.skel, self.b.sheet, self.b.who, P, i['camera'], L, img, shows, AR.binding(item or i, self.b.sha, self.b.sheet_sha, self.layers), AR.when(i)), base=d, layers=self.layers)
+        img, shows = X.compose(L); ev = X.evidence(d, self.b.skel, self.b.sheet, self.b.who, P, i['camera'], L, img, shows, AR.binding(item or i, self.b.sha, self.b.sheet_sha, self.layers), AR.when(i)); OBSERVER.enroll(ev, AR.when(i)); return dict(evidence=ev, base=d, layers=self.layers)
     def item(self, key): return next(i for i in self.items if i['key'] == key)
     def judge(self, sources, key): return AR.judge_items(self.items, self.b.skel, self.b.sha, self.b.sheet, self.b.sheet_sha, sources, [key]).get(key, [])
     def end(self, changed=None, drop=(), reviews=(), state='approved', items=None, sheet_sha=None):
@@ -486,6 +705,12 @@ def suite():
 @case('suite complete')
 def _():
     s = suite(); return not fails(s.unreviewed['findings']) and not s.unreviewed['ready'] and s.done['ready'], f"{len(s.items)} poses and views: no FAIL; {s.open} findings the pictures cannot settle hold it back ({s.unreviewed['verdict']}); with each reviewed and signed: ready {s.done['ready']}" + ''.join('; ' + short(f) for f in s.done['blocking'][:3])
+
+
+@case('suite poses inside provisional limits need a review')
+def _():
+    s = suite(); R_ = [r for r in s.reviews if r['rule'] != 'ART-01']; r = s.end(reviews=R_); f = says(r['findings'], 'ART-01', 'NEEDS REVIEW', 'provisional'); moved_ = [dict(i, pose=dict(i['pose'], Lelbow=dict(flex=7))) if i['key'] == 'neutral@0' else i for i in s.items]; other = s.end(reviews=s.reviews, items=moved_)
+    return not r['ready'] and f is not None and s.done['ready'] and says(other['findings'], 'ART-01', 'NEEDS REVIEW') is not None and len(s.done['not_modelled']) == len(NM.NOT_MODELLED), f'{short(f)}; a review given for one pose list is not taken for another'
 
 
 @case('suite one view missing')
@@ -519,8 +744,8 @@ def _():
 # ------------------------------------------------------------------------------------------------ the registries
 @case('every rule names a control and a fault that exist')
 def _():
-    names = {n for n, _ in CASES}; bad = []; rows = [r for m in (SK, SH, AS, AR) for r in m.REGISTRY]; fields = {'id', 'family', 'purpose', 'applies_to', 'inputs', 'unit', 'tolerance', 'tolerance_source', 'department', 'severity', 'controls', 'faults'}
-    for m in (SK, SH, AS, AR): bad += [f'{m.__name__}: {x}' for x in set(m.WANT) ^ {r['id'] for r in m.REGISTRY}] + ([] if m.VERSION else [m.__name__])
+    names = {n for n, _ in CASES}; bad = []; rows = [r for m in (SK, SH, AS, AR, NM) for r in m.REGISTRY]; fields = {'id', 'family', 'purpose', 'applies_to', 'inputs', 'unit', 'tolerance', 'tolerance_source', 'department', 'severity', 'controls', 'faults'}
+    for m in (SK, SH, AS, AR, NM): bad += [f'{m.__name__}: {x}' for x in set(m.WANT) ^ {r['id'] for r in m.REGISTRY}] + ([] if m.VERSION else [m.__name__])
     for r in rows: bad += [f"{r['id']}: {n}" for k in ('controls', 'faults') for n in (r[k] or ['none']) if n.split(':', 1)[-1] not in names] + ([] if set(r) == fields else [r['id']])
     return not bad, f'{len(rows)} rules' + (f'; wrong: {bad}' if bad else ', each with both')
 
@@ -543,6 +768,6 @@ if __name__ == '__main__':
     for b in (TALL, SMALL): front(b)
     near(); scene(TALL, HANG, 90)
     if any(n.startswith(('suite', 'readiness')) for n, _ in todo): suite()
-    with ThreadPoolExecutor(os.cpu_count() or 4) as pool:
+    with ThreadPoolExecutor(WORKERS) as pool:
         for name, ok, text in pool.map(run, todo): bad += not ok; print(('ok   ' if ok else 'FAIL ') + f'{name}  |  {text[:420]}', flush=True)
     print(f"{len(todo) - bad} of {len(todo)} cases ok in {time.time() - START:.0f} s"); sys.exit(1 if bad or not todo else 0)
