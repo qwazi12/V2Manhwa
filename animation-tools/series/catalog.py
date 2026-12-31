@@ -15,16 +15,16 @@ CATALOG  series-catalog-1
    catalog_sha256}                                   span = {chapter, item, sha256, at [a, b]|null}: the item AND the bytes it had
 AUTHORIZATION is never stored and never assumed: authorization(catalog, chapter, item, at) works it out from the permission record.
 An item with no permission record, an unknown, incomplete, out-of-scope, not-yet-granted, expired or revoked one is BLOCKED.
-A permission that is only written down is `declared`; it is `reviewed` only when the caller's verifier (studio/signer.py) names who signed it.
+A written grant is declared only. VerifiedPermissions verifies exact owner signature/document and scope; no arbitrary callback can mark reviewed.
 
-  as_of(catalog, N, at, registry=None)      canon facts, events and assets established in chapters <= N on usable items, and nothing else.
+  as_of(catalog, N, at, *, resolver, verify, manifests)      exact reviewed, byte-verified current source inventory only; no future evidence.
                                             A fact with no span is refused. Facts that disagree come back in `conflicts` with every span.
   check_as_of(catalog, N, at, answer)       the gate over any as-of answer, derived again from the catalog by other code
   coverage(catalog, N, downstream, at)      every panel covered, deliberately omitted (reason and who decided) or MISSING
   semantics(catalog, N, plan, at)           actors, recipients, props, causes and whole events of the catalog that a plan dropped
   check(catalog, at, ...)                   the catalog itself: numbering, order, duplicate hashes, changed bytes, permissions
 
-RULES (cat-1). Every finding is in the form of FOUNDATION.md 2.1 with the exact units judged. PASS needs measured or reviewed evidence
+RULES (cat-2). Every finding is in the form of FOUNDATION.md 2.1 with the exact units judged. PASS needs measured or reviewed evidence
 and the full expected set; an empty input is never a PASS; a check that raises is a FAIL.
 CAT-01  the catalog is well formed and matches its own SHA-256            CAT-06  every item is authorized at `at`
 CAT-02  chapters are in order, none twice (a gap is NEEDS REVIEW)        CAT-07  provenance is complete; locators are opaque; no private path
@@ -47,9 +47,10 @@ import copy, datetime, hashlib, hmac, json, re, sys
 from pathlib import Path
 from series.core import sha_obj, is_sha, short, long, worst
 
-FORMAT = 'series-catalog-1'; VERSION = 'series-catalog-1'; RULES = 'cat-1'; CHECKER = 'series/catalog.py'; ASOF = 'series-as-of-1'; COVERAGE = 'series-coverage-1'
+FORMAT = 'series-catalog-1'; VERSION = 'series-catalog-2'; RULES = 'cat-2'; CHECKER = 'series/catalog.py'; ASOF = 'series-as-of-1'; COVERAGE = 'series-coverage-1'
 KINDS = ('page', 'panel', 'script', 'narration'); STAGES = ('reader_units', 'beats', 'shots'); LOCATOR = re.compile(r'loc:[0-9a-f]{32}\Z')
-UTC = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z'); PRIVATE = re.compile(r'://|^/|^~|\\|^[A-Za-z]:|[\w.+-]+@[\w-]+\.\w')
+ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z')
+UTC = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z'); PRIVATE = re.compile(r'://|\\|(?:^|[\s"\'(<:=])(?:~?/|[A-Za-z]:[\\/]|\.{1,2}/|(?:[\w.-]+/)+[\w.-]+)|[\w.+-]+@[\w-]+\.\w')
 PROVEN = ('measured', 'reviewed')
 
 
@@ -89,18 +90,18 @@ def _done(c): c['revision'] += 1; return seal(c)
 
 def permit(c, id, granted_by, granted_at, record_sha256, chapters='all', kinds=KINDS, expires_at=None):
     """A permission record: who allowed what, when, and the hash of the document that says so (the document is not kept here)."""
-    need(id and all(p['id'] != id for p in c['permissions']), f'{id!r}: a new permission id')
+    need(isinstance(id,str) and ID.fullmatch(id) and all(p['id'] != id for p in c['permissions']), f'{id!r}: a new permission id')
     need(isinstance(granted_by, str) and granted_by.strip() and is_sha(record_sha256), 'who granted it and the SHA-256 of the permission document')
-    utc(granted_at); expires_at is None or utc(expires_at)
-    need(chapters == 'all' or (isinstance(chapters, list) and chapters and all(type(n) is int for n in chapters)), "chapters: 'all' or a list of numbers")
-    need(kinds and set(kinds) <= set(KINDS), f'kinds among {KINDS}')
+    utc(granted_at); need(expires_at is None or utc(expires_at)>utc(granted_at),'expiry must follow grant')
+    need(chapters == 'all' or (isinstance(chapters, list) and chapters and all(type(n) is int and n>=1 for n in chapters) and len(set(chapters))==len(chapters)), "chapters: 'all' or a list of numbers")
+    need(kinds and len(kinds)==len(set(kinds)) and set(kinds) <= set(KINDS), f'kinds among {KINDS}')
     c['permissions'].append(dict(id=id, granted_by=granted_by, granted_at=granted_at, record_sha256=record_sha256, chapters=chapters, kinds=sorted(kinds),
                                  expires_at=expires_at, revoked_at=None, revoked_by=None, revoke_reason=None)); return _done(c)
 
 
 def revoke(c, id, revoked_by, revoked_at, reason):
     p = next((p for p in c['permissions'] if p['id'] == id), None); need(p is not None, f'{id!r}: no such permission')
-    need(isinstance(revoked_by, str) and revoked_by.strip() and isinstance(reason, str) and len(reason.strip()) >= 8, 'who revoked it and why'); utc(revoked_at)
+    need(isinstance(revoked_by, str) and revoked_by.strip() and isinstance(reason, str) and len(reason.strip()) >= 8, 'who revoked it and why'); need(utc(revoked_at)>=utc(p['granted_at']) and p['revoked_at'] is None,'revocation must follow grant and cannot be replaced')
     p.update(revoked_at=revoked_at, revoked_by=revoked_by, revoke_reason=reason); return _done(c)
 
 
@@ -126,7 +127,7 @@ def add_item(c, n, kind, supplied_by, supplied_at, locator, permission=None, raw
     if kind in ('page', 'panel'): need(type(page) is int and page >= 1, 'a page number from 1')
     if kind == 'panel': need(type(number) is int and number >= 1, 'a panel number from 1')
     id = id or (f'page{page:03d}_panel_{number:03d}' if kind == 'panel' else f'page{page:03d}' if kind == 'page' else None)
-    need(isinstance(id, str) and id and all(x['id'] != id for x in ch['items']), f'chapter {n}: item id {id!r} is missing or already there')
+    need(isinstance(id, str) and ID.fullmatch(id) and all(x['id'] != id for x in ch['items']), f'chapter {n}: item id {id!r} is missing or already there')
     need(supersedes is None or is_sha(supersedes), 'supersedes: the SHA-256 this id had before')
     ch['items'].append(dict(id=id, kind=kind, page=page, n=number, order=sum(1 for x in ch['items'] if x['kind'] == kind), sha256=sha256, bytes=bytes_n, ledger=ledger, supersedes=supersedes,
                             locator=locator, provenance=dict(supplied_by=supplied_by, supplied_at=supplied_at, permission=permission))); _done(c); return ch['items'][-1]
@@ -135,20 +136,21 @@ def add_item(c, n, kind, supplied_by, supplied_at, locator, permission=None, raw
 def from_manifest(c, M, supplied_by, supplied_at, permission, secret):
     """A chapter of series/intake.py. series/reader_bridge.py validates the manifest (its own hash, ids, order, counts) and gives the panel
     ledger; nothing of that is redone here. -> {locator token: private path}: the caller keeps it privately, it is not in the catalog."""
+    original=c;c=copy.deepcopy(c)
     from series import reader_bridge as RB
     try: RB.manifest(M, 'catalog intake')
-    except (RB.BridgeError, KeyError, TypeError, AttributeError) as x: raise CatalogError(f'intake manifest refused by series/reader_bridge.py: {x}')
+    except (RB.BridgeError, CatalogError, KeyError, TypeError, AttributeError) as x: raise CatalogError(f'intake manifest refused by series/reader_bridge.py: {x}')
     need(M['series_id'] == c['series_id'], 'the manifest belongs to another series'); led = RB.panel_ledger(M); private = {}; ch = M['chapter']
     def loc(path): t = locator(path, secret); private[t] = path; return t
     chapter(c, ch, M['manifest_sha256'])
     for pg in M['pages']: add_item(c, ch, 'page', supplied_by, supplied_at, loc(pg['path']), permission, sha256=pg['sha256'], page=int(pg['id'][4:]), id=pg['id'], bytes_n=pg.get('bytes'))
     for p in M['panels']:
         crop = p.get('crop') or {}; h = led[p['id']]['crop'] or led[p['id']]['record']
-        add_item(c, ch, 'panel', supplied_by, supplied_at, loc(crop.get('path') or f"{M['manifest_sha256']}:{p['id']}"), permission, sha256=h, page=p['page'], number=p['n'], id=p['id'], bytes_n=crop.get('bytes'), ledger=led[p['id']])
+        add_item(c, ch, 'panel', supplied_by, supplied_at, loc(crop.get('path') if led[p['id']]['crop'] else p['record']['path']), permission, sha256=h, page=p['page'], number=p['n'], id=p['id'], bytes_n=(crop if led[p['id']]['crop'] else p['record']).get('bytes'), ledger=led[p['id']])
     for name, kind in (('script.json', 'script'), ('handover.json', 'script'), ('segments.json', 'narration')):
         a = (M.get('artifacts') or {}).get(name)
         if a: add_item(c, ch, kind, supplied_by, supplied_at, loc(a['path']), permission, sha256=a['sha256'], id=name, bytes_n=a.get('bytes'))
-    return private
+    original.clear();original.update(c);return private
 
 
 def span(c, n, item, at=None):
@@ -158,12 +160,12 @@ def span(c, n, item, at=None):
 
 def _bound(c, s):
     """'' when a span names an item of the catalog with the bytes it has, else why not."""
-    if not isinstance(s, dict) or type(s.get('chapter')) is not int: return 'not a span'
+    if not isinstance(s, dict) or set(s)!={'chapter','item','sha256','at'} or type(s.get('chapter')) is not int: return 'not a span'
     x = _item(c, s['chapter'], s.get('item'))
     if x is None: return f"chapter {s['chapter']} has no item {s.get('item')!r}"
     if x['sha256'] != s.get('sha256'): return f"{s['item']} of chapter {s['chapter']} no longer has the bytes the span was taken from"
     at = s.get('at')
-    if at is not None and not (isinstance(at, list) and len(at) == 2 and all(type(v) is int for v in at) and 0 <= at[0] < at[1]): return 'at is not [a, b] with a < b'
+    if at is not None and not (isinstance(at, list) and len(at) == 2 and all(type(v) is int for v in at) and 0 <= at[0] < at[1] and (x.get('bytes') is None or at[1]<=x['bytes'])): return 'at is not [a, b] with a < b'
     return ''
 
 
@@ -173,8 +175,8 @@ def _spans(c, id, spans):
     return [dict(chapter=s['chapter'], item=s['item'], sha256=s['sha256'], at=s.get('at')) for s in spans]
 
 
-def _new_id(c, id): need(isinstance(id, str) and id and all(f['id'] != id for f in c['facts'] + c['assets']), f'{id!r}: a new id')
-def established(f): return min(s['chapter'] for s in f['spans'])
+def _new_id(c, id): need(isinstance(id, str) and ID.fullmatch(id) and all(f['id'] != id for f in c['facts'] + c['assets']), f'{id!r}: a new id')
+def established(f): return max(s['chapter'] for s in f['spans']) # all cited evidence is required; later evidence cannot leak earlier facts
 
 
 def add_fact(c, id, subject, field, value, spans, supersedes=None):
@@ -182,13 +184,13 @@ def add_fact(c, id, subject, field, value, spans, supersedes=None):
     _new_id(c, id); S = _spans(c, id, spans); need(isinstance(subject, str) and subject and isinstance(field, str) and field, 'a subject id and a field')
     if supersedes is not None:
         old = next((f for f in c['facts'] if f['id'] == supersedes and f['kind'] == 'fact'), None)
-        need(old is not None and (old['subject'], old['field']) == (subject, field) and established(old) <= min(s['chapter'] for s in S), f'{id}: supersedes an earlier fact about the same subject and field')
+        need(old is not None and (old['subject'], old['field']) == (subject, field) and established(old) <= max(s['chapter'] for s in S), f'{id}: supersedes an earlier fact about the same subject and field')
     c['facts'].append(dict(id=id, kind='fact', subject=subject, field=field, value=value, supersedes=supersedes, spans=S)); return _done(c)
 
 
 def add_event(c, id, actor, spans, recipient=None, props=(), causes=()):
     """Something that happens: who does it, to whom, with what, and which earlier events cause it. Ids only; no meaning is stored."""
-    _new_id(c, id); S = _spans(c, id, spans); need(isinstance(actor, str) and actor, 'an actor id'); first = min(s['chapter'] for s in S)
+    _new_id(c, id); S = _spans(c, id, spans); need(isinstance(actor, str) and actor, 'an actor id'); first = max(s['chapter'] for s in S)
     for k in causes:
         e = next((f for f in c['facts'] if f['id'] == k and f['kind'] == 'event'), None)
         need(e is not None and established(e) <= first, f'{id}: cause {k!r} is not an event established by chapter {first}; a cause revealed later is its own fact')
@@ -202,28 +204,93 @@ def add_asset(c, id, entity, sha256, spans, locator, state=None, kind='model-she
 
 # ---------------------------------------------------------------- authorization
 
+class LocalResolver:
+    """Caller-owned private map; only canonical regular files under declared roots.
+    No path appears in the catalog or an error. No downloading."""
+    def __init__(self,private,roots):
+        need(isinstance(private,dict) and all(isinstance(k,str) and LOCATOR.fullmatch(k) for k in private),'opaque locator map required')
+        self.private=copy.deepcopy(private);self.roots=tuple(Path(p).resolve() for p in roots)
+        need(self.roots and all(x.is_dir() for x in self.roots),'authorized local roots required')
+    def __call__(self,token):
+        if token not in self.private:return None
+        p=Path(self.private[token])
+        try:
+            q=p.resolve()
+            need(p.is_absolute() and p==q and any(q.is_relative_to(x) for x in self.roots) and q.is_file() and not any(x.is_symlink() for x in (p,*p.parents)),'noncanonical or outside authorized locator path')
+            a=q.stat();raw=q.read_bytes();b=q.stat()
+            need((a.st_dev,a.st_ino,a.st_size,a.st_mtime_ns)==(b.st_dev,b.st_ino,b.st_size,b.st_mtime_ns) and len(raw)==a.st_size and len(raw)>0,'unavailable or unstable locator bytes')
+            return raw
+        except (OSError,ValueError):return None
+
+def permission_facts(c,p):
+    from studio import signer as SG
+    scope={k:v for k,v in p.items() if k not in ('revoked_at','revoked_by','revoke_reason')}
+    return SG.facts(action='authorize-series-source-use',project=c['series_id'],artifact=p['id'],sha256=p['record_sha256'],
+        gate='series-source-permission',rule_version=RULES,entity=p['id'],unit='permission',units=[p['id']],decision='PASS',evidence=sha_obj(scope))
+
+class VerifiedPermissions:
+    """Only independently trusted owner signatures over exact grant and document bytes count.
+    Explicit external trust registry; production integration must use pinned studio trust.
+    Raw signature/doc bytes are caller-private, not returned or stored in the catalog."""
+    def __init__(self,c,records,trust):
+        from studio import signer as SG
+        self.series=c['series_id'];self.records=copy.deepcopy(records);self.trust=Path(trust);self.ledger={}
+        need(self.trust.is_dir(),'external trust registry required')
+    def __call__(self,c,p):
+        from studio import signer as SG
+        if c['series_id']!=self.series:return None
+        r=self.records.get(p['id'])
+        if not isinstance(r,dict) or set(r)!={'document','signature'} or not isinstance(r['document'],bytes) or hashlib.sha256(r['document']).hexdigest()!=p['record_sha256']:return None
+        a=r['signature'];F=permission_facts(c,p)
+        if not isinstance(a,dict) or set(a)!=set(SG.FORM)|{'sig'} or not all(a.get(k)==v for k,v in F.items() if k not in ('signer','key_id','event','time')):return None
+        if a.get('signer')!=p['granted_by']:return None
+        try:
+            if utc(a['time'])!=utc(p['granted_at']):return None
+        except CatalogError:return None
+        return None if SG.counts({k:a[k] for k in SG.FORM},a['sig'],self.trust,'owner',self.ledger) else a['signer']
+
+def bytes_ok(item,resolver):
+    if resolver is None:return False
+    try:
+        raw=resolver(item['locator'])
+        return isinstance(raw,bytes) and bool(raw) and (item['bytes'] is None or len(raw)==item['bytes']) and hashlib.sha256(raw).hexdigest()==item['sha256']
+    except Exception:return False
+
 def authorization(c, n, item, at, verify=None):
     """-> {state 'authorized'|'blocked', reason, permission, proof 'declared'|'reviewed'|None, reviewer}. Worked out, never read from the record."""
     t = utc(at); pid = (item.get('provenance') or {}).get('permission')
     def out(state, reason, proof=None, reviewer=None): return dict(state=state, reason=reason, permission=pid, proof=proof, reviewer=reviewer)
+    if not isinstance(item,dict) or _item(c,n,item.get('id'))!=item:return out('blocked','not an exact current catalog item')
     if not pid: return out('blocked', 'no permission record: unusable, never assumed')
-    p = next((p for p in c['permissions'] if p['id'] == pid), None)
+    matches=[p for p in c['permissions'] if p['id']==pid];p=matches[0] if len(matches)==1 else None
     if p is None: return out('blocked', f'permission {pid!r} is not in the catalog')
     try: g = utc(p.get('granted_at')); x = p.get('expires_at') and utc(p['expires_at']); r = p.get('revoked_at') and utc(p['revoked_at'])
     except CatalogError: return out('blocked', f'permission {pid!r} has a malformed time')
     if not (is_sha(p.get('record_sha256')) and isinstance(p.get('granted_by'), str) and p['granted_by'].strip()): return out('blocked', f'permission {pid!r} names no grantor or no document')
     if p.get('chapters') != 'all' and n not in (p.get('chapters') or []): return out('blocked', f'permission {pid!r} does not cover chapter {n}')
     if item.get('kind') not in (p.get('kinds') or []): return out('blocked', f"permission {pid!r} does not cover a {item.get('kind')}")
+    try:
+        supplied=utc(item['provenance']['supplied_at'])
+    except (CatalogError,KeyError):return out('blocked','invalid supply time')
+    if supplied>t:return out('blocked','source not supplied as of requested time')
+    if (x and x<=g) or (r and r<g):return out('blocked','invalid grant/revoke/expiry chronology')
     if g > t: return out('blocked', f"permission {pid!r} is granted only at {p['granted_at']}")
     if r and r <= t: return out('blocked', f"permission {pid!r} was revoked at {p['revoked_at']} by {p.get('revoked_by')}")
     if x and x <= t: return out('blocked', f"permission {pid!r} expired at {p['expires_at']}")
-    who = verify(copy.deepcopy(p)) if verify else None
+    who = verify(c,copy.deepcopy(p)) if isinstance(verify,VerifiedPermissions) else None
     return out('authorized', f"permission {pid!r} of {p['granted_by']}", 'reviewed' if who else 'declared', who or None)
 
 
-def _usable(c, upto, at):
-    """{(chapter, item id)} of the authorized items of chapters <= upto."""
-    return {(ch['chapter'], x['id']) for ch in c['chapters'] if ch['chapter'] <= upto for x in ch['items'] if authorization(c, ch['chapter'], x, at)['state'] == 'authorized'}
+def _usable(c,upto,at,resolver=None,verify=None):
+    """Only reviewed permission AND exact available bytes, with no future supplied items."""
+    out=set()
+    for ch in c['chapters']:
+        if ch['chapter']>upto:continue
+        for x in ch['items']:
+            a=authorization(c,ch['chapter'],x,at,verify)
+            if a['state']=='authorized' and a['proof']=='reviewed' and bytes_ok(x,resolver):
+                out.add((ch['chapter'],x['id']))
+    return out
 
 
 # ---------------------------------------------------------------- findings (FOUNDATION.md 2.1)
@@ -261,7 +328,7 @@ def _gate(rule, fn):
         def run(c, *a, **k):
             try: return f(c, *a, **k)
             except Exception as x:
-                bad = [finding(c if isinstance(c, dict) else {}, rule, 'FAIL', 'catalog', 'check', [fn], 'the check runs to its end', f'{type(x).__name__}: {x}', fn)]
+                bad = [finding(c if isinstance(c, dict) else {}, rule, 'FAIL', 'catalog', 'check', [fn], 'the check runs to its end', f'{type(x).__name__}: ' + ('private or unsafe value withheld' if PRIVATE.search(str(x)) else str(x)), fn)]
                 return dict(format=COVERAGE, rows=[], findings=bad, verdict='FAIL') if fn == 'coverage' else bad
         run.__name__ = fn; run.__doc__ = f.__doc__; return run
     return wrap
@@ -269,45 +336,76 @@ def _gate(rule, fn):
 
 # ---------------------------------------------------------------- "as of" queries
 
-def as_of(c, n, at, registry=None):
-    """What is canon up to and including chapter n: facts and events established by then on items that are authorized at `at`, with only
-    the spans of chapters <= n. Something first established later is not in the answer in any form, not even as a name in a list.
-    registry: a series.registry.Registry; its design_asset() is asked for every entity of the answer (its own rule SER-11 applies)."""
-    need(sealed(c) and c.get('format') == FORMAT, 'the catalog does not match its own SHA-256'); need(type(n) is int and _chapter(c, n) is not None, f'chapter {n!r} is not in the catalog')
-    ok = _usable(c, n, at); seen = {}; blocked = []; refused = []
-    ref = lambda f: hashlib.sha256(str(f.get('id')).encode()).hexdigest()[:12]      # check() names it; an as-of answer does not: an id can give something away
+def _independent_inventory(c,n,manifests):
+    """Whole independent chapter inventory, not only self-sealed panel list.
+    Ignore later manifest bodies; they cannot participate in the reader horizon."""
+    from series import reader_bridge as RB
+    selected={}
+    for M in manifests or ():
+        need(isinstance(M,dict) and type(M.get('chapter')) is int,'malformed independent manifest pointer')
+        ch=M['chapter']
+        if ch>n:continue
+        need(ch not in selected and M.get('series_id')==c['series_id'],'duplicate/foreign independent chapter')
+        RB.manifest(M,'catalog independent chapter')
+        row=_chapter(c,ch);need(row is not None and row['manifest_sha256']==M['manifest_sha256'],'independent manifest/catalog mismatch')
+        wanted={p['id']:(p['sha256'],None) for p in M['pages']}
+        wanted.update({p['id']:((p.get('crop') or {}).get('sha256') or p['record']['sha256'],dict(crop=(p.get('crop') or {}).get('sha256'),record=p['record']['sha256'])) for p in M['panels']})
+        wanted.update({k:(v['sha256'],None) for k,v in (M.get('artifacts') or {}).items() if k in ('script.json','handover.json','segments.json')})
+        got={x['id']:(x['sha256'],x['ledger']) for x in row['items']}
+        need(wanted==got,'independent chapter source roster/hash differs')
+        selected[ch]=M['manifest_sha256']
+    return selected
+
+def _horizon(c,n,at,resolver,verify,manifests=()):
+    _shape(c);need(type(n) is int and _chapter(c,n) is not None,'chapter not in catalog');utc(at)
+    selected=_independent_inventory(c,n,manifests)
+    # Do not inspect bytes for any unpinned chapter.
+    if not selected:return set()
+    c0=dict(c,chapters=[x for x in c['chapters'] if x['chapter'] in selected])
+    return _usable(c0,n,at,resolver,verify)
+
+def _safe_fact_set(c,n,live):
+    seen={};blocked=[];refused=[]
+    ref=lambda x:hashlib.sha256(str(x.get('id')).encode()).hexdigest()[:12]
     for f in c['facts']:
-        S = f.get('spans')
-        if not S: refused.append(dict(ref=ref(f), reason='no source span: never invent a source fact')); continue
-        why = next((w for w in map(lambda s: _bound(c, s), S) if w), '')
-        if why:
-            if all(isinstance(s, dict) and type(s.get('chapter')) is int and s['chapter'] <= n for s in S): refused.append(dict(ref=ref(f), reason='a span is not bound to an item of the catalog and its bytes'))
-            continue
-        if min(s['chapter'] for s in S) > n: continue
-        keep = [copy.deepcopy(s) for s in S if s['chapter'] <= n and (s['chapter'], s['item']) in ok]
-        if not keep: blocked.append(dict(id=f['id'], reason='every source item it rests on is blocked')); continue
-        seen[f['id']] = dict(copy.deepcopy({k: v for k, v in f.items() if k != 'spans'}), spans=keep, established=min(s['chapter'] for s in keep))
+        S=f.get('spans') or []
+        if not S:refused.append(dict(ref=ref(f),reason='no source span'));continue
+        # A later cited span may supply the very value being asserted. No
+        # independent per-span sufficiency contract exists, so withhold all.
+        if any(type(x.get('chapter')) is not int or x['chapter']>n for x in S):continue
+        if any(_bound(c,x) for x in S):refused.append(dict(ref=ref(f),reason='stale source span'));continue
+        if not all((x['chapter'],x['item']) in live for x in S):
+            blocked.append(dict(ref=ref(f),reason='source permission or available bytes unresolved'));continue
+        seen[f['id']]=dict(copy.deepcopy(f),established=established(f))
+    # Never silently erase a cause or supersession hidden by horizon/permission.
+    while True:
+        bad=[i for i,f in seen.items() if any(k not in seen for k in list(f.get('causes') or [])+([f['supersedes']] if f.get('supersedes') else []))]
+        if not bad:break
+        for i in bad:blocked.append(dict(ref=ref(seen.pop(i)),reason='dependency not usable at horizon'))
+    return seen,blocked,refused
+
+def as_of(c,n,at,registry=None,*,resolver=None,verify=None,manifests=()):
+    """Return only independently permission-reviewed, exact-byte current source.
+    No hidden future value, omitted cause, or unauthorized source is disclosed.
+    Registry design outputs are withheld: separate registry scope/asset proof needed."""
+    live=_horizon(c,n,at,resolver,verify,manifests);seen,blocked,refused=_safe_fact_set(c,n,live)
+    old={f['supersedes'] for f in seen.values() if f.get('supersedes')}
+    groups={}
     for f in seen.values():
-        if f['kind'] == 'event': f['causes'] = [k for k in f['causes'] if k in seen]
-        elif f['supersedes'] not in seen: f['supersedes'] = None
-    old = {f['supersedes'] for f in seen.values() if f['kind'] == 'fact' and f['supersedes']}
-    groups = {}
-    for f in seen.values():
-        if f['kind'] == 'fact' and f['id'] not in old: groups.setdefault((f['subject'], f['field']), []).append(f)
-    conflicts = [dict(subject=s, field=k, facts=sorted(G, key=lambda f: f['id'])) for (s, k), G in sorted(groups.items()) if len({sha_obj(f['value']) for f in G}) > 1]
-    hid = {f['id'] for g in conflicts for f in g['facts']}
-    assets = []
+        if f['kind']=='fact' and f['id'] not in old:groups.setdefault((f['subject'],f['field']),[]).append(f)
+    conflicts=[dict(subject=s,field=k,facts=sorted(rows,key=lambda f:f['id'])) for (s,k),rows in sorted(groups.items()) if len({sha_obj(f['value']) for f in rows})>1]
+    hidden={f['id'] for x in conflicts for f in x['facts']}
+    assets=[]
     for a in c['assets']:
-        S = a.get('spans') or []
-        if S and not any(_bound(c, s) for s in S) and all(s['chapter'] <= n for s in S) and all((s['chapter'], s['item']) in ok for s in S): assets.append(copy.deepcopy(a))
-    out = dict(format=ASOF, version=VERSION, series_id=c['series_id'], chapter=n, at=at, catalog_sha256=c['catalog_sha256'],
-               facts=sorted((f for i, f in seen.items() if i not in old and i not in hid), key=lambda f: f['id']), conflicts=conflicts,
-               superseded=sorted((f for i, f in seen.items() if i in old), key=lambda f: f['id']), assets=sorted(assets, key=lambda a: a['id']), blocked=blocked, refused=refused, designs=[])
-    if registry is not None:
-        E = {f.get('subject') or f.get('actor') for f in seen.values()} | {f.get('recipient') for f in seen.values()} | {p for f in seen.values() for p in f.get('props') or []} | {a['entity'] for a in assets}
-        for e in sorted(x for x in E if x and registry.get(x)):
-            r = registry.design_asset(e, None, n); out['designs'].append({k: r.get(k) for k in ('rule', 'verdict', 'subject', 'observed', 'action', 'entity', 'state', 'asset_status', 'cache_key')})
-    out['answer_sha256'] = sha_obj(out); return out
+        S=a['spans']
+        if not all(x['chapter']<=n for x in S):continue
+        if all((x['chapter'],x['item']) in live and not _bound(c,x) for x in S) and bytes_ok(dict(a,bytes=None),resolver):assets.append(copy.deepcopy(a))
+        else:blocked.append(dict(ref=hashlib.sha256(a['id'].encode()).hexdigest()[:12],reason='asset/source permission or exact asset bytes unresolved'))
+    out=dict(format=ASOF,version=VERSION,series_id=c['series_id'],chapter=n,at=at,catalog_sha256=c['catalog_sha256'],
+        facts=sorted((f for i,f in seen.items() if i not in old|hidden),key=lambda f:f['id']),conflicts=conflicts,
+        superseded=sorted((f for i,f in seen.items() if i in old),key=lambda f:f['id']),assets=sorted(assets,key=lambda a:a['id']),
+        blocked=blocked,refused=refused,designs=[])
+    out['answer_sha256']=sha_obj(out);return out
 
 
 def design(registry, entity, n, state=None):
@@ -315,42 +413,44 @@ def design(registry, entity, n, state=None):
     return registry.design_asset(entity, state, n)
 
 
-@_gate('CAT-ASOF-01', 'check_as_of')
-def check_as_of(c, n, at, answer):
-    """The gate over an as-of answer, whoever made it. What may be in it is derived here from the catalog, by code that shares nothing with as_of()."""
-    need(sealed(c), 'the catalog does not match its own SHA-256'); fn = 'check_as_of'; ent = f'chapter:{n}'; F = []
-    items = {(ch['chapter'], x['id']): x for ch in c['chapters'] for x in ch['items']}; live = _usable(c, n, at); raw = {f['id']: f for f in c['facts']}; rawa = {a['id']: a for a in c['assets']}
-    def by_then(s): return type(s.get('chapter')) is int and s['chapter'] <= n and (s['chapter'], s.get('item')) in live and items[(s['chapter'], s['item'])]['sha256'] == s.get('sha256')
-    may = {i: [s for s in f.get('spans') or [] if by_then(s)] for i, f in raw.items() if not any(_bound(c, s) for s in f.get('spans') or [])}; may = {i: S for i, S in may.items() if S}
-    gone = {f['supersedes'] for i, f in raw.items() if i in may and f['kind'] == 'fact' and f.get('supersedes') in may}
-    got = [(part, f) for part in ('facts', 'superseded') for f in answer.get(part) or []] + [('conflicts', f) for g in answer.get('conflicts') or [] for f in g.get('facts') or []]
-    ids = [f.get('id') for _, f in got]; bad = []
-    if answer.get('catalog_sha256') != c['catalog_sha256'] or answer.get('chapter') != n: bad.append('answer:made from another catalog or chapter')
-    bad += [f'duplicate:{i}' for i in sorted({i for i in ids if ids.count(i) > 1}, key=str)]
-    for part, f in got:
-        i = f.get('id')
-        if i not in may: bad.append(f"extra:{i}:{'not in the catalog' if i not in raw else 'not established on a usable source by chapter ' + str(n)}"); continue
-        S = f.get('spans') or []
-        if not S or any(s not in may[i] for s in S): bad.append(f'span:{i}:a span that is not a usable source span of chapters <= {n}')
-        same = {k: v for k, v in f.items() if k not in ('spans', 'established', 'causes', 'supersedes')} == {k: v for k, v in raw[i].items() if k not in ('spans', 'causes', 'supersedes')}
-        if not same: bad.append(f'changed:{i}:its content is not what the catalog holds')
-        if any(k not in may for k in f.get('causes') or []) or (f.get('supersedes') and f['supersedes'] not in may): bad.append(f'link:{i}:names a fact that is not established by chapter {n}')
-        if (part == 'superseded') != (i in gone): bad.append(f'state:{i}:listed as {part} against the catalog')
-    bad += [f'missing:{i}' for i in sorted(set(may) - set(ids))]
-    for a in answer.get('assets') or []:
-        r = rawa.get(a.get('id')); S = (r or {}).get('spans') or []
-        if r is None or a != r or not S or not all(by_then(s) for s in S): bad.append(f"extra-asset:{a.get('id')}:not an asset made only from usable sources of chapters <= {n}")
-    F.append(_judge(c, 'CAT-ASOF-01', ent, 'fact', sorted(may), bad, f'exactly the facts and assets established on usable sources by chapter {n}; none later, none without a span', fn) if may or bad
-             else _na(c, 'CAT-ASOF-01', ent, 'fact', 'facts established by then', 'no-facts', f'the catalog has no usable fact by chapter {n} and the answer gives none', fn))
-    want = {}
-    for i in may:
-        f = raw[i]
-        if f['kind'] == 'fact' and i not in gone: want.setdefault((f['subject'], f['field']), []).append(i)
-    want = {k: sorted(v) for k, v in want.items() if len({sha_obj(raw[i]['value']) for i in v}) > 1}
-    shown = {(g.get('subject'), g.get('field')): sorted(f.get('id') for f in g.get('facts') or []) for g in answer.get('conflicts') or []}; settled = {f.get('id') for f in answer.get('facts') or []}
-    hidden = [f'{s}.{k}:{"+".join(v)}' for (s, k), v in sorted(want.items()) if shown.get((s, k)) != v or settled & set(v)] + [f'{s}.{k}:not a conflict' for (s, k) in sorted(set(shown) - set(want), key=str)]
-    F.append(_judge(c, 'CAT-ASOF-02', ent, 'conflict', [f'{s}.{k}' for s, k in sorted(want)], hidden, 'every disagreement is shown with all its facts and spans; none is settled silently', fn) if want or hidden
-             else _na(c, 'CAT-ASOF-02', ent, 'conflict', 'conflicts shown', 'no-conflict', f'no two usable facts disagree by chapter {n}', fn))
+@_gate('CAT-ASOF-01','check_as_of')
+def check_as_of(c,n,at,answer,*,resolver=None,verify=None,manifests=()):
+    """Independent full field/membership/closure check, including missing assets."""
+    live=_horizon(c,n,at,resolver,verify,manifests);fn='check_as_of';ent=f'chapter:{n}'
+    allowed={'format','version','series_id','chapter','at','catalog_sha256','facts','conflicts','superseded','assets','blocked','refused','designs','answer_sha256'}
+    need(isinstance(answer,dict) and set(answer)==allowed,'answer has missing/unknown fields')
+    need(all(answer[k]==v for k,v in dict(format=ASOF,version=VERSION,series_id=c['series_id'],chapter=n,at=at,catalog_sha256=c['catalog_sha256']).items()),'answer header/source/time mismatch')
+    need(answer['answer_sha256']==sha_obj({k:v for k,v in answer.items() if k!='answer_sha256'}),'answer seal differs')
+    need(not answer['designs'],'registry design requires separate as-of asset proof')
+    for field in ('facts','conflicts','superseded','assets','blocked','refused','designs'):need(isinstance(answer[field],list),'answer list required')
+    def good(f):
+        return bool(f['spans']) and all(s['chapter']<=n and not _bound(c,s) and (s['chapter'],s['item']) in live for s in f['spans'])
+    eligible={f['id']:f for f in c['facts'] if good(f)}
+    # Independent fixed point using all linked fact IDs, not the emitted answer.
+    while any(set(f.get('causes',[])+([f['supersedes']] if f.get('supersedes') else []))-set(eligible) for f in eligible.values()):
+        eligible={i:f for i,f in eligible.items() if not set(f.get('causes',[])+([f['supersedes']] if f.get('supersedes') else []))-set(eligible)}
+    old={f['supersedes'] for f in eligible.values() if f.get('supersedes')}
+    grouped={}
+    for i,f in eligible.items():
+        if i not in old and f['kind']=='fact':grouped.setdefault((f['subject'],f['field']),[]).append(i)
+    clash={k:sorted(ids) for k,ids in grouped.items() if len({sha_obj(eligible[i]['value']) for i in ids})>1}
+    hidden={i for ids in clash.values() for i in ids}
+    exp=lambda i:dict(eligible[i],established=max(s['chapter'] for s in eligible[i]['spans']))
+    expected={'facts':[exp(i) for i in sorted(set(eligible)-old-hidden)],'superseded':[exp(i) for i in sorted(old)],
+        'conflicts':[dict(subject=s,field=k,facts=[exp(i) for i in ids]) for (s,k),ids in sorted(clash.items())],
+        'assets':sorted([a for a in c['assets'] if good(a) and bytes_ok(dict(a,bytes=None),resolver)],key=lambda a:a['id'])}
+    bad=[field+': missing, extra, altered or misordered' for field in ('facts','superseded','assets') if answer[field]!=expected[field]]
+    # Withheld references/reasons are exact too; never allow names, future or
+    # private data in the supposedly blocked/refused channel.
+    _,blocked,refused=_safe_fact_set(c,n,live)
+    for a in c['assets']:
+        if all(s['chapter']<=n for s in a['spans']) and a not in expected['assets']:
+            blocked.append(dict(ref=hashlib.sha256(a['id'].encode()).hexdigest()[:12],reason='asset/source permission or exact asset bytes unresolved'))
+    if answer['blocked']!=blocked or answer['refused']!=refused:bad.append('withheld inventory differs')
+    units=sorted(eligible)+[a['id'] for a in expected['assets']]
+    F=[_judge(c,'CAT-ASOF-01',ent,'fact',units,bad,'exact header/source/time, facts/assets/dependencies/withheld inventory',fn,review=['source or asset evidence withheld/independent inventory incomplete'] if blocked or refused or set(_independent_inventory(c,n,manifests))!={ch['chapter'] for ch in c['chapters'] if ch['chapter']<=n} else [])]
+    hidden_bad=[] if answer['conflicts']==expected['conflicts'] else ['conflicts differ']
+    F.append(_judge(c,'CAT-ASOF-02',ent,'conflict',[f'{s}.{k}' for s,k in sorted(clash)],hidden_bad,'exact conflict inventory, none silently settled',fn) if clash or hidden_bad else _na(c,'CAT-ASOF-02',ent,'conflict','conflicts shown','no-conflict','no usable conflicting facts',fn))
     return F
 
 
@@ -381,16 +481,23 @@ def downstream(reader_unit_map=None, plan=None, seed=None, omitted=(), deciders=
 
 
 @_gate('CAT-COV-01', 'coverage')
-def coverage(c, n, D, at):
+def coverage(c, n, D, at, *, resolver=None, verify=None, manifests=()):
     """-> {format, rows [{unit, status covered|omitted|MISSING|BLOCKED, stage, detail, authorization}], findings, verdict}.
     The expected set is the chapter's panels as the catalog holds them; nothing the later stages say can shrink it."""
-    need(sealed(c), 'the catalog does not match its own SHA-256'); ch = _chapter(c, n); need(ch is not None, f'chapter {n} is not in the catalog'); fn = 'coverage'; ent = f'chapter:{n}'
+    _shape(c); ch = _chapter(c, n); need(ch is not None, f'chapter {n} is not in the catalog'); fn = 'coverage'; ent = f'chapter:{n}'
     P = [x for x in ch['items'] if x['kind'] == 'panel']; ids = [x['id'] for x in P]; pos = {i: k for k, i in enumerate(ids)}; stages = [s for s in STAGES if isinstance(D.get(s), list)]
     if not P or not stages:
         F = [finding(c, 'CAT-COV-01', 'FAIL', ent, 'panel', ids or ['(none)'], 'panels in the catalog and at least one later stage to account for them', 'no panels' if not P else 'no reader units, beats or shots were given: nothing is covered', fn)]
         return dict(format=COVERAGE, chapter=n, rows=[dict(unit=i, status='MISSING', stage=None, detail=[], authorization=None) for i in ids], findings=F, verdict='FAIL')
-    auth = {x['id']: authorization(c, n, x, at) for x in P}; RU, B, S = (D.get(s) if s in stages else None for s in STAGES); extra = []; dup = []
+    need(not any(PRIVATE.search(x) for _,x in _strings(D)),'private downstream value withheld')
+    live=_horizon(c,n,at,resolver,verify,manifests)
+    auth={x['id']:authorization(c,n,x,at,verify) for x in P}
+    for x in P:
+        if (n,x['id']) not in live and auth[x['id']]['state']=='authorized':
+            auth[x['id']].update(state='blocked',reason='reviewed permission and exact available bytes required')
+    RU, B, S = (D.get(s) if s in stages else None for s in STAGES); extra = []; dup = []
     for s in stages:
+        need(all(isinstance(r,dict) and isinstance(r.get('id'),str) and ID.fullmatch(r['id']) for r in D[s]),'invalid downstream row ids')
         got = [r.get('id') for r in D[s]]; dup += [f'{s}:{i}' for i in sorted({i for i in got if got.count(i) > 1}, key=str)]
     def claims(rows, key, kind, known, stage):
         """{upstream id: [record ids that claim it]} in order; unknown upstream ids and repeats inside one record are noted."""
@@ -410,9 +517,12 @@ def coverage(c, n, D, at):
             else: m.setdefault(u['panel'], []).append(u.get('id'))
         carry[('reader_units', 'panel')] = m
     units = {u.get('id') for u in RU or []}
+    if B is not None:
+        need(all(not b.get('panels') for b in B) if RU is not None else all(not b.get('units') for b in B),'ambiguous downstream beat reference path')
     if B is not None: carry[('beats', 'unit')] = claims(B, 'units', 'unit', units, 'beats'); carry[('beats', 'panel')] = claims(B, 'panels', 'panel', pos, 'beats')
     beats = {b.get('id') for b in B or []}
     if S is not None:
+        need(all(not q.get('panels') and not q.get('units') for q in S) if B is not None else all(not q.get('beats') and not q.get('panels') for q in S) if RU is not None else all(not q.get('beats') and not q.get('units') for q in S),'ambiguous downstream shot reference path')
         carry[('shots', 'beat')] = claims(S, 'beats', 'beat', beats, 'shots'); carry[('shots', 'unit')] = claims(S, 'units', 'unit', units, 'shots'); carry[('shots', 'panel')] = claims(S, 'panels', 'panel', pos, 'shots')
     exclusive = [('beats', 'unit')] + ([('shots', 'unit')] if B is None else []) + ([('shots', 'panel')] if B is None and RU is None else []) + ([('beats', 'panel')] if RU is None else [])
     soft = [f'shots:beat:{i}:shown by {"+".join(map(str, v))}' for i, v in sorted(carry.get(('shots', 'beat'), {}).items(), key=str) if len(v) > 1]
@@ -452,7 +562,7 @@ def coverage(c, n, D, at):
     F.append(_judge(c, 'CAT-COV-02', ent, 'reference', [f'{s}:{r.get("id")}' for s in stages for r in D[s]], extra, 'every unit a later stage names is in the catalog or in the stage before it', fn))
     F.append(_judge(c, 'CAT-COV-03', ent, 'reference', [f'{s}:{r.get("id")}' for s in stages for r in D[s]], dup, 'nothing is listed or claimed twice (a beat in two shots is looked at by a person)', fn, review=soft))
     allo = [f"{o.get('kind')}:{o.get('id')}" for o in D.get('omitted') or []]
-    F.append(_judge(c, 'CAT-COV-04', ent, 'omission', allo, bad_om, 'an omission names something that exists, gives a reason of 8 characters or more and says who decided', fn) if allo
+    F.append(_judge(c, 'CAT-COV-04', ent, 'omission', allo, bad_om, 'an omission names something that exists, gives a reason of 8 characters or more and says who decided', fn,review=allo if not bad_om else []) if allo
              else _na(c, 'CAT-COV-04', ent, 'omission', 'omissions with a reason and a decider', 'no-omissions', 'nothing was left out on purpose', fn))
     okre = {(o.get('stage'), o.get('id')) for o in D.get('reordered') or [] if isinstance(o.get('reason'), str) and len(o['reason'].strip()) >= 8 and isinstance(o.get('by'), str) and o['by'].strip()}
     back = []; told = []; place = {}
@@ -468,11 +578,11 @@ def coverage(c, n, D, at):
     for i, k in pos.items(): place[('panel', i)] = k
     if B is not None:
         key = lambda b: min((place[(kd, i)] for kd, f in (('unit', 'units'), ('panel', 'panels')) for i in b.get(f) or [] if (kd, i) in place), default=None)
-        run('beats', [(b.get('id'), key(b)) for b in B])
+        run('beats',[(b['id']+':'+str(j),place.get((kd,j))) for b in B for kd,f in (('unit','units'),('panel','panels')) for j in b.get(f) or []])
         for k, b in enumerate(B): place.setdefault(('beat', b.get('id')), k)
     if S is not None:
         key = lambda s: min((place[(kd, i)] for kd, f in (('beat', 'beats'), ('unit', 'units'), ('panel', 'panels')) for i in s.get(f) or [] if (kd, i) in place), default=None)
-        run('shots', [(s.get('id'), key(s)) for s in S])
+        run('shots',[(s['id']+':'+str(j),place.get((kd,j))) for s in S for kd,f in (('beat','beats'),('unit','units'),('panel','panels')) for j in s.get(f) or []])
     F.append(_judge(c, 'CAT-COV-05', ent, 'reference', [f'{s}:{r.get("id")}' for s in stages for r in D[s]], back, 'each stage uses the source in reading order, or records who reordered it and why', fn, review=told))
     blocked_used = [f"{p}:{auth[p]['reason']}" for p in ids if p in used and auth[p]['state'] != 'authorized']; idle = [f"{r['unit']}:{r['detail'][0]}" for r in rows if r['status'] == 'BLOCKED']
     F.append(_judge(c, 'CAT-COV-06', ent, 'panel', ids, blocked_used, 'no panel is used without a permission that holds at ' + at, fn, review=idle,
@@ -501,70 +611,148 @@ def _agree(c, ent, ids, rows, final, om, fn):
 
 # ---------------------------------------------------------------- what a plan dropped of the catalog's events
 
-def plan_events(plan, reader_unit_map, bindings=None, omitted=()):
-    """A plan-2 in the neutral form semantics() reads. A plan action taken from the source carries its unit and span; the reader unit map
-    turns those into (panel, offsets in the reader's text). bindings {plan id: catalog entity id}. Designed actions have no span and match nothing."""
-    U = {u['unit']: u for u in reader_unit_map}; props = {p['id'] for p in plan.get('props') or []}; E = []
+def plan_events(plan,reader_unit_map,bindings=None,omitted=()):
+    """A reader-text offset is not a raw panel coordinate. Require explicit
+    current source span mapping (chapter,item,sha256,at) for each unit; an old
+    bridge map with only concatenated-text offsets is not sufficient."""
+    U={u['unit']:u for u in reader_unit_map}
+    need(len(U)==len(reader_unit_map),'duplicate reader unit map')
+    props={p['id'] for p in plan.get('props') or []};E=[]
     for a in plan['actions']:
-        pv = a.get('prov') or {}; u = U.get(a.get('unit')); S = []
-        if pv.get('kind') == 'source' and u and isinstance(pv.get('span'), list): S = [dict(item=u['panel'], at=[u['at'][0] + pv['span'][0], u['at'][0] + pv['span'][1]])]
-        E.append(dict(id=a['id'], facts=[], spans=S, actor=a.get('actor'), recipient=a.get('recipient'), props=[a['target']] if a.get('target') in props else [], causes=[a['because_of']] if a.get('because_of') else []))
-    return dict(events=E, bindings=dict(bindings or {}), omitted=[dict(o) for o in omitted])
+        pv=a.get('prov') or {};u=U.get(a.get('unit'));S=[]
+        if pv.get('kind')=='source' and u and isinstance(pv.get('span'),list):
+            x=u.get('catalog_span')
+            if isinstance(x,dict) and set(x)=={'chapter','item','sha256','at'} and isinstance(x['at'],list) and len(x['at'])==2:
+                lo,hi=pv['span'];base=x['at'][0]
+                need(type(lo) is int and type(hi) is int and 0<=lo<hi and base+hi<=x['at'][1],'reader source span outside exact catalog mapping')
+                S=[dict(chapter=x['chapter'],item=x['item'],sha256=x['sha256'],at=[base+lo,base+hi])]
+        E.append(dict(id=a['id'],facts=[],spans=S,actor=a.get('actor'),recipient=a.get('recipient'),props=[a['target']] if a.get('target') in props else [],causes=[a['because_of']] if a.get('because_of') else []))
+    return dict(events=E,bindings=dict(bindings or {}),omitted=[dict(o) for o in omitted])
 
-
-@_gate('CAT-SEM-01', 'semantics')
-def semantics(c, n, plan, at):
-    """Events of chapter n in the catalog against a plan {events [{id, facts [fact ids], spans [{item, at}], actor, recipient, props, causes}],
-    bindings {plan id: catalog id}, omitted [{fact, role None|'actor'|'recipient'|'prop:ID'|'cause:ID', reason, by}]}.
-    A plan event answers a catalog event when it cites its id or when a span of each lies on the same item and overlaps. Nothing else is compared."""
-    need(sealed(c), 'the catalog does not match its own SHA-256'); need(_chapter(c, n) is not None, f'chapter {n} is not in the catalog'); fn = 'semantics'; ent = f'chapter:{n}'
-    A = as_of(c, n, at); known = {f['id']: f for part in ('facts', 'superseded') for f in A[part]} | {f['id']: f for g in A['conflicts'] for f in g['facts']}
-    here = {i: [s for s in f['spans'] if s['chapter'] == n] for i, f in known.items() if f['kind'] == 'event'}; here = {i: S for i, S in sorted(here.items()) if S}
-    bind = plan.get('bindings') or {}; b = lambda x: bind.get(x, x); PE = plan.get('events') or []
-    om = {(o.get('fact'), o.get('role')) for o in plan.get('omitted') or [] if isinstance(o.get('reason'), str) and len(o['reason'].strip()) >= 8 and isinstance(o.get('by'), str) and o['by'].strip()}
-    def overlap(S, T): return any(s['item'] == t.get('item') and s['at'] and t.get('at') and s['at'][0] < t['at'][1] and t['at'][0] < s['at'][1] for s in S for t in T)
-    match = {i: [e for e in PE if i in (e.get('facts') or []) or overlap(S, e.get('spans') or [])] for i, S in here.items()}
-    lost = {r: [] for r in ('event', 'actor', 'recipient', 'prop', 'cause')}; excused = []
-    def drop(role, i, what=None):
-        tag = None if role == 'event' else role if what is None or role in ('actor', 'recipient') else f'{role}:{what}'
-        (excused if (i, tag) in om or (i, None) in om else lost[role]).append(f'{i}:{what}' if what else i)
-    for i, M in match.items():
-        f = known[i]
-        if not M: drop('event', i); continue
-        if f['actor'] not in {b(e.get('actor')) for e in M}: drop('actor', i, f['actor'])
-        if f['recipient'] and f['recipient'] not in {b(e.get('recipient')) for e in M}: drop('recipient', i, f['recipient'])
-        for p in f['props']:
-            if p not in {b(x) for e in M for x in e.get('props') or []}: drop('prop', i, p)
-        for k in f['causes']:
-            if k in here and not {e.get('id') for e in match[k]} & {x for e in M for x in e.get('causes') or []}: drop('cause', i, k)
-    every = list(here); F = []
-    if not every: return [finding(c, 'CAT-SEM-01', 'NEEDS REVIEW', ent, 'event', [], 'events of the chapter to compare', f'the catalog holds no usable event of chapter {n}: nothing was compared, which is not a pass', fn)]
-    for rule, role, exp in (('CAT-SEM-01', 'event', 'every event of the chapter is answered by a plan event (cited id or overlapping span) or left out on record'), ('CAT-SEM-02', 'actor', 'the plan keeps the actor of every event'),
-                            ('CAT-SEM-03', 'recipient', 'the plan keeps the recipient of every event that has one'), ('CAT-SEM-04', 'prop', 'the plan keeps every prop of every event'), ('CAT-SEM-05', 'cause', 'the plan keeps every causal link between events of the chapter')):
-        F.append(_judge(c, rule, ent, 'event', every, lost[role], exp, fn, said=f'dropped {role}: ' + ', '.join(lost[role]) if lost[role] else '', excused=sorted(excused)))
-    held = [x.get('id') or x.get('ref') for x in A['blocked'] + A['refused']]
-    if held: F.append(finding(c, 'CAT-SEM-01', 'NEEDS REVIEW', ent, 'held fact', held, 'every fact of the catalog can be used', 'blocked or refused facts were left out of the comparison: it is not complete', fn))
-    cited = sorted({f'{e.get("id")}:{i}' for e in PE for i in e.get('facts') or [] if i not in known})
-    F.append(_judge(c, 'CAT-SEM-06', ent, 'plan event', [str(e.get('id')) for e in PE], cited, f'the plan cites only facts the catalog has by chapter {n}', fn) if PE
-             else finding(c, 'CAT-SEM-06', 'FAIL', ent, 'plan event', ['(none)'], 'a plan with events', 'the plan has no events', fn))
+@_gate('CAT-SEM-01','semantics')
+def semantics(c,n,plan,at,*,resolver=None,verify=None,manifests=()):
+    """Exact source span + entity links. One event must carry all roles; no
+    assembling different actor/recipient/prop claims into a fictitious event."""
+    _shape(c);need(_chapter(c,n) is not None,'unknown chapter');fn='semantics';ent=f'chapter:{n}'
+    need(not any(PRIVATE.search(x) for _,x in _strings(plan)),'private semantic input withheld')
+    A=as_of(c,n,at,resolver=resolver,verify=verify,manifests=manifests)
+    known={f['id']:f for part in ('facts','superseded') for f in A[part]}|{f['id']:f for g in A['conflicts'] for f in g['facts']}
+    here={i:[s for s in f['spans'] if s['chapter']==n] for i,f in known.items() if f['kind']=='event' and any(s['chapter']==n for s in f['spans'])}
+    PE=plan.get('events') or [];bind=plan.get('bindings') or {}
+    need(isinstance(PE,list) and all(isinstance(x,dict) and isinstance(x.get('id'),str) for x in PE) and len({x['id'] for x in PE})==len(PE),'invalid duplicate plan events')
+    need(isinstance(bind,dict) and len(set(bind.values()))==len(bind),'ambiguous entity binding')
+    b=lambda x:bind.get(x,x);live=_horizon(c,n,at,resolver,verify,manifests)
+    bad=[]
+    for e in PE:
+        for s in e.get('spans') or []:
+            if _bound(c,s) or s['chapter']!=n or (n,s['item']) not in live:bad.append(e['id']+':foreign/stale/unauthorized source span')
+        for i in e.get('facts') or []:
+            if i not in known:bad.append(e['id']+':future/unknown fact')
+        for i in e.get('causes') or []:
+            if i not in {x['id'] for x in PE} or i==e['id']:bad.append(e['id']+':invalid plan cause')
+    def overlap(S,T):
+        return any(s['chapter']==t.get('chapter') and s['item']==t.get('item') and s['sha256']==t.get('sha256') and s['at'] and t.get('at') and s['at'][0]<t['at'][1] and t['at'][0]<s['at'][1] for s in S for t in T)
+    match={i:[e for e in PE if overlap(S,e.get('spans') or [])] for i,S in here.items()}
+    # Cited IDs alone never prove an event happened.
+    for e in PE:
+        for i in e.get('facts') or []:
+            if i in here and e not in match[i]:bad.append(e['id']+':cited event lacks exact source overlap')
+    lost={k:[] for k in ('event','actor','recipient','prop','cause')};excused=[]
+    om={}
+    for o in plan.get('omitted') or []:
+        key=(o.get('fact'),o.get('role'));need(key not in om and key[0] in here and isinstance(o.get('reason'),str) and len(o['reason'].strip())>=8 and isinstance(o.get('by'),str) and o['by'].strip(),'invalid event omission')
+        om[key]=o
+    def drop(role,i,what=None):
+        tag=None if role=='event' else role if role in ('actor','recipient') else role+':'+str(what)
+        (excused if (i,tag) in om or (i,None) in om else lost[role]).append(i+(':'+str(what) if what else ''))
+    for i,matched in match.items():
+        f=known[i]
+        if not matched:drop('event',i);continue
+        owned=[e for e in matched if b(e.get('actor'))==f['actor']]
+        if not owned:drop('actor',i,f['actor']);continue
+        recipient=[e for e in owned if b(e.get('recipient'))==f['recipient']]
+        if not recipient:drop('recipient',i,f['recipient']);continue
+        full=[e for e in recipient if {b(x) for x in e.get('props') or []}==set(f['props'])]
+        if not full:
+            for p in f['props'] or ['unexpected-prop']:drop('prop',i,p)
+            continue
+        for cause in f['causes']:
+            # A previous-chapter cause is not fabricated as a current shot:
+            # its actual current event reference must be independently supported.
+            if cause not in here or not any(set(e.get('causes') or [])&{x['id'] for x in match[cause]} for e in full):
+                drop('cause',i,cause)
+    F=[]
+    every=sorted(here)
+    for rule,role in [('CAT-SEM-01','event'),('CAT-SEM-02','actor'),('CAT-SEM-03','recipient'),('CAT-SEM-04','prop'),('CAT-SEM-05','cause')]:
+        F.append(_judge(c,rule,ent,'event',every,lost[role],'source event/role preserved in one matched event',fn,review=excused))
+    if A['blocked'] or A['refused']:F.append(finding(c,'CAT-SEM-01','NEEDS REVIEW',ent,'held fact',['withheld'],'all current source evidence usable','source permission/bytes or dependency withheld',fn))
+    F.append(_judge(c,'CAT-SEM-06',ent,'event',[e['id'] for e in PE],bad,'every cited fact and exact source span is current and authorized',fn))
     return F
 
 
 # ---------------------------------------------------------------- completeness of the catalog itself
 
 def _shape(c):
-    need(isinstance(c, dict) and c.get('format') == FORMAT and c.get('rules') == RULES and isinstance(c.get('series_id'), str), f'a {FORMAT} record')
-    for k in ('permissions', 'chapters', 'facts', 'assets'): need(isinstance(c.get(k), list) and all(isinstance(x, dict) for x in c[k]), f'{k}: a list of records')
+    need(isinstance(c,dict) and set(c)=={'format','version','rules','series_id','revision','permissions','chapters','facts','assets','catalog_sha256'} and c.get('format')==FORMAT and c.get('rules')==RULES and c.get('version')==1 and isinstance(c.get('series_id'),str) and re.fullmatch(r'[a-z0-9][a-z0-9-]*',c['series_id']) and type(c.get('revision')) is int and c['revision']>=0,'invalid catalog fields/identity')
+    for k in ('permissions','chapters','facts','assets'):need(isinstance(c[k],list) and all(isinstance(x,dict) for x in c[k]),'invalid catalog collections')
+    def ident(v):return isinstance(v,str) and ID.fullmatch(v) is not None
+    permissions=c['permissions'];need(len({x.get('id') for x in permissions})==len(permissions),'duplicate permission id')
+    for p in permissions:
+        need(set(p)=={'id','granted_by','granted_at','record_sha256','chapters','kinds','expires_at','revoked_at','revoked_by','revoke_reason'} and ident(p['id']) and ident(p['granted_by']) and is_sha(p['record_sha256']),'malformed permission')
+        g=utc(p['granted_at']);need(p['expires_at'] is None or utc(p['expires_at'])>g,'invalid expiry')
+        need(p['revoked_at'] is None and p['revoked_by'] is None and p['revoke_reason'] is None or p['revoked_at'] is not None and utc(p['revoked_at'])>=g and ident(p['revoked_by']) and isinstance(p['revoke_reason'],str) and len(p['revoke_reason'].strip())>=8,'invalid revocation')
+        need(p['chapters']=='all' or isinstance(p['chapters'],list) and p['chapters'] and len(set(p['chapters']))==len(p['chapters']) and all(type(n) is int and n>=1 for n in p['chapters']),'invalid permission chapter scope')
+        need(isinstance(p['kinds'],list) and p['kinds'] and len(set(p['kinds']))==len(p['kinds']) and set(p['kinds'])<=set(KINDS),'invalid permission kinds')
     for ch in c['chapters']:
-        need(type(ch.get('chapter')) is int and isinstance(ch.get('items'), list), 'a chapter has a number and items')
-        for x in ch['items']: need(isinstance(x, dict) and isinstance(x.get('id'), str) and x.get('kind') in KINDS and is_sha(x.get('sha256')) and isinstance(x.get('provenance'), dict), f"chapter {ch['chapter']}: an item has an id, a kind, a SHA-256 and provenance")
-    for f in c['facts']: need(isinstance(f.get('id'), str) and f.get('kind') in ('fact', 'event'), 'a fact has an id and a kind')
-    need(sealed(c), 'the catalog does not match its own SHA-256 (edited by hand or cut short)')
+        need(set(ch)=={'chapter','manifest_sha256','items'} and type(ch['chapter']) is int and 1<=ch['chapter']<=100000 and (ch['manifest_sha256'] is None or is_sha(ch['manifest_sha256'])) and isinstance(ch['items'],list),'invalid chapter')
+        need(len({x.get('id') for x in ch['items']})==len(ch['items']),'duplicate item identity')
+        for x in ch['items']:
+            need(set(x)=={'id','kind','page','n','order','sha256','bytes','ledger','supersedes','locator','provenance'} and ident(x['id']) and x['kind'] in KINDS and is_sha(x['sha256']) and isinstance(x['provenance'],dict),'invalid item fields')
+            need(type(x['order']) is int and x['order']>=0 and (x['bytes'] is None or type(x['bytes']) is int and x['bytes']>0),'invalid byte count/order')
+            need(x['supersedes'] is None or is_sha(x['supersedes']),'invalid superseded hash')
+            need(isinstance(x['locator'],str) and LOCATOR.fullmatch(x['locator']),'nonopaque locator')
+            pv=x['provenance'];need(set(pv)=={'supplied_by','supplied_at','permission'} and ident(pv['supplied_by']) and (pv['permission'] is None or ident(pv['permission'])),'invalid source provenance');utc(pv['supplied_at'])
+            if x['kind']=='page':need(type(x['page']) is int and 1<=x['page']<=100000 and x['n'] is None and x['id']==f"page{x['page']:03d}",'invalid page identity')
+            elif x['kind']=='panel':
+                need(type(x['page']) is int and 1<=x['page']<=100000 and type(x['n']) is int and 1<=x['n']<=100000 and x['id']==f"page{x['page']:03d}_panel_{x['n']:03d}",'invalid panel identity')
+                if x['ledger'] is not None:need(set(x['ledger'])=={'crop','record'} and is_sha(x['ledger']['record']) and (x['ledger']['crop'] is None or is_sha(x['ledger']['crop'])) and x['sha256']==(x['ledger']['crop'] or x['ledger']['record']),'panel ledger/hash mismatch')
+            else:need(x['page'] is None and x['n'] is None,'nonpage item has page coordinate')
+    need(len({x['chapter'] for x in c['chapters']})==len(c['chapters']),'duplicate chapter')
+    need(len({x.get('id') for x in c['facts']+c['assets']})==len(c['facts']+c['assets']),'duplicate fact or asset identity')
+    for f in c['facts']+c['assets']:
+        need(ident(f.get('id')) and isinstance(f.get('spans'),list) and f['spans'] and all(isinstance(x,dict) and set(x)=={'chapter','item','sha256','at'} for x in f['spans']),'invalid fact/asset span')
+        if f in c['assets']:
+            need(set(f)=={'id','entity','state','kind','sha256','locator','spans'} and ident(f['entity']) and is_sha(f['sha256']) and isinstance(f['locator'],str) and LOCATOR.fullmatch(f['locator']) and ident(f['kind']),'invalid asset record')
+        elif f['kind']=='fact':
+            need(set(f)=={'id','kind','subject','field','value','supersedes','spans'} and ident(f['subject']) and ident(f['field']) and (f['supersedes'] is None or ident(f['supersedes'])),'invalid fact record')
+        else:
+            need(f['kind']=='event' and set(f)=={'id','kind','actor','recipient','props','causes','spans'} and ident(f['actor']) and (f['recipient'] is None or ident(f['recipient'])) and all(isinstance(f[k],list) and len(set(f[k]))==len(f[k]) and all(ident(v) for v in f[k]) for k in ('props','causes')),'invalid event')
+    facts={x['id']:x for x in c['facts']}
+    for i,f in facts.items():
+        need(all(not _bound(c,x) for x in f['spans']),'stale fact source span')
+        links=list(f.get('causes') or [])+([f['supersedes']] if f.get('supersedes') else [])
+        for j in links:
+            need(j!=i and j in facts and established(facts[j])<=established(f),'missing, self or future fact dependency')
+            if f['kind']=='event':need(facts[j]['kind']=='event','cause is not event')
+            else:need(facts[j]['kind']=='fact' and (facts[j]['subject'],facts[j]['field'])==(f['subject'],f['field']),'supersession subject/field mismatch')
+    for a in c['assets']:need(all(not _bound(c,x) for x in a['spans']),'stale asset source span')
+    active=set();done=set()
+    def visit(i):
+        need(i not in active,'fact dependency cycle')
+        if i in done:return
+        active.add(i);f=facts[i]
+        for j in list(f.get('causes') or [])+([f['supersedes']] if f.get('supersedes') else []):visit(j)
+        active.remove(i);done.add(i)
+    for i in facts:visit(i)
+    need(sealed(c),'catalog seal differs')
+    need(not any(PRIVATE.search(v) and not UTC.fullmatch(v) and not LOCATOR.fullmatch(v) for _,v in _strings(body(c))),'private path/address/link withheld')
 
 
 def _strings(o, path=''):
     if isinstance(o, dict):
-        for k, v in o.items(): yield from _strings(v, f'{path}.{k}' if path else str(k))
+        for i,(k,v) in enumerate(o.items()):
+            yield f'{path}.key[{i}]',str(k)
+            yield from _strings(v,f'{path}.value[{i}]')
     elif isinstance(o, list):
         for k, v in enumerate(o): yield from _strings(v, f'{path}[{k}]')
     elif isinstance(o, str): yield path, o
@@ -584,10 +772,11 @@ def check(c, at, resolver=None, previous=None, manifests=(), registry=None, veri
     F.append(_judge(c, 'CAT-02', ent, 'chapter', [f'chapter:{k}' for k in nums], bad, 'chapters in rising order, none twice, none skipped', fn, review=gap))
     bad = []
     for ch in c['chapters']:
-        n = ch['chapter']; I = ch['items']; P = [x for x in I if x['kind'] == 'panel']; pages = sorted({x['page'] for x in I if x['kind'] in ('page', 'panel') and type(x.get('page')) is int})
+        n = ch['chapter']; I = ch['items']; P = [x for x in I if x['kind'] == 'panel']; pages = sorted({x['page'] for x in I if x['kind'] in ('page', 'panel') and type(x.get('page')) is int}); actual_pages={x['page'] for x in I if x['kind']=='page'}
         bad += [f'ch{n}/{i}:id twice' for i in sorted({x['id'] for x in I if sum(y['id'] == x['id'] for y in I) > 1})]
         bad += [f'ch{n}/page{k:03d}:missing' for k in range(1, max(pages, default=0) + 1) if k not in pages]
         for pg in pages:
+            if pg not in actual_pages:bad.append(f'ch{n}/page{pg:03d}:page item absent')
             N = [x['n'] for x in P if x['page'] == pg and type(x.get('n')) is int]
             bad += [f'ch{n}/page{pg:03d}_panel_{k:03d}:missing' for k in range(1, max(N, default=0) + 1) if k not in N]
         for kind in KINDS:
@@ -606,25 +795,52 @@ def check(c, at, resolver=None, previous=None, manifests=(), registry=None, veri
     led = {}
     if registry is not None:
         R = getattr(registry, 'd', registry)
+        need(R.get('series_id')==c['series_id'],'foreign series registry')
         for k, row in (R.get('chapters') or {}).items(): led[int(k)] = ('the series registry', row.get('manifest_sha256'), row.get('panels') or {})
     if manifests:
         from series import reader_bridge as RB
         for M in manifests:
-            try: RB.manifest(M, 'catalog check'); led[M['chapter']] = ('the intake manifest', M['manifest_sha256'], RB.panel_ledger(M))
-            except (RB.BridgeError, KeyError, TypeError, AttributeError) as x: bad.append(f"manifest:{M.get('chapter') if isinstance(M, dict) else '?'}:refused by series/reader_bridge.py: {x}")
+            try:
+                RB.manifest(M, 'catalog check');need(M['series_id']==c['series_id'],'foreign manifest series');
+                need(M['chapter'] not in led or led[M['chapter']][1:]==(M['manifest_sha256'],RB.panel_ledger(M)),'manifest and registry disagree');led[M['chapter']] = ('the intake manifest', M['manifest_sha256'], RB.panel_ledger(M))
+            except (RB.BridgeError, CatalogError, KeyError, TypeError, AttributeError) as x: bad.append(f"manifest:{M.get('chapter') if isinstance(M, dict) else '?'}:refused by series/reader_bridge.py: {x}")
+    for M in manifests:
+        if not isinstance(M,dict) or M.get('series_id')!=c['series_id']:continue
+        ch=_chapter(c,M['chapter'])
+        if ch is None:continue
+        expected={pg['id']:pg['sha256'] for pg in M.get('pages',[])}
+        expected.update({k:v['sha256'] for k,v in (M.get('artifacts') or {}).items() if k in ('script.json','handover.json','segments.json')})
+        actual={x['id']:x['sha256'] for x in ch['items'] if x['kind']!='panel'}
+        if expected!=actual:bad.append(f'chapter:{M["chapter"]}:page/script/narration roster or hashes differ')
     for n, (who, msha, L) in sorted(led.items()):
         ch = _chapter(c, n)
         if ch is None: bad.append(f'chapter:{n}:{who} has it and the catalog does not'); continue
         if ch.get('manifest_sha256') != msha: bad.append(f'chapter:{n}:manifest differs from {who}')
         mine = {x['id']: x.get('ledger') for x in ch['items'] if x['kind'] == 'panel'}
         bad += [f'ch{n}/{i}:bytes differ from {who}' for i in sorted(set(mine) & set(L)) if mine[i] != L[i]] + [f'ch{n}/{i}:only in {"the catalog" if i in mine else who}' for i in sorted(set(mine) ^ set(L))]
-    if resolver is not None:
-        for n, x in all_items:
-            raw = resolver(x['locator'])
-            if raw is None: unread.append(f'{name(n, x)}:cannot be read')
-            elif hashlib.sha256(raw).hexdigest() != x['sha256']: bad.append(f"{name(n, x)}:the bytes there hash {hashlib.sha256(raw).hexdigest()[:12]}, the catalog says {x['sha256'][:12]}")
-    F.append(_judge(c, 'CAT-05', ent, 'item', [name(n, x) for n, x in all_items], bad, 'the bytes behind every id are the recorded ones', fn, review=unread, kind='measured' if resolver is not None else 'declared',
-                    source='bytes read again through the private locator' if resolver is not None else 'recorded hashes only: no byte was read again'))
+    # Independent source inventory is required to prove completeness, even
+    # if a self-authored catalog and bytes are internally consistent.
+    if not manifests:unread.append('independent complete intake manifests absent')
+    if not led:unread.append('independent chapter inventory absent')
+    else:
+        unread.extend(f'chapter:{n}:independent chapter inventory absent' for n in nums if n not in led)
+    for n,x in all_items:
+        a=authorization(c,n,x,at,verify)
+        if a['state']!='authorized' or a['proof']!='reviewed':
+            unread.append(name(n,x)+':not authorized for byte verification');continue
+        if resolver is None:unread.append(name(n,x)+':resolver absent');continue
+        raw=resolver(x['locator'])
+        if raw is None:unread.append(name(n,x)+':cannot be read')
+        elif not isinstance(raw,bytes) or not raw or x['bytes'] is not None and len(raw)!=x['bytes'] or hashlib.sha256(raw).hexdigest()!=x['sha256']:bad.append(name(n,x)+':actual bytes or count differ')
+    usable=_usable(c,max(nums,default=0),at,resolver,verify)
+    for a in c['assets']:
+        if not all((x['chapter'],x['item']) in usable and not _bound(c,x) for x in a['spans']):
+            unread.append('asset:'+a['id']+':source evidence unresolved')
+        else:
+            raw=resolver(a['locator']) if resolver is not None else None
+            if raw is None:unread.append('asset:'+a['id']+':asset bytes unavailable')
+            elif not isinstance(raw,bytes) or not raw or hashlib.sha256(raw).hexdigest()!=a['sha256']:bad.append('asset:'+a['id']+':actual bytes differ')
+    F.append(_judge(c,'CAT-05',ent,'item',[name(n,x) for n,x in all_items]+['asset:'+a['id'] for a in c['assets']],bad,'exact available authorized item and asset bytes plus independent chapter coverage',fn,review=unread,kind='measured' if resolver else 'declared'))
     A = [(n, x, authorization(c, n, x, at, verify)) for n, x in all_items]; bad = [f"{name(n, x)}:{a['reason']}" for n, x, a in A if a['state'] != 'authorized']; soft = [f"{name(n, x)}:{a['reason']}, not signed" for n, x, a in A if a['state'] == 'authorized' and a['proof'] != 'reviewed']
     who = sorted({a['reviewer'] for _, _, a in A if a['reviewer']})
     F.append(_judge(c, 'CAT-06', ent, 'item', [name(n, x) for n, x in all_items], bad, f'every item has a permission that holds at {at}, signed by a reviewer', fn, review=soft, kind='reviewed' if who and not soft else 'declared',
@@ -644,7 +860,7 @@ def check(c, at, resolver=None, previous=None, manifests=(), registry=None, veri
         if not S: bad.append(f"{f['id']}:no source span (never invent a source fact)"); continue
         bad += [f"{f['id']}:{w}" for w in map(lambda s: _bound(c, s), S) if w]
         if any(_bound(c, s) for s in S): continue
-        first = min(s['chapter'] for s in S)
+        first = max(s['chapter'] for s in S)
         for k in ([f['supersedes']] if f.get('supersedes') else []) + list(f.get('causes') or []):
             o = ids.get(k)
             if o is None or not o.get('spans') or any(_bound(c, s) for s in o['spans']) or established(o) > first: bad.append(f"{f['id']}:{k}:names a fact that is missing or established later")
@@ -661,6 +877,7 @@ def check(c, at, resolver=None, previous=None, manifests=(), registry=None, veri
 
 def _r(id, purpose, applies_to, unit, fn, controls, faults, inputs=(FORMAT,), severity='blocking'):
     t = lambda L: ['a1_series_catalog:' + x for x in L]
+    valid={'panel','narration','beat','shot','character','prop','asset','action'}; applies_to=[x for x in applies_to if x in valid] or ['studio']
     return dict(id=id, family='series-catalog', purpose=purpose, applies_to=applies_to, inputs=list(inputs), unit=unit, tolerance='exact', tolerance_source='ids, SHA-256s and UTC times compared exactly; nothing is estimated',
                 department='series', severity=severity, controls=t(controls), faults=t(faults), checker=f'{CHECKER}:{fn}')
 
