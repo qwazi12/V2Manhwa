@@ -45,16 +45,16 @@ def camera(target=(0, .9, 0), height=1.8, distance=9., yaw=0., rise=0., size=SIZ
 
 
 class Layer:
-    """one painted part: its whole mask, its colours, its marks and how far it is from the camera"""
+    """one painted part: its whole mask, its colours, its marks and how far each pixel of it is from the camera"""
     def __init__(self, mask, ink, marks, depth): self.mask, self.ink, self.marks, self.depth = mask, ink, marks, depth
-    def copy(self): return Layer(self.mask.copy(), self.ink.copy(), {k: v.copy() for k, v in self.marks.items()}, self.depth)
-    def moved(self, dx, dy, *joints):
+    def copy(self): return Layer(self.mask.copy(), self.ink.copy(), {k: v.copy() for k, v in self.marks.items()}, self.depth.copy())
+    def moved(self, dx, dy):
         T = np.float32([[1, 0, dx], [0, 1, dy]]); h, w = self.mask.shape
-        return Layer(cv2.warpAffine(self.mask.astype(np.uint8), T, (w, h)) > 0, cv2.warpAffine(self.ink, T, (w, h)), {k: v + [dx, dy] for k, v in self.marks.items()}, self.depth)
+        return Layer(cv2.warpAffine(self.mask.astype(np.uint8), T, (w, h)) > 0, cv2.warpAffine(self.ink, T, (w, h)), {k: v + [dx, dy] for k, v in self.marks.items()}, np.full_like(self.depth, self.depth[self.mask].min() if self.mask.any() else 0))
     def warped(self, T):
         """an affine picture change, marks included"""
         T = np.float32(T); h, w = self.mask.shape
-        return Layer(cv2.warpAffine(self.mask.astype(np.uint8), T, (w, h), flags=cv2.INTER_NEAREST) > 0, cv2.warpAffine(self.ink, T, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), {k: T[:, :2] @ v + T[:, 2] for k, v in self.marks.items()}, self.depth)
+        return Layer(cv2.warpAffine(self.mask.astype(np.uint8), T, (w, h), flags=cv2.INTER_NEAREST) > 0, cv2.warpAffine(self.ink, T, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), {k: T[:, :2] @ v + T[:, 2] for k, v in self.marks.items()}, np.full_like(self.depth, self.depth[self.mask].min() if self.mask.any() else 0))
 
 
 def _hull(mask, balls):
@@ -68,44 +68,52 @@ def paint(skel, sheet, P, M, projection, alter=None, colours=None):
     cam = Camera(projection); W = sheet['widths']; J = dict(P, **{k: np.array(v, float) for k, v in (alter or {}).items()}); colours = colours or COLOURS; L = {}
     def ball(p, width): (x, y), k = cam.project(p); return x, y, width / 2 * k
     def lift(j, frame, r): return J[j] + M[frame] @ np.array([0, r / 2, 0])
-    def add(key, *hulls, normal=None, marks=(), depth=(), facing=()):
+    def add(key, *hulls, depth=(), thick=0., facing=()):
         m = np.zeros((cam.h, cam.w), np.uint8)
         for h in hulls: _hull(m, h)
-        mask = m > 0; run = np.cumsum(mask, axis=1); total = np.maximum(run[:, -1:], 1); light = 1.22 - .44 * run / total                  # lit from screen left
-        ink = np.clip(np.array(colours[key[1]], float)[None, None] * light[:, :, None], 0, 255).astype(np.uint8)
+        mask = m > 0; ink = np.full(mask.shape + (3,), 255, np.uint8); z = np.zeros(mask.shape, np.float32); ys, xs = np.nonzero(mask)
+        if len(xs):
+            box = slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1); run = np.cumsum(mask[box], axis=1); light = 1.22 - .44 * run / np.maximum(run[:, -1:], 1)                  # lit from screen left
+            ink[box] = np.clip(np.array(colours[key[1]], float)[None, None] * light[:, :, None], 0, 255).astype(np.uint8)
+            a, b = depth[0], depth[-1]; (pa, _), (pb, _) = cam.project(J[a]), cam.project(J[b]); v = pb - pa                                                     # near surface: straight from one end to the other
+            along = np.clip(((np.arange(box[1].start, box[1].stop)[None] - pa[0]) * v[0] + (np.arange(box[0].start, box[0].stop)[:, None] - pa[1]) * v[1]) / max(v @ v, 1.), 0, 1) if key[0] != 'C' else .5
+            ends = (cam.depth(J[a]), cam.depth(J[b])) if key[0] != 'C' else (float(np.mean([cam.depth(J[j]) for j in depth])),) * 2; z[box] = ends[0] + (ends[1] - ends[0]) * along - thick / 2
         for a, b, wide, n in facing:                                          # marks fixed to one side of the body: that is what makes front differ from rear and left from right
-            if (M[n[0]] @ np.array(n[1], float)) @ -cam.forward > -.2: (xa, k), (xb, _) = cam.project(a), cam.project(b); cv2.line(ink, tuple(np.round(xa).astype(int).tolist()), tuple(np.round(xb).astype(int).tolist()), (40, 30, 30), max(1, int(wide * k)))
-        ink[~mask] = 255
-        L[key] = Layer(mask, ink, {j: cam.project(J[j])[0].astype(float) for j in PT.BODY[key].landmarks} if key in PT.BODY else {}, float(np.mean([cam.depth(J[j]) for j in depth])))
+            if (M[n[0]] @ np.array(n[1], float)) @ -cam.forward > (-.2 if n[1][0] * (1 if n[0][0] == 'L' else -1) > 0 else .25): (xa, k), (xb, _) = cam.project(a), cam.project(b); cv2.line(ink, tuple(np.round(xa).astype(int).tolist()), tuple(np.round(xb).astype(int).tolist()), (40, 30, 30), max(1, int(wide * k)))
+        ink[~mask] = 255; L[key] = Layer(mask, ink, {j: cam.project(J[j])[0].astype(float) for j in PT.BODY[key].landmarks} if key in PT.BODY else {}, z)
     front, back = [0, 0, 1.], [0, 0, -1.]
     r = min(W['head'], .98 * skel.length('head_top')); up = SK.unit(J['head_top'] - J['head']); lo, hi = J['head'] + up * r / 2, J['head_top'] - up * r / 2; face = M['head'] @ np.array(front) * r / 2; side = M['head'] @ np.array([1., 0, 0]) * r * .2
-    add(('C', 'head'), [ball(lo, r), ball(hi, r)], depth=('head', 'head_top'), facing=[(lo + face * .9 + e * side, lo + face * .9 + e * side + up * r * .12, r * .1, ('head', front)) for e in (-1, 1)])
-    add(('C', 'neck'), [ball(J['neck'], W['neck']), ball(J['head'], W['neck'])], depth=('neck', 'head'))
+    add(('C', 'head'), [ball(lo, r), ball(hi, r)], depth=('head', 'head_top'), thick=r, facing=[(lo + face * .9 + e * side, lo + face * .9 + e * side + up * r * .12, r * .1, ('head', front)) for e in (-1, 1)])
+    add(('C', 'neck'), [ball(J['neck'], W['neck']), ball(J['head'], W['neck'])], depth=('neck', 'head'), thick=W['neck'])
     n = lambda k, a: J[a] + M['chest'] @ np.array(k) * W['torso'] / 2; m1, m2 = J['chest'] * .6 + J['neck'] * .4, J['chest']
     add(('C', 'torso'), [ball(J['Lshoulder'], W['upperarm']), ball(J['Rshoulder'], W['upperarm']), ball(J['neck'], W['neck']), ball(J['chest'], W['torso']), ball(J['spine1'], W['pelvis'] * .9)] +
-        [ball(J['spine1'] * .7 + J[s + 'hip'] * .3 + (J[s + 'hip'] - J['pelvis']) * .3, W['pelvis'] * .7) for s in 'LR'], depth=('spine1', 'neck', 'Lshoulder', 'Rshoulder'),
+        [ball(J['spine1'] * .7 + J[s + 'hip'] * .3 + (J[s + 'hip'] - J['pelvis']) * .3, W['pelvis'] * .7) for s in 'LR'], depth=('spine1', 'neck', 'Lshoulder', 'Rshoulder'), thick=W['torso'],
         facing=[(m1 + n(front, 'chest') - J['chest'], m2 + n(front, 'chest') - J['chest'], .02 * skel.height, ('chest', front))] + [(J['neck'] + (n(back, 'chest') - J['chest']) * .8, n(back, 'chest'), .006 * skel.height, ('chest', back))])
-    add(('C', 'pelvis'), [ball(J['Lhip'], W['thigh']), ball(J['Rhip'], W['thigh']), ball(J['spine1'], W['pelvis']), ball(J['pelvis'], W['pelvis'])], depth=('pelvis', 'Lhip', 'Rhip'))
-    neck = J['neck'] + (J['head'] - J['neck']) * .15; wide = M['chest'] @ np.array([W['neck'] * .55, 0, 0]); add(('C', 'collar'), [ball(neck + wide, W['neck'] * .5), ball(neck - wide, W['neck'] * .5)], depth=('neck',)); L['C', 'collar'].depth -= .2 * W['torso'] + .05
+    add(('C', 'pelvis'), [ball(J['Lhip'], W['thigh']), ball(J['Rhip'], W['thigh']), ball(J['spine1'], W['pelvis']), ball(J['pelvis'], W['pelvis'])], depth=('pelvis', 'Lhip', 'Rhip'), thick=W['pelvis'])
+    neck = J['neck'] + (J['head'] - J['neck']) * .15; wide = M['chest'] @ np.array([W['neck'] * .55, 0, 0]); add(('C', 'collar'), [ball(neck + wide, W['neck'] * .5), ball(neck - wide, W['neck'] * .5)], depth=('neck',), thick=W['torso'] + .02)
+    def slants(A, B, R, width, frame, x):
+        """a slanted seam in front, the other way behind"""
+        return [(A + (B - A) * lo + R @ np.array([x * .3 * width, 0, z * .4 * width]), A + (B - A) * hi + R @ np.array([-x * .3 * width, 0, z * .4 * width]), width * .16, (frame, [0, 0, z])) for z, lo, hi in ((1., .3, .6), (-1., .7, .4))] + \
+            [(A + (B - A) * .3 + R @ np.array([-x * .4, 0, -.3]) * width, A + (B - A) * .6 + R @ np.array([-x * .4, 0, .3]) * width, width * .16, (frame, [-x, 0, 0.]))]          # and one inside
     for s in 'LR':
         g = lambda k: s + k; out = [SK.sign_of(s), 0, 0.]
         for name, a, b in (('upperarm', 'shoulder', 'elbow'), ('forearm', 'elbow', 'wrist'), ('thigh', 'hip', 'knee'), ('shin', 'knee', 'ankle')):
             v = M[g(a)] @ np.array(out) * W[name] * .45; A, B = J[g(a)], J[g(b)]
-            add((s, name), [ball(A, W[name]), ball(B, W[name])], depth=(g(a), g(b)), facing=[(A + v + (B - A) * .1, A + v + (B - A) * .8, W[name] * .22, (g(a), out))])
+            add((s, name), [ball(A, W[name]), ball(B, W[name])], depth=(g(a), g(b)), thick=W[name], facing=[(A + v + (B - A) * .1, A + v + (B - A) * .8, W[name] * .22, (g(a), out))] + slants(A, B, M[g(a)], W[name], g(a), SK.sign_of(s)))
         thin = W['finger']; fingers = [[ball(J[g(f + str(i))], thin), ball(J[g(f + str(i + 1))], thin)] for f in PT.FINGERS for i in (1, 2, 3)]; v = M[g('wrist')] @ np.array(out) * W['hand'] * .4
-        add((s, 'hand'), [ball(J[g('wrist')], W['forearm'] * .8), ball(J[g('index1')], thin * 1.1), ball(J[g('little1')], thin * 1.1), ball(J[g('thumb1')], thin)], *fingers, depth=(g('wrist'), g('hand')),
+        add((s, 'hand'), [ball(J[g('wrist')], W['forearm'] * .8), ball(J[g('index1')], thin * 1.1), ball(J[g('little1')], thin * 1.1), ball(J[g('thumb1')], thin)], *fingers, depth=(g('wrist'), g('middle4')), thick=W['hand'],
             facing=[(J[g('wrist')] * .7 + J[g('middle1')] * .3 + v, J[g('middle1')] + v, W['hand'] * .5, (g('wrist'), out))])
         w = W['foot']; v = M[g('ankle')] @ np.array(out) * w * .4
         add((s, 'foot'), [ball(J[g('ankle')], W['shin'] * .9), ball(lift(g('heel'), g('ankle'), w * .7), w * .7), ball(lift(g('ball'), g('ankle'), w * .7), w * .7)], [ball(lift(g('ball'), g('ball'), w * .7), w * .7), ball(lift(g('toe'), g('ball'), w * .5), w * .5)],
-            depth=(g('heel'), g('toe')), facing=[(lift(g('heel'), g('ankle'), w * .7) + v, lift(g('ball'), g('ankle'), w * .7) + v, w * .2, (g('ankle'), out))])
+            depth=(g('heel'), g('toe')), thick=w, facing=[(lift(g('heel'), g('ankle'), w * .7) + v, lift(g('ball'), g('ankle'), w * .7) + v, w * .2, (g('ankle'), out))])
     return L
 
 
-def compose(layers, order=None):
-    """paint far to near on white -> (picture RGB, {key: what shows}). order: keys far to near, to plant a wrong one"""
-    order = order or sorted(layers, key=lambda k: -layers[k].depth); first = next(iter(layers.values())).mask; img = np.full(first.shape + (3,), 255, np.uint8); owner = np.full(first.shape, -1, int)
-    for i, k in enumerate(order): m = layers[k].mask; img[m] = layers[k].ink[m]; owner[m] = i
-    return img, {k: owner == i for i, k in enumerate(order)}
+def compose(layers, nearer=()):
+    """the nearest part shows at every pixel, on white -> (picture RGB, {key: what shows}). nearer: keys painted over everything, to plant a wrong order"""
+    keys = list(layers); z = np.stack([np.where(layers[k].mask, layers[k].depth - (100 if k in nearer else 0), np.inf) for k in keys]); owner = np.where(np.isfinite(z).any(0), z.argmin(0), -1); img = np.full(owner.shape + (3,), 255, np.uint8)
+    for i, k in enumerate(keys): m = owner == i; img[m] = layers[k].ink[m]
+    return img, {k: owner == i for i, k in enumerate(keys)}
 
 
 def png(path, img):
@@ -117,7 +125,7 @@ def evidence(folder, skel, sheet, actor, joints, projection, layers, img, shows,
     folder = Path(folder); folder.mkdir(parents=True, exist_ok=True); ident = lambda k: '.'.join((actor,) + k); seen = []
     for k, l in layers.items():
         if not shows[k].any(): continue
-        seen.append(dict(id=ident(k), amodal=png(folder / f'{k[0]}-{k[1]}-whole.png', l.mask.astype(np.uint8) * 255), visible=png(folder / f'{k[0]}-{k[1]}-shows.png', shows[k].astype(np.uint8) * 255), layer=ident(k), landmarks={j: [int(round(v)) for v in p] for j, p in l.marks.items()}))
+        seen.append(dict(id=ident(k), amodal=png(folder / f'{k[0]}-{k[1]}-whole.png', l.mask.astype(np.uint8) * 255), visible=png(folder / f'{k[0]}-{k[1]}-shows.png', shows[k].astype(np.uint8) * 255), layer=ident(k), landmarks={j: [int(round(v)) for v in p] for j, p in l.marks.items()} if shows[k].sum() > .03 * l.mask.sum() else {}))          # nobody can place a joint on a sliver
     return dict(format='parts-2', **when, image=dict(png(folder / 'picture.png', img), width=img.shape[1], height=img.shape[0]), projection=projection,
                 bound_to=dict({k: bound[k] for k in ('motion', 'skeleton', 'camera', 'plan')}, layers=bound['layers']),
                 expected=dict(source='plan+projection', parts=AS.derive_expected(skel, joints, projection, sheet, actor)), observed=dict(source=source, observer=dict(name='fixture-reader', version='1'), parts=seen))

@@ -44,12 +44,14 @@ TOL = dict(
     finger=.012,         # a finger point relative to the wrist, against the skeleton's (about one finger's width)
     on_part=.004,        # a mark from its own drawn part, never under 2 pixels
     gap=.003,            # space between two parts that must join, never under 1 pixel
+    shared=.012,         # the same joint as marked on the two parts that meet there: a part that slid, still overlapping
     seam=.5,             # the parts must touch over this share of the narrower one's width
     swallowed=.75,       # an overlap larger than this share of the smaller part is one part sunk into the other
     length=.10,          # a drawn limb's length against its projected bone (foreshortening included)
     width=.25,           # drawn width against the sheet
     depth=.04,           # parts nearer to each other in depth than this may be painted in either order
     hidden=.95,          # share of a hidden part that its occluders must cover
+    finger_pixels=8.,    # from finger to finger: under this, outlines on a pixel grid miscount
     copied=.01,          # pixels: marks nearer than this to every projected joint were not measured
     stray=.0001,         # drawn area no part accounts for, as a share of height squared
     same_shape=.96, same_ink=.95,          # overlap of outlines and correlation of ink that make two limbs one drawing
@@ -128,29 +130,48 @@ class Case:
 
 
 # ---------------------------------------------------------------------------------------------- the expected side
+def _spans(c, key):
+    """the body part as rounded bars: [(point, point, width in metres)], from the sheet's widths"""
+    side, name = key; W = c.sheet['widths']; J = c.J
+    if key not in PT.BODY: return [(J[c.costume[key]['anchor']],) * 2 + (.5 * min(W[n] for n in PT.LIMBS),)]          # a costume part's size is not in the sheet: only a small core is certain
+    if name == 'torso': return [(J['spine1'], J['chest'], W['torso']), (J['Lshoulder'], J['Rshoulder'], W['upperarm'])] + [(J['chest'], J[s + 'shoulder'], W['upperarm']) for s in 'LR']
+    if name == 'pelvis': return [(J['pelvis'], J['spine1'], W['pelvis']), (J['Lhip'], J['Rhip'], W['thigh'])]
+    if name == 'head':                                                      # round, but it ends at its two joints
+        r = min(W['head'], float(np.linalg.norm(J['head_top'] - J['head']))); up = unit(J['head_top'] - J['head']) * r / 2; return [(J['head'] + up, J['head_top'] - up, r)]
+    if name == 'hand': return [(J[side + 'wrist'], J[side + 'hand'], .8 * c.skel.knuckles(side))] + [(J[f'{side}{f}{n}'], J[f'{side}{f}{n + 1}'], W['finger']) for f in PT.FINGERS for n in (1, 2, 3)]
+    return [(J[a], J[b], W[name]) for a, b in c.lines(key)]
+
+
+def _depth_map(c, key, share):
+    """distance of the part's near surface from the camera at every pixel, infinite where the part is not"""
+    m = np.full((c.cam.h, c.cam.w), np.inf, np.float32); balls = []
+    for a, b, width in _spans(c, key):
+        for u in np.linspace(0, 1, 4 if width == c.sheet['widths']['finger'] else 12):
+            p = a * (1 - u) + b * u; (x, y), k = c.cam.project(p)
+            if k > 0 and abs(x) < 1e5 and abs(y) < 1e5: balls.append((c.cam.depth(p) - width / 2, x, y, max(1, int(round(share * width / 2 * k)))))
+    for z, x, y, r in sorted(balls, reverse=True): cv2.circle(m, (int(round(x)), int(round(y))), r, float(z), -1)
+    return m
+
+
 def _region(c, key, share=.8):
-    """where a part must be, from the skeleton and the sheet's widths; a little inside the outline, so edges do not decide"""
-    m = np.zeros((c.cam.h, c.cam.w), np.uint8); w = (c.width(key) or .5 * min(c.sheet['widths'][n] for n in PT.LIMBS)) * share
-    for a, b in c.lines(key):
-        if min(c.ppm[a], c.ppm[b]) <= 0: continue                           # behind the camera
-        r = max(1, int(w / 2 * (c.ppm[a] + c.ppm[b]) / 2)); cv2.line(m, tuple(int(round(v)) for v in c.px[a]), tuple(int(round(v)) for v in c.px[b]), 1, 2 * r)
-    return m > 0
-
-
-def _nearest_depth(c, key): return min(c.cam.depth(c.J[j]) for ab in c.lines(key) for j in ab)
+    """where a part must be, a little inside its outline, so edges do not decide"""
+    return np.isfinite(_depth_map(c, key, share))
 
 
 def derive_expected(skel, joints, projection, sheet, actor):
     """the `expected.parts` of parts-2 for one body, from skeleton, sheet and camera alone: every part, and what the camera can see of it.
-    `occluded` is said only where nearer parts of the same body cover all of it; an occluder the plan knows of (another person, a wall) is the plan's to add."""
-    c = Case({}, '.', skel, joints, projection, sheet, actor); spot = {k: _region(c, k, 1.) for k in c.expected}; out = []
+    `occluded` is said only where nearer parts of the same body cover all of it; an occluder the plan knows of (another person, a wall) or a wide
+    coat is the plan's to add, and ASM-13 then asks for its proof. Costume parts have no known size, so they never count as hiding anything here."""
+    c = Case({}, '.', skel, joints, projection, sheet, actor); maps = {k: _depth_map(c, k, 1.) for k in c.expected}; ident = lambda k: '.'.join((actor,) + k); out = []
     for k in c.expected:
-        row = dict(id='.'.join((actor,) + k), actor=actor, name=k[1], side=k[0], state='visible', occluded_by=[]); core = _region(c, k)
-        if not spot[k].any(): row['state'] = 'out'
-        else:
-            near = [q for q in c.expected if q != k and _nearest_depth(c, q) < _nearest_depth(c, k) - TOL['depth'] * skel.height and (spot[q] & core).any()]
-            share = (np.any([spot[q] for q in near], axis=0) & core).sum() / max(1, core.sum()) if near else 0
-            if share > .02: row.update(state='occluded' if share >= .99 else 'partial', occluded_by=['.'.join((actor,) + q) for q in near])
+        row = dict(id=ident(k), actor=actor, name=k[1], side=k[0], state='visible', occluded_by=[]); own = maps[k]; core = np.isfinite(own); hidden = np.zeros_like(core); by = []
+        if not np.isfinite(maps[k]).any(): row['state'] = 'out'
+        for q in PT.BODY:
+            if q == k or k in c.costume and q[1] in c.costume[k]['joins']: continue
+            over = core & (maps[q] < own - .01 * skel.height)
+            if over.any(): hidden |= over; by.append(q)
+        share = hidden.sum() / max(1, core.sum())
+        if row['state'] != 'out' and share > .02: row.update(state='occluded' if share >= .99 and k in PT.BODY else 'partial', occluded_by=[ident(q) for q in by])
         out.append(row)
     return out
 
@@ -259,8 +280,30 @@ def _two_sources(c, s):
 def _hidden(c):
     claims = [p for p in c.parts if p.state in ('occluded', 'out')]; s = c.tally('ASM-13', claims or ['no claims'], 'claim')
     for p in claims: (_out_of_frame if p.state == 'out' else _covered)(c, s, p)
+    for p in c.parts:                                                       # expected to show a little, and nothing of it was seen: hidden after all, if the same proof holds; else ASM-02 calls it missing
+        if p.state in SHOWN and not p.marks and _showing(p) <= (1 - TOL['hidden']) * _region(c, p.key).sum():
+            share, _, unproven, _ = _cover(c, p, _region(c, p.key), [q for q in c.parts if q is not p and q.key in PT.BODY])
+            if share >= TOL['hidden'] and not unproven: p.state, p.hidden = 'occluded', True; s.need.append(str(p)); s.ok(p, f'{p} covered {share:.0%}')
     if not claims: s.ok('no claims')
     return s.close(f'{len(claims)} claim(s) hold')
+
+
+def _showing(p): return int(p.visible.sum()) if p.visible is not None else 0
+
+
+def _cover(c, p, region, by):
+    """what really covers a region -> (share covered, parts that are behind, parts whose depth is unknown, parts that do not show)"""
+    cover = np.zeros_like(region); behind, unproven, unseen = [], [], []
+    for q in by:
+        if q.visible is None or not q.visible.any(): unseen.append(q); continue
+        over = q.visible & region                                           # what SHOWS there must be the occluder: a whole mask would let one hidden part vouch for another
+        if not over.any(): continue
+        if q.actor != c.actor or q.key in c.costume: unproven.append(q)
+        else:
+            at = np.argwhere(over)[::max(1, int(over.sum()) // 25)][:, ::-1].astype(float)
+            if np.median([_depth_at(c, p.key, x) - _depth_at(c, q.key, x) for x in at]) < -TOL['depth'] * c.skel.height: behind.append(q); continue
+        cover |= over
+    return float((cover & region).sum() / max(1, region.sum())), behind, unproven, unseen
 
 
 def _out_of_frame(c, s, p):
@@ -273,16 +316,12 @@ def _covered(c, s, p):
     if not region.any(): s.bad(p, 'said to be hidden, but it is not in the frame at all'); return
     if not by or None in by or p in by: s.bad(p, 'said to be hidden, but it does not name the parts that hide it'); return
     if p.marks: s.bad(p, 'said to be hidden, yet points were marked on it: nobody can see them, so they were not observed'); return
-    if p.visible is not None and p.visible.sum() > (1 - TOL['hidden']) * region.sum(): s.bad(p, f'said to be hidden, but {int(p.visible.sum())} pixels of it show'); return
-    cover = np.zeros_like(region); unproven = []; mine = _nearest_depth(c, p.key)
-    for q in by:
-        if q.state not in SHOWN or q.visible is None or not q.visible.any(): s.bad(p, f'its occluder {q.id} does not show in the picture'); return
-        if q.actor != c.actor: unproven.append(q.id)
-        elif _nearest_depth(c, q.key) >= mine + TOL['depth'] * c.skel.height: s.bad(p, f'{q} is behind it, so it cannot hide it'); return
-        cover |= q.visible                                                  # what shows there must be the occluder: amodal would let one hidden part vouch for another
-    share = float((cover & region).sum() / region.sum())
-    if share < TOL['hidden']: s.bad(p, f'said to be hidden, but the parts named cover only {share:.0%} of where it must be')
-    elif unproven: s.ask(p, f'{", ".join(unproven)} covers it, but nothing here shows it is nearer the camera')
+    if _showing(p) > (1 - TOL['hidden']) * region.sum(): s.bad(p, f'said to be hidden, but {_showing(p)} pixels of it show'); return
+    share, behind, unproven, unseen = _cover(c, p, region, by)
+    if share < TOL['hidden']:
+        why = [f'{q} is behind it' for q in behind] + [f'{q} does not show' for q in unseen]
+        s.bad(p, f'said to be hidden, but the parts named cover only {share:.0%} of where it must be' + (f' ({", ".join(why)})' if why else ''))
+    elif unproven: s.ask(p, f'{", ".join(str(q) for q in unproven)} covers it, but nothing here shows it is nearer the camera')
     else: p.hidden = True; s.ok(p, f'{p} covered {share:.0%}')
 
 
@@ -350,7 +389,7 @@ def _same(c, a, b):
     ga, oa, sa = _straighten(c, a, False); found = ('', 'too little of both shows to compare them', False)
     for how, flip in (('the same drawing', False), ('the mirrored drawing', True)):
         gb, ob, sb = _straighten(c, b, flip); shape = (oa & ob).sum() / max(1, (oa | ob).sum()); both = sa & sb
-        if both.sum() < max(150, .1 * oa.sum()): continue
+        if both.sum() < max(80, .35 * min(sa.sum(), sb.sum()), .15 * oa.sum()): continue          # a sliver of each proves nothing
         if not found[2]: found = ('', '', True)
         x, y = ga[both], gb[both]; flat = x.std() < 2 and y.std() < 2
         ink = float(np.corrcoef(x, y)[0, 1]) if min(x.std(), y.std()) >= 1 else 0.
@@ -403,15 +442,25 @@ def _joins(c):
             else: s.bad(e, f'{a if not A.any() else b} is nowhere near the {joint} joint')
             continue
         away = cv2.distanceTransform((~A).astype(np.uint8), cv2.DIST_L2, 5); gap = max(0., float(away[B].min()) - 1)
-        ys, xs = np.nonzero(B & (away <= limit + 1.5)); touch = float(np.hypot(np.ptp(xs), np.ptp(ys))) + 1 if len(xs) else 0.
+        ys, xs = np.nonzero(B & (away <= limit + 1.5)); touch = _across(c, kb if ka[1] == 'foot' else ka, xs, ys)
         narrow = min([c.sheet['widths'][k[1]] for k in (ka, kb) if k in PT.BODY]) * c.ppm[joint]
+        if ka in c.costume: narrow = min(narrow, float(max(cv2.minAreaRect(np.argwhere(a.mask).astype(np.float32))[1])) + 1)          # the sheet gives no width for a costume part: its own drawn length bounds it
         sunk = int((a.mask & b.mask).sum()) / min(a.area, b.area)
         if gap > limit and not covered: s.bad(e, f'a gap of {gap:.1f} pixels at the {joint} (limit {limit:.1f}; {gap / c.scale(joint):.1%} of the body height)')
         elif touch < TOL['seam'] * narrow and not covered: s.bad(e, f'they touch over only {touch:.0f} pixels at the {joint}; the narrower one is {narrow:.0f} wide')
         elif gap > limit or touch < TOL['seam'] * narrow: s.ask(e, cover_note)
         elif a.whole and b.whole and sunk > TOL['swallowed'] and _in_line(c, ka, kb): s.bad(e, f'{sunk:.0%} of the smaller part is inside the other')
+        elif joint in a.marks and joint in b.marks and (apart := float(np.linalg.norm(a.marks[joint] - b.marks[joint]))) > c.limit('shared', joint, 3.): s.bad(e, f'they overlap, but each has the {joint} joint in its own place, {apart:.0f} pixels apart (limit {c.limit("shared", joint, 3.):.0f})')
         else: s.ok(e)
     return s.close(f'{len(S)} joints closed')
+
+
+def _across(c, key, xs, ys):
+    """how wide a contact is, square to the limb; its depth along the limb does not count. Seen end on, or a costume part: its longest way"""
+    if not len(xs): return 0.
+    a, b = c.lines(key)[0]; v = c.bone(a, b)
+    if a == b or np.linalg.norm(v) < .6 * np.linalg.norm(c.J[a] - c.J[b]) * (c.ppm[a] + c.ppm[b]) / 2: return float(np.hypot(np.ptp(xs), np.ptp(ys))) + 1
+    v = unit(v); return float(np.ptp(xs * -v[1] + ys * v[0])) + 1
 
 
 CHAIN = PT.LIMBS + ('hand', 'foot', 'neck', 'head')
@@ -524,12 +573,29 @@ def _hands(c):
     return s.close('both hands the right way round')
 
 
-def digits(mask, pitch):
-    """how many digits stand out from the palm. Everything narrower than 1.7 finger spacings is taken off the hand, and the pieces counted."""
-    ys, xs = np.nonzero(mask); hand = np.pad(mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(3 * pitch)).astype(np.uint8); d = int(round(1.7 * pitch)) | 1
+def digits(mask, pitch, width=1.7):
+    """how many digits stand out from the palm. Everything narrower than `width` finger spacings is taken off the hand, and the pieces counted."""
+    ys, xs = np.nonzero(mask); hand = np.pad(mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(3 * pitch)).astype(np.uint8); d = int(round(width * pitch)) | 1
     palm = cv2.morphologyEx(hand, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d)))
     rest = (hand > 0) & (cv2.dilate(palm, np.ones((3, 3), np.uint8)) == 0); _, _, st, _ = cv2.connectedComponentsWithStats(rest.astype(np.uint8), connectivity=4)
     return sum(1 for z in st[1:] if z[4] >= .8 * pitch * pitch and math.hypot(z[2], z[3]) >= 1.4 * pitch)
+
+
+def _model_hand(c, side, thickness):
+    """the pose's own hand from the skeleton, at a given finger thickness: if even this does not show five digits, a drawing cannot be asked to"""
+    m = np.zeros((c.cam.h, c.cam.w), np.uint8); k = c.ppm[side + 'wrist']; thick = max(1, int(round(thickness * c.sheet['widths']['finger'] * k))); at = lambda j: tuple(int(round(v)) for v in c.px[side + j])
+    cv2.fillConvexPoly(m, cv2.convexHull(np.array([at(j) for j in ('wrist', 'index1', 'little1', 'thumb1', 'thumb2')], np.int32)), 1)
+    cv2.line(m, at('wrist'), at('hand'), 1, max(1, int(c.sheet['widths']['forearm'] * .8 * k)))
+    for f in PT.FINGERS:
+        for i in (1, 2, 3): cv2.line(m, at(f'{f}{i}'), at(f'{f}{i + 1}'), 1, thick)
+    return m > 0
+
+
+def _fingers_show(c, p):
+    """is everything past the middle of the palm in sight? A sleeve or a cuff may cover the wrist"""
+    if p.visible is None: return False
+    a = c.px[p.side + 'wrist']; v = c.bone(p.side + 'wrist', p.side + 'hand'); ys, xs = np.nonzero(p.mask); far = (np.stack([xs, ys], 1) - a) @ v > .6 * (v @ v)
+    return far.any() and float(p.visible[ys[far], xs[far]].mean()) >= .97
 
 
 def _fingers(c):
@@ -539,13 +605,11 @@ def _fingers(c):
         if c.away(key): s.skip(_name(key), c.away(key)); continue
         p = c.usable(key); pitch = _row(c, side) / 3
         if p is None: s.ask(_name(key), 'not judged: not drawn'); continue
-        if pitch < 3: s.ask(p, f'too small to count: {pitch:.1f} pixels from finger to finger'); continue
-        got = digits(p.visible if p.visible is not None else p.mask, pitch); open_ = p.visible is not None and p.visible.sum() >= .97 * p.area; tips = [c.px[side + f + '4'] for f in PT.FINGERS]
-        clear = min(np.linalg.norm(a - b) for i, a in enumerate(tips) for b in tips[i + 1:]) > 1.05 * pitch
-        flat = abs(_area(c.px, side, 'index1', 'little1')) > .3 * _row(c, side) * float(np.linalg.norm(c.J[side + 'hand'] - c.J[side + 'wrist'])) * c.ppm[side + 'wrist']
-        straight = min(float(np.linalg.norm(c.bone(side + f + '1', side + f + '4'))) for f in PT.FINGERS[1:]) > 2 * pitch
-        if got > 5: s.bad(p, f'{got} digits stand out from the palm')
-        elif not (flat and straight and clear and open_): s.ask(p, f'the fingers are closed, bent, seen edge on or partly covered in this pose, so they cannot be counted from the outline ({got} stand out)')
+        if pitch < TOL['finger_pixels']: s.ask(p, f'too small to count: {pitch:.1f} pixels from finger to finger'); continue
+        shown = p.visible if p.visible is not None else p.mask; got, again = (digits(shown, pitch, w) for w in (1.6, 1.8)); open_ = _fingers_show(c, p)
+        if not open_ or any(digits(_model_hand(c, side, t), pitch, w) != 5 for t in (1., 1.3) for w in (1.6, 1.8)): s.ask(p, f'the fingers are closed, bent, seen edge on or partly covered in this pose, so they cannot be counted from the outline ({got} stand out)')
+        elif got != again: s.ask(p, f'the outline gives {got} or {again} digits, depending on how it is measured')
+        elif got > 5: s.bad(p, f'{got} digits stand out from the palm')
         elif got != 5: s.bad(p, f'{got} digits stand out from the palm; the pose spreads all five to the camera')
         elif not c.independent: s.ask(p, 'five digits, but in a mask from the renderer: an independent observer or a review is needed')
         else: s.ok(p)
@@ -573,9 +637,9 @@ def _order(c):
             if n < 25: continue
             q = np.argwhere(both)[::max(1, n // 25)][:, ::-1].astype(float); dz = float(np.median([_depth_at(c, a.key, x) - _depth_at(c, b.key, x) for x in q]))
             if abs(dz) >= TOL['depth'] * c.skel.height: cross.append(((b, a) if dz > 0 else (a, b)) + (both, abs(dz)))
-    s = c.tally('ASM-10', [f'{f}>{b}' for f, b, _, _ in cross] or ['no crossing'], 'crossing pair'); ink = {p.id: _ink(c, p) for p in P} if c.img is not None else {}
+    s = c.tally('ASM-10', [f'{f}>{b}' for f, b, _, _ in cross] or ['no crossing'], 'crossing pair')
     for front, back, both, dz in cross:
-        e = f'{front}>{back}'; label, paint = _shows_behind(c, front, back, both, ink)
+        e = f'{front}>{back}'; label, paint = _shows_behind(c, front, back, both)
         if label > .5: s.bad(e, f'{front} is {dz:.2f} m nearer the camera, but {back} shows on {label:.0%} of the crossing')
         elif paint > .5: s.bad(e, f'the masks say {front} is in front, but {paint:.0%} of the crossing is painted in the colour of {back}')
         else: s.ok(e)
@@ -583,28 +647,29 @@ def _order(c):
     return s.close(f'{len(cross)} pairs cross at clearly different depths')
 
 
-def _shows_behind(c, front, back, both, ink):
-    """shares of a crossing where the part that should be behind shows: by the masks, and by the paint (0 when both have one colour)"""
+def _shows_behind(c, front, back, both):
+    """shares of a crossing where the part that should be behind shows: by the masks, and by the paint (0 when the sheet gives both nearly one hue)"""
     other = np.zeros_like(both)
     for r in c.rest(front, back):
         if r.visible is not None: other |= r.visible
     top = both & ~other
     if top.sum() < 12: return 0., 0.
-    label = float(back.visible[top].mean()); f, k = ink.get(front.id), ink.get(back.id); top = top & front.visible
-    if f is None or k is None or np.linalg.norm(f - k) < 40 or top.sum() < 12: return label, 0.
-    seen = c.img[:, :, :3][top].astype(float); return label, float((np.linalg.norm(seen - k, axis=1) < np.linalg.norm(seen - f, axis=1)).mean())
+    label = float(back.visible[top].mean()); top = top & front.visible; colours = c.sheet['palette'].get(c.ev.get('lighting', 'neutral'), {})
+    if c.img is None or c.img.ndim != 3 or top.sum() < 12 or front.name not in colours or back.name not in colours: return label, 0.
+    f, k = (_lab(np.array(colours[p.name][::-1])[None])[0, 1:] for p in (front, back))
+    if np.linalg.norm(f - k) < 12: return label, 0.
+    seen = _lab(c.img[:, :, :3][top]); seen = seen[seen[:, 0] > 22][:, 1:]          # black line work has no hue and belongs to nobody
+    if len(seen) < 12: return label, 0.
+    df, dk = np.linalg.norm(seen - f, axis=1), np.linalg.norm(seen - k, axis=1); is_front, is_back = (df < TOL['hue']) & (df < dk - 3), (dk < TOL['hue']) & (dk < df - 3)
+    return label, float(is_back.sum() / max(1, (is_front | is_back).sum())) if (is_front | is_back).mean() > .3 else 0.
 
 
-def _ink(c, p):
-    """the part's own colour, from where only it is drawn"""
-    m = p.visible.copy()
-    for q in c.rest(p):
-        if q.mask is not None: m &= ~q.mask
-    return np.median(c.img[:, :, :3][m], axis=0).astype(float) if m.sum() >= 20 and c.img.ndim == 3 else None
+def _lab(bgr):
+    """8 bit colours, blue first -> Lab. Lines and shadow change the first number; the other two are the hue"""
+    return cv2.cvtColor(np.asarray(bgr, np.float32).reshape(-1, 1, 3) / 255, cv2.COLOR_BGR2LAB)[:, 0]
 
 
 # ---------------------------------------------------------------------------------------------- 12 and 14
-def _lab(bgr): return cv2.cvtColor(np.asarray(bgr, np.float32).reshape(1, -1, 3) / 255, cv2.COLOR_BGR2LAB)[0]
 
 
 def _palette(c):
@@ -615,7 +680,7 @@ def _palette(c):
         if p is None or p.visible is None or c.img is None or c.img.ndim != 3 or colours is None: s.ask(_name(key), 'not judged: not drawn, or no colour to compare'); continue
         seen = c.img[:, :, :3][p.visible]
         if len(seen) < 12: s.ask(p, f'only {len(seen)} pixels of it show'); continue
-        d = _lab(seen) - _lab(colours[key[1]][::-1])[0]; ok = float(((np.hypot(d[:, 1], d[:, 2]) <= TOL['hue']) & (np.abs(d[:, 0]) <= TOL['light'])).mean())
+        d = _lab(seen) - _lab(np.array(colours[key[1]][::-1])[None])[0]; ok = float(((np.hypot(d[:, 1], d[:, 2]) <= TOL['hue']) & (np.abs(d[:, 0]) <= TOL['light'])).mean())
         if ok < TOL['colour_share']: s.bad(p, f"only {ok:.0%} of it has the sheet's colour {[int(v) for v in colours[key[1]]]}; it is mostly {[int(v) for v in np.median(seen, axis=0)[::-1]]}")
         else: s.ok(p)
     return s.close(f"{len(c.expected)} parts in the sheet's colours")
@@ -693,11 +758,11 @@ REGISTRY = [
     _r('ASM-02', 'part', 'pieces over 5 percent of the part', ['asm hand missing', 'asm hand not observed', 'asm extra arm observed']),
     _r('ASM-03', 'part', '2 x joint', ['asm arms swapped']),
     _r('ASM-04', 'pair', dict(shape=TOL['same_shape'], ink=TOL['same_ink']), ['asm far limb copied', 'asm far limb copied, turned and darkened', 'asm reuse declared but wrong']),
-    _r('ASM-05', 'seam', dict(gap=TOL['gap'], seam=TOL['seam'], swallowed=TOL['swallowed']), ['asm boot detached', 'asm wrist gap', 'asm neck seam open', 'asm neck seam half open', 'asm collar loose']),
+    _r('ASM-05', 'seam', dict(gap=TOL['gap'], shared=TOL['shared'], seam=TOL['seam'], swallowed=TOL['swallowed']), ['asm boot detached', 'asm boot slipped, still overlapping', 'asm wrist gap', 'asm neck seam open', 'asm neck seam half open', 'asm collar loose']),
     _r('ASM-06', 'mark', dict(joint=TOL['joint'], finger=TOL['finger'], on_part=TOL['on_part']), ['asm knee drawn backwards', 'asm marks off the drawing']),
     _r('ASM-07', 'limb', TOL['length'], ['asm forearm stretched', 'asm forearm ink stretched, marks right'], ['assembled foreshortened arm']),
     _r('ASM-08', 'hand', 'triangle at least 0.12 of the knuckle row squared', ['asm thumb reversed', 'asm wrong hand', 'asm renderer labels only']),
-    _r('ASM-09', 'hand', 'digits() 1.7 finger spacings', ['asm sixth finger', 'asm four fingers', 'asm renderer labels only']),
+    _r('ASM-09', 'hand', dict(pixels_per_finger=TOL['finger_pixels'], opening='1.6 and 1.8 finger spacings'), ['asm sixth finger', 'asm four fingers', 'asm renderer labels only']),
     _r('ASM-10', 'crossing pair', TOL['depth'], ['asm order wrong', 'asm order wrong in the paint only'], ['assembled hidden far arm']),
     _r('ASM-11', 'part', TOL['width'], ['asm thigh too thin']),
     _r('ASM-12', 'part', dict(hue=TOL['hue'], light=TOL['light'], share=TOL['colour_share']), ['asm palette of another character']),

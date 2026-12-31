@@ -37,7 +37,7 @@ import json, math
 from collections import namedtuple
 from pathlib import Path
 import numpy as np
-from common import SPECIES, Tally, angle, finding, guarded, number, point, register, sha_file, unit
+from common import SPECIES, Tally, angle, finding, guarded, number, point, register, sha_file, stamp, unit
 import joint_check as JC, figure as FIG
 
 VERSION = 'skl-1'; FORMAT = 'skeleton-1'; TOPOLOGY = 'human-1'
@@ -139,6 +139,7 @@ class Skeleton:
         self.data = data; self.character = data['character']; self.height = float(data['height'])
         self.offset = {j['name']: np.array(j['offset'], float) for j in data['joints']}; self.patches = data['patches']; self.parts = data['parts']
 
+    def knuckles(self, side): return float(np.linalg.norm(self.offset[side + 'index1'] - self.offset[side + 'little1']))
     def length(self, joint): return float(np.linalg.norm(self.offset[joint]))
 
     def fk_local(self, root, local, frames=False):
@@ -349,6 +350,9 @@ WANT = {
 def check_build(data):
     wrong = problems(data); who = str(data.get('character', '?')) if isinstance(data, dict) else '?'
     return [finding('SKL-01', 'FAIL' if wrong else 'PASS', who, WANT['SKL-01'], '; '.join(wrong)[:400] or f"{len(JOINTS)} joints and {len(data['patches'])} patches from sheet {data['sheet']['id']}", ['joints'] if wrong else JOINTS, unit='joint')]
+
+
+def stamp_build(data, sha): return stamp(check_build(data), 'skeleton file', sha, 'character/skeleton.py', VERSION, 'skeleton file', artifact_version=data.get('version', 0), parents=[data.get('sheet', {}).get('sha256')])
 
 
 def check_pose(skel, pose):
