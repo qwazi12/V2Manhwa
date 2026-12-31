@@ -16,9 +16,9 @@ for d in ('studio','gates','narration','grey3d','finish'):
     if str(ROOT/d) not in sys.path:sys.path.insert(0,str(ROOT/d))
 from rendered import steady,finding
 from motion3_clock import MotionClock
-from manifest import gates_for
+from manifest import Manifest,gates_for,record_fingerprint,dependency_refs,_stable_source_sha
 import align as AL
-FORMAT='sound-master-1'; RULES=VERSION='sound-master-3'; LISTEN_RULES='sound-master-listening-3'; RATE=48000; MAX_N=RATE*900
+FORMAT='sound-master-1'; RULES=VERSION='sound-master-4'; LISTEN_RULES='sound-master-listening-4'; RATE=48000; MAX_N=RATE*900
 BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','report':'sound-worker-report','effects':'sound-worker-pcm','voice':'sound-worker-pcm','mix':'sound-worker-pcm','soundtrack':'soundtrack','audio_intent':'audio-intent'}
 NARR={'narration':'narration','narration_text':None,'narration_audio':None,'narration_words':None,'narration_scope':None,'narration_plan':None}
 class Refused(ValueError):pass
@@ -32,6 +32,41 @@ def at(t):
 def pin(i,a):return dict(id=i,version=a['version'],fingerprint=a['fingerprint'] if 'fingerprint' in a else a['fp'],sha256=a['sha256'])
 def read(path,expected,limit=MAX_N*4+1024*1024):
     p=Path(path);s=p.lstat();need(stat.S_ISREG(s.st_mode) and not p.is_symlink() and s.st_size<=limit,'unsafe/missing/oversized local input');b=steady(p);need(sha(b)==expected,'input bytes changed '+p.name);return b
+
+def security_closure(m,ids):
+    """Independent full byte/record/guard security closure. This is not a
+    typed data-parent selector, and never supplies missing audio roles.
+    Stream hashes (possibly large existing media), refuse cycles and stale
+    direct or indirect guards before any independent audio/codec work.
+    """
+    A=m.d['artifacts'];seen={};active=set()
+    def walk(i):
+        need(i not in active,'cycle in sound security closure '+i)
+        if i in seen:return
+        a=A[i];need(a.get('id')==i and record_fingerprint(a)==a['fp'],'invalid current artifact/guard fingerprint '+i)
+        real,h,_=_stable_source_sha(Path(m.root).resolve()/a['path']);need(h==a['sha256'],'registered source/guard bytes changed '+i)
+        active.add(i)
+        for r in dependency_refs(a):
+            q=A.get(r['id']) or {};need(all(q.get(k)==r[k] for k in ('version','fp','sha256')),'stale selected/guard dependency '+r['id'])
+            walk(r['id'])
+        active.remove(i)
+        seen[i]=dict(id=i,kind=a['kind'],version=a['version'],fp=a['fp'],sha256=h,path=real,parents=a['parents'],guard_parents=a.get('guard_parents',[]))
+    for i in ids:walk(i)
+    current=Manifest(m.path,project=m.project,trust=m.trust)
+    need(all(current.d['artifacts'].get(i)==A[i] for i in seen),'current sound security manifest closure changed')
+    return seen
+
+def snapshot_guard_refs(snapshot):
+    """A selected role snapshot may cite guard-only refs not in its data
+    input set. Validate these references and any overlapping live rows, but
+    the ordinary runner and live gate must verify the full omitted closure.
+    """
+    for i,a in snapshot.items():
+        d=dict(parents=a.get('parents',[]),guard_parents=a.get('guard_parents',[]))
+        for p in dependency_refs(d):
+            if p['id'] in snapshot:
+                q=snapshot[p['id']]
+                need(all(p[k]==q[v] for k,v in (('version','version'),('sha256','sha256'),('fp','fingerprint'))),'stale selected/guard snapshot reference '+p['id'])
 
 def pcm(b,N,mono=False):
     """Existing WAV decode by standard PCM reader; no codec process."""
@@ -137,6 +172,7 @@ def assemble(D,B,refs,paths):
 def from_snapshot(snapshot,ids):
     """Read exact provided source-role snapshots; does not sign/approve."""
     need(set(ids)==set(BASE) or set(ids)==set(BASE)|set(NARR),'missing or extra sound master roles');need(len(set(ids.values()))==len(ids),'aliased sound role IDs')
+    snapshot_guard_refs(snapshot)
     refs={};D={};B={};paths={}
     for k,i in ids.items():
         a=snapshot.get(i) or {};kind=(BASE|NARR)[k];need(kind is None or a.get('kind')==kind,'wrong typed role '+k);need(a.get('kind') is not None,'missing source role '+k)
@@ -150,7 +186,7 @@ def from_snapshot(snapshot,ids):
     for k in ('motion','shots','sound_plan','audio_intent'):
         i=ids[k];need(i in parents and all(parents[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'report source parent stale '+k)
     for k in ('effects','voice','mix','soundtrack'):
-        need(enc(snapshot[ids[k]]['parents'])==enc(p),'stem/descriptor has different source generation '+k)
+        need(enc(snapshot[ids[k]]['parents'])==enc(p) and enc(snapshot[ids[k]].get('guard_parents',[]))==enc(snapshot[ids['report']].get('guard_parents',[])),'stem/descriptor has different selected/guard source generation '+k)
     if 'narration' in ids:
         i=ids['narration'];need(i in parents and all(parents[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'report narrator set stale')
         Q={x['id']:x for x in snapshot[i]['parents']};need(set(Q)=={ids[k] for k in NARR if k!='narration'},'narrator set direct source parents missing/extra')
@@ -160,7 +196,7 @@ def from_snapshot(snapshot,ids):
     return assemble(D,B,refs,paths)
 
 def _snap(m,i):
-    a=m.d['artifacts'][i];return dict(kind=a['kind'],path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],parents=a['parents'])
+    a=m.d['artifacts'][i];return dict(kind=a['kind'],path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],parents=a['parents'],guard_parents=a.get('guard_parents',[]))
 def _f(rule,v,msg,D=None):
     """Typed scope without allocating one object per PCM sample. Inclusive
     compact units cover every exact sample per channel; explicit half-open
@@ -168,15 +204,15 @@ def _f(rule,v,msg,D=None):
     rv=LISTEN_RULES if rule.startswith('SML-') else RULES
     if D is None:
         return finding(rule,v,msg,'exact existing causal source, PCM and independent listening; no fabricated sound',entity='all',units=(),required=('valid exact scope',),unit='stereo samples per channel',kind='measured',source='registered existing sound scope could not be verified',checker=('finish/sound_master.py',rv),at='invalid-scope')
-    N=D['clock']['samples_per_channel'];need(type(N) is int and 0<N<=MAX_N,'invalid measured sample clock');scope=dict(sample_scope=[0,N],sample_rate=RATE,channels=2,pcm_sha256=D['pcm']['pcm_sha256'],cue_scope_sha256=sha(enc(D['cue_scope'])),voice_slots_sha256=sha(enc(D['voice_slots'])))
+    N=D['clock']['samples_per_channel'];need(type(N) is int and 0<N<=MAX_N,'invalid measured sample clock');scope=dict(sample_scope=[0,N],sample_rate=RATE,channels=2,pcm_sha256=D['pcm']['pcm_sha256'],cue_scope_sha256=sha(enc(D['cue_scope'])),voice_slots_sha256=sha(enc(D['voice_slots'])),source_roles_sha256=sha(enc(D.get('roles',{}))))
     K='proxy' if rule=='SML-02' else 'measured';source='complete actual registered PCM scope measured; independent human listening not performed' if K=='proxy' else 'current exact registered PCM, cue and original source readback'
     f=finding(rule,v,msg,'exact existing causal source, PCM and independent listening; no fabricated sound',entity='all',units=((0,N-1),),unit='stereo samples per channel (inclusive range)',kind=K,source=source,checker=('finish/sound_master.py',rv),at=f'samples:0:{N}',**scope);f['units']=[[0,N-1]];return f
 
 
 def _listening_ids(m,report_id):
-    A=m.d['artifacts'];a=A[report_id];need(a['kind']=='sound-worker-report','wrong report kind');R=json.loads(read(m.file(report_id),a['sha256']));base=Path(m.file(report_id)).resolve().parent;ids={'report':report_id}
+    A=m.d['artifacts'];a=A[report_id];security_closure(m,[report_id]);need(a['kind']=='sound-worker-report','wrong report kind');R=json.loads(read(m.file(report_id),a['sha256']));base=Path(m.file(report_id)).resolve().parent;ids={'report':report_id}
     for k,kind,filename,h in [(x,'sound-worker-pcm',x+'.wav',R['stems'][x]['sha256']) for x in ('effects','voice','mix')]+[('soundtrack','soundtrack','soundtrack.json',R['soundtrack_sha256'])]:
-        got=[i for i,v in A.items() if v['kind']==kind and v['sha256']==h and Path(m.file(i)).resolve()==base/filename and enc(v['parents'])==enc(a['parents'])];need(len(got)==1,'missing/ambiguous registered sibling '+k);ids[k]=got[0]
+        got=[i for i,v in A.items() if v['kind']==kind and v['sha256']==h and Path(m.file(i)).resolve()==base/filename and enc(v['parents'])==enc(a['parents']) and enc(v.get('guard_parents',[]))==enc(a.get('guard_parents',[]))];need(len(got)==1,'missing/ambiguous registered sibling '+k);ids[k]=got[0]
     par={x['id']:x for x in a['parents']}
     for i,p in par.items():
         v=A[i];need(all(v[x]==p[x] for x in ('sha256','fp','version')),'stale report source snapshot');read(m.file(i),v['sha256'])
@@ -194,27 +230,29 @@ def _listening_ids(m,report_id):
         Q=json.loads(read(m.file(ids['narration']),A[ids['narration']]['sha256']));parents=A[ids['narration']]['parents']
         for k in ('text','audio','words','scope','plan'):
             got=[p['id'] for p in parents if p['sha256']==Q[k] and p['id'] in par];need(len(got)==1,'narrator source absent '+k);ids['narration_'+k]=got[0]
-    snap={i:_snap(m,i) for i in ids.values()};return ids,snap
+    security_closure(m,ids.values());snap={i:_snap(m,i) for i in ids.values()};return ids,snap
 
 def listening_gate(c):
     """Exact scoped independent listening obligation. No claimed audition.
     An enrolled reviewer can resolve this finding only for these exact bytes.
     Missing/failed/unresolved cue cannot become a listening waiver."""
     try:
-        ids,snap=_listening_ids(c.m,c.id);D=from_snapshot(snap,ids);N=D['clock']['samples_per_channel'];return [_f('SML-01','PASS',f"Exact current registered sound sources and three PCM stems, {N} samples/channel, digest {D['pcm']['pcm_sha256']['mix']}",D),_f('SML-02','NEEDS REVIEW',f"Review full exact half-open stereo samples [0,{N}) at 48k; {len(D['cue_scope'])} exact cue dispositions {sha(enc(D['cue_scope']))}, voice slots {sha(enc(D['voice_slots']))}; mix/effects/voice identities {D['pcm']['pcm_sha256']}; independent listening and semantic synchronization, not automatic approval",D)]
+        ids,snap=_listening_ids(c.m,c.id);D=from_snapshot(snap,ids);
+        if ids:security_closure(c.m,ids.values())
+        N=D['clock']['samples_per_channel'];return [_f('SML-01','PASS',f"Exact current registered sound sources and three PCM stems, {N} samples/channel, digest {D['pcm']['pcm_sha256']['mix']}",D),_f('SML-02','NEEDS REVIEW',f"Review full exact half-open stereo samples [0,{N}) at 48k; {len(D['cue_scope'])} exact cue dispositions {sha(enc(D['cue_scope']))}, voice slots {sha(enc(D['voice_slots']))}; mix/effects/voice identities {D['pcm']['pcm_sha256']}; independent listening and semantic synchronization, not automatic approval",D)]
     except Exception as e:return [_f('SML-01','FAIL',str(e)[:500])]
 
 def master_findings(m,policy,id):
     """Read current registered exact parents and approvals; independently
     rederive package, PCM and source voice. Internal master, never final film."""
     try:
-        need(m.source_ok(),'source permission missing');a=m.d['artifacts'][id];need(a['kind']=='sound-master','wrong sound master kind');G=json.loads(read(m.file(id),a['sha256']));ids={k:v['id'] for k,v in G['roles'].items()};par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par),'missing exact direct registered roles');need(all(m.d['artifacts'][i]['kind']=='code' for i in set(par)-set(ids.values())),'foreign non-code parent')
+        need(m.source_ok(),'source permission missing');before=security_closure(m,[id]);a=m.d['artifacts'][id];need(a['kind']=='sound-master','wrong sound master kind');G=json.loads(read(m.file(id),a['sha256']));ids={k:v['id'] for k,v in G['roles'].items()};par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par),'missing exact direct registered roles');need(all(m.d['artifacts'][i]['kind']=='code' for i in set(par)-set(ids.values())),'foreign non-code parent')
         for i,p in par.items():need(all(m.d['artifacts'][i][x]==p[x] for x in ('sha256','fp','version')),'stale sound master parent')
         # Explicit actual listening gate must be wired and current, not a generic
         # owner approval or a report string claiming someone listened.
         q=m.d['artifacts'][ids['report']];need(gates_for(policy,q['kind'])[0].get('listening')==LISTEN_RULES,'exact independent listening gate missing/stale')
-        for i in ids.values():need(not m.problems([i],policy),'blocked/unapproved sound master input '+i)
-        D=from_snapshot({i:_snap(m,i) for i in par},ids);need(enc(D)==enc(G),'sound master not exact current source/PCM replay');return [_f('SM-01','PASS',f"{D['clock']['samples_per_channel']} exact approved samples/channel at 48k, {len(D['cue_scope'])} causal cues and exact original voice/master lineage; internal only",D)]
+        for r in dependency_refs(a):need(not m.problems([r['id']],policy),'blocked/unapproved sound master selected or guard input '+r['id'])
+        D=from_snapshot({i:_snap(m,i) for i in par},ids);need(enc(D)==enc(G),'sound master not exact current source/PCM replay');need(security_closure(m,[id])==before and m.source_ok(),'sound master sources/guards or source approval changed during replay');need(not m.problems([r['id'] for r in dependency_refs(a)],policy),'sound master selected/guard approval changed during replay');return [_f('SM-01','PASS',f"{D['clock']['samples_per_channel']} exact approved samples/channel at 48k, {len(D['cue_scope'])} causal cues and exact original voice/master lineage; internal only",D)]
     except Exception as e:return [_f('SM-01','FAIL',str(e)[:500])]
 
 def gate(c):

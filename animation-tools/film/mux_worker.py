@@ -14,7 +14,7 @@ ROOT=Path(__file__).resolve().parents[1]
 for d in ('studio','render','gates','narration','finish','grey3d'):
     if str(ROOT/d) not in sys.path:sys.path.insert(0,str(ROOT/d))
 from rendered import steady
-from manifest import Manifest
+from manifest import Manifest,dependency_refs
 from motion3_clock import MotionClock
 import request as RQ
 import align as AL
@@ -22,7 +22,7 @@ import bloodshot_layers as BL
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from finish import sound_master as SM
 import wave,io
-FORMAT='final-mux-intent-2'; RULES=VERSION='lossless-mux-plan-3'
+FORMAT='final-mux-intent-2'; RULES=VERSION='lossless-mux-plan-4'
 MASTER='MOV_LIBX264RGB_LOSSLESS_PCM16_48K_STEREO'; ROLES={'motion':'motion','shots':'shot-plan','render_request':'renderrequest','render_candidate':'bloodshot-render-candidate','rendered':'rendered','sound_plan':'sound-plan','sound_report':'sound-worker-report','sound_master':'sound-master','mix':'sound-worker-pcm'}
 class Refused(ValueError):pass
 
@@ -93,10 +93,15 @@ def _current_rows(m,i,gate,rv,raw):
     old=m.verdict(i,gate,rv);need(old is not None and old.get('tool')==f'{gate}@{GS.ident(files)}' and old.get('sha256')==a['sha256'] and old.get('version')==a['version'] and old.get('fp')==a['fp'] and enc(old['evidence'])==enc(E),'live shaped gate evidence differs from current recorded '+gate)
     return E,old
 
+def security(m,ids):
+    try:return SM.security_closure(m,ids)
+    except (ValueError,TypeError,KeyError,OSError,AttributeError) as e:raise Refused(str(e)) from e
+
 def live_master(m,policy,master_id,report_id):
     """Recompute live master/PCM and exact independent listening findings.
     Compare complete normalized checker rows, not raw legacy dictionaries.
     A copied historical machine PASS or arbitrary owner signature is no waiver."""
+    security(m,[master_id,report_id])
     need(RQ.gates_for(policy,'sound-master')[0].get('sound-master')==SM.RULES,'current typed sound master gate missing')
     need(RQ.gates_for(policy,'sound-worker-report')[0].get('listening')==SM.LISTEN_RULES,'current independent listening gate missing')
     a,v=_current_rows(m,master_id,'sound-master',SM.RULES,SM.master_findings(m,policy,master_id))
@@ -115,11 +120,12 @@ def safe_path(base,relative):
 def preflight(m,policy,intent_id,owner=True):
     """No machine result is promoted. Validate exact registered source/parent
     graph and actual PNG/PCM bytes (read only). Missing art/voice stays blocked."""
-    need(m.source_ok(),'source permission missing');a=m.d['artifacts'].get(intent_id) or {};need(a.get('kind')=='final-mux-intent','wrong intent kind');I=json.loads(read(m,intent_id));need(I.get('format')==FORMAT,'old mux intent schema refused');refs=I.get('roles') or {};need(set(refs)==set(ROLES),'missing/extra mux roles');A=m.d['artifacts'];ids={r:v['id'] for r,v in refs.items()};need(len(set(ids.values()))==len(ids),'role alias');par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par) and all(A[i]['kind']=='code' for i in set(par)-set(ids.values())),'intent lacks exact role inputs or has foreign non-code input')
+    need(m.source_ok(),'source permission missing');closure=security(m,[intent_id]);a=m.d['artifacts'].get(intent_id) or {};need(a.get('kind')=='final-mux-intent','wrong intent kind');I=json.loads(read(m,intent_id));need(I.get('format')==FORMAT,'old mux intent schema refused');refs=I.get('roles') or {};need(set(refs)==set(ROLES),'missing/extra mux roles');A=m.d['artifacts'];ids={r:v['id'] for r,v in refs.items()};need(len(set(ids.values()))==len(ids),'role alias');par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par) and all(A[i]['kind']=='code' for i in set(par)-set(ids.values())),'intent lacks exact role inputs or has foreign non-code input')
     need(all(all(A[i][k]==p[k] for k in ('sha256','version','fp')) for i,p in par.items()),'stale intent parent snapshot')
     for r,i in ids.items():
         need(A[i]['kind']==ROLES[r] and refs[r]==name(m,i) and all(A[i][k]==par[i][k] for k in ('sha256','version','fp')),'stale/foreign mux role '+r)
         need(not m.problems([i],policy),'blocked mux role '+r)
+    for r in dependency_refs(a):need(not m.problems([r['id']],policy),'blocked mux selected/guard input '+r['id'])
     if owner:
         need('master-mux' in RQ.gates_for(policy,a['kind'])[0] and policy.get('human',{}).get('master-mux')=='owner','explicit mux owner gate missing');need(not m.problems([intent_id],policy),'mux intent not approved')
     D={r:json.loads(read(m,i)) for r,i in ids.items() if r!='mix'};q=D['render_request'];candidate=D['render_candidate'];report=D['sound_report'];P=D['sound_plan'];motion=D['motion']
@@ -138,7 +144,7 @@ def preflight(m,policy,intent_id,owner=True):
     b=read(m,ids['mix']);need(AL.wav_duration(b)==Fraction(N,48000),'actual PCM duration differs')
     with wave.open(io.BytesIO(b),'rb') as f:
         need(f.getframerate()==48000 and f.getnchannels()==2 and f.getsampwidth()==2 and f.getnframes()==N,'mix not exact stereo PCM16 48k');pcm=f.readframes(N)
-    need(sha(pcm)==pcm_sha,'actual decoded PCM differs');return I,rows,dict(frames_dir=str(base/r),mix_path=str(m.file(ids['mix']).resolve()),samples_per_channel=N,pcm_sha256=pcm_sha,intent=name(m,intent_id),parents=refs,source_sha256=sha(enc(m.d['source'])))
+    need(sha(pcm)==pcm_sha,'actual decoded PCM differs');need(security(m,[intent_id])==closure and m.source_ok(),'mux security closure/source approval changed during preflight');need(not m.problems([r['id'] for r in dependency_refs(a)],policy),'mux selected/guard approval changed during preflight');need(not owner or not m.problems([intent_id],policy),'mux owner approval changed during preflight');return I,rows,dict(guard_closure_sha256=sha(enc(closure)),guard_parents=a.get('guard_parents',[]),frames_dir=str(base/r),mix_path=str(m.file(ids['mix']).resolve()),samples_per_channel=N,pcm_sha256=pcm_sha,intent=name(m,intent_id),parents=refs,source_sha256=sha(enc(m.d['source'])))
 
 def command(I,frames_dir,mix_path,out,exe,exe_sha):
     """Generate exact command; do not run it. Caller pins installed executable."""
@@ -232,7 +238,7 @@ def execute(m,policy,intent_id,out,exe,exe_sha,probe,probe_sha,*,production_enab
     need(production_enable is True,'production mux execution is not explicitly enabled')
     need(type(timeout) in (int,float) and 0<timeout<=1800,'invalid bounded mux timeout')
     out=Path(out).absolute();need(out.suffix.lower()=='.mov' and out.parent.is_dir() and not out.exists() and not out.is_symlink(),'fresh isolated MOV destination required')
-    live,I,rows,D=_fresh(m,policy,intent_id);pins=_pins(exe,exe_sha,probe,probe_sha);pin=dict(intent=D['intent'],parents=D['parents'],source_sha256=D['source_sha256'],frames_sha256=sha(enc(rows)),pcm_sha256=D['pcm_sha256'],samples_per_channel=D['samples_per_channel'],rate=I['rate'],size=I['size'])
+    live,I,rows,D=_fresh(m,policy,intent_id);pins=_pins(exe,exe_sha,probe,probe_sha);pin=dict(intent=D['intent'],parents=D['parents'],guard_closure_sha256=D.get('guard_closure_sha256'),guard_parents=D.get('guard_parents',[]),source_sha256=D['source_sha256'],frames_sha256=sha(enc(rows)),pcm_sha256=D['pcm_sha256'],samples_per_channel=D['samples_per_channel'],rate=I['rate'],size=I['size'])
     def recheck():
         m2,I2,R2,D2=_fresh(m,policy,intent_id);need(enc(I2)==enc(I) and enc(R2)==enc(rows) and enc(D2)==enc(D),'approval or source bytes changed during mux');need(_pins(exe,exe_sha,probe,probe_sha)==pins,'encoder/decoder changed');return m2
     phase='preflight';start=time.monotonic();published=False
@@ -257,6 +263,8 @@ def intent_from_snapshot(snapshot,ids,rate):
     """Ordinary runner metadata stage. The intent gains no authority from this
     generator: gate() independently reads actual current parents and approval."""
     need(type(rate) is int and rate in (24,48,60) and set(ids)==set(ROLES) and len(set(ids.values()))==len(ROLES),'exact nine unique role ids and play rate required')
+    try:SM.snapshot_guard_refs(snapshot)
+    except (ValueError,TypeError,KeyError) as e:raise Refused(str(e)) from e
     refs={}
     for role,i in ids.items():
         a=snapshot.get(i) or {};need(a.get('kind')==ROLES[role],'wrong snapshot role '+role);p=Path(a['path']);need(p.is_file() and not p.is_symlink(),'missing local role '+role);need(sha(steady(p))==a['sha256'],'changed role '+role);refs[role]=dict(id=i,version=a['version'],fingerprint=a['fingerprint'],sha256=a['sha256'])

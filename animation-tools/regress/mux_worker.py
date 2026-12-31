@@ -74,6 +74,36 @@ class Cases(unittest.TestCase):
                 # A missing scope cannot be settled by a generic signature.
                 invalid=copy.deepcopy(f);invalid['units']=[];invalid['missing_units']=['scope'];m.record('report','listening','NEEDS REVIEW',[old['evidence'][0],invalid],rule_version=MW.SM.LISTEN_RULES,tool=old['tool']);g=m.findings('report','listening',rule_version=MW.SM.LISTEN_RULES)[0];self.assertRaises(ValueError,m.resolve,'report','listening',g['finding'],people['reviewer-test'],'mock','mock scope missing',MW.SM.LISTEN_RULES)
                 self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report')
+    def test_live_guard_only_change_and_revert(self):
+        from unittest.mock import patch
+        import gateset as GS,policy as PL,keys
+        from manifest import Manifest
+        policy=copy.deepcopy(PL.POLICY);policy['gates']['sound-master']={'sound-master':MW.SM.RULES};policy['gates']['sound-worker-report']={'listening':MW.SM.LISTEN_RULES}
+        with tempfile.TemporaryDirectory() as t:
+            b=Path(t).resolve();d=b/'p';d.mkdir();trust,people=keys.make(b/'keys',{'owner':'owner','reviewer':'reviewer'});m=Manifest(d/'manifest.json',project='guard metadata fixture',trust=trust)
+            def put(i,kind,value,parents=(),guards=()):
+                p=d/(i+'.json');p.write_bytes(MW.enc(value));return m.register(i,kind,p.name,parents=parents,guard_parents=guards)
+            put('original','data',{'text':'source metadata'})
+            put('omitted','data',{'guard':'original'},['original'])
+            put('report','sound-worker-report',{},['original'],['omitted'])
+            D=dict(format=MW.SM.FORMAT,version=MW.SM.VERSION,roles={'report':MW.SM.pin('report',m.d['artifacts']['report'])},clock=dict(samples_per_channel=48000),pcm=dict(pcm_sha256={'mix':'a'*64,'voice':'b'*64,'effects':'c'*64}),cue_scope=[dict(id='step')],voice_slots=[])
+            put('master','sound-master',D,['report']);m.source('synthetic exact source',True,by=people['owner'])
+            def run(i):return GS.run_gates(m,i,policy,GS.Ctx(d,{},m.file(i),m=m,id=i))
+            with patch.object(PL,'POLICY',policy),patch.object(MW.SM,'_listening_ids',return_value=({},{})),patch.object(MW.SM,'from_snapshot',return_value=D):
+                self.assertEqual(run('report')['listening'],'NEEDS REVIEW');f=m.findings('report','listening',rule_version=MW.SM.LISTEN_RULES)[0]
+                m.resolve('report','listening',f['finding'],people['reviewer'],'mock scope only','mock registered exact cue scope',rule_version=MW.SM.LISTEN_RULES)
+                self.assertEqual(run('master')['sound-master'],'PASS');MW.live_master(m,policy,'master','report')
+                put('omitted','data',{'guard':'changed'},['original']);put('omitted','data',{'guard':'original'},['original'])
+                self.assertTrue(m.source_ok()) # derived sibling, not a new source root
+                self.assertEqual(m.d['artifacts']['omitted']['version'],3)
+                self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report')
+                self.assertEqual(MW.SM.master_findings(m,policy,'master')[0]['verdict'],'FAIL')
+                # A guard-only report cannot substitute for selected direct role.
+                put('report','sound-worker-report',{},['original'],['omitted'])
+                put('master','sound-master',D,['original'],['report'])
+                self.assertTrue(m.source_ok())
+                f=MW.SM.master_findings(m,policy,'master')[0]
+                self.assertEqual(f['verdict'],'FAIL');self.assertIn('missing exact direct registered roles',f['observed'])
     def test_no_source_approval(self):
         class M:
             def source_ok(self):return False

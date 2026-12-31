@@ -58,6 +58,15 @@ class Cases(unittest.TestCase):
         I={k:k for k in SM.BASE};parents=[dict(id=k,version=1,fp='a'*64,sha256=SM.sha(B[k])) for k in ('motion','shots','sound_plan','audio_intent')];snap={k:dict(kind=SM.BASE[k],path=f'/mock/source/{k}'+('.wav' if k in ('effects','voice','mix') else '.json'),sha256=SM.sha(B[k]),version=1,fingerprint='a'*64,parents=parents if k in ('report','soundtrack','effects','voice','mix') else []) for k in I};snap['soundtrack']['path']='/mock/source/soundtrack.json';readback=lambda p,h:B[Path(p).stem]
         with patch.object(SM,'read',side_effect=readback),patch.object(SM,'pcm',side_effect=lambda b,n,**kw:{B['effects']:E,B['voice']:V,B['mix']:Y}[b]):
             D=SM.from_snapshot(snap,I);self.assertEqual(D['clock']['samples_per_channel'],48000);bad=copy.deepcopy(snap);bad['mix']['parents'][0]['version']=99;self.assertRaises(SM.Refused,SM.from_snapshot,bad,I);bad=copy.deepcopy(snap);bad['sound_plan']['version']=99;self.assertRaises(SM.Refused,SM.from_snapshot,bad,I)
+            # Omitted guard metadata is distinct from selected data roles.
+            guard=dict(id='omitted',version=1,fp='e'*64,sha256='f'*64);guarded=copy.deepcopy(snap)
+            for k in ('report','effects','voice','mix','soundtrack'):guarded[k]['guard_parents']=[guard.copy()]
+            self.assertEqual(SM.from_snapshot(guarded,I)['clock']['samples_per_channel'],48000)
+            guarded['mix']['guard_parents'][0]['version']=2
+            self.assertRaises(SM.Refused,SM.from_snapshot,guarded,I)
+            g=copy.deepcopy(snap);g['report']['guard_parents']=[g['report']['parents'][0]]
+            with self.assertRaises(ValueError):SM.from_snapshot(g,I)
+
     def test_listening_review_only(self):
         D=dict(clock=dict(samples_per_channel=48000),pcm=dict(pcm_sha256={'mix':'a'*64,'voice':'b'*64,'effects':'c'*64}),cue_scope=[dict(id='step')],voice_slots=[])
         with patch.object(SM,'_listening_ids',return_value=({},{})),patch.object(SM,'from_snapshot',return_value=D):

@@ -124,12 +124,14 @@ class Tests(unittest.TestCase):
         from studio.manifest import fingerprint
         from unittest.mock import Mock
         self.fixture(24);base=self.base;records={};data={};paths={}
-        def add(i,kind,d,parents=(),suffix='.json'):
+        def add(i,kind,d,parents=(),suffix='.json',guards=()):
             blob=json.dumps(d,sort_keys=True,separators=(',',':')).encode() if isinstance(d,dict) else d
             p=base/(i+suffix);paths[i]=p;data[p]=blob
             refs=[dict(id=x,version=records[x]['version'],fp=records[x]['fp'],sha256=records[x]['sha256']) for x in parents]
-            sha=G.digest(blob);v=dict(kind=kind,sha256=sha,parents=refs,version=1,draft=False,shot=None,frames=None,draws=None)
-            v['fp']=fingerprint(kind,sha,refs,None,None,False,None);records[i]=v
+            gr=[dict(id=x,version=records[x]['version'],fp=records[x]['fp'],sha256=records[x]['sha256']) for x in guards]
+            sha=G.digest(blob);v=dict(id=i,kind=kind,sha256=sha,parents=refs,version=1,draft=False,shot=None,frames=None,draws=None)
+            if gr:v['guard_parents']=gr
+            v['fp']=fingerprint(kind,sha,refs,None,None,False,None,gr);records[i]=v
         def ref(i):
             a=records[i];return dict(id=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
         add('motion','motion',self.motion);add('shots','shot-plan',self.shots,['motion'])
@@ -146,7 +148,7 @@ class Tests(unittest.TestCase):
         roles={k:ref(k) for k in G.ROLES};intent={'format':MUX.FORMAT,'master':MUX.MASTER,'roles':roles,'size':[16,16],'rate':[24,1]}
         add('intent','final-mux-intent',intent,list(roles));add('code','code',b'not JSON, static code closure',[],'.json')
         code_old=paths['code'];code_root=Path('/tools/fixture');paths['code']=code_root/'code.json';data[paths['code']]=data.pop(code_old)
-        add('film','film',b'not a movie; decoder mocked',['intent',*roles,'code'],'.mov')
+        add('guard-only','data',b'omitted sibling, metadata only');add('film','film',b'not a movie; decoder mocked',['intent',*roles,'code'],'.mov',guards=['guard-only'])
         m=SimpleNamespace(root=base,d={'artifacts':records},file=lambda i:paths[i],_upstream=lambda i:{'rendered':{'render_candidate','motion'},'sound_report':{'mix','sound_plan'},'mix':{'sound_plan'}}.get(i,set()),problems=Mock(return_value=[]))
         c=SimpleNamespace(id='film',file=paths['film'],m=m,root=code_root)
         def check_mock(*a,**k):return []
@@ -157,6 +159,18 @@ class Tests(unittest.TestCase):
                     mb.assert_called_once();lm.assert_called_once();self.assertEqual(lm.call_args.args[-2:],('sound_master','sound_report'))
                 return result
         F=route();self.assertTrue(any(f['rule']=='FIN-06' and f['verdict']=='PASS' for f in F),F)
+        self.assertIn('guard-only',m.problems.call_args.args[0])
+        # Guard-only input is not a tenth typed media role. Version or bytes
+        # changed under it cannot survive an old final result.
+        records['guard-only']['version']=2;self.assertTrue(any(f['verdict']=='FAIL' for f in route()))
+        records['guard-only']['version']=1
+        data[paths['guard-only']]+=b'x';self.assertTrue(any(f['verdict']=='FAIL' for f in route()))
+        data[paths['guard-only']]=data[paths['guard-only']][:-1]
+        old=copy.deepcopy(records['film'])
+        records['film']['parents']=[p for p in old['parents'] if p['id']!='mix']
+        records['film']['guard_parents']=old['guard_parents']+[next(p for p in old['parents'] if p['id']=='mix')]
+        v=records['film'];v['fp']=fingerprint(v['kind'],v['sha256'],v['parents'],None,None,False,None,v['guard_parents'])
+        self.assertTrue(any(f['verdict']=='FAIL' for f in route()));records['film']=old
         m.problems.return_value=[dict(code='DRAFT')];F=route()
         z=next(f for f in F if f['rule']=='FIN-06');self.assertFalse(reviewable(z));self.assertTrue(z['missing_units'])
         # Exact role bytes/version and missing ancestry should refuse before
