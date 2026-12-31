@@ -10,10 +10,14 @@ REGISTRY  three files in one folder: allowed_signers (OpenSSH format: NAME names
 ROLES     owner     the owner's playback, artistic acceptance and the source's release permission. Also anything a reviewer may do.
           reviewer  resolves NEEDS REVIEW findings and records a reviewer's look. Never overrides a FAIL, never grants release.
           Checking tools have no role and no key: they cannot sign a person's decision.
-WHAT IS SIGNED  the canonical JSON (sorted keys, no spaces) of: namespace, action, project, artifact, shot, version, fingerprint, gate,
-          rule version, finding id, decision, hash of the evidence, signer name, signer key id, a unique event id, time.
+WHAT IS SIGNED  the canonical JSON (sorted keys, no spaces) of ONE form, FORM below, whatever is decided: a verdict, a finding, the source, a
+          coverage review or excuse, a review of a drawn character, a character sheet. facts() makes it; every field is always there, and
+          one that does not apply is empty. So a decision always says which file, version, fingerprint and units it is limited to.
           Verification rebuilds those facts from the record as it stands NOW, so a decision copied to another file, version, gate,
           finding or rule version, or one whose evidence was edited, no longer verifies. The same event id twice is a replay.
+REPLAY    every event id stands for one decision for ever. counts() keeps what each accepted event was used for in a ledger ({event: digest of the
+          signed facts}): the manifest's own for a project (Manifest.ledger), this process's for a checker called by itself. The same decision read
+          again is the same digest. An event that comes back with other facts is refused, in this call or any later one.
 ORDER     1. the signature verifies against the enrolled key for that name (and the key is not revoked);
           2. the key that signed is the key the record names, and it is Ed25519;
           3. separately, the name holds a role that may take this decision.
@@ -23,6 +27,12 @@ import json,hashlib,subprocess,tempfile,re,os; from pathlib import Path
 NS='studio-decision-v1@v2manhwa'; BIN='/usr/bin/ssh-keygen'; PINNED=Path(__file__).resolve().parent/'trust'; TRUST=PINNED
 MAY=dict(reviewer=('reviewer','owner'),owner=('owner',))          # role a decision needs -> roles that may take it
 class Refused(ValueError): pass
+FORM=('ns','action','project','artifact','shot','version','fingerprint','sha256','gate','rule','rule_version','checker_version','entity','unit','units','finding','decision','evidence','signer','key_id','event','time')
+def facts(action,**k):
+    """the one form of a decision. A field nobody knows is refused, so nothing can be signed beside the form."""
+    odd=set(k)-set(FORM)
+    if odd: raise ValueError(f"not in the form of a decision: {', '.join(sorted(odd))}")
+    return {f:k.get(f,'') for f in FORM}|dict(ns=NS,action=action)
 canon=lambda o:json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode()
 digest=lambda o:hashlib.sha256(canon(o)).hexdigest()
 def _run(args,data=None):
@@ -72,3 +82,13 @@ def _verify(facts,sig,trust,need):
         return role
     except Refused as x: return x
     except Exception as x: return Refused(f'verification could not be completed ({type(x).__name__}); nothing is accepted')
+USED={}                                                          # the ledger of this process, for a checker that is called without a project
+def counts(F,sig,trust,need,ledger=None):
+    """'' if this is a valid decision by somebody who may take it and its event id was never used for another one, else why it does not count"""
+    ledger=USED if ledger is None else ledger
+    if not sig: return 'it is not signed: a typed name is not a decision'
+    if not F.get('event'): return 'it carries no event id, so a replay could not be told from the first use'
+    try: verify(F,sig,Path(trust or TRUST),need)
+    except (Refused,TypeError,ValueError) as x: return str(x)
+    if ledger.setdefault(str(F['event']),digest(F))!=digest(F): return 'its event id was used for another decision before (a replay)'
+    return ''

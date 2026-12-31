@@ -33,9 +33,9 @@ def ranges(ns):
 def validate(B,P,bake_sha,world=None,world_sha=None):
  hits=defaultdict(set); metrics=defaultdict(lambda:{'surface_max_error_m':0.,'attachment_max_error_m':0.,'max_planted_drift_m':0.})
  def add(rule,v,actor,subject,n,why):hits[(rule,v,actor,subject,why)].add(n)
- def fail(actor,subject,n,why):add('SUP-02','FAIL',actor,subject,n,why)
- def review(actor,subject,n,why):add('SUP-03','NEEDS REVIEW',actor,subject,n,why)
- def passed(actor,subject,n,why):add('SUP-01','PASS',actor,subject,n,why)
+ def fail(actor,subject,n,why):add('SCN-02','FAIL',actor,subject,n,why)
+ def review(actor,subject,n,why):add('SCN-03','NEEDS REVIEW',actor,subject,n,why)
+ def passed(actor,subject,n,why):add('SCN-01','PASS',actor,subject,n,why)
  scope=[0,0]
  try:
   need(shape(P,'format bake_sha256 world_sha256 fps scope shots states contacts force_bindings transitions draft_only') and P['format']==RULES and P['draft_only'] is True,'support plan schema/authority invalid')

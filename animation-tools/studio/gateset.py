@@ -6,13 +6,37 @@ A check that crashes, or stops the process, is a FAIL on record. A check that re
 All of a gate's evidence is kept on the verdict, the passing lines too, so what was covered can be read back."""
 import sys,json,hashlib,importlib.util; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'world')]
-import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors, composition, rendered, soundtrack
+import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors, composition, soundtrack, bodies, signer, art_on_record, conversion, voice
+from findings import shaped
 from manifest import sha
 rec=CK.rec
-SEEN={}                                                         # what THIS process found by running the checks itself. Held in memory only, never written or read from anywhere
+SEEN={}                                                         # machine verdicts observed in this process
+SEEN_ROWS={}                                                    # exact full canonical evidence, never loaded from a manifest
+SEEN_TOOLS={}
+
+def reset_witness(m):
+    path=str(Path(m.path).resolve())
+    for store in (SEEN,SEEN_ROWS,SEEN_TOOLS):
+        for k in list(store):
+            if k[0]==path:store.pop(k,None)
+
+def _key(m,i,version,fp,gate,rv): return (str(Path(m.path).resolve()),i,version,fp,gate,rv)
+def _canon(rows): return json.dumps(rows,sort_keys=True,separators=(',',':'),allow_nan=False)
+def witness_rows(m,i,version,fp,gate,rv):
+    """Exact rows from this process, only if current record matches byte for byte in canonical JSON. No record-only witness."""
+    k=_key(m,i,version,fp,gate,rv); body=SEEN_ROWS.get(k)
+    if body is None:return None
+    from manifest import Manifest
+    try: current=Manifest(m.path,project=m.project,trust=m.trust)
+    except Exception:return None
+    a=current.d['artifacts'].get(i)
+    if not a or a['version']!=version or a['fp']!=fp or body is None:return None
+    v=current.verdict(i,gate,rv);route=routed(a['kind'],gate)
+    if not v or not route or v['verdict']!=SEEN.get(k) or v.get('tool')!=SEEN_TOOLS.get(k) or v.get('tool')!=f'{gate}@{ident(route[1])}' or _canon(v['evidence'])!=body:return None
+    return json.loads(body)
 def witness(m):
-    """for manifest.guard and promote: the verdict this process found for exactly that version of a file, or None if it ran no such check"""
-    k=str(Path(m.path).resolve()); return lambda i,version,fp,gate,rv:SEEN.get((k,i,version,fp,gate,rv))
+    """Verdict only when the exact fresh rows are still the ones on record."""
+    return lambda i,version,fp,gate,rv: SEEN.get(_key(m,i,version,fp,gate,rv)) if witness_rows(m,i,version,fp,gate,rv) is not None else None
 class Ctx:
     """what a check may look at: the file being judged, the project it belongs to, and a way to make the file again"""
     def __init__(s,root,project,file,rerun=None,m=None,id=None): s.root=Path(root); s.project=project; s.file=Path(file); s.rerun=rerun; s.m=m; s.id=id; s._c={}
@@ -20,6 +44,9 @@ class Ctx:
         """the files of this kind that the file being judged was made from, as the record has them: [(artifact id, path)]"""
         if s.m is None or s.id is None: return []
         A=s.m.d['artifacts']; return [(p['id'],s.m.file(p['id'])) for p in A[s.id]['parents'] if p['id'] in A and A[p['id']]['kind']==kind]
+    def found(s,i,gate):
+        """the verdict THIS process found for the version of i now on record, or None"""
+        a=s.m.d['artifacts'].get(i); rv=(CK.POLICY['gates'].get(a['kind']) or {}).get(gate) if a else None; return witness(s.m)(i,a['version'],a['fp'],gate,rv) if a else None
     def bake(s):
         if 'b' not in s._c: s._c['b']=json.loads(s.file.read_text())
         return s._c['b']
@@ -27,6 +54,12 @@ class Ctx:
         if 'p' not in s._c:
             p=s.root/s.project['plan']; sp=importlib.util.spec_from_file_location('plan_'+hashlib.sha1(str(p).encode()).hexdigest()[:8],p); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m); s._c['p']=m
         return s._c['p']
+def g_coverage(c):
+    """the coverage file can be read and says only what it may say. Whether it is true is obligations.py's to judge, every time"""
+    import obligations as OB
+    d=json.loads(c.file.read_text()); odd=sorted(set(d)-set(OB.EXTRA)) if isinstance(d,dict) else ['it is not an object']; ok=not odd
+    return [dict(rec('COV-FILE','PASS' if ok else 'FAIL','only parts it may hold' if ok else f"it holds what it may not: {', '.join(odd)[:160]}",'assets, layers, exposures, sound, export and waivers, and nothing else'),entity=c.id,unit='item',units=[c.id] if ok else [],missing=[] if ok else [c.id],evidence=dict(kind='measured',source='the file itself'))]
+CHAR=['gates/bodies.py','studio/observe.py','studio/observer.py','character/common.py','character/skeleton.py']
 def ident(files): h=hashlib.sha256(); [h.update((R/f).read_bytes()) for f in files]; return h.hexdigest()[:12]
 def g_source(c):
     import tempfile
@@ -79,16 +112,32 @@ ROUTES={
  'world':{'world':(g_world,['world/qa.py','world/engine.py'])},
  'design':{'sheetdata':(g_sheetdata,['gates/rigcontract.py'])},
  'rig':{'rig':(g_rig,['gates/rigcontract.py'])},
- 'rendered':{'rendered':(rendered.gate,['gates/rendered.py','finish/exposure.py'])},
- 'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','gates/rendered.py'])},
+ 'rendered':{'rendered':(bodies.pictures,['gates/rendered.py','finish/exposure.py','gates/bodies.py','studio/observe.py','studio/observer.py'])},
+ 'character-sheet':{'character-sheet':(bodies.character_sheet,['character/sheet.py']+CHAR)},
+ 'skeleton':{'skeleton':(bodies.skeleton,CHAR)},
+ 'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR)},
+ 'motion':{'temporal':(bodies.g_temporal,['gates/temporal.py','gates/bodies.py']),      # the clock first: while TMP-01 does not pass, support and grasp are not asked (gates/bodies.py)
+           'support':(bodies.g_support,['gates/support.py','gates/temporal.py','gates/bodies.py']),
+           'grasp':(bodies.g_grasp,['gates/grasp.py','gates/temporal.py','gates/bodies.py']),
+           'export':(bodies.export,['gates/timeline.py','gates/bodies.py']),
+           'bound':(bodies.bound,['gates/bodies.py'])},
+ 'drawings':{'assembly':(bodies.drawings,['character/assembly.py']+CHAR)},
+ 'art-records':{'actors':(art_on_record.gate,['finish/art_on_record.py','finish/art_actors.py','finish/guides.py','finish/fixture_art.py','grey3d/cam.py'])},
+ 'video':{'delivered':(bodies.delivered,['gates/timeline.py','gates/bodies.py'])},
+ 'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},
+ 'audio-intent':{'audio-intent':(voice.intent,['gates/voice.py'])},
+ 'narration':{'narration':(voice.timing,['gates/voice.py','narration/align.py','grey3d/motion3_clock.py'])},
+ 'conversion':{'conversion':(conversion.gate,['gates/conversion.py','grey3d/motion3_conversion.py','grey3d/motion3_coordinates.py'])},
+ 'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','gates/rendered.py','studio/observer.py'])},
 }
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken
     on trust. If what is on record is exactly what the check finds now (same verdict, same evidence, same checker code) nothing is written.
     If it differs, the check's own result replaces it and the difference is reported. Returns {gate: verdict or why it was not run}."""
-    from manifest import gates_for
-    a=m.d['artifacts'][i]; gates,bad=gates_for(policy,a['kind']); out={}
+    from manifest import gates_for, finding_id
+    a=m.d['artifacts'][i]; gates,bad=gates_for(policy,a['kind']); out={}; signer.USED=m.ledger()      # a review a checker reads for itself is held to this project's ledger of events too
+    file=dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
     for g,rv in gates.items():
         r=routed(a['kind'],g)
         if not r: out[g]='NOT RUN: answered by a person, or by a stage that is not built yet'; continue
@@ -96,7 +145,11 @@ def run_gates(m,i,policy,ctx):
         try: E=list(fn(ctx))
         except (Exception,SystemExit) as x: E=[rec(g.upper(),'FAIL',f'the check itself stopped without a verdict: {type(x).__name__}: {x}'[:220],'the check runs to the end and returns its evidence')]
         if not E: E=[rec(g.upper(),'NEEDS REVIEW','the check produced no evidence')]
-        v=CK.agg(E); SEEN[(str(Path(m.path).resolve()),i,a['version'],a['fp'],g,rv)]=v; keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=lambda X:json.loads(json.dumps([[e.get(k) for k in('rule','verdict','shot','frames','expected','observed')] for e in X]))
+        E=shaped(E,file,files[0] if files else 'studio/gateset.py',rv,allowed_checkers=files or ['studio/gateset.py'])
+        for e in E:
+            if e['verdict'] in ('FAIL','NEEDS REVIEW'): e['finding']=finding_id(e)
+        v=CK.agg(E); k=_key(m,i,a['version'],a['fp'],g,rv); keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=_canon
+        SEEN[k]=v; SEEN_ROWS[k]=K(keep); SEEN_TOOLS[k]=tool
         if was and was['verdict']==v and was.get('tool')==tool and K(was['evidence'])==K(keep): out[g]=v; continue
         m.record(i,g,v,keep,rule_version=rv,tool=tool); out[g]=v if not was or was['verdict']==v else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
     return out

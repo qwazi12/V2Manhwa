@@ -366,7 +366,7 @@ KERNELS = family('kernels', '', '', ['support'], ['movement'], 'animation', tole
     kernel('BRAKING', 'gates/translational_braking.py', 'audit', 'a stop is possible with the ground force there is', ['support', 'force'], ['trajectory', 'world field'], 'm/s^2', '1e-6',
            'braking', 'feasible_never_approval', 'ground_friction_exceeded air_traction_impossible ground_negative_normal exact_clock missing_actor'),
     kernel('SUPPORT-CONTINUITY', 'gates/support_continuity.py', 'validate', 'every body is held up, and contacts neither drift nor vanish', ['support', 'contact'], ['bake', 'support plan'], 'm', 'surface .035, attach .04, drift .03',
-           'continuity', 'ground ballistic palm_plant', 'hover_no_force off_floor foot_drift attachment_gap cut_undeclared_release missing_actor', note='it reports SUP-01, SUP-02 or SUP-03 for pass, fail or review: those are verdicts, not three rules'),
+           'continuity', 'ground ballistic palm_plant', 'hover_no_force off_floor foot_drift attachment_gap cut_undeclared_release missing_actor', note='it reports SCN-01, SCN-02 or SCN-03 (SUP-01 to 03 until it was joined with gates/support.py) for pass, fail or review: those are verdicts, not three rules'),
 ])
 
 LEGACY = [*KERNELS, *MOVEMENT, *BLOCKING, *CONTACT, *TIMELINE, *CONTINUITY, *COMPOSITION, *ACTORS, *AIR, *DESIGN, *EXPOSURE, *LAYERS, *ASSEMBLE, *ART_WORKER,

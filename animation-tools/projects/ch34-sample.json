@@ -22,7 +22,17 @@
     "gates/grey_preview.py",
     "gates/blocking.py",
     "gates/interaction_check.py"
-   ]
+   ],
+   "assets": {
+    "grey3d/run_table.json": {
+     "sha256": "7b4f0656f8e88e74732eb3dec08267439c77c0a4f2ae2da29de82fedd9abf0f8",
+     "is": "the measured table of a run cycle"
+    },
+    "world/ch34-courtyard.json": {
+     "sha256": "bcbf21a6500b31e52d40a86f33e147f39f1ccba6119f0546b42b8d4e6e79d14e",
+     "is": "the courtyard as data"
+    }
+   }
   },
   {
    "id": "bake",

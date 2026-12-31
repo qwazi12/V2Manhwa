@@ -425,8 +425,9 @@ report('REG-04', 'the policy says a gate is not built: a route alone does not ma
 unwired = REG.Registry([dict(real.by_id['timeline/TL-04'], applies_to=['export'])] + [x for x in RULES if x['id'] != 'T-export'], WIRES)
 legacy = copy.deepcopy(next(x for x in FA if x['rule'] == 'T-export'))
 legacy.update(rule='TL-04')
-legacy['evidence'].update(checker='gates/timeline.py', checker_version='tl-2')
-legacy['key'] = OB.finding_key('TL-04', 'cut-1', 'all', 'pictures', *[A['files']['pictures'][k] for k in ('version', 'fingerprint', 'sha256')], 'tl-2', 'tl-2')
+NOW = REG.stated_version('gates/timeline.py')          # as the module says it today, so that this tests the wiring and not the age of the finding
+legacy['evidence'].update(checker='gates/timeline.py', checker_version=NOW)
+legacy['key'] = OB.finding_key('TL-04', 'cut-1', 'all', 'pictures', *[A['files']['pictures'][k] for k in ('version', 'fingerprint', 'sha256')], NOW, NOW)
 f = [x for x in FA if x['rule'] != 'T-export'] + [legacy]
 r = run(A, f, unwired)
 o = row(r, 'timeline/TL-04', 'cut-1')
