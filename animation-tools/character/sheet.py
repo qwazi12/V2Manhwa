@@ -16,7 +16,9 @@ ONE JSON FILE next to its pictures:
              yaw: 0 faces the viewer, 90 faces screen right (turned to the own left), -90 screen left, 180 shows the back
    "palette": {"neutral": {part: [r, g, b]}, other lighting: {...}},
    "costume": [{"name", "side": "C|L|R", "anchor": joint, "joins": [part, ...]}],
-   "asymmetric": [what differs between left and right],      may be empty, must be stated
+   "asymmetric": [what LOOKS different between left and right],      in words; may be empty, must be stated. It excuses no length
+   "uneven": [{"bone": joint, "left": metres, "right": metres, "sources": [{"panel", "sha256", "region"}]}],      may be empty, must be stated.
+             every bone whose two sides differ by more than the model sheet's tol, with both lengths and where that is seen
    "symmetric_parts": [part],                     parts whose drawing really is the same on both sides; optional
    "expressions": [name],                         the ones the story needs; each must be an expression asset of the design set
    "hands": [{"id", "side", "face": "palm|back", "pose", "file", "sha256", "size", "sources"/"inferred"+"reason",
@@ -27,35 +29,42 @@ An approval counts only when an enrolled owner signed it (studio/signer.py). A t
 import json
 from pathlib import Path
 import cv2, numpy as np
-from common import Tally, finding, guarded, number, point, register, sha_file, signature_problem, signed, stamp, verdict
+from common import Tally, finding, guarded, number, point, register, reviewed, sha_file, signature_problem, signed, stamp, unit, verdict
 import provenance as PV, rigcontract as RC, parts as PT, skeleton as SK
 
-VERSION = 'sht-1'; FORMAT = 'character-sheet-1'
+VERSION = 'sht-2'; FORMAT = 'character-sheet-1'
 VIEWS = {'front': 'turnaround-front', 'side': 'turnaround-side', 'back': 'turnaround-back', 'threequarter': 'turnaround-threequarter'}
 YAW = {'front': lambda y: abs(y) <= 5, 'back': lambda y: abs(abs(y) - 180) <= 5, 'side': lambda y: abs(abs(y) - 90) <= 5, 'threequarter': lambda y: 25 <= abs(y) <= 65}
 VIEW_JOINTS = tuple(s + j for s in 'LR' for j in ('shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'))
 HEAD = ('neutral', 'head-turn', 'head-tilt')        # design/CONTRACT.md: every character pack; kept as expression assets of the design set
-HAND_MARKS = ('wrist', 'index1', 'little1', 'thumb4')
+HAND_MARKS = ('wrist',) + tuple(f'{f}{n}' for f in SK.FINGERS for n in (1, 4))          # base and tip of every finger
 ARM_TOL = .05          # a drawn arm bone against the skeleton's. Engineering choice
 SIDE_TOL = .15          # how far the drawn left-right spread may be from what the view's angle gives, as a share of the full spread. Engineering choice
+SIZE_TOL = .15          # a width or length measured in a picture against the sheet's number, and never under 2 pixels. Engineering choice
 HEIGHT_TOL = .04        # joints' own height against the stated standing height. Engineering choice: leaves room for hair and soles
 KEYS = {'format', 'id', 'version', 'character', 'fixture', 'unit', 'height', 'design_set', 'model_sheet', 'offsets', 'widths', 'views', 'palette', 'costume',
-        'asymmetric', 'symmetric_parts', 'expressions', 'hands', 'approval', 'note'}
+        'asymmetric', 'uneven', 'symmetric_parts', 'expressions', 'hands', 'approval', 'note'}
 WANT = {
     'SHT-01': 'the character sheet is complete and well formed, and names its design set and model sheet by SHA-256',
     'SHT-02': 'the design set behind it passes design/provenance.py: pictures, sources, four views, scale, landmark heights, approval',
-    'SHT-03': 'the full skeleton agrees with the model sheet lengths and the standing height, and left with right unless stated',
+    'SHT-03': 'the full skeleton agrees with the model sheet lengths and the standing height, and left with right except for bones declared uneven, with both lengths and a source',
     'SHT-04': 'in every view the marked joints sit where the skeleton puts them, left and right the right way round for that view',
     'SHT-05': 'no drawing stands in for two views, mirrored or not',
     'SHT-06': 'every part has a colour; every costume part has an attachment joint and the parts it joins',
     'SHT-07': 'palm and back of each hand are there, from a source, with the thumb on the correct side',
     'SHT-08': 'a neutral face, a head turn, a head tilt and every expression the story needs are assets of the design set',
     'SHT-09': 'one approval covers this sheet and its design set exactly as they are now',
+    'SHT-10': 'every width, and the size of head, hands, fingers and feet, is what the pictures show when they are measured',
 }
 
 
 def _colour(c): return point(c, 3) and all(0 <= v <= 255 for v in c)
 def _text(v): return isinstance(v, str) and bool(v.strip())
+def _source_ok(v): return isinstance(v, dict) and _text(v.get('panel')) and PV.hexsha(v.get('sha256')) and point(v.get('region'), 4)
+def _uneven_ok(v):
+    return isinstance(v, dict) and isinstance(v.get('bone'), str) and 'L' + v['bone'] in SK.JOINTS and all(number(v.get(k)) and v[k] > 0 for k in ('left', 'right')) \
+        and isinstance(v.get('sources'), list) and bool(v['sources']) and all(_source_ok(x) for x in v['sources'])
+def differs(S): return S['asymmetric'] + [f"{v['bone']} length" for v in S['uneven']]
 
 
 def shape_problems(S):
@@ -86,16 +95,18 @@ def shape_problems(S):
     if not (isinstance(S.get('palette'), dict) and isinstance(S['palette'].get('neutral'), dict)): P.append('no neutral palette')
     if not isinstance(S.get('costume'), list): P.append('costume must be a list (it may be empty)')
     if not (isinstance(S.get('asymmetric'), list) and all(_text(x) for x in S['asymmetric'])): P.append('asymmetric must be stated as a list (it may be empty)')
+    u = S.get('uneven')
+    if not (isinstance(u, list) and all(_uneven_ok(v) for v in u) and len({v['bone'] for v in u}) == len(u)): P.append('uneven must be stated as a list (it may be empty); each bone once, by its joint without L or R, with its left and right length in metres and the source panel regions that show it')
     if not (isinstance(S.get('symmetric_parts', []), list) and all(x in PT.SIDED for x in S.get('symmetric_parts', []))): P.append('symmetric_parts must name parts that have two sides')
     if not (isinstance(S.get('expressions'), list) and S['expressions'] and all(_text(x) for x in S['expressions'])): P.append('expressions must name at least one expression')
     if not isinstance(S.get('hands'), list): P.append('hands must be a list')
     return P
 
 
-def check(path, panels_dir=None, trust=None):
-    """Judge one character sheet file. -> findings"""
+def check(path, panels_dir=None, trust=None, reviews=()):
+    """Judge one character sheet file. -> findings. reviews: signed records (common.reviewed); they can settle only a size no picture lets us measure (SHT-10)."""
     path = Path(path); sha = sha_file(path) if path.is_file() else ''
-    return stamp(_check(path, panels_dir, trust), path.name, sha, 'character/sheet.py', VERSION, 'files on disk')
+    return reviewed(stamp(_check(path, panels_dir, trust), path.name, sha, 'character/sheet.py', VERSION, 'files on disk'), reviews, trust, never=[r for r in WANT if r != 'SHT-10'])
 
 
 def _check(path, panels_dir, trust):
@@ -111,8 +122,8 @@ def _check(path, panels_dir, trust):
     if P: return [finding('SHT-01', 'FAIL', who, WANT['SHT-01'], '; '.join(P)[:500], ['sheet'], unit='sheet')] + _not_run(who)
     D = json.loads((base / S['design_set']['file']).read_text()); M = json.loads((base / S['model_sheet']['file']).read_text())
     F = [finding('SHT-01', 'PASS', who, WANT['SHT-01'], f"sheet {S['id']} version {S['version']}, every field in place" + (' (a FIXTURE, always a draft)' if S['fixture'] else ''), ['sheet'], unit='sheet')]
-    for rule, fn, args in (('SHT-02', _design_set, (base, D, panels_dir)), ('SHT-03', _lengths, (M,)), ('SHT-04', _views, (base, D)), ('SHT-05', _distinct, (base, D)), ('SHT-06', _palette_costume, ()),
-                           ('SHT-07', _hands, (base, panels_dir)), ('SHT-08', _expressions, (D,)), ('SHT-09', _approval, (D, trust))):
+    for rule, fn, args in (('SHT-02', _design_set, (base, D, panels_dir)), ('SHT-03', _lengths, (M, panels_dir)), ('SHT-04', _views, (base, D)), ('SHT-05', _distinct, (base, D)), ('SHT-06', _palette_costume, ()),
+                           ('SHT-07', _hands, (base, panels_dir)), ('SHT-08', _expressions, (D,)), ('SHT-09', _approval, (D, trust)), ('SHT-10', _sizes, (base, D))):
         F += guarded(rule, who, WANT[rule], fn, who, S, *args)
     return F
 
@@ -131,7 +142,7 @@ def _design_set(who, S, base, D, panels_dir):
     return s.close(f'{len(found)} provenance findings, all PASS')
 
 
-def _lengths(who, S, M):
+def _lengths(who, S, M, panels_dir):
     q = RC.sheet_problems(M); bones = list(SK.SHEET_BONES); s = Tally('SHT-03', who, WANT['SHT-03'], bones + ['left and right', 'height'], 'length')
     if q: s.bad('model sheet', 'it is not usable: ' + '; '.join(q)[:300]); return s.out
     size = lambda j: float(np.linalg.norm(S['offsets'][j])); k = M.get('scale', 1.0) * RC.UNITS[M['unit']]; tol = M.get('tol', RC.DEF['tol'])
@@ -139,13 +150,26 @@ def _lengths(who, S, M):
         said = M['rest'][bone] * k
         if abs(size(joint) / said - 1) > tol: s.bad(bone, f'{size(joint):.3f} m in the skeleton, {said:.3f} m in the model sheet')
         else: s.ok(bone)
-    uneven = [j[1:] for j in SK.JOINTS if j[0] == 'L' and abs(size(j) / size('R' + j[1:]) - 1) > tol]
-    if uneven and not S['asymmetric']: s.bad('left and right', f'they differ in length and the sheet does not say so: {", ".join(uneven[:6])}')
-    else: s.ok('left and right')
+    _uneven(s, S, tol, panels_dir)
     y = _rest(S); tall = y['head_top'][1] - min(v[1] for v in y.values())
     if abs(tall / S['height'] - 1) > HEIGHT_TOL: s.bad('height', f"the joints span {tall:.3f} m, the sheet says {S['height']:.3f} m")
     else: s.ok('height')
     return s.close(f'limb lengths within {tol:.0%} of the model sheet; joints span {tall:.3f} of {S["height"]:.3f} m')
+
+
+def _uneven(s, S, tol, panels_dir):
+    """left against right, bone by bone: the same length and the mirrored direction, or declared with both lengths and a source"""
+    size = lambda j: float(np.linalg.norm(S['offsets'][j])); said = {v['bone']: v for v in S['uneven']}
+    apart = [j[1:] for j in SK.JOINTS if j[0] == 'L' and np.linalg.norm(np.array(S['offsets'][j]) * [-1, 1, 1] - S['offsets']['R' + j[1:]]) > tol * size('R' + j[1:])]
+    for bone in apart:
+        if bone not in said: s.bad('left and right', f'{bone}: left {size("L" + bone):.4f} m, right {size("R" + bone):.4f} m, or another direction, and it is not declared under "uneven"')
+    for bone, v in said.items():
+        for side, k in (('left', 'L'), ('right', 'R')):
+            if abs(size(k + bone) / v[side] - 1) > SK.LEN_TOL: s.bad('left and right', f'{bone}: declared {side} {v[side]:.4f} m, the skeleton has {size(k + bone):.4f} m')
+        if bone not in apart: s.bad('left and right', f'{bone} is declared uneven, but both sides are alike')
+    for f in PV.sources_rule({'assets': [dict(id=b, sources=v['sources']) for b, v in said.items()]}, panels_dir) if said else []:
+        if f['verdict'] != 'PASS': (s.bad if f['verdict'] == 'FAIL' else s.ask)('left and right', f"{f['shot']}: {f['rule']}: {f['observed']}")
+    s.ok('left and right')
 
 
 def _rest(S):
@@ -188,6 +212,83 @@ def _views(who, S, base, D):
 def _near(mask, x, y, r):
     x, y = int(round(x)), int(round(y))
     return 0 <= x < mask.shape[1] and 0 <= y < mask.shape[0] and bool(mask[max(0, y - r):y + r + 1, max(0, x - r):x + r + 1].any())
+
+
+# ---------------------------------------------------------------------------------------------- 10: sizes, measured in the pictures
+SIZES = tuple(f'{k} {n} width' for n in PT.LIMBS for k in 'LR') + ('head width', 'head height', 'neck width', 'torso depth', 'pelvis depth') + tuple(f'{k} {n}' for n in ('foot width', 'hand thickness', 'hand length') for k in 'LR') + ('foot length',) \
+    + tuple(f'{k} {face} {n}' for k in 'LR' for face in ('palm', 'back') for n in ('hand proportions', 'finger widths'))
+
+
+def across(mask, at, along, want):
+    """the drawn width through a point, square to `along`, in pixels. None when the point is not on the figure, or no background is met within the wanted width on
+    either side: then something else touches it there and the width cannot be read."""
+    along = np.array(along, float) / max(1e-9, np.linalg.norm(along)); side = np.array([-along[1], along[0]]); total = 0.; at = np.array(at, float)
+    if not _near(mask, *at, 0): return None
+    for way in (1, -1):
+        for d in np.arange(.5, max(4., want), .5):
+            if not _near(mask, *(at + side * way * d), 0): total += d - .5; break
+        else: return None
+    return total + 1
+
+
+def _size(s, unit_, got, want, ppm):
+    """got: pixels or None. want: metres, or (least, most). ppm: pixels per metre"""
+    lo, hi = want if isinstance(want, tuple) else (want, want)
+    if got is None: s.ask(unit_, 'cannot be measured in this picture: it touches something else there, or is not where the marks say'); return
+    slack = lambda v: max(SIZE_TOL * v * ppm, 2.)
+    if got < lo * ppm - slack(lo) or got > hi * ppm + slack(hi): s.bad(unit_, f'{got / ppm:.4f} m in the picture, the sheet gives {lo:.4f}' + (f' to {hi:.4f}' if hi > lo else '') + ' m')
+    else: s.ok(unit_)
+
+
+def _sizes(who, S, base, D):
+    s = Tally('SHT-10', who, WANT['SHT-10'], SIZES, 'size'); pics = _pictures(base, S, D); boxes = {v: PV.measure(p.img)[0] for v, p in pics.items() if p.img is not None}
+    if boxes.get('front'): _front_sizes(s, S, boxes['front'], next(a['landmarks'] for a in D['assets'] if a['role'] == VIEWS['front']))
+    if boxes.get('side'): _side_sizes(s, S, boxes['side'])
+    for h in S['hands']:
+        if _hand_entry(h): _hand_sizes(s, S, h, PV.Pic(base, h))
+    for u in s.need:
+        if u not in s.told and u not in s.good: s.ask(u, 'no picture to measure it in')
+    return s.close(f'{len(SIZES)} sizes measured in the front view, the side view and the hand pictures')
+
+
+def _front_sizes(s, S, box, rows):
+    W, mask, ppm, rest = S['widths'], box['mask'], box['height'] / S['height'], _rest(S); sole = min(v[1] for v in rest.values()); lm = {j: np.array(v, float) for j, v in S['views']['front']['landmarks'].items()}
+    for n in PT.LIMBS:
+        for k in 'LR':                                                      # nearest the middle where the limb stands free
+            a, b = (lm[k + j] for j in PT.SIDED[n].joints); got = [across(mask, a + (b - a) * u, b - a, W[n] * ppm) for u in (.5, .4, .6, .7, .8)]; _size(s, f'{k} {n} width', next((g for g in got if g is not None), None), W[n], ppm)
+    head = mask[int(rows['head_top']):int(rows['chin'])]; _size(s, 'head width', float(np.ptp(np.nonzero(head)[1])) + 1 if head.any() else None, W['head'], ppm)
+    _size(s, 'head height', float(rows['chin'] - rows['head_top']), float(np.linalg.norm(S['offsets']['head_top'])), ppm)
+    middle = (lm['Lshoulder'][0] + lm['Rshoulder'][0]) / 2; y = rest['neck'][1] * .3 + rest['head'][1] * .7; _size(s, 'neck width', across(mask, (middle, box['bottom'] - (y - sole) * ppm), (0, 1), W['neck'] * ppm), W['neck'], ppm)
+    for k in 'LR':
+        _size(s, f'{k} foot width', across(mask, (lm[k + 'ankle'][0], box['bottom'] - .3 * W['foot'] * ppm), (0, 1), W['foot'] * ppm), W['foot'], ppm)
+        down = unit(lm[k + 'wrist'] - lm[k + 'elbow']); long = max(rest[k + 'wrist'][1] - rest[f'{k}{f}4'][1] for f in SK.FINGERS[1:]) + W['finger'] / 2
+        _size(s, f'{k} hand thickness', across(mask, lm[k + 'wrist'] + down * np.linalg.norm(S['offsets'][k + 'hand']) * ppm, down, (W['hand'] + W['finger']) * ppm), (W['hand'], W['hand'] + W['finger']), ppm)          # the thumb may lie in front of the palm here
+        run = next((t for t in range(int(2 * long * ppm)) if not _near(mask, *(lm[k + 'wrist'] + down * t), 2)), None); _size(s, f'{k} hand length', None if run is None else max(0., run - 2.), long, ppm)
+
+
+def _side_sizes(s, S, box):
+    W, mask, ppm, rest = S['widths'], box['mask'], box['height'] / S['height'], _rest(S); sole = min(v[1] for v in rest.values()); lm = S['views']['side']['landmarks']; row = lambda y: box['bottom'] - (y - sole) * ppm
+    x = (lm['Lshoulder'][0] + lm['Rshoulder'][0]) / 2; _size(s, 'torso depth', across(mask, (x, row(rest['chest'][1])), (0, 1), W['torso'] * ppm), W['torso'], ppm)
+    x = (lm['Lhip'][0] + lm['Rhip'][0]) / 2; _size(s, 'pelvis depth', across(mask, (x, row((rest['pelvis'][1] + rest['spine1'][1]) / 2)), (0, 1), W['pelvis'] * ppm), W['pelvis'], ppm)
+    low = np.nonzero(mask[int(box['bottom'] - .5 * W['foot'] * ppm):])[1]; long = [abs(rest[k + 'toe'][2] - rest[k + 'heel'][2]) for k in 'LR']
+    _size(s, 'foot length', float(np.ptp(low)) + 1 if len(low) else None, (min(long), max(long) + W['foot']), ppm)          # heel and toe joints lie inside the shoe: its ends may stand out by up to its own breadth
+
+
+def _hand_sizes(s, S, h, pic):
+    """a hand picture carries no scale of its own: the palm sets it, and everything else must follow. Its true size is judged in the front view (hand length)."""
+    rest = _rest(S); k = h['side']; name = f"{k} {h['face']}"; m = {j: np.array(h['landmarks'][j], float) for j in HAND_MARKS}; box = PV.measure(pic.img)[0] if pic.img is not None else None
+    if box is None: return
+    pairs = [('wrist', f + '1') for f in SK.FINGERS[1:]] + [('index1', 'little1')] + [(f + '1', f + '4') for f in SK.FINGERS]; true = [float(np.linalg.norm(rest[k + a] - rest[k + b])) for a, b in pairs]; drawn = [float(np.linalg.norm(m[a] - m[b])) for a, b in pairs]
+    ppm = float(np.median([d / t for d, t in zip(drawn[:5], true)])); off = [f'{a} to {b} is {d / t / ppm:.2f} times what the skeleton gives' for (a, b), d, t in zip(pairs, drawn, true) if abs(d - t * ppm) > max(SIZE_TOL * t * ppm, 2.)]
+    s.bad(name + ' hand proportions', '; '.join(off)) if off else s.ok(name + ' hand proportions')
+    want = S['widths']['finger']; e = name + ' finger widths'; blind, wrong = [], []
+    for f in SK.FINGERS:
+        a, b = m[f + '1'], m[f + '4']; got = across(box['mask'], a + (b - a) * .75, b - a, want * ppm)
+        if got is None: blind.append(f)
+        elif abs(got - want * ppm) > max(SIZE_TOL * want * ppm, 2.): wrong.append(f'{f} {got / ppm:.4f} m')
+    if wrong: s.bad(e, f"{', '.join(wrong)} wide at the palm's scale; the sheet gives {want:.4f} m")
+    elif blind: s.ask(e, f'cannot be measured, it touches something else: {", ".join(blind)}')
+    else: s.ok(e)
 
 
 DIFFERS, SAME_SHARE = 20, .03       # a pixel differs past 20 of 255; one drawing when under 3 percent of the figure differs. Engineering choices
@@ -253,7 +354,7 @@ def _hands(who, S, base, panels_dir):
     need = [f'{k} {face}' for k in 'LR' for face in ('palm', 'back')]; s = Tally('SHT-07', who, WANT['SHT-07'], need, 'hand picture'); rows = []; pics = {}; fine = set()
     for h in S['hands']:
         if not _hand_entry(h): s.bad('hands', f"entry {h.get('id') if isinstance(h, dict) else '?'} is incomplete (id, side, face, file, sha256, landmarks {', '.join(HAND_MARKS)})"); continue
-        rows.append(h); p = pics[h['id']] = PV.Pic(base, h); w, i, l, t = (np.array(h['landmarks'][k], float) for k in HAND_MARKS); wrong = []; box = PV.measure(p.img)[0] if p.img is not None else None
+        rows.append(h); p = pics[h['id']] = PV.Pic(base, h); w, i, l, t = (np.array(h['landmarks'][k], float) for k in ('wrist', 'index1', 'little1', 'thumb4')); wrong = []; box = PV.measure(p.img)[0] if p.img is not None else None
         if hand_turn(h['side'], w, i, l) != h['face']: wrong.append(f"it is named the {h['face']} of the {h['side']} hand, but its fingers run the other way: the other face, or the other hand")
         if np.linalg.norm(t - i) >= np.linalg.norm(t - l): wrong.append('the thumb is drawn on the little finger side')
         off = [k for k in HAND_MARKS if box is not None and not _near(box['mask'], *h['landmarks'][k], 3)]
@@ -305,9 +406,9 @@ def _approval(who, S, D, trust):
     return s.close(f'{state}: {why}')
 
 
-def state(path, panels_dir=None, trust=None):
+def state(path, panels_dir=None, trust=None, reviews=()):
     """(findings, 'approved' | 'draft' | 'void' | 'broken'). Only 'approved' lets a character be animated: every rule PASS and the approval whole."""
-    F = check(path, panels_dir, trust); v = verdict(F)
+    F = check(path, panels_dir, trust, reviews); v = verdict(F)
     if any(f['rule'] == 'SHT-09' and f['verdict'] == 'FAIL' for f in F): return F, 'void'
     return F, {'PASS': 'approved', 'FAIL': 'broken'}.get(v, 'draft')
 
@@ -317,11 +418,12 @@ def _r(id, unit_, tol, src, faults, inputs=('character-sheet-1',)): return regis
 REGISTRY = [
     _r('SHT-01', 'sheet', 'none', 'exact', ['sheet view missing', 'sheet design set changed']),
     _r('SHT-02', 'provenance finding', 'provenance.TOL', 'design/provenance.py unchanged', ['sheet picture changed'], ('design-set-1', 'model-sheet-1')),
-    _r('SHT-03', 'bone', f"the model sheet's own tol; height {HEIGHT_TOL}", 'rigcontract.py; height: engineering choice', ['sheet shin length differs'], ('character-sheet-1', 'model-sheet-1')),
+    _r('SHT-03', 'bone', f"the model sheet's own tol; height {HEIGHT_TOL}", 'rigcontract.py; height: engineering choice', ['sheet shin length differs', 'sheet asymmetry in words only', 'sheet uneven bone with wrong lengths', 'sheet uneven bone without a source'], ('character-sheet-1', 'model-sheet-1')),
     _r('SHT-04', 'view', f'rows {PV.TOL} of height, left-right spread {SIDE_TOL}, arm length {ARM_TOL}', 'provenance.TOL; others engineering choices', ['sheet left right swapped in rear view']),
     _r('SHT-05', 'pair of views', f'under {SAME_SHARE} of the figure differs by over {DIFFERS} of 255', 'engineering choice', ['sheet rear view is the front mirrored']),
     _r('SHT-06', 'part', 'none', 'exact', ['sheet costume without anchor', 'sheet colour missing']),
     _r('SHT-07', 'hand picture', 'none', 'exact', ['sheet palm missing', 'sheet hand thumb reversed']),
     _r('SHT-08', 'expression', 'none', 'exact', ['sheet expression missing']),
     _r('SHT-09', 'approval', 'none', 'exact', ['sheet approval missing', 'sheet approval stale']),
+    _r('SHT-10', 'size', f'{SIZE_TOL}, at least 2 pixels', 'engineering choice on plain test figures, needs review on real drawings', ['sheet ' + f for f in ('forearm width wrong', 'head width wrong', 'torso depth wrong', 'foot width wrong', 'foot length wrong', 'hand length wrong', 'finger length wrong', 'finger width wrong')]),
 ]

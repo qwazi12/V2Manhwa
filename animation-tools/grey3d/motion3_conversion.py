@@ -40,9 +40,12 @@ import math
 import re
 from pathlib import Path
 
-import motion3_coordinates as C
+if __package__:
+    from . import motion3_coordinates as C
+else:
+    import motion3_coordinates as C
 
-VERSION = 'f6-geometry-conversion-1'
+VERSION = 'f6-geometry-conversion-2'
 SOURCE_FORMAT = 'legacy-explicit-metric-geometry-1'
 OUTPUT_FORMAT = 'rh-explicit-metric-geometry-1'
 RECEIPT_FORMAT = 'f6-coordinate-conversion-receipt-1'

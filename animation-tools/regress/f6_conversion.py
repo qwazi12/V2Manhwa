@@ -7,6 +7,8 @@ import copy
 import hashlib
 import json
 import sys
+import subprocess
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -230,6 +232,40 @@ class F6Conversion(unittest.TestCase):
             with self.assertRaises(ValueError):
                 M.verify_receipt(self.receipt,self.raw,self.sha)
 
+
+    def test_19_numerical_negative_receipts_and_paired_controls(self):
+        import math
+        control=dict(eye_m=[0,0,0],look_m=[1,1,1],horizontal_fov_deg=60.,roll_deg=-90.,width_px=100,height_px=1000)
+        shifted_control=dict(eye_m=[0,0,0],look_m=[1,1,1],horizontal_fov_deg=70.,roll_deg=23.,width_px=1920,height_px=1080)
+        negatives=[('yaw_deg',270,10**18),('yaw_deg',270,10**12),
+                   ('legacy_camera',control,{**control,'horizontal_fov_deg':math.nextafter(180.,0.)}),
+                   ('legacy_camera',control,{**control,'horizontal_fov_deg':1e-160}),
+                   ('legacy_camera',shifted_control,{**shifted_control,'eye_m':[10**14]*3,'look_m':[10**14+1]*3})]
+        for kind,good,bad in negatives:
+            with self.subTest(kind=kind,bad=bad):
+                obj={**self.source,'records':[dict(id='probe',kind=kind,value=good)]}
+                raw=canonical(obj)
+                receipt=M.convert(raw,digest(raw))
+                self.assertTrue(M.verify_receipt(receipt,raw,digest(raw)))
+                obj['records'][0]['value']=bad
+                broken=canonical(obj)
+                with self.assertRaises(ValueError):
+                    M.convert(broken,digest(broken))
+                with self.assertRaises(ValueError):
+                    M.verify_receipt(receipt,broken,digest(broken))
+
+    def test_20_clean_package_import_matches_standalone_receipt(self):
+        # Isolated interpreter: no pre-existing flat grey3d sys.path entry or
+        # imported sibling module. The package import must find its own helper.
+        script=("import sys; sys.path.insert(0,sys.argv[1]); "
+                "from grey3d import motion3_conversion as M; "
+                "assert M.C.__name__=='grey3d.motion3_coordinates'; "
+                "assert 'motion3_coordinates' not in sys.modules; "
+                "sys.stdout.buffer.write(M.convert(sys.stdin.buffer.read(),sys.argv[2]))")
+        p=subprocess.run([sys.executable,'-I','-B','-c',script,str(ROOT),self.sha],input=self.raw,capture_output=True,
+                         env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1'})
+        self.assertEqual(p.returncode,0,p.stderr.decode(errors='replace'))
+        self.assertEqual(p.stdout,self.receipt)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

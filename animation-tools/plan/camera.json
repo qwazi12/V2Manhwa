@@ -1,0 +1,275 @@
+{
+ "format": "camera-grammar-1",
+ "version": "cam-gram-1",
+ "note": "Which framing serves which purpose. The planner takes the first option that does not break a cut rule. Sizes and moves are the ones grey3d/camera_gate.py knows. These are design rules, not measurements.",
+ "lens": {
+  "extreme wide": 50,
+  "wide": 50,
+  "full": 45,
+  "medium": 38,
+  "over-shoulder": 38,
+  "close-up": 30,
+  "extreme close-up": 26,
+  "insert": 34
+ },
+ "lens_basis": "vertical field of view in degrees, inside the range the existing shots use; engineering choice",
+ "head_share": {
+  "extreme close-up": 0.75,
+  "close-up": 0.44,
+  "medium": 0.2,
+  "over-shoulder": 0.155,
+  "full": 0.082,
+  "wide": 0.035,
+  "extreme wide": 0.012
+ },
+ "head_share_basis": "middle (geometric) of the bands in grey3d/camera_gate.py SIZE; insert has none: it shows a part, not a head",
+ "size_order": [
+  "extreme close-up",
+  "insert",
+  "close-up",
+  "medium",
+  "over-shoulder",
+  "full",
+  "wide",
+  "extreme wide"
+ ],
+ "angles": {
+  "eye": "between 9 degrees down and 1.5 up",
+  "high": "more than 9 degrees down",
+  "low": "more than 1.5 degrees up"
+ },
+ "feel": {
+  "travel": "where we are and where they are going",
+  "fall": "alarm: the ground is gone",
+  "effort": "strain, weight",
+  "reaction": "we learn it as they do",
+  "detail": "everything hangs on this one thing",
+  "impact": "a jolt",
+  "talk": "being spoken to",
+  "look": "what they feel, unsaid",
+  "work": "absorbed in a task",
+  "rest": "quiet"
+ },
+ "purposes": {
+  "establish": [
+   {
+    "size": "wide",
+    "angle": "high",
+    "move": "static",
+    "why": "shows the place, who is in it and how far apart they are before anything happens"
+   },
+   {
+    "size": "extreme wide",
+    "angle": "high",
+    "move": "static",
+    "why": "the whole place first"
+   },
+   {
+    "size": "wide",
+    "angle": "eye",
+    "move": "static",
+    "why": "shows the place at a standing height"
+   }
+  ],
+  "travel": [
+   {
+    "size": "full",
+    "angle": "eye",
+    "move": "tracking",
+    "why": "moves with them so the steps can be read"
+   },
+   {
+    "size": "wide",
+    "angle": "eye",
+    "move": "static",
+    "why": "lets them cross the frame"
+   },
+   {
+    "size": "medium",
+    "angle": "eye",
+    "move": "tracking",
+    "why": "closer while they move"
+   }
+  ],
+  "fall": [
+   {
+    "size": "full",
+    "angle": "high",
+    "move": "static",
+    "why": "locked off so the body moves and not the camera; the drop is visible"
+   },
+   {
+    "size": "medium",
+    "angle": "high",
+    "move": "static",
+    "why": "closer to the lost footing"
+   },
+   {
+    "size": "wide",
+    "angle": "low",
+    "move": "static",
+    "why": "the height below them"
+   }
+  ],
+  "effort": [
+   {
+    "size": "full",
+    "angle": "low",
+    "move": "static",
+    "why": "from below, so the legs and the load are both seen"
+   },
+   {
+    "size": "medium",
+    "angle": "low",
+    "move": "dolly in",
+    "why": "comes closer as the strain grows"
+   },
+   {
+    "size": "wide",
+    "angle": "eye",
+    "move": "static",
+    "why": "both ends of the pull in one picture"
+   }
+  ],
+  "reaction": [
+   {
+    "size": "close-up",
+    "angle": "eye",
+    "move": "static",
+    "why": "the face as they understand it"
+   },
+   {
+    "size": "medium",
+    "angle": "eye",
+    "move": "dolly in",
+    "why": "moves in as they understand it"
+   },
+   {
+    "size": "full",
+    "angle": "eye",
+    "move": "static",
+    "why": "the whole body answers"
+   }
+  ],
+  "detail": [
+   {
+    "size": "insert",
+    "angle": "eye",
+    "move": "static",
+    "why": "only the contact, so it cannot be missed"
+   },
+   {
+    "size": "close-up",
+    "angle": "high",
+    "move": "static",
+    "why": "the contact and the face near it"
+   },
+   {
+    "size": "medium",
+    "angle": "eye",
+    "move": "static",
+    "why": "the contact with both bodies"
+   }
+  ],
+  "impact": [
+   {
+    "size": "full",
+    "angle": "eye",
+    "move": "static",
+    "why": "locked off so the blow is real movement"
+   },
+   {
+    "size": "insert",
+    "angle": "high",
+    "move": "static",
+    "why": "the thing itself, near"
+   },
+   {
+    "size": "wide",
+    "angle": "high",
+    "move": "static",
+    "why": "the hit and everyone it reaches"
+   }
+  ],
+  "talk": [
+   {
+    "size": "medium",
+    "angle": "eye",
+    "move": "static",
+    "why": "the speaker, with room on the side they speak to"
+   },
+   {
+    "size": "over-shoulder",
+    "angle": "eye",
+    "move": "static",
+    "why": "from behind the listener, so both are present"
+   },
+   {
+    "size": "close-up",
+    "angle": "eye",
+    "move": "static",
+    "why": "the words matter more than the room"
+   }
+  ],
+  "look": [
+   {
+    "size": "medium",
+    "angle": "eye",
+    "move": "dolly in",
+    "why": "both faces in one picture, coming a little closer"
+   },
+   {
+    "size": "close-up",
+    "angle": "eye",
+    "move": "static",
+    "why": "the eyes"
+   },
+   {
+    "size": "full",
+    "angle": "eye",
+    "move": "static",
+    "why": "how near they now stand"
+   }
+  ],
+  "work": [
+   {
+    "size": "medium",
+    "angle": "high",
+    "move": "static",
+    "why": "the hands and what they are doing"
+   },
+   {
+    "size": "full",
+    "angle": "eye",
+    "move": "static",
+    "why": "the whole figure at the task"
+   },
+   {
+    "size": "close-up",
+    "angle": "eye",
+    "move": "static",
+    "why": "the attention on the task"
+   }
+  ],
+  "rest": [
+   {
+    "size": "full",
+    "angle": "eye",
+    "move": "static",
+    "why": "the figure in its corner of the room"
+   },
+   {
+    "size": "medium",
+    "angle": "eye",
+    "move": "static",
+    "why": "nearer to the one who waits"
+   },
+   {
+    "size": "wide",
+    "angle": "eye",
+    "move": "static",
+    "why": "small in the room"
+   }
+  ]
+ }
+}
