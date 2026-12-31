@@ -18,8 +18,8 @@ from rendered import steady
 from motion3_clock import MotionClock
 from manifest import gates_for
 import align as AL
-FORMAT='sound-master-1'; RULES=VERSION='sound-master-1'; LISTEN_RULES='sound-master-listening-1'; RATE=48000; MAX_N=RATE*900
-BASE={'motion':'motion','shots':'data','sound_plan':'sound-plan','report':'sound-worker-report','effects':'sound-worker-pcm','voice':'sound-worker-pcm','mix':'sound-worker-pcm','soundtrack':'soundtrack','audio_intent':'audio-intent'}
+FORMAT='sound-master-1'; RULES=VERSION='sound-master-2'; LISTEN_RULES='sound-master-listening-2'; RATE=48000; MAX_N=RATE*900
+BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','report':'sound-worker-report','effects':'sound-worker-pcm','voice':'sound-worker-pcm','mix':'sound-worker-pcm','soundtrack':'soundtrack','audio_intent':'audio-intent'}
 NARR={'narration':'narration','narration_text':None,'narration_audio':None,'narration_words':None,'narration_scope':None,'narration_plan':None}
 class Refused(ValueError):pass
 
@@ -194,19 +194,22 @@ def listening_gate(c):
         ids,snap=_listening_ids(c.m,c.id);D=from_snapshot(snap,ids);N=D['clock']['samples_per_channel'];return [_f('SML-01','PASS',f"Exact current registered sound sources and three PCM stems, {N} samples/channel, digest {D['pcm']['pcm_sha256']['mix']}"),_f('SML-02','NEEDS REVIEW',f"Review full exact half-open stereo samples [0,{N}) at 48k; {len(D['cue_scope'])} exact cue dispositions {sha(enc(D['cue_scope']))}, voice slots {sha(enc(D['voice_slots']))}; mix/effects/voice identities {D['pcm']['pcm_sha256']}; independent listening and semantic synchronization, not automatic approval")]
     except Exception as e:return [_f('SML-01','FAIL',str(e)[:500])]
 
-def gate(c):
+def master_findings(m,policy,id):
     """Read current registered exact parents and approvals; independently
     rederive package, PCM and source voice. Internal master, never final film."""
     try:
-        import policy as PL
-        m=c.m;need(m.source_ok(),'source permission missing');a=m.d['artifacts'][c.id];need(a['kind']=='sound-master','wrong sound master kind');G=json.loads(read(m.file(c.id),a['sha256']));ids={k:v['id'] for k,v in G['roles'].items()};par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par),'missing exact direct registered roles');need(all(m.d['artifacts'][i]['kind']=='code' for i in set(par)-set(ids.values())),'foreign non-code parent')
+        need(m.source_ok(),'source permission missing');a=m.d['artifacts'][id];need(a['kind']=='sound-master','wrong sound master kind');G=json.loads(read(m.file(id),a['sha256']));ids={k:v['id'] for k,v in G['roles'].items()};par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par),'missing exact direct registered roles');need(all(m.d['artifacts'][i]['kind']=='code' for i in set(par)-set(ids.values())),'foreign non-code parent')
         for i,p in par.items():need(all(m.d['artifacts'][i][x]==p[x] for x in ('sha256','fp','version')),'stale sound master parent')
         # Explicit actual listening gate must be wired and current, not a generic
         # owner approval or a report string claiming someone listened.
-        q=m.d['artifacts'][ids['report']];need(gates_for(PL.POLICY,q['kind'])[0].get('listening')==LISTEN_RULES,'exact independent listening gate missing/stale')
-        for i in ids.values():need(not m.problems([i],PL.POLICY),'blocked/unapproved sound master input '+i)
+        q=m.d['artifacts'][ids['report']];need(gates_for(policy,q['kind'])[0].get('listening')==LISTEN_RULES,'exact independent listening gate missing/stale')
+        for i in ids.values():need(not m.problems([i],policy),'blocked/unapproved sound master input '+i)
         D=from_snapshot({i:_snap(m,i) for i in par},ids);need(enc(D)==enc(G),'sound master not exact current source/PCM replay');return [_f('SM-01','PASS',f"{D['clock']['samples_per_channel']} exact approved samples/channel at 48k, {len(D['cue_scope'])} causal cues and exact original voice/master lineage; internal only")]
     except Exception as e:return [_f('SM-01','FAIL',str(e)[:500])]
+
+def gate(c):
+    import policy as PL
+    return master_findings(c.m,PL.POLICY,c.id)
 
 REGISTRY=[dict(id='SM-01',family='sound-master',purpose='exact registered existing PCM, source cues and original narration after independent approval',applies_to=['studio'],inputs=['sound-master-1','sound-plan-2','sound-worker-report-1','soundtrack-1','motion-3'],unit='master',tolerance='exact source clock and PCM identity',tolerance_source='internal lossless master contract',department='sound',severity='blocking',checker='finish/sound_master.py:gate',controls=['sound_master:test_wordless_exact_control','sound_master:test_mock_descriptor_identity'],faults=['sound_master:test_unresolved_and_clock_faults','sound_master:test_missing_phantom_and_clipping_buffers','sound_master:test_unapproved_gate_no_pass']),dict(id='SML-01',family='sound-master',purpose='exact current existing sound stems and complete cue scope before listening',applies_to=['studio'],inputs=['sound-worker-report-1','soundtrack-1','PCM'],unit='listening scope',tolerance='exact sample/byte identity',tolerance_source='internal sound master contract',department='sound',severity='blocking',checker='finish/sound_master.py:listening_gate',controls=['sound_master:test_original_voice_exact_control'],faults=['sound_master:test_wordless_and_speech_overlap','sound_master:test_unresolved_and_clock_faults']),dict(id='SML-02',family='sound-master',purpose='independent full listening evidence for exact source PCM and cue scope',applies_to=['studio'],inputs=['sound-worker-report-1','soundtrack-1','PCM'],unit='listening scope',tolerance='signed exact scope',tolerance_source='independent reviewer requirement',department='sound',severity='review',checker='finish/sound_master.py:listening_gate',controls=['sound_master:test_listening_review_only'],faults=['sound_master:test_listening_unresolved_fail'])]
 
