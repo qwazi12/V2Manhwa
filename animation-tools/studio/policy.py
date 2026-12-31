@@ -3,7 +3,7 @@ General to every project. A gate listed here that no tool records yet blocks on 
 the stage that answers it is built. `human` names the gates only a person answers, and the role that may (studio/signer.py)."""
 import sys,subprocess; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]
-import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,composition
+import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,composition,rendered,soundtrack
 POLICY=dict(
  human={'playback':'owner','review':'reviewer','design':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  given=['design'],                                # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
@@ -21,6 +21,8 @@ POLICY=dict(
   'preview':{'review':'review-1'},                # a grey preview is for looking at: only a reviewer's recorded look could clear it, and it is never the film
   'plate': {'plate':'not-built'},                 # no background check exists yet: blocks until one is built (M3)
   'sound': {'sound':'not-built'},                 # no sound check exists yet: blocks until one is built (M4)
+  'rendered':  {'rendered':rendered.RULES},       # the finished pictures, part by part (F4)
+  'soundtrack':{'soundtrack':soundtrack.RULES},   # the planned cues against the decoded sound (F4)
   'film':  {'timeline':timeline.RULES,
             'sequence':'not-wired',               # film/sequence_gate.py results are not bound to the film's inputs yet: blocks until M1/M2 wires them
             'shot':'not-wired',                   # film/shot_gate.py likewise

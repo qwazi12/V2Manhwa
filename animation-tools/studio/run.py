@@ -76,6 +76,10 @@ def load(project,out):
         sid=st.get('id') if isinstance(st,dict) else None
         if not tok(sid): bad.append('every stage needs a short plain id'); continue
         if sid in seen: bad.append(f'stage id {sid} is used twice')
+        if 'department' in st and not tok(st['department']): bad.append(f'{sid}: department is a short plain name')
+        A_=st.get('assets',{})
+        if not isinstance(A_,dict) or any(not isinstance(v,dict) or not re.fullmatch('[0-9a-f]{64}',str(v.get('sha256',''))) or not str(v.get('is','')).strip() for v in A_.values()): bad.append(f'{sid}: assets names each file with its sha256 and what it is')
+        elif set(A_)-set(st.get('files',[]) if isinstance(st.get('files',[]),list) else []): bad.append(f'{sid}: assets names a file this stage does not list')
         if ('files' in st)==('run' in st): bad.append(f'{sid}: a stage either lists source files or runs one command')
         elif 'files' in st:
             if not isinstance(st['files'],list) or not st['files'] or any(not isinstance(f,str) or not inside(R/f,(R,home)) for f in st['files']): bad.append(f'{sid}: source files must sit inside the tools or the project\'s own folder')
@@ -241,6 +245,11 @@ def run(project,out=None,quiet=False,release=None):
     if not unlinked: sweep()
     # ---- report
     outs=[i for r in S if r['state'] in('RAN','CURRENT') for i in r['makes']]; probs=m.problems(outs,POL) if outs else []; auth=m.source_ok(); bad=[r for r in S if r['state'] in('FAILED','BLOCKED')]+([dict(stage='(links)')] if unlinked else [])
+    import lineage                                              # here, because lineage reads this module
+    try: LN=[f for f in lineage.check(project,out) if f['verdict'] not in('PASS','NOT APPLICABLE')]
+    except Exception as x: LN=[dict(rule='LIN',verdict='FAIL',entity='project',observed=f'the lineage check itself failed ({type(x).__name__}: {str(x)[:140]})')]
+    if any(f['verdict']=='FAIL' for f in LN): bad.append(dict(stage='(lineage)'))
+    probs=probs+[dict(code='LINEAGE '+f['verdict'],artifact=str(f.get('entity','project')),gate=f['rule'],detail=str(f['observed'])) for f in LN]
     rep=dict(project=P['name'],runId=rid,time=now(),manifest_rev=m.d.get('rev'),stages=S,release=dict(blocked=bool(probs) or not auth or bool(bad),source_authorised=auth,problems=probs),unlinked=unlinked,files={i:dict(kind=a['kind'],version=a['version'],sha256=a['sha256'],draft=a['draft'],path=a['path']) for i,a in m.d['artifacts'].items() if not i.startswith('src:')})
     (out/'gate-report.json').write_text(json.dumps(rep,indent=1))
     L=[f"# Gate report: {P['name']}",'',P.get('about',''),'',f"Run {rid}, {rep['time']}. Manifest revision {rep['manifest_rev']}.",'','## Stages','| Stage | State | Tries | Made | Why |','|---|---|---|---|---|']
