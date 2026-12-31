@@ -1,0 +1,4335 @@
+{
+ "format": "action-library-1",
+ "version": "act-1",
+ "note": "General physical actions. No story, name, place or time is in this file. phases: the least seconds each part needs. natural: the length used when nothing presses. effects land when the action part ends (effect_at start: at once). pre, effects: names the simulator in plan/schema.py knows. contacts: claims for the movement stage, not proof.",
+ "phases": [
+  "anticipation",
+  "action",
+  "contact",
+  "follow_through",
+  "settle"
+ ],
+ "remedies": {
+  "near_target": "come_near",
+  "holds_target": "grip_or_lift",
+  "hand_free": "release",
+  "upright": "rise",
+  "steady": "recover",
+  "held_by_target": null,
+  "conscious": null,
+  "ground_under": null,
+  "off_balance": null
+ },
+ "aligned": {
+  "note": "Whole actions of this library that mean the same as a phase of actor-action-transition-kinematic-proxy-1 (transition) or a kind of source-action-request-1 (request) on the collaborator branch. Only true equivalents are listed.",
+  "transition": {
+   "run": "RUN",
+   "stop": "BRAKE",
+   "brace": "PLANT",
+   "reach": "REACH",
+   "grip": "ACQUIRE",
+   "hold": "SUPPORT",
+   "pull": "SUPPORT"
+  },
+  "request": {
+   "walk": "approach",
+   "run": "approach",
+   "stop": "stop",
+   "reach": "reach",
+   "grip": "contact",
+   "touch": "contact",
+   "reinforce": "contact",
+   "hold": "hold",
+   "wait": "idle_hold"
+  }
+ },
+ "patches": {
+  "note": "Names of the skin or sole area a contact uses, asked of the skeleton file (FOUNDATION.md, motion-3). They are requests until that file defines them.",
+  "own": {
+   "Rhand": "palm",
+   "Lhand": "palm",
+   "Lball": "sole",
+   "Rball": "sole",
+   "Lknee": "front",
+   "Rknee": "front",
+   "pelvis": "seat",
+   "body": "underside"
+  },
+  "other": {
+   "actor": "around",
+   "prop": "grasp_area",
+   "surface": "under"
+  }
+ },
+ "light_verbs": [
+  "give",
+  "take",
+  "share",
+  "exchange",
+  "cast",
+  "shoot",
+  "have",
+  "make",
+  "let",
+  "trade"
+ ],
+ "limits": {
+  "reaction_s": {
+   "value": 0.2,
+   "basis": "a simple human reaction to something seen takes about 0.2 s; the figure is a rounded textbook value, not measured here"
+  },
+  "words_per_second": {
+   "value": 3.0,
+   "basis": "plan/coverage.py WPS"
+  },
+  "shot_max_s": {
+   "value": 4.0,
+   "basis": "grey3d/camera_gate.py LIM"
+  },
+  "shot_min_s": {
+   "value": 0.75,
+   "basis": "engineering choice: under 18 frames a new framing is not read"
+  },
+  "hold_s": {
+   "value": 1.0,
+   "basis": "engineering choice: a stillness this long needs a written reason"
+  },
+  "hold_review_s": {
+   "value": 8.0,
+   "basis": "gates/world_actors.py REVIEW_AFTER"
+  },
+  "closing_hold_s": {
+   "value": 0.5,
+   "basis": "engineering choice: the last image rests before the end"
+  },
+  "stretch": {
+   "value": 2.0,
+   "basis": "engineering choice: past twice its natural length an action reads as slow motion"
+  },
+  "answer_s": {
+   "value": 1.2,
+   "basis": "gates/world_actors.py REACT"
+  }
+ },
+ "irregular": {
+  "run": [
+   "ran"
+  ],
+  "rise": [
+   "rose",
+   "risen"
+  ],
+  "catch": [
+   "caught"
+  ],
+  "hold": [
+   "held"
+  ],
+  "keep": [
+   "kept"
+  ],
+  "sit": [
+   "sat"
+  ],
+  "stand": [
+   "stood"
+  ],
+  "lie": [
+   "lay",
+   "lain",
+   "lying"
+  ],
+  "sleep": [
+   "slept"
+  ],
+  "fall": [
+   "fell",
+   "fallen"
+  ],
+  "take": [
+   "took",
+   "taken"
+  ],
+  "give": [
+   "gave",
+   "given"
+  ],
+  "throw": [
+   "threw",
+   "thrown"
+  ],
+  "hit": [
+   "hit",
+   "hitting"
+  ],
+  "strike": [
+   "struck"
+  ],
+  "see": [
+   "saw",
+   "seen"
+  ],
+  "hear": [
+   "heard"
+  ],
+  "say": [
+   "said"
+  ],
+  "speak": [
+   "spoke",
+   "spoken"
+  ],
+  "tell": [
+   "told"
+  ],
+  "break": [
+   "broke",
+   "broken"
+  ],
+  "leave": [
+   "left"
+  ],
+  "spin": [
+   "spun"
+  ],
+  "put": [
+   "put",
+   "putting"
+  ],
+  "set": [
+   "set",
+   "setting"
+  ],
+  "lay": [
+   "laid"
+  ],
+  "bring": [
+   "brought"
+  ],
+  "blow": [
+   "blew",
+   "blown"
+  ],
+  "sweep": [
+   "swept"
+  ],
+  "weep": [
+   "wept"
+  ],
+  "cast": [
+   "cast"
+  ],
+  "cry": [
+   "cried",
+   "cries",
+   "crying"
+  ],
+  "carry": [
+   "carried",
+   "carries",
+   "carrying"
+  ],
+  "hurry": [
+   "hurried",
+   "hurries",
+   "hurrying"
+  ],
+  "die": [
+   "died",
+   "dies",
+   "dying"
+  ],
+  "fling": [
+   "flung"
+  ],
+  "spring": [
+   "sprang",
+   "sprung"
+  ],
+  "kneel": [
+   "knelt"
+  ],
+  "leap": [
+   "leapt"
+  ],
+  "shake": [
+   "shook",
+   "shaken",
+   "shaking"
+  ],
+  "let": [
+   "let",
+   "letting"
+  ],
+  "find": [
+   "found"
+  ],
+  "dig": [
+   "dug"
+  ],
+  "sew": [
+   "sewed",
+   "sewn"
+  ],
+  "dive": [
+   "dove",
+   "dived"
+  ],
+  "drag": [
+   "dragged"
+  ],
+  "shut": [
+   "shut",
+   "shutting"
+  ],
+  "wind": [
+   "wound"
+  ],
+  "tread": [
+   "trod"
+  ],
+  "beat": [
+   "beat"
+  ],
+  "get": [
+   "got",
+   "getting"
+  ],
+  "lose": [
+   "lost",
+   "losing"
+  ]
+ },
+ "actions": {
+  "walk": {
+   "words": [
+    "walk",
+    "stroll",
+    "cross",
+    "wander",
+    "pace",
+    "approach",
+    "head",
+    "march",
+    "tread",
+    "follow"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [
+    "go"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.7,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 2.0,
+   "basis": "engineering choice: two steps at about 0.5 s a step, an ordinary walking pace",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "footsteps",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "run": {
+   "words": [
+    "run",
+    "sprint",
+    "dash",
+    "race",
+    "charge",
+    "rush",
+    "hurry",
+    "chase"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [
+    "go_fast"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.6,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.6,
+   "basis": "engineering choice: two running steps at about 0.33 s a step",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "fast footsteps",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "step": {
+   "words": [
+    "step",
+    "edge"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "travel",
+   "weight": 1,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.3,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "one footstep",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "enter": {
+   "words": [
+    "enter",
+    "arrive"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "place",
+    "character",
+    "prop"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [],
+   "effects": [
+    "appear",
+    "stop_travel"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.9,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.6,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "footsteps coming in",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "leave": {
+   "words": [
+    "leave",
+    "exit",
+    "depart"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "place",
+    "character",
+    "prop"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [
+    "vanish"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.9,
+    "contact": 0.1,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 1.6,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "footsteps going away",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "stop": {
+   "words": [
+    "stop",
+    "halt",
+    "pause",
+    "freeze"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "stop_travel"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.25,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.7,
+   "basis": "engineering choice: braking takes one or two steps",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a last footfall or a scrape of the sole",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "climb": {
+   "words": [
+    "climb",
+    "scramble"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "place",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "effort",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "near_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.8,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 2.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    },
+    {
+     "part": "hands",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "hands and feet on the surface",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "crawl": {
+   "words": [
+    "crawl",
+    "creep"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "near_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.8,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 2.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "hands",
+     "on": "support",
+     "mode": "plant"
+    },
+    {
+     "part": "knees",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "cloth dragging on the ground",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "jump": {
+   "words": [
+    "jump",
+    "leap",
+    "hop",
+    "vault"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "effort",
+   "weight": 3,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.2,
+    "action": 0.35,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0.05
+   },
+   "natural": 1.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "push-off and landing",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ],
+   "event": "jump"
+  },
+  "slip": {
+   "words": [
+    "slip",
+    "skid"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "fall",
+   "weight": 4,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [
+    "lose_balance"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.25,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.5,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "surface",
+     "mode": "slide"
+    }
+   ],
+   "salient": true,
+   "reach": 10,
+   "reactions": {
+    "witnesses": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ]
+   },
+   "sound": "a sole skidding",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ],
+   "leads_to": "loss_of_balance",
+   "event": "fall"
+  },
+  "stumble": {
+   "words": [
+    "stumble",
+    "trip",
+    "stagger",
+    "totter"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "fall",
+   "weight": 4,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [
+    "lose_balance"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.3,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.7,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": true,
+   "reach": 10,
+   "reactions": {
+    "witnesses": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ]
+   },
+   "sound": "an uneven footfall",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ],
+   "leads_to": "loss_of_balance"
+  },
+  "slide": {
+   "words": [
+    "slide"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "fall",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "off_balance"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.2,
+    "contact": 0.1,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 0.4,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "slide"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "scraping",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ],
+   "part_of_fall": true
+  },
+  "fall": {
+   "words": [
+    "fall",
+    "topple",
+    "collapse",
+    "tumble",
+    "plunge"
+   ],
+   "phrases": [],
+   "actor": [
+    "character",
+    "prop"
+   ],
+   "target": [
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "fall",
+   "weight": 4,
+   "pre": [],
+   "effects": [
+    "go_down"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.25,
+    "contact": 0.1,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 0.42,
+   "basis": "h = g t^2 / 2: 0.45 s of free fall is a drop of 1.0 m. That a reaching arm can still meet a body 1.0 m down is an engineering choice",
+   "elastic": false,
+   "contacts": [],
+   "salient": true,
+   "reach": 10,
+   "reactions": {
+    "witnesses": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ]
+   },
+   "sound": "a rush of cloth",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ],
+   "event": "fall",
+   "effect_at": "start",
+   "part_of_fall": true,
+   "max_free": 0.45
+  },
+  "land": {
+   "words": [
+    "land"
+   ],
+   "phrases": [],
+   "actor": [
+    "character",
+    "prop"
+   ],
+   "target": [
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "impact",
+   "weight": 3,
+   "pre": [],
+   "effects": [
+    "hit_ground"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.05,
+    "contact": 0.15,
+    "follow_through": 0.15,
+    "settle": 0.1
+   },
+   "natural": 0.6,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "body",
+     "on": "surface",
+     "mode": "touch"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a body or object meeting the ground",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ],
+   "event": "impact",
+   "effect_at": "start"
+  },
+  "recover": {
+   "words": [
+    "recover",
+    "steady"
+   ],
+   "phrases": [
+    [
+     "regain",
+     "balance"
+    ],
+    [
+     "find",
+     "balance"
+    ],
+    [
+     "recover",
+     "balance"
+    ],
+    [
+     "regain",
+     "footing"
+    ],
+    [
+     "find",
+     "footing"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "effort",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "ground_under"
+   ],
+   "effects": [
+    "regain_balance"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.35,
+    "contact": 0.1,
+    "follow_through": 0.2,
+    "settle": 0.1
+   },
+   "natural": 1.1,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "feet finding the ground",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "brace": {
+   "words": [
+    "brace"
+   ],
+   "phrases": [
+    [
+     "plant",
+     "feet"
+    ],
+    [
+     "dig",
+     "heels"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "effort",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "stop_travel"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.2,
+    "contact": 0.15,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "soles set hard on the ground",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "absorb": {
+   "words": [],
+   "phrases": [
+    [
+     "absorb",
+     "force"
+    ],
+    [
+     "absorb",
+     "shock"
+    ],
+    [
+     "absorb",
+     "weight"
+    ],
+    [
+     "take",
+     "weight"
+    ],
+    [
+     "take",
+     "strain"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "effort",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.3,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "cloth and joints taking the strain",
+   "silent": null,
+   "ends_with": [
+    "body"
+   ]
+  },
+  "sway": {
+   "words": [
+    "sway",
+    "rock"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "reaction",
+   "weight": 1,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.3,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 0.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "body"
+   ]
+  },
+  "lunge": {
+   "words": [
+    "lunge",
+    "spring",
+    "dive"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "effort",
+   "weight": 3,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [
+    "near_attention"
+   ],
+   "phases": {
+    "anticipation": 0.12,
+    "action": 0.3,
+    "contact": 0.1,
+    "follow_through": 0.05,
+    "settle": 0
+   },
+   "natural": 0.7,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a hard push off the ground",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "reach": {
+   "words": [
+    "reach",
+    "stretch",
+    "extend"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": false,
+   "channel": "hands",
+   "purpose": "detail",
+   "weight": 1,
+   "pre": [
+    "conscious",
+    "near_target"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.15,
+    "contact": 0.05,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 0.35,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "touch": {
+   "words": [
+    "touch",
+    "pat",
+    "tap",
+    "stroke"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "surface"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "detail",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "near_target"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.15,
+    "contact": 0.15,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "touch"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {
+    "target": [
+     "look",
+     "turn",
+     "flinch",
+     "smile",
+     "nod",
+     "speak"
+    ]
+   },
+   "sound": "a light touch",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "grip": {
+   "words": [
+    "grip",
+    "grab",
+    "catch",
+    "seize",
+    "grasp",
+    "clutch",
+    "clasp"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "detail",
+   "weight": 4,
+   "pre": [
+    "conscious",
+    "near_target",
+    "hand_free"
+   ],
+   "effects": [
+    "hold_target"
+   ],
+   "phases": {
+    "anticipation": 0.03,
+    "action": 0.12,
+    "contact": 0.1,
+    "follow_through": 0.08,
+    "settle": 0
+   },
+   "natural": 0.55,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {
+    "target": [
+     "reinforce",
+     "grip",
+     "look",
+     "turn",
+     "flinch",
+     "brace",
+     "pull",
+     "speak"
+    ]
+   },
+   "sound": "a hand closing",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "lead_in": "reach"
+  },
+  "reinforce": {
+   "words": [
+    "reinforce"
+   ],
+   "phrases": [
+    [
+     "grab",
+     "back"
+    ],
+    [
+     "grip",
+     "back"
+    ],
+    [
+     "hold",
+     "back"
+    ],
+    [
+     "catch",
+     "back"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "detail",
+   "weight": 3,
+   "pre": [
+    "conscious",
+    "held_by_target",
+    "hand_free"
+   ],
+   "effects": [
+    "hold_target"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.2,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.7,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a second hand closing",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "default_part": "wrist"
+  },
+  "hold": {
+   "words": [
+    "hold",
+    "keep"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 1,
+   "pre": [
+    "conscious",
+    "near_target"
+   ],
+   "effects": [
+    "hold_target"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.2,
+    "contact": 0.3,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "pull": {
+   "words": [
+    "pull",
+    "drag",
+    "haul",
+    "tug",
+    "heave"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "effort",
+   "weight": 4,
+   "pre": [
+    "conscious",
+    "steady",
+    "holds_target"
+   ],
+   "effects": [
+    "bring_up_target"
+   ],
+   "phases": {
+    "anticipation": 0.15,
+    "action": 0.6,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.5,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hands",
+     "on": "target",
+     "mode": "grip"
+    },
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {
+    "target": [
+     "recover",
+     "walk",
+     "step",
+     "fall",
+     "brace",
+     "reinforce",
+     "look",
+     "rise"
+    ]
+   },
+   "sound": "effort and dragging cloth",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "load": true
+  },
+  "push": {
+   "words": [
+    "push",
+    "shove"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "impact",
+   "weight": 3,
+   "pre": [
+    "conscious",
+    "steady",
+    "near_target"
+   ],
+   "effects": [
+    "unbalance_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.25,
+    "contact": 0.15,
+    "follow_through": 0.15,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hands",
+     "on": "target",
+     "mode": "touch"
+    },
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": true,
+   "reach": 8,
+   "reactions": {
+    "target": [
+     "stumble",
+     "fall",
+     "step",
+     "brace",
+     "flinch",
+     "recover",
+     "pull"
+    ],
+    "witnesses": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ]
+   },
+   "sound": "a shove",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "lead_in": "reach",
+   "event": "impact"
+  },
+  "release": {
+   "words": [
+    "release"
+   ],
+   "phrases": [
+    [
+     "let",
+     "go"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "detail",
+   "weight": 1,
+   "pre": [
+    "conscious",
+    "holds_target"
+   ],
+   "effects": [
+    "let_go"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.15,
+    "contact": 0.05,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.45,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a hand coming away",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "lift": {
+   "words": [
+    "lift",
+    "raise",
+    "hoist",
+    "pick"
+   ],
+   "phrases": [
+    [
+     "pick",
+     "up"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "character"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "effort",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady",
+    "near_target",
+    "hand_free"
+   ],
+   "effects": [
+    "hold_target"
+   ],
+   "phases": {
+    "anticipation": 0.15,
+    "action": 0.45,
+    "contact": 0.15,
+    "follow_through": 0.1,
+    "settle": 0.05
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hands",
+     "on": "target",
+     "mode": "grip"
+    },
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "the object leaving its place",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "lead_in": "reach",
+   "load": true
+  },
+  "carry": {
+   "words": [
+    "carry",
+    "bring"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "character"
+   ],
+   "needs_target": true,
+   "channel": "legs",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady",
+    "holds_target"
+   ],
+   "effects": [
+    "go"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.7,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 2.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "hands",
+     "on": "target",
+     "mode": "grip"
+    },
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "slow, loaded footsteps",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ],
+   "load": true
+  },
+  "put_down": {
+   "words": [
+    "place",
+    "set",
+    "lay",
+    "put"
+   ],
+   "phrases": [
+    [
+     "put",
+     "down"
+    ],
+    [
+     "set",
+     "down"
+    ],
+    [
+     "lay",
+     "down"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "character"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 1,
+   "pre": [
+    "conscious",
+    "holds_target"
+   ],
+   "effects": [
+    "set_down"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.35,
+    "contact": 0.15,
+    "follow_through": 0.15,
+    "settle": 0
+   },
+   "natural": 1.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "the object meeting its place",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "drop": {
+   "words": [
+    "drop"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "impact",
+   "weight": 3,
+   "pre": [
+    "conscious",
+    "holds_target"
+   ],
+   "effects": [
+    "drop_target"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.1,
+    "contact": 0.05,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.4,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": true,
+   "reach": 10,
+   "reactions": {
+    "witnesses": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ]
+   },
+   "sound": "the object hitting the ground",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "event": "impact"
+  },
+  "throw": {
+   "words": [
+    "throw",
+    "toss",
+    "hurl",
+    "fling",
+    "cast"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "impact",
+   "weight": 3,
+   "pre": [
+    "conscious",
+    "steady",
+    "holds_target"
+   ],
+   "effects": [
+    "throw_target"
+   ],
+   "phases": {
+    "anticipation": 0.2,
+    "action": 0.2,
+    "contact": 0.05,
+    "follow_through": 0.2,
+    "settle": 0.05
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": true,
+   "reach": 8,
+   "reactions": {
+    "witnesses": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ]
+   },
+   "sound": "a rush of air",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "event": "impact"
+  },
+  "give": {
+   "words": [
+    "give",
+    "hand",
+    "pass",
+    "offer"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "holds_target"
+   ],
+   "effects": [
+    "give_target"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.35,
+    "contact": 0.25,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {
+    "recipient": [
+     "take",
+     "look",
+     "nod",
+     "smile",
+     "speak"
+    ]
+   },
+   "sound": "the object changing hands",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "take": {
+   "words": [
+    "take",
+    "accept",
+    "receive",
+    "collect"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "near_target",
+    "hand_free"
+   ],
+   "effects": [
+    "take_target"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.25,
+    "contact": 0.15,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a hand closing on the object",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "lead_in": "reach"
+  },
+  "hit": {
+   "words": [
+    "hit",
+    "strike",
+    "punch",
+    "slap",
+    "kick",
+    "knock"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "impact",
+   "weight": 4,
+   "pre": [
+    "conscious",
+    "steady",
+    "near_target"
+   ],
+   "effects": [
+    "unbalance_target"
+   ],
+   "phases": {
+    "anticipation": 0.15,
+    "action": 0.12,
+    "contact": 0.05,
+    "follow_through": 0.2,
+    "settle": 0.05
+   },
+   "natural": 0.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "touch"
+    },
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": true,
+   "reach": 12,
+   "reactions": {
+    "target": [
+     "stumble",
+     "fall",
+     "flinch",
+     "dodge",
+     "brace",
+     "step",
+     "hit"
+    ],
+    "witnesses": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ]
+   },
+   "sound": "the blow landing",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "event": "impact"
+  },
+  "dodge": {
+   "words": [
+    "dodge",
+    "duck",
+    "evade",
+    "sidestep"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "reaction",
+   "weight": 3,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "stop_travel"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.25,
+    "contact": 0.05,
+    "follow_through": 0.15,
+    "settle": 0.05
+   },
+   "natural": 0.7,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "quick cloth and a footstep",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "hug": {
+   "words": [
+    "hug",
+    "embrace"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "look",
+   "weight": 3,
+   "pre": [
+    "conscious",
+    "near_target"
+   ],
+   "effects": [
+    "hold_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.35,
+    "contact": 0.4,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 2.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hands",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {
+    "target": [
+     "hug",
+     "look",
+     "brace",
+     "smile",
+     "cry",
+     "speak",
+     "reinforce"
+    ]
+   },
+   "sound": "cloth pressing",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "lead_in": "reach"
+  },
+  "drink": {
+   "words": [
+    "drink",
+    "sip"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "holds_target"
+   ],
+   "effects": [
+    "work_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.5,
+    "contact": 0.4,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.6,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a swallow",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "eat": {
+   "words": [
+    "eat",
+    "bite",
+    "chew"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "holds_target"
+   ],
+   "effects": [
+    "work_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.5,
+    "contact": 0.4,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "chewing",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "point": {
+   "words": [
+    "point",
+    "aim",
+    "gesture"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "hands",
+   "purpose": "reaction",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.2,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "wave": {
+   "words": [
+    "wave",
+    "beckon"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "hands",
+   "purpose": "reaction",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.4,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {
+    "target": [
+     "wave",
+     "look",
+     "nod",
+     "smile",
+     "speak",
+     "walk"
+    ]
+   },
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "open": {
+   "words": [
+    "open",
+    "unlock"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "near_target"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.4,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.1,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "the thing opening",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "lead_in": "reach"
+  },
+  "close": {
+   "words": [
+    "close",
+    "shut"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "near_target"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.4,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "the thing closing",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ],
+   "lead_in": "reach"
+  },
+  "work_on": {
+   "words": [
+    "polish",
+    "stir",
+    "sand",
+    "sweep",
+    "wash",
+    "wipe",
+    "scrub",
+    "mend",
+    "repair",
+    "sew",
+    "paint",
+    "sharpen"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "surface"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "near_target"
+   ],
+   "effects": [
+    "stop_travel",
+    "work_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.6,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 2.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "touch"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "the tool or hand working on the object",
+   "silent": null,
+   "ends_with": [
+    "hands",
+    "legs"
+   ],
+   "lead_in": "reach"
+  },
+  "sit": {
+   "words": [
+    "sit"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "surface",
+    "place"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "rest",
+   "weight": 1,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "sit_down"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.6,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.4,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "body",
+     "on": "support",
+     "mode": "rest"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "weight settling on the seat",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "rise": {
+   "words": [
+    "rise",
+    "stand"
+   ],
+   "phrases": [
+    [
+     "stand",
+     "up"
+    ],
+    [
+     "get",
+     "up"
+    ],
+    [
+     "get",
+     "feet"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "reaction",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "ground_under"
+   ],
+   "effects": [
+    "stand_up"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.6,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "feet taking the weight",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "crouch": {
+   "words": [
+    "crouch",
+    "squat",
+    "stoop",
+    "bend"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "rest",
+   "weight": 1,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "crouch_down"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.4,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "feet",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "cloth and a creak of leather",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "kneel": {
+   "words": [
+    "kneel"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "rest",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "kneel_down"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.5,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.1,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "knees",
+     "on": "support",
+     "mode": "rest"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a knee meeting the ground",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "lie": {
+   "words": [
+    "lie",
+    "sleep"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "rest",
+   "weight": 1,
+   "pre": [],
+   "effects": [
+    "lie_down"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.8,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "body",
+     "on": "support",
+     "mode": "rest"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "lean": {
+   "words": [
+    "lean"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "place",
+    "surface",
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "rest",
+   "weight": 1,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "near_target"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.4,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "weight settling",
+   "silent": null,
+   "ends_with": [
+    "body"
+   ]
+  },
+  "wait": {
+   "words": [
+    "wait",
+    "watch",
+    "linger",
+    "rest",
+    "stay",
+    "idle"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "rest",
+   "weight": 1,
+   "pre": [],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.5,
+    "contact": 0.1,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "stillness: breath and small weight shifts only",
+   "ends_with": [
+    "body",
+    "legs",
+    "hands"
+   ]
+  },
+  "look": {
+   "words": [
+    "look",
+    "stare",
+    "gaze",
+    "glance",
+    "peer"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface",
+    "world"
+   ],
+   "needs_target": false,
+   "channel": "eyes",
+   "purpose": "look",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.03,
+    "action": 0.2,
+    "contact": 0.3,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: an eye movement and the head following it; a viewer needs about half a second to read a look",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "eyes"
+   ]
+  },
+  "notice": {
+   "words": [
+    "notice",
+    "see",
+    "spot",
+    "realise",
+    "realize",
+    "hear"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface",
+    "world"
+   ],
+   "needs_target": false,
+   "channel": "eyes",
+   "purpose": "reaction",
+   "weight": 3,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.03,
+    "action": 0.2,
+    "contact": 0.25,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 0.7,
+   "basis": "engineering choice: an eye movement and the head following it; a viewer needs about half a second to read a look",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "eyes"
+   ]
+  },
+  "turn": {
+   "words": [
+    "turn",
+    "spin",
+    "whirl"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface",
+    "world"
+   ],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "reaction",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.3,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "cloth and a turning foot",
+   "silent": null,
+   "ends_with": [
+    "body"
+   ],
+   "event": "turn"
+  },
+  "close_eyes": {
+   "words": [
+    "blink"
+   ],
+   "phrases": [
+    [
+     "close",
+     "eyes"
+    ],
+    [
+     "shut",
+     "eyes"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "eyes",
+   "purpose": "look",
+   "weight": 1,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "shut_eyes"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.15,
+    "contact": 0.2,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 0.6,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "eyes"
+   ]
+  },
+  "flinch": {
+   "words": [
+    "flinch",
+    "wince",
+    "recoil",
+    "startle",
+    "jolt"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "world"
+   ],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "reaction",
+   "weight": 3,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.15,
+    "contact": 0.05,
+    "follow_through": 0.15,
+    "settle": 0.1
+   },
+   "natural": 0.6,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a short breath in",
+   "silent": null,
+   "ends_with": [
+    "body"
+   ]
+  },
+  "speak": {
+   "words": [
+    "say",
+    "speak",
+    "talk",
+    "reply",
+    "answer",
+    "ask",
+    "tell",
+    "whisper",
+    "murmur",
+    "explain"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "voice",
+   "purpose": "talk",
+   "weight": 3,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.3,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.2,
+   "basis": "spoken words at 3 a second (plan/coverage.py WPS) plus a breath",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {
+    "target": [
+     "nod",
+     "look",
+     "speak",
+     "smile",
+     "shake_head",
+     "laugh",
+     "turn",
+     "notice"
+    ]
+   },
+   "sound": "the voice",
+   "silent": null,
+   "ends_with": [
+    "voice"
+   ],
+   "words_timed": true
+  },
+  "shout": {
+   "words": [
+    "shout",
+    "yell",
+    "scream",
+    "cry_out",
+    "call"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "voice",
+   "purpose": "talk",
+   "weight": 4,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.3,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.1,
+   "basis": "spoken words at 3 a second (plan/coverage.py WPS) plus a breath",
+   "elastic": false,
+   "contacts": [],
+   "salient": true,
+   "reach": 20,
+   "reactions": {
+    "witnesses": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ],
+    "target": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ]
+   },
+   "sound": "the voice, loud",
+   "silent": null,
+   "ends_with": [
+    "voice"
+   ],
+   "words_timed": true
+  },
+  "bow": {
+   "words": [
+    "bow"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "look",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady",
+    "upright"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.4,
+    "contact": 0.3,
+    "follow_through": 0.2,
+    "settle": 0
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "cloth moving",
+   "silent": null,
+   "ends_with": [
+    "body"
+   ]
+  },
+  "nod": {
+   "words": [
+    "nod"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "head",
+   "purpose": "look",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.03,
+    "action": 0.25,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.7,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "head"
+   ]
+  },
+  "shake_head": {
+   "words": [],
+   "phrases": [
+    [
+     "shake",
+     "head"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "head",
+   "purpose": "look",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend"
+   ],
+   "phases": {
+    "anticipation": 0.03,
+    "action": 0.35,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "head"
+   ]
+  },
+  "smile": {
+   "words": [
+    "smile",
+    "grin",
+    "beam"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "face",
+   "purpose": "look",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "attend",
+    "face_smile"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.25,
+    "contact": 0.3,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 1.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "face"
+   ]
+  },
+  "laugh": {
+   "words": [
+    "laugh",
+    "chuckle",
+    "giggle"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "voice",
+   "purpose": "look",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "face_smile"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.3,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a laugh",
+   "silent": null,
+   "ends_with": [
+    "voice"
+   ]
+  },
+  "cry": {
+   "words": [
+    "cry",
+    "weep",
+    "sob"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "voice",
+   "purpose": "look",
+   "weight": 3,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.4,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.6,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "crying",
+   "silent": null,
+   "ends_with": [
+    "voice"
+   ]
+  },
+  "cough": {
+   "words": [
+    "cough",
+    "sneeze"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "voice",
+   "purpose": "reaction",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.2,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 0.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a cough",
+   "silent": null,
+   "ends_with": [
+    "voice"
+   ]
+  },
+  "shiver": {
+   "words": [
+    "shiver",
+    "tremble"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "reaction",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.4,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "body"
+   ]
+  },
+  "breathe": {
+   "words": [
+    "breathe",
+    "sigh",
+    "exhale",
+    "pant",
+    "gasp"
+   ],
+   "phrases": [
+    [
+     "catch",
+     "breath"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "voice",
+   "purpose": "look",
+   "weight": 1,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.4,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a breath",
+   "silent": null,
+   "ends_with": [
+    "voice"
+   ]
+  },
+  "break": {
+   "words": [
+    "break",
+    "shatter",
+    "crack",
+    "smash",
+    "snap"
+   ],
+   "phrases": [],
+   "actor": [
+    "prop"
+   ],
+   "target": [
+    "surface",
+    "prop"
+   ],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "impact",
+   "weight": 4,
+   "pre": [],
+   "effects": [
+    "broken"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.1,
+    "contact": 0.05,
+    "follow_through": 0.2,
+    "settle": 0.1
+   },
+   "natural": 0.7,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": true,
+   "reach": 14,
+   "reactions": {
+    "witnesses": [
+     "look",
+     "notice",
+     "turn",
+     "flinch",
+     "walk",
+     "run",
+     "lunge",
+     "speak",
+     "shout",
+     "stop"
+    ]
+   },
+   "sound": "the thing breaking",
+   "silent": null,
+   "ends_with": [
+    "body"
+   ],
+   "event": "impact"
+  },
+  "roll": {
+   "words": [
+    "roll"
+   ],
+   "phrases": [],
+   "actor": [
+    "prop"
+   ],
+   "target": [
+    "surface",
+    "prop"
+   ],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "work",
+   "weight": 1,
+   "pre": [],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.5,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "rolling",
+   "silent": null,
+   "ends_with": [
+    "body"
+   ]
+  },
+  "gust": {
+   "words": [
+    "gust",
+    "blow",
+    "whip",
+    "howl",
+    "rise",
+    "surge"
+   ],
+   "phrases": [],
+   "actor": [
+    "world"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "wind",
+   "purpose": "travel",
+   "weight": 4,
+   "pre": [],
+   "effects": [
+    "wind_up"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.45,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.4,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": true,
+   "reach": 999,
+   "reactions": {
+    "witnesses": [
+     "sway",
+     "brace",
+     "turn",
+     "flinch",
+     "stop",
+     "look",
+     "crouch"
+    ]
+   },
+   "sound": "wind rising",
+   "silent": null,
+   "ends_with": [
+    "wind"
+   ]
+  },
+  "calm": {
+   "words": [
+    "settle",
+    "fade",
+    "die",
+    "ease",
+    "drop",
+    "calm",
+    "clear",
+    "pass"
+   ],
+   "phrases": [],
+   "actor": [
+    "world"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "wind",
+   "purpose": "look",
+   "weight": 1,
+   "pre": [],
+   "effects": [
+    "wind_down"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.6,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.6,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "wind falling away",
+   "silent": null,
+   "ends_with": [
+    "wind"
+   ]
+  },
+  "rain": {
+   "words": [
+    "rain",
+    "pour",
+    "hammer",
+    "fall",
+    "drum"
+   ],
+   "phrases": [],
+   "actor": [
+    "world"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "sky",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [],
+   "effects": [
+    "rain_on"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.6,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.5,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "rain",
+   "silent": null,
+   "ends_with": [
+    "sky"
+   ]
+  },
+  "snow": {
+   "words": [
+    "snow",
+    "fall",
+    "drift"
+   ],
+   "phrases": [],
+   "actor": [
+    "world"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "sky",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [],
+   "effects": [
+    "snow_on"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.6,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.5,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "snow falls without a sound of its own",
+   "ends_with": [
+    "sky"
+   ]
+  },
+  "thunder": {
+   "words": [
+    "thunder",
+    "crack",
+    "flash",
+    "strike",
+    "boom"
+   ],
+   "phrases": [],
+   "actor": [
+    "world"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "sky",
+   "purpose": "impact",
+   "weight": 4,
+   "pre": [],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.15,
+    "contact": 0.1,
+    "follow_through": 0.4,
+    "settle": 0.2
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": true,
+   "reach": 999,
+   "reactions": {
+    "witnesses": [
+     "flinch",
+     "look",
+     "turn",
+     "crouch",
+     "stop"
+    ]
+   },
+   "sound": "thunder",
+   "silent": null,
+   "ends_with": [
+    "sky"
+   ]
+  },
+  "darken": {
+   "words": [
+    "darken",
+    "set"
+   ],
+   "phrases": [],
+   "actor": [
+    "world"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "light",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [],
+   "effects": [
+    "light_down"
+   ],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.6,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.5,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "light has no sound",
+   "ends_with": [
+    "light"
+   ]
+  },
+  "show": {
+   "words": [],
+   "phrases": [],
+   "actor": [
+    "world"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "view",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.6,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.5,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "the place itself: ambience only",
+   "ends_with": [
+    "view"
+   ]
+  },
+  "effect": {
+   "words": [],
+   "phrases": [],
+   "actor": [
+    "world"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": false,
+   "channel": "view",
+   "purpose": "impact",
+   "weight": 3,
+   "pre": [],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.4,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": true,
+   "reach": 12,
+   "reactions": {
+    "witnesses": [
+     "look",
+     "flinch",
+     "turn",
+     "brace",
+     "stop",
+     "run",
+     "notice"
+    ]
+   },
+   "sound": "the effect: fire, smoke or energy as the source shows it",
+   "silent": null,
+   "ends_with": [
+    "view"
+   ]
+  }
+ }
+}

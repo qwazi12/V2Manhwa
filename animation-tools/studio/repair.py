@@ -8,16 +8,19 @@
   status      OPEN, REPAIRED, ESCALATED (an independent reviewer takes it), PLANNED (dry run)
 
 This file never edits a tolerance or a verdict. The registered rules, the policy and the code of the checkers are fingerprinted before a worker is called and again
-after: if they moved, the order is ESCALATED and the result does not count. A repair counts only when the check, run again, gives a PASS for the rule on that entity
-and no other failure is new. The number of tries is limited, two tries in a row that make nothing better end it, and tries are kept in OUT/logs/repair.json, so
+after: if they moved, the order is ESCALATED and the result does not count. A repair counts only when unproved() has nothing left to say: a PASS of the same rule, for the
+same file, entity and rate, over EVERY unit that failed, on a new version of the file, by the code of the checker as it is now, from a run after the repair; and every gate of everything
+the repair undid was run again in that run. No other failure may be new. The number of tries is limited, two tries in a row that make nothing better end it, and tries are kept in OUT/logs/repair.json, so
 starting the loop again does not start the count again. Workers and the judge are functions passed in: worker(order) changes the work; judge(order or None) -> findings.
+REPAIRED IS NOT READY. An order says REPAIRED for its one finding. repair() as a whole says READY only when nothing fails, nothing was given up and nothing waits for a person;
+with a NEEDS REVIEW left it says NOT READY and lists what is open.
 NEEDS REVIEW findings are not repaired: a person settles them. A finding about an older version of a file never starts a repair (an idea from
 dot/takeover-local-20261227 f6b214e, studio/repair_tasks.py)."""
-import sys,os,copy,json,hashlib
+import sys,os,ast,copy,json,hashlib
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
-import policy as PL, lineage as LN, run as RUN
+import policy as PL, lineage as LN, run as RUN, gateset as GS, observer as OB
 from manifest import Manifest
 
 MAX_ATTEMPTS=3                    # tries for one order (engineering choice)
@@ -64,8 +67,9 @@ class Project:
 
 def make_order(f,G,registry):
     rule=next((r for r in registry if r['id']==f['rule']),{}); c=(rule.get('causes') or {}).get(f.get('fault')) or {}; dep=c.get('department') or rule.get('department')
-    o=dict(id=hashlib.sha256(key(f).encode()).hexdigest()[:12],key=key(f),**{k:f.get(k) for k in('rule','fault','entity','shot','rate','frames','observed','artifact','version')},source=[],cause=c.get('cause','unknown'),department=dep,stage=None,invalidates=[],voids=[],gates=[],attempts=0,status='OPEN',why='',broke=[])
+    o=dict(id=hashlib.sha256(key(f).encode()).hexdigest()[:12],key=key(f),**{k:f.get(k) for k in('rule','fault','entity','shot','rate','frames','observed','artifact','version')},source=[],cause=c.get('cause','unknown'),department=dep,stage=None,invalidates=[],voids=[],gates=[],attempts=0,status='OPEN',why='',broke=[],units=sorted(units_of(f),key=str),unit=f.get('unit'),was={})
     m=G.record(); a=m.d['artifacts'].get(f.get('artifact')) if m else None
+    o['was']=dict(run=f.get('run'),**({k:a[k] for k in('version','fp','sha256')} if a else {}))
     if not rule: o.update(status='ESCALATED',why='the rule is not registered, so nothing says who repairs it'); return o
     if a and f.get('version') not in(None,a['version']): o.update(status='ESCALATED',why=f"the finding is about version {f['version']} and the file is now version {a['version']}: check it again first"); return o
     o['stage']=G.smallest(f.get('artifact'),dep)
@@ -78,16 +82,47 @@ def orders(F,G,registry):
     """one order for every kind of failure of one entity in one shot at one rate, over the whole range of frames it covers"""
     out={}
     for f in failing(F):
-        if key(f) not in out: out[key(f)]=make_order(f,G,registry)
-        elif f.get('frames') and out[key(f)]['frames']: w=out[key(f)]; w['frames']=[min(w['frames'][0],f['frames'][0]),max(w['frames'][1],f['frames'][1])]
+        if key(f) not in out: out[key(f)]=make_order(f,G,registry); continue
+        w=out[key(f)]; w['units']=sorted(set(w['units'])|units_of(f),key=str)
+        if f.get('frames') and w['frames']: w['frames']=[min(w['frames'][0],f['frames'][0]),max(w['frames'][1],f['frames'][1])]
     return list(out.values())
-def proved(o,F,registry):
-    """No failure of it is left, and a PASS names it: as the entity, or among the units judged. Only a thing that should not exist (the faults a rule lists under
-    `vanish`: an extra part, a sound heard twice) is cured by being gone; then the rule must still pass on something."""
-    same=[f for f in F if f['rule']==o['rule'] and f.get('artifact')==o['artifact'] and f.get('rate')==o['rate']]; mine=[f for f in same if f.get('entity')==o['entity']]
-    if failing(mine): return False
-    gone=o['fault'] in next((r.get('vanish',[]) for r in registry if r['id']==o['rule']),[])
-    return any(f['verdict']=='PASS' and (gone or f.get('entity')==o['entity'] or o['entity'] in (f.get('units') or [])) for f in same)
+def units_of(f): return OB.spread_out(f.get('units'))|OB.spread_out(f.get('missing_units') or f.get('missing'))
+def waiting(F):
+    """what is open for a person: NEEDS REVIEW that no signed decision has settled"""
+    return [f for f in F if f['verdict']=='NEEDS REVIEW' and not f.get('settled')]
+def stated(checker):
+    """the version the file of a checker gives itself now, or None"""
+    f=RUN.R/str(checker)
+    if not f.is_file(): return None
+    for x in ast.parse(f.read_text()).body:
+        if isinstance(x,ast.Assign) and isinstance(x.value,ast.Constant) and any(getattr(t,'id','') in('VERSION','RULES') for t in x.targets): return x.value.value
+def unproved(o,F,registry,G):
+    """why the findings F do not show that the order is carried out, or ''. Only a thing that should not exist (the faults a rule lists under `vanish`: an extra
+    part, a sound heard twice) is cured by being gone; then the rule must still pass, for anything, on every unit where it had failed."""
+    same=[f for f in F if f['rule']==o['rule'] and f.get('artifact')==o['artifact'] and f.get('rate')==o['rate']]; its=[f for f in same if f.get('entity')==o['entity'] or o['entity'] in (f.get('units') or [])]
+    if failing([f for f in same if f.get('entity')==o['entity']]): return 'it still fails'
+    gone=o['fault'] in next((r.get('vanish',[]) for r in registry if r['id']==o['rule']),[]); m=G.record(); a=m.d['artifacts'].get(o['artifact']) if m else None; was=o['was']
+    if a is None: return f"{o['artifact']} is not on record"
+    if (a['version'],a['fp'])==(was.get('version'),was.get('fp')): return f"{o['artifact']} is still the version that failed ({a['version']})"
+    good=set(); no=[]
+    for f in (same if gone else its):
+        if f['verdict']!='PASS': continue
+        e=f.get('evidence') if isinstance(f.get('evidence'),dict) else {}; c=str(e.get('checker')); known=(RUN.R/c).is_file() and bool(e.get('checker'))
+        why='it is not measured or reviewed' if e.get('kind') not in('measured','reviewed') or f.get('missing_units') else \
+            'it is about another version of the file' if (e.get('version'),e.get('fingerprint'),e.get('sha256'))!=(a['version'],a['fp'],a['sha256']) else \
+            'it does not come from a run after the repair' if not f.get('run') or f['run']==was.get('run') else \
+            'it does not say which code judged it' if not known or not e.get('checker_sha256') else \
+            'the check has changed since' if e['checker_sha256']!=OB.code_digest(RUN.R/c) or e.get('checker_version')!=stated(c) else ''
+        if why: no.append(why)
+        else: good|=units_of(f)
+    left=set(o['units'])-good-({o['entity']} if gone else set())
+    if not good: return no[0] if no else 'no check passes it'
+    if left: return f"nothing passes for {len(left)} of the {len(o['units'])} {o['unit'] or 'unit'}(s) that failed: {', '.join(map(str,sorted(left,key=str)[:8]))}"+(f' ({no[0]})' if no else '')
+    doubt=set().union(*(units_of(f) for f in waiting(its)))&set(o['units'])
+    if doubt and not gone: return f"a person still has to look at {len(doubt)} of the units that failed"
+    ran={f"{f.get('artifact')}:{f.get('gate')}" for f in F if f.get('run') and f['run']!=was.get('run')}
+    undone=[g for g in o['gates'] if g.split(':')[-1] in GS.ROUTES.get(G.need[g.rsplit(':',1)[0]]['kind'],{}) and g not in ran]
+    return f"not checked again after the repair: {', '.join(undone[:4])}" if undone else ''
 
 class Book:
     """tries and outcomes, kept on disk so that starting again does not start the count again"""
@@ -96,7 +131,7 @@ class Book:
         s.d[o['key']]=dict(attempts=o['attempts'],status=o['status'],why=o['why'])
         if s.write: s.path.parent.mkdir(parents=True,exist_ok=True); t=s.path.with_name(f'{s.path.name}.{os.getpid()}.tmp'); t.write_text(json.dumps(s.d,indent=1)); os.replace(t,s.path)
 
-def work(o,F,judge,worker,registry,book,max_attempts):
+def work(o,F,judge,worker,registry,book,max_attempts,G):
     """try one order until it is repaired or given up. Returns the findings of the last check."""
     start=bulk(F); best=start.get(o['key'],0); stuck=0
     while o['status']=='OPEN':
@@ -107,34 +142,41 @@ def work(o,F,judge,worker,registry,book,max_attempts):
         if rules_print(registry)==mark: F=judge(o)
         if rules_print(registry)!=mark: o.update(status='ESCALATED',why='the rules, limits, policy or checkers were changed during the repair; its result does not count'); break
         now=bulk(F); left=now.get(o['key'],0); o['broke']=sorted(k for k,n in now.items() if k!=o['key'] and n>start.get(k,0))
-        if not left and not o['broke'] and proved(o,F,registry): o.update(status='REPAIRED',why=''); break
-        o['why']=stopped or ('the repair broke something else: '+'; '.join(o['broke'][:4]) if o['broke'] else f'still failing on {left} frame(s), {best} at best before' if left else 'the failure is gone, but no check says that the rule now passes there')
+        open_=unproved(o,F,registry,G)
+        if not left and not o['broke'] and not open_: o.update(status='REPAIRED',why=''); break
+        o['why']=stopped or ('the repair broke something else: '+'; '.join(o['broke'][:4]) if o['broke'] else f'still failing on {left} frame(s), {best} at best before' if left else 'the failure is gone, and that it is repaired is not shown: '+open_)
         if left<best and not o['broke']: best=left; stuck=0
         else: stuck+=1
         if stuck>=NO_PROGRESS: o.update(status='ESCALATED',why=f'no progress in {NO_PROGRESS} tries. '+o['why'])
         book.keep(o)
     return F
 def repair(judge,workers,G,registry,max_attempts=MAX_ATTEMPTS,dry_run=False,ledger=None):
-    """-> dict(status, orders, findings, why). judge(order) runs the affected gates again and returns every finding of the project; judge(None) runs them all.
+    """-> dict(status: READY | NOT READY | ESCALATED | PLANNED, ready, orders, findings, open, why). judge(order) runs the affected gates again and returns every finding of the project; judge(None) runs them all.
     dry_run: the orders that would be given, with what each would undo; no worker is called and nothing is written by this file."""
     book=Book(ledger or G.out/'logs'/'repair.json',not dry_run); F=judge(None); done=[]; seen=set()
-    if not F: return dict(status='ESCALATED',orders=[],findings=F,why='the check returned nothing; no evidence is not a pass')
+    if not F: return dict(status='ESCALATED',ready=False,orders=[],findings=F,open=[],why='the check returned nothing; no evidence is not a pass')
     if dry_run:
         O=orders(F,G,registry)
         for o in O:
             if o['status']=='OPEN': o['status']='PLANNED'
-        return dict(status='PLANNED',orders=O,findings=F,why='')
+        return dict(status='PLANNED',ready=False,orders=O,findings=F,open=waiting(F),why='')
+    met={}                                                          # every failure met on the way, as it was then
     while len(done)<MAX_ORDERS:
-        o=next((x for x in orders(F,G,registry) if x['key'] not in seen),None)
+        O=orders(F,G,registry); met={**{x['key']:x for x in O},**met}; o=next((x for x in O if x['key'] not in seen),None)
         if o is None: break
         seen.add(o['key']); done.append(o); was=book.d.get(o['key'],{})
         if was.get('status')!='REPAIRED': o['attempts']=was.get('attempts',0)
         if was.get('status')=='ESCALATED': o.update(status='ESCALATED',why='already with an independent reviewer. '+was.get('why','').replace('already with an independent reviewer. ',''))
         if o['status']=='OPEN' and o['department'] not in workers: o.update(status='ESCALATED',why=f"no worker for the department {o['department']}")
-        if o['status']=='OPEN': F=work(o,F,judge,workers[o['department']],registry,book,max_attempts)
+        if o['status']=='OPEN': F=work(o,F,judge,workers[o['department']],registry,book,max_attempts,G)
         book.keep(o)
-    left=len(failing(F)); given=sum(o['status']=='ESCALATED' for o in done); good=not left and not given and any(f['verdict']=='PASS' for f in F)
-    return dict(status='REPAIRED' if good else 'ESCALATED',orders=done,findings=F,why='' if good else f'{left} failure(s) left; {given} order(s) for an independent reviewer')
+    for o in met.values():                                          # a failure that went away while another was being repaired has to be shown to be repaired too
+        if o['key'] in seen or len(done)>=MAX_ORDERS: continue
+        why=unproved(o,F,registry,G); o.update(status='ESCALATED' if why else 'REPAIRED',why='it stopped being reported while something else was repaired: '+why if why else ''); done.append(o); book.keep(o)
+    left=len(failing(F)); given=sum(o['status']=='ESCALATED' for o in done); wait=waiting(F); some=any(f['verdict']=='PASS' for f in F)
+    status='ESCALATED' if left or given or not some else 'NOT READY' if wait else 'READY'
+    why={'ESCALATED':f'{left} failure(s) left; {given} order(s) for an independent reviewer','NOT READY':f"nothing fails; {len(wait)} line(s) wait for a person: "+', '.join(sorted({str(f['rule']) for f in wait})[:8]),'READY':''}[status]
+    return dict(status=status,ready=status=='READY',orders=done,findings=F,open=wait,why=why)
 
 def through_runner(G,also=()):
     """a judge that runs the project through studio/run.py, which makes again only the stages whose inputs changed and runs every gate. Every finding carries the
@@ -144,10 +186,12 @@ def through_runner(G,also=()):
         if code==2: return [dict(PL.rec('RUN','FAIL','the project file is not valid'),entity='project',artifact=None)]
         for st in rep['stages']:
             if st['state'] in('FAILED','BLOCKED'): F.append(dict(PL.rec('RUN','FAIL',f"stage {st['stage']} {st['state']}: "+'; '.join(st['why'])),entity=st['stage'],artifact=(G.made.get(st['stage']) or [None])[0],fault=st['state'].lower()))
-        m=G.record()
+        m=G.record(); ran={(i,g) for st in rep['stages'] for i,D in st['gates'].items() for g,v in D.items() if not str(v).startswith('NOT RUN')}
         for i,a in m.d['artifacts'].items():
             for g,rv in (PL.POLICY['gates'].get(a['kind']) or {}).items():
-                v=m.verdict(i,g,rv); F+=[dict(e,artifact=i,version=a['version'],gate=g) for e in (v['evidence'] if v else [])]
-        for x in also: F+=x()
+                v=m.verdict(i,g,rv); at=dict(artifact=i,version=a['version'],gate=g,run=rep['runId'] if (i,g) in ran else None)
+                if v is None: F.append(dict(PL.rec(g.upper(),'NEEDS REVIEW','nobody has answered this gate for this version'),entity=i,**at)); continue
+                F+=[dict(e,**at,settled=e['verdict']=='NEEDS REVIEW' and m._resolved(i,v,e)) for e in v['evidence']]
+        for x in also: F+=[dict(f,artifact=f.get('artifact') or f['evidence']['artifact'] or None,run=rep['runId']) for f in x()]
         return F
     return judge
