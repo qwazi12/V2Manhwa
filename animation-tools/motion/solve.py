@@ -301,7 +301,7 @@ class Solver:
 
     # ---- 2 feet
     def feet(self, P):
-        B = P.B; n, hz = self.n, self.hz; M = P.M; P.ankle, P.fyaw, P.w, P.sup = {}, {}, {}, {}; r0 = max(2, round(RAMP * hz))
+        B = P.B; n, hz = self.n, self.hz; M = P.M; P.ankle, P.fyaw, P.w, P.sup = {}, {}, {}, {}; r0=max(2,round((.4*math.sqrt(M['leg']/G) if B.flights else RAMP)*hz))
         for s in 'LR':
             pos = np.zeros((n, 3)); yaw = np.zeros(n); w = np.zeros(n); S = B.stances[s]
             for i, st in enumerate(S):
@@ -458,7 +458,7 @@ class Solver:
             need = np.maximum(need, top - (P.ankle[s][:, 1] + np.sqrt(np.maximum(0, far**2 - d**2))))
         if P.B.loose_from is not None: need[P.B.loose_from:] = 0
         if need.max() < 1e-4: return None
-        w = max(3, round(.2 * self.hz)); pad = np.pad(need, w, mode='edge'); peak = np.array([pad[k:k + 2 * w + 1].max() for k in range(n)]); ker = 16 * np.linspace(0, 1, 2 * w + 3)[1:-1]**2 * (1 - np.linspace(0, 1, 2 * w + 3)[1:-1])**2
+        w=max(3,round((.67*math.sqrt(M['leg']/G) if P.B.flights else .2)*self.hz)); pad = np.pad(need, w, mode='edge'); peak = np.array([pad[k:k + 2 * w + 1].max() for k in range(n)]); ker = 16 * np.linspace(0, 1, 2 * w + 3)[1:-1]**2 * (1 - np.linspace(0, 1, 2 * w + 3)[1:-1])**2
         return np.convolve(np.pad(peak, w, mode='edge'), ker / ker.sum(), mode='valid')
 
     def settle(self, P):
@@ -610,12 +610,12 @@ class Solver:
             ang, off = SK.movements(s + 'ankle', Mj[s + 'knee'].T @ SK.root_matrix(P.fyaw[s][k])); stance=B.stance(s,k)
             if stance is None and not loose:
                 last=max((st['b'] for st in B.stances[s] if st['b']<k),default=0); nxt=min((st['a'] for st in B.stances[s] if st['a']>k),default=self.n-1)
-                u=(k-last)/max(1,nxt-last); band=3.*float(bump(u))
+                u=(k-last)/max(1,nxt-last); band=3.*float(ease(min(u,1-u)/.12) if B.flights else bump(u))
                 def upper(v,L):
                     if band<1e-8:return min(v,L)
                     if v<=L-band:return v
                     if v>=L+band:return L
-                    t=(v-L+band)/(2*band);return L-band+band*(2*t-t*t)
+                    t=(v-L+band)/(2*band);return L-band+band*((2*t-2*t**3+t**4) if B.flights else (2*t-t*t))
                 # A swing ankle may flex; choose closest flat pose inside its
                 # actual rotational limits (smoothly saturating at the limit).
                 # Foot position and bone lengths do not change. Landing stays flat.

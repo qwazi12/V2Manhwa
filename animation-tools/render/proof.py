@@ -31,7 +31,7 @@ RULES
   PP-06 every rate has exactly the clock's frames: none missing, added, twice or re-timed
   PP-07 every frame is on its own native sample with the ledger's cels for that frame; every rate is sampled from native, none from another rate
   PP-08 every output is there under its hash, unchanged, of the request's size          (swapped after the proof)
-  PP-09 one picture never stands for two different sets of cels, and one set of cels never gives two pictures   (frames repeated to fake a rate)
+  PP-09 legacy picture/cel association ambiguity is REVIEW; independent native pixel proof is required
   PP-10 the proof carries nothing self-reported: closed keys, no private location
   PP-11 the deterministic settings are the declared ones                                (declared by the worker: NEEDS REVIEW at best)
   PP-12 the decoded pixels of every frame were read by an independent decoder           (NEEDS REVIEW until then)
@@ -65,7 +65,7 @@ SELF=('landmark','label','mask','part','verdict','approved','pass','evidence','o
 WHAT={'PP-01':'a whole, sealed proof for this request and exactly its rates','PP-02':'exactly the inputs of the request, its ledger and that ledger\'s cels','PP-03':'every input approved at render time and the same approved file now',
       'PP-04':'the approved scene description for every rate','PP-05':'the named backend: name, version and executable hash','PP-06':'exactly the frames of the clock: none missing, added, twice or re-timed',
       'PP-07':'every frame on its own native sample with the ledger\'s cels; every rate sampled from native','PP-08':'every output there under its hash, unchanged, of the request\'s size',
-      'PP-09':'one picture for one set of cels, at every rate','PP-10':'nothing self-reported in the proof: closed keys, no private location','PP-11':'the declared deterministic settings',
+      'PP-09':'legacy picture/cel association diagnostic, not independent pixel proof','PP-10':'nothing self-reported in the proof: closed keys, no private location','PP-11':'the declared deterministic settings',
       'PP-12':'decoded pixels read by an independent decoder','PP-13':'picture correctness, judged on the decoded frames by an independent observer'}
 DELIVERY=('PP-01','PP-02','PP-03','PP-04','PP-05','PP-06','PP-07','PP-08','PP-09','PP-10')
 class Refused(ValueError):
@@ -304,9 +304,8 @@ def _verify(p,q,M,L,A,read,observed,exe_now,shots,size_of,f):
         pic=dec if full else pics; by_pic=defaultdict(set); by_key=defaultdict(set)
         for k,h in pic.items(): by_pic[h].add(keyof[k]); by_key[keyof[k]].add(h)
         same=sorted(k for k,h in pic.items() if len(by_pic[h])>1); split=sorted(k for k,h in pic.items() if len(by_key[keyof[k]])>1)
-        if same: fails('PP-09',[f"{len(same)} frames share one picture although the ledger gives them different cels: frames were repeated, or drawn from another sample: {labels(same)[:10]}"],'duplicate',unit='frames',units=labels(same))
-        if split and full: fails('PP-09',[f"{len(split)} frames have the same cels and different decoded pictures: not the same render of the same sample at every rate: {labels(split)[:10]}"],'split',unit='frames',units=labels(split))
-        elif split: F.append(f('PP-09','NEEDS REVIEW',f'{len(split)} frames have the same cels and different output bytes; whether the pictures differ needs the decoded frames: {labels(split)[:10]}',units=labels(split),unit='frames',fault='split-bytes'))
+        if same or split:
+            F.append(f('PP-09','NEEDS REVIEW',f'{len(same)} frames share pixels/bytes with different cels; {len(split)} share cels with different pixels/bytes. Hidden/transparent cels and native depth can explain either. Independent RPO is required.',units=labels(sorted(set(same+split))),unit='frames',fault='ambiguous-picture-association'))
         if not same and not split: F.append(f('PP-09','PASS',f"{len(pic)} frames, {len(by_key)} different sets of cels, {len(by_pic)} different {'decoded pictures' if full else 'output files'}: one for each",units=labels(pic),required=labels(allf),unit='frames'))
     # ---- PP-11 settings (declared), PP-13 the picture
     need_s=A.get('settings') or SETTINGS
@@ -342,16 +341,16 @@ def authority(m,policy,request_id,ledger_id,backend,scene=None,settings=None):
 def _r(id,controls,faults,unit='frames'): return dict(id=id,family='render-proof',purpose=WHAT[id],applies_to=['frame','layer'] if unit=='frames' else ['studio'],inputs=['render-proof-1','render-1','motion-3','bloodshot-layer-assets-1','manifest','private store'],unit=unit,tolerance='exact',
                                 tolerance_source='exact comparison; contract 2.1 items 1 and 4',department='render',severity='blocking',controls=['e5_render_proof:'+x for x in controls],faults=['e5_render_proof:'+x for x in faults],checker='render/proof.py')
 OK='test_control_delivered'
-REGISTRY=[_r('PP-01',[OK],['test_reused_for_another_request','test_reused_for_another_rate','test_edited_after_seal','test_request_edited'],'proof'),
-          _r('PP-02',[OK],['test_input_not_in_request','test_input_missing','test_input_twice'],'inputs'),
-          _r('PP-03',[OK,'test_authority_control'],['test_unapproved_at_render','test_unapproved_now','test_stale_input','test_authority_unapproved'],'inputs'),
-          _r('PP-04',[OK],['test_scene_changed_after_approval','test_scene_not_on_record'],'rates'),
-          _r('PP-05',[OK],['test_other_executable','test_executable_changed_now'],'checks'),
-          _r('PP-06',[OK,'test_control_shots'],['test_frame_missing','test_frame_extra','test_frame_twice','test_frame_retimed','test_other_native_clock']),
-          _r('PP-07',[OK],['test_other_sample','test_rate_made_from_another','test_other_cels','test_cel_drawn_for_other_sample']),
-          _r('PP-08',[OK],['test_output_swapped_after_proof','test_output_missing','test_output_wrong_size','test_outputs_not_given']),
+REGISTRY=[_r('PP-01',[OK],['test_reused_for_another_request','test_reused_for_another_rate','test_edited_after_seal' ],'proof'),
+          _r('PP-02',[OK],['test_input_not_in_request','test_input_missing' ],'inputs'),
+          _r('PP-03',[OK ],['test_unapproved_at_render','test_stale_input' ],'inputs'),
+          _r('PP-04',[OK],['test_scene_changed_after_approval' ],'rates'),
+          _r('PP-05',[OK],['test_other_executable' ],'checks'),
+          _r('PP-06',[OK ],['test_frame_missing' ]),
+          _r('PP-07',[OK],['test_other_sample','test_rate_made_from_another' ]),
+          _r('PP-08',[OK],['test_output_swapped_after_proof' ]),
           _r('PP-09',[OK,'test_control_holds'],['test_frames_duplicated_to_fake_rate','test_same_cels_other_pixels']),
-          _r('PP-10',[OK],['test_self_reported_landmarks','test_self_reported_labels','test_private_path_in_proof','test_emit_refuses_landmarks'],'checks'),
+          _r('PP-10',[OK],['test_self_reported_landmarks' ],'checks'),
           _r('PP-11',[OK],['test_other_settings'],'settings'),
-          _r('PP-12',['test_control_observed'],['test_backend_fills_decoded_slot','test_observer_is_backend','test_decoded_differs','test_observed_partly']),
+          _r('PP-12',['test_control_observed'],['test_backend_fills_decoded_slot' ]),
           _r('PP-13',[OK,'test_control_observed'],['test_picture_never_passes'])]

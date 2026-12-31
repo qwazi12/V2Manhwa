@@ -125,13 +125,30 @@ def rm(g):
     shutil.rmtree(g,ignore_errors=True)
 class Invalid(Exception): pass
 inside=lambda p,roots:any(Path(p).resolve()==r.resolve() or r.resolve() in Path(p).resolve().parents for r in roots)
+def stage_artifact_ids(st,home):
+    """Exact IDs produced/given by a validated stage, before it runs."""
+    if 'makes' in st:return [o['id'] for o in st['makes']]
+    kind=st.get('kind','code')
+    return [f'{kind}:{(R/f).stem}' if kind in PL.POLICY.get('given',[]) else 'src:'+(os.path.relpath((R/f).resolve(),R) if inside(R/f,(R,)) else os.path.relpath((R/f).resolve(),home)) for f in st.get('files',[])]
+def selected_inputs(st,made):
+    """Only declared direct dependency artifacts, never an arbitrary ID.
+    Absent inputs preserves the original all-sibling behavior."""
+    groups=[made[n] for n in st.get('needs',[])]
+    available=list(dict.fromkeys(i for g in groups for i in g))
+    if 'inputs' not in st:return available
+    chosen=st['inputs']
+    if not isinstance(chosen,list) or any(not isinstance(i,str) for i in chosen) or len(set(chosen))!=len(chosen):
+        raise ValueError('inputs must be an exact unique list of artifact IDs')
+    if not set(chosen)<=set(available) or any(not (set(g)&set(chosen)) for g in groups):
+        raise ValueError('inputs must select only direct declared needs, at least one artifact from each')
+    return list(chosen)
 def load(project,out):
     pf=Path(project).resolve(); home=pf.parent; bad=[]; POL=PL.POLICY; known=set(POL['gates'])|set(POL['raw'])
     try: P=json.loads(pf.read_text())
     except Exception as x: raise Invalid([f'the project file cannot be read: {type(x).__name__}'])
     tok=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._ -]{0,63}',x) is not None
     if not isinstance(P,dict) or not tok(P.get('name')): raise Invalid(['the project needs a short plain name'])
-    S=P.get('stages'); seen=set(); made=set(); where={}; RESERVED={'manifest.json','manifest.json.lock','gate-report.md','gate-report.json','repair-orders.json','logs'}
+    S=P.get('stages'); seen=set(); made=set(); where={}; roster={}; RESERVED={'manifest.json','manifest.json.lock','gate-report.md','gate-report.json','repair-orders.json','dag-schedule.json','logs'}
     if not isinstance(S,list) or not S: raise Invalid(['the project lists no stages'])
     fps_=P.get('fps',24); fps_=fps_ if isinstance(fps_,list) else [fps_]
     if not fps_ or any(type(x) is not int or x not in bodies.timeline.RATES for x in fps_): bad.append(f"fps is one or more of {', '.join(map(str,sorted(bodies.timeline.RATES)))}")
@@ -148,6 +165,7 @@ def load(project,out):
             if isinstance(z,dict) and 'draws' in z and not draws(z['draws']): bad.append(f'{sid}: draws says which actor, side (L, R or C) and part one layer shows')
         if ('files' in st)==('run' in st): bad.append(f'{sid}: a stage either lists source files or runs one command')
         elif 'files' in st:
+            if 'inputs' in st:bad.append(f'{sid}: source stage cannot select command inputs')
             if not isinstance(st['files'],list) or not st['files'] or any(not isinstance(f,str) or not inside(R/f,(R,home)) for f in st['files']): bad.append(f'{sid}: source files must sit inside the tools or the project\'s own folder')
             k_=st.get('kind','code'); GIV=POL.get('given',[])
             if k_ not in POL['raw'] and k_ not in GIV: bad.append(f"{sid}: files are registered as a raw kind ({', '.join(POL['raw'])}) or as a kind a project is given ({', '.join(GIV)})")
@@ -157,7 +175,10 @@ def load(project,out):
                     if not tok(Path(str(f)).stem) or i_ in made: bad.append(f'{sid}: every {k_} file needs a short plain name of its own, used once in the project ({Path(str(f)).name})')
                     made.add(i_)
         else:
-            for n in st.get('needs',[]):
+            dependencies=st.get('needs',[])
+            if not isinstance(dependencies,list) or any(not isinstance(n,str) for n in dependencies) or len(set(dependencies))!=len(dependencies):
+                bad.append(f'{sid}: needs must be a unique list of earlier stage IDs');dependencies=[]
+            for n in dependencies:
                 if n not in seen: bad.append(f'{sid}: needs {n}, which is not a stage declared before it (undeclared, or a loop)')
             run=st['run']
             if not (isinstance(run,list) and len(run)>1 and all(isinstance(x,str) for x in run) and run[0]=='{py}'): bad.append(f'{sid}: the command is a list that starts with {{py}}; only this Python is run')
@@ -178,6 +199,12 @@ def load(project,out):
                 elif o['kind'] in POL['raw'] and Path(p).suffix.lower() in MEDIA: bad.append(f"{sid}: output {o['id']} is a picture, film or sound file, so it cannot be made as {o['kind']}, which no gate looks at")
                 if 'fps' in o and (type(o['fps']) is not int or o['fps'] not in fps_): bad.append(f"{sid}: output {o['id']} is at a rate the project does not deliver")
             if not isinstance(st.get('retries',1),int) or not 0<=st.get('retries',1)<=5: bad.append(f'{sid}: retries is a whole number from 0 to 5')
+        try:
+            if 'run' in st and 'inputs' in st:
+                selected_inputs(st,roster)
+                if not st.get('diagnostic'):bad.append(f'{sid}: selected direct inputs are diagnostic only until immutable guard-parent lineage is implemented')
+            roster[sid]=stage_artifact_ids(st,home)
+        except (KeyError,TypeError,ValueError,AttributeError) as e:bad.append(f'{sid}: invalid explicit inputs or artifact roster ({e})')
         seen.add(sid)
     out=Path(out or R/'out'/P['name']).resolve()
     if out==R or out in R.parents or (inside(out,(R,)) and not inside(out,(R/'out',))): bad.append('the output folder may not be inside the tools (only under their out/ folder) or contain them')
@@ -222,11 +249,30 @@ def repair_orders(project,out,P,m,S,LN,rid):
 def alive(pid):
     try: os.kill(pid,0); return True
     except Exception: return False
-def run(project,out=None,quiet=False,release=None):
+class DagFixture:
+    # In-process diagnostic fixture injection, never a production worker.
+    # No CLI enables this object; live backend enrollment is separate.
+    def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
+        self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
+
+def run(project,out=None,quiet=False,release=None,dag=None):
     try: P,home,out=load(project,out)
     except Invalid as x:
         if not quiet: [print('INVALID',b) for b in x.args[0]]
         return dict(project=str(Path(project).name),invalid=x.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
+    def blocked(reason):
+        return dict(project=P['name'],stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='DAG BLOCKED',artifact='project',gate=None,detail=reason)])),3
+    # Interrupted coordinator is not evidence that its children stopped.
+    if any((d/'dag-unreconciled').is_file() for d in (out/'.staging').glob('*')):
+        return blocked('prior DAG attempt has no proven terminal reconciliation; staging and immutable versions preserved')
+    if dag is not None:
+        if not isinstance(dag,DagFixture):
+            return blocked('parallel backend is not enrolled and verified available; no unsandboxed fallback')
+        if release:return blocked('diagnostic DAG fixture cannot release anything')
+        if type(dag.workers) is not int or dag.workers!=1:
+            return blocked('diagnostic integration proof permits exactly one fixture worker')
+        if any((not st.get('diagnostic') or any(o['kind'] not in ('data','report') or Path(o['path']).suffix.lower() not in ('.json','.txt','.csv','.md') for o in st['makes'])) if 'run' in st else st.get('kind','code') not in ('code','data','report') for st in P['stages']):
+            return blocked('fixture DAG accepts only explicit diagnostic command stages with data/report outputs and raw data/code inputs')
     if release:
         problem=release_target(P,release,PL.POLICY)
         if problem:
@@ -242,6 +288,9 @@ def run(project,out=None,quiet=False,release=None):
         except Exception: dead=True
         if dead: shutil.rmtree(d,ignore_errors=True)
     stg=out/'.staging'/f'{rid}-{os.getpid()}'; stg.mkdir(parents=True); store=out/'.store'
+    if dag is not None:(stg/'dag-unreconciled').write_text('coordinator active or outcome uncertain; preserve until proven reaped')
+    dag_uncertain=False
+    schedule=None
     m=Manifest(out/'manifest.json',project=P['name']); gateset.reset_witness(m); src=P.get('source',{})
     if m.d['source'].get('origin')!=src.get('origin',''): m.source(src.get('origin',''),False,note=src.get('note',''))          # never True from a project file
     def views():
@@ -263,6 +312,7 @@ def run(project,out=None,quiet=False,release=None):
     def sweep():
         """remove versions no record names. Under the lock: a version is published and recorded inside one hold of it, so none is in between."""
         with m._lock():
+            if dag is not None or any(d!=stg for d in (out/'.staging').glob('*')):return
             m._load(); keep={Path(a['path']).parts[:3] for a in m.d['artifacts'].values()}
             for g in store.glob('*/*'):
                 if ('.store',g.parent.name,g.name) not in keep: rm(g)
@@ -310,6 +360,7 @@ def run(project,out=None,quiet=False,release=None):
         if set(makes)&{'soundtrack','rendered','video','film'}: more+=voice.owed(m,P,True)
         ins=far; probs=m.problems(ins,POL)+obligations.run_problems(m,P,R,POL,inputs=ins)[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
     for st in P['stages']:
+        if dag is not None and 'run' in st:continue
         sid=st['id']; row=dict(stage=sid,state='',why=[],attempts=0,draft=False,makes=[],gates={}); S.append(row)
         try:
             if 'files' in st:
@@ -323,19 +374,33 @@ def run(project,out=None,quiet=False,release=None):
                 made[sid]=[source(f,kind) for f in st['files']]; row.update(state='REGISTERED',makes=made[sid]); log('INFO',f"{len(made[sid])} source files on record",stage=sid,state='REGISTERED'); continue
             need=st.get('needs',[]); dead=[n for n in need if n not in made]
             if dead: row.update(state='BLOCKED',why=[f'needs stage {n}, which did not complete' for n in dead]); log('WARN','blocked',stage=sid,state='BLOCKED'); continue
-            ins=[i for n in need for i in made[n]]; cwd=R/st.get('cwd','.')
+            dependency_ids=list(dict.fromkeys(i for n in need for i in made[n]))
+            ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
             for x in st['run'][1:]:                                 # every script the command names is an input too
                 if '{out}' in x or '{stage}' in x: continue
                 c=Path(fmt(x,'')); c=c if c.is_absolute() else cwd/c
                 if c.suffix=='.py' and c.is_file() and inside(c,(R,home)): ins+=[source(f) for f in closure(c,{})]
-            ins=list(dict.fromkeys(ins)); probs=blockers(ins,[o['kind'] for o in st['makes']])+lineage.unproven(m,ins,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
+            ins=list(dict.fromkeys(ins))
+            if 'inputs' in st:
+                aliases={os.path.normpath(o['path']):o['id'] for z in P['stages'] for o in z.get('makes',[])}
+                given_paths={}
+                for i,a in m.d['artifacts'].items():
+                    if Path(a['path']).parts[:1]!=('.store',):given_paths.setdefault(m.file(i).resolve(),set()).add(i)
+                scripts,reads=lineage.command_reads(st,home,aliases,given_paths)
+                hidden=[what for what,i in reads if i not in ins]
+                if hidden:
+                    row.update(state='BLOCKED',why=['selected direct inputs omit command read: '+x for x in hidden]);log('WARN','undeclared direct input',stage=sid,state='BLOCKED');continue
+            # All declared dependency artifacts are checked even if the command
+            # needs only selected siblings as actual direct parents.
+            guard_ids=list(dict.fromkeys(dependency_ids+ins))
+            probs=blockers(guard_ids,[o['kind'] for o in st['makes']])+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
             if probs and not diag:
                 row.update(state='BLOCKED',why=sorted({f"{p['code']} {p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '') for p in probs})); log('WARN','blocked by its inputs',stage=sid,state='BLOCKED'); continue
             snap=sorted((i,m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version']) for i in ins)
             # Every upstream input is rechecked at publication, not just the
             # immediate dependency records. Diagnostics can use failed gates,
             # not mutable or missing data.
-            all_snap={i:(m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version'],m.d['artifacts'][i]['sha256']) for i in above(ins)}
+            all_snap={i:(m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version'],m.d['artifacts'][i]['sha256']) for i in above(guard_ids)}
             def moved_inputs():
                 A=m.d['artifacts'];bad=[]
                 for i,(fp,version,h) in all_snap.items():
@@ -412,11 +477,62 @@ def run(project,out=None,quiet=False,release=None):
                 subprocess.run([fmt(x,t) for x in st['run']],cwd=cwd,capture_output=True); return Path(t)/st['makes'][0]['path']
             for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),rerun,m,o['id']))
         except Exception as x: row.update(state='FAILED',why=row['why']+[f'the runner could not finish this stage ({type(x).__name__}: {str(x)[:140]}). Nothing it made was recorded']); log('ERROR',row['why'][-1][:160],stage=sid,state='FAILED')
-    shutil.rmtree(stg,ignore_errors=True)
+    if dag is not None:
+        import dag_scheduler as D, dag_runner_adapter as A, manager as M
+        # Register inputs before constructing the scheduler.
+        rows={r['stage']:r for r in S}; raw=[z for z in P['stages'] if 'run' in z]
+        code={}; requirements={}; stages=[]
+        try:
+            if any(r['state']=='FAILED' for r in S):raise ValueError('source registration failed before DAG dispatch')
+            for z in raw:
+                sid=z['id']; cwd=R/z.get('cwd','.')
+                q=dict(department=z.get('department','data'),capabilities=['python-data'],resources={'cpu':1},quote_micro=0)
+                requirements[sid]=q;code[sid]=[]
+                for x in z['run'][1:]:
+                    if any(marker in x for marker in ('{out}','{stage}','{inputs}')):continue
+                    c=Path(fmt(x,''));c=c if c.is_absolute() else cwd/c
+                    if c.suffix=='.py' and c.is_file() and inside(c,(R,home)):code[sid]+=[source(f) for f in closure(c,{})]
+                code[sid]=list(dict.fromkeys(code[sid]))
+                stages.append(D.Stage(sid,tuple(n for n in z.get('needs',[]) if any(r['id']==n for r in raw)),tuple(D.Output(o['id'],o['path']) for o in z['makes']),tuple(q['resources'].items()),M.digest(dict(project=P['name'],stage=z,requirements=q)),1+z.get('retries',1),z.get('timeout',3600),bool(z.get('diagnostic'))))
+                rows[sid]=dict(stage=sid,state='',why=[],attempts=0,draft=True,makes=[],gates={})
+            def deps_of(z,deps):
+                return {n:made[n] if n in made else [r.id for r in deps[n].outputs] for n in z.get('needs',[])}
+            def direct(z,deps):
+                return list(dict.fromkeys(selected_inputs(z,deps_of(z,deps))+code[z['id']]))
+            def guard(z,deps,ids):
+                return list(dict.fromkeys([i for g in deps_of(z,deps).values() for i in g]+list(ids)))
+            def guard_block(ids,kinds):
+                return blockers(ids,kinds)+lineage.unproven(m,ids,P['stages'])
+            def gate(z,ids,p):
+                # Only raw data/report. Fixture may not run a media/replay command.
+                for i in ids:
+                    rows[z['id']]['gates'][i]=gateset.run_gates(m,i,POL,gateset.Ctx(R,P,m.file(i),None,m,i))
+            adapter=A.Adapter(manifest=m,project=P,home=home,out=out,staging=stg,run_id=rid,stages=stages,requirements=requirements,direct_inputs=direct,guard_inputs=guard,
+                blockers=guard_block,gate_outputs=gate,views=views,log=log,backend=dag.backend,clock=dag.clock)
+            cache_path=out/'dag-schedule.json';resume=[]
+            if cache_path.is_file():
+                try:resume=[D.Receipt.from_dict(x) for x in json.loads(cache_path.read_text())['receipts']]
+                except (ValueError,KeyError,TypeError):resume=[]
+            schedule=D.Scheduler(stages,{'workers':dag.workers,'cpu':dag.workers},adapter,clock=dag.clock,sleep=dag.sleep).run(resume=resume,budget_seconds=dag.budget_seconds)
+            dag_uncertain=bool(schedule['fatal'] or adapter.active or adapter.prepared or any(schedule['held_resources'].values()) or any(x in ('LAUNCH_UNCERTAIN','PUBLISH_UNCERTAIN','CANCEL_FAILED','ABORTED') for x in schedule['states'].values()))
+            for z in raw:
+                sid=z['id'];state=schedule['states'][sid];receipt=schedule['receipts'].get(sid)
+                row=rows[sid];row.update(state=state if state in ('RAN','CURRENT','BLOCKED') else 'FAILED',attempts=schedule['attempts'][sid],why=[schedule['reasons'].get(sid,'')],makes=[r.id for r in receipt.outputs] if receipt else [],draft=True,dag_state=state)
+            if not dag_uncertain:
+                tmp=stg/'dag-schedule.json';tmp.write_text(json.dumps(dict(format='diagnostic-dag-schedule-1',receipts=[r.record() for r in schedule['receipts'].values()],states=schedule['states']),sort_keys=True));os.replace(tmp,cache_path)
+        except Exception as e:
+            dag_uncertain=True
+            for z in raw:
+                row=rows.setdefault(z['id'],dict(stage=z['id'],why=[],attempts=0,draft=True,makes=[],gates={}))
+                if not row.get('state'):row.update(state='FAILED',why=['DAG coordinator could not prove safe completion: '+str(e)[:240]])
+        S=[rows[z['id']] for z in P['stages']]
+        if dag_uncertain:
+            log('ERROR','DAG coordinator state uncertain; retaining all staging and immutable versions',state='BLOCKED')
+    if not dag_uncertain:shutil.rmtree(stg,ignore_errors=True)
     try: (out/'.staging').rmdir()
     except OSError: pass
-    unlinked=views()
-    if not unlinked: sweep()
+    unlinked=[] if dag_uncertain else views()
+    if not unlinked and not dag_uncertain: sweep()
     # ---- report
     outs=[i for r in S if r['state'] in('RAN','CURRENT') for i in r['makes']]; 
     checked=list(dict.fromkeys([i for r in S if r['state'] in ('RAN','CURRENT','REGISTERED') for i in r['makes']]))
@@ -425,6 +541,8 @@ def run(project,out=None,quiet=False,release=None):
     probs=m.problems(checked,POL)+m.unwitnessed(checked,POL,gateset.witness(m)) if checked else []
     if a_film(): probs+=obligations.run_problems(m,P,R,POL)[0]; probs+=not_true(m,whole_result(),POL)
     probs=probs+on_the_side()+voice.owed(m,P,True)
+    if dag is not None:probs.append(dict(code='DAG FIXTURE ONLY',artifact='project',gate=None,detail='diagnostic backend is not a production capability or release authorisation'))
+    if dag_uncertain:probs.append(dict(code='DAG UNCERTAIN',artifact='project',gate=None,detail='child/commit state not proven terminal; staging retained'))
     m.keep_events(); auth=m.source_ok()
     if not auth: probs.append(dict(code='NOT AUTHORISED',artifact='source',gate='source',detail='no current owner signature authorizes release of this source'))
     bad=[r for r in S if r['state'] in('FAILED','BLOCKED')]+([dict(stage='(links)')] if unlinked else [])
@@ -460,7 +578,7 @@ if __name__=='__main__':
     if not a or not Path(a[0]).is_file(): sys.exit('say which project: python3 studio/run.py projects/NAME.json [--out DIR]')
     rel=(a[a.index('--release')+1],a[a.index('--release')+2]) if '--release' in a and len(a)>a.index('--release')+2 else None
     if '--release' in a and not rel: sys.exit('say what to release and where: --release FILE_ID DEST')
-    rep,code=run(a[0],out,release=rel)
+    rep,code=run(a[0],out,release=rel,dag=True if '--dag' in a else None)
     if code==2: print('\nthe project file is not valid; nothing was run'); sys.exit(2)
     if rel: print(f"{rel[0]}: {'RELEASED to '+rel[1] if rep.get('released') else 'NOT RELEASED'}")
     print(f"\n{rep['project']}: release {'BLOCKED' if rep['release']['blocked'] else 'CLEAR'}; report in {Path(out or R/'out'/rep['project'])/'gate-report.md'}"); sys.exit(code)

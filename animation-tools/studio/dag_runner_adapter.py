@@ -118,13 +118,14 @@ class Adapter:
                  direct_inputs,blockers,gate_outputs,views,log,backend,
                  manager=None,worker_for=None,terminal_evidence=None,accounting_for=None,
                  clock=time.monotonic,cancelled=lambda:False,policy=None,
-                 witness=None):
+                 witness=None,guard_inputs=None):
         self.m=manifest;self.project=project;self.home=Path(home);self.out=Path(out).resolve();self.staging=Path(staging).resolve();self.run_id=run_id
         self.stages={s.id:s for s in stages};self.raw={s['id']:s for s in project['stages'] if 'run' in s};self.req=requirements
         self.direct_inputs=direct_inputs;self.blockers=blockers;self.gate_outputs=gate_outputs;self.views=views;self.log=log;self.backend=backend
         self.manager=manager;self.worker_for=worker_for;self.terminal_evidence=terminal_evidence;self.accounting_for=accounting_for
         self.clock=clock;self.cancelled=cancelled;self.policy=PL.POLICY if policy is None else policy
         self.witness=witness or (lambda:gateset.witness(self.m))
+        self.guard_inputs=guard_inputs or (lambda z,deps,ids:ids)
         self.prepared={};self.active={};self.dependencies={};self.stage_plans={}
         need(self.m.root.resolve()==self.out and self.staging.parent==self.out/'.staging' and self.staging.is_dir(),'runner must provide its private staging root under OUT/.staging')
         need(self.staging.name==f'{run_id}-{os.getpid()}','staging directory must be this existing runner identity/PID')
@@ -158,7 +159,12 @@ class Adapter:
         need(all(i is not None and i in ids for _,i in reads),'command reads a file outside exact declared direct inputs')
         return tuple(sorted(ids))
     def _snapshot(self,s,deps):
-        ids=self.get_inputs(s,deps);refs=stable_inputs(self.m,ids)
+        ids=self.get_inputs(s,deps)
+        # Scheduler receipts must retain their full exact dependency closure,
+        # even when the worker receives only selected direct artifact IDs.
+        # Guard-only siblings are not worker aliases, inputs or direct parents.
+        guard_ids=self.guard_inputs(self.raw[s.id],deps,ids)
+        refs=stable_inputs(self.m,tuple(dict.fromkeys([*ids,*guard_ids,*[r.id for d in deps.values() for r in (*d.outputs,*d.snapshot.refs)]])))
         key=M.digest({'policy':M.digest(self.policy),'definition':s.definition_sha256})
         snap=D.check_snapshot(s,D.Snapshot(tuple(refs.values()),key),deps)
         return snap,ids
@@ -168,7 +174,7 @@ class Adapter:
         self.stage_plans[stage.id]=(snap,ids)
         return snap
     def _draft(self,z,ids):
-        p=self.blockers(ids,[o['kind'] for o in z['makes']])
+        p=self.blockers(self.guard_inputs(z,self.dependencies.get(z['id'],{}),ids),[o['kind'] for o in z['makes']])
         need(isinstance(p,list),'runner blocker callback must report findings')
         need(not p or bool(z.get('diagnostic')),'runner input gates blocked: '+str(p[:3]))
         return bool(z.get('diagnostic')) or bool(p)
@@ -191,7 +197,7 @@ class Adapter:
         # Only actual dependency outputs get immutable symlink aliases, no
         # mutable public OUT link, no unrelated sibling output directories.
         for r in snap.refs:
-            if r.id not in self.aliases:continue
+            if r.id not in self.aliases or r.id not in ids:continue
             alias=view/self.aliases[r.id];target=self.m.file(r.id).resolve()
             rec=self.m.d['artifacts'][r.id]
             need(Path(rec['path']).parts[:1]==('.store',) and not target.is_symlink(),'dependency view requires sealed registered output '+r.id)
@@ -245,6 +251,8 @@ class Adapter:
             mode=f.lstat().st_mode;need(not stat.S_ISLNK(mode) and (stat.S_ISDIR(mode) or (stat.S_ISREG(mode) and f.stat().st_nlink==1)),'unsafe output alias or special file: '+str(f))
         for o in p.attempt.stage.outputs:
             f=p.output/o.path;need(f.is_file() and f.stat().st_size>0,'attempt missing output '+o.id)
+            raw=next(x for x in self.raw[p.attempt.stage.id]['makes'] if x['id']==o.id)
+            need(raw['kind'] not in self.policy['raw'] or not RUN.media_signature(f),'raw media bytes disguised as data '+o.id)
     def _handle(self,h):
         need(isinstance(h,Handle) and h.attempt_id in self.active and self.active[h.attempt_id] is h.worker,'unknown/noncurrent worker handle')
         return self.prepared[h.attempt_id]
@@ -279,7 +287,7 @@ class Adapter:
             if Path(a['path']).parts[:2]!=('.store',z['id']) or Path(*Path(a['path']).parts[3:])!=Path(o['path']):return None
             if (a.get('shot'),a.get('frames'),a.get('draws'))!=(o.get('shot'),o.get('frames'),o.get('draws')):return None
             if [(x['id'],x['version'],x['fp'],x['sha256']) for x in sorted(a['parents'],key=lambda x:x['id'])]!=parents:return None
-            if not lineage.proven(self.m,i,z):return None
+            if not lineage.proven(self.m,i,z) or (o['kind'] in self.policy['raw'] and RUN.media_signature(self.m.file(i))):return None
             out.append(M.fresh_ref(self.m,i))
         return tuple(sorted(out,key=lambda r:r.id))
     def _gates(self,z,refs,p):
