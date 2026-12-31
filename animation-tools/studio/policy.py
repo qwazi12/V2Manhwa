@@ -9,6 +9,7 @@ import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends a
 from assets import pack_gate as PG
 from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH
 import sound_worker as SW
+from finish import sound_master as SM
 import motion_camera as MCAM
 import cel_on_record as CEL
 import shot_plan as SHOTS
@@ -24,7 +25,7 @@ POLICY=dict(
  parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
- internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','shot-plan','native-guides','native-preview-plan','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','sound-worker-pcm','sound-worker-report','background-layout','background-plate-catalog','background-requests','video'],
+ internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','shot-plan','native-guides','native-preview-plan','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES+'+'+LEG.RULES,'frames':timeline.RULES+'+'+LEG.RULES},
@@ -57,7 +58,8 @@ POLICY=dict(
   'final-mux-intent':{'master-intent':MUX.RULES,'master-mux':'owner-master-1'},
   'bloodshotlayers':{'bloodshot-pixels':BS.RULES,'bloodshot-art':'owner-art-1'},
   'sound-worker-pcm':{'sound-worker-pcm':SW.PCM_RULES},
-  'sound-worker-report':{'sound-worker-report':SW.RULES,'listening':'not-built'},
+  'sound-worker-report':{'sound-worker-report':SW.RULES,'listening':SM.LISTEN_RULES},
+  'sound-master':{'sound-master':SM.RULES},
   'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-4','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES,
             'actors':world_actors.RULES,             # everybody in the scene has a state, a reason and an answer to what happens, on screen or off (gates/world_actors.py)
             'composition':composition.RULES},        # a shot made from a source panel is framed as the panel is (size, facing, place), measured against the panel's record (gates/composition.py)

@@ -53,7 +53,7 @@ SUITES = {
     'c3_pack': 'regress/c3_pack.py', 'e3_backgrounds': 'regress/e3_backgrounds.py', 'e3_background_gate': 'regress/e3_background_gate.py','background_contracts':'regress/f_background_contracts.py',
     'f6_world_on_record': 'regress/f6_world_on_record.py','f6_plan_world':'regress/f6_plan_world.py', 'f6_actor_state': 'regress/f6_actor_state.py', 'f6_air': 'regress/f6_air.py',
     'f6_motion': 'regress/f6_motion.py', 'f6_motion_worker': 'regress/f6_motion_worker.py', 'f6_wind_adapter': 'regress/f6_wind_adapter.py','wind_physical':'regress/f_wind_physical.py',
-    'final_on_record':'regress/final_on_record.py','mux_worker':'regress/mux_worker.py','mux_execute':'regress/mux_execute.py','f8': 'regress/f8_finish.py', 'f8_bloodshot_scene': 'regress/f8_bloodshot_scene.py', 'f8_bloodshot_layers': 'regress/f8_bloodshot_layers.py', 'f8_bloodshot_worker':'regress/f8_bloodshot_worker.py',
+    'final_on_record':'regress/final_on_record.py','mux_worker':'regress/mux_worker.py','mux_execute':'regress/mux_execute.py','sound_master':'regress/sound_master.py','manager':'regress/manager.py','dag_scheduler':'regress/dag_scheduler.py','f8': 'regress/f8_finish.py', 'f8_bloodshot_scene': 'regress/f8_bloodshot_scene.py', 'f8_bloodshot_layers': 'regress/f8_bloodshot_layers.py', 'f8_bloodshot_worker':'regress/f8_bloodshot_worker.py',
     'f8_sound_worker': 'regress/f8_sound_worker.py', 'f5_reader_launch': 'regress/f5_reader_launch.py', 'f5_narration': 'regress/f5_narration.py',
     'f3_takeover': 'regress/f3_takeover.py', 'f_integration': 'regress/f_integration.py', 'f3_reuse': 'regress/f3_reuse.py',
     'f_routes': 'regress/f_routes.py', 'f6_camera_gate': 'regress/f6_camera_gate.py', 'f6_metric_layout': 'regress/f6_metric_layout.py',
