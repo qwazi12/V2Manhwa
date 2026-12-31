@@ -42,7 +42,7 @@ Exit code: 0 everything ran and nothing blocks a release; 3 everything ran but a
 1 a stage failed or was blocked; 2 the project file is not valid and nothing was run."""
 import sys,os,re,json,ast,subprocess,hashlib,time,random,uuid,datetime,shutil,unicodedata; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio')]
-import policy as PL, gateset, obligations, bodies; from manifest import Manifest,sha,Blocked,promote
+import policy as PL, gateset, obligations, bodies, conversion, voice; from manifest import Manifest,sha,Blocked,promote
 SKIP={'out','archive','audit','projects'}
 MEDIA={'.png','.jpg','.jpeg','.webp','.gif','.exr','.tif','.tiff','.mp4','.mov','.mkv','.webm','.avi','.wav','.mp3','.aac','.m4a','.flac'}      # a file of these is a picture, a film or a sound, and is made as such: never as a raw kind, which no gate looks at
 obligations.PART_OF.setdefault('motion','movement')          # motion-3 is the movement of a film as much as the older bake is
@@ -229,6 +229,8 @@ def run(project,out=None,quiet=False,release=None):
         if set(makes)&set(POL['picture']) and not kinds&{'bake','motion'}: more.append(dict(code='NO MOVEMENT',artifact='project',gate=None,detail='this stage makes pictures of a film and no movement is on record among what it is made from'))
         if 'motion' in kinds|set(makes) and kinds&set(POL['left_handed']): more.append(dict(code='MIXED HANDS',artifact='project',gate=None,detail='older left-handed data ('+', '.join(i for i in far if m.d['artifacts'][i]['kind'] in POL['left_handed'])+') and motion-3, which is right-handed, meet in this stage: a character could be mirrored without anybody noticing. There is no accepted record of a conversion yet, so this is always refused'))
         if not a_film(makes): return m.problems(ins,POL)+more
+        more+=conversion.unconverted(m,ins,makes)
+        if set(makes)&{'soundtrack','rendered','video','film'}: more+=voice.owed(m,P,True)
         ins=far; probs=m.problems(ins,POL)+obligations.run_problems(m,P,R,POL,inputs=ins)[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
     for st in P['stages']:
         sid=st['id']; row=dict(stage=sid,state='',why=[],attempts=0,draft=False,makes=[],gates={}); S.append(row)
@@ -308,7 +310,7 @@ def run(project,out=None,quiet=False,release=None):
     outs=[i for r in S if r['state'] in('RAN','CURRENT') for i in r['makes']]; 
     if a_film(): probs=(m.problems(outs,POL) if outs else [])+obligations.run_problems(m,P,R,POL)[0]; probs+=not_true(m,whole_result(),POL)
     else: probs=m.problems(outs,POL) if outs else []
-    probs=probs+on_the_side()
+    probs=probs+on_the_side()+voice.owed(m,P,True)
     m.keep_events(); auth=m.source_ok(); bad=[r for r in S if r['state'] in('FAILED','BLOCKED')]+([dict(stage='(links)')] if unlinked else [])
     import lineage                                              # here, because lineage reads this module
     try: LN=[f for f in lineage.check(project,out) if f['verdict'] not in('PASS','NOT APPLICABLE')]

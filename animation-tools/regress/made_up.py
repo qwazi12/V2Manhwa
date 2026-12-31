@@ -172,17 +172,26 @@ def legacy(spec_file, out):
 
 # ---------------------------------------------------------------- sound
 CUES = [('tap', .25, 320), ('knock', .6, 140)]
+def cues_of(spec): return CUES + [('footstep', .8, 220)] * bool(spec.get('footstep'))
 def cues(spec_file, motion, out):
     spec = load(spec_file); L = spec['seconds']
-    save(out, dict(format='sound-plan-2', seconds=L, sample_rate=48000, rates=spec['fps'], cues=[dict(id=i, kind='tap', t=t * L, source=spec['people'][0]['id'], tolerance=.03) for i, t, _ in CUES], unheard=[], silences=[], loudness=dict(lufs=-20, tolerance=2), motion=dict(sha256=sha(motion))))
+    save(out, dict(format='sound-plan-2', seconds=L, sample_rate=48000, rates=spec['fps'], cues=[dict(id=i, kind='tap', t=t * L, source=spec['people'][0]['id'], tolerance=.03) for i, t, _ in cues_of(spec)], unheard=[], silences=[], loudness=dict(lufs=-20, tolerance=2), motion=dict(sha256=sha(motion))))
 def sound(spec_file, plan, out):
     spec = load(spec_file); out = Path(out); out.mkdir(parents=True, exist_ok=True); sr = load(plan)['sample_rate']; L = spec['seconds']; bad = spec.get('faults', {})
     x = .0045 * np.random.default_rng(7).standard_normal(round(L * sr)); n = int(.09 * sr); t = np.arange(n) / sr
-    for i, at, f in CUES:
+    for i, at, f in cues_of(spec):
         if bad.get('missing cue') != i: s = int(at * L * sr); x[s:s + n] += .3 * (np.sin(2 * np.pi * f * t) + .5 * np.random.default_rng(f).standard_normal(n)) * np.exp(-t * 55)
     def wav(name, y): w = wave.open(str(out / name), 'wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr); w.writeframes((np.repeat(np.clip(y, -1, 1)[:, None], 2, 1) * 32767).astype('<i2').tobytes()); w.close()
     import soundtrack as SN
     wav('mix.wav', x); wav('mix.wav', x * 10 ** ((-20 - SN.lufs(out / 'mix.wav')) / 20)); ref = dict(path='mix.wav', sha256=sha(out / 'mix.wav')); save(out / 'soundtrack.json', dict(format='soundtrack-1', files=[dict(ref, rate=f) for f in spec['fps']], mix=ref))
+
+
+def convert(source, out, how=''):
+    """older geometry through the converter; 'changed' alters one number of the receipt afterwards"""
+    sys.path.append(str(R / 'grey3d')); import motion3_conversion as MC
+    b = MC.convert(Path(source).read_bytes(), sha(source))
+    if how == 'changed': d = json.loads(b); d['output']['records'][0]['value'][0] += 1.; b = MC.canonical_bytes(d)
+    Path(out).write_bytes(b)
 
 
 def skeleton(sheet, out):
@@ -192,4 +201,4 @@ def skeleton(sheet, out):
 
 if __name__ == '__main__':
     if len(sys.argv) < 2: print('a helper of regress/f_all.py; nothing to run by itself'); sys.exit(0)
-    dict(skeleton=skeleton, move=move, view=view, cel=cel, paint=paint, drawings=drawings, legacy=legacy, cues=cues, sound=sound)[sys.argv[1]](*sys.argv[2:])
+    dict(convert=convert, skeleton=skeleton, move=move, view=view, cel=cel, paint=paint, drawings=drawings, legacy=legacy, cues=cues, sound=sound)[sys.argv[1]](*sys.argv[2:])

@@ -6,7 +6,7 @@ A check that crashes, or stops the process, is a FAIL on record. A check that re
 All of a gate's evidence is kept on the verdict, the passing lines too, so what was covered can be read back."""
 import sys,json,hashlib,importlib.util; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'world')]
-import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors, composition, soundtrack, bodies, signer, art_on_record
+import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors, composition, soundtrack, bodies, signer, art_on_record, conversion, voice
 from findings import shaped
 from manifest import sha
 rec=CK.rec
@@ -102,6 +102,9 @@ ROUTES={
  'art-records':{'actors':(art_on_record.gate,['finish/art_on_record.py','finish/art_actors.py','finish/guides.py','finish/fixture_art.py','grey3d/cam.py'])},
  'video':{'delivered':(bodies.delivered,['gates/timeline.py','gates/bodies.py'])},
  'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},
+ 'audio-intent':{'audio-intent':(voice.intent,['gates/voice.py'])},
+ 'narration':{'narration':(voice.timing,['gates/voice.py','narration/align.py','grey3d/motion3_clock.py'])},
+ 'conversion':{'conversion':(conversion.gate,['gates/conversion.py','grey3d/motion3_conversion.py','grey3d/motion3_coordinates.py'])},
  'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','gates/rendered.py'])},
 }
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)

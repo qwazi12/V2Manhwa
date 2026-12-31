@@ -32,7 +32,7 @@ def project(home, name, faults=None, upto='sound', edit=None, movement=None, pla
     sheets = [home / 'cast' / b / f'{b}.json' for b in bodies]; cels = []
     for p in spec['people']:
         for n, s, _, _ in U.parts(): i = U.ident(p['id'], n, s); f = home / 'layers' / f'{i}.json'; U.cel(home / 'spec.json', i, f); cels.append((f, dict(actor=p['id'], side=s, part=n)))
-    write(home / 'plan.json', dict(dict(shots=[dict(id='S1', t=[0, L])], cast=[dict(id=p['id']) for p in spec['people']]), **(plan or {}))); write(home / 'coverage.json', dict(export=dict(id=name + '-cut', fps=spec['fps'][0], frames=round(L * spec['fps'][0])), sound=[dict(id='tap', kind='sfx', t=[.25 * L, .25 * L + .05])], waivers=[]))
+    write(home / 'plan.json', dict(dict(shots=[dict(id='S1', t=[0, L])], cast=[dict(id=p['id']) for p in spec['people']]), **(plan or {}))); write(home / 'coverage.json', dict(export=dict(id=name + '-cut', fps=spec['fps'][0], frames=round(L * spec['fps'][0])), sound=[dict(id='tap', kind='sfx', t=[.25 * L, .25 * L + .05])] + [dict(id='footstep', kind='sfx', t=[.8 * L, .8 * L + .05])] * bool(spec.get('footstep')), waivers=[]))
     data = [home / 'spec.json', home / 'plan.json', R / 'grey3d/run_table.json']; diag = dict(diagnostic=True)
     S = [dict(id='plans', kind='data', files=[str(f) for f in data], assets=naming(data, 'the made-up plan'), department='planning'),
          dict(id='owed', kind='coverage', files=[str(home / 'coverage.json')], assets=naming([home / 'coverage.json'], 'what else the film owes'), department='planning'),
@@ -42,13 +42,15 @@ def project(home, name, faults=None, upto='sound', edit=None, movement=None, pla
     if movement is not None: write(home / 'given.json', movement); S[0]['files'].append(str(home / 'given.json')); S[0]['assets'].update(naming([home / 'given.json'], 'a movement made elsewhere'))
     S.append(dict(id='move', needs=['plans', 'sheets'] + sks, run=['{py}', MU, 'move', spec_, '{stage}/motion.json', *[f'{{out}}/sk-{b}.json' for b in bodies]] if movement is None else ['{py}', '-c', 'import sys,shutil; shutil.copy(sys.argv[1],sys.argv[2])', str(home / 'given.json'), '{stage}/motion.json'],
                   makes=[dict(id='motion', kind='motion', path='motion.json')], department='animation', **diag))
-    if upto != 'move':
+    if upto == 'sound':
         S.append(dict(id='view', needs=['plans', 'move'], run=['{py}', MU, 'view', spec_, mo, '{stage}/camera.json', '{stage}/picture-plan.json'], makes=[dict(id='camera', kind='camera', path='camera.json'), dict(id='picture-plan', kind='picture-plan', path='picture-plan.json')], department='camera', **diag))
         S.append(dict(id='layers', kind='cel', files=[str(f) for f, _ in cels], assets={str(f): dict(sha256=sha(f), draws=w, **{'is': f"the drawn {w['part']} of {w['actor']}"}) for f, w in cels}, department='drawing'))
         S.append(dict(id='film', needs=['plans', 'move', 'view', 'layers'], run=['{py}', MU, 'paint', spec_, mo, '{out}/camera.json', '{out}/picture-plan.json', '{stage}/film', *[str(f) for f, _ in cels]],
                       makes=[dict(id='pictures', kind='rendered', path='film/rendered.json')] + [dict(id=f'video-{f}', kind='video', path=f'film/film-{f}.mov', fps=f) for f in spec['fps']], department='compositing', **diag))
+    if upto in ('sound', 'heard'):
         S.append(dict(id='cues', needs=['plans', 'move'], run=['{py}', MU, 'cues', spec_, mo, '{stage}/sound-plan.json'], makes=[dict(id='sound-plan', kind='sound-plan', path='sound-plan.json')], department='sound', **diag))
         S.append(dict(id='sound', needs=['plans', 'move', 'cues'], run=['{py}', MU, 'sound', spec_, '{out}/sound-plan.json', '{stage}/sound'], makes=[dict(id='soundtrack', kind='soundtrack', path='sound/soundtrack.json')], department='sound', **diag))
+    if upto == 'sound':
         S.append(dict(id='copy', needs=['film'], run=['{py}', '-c', 'import sys,shutil; shutil.copy(sys.argv[1],sys.argv[2])', '{out}/film/rendered.json', '{stage}/copy.json'], makes=[dict(id='copy', kind='data', path='copy.json')], department='compositing', **diag))
         S.append(dict(id='far', needs=['copy'], run=['{py}', '-c', 'import sys,shutil; shutil.copy(sys.argv[1],sys.argv[2])', '{out}/copy.json', '{stage}/far.json'], makes=[dict(id='far', kind='data', path='far.json')], department='editing'))      # not a draft, and three stages after the movement
     P = dict(name=name, source=dict(origin='made up for a test'), fps=spec['fps'], plan=str(home / 'plan.json'), coverage=str(home / 'coverage.json'), stages=S)
@@ -77,12 +79,12 @@ def report(name, ok, said, word=None): OUT.append((name, bool(ok))); print(f"{wo
 # ---------------------------------------------------------------- the faults
 def f3(what, **k):
     """a movement of the grip fixtures of f3: its functions, taken from its text, because the file runs its suite when it is imported"""
-    t = ast.parse(next((R / 'regress').glob('f3_*.py')).read_text()); keep = [n for n in t.body if isinstance(n, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef)) or isinstance(n, ast.Assign) or (isinstance(n, ast.Expr) and 'path' in ast.unparse(n)) or (isinstance(n, ast.For) and 'path' in ast.unparse(n))]
+    t = ast.parse(next((R / 'regress').glob('f3_*.py')).read_text()); keep = [n for n in t.body if isinstance(n, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef)) or isinstance(n, ast.Assign) or (isinstance(n, ast.Expr) and 'path' in ast.unparse(n)) or (isinstance(n, ast.For) and any(w in ast.unparse(n) for w in ('path', 'SKELETONS')))]
     space = dict(__file__=str(R / 'regress/f3_x.py'), __name__='f3_parts')
     for n in keep:
         try: exec(compile(ast.Module([n], []), 'f3', 'exec'), space)
         except Exception: continue                     # an assignment that belongs to its command line
-    return space[what](240, **k).data()
+    return space[what](240, **k).data(), space['FOLDER']
 def swap(home):
     """another valid layer in the place of the named one, with its own true hash on record"""
     def edit(P, h): f = h / 'layers' / 'ada.R.hand.json'; f.write_text((h / 'layers' / 'bo.R.hand.json').read_text())
@@ -92,6 +94,11 @@ def no_checker(P, h): P['stages'].append(dict(id='backdrop', needs=['plans'], ru
 def other_hands(P, h):
     P['stages'] += [dict(id='old', needs=['plans'], run=['{py}', '-c', "import sys; open(sys.argv[1],'w').write('{}')", '{stage}/bake.json'], makes=[dict(id='old', kind='bake', path='bake.json')], department='animation', diagnostic=True),
                     dict(id='both', needs=['old', 'move'], run=['{py}', '-c', "import sys; open(sys.argv[1],'w').write('x')", '{stage}/both.txt'], makes=[dict(id='both', kind='data', path='both.txt')], department='animation')]
+def with_bodies(P, h, folder):
+    """the skeletons of f3's two people, each on record as one, for the movement that names them"""
+    S = P['stages']; at = next(i for i, s in enumerate(S) if s['id'] == 'move')
+    for w in ('p', 'q'):
+        f = h / f'body-{w}.json'; shutil.copy(folder / f'{w}.json', f); S[0]['files'].append(str(f)); S[0]['assets'].update(naming([f], 'a made-up body')); S[at]['needs'].append('body-' + w); S.insert(at, dict(id='body-' + w, needs=['plans'], run=['{py}', '-c', 'import sys,shutil; shutil.copy(sys.argv[1],sys.argv[2])', str(f), '{stage}/' + f.name], makes=[dict(id='body-' + w, kind='skeleton', path=f.name)], department='character', diagnostic=True)); at += 1
 def ready_wanted(P, h): next(s for s in P['stages'] if s['id'] == 'move').pop('diagnostic')
 
 # name: (rules one of which has to fail anew, made-up fault, how far the project goes, other settings)
@@ -162,6 +169,61 @@ def older_drawings():
     report('drawn: an arm that is really hidden', D4 and hidden and not [f for f in D4 if f['verdict'] == 'FAIL'] and all('reason' in f for f in hidden), f"{len(hidden)} seams of hidden parts are NOT APPLICABLE with a reason ({(hidden[0].get('reason') if hidden else None)}); {sum(not m for m in marks.values())} drawn parts give no landmark; failing: {[(f['rule'], f['entity'], f['observed'][:100]) for f in D4 if f['verdict'] == 'FAIL'][:3] or 'none'}")
 
 
+# ---------------------------------------------------------------- narration: by what the film is meant to be
+def intends(narration, reason='the story asks for it', **more):
+    def edit(P, h): f = h / 'intent.json'; write(f, dict(format='audio-intent-1', narration=narration, reason=reason, effects=True, **more)); P['stages'].insert(1, dict(id='intent', kind='audio-intent', files=[str(f)], assets=naming([f], 'whether the film has a voice'), department='planning'))
+    return edit
+def narration_set(home, times, ends, common=True):
+    """a project that is only its narration: made-up words with their times (in ticks of 240), a silent file of that length and a shot for every word"""
+    import wave
+    home.mkdir(parents=True); text = b'A boy'; (home / 'text.txt').write_bytes(text); w = wave.open(str(home / 'voice.wav'), 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(bytes(2 * 100 * ends)); w.close(); q = lambda n: [n, 240]
+    write(home / 'words.json', dict(format='narration-words-1', version=1, text_sha256=sha(home / 'text.txt'), audio_sha256=sha(home / 'voice.wav'), audio_duration=q(ends), words=[dict(i=i, chars=c, text=t, time=[q(a), q(b)]) for i, (c, t, (a, b)) in enumerate(zip(([0, 1], [2, 5]), ('A', 'boy'), times))])); write(home / 'scope.json', dict(format='narration-source-scope-1', version=1, source_ids=['one', 'two']))
+    gaps = [(a, b) for a, b in zip([0] + [t[1] for t in times], [t[0] for t in times] + [ends]) if a < b]
+    write(home / 'shots.json', dict(format='narration-semantic-plan-1', version=1, text_sha256=sha(home / 'text.txt'), audio_sha256=sha(home / 'voice.wav'), words_sha256=sha(home / 'words.json'), scope_sha256=sha(home / 'scope.json'), beats=[dict(id=f'beat-{s}', source_ids=[s], word_range=[i, i + 1], shots=[dict(id=f'shot-{s}', source_ids=[s], word_range=[i, i + 1], fixed_silence=None)]) for i, s in enumerate(('one', 'two'))],
+                                    silences=[dict(id=f'gap-{i}', time=[q(a), q(b)], kind='hold', intent='wait', source_ids=['one' if i < 2 else 'two']) for i, (a, b) in enumerate(gaps)]))
+    F = dict(text='text.txt', audio='voice.wav', words='words.json', scope='scope.json', plan='shots.json'); write(home / 'set.json', dict(format='narration-set-1', **{k: sha(home / v) for k, v in F.items()})); files = [home / v for v in (*F.values(), 'set.json')]
+    P = dict(name='voice', source=dict(origin='made up'), fps=[24, 48, 60], stages=[dict(id='words', kind='data', files=[str(f) for f in files], assets=naming(files, 'made-up narration'), department='sound'),
+             dict(id='voice', needs=['words'], run=['{py}', '-c', 'import sys,shutil; shutil.copy(sys.argv[1],sys.argv[2])', str(home / 'set.json'), '{stage}/voice.json'], makes=[dict(id='voice', kind='narration', path='voice.json')], department='sound')])
+    intends('spoken')(P, home); write(home / 'project.json', P); return home / 'project.json'
+
+
+def narration():
+    spec = dict(SPECS['station'], footstep=True); heard = lambda r: {(f['rule'], f['entity'], f['verdict']) for f in r.F if f['of'] == 'soundtrack'}; owes = lambda r: any('footstep' in str(p) for p in r.P if p['code'].startswith('COVERAGE')); no_voice = lambda r: [p for p in r.P if p['code'] == 'NARRATION MISSING']
+    make = lambda name, edit, faults=None, plan=None: Result(project(TMP / name, 'station', faults, 'heard', edit=edit, spec=spec, plan=plan)); lost = {'missing cue': 'footstep'}; failed = lambda r: ('SND-04', 'footstep', 'FAIL') in heard(r) and r.code == 1
+    a = make('wordless', intends('wordless')); n = [f for f in a.F if f['of'].startswith('audio-intent')]; na = [f for f in n if f['verdict'] == 'NOT APPLICABLE']
+    report('narration: wordless', {f['rule'] for f in na} == {'NAR-02', 'NAR-03', 'CUT-01'} and all(f['reason']['type'] == 'wordless' for f in na) and not no_voice(a) and ('SND-04', 'footstep', 'PASS') in heard(a) and owes(a) and not [f for f in a.F if f['verdict'] == 'NOT APPLICABLE' and f['rule'].startswith('SND')], f"narration alone is NOT APPLICABLE, with the reason {na[0]['reason'] if na else None}; the footstep is judged ({sorted(v for r, e, v in heard(a) if e == 'footstep')}) and still owed: {owes(a)}")
+    b = make('wordless-lost', intends('wordless'), lost); report('narration: wordless, footstep missing', failed(b), 'SND-04 fails on the footstep: wordless gives up no effect')
+    c = make('spoken-nothing', intends('spoken')); report('narration: spoken without a voice', no_voice(c) and c.code != 0 and c.rep['release']['blocked'] and not [f for f in c.F if f['verdict'] == 'NOT APPLICABLE' and f['rule'].startswith('NAR')], f"exit {c.code}: {[p['detail'][:90] for p in no_voice(c)]}")
+    d = make('spoken-lost', intends('spoken'), lost); report('narration: spoken without a voice, footstep missing', failed(d) and no_voice(d), 'both are reported: the voice and the footstep')
+    e = make('wordless-voiced', intends('wordless'), None, dict(narration=[dict(id='line', t=[.1, .3], text='made up')])); report('narration: wordless with a voice', ('NAR-01', 'audio-intent:intent') in e.fails, next((f['observed'] for f in e.F if f['rule'] == 'NAR-01'), ''))
+    g = Result(project(TMP / 'no-intent', 'station', None, 'heard', spec=spec)); report('narration: nobody said', any(p['code'] == 'AUDIO INTENT MISSING' for p in g.P), 'a film with sound and no intent on record is held back, not taken for wordless')
+    v = Result(narration_set(TMP / 'voice', [(2, 30), (50, 100)], 120)); V = {f['rule']: f['verdict'] for f in v.F if f['of'] == 'voice'}; report('narration: spoken', V == {'NAR-02': 'PASS', 'NAR-03': 'NEEDS REVIEW', 'CUT-01': 'PASS'}, f'{V}: a person still has to listen')
+    t = Result(narration_set(TMP / 'tight', [(2, 9), (11, 100)], 120)); f = next((f for f in t.F if f['rule'] == 'CUT-01' and f['verdict'] == 'FAIL'), {}); o = f.get('observed', ''); order = [q for q in t.orders if q['rule'].endswith('CUT-01')]
+    report('narration: no common cut', all(w in o for w in ('replan required', '24: tick 10', '48: tick 10', '60: none', 'all together: none', '24, 48, 60')) and not [x for x in t.fails if x[0].startswith(('NAR', 'SND'))] and t.code == 1 and order and order[0]['department'] == 'planning', f"{o}; order for {order[0]['department'] if order else 'nobody'}")
+
+
+# ---------------------------------------------------------------- older geometry, converted once
+def conversion():
+    old = lambda z=3.: dict(format='legacy-explicit-metric-geometry-1', version=1, basis='legacy-grey3d-lh-yup-m', records=[dict(id='marker', kind='position_m', value=[1., 2., z]), dict(id='wind', kind='velocity_mps', value=[0., 0., 1.])])
+    def make(name, edit=None, sources=None, conversions=(('turned', 'old.json', ''),), extra=(), seal=None):
+        h = TMP / ('turn-' + name); h.mkdir(); sources = sources or {'old.json': old()}
+        for f, d in sources.items(): write(h / f, d)
+        files = [h / f for f in sources]; S = [dict(id='given', kind='data', files=[str(f) for f in files], assets=naming(files, 'older geometry'), department='animation')] + [dict(id=i, needs=['given'], run=['{py}', MU, 'convert', str(h / f), '{stage}/' + i + '.json', *([how] if how else [])], makes=[dict(id=i, kind='conversion', path=i + '.json')], department='animation') for i, f, how in conversions] + list(extra)
+        if len(sources) > 1:
+            S = [dict(id='given-' + f.stem, kind='data', files=[str(f)], assets=naming([f], 'older geometry'), department='animation') for f in files] + S[1:]
+            for s, (_, f, _) in zip(S[len(files):], conversions): s['needs'] = ['given-' + Path(f).stem]
+        write(h / 'p.json', dict(name='turn', source=dict(origin='made up'), stages=S))
+        if seal: seal(h)
+        return Result(h / 'p.json')
+    a = make('ok'); V = {f['rule']: f['verdict'] for f in a.F if f['of'] == 'turned'}; report('conversion: converted', V == {'CNV-01': 'PASS', 'CNV-02': 'PASS', 'CNV-03': 'PASS'} and a.code == 3, V)
+    said = lambda r, rule: next((f"{f['of']}: {f['observed']}" for f in r.F if f['rule'] == rule and f['verdict'] == 'FAIL'), '')
+    b = make('changed', conversions=(('turned', 'old.json', 'changed'),)); report('conversion: receipt changed', said(b, 'CNV-01') and b.code == 1, said(b, 'CNV-01'))
+    c = make('twice', conversions=(('turned', 'old.json', ''), ('again', 'old.json', ''))); report('conversion: converted twice', said(c, 'CNV-03') and c.code == 1, said(c, 'CNV-03'))
+    new = old(-3.); new['records'][1]['value'] = [0., 0., -1.]; d = make('relabelled', sources={'old.json': old(), 'as-old.json': new}, conversions=(('turned', 'old.json', ''), ('back', 'as-old.json', ''))); report('conversion: converted passed off as old', 'already converted' in said(d, 'CNV-02') and d.code == 1, said(d, 'CNV-02'))
+    e = make('swapped', seal=lambda h: write(h / 'old.json', old(4.))); report('conversion: source swapped', said(e, 'CNV-02') and e.code == 1, said(e, 'CNV-02'))
+    g = make('straight', conversions=(), extra=[dict(id='move', needs=['given'], run=['{py}', '-c', "import sys; open(sys.argv[1],'w').write('{}')", '{stage}/m.json'], makes=[dict(id='move', kind='motion', path='m.json')], department='animation')]); report('conversion: older geometry straight into a movement', g.stages['move']['state'] == 'BLOCKED' and any('MIXED HANDS' in w for w in g.stages['move']['why']), g.stages['move']['why'][:2])
+
+
 def one_fault(name, base):
     want, faults, upto, more = FAULTS[name]; r = Result(project(TMP / name.replace(' ', '-').replace(',', ''), 'harbour', faults, upto, **more)); new = r.fails - base.fails; hit = sorted({f for f in new if any(f[0].rsplit('/', 1)[-1].startswith(w) for w in want)}, key=str)
     blocked = r.code != 0 and r.rep['release']['blocked']; order = [o for o in r.orders if any(o['rule'].rsplit('/', 1)[-1] == h[0].rsplit('/', 1)[-1] for h in hit)]
@@ -185,16 +247,16 @@ def rest(base, want):
         r = Result(project(TMP / 'observer', 'harbour', {'renderer says observer': True})); strip = lambda q: {(f['rule'], f.get('entity'), f['verdict']) for f in q.F if f['of'] == 'pictures'}; waits = sum(f['verdict'] == 'NEEDS REVIEW' for f in r.F if f['of'] == 'pictures'); report('renderer says observer', strip(r) == strip(base) and waits, f'the pictures are judged exactly as with labels from the renderer; {waits} lines wait for a person')
     def like(name, words, edit, says, upto='sound', **k):
         if not want(name): return
-        r = Result(project(TMP / name.replace(' ', '-'), 'harbour', None, upto, edit=edit, **k)); hits = [p for p in r.P if says(p) and (p['code'], p['artifact']) not in base.codes] or [w for s, x in r.stages.items() for w in x['why'] if says(dict(code=w, artifact='', detail=w, gate=''))]
+        r = Result(project(TMP / name.replace(' ', '-'), 'harbour', None, upto, edit=edit, **k)); hits = [p for p in r.P if says(p) and (p['code'], p['artifact'], p['detail']) not in {(q['code'], q['artifact'], q['detail']) for q in base.P}] or [w for s, x in r.stages.items() for w in x['why'] if says(dict(code=w, artifact='', detail=w, gate=''))]
         new = [f for f in r.F if f['verdict'] == 'FAIL' and says(dict(code=f['rule'], artifact=f.get('entity'), detail=f['observed'], gate=''))]; report(name, (hits or new) and r.code != 0, f"{words}: {[(h['code'], h['artifact'], h['detail'][:150]) if isinstance(h, dict) else h for h in (hits or [])[:2]] or [n['observed'][:150] for n in new[:2]] or 'NOT CAUGHT; exit %d' % r.code}", None if hits or new else 'MISS')
     like('swapped asset with a new valid hash', 'LIN-05', swap(None), lambda p: 'not the asset the plan names' in p['detail'])
     like('undeclared input', 'LIN-01', undeclared, lambda p: 'secret' in p['detail'])
     like('missing checker', 'a kind no gate is built for', no_checker, lambda p: p['code'].startswith('NOT BUILT') and p['artifact'] == 'backdrop', 'move')
     like('old left-handed data beside motion-3', 'refused before it runs', other_hands, lambda p: 'MIXED HANDS' in p['code'], 'move')
     like('not ready to be animated', 'BND-03, before the stage runs', ready_wanted, lambda p: 'NOT READY' in p['code'], 'move')
-    like('untrue NOT APPLICABLE', 'the plan has a hand holding something and the movement says no rule about hands applies', None, lambda p: p['code'] == 'UNTRUE NOT APPLICABLE' and 'GRP' in p['detail'], 'move', plan=dict(contacts=[dict(id='holds the rail', a=dict(actor='ada', part='Lhand'), b=dict(object='rail', surface='top'), t=[0, .5], mode='grip')]))
+    like('untrue NOT APPLICABLE', 'the plan has a hand holding something and the movement says no rule about hands applies', None, lambda p: p['code'] == 'UNTRUE NOT APPLICABLE' and 'GRP' in p['detail'], 'move', plan=dict(contacts=[dict(id='holds the rail', a=dict(actor='ada', part='Lhand'), b=dict(actor='bo', part='Lforearm'), t=[0, .5], mode='grip')]))
     if want('fist opened late'):
-        a, b = (Result(project(TMP / f'fist{n}', 'harbour', None, 'move', movement=f3('pull', **k), spec=dict(SPECS['harbour'], seconds=2.1), plan=dict(cast=[dict(id='p'), dict(id='q')]))) for n, k in ((0, {}), (1, dict(stays=.3)))); new = sorted(x for x in b.fails - a.fails if x[0].startswith('GRP')); report('fist opened late', new, f"{new or 'NOT CAUGHT: the hand stays closed .3 s after the hold is said to end'}; the same grip let go in time fails: {sorted({x[0] for x in a.fails if x[0].startswith('GRP')}) or 'nothing about hands'}", None if new else 'MISS')
+        a, b = (Result(project(TMP / f'fist{n}', 'harbour', None, 'move', movement=(q := f3('pull', **k))[0], edit=lambda P, h, q=q: with_bodies(P, h, q[1]), spec=dict(SPECS['harbour'], seconds=2.1), plan=dict(cast=[dict(id='p'), dict(id='q')]))) for n, k in ((0, {}), (1, dict(stays=.3)))); new = sorted(x for x in b.fails - a.fails if x[0].startswith('GRP')); report('fist opened late', new, f"{new or 'NOT CAUGHT: the hand stays closed .3 s after the hold is said to end'}; the same grip let go in time fails: {sorted({x[0] for x in a.fails if x[0].startswith('GRP')}) or 'nothing about hands'}", None if new else 'MISS')
     if want('stale approval'):
         stale_approval()
 
@@ -218,10 +280,12 @@ if __name__ == '__main__':
     t0 = time.time(); TMP = Path(a.keep or tempfile.mkdtemp(prefix='f-all-')); TMP.mkdir(exist_ok=True, parents=True); SHEETS = TMP / 'sheets'
     for b in ('tall', 'small'): X.write_sheet(SHEETS / f'mannequin-{b}', b)
     with ThreadPoolExecutor(a.jobs) as pool:
-        others = [pool.submit(control, n) for n in ('orchard', 'station') if want('control ' + n)]; base = pool.submit(control, 'harbour').result() if any(w not in 'drawn stale approval' for w in a.words or ['any']) else None; jobs = [pool.submit(one_fault, n, base) for n in FAULTS if want(n)]
+        others = [pool.submit(control, n) for n in ('orchard', 'station') if want('control ' + n)]; base = pool.submit(control, 'harbour').result() if any(w not in 'drawn stale approval narration conversion' for w in (a.words or ['any'])) else None; jobs = [pool.submit(one_fault, n, base) for n in FAULTS if want(n)]
         for j in others + jobs: j.result()
     if base: rest(base, want)
     elif want('stale approval'): stale_approval()
+    if want('narration'): narration()
+    if want('conversion'): conversion()
     if want('drawn'): older_drawings()
     if not a.keep: subprocess.run(['chmod', '-R', 'u+w', str(TMP)]); shutil.rmtree(TMP, ignore_errors=True)
     bad = [n for n, ok in OUT if not ok]; print(f"\nF-ALL: {len(OUT) - len(bad)} of {len(OUT)} ok in {time.time() - t0:.0f} s" + (f"; not ok: {', '.join(bad)}" if bad else '')); sys.exit(1 if bad or not OUT else 0)
