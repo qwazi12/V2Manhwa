@@ -20,7 +20,7 @@ from plan import schema as PLAN
 from world import plan_world as PW,wind_adapter as WIND
 from grey3d.motion3_clock import MotionClock,export_rate
 
-RULES='world-source-1'
+RULES='world-source-2'
 FORMAT='world-source-evidence-1'
 KIND='world-source-evidence'
 ASSUMPTION='world-engineering-assumption-1'
@@ -126,6 +126,16 @@ def context(ledger,rec,a):
             need(u in by and u not in omitted,'unknown/excluded source unit in shot')
             first.setdefault(u,lo)
     need(at==P['timing']['frames'],'plan shot scope incomplete')
+    # A later told action sharing an editorial shot is still not source
+    # evidence for an earlier state. Use its first exact timed onset where
+    # the source unit has told actions; visual-only units retain shot entry.
+    onset={}
+    for q in P.get('actions',[]):
+        if q.get('role')=='told' and q.get('unit') in first:
+            f=P['timing']['actions'][q['id']]['f'][0]
+            need(type(f) is int and 0<=f<=P['timing']['frames'],'invalid source action onset')
+            u=q['unit'];onset[u]=min(onset.get(u,f*step),f*step)
+    for u,v in onset.items():first[u]=max(first[u],v)
     need([(q['id'],q['i']) for q in S['shots']]==[(q['id'],[v*step for v in q['f']]) for q in P['shots']],'stage shot scope differs from source plan')
     return values,clock,by,first,shots
 
@@ -223,6 +233,24 @@ def quote(values,first,by,unit,span,quote,scope):
     need(unit in by and unit in first and first[unit]<=scope[0],'source unit is excluded, not shown yet, or future')
     t=by[unit]['text'];need(isinstance(span,list) and len(span)==2 and all(type(v) is int for v in span) and 0<=span[0]<span[1]<=len(t)
          and text(quote) and t[span[0]:span[1]]==quote,'source quote/span is not exact current source')
+def field_units(path,value):
+    """Exact unit convention for the typed field, not arbitrary source prose."""
+    k=path.rsplit('/',1)[-1]
+    if k in ('i','window','cuts','at_i'):return 'native-sample'
+    if k=='samples':return 'typed-native-series'
+    if k.endswith('_mps2'):return 'm/s^2'
+    if k.endswith('_mps') or k=='speed':return 'm/s'
+    if k.endswith('_kg_s'):return 'kg/s'
+    if k.endswith('_N_m'):return 'N/m'
+    if k.endswith('_kg'):return 'kg'
+    if k.endswith('_m') or k=='local':return 'm'
+    if k in ('rest_world','direction','factor'):return 'dimensionless'
+    if '/palette/' in path:return 'RGB8'
+    if type(value) is bool:return 'boolean'
+    if isinstance(value,str):return 'text'
+    if type(value) in (int,float):return 'schema-defined-number'
+    return 'typed-json'
+
 def approval_facts(ledger):
     r=ledger['raw']
     return dict(action='approve-world-source-evidence',artifact=r['id'],version=r['version'],fingerprint=r['fp'],sha256=r['sha256'],
@@ -293,7 +321,7 @@ def ledger_inspect(c):
             A={q['id']:q for q in s['claims']};need(len(A)==len(s['claims']) and E['claim'] in A,'missing/duplicate exact engineering claim')
             q=A[E['claim']]
             need(set(q)=={'id','path','scope','value','method','units','reason','unit','span','quote'} and q['path']==r['path'] and q['scope']==r['scope'] and same(q['value'],value)
-                 and q['unit']==unit and q['method'] in ('engineering-model','author-choice','known-fixture') and text(q['units']) and text(q['reason']),'assumption not independently scoped to this exact field/value')
+                 and q['unit']==unit and q['method'] in ('engineering-model','author-choice','known-fixture') and q['units']==field_units(r['path'],value) and text(q['reason']),'assumption not independently scoped to this exact field/value')
             quote(values,first,by,unit,q['span'],q['quote'],want['scope'])
             if q['method']=='known-fixture':missing.append((r['path'],'synthetic fixture evidence only'))
         elif relation=='artifact-hash':

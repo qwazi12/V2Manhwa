@@ -39,7 +39,7 @@ class Tests(unittest.TestCase):
         claims=[];assumptions=[]
         for k,v in sorted(slots.items()):
             if k.endswith('/source_sha256') or k==self.literal:continue
-            q=dict(id='a-'+W.digest(k)[:16],path=k,scope=v['scope'],value=W.pointer(self.D,k),method='author-choice',units='declared native units',
+            q=dict(id='a-'+W.digest(k)[:16],path=k,scope=v['scope'],value=W.pointer(self.D,k),method='author-choice',units=W.field_units(k,W.pointer(self.D,k)),
                    reason='Explicit original test-world engineering choice, not observed geometry',unit=self.unit['id'],span=[0,len(self.quote)],quote=self.quote)
             assumptions.append(q)
         ass=dict(format=W.ASSUMPTION,story=self.pin('story'),author='independent-fixture-preparer',claims=assumptions)
@@ -100,6 +100,19 @@ class Tests(unittest.TestCase):
         d=copy.deepcopy(self.D);d['air']['gravity_mps2']=[0,-1,0]
         self.put('directives','world-directives',d,['raw','story','plan','stage','ledger'])
         a=self.gate('directives');self.assertEqual(a['verdict'],'FAIL');self.assertIn('immutable',a['evidence'][0]['observed'])
+    def test_wrong_typed_assumption_units(self):
+        p=W.CEL.read(self.m.file('assumption'))
+        q=next(a for a in p['claims'] if a['path'].endswith('/mass_kg'));q['units']='m'
+        self.put('assumption','data',p,['story'])
+        # Rebuild all exact outer references including material source hash;
+        # an owner re-signing this mistake cannot change the schema's SI unit.
+        self.D['air']['scope'][0]['source_sha256']=self.pin('assumption')['sha256']
+        self.put('raw','data',self.D);self.ledger['raw']=self.pin('raw')
+        for r in self.ledger['claims']:
+            if r['evidence']['artifact']['id']=='assumption':r['evidence']['artifact']=self.pin('assumption')
+            if r['path'].endswith('/source_sha256'):r['value_sha256']=W.digest(self.pin('assumption')['sha256'])
+        self.save_ledger()
+        v=self.gate('directives');self.assertEqual(v['verdict'],'FAIL');self.assertIn('assumption not independently scoped',v['evidence'][0]['observed'])
     def test_wrong_literal(self):
         q=next(r for r in self.ledger['claims'] if r['path']==self.literal)
         q['evidence']['quote']=self.quote[:1];q['evidence']['span']=[0,1];self.save_ledger()
@@ -119,7 +132,7 @@ class Tests(unittest.TestCase):
             expected,_=W.slots(value,self.end,{})
             ass=[];claims=[]
             for path,v in expected.items():
-                ass.append(dict(id='a-'+W.digest(path)[:16],path=path,scope=v['scope'],value=W.pointer(value,path),method='author-choice',units='SI fixture',reason='Explicit original numeric diagnostic choice',unit=self.unit['id'],span=[0,len(self.quote)],quote=self.quote))
+                ass.append(dict(id='a-'+W.digest(path)[:16],path=path,scope=v['scope'],value=W.pointer(value,path),method='author-choice',units=W.field_units(path,W.pointer(value,path)),reason='Explicit original numeric diagnostic choice',unit=self.unit['id'],span=[0,len(self.quote)],quote=self.quote))
             aid=i+'-assumption';self.put(aid,'data',dict(format=W.ASSUMPTION,story=self.pin('story'),author='test-source-author',claims=ass),['story'])
             for q in ass:claims.append(dict(path=q['path'],scope=q['scope'],value_sha256=W.digest(q['value']),relation='engineering-assumption',evidence=dict(artifact=self.pin(aid),unit=self.unit['id'],claim=q['id'])))
             ledger=dict(format=W.FORMAT,raw=self.pin(i),context=ctx,author='fixture-worker',claims=claims,approval=None)
@@ -132,6 +145,41 @@ class Tests(unittest.TestCase):
         self.assertEqual([e['verdict'] for e in v['evidence']],['PASS','NEEDS REVIEW'])
         field['samples'][0]['velocity_mps']=[1,0,0];self.put('field','wind-field',field,parents,draft=True)
         self.assertEqual(self.gate('field')['verdict'],'FAIL')
+    def independent_assumption_ledger(self,name,value,ctx,kind='data',parents=()):
+        self.put(name,kind,value,parents)
+        expected,_=W.slots(value,self.end,{})
+        ass=[]
+        for path,v in expected.items():
+            ass.append(dict(id='a-'+W.digest(path)[:16],path=path,scope=v['scope'],value=W.pointer(value,path),method='engineering-model',units=W.field_units(path,W.pointer(value,path)),reason='Original numerical source assumption, not measured physics',unit=self.unit['id'],span=[0,len(self.quote)],quote=self.quote))
+        aid=name+'-ass';self.put(aid,'data',dict(format=W.ASSUMPTION,story=self.pin('story'),author='independent-test-author',claims=ass),['story'])
+        claims=[dict(path=q['path'],scope=q['scope'],value_sha256=W.digest(q['value']),relation='engineering-assumption',evidence=dict(artifact=self.pin(aid),unit=self.unit['id'],claim=q['id'])) for q in ass]
+        ledger=dict(format=W.FORMAT,raw=self.pin(name),context=ctx,author='fixture-ledger-worker',claims=claims,approval=None)
+        ledger['approval']=signed(W.approval_facts(ledger),self.people['owner'],'2000-01-01T00:00:00Z','TEST-'+uuid.uuid4().hex)
+        lid=name+'-ledger';self.put(lid,W.KIND,ledger,[name,aid,'story','plan','stage']+(['motion'] if 'motion' in ctx else []))
+        return lid
+    def test_preferred_wind_authoring_and_air_source(self):
+        M=dict(format='motion-3',basis='rh-yup-m',hz=self.S['hz'],samples_n=self.S['samples_n'],samples=[dict(i=i) for i in range(self.S['samples_n'])],
+               parents=dict(stage=W.hashlib.sha256(json.dumps(self.S,sort_keys=True,separators=(',',':')).encode()).hexdigest()))
+        self.put('motion','motion',M,['stage']);ctx=dict(self.ctxrefs,motion=self.pin('motion'))
+        air=dict(format='motion3-air-1',gravity_mps2=self.D['air']['gravity_mps2'],field=self.D['air']['field'],entities=self.D['air']['entities'])
+        lid=self.independent_assumption_ledger('air-raw',air,ctx)
+        self.put('spec','air-spec',None,['air-raw',lid,'plan','stage','motion'],raw=self.m.file('air-raw').read_bytes())
+        A=dict(format='wind-authoring-1',source='original authored field',commit='1'*40,motion_sha256=W.WIND.digest(M),field_sha256=W.WIND.digest(air['field']),events=[],gusts=[],ramps=[])
+        lid2=self.independent_assumption_ledger('authoring',A,ctx)
+        w=dict(format='wind-1',spans=[dict(id=f'wind-0-{self.end}',i=[0,self.end],speed=0.,direction=[1.,0.,0.])])
+        self.put('wind','wind-source',w,['motion','spec','authoring'])
+        source=dict(id='wind',version=str(self.pin('wind')['version']),sha256=self.pin('wind')['sha256'],commit=A['commit'])
+        contract=dict(format=W.WIND.CONTRACT,source=source,motion_sha256=A['motion_sha256'],units='m/s',basis='rh-yup-m',hz=M['hz'],samples_n=M['samples_n'],span_convention='inclusive-native-partition',between_samples='linear-native-explicit',events=[],gusts=[],ramps=[])
+        self.put('wind-contract','wind-contract',contract,['motion','spec','authoring','wind'])
+        pinrecord=dict(source=source,contract_sha256=W.WIND.digest(contract))
+        self.put('wind-pin','wind-pin',dict(format='wind-adapter-pin-1',pin=pinrecord),['motion','spec','authoring','wind','wind-contract'])
+        field=W.WIND.adapt(M,self.m.file('wind').read_bytes(),pinrecord,contract)
+        parents=['motion','spec','authoring','wind','wind-contract','wind-pin',lid2]
+        self.put('field','wind-field',field,parents,draft=True);v=self.gate('field')
+        self.assertEqual(v['verdict'],'NEEDS REVIEW',v)
+        self.assertEqual([q['verdict'] for q in v['evidence']],['PASS','NEEDS REVIEW'])
+        self.assertTrue(any(x.startswith('transition:') for x in v['evidence'][0]['units']))
+        self.assertTrue(any(x.startswith('air:') for x in v['evidence'][0]['units']))
     def test_real_later_source_unit(self):
         from plan import planner,story
         p=planner.make(story.text_source('A guard waits by a stone wall. The guard walks along the corridor. The guard stops.'),seconds=4)
