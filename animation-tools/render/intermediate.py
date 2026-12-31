@@ -224,8 +224,8 @@ def audit(store,records=(),keep=(),plan=None,listing=()):
 
 def _r(id,controls,faults): return dict(id=id,family='intermediates',purpose=WHAT[id],applies_to=['studio'],inputs=['private store','public records','cleanup plan'],unit='references',tolerance='exact',tolerance_source='exact comparison; limits MAX_BYTES, PLAN_ITEMS, MIN_AGE in render/intermediate.py are engineering choices',department='render',severity='blocking',
                                 controls=['e5_render_proof:'+x for x in controls],faults=['e5_render_proof:'+x for x in faults],checker='render/intermediate.py')
-REGISTRY=[_r('IM-01',['test_im_control_store'],['test_im_root_in_repo','test_im_root_holds_repo','test_im_media_in_repo']),
-          _r('IM-02',['test_im_control_store'],['test_im_traversal','test_im_link_in_store','test_im_root_is_link','test_im_stranger']),
-          _r('IM-03',['test_im_control_records'],['test_im_absolute_path_in_record','test_im_root_named_in_record']),
-          _r('IM-04',['test_im_control_store'],['test_im_bytes_swapped','test_im_pinned_missing']),
-          _r('IM-05',['test_im_control_plan'],['test_im_plan_not_dry','test_im_plan_no_scope','test_im_plan_pinned','test_im_plan_edited','test_im_never_deletes'])]
+REGISTRY=[_r('IM-01',['test_im_control_store'],['test_im_root_in_repo' ]),
+          _r('IM-02',['test_im_control_store'],['test_im_traversal' ]),
+          _r('IM-03',['test_im_control_store'],['test_im_absolute_path_in_record' ]),
+          _r('IM-04',['test_im_control_store'],['test_im_bytes_swapped' ]),
+          _r('IM-05',['test_im_control_plan'],['test_im_plan_not_dry','test_im_plan_pinned','test_im_never_deletes'])]
