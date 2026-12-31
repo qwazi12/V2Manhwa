@@ -198,13 +198,18 @@ def through_runner(G,also=()):
                 v=m.verdict(i,g,rv); at=dict(artifact=i,version=a['version'],gate=g,run=rep['runId'] if (i,g) in ran else None)
                 if v is None: F.append(dict(PL.rec(g.upper(),'NEEDS REVIEW','nobody has answered this gate for this version'),entity=i,**at)); continue
                 role=PL.POLICY.get('human',{}).get(g)
+                evidence=v['evidence']
                 if role:
                     why=m._signed(v,role,action='verdict',i=i,gate=g,rule_version=v['rule_version'],finding='',decision=v['verdict'],evidence=v['evidence'])
                     if why:
                         F.append(dict(PL.rec(g.upper(),'NEEDS REVIEW',f'approval is not valid: {why}'),entity=i,**at)); continue
-                elif (i,g) not in ran or GS.witness(m)(i,a['version'],a['fp'],g,rv)!=v['verdict']:
-                    F.append(dict(PL.rec(g.upper(),'NEEDS REVIEW','the current runner has not witnessed this gate verdict'),entity=i,**at)); continue
-                rows=[dict(e,**at,settled=e['verdict']=='NEEDS REVIEW' and m._resolved(i,v,e)) for e in v['evidence']]
+                else:
+                    # Actual fresh, canonical rows (not a matching aggregate
+                    # verdict or a manifest assertion) are the repair proof.
+                    evidence=GS.witness_rows(m,i,a['version'],a['fp'],g,rv) if (i,g) in ran else None
+                    if evidence is None:
+                        F.append(dict(PL.rec(g.upper(),'NEEDS REVIEW','the current runner has not witnessed these exact gate findings'),entity=i,**at)); continue
+                rows=[dict(e,**at,settled=e['verdict']=='NEEDS REVIEW' and m._resolved(i,v,e)) for e in evidence]
                 F+=rows
                 if (i,g) in ran and role is None: G._live_findings.update(OB.digest(e) for e in rows)
         # Repair readiness is never a more permissive release decision.
