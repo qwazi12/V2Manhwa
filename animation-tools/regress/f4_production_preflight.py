@@ -30,7 +30,8 @@ class Controls(unittest.TestCase):
     def test_01_actual_routes_not_test_counts(self):
         inv=self.inv;rows={(x['kind'],x['gate']):x for x in inv['rows']}
         self.assertEqual(rows['plan-2','plan']['state'],'CONNECTED')
-        self.assertEqual(rows['actor-state-plan','source-proof']['state'],'NOT_BUILT')
+        self.assertEqual(rows['actor-state-plan','source-proof']['state'],'CONNECTED')
+        self.assertEqual(rows['sheet','migration']['state'],'NOT_BUILT')
         self.assertEqual(rows['film','playback']['state'],'HUMAN_APPROVAL')
         self.assertEqual(rows['data',None]['state'],'RAW_NO_GATE')
         route=rows['plan-2','plan'];fn,files=P.GS.ROUTES['plan-2']['plan']
@@ -64,9 +65,9 @@ class Controls(unittest.TestCase):
         self.m.record('plan-result','plan','PASS',[dict(rule='fixture',verdict='PASS',observed='wrong tool')],rule_version=rv,tool='plan@stale')
         r=self.pre();row=self.stage(r,'plan');self.assertEqual(row['execution'],'BLOCKED');self.assertEqual(row['outputs'][0]['gates'][0]['state'],'STALE_OR_UNBOUND_RECORD')
     def test_05_human_pending_and_policy_not_built(self):
-        self.add_stage('preview','preview');self.add_stage('actor','actor-state-plan');self.register_source();self.register('preview','preview');self.register('actor','actor-state-plan')
+        self.add_stage('preview','preview');self.add_stage('actor','sheet');self.register_source();self.register('preview','preview');self.register('actor','sheet')
         r=self.pre();self.assertEqual(self.stage(r,'preview')['execution'],'PENDING_REVIEW');self.assertEqual(self.stage(r,'actor')['execution'],'BLOCKED')
-        self.assertIn('source-proof',{x['gate'] for x in self.stage(r,'actor')['gate_gaps']})
+        self.assertIn('migration',{x['gate'] for x in self.stage(r,'actor')['gate_gaps']})
         self.assertIn('preview-result',{x['artifact'] for x in r['pending_human_decisions']})
     def test_06_stale_parent_and_wrong_output_path(self):
         self.add_stage('work');self.register_source();self.register('work')
