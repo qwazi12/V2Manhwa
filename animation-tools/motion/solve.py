@@ -1,0 +1,695 @@
+"""THE SOLVER: a stage (stage-1, or a plan-2 plan with a layout) becomes canonical movement (motion-3 at 240 Hz).
+
+  python3 motion/solve.py STAGE.json key=SKELETON.json ... OUT.json          exit 0 written, 2 refused (OUT.json then holds the refusals, not movement)
+  python3 motion/solve.py PLAN.json --layout LAYOUT.json key=SKELETON.json ... OUT.json
+
+ORDER OF WORK, the same for every scene:
+  1 actions (actions.py) write each body's plan: plants, height, facing, hands, eyes, and who holds whom
+  2 feet: every plant is a fixed place on a finite surface; between plants the foot swings clear of the ground
+  3 height and push of the ground: standing height less the crouch; in a flight the body is thrown and falls at g
+  4 centre of mass: the ground pushes at the feet and the body answers (F (C - p) - h C'' = -e, e: what wind or a hold adds). Balance that is lost
+    is integrated forward and never corrected; balance that is given back by a hold makes a force on BOTH bodies, known when both masses are
+  5 every sample: pelvis placed so that the centre of mass is where step 4 put it; legs and arms through character/skeleton.py reach();
+    ankles flat on the ground; hands turned to what they hold; fingers closed round it; head to what it looks at
+  6 the result is measured here before it is written: reach, joint limits, speed and acceleration at the native rate, feet, surfaces
+
+USED FROM character/skeleton.py (public functions only): load, Skeleton.fk, Skeleton.reach, Skeleton.patch, Skeleton.length, Skeleton.offset,
+Skeleton.parts, Skeleton.patches, turn, movements, limit, root_matrix, PARENT, JOINTS, sign_of.  Segment masses: world/anatomical_segment_model_v1.json.
+Forces between a held body and the ground: world/contact_wrench.py (a feasibility check at the heaviest sample of each hold)."""
+import hashlib, json, math, sys
+from pathlib import Path
+import numpy as np
+from scipy.linalg import solve_banded
+from scipy.optimize import least_squares
+
+HERE = Path(__file__).resolve().parent
+for _f in ('character', 'world', 'motion'):
+    if str(HERE.parent / _f) not in sys.path: sys.path.insert(0, str(HERE.parent / _f))
+import skeleton as SK          # noqa: E402
+import contact_wrench as CW    # noqa: E402
+import actions as A, stage as ST          # noqa: E402
+from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
+
+VERSION = 'mot-1'
+EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
+BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
+RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
+GAP = .001                    # m of air left between skin and what it holds                                                     [engineering choice]
+LIMITS = dict(speed=17., accel=480., trunk_accel=150.)          # gates/temporal.py SPEED other, ACCEL other and trunk (fail levels): more than this is never written
+UP = np.array([0., 1., 0.])
+SEGMENTS = [('head_neck', 'neck', 'head_top'), ('trunk', 'pelvis', 'neck')] + [(kind, s + a, s + b) for s in 'LR' for kind, a, b in (('upper_arm', 'shoulder', 'elbow'), ('forearm', 'elbow', 'wrist'), ('hand', 'wrist', 'middle4'), ('thigh', 'hip', 'knee'), ('shank', 'knee', 'ankle'), ('foot', 'heel', 'toe'))]
+_types = json.loads((HERE.parent / 'world' / 'anatomical_segment_model_v1.json').read_text())['types']
+
+
+def _shares():
+    """mass share and centre of each segment: the midpoints of the model's ranges, scaled to sum to one (as world/articulated_dynamics.py does)"""
+    lo = np.array([_types[k]['mass_fraction'][0] for k, _, _ in SEGMENTS]); hi = np.array([_types[k]['mass_fraction'][1] for k, _, _ in SEGMENTS]); w = lo + (1 - lo.sum()) / (hi - lo).sum() * (hi - lo)
+    return w, np.array([np.mean(_types[k]['com_fraction']) for k, _, _ in SEGMENTS])
+SHARE, ALONG = _shares()
+def mass_centre(P): return sum(w * (P[a] + f * (P[b] - P[a])) for w, f, (_, a, b) in zip(SHARE, ALONG, SEGMENTS))
+
+
+def rot(axis, deg):
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return np.array(dict(x=[[1, 0, 0], [0, c, -s], [0, s, c]], y=[[c, 0, s], [0, 1, 0], [-s, 0, c]], z=[[c, -s, 0], [s, c, 0], [0, 0, 1]])[axis])
+def quat_matrix(q): w, x, y, z = q; return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+def quaternions(m):
+    """(n, 3, 3) -> (n, 4) [w, x, y, z], w not negative"""
+    x, y, z = m[:, 0, 0], m[:, 1, 1], m[:, 2, 2]; t = 1 + np.stack([x + y + z, x - y - z, y - x - z, z - x - y], 1); k = t.argmax(1); r = t[np.arange(len(k)), k]
+    a, b, c, d, e, f = m[:, 2, 1] - m[:, 1, 2], m[:, 0, 2] - m[:, 2, 0], m[:, 1, 0] - m[:, 0, 1], m[:, 0, 1] + m[:, 1, 0], m[:, 0, 2] + m[:, 2, 0], m[:, 1, 2] + m[:, 2, 1]
+    q = np.stack([np.stack(v, 1) for v in ((r, a, b, c), (a, r, d, e), (b, d, r, f), (c, e, f, r))])[k, np.arange(len(k))]; q /= np.linalg.norm(q, axis=1, keepdims=True); return q * np.where(q[:, :1] < 0, -1., 1.)
+def rotvec(R):
+    """rotation matrix -> axis x angle (radians)"""
+    c = np.clip((np.trace(R) - 1) / 2, -1, 1); t = math.acos(c); v = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
+    return v * (.5 if t < 1e-9 else t / (2 * math.sin(t))) if t < math.pi - 1e-6 else v * 0 + t * UP
+def from_rotvec(v):
+    t = np.linalg.norm(v)
+    if t < 1e-12: return np.eye(3)
+    k = v / t; K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]]); return np.eye(3) + math.sin(t) * K + (1 - math.cos(t)) * K @ K
+def unit(v): n = np.linalg.norm(v); return v / n if n > 1e-12 else v * 0
+
+
+def clip_convex(poly, clipper):
+    """the part of a flat polygon [(x, z)] inside a convex one (either winding)"""
+    C = np.asarray(clipper, float); sign = 1 if sum(C[i - 1][0] * C[i][1] - C[i][0] * C[i - 1][1] for i in range(len(C))) > 0 else -1; out = [np.asarray(p, float) for p in poly]
+    for i in range(len(C)):
+        a, e = C[i - 1], C[i] - C[i - 1]; side = lambda p: sign * (e[0] * (p[1] - a[1]) - e[1] * (p[0] - a[0])); new = []
+        for j in range(len(out)):
+            p, q = out[j - 1], out[j]; sp, sq = side(p), side(q)
+            if sp >= 0: new.append(p)
+            if sp * sq < 0: new.append(p + (q - p) * sp / (sp - sq))
+        out = new
+        if not out: break
+    return out
+def area(poly): return abs(sum(poly[i - 1][0] * poly[i][1] - poly[i][0] * poly[i - 1][1] for i in range(len(poly)))) / 2 if len(poly) > 2 else 0.
+def hull(P):
+    P = sorted({(round(float(x), 9), round(float(y), 9)) for x, y in P})
+    if len(P) < 3: return np.array(P)
+    def half(P):
+        h = []
+        for p in P:
+            while len(h) > 1 and (h[-1][0] - h[-2][0]) * (p[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (p[0] - h[-2][0]) <= 1e-12: h.pop()
+            h.append(p)
+        return h[:-1]
+    return np.array(half(P) + half(P[::-1]))
+def outside(p, P):
+    """metres from a flat point to a convex outline; negative inside"""
+    H = hull(P)
+    if len(H) < 2: return float(np.linalg.norm(p - H[0])) if len(H) else math.inf
+    a, b = H, np.roll(H, -1, 0); ab = b - a; t = np.clip(((p - a) * ab).sum(1) / np.maximum(1e-12, (ab * ab).sum(1)), 0, 1); d = float(np.sqrt(((p - a - t[:, None] * ab)**2).sum(1)).min())
+    return -d if len(H) > 2 and (ab[:, 0] * (p - a)[:, 1] - ab[:, 1] * (p - a)[:, 0] >= 0).all() else d
+def quintic(x0, v0, a0, x1, v1, a1, T, t):
+    """the smooth path with given place, speed and acceleration at both ends; t: times from 0 to T -> (len(t), dims)"""
+    x0, v0, a0, x1, v1, a1 = (np.atleast_1d(np.asarray(v, float)) for v in (x0, v0, a0, x1, v1, a1)); M = np.array([[T**3, T**4, T**5], [3 * T**2, 4 * T**3, 5 * T**4], [6 * T, 12 * T**2, 20 * T**3]])
+    c = np.linalg.solve(M, np.stack([x1 - x0 - v0 * T - a0 * T * T / 2, v1 - v0 - a0 * T, a1 - a0])); t = np.asarray(t, float)[:, None]
+    return x0 + v0 * t + a0 * t * t / 2 + c[0] * t**3 + c[1] * t**4 + c[2] * t**5
+
+
+# ---- the world ---------------------------------------------------------------------------------------------------------------------
+class World:
+    def __init__(self, stage):
+        self.stage = stage; self.declared = [dict(d) for d in stage.get('declared') or []]; self.unknowns = []; self.bodies, self.things, self.grips, self.surfaces = {}, {}, [], {}
+        objects = {o['id']: o for o in stage['objects']}
+        for s in stage['surfaces']:
+            o = objects[s['object']]; R = quat_matrix(o['q']); P = np.array(s['local'], float) @ R.T + np.array(o['p'], float); n = unit(sum(np.cross(P[i] - P[0], P[i + 1] - P[0]) for i in range(1, len(P) - 1)))
+            f = s['friction']; self.surfaces[s['id']] = dict(id=s['id'], object=s['object'], material=s.get('material'), poly=P[:, [0, 2]], y=float(P[:, 1].mean()), level=abs(n[1]) > .9999 and np.ptp(P[:, 1]) < 1e-6, mu=float(f['value']) if ST.known(f) else None)
+            if not ST.known(f): self.unknown(f"surfaces.{s['id']}.friction", 'friction is not stated: what the ground can give is not known')
+        for t in stage['things']: self.things[t['id']] = Thing(self, t)
+
+    def declare(self, field, value, reason):
+        if not any(d['field'] == field for d in self.declared): self.declared.append(dict(field=field, value=value, reason=reason))
+    def unknown(self, field, why):
+        if not any(d['field'] == field for d in self.unknowns): self.unknowns.append(dict(field=field, why=why))
+    def friction(self, sid): return self.surfaces[sid]['mu']
+
+    def under(self, x, z, near_y, reach=.5):
+        """the level surface under a point: the highest one within `reach` of the height asked"""
+        best = None
+        for s in self.surfaces.values():
+            if s['level'] and abs(s['y'] - near_y) <= reach and outside(np.array([x, z]), s['poly']) <= 0 and (best is None or s['y'] > best['y']): best = s
+        return best
+
+    def footing(self, B, rq, s, p, yaw):
+        """the surface a foot put down at p stands on: half its sole or more must lie on it (gates/support.py ON, the level a person looks from)"""
+        R = SK.root_matrix(yaw); sole = [(p + R @ np.array(q, float))[[0, 2]] for q in B.M['sole']]; c = np.mean(sole, 0); best, share = None, 0.
+        for S in self.surfaces.values():
+            if not S['level'] or abs(S['y'] - p[1]) > .5 * B.M['leg']: continue
+            k = area(clip_convex(sole, S['poly'])) / area(sole)
+            if k > share: best, share = S, k
+        if best is None or share < .5: raise Refused(rq['id'], f"{B.id}: the {s} foot at ({c[0]:.2f}, {c[1]:.2f}) would stand {share:.0%} on a surface" + (f" ({best['id']})" if best else '') + '; past an edge there is nothing, and half the sole is the least', actor=B.id, share=round(share, 3))
+        return best['id']
+
+    def where(self, t):
+        if 'point' in t: return np.array(t['point'], float)
+        if 'person' in t: return self.bodies[t['person']].centre() + UP
+        return self.things[t['thing']].start
+
+
+class Thing:
+    """a rigid prism standing on its base. It is in a hand, lies still, or falls; nothing else is built (it does not tumble or bounce)."""
+    def __init__(self, W, t):
+        sh = t['shape']; self.id = t['id']; self.raw = t; m = sh['sides'] if sh['kind'] == 'prism' else 4
+        if sh['kind'] == 'box':
+            if abs(sh['size'][0] - sh['size'][2]) > 1e-9: raise Refused(None, f"thing {t['id']}: a box that is not square in plan is not built")
+            self.rc, self.h = math.hypot(sh['size'][0], sh['size'][2]) / 2, float(sh['size'][1])
+        else: self.rc, self.h = float(sh['radius']), float(sh['height'])
+        self.m = m; self.ap = self.rc * math.cos(math.pi / m); self.mass = float(t['mass']['value']) if ST.known(t['mass']) else None; at = t['at']; self.holder0 = (at['held_by'], at['hand']) if 'held_by' in at else None
+        self.start = np.array([at['p'][0], W.surfaces[at['surface']]['y'], at['p'][1]]) if 'surface' in at else None; self.p = None; self.R = None; self.fall = None; self.bands = {}
+        if self.mass is None: W.unknown(f"things.{t['id']}.mass", 'mass is not stated')
+
+    def normal(self, j): a = 2 * math.pi * j / self.m; return np.array([math.cos(a), 0., math.sin(a)])
+    def surfaces(self):
+        out = []; a = lambda j: 2 * math.pi * (j + .5) / self.m; v = lambda j, y: [self.rc * math.cos(a(j)), y, self.rc * math.sin(a(j))]
+        for j in range(self.m): out.append((f'{self.id}_side{j}', [v(j - 1, 0), v(j - 1, self.h), v(j, self.h), v(j, 0)]))
+        return out + [(f'{self.id}_top', [v(j, self.h) for j in range(self.m)][::-1]), (f'{self.id}_base', [v(j, 0) for j in range(self.m)])]
+    def band(self, grip, palm_w):
+        """the height on the thing a hand takes: the lowest band no other hand has"""
+        if grip['id'] not in self.bands:
+            j = next(j for j in range(99) if j not in self.bands.values()); self.bands[grip['id']] = j
+            if (j + 1) * (palm_w + .01) > self.h + 1e-9: raise Refused(grip['request'], f"thing {self.id} is {self.h:.3f} m tall: no room for hand number {j + 1} ({palm_w + .01:.3f} m each)", actor=grip['actor'])
+        return (self.bands[grip['id']] + .5) * (palm_w + .01)
+
+
+# ---- one person at solve time ------------------------------------------------------------------------------------------------------
+class Person:
+    def __init__(self, W, p, path, n, hz):
+        self.path = Path(path); self.sha = hashlib.sha256(self.path.read_bytes()).hexdigest(); self.sk = sk = SK.load(self.path); self.id = p['id']; self.n = n; self.W = W
+        O = sk.offset; L = sk.length; s = 'L'; sole = sk.patches['Lsole']; leg = L('Lknee') + L('Lankle'); arm = L('Lelbow') + L('Lwrist')
+        self.mass = float(sk.data['mass_kg']) if ST.number(sk.data.get('mass_kg')) and sk.data['mass_kg'] > 0 else None
+        if self.mass is None: W.unknown(f'people.{self.id}.mass', 'the skeleton file states no mass_kg: forces on and from this body are not known')
+        M = self.M = dict(leg=leg, arm=arm, hip_half=abs(float(O['Lhip'][0])), ankle_h=-float(sole['center'][1]), sole_fwd=float(sole['center'][2]), sole=[q for q in sole['points']], elbow_rest=12., t_swing=.9 * math.sqrt(leg / G),
+                          standoff=.6 * L('Lhand'), crouch=.25 * leg, palm_w=float(np.ptp([q[2] for q in sk.patches['Lpalm']['points']])), mass=self.mass)
+        M['pelvis_h'] = M['ankle_h'] + EXTEND * leg - float(O['Lhip'][1]); rest = {'root': dict(pos=[0, M['pelvis_h'], 0]), 'Lelbow': dict(flex=12.), 'Relbow': dict(flex=12.)}
+        for s in 'LR': rest = sk.reach(rest, s + 'ankle', [float(O[s + 'hip'][0]), M['ankle_h'], 0.], bend=[0, 0, 1.])['pose']
+        M['com_h'] = float(mass_centre(sk.fk(rest))[1]); M['com_fwd'] = float(mass_centre(sk.fk(rest))[2])
+        self.B = A.Body(W, self.id, M, hz, n, p['at'], p['facing'], p['surface'], W.surfaces[p['surface']]['y'], p.get('posture', 'standing')); self.shape = {}; self.fail = None
+        self.J = np.zeros((n, len(SK.JOINTS), 3)); self.F = np.zeros((n, len(SK.JOINTS), 3, 3)); self.offp = None; self.head = np.zeros((n, 2)); self.reach_use = dict(L=0., R=0., leg=0.)
+
+    def closed(self, s, palm_to_axis, ring):
+        """finger movements that lay the fingers of hand s round something whose middle line runs across the palm: solved once, inside the joint limits,
+        from the skeleton alone. -> ({joint: {movement: degrees}}, worst distance of a finger joint from the ring in metres)"""
+        key = (s, round(palm_to_axis, 5), round(ring, 5))
+        if key in self.shape: return self.shape[key]
+        sk = self.sk; palm = sk.patches[s + 'palm']; a0 = np.array(palm['center']) + np.array(palm['normal']) * palm_to_axis; out, worst = {}, 0.
+        for f in SK.FINGERS:
+            names = [(f'{s}{f}1', 'opp'), (f'{s}{f}1', 'flex'), (f'{s}{f}2', 'flex'), (f'{s}{f}3', 'flex')] if f == 'thumb' else [(f'{s}{f}{n}', 'flex') for n in (1, 2, 3)]
+            lim = [SK.limit(j, m) for j, m in names]; lo = np.array([max(r.lo, 0.) if m == 'flex' and f != 'thumb' else r.lo for r, (j, m) in zip(lim, names)], float); hi = np.array([r.hi for r in lim], float); r_f = sk.parts[f'{s}{f}2']['radius']
+            def pose(x):
+                p = {}
+                for (j, m), v in zip(names, x): p.setdefault(j, {})[m] = float(v)
+                return p
+            def miss(x):
+                P = sk.fk(pose(x)); w = P[s + 'wrist']; d = [np.linalg.norm(((P[f'{s}{f}{n}'] - w) - a0)[:2]) - (ring + r_f) for n in (2, 3, 4)]; return np.array(d + [1e-4 * (v - a) for v, a in zip(x, lo)])
+            x0 = np.clip(np.array([35., 0., 25., 30.] if f == 'thumb' else [50., 60., 40.]), lo + 1e-6, hi - 1e-6); r = least_squares(miss, x0, bounds=(lo, hi), xtol=1e-12, ftol=1e-12)
+            out.update(pose(np.round(r.x, 6))); worst = max(worst, float(np.abs(miss(r.x)[:3]).max()))
+        self.shape[key] = (out, worst); return self.shape[key]
+
+
+class Solver:
+    def __init__(self, stage, skeletons):
+        bad = ST.problems(stage, A.VERBS)
+        if bad: raise Refused(None, 'the stage cannot be solved: ' + '; '.join(bad[:6]) + (f' and {len(bad) - 6} more' if len(bad) > 6 else ''), problems=bad)
+        self.stage = stage; self.clock = ST.clock(stage); self.n = n = self.clock.samples_n; self.hz = hz = float(self.clock.hz); self.W = W = World(stage); self.refused = []; self.people = {}
+        for p in stage['people']:
+            if p['skeleton'] not in skeletons: raise Refused(None, f"{p['id']}: skeleton {p['skeleton']!r} was not given to the solver", actor=p['id'])
+            try: self.people[p['id']] = Person(W, p, skeletons[p['skeleton']], n, hz)
+            except (OSError, ValueError, KeyError) as x: raise Refused(None, f"{p['id']}: the skeleton file cannot be used: {x}", actor=p['id'])
+            W.bodies[p['id']] = self.people[p['id']].B
+        self.t = np.arange(n) / hz
+
+    # ---- 1 actions
+    def plan(self):
+        W = self.W; R = sorted(self.stage['requests'], key=lambda r: (r['i'][0], r['id'])); done = set()
+        for t in W.things.values():
+            if t.holder0:
+                B = W.bodies[t.holder0[0]]; s = t.holder0[1]; g = dict(a=0, b=0, c=None, d=None, target=dict(thing=t.id), away0=0., away=np.zeros(self.n), request=None, side=s, grip=None, choice=None, moves=[dict(a=0, b=0, pose='carry', to=None, request=None)], rel=True)
+                grip = dict(id=f'grip_start_{t.id}', actor=B.id, side=s, target=dict(thing=t.id), thing=t.id, person=None, approach=None, hold=[0, None], release=None, request=None, goal=g, load=None); g['grip'] = grip; B.arm[s]['goals'].append(g); B.grips.append(grip); W.grips.append(grip); B.close[s][:] = 1.
+                W.declare(f'things.{t.id}.held_how', 'carry', 'the stage does not say how the thing is held at the start; the carrying place in front of the body is used')
+        for r in R:
+            if r['id'] in done: continue
+            B = W.bodies[r['actor']]; r = dict(r, params=r.get('params') or {})
+            try:
+                if r['verb'] in ('walk', 'run'):
+                    stop = next((q for q in R if q['verb'] == 'stop' and q['actor'] == r['actor'] and abs(q['i'][0] - r['i'][1]) <= 1), None); A.walk(B, W, r, stop)
+                    if stop: done.add(stop['id'])
+                else: A.VERBS[r['verb']](B, W, r)
+            except Refused as x: self.refused.append(x.record)
+        for B in W.bodies.values(): self.fill(B)
+
+    def fill(self, B):
+        """nobody is ever without a purpose: time no request covers is waiting, with breath; and whoever has free eyes looks at what happens near them"""
+        busy = np.zeros(self.n, bool); looking = np.zeros(self.n, bool)
+        for s in B.states: busy[s['i'][0]:s['i'][1] + 1] = True
+        for g in B.gaze: looking[g['a']:g['d'] + 1] = True
+        for O in self.W.bodies.values():
+            for e in O.events if O is not B else []:
+                k = e['i'][0] + round(A.REACTION * self.hz); d = min(self.n - 1, k + round(1.2 * self.hz))
+                if k < self.n - 2 and not looking[k:d + 1].any() and B.loose_from is None: B.gaze.append(dict(a=k, b=min(d, k + round(.3 * self.hz)), c=d, d=min(self.n - 1, d + round(.4 * self.hz)), target=dict(person=O.id), request=None, reaction=e['kind'], soft=True)); looking[k:d + 1] = True; B.states.append(dict(i=[k, d], action='react', request=e['request'], purpose=f"sees {O.id}: {e['kind']}", attention=dict(person=O.id)))
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], (~busy).astype(int), [0]])))
+        for a, b in zip(edges[::2], edges[1::2] - 1):
+            B.states.append(dict(i=[int(a), int(b)], action='idle', request=None, purpose='waits', attention=None))
+            if b - a > self.hz: A.idle(B, self.W, dict(id=None, verb='idle', i=[int(a), int(b)])); B.states.pop()
+        B.states.sort(key=lambda s: (s['i'][0], s['i'][1]))
+
+    # ---- 2 feet
+    def feet(self, P):
+        B = P.B; n, hz = self.n, self.hz; M = P.M; P.ankle, P.fyaw, P.w, P.sup = {}, {}, {}, {}; r0 = max(2, round(RAMP * hz))
+        for s in 'LR':
+            pos = np.zeros((n, 3)); yaw = np.zeros(n); w = np.zeros(n); S = B.stances[s]
+            for i, st in enumerate(S):
+                k = np.arange(st['a'], st['b'] + 1); pos[k] = st['p'] if st.get('path') is None else st['path'][:len(k)]; yaw[k] = st['yaw']; r = max(1, min(r0, (st['b'] - st['a']) // 2))
+                w[k] = (ease((k - st['a']) / r) if st['a'] > 0 and not (i and S[i - 1]['b'] + 1 == st['a']) else 1.) * (ease((st['b'] - k) / r) if st['b'] < n - 1 and not (i + 1 < len(S) and S[i + 1]['a'] == st['b'] + 1) else 1.)
+                if i + 1 < len(S) and S[i + 1]['a'] > st['b'] + 1:
+                    nx = S[i + 1]; k = np.arange(st['b'] + 1, nx['a']); q = (k - st['b']) / (nx['a'] - st['b']); p0 = pos[st['b']]; p1 = nx['p'] if nx.get('path') is None else nx['path'][0]; e = ease(q)[:, None]
+                    lift = .07 * M['leg'] + .5 * abs(p1[1] - p0[1]); pos[k] = p0 + (p1 - p0) * e + UP * lift * bump(q)[:, None]; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]
+                elif i + 1 == len(S) and st['b'] < n - 1: pos[st['b'] + 1:] = pos[st['b']]; yaw[st['b'] + 1:] = st['yaw']
+            P.ankle[s] = pos + UP * M['ankle_h']; P.fyaw[s] = yaw; P.w[s] = w; P.sup[s] = pos + np.stack([np.sin(np.radians(yaw)), 0 * yaw, np.cos(np.radians(yaw))], 1) * M['sole_fwd']
+        W = P.w['L'] + P.w['R']; P.cop = (P.w['L'][:, None] * P.sup['L'] + P.w['R'][:, None] * P.sup['R']) / np.maximum(W, 1e-9)[:, None]
+        air = W < 1e-9; allowed = np.zeros(n, bool)
+        for a, b in B.flights: allowed[a:b + 1] = True
+        if B.loose_from is not None: allowed[B.loose_from:] = True
+        for k in np.flatnonzero(air): P.cop[k] = P.cop[k - 1]
+        if (air & ~allowed).any(): k = int(np.flatnonzero(air & ~allowed)[0]); raise Refused(self.request_at(B, k), f'{B.id}: both feet are off the ground at sample {k} and no flight or fall is asked', actor=B.id, sample=k)
+        P.air = air
+
+    # ---- 3 height
+    def height(self, P):
+        B = P.B; n, hz = self.n, self.hz; M = P.M; Y = P.cop[:, 1] + M['com_h'] - B.crouch; S = round(.67 * math.sqrt(M['leg'] / G) * hz); dt = 1 / hz; F = sorted(B.flights); ends = []
+        for i, (a, b) in enumerate(F):
+            T = (b - a) * dt; v0 = (Y[b] - Y[a] + G * T * T / 2) / T; t = np.arange(b - a + 1) * dt; ya = Y[a]; ends.append((a, b, v0, v0 - G * T, ya, Y[b])); Y[a:b + 1] = ya + v0 * t - G * t * t / 2
+        for i, (a, b, v0, v1, ya, yb) in enumerate(ends):
+            prev = ends[i - 1] if i else None; wa = prev[1] if prev and a - prev[1] <= 2 * S else max(0, a - S); t = np.arange(a - wa + 1) * dt
+            Y[wa:a + 1] += quintic(0, prev[3] if prev and wa == prev[1] else 0, -G if prev and wa == prev[1] else 0, 0, v0, -G, t[-1], t)[:, 0]
+            if i + 1 == len(ends) or ends[i + 1][0] - b > 2 * S: wb = min(n - 1, b + S); t = np.arange(wb - b + 1) * dt; Y[b:wb + 1] += quintic(0, v1, -G, 0, 0, 0, t[-1], t)[:, 0]
+        acc = np.zeros(n); acc[1:-1] = (Y[2:] - 2 * Y[1:-1] + Y[:-2]) * hz * hz; push = G + acc
+        for a, b in F: push[a:b + 1] = 0.
+        if push.min() < -.5: k = int(push.argmin()); raise Refused(self.request_at(B, k), f'{B.id}: at sample {k} the ground would have to pull the body down ({push[k]:.1f} m/s2): the height changes too fast', actor=B.id, sample=k)
+        push = np.maximum(push, 0.) * B.push; drop = np.cumsum(np.cumsum((B.push - 1) * np.maximum(G + acc, 0.)) * dt) * dt          # with less push than weight the body falls
+        P.Y = Y + drop; P.push = push; P.hgt = np.maximum(.2, P.Y - P.cop[:, 1])
+
+    # ---- 4 centre of mass
+    def com(self, P):
+        B = P.B; n, hz = self.n, self.hz; p = P.cop[:, [0, 2]]; F, h = P.push, P.hgt; e = B.ext[:, [0, 2]] + P.pulled; C = np.zeros((n, 2)); dt = 1 / hz
+        still = lambda k: p[k] - e[k] / max(F[k], 1e-6)
+        def bvp(a, b, ca, cb):
+            if b <= a: C[a] = ca; return
+            m = b - a + 1; k = h[a:b + 1] * hz * hz; ab = np.zeros((3, m)); ab[1] = F[a:b + 1] + 2 * k; ab[0, 1:] = -k[:-1]; ab[2, :-1] = -k[1:]; rhs = F[a:b + 1, None] * p[a:b + 1] - e[a:b + 1]
+            ab[1, 0] = ab[1, -1] = 1; ab[0, 1] = ab[2, -2] = 0; rhs[0], rhs[-1] = ca, cb; C[a:b + 1] = solve_banded((1, 1), ab, rhs)
+        def state(k): return C[k], (C[k] - C[k - 1]) * hz if k else np.zeros(2), (C[k] - 2 * C[k - 1] + C[k - 2]) * hz * hz if k > 1 else np.zeros(2)
+        def ode(a, b):
+            c, v, _ = state(a); c = c.copy(); v = v.copy(); m = 8
+            for k in range(a, b):
+                for j in range(m):
+                    u = j / m; acc = ((F[k] + (F[k + 1] - F[k]) * u) * (c - p[k] - (p[k + 1] - p[k]) * u) + e[k] + (e[k + 1] - e[k]) * u) / (h[k] + (h[k + 1] - h[k]) * u); v += acc * dt / m; c += v * dt / m
+                C[k + 1] = c
+        def path(a, b, c1, v1):
+            c0, v0, a0 = state(a); t = np.arange(b - a + 1) * dt; C[a:b + 1] = quintic(c0, v0, a0, c1, v1, 0 * c0, t[-1], t)
+        spans = sorted(B.spans, key=lambda s: s['a']); cur = 0; C[0] = still(0); P.held = np.zeros(n, bool)
+        for i, sp in enumerate(spans):
+            a = max(sp['a'], cur); nxt = spans[i + 1]['a'] if i + 1 < len(spans) else n - 1
+            if a > cur: bvp(cur, a, C[cur], still(a))
+            if sp['kind'] == 'lost':
+                if nxt == n - 1 and B.loose_from is None: raise Refused(sp['request'], f'{B.id}: balance is lost at sample {a} and nobody gives it back (no recover, support or pull follows); a fall to the ground is not built', actor=B.id, sample=a)
+                ode(a, nxt); cur = nxt
+            elif sp['kind'] == 'lean':
+                way = sp['way'][[0, 2]]; soles = self.soles(P, sp['b']); far = max((q - p[sp['b']]) @ way for q in soles) + .02; path(a, sp['b'], p[sp['b']] + way * far, way * sp['speed']); cur = sp['b']
+            elif sp['kind'] == 'caught':
+                c0, v0, _ = state(a); T = (sp['b'] - a) * dt; path(a, sp['b'], c0 + v0 * T / 2, 0 * v0); C[sp['b']:nxt + 1] = C[sp['b']]; P.held[a:nxt + 1] = True; cur = nxt
+            elif sp['kind'] == 'regain': path(a, sp['b'], p[sp['b']] - e[sp['b']] / max(F[sp['b']], 1e-6), np.zeros(2)); P.held[a:sp['b'] + 1] = bool(sp.get('by')); cur = sp['b']
+        if cur < n - 1:
+            if B.loose_from is not None and cur < B.loose_from: bvp(cur, B.loose_from, C[cur], still(B.loose_from)); cur = B.loose_from
+            if B.loose_from is not None: ode(cur, n - 1)
+            else: bvp(cur, n - 1, C[cur], still(n - 1))
+        acc = np.zeros((n, 2)); acc[1:-1] = (C[2:] - 2 * C[1:-1] + C[:-2]) * hz * hz; P.C = np.stack([C[:, 0], P.Y, C[:, 1]], 1)
+        P.lack = F[:, None] * p - (F[:, None] * C - h[:, None] * acc) - e          # what the feet cannot give: m2/s2, times mass over the height of a hold = the force of that hold
+        P.lack[[0, -1]] = 0; P.lack[P.air | (F < .05 * G)] = 0
+
+    def soles(self, P, k):
+        out = []
+        for s in 'LR':
+            if P.w[s][k] > 0: R = SK.root_matrix(P.fyaw[s][k]); out += [(P.ankle[s][k] + R @ np.array(q, float))[[0, 2]] for q in P.M['sole']]
+        return np.array(out)
+
+    def balance(self, P):
+        """a body that nobody holds can only ask of the ground what its soles can give"""
+        B = P.B; holds = np.zeros(self.n, bool)
+        for g in B.holds_me:
+            if g.get('carries'): holds[g['hold'][0]:(g['hold'][1] if g['hold'][1] is not None else self.n - 1) + 1] = True
+        free = np.zeros(self.n, bool)
+        for sp in B.spans:
+            if sp['kind'] in ('lean', 'lost'): free[sp['a']:sp['b'] + 1] = True          # going over, on purpose or not: nothing is being kept
+        need = np.linalg.norm(P.lack, axis=1) / np.maximum(P.push, 1e-6); worst = (0., 0)
+        for k in np.flatnonzero((need > 1e-4) & ~holds & ~free):
+            d = outside(P.cop[k, [0, 2]] - P.lack[k] / P.push[k], self.soles(P, k))
+            if d > worst[0]: worst = (d, int(k))
+        if worst[0] > BALANCE: raise Refused(self.request_at(B, worst[1]), f'{B.id}: at sample {worst[1]} the ground would have to push {worst[0] * 100:.1f} cm outside the soles and nobody holds the body ({BALANCE * 100:g} cm is the most): it cannot keep or find its balance this way', actor=B.id, sample=worst[1], asked=worst[0], limit=BALANCE)
+        if (P.held & ~holds).any(): k = int(np.flatnonzero(P.held & ~holds)[0]); raise Refused(self.request_at(B, k), f'{B.id}: is held up at sample {k} by no grip that is closed', actor=B.id, sample=k)
+        P.holds = holds
+
+    def request_at(self, B, k):
+        r = [s for s in B.states if s['i'][0] <= k <= s['i'][1] and s['request']]; return r[-1]['request'] if r else None
+
+    # ---- 5 every sample
+    def frames(self, P, k):
+        return {j: P.J[k, i] for i, j in enumerate(SK.JOINTS)}, {j: P.F[k, i] for i, j in enumerate(SK.JOINTS)}
+
+    def hand_target(self, P, g, k, pose, Pj, Mj):
+        """(wrist place, hand axes) that goal g asks at sample k, or a reason why not"""
+        sk = P.sk; s = g['side']; sg = SK.sign_of(s); palm = sk.patches[s + 'palm']; c_p = np.array(palm['center']); n_p = np.array(palm['normal']); t = g['target']; away = float(g['away'][k]); W = self.W
+        if g.get('rel'):
+            Ry = SK.root_matrix(pose['root']['yaw']); sh = Pj[s + 'shoulder']; M = P.M
+            def place(mv):
+                if mv['pose'] == 'frozen': return mv['p'], mv['R']
+                if mv['pose'] == 'carry': return np.array([0, -sk.length(s + 'elbow'), .9 * sk.length(s + 'wrist')]), rot('x', -90.)
+                d = unit((W.bodies[mv['to']].centre() - P.B.centre()) * [1, 0, 1]); far = .78 * M['arm']; R0 = SK.root_matrix(pose['root']['yaw'] if 'yaw0' not in mv else mv['yaw0']).T @ SK.root_matrix(A.bearing(d))
+                return R0 @ np.array([0, -.3 * M['arm'], far]) , R0 @ rot('x', -90.)
+            mv = g['moves']; p, R = place(mv[0])
+            for m in mv[1:]:
+                if k < m['a']: break
+                u = float(ease((k - m['a']) / max(1, m['b'] - m['a']))); p1, R1 = place(m); p = p + (p1 - p) * u; R = R @ from_rotvec(rotvec(R.T @ R1) * u)
+            Mh = Ry @ R; return sh + Ry @ p - Mh @ (n_p * away), Mh
+        if 'point' in t:
+            q = np.array(t['point'], float); u = unit(q - Pj[s + 'shoulder']); return q - u * abs(c_p[1]), None
+        if 'person' in t:
+            O = self.people[t['person']]; Po, Mo = self.frames(O, k); pt = O.sk.patch(t['patch'], Po, Mo); part = O.sk.parts[t['part']]; axis = Mo[part['frame']] @ unit(np.array(part['b']) - np.array(part['a'])); r = pt['normal']; zs = [unit(axis - r * (axis @ r)), -unit(axis - r * (axis @ r))]
+            spot = pt['center'] + r * (GAP + away)
+        else:
+            T = W.things[t['thing']]; grip = g['grip'] or next(x for x in W.grips if x['goal'] is g) if g['grip'] else None
+            if g['choice'] is None: g['choice'] = dict(face=int(np.argmax([(T.R @ T.normal(j)) @ unit((Pj[s + 'shoulder'] - T.p) * [1, 0, 1]) for j in range(T.m)])))
+            nf = T.R @ T.normal(g['choice']['face']); level = T.band(g['grip'] or dict(id='reach_' + str(g['request']), request=g['request'], actor=P.id), P.M['palm_w']); zs = [T.R @ UP]; r = nf; spot = T.p + nf * (T.ap + GAP + away) + T.R @ UP * level
+        opts = []
+        for z in zs:
+            x = sg * r; y = np.cross(z, x); Mh = np.stack([x, y, z], 1); opts.append((spot - Mh @ c_p, Mh))          # the palm looks at what it holds: its normal is -sign x own x axis
+        if len(opts) == 1 or (g['choice'] or {}).get('z') is not None: return opts[(g['choice'] or {}).get('z') or 0]
+        cost = [self.arm_ik(P, s, pose, *o)[1] for o in opts]; g['choice'] = dict(z=int(np.argmin(cost)))
+        return opts[g['choice']['z']]
+
+    def arm_ik(self, P, s, pose, wrist, Mh):
+        """-> ({joint: movements} or None, cost or the reason). The elbow keeps its side: reach() is given the same body-fixed bend every time."""
+        sk = P.sk; base = dict(pose); base[s + 'elbow'] = dict(flex=0.); base.pop(s + 'wrist', None); Pj = sk.fk(base); far = float(np.linalg.norm(wrist - Pj[s + 'shoulder'])); most = EXTEND * P.M['arm']
+        if far > most: return None, f"the {s} wrist is asked {far:.3f} m from the shoulder; the arm reaches {most:.3f} m (bones do not stretch)"
+        r = sk.reach(base, s + 'wrist', wrist)
+        if not r['ok']: return None, r['why']
+        out = {s + 'shoulder': dict(r['pose'][s + 'shoulder']), s + 'elbow': dict(r['pose'][s + 'elbow']), s + 'wrist': {}}; P.reach_use[s] = max(P.reach_use[s], far / P.M['arm'])
+        if Mh is not None:
+            _, Mj = sk.fk(r['pose'], frames=True); R = Mj[s + 'elbow'].T @ Mh; a = math.degrees(math.atan2(-R[2, 0], R[0, 0])); pron, _ = SK.movements(s + 'elbow', rot('y', a)); out[s + 'elbow']['pron'] = pron['pron']; ang, off = SK.movements(s + 'wrist', rot('y', a).T @ R); out[s + 'wrist'] = ang
+            for j, m, v in ((s + 'elbow', 'pron', pron['pron']), (s + 'wrist', 'flex', ang['flex']), (s + 'wrist', 'dev', ang['dev'])):
+                L = SK.limit(j, m)
+                if not L.lo - 1e-6 <= v <= L.hi + 1e-6: return None, f'{j} {m} would be {v:.0f} degrees to turn the palm to it; possible {L.lo:g} to {L.hi:g}'
+        return out, sum(abs(v) for a in out.values() for v in a.values())
+
+    def pose(self, P, k, p):
+        B, sk, M = P.B, P.sk, P.M; yaw = float(B.yaw[k]); pose = {'root': dict(pos=[float(v) for v in p], yaw=yaw)}; lean = float(B.lean[k])
+        if lean: pose.update({j: dict(flex=lean / 3) for j in ('spine1', 'spine2', 'chest')})
+        for s in 'LR':
+            pose[s + 'shoulder'] = dict(flex=float(B.arm[s]['flex'][k])); pose[s + 'elbow'] = dict(flex=float(B.arm[s]['elbow'][k])); c = float(B.close[s][k])
+            if c > 1e-9: pose.update({j: {m: v * c for m, v in a.items()} for j, a in P.hand[s].items()})
+        loose = float(ease((k - B.loose_from) / (.45 * self.hz))) if B.loose_from is not None and k > B.loose_from else 0.
+        for s in 'LR':
+            at = P.ankle[s][k]
+            if loose: hip = sk.fk(pose)[s + 'hip']; at = at * (1 - loose) + (hip + SK.root_matrix(yaw) @ np.array([0, -.93 * M['leg'], .08 * M['leg']])) * loose
+            hip = np.array(p) + SK.root_matrix(yaw) @ sk.offset[s + 'hip']; far = float(np.linalg.norm(at - hip)); P.reach_use['leg'] = max(P.reach_use['leg'], far / M['leg'])
+            r = sk.reach(pose, s + 'ankle', at, bend=heading(P.fyaw[s][k]))
+            if not r['ok']: return None, f"{s} leg: {r['why']}"
+            pose = r['pose']
+        Pj, Mj = sk.fk(pose, frames=True)
+        for s in 'LR':
+            ang, off = SK.movements(s + 'ankle', Mj[s + 'knee'].T @ SK.root_matrix(P.fyaw[s][k])); pose[s + 'ankle'] = ang
+            for m, v in ang.items():
+                L = SK.limit(s + 'ankle', m)
+                if not L.hard_lo - 1e-6 <= v <= L.hard_hi + 1e-6 and not loose: return None, f'{s} ankle {m} would be {v:.0f} degrees to keep the sole flat; possible {L.lo:g} to {L.hi:g}'
+            if off > 2. and not loose: return None, f'{s} foot cannot point where it is planted: {off:.0f} degrees about an axis the ankle does not have'
+        for s in 'LR':
+            for g in B.arm[s]['goals']:
+                if k < g['a'] or g['d'] is not None and k > g['d']: continue
+                w = float(ease((k - g['a']) / max(1, g['b'] - g['a'])) * (1 - (ease((k - g['c']) / max(1, g['d'] - g['c'])) if g['c'] is not None else 0)))
+                if w <= 0: continue
+                if g.get('frozen') is not None and not g.get('rel'): wrist, Mh = g['frozen']
+                else: wrist, Mh = self.hand_target(P, g, k, pose, Pj, Mj)
+                sol, why = self.arm_ik(P, s, pose, wrist, Mh)
+                if 'point' in g['target'] and sol is not None and not g.get('rel'):          # the middle of the palm, not the wrist, goes to a point
+                    q = dict(pose); q.update(sol); Pq, Mq = sk.fk(q, frames=True); palm = sk.patch(s + 'palm', Pq, Mq)['center']; sol, why = self.arm_ik(P, s, pose, wrist + np.array(g['target']['point'], float) - palm, Mh)
+                if sol is None: return None, f"{s} hand ({g['request']}): {why}"
+                for j, ang in sol.items():
+                    free = pose.get(j, {}); pose[j] = {m: free.get(m, 0.) + w * (ang.get(m, 0.) - free.get(m, 0.)) for m in set(free) | set(ang)}
+        Pj, Mj = sk.fk(pose, frames=True); turn_, flex = self.gaze(P, k, Pj, Mj)
+        if turn_ is None: return None, flex
+        if abs(turn_) > 1e-9 or abs(flex) > 1e-9: pose['neck'] = dict(turn=turn_ / 2, flex=flex / 2); pose['head'] = dict(turn=turn_ / 2, flex=flex / 2); Pj, Mj = sk.fk(pose, frames=True)
+        P.head[k] = turn_, flex
+        return (pose, Pj, Mj), ''
+
+    def gaze(self, P, k, Pj, Mj):
+        """(turn, flex) of neck and head together, in degrees, toward whatever the eyes are on, each look eased in and out"""
+        out = np.zeros(2)
+        for g in P.B.gaze:
+            if not g['a'] <= k <= g['d']: continue
+            w = float(ease((k - g['a']) / max(1, g['b'] - g['a'])) * (1 - ease((k - g['c']) / max(1, g['d'] - g['c'])))); t = g['target']
+            if 'person' in t: O = self.people[t['person']]; q = O.J[max(0, k - 1), SK.JOINTS.index('head')] if k else O.B.centre() + UP * (O.M['pelvis_h'] + .5)
+            elif 'thing' in t: T = self.W.things[t['thing']]; q = (T.p if T.p is not None else T.start) + UP * T.h / 2
+            elif 'point' in t: q = np.array(t['point'], float)
+            else: continue
+            v = Mj['chest'].T @ (q - Pj['head']); turn_ = -math.degrees(math.atan2(v[0], v[2])); flex = math.degrees(math.atan2(-v[1], math.hypot(v[0], v[2]))); Lt, Lf = SK.limit('neck', 'turn'), SK.limit('neck', 'flex')
+            if not (Lt.lo <= turn_ <= Lt.hi and Lf.lo <= flex <= Lf.hi):
+                if g.get('soft'): continue          # a glance nobody asked for is simply not made
+                return None, f"look ({g['request']}): the target is {turn_:.0f} degrees round and {flex:.0f} down from the chest; the neck turns {Lt.lo:g} to {Lt.hi:g} and bends {Lf.lo:g} to {Lf.hi:g}: the body must turn first"
+            out += w * np.array([turn_, flex])
+        return float(out[0]), float(out[1])
+
+    def thing_at(self, T, k):
+        """where a thing is at sample k: in the hand that took it first and still holds it, else still, else falling"""
+        W = self.W; act = [g for g in W.grips if g['thing'] == T.id and g['hold'][0] <= k and (g['hold'][1] is None or k <= g['hold'][1])]; owner = min(act, key=lambda g: g['hold'][0]) if act else None
+        if owner is not None:
+            P = self.people[owner['actor']]; s = owner['side']; fix = owner.get('fix')
+            if fix is None:
+                if T.p is None or k == 0:          # the hold the stage starts with: side 0 of the thing on the palm, upright in the hand
+                    sg = SK.sign_of(s); nf = T.normal(0); At = np.stack([nf, UP, np.cross(nf, UP)], 1); Bh = np.array([[sg, 0, 0], [0, 0, 1.], [0, -sg, 0]]).T; Rf = Bh @ At.T; c_p = np.array(P.sk.patches[s + 'palm']['center'])
+                    owner['goal']['choice'] = dict(face=0); fix = (Rf, c_p - Rf @ (nf * (T.ap + GAP) + UP * T.band(owner, P.M['palm_w'])))
+                else: w = SK.JOINTS.index(s + 'wrist'); Mw, pw = P.F[k - 1, w], P.J[k - 1, w]; fix = (Mw.T @ T.R, Mw.T @ (T.p - pw))          # taken over as it is held
+                owner['fix'] = fix
+            w = SK.JOINTS.index(s + 'wrist'); T.R = P.F[k, w] @ fix[0]; T.p = P.J[k, w] + P.F[k, w] @ fix[1]; T.fall = None; T.owner = owner['actor']
+        elif T.p is None: T.p = T.start.copy(); T.R = np.eye(3); T.owner = None
+        elif T.owner is not None or T.fall is not None:
+            if T.fall is None: T.fall = dict(k=k - 1, p=T.path[k - 1].copy(), v=(T.path[k - 1] - T.path[k - 2]) * self.hz if k > 1 else np.zeros(3), landed=None); T.owner = None; T.events.append(dict(kind='falls', i=k - 1))
+            f = T.fall
+            if f['landed'] is None:
+                t = (k - f['k']) / self.hz; p = f['p'] + f['v'] * t - UP * G * t * t / 2; S = self.W.under(p[0], p[2], p[1], reach=1e9)
+                if S is not None and p[1] <= S['y'] and f['p'][1] >= S['y']: p[1] = S['y']; f['landed'] = p; T.events.append(dict(kind='lands', i=k, on=S['id'], speed=round(float(abs(f['v'][1] - G * t)), 3)))
+                T.p = p
+            else: T.p = f['landed']
+        T.path[k] = T.p; T.rots[k] = T.R
+
+    def order(self, k):
+        """who must be solved before whom at this sample: a hand that goes to a body or to a thing in someone's hand waits for them"""
+        need = {i: set() for i in self.people}
+        for i, P in self.people.items():
+            for s in 'LR':
+                for g in P.B.arm[s]['goals']:
+                    if g.get('rel') or g.get('frozen') is not None or k < g['a'] or g['d'] is not None and k > g['d']: continue
+                    t = g['target']
+                    if 'person' in t: need[i].add(t['person'])
+                    elif 'thing' in t:
+                        o = [x for x in self.W.grips if x['thing'] == t['thing'] and x['hold'][0] <= k and (x['hold'][1] is None or k <= x['hold'][1]) and x['actor'] != i]
+                        if o: need[i].add(min(o, key=lambda x: x['hold'][0])['actor'])
+        out = []
+        while len(out) < len(need):
+            ready = sorted(i for i in need if i not in out and need[i] <= set(out))
+            if not ready: raise Refused(None, f'at sample {k} the hands wait for each other in a circle: {sorted(need)}', sample=k)
+            out += ready
+        return out
+
+    def hands_over(self, k):
+        """bookkeeping at sample k: whoever now holds a thing alone keeps their hand where it is, in their own body's axes, and the thing goes with it"""
+        for g in self.W.grips:
+            goal = g['goal']; P = self.people[g['actor']]; s = g['side']
+            if g['thing'] and not goal.get('rel') and k > g['hold'][0]:
+                T = self.W.things[g['thing']]; act = [x for x in self.W.grips if x['thing'] == T.id and x['hold'][0] <= k and (x['hold'][1] is None or k <= x['hold'][1])]
+                alone = act and min(act, key=lambda x: x['hold'][0]) is g; done = g['hold'][1] is not None and k > g['hold'][1]
+                if alone or done:
+                    w = SK.JOINTS.index(s + 'wrist'); sh = SK.JOINTS.index(s + 'shoulder'); Ry = SK.root_matrix(float(P.B.yaw[k - 1])); n_p = np.array(P.sk.patches[s + 'palm']['normal'])
+                    Mh = P.F[k - 1, w]; goal['rel'] = True; goal['moves'] = [dict(a=0, b=0, pose='frozen', p=Ry.T @ (P.J[k - 1, w] + Mh @ (n_p * float(goal['away'][k - 1])) - P.J[k - 1, sh]), R=Ry.T @ Mh)] + [m for m in goal.get('moves', []) if m['a'] >= k - 1]
+        for g in self.W.grips:          # a carry or an offer asked while the hand was still on its way starts from where the hand then is
+            if g['goal'].get('rel'):
+                for m in g['goal']['moves']:
+                    if m['pose'] == 'offer' and 'yaw0' not in m and k >= m['a']: m['yaw0'] = float(self.people[g['actor']].B.yaw[m['a']])
+
+    def run(self):
+        self.plan()
+        if self.refused: return None
+        W = self.W; n = self.n; P_ = self.people
+        try:
+            for P in P_.values(): self.feet(P); self.height(P); P.pulled = np.zeros((n, 2)); P.hand = {}
+            self.wind()
+            order = self.hold_order()
+            for i in order:
+                P = P_[i]; self.com(P); self.balance(P)
+                for g in P.B.holds_me:          # what my balance lacks, the one who holds me gives; the same force pulls on them
+                    if not g.get('carries'): continue
+                    H = P_[g['actor']]; a, b = g['hold'][0], g['hold'][1] if g['hold'][1] is not None else n - 1; g['lack'] = P.lack.copy()
+                    if P.mass is not None and H.mass is not None: H.pulled[a:b + 1] -= P.lack[a:b + 1] * P.mass / H.mass
+                    else: W.unknown(f"contacts.{g['id']}.load", f'a mass is not known ({i if P.mass is None else H.id}): the force of this hold, and what it does to {H.id}, is left out')
+            for P in P_.values():
+                for s in 'LR':
+                    g = next((g for g in P.B.grips if g['side'] == s), None); P.hand[s] = {}
+                    for g in [g for g in P.B.grips if g['side'] == s]:
+                        if g['thing']: T = W.things[g['thing']]; sh, miss = P.closed(s, T.ap + GAP, T.rc + 2 * GAP)
+                        else: R = P_[g['person']].sk.parts[g['target']['part']]['radius']; sh, miss = P.closed(s, R + GAP, R + GAP)
+                        if P.hand[s] and P.hand[s] != sh: raise Refused(g['request'], f'{P.id}: the {s} hand is asked to close round two different sizes in one movement; one hand shape per hand is built', actor=P.id)
+                        P.hand[s] = sh; g['fit'] = miss
+            for T in W.things.values(): T.path = np.zeros((n, 3)); T.rots = np.zeros((n, 3, 3)); T.events = []; T.owner = None
+            for k in range(n):
+                self.hands_over(k)
+                for i in self.order(k):
+                    P = P_[i]; M = P.M
+                    if P.offp is None: P.offp = np.array([-M['com_fwd'] * math.sin(math.radians(P.B.yaw[0])), M['pelvis_h'] - M['com_h'] - P.B.crouch[0], -M['com_fwd'] * math.cos(math.radians(P.B.yaw[0]))])
+                    p = P.C[k] + P.offp
+                    for it in range(40):
+                        got, why = self.pose(P, k, p)
+                        if got is None: raise Refused(self.request_at(P.B, k), f'{P.id}: at sample {k} ({k / self.hz:.3f} s) {why}', actor=P.id, sample=k)
+                        err = P.C[k] - mass_centre(got[1])
+                        if np.abs(err).max() < 2e-7: break
+                        p = p + err
+                    else: raise Refused(self.request_at(P.B, k), f'{P.id}: at sample {k} the body cannot be put where its centre of mass must be', actor=P.id, sample=k)
+                    P.offp = p - P.C[k]; pose, Pj, Mj = got
+                    P.J[k] = [Pj[j] for j in SK.JOINTS]; P.F[k] = [Mj[j] for j in SK.JOINTS]
+                    for T in W.things.values():
+                        if T.p is None or any(g['thing'] == T.id and g['actor'] == i for g in W.grips) or k == 0: self.thing_at(T, k)
+                for T in W.things.values(): self.thing_at(T, k)
+            self.measures = self.verify()
+        except Refused as x:
+            self.refused.append(x.record); return None
+        return self.motion()
+
+    def hold_order(self):
+        need = {i: {g['actor'] for g in P.B.holds_me if g.get('carries')} for i, P in self.people.items()}; out = []          # the held body is solved first: its lack is the holder's load
+        need = {i: {j for j in need if i in need[j]} for i in need}
+        while len(out) < len(need):
+            ready = sorted(i for i in need if i not in out and need[i] <= set(out))
+            if not ready: raise Refused(None, 'two bodies each hold the other up: that is not built')
+            out += ready
+        return out
+
+    def wind(self):
+        """a steady wind pushes on a body at about the height of its middle: e = h x force / mass. Without a drag area or a mass it is not applied, and that is said."""
+        w = self.stage.get('wind')
+        if not w: return
+        v = np.array(w['velocity'], float); speed = float(np.linalg.norm(v))
+        for P in self.people.values():
+            if not ST.known(w['drag_area']) or P.mass is None: self.W.unknown(f'wind.on.{P.id}', 'the push of the wind on this body is not known (drag area or mass missing): the body does not answer it'); continue
+            force = .5 * 1.225 * w['drag_area']['value'] * speed * v; P.B.ext += P.hgt[:, None] * force / P.mass; P.wind_force = force
+
+    # ---- 6 what was made, measured
+    def verify(self):
+        out = {}; hz = self.hz
+        for i, P in self.people.items():
+            J = P.J; v = np.linalg.norm(np.diff(J, axis=0), axis=2) * hz; k2 = 2; a = np.linalg.norm(J[2 * k2:] - 2 * J[k2:-k2] + J[:-2 * k2], axis=2) * (hz / k2)**2; trunk = [SK.JOINTS.index(j) for j in ('pelvis', 'spine1', 'spine2', 'chest', 'Lhip', 'Rhip', 'neck', 'head', 'head_top')]
+            m = dict(speed=float(v.max()), accel=float(a.max()), trunk_accel=float(a[:, trunk].max())); bad = [f'{q} {m[q]:.4g} over {LIMITS[q]:g}' for q in LIMITS if m[q] > LIMITS[q]]
+            if bad:
+                kk, jj = np.unravel_index(int(a.argmax()), a.shape); raise Refused(self.request_at(P.B, int(kk) + k2), f'{i}: the movement is not continuous enough to be written: ' + '; '.join(bad) + f' (worst at sample {kk + k2}, {SK.JOINTS[jj]})', actor=i, sample=int(kk) + k2)
+            drift = 0.; sole = np.array(P.sk.patches['Lsole']['center'])
+            for s in 'LR':
+                a_ = SK.JOINTS.index(s + 'ankle')
+                for st in P.B.stances[s]:
+                    if st['mode'] == 'plant' and st['b'] > st['a']: q = J[st['a']:st['b'] + 1, a_] + np.einsum('nij,j->ni', P.F[st['a']:st['b'] + 1, a_], np.array(P.sk.patches[s + 'sole']['center'])); drift = max(drift, float(np.linalg.norm(q - q[0], axis=1).max()))
+            deep = 0.
+            for S in self.W.surfaces.values():
+                if not S['level']: continue
+                low = S['y'] - J[:, :, 1]
+                for k, j in zip(*np.nonzero(low > .001)):
+                    if outside(J[k, j, [0, 2]], S['poly']) < -.002 and low[k, j] < .3: deep = max(deep, float(low[k, j]))
+            if deep > .001: raise Refused(None, f'{i}: a joint goes {deep * 1000:.1f} mm into a surface: landing on the ground, or moving through it, is not built', actor=i)
+            hs = np.abs(np.diff(P.head[:, 0])).max() * hz if self.n > 1 else 0.
+            if hs > A.TURN_RATE: raise Refused(None, f'{i}: the head would turn at {hs:.0f} degrees a second; {A.TURN_RATE:g} is the most: give the look more time', actor=i)
+            com_out = max([outside(P.C[k, [0, 2]], self.soles(P, k)) for k in range(0, self.n, 8) if not P.air[k] and P.push[k] > .5 * G and not P.holds[k]] or [0.])
+            out[i] = dict(m, foot_drift_mm=drift * 1000, deepest_mm=deep * 1000, head_turn_deg_s=float(hs), reach_share=dict(P.reach_use), com_outside_soles_m=float(com_out), travel=P.B.travel)
+        return out
+
+    def loads(self):
+        """the force of every hold that carries someone, where both masses are known; and a check by world/contact_wrench.py at the heaviest sample that the
+        feet of the two together can really give the movement of both"""
+        out = {}
+        for g in self.W.grips:
+            if not g.get('carries') or g.get('lack') is None: continue
+            H, O = self.people[g['actor']], self.people[g['person']]; a, b = g['hold'][0], g['hold'][1] if g['hold'][1] is not None else self.n - 1
+            if H.mass is None or O.mass is None: out[g['id']] = dict(newtons=None, why='a mass is not known'); continue
+            w = SK.JOINTS.index(g['side'] + 'wrist'); y = np.maximum(.2, H.J[a:b + 1, w, 1] - O.cop[a:b + 1, 1]); f = O.mass * g['lack'][a:b + 1] / y[:, None]; size = np.linalg.norm(f, axis=1); k = int(size.argmax())
+            out[g['id']] = dict(newtons=float(size[k]), sample=a + k, on_held=[float(f[k, 0]), 0., float(f[k, 1])], on_holder=[float(-f[k, 0]), 0., float(-f[k, 1])], sum=[0., 0., 0.], height_m=float(y[k]), feasible=self.wrench(H, O, a + k))
+        return out
+
+    def wrench(self, H, O, k):
+        ref = dict(status='PROVISIONAL', refs=[dict(path='stage', sha256=self.stage_sha)]); m = H.mass + O.mass; C = (H.mass * H.C[k] + O.mass * O.C[k]) / m; S = []
+        acc = lambda P: (P.C[min(k + 1, self.n - 1)] - 2 * P.C[k] + P.C[max(k - 1, 0)]) * self.hz**2
+        for P in (H, O):
+            for s in 'LR':
+                if P.w[s][k] > 0:
+                    R = SK.root_matrix(P.fyaw[s][k]); v = [(P.ankle[s][k] - UP * P.M['ankle_h'] + R @ np.array(q, float) * [1, 0, 1]).tolist() for q in P.M['sole']]; mu = self.W.friction(P.B.stance(s, k)['surface'])
+                    S.append(dict(mode='FIXED', observed_vertices_m=v, anchor_vertices_m=v, normal_world=[0., 1., 0.], mu=min(A.AMAX / G, mu if mu is not None else A.AMAX / G), normal_load_N=[0., 10. * m * G], feature=f'{P.id}{s}', phase_id='p', geometry_evidence=ref, load_evidence=ref))
+        if not S: return None
+        a = (H.mass * acc(H) + O.mass * acc(O)) / m; box = [[-G * m * .05, G * m * .05]] * 3
+        try:
+            r = CW.evaluate_frame(dict(frame=int(k), actual_com_world_m=C.tolist(), com_accel_world_mps2=a.tolist(), gravity_world_mps2=[0, -G, 0], external_accel_world_mps2=[0, 0, 0], angular_momentum_rate_world_Nm=box, external_torque_world_Nm=[[0, 0]] * 3, supports=S,
+                                       com_evidence=ref, external_force_evidence=ref, angular_momentum_evidence=ref, external_torque_evidence=ref), dict(mass_kg=[m, m], principal_inertia_kg_m2=[[.001 * m, m]] * 3, mass_evidence=ref, inertia_evidence=ref), max_lp_calls=1)
+            return bool(r['existential_witness']['feasible']) if 'existential_witness' in r else None
+        except Exception: return None
+
+    def motion(self):
+        W, n = self.W, self.n; r = lambda a, d: np.round(a, d).tolist(); rows = [dict(i=k, actors={}) for k in range(n)]; par = [SK.JOINTS.index(SK.PARENT[j]) for j in SK.JOINTS[1:]]; loads = self.loads()
+        for i, P in self.people.items():
+            J = r(P.J, 6); q0 = r(quaternions(P.F[:, 0]), 9); L = r(quaternions(np.einsum('njab,njac->njbc', P.F[:, par], P.F[:, 1:]).reshape(-1, 3, 3)).reshape(n, -1, 4), 9)
+            for k in range(n): rows[k]['actors'][i] = dict(root=dict(p=J[k][0], q=q0[k]), local=dict(zip(SK.JOINTS[1:], L[k])), joints=dict(zip(SK.JOINTS, J[k])))
+        surfaces = [dict(s) for s in self.stage['surfaces']]; objects = [dict(id=o['id'], static=True, transforms=[dict(p=o['p'], q=o['q'])]) for o in self.stage['objects']]; contacts = []; events = []
+        for T in W.things.values():
+            still = bool(np.abs(T.path - T.path[0]).max() < 1e-9 and np.abs(T.rots - T.rots[0]).max() < 1e-9); q = r(quaternions(T.rots), 9); p = r(T.path, 6)
+            objects.append(dict(id=T.id, static=still, transforms=[dict(p=p[k], q=q[k]) for k in range(1 if still else n)])); surfaces += [dict(id=sid, object=T.id, material=T.raw.get('material', 'not stated'), friction=dict(value=None, source=''), local=np.round(pts, 6).tolist()) for sid, pts in T.surfaces()]
+        last = lambda b: None if b >= n - 1 else b
+        for i, P in self.people.items():
+            for s in 'LR':
+                for st in P.B.stances[s]:
+                    if st['b'] <= st['a']: continue
+                    k = np.arange(st['a'], st['b'] + 1); bw = float((P.w[s][k] / np.maximum(P.w['L'][k] + P.w['R'][k], 1e-9) * P.push[k] / G).max()); S = W.surfaces[st['surface']]; why = f"{st['reason']}: {s} foot on {st['surface']}"
+                    for part, patch, mode, load in ((s + 'foot', s + 'sole', st['mode'], dict(claim=round(bw, 3), unit='BW')), (s + 'toes', s + 'toe', 'touch' if st['mode'] == 'plant' else st['mode'], dict(claim=None, unit='BW'))):
+                        contacts.append(dict(id=f'{i}_{patch}_{st["a"]}', a=dict(actor=i, part=part, patch=patch), b=dict(object=S['object'], surface=S['id'], patch=None), mode=mode, i=dict(approach=None, acquire=st['a'], hold=[st['a'], st['b']], release=last(st['b'])), load=load,
+                                             reason=why + ('' if part.endswith('foot') else '; the toes lie on it, the load is stated on the sole')))
+            for e in P.B.events:
+                if e['kind'] == 'fall': events.append(dict(id=f"{i}_fall_{e['i'][0]}", kind='fall', actor=i, i=e['i'], reason=f"request {e['request']}: nothing holds the body"))
+        for g in W.grips:
+            a = g['hold'][0]; b = g['hold'][1] if g['hold'][1] is not None else n - 1; s = g['side']; P = self.people[g['actor']]; base = dict(id=g['id'], a=dict(actor=g['actor'], part=s + 'hand', patch=s + 'palm'), mode='grip', i=dict(approach=g['approach'], acquire=a if g['approach'] is not None else None, hold=[a, b], release=g['release']))
+            if g['thing']:
+                T = W.things[g['thing']]; others = [x for x in W.grips if x['thing'] == T.id and x is not g and x['hold'][0] <= b and (x['hold'][1] is None or x['hold'][1] >= a)]
+                claim = round(T.mass * G, 3) if T.mass is not None and not others else None; contacts.append(dict(base, b=dict(object=T.id, surface=f"{T.id}_side{g['goal']['choice']['face']}", patch=None), load=dict(claim=claim, unit='N'), reason=f"holds {T.id}" + ('' if claim is not None else ': its weight on this hand is not known' if T.mass is None else ': shared with another hand, the share is not modelled')))
+            else:
+                L = loads.get(g['id']); claim = (round(L['newtons'], 2) if L['newtons'] is not None else None) if L else 0
+                contacts.append(dict(base, b=dict(actor=g['person'], part=g['target']['part'], patch=g['target']['patch']), load=dict(claim=claim, unit='N'), reason=f"holds {g['person']} by the {g['target']['part']}" + (': carries nothing; no support or pull was asked' if L is None else '')))
+        M = dict(format='motion-3', version=1, hz=self.stage['hz'], samples_n=n, basis='rh-yup-m', skeletons={i: dict(path=P.path.name, sha256=P.sha, species='human') for i, P in self.people.items()}, surfaces=surfaces, objects=objects,
+                 presence={i: [dict(i=[0, n - 1], state='present', reason='on the stage the whole time, seen or not')] for i in self.people}, samples=rows, contacts=contacts, events=events)
+        M['parents'] = dict(stage=self.stage_sha); M['state'] = {i: P.B.states for i, P in self.people.items()}; M['declared'] = W.declared; M['unknown'] = W.unknowns
+        M['things'] = {T.id: dict(events=T.events, mass_kg=T.mass) for T in W.things.values()}
+        M['solver'] = dict(version=VERSION, measures=self.measures, loads=loads, hand_fit_m={g['id']: round(g.get('fit', 0.), 5) for g in W.grips}, wind={i: [round(float(v), 3) for v in P.wind_force] for i, P in self.people.items() if hasattr(P, 'wind_force')},
+                           shots=self.stage.get('shots') or [])
+        return M
+
+
+def text(data): return json.dumps(data, sort_keys=True, separators=(',', ':')) + '\n'
+def stage_sha(stage): return hashlib.sha256(json.dumps(stage, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def solve(stage, skeletons):
+    """-> (motion-3 data or None, refusals). The same stage and skeleton files always give the same bytes."""
+    try: S = Solver(stage, skeletons)
+    except Refused as x: return None, [x.record]
+    S.stage_sha = stage_sha(stage); M = S.run()
+    return M, S.refused
+
+
+def main(argv):
+    layout = None
+    if '--layout' in argv: k = argv.index('--layout'); layout = ST.load(argv[k + 1]); argv = argv[:k] + argv[k + 2:]
+    if len(argv) < 3 or not all('=' in a for a in argv[1:-1]): print(__doc__); return 2
+    data = ST.load(argv[0]); stage = ST.from_plan(data, layout) if data.get('format') == 'plan-2' else data; skeletons = dict(a.split('=', 1) for a in argv[1:-1]); M, refused = solve(stage, skeletons)
+    if M is None:
+        Path(argv[-1]).write_text(text(dict(format='motion-refused-1', refused=refused, stage=stage_sha(stage) if isinstance(stage, dict) else None)))
+        for r in refused: print('REFUSED', r.get('request'), '|', r['why'])
+        return 2
+    Path(argv[-1]).write_text(text(M)); print(f"written {argv[-1]}: {M['samples_n']} samples, {len(M['contacts'])} contacts, {len(M['declared'])} declared, {len(M['unknown'])} unknown"); return 0
+
+
+if __name__ == '__main__': sys.exit(main(sys.argv[1:]))
