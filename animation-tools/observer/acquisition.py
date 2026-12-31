@@ -24,11 +24,14 @@ if __package__ in (None, ''):
 from grey3d import motion3_clock as MC
 from observer import pixel_diagnostics as PD
 
-VERSION = 'observer-acquisition-1'
+VERSION = 'observer-acquisition-2'
 REQUEST = 'pixel-acquisition-request-1'
-RECEIPT = 'pixel-observation-receipt-1'
+RECEIPT = 'pixel-observation-receipt-2'
 MAX_BYTES = 64 * 1024 * 1024
 MAX_PIXELS = 8192 * 8192
+MAX_REQUEST_FRAMES = 100_000
+MAX_NATIVE_SAMPLES = 2**63-1
+MAX_CLOCK_RATE = 1_000_000
 PNG = b'\x89PNG\r\n\x1a\n'
 HEX = re.compile(r'[a-f0-9]{64}\Z')
 ID = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}\Z')
@@ -91,13 +94,17 @@ def validate_request(req):
     try:
         clock=MC.MotionClock(req['clock']['hz'],req['clock']['samples_n'])
         fps=MC.export_rate(req['fps'])
-        total=len(clock.full_export(fps))
+        if clock.samples_n > MAX_NATIVE_SAMPLES or clock.hz > MAX_CLOCK_RATE:
+            raise AcquisitionError('native clock exceeds acquisition safety bound')
         step=clock.export_step(fps)
+        total=clock.terminal_i//step
     except MC.ClockError as e: raise AcquisitionError(str(e)) from e
     start,end=integer(req['start_frame'],'start_frame'),integer(req['end_frame'],'end_frame')
     if not 0<=start<end<=total:
         raise AcquisitionError('invalid half-open requested frame range')
-    if not isinstance(req['frames'],list):
+    if end-start>MAX_REQUEST_FRAMES:
+        raise AcquisitionError('requested frame count exceeds acquisition safety bound')
+    if not isinstance(req['frames'],list) or len(req['frames'])>end-start:
         raise AcquisitionError('frames must be a list')
     rows={}
     for row in req['frames']:
@@ -122,28 +129,52 @@ def validate_inputs(sources,start,end):
 def png_header(data):
     """Validate PNG structure/CRC/dimensions BEFORE decoder; reject animation and suffix."""
     if len(data)>MAX_BYTES or not data.startswith(PNG):raise AcquisitionError('not authorized bounded PNG data')
-    off=8; count=0; header=None; idat=False; end=False
+    off=8; count=0; header=None; idat=False; end=False; palette=False
+    stream=zlib.decompressobj(); produced=0; expected=None; stride=None
+    # Narrow audited profile: only core chunks plus optional truecolor PLTE.
+    # Reject ancillary extensions instead of trusting libpng to interpret them.
+    # Inflate in small bounded pieces, never retain the whole filtered payload.
     while off<len(data):
         if off+12>len(data):raise AcquisitionError('truncated PNG chunk header')
         n=struct.unpack_from('>I',data,off)[0];tag=data[off+4:off+8]
         if n>len(data)-off-12:raise AcquisitionError('truncated PNG chunk')
-        v=data[off+8:off+8+n];crc=struct.unpack_from('>I',data,off+8+n)[0]
-        if zlib.crc32(tag+v)&0xffffffff != crc:raise AcquisitionError('PNG chunk CRC differs')
+        v=memoryview(data)[off+8:off+8+n];crc=struct.unpack_from('>I',data,off+8+n)[0]
+        if zlib.crc32(v,zlib.crc32(tag))&0xffffffff != crc:raise AcquisitionError('PNG chunk CRC differs')
         if count==0:
             if tag!=b'IHDR' or n!=13:raise AcquisitionError('invalid PNG IHDR')
             w,h,depth,col,compress,flt,interlace=struct.unpack('>IIBBBBB',v)
             dim(w,h)
             if depth!=8 or col not in (2,6) or compress!=0 or flt!=0 or interlace!=0:
                 raise AcquisitionError('only noninterlaced 8-bit RGB/opaque RGBA final PNG supported')
-            header=(w,h)
+            header=(w,h); stride=1+w*(3 if col==2 else 4); expected=h*stride
         elif tag==b'IHDR':raise AcquisitionError('duplicated IHDR')
-        if tag in (b'acTL',b'fcTL',b'fdAT',b'tRNS'):
-            raise AcquisitionError('animated or transparent PNG not supported')
-        if tag==b'IDAT':idat=True
-        off+=n+12;count+=1
-        if tag==b'IEND':
-            if n!=0 or off!=len(data) or not idat:raise AcquisitionError('invalid PNG ending')
+        elif tag==b'PLTE':
+            if idat or palette or not 0<n<=768 or n%3:
+                raise AcquisitionError('invalid PNG PLTE order, multiplicity or length')
+            palette=True
+        elif tag==b'IDAT':
+            idat=True
+            # Slice even compressed input to bounded buffers: unconsumed_tail
+            # can otherwise copy the entire remaining compressed chunk.
+            for pos in range(0,n,65536):
+                pending=v[pos:pos+65536]
+                while len(pending):
+                    if stream.eof:raise AcquisitionError('trailing or multiple PNG zlib streams')
+                    try:raw=stream.decompress(pending,min(65536,expected-produced+1))
+                    except zlib.error as e:raise AcquisitionError('invalid PNG zlib stream') from e
+                    if stream.unused_data:raise AcquisitionError('trailing or multiple PNG zlib streams')
+                    if produced+len(raw)>expected:raise AcquisitionError('PNG inflated data exceeds exact scanline count')
+                    first=(-produced)%stride
+                    if any(x>4 for x in raw[first::stride]):raise AcquisitionError('invalid PNG scanline filter')
+                    produced+=len(raw)
+                    pending=stream.unconsumed_tail
+        elif tag==b'IEND':
+            if n!=0 or off+n+12!=len(data) or not idat:raise AcquisitionError('invalid PNG ending')
+            if not stream.eof or produced!=expected:raise AcquisitionError('PNG zlib stream truncated or wrong exact scanline count')
             end=True;break
+        else:
+            raise AcquisitionError('unsupported PNG chunk or nonconsecutive IDAT: '+repr(tag))
+        off+=n+12;count+=1
     if not end:raise AcquisitionError('missing PNG ending')
     return header
 
@@ -170,11 +201,25 @@ def acquire_frame(data,row):
                 expected_decoded_hash_checked='decoded_bgr_sha256' in row,diagnostics=observed)
 
 
+def _implementation_paths():
+    return {mod.__name__.split('.')[-1]+'.py':Path(mod.__file__).resolve() for mod in (MC,PD)} | {'acquisition.py':Path(__file__).resolve()}
+
+
+_LOADED_PATHS=_implementation_paths()
+_LOADED_SHA256={name:sha(p.read_bytes()) for name,p in _LOADED_PATHS.items()}
+
+
 def code_identity():
-    sources={}
-    for mod in (MC,PD):
-        p=Path(mod.__file__);sources[p.name]=sha(p.read_bytes())
-    sources['acquisition.py']=sha(Path(__file__).read_bytes())
+    # Snapshot at wrapper load, reject subsequent source/path drift. External
+    # runner must also register trusted code; this is not executable attestation.
+    try:
+        paths=_implementation_paths()
+        unchanged=paths==_LOADED_PATHS and all(sha(p.read_bytes())==_LOADED_SHA256[n] for n,p in paths.items())
+    except OSError as e:
+        raise AcquisitionError('loaded implementation source unavailable; fresh trusted process required') from e
+    if not unchanged:
+        raise AcquisitionError('loaded implementation source changed; fresh trusted process required')
+    sources=dict(_LOADED_SHA256)
     return {'version':VERSION,'diagnostic_method':PD.VERSION,'module_sha256':sources,
             'code_digest_sha256':sha(canonical(sources)),
             'decoder':'opencv.imdecode(IMREAD_UNCHANGED); contiguous BGR; opaque RGB/RGBA only','decoder_version':cv2.__version__,
@@ -188,6 +233,7 @@ def run(req,sources):
     caller-supplied authorized artifacts. We cannot establish ownership or authenticity
     of the independent expected hash itself: caller must bind it in trusted manifest.
     """
+    implementation=code_identity()
     clock,fps,start,end,expected=validate_request(req)
     validate_inputs(sources,start,end)
     # No caller-supplied expected observations are accepted by schema, and only img
@@ -198,10 +244,14 @@ def run(req,sources):
         row=expected.get(n); data=sources.get(n)
         item={'frame':n,'i':n*step,'scheduled_pts':ratio(clock.time(n*step)),
               'video_pts_verified':False}
-        if row is None:
-            missing_expected.append(n);item.update(status='REVIEW',issue='missing expected hash/dimensions record')
-        elif data is None:
-            missing_source.append(n);item.update(status='REVIEW',issue='missing authorized final image bytes',expected=row)
+        if row is None:missing_expected.append(n)
+        if data is None:missing_source.append(n)
+        if row is None or data is None:
+            issues=[]
+            if row is None:issues.append('missing expected hash/dimensions record')
+            else:item['expected']=row
+            if data is None:issues.append('missing authorized final image bytes')
+            item.update(status='REVIEW',issue='; '.join(issues))
         else:
             try:
                 obs=acquire_frame(data,row)
@@ -210,12 +260,13 @@ def run(req,sources):
                 failed.append(n)
                 item.update(status='REVIEW',integrity='FAILED',expected=row,source_sha256=sha(data),issue=str(e))
         frames.append(item)
+    if code_identity()!=implementation:raise AcquisitionError('implementation changed during acquisition')
     complete=not (missing_expected or missing_source or failed)
     return {'format':RECEIPT,'status':'REVIEW','approval':False,'production_pass':False,'signature':None,
             'input_artifact':{'id':req['artifact_id'],'version':req['artifact_version'],'request_sha256':sha(canonical(req))},
             'clock':{'hz':ratio(clock.hz),'samples_n':clock.samples_n,'fps':ratio(fps),'start_frame':start,'end_frame':end,
                      'timing_basis':'scheduled MotionClock ticks only; no measured PNG/video PTS','video_pts_verified':False},
-            'implementation':code_identity(),
+            'implementation':implementation,
             'coverage':{'required':end-start,'observed':sum('observation' in row for row in frames),'complete':complete,
                         'missing_expected':missing_expected,'missing_source':missing_source,'integrity_failed':failed},
             'integrity':'FAILED' if failed else 'VERIFIED' if complete else 'INCOMPLETE',
@@ -223,10 +274,22 @@ def run(req,sources):
             'limits':'No semantic anatomy, identity, hidden geometry, temporal video PTS, physical contact or approval claim.'}
 
 
-def write_immutable(receipt,output_dir):
-    """Publish content-addressed record exclusively; never replace an existing file."""
-    if not isinstance(receipt,dict) or receipt.get('format')!=RECEIPT or receipt.get('status')!='REVIEW' or receipt.get('production_pass') is not False or receipt.get('approval') is not False or 'signature' not in receipt or receipt['signature'] is not None:
-        raise AcquisitionError('only unsigned review-only receipts can be written')
+def write_immutable(receipt,output_dir,*,trusted_request=None,trusted_sources=None):
+    """Exclusive write only after exact independent-input recomputation.
+
+    Caller supplies the separately trusted request and source bytes, not refs
+    derived from the candidate receipt. Byte comparison verifies full schema,
+    nested no-approval, counts, hashes and deterministic observations.
+    External authority must establish the trust in those inputs/code.
+    """
+    if trusted_request is None or trusted_sources is None:
+        raise AcquisitionError('trusted request and source bytes required for receipt replay')
+    expected=run(trusted_request,trusted_sources)
+    try:
+        if canonical(receipt)!=canonical(expected):
+            raise AcquisitionError('receipt differs from exact trusted-input replay')
+    except (TypeError,ValueError) as e:
+        raise AcquisitionError('invalid or mismatching receipt schema/replay') from e
     payload=canonical(receipt); name=sha(payload)+'.json'; root=Path(output_dir)
     root.mkdir(parents=True,exist_ok=True)
     path=root/name
@@ -283,8 +346,9 @@ def main(argv=None):
     args=parser.parse_args(argv)
     try:
         req=unique_json(args.request);_,_,start,end,_=validate_request(req)
-        receipt=run(req,input_files(args.input_files,start,end))
-        dest=write_immutable(receipt,args.output_dir)
+        sources=input_files(args.input_files,start,end)
+        receipt=run(req,sources)
+        dest=write_immutable(receipt,args.output_dir,trusted_request=req,trusted_sources=sources)
         print(json.dumps({'receipt':str(dest),'integrity':receipt['integrity'],'status':'REVIEW','coverage':receipt['coverage']},sort_keys=True))
         return 0 if receipt['integrity']=='VERIFIED' else 2
     except (AcquisitionError, OSError, ValueError) as e:
