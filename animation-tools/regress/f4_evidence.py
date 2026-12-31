@@ -381,9 +381,27 @@ if ONLY in('','FIX'):
           dict(id='untouched',needs=['other'],run=['{py}','-c',"import sys;open(sys.argv[1],'w').write('x')",'{stage}/x.txt'],makes=[dict(id='untouched',kind='data',path='x.txt')]),
           dict(id='picture',needs=['plans','art','ground'],run=['{py}','{root}/regress/f4_evidence.py','--paint',*p,'{stage}/film','{inputs}'],makes=[dict(id='picture',kind='rendered',path='film/rendered.json')],department='compositing')])
         f=h/'project.json'; f.write_text(json.dumps(Q)); return RP.Project(f,h/'out'),h
-    wrong={'colours':{f'ada.{p}':BO[p] for p in ADA if p in BO}}; G,h=film_project('fix-real',wrong); dry=RP.repair(RP.through_runner(G),{},G,REG,dry_run=True); o=next(x for x in dry['orders'] if x['fault']=='identity')
+    wrong={'colours':{f'ada.{p}':BO[p] for p in ADA if p in BO}}
+    # This old partial fixture intentionally has no story coverage, registered
+    # character designs or native cel ledger. The shipped production kind must
+    # now block it. Exercise picture repair mechanics in a separately scoped
+    # test-only part kind, running the real pixel checker, without changing
+    # the production rendered route or any release rule.
+    G,h=film_project('fix-real-blocked',wrong); rep,_=RUN.run(str(G.file),str(G.out),quiet=True)
+    report('FIX-PRODUCTION-COVERAGE',rep['release']['blocked'] and next(s for s in rep['stages'] if s['stage']=='picture')['state']=='BLOCKED','partial fixture cannot enter the real production picture department','COVERAGE blocks')
+    part_kind='test-rendered-part'; PL.POLICY['parts'].append(part_kind); PL.POLICY['gates'][part_kind]={'rendered':RD.RULES}; GS.ROUTES[part_kind]={'rendered':(RD.gate,['gates/rendered.py','finish/exposure.py'])}
+    G,h=film_project('fix-real',wrong)
+    # The project scope is synthetic non-film art evidence. It remains
+    # unapproved, and is never a release candidate.
+    spec=json.loads(G.file.read_text()); spec['stages'][-1]['makes'][0]['kind']=part_kind
+    for st in spec['stages']:
+        if 'files' in st: st['assets']={n2:dict(sha256=sha(n2),**{'is':'synthetic checker fixture'}) for n2 in st['files']}
+    G.file.write_text(json.dumps(spec)); G=RP.Project(G.file,h/'out')
+    dry=RP.repair(RP.through_runner(G),{},G,REG,dry_run=True); o=next(x for x in dry['orders'] if x['fault']=='identity')
     report('FIX-DRY',dry['status']=='PLANNED' and all(x['status'] in('PLANNED','ESCALATED') for x in dry['orders']) and not (h/'out/logs/repair.json').exists() and json.loads((h/'art.json').read_text())==wrong,'a dry run says what would be done and touches nothing',f"{o['rule']} {o['entity']} {o['frames']}: {o['cause']} -> {o['department']}, stage {o['stage']}, undoes {o['invalidates']}, checks {o['gates']}")
-    def redraw(o): (h/'art.json').write_text('{}')
+    def redraw(o):
+        art=h/'art.json'; art.write_text('{}')
+        spec=json.loads(G.file.read_text()); next(x for x in spec['stages'] if x['id']=='art')['assets'][str(art)]['sha256']=sha(art); G.file.write_text(json.dumps(spec))
     dry_=[f for f in dry['findings'] if f['rule']=='RND-13']; report('FIX-BOUND',dry_ and all(f['verdict']=='PASS' for f in dry_),'through the runner every layer is tied to the version on record',said(dry_,'RND-13','PASS'))
     kept=Manifest(h/'out/manifest.json').d['artifacts']['untouched']; res=RP.repair(RP.through_runner(G),dict(drawing=redraw),G,REG); now=Manifest(h/'out/manifest.json').d['artifacts']
     report('FIX-OK',res['status']=='NOT READY' and not res['ready'] and res['open'] and res['orders'] and all(x['status']=='REPAIRED' for x in res['orders']) and res['orders'][0]['attempts']==1 and res['orders'][0]['stage']=='art' and now['picture']['version']==2 and now['untouched']==kept,'through the real runner: wrong art is sent to drawing, repaired, made again and checked; other stages stay as they were, and the film is NOT READY while a person has fingers to look at',f"{res['status']} {res['why']}; {len(res['orders'])} order(s); picture is version {now['picture']['version']}, untouched is version {now['untouched']['version']}")
@@ -395,7 +413,14 @@ if ONLY in('','FIX'):
     h=T/'fix-sound'; h.mkdir(); (h/'in').mkdir(); w=wave.open(str(h/'in/a.wav'),'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000); w.writeframes(bytes(96000)); w.close(); q=dict(path='a.wav',sha256=sha(h/'in/a.wav'))
     hm=write(h,'movement.json',dict(format='motion-3',hz=HZ,samples_n=241,events=[])); plan=dict(format='sound-plan-2',motion=dict(sha256=hm),seconds=1.0,sample_rate=48000,rates=[24],cues=[],unheard=[],silences=[dict(t=[0,1.0],reason='the scene is silent')]); write(h,'plan.json',plan); write(h/'in','sound.json',dict(format='soundtrack-1',files=[dict(q,rate=24)],mix=q))
     f=h/'project.json'; f.write_text(json.dumps(dict(name='fix-sound',source=dict(origin='made up'),stages=[dict(id='plans',files=[str(h/'plan.json'),str(h/'movement.json'),str(h/'in/sound.json'),str(h/'in/a.wav')],kind='data'),dict(id='track',needs=['plans'],run=['{py}','-c',"import sys,shutil;[shutil.copy(p,sys.argv[1]) for p in sys.argv[2:]]",'{stage}',str(h/'in/sound.json'),str(h/'in/a.wav')],makes=[dict(id='track',kind='soundtrack',path='sound.json')])])))
-    def heard_(): RUN.run(str(f),str(h/'out'),quiet=True); v=Manifest(h/'out/manifest.json').verdict('track','soundtrack',SN.RULES); return v and v['verdict'],v and v['evidence']
+    rep,_=RUN.run(str(f),str(h/'out'),quiet=True)
+    report('SND-PRODUCTION-COVERAGE',rep['release']['blocked'] and next(s for s in rep['stages'] if s['stage']=='track')['state']=='BLOCKED','partial soundtrack must not enter the actual finishing department','story/voice coverage is absent')
+    sound_kind='test-sound-part'; PL.POLICY['parts'].append(sound_kind); PL.POLICY['gates'][sound_kind]={'soundtrack':SN.RULES}; GS.ROUTES[sound_kind]={'soundtrack':(SN.gate,['gates/soundtrack.py','gates/rendered.py','studio/observer.py'])}
+    spec=json.loads(f.read_text()); spec['stages'][-1]['makes'][0]['kind']=sound_kind; f.write_text(json.dumps(spec)); isolated=h/'part-out'
+    def heard_():
+        RUN.run(str(f),str(isolated),quiet=True); m=Manifest(isolated/'manifest.json')
+        v=m.verdict('track','soundtrack',SN.RULES) if 'track' in m.d['artifacts'] else None
+        return v and v['verdict'],v and v['evidence']
     good,_=heard_(); plan.update(silences=[],cues=[dict(id='bell',kind='bell',t=.5,source='tower')]); write(h,'plan.json',plan); badly,E=heard_(); report('SND-RUNNER',good=='PASS' and badly=='FAIL' and any(e['rule']=='SND-04' and e['verdict']=='FAIL' and e['entity']=='bell' for e in E),'the sound gate judges what the runner put on record, against the plan on record',f'{good}, then {badly}')
     import rigcontract
     blocked=T/'unsigned-ready'; blocked.mkdir(); sheet=blocked/'sheet.json'
@@ -407,7 +432,7 @@ if ONLY in('','FIX'):
     report('FIX-RELEASE-BLOCK',not r['ready'] and r['status']=='NOT READY' and any(x['rule']=='RUN-SOURCE' for x in r['open']) and not any(x['rule']=='D' and x['verdict']=='PASS' for x in r['findings']),'actual runner blocked for source and unsigned design: repair cannot claim ready',r['status'])
     # Use an actual routed synthetic checker. Caller-appended PASS lines
     # carrying a genuine run ID are not sufficient repair evidence.
-    PL.POLICY['gates']['sheet-check']={'made-up':'mu-1','test-rendered':'tr-1'}
+    PL.POLICY['parts'].append('sheet-check'); PL.POLICY['gates']['sheet-check']={'made-up':'mu-1','test-rendered':'tr-1'}
     GS.ROUTES['sheet-check']={'made-up':(lambda c:[PL.rec('MU','PASS','read')],['gates/rendered.py'])}
     f,hs,Q=small('fix-loop'); Q['stages'][2]['makes'][0]['kind']='sheet-check'; Q['stages']=Q['stages'][:3]; f.write_text(json.dumps(Q)); GL=RP.Project(f,hs/'out'); true=RP.through_runner(GL); n_=[0]
     def world(**k):
