@@ -73,7 +73,7 @@ def parse(r):
 def reference(kind,sha256,size):
     """what a public record holds about an intermediate: which bytes and how many. Never where."""
     _no(type(size) is int and 0<size<=MAX_BYTES,'IM-03: a reference needs the true size in bytes'); return dict(ref=ref(kind,sha256),sha256=sha256,bytes=size)
-_LOCATES=[(re.compile(r'(^|[\s"\'=(,;:\[])(~|/)[^\s/]'),'an absolute or home path'),(re.compile(r'(^|[\s"\'=(,;\[])[A-Za-z]:[\\/]'),'a drive path'),(re.compile(r'\\\\'),'a network or escaped path'),
+_LOCATES=[(re.compile(r'(^|[\s"\'=(,;:\[])(?:~(?:[A-Za-z0-9_.-]+)?/|/)[^\s/]'),'an absolute or home path'),(re.compile(r'(^|[\s"\'=(,;\[])[A-Za-z]:[\\/]'),'a drive path'),(re.compile(r'\\\\'),'a network or escaped path'),
           (re.compile(r'[A-Za-z][A-Za-z0-9+.-]*://'),'an address'),(re.compile(r'(^|[\\/:])\.\.([\\/]|$)'),'a path that climbs with ..'),(re.compile(r'[\x00\r\n]'),'a control character')]
 def private_strings(o,roots=(),_at='record'):
     """[(where, why)] for every string in a record, keys included, that says where something is. roots: private folders that may not be named even in part."""
@@ -146,7 +146,7 @@ class Store:
         for d,dirs,files in os.walk(s.root,followlinks=False):
             rel=Path(d).relative_to(s.root)
             for x in list(dirs):
-                if os.path.islink(Path(d)/x): odd.append(dict(name=(rel/x).as_posix(),why='a link')); dirs.remove(x)
+                if os.path.islink(Path(d)/x): odd.append(dict(name=(rel/x).as_posix(),why='a link')); dirs[:]=[name for name in dirs if name!=x]
             for x in sorted(files):
                 n+=1; _no(n<=MAX_ITEMS,'IM-02: the store holds more than an inventory may list'); p=Path(d)/x; st=os.lstat(p); name=(rel/x).as_posix(); parts=(rel/x).parts; stem,ext=os.path.splitext(x)
                 if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1: odd.append(dict(name=name,why='a link or not a regular file')); continue
