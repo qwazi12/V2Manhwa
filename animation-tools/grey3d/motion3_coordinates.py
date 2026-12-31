@@ -35,12 +35,19 @@ from numbers import Real
 
 import numpy as np
 
-VERSION = 'motion3-coordinates-1'
+VERSION = 'motion3-coordinates-2'
 LEGACY_BASIS = 'legacy-grey3d-lh-yup-m'
 MOTION3_BASIS = 'rh-yup-m'
 B = np.diag([1., 1., -1.])
 B.flags.writeable = False
 _UP = np.array([0., 1., 0.])
+# Numerical guardrails, not artistic or physical limits. Large values are
+# rejected when the double-precision conversion cannot preserve its meaning.
+YAW_OFFSET_ABS_TOL_DEG = 1e-9
+YAW_DIRECTION_ABS_TOL = 1e-9
+MAX_PROJECTION_CONDITION = 1e12
+FOCAL_REL_TOL = 1e-8
+TARGET_REPROJECTION_TOL_PX = .01
 
 
 def _real(value):
@@ -101,9 +108,17 @@ def legacy_axial_vector(v):
 
 def legacy_yaw(yaw):
     """Old figure.fr yaw degrees -> Skeleton.root_matrix yaw; no wrapping."""
-    y = _real(yaw) + 90.
-    if not math.isfinite(y):
-        raise ValueError('converted yaw is not finite')
+    old = _real(yaw)
+    y = old + 90.
+    if not math.isfinite(y) or abs((y - old) - 90.) > YAW_OFFSET_ABS_TOL_DEG:
+        raise ValueError('converted yaw cannot preserve its unwrapped 90-degree offset')
+    # Compare the actual binary64 trigonometric conventions used by
+    # figure.fr and skeleton.root_matrix, rather than reducing modulo 360.
+    a, b = math.radians(old), math.radians(y)
+    expected = np.array([math.cos(a), 0., -math.sin(a)])
+    actual = np.array([math.sin(b), 0., math.cos(b)])
+    if _norm(expected - actual) > YAW_DIRECTION_ABS_TOL:
+        raise ValueError('converted yaw cannot preserve reflected facing direction')
     return y
 
 
@@ -173,8 +188,8 @@ def _pixel_dimension(value, label):
     return int(value)
 
 
-def legacy_camera(eye, look, fov, roll, width, height):
-    """Return strict kwargs for character/common.look_at in the RH convention."""
+def _legacy_camera_parameters(eye, look, fov, roll, width, height):
+    """Check basic input parameters, then convert the basis and roll."""
     e, l = legacy_position(eye), legacy_position(look)
     fov, roll = _real(fov), _real(roll)
     width, height = _pixel_dimension(width, 'width'), _pixel_dimension(height, 'height')
@@ -189,9 +204,7 @@ def legacy_camera(eye, look, fov, roll, width, height):
     return dict(eye=e.tolist(), look=l.tolist(), fov=fov, roll=-roll, width=width, height=height)
 
 
-def legacy_camera_projection(eye, look, fov, roll, width, height):
-    """Convert a legacy camera to the parts-2 RH homogeneous projection schema."""
-    c = legacy_camera(eye, look, fov, roll, width, height)
+def _projection_from_rh(c):
     e = np.array(c['eye'])
     f = _unit(np.array(c['look']) - e, 'camera forward')
     r = _unit(np.cross(f, _UP), 'camera right')
@@ -210,4 +223,58 @@ def legacy_camera_projection(eye, look, fov, roll, width, height):
         P = K @ np.column_stack([R, -R @ e])
     if not np.isfinite(P).all():
         raise ValueError('camera projection is not finite')
+    _validate_numerical_projection(P, e, np.array(c['look']), k, c['width'], c['height'])
     return dict(matrix=P.tolist(), width=c['width'], height=c['height'])
+
+
+def _validate_numerical_projection(P, eye, look, intended_focal, width, height):
+    """Check the downstream parts-2 Camera's binary64 recoverability.
+
+    Camera normalises by the third-row scale, solves for the eye and recovers
+    the focal as sqrt(det(M[:,:3])). Testing only finite matrix entries is not
+    sufficient: singular/infinite recovery or cancellation can invalidate them.
+    """
+    try:
+        with np.errstate(all='ignore'):
+            scale = float(np.linalg.norm(P[2, :3]))
+            if not math.isfinite(scale) or scale <= 0.:
+                raise ValueError('camera projection has unresolved depth scale')
+            M = P / scale
+            Q = M[:, :3]
+            condition = float(np.linalg.cond(Q))
+            if not math.isfinite(condition) or condition > MAX_PROJECTION_CONDITION:
+                raise ValueError('camera projection is ill-conditioned')
+            det = float(np.linalg.det(Q))
+            if not math.isfinite(det) or det <= 0.:
+                raise ValueError('camera projection has nonfinite/nonpositive determinant')
+            focal = math.sqrt(det)
+            if not math.isfinite(focal) or abs(focal / intended_focal - 1.) > FOCAL_REL_TOL:
+                raise ValueError('camera focal length cannot be recovered accurately')
+            recovered_eye = -np.linalg.solve(Q, M[:, 3])
+            if not np.isfinite(recovered_eye).all():
+                raise ValueError('camera eye cannot be recovered finitely')
+            target = M @ np.append(look, 1.)
+            if not np.isfinite(target).all() or target[2] <= 0.:
+                raise ValueError('camera look target cannot be projected at positive depth')
+            xy = target[:2] / target[2]
+            error = _norm(xy - np.array([width / 2., height / 2.]))
+            # Also check the eye recovery error against the scene's optical
+            # scale; this bounds a translation-induced numerical shift.
+            eye_error_px = focal * _norm(recovered_eye - eye) / _norm(look - eye)
+            if (not math.isfinite(error) or error > TARGET_REPROJECTION_TOL_PX
+                    or not math.isfinite(eye_error_px) or eye_error_px > TARGET_REPROJECTION_TOL_PX):
+                raise ValueError('camera translation/target reprojection exceeds 0.01 pixel')
+    except np.linalg.LinAlgError as exc:
+        raise ValueError('camera projection cannot be recovered (singular or ill-conditioned)') from exc
+
+
+def legacy_camera(eye, look, fov, roll, width, height):
+    """Return validated kwargs for character/common.look_at in the RH convention."""
+    c = _legacy_camera_parameters(eye, look, fov, roll, width, height)
+    _projection_from_rh(c)
+    return c
+
+
+def legacy_camera_projection(eye, look, fov, roll, width, height):
+    """Convert a legacy camera to a numerically usable RH projection schema."""
+    return _projection_from_rh(_legacy_camera_parameters(eye, look, fov, roll, width, height))
