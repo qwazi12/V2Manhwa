@@ -47,8 +47,9 @@ Problem codes: UNREGISTERED, MISSING FILE, CHANGED, RECORD CHANGED, STALE INPUT,
 STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED, UNSIGNED, BAD SIGNATURE, NOT BUILT, UNVERIFIED, RECORD DIFFERS."""
 import json,hashlib,os,datetime,fcntl,time,contextlib,uuid,sys; from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent)); import signer as SG
+from findings import reason_of
 LOCK_WAIT=30
-SCHEMA=2; VERDICTS=('PASS','FAIL','NEEDS REVIEW')
+SCHEMA=2; VERDICTS=('PASS','FAIL','NEEDS REVIEW','NOT APPLICABLE')
 class Blocked(SystemExit):
     def __init__(s,problems):
         s.problems=problems; super().__init__('BLOCKED, nothing was written:\n'+'\n'.join(f"  {p['code']:16}{p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '')+f"  {p['detail']}" for p in problems))
@@ -58,7 +59,7 @@ def fingerprint(kind,sha256,parents,shot,frames,draft):
     return hashlib.sha256(json.dumps([kind,sha256,sorted((p['id'],p['fp'],p['version']) for p in parents),shot,frames,bool(draft)],sort_keys=True).encode()).hexdigest()
 def finding_id(e):
     fr=e.get('frames'); fr='-'.join(map(str,fr)) if isinstance(fr,(list,tuple)) else 'all'
-    of=str(e.get('observed','')); who={k:e[k] for k in('entity','unit','units') if e.get(k) not in(None,'',[],())}
+    of=str(e.get('observed','')); who={k:e[k] for k in('entity','unit','units') if e.get(k) not in(None,'',[],())} if not e.get('legacy') else {}      # a line from a gate that does not say what it judged keeps the id it always had
     if who: of+='\n'+json.dumps(who,sort_keys=True,default=str)      # two entities with the same words are two findings: one decision never settles both
     return f"{e.get('rule','?')}/{e.get('shot','all')}/{fr}/"+hashlib.sha1(of.encode()).hexdigest()[:8]
 def gates_for(policy,kind):
@@ -71,7 +72,7 @@ def gates_for(policy,kind):
     return G[kind],None
 class Manifest:
     def __init__(s,path,project='',trust=None):
-        s.path=Path(path); s.root=s.path.parent; s.project=project; s._held=False; s._events={}; s.trust=Path(trust or SG.TRUST).resolve(); r=s.root.resolve()
+        s.path=Path(path); s.root=s.path.parent; s.project=project; s._held=False; s._events={}; s.confirms=None; s.trust=Path(trust or SG.TRUST).resolve(); r=s.root.resolve()
         if s.trust!=SG.PINNED.resolve() and (s.trust==r or r in s.trust.parents): raise SystemExit('the trust registry may not live inside a project folder: a project cannot enrol its own signers')
         s._load()
     # ---- signed decisions
@@ -149,9 +150,10 @@ class Manifest:
         for p in s.d['artifacts'].get(i,{}).get('parents',[]):
             if p['id'] not in seen: seen.add(p['id']); s._upstream(p['id'],seen)
         return seen
-    def register(s,i,kind,path,parents=(),shot=None,frames=None,draft=False,note=''):
-        with s._tx(): return s._register(i,kind,path,parents,shot,frames,draft,note)
-    def _register(s,i,kind,path,parents,shot,frames,draft,note):
+    def register(s,i,kind,path,parents=(),shot=None,frames=None,draft=False,note='',draws=None):
+        """draws: for one drawn layer, {actor, side, part}: what it shows, as the project says. Another answer is another version"""
+        with s._tx(): return s._register(i,kind,path,parents,shot,frames,draft,note,draws)
+    def _register(s,i,kind,path,parents,shot,frames,draft,note,draws=None):
         A=s.d['artifacts']; f=s.root/path; old=A.get(i)
         if not f.exists(): raise Blocked([dict(code='MISSING FILE',artifact=i,detail=f'{path} does not exist, so it cannot be registered')])
         if old and old['kind']!=kind: raise Blocked([dict(code='RECORD CHANGED',artifact=i,detail=f"{i} is registered as kind '{old['kind']}' and cannot become '{kind}'; a different kind of file needs its own id")])
@@ -161,8 +163,8 @@ class Manifest:
             if p not in A: raise Blocked([dict(code='UNREGISTERED',artifact=p,detail=f'input of {i} is not in the manifest')])
             if not s.file(p).exists(): raise Blocked([dict(code='MISSING FILE',artifact=p,detail=f'input of {i} is missing')])
             par.append(dict(id=p,sha256=sha(s.file(p)),fp=A[p]['fp'],version=A[p]['version']))
-        frames=list(frames) if frames is not None else None; h=sha(f); fp=fingerprint(kind,h,par,shot,frames,draft); same=bool(old) and old['fp']==fp
-        A[i]=dict(id=i,kind=kind,path=str(path),sha256=h,fp=fp,version=(old['version'] if same else (old['version']+1 if old else 1)),parents=par,shot=shot,frames=frames,draft=bool(draft),note=note,registered=(old['registered'] if same else now()))
+        frames=list(frames) if frames is not None else None; h=sha(f); fp=fingerprint(kind,h,par,shot,frames,draft); same=bool(old) and old['fp']==fp and old.get('draws')==draws
+        A[i]=dict(id=i,kind=kind,path=str(path),sha256=h,fp=fp,version=(old['version'] if same else (old['version']+1 if old else 1)),parents=par,shot=shot,frames=frames,draft=bool(draft),note=note,registered=(old['registered'] if same else now()),**(dict(draws=draws) if draws else {}))
         return A[i]
     def record(s,i,gate,verdict,evidence=(),rule_version='',tool='',by=None):
         """by=Signer(...) for a gate a person answers: the verdict is signed. A checking tool passes no signer."""
@@ -173,8 +175,10 @@ class Manifest:
         E=[dict(e) for e in evidence]
         for e in E:
             if e.get('verdict') not in VERDICTS or not e.get('rule') or not str(e.get('observed','')).strip(): raise ValueError('every line of evidence names its rule, its own verdict and what was observed')
-            if e['verdict']!='PASS': e['finding']=finding_id(e)
-        if verdict=='PASS' and (not E or any(e['verdict']!='PASS' for e in E)): raise ValueError('a PASS needs evidence, and every line of it must itself be a PASS')
+            if e['verdict']=='NOT APPLICABLE' and not reason_of(e): raise ValueError('NOT APPLICABLE names a typed reason: {type, text}')
+            if e['verdict'] in('FAIL','NEEDS REVIEW'): e['finding']=finding_id(e)
+        if verdict=='PASS' and (not any(e['verdict']=='PASS' for e in E) or any(e['verdict'] in('FAIL','NEEDS REVIEW') for e in E)): raise ValueError('a PASS needs evidence that is itself a PASS, and nothing beside it but NOT APPLICABLE')
+        if verdict=='NOT APPLICABLE' and (not E or any(e['verdict']!='NOT APPLICABLE' for e in E)): raise ValueError('NOT APPLICABLE as a whole needs nothing but lines that say so, each with a typed reason')
         if verdict!='FAIL' and any(e['verdict']=='FAIL' for e in E): raise ValueError('evidence that contains a FAIL makes the verdict FAIL')
         if verdict=='NEEDS REVIEW' and not any(e['verdict']=='NEEDS REVIEW' for e in E): raise ValueError('a NEEDS REVIEW names at least one finding for a person to decide; with none there is nothing that could ever clear it')
         if verdict=='FAIL' and not any(e['verdict']=='FAIL' for e in E): raise ValueError('a FAIL names at least one failing line of evidence')
@@ -192,7 +196,7 @@ class Manifest:
             and s._signed(r,'reviewer',action='resolve',i=i,gate=r['gate'],rule_version=r['rule_version'],finding=r['finding'],decision='resolved',evidence=dict(reason=r.get('reason'),evidence=r.get('evidence')))=='' for r in s.d['resolutions'])
     def findings(s,i,gate,open_only=True,rule_version=None):
         """findings of the current version's latest verdict for this gate under this rule version (any rule version if none is given)"""
-        v=s.verdict(i,gate,rule_version); return [e for e in (v['evidence'] if v else []) if e['verdict']!='PASS' and not (open_only and e['verdict']=='NEEDS REVIEW' and s._resolved(i,v,e))]
+        v=s.verdict(i,gate,rule_version); return [e for e in (v['evidence'] if v else []) if e['verdict'] not in('PASS','NOT APPLICABLE') and not (open_only and e['verdict']=='NEEDS REVIEW' and s._resolved(i,v,e))]
     def resolve(s,i,gate,finding,by,reason,evidence,rule_version=None):
         """an enrolled person settles ONE finding of the current version, signed with their key. Needs who, why and what was looked at."""
         with s._tx(): s._resolve(i,gate,finding,by,reason,evidence,rule_version)
@@ -229,6 +233,7 @@ class Manifest:
                 add('UNSIGNED' if why=='unsigned' else 'BAD SIGNATURE',f"only a person ({policy['human'][g]}) answers this gate, with a signature: {why}",g)
             elif v['verdict']=='FAIL': add('FAIL','; '.join(f"{e.get('rule','')} {e.get('shot','')} {e.get('observed','')}".strip() for e in v['evidence'] if e.get('verdict')=='FAIL')[:300] or 'failed',g)
             elif v['verdict']=='PASS' and not v['evidence']: add('NO EVIDENCE','recorded as PASS with no evidence',g)
+            elif v['verdict']=='NOT APPLICABLE' and not (callable(s.confirms) and s.confirms(i,g)): add('NOT APPLICABLE','; '.join(dict.fromkeys(f"{e.get('rule')}: {(reason_of(e) or {}).get('type','no reason')}" for e in v['evidence']))[:240]+'. That is a claim, not a pass: it stands only when what the film owes has been worked out and nothing owes these rules',g)
             elif v['verdict']=='NEEDS REVIEW':
                 o=s.findings(i,g,rule_version=rv)                    # the findings of THIS verdict, under the rules the policy requires
                 if not any(e.get('verdict')=='NEEDS REVIEW' for e in v['evidence']): add('NEEDS REVIEW','the check named no finding to decide; run it again',g)
