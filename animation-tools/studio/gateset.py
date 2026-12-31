@@ -103,8 +103,10 @@ from assets import pack_gate as PG
 from world import state_gate as WG, background_gate as BG
 import sound_worker as SW
 import motion_camera as MCAM
+import cel_on_record as CEL
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
+CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 ROUTES={
  'plan-2':{'plan':(NG.plan,NATIVE+['plan/schema.py','plan/story.py'])},
@@ -119,6 +121,8 @@ ROUTES={
  'sound-worker-report':{'sound-worker-report':(SW.gate,['finish/sound_worker.py','finish/soundplan.py','gates/soundtrack.py','narration/align.py','grey3d/motion3_clock.py','world/wind_adapter.py','world/motion3_air.py'])},
  'asset-catalog':{'catalog':(PG.catalog,PACK)},
  'asset-pack':{'pack':(PG.gate,PACK)},
+ 'cel-job-set':{'cel-jobs':(CEL.jobs_gate,CELCODE)},
+ 'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE)},
  'xsheet':{'xsheet':(XS.gate,['finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'picture-plan':{'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'sound-plan':{'soundplan':(SP.gate,['finish/soundplan.py','finish/xsheet.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','gates/rendered.py'])},

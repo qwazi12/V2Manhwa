@@ -49,7 +49,7 @@ SUITES = {
     'wrench': 'regress/contact_wrench.py', 'continuity': 'regress/support_continuity.py', 'braking': 'regress/test_translational_braking.py',
     'reg': 'regress/run.py', 'world': 'world/test_world.py', 'plan': 'gate/test_plan_gate.py',
     'f1': 'regress/f1_coverage.py', 'f2': 'regress/f2_character.py', 'f3': 'regress/f3_checkers.py', 'f4': 'regress/f4_evidence.py', 'f5': 'regress/f5_planner.py',
-    'fall': 'regress/f_all.py', 'f_routes': 'regress/f_routes.py', 'f_pipeline': 'regress/f_pipeline.py', 'c3_pack_gate': 'regress/c3_pack_gate.py', 'f6_bodies': 'regress/f6_bodies.py',
+    'fall': 'regress/f_all.py', 'f_routes': 'regress/f_routes.py', 'f_pipeline': 'regress/f_pipeline.py', 'cel_on_record':'regress/cel_on_record.py', 'c3_pack_gate': 'regress/c3_pack_gate.py', 'f6_bodies': 'regress/f6_bodies.py',
     'c3_pack': 'regress/c3_pack.py', 'e3_backgrounds': 'regress/e3_backgrounds.py', 'e3_background_gate': 'regress/e3_background_gate.py',
     'f6_world_on_record': 'regress/f6_world_on_record.py', 'f6_actor_state': 'regress/f6_actor_state.py', 'f6_air': 'regress/f6_air.py',
     'f6_motion': 'regress/f6_motion.py', 'f6_motion_worker': 'regress/f6_motion_worker.py', 'f6_wind_adapter': 'regress/f6_wind_adapter.py',
