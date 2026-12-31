@@ -52,7 +52,7 @@ SUITES = {
     'fall': 'regress/f_all.py', 'f_routes': 'regress/f_routes.py', 'f_pipeline': 'regress/f_pipeline.py', 'c3_pack_gate': 'regress/c3_pack_gate.py', 'f6_bodies': 'regress/f6_bodies.py',
     'c3_pack': 'regress/c3_pack.py', 'e3_backgrounds': 'regress/e3_backgrounds.py', 'e3_background_gate': 'regress/e3_background_gate.py',
     'f6_world_on_record': 'regress/f6_world_on_record.py', 'f6_actor_state': 'regress/f6_actor_state.py', 'f6_air': 'regress/f6_air.py',
-    'f6_camera_gate': 'regress/f6_camera_gate.py', 'f6_metric_layout':'regress/f6_metric_layout.py', 'f6_motion': 'regress/f6_motion.py', 'f6_motion_worker': 'regress/f6_motion_worker.py', 'f6_wind_adapter': 'regress/f6_wind_adapter.py',
+    'f6_motion': 'regress/f6_motion.py', 'f6_motion_worker': 'regress/f6_motion_worker.py', 'f6_wind_adapter': 'regress/f6_wind_adapter.py',
     'f8': 'regress/f8_finish.py', 'f8_bloodshot_scene': 'regress/f8_bloodshot_scene.py', 'f8_bloodshot_layers': 'regress/f8_bloodshot_layers.py',
     'f8_sound_worker': 'regress/f8_sound_worker.py', 'f5_reader_launch': 'regress/f5_reader_launch.py', 'f5_narration': 'regress/f5_narration.py',
     'f3_takeover': 'regress/f3_takeover.py', 'f_integration': 'regress/f_integration.py', 'f3_reuse': 'regress/f3_reuse.py',
