@@ -56,6 +56,8 @@ SUITES = {
     'f8': 'regress/f8_finish.py', 'f8_bloodshot_scene': 'regress/f8_bloodshot_scene.py', 'f8_bloodshot_layers': 'regress/f8_bloodshot_layers.py',
     'f8_sound_worker': 'regress/f8_sound_worker.py', 'f5_reader_launch': 'regress/f5_reader_launch.py', 'f5_narration': 'regress/f5_narration.py',
     'f3_takeover': 'regress/f3_takeover.py', 'f_integration': 'regress/f_integration.py', 'f3_reuse': 'regress/f3_reuse.py',
+    'f_routes': 'regress/f_routes.py', 'f6_camera_gate': 'regress/f6_camera_gate.py', 'f6_metric_layout': 'regress/f6_metric_layout.py',
+    'f5_chapter_reader_bridge': 'regress/f5_chapter_reader_bridge.py',
 
 }
 UNTOUCHED = 'untouched'                                 # the fault test also asserts that the same data without the fault passes
