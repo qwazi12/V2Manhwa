@@ -23,13 +23,13 @@ A milestone closes only when its tests pass **through `studio/run.py`** and Dot 
 
 Dot's local branch `dot/takeover-local-20261227` holds a declarative scene chain, contact-force solving, support continuity and more. It is not merged. Single files come over only after Dot says which are general, with credit in the commit.
 
-## Shared contract, revision 2
+## Shared contract, revision 2.1 (frozen 2026-12-31)
 
 Revised 2026-12-31 after Dot's review. Two rules run through all of it: **what is expected and what is observed come from different places**, and **every observation names exactly what it looked at**.
 
 ### Findings
 Every check returns records with `rule, verdict, shot, frames, expected, observed`, plus:
-- `key`: stable and unique: `rule | entity | unit id | artifact sha256`. `entity` is an id, or `a|b` for a relationship.
+- `key`: stable and unique (fields in 2.1, item 4). `entity` is an id, or `a|b` for a relationship.
 - `units`: the exact list or ranges of units judged (sample indexes, frame numbers, part ids), with `unit` naming their kind. Never only a count. Coverage compares this set with the independently derived expected set: missing, extra and duplicate units are each reported.
 - `evidence`: `{kind, artifact, sha256, checker, checker_version, source}`. `kind` is `measured`, `reviewed`, `proxy` or `declared`. `reviewed` also names the reviewer and holds only for that exact artifact hash.
 
@@ -50,7 +50,7 @@ Each gate module exports `REGISTRY`, a list of dicts: `id, family, purpose, appl
  skeletons:{actor:{path, sha256, species}},           rest shape, topology, local axes, joint limits live in that file
  surfaces:[{id, object, material, friction:{value|null, source}, local:[[x,y,z],...] convex and planar}],
  objects:[{id, static:true|false, transforms:[per sample position+rotation] or one}],
- presence:{actor:[{i:[a,b], state:"on|off-camera|absent", reason}]},   covers every sample
+ presence:{actor:[{i:[a,b], state:"present|absent", reason}]},   covers every sample
  samples:[{i, actors:{id:{root:{p,q}, local:{joint:quaternion}, joints:{name:[x,y,z]}}}}],
  contacts:[{id, a:{actor, part, patch}, b:{actor|object, part|surface, patch}, mode:"plant|slide|grip|touch|rest",
             i:{approach, acquire, hold:[a,b], release}, load:{claim|null, unit}, reason}],
@@ -69,15 +69,25 @@ Each gate module exports `REGISTRY`, a list of dicts: `id, family, purpose, appl
 
 ### Picture evidence: `parts-2`
 ```
-{format:"parts-2", frame, i, image:{path, sha256, width, height}, bound_to:{motion, skeleton, camera, plan, layers:[{id, version, sha256}]},
+{format:"parts-2", fps, shot, frame, i, image:{path, sha256, width, height}, bound_to:{motion, skeleton, camera, plan, layers:[{id, version, sha256}]},
  projection:{matrix 3x4, width, height},
- expected:{source:"plan+projection", parts:[{id, actor, name, side, state:"visible|occluded|out", occluded_by:[ids]}]},
+ expected:{source:"plan+projection", parts:[{id, actor, name, side, state:"visible|partial|occluded|out", occluded_by:[ids]}]},
  observed:{source:"renderer|observer", observer:{name, version}, parts:[{id, amodal:{path,sha256}|null, visible:{path,sha256}|null, layer, landmarks:{joint:[px,py]}}]}}
 ```
 - `expected` is derived from the skeleton's part list, the plan and the camera. `observed` never supplies it, and one file may not fill both.
 - `amodal` is the whole part even where hidden; `visible` is what shows in the final picture. Hidden = amodal minus visible, and the named occluder must really cover it.
 - All masks have the picture's size. `visible` is checked against the final picture's own pixels.
 - Renderer labels alone do not prove fingers or contacts: those need an independent observer or a scoped review, else NEEDS REVIEW.
+
+### Settled details (2.1)
+Where these and the text above differ, these hold. A later change needs a new revision number and a notice to every worker.
+
+1. **Clock.** `samples_n` counts both ends: indexes are 0 to `samples_n - 1`, duration is `(samples_n - 1) / hz` exactly. `hz` and `fps` are fractions `[num, den]`; a whole number n means `[n, 1]`. Times are compared as fractions, never as rounded decimals. Movement intervals `i:[a,b]` include both ends. Exported frame ranges `[a,b)` leave out the end. A shot has `start_i`; source and shot offsets are stated in samples. `parts-2` records `fps`, `shot`, `frame` and the exact `i`.
+2. **Rotation.** Quaternions are `[w,x,y,z]`, unit within 1e-6. `q` and `-q` are the same rotation: compare by angle, and never read a sign flip as a turn. `local` turns the joint relative to its parent in the parent's axes; `root` places the pelvis in the world. The skeleton file carries `version`. Forward kinematics must agree with `joints` within 1 mm.
+3. **Presence and visibility are different things.** `presence` says `present` or `absent` (existence). An existing actor has a state and joints on every sample, seen or not. Visibility is derived per frame from the camera and depth: `visible, partial, occluded, out`. It is never typed in as a reason to skip a check. A patch is a closed outline with a normal, owned by exactly one part, carried into the world by that part's transform.
+4. **Finding key.** `rule | entity | unit id | artifact id | artifact version | fingerprint | sha256`, plus rule and checker version. `fingerprint` covers the parents, so changing something and then restoring the same bytes does not revive an old approval. `reviewed` needs a signed review through `studio/signer.py`, limited to that artifact and those units; a typed name is not a review. Tests make throwaway keys at run time. No real key enters the repo, and nobody signs for the owner.
+5. **What cannot be seen is not measured.** An observer reads the decoded picture itself and never the renderer's labels. A fully hidden part has no observed landmark: record the projection and the occluder's mask as proof, verdict NEEDS REVIEW unless a rule accepts exactly that proof.
+6. **Nothing is silently not applicable.** `NOT APPLICABLE` is a record with rule, entity, units and a typed reason. Hidden, unknown, absent and real holds each have a test, and a real hold passes.
 
 ### Tests
 Suites are `regress/f1_*.py` and so on: each prints one line per case, exits non-zero on any failure, uses only made-up data, and finishes in about a minute.
