@@ -1,5 +1,7 @@
 # Fix plan
 
+> Amended 2026-12-31 on the owner's instructions. The working roadmap is `animation-tools/FOUNDATION.md` on branch `foundation-repair`: complete gate coverage (F1) and character construction (F2) are milestones of their own. `check2.py` is audit evidence only and is not brought into the studio; its known weaknesses (Dot, points A to E) are acceptance tests there.
+
 Work top to bottom. Nothing is rendered until 1 to 7 pass. Files marked NEW do not exist yet.
 
 | # | Fix | Files | Done when |

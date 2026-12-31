@@ -1,8 +1,8 @@
 # Rule coverage
 
-**None of these gates ran while the sample was being made.** The status says what this audit found when each rule was applied afterwards, without changing a limit. FOLLOWED AND VERIFIED therefore means "the finished movement happens to satisfy it", not "the gate was used".
+**None of these gates ran while the sample was being made.** The status says what this audit found when each rule was applied afterwards, without changing a limit. FOLLOWED AND VERIFIED therefore means "the finished movement happens to satisfy it", not "the gate was used". NOT VERIFIED means the gate passed on stand-in values, which is not evidence.
 
-NOT RUN: 69 · BYPASSED: 29 · FOLLOWED AND VERIFIED: 22 · NOT APPLICABLE: 20 · FAILED: 11 · PARTIALLY FOLLOWED: 8 · total 159
+NOT RUN: 69 · BYPASSED: 29 · NOT APPLICABLE: 20 · NOT VERIFIED: 12 · FAILED: 11 · FOLLOWED AND VERIFIED: 10 · PARTIALLY FOLLOWED: 8 · total 159
 
 CHK, REL, SIG and REG numbers are test cases of the studio itself, not rules for a film; those suites were re-run on the original code and pass.
 
@@ -13,28 +13,28 @@ CHK, REL, SIG and REG numbers are test cases of the studio itself, not rules for
 | `gates/movement.py` | MOV-01 | nothing goes through the floor | PARTIALLY FOLLOWED | gate says FAIL, but every finding is P hanging below the broken edge, where there is no floor; the gate only knows a flat ground. Not proof of a fault |
 | `gates/movement.py` | MOV-02 | no joint moves faster than a body can: hip 9.5, head 11, hands and feet 17 m/s. | FOLLOWED AND VERIFIED | all 4 records pass in the audit run at 24, 48 and 60 fps |
 | `gates/movement.py` | MOV-03 | the rig REPORTS it reached what it was asked to reach: legs always, settled arms | FAILED | P leg target out of reach, 24 fps frames 125-127, 152-178; the after-the-fact rig report is minimal |
-| `gates/movement.py` | MOV-04 | the head turns no more than 80 degrees from the chest, MEASURED from the baked joints | FOLLOWED AND VERIFIED | all 4 records pass in the audit run at 24, 48 and 60 fps |
-| `gates/movement.py` | MOV-05 | two heads, or two bodies, are never in the same place | FOLLOWED AND VERIFIED | all 4 records pass in the audit run at 24, 48 and 60 fps |
-| `gates/movement.py` | MOV-06 | who is in the picture in each shot (reported, never a fault here; the camera gate judges framing) | FOLLOWED AND VERIFIED | all 27 records pass in the audit run at 24, 48 and 60 fps |
+| `gates/movement.py` | MOV-04 | the head turns no more than 80 degrees from the chest, MEASURED from the baked joints | NOT VERIFIED | the gate says PASS, but the head direction comes from a flat side view |
+| `gates/movement.py` | MOV-05 | two heads, or two bodies, are never in the same place | NOT VERIFIED | the gate says PASS, but depth is the converter's stand-in |
+| `gates/movement.py` | MOV-06 | who is in the picture in each shot (reported, never a fault here; the camera gate judges framing) | NOT VERIFIED | the gate says PASS, but visibility was set to 1 by the converter |
 | `gates/movement.py` | MOV-08 | no limb changes length: every upper arm, forearm, thigh and shin, measured from the baked | FOLLOWED AND VERIFIED | all 4 records pass in the audit run at 24, 48 and 60 fps |
 | `gates/movement.py` | MOV-09 | every limb measures the rest length declared for that character in a rig contract taken from | NOT RUN | no rig contract was made for the sample |
 | `gates/movement.py` | MOV-10 | no knee or elbow changes the side it bends to from one frame to the next. Measured in the body's | PARTIALLY FOLLOWED | PASS, but P turns 180 degrees in one frame at 2.80 s and the rule measures knees in the body frame, which turns with the body. TURN-01 catches it |
 | `gates/movement.py` | MOV-11 | no knee or elbow opens or closes faster than a body can, or snaps back within two frames. | PARTIALLY FOLLOWED | 24 fps passes; 48/60 fps need a person: knee and elbow snaps of over 1,500 degrees a second |
-| `gates/movement.py` | MOV-12 | the rig chose the bend side itself in this frame (rig report: pole), because the plan gave none | FOLLOWED AND VERIFIED | all 4 records pass in the audit run at 24, 48 and 60 fps |
-| `gates/movement.py` | MOV-13 | every arm and leg of every figure can be measured in every frame. A limb that cannot be measured is | FOLLOWED AND VERIFIED | all 4 records pass in the audit run at 24, 48 and 60 fps |
+| `gates/movement.py` | MOV-12 | the rig chose the bend side itself in this frame (rig report: pole), because the plan gave none | NOT VERIFIED | the gate says PASS, but the bend-side report was set to 0 by the converter |
+| `gates/movement.py` | MOV-13 | every arm and leg of every figure can be measured in every frame. A limb that cannot be measured is | NOT VERIFIED | the gate says PASS, but both sides share one shoulder and one hip point |
 | `gates/blocking.py` | BLK-01 | braking distance against d=v^2/(2a) | FAILED | H stops from the lunge in 0.29 m over 4 frames (24 fps f103-107) |
 | `gates/blocking.py` | BLK-02 | no instant stop or start | FAILED | H changes 1.7 m/s in one frame (f101-105) |
-| `gates/blocking.py` | BLK-03 | no body passes through another | FOLLOWED AND VERIFIED | all 27 records pass in the audit run at 24, 48 and 60 fps |
+| `gates/blocking.py` | BLK-03 | no body passes through another | NOT VERIFIED | the gate says PASS, but depth is the converter's stand-in |
 | `gates/blocking.py` | BLK-04 | no position jump | FOLLOWED AND VERIFIED | all 54 records pass in the audit run at 24, 48 and 60 fps |
 | `gates/blocking.py` | BLK-05 | planted feet do not slide | FAILED | P left foot slides up to 6.8 cm a frame (f51-60); H f102. Catches 2 of 6 slides: the slow ones stay under its per-frame limit |
-| `gates/blocking.py` | BLK-06 | balance: hips stay over the support unless moving, falling or held | FOLLOWED AND VERIFIED | all 54 records pass in the audit run at 24, 48 and 60 fps |
+| `gates/blocking.py` | BLK-06 | balance: hips stay over the support unless moving, falling or held | NOT VERIFIED | the gate says PASS, but the gate assumes floor everywhere, also past the broken edge |
 | `gates/blocking.py` | BLK-07 | the acceleration at path keys is reported and possible | NOT RUN | move.py writes no path report |
-| `gates/blocking.py` | BLK-08 | no arm or leg passes through another person's trunk or head (BLK-03 looks at the two trunks only) | FOLLOWED AND VERIFIED | all 84 records pass in the audit run at 24, 48 and 60 fps |
+| `gates/blocking.py` | BLK-08 | no arm or leg passes through another person's trunk or head (BLK-03 looks at the two trunks only) | NOT VERIFIED | the gate says PASS, but depth is the converter's stand-in |
 | `gates/blocking.py` | FRC-04 | a body off the ground falls like one. Outside forces and skids must be authored in the plan (see check): a wor | FAILED | P off the ground 8 frames (f32-39) falling at 1.8 m/s2: a footfall is missing from the plan |
-| `gates/interaction_check.py` | INT-01 | the one who arrives slows before the touch, and the reach is on screen | FOLLOWED AND VERIFIED | all 6 records pass in the audit run at 24, 48 and 60 fps |
-| `gates/interaction_check.py` | INT-02 | the hand reaches what it holds and stays on it | FOLLOWED AND VERIFIED | all 6 records pass in the audit run at 24, 48 and 60 fps |
+| `gates/interaction_check.py` | INT-01 | the one who arrives slows before the touch, and the reach is on screen | NOT VERIFIED | the gate says PASS, but the reach is judged on stand-in depth and camera |
+| `gates/interaction_check.py` | INT-02 | the hand reaches what it holds and stays on it | NOT VERIFIED | the gate says PASS, but judged on one shared contact point with all depths at 0, not on hand surfaces |
 | `gates/interaction_check.py` | INT-03 | load transfer: the held body moves into the support and the supporter gives | FAILED | second grip: held body moves 1 cm, supporter dips 0.6 cm; no load is taken |
-| `gates/interaction_check.py` | INT-04 | after the touch both keep a foot or knee on the ground | FOLLOWED AND VERIFIED | all 6 records pass in the audit run at 24, 48 and 60 fps |
+| `gates/interaction_check.py` | INT-04 | after the touch both keep a foot or knee on the ground | NOT VERIFIED | the gate says PASS, but the gate assumes floor everywhere |
 | `gates/interaction_check.py` | INT-05 | nobody runs past the person they help, nobody jumps | FOLLOWED AND VERIFIED | all 6 records pass in the audit run at 24, 48 and 60 fps |
 | `gates/timeline.py` | TL-01 | frame counts   the movement data holds exactly the frames the plan asks for, in total and shot by shot | FOLLOWED AND VERIFIED | all 3 records pass in the audit run at 24, 48 and 60 fps |
 | `gates/timeline.py` | TL-02 | timestamps     frame n is at T0 + n/fps, none missing, none repeated | FOLLOWED AND VERIFIED | all 3 records pass in the audit run at 24, 48 and 60 fps |
@@ -42,7 +42,7 @@ CHK, REL, SIG and REG numbers are test cases of the studio itself, not rules for
 | `gates/timeline.py` | TL-04 | delivered file the encoded video has exactly the planned number of frames, evenly spaced (decoded packet times | PARTIALLY FOLLOWED | run on the three files: frame counts pass at all rates, even spacing passes at 24. It fails 48 and 60 only because the rule is fixed at 24 fps |
 | `gates/timeline.py` | TL-05 | row plans      a plan written in seconds per shot gives whole frames for every shot | NOT RUN | not evaluated here |
 | `gates/timeline.py` | TL-06 | no drift       whole-frame lengths come from cumulative rounding: each within one frame of the authored length | NOT RUN | not evaluated here |
-| `gates/continuity.py` | CON-01 | holds last         once a hand is on what it holds (declared by meet= or contact=, or carried in from the shot | FOLLOWED AND VERIFIED | all 18 records pass in the audit run at 24, 48 and 60 fps |
+| `gates/continuity.py` | CON-01 | holds last         once a hand is on what it holds (declared by meet= or contact=, or carried in from the shot | NOT VERIFIED | the gate says PASS, but judged with all depths at 0, not on hand surfaces |
 | `gates/continuity.py` | CON-02 | let go, not jump   a declared release is seen: the hand comes away at no more than 0.15 m per frame, and a rel | FOLLOWED AND VERIFIED | all 6 records pass in the audit run at 24, 48 and 60 fps |
 | `gates/continuity.py` | CUT-01 | position           across a cut everyone is where their own movement would put them (step across the cut no la | FOLLOWED AND VERIFIED | all 24 records pass in the audit run at 24, 48 and 60 fps |
 | `gates/continuity.py` | CUT-02 | cast               the people in the world are the same before and after a cut, unless the plan says who enter | NOT RUN | no record produced for this sample |
