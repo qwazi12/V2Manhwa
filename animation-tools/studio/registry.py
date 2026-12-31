@@ -6,22 +6,29 @@ contract are in the LEGACY table below. A legacy row states purpose, limit, test
 `wired` is worked out from the code each time: starting at the functions in gateset.ROUTES (only for gates the policy requires and does not
 mark not-built) and at run.run, every function they reach is followed. A checker that is not reached is not wired, whatever anybody says.
 
-    python3 studio/registry.py            the gaps, counted and listed (exit 1 while there are any)
-    python3 studio/registry.py --json     the whole registry
+That a test is written down, or that a checker can be reached, is not proof that either ever ran. A RECEIPT is: run_suites() runs a suite and writes
+down which of its tests ran and how each ended, tied to the digest of the suite and of every checker, each with everything it imports or opens by
+name. Change any of those files and the receipt no longer holds. A rule whose control or fault case has no receipt that holds is NOT RUN, and blocks.
 
-What this does not prove: that a named test really exercises its rule (only that the suite contains that test), or that a function that is
-reached is called on every path. A person still reads the tests."""
-import ast, dis, hashlib, importlib, importlib.util, json, re, sys, types
+    python3 studio/registry.py                    the gaps, counted and listed (exit 1 while there are any)
+    python3 studio/registry.py --json             the whole registry
+    python3 studio/registry.py --run [NAME ...]   run these suites (all of SUITES by default) and write their receipts to out/receipts
+
+What this does not prove: that a test which ran really exercises its rule (a person still reads the tests), or that a receipt was not typed by hand:
+receipts are plain files, and whoever can write into out/receipts can forge one. In a real project the runner's own record of the gates it ran
+in this process is asked for as well (obligations.findings_from_run)."""
+import ast, dis, hashlib, importlib, importlib.util, json, os, platform, re, subprocess, sys, types
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent
-VERSION = 'registry-1'
+VERSION = 'registry-2'
+RECEIPTS = R / 'out' / 'receipts'
 SKIP = {'out', 'archive', 'audit', 'projects', 'regress', '__pycache__', '.store'}
 
 FIELDS = ('id', 'family', 'purpose', 'applies_to', 'inputs', 'unit', 'tolerance', 'tolerance_source', 'department', 'severity', 'controls', 'faults')
 
 # What a rule can apply to. obligations.py makes the entities; this is the shared vocabulary for `applies_to`.
 KINDS = {
-    'story': ['beat', 'panel', 'dialogue', 'narration'],
+    'story': ['beat', 'panel', 'action', 'dialogue', 'narration'],
     'people': ['character', 'body-part', 'joint', 'finger', 'facial-feature', 'physical-state', 'narrative-state'],
     'things': ['costume', 'accessory', 'prop', 'weapon', 'material', 'attachment'],
     'world': ['environment', 'terrain', 'weather', 'light', 'shadow', 'wind', 'particles', 'effect'],
@@ -477,7 +484,7 @@ def references(fn):
         current = None
         for ins in dis.get_instructions(code):
             op, arg = ins.opname, ins.argval
-            if isinstance(arg, str) and op.startswith('LOAD_CONST') and arg.endswith('.py'):
+            if isinstance(arg, str) and op.startswith('LOAD_CONST') and arg.endswith('.py') and Path(arg).name != Path(code.co_filename).name:      # a module that writes its own name does not call itself
                 scripts.add(Path(arg).name)
             if op == 'IMPORT_NAME':
                 try:
@@ -560,6 +567,157 @@ def wired(row, wires):
     return sorted(set(wires.get((file, func), []) + wires.get((file, '*'), [])))
 
 
+# ---- what a file rests on, and receipts of tests that ran
+
+def tool_folders(root):
+    return sorted(d for d in Path(root).iterdir() if d.is_dir() and d.name not in SKIP - {'regress'} and not d.name.startswith('.'))
+
+
+def rests_on(path, root, _cache={}):
+    """files of the tools this one imports, or names in a string that is a path of a script or data file"""
+    path, root = Path(path).resolve(), Path(root).resolve()
+    if path.suffix != '.py':
+        return set()
+    stat = path.stat()
+    key = (path, root, stat.st_mtime_ns, stat.st_size)
+    if key not in _cache:
+        try:
+            nodes = list(ast.walk(ast.parse(path.read_text())))
+        except SyntaxError:
+            nodes = []
+        wanted = {a.name for n in nodes if isinstance(n, ast.Import) for a in n.names} | {n.module for n in nodes if isinstance(n, ast.ImportFrom) and n.module}
+        wanted |= {f'{n.module}.{a.name}' if n.module else a.name for n in nodes if isinstance(n, ast.ImportFrom) for a in n.names}
+        wanted = {w.replace('.', '/') + '.py' for w in wanted} | {w.replace('.', '/') + '/__init__.py' for w in wanted}
+        wanted |= {n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r'[\w./-]{1,120}\.(py|json)', n.value) and not n.value.startswith('/')}
+        found = {(d / w).resolve() for d in [path.parent, root, *tool_folders(root)] for w in wanted if (d / w).is_file()}
+        _cache[key] = {f for f in found if f.is_relative_to(root) and f != path}
+    return _cache[key]
+
+
+def digest(file, root=R):
+    """one SHA-256 over a file and everything it rests on, all the way down. '' when the file is not there"""
+    root = Path(root).resolve()
+    first = (root / file).resolve()
+    if not first.is_file():
+        return ''
+    seen, todo = set(), [first]
+    while todo:
+        f = todo.pop()
+        if f not in seen:
+            seen.add(f)
+            todo += rests_on(f, root)
+    lines = [f'{f.relative_to(root).as_posix()} {hashlib.sha256(f.read_bytes()).hexdigest()}' for f in sorted(seen)]
+    return hashlib.sha256('\n'.join(lines).encode()).hexdigest()
+
+
+class Digests(dict):
+    """digest() of each file asked for, worked out once"""
+
+    def __init__(self, root=R):
+        self.root = root
+
+    def __missing__(self, file):
+        self[file] = digest(file, self.root)
+        return self[file]
+
+
+ENDED = {'ok': 'ok', 'pass': 'ok', 'caught': 'ok', 'caught:': 'ok', 'fail': 'FAIL', 'bad': 'FAIL', 'missed': 'FAIL', 'error': 'FAIL', 'skip': 'SKIP', 'skipped': 'SKIP'}
+
+
+def tests_that_ran(text):
+    """[{test, state}] from what a suite printed: 'ok  ID ...', 'FAIL ID ...', 'caught: name', 'ALL PASS', or unittest's 'test_x (...) ... ok'"""
+    out = []
+    for line in text.splitlines():
+        unit = re.match(r'(test_\w+) \(.*?\).*? \.\.\. (\w+)', line)
+        word, _, rest = line.strip().partition(' ')
+        if unit:
+            out.append(dict(test=unit[1], state=ENDED.get(unit[2].lower(), 'FAIL')))
+        elif line.strip() == 'ALL PASS':
+            out.append(dict(test='ALL PASS', state='ok'))
+        elif word.lower() in ENDED and rest.strip():
+            out.append(dict(test=re.sub(r'^(control|fault) +', '', rest.strip())[:120], state=ENDED[word.lower()]))
+    return out
+
+
+def receipt(suite, ran, checkers, exit=0, log='', root=R):
+    """the record of one suite that ran just now. suite and checkers are paths under the tools"""
+    return dict(format='receipt-1', suite=suite, suite_digest=digest(suite, root), checkers={c: digest(c, root) for c in sorted(set(checkers))}, python=platform.python_version(), exit=exit,
+                ran=ran, log_sha256=hashlib.sha256(log.encode()).hexdigest())
+
+
+def checker_file(row):
+    return str(row.get('checker') or '').partition(':')[0]
+
+
+def run_suites(names=None, folder=RECEIPTS, suites=None, checkers=None, root=R, timeout=1800):
+    """run the suites one after another and write a receipt for each. Returns {name: how it went}. A suite during which any file changed gets none"""
+    suites, folder = SUITES if suites is None else suites, Path(folder)
+    checkers = {checker_file(r) for r in collect()[0]} - {''} if checkers is None else set(checkers)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = {}
+    for name in names or suites:
+        keep = folder / f'{name}.json'
+        keep.unlink(missing_ok=True)                        # what an earlier run said does not outlive the start of this one
+        path = Path(root) / suites.get(name, '')
+        if name not in suites or not path.is_file():
+            out[name] = 'no such suite'
+            continue
+        before = receipt(suites[name], [], checkers, root=root)
+        verbose = ['-v'] if 'unittest.main' in path.read_text() else []
+        try:
+            p = subprocess.run([sys.executable, str(path), *verbose], cwd=root, capture_output=True, text=True, timeout=timeout, env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
+        except subprocess.TimeoutExpired:
+            out[name] = f'stopped after {timeout} s: no receipt'
+            continue
+        text = p.stdout + '\n' + p.stderr
+        after = receipt(suites[name], tests_that_ran(text), checkers, p.returncode, text, root)
+        if any(before[k] != after[k] for k in ('suite_digest', 'checkers')):
+            out[name] = 'files changed while it ran: no receipt'
+            continue
+        keep.write_text(json.dumps(after, indent=1))
+        out[name] = f"exit {p.returncode}; {sum(t['state'] == 'ok' for t in after['ran'])} of {len(after['ran'])} tests ok"
+    return out
+
+
+def read_receipts(source):
+    """{suite path: receipt} from a folder of them or a list. One that cannot be read is left out, so its tests count as not run"""
+    rows = source
+    if not isinstance(source, (list, tuple)):
+        rows = []
+        for f in sorted(Path(source).glob('*.json')) if Path(source).is_dir() else []:
+            try:
+                rows.append(json.loads(f.read_text()))
+            except (OSError, ValueError):
+                continue
+    return {r['suite']: r for r in rows if isinstance(r, dict) and r.get('format') == 'receipt-1' and isinstance(r.get('suite'), str) and isinstance(r.get('ran'), list) and isinstance(r.get('checkers'), dict)}
+
+
+def not_run(ref, row, receipts, now, suites=SUITES):
+    """'' if this test ran and passed on the suite and the checker as they are now (now: Digests), else why that is not shown"""
+    suite, colon, name = str(ref).partition('#')[0].partition(':')
+    tries = [suites.get(suite)] if colon else [suites[s] for s in suites if s.startswith('f')]
+    want, why, file = (name if colon else suite).lower().replace('_', ' '), '', checker_file(row)
+    for path in filter(None, tries):
+        r = receipts.get(path)
+        if r is None:
+            why = why or f'{path} has no receipt'
+            continue
+        hits = [t for t in r['ran'] if re.match(re.escape(want) + r'(?![\w-])', str(t.get('test')).lower().replace('_', ' '))]
+        if not hits:
+            why = why or f'the receipt of {path} has no such test'
+        elif r.get('suite_digest') != now[path]:
+            why = f'{path}, or something it uses, has changed since it ran'
+        elif not now[file] or r['checkers'].get(file) != now[file]:
+            why = f'{file}, or something it uses, has changed since {path} ran'
+        elif r.get('python') != platform.python_version():
+            why = f"{path} ran under Python {r.get('python')}"
+        elif any(t.get('state') != 'ok' for t in hits):
+            why = f"it ended {next(t.get('state') for t in hits if t.get('state') != 'ok')}"
+        else:
+            return ''
+    return f'{ref}: {why or "no such suite"}'
+
+
 # ---- validation
 
 def finding(code, about, expected, observed):
@@ -604,7 +762,7 @@ def checker_problem(row, _cache={}):
     return ''
 
 
-def gaps(row, wires):
+def gaps(row, wires, receipts, now):
     """[(code, detail)] of one rule"""
     out = []
     missing = [f for f in FIELDS if f not in ('controls', 'faults') and row.get(f) in (None, '', [])]
@@ -625,6 +783,10 @@ def gaps(row, wires):
             out.append((code, 'none named'))
         elif dead:
             out.append((code, '; '.join(dead)))
+        else:
+            idle = [w for w in (not_run(x, row, receipts, now) for x in refs) if w]
+            if idle:
+                out.append(('NOT RUN', f'{field}: ' + '; '.join(idle)))
     if not row.get('legacy') and not row.get('version'):
         out.append(('NO VERSION', 'its module states no VERSION, so old evidence cannot be told from new'))
     if not wired(row, wires):
@@ -644,9 +806,11 @@ def kinds_of(row):
     return [a] if isinstance(a, str) else list(a)
 
 
-def validate(rules, wires=None, extra=()):
+def validate(rules, wires=None, extra=(), receipts=None, now=None):
     """blocking findings: one line for each gap of each rule. No rules at all is a finding too"""
     wires = wiring() if wires is None else wires
+    receipts = read_receipts(RECEIPTS if receipts is None else receipts)
+    now = Digests() if now is None else now
     out = list(extra)
     if not rules:
         out.append(finding('EMPTY', 'registry', 'at least one rule', 'the registry holds no rules'))
@@ -657,7 +821,7 @@ def validate(rules, wires=None, extra=()):
         if len(rows) > 1:
             out.append(finding('DUPLICATE ID', id, 'one meaning for one id', f"{len(rows)} rules: " + '; '.join(str(r.get('purpose')) for r in rows)))
     for row in rules:
-        for code, detail in gaps(row, wires):
+        for code, detail in gaps(row, wires, receipts, now):
             out.append(finding(code, row.get('id'), 'a rule with a checker, a control, a fault case and a route from the runner', detail))
     return out
 
@@ -665,39 +829,57 @@ def validate(rules, wires=None, extra=()):
 class Registry:
     """the rules with their gaps and wiring worked out once"""
 
-    def __init__(self, rules=None, wires=None):
-        bad = []
+    def __init__(self, rules=None, wires=None, receipts=None, extra=()):
+        """receipts: a folder or a list of them (default out/receipts). extra: findings about modules that could not be read"""
+        bad = list(extra)
         if rules is None:
-            rules, bad = collect()
+            rules, more = collect()
+            bad += more
         self.rules = rules
         self.wires = wiring() if wires is None else wires
-        self.findings = validate(rules, self.wires, bad)
+        self.now = Digests()
+        self.findings = validate(rules, self.wires, bad, receipts, self.now)
         self.by_id = {r.get('id'): r for r in rules}
         self.gaps = {}
         for f in self.findings:
             self.gaps.setdefault(f['entity'], []).append(f"{f['code']}: {f['observed']}")
+        # a fault of the registry itself: nobody knows which rules are missing, so nothing judged by it can pass
+        self.faults = [f for f in self.findings if f['entity'] not in self.by_id or f['code'] in ('UNREADABLE', 'EMPTY', 'DUPLICATE ID')]
+        self.said_by = {}                                   # file -> the gates of the policy that reach it
+        for (file, _), routes in self.wires.items():
+            self.said_by.setdefault(file, set()).update(r.partition('/')[2] for r in routes if '/' in r)
 
     def for_kind(self, kind):
         return [r for r in self.rules if kind in kinds_of(r)]
 
+    def stamp(self, id):
+        """what a decision about this rule rests on: its version, its checker's, and the digest of the checker with everything it uses"""
+        row = self.by_id.get(id) or {}
+        version = row.get('version') if row else VERSION
+        return dict(rule_version=version, checker_version=version, checker_digest=self.now[checker_file(row)] if checker_file(row) else '')
+
     def qualify(self, name, gate=None):
-        """the id of the rule a finding names. A bare name two families use is settled by the gate that reported it, or not at all"""
-        if name in self.by_id:
-            return name
-        hits = [r for r in self.rules if r.get('emits') == name]
-        if len(hits) > 1:
-            hits = [r for r in hits if gate and gate in (r.get('gate'), r.get('family'))]
+        """the id of the rule a finding names. When the gate that reported it is known, the rule must be one of that gate's, even if the name
+        fits only one rule or is spelled out in full. A bare name two families use is settled by the gate, or not at all"""
+        hits = [self.by_id[name]] if name in self.by_id else [r for r in self.rules if r.get('emits') == name]
+        if gate:
+            hits = [r for r in hits if gate in {r.get('gate'), r.get('family')} | self.said_by.get(checker_file(r), set())]
         return hits[0]['id'] if len(hits) == 1 else None
 
     def summary(self):
         legacy = [r for r in self.rules if r.get('legacy')]
         count = lambda rows, code: len({f['entity'] for f in self.findings if f['code'] == code} & {r['id'] for r in rows})
-        codes = ('NO CHECKER', 'NO CONTROL', 'NO FAULT', 'NOT WIRED', 'DUPLICATE ID', 'INCOMPLETE', 'UNKNOWN KIND', 'NO VERSION')
+        codes = ('NO CHECKER', 'NO CONTROL', 'NO FAULT', 'NOT WIRED', 'DUPLICATE ID', 'INCOMPLETE', 'UNKNOWN KIND', 'NO VERSION', 'NOT RUN')
         rows = {'legacy': legacy, 'registered by modules': [r for r in self.rules if not r.get('legacy')]}
         return {name: dict(total=len(rs), clean=sum(1 for r in rs if r.get('id') not in self.gaps), **{c: count(rs, c) for c in codes}) for name, rs in rows.items()}
 
 
 def main():
+    if '--run' in sys.argv:
+        went = run_suites(sys.argv[sys.argv.index('--run') + 1:] or None)
+        for name, how in went.items():
+            print(f'{name:14} {how}')
+        sys.exit(0 if went and all(h.startswith('exit 0') for h in went.values()) else 1)
     reg = Registry()
     if '--json' in sys.argv:
         print(json.dumps(dict(summary=reg.summary(), rules=[dict(r, wired=wired(r, reg.wires), gaps=reg.gaps.get(r.get('id'), [])) for r in reg.rules], findings=reg.findings), indent=1))
