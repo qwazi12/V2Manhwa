@@ -25,7 +25,8 @@ TRUST. An observation is evidence only when studio/observer.py says so: trusted(
   record = the `observed` block, whole; clock = {shot, frame, i, fps}; artifact = the `bound_to` of the evidence (ASM-01 holds it against what is current);
   units = the ids of the parts owed: every part this body has, whatever the evidence lists, and the parts of others that it expects. It must answer True and nothing
   like it. An observer sees only the picture and cannot name layers, so a trusted one may leave `layer` out.
-  Anything else, and a missing module, is untrusted: the rules still run and still FAIL, but what would have passed is NEEDS REVIEW with evidence kind "proxy"
+  The raw observation is not enriched with layer labels; a separate caller observation_mapping binds it to those canonical layers and clock.
+Anything else, and a missing module, is untrusted: the rules still run and still FAIL, but what would have passed is NEEDS REVIEW with evidence kind "proxy"
   (ASM-01, which this file measures itself on the files, excepted), and ASM-15 says why. So a picture without a trusted observer always needs a person.
 
 IDENTITY. bound["layers"] is the canonical list, from the caller and never from the evidence: one row {id, version, fingerprint, sha256, actor, side, part} for
@@ -51,7 +52,7 @@ import provenance as PV, parts as PT, skeleton as SK
 try: import observer as OBSERVER          # studio/observer.py. Tests put their own in its place; nothing in production can
 except ImportError: OBSERVER = None
 
-VERSION = 'asm-3'; FORMAT = 'parts-2'
+VERSION = 'asm-4'; FORMAT = 'parts-2'
 # Lengths are shares of the body's standing height as it would be drawn at that joint's depth, so they hold at any size and distance.
 # ALL are engineering choices made on plain test figures. None has been tuned on real drawings: they need a reviewer.
 TOL = dict(
@@ -269,6 +270,7 @@ def _bindings(ev, s, bound):
         if not bound.get(k): s.ask('bindings', f'{k}: the caller gave nothing to compare it with')
         elif not _sha(said.get(k)): s.ask('bindings', f'{k}: the evidence does not say which one it was made from')
         elif _sha(said[k]) != bound[k]: s.bad('bindings', f'{k}: stale. Made from {str(_sha(said[k]))[:12]}..., now {bound[k][:12]}...')
+    if 'sheet' in said and not _exact(said['sheet'], bound.get('sheet')): s.bad('bindings', 'sheet: explicit evidence sheet disagrees with the current canonical sheet')
     layers = said.get('layers')
     if not (isinstance(layers, list) and layers and all(isinstance(l, dict) and l.get('id') and _sha(l) for l in layers)): s.ask('bindings', 'layers: the drawn layers it was made from are not named by SHA-256')
     s.ok('bindings')
@@ -277,26 +279,84 @@ def _bindings(ev, s, bound):
 ROW = ('id', 'version', 'fingerprint', 'sha256', 'actor', 'side', 'part')
 
 
+def _layer_id(l): return '.'.join((l['actor'], l['side'], l['part']))
+
+
+def observation_artifact(bound):
+    """Canonical runner-owned frame parents. Never derive these from observed or expected claims."""
+    if not isinstance(bound, dict) or not all(PV.hexsha(bound.get(k)) for k in ('motion','skeleton','camera','plan','sheet')):
+        raise ValueError('canonical frame parent hashes are incomplete')
+    layers = bound.get('layers')
+    if not isinstance(layers, list) or not layers: raise ValueError('canonical layers are absent')
+    if any(not isinstance(l, dict) or not all(isinstance(l.get(k), str) and l[k] for k in ROW if k != 'version') or type(l.get('version')) is not int or l['version'] < 1 or l['side'] not in ('L','R','C') or not PV.hexsha(l['sha256']) or not PV.hexsha(l['fingerprint']) for l in layers):
+        raise ValueError('invalid canonical layer identity/version/sha/fingerprint')
+    if len({_layer_id(l) for l in layers}) != len(layers): raise ValueError('duplicate canonical part')
+    # One layer may hold multiple parts, but its registered identity must be one immutable version.
+    by = {}
+    for l in layers:
+        ident = (l['version'],l['fingerprint'],l['sha256'])
+        if l['id'] in by and by[l['id']] != ident: raise ValueError('one layer id refers to multiple versions')
+        by[l['id']] = ident
+    return dict({k: bound[k] for k in ('motion','skeleton','camera','plan','sheet')},
+                layers=sorted([{k:l[k] for k in ROW} for l in layers], key=lambda l:(l['actor'],l['side'],l['part'],l['id'])))
+
+
+def observation_units(skel, sheet, actor, bound):
+    """The owed part IDs come from the sheet and canonical layer roster, never evidence."""
+    layers = observation_artifact(bound)['layers']
+    own = {f'{actor}.{side}.{name}' for side,name in list(PT.BODY)+[(c['side'],c['name']) for c in sheet['costume']]}
+    actual = {_layer_id(l) for l in layers if l['actor']==actor}
+    if own != actual: raise ValueError('canonical layer roster does not exactly cover the actor sheet')
+    return sorted(own | {_layer_id(l) for l in layers if l['actor']!=actor})
+
+
+def observation_mapping(evidence,bound,when,units):
+    """Construct a separate runner-owned association for exact immutable observer output.
+    This is not an observer attestation; the caller must still verify registered parents and the real observer run.
+    """
+    artifact = observation_artifact(bound)
+    if not isinstance(evidence,dict) or not isinstance(evidence.get('observed'),dict): raise ValueError('no observed block')
+    image=evidence.get('image') or {}; observed=evidence['observed']
+    clock={k:_clock(k,when.get(k)) for k in ('shot','frame','i','fps')}
+    if None in clock.values() or not PV.hexsha(image.get('sha256')): raise ValueError('picture/clock is incomplete')
+    indexed={_layer_id(l):l for l in artifact['layers']}
+    if not isinstance(units,list) or len(set(units)) != len(units) or set(units)!=set(indexed): raise ValueError('mapping units differ from canonical part roster')
+    return dict(format='observation-layer-map-1',picture=image['sha256'],clock=clock,
+                artifact=sha_data(artifact),observed=sha_data(observed),
+                units=sorted(units),parts={k:indexed[k] for k in sorted(indexed)})
+
+
 def _canonical(c, s, rows, seen, layers):
-    """every observed part must come from the one layer that the caller's list gives to that actor, side and part, in that version"""
-    if not (isinstance(layers, list) and layers): s.ask('layers', 'the caller gave no canonical list of layers to compare with'); return
-    good = [l for l in layers if isinstance(l, dict) and all(isinstance(l.get(k), str) and l[k] for k in ROW if k != 'version') and type(l.get('version')) is int]
-    if len(good) != len(layers): s.ask('layers', f'a row of the canonical list lacks one of {", ".join(ROW)}, or its version is not a whole number'); return
-    who = [(l['actor'], l['side'], l['part']) for l in good]
-    if len(set(who)) != len(who): s.bad('layers', 'the canonical list gives one part two layers')
-    if not isinstance((c.ev.get('bound_to') or {}).get('layers'), list): s.ask('layers', 'the evidence does not name its layers'); return
-    said = [l for l in (c.ev.get('bound_to') or {}).get('layers') or [] if isinstance(l, dict)]; pick = lambda l, keys: json.dumps([l.get(k) for k in keys])
-    keys = ('id', 'version', 'sha256') + (('fingerprint',) if any('fingerprint' in l for l in said) else ())
-    if {pick(l, keys) for l in said} != {pick(l, keys) for l in good} or len(said) != len({l['id'] for l in said}): s.bad('layers', f'the layers it was made from are not the canonical ones ({", ".join(keys)} must all agree)')
-    by = dict(zip(who, good))
+    """Bind all declared layers, actual observer associations and optional identity metadata."""
+    if not (isinstance(layers, list) and layers): s.ask('layers','the caller gave no canonical list of layers to compare with'); return
+    try: canonical=observation_artifact(c.bound)['layers']
+    except ValueError as x: s.bad('layers',str(x)); return
+    by = {_layer_id(l):l for l in canonical}
+    if set(by) != {r['id'] for r in rows}: s.bad('layers','expected part roster differs from canonical layer roster')
+    # Legacy parts-2 evidence declares id/version/sha only. Any supplied optional identity must agree.
+    said = (c.ev.get('bound_to') or {}).get('layers')
+    if not isinstance(said, list): s.ask('layers','the evidence does not name its layers'); return
+    if any(not isinstance(l,dict) or not all(k in l for k in ('id','version','sha256')) for l in said): s.bad('layers','malformed declared layer'); return
+    # A single registered layer can contain multiple canonical part records.
+    base = lambda l: (l['id'],json.dumps(l['version']),l['sha256'])
+    if {base(l) for l in said} != {base(l) for l in canonical} or len(said)!=len({base(l) for l in said}):
+        s.bad('layers','declared layers are not the canonical ones (id/version/sha or repeated layer)')
+    for l in said:
+        candidates=[x for x in canonical if base(x)==base(l)]
+        if not any(all(k not in l or _exact(l[k],x[k]) for k in ('fingerprint','actor','side','part')) for x in candidates):
+            s.bad('layers',f"{l['id']}: optional fingerprint or part identity contradicts the canonical ones")
     for r in rows:
-        o = seen.get(r['id'])
+        o=seen.get(r['id']); l=by.get(r['id'])
+        if l is None: s.bad('layers',f"{r['id']}: no canonical layer"); continue
+        if (r['actor'],r['side'],r['name']) != (l['actor'],l['side'],l['part']): s.bad('layers',f"{r['id']}: expected role disagrees with canonical identity")
         if o is None: continue
-        l = by.get((r['actor'], r['side'], r['name']))
-        if l is None: s.bad('layers', f"{r['id']}: the canonical list has no layer for this part") if r['actor'] == c.actor else s.ask('layers', f"{r['id']}: the canonical list has no layer for it")
-        elif o.get('layer') != l['id'] and not (c.independent and 'layer' not in o): s.bad('layers', f"{r['id']}: observed on layer {o.get('layer')!r}, the canonical one is {l['id']!r}")
-        for k, want in (('actor', r['actor']), ('side', r['side']), ('name', r['name'])):
-            if k in o and o[k] != want: s.bad('layers', f"{r['id']}: observed as {k} {o[k]!r}, expected {want!r}")
+        if 'layer' in o and not _exact(o['layer'],l['id']): s.bad('layers',f"{r['id']}: observed on layer {o['layer']!r}, the canonical one is {l['id']!r}")
+        elif 'layer' not in o and not c.map_ok:
+            if isinstance(c.observed.get('receipt'),dict): s.ask('layers',f"{r['id']}: raw observation needs exact separate runner association")
+            else: s.bad('layers',f"{r['id']}: no layer identity")
+        for k,want in (('actor',r['actor']),('side',r['side']),('name',r['name']),('part',r['name'])):
+            if k in o and not _exact(o[k],want): s.bad('layers',f"{r['id']}: observed identity {k} contradicts expected")
+    if c.map_bad: s.bad('layers','separate observation mapping disagrees with exact picture, clock, artifact, roster or raw observer output')
     s.ok('layers')
 
 
@@ -910,18 +970,18 @@ RULES = (('ASM-02', _present), ('ASM-04', _reuse), ('ASM-05', _joins), ('ASM-06'
          ('ASM-09', _fingers), ('ASM-11', _widths), ('ASM-12', _palette), ('ASM-14', _strays))
 
 
-def _owed(c):
-    """ids of the parts an observer of this picture must have been run for"""
-    own = {f'{c.actor}.{side}.{name}' for side, name in c.expected}
-    return sorted(own | {r['id'] for r in c.claims.get('parts') or [] if _row_ok(r) and r['actor'] != c.actor})
+def _owed(c): return observation_units(c.skel,c.sheet,c.actor,c.bound)
 
 
 def _trust(c, clock, module=None):
-    """was the observed side made by an observer the studio trusts, from this picture alone? -> (bool, why)"""
-    if module is None: return False, 'studio/observer.py is not there, so no observer is trusted'
-    try: ok, why = module.trusted(c.observed, (c.ev.get('image') or {}).get('sha256'), clock, c.ev.get('bound_to'), _owed(c))
-    except Exception as x: return False, f'the observer check broke: {type(x).__name__}: {str(x)[:120]}'
-    return ok is True, str(why)
+    """Only current canonical parents and the exact raw output can be trusted."""
+    if module is None: return False,'studio/observer.py is not there, so no observer is trusted'
+    try:
+        ok,why=module.trusted(c.observed,(c.ev.get('image') or {}).get('sha256'),clock,observation_artifact(c.bound),_owed(c))
+    except Exception as x: return False,f'the observer check broke: {type(x).__name__}: {str(x)[:120]}'
+    if ok is True and isinstance(c.observed.get('receipt'),dict) and not c.map_ok:
+        return False,'the exact separately bound runner observation map is absent or stale'
+    return ok is True,str(why)
 
 
 def _observer(c, why): s = c.tally('ASM-15', ['observer'], 'observer'); s.ok('observer', why) if c.independent else s.ask('observer', f"not a trusted observation ({why}). What `source` says of itself proves nothing", 'proxy'); return s.close('a trusted observer read the picture')
@@ -932,11 +992,11 @@ def _held(F):
     return [f if f['verdict'] != 'PASS' else finding(f['rule'], 'NEEDS REVIEW', f['entity'], f['expected'], f"{f['observed']} [by an untrusted observation]", [], f['units'], f['unit'], 'proxy') for f in F]
 
 
-def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, bound=None, reviews=(), trust=None, when=None):
+def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, bound=None, reviews=(), trust=None, when=None, observation_mapping=None):
     """evidence: parts-2 data. base: folder its paths start from. joints: the posed skeleton in the world. projection: this frame's camera.
     sheet: character-sheet-1 data. facing: the way the pelvis faces. bound: {motion, skeleton, camera, plan, sheet: sha256, layers: the canonical
     list, see IDENTITY} as they are NOW.
-    when: {shot, frame, i, fps} of this frame. reviews: signed records; trust: the key registry, the studio's own when left out.
+    when: {shot, frame, i, fps} of this frame. observation_mapping: separate runner-owned association of exact raw observation to canonical layers. reviews: signed records; trust: the key registry, the studio's own when left out.
     -> findings, SKL-01 and SKL-03 to 05 first"""
     bound = bound or {}; ev = evidence if isinstance(evidence, dict) else {}; image = ev.get('image') if isinstance(ev.get('image'), dict) else {}; not_judged = ''; when = when or {}; at = dict(shot=when.get('shot', 'all'), frame=when.get('frame', 0))
     body = stamp(SK.check_joints(skel, joints, facing), 'posed skeleton', bound.get('motion', ''), 'character/skeleton.py', SK.VERSION, 'motion', **at, parents=[bound.get('skeleton')]) + SK.stamp_build(skel.data, bound.get('skeleton', ''), sheet, bound.get('sheet'), **at)
@@ -945,6 +1005,11 @@ def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, b
     if not_judged: out = [finding(r, 'NEEDS REVIEW', actor, WANT[r], not_judged, [], ['picture'], 'picture') for r in WANT]
     else:
         c = Case(ev, base, skel, joints, projection, sheet, actor); run = lambda rule, fn, *a: guarded(rule, actor, WANT[rule], fn, c, *a); c.twice, c.strange = [], []
+        c.bound=bound; c.map_ok=False; c.map_bad=False
+        if observation_mapping is not None:
+            try: c.map_ok=_exact(observation_mapping,globals()['observation_mapping'](ev,bound,when,_owed(c)))
+            except (ValueError,TypeError,KeyError): c.map_ok=False
+            c.map_bad=not c.map_ok
         c.independent, why = _trust(c, {k: when.get(k) for k in ('shot', 'frame', 'i', 'fps')}, OBSERVER); F = {'ASM-01': run('ASM-01', _read, bound, when)}
         if skel.data['sheet']['sha256'] != bound.get('sheet'): F['ASM-01'].append(finding('ASM-01', 'FAIL' if bound.get('sheet') else 'NEEDS REVIEW', f'{actor}|sheet', WANT['ASM-01'], 'stale: the skeleton was built from another version of the character sheet' if bound.get('sheet') else 'the caller did not say which character sheet is current', [], ['sheet'], 'check of the evidence'))
         F['ASM-13'] = run('ASM-13', _hidden); F['ASM-10'] = run('ASM-10', _order)
@@ -952,7 +1017,7 @@ def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, b
         F['ASM-15'] = run('ASM-15', _observer, why); out = [f for r in sorted(F) for f in (F[r] if c.independent or r in ('ASM-01', 'ASM-15') else _held(F[r]))]
     observed = ev.get('observed') if isinstance(ev.get('observed'), dict) else {}; who = observed.get('observer') if isinstance(observed.get('observer'), dict) else {}
     out = stamp(out, str(image.get('path', '')), str(image.get('sha256', '')), 'character/assembly.py', VERSION, f"{observed.get('source', 'none')}:{who.get('name', '')}", **at,
-                parents=[bound.get(k) for k in ('motion', 'skeleton', 'camera', 'plan', 'sheet')] + [sha_data(l) for l in bound.get('layers') or []] + [sha_data(ev)])
+                parents=[bound.get(k) for k in ('motion', 'skeleton', 'camera', 'plan', 'sheet')] + [sha_data(l) for l in bound.get('layers') or []] + [sha_data(ev),sha_data(observation_mapping)])
     return body + reviewed(out, reviews, trust, never=('ASM-01', 'ASM-02'))
 
 
@@ -961,7 +1026,7 @@ def _r(id, unit_, tol, faults, controls=(), src='engineering choice on plain tes
     return register(id, WANT[id], 'every character in every drawn frame', ['parts-2', 'skeleton-1', 'posed joints', 'camera', 'character-sheet-1'], unit_, tol, src,
                     [_T + c for c in ('assembled valid',) + tuple(controls)], [_T + f for f in faults])
 REGISTRY = [
-    _r('ASM-01', 'check of the evidence', dict(copied=TOL['copied']), ['asm stale skeleton', 'asm stale sheet', 'asm mask file changed', 'asm evidence missing', 'asm one source on both sides', 'asm marks copied from the projection', 'asm mirrored camera', 'asm expected list leaves a part out', 'asm hand ids exchanged', 'asm layer version changed', 'asm true in place of a number', 'asm mask of another part', 'asm old silhouette'], src='exact; copied: engineering choice'),
+    _r('ASM-01', 'check of the evidence', dict(copied=TOL['copied']), ['asm stale skeleton', 'asm stale sheet', 'asm mask file changed', 'asm evidence missing', 'asm one source on both sides', 'asm marks copied from the projection', 'asm mirrored camera', 'asm expected list leaves a part out', 'asm hand ids exchanged', 'asm layer version changed', 'asm true in place of a number', 'asm mask of another part', 'asm old silhouette', 'asm optional layer actor metadata cannot contradict canonical', 'asm optional sheet metadata cannot contradict canonical', 'asm raw observer requires exact separate runner map'], src='exact; copied: engineering choice'),
     _r('ASM-02', 'part', 'pieces over 5 percent of the part', ['asm hand missing', 'asm hand not observed', 'asm extra arm observed', 'asm ink cut through the shin']),
     _r('ASM-03', 'part', '2 x joint', ['asm arms swapped']),
     _r('ASM-04', 'pair', dict(shape=TOL['same_shape'], ink=TOL['same_ink']), ['asm far limb copied', 'asm far limb copied, turned and darkened', 'asm reuse declared but wrong']),
@@ -975,5 +1040,5 @@ REGISTRY = [
     _r('ASM-12', 'part', dict(hue=TOL['hue'], light=TOL['light'], share=TOL['colour_share'], odd=TOL['odd']), ['asm palette of another character', 'asm odd patch in a part']),
     _r('ASM-13', 'claim', dict(least=TOL['hidden'], whole=1., place=TOL['place']), ['asm hidden claim with the mask of the head', 'asm hidden claim with a mask elsewhere', 'asm hidden behind something not nearer', 'asm false hidden claim', 'asm false out of frame claim'], ['assembled hidden far arm']),
     _r('ASM-14', 'check of the picture', TOL['stray'], ['asm extra arm painted only', 'asm mask of nothing', 'asm hole in the colour of the background', 'asm sleeve in the colour of the background']),
-    _r('ASM-15', 'observer', 'none', ['asm renderer relabelled as observer', 'asm copied marks moved half a pixel', 'asm no observer module', 'asm receipt for other parts', 'asm copied marks under a real receipt'], src='exact: studio/observer.py decides'),
+    _r('ASM-15', 'observer', 'none', ['asm renderer relabelled as observer', 'asm copied marks moved half a pixel', 'asm no observer module', 'asm receipt for other parts', 'asm copied marks under a real receipt', 'asm raw observer requires exact separate runner map'], src='exact: studio/observer.py decides'),
 ]

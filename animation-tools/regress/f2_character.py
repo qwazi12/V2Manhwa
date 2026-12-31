@@ -22,7 +22,7 @@ class TestObserver:
     the whole observed block, for one picture, one moment, what it was made from and the parts owed. A receipt of the studio's own form goes to the real module. Every record gets a receipt of its own. Production code has no way to it."""
     def __init__(self): self.seen = set()
     def mark(self, *said): return CM.sha_data(said)
-    def enroll(self, ev, when): ev['observed']['receipt'] = f'test-{len(self.seen)}'; self.seen.add(self.mark(ev['observed'], ev['image']['sha256'], when, ev.get('bound_to'), owed(ev)))
+    def enroll(self, ev, when, bound): ev['observed']['receipt'] = f'test-{len(self.seen)}'; self.seen.add(self.mark(ev['observed'], ev['image']['sha256'], when, AS.observation_artifact(bound), owed(ev)))
     def trusted(self, record, picture_sha256, clock, artifact, units):
         if isinstance(record.get('receipt'), dict): return OB.trusted(record, picture_sha256, clock, artifact, units)
         ok = self.mark(record, picture_sha256, clock, artifact, units) in self.seen; return ok, 'enrolled for this test' if ok else 'no receipt for this observation'
@@ -73,7 +73,7 @@ class Scene:
         if callable(layers): layers(L)
         d = Path(folder or tempfile.mkdtemp(dir=T)); ev = self.draw(L, d, **kw)
         if edit: edit(ev, d)
-        if trusted if trusted is not None else kw.get('source', 'observer') == 'observer': OBSERVER.enroll(ev, when or self.when)
+        if trusted if trusted is not None else kw.get('source', 'observer') == 'observer': OBSERVER.enroll(ev, when or self.when, self.now)
         return AS.judge(ev, d, self.b.skel, joints or self.P, camera or self.cam, self.b.sheet, self.b.who, self.facing, dict(self.now, **(now or {})), reviews, TRUST, when or self.when)
 
 
@@ -602,16 +602,22 @@ def real():
                 (Path(w) / 'picture.png').write_bytes(again(picture)); q = subprocess.Popen([sys.executable, '-I', job['script'], 'picture.png', 'seen.json'], cwd=w); job.update(pid=q.pid, exit=q.wait()); return json.loads((Path(w) / 'seen.json').read_text())
         hand = lambda there: lambda parts: any(i.endswith('.L.hand') for i in parts) == there
         entry = dict(command=[str(eye)], version='1', code=OB.code_digest(eye)); entry['tested'] = OB.try_out(entry, [(n, 'fault' if 'no hand' in n else 'control', raw(n), hand('no hand' not in n)) for n in shots], launch)
-        def judged(units=None, edit=None):
+        def judged(units=None, edit=None, mapedit=None, omit=False):
             ev = copy.deepcopy(shots['tall']); job = OB.begin('made-up reader'); parts = OB.parts_of(launch(job, raw('tall')), folder('tall')); pixels = cv2.imdecode(np.frombuffer(raw('tall'), np.uint8), 1).tobytes()
-            ev['observed'] = dict(source='observer', observer=dict(name='made-up reader', version='1'), parts=parts, receipt=OB.finish(job, raw('tall'), pixels, s.when, ev['bound_to'], units or owed(ev), parts, job['pid'], job['exit']))
+            ev['observed'] = dict(source='observer', observer=dict(name='made-up reader', version='1'), parts=parts, receipt=OB.finish(job, raw('tall'), pixels, s.when, AS.observation_artifact(s.now), units or owed(ev), parts, job['pid'], job['exit']))
+            mapping=AS.observation_mapping(ev,s.now,s.when,owed(ev))
+            if mapedit: mapedit(mapping)
+            if omit: mapping=None
             if edit: edit(ev, folder('tall'))
-            return AS.judge(ev, folder('tall'), s.b.skel, s.P, s.cam, s.b.sheet, s.b.who, s.facing, s.now, (), TRUST, s.when)
+            return AS.judge(ev, folder('tall'), s.b.skel, s.P, s.cam, s.b.sheet, s.b.who, s.facing, s.now, (), TRUST, s.when, observation_mapping=mapping)
         ids = owed(shots['tall'])
         def renderer(ev, d): ev['observed']['parts'] = copy.deepcopy(shots['tall']['observed']['parts']); _nudged(ev, d)          # the renderer's own labels under the observer's receipt
         with OB.test_list({'made-up reader': entry}):
             _real.update(good=judged(), fewer=judged(ids[1:]), more=judged(ids + ['somebody.L.hand']), other=judged(sorted(set(ids[1:]) | {'somebody.L.hand'})), nudged=judged(edit=_nudged), renderer=judged(edit=renderer),
-                         bound=judged(edit=lambda ev, d: ev['bound_to'].update(plan='8' * 64)), bare=judged(edit=lambda ev, d: ev['observed'].pop('receipt')))
+                         bound=judged(edit=lambda ev, d: ev['bound_to'].update(plan='8' * 64)), bare=judged(edit=lambda ev, d: ev['observed'].pop('receipt')),
+                         missing_map=judged(omit=True), stale_map=judged(mapedit=lambda m:m.update(observed='8'*64)),
+                         foreign_map=judged(mapedit=lambda m:m['parts'][ids[0]].update(id='foreign')),
+                         wrong_clock_map=judged(mapedit=lambda m:m['clock'].update(frame=1)))
         _real['after'] = OB.enrolled('made-up reader')[0]; return _real
 def refused_(F, why): f = says(F, 'ASM-15', 'NEEDS REVIEW'); return f is not None and why in f['observed'] and CM.verdict(F) != 'PASS' and not any(f['verdict'] == 'PASS' for f in F if f['rule'].startswith('ASM') and f['rule'] != 'ASM-01')
 
@@ -627,8 +633,21 @@ def _(): r_ = real(); return all(refused_(r_[k], 'other parts than the ones owed
 
 
 @case('asm copied marks under a real receipt')
-def _(): r_ = real(); return all(refused_(r_[k], 'not the ones its observer gave') for k in ('nudged', 'renderer')) and refused_(r_['bare'], 'no receipt') and refused_(r_['bound'], 'other versions') and 'ASM-01' in fails(r_['bound']), short(says(r_['nudged'], 'ASM-15', 'NEEDS REVIEW'))
+def _(): r_ = real(); return all(refused_(r_[k], 'not the ones its observer gave') for k in ('nudged', 'renderer')) and refused_(r_['bare'], 'no receipt') and 'ASM-01' in fails(r_['bound']), short(says(r_['nudged'], 'ASM-15', 'NEEDS REVIEW'))
 
+
+@case('asm raw observer requires exact separate runner map')
+def _():
+    r=real(); a=r['missing_map']; faults=[r[k] for k in ('stale_map','foreign_map','wrong_clock_map')]
+    return refused_(a,'separately bound runner observation map') and all('ASM-01' in fails(f) and refused_(f,'separately bound runner observation map') for f in faults), 'missing map held open; stale/foreign/wrong-clock maps fail ASM-01'
+
+@case('asm optional layer actor metadata cannot contradict canonical')
+def _():
+    s=front(); return caught(s.base,s.run(edit=lambda e,d:e['bound_to']['layers'][0].update(actor='other',side='R',part='hand')),'ASM-01','canonical ones')
+
+@case('asm optional sheet metadata cannot contradict canonical')
+def _():
+    s=front(); return caught(s.base,s.run(edit=lambda e,d:e['bound_to'].update(sheet='8'*64)),'ASM-01','sheet')
 
 @case('asm no observer module')
 def _():
@@ -638,7 +657,7 @@ def _():
         def trusted(self, *a):
             if self.answer == 'raise': raise RuntimeError('no receipt store')
             return self.answer
-    for module in (None, Says((1, 'one')), Says(('yes', '')), Says((False, 'no')), Says('raise'), Says(None)): out.append(AS._trust(type('C', (), dict(ev=dict(image=dict(path='a', sha256='b')), observed={}, claims={}, actor='a', expected=[('L', 'hand')]))(), {}, module))
+    for module in (None, Says((1, 'one')), Says(('yes', '')), Says((False, 'no')), Says('raise'), Says(None)): out.append(AS._trust(type('C', (), dict(ev=dict(image=dict(path='a', sha256='b')), observed={}, claims={}, actor=TALL.who, expected=[('L', 'hand')], bound=front().now, skel=TALL.skel, sheet=TALL.sheet))(), {}, module))
     return not any(ok for ok, _ in out), '; '.join(w for _, w in out)[:300]
 
 
@@ -670,7 +689,7 @@ def _():
 @case('asm body in the colours of the paper')
 def _():
     """the sheet itself makes the sleeve nearly white: nothing may be read off it, and nothing may fail for it"""
-    b = copy.copy(TALL); b.sheet = copy.deepcopy(TALL.sheet); b.sheet['palette']['neutral']['forearm'] = [250, 250, 250]; s = front(); ev_dir = Path(tempfile.mkdtemp(dir=T)); ev = s.draw(s.paint(), ev_dir, picture=lambda img, shows: _white('R', 'forearm', 250)(_white('L', 'forearm', 250)(img, shows), shows)); OBSERVER.enroll(ev, s.when)
+    b = copy.copy(TALL); b.sheet = copy.deepcopy(TALL.sheet); b.sheet['palette']['neutral']['forearm'] = [250, 250, 250]; s = front(); ev_dir = Path(tempfile.mkdtemp(dir=T)); ev = s.draw(s.paint(), ev_dir, picture=lambda img, shows: _white('R', 'forearm', 250)(_white('L', 'forearm', 250)(img, shows), shows)); OBSERVER.enroll(ev, s.when, s.now)
     F = AS.judge(ev, ev_dir, b.skel, s.P, s.cam, b.sheet, b.who, s.facing, s.now, (), TRUST, s.when); seam = [says(F, 'ASM-05', 'NEEDS REVIEW', n) for n in ('L forearm-L upperarm', 'L hand-L forearm')]; return all(seam) and not says(F, 'ASM-05') and not says(F, 'ASM-05', 'PASS', 'forearm') and CM.verdict(F) != 'PASS', '; '.join(short(q) for q in seam)
 
 
@@ -736,7 +755,7 @@ class Suite:
     def make(self, i, layers=None, item=None):
         P, M = self.b.skel.fk(i['pose'], frames=True); L = X.paint(self.b.skel, self.b.sheet, P, M, i['camera']); d = Path(tempfile.mkdtemp(dir=T))
         if layers: layers(L)
-        img, shows = X.compose(L); ev = X.evidence(d, self.b.skel, self.b.sheet, self.b.who, P, i['camera'], L, img, shows, AR.binding(item or i, self.b.sha, self.b.sheet_sha, self.layers), AR.when(i)); OBSERVER.enroll(ev, AR.when(i)); return dict(evidence=ev, base=d, layers=self.layers)
+        img, shows = X.compose(L); ev = X.evidence(d, self.b.skel, self.b.sheet, self.b.who, P, i['camera'], L, img, shows, AR.binding(item or i, self.b.sha, self.b.sheet_sha, self.layers), AR.when(i)); OBSERVER.enroll(ev, AR.when(i), AR.binding(item or i, self.b.sha, self.b.sheet_sha, self.layers)); return dict(evidence=ev, base=d, layers=self.layers)
     def item(self, key): return next(i for i in self.items if i['key'] == key)
     def judge(self, sources, key): return AR.judge_items(self.items, self.b.skel, self.b.sha, self.b.sheet, self.b.sheet_sha, sources, [key]).get(key, [])
     def end(self, changed=None, drop=(), reviews=(), state='approved', items=None, sheet_sha=None):
