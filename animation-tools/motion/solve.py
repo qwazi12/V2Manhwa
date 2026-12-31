@@ -30,7 +30,7 @@ import contact_wrench as CW    # noqa: E402
 import actions as A, stage as ST          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.2'
+VERSION = 'mot-1.3'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -284,9 +284,17 @@ class Solver:
                     if stop:
                         if stop.get('phases'): A.phases(stop)
                         done.add(stop['id'])
+                elif r['verb']=='idle':
+                    # Idle intent is recorded here. The breathing/weight
+                    # profile is solved once over the whole safe span, rather
+                    # than restarting a weak sway at every request/cut.
+                    B.state(r,'waits',r.get('target') and 'target')
                 else: A.VERBS[r['verb']](B, W, r)
             except Refused as x: self.refused.append(x.record)
-        for B in W.bodies.values(): self.fill(B)
+        for P in self.people.values():
+            self.fill(P.B)
+            try:self.relaxed_motion(P,R)
+            except Refused as x:self.refused.append(x.record)
 
     def fill(self, B):
         """nobody is ever without a purpose: time no request covers is waiting, with breath; and whoever has free eyes looks at what happens near them"""
@@ -296,8 +304,77 @@ class Solver:
         edges = np.flatnonzero(np.diff(np.concatenate([[0], (~busy).astype(int), [0]])))
         for a, b in zip(edges[::2], edges[1::2] - 1):
             B.states.append(dict(i=[int(a), int(b)], action='idle', request=None, purpose='waits', attention=None)); self.W.declare(f'people.{B.id}.unplanned_interval.{int(a)}-{int(b)}','idle','no authored action covers these samples; diagnostic hold only, actor-state review required')
-            if b - a > self.hz: A.idle(B, self.W, dict(id=None, verb='idle', i=[int(a), int(b)])); B.states.pop()
+            # Unplanned time is not independent evidence of consciousness.
         B.states.sort(key=lambda s: (s['i'][0], s['i'][1]))
+
+    def relaxed_motion(self,P,requests):
+        """Small standing weight/breathing proxy, before dynamics and IK.
+        Authored idle/look permits diagnostic motion; compatible gaps may
+        continue that same pose but do not establish its source truth.
+        No pose/joint-length modification, no active load or ground switch."""
+        B=P.B;hz=self.hz;n=self.n;W=self.W
+        blocked=np.zeros(n,bool);authored=np.zeros(n,bool);freeze=np.zeros(n,bool)
+        for r in requests:
+            if r['actor']!=P.id:continue
+            a,b=r['i'];v=r['verb'];params=r.get('params') or {}
+            phys=params.get('physiology')
+            if phys is not None:
+                if v not in ('idle','look') or not isinstance(phys,dict) or set(phys)!={'mode','source','reason'} or phys['mode']!='freeze' or any(not isinstance(phys[k],str) or not phys[k].strip() for k in ('source','reason')):
+                    raise Refused(r['id'],'unsupported physiology directive: explicit freeze requires exact source and reason on idle/look',actor=P.id)
+                freeze[a:b+1]=True;W.unknown(f"people.{P.id}.physiology.{a}-{b}",'explicit authored freeze; consciousness/condition and physical support need independent state proof')
+            if v in ('idle','look'):authored[a:b+1]=True
+            else:blocked[a:b+1]=True
+        # Any incoming or outgoing grip/approach can put a moving target or
+        # attached load in this body. Do not perturb that unsolved interaction.
+        for g in W.grips:
+            if P.id not in (g.get('actor'),g.get('person')):continue
+            a=g.get('approach');lo=a if type(a) is int else g['hold'][0]
+            if isinstance(a,(list,tuple)):lo=a[0]
+            hi=g['hold'][1] if g['hold'][1] is not None else n-1
+            blocked[max(0,lo-round(.5*hz)):min(n,hi+round(.5*hz)+1)]=True
+        for side in 'LR':
+            grounded=np.zeros(n,bool)
+            for st in B.stances[side]:
+                if st['mode']=='plant' and st.get('path') is None:grounded[st['a']:st['b']+1]=True
+            blocked |= ~grounded
+            for g in B.arm[side]['goals']:blocked[g['a']:min(n,(g['d'] if g['d'] is not None else n-1)+1)]=True
+        for a,b in B.flights:blocked[a:b+1]=True
+        if B.loose_from is not None:blocked[B.loose_from:]=True
+        for sp in B.spans:blocked[sp['a']:sp['b']+1]=True
+        # A stance transition or existing crouch/lean change is not a resting
+        # interval, even if no source action currently labels it.
+        for track in (B.crouch,B.lean,B.yaw):
+            shifts=np.flatnonzero(abs(np.diff(track))>1e-8)
+            blocked[shifts]=True;blocked[shifts+1]=True
+        blocked |= freeze
+        spans=np.flatnonzero(np.diff(np.r_[0,(~blocked).astype(int),0]))
+        # Relative to actual torso length, not a frame threshold. Standing
+        # relaxation is only a few millimetres of vertical COM excursion.
+        torso=sum(P.sk.length(j) for j in ('spine1','spine2','chest'))
+        if not np.isfinite(torso) or torso<=0:
+            W.unknown(f'people.{P.id}.breathing','missing usable torso dimensions');return
+        tag=hashlib.sha256((P.id+':'+P.sha).encode()).digest()
+        phase=2*math.pi*int.from_bytes(tag[:2],'big')/65536
+        period=3.0+.55*tag[2]/255
+        amplitude=min(.012,.05*torso,P.M['leg']*(.016+.002*tag[3]/255))
+        used=[]
+        for a,b in zip(spans[::2],spans[1::2]-1):
+            if not np.any(authored[a:b+1]) or (b-a)/hz<.7:continue
+            k=np.arange(a,b+1);t=k/hz
+            # Quintic onset/offset, exact zero position/velocity/acceleration
+            # at interior excluded boundaries. Global native seconds, no cut resets.
+            r=min(.75,(b-a)/(2*hz))
+            # Scene boundaries are not starts/stops of respiration; only
+            # actual interior excluded intervals need eased activation.
+            env=(1. if a==0 else ease((k-a)/(r*hz)))*(1. if b==n-1 else ease((b-k)/(r*hz)))
+            cycle=.5+.5*np.sin(2*math.pi*t/period+phase)
+            B.crouch[k]+=amplitude*env*cycle
+            used.append([int(a),int(b)])
+        if used:
+            W.declare(f'people.{P.id}.idle_weight_breathing',dict(spans=used,torso_m=float(torso),crouch_amplitude_m=float(amplitude),period_s=period,phase_rad=phase),
+                      'authored idle/look and compatible stationary continuation: diagnostic rig-scaled relaxed knee/torso and COM proxy; no measured respiratory tissue, consciousness or acting approval')
+        elif np.any(authored):
+            W.unknown(f'people.{P.id}.idle_weight_breathing','no unencumbered stationary authored interval long enough; breathing/condition remains review')
 
     # ---- 2 feet
     def feet(self, P):
