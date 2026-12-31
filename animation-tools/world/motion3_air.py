@@ -46,10 +46,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))
 from grey3d.motion3_clock import MotionClock, ClockError
 
-VERSION = 'motion3-air-1.0'
+VERSION = 'motion3-air-1.1'
 INPUT = 'motion3-air-1'
 OUTPUT = 'motion3-air-tracks-1'
 EPS = 1e-9
+LENGTH_TOL = EPS  # identical construction/check tolerance
+ROOT_TIME_TOL = 1e-14  # numerical bisection, seconds
 MAX_SUBSTEPS = 4096   # bounded solver resource limit, not a physical assumption
 
 
@@ -150,17 +152,45 @@ def finite_floor(motion,sid):
     r=mapping(rows[0],'surface transform'); t=vector(r.get('p'),'surface transform p')
     P=[add(t,quaternion_rotate(r.get('q'),vector(p,'surface vertex'))) for p in s.get('local',[])]
     require(len(P)>=3,'settle surface needs >=3 vertices')
-    if any(abs(p[1]-P[0][1])>1e-6 for p in P): raise ReviewRequired('sloped particle settling not supported')
-    # The surface's upward normal requires winding matching actual Y-up.
+    if any(abs(p[1]-P[0][1])>EPS for p in P): raise ReviewRequired('sloped particle settling not supported')
+    # Winding must be a simple convex up-facing polygon. Consecutive turn
+    # sign alone accepts pentagrams; use *all* half-planes and crossing tests.
+    require(all(norm(sub(p,q))>EPS for k,p in enumerate(P) for q in P[k+1:]),'settle surface repeats a vertex')
     edge=[sub(P[(k+1)%len(P)],p) for k,p in enumerate(P)]
+    require(all(norm(e)>EPS for e in edge),'settle surface has zero-length edge')
     turns=[cross(edge[k],edge[(k+1)%len(P)])[1] for k in range(len(P))]
     require(all(v>EPS for v in turns),'settle surface must be nondegenerate convex and up-facing')
+    def orient(a,b,c): return cross(sub(b,a),sub(c,a))[1]
+    def between(a,b,c):
+        return all(min(a[j],b[j])-EPS<=c[j]<=max(a[j],b[j])+EPS for j in (0,2))
+    def intersects(a,b,c,d):
+        ab,ad,ca,cb=orient(a,b,c),orient(a,b,d),orient(c,d,a),orient(c,d,b)
+        if ab*ad<0 and ca*cb<0: return True
+        return any(abs(x)<=EPS and between(p,q,r) for x,p,q,r in ((ab,a,b,c),(ad,a,b,d),(ca,c,d,a),(cb,c,d,b)))
+    for k,a in enumerate(P):
+        for j in range(k+1,len(P)):
+            if j==(k+1)%len(P) or k==(j+1)%len(P): continue
+            require(not intersects(a,P[(k+1)%len(P)],P[j],P[(j+1)%len(P)]),'settle surface has intersecting nonadjacent edges')
+        require(all(orient(a,P[(k+1)%len(P)],q)>=-EPS for q in P),'settle surface violates directed edge half-plane')
     return (P[0][1],P)
 
 
-def inside(p, floor):
+def boundary_distance(p,floor):
+    """Minimum inward signed edge distance (metres) in the horizontal plane."""
     _,P=floor
-    return all(cross(sub(P[(k+1)%len(P)],a),sub(p,a))[1]>=-EPS for k,a in enumerate(P))
+    return min(cross(sub(P[(k+1)%len(P)],a),sub(p,a))[1]/math.hypot(P[(k+1)%len(P)][0]-a[0],P[(k+1)%len(P)][2]-a[2]) for k,a in enumerate(P))
+
+
+def inside(p, floor): return boundary_distance(p,floor)>=-EPS
+
+
+def edge_contact(p,floor,uncertainty=0.):
+    """Resolve a contact point only if its finite-edge side is distinguishable."""
+    scale=max(abs(x) for q in [p,*floor[1]] for x in (q[0],q[2]))
+    margin=EPS+uncertainty+64*math.ulp(scale)
+    d=boundary_distance(p,floor)
+    if abs(d)<=margin: raise ReviewRequired(f'particle contact lies within {margin:.3g} m of finite surface edge')
+    return d>0
 
 
 def anchor_rows(clock,motion,anchor):
@@ -201,7 +231,9 @@ def canonical(motion, spec):
                 rest=vector(e.get('rest_world'),eid+' rest_world',missing_review=True)
                 require(abs(norm(rest)-1)<1e-6,eid+' rest_world must be unit length')
                 initial=vector(e.get('initial_tip_offset_m'),eid+' initial tip offset',missing_review=True)
-                require(abs(norm(initial)-L)<1e-6,eid+' initial offset does not equal declared length')
+                require(abs(norm(initial)-L)<=LENGTH_TOL,eid+' initial offset does not equal declared length')
+                # Normalize only within the same declared checker tolerance.
+                initial=mul(unit(initial,eid+' initial offset'),L)
                 item['provenance']['anchor']={k:e['anchor'][k] for k in ('actor','joint')}
                 item.update(L=L,rest=mul(rest,L),anchor=anchor_rows(clock,motion,e['anchor']),offset=initial,k=number(e.get('stiffness_N_m'),eid+' stiffness',minimum=0,missing_review=True),damp=number(e.get('damping_kg_s'),eid+' damping',minimum=0,missing_review=True))
             else:
@@ -215,14 +247,26 @@ def canonical(motion, spec):
                     if model.get('model')!='inelastic_stop': raise ReviewRequired(eid+' unsupported settle contact model')
                     item['floor']=finite_floor(motion,text(e['settle_surface'],eid+' settle surface')); item['provenance']['settle_surface']=e['settle_surface']; item['provenance']['settle_contact']={k:model[k] for k in ('model','source')}
                 f=item['floor']; p=item['p']
-                require(f is None or not inside(p,f) or p[1]>=f[0]-EPS,eid+' initial particle penetrates floor')
+                if f is not None and inside(p,f) and p[1]<f[0]:
+                    if f[0]-p[1]<=EPS: raise ReviewRequired(eid+' initial particle height indistinguishable from surface penetration')
+                    raise AirError(eid+' initial particle penetrates floor')
         out.append(item)
     return clock,g,wind,out
+
+
+def checked_scale(m,c):
+    if c==0: return None
+    rate=c/m; tau=m/c
+    if not (math.isfinite(rate) and rate>0 and math.isfinite(tau) and tau>0):
+        raise ReviewRequired('mass/drag ratio outside representable positive time scale')
+    return rate,tau
 
 
 def substeps(dt,e):
     # Standard explicit integration safety bound in seconds, not sample count.
     rate=(e.get('drag',0)+e.get('damp',0))/e['m']; spring=math.sqrt(e.get('k',0)/e['m'])
+    if not (math.isfinite(dt) and dt>0 and math.isfinite(rate) and math.isfinite(spring) and math.isfinite(dt*max(rate,spring)*10)):
+        raise ReviewRequired(f'{e["id"]}: unrepresentable integration time scale')
     n=max(1,math.ceil(dt*480),math.ceil(dt*max(rate,spring)*10))
     require(n<=MAX_SUBSTEPS,f'{e["id"]}: parameters exceed integration resource bound')
     return n
@@ -257,34 +301,118 @@ def tether(clock,e,wind,g):
 
 def free_step(p,v,g,u,m,c,dt):
     # Exact constant-field solution of linear drag + gravity over the substep.
+    if dt==0: return p,v
+    if not (math.isfinite(dt) and dt>0): raise ReviewRequired('unrepresentable particle integration step')
     if c==0: return add(p,add(mul(v,dt),mul(g,.5*dt*dt))),add(v,mul(g,dt))
-    tau=m/c; x=dt/tau
+    rate,tau=checked_scale(m,c); x=dt*rate
     if x<1e-4:
         # Stable weak-drag limit avoids subtracting huge terminal velocities.
-        b=add(g,mul(sub(u,v),c/m)); phi1=1-x/2+x*x/6-x**3/24; phi2=.5-x/6+x*x/24-x**3/120
+        b=add(g,mul(sub(u,v),rate)); phi1=1-x/2+x*x/6-x**3/24; phi2=.5-x/6+x*x/24-x**3/120
         return add(p,add(mul(v,dt),mul(b,dt*dt*phi2))),add(v,mul(b,dt*phi1))
     equilibrium=add(u,mul(g,tau)); w=sub(v,equilibrium); f=-math.expm1(-x)
     return add(p,add(mul(equilibrium,dt),mul(w,tau*f))),add(v,mul(sub(equilibrium,v),f))
 
 
+def turning_time(vy,gy,uy,m,c,dt):
+    """Interior zero of vertical velocity, which is monotonic for constant field."""
+    if c==0:
+        t=-vy/gy if gy else -1.
+    else:
+        rate,tau=checked_scale(m,c); eq=uy+gy*tau
+        if not math.isfinite(eq): raise ReviewRequired('unrepresentable vertical equilibrium')
+        if vy==0 or eq==0 or (vy>0)==(eq>0): return None
+        # Avoid overflow in abs(vy)/abs(eq).
+        a,b=abs(vy),abs(eq)
+        logarithm=math.log1p(a/b) if a<=b else math.log(a)-math.log(b)+math.log1p(b/a)
+        t=tau*logarithm
+    return t if 0<t<dt else None
+
+
+def descending_crossing(p,v,g,u,m,c,dt,height):
+    """First descending intersection with y=height on analytic trajectory.
+
+    Split at the single possible vertical turning point, so a substep can dip
+    below a plane and rise above it even with both sampled endpoints above.
+    Return (t,p_at_hit,position_uncertainty,height_uncertain) or None. Bisection never follows
+    an endpoint chord. If the height/edge cannot be resolved, return REVIEW.
+    """
+    def at(t):
+        q,w=free_step(p,v,g,u,m,c,t)
+        if not all(math.isfinite(z) for z in (*q,*w)): raise ReviewRequired('nonfinite analytic particle trajectory')
+        return q,w
+    turn=turning_time(v[1],g[1],u[1],m,c,dt)
+    cuts=(0.,turn,dt) if turn is not None else (0.,dt)
+    for a,b in zip(cuts,cuts[1:]):
+        qa,_=at(a); qb,_=at(b); _,wm=at((a+b)/2)
+        if wm[1]>=0: continue
+        ha,hb=qa[1]-height,qb[1]-height
+        height_uncertainty=1e-14+64*max(math.ulp(x) for x in (p[1],height,qa[1],qb[1]))
+        if ha< -height_uncertainty or hb>height_uncertainty: continue
+        if ha<0 or hb>0:
+            # At a native boundary a rounded value can be microscopically below
+            # after a proven outside miss, or above just before a crossing. If
+            # horizontal position is certainly outside, it cannot affect support.
+            t=a if ha<0 else b; q,w=at(t)
+            if abs(w[1])<=EPS: raise ReviewRequired('grazing plane crossing within floating height uncertainty')
+            uncertainty=height_uncertainty/abs(w[1])*math.hypot(w[0],w[2])
+            return t,(q[0],height,q[2]),uncertainty,True
+        lo,hi=a,b
+        if ha==0: hi=lo
+        elif hb==0: lo=hi
+        else:
+            tol=max(ROOT_TIME_TOL,8*math.ulp(dt)); limit=128
+            while hi-lo>tol and limit:
+                mid=(lo+hi)/2
+                if mid==lo or mid==hi: break
+                qm,_=at(mid)
+                if qm[1]>=height: lo=mid
+                else: hi=mid
+                limit-=1
+            if hi-lo>tol: raise ReviewRequired('plane crossing time did not converge')
+        t=(lo+hi)/2; hit,w=at(t); _,wl=at(lo); _,wh=at(hi)
+        # Constant linear-drag/ballistic velocities are componentwise monotonic.
+        # Bound horizontal displacement across the bracket conservatively.
+        sx=max(abs(wl[0]),abs(wh[0])); sz=max(abs(wl[2]),abs(wh[2]))
+        uncertainty=(hi-lo)*math.hypot(sx,sz)
+        if t>0:
+            descent=min(abs(wl[1]),abs(wh[1]))
+            if descent<=EPS: raise ReviewRequired('grazing contact crossing cannot be resolved')
+            uncertainty+=height_uncertainty/descent*math.hypot(sx,sz)
+        return t,(hit[0],height,hit[2]),uncertainty,False
+    return None
+
+
 def grain(clock,e,wind,g):
     p,v=e['p'],e['v']; f=e['floor']; dt=float(1/clock.hz); m,c=e['m'],e['drag']
-    landed=bool(f and inside(p,f) and abs(p[1]-f[0])<=EPS and v==ZERO)
+    if not (math.isfinite(dt) and dt>0): raise ReviewRequired('unrepresentable particle native step')
+    checked_scale(m,c)
+    landed=bool(f and p[1]==f[0] and v==ZERO and edge_contact(p,f))
     rows=[record(0,[p],[v],'settled' if landed else 'airborne')]
-    # A constant field step can be integrated analytically; substeps resolve
-    # interpolation of wind and do finite-surface crossing in native time.
+    # Exact analytic constant-field substep; interpolation only of sampled wind.
     n=max(1,math.ceil(dt*480)); h=dt/n; require(n<=MAX_SUBSTEPS,'particle native sampling too sparse')
     for i in range(1,clock.samples_n):
         for j in range(n):
             u=(j+.5)/n; air=mul(blend(wind[i-1],wind[i],u),e['exposure'][i-1]*(1-u)+e['exposure'][i]*u)
+            upward=c*air[1]+m*g[1]
+            if not math.isfinite(upward): raise ReviewRequired('unrepresentable upward particle force')
             if landed:
-                # No tangential lift invented. Upward force must exceed weight.
-                if c*air[1]+m*g[1]<=0: continue
+                if upward<=0: continue
                 landed=False
             new,vnew=free_step(p,v,g,air,m,c,h)
-            if f and p[1]>=f[0]-EPS and new[1]<=f[0] and new[1]<p[1]:
-                alpha=(p[1]-f[0])/(p[1]-new[1]); hit=blend(p,new,min(1,max(0,alpha)))
-                if inside(hit,f): p=(hit[0],f[0],hit[2]); v=ZERO; landed=True; continue
+            crossing=descending_crossing(p,v,g,air,m,c,h,f[0]) if f else None
+            if crossing:
+                t,hit,uncertainty,height_uncertain=crossing
+                if edge_contact(hit,f,uncertainty):
+                    if height_uncertain: raise ReviewRequired('descending plane crossing within floating height uncertainty')
+                    p,v=hit,ZERO
+                    left=h-t
+                    # Under the same held field an upward force relifts the
+                    # grain from rest for the remaining time; otherwise the
+                    # explicit authored inelastic stop keeps it supported.
+                    if upward>0 and left>0:
+                        p,v=free_step(p,v,g,air,m,c,left); landed=False
+                    else: landed=True
+                    continue
             p,v=new,vnew
         rows.append(record(i,[p],[v],'settled' if landed else 'airborne'))
     return rows
@@ -314,7 +442,7 @@ def check(motion,spec,artifact=None):
     try:
         clock,g,wind,ents=canonical(motion,spec); expected=_simulate(motion,spec,clock,g,wind,ents)
     except ReviewRequired as e: return [finding('AIR3-01','NEEDS REVIEW','all',str(e))]
-    except (AirError,TypeError,ValueError,KeyError,AttributeError,OverflowError) as e: return [finding('AIR3-01','FAIL','all',str(e))]
+    except (AirError,TypeError,ValueError,KeyError,AttributeError,ArithmeticError) as e: return [finding('AIR3-01','FAIL','all',str(e))]
     if artifact is None: return [finding('AIR3-00','NEEDS REVIEW','all','no artifact to inspect')]
     try:
         require(isinstance(artifact,Mapping),'artifact is not an object')
@@ -338,7 +466,7 @@ def check(motion,spec,artifact=None):
                 got=[vector(p,eid+' track point') for p in points]; v=[vector(x,eid+' track velocity') for x in vel]
                 # Geometric invariants use actual source anchor/floor and declared length,
                 # independently of the integration result.
-                if e['mode']=='tether' and (norm(sub(got[0],e['anchor'][i]))>EPS or abs(norm(sub(got[1],got[0]))-e['L'])>EPS):
+                if e['mode']=='tether' and (norm(sub(got[0],e['anchor'][i]))>EPS or abs(norm(sub(got[1],got[0]))-e['L'])>LENGTH_TOL):
                     findings.append(finding('AIR3-05','FAIL',eid,'root detached or tether length changed',i)); bad=True; break
                 if e['mode']=='rigid' and (norm(sub(got[0],e['p']))>EPS or norm(v[0])>EPS):
                     findings.append(finding('AIR3-04','FAIL',eid,'rigid object moved',i)); bad=True; break
@@ -351,4 +479,4 @@ def check(motion,spec,artifact=None):
                     findings.append(finding(rule,'FAIL',eid,'track differs from exact anchored/rigid/air-material replay',i)); bad=True; break
             if not bad: findings.append(finding('AIR3-03','PASS',eid,'native coverage and deterministic model replay',[0,clock.terminal_i]))
         return findings
-    except (AirError,TypeError,ValueError,KeyError,AttributeError,OverflowError) as e: return [finding('AIR3-00','FAIL','all',str(e))]
+    except (AirError,TypeError,ValueError,KeyError,AttributeError,ArithmeticError) as e: return [finding('AIR3-00','FAIL','all',str(e))]
