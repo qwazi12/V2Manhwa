@@ -113,7 +113,12 @@ def world_compile(c):
         kinds={k:c.m.d['artifacts'][v[0]]['kind'] for k,v in selected.items() if v}
         if kinds['plan']!='plan-2' or kinds['stage']!='stage' or kinds['directives'] not in ('world-directives','data') or kinds.get('motion','motion')!='motion':raise Refused('wrong registered world compiler parent types')
         out=PW.compile_world(raw['plan'],raw['stage'],raw['directives'],pins,motion_bytes=raw.get('motion'),diagnostic=True)
-        outputs=PW.serialized_outputs(out);key={'actor-state-plan':'actor-state-plan.json','air-roster':'air-roster.json','air-spec':'air-spec.json','world-compile':'world-compile.json'}[c.m.d['artifacts'][c.id]['kind']]
+        kind=c.m.d['artifacts'][c.id]['kind']
+        if kind=='air-spec':
+            ri,rp,_=one(c,'air-roster-1')
+            if c.m.d['artifacts'][ri]['kind']!='air-roster' or rp.read_bytes()!=PW.canon(out['air_roster'])+b'\n':raise Refused('air spec lacks exact independently registered roster replay')
+            a=c.m.d['artifacts'][ri];out['registered_roster']=dict(id=ri,sha256=a['sha256'],version=a['version'],fingerprint=a['fp'])
+        outputs=PW.serialized_outputs(out,kind);key=kind+'.json'
         if c.file.read_bytes()!=outputs[key]:raise Refused('world compiler output differs from exact registered independent replay')
         return [row(c,'NAT-WORLD-COMPILE','PASS','complete diagnostic world ledger exactly rederived from current plan, stage, directives and motion if supplied'),row(c,'NAT-WORLD-COMPILE','NEEDS REVIEW','diagnostic compiler only: independently source-approved directives/material inventory not on record',kind='declared')]
     return wrap(c,'NAT-WORLD-COMPILE',go)
