@@ -311,7 +311,8 @@
     "approach",
     "head",
     "march",
-    "tread"
+    "tread",
+    "follow"
    ],
    "phrases": [],
    "actor": [
@@ -369,7 +370,8 @@
     "race",
     "charge",
     "rush",
-    "hurry"
+    "hurry",
+    "chase"
    ],
    "phrases": [],
    "actor": [
@@ -488,9 +490,7 @@
    "channel": "legs",
    "purpose": "travel",
    "weight": 2,
-   "pre": [
-    "conscious"
-   ],
+   "pre": [],
    "effects": [
     "appear",
     "stop_travel"
@@ -588,8 +588,8 @@
    "target": [],
    "needs_target": false,
    "channel": "legs",
-   "purpose": "reaction",
-   "weight": 1,
+   "purpose": "travel",
+   "weight": 2,
    "pre": [
     "conscious",
     "steady"
@@ -674,6 +674,63 @@
    "reach": 0,
    "reactions": {},
    "sound": "hands and feet on the surface",
+   "silent": null,
+   "ends_with": [
+    "legs"
+   ]
+  },
+  "crawl": {
+   "words": [
+    "crawl",
+    "creep"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "place",
+    "surface"
+   ],
+   "needs_target": false,
+   "channel": "legs",
+   "purpose": "travel",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "near_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.8,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 2.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [
+    {
+     "part": "hands",
+     "on": "support",
+     "mode": "plant"
+    },
+    {
+     "part": "knees",
+     "on": "support",
+     "mode": "plant"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "cloth dragging on the ground",
    "silent": null,
    "ends_with": [
     "legs"
@@ -1019,7 +1076,8 @@
    "ends_with": [
     "legs"
    ],
-   "event": "impact"
+   "event": "impact",
+   "effect_at": "start"
   },
   "recover": {
    "words": [
@@ -1312,11 +1370,10 @@
    "purpose": "detail",
    "weight": 1,
    "pre": [
-    "conscious"
-   ],
-   "effects": [
+    "conscious",
     "near_target"
    ],
+   "effects": [],
    "phases": {
     "anticipation": 0.05,
     "action": 0.15,
@@ -1529,7 +1586,8 @@
    "silent": null,
    "ends_with": [
     "hands"
-   ]
+   ],
+   "default_part": "wrist"
   },
   "hold": {
    "words": [
@@ -2392,6 +2450,93 @@
    ],
    "lead_in": "reach"
   },
+  "drink": {
+   "words": [
+    "drink",
+    "sip"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "holds_target"
+   ],
+   "effects": [
+    "work_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.5,
+    "contact": 0.4,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.6,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a swallow",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "eat": {
+   "words": [
+    "eat",
+    "bite",
+    "chew"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "holds_target"
+   ],
+   "effects": [
+    "work_target"
+   ],
+   "phases": {
+    "anticipation": 0.1,
+    "action": 0.5,
+    "contact": 0.4,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "chewing",
+   "silent": null,
+   "ends_with": [
+    "hands"
+   ]
+  },
   "point": {
    "words": [
     "point",
@@ -2758,7 +2903,8 @@
    "words": [
     "crouch",
     "squat",
-    "stoop"
+    "stoop",
+    "bend"
    ],
    "phrases": [],
    "actor": [
@@ -2899,6 +3045,51 @@
    "silent": "a quiet body movement: cloth only, covered by the ambience",
    "ends_with": [
     "legs"
+   ]
+  },
+  "lean": {
+   "words": [
+    "lean"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop",
+    "place",
+    "surface",
+    "character"
+   ],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "rest",
+   "weight": 1,
+   "pre": [
+    "conscious",
+    "steady"
+   ],
+   "effects": [
+    "near_target"
+   ],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.4,
+    "contact": 0.1,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": true,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "weight settling",
+   "silent": null,
+   "ends_with": [
+    "body"
    ]
   },
   "wait": {
@@ -3535,6 +3726,82 @@
    "silent": null,
    "ends_with": [
     "voice"
+   ]
+  },
+  "cough": {
+   "words": [
+    "cough",
+    "sneeze"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "voice",
+   "purpose": "reaction",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.2,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 0.8,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": "a cough",
+   "silent": null,
+   "ends_with": [
+    "voice"
+   ]
+  },
+  "shiver": {
+   "words": [
+    "shiver",
+    "tremble"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "body",
+   "purpose": "reaction",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.4,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.0,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "a quiet body movement: cloth only, covered by the ambience",
+   "ends_with": [
+    "body"
    ]
   },
   "breathe": {

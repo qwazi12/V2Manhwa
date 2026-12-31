@@ -810,6 +810,18 @@
   "tumbling",
   "rolling"
  ],
+ "parts_of_place": [
+  "edge",
+  "side",
+  "end",
+  "top",
+  "bottom",
+  "middle",
+  "center",
+  "centre",
+  "corner",
+  "far"
+ ],
  "unread_links": [
   "who",
   "whom",
