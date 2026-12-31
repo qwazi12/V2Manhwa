@@ -86,3 +86,26 @@ def frame_scope(P,rate,n):
     need(len({x['id'] for x in owed})==len(owed),'duplicate semantic obligation')
     return dict(**scope_base,owed=owed,unresolved_geometry=held,explicit_offscreen=off,
                 scope_sha256=dig([scope_base,owed,held,off]))
+
+def aggregate(P,rate):
+    """Group exact per-frame obligations by shot and semantic unit.
+    Each group records all native ticks/frame indices and a canonical digest
+    of its independently derived boxes/state. Missing geometry is never
+    included as a measured group.
+    """
+    rate=str(rate);groups={};held=[];off=0
+    for r,n in sorted(P['index'],key=lambda k:(int(k[0]),k[1])):
+        if r!=rate:continue
+        f=frame_scope(P,r,n);off+=len(f['explicit_offscreen'])
+        for q in f['owed']:
+            k=(f['shot'],q['id']);groups.setdefault(k,[]).append(dict(n=n,i=f['i'],scope=q))
+        for q in f['unresolved_geometry']:
+            held.append(dict(shot=f['shot'],n=n,i=f['i'],detail=q,scope_sha256=f['scope_sha256']))
+    out=[]
+    for (shot,u),rows in sorted(groups.items()):
+        out.append(dict(id=shot+'/'+u,shot=shot,rate=int(rate),entity=u,
+            frames=[rows[0]['n'],rows[-1]['n']+1],frame_ids=[q['n'] for q in rows],
+            native_ticks=[q['i'] for q in rows],coverage_sha256=dig(rows),count=len(rows),
+            question=rows[0]['scope']['question'],
+            states=sorted(set(q['scope']['state'] for q in rows))))
+    return dict(groups=out,unresolved=held,explicit_offscreen_count=off)

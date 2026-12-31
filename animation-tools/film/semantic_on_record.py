@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world.state_gate import snapshot,read,need,Refused,rows
 from grey3d.motion3_clock import MotionClock
 from plan import schema as PLAN
-VERSION=RULES='film-semantics-2'
+VERSION=RULES='film-semantics-3'
 def canon(o):return json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False)
 def sha(o):return hashlib.sha256(canon(o).encode()).hexdigest()
 def scope(plan,shots,request,motion,rate):
@@ -118,12 +118,12 @@ def gate(c,family,rule):
     need((family,rule) in (('sequence','SEM-SEQ'),('shot','SEM-SHOT')),'invalid semantic gate family/rule')
     try:
         m,S=snapshot(c);A=S[c.id][0];need(A['kind']=='film','not the delivered film kind')
-        by={}
+        by={};selected=set(m._upstream(c.id))
         for i,(a,p) in S.items():
-            if i==c.id or not p.endswith('.json'):continue
-            if a['kind'] not in ('plan-2','shot-plan','motion','renderrequest'):continue
+            if i==c.id or i not in selected or not p.endswith('.json'):continue
+            if a['kind'] not in ('plan-2','shot-plan','motion','renderrequest','picture-plan','camera'):continue
             d=read(p);f=d.get('format') if isinstance(d,dict) else None
-            if f in ('plan-2','shots-1','motion-3','render-1'):by.setdefault(f,[]).append(d)
+            if f in ('plan-2','shots-1','motion-3','render-1','picture-plan-2','camera-1'):by.setdefault(f,[]).append(d)
         need(all(len(by.get(f,[]))==1 for f in ('plan-2','shots-1','motion-3','render-1')),'missing or ambiguous current semantic source parents')
         rate=next((o.get('fps') for st in c.project.get('stages',[]) for o in st.get('makes',[]) if o['id']==c.id),None)
         need(type(rate) is int,'film has no explicit exact rate in project')
@@ -135,6 +135,18 @@ def gate(c,family,rule):
         live=gateset.witness_rows(m,c.id,A['version'],A['fp'],'final-decoded',rv)
         ok=technical_complete(live,by['motion-3'][0],rate)
         F=[finding(c,rule,'NEEDS REVIEW',x['id'],x['why']+('; complete current decoded film requires independent scoped visual review' if ok else '; exact current decoded film evidence missing'),[x['id']],'proxy' if ok else 'declared',scope_ledger=x) for x in E]
+        if family=='shot':
+            if not all(len(by.get(x,[]))==1 for x in ('picture-plan-2','camera-1')):
+                F.append(finding(c,rule,'NEEDS REVIEW',c.id+'/frame-scopes','exact selected picture-plan/camera ancestry missing for per-part native semantic obligations',[c.id+'/frame-scopes'],'declared'))
+            else:
+                from film import semantic_frame_scope as FS
+                P=FS.prepare(by['picture-plan-2'][0],by['motion-3'][0],by['camera-1'][0]);Q=FS.aggregate(P,rate)
+                for g in Q['groups']:
+                    F.append(finding(c,rule,'NEEDS REVIEW',g['id'],'independent per-frame '+g['question']+' evidence for exact part and all listed native frames',[g['id']],'proxy' if ok else 'declared',scope_ledger=g))
+                for j,x in enumerate(Q['unresolved']):
+                    name=f"{x['shot']}/missing-frame-scope/{x['n']}/{j}"
+                    g=dict(id=name,shot=x['shot'],rate=rate,frames=[x['n'],x['n']+1],details=x)
+                    F.append(finding(c,rule,'NEEDS REVIEW',name,x['detail']['reason'],[name],'declared',scope_ledger=g))
         need(snapshot(c)[1]==S,'current film or its source changed during semantic scope verification')
         return F
     except (Refused,ValueError,TypeError,KeyError,AttributeError,OSError,ArithmeticError) as e:
