@@ -81,8 +81,15 @@ def export(m,policy,request_id,ledger_id,out,exe,exe_sha):
     """
     require(not RQ.permitted(m,policy,request_id),'render request not currently permitted')
     a=m.d['artifacts'].get(ledger_id) or {}; require(a.get('kind')=='bloodshotlayers','approved bloodshotlayers ledger missing')
+    require('bloodshot-art' in RQ.gates_for(policy,a['kind'])[0] and policy.get('human',{}).get('bloodshot-art')=='owner','explicit owner art gate missing')
     require(not RQ._approved(m,policy,'layer artwork',ledger_id,owner=True),'layer artwork not currently approved')
-    require('bloodshot-pixels' in RQ.gates_for(policy,a['kind'])[0],'independent pixel gate missing')
+    from bloodshot_layers import RULES as LR, findings as live_findings
+    require(RQ.gates_for(policy,a['kind'])[0].get('bloodshot-pixels')==LR,'independent pixel gate missing/stale')
+    actual=live_findings(m,policy,ledger_id); old=m.verdict(ledger_id,'bloodshot-pixels',LR)
+    # Never reuse a historical or fabricated machine PASS in place of this live measurement.
+    require(old is not None and old['verdict']=='NEEDS REVIEW' and all(x['verdict']!='FAIL' for x in actual),'live raster evidence missing or failed')
+    strip=lambda rows:[{k:v for k,v in x.items() if k!='finding'} for x in rows]
+    require(exact(strip(old['evidence']),strip(actual)),'registered pixel findings differ from live decoded evidence')
     par={p['id'] for p in a['parents']}; require(request_id in par,'request not ledger parent')
     q=RQ._read(m,request_id); F=RQ.files(m,q); ledger=RQ._read(m,ledger_id); used=set()
     def read(ref):
