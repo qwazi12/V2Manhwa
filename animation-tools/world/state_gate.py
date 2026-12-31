@@ -1,0 +1,159 @@
+"""Register exact independent state/air obligations before judging native tracks.
+
+The track kernels measure a limited model. This gate binds their input producer
+and output to live manifest versions and independent source/scene inventories.
+It is not evidence that a painted person or cloth actually looks right.
+"""
+from pathlib import Path
+import hashlib,json,math,sys
+ROOT=Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+from world import actor_state as ACT, motion3_air as AIR
+from grey3d.motion3_clock import MotionClock
+VERSION=RULES='world-record-1'
+ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
+class Refused(ValueError):pass
+def need(ok,why):
+    if not ok:raise Refused(why)
+def canonical(o):return json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False)
+def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def no_dupes(pairs):
+    d={}
+    for k,v in pairs:
+        need(k not in d,'duplicate JSON field '+k); d[k]=v
+    return d
+def read(p):
+    return json.loads(Path(p).read_text(),object_pairs_hook=no_dupes,parse_constant=lambda s:(_ for _ in ()).throw(Refused('nonfinite JSON '+s)))
+def rows(o,k):
+    L=o.get(k)
+    need(isinstance(L,list) and all(isinstance(x,dict) and isinstance(x.get('id'),str) and x['id'].strip() for x in L),k+' must name every entity')
+    ids=[x['id'] for x in L]; need(len(ids)==len(set(ids)),k+' has duplicate entity')
+    return {x['id']:x for x in L}
+def snapshot(c):
+    """Check exact live identity/bytes across all ancestors, not current path aliases."""
+    from manifest import Manifest,fingerprint
+    need(c.m is not None and c.id,'missing studio manifest context')
+    m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust); seen={};active=set()
+    def walk(i):
+        need(i not in active,'manifest ancestry cycle')
+        if i in seen:return
+        a=m.d['artifacts'].get(i); need(isinstance(a,dict),'unregistered '+str(i))
+        p=m.file(i); need(p.is_file() and not p.is_symlink(),'missing or symbolic registered file '+i)
+        need(sha(p)==a['sha256'],'registered bytes changed '+i)
+        need(fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))==a['fp'],'registered identity changed '+i)
+        seen[i]=(a,str(p.resolve()));active.add(i)
+        parent_ids=[r['id'] for r in a['parents']]
+        need(len(parent_ids)==len(set(parent_ids)),'duplicate manifest parent '+i)
+        for r in a['parents']:
+            walk(r['id']); b=seen[r['id']][0]
+            need((r.get('version'),r.get('fp'),r.get('sha256'))==(b['version'],b['fp'],b['sha256']),'stale parent '+r['id'])
+        active.remove(i)
+    walk(c.id)
+    need(Path(seen[c.id][1])==Path(c.file).resolve(),'registered track is not the judged file')
+    return m,seen
+def one(m,seen,a,kinds,fmt,optional=False):
+    I=[r['id'] for r in a['parents'] if seen[r['id']][0]['kind'] in kinds]
+    if optional and not I:return None
+    need(len(I)==1,'exact one direct '+ '/'.join(kinds)+' expected; got '+str(len(I)))
+    d=read(seen[I[0]][1]);need(isinstance(d,dict) and d.get('format')==fmt,'wrong format for '+I[0])
+    return I[0],d
+def exact_scope(a,clock):
+    need(a.get('shot') in (None,'all') and a.get('frames') in (None,[0,clock.terminal_i]),'track artifact scope not full native samples')
+def record(c,rule,v,who,why,units=(),kind='measured',unit='sample',**k):
+    a=c.m.d['artifacts'].get(c.id,{}) if c.m else {}
+    return dict(rule=rule,verdict=v,entity=str(who),shot=a.get('shot') or 'all',unit=unit,units=list(units) if v=='PASS' else [],
+        missing_units=[] if v=='PASS' else list(units),observed=str(why),expected='native track data follows independent registered inputs',
+        evidence=dict(kind=kind,source='current manifest parents and native track checks',checker='world/state_gate.py',checker_version=VERSION,artifact=c.id,version=a.get('version'),fingerprint=a.get('fp'),sha256=a.get('sha256')),**k)
+def lines(c,L,clock):
+    F=[]
+    for x in L:
+        i=x.get('i'); v=x['verdict']
+        # Contract unit intervals are half-open. A reported single tick covers
+        # one sample. No scope reported by the kernel means no measured scope.
+        if type(i) is int: scope=[[clock.sample_i(i),clock.sample_i(i)+1]]
+        elif isinstance(i,list) and len(i)==2: scope=[[clock.sample_i(i[0]),clock.sample_i(i[1])+1]]
+        else: scope=[]
+        if v=='PASS' and not scope:
+            v='NEEDS REVIEW'
+        F.append(record(c,x['rule'],v,x['entity'],x['observed'],scope or [c.id],kind='measured' if scope else 'declared',unit='sample' if scope else 'item'))
+    need(bool(F),'kernel returned no evidence')
+    return F
+def actors(c):
+    try:
+        m,S=snapshot(c);a=S[c.id][0];need(a['kind']==ACT_KIND,'wrong track kind')
+        motion_id,M=one(m,S,a,('motion',),'motion-3')
+        plan_id,P=one(m,S,a,('actor-state-plan',),ACT.INPUT)
+        story_id,story=one(m,S,a,('story-plan','plan'),'plan-2')
+        stage_id,stage=one(m,S,a,('motion-stage',),'stage-1')
+        vis=one(m,S,a,('actor-visibility',),ACT.VIS,True)
+        # The independent upstream story and spatial plan decide the cast and
+        # props. A producer cannot remove a person from both its data+ledger.
+        source_people=set(rows(story,'characters'));source_props=set(rows(story,'props'))
+        need(source_people==set(rows(P,'cast'))==set(rows(stage,'people')),'cast differs from independent story or stage')
+        need(source_props==set(rows(P,'props'))==set(rows(stage,'things')),'props differ from independent story or stage')
+        need(set(P.get('world_object_ids') or [])==set(rows(stage,'objects')),'world objects differ from metric stage')
+        need(P.get('cuts')==[x['i'][0] for x in stage.get('shots',[])],'cuts differ from metric stage camera clock')
+        need(story_id in m._upstream(plan_id) and stage_id in m._upstream(plan_id),'actor-state plan lacks story/stage lineage')
+        need(stage_id in m._upstream(motion_id),'movement lacks exact stage lineage')
+        clock=MotionClock(M['hz'],M['samples_n']);exact_scope(a,clock)
+        F=lines(c,ACT.check(M,P,read(c.file),vis[1] if vis else None),clock)
+        if not any(f['verdict']=='FAIL' for f in F) and any(f['rule']=='ACT-00' and f['verdict']=='PASS' for f in F):
+            n=clock.samples_n
+            for e in sorted(source_people|source_props|set(P['world_object_ids'])):
+                F.append(record(c,'WREC-ACT','PASS',e,'independent story/stage roster and complete native state track bound',[[0,n]]))
+            F.append(record(c,'WREC-ACTV','NEEDS REVIEW',c.id,'declared actor intent, physical behavior and off-camera continuity are not independent visual evidence',[[0,n]],kind='declared'))
+        need(snapshot(c)[1]==S,'world inputs changed while actor gate ran')
+        return F
+    except (Refused,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,OSError) as x:
+        return [record(c,'WREC-ACT','FAIL',c.id,str(x),[c.id],unit='item')]
+def air(c):
+    try:
+        m,S=snapshot(c);a=S[c.id][0];need(a['kind']==AIR_KIND,'wrong air track kind')
+        motion_id,M=one(m,S,a,('motion',),'motion-3')
+        spec_id,sp=one(m,S,a,('air-spec',),AIR.INPUT)
+        roster_id,ro=one(m,S,a,('air-roster',),'air-roster-1')
+        stage_id,stage=one(m,S,a,('motion-stage',),'stage-1')
+        need(stage_id in m._upstream(roster_id),'air roster lacks exact metric stage lineage')
+        need(roster_id in m._upstream(spec_id),'air spec lacks independent effect roster lineage')
+        need(stage_id in m._upstream(motion_id),'movement lacks exact metric stage lineage')
+        E=rows(sp,'entities');R=rows(ro,'entities');need(set(E)==set(R),'air spec omits or adds entities relative to independent roster')
+        for i,r in R.items():
+            need(r.get('kind')==E[i].get('kind') and r.get('mode')==E[i].get('mode') and r.get('anchor')==E[i].get('anchor'),'air entity identity/anchor differs '+i)
+            need(isinstance(r.get('source'),str) and any(x.isalnum() for x in r['source']),'air roster source missing '+i)
+        clock=MotionClock(M['hz'],M['samples_n']);exact_scope(a,clock)
+        F=lines(c,AIR.check(M,sp,read(c.file)),clock)
+        if not any(f['verdict']=='FAIL' for f in F) and {f['entity'] for f in F if f['rule']=='AIR3-03' and f['verdict']=='PASS'}==set(R) and bool(R):
+            for e in sorted(R):F.append(record(c,'WREC-AIR','PASS',e,'independent roster and native sampled material model bound',[[0,clock.samples_n]]))
+            F.append(record(c,'WREC-AIRV','NEEDS REVIEW',c.id,'numerical air model and authored material parameters do not prove visible hair/cloth/particle motion or material accuracy',[[0,clock.samples_n]],kind='declared'))
+        if not R:F.append(record(c,'WREC-AIR','NEEDS REVIEW',c.id,'empty independent effect roster needs explicit scope evidence; no air coverage asserted',[c.id],kind='declared',unit='item'))
+        need(snapshot(c)[1]==S,'world inputs changed while air gate ran')
+        return F
+    except (Refused,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,OSError) as x:
+        return [record(c,'WREC-AIR','FAIL',c.id,str(x),[c.id],unit='item')]
+
+# The lower-level rule IDs are retained in every live finding. Controls and
+# faults are the actual kernel and on-record tests, not a claim of visual proof.
+def _r(i,p,applies,control,fault,source):
+    return dict(id=i,family='world',purpose=p,applies_to=applies,inputs=['motion-3','independent world plan','current registered tracks'],
+                unit='sample',tolerance='exact source scope or documented physical kernel bound',tolerance_source=source,
+                department='world',severity='blocking',controls=[control],faults=[fault],checker='world/state_gate.py')
+REGISTRY=[
+    _r('WREC-ACT','bind the independent cast, props, world objects and native cuts to state tracks',['studio'],'f6_world_on_record:test_actor_control','f6_world_on_record:test_other_cast','manifest, story and metric stage'),
+    _r('WREC-ACTV','withhold actor intent and appearance until independently visually inspected',['character','narrative-state'],'f6_world_on_record:test_actor_control','f6_world_on_record:test_stale_actor_track','declared review; no visual evidence'),
+    _r('WREC-AIR','bind all secondary effects to independent world roster and sampled motion',['studio'],'f6_world_on_record:test_air_control','f6_world_on_record:test_air_missing_from_spec','manifest, roster and metric stage'),
+    _r('WREC-AIRV','withhold visual and material proof of secondary motion',['wind','particles','costume','material'],'f6_world_on_record:test_air_control','f6_world_on_record:test_air_forged_track','declared review; no visual evidence'),
+    _r('ACT-00','every existing actor and world object has a current native track',['character','prop'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_world_on_record:test_stale_actor_track','exact native kernel'),
+    _r('ACT-02','conscious background characters are not frozen without observed stillness/breathing proxies',['character','physical-state'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_background_missing_state_and_frozen','world/actor_state.py measured proxy'),
+    _r('ACT-03','affected actors show a registered event response',['reaction'],'f6_actor_state:test_event_response_and_omission','f6_actor_state:test_event_claim_without_motion','world/actor_state.py native response proxy'),
+    _r('ACT-04','no unexplained existence, root or joint jump through a cut',['character','cut'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_root_cut_and_body_relative_jump','world/actor_state.py native threshold'),
+    _r('ACT-05','body condition and action agree with declared story states',['physical-state','action'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_death_injury_condition_causality','world/actor_state.py native conditions'),
+    _r('ACT-06','co-present characters do not clone unrelated locomotion',['character'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_cloned_motion_rejected','world/actor_state.py root-relative motion'),
+    _r('ACT-PROP','prop inventory, ownership and attachment stay continuous',['prop','attachment'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_prop_stale_position_and_inventory','world/actor_state.py native proxy'),
+    _r('ACT-VIS','offscreen presence does not erase actor state and visibility evidence remains review',['character','frame'],'f6_actor_state:test_appearance_disappearance_and_offscreen','f6_actor_state:test_explicit_leave_event_and_no_witness_review','independent visibility required'),
+    _r('AIR3-00','native secondary-motion artifact complete and bound',['wind','particles'],'f6_air:test_dust_persists_lands_and_rigid_fixed','f6_air:test_bad_output_coverage_and_stale','exact artifact replay'),
+    _r('AIR3-01','material, native clock and field inputs described with real bounds',['wind','material'],'f6_air:test_gust_direction_mass_shelter_settle','f6_air:test_invalid_inputs_and_missing_material_review','SI model inputs'),
+    _r('AIR3-03','secondary track follows shared sampled field at every native tick',['wind','particles'],'f6_air:test_gust_direction_mass_shelter_settle','f6_air:test_bad_output_coverage_and_stale','deterministic air replay'),
+    _r('AIR3-04','rigid objects are not moved by air model',['environment'],'f6_air:test_dust_persists_lands_and_rigid_fixed','f6_air:test_bad_output_coverage_and_stale','rigid model invariant'),
+    _r('AIR3-05','hair/cloth tether root stays attached to actual joint and length is fixed',['costume','attachment'],'f6_air:test_moving_anchor_and_length','f6_world_on_record:test_air_forged_track','wholly numerical constraint'),
+    _r('AIR3-06','settled dust has finite support or remains in flight',['particles','support'],'f6_air:test_finite_support_no_infinite_floor','f6_air:test_bad_output_coverage_and_stale','finite support model'),
+]
