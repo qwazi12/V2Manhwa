@@ -15,7 +15,8 @@ The clock is judged first: while TMP-01 does not pass, support and grasp are not
 FILES  articulation-1  {format, size:[w,h], sources:{item: {evidence: parts-2, base: folder beside this file, layers}}, reviews:[signed]}      reviews may also lie beside the manifest, in reviews/ID.json
        drawings-1      {format, frames:[parts-2], base: folder beside this file, reviews:[signed]}
        a layer         any file of kind "cel"; its stage says what it shows: "draws": {"actor", "side", "part"}"""
-import sys, json
+import sys, json, hashlib
+from fractions import Fraction
 from pathlib import Path
 import numpy as np
 R = Path(__file__).resolve().parent.parent
@@ -24,7 +25,7 @@ for d in ('studio', 'gates', 'character'):
 import temporal, support, grasp, timeline, observe, rendered as RD
 from manifest import sha
 
-VERSION = RULES = 'bnd-1'
+VERSION = RULES = 'bnd-2'
 WANT = {'BND-01': 'made from the character sheet on record', 'BND-02': 'stands on a skeleton on record as an input of this movement', 'BND-03': 'the articulation of this skeleton passed in this run',
         'BND-04': 'motion-3, right-handed, y up, metres', 'BND-05': 'every actor of the movement is drawn, or shown to be hidden, on every drawn frame',
         'BND-06': 'the layer on record for this actor, side and part, in the version now in force'}
@@ -42,9 +43,39 @@ def inside(folder, name):
     if p != root and root not in p.parents: raise ValueError(f'{name} is outside the folder of the file that names it')
     return p
 def by_sha(c, kind): return {c.m.d['artifacts'][i]['sha256']: (i, p) for i, p in c.parents(kind)}
-def canonical(c, item=None):
-    """which layer gives which part of whom, from the manifest and never from the evidence: the rows of character/assembly.py IDENTITY. A layer drawn for one item of an articulation says so ("draws": {..., "item"})"""
-    return [dict(id=i, version=a['version'], fingerprint=a['fp'], sha256=a['sha256'], **{k: a['draws'][k] for k in ('actor', 'side', 'part')}) for i, a in sorted(upstream(c).items()) if a['kind'] == 'cel' and a.get('draws') and a['draws'].get('item') in (None, item)]
+def canonical(c, item=None, *, shot=None, frame=None, actors=None):
+    """Independent current manifest cel roster, optionally scoped to an exact frame.
+    No producer layer claims are used to choose actors, parts, or versions.
+    Frame ranges are half-open. Multiple current cels for the same exact part
+    will be rejected by assembly.observation_artifact, never picked arbitrarily.
+    """
+    out=[]
+    for i,a in sorted(upstream(c).items()):
+        if a['kind']!='cel' or not a.get('draws') or a['draws'].get('item') not in (None,item):continue
+        if actors is not None and a['draws'].get('actor') not in actors:continue
+        if shot is not None and a.get('shot') not in (None,shot):continue
+        fr=a.get('frames')
+        if frame is not None and fr is not None:
+            if not isinstance(fr,(list,tuple)) or len(fr)!=2 or not all(whole(n) for n in fr) or fr[0]>=fr[1]:
+                raise ValueError('registered cel has malformed half-open frame scope')
+            if not fr[0]<=frame<fr[1]:continue
+        out.append(dict(id=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],**{k:a['draws'][k] for k in ('actor','side','part')}))
+    return out
+
+
+def observed_mapping(c, evidence, base, skel, sheet, actor, bound, when):
+    """Build map only after enrolled observer is rerun with independent exact scope.
+    No map on producer labels, invalid canonical parents, or unverified receipt;
+    raw observed block is immutable and remains available to the gates.
+    """
+    import assembly as AS
+    try:
+        artifact=AS.observation_artifact(bound)
+        units=AS.observation_units(skel,sheet,actor,bound)
+        raw, witnessed=observe.settle(c.m,evidence,base,c.id,bound=artifact,units=units,clock=when)
+        return AS.observation_mapping(raw,bound,when,units) if witnessed else None
+    except (ValueError,TypeError,KeyError,OSError):
+        return None
 def upstream(c): A = c.m.d['artifacts']; return {i: A[i] for i in c.m._upstream(c.id) if i in A}
 
 
@@ -66,9 +97,19 @@ def articulation(c):
     sk, sh = c.parents('skeleton'), c.parents('character-sheet'); d = json.loads(c.file.read_text())
     if len(sk) != 1 or len(sh) != 1: return [item('BND-03', False, c.id, '', f'it needs one skeleton and one character sheet as inputs on record; there are {len(sk)} and {len(sh)}')]
     if d.get('format') != 'articulation-1': return [item('BND-03', False, c.id, '', 'it is not articulation-1')]
-    sources = {}
-    for k, v in (d.get('sources') or {}).items(): base = inside(c.file.parent, v.get('base')); observe.confirm(c.m, [v.get('evidence')], base); sources[k] = dict(v, base=base, layers=canonical(c, k))
-    return AR.readiness(sk[0][1], sh[0][1], sources, panels(sh[0][1]), [*(d.get('reviews') or ()), *RD.reviews_of(c)], c.m.trust, tuple(d.get('size') or (720, 900)))['findings']
+    import skeleton as SK
+    skel=SK.load(sk[0][1]); sheet=json.loads(sh[0][1].read_text()); size=tuple(d.get('size') or (720,900))
+    suite={i['key']:i for i in AR.items(skel,size)}
+    sources={}
+    for k,v in (d.get('sources') or {}).items():
+        base=inside(c.file.parent,v.get('base'));layers=canonical(c,k)
+        # Ignore a producer-supplied association; independently derive it.
+        source=dict(v,base=base,layers=layers,observation_mapping=None)
+        if k in suite:
+            binding=AR.binding(suite[k],sha(sk[0][1]),sha(sh[0][1]),layers)
+            source['observation_mapping']=observed_mapping(c,v.get('evidence'),base,skel,sheet,sheet['character'],binding,AR.when(suite[k]))
+        sources[k]=source
+    return AR.readiness(sk[0][1], sh[0][1], sources, panels(sh[0][1]), [*(d.get('reviews') or ()), *RD.reviews_of(c)], c.m.trust, size)['findings']
 
 
 def not_ready(m, ins, makes, found):
@@ -86,13 +127,27 @@ def not_ready(m, ins, makes, found):
 # ---------------------------------------------------------------- the movement
 def movement_of(c, path):
     """a motion-3 file with its skeletons taken from the record: (data, folder, [actors whose skeleton is not an input on record])"""
-    d = json.loads(Path(path).read_text()); have = by_sha(c, 'skeleton'); lost = []
-    if not isinstance(d, dict): raise ValueError('it is not a movement')
-    for w, s in (d.get('skeletons') or {}).items():
-        hit = have.get((s or {}).get('sha256'))
-        if hit: d['skeletons'][w] = dict(s, path=str(hit[1].resolve()))
-        else: lost.append(w)
-    return d, Path(path).parent, lost
+    path=Path(path)
+    d=json.loads(path.read_text()); have=by_sha(c,'skeleton'); lost=[]
+    c._c.pop('verified_motion_sha',None)
+    if not isinstance(d,dict): raise ValueError('it is not a movement')
+    source=c.m.d['artifacts'].get(c.id) or {}
+    if path.resolve()!=Path(c.file).resolve() or sha(path)!=source.get('sha256'):
+        raise ValueError('movement bytes are not the exact registered artifact')
+    for w,s in (d.get('skeletons') or {}).items():
+        hit=have.get((s or {}).get('sha256'))
+        if hit and sha(hit[1])==s['sha256']:
+            d['skeletons'][w]=dict(s,path=str(hit[1].resolve()))
+        else:
+            lost.append(w)
+            # Never hand a producer-supplied path to a checker when the
+            # registered input was absent/different.
+            if isinstance(s,dict): d['skeletons'][w]={k:v for k,v in s.items() if k!='path'}
+    if not lost:
+        # Exact deterministic digest of the verified in-memory path-rebound
+        # adapter; runner may accept precisely this, not an arbitrary hash.
+        c._c['verified_motion_sha']=hashlib.sha256(json.dumps(d,sort_keys=True).encode()).hexdigest()
+    return d,path.parent,lost
 
 
 def g_temporal(c):
@@ -130,7 +185,7 @@ def cut_name(c, rate):
     return str(e['id']) if isinstance(e, dict) and e.get('id') and e.get('fps') in (rate, [rate, 1]) else f'export-{rate}'
 def timed(c, r, rate, frames, source):
     """a finding of gates/timeline.py with what it judged: every frame of one export"""
-    span = [[0, frames - 1]] if frames else ['every frame']; ok = r['verdict'] == 'PASS'
+    span = [[0, frames]] if frames else ['every frame']; ok = r['verdict'] == 'PASS'
     return dict(r, entity=cut_name(c, rate), unit='frame', units=span if ok else [], missing=[] if ok else span, rate=str(rate), evidence=dict(kind='measured', source=source, checker='gates/timeline.py', checker_version=timeline.RULES))
 
 
@@ -174,7 +229,33 @@ def pictures(c):
     every = []
     for r in (d.get('rates') or {}).values():
         every += r.get('frames') or []
-    observe.confirm(c.m, every, c.file.parent)
+    # Re-run only for exact frame clocks and plan-derived owed parts and layer
+    # references. The record's binding is usable only after exact comparison
+    # with this independent manifest/plan reconstruction.
+    try:
+        plan=RD.Plan(P[1],M[1],C[1]); A=upstream(c)
+        for rate,record in (d.get('rates') or {}).items():
+            fps=Fraction(str(rate)); step=plan.hz/fps
+            if step.denominator!=1:continue
+            for f in record.get('frames') or []:
+                n,i=f.get('frame'),f.get('i')
+                if not whole(n) or not whole(i) or n<0 or i!=n*step or not 0<=i<plan.last:continue
+                shot=plan.shot(i)['id']
+                if f.get('shot')!=shot:continue
+                owed=[j for j in plan.parts if plan.actor[j]=='set' or not plan.absent(plan.actor[j],i)]
+                ids={plan.parts[j].get('layer') for j in owed}
+                if None in ids or any(j not in A for j in ids):continue
+                bound={'motion':sha(M[0]),'camera':sha(C[0]),'plan':sha(P[0]),
+                       'skeleton':{a:x['sha256'] for a,x in M[1].get('skeletons',{}).items()}}
+                actual=f.get('bound_to') or {}; declared=actual.get('layers') or []
+                if not isinstance(declared,list) or any(not isinstance(x,dict) or set(x)!={'id','version','fingerprint','sha256'} for x in declared):continue
+                if len(declared)!=len(ids) or {x['id'] for x in declared}!=ids:continue
+                if any((x['version'],x['fingerprint'],x['sha256'])!=(A[x['id']]['version'],A[x['id']]['fp'],A[x['id']]['sha256']) for x in declared):continue
+                bound['layers']=declared
+                if actual!=bound:continue
+                observe.settle(c.m,f,c.file.parent,c.id,bound=bound,units=owed,clock=dict(shot=shot,frame=n,i=i,fps=[fps.numerator,fps.denominator]))
+    except (RD.Bad,ValueError,TypeError,KeyError,AttributeError):
+        pass  # no witness; RD.check keeps independent findings blocked/review
     return RD.check(d, P[1], M[1], C[1], Path(c.file).resolve().parent, hashes=dict(plan=sha(P[0]), motion=sha(M[0]), camera=sha(C[0])), layers={i: dict(version=a['version'], fingerprint=a['fp'], sha256=a['sha256']) for i, a in upstream(c).items()}, artifact=me, reviews=RD.reviews_of(c), trust=c.m.trust, project=c.m.project) + layer_lines(c, every)
 
 
@@ -185,10 +266,20 @@ def drawings(c):
     if d.get('format') != 'drawings-1' or not d.get('frames'): return no('it is not drawings-1 with at least one frame')
     if [len(x) for x in up] != [1, 1, 1]: return no(f'it needs one movement, one camera and one picture plan as inputs on record; there are {", ".join(str(len(x)) for x in up)}')
     base = inside(c.file.parent, d.get('base')); mo, ca, pl = (x[0][1] for x in up); M, C = json.loads(mo.read_text()), json.loads(ca.read_text()); A = upstream(c); files = {a['sha256']: c.m.file(i) for i, a in A.items()}; rows = {}; read = []
-    observe.confirm(c.m, d['frames'], base)
+    from motion3_clock import MotionClock, ClockError
+    try: native=MotionClock.from_motion(M)
+    except ClockError as exc: return no(str(exc))
+    seen=set()
     for ev in d['frames']:
         read.append(ev); s, i, n, fps = (ev.get(k) for k in ('shot', 'i', 'frame', 'fps')); at = (s, n if whole(n) else -1); img = ev.get('image') or {}
-        clock = whole(i) and whole(n) and isinstance(fps, list) and len(fps) == 2 and all(whole(x) and x > 0 for x in fps) and i * fps[0] == n * M['hz'] * fps[1] and i < M['samples_n'] - 1
+        try:
+            step=native.export_step(fps)
+            clock=whole(i) and whole(n) and n>=0 and i==n*step and i<native.terminal_i
+        except ClockError: clock=False
+        if clock:
+            key=(s,Fraction(*fps) if isinstance(fps,list) else Fraction(fps),n)
+            if key in seen:return no('duplicate drawing frame record at the same shot/rate/frame')
+            seen.add(key)
         row = next((x for x in M['samples'] if x['i'] == i), None) if clock else None; view = next((x for x in C.get('samples', {}).get(s, []) if x['i'] == i), None)
         for w in sorted(row['actors']) if row else ['every actor']:
             body = files.get(((M.get('skeletons') or {}).get(w) or {}).get('sha256')); skel = SK.load(body) if body and row else None; sheet = files.get(skel.data['sheet']['sha256']) if skel else None
@@ -197,9 +288,12 @@ def drawings(c):
             rows.setdefault(('BND-05', w), []).append((at, 'FAIL' if why else 'PASS', why or 'judged, with what is on record', 'measured'))
             if why: continue
             here = row['actors'][w]
-            now = dict(motion=sha(mo), skeleton=sha(body), camera=sha(ca), plan=sha(pl), sheet=sha(sheet), layers=canonical(c))
-            for x in AS.judge(ev, base, skel, {k: np.array(v, float) for k, v in here['joints'].items()}, dict(matrix=view['matrix'], width=img.get('width'), height=img.get('height')), json.loads(Path(sheet).read_text()), w,
-                              SK.facing_of(here['root']), now, [*(d.get('reviews') or ()), *RD.reviews_of(c)], c.m.trust, dict(shot=s, frame=n, i=i, fps=fps)):
+            sheet_data=json.loads(Path(sheet).read_text())
+            when=dict(shot=s,frame=n,i=i,fps=fps)
+            now = dict(motion=sha(mo), skeleton=sha(body), camera=sha(ca), plan=sha(pl), sheet=sha(sheet), layers=canonical(c,shot=s,frame=n,actors=set(row['actors'])))
+            mapping=observed_mapping(c,ev,base,skel,sheet_data,w,now,when)
+            for x in AS.judge(ev, base, skel, {k: np.array(v, float) for k, v in here['joints'].items()}, dict(matrix=view['matrix'], width=img.get('width'), height=img.get('height')), sheet_data, w,
+                              SK.facing_of(here['root']), now, [*(d.get('reviews') or ()), *RD.reviews_of(c)], c.m.trust, when, observation_mapping=mapping):
                 rows.setdefault((x['rule'], x['entity']), []).append((at, x['verdict'], x['observed'], x['evidence']['kind'], x))
     return [f for (rule, who), L in rows.items() for f in folded(rule, who, L)] + layer_lines(c, read)
 
@@ -213,8 +307,8 @@ def folded(rule, who, rows):
     groups, out = {}, []
     for (shot, n), r in worst.items(): groups.setdefault((r[1], shot), []).append((n, r))
     for (v, shot), L in sorted(groups.items(), key=lambda g: (WORST.index(g[0][0]), str(g[0][1]))):
-        L.sort(key=lambda x: x[0]); units = [[n, n] for n, _ in L]; r = L[0][1]; src = r[4] if len(r) > 4 else None; done = v in ('PASS', 'NOT APPLICABLE')
-        f = finding(rule, v, who, r[2] + (f' (and {len(L) - 1} more frames)' if len(L) > 1 else ''), units if done else [], [] if done else units, 'frame', 'measured' if all(x[1][3] in ('measured', 'reviewed') for x in L) else 'proxy', shot=shot, frames=[L[0][0], L[-1][0]])
+        L.sort(key=lambda x: x[0]); units = [[n, n+1] for n, _ in L]; r = L[0][1]; src = r[4] if len(r) > 4 else None; done = v in ('PASS', 'NOT APPLICABLE')
+        f = finding(rule, v, who, r[2] + (f' (and {len(L) - 1} more frames)' if len(L) > 1 else ''), units if done else [], [] if done else units, 'frame', 'measured' if all(x[1][3] in ('measured', 'reviewed') for x in L) else 'proxy', shot=shot, frames=[L[0][0], L[-1][0]+1])
         if src: f['expected'] = src['expected']; f['evidence'].update({k: src['evidence'][k] for k in ('source', 'checker', 'checker_version')})
         if src and src.get('reason'): f['reason'] = src['reason']
         out.append(f)
