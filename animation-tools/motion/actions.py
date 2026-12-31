@@ -46,8 +46,17 @@ def ramp(arr, a, b, delta):
 def phases(rq):
     """sample ranges of the request's phases: its own where given, else the action's shares of its length"""
     names = PHASES[rq['verb']]; a, b = rq['i']; given = rq.get('phases') or {}
-    if all(n in given for n in names): return {n: list(given[n]) for n in names}
+    if given:
+        if set(given)!=set(names):raise Refused(rq['id'],'explicit phases must provide each named phase exactly once')
+        cursor=a
+        for n in names:
+            v=given[n]
+            if not isinstance(v,(list,tuple)) or len(v)!=2 or any(type(x) is not int for x in v) or v[0]!=cursor or v[1]<=cursor:raise Refused(rq['id'],f'phase {n}: phases must be ordered, nonempty and contiguous')
+            cursor=v[1]
+        if cursor!=b:raise Refused(rq['id'],'phases must cover the complete request exactly')
+        return {n:list(given[n]) for n in names}
     shares = SHARES.get(rq['verb'], (1,) * len(names)); cuts = [a + round((b - a) * sum(shares[:k]) / sum(shares)) for k in range(len(names) + 1)]
+    if any(b<=a for a,b in zip(cuts,cuts[1:])):raise Refused(rq['id'],'request too short to allocate each action phase')
     return {n: [cuts[k], cuts[k + 1]] for k, n in enumerate(names)}
 
 
@@ -72,7 +81,10 @@ class Body:
         cur = self.last(s)
         if not cur['a'] < lift < land < self.n - 1: raise Refused(rq['id'], f'{self.id}: no time for the {s} foot to step: lift {lift}, land {land}, planted since {cur["a"]}', actor=self.id)
         p = np.array(p, float); sid = self.W.footing(self, rq, s, p if path is None else path[-1], yaw); p[1] = self.W.surfaces[sid]['y']
-        if path is not None: path[:, 1] = p[1]; self.W.footing(self, rq, s, path[0], yaw)
+        if path is not None:
+            path[:,1]=p[1]
+            if any(self.W.footing(self,rq,s,q,yaw)!=sid for q in path):
+                raise Refused(rq['id'],'sliding path changes support surface; boundary transition not solved',actor=self.id)
         cur['b'] = lift; self.stances[s].append(dict(a=land, b=self.n - 1, p=p, yaw=float(yaw), surface=sid, mode=mode, path=path, reason=reason or rq['verb']))
         return self.last(s)
 
@@ -169,7 +181,9 @@ def walk(B, W, rq, stop=None):
         if o[k] < 0: B.flights.append((at(tau[k] + o[k]), at(tau[k] - o[k])))
     kk = np.arange(a, b + 1); t = kk / hz; ph = np.interp(t, tau, np.arange(K + 1)) * math.pi; amp = np.minimum(1., speed(t) / v_walk) * (14 + 10 * np.clip((speed(t) - v_walk) / max(1e-6, v_run - v_walk), 0, 1)); lead = 1 if first == 'L' else -1
     for s, g in (('L', 1), ('R', -1)): B.arm[s]['flex'][kk] += g * lead * amp * np.sin(ph); B.arm[s]['elbow'][kk] += 50 * np.clip((speed(t) - v_walk) / max(1e-6, v_run - v_walk), 0, 1) * (1 if run_ else 0)
-    B.travel = dict(a=a, b=b, speed=float(vc), steps=K, flights=sum(1 for x in o if x < 0)); B.state(rq, 'goes', rq.get('target'))
+    flights=sum(1 for x in o if x<0)
+    if run_ and flights==0:raise Refused(rq['id'],'a run without an actual flight phase is a walk; revise distance/duration or use walk',actor=B.id)
+    B.travel = dict(a=a, b=b, speed=float(vc), steps=K, flights=flights); B.state(rq, 'goes', rq.get('target'))
     if stop: B.state(stop, 'stops')
 run = walk
 
@@ -191,9 +205,15 @@ def plant(B, W, rq):
 
 def brace(B, W, rq):
     """set: one foot goes back against the load. lower: the body sinks on bent knees. hold: it stays low until a recover."""
-    ph = phases(rq); M = B.M; a = rq['i'][0]; yaw = B.facing(a); against = float((rq.get('params') or {}).get('against', yaw)); s = side_of(B, W, rq, None, 'foot')
-    p = B.ground(s) - heading(against) * .35 * M['leg']; k0, k1 = ph['set']; B.step(rq, s, k0 + max(2, round(.15 * (k1 - k0))), k1, p, yaw)
-    ramp(B.crouch, *ph['lower'], .05 * M['leg']); ramp(B.lean, *ph['lower'], 6.); B.state(rq, 'braces')
+    ph=phases(rq);M=B.M;a=rq['i'][0];yaw=B.facing(a);P=rq.get('params') or {};against=float(P.get('against',yaw));s=side_of(B,W,rq,None,'foot')
+    values={'step_m':.18*M['leg'],'lower_m':.03*M['leg'],'lean_deg':3.}
+    for name,default in values.items():
+        if name not in P:W.declare(f"requests.{rq['id']}.{name}",default,'bounded generic supported brace; no measured value was supplied')
+    step,lower,lean=[float(P.get(x,v)) for x,v in values.items()]
+    if not (0<step<=.5*M['leg'] and 0<=lower<=.1*M['leg'] and -10<=lean<=10 and math.isfinite(against)):
+        raise Refused(rq['id'],'unsupported brace reach/lowering/lean; supply feasible geometry and timing',actor=B.id)
+    p=B.ground(s)-heading(against)*step;k0,k1=ph['set'];B.step(rq,s,k0+max(2,round(.15*(k1-k0))),k1,p,yaw)
+    ramp(B.crouch,*ph['lower'],lower);ramp(B.lean,*ph['lower'],lean);B.state(rq,'braces')
 
 
 def stand_up(B, W, rq):
@@ -229,9 +249,12 @@ def slip(B, W, rq):
     lost: the body is no longer over its feet. Its balance is not its own from the slide on, until a recover, a support or a pull."""
     ph = phases(rq); M = B.M; s = side_of(B, W, rq, None, 'foot'); a = rq['i'][0]; yaw = B.facing(a); P = rq.get('params') or {}; way = heading(float(P.get('direction', yaw))); mu = W.friction(B.last(s)['surface'])
     k0, k1 = ph['slide']; T = (k1 - k0) / B.hz
+    if mu is None:raise Refused(rq['id'],'slip requires measured surface friction',actor=B.id)
+    if T<=0:raise Refused(rq['id'],'slip slide phase has no duration',actor=B.id)
     if 'distance' in P: d = float(P['distance']); dec = 2 * d / T**2; W.declare(f"requests.{rq['id']}.friction", round(dec / G, 4), f'the slide of {d:g} m in {T:.2f} s was asked for; it means this friction, which nobody measured')
     elif mu is not None: dec = mu * G; d = dec * T * T / 2
     else: raise Refused(rq['id'], f"{B.id}: a slip needs the friction of the surface, or the distance slid; {B.last(s)['surface']} states neither", actor=B.id)
+    if not math.isfinite(d) or d<=0 or not math.isfinite(dec):raise Refused(rq['id'],'slip must move a finite positive distance',actor=B.id)
     if mu is not None and dec > mu * G + 1e-9: raise Refused(rq['id'], f'{B.id}: stopping a slide of {d:.2f} m in {T:.2f} s needs friction {dec / G:.2f}; the surface has {mu:.2f}', actor=B.id, asked=dec / G, limit=mu)
     t = np.arange(k1 - k0 + 1) / B.hz; land = B.ground(s) + way * .12 * M['leg']; path = land + np.outer(dec * T * t - dec * t * t / 2, way)          # lands at dec * T m/s, stands still at the end
     st = B.step(rq, s, ph['unweight'][0] + 2, k0, land, yaw, mode='slide', path=path, reason=f"slips on {W.surfaces[B.last(s)['surface']]['material']}"); st['b'] = k1
@@ -276,7 +299,10 @@ def grab(B, W, rq):
     g = next((g for s in 'LR' for g in B.arm[s]['goals'] if same(g)), None); k0, k1 = ph['close']
     if g is None: s = side_of(B, W, rq, W.where(t)); g = _hand_goal(B, W, rq, s, *ph['approach'], t, B.M['standoff'])
     if (k1 - k0) / hz < .1: raise Refused(rq['id'], f'{B.id}: closing the hand in {(k1 - k0) / hz:.3f} s; it takes .1 s or more', actor=B.id)
-    s = g['side']; g['c'] = g['d'] = None; ramp(g['away'], k0, k1, -g['away0']); ramp(B.close[s], k0, k1, 1.)
+    s = g['side']
+    if any(x['side']==s and (x['hold'][1] is None or x['hold'][1]>=rq['i'][0]) for x in B.grips):
+        raise Refused(rq['id'],f'{B.id}: {s} hand already holds a target',actor=B.id)
+    g['c'] = g['d'] = None; ramp(g['away'], k0, k1, -g['away0']); ramp(B.close[s], k0, k1, 1.)
     grip = dict(id=f"grip_{rq['id']}", actor=B.id, side=s, target=t, thing=t.get('thing'), person=t.get('person'), approach=g['a'], hold=[k1, None], release=None, request=rq['id'], goal=g, load=None); g['grip'] = grip; B.grips.append(grip)
     if t.get('person'): W.bodies[t['person']].holds_me.append(grip)
     W.grips.append(grip); B.events.append(dict(kind='grab', i=[k0, k1], request=rq['id'])); B.state(rq, 'takes hold', t)
@@ -287,6 +313,10 @@ def release(B, W, rq):
     ph = phases(rq); t = rq.get('target') or {}; a = rq['i'][0]
     grip = next((g for g in B.grips if g['hold'][1] is None and g['hold'][0] <= a and (not t or g['target'] == t or t.get('thing') == g['thing'] and g['thing']) and rq.get('part') in (None, g['side'])), None)
     if grip is None: raise Refused(rq['id'], f'{B.id}: there is nothing in that hand to let go at sample {a}', actor=B.id)
+    if grip.get('carries'):
+        O=W.bodies[grip['person']]
+        if not O.spans or O.spans[-1]['kind']!='regain' or O.spans[-1]['b']>a:
+            raise Refused(rq['id'],'cannot release a loaded person before recovery completes',actor=B.id)
     k0, k1 = ph['open']; k1 = min(k1, k0 + round(.2 * B.hz)); s = grip['side']; g = grip['goal']; grip['hold'][1] = k0; grip['release'] = k0 + 1
     ramp(B.close[s], k0, k1, -1.); ramp(g['away'], k1 - (k1 - k0) // 3, ph['withdraw'][0] + (ph['withdraw'][1] - ph['withdraw'][0]) // 2, B.M['standoff']); g['c'], g['d'] = ph['withdraw'][0], rq['i'][1]
     B.events.append(dict(kind='release', i=[k0, k1], request=rq['id'])); B.state(rq, 'lets go', grip['target'])
@@ -296,7 +326,7 @@ def carry(B, W, rq, pose='carry'):
     """lift: the hand that holds the thing brings it to the carrying place in front of the body. hold: it stays there, with the body, until asked otherwise."""
     ph = phases(rq); a = rq['i'][0]; grip = _held_thing(B, W, a)
     if grip is None: raise Refused(rq['id'], f'{B.id}: nothing is in a hand to {rq["verb"]} at sample {a}', actor=B.id)
-    if W.things[grip['thing']]['mass']['value'] is None: W.unknown(f"things.{grip['thing']}.mass", f"{B.id} carries {grip['thing']}, whose mass is not known: its weight on the body is left out, and the load of the hold is not stated")
+    if W.things[grip['thing']].mass is None: W.unknown(f"things.{grip['thing']}.mass", f"{B.id} carries {grip['thing']}, whose mass is not known: its weight on the body is left out, and the load of the hold is not stated")
     first = ph['lift' if pose == 'carry' else 'offer']; to = None
     if pose == 'offer':
         if rq.get('recipient') not in W.bodies: raise Refused(rq['id'], f'{B.id}: giving needs someone to give to', actor=B.id)
@@ -315,7 +345,13 @@ def support(B, W, rq):
     ph = phases(rq); who = (rq.get('target') or {}).get('person') or rq.get('recipient'); a = rq['i'][0]
     grip = next((g for g in B.grips if g['person'] == who and g['hold'][0] <= ph['take_load'][1] and g['hold'][1] is None), None)
     if grip is None: raise Refused(rq['id'], f'{B.id}: holding {who!r} up needs a grip on them first', actor=B.id)
-    O = W.bodies[who]; k0 = max(ph['take_load'][0], grip['hold'][0]); k1 = max(ph['take_load'][1], k0 + round(.2 * B.hz))
+    O = W.bodies[who]; k0=max(ph['take_load'][0],grip['hold'][0]); k1=ph['take_load'][1]
+    if k1-k0<round(.2*B.hz):raise Refused(rq['id'],'load transfer requires at least .2 s inside its declared phase',actor=B.id)
+    if not O.spans or O.spans[-1]['kind']!='lost' or O.spans[-1]['a']>k0:
+        raise Refused(rq['id'],f'{who}: no earlier unbalanced state to catch/support; loaded hold cannot be invented',actor=B.id)
+    if O.loose_from is not None:raise Refused(rq['id'],'vertical fall arrest/load transfer is not solved; only supported horizontal imbalance is implemented',actor=B.id)
+    if B.M['mass'] is None or O.M['mass'] is None:
+        raise Refused(rq['id'],'both measured body masses required for load transfer',actor=B.id)
     O.spans.append(dict(kind='caught', a=k0, b=k1, request=rq['id'], by=B.id)); ramp(B.crouch, k0, k1, .04 * B.M['leg']); grip['carries'] = True
     B.state(rq, 'holds up', dict(person=who)); O.states.append(dict(i=[k0, rq['i'][1]], action='held', request=rq['id'], purpose='is held up', attention=dict(person=B.id)))
 
@@ -325,7 +361,10 @@ def pull(B, W, rq):
     ph = phases(rq); who = (rq.get('target') or {}).get('person') or rq.get('recipient')
     grip = next((g for g in B.grips if g['person'] == who and g['hold'][0] <= rq['i'][0] and g['hold'][1] is None), None)
     if grip is None: raise Refused(rq['id'], f'{B.id}: pulling {who!r} needs a grip on them first', actor=B.id)
-    O = W.bodies[who]; O.spans.append(dict(kind='regain', a=ph['draw'][0], b=ph['draw'][1], request=rq['id'], by=B.id)); grip['carries'] = True
+    O=W.bodies[who]
+    if not O.spans or O.spans[-1]['kind']!='caught' or not grip.get('carries'):
+        raise Refused(rq['id'],f'{who}: no loaded catch to pull back',actor=B.id)
+    O.spans.append(dict(kind='regain', a=ph['draw'][0], b=ph['draw'][1], request=rq['id'], by=B.id)); grip['carries'] = True
     ramp(B.lean, *ph['load'], -4.); ramp(B.lean, *ph['settle'], 4.); B.state(rq, 'pulls', dict(person=who)); O.states.append(dict(i=list(rq['i']), action='pulled', request=rq['id'], purpose='is pulled back', attention=dict(person=B.id)))
 
 

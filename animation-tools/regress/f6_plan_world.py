@@ -1,0 +1,96 @@
+"""Two unrelated actual plan->metric-stage fixtures, no media/provider."""
+import copy,tempfile,unittest,sys
+from pathlib import Path
+R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R)]
+from f6_motion import fixture,numeric_skeleton,S
+from world import plan_world as W,actor_state as A,motion3_air as AIR
+
+def data(k):
+    p,l,s=fixture(k);n=s['samples_n'];end=n-1;who=p['characters'][0]['id']
+    d=dict(format=W.FORMAT,plan_sha256=W.raw_sha(W.canon(p)),stage_sha256=W.raw_sha(W.canon(s)),
+           actors={who:[dict(i=[0,end],condition='healthy',intent='authored diagnostic movement',attention=dict(kind='point',point_m=[1.,1.55,3.]),breathing=True,still_reason='waiting by counter',source='independent synthetic test directive')]},
+           props={x['id']:dict(source='synthetic metric prop fixture',max_speed_mps=5.,attachments=[]) for x in p['props']},
+           air=dict(source='synthetic diagnostic scope',scope=[dict(id=who+'-hair',kind='hair',mode='tether',anchor=dict(actor=who,joint='head'),source='synthetic material fixture',source_sha256='1'*64,fixture=True)],
+                    gravity_mps2=[0,-9.81,0],field=dict(source='synthetic calm sample field',samples=[dict(i=i,velocity_mps=[0,0,0]) for i in range(n)]),
+                    entities=[dict(id=who+'-hair',kind='hair',mode='tether',anchor=dict(actor=who,joint='head'),material_source='synthetic material fixture',mass_kg=.025,drag_kg_s=.1,length_m=.2,rest_world=[0,-1,0],stiffness_N_m=.4,damping_kg_s=.1,initial_tip_offset_m=[0,-.2,0],initial_tip_velocity_mps=[0,0,0],exposure=dict(source='synthetic exposure',samples=[dict(i=i,factor=1.) for i in range(n)]))]))
+    d['air']['coverage']=[dict(id=x['id'],effects=[who+'-hair'] if x['id']==who else [],source='synthetic authored effect inventory',fixture=True,none_reason='rigid fixture asset has no moving hair, cloth or particles') for x in s['people']+s['things']+s['objects']]
+    return p,s,d
+
+def compile(p,s,d,m=None,**kw):
+    b=[W.canon(x) for x in (p,s,d)];pins={k:W.raw_sha(x) for k,x in zip(('plan','stage','directives'),b)}
+    if m is not None:b_m=W.canon(m);pins['motion']=W.raw_sha(b_m)
+    else:b_m=None
+    return W.compile_world(*b,pins,motion_bytes=b_m,**kw)
+
+class Tests(unittest.TestCase):
+    def test_two_stories_data_and_native_kernels(self):
+        with tempfile.TemporaryDirectory() as t:
+            paths={n:numeric_skeleton(Path(t),n) for n in ('tall','small')}
+            for k in (0,1):
+                p,s,d=data(k);m,c,e=S.solve_bundle(s,paths);self.assertIsNotNone(m,e)
+                who=p['characters'][0]['id'];a=m['samples'][0]['actors'][who]['joints']['head'];b=m['samples'][1]['actors'][who]['joints']['head']
+                d['air']['entities'][0]['initial_tip_velocity_mps']=[(y-x)*240 for x,y in zip(a,b)]
+                w=compile(p,s,d,m,diagnostic=True)
+                self.assertIsNotNone(w['actor_state_plan'],w['unresolved']);self.assertIsNotNone(w['air_spec'],w['unresolved'])
+                self.assertEqual(w['status'],'NEEDS REVIEW',w['unresolved']);self.assertTrue(w['production_blocking'])
+                self.assertEqual(len(w['tracks']['actor']['tracks'][0]['samples']),s['samples_n'])
+                self.assertEqual(w['tracks']['air']['samples_n'],s['samples_n'])
+                self.assertEqual(w['air_roster']['format'],'air-roster-1')
+                self.assertEqual(w['actor_state_plan']['cuts'],[x['i'][0] for x in s['shots']])
+                self.assertEqual(W.digest(w),W.digest(compile(p,s,d,m,diagnostic=True)))
+    def test_missing_author_state_blocks(self):
+        p,s,d=data(0);d['actors']={};w=compile(p,s,d,diagnostic=True)
+        self.assertIsNone(w['actor_state_plan']);self.assertEqual(w['status'],'BLOCKED')
+        self.assertTrue(any('condition/intent' in r['why'] for r in w['unresolved']))
+    def test_material_no_approval_never_production_spec(self):
+        p,s,d=data(0);w=compile(p,s,d)
+        self.assertIsNone(w['air_spec']);self.assertIsNone(w['air_roster']);self.assertEqual(w['status'],'BLOCKED')
+    def test_missing_effect_even_resealed(self):
+        p,s,d=data(0);d['air']['entities']=[]
+        with self.assertRaisesRegex(W.WorldPlanError,'omits'):compile(p,s,d,diagnostic=True)
+    def test_bad_stage_parent_and_cast_refused(self):
+        p,s,d=data(0);s['people']=[]
+        d['stage_sha256']=W.raw_sha(W.canon(s))
+        with self.assertRaisesRegex(W.WorldPlanError,'roster'):compile(p,s,d,diagnostic=True)
+    def test_wrong_pin_and_stale_directive(self):
+        p,s,d=data(0);d['stage_sha256']='0'*64
+        with self.assertRaisesRegex(W.WorldPlanError,'stale'):compile(p,s,d,diagnostic=True)
+    def test_missing_prop_handling_blocks(self):
+        p,s,d=data(1);d['props'].pop(next(iter(d['props'])))
+        w=compile(p,s,d,diagnostic=True);self.assertIsNone(w['actor_state_plan']);self.assertEqual(w['status'],'BLOCKED')
+    def test_missing_background_reaction_is_independently_owed(self):
+        from plan import planner,story,schema
+        from motion import stage
+        p=planner.make(story.text_source('A guard waves at a clerk. The clerk looks at the guard.'),seconds=4)
+        self.assertTrue(p['reactions']);p['reactions']=[];schema.seal(p)
+        # Deliberately unsupported wave still must not suppress its target's
+        # independently owed reaction or the background actor roster.
+        s=stage.from_plan(p,{})
+        d=dict(format=W.FORMAT,plan_sha256=W.raw_sha(W.canon(p)),stage_sha256=W.raw_sha(W.canon(s)),actors={},props={},air=None)
+        r=compile(p,s,d,diagnostic=True)
+        self.assertEqual(r['status'],'BLOCKED');self.assertIsNone(r['actor_state_plan'])
+        self.assertIn('clerk',{o['actor'] for o in r['reaction_obligations']})
+        self.assertTrue(any('reaction to' in x['why'] for x in r['unresolved']))
+    def test_air_effect_scope_and_unknown_mass(self):
+        p,s,d=data(0);d['air']['coverage'].pop()
+        with self.assertRaisesRegex(W.WorldPlanError,'does not account'):compile(p,s,d,diagnostic=True)
+        p,s,d=data(0);d['air']['entities'][0].pop('mass_kg')
+        v=compile(p,s,d,diagnostic=True)
+        self.assertIsNone(v['air_spec']);self.assertTrue(any('incomplete material' in r['why'] for r in v['unresolved']))
+    def test_registered_snapshot_exact_outputs_and_no_overwrite(self):
+        from motion import worker
+        p,s,d=data(0)
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t).resolve();entries={}
+            for ident,kind,obj in [('plan','plan-2',p),('stage','stage',s),('directives','world-directives',d)]:
+                raw=W.canon(obj);q=root/(ident+'.json');q.write_bytes(raw)
+                entries[ident]=dict(version=1,fingerprint='1'*64,sha256=W.raw_sha(raw),path=str(q),kind=kind,draft=True,draws=None,parents=[])
+            snap=root/'inputs.json';snap.write_bytes(W.canon(entries))
+            out=W.compile_snapshot(snap,'plan','stage','directives')
+            artifacts=W.serialized_outputs(out);self.assertEqual(set(artifacts),{'actor-state-plan.json','air-roster.json','air-spec.json','world-compile.json'})
+            dest=root/'attempt';worker.atomic_output(dest,artifacts)
+            self.assertEqual((dest/'actor-state-plan.json').read_bytes(),artifacts['actor-state-plan.json'])
+            with self.assertRaises(worker.Refused):worker.atomic_output(dest,artifacts)
+            (root/'stage.json').write_bytes(b'{}')
+            with self.assertRaises(worker.Refused):W.compile_snapshot(snap,'plan','stage','directives')
+if __name__=='__main__':unittest.main(verbosity=2)

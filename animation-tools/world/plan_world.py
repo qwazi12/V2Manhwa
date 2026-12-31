@@ -1,0 +1,387 @@
+"""Compile a sealed plan-2 + metric stage-1 into native world obligations.
+
+No semantic reader or new simulator. An independently pinned world-directives-1
+record supplies facts not in plan-2: actor condition/intent/attention/breathing,
+prop speed/attachment geometry, complete air inventory/material/exposure,
+gravity and sampled field. Unknowns are named, never defaulted. Each directive
+span uses inclusive native ticks and cannot override the semantic replay.
+Only independently verified material records can emit a production air spec;
+explicit mock fixture input may emit a diagnostic spec, never approval.
+
+Use compile_world(plan_bytes, stage_bytes, directives_bytes, pins, ...) with
+independently trusted raw SHA-256 pins. An approval verifier must check actual
+registered signed source/artifact identity externally; this code cannot grant
+approval. Optional exact pinned motion-3 runs existing actor_state and
+motion3_air (not new physics) and verifies their own findings. Without a
+complete compiler output no valid native ledger is returned for that lane.
+All results production_blocking=True. No provider, media or spending.
+"""
+import argparse
+import copy
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+from plan import schema as X
+from world import actor_state as ACT,motion3_air as AIR
+from motion import stage as ST
+from grey3d.motion3_clock import MotionClock,exact_index,rational
+
+FORMAT='world-directives-1'
+class WorldPlanError(ValueError):pass
+
+def need(ok,why):
+    if not ok:raise WorldPlanError(why)
+def raw_sha(b):return hashlib.sha256(b).hexdigest()
+def canon(o):return json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False,ensure_ascii=False).encode()
+def digest(o):return raw_sha(canon(o))
+def strict_json(b):
+    def pairs(rows):
+        o={}
+        for k,v in rows:
+            need(k not in o,'duplicate JSON field '+k);o[k]=v
+        return o
+    def bad(c):raise WorldPlanError('nonfinite JSON '+c)
+    return json.loads(b.decode('utf-8'),object_pairs_hook=pairs,parse_constant=bad)
+def pin(b,sha,label):
+    need(type(b) is bytes and type(sha) is str and raw_sha(b)==sha,label+' exact independently pinned bytes differ')
+    return strict_json(b)
+def roster(rows,label):
+    need(type(rows) is list,label+' list required');O={}
+    for r in rows:
+        need(type(r) is dict and ACT.visible_text(r.get('id')) and r['id'] not in O,label+' duplicate/missing id');O[r['id']]=r
+    return O
+def text(x):return ACT.visible_text(x)
+def intervals(rows,clock,label):
+    out=[None]*clock.samples_n
+    need(type(rows) is list,label+' span list required')
+    for r in rows:
+        a,b=ACT.span(clock,r.get('i'),label)
+        need(all(x is None for x in out[a:b+1]),label+' overlapping spans')
+        out[a:b+1]=[r]*(b-a+1)
+    return out
+def piecewise(vals):
+    if not vals:return []
+    out=[];start=0
+    for i in range(1,len(vals)+1):
+        if i==len(vals) or vals[i]!=vals[start]:
+            if vals[start] is not None:out.append(dict(copy.deepcopy(vals[start]),i=[start,i-1]))
+            start=i
+    return out
+
+# Exact action mapping to actor-state vocabulary; never map unknown to idle.
+VERB={k:k for k in ACT.ACTIONS}
+VERB.update(wait='idle',breathe='rest',step='walk',rise='recover',notice='look',take='grip',give='release',drop='release',hold='grip')
+EVENT={'gust':'wind','calm':'wind','thunder':'sound','rain':'environment','snow':'environment','darken':'environment',
+       'speak':'dialogue','say':'dialogue','shout':'dialogue','fall':'fall','jump':'jump','land':'impact','turn':'turn',
+       'enter':'enter','leave':'leave'}
+BEHAVIOR={'walk':'move','run':'move','step':'move','recover':'move','reach':'move','fall':'fall','turn':'turn','look':'turn','notice':'turn','stop':'stop'}
+
+def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=None,material_verifier=None,diagnostic=False):
+    need(type(pins) is dict and set(pins)==({'plan','stage','directives','motion'} if motion_bytes is not None else {'plan','stage','directives'}),'exact independent pin universe required')
+    P=pin(plan_bytes,pins['plan'],'plan');S=pin(stage_bytes,pins['stage'],'stage');D=pin(directives_bytes,pins['directives'],'directives')
+    M=pin(motion_bytes,pins['motion'],'motion') if motion_bytes is not None else None
+    need(P.get('format')=='plan-2' and P.get('plan_sha256')==X.sha({k:v for k,v in P.items() if k!='plan_sha256'}),'plan semantic seal differs')
+    need(S.get('format')==ST.FORMAT and S.get('source',{}).get('plan_sha256')==P['plan_sha256'],'stage is not from this plan')
+    need(D.get('format')==FORMAT and D.get('plan_sha256')==pins['plan'] and D.get('stage_sha256')==pins['stage'],'stale world directives')
+    need(set(D)=={'format','plan_sha256','stage_sha256','actors','props','air'},'unknown/missing world directive fields')
+    ST.clock(S);clock=MotionClock(S['hz'],S['samples_n']);per=exact_index(clock.hz/rational(P['timing']['hz'],positive=True),'native ticks per plan frame')
+    N=P['timing']['frames'];end=clock.terminal_i;need(N*per==end,'plan/stage clock mismatch')
+    def f(x):return clock.sample_i(x*per)
+    C=roster(P['characters'],'plan cast');PC=roster(S['people'],'stage cast');Q=roster(P['props'],'plan props');PQ=roster(S['things'],'stage things');O=roster(S['objects'],'stage objects')
+    need(set(C)==set(PC) and set(Q)==set(PQ) and not set(Q)&set(O),'independent cast/prop/world roster differs')
+    need(set(P['presence'])==set(C),'plan presence roster differs')
+    acts=roster(P['actions'],'plan action');tim=P['timing']['actions'];need(set(acts)==set(tim),'action timing universe differs')
+    shots=roster(P['shots'],'plan shot');cuts=[f(r['f'][0]) for r in P['shots']]
+    need([(x['id'],x['i']) for x in S['shots']]==[(x['id'],[f(v) for v in x['f']]) for x in P['shots']],'stage shot native clock differs')
+    need(cuts and cuts[0]==0 and cuts==sorted(set(cuts)),'invalid cuts')
+    rq=roster(S['requests'],'stage request')
+    want_requests={aid for aid,a in acts.items() if a['actor'] in C and a['verb'] in ST.VERB}
+    need(set(rq)==want_requests,'stage motion request inventory differs from supported plan actions')
+    for k,r in rq.items():need(k in acts and r['actor']==acts[k]['actor'] and r['verb']==ST.VERB[acts[k]['verb']] and r['i']==[f(v) for v in tim[k]['f']],'stage request not exact plan action window')
+    if M is not None:
+        need(MotionClock.from_motion(M)==clock and M.get('basis')=='rh-yup-m','motion clock/basis differs')
+        # Motion solver's exact existing stage digest convention.
+        h=hashlib.sha256(json.dumps(S,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        need(M.get('parents',{}).get('stage')==h,'motion stage lineage differs')
+    unresolved=[];events=[];obligations=[]
+    def un(lane,who,why,i=None):
+        r=dict(lane=lane,entity=who,why=why,i=i)
+        if r not in unresolved:unresolved.append(r)
+    for r in P.get('unresolved') or []:un('all',r.get('unit','plan'),'unresolved upstream story: '+str(r.get('why')))
+    for r in S.get('unresolved') or []:un('all',r.get('field','stage'),'unresolved metric stage: '+str(r.get('why')))
+    for who,row in PC.items():
+        if row.get('posture')!=P['opening']['people'][who]['posture']:un('actor',who,'metric starting posture differs from semantic opening')
+    for prop,row in PQ.items():
+        want=P['opening']['things'][prop].get('held_by');actual=(row.get('at') or {}).get('held_by')
+        if want!=actual:un('actor',prop,'metric initial prop owner differs from semantic opening')
+    # Actual plan schema replay is the same independent contract used in PLN.
+    V=X.View(P)
+    actors=D['actors'];props=D['props'];need(type(actors) is dict and set(actors)<=set(C),'foreign actor directive');need(type(props) is dict and set(props)<=set(Q),'foreign prop directive')
+    # Linear sweep through existing replay effects instead of replaying every
+    # action for every native tick of a nine-minute chapter.
+    native_states=[];current=P['opening'];at=0
+    for k in range(end+1):
+        while at<len(V.order) and f(tim[V.order[at]]['effect'])<=k:
+            current=V.after[V.order[at]];at+=1
+        native_states.append(current)
+    action_at={w:[[] for _ in range(end+1)] for w in C}
+    for a in acts.values():
+        lo,hi=[f(v) for v in tim[a['id']]['f']]
+        need(lo<hi,'zero action window')
+        if a['actor'] in C:
+            for k in range(lo,hi+(hi==end)):action_at[a['actor']][k].append(a)
+    # Independent reaction universe from action rules, plus explicitly declared
+    # global weather. No inferred response actions; missing links remain open.
+    declared={}
+    for r in P['reactions']:
+        key=(r['to'],r['actor']);need(key not in declared and key[0] in acts and key[1] in C,'duplicate/foreign reaction');declared[key]=r
+    links={w:{} for w in C};used=set()
+    for aid,a in acts.items():
+        if a['verb'] not in X.ACTIONS:un('actor',aid,'unsupported semantic action');continue
+        owed={w:(role,verbs) for w,role,verbs in X.owed(a,X.Sim(V.before[aid]))}
+        weather=a['actor']=='world' and a['verb'] in ('gust','calm','thunder','rain','snow')
+        if weather:
+            for w in C:
+                if V.before[aid]['people'][w]['present'] and V.before[aid]['people'][w]['conscious']:
+                    owed.setdefault(w,('weather witness',None))
+        kind=EVENT.get(a['verb'])
+        if not owed and kind not in ('wind','sound','environment','dialogue','impact','fall','jump'):continue
+        event=dict(id='event-'+aid,kind=kind if kind in ACT.OTHER_EVENTS else 'observation',i=[f(v) for v in tim[aid]['f']],subjects=sorted(owed),source='plan action '+aid+' '+X.sha(a),reason=a['verb'],responses=[])
+        if weather:event['scope']=dict(kind='global')
+        for w,(role,verbs) in sorted(owed.items()):
+            key=(aid,w);r=declared.get(key);used.add(key)
+            obligations.append(dict(event=event['id'],actor=w,role=role,source='PLN-11 / independently derived world obligation',declared_reaction=r))
+            if r is None or r.get('by') is None:
+                un('actor',w,'missing or unmeasurable reaction to '+aid,event['i']);continue
+            b=acts.get(r['by'])
+            if b is None or b['actor']!=w or (verbs is not None and b['verb'] not in verbs) or VERB.get(b['verb']) is None:
+                un('actor',w,'unsupported response action to '+aid,event['i']);continue
+            start=tim[b['id']]['f'][0];lo=tim[aid]['f'][0]+X.REACTION;hi=min(N,tim[aid]['f'][1]+X.ANSWER)
+            if not lo<=start<=hi:
+                un('actor',w,'response outside allowed causal window',event['i']);continue
+            event['responses'].append(dict(actor=w,window=[f(lo),f(hi)],action=VERB[b['verb']],behavior=BEHAVIOR.get(b['verb'],'unmeasured')))
+            links[w].setdefault(f(start),[]).append(event['id'])
+        events.append(event)
+    for key in set(declared)-used:un('actor',key[1],'reaction is not independently owed: '+key[0])
+    cast=[];transitions=[]
+    for w,c in C.items():
+        life=[];cursor=0;previous=None
+        for r in P['presence'][w]:
+            a,b=[f(v) for v in r['f']];need(a==cursor and a<b and r['state'] in ('present','absent') and text(r['reason']),'invalid lifecycle partition')
+            present=r['state']=='present';span=[a,b if b==end else b-1];rec=dict(i=span,present=present,reason=r['reason'])
+            need(all(native_states[k]['people'][w]['present']==present for k in range(span[0],span[1]+1)),'presence contradicts independent semantic replay')
+            if previous is not None and previous!=present:
+                candidates=[x for x in acts.values() if x['actor']==w and f(tim[x['id']]['effect'])==a and x['verb'] in (('enter','appear') if present else ('leave','vanish'))]
+                if len(candidates)!=1:un('actor',w,'unwitnessed lifecycle change',span)
+                else:
+                    arow=candidates[0];eid='life-'+arow['id'];rec['event']=eid;events.append(dict(id=eid,kind='enter' if present else 'leave',i=[a,a],subjects=[w],source='plan action '+arow['id'],reason=r['reason'],responses=[]));transitions.append(dict(entity=w,event=eid,i=a))
+            life.append(rec);cursor=b;previous=present
+        need(cursor==end,'lifecycle lacks terminal coverage')
+        ev=intervals(actors.get(w,[]),clock,w+' directive');states=[]
+        for k in range(end+1):
+            row=native_states[k]['people'][w];d=ev[k]
+            if not row['present']:
+                need(d is None,'state directive for absent actor');states.append(None);continue
+            if d is None:
+                un('actor',w,'condition/intent/attention/breathing source missing');states.append(None);continue
+            need(set(d)-{'i','condition','intent','attention','breathing','still_reason','source','action_choice'}==set(),'unknown actor directive field')
+            if not all(text(d.get(x)) for x in ('condition','intent','source')) or not isinstance(d.get('attention'),dict) or type(d.get('breathing')) is not bool:
+                un('actor',w,'incomplete authored condition/intent/attention/breathing');states.append(None);continue
+            if d['condition'] not in ACT.CONDITIONS:un('actor',w,'unsupported condition');states.append(None);continue
+            need(row['conscious']==(d['condition'] not in ('dead','unconscious')),'condition contradicts plan consciousness')
+            active=action_at[w][k];nonidle=[x for x in active if x['verb'] not in ('wait','breathe')]
+            chosen=nonidle or active
+            if len(chosen)>1:
+                chosen=[x for x in chosen if x['id']==d.get('action_choice')]
+                if len(chosen)!=1:un('actor',w,'overlapping actions need explicit priority');states.append(None);continue
+            a=chosen[0] if chosen else None
+            verb=VERB.get(a['verb']) if a else 'idle'
+            if verb is None or row['posture'] not in ACT.POSTURES:un('actor',w,'unsupported action/posture');states.append(None);continue
+            att=d['attention']
+            target=row.get('attention')
+            if target in C:need(att.get('kind')=='actor' and att.get('actor')==target,'attention contradicts plan actor target')
+            if target in Q:
+                if att.get('kind')!='point' or not ST.vec(att.get('point_m'),3):
+                    un('actor',w,'prop attention needs authored metric point');states.append(None);continue
+                # Most recent semantically landed look claims the same named
+                # object. If its metric target has a point, it is authoritative.
+                relevant=[i for i in V.order if f(tim[i]['effect'])<=k and acts[i]['actor']==w and acts[i]['target']==target and acts[i]['verb'] in ('look','notice')]
+                point=((rq.get(relevant[-1],{}).get('target') or {}).get('point') if relevant else None)
+                if point is None:
+                    un('actor',w,'prop attention has no exact metric target');states.append(None);continue
+                need(att['point_m']==point,'attention point differs from metric look target')
+            related=[eid for start,eids in links[w].items() if start==k for eid in eids]
+            sr=dict(state='plan '+(a['id']+' '+a['verb'] if a else 'explicit idle state'),condition=d['condition'],conscious=row['conscious'],intent=d['intent'],attention=att,posture=row['posture'],action=verb,source=d['source']+'; plan '+(a['id'] if a else 'state replay'),breathing=d['breathing'],responds_to=related)
+            if d.get('still_reason'):
+                need(text(d['still_reason']),'invalid still reason');sr['still_reason']=d['still_reason']
+            elif verb=='idle':un('actor',w,'idle actor lacks authored reason')
+            # Keep the response linked through its own authored action. This
+            # preserves independent temporal obligation rather than one tick.
+            if k and states[-1] is not None and states[-1]['action']==verb and not related:sr['responds_to']=states[-1]['responds_to']
+            states.append(sr)
+        st=piecewise(states)
+        for n,r in enumerate(st):r['id']=w+'-state-'+str(n)
+        for old,r in zip(st,st[1:]):
+            if old['i'][1]+1==r['i'][0] and old['condition']!=r['condition']:
+                # plan-2 currently has no complete condition/event vocabulary;
+                # never fabricate a medical transition.
+                un('actor',w,'condition change requires independent supported event',r['i'])
+        cast.append(dict(id=w,role='background' if c['level']=='background' else 'foreground',lifecycle=life,states=st))
+    prop_rows=[]
+    for pid,p in Q.items():
+        d=props.get(pid)
+        if not isinstance(d,dict) or not text(d.get('source')) or not ST.number(d.get('max_speed_mps')) or d['max_speed_mps']<=0:
+            un('actor',pid,'missing prop speed/handling evidence');continue
+        ev=intervals(d.get('attachments',[]),clock,pid+' attachments');vals=[]
+        for k,st in enumerate(native_states):
+            t=st['things'][pid];owner=t.get('held_by');mode='attached' if owner else 'rest' if t.get('motion')=='still' else 'free'
+            attach=None
+            if owner:
+                if isinstance(owner,(list,tuple)):owner=owner[0]
+                if owner not in C or ev[k] is None:un('actor',pid,'unknown owner or attachment evidence');vals.append(None);continue
+                a=ev[k];attach={x:a.get(x) for x in ('actor','joint','offset_world_m')}
+                need(attach['actor']==owner and text(attach['joint']) and ST.vec(attach['offset_world_m'],3),'attachment contradicts owner or lacks geometry')
+                hands=[h for h,val in st['people'][owner]['hands'].items() if val==pid]
+                if not any(attach['joint'] in (h[0]+'wrist',h[0]+'hand') for h in hands):
+                    un('actor',pid,'declared attachment joint contradicts semantic holding side');vals.append(None);continue
+                if M is not None:
+                    ACT.actor_joint(M,k,owner,attach['joint'])
+            else:need(ev[k] is None,'attachment without semantic owner')
+            vals.append(dict(owner=owner,mode=mode,attachment=attach,source=d['source']))
+        rows=piecewise(vals)
+        for old,r in zip(rows,rows[1:]):
+            if old['i'][1]+1!=r['i'][0]:continue
+            i=r['i'][0];cands=[a for a in acts.values() if pid in (a.get('target'),a.get('recipient')) and f(tim[a['id']]['effect'])==i and a['verb'] in ('give','take','grip','release','drop')]
+            if len(cands)!=1:un('actor',pid,'prop transition has no unique authored cause',r['i']);continue
+            a=cands[0];eid='prop-'+pid+'-'+a['id'];kind={'give':'transfer','take':'acquire','grip':'attach','release':'release','drop':'drop'}[a['verb']]
+            events.append(dict(id=eid,kind=kind,i=[i,i],subjects=sorted({x for x in (old['owner'],r['owner']) if x}),source='plan action '+a['id'],reason=a['verb'],responses=[],prop=pid,from_owner=old['owner'],to_owner=r['owner']))
+            r['transition_event']=eid;transitions.append(dict(entity=pid,event=eid,i=i))
+        prop_rows.append(dict(id=pid,max_speed_mps=d['max_speed_mps'],states=rows))
+    actor_plan=dict(format=ACT.INPUT,cast=cast,events=events,props=prop_rows,world_object_ids=sorted(O),cuts=cuts)
+    air_roster=None;air_spec=None;air=D['air']
+    weather_actions=[a for a in acts.values() if a['actor']=='world' and a['verb'] in ('gust','calm')]
+    if weather_actions and (not isinstance(air,dict) or not isinstance(S.get('wind'),dict) or S['wind']!=air.get('field')):
+        un('air','world','authored gust/calm lacks identical source-bound native field in metric stage; use wind adapter before compilation')
+    elif S.get('wind') is not None and (not isinstance(air,dict) or S['wind']!=air.get('field')):
+        un('air','world','metric stage wind differs from authored native field')
+    if not isinstance(air,dict):un('air','world','no independently authored air roster')
+    else:
+        need(set(air)=={'source','scope','entities','coverage','gravity_mps2','field'},'exact air directive fields required')
+        need(text(air['source']) and type(air['scope']) is list,'air source/scope missing')
+        scope=roster(air['scope'],'independent air scope');entities=roster(air['entities'],'air material entities')
+        need(set(scope)==set(entities),'air roster omits or adds independent named assets')
+        coverage=roster(air['coverage'],'independent effect coverage')
+        need(set(coverage)==set(C)|set(Q)|set(O),'air coverage does not account for all cast, props and world objects')
+        expected_ids=[]
+        for who,r in coverage.items():
+            need(text(r.get('source')) and type(r.get('effects')) is list and len(set(r['effects']))==len(r['effects']),'invalid effect scope declaration')
+            need(r['effects'] or text(r.get('none_reason')),'no air effects requires explicit evidence/reason')
+            expected_ids+=r['effects']
+            if not diagnostic and (not callable(material_verifier) or material_verifier(copy.deepcopy(r),None) is not True):
+                un('air',who,'complete approved effect inventory not independently verified')
+            if diagnostic and r.get('fixture') is not True:un('air',who,'diagnostic coverage requires explicit fixture')
+        need(len(expected_ids)==len(set(expected_ids)) and set(expected_ids)==set(scope),'effect scope inventory and declared subject coverage differ')
+        if not scope:un('air','world','empty air roster requires independent review')
+        try:
+            AIR.vector(air['gravity_mps2'],'gravity',missing_review=True);AIR.field(clock,air['field'])
+        except (ValueError,TypeError,KeyError) as exc:un('air','world','missing or invalid metric field/gravity: '+str(exc))
+        rows=[];spec=[]
+        for eid,r in scope.items():
+            e=entities[eid];source=r.get('source')
+            need(text(source) and type(r.get('source_sha256')) is str and re.fullmatch('[0-9a-f]{64}',r['source_sha256']),'missing asset source hash')
+            need(all(r.get(k)==e.get(k) for k in ('kind','mode','anchor')),'material entity differs from independent asset scope')
+            if r.get('anchor') is not None:need(r['anchor'].get('actor') in C,'foreign air actor')
+            need(e.get('material_source')==source,'material source differs from roster')
+            verified=False
+            if callable(material_verifier) and not diagnostic:
+                verified=material_verifier(copy.deepcopy(r),copy.deepcopy(e)) is True
+            if not verified:
+                if diagnostic and r.get('fixture') is True:un('air-review',eid,'synthetic material fixture only; no production authority')
+                else:un('air',eid,'approved exact design/material source not verified');continue
+            fields={'tether':('mass_kg','drag_kg_s','length_m','rest_world','stiffness_N_m','damping_kg_s','initial_tip_offset_m','initial_tip_velocity_mps','exposure'),
+                    'free':('mass_kg','drag_kg_s','initial_position_m','initial_velocity_mps','settle_surface','exposure'),
+                    'rigid':('position_m',)}
+            if e.get('mode') not in fields or any(k not in e or (e[k] is None and k!='settle_surface') for k in fields.get(e.get('mode'),())):
+                un('air',eid,'unknown or incomplete material geometry/physics');continue
+            try:
+                if e['mode']!='rigid':
+                    AIR.number(e.get('mass_kg'),'mass',minimum=0,strict=True,missing_review=True);AIR.number(e.get('drag_kg_s'),'drag',minimum=0,missing_review=True);AIR.exposure(clock,e.get('exposure'),eid)
+                for key in ('rest_world','initial_tip_offset_m','initial_tip_velocity_mps','initial_position_m','initial_velocity_mps','position_m'):
+                    if key in e:AIR.vector(e[key],key,missing_review=True)
+                for key in ('length_m','stiffness_N_m','damping_kg_s'):
+                    if key in e:AIR.number(e[key],key,minimum=0,strict=(key=='length_m'),missing_review=True)
+                if e['mode']=='free' and e['settle_surface'] is None:need(text(e.get('no_surface_reason')),'missing free particle support reason')
+                if e['mode']=='free' and e['settle_surface'] is not None:need(e['settle_surface'] in {x['id'] for x in S['surfaces']} and e.get('settle_contact',{}).get('model')=='inelastic_stop' and text(e.get('settle_contact',{}).get('source')),'missing particle collision source')
+            except (ValueError,TypeError,KeyError) as exc:un('air',eid,'invalid material/exposure: '+str(exc));continue
+            rows.append(dict(id=eid,kind=r['kind'],mode=r['mode'],anchor=r.get('anchor'),source=source,source_sha256=r['source_sha256']))
+            spec.append(copy.deepcopy(e))
+        if len(rows)==len(scope) and rows:
+            air_roster=dict(format='air-roster-1',entities=rows)
+            air_spec=dict(format=AIR.INPUT,gravity_mps2=air['gravity_mps2'],field=air['field'],entities=spec)
+    if any(r['lane'] in ('all','actor') for r in unresolved):actor_plan=None
+    if any(r['lane'] in ('all','air') for r in unresolved):air_roster=air_spec=None
+    tracks={}
+    if M is not None:
+        if actor_plan is not None:
+            try:tracks['actor']=ACT.compile_state(M,actor_plan);tracks['actor_findings']=ACT.check(M,actor_plan,tracks['actor'])
+            except (ValueError,TypeError,KeyError) as e:un('actor','world','native actor validation: '+str(e));actor_plan=None
+        if air_spec is not None:
+            try:tracks['air']=AIR.simulate(M,air_spec);tracks['air_findings']=AIR.check(M,air_spec,tracks['air'])
+            except (ValueError,TypeError,KeyError) as e:un('air','world','native material validation: '+str(e));air_roster=air_spec=None
+    for lane in ('actor','air'):
+        for finding in tracks.get(lane+'_findings',[]):
+            if finding.get('verdict')=='FAIL':un(lane,finding['entity'],finding['rule']+': '+finding['observed'],finding.get('i'))
+    return dict(format='world-plan-compile-1',production_blocking=True,status='BLOCKED' if any(r['lane'] in ('all','actor','air') for r in unresolved) else 'NEEDS REVIEW',
+                inputs=pins,diagnostic=diagnostic,actor_state_plan=actor_plan,air_roster=air_roster,air_spec=air_spec,tracks=tracks,
+                reaction_obligations=obligations,transitions=transitions,unresolved=unresolved)
+
+def compile_snapshot(snapshot,plan_id,stage_id,directives_id,motion_id=None,diagnostic=True):
+    """Registered snapshot replay of exact parent bytes. Caller must still run
+    real policy gates; this worker does not issue approvals or signatures."""
+    from motion import worker as W
+    q,h,entries=W.snapshot(snapshot)
+    selected={'plan':(plan_id,{'plan','plan-2','story-plan','data'}),
+              'stage':(stage_id,{'stage','motion-stage','data'}),
+              'directives':(directives_id,{'world-directives','data'})}
+    if motion_id is not None:selected['motion']=(motion_id,{'motion'})
+    need(len({v[0] for v in selected.values()})==len(selected),'registered inputs must be distinct')
+    raw={};pins={}
+    for k,(ident,kinds) in selected.items():
+        _,raw[k]=W.read_json(entries,ident,kinds);pins[k]=entries[ident]['sha256']
+    need(diagnostic is True,'registered compiler is diagnostic only until exact signed material authority is wired')
+    out=compile_world(raw['plan'],raw['stage'],raw['directives'],pins,motion_bytes=raw.get('motion'),diagnostic=diagnostic)
+    need(W.snapshot(q)[1:]==(h,entries),'registered inputs changed while compiling')
+    return out
+
+def serialized_outputs(out):
+    need(out['status']!='BLOCKED','world compile blocked; see unresolved report')
+    need(all(out.get(k) is not None for k in ('actor_state_plan','air_roster','air_spec')),'world compile incomplete')
+    return {name:canon(out[key])+b'\n' for name,key in (
+        ('actor-state-plan.json','actor_state_plan'),('air-roster.json','air_roster'),
+        ('air-spec.json','air_spec'))} | {'world-compile.json':canon(out)+b'\n'}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--inputs',type=Path);p.add_argument('--output',type=Path)
+    for k in ('plan','stage','directives','motion'):
+        p.add_argument('--'+k,required=k!='motion');p.add_argument('--'+k+'-sha256')
+    p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
+    try:
+        if a.inputs:
+            from motion import worker as W
+            need(a.output is not None,'registered attempt output required')
+            out=compile_snapshot(a.inputs,a.plan,a.stage,a.directives,a.motion,a.diagnostic)
+            if out['status']=='BLOCKED':
+                sys.stdout.buffer.write(canon(out)+b'\n');return 2
+            W.atomic_output(a.output,serialized_outputs(out));return 0
+        need(a.output is None,'raw CLI outputs report to stdout only')
+        keys=['plan','stage','directives']+(['motion'] if a.motion else []);pins={k:getattr(a,k+'_sha256') for k in keys}
+        out=compile_world(Path(a.plan).read_bytes(),Path(a.stage).read_bytes(),Path(a.directives).read_bytes(),pins,motion_bytes=Path(a.motion).read_bytes() if a.motion else None,diagnostic=a.diagnostic)
+        sys.stdout.buffer.write(canon(out)+b'\n');return 1 if out['status']=='BLOCKED' else 3
+    except (ValueError,TypeError,KeyError,OSError) as e:print('BLOCKED: '+str(e),file=sys.stderr);return 2
+if __name__=='__main__':raise SystemExit(main())
