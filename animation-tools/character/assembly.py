@@ -575,6 +575,7 @@ def _hands(c):
 
 def digits(mask, pitch, width=1.7):
     """how many digits stand out from the palm. Everything narrower than `width` finger spacings is taken off the hand, and the pieces counted."""
+    if not mask.any(): return 0
     ys, xs = np.nonzero(mask); hand = np.pad(mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(3 * pitch)).astype(np.uint8); d = int(round(width * pitch)) | 1
     palm = cv2.morphologyEx(hand, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d)))
     rest = (hand > 0) & (cv2.dilate(palm, np.ones((3, 3), np.uint8)) == 0); _, _, st, _ = cv2.connectedComponentsWithStats(rest.astype(np.uint8), connectivity=4)
@@ -594,8 +595,12 @@ def _model_hand(c, side, thickness):
 def _fingers_show(c, p):
     """is everything past the middle of the palm in sight? A sleeve or a cuff may cover the wrist"""
     if p.visible is None: return False
-    a = c.px[p.side + 'wrist']; v = c.bone(p.side + 'wrist', p.side + 'hand'); ys, xs = np.nonzero(p.mask); far = (np.stack([xs, ys], 1) - a) @ v > .6 * (v @ v)
-    return far.any() and float(p.visible[ys[far], xs[far]].mean()) >= .97
+    far = _past(c, p.side, p.mask, .6); return bool(far.any()) and float(p.visible[far].mean()) >= .97
+
+
+def _past(c, side, mask, share):
+    """the pixels of a hand further from the wrist than this share of the palm: scraps of wrist round a cuff are not digits"""
+    a = c.px[side + 'wrist']; v = c.bone(side + 'wrist', side + 'hand'); ys, xs = np.nonzero(mask); far = (np.stack([xs, ys], 1) - a) @ v > share * (v @ v); out = np.zeros_like(mask); out[ys[far], xs[far]] = True; return out
 
 
 def _fingers(c):
@@ -606,7 +611,7 @@ def _fingers(c):
         p = c.usable(key); pitch = _row(c, side) / 3
         if p is None: s.ask(_name(key), 'not judged: not drawn'); continue
         if pitch < TOL['finger_pixels']: s.ask(p, f'too small to count: {pitch:.1f} pixels from finger to finger'); continue
-        shown = p.visible if p.visible is not None else p.mask; got, again = (digits(shown, pitch, w) for w in (1.6, 1.8)); open_ = _fingers_show(c, p)
+        shown = _past(c, side, p.visible if p.visible is not None else p.mask, .15); got, again = (digits(shown, pitch, w) for w in (1.6, 1.8)); open_ = _fingers_show(c, p)
         if not open_ or any(digits(_model_hand(c, side, t), pitch, w) != 5 for t in (1., 1.3) for w in (1.6, 1.8)): s.ask(p, f'the fingers are closed, bent, seen edge on or partly covered in this pose, so they cannot be counted from the outline ({got} stand out)')
         elif got != again: s.ask(p, f'the outline gives {got} or {again} digits, depending on how it is measured')
         elif got > 5: s.bad(p, f'{got} digits stand out from the palm')
