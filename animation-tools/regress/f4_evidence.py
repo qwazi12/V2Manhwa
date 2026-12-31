@@ -305,6 +305,7 @@ RUN_LINES=[("rid=uuid.uuid4().hex[:12]; POL=PL.POLICY\n","rid=uuid.uuid4().hex[:
  ('note=f"stage {sid}; key {key}"','note=f"stage {sid}; receipt {slip}; key {key}"')]
 def propose():
     t=Path(RUN.__file__).read_text(); n=0
+    if all(w in t for w in('lineage.write_receipt(','lineage.unproven(','lineage.proven(',"'{inputs}'")): return 0      # the runner has them, in its own words
     for a,b in RUN_LINES:
         if b in t: continue
         assert t.count(a)==1,f'studio/run.py has moved on: {a[:60]}'; t=t.replace(a,b); n+=1
