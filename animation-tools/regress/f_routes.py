@@ -60,6 +60,16 @@ class Tests(unittest.TestCase):
                 v=GS.run_gates(m,name,PL.POLICY,GS.Ctx(R,{},f,m=m,id=name));self.assertEqual(v[g],'NEEDS REVIEW');self.assertTrue(any(x['verdict']=='PASS' for x in m.verdict(name,g)['evidence']))
                 f=reg(name,kind,name+'.json',b'{}',parents);v=GS.run_gates(m,name,PL.POLICY,GS.Ctx(R,{},f,m=m,id=name));self.assertEqual(v[g],'FAIL')
                 reg(name,kind,name+'.json',raw,parents)
+    def test_source_proof_shipped_routes(self):
+        sys.path.insert(0,str(R/'regress'))
+        from world_source_proof import Tests as Fixture
+        fx=Fixture('test_control');fx.setUp()
+        try:
+            self.assertEqual(GS.run_gates(fx.m,'ledger',PL.POLICY,fx.ctx('ledger'))['source-evidence'],'PASS')
+            self.assertEqual(GS.run_gates(fx.m,'directives',PL.POLICY,fx.ctx('directives'))['source-proof'],'PASS')
+            fx.ledger['claims'].pop();fx.save_ledger()
+            self.assertNotEqual(GS.run_gates(fx.m,'directives',PL.POLICY,fx.ctx('directives'))['source-proof'],'PASS')
+        finally:fx.tearDown()
     def test_actual_wind_route_stays_diagnostic(self):
         import wind_adapter as W
         with tempfile.TemporaryDirectory() as tmp:

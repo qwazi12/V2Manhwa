@@ -100,7 +100,7 @@ def g_rig(c):
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG
-from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW
+from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE
@@ -111,11 +111,14 @@ sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as M
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
 WINDCODE=['world/wind_worker.py','world/wind_adapter.py','world/motion3_air.py','motion/worker.py','grey3d/motion3_clock.py','gates/rendered.py']
+WSPCODE=['world/source_proof.py','assets/pack_gate.py','world/plan_world.py','world/wind_adapter.py','finish/cel_on_record.py']
 WORLDPLAN=NATIVE+['world/plan_world.py','world/actor_state.py','world/motion3_air.py','motion/stage.py','grey3d/motion3_clock.py']
 PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 ROUTES={
+ 'world-source-evidence':{'source-evidence':(WSP.ledger_gate,WSPCODE)},
+ 'world-directives':{'source-proof':(WSP.gate,WSPCODE)},
  'plan':{'coverage':(LEG.coverage,LEGCODE),'frames':(LEG.frames,LEGCODE)},
  'sheet':{'sheet':(LEG.artifact,LEGCODE)},
  'cel':{'cel':(LEG.artifact,LEGCODE)},
@@ -128,14 +131,14 @@ ROUTES={
  'wind-source':{'wind-source':(WW.gate,WINDCODE)},
  'wind-contract':{'wind-contract':(WW.gate,WINDCODE)},
  'wind-pin':{'wind-pin':(WW.gate,WINDCODE)},
- 'wind-field':{'wind':(NG.wind,NATIVE+['world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-wind':(WPH.gate,['world/wind_physical.py','world/wind_adapter.py','world/motion3_air.py','studio/native_gates.py','grey3d/motion3_clock.py'])},
- 'actor-state-plan':{'plan':(NG.world_compile,WORLDPLAN)},
- 'air-spec':{'spec':(NG.world_compile,WORLDPLAN)},
- 'air-roster':{'roster':(NG.world_compile,WORLDPLAN)},
- 'world-compile':{'compile':(NG.world_compile,WORLDPLAN)},
+ 'wind-field':{'wind':(NG.wind,NATIVE+['world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-wind':(WPH.gate,['world/wind_physical.py','world/wind_adapter.py','world/motion3_air.py','studio/native_gates.py','grey3d/motion3_clock.py']),'source-proof':(WSP.gate,WSPCODE)},
+ 'actor-state-plan':{'plan':(NG.world_compile,WORLDPLAN),'source-proof':(WSP.gate,WSPCODE)},
+ 'air-spec':{'spec':(NG.world_compile,WORLDPLAN),'material-proof':(WSP.gate,WSPCODE)},
+ 'air-roster':{'roster':(NG.world_compile,WORLDPLAN),'material-proof':(WSP.gate,WSPCODE)},
+ 'world-compile':{'compile':(NG.world_compile,WORLDPLAN),'source-proof':(WSP.gate,WSPCODE)},
  'actor-state-tracks':{'actors':(WG.actors,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py'])},
  'air-tracks':{'air':(WG.air,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py'])},
- 'background-layout':{'layout':(BGC.layout,['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
+ 'background-layout':{'layout':(BGC.layout,['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py']),'source-proof':(WSP.gate,WSPCODE)},
  'background-plate-catalog':{'catalog':(BGC.catalog,['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
  'background-requests':{'background-plan':(BG.gate,['world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
  'sound-worker-pcm':{'sound-worker-pcm':(SW.pcm_gate,['finish/sound_worker.py','finish/soundplan.py','gates/soundtrack.py','narration/align.py','grey3d/motion3_clock.py','world/wind_adapter.py','world/motion3_air.py'])},
