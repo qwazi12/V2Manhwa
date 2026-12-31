@@ -340,7 +340,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
                 inputs=pins,diagnostic=diagnostic,actor_state_plan=actor_plan,air_roster=air_roster,air_spec=air_spec,tracks=tracks,
                 reaction_obligations=obligations,transitions=transitions,unresolved=unresolved)
 
-def compile_snapshot(snapshot,plan_id,stage_id,directives_id,motion_id=None,diagnostic=True):
+def compile_snapshot(snapshot,plan_id,stage_id,directives_id,motion_id=None,diagnostic=True,*,roster_id=None):
     """Registered snapshot replay of exact parent bytes. Caller must still run
     real policy gates; this worker does not issue approvals or signatures."""
     from motion import worker as W
@@ -349,37 +349,50 @@ def compile_snapshot(snapshot,plan_id,stage_id,directives_id,motion_id=None,diag
               'stage':(stage_id,{'stage','motion-stage','data'}),
               'directives':(directives_id,{'world-directives','data'})}
     if motion_id is not None:selected['motion']=(motion_id,{'motion'})
+    if roster_id is not None:need(roster_id not in {v[0] for v in selected.values()},'air roster must be separate registered parent')
     need(len({v[0] for v in selected.values()})==len(selected),'registered inputs must be distinct')
     raw={};pins={}
     for k,(ident,kinds) in selected.items():
         _,raw[k]=W.read_json(entries,ident,kinds);pins[k]=entries[ident]['sha256']
     need(diagnostic is True,'registered compiler is diagnostic only until exact signed material authority is wired')
     out=compile_world(raw['plan'],raw['stage'],raw['directives'],pins,motion_bytes=raw.get('motion'),diagnostic=diagnostic)
+    if roster_id is not None:
+        _,roster_bytes=W.read_json(entries,roster_id,{'air-roster'})
+        need(out.get('air_roster') is not None and roster_bytes==canon(out['air_roster'])+b'\n','registered air roster differs from independent compiler replay')
+        rr=entries[roster_id];out['registered_roster']=dict(id=roster_id,sha256=rr['sha256'],version=rr['version'],fingerprint=rr['fingerprint'])
     need(W.snapshot(q)[1:]==(h,entries),'registered inputs changed while compiling')
     return out
 
-def serialized_outputs(out):
+def serialized_outputs(out,emit='bundle'):
+    """Standalone bundle is diagnostic fixture only. Registered spec production
+    MUST be split and consume a separately registered typed roster parent."""
     need(out['status']!='BLOCKED','world compile blocked; see unresolved report')
     need(all(out.get(k) is not None for k in ('actor_state_plan','air_roster','air_spec')),'world compile incomplete')
-    return {name:canon(out[key])+b'\n' for name,key in (
-        ('actor-state-plan.json','actor_state_plan'),('air-roster.json','air_roster'),
-        ('air-spec.json','air_spec'))} | {'world-compile.json':canon(out)+b'\n'}
+    names={'actor-state-plan':'actor_state_plan','air-roster':'air_roster','air-spec':'air_spec','world-compile':None}
+    need(emit in names or emit=='bundle','unknown world emission')
+    if emit=='air-spec':need(out.get('registered_roster') is not None,'air-spec emission needs exact registered typed roster parent')
+    if emit!='bundle':
+        key=names[emit];return {emit+'.json':canon(out[key] if key else out)+b'\n'}
+    return {name+'.json':canon(out[key] if key else out)+b'\n' for name,key in names.items()}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--inputs',type=Path);p.add_argument('--output',type=Path)
+    p.add_argument('--emit',choices=('actor-state-plan','air-roster','air-spec','world-compile'),help='registered single department output; spec requires --roster')
+    p.add_argument('--roster',help='exact registered typed air-roster parent ID for spec emission')
     for k in ('plan','stage','directives','motion'):
         p.add_argument('--'+k,required=k!='motion');p.add_argument('--'+k+'-sha256')
     p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
     try:
         if a.inputs:
             from motion import worker as W
-            need(a.output is not None,'registered attempt output required')
-            out=compile_snapshot(a.inputs,a.plan,a.stage,a.directives,a.motion,a.diagnostic)
+            need(a.output is not None and a.emit is not None,'registered attempt output and explicit --emit required; sibling bundle forbidden')
+            need((a.emit=='air-spec')==(a.roster is not None),'air-spec requires its exact registered roster parent, other emissions must omit it')
+            out=compile_snapshot(a.inputs,a.plan,a.stage,a.directives,a.motion,a.diagnostic,roster_id=a.roster)
             if out['status']=='BLOCKED':
                 sys.stdout.buffer.write(canon(out)+b'\n');return 2
-            W.atomic_output(a.output,serialized_outputs(out));return 0
-        need(a.output is None,'raw CLI outputs report to stdout only')
+            W.atomic_output(a.output,serialized_outputs(out,a.emit));return 0
+        need(a.output is None and a.emit is None and a.roster is None,'raw CLI outputs report to stdout only')
         keys=['plan','stage','directives']+(['motion'] if a.motion else []);pins={k:getattr(a,k+'_sha256') for k in keys}
         out=compile_world(Path(a.plan).read_bytes(),Path(a.stage).read_bytes(),Path(a.directives).read_bytes(),pins,motion_bytes=Path(a.motion).read_bytes() if a.motion else None,diagnostic=a.diagnostic)
         sys.stdout.buffer.write(canon(out)+b'\n');return 1 if out['status']=='BLOCKED' else 3

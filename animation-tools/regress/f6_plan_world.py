@@ -93,4 +93,31 @@ class Tests(unittest.TestCase):
             with self.assertRaises(worker.Refused):worker.atomic_output(dest,artifacts)
             (root/'stage.json').write_bytes(b'{}')
             with self.assertRaises(worker.Refused):W.compile_snapshot(snap,'plan','stage','directives')
+    def test_split_spec_requires_exact_registered_typed_roster(self):
+        import subprocess,os
+        from motion import worker
+        p,s,d=data(0)
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t).resolve();entries={}
+            def add(i,kind,raw):
+                q=root/(i+'.json');q.write_bytes(raw)
+                entries[i]=dict(version=1,fingerprint='1'*64,sha256=W.raw_sha(raw),path=str(q),kind=kind,draft=True,draws=None,parents=[])
+            for i,kind,obj in [('plan','plan-2',p),('stage','stage',s),('directives','world-directives',d)]:add(i,kind,W.canon(obj))
+            snap=root/'inputs.json';snap.write_bytes(W.canon(entries))
+            out=W.compile_snapshot(snap,'plan','stage','directives')
+            with self.assertRaisesRegex(W.WorldPlanError,'registered typed roster'):W.serialized_outputs(out,'air-spec')
+            roster=W.serialized_outputs(out,'air-roster')['air-roster.json'];add('roster','air-roster',roster);snap.write_bytes(W.canon(entries))
+            with_roster=W.compile_snapshot(snap,'plan','stage','directives',roster_id='roster')
+            self.assertEqual(with_roster['registered_roster']['sha256'],W.raw_sha(roster))
+            self.assertEqual(W.serialized_outputs(with_roster,'air-spec')['air-spec.json'],W.serialized_outputs(out)['air-spec.json'])
+            cmd=[sys.executable,str(R/'world/plan_world.py'),'--inputs',str(snap),'--plan','plan','--stage','stage','--directives','directives','--diagnostic','--output',str(root/'spec'),'--emit','air-spec','--roster','roster']
+            proc=subprocess.run(cmd,capture_output=True,env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1'})
+            self.assertEqual(proc.returncode,0,proc.stderr.decode());self.assertEqual([x.name for x in (root/'spec').iterdir()],['air-spec.json'])
+            # A new raw pin on changed roster cannot replace the independent
+            # expected compiled bytes.
+            bad=copy.deepcopy(out['air_roster']);bad['entities'][0]['kind']='cloth'
+            add('roster','air-roster',W.canon(bad)+b'\n');snap.write_bytes(W.canon(entries))
+            with self.assertRaisesRegex(W.WorldPlanError,'differs from independent'):W.compile_snapshot(snap,'plan','stage','directives',roster_id='roster')
+            add('roster','data',roster);snap.write_bytes(W.canon(entries))
+            with self.assertRaises(worker.Refused):W.compile_snapshot(snap,'plan','stage','directives',roster_id='roster')
 if __name__=='__main__':unittest.main(verbosity=2)
