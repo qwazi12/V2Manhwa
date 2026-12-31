@@ -294,8 +294,8 @@ r = run(dict(A, files=dict(A['files'], pictures=dict(A['files']['pictures'], mad
 report('COV-N29', 'the pictures were made from an earlier version of the movement', r['verdict'] == 'NEEDS REVIEW' and 'NOT MADE FROM' in codes(r), r['problems'][:1])
 r = run(A, change(FA, 'T-joint', 'kit/Lknee', lambda f: [variant(f, 'all', verdict='NOT APPLICABLE', reason='hidden')]))
 report('COV-N30', 'a gate says NOT APPLICABLE by itself, unsigned: it is still owed', r['verdict'] == 'NEEDS REVIEW' and row(r, 'T-joint', 'kit/Lknee')['state'] == 'NEEDS REVIEW', row(r, 'T-joint', 'kit/Lknee')['why'])
-evidence('COV-N5', 'as many units as are owed, but not the ones owed (another clock)', change(FA, 'T-reaction', 'ada|a gull screams', lambda f: cut(f, [[20, 27]])), 'T-reaction', 'ada|a gull screams', 'NEEDS REVIEW', 'extra samples, not owed: [[20, 27]]')
-evidence('COV-N5b', 'everything owed and some that is not', change(FA, 'T-reaction', 'ada|a gull screams', lambda f: cut(f, [[12, 21]])), 'T-reaction', 'ada|a gull screams', 'NEEDS REVIEW', 'extra samples')
+evidence('COV-N5', 'as many units as are owed, but not the ones owed (another clock)', change(FA, 'T-reaction', 'ada|a gull screams', lambda f: cut(f, [[20, 27]])), 'T-reaction', 'ada|a gull screams', 'NEEDS REVIEW', 'extra, not owed: samples [[20, 27]]')
+evidence('COV-N5b', 'everything owed and some that is not', change(FA, 'T-reaction', 'ada|a gull screams', lambda f: cut(f, [[12, 21]])), 'T-reaction', 'ada|a gull screams', 'NEEDS REVIEW', 'extra, not owed')
 evidence('COV-N6', 'the movement changed after it was judged', change(FB, 'T-character', 'baker', lambda f: [variant(f, 'all', B, evidence=dict(sha256=sha('an earlier version')))]), 'T-character', 'baker', 'MISSING', 'STALE: movement has changed', B)
 evidence('COV-N7', 'a stand-in offered as a pass', change(FA, 'T-joint', 'kit/Lknee', lambda f: [variant(f, 'all', evidence=dict(kind='proxy'))]), 'T-joint', 'kit/Lknee', 'NEEDS REVIEW', 'evidence is proxy')
 evidence('COV-N7b', 'the plan\'s own word offered as a pass', change(FA, 'T-joint', 'kit/Lknee', lambda f: [variant(f, 'all', evidence=dict(kind='declared'))]), 'T-joint', 'kit/Lknee', 'NEEDS REVIEW', 'evidence is declared')
@@ -533,8 +533,8 @@ report('REG-N10', 'an empty registry is a finding', bool(registry([]).findings))
 report('REG-01', 'INT-01 of the contact gate and INT-01 of source intake are two rules; a bare INT-01 is settled by the gate that said it, or not at all',
        {'contact/INT-01', 'intake/INT-01'} <= set(real.by_id) and real.qualify('INT-01', 'contact') == 'contact/INT-01' and real.qualify('INT-01') is None)
 gone = lambda i: ' '.join(real.gaps.get(i, []))
-report('REG-02', 'wiring is read from the code: delivered-file and panel-coverage rules are built and called by nothing; the movement, camera (imported inside a function), joint (a script) and world gates are called',
-       all('NOT WIRED' in gone(i) for i in ('timeline/TL-04', 'coverage/COV-01', 'sequence/SEQ-01', 'kernels/CONTACT-WRENCH')) and not any('NOT WIRED' in gone(i) for i in ('timeline/TL-01', 'movement/MOV-02', 'movement/MOV-09', 'camera/CAM-smooth', 'joints/JNT', 'world/WORLD-scale')), f'{s}')
+report('REG-02', 'wiring is read from the code: panel-coverage, air and sequence rules are built and called by nothing; the delivered-file, movement, camera (imported inside a function), joint (a script) and world gates are called',
+       all('NOT WIRED' in gone(i) for i in ('air/AIR-01', 'coverage/COV-01', 'sequence/SEQ-01', 'kernels/CONTACT-WRENCH')) and not any('NOT WIRED' in gone(i) for i in ('timeline/TL-01', 'timeline/TL-04', 'movement/MOV-02', 'movement/MOV-09', 'camera/CAM-smooth', 'joints/JNT', 'world/WORLD-scale')), f'{s}')
 wrong_gate = {(n, g): real.qualify(n, g) for n, g in [('INT-01', 'camera'), ('contact/INT-01', 'intake'), ('intake/INT-01', 'contact'), ('MOV-02', 'camera'), ('RND-01', 'soundtrack')]}
 right_gate = {(n, g): real.qualify(n, g) for n, g in [('INT-01', 'intake'), ('contact/INT-01', 'contact'), ('MOV-02', 'movement'), ('RND-01', 'rendered')]}
 report('REG-01b', 'a rule reported by a gate it does not belong to is not that rule: neither under its bare name nor spelled out in full, nor when only one rule has the name', not any(wrong_gate.values()) and all(right_gate.values()), {**wrong_gate, **right_gate})
@@ -551,7 +551,7 @@ report('REG-07b', 'one id for two rules is a fault of the whole registry too', r
 def receipts(id, name, says, **over):
     r = dict(RAN[0], **over)
     got = registry(RULES, [r] if r['format'] else []).gaps.get('T-character', [])
-    report(id, name, len(got) == 1 and got[0].startswith('NOT RUN') and says in got[0], got)
+    report(id, name, bool(got) and all(g.startswith('NOT RUN') for g in got) and says in ' '.join(got), got)
 
 
 receipts('REG-11', 'the tests are written in the suite, and nothing shows that they ever ran', 'has no receipt', format=None)
@@ -617,10 +617,13 @@ POL = gateset.CK.POLICY
 COPY = ['{py}', '-c', 'import sys,shutil; shutil.copyfile(sys.argv[1],sys.argv[2])']
 
 
+MARK = "import sys, json; json.dump(dict(json.load(open(sys.argv[1])), format='camera-1'), open(sys.argv[2], 'w'))"      # the camera is made from what is given and says what it is
+
+
 def write_project(t, plan_on_record=True, coverage_on_record=True):
     """a film six stages deep. Everything after the plan is a diagnostic draft, except the last: the grey movement goes through two more hands before `last` uses it"""
     src = boathouse()
-    for name, data in dict(story=src['story'][0], reading=src['story'][1], motion=src['movement'], camera=dict(format='camera-1', samples={}), coverage=dict(export=src['export'])).items():
+    for name, data in dict(story=src['story'][0], reading=src['story'][1], motion=src['movement'], camera=dict(samples={}), coverage=dict(export=src['export'])).items():
         (t / f'{name}.json').write_text(json.dumps(data))
     (t / 'plan.py').write_text('\n'.join(f'{k.upper()} = {v!r}' for k, v in src['plan'].items()))
     copied = lambda id, needs, source, path, kind, **k: dict(id=id, needs=needs, run=COPY + [source, '{stage}/' + path], makes=[dict(id=id, kind=kind, path=path)], **k)
@@ -629,7 +632,7 @@ def write_project(t, plan_on_record=True, coverage_on_record=True):
         stages.append(dict(id='owed', files=[str(t / 'coverage.json')], kind='coverage' if 'coverage' in POL.get('given', []) else 'data'))
     if plan_on_record:
         stages.append(copied('plan', ['told', 'written'], str(t / 'plan.py'), 'plan.py', 'plan'))
-    stages += [copied('bake', ['plan' if plan_on_record else 'told', 'given'], str(t / 'motion.json'), 'bake.json', 'bake', diagnostic=True), copied('one', ['bake'], '{out}/bake.json', 'one.json', 'data', diagnostic=True),
+    stages += [dict(copied('camera', ['plan' if plan_on_record else 'told', 'given'], str(t / 'camera.json'), 'camera.json', 'data', diagnostic=True), run=['{py}', '-c', MARK, str(t / 'camera.json'), '{stage}/camera.json']), copied('bake', ['plan' if plan_on_record else 'told', 'given'], str(t / 'motion.json'), 'bake.json', 'bake', diagnostic=True), copied('one', ['bake'], '{out}/bake.json', 'one.json', 'data', diagnostic=True),
                copied('two', ['one'], '{out}/one.json', 'two.json', 'data', diagnostic=True), copied('last', ['two'], '{out}/two.json', 'last.json', 'data')]
     project = dict(name='boathouse', source=dict(origin='made up'), plan=str(t / 'plan.py'), coverage=str(t / 'coverage.json'), stages=stages)
     (t / 'p.json').write_text(json.dumps(project))

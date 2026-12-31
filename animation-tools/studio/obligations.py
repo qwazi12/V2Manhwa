@@ -1118,7 +1118,7 @@ def check(pack, findings, registry=None, trust=None, ledger=None):
 
 # ---- the runner's own record
 
-PLAN_NAMES = ('SHOTS', 'STATES', 'EVENTS', 'SOURCE_CAST', 'BEATS', 'PANELS', 'DIALOGUE', 'NARRATION', 'CAST', 'FORCES', 'CONTACTS', 'RELATIONS', 'POSES', 'TRANSITIONS', 'ENTITIES')
+PLAN_NAMES = ('SHOTS', 'STATES', 'EVENTS', 'SOURCE_CAST', 'BEATS', 'PANELS', 'ACTIONS', 'EXCLUDED', 'DIALOGUE', 'NARRATION', 'CAST', 'FORCES', 'CONTACTS', 'RELATIONS', 'POSES', 'TRANSITIONS', 'ENTITIES')
 PART_OF = {k: role for role, kinds in ROLE_KINDS.items() for k in kinds if k != 'data'}      # artifact kind -> what the file is in the film
 FORMAT_OF = {**dict.fromkeys(STORY_FORMATS, 'story'), 'camera-1': 'camera'}      # plain data that says in the file what it is
 EXTRA = ('assets', 'layers', 'exposures', 'sound', 'export', 'waivers')

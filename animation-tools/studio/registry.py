@@ -783,7 +783,7 @@ def gaps(row, wires, receipts, now):
             out.append((code, 'none named'))
         elif dead:
             out.append((code, '; '.join(dead)))
-        else:
+        elif not problem:
             idle = [w for w in (not_run(x, row, receipts, now) for x in refs) if w]
             if idle:
                 out.append(('NOT RUN', f'{field}: ' + '; '.join(idle)))
@@ -826,6 +826,20 @@ def validate(rules, wires=None, extra=(), receipts=None, now=None):
     return out
 
 
+def own_gates():
+    """file -> the gates that are this file: the first file of their route, or the one their function is in. A gate that only borrows
+    something from a file does not speak for that file's rules"""
+    import gateset
+    own = {}
+    for gates in gateset.ROUTES.values():
+        for gate, (function, files) in gates.items():
+            module = sys.modules.get(getattr(function, '__module__', None))
+            home = Path(getattr(module, '__file__', None) or R).resolve()
+            for file in {files[0], home.relative_to(R).as_posix() if home.is_relative_to(R) else ''} - {'studio/gateset.py', '', '.'}:
+                own.setdefault(file, set()).add(gate)
+    return own
+
+
 class Registry:
     """the rules with their gaps and wiring worked out once"""
 
@@ -845,6 +859,7 @@ class Registry:
             self.gaps.setdefault(f['entity'], []).append(f"{f['code']}: {f['observed']}")
         # a fault of the registry itself: nobody knows which rules are missing, so nothing judged by it can pass
         self.faults = [f for f in self.findings if f['entity'] not in self.by_id or f['code'] in ('UNREADABLE', 'EMPTY', 'DUPLICATE ID')]
+        self.own = own_gates() if wires is None else {}
         self.said_by = {}                                   # file -> the gates of the policy that reach it
         for (file, _), routes in self.wires.items():
             self.said_by.setdefault(file, set()).update(r.partition('/')[2] for r in routes if '/' in r)
@@ -863,7 +878,7 @@ class Registry:
         fits only one rule or is spelled out in full. A bare name two families use is settled by the gate, or not at all"""
         hits = [self.by_id[name]] if name in self.by_id else [r for r in self.rules if r.get('emits') == name]
         if gate:
-            hits = [r for r in hits if gate in {r.get('gate'), r.get('family')} | self.said_by.get(checker_file(r), set())]
+            hits = [r for r in hits if gate in {r.get('gate'), r.get('family')} | (self.own.get(checker_file(r)) or self.said_by.get(checker_file(r), set()))]
         return hits[0]['id'] if len(hits) == 1 else None
 
     def summary(self):
