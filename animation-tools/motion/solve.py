@@ -309,13 +309,18 @@ class Solver:
                 w[k] = (ease((k - st['a']) / r) if st['a'] > 0 and not (i and S[i - 1]['b'] + 1 == st['a']) else 1.) * (ease((st['b'] - k) / r) if st['b'] < n - 1 and not (i + 1 < len(S) and S[i + 1]['a'] == st['b'] + 1) else 1.)
                 if i + 1 < len(S) and S[i + 1]['a'] > st['b'] + 1:
                     nx = S[i + 1]; k = np.arange(st['b'] + 1, nx['a']); q = (k - st['b']) / (nx['a'] - st['b']); p0 = pos[st['b']]; p1 = nx['p'] if nx.get('path') is None else nx['path'][0]; e = ease(q)[:, None]
-                    lift = .07 * M['leg'] + .5 * abs(p1[1] - p0[1])
+                    lift = (.12 if nx.get('run_swing') else .07) * M['leg'] + .5 * abs(p1[1] - p0[1])
                     if nx.get('path') is not None:
                         dt=1/hz;T=(nx['a']-st['b'])*dt;v1=(nx['path'][1]-nx['path'][0])*hz
                         acc=(nx['path'][2]-2*nx['path'][1]+nx['path'][0])*hz**2 if len(nx['path'])>2 else np.zeros(3)
                         pos[k]=quintic(p0,np.zeros(3),np.zeros(3),p1,v1,acc,T,q*T)
                     else: pos[k]=p0+(p1-p0)*e
-                    pos[k] += UP*lift*(16*q*q*(1-q)**2)[:,None]; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]          # the foot leaves the ground at once: no hovering
+                    profile=16*q*q*(1-q)**2
+                    if nx.get('run_swing'):
+                        # Ease acceleration off both contact boundaries without
+                        # discarding the high-clearance mid-flight trajectory.
+                        eps=.035; profile*=q*(1-q)/((q+eps)*(1-q+eps))*((.5+eps)/.5)**2
+                    pos[k] += UP*lift*profile[:,None]; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]          # the foot leaves the ground at once: no hovering
                 elif i + 1 == len(S) and st['b'] < n - 1: pos[st['b'] + 1:] = pos[st['b']]; yaw[st['b'] + 1:] = st['yaw']
             P.ankle[s] = pos + UP * M['ankle_h']; P.fyaw[s] = yaw; P.w[s] = w; P.sup[s] = pos + np.stack([np.sin(np.radians(yaw)), 0 * yaw, np.cos(np.radians(yaw))], 1) * M['sole_fwd']
         W = P.w['L'] + P.w['R']; P.cop = (P.w['L'][:, None] * P.sup['L'] + P.w['R'][:, None] * P.sup['R']) / np.maximum(W, 1e-9)[:, None]
@@ -328,15 +333,57 @@ class Solver:
 
     # ---- 3 height
     def height(self, P):
-        B = P.B; n, hz = self.n, self.hz; M = P.M; Y = P.cop[:, 1] + M['com_h'] - B.crouch; S = round(.67 * math.sqrt(M['leg'] / G) * hz); dt = 1 / hz; F = sorted(B.flights); ends = []
+        B = P.B; n, hz = self.n, self.hz; M = P.M; Y = P.cop[:, 1] + M['com_h'] - B.crouch; S = round(.67 * math.sqrt(M['leg'] / G) * hz); dt = 1 / hz; F = sorted(B.flights); ends = []; baseline=Y.copy()
         for i, (a, b) in enumerate(F):
             T = (b - a) * dt; v0 = (Y[b] - Y[a] + G * T * T / 2) / T; t = np.arange(b - a + 1) * dt; ya = Y[a]; ends.append((a, b, v0, v0 - G * T, ya, Y[b])); Y[a:b + 1] = ya + v0 * t - G * t * t / 2
-        for i, (a, b, v0, v1, ya, yb) in enumerate(ends):
-            prev = ends[i - 1] if i else None; wa = prev[1] if prev and a - prev[1] <= 2 * S else max(0, a - S); t = np.arange(a - wa + 1) * dt
-            Y[wa:a + 1] += quintic(0, prev[3] if prev and wa == prev[1] else 0, -G if prev and wa == prev[1] else 0, 0, v0, -G, t[-1], t)[:, 0]
-            if i + 1 == len(ends) or ends[i + 1][0] - b > 2 * S: wb = min(n - 1, b + S); t = np.arange(wb - b + 1) * dt; Y[b:wb + 1] += quintic(0, v1, -G, 0, 0, 0, t[-1], t)[:, 0]
+        def bridge(start,end,v0,v1,y0,y1,push0,push1):
+            """Integrate a continuous, nonnegative ground reaction to meet exact
+            adjacent ballistic height/velocity boundaries. Coefficients are
+            solved from impulse and displacement, never clipped after solving."""
+            T=(end-start)*dt
+            if T<=0:raise Refused(self.request_at(B,start),'no ground interval between ballistic contacts',actor=B.id,sample=start)
+            # Endpoint boundary force uses narrow, nonnegative polynomials.
+            # Two nonnegative interior beta-pulse bases provide independently
+            # tunable impulse and moment (centre .2 and .8).
+            poly=np.polynomial.Polynomial
+            unit=poly([0.,1.]);comp=poly([1.,-1.])
+            base=push0*comp**7+push1*unit**7
+            pulse=[unit*comp**7,unit**7*comp]
+            integ=lambda p:float(p.integ()(1.))
+            moment=lambda p:integ(p*comp)
+            dv=(v1-v0)/T+G-integ(base)
+            dy=(y1-y0-v0*T)/T**2+G/2-moment(base)
+            weights=np.linalg.solve([[integ(p) for p in pulse],[moment(p) for p in pulse]],[dv,dy])
+            if np.min(weights)<-1e-8:
+                raise Refused(self.request_at(B,start),'adjacent flight boundaries require tensile ground reaction; the gait interval is infeasible',actor=B.id,sample=start)
+            force=base+sum((w*p for w,p in zip(weights,pulse)),poly([0.]))
+            roots=force.deriv().roots()
+            critical=[0.,1.]+[float(x.real) for x in roots if abs(x.imag)<1e-10 and 0<x.real<1]
+            if max(force(np.array(critical)))>3.5*G:
+                raise Refused(self.request_at(B,start),'flight transition asks more than 3.5 body weights of peak reaction',actor=B.id,sample=start)
+            c=(force-poly([G])).coef
+            u=np.arange(end-start+1,dtype=float)/(end-start)
+            double=np.r_[0.,0.,[q/((i+1)*(i+2)) for i,q in enumerate(c)]]
+            Y[start:end+1]=y0+v0*T*u+T*T*np.polynomial.polynomial.polyval(u,double)
+        def base_boundary(k):
+            if 0<k<n-1:
+                v=(baseline[k+1]-baseline[k-1])/(2*dt)
+                push=G+(baseline[k+1]-2*baseline[k]+baseline[k-1])/(dt*dt)
+            else:v=0.;push=G
+            if push<0 or not math.isfinite(push):raise Refused(self.request_at(B,k),'baseline height requires tensile ground force',actor=B.id,sample=k)
+            return v,push
+        for i,(a,b,v0,v1,ya,yb) in enumerate(ends):
+            prev=ends[i-1] if i else None
+            wa=prev[1] if prev and a-prev[1]<=2*S else max(0,a-S)
+            bv,bp=(prev[3],0.) if prev and wa==prev[1] else base_boundary(wa)
+            bridge(wa,a,bv,v0,float(Y[wa]),ya,bp,0.)
+            if i+1==len(ends) or ends[i+1][0]-b>2*S:
+                wb=min(n-1,b+S)
+                bv,bp=base_boundary(wb)
+                bridge(b,wb,v1,bv,yb,float(Y[wb]),0.,bp)
         acc = np.zeros(n); acc[1:-1] = (Y[2:] - 2 * Y[1:-1] + Y[:-2]) * hz * hz; push = G + acc
         for a, b in F: push[a:b + 1] = 0.
+        if F and push.max()>3.5*G+1e-3:raise Refused(self.request_at(B,int(push.argmax())),'native ground reaction exceeds bounded 3.5 body weights',actor=B.id,sample=int(push.argmax()))
         if push.min() < -.5: k = int(push.argmin()); raise Refused(self.request_at(B, k), f'{B.id}: at sample {k} the ground would have to pull the body down ({push[k]:.1f} m/s2): the height changes too fast', actor=B.id, sample=k)
         push = np.maximum(push, 0.) * B.push; drop = np.cumsum(np.cumsum((B.push - 1) * np.maximum(G + acc, 0.)) * dt) * dt          # with less push than weight the body falls
         P.Y = Y + drop; P.push = push; P.hgt = np.maximum(.2, P.Y - P.cop[:, 1])
@@ -813,7 +860,7 @@ def solve(stage, skeletons):
         S.stage_sha = stage_sha(stage); M = S.run()
         if M is not None:
             json.dumps(M,allow_nan=False)
-            hard={'slip','fall','support','pull','grab','release'}
+            hard={'run','slip','fall','support','pull','grab','release'}
             if any(r['verb'] in hard for r in stage['requests']):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
@@ -831,6 +878,28 @@ def solve(stage, skeletons):
                     failed=[dict(rule=f['rule'],observed=f.get('observed'),entity=f.get('entity'),at=f.get('at')) for f in findings if f['verdict']=='FAIL']
                     if failed:
                         return None,[dict(request=None,why='independent native physical gates refused the solved action',findings=failed)]
+                    if any(r['verb']=='run' for r in stage['requests']):
+                        # A planned flight is not proof. Reconstruct the actual
+                        # quantized FK and all contact geometries using F3.
+                        # Require an independently measured uninterrupted air
+                        # interval for every planned airborne phase.
+                        obs=temporal.Motion(M,root);K=support.Contacts(obs);U=support.Units(obs,K)
+                        witnesses={}
+                        for who,P in S.people.items():
+                            if not P.B.flights:continue
+                            under,known=U.under((who,));air=known & ~np.array([bool(q) for q in under]);C=U.centre((who,));actual=[]
+                            for a,b in P.B.flights:
+                                spans=[(x+a,y+a) for x,y in support.runs(air[a:b+1])]
+                                x,y=max(spans,key=lambda q:q[1]-q[0],default=(a,a))
+                                if (y-x)/obs.hz<.04:raise Refused(None,'planned run flight has no sustained measured airborne interval',actor=who,sample=a)
+                                vy,side,uncertainty=support.free_fall(obs,C,x,y)
+                                # Exact numerical motion witness only: calibrated
+                                # source/body uncertainties still require review.
+                                if abs(vy+G)>.5 or side>.5:
+                                    raise Refused(None,'measured airborne run does not follow ballistic COM',actor=who,sample=x)
+                                actual.append(dict(planned=[a,b],measured=[x,y],vertical_mps2=float(vy),side_mps2=float(side),gate_uncertainty_mps2=float(uncertainty)))
+                            witnesses[who]=actual
+                        M['solver']['airborne_run_witness']=witnesses
                     M['solver']['independent_native_checks']=dict(failed=0,review=sum(f['verdict']=='NEEDS REVIEW' for f in findings),diagnostic_only=True)
         return M, S.refused
     except Refused as x: return None,[x.record]
