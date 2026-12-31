@@ -25,9 +25,10 @@ at 480 samples a second and four decimals rounding alone gives 76,000 m/s3.
 The first and last few samples have no centred difference of their own; they are inside the first and the last one that exists."""
 import hashlib, json, math, sys
 from pathlib import Path
+from fractions import Fraction
 import numpy as np
 
-RULES = VERSION = 'tmp-3'
+RULES = VERSION = 'tmp-4'
 SIDES = 'LR'
 SIDED = ('clavicle', 'shoulder', 'elbow', 'wrist', 'hand', 'hip', 'knee', 'ankle', 'heel', 'ball', 'toe')
 MIDDLE = ('pelvis', 'spine1', 'spine2', 'chest', 'neck', 'head', 'head_top')
@@ -158,6 +159,29 @@ def opened(data, registry, base=None):
 # ---- reading -------------------------------------------------------------------------------------------------------------------
 def number(v): return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 def whole(v): return isinstance(v, int) and not isinstance(v, bool)
+def strict_json(raw):
+    # The saved bytes are evidence: duplicate keys and nonfinite values cannot
+    # redefine a sample/actor after parsing. In-memory numerical fixtures are
+    # still judged by the explicit finite-coordinate rules.
+    def pairs(rows):
+        out = {}
+        for k, v in rows:
+            if k in out: raise ValueError(f'duplicate JSON key {k!r}')
+            out[k] = v
+        return out
+    def invalid(v): raise ValueError(f'invalid nonfinite JSON number {v}')
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=invalid)
+
+def identified(rows, label):
+    if not isinstance(rows, list): raise ValueError(f'{label} must be a list')
+    seen = set()
+    for r in rows:
+        k = r.get('id') if isinstance(r, dict) else None
+        if not isinstance(k, str) or not k.strip() or k in seen:
+            raise ValueError(f'{label}: missing or duplicate id {k!r}')
+        seen.add(k)
+    return seen
+
 def vector(v, n=3): return [float(x) for x in v] if isinstance(v, (list, tuple)) and len(v) == n and all(number(x) for x in v) else [math.nan] * n
 
 
@@ -181,7 +205,12 @@ class Skeleton:
     A patch is a flat closed outline {part, joint, points, normal}. A part is a whole limb as a rounded bone {part, joint, axis: [a, b], radius}.
     mass_kg is not in the format yet: without it weights in kilograms are unknown."""
     def __init__(self, d):
-        if d.get('format') != 'skeleton-1' or d.get('basis') != 'rh-yup-m' or d.get('quaternion') != 'wxyz': raise ValueError('it is not a skeleton-1 file in rh-yup-m with wxyz rotations')
+        if (d.get('format'), d.get('basis'), d.get('quaternion'), d.get('species'), d.get('topology')) != ('skeleton-1','rh-yup-m','wxyz','human','human-1'):
+            raise ValueError('it is not a supported human skeleton-1 file in rh-yup-m with wxyz rotations')
+        joints = d.get('joints') or []
+        names = [j.get('name') for j in joints]
+        if len(set(names)) != len(names) or set(names) != set(JOINTS) or any(j.get('parent') != PARENT[j['name']] for j in joints):
+            raise ValueError('skeleton does not contain the exact human joint topology')
         self.offsets = {j['name']: np.array(vector(j.get('offset'))) for j in d.get('joints') or []}; self.mass = float(d['mass_kg']) if number(d.get('mass_kg')) and d['mass_kg'] > 0 else None
         fine = lambda points: bool(points) and np.isfinite([vector(x) for x in points]).all()
         self.patches = {k: dict(part=p.get('part'), joint=p.get('frame'), points=p['points'], normal=vector(p.get('normal'))) for k, p in (d.get('patches') or {}).items() if p.get('frame') in PARENT and fine(p.get('points')) and fine([p.get('normal')])}
@@ -194,12 +223,26 @@ class Motion:
     """motion-3 as arrays. X[actor][joint] is (samples, 3), turn[actor][joint] (samples, 3, 3) world rotation, not-a-number where missing."""
     def __init__(self, source, base=None):
         if isinstance(source, dict): self.data = source; self.artifact = 'in memory'; raw = json.dumps(source, sort_keys=True).encode(); self.base = Path(base or '.')
-        else: self.artifact = Path(source).name; raw = Path(source).read_bytes(); self.data = json.loads(raw); self.base = Path(base or Path(source).parent)
+        else: self.artifact = Path(source).name; raw = Path(source).read_bytes(); self.data = strict_json(raw); self.base = Path(base or Path(source).parent)
         self.sha = hashlib.sha256(raw).hexdigest(); data = self.data; self.version = str(data.get('version') or 'none')
         parents = {'skeletons': {w: (s or {}).get('sha256') for w, s in (data.get('skeletons') or {}).items()}, 'parents': data.get('parents')}; self.fingerprint = hashlib.sha256(json.dumps([parents, self.sha], sort_keys=True).encode()).hexdigest()
-        self.samples = data.get('samples') or []; self.n = len(self.samples); self.hz = rate(data.get('hz'))
-        self.contacts = data.get('contacts') or []; self.events = data.get('events') or []; self.surfaces = data.get('surfaces') or []
-        self.actors = sorted({w for s in self.samples for w in (s.get('actors') or {})} | set(data.get('presence') or {})); self.X, self.turn, self.root, self.there, self.here, self.need, self.bad_turn = {}, {}, {}, {}, {}, {}, {}
+        self.samples = data.get('samples') or []; self.n = len(self.samples); self.exact_hz = rate_fraction(data.get('hz')); self.hz = rate(data.get('hz'))
+        self.contacts = data.get('contacts', []); self.events = data.get('events', []); self.surfaces = data.get('surfaces', [])
+        object_ids = identified(data.get('objects', []), 'objects')
+        identified(self.surfaces, 'surfaces'); identified(self.contacts, 'contacts'); identified(self.events, 'events')
+        # Skeleton declarations are part of the actor ledger even when no sample
+        # or presence row contains that actor. A hidden/off-camera actor is not erased.
+        self.actors = sorted({w for s in self.samples for w in (s.get('actors') or {})} | set(data.get('presence') or {}) | set(data.get('skeletons') or {}))
+        self.unsupported_contacts = []
+        for c in self.contacts:
+            ends = [c.get(x) for x in ('a','b')]
+            for end in ends:
+                if not isinstance(end, dict) or ('actor' in end)==('object' in end):
+                    raise ValueError(f'contact {c["id"]} does not name exactly one actor or object per endpoint')
+                if 'actor' in end and end['actor'] not in self.actors: raise ValueError(f'contact {c["id"]} names an unknown actor')
+                if 'object' in end and end['object'] not in object_ids: raise ValueError(f'contact {c["id"]} names an unknown object')
+            if all('object' in x for x in ends): self.unsupported_contacts.append(c['id'])
+        self.X, self.turn, self.root, self.there, self.here, self.need, self.bad_turn = {}, {}, {}, {}, {}, {}, {}
         self.skeleton, self.skeleton_problem, self.allowed = {}, {}, {}
         for w in self.actors:
             rows = [(s.get('actors') or {}).get(w) for s in self.samples]; self.there[w] = np.array([r is not None for r in rows], bool); rows = [r or {} for r in rows]
@@ -222,10 +265,23 @@ class Motion:
         """a skeleton counts only as a file whose sha256 is the one this movement names"""
         ref = (self.data.get('skeletons') or {}).get(w)
         if not isinstance(ref, dict) or not ref.get('path'): self.skeleton_problem[w] = ('NEEDS REVIEW', 'the movement names no skeleton file'); return
-        try: raw = (self.base / ref['path']).read_bytes(); d = json.loads(raw)
+        try:
+            root = self.base.resolve(); rel = Path(ref['path'])
+            if rel.is_absolute() or '..' in rel.parts: raise ValueError('unsafe skeleton path')
+            path = root/rel
+            if not path.resolve().is_relative_to(root): raise ValueError('skeleton outside movement root')
+            q = root
+            for part in rel.parts:
+                q = q/part
+                if q.is_symlink(): raise ValueError('symlink skeleton path')
+            raw = path.read_bytes(); d = strict_json(raw)
         except (OSError, ValueError) as e: self.skeleton_problem[w] = ('FAIL', f'the skeleton file cannot be read: {type(e).__name__}'); return
         got = hashlib.sha256(raw).hexdigest()
         if got != ref.get('sha256'): self.skeleton_problem[w] = ('FAIL', f'the skeleton file is {got[:12]}, the movement names {str(ref.get("sha256"))[:12]}'); return
+        # A made-up fixture can be deliberately reused across numerical test
+        # actors; a real actor's skeleton identity cannot be silently substituted.
+        if d.get('fixture') is not True and d.get('character') != ref.get('character', w):
+            self.skeleton_problem[w] = ('FAIL', f'the skeleton character {d.get("character")!r} is not the declared actor character {ref.get("character", w)!r}'); return
         try: self.skeleton[w] = Skeleton(d)
         except (ValueError, KeyError, TypeError, AttributeError) as e: self.skeleton_problem[w] = ('FAIL', f'the skeleton file cannot be used: {e}')
 
@@ -252,9 +308,16 @@ def doubted(F, asks):
     return F
 
 
+def rate_fraction(hz):
+    if isinstance(hz, (list, tuple)) and len(hz) == 2 and all(whole(x) and x > 0 for x in hz): return Fraction(*hz)
+    return Fraction(hz) if whole(hz) and hz > 0 else None
+
 def rate(hz):
-    if isinstance(hz, (list, tuple)) and len(hz) == 2 and all(whole(x) and x > 0 for x in hz): return hz[0] / hz[1]
-    return float(hz) if whole(hz) and hz > 0 else None
+    q = rate_fraction(hz)
+    if q is None:return None
+    try: f=float(q)
+    except OverflowError:return None
+    return f if math.isfinite(f) and f>0 else None
 def span(r): return isinstance(r, (list, tuple)) and len(r) == 2 and all(whole(x) for x in r) and 0 <= r[0] <= r[1]
 
 
@@ -346,6 +409,8 @@ def timeline(M):
     R = [finding(M, 'TMP-01', 'FAIL' if bad else 'PASS', 'all', 'sample k says it is k, from 0 to N with both ends', '; '.join(bad) or f'{M.n} samples at {M.hz:g} a second, all in place', right, at=(off[0], off[-1]) if off.size else None, about='clock')]
     if bad and whole(N): R[0]['missing'] = [x for x in want if x not in have][:50]
     if M.hz < MIN_HZ: R.append(finding(M, 'TMP-01', 'NEEDS REVIEW', 'all', f'{MIN_HZ} samples a second or more', f'{M.hz:g}: a fault can sit between two samples', about='rate'))
+    if M.unsupported_contacts:
+        R.append(finding(M,'TMP-01','NEEDS REVIEW','all','every contact has an applicable physical checker','object-object contacts not judged by actor support/grasp: '+', '.join(M.unsupported_contacts),[],M.unsupported_contacts,'contact',about='contact coverage'))
     return R + [presence(M, w) for w in M.actors]
 
 
@@ -364,6 +429,8 @@ def presence(M, w):
 def order(M):
     R = []; exp = 'the whole body never steps back for one sample against the samples on both sides, and never stops for one sample inside a movement'
     for w in M.actors:
+        if not M.X[w]:
+            R.append(finding(M,'TMP-02','NEEDS REVIEW',w,exp,'actor has no stored joints',None,M.need[w]));continue
         P = np.concatenate([M.X[w][j] for j in sorted(M.X[w])], 1); have = np.isfinite(P).all(1); D = np.nan_to_num(np.diff(P, axis=0)); L = norm(D); floor = max(1e-7, 4 * M.q * math.sqrt(D.shape[1]))
         cos = lambda i, j: dot(D[i], D[j]) / np.maximum(1e-12, L[i] * L[j])
         a, b, c = slice(None, -2), slice(1, -1), slice(2, None); near = np.minimum(L[a], L[c])
@@ -427,8 +494,14 @@ def agreement(M):
     R = []; exp = f'every joint within {AGREE * 1000:g} mm of where root and local rotations put it; the root faces the front that hips and shoulders give, within {FACING[0]:g} degrees'
     for w in M.actors:
         T, sk = M.turn[w], M.skeleton.get(w); tracks = {'pelvis against root': (norm(M.joint(w, 'pelvis') - M.root[w]), AGREE, AGREE, 0)}
+        # Reconstruct all joints from the declared root and world rotations,
+        # never from an already erroneous stored parent position. Otherwise
+        # sub-millimetre errors at each edge can accumulate along a whole chain.
+        FK = {'pelvis': M.root[w]}
         for j in JOINTS[1:]:
-            off = sk.offsets.get(j) if sk else None; there = M.joint(w, PARENT[j]) + T[PARENT[j]] @ off if off is not None else np.full((M.n, 3), np.nan)
+            off = sk.offsets.get(j) if sk else None
+            there = FK[PARENT[j]] + T[PARENT[j]] @ off if off is not None else np.full((M.n, 3), np.nan)
+            FK[j]=there
             tracks[j] = (norm(M.joint(w, j) - there), AGREE, AGREE, 0)
         R += judge(M, 'TMP-08', w, tracks, exp, 'm', source='joints, rotations and skeleton file') + judge(M, 'TMP-08', w, {'front of the root': (angle(T['pelvis'][:, :, 2], measured_front(M, w)[:, 2]), *FACING, 0)}, exp, 'degrees')
     return R

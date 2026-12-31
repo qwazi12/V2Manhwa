@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import temporal as T
 from temporal import finding, judge, norm, dot, unit, across, angle, steps, runs, whole, number
 
-RULES = VERSION = 'grp-2'; T.VERSIONS['GRP'] = VERSION
+RULES = VERSION = 'grp-3'; T.VERSIONS['GRP'] = VERSION
 GAP = .015                       # m: the 1.5 cm already used for a palm on a wrist (audit GRIP-01); INT-02 allows 10 cm to the joint
 DEEP = .010                      # m a palm or finger may press in: soft skin, and straight finger bones on a round arm    [engineering choice]
 PLACE = .04                      # m the palm may lie beside the patch that is named                                      [engineering choice]

@@ -34,7 +34,7 @@ import articulated_dynamics as AD, contact_wrench as CW
 import grasp, temporal as T
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-2'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-3'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -74,6 +74,7 @@ class Surface:
         self.mu = float(f['value']) if number(f.get('value')) and f['value'] >= 0 and str(f.get('source') or '').strip() else None
         o = objects.get(d.get('object')); rows = (o or {}).get('transforms') or []
         if o is None: self.why.append(f"object {d.get('object')!r} is not in the movement")
+        elif type(o.get('static')) is not bool: self.why.append('object static must be an explicit boolean')
         elif len(rows) != (1 if o.get('static') else M.n): self.why.append(f"{len(rows)} transforms for a {'static' if o.get('static') else 'moving'} object")
         self.p = np.array([T.vector(r.get('p')) for r in rows], float).reshape(-1, 3); self.R = T.matrices(np.array([T.vector(r.get('q'), 4) for r in rows], float).reshape(-1, 4))
         if self.p.size and not (np.isfinite(self.p).all() and np.isfinite(self.R).all()): self.why.append('a transform that is not finite or not of unit length')
@@ -118,7 +119,13 @@ class Contacts:
         self.rows, self._loose = {}, {}
         for w in M.actors:
             for name, p in (M.skeleton[w].patches if w in M.skeleton else {}).items():
-                for s in self.good: self.rows[w, name, s.id] = self._measure(M.place(w, p, p['points']), s)
+                for s in self.good:
+                    r = self._measure(M.place(w, p, p['points']), s)
+                    normal = M.turn[w][p['joint']] @ np.asarray(p['normal'],float)
+                    # Surface and body patch normals are both outward, so a
+                    # bearing surface must oppose, not point along, the patch.
+                    r['normal_dot'] = dot(normal,s.up(M))
+                    self.rows[w,name,s.id] = r
             for name, p in rounded(M, w).items():
                 for s in self.good: self.rows[w, name, s.id] = self._round(M.place(w, p, [np.array(p['axis'][0]) * (1 - t) + np.array(p['axis'][1]) * t for t in (0, .25, .5, .75, 1)]), p['radius'], s)
 
@@ -215,6 +222,12 @@ def claims(M, K):
         need = grasp.only(M, i); row = K.rows.get((w, a.get('patch'), s.id))
         if row is None: R += [finding(M, r, 'NEEDS REVIEW', e, exp, 'the skeleton file gives no flat patch for this contact', None, need, about=n) for r in ('SUP-03', 'SUP-06' if c['mode'] == 'slide' else 'SUP-05')]; continue
         if b.get('patch') not in (None, 'whole', s.id): R.append(finding(M, 'SUP-03', 'NEEDS REVIEW', e, exp, f"no file describes patch {b['patch']!r} of the surface: judged against the whole surface", None, need, about=n + ' patch'))
+        faces = row.get('normal_dot',np.full(M.n,np.nan))
+        reversed_ = i[np.isfinite(faces[i]) & (faces[i]>1e-6)] if c['mode'] in ('plant','rest','slide') else np.array([],int)
+        if reversed_.size:
+            R.append(finding(M,'SUP-03','FAIL',e,'bearing patch and support surface face toward each other',
+                             f'{n}: patch outward normal points along support normal at {reversed_.size} samples, first {reversed_[0]}',
+                             grasp.only(M,i[np.isfinite(faces[i])]),need,at=(reversed_[0],reversed_[-1]),about=n+' opposing normal'))
         down = K.down(w, a['patch'], s.id); off = i[~down[i] & row['known'][i]]; on, over = float(row['on'][i].min()), float(row['over'][i].min()); k = int(off[0]) if off.size else 0
         text = f'{off.size} of {i.size} samples do not touch; at sample {k} the patch is {row["low"][k] * 100:.1f} cm from the plane and {row["over"][k] * 100:.0f} percent over the surface' if off.size else f'down in all {i.size} samples, at least {over * 100:.0f} percent of the patch over the surface and {on * 100:.0f} percent of it touching'
         R.append(finding(M, 'SUP-03', 'FAIL' if off.size or min(on, over) < ON[0] else 'NEEDS REVIEW' if min(on, over) < ON[1] else 'PASS', e, exp + f'; {ON[0]:.0%} of it or more is over the surface, and as much is within {TOUCH * 1000:g} mm of it', text, need & row['known'], need, at=(off[0], off[-1]) if off.size else None, about=n))
@@ -230,20 +243,29 @@ def moves(M, s, row, i):
 def quiet_max(v): return np.where(np.isfinite(v).any(1), np.nanmax(np.where(np.isfinite(v), v, -1.), 1), np.nan)
 
 
-def landed(M, c, w, patch, sid, start):
+def landed(M, K, c, w, patch, sid, start):
     """the first sample of a plant. Claims that follow each other on the same patch and surface are one plant: cutting a slow slide into short plants does not hide it."""
     pad = steps(M, SLACK); again = True
+    surfaces={s.id:s for s in K.good};ref=surfaces.get(sid)
     while again:
         again = False
         for d, a, b in ground_claims(M):
-            if d is not c and d.get('mode') != 'slide' and a.get('actor') == w and a.get('patch') == patch and str(b.get('surface')) == sid and not grasp.times(M, d)[0]:
+            other=surfaces.get(str(b.get('surface')))
+            # Multiple coplanar patches of the SAME object share local axes.
+            # A contiguous transfer of the very same patch is not a new plant;
+            # crossing a bookkeeping tile boundary cannot reset drift. A real
+            # gap, change of object or plane is not silently merged.
+            same_plane=(ref is not None and other is not None and ref.object==other.object and
+                        np.linalg.norm(ref.n-other.n)<1e-6 and abs((ref.points[0]-other.points[0])@ref.n)<SINK)
+            contiguous_pad=pad if str(b.get('surface'))==sid else 0
+            if d is not c and d.get('mode') != 'slide' and a.get('actor') == w and a.get('patch') == patch and same_plane and not grasp.times(M,d)[0]:
                 h = d['i']['hold']
-                if h[0] < start <= h[1] + 1 + pad: start = h[0]; again = True
+                if h[0] < start <= h[1] + 1 + contiguous_pad: start = h[0]; again = True
     return start
 
 
 def planted(M, K, c, w, s, row, i, e, n):
-    mine = grasp.only(M, i); i = np.arange(landed(M, c, w, c['a' if c['a'].get('actor') == w else 'b']['patch'], s.id, int(i[0])), i[-1] + 1); q = moves(M, s, row, i); first = np.array([q[np.flatnonzero(np.isfinite(q[:, k, 0]))[0], k] if np.isfinite(q[:, k, 0]).any() else [np.nan] * 3 for k in range(q.shape[1])])
+    mine = grasp.only(M, i); i = np.arange(landed(M, K, c, w, c['a' if c['a'].get('actor') == w else 'b']['patch'], s.id, int(i[0])), i[-1] + 1); q = moves(M, s, row, i); first = np.array([q[np.flatnonzero(np.isfinite(q[:, k, 0]))[0], k] if np.isfinite(q[:, k, 0]).any() else [np.nan] * 3 for k in range(q.shape[1])])
     tracks = {f'{n}: drift from where it landed': (quiet_max(norm(q - first)), *DRIFT, i[0])}
     if i.size > 1: tracks[f'{n}: speed along the ground'] = (np.concatenate([[0.], quiet_max(np.maximum(0, norm(np.diff(q, axis=0)) - 2 * M.q))]) * M.hz / CREEP * DRIFT[0], DRIFT[0], DRIFT[0], i[0])
     if i.size > 1: tracks[f'{n}: speed along the ground'][0][0] = 0. if np.isfinite(q[0]).any() else np.nan
