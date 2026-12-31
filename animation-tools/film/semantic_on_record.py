@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world.state_gate import snapshot,read,need,Refused,rows
 from grey3d.motion3_clock import MotionClock
 from plan import schema as PLAN
-VERSION=RULES='film-semantics-1'
+VERSION=RULES='film-semantics-2'
 def canon(o):return json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False)
 def sha(o):return hashlib.sha256(canon(o).encode()).hexdigest()
 def scope(plan,shots,request,motion,rate):
@@ -80,6 +80,40 @@ def finding(c,rule,verdict,who,obs,units,kind,unit='semantic-unit',scope_ledger=
         observed=str(obs),expected='independent exact semantic evidence for every planned unit',evidence=dict(kind=kind,source='current registered film, independently sealed plan and native clock',checker='film/semantic_on_record.py',checker_version=VERSION,artifact=c.id,version=a.get('version'),fingerprint=a.get('fp'),sha256=a.get('sha256')))
     if scope_ledger:d.update(rate=str(scope_ledger['rate']),frames=scope_ledger['frames'],unit_id=scope_ledger['id'],semantic_scope=scope_ledger,scope_sha256=sha(scope_ledger))
     return d
+def technical_complete(live,motion,rate):
+    """A partial measured PASS is never enough for semantic review.
+    The current final decoder must cover ALL frames and ALL audio blocks,
+    not just have a PASS line bearing the expected rule name. No row can
+    stand in for another rate, unknown unit or unmeasured proxy.
+    """
+    if not isinstance(live,list) or not live or any(x.get('verdict')=='FAIL' for x in live):
+        return False
+    C=MotionClock(motion['hz'],motion['samples_n'])
+    N=len(list(C.full_export(rate)))
+    samples=C.duration*48000
+    if samples.denominator!=1 or N<=0 or samples<=0:
+        return False
+    blocks=(int(samples)+959)//960
+    expected={'FIN-01':('frames',N),'FIN-02':('frames',N),
+              'FIN-03':('frames',N),'FIN-04':('audio blocks',blocks)}
+    for rule,(kind,count) in expected.items():
+        matches=[x for x in live if x.get('rule')==rule]
+        if len(matches)!=1:return False
+        x=matches[0];ev=x.get('evidence',{})
+        if (x.get('verdict')!='PASS' or x.get('unit')!=kind
+            or x.get('unit_id')!=str(rate) or ev.get('kind')!='measured'
+            or ev.get('checker')!='film/final_on_record.py'
+            or x.get('missing_units')!=[]):
+            return False
+        # The final decoder emits canonical inclusive integer ranges,
+        # with exact full coverage compressed as one range.
+        U=x.get('units')
+        if (not isinstance(U,list) or len(U)!=1 or not isinstance(U[0],list)
+            or len(U[0])!=2 or any(type(v) is not int for v in U[0])
+            or U!=[[0,count-1]]):
+            return False
+    return True
+
 def gate(c,family):
     rule='SEM-SEQ' if family=='sequence' else 'SEM-SHOT'
     try:
@@ -99,7 +133,7 @@ def gate(c,family):
         import gateset,policy
         rv=policy.POLICY['gates']['film']['final-decoded']
         live=gateset.witness_rows(m,c.id,A['version'],A['fp'],'final-decoded',rv)
-        ok=bool(live) and not any(x['verdict']=='FAIL' for x in live) and all(any(x['rule']==r and x['verdict']=='PASS' for x in live) for r in ('FIN-02','FIN-03','FIN-04'))
+        ok=technical_complete(live,by['motion-3'][0],rate)
         F=[finding(c,rule,'NEEDS REVIEW',x['id'],x['why']+('; complete current decoded film requires independent scoped visual review' if ok else '; exact current decoded film evidence missing'),[x['id']],'proxy' if ok else 'declared',scope_ledger=x) for x in E]
         need(snapshot(c)[1]==S,'current film or its source changed during semantic scope verification')
         return F
