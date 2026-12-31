@@ -108,3 +108,17 @@ def launch(authorization,*args,**kwargs):
     durable attempt lease exist it is unsafe to dispatch any job.
     """
     return blocked('EXECUTOR_NOT_ENROLLED','no approved isolated live art executor is enrolled; no provider call occurred')
+
+# Independent actual signed/durable runtime evidence, not an executor. Calls
+# remain fail-closed until a real isolated backend is explicitly enrolled.
+def verify_terminal_charge(m,authorization,proof,*,runtime=None):
+    from studio.art_terminal_verifier import verify_terminal_charge as verify
+    return verify(m,authorization,proof,runtime=runtime)
+
+def verify_terminal_delivery(m,authorization,delivery,settled):
+    from studio.art_terminal_verifier import verify_terminal_delivery as verify
+    return verify(m,authorization,delivery,settled)
+
+def verify_raw_delivery(c,job,authorization,terminal,charge,measurement):
+    from studio.art_terminal_verifier import verify_raw_delivery as verify
+    return verify(c,job,authorization,terminal,charge,measurement)
