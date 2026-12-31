@@ -31,7 +31,10 @@ Schema v1 (unknown/missing fields fail):
   Spoken shots have null fixed_silence. Wordless shots must explicitly own a
   fixed positive interval inside a measured silence; no fabricated padding.
   Source IDs may repeat across consecutive shots/beats but may not rewind;
-  every independently declared source ID must be covered in order.
+  every independently declared source ID must be covered in order. Silence
+  references must lie in the union of source IDs of shots intersecting that
+  measured gap (not necessarily every individual fragment). Cross-gap
+  external references are unsupported, not silently authorized.
 
 One common frame boundary grid supports 24/48/60 on the SAME native clock
 (imported MotionClock). Native duration includes terminal tick; exported shot
@@ -54,6 +57,7 @@ import io
 import json
 import math
 import re
+import struct
 import sys
 import unicodedata
 import wave
@@ -64,7 +68,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT/'grey3d'))
 from motion3_clock import ClockError, MotionClock, ShotClock, rational, exact_index, validate_partition
 
-VERSION='f5-narration-align-1'
+VERSION='f5-narration-align-2'
 RATES=(24,48,60)
 WPS_LIMIT=Fraction(3)
 SHA=re.compile(r'[0-9a-f]{64}\Z')
@@ -183,19 +187,105 @@ def lexical(text):
     return out
 
 
+def _riff_chunks(raw,start,end):
+    """Yield exact chunk payload intervals; enforce complete zero-byte padding."""
+    cursor=start
+    while cursor<end:
+        need(end-cursor>=8,'incomplete RIFF chunk header')
+        name,size=struct.unpack_from('<4sI',raw,cursor)
+        a=cursor+8;b=a+size
+        need(b<=end,'RIFF chunk payload exceeds declared extent')
+        padded=b+(size&1)
+        need(padded<=end,'missing RIFF odd-chunk padding byte')
+        if size&1:
+            need(raw[b]==0,'nonzero RIFF odd-chunk padding byte')
+        yield name,a,b
+        cursor=padded
+    need(cursor==end,'RIFF chunk partition mismatch')
+
+
+# WAV waveform-list/sample-extension formats are intentionally not accepted:
+# they may describe another data sequence or silence requiring additional
+# decoding semantics. Metadata LIST chunks still get structural validation.
+_AUDIO_NESTED={b'fmt ',b'data',b'fact',b'slnt',b'cue ',b'ds64',b'RIFF',b'RIFX',b'RF64'}
+
+
+def _metadata_list(raw,a,b,depth=0):
+    need(depth<=16,'excessively nested RIFF metadata LIST')
+    need(b-a>=4,'missing RIFF LIST type')
+    need(raw[a:a+4]!=b'wavl','ambiguous waveform LIST is unsupported')
+    for name,c,d in _riff_chunks(raw,a+4,b):
+        need(name not in _AUDIO_NESTED,'ambiguous nested waveform/audio chunk')
+        if name==b'LIST':
+            _metadata_list(raw,c,d,depth+1)
+
+
+def _pcm_format(raw,a,b):
+    need(b-a>=16,'incomplete PCM fmt chunk')
+    tag,ch,hz,byte_rate,align,bits=struct.unpack_from('<HHIIHH',raw,a)
+    need(ch>0 and hz>0 and bits in (8,16,24,32),'unsupported PCM channels, rate or bit width')
+    width=bits//8
+    need(align==ch*width,'PCM block alignment contradicts channels/sample width')
+    need(byte_rate==hz*align,'PCM byte rate contradicts sample rate/block alignment')
+    if tag==1:  # classic PCM WAVEFORMAT or WAVEFORMATEX with no extension
+        need(b-a==16 or (b-a==18 and struct.unpack_from('<H',raw,a+16)[0]==0),
+             'ambiguous PCM fmt extension')
+    elif tag==0xfffe:  # WAVE_FORMAT_EXTENSIBLE, exact PCM subtype only
+        need(b-a==40,'invalid extensible PCM fmt extent')
+        extension,valid_bits,mask=struct.unpack_from('<HHI',raw,a+16)
+        pcm_guid=bytes.fromhex('0100000000001000800000aa00389b71')
+        need(extension==22 and raw[a+24:b]==pcm_guid and 0<valid_bits<=bits,
+             'unsupported extensible PCM subtype or valid bits')
+        need(mask==0 or mask.bit_count()==ch,'extensible PCM channel mask contradicts channel count')
+    else:
+        raise AlignmentError('audio must be uncompressed PCM WAV')
+    return ch,hz,width,align
+
+
 def wav_duration(audio):
-    """Independent duration from exact complete PCM WAV; no speech inference."""
+    """Independent duration from a complete, unambiguous PCM RIFF/WAVE file.
+
+    wave alone truncates partial sample frames and ignores contradictory byte
+    rate/block alignment or a declared RIFF extent beyond EOF. Parse the raw
+    structure first, then independently compare actual wave reader parameters
+    and bytes. No speech inference, resampling, stripping or padding.
+    """
     try:
+        need(isinstance(audio,bytes) and len(audio)>=12,'incomplete exact RIFF/WAVE bytes')
+        riff,size,wave_id=struct.unpack_from('<4sI4s',audio,0)
+        need(riff==b'RIFF' and wave_id==b'WAVE','expected little-endian RIFF/WAVE container')
+        need(size>=4 and size+8==len(audio),'RIFF extent differs from exact file length')
+        fmt=None;data=None;fact=None
+        for name,a,b in _riff_chunks(audio,12,len(audio)):
+            if name==b'fmt ':
+                need(fmt is None and data is None,'duplicate or late PCM fmt chunk')
+                fmt=_pcm_format(audio,a,b)
+            elif name==b'data':
+                need(fmt is not None and data is None,'missing fmt or duplicate PCM data chunk')
+                data=(a,b)
+            elif name==b'fact':
+                need(fact is None and b-a==4,'duplicate or invalid PCM fact chunk')
+                fact=struct.unpack_from('<I',audio,a)[0]
+            elif name==b'LIST':
+                _metadata_list(audio,a,b)
+            elif name in (b'slnt',b'ds64',b'RIFF',b'RIFX',b'RF64'):
+                raise AlignmentError('ambiguous alternate waveform/audio container')
+        need(fmt is not None and data is not None,'missing PCM fmt or data chunk')
+        ch,hz,width,align=fmt;a,b=data
+        need(b>a and (b-a)%align==0,'PCM data contains an incomplete/partial sample frame')
+        n=(b-a)//align
+        need(fact is None or fact==n,'PCM fact frame count contradicts data length')
         with wave.open(io.BytesIO(audio),'rb') as w:
             need(w.getcomptype()=='NONE','audio must be uncompressed PCM WAV')
-            n,hz,ch,width=w.getnframes(),w.getframerate(),w.getnchannels(),w.getsampwidth()
-            need(n>0 and hz>0 and ch>0 and width>0,'invalid/empty PCM audio')
-            # Reject truncated declared sample data; no padding.
-            need(len(w.readframes(n))==n*ch*width,'truncated PCM audio sample data')
-            return Fraction(n,hz)
-    except (wave.Error,EOFError,ValueError) as exc:
+            need((w.getnframes(),w.getframerate(),w.getnchannels(),w.getsampwidth())==(n,hz,ch,width),
+                 'wave reader disagrees with independently parsed PCM format or frame count')
+            frames=w.readframes(n)
+            need(len(frames)==n*align and memoryview(frames)==memoryview(audio)[a:b],
+                 'wave reader returned incomplete or different PCM sample bytes')
+            need(not w.readframes(1),'wave reader reports extra PCM sample frames')
+        return Fraction(n,hz)
+    except (wave.Error,EOFError,ValueError,struct.error,OverflowError) as exc:
         raise AlignmentError(f'authorized PCM WAV duration unavailable: {exc}') from exc
-
 
 def _source_order(ids,allowed,label):
     need(type(ids) is list and bool(ids),f'{label}: nonempty source IDs required')
@@ -250,7 +340,11 @@ def _silences(rows,gaps,source_ids):
         shape(row,'id time kind intent source_ids',f'silence {gid}')
         need(row['id']==gid and timepair(row['time'],gid)==(a,b),'missing, duplicate, reordered or changed silence interval')
         need(row['kind'] in KINDS if isinstance(row['kind'],str) else False,f'{gid}: unsupported silence action')
-        need(isinstance(row['intent'],str) and len(row['intent'].strip())>=8,f'{gid}: explicit visual intent required')
+        intent=row['intent']
+        need(isinstance(intent,str),f'{gid}: explicit visual intent required')
+        visible=[c for c in intent if not c.isspace() and unicodedata.category(c)[0] not in 'CMZ']
+        need(len(visible)>=8 and any(unicodedata.category(c)[0] in 'LN' for c in visible),
+             f'{gid}: explicit visible visual intent required (not formatting characters)')
         refs=_source_order(row['source_ids'],source_ids,gid)
         out.append(dict(id=gid,t=a,u=b,kind=row['kind'],intent=row['intent'],source_ids=refs))
     return out
@@ -371,6 +465,16 @@ def _align(text_bytes,audio_bytes,words_bytes,scope_bytes,plan_bytes,expected_ha
     words=_words(_json(words_bytes,'word alignment'),text,hashes,duration)
     beats,shots,silences=_plan(_json(plan_bytes,'plan'),_json(scope_bytes,'scope'),words,duration,hashes)
     slices,grid=_cuts(shots,words,clock)
+    # A gap can straddle a cut: its source references may be used by either
+    # intersecting shot. Do not silently accept globally valid but disjoint
+    # forward/backward sources or invent a cross-reference permission.
+    for silence in silences:
+        scope=set()
+        for shot,sl in zip(shots,slices):
+            if max(silence['t'],clock.time(sl.start_i))<min(silence['u'],clock.time(sl.end_i)):
+                scope.update(shot['source_ids'])
+        need(set(silence['source_ids'])<=scope,
+             f"{silence['id']}: source reference outside union of intersecting shots")
     result_shots=[]; mapped_words=[]; findings=[]; silence_portions=[]
     for sh,sl in zip(shots,slices):
         a,b=sl.start_i,sl.end_i;t,u=clock.time(a),clock.time(b);x,y=sh['word_range']

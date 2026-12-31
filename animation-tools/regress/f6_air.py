@@ -158,6 +158,88 @@ class AirTests(unittest.TestCase):
         self.assertAlmostEqual(v[1],-9.81,places=10)
         self.assertAlmostEqual(p[0],0,places=10)
 
+    def dust_fixture(self,hz,sec):
+        m,s=fixture(hz,sec,wind=False,moving=False); e=s['entities'][3]; s['entities']=[e]
+        return m,s,e
+
+    def test_true_ballistic_near_edge_paired_rates(self):
+        # Independent ballistic root t=sqrt(2h/g), not the solver's bracket.
+        h=9.81/(2*960**2); hit=math.sqrt(2*h/9.81)
+        for hz in (120,240,480,2400,4800):
+            for x,v in ((19.99,4),(19.997,4),(20.003,-4),(20.01,-4)):
+                with self.subTest(hz=hz,x=x,v=v):
+                    m,s,e=self.dust_fixture(hz,1/120)
+                    e.update(initial_position_m=[x,h,0],initial_velocity_mps=[v,0,0],drag_kg_s=0)
+                    o=A.simulate(m,s); r=tr(o,'dust-001')[-1]; exact=x+v*hit
+                    if exact<20:
+                        self.assertEqual(r['state'],'settled'); self.assertAlmostEqual(r['points_m'][0][0],exact,places=9); self.assertEqual(r['points_m'][0][1],0)
+                    else:
+                        self.assertEqual(r['state'],'airborne'); self.assertAlmostEqual(r['points_m'][0][0],x+v/120,places=9)
+                        self.assertAlmostEqual(r['points_m'][0][1],h-9.81/(2*120**2),places=9)
+                    self.assertEqual(verdict(A.check(m,s,o)),'PASS')
+
+    def test_true_ballistic_long_edge_pair(self):
+        t=32.5/480; h=9.81*t*t/2
+        for x,v in ((19.18755,12),(20.81245,-12)):
+            m,s,e=self.dust_fixture(240,1); e.update(initial_position_m=[x,h,0],initial_velocity_mps=[v,0,0],drag_kg_s=0)
+            r=tr(A.simulate(m,s),'dust-001')[-1]; exact=x+v*t
+            self.assertEqual(r['state'],'settled' if exact<20 else 'airborne')
+            self.assertAlmostEqual(r['points_m'][0][0],exact if exact<20 else x+v,places=8)
+
+    def test_drag_interior_turn_contact_and_remaining_lift(self):
+        # Independent closed-form drag, bracket root on known descending part.
+        rate=1000.; term=4-9.81/rate; vy=-2.; vx=4.; total=1/120
+        tmin=math.log((2+term)/term)/rate
+        def y(t,y0):return y0+term*t+(vy-term)*(1-math.exp(-rate*t))/rate
+        for y0 in (.00025,.0005):
+            if y(tmin,y0)<0:
+                lo,hi=0.,tmin
+                for _ in range(80):
+                    mid=(lo+hi)/2
+                    if y(mid,y0)>0:lo=mid
+                    else:hi=mid
+                hit=(lo+hi)/2; xx=vx*(1-math.exp(-rate*hit))/rate
+                yy=term*((total-hit)-(1-math.exp(-rate*(total-hit)))/rate)
+            else:
+                xx=vx*(1-math.exp(-rate*total))/rate; yy=y(total,y0)
+            for hz in (120,240,480,2400,4800):
+                for floor in (False,True):
+                    with self.subTest(y=y0,hz=hz,floor=floor):
+                        m,s,e=self.dust_fixture(hz,total)
+                        e.update(mass_kg=1e-6,drag_kg_s=.001,initial_position_m=[0,y0,0],initial_velocity_mps=[vx,vy,0])
+                        if not floor:e.update(settle_surface=None,no_surface_reason='independent free control');e.pop('settle_contact')
+                        for row in s['field']['samples']:row['velocity_mps']=[0,4,0]
+                        o=A.simulate(m,s); r=tr(o,'dust-001')[-1]; p=r['points_m'][0]
+                        ex,ey=(xx,yy) if floor else (vx*(1-math.exp(-rate*total))/rate,y(total,y0))
+                        self.assertEqual(r['state'],'airborne'); self.assertAlmostEqual(p[0],ex,places=9); self.assertAlmostEqual(p[1],ey,places=9)
+                        self.assertEqual(verdict(A.check(m,s,o)),'PASS')
+
+    def test_edge_uncertainty_requires_review(self):
+        m,s,e=self.dust_fixture(480,1/120); t=1/960
+        e.update(initial_position_m=[20-4*t,9.81*t*t/2,0],initial_velocity_mps=[4,0,0],drag_kg_s=0)
+        self.assertEqual(verdict(A.check(m,s)), 'NEEDS REVIEW')
+        with self.assertRaises(A.ReviewRequired): A.simulate(m,s)
+
+    def test_simple_convex_polygon_not_pentagram_or_repeat(self):
+        verts=[[math.cos(2*math.pi*k/5),0,-math.sin(2*math.pi*k/5)] for k in range(5)]
+        for order,expected in (([0,1,2,3,4],'PASS'),([0,2,4,1,3],'FAIL'),([0,1,1,3,4],'FAIL'),([0,1,3,2,4],'FAIL')):
+            m,s,e=self.dust_fixture(120,1); m['surfaces'][0]['local']=[verts[k] for k in order]
+            if expected=='PASS': self.assertEqual(verdict(A.check(m,s,A.simulate(m,s))),'PASS')
+            else:self.assertEqual(verdict(A.check(m,s)),expected)
+
+    def test_tether_tolerance_consistent(self):
+        for delta in (0,5e-10,5e-7,2e-6):
+            m,s=fixture(120,1/120);s['entities']=s['entities'][:1];s['entities'][0]['initial_tip_offset_m'][1]-=delta
+            if delta<=A.LENGTH_TOL:self.assertEqual(verdict(A.check(m,s,A.simulate(m,s))),'PASS')
+            else:self.assertEqual(verdict(A.check(m,s)),'FAIL')
+
+    def test_extreme_time_scale_structured_verdict(self):
+        for mass,expected in ((1e-3,'NEEDS REVIEW'),(1e-320,'NEEDS REVIEW')):
+            m,s,e=self.dust_fixture(120,1/120); e.update(mass_kg=mass,drag_kg_s=1e5)
+            self.assertEqual(verdict(A.check(m,s)),expected)
+        self.assertEqual(verdict(A.check(m,s,{})),'NEEDS REVIEW')
+        with self.assertRaises(A.ReviewRequired): A.simulate(m,s)
+
     def test_renderer_json_roundtrip(self):
         m,s=fixture(sec=1); o=A.simulate(m,s)
         self.assertEqual(verdict(A.check(m,s,json.loads(json.dumps(o)))),'PASS')

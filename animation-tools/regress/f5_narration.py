@@ -7,6 +7,7 @@ import io
 import json
 import os
 import subprocess
+import struct
 import sys
 import tempfile
 import unittest
@@ -224,5 +225,109 @@ class Tests(unittest.TestCase):
             p=subprocess.run(cmd,capture_output=True,env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1'})
             self.assertEqual(p.returncode,1);self.assertEqual(p.stdout,b'')
             self.assertIn(b'BLOCKED',p.stderr)
+
+    def test_21_astra_four_freshly_pinned_malformed_wavs_block(self):
+        baseline=self.run_align()
+        self.assertEqual(baseline['duration'],[2,1])
+        self.assertTrue(baseline['production_blocking'])
+        text,audio,words,scope,plan=fixture()
+        self.assertEqual(len(audio),96044)
+        self.assertEqual(audio[36:40],b'data')
+        def patched(raw,at,fmt,value):
+            data=bytearray(raw);struct.pack_into('<'+fmt,data,at,value);return bytes(data)
+        odd=patched(patched(audio+b'X\0',4,'I',96038),40,'I',96001)
+        bads={'partial frame and separate RIFF pad':odd,
+              'wrong block align':patched(audio,32,'H',4),
+              'wrong byte rate':patched(audio,28,'I',24000),
+              'RIFF extent beyond EOF':patched(audio,4,'I',96040)}
+        for name,bad in bads.items():
+            with self.subTest(name=name):
+                # Fresh source pin, matching alignment and plan fingerprints:
+                # hash validation cannot substitute for PCM format validation.
+                with self.assertRaises(A.AlignmentError):
+                    self.run_align(text,bad,words,scope,plan)
+
+    def test_22_riff_extents_padding_and_duplicate_chunks(self):
+        _,audio,_,_,_=fixture()
+        def chunk(name,data,pad=b'\0'):
+            return name+struct.pack('<I',len(data))+data+(pad if len(data)%2 else b'')
+        def riff(*chunks):
+            body=b'WAVE'+b''.join(chunks)
+            return b'RIFF'+struct.pack('<I',len(body))+body
+        fmt=audio[12:36]; data=audio[36:]
+        # A real, odd-length metadata chunk with correct pad leaves audio unchanged.
+        good=riff(fmt,chunk(b'JUNK',b'abc'),data)
+        self.assertEqual(A.wav_duration(good),2)
+        for bad in (
+            riff(fmt,chunk(b'JUNK',b'abc',b'X'),data),
+            riff(fmt,chunk(b'JUNK',b'abc',b''),data),
+            riff(fmt,data,fmt),riff(fmt,data,data),riff(data,fmt),
+            riff(fmt,data)+b'extra',
+            riff(fmt,data,b'abcd'),
+            riff(fmt,data,chunk(b'slnt',struct.pack('<I',1))),
+            riff(fmt,data,chunk(b'LIST',b'wavl'+chunk(b'data',b'xx'))),
+            riff(fmt,data,chunk(b'LIST',b'INFO'+chunk(b'data',b'xx'))),
+            riff(fmt,data,chunk(b'fact',struct.pack('<I',1))),
+            riff(fmt,data,chunk(b'fact',struct.pack('<I',48000)),chunk(b'fact',struct.pack('<I',48000))),
+        ):
+            with self.subTest(length=len(bad)),self.assertRaises(A.AlignmentError):
+                A.wav_duration(bad)
+        fact=chunk(b'fact',struct.pack('<I',48000))
+        metadata=chunk(b'LIST',b'INFO'+chunk(b'INAM',b'example title\0'))
+        self.assertEqual(A.wav_duration(riff(fmt,fact,metadata,data)),2)
+
+    def test_23_valid_odd_pcm_data_needs_pad_not_extra_sample(self):
+        def chunk(name,data,pad=b'\0'):
+            return name+struct.pack('<I',len(data))+data+(pad if len(data)%2 else b'')
+        def riff(*chunks):
+            body=b'WAVE'+b''.join(chunks)
+            return b'RIFF'+struct.pack('<I',len(body))+body
+        # Three complete 8-bit mono frames. The separate RIFF pad is not audio.
+        fmt=chunk(b'fmt ',struct.pack('<HHIIHH',1,1,24000,24000,1,8))
+        valid=riff(fmt,chunk(b'data',b'abc'))
+        self.assertEqual(A.wav_duration(valid),Fraction(3,24000))
+        for missing in (riff(fmt,chunk(b'data',b'abc',b'')),riff(fmt,chunk(b'data',b'abc',b'X'))):
+            with self.assertRaises(A.AlignmentError):
+                A.wav_duration(missing)
+
+    def test_24_extensible_pcm_independent_valid_format_control(self):
+        def chunk(name,data):
+            return name+struct.pack('<I',len(data))+data+(b'\0' if len(data)%2 else b'')
+        def riff(*chunks):
+            body=b'WAVE'+b''.join(chunks);return b'RIFF'+struct.pack('<I',len(body))+body
+        guid=bytes.fromhex('0100000000001000800000aa00389b71')
+        base=struct.pack('<HHIIHH',0xfffe,2,24000,96000,4,16)
+        extension=struct.pack('<HHI',22,16,3)+guid
+        data=chunk(b'data',bytes(16))
+        self.assertEqual(A.wav_duration(riff(chunk(b'fmt ',base+extension),data)),Fraction(4,24000))
+        for ext in (struct.pack('<HHI',22,17,3)+guid,struct.pack('<HHI',22,16,1)+guid,
+                    struct.pack('<HHI',22,16,3)+bytes(16)):
+            with self.assertRaises(A.AlignmentError):
+                A.wav_duration(riff(chunk(b'fmt ',base+ext),data))
+
+    def test_25_silence_requires_intersecting_shot_source_union(self):
+        # Gap:2 crosses the cut; references from either intersecting shot
+        # are admissible, even though neither source belongs to both fragments.
+        text,audio,w,s,p=fixture()
+        p['silences'][2]['source_ids']=['source/one','source/two']
+        result=self.run_align(text,audio,w,s,p)
+        self.assertEqual({x['shot_id'] for x in result['silence_obligations'] if x['id']=='gap:2'},{'shot-1','shot-2'})
+        for index,disjoint in ((0,'source/two'),(4,'source/one')):
+            text,audio,w,s,p=fixture()
+            p['silences'][index]['source_ids']=[disjoint]
+            with self.subTest(index=index),self.assertRaisesRegex(A.AlignmentError,'outside union'):
+                self.run_align(text,audio,w,s,p)
+
+    def test_26_format_only_intent_does_not_satisfy_visible_minimum(self):
+        for intent in ('\u200b'*8,'\u2060'*12,'\u200b'*8+'a','........'):
+            text,audio,w,s,p=fixture()
+            p['silences'][0]['intent']=intent
+            with self.subTest(intent=intent),self.assertRaisesRegex(A.AlignmentError,'visible visual intent'):
+                self.run_align(text,audio,w,s,p)
+        text,audio,w,s,p=fixture()
+        p['silences'][0]['intent']='Hold still through pause.'
+        result=self.run_align(text,audio,w,s,p)
+        self.assertEqual(result['verdict'],'PASS')
+        self.assertTrue(result['production_blocking'])
 
 if __name__=='__main__':unittest.main(verbosity=2)

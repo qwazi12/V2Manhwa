@@ -1,5 +1,8 @@
 """Synthetic tests only, no external images, enrollment or production renders."""
 import copy
+import struct
+import zlib
+from unittest.mock import patch
 from pathlib import Path
 import sys
 import tempfile
@@ -177,12 +180,88 @@ class ObserverTests(unittest.TestCase):
     def test_immutable_write_and_corrupt_path_refusal(self):
         r=A.run(self.req,self.src)
         with tempfile.TemporaryDirectory() as tmp:
-            path=A.write_immutable(r,tmp);self.assertEqual(path,A.write_immutable(r,tmp))
+            path=A.write_immutable(r,tmp,trusted_request=self.req,trusted_sources=self.src);self.assertEqual(path,A.write_immutable(r,tmp,trusted_request=self.req,trusted_sources=self.src))
             self.assertEqual(path.stem,A.sha(path.read_bytes()));path.write_bytes(b'corrupt existing file')
-            with self.assertRaises(A.AcquisitionError):A.write_immutable(r,tmp)
+            with self.assertRaises(A.AcquisitionError):A.write_immutable(r,tmp,trusted_request=self.req,trusted_sources=self.src)
             self.assertEqual(path.read_bytes(),b'corrupt existing file')
             for bad in (dict(r,status='PASS'),dict(r,production_pass=True),dict(r,signature='typed')):
-                with self.assertRaises(A.AcquisitionError):A.write_immutable(bad,tmp)
+                with self.assertRaises(A.AcquisitionError):A.write_immutable(bad,tmp,trusted_request=self.req,trusted_sources=self.src)
+
+    def test_strict_png_stream_path(self):
+        # Independently construct exact 32x24 RGB scanlines, expected BGR pin.
+        def chunk(tag,v):
+            return struct.pack('>I',len(v))+tag+v+struct.pack('>I',zlib.crc32(tag+v)&0xffffffff)
+        h=chunk(b'IHDR',struct.pack('>IIBBBBB',32,24,8,2,0,0,0))
+        line=bytes([0])+bytes([31,73,211])*32
+        raw=line*24; packed=zlib.compress(raw)
+        end=chunk(b'IEND',b''); palette=chunk(b'PLTE',bytes([31,73,211]))
+        def png(*parts):return A.PNG+h+b''.join(parts)+end
+        def idat(v):return chunk(b'IDAT',v)
+        good=[png(idat(packed)),png(idat(packed[:7]),idat(packed[7:])),png(palette,idat(packed)),png(idat(b''),idat(packed),idat(b''))]
+        bad=[png(idat(zlib.compress(line*25))),png(idat(zlib.compress(line*23))),
+             png(idat(packed+zlib.compress(raw))),png(idat(packed+b'suffix')),
+             png(idat(packed[:7]),chunk(b'tEXt',b'x\0y'),idat(packed[7:])),
+             png(idat(packed),palette),png(palette,palette,idat(packed)),
+             png(chunk(b'PLTE',b'a'),idat(packed)),png(idat(packed[:-2])),
+             png(idat(zlib.compress(bytes([5])+line[1:]+line*23))),
+             png(idat(zlib.compress(raw[:-1])))]
+        bgr=bytes([211,73,31])*32*24
+        for n,data in enumerate(good+bad):
+            with self.subTest(case=n):
+                r=copy.deepcopy(self.req);r['frames'][0].update(width=32,height=24,source_sha256=A.sha(data),decoded_bgr_sha256=A.sha(bgr))
+                o=A.run(r,{0:data})
+                self.assertEqual(o['integrity'],'VERIFIED' if n<len(good) else 'FAILED')
+                self.assertEqual('observation' in o['frames'][0],n<len(good))
+                if n<len(good):self.assertEqual(o['frames'][0]['observation']['decoded_bgr_sha256'],A.sha(bgr))
+
+    def test_overlapping_missing_counts(self):
+        r,s=request(self.img,end=3);r['frames'].pop(1);a=A.run(r,s)
+        del s[1];b=A.run(r,s)
+        self.assertEqual(b['coverage']['missing_expected'],[1]);self.assertEqual(b['coverage']['missing_source'],[1])
+        self.assertNotEqual(A.canonical(a),A.canonical(b))
+        self.assertNotIn('observation',b['frames'][1]);self.assertEqual(b['integrity'],'INCOMPLETE')
+
+    def test_loaded_code_drift_before_and_after(self):
+        # Same loaded executable, separately copied byte-identical source file.
+        # Never modify the shared checkout, even if suite is invoked there.
+        import importlib.util
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'pixel_diagnostics.py';raw=Path(D.__file__).read_bytes();path.write_bytes(raw)
+            spec=importlib.util.spec_from_file_location('observer.pixel_diagnostics',path)
+            copied=importlib.util.module_from_spec(spec);spec.loader.exec_module(copied)
+            paths=dict(A._LOADED_PATHS);paths['pixel_diagnostics.py']=path.resolve()
+            with patch.object(A,'PD',copied),patch.object(A,'_LOADED_PATHS',paths):
+                before=A.run(self.req,self.src)
+                path.write_bytes(raw+b'\n# synthetic disk drift after import\n')
+                with self.assertRaisesRegex(A.AcquisitionError,'loaded implementation source changed'):A.run(self.req,self.src)
+                path.write_bytes(raw);real=copied.observe
+                def drift(bgr):
+                    observed=real(bgr);path.write_bytes(raw+b'\n# synthetic disk drift during observation\n');return observed
+                with patch.object(copied,'observe',side_effect=drift):
+                    with self.assertRaisesRegex(A.AcquisitionError,'loaded implementation source changed'):A.run(self.req,self.src)
+                path.write_bytes(raw)
+                self.assertEqual(A.canonical(A.run(self.req,self.src)),A.canonical(before))
+
+    def test_writer_refuses_invented_full_or_partial_receipts(self):
+        r=A.run(self.req,self.src)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(A.AcquisitionError):A.write_immutable(r,tmp)
+            partial={k:r[k] for k in ('format','status','approval','production_pass','signature')}
+            forged=copy.deepcopy(r);forged['coverage']['observed']=999
+            forged['frames'][0]['observation']['diagnostics']['approval']=True
+            forged['implementation']['code_digest_sha256']='a'*64
+            forged['frames'][0]['observation']['decoded_bgr_sha256']='b'*64
+            for bad in (partial,forged):
+                with self.assertRaises(A.AcquisitionError):A.write_immutable(bad,tmp,trusted_request=self.req,trusted_sources=self.src)
+            self.assertEqual(list(Path(tmp).iterdir()),[])
+            a=A.write_immutable(r,tmp,trusted_request=self.req,trusted_sources=self.src)
+            self.assertEqual(a.read_bytes(),A.canonical(r))
+
+    def test_extreme_clock_and_requested_work_structured_rejection(self):
+        for samples,end in ((10**21+1,1),(2400001,100001)):
+            r=copy.deepcopy(self.req);r['clock']['samples_n']=samples;r['end_frame']=end
+            with self.assertRaises(A.AcquisitionError):A.run(r,self.src)
+        self.assertEqual(A.run(self.req,self.src)['integrity'],'VERIFIED')
 
     def test_cli_json_duplicate_metadata_and_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
