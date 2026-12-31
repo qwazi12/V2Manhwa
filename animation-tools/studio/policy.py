@@ -10,7 +10,7 @@ from assets import pack_gate as PG
 from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
-from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE
+from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR
 from motion import blender_preview_worker as BP
 from studio import legacy_on_record as LEG
 from render import worker as RW
@@ -43,8 +43,8 @@ POLICY=dict(
   'asset-catalog':{'catalog':PG.RULES},
   'asset-pack':{'pack':PG.RULES,'visual-art':'not-built'},
   'cel-job-set':{'cel-jobs':CEL.RULES,'dispatch':'not-built'},
-  'cel-return-set':{'cel-returns':CEL.RULES,'visual-art':'not-built'},
-  'cel-candidate':{'visual-art':'not-built'},
+  'cel-return-set':{'cel-returns':CEL.RULES,'visual-art':CVR.RULES},
+  'cel-candidate':{'visual-art':CVR.RULES},
   'background-layout':{'layout':BGC.RULES,'source-proof':WSP.RULES},
   'background-plate-catalog':{'catalog':BGC.RULES,'visual-art':'not-built'},
   'background-requests':{'background-plan':BG.RULES,'visual':'not-built'},

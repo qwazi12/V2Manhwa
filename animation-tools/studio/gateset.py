@@ -103,7 +103,7 @@ from assets import pack_gate as PG
 from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
-from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE
+from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR
 from motion import blender_preview_worker as BP
 from studio import legacy_on_record as LEG
 from render import worker as RW
@@ -148,7 +148,8 @@ ROUTES={
  'asset-catalog':{'catalog':(PG.catalog,PACK)},
  'asset-pack':{'pack':(PG.gate,PACK)},
  'cel-job-set':{'cel-jobs':(CEL.jobs_gate,CELCODE)},
- 'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE)},
+ 'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE),'visual-art':(CVR.return_set,CELCODE+['finish/cel_visual_review.py'])},
+ 'cel-candidate':{'visual-art':(CVR.candidate,CELCODE+['finish/cel_visual_review.py'])},
  'native-preview-plan':{'preview-plan':(BP.gate,['motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','grey3d/motion3_clock.py','studio/manifest.py'])},
  'native-guides':{'native-guides':(NGUIDE.gate,['finish/native_guides.py','finish/cel_on_record.py','world/background_plan.py','gates/motion_camera.py','finish/layerplan.py','finish/xsheet.py','assets/pack_gate.py'])},
  'shot-plan':{'shots':(SHOTS.gate,['finish/shot_plan.py','motion/worker.py','grey3d/motion3_clock.py','narration/align.py','gates/rendered.py'])},
