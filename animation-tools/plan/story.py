@@ -19,6 +19,8 @@ READING (reading-1)
              already, enters, over_edge, back_onto, join: {type: next|during|with, to}, prov}          actor 'world': weather, light, effects
   facts     {id, what, value, prov}              time of day, qualities of the place
   noted     {unit, span, why}                    words that could be an action and are not one here
+  choices   {id, unit, span, quote, words, candidates, chosen, by, sure, events}     a word that picks one of several, and whom it picked
+  account   {unit, span, how, event, entity, of}     for every word, the field that holds it
   unresolved {unit, words, why, kind}            kind: unread (blocks) | ambiguous (read one way, a person confirms) | unknown"""
 import json, re
 from pathlib import Path
@@ -887,15 +889,24 @@ class OfflineReader:
 # ------------------------------------------------------------------ language-model workers
 ENTITY_KEYS = set('id name kind sub traits marks owner pronoun level count wet edge present posture prov'.split())
 EVENT_KEYS = set('id unit actor verb read_as target recipient target_part own_hand arrives mutual manner words expression affects already enters over_edge back_onto join prov'.split())
+CHOICE_KEYS = set('id unit span quote words candidates chosen by sure events'.split())
 SECTIONS = ('entities', 'events', 'facts', 'noted', 'unresolved', 'account', 'choices')
+FIELDS = dict(
+    actor='who does it: an entity id, or world for weather and light', verb='one of verbs', read_as='the verb the words say, before any correction; usually the same. Someone who already sits when the story begins: verb wait, read_as sit, already true, posture sitting', target='whom or what it is done to or toward', recipient='who is given or thrown it',
+    target_part='the part of the other body', own_hand='which of their own hands, if said', arrives='true if they end up beside the target', mutual='true if each does it to the other', manner='list: how, and by, from, over what', words='what is said', expression='what the face shows, if said',
+    affects='list: what the weather moves', already='true if going on before the story begins', enters='true if they come into the scene by it', over_edge='true if over the edge', back_onto='the surface or place they are brought back to', join='type next, during or with, and the earlier event it goes with, or null',
+    prov='kind source, unit, span [start, end), quote', traits='list: every word said of them', marks='list: the words that told them apart when they were introduced one by one', owner='list of ids: whose it is', pronoun='he, she, they or null', count='how many', kind='character, prop, place or surface',
+    sub='for a place raised, indoors or outdoors; for a thing worn, loose, fixed or held; for a surface its material; else null', level='null: worked out later', wet='of a surface', edge='of a place one can fall from', present='true if there from the start', posture='if already sitting, lying ... at the start, else null')
 def request(source):
     """what a language-model worker is given. Everything it may answer with is named; it cannot add a verb, a camera or a time"""
     R = dict(format='reader-request-1', source=dict(sha256=source['sha256'], kind=source['kind'], units=[dict(id=u['id'], text=u['text']) for u in source['units']]),
              verbs={k: dict(actor=a['actor'], target=a['target'], needs_target=a['needs_target'], words=a['words']) for k, a in ACTIONS.items()},
-             entity_fields=sorted(ENTITY_KEYS), event_fields=sorted(EVENT_KEYS), kinds=['character', 'prop', 'place', 'surface'], joins=['next', 'during', 'with'], account_how=sorted(X.HOW),
+             entity_fields=sorted(ENTITY_KEYS), event_fields=sorted(EVENT_KEYS), kinds=['character', 'prop', 'place', 'surface'], joins=['next', 'during', 'with'], account_how=sorted(X.HOW), reply_sections=list(SECTIONS), choice_fields=sorted(CHOICE_KEYS), fields=FIELDS,
+             reply_file=dict(format=ENVELOPE, kind='person or model', worker='the name of the reader', recorded_as='live', source_sha256='as above', request_sha256='as below', reply='the JSON object asked for', reply_sha256='SHA-256 of the reply; plan/readings.py wrap fills it in'),
              instructions=['Return one JSON object: entities, events, facts, noted, unresolved, account. Use only the verbs listed.',
                            'account: for every word of the source one row (unit, span, how, event, entity, of) that names the field holding it; how is one of the names listed. A word nothing holds goes to unresolved.',
                            'Every entity and event quotes the exact words it comes from: unit, span [start, end) in that unit, quote.',
+                           'choices: for every word or phrase that picks one of several people or things (older, first, other, in red, one) a row with the words, the candidates, the one chosen, and the event and field that use it. sure is false when the words do not settle it, and then the phrase is in unresolved too.',
                            'Work out who every pronoun means. If the text does not settle it, put the words in unresolved and say why.',
                            'Do not add a person, a thing or an event the text does not have. Do not give times, lengths, shots or cameras.'])
     R['request_sha256'] = X.sha(R); return R
@@ -924,13 +935,21 @@ def check_reading(r, source):
         if j.get('type') not in ('next', 'during', 'with') or j.get('to') is not None and j['to'] not in seen: F.append(f'{i}: join {j} is not to an earlier event')
         quoted(i, e['prov']); seen.add(e['id'])
         if e['unit'] not in units: F.append(f"{i}: unit {e['unit']!r}")
+        if any(not isinstance(e[k], list) or not all(isinstance(x, str) for x in e[k]) for k in ('manner', 'affects')) or any(x not in kinds for x in e['affects']): F.append(f'{i}: manner and affects are lists, and affects names entities')
+        if isinstance(e['prov'], dict) and e['prov'].get('unit') != e['unit']: F.append(f"{i}: its quote is from another unit")
+    for x in r['account']:
+        if not isinstance(x, dict) or set(x) != {'unit', 'span', 'how', 'event', 'entity', 'of'} or x['unit'] not in units or x['how'] not in X.HOW: F.append(f'account row {x}')
+    for x in r['choices']:
+        if not isinstance(x, dict) or set(x) != CHOICE_KEYS or x['unit'] not in units or x['chosen'] not in kinds or not set(x['candidates']) <= set(kinds): F.append(f'choice {x}'); continue
+        quoted(f"choice {x['id']}", dict(kind='source', unit=x['unit'], span=x['span'], quote=x['quote']))
+        if any(set(y) != {'event', 'field'} or y['event'] not in seen or y['field'] not in EVENT_KEYS for y in x['events']): F.append(f"choice {x['id']}: names an event or field that does not exist")
     for x in r['unresolved']:
         if set(x) != {'unit', 'words', 'why', 'kind'} or x['unit'] not in units or x['kind'] not in X.WHY_UNREAD: F.append(f'unresolved item {x}')
     return F
 class ReaderError(ValueError): pass
-def envelope(source, worker, reply, recorded_as):
-    """a worker's reply as it is stored, to be replayed. recorded_as: 'live', or 'fixture' for one written by hand for a test"""
-    return dict(format=ENVELOPE, source_sha256=source['sha256'], request_sha256=request(source)['request_sha256'], worker=worker, recorded_as=recorded_as, reply=reply, reply_sha256=X.sha(reply))
+def envelope(source, worker, reply, recorded_as, kind='model'):
+    """a worker's reply as it is stored, to be replayed. recorded_as: 'live', or 'fixture' for one written by hand for a test. kind: offline, person or model"""
+    return dict(format=ENVELOPE, kind=kind, source_sha256=source['sha256'], request_sha256=request(source)['request_sha256'], worker=worker, recorded_as=recorded_as, reply=reply, reply_sha256=X.sha(reply))
 class ReplayReader:
     """reads from a stored reply. Refuses one that was changed, or that answers another source or an older library"""
     def __init__(self, stored): self.stored = stored

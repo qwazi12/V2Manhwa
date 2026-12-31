@@ -22,7 +22,7 @@ import copy, hashlib, json, math, re, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FORMAT = 'plan-2'; RULES = VERSION = 'pln-2'; FPS = 24
+FORMAT = 'plan-2'; RULES = VERSION = 'pln-3'; FPS = 24
 LIB = json.loads((HERE / 'actions.json').read_text(encoding='utf-8'))
 LEX = json.loads((HERE / 'lexicon.json').read_text(encoding='utf-8'))
 CAM = json.loads((HERE / 'camera.json').read_text(encoding='utf-8'))
@@ -348,7 +348,7 @@ def rule(id, purpose, unit, applies_to, tolerance, source, faults, severity='blo
     return wrap
 class Judge:
     """collects what one rule found, and counts what was judged"""
-    def __init__(self, id, unit): self.id, self.unit, self.n, self.F, self.units, self.na = id, unit, 0, [], [], None
+    def __init__(self, id, unit): self.id, self.unit, self.n, self.F, self.units, self.na, self.evidence = id, unit, 0, [], [], None, {}
     def none(self, reason, why): self.na = dict(type=reason, why=why)          # the rule has nothing to judge here, and says what kind of nothing
     def one(self, ok, entity, expected, observed, shot='plan', fr=None, review=False):
         self.n += 1; self.units.append(str(entity))
@@ -436,6 +436,7 @@ def coverage(V, J):
 def provenance(V, J):
     P = V.P; known = set(V.kinds) | set(V.units) | set(V.A) | {b['id'] for b in P['beats']} | {c['id'] for c in P['contacts']}
     rows = [(sec, r) for sec in SHAPE for r in P[sec] if 'prov' in r] + [('surfaces', s) for p in P['places'] for s in p['surfaces']] + [('world', w) for w in P['world']['facts']] + [('seconds', dict(id='seconds', prov=P['seconds_prov']))]
+    signed = reviewed(P)[0] is not None          # someone who signed the reading has judged its words too
     for sec, r in rows:
         p = r['prov']; k = p.get('kind'); i = f"{sec}:{r['id']}"
         if k == 'source':
@@ -443,7 +444,7 @@ def provenance(V, J):
             J.one(ok, i, 'the quoted words stand at that place in that unit', f"{q!r} at {sp} of {p.get('unit')}")
             if ok and sec in ('characters', 'props', 'places'):
                 have, want = ({stem(w) for w in re.findall(r"[a-z']+", x.lower())} for x in (q, r['name'])); J.one(bool(have & want), i, 'the quote names it', f"{r['name']!r} is not in {q!r}")
-            if ok and sec == 'actions' and r['read_as'] in ACTIONS: J.one(reads_as(q, r['read_as']), i, 'the quote holds a word the library gives this verb', f"{q!r} read as {r['read_as']}: a reader's judgement, not a known word", review=True)
+            if ok and sec == 'actions' and r['read_as'] in ACTIONS: J.one(reads_as(q, r['read_as']) or signed, i, 'the quote holds a word the library gives this verb', f"{q!r} read as {r['read_as']}: a reader's judgement, not a known word", review=True)
         elif k == 'inferred':
             J.one(bool(p.get('from')) and set(p['from']) <= known and len(p.get('why', '')) >= 8, i, 'says from what, and why', f"from {p.get('from')}, why {p.get('why')!r}")
             J.one(sec not in ('characters', 'props'), i, 'a person or thing the source names', f"{r.get('name')} is inferred: {p.get('why')}", review=True)
@@ -778,13 +779,35 @@ def looks(V, J):
         J.one(bool(x and y) and x['screen'] != y['screen'] and x['eyes'] == y['eyes'] == 'open', pair, 'both eyelines in one shot, eyes open, facing each other', f'{x}; {y}', sh, f)
 
 
+def review_subject(P):
+    """what a signed review of a reading covers: the story, who read it, everything that was read, and what stayed open. The plan made from it is not in it"""
+    return sha(dict(source=P['source']['sha256'], reader={k: v for k, v in P['reader'].items() if k != 'review'}, unresolved=P['unresolved']))
+def review_facts(subject, record, stamp, ns):
+    return dict(ns=ns, action='reading-review', artifact='reading', sha256=subject, gate='PLN-18', rule_version=RULES, decision=record.get('decision'), reason=record.get('reason'), signer=stamp.get('by'), key_id=stamp.get('key_id'), event=stamp.get('event'), time=stamp.get('time'))
+def reviewed(P):
+    """(the reviewer, '') if an enrolled person signed exactly this reading, else (None, why not). Anything that cannot be checked does not count"""
+    r = P['reader'].get('review'); stamp = r.get('signed') if isinstance(r, dict) else None
+    if r is None: return None, 'no review'
+    if not isinstance(stamp, dict) or r.get('decision') != 'accept' or len(str(r.get('reason') or '')) < 8: return None, 'the review is not a signed "accept" with a reason'
+    if name_of(stamp.get('by')) in {name_of(x['name']) for x in P['reader']['readers']}: return None, 'the reviewer is one of the readers'
+    try:
+        if str(HERE.parent / 'studio') not in sys.path: sys.path.append(str(HERE.parent / 'studio'))
+        import signer
+        signer.verify(review_facts(review_subject(P), r, stamp, signer.NS), stamp.get('sig'), signer.TRUST, 'reviewer'); return stamp['by'], ''
+    except Exception as x: return None, f'the review does not count: {x}'
+def name_of(s): return re.sub(r'\W+', '', str(s).casefold())
+
+
 @rule('PLN-18', 'the plan is the one that was made: its hash, its source, the libraries and the reading all still match', 'hashes', 'plan', 0, 'exact', ['F5-F36', 'F5-F37'])
 def lineage(V, J):
     P = V.P; J.one(P['plan_sha256'] == sha({k: v for k, v in P.items() if k != 'plan_sha256'}), 'plan', 'its own SHA-256', 'changed after it was sealed')
     J.one(P['source']['sha256'] == sha(P['source']['units']), 'source', "the source's SHA-256", 'the units do not match it')
     J.one(P['library'] == library_sha(), 'library', 'made with the libraries now on disk', 'a library has changed: plan again')
     J.one(P['reader']['source_sha256'] == P['source']['sha256'], 'reader', 'the reading is of this source', 'it is of another')
-    J.one(P['reader']['worker'] == 'offline-rules', 'reader', 'a reading whose every step is a rule, or that a person has reviewed', f"read by {P['reader']['worker']} ({P['reader']['recorded_as']}): no rule here checks that it understood the story", review=True)
+    R = P['reader']
+    if R['worker'] == 'offline-rules': return          # every step of it is a rule, and PLN-20 reads the source again
+    who, why = reviewed(P); J.evidence = dict(kind='reviewed', reviewer=who) if who else dict(kind='proxy')          # that readers agree is a sign, not a measurement
+    J.one(who is not None, 'reader', 'a reading that a person with that role has reviewed and signed', f"read by {R['worker']} ({R['recorded_as']}): no rule here checks that it understood the story; {why}", review=True)
 
 
 def idle_runs(V):
@@ -828,7 +851,7 @@ def check(plan):
         for f in J.F:
             f['units'] = every if f['entity'] == 'plan' and f['verdict'] == 'PASS' else [f['entity']]
             f.update(key='|'.join((id, f['entity'], str(f['frames'] or 'plan'), 'plan', FORMAT, parents, art, RULES, 'schema-' + VERSION)), unit=J.unit, covered=[J.n, need or J.n],
-                     evidence=dict(kind='measured', artifact='plan', sha256=art, checker='plan/schema.py', checker_version=VERSION, source=(plan.get('source') or {}).get('sha256') if isinstance(plan, dict) else None))
+                     evidence=dict({'kind': 'measured'}, artifact='plan', sha256=art, checker='plan/schema.py', checker_version=VERSION, source=(plan.get('source') or {}).get('sha256') if isinstance(plan, dict) else None, **J.evidence))
         F += J.F
     seen = {}
     for f in F: seen[f['key']] = n = seen.get(f['key'], 0) + 1; f['key'] += f' #{n}' if n > 1 else ''
