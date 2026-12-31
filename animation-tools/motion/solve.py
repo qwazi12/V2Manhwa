@@ -498,6 +498,37 @@ class Solver:
     def frames(self, P, k):
         return {j: P.J[k, i] for i, j in enumerate(SK.JOINTS)}, {j: P.F[k, i] for i, j in enumerate(SK.JOINTS)}
 
+    def finger_clearance(self,P,s,radius,alpha,padding,away):
+        # Solve the union of forbidden radial intervals for actual phalanx
+        # endpoints and midpoints in the desired hand frame. Before/after the
+        # permitted transition the padding is positive: no incidental touch.
+        key=(s,radius,alpha,padding)
+        cache=getattr(P,'clearance_cache',None)
+        if cache is None:P.clearance_cache=cache={}
+        intervals=cache.get(key)
+        if intervals is None:
+            sk=P.sk;palm=sk.patches[s+'palm'];normal=np.array(palm['normal']);radial=-normal
+            pose={j:{m:v*alpha for m,v in a.items()} for j,a in P.hand[s].items()}
+            J=sk.fk(pose);w=J[s+'wrist'];a0=np.array(palm['center'])+normal*(radius+GAP);intervals=[]
+            for f in SK.FINGERS:
+                pts=np.array([J[s+f+str(k)]-w-a0 for k in (1,2,3,4)])
+                for k,(first,last) in enumerate(zip(pts,pts[1:]),1):
+                    rr=sk.parts[s+f+str(k)]['radius'];clear=radius+rr+padding
+                    for q in (last,(first+last)/2):
+                        t=float(q@radial);perp=float(np.linalg.norm(q[:2]-t*radial[:2]))
+                        if perp>=clear:continue
+                        delta=math.sqrt(max(0.,clear**2-perp**2));lo,hi=-t-delta,-t+delta
+                        if hi>0:intervals.append((lo,hi))
+            intervals.sort();cache[key]=intervals
+        for lo,hi in intervals:
+            if lo<away<hi:away=hi+1e-7
+        return away
+
+    def goal_point(self,P,g,pose,Pj):
+        q=np.array(g['target']['point'],float)
+        if g.get('point_space')=='shoulder':return Pj[g['side']+'shoulder']+SK.root_matrix(pose['root']['yaw'])@q
+        return q
+
     def hand_target(self, P, g, k, pose, Pj, Mj):
         """(wrist place, hand axes) that goal g asks at sample k, or a reason why not"""
         sk = P.sk; s = g['side']; sg = SK.sign_of(s); palm = sk.patches[s + 'palm']; c_p = np.array(palm['center']); n_p = np.array(palm['normal']); t = g['target']; away = float(g['away'][k]); W = self.W
@@ -514,9 +545,19 @@ class Solver:
                 u = float(ease((k - m['a']) / max(1, m['b'] - m['a']))); p1, R1 = place(m); p = p + (p1 - p) * u; R = R @ from_rotvec(rotvec(R.T @ R1) * u)
             Mh = Ry @ R; return sh + Ry @ p - Mh @ (n_p * away), Mh
         if 'point' in t:
-            q = np.array(t['point'], float); u = unit(q - Pj[s + 'shoulder']); return q - u * abs(c_p[1]), None
+            q=self.goal_point(P,g,pose,Pj);u=unit(q-Pj[s+'shoulder']); return q - u * abs(c_p[1]), None
         if 'person' in t:
             O = self.people[t['person']]; Po, Mo = self.frames(O, k); pt = O.sk.patch(t['patch'], Po, Mo); part = O.sk.parts[t['part']]; axis = Mo[part['frame']] @ unit(np.array(part['b']) - np.array(part['a'])); r = pt['normal']; zs = [unit(axis - r * (axis @ r)), -unit(axis - r * (axis @ r))]
+            # Closing and opening fingers must clear the material surface
+            # along their entire path. A shape-dependent envelope is built
+            # from actual joint segments, not a timed wrist coincidence.
+            if g.get('grip') and s in P.hand:
+                alpha=float(P.B.close[s][k]);a,b=g['grip']['hold'];outside=max(a-k,k-b if b is not None else 0,0)/self.hz
+                # Conservative skin-clearance margin before/after contact;
+                # approach/separation becomes allowed only over the bounded
+                # final transition, not via a false earlier hold declaration.
+                padding=-.009+.012*float(ease((outside-.035)/.055))
+                away=self.finger_clearance(P,s,part['radius'],alpha,padding,away)
             spot = pt['center'] + r * (GAP + away)
         else:
             T = W.things[t['thing']]; grip = g['grip'] or next(x for x in W.grips if x['goal'] is g) if g['grip'] else None
@@ -533,9 +574,9 @@ class Solver:
         g['choice']=dict(z=min(feasible)[1])
         return opts[g['choice']['z']]
 
-    def arm_ik(self, P, s, pose, wrist, Mh):
+    def arm_ik(self, P, s, pose, wrist, Mh,transient=False):
         """-> ({joint: movements} or None, cost or the reason). The elbow keeps its side: reach() is given the same body-fixed bend every time."""
-        sk = P.sk; base = dict(pose); base[s + 'elbow'] = dict(flex=0.); base.pop(s + 'wrist', None); Pj, Mb = sk.fk(base, frames=True); bend = Mb['chest'] @ np.array([.5 * SK.sign_of(s), -.6, -.7]); far = float(np.linalg.norm(wrist - Pj[s + 'shoulder'])); most = EXTEND * P.M['arm']
+        sk = P.sk; base = dict(pose); base[s + 'elbow'] = dict(flex=0.); base.pop(s + 'wrist', None); Pj, Mb = sk.fk(base, frames=True); bend = Mb['chest'] @ np.array([.5 * SK.sign_of(s), -.6, -.7]); far = float(np.linalg.norm(wrist - Pj[s + 'shoulder'])); most = (.999 if transient else EXTEND) * P.M['arm']
         if far > most: return None, f"the {s} wrist is asked {far:.3f} m from the shoulder; the arm reaches {most:.3f} m (bones do not stretch)"
         r = sk.reach(base, s + 'wrist', wrist, bend=bend)          # the elbow points out, down and back from the chest, always: its side does not change
         if not r['ok']: return None, r['why']
@@ -545,7 +586,9 @@ class Solver:
             _, Mj = sk.fk(r['pose'], frames=True); R = Mj[s + 'elbow'].T @ Mh; a = math.degrees(math.atan2(-R[2, 0], R[0, 0])); pron, _ = SK.movements(s + 'elbow', rot('y', a)); out[s + 'elbow']['pron'] = pron['pron']; ang, off = SK.movements(s + 'wrist', rot('y', a).T @ R); out[s + 'wrist'] = ang
             for j, m, v in ((s + 'elbow', 'pron', pron['pron']), (s + 'wrist', 'flex', ang['flex']), (s + 'wrist', 'dev', ang['dev'])):
                 L = SK.limit(j, m)
-                if not L.lo - 1e-6 <= v <= L.hi + 1e-6: return None, f'{j} {m} would be {v:.0f} degrees to turn the palm to it; possible {L.lo:g} to {L.hi:g}'
+                if not L.lo-1e-6<=v<=L.hi+1e-6:
+                    if transient:out[j][m]=float(np.clip(v,L.lo,L.hi))
+                    else:return None,f'{j} {m} would be {v:.0f} degrees to turn the palm to it; possible {L.lo:g} to {L.hi:g}'
         return out, sum(abs(v) for a in out.values() for v in a.values())
 
     def pose(self, P, k, p):
@@ -589,12 +632,39 @@ class Solver:
                 if w <= 0: continue
                 if g.get('frozen') is not None and not g.get('rel'): wrist, Mh = g['frozen']
                 else: wrist, Mh = self.hand_target(P, g, k, pose, Pj, Mj)
-                sol, why = self.arm_ik(P, s, pose, wrist, Mh)
+                # A person grip approach/withdrawal is a wrist-space
+                # clearance path, not interpolation of two unrelated joint
+                # poses (which can cut through the held actor).
+                person='person' in g['target']
+                path_weight=w
+                if person and w<1.-1e-8 and Mh is not None:
+                    free_w=Pj[s+'wrist'];free_R=Mj[s+'wrist'];pc=np.array(sk.patches[s+'palm']['center'])
+                    O=self.people[g['target']['person']];Po,Mo=self.frames(O,k);part=O.sk.parts[g['target']['part']];Rf=Mo[part['frame']]
+                    base=Po[part['frame']]+Rf@np.array(part['a']);axis=unit(Rf@(np.array(part['b'])-np.array(part['a'])))
+                    p0=free_w+free_R@pc;p1=wrist+Mh@pc;d0=p0-base;d1=p1-base
+                    z0,z1=float(d0@axis),float(d1@axis);v0=d0-z0*axis;v1=d1-z1*axis
+                    rad0,rad1=np.linalg.norm(v0),np.linalg.norm(v1)
+                    if min(rad0,rad1)<1e-9:
+                        return None,'grip approach has an ambiguous material-axis route'
+                    u0,u1=unit(v0),unit(v1);theta=math.atan2(float(axis@np.cross(u0,u1)),float(u0@u1))
+                    if abs(abs(theta)-math.pi)<1e-6:
+                        return None,'grip route crosses the limb axis with ambiguous side'
+                    route=from_rotvec(axis*theta*w)@u0
+                    radius=(1-w)*rad0+w*rad1+.04*M['arm']*float(bump(w))
+                    palm=base+axis*((1-w)*z0+w*z1)+route*radius
+                    # Keep the palm outside the material cylinder during
+                    # approach, then align fingers to its named patch.
+                    wanted=free_R@from_rotvec(rotvec(free_R.T@Mh)*w)
+                    wrist=palm-wanted@pc
+                    sol,why=self.arm_ik(P,s,pose,wrist,wanted,transient=True)
+
+                    path_weight=float(ease(w/.15))
+                else:sol,why=self.arm_ik(P,s,pose,wrist,Mh)
                 if 'point' in g['target'] and sol is not None and not g.get('rel'):          # the middle of the palm, not the wrist, goes to a point
-                    q = dict(pose); q.update(sol); Pq, Mq = sk.fk(q, frames=True); palm = sk.patch(s + 'palm', Pq, Mq)['center']; sol, why = self.arm_ik(P, s, pose, wrist + np.array(g['target']['point'], float) - palm, Mh)
+                    q = dict(pose); q.update(sol); Pq, Mq = sk.fk(q, frames=True); palm = sk.patch(s + 'palm', Pq, Mq)['center']; sol, why = self.arm_ik(P, s, pose, wrist+self.goal_point(P,g,pose,Pj)-palm, Mh)
                 if sol is None: return None, f"{s} hand ({g['request']}): {why}"
                 for j, ang in sol.items():
-                    free = pose.get(j, {}); pose[j] = {m: free.get(m, 0.) + w * (ang.get(m, 0.) - free.get(m, 0.)) for m in set(free) | set(ang)}
+                    free = pose.get(j, {}); pose[j] = {m: free.get(m, 0.) + path_weight * (ang.get(m, 0.) - free.get(m, 0.)) for m in set(free) | set(ang)}
         Pj, Mj = sk.fk(pose, frames=True); turn_, flex = self.gaze(P, k, Pj, Mj)
         if turn_ is None: return None, flex
         if abs(turn_) > 1e-9 or abs(flex) > 1e-9: pose['neck'] = dict(turn=turn_ / 2, flex=flex / 2); pose['head'] = dict(turn=turn_ / 2, flex=flex / 2); Pj, Mj = sk.fk(pose, frames=True)
@@ -758,36 +828,73 @@ class Solver:
         return out
 
     def loads(self):
-        """the force of every hold that carries someone, where both masses are known; and a check by world/contact_wrench.py at the heaviest sample that the
-        feet of the two together can really give the movement of both"""
-        out = {}
+        """Diagnostic horizontal load at the actual material patch, with
+        equal/opposite vectors and individual finite support wrench witnesses.
+        Sliding-foot kinetics and angular momentum calibration remain REVIEW."""
+        out={}
         for g in self.W.grips:
-            if not g.get('carries') or g.get('lack') is None: continue
-            H, O = self.people[g['actor']], self.people[g['person']]; a, b = g['hold'][0], g['hold'][1] if g['hold'][1] is not None else self.n - 1
-            if H.mass is None or O.mass is None: out[g['id']] = dict(newtons=None, why='a mass is not known'); continue
-            w = SK.JOINTS.index(g['side'] + 'wrist'); y = np.maximum(.2, H.J[a:b + 1, w, 1] - O.cop[a:b + 1, 1]); f = O.mass * g['lack'][a:b + 1] / y[:, None]; size = np.linalg.norm(f, axis=1); k = int(size.argmax())
-            if not np.isfinite(size).all() or size[k]<1.:
-                raise Refused(g['request'],'claimed loaded hold has no measured nonzero support force',actor=H.id,sample=a+k)
-            out[g['id']] = dict(newtons=float(size[k]), sample=a + k, on_held=[float(f[k, 0]), 0., float(f[k, 1])], on_holder=[float(-f[k, 0]), 0., float(-f[k, 1])], sum=[0., 0., 0.], height_m=float(y[k]), feasible=self.wrench(H, O, a + k))
-            if out[g['id']]['feasible'] is not True:
-                raise Refused(g['request'],'combined finite ground support cannot establish a feasible peak-load wrench',actor=H.id,sample=a+k)
+            if not g.get('carries') or g.get('lack') is None:continue
+            H,O=self.people[g['actor']],self.people[g['person']];a,b=g['hold'][0],g['hold'][1] if g['hold'][1] is not None else self.n-1
+            if H.mass is None or O.mass is None:raise Refused(g['request'],'loaded grip requires both body masses',actor=H.id)
+            active=[x for x in self.W.grips if x is not g and x.get('carries') and ({x['actor'],x['person']}&{H.id,O.id}) and x['hold'][0]<=b and (x['hold'][1] is None or x['hold'][1]>=a)]
+            if active:raise Refused(g['request'],'overlapping multi-person load sharing requires a coupled solver; cannot duplicate load',actor=H.id)
+            if np.max(np.abs(H.cop[a:b+1,1]-O.cop[a:b+1,1]))>.001:
+                raise Refused(g['request'],'horizontal load transfer at unequal support heights is not solved',actor=H.id)
+            patch=g['target']['patch'];p=O.sk.patches[patch];idx=SK.JOINTS.index(p['frame'])
+            contact=O.J[a:b+1,idx]+np.einsum('nij,j->ni',O.F[a:b+1,idx],np.array(p['center']))
+            height=contact[:,1]-O.cop[a:b+1,1]
+            if np.min(height)<.2:raise Refused(g['request'],'horizontal bracing contact is too close to support plane for this model',actor=H.id)
+            f=O.mass*g['lack'][a:b+1]/height[:,None]
+            size=np.linalg.norm(f,axis=1);peak=int(size.argmax())
+            if not np.isfinite(size).all() or size[peak]<1.:
+                raise Refused(g['request'],'claimed loaded hold has no measured nonzero support force',actor=H.id,sample=a+peak)
+            if size[peak]>1.25*(G+A.AMAX)*max(H.mass,O.mass):
+                raise Refused(g['request'],'estimated hold asks more than bounded biomechanical force',actor=H.id,sample=a+peak)
+            trace=[];checked=0;unresolved=[]
+            for j,k in enumerate(range(a,b+1)):
+                vec=np.array([f[j,0],0.,f[j,1]])
+                # Sliding material needs its own calibrated kinetic force
+                # law, not the static friction cone. Do not relabel it fixed.
+                sliding=any((st:=P.B.stance(s,k)) is not None and st['mode']=='slide' for P in (H,O) for s in 'LR')
+                entry=dict(i=k,point_m=contact[j].tolist(),on_held_N=vec.tolist(),on_holder_N=(-vec).tolist(),force_sum_N=[0.,0.,0.])
+                if sliding:
+                    entry['wrench']='NEEDS REVIEW: sliding material support; kinetic model not calibrated'
+                    unresolved.append(k)
+                else:
+                    result=[self.individual_wrench(P,k,ext,contact[j]) for P,ext in ((O,vec),(H,-vec))]
+                    if not all(x is True for x in result):
+                        raise Refused(g['request'],'individual actual finite support cannot balance the proposed load',actor=H.id,sample=k,holder=result[1],held=result[0])
+                    entry['wrench']='PROVISIONAL_FEASIBLE';checked+=1
+                trace.append(entry)
+            if not checked or trace[peak]['wrench']!='PROVISIONAL_FEASIBLE':
+                raise Refused(g['request'],'peak loaded grip has no fixed-support wrench witness',actor=H.id,sample=a+peak)
+            z=trace[peak]
+            out[g['id']]=dict(newtons=float(size[peak]),sample=a+peak,on_held=z['on_held_N'],on_holder=z['on_holder_N'],sum=z['force_sum_N'],height_m=float(height[peak]),feasible=True,trace=trace,
+                               fixed_support_ticks=checked,unresolved_slide_ticks=unresolved,diagnostic_only=True,limitation='horizontal force estimate; provisional angular momentum allowance and no calibrated hand strength, kinetic friction review')
         return out
 
-    def wrench(self, H, O, k):
-        ref = dict(status='PROVISIONAL', refs=[dict(path='stage', sha256=self.stage_sha)]); m = H.mass + O.mass; C = (H.mass * H.C[k] + O.mass * O.C[k]) / m; S = []
-        acc = lambda P: (P.C[min(k + 1, self.n - 1)] - 2 * P.C[k] + P.C[max(k - 1, 0)]) * self.hz**2
-        for P in (H, O):
-            for s in 'LR':
-                if P.w[s][k] > 0:
-                    R = SK.root_matrix(P.fyaw[s][k]); v = [(P.ankle[s][k] - UP * P.M['ankle_h'] + R @ np.array(q, float) * [1, 0, 1]).tolist() for q in P.M['sole']]; mu = self.W.friction(P.B.stance(s, k)['surface'])
-                    S.append(dict(mode='FIXED', observed_vertices_m=v, anchor_vertices_m=v, normal_world=[0., 1., 0.], mu=min(A.AMAX / G, mu if mu is not None else A.AMAX / G), normal_load_N=[0., 10. * m * G], feature=f'{P.id}{s}', phase_id='p', geometry_evidence=ref, load_evidence=ref))
-        if not S: return None
-        a = (H.mass * acc(H) + O.mass * acc(O)) / m; box = [[-G * m * .05, G * m * .05]] * 3
+    def individual_wrench(self,P,k,force,point):
+        """Actual fixed FK sole polygons clipped to the finite named ground;
+        existential force/moment witness with provisional angular-momentum box."""
+        ref=dict(status='PROVISIONAL',refs=[dict(path='stage',sha256=self.stage_sha)])
+        m=P.mass;C=P.C[k];S=[]
+        acc=(P.C[min(k+1,self.n-1)]-2*C+P.C[max(k-1,0)])*self.hz**2
+        for s in 'LR':
+            st=P.B.stance(s,k)
+            if st is None or st['mode']!='plant':continue
+            q=P.sk.patches[s+'sole'];j=SK.JOINTS.index(q['frame']);v=np.array(q['points'])@P.F[k,j].T+P.J[k,j];surf=self.W.surfaces[st['surface']]
+            if np.max(np.abs(v[:,1]-surf['y']))>.001:return False
+            xy=hull(clip_convex(v[:,[0,2]],surf['poly']))
+            if len(xy)<3 or area(xy)<.5*area(v[:,[0,2]]) or len(xy)>8:return False
+            verts=np.column_stack((xy[:,0],np.full(len(xy),surf['y']),xy[:,1])).tolist();mu=surf['mu']
+            if mu is None:return False
+            S.append(dict(mode='FIXED',observed_vertices_m=verts,anchor_vertices_m=verts,normal_world=[0.,1.,0.],mu=min(A.AMAX/G,mu),normal_load_N=[0.,3.5*m*G],feature=f'{P.id}{s}',phase_id=str(st['a']),geometry_evidence=ref,load_evidence=ref))
+        moment=np.cross(point-C,force);box=[[-G*m*.05,G*m*.05]]*3
         try:
-            r = CW.evaluate_frame(dict(frame=int(k), actual_com_world_m=C.tolist(), com_accel_world_mps2=a.tolist(), gravity_world_mps2=[0, -G, 0], external_accel_world_mps2=[0, 0, 0], angular_momentum_rate_world_Nm=box, external_torque_world_Nm=[[0, 0]] * 3, supports=S,
-                                       com_evidence=ref, external_force_evidence=ref, angular_momentum_evidence=ref, external_torque_evidence=ref), dict(mass_kg=[m, m], principal_inertia_kg_m2=[[.001 * m, m]] * 3, mass_evidence=ref, inertia_evidence=ref), max_lp_calls=1)
+            r=CW.evaluate_frame(dict(frame=int(k),actual_com_world_m=C.tolist(),com_accel_world_mps2=acc.tolist(),gravity_world_mps2=[0,-G,0],external_accel_world_mps2=(force/m).tolist(),angular_momentum_rate_world_Nm=box,external_torque_world_Nm=[[float(x),float(x)] for x in moment],supports=S,
+                                     com_evidence=ref,external_force_evidence=ref,angular_momentum_evidence=ref,external_torque_evidence=ref),dict(mass_kg=[m,m],principal_inertia_kg_m2=[[.001*m,m]]*3,mass_evidence=ref,inertia_evidence=ref),max_lp_calls=1)
             return bool(r['existential_witness']['feasible']) if 'existential_witness' in r else None
-        except Exception: return None
+        except (ValueError,ArithmeticError,KeyError,TypeError):return None
 
     def touching_windows(self, P, patch, surface, a, b):
         # Auxiliary heel/ball/toe witnesses are derived from the actual solved
