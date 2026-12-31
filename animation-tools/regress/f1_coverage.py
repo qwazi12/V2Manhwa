@@ -636,6 +636,18 @@ with tempfile.TemporaryDirectory() as t:
     new = [x for x in rows if not x['legacy']]
     report('REG-06', 'a gate module that exports REGISTRY is found; one that cannot be read is a finding, not skipped', [x['id'] for x in new] == ['NEW-01'] and [b['code'] for b in bad] == ['UNREADABLE'] and bad[0]['entity'] == 'gates/broken.py', bad[0]['observed'] if bad else 'nothing')
 
+# Absolute package imports work even when registry is launched as a script
+# from a different working directory; malformed actual declarations still fail.
+with tempfile.TemporaryDirectory() as t:
+    t=Path(t);(t/'gates').mkdir();(t/'bridge_fixture_pkg').mkdir()
+    (t/'bridge_fixture_pkg'/'__init__.py').write_text("ROW={'id':'REG-PACKAGE','applies_to':['asset']}\n")
+    (t/'gates'/'package_gate.py').write_text("from bridge_fixture_pkg import ROW\nREGISTRY=[ROW]\n")
+    (t/'gates'/'invalid_gate.py').write_text("REGISTRY='not a rule table'\n")
+    rows,bad=REG.collect(t)
+    report('REG-07','package-root imports register real rules; a malformed declaration remains a fault',
+           any(r['id']=='REG-PACKAGE' for r in rows) and [(b['entity'],b['code']) for b in bad]==[('gates/invalid_gate.py','UNREADABLE')],
+           [(b['entity'],b['code']) for b in bad])
+
 # ---- the runner, exactly as it is shipped
 
 import run as RUNNER
