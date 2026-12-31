@@ -6,7 +6,7 @@ import json, os, sys, tempfile, unittest, subprocess
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R/'motion'),str(R/'plan')]
 from f6_metric_layout import contract_fixture
-from f6_motion_worker import runner,row,artifact,write,MODEL,SKEL,STAGE,MOTION
+from f6_motion_worker import row,artifact,write,MODEL,SKEL,STAGE,MOTION,ENV
 from f6_motion import STORIES
 from f6_plan_world import data as world_data
 import worker as W
@@ -81,10 +81,17 @@ elif mode=='copy':Path(sys.argv[3]).write_bytes(Path(sys.argv[2]).read_bytes())
     p=write(h/'project.json',dict(name='generic-story-diagnostic-'+str(k),fps=[24,48,60],source=dict(origin='synthetic regions and fixture skeleton, NOT production-approved'),stages=s))
     return p,h/'out'
 
+def runner(p,out):
+    # Full code/data path includes independent numerical guide replay and
+    # closure checks; unlike media, this is allowed under build-first hold.
+    r=subprocess.run([sys.executable,str(R/'studio/run.py'),str(p),'--out',str(out)],cwd=R,env=ENV,capture_output=True,text=True,timeout=360)
+    if not (out/'gate-report.json').is_file():raise AssertionError('runner did not report: '+r.stdout[-2000:]+r.stderr[-3000:])
+    return r,json.loads((out/'gate-report.json').read_text()),json.loads((out/'manifest.json').read_text())
+
 class Pipeline(unittest.TestCase):
     def test_generic_story_through_finishing(self):
         with tempfile.TemporaryDirectory(prefix='f-pipeline-') as d:
-            p,out=make_project(Path(d),0);r,rep,m=runner(p,out)
+            p,out=make_project(Path(d).resolve(),0);r,rep,m=runner(p,out)
             print('STAGES',[(x['stage'],x['state'],x.get('gates')) for x in rep['stages']],flush=True)
             print('GATE FINDINGS',[(v['artifact'],v['gate'],[(f.get('rule'),f.get('observed')) for f in v['evidence'] if f.get('verdict') not in ('PASS','NOT APPLICABLE')][:4]) for v in m['verdicts'] if v['artifact'] in ('plan','metric-layout',STAGE,MOTION,'solved-camera','xsheet','layerplan','soundplan','shots')],flush=True)
             self.assertTrue(rep['release']['blocked']);self.assertNotIn('never',m['artifacts'])

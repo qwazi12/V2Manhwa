@@ -49,7 +49,7 @@ SUITES = {
     'wrench': 'regress/contact_wrench.py', 'continuity': 'regress/support_continuity.py', 'braking': 'regress/test_translational_braking.py',
     'reg': 'regress/run.py', 'world': 'world/test_world.py', 'plan': 'gate/test_plan_gate.py',
     'f1': 'regress/f1_coverage.py', 'f2': 'regress/f2_character.py', 'f3': 'regress/f3_checkers.py', 'f4': 'regress/f4_evidence.py', 'f5': 'regress/f5_planner.py',
-    'fall': 'regress/f_all.py', 'f_routes': 'regress/f_routes.py', 'f_pipeline': 'regress/f_pipeline.py','shot_plan':'regress/f_native_shots.py','native_guides':'regress/native_guides.py','blender_preview_worker':'regress/blender_preview_worker.py','legacy_on_record':'regress/legacy_on_record.py','f5_reader_provider':'regress/f5_reader_provider.py','code_closure':'regress/f_code_closure.py', 'cel_on_record':'regress/cel_on_record.py','cel_visual_review':'regress/cel_visual_review.py', 'c3_pack_gate': 'regress/c3_pack_gate.py', 'f6_bodies': 'regress/f6_bodies.py',
+    'fall': 'regress/f_all.py', 'f_routes': 'regress/f_routes.py', 'f_pipeline': 'regress/f_pipeline.py','shot_plan':'regress/f_native_shots.py','native_guides':'regress/native_guides.py','preview_proof':'regress/preview_proof.py','background_observation':'regress/background_observation.py','pack_visual_review':'regress/pack_visual_review.py','blender_preview_worker':'regress/blender_preview_worker.py','legacy_on_record':'regress/legacy_on_record.py','f5_reader_provider':'regress/f5_reader_provider.py','code_closure':'regress/f_code_closure.py', 'cel_on_record':'regress/cel_on_record.py','cel_visual_review':'regress/cel_visual_review.py', 'c3_pack_gate': 'regress/c3_pack_gate.py', 'f6_bodies': 'regress/f6_bodies.py',
     'c3_pack': 'regress/c3_pack.py', 'e3_backgrounds': 'regress/e3_backgrounds.py', 'e3_background_gate': 'regress/e3_background_gate.py','background_contracts':'regress/f_background_contracts.py',
     'f6_world_on_record': 'regress/f6_world_on_record.py','f6_plan_world':'regress/f6_plan_world.py','world_source_proof':'regress/world_source_proof.py','dag_runner_adapter':'regress/dag_runner_adapter.py','f4_provider_guard':'regress/f4_provider_guard.py', 'f6_actor_state': 'regress/f6_actor_state.py', 'f6_air': 'regress/f6_air.py',
     'f6_motion': 'regress/f6_motion.py', 'f6_motion_worker': 'regress/f6_motion_worker.py', 'f6_wind_adapter': 'regress/f6_wind_adapter.py','wind_physical':'regress/f_wind_physical.py','wind_worker':'regress/f_wind_worker.py','air_invariants':'regress/f_air_invariants.py','visibility_worker':'regress/visibility_worker.py',
@@ -854,6 +854,13 @@ def own_gates():
     return own
 
 
+def active_rule_successors(by_id):
+    # Exact current scoped replacement; historical broad rule stays registered.
+    if {'PAC-03','PAV-02'} <= set(by_id):
+        from assets import pack_gate as PG
+        if PG.visual_successor_live():return {'PAC-03':'PAV-02'}
+    return {}
+
 class Registry:
     """the rules with their gaps and wiring worked out once"""
 
@@ -868,6 +875,9 @@ class Registry:
         self.now = Digests()
         self.findings = validate(rules, self.wires, bad, receipts, self.now)
         self.by_id = {r.get('id'): r for r in rules}
+        # Explicit migration: retain PAC-03 historical fallback and registry
+        # record; only exact current visual successor makes it non-duplicative.
+        self.superseded = active_rule_successors(self.by_id) if wires is None else {}
         self.gaps = {}
         for f in self.findings:
             self.gaps.setdefault(f['entity'], []).append(f"{f['code']}: {f['observed']}")
@@ -879,7 +889,7 @@ class Registry:
             self.said_by.setdefault(file, set()).update(r.partition('/')[2] for r in routes if '/' in r)
 
     def for_kind(self, kind):
-        return [r for r in self.rules if kind in kinds_of(r)]
+        return [r for r in self.rules if r.get('id') not in getattr(self,'superseded',{}) and kind in kinds_of(r)]
 
     def stamp(self, id):
         """what a decision about this rule rests on: its version, its checker's, and the digest of the checker with everything it uses"""
