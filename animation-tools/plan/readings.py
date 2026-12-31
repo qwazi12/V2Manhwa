@@ -317,7 +317,7 @@ def inside(token, unit, records): return any(r['unit'] == unit and r['span'][0] 
 def ground(records, text):
     """what a reading says that the text does not bear out, or what it passes over -> [{unit, span, words, relation, why, reason}]. A second reader who agrees does not settle these"""
     out = []; E = {r['id']: r for r in of(records, 'entity')}; events, refs = of(records, 'event'), of(records, 'reference'); units = {u['id']: u['text'] for u in story.text_source(text)['units']}
-    def bad(r, relation, why, reason='unsupported'): out.append(dict(unit=r['unit'], span=r['span'], words=r['quote'], relation=relation, why=why, reason=reason))
+    def bad(r, relation, why, reason='unsupported', bind=False): out.append(dict(unit=r['unit'], span=r['span'], words=r['quote'], relation=relation, why=why, reason=reason, **(dict(record_id=r['id']) if bind else {})))
     def word(u, t, relation, why): out.append(dict(unit=u, span=[t.s, t.e], words=t.w, relation=relation, why=why, reason='unsupported'))
     mentions = {}
     for r in list(E.values()) + refs:
@@ -352,6 +352,24 @@ def ground(records, text):
         if can and e['verb'] not in can and not still: bad(e, 'event', f"these words mean {' or '.join(sorted(can))} in the library, not {e['verb']}")
         for k, i in [('actor', e['actor']), ('target', e['target']), ('giver', e['giver']), ('receiver', e['receiver']), *(('place', i) for w, i in e['places']), *(('moved', i) for i in e['moves'])]:
             if i and i != 'world' and (u, i) not in mentions and not (k in ('actor', 'giver') and i in {x['actor'] for x in events if x is not e and x['unit'] == u}): bad(e, k, f'{i} is not mentioned in this sentence: no entity and no reference record says so')
+        line=units[u].lower()
+        if e['actor']=='world' and e['verb']=='calm':
+            # Only local explicit precipitation subject, not arbitrary co-occurrence
+            # with a genuine wind event elsewhere in the sentence.
+            prefix=line[max(0,v-64):v]
+            if re.search(r'\b(?:rain|snow|precipitation)\s+(?:has\s+|had\s+|is\s+|was\s+)?$',prefix):
+                bad(e,'event','precipitation cessation is not wind calm; use a source-grounded rain_stop or leave unresolved',bind=True)
+        if e['verb']=='rain_stop' and not re.search(r'\b(?:rain|snow|precipitation|downpour)\b',line):
+            bad(e,'event','precipitation cessation names no exact precipitation source',bind=True)
+        if e['verb']=='runoff' and not re.search(r'\b(?:water|rain|runoff|puddle|drops)\b',line):
+            bad(e,'event','residual water motion lacks explicit water/precipitation evidence',bind=True)
+        if e['verb']=='forced_release':
+            if not re.search(r'\b(?:grip|grasp|hold|hand|fingers|clutch|release)\w*\b',line):
+                bad(e,'event','forced grip loss lacks a source gripping/release relation',bind=True)
+            if not e['target'] or E[e['target']]['what']!='thing':
+                bad(e,'target','forced grip loss requires the exact held object',bind=True)
+            if not any(r['effect']==e['id'] for r in of(records,'cause')):
+                bad(e,'cause','external force is not tied to this exact holder/object event','ambiguous')
         after = units[u][v:].lower(); by = re.search(r'\bby\b', after) or e['says']
         first = lambda i: min((m['span'][0] for m in mentions.get((u, i), ())), default=None)
         if e['actor'] != 'world' and not e['both'] and not by and first(e['actor']) is not None and first(e['actor']) > v: bad(e, 'actor', f"{e['actor']} is named only after the verb: the one before it acts")
@@ -545,7 +563,7 @@ def compare(text, files, reg, review=None,chapter_request=None):
     reading = to_reading(source, keep, un)
     readers = [dict(name=E['reader'], kind=E['kind'], recorded_as=E['recorded_as'], made_at=E['made_at'], file_sha256=E['file_sha256']) for E in R]
     reading.update(worker=WORKER, recorded_as='fixture' if any(E['recorded_as'] == 'fixture' for E in R) else 'live', readers=readers, review=review, text_sha256=first['source_sha256'],
-                   relations=[dict(type=r['type'], unit=r['unit'], quote=r['quote'], **{k: r[k] for k in FIELDS[r['type']]}) for r in keep if r['type'] in ('reference', 'cause', 'state', 'negation', 'offscreen')])
+                   relations=[dict(type=r['type'], unit=r['unit'], quote=r['quote'], span=r['span'], **{k: r[k] for k in FIELDS[r['type']]}) for r in keep if r['type'] in ('reference', 'order', 'cause', 'state', 'negation', 'offscreen')])
     return dict(format='readings-compared-1', source_sha256=first['source_sha256'], readers=readers, **(dict(**chapter_seals(chapter_request,text),chapter_context_findings=chapter_findings) if chapter_request is not None else {}), disagreements=[{k: v for k, v in r.items() if k != 'record'} for r in rows], candidate_differences=[{k:v for k,v in r.items() if k!='record'} for r in candidate_advisory], ungrounded=loose, reading=reading)
 
 

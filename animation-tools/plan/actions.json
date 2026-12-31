@@ -2680,7 +2680,13 @@
    "ends_with": [
     "hands"
    ],
-   "lead_in": "reach"
+   "lead_in": "reach",
+   "source_effect": {
+    "field": "aperture",
+    "value": "open",
+    "physical_status": "HOLD",
+    "why": "native articulated aperture geometry is not built"
+   }
   },
   "close": {
    "words": [
@@ -2728,7 +2734,13 @@
    "ends_with": [
     "hands"
    ],
-   "lead_in": "reach"
+   "lead_in": "reach",
+   "source_effect": {
+    "field": "aperture",
+    "value": "closed",
+    "physical_status": "HOLD",
+    "why": "native articulated aperture geometry is not built"
+   }
   },
   "work_on": {
    "words": [
@@ -4127,7 +4139,13 @@
    "silent": null,
    "ends_with": [
     "sky"
-   ]
+   ],
+   "source_effect": {
+    "field": "precipitation",
+    "value": "rain",
+    "physical_status": "HOLD",
+    "why": "native precipitation state and material flux model is not built"
+   }
   },
   "snow": {
    "words": [
@@ -4166,7 +4184,13 @@
    "silent": "snow falls without a sound of its own",
    "ends_with": [
     "sky"
-   ]
+   ],
+   "source_effect": {
+    "field": "precipitation",
+    "value": "snow",
+    "physical_status": "HOLD",
+    "why": "native precipitation state and material flux model is not built"
+   }
   },
   "thunder": {
    "words": [
@@ -4330,6 +4354,164 @@
    "ends_with": [
     "view"
    ]
+  },
+  "rain_stop": {
+   "words": [
+    "stop",
+    "cease",
+    "end",
+    "abate"
+   ],
+   "phrases": [
+    [
+     "let",
+     "up"
+    ]
+   ],
+   "actor": [
+    "world"
+   ],
+   "target": [],
+   "needs_target": false,
+   "channel": "sky",
+   "purpose": "look",
+   "weight": 1,
+   "pre": [],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.6,
+    "contact": 0.2,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.6,
+   "basis": "diagnostic timing only; no native physical implementation",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "source semantic placeholder; no audio generated",
+   "ends_with": [
+    "sky"
+   ],
+   "source_effect": {
+    "field": "precipitation",
+    "value": "off",
+    "physical_status": "HOLD",
+    "why": "precipitation stopping is not calm wind; native precipitation cessation/flux is not built"
+   }
+  },
+  "runoff": {
+   "words": [
+    "drip",
+    "drain",
+    "trickle"
+   ],
+   "phrases": [
+    [
+     "water",
+     "flow"
+    ]
+   ],
+   "actor": [
+    "world"
+   ],
+   "target": [
+    "surface",
+    "prop",
+    "place"
+   ],
+   "needs_target": false,
+   "channel": "sky",
+   "purpose": "look",
+   "weight": 2,
+   "pre": [],
+   "effects": [],
+   "phases": {
+    "anticipation": 0,
+    "action": 0.6,
+    "contact": 0.3,
+    "follow_through": 0.1,
+    "settle": 0.1
+   },
+   "natural": 1.5,
+   "basis": "diagnostic timing only; no native physical implementation",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "source semantic placeholder; no audio generated",
+   "ends_with": [
+    "sky"
+   ],
+   "source_effect": {
+    "field": "residual_water",
+    "value": "continuing",
+    "physical_status": "HOLD",
+    "why": "residual water needs its own authorized material, surface, volume and runoff dynamics"
+   }
+  },
+  "forced_release": {
+   "words": [
+    "lose",
+    "dislodge",
+    "wrench",
+    "rip",
+    "tear",
+    "force"
+   ],
+   "phrases": [
+    [
+     "lose",
+     "grip"
+    ],
+    [
+     "let",
+     "go"
+    ]
+   ],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "look",
+   "weight": 1,
+   "pre": [],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.15,
+    "contact": 0.05,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 0.45,
+   "basis": "diagnostic timing only; no native physical implementation",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "source semantic placeholder; no audio generated",
+   "ends_with": [
+    "hands"
+   ],
+   "source_effect": {
+    "field": "forced_grip_loss",
+    "value": "detachment",
+    "physical_status": "HOLD",
+    "why": "an external force and exact holder/object/contact/load transfer must be independently established; no voluntary release proxy"
+   }
   }
  }
 }

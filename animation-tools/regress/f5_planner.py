@@ -257,7 +257,12 @@ def three(): g, o, v, P = who('Three men run in a park. The first one falls. The
 attempt('F5-I07', 'three people: counted off they are three; "the other one" of three is a question', three)
 def outside(): g = [who(t)[1] for t in ('An old man walks in a park. Two boys run. The old one falls.', 'Two boys run in a park. Two girls walk. The tall one falls.', 'A man and a woman run in a park. The older one falls.')]; return all(g), g
 attempt('F5-I08', 'someone outside the group, or people who are not of a kind, may be meant', outside)
-picks('F5-I09', 'things too: the red box and the blue box', 'A man opens a red box in a kitchen. He opens a blue box. He closes the red box.', [('man', 'open', 'box_2'), ('man', 'close', 'box')])
+def aperture_identity():
+    got,open_,v,P=who('A man opens a red box in a kitchen. He opens a blue box. He closes the red box.')
+    effects=P['reader']['source_effects']
+    return (got==[('man','open','box_2'),('man','close','box')] and not open_ and v=='NEEDS REVIEW' and P['status']=='BLOCKED' and
+        [(x['target'],x['value'],x['physical_status']) for x in effects]==[('box','open','HOLD'),('box_2','open','HOLD'),('box','closed','HOLD')]), (got,v,effects)
+attempt('F5-I09','red/blue boxes remain correctly identified; unsupported physical aperture remains HOLD',aperture_identity)
 picks('F5-I10', 'nobody is their own brother', 'Two brothers walk in a forest. The older brother falls. His brother grabs his arm and pulls him up.', [('brother_1', 'fall', None), ('brother_2', 'grip', 'brother_1'), ('brother_2', 'pull', 'brother_1')])
 PH = plan(HELP); SWAP = {'sister_1': 'sister_2', 'sister_2': 'sister_1'}
 def swapped(P, unit, choice):
