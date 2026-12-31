@@ -33,7 +33,7 @@ def scene():
       contacts=[dict(id='boot-on-shin',a=dict(actor='bo',part='Lboot',patch='top'),b=dict(actor='bo',part='Lshin',patch='end'),mode='touch',i=dict(approach=0,acquire=0,hold=[0,LAST],release=LAST),load=dict(claim=None,unit='N'),reason='it is worn')])
     C=dict(format='camera-1',samples={q:[dict(i=i,matrix=camera_row(*eye_at(i))) for i in range(a,b,5)] for q,a,b in(('S1',0,60),('S2',60,120))})
     part=lambda a,p,K:dict(id=f'{a}.{p}',name=p,side=p[0] if p[0] in'LR' else 'C',bone=list(BONES[p][:2]),width=BONES[p][2],colours=K[p])
-    P=dict(format='picture-plan-2',fps=list(RATES),size=[W,H],shots=[dict(id='S1',i=[0,60]),dict(id='S2',i=[60,120])],actors=dict(ada=dict(parts=[part('ada',p,COL) for p in ADA]),bo=dict(parts=[part('bo',p,BO) for p in BOP])),
+    P=dict(format='picture-plan-2',fps=[24,[48,1]],size=[W,H],shots=[dict(id='S1',i=[0,60]),dict(id='S2',i=[60,120])],actors=dict(ada=dict(parts=[part('ada',p,COL) for p in ADA]),bo=dict(parts=[part('bo',p,BO) for p in BOP])),
       set=[dict(id='post',points=[[1.0,.6,.2],[1.3,.6,.2],[1.3,1.7,.2],[1.0,1.7,.2]],colours=[[120,120,120]])],light=dict(toward=[-1,1,.3]))
     return M,C,P
 def write(folder,name,o): f=Path(folder)/name; f.write_text(json.dumps(o)); return sha(f)
@@ -44,7 +44,8 @@ def painter(M,P,art,out,bound,layers):
     def plate(s):
         if s not in wrote: k=dict(S1=0,S2=40)[s]; a=np.stack([95+k+20*np.sin(xx/37),150+25*yy/H,175-k+20*np.sin(yy/23)],-1).astype(np.uint8); wrote[s]=(a,save('plate-'+s,a))
         return wrote[s]
-    def paint(rate,n,tag='ok',drop=(),bare=(),depth={},pixels_depth=None,claim={},forget=(),shift={},colour={},patch=None,when=None,labels=None,flip=(),blob=None,extra=None,draw={},watcher=None):
+    gone=lambda a,i:any(x['state']=='absent' and x['i'][0]<=i<=x['i'][1] for x in M['presence'].get(a,[]))
+    def paint(rate,n,tag='ok',drop=(),bare=(),depth={},pixels_depth=None,claim={},forget=(),shift={},colour={},patch=None,when=None,labels=None,flip=(),blob=None,extra=None,draw={},watcher=None,invent=()):
         i0=n*HZ//rate; s='S1' if i0<60 else 'S2'; eye,fov=eye_at(i0); k=W/2/math.tan(math.radians(fov)/2); px=lambda p:(W/2+k*(p[0]-eye[0])/(eye[2]-p[2]),H/2-k*(p[1]-eye[1])/(eye[2]-p[2]),eye[2]-p[2]); shown=i0 if when is None else when
         J={a:M['samples'][draw.get(a,shown)]['actors'][a]['joints'] for a in P['actors']}; JL={a:M['samples'][draw.get(a,shown if labels is None else labels)]['actors'][a]['joints'] for a in J}
         im,pl=plate(s); im=im.copy(); rows=[]
@@ -71,10 +72,10 @@ def painter(M,P,art,out,bound,layers):
         E=[]; O=[]
         for r,(i,a,_,m,_,lm,_,_) in enumerate(rows):
             v=ids==r; t=true==r; known=not i.endswith('-again')
-            e=dict(id=i,actor=a,name=i.split('.')[-1],side='C',state='visible' if t.any() else 'occluded' if m.any() else 'out',occluded_by=[]); e['occluded_by']=[] if t.any() or not m.any() else sorted({rows[q][0] for q in np.unique(true[m]) if q>=0}); e.update(claim.get(i,{}))
-            if known and i not in forget: E.append(e)
-            if m.any() and (i not in drop or i in claim): O.append(dict(id=i,amodal=save(f'{tag}-{rate}-{n}-{i}-whole',m.astype(np.uint8)*255),visible=save(f'{tag}-{rate}-{n}-{i}',v.astype(np.uint8)*255) if v.any() else None,layer=layers[a][0],landmarks=lm))
-        return dict(format='parts-2',frame=n,i=i0,image=dict(save(f'{tag}-{rate}-{n}',im),width=W,height=H),plate=pl,bound_to=dict(bound,skeleton={a:x['sha256'] for a,x in M['skeletons'].items()},layers=[dict(id=x,version=1,sha256=h) for x,h in dict(layers.values()).items()]),projection=dict(matrix=camera_row(eye,fov),width=W,height=H),
+            e=dict(id=i,actor=a,name=i.split('.')[-1],side='C',state='out' if not m.any() else 'occluded' if not t.any() else 'partial' if (m&~t).any() or m[[0,-1]].any() or m[:,[0,-1]].any() else 'visible',occluded_by=[]); e['occluded_by']=[] if t.any() or not m.any() else sorted({rows[q][0] for q in np.unique(true[m]) if q>=0}); e.update(claim.get(i,{}))
+            if known and i not in forget and not gone(a,i0): E.append(e)
+            if m.any() and (i not in drop or i in claim): O.append(dict(id=i,amodal=save(f'{tag}-{rate}-{n}-{i}-whole',m.astype(np.uint8)*255),visible=save(f'{tag}-{rate}-{n}-{i}',v.astype(np.uint8)*255) if v.any() else None,layer=layers[a][0],landmarks=lm if v.any() or i in invent else {}))
+        return dict(format='parts-2',fps=[rate,1],shot=s,frame=n,i=i0,image=dict(save(f'{tag}-{rate}-{n}',im),width=W,height=H),plate=pl,bound_to=dict(bound,skeleton={a:x['sha256'] for a,x in M['skeletons'].items()},layers=[dict(id=x,version=1,sha256=h) for x,h in dict(layers.values()).items()]),projection=dict(matrix=camera_row(eye,fov),width=W,height=H),
             expected=dict(source='plan+projection',parts=E),observed=dict(source='observer' if watcher else 'renderer',observer=dict(name=watcher or 'made-up painter',version='1'),parts=O))
     return paint
 def film(docs,out,name,rate):
@@ -87,13 +88,13 @@ if len(sys.argv)>1 and sys.argv[1]=='--paint':                      # the painte
     D={r:[paint(r,n,drop=A.get('drop',[]),flip=A.get('flip',[])) for n in range(LAST*r//HZ)] for r in RATES}; (Path(out)/'rendered.json').write_text(json.dumps(bundle(D,out,'film'))); sys.exit(0)
 
 import rendered as RD, soundtrack as SN, lineage as LN, repair as RP, policy as PL, gateset as GS, run as RUN, signer as SG, keys as KEYS
-from manifest import Manifest
+from manifest import Manifest,finding_id
 T=Path(tempfile.mkdtemp(prefix='f4-')); OUT=[]; ONLY=sys.argv[1] if len(sys.argv)>1 else ''
 def report(i,ok,name,detail=''): OUT.append((i,bool(ok))); print(('ok   ' if ok else 'FAIL ')+f'{i:22}{name}  |  {str(detail)[:230]}',flush=True)
 fails=lambda F:{(f['rule'],f['entity'],str(f.get('rate')),f['shot']) for f in F if f['verdict']=='FAIL'}
 rules=lambda F,v:sorted({f['rule'] for f in F if f['verdict']==v})
-def said(F,rule,v='FAIL'): return next((f"{f['entity']} {f.get('frames') or ''} {f['observed']}" for f in F if f['rule']==rule and f['verdict']==v),'nothing')
-def control(i,name,F,extra=True,detail=''): report(i,F and not fails(F) and extra,name,f"fails: {sorted(fails(F))[:3] or 'none'}; for a person: {', '.join(rules(F,'NEEDS REVIEW')) or 'nothing'}{'; '+str(detail) if detail else ''}")
+def said(F,rule,v='FAIL'): return next((f"{f.get('frames') or ''} {f['observed']}" for f in F if f['rule']==rule and f['verdict']==v),'nothing')
+def control(i,name,F,extra=True,detail=''): report(i,bool(F) and not fails(F) and extra,name,f"fails: {sorted(fails(F))[:3] or 'none'}; for a person: {', '.join(rules(F,'NEEDS REVIEW')) or 'nothing'}{'; '+str(detail) if detail else ''}")
 def caught(i,name,F,base,rule,entity=None,frame=None):
     new={x for x in fails(F)-fails(base) if x[0]==rule and (entity is None or x[1]==entity)}; hit=[f for f in F if f['verdict']=='FAIL' and f['rule']==rule and (entity is None or f['entity']==entity)]
     where=frame is None or any(f['frames'] and f['frames'][0]<=frame<=f['frames'][1] for f in hit); others=sorted({x[0] for x in fails(F)-fails(base)}-{rule}); report(i,new and where,name,f"{rule}: {said(hit,rule)}"+(f"  (also {', '.join(others)})" if others else ''))
@@ -102,7 +103,7 @@ def caught(i,name,F,base,rule,entity=None,frame=None):
 if ONLY in('','PIC'):
     PIC=T/'pic'; PIC.mkdir(); M,CAM,P0=scene(); HM,HC=write(PIC,'movement.json',M),write(PIC,'camera.json',CAM); P0.update(motion=dict(sha256=HM),camera=dict(sha256=HC)); HP=write(PIC,'plan.json',P0)
     LAY=dict(ada=('cel-ada','a'*64),bo=('cel-bo','b'*64),set=('ground','c'*64)); LAYERS={h for _,h in LAY.values()}; paint=painter(M,P0,None,PIC,dict(motion=HM,camera=HC,plan=HP),LAY); BASE={r:[paint(r,n) for n in range(LAST*r//HZ)] for r in RATES}; count=0
-    def judge(change={},plan=None,all_=None,edit=None,video=None):
+    def judge(change={},plan=None,motion=None,all_=None,edit=None,video=None):
         """the film with some frames painted again: change = {(rate, frame): what is different}; all_: the same for every frame; edit(d, rate): the record changed by hand"""
         global count
         count+=1; tag=f'v{count}'; D={r:[paint(r,n,tag,**all_(r,n)) if all_ else paint(r,n,tag,**change[r,n]) if (r,n) in change else d for n,d in enumerate(L)] for r,L in BASE.items()}; hp=write(PIC,f'plan-{tag}.json',plan) if plan else HP
@@ -113,10 +114,10 @@ if ONLY in('','PIC'):
                 if edit: edit(d,r)
         b=bundle(D,PIC,tag)
         if video: video(b,D,tag)
-        return RD.check(b,plan or P0,M,CAM,PIC,hashes=dict(motion=HM,camera=HC,plan=hp),layers=LAYERS)
+        return RD.check(b,plan or P0,motion or M,CAM,PIC,hashes=dict(motion=HM,camera=HC,plan=hp),layers=LAYERS)
     OK=judge(); tip=[BASE[24][n]['observed']['parts'] for n in range(6)]; tip=[next(p for p in q if p['id']=='ada.Lindex')['landmarks']['Lindex4'] for q in tip]; step=max(math.dist(a,b) for a,b in zip(tip,tip[1:]))
     control('PIC-OK','a clean film at two rates: nothing fails, and every rule was applied',OK,{f['rule'] for f in OK}=={r['id'] for r in RD.REGISTRY} and not any(f.get('fault')=='not-applied' for f in OK),f"{sum(f['verdict']=='PASS' for f in OK)} passes")
-    report('PIC-UNITS',len({f['key'] for f in OK})==len(OK) and all(f['units'] and not f['missing_units'] and f['evidence']['kind'] in('measured','reviewed') and f['evidence']['sha256'] for f in OK if f['verdict']=='PASS') and next(f for f in OK if (f['rule'],f['entity'],f['rate'],f['verdict'])==('RND-03','ada.Lindex','48','PASS'))['units']==[[0,23]],'every line has its own key, and a pass names the exact frames it judged',next(f['key'] for f in OK if f['verdict']=='PASS'))
+    report('PIC-UNITS',len({f['key'] for f in OK})==len(OK) and all(f['units'] and not f['missing_units'] and f['evidence']['kind'] in('measured','reviewed') and f['evidence']['sha256'] for f in OK if f['verdict']=='PASS') and len({finding_id(f) for f in OK if f['verdict']=='NEEDS REVIEW'})==sum(f['verdict']=='NEEDS REVIEW' for f in OK) and next(f for f in OK if (f['rule'],f['entity'],f['rate'],f['verdict'])==('RND-03','ada.Lindex','48','PASS'))['units']==[[0,23]],'every line has its own key, and a pass names the exact frames it judged',next(f['key'] for f in OK if f['verdict']=='PASS'))
     report('PIC-OK-FAST',not fails(OK) and step>15,'fast legitimate action is not a jump',f'the finger tip moves up to {step:.0f} pixels between two frames at 24 a second')
     a,b=(cv2.imread(str(PIC/BASE[24][n]['image']['path'])).astype(int) for n in(5,6)); report('PIC-OK-CUT',not fails(OK),'a cut the plan declares is not a jump',f'the picture changes by {np.abs(a-b).mean():.0f} levels over the cut')
     hid=[p for p in BASE[24][0]['expected']['parts'] if p['state']=='occluded']; report('PIC-OK-HIDDEN',[p['id'] for p in hid]==['bo.Lfore'] and not fails(OK),'a forearm wholly behind a post is accounted for',f"{[(p['id'],p['occluded_by']) for p in hid]}")
@@ -137,6 +138,11 @@ if ONLY in('','PIC'):
     C('PIC-JUMP','the head jumps 9 pixels for one frame','RND-04','ada.head',8,change={(48,8):dict(shift={'ada.head':(9,0)})})
     C('PIC-ACTOR-1RATE','somebody is missing in one frame, at one rate only','RND-03','bo.torso',15,change={(48,15):dict(drop=[f'bo.{p}' for p in BOP])})
     C('PIC-FALSE-HIDE','a boot is dropped and reported as hidden behind the body','RND-03','ada.Lboot',2,change={(24,2):dict(drop=['ada.Lboot'],claim={'ada.Lboot':dict(state='occluded',occluded_by=['ada.torso'])})})
+    C('PIC-STATE','a forearm behind a post is said to be wholly visible','RND-03','bo.Lfore',4,change={(24,4):dict(claim={'bo.Lfore':dict(state='visible',occluded_by=[])})})
+    C('PIC-INVENTED','landmarks are given for the forearm behind the post, which nobody can see','RND-09','bo.Lfore',4,change={(24,4):dict(invent=['bo.Lfore'])})
+    na=[f for f in OK if f['verdict']=='NOT APPLICABLE']; report('PIC-HIDDEN-TYPED',{(f['rule'],f['reason']) for f in na if f['entity']=='bo.Lfore'}=={(r,'hidden') for r in('RND-02','RND-04','RND-05','RND-07','RND-09','RND-10')} and all(f['units'] and f['reason'] for f in na),'what cannot be seen is written down as not applicable, with frames and a reason',na and (na[0]['key'],na[0]['observed']))
+    away=dict(M,presence=dict(bo=[dict(i=[0,LAST],state='absent',reason='has not come yet')])); C('PIC-ABSENT-DRAWN','somebody the movement says is absent is drawn','RND-03','bo.torso',4,motion=away)
+    still=copy.deepcopy(P0); still['holds']=[dict(actor='bo',i=[60,LAST],reason='bo stands and waits')]; ST=judge(plan=still); control('PIC-OK-REAL-HOLD','a real hold, where the movement stands still too, passes',ST,all(f['verdict']=='PASS' for f in ST if f['rule']=='RND-10' and f['entity'].startswith('bo') and f['verdict']!='NOT APPLICABLE'))
     C('PIC-EXTRA','a second forearm is drawn','RND-03','ada.Lfore-again',7,change={(24,7):dict(extra=('ada','ada.Lfore'))})
     C('PIC-UNCLAIMED','something is drawn that no mask accounts for','RND-11','film',7,change={(24,7):dict(blob=(30,215))})
     C('PIC-IDENTITY','one is painted with the colours of the other','RND-07','ada.torso',8,change={(24,n):dict(colour={f'ada.{p}':BO[p] for p in BO}) for n in range(6,12)})
@@ -157,6 +163,8 @@ if ONLY in('','PIC'):
     small_=np.full((H//2,W//2),255,np.uint8); cv2.imwrite(str(PIC/'half.png'),small_); C('PIC-MASK-SIZE','a mask is half the size of the picture','RND-03','ada.torso',5,edit=at(24,5,lambda d:next(p for p in d['observed']['parts'] if p['id']=='ada.torso').update(visible=dict(path='half.png',sha256=sha(PIC/'half.png')))))
     def other(b,D,tag): b['rates']['24']['video']=film([paint(24,n,tag+'o',drop=['ada.Lindex']) if n==8 else d for n,d in enumerate(D[24])],PIC,tag+'o',24)
     C('PIC-VIDEO','the delivered video was made from another version of one frame: a finger is missing in it','RND-12','film',8,video=other)
+    def squeezed(b,D,tag): f=PIC/f'{tag}-x264.mp4'; subprocess.run(['ffmpeg','-v','error','-y','-i',str(PIC/b['rates']['24']['video']['path']),'-c:v','libx264','-crf','18','-pix_fmt','yuv420p',str(f)],check=True); b['rates']['24']['video']=dict(path=f.name,sha256=sha(f))
+    control('PIC-OK-CODED','a delivered video in an ordinary compressed format',judge(video=squeezed)); C('PIC-FINGER-PAINT','the mask claims a finger and the picture shows the body behind it','RND-07','ada.Lindex',3,change={(24,3):dict(bare=['ada.Lindex'])})
     def slow(b,D,tag): f=PIC/f'{tag}-slow.mkv'; subprocess.run(['ffmpeg','-v','error','-y','-r','20','-i',str(PIC/b['rates']['24']['video']['path']),'-c:v','ffv1',str(f)],check=True); b['rates']['24']['video']=dict(path=f.name,sha256=sha(f))
     C('PIC-CLOCK','the delivered video has the right frames at the wrong speed','RND-12','film',video=slow)
     NP=judge(edit=lambda d,r:d.pop('plate')); report('PIC-NO-PLATE',not fails(NP) and not any(f['rule'] in('RND-02','RND-11') and f['verdict']=='PASS' for f in NP),'without the empty plate the pixels prove less, and that is never a pass',said(NP,'RND-02','NEEDS REVIEW'))
@@ -167,7 +175,7 @@ if ONLY in('','SND'):
     r_=48000; D_=T/'snd'; D_.mkdir(); rng=np.random.default_rng(7); LEN=2.0
     def hit(f,s): n=int(.09*r_); x=np.arange(n)/r_; g=np.random.default_rng(s); return (np.sin(2*np.pi*f*x)+.5*g.standard_normal(n))*np.exp(-x*55)
     SOUND=dict(step1=hit(180,1),step2=hit(320,2),thud=hit(90,3)); CUES=[dict(id='step1',kind='footstep',t=.3,source='ada',tolerance=.03),dict(id='step2',kind='footstep',t=.8,source='ada',tolerance=.03),dict(id='thud',kind='landing',t=1.2,source='bo',tolerance=.03,event='land')]
-    MOV=dict(format='motion-3',hz=HZ,events=[dict(id='land',kind='fall',actor='bo',i=[264,288],reason='lands')]); SP=dict(format='sound-plan-2',seconds=LEN,sample_rate=r_,rates=[24,48,60],cues=CUES,unheard=[],silences=[dict(t=[1.45,2.0],reason='the plan lets the quiet be heard')],loudness=dict(lufs=-20,tolerance=1))
+    MOV=dict(format='motion-3',hz=HZ,samples_n=481,events=[dict(id='land',kind='fall',actor='bo',i=[264,288],reason='lands')]); SP=dict(format='sound-plan-2',seconds=LEN,sample_rate=r_,rates=[24,48,60],cues=CUES,unheard=[],silences=[dict(t=[1.45,2.0],reason='the plan lets the quiet be heard')],loudness=dict(lufs=-20,tolerance=1))
     def mix(at=None,gain=1.,quiet=1.45,length=LEN):
         x=.0045*np.random.default_rng(7).standard_normal(int(length*r_)); x[int(quiet*r_):]=0
         for i,t in (at or [(c['id'],c['t']) for c in CUES]): s=int(t*r_); x[s:s+len(SOUND[i])]+=.3*SOUND[i][:max(0,len(x)-s)]
@@ -222,6 +230,8 @@ if ONLY in('','LIN'):
     f,h,Q,m=fresh('lin-change'); (h/'arm.json').write_text('{"shows":"an arm, redrawn"}'); CH=ck(f,h); caught('LIN-CHANGED','a source file changed after the build',CH,LOK,'LIN-02','src:arm.json'); down={x['entity'] for x in CH if x['rule']=='LIN-03' and x['verdict']=='FAIL'}
     report('LIN-DESCENDANTS',down=={'layer','sheet','look'} and not any(x['rule']=='LIN-03' for x in LOK if x['verdict']=='FAIL'),'one changed source makes everything after it stale, however far down',sorted(down)); caught('LIN-APPROVAL','a signed approval three stages down is void once the source changed',CH,LOK,'LIN-04','look')
     Q['stages'][0]['assets'][str(h/'arm.json')]['sha256']=sha(h/'arm.json'); f.write_text(json.dumps(Q)); RUN.run(str(f),str(h/'out'),quiet=True); control('LIN-OK-REMADE','the change is named in the plan and made again: clear, and the old approval counts for nothing',ck(f,h),not any(z[2]=='VALID' for z in LN.approvals(Manifest(h/'out/manifest.json'))))
+    f,h,Q,m=fresh('lin-back'); old=(h/'arm.json').read_bytes(); (h/'arm.json').write_text('{"shows":"something else"}'); RUN.run(str(f),str(h/'out'),quiet=True); (h/'arm.json').write_bytes(old); RUN.run(str(f),str(h/'out'),quiet=True); m2=Manifest(h/'out/manifest.json'); a1,a2=m.d['artifacts']['look'],m2.d['artifacts']['look']
+    report('LIN-RESTORED',a1['sha256']==a2['sha256'] and a1['fp']!=a2['fp'] and not any(z[0]=='look' for z in LN.approvals(m2)) and m2.verdict('look','review','review-1') is None,'an input is changed, used, and put back: the same bytes, and the old approval stays dead',f"the file is the same; version {a1['version']} then {a2['version']}, another fingerprint")
     f,h,Q,m=fresh('lin-swap'); shutil.copyfile(h/'leg.json',h/'arm.json'); RUN.run(str(f),str(h/'out'),quiet=True); SW=ck(f,h); caught('LIN-SWAPPED','another valid asset in its place, everything made again with fresh hashes',SW,LOK,'LIN-05','src:arm.json'); report('LIN-SWAPPED-ONLY',rules(SW,'FAIL')==['LIN-05'],'and nothing but the name in the plan gives it away',rules(SW,'FAIL'))
     f,h,Q,m=fresh('lin-hand'); (h/'out/hand.txt').write_text('typed by hand'); m.register('look','preview','hand.txt',parents=[p['id'] for p in m.d['artifacts']['look']['parents']]); BH=ck(f,h); report('LIN-BY-HAND',any(x['rule']=='LIN-06' and x['entity']=='look' and x['verdict']=='NEEDS REVIEW' and x['evidence']['kind']=='proxy' for x in BH),'a file registered by hand afterwards has only after-the-fact hashes',said(BH,'LIN-06','NEEDS REVIEW'))
 
@@ -240,8 +250,8 @@ if ONLY in('','FIX'):
     report('FIX-OK',res['status']=='REPAIRED' and res['orders'] and res['orders'][0]['attempts']==1 and res['orders'][0]['stage']=='art' and now['picture']['version']==2 and now['untouched']==kept,'through the real runner: wrong art is sent to drawing, repaired, made again and checked; the other stages stay as they were',f"{res['status']} {res['why']}; {len(res['orders'])} order(s); picture is version {now['picture']['version']}, untouched is version {now['untouched']['version']}")
     lin=LN.check(str(G.file),str(G.out)); report('FIX-LINEAGE',not fails(lin),'and the lineage of the repaired project is whole',f"fails: {sorted(fails(lin)) or 'none'}")
     # a person's review of one line holds for that exact file and that version of the check
-    m=Manifest(h/'out/manifest.json'); line=lambda:[e for e in m.findings('picture','rendered',RD.RULES) if e['rule']=='RND-14' and e['entity']=='ada.Lindex' and e['rate']=='48']; e=line()[0]; before=len(m.findings('picture','rendered',RD.RULES)); m.resolve('picture','rendered',e['finding'],by=PEOPLE['test-reviewer'],reason='the finger is there in every frame',evidence='frames 0 to 23 at 48'); settled=len(m.findings('picture','rendered',RD.RULES))==before-1
-    (h/'art.json').write_text('{"note":"painted once more"}'); RUN.run(str(G.file),str(G.out),quiet=True); m=Manifest(h/'out/manifest.json'); report('REVIEW-SCOPE',settled and len(line())==1 and m.verdict('picture','rendered','rnd-next') is None,'a signed review settles one line for this file only: the next version, or a new version of the check, asks again',e['observed'])
+    m=Manifest(h/'out/manifest.json'); line=lambda:[e for e in m.findings('picture','rendered',rule_version=RD.RULES) if e['rule']=='RND-14' and e['entity']=='ada.Lindex' and e['rate']=='48']; e=line()[0]; n0=len(line()); left=lambda:len(m.findings('picture','rendered',rule_version=RD.RULES)); before=left(); m.resolve('picture','rendered',e['finding'],by=PEOPLE['test-reviewer'],reason='the finger is there in every frame',evidence='frames 0 to 23 at 48'); settled=(left(),len(line()))==(before-1,n0-1)
+    (h/'art.json').write_text('{"note":"painted once more"}'); RUN.run(str(G.file),str(G.out),quiet=True); m=Manifest(h/'out/manifest.json'); report('REVIEW-SCOPE',settled and len(line())==n0 and m.verdict('picture','rendered','rnd-next') is None,'a signed review settles one line for this file only: the next version, or a new version of the check, asks again',e['observed'])
     # the loop itself, with a made-up judge
     f,hs,_=small('fix-loop'); GL=RP.Project(f,hs/'out'); RUN.run(str(f),str(hs/'out'),quiet=True)
     def world(**k):
