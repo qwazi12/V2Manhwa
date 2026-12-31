@@ -1,0 +1,38 @@
+"""Data-only lossless master command and exact source contract tests.
+No FFmpeg calls or new media, no owner/production approval.
+"""
+import copy,sys,tempfile,unittest
+from fractions import Fraction
+from pathlib import Path
+R=Path(__file__).resolve().parents[1];sys.path.insert(0,str(R/'film'));import mux_worker as MW
+
+def fixture():
+    M=dict(format='motion-3',hz=240,samples_n=21,samples=[dict(i=i) for i in range(21)]);S=dict(format='shots-1',shots=[dict(id='s',i=[0,20])]);I=dict(format=MW.FORMAT,master=MW.MASTER,rate=[24,1],size=[320,180]);Q=dict(format='render-1',size=I['size'],rates={});C=dict(format='bloodshot-render-candidate-1',authority='CANDIDATE_ONLY_NO_ART_OBSERVER_OR_RELEASE',complete_three_rates=True,size=I['size'],rates={});V=dict(format='rendered-2',rates={})
+    for fps in (24,48,60):
+        r=str(fps);F=[dict(n=n,i=n*(240//fps),shot='s') for n in range(fps//12)];Q['rates'][r]=dict(fps=[fps,1],frames_n=len(F),frames=F);C['rates'][r]=[dict(f,time=[Fraction(f['n'],fps).numerator,Fraction(f['n'],fps).denominator],t_ns=f['n']*10**9//fps,width=320,height=180,path=f'{r}/f{f["n"]}.png',image_sha256='a'*64,decoded_bgr_sha256='b'*64) for f in F];V['rates'][r]=dict(video={'path':'already-reviewed-visual.mov','sha256':'e'*64},frames=[dict(format='parts-2',frame=f['n'],i=f['i'],shot='s',fps=[fps,1],image=dict(path='reviewed-'+str(f['n'])+'.png',sha256='a'*64,width=320,height=180)) for f in F])
+    P=dict(format='sound-plan-2',sample_rate=48000,seconds_exact=[1,12],rates=[24,48,60]);D=dict(format='sound-worker-report-1',authority='DRAFT_PROCEDURAL_EFFECTS_NO_MUSIC_NO_SPEECH_GENERATION_NO_RELEASE',status='NEEDS REVIEW',unresolved=[],soundtrack_findings=[dict(verdict='NEEDS REVIEW')],samples_per_channel=4000,sample_rate=48000,channels=2,rates=[24,48,60],plan_sha256=MW.sha(MW.enc(P)),stems={'mix':dict(path='mix.wav',sha256='c'*64,pcm_sha256='d'*64)})
+    return I,M,S,Q,C,V,P,D,'c'*64
+class Cases(unittest.TestCase):
+    def test_controls(self):
+        A=list(fixture());rows,n,h=MW.expected_rows(*A);self.assertEqual(len(rows),2);self.assertEqual(n,4000);self.assertEqual(h,'d'*64)
+        for fps,N in ((48,4),(60,5)):A[0]['rate']=[fps,1];self.assertEqual(len(MW.expected_rows(*A)[0]),N)
+        # Only command generation, with a harmless verified local executable as
+        # placeholder; it is never called, and no files/media are created.
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'master.mov';exe=Path('/usr/bin/false');cmd=MW.command(A[0],'/not/rendered/60','/not/rendered/mix.wav',p,exe,MW.sha(exe.read_bytes()));self.assertIn('libx264rgb',cmd);self.assertIn('pcm_s16le',cmd);self.assertNotIn('-shortest',cmd);self.assertNotIn('-r',cmd);self.assertNotIn('-ar',cmd);self.assertNotIn('-ac',cmd);self.assertFalse(p.exists())
+    def test_faults(self):
+        changes=[lambda A:A[0].update(rate=[25,1]),lambda A:A[2]['shots'][0].update(i=[1,20]),lambda A:A[4]['rates']['24'][1].update(t_ns=0),lambda A:A[5]['rates']['24']['frames'][0]['image'].update(sha256='0'*64),lambda A:A[5]['rates']['24'].pop('video'),lambda A:A[7]['unresolved'].append({'id':'missing footstep'}),lambda A:A[7].update(samples_per_channel=3999),lambda A:A[7]['stems']['mix'].update(sha256='f'*64),lambda A:A[4].update(complete_three_rates=False),lambda A:A[6].update(sample_rate=44100)]
+        for change in changes:
+            A=list(fixture());change(A);self.assertRaises(MW.Refused,MW.expected_rows,*A)
+    def test_metadata_intent(self):
+        I,M,S,Q,C,V,P,D,_=fixture();roles=dict(motion=M,shots=S,render_request=Q,render_candidate=C,rendered=V,sound_plan=P,sound_report=D,mix={'fixture':'metadata only, no PCM'})
+        with tempfile.TemporaryDirectory() as d:
+            b=Path(d);snap={};ids={}
+            for r,x in roles.items():
+                p=b/(r+'.json');p.write_bytes(MW.enc(x));ids[r]=r;snap[r]=dict(kind=MW.ROLES[r],path=str(p),sha256=MW.sha(p.read_bytes()),version=1,fingerprint='f'*64)
+            a=MW.intent_from_snapshot(snap,ids,24);self.assertEqual(a['rate'],[24,1]);self.assertEqual(set(a['roles']),set(MW.ROLES));self.assertEqual(a['master'],MW.MASTER);(b/'motion.json').write_text('{}');self.assertRaises(MW.Refused,MW.intent_from_snapshot,snap,ids,24)
+    def test_no_source_approval(self):
+        class M:
+            def source_ok(self):return False
+        self.assertRaises(MW.Refused,MW.preflight,M(),{},'intent')
+if __name__=='__main__':unittest.main(verbosity=2)
