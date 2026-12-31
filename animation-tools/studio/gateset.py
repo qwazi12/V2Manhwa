@@ -104,6 +104,7 @@ from world import state_gate as WG, background_gate as BG
 import sound_worker as SW
 import motion_camera as MCAM
 import cel_on_record as CEL
+from render import worker as RW
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
@@ -130,6 +131,7 @@ ROUTES={
  'renderresult':{'backend':(RB.gate,['render/backends.py','render/request.py','gates/rendered.py'])},
  'bloodshot-raster':{'bloodshot-raster':(BS.raster_gate,BLOOD)},
  'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD)},
+ 'bloodshot-render-candidate':{'bloodshot-render-worker':(RW.gate,BLOOD+['render/worker.py','grey3d/motion3_clock.py','studio/manifest.py'])},
  'bake':{'source':(g_source,['grey3d/bake.py']),
          'joints':(lambda c:CK.tool('JNT',['joint_check.py',c.file],R/'grey3d'),['grey3d/joint_check.py']),
          'movement':(g_movement,['gates/movement.py','gates/rigcontract.py']),
