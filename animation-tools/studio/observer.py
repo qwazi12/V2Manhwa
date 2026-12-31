@@ -1,0 +1,196 @@
+"""OBSERVERS AND REVIEWS. Who may say what a finished picture shows?
+
+A renderer that labels its own picture is a witness about itself. An observation counts only when the studio ran an enrolled observer on the decoded picture and nothing else.
+Whatever a record says about itself ("source": "observer", a name, a version) proves nothing.
+
+  trusted(record, picture_sha256, clock, artifact, units)   -> (True or False, why). Anything not trusted is `proxy` evidence: NEEDS REVIEW, never PASS
+    record          the `observed` part of a parts-2 file: {source:"observer", observer:{name, version}, parts:[...], receipt:{...}}
+    picture_sha256  of the picture FILE that is being judged, taken by the caller from the bytes it read
+    clock           {shot, frame, i, fps}, from the plan and the frame number, not from the record
+    artifact        what the picture was made from: the `bound_to` of the frame, held against the record of the project by the caller. Not the id of the file the observation
+                    itself is written in: that file's hash cannot be known before the observation is made
+    units           the ids of the parts the caller is owed in this picture. A caller that does not say is not trusted
+  begin(name) -> job;  finish(job, ...) -> receipt          for the launcher (studio/observe.py): it starts the process and keeps the receipt; the format is this file's
+  parts_of(answer, folder)                                  what an observer answered, as the `parts` of a record
+  try_out(entry, cases, launch) -> its test record
+  attest(findings, reviews, ...)                            a person's signed review, for exactly the units looked at
+
+RECEIPT observation-2: run, observer, version, picture (hash of the file), pixels (hash of what it decodes to), clock, artifact, units (exactly those owed), code (digest), depends (every
+file of these tools it runs with its hash, and the versions of Python, NumPy and OpenCV), outputs (hash of the parts), execution (process ids, command, start, end, exit code).
+It is trusted when all of that is what the caller and the disk say now AND this process has run that observer on that picture with that outcome. The list of runs is kept in memory
+only, so a receipt written into a file or a manifest by anybody counts for nothing by itself.
+ORDER  1. the picture is made and put on record with its inputs. 2. The launcher runs the observer on it: begin(), the process, parts_of(), finish(). 3. The parts-2 record is written, with the
+answer and the receipt in `observed`. 4. That record is put on record. 5. The gate judges it, in the same process. The receipt therefore names what the picture was made from, never the file it is
+written in. In a LATER process the launcher runs the observer again on the same pictures before the gate: the same outcome confirms the record already on file, which is not touched; another
+outcome does not, and the picture is observed anew from step 3.
+THE OBSERVER gets one picture, written again from its pixels, in an empty folder:  observer.py picture.png seen.json  and writes {"parts":[{id, visible_png: base64 or null, landmarks}]}.
+It is not told clock, artifact, file names, owed parts or labels.
+
+A PROCESS OF ITS OWN IS NOT PROOF OF INDEPENDENCE. It keeps labels from being handed over; it does not show that the observer sees well, that it was not built from the same labels or
+the same mistake as the renderer, or that it reads nothing else on the disk. That is for its test record and for the person who enrols it to establish.
+
+ENROLLED IS EMPTY. No observer for real drawings exists: every finger, contact and part of a real picture goes to a person. An entry is
+  name: {command: [file inside these tools], version, code: digest of what is enrolled, tested: {code, controls: [...], faults: [...]}}
+and counts only with a test record of its own made with that same code: at least CASES valid controls it reads rightly and CASES planted faults it reports, every one right.
+Tests lend themselves a list with test_list(). It takes no file, option or environment variable, works only while the program that was started is a file in regress/, and what it
+lets through is marked TEST LIST.
+
+A REVIEW is a person's signature under exactly what they looked at: rule, entity, units, the hash of every picture, and the file with its version and fingerprint. It settles a NEEDS REVIEW for
+those units and no others. It never touches a FAIL, and it never stands in for evidence that is owed and missing (lines of kind `declared`: no plate named, no colours in the plan,
+no record given): those are supplied, not signed away.
+
+Limits: none of this holds against somebody who can change these files or run code inside the runner's process."""
+import sys,ast,json,base64,hashlib,os,datetime,platform,uuid
+from contextlib import contextmanager
+from fractions import Fraction
+from pathlib import Path
+from types import MappingProxyType
+HERE=Path(__file__).resolve().parent; R=HERE.parent
+if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
+import signer as SG
+VERSION='obs-2'
+ENROLLED=MappingProxyType({})                                        # see above: empty, and stays so until an observer has a test record
+CASES=2                                                              # fewest controls, and fewest faults, in a test record (engineering choice: a floor, not a measure of quality)
+SKIP={'out','archive','audit','projects'}
+_test={}; _runs=set(); _code={}
+class Refused(ValueError): pass
+canon=lambda o:json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=True)
+digest=lambda o:hashlib.sha256(canon(o).encode()).hexdigest()
+now=lambda:datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
+
+# ---------------------------------------------------------------- the code of a checker
+def files_of(path,seen=None):
+    """a script and every script of these tools it imports, all the way down (the rule of studio/run.py closure, which this module cannot import: run.py imports the gates)"""
+    seen={} if seen is None else seen; p=Path(path).resolve()
+    if p in seen or p.suffix!='.py' or not p.is_file(): return seen
+    raw=p.read_bytes(); seen[p]=hashlib.sha256(raw).hexdigest(); T=ast.parse(raw)
+    names={a.name.split('.')[0] for n in ast.walk(T) if isinstance(n,ast.Import) for a in n.names}|{n.module.split('.')[0] for n in ast.walk(T) if isinstance(n,ast.ImportFrom) and n.module}
+    for d in [p.parent]+sorted(x for x in R.iterdir() if x.is_dir() and x.name not in SKIP and not x.name.startswith('.')):
+        for n in sorted(names): files_of(d/f'{n}.py',seen)
+    return seen
+def code_digest(path):
+    """sha256 over the code of a script and all it imports from these tools, as it is on disk now"""
+    F=files_of(path); name=lambda p:str(p.relative_to(R)) if R in p.parents else p.name
+    if not F: raise Refused(f'{Path(path).name} is not a script that can be read')
+    return digest(sorted([name(p),h] for p,h in F.items()))
+def code_of(path):
+    """the same, taken once in this process: the code this process is running"""
+    k=str(Path(path).resolve())
+    if k not in _code: _code[k]=code_digest(k)
+    return _code[k]
+
+# ---------------------------------------------------------------- who is enrolled
+def _testing(): f=getattr(sys.modules.get('__main__'),'__file__',None); return bool(f) and Path(f).resolve().parent==R/'regress'
+@contextmanager
+def test_list(entries):
+    """lend a list of observers to a test: {name: entry}"""
+    if not _testing(): raise Refused('a test list of observers can be used only by a program in regress/')
+    _test.update(entries)
+    try: yield
+    finally: _test.clear()
+def script_of(entry): return (R/entry['command'][0]).resolve()       # an absolute path stays as it is
+def depends_on(script):
+    """everything the answer of an observer hangs on that can be named: its files with their hashes, and the versions of the libraries"""
+    import cv2,numpy
+    return dict(files={(str(p.relative_to(R)) if R in p.parents else p.name):h for p,h in files_of(script).items()},python=platform.python_version(),numpy=numpy.__version__,cv2=cv2.__version__)
+def untested(entry):
+    """why the test record of an entry does not count, or ''"""
+    t=entry.get('tested')
+    if not isinstance(t,dict): return 'it has no test record'
+    if t.get('code')!=entry.get('code'): return 'its test record is of other code'
+    for k in('controls','faults'):
+        rows=t.get(k); ids=[r.get('id') for r in rows if isinstance(r,dict)] if isinstance(rows,list) else []
+        if len(set(ids))<CASES: return f'its test record has {len(set(ids))} {k}; {CASES} is the least'
+        wrong=[r['id'] for r in rows if r.get('right') is not True or not r.get('picture') or not r.get('answer')]
+        if wrong: return f"in its test record it is wrong on {', '.join(map(str,wrong[:4]))}"
+    return ''
+def enrolled(name):
+    """-> (entry or None, why not)"""
+    e=ENROLLED.get(name); lent=e is None and name in _test and _testing(); e=_test[name] if lent else e
+    if e is None: return None,'its observer is not enrolled'
+    why=untested(e); s=script_of(e)
+    if not why and not lent and R not in s.parents: why='it is not a file of these tools'
+    if not why and (not s.is_file() or code_digest(s)!=e['code']): why='its code is not the code that was enrolled'
+    return (None,f'its observer may not be used: {why}') if why else (e,('TEST LIST: ' if lent else '')+name)
+
+# ---------------------------------------------------------------- a run
+def _clock(c): return dict(shot=c.get('shot'),frame=c.get('frame'),i=c.get('i'),fps=str(Fraction(*c['fps']) if isinstance(c.get('fps'),(list,tuple)) else Fraction(c['fps'])))
+def _job(name,e): s=script_of(e); return dict(name=name,version=str(e['version']),script=str(s),command=list(e['command'][1:]),code=code_digest(s),depends=depends_on(s),start=now())
+def begin(name):
+    """before the process is started. Raises Refused for an observer that is not enrolled, or has no test record"""
+    e,why=enrolled(name)
+    if e is None: raise Refused(f'{name}: {why}')
+    return _job(name,e)
+def finish(job,picture,pixels,clock,artifact,units,parts,pid,exit):
+    """after it ended. picture: the bytes of the file; pixels: the bytes it decodes to; parts: what will stand in the record (parts_of). -> the receipt"""
+    if exit!=0: raise Refused(f'the observer stopped with an error ({exit})')
+    if code_digest(job['script'])!=job['code']: raise Refused('the observer was changed while it ran')
+    r=dict(format='observation-2',run=uuid.uuid4().hex,observer=job['name'],version=job['version'],picture=hashlib.sha256(picture).hexdigest(),pixels=hashlib.sha256(pixels).hexdigest(),clock=_clock(clock),artifact=digest(artifact),
+        units=sorted(set(units)),code=job['code'],depends=job['depends'],outputs=digest(parts),execution=dict(runner=os.getpid(),observer=pid,command=[Path(job['script']).name]+job['command'],start=job['start'],end=now(),exit=exit))
+    _runs.add(_outcome(r)); return r
+def _outcome(r): return digest({k:v for k,v in r.items() if k not in('run','execution')})      # what two runs of one observer on one picture have to have in common
+def parts_of(answer,folder):
+    """the masks are written to folder/seen; paths are relative to it"""
+    out=[]; (Path(folder)/'seen').mkdir(parents=True,exist_ok=True)
+    for o in answer['parts']:
+        ref=None
+        if o.get('visible_png'): raw=base64.b64decode(o['visible_png']); h=hashlib.sha256(raw).hexdigest(); f=f'seen/{h[:20]}.png'; (Path(folder)/f).write_bytes(raw); ref=dict(path=f,sha256=h)
+        out.append(dict(id=str(o['id']),amodal=None,visible=ref,landmarks=o.get('landmarks') or {}))
+    return out
+def trusted(record,picture_sha256,clock,artifact,units=None):
+    """-> (bool, why). See the top of this file."""
+    if not isinstance(record,dict) or record.get('source')!='observer': return False,'it was labelled by the renderer, not seen by an observer'
+    r=record.get('receipt')
+    if not isinstance(r,dict) or r.get('format')!='observation-2': return False,'it calls itself an observer and has no receipt of a run'
+    try:
+        if units is None: return False,'the caller did not say which parts it is owed'
+        if r.get('picture')!=picture_sha256: return False,'its observer looked at another picture'
+        if canon(r.get('clock'))!=canon(_clock(clock)): return False,'its observer looked at another moment'
+        if r.get('artifact')!=digest(artifact): return False,'its observer looked at a picture made from other versions'
+        if r.get('units')!=sorted(set(units)): return False,'its observer was run for other parts than the ones owed here'
+        e,who=enrolled(r.get('observer'))
+        if e is None: return False,who
+        if r.get('code')!=e['code'] or r.get('depends')!=depends_on(script_of(e)): return False,'its observer, or something it depends on, has changed since'
+        if r.get('outputs')!=digest(record.get('parts')): return False,'the parts are not the ones its observer gave'
+        if _outcome(r) not in _runs: return False,'this process has not run that observer on that picture with that outcome: it has to be run again'
+    except (TypeError,ValueError,KeyError,ZeroDivisionError) as x: return False,f'the record cannot be read ({type(x).__name__}: {x})'
+    return True,who
+def try_out(entry,cases,launch):
+    """run an observer that is not enrolled yet on made-up cases -> its test record. cases: [(id, 'control' or 'fault', bytes of a picture, right)], right(parts)
+    says whether it read the picture rightly (for a fault: whether it shows the fault). launch(job, bytes) -> the answer. Nothing it returns here can be trusted: no receipt is made."""
+    job=_job('trial',entry); out=dict(code=job['code'],controls=[],faults=[])
+    for i,kind,raw,right in cases: A=launch(job,raw); out[dict(control='controls',fault='faults')[kind]].append(dict(id=i,picture=hashlib.sha256(raw).hexdigest(),answer=digest(A),right=bool(right({p['id']:p for p in A['parts']}))))
+    return out
+
+# ---------------------------------------------------------------- a person's signed review
+def spread_out(U):
+    """[[0, 3], 'x'] -> {0, 1, 2, 3, 'x'}"""
+    out=set()
+    for u in U or []: out|=set(range(u[0],u[1]+1)) if isinstance(u,(list,tuple)) else {u}
+    return out
+def review_of(f,project=''):
+    """what a person signs to settle the finding f. Leave out the units that were not looked at, and their pictures."""
+    e=f['evidence']; U=sorted(spread_out(f['units'])|spread_out(f['missing_units']),key=str)
+    return dict(action='review',project=project,rule=f['rule'],entity=f['entity'],shot=f['shot'],fault=f.get('fault',''),unit=f['unit'],units=U,pictures={str(u):f['pictures'][str(u)] for u in U if str(u) in f.get('pictures',{})},decision='accepted',
+        **{k:e.get(k) for k in('artifact','version','fingerprint','sha256','checker_version','checker_sha256')})
+def sign_review(facts,person): facts=dict(facts,ns=SG.NS,signer=person.principal,key_id=person.id,at=now(),event=uuid.uuid4().hex); return dict(facts,sig=person.sign(SG.canon(facts)))
+def attest(findings,reviews,trust=None,project=''):
+    """the findings, with every NEEDS REVIEW that signed reviews cover in full turned into a PASS of kind `reviewed`. One that is covered in part stays, and says what is left."""
+    good=[]
+    for r in reviews or []:
+        if not isinstance(r,dict) or not r.get('sig') or r.get('decision')!='accepted' or r.get('action')!='review': continue
+        try: SG.verify({k:v for k,v in r.items() if k!='sig'},r['sig'],Path(trust or SG.TRUST),'reviewer'); good.append(r)
+        except (SG.Refused,TypeError,ValueError): pass
+    out=[]
+    for f in findings:
+        if f['verdict']!='NEEDS REVIEW' or f['evidence']['kind']=='declared': out.append(f); continue
+        want=review_of(f,project); owed=set(want['units']); done=set(); by=[]
+        for r in good:
+            if any(r.get(k)!=v for k,v in want.items() if k not in('units','pictures')): continue
+            seen={u for u in r.get('units') or [] if type(u) in(int,str) and u in owed and want['pictures'].get(str(u)) and (r.get('pictures') or {}).get(str(u))==want['pictures'][str(u)]}
+            if seen: done|=seen; by.append(r)
+        if not done: out.append(f); continue
+        left=owed-done; e=dict(f['evidence'],reviewer=sorted({r['signer'] for r in by}),reviews=sorted(r['event'] for r in by))
+        if left: out.append(dict(f,units=sorted(done,key=str),missing_units=sorted(left,key=str),observed=f"{f['observed']} [reviewed on {len(done)} of {len(owed)}; still to be looked at: {', '.join(map(str,sorted(left,key=str)[:8]))}]",evidence=e))
+        else: out.append(dict(f,verdict='PASS',units=sorted(done,key=str),missing_units=[],observed=f"{f['observed']} [looked at and accepted by {', '.join(e['reviewer'])}]",evidence=dict(e,kind='reviewed')))
+    return out
