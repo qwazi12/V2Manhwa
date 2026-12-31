@@ -104,9 +104,12 @@ from world import state_gate as WG, background_gate as BG
 import sound_worker as SW
 import motion_camera as MCAM
 import cel_on_record as CEL
+import shot_plan as SHOTS
+import native_guides as NGUIDE
 from render import worker as RW
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
+WORLDPLAN=NATIVE+['world/plan_world.py','world/actor_state.py','world/motion3_air.py','motion/stage.py','grey3d/motion3_clock.py']
 PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
@@ -116,6 +119,10 @@ ROUTES={
  'stage':{'stage':(NG.stage,NATIVE+['motion/stage.py','motion/actions.py','grey3d/motion3_clock.py'])},
  'camera':{'camera':(MCAM.gate,['gates/motion_camera.py','gates/rendered.py','grey3d/motion3_clock.py','studio/manifest.py','motion/camera.py','motion/stage.py','grey3d/motion3_coordinates.py','motion/actions.py'])},
  'wind-field':{'wind':(NG.wind,NATIVE+['world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py'])},
+ 'actor-state-plan':{'plan':(NG.world_compile,WORLDPLAN)},
+ 'air-spec':{'spec':(NG.world_compile,WORLDPLAN)},
+ 'air-roster':{'roster':(NG.world_compile,WORLDPLAN)},
+ 'world-compile':{'compile':(NG.world_compile,WORLDPLAN)},
  'actor-state-tracks':{'actors':(WG.actors,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py'])},
  'air-tracks':{'air':(WG.air,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py'])},
  'background-requests':{'background-plan':(BG.gate,['world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
@@ -125,6 +132,8 @@ ROUTES={
  'asset-pack':{'pack':(PG.gate,PACK)},
  'cel-job-set':{'cel-jobs':(CEL.jobs_gate,CELCODE)},
  'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE)},
+ 'native-guides':{'native-guides':(NGUIDE.gate,['finish/native_guides.py','finish/cel_on_record.py','world/background_plan.py','gates/motion_camera.py','finish/layerplan.py','finish/xsheet.py','assets/pack_gate.py'])},
+ 'shot-plan':{'shots':(SHOTS.gate,['finish/shot_plan.py','motion/worker.py','grey3d/motion3_clock.py','narration/align.py','gates/rendered.py'])},
  'xsheet':{'xsheet':(XS.gate,['finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'picture-plan':{'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'sound-plan':{'soundplan':(SP.gate,['finish/soundplan.py','finish/xsheet.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','gates/rendered.py'])},

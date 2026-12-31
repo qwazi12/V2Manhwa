@@ -64,7 +64,8 @@ def files_of(path,seen=None):
     seen={} if seen is None else seen; p=Path(path).resolve()
     if p in seen or p.suffix!='.py' or not p.is_file(): return seen
     raw=p.read_bytes(); seen[p]=hashlib.sha256(raw).hexdigest(); T=ast.parse(raw)
-    from code_closure import imports
+    if str(R) not in sys.path:sys.path.append(str(R))
+    from studio.code_closure import imports
     for q in imports(p,R,SKIP):files_of(q,seen)
     return seen
 def code_digest(path):

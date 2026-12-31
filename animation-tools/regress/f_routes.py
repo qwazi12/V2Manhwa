@@ -40,11 +40,25 @@ class Tests(unittest.TestCase):
             def run(d,parents):
                 fp=reg('layout','metric-layout','layout.json',json.dumps(d).encode(),parents)
                 return GS.run_gates(m,'layout',PL.POLICY,GS.Ctx(R,{},fp,m=m,id='layout'))
-            self.assertEqual(run(d,['plan','constraints','rig'])['layout'],'PASS')
+            self.assertEqual(run(d,['plan','constraints','rig'])['layout'],'PASS',m.verdict('layout','layout')['evidence'])
             altered=json.loads(json.dumps(d));altered['layout']['people']['guard']['at'][0]+=0.4
             self.assertEqual(run(altered,['plan','constraints','rig'])['layout'],'FAIL')
             self.assertEqual(run(d,['plan','rig'])['layout'],'NEEDS REVIEW')
             self.assertEqual(run(d,['plan','constraints'])['layout'],'NEEDS REVIEW')
+    def test_world_compiler_registered_replay(self):
+        sys.path[:0]=[str(R/'regress'),str(R/'motion')]
+        from f6_plan_world import data,compile
+        from world import plan_world as PW
+        with tempfile.TemporaryDirectory(prefix='world-replay-') as t:
+            h=Path(t);m=Manifest(h/'manifest.json',project='world-replay')
+            def reg(i,k,p,raw,parents=()):
+                f=h/p;f.write_bytes(raw);m.register(i,k,p,parents);return f
+            p,s,d=data(0);out=compile(p,s,d,diagnostic=True)
+            for name,kind,v in [('plan','plan-2',p),('stage','stage',s),('directives','data',d)]:reg(name,kind,name+'.json',PW.canon(v))
+            for name,kind,g in [('actor-state-plan','actor-state-plan','plan'),('air-roster','air-roster','roster'),('air-spec','air-spec','spec'),('world-compile','world-compile','compile')]:
+                raw=PW.serialized_outputs(out)[name+'.json'];f=reg(name,kind,name+'.json',raw,['plan','stage','directives'])
+                v=GS.run_gates(m,name,PL.POLICY,GS.Ctx(R,{},f,m=m,id=name));self.assertEqual(v[g],'NEEDS REVIEW');self.assertTrue(any(x['verdict']=='PASS' for x in m.verdict(name,g)['evidence']))
+                f=reg(name,kind,name+'.json',b'{}',['plan','stage','directives']);v=GS.run_gates(m,name,PL.POLICY,GS.Ctx(R,{},f,m=m,id=name));self.assertEqual(v[g],'FAIL')
     def test_actual_wind_route_stays_diagnostic(self):
         import wind_adapter as W
         with tempfile.TemporaryDirectory() as tmp:

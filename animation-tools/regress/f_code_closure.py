@@ -3,7 +3,7 @@ import hashlib,sys,tempfile,unittest
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path.insert(0,str(R/'studio'))
 import run,observer
-from code_closure import imports
+from studio.code_closure import imports
 class Tests(unittest.TestCase):
     def test_actual_qualified_worker_in_both_exact_closures(self):
         p=R/'motion/layout.py';want=R/'motion/worker.py'

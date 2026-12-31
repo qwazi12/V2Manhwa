@@ -1,0 +1,103 @@
+"""Native shots-1 compilation from a registered plan, stage, motion and intent.
+Spoken mode replays exact narration-set bytes using existing alignment kernel;
+metadata only, no generation, no ASR, no fabricated voice or cut.
+"""
+import argparse,hashlib,json,sys
+from fractions import Fraction
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+for d in (ROOT,ROOT/'motion',ROOT/'grey3d',ROOT/'gates',ROOT/'narration'):
+    if str(d) not in sys.path:sys.path.append(str(d))
+from motion import worker as W
+from grey3d.motion3_clock import MotionClock,ShotClock,validate_partition,exact_index
+from narration import align as AL
+from rendered import finding,on_record
+RULES=VERSION='native-shots-1'
+FORMAT='shots-1'
+RATES=(24,48,60)
+ROLES={'plan':('plan-2','plan-2'),'stage':('stage','stage-1'),'motion':('motion','motion-3'),'intent':('audio-intent','audio-intent-1')}
+class Refused(ValueError):pass
+def need(ok,msg):
+    if not ok:raise Refused(msg)
+def canon(d):return W.canon(d)
+def semantic_plan(p):return W.sha(W.canon({k:v for k,v in p.items() if k!='plan_sha256'},ascii=False))
+def derive(plan,stage,motion,intent,*,aligned=None):
+    need(plan.get('format')=='plan-2' and stage.get('format')=='stage-1' and motion.get('format')=='motion-3','canonical typed plan, stage and motion required')
+    need(plan.get('plan_sha256')==semantic_plan(plan)==stage.get('source',{}).get('plan_sha256'),'wrong canonical plan seal or stage source')
+    need(motion.get('parents',{}).get('stage')==W.sha(canon(stage)),'movement is from other stage')
+    need(intent.get('format')=='audio-intent-1' and intent.get('narration') in ('spoken','wordless') and intent.get('effects') is True and isinstance(intent.get('reason'),str) and intent['reason'].strip(),'explicit independently registered spoken/wordless intent required')
+    C=MotionClock.from_motion(motion);r=plan.get('fps');need(type(r) is list and len(r)==2 and all(type(x) is int for x in r) and r[0]>0 and r[1]>0,'plan fps must be exact rational');fps=Fraction(*r);need(fps in RATES,'plan fps must be supported')
+    plan_shots=plan.get('shots');st_shots=stage.get('shots');need(type(plan_shots) is list and bool(plan_shots) and type(st_shots) is list and len(plan_shots)==len(st_shots),'plan/stage shot inventory differs')
+    shots=[];clocks=[];seen=set()
+    for p,s in zip(plan_shots,st_shots):
+        i=p.get('id');f=p.get('f');need(isinstance(i,str) and i and i not in seen and i==s.get('id'),'duplicate, missing or wrong stage shot ID');seen.add(i)
+        need(type(f) is list and len(f)==2 and all(type(x) is int and x>=0 for x in f),'invalid author cut range')
+        tick=[exact_index(Fraction(x)*C.hz/fps,'shot cut native index') for x in f]
+        need(s.get('i')==tick,'shot cut differs from stage: '+i)
+        clocks.append(ShotClock(C,C,*tick,tick[0]));shots.append(dict(id=i,i=tick))
+    for r in RATES:validate_partition(C,clocks,r)
+    # Dialogue requires separately sourced and aligned voices; the current
+    # canonical supplied narrator format deliberately supports one narrator.
+    dialogue=[e for e in plan.get('reader',{}).get('events',[]) if e.get('words')]
+    need(not dialogue,'explicit dialogue requires separate verified voice timing; unsupported rather than silently dropped')
+    narration=[]
+    if intent['narration']=='wordless':need(aligned is None,'wordless intent conflicts with narration source')
+    else:
+        need(isinstance(aligned,dict) and aligned.get('format')=='narration-aligned-timing-1','spoken intent needs actual aligned narration source')
+        need(aligned.get('samples_n')==C.samples_n and Fraction(*aligned['hz'])==C.hz and Fraction(*aligned['duration'])==C.duration,'narration must share exact native clock: replan')
+        ashot=aligned.get('shots');need(isinstance(ashot,list) and len(ashot)==len(shots),'narration shot roster differs: replan')
+        words=aligned.get('words');need(isinstance(words,list),'missing aligned words')
+        cursor=0
+        for q,p,s in zip(ashot,plan_shots,shots):
+            need(q['id']==s['id'] and q['native_range']==s['i'] and q['source_ids']==p.get('units'),'narration cut, shot or source obligations differ: replan '+s['id'])
+            a,b=q['word_range'];need(type(a) is int and type(b) is int and a==cursor and a<=b<=len(words),'word coverage differs')
+            w=words[a:b];need(all(x.get('shot_id')==s['id'] for x in w),'narration word assigned to wrong shot')
+            if w:narration.append(dict(id='narration:'+s['id'],text=' '.join(x['text'] for x in w),i=list(s['i'])))
+            cursor=b
+        need(cursor==len(words) and bool(narration),'missing spoken words')
+    return dict(format=FORMAT,version=VERSION,shots=shots,narration=narration,dialogue=[],parents=dict(plan=semantic_plan(plan),stage=W.sha(canon(stage)),motion=W.sha(canon(motion)),intent=W.sha(canon(intent))),narration_timing_sha256=W.sha(canon(aligned)) if aligned else None)
+
+def compile_entries(E,ids,narration=None):
+    docs={};refs={}
+    for k,(kind,fmt) in ROLES.items():
+        i=ids[k];d,raw=W.read_json(E,i,{kind});need(d.get('format')==fmt,'wrong '+k+' format');docs[k]=d;refs[k]=dict(id=i,version=E[i]['version'],fingerprint=E[i]['fingerprint'],sha256=E[i]['sha256'])
+    aligned=None;source=None
+    if narration is not None:
+        n,_=W.read_json(E,narration,{'narration'});need(n.get('format')=='narration-set-1','wrong registered narration format');keys=('text','audio','words','scope','plan');parents={x['id']:x for x in E[narration]['parents']};raws={};use={}
+        for k in keys:
+            hits=[i for i in parents if i in E and E[i]['sha256']==n.get(k)];need(len(hits)==1,'narration source missing or ambiguous: '+k);i=hits[0];need(W.ref_matches(parents[i],i,E),'stale narration source: '+k);h,b=W.regular(E[i]['path'],i,capture=True);need(h==n[k],'changed narration bytes');raws[k]=b;use[k]=i
+        need(set(use.values())==set(parents),'foreign narration source parent')
+        aligned=AL.align(*(raws[k] for k in keys),{k:n[k] for k in keys},docs['motion']['hz'])
+        source=dict(id=narration,sha256=E[narration]['sha256'],version=E[narration]['version'],fingerprint=E[narration]['fingerprint'],inputs=use)
+    d=derive(**docs,aligned=aligned);d['registered']=dict(roles=refs,narration=source)
+    return d,aligned
+
+def registered(c):
+    A=c.m.d['artifacts'];E={}
+    for r in A[c.id]['parents']:
+        i=r['id'];a=A[i];need((r['version'],r['fp'],r['sha256'])==(a['version'],a['fp'],a['sha256']),'stale direct input '+i);p=c.m.file(i).resolve();h,_=W.regular(str(p),i);need(h==a['sha256'],'changed direct input bytes '+i)
+        E[i]=dict(path=str(p),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],draws=a.get('draws'),draft=bool(a.get('draft')),parents=a['parents'])
+    return E
+def picks(E):
+    ids={}
+    for name,(kind,_) in ROLES.items():
+        hit=[i for i,a in E.items() if a['kind']==kind];need(len(hit)==1,'exactly one direct '+kind+' required');ids[name]=hit[0]
+    ns=[i for i,a in E.items() if a['kind']=='narration'];need(len(ns)<=1,'ambiguous registered narration')
+    return ids,ns[0] if ns else None
+def gate(c):
+    def row(v,msg,kind='measured'):return finding('NATIVE-SHOTS',v,msg,'exact registered plan/stage/motion, native cuts, explicit audio intent and narration source',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind=kind,source='independent shot replay',checker=('finish/shot_plan.py',RULES),artifact=on_record(c.m,c.id,c.file),fault='input' if v=='FAIL' else '')
+    try:
+        E=registered(c);ids,n=picks(E);d,al=compile_entries(E,ids,n)
+        need(canon(d)==canon(W.exact_json(c.file.read_bytes(),c.id)),'shot plan differs from exact registered replay')
+        result=[row('PASS','exact registered shot IDs, all 24/48/60 cuts and source intent replayed')]
+        if al:result.append(row('NEEDS REVIEW','supplied narration timing requires actual independently verified transcription and word-time witness','declared'))
+        return result
+    except (ValueError,TypeError,KeyError,AttributeError,OSError) as e:return [row('FAIL',str(e))]
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);a=p.parse_args()
+    try:
+        path,h,E=W.snapshot(a.inputs);ids,n=picks(E);d,_=compile_entries(E,ids,n);W.fresh(path,h,E);out=Path(a.output);W.atomic_output(out,{'shots.json':canon(d)+b'\n'})
+    except (ValueError,KeyError,TypeError,OSError) as e:print('REFUSED:',e);return 2
+    return 0
+REGISTRY=[dict(id='NATIVE-SHOTS',family='native-shots',purpose='exact reusable source and narration to native cuts',applies_to=['studio'],inputs=['plan-2','stage-1','motion-3','audio-intent-1','narration-set-1'],unit='artifact',tolerance='exact native frame and source lineage',tolerance_source='canonical registered input replay',department='planning',severity='blocking',checker='finish/shot_plan.py',controls=['shot_plan:test_wordless_registered'],faults=['shot_plan:test_faults'])]
+if __name__=='__main__':raise SystemExit(main())

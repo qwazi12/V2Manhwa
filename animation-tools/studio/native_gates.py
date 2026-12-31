@@ -12,7 +12,8 @@ from rendered import finding, on_record
 from motion import stage as ST, layout as ML
 import schema as PLAN, story
 import wind_adapter as WIND
-RULES='native-parents-2'; LAYOUT='metric-layout-1';
+from world import plan_world as PW
+RULES='native-parents-3'; LAYOUT='metric-layout-1';
 class Refused(ValueError): pass
 class Missing(Refused): pass
 
@@ -101,6 +102,22 @@ def stage(c):
         return F
     return wrap(c,'NAT-STAGE',go)
 
+def world_compile(c):
+    """Independently rederive all world compiler products from registered inputs.
+    Compiler remains diagnostic until signed material/directive authority is
+    implemented. Exact technical replay does not clear that missing proof.
+    """
+    def go():
+        selected={k:one(c,fmt,optional=(k=='motion')) for k,fmt in [('plan','plan-2'),('stage','stage-1'),('directives',PW.FORMAT),('motion','motion-3')]}
+        raw={k:v[1].read_bytes() for k,v in selected.items() if v};pins={k:PW.raw_sha(b) for k,b in raw.items()}
+        kinds={k:c.m.d['artifacts'][v[0]]['kind'] for k,v in selected.items() if v}
+        if kinds['plan']!='plan-2' or kinds['stage']!='stage' or kinds['directives'] not in ('world-directives','data') or kinds.get('motion','motion')!='motion':raise Refused('wrong registered world compiler parent types')
+        out=PW.compile_world(raw['plan'],raw['stage'],raw['directives'],pins,motion_bytes=raw.get('motion'),diagnostic=True)
+        outputs=PW.serialized_outputs(out);key={'actor-state-plan':'actor-state-plan.json','air-roster':'air-roster.json','air-spec':'air-spec.json','world-compile':'world-compile.json'}[c.m.d['artifacts'][c.id]['kind']]
+        if c.file.read_bytes()!=outputs[key]:raise Refused('world compiler output differs from exact registered independent replay')
+        return [row(c,'NAT-WORLD-COMPILE','PASS','complete diagnostic world ledger exactly rederived from current plan, stage, directives and motion if supplied'),row(c,'NAT-WORLD-COMPILE','NEEDS REVIEW','diagnostic compiler only: independently source-approved directives/material inventory not on record',kind='declared')]
+    return wrap(c,'NAT-WORLD-COMPILE',go)
+
 def _diagnostic(c,rule,fn):
     def go():
         d=json.loads(c.file.read_text());E=fn(d)
@@ -126,3 +143,5 @@ def _rule(id,purpose,fn,unit,controls,faults):
     return dict(id=id,family='record',purpose=purpose,applies_to=['studio'],inputs=['manifest.json','registered typed parents'],unit=unit,tolerance='exact',tolerance_source='canonical input/output replay',department='production-record',severity='block',controls=controls,faults=faults,checker=f'studio/native_gates.py:{fn}')
 _TEST='f_routes:test_native_plan_layout_stage_real_registered_parent_replay'
 REGISTRY=[_rule('NAT-PLAN','exact registered story source and independent reading boundary','plan','artifacts',[_TEST],[_TEST]),_rule('NAT-LAYOUT','explicit metric-layout contract and registered plan hashes; generated region replay','layout','artifacts',[_TEST,'f_routes:test_generated_metric_layout_exact_registered_replay'],[_TEST,'f_routes:test_generated_metric_layout_exact_registered_replay']),_rule('NAT-STAGE','exact rederived native stage from typed plan and layout','stage','artifacts',[_TEST],[_TEST]),_rule('NAT-WIND','diagnostic wind replay, no production physical or visual approval','wind','artifacts',['f_routes:test_actual_wind_route_stays_diagnostic'],['f_routes:test_actual_wind_route_stays_diagnostic'])]
+
+REGISTRY.append(_rule('NAT-WORLD-COMPILE','exact registered world compiler replay with nonwaivable independent source/material hold','world_compile','artifacts',['f_routes:test_world_compiler_registered_replay'],['f_routes:test_world_compiler_registered_replay']))
