@@ -109,9 +109,11 @@ def bound(c):
     d, _, lost = movement_of(c, c.file); have = by_sha(c, 'skeleton'); A = c.m.d['artifacts']; people = sorted({w for s in d.get('samples') or [] for w in s.get('actors') or {}} | set(d.get('presence') or {}) | set(d.get('skeletons') or {}))
     F = [item('BND-04', d.get('format') == 'motion-3' and d.get('basis') == 'rh-yup-m', c.id, 'motion-3, rh-yup-m', f"{d.get('format')}, {d.get('basis')}")]
     ready = {p['sha256'] for i, _ in c.parents('articulation') if c.found(i, 'articulation') == 'PASS' for p in A[i]['parents'] if A.get(p['id'], {}).get('kind') == 'skeleton'}
+    all_ = [[0, d['samples_n'] - 1]] if whole(d.get('samples_n')) and d['samples_n'] > 0 else ['every sample']      # a person stands on one skeleton for the whole movement
     for w in people:
         h = ((d.get('skeletons') or {}).get(w) or {}).get('sha256')
         F += [item('BND-02', h in have, w, f'on {have[h][0] if h in have else ""}', 'its skeleton is not an input on record'), item('BND-03', h in ready, w, 'approved to be animated', 'no articulation of this skeleton passed in this run', 'NEEDS REVIEW')]
+        for f in F[-2:]: done = f['verdict'] == 'PASS'; f.update(unit='sample', units=all_ if done else [], missing=[] if done else all_)
     return F
 
 
@@ -119,26 +121,30 @@ def bound(c):
 def rates(project):
     """the rates a project delivers: "fps" in the project file, one number or a list; 24 when it says nothing"""
     v = project.get('fps', 24); return [int(x) for x in (v if isinstance(v, list) else [v])]
-def timed(r, rate, frames, source):
+def cut_name(c, rate):
+    """the name the project itself gives this export in its coverage file; another rate of the same film has a name of its own"""
+    f = c.project.get('coverage'); e = json.loads((R / f).read_text()).get('export') if f else None
+    return str(e['id']) if isinstance(e, dict) and e.get('id') and e.get('fps') in (rate, [rate, 1]) else f'export-{rate}'
+def timed(c, r, rate, frames, source):
     """a finding of gates/timeline.py with what it judged: every frame of one export"""
     span = [[0, frames - 1]] if frames else ['every frame']; ok = r['verdict'] == 'PASS'
-    return dict(r, entity=f'export-{rate}', unit='frame', units=span if ok else [], missing=[] if ok else span, rate=str(rate), evidence=dict(kind='measured', source=source, checker='gates/timeline.py', checker_version=timeline.RULES))
+    return dict(r, entity=cut_name(c, rate), unit='frame', units=span if ok else [], missing=[] if ok else span, rate=str(rate), evidence=dict(kind='measured', source=source, checker='gates/timeline.py', checker_version=timeline.RULES))
 
 
 def export(c):
     """TL-08 at every rate the project delivers"""
     d = json.loads(c.file.read_text()); out = []
-    for fps in rates(c.project): r = timeline.check_export(d.get('samples_n'), d.get('hz'), fps)[0]; out.append(timed(r, fps, r['frames'][1], 'samples and rate of the movement'))
+    for fps in rates(c.project): r = timeline.check_export(d.get('samples_n'), d.get('hz'), fps)[0]; out.append(timed(c, r, fps, r['frames'][1], 'samples and rate of the movement'))
     return out
 
 
 def delivered(c):
     """a delivered video: every frame of the movement at its rate, in time"""
     up = [i for i, a in upstream(c).items() if a['kind'] == 'motion']; rate = next((o.get('fps') for s in c.project.get('stages', []) for o in s.get('makes', []) if o['id'] == c.id), None) or rates(c.project)[0]
-    if len(up) != 1: return [timed(timeline.rec('TL-04', 'FAIL', 'all', None, 'the video is made from one movement on record', f'{len(up)} movements are behind it'), rate, 0, 'the record of this project')]
+    if len(up) != 1: return [timed(c, timeline.rec('TL-04', 'FAIL', 'all', None, 'the video is made from one movement on record', f'{len(up)} movements are behind it'), rate, 0, 'the record of this project')]
     d = json.loads(c.m.file(up[0]).read_text()); frames = timeline.export_samples(d.get('samples_n'), d.get('hz'), rate)
-    if not frames: return [timed(timeline.check_export(d.get('samples_n'), d.get('hz'), rate)[0], rate, 0, 'samples and rate of the movement')]
-    return [timed(r, rate, len(frames), 'the decoded file') for r in timeline.check_delivered(c.file, len(frames), rate)]
+    if not frames: return [timed(c, timeline.check_export(d.get('samples_n'), d.get('hz'), rate)[0], rate, 0, 'samples and rate of the movement')]
+    return [timed(c, r, rate, len(frames), 'the decoded file') for r in timeline.check_delivered(c.file, len(frames), rate)]
 
 
 # ---------------------------------------------------------------- the pictures
@@ -213,5 +219,5 @@ def folded(rule, who, rows):
 
 def _r(id, applies, unit, department, controls, faults): return dict(id=id, family='record', purpose=WANT[id], applies_to=applies, inputs=['manifest.json'] + (['parts-2'] if unit == 'frame' else []), unit=unit, tolerance='exact', tolerance_source='exact comparison', department=department, severity='blocking',
                                                                     controls=['fall:' + x for x in controls], faults=['fall:' + x for x in faults], checker='gates/bodies.py')
-REGISTRY = [_r('BND-01', ['character'], 'item', 'character', ['VALID'], ['OTHER-SHEET']), _r('BND-02', ['character'], 'item', 'animation', ['VALID'], ['OTHER-SKELETON']), _r('BND-03', ['character'], 'item', 'character', ['READY'], ['NOT-READY']),
+REGISTRY = [_r('BND-01', ['character'], 'item', 'character', ['VALID'], ['OTHER-SHEET']), _r('BND-02', ['character'], 'sample', 'animation', ['VALID'], ['OTHER-SKELETON']), _r('BND-03', ['character'], 'sample', 'character', [], ['NOT-READY']),
             _r('BND-04', ['studio'], 'item', 'animation', ['VALID'], ['LEFT-HANDED']), _r('BND-05', ['character'], 'frame', 'drawing', ['DRAWN'], ['OMITTED-ACTOR']), _r('BND-06', ['layer'], 'frame', 'compositing', ['DRAWN'], ['OTHER-LAYER'])]

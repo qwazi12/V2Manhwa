@@ -227,6 +227,7 @@ def run(project,out=None,quiet=False,release=None):
         """what keeps a stage from running: problems of its inputs, and whatever is still owed on ANY file they come from, however many stages back"""
         far=above(ins); kinds={m.d['artifacts'][i]['kind'] for i in far}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found)
         if set(makes)&set(POL['picture']) and not kinds&{'bake','motion'}: more.append(dict(code='NO MOVEMENT',artifact='project',gate=None,detail='this stage makes pictures of a film and no movement is on record among what it is made from'))
+        if 'motion' in kinds|set(makes) and kinds&set(POL['left_handed']): more.append(dict(code='MIXED HANDS',artifact='project',gate=None,detail='older left-handed data ('+', '.join(i for i in far if m.d['artifacts'][i]['kind'] in POL['left_handed'])+') and motion-3, which is right-handed, meet in this stage: a character could be mirrored without anybody noticing. There is no accepted record of a conversion yet, so this is always refused'))
         if not a_film(makes): return m.problems(ins,POL)+more
         ins=far; probs=m.problems(ins,POL)+obligations.run_problems(m,P,R,POL,inputs=ins)[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
     for st in P['stages']:

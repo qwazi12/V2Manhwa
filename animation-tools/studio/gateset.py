@@ -6,7 +6,7 @@ A check that crashes, or stops the process, is a FAIL on record. A check that re
 All of a gate's evidence is kept on the verdict, the passing lines too, so what was covered can be read back."""
 import sys,json,hashlib,importlib.util; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'world')]
-import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors, composition, soundtrack, bodies, signer
+import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors, composition, soundtrack, bodies, signer, art_on_record
 from findings import shaped
 from manifest import sha
 rec=CK.rec
@@ -99,6 +99,7 @@ ROUTES={
            'export':(bodies.export,['gates/timeline.py','gates/bodies.py']),
            'bound':(bodies.bound,['gates/bodies.py'])},
  'drawings':{'assembly':(bodies.drawings,['character/assembly.py']+CHAR)},
+ 'art-records':{'actors':(art_on_record.gate,['finish/art_on_record.py','finish/art_actors.py','finish/guides.py','finish/fixture_art.py','grey3d/cam.py'])},
  'video':{'delivered':(bodies.delivered,['gates/timeline.py','gates/bodies.py'])},
  'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},
  'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','gates/rendered.py'])},

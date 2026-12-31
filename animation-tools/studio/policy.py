@@ -4,11 +4,12 @@ the stage that answers it is built. `human` names the gates only a person answer
 import sys,subprocess; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]
 import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,composition,rendered,soundtrack,temporal,support,grasp,bodies
-sys.path.append(str(R/'character')); import sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
+sys.path+=[str(R/'character'),str(R/'finish')]; import art_on_record, sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
 POLICY=dict(
  human={'playback':'owner','review':'reviewer','design':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  given=['design','character-sheet','coverage','cel'],   # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
  parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
+ left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py refuses it, until a converter's record can be checked
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
@@ -30,6 +31,7 @@ POLICY=dict(
   'sound-plan':{'plan':'not-built'},              # sound-plan-2 likewise
   'cel':{'cel':'not-built'},                      # one drawn layer. The picture it ends up in is judged; the layer by itself has no gate here yet: blocks
   'drawings':{'assembly':_AS.VERSION+'+'+bodies.RULES},   # drawn actors, part by part, on the skeleton (character/assembly.py judge)
+  'art-records':{'actors':art_on_record.RULES},   # what an observer saw in drawings made on the older movement: can fail them, can never pass or cover them (finish/art_on_record.py)
   'video':{'delivered':timeline.RULES},           # a delivered video: every frame, in time, at the project's rate
   'coverage':{'coverage-file':'cov-1'},           # the parts of what is owed that no other file holds, and the signed excuses
   'preview':{'review':'review-1'},                # a grey preview is for looking at: only a reviewer's recorded look could clear it, and it is never the film
