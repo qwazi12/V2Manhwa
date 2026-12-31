@@ -12,7 +12,8 @@ class Tests(unittest.TestCase):
     def test_required_routes_and_internal_boundaries(self):
         cases={'plan-2':'plan','metric-layout':'layout','stage':'stage','xsheet':'xsheet','picture-plan':'layerplan','sound-plan':'soundplan','renderrequest':'request','renderresult':'backend','asset-catalog':'catalog','asset-pack':'pack','bloodshot-raster':'bloodshot-raster','bloodshotlayers':'bloodshot-pixels'}
         for k,g in cases.items():self.assertIsNotNone(GS.routed(k,g),(k,g));self.assertFalse(PL.POLICY['gates'][k][g].startswith('not-'),(k,g))
-        self.assertEqual(PL.POLICY['gates']['asset-pack']['visual-art'],'not-built');self.assertEqual(PL.POLICY['human']['render'],'owner');self.assertEqual(PL.POLICY['human']['bloodshot-art'],'owner');self.assertNotIn('bloodshot-raster',PL.POLICY['raw']);self.assertIn('bloodshot-raster',PL.POLICY['internal'])
+        from assets import pack_visual_review as PAV,pack_gate as PG
+        self.assertEqual(PL.POLICY['gates']['asset-pack']['visual-art'],PAV.RULES);self.assertIs(GS.ROUTES['asset-pack']['visual-art'][0],PAV.gate);self.assertTrue(PG.visual_successor_live());self.assertEqual(PL.POLICY['human']['render'],'owner');self.assertEqual(PL.POLICY['human']['bloodshot-art'],'owner');self.assertNotIn('bloodshot-raster',PL.POLICY['raw']);self.assertIn('bloodshot-raster',PL.POLICY['internal'])
     def test_native_plan_layout_stage_real_registered_parent_replay(self):
         import planner,story,native_gates as NG
         from motion import stage as ST

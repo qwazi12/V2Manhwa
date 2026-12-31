@@ -7,7 +7,7 @@ import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,c
 sys.path+=[str(R),str(R/'character'),str(R/'finish'),str(R/'render'),str(R/'assets'),str(R/'world')]; import art_on_record, conversion, voice, sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG, pack_visual_review as PAV
-from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS
+from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO
@@ -22,14 +22,15 @@ POLICY=dict(
  parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
- internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','shot-plan','native-guides','native-preview-plan','native-preview-frame','native-preview-proof','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','world-source-evidence','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','wind-source','wind-contract','wind-pin','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','background-observation','video'],
+ internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','shot-plan','native-guides','native-preview-plan','native-preview-frame','native-preview-proof','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','world-source-evidence','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','wind-source','wind-contract','wind-pin','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','background-observation','prop-continuity','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES+'+'+LEG.RULES,'frames':timeline.RULES+'+'+LEG.RULES},
   'plan-2':{'plan':NG.PLAN.RULES+'+'+NG.RULES},
   'metric-layout':{'layout':NG.RULES,'review':'review-1'},
   'stage':{'stage':NG.RULES},
-  'actor-state-tracks':{'actors':WG.RULES,'actor-art':'not-built'},
+  'prop-continuity':{'prop-continuity':PCW.RULES,'production':'not-built'},
+  'actor-state-tracks':{'actors':WG.RULES,'actor-art':APERF.RULES},
   'actor-state-plan':{'plan':NG.RULES,'source-proof':WSP.RULES}, 'actor-visibility':{'visibility':VIS.RULES},
   'air-tracks':{'air':WG.RULES,'physical-air':AINV.RULES},
   'air-spec':{'spec':NG.RULES,'material-proof':WSP.RULES},'air-roster':{'roster':NG.RULES,'material-proof':WSP.RULES},

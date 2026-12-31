@@ -27,6 +27,11 @@ from grey3d.motion3_clock import MotionClock
 import gateset as GS
 
 class Tests(unittest.TestCase):
+    def test_exact_live_guide_coverage(self):
+        row=dict(rule='NGD-01',entity='guides',verdict='PASS',units=[0,4,10],missing=[],evidence=dict(kind='measured'))
+        self.assertTrue(P.exact_guide_witness([row],'guides',[0,4,10]))
+        for key,val in [('units',[0,4]),('entity','other'),('evidence',dict(kind='proxy')),('missing',[10]),('verdict','FAIL')]:
+            self.assertFalse(P.exact_guide_witness([dict(row,**{key:val})],'guides',[0,4,10]))
     @classmethod
     def setUpClass(cls):
         cls.fix=F.Tests('test_registered_scene');cls.fix.setUp();cls.fix.authorize()

@@ -20,6 +20,8 @@ class Tests(unittest.TestCase):
     return {i:dict(path=str(m.file(i).resolve()),kind=m.d['artifacts'][i]['kind'],version=m.d['artifacts'][i]['version'],fingerprint=m.d['artifacts'][i]['fp'],sha256=m.d['artifacts'][i]['sha256'],draws=None,draft=bool(m.d['artifacts'][i]['draft']),parents=m.d['artifacts'][i]['parents']) for i in ids}
    for mode,kind,gate,parents in [('actors','actor-state-tracks','actors',['plan','stage','motion','actor-plan']),('air','air-tracks','air',['stage','motion','roster','spec'])]:
     e=entries(parents);built=W.build(e,mode);q=reg(mode,kind,next(iter(built.values())),parents);v=G.run_gates(m,mode,P.POLICY,G.Ctx(R,{},q,m=m,id=mode));self.assertEqual(v[gate],'NEEDS REVIEW',m.verdict(mode,gate)['evidence']);self.assertTrue(any(x['verdict']=='PASS' for x in m.verdict(mode,gate)['evidence']))
+    if mode=='actors':
+     self.assertEqual(v['actor-art'],'NEEDS REVIEW');rows=m.verdict(mode,'actor-art')['evidence'];self.assertTrue(any(x['rule']=='ACT-ART01' and x['verdict']=='PASS' for x in rows),rows);self.assertTrue(all(x['evidence']['kind']=='declared' for x in rows if x['rule']=='ACT-ART02'),rows)
     if mode=='air':
      self.assertEqual(v['physical-air'],'NEEDS REVIEW');self.assertTrue(any(x['verdict']=='PASS' for x in m.verdict(mode,'physical-air')['evidence']))
     broken=entries(parents);broken['motion']['parents']=[]
