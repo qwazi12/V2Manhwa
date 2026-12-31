@@ -42,7 +42,7 @@ Exit code: 0 everything ran and nothing blocks a release; 3 everything ran but a
 1 a stage failed or was blocked; 2 the project file is not valid and nothing was run."""
 import sys,os,re,json,ast,subprocess,hashlib,time,random,uuid,datetime,shutil,unicodedata; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio')]
-import policy as PL, gateset, obligations, bodies, conversion, voice; from manifest import Manifest,sha,Blocked,promote
+import policy as PL, gateset, obligations, bodies, conversion, voice; from manifest import Manifest,sha,Blocked,promote,dependency_refs,record_fingerprint
 SKIP={'out','archive','audit','projects'}
 MEDIA={'.png','.jpg','.jpeg','.webp','.gif','.exr','.tif','.tiff','.bmp','.heic','.heif','.avif','.mp4','.m4v','.mov','.mkv','.webm','.avi','.mpeg','.mpg','.ts','.mts','.m2ts','.wmv','.flv','.wav','.mp3','.aac','.m4a','.flac','.ogg','.opus','.aif','.aiff'}      # a file of these is a picture, a film or a sound, and is made as such: never as a raw kind, which no gate looks at
 FINAL_SUFFIXES={'.mov','.mp4'}  # exact registered film kind and independently decoded gates are still required
@@ -96,7 +96,7 @@ def release_registered(m,i,POL,dest):
     rv=POL.get('gates',{}).get('film',{}).get('playback')
     v=m.verdict(i,'playback',rv)
     if (POL.get('human',{}).get('playback')!='owner' or rv!='owner-1' or not v or v['verdict']!='PASS'
-        or not m._signed(v,'owner',action='verdict',i=i,gate='playback',rule_version=rv,finding='',decision=v['verdict'],evidence=v['evidence'])):
+        or m._signed(v,'owner',action='verdict',i=i,gate='playback',rule_version=rv,finding='',decision=v['verdict'],evidence=v['evidence'])):
         return issue('owner-signed playback PASS for the exact registered final film is missing')
     return None
 obligations.PART_OF.setdefault('motion','movement')          # motion-3 is the movement of a film as much as the older bake is
@@ -332,7 +332,8 @@ def run(project,out=None,quiet=False,release=None,dag=None):
         if not a or sha(p)!=a['sha256']:m.register(i,kind,rel(p))
         return i
     def a_film(more=()): return bool(P.get('plan') or P.get('coverage')) or any(k not in POL['raw'] and k not in POL['parts'] for k in [a['kind'] for a in m.d['artifacts'].values()]+list(more))
-    def above(ids): return list(dict.fromkeys([*ids,*sorted(set().union(*(m._upstream(i) for i in ids)))])) if ids else []
+    def above(ids): return list(dict.fromkeys([*ids,*sorted(set().union(*(m._all_upstream(i) for i in ids)))])) if ids else []
+    def data_above(ids): return list(dict.fromkeys([*ids,*sorted(set().union(*(m._upstream(i) for i in ids)))])) if ids else []
     def whole_result():
         """everything the film owes, worked out from what is on record now"""
         if not a_film(): return None
@@ -350,15 +351,15 @@ def run(project,out=None,quiet=False,release=None,dag=None):
         v=m.verdict(i,g,POL['gates'][m.d['artifacts'][i]['kind']][g]); r=whole_result(); owed={o['rule'].rsplit('/',1)[-1] for o in r['obligations'] if o['rule'] and not o['entity'].startswith('none:')} if r else None
         return owed is not None and not owed&{e['rule'] for e in v['evidence']}
     m.confirms=confirms
-    def blockers(ins,makes):
+    def blockers(ins,makes,guards=()):
         """what keeps a stage from running: problems of its inputs, and whatever is still owed on ANY file they come from, however many stages back"""
-        far=above(ins); kinds={m.d['artifacts'][i]['kind'] for i in far}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found)
+        far=above(list(dict.fromkeys([*ins,*guards]))); selected=data_above(ins); kinds={m.d['artifacts'][i]['kind'] for i in selected}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found)
         if set(makes)&set(POL['picture']) and not kinds&{'bake','motion'}: more.append(dict(code='NO MOVEMENT',artifact='project',gate=None,detail='this stage makes pictures of a film and no movement is on record among what it is made from'))
-        if 'motion' in kinds|set(makes) and kinds&set(POL['left_handed']): more.append(dict(code='MIXED HANDS',artifact='project',gate=None,detail='older left-handed data ('+', '.join(i for i in far if m.d['artifacts'][i]['kind'] in POL['left_handed'])+') and motion-3, which is right-handed, meet in this stage: a character could be mirrored without anybody noticing. There is no accepted record of a conversion yet, so this is always refused'))
-        if not a_film(makes): return m.problems(ins,POL)+more
+        if 'motion' in kinds|set(makes) and kinds&set(POL['left_handed']): more.append(dict(code='MIXED HANDS',artifact='project',gate=None,detail='older left-handed data ('+', '.join(i for i in selected if m.d['artifacts'][i]['kind'] in POL['left_handed'])+') and motion-3, which is right-handed, meet in this stage: a character could be mirrored without anybody noticing. There is no accepted record of a conversion yet, so this is always refused'))
+        if not a_film(makes): return m.problems(far,POL)+m.unwitnessed(far,POL,gateset.witness(m))+more
         more+=conversion.unconverted(m,ins,makes)
         if set(makes)&{'soundtrack','rendered','video','film'}: more+=voice.owed(m,P,True)
-        ins=far; probs=m.problems(ins,POL)+obligations.run_problems(m,P,R,POL,inputs=ins)[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
+        ins=far; probs=m.problems(ins,POL)+m.unwitnessed(ins,POL,gateset.witness(m))+obligations.run_problems(m,P,R,POL,inputs=ins)[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
     for st in P['stages']:
         if dag is not None and 'run' in st:continue
         sid=st['id']; row=dict(stage=sid,state='',why=[],attempts=0,draft=False,makes=[],gates={}); S.append(row)
@@ -392,11 +393,12 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                     row.update(state='BLOCKED',why=['selected direct inputs omit command read: '+x for x in hidden]);log('WARN','undeclared direct input',stage=sid,state='BLOCKED');continue
             # All declared dependency artifacts are checked even if the command
             # needs only selected siblings as actual direct parents.
-            guard_ids=list(dict.fromkeys(dependency_ids+ins))
-            probs=blockers(guard_ids,[o['kind'] for o in st['makes']])+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
+            guard_ids=list(dict.fromkeys(dependency_ids+ins)); omitted=[i for i in dependency_ids if i not in ins]
+            probs=blockers(ins,[o['kind'] for o in st['makes']],omitted)+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
             if probs and not diag:
                 row.update(state='BLOCKED',why=sorted({f"{p['code']} {p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '') for p in probs})); log('WARN','blocked by its inputs',stage=sid,state='BLOCKED'); continue
             snap=sorted((i,m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version']) for i in ins)
+            guard_snap=sorted((i,m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version'],m.d['artifacts'][i]['sha256']) for i in omitted)
             # Every upstream input is rechecked at publication, not just the
             # immediate dependency records. Diagnostics can use failed gates,
             # not mutable or missing data.
@@ -409,12 +411,12 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                 return bad
             moved=moved_inputs()
             if moved:row.update(state='FAILED',why=[f'input {i} is not its registered bytes before the stage' for i in moved]);log('ERROR','input snapshot changed',stage=sid,state='FAILED');continue
-            key=hashlib.sha256(json.dumps([st['run'],st.get('cwd','.'),diag,draft,st['makes'],snap,sys.version.split()[0],{k:POL['gates'].get(k) for k in sorted({o['kind'] for o in st['makes']})},POL.get('human')],sort_keys=True).encode()).hexdigest()[:16]
+            key=lineage.key_of(st,dict(draft=draft,parents=[dict(id=i,fp=fp,version=v) for i,fp,v in snap],guard_parents=[dict(id=i,fp=fp,version=v,sha256=h) for i,fp,v,h in guard_snap]))
             def current(o):
                 A=m.d['artifacts']; a=A.get(o['id'])
                 if not a or Path(a['path']).parts[:2]!=('.store',sid) or Path(*Path(a['path']).parts[3:])!=Path(os.path.normpath(o['path'])): return False
                 f=m.file(o['id'])
-                return a['kind']==o['kind'] and f.is_file() and not (o['kind'] in POL['raw'] and media_signature(f)) and sha(f)==a['sha256'] and a.get('note','').endswith('key '+key) and lineage.proven(m,o['id'],st) and bool(a.get('draft'))==draft and sorted((p['id'],p['fp'],p['version']) for p in a['parents'])==snap
+                return a['kind']==o['kind'] and f.is_file() and not (o['kind'] in POL['raw'] and media_signature(f)) and sha(f)==a['sha256'] and a.get('note','').endswith('key '+key) and lineage.proven(m,o['id'],st) and bool(a.get('draft'))==draft and sorted((p['id'],p['fp'],p['version']) for p in a['parents'])==snap and sorted((p['id'],p['fp'],p['version'],p['sha256']) for p in a.get('guard_parents',[]))==guard_snap and record_fingerprint(a)==a['fp']
             if all(current(o) for o in st['makes']): row['state']='CURRENT'; log('INFO','outputs are current, not run again',stage=sid,state='CURRENT')
             else:
                 lost=[i for i in views() if i in ins]
@@ -426,7 +428,7 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                     # inputs, not the writable manifest or guessed output links.
                     inputs={}
                     for i in ins:
-                        a=m.d['artifacts'][i];inputs[i]=dict(version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],path=str(m.file(i).resolve()),kind=a['kind'],draft=bool(a.get('draft')),draws=a.get('draws'),parents=a['parents'])
+                        a=m.d['artifacts'][i];inputs[i]=dict(version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],path=str(m.file(i).resolve()),kind=a['kind'],draft=bool(a.get('draft')),draws=a.get('draws'),parents=a['parents'],**(dict(guard_parents=a['guard_parents']) if a.get('guard_parents') else {}))
                     tmp=stg/f'inputs-{sid}-{k+1}.json';tmp.write_text(json.dumps(inputs,sort_keys=True));os.chmod(tmp,0o444);os.replace(tmp,stg/'inputs.json')
                     with open(out/'logs'/f'{sid}.log','a') as lf:
                         lf.write(f'--- {now()} run {rid} attempt {k+1}\n'); lf.flush()
@@ -462,8 +464,8 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                             if o['kind'] in POL['raw'] and media_signature(p):
                                 raise ValueError('media bytes disguised as raw output: '+o['id'])
                             os.chmod(p,0o444)
-                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,[fmt(x,sd) for x in st['run']],began); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
-                        for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; receipt {slip}; key {key}",draws=o.get('draws'))
+                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,[fmt(x,sd) for x in st['run']],began,guard_ids=omitted); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
+                        for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; receipt {slip}; key {key}",draws=o.get('draws'),guard_parents=omitted)
                         row['state']='RAN'
                 except Exception as x:                              # nothing was recorded: the earlier version is untouched and still the one on record
                     rm(gen); row.update(state='FAILED',why=[f'could not publish what the stage made ({type(x).__name__}: {str(x)[:120]}). Nothing changed on record; the earlier version, if any, is intact'])
@@ -501,14 +503,14 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                 return list(dict.fromkeys(selected_inputs(z,deps_of(z,deps))+code[z['id']]))
             def guard(z,deps,ids):
                 return list(dict.fromkeys([i for g in deps_of(z,deps).values() for i in g]+list(ids)))
-            def guard_block(ids,kinds):
-                return blockers(ids,kinds)+lineage.unproven(m,ids,P['stages'])
+            def guard_block(ids,kinds,allids=()):
+                return blockers(ids,kinds,[i for i in allids if i not in ids])+lineage.unproven(m,list(dict.fromkeys([*ids,*allids])),P['stages'])
             def gate(z,ids,p):
                 # Only raw data/report. Fixture may not run a media/replay command.
                 for i in ids:
                     rows[z['id']]['gates'][i]=gateset.run_gates(m,i,POL,gateset.Ctx(R,P,m.file(i),None,m,i))
             adapter=A.Adapter(manifest=m,project=P,home=home,out=out,staging=stg,run_id=rid,stages=stages,requirements=requirements,direct_inputs=direct,guard_inputs=guard,
-                blockers=guard_block,gate_outputs=gate,views=views,log=log,backend=dag.backend,clock=dag.clock)
+                blockers=guard_block,gate_outputs=gate,guard_blockers=guard_block,views=views,log=log,backend=dag.backend,clock=dag.clock)
             cache_path=out/'dag-schedule.json';resume=[]
             if cache_path.is_file():
                 try:resume=[D.Receipt.from_dict(x) for x in json.loads(cache_path.read_text())['receipts']]

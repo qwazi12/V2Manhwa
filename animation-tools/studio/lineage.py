@@ -29,7 +29,7 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 import run as RUN, policy as PL
-from manifest import Manifest,sha,gates_for,fingerprint
+from manifest import Manifest,sha,gates_for,fingerprint,record_fingerprint,dependency_refs
 sys.path.append(str(HERE.parent/'gates'))
 from rendered import finding as _finding,stamp_all
 import observer as OB, gateset as GS
@@ -62,7 +62,7 @@ def required(project,out=None):
             for f in st['files']:
                 i=source((R/f).resolve(),st.get('kind','code')); need[i].update(stage=sid,asset=(st.get('assets') or {}).get(f)); made[sid].append(i)
             continue
-        ins=set(RUN.selected_inputs(st,made))
+        ins=set(RUN.selected_inputs(st,made)); all_ids={i for n in st.get('needs',[]) for i in made[n]}
         given_paths={}
         for i,q in need.items():
             if q['file'] is not None:given_paths.setdefault(q['file'].resolve(),set()).add(i)
@@ -72,7 +72,7 @@ def required(project,out=None):
         ins|={source(p) for p in scripts}
         for what,p in files_named(scripts,R/st.get('cwd','.')):
             if not (given_paths.get(p.resolve(),{source_id(p,home)}) & ins): loose.append((sid,'NEEDS REVIEW',f'{what}, which exists and is not one of its inputs'))
-        for o in st['makes']: need[o['id']]=dict(stage=sid,kind=o['kind'],inputs=set(ins),file=None,asset=None,st=st)
+        for o in st['makes']: need[o['id']]=dict(stage=sid,kind=o['kind'],inputs=set(ins),guards=all_ids-ins,file=None,asset=None,st=st)
         made[sid]=[o['id'] for o in st['makes']]
     return P,home,out,need,loose
 def command_reads(st,home,paths,given_paths=None):
@@ -106,7 +106,7 @@ def descendants(m,ids):
     """everything on record made from these, however far down"""
     kids=defaultdict(set); out=set(); todo=list(ids)
     for i,a in m.d['artifacts'].items():
-        for p in a['parents']: kids[p['id']].add(i)
+        for p in dependency_refs(a): kids[p['id']].add(i)
     while todo:
         for k in kids[todo.pop()]-out-set(ids): out.add(k); todo.append(k)
     return out
@@ -116,10 +116,10 @@ def moved(m):
     for i,a in A.items():
         if not m.file(i).is_file(): W[i]='its file is gone'
         elif sha(m.file(i))!=a['sha256']: W[i]='its file is not the one on record'
-        elif fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))!=a['fp']: W[i]='its record was edited'
-        for p in a['parents']:
+        elif record_fingerprint(a)!=a['fp']: W[i]='its record was edited'
+        for p in dependency_refs(a):
             q=A.get(p['id'])
-            if i not in W and (q is None or (q['fp'],q['version'])!=(p['fp'],p['version'])): W[i]=f"it was made from version {p['version']} of {p['id']}, which is now "+(f"version {q['version']}" if q else 'not on record')
+            if i not in W and (q is None or (q['fp'],q['version'],q['sha256'])!=(p['fp'],p['version'],p['sha256'])): W[i]=f"it was made from version {p['version']} of {p['id']}, which is now "+(f"version {q['version']}" if q else 'not on record')
     return W
 def approvals(m,policy=None):
     """every PASS and every person's decision recorded for the version now on record: [(artifact, gate, 'VALID' or 'VOID', why)].
@@ -129,7 +129,7 @@ def approvals(m,policy=None):
         i=r['artifact']; a=A.get(i)
         if not a or r['verdict']!='PASS' or (r['version'],r['fp'])!=(a['version'],a['fp']): continue
         if not r.get('decision') and m.verdict(i,r['gate'],r['rule_version']) is not r: continue              # replaced by a later verdict
-        now=gates_for(policy,a['kind'])[0].get(r['gate']); why=next((f'{u}: {W[u]}' for u in [i]+sorted(m._upstream(i)) if u in W),'')
+        now=gates_for(policy,a['kind'])[0].get(r['gate']); why=next((f'{u}: {W[u]}' for u in [i]+sorted(m._all_upstream(i)) if u in W),'')
         if not why: why=unsigned(m,r,policy)
         if not why and not r.get('decision'): why=other_code(r['evidence'])
         if not why and now not in(None,r['rule_version']): why=f"it was given under rules {r['rule_version']}; they are now {now}"
@@ -160,10 +160,11 @@ def checks_of(st):
             r=GS.routed(k,g)
             if r: out[f'{k}:{g}']={f:OB.code_of(R/f) for f in r[1]}
     return out
-def write_receipt(m,st,key,run,attempt,inputs,folder,command,started):
+def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=()):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
     A=m.d['artifacts']; o=dict(format='receipt-1',project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
         inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+    if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
     f=Path(folder)/RECEIPT; f.write_text(json.dumps(o,indent=1,sort_keys=True)); os.chmod(f,0o444); return sha(f)
 NOTE=re.compile(r'^stage (.+?); (?:receipt ([0-9a-f]{64}); )?key ([0-9a-f]{16})$')
 def broken(m,i,st):
@@ -173,10 +174,11 @@ def broken(m,i,st):
     if len(g)<4 or g[:2]!=('.store',st['id']) or k[1]!=st['id']: return 'broken','it is not in the folder of the stage that its receipt is for'
     D=m.root.joinpath(*g[:3]); f=D/RECEIPT
     if not f.is_file() or sha(f)!=k[2]: return 'broken','its receipt is gone or is not the one on record'
-    try: r=json.loads(f.read_text()); have=[tuple(p[x] for x in('id','version','fp','sha256')) for p in r['inputs']]
+    try: r=json.loads(f.read_text()); have=[tuple(p[x] for x in('id','version','fp','sha256')) for p in r['inputs']]; guard_have=[tuple(p[x] for x in ('id','version','fp','sha256')) for p in r.get('guards',[])]
     except (ValueError,KeyError,TypeError): return 'broken','its receipt cannot be read'
     if g[2]!=f"{r.get('key')}-{r.get('run')}-{r.get('attempt')}" or r.get('stage')!=st['id'] or r.get('key')!=k[3] or r.get('project')!=m.project: return 'broken','its receipt is of another run, stage or project'
     if sorted(have)!=sorted(tuple(p[x] for x in('id','version','fp','sha256')) for p in a['parents']): return 'broken','its receipt names other inputs than the record'
+    if sorted(guard_have)!=sorted(tuple(p[x] for x in ('id','version','fp','sha256')) for p in a.get('guard_parents',[])):return 'broken','its receipt names different guard inputs than the record'
     if (r.get('command'),r.get('cwd'),r.get('makes'))!=(st['run'],st.get('cwd','.'),st['makes']): return 'broken','its receipt is of another command than the project now gives'
     if any(p.is_symlink() or (p.is_file() and p.stat().st_nlink>1) for p in D.rglob('*')): return 'broken','symbolic or hardlink aliases in the published version'
     if files_in(D)!=r.get('files'): return 'broken','the files of its version are not the ones the run left: something was changed, added or taken away'
@@ -188,7 +190,7 @@ def proven(m,i,st): return i in m.d['artifacts'] and not broken(m,i,st)[0]
 def unproven(m,ids,stages):
     """for studio/run.py, before a stage runs: problems of these inputs and of all they were made from, in the form of Manifest.problems()"""
     by={o['id']:st for st in stages for o in st.get('makes',[])}; todo=set(ids)
-    for i in ids: todo|=m._upstream(i)
+    for i in ids: todo|=m._all_upstream(i)
     out=[]
     for i in sorted(todo):
         if i in by and i in m.d['artifacts']:
@@ -198,7 +200,9 @@ def unproven(m,ids,stages):
 def key_of(st,a):
     """the key studio/run.py stamps on a product before running its command (same recipe; regress/f4_evidence.py holds the two together)"""
     G=PL.POLICY; snap=sorted((p['id'],p['fp'],p['version']) for p in a['parents'])
-    return hashlib.sha256(json.dumps([st['run'],st.get('cwd','.'),bool(st.get('diagnostic')),bool(a['draft']),st['makes'],snap,sys.version.split()[0],{k:G['gates'].get(k) for k in sorted({o['kind'] for o in st['makes']})},G.get('human')],sort_keys=True).encode()).hexdigest()[:16]
+    facts=[st['run'],st.get('cwd','.'),bool(st.get('diagnostic')),bool(a['draft']),st['makes'],snap,sys.version.split()[0],{k:G['gates'].get(k) for k in sorted({o['kind'] for o in st['makes']})},G.get('human')]
+    if a.get('guard_parents'):facts.append({'guards':sorted((p['id'],p['fp'],p['version'],p['sha256']) for p in a['guard_parents'])})
+    return hashlib.sha256(json.dumps(facts,sort_keys=True).encode()).hexdigest()[:16]
 def provenance(m,i,q,log):
     """-> ('recorded before' | 'after the fact' | 'another recipe' | 'bad receipt' | 'old runner', why)"""
     a=m.d['artifacts'][i]; g=Path(a['path']).parts; k=NOTE.match(a.get('note',''))
@@ -229,12 +233,15 @@ def compare(project,out):
         have={p['id'] for p in a['parents']}; miss,extra=sorted(q['inputs']-have),sorted(have-q['inputs']); n=len(q['inputs'])
         if miss: f('LIN-01','FAIL',f"the project makes it from {n} inputs; not on record: {', '.join(miss[:6])}",i,units=q['inputs']&have,required=q['inputs'],fault='missing-input')
         if extra: f('LIN-01','FAIL',f"on record as inputs, and not in the project: {', '.join(extra[:6])}",i,units=have,required=q['inputs'],fault='extra-input')
+        actual_guards={p['id'] for p in a.get('guard_parents',[])};expected_guards=q.get('guards',set())
+        if actual_guards!=expected_guards:
+            f('LIN-01','FAIL','guard-only inputs differ from exact declared omitted dependencies',i,units=actual_guards&expected_guards,required=expected_guards,fault='guard-input')
         if a['kind']!=q['kind']: f('LIN-01','FAIL',f"it is on record as {a['kind']}; the project says {q['kind']}",i,fault='extra-input')
         if n and have==q['inputs']: f('LIN-01','PASS',f'made from the {n} inputs the project gives it',i,units=have,required=q['inputs'])
         if q['file'] is not None and m.file(i).resolve()!=q['file']: f('LIN-02','FAIL','it is on record at another place than the project gives',i,fault='changed')
         f('LIN-02','FAIL' if i in W else 'PASS',W.get(i,'unchanged, and so are its inputs'),i,units={i}|have,unit='artifacts',fault='changed' if i in W else '')
-        up=sorted(u for u in m._upstream(i) if u in W)
-        f('LIN-03','FAIL' if up else 'PASS',f"stale: it is made from {', '.join(up[:4])}, and that has changed" if up else 'everything it is made from is current',i,units={i}|m._upstream(i),unit='artifacts',fault='stale' if up else '')
+        up=sorted(u for u in m._all_upstream(i) if u in W)
+        f('LIN-03','FAIL' if up else 'PASS',f"stale: it is made from {', '.join(up[:4])}, and that has changed" if up else 'everything it is made from is current',i,units={i}|m._all_upstream(i),unit='artifacts',fault='stale' if up else '')
         if 'st' in q:
             p,why=provenance(m,i,q,log); v={'recorded before':'PASS','after the fact':'NEEDS REVIEW','another recipe':'FAIL','bad receipt':'FAIL','old runner':'NEEDS REVIEW'}[p]
             f('LIN-06',v,why,i,evidence='proxy' if p=='after the fact' else 'measured',units=[i],unit='artifacts',fault='' if v=='PASS' else p.replace(' ','-'))

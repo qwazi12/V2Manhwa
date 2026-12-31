@@ -11,7 +11,7 @@ class Clock:
     def __call__(self):return self.t
     def sleep(self,s):self.t+=s
 class Backend:
-    def __init__(self,clock,mode='normal'):self.clock=clock;self.mode=mode;self.live={};self.calls=[];self.cancelled=[]
+    def __init__(self,clock,mode='normal',two=2):self.clock=clock;self.mode=mode;self.two=two;self.live={};self.calls=[];self.cancelled=[]
     def start(self,l):
         self.calls.append(l)
         if self.mode=='uncertain':raise RuntimeError('unproven launch state')
@@ -22,7 +22,7 @@ class Backend:
         l=self.live.pop(h)
         if l.stage_id=='split':
             (l.output/'one.json').write_text('{"value":1}')
-            (l.output/'two.json').write_text('{"value":2}')
+            (l.output/'two.json').write_text('{"value":'+str(self.two)+'}')
         else:
             assert not (l.view/'two.json').exists(),'unselected sibling leaked into private view'
             assert set(json.loads(l.input_file.read_text()))=={'one'},'direct input snapshot not exact'
@@ -42,8 +42,8 @@ class Tests(unittest.TestCase):
                 makes=[dict(id='joined',path='joined.json',kind='data')])])
         self.write()
     def write(self):self.project.write_text(json.dumps(self.p))
-    def dag(self,mode='normal',budget=60):
-        c=Clock();b=Backend(c,mode);r,code=R.run(self.project,self.out,quiet=True,dag=R.DagFixture(b,c,c.sleep,budget));return r,code,b
+    def dag(self,mode='normal',budget=60,two=2):
+        c=Clock();b=Backend(c,mode,two);r,code=R.run(self.project,self.out,quiet=True,dag=R.DagFixture(b,c,c.sleep,budget));return r,code,b
     def test_equivalence_selected_manifest_and_cache(self):
         serial=self.d/'serial';a,c=R.run(self.project,serial,quiet=True)
         self.assertEqual([x['state'] for x in a['stages']],['RAN','RAN'],a)
@@ -56,10 +56,63 @@ class Tests(unittest.TestCase):
             self.assertEqual(ms.d['artifacts'][i]['fp'],md.d['artifacts'][i]['fp'])
             self.assertTrue(md.d['artifacts'][i]['draft'])
         self.assertEqual([x['id'] for x in md.d['artifacts']['joined']['parents']],['one'])
+        self.assertEqual([x['id'] for x in md.d['artifacts']['joined']['guard_parents']],['two'])
+        self.assertEqual(ms.d['artifacts']['joined']['guard_parents'],md.d['artifacts']['joined']['guard_parents'])
+        self.assertEqual(md._upstream('joined'),{'one'});self.assertEqual(md._all_upstream('joined'),{'one','two'})
+        receipt=json.loads((md.file('joined').parent/L.RECEIPT).read_text())
+        self.assertEqual([x['id'] for x in receipt['guards']],['two'])
         self.assertFalse(any(x['verdict']=='FAIL' for x in L.check(self.project,self.out)))
         rr,cc,bb=self.dag()
         self.assertEqual([x['state'] for x in rr['stages']],['CURRENT','CURRENT'],rr)
         self.assertEqual(bb.calls,[])
+    def test_guard_mutate_revert_versions_in_serial_and_dag(self):
+        import obligations as O
+        original=self.p['stages'][0]['run'][2]
+        for mode,out in (('serial',self.d/'serial'),('diag',self.out)):
+            old=None
+            for value in (2,3,2):
+                self.p['stages'][0]['run'][2]=original.replace('{"value":2}','{"value":'+str(value)+'}');self.write()
+                if mode=='serial':r,c=R.run(self.project,out,quiet=True)
+                else:r,c,_=self.dag(two=value)
+                self.assertEqual(r['stages'][1]['state'],'RAN',r)
+                m=Manifest(out/'manifest.json','fixture');rec=m.d['artifacts']['joined'];g=m.d['artifacts']['two']
+                self.assertEqual(rec['guard_parents'][0]['version'],g['version'])
+                self.assertEqual(m.file('joined').read_text(),'{"value":1}')
+                if old:
+                    self.assertGreater(rec['version'],old['version']);self.assertNotEqual(rec['fp'],old['fp'])
+                self.assertFalse(O.files_now(m)['joined']['stale'])
+                self.assertNotIn('two',O.files_now(m)['joined']['made_from'])
+                old=rec
+            self.assertEqual(old['version'],3)
+            self.assertEqual(m.d['artifacts']['two']['version'],3)
+    def test_runner_playback_predicate_exact_signature_result(self):
+        # Signature API returns empty reason when valid; test no media decode
+        # or actual release. Prefix only data fixture, not playable movie.
+        from types import SimpleNamespace
+        p=self.d/'prefix.mov';p.write_bytes(b'\x00\x00\x00\x10ftypqt  \x00\x00\x00\x00')
+        fake=SimpleNamespace(d={'artifacts':{'final':{'kind':'film','draft':False}}},
+                             file=lambda i:p,verdict=lambda *a:dict(verdict='PASS',evidence=[]),
+                             _signed=lambda *a,**k:'')
+        self.assertIsNone(R.release_registered(fake,'final',R.PL.POLICY,self.d/'destination.mov'))
+        fake._signed=lambda *a,**k:'unsigned'
+        self.assertIsNotNone(R.release_registered(fake,'final',R.PL.POLICY,self.d/'destination.mov'))
+    def test_guard_receipt_stale_and_forgery(self):
+        r,c,b=self.dag();m=Manifest(self.out/'manifest.json','fixture')
+        original=m.d['artifacts']['two'];tmp=self.d/'alternate.json';tmp.write_text('{"value":9}')
+        m.register('two','data',os.path.relpath(tmp,self.out),parents=[],draft=True)
+        m.register('two','data',original['path'],parents=[],draft=True)
+        import obligations as O
+        self.assertTrue(O.files_now(m)['joined']['stale'])
+        self.assertIn('joined',L.moved(m))
+        self.assertEqual(m._upstream('joined'),{'one'})
+        self.assertIn('two',m._all_upstream('joined'))
+        receipt=m.file('joined').parent/L.RECEIPT;d=json.loads(receipt.read_text())
+        self.assertEqual([q['id'] for q in d['guards']],['two'])
+        old_hash=R.sha(receipt);d.pop('guards');receipt.chmod(0o644)
+        receipt.write_text(json.dumps(d));receipt.chmod(0o444)
+        m.d['artifacts']['joined']['note']=m.d['artifacts']['joined']['note'].replace(old_hash,R.sha(receipt))
+        verdict,why=L.broken(m,'joined',self.p['stages'][1])
+        self.assertEqual(verdict,'broken');self.assertIn('different guard inputs',why)
     def test_legacy_all_siblings_and_unrelated_selection(self):
         self.p['stages'][1].pop('inputs');self.write()
         _,_,_,need,_=L.required(self.project,self.out)

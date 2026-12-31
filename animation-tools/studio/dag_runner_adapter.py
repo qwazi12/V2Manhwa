@@ -118,7 +118,7 @@ class Adapter:
                  direct_inputs,blockers,gate_outputs,views,log,backend,
                  manager=None,worker_for=None,terminal_evidence=None,accounting_for=None,
                  clock=time.monotonic,cancelled=lambda:False,policy=None,
-                 witness=None,guard_inputs=None):
+                 witness=None,guard_inputs=None,guard_blockers=None):
         self.m=manifest;self.project=project;self.home=Path(home);self.out=Path(out).resolve();self.staging=Path(staging).resolve();self.run_id=run_id
         self.stages={s.id:s for s in stages};self.raw={s['id']:s for s in project['stages'] if 'run' in s};self.req=requirements
         self.direct_inputs=direct_inputs;self.blockers=blockers;self.gate_outputs=gate_outputs;self.views=views;self.log=log;self.backend=backend
@@ -126,6 +126,7 @@ class Adapter:
         self.clock=clock;self.cancelled=cancelled;self.policy=PL.POLICY if policy is None else policy
         self.witness=witness or (lambda:gateset.witness(self.m))
         self.guard_inputs=guard_inputs or (lambda z,deps,ids:ids)
+        self.guard_blockers=guard_blockers or (lambda ids,kinds,allids:self.blockers(allids,kinds))
         self.prepared={};self.active={};self.dependencies={};self.stage_plans={}
         need(self.m.root.resolve()==self.out and self.staging.parent==self.out/'.staging' and self.staging.is_dir(),'runner must provide its private staging root under OUT/.staging')
         need(self.staging.name==f'{run_id}-{os.getpid()}','staging directory must be this existing runner identity/PID')
@@ -174,15 +175,18 @@ class Adapter:
         self.stage_plans[stage.id]=(snap,ids)
         return snap
     def _draft(self,z,ids):
-        p=self.blockers(self.guard_inputs(z,self.dependencies.get(z['id'],{}),ids),[o['kind'] for o in z['makes']])
+        p=self.guard_blockers(ids,[o['kind'] for o in z['makes']],self.guard_inputs(z,self.dependencies.get(z['id'],{}),ids))
         need(isinstance(p,list),'runner blocker callback must report findings')
         need(not p or bool(z.get('diagnostic')),'runner input gates blocked: '+str(p[:3]))
         return bool(z.get('diagnostic')) or bool(p)
+    def _guard_ids(self,z,ids):
+        return tuple(i for i in self.guard_inputs(z,self.dependencies.get(z['id'],{}),ids) if i not in ids)
     def _key(self,z,ids,draft):
         A=self.m.d['artifacts']
-        return lineage.key_of(z,dict(draft=draft,parents=[dict(id=i,fp=A[i]['fp'],version=A[i]['version']) for i in ids]))
+        refs=lambda roster:[dict(id=i,fp=A[i]['fp'],version=A[i]['version'],sha256=A[i]['sha256']) for i in roster]
+        return lineage.key_of(z,dict(draft=draft,parents=refs(ids),guard_parents=refs(self._guard_ids(z,ids))))
     def _inputs_json(self,ids):
-        A=self.m.d['artifacts'];return {i:dict(version=A[i]['version'],fingerprint=A[i]['fp'],sha256=A[i]['sha256'],path=str(self.m.file(i).resolve()),kind=A[i]['kind'],draft=bool(A[i].get('draft')),draws=A[i].get('draws'),parents=A[i]['parents']) for i in ids}
+        A=self.m.d['artifacts'];return {i:dict(version=A[i]['version'],fingerprint=A[i]['fp'],sha256=A[i]['sha256'],path=str(self.m.file(i).resolve()),kind=A[i]['kind'],draft=bool(A[i].get('draft')),draws=A[i].get('draws'),parents=A[i]['parents'],**(dict(guard_parents=A[i]['guard_parents']) if A[i].get('guard_parents') else {})) for i in ids}
     def prepare(self,t):
         need(t.stage.id in self.raw and t.id not in self.prepared,'foreign or duplicate attempt')
         s=t.stage;z=self.raw[s.id];self.reload()
@@ -279,6 +283,7 @@ class Adapter:
         return {o.id:tuple(self.m.d['artifacts'][o.id].get(k) for k in ('version','fp','sha256')) if o.id in self.m.d['artifacts'] else None for o in s.outputs}
     def _current(self,z,ids,k,draft):
         A=self.m.d['artifacts'];parents=[(i,A[i]['version'],A[i]['fp'],A[i]['sha256']) for i in sorted(ids)]
+        guards=[(i,A[i]['version'],A[i]['fp'],A[i]['sha256']) for i in sorted(self._guard_ids(z,ids))]
         out=[]
         for o in z['makes']:
             i=o['id'];a=A.get(i)
@@ -287,6 +292,7 @@ class Adapter:
             if Path(a['path']).parts[:2]!=('.store',z['id']) or Path(*Path(a['path']).parts[3:])!=Path(o['path']):return None
             if (a.get('shot'),a.get('frames'),a.get('draws'))!=(o.get('shot'),o.get('frames'),o.get('draws')):return None
             if [(x['id'],x['version'],x['fp'],x['sha256']) for x in sorted(a['parents'],key=lambda x:x['id'])]!=parents:return None
+            if [(x['id'],x['version'],x['fp'],x['sha256']) for x in sorted(a.get('guard_parents',[]),key=lambda x:x['id'])]!=guards:return None
             if not lineage.proven(self.m,i,z) or (o['kind'] in self.policy['raw'] and RUN.media_signature(self.m.file(i))):return None
             out.append(M.fresh_ref(self.m,i))
         return tuple(sorted(out,key=lambda r:r.id))
@@ -328,13 +334,13 @@ class Adapter:
                     need(self.output_versions(t.stage)==p.prior_outputs,'conflicting output version appeared while attempt was running')
                     gen=self.out/'.store'/t.stage.id/f'{p.serial_key}-{self.run_id}-{t.number}'
                     need(not gen.exists(),'version directory collision; reconcile existing record')
-                    slip=lineage.write_receipt(self.m,z,p.serial_key,self.run_id,t.number,ids,p.output,p.command,p.started)
+                    slip=lineage.write_receipt(self.m,z,p.serial_key,self.run_id,t.number,ids,p.output,p.command,p.started,guard_ids=self._guard_ids(z,ids))
                     # Existing lineage receipt may have inspected all ancillary
                     # files. Seal only this attempt folder and atomically rename.
                     need(self.clock()<t.deadline and not self.cancelled(),'cancel/deadline before rename')
                     gen.parent.mkdir(parents=True,exist_ok=True);committing=True;os.rename(p.output,gen);RUN.seal(gen)
                     for o in z['makes']:
-                        self.m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],self.out),parents=ids,shot=o.get('shot'),frames=o.get('frames'),draft=p.draft,note=f"stage {t.stage.id}; receipt {slip}; key {p.serial_key}",draws=o.get('draws'))
+                        self.m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],self.out),parents=ids,shot=o.get('shot'),frames=o.get('frames'),draft=p.draft,note=f"stage {t.stage.id}; receipt {slip}; key {p.serial_key}",draws=o.get('draws'),guard_parents=self._guard_ids(z,ids))
         except (Exception,SystemExit) as e:
             if not committing:raise D.PublishRejected(str(e)) from e
             raise AdapterError('publication may have committed; reconcile manifest and store: '+str(e)) from e

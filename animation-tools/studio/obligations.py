@@ -1205,27 +1205,19 @@ def read_plan(path):
 def files_now(m):
     """{id: {kind, version, fingerprint, sha256, made_from, stale}} of every file on the record, with the bytes read from disk and the fingerprint worked out again
     from the parents as they are now: a parent that moved on makes everything below it another file"""
-    from manifest import fingerprint, sha
+    from manifest import fingerprint, sha, dependency_refs
     now, A = {}, m.d['artifacts']
 
     def look(i, path=()):
         if i in now or i not in A or i in path or not m.file(i).is_file():
             return now.get(i)
-        a, parents = A[i], []
-        for p in a['parents']:
-            up = look(p['id'], path + (i,))
-            parents.append(dict(id=p['id'], fp=up['fingerprint'] if up else 'gone', version=up['version'] if up else 'gone'))
-        h = sha(m.file(i))
-        args = (a['kind'], h, parents, a.get('shot'), a.get('frames'), a.get('draft'))
-        if a.get('draws') is not None:
-            # The upgraded manifest binds actor/side/part metadata. On an old
-            # manifest API, typed draws fail closed rather than becoming invisible.
-            try:
-                print_ = fingerprint(*args, a['draws'])
-            except TypeError as exc:
-                raise ValueError('manifest cannot fingerprint typed draws identity') from exc
-        else:
-            print_ = fingerprint(*args)
+        a, parents, guards = A[i], [], []
+        for p in dependency_refs(a):
+            up=look(p['id'],path+(i,))
+            ref=dict(id=p['id'],fp=up['fingerprint'] if up else 'gone',version=up['version'] if up else 'gone',sha256=up['sha256'] if up else 'gone')
+            (parents if p in a['parents'] else guards).append(ref)
+        h=sha(m.file(i))
+        print_=fingerprint(a['kind'],h,parents,a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'),guards)
         made_from = {}
         for p in a['parents']:
             made_from.update((now.get(p['id']) or {}).get('made_from') or {})
@@ -1340,7 +1332,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
         plan['problems'] += pack['found']
         result = reconcile(plan, findings_from_run(m, policy, witness), registry, m.trust, m.ledger())
-        far = set(inputs or ()).union(*[m._upstream(i) for i in inputs or ()])
+        far = set(inputs or ()).union(*[m._all_upstream(i) for i in inputs or ()])
         reached = {one_role(m, i) for i in far if i in m.d['artifacts']} - {None}
     except (Exception, SystemExit) as x:
         return [row('', 'project', f'what is owed could not be worked out ({type(x).__name__}: {x})')], None
