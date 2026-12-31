@@ -198,6 +198,10 @@ planted('GEN-N11', 'a contact with somebody the project does not have', 'UNREGIS
 planted('GEN-N15', 'being off camera is given as a state of being there: it is not one', 'BAD PRESENCE', lambda p: p['movement']['presence']['kit'][1].update(state='off-camera', reason='is behind the open boat door'))
 planted('GEN-N16', 'two shots are on screen at the same time', 'OVERLAPPING SHOTS', lambda p: p['plan']['shots'][0].update(t=[0, .6]))
 planted('GEN-N17', 'the film has a frame too few', 'FRAMES DO NOT FIT', lambda p: p['export'].update(frames=23))
+planted('GEN-N18', 'native sample index True is not sample one', 'MISSING SAMPLES', lambda p: p['movement']['samples'][1].update(i=True))
+planted('GEN-N19', 'duplicate cast rows cannot merge or replace a character', 'DUPLICATE ID', lambda p: p['plan']['cast'].append(copy.deepcopy(p['plan']['cast'][0])))
+planted('GEN-N20', 'two actions claim the same event instead of proving separate obligations', 'DUPLICATE ID', lambda p: p['plan']['actions'].append(copy.deepcopy(p['plan']['actions'][0])))
+
 planted('STO-N1', 'the plan drops a sentence of the story', 'STORY NOT SHOWN', lambda p: (p['plan']['beats'].clear(), p['plan']['actions'].pop(0)))
 planted('STO-N2', 'the plan drops an action and keeps its sentence', 'STORY NOT SHOWN', lambda p: p['plan']['actions'].pop(0))
 planted('STO-N3', 'the plan gives an action to somebody else', 'STORY CHANGED', lambda p: p['plan']['actions'][0].update(actor='netmender'))
@@ -375,6 +379,23 @@ evidence('COV-N16', 'an open question for a person', change(FA, 'T-character', '
 evidence('COV-N17', 'a key that names another entity', change(FA, 'T-character', 'ada', lambda f: f.update(key=f['key'].replace('ada', 'somebody'))), 'T-character', 'ada', 'MISSING', 'its key')
 r = run(A, FA + [dict(rule='T-character', entity='a ghost', verdict='PASS', observed='fine')])
 report('COV-N18', 'a finding about somebody the project does not have', r['verdict'] == 'NEEDS REVIEW' and 'UNREGISTERED ENTITY' in codes(r), r['problems'][:1])
+# A complete good set cannot sanitize unrelated or malformed additional evidence.
+original = next(f for f in FA if (f['rule'], f['entity']) == ('T-character', 'ada'))
+alien = mark(dict(original, rule='T-finger'), A, 'unrelated')
+r = run(A, FA + [alien])
+report('COV-N31', 'a named rule on another registered entity that does not owe it cannot be ignored as a pass', r['verdict'] == 'NEEDS REVIEW' and 'UNRELATED FINDING' in codes(r), r['problems'][:1])
+bad_key = dict(original, key='not the key of this evidence')
+r = run(A, FA + [bad_key])
+report('COV-N32', 'a malformed duplicate alongside a complete valid answer does not pass', r['verdict'] == 'NEEDS REVIEW' and row(r, 'T-character', 'ada')['state'] == 'NEEDS REVIEW', row(r, 'T-character', 'ada')['why'])
+bad_digest = variant(original, 'wrong-code-digest', evidence=dict(checker_digest=sha('foreign checker')))
+r = run(A, FA + [bad_digest])
+report('COV-N33', 'a supplied stale checker dependency digest cannot be hidden by a current valid answer', r['verdict'] == 'NEEDS REVIEW' and 'digest differs' in '; '.join(row(r, 'T-character', 'ada')['why']), row(r, 'T-character', 'ada')['why'])
+reaction = next(f for f in FA if (f['rule'], f['entity']) == ('T-reaction', 'ada|a gull screams'))
+r = run(A, FA + [mark(dict(reaction, entity=OB.swapped(reaction['entity'])), A, 'reversed')])
+report('COV-N34', 'a directed reaction cannot be credited in reverse merely because collision pairs are symmetric', r['verdict'] == 'NEEDS REVIEW' and 'UNRELATED FINDING' in codes(r), r['problems'][:1])
+r = run(A, change(FA, 'T-joint', 'kit/Lknee', lambda f: looked(f) + [variant(f, 'open-again', verdict='NEEDS REVIEW', observed='the same sleeve', units=OPEN), attest(f)]))
+report('COV-N35', 'duplicate open questions on the same units stay blocked even with one signed review', r['verdict'] == 'NEEDS REVIEW' and row(r, 'T-joint', 'kit/Lknee')['duplicate'] == OPEN, row(r, 'T-joint', 'kit/Lknee')['why'])
+
 r = run(A, FA + [dict(rule='T-character', verdict='FAIL', observed='something is wrong somewhere')])
 report('COV-N19', 'a failure that names nobody still fails the project', r['verdict'] == 'FAIL', r['problems'][:1])
 r = run(A, [mark(dict(f, entity=OB.swapped(f['entity'])), A) if f['rule'] == 'T-collision' else f for f in FA])
@@ -590,15 +611,21 @@ report('REG-03', 'take the movement gate out of the routes and its rules are no 
 pol = copy.deepcopy(gateset.CK.POLICY)
 pol['gates']['bake']['movement'] = 'not-built'
 report('REG-04', 'the policy says a gate is not built: a route alone does not make it wired', not REG.wired(real.by_id['movement/MOV-02'], REG.wiring(policy=pol)))
-unwired = registry([dict(real.by_id['timeline/TL-04'], applies_to=['export'])] + [x for x in RULES if x['id'] != 'T-export'])
-legacy = copy.deepcopy(next(x for x in FA if x['rule'] == 'T-export'))
-legacy.update(rule='TL-04')
-NOW = REG.stated_version('gates/timeline.py')          # as the module says it today, so that this tests the wiring and not the age of the finding
+# A route moving or being repaired elsewhere must not turn this into an
+# accidental test of an unrelated production code path. Its wiring universe
+# consists only of the stand-in rules; the legacy timeline checker is omitted.
+legacy_rule = dict(real.by_id['timeline/TL-04'], applies_to=['export'])
+unwired = REG.Registry([legacy_rule] + [x for x in RULES if x['id'] != 'T-export'], dict(WIRES), RAN)
+NOW = REG.stated_version('gates/timeline.py')
+legacy = next(x for x in answers(A, unwired) if x['rule'] == legacy_rule['id'])
+legacy.update(rule=legacy_rule['emits'])
 legacy['evidence'].update(checker='gates/timeline.py', checker_version=NOW)
-legacy['key'] = OB.finding_key('TL-04', 'cut-1', 'all', 'film', *[A['files']['film'][k] for k in ('version', 'fingerprint', 'sha256')], NOW, NOW)
+artifact=legacy['evidence']['artifact']
+legacy['key'] = OB.finding_key(legacy['rule'], legacy['entity'], 'all', artifact,
+                                *[A['files'][artifact][k] for k in ('version', 'fingerprint', 'sha256')], NOW, NOW)
 f = [x for x in FA if x['rule'] != 'T-export'] + [legacy]
 r = run(A, f, unwired)
-o = row(r, 'timeline/TL-04', 'cut-1')
+o = row(r, 'timeline/TL-04', legacy['entity'])
 report('REG-05', 'a legacy rule nothing calls: even with a perfect finding for it, what it covers is not passed', r['verdict'] == 'NEEDS REVIEW' and o['state'] == 'NEEDS REVIEW' and 'NOT WIRED' in '; '.join(o['why']), o['why'])
 with tempfile.TemporaryDirectory() as t:
     t = Path(t)

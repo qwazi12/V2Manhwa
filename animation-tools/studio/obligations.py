@@ -48,7 +48,7 @@ if str(R / 'studio') not in sys.path:
 import registry as REG
 import signer as SG
 from findings import finding_key, reason_of
-VERSION = 'obligations-3'
+VERSION = 'obligations-4'
 
 MET, FAILED, REVIEW, MISSING = 'MET', 'FAILED', 'NEEDS REVIEW', 'MISSING'
 EXCUSED = 'EXCUSED'                                     # accepted waivers cover every unit, and none was measured
@@ -119,7 +119,7 @@ WILD = re.compile(r'[*?%]|^(all|any|every|everything|everyone|project|whole|film
 PROBLEM_ROLE = {
     **dict.fromkeys(['NO STORY', 'STORY NOT READ'], 'story'),
     **dict.fromkeys(['EMPTY PROJECT', 'NO SHOTS', 'UNREAD PART', 'UNKNOWN KIND', 'NO ID', 'UNKNOWN BODY', 'STORY NOT SHOWN', 'STORY CHANGED', 'NOT IN THE STORY', 'UNREGISTERED ENTITY',
-                     'WAIVER REFUSED', 'UNKNOWN RULE', 'UNREADABLE FINDING', 'DUPLICATE KEY', 'FAULT WITH NO OBLIGATION', 'OPEN FINDING'], 'plan'),
+                     'WAIVER REFUSED', 'UNKNOWN RULE', 'UNREADABLE FINDING', 'DUPLICATE KEY', 'FAULT WITH NO OBLIGATION', 'OPEN FINDING', 'UNRELATED FINDING', 'AMBIGUOUS OBLIGATION', 'DUPLICATE ID'], 'plan'),
     **dict.fromkeys(['NO MOVEMENT', 'UNKNOWN FORMAT', 'EMPTY MOVEMENT', 'OLD FORMAT', 'BAD TIMES', 'BAD TIME', 'MISSING SAMPLES', 'BAD PRESENCE', 'NOT IN THE MOVEMENT', 'NEVER THERE', 'BAD CONTACT',
                      'OVERLAPPING SHOTS', 'UNPLANNED TIME'], 'movement'),
     **dict.fromkeys(['BAD PICTURE RECORD', 'STALE PICTURE RECORD', 'DUPLICATE PICTURE RECORD', 'NOT A NATIVE SAMPLE', 'BAD EXPORT', 'FRAMES DO NOT FIT'], 'pictures'),
@@ -261,11 +261,11 @@ def read_movement(mv, bad):
     M.contacts, M.events = rows_of(mv.get('contacts')), rows_of(mv.get('events'))
     if new:
         numbers = [s.get('i') for s in rows]
-        if numbers != list(range(M.n)):
-            at = next(k for k, v in enumerate(numbers) if v != k)
+        if any(not is_index(v) or v != k for k, v in enumerate(numbers)):
+            at = next(k for k, v in enumerate(numbers) if not is_index(v) or v != k)
             bad.append(problem('MISSING SAMPLES', 'movement', f'samples count 0, 1, 2 and so on; the one in place {at} says {numbers[at]!r}'))
             M.n = max([M.n] + [v + 1 for v in numbers if is_index(v)])                   # what is missing is still owed
-        if mv.get('samples_n') != len(rows):
+        if not is_index(mv.get('samples_n')) or mv.get('samples_n') != len(rows):
             bad.append(problem('MISSING SAMPLES', 'movement', f"samples_n says {mv.get('samples_n')!r}, the file has {len(rows)}"))
             M.n = max(M.n, mv['samples_n']) if is_index(mv.get('samples_n')) else M.n
         M.surfaces, M.objects = rows_of(mv.get('surfaces')), rows_of(mv.get('objects'))
@@ -459,14 +459,24 @@ def add_told(E, stories, plan):
         E.bad.append(problem('NO STORY', 'story', 'no story is on record (story-source-1 or series-chapter-manifest-1), so nobody but the plan says what has to be shown'))
         return
     told, left_out, numbers = {}, {}, set()
+    def told_once(unit, kind):
+        if not isinstance(unit, str) or not unit.strip():
+            E.bad.append(problem('NO ID', 'story', 'a source unit has no stable id'))
+            return
+        if unit in told:
+            E.bad.append(problem('DUPLICATE ID', unit, 'source inventory names the same unit more than once'))
+        else:
+            told[unit] = kind
     for s in chapters:
-        told.update({str(p.get('short') or p.get('id')): 'panel' for p in rows_of(s.get('panels'))})
+        for panel in rows_of(s.get('panels')):
+            told_once(panel.get('short') or panel.get('id'), 'panel')
     for s in sources:
         units = rows_of(s.get('units'))
         if not units or s.get('sha256') != hashlib.sha256(json.dumps(s.get('units'), sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest():
             E.bad.append(problem('STORY NOT READ', 'story', 'the story has no units, or they are not the ones its own hash was made from'))
         numbers.add(s.get('sha256'))
-        told.update({str(u.get('id')): 'beat' if u.get('kind') == 'sentence' else 'panel' for u in units})
+        for u in units:
+            told_once(u.get('id'), 'beat' if u.get('kind') == 'sentence' else 'panel')
         left_out.update({str(x.get('unit')): x.get('reason') for x in rows_of(s.get('excluded'))})
         told.update({u: 'panel' for u in left_out if u not in told})
     left_out.update({str(x.get('panel') or x.get('unit')): x.get('reason') for x in rows_of(plan.get('excluded'))})
@@ -482,7 +492,16 @@ def add_told(E, stories, plan):
         E.bad.append(problem('NOT IN THE STORY', id, 'the plan has a panel the story does not have'))
     if not any(r.get('source_sha256') in numbers and rows_of(r.get('events')) for r in readings):
         E.bad.append(problem('STORY NOT READ', 'story', 'no list of what happens (reading-1, made from this story) is on record, so actions the plan drops would not be missed'))
-    by_event = {str(a.get('event') or a.get('id')): a for a in acts}
+    by_event = {}
+    for a in acts:
+        event = a.get('event') or a.get('id')
+        if not isinstance(event, str) or not event.strip():
+            E.bad.append(problem('NO ID', 'action', 'an action has no stable event or action id'))
+            continue
+        if event in by_event:
+            E.bad.append(problem('DUPLICATE ID', event, 'more than one plan action claims the same source event'))
+        else:
+            by_event[event] = a
     for r in readings:
         if r.get('source_sha256') not in numbers:
             E.bad.append(problem('STORY NOT READ', 'story', 'a reading on record was made from another version of the story'))
@@ -514,7 +533,14 @@ def add_people(E, plan, pack):
     """everybody the plan, the states, the world or the movement names. Returns {actor: samples they are there}"""
     M, cast = E.M, {}
     for r in rows_of(plan.get('cast')):
-        cast.setdefault(str(r.get('id')), {}).update(r, why='the cast lists them' + (f" ({r['role']})" if r.get('role') else ''))
+        who = r.get('id')
+        if not isinstance(who, str) or not who.strip():
+            E.bad.append(problem('NO ID', 'cast', 'a cast row has no stable character id'))
+            continue
+        if who in cast:
+            E.bad.append(problem('DUPLICATE ID', who, 'the cast declares the same character twice'))
+            continue
+        cast[who] = dict(r, why='the cast lists them' + (f" ({r['role']})" if r.get('role') else ''))
     for who in plan.get('states') or {}:
         cast.setdefault(str(who), dict(why='the plan gives them a state'))
     for who in plan.get('source_cast') or {}:
@@ -988,6 +1014,18 @@ def not_current(f, o, rule, files):
         return f"it comes from {e.get('checker')!r}, and {rule['id']} is answered by {rule.get('checker')}"
     if e.get('checker_version') != rule['version']:
         return f"STALE: made by checker version {e.get('checker_version')!r}, it is now {rule['version']!r}"
+    if e.get('checker_digest') is not None and e.get('checker_digest') != o['stamp'].get('checker_digest'):
+        return 'STALE: checker code/dependency digest differs from the registered checker'
+    # Upgraded runner evidence names the exact code closure actually invoked.
+    # Stand-in fixture evidence may be supplied directly, not as a routed run.
+    if e.get('checker_sha256') is not None or (f.get('gate') and 'not_run' in f and not f.get('legacy') and (R / 'studio/observer.py').is_file()):
+        try:
+            import observer
+            current = observer.code_of(R / REG.checker_file(rule))
+        except (ImportError, OSError, ValueError, AttributeError, TypeError):
+            return 'checker code/dependency digest cannot be independently recovered'
+        if not e.get('checker_sha256') or e['checker_sha256'] != current:
+            return 'STALE: runner checker code/dependency digest missing or different'
     return ''
 
 
@@ -997,7 +1035,21 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None):
     excused, accepted, refused = apply_waivers(plan, trust, ledger)
     problems = [problem('REGISTRY FAULT', f['entity'], f"{f['code']}: {f['observed']}") for f in registry.faults] + list(plan['problems']) + refused
     ids = {e['id'] for e in plan['entities']}
-    owes = {(o['rule'], o['entity']) for o in plan['obligations']}
+    owes = {}
+    for o in plan['obligations']:
+        owes.setdefault((o['rule'], o['entity']), []).append(o)
+    ambiguous = {k for k, os in owes.items() if len(os) != 1 and k[0] is not None}
+    for rule, entity in sorted(ambiguous):
+        problems.append(problem('AMBIGUOUS OBLIGATION', entity, f'{rule} would judge more than one entity kind under the same identity'))
+    def match(rule, who):
+        exact = (rule, who)
+        if exact in owes and exact not in ambiguous:
+            return exact
+        # Collision is a symmetric set of two actors. Contact, support,
+        # reaction, attachment and cuts are directed/owned, not interchangeable.
+        reverse = (rule, swapped(who))
+        if reverse in owes and reverse not in ambiguous and owes[reverse][0]['kind'] == 'collision':
+            return reverse
     given, faults, waiting, keys = {}, [], 0, {}
     for f in listed(findings):
         if not isinstance(f, dict) or str(f.get('verdict')) not in (*VERDICTS, 'NOT APPLICABLE') or not isinstance(f.get('rule'), str) or not isinstance(f.get('entity') or '', str):
@@ -1011,7 +1063,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None):
             label = f"{rule} {f.get('shot') or ''}: {str(f.get('observed'))[:120]}"
         elif who not in ids and swapped(who) not in ids:
             problems.append(problem('UNREGISTERED ENTITY', who, f'{rule} judged something the project does not have'))
-        elif (rule, who) in owes or (rule, swapped(who)) in owes:
+        elif match(rule, who):
             f = dict(f, evidence=f['evidence'] if isinstance(f.get('evidence'), dict) else {})
             f['is'], wrong = read_key(f)
             if not wrong and f.get('key') and str(f['key']) in keys:
@@ -1024,8 +1076,14 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None):
                 wrong = str(f.get('not_run') or '')         # findings_from_run: the gate did not run in this process, so this is only what a record says
             f['wrong'] = wrong
             keys.setdefault(str(f.get('key')), f)
-            given.setdefault((rule, who if (rule, who) in owes else swapped(who)), []).append(f)
+            given.setdefault(match(rule, who), []).append(f)
             continue
+        elif who and rule and said in ('PASS', 'NOT APPLICABLE'):
+            # Studio-record rules and report-only diagnostics do not claim an
+            # entity obligation; other named evidence must belong to this project.
+            registered = registry.by_id[rule]
+            if REG.STUDIO not in REG.kinds_of(registered) and registered.get('severity') != 'report' and not f.get('legacy'):
+                problems.append(problem('UNRELATED FINDING', label, 'the named rule does not owe a judgement on this entity/direction'))
         faults += [label] if said == 'FAIL' else []
         waiting += said == 'NEEDS REVIEW'
     if faults:
@@ -1045,7 +1103,7 @@ def settle(o, findings, excused, rule, files, seen):
     """the state of one obligation, with the units judged, missing, extra and given twice.
     got: a check measured these and they are right. open: a check looked and could not tell. attested: a person signed for these"""
     got, open_, attested, extra, twice, why = set(), set(), set(), set(), set(), list(o['gaps'])
-    failed = waiting = False
+    failed = waiting = invalid = False
     looked = 0
     for f in findings:
         stale = not_current(f, o, rule, files)
@@ -1054,25 +1112,34 @@ def settle(o, findings, excused, rule, files, seen):
             why.append(f"FAIL{' (' + stale + ')' if stale else ''}: {str(f.get('observed'))[:160]}")
             continue
         if stale or f['wrong']:
+            invalid = True
             why.append(stale or f['wrong'])
             continue
         looked += 1
         kind, unit_ok = f['evidence'].get('kind'), str(f.get('unit') or '') in (o['unit'], o['unit'] + 's')
         units, again, unreadable = read_units(f.get('units'), o['unit'])
         if f['verdict'] == 'NOT APPLICABLE':
+            invalid = True
             why.append(f"the gate says it does not apply ({(reason_of(f) or {}).get('type') or 'no reason'}), and the project has it: that takes a signed waiver")
         elif f['verdict'] == 'NEEDS REVIEW':
             if kind not in ('measured', 'proxy') or not unit_ok or unreadable or units - o['units']:
                 waiting = True                          # it does not say exactly what is open, so no signature can close it
-            open_ |= units & o['units'] if unit_ok else set()
+            if unit_ok:
+                twice |= again | (open_ & units)
+                extra |= units - o['units']
+                open_ |= units & o['units']
             why.append(f"a person has to decide: {str(f.get('observed'))[:160]}")
         elif not isinstance(kind, str) or kind not in COUNTS:
+            invalid = True
             why.append(f'evidence is {kind}: a stand-in or a claim cannot meet it' if kind in WEAK else f'evidence {kind!r} is not a kind of evidence')
         elif not str(f['evidence'].get('source') or '').strip():
+            invalid = True
             why.append('it does not say where what it expected came from')
         elif not unit_ok:
+            invalid = True
             why.append(f"it counts {f.get('unit') or 'nothing'}, this is owed by the {o['unit']}")
         elif unreadable:
+            invalid = True
             why.append(unreadable)
         else:
             mine = attested if kind == 'reviewed' else got
@@ -1101,7 +1168,7 @@ def settle(o, findings, excused, rule, files, seen):
         state = FAILED
     elif missing or not o['units']:
         state = REVIEW if looked else MISSING
-    elif waiting or extra or twice or blind or hidden or unasked:
+    elif invalid or waiting or extra or twice or blind or hidden or unasked:
         state = REVIEW
     elif not got:
         state = EXCUSED
@@ -1149,7 +1216,16 @@ def files_now(m):
             up = look(p['id'], path + (i,))
             parents.append(dict(id=p['id'], fp=up['fingerprint'] if up else 'gone', version=up['version'] if up else 'gone'))
         h = sha(m.file(i))
-        print_ = fingerprint(a['kind'], h, parents, a.get('shot'), a.get('frames'), a.get('draft'))
+        args = (a['kind'], h, parents, a.get('shot'), a.get('frames'), a.get('draft'))
+        if a.get('draws') is not None:
+            # The upgraded manifest binds actor/side/part metadata. On an old
+            # manifest API, typed draws fail closed rather than becoming invisible.
+            try:
+                print_ = fingerprint(*args, a['draws'])
+            except TypeError as exc:
+                raise ValueError('manifest cannot fingerprint typed draws identity') from exc
+        else:
+            print_ = fingerprint(*args)
         made_from = {}
         for p in a['parents']:
             made_from.update((now.get(p['id']) or {}).get('made_from') or {})
