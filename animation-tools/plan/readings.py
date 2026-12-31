@@ -54,8 +54,8 @@ to one person or one model, or reword a copy. The register shows only what was e
 like a new one unless its last hash was kept elsewhere. Two honest readers can make the same mistake. That is why a person still signs."""
 import datetime, hashlib, itertools, json, re, sys, uuid
 from pathlib import Path
-try: from . import schema as X, story
-except ImportError: import schema as X, story
+try: from . import schema as X, story, grounding_guard as GG
+except ImportError: import schema as X, story, grounding_guard as GG
 FORMAT = 'story-reading-1'; REGISTER = 'reading-register-1'; WORKER = 'compared-readings'; KINDS = ('person', 'model', 'offline')
 ID, IDS, WORDS, TEXT, FLAG, PLACES = 'id', 'ids', 'words', 'text', 'flag', 'places'
 FIELDS = dict(
@@ -365,7 +365,7 @@ def ground(records, text):
         away = {r['of'] for r in of(records, 'offscreen') if r['unit'] == u}; pair = {e['actor'], e['target']}
         if away & pair and e['verb'] in ('grip', 'pull', 'push', 'hit', 'lift', 'hug', 'touch', 'hold', 'give', 'take') and len(pair - {None}) == 2: bad(e, 'off-screen', f"{', '.join(sorted(away & pair))} is out of the picture and cannot be touched")
     for r in of(records, 'state'):
-        if not {X.stem(w) for w in re.findall(r"[\w']+", r['value'].lower())} & {X.stem(w) for w in re.findall(r"[\w']+", units[r['unit']].lower())} and r['about'] != 'posture': bad(r, 'state', f"\"{r['value']}\" is not in the sentence")
+        if not {X.stem(w) for w in re.findall(r"[\w']+", r['value'].lower())} & {X.stem(w) for w in re.findall(r"[\w']+", units[r['unit']].lower())} and r['about'] != 'posture' and not GG.linked_inflection(r, events): bad(r, 'state', f"\"{r['value']}\" is not in the sentence")
     # words a reading may not pass over in silence
     held = lambda *types: of(records, *types, 'unresolved')
     for u, line in units.items():
@@ -375,6 +375,7 @@ def ground(records, text):
             if t.l in NEGATIVE and not inside(t, u, held('negation')): word(u, t, 'negation', 'the reading passes over a word that says something does not happen')
             if t.l in LINK and not inside(t, u, held('order', 'cause')): word(u, t, 'time order', 'the reading passes over a word that sets a time or a cause')
             if t.l in X.VERB_FORMS and not inside(t, u, held(*(k for k in FIELDS))): word(u, t, 'event', 'the reading passes over a word that can be an action')
+    out.extend(GG.evaluate(records, text))
     return [x for n, x in enumerate(out) if x not in out[:n]]
 
 
@@ -434,14 +435,27 @@ def who_is_who(A, B):
         if len(theirs) == len(ours) == 1 or max(len(theirs), len(ours)) > 5: ids.update(zip(theirs, ours)); continue
         trials = [dict(zip(t, o)) for t in itertools.combinations(theirs, n) for o in itertools.permutations(ours, n)]
         ids.update(min(trials, key=lambda t: (-round(sum(overlap(R['a', o], R['b', b]) for b, o in t.items()), 6), cost({**ids, **t}), sum(said(R['a', o], {})['traits'] != said(R['b', b], {})['traits'] for b, o in t.items()))))
+    # A unique identical mention can denote the same object even when readers
+    # disagree about its physical role. Identity mapping is not role approval.
+    p_left=[p for p in P if p['id'] not in ids.values()]
+    q_left=[q for q in Q if q['id'] not in ids]
+    def same_mention(p,q):
+        return (p['unit'],p['span'],p['name'].casefold())==(q['unit'],q['span'],q['name'].casefold())
+    for q in q_left:
+        ps=[p for p in P if same_mention(p,q)]
+        if len(ps)==1 and ps[0] in p_left and sum(same_mention(ps[0],z) for z in Q)==1:
+            ids[q['id']]=ps[0]['id']
     return ids
 def likeness(a, b, ids): return sum(a.get(k) is not None and a.get(k) == ids.get(b.get(k), b.get(k)) for k in ('verb', 'actor', 'target'))
 
-NAME = dict(verb='event', target='target', actor='actor', means='reference', among='reference', giver='giver', receiver='receiver', part='part', hand='part', owner='owner', what='entity', name='entity', traits='state', pronoun='reference')
+NAME = dict(verb='event', target='target', actor='actor', means='reference', among='reference candidates', giver='giver', receiver='receiver', part='part', hand='part', owner='owner', what='entity', name='entity', traits='state', pronoun='reference')
 def against(A, B, a_name, b_name):
     """every relation in which two sets of records differ -> [{unit, span, words, relation, conflict, said, record}]. conflict: missing (one reader is silent) or conflicting"""
     rows = []; ids = who_is_who(A, B); show = lambda v: ', '.join(' '.join(x) if isinstance(x, list) else str(x) for x in v) if isinstance(v, list) else v
-    def row(r, relation, ours, theirs, mine=True): rows.append(dict(unit=r['unit'], span=r['span'], words=r['quote'], relation=relation, conflict='missing' if ours is None or theirs is None else 'conflicting', said={a_name: show(ours), b_name: show(theirs)}, record=r['id'] if mine else None))
+    def row(r, relation, ours, theirs, mine=True, other=None, field=None):
+        rows.append(dict(unit=r['unit'], span=r['span'], words=r['quote'], relation=relation, conflict='missing' if ours is None or theirs is None else 'conflicting',
+                         said={a_name: show(ours), b_name: show(theirs)}, evidence=dict(field=field,records={a_name:r['id'] if mine else None,b_name:other['id'] if other else r['id'] if not mine else None},values={a_name:ours,b_name:theirs}),
+                         record=r['id'] if mine else None))
     known = {r['id'] for r in of(A, 'entity')}
     for q in of(B, 'entity'):
         if q['id'] not in ids: ids[q['id']] = f"{q['id']} (only {b_name})"; row(q, 'entity', None, f"{q['what']} {q['name']}", False)
@@ -467,7 +481,7 @@ def against(A, B, a_name, b_name):
                 continue
             m, n = said(x, {}), said(by[pairs[x['id']]], ids)
             for k in FIELDS[kind]:
-                if m[k] != n[k] and not (k == 'pronoun' and None in (m[k], n[k])): row(x, NAME.get(k, k) if kind in ('entity', 'reference', 'event') else label, m[k], n[k])
+                if m[k] != n[k] and not (k == 'pronoun' and None in (m[k], n[k])): row(x, NAME.get(k, k) if kind in ('entity', 'reference', 'event') else label, m[k], n[k], other=by[pairs[x['id']]], field=k)
         for y in b:
             if y['id'] not in pairs.values() and kind != 'entity': row(y, label, None, short(y, ids), False)
     P, Q = timing(A), timing(B); E = {r['id']: r for r in of(A, 'event')}; L = [i for i in E if i in events]
@@ -493,11 +507,23 @@ def compare(text, files, reg, review=None,chapter_request=None):
     loose = [dict(x, reader=E['reader']) for E in R for x in ground(E['records'], text)]
     source = story.text_source(text, 'typed story'); un = []
     def open_(unit, words, why, reason): x = dict(unit=unit, words=words, why=why, kind='unread', reason=reason); un.append(x) if x not in un else None
+    candidate_differences=[r for r in rows if r['relation']=='reference candidates']
+    # The candidate set is a reader's search inventory, not its chosen referent.
+    # Only suppress candidate-only disputes on lexically grounded unique explicit
+    # nouns, not pronouns/ambiguous subjects or disagreeing means.
+    candidate_advisory=[]
+    for r in candidate_differences:
+        ref=next((x for x in first['records'] if x['id']==r['record']),None)
+        if ref and GG.explicit_unique_reference(ref, first['records']) and not any(x['record']==r['record'] and x['relation']=='reference' for x in rows):
+            candidate_advisory.append(r)
+    rows=[r for r in rows if r not in candidate_advisory]
     for r in rows: open_(r['unit'], r['words'], f"{r['relation']}, {r['conflict']}: " + '; '.join(f"{k}: {'nothing' if v in (None, '') else v}" for k, v in r['said'].items()), 'ambiguous' if r['conflict'] == 'conflicting' else 'unsupported')
     for x in loose: open_(x['unit'], x['words'], f"{x['reader']}, not borne out by the text ({x['relation']}): {x['why']}", x['reason'])
     for E in R:
         for r in of(E['records'], 'unresolved'): open_(r['unit'], r['quote'], f"{E['reader']}: {r['why']}", r['reason'])
-    out = {r['record'] for r in rows if r['record']}; keep = [r for r in first['records'] if r['id'] not in out and r['type'] != 'unresolved']
+    out = {r['record'] for r in rows if r['record']} | {r['record_id'] for r in loose if r['reader']==first['reader'] and 'record_id' in r}; keep = [r for r in first['records'] if r['id'] not in out and r['type'] != 'unresolved']
+    advisory_ids={r['record'] for r in candidate_advisory}
+    keep=[dict(r,among=list(r['means'])) if r['id'] in advisory_ids and r['type']=='reference' else r for r in keep]
     while True:          # what rests on something that is not agreed is not agreed
         ids = {r['id'] for r in keep} | {'world', 'start', None}
         def rests(r): return [x for k, t in FIELDS[r['type']].items() for x in ([r[k]] if t == ID or k == 'when' else r[k] if t == IDS else [i for w, i in r[k]] if t == PLACES else [])]
@@ -520,7 +546,7 @@ def compare(text, files, reg, review=None,chapter_request=None):
     readers = [dict(name=E['reader'], kind=E['kind'], recorded_as=E['recorded_as'], made_at=E['made_at'], file_sha256=E['file_sha256']) for E in R]
     reading.update(worker=WORKER, recorded_as='fixture' if any(E['recorded_as'] == 'fixture' for E in R) else 'live', readers=readers, review=review, text_sha256=first['source_sha256'],
                    relations=[dict(type=r['type'], unit=r['unit'], quote=r['quote'], **{k: r[k] for k in FIELDS[r['type']]}) for r in keep if r['type'] in ('reference', 'cause', 'state', 'negation', 'offscreen')])
-    return dict(format='readings-compared-1', source_sha256=first['source_sha256'], readers=readers, **(dict(**chapter_seals(chapter_request,text),chapter_context_findings=chapter_findings) if chapter_request is not None else {}), disagreements=[{k: v for k, v in r.items() if k != 'record'} for r in rows], ungrounded=loose, reading=reading)
+    return dict(format='readings-compared-1', source_sha256=first['source_sha256'], readers=readers, **(dict(**chapter_seals(chapter_request,text),chapter_context_findings=chapter_findings) if chapter_request is not None else {}), disagreements=[{k: v for k, v in r.items() if k != 'record'} for r in rows], candidate_differences=[{k:v for k,v in r.items() if k!='record'} for r in candidate_advisory], ungrounded=loose, reading=reading)
 
 
 # ------------------------------------------------------------------ what was agreed, in the planner's own terms
