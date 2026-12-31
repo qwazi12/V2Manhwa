@@ -107,8 +107,8 @@ def gate(c):
     R=verify(c.m,PL.POLICY,q); par={p['id'] for p in c.m.d['artifacts'][c.id]['parents']}
     if not R: R=[f"{d['id']} is an input of the request and not an input on record of this file" for d in [q['inputs'][r] for r in ROLES]+q['inputs']['designs'] if d['id'] not in par]
     return stamp_all([f('FAIL',r,'refused') for r in R[:20]] or [f('PASS',f"request {q['id']}: {len(ROLES)+len(q['inputs']['designs'])} inputs, each current and approved; {sum(v['frames_n'] for v in q['rates'].values())} frames, {len(q['layers'])} layers")],me)
-REGISTRY=[dict(id='RQ-01',family='render',purpose=WHAT,applies_to=['render request'],inputs=['render-1','manifest'],unit='request',tolerance='exact',tolerance_source='contract 2.1 item 4',department='render',severity='blocking',
-               controls=['RQ-OK'],faults=['RQ-UNAPPROVED-DESIGN','RQ-STALE-MOVEMENT','RQ-DRAFT','RQ-MISSING','RQ-RAW','RQ-FAILED','RQ-EDITED','RQ-OTHER-CAMERA'])]
+REGISTRY=[dict(id='RQ-01',family='render',purpose=WHAT,applies_to=['studio'],inputs=['render-1','manifest'],unit='request',tolerance='exact',tolerance_source='contract 2.1 item 4',department='render',severity='blocking',
+               controls=['f8:RQ-OK'],faults=['f8:'+x for x in ['RQ-UNAPPROVED-DESIGN','RQ-STALE-MOVEMENT','RQ-DRAFT','RQ-MISSING','RQ-RAW','RQ-FAILED','RQ-EDITED','RQ-OTHER-CAMERA']],checker='render/request.py')]
 if __name__=='__main__':
     a=sys.argv[1:]
     if a[:1]!=['build'] or len(a)<4: print(__doc__.split('\n\n')[0]); sys.exit(2)

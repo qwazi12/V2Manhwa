@@ -265,9 +265,9 @@ def gate(c):
     except Bad as x: return [_finding('XS-01','FAIL',str(x),WHAT['XS-01'],entity='film',units=['sheet'],unit='sheet',artifact=me,checker=('finish/xsheet.py',VERSION),fault='input',at='input')]
     return check(json.loads(Path(c.file).read_text()),M,S,sha(mp),me)
 
-def _r(id,purpose,tol,unit,controls,faults): return dict(id=id,family='exposure',purpose=purpose,applies_to=['exposure','frame','character'],inputs=['xsheet-2','motion-3','shots-1'],unit=unit,tolerance=tol,tolerance_source='finish/xsheet.py POLICY: engineering choices, to be reviewed by the owner',department='exposure',severity='blocking',controls=controls,faults=faults)
-REGISTRY=[_r('XS-01',WHAT['XS-01'],None,'sheet',['XS-OK'],['XS-STALE']),_r('XS-02',WHAT['XS-02'],'exact','frames',['XS-OK','XS-RATES'],['XS-RATE-48','XS-RATE-60','XS-FRACTION','XS-ONE-MORE','XS-HZ']),_r('XS-03',WHAT['XS-03'],'exact','contact events',['XS-OK'],['XS-HOLD-CONTACT']),
-          _r('XS-04',WHAT['XS-04'],POLICY,'drawings',['XS-OK'],['XS-LONG']),_r('XS-05',WHAT['XS-05'],POLICY['pose_tolerance'],'frames',['XS-OK'],['XS-REUSE']),_r('XS-06',WHAT['XS-06'],None,'drawings',['XS-OK'],['XS-UNDECLARED']),_r('XS-07',WHAT['XS-07'],1e-3,'drawings',['XS-OK'],['XS-COUNT'])]
+def _r(id,purpose,tol,unit,controls,faults): return dict(id=id,family='exposure',purpose=purpose,applies_to=['exposure','frame','character'],inputs=['xsheet-2','motion-3','shots-1'],unit=unit,tolerance=tol,tolerance_source='finish/xsheet.py POLICY: engineering choices, to be reviewed by the owner',department='exposure',severity='blocking',controls=['f8:'+x for x in controls],faults=['f8:'+x for x in faults],checker='finish/xsheet.py')
+REGISTRY=[_r('XS-01',WHAT['XS-01'],'exact','sheet',['XS-OK'],['XS-STALE']),_r('XS-02',WHAT['XS-02'],'exact','frames',['XS-OK','XS-RATES'],['XS-RATE-48','XS-RATE-60','XS-FRACTION','XS-ONE-MORE','XS-HZ']),_r('XS-03',WHAT['XS-03'],'exact','contact events',['XS-OK'],['XS-HOLD-CONTACT']),
+          _r('XS-04',WHAT['XS-04'],POLICY,'drawings',['XS-OK'],['XS-LONG']),_r('XS-05',WHAT['XS-05'],POLICY['pose_tolerance'],'frames',['XS-OK'],['XS-REUSE']),_r('XS-06',WHAT['XS-06'],'exact','drawings',['XS-OK'],['XS-UNDECLARED']),_r('XS-07',WHAT['XS-07'],1e-3,'drawings',['XS-OK'],['XS-COUNT'])]
 
 if __name__=='__main__':
     a=sys.argv[1:]; rd=lambda p:json.loads(Path(p).read_text())

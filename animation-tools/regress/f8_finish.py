@@ -335,7 +335,7 @@ if not ONLY or ONLY.startswith('RUN'):
 
 # ================================================================ every rule has its control and its fault here
 NAMES=open(__file__).read(); REG=[r for mod in(XS,LP,SP,RQ,BK) for r in mod.REGISTRY]
-lost=[f"{r['id']}:{n}" for r in REG for n in r['controls']+r['faults'] if f"'{n}'" not in NAMES] if not ONLY else []
+lost=[f"{r['id']}:{n}" for r in REG for n in r['controls']+r['faults'] if f"'{n.partition(':')[2]}'" not in NAMES or not n.startswith('f8:')] if not ONLY else []
 case('REGISTRY',not lost and all(r['controls'] and r['faults'] for r in REG),f"{len(REG)} rules registered, each naming a control and a fault that are cases of this suite"+(f'; not found: {lost}' if lost else ''))
 shutil.rmtree(T,ignore_errors=True)
 print(f"\n{sum(RES)} of {len(RES)} cases passed"); sys.exit(0 if RES and all(RES) else 1)

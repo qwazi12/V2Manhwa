@@ -198,7 +198,7 @@ def gate(c):
     except Bad as x: return [_finding('LP-01','FAIL',str(x),WHAT['LP-01'],entity='film',units=['plan'],unit='plan',artifact=me,checker=('finish/layerplan.py',VERSION),fault='input',at='input')]
     return check(json.loads(Path(c.file).read_text()),M,C,X,SK,dict(motion=sha(mp),camera=sha(cp),xsheet=sha(xp),skeletons=sh),me)
 
-def _r(id,unit,controls,faults): return dict(id=id,family='picture',purpose=WHAT[id],applies_to=['body-part','frame','layer'],inputs=['picture-plan-2','motion-3','camera-1','xsheet-2','skeleton-1'],unit=unit,tolerance=TOL,tolerance_source='finish/layerplan.py TOL, the shares of gates/rendered.py',department='layout',severity='blocking',controls=controls,faults=faults)
+def _r(id,unit,controls,faults): return dict(id=id,family='picture',purpose=WHAT[id],applies_to=['body-part','frame','layer'],inputs=['picture-plan-2','motion-3','camera-1','xsheet-2','skeleton-1'],unit=unit,tolerance=TOL,tolerance_source='finish/layerplan.py TOL, the shares of gates/rendered.py',department='layout',severity='blocking',controls=['f8:'+x for x in controls],faults=['f8:'+x for x in faults],checker='finish/layerplan.py')
 REGISTRY=[_r('LP-01','plan',['LP-OK'],['LP-STALE-CAMERA','LP-EXTRA-LAYER']),_r('LP-02','frames',['LP-OK'],['LP-MISSING-PART']),_r('LP-03','frames',['LP-OK','LP-GEOMETRY'],['LP-DECLARED','LP-SIDE'])]
 
 if __name__=='__main__':
