@@ -153,7 +153,7 @@ def load(project,out):
     fps_=P.get('fps',24); fps_=fps_ if isinstance(fps_,list) else [fps_]
     if not fps_ or any(type(x) is not int or x not in bodies.timeline.RATES for x in fps_): bad.append(f"fps is one or more of {', '.join(map(str,sorted(bodies.timeline.RATES)))}")
     def draws(d,kind):
-        expected={'actor','side','part','item'} if kind in ('cel-candidate','production-cel') else {'actor','side','part'}
+        expected={'actor','side','part','item'} if kind in ('cel-candidate','production-cel','production-art-raw') else {'actor','side','part'}
         return (isinstance(d,dict) and set(d)==expected and tok(d['actor']) and tok(d['part']) and d['side'] in ('L','R','C')
                 and ('item' not in expected or isinstance(d['item'],str) and re.fullmatch('[a-f0-9]{64}',d['item']) is not None))
 
@@ -167,7 +167,7 @@ def load(project,out):
         elif set(A_)-set(st.get('files',[]) if isinstance(st.get('files',[]),list) else []): bad.append(f'{sid}: assets names a file this stage does not list')
         for z in list(A_.values() if isinstance(A_,dict) else [])+[o for o in st.get('makes') or [] if isinstance(o,dict)]:
             if isinstance(z,dict) and 'draws' in z and not draws(z['draws'],z.get('kind')): bad.append(f'{sid}: draws names exact actor, side and part; native cel candidates also require an exact 64-hex job item')
-            if isinstance(z,dict) and z.get('kind') in ('cel-candidate','production-cel') and ('draws' not in z or not tok(z.get('shot')) or not isinstance(z.get('frames'),list) or len(z['frames'])!=2 or any(type(v) is not int for v in z['frames']) or z['frames'][0]<0 or z['frames'][1]!=z['frames'][0]+1): bad.append(f'{sid}: native cel candidate requires exact draws, shot and one native tick')
+            if isinstance(z,dict) and z.get('kind') in ('cel-candidate','production-cel','production-art-raw') and ('draws' not in z or not tok(z.get('shot')) or not isinstance(z.get('frames'),list) or len(z['frames'])!=2 or any(type(v) is not int for v in z['frames']) or z['frames'][0]<0 or z['frames'][1]!=z['frames'][0]+1): bad.append(f'{sid}: native cel candidate requires exact draws, shot and one native tick')
         if ('files' in st)==('run' in st): bad.append(f'{sid}: a stage either lists source files or runs one command')
         elif 'files' in st:
             if 'inputs' in st:bad.append(f'{sid}: source stage cannot select command inputs')
