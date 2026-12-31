@@ -1,0 +1,217 @@
+"""THE BODIES OF A FILM ON RECORD: character sheet, skeleton, articulation, movement and pictures, as files of a project.
+
+The checks themselves are character/*.py and gates/temporal.py, support.py, grasp.py, rendered.py. This file gives them the files ON RECORD, never a path a file names
+by itself, and answers what only the record can tell:
+
+  BND-01  a skeleton is made from the character sheet on record as its input
+  BND-02  every actor of a movement stands on a skeleton on record as an input of that movement
+  BND-03  the character of every actor may be animated: the articulation of that skeleton passed in this run (character/articulation.py readiness)
+  BND-04  a movement is motion-3 in the right-handed world. The older bake is left-handed; studio/handed.py is the one way across
+  BND-05  every actor the movement has at a drawn frame has a drawing judged there, with a camera, a skeleton and a sheet that are on record
+  BND-06  every drawn part comes from the layer on record for exactly that actor, side and part, in the version now in force
+
+The clock is judged first: while TMP-01 does not pass, support and grasp are not asked, because their answers would rest on times nobody can trust.
+
+FILES  articulation-1  {format, size:[w,h], sources:{item: {evidence: parts-2, base: folder beside this file, layers}}, reviews:[signed]}
+       drawings-1      {format, frames:[parts-2], base: folder beside this file, reviews:[signed]}
+       a layer         any file of kind "cel"; its stage says what it shows: "draws": {"actor", "side", "part"}"""
+import sys, json
+from pathlib import Path
+import numpy as np
+R = Path(__file__).resolve().parent.parent
+for d in ('studio', 'gates', 'character'):
+    if str(R / d) not in sys.path: sys.path.append(str(R / d))
+import temporal, support, grasp, timeline, rendered as RD
+from manifest import sha
+
+VERSION = RULES = 'bnd-1'
+WANT = {'BND-01': 'made from the character sheet on record', 'BND-02': 'stands on a skeleton on record as an input of this movement', 'BND-03': 'the articulation of this skeleton passed in this run',
+        'BND-04': 'motion-3, right-handed, y up, metres', 'BND-05': 'every actor of the movement is drawn, or shown to be hidden, on every drawn frame',
+        'BND-06': 'the layer on record for this actor, side and part, in the version now in force'}
+WORST = ('FAIL', 'NEEDS REVIEW', 'PASS', 'NOT APPLICABLE')
+whole = lambda v: type(v) is int                            # True and False are not frame numbers
+
+
+def finding(rule, verdict, entity, observed, units=(), missing=(), unit='item', kind='measured', **more):
+    return dict(dict(rule=rule, verdict=verdict, entity=entity, unit=unit, units=list(units), missing=list(missing), expected=WANT.get(rule, ''), observed=observed, shot='all', frames=None,
+                     evidence=dict(kind=kind, source='the record of this project', checker='gates/bodies.py', checker_version=VERSION)), **more)
+def item(rule, ok, who, yes, no, other='FAIL'): return finding(rule, 'PASS' if ok else other, who, yes if ok else no, [who] if ok else [], [] if ok else [who])
+def inside(folder, name):
+    """a folder beside the judged file, and nowhere else"""
+    p = (Path(folder) / str(name or '.')).resolve(); root = Path(folder).resolve()
+    if p != root and root not in p.parents: raise ValueError(f'{name} is outside the folder of the file that names it')
+    return p
+def by_sha(c, kind): return {c.m.d['artifacts'][i]['sha256']: (i, p) for i, p in c.parents(kind)}
+def upstream(c): A = c.m.d['artifacts']; return {i: A[i] for i in c.m._upstream(c.id) if i in A}
+
+
+# ---------------------------------------------------------------- the character
+def panels(p): q = Path(p).parent / 'panels'; return q if q.is_dir() else None
+def character_sheet(c):
+    import sheet as SH
+    return SH.state(c.file, panels(c.file), c.m.trust)[0]
+
+
+def skeleton(c):
+    import skeleton as SK
+    d = json.loads(c.file.read_text()); want = (d.get('sheet') or {}).get('sha256'); who = str(d.get('character') or c.id); up = by_sha(c, 'character-sheet')
+    return SK.stamp_build(d, sha(c.file)) + [item('BND-01', want in up, who, f'made from {up[want][0] if want in up else ""}', f'it names the sheet {str(want)[:12]}, which is not an input on record')]
+
+
+def articulation(c):
+    import articulation as AR, observe
+    sk, sh = c.parents('skeleton'), c.parents('character-sheet'); d = json.loads(c.file.read_text())
+    if len(sk) != 1 or len(sh) != 1: return [item('BND-03', False, c.id, '', f'it needs one skeleton and one character sheet as inputs on record; there are {len(sk)} and {len(sh)}')]
+    if d.get('format') != 'articulation-1': return [item('BND-03', False, c.id, '', 'it is not articulation-1')]
+    sources = {}
+    for k, v in (d.get('sources') or {}).items(): base = inside(c.file.parent, v.get('base')); sources[k] = dict(v, base=base, evidence=observe.settle(c.m, v.get('evidence'), base, c.id)[0])
+    return AR.readiness(sk[0][1], sh[0][1], sources, panels(sh[0][1]), d.get('reviews') or (), c.m.trust, tuple(d.get('size') or (720, 900)))['findings']
+
+
+def not_ready(m, ins, makes, found):
+    """for studio/run.py, before a stage runs: a stage that takes a skeleton to animate or draw it also takes that skeleton's articulation, and it has passed.
+    found(artifact, gate) is what this process found itself. -> problems in the form of Manifest.problems"""
+    A = m.d['artifacts']; out = []
+    if all(k in ('skeleton', 'articulation', 'character-sheet') for k in makes): return out
+    for i in [i for i in ins if A[i]['kind'] == 'skeleton']:
+        mine = [j for j in ins if A[j]['kind'] == 'articulation' and any(p['id'] == i for p in A[j]['parents'])]; say = lambda text: out.append(dict(code='NOT READY', artifact=i, gate='articulation', detail=text))
+        if not mine: say('this stage uses the skeleton and is not given its articulation: no character is animated or drawn before its poses and views have been put together and approved')
+        elif not any(found(j, 'articulation') == 'PASS' for j in mine): say(f'the articulation {mine[0]} did not pass')
+    return out
+
+
+# ---------------------------------------------------------------- the movement
+def movement_of(c, path):
+    """a motion-3 file with its skeletons taken from the record: (data, folder, [actors whose skeleton is not an input on record])"""
+    d = json.loads(Path(path).read_text()); have = by_sha(c, 'skeleton'); lost = []
+    if not isinstance(d, dict): raise ValueError('it is not a movement')
+    for w, s in (d.get('skeletons') or {}).items():
+        hit = have.get((s or {}).get('sha256'))
+        if hit: d['skeletons'][w] = dict(s, path=str(hit[1].resolve()))
+        else: lost.append(w)
+    return d, Path(path).parent, lost
+
+
+def g_temporal(c):
+    if 'temporal' not in c._c: c._c['temporal'] = temporal.check(*movement_of(c, c.file)[:2])
+    return c._c['temporal']
+def after_the_clock(check, registry):
+    def gate(c):
+        clock = [f for f in g_temporal(c) if f['rule'] == 'TMP-01']; bad = [f for f in clock if f['verdict'] != 'PASS']
+        if clock and not bad: return check(*movement_of(c, c.file)[:2])
+        why = bad[0]['observed'] if bad else 'the clock was not judged'
+        return [finding(r['id'], 'FAIL', c.id, f'not judged: the clock of this movement does not pass TMP-01 ({why})'[:240], [], ['every sample'], 'sample', expected=r['purpose']) for r in registry]
+    return gate
+g_support, g_grasp = after_the_clock(support.check, support.REGISTRY), after_the_clock(grasp.check, grasp.REGISTRY)
+
+
+def bound(c):
+    d, _, lost = movement_of(c, c.file); have = by_sha(c, 'skeleton'); A = c.m.d['artifacts']; people = sorted({w for s in d.get('samples') or [] for w in s.get('actors') or {}} | set(d.get('presence') or {}) | set(d.get('skeletons') or {}))
+    F = [item('BND-04', d.get('format') == 'motion-3' and d.get('basis') == 'rh-yup-m', c.id, 'motion-3, rh-yup-m', f"{d.get('format')}, {d.get('basis')}")]
+    ready = {p['sha256'] for i, _ in c.parents('articulation') if c.found(i, 'articulation') == 'PASS' for p in A[i]['parents'] if A.get(p['id'], {}).get('kind') == 'skeleton'}
+    for w in people:
+        h = ((d.get('skeletons') or {}).get(w) or {}).get('sha256')
+        F += [item('BND-02', h in have, w, f'on {have[h][0] if h in have else ""}', 'its skeleton is not an input on record'), item('BND-03', h in ready, w, 'approved to be animated', 'no articulation of this skeleton passed in this run', 'NEEDS REVIEW')]
+    return F
+
+
+# ---------------------------------------------------------------- the exports
+def rates(project):
+    """the rates a project delivers: "fps" in the project file, one number or a list; 24 when it says nothing"""
+    v = project.get('fps', 24); return [int(x) for x in (v if isinstance(v, list) else [v])]
+def timed(r, rate, frames, source):
+    """a finding of gates/timeline.py with what it judged: every frame of one export"""
+    span = [[0, frames - 1]] if frames else ['every frame']; ok = r['verdict'] == 'PASS'
+    return dict(r, entity=f'export-{rate}', unit='frame', units=span if ok else [], missing=[] if ok else span, rate=str(rate), evidence=dict(kind='measured', source=source, checker='gates/timeline.py', checker_version=timeline.RULES))
+
+
+def export(c):
+    """TL-08 at every rate the project delivers"""
+    d = json.loads(c.file.read_text()); out = []
+    for fps in rates(c.project): r = timeline.check_export(d.get('samples_n'), d.get('hz'), fps)[0]; out.append(timed(r, fps, r['frames'][1], 'samples and rate of the movement'))
+    return out
+
+
+def delivered(c):
+    """a delivered video: every frame of the movement at its rate, in time"""
+    up = [i for i, a in upstream(c).items() if a['kind'] == 'motion']; rate = next((o.get('fps') for s in c.project.get('stages', []) for o in s.get('makes', []) if o['id'] == c.id), None) or rates(c.project)[0]
+    if len(up) != 1: return [timed(timeline.rec('TL-04', 'FAIL', 'all', None, 'the video is made from one movement on record', f'{len(up)} movements are behind it'), rate, 0, 'the record of this project')]
+    d = json.loads(c.m.file(up[0]).read_text()); frames = timeline.export_samples(d.get('samples_n'), d.get('hz'), rate)
+    if not frames: return [timed(timeline.check_export(d.get('samples_n'), d.get('hz'), rate)[0], rate, 0, 'samples and rate of the movement')]
+    return [timed(r, rate, len(frames), 'the decoded file') for r in timeline.check_delivered(c.file, len(frames), rate)]
+
+
+# ---------------------------------------------------------------- the pictures
+def layer_lines(c, frames):
+    """BND-06 for a list of parts-2 records. What a layer shows, its version, fingerprint and hash come from the manifest; the record only says which layer it used."""
+    A = upstream(c); rows = {}
+    for n, ev in enumerate(frames):
+        at = (ev.get('shot'), ev.get('frame') if whole(ev.get('frame')) else n); said = {x['id']: x for x in (ev.get('bound_to') or {}).get('layers') or [] if isinstance(x, dict) and x.get('id')}
+        who = {p.get('id'): p for p in (ev.get('expected') or {}).get('parts') or [] if isinstance(p, dict)}
+        for o in (ev.get('observed') or {}).get('parts') or []:
+            p = who.get(o.get('id')) or {}; a = A.get(o.get('layer')); show = (a or {}).get('draws'); b = said.get(o.get('layer')) or {}; name = str(o.get('id'))
+            why = 'it names no layer that is on record above this picture' if a is None or a['kind'] != 'cel' else 'nothing on record says what its layer shows' if not show else \
+                  f"its layer shows {show['actor']} {show['side']} {show['part']}" if (show['actor'], show['side'], show['part']) != (p.get('actor'), p.get('side'), p.get('name')) else \
+                  'the picture was made from another version of the layer' if (b.get('version'), b.get('fingerprint'), b.get('sha256')) != (a['version'], a['fp'], a['sha256']) else ''
+            rows.setdefault(name, []).append((at, 'FAIL' if why else 'PASS', why or f"{o.get('layer')} version {a['version']}", 'measured'))
+    return [f for who, L in rows.items() for f in folded('BND-06', who, L)] or [finding('BND-06', 'FAIL', c.id, 'the pictures have no drawn part', [], ['every frame'], 'frame')]
+
+
+def pictures(c):
+    """the rendered-2 file: gates/rendered.py with the plan, movement, camera and layers on record, and with observers only as far as studio/observe.py trusts them"""
+    import observe
+    me = RD.on_record(c.m, c.id, c.file); d = json.loads(c.file.read_text())
+    try: P, M, C = (RD.parent(c, x) for x in ('picture-plan-2', 'motion-3', 'camera-1'))
+    except RD.Bad as x: return [RD.finding('RND-13', 'FAIL', str(x), 'plan, movement and camera are inputs on record', entity='film', unit='film', artifact=me, fault='input')]
+    every = []
+    for r in (d.get('rates') or {}).values():
+        r['frames'] = [observe.settle(c.m, f, c.file.parent, c.id)[0] for f in r.get('frames') or []]; every += r['frames']
+    return RD.check(d, P[1], M[1], C[1], Path(c.file).resolve().parent, hashes=dict(plan=sha(P[0]), motion=sha(M[0]), camera=sha(C[0])), layers={a['sha256'] for a in upstream(c).values()}, artifact=me) + layer_lines(c, every)
+
+
+def drawings(c):
+    """character/assembly.py judge() for every actor on every drawn frame, folded to one line for each rule, entity and verdict with the frames it covers"""
+    import assembly as AS, observe, skeleton as SK
+    d = json.loads(c.file.read_text()); up = [c.parents(k) for k in ('motion', 'camera', 'picture-plan')]; no = lambda text: [finding('BND-05', 'FAIL', c.id, text, [], ['every frame'], 'frame')]
+    if d.get('format') != 'drawings-1' or not d.get('frames'): return no('it is not drawings-1 with at least one frame')
+    if [len(x) for x in up] != [1, 1, 1]: return no(f'it needs one movement, one camera and one picture plan as inputs on record; there are {", ".join(str(len(x)) for x in up)}')
+    base = inside(c.file.parent, d.get('base')); mo, ca, pl = (x[0][1] for x in up); M, C = json.loads(mo.read_text()), json.loads(ca.read_text()); A = upstream(c); files = {a['sha256']: c.m.file(i) for i, a in A.items()}; rows = {}; read = []
+    for ev in d['frames']:
+        ev, _ = observe.settle(c.m, ev, base, c.id); read.append(ev); s, i, n, fps = (ev.get(k) for k in ('shot', 'i', 'frame', 'fps')); at = (s, n if whole(n) else -1); img = ev.get('image') or {}
+        clock = whole(i) and whole(n) and isinstance(fps, list) and len(fps) == 2 and all(whole(x) and x > 0 for x in fps) and i * fps[0] == n * M['hz'] * fps[1] and i < M['samples_n'] - 1
+        row = next((x for x in M['samples'] if x['i'] == i), None) if clock else None; view = next((x for x in C.get('samples', {}).get(s, []) if x['i'] == i), None)
+        for w in sorted(row['actors']) if row else ['every actor']:
+            body = files.get(((M.get('skeletons') or {}).get(w) or {}).get('sha256')); skel = SK.load(body) if body and row else None; sheet = files.get(skel.data['sheet']['sha256']) if skel else None
+            why = 'the frame is not one of the native samples of this movement' if not row else 'the camera on record has no view of this sample' if view is None else 'its skeleton is not on record' if skel is None else 'its character sheet is not on record' if sheet is None else \
+                  'the drawing does not mention this actor' if not any(p.get('actor') == w for p in (ev.get('expected') or {}).get('parts') or []) else ''
+            rows.setdefault(('BND-05', w), []).append((at, 'FAIL' if why else 'PASS', why or 'judged, with what is on record', 'measured'))
+            if why: continue
+            here = row['actors'][w]; named = (ev.get('bound_to') or {}).get('layers') or []
+            now = dict(motion=sha(mo), skeleton=sha(body), camera=sha(ca), plan=sha(pl), sheet=sha(sheet), layers=[x for x in named if isinstance(x, dict) and x.get('sha256') in files])
+            for x in AS.judge(ev, base, skel, {k: np.array(v, float) for k, v in here['joints'].items()}, dict(matrix=view['matrix'], width=img.get('width'), height=img.get('height')), json.loads(Path(sheet).read_text()), w,
+                              SK.facing_of(here['root']), now, d.get('reviews') or (), c.m.trust, dict(shot=s, frame=n, i=i, fps=fps)):
+                rows.setdefault((x['rule'], x['entity']), []).append((at, x['verdict'], x['observed'], x['evidence']['kind'], x))
+    return [f for (rule, who), L in rows.items() for f in folded(rule, who, L)] + layer_lines(c, read)
+
+
+def folded(rule, who, rows):
+    """rows: [((shot, frame), verdict, observed, evidence kind, the finding it comes from)] -> one line for each verdict and shot. A frame has the worst verdict anything
+    said about it there, so a pass beside a failure of the same frame covers nothing."""
+    worst = {}
+    for r in rows:
+        if r[0] not in worst or WORST.index(r[1]) < WORST.index(worst[r[0]][1]): worst[r[0]] = r
+    groups, out = {}, []
+    for (shot, n), r in worst.items(): groups.setdefault((r[1], shot), []).append((n, r))
+    for (v, shot), L in sorted(groups.items(), key=lambda g: (WORST.index(g[0][0]), str(g[0][1]))):
+        L.sort(key=lambda x: x[0]); units = [[n, n] for n, _ in L]; r = L[0][1]; src = r[4] if len(r) > 4 else None; done = v in ('PASS', 'NOT APPLICABLE')
+        f = finding(rule, v, who, r[2] + (f' (and {len(L) - 1} more frames)' if len(L) > 1 else ''), units if done else [], [] if done else units, 'frame', 'measured' if all(x[1][3] in ('measured', 'reviewed') for x in L) else 'proxy', shot=shot, frames=[L[0][0], L[-1][0]])
+        if src: f['expected'] = src['expected']; f['evidence'].update({k: src['evidence'][k] for k in ('source', 'checker', 'checker_version')})
+        if src and src.get('reason'): f['reason'] = src['reason']
+        out.append(f)
+    return out
+
+
+def _r(id, applies, unit, department, controls, faults): return dict(id=id, family='record', purpose=WANT[id], applies_to=applies, inputs=['manifest.json'] + (['parts-2'] if unit == 'frame' else []), unit=unit, tolerance='exact', tolerance_source='exact comparison', department=department, severity='blocking',
+                                                                    controls=['fall:' + x for x in controls], faults=['fall:' + x for x in faults], checker='gates/bodies.py')
+REGISTRY = [_r('BND-01', ['character'], 'item', 'character', ['VALID'], ['OTHER-SHEET']), _r('BND-02', ['character'], 'item', 'animation', ['VALID'], ['OTHER-SKELETON']), _r('BND-03', ['character'], 'item', 'character', ['READY'], ['NOT-READY']),
+            _r('BND-04', ['studio'], 'item', 'animation', ['VALID'], ['LEFT-HANDED']), _r('BND-05', ['character'], 'frame', 'drawing', ['DRAWN'], ['OMITTED-ACTOR']), _r('BND-06', ['layer'], 'frame', 'compositing', ['DRAWN'], ['OTHER-LAYER'])]

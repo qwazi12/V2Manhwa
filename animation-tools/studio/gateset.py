@@ -6,7 +6,8 @@ A check that crashes, or stops the process, is a FAIL on record. A check that re
 All of a gate's evidence is kept on the verdict, the passing lines too, so what was covered can be read back."""
 import sys,json,hashlib,importlib.util; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'world')]
-import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors, composition, rendered, soundtrack
+import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors, composition, soundtrack, bodies, signer
+from findings import shaped
 from manifest import sha
 rec=CK.rec
 SEEN={}                                                         # what THIS process found by running the checks itself. Held in memory only, never written or read from anywhere
@@ -20,6 +21,9 @@ class Ctx:
         """the files of this kind that the file being judged was made from, as the record has them: [(artifact id, path)]"""
         if s.m is None or s.id is None: return []
         A=s.m.d['artifacts']; return [(p['id'],s.m.file(p['id'])) for p in A[s.id]['parents'] if p['id'] in A and A[p['id']]['kind']==kind]
+    def found(s,i,gate):
+        """the verdict THIS process found for the version of i now on record, or None"""
+        a=s.m.d['artifacts'].get(i); rv=(CK.POLICY['gates'].get(a['kind']) or {}).get(gate) if a else None; return SEEN.get((str(Path(s.m.path).resolve()),i,a['version'],a['fp'],gate,rv)) if a else None
     def bake(s):
         if 'b' not in s._c: s._c['b']=json.loads(s.file.read_text())
         return s._c['b']
@@ -27,6 +31,12 @@ class Ctx:
         if 'p' not in s._c:
             p=s.root/s.project['plan']; sp=importlib.util.spec_from_file_location('plan_'+hashlib.sha1(str(p).encode()).hexdigest()[:8],p); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m); s._c['p']=m
         return s._c['p']
+def g_coverage(c):
+    """the coverage file can be read and says only what it may say. Whether it is true is obligations.py's to judge, every time"""
+    import obligations as OB
+    d=json.loads(c.file.read_text()); odd=sorted(set(d)-set(OB.EXTRA)) if isinstance(d,dict) else ['it is not an object']; ok=not odd
+    return [dict(rec('COV-FILE','PASS' if ok else 'FAIL','only parts it may hold' if ok else f"it holds what it may not: {', '.join(odd)[:160]}",'assets, layers, exposures, sound, export and waivers, and nothing else'),entity=c.id,unit='item',units=[c.id] if ok else [],missing=[] if ok else [c.id],evidence=dict(kind='measured',source='the file itself'))]
+CHAR=['gates/bodies.py','studio/observe.py','character/common.py','character/skeleton.py']
 def ident(files): h=hashlib.sha256(); [h.update((R/f).read_bytes()) for f in files]; return h.hexdigest()[:12]
 def g_source(c):
     import tempfile
@@ -79,7 +89,18 @@ ROUTES={
  'world':{'world':(g_world,['world/qa.py','world/engine.py'])},
  'design':{'sheetdata':(g_sheetdata,['gates/rigcontract.py'])},
  'rig':{'rig':(g_rig,['gates/rigcontract.py'])},
- 'rendered':{'rendered':(rendered.gate,['gates/rendered.py','finish/exposure.py'])},
+ 'rendered':{'rendered':(bodies.pictures,['gates/rendered.py','finish/exposure.py','gates/bodies.py','studio/observe.py'])},
+ 'character-sheet':{'character-sheet':(bodies.character_sheet,['character/sheet.py']+CHAR)},
+ 'skeleton':{'skeleton':(bodies.skeleton,CHAR)},
+ 'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR)},
+ 'motion':{'temporal':(bodies.g_temporal,['gates/temporal.py','gates/bodies.py']),      # the clock first: while TMP-01 does not pass, support and grasp are not asked (gates/bodies.py)
+           'support':(bodies.g_support,['gates/support.py','gates/temporal.py','gates/bodies.py']),
+           'grasp':(bodies.g_grasp,['gates/grasp.py','gates/temporal.py','gates/bodies.py']),
+           'export':(bodies.export,['gates/timeline.py','gates/bodies.py']),
+           'bound':(bodies.bound,['gates/bodies.py'])},
+ 'drawings':{'assembly':(bodies.drawings,['character/assembly.py']+CHAR)},
+ 'video':{'delivered':(bodies.delivered,['gates/timeline.py','gates/bodies.py'])},
+ 'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},
  'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','gates/rendered.py'])},
 }
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
@@ -88,7 +109,8 @@ def run_gates(m,i,policy,ctx):
     on trust. If what is on record is exactly what the check finds now (same verdict, same evidence, same checker code) nothing is written.
     If it differs, the check's own result replaces it and the difference is reported. Returns {gate: verdict or why it was not run}."""
     from manifest import gates_for
-    a=m.d['artifacts'][i]; gates,bad=gates_for(policy,a['kind']); out={}
+    a=m.d['artifacts'][i]; gates,bad=gates_for(policy,a['kind']); out={}; signer.USED=m.ledger()      # a review a checker reads for itself is held to this project's ledger of events too
+    file=dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
     for g,rv in gates.items():
         r=routed(a['kind'],g)
         if not r: out[g]='NOT RUN: answered by a person, or by a stage that is not built yet'; continue
@@ -96,7 +118,7 @@ def run_gates(m,i,policy,ctx):
         try: E=list(fn(ctx))
         except (Exception,SystemExit) as x: E=[rec(g.upper(),'FAIL',f'the check itself stopped without a verdict: {type(x).__name__}: {x}'[:220],'the check runs to the end and returns its evidence')]
         if not E: E=[rec(g.upper(),'NEEDS REVIEW','the check produced no evidence')]
-        v=CK.agg(E); SEEN[(str(Path(m.path).resolve()),i,a['version'],a['fp'],g,rv)]=v; keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=lambda X:json.loads(json.dumps([[e.get(k) for k in('rule','verdict','shot','frames','expected','observed')] for e in X]))
+        E=shaped(E,file,files[0] if files else 'studio/gateset.py',rv); v=CK.agg(E); SEEN[(str(Path(m.path).resolve()),i,a['version'],a['fp'],g,rv)]=v; keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=lambda X:json.loads(json.dumps([[e.get(k) for k in('rule','verdict','shot','frames','expected','observed','entity','unit','units','missing','missing_units','key','reason','evidence')] for e in X]))
         if was and was['verdict']==v and was.get('tool')==tool and K(was['evidence'])==K(keep): out[g]=v; continue
         m.record(i,g,v,keep,rule_version=rv,tool=tool); out[g]=v if not was or was['verdict']==v else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
     return out
