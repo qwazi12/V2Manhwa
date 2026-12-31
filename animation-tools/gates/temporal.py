@@ -7,7 +7,7 @@ TMP-02 order           no sample goes back against both its neighbours, none is 
 TMP-03 evidence        every joint and rotation is there and finite in every sample; the skeleton file is the one on record
 TMP-04 speed           trunk 9.5, head 11, everything else 17 m/s                                  (MOV-02)
 TMP-05 acceleration    of every joint, and of the trunk along the ground
-TMP-06 jerk            of every joint
+TMP-06 jerk            of every joint, and shaking: a path that turns back at every step, of any size over a millimetre
 TMP-07 body turn       turning speed and acceleration of pelvis and chest, from the skeleton's own left and right
 TMP-08 agreement       joints are where root and local rotations put them; the root faces where left and right say
 TMP-09 head            no more than 80 degrees from the chest (MOV-04), and how fast it turns
@@ -17,13 +17,18 @@ TMP-12 bone length     within 3 percent                                         
 TMP-13 events          an impact, turn, fall or jump that the plan declares is really there
 
 ROUNDING. Differences of rounded numbers look like acceleration. The rounding step of the file is found from the numbers themselves,
-and what it can add at most is taken off each difference. Acceleration and jerk also use a fixed step in SECONDS, not in samples.
-The first and last few samples have no centred difference (2 for acceleration at 240 Hz, 3 for jerk); speed still covers them."""
+and what it can add at most is taken off each difference. When that is more than the limit itself, nothing was measured: NEEDS REVIEW.
+STEPS. Acceleration, jerk and turning acceleration use a fixed step in SECONDS, so they do not change with the sample rate. A fixed step is blind to
+whatever repeats inside it (a shake at every sample gives exactly 0), so two measurements over ONE native sample stand beside it: the
+acceleration itself, and the size in millimetres or degrees of a movement that turns back at every step (`shake`). Native jerk is not used:
+at 480 samples a second and four decimals rounding alone gives 76,000 m/s3.
+The first and last few samples have no centred difference of their own; they are inside the first and the last one that exists."""
 import hashlib, json, math, sys
 from pathlib import Path
+from fractions import Fraction
 import numpy as np
 
-RULES = VERSION = 'tmp-2'
+RULES = VERSION = 'tmp-4'
 SIDES = 'LR'
 SIDED = ('clavicle', 'shoulder', 'elbow', 'wrist', 'hand', 'hip', 'knee', 'ankle', 'heel', 'ball', 'toe')
 MIDDLE = ('pelvis', 'spine1', 'spine2', 'chest', 'neck', 'head', 'head_top')
@@ -47,6 +52,8 @@ EVENT_SPEED = 1.2                                                   # movement.p
 FINE, FRAME = 1 / 120, 1 / 24    # seconds: the step for acceleration and jerk; one film frame at the baseline rate
 # m/s2 (fail, review). Limb: a hand at the 17 m/s limit on a 0.6 m arm needs 17*17/0.6 = 480. Trunk and head: about 15 g. [engineering choice]
 ACCEL = dict(trunk=(150., 75.), head=(150., 75.), other=(480., 240.))
+SHAKE = (.0005, .00025)          # m a joint goes and comes back within steps of 1/120 s or less: no body shakes 60 times a second [engineering choice]
+SHAKE_TURN = (1., .5)            # degrees, the same for a turning part: 1 degree is 1.7 mm at the skin of a head      [engineering choice]
 GROUND_ACCEL = 28.               # m/s2 along the ground: blocking.py BLK-02, 4 x AMAX (7.0) per film frame
 JERK_TIME = 1 / 60               # s: jerk limit = from full acceleration one way to full the other way in this time [engineering choice]
 EVENT_ACCEL = 2.                 # an impact that was measured doubles the acceleration and jerk limits, no more      [engineering choice]
@@ -83,7 +90,7 @@ def finding(M, rule, verdict, entity, expected, observed, judged=None, need=None
         verdict = 'NEEDS REVIEW'; observed += f' | not judged: {unit} {gone[:6]}' if gone or empty else f' | evidence is {kind}'
     if at is None: at = (units[0][0], units[-1][1]) if unit == 'sample' and units else (0, max(0, (M.n if M else 1) - 1))
     art, sha = (M.artifact, M.sha) if M else ('', '')
-    where = ','.join(f'{a}-{b}' for a, b in units) if unit == 'sample' else ','.join(map(str, units))
+    where = ','.join(f'{a}-{b}' for a, b in units) if unit == 'sample' else ','.join(map(str, units)) or 'none of ' + ','.join(map(str, need))
     ids = [rule, entity, f'{unit}:{about + ":" if about else ""}{where or "none"}', art, M.version if M else '', M.fingerprint if M else '', sha, VERSIONS.get(rule[:3], '?')]      # contract 2.1, item 4; the gate's version is that of its rules
     return dict(key='|'.join(ids), rule=rule, verdict=verdict, shot='all', frames=[int(at[0]), int(at[1])], frame_base='native samples', expected=expected, observed=observed,
                 entity=entity, unit=unit, units=units, missing=gone, fingerprint=ids[5], artifact_version=ids[4], evidence=dict(kind=kind, artifact=art, sha256=sha, checker=f'gates/{CHECKER.get(rule[:3], "?")}', checker_version=VERSIONS.get(rule[:3], '?'), source=source))
@@ -152,6 +159,29 @@ def opened(data, registry, base=None):
 # ---- reading -------------------------------------------------------------------------------------------------------------------
 def number(v): return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 def whole(v): return isinstance(v, int) and not isinstance(v, bool)
+def strict_json(raw):
+    # The saved bytes are evidence: duplicate keys and nonfinite values cannot
+    # redefine a sample/actor after parsing. In-memory numerical fixtures are
+    # still judged by the explicit finite-coordinate rules.
+    def pairs(rows):
+        out = {}
+        for k, v in rows:
+            if k in out: raise ValueError(f'duplicate JSON key {k!r}')
+            out[k] = v
+        return out
+    def invalid(v): raise ValueError(f'invalid nonfinite JSON number {v}')
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=invalid)
+
+def identified(rows, label):
+    if not isinstance(rows, list): raise ValueError(f'{label} must be a list')
+    seen = set()
+    for r in rows:
+        k = r.get('id') if isinstance(r, dict) else None
+        if not isinstance(k, str) or not k.strip() or k in seen:
+            raise ValueError(f'{label}: missing or duplicate id {k!r}')
+        seen.add(k)
+    return seen
+
 def vector(v, n=3): return [float(x) for x in v] if isinstance(v, (list, tuple)) and len(v) == n and all(number(x) for x in v) else [math.nan] * n
 
 
@@ -175,7 +205,12 @@ class Skeleton:
     A patch is a flat closed outline {part, joint, points, normal}. A part is a whole limb as a rounded bone {part, joint, axis: [a, b], radius}.
     mass_kg is not in the format yet: without it weights in kilograms are unknown."""
     def __init__(self, d):
-        if d.get('format') != 'skeleton-1' or d.get('basis') != 'rh-yup-m' or d.get('quaternion') != 'wxyz': raise ValueError('it is not a skeleton-1 file in rh-yup-m with wxyz rotations')
+        if (d.get('format'), d.get('basis'), d.get('quaternion'), d.get('species'), d.get('topology')) != ('skeleton-1','rh-yup-m','wxyz','human','human-1'):
+            raise ValueError('it is not a supported human skeleton-1 file in rh-yup-m with wxyz rotations')
+        joints = d.get('joints') or []
+        names = [j.get('name') for j in joints]
+        if len(set(names)) != len(names) or set(names) != set(JOINTS) or any(j.get('parent') != PARENT[j['name']] for j in joints):
+            raise ValueError('skeleton does not contain the exact human joint topology')
         self.offsets = {j['name']: np.array(vector(j.get('offset'))) for j in d.get('joints') or []}; self.mass = float(d['mass_kg']) if number(d.get('mass_kg')) and d['mass_kg'] > 0 else None
         fine = lambda points: bool(points) and np.isfinite([vector(x) for x in points]).all()
         self.patches = {k: dict(part=p.get('part'), joint=p.get('frame'), points=p['points'], normal=vector(p.get('normal'))) for k, p in (d.get('patches') or {}).items() if p.get('frame') in PARENT and fine(p.get('points')) and fine([p.get('normal')])}
@@ -188,12 +223,26 @@ class Motion:
     """motion-3 as arrays. X[actor][joint] is (samples, 3), turn[actor][joint] (samples, 3, 3) world rotation, not-a-number where missing."""
     def __init__(self, source, base=None):
         if isinstance(source, dict): self.data = source; self.artifact = 'in memory'; raw = json.dumps(source, sort_keys=True).encode(); self.base = Path(base or '.')
-        else: self.artifact = Path(source).name; raw = Path(source).read_bytes(); self.data = json.loads(raw); self.base = Path(base or Path(source).parent)
+        else: self.artifact = Path(source).name; raw = Path(source).read_bytes(); self.data = strict_json(raw); self.base = Path(base or Path(source).parent)
         self.sha = hashlib.sha256(raw).hexdigest(); data = self.data; self.version = str(data.get('version') or 'none')
         parents = {'skeletons': {w: (s or {}).get('sha256') for w, s in (data.get('skeletons') or {}).items()}, 'parents': data.get('parents')}; self.fingerprint = hashlib.sha256(json.dumps([parents, self.sha], sort_keys=True).encode()).hexdigest()
-        self.samples = data.get('samples') or []; self.n = len(self.samples); self.hz = rate(data.get('hz'))
-        self.contacts = data.get('contacts') or []; self.events = data.get('events') or []; self.surfaces = data.get('surfaces') or []
-        self.actors = sorted({w for s in self.samples for w in (s.get('actors') or {})} | set(data.get('presence') or {})); self.X, self.turn, self.root, self.there, self.here, self.need, self.bad_turn = {}, {}, {}, {}, {}, {}, {}
+        self.samples = data.get('samples') or []; self.n = len(self.samples); self.exact_hz = rate_fraction(data.get('hz')); self.hz = rate(data.get('hz'))
+        self.contacts = data.get('contacts', []); self.events = data.get('events', []); self.surfaces = data.get('surfaces', [])
+        object_ids = identified(data.get('objects', []), 'objects')
+        identified(self.surfaces, 'surfaces'); identified(self.contacts, 'contacts'); identified(self.events, 'events')
+        # Skeleton declarations are part of the actor ledger even when no sample
+        # or presence row contains that actor. A hidden/off-camera actor is not erased.
+        self.actors = sorted({w for s in self.samples for w in (s.get('actors') or {})} | set(data.get('presence') or {}) | set(data.get('skeletons') or {}))
+        self.unsupported_contacts = []
+        for c in self.contacts:
+            ends = [c.get(x) for x in ('a','b')]
+            for end in ends:
+                if not isinstance(end, dict) or ('actor' in end)==('object' in end):
+                    raise ValueError(f'contact {c["id"]} does not name exactly one actor or object per endpoint')
+                if 'actor' in end and end['actor'] not in self.actors: raise ValueError(f'contact {c["id"]} names an unknown actor')
+                if 'object' in end and end['object'] not in object_ids: raise ValueError(f'contact {c["id"]} names an unknown object')
+            if all('object' in x for x in ends): self.unsupported_contacts.append(c['id'])
+        self.X, self.turn, self.root, self.there, self.here, self.need, self.bad_turn = {}, {}, {}, {}, {}, {}, {}
         self.skeleton, self.skeleton_problem, self.allowed = {}, {}, {}
         for w in self.actors:
             rows = [(s.get('actors') or {}).get(w) for s in self.samples]; self.there[w] = np.array([r is not None for r in rows], bool); rows = [r or {} for r in rows]
@@ -216,10 +265,23 @@ class Motion:
         """a skeleton counts only as a file whose sha256 is the one this movement names"""
         ref = (self.data.get('skeletons') or {}).get(w)
         if not isinstance(ref, dict) or not ref.get('path'): self.skeleton_problem[w] = ('NEEDS REVIEW', 'the movement names no skeleton file'); return
-        try: raw = (self.base / ref['path']).read_bytes(); d = json.loads(raw)
+        try:
+            root = self.base.resolve(); rel = Path(ref['path'])
+            if rel.is_absolute() or '..' in rel.parts: raise ValueError('unsafe skeleton path')
+            path = root/rel
+            if not path.resolve().is_relative_to(root): raise ValueError('skeleton outside movement root')
+            q = root
+            for part in rel.parts:
+                q = q/part
+                if q.is_symlink(): raise ValueError('symlink skeleton path')
+            raw = path.read_bytes(); d = strict_json(raw)
         except (OSError, ValueError) as e: self.skeleton_problem[w] = ('FAIL', f'the skeleton file cannot be read: {type(e).__name__}'); return
         got = hashlib.sha256(raw).hexdigest()
         if got != ref.get('sha256'): self.skeleton_problem[w] = ('FAIL', f'the skeleton file is {got[:12]}, the movement names {str(ref.get("sha256"))[:12]}'); return
+        # A made-up fixture can be deliberately reused across numerical test
+        # actors; a real actor's skeleton identity cannot be silently substituted.
+        if d.get('fixture') is not True and d.get('character') != ref.get('character', w):
+            self.skeleton_problem[w] = ('FAIL', f'the skeleton character {d.get("character")!r} is not the declared actor character {ref.get("character", w)!r}'); return
         try: self.skeleton[w] = Skeleton(d)
         except (ValueError, KeyError, TypeError, AttributeError) as e: self.skeleton_problem[w] = ('FAIL', f'the skeleton file cannot be used: {e}')
 
@@ -236,9 +298,26 @@ class Motion:
     def index(self, r): return np.arange(max(0, r[0]), min(self.n - 1, r[1]) + 1)
 
 
+def clocked(M, registry):
+    """(findings that end a gate here, or None; is the clock in order). Movement whose clock check failed is not judged at all. Where the clock check asks a person, nothing may PASS."""
+    C = timeline(M); bad = [f['observed'] for f in C if f['verdict'] == 'FAIL']; asks = [f['observed'] for f in C if f['verdict'] == 'NEEDS REVIEW']
+    return ([finding(M, r['id'], 'FAIL', 'all', 'a movement whose clock check has passed (TMP-01)', 'not judged: ' + '; '.join(bad)) for r in registry] if bad else None), asks
+def doubted(F, asks):
+    for f in F:
+        if asks and f['verdict'] == 'PASS': f.update(verdict='NEEDS REVIEW', observed=f"{f['observed']} | the clock check asks a person: {asks[0]}")
+    return F
+
+
+def rate_fraction(hz):
+    if isinstance(hz, (list, tuple)) and len(hz) == 2 and all(whole(x) and x > 0 for x in hz): return Fraction(*hz)
+    return Fraction(hz) if whole(hz) and hz > 0 else None
+
 def rate(hz):
-    if isinstance(hz, (list, tuple)) and len(hz) == 2 and all(whole(x) and x > 0 for x in hz): return hz[0] / hz[1]
-    return float(hz) if whole(hz) and hz > 0 else None
+    q = rate_fraction(hz)
+    if q is None:return None
+    try: f=float(q)
+    except OverflowError:return None
+    return f if math.isfinite(f) and f>0 else None
 def span(r): return isinstance(r, (list, tuple)) and len(r) == 2 and all(whole(x) for x in r) and 0 <= r[0] <= r[1]
 
 
@@ -252,16 +331,35 @@ def across(v, axis): return v - axis * dot(v, axis)[..., None]
 def angle(u, v): return np.degrees(np.arctan2(norm(np.cross(u, v)), dot(u, v)))            # exact for tiny angles, unlike arccos
 def steps(M, seconds): return max(1, round(M.hz * seconds))
 def less(v, noise): return np.where(np.isfinite(v), np.maximum(0., v - noise), np.nan)
+def seen(v, noise, limit):
+    """a value can only be judged when rounding alone cannot reach the limit"""
+    return v if noise < np.min(limit) else np.full(np.shape(v), np.nan)
 
 
 def speed(M, P): return less(norm(np.diff(P, axis=0)), math.sqrt(3) * M.q) * M.hz
+def accel_noise(M, seconds=FINE): return 2 * math.sqrt(3) * M.q * (M.hz / steps(M, seconds))**2
+def jerk_noise(M, seconds=FINE): return 4 * math.sqrt(3) * M.q * (M.hz / steps(M, seconds))**3
 def accel(M, P, seconds=FINE):
-    """second difference over a fixed time, less the most that rounding could add; the first value belongs to sample k"""
+    """second difference over a fixed time, less the most that rounding could add; the first value belongs to sample k. seconds=0: over one native sample"""
     k = steps(M, seconds)
-    return less(norm(P[2 * k:] - 2 * P[k:-k] + P[:-2 * k]), 2 * math.sqrt(3) * M.q) * (M.hz / k)**2, k
+    return less(norm(P[2 * k:] - 2 * P[k:-k] + P[:-2 * k]) * (M.hz / k)**2, accel_noise(M, seconds)), k
 def jerk(M, P, seconds=FINE):
     k = steps(M, seconds)
-    return less(norm(P[3 * k:] - 3 * P[2 * k:-k] + 3 * P[k:-2 * k] - P[:-3 * k]), 4 * math.sqrt(3) * M.q) * (M.hz / k)**3, k
+    return less(norm(P[3 * k:] - 3 * P[2 * k:-k] + 3 * P[k:-2 * k] - P[:-3 * k]) * (M.hz / k)**3, jerk_noise(M, seconds)), k
+
+
+def shake(M, change, noise):
+    """(size at every sample, first sample) of a movement that turns back at every step: change(s) gives the steps over s samples, as vectors.
+    Three bends in a row that point against each other, for every step up to 1/120 s; half of the smallest is the size. One sample out of place by d gives d / 2.
+    A real change of direction bends one way, or the other way once. noise: the most that rounding can add to one bend"""
+    out = None
+    for s in range(1, steps(M, FINE) + 1):
+        D = change(s); B = D[s:] - D[:-s]; L = norm(B); against = dot(B[s:], B[:-s]) < -.5 * L[s:] * L[:-s]
+        if len(B) <= 2 * s: break
+        size = np.minimum(np.minimum(L[:-2 * s], L[s:-s]), L[2 * s:]); size = np.where(np.isfinite(size), np.where(against[:-s] & against[s:], size, 0.), np.nan); full = np.zeros(len(D)); full[:] = np.nan
+        full[s:s + len(size)] = less(size, noise) / 2                   # the middle of the three bends is at sample 2 s
+        full = np.concatenate([np.full(s, np.nan), full])[:M.n]; full = np.concatenate([full, np.full(M.n - len(full), np.nan)]); out = full if out is None else np.fmax(out, full)
+    return (np.full(M.n, np.nan) if out is None else out)[2:M.n - 2], 2
 
 
 def frame(left, up):
@@ -284,9 +382,10 @@ def rotation(F, k):
 
 
 def spin(M, F, width):
-    """turning speed at every sample step, and turning acceleration over a fixed time; `width` is the distance the direction was measured across"""
-    noise = math.degrees(2 * math.sqrt(3) * M.q / width); k = steps(M, 1 / 60); R = rotation(F, k) * (M.hz / k)
-    return less(norm(rotation(F, 1)), noise) * M.hz, less(norm(R[k:] - R[:-k]), 2 * noise * M.hz / k) * (M.hz / k), k
+    """(turning speed at every sample step, turning acceleration over a fixed time, its step, shake in degrees); `width` is the distance the direction was measured across"""
+    noise = math.degrees(2 * math.sqrt(3) * M.q / width); k = steps(M, 1 / 60); R = rotation(F, k) * (M.hz / k); v = less(norm(rotation(F, 1)), noise) * M.hz
+    a = less(norm(R[k:] - R[:-k]), 2 * noise * M.hz / k) * (M.hz / k); w = shake(M, lambda s: rotation(F, s), 2 * noise)[0]
+    return seen(v, noise * M.hz, TURN['plain'][0]), seen(a, 2 * noise * (M.hz / k)**2, TURN_ACCEL[0]), k, seen(w, noise, SHAKE_TURN[1])
 
 
 def mask_of(M, w, kind, pad=0):
@@ -310,6 +409,8 @@ def timeline(M):
     R = [finding(M, 'TMP-01', 'FAIL' if bad else 'PASS', 'all', 'sample k says it is k, from 0 to N with both ends', '; '.join(bad) or f'{M.n} samples at {M.hz:g} a second, all in place', right, at=(off[0], off[-1]) if off.size else None, about='clock')]
     if bad and whole(N): R[0]['missing'] = [x for x in want if x not in have][:50]
     if M.hz < MIN_HZ: R.append(finding(M, 'TMP-01', 'NEEDS REVIEW', 'all', f'{MIN_HZ} samples a second or more', f'{M.hz:g}: a fault can sit between two samples', about='rate'))
+    if M.unsupported_contacts:
+        R.append(finding(M,'TMP-01','NEEDS REVIEW','all','every contact has an applicable physical checker','object-object contacts not judged by actor support/grasp: '+', '.join(M.unsupported_contacts),[],M.unsupported_contacts,'contact',about='contact coverage'))
     return R + [presence(M, w) for w in M.actors]
 
 
@@ -328,6 +429,8 @@ def presence(M, w):
 def order(M):
     R = []; exp = 'the whole body never steps back for one sample against the samples on both sides, and never stops for one sample inside a movement'
     for w in M.actors:
+        if not M.X[w]:
+            R.append(finding(M,'TMP-02','NEEDS REVIEW',w,exp,'actor has no stored joints',None,M.need[w]));continue
         P = np.concatenate([M.X[w][j] for j in sorted(M.X[w])], 1); have = np.isfinite(P).all(1); D = np.nan_to_num(np.diff(P, axis=0)); L = norm(D); floor = max(1e-7, 4 * M.q * math.sqrt(D.shape[1]))
         cos = lambda i, j: dot(D[i], D[j]) / np.maximum(1e-12, L[i] * L[j])
         a, b, c = slice(None, -2), slice(1, -1), slice(2, None); near = np.minimum(L[a], L[c])
@@ -352,30 +455,32 @@ def evidence(M):
 
 def joint_motion(M):
     """TMP-04, TMP-05, TMP-06"""
-    R = []
+    R = []; off = f'; rounding adds up to {accel_noise(M):.2g} over 1/120 s and {accel_noise(M, 0):.2g} over one sample, already taken off'
     for w in M.actors:
-        hit = mask_of(M, w, 'impact', 2 * steps(M, FINE)); V, A, J = {}, {}, {}
+        hit = mask_of(M, w, 'impact', 2 * steps(M, FINE)); V, A, J, S = {}, {}, {}, {}
         for j, P in M.X[w].items():
             g = group(j); fail, look = ACCEL[g]; more = lambda first, size, times: np.where(part(hit, first, size), times, 1.)
-            v = speed(M, P); lim = SPEED[g] * more(1, v.size, EVENT_SPEED); V[j] = (v, lim, lim, 1)
-            a, k = accel(M, P); f = more(k, a.size, EVENT_ACCEL); A[j] = (a, fail * f, look * f, k)
-            b, k = jerk(M, P); f = more(k, b.size, EVENT_ACCEL) * 2 / JERK_TIME; J[j] = (b, fail * f, look * f, k)
+            v = speed(M, P); lim = SPEED[g] * more(1, v.size, EVENT_SPEED); V[j] = (seen(v, math.sqrt(3) * M.q * M.hz, lim), lim, lim, 1)
+            for name, t in ((j, FINE), (j + ' over one sample', 0)): a, k = accel(M, P, t); f = more(k, a.size, EVENT_ACCEL); A[name] = (seen(a, accel_noise(M, t), fail), fail * f, look * f, k)
+            b, k = jerk(M, P); f = more(k, b.size, EVENT_ACCEL) * 2 / JERK_TIME; J[j] = (seen(b, jerk_noise(M), fail * 2 / JERK_TIME), fail * f, look * f, k)
+            s, k = shake(M, lambda s: P[s:] - P[:-s], 2 * math.sqrt(3) * M.q); S[j + ' shakes'] = (seen(s, math.sqrt(3) * M.q, SHAKE[1]), *SHAKE, k)
         a, k = accel(M, M.joint(w, 'pelvis') * [1, 0, 1], FRAME); lim = GROUND_ACCEL * np.where(part(hit, k, a.size), EVENT_ACCEL, 1.); A['pelvis along the ground'] = (a, lim, lim, k)
         R += judge(M, 'TMP-04', w, V, 'trunk 9.5, head 11, all other joints 17 m/s; 1.2 times in a measured impact', 'm/s')
-        R += judge(M, 'TMP-05', w, A, f'trunk and head {ACCEL["trunk"][0]:g}, other joints {ACCEL["other"][0]:g}, trunk along the ground {GROUND_ACCEL:g} m/s2; twice that in a measured impact', 'm/s2')
-        R += judge(M, 'TMP-06', w, J, 'the acceleration limit is not reversed in less than 1/60 s', 'm/s3')
+        R += judge(M, 'TMP-05', w, A, f'trunk and head {ACCEL["trunk"][0]:g}, other joints {ACCEL["other"][0]:g}, trunk along the ground {GROUND_ACCEL:g} m/s2; twice that in a measured impact{off}', 'm/s2')
+        R += judge(M, 'TMP-06', w, J, 'the acceleration limit is not reversed in less than 1/60 s', 'm/s3') + judge(M, 'TMP-06', w, S, f'no joint goes back and forth by more than {SHAKE[0] * 1000:g} mm within steps of 1/120 s or less, also in an impact', 'm')
     return R
 
 
+_STILL = f'nothing turns back and forth by more than {SHAKE_TURN[0]:g} degree within steps of 1/120 s or less'
 def turning(M):
     R = []
     for w in M.actors:
-        turn = mask_of(M, w, 'turn', 1); T, A = {}, {}
+        turn = mask_of(M, w, 'turn', 1); T, A, S = {}, {}, {}
         for name, F, width in (('pelvis', pelvis_frame(M, w), .1), ('chest', chest_frame(M, w), .2)):
-            v, a, k = spin(M, F, width); T[name] = (v, *(np.where(turn[1:], TURN['turn'][i], TURN['plain'][i]) for i in (0, 1)), 1)
+            v, a, k, s = spin(M, F, width); S[name + ' shakes'] = (s, *SHAKE_TURN, 2); T[name] = (v, *(np.where(turn[1:], TURN['turn'][i], TURN['plain'][i]) for i in (0, 1)), 1)
             f = np.where(part(mask_of(M, w, 'turn', k) | mask_of(M, w, 'impact', k), k, a.size), 2., 1.); A[name + ' (acceleration)'] = (a, TURN_ACCEL[0] * f, TURN_ACCEL[1] * f, k)
         R += judge(M, 'TMP-07', w, T, 'the body turns at 1080 degrees a second at most, 2160 in a turn that is declared and measured', 'degrees/s')
-        R += judge(M, 'TMP-07', w, A, f'the turn builds at {TURN_ACCEL[0]:g} degrees/s2 at most, twice that in a measured turn or impact', 'degrees/s2')
+        R += judge(M, 'TMP-07', w, A, f'the turn builds at {TURN_ACCEL[0]:g} degrees/s2 at most, twice that in a measured turn or impact', 'degrees/s2') + judge(M, 'TMP-07', w, S, _STILL, 'degrees')
     return R
 
 
@@ -389,8 +494,14 @@ def agreement(M):
     R = []; exp = f'every joint within {AGREE * 1000:g} mm of where root and local rotations put it; the root faces the front that hips and shoulders give, within {FACING[0]:g} degrees'
     for w in M.actors:
         T, sk = M.turn[w], M.skeleton.get(w); tracks = {'pelvis against root': (norm(M.joint(w, 'pelvis') - M.root[w]), AGREE, AGREE, 0)}
+        # Reconstruct all joints from the declared root and world rotations,
+        # never from an already erroneous stored parent position. Otherwise
+        # sub-millimetre errors at each edge can accumulate along a whole chain.
+        FK = {'pelvis': M.root[w]}
         for j in JOINTS[1:]:
-            off = sk.offsets.get(j) if sk else None; there = M.joint(w, PARENT[j]) + T[PARENT[j]] @ off if off is not None else np.full((M.n, 3), np.nan)
+            off = sk.offsets.get(j) if sk else None
+            there = FK[PARENT[j]] + T[PARENT[j]] @ off if off is not None else np.full((M.n, 3), np.nan)
+            FK[j]=there
             tracks[j] = (norm(M.joint(w, j) - there), AGREE, AGREE, 0)
         R += judge(M, 'TMP-08', w, tracks, exp, 'm', source='joints, rotations and skeleton file') + judge(M, 'TMP-08', w, {'front of the root': (angle(T['pelvis'][:, :, 2], measured_front(M, w)[:, 2]), *FACING, 0)}, exp, 'degrees')
     return R
@@ -401,9 +512,9 @@ def head(M):
     for w in M.actors:
         C = chest_frame(M, w); up = C[:, 1]; H = M.turn[w]['head'] if 'head' in M.turn[w] else np.full((M.n, 3, 3), np.nan); front = H[:, :, 2]; tall = M.joint(w, 'head_top') - M.joint(w, 'neck')
         T = {'tilt from the spine': (angle(unit(tall), up), HEAD_ANGLE, HEAD_ANGLE, 0), 'turn from the chest': (angle(unit(across(front, up)), C[:, 2]), HEAD_ANGLE, HEAD_ANGLE, 0)}
-        v, a, k = spin(M, np.swapaxes(H, 1, 2), .2); turn = mask_of(M, w, 'turn', 1)[1:]
+        v, a, k, s = spin(M, np.swapaxes(H, 1, 2), .2); turn = mask_of(M, w, 'turn', 1)[1:]
         R += judge(M, 'TMP-09', w, T, exp, 'degrees', source='joints and head rotation') + judge(M, 'TMP-09', w, {'turning speed': (v, *(np.where(turn, TURN['turn'][i], TURN['plain'][i]) for i in (0, 1)), 1)}, exp, 'degrees/s', source='head rotation')
-        R += judge(M, 'TMP-09', w, {'turning acceleration': (a, 2 * TURN_ACCEL[0], 2 * TURN_ACCEL[1], k)}, exp, 'degrees/s2', source='head rotation')
+        R += judge(M, 'TMP-09', w, {'turning acceleration': (a, 2 * TURN_ACCEL[0], 2 * TURN_ACCEL[1], k)}, exp, 'degrees/s2', source='head rotation') + judge(M, 'TMP-09', w, {'head shakes': (s, *SHAKE_TURN, 2)}, _STILL, 'degrees', source='head rotation')
     return R
 
 
@@ -430,7 +541,7 @@ LIMB = dict(elbow=('shoulder', 'elbow', 'wrist'), knee=('hip', 'knee', 'ankle'),
 def limbs(M):
     R = []; exp = 'elbow and wrist 2500, knee and ankle 2000, shoulder and hip 2160 degrees a second at most (MOV-11, MOV-10); the bend keeps its side'
     for w in M.actors:
-        speeds, builds, bends, jumps = {}, {}, {}, {}; k = steps(M, 1 / 60); body = dict(elbow=chest_frame(M, w), knee=pelvis_frame(M, w))
+        speeds, builds, bends, jumps, shakes = {}, {}, {}, {}, {}; k = steps(M, 1 / 60); body = dict(elbow=chest_frame(M, w), knee=pelvis_frame(M, w))
         free = np.where(speed(M, M.joint(w, 'pelvis') * [1, 0, 1]) > RUN_SPEED, FLEX_REVIEW['run'], FLEX_REVIEW['free'])
         for s in SIDES:
             for name, chain in LIMB.items():
@@ -438,12 +549,14 @@ def limbs(M):
                 still = speed(M, c) < .015 * 24                          # the end of the limb held still, as MOV-11
                 speeds[s + name] = (less(np.abs(np.diff(f)), noise) * M.hz, FLEX[name], np.where(still, FLEX_REVIEW['held'], free), 1)
                 builds[s + name] = (less(np.abs(f[2 * k:] - 2 * f[k:-k] + f[:-2 * k]), 4 * noise) * (M.hz / k)**2, *FLEX_ACCEL, k)
+                small = [max(.02, v[np.isfinite(v)].min(initial=1.)) for v in (norm(b - a), norm(c - b))]; each = math.degrees(math.sqrt(3) * M.q * (1 / small[0] + 1 / small[1]))      # what rounding does to one angle
+                shakes[s + name + ' shakes'] = (seen(shake(M, lambda d: (f[d:] - f[:-d])[:, None], 4 * each)[0], 2 * each, SHAKE_TURN[1]), *SHAKE_TURN, 2)
                 if name in body:
                     tw = bend_turn(body[name], a, b, c); bends[s + name + ' bend side'] = (less(np.abs(tw), 4 * noise) * M.hz, *BEND, 1); jumps[s + name + ' bend side'] = (bend_jumps(M, tw, a, c), 1., 1., 0)
             for name, F, a, b in (('shoulder', body['elbow'], 'shoulder', 'elbow'), ('hip', body['knee'], 'hip', 'knee')):
                 d = local(F, unit(M.joint(w, s + b) - M.joint(w, s + a))); speeds[s + name] = (less(angle(d[:-1], d[1:]), math.degrees(40 * M.q)) * M.hz, FLEX[name], free, 1)
         R += judge(M, 'TMP-10', w, speeds, exp, 'degrees/s') + judge(M, 'TMP-10', w, bends, exp, 'degrees/s')
-        R += judge(M, 'TMP-10', w, builds, f'joint angles build speed at {FLEX_ACCEL[0]:g} degrees/s2 at most', 'degrees/s2')
+        R += judge(M, 'TMP-10', w, builds, f'joint angles build speed at {FLEX_ACCEL[0]:g} degrees/s2 at most', 'degrees/s2') + judge(M, 'TMP-10', w, shakes, _STILL, 'degrees')
         R += judge(M, 'TMP-10', w, jumps, 'the bend does not jump to a new side within 1/24 s, or swing round while the limb is held still', 'degrees in 1/24 s')
     return R
 
@@ -521,16 +634,16 @@ def entry(id, purpose, applies_to, unit, tolerance, source, controls, faults, fa
 
 _ALL = ['still', 'walk', 'run', 'turn', 'stop']
 REGISTRY = [
-    entry('TMP-01', 'the movement has every sample at its time', 'movement', 'samples', {'min_hz': MIN_HZ}, 'FOUNDATION.md space and time; TL-01, TL-02; min_hz engineering choice', _ALL, ['missing sample', 'samples shuffled', 'body missing while present']),
+    entry('TMP-01', 'the movement has every sample at its time', 'movement', 'samples', {'min_hz': MIN_HZ}, 'FOUNDATION.md space and time; TL-01, TL-02; min_hz engineering choice', _ALL, ['missing sample', 'samples shuffled', 'body missing while present', 'true in place of sample 1']),
     entry('TMP-02', 'samples are in order', 'actor', 'samples', 'none', 'engineering choice', _ALL, ['two poses swapped', 'pose repeated']),
     entry('TMP-03', 'joints and skeleton are there', 'actor', 'joints', {'quaternion': QUATERNION}, 'FOUNDATION.md', _ALL, ['joint missing for one sample', 'rotation not of unit length', 'skeleton file changed'], inputs=('motion-3', 'skeleton')),
     entry('TMP-04', 'joint speed', 'actor', 'samples', SPEED, 'movement.py MOV-02', _ALL, ['hand jumps for one sample']),
     entry('TMP-05', 'joint acceleration', 'actor', 'samples', {**ACCEL, 'ground': GROUND_ACCEL}, 'blocking.py BLK-02 along the ground; others engineering choice derived from MOV-02', _ALL, ['hand jerks 5 cm']),
-    entry('TMP-06', 'joint jerk', 'actor', 'samples', {'reversal_s': JERK_TIME}, 'engineering choice', _ALL, ['pelvis pops 1 cm for one sample']),
-    entry('TMP-07', 'body turning', 'actor', 'samples', {**TURN, 'accel': TURN_ACCEL}, 'MOV-10 90 degrees a frame at 24; halved when undeclared; acceleration engineering choice', _ALL, ['body turns 180 in one sample', 'declared turn does not excuse a flip']),
+    entry('TMP-06', 'joint jerk', 'actor', 'samples', {'reversal_s': JERK_TIME, 'shake_m': SHAKE}, 'engineering choice', _ALL + ['quick arm', 'quick arm, rounded', 'run, rounded'], ['pelvis pops 1 cm for one sample', 'hand shakes 1 mm at every sample', 'whole body shakes 1 mm at every sample', 'hand shakes 1 mm, 60 times a second', 'hand jitters 1.5 mm for one sample']),
+    entry('TMP-07', 'body turning', 'actor', 'samples', {**TURN, 'accel': TURN_ACCEL, 'shake_deg': SHAKE_TURN}, 'MOV-10 90 degrees a frame at 24; halved when undeclared; acceleration engineering choice', _ALL, ['body turns 180 in one sample', 'declared turn does not excuse a flip', 'body shakes 2 degrees at every sample']),
     entry('TMP-08', 'joints, rotations and front agree', 'actor', 'samples', {'joint_m': AGREE, 'front_deg': FACING}, 'FOUNDATION.md; size engineering choice', _ALL, ['joint moved off its rotation', 'root turned round'], inputs=('motion-3', 'skeleton')),
-    entry('TMP-09', 'head against chest', 'actor', 'samples', HEAD_ANGLE, 'movement.py MOV-04; speed as TMP-07', _ALL, ['head flipped for one sample']),
-    entry('TMP-10', 'limb joint speed and bend side', 'actor', 'samples', {**FLEX, 'accel': FLEX_ACCEL, 'bend': BEND}, 'movement.py MOV-10, MOV-11; acceleration engineering choice', _ALL, ['elbow snaps', 'knee bends to the other side']),
+    entry('TMP-09', 'head against chest', 'actor', 'samples', HEAD_ANGLE, 'movement.py MOV-04; speed as TMP-07', _ALL, ['head flipped for one sample', 'head shakes 2 degrees at every sample']),
+    entry('TMP-10', 'limb joint speed and bend side', 'actor', 'samples', {**FLEX, 'accel': FLEX_ACCEL, 'bend': BEND}, 'movement.py MOV-10, MOV-11; acceleration engineering choice', _ALL, ['elbow snaps', 'knee bends to the other side', 'elbow shakes 2 degrees at every sample']),
     entry('TMP-11', 'left and right keep their sides', 'actor', 'pairs', 'none', 'engineering choice', _ALL, ['legs swap for good in one sample']),
     entry('TMP-12', 'bone length', 'actor', 'samples', LENGTH, 'movement.py MOV-08', _ALL, ['forearm 5 percent long']),
     entry('TMP-13', 'declared events are real', 'event', 'events', EVENT_LONGEST, 'FRC-04; others engineering choice', ['turn', 'fall over an edge'], ['impact declared, nothing hits', 'turn declared, no turn']),

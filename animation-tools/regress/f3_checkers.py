@@ -2,17 +2,20 @@
 Made-up bodies and movements, built here from physics and not from any story. Three kinds of case:
   control   a sound movement: no rule may FAIL. A rule that says NEEDS REVIEW must be on the control's own list, so a doubt is never silent
   fault     one thing is broken in a control: the INTENDED rule must fail, and must not have failed in the control
+  doubt     something cannot be known: the rule must ask a person, and may neither pass nor fail
   form      findings, registries and files keep the shared contract
+Every case runs at 120, 240 and 480 samples a second, unless its line says otherwise. F3_PROCESSES says how many run side by side (2).
 A body is moved by its centre of mass: the feet are planted first, then the centre of mass is solved from where the ground pushes
 (F C - h C'' = F p), then the pelvis is put where that centre of mass needs it, then legs and arms are solved to their targets."""
-import copy, hashlib, json, math, shutil, subprocess, sys, tempfile, time
+import atexit, hashlib, json, math, multiprocessing, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'gates'))
 import grasp, support, temporal, timeline
 
 G, UP = 9.81, np.array([0., 1., 0.])
-FOLDER = Path(tempfile.mkdtemp(prefix='f3_'))
+FOLDER = Path(tempfile.mkdtemp(prefix='f3_')); atexit.register(shutil.rmtree, FOLDER, True)      # each process has its own
+RATES = (120, 240, 480)
 ANKLE, SOLE = .07, .06                       # ankle height; the middle of the sole is this far in front of the ankle
 
 
@@ -91,7 +94,7 @@ def closed_hand(radius, gap=.001):
         p = np.array([-O[f'L{f}1'][1], 0.]); way = -1 if f == 'thumb' else 1; A = []
         for n in (2, 3, 4):
             l = float(np.linalg.norm(O[f'L{f}{n}'])); v = centre - p; L = np.linalg.norm(v); a = math.atan2(v[1], v[0]) - way * math.acos(np.clip((l * l + L * L - ring * ring) / (2 * l * L), -1, 1))      # the next joint on the ring, going round
-            if way < 0: a = a % (2 * math.pi)
+            a = a % (2 * math.pi) if way < 0 else a + 2 * math.pi * (bool(A) and a < A[-1])      # a finger closes one way only: the next bone is always further round
             A.append(a); p = p + l * np.array([math.cos(a), math.sin(a)])
         out[f] = A
     return out
@@ -115,7 +118,7 @@ OPEN = {s: hand_turns(s, np.zeros(1)) for s in 'LR'}
 class Body:
     """what a body is asked to do. Arrays have one row per sample."""
     def __init__(self, n, com):
-        z = np.zeros(n); self.n, self.com, self.yaw, self.pitch, self.head, self.loose = n, com, z, z, z, z; self.feet, self.foot_yaw = {}, dict(L=z, R=z)
+        z = np.zeros(n); self.n, self.com, self.yaw, self.pitch, self.head, self.loose = n, com, z, z, z, z; self.feet, self.foot_yaw, self.foot_pitch = {}, dict(L=z, R=z), dict(L=z, R=z)
         self.arm = {s: (z, z + 12.) for s in 'LR'}; self.wrist, self.hand, self.fingers = {}, {}, {}      # arm: degrees forward at the shoulder, bend of the elbow
 
     def pose(self, p):
@@ -126,8 +129,9 @@ class Body:
         step('head', trunk @ about('y', self.head)); step('head_top')
         for s in 'LR':
             step(s + 'hip'); free = P[s + 'hip'] + yaw @ np.array([0, -.80, .06]); at = self.feet[s] * (1 - self.loose[:, None]) + free * self.loose[:, None] if s in self.feet else free
-            knee = bend(P[s + 'hip'], at, .43, .42, front); W[s + 'hip'] = limb_frame(knee - P[s + 'hip'], front); step(s + 'knee', limb_frame(at - knee, front)); step(s + 'ankle', about('y', self.foot_yaw[s] if s in self.feet else self.yaw))
-            for j in ('heel', 'ball', 'toe', 'clavicle', 'shoulder'): step(s + j)
+            knee = bend(P[s + 'hip'], at, .43, .42, front); W[s + 'hip'] = limb_frame(knee - P[s + 'hip'], front); step(s + 'knee', limb_frame(at - knee, front)); way = about('y', self.foot_yaw[s] if s in self.feet else self.yaw); step(s + 'ankle', way @ about('x', self.foot_pitch[s]))
+            step(s + 'heel'); step(s + 'ball', way @ about('x', np.minimum(0, self.foot_pitch[s])))      # with the heel up the toes stay flat
+            for j in ('toe', 'clavicle', 'shoulder'): step(s + j)
             if s in self.wrist: elbow = bend(P[s + 'shoulder'], self.wrist[s], .28, .26, -front - UP); W[s + 'shoulder'] = limb_frame(elbow - P[s + 'shoulder'], front + .3 * UP); step(s + 'elbow', limb_frame(self.wrist[s] - elbow, front + .3 * UP))
             else: a, b = self.arm[s]; W[s + 'shoulder'] = trunk @ about('x', -a); step(s + 'elbow', W[s + 'shoulder'] @ about('x', -b))
             step(s + 'wrist', self.hand.get(s)); step(s + 'hand'); turns = self.fingers.get(s) or OPEN[s]
@@ -153,9 +157,11 @@ class Scene:
     def contact(self, actor, part, patch, to, hold, mode='plant', load=.5, unit_='BW', **i):
         self.contacts.append(dict(id=f'c{len(self.contacts)}', a=dict(actor=actor, part=part, patch=patch), b=to, mode=mode, i={**dict(approach=None, acquire=hold[0], hold=list(hold), release=hold[1]), **i}, load=dict(claim=load, unit=unit_), reason='test'))
     def stand(self, actor, s, t0, t1, on='ground', mode='plant', load=.5, toes=True):
+        """a whole foot down. load is that of the foot: 80 percent on the sole and 20 on the toes, in body weights"""
+        for part, patch, share in (('foot', 'sole', .8), ('toes', 'toe', .2)) if toes else (('foot', 'sole', 1.),): self.press(actor, s, part, patch, t0, t1, on, mode, load * share)
+    def press(self, actor, s, part, patch, t0, t1, on='ground', mode='plant', load=.5):
         hold = [max(0, math.ceil(t0 * self.hz - 1e-6)), min(self.n - 1, math.floor(t1 * self.hz + 1e-6))]
-        for part, patch in (('foot', 'sole'), ('toes', 'toe'))[:1 + toes]:
-            if hold[1] >= hold[0]: self.contact(actor, s + part, s + patch, dict(object=on, surface=on, patch=None), hold, mode, load)
+        if hold[1] >= hold[0]: self.contact(actor, s + part, s + patch, dict(object=on, surface=on, patch=None), hold, mode, round(load, 6))
 
     def data(self):
         r = lambda a, d: np.round(a, d).tolist(); rows = [dict(i=k, actors={}) for k in range(self.n)]; full = lambda R: np.broadcast_to(R, (self.n, 3, 3))
@@ -203,11 +209,11 @@ def cycle(count, period, both, places, x):
     return [('LR'[k % 2], k * period - both / 2 if k > 1 else -1., (k + 1) * period + both / 2 if k < count - 2 else 99., x * (1 if k % 2 == 0 else -1), places[k] - SOLE, 0.) for k in range(count)]
 
 
-def stepping(sc, P, height, load=1.):
+def stepping(sc, P, height, load=1., last=1.):
     b = follow(sc, P, height); b.solve(); sc.bodies['p'] = (b, 'p')
-    for q in P: sc.stand('p', q[0], q[1], q[2], load=load)
+    for q in P: sc.stand('p', q[0], q[1], q[2], load=last if q is P[-1] else load)
     return sc
-def walk(hz): return stepping(Scene(hz, 2.).ground(), cycle(5, .5, .15, [0, .45, .9, 1.35, 1.8], .06), .84)
+def walk(hz): return stepping(Scene(hz, 2.3).ground(), cycle(5, .5, .15, [0, .45, .9, 1.35, 1.8], .06), .84, last=.5)      # it ends on both feet
 def stop(hz): return stepping(Scene(hz, 2.6).ground(), cycle(5, .4, .12, [0., .48, .9, 1.1, 1.1], .06), .82)      # from a walk of 1.2 m/s to standing
 
 
@@ -295,33 +301,77 @@ def hang(hz, gap=0.):
 
 def touching(hz, gap=0.):
     """an open hand laid on a forearm"""
-    sc = pull(hz, load=False, gap=gap, fist=.12, thumb_way=-1); sc.contacts[-1].update(mode='touch', load=dict(claim=0, unit='N')); return sc
+    sc = pull(hz, load=False, gap=gap, fist=.12, thumb_way=-1); h = [sc.k(.5), sc.k(1.6)]; sc.contacts[-1].update(mode='touch', load=dict(claim=0, unit='N')); sc.contacts[-1]['i'].update(acquire=h[0], hold=h, release=h[1] + 1); return sc      # it lies there from .5 s on
+
+
+def tilt(b, s, pitch, edge):
+    """the foot turned about its own cross axis over an edge of its underside, `edge` metres in front of the ankle; degrees, + is toes down"""
+    a = np.radians(pitch); z = 0 * a; y0, z0 = -ANKLE, edge; b.foot_pitch[s] = pitch; b.feet[s] = b.feet[s] + np.stack([z, y0 - (y0 * np.cos(a) - z0 * np.sin(a)), z0 - (y0 * np.sin(a) + z0 * np.cos(a))], 1)
+def one_foot(hz, seconds=1.):
+    """on the left foot; the right one is free to touch with a part of its sole and carries nothing"""
+    sc = Scene(hz, seconds).ground(); b = follow(sc, [('L', 0, 99, .0, -SOLE, 0.), ('R', 0, 99, -.16, -SOLE, 0.)], STAND); b.com = b.com * [0, 1, 1]; sc.bodies['p'] = (b, 'p'); sc.stand('p', 'L', 0, 99, load=1.); return sc, b
+
+
+def heel_only(hz): sc, b = one_foot(hz); tilt(b, 'R', np.full(sc.n, -12.), -.05); b.solve(); sc.press('p', 'R', 'foot', 'heel', 0, 99, load=0.); return sc
+def toe_only(hz): sc, b = one_foot(hz); tilt(b, 'R', np.full(sc.n, 25.), .13); b.solve(); sc.press('p', 'R', 'toes', 'toe', 0, 99, load=0.); return sc
+def rolling(hz):
+    """heel, whole foot, ball, toes"""
+    sc, b = one_foot(hz); t = sc.t; base = b.feet['R'].copy(); down, up = -12 * (1 - ease((t - .2) / .2)), 30 * ease((t - .6) / .2); tilt(b, 'R', down, -.05); first = b.feet['R']; b.feet['R'] = base; tilt(b, 'R', up, .13)
+    b.feet['R'] = np.where((t < .5)[:, None], first, b.feet['R']); b.foot_pitch['R'] = down + up; b.solve()
+    sc.press('p', 'R', 'foot', 'heel', 0, .34, load=0.); sc.press('p', 'R', 'foot', 'sole', .34, .63, load=0.); sc.press('p', 'R', 'foot', 'ball', .64, .70, load=0.); sc.press('p', 'R', 'toes', 'toe', .37, 99, load=0.); return sc
+
+
+def quick_arm(hz):
+    """a fast throw of one arm: the hand reaches about 7 m/s"""
+    sc = Scene(hz, 1.).ground(); b = standing(sc); go = ease((sc.t - .35) / .30); b.arm['R'] = (-20 + 110 * go, 100 - 80 * go); b.solve(); return sc
+
+
+def fine(name):
+    """a control with its joints rounded to a tenth of a millimetre"""
+    def make(hz):
+        sc = CONTROLS[name][0](hz); data = sc.data()
+        for row in data['samples']:
+            for a in row['actors'].values(): a['joints'] = {j: [round(x, 4) for x in p] for j, p in a['joints'].items()}; a['root']['p'] = a['joints']['pelvis']
+        sc.data = lambda: data; return sc
+    return make
 
 
 # name: (builder, rates, {rule that asks for a person here: why})
-CONTROLS = {'still': (still, (120, 240), {}), 'walk': (walk, (120, 240), {}), 'run': (run, (120, 240), {}), 'turn': (turn, (120, 240), {}), 'stop': (stop, (120, 240), {}), 'braced slide': (slide, (120, 240), {'SUP-06': 'an authored slide always goes to a person, as in BLK-05'}),
-            'foot partly over an edge': (edge, (120, 240), {}), 'fall over an edge': (fall, (120, 240), {}), 'short contact': (tap, (120, 240), {}), 'standing on a moving cart': (cart, (240,), {}), 'grip and pull': (pull, (120, 240), {}),
-            'hanging from a hold': (hang, (240,), {'GRP-05': 'taking hold is before the file', 'GRP-07': 'the load arrives before the file'}), 'touch': (touching, (240,), {})}
+PLAIN = {n: (f, RATES, {}) for n, f in dict([('still', still), ('walk', walk), ('run', run), ('turn', turn), ('stop', stop), ('foot partly over an edge', edge), ('fall over an edge', fall), ('short contact', tap), ('standing on a moving cart', cart), ('touch', touching),
+                                             ('on the heel only', heel_only), ('on the toes only', toe_only), ('rolling foot', rolling), ('quick arm', quick_arm), ('run, rounded', fine('run')), ('quick arm, rounded', fine('quick arm'))]).items()}
+_HANG = 'the load arrives before the file, so the hold is not proven to carry anybody'
+CONTROLS = {**PLAIN, 'braced slide': (slide, RATES, {'SUP-06': 'an authored slide always goes to a person, as in BLK-05'}), 'grip and pull': (pull, RATES, {'SUP-11': 'both stand, so how much the hold carries cannot be measured'}),
+            'hanging from a hold': (hang, RATES, {'GRP-05': 'taking hold is before the file', 'GRP-07': _HANG, 'SUP-07': _HANG, 'SUP-08': _HANG, 'SUP-09': _HANG, 'SUP-11': _HANG})}
+MODEL = {f'SUP-{k:02}': 'the centre of mass comes from a table of body segments, not from this body' for k in (7, 8, 9, 10, 11)}
 GATES = dict(TMP=temporal, SUP=support, GRP=grasp)
 BUILT, JUDGED = {}, {}
-def built(name, hz=240):
+HZ, ODD = 240, 121                          # of the case that is running. The odd sample is on no 24, 48 or 60 frame
+def at_rate(hz):
+    global HZ, ODD
+    HZ, ODD = hz, {120: 61, 240: 121, 480: 243}[hz]
+def built(name, hz=None):
+    hz = hz or HZ
     if (name, hz) not in BUILT: BUILT[name, hz] = CONTROLS[name][0](hz).data()
     return BUILT[name, hz]
-def judged(name, gate, hz=240):
+def judged(name, gate, hz=None):
+    hz = hz or HZ
     if (name, hz, gate) not in JUDGED: JUDGED[name, hz, gate] = GATES[gate].check(built(name, hz), FOLDER)
     return JUDGED[name, hz, gate]
 def failing(F): return {f['rule'] for f in F if f['verdict'] == 'FAIL'}
+def settled(f):
+    """nothing is wrong and nothing is open, but for the one doubt every body has: its centre of mass is a model"""
+    return f['verdict'] in ('PASS', 'NOT APPLICABLE') or f['verdict'] == 'NEEDS REVIEW' and f['rule'] in MODEL and f['evidence']['kind'] == 'proxy' and not f['missing'] and f['observed'].endswith('| evidence is proxy')
 
 
 
 
 # ---- faults --------------------------------------------------------------------------------------------------------------------
-def data_of(name, change, hz=240):
+def data_of(name, change, hz=None):
     """a control with its numbers changed"""
     d = json.loads(json.dumps(built(name, hz))); change(d); return d
-def body_of(name, change, hz=240):
+def body_of(name, change, hz=None):
     """a control whose body is asked for something else and solved again, so joints and rotations still agree"""
-    sc = CONTROLS[name][0](hz); change(sc, sc.bodies['p'][0]); sc.bodies['p'][0].solve(); return sc.data()
+    sc = CONTROLS[name][0](hz or HZ); change(sc, sc.bodies['p'][0]); sc.bodies['p'][0].solve(); return sc.data()
 def at(k, value, base):
     """an array that is `value` more at one sample"""
     out = np.array(base, float).copy() + 0; out[k] += value; return out
@@ -367,7 +417,7 @@ def all_contacts(key, value):
     return f
 def not_claimed(*parts): return lambda d: d.update(contacts=[c for c in d['contacts'] if c['a']['part'] not in parts])
 def longer(d): [c['i'].update(hold=[c['i']['hold'][0], d['samples_n'] - 1], release=None) for c in d['contacts']]
-def longer_tap(d): [c['i'].update(hold=[c['i']['hold'][0] - 30, c['i']['hold'][1] + 30], acquire=None, release=None) for c in d['contacts'] if c['a']['part'][0] == 'R']
+def longer_tap(d): [c['i'].update(hold=[c['i']['hold'][0] - HZ // 8, c['i']['hold'][1] + HZ // 8], acquire=None, release=None) for c in d['contacts'] if c['a']['part'][0] == 'R']
 def bad_plane(d): d['surfaces'][0]['local'][0][1] = .2
 def dent(d): L = d['surfaces'][0]['local']; L.insert(1, [L[0][0] + 1., 0., (L[0][2] + L[1][2]) / 2])
 def own_arm(hz):
@@ -382,7 +432,7 @@ def cut_up(d):
     old = d['contacts']; d['contacts'] = [c for c in old if c['a']['part'][0] == 'L']
     for c in old:
         if c['a']['part'][0] == 'R':
-            for a in range(0, d['samples_n'], 24): h = [a, min(a + 23, d['samples_n'] - 1)]; d['contacts'].append(dict(c, id=f"{c['id']}.{a}", i=dict(approach=None, acquire=h[0], hold=h, release=h[1])))
+            for a in range(0, d['samples_n'], HZ // 10): h = [a, min(a + HZ // 10 - 1, d['samples_n'] - 1)]; d['contacts'].append(dict(c, id=f"{c['id']}.{a}", i=dict(approach=None, acquire=h[0], hold=h, release=h[1])))
 def sliced(): d = body_of('still', creep); cut_up(d); return d
 def block(d):
     x, y, z = d['samples'][0]['actors']['p']['joints']['Lknee']; d['surfaces'].append(dict(d['surfaces'][0], id='block', local=[[x - .05, y - .03, z - .05], [x - .05, y - .03, z + .3], [x + .05, y - .03, z + .3], [x + .05, y - .03, z - .05]]))
@@ -390,13 +440,66 @@ def hover(sc, b): sc.contacts.clear(); b.com = b.com + [0, .004, 0]; b.feet = {s
 def same_point(hz): return pull(hz, gap=-(HAND + WRIST + .001), along=.95).data()
 def unseen(d): d['visibility'] = {'p': [dict(i=[0, d['samples_n'] - 1], state='out')]}
 def snap_unseen(): d = body_of('still', snap); unseen(d); return d
-def event(kind): return lambda d: d['events'].append(dict(id='e', kind=kind, actor='p', i=[60, 100], reason='claimed'))
+def event(kind): return lambda d: d['events'].append(dict(id='e', kind=kind, actor='p', i=[HZ // 4, HZ // 4 + HZ // 6], reason='claimed'))
 def exchange(d): a, b = d['samples'][ODD], d['samples'][ODD + 1]; a['actors'], b['actors'] = b['actors'], a['actors']
 def repeat(d): d['samples'][ODD]['actors'] = d['samples'][ODD - 1]['actors']
 def renumber(d): a, b = d['samples'][ODD], d['samples'][ODD + 7]; a['i'], b['i'] = b['i'], a['i']
 def mend(d, name, change): s = make_skeleton(70.); change(s); d['skeletons'][name] = save_skeleton('other', s)
 
-ODD = 121                                    # at 240 a second this sample is on no 24, 48 or 60 frame
+def shake(joints, size, every=None):
+    """joints go `size` metres up and back again, one native sample each way, or every 1/`every` of a second"""
+    def f(d):
+        for k, row in enumerate(d['samples']): shift(joints, [0, (size if (k * every // HZ if every else k) % 2 else 0.), 0])(row['actors']['p'])
+    return f
+def wobble(what):
+    """2 degrees one way and back, one native sample each"""
+    def f(sc, b):
+        w = 2. * (np.arange(sc.n) % 2)
+        if what == 'elbow': a, e = b.arm['L']; b.arm['L'] = (a, e + w)
+        else: setattr(b, what, getattr(b, what) + w)
+    return f
+def second(d): L = json.loads(json.dumps(d['surfaces'][0])); L['id'] = 'mat'; d['surfaces'].append(L)
+def halves(d):
+    """the ground is cut in two under the feet; only the back half is named by the claims"""
+    second(d); a, b = (s['local'] for s in d['surfaces']); [p.__setitem__(2, .0) for p in a if p[2] > 0]; [p.__setitem__(2, .0) for p in b if p[2] < 0]
+def loads(L, R=None):
+    """(sole, toes) in body weights for the left foot and the right one"""
+    def f(d):
+        for c in d['contacts']: c['load'] = dict(claim=(L if c['a']['part'][0] == 'L' or R is None else R)['toe' in c['a']['patch']], unit='BW')
+    return f
+def tilted(hz): sc, b = one_foot(hz); tilt(b, 'R', np.full(sc.n, -math.degrees(math.asin(.12 / .18))), -.05); b.solve(); sc.press('p', 'R', 'foot', 'sole', 0, 99, load=0.); return sc
+def weightless(hz):
+    """the feet still touch, the body drops at 8 m/s2 and is thrown sideways at 6: the ground carries almost nothing and cannot do that"""
+    sc = Scene(hz, .34).ground(); b = standing(sc); g, h = np.maximum(0, sc.t - .1), np.maximum(0, sc.t - .2); b.com = b.com + np.stack([0 * g, -4 * g * g, 3 * h * h], 1); b.solve(); return sc
+def hanging_still(seconds):
+    def f(): sc = still(HZ, seconds); lift(sc, sc.bodies['p'][0]); sc.bodies['p'][0].solve(); return sc.data()
+    return f
+def heels(d): d['contacts'] = [dict(c, a=dict(c['a'], patch=c['a']['patch'].replace('sole', 'heel'))) for c in d['contacts']]
+def cut_off(d):
+    """the file ends just after the hand is let go"""
+    n = d['contacts'][-1]['i']['release'] + 3; d['samples'] = d['samples'][:n]; d['samples_n'] = n
+    for rows in d['presence'].values(): rows[0]['i'][1] = n - 1
+    for c in d['contacts']: c['i'].update(hold=[c['i']['hold'][0], min(n - 1, c['i']['hold'][1])], release=min(n - 1, c['i']['release']))
+def coarse(d):
+    for row in d['samples']:
+        for a in row['actors'].values(): a['joints'] = {j: [round(x, 2) for x in p] for j, p in a['joints'].items()}
+def riding():
+    """two people who only stand, and hold, while the ground under both of them moves away and down"""
+    sc = pull(HZ, load=False); d = sc.data(); path = np.outer(ease((sc.t - .6) / .45), [.075, -.03, 0])
+    for row, off in zip(d['samples'], path):
+        for a in row['actors'].values(): shift(list(a['joints']), off)(a); a['root']['p'] = a['joints']['pelvis']
+    d['objects'][0].update(static=False, transforms=[dict(p=[round(x, 6) for x in off.tolist()], q=[1, 0, 0, 0]) for off in path]); return d
+def fist(release=None):
+    """the hand leaves as a closed fist; release: the second that is declared for letting go"""
+    sc = pull(HZ); b = sc.bodies['p'][0]; k = sc.k(1.5)
+    for v in b.fingers['R'].values(): v[k:] = v[k]
+    b.solve(); d = sc.data()
+    if release: d['contacts'][-1]['i']['release'] = sc.k(release)
+    return d
+def claim(**new): return lambda d: d['contacts'][-1].update(new)
+def moment(key, t): return lambda d: d['contacts'][-1]['i'].update({key: round(t * HZ)})
+def twice(k): return lambda d: d['contacts'].append(dict(json.loads(json.dumps(d['contacts'][k])), id='again'))
+def number_again(d): d['samples'][ODD]['i'] = ODD + 1
 WALK, PULL = 'walk', 'grip and pull'
 FAULTS = [   # rule, name, the control it is compared with, how to make it
     ('TMP-01', 'missing sample', WALK, lambda: data_of(WALK, drop(['samples', ODD]))), ('TMP-01', 'samples shuffled', WALK, lambda: data_of(WALK, renumber)),
@@ -406,6 +509,18 @@ FAULTS = [   # rule, name, the control it is compared with, how to make it
     ('TMP-03', 'rotation not of unit length', WALK, lambda: data_of(WALK, lambda d: each(d, ODD, ODD, scale_q))), ('TMP-03', 'skeleton file changed', WALK, lambda: data_of(WALK, set_(['skeletons', 'p', 'sha256'], '0' * 64))),
     ('TMP-04', 'hand jumps for one sample', 'still', lambda: data_of('still', lambda d: each(d, ODD, ODD, shift(beyond('Lwrist'), [.3, 0, 0])))), ('TMP-05', 'hand jerks 5 cm', 'still', lambda: data_of('still', lambda d: each(d, ODD, ODD, shift(beyond('Lwrist'), [.05, 0, 0])))),
     ('TMP-06', 'pelvis pops 1 cm for one sample', 'still', lambda: data_of('still', lambda d: each(d, ODD, ODD, shift(['pelvis'], [0, .01, 0])))),
+    ('TMP-06', 'hand shakes 1 mm at every sample', 'still', lambda: data_of('still', shake(['Lhand'], .001))), ('TMP-06', 'whole body shakes 1 mm at every sample', 'still', lambda: data_of('still', shake(temporal.JOINTS, .001))), ('TMP-06', 'hand shakes 1 mm, 60 times a second', 'still', lambda: data_of('still', shake(['Lhand'], .001, 120))),
+    ('TMP-06', 'hand jitters 1.5 mm for one sample', 'still', lambda: data_of('still', lambda d: each(d, ODD, ODD, shift(['Lhand'], [0, .0015, 0])))), ('TMP-07', 'body shakes 2 degrees at every sample', 'still', lambda: body_of('still', wobble('yaw'))), ('TMP-09', 'head shakes 2 degrees at every sample', 'still', lambda: body_of('still', wobble('head'))), ('TMP-10', 'elbow shakes 2 degrees at every sample', 'still', lambda: body_of('still', wobble('elbow'))),
+    ('TMP-01', 'true in place of sample 1', WALK, lambda: data_of(WALK, set_(['samples', 1, 'i'], True))),
+    ('SUP-01', 'a sample number twice: no verdict on a broken clock', 'still', lambda: data_of('still', number_again)), ('GRP-01', 'a sample number twice: no verdict on a broken clock', PULL, lambda: data_of(PULL, number_again)),
+    ('SUP-03', 'sole claimed, one edge of it down', 'on the heel only', lambda: tilted(HZ).data()), ('SUP-03', 'a contact claimed twice', 'still', lambda: data_of('still', twice(0))), ('SUP-04', 'claim on one surface, feet on two', 'still', lambda: data_of('still', second)), ('SUP-04', 'half of each foot on a surface that is not claimed', 'still', lambda: data_of('still', halves)), ('SUP-04', 'heels claimed, whole soles down', 'still', lambda: data_of('still', heels)),
+    ('SUP-07', 'floating for a tenth of a second', 'still', hanging_still(.1)), ('SUP-09', 'thrown sideways with no weight on the ground', 'still', lambda: weightless(HZ).data()),
+    ('SUP-11', 'loads that are all 0', 'still', lambda: data_of('still', loads((0, 0)))), ('SUP-11', 'loads that are all one body weight', 'still', lambda: data_of('still', loads((1, 1)))), ('SUP-11', 'loads twice the weight in all', 'still', lambda: data_of('still', loads((.8, .2)))),
+    ('SUP-11', 'all the load on the toes', 'still', lambda: data_of('still', loads((0, .5)))), ('SUP-11', 'all the load on one foot of two', 'still', lambda: data_of('still', loads((.8, .2), (0, 0)))), ('SUP-11', 'a hold said to carry three times the one who hangs', 'hanging from a hold', lambda: data_of('hanging from a hold', claim(load=dict(claim=735., unit='N')))),
+    ('GRP-01', 'one hand in two holds at once', PULL, lambda: data_of(PULL, twice(-1))), ('GRP-01', 'true in place of a sample number', PULL, lambda: data_of(PULL, lambda d: d['contacts'][-1]['i'].update(approach=True))),
+    ('GRP-05', 'taking hold declared half a second early', PULL, lambda: data_of(PULL, moment('acquire', .1))), ('GRP-07', 'both ride on ground that moves', PULL, riding), ('GRP-07', 'a million newtons', PULL, lambda: data_of(PULL, claim(load=dict(claim=1e6, unit='N')))), ('GRP-07', 'load in an unknown unit', PULL, lambda: data_of(PULL, claim(load=dict(claim=80., unit='bananas')))), ('GRP-07', 'load below nothing', PULL, lambda: data_of(PULL, claim(load=dict(claim=-1., unit='N')))),
+    ('GRP-08', 'leaves as a closed fist', PULL, fist), ('GRP-08', 'leaves as a closed fist, release declared late', PULL, lambda: fist(1.75)), ('GRP-08', 'release declared long after the hand is gone', PULL, lambda: data_of(PULL, moment('release', 2.1))), ('GRP-10', 'closed fist through the arm, release declared late', PULL, lambda: fist(1.75)),
+    ('GRP-10', 'the claim names another arm than the one held', PULL, lambda: data_of(PULL, lambda d: d['contacts'][-1]['b'].update(part='Rforearm', patch='Rwrist_ring_outer'))),
     ('TMP-07', 'body turns 180 in one sample', 'still', lambda: body_of('still', yaw_jump)), ('TMP-07', 'declared turn does not excuse a flip', 'turn', lambda: body_of('turn', yaw_jump)),
     ('TMP-08', 'joint moved off its rotation', 'still', lambda: data_of('still', lambda d: each(d, 0, 999, shift(['Lelbow'], [0, 0, .005])))), ('TMP-08', 'root turned round', 'still', lambda: data_of('still', lambda d: each(d, 0, 999, lambda a: a['root'].update(q=[0., 0., 1., 0.])))),
     ('TMP-09', 'head flipped for one sample', 'still', lambda: body_of('still', turn_head)), ('TMP-10', 'elbow snaps', 'still', lambda: body_of('still', snap)), ('TMP-10', 'elbow snaps while out of the picture', 'still', snap_unseen),
@@ -415,18 +530,20 @@ FAULTS = [   # rule, name, the control it is compared with, how to make it
     ('SUP-02', 'knee inside a block', 'still', lambda: data_of('still', block)), ('SUP-04', 'hovering just above the ground', 'still', lambda: body_of('still', hover)), ('SUP-05', 'slow slide cut into short plants', 'still', sliced),
     ('SUP-03', 'plant claimed past the edge', 'foot partly over an edge', lambda: data_of('foot partly over an edge', lambda d: [p.__setitem__(2, -.5) for p in d['surfaces'][0]['local'] if p[2] > 0])), ('SUP-03', 'plant claimed while falling past the edge', 'fall over an edge', lambda: data_of('fall over an edge', longer)),
     ('SUP-03', 'plant claimed in the air', 'short contact', lambda: data_of('short contact', longer_tap)), ('SUP-04', 'contact not claimed', 'still', lambda: data_of('still', not_claimed('Rfoot', 'Rtoes'))),
-    ('SUP-05', 'slow 10 cm slide of a plant', 'still', lambda: body_of('still', creep)), ('SUP-05', 'sliding in a contact of two samples', 'short contact', lambda: tap(240, 1.5).data()), ('SUP-05', 'left behind by a moving cart', 'standing on a moving cart', lambda: cart(240, True).data()),
+    ('SUP-05', 'slow 10 cm slide of a plant', 'still', lambda: body_of('still', creep)), ('SUP-05', 'sliding in a contact of two samples', 'short contact', lambda: tap(HZ, 1.5).data()), ('SUP-05', 'left behind by a moving cart', 'standing on a moving cart', lambda: cart(HZ, True).data()),
     ('SUP-05', 'slide not declared', 'braced slide', lambda: data_of('braced slide', all_contacts('mode', 'plant'))), ('SUP-06', 'slide without a reason', 'braced slide', lambda: data_of('braced slide', all_contacts('reason', ''))), ('SUP-06', 'slide that speeds up by itself', 'braced slide', lambda: body_of('still', push_foot)),
-    ('SUP-07', 'floating', 'still', lambda: body_of('still', lift)), ('SUP-07', 'low gravity', 'run', lambda: run(240, 4.).data()), ('SUP-07', 'hanging from a hold that is 3 cm off', 'hanging from a hold', lambda: hang(240, .03).data()), ('SUP-08', 'standing far outside the feet', 'still', lambda: body_of('still', lean)),
-    ('SUP-09', 'stop on ice', 'stop', lambda: data_of('stop', set_(['surfaces', 0, 'friction', 'value'], .05))), ('SUP-10', 'instant stop', 'stop', lambda: body_of('still', halt)), ('SUP-11', 'load of half the real one', WALK, lambda: data_of(WALK, all_contacts('load', dict(claim=.5, unit='BW')))),
-    ('GRP-01', "grip on own arm labelled as the other person's", PULL, lambda: own_arm(240)), ('GRP-01', 'hand shaped for the other side', PULL, lambda: body_of(PULL, back_hand)), ('GRP-01', 'grip on another face than the one named', PULL, lambda: data_of(PULL, lambda d: d['contacts'][-1]['b'].update(patch='Lwrist_ring_inner'))), ('GRP-02', 'grip 3 cm off', PULL, lambda: pull(240, gap=.03).data()), ('GRP-02', 'grip 3 cm inside', PULL, lambda: pull(240, gap=-.03).data()),
-    ('GRP-02', 'two hands at one point', PULL, lambda: same_point(240)), ('GRP-03', 'palm turned away', PULL, lambda: body_of(PULL, turn_palm)), ('GRP-04', 'fist beside the wrist', PULL, lambda: pull(240, fist=1.5).data()), ('GRP-04', 'thumb on the wrong side', PULL, lambda: pull(240, thumb_way=-1).data()),
-    ('GRP-05', 'hand never opens before the hold', PULL, lambda: pull(240, opens=False).data()), ('GRP-06', 'hand slides along the arm', PULL, lambda: pull(240, slip=-.06).data()), ('GRP-07', 'hold takes no load', PULL, lambda: pull(240, load=False).data()), ('GRP-08', 'still holding after the release', PULL, lambda: pull(240, stays=.3).data()),
-    ('GRP-09', 'touch 4 cm off', 'touch', lambda: touching(240, .04).data()), ('GRP-10', 'grip not claimed', PULL, lambda: data_of(PULL, lambda d: d['contacts'].pop())),
+    ('SUP-07', 'floating', 'still', lambda: body_of('still', lift)), ('SUP-07', 'low gravity', 'run', lambda: run(HZ, 4.).data()), ('SUP-07', 'hanging from a hold that is 3 cm off', 'hanging from a hold', lambda: hang(HZ, .03).data()), ('SUP-08', 'standing far outside the feet', 'still', lambda: body_of('still', lean)),
+    ('SUP-09', 'stop on ice', 'stop', lambda: data_of('stop', set_(['surfaces', 0, 'friction', 'value'], .05))), ('SUP-10', 'instant stop', 'stop', lambda: body_of('still', halt)), ('SUP-11', 'load of half the real one', WALK, lambda: data_of(WALK, loads((.4, .1)))),
+    ('GRP-01', "grip on own arm labelled as the other person's", PULL, lambda: own_arm(HZ)), ('GRP-01', 'hand shaped for the other side', PULL, lambda: body_of(PULL, back_hand)), ('GRP-01', 'grip on another face than the one named', PULL, lambda: data_of(PULL, lambda d: d['contacts'][-1]['b'].update(patch='Lwrist_ring_inner'))), ('GRP-02', 'grip 3 cm off', PULL, lambda: pull(HZ, gap=.03).data()), ('GRP-02', 'grip 3 cm inside', PULL, lambda: pull(HZ, gap=-.03).data()),
+    ('GRP-02', 'two hands at one point', PULL, lambda: same_point(HZ)), ('GRP-03', 'palm turned away', PULL, lambda: body_of(PULL, turn_palm)), ('GRP-04', 'fist beside the wrist', PULL, lambda: pull(HZ, fist=1.5).data()), ('GRP-04', 'thumb on the wrong side', PULL, lambda: pull(HZ, thumb_way=-1).data()),
+    ('GRP-05', 'hand never opens before the hold', PULL, lambda: pull(HZ, opens=False).data()), ('GRP-06', 'hand slides along the arm', PULL, lambda: pull(HZ, slip=-.06).data()), ('GRP-07', 'hold takes no load', PULL, lambda: pull(HZ, load=False).data()), ('GRP-08', 'still holding after the release', PULL, lambda: pull(HZ, stays=.3).data()),
+    ('GRP-09', 'touch 4 cm off', 'touch', lambda: touching(HZ, .04).data()), ('GRP-10', 'grip not claimed', PULL, lambda: data_of(PULL, lambda d: d['contacts'].pop())),
 ]
 DOUBTS = [   # something is not known: the rule must ask, not pass and not fail
-    ('TMP-01', 'too few samples a second', lambda: still(60).data()), ('TMP-03', 'no skeleton file', lambda: data_of('still', drop(['skeletons', 'p']))), ('SUP-03', 'no patches on the feet', lambda: data_of('still', drop(['skeletons', 'p']))), ('SUP-09', 'friction not stated', lambda: data_of('still', set_(['surfaces', 0, 'friction', 'value'], None))),
-    ('SUP-11', 'load not stated', lambda: data_of('still', all_contacts('load', dict(claim=None, unit='N')))), ('SUP-08', 'body mass unknown while two are joined', lambda: data_of('hanging from a hold', lambda d: mend(d, 'light', lambda s: s.pop('mass_kg')))),
+    ('SUP-07', 'in the air for 0.04 s, at rest', hanging_still(.04), (480,)), ('SUP-07', 'in the air for 0.033 s, at rest', hanging_still(.033), (240, 480)), ('SUP-07', 'in the air for 0.015 s, at rest', hanging_still(.015), (480,)), ('TMP-05', 'numbers rounded to a centimetre', lambda: data_of('still', coarse)), ('GRP-08', 'the file ends as the hand lets go', lambda: data_of(PULL, cut_off)),
+    ('GRP-07', 'hold without any load entry', lambda: data_of(PULL, lambda d: d['contacts'][-1].pop('load'))), ('GRP-06', 'too few samples a second', lambda: pull(48).data(), (240,)), ('SUP-05', 'too few samples a second', lambda: still(48).data(), (240,)), ('SUP-07', 'hanging from a hold whose load is not stated', lambda: data_of('hanging from a hold', claim(load=None))),
+    ('TMP-01', 'too few samples a second', lambda: still(60).data(), (240,)), ('TMP-03', 'no skeleton file', lambda: data_of('still', drop(['skeletons', 'p']))), ('SUP-03', 'no patches on the feet', lambda: data_of('still', drop(['skeletons', 'p']))), ('SUP-09', 'friction not stated', lambda: data_of('still', set_(['surfaces', 0, 'friction', 'value'], None))),
+    ('SUP-11', 'load not stated', lambda: data_of('still', all_contacts('load', dict(claim=None, unit='N')))), ('SUP-08', 'body mass unknown while two are joined', lambda: data_of(PULL, lambda d: mend(d, 'q', lambda s: s.pop('mass_kg')))),
     ('GRP-02', 'no radius for the held arm', lambda: data_of(PULL, lambda d: mend(d, 'q', lambda s: s['parts']['Lforearm'].pop('radius')))), ('GRP-02', 'no radius for the fingers', lambda: data_of(PULL, lambda d: mend(d, 'p', lambda s: s['parts']['Rindex2'].pop('radius')))),
     ('GRP-07', 'load of the hold not stated', lambda: data_of(PULL, lambda d: d['contacts'][-1].update(load=dict(claim=None, unit='N')))), ('GRP-09', 'grip called a touch', lambda: data_of(PULL, lambda d: d['contacts'][-1].update(mode='touch'))),
 ]
@@ -439,27 +556,33 @@ class Report:
     def say(self, kind, name, ok, text=''): self.all += 1; self.good += bool(ok); self.bad += [] if ok else [name]; print(f"{'ok  ' if ok else 'BAD '} {kind:8} {name:52} {text[:230]}")
 
 
-def controls(report):
-    for name, (_, rates, asks) in CONTROLS.items():
-        if not report.wants(name): continue
-        for hz in rates:
-            F = [f for g in GATES for f in judged(name, g, hz)]; wrong = [f for f in F if f['verdict'] == 'FAIL' or f['verdict'] == 'NEEDS REVIEW' and f['rule'] not in asks]; silent = set(asks) - {f['rule'] for f in F if f['verdict'] == 'NEEDS REVIEW'}
-            report.say('control', f'{name} at {hz}', not wrong and not silent, '; '.join(f"{f['rule']} {f['verdict']}: {f['observed']}" for f in wrong) or f"{len(F)} findings" + (f'; asks a person: {", ".join(sorted(asks))}' if asks else '') + (f'; NO LONGER ASKS: {silent}' if silent else ''))
+def run_control(name, hz):
+    asks = CONTROLS[name][2]; F = [f for g in GATES for f in judged(name, g, hz)]; wrong = [f for f in F if not settled(f) and (f['verdict'] == 'FAIL' or f['rule'] not in asks)]; silent = set(asks) - {f['rule'] for f in F if f['verdict'] == 'NEEDS REVIEW'}
+    return 'control', f'{name} at {hz}', not wrong and not silent, '; '.join(f"{f['rule']} {f['verdict']}: {f['observed']}" for f in wrong) or f"{len(F)} findings" + (f'; asks a person: {", ".join(sorted(asks))}' if asks else '') + (f'; NO LONGER ASKS: {silent}' if silent else '')
+def run_fault(k, hz):
+    rule, name, control, make = FAULTS[k][:4]; at_rate(hz); gate = rule[:3]; F = GATES[gate].check(make(), FOLDER); before = rule in failing(judged(control, gate)); hit = [f for f in F if f['rule'] == rule and f['verdict'] == 'FAIL']
+    return 'fault', f'{rule} {name} at {hz}', bool(hit) and not before, hit[0]['observed'] if hit else f'NOT CAUGHT; fails instead: {sorted(failing(F))}'
+def run_doubt(k, hz):
+    rule, name, make = DOUBTS[k][:3]; at_rate(hz); F = [f for f in GATES[rule[:3]].check(make(), FOLDER) if f['rule'] == rule]
+    return 'doubt', f'{rule} {name} at {hz}', any(f['verdict'] == 'NEEDS REVIEW' and not settled(f) for f in F) and not failing(F), '; '.join(f"{f['verdict']}: {f['observed']}" for f in F if not settled(f)) or f"NOT ASKED: {[f['verdict'] for f in F]}"
+def job(x):
+    kind, k, hz = x
+    try: return dict(control=run_control, fault=run_fault, doubt=run_doubt)[kind](k, hz)
+    except Exception as e: return kind, f'{k} at {hz}', False, f'{type(e).__name__}: {e}'
 
 
-def faults(report):
-    for rule, name, control, make in FAULTS:
-        if not report.wants(name): continue
-        gate = rule[:3]; F = GATES[gate].check(make(), FOLDER); before = rule in failing(judged(control, gate)); hit = [f for f in F if f['rule'] == rule and f['verdict'] == 'FAIL']
-        report.say('fault', f'{rule} {name}', hit and not before, hit[0]['observed'] if hit else f'NOT CAUGHT; fails instead: {sorted(failing(F))}')
-    for rule, name, make in DOUBTS:
-        if not report.wants(name): continue
-        F = [f for f in GATES[rule[:3]].check(make(), FOLDER) if f['rule'] == rule]; report.say('doubt', f'{rule} {name}', any(f['verdict'] == 'NEEDS REVIEW' for f in F) and not failing(F), '; '.join(f['observed'] for f in F if f['verdict'] != 'PASS'))
+def movements(report):
+    jobs = [('control', n, hz) for n, (_, rates, _) in CONTROLS.items() for hz in rates if report.wants(n)] + [(kind, k, hz) for kind, L, m in (('fault', FAULTS, 4), ('doubt', DOUBTS, 3)) for k, x in enumerate(L) for hz in (x[m] if len(x) > m else RATES) if report.wants(x[1])]
+    jobs.sort(key=lambda j: -j[2])                          # the long ones first
+    if not jobs: return
+    with multiprocessing.get_context('spawn').Pool(min(len(jobs), int(os.environ.get('F3_PROCESSES', 2)))) as pool: out = pool.map(job, jobs, chunksize=1)
+    for x in sorted(out, key=lambda x: (x[0] != 'control', x[0], x[1])): report.say(*x)
 
 
 def times(report):
     R = lambda T, fps: {f['rule'] for f in timeline.check_times(T, len(T), fps) + timeline.check_clock(T, fps) if f['verdict'] == 'FAIL'}; even = lambda fps, n=600: [k / fps for k in range(n)]
     for fps in (24, 48, 60): report.say('control', f'even video times at {fps}', not R(even(fps), fps))
+    report.say('fault', 'TL-04 true in place of the number of frames', 'TL-04' in {f['rule'] for f in timeline.check_times([0.], True, 24) if f['verdict'] == 'FAIL'}); report.say('fault', 'TL-04 a time that is not a number', R([k / 24 if k != 9 else math.nan for k in range(24)], 24) >= {'TL-04', 'TL-07'})
     for fps in (48, 60): T = even(fps); T[100] += .001; report.say('fault', f'TL-04 uneven video times at {fps}', 'TL-04' in R(T, fps), 'one frame 1 ms late: 1.5 ms was allowed at every rate before')
     report.say('fault', 'TL-07 59.94 delivered as 60', R([k * 1001 / 60000 for k in range(600)], 60) == {'TL-07'}, 'every step is within the limit, the sum is not')
     report.say('control', 'export at 24, 48 and 60 from 240 hz', [len(timeline.export_samples(2401, [240, 1], [f, 1]) or []) for f in (24, 48, 60)] == [240, 480, 600]); report.say('fault', 'TL-08 48 from 120 hz', timeline.check_export(1201, 120, 48)[0]['verdict'] == 'FAIL')
@@ -477,16 +600,19 @@ def form(report):
     F = [f for n in CONTROLS for g in GATES for f in judged(n, g)]; need = ('key', 'rule', 'verdict', 'shot', 'frames', 'expected', 'observed', 'entity', 'unit', 'units', 'evidence'); same = [k for n in CONTROLS for ks in [[f['key'] for g in GATES for f in judged(n, g)]] for k in ks if ks.count(k) > 1]
     report.say('form', 'every finding has its fields', all(k in f for f in F for k in need) and all(f['evidence'].get(k) not in (None, '') for f in F for k in ('kind', 'artifact', 'sha256', 'checker', 'checker_version', 'source')))
     report.say('form', 'keys are not repeated', not same, '; '.join(sorted(set(same))[:2])); report.say('form', 'a PASS names what it judged and lacks nothing', all(f['units'] and not f['missing'] and f['evidence']['kind'] in ('measured', 'reviewed') for f in F if f['verdict'] == 'PASS'))
+    report.say('form', 'nothing that rests on the model of the centre of mass is called measured', all(f['evidence']['kind'] != 'measured' for f in F if f['rule'] in MODEL and f['verdict'] != 'NOT APPLICABLE'))
+    carried = {n: sum(int(m.sum()) for _, _, m, _ in grasp.holds(temporal.Motion(d, FOLDER))) for n, d in (('sound', built(PULL)), ('no response', pull(HZ, load=False).data()), ('no load stated', data_of(PULL, lambda d: d['contacts'][-1].pop('load'))), ('slips', pull(HZ, slip=-.06).data()), ('riding', riding()), ('million', data_of(PULL, claim(load=dict(claim=1e6, unit='N')))))}
+    report.say('form', 'only a hold that is proven to carry load holds anybody up', [n for n, k in carried.items() if k] == ['sound'], str(carried))
     report.say('form', 'NOT APPLICABLE says why', all((f.get('reason') or {}).get('type') for f in F if f['verdict'] == 'NOT APPLICABLE')); report.say('form', 'every rule answers in every movement', all({r['id'] for r in GATES[g].REGISTRY} == {f['rule'] for f in judged(n, g)} for n in CONTROLS for g in GATES))
     for bad, what in (({}, 'nothing'), (dict(format='motion-3', hz=240, samples_n=0, samples=[]), 'no samples'), ('missing.json', 'no file')): report.say('form', f'{what} is never a pass', all({f['verdict'] for f in g.check(bad, FOLDER)} == {'FAIL'} for g in GATES.values()))
-    mine = {(r, n) for r, n, *_ in FAULTS + DOUBTS}; lost = [f"{r['id']}: {n}" for g in GATES.values() for r in g.REGISTRY for n in r['faults'] if (r['id'], n) not in mine] + [f"{r['id']}: control {n}" for g in GATES.values() for r in g.REGISTRY for n in r['controls'] if n not in CONTROLS]
+    mine = {(x[0], x[1]) for x in FAULTS + DOUBTS}; lost = [f"{r['id']}: {n}" for g in GATES.values() for r in g.REGISTRY for n in r['faults'] if (r['id'], n) not in mine] + [f"{r['id']}: control {n}" for g in GATES.values() for r in g.REGISTRY for n in r['controls'] if n not in CONTROLS]
     bare = [r['id'] for g in GATES.values() for r in g.REGISTRY if not r['faults'] or not r['controls'] or not any(x[0] == r['id'] for x in FAULTS)]; report.say('form', 'every rule has a control and a fault here', not lost and not bare, '; '.join(lost + bare))
 
 
 if __name__ == '__main__':
     report = Report(sys.argv[1:]); start = time.time()
     try:
-        controls(report); faults(report)
+        movements(report)
         if not report.words: times(report); form(report)
     finally: shutil.rmtree(FOLDER, ignore_errors=True)
     print(f'F3 suite: {report.good} of {report.all} as they should be, {time.time() - start:.0f} s' + (f"; wrong: {', '.join(report.bad)}" if report.bad else '')); sys.exit(1 if report.bad or not report.all else 0)
