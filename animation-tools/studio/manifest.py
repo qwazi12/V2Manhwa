@@ -63,6 +63,12 @@ def fingerprint(kind,sha256,parents,shot,frames,draft,draws=None):
     return hashlib.sha256(json.dumps(facts,sort_keys=True).encode()).hexdigest()
 def finding_id(e):
     fr=e.get('frames'); fr='-'.join(map(str,fr)) if isinstance(fr,(list,tuple)) else 'all'
+    # Typed findings carry complete scope (rate/sample, exact units, required
+    # evidence, tool digest). A signature on one finding must not settle another.
+    if e.get('key') and not e.get('legacy'):
+        body={k:v for k,v in e.items() if k!='finding'}
+        h=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':'),default=str).encode()).hexdigest()[:24]
+        return f"{e.get('rule','?')}/{e.get('shot','all')}/{fr}/{h}"
     of=str(e.get('observed','')); who={k:e[k] for k in('entity','unit','units') if e.get(k) not in(None,'',[],())} if not e.get('legacy') else {}      # a line from a gate that does not say what it judged keeps the id it always had
     if who and (e.get('evidence') or {}).get('checker_sha256'): who['checker_sha256']=e['evidence']['checker_sha256']      # a decision is about what this very code said
     if who: of+='\n'+json.dumps(who,sort_keys=True,default=str)      # two entities with the same words are two findings: one decision never settles both
@@ -75,6 +81,18 @@ def gates_for(policy,kind):
     if not G[kind]: return {},('NO REQUIREMENTS',f"kind '{kind}' requires no gate and is not declared a raw input")
     if not isinstance(G[kind],dict) or not all(G[kind].values()): return {},('NO REQUIREMENTS',f"kind '{kind}': every required gate must name its rule version")
     return G[kind],None
+def reviewable(e):
+    """A generic signed decision may judge uncertainty, not supply absent units.
+    Legacy untyped human review retains its old path; typed picture/sound review
+    with missing units belongs to exact artifact/clock-bound observer review.
+    """
+    if e.get('verdict')!='NEEDS REVIEW':return False
+    ev=e.get('evidence') if isinstance(e.get('evidence'),dict) else None
+    if e.get('legacy') or ev is None:return True
+    if ev.get('kind') not in ('measured','proxy','reviewed'):return False
+    if e.get('missing') or e.get('missing_units') or not e.get('units'):return False
+    return True
+
 class Manifest:
     def __init__(s,path,project='',trust=None):
         s.path=Path(path); s.root=s.path.parent; s.project=project; s._held=False; s._events={}; s.confirms=None; s.trust=Path(trust or SG.TRUST).resolve(); r=s.root.resolve()
@@ -197,6 +215,7 @@ class Manifest:
         a=s.d['artifacts'][i]; v=[x for x in s.d['verdicts'] if x['artifact']==i and x['gate']==gate and x['version']==a['version'] and x.get('fp')==a['fp'] and (rule_version is None or x['rule_version']==rule_version)]
         return v[-1] if v else None
     def _resolved(s,i,v,e):
+        if not reviewable(e):return False
         a=s.d['artifacts'][i]; return any(r['artifact']==i and r['gate']==v['gate'] and r['version']==a['version'] and r['fp']==a['fp'] and r['rule_version']==v['rule_version'] and r['finding']==e['finding']
             and s._signed(r,'reviewer',action='resolve',i=i,gate=r['gate'],rule_version=r['rule_version'],finding=r['finding'],decision='resolved',evidence=dict(reason=r.get('reason'),evidence=r.get('evidence')))=='' for r in s.d['resolutions'])
     def findings(s,i,gate,open_only=True,rule_version=None):
@@ -210,6 +229,7 @@ class Manifest:
         v=s.verdict(i,gate,rule_version) if i in s.d['artifacts'] else None; e=next((x for x in (v['evidence'] if v else []) if x.get('finding')==finding),None)
         if e is None: raise ValueError(f'{finding} is not a finding of the current version of {i} [{gate}]')
         if e['verdict']!='NEEDS REVIEW': raise ValueError(f'{finding} is a FAIL. A FAIL is fixed and checked again, never resolved by a decision.')
+        if not reviewable(e): raise ValueError(f'{finding} lacks required evidence or units. Supply and re-check them; a generic signed review cannot fill missing evidence.')
         a=s.d['artifacts'][i]; sg=s._sign(by,'reviewer',action='resolve',i=i,gate=gate,rule_version=v['rule_version'],finding=finding,decision='resolved',evidence=dict(reason=reason,evidence=evidence))
         s.d['resolutions'].append(dict(artifact=i,version=a['version'],fp=a['fp'],gate=gate,rule_version=v['rule_version'],finding=finding,reason=reason,evidence=evidence,**sg))
     def own(s,i,policy):

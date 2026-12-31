@@ -145,7 +145,10 @@ def run_gates(m,i,policy,ctx):
         try: E=list(fn(ctx))
         except (Exception,SystemExit) as x: E=[rec(g.upper(),'FAIL',f'the check itself stopped without a verdict: {type(x).__name__}: {x}'[:220],'the check runs to the end and returns its evidence')]
         if not E: E=[rec(g.upper(),'NEEDS REVIEW','the check produced no evidence')]
-        E=shaped(E,file,files[0] if files else 'studio/gateset.py',rv,allowed_checkers=files or ['studio/gateset.py'])
+        # Only the trusted motion adapter may declare the hash of a
+        # transformed payload (canonical registered skeleton path rebind).
+        mh=ctx._c.get('verified_motion_sha') if a['kind']=='motion' and g in ('temporal','support','grasp') else None
+        E=shaped(E,file,files[0] if files else 'studio/gateset.py',rv,allowed_checkers=files or ['studio/gateset.py'],verified_transforms={'in memory':mh} if mh else None)
         for e in E:
             if e['verdict'] in ('FAIL','NEEDS REVIEW'): e['finding']=finding_id(e)
         v=CK.agg(E); k=_key(m,i,a['version'],a['fp'],g,rv); keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=_canon

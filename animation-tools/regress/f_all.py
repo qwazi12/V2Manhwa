@@ -45,7 +45,7 @@ def project(home, name, faults=None, upto='sound', edit=None, movement=None, pla
     if upto == 'sound':
         S.append(dict(id='view', needs=['plans', 'move'], run=['{py}', MU, 'view', spec_, mo, '{stage}/camera.json', '{stage}/picture-plan.json'], makes=[dict(id='camera', kind='camera', path='camera.json'), dict(id='picture-plan', kind='picture-plan', path='picture-plan.json')], department='camera', **diag))
         S.append(dict(id='layers', kind='cel', files=[str(f) for f, _ in cels], assets={str(f): dict(sha256=sha(f), draws=w, **{'is': f"the drawn {w['part']} of {w['actor']}"}) for f, w in cels}, department='drawing'))
-        S.append(dict(id='film', needs=['plans', 'move', 'view', 'layers'], run=['{py}', MU, 'paint', spec_, mo, '{out}/camera.json', '{out}/picture-plan.json', '{stage}/film', *[str(f) for f, _ in cels]],
+        S.append(dict(id='film', needs=['plans', 'move', 'view', 'layers'], run=['{py}', MU, 'paint', spec_, mo, '{out}/camera.json', '{out}/picture-plan.json', '{stage}/film', '{inputs}', *[str(f) for f, _ in cels]],
                       makes=[dict(id='pictures', kind='rendered', path='film/rendered.json')] + [dict(id=f'video-{f}', kind='video', path=f'film/film-{f}.mov', fps=f) for f in spec['fps']], department='compositing', **diag))
     if upto in ('sound', 'heard'):
         S.append(dict(id='cues', needs=['plans', 'move'], run=['{py}', MU, 'cues', spec_, mo, '{stage}/sound-plan.json'], makes=[dict(id='sound-plan', kind='sound-plan', path='sound-plan.json')], department='sound', **diag))
@@ -135,7 +135,7 @@ def drawn(home, does='spread', yaw=0):
         S = P['stages']; S[0]['files'].append(str(ledger)); S[0]['assets'].update(naming([ledger], 'who is drawn when')); mo, spec_ = '{out}/motion.json', str(h / 'spec.json')
         S.append(dict(id='view', needs=['plans', 'move'], run=['{py}', MU, 'view', spec_, mo, '{stage}/camera.json', '{stage}/picture-plan.json'], makes=[dict(id='camera', kind='camera', path='camera.json'), dict(id='picture-plan', kind='picture-plan', path='picture-plan.json')], department='camera', diagnostic=True))
         S.append(dict(id='layers', kind='cel', files=[str(f) for f in layers], assets={str(f): dict(sha256=sha(f), draws=dict(zip(('actor', 'side', 'part'), f.stem.split('.'))), **{'is': f.stem}) for f in layers}, department='drawing'))
-        S.append(dict(id='drawn', needs=['plans', 'sheets', 'sk-mannequin-tall', 'move', 'view', 'layers'], run=['{py}', MU, 'drawings', spec_, mo, '{out}/camera.json', '{out}/picture-plan.json', '{out}/sk-mannequin-tall.json', str(h / 'cast/mannequin-tall/mannequin-tall.json'), '{stage}/drawn', *map(str, layers)], makes=[dict(id='drawn', kind='drawings', path='drawn/drawings.json')], department='drawing', diagnostic=True))
+        S.append(dict(id='drawn', needs=['plans', 'sheets', 'sk-mannequin-tall', 'move', 'view', 'layers'], run=['{py}', MU, 'drawings', spec_, mo, '{out}/camera.json', '{out}/picture-plan.json', '{out}/sk-mannequin-tall.json', str(h / 'cast/mannequin-tall/mannequin-tall.json'), '{stage}/drawn', '{inputs}', *map(str, layers)], makes=[dict(id='drawn', kind='drawings', path='drawn/drawings.json')], department='drawing', diagnostic=True))
         S.append(dict(id='older', needs=['plans'], run=['{py}', MU, 'legacy', spec_, '{stage}/older'], makes=[dict(id='older', kind='art-records', path='older/records.json')], department='drawing', diagnostic=True))
     def run(faults=None):
         if (home / 'project.json').exists():

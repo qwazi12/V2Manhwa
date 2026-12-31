@@ -39,10 +39,10 @@ def short(units):
     return text if len(text) <= 60 else f'{len(units)} units {hashlib.sha256(text.encode()).hexdigest()[:12]}'
 
 
-def shaped(findings, file, checker, checker_version, rule_version=None, allowed_checkers=None):
+def shaped(findings, file, checker, checker_version, rule_version=None, allowed_checkers=None, verified_transforms=None):
     """file: {artifact, version, fingerprint, sha256} on record. checker, checker_version: of the module that ran, for findings that do not name their own"""
     out, seen, digests = [], {}, {}
-    allowed=set(allowed_checkers or [checker])
+    allowed=set(allowed_checkers or [checker]);verified_transforms=verified_transforms or {}
     for f in findings:
         f = dict(f)
         if not in_form(f):
@@ -55,17 +55,19 @@ def shaped(findings, file, checker, checker_version, rule_version=None, allowed_
         # that is about different bytes or a stale explicitly registered ID.
         issues=[]; named=e.get('artifact'); named_checker=e.get('checker') or checker
         if e.get('sha256') and e['sha256']!=file['sha256']:
-            issues.append('the evidence explicitly judged different bytes')
+            if named not in verified_transforms or verified_transforms[named]!=e['sha256']:
+                issues.append('the evidence explicitly judged different bytes')
         if named==file['artifact'] and 'version' in e:
             for k in ('version','fingerprint','sha256'):
                 if e.get(k) not in (None,'') and e[k]!=file[k]:issues.append('stale explicitly registered '+k)
+        h=''
         if named_checker not in allowed: issues.append('checker not in this routed gate')
-        try:
-            if named_checker not in digests:digests[named_checker]=observer.code_of(ROOT / named_checker)
-            h=digests[named_checker]
-            if e.get('checker_sha256') and e['checker_sha256']!=h:issues.append('checker code digest differs from the running code')
-        except Exception:
-            h='';issues.append('checker code could not be bound')
+        else:
+            try:
+                if named_checker not in digests:digests[named_checker]=observer.code_of(ROOT / named_checker)
+                h=digests[named_checker]
+                if e.get('checker_sha256') and e['checker_sha256']!=h:issues.append('checker code digest differs from the running code')
+            except Exception:issues.append('checker code could not be bound')
         if issues:
             e['original_binding']={k:e.get(k) for k in ('artifact','sha256','version','fingerprint','checker','checker_sha256')}
             f['verdict']='FAIL';f['observed']=str(f.get('observed',''))+' [invalid evidence: '+ '; '.join(issues)+']';e['kind']='proxy'

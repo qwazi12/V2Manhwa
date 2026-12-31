@@ -54,7 +54,7 @@ def required(project,out=None):
     paths={os.path.normpath(o['path']):o['id'] for st in P['stages'] for o in st.get('makes',[])}
     def source(p,kind=None):
         i=f'{kind}:{p.stem}' if kind in given else source_id(p,home)
-        need.setdefault(i,dict(stage=None,kind=kind if kind in given else 'code' if p.suffix=='.py' else 'data',inputs=set(),file=p,asset=None)); return i
+        need.setdefault(i,dict(stage=None,kind=kind if kind in set(given)|{'panel','data','report'} else 'code' if p.suffix=='.py' else 'data',inputs=set(),file=p,asset=None)); return i
     for st in P['stages']:
         sid=st['id']
         if 'files' in st:
@@ -62,27 +62,34 @@ def required(project,out=None):
             for f in st['files']:
                 i=source((R/f).resolve(),st.get('kind','code')); need[i].update(stage=sid,asset=(st.get('assets') or {}).get(f)); made[sid].append(i)
             continue
-        ins={i for n in st.get('needs',[]) for i in made[n]}; scripts,reads=command_reads(st,home,paths)
+        ins={i for n in st.get('needs',[]) for i in made[n]}
+        given_paths={}
+        for i,q in need.items():
+            if q['file'] is not None:given_paths.setdefault(q['file'].resolve(),set()).add(i)
+        scripts,reads=command_reads(st,home,paths,given_paths)
         for what,i in reads:
             if i not in ins: loose.append((sid,'FAIL',f'its command reads {what}, which is not one of its inputs'))
         ins|={source(p) for p in scripts}
         for what,p in files_named(scripts,R/st.get('cwd','.')):
-            if not {source_id(p,home),f'design:{p.stem}'}&ins: loose.append((sid,'NEEDS REVIEW',f'{what}, which exists and is not one of its inputs'))
+            if not (given_paths.get(p.resolve(),{source_id(p,home)}) & ins): loose.append((sid,'NEEDS REVIEW',f'{what}, which exists and is not one of its inputs'))
         for o in st['makes']: need[o['id']]=dict(stage=sid,kind=o['kind'],inputs=set(ins),file=None,asset=None,st=st)
         made[sid]=[o['id'] for o in st['makes']]
     return P,home,out,need,loose
-def command_reads(st,home,paths):
+def command_reads(st,home,paths,given_paths=None):
     """-> (every script the command runs or imports, [(name, artifact id or None)] of the other files it reads)"""
-    cwd=R/st.get('cwd','.'); scripts={}; reads=[]
+    cwd=R/st.get('cwd','.'); scripts={}; reads=[]; given_paths=given_paths or {}
     for x in st['run'][1:]:
-        if '{stage}' in x: continue
+        if '{stage}' in x or '{inputs}' in x: continue
         if '{out}' in x:                                             # something another stage made: the file itself, or the folder it is in
             q=os.path.normpath(x.split('{out}',1)[1].lstrip('/')); hit=[i for k,i in paths.items() if q==k or q.startswith(k+os.sep) or k.startswith(q+os.sep) or q=='.']
             reads+=[(f'{q} from the output folder',i) for i in hit or [None]]; continue
         c=Path(x.replace('{root}',str(R))); c=c if c.is_absolute() else cwd/c
         if not c.is_file(): continue
         if c.suffix=='.py' and RUN.inside(c,(R,home)): scripts.update(RUN.closure(c,{}))
-        else: reads.append((c.name,source_id(c,home)))
+        else:
+            ids=given_paths.get(c.resolve(),{source_id(c,home)})
+            if len(ids)!=1:reads.append((c.name+' (ambiguous registered path)',None))
+            else:reads.append((c.name,next(iter(ids))))
     return list(scripts),reads
 def files_named(scripts,cwd):
     """data files that exist and that a script names in a plain string"""
