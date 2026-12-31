@@ -91,13 +91,15 @@ def runner(p,out):
 class Pipeline(unittest.TestCase):
     def test_generic_story_through_finishing(self):
         with tempfile.TemporaryDirectory(prefix='f-pipeline-') as d:
-            p,out=make_project(Path(d).resolve(),0);r,rep,m=runner(p,out)
+            p,out=make_project(Path(d).resolve(),int(os.environ.get("MANHWA_PIPELINE_STORY","0")));r,rep,m=runner(p,out)
             print('STAGES',[(x['stage'],x['state'],x.get('gates')) for x in rep['stages']],flush=True)
             print('GATE FINDINGS',[(v['artifact'],v['gate'],[(f.get('rule'),f.get('observed')) for f in v['evidence'] if f.get('verdict') not in ('PASS','NOT APPLICABLE')][:4]) for v in m['verdicts'] if v['artifact'] in ('plan','metric-layout',STAGE,MOTION,'solved-camera','xsheet','layerplan','soundplan','shots')],flush=True)
             self.assertTrue(rep['release']['blocked']);self.assertNotIn('never',m['artifacts'])
             for sid in ('source','plan','rig','constraints','layout','stage','motion','world-directives','actor-plan','air-roster','air-spec','actor-tracks','air-tracks','wind-authoring','wind-source','wind-contract','wind-pin','wind-field','camera','actor-visibility','shots','exposure','picture','guides','sound'):
                 log=out/'logs'/(sid+'.log');self.assertIn(row(rep,sid)['state'],('RAN','CURRENT'),(sid,row(rep,sid),log.read_text()[-4000:] if log.exists() else '',r.stdout[-4000:],r.stderr[-2000:]))
             for sid,aid,g in [('plan','plan','plan'),('layout','metric-layout','layout'),('motion',MOTION,'temporal'),('motion',MOTION,'export'),('shots','shots','shots'),('exposure','xsheet','xsheet'),('picture','layerplan','layerplan')]:self.assertEqual(row(rep,sid)['gates'][aid][g],'PASS',(sid,g))
+            self.assertEqual(row(rep,'actor-tracks')['gates']['actor-tracks']['actor-art'],'NEEDS REVIEW')
+            self.assertTrue(any(v['artifact']=='actor-tracks' and v['gate']=='actor-art' and any(f['rule']=='ACT-ART01' and f['verdict']=='PASS' for f in v['evidence']) for v in m['verdicts']))
             self.assertEqual(row(rep,'sound')['gates']['soundplan']['soundplan'],'PASS')
             self.assertEqual(row(rep,'actor-visibility')['gates']['actor-visibility']['visibility'],'NEEDS REVIEW');self.assertTrue(any(v['artifact']=='actor-visibility' and v['gate']=='visibility' and any(f['verdict']=='PASS' for f in v['evidence']) for v in m['verdicts']))
             self.assertEqual(row(rep,'guides')['gates']['guides']['native-guides'],'NEEDS REVIEW');self.assertTrue(any(v['artifact']=='guides' and v['gate']=='native-guides' and any(f['verdict']=='PASS' for f in v['evidence']) for v in m['verdicts']))

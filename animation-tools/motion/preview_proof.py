@@ -24,7 +24,7 @@ from studio import signer as SG
 from grey3d.motion3_clock import MotionClock
 import rendered as R
 
-RULES='preview-proof-1'
+RULES='preview-proof-2'
 FRAME_KIND='native-preview-frame'
 PROOF_KIND='native-preview-proof'
 EXEC='native-preview-execution-1'
@@ -309,12 +309,25 @@ def gate(c):
         return R.stamp_all(F,me)
     except (Exception,SystemExit) as e:return R.stamp_all([fact('PVP-02','FAIL',str(e),me)],me)
 
+def exact_guide_witness(rows,i,want):
+    if not rows or not want or len(want)!=len(set(want)) or any(r['verdict']=='FAIL' for r in rows):return False
+    good=[r for r in rows if r['rule']=='NGD-01' and r['entity']==i]
+    return len(good)==1 and good[0]['verdict']=='PASS' and good[0].get('evidence',{}).get('kind')=='measured' and good[0].get('units')==want and not good[0].get('missing') and not good[0].get('missing_units')
+
 def guide_renderer_gate(c):
     """Numerical backend compatibility only, not proof Blender rendered."""
     me=(getattr(c,'id','guides'),'','','')
     try:
         m= c.m;a=m.d['artifacts'][c.id];me=(c.id,a['sha256'],a['version'],a['fp'])
-        g=NG.make(c);need(BP.canon(g)==BP.canon(BP.read(c.file)),'guide differs from native live replay')
+        from gateset import witness_rows
+        from policy import POLICY
+        m,records,a=NG.CEL.parent_scope(c,NG.KIND)
+        g=BP.read(c.file)
+        want=[f['i'] for f in g['frames']]
+        rv=POLICY['gates']['native-guides']['native-guides']
+        rows=witness_rows(m,c.id,a['version'],a['fp'],'native-guides',rv)
+        if not exact_guide_witness(rows,c.id,want):
+            g2=NG.make(c);need(BP.canon(g2)==BP.canon(g),'guide differs from native live replay')
         rates=sorted({int(u['rate']) for f in g['frames'] for u in f['uses']})
         n=0;missing=[]
         for r in rates:
@@ -323,6 +336,7 @@ def guide_renderer_gate(c):
             for pose in BP.POSES:
                 p=BP.build_scene(g,dict(format=BP.REQUEST,rate=r,pose=pose,engine='WORKBENCH'),BP.pin(a),{'id':'numeric-compatibility-only'},[])
                 n+=len(p['frames'])
+        NG.CEL.unchanged(c,m,records)
         return R.stamp_all([fact('PVP-05','NEEDS REVIEW',f'{n} compatible numeric pose/frame conversions; oversized rates {missing}; actual renderer/pixel proof not present',me,[],[x['i'] for x in g['frames']],kind='declared')],me)
     except (Exception,SystemExit) as e:return R.stamp_all([fact('PVP-05','FAIL',str(e),me)],me)
 
