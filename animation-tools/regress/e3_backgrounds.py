@@ -2,7 +2,7 @@
 No production images, renders or keys. RGB PNG byte fixtures are generated as
 blank synthetic asset bytes solely to exercise the declared file identity.
 """
-import copy,sys,tempfile,unittest
+import copy,sys,tempfile,unittest,uuid
 from pathlib import Path
 import cv2,numpy as np
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'regress')]
@@ -49,7 +49,7 @@ class Fixtures:
             x=dict(id=pid,version=1,asset=a,parents=copy.deepcopy(parent),scene='scene',location='square',state='day',guide_shot=q['guide_shot'],guide_i=q['guide_i'],size=[W,H],surfaces=['wallface','postface'],role='background-only',actor_placeholders=False,approval=None)
             x.update({k:v for k,v in q.items() if k not in ('id','guide_shot','guide_i')})
             if self.plate_change:self.plate_change(x)
-            if q.get('approval')!='unsigned' and x.get('approval')!='unsigned':x['approval']=B.CM.signed(B.plate_facts(x),self.owner,'2000-01-01T00:00:00Z','TEST-plate-'+pid)
+            if q.get('approval')!='unsigned' and x.get('approval')!='unsigned':x['approval']=B.CM.signed(B.plate_facts(x),self.owner,'2000-01-01T00:00:00Z','TEST-plate-'+pid+'-'+uuid.uuid4().hex)
             else:x['approval']=None
             plates.append(x)
         parent['plates']=reg('plates',B.PLATES,dict(format=B.PLATES,plates=plates))
@@ -165,6 +165,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(o['plate_approval_issues'][0]['plate'],'p1');self.assertNotIn('p1',o['approved_plate_sources'])
     def test_reviewer_approval_review(self):
         self.f.owner=self.people['reviewer'];o=self.runf();self.assertEqual(len(o['plate_approval_issues']),2);self.assertFalse(o['approved_plate_sources'])
+    def test_old_or_mutated_signature_cannot_approve(self):
+        q,r=self.f.build();p=self.f.base/'plates.json'
+        for mutation in ('surface','legacy','foreign'):
+            d=B.read(p)
+            # Fresh exact outer catalog hash is not an approval of mutated facts.
+            a=d['plates'][0]
+            if mutation=='surface':a['surfaces']=['wallface']
+            elif mutation=='legacy':
+                a['approval']['id']=a['id'];a['approval']['digest']=B.digest(a)
+            else:a['approval']['artifact']='other'
+            p.write_bytes(B.canon(d));q['parents']['plates']['sha256']=r['artifacts']['plates']['sha256']=B.sha(p.read_bytes())
+            o=B.run(q,r,self.f.base,self.trust)
+            self.assertNotIn('p1',o['approved_plate_sources']);self.assertTrue(o['plate_approval_issues'])
+            q,r=self.f.build()
     def test_missing_environment_tick(self):
         self.bad(lambda f:f.l['locations'][0]['states'].pop(),'incomplete native environment state')
     def test_state_change_new_plate_needed(self):

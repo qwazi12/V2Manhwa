@@ -21,7 +21,9 @@ class Tests(unittest.TestCase):
         self.d=tempfile.TemporaryDirectory(dir=self.root)
         self.base=Path(self.d.name)
         self.f=Fixtures(self.base,self.people['owner'])
-        for p in self.f.plates:p['approval']='unsigned'
+        signed=self._testMethodName=='test_signed_control'
+        if not signed:
+            for p in self.f.plates:p['approval']='unsigned'
         self.req,self.reg=self.f.build()
         self.m=Manifest(self.base/'manifest.json',project='E3-test',trust=self.trust)
         def reg(id,kind,parents=(),draft=False):
@@ -29,7 +31,7 @@ class Tests(unittest.TestCase):
         for id,kind in [('motion','motion'),('camera','camera'),('plan','picture-plan')]:reg(id,kind)
         up=['motion','camera','plan']
         reg('layout','background-layout',up)
-        for id in ('p1','p2'):reg(id,'plate',up+['layout'],True)
+        for id in ('p1','p2'):reg(id,'plate',up+['layout'],not signed)
         reg('plates','background-plate-catalog',up+['layout','p1','p2'])
         (self.base/'request.json').write_bytes(B.canon(self.req))
         self.m.register('request','data','request.json')
@@ -65,6 +67,14 @@ class Tests(unittest.TestCase):
         self.assertEqual(v['evidence'][0]['verdict'],'PASS')
         self.assertEqual(v['evidence'][0]['units'],[0,1,2,3])
         self.assertTrue(any(x['rule']=='BGR-03' for x in v['evidence']))
+        self.assertIn('NOT RUN',r['visual'])
+    def test_signed_control(self):
+        r,v=self.run_gate()
+        self.assertEqual(v['verdict'],'NEEDS REVIEW',v)
+        self.assertEqual(v['evidence'][0]['verdict'],'PASS')
+        self.assertEqual(set(self.out['approved_plate_sources']),{'p1','p2'})
+        self.assertTrue(all(f['coverage']['covered']==160 for f in self.out['frames']))
+        self.assertFalse(any(x['rule']=='BGR-03' for x in v['evidence']))
         self.assertIn('NOT RUN',r['visual'])
     def test_stale(self):
         p=self.base/'camera.json'

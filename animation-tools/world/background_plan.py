@@ -16,7 +16,7 @@ sys.path.insert(0,str(ROOT))
 from grey3d.motion3_clock import MotionClock, export_rate, exact_index, integer, ClockError
 sys.path.insert(0,str(ROOT/'character'))
 import common as CM
-VERSION='e3-background-1'
+VERSION='e3-background-2'
 FORMAT='background-request-set-1'
 LAYOUT='background-layout-1'
 REGISTRY='background-registry-1'
@@ -125,7 +125,14 @@ def ratio(q):return [q.numerator,q.denominator]
 def pointlist(p):return [round(float(x),9) for x in p]
 
 def plate_facts(p):
-    return dict(action='approve-background-plate',id=p['id'],version=p['version'],digest=digest({k:v for k,v in p.items() if k!='approval'}))
+    # Canonical typed owner decision, not arbitrary extra signature keys.
+    # Every guide/world/asset/surface/state fact remains in the digest. This
+    # is a standalone plate recipe, not a studio project/fingerprint claim.
+    return CM.SG.facts(action='approve-background-plate',artifact=p['id'],
+                       version=p['version'],sha256=p['asset']['sha256'],
+                       shot=p['guide_shot'],gate='background-plate',
+                       rule_version=VERSION,entity=p['id'],unit='plate',units=[p['id']],
+                       decision='PASS',evidence=digest({k:v for k,v in p.items() if k!='approval'}))
 
 class Layout:
     def __init__(self,m,l,plan,camera,clock,fps,w,h):
@@ -243,7 +250,10 @@ def approved_plates(c,parents,L,registry,root,trust):
         allowed={s for s in ids if L.roles[L.surfaces[s]['object']]['role']!='prop'}|({sky['id']} if sky else set())
         need(isinstance(p['surfaces'],list) and len(set(p['surfaces']))==len(p['surfaces']) and set(p['surfaces'])<=allowed,'plate claims invented surface or separate prop')
         a=p['approval'];facts=plate_facts(p)
-        if not isinstance(a,dict) or not all(same(a.get(k),v) for k,v in facts.items()) or CM.signature_problem(a,'owner',trust):
+        if (not isinstance(a,dict) or set(a)!=set(CM.SG.FORM)|{'sig'}
+            or not all(same(a.get(k),v) for k,v in facts.items()
+                       if k not in ('signer','key_id','time','event'))
+            or CM.signature_problem(a,'owner',trust)):
             issues.append({'plate':pid,'reason':'missing, stale or untrusted owner plate approval'});continue
         out[pid]=p
     return out,issues
