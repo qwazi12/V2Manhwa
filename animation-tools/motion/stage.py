@@ -1,0 +1,145 @@
+"""STAGE-1: the small typed input of the movement solver, and the adapter that makes one from a plan-2 plan.
+
+{format: "stage-1", hz: [240, 1], samples_n,                         samples_n counts both ends; the last index divides by 10, 5 and 4
+ people:   [{id, skeleton, at: [x, z], surface, facing, posture}]     skeleton: a key given on the command line; facing: degrees from +z, + to own left
+ things:   [{id, shape: {kind: "prism", sides, radius, height} | {kind: "box", size: [x, y, z]}, mass: {value|null, source},
+             at: {surface, p: [x, z]} | {held_by, hand: "L"|"R"}}]
+ objects:  [{id, static: true, p: [x, y, z], q: [w, x, y, z]}]
+ surfaces: [{id, object, material, friction: {value|null, source}, local: [[x, y, z], ...]}]      finite, convex, planar; there is no endless floor
+ wind:     null | {velocity: [x, y, z] m/s, source, drag_area: {value|null, source}}
+ requests: [{id, actor, verb, i: [a, b], phases: {name: [a, b]}, target, recipient, part, params}]  native sample indexes, both ends included
+ shots:    [{id, i: [a, b], size, angle, move, lens, subject: [ids], axis: {left, right} | null}]
+ declared: [{field, value, reason}]      a value nobody measured: the solver uses it and says so; the gates answer NEEDS REVIEW
+ unresolved: [{field, why}]}             a value nobody gave: a stage with one that the solver needs is refused
+
+target: {point: [x, y, z]} | {place: [x, z]} | {person, part, patch} | {thing} | {facing: degrees} | {distance: metres} | null
+Right-handed, y up, metres. Time is a whole sample index; rates are fractions. All clock arithmetic is grey3d/motion3_clock.py (one clock)."""
+import json, math, sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+for _f in ('grey3d',):
+    if str(HERE.parent / _f) not in sys.path: sys.path.insert(0, str(HERE.parent / _f))
+from motion3_clock import ClockError, MotionClock, exact_index, rational          # noqa: E402
+
+FORMAT = 'stage-1'; HZ = [240, 1]; EXPORTS = (24, 48, 60)
+POSTURES = ('standing', 'crouching')
+SIZES = ('extreme close-up', 'insert', 'close-up', 'medium', 'over-shoulder', 'full', 'wide', 'extreme wide'); ANGLES = ('eye', 'high', 'low')
+MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
+# plan-2 verb -> the action of this engine. General body verbs only; a verb with no entry is listed as unresolved, never guessed.
+VERB = dict(walk='walk', run='run', stop='stop', step='plant', brace='brace', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
+            pull='pull', release='release', carry='carry', look='look', notice='look', turn='turn', wait='idle', breathe='idle', give='give', take='grab', drop='release')
+
+
+def clock(stage):
+    """the one clock of a stage; it refuses a length that 24, 48 and 60 frames a second do not all divide"""
+    c = MotionClock(stage.get('hz'), stage.get('samples_n'))
+    for fps in EXPORTS: c.export_step(fps)
+    return c
+
+
+def number(v): return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+def vec(v, n): return isinstance(v, (list, tuple)) and len(v) == n and all(number(x) for x in v)
+def span(v, last): return isinstance(v, (list, tuple)) and len(v) == 2 and all(type(x) is int for x in v) and 0 <= v[0] <= v[1] <= last
+def known(m): return isinstance(m, dict) and number(m.get('value')) and str(m.get('source') or '').strip() != ''
+
+
+def problems(stage, verbs=()):
+    """why this stage cannot be solved; empty when it can. Unknown mass and friction are allowed: they stay unknown."""
+    if not isinstance(stage, dict) or stage.get('format') != FORMAT: return [f'it is not {FORMAT} data']
+    try: last = clock(stage).terminal_i
+    except ClockError as x: return [f'clock: {x}']
+    if rational(stage['hz']) != rational(HZ): return [f'native rate is {stage["hz"]}; the solver works at {HZ}']
+    P = [f"unresolved: {u.get('field')} ({u.get('why')})" for u in stage.get('unresolved') or []]
+    ids = lambda k: [r.get('id') for r in stage.get(k) or [] if isinstance(r, dict)]
+    for k in ('people', 'things', 'objects', 'surfaces', 'requests', 'shots'):
+        if not isinstance(stage.get(k), list) or not all(isinstance(r, dict) and isinstance(r.get('id'), str) and r['id'] for r in stage[k]): P.append(f'{k}: a list of records with ids is needed')
+        elif len(set(ids(k))) != len(ids(k)): P.append(f'{k}: an id is used twice')
+    if P: return P
+    if not stage['people']: P.append('nobody is on the stage')
+    objects = {o['id']: o for o in stage['objects']}; surfaces = {s['id']: s for s in stage['surfaces']}; people = set(ids('people')); things = set(ids('things'))
+    for o in stage['objects']:
+        if o.get('static') is not True or not vec(o.get('p'), 3) or not vec(o.get('q'), 4): P.append(f"object {o['id']}: a static object with p and q is needed (moving ground is not built)")
+    for s in stage['surfaces']:
+        if s.get('object') not in objects: P.append(f"surface {s['id']}: its object is not on the stage")
+        if not (isinstance(s.get('local'), list) and len(s['local']) >= 3 and all(vec(p, 3) for p in s['local'])): P.append(f"surface {s['id']}: a finite polygon of three points or more is needed")
+        if not isinstance(s.get('friction'), dict): P.append(f"surface {s['id']}: friction must be stated as a value with its source, or as null")
+    for p in stage['people']:
+        if not isinstance(p.get('skeleton'), str): P.append(f"{p['id']}: no skeleton is named")
+        if not vec(p.get('at'), 2) or p.get('surface') not in surfaces or not number(p.get('facing')): P.append(f"{p['id']}: a place [x, z] on a surface of the stage and a facing are needed")
+        if p.get('posture', 'standing') not in POSTURES: P.append(f"{p['id']}: posture {p.get('posture')!r} is not built")
+    for t in stage['things']:
+        sh, at = t.get('shape') or {}, t.get('at') or {}
+        if not (sh.get('kind') == 'prism' and type(sh.get('sides')) is int and 4 <= sh['sides'] <= 12 and number(sh.get('radius')) and number(sh.get('height')) or sh.get('kind') == 'box' and vec(sh.get('size'), 3)): P.append(f"thing {t['id']}: its shape is not a prism or a box with sizes")
+        if not isinstance(t.get('mass'), dict): P.append(f"thing {t['id']}: mass must be stated as a value with its source, or as null")
+        if not (at.get('surface') in surfaces and vec(at.get('p'), 2) or at.get('held_by') in people and at.get('hand') in ('L', 'R')): P.append(f"thing {t['id']}: it lies on no surface and is in no hand")
+    w = stage.get('wind')
+    if w is not None and not (isinstance(w, dict) and vec(w.get('velocity'), 3) and isinstance(w.get('drag_area'), dict)): P.append('wind: a velocity and a drag area (value or null) are needed')
+    for r in stage['requests']:
+        if r.get('actor') not in people: P.append(f"request {r['id']}: actor {r.get('actor')!r} is not on the stage")
+        if verbs and r.get('verb') not in verbs: P.append(f"request {r['id']}: no action called {r.get('verb')!r}")
+        if not span(r.get('i'), last) or r['i'][0] == r['i'][1]: P.append(f"request {r['id']}: i {r.get('i')!r} is not a stretch of samples of this stage")
+        elif not all(span(v, last) and r['i'][0] <= v[0] and v[1] <= r['i'][1] for v in (r.get('phases') or {}).values()): P.append(f"request {r['id']}: a phase lies outside the request")
+        t = r.get('target')
+        if t is not None and not (isinstance(t, dict) and (vec(t.get('point'), 3) or vec(t.get('place'), 2) or t.get('person') in people or t.get('thing') in things or number(t.get('facing')) or number(t.get('distance')))): P.append(f"request {r['id']}: target {t!r} names nothing on the stage")
+        if r.get('recipient') is not None and r['recipient'] not in people: P.append(f"request {r['id']}: recipient {r['recipient']!r} is not on the stage")
+    for s in stage['shots']:
+        if not span(s.get('i'), last) or s.get('size') not in SIZES or s.get('angle') not in ANGLES or s.get('move') not in MOVES or not number(s.get('lens')): P.append(f"shot {s['id']}: i, size, angle, move and lens are needed")
+        if not (isinstance(s.get('subject'), list) and s['subject'] and all(x in people | things for x in s['subject'])): P.append(f"shot {s['id']}: its subject is not on the stage")
+    return P
+
+
+def load(path): return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+# ---- plan-2 -> stage-1 -----------------------------------------------------------------------------------------------------------
+def from_plan(plan, layout=None):
+    """A plan says who does what and when. It gives no metres, kilograms or polygons, so everything of that kind comes from `layout`
+    (the same sections as a stage, each record found by its id; requests: {action id: {target, part, params}}) or is listed as unresolved.
+    Nothing is filled in silently: a layout value that carries {"declared": reason} is copied to `declared`."""
+    L = layout or {}; un, dec = [], []; hz = rational(HZ); plan_hz = rational((plan.get('timing') or {}).get('hz')); per = exact_index(hz / plan_hz, 'native samples per plan frame')
+    def at(f): return int(f) * per
+    def take(section, id, field, why):
+        v = ((L.get(section) or {}).get(id) or {}).get(field)
+        if v is None: un.append(dict(field=f'{section}.{id}.{field}', why=why)); return None
+        if isinstance(v, dict) and 'declared' in v: dec.append(dict(field=f'{section}.{id}.{field}', value=v.get('value'), reason=v['declared'])); return v.get('value')
+        return v
+    def amount(section, id, field, why):
+        v = ((L.get(section) or {}).get(id) or {}).get(field)
+        if isinstance(v, dict) and 'source' in v: return dict(value=v.get('value'), source=v['source'])
+        un.append(dict(field=f'{section}.{id}.{field}', why=why + '; left unknown')); return dict(value=None, source='')
+    n = at(plan['timing']['frames']) + 1
+    people = [dict(id=c['id'], skeleton=take('people', c['id'], 'skeleton', 'a plan names no skeleton file'), at=take('people', c['id'], 'at', 'a plan gives no positions'),
+                   surface=take('people', c['id'], 'surface', 'a plan names a surface but no polygon'), facing=take('people', c['id'], 'facing', 'a plan gives no facing in degrees'),
+                   posture={'standing': 'standing', 'crouching': 'crouching'}.get(((plan.get('opening') or {}).get('people') or {}).get(c['id'], {}).get('posture'), 'standing')) for c in plan['characters']]
+    held = {v: (who, h[0]) for who, p in ((plan.get('opening') or {}).get('people') or {}).items() for h, v in (p.get('hands') or {}).items() if v}
+    things = []
+    for p in plan['props']:
+        place = dict(held_by=held[p['id']][0], hand=held[p['id']][1]) if p['id'] in held else take('things', p['id'], 'at', 'a plan gives no position for a prop')
+        things.append(dict(id=p['id'], shape=take('things', p['id'], 'shape', 'a plan gives no size or shape'), mass=amount('things', p['id'], 'mass', 'a plan gives no mass'), at=place))
+    surfaces = []
+    for pl in plan['places']:
+        for s in pl['surfaces']:
+            surfaces.append(dict(id=s['id'], object=take('surfaces', s['id'], 'object', 'a plan names no object'), material=s.get('material'), friction=amount('surfaces', s['id'], 'friction', 'a plan gives no friction'),
+                                 local=take('surfaces', s['id'], 'local', 'a plan gives no polygon: there is no endless floor')))
+    requests = []
+    for a in plan['actions']:
+        T = plan['timing']['actions'].get(a['id']); extra = (L.get('requests') or {}).get(a['id']) or {}
+        if a['verb'] not in VERB: un.append(dict(field=f"requests.{a['id']}.verb", why=f"no movement is built for the plan verb {a['verb']!r}")); continue
+        if a['actor'] not in {c['id'] for c in plan['characters']}: continue          # weather and the like: not a body
+        target = extra.get('target')
+        if target is None and a.get('target'):
+            kind = 'person' if a['target'] in {c['id'] for c in plan['characters']} else 'thing' if a['target'] in {p['id'] for p in plan['props']} else None
+            if kind == 'person': target = dict(person=a['target'], part=extra.get('part'), patch=extra.get('patch'))
+            elif kind == 'thing': target = dict(thing=a['target'])
+            if kind is None or kind == 'person' and VERB[a['verb']] in ('reach', 'grab') and not (target['part'] and target['patch']): un.append(dict(field=f"requests.{a['id']}.target", why=f"the plan says {a['target']!r} ({a.get('target_part')!r}) but no part and patch of a skeleton"))
+        if target is None and VERB[a['verb']] in ('walk', 'run', 'turn'): un.append(dict(field=f"requests.{a['id']}.target", why='the plan gives no distance, place or angle'))
+        part = extra.get('part') or ({'Rhand': 'R', 'Lhand': 'L'}.get(a.get('hand')))
+        requests.append(dict(id=a['id'], actor=a['actor'], verb=VERB[a['verb']], i=[at(T['f'][0]), min(n - 1, at(T['f'][1]))], phases={k: [at(v[0]), min(n - 1, at(v[1]))] for k, v in (T.get('phases') or {}).items()},
+                             target=target, recipient=a.get('recipient'), part=part, params=extra.get('params') or {}))
+    shots = [dict(id=s['id'], i=[at(s['f'][0]), min(n - 1, at(s['f'][1]))], size=s['size'], angle=s['angle'], move=s['move'], lens=s['lens'], subject=[s['focus']] + [x for x in s.get('extra') or [] if x != s['focus']],
+                  axis=dict(left=s['axis'].get('left'), right=s['axis'].get('right')) if isinstance(s.get('axis'), dict) and s['axis'].get('left') else None) for s in plan['shots']]
+    wind = L.get('wind')
+    if wind is None and any(a['verb'] == 'gust' for a in plan['actions']): un.append(dict(field='wind', why='the plan has wind but no speed or direction'))
+    return dict(format=FORMAT, hz=HZ, samples_n=n, people=people, things=things, objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'), dict) else L.get('objects') or [], surfaces=surfaces, wind=wind, requests=requests, shots=shots,
+                declared=dec + list(L.get('declared') or []), unresolved=un, source=dict(format=plan.get('format'), plan_sha256=plan.get('plan_sha256')))
