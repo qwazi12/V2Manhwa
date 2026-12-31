@@ -1,0 +1,71 @@
+"""Pure metadata + mock input PCM buffer checks. No WAV creation, generation,
+codec, FFmpeg or media writes. All numeric buffers are hypothetical readbacks.
+"""
+import copy,sys,unittest,tempfile
+from pathlib import Path
+from unittest.mock import patch
+import numpy as np
+R=Path(__file__).resolve().parents[1];sys.path.insert(0,str(R/'finish'));import sound_master as SM
+
+def fixture(spoken=False):
+    N=48000;M=dict(format='motion-3',hz=240,samples_n=241,samples=[dict(i=i) for i in range(241)],contacts=[dict(id='plant',i={'acquire':60})],events=[])
+    c=dict(id='step',kind='footstep',i=60,t_exact=[1,4],event='plant',cause=dict(type='contact',id='plant',i=60,phase='acquire'),source=dict(seconds_min=.1));slots=[dict(id='n1',kind='narration',i=[120,240],text='original source words')] if spoken else []
+    P=dict(format='sound-plan-2',sample_rate=48000,rates=[24,48,60],seconds_exact=[1,1],motion={'sha256':'a'*64},cues=[c],unheard=[],slots=slots)
+    E=np.zeros((N,2),dtype='<i2');E[12000:16800]=23;V=np.zeros_like(E)
+    if spoken:V[24000:48000]=17
+    Y=(E.astype(np.int32)+V.astype(np.int32)).astype('<i2');z=dict(id='step',kind='footstep',cause=c['cause'],requested_samples=[12000,16800],samples=[12000,16800],status='PROPOSED_PROCEDURAL',mix='INCLUDED_DRAFT',asset_offset_samples=0,asset_pcm_sha256=SM.sha(E[12000:16800,0].tobytes()))
+    F=[dict(rule=q,verdict='PASS',observed=f'mock [{r}]') for q in ('SND-01','SND-02','SND-07','SND-09') for r in (24,48,60)]+[dict(rule='SND-03',verdict='PASS',observed='mock exact cues')]
+    S=dict(format='sound-worker-report-1',status='NEEDS REVIEW',authority='DRAFT_PROCEDURAL_EFFECTS_NO_MUSIC_NO_SPEECH_GENERATION_NO_RELEASE',unresolved=[],plan_sha256=SM.sha(SM.enc(P)),motion_sha256='a'*64,samples_per_channel=N,sample_rate=48000,channels=2,rates=[24,48,60],unheard=[],soundtrack_findings=F,voice_slots=[dict(id='n1',kind='narration',samples=[24000,48000])] if spoken else [],cues=[z]);A=dict(format='audio-intent-1',narration='spoken' if spoken else 'wordless',effects=True,reason='synthetic mock metadata only')
+    return M,P,S,A,E,V,Y
+
+class Cases(unittest.TestCase):
+    def test_wordless_exact_control(self):
+        M,P,R,A,E,V,Y=fixture();N,S,C=SM.report_scope(M,P,R,A);d=SM.pcm_evidence(N,S,C,E,V,Y);self.assertEqual(d['samples_per_channel'],48000);self.assertEqual(d['isolated_cue_assets'],1);self.assertEqual(d['protected_samples'],0)
+    def test_original_voice_exact_control(self):
+        M,P,R,A,E,V,Y=fixture(True);N,S,C=SM.report_scope(M,P,R,A);d=SM.pcm_evidence(N,S,C,E,V,Y,original=V.copy());self.assertEqual(d['protected_samples'],24000);self.assertEqual(d['pcm_sha256']['voice'],SM.sha(V.tobytes()))
+        B=V.copy();B[24100,0]=99;self.assertRaises(SM.Refused,SM.pcm_evidence,N,S,C,E,V,Y,B)
+    def test_unresolved_and_clock_faults(self):
+        for f in [lambda M,P,R,A:R['unresolved'].append({'id':'missing'}),lambda M,P,R,A:R.update(samples_per_channel=47999),lambda M,P,R,A:R['cues'][0].update(samples=[11999,16799]),lambda M,P,R,A:R['cues'][0].update(mix='WITHHELD_PROTECTED_VOICE'),lambda M,P,R,A:M['contacts'][0]['i'].update(acquire=61),lambda M,P,R,A:R['soundtrack_findings'].pop(0),lambda M,P,R,A:R['soundtrack_findings'].append({'verdict':'FAIL'}),lambda M,P,R,A:R['cues'].append(copy.deepcopy(R['cues'][0]))]:
+            M,P,R,A,*_=fixture();f(M,P,R,A);self.assertRaises(SM.Refused,SM.report_scope,M,P,R,A)
+    def test_missing_phantom_and_clipping_buffers(self):
+        M,P,R,A,E,V,Y=fixture();N,S,C=SM.report_scope(M,P,R,A)
+        for k in ('phantom','missing','wrong_mix','clip','changed_asset'):
+            e,v,y=E.copy(),V.copy(),Y.copy()
+            if k=='phantom':e[0]=1;y[0]=1
+            elif k=='missing':e[12000:16800]=0;y[12000:16800]=0
+            elif k=='wrong_mix':y[13000]=2
+            elif k=='clip':e[13000]=32767;y[13000]=32767
+            else:e[13000]=22;y[13000]=22
+            with self.assertRaises(SM.Refused):SM.pcm_evidence(N,S,C,e,v,y)
+    def test_wordless_and_speech_overlap(self):
+        M,P,R,A,E,V,Y=fixture();V[0]=1;Y[0]=1;N,S,C=SM.report_scope(M,P,R,A);self.assertRaises(SM.Refused,SM.pcm_evidence,N,S,C,E,V,Y)
+        M,P,R,A,E,V,Y=fixture(True);P['slots'][0]['i']=[50,240];R['voice_slots'][0]['samples']=[10000,48000];R['plan_sha256']=SM.sha(SM.enc(P));self.assertRaises(SM.Refused,SM.report_scope,M,P,R,A)
+    def test_mock_descriptor_identity(self):
+        M,P,R,A,E,V,Y=fixture();ids={k:k for k in SM.BASE};refs={k:dict(id=k,version=1,fingerprint='f'*64,sha256='a'*64) for k in ids};refs['sound_plan']['sha256']='b'*64;refs['shots']['sha256']='c'*64;refs['audio_intent']['sha256']='d'*64;R.update(input_sha256={'sound_plan':'b'*64,'shots':'c'*64,'audio_intent':'d'*64},source_voice=None,soundtrack_sha256=refs['soundtrack']['sha256'],stems={k:dict(path=k+'.wav',sha256=refs[k]['sha256'],pcm_sha256=SM.sha(x.tobytes())) for k,x in [('effects',E),('voice',V),('mix',Y)]});S=dict(format='soundtrack-1',mix=dict(path='mix.wav',sha256=refs['mix']['sha256']),files=[dict(rate=r,path='mix.wav',sha256=refs['mix']['sha256']) for r in (24,48,60)]);D=dict(motion=M,shots={'format':'shots-1'},sound_plan=P,report=R,soundtrack=S,audio_intent=A);B={k:k.encode() for k in ('effects','voice','mix')};paths={k:f'/mock/source/{k}.json' for k in ids};paths.update({k:f'/mock/source/{k}.wav' for k in ('effects','voice','mix')})
+        with patch.object(SM,'pcm',side_effect=lambda b,n,**kw:{b'effects':E,b'voice':V,b'mix':Y}[b]):
+            d=SM.assemble(D,B,refs,paths);self.assertEqual(d['format'],SM.FORMAT);self.assertEqual(d['clock']['samples_per_channel'],48000);self.assertEqual(d['soundtrack'],S);self.assertEqual(d['authority'],'EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE')
+            paths['mix']='/foreign/mix.wav';self.assertRaises(SM.Refused,SM.assemble,D,B,refs,paths)
+    def test_original_word_receipt_binding(self):
+        M,P,R,A,E,V,Y=fixture(True);B={'narration_'+k:('mock-'+k).encode() for k in ('text','audio','words','scope','plan')};refs={k:dict(id=k,sha256=SM.sha(b)) for k,b in B.items()};refs['narration']={'id':'archive-narrator'};Q=dict(format='narration-set-1',**{k:refs['narration_'+k]['sha256'] for k in ('text','audio','words','scope','plan')});D={'narration':Q};aligned=dict(duration=[1,1],words=[dict(i=0,text='original',time=[[1,2],[3,5]]),dict(i=1,text='source',time=[[3,5],[4,5]]),dict(i=2,text='words',time=[[4,5],[1,1]])]);R['source_voice']=dict(set='archive-narrator',source_audio='narration_audio',sha256=Q['audio'],aligned_sha256=SM.sha(SM.enc(aligned)))
+        with patch.object(SM.AL,'align',return_value=aligned),patch.object(SM,'pcm',return_value=V):
+            x,voice=SM._narration(D,B,refs,M,P,R,48000,R['voice_slots']);self.assertTrue(np.array_equal(x,V));self.assertEqual(voice,R['source_voice']);R['source_voice']['sha256']='f'*64;self.assertRaises(SM.Refused,SM._narration,D,B,refs,M,P,R,48000,R['voice_slots'])
+        bad=copy.deepcopy(aligned);bad['words'][0]['time'][0]=[0,1]
+        with patch.object(SM.AL,'align',return_value=bad):self.assertRaises(SM.Refused,SM._narration,D,B,refs,M,P,R,48000,R['voice_slots'])
+    def test_same_generation_snapshot(self):
+        M,P,R,A,E,V,Y=fixture();Mraw=SM.enc(M);P['motion']['sha256']=SM.sha(Mraw);Praw=SM.enc(P);R['motion_sha256']=SM.sha(Mraw);R['plan_sha256']=SM.sha(Praw)
+        B={'motion':Mraw,'sound_plan':Praw,'shots':SM.enc({'format':'shots-1'}),'audio_intent':SM.enc(A),'effects':b'mock-existing-effects','voice':b'mock-existing-voice','mix':b'mock-existing-mix'}
+        S=dict(format='soundtrack-1',mix=dict(path='mix.wav',sha256=SM.sha(B['mix'])),files=[dict(rate=r,path='mix.wav',sha256=SM.sha(B['mix'])) for r in (24,48,60)]);B['soundtrack']=SM.enc(S);R.update(input_sha256={k:SM.sha(B[k]) for k in ('motion','sound_plan','shots','audio_intent')},source_voice=None,soundtrack_sha256=SM.sha(B['soundtrack']),stems={k:dict(path=k+'.wav',sha256=SM.sha(B[k]),pcm_sha256=SM.sha(x.tobytes())) for k,x in [('effects',E),('voice',V),('mix',Y)]});B['report']=SM.enc(R)
+        I={k:k for k in SM.BASE};parents=[dict(id=k,version=1,fp='a'*64,sha256=SM.sha(B[k])) for k in ('motion','shots','sound_plan','audio_intent')];snap={k:dict(kind=SM.BASE[k],path=f'/mock/source/{k}'+('.wav' if k in ('effects','voice','mix') else '.json'),sha256=SM.sha(B[k]),version=1,fingerprint='a'*64,parents=parents if k in ('report','soundtrack','effects','voice','mix') else []) for k in I};snap['soundtrack']['path']='/mock/source/soundtrack.json';readback=lambda p,h:B[Path(p).stem]
+        with patch.object(SM,'read',side_effect=readback),patch.object(SM,'pcm',side_effect=lambda b,n,**kw:{B['effects']:E,B['voice']:V,B['mix']:Y}[b]):
+            D=SM.from_snapshot(snap,I);self.assertEqual(D['clock']['samples_per_channel'],48000);bad=copy.deepcopy(snap);bad['mix']['parents'][0]['version']=99;self.assertRaises(SM.Refused,SM.from_snapshot,bad,I);bad=copy.deepcopy(snap);bad['sound_plan']['version']=99;self.assertRaises(SM.Refused,SM.from_snapshot,bad,I)
+    def test_listening_review_only(self):
+        D=dict(clock=dict(samples_per_channel=48000),pcm=dict(pcm_sha256={'mix':'a'*64,'voice':'b'*64,'effects':'c'*64}),cue_scope=[dict(id='step')],voice_slots=[])
+        with patch.object(SM,'_listening_ids',return_value=({},{})),patch.object(SM,'from_snapshot',return_value=D):
+            c=type('Ctx',(),{'m':None,'id':'report'})();F=SM.listening_gate(c);self.assertEqual([x['verdict'] for x in F],['PASS','NEEDS REVIEW']);self.assertIn('[0,48000)',F[1]['observed'])
+    def test_listening_unresolved_fail(self):
+        with patch.object(SM,'_listening_ids',return_value=({},{})),patch.object(SM,'from_snapshot',side_effect=SM.Refused('unresolved causal cue')):
+            F=SM.listening_gate(type('Ctx',(),{'m':None,'id':'report'})());self.assertEqual(F[0]['verdict'],'FAIL');self.assertIn('unresolved',F[0]['observed'])
+    def test_unapproved_gate_no_pass(self):
+        class M:d={'artifacts':{'master':{'kind':'other'}}}
+        F=SM.gate(type('Ctx',(),{'m':M(),'id':'master'})());self.assertEqual(F[0]['verdict'],'FAIL')
+if __name__=='__main__':unittest.main(verbosity=2)
