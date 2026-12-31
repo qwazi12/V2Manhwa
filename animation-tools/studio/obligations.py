@@ -70,7 +70,7 @@ ALIASES = {
 }
 # waiver type -> the kinds it can excuse, and whether it reaches only rules that judge pictures
 MOVING = {'exposure', 'inbetween', 'breakdown', 'key-pose', 'character', 'camera-move', 'particles', 'effect'}
-SEEN = set(REG.KINDS['people']) | set(REG.KINDS['things']) | set(REG.KINDS['world']) | {'contact', 'layer', 'eyeline', 'inbetween', 'exposure'}
+SEEN = set(REG.KINDS['people']) - {'physical-state', 'narrative-state'} | set(REG.KINDS['things']) | set(REG.KINDS['world']) | {'contact', 'layer', 'eyeline', 'inbetween', 'exposure'}
 WAIVERS = {
     'not-applicable': (REG.ALL_KINDS, False),
     'hold': (MOVING, False),
@@ -78,6 +78,13 @@ WAIVERS = {
     'occlusion': (SEEN, True),
     'off-camera': (SEEN, True),
 }
+# Words that give a thing away when the plan's own text mentions it and nobody registered it: a claim that there is none is then not true
+TELLS = {
+    'weather': 'rain snow storm fog mist hail thunder', 'wind': 'wind breeze gust gale', 'light': 'lamp lantern candle torch sunlight moonlight spotlight', 'shadow': 'shadow silhouette',
+    'particles': 'dust smoke spark ash ember debris splinter', 'weapon': 'sword knife gun rifle pistol spear bow dagger axe', 'effect': 'explosion flash shockwave glow',
+    'force': 'push pull blast shove impact', 'accessory': 'necklace earring glasses bracelet ring hat', 'terrain': 'floor ground stairs slope',
+}
+TELLING = ('beats', 'panels', 'shots', 'events', 'poses', 'relations', 'transitions')     # what happens and what is drawn. What people say is left out: they may speak of rain on a dry day
 WILD = re.compile(r'[*?%]|^(all|any|every|everything|everyone|project|whole|film)$', re.I)
 
 REGISTRY = [dict(id=id, family='obligations', purpose=purpose, applies_to=['studio'], inputs=['plan', 'movement', 'findings'], unit='unit', tolerance='exact',
@@ -331,12 +338,41 @@ def generate(pack, registry=None):
     add_things(E, plan, pack)
     add_relations(E, plan, pack, people)
     frames = add_edit(E, plan, pack)
+    check_names(E, plan, people)
     for kind in sorted(REG.ALL_KINDS - {k for _, k in E.d}):
-        E.add('none:' + kind, kind, source='studio', why=f'nothing in the project mentions any {kind}: either it is missing, or a not-applicable waiver on none:{kind} says why there is none')
+        E.add('none:' + kind, kind, said=mentions(plan, pack.get('world') or {}, kind), source='studio', why=f'nothing in the project mentions any {kind}: either it is missing, or a not-applicable waiver on none:{kind} says why there is none')
     files = pack.get('files') or {}
     movement = (pack.get('artifacts') or {}).get('movement')
     obligations = [o for e in E.d.values() for o in owed(e, registry, frames, movement)]
     return dict(name=pack.get('name'), entities=list(E.d.values()), obligations=obligations, problems=bad, files=files, seen=read_visibility(pack.get('parts'), files.get(movement), bad), waivers=listed(pack.get('waivers')))
+
+
+def mentions(plan, world, kind):
+    """a sentence of the plan or the world file that mentions something of this kind, or None"""
+    if kind not in TELLS:
+        return None
+    word = re.compile(r'\b(' + '|'.join(TELLS[kind].split()) + r')(s|es|y|ing|ed)?\b', re.I)
+
+    def look(x):
+        for v in x.values() if isinstance(x, dict) else x if isinstance(x, (list, tuple)) else []:
+            yield from [v] if isinstance(v, str) else look(v)
+    return next((t for t in look([[plan.get(k) for k in TELLING], world]) if word.search(t)), None)
+
+
+def check_names(E, plan, people):
+    """what the shots and the contacts say must fit who is there and what is registered"""
+    known = {i for i, _ in E.d} | {str(s.get('object')) for s in E.M.surfaces}
+    for s in plan['shots']:
+        for who in {w for k in ('focus', 'meet', 'actors') for w in listed(s.get(k)) if w in people} if E.M.n else ():
+            if not people[who] & (E.when(s) or set()):
+                E.bad.append(problem('BAD PRESENCE', who, f"shot {s.get('id')} shows them, and the movement calls them absent for all of it"))
+    for c in E.M.contacts + rows_of(plan.get('contacts')):
+        for side in (c.get('a'), c.get('b')):
+            if isinstance(side, dict) and side.get('object') and str(side['object']) not in known:
+                E.bad.append(problem('UNREGISTERED ENTITY', side['object'], f"contact {c.get('id')} touches it, and the project does not register it"))
+            who = side.get('actor') if isinstance(side, dict) else None
+            if who in people and E.M.n and (E.when(c) or set()) - people[who]:
+                E.bad.append(problem('BAD PRESENCE', who, f"contact {c.get('id')} has them touching something while they are called absent"))
 
 
 def add_story(E, plan, shots):
@@ -384,7 +420,9 @@ def add_people(E, plan, pack):
         for kind, key in BODY_LISTS.items():
             for n in HUMAN[kind] if species == 'human' else facts.get(key) or []:
                 E.add(f'{who}/{n}', kind, on, why=f'part of {who}', of=who)
-        E.add(f'{who}/costume', 'costume', on, why=f'{who} wears something, or the plan says why not', of=who)
+        for kind in ('physical-state', 'narrative-state'):
+            E.add(f'{who}/{kind}', kind, on, why=f'{who} exists, seen or not: what they do and suffer, and what they know and want, holds at every moment', of=who)
+        E.add(f'{who}/costume', 'costume', on, why=f'{who} wears something, or it is said why not', of=who, assumed=not facts.get('costume'))
         for key, kind in (('costume', 'costume'), ('accessories', 'accessory'), ('props', 'prop'), ('weapons', 'weapon'), ('materials', 'material'), ('attachments', 'attachment')):
             for item in listed(facts.get(key)):
                 row = item if isinstance(item, dict) else dict(id=str(item))
@@ -467,7 +505,7 @@ def add_relations(E, plan, pack, people):
             if who not in people:
                 E.bad.append(problem('UNREGISTERED ENTITY', who, f'event {name} names somebody the project does not have'))
             elif when & people[who] or not M.n:
-                E.add(f'{who}|{name}', 'reaction', when & people[who], why=f'{who} is there when it happens, so they answer it or the plan says why not')
+                E.add(f'{who}|{name}', 'reaction', when & people[who], why=f'{who} is there when it happens, so they answer it or it is said why not', assumed=n < len(happenings))
     for r in rows_of(plan.get('relations')):
         E.add(r.get('id') or f"{r.get('a')}|{r.get('b')}", r.get('kind'), E.when(r))
 
@@ -574,9 +612,11 @@ def read_visibility(records, movement, bad):
         if not movement or said != movement['sha256']:
             bad.append(problem('STALE PICTURE RECORD', frame, 'it was worked out from another version of the movement'))
             continue
+        observed = r.get('observed') if isinstance(r.get('observed'), dict) else {}
+        spotted = {str(q.get('id')) for q in rows_of(observed.get('parts')) if q.get('visible')}       # what an observer did see is not hidden and not outside, whatever was expected
         whole = {}
         for q in rows_of(expected.get('parts')):
-            row = (q.get('state'), set(listed(q.get('occluded_by'))))
+            row = ('visible', set()) if str(q.get('id')) in spotted else (q.get('state'), set(listed(q.get('occluded_by'))))
             for name in {str(q.get('id')), f"{q.get('actor')}/{q.get('name')}", f"{q.get('actor')}/{q.get('side') or ''}{q.get('name')}"}:
                 seen[name, frame] = row
             whole.setdefault(q.get('actor'), []).append(row)
@@ -650,6 +690,14 @@ def judge_waiver(w, plan, trust=None):
     hits = [o for o in plan['obligations'] if o['entity'] == entity and (o['rule'] or 'NO-RULE') == rule]
     if not hits:
         return no(f'{rule} is not owed on {entity}')
+    if kind == 'not-applicable':                        # a claim about the project, so the project is asked
+        about = [e for e in plan['entities'] if e['id'] == entity and e['kind'] in {o['kind'] for o in hits}]
+        there = next((e for e in about if not entity.startswith('none:') and not e.get('assumed')), None)
+        if there:
+            return no(f"it is not true: the project has {entity} ({there['why']}), so {rule} applies to it")
+        said = next((e['said'] for e in about if e.get('said')), None)
+        if said:
+            return no(f"it is not true: the plan says {said[:80]!r}. Register what that mentions")
     kinds, picture_only = WAIVERS[kind]
     wrong = next((o for o in hits if o['kind'] not in kinds or (picture_only and not o['picture'])), None)
     if wrong:

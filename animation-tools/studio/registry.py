@@ -22,7 +22,7 @@ FIELDS = ('id', 'family', 'purpose', 'applies_to', 'inputs', 'unit', 'tolerance'
 # What a rule can apply to. obligations.py makes the entities; this is the shared vocabulary for `applies_to`.
 KINDS = {
     'story': ['beat', 'panel', 'dialogue', 'narration'],
-    'people': ['character', 'body-part', 'joint', 'finger', 'facial-feature'],
+    'people': ['character', 'body-part', 'joint', 'finger', 'facial-feature', 'physical-state', 'narrative-state'],
     'things': ['costume', 'accessory', 'prop', 'weapon', 'material', 'attachment'],
     'world': ['environment', 'terrain', 'weather', 'light', 'shadow', 'wind', 'particles', 'effect'],
     'relations': ['contact', 'collision', 'support', 'force', 'reaction'],
@@ -145,11 +145,11 @@ COMPOSITION = family('composition', 'gates/composition.py', 'check', ['compositi
 ])
 
 ACTORS = family('actors', 'gates/world_actors.py', 'check', ['character'], ['bake', 'plan'], 'animation', gate='actors', rules=[
-    rule('WLD-01', 'every actor has a complete state for every frame they exist, and nobody the plan names is missing', 'person', 'none missing', 'm6:WLD-P1 m6:WLD-P2', 'm6:WLD-N9 m6:WLD-N10', at='gates/world_actors.py:w01', tolerance_source=LOGIC),
+    rule('WLD-01', 'every actor has a complete state for every frame they exist, and nobody the plan names is missing', 'person', 'none missing', 'm6:WLD-P1 m6:WLD-P2', 'm6:WLD-N9 m6:WLD-N10', at='gates/world_actors.py:w01', applies_to=['character', 'physical-state'], tolerance_source=LOGIC),
     rule('WLD-02', 'someone conscious who barely moves has a reason, breathes, and looks where the plan says', 'm/s, s, m', 'under .06 for 3 s; breath .004', 'm6:WLD-P1 m6:WLD-P2', 'm6:WLD-N1 m6:WLD-N2 m6:WLD-N3 m6:WLD-N4 m6:WLD-N5', at='gates/world_actors.py:w02', applies_to=['character', 'eyeline']),
     rule('WLD-03', 'someone conscious within reach of an event answers it, or the plan says why not', 's', '.1 to 1.2 after it', 'm6:WLD-P3 m6:WLD-P4 m6:WLD-P5', 'm6:WLD-N6', at='gates/world_actors.py:w03', applies_to=['reaction']),
     rule('WLD-04', 'nobody jumps, vanishes or appears between two frames, on screen or off', 'm/s', '16', 'm6:WLD-P6', 'm6:WLD-N7 m6:WLD-N8', at='gates/world_actors.py:w04'),
-    rule('WLD-05', 'the body has the posture the state says and does nothing the state forbids', 'share of time', '.7', UNTOUCHED, 'm6:WLD-N11', at='gates/world_actors.py:w05'),
+    rule('WLD-05', 'the body has the posture the state says and does nothing the state forbids', 'share of time', '.7', UNTOUCHED, 'm6:WLD-N11', at='gates/world_actors.py:w05', applies_to=['character', 'physical-state']),
     rule('WLD-06', 'two actors do not move as copies of each other', 'm', '.01 over 2 s', 'm6:WLD-N12', 'm6:WLD-N12', at='gates/world_actors.py:w06'),
     rule('WLD-07', 'states that are our own choice, not from the source, are listed for a person', 'state', 'all listed', f'm6:WLD-R4#{UNTOUCHED}', 'm6:WLD-R4', at='gates/world_actors.py:w07', severity='review', tolerance_source=LOGIC),
 ])
