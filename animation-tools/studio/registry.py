@@ -11,9 +11,10 @@ mark not-built) and at run.run, every function they reach is followed. A checker
 
 What this does not prove: that a named test really exercises its rule (only that the suite contains that test), or that a function that is
 reached is called on every path. A person still reads the tests."""
-import ast, dis, importlib, importlib.util, json, re, sys, types
+import ast, dis, hashlib, importlib, importlib.util, json, re, sys, types
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent
+VERSION = 'registry-1'
 SKIP = {'out', 'archive', 'audit', 'projects', 'regress', '__pycache__', '.store'}
 
 FIELDS = ('id', 'family', 'purpose', 'applies_to', 'inputs', 'unit', 'tolerance', 'tolerance_source', 'department', 'severity', 'controls', 'faults')
@@ -37,6 +38,8 @@ SUITES = {
     'm0': 'regress/m0.py', 'm1': 'regress/m1.py', 'm2': 'regress/m2.py', 'm3': 'regress/m3_design.py', 'm4': 'regress/m4_finish.py',
     'm5': 'regress/m5_assemble.py', 'm6': 'regress/m6_world.py', 'm7': 'regress/m7_air.py', 'm8': 'regress/m8_composition.py',
     'm9': 'regress/m9_art.py', 'm10': 'regress/m10_worker.py', 'm11': 'regress/m11_qa.py', 'm12': 'regress/m12_series.py',
+    'collision': 'regress/articulated_collision.py', 'dynamics': 'regress/articulated_dynamics.py', 'centroidal': 'regress/centroidal_solver.py',
+    'wrench': 'regress/contact_wrench.py', 'continuity': 'regress/support_continuity.py', 'braking': 'regress/test_translational_braking.py',
     'reg': 'regress/run.py', 'world': 'world/test_world.py', 'plan': 'gate/test_plan_gate.py',
     'f1': 'regress/f1_coverage.py', 'f2': 'regress/f2_character.py', 'f3': 'regress/f3_checkers.py', 'f4': 'regress/f4_evidence.py', 'f5': 'regress/f5_planner.py',
 }
@@ -50,6 +53,16 @@ def rule(id, purpose, unit, tolerance, controls='', faults='', **over):
     return dict(id=id, purpose=purpose, unit=unit, tolerance=tolerance, controls=controls, faults=faults, **over)
 
 
+def stated_version(file, _cache={}):
+    """the VERSION a gate module states, or RULES in modules from before the contract"""
+    path = R / file
+    if path not in _cache:
+        body = ast.parse(path.read_text()).body if path.is_file() else []
+        said = {t.id: n.value.value for n in body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) for t in n.targets if isinstance(t, ast.Name)}
+        _cache[path] = said.get('VERSION') or said.get('RULES')
+    return _cache[path]
+
+
 def family(name, file, func, applies_to, inputs, department, rules, gate='', severity='block', tolerance_source=DEFAULT):
     """rows of one family with what they share filled in. ids become name/ID: INT-01 exists in two modules and means two things"""
     out = []
@@ -59,7 +72,7 @@ def family(name, file, func, applies_to, inputs, department, rules, gate='', sev
         row = dict(family=name, applies_to=applies_to, inputs=inputs, department=department, severity=severity, tolerance_source=tolerance_source)
         row.update(r)
         where = row.pop('at', None) or f'{file}:{func}'
-        row.update(id=f"{name}/{r['id']}", emits=r['id'], token=row.pop('token', r['id']), controls=controls, faults=faults, gate=gate, checker=where, legacy=True)
+        row.update(id=f"{name}/{r['id']}", emits=r['id'], token=row.pop('token', r['id']), controls=controls, faults=faults, gate=gate, checker=where, version=stated_version(where.partition(':')[0]), legacy=True)
         out.append(row)
     return out
 
@@ -333,7 +346,30 @@ STUDIO_RULES = [
     ]),
 ]
 
-LEGACY = [*MOVEMENT, *BLOCKING, *CONTACT, *TIMELINE, *CONTINUITY, *COMPOSITION, *ACTORS, *AIR, *DESIGN, *EXPOSURE, *LAYERS, *ASSEMBLE, *ART_WORKER,
+
+def kernel(name, file, func, purpose, applies_to, inputs, unit, tolerance, suite, controls, faults, **over):
+    refs = lambda names: ' '.join(f'{suite}:test_{n}' for n in names.split())
+    return rule(name, purpose, unit, tolerance, refs(controls), refs(faults), at=f'{file}:{func}', applies_to=applies_to, inputs=inputs, token='', **over)
+
+
+# Physics kernels taken over from another branch: built and tested on their own, called by no gate. Their own files call them drafts that approve nothing.
+KERNELS = family('kernels', '', '', ['support'], ['movement'], 'animation', tolerance_source='set in the kernel; its own text calls it a draft', rules=[
+    kernel('CONTACT-WRENCH', 'world/contact_wrench.py', 'evaluate_frame', 'the forces a body needs can come from the patches it touches, within friction', ['contact', 'support', 'force'], ['support patches', 'inertia', 'friction'], 'N, N m', '1e-6',
+           'wrench', 'static_patch airborne_ballistic', 'outside_patch_no_torque frozen_airborne traction_limit normal_limit missing_inertia detached_support'),
+    kernel('CENTROIDAL', 'world/centroidal_solver.py', 'solve', "the body's centre can travel as asked with the contacts it has", ['support', 'force'], ['contacts', 'friction', 'centre of mass'], 'm, N', 'exact start and end',
+           'centroidal', 'stationary_contact ballistic_exact', 'frozen_airborne_fails friction_limit_fails unknown_phase_fails nan_fails'),
+    kernel('SEGMENT-DYNAMICS', 'world/articulated_dynamics.py', 'estimate', 'momentum of the body segments, as bounds', ['force'], ['joints', 'segment model'], 'kg m^2/s^2', 'bounds, not a limit',
+           'dynamics', 'static rotation_constant ballistic_translation', 'missing_axial model_stale mass_fraction_invalid length_invalid', note='an estimator: it gives numbers to other checks and judges nothing itself'),
+    kernel('PRESSURE', 'world/pressure.py', 'verify_compiled', 'a pressure wave reaches each thing when it should', ['force', 'reaction'], ['world file'], 's', 'in the kernel', '', '', '', note='no test of its own came with it'),
+    kernel('ARTICULATED-COLLISION', 'gates/articulated_collision.py', 'validate', 'no two body parts or objects share space', ['collision', 'body-part'], ['part meshes', 'movement'], 'm', '1e-4',
+           'collision', 'clean_review', 'hand_shoe shoulder_knee cross_actor missing_frame missing_feature motion_limit'),
+    kernel('BRAKING', 'gates/translational_braking.py', 'audit', 'a stop is possible with the ground force there is', ['support', 'force'], ['trajectory', 'world field'], 'm/s^2', '1e-6',
+           'braking', 'feasible_never_approval', 'ground_friction_exceeded air_traction_impossible ground_negative_normal exact_clock missing_actor'),
+    kernel('SUPPORT-CONTINUITY', 'gates/support_continuity.py', 'validate', 'every body is held up, and contacts neither drift nor vanish', ['support', 'contact'], ['bake', 'support plan'], 'm', 'surface .035, attach .04, drift .03',
+           'continuity', 'ground ballistic palm_plant', 'hover_no_force off_floor foot_drift attachment_gap cut_undeclared_release missing_actor', note='it reports SUP-01, SUP-02 or SUP-03 for pass, fail or review: those are verdicts, not three rules'),
+])
+
+LEGACY = [*KERNELS, *MOVEMENT, *BLOCKING, *CONTACT, *TIMELINE, *CONTINUITY, *COMPOSITION, *ACTORS, *AIR, *DESIGN, *EXPOSURE, *LAYERS, *ASSEMBLE, *ART_WORKER,
           *ART_ACTORS, *SEQUENCE, *INTAKE, *SERIES, *PANEL_COVERAGE, *CAMERA, *JOINTS, *WORLD, *STUDIO_RULES]
 
 
@@ -388,6 +424,7 @@ def collect(root=R):
             row = dict(r, legacy=False, module=rel)
             row.setdefault('emits', row.get('id'))
             row.setdefault('token', row.get('id'))
+            row['version'] = stated_version(rel)
             row['checker'] = row.get('checker') or find_checker(path, rel, str(row.get('id') or ''))
             rules.append(row)
     return rules, bad
@@ -526,8 +563,11 @@ def wired(row, wires):
 # ---- validation
 
 def finding(code, about, expected, observed):
-    return dict(rule='REG-' + code, verdict='FAIL', shot='all', frames=None, expected=expected, observed=str(observed)[:300], entity=str(about),
-                evidence='measured', covered=[1, 1], unit='rule', code=code)
+    own = Path(__file__).resolve()
+    digest = hashlib.sha256(own.read_bytes()).hexdigest()
+    return dict(rule='REG-' + code, verdict='FAIL', shot='all', frames=None, expected=expected, observed=str(observed)[:300], entity=str(about), code=code,
+                key=f'REG-{code}|{about}|{about}|{digest}', units=[str(about)], unit='rule',
+                evidence=dict(kind='measured', artifact='studio/registry.py', sha256=digest, checker='studio/registry.py:validate', checker_version=VERSION, source='the code of the gates, routes and suites'))
 
 
 def test_exists(ref, suites=SUITES, _cache={}):
@@ -539,7 +579,8 @@ def test_exists(ref, suites=SUITES, _cache={}):
     if not path.is_file():
         return f'{ref}: {suites[suite]} does not exist'
     if path not in _cache:
-        _cache[path] = [n.value.lower() for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        tree = list(ast.walk(ast.parse(path.read_text())))
+        _cache[path] = [n.value.lower() for n in tree if isinstance(n, ast.Constant) and isinstance(n.value, str)] + [n.name.lower() for n in tree if isinstance(n, ast.FunctionDef)]
     want = {name.lower(), name.lower().replace('_', ' ')}
     if name and any(text in want or any(re.match(re.escape(w) + r'(?![\w-])', text) for w in want) for text in _cache[path]):
         return ''
@@ -584,6 +625,8 @@ def gaps(row, wires):
             out.append((code, 'none named'))
         elif dead:
             out.append((code, '; '.join(dead)))
+    if not row.get('legacy') and not row.get('version'):
+        out.append(('NO VERSION', 'its module states no VERSION, so old evidence cannot be told from new'))
     if not wired(row, wires):
         out.append(('NOT WIRED', 'nothing the runner calls reaches its checker'))
     return out
@@ -649,7 +692,7 @@ class Registry:
     def summary(self):
         legacy = [r for r in self.rules if r.get('legacy')]
         count = lambda rows, code: len({f['entity'] for f in self.findings if f['code'] == code} & {r['id'] for r in rows})
-        codes = ('NO CHECKER', 'NO CONTROL', 'NO FAULT', 'NOT WIRED', 'DUPLICATE ID', 'INCOMPLETE', 'UNKNOWN KIND')
+        codes = ('NO CHECKER', 'NO CONTROL', 'NO FAULT', 'NOT WIRED', 'DUPLICATE ID', 'INCOMPLETE', 'UNKNOWN KIND', 'NO VERSION')
         rows = {'legacy': legacy, 'registered by modules': [r for r in self.rules if not r.get('legacy')]}
         return {name: dict(total=len(rs), clean=sum(1 for r in rs if r.get('id') not in self.gaps), **{c: count(rs, c) for c in codes}) for name, rs in rows.items()}
 
