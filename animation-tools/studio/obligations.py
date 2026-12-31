@@ -13,10 +13,11 @@ THE PACK (a missing part leaves its kinds unaccounted for, which blocks)
     movement   motion-3. The older bake and motion-2 are read as far as they go, and always leave the finding OLD FORMAT
     world      a world file: places, entities, forces, lights, weather
     assets, layers, exposures, sound, export
-    parts      parts-2 records: the only source for whether something is hidden or out of the picture
+    story      the story as it was read in, not as the plan retells it: any of story-source-1, reading-1, series-chapter-manifest-1
+    parts      parts-2 records, each with held_in: the file it was read from. The only source for whether something is hidden or out of the picture
     waivers    NOT APPLICABLE and the other excuses, signed: see judge_waiver
-    artifacts  {part: file id}   the files the parts above were read from
-    files      {file id: {version, fingerprint, sha256}}  every file evidence may be measured on, as it is NOW
+    artifacts  {role: file id}   which file on record is the plan, the movement, the pictures and so on (ROLE_KINDS). story may be a list
+    files      {file id: {kind, version, fingerprint, sha256, made_from: {id: version}, stale}}  every file evidence may be measured on, as it is NOW
 
 An entity is {id, kind}. Its time is `t` [from, to) in seconds or `i` [first, last] in samples. Kinds are registry.KINDS. Ids made here:
 actor/part ("a/Lknee"), shot/aspect ("s1/lens"), one|other for a relationship ("a|b"), none:kind for a kind the project never mentions.
@@ -25,6 +26,14 @@ UNITS. A rule that judges pictures is owed on film frames, any other timed rule 
 itself (unit "item", whose one unit is the entity's id). A finding names the exact units it judged: [0, 1, 2] is three units, [[0, 2]] is a range.
 Ranges of film frames leave out their end, as an export does: [[0, 2]] is frames 0 and 1.
 Missing, extra and duplicate units are reported apart. An extra unit blocks: a check that judged moments that are not owed ran on another clock.
+
+WHICH FILE. Every obligation names the one file it has to be answered on, worked out from the rule's inputs and the kind of thing, never from the finding:
+a rule about pictures on the pictures on record, a rule about movement on the movement. No such file on record is itself a gap.
+
+THE STORY says which panels, moments and actions there are. The plan is held to that list; it does not write it.
+
+A SIGNED REVIEW settles the exact units it names, and only where a check looked at them and left them open. It never overrides a FAIL, and it does not
+stand in for a check that did not run.
 
 VERDICT. PASS only when every obligation is MET (or excused on exactly the units nobody measured) and nothing is unexplained.
 
@@ -39,7 +48,7 @@ if str(R / 'studio') not in sys.path:
 import registry as REG
 import signer as SG
 from findings import finding_key, reason_of
-VERSION = 'obligations-2'
+VERSION = 'obligations-4'
 
 MET, FAILED, REVIEW, MISSING = 'MET', 'FAILED', 'NEEDS REVIEW', 'MISSING'
 EXCUSED = 'EXCUSED'                                     # accepted waivers cover every unit, and none was measured
@@ -59,8 +68,26 @@ HUMAN = {
 }
 BODY_LISTS = {'joint': 'joints', 'finger': 'fingers', 'body-part': 'parts', 'facial-feature': 'face'}       # where another species lists its own, in the cast
 CAMERA_KINDS = ('camera-position', 'camera-move', 'lens', 'eyeline', 'screen-direction', 'composition')
-ONCE = {'beat', 'panel', 'material', 'asset', 'cut', 'transition', 'shot', 'key-pose', 'breakdown', 'export'}     # owed once, not at every moment
+ONCE = {'beat', 'panel', 'action', 'material', 'asset', 'cut', 'transition', 'shot', 'key-pose', 'breakdown', 'export'}     # owed once, not at every moment
 PICTURE = {'image', 'frame', 'layer', 'film', 'parts-2', 'picture', 'mask', 'render', 'landmarks', 'exposure sheet'}   # a rule with one of these inputs judges pictures
+
+# The files a film is made of, in the order they are made. A role is what a file is for; kinds are what the policy may call it.
+ROLE_KINDS = {'story': ('data',), 'plan': ('plan',), 'world': ('world',), 'movement': ('bake', 'motion'), 'camera': ('camera', 'data'), 'pictures': ('rendered',), 'soundtrack': ('soundtrack',), 'film': ('film', 'video')}
+ORDER = {'story': 0, 'plan': 1, 'world': 1, 'movement': 2, 'camera': 2, 'pictures': 3, 'soundtrack': 3, 'asset': 3, 'film': 4}
+MADE_FROM = {'plan': ('story',), 'movement': ('plan',), 'camera': ('plan',), 'pictures': ('plan', 'movement', 'camera'), 'film': ('plan', 'movement', 'pictures')}
+# a rule's inputs -> the file it judges. The first that fits: the last thing made is what is judged, the rest is what it is compared with
+JUDGES = (
+    ('film', {'film', 'delivered file'}),
+    ('soundtrack', {'soundtrack-1'}),
+    ('pictures', PICTURE | {'rendered-2'}),
+    ('movement', {'movement', 'bake', 'motion-3', 'posed joints', 'trajectory', 'air tracks'}),
+    ('camera', {'camera', 'camera-1'}),
+    ('world', {'world file', 'world field'}),
+    ('plan', {'plan', 'script', 'plan-2', 'support plan', 'source pages', 'panel records'}),
+)
+ALWAYS = {'export': ('film', 'soundtrack', 'pictures'), 'frame': ('pictures', 'film')}      # what is delivered is judged on what is delivered; else the first of these
+STORY_FORMATS = ('story-source-1', 'reading-1', 'series-chapter-manifest-1')
+IN_PICTURES = ('body-part', 'finger', 'facial-feature')     # parts-2 says of each of these, on each frame, whether it can be seen
 
 # words other files use for a kind. Anything not here and not in registry.KINDS is an unknown kind and blocks
 ALIASES = {
@@ -85,8 +112,19 @@ TELLS = {
     'particles': 'dust smoke spark ash ember debris splinter', 'weapon': 'sword knife gun rifle pistol spear bow dagger axe', 'effect': 'explosion flash shockwave glow',
     'force': 'push pull blast shove impact', 'accessory': 'necklace earring glasses bracelet ring hat', 'terrain': 'floor ground stairs slope',
 }
-TELLING = ('beats', 'panels', 'shots', 'events', 'poses', 'relations', 'transitions')     # what happens and what is drawn. What people say is left out: they may speak of rain on a dry day
+TELLING = ('beats', 'panels', 'actions', 'shots', 'events', 'poses', 'relations', 'transitions')     # what happens and what is drawn. What people say is left out: they may speak of rain on a dry day
 WILD = re.compile(r'[*?%]|^(all|any|every|everything|everyone|project|whole|film)$', re.I)
+
+# which file of the film a problem is about: it holds up the stages that use that file or anything made later. A code that is not here holds up every stage
+PROBLEM_ROLE = {
+    **dict.fromkeys(['NO STORY', 'STORY NOT READ'], 'story'),
+    **dict.fromkeys(['EMPTY PROJECT', 'NO SHOTS', 'UNREAD PART', 'UNKNOWN KIND', 'NO ID', 'UNKNOWN BODY', 'STORY NOT SHOWN', 'STORY CHANGED', 'NOT IN THE STORY', 'UNREGISTERED ENTITY',
+                     'WAIVER REFUSED', 'UNKNOWN RULE', 'UNREADABLE FINDING', 'DUPLICATE KEY', 'FAULT WITH NO OBLIGATION', 'OPEN FINDING', 'UNRELATED FINDING', 'AMBIGUOUS OBLIGATION', 'DUPLICATE ID'], 'plan'),
+    **dict.fromkeys(['NO MOVEMENT', 'UNKNOWN FORMAT', 'EMPTY MOVEMENT', 'OLD FORMAT', 'BAD TIMES', 'BAD TIME', 'MISSING SAMPLES', 'BAD PRESENCE', 'NOT IN THE MOVEMENT', 'NEVER THERE', 'BAD CONTACT',
+                     'OVERLAPPING SHOTS', 'UNPLANNED TIME'], 'movement'),
+    **dict.fromkeys(['BAD PICTURE RECORD', 'STALE PICTURE RECORD', 'DUPLICATE PICTURE RECORD', 'NOT A NATIVE SAMPLE', 'BAD EXPORT', 'FRAMES DO NOT FIT'], 'pictures'),
+    'NOTHING MEASURED': 'film',
+}
 
 REGISTRY = [dict(id=id, family='obligations', purpose=purpose, applies_to=['studio'], inputs=['plan', 'movement', 'findings'], unit='unit', tolerance='exact',
                  tolerance_source='FOUNDATION.md, Findings', department='studio', severity='block', controls=controls.split(), faults=faults.split(), checker='studio/obligations.py:' + func)
@@ -144,8 +182,9 @@ def packed(units, unit=''):
     return [[a, b + end] for a, b in out] + sorted(u for u in units if not is_index(u))
 
 
-def problem(code, about, detail):
-    return dict(code=code, about=str(about), detail=str(detail)[:300])
+def problem(code, about, detail, role=None):
+    """role: the file of the film it is about (ORDER); by default what PROBLEM_ROLE says of the code. '' concerns everything, always"""
+    return dict(code=code, about=str(about), detail=str(detail)[:300], role=PROBLEM_ROLE.get(code, '') if role is None else role)
 
 
 def rows_of(x):
@@ -222,11 +261,11 @@ def read_movement(mv, bad):
     M.contacts, M.events = rows_of(mv.get('contacts')), rows_of(mv.get('events'))
     if new:
         numbers = [s.get('i') for s in rows]
-        if numbers != list(range(M.n)):
-            at = next(k for k, v in enumerate(numbers) if v != k)
+        if any(not is_index(v) or v != k for k, v in enumerate(numbers)):
+            at = next(k for k, v in enumerate(numbers) if not is_index(v) or v != k)
             bad.append(problem('MISSING SAMPLES', 'movement', f'samples count 0, 1, 2 and so on; the one in place {at} says {numbers[at]!r}'))
             M.n = max([M.n] + [v + 1 for v in numbers if is_index(v)])                   # what is missing is still owed
-        if mv.get('samples_n') != len(rows):
+        if not is_index(mv.get('samples_n')) or mv.get('samples_n') != len(rows):
             bad.append(problem('MISSING SAMPLES', 'movement', f"samples_n says {mv.get('samples_n')!r}, the file has {len(rows)}"))
             M.n = max(M.n, mv['samples_n']) if is_index(mv.get('samples_n')) else M.n
         M.surfaces, M.objects = rows_of(mv.get('surfaces')), rows_of(mv.get('objects'))
@@ -312,9 +351,9 @@ class Entities:
         return self.M.every()                               # not known when: owed all the time
 
 
-KNOWN_PLAN = {'beats', 'panels', 'dialogue', 'narration', 'cast', 'shots', 'states', 'events', 'forces', 'contacts', 'relations', 'poses', 'transitions', 'entities',
+KNOWN_PLAN = {'beats', 'panels', 'actions', 'excluded', 'dialogue', 'narration', 'cast', 'shots', 'states', 'events', 'forces', 'contacts', 'relations', 'poses', 'transitions', 'entities',
               'source_cast', 'anchors', 'name', 'title', 'about', 'format', 'fps', 'seconds', 'version', 'notes'}
-KNOWN_PACK = {'name', 'plan', 'movement', 'world', 'assets', 'layers', 'exposures', 'sound', 'export', 'parts', 'waivers', 'artifacts', 'files'}
+KNOWN_PACK = {'name', 'story', 'plan', 'movement', 'world', 'assets', 'layers', 'exposures', 'sound', 'export', 'parts', 'waivers', 'artifacts', 'files'}
 
 
 def generate(pack, registry=None):
@@ -327,14 +366,16 @@ def generate(pack, registry=None):
         for k in sorted(set(part) - known):
             if part[k]:
                 bad.append(problem('UNREAD PART', k, 'the project has a part this module does not read, so nothing in it would be checked'))
-    if not any(pack.get(k) for k in KNOWN_PACK - {'name', 'parts', 'waivers', 'artifacts', 'files'}):
+    if not any(pack.get(k) for k in KNOWN_PACK - {'name', 'story', 'parts', 'waivers', 'artifacts', 'files'}):
         bad.append(problem('EMPTY PROJECT', pack.get('name') or 'project', 'there is nothing in it. Nothing to check is not a pass'))
-        return dict(name=pack.get('name'), entities=[], obligations=[], problems=bad, files={}, seen={}, waivers=listed(pack.get('waivers')))
+        return dict(name=pack.get('name'), entities=[], obligations=[], problems=bad, files={}, artifacts={}, seen={}, waivers=listed(pack.get('waivers')))
+    files, artifacts = pack.get('files') or {}, check_files(pack, bad)
     M = read_movement(pack.get('movement'), bad)
     E = Entities(M, bad)
     shots = plan['shots'] = rows_of(plan.get('shots'))
     add_camera(E, shots)
     add_story(E, plan, shots)
+    add_told(E, listed(pack.get('story')), plan)
     people = add_people(E, plan, pack)
     add_things(E, plan, pack)
     add_relations(E, plan, pack, people)
@@ -342,10 +383,36 @@ def generate(pack, registry=None):
     check_names(E, plan, people)
     for kind in sorted(REG.ALL_KINDS - {k for _, k in E.d}):
         E.add('none:' + kind, kind, said=mentions(plan, pack.get('world') or {}, kind), source='studio', why=f'nothing in the project mentions any {kind}: either it is missing, or a not-applicable waiver on none:{kind} says why there is none')
-    files = pack.get('files') or {}
-    movement = (pack.get('artifacts') or {}).get('movement')
-    obligations = [o for e in E.d.values() for o in owed(e, registry, frames, movement)]
-    return dict(name=pack.get('name'), entities=list(E.d.values()), obligations=obligations, problems=bad, files=files, seen=read_visibility(pack.get('parts'), files.get(movement), bad), waivers=listed(pack.get('waivers')))
+    obligations = [o for e in E.d.values() for o in owed(e, registry, frames, artifacts, files)]
+    seen = read_visibility(pack.get('parts'), artifacts, files, E, bad)
+    return dict(name=pack.get('name'), entities=list(E.d.values()), obligations=obligations, problems=bad, files=files, artifacts=artifacts, seen=seen, waivers=listed(pack.get('waivers')))
+
+
+def check_files(pack, bad):
+    """{role: file id} of the files that are on record, of the right kind, unchanged, and made from one another. The rest is a problem"""
+    files, good = pack.get('files') or {}, {}
+    given = pack.get('artifacts') or {}
+    for role in sorted(set(given) - set(ROLE_KINDS)):
+        bad.append(problem('WRONG KIND', role, 'no file of a film has this role'))
+    for role, kinds in ROLE_KINDS.items():
+        for id in listed(given.get(role)):
+            now = files.get(id)
+            if not now:
+                bad.append(problem('NOT ON RECORD', role, f'{id} is not a file on record', role))
+            elif now.get('kind') not in kinds:
+                bad.append(problem('WRONG KIND', role, f"{id} is on record as {now.get('kind')!r}; the {role} is of kind {' or '.join(kinds)}", role))
+            elif now.get('stale'):
+                bad.append(problem('NOT CURRENT', role, f"{id}: {now['stale']}", role))
+            else:
+                good.setdefault(role, []).append(id)
+        if pack.get(role) and not given.get(role):
+            bad.append(problem('NOT ON RECORD', role, f'the {role} was read from a file nobody registered, so it has no version', role))
+    for role, sources in MADE_FROM.items():
+        for id in good.get(role, []):
+            for source in [q for r in sources for q in good.get(r, [])]:
+                if (files[id].get('made_from') or {}).get(source) != files[source]['version']:
+                    bad.append(problem('NOT MADE FROM', role, f"{id} is not made from {source} version {files[source]['version']}", role))
+    return {role: ids if role == 'story' else ids[0] for role, ids in good.items()}
 
 
 def mentions(plan, world, kind):
@@ -385,11 +452,95 @@ def add_story(E, plan, shots):
             E.add(p.get('id') if isinstance(p, dict) else str(p), 'panel', why=f"shot {s.get('id')} is made from it")
 
 
+def add_told(E, stories, plan):
+    """what the registered story says there is: its panels or sentences, and every action read out of them. Each is owed, and the plan must show each"""
+    sources, readings, chapters = ([s for s in stories if isinstance(s, dict) and s.get('format') == f] for f in STORY_FORMATS)
+    if not sources and not chapters:
+        E.bad.append(problem('NO STORY', 'story', 'no story is on record (story-source-1 or series-chapter-manifest-1), so nobody but the plan says what has to be shown'))
+        return
+    told, left_out, numbers = {}, {}, set()
+    def told_once(unit, kind):
+        if not isinstance(unit, str) or not unit.strip():
+            E.bad.append(problem('NO ID', 'story', 'a source unit has no stable id'))
+            return
+        if unit in told:
+            E.bad.append(problem('DUPLICATE ID', unit, 'source inventory names the same unit more than once'))
+        else:
+            told[unit] = kind
+    for s in chapters:
+        for panel in rows_of(s.get('panels')):
+            told_once(panel.get('short') or panel.get('id'), 'panel')
+    for s in sources:
+        units = rows_of(s.get('units'))
+        if not units or s.get('sha256') != hashlib.sha256(json.dumps(s.get('units'), sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest():
+            E.bad.append(problem('STORY NOT READ', 'story', 'the story has no units, or they are not the ones its own hash was made from'))
+        numbers.add(s.get('sha256'))
+        for u in units:
+            told_once(u.get('id'), 'beat' if u.get('kind') == 'sentence' else 'panel')
+        left_out.update({str(x.get('unit')): x.get('reason') for x in rows_of(s.get('excluded'))})
+        told.update({u: 'panel' for u in left_out if u not in told})
+    left_out.update({str(x.get('panel') or x.get('unit')): x.get('reason') for x in rows_of(plan.get('excluded'))})
+    acts = rows_of(plan.get('actions'))
+    panels = {i for i, k in E.d if k == 'panel'}
+    cited = {i for i, k in E.d if k == 'beat'} | {str(u) for r in rows_of(plan.get('beats')) + acts for k in ('unit', 'units', 'panels') for u in listed(r.get(k))}
+    for unit, kind in told.items():
+        away = unit in left_out and specific(left_out[unit])
+        if unit not in (panels if kind == 'panel' else cited) and not away:
+            E.bad.append(problem('STORY NOT SHOWN', unit, f'this {kind} is in the story and the plan neither shows it nor says specifically why it is left out'))
+        E.add(unit, kind, source='story', why='the story has it' + (f', and it is left out: {left_out[unit]}' if away else ''), assumed=away)
+    for id in sorted(panels - set(told)):
+        E.bad.append(problem('NOT IN THE STORY', id, 'the plan has a panel the story does not have'))
+    if not any(r.get('source_sha256') in numbers and rows_of(r.get('events')) for r in readings):
+        E.bad.append(problem('STORY NOT READ', 'story', 'no list of what happens (reading-1, made from this story) is on record, so actions the plan drops would not be missed'))
+    by_event = {}
+    for a in acts:
+        event = a.get('event') or a.get('id')
+        if not isinstance(event, str) or not event.strip():
+            E.bad.append(problem('NO ID', 'action', 'an action has no stable event or action id'))
+            continue
+        if event in by_event:
+            E.bad.append(problem('DUPLICATE ID', event, 'more than one plan action claims the same source event'))
+        else:
+            by_event[event] = a
+    for r in readings:
+        if r.get('source_sha256') not in numbers:
+            E.bad.append(problem('STORY NOT READ', 'story', 'a reading on record was made from another version of the story'))
+        unread = [x for x in rows_of(r.get('unresolved')) if x.get('kind') != 'ambiguous']
+        silent = set(told) - set(left_out) - {str(v) for v in units_in({k: v for k, v in r.items() if k != 'account'})}
+        if unread or silent:
+            E.bad.append(problem('STORY NOT READ', 'story', f"{len(unread)} piece(s) of the story were not understood; nothing at all was read out of {', '.join(sorted(silent)[:6]) or 'none'}"))
+        for ev in rows_of(r.get('events')):
+            id, act = str(ev.get('id')), by_event.get(str(ev.get('id')))
+            E.add(id, 'action', source='story', why=f"the story says so in {ev.get('unit')}: {ev.get('actor')} {ev.get('verb')}")
+            if act is None:
+                E.bad.append(problem('STORY NOT SHOWN', id, f"{ev.get('actor')} {ev.get('verb')} ({ev.get('unit')}) happens in the story, and no action of the plan answers it"))
+            elif any(act.get(k) != ev.get(k) for k in ('actor', 'verb', 'target') if ev.get(k) is not None):
+                E.bad.append(problem('STORY CHANGED', id, f"the story has {[ev.get(k) for k in ('actor', 'verb', 'target')]}, the plan has {[act.get(k) for k in ('actor', 'verb', 'target')]}"))
+    for a in acts:
+        E.add(str(a.get('event') or a.get('id')), 'action', source='plan')
+
+
+def units_in(x):
+    """every unit a reading refers to, wherever it does"""
+    for k, v in x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ():
+        if k == 'unit' and not isinstance(v, (dict, list)):
+            yield v
+        else:
+            yield from units_in(v)
+
+
 def add_people(E, plan, pack):
     """everybody the plan, the states, the world or the movement names. Returns {actor: samples they are there}"""
     M, cast = E.M, {}
     for r in rows_of(plan.get('cast')):
-        cast.setdefault(str(r.get('id')), {}).update(r, why='the cast lists them' + (f" ({r['role']})" if r.get('role') else ''))
+        who = r.get('id')
+        if not isinstance(who, str) or not who.strip():
+            E.bad.append(problem('NO ID', 'cast', 'a cast row has no stable character id'))
+            continue
+        if who in cast:
+            E.bad.append(problem('DUPLICATE ID', who, 'the cast declares the same character twice'))
+            continue
+        cast[who] = dict(r, why='the cast lists them' + (f" ({r['role']})" if r.get('role') else ''))
     for who in plan.get('states') or {}:
         cast.setdefault(str(who), dict(why='the plan gives them a state'))
     for who in plan.get('source_cast') or {}:
@@ -574,14 +725,27 @@ def judges_pictures(rule):
     return bool({str(x).lower() for x in listed(rule.get('inputs'))} & PICTURE)
 
 
-def owed(entity, registry, frames, movement):
+def role_of(kind, rule, unit):
+    """which file of the film this has to be answered on: from what the rule reads and what it is about"""
+    if kind == 'asset':
+        return 'asset'
+    words = {str(x).lower() for x in listed((rule or {}).get('inputs'))}
+    told = kind in REG.KINDS['story'] or kind in ('shot', 'transition')
+    role = next((r for r, names in JUDGES if words & names), 'plan' if told else 'soundtrack' if kind == 'sound-cue' else 'movement')
+    if kind in ALWAYS and role not in ALWAYS[kind]:
+        role = ALWAYS[kind][0]
+    if unit == 'frame' and role not in ('pictures', 'film'):
+        role = 'pictures'
+    return 'movement' if unit == 'sample' and role == 'plan' else role      # a plan has no samples
+
+
+def owed(entity, registry, frames, artifacts, files):
     """one obligation for every rule that applies to this kind of thing; one with no rule when none does"""
     out, nothing = [], entity['id'].startswith('none:')
     for rule in [None] if nothing else registry.for_kind(entity['kind']) or [None]:
         picture = entity['kind'] == 'frame' or bool(rule and judges_pictures(rule))
         name = rule['id'] if rule else None
         gaps = list(registry.gaps.get(name, [])) if rule else ['NOT MENTIONED: ' + entity['why']] if nothing else [f"NO CHECKER: no rule in the registry applies to {entity['kind']}"]
-        reason = entity['why']
         if entity['kind'] in ONCE:
             unit, units = 'item', {entity['id']}
         elif picture:
@@ -591,39 +755,73 @@ def owed(entity, registry, frames, movement):
             unit, units = 'sample', set(entity['on'])
         if not units:
             gaps.append(f"NO TIME: it has no {unit} to be judged on")
+        role = role_of(entity['kind'], rule, unit)
+        file = (entity['id'] if entity['id'] in files else None) if role == 'asset' else artifacts.get(role)
+        if not file and not nothing:
+            gaps.append(f"NO FILE: {'it is not a file' if role == 'asset' else 'no ' + role + ' is'} on record for it to be judged on")
         out.append(dict(id=f"{name or 'NO-RULE'} @ {entity['kind']}:{entity['id']}", rule=name, entity=entity['id'], kind=entity['kind'], unit=unit, units=units, required=len(units),
                         applies='nothing can judge this yet' if rule is None else f"{name} applies to every {entity['kind']}",
-                        reason=reason, picture=picture, gaps=gaps, artifact=movement if unit == 'sample' else None))     # a rule about the movement is answered on this movement and no other
+                        reason=entity['why'], picture=picture, gaps=gaps, role=role, artifact=file, stamp=registry.stamp(name)))
     return out
 
 
 # ---- what the pictures say can be seen
 
-def read_visibility(records, movement, bad):
-    """{(name, film frame): (state, occluders)} from the `expected` side of parts-2: worked out from plan and camera, not typed in as an excuse"""
-    seen = {}
+UNKNOWN = ('not recorded', frozenset())
+STATES = ('visible', 'partial', 'occluded', 'out')
+
+
+def is_file(said, file):
+    """whether what a record says it was made with is this file as it is now: a SHA-256, or {sha256, and any of version, fingerprint}"""
+    said = said if isinstance(said, dict) else dict(sha256=said)
+    return bool(said.get('sha256')) and all(str(said[k]) == str(file[k]) for k in ('sha256', 'version', 'fingerprint') if said.get(k) is not None)
+
+
+def part_name(q):
+    """actor/Lindex3 from a part with a side and a name, however the side is written"""
+    name, side = str(q.get('name')), str(q.get('side') or '')
+    return f"{q.get('actor')}/{'' if side in SIDES and re.match(side + '[a-z]', name) else side}{name}"
+
+
+def read_visibility(records, artifacts, files, E, bad):
+    """{(name, film frame): (state, occluders)} from the `expected` side of parts-2: worked out from plan and camera, not typed in as an excuse.
+    A record counts only if it is held in the pictures on record, and was made with this movement, plan and camera and no others.
+    Anything said twice of one part on one frame is not known"""
+    seen, twice = {}, set()
+    held = artifacts.get('pictures')
     for r in rows_of(records):
         frame, bound = r.get('frame'), r.get('bound_to')
         expected = r.get('expected')
         if r.get('format') != 'parts-2' or not is_index(frame) or not isinstance(bound, dict) or not isinstance(expected, dict) or expected.get('source') != 'plan+projection':
             bad.append(problem('BAD PICTURE RECORD', frame, 'it is not a parts-2 record with a frame, what it is bound to, and expected parts from plan+projection'))
             continue
-        said = bound.get('motion')
-        said = said.get('sha256') if isinstance(said, dict) else said
-        if not movement or said != movement['sha256']:
-            bad.append(problem('STALE PICTURE RECORD', frame, 'it was worked out from another version of the movement'))
+        if not held or r.get('held_in') != held:
+            bad.append(problem('BAD PICTURE RECORD', frame, f"it comes from {r.get('held_in')!r}, not from the pictures on record ({held})"))
+            continue
+        wrong = [role for role, word in (('movement', 'motion'), ('camera', 'camera'), ('plan', 'plan')) if role not in artifacts or not is_file(bound.get(word), files[artifacts[role]])
+                 or (files[held].get('made_from') or {}).get(artifacts[role]) != files[artifacts[role]]['version']]
+        if wrong:
+            bad.append(problem('STALE PICTURE RECORD', frame, f"it was not worked out from the {' and '.join(wrong)} on record as they are now"))
             continue
         observed = r.get('observed') if isinstance(r.get('observed'), dict) else {}
         spotted = {str(q.get('id')) for q in rows_of(observed.get('parts')) if q.get('visible')}       # what an observer did see is not hidden and not outside, whatever was expected
         whole = {}
         for q in rows_of(expected.get('parts')):
-            row = ('visible', set()) if str(q.get('id')) in spotted else (q.get('state'), set(listed(q.get('occluded_by'))))
-            for name in {str(q.get('id')), f"{q.get('actor')}/{q.get('name')}", f"{q.get('actor')}/{q.get('side') or ''}{q.get('name')}"}:
+            row = ('visible', set()) if str(q.get('id')) in spotted else (q.get('state'), set(listed(q.get('occluded_by')))) if q.get('state') in STATES else UNKNOWN
+            for name in {str(q.get('id')), part_name(q)}:
+                twice |= {(name, frame)} & set(seen)
                 seen[name, frame] = row
-            whole.setdefault(q.get('actor'), []).append(row)
-        for who, rows in whole.items():                 # a whole person is out, or hidden, only when every part of them is
-            states = {a for a, _ in rows}
-            seen[str(who), frame] = (states.pop() if len(states) == 1 else 'partial', set.intersection(*[b for _, b in rows]))
+            whole.setdefault(str(q.get('actor')), {})[part_name(q)] = row
+        for who, rows in whole.items():                 # a whole person is out, or hidden, only when every part of them is said to be
+            twice |= {(who, frame)} & set(seen)
+            states = {a for a, _ in rows.values()}
+            every = {i for (i, k), e in E.d.items() if k == 'body-part' and e.get('of') == who}
+            seen[who, frame] = UNKNOWN if not every or every - set(rows) else (states.pop() if len(states) == 1 else 'partial', set.intersection(*[set(b) for _, b in rows.values()]))
+    for key in twice:
+        seen[key] = UNKNOWN
+    if twice:
+        names, on = {n for n, _ in twice}, {f for _, f in twice}
+        bad.append(problem('DUPLICATE PICTURE RECORD', min(names), f"{len(names)} part(s) are described more than once on frames {packed(on, 'frame')[:6]}: which description is true is not known"))
     return seen
 
 
@@ -631,14 +829,14 @@ def read_visibility(records, movement, bad):
 
 SCOPE = ('rule', 'entity', 'unit', 'units')             # what a decision is limited to, spelled out in what is signed
 SIGNED = (*SCOPE, 'key', 'verdict', 'shot', 'frames', 'expected', 'observed', 'evidence',                        # everything in a review that is acted on or read
-          'id', 'type', 'reason', 'occluded_by', 'artifact', 'version', 'fingerprint', 'sha256')                 # and in an excuse. Fields the runner adds later are not part of it
+          'id', 'type', 'reason', 'occluded_by', 'artifact', 'version', 'fingerprint', 'sha256', 'bound_to', 'rule_version', 'checker_version', 'checker_digest')      # and in an excuse. Fields the runner adds later are not part of it
 
 
 def signed_facts(record, action, project, stamp):
     """what a person signs: every field of SIGNED (as a digest) and, in clear, the file, version, rule, entity and units it is limited to"""
     body = {k: record[k] for k in SIGNED if k in record}
     e = record.get('evidence') if isinstance(record.get('evidence'), dict) else record
-    return SG.facts('coverage-' + action, project=project or '', artifact=e.get('artifact'), version=e.get('version'), fingerprint=e.get('fingerprint'), sha256=e.get('sha256'), evidence=SG.digest(body),
+    return SG.facts('coverage-' + action, project=project or '', rule_version=record.get('rule_version') or '', checker_version=record.get('checker_version') or e.get('checker_version') or '', artifact=e.get('artifact'), version=e.get('version'), fingerprint=e.get('fingerprint'), sha256=e.get('sha256'), evidence=SG.digest(body),
                     **{k: record.get(k) for k in SCOPE}, signer=stamp.get('by'), key_id=stamp.get('key_id'), event=stamp.get('event'), time=stamp.get('time'))
 
 
@@ -659,8 +857,23 @@ def signed_ok(record, action, project, trust, ledger=None):
 
 # ---- waivers
 
+def rests_upon(plan, hits):
+    """what an excuse for these obligations is decided on: the plan, movement and camera as they are now, the pictures too when it is about pictures,
+    and the rule with its checker. When any of it changes, the decision is gone"""
+    roles = ['plan', 'movement', 'camera'] + ['pictures'] * any(o['picture'] for o in hits)
+    held = {r: plan['artifacts'][r] for r in roles if r in plan['artifacts']}
+    return dict(hits[0]['stamp'], bound_to={r: dict(id=i, **{k: plan['files'][i][k] for k in ('version', 'fingerprint', 'sha256')}) for r, i in held.items()})
+
+
+def filled(w, plan):
+    """a waiver with everything it must be bound to filled in from the project as it is now, ready for a person to read and sign"""
+    hits = [o for o in plan['obligations'] if o['entity'] == w.get('entity') and (o['rule'] or 'NO-RULE') == w.get('rule')]
+    now = plan['files'].get(w.get('artifact')) or {}
+    return dict({k: now.get(k) for k in ('version', 'fingerprint', 'sha256')}, **(rests_upon(plan, hits) if hits else {})) | w
+
+
 def judge_waiver(w, plan, trust=None, ledger=None):
-    """OBL-03. {id, type, entity, rule, unit, units, reason, artifact, version, fingerprint, sha256, signed}: (obligations it excuses, units, '') or ([], set(), why it is refused).
+    """OBL-03. {id, type, entity, rule, unit, units, reason, artifact, version, fingerprint, sha256, bound_to, rule_version, checker_version, checker_digest, signed}: (obligations it excuses, units, '') or ([], set(), why it is refused).
     It names one entity, one rule, and exact units of one version of one file. It never excuses a failure.
     That something is hidden or out of the picture is read from the parts-2 records of those very frames, never from the waiver"""
     no = lambda why: ([], set(), why)
@@ -688,6 +901,12 @@ def judge_waiver(w, plan, trust=None, ledger=None):
     hits = [o for o in plan['obligations'] if o['entity'] == entity and (o['rule'] or 'NO-RULE') == rule]
     if not hits:
         return no(f'{rule} is not owed on {entity}')
+    need, said = rests_upon(plan, hits), w.get('bound_to') if isinstance(w.get('bound_to'), dict) else {}
+    moved = [r for r in sorted(set(need['bound_to']) | set(said)) if said.get(r) != need['bound_to'].get(r)]
+    if moved:
+        return no(f"it was not decided on the {' and '.join(moved)} of this project as it is now (bound_to)")
+    if any(w.get(k) != need[k] for k in ('rule_version', 'checker_version', 'checker_digest')):
+        return no(f'{rule} or its checker is not the one it was decided under')
     if kind == 'not-applicable':                        # a claim about the project, so the project is asked
         about = [e for e in plan['entities'] if e['id'] == entity and e['kind'] in {o['kind'] for o in hits}]
         there = next((e for e in about if not entity.startswith('none:') and not e.get('assumed')), None)
@@ -707,8 +926,10 @@ def judge_waiver(w, plan, trust=None, ledger=None):
     if kind == 'occlusion' and (w.get('occluded_by') == entity or w.get('occluded_by') not in known):
         return no('an occlusion names what is in front (occluded_by), and it must be something else in this project')
     if kind in ('occlusion', 'off-camera'):
+        if not {'plan', 'movement', 'camera', 'pictures'} <= set(need['bound_to']):
+            return no('whether something can be seen is not known: the plan, movement, camera and pictures are not all on record')
         need = 'occluded' if kind == 'occlusion' else 'out'
-        states = {u: plan['seen'].get((entity, u), ('not recorded', set())) for u in units}
+        states = {u: plan['seen'].get((entity, u), UNKNOWN) for u in units}
         shown = {u for u, (state, front) in states.items() if state != need or (need == 'occluded' and w['occluded_by'] not in front)}
         if shown:
             return no(f"the picture records do not say it is {need}{' behind ' + str(w['occluded_by']) if need == 'occluded' else ''} on frames {packed(shown, 'frame')[:3]}")
@@ -793,6 +1014,18 @@ def not_current(f, o, rule, files):
         return f"it comes from {e.get('checker')!r}, and {rule['id']} is answered by {rule.get('checker')}"
     if e.get('checker_version') != rule['version']:
         return f"STALE: made by checker version {e.get('checker_version')!r}, it is now {rule['version']!r}"
+    if e.get('checker_digest') is not None and e.get('checker_digest') != o['stamp'].get('checker_digest'):
+        return 'STALE: checker code/dependency digest differs from the registered checker'
+    # Upgraded runner evidence names the exact code closure actually invoked.
+    # Stand-in fixture evidence may be supplied directly, not as a routed run.
+    if e.get('checker_sha256') is not None or (f.get('gate') and 'not_run' in f and not f.get('legacy') and (R / 'studio/observer.py').is_file()):
+        try:
+            import observer
+            current = observer.code_of(R / REG.checker_file(rule))
+        except (ImportError, OSError, ValueError, AttributeError, TypeError):
+            return 'checker code/dependency digest cannot be independently recovered'
+        if not e.get('checker_sha256') or e['checker_sha256'] != current:
+            return 'STALE: runner checker code/dependency digest missing or different'
     return ''
 
 
@@ -800,12 +1033,26 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None):
     """OBL-02: hold findings to the obligations of generate(). Every obligation comes back with a state, its units and the reasons"""
     registry = registry or REG.Registry()
     excused, accepted, refused = apply_waivers(plan, trust, ledger)
-    problems = list(plan['problems']) + refused
+    problems = [problem('REGISTRY FAULT', f['entity'], f"{f['code']}: {f['observed']}") for f in registry.faults] + list(plan['problems']) + refused
     ids = {e['id'] for e in plan['entities']}
-    owes = {(o['rule'], o['entity']) for o in plan['obligations']}
+    owes = {}
+    for o in plan['obligations']:
+        owes.setdefault((o['rule'], o['entity']), []).append(o)
+    ambiguous = {k for k, os in owes.items() if len(os) != 1 and k[0] is not None}
+    for rule, entity in sorted(ambiguous):
+        problems.append(problem('AMBIGUOUS OBLIGATION', entity, f'{rule} would judge more than one entity kind under the same identity'))
+    def match(rule, who):
+        exact = (rule, who)
+        if exact in owes and exact not in ambiguous:
+            return exact
+        # Collision is a symmetric set of two actors. Contact, support,
+        # reaction, attachment and cuts are directed/owned, not interchangeable.
+        reverse = (rule, swapped(who))
+        if reverse in owes and reverse not in ambiguous and owes[reverse][0]['kind'] == 'collision':
+            return reverse
     given, faults, waiting, keys = {}, [], 0, {}
     for f in listed(findings):
-        if not isinstance(f, dict) or str(f.get('verdict')) not in VERDICTS or not isinstance(f.get('rule'), str) or not isinstance(f.get('entity') or '', str):
+        if not isinstance(f, dict) or str(f.get('verdict')) not in (*VERDICTS, 'NOT APPLICABLE') or not isinstance(f.get('rule'), str) or not isinstance(f.get('entity') or '', str):
             problems.append(problem('UNREADABLE FINDING', str(f)[:60], 'it is not a record with one rule, one entity, and a verdict of PASS, FAIL or NEEDS REVIEW'))
             continue
         said, who, label = f['verdict'], f.get('entity'), f"{f.get('rule')} on {f.get('entity')}"
@@ -816,7 +1063,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None):
             label = f"{rule} {f.get('shot') or ''}: {str(f.get('observed'))[:120]}"
         elif who not in ids and swapped(who) not in ids:
             problems.append(problem('UNREGISTERED ENTITY', who, f'{rule} judged something the project does not have'))
-        elif (rule, who) in owes or (rule, swapped(who)) in owes:
+        elif match(rule, who):
             f = dict(f, evidence=f['evidence'] if isinstance(f.get('evidence'), dict) else {})
             f['is'], wrong = read_key(f)
             if not wrong and f.get('key') and str(f['key']) in keys:
@@ -825,17 +1072,25 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None):
                 keys[str(f['key'])]['wrong'] = wrong
             if not wrong and f['evidence'].get('kind') == 'reviewed':
                 wrong = signed_ok(f, 'review', plan['name'], trust, ledger)
+            elif not wrong:
+                wrong = str(f.get('not_run') or '')         # findings_from_run: the gate did not run in this process, so this is only what a record says
             f['wrong'] = wrong
             keys.setdefault(str(f.get('key')), f)
-            given.setdefault((rule, who if (rule, who) in owes else swapped(who)), []).append(f)
+            given.setdefault(match(rule, who), []).append(f)
             continue
+        elif who and rule and said in ('PASS', 'NOT APPLICABLE'):
+            # Studio-record rules and report-only diagnostics do not claim an
+            # entity obligation; other named evidence must belong to this project.
+            registered = registry.by_id[rule]
+            if REG.STUDIO not in REG.kinds_of(registered) and registered.get('severity') != 'report' and not f.get('legacy'):
+                problems.append(problem('UNRELATED FINDING', label, 'the named rule does not owe a judgement on this entity/direction'))
         faults += [label] if said == 'FAIL' else []
         waiting += said == 'NEEDS REVIEW'
     if faults:
         problems.append(problem('FAULT WITH NO OBLIGATION', faults[0], f'{len(faults)} failing finding(s) that name no obligation of this project; they still fail it'))
     if waiting:
         problems.append(problem('OPEN FINDING', 'findings', f'{waiting} finding(s) are waiting for a person and name no obligation'))
-    rows = [settle(o, given.get((o['rule'], o['entity']), []), excused.get(o['id'], set()), registry.by_id.get(o['rule']), plan['files']) for o in plan['obligations']]
+    rows = [settle(o, given.get((o['rule'], o['entity']), []), excused.get(o['id'], set()), registry.by_id.get(o['rule']), plan['files'], plan['seen']) for o in plan['obligations']]
     counts = {s: sum(1 for r in rows if r['state'] == s) for s in (MET, FAILED, REVIEW, MISSING, EXCUSED)}
     if rows and not counts[MET]:
         problems.append(problem('NOTHING MEASURED', plan['name'] or 'project', 'not one obligation was met by a measurement'))
@@ -844,43 +1099,68 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None):
     return dict(project=plan['name'], verdict=verdict, counts=counts, total=len(rows), problems=problems, waivers=accepted, obligations=rows)
 
 
-def settle(o, findings, excused, rule, files):
-    """the state of one obligation, with the units judged, missing, extra and given twice"""
-    got, extra, twice, why = set(), set(), set(), list(o['gaps'])
-    failed = waiting = False
+def settle(o, findings, excused, rule, files, seen):
+    """the state of one obligation, with the units judged, missing, extra and given twice.
+    got: a check measured these and they are right. open: a check looked and could not tell. attested: a person signed for these"""
+    got, open_, attested, extra, twice, why = set(), set(), set(), set(), set(), list(o['gaps'])
+    failed = waiting = invalid = False
     looked = 0
     for f in findings:
         stale = not_current(f, o, rule, files)
         if f['verdict'] == 'FAIL':
-            failed = True                               # a fault is never argued away, not even by age: judge it again and it clears itself
+            failed = True                               # a fault is never argued away, not by age and not by a signature: judge it again and it clears itself
             why.append(f"FAIL{' (' + stale + ')' if stale else ''}: {str(f.get('observed'))[:160]}")
             continue
         if stale or f['wrong']:
+            invalid = True
             why.append(stale or f['wrong'])
             continue
         looked += 1
-        if f['verdict'] == 'NEEDS REVIEW':
-            waiting = True
+        kind, unit_ok = f['evidence'].get('kind'), str(f.get('unit') or '') in (o['unit'], o['unit'] + 's')
+        units, again, unreadable = read_units(f.get('units'), o['unit'])
+        if f['verdict'] == 'NOT APPLICABLE':
+            invalid = True
+            why.append(f"the gate says it does not apply ({(reason_of(f) or {}).get('type') or 'no reason'}), and the project has it: that takes a signed waiver")
+        elif f['verdict'] == 'NEEDS REVIEW':
+            if kind not in ('measured', 'proxy') or not unit_ok or unreadable or units - o['units']:
+                waiting = True                          # it does not say exactly what is open, so no signature can close it
+            if unit_ok:
+                twice |= again | (open_ & units)
+                extra |= units - o['units']
+                open_ |= units & o['units']
             why.append(f"a person has to decide: {str(f.get('observed'))[:160]}")
-            continue
-        kind = f['evidence'].get('kind')
-        if not isinstance(kind, str) or kind not in COUNTS:
+        elif not isinstance(kind, str) or kind not in COUNTS:
+            invalid = True
             why.append(f'evidence is {kind}: a stand-in or a claim cannot meet it' if kind in WEAK else f'evidence {kind!r} is not a kind of evidence')
         elif not str(f['evidence'].get('source') or '').strip():
+            invalid = True
             why.append('it does not say where what it expected came from')
-        elif str(f.get('unit') or '') not in (o['unit'], o['unit'] + 's'):
+        elif not unit_ok:
+            invalid = True
             why.append(f"it counts {f.get('unit') or 'nothing'}, this is owed by the {o['unit']}")
+        elif unreadable:
+            invalid = True
+            why.append(unreadable)
         else:
-            units, again, unreadable = read_units(f.get('units'), o['unit'])
-            if unreadable:
-                why.append(unreadable)
-            twice |= again | (got & units)
+            mine = attested if kind == 'reviewed' else got
+            twice |= again | (mine & units)
             extra |= units - o['units']
-            got |= units & o['units']
+            mine |= units & o['units']
+    twice |= got & (open_ | attested)                    # two answers for one unit
+    settled, unasked = attested & open_, attested - open_ - got
+    waiting |= bool(open_ - settled)
+    got |= settled
     missing = o['units'] - got - excused
-    if extra:
-        why.append(f"extra {o['unit']}s, not owed: {packed(extra, o['unit'])[:6]}")
-    if missing and (got or excused or extra):
+    blind, hidden = set(), set()
+    if o['picture'] and o['kind'] in IN_PICTURES and o['unit'] == 'frame':
+        states = {u: seen.get((o['entity'], u), UNKNOWN)[0] for u in got}
+        blind = {u for u, state in states.items() if state not in STATES}
+        hidden = {u for u, state in states.items() if state in ('occluded', 'out')}
+    for units, text in ((unasked, 'signed for, and no check looked at them and left them open, so the signature settles nothing there'), (open_ - settled, 'still open'), (twice, 'judged more than once, so which finding is true is not known'),
+                        (extra, 'extra, not owed'), (blind, 'whether it can be seen is not known'), (hidden, 'called measured while it cannot be seen')):
+        if units:
+            why.append(f"{text}: {o['unit']}s {packed(units, o['unit'])[:6]}")
+    if missing and (got or excused or extra or attested):
         why.append(f"missing {o['unit']}s: {packed(missing, o['unit'])[:6]}")
     if missing and not findings and not o['gaps']:
         why.append('nothing judged it')
@@ -888,13 +1168,13 @@ def settle(o, findings, excused, rule, files):
         state = FAILED
     elif missing or not o['units']:
         state = REVIEW if looked else MISSING
-    elif waiting or extra:
+    elif invalid or waiting or extra or twice or blind or hidden or unasked:
         state = REVIEW
     elif not got:
         state = EXCUSED
     else:
         state = REVIEW if o['gaps'] else MET
-    return dict(o, state=state, judged=len(got), excused=len(excused), missing=packed(missing, o['unit']), extra=packed(extra, o['unit']), duplicate=packed(twice, o['unit']), why=list(dict.fromkeys(why)))
+    return dict(o, state=state, judged=len(got), reviewed=len(settled), excused=len(excused), missing=packed(missing, o['unit']), extra=packed(extra, o['unit']), duplicate=packed(twice, o['unit']), why=list(dict.fromkeys(why)))
 
 
 def check(pack, findings, registry=None, trust=None, ledger=None):
@@ -905,10 +1185,9 @@ def check(pack, findings, registry=None, trust=None, ledger=None):
 
 # ---- the runner's own record
 
-PLAN_NAMES = ('SHOTS', 'STATES', 'EVENTS', 'SOURCE_CAST', 'BEATS', 'PANELS', 'DIALOGUE', 'NARRATION', 'CAST', 'FORCES', 'CONTACTS', 'RELATIONS', 'POSES', 'TRANSITIONS', 'ENTITIES')
-PART_OF = {'bake': 'movement', 'world': 'world'}        # artifact kind -> the part of the pack that file is
-OF_THE_MOVEMENT = {'NO MOVEMENT', 'UNKNOWN FORMAT', 'EMPTY MOVEMENT', 'OLD FORMAT', 'BAD TIMES', 'MISSING SAMPLES', 'BAD PRESENCE', 'NOT IN THE MOVEMENT', 'NEVER THERE',
-                   'BAD CONTACT', 'UNREGISTERED ENTITY', 'UNREAD PART', 'UNKNOWN BODY', 'DUPLICATE KEY', 'FAULT WITH NO OBLIGATION', 'OPEN FINDING', 'WAIVER REFUSED', 'STALE PICTURE RECORD', 'BAD PICTURE RECORD'}
+PLAN_NAMES = ('SHOTS', 'STATES', 'EVENTS', 'SOURCE_CAST', 'BEATS', 'PANELS', 'ACTIONS', 'EXCLUDED', 'DIALOGUE', 'NARRATION', 'CAST', 'FORCES', 'CONTACTS', 'RELATIONS', 'POSES', 'TRANSITIONS', 'ENTITIES')
+PART_OF = {k: role for role, kinds in ROLE_KINDS.items() for k in kinds if k != 'data'}      # artifact kind -> what the file is in the film
+FORMAT_OF = {**dict.fromkeys(STORY_FORMATS, 'story'), 'camera-1': 'camera'}      # plain data that says in the file what it is
 EXTRA = ('assets', 'layers', 'exposures', 'sound', 'export', 'waivers')
 
 
@@ -924,7 +1203,7 @@ def read_plan(path):
 
 
 def files_now(m):
-    """{id: {version, fingerprint, sha256}} of every file on the record, with the bytes read from disk and the fingerprint worked out again
+    """{id: {kind, version, fingerprint, sha256, made_from, stale}} of every file on the record, with the bytes read from disk and the fingerprint worked out again
     from the parents as they are now: a parent that moved on makes everything below it another file"""
     from manifest import fingerprint, sha
     now, A = {}, m.d['artifacts']
@@ -937,45 +1216,79 @@ def files_now(m):
             up = look(p['id'], path + (i,))
             parents.append(dict(id=p['id'], fp=up['fingerprint'] if up else 'gone', version=up['version'] if up else 'gone'))
         h = sha(m.file(i))
-        now[i] = dict(version=a['version'], sha256=h, fingerprint=fingerprint(a['kind'], h, parents, a.get('shot'), a.get('frames'), a.get('draft')))
+        args = (a['kind'], h, parents, a.get('shot'), a.get('frames'), a.get('draft'))
+        if a.get('draws') is not None:
+            # The upgraded manifest binds actor/side/part metadata. On an old
+            # manifest API, typed draws fail closed rather than becoming invisible.
+            try:
+                print_ = fingerprint(*args, a['draws'])
+            except TypeError as exc:
+                raise ValueError('manifest cannot fingerprint typed draws identity') from exc
+        else:
+            print_ = fingerprint(*args)
+        made_from = {}
+        for p in a['parents']:
+            made_from.update((now.get(p['id']) or {}).get('made_from') or {})
+        made_from.update({p['id']: p['version'] for p in a['parents']})
+        stale = 'its bytes are not the ones registered' if h != a['sha256'] else 'it, or something it was made from, has changed since it was registered' if print_ != a['fp'] else ''
+        now[i] = dict(kind=a['kind'], version=a['version'], sha256=h, fingerprint=print_, made_from=made_from, stale=stale)
         return now[i]
     for i in A:
         look(i)
     return now
 
 
+def one_role(m, i):
+    """what this file is in the film, or None. A file of plain data says so by its format"""
+    kind, path = m.d['artifacts'][i]['kind'], m.file(i)
+    if kind != 'data':
+        return PART_OF.get(kind)
+    try:
+        held = json.loads(path.read_text()) if path.suffix == '.json' else None
+    except ValueError:
+        return None
+    said = held.get('format') if isinstance(held, dict) else None
+    return FORMAT_OF.get(said) if isinstance(said, str) else None
+
+
 def pack_from_run(m, project, root):
-    """the evidence pack of a run: m is the runner's Manifest, project the project file as a dict, root the tools folder.
-    project['coverage'], if given, is a JSON file with the parts no artifact holds: assets, layers, exposures, sound, export, waivers.
-    Picture records are taken only from registered files, never from that JSON."""
+    """the evidence pack of a run: m is the runner's Manifest, project the project file as a dict, root the tools folder. Everything in it comes from
+    files on record, of the right kind, as they are now; what the project names and the record does not hold is a problem (`found`), and is not read.
+    project['coverage'] is a JSON file, registered like any other, with the parts no artifact holds: EXTRA"""
     from manifest import sha
-    pack = dict(name=project.get('name'), artifacts={}, files=files_now(m), assets=[], parts=[])
-    parts = {}
-    for i in pack['files']:
-        kind = m.d['artifacts'][i]['kind']
-        if i.startswith('src:'):
-            continue
-        pack['assets'].append(dict(id=i))
-        if kind in PART_OF:
-            parts.setdefault(PART_OF[kind], []).append(i)
-        elif m.file(i).suffix == '.json':
-            held = json.loads(m.file(i).read_text())
-            pack['parts'] += [r for r in (held if isinstance(held, list) else [held]) if isinstance(r, dict) and r.get('format') == 'parts-2']
-    for part, found in parts.items():
-        if len(found) > 1:
-            pack['more than one ' + part] = found           # generate() reports it: which one is the film is not known
-            continue
-        pack[part] = json.loads(m.file(found[0]).read_text())
-        pack['artifacts'][part] = found[0]
-    if project.get('plan'):
-        path = (Path(root) / project['plan']).resolve()
-        pack['plan'] = read_plan(path)
-        on_record = next((i for i in pack['files'] if m.file(i).resolve() == path), None)
-        pack['artifacts']['plan'] = on_record or 'plan'
-        if not on_record:                                   # a plan the runner does not register has no version of its own
-            pack['files']['plan'] = dict(version=0, fingerprint=sha(path), sha256=sha(path))
+    files = files_now(m)
+    pack = dict(name=project.get('name'), artifacts={}, files=files, assets=[], parts=[], story=[], found=[])
+    miss = lambda about, detail: pack['found'].append(problem('NOT ON RECORD', about, detail, 'plan'))
+    roles = {}
+    for i in files:
+        roles.setdefault(one_role(m, i), []).append(i)
+        if not i.startswith('src:'):
+            pack['assets'].append(dict(id=i))
+    roles.pop(None, None)
+    held = pack['artifacts']
+    for role, found in roles.items():
+        if len(found) > 1 and role != 'story':
+            pack['found'].append(problem('MORE THAN ONE', role, f"which of {', '.join(found[:6])} is the {role} of the film is not known", role))
+        else:
+            held[role] = found if role == 'story' else found[0]
+    read = lambda i: json.loads(m.file(i).read_text())
+    pack['story'] = [read(i) for i in held.get('story', [])]
+    pack.update({role: read(held[role]) for role in ('movement', 'world') if role in held})
+    if 'pictures' in held:
+        pack['parts'] = [dict(r, held_in=held['pictures']) for r in picture_records(read(held['pictures']))]
+    if 'plan' in held:
+        pack['plan'] = read_plan(m.file(held['plan']))
+        named = (Path(root) / project['plan']).resolve() if project.get('plan') else None
+        if named and (not named.is_file() or sha(named) != files[held['plan']]['sha256']):
+            miss('plan', 'the plan file the project names, which gates read, does not hold the same bytes as the plan on record')
+    elif 'plan' not in roles:
+        miss('plan', "no plan is on record: a file of kind 'plan', not one read on the side")
     if project.get('coverage'):
-        for k, v in json.loads((Path(root) / project['coverage']).read_text()).items():
+        path = (Path(root) / project['coverage']).resolve()
+        ids = [i for i in files if m.file(i).resolve() == path and files[i]['kind'] in ('coverage', 'data') and not files[i]['stale']]
+        if not ids:
+            miss('coverage', 'the coverage file the project names is not on record as it is now (kind coverage or data), so nothing in it is read')
+        for k, v in read(ids[0]).items() if ids else ():
             if k == 'assets':
                 pack['assets'] += rows_of(v)
             else:
@@ -983,38 +1296,58 @@ def pack_from_run(m, project, root):
     return pack
 
 
-def findings_from_run(m, policy):
-    """every line of evidence of the verdicts that stand now, with the gate that said it"""
-    out = []
+def picture_records(held):
+    """the parts-2 records in a file of pictures: a list of them, or rendered-2 at the lowest rate it holds"""
+    if isinstance(held, dict) and isinstance(held.get('rates'), dict) and held['rates']:
+        held = (held['rates'][min(held['rates'], key=lambda k: Fraction(str(k)))] or {}).get('frames')
+    return [r for r in (held if isinstance(held, list) else [held]) if isinstance(r, dict) and r.get('format') == 'parts-2']
+
+
+def findings_from_run(m, policy, witness=None):
+    """every line of evidence of the verdicts that stand now, with the gate that said it. A pass counts only if that gate ran in this very process on this
+    very version and found the same (gateset.witness), or, for a gate a person answers, if the signature holds. A fault counts whoever wrote it down"""
+    if witness is None:
+        import gateset
+        witness = gateset.witness(m)
+    out, human = [], policy.get('human', {})
     for i, a in m.d['artifacts'].items():
         for gate, version in (policy['gates'].get(a['kind']) or {}).items():
             v = m.verdict(i, gate, version)
-            out += [dict(line, gate=gate) for line in v['evidence']] if v else []
+            if not v:
+                continue
+            if gate in human:
+                why = m._signed(v, human[gate], action='verdict', i=i, gate=gate, rule_version=v['rule_version'], finding='', decision=v['verdict'], evidence=v['evidence'])
+            else:
+                why = '' if witness(i, a['version'], a['fp'], gate, version) == v['verdict'] else 'this process did not run that check'
+            out += [dict(line, gate=gate, not_run=f'{gate} on {i} is only on record: {why}' if why else '') for line in v['evidence']]
     return out
 
 
 _REGISTRY = []
 
 
-def run_problems(m, project, root, policy, inputs=None, registry=None):
+def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None):
     """for studio/run.py: (what is still owed, in the form Manifest.problems uses, and the whole result).
-    With `inputs` (the artifacts a stage is about to use) only what is owed on those files is returned: the film as a whole cannot be complete
-    while it is being made. Without it, everything. One line for each rule and state. Anything that stops the check is itself a problem"""
+    With `inputs` (what a stage is about to use): what is owed on those files, on every file they were made from however far back, and on whatever should have
+    been made before them. What can only be judged on something made later is left for later: the film as a whole cannot be complete while it is being made.
+    Without `inputs`, everything. One line for each rule and state. Anything that stops the check is itself a problem"""
     row = lambda code, about, detail, gate='coverage': dict(code=('COVERAGE ' + code).strip(), artifact=str(about), gate=gate, detail=str(detail)[:300])
     try:
         if registry is None:
             _REGISTRY[:] = _REGISTRY or [REG.Registry()]
             registry = _REGISTRY[0]
         pack = pack_from_run(m, project, root)
-        movement = pack['artifacts'].get('movement')
-        if inputs is not None and movement not in inputs and not set(pack.get('more than one movement', [])) & set(inputs):
-            return [], None
-        result = check(pack, findings_from_run(m, policy), registry, m.trust, m.ledger())
+        plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
+        plan['problems'] += pack['found']
+        result = reconcile(plan, findings_from_run(m, policy, witness), registry, m.trust, m.ledger())
+        far = set(inputs or ()).union(*[m._upstream(i) for i in inputs or ()])
+        reached = {one_role(m, i) for i in far if i in m.d['artifacts']} - {None}
     except (Exception, SystemExit) as x:
         return [row('', 'project', f'what is owed could not be worked out ({type(x).__name__}: {x})')], None
-    owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (inputs is None or o['artifact'] in inputs)]
-    about = [p for p in result['problems'] if inputs is None or p['code'] in OF_THE_MOVEMENT]
-    out = [row(p['code'], p['about'], p['detail']) for p in about]
+    last = max([ORDER[r] for r in reached], default=-1)
+    due = lambda role: inputs is None or not role or role in reached or ORDER[role] < last
+    owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far)]
+    out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role'])]
     groups = {}
     for o in owing:
         groups.setdefault((o['state'], o['rule'] or 'no rule for ' + o['kind'], o['artifact'] or 'project'), []).append(o)
