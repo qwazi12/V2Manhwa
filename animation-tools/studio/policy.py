@@ -10,19 +10,19 @@ from assets import pack_gate as PG, pack_visual_review as PAV
 from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
-from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO
+from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, production_cels as PCR, art_dispatch as AD
 from motion import blender_preview_worker as BP, preview_proof as PRV
 from studio import legacy_on_record as LEG
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 
 POLICY=dict(
- human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner','master-mux':'owner','preview-render':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
+ human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner','master-mux':'owner','preview-render':'owner','art-dispatch':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  given=['design','character-sheet','coverage','cel','audio-intent'],   # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
- parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
+ parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','production-cel-job-set','production-art-raw','production-cel','production-cel-return-set','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
- internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','shot-plan','native-guides','native-preview-plan','native-preview-frame','native-preview-proof','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','world-source-evidence','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','wind-source','wind-contract','wind-pin','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','background-observation','prop-continuity','source-state-effects','video'],
+ internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','production-cel-job-set','production-art-raw','production-cel','production-cel-return-set','production-cel-delivery','art-execution-authorization','provider-terminal-delivery-evidence','provider-terminal-attestation','provider-charge-attestation','metric-layout','stage','shot-plan','native-guides','native-preview-plan','native-preview-frame','native-preview-proof','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','world-source-evidence','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','wind-source','wind-contract','wind-pin','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','background-observation','prop-continuity','source-state-effects','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES+'+'+LEG.RULES,'frames':timeline.RULES+'+'+LEG.RULES},
@@ -47,6 +47,15 @@ POLICY=dict(
   'cel-job-set':{'cel-jobs':CEL.RULES,'dispatch':'not-built'},
   'cel-return-set':{'cel-returns':CEL.RULES,'visual-art':CVR.RULES},
   'cel-candidate':{'visual-art':CVR.RULES},
+  'production-cel-job-set':{'cel-jobs':PCR.RULES,'art-dispatch':AD.AUTH_RULES},
+  'production-art-raw':{'raw-delivery':PCR.RULES,'live-delivery':'not-built'},
+  'production-cel-delivery':{'delivery':PCR.RULES,'live-delivery':'not-built'},
+  'production-cel':{'visual-art':PCR.RULES},
+  'production-cel-return-set':{'visual-art':PCR.RULES},
+  'art-execution-authorization':{'live-authority':'not-built'},
+  'provider-terminal-delivery-evidence':{'live-provider-content':'not-built'},
+  'provider-terminal-attestation':{'live-executor-attestation':'not-built'},
+  'provider-charge-attestation':{'live-provider-charge':'not-built'},
   'background-layout':{'layout':BGC.RULES,'source-proof':WSP.RULES},
   'background-plate-catalog':{'catalog':BGC.RULES,'visual-art':'not-built'},
   'background-requests':{'background-plan':BG.RULES,'visual':'not-built'},

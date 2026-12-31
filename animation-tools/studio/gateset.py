@@ -103,7 +103,7 @@ from assets import pack_gate as PG, pack_visual_review as PAV
 from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
-from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO
+from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, production_cels as PCR
 from motion import blender_preview_worker as BP, preview_proof as PRV
 from studio import legacy_on_record as LEG
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV
@@ -116,6 +116,7 @@ WORLDPLAN=NATIVE+['world/plan_world.py','world/actor_state.py','world/motion3_ai
 PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
 PREVIEW=['motion/preview_proof.py','motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','studio/manager.py','grey3d/motion3_clock.py','gates/rendered.py','studio/manifest.py','studio/signer.py']
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
+PRODUCTIONCEL=['finish/production_cels.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/provider_guard.py','studio/manifest.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 ROUTES={
  'world-source-evidence':{'source-evidence':(WSP.ledger_gate,WSPCODE)},
@@ -154,6 +155,11 @@ ROUTES={
  'cel-job-set':{'cel-jobs':(CEL.jobs_gate,CELCODE)},
  'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE),'visual-art':(CVR.return_set,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
  'cel-candidate':{'visual-art':(CVR.candidate,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
+ 'production-cel-job-set':{'cel-jobs':(PCR.jobs_gate,PRODUCTIONCEL)},
+ 'production-art-raw':{'raw-delivery':(PCR.raw_gate,PRODUCTIONCEL)},
+ 'production-cel-delivery':{'delivery':(PCR.delivery_gate,PRODUCTIONCEL)},
+ 'production-cel':{'visual-art':(PCR.candidate_gate,PRODUCTIONCEL)},
+ 'production-cel-return-set':{'visual-art':(PCR.returns_gate,PRODUCTIONCEL)},
  'native-preview-plan':{'preview-plan':(BP.gate,['motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','grey3d/motion3_clock.py','studio/manifest.py']),'visual':(PRV.plan_visual_gate,PREVIEW)},
  'native-preview-frame':{'identity':(PRV.frame_gate,PREVIEW)},
  'native-preview-proof':{'proof':(PRV.gate,PREVIEW)},

@@ -8,6 +8,9 @@ from f6_motion import numeric_skeleton,S
 from manifest import Manifest
 import policy as P,gateset as G
 class Tests(unittest.TestCase):
+ def test_unknown_kernel_rule_not_claimed(self):
+  from world import state_gate as WG
+  with self.assertRaisesRegex(ValueError,'unregistered native kernel rule'):WG.lines(None,[{'rule':'UNREGISTERED','verdict':'PASS'}],None,WG.ACT_RULE_IDS)
  def test_registered_actor_air_workers(self):
   with tempfile.TemporaryDirectory(prefix='world-worker-data-') as temp:
    h=Path(temp).resolve();p,s,d=data(0);paths={'tall':numeric_skeleton(h,'tall')};M,_,why=S.solve_bundle(s,paths);self.assertIsNotNone(M,why)

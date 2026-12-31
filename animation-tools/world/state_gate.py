@@ -10,8 +10,10 @@ ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
 from grey3d.motion3_clock import MotionClock
-VERSION=RULES='world-record-2'
+VERSION=RULES='world-record-3'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
+ACT_RULE_IDS=frozenset(('ACT-00','ACT-02','ACT-03','ACT-04','ACT-05','ACT-06','ACT-PROP','ACT-VIS'))
+AIR_RULE_IDS=frozenset(('AIR3-00','AIR3-01','AIR3-03','AIR3-04','AIR3-05','AIR3-06'))
 class Refused(ValueError):pass
 def need(ok,why):
     if not ok:raise Refused(why)
@@ -62,9 +64,10 @@ def record(c,rule,v,who,why,units=(),kind='measured',unit='sample',**k):
     return dict(rule=rule,verdict=v,entity=str(who),shot=a.get('shot') or 'all',unit=unit,units=list(units) if v=='PASS' else [],
         missing_units=[] if v=='PASS' else list(units),observed=str(why),expected='native track data follows independent registered inputs',
         evidence=dict(kind=kind,source='current manifest parents and native track checks',checker='world/state_gate.py',checker_version=VERSION,artifact=c.id,version=a.get('version'),fingerprint=a.get('fp'),sha256=a.get('sha256')),**k)
-def lines(c,L,clock):
+def lines(c,L,clock,expected):
     F=[]
     for x in L:
+        need(x['rule'] in expected,'unregistered native kernel rule '+str(x['rule']))
         i=x.get('i'); v=x['verdict']
         # Contract unit intervals are half-open. A reported single tick covers
         # one sample. No scope reported by the kernel means no measured scope.
@@ -100,7 +103,7 @@ def actors(c):
         need(story_id in m._upstream(plan_id) and stage_id in m._upstream(plan_id),'actor-state plan lacks story/stage lineage')
         need(stage_id in m._upstream(motion_id),'movement lacks exact stage lineage')
         clock=MotionClock(M['hz'],M['samples_n']);exact_scope(a,clock)
-        F=lines(c,ACT.check(M,P,read(c.file),vis[1] if vis else None),clock)
+        F=lines(c,ACT.check(M,P,read(c.file),vis[1] if vis else None),clock,ACT_RULE_IDS)
         if not any(f['verdict']=='FAIL' for f in F) and any(f['rule']=='ACT-00' and f['verdict']=='PASS' for f in F):
             n=clock.samples_n
             for e in sorted(source_people|source_props|set(P['world_object_ids'])):
@@ -125,7 +128,7 @@ def air(c):
             need(r.get('kind')==E[i].get('kind') and r.get('mode')==E[i].get('mode') and r.get('anchor')==E[i].get('anchor'),'air entity identity/anchor differs '+i)
             AIR.text(r.get('source'),'air roster source '+i)
         clock=MotionClock(M['hz'],M['samples_n']);exact_scope(a,clock)
-        F=lines(c,AIR.check(M,sp,read(c.file)),clock)
+        F=lines(c,AIR.check(M,sp,read(c.file)),clock,AIR_RULE_IDS)
         if not any(f['verdict']=='FAIL' for f in F) and {f['entity'] for f in F if f['rule']=='AIR3-03' and f['verdict']=='PASS'}==set(R) and bool(R):
             for e in sorted(R):F.append(record(c,'WREC-AIR','PASS',e,'independent roster and native sampled material model bound',[[0,clock.samples_n]]))
             F.append(record(c,'WREC-AIRV','NEEDS REVIEW',c.id,'current bound physical model and authored material assumptions require independent stage review; visible hair/cloth/particle pixels are judged downstream',[[0,clock.samples_n]],kind='proxy'))
@@ -140,7 +143,9 @@ def air(c):
 def _r(i,p,applies,control,fault,source):
     return dict(id=i,family='world',purpose=p,applies_to=applies,inputs=['motion-3','independent world plan','current registered tracks'],
                 unit='sample',tolerance='exact source scope or documented physical kernel bound',tolerance_source=source,
-                department='world',severity='blocking',controls=[control],faults=[fault],checker='world/state_gate.py')
+                department='world',severity='blocking',controls=[control],faults=[fault],
+                checker='world/state_gate.py:'+('actors' if i.startswith(('ACT-','WREC-ACT')) else 'air'),
+                token='ACT_RULE_IDS' if i.startswith('ACT-') else 'AIR_RULE_IDS' if i.startswith('AIR3-') else i)
 REGISTRY=[
     _r('WREC-ACT','bind the independent cast, props, world objects and native cuts to state tracks',['studio'],'f6_world_on_record:test_actor_control','f6_world_on_record:test_other_cast','manifest, story and metric stage'),
     _r('WREC-ACTV','withhold actor intent and appearance until independently visually inspected',['character','narrative-state'],'f6_world_on_record:test_actor_control','f6_world_on_record:test_stale_actor_track','scoped stage review; not final pixels'),

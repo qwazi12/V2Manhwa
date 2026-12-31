@@ -52,6 +52,7 @@ def pair_status(row):
     if not row['rules']:return 'NO_MAPPED_ACTIVE_RULE'
     if any(x['checker_problem'] or not x['checker_closure_sha256'] for x in row['rules']):return 'CHECKER_METADATA_GAP'
     if any(x.get('mapping')=='module-declared-unlocalized' for x in row['rules']):return 'RULE_SCOPE_UNLOCALIZED'
+    if any(x.get('unknown_kinds') for x in row['rules']):return 'SCOPE_TAXONOMY_GAP'
     all_tests=[t for x in row['rules'] for s in x['tests'].values() for t in s]
     if any(t['status']=='MISSING_TEST' for t in all_tests):return 'TEST_METADATA_GAP'
     if any(t['status']!='CURRENT_RECEIPT' for t in all_tests):return 'DEFERRED_CURRENT_EVIDENCE'
@@ -77,7 +78,13 @@ def build(receipt_source=REG.RECEIPTS):
                 r.update(type='MACHINE',callback=f.__module__+'.'+f.__qualname__,callback_file=own,route_files=files,
                          route_tool=f'{gate}@{GS.ident(files)}' if valid else '',route_closure_sha256=sha(digests) if valid else '',
                          source_error='' if valid else 'missing actual callback or declared source closure')
-                owners={own,files[0]}
+                owners={own,*files[:1]}
+                # This one legacy wrapper deliberately delegates the ART-xx
+                # records to the older mapped-point checker; it downgrades
+                # visual conclusions to proxy and is not current artistic QA.
+                if pair=='art-records/actors' and own=='finish/art_on_record.py' and f.__name__=='gate' and 'finish/art_actors.py' in files:
+                    owners.add('finish/art_actors.py')
+                r['legacy_proxy_only']=pair=='art-records/actors'
                 # A gate which calls a dependency does not become owner of
                 # all dependency rules (e.g. source proof inspecting C2).
                 # Function-level metadata is precise; file-level declarations

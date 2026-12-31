@@ -9,6 +9,27 @@ import policy as PL,gateset as GS,keys
 from manifest import Manifest,sha,promote,Blocked
 
 class Tests(unittest.TestCase):
+    def test_exact_closed_motion_checker_reach(self):
+        import registry as REG
+        for g in ('support','grasp'):
+            f,files=GS.ROUTES['motion'][g]
+            self.assertIn((f'gates/{g}.py','check'),REG.reach([f],files))
+    def test_production_cel_routes_separate_and_fail_closed(self):
+        from finish import production_cels as P, art_dispatch as AD
+        for kind,gate,callback in [('production-cel-job-set','cel-jobs',P.jobs_gate),('production-art-raw','raw-delivery',P.raw_gate),('production-cel-delivery','delivery',P.delivery_gate),('production-cel','visual-art',P.candidate_gate),('production-cel-return-set','visual-art',P.returns_gate)]:
+            self.assertIs(GS.ROUTES[kind][gate][0],callback);self.assertEqual(PL.POLICY['gates'][kind][gate],P.RULES);self.assertIn(kind,PL.POLICY['internal']);self.assertNotIn(kind,PL.POLICY['raw'])
+        self.assertEqual(PL.POLICY['gates']['production-cel-job-set']['art-dispatch'],AD.AUTH_RULES);self.assertEqual(PL.POLICY['human']['art-dispatch'],'owner')
+        self.assertEqual(PL.POLICY['gates']['cel-job-set']['dispatch'],'not-built')
+        for kind in ('production-cel-delivery','production-art-raw'):
+            self.assertEqual(PL.POLICY['gates'][kind]['live-delivery'],'not-built')
+        for kind in ('art-execution-authorization','provider-terminal-delivery-evidence','provider-terminal-attestation','provider-charge-attestation'):
+            self.assertTrue(all(v=='not-built' for v in PL.POLICY['gates'][kind].values()))
+    def test_exact_coverage_file_schema(self):
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve();m=Manifest(h/'manifest.json','coverage-schema');p=h/'c.json';p.write_text('{}');m.register('coverage','coverage',p.name)
+            self.assertEqual(GS.run_gates(m,'coverage',PL.POLICY,GS.Ctx(R,{},p,m=m,id='coverage'))['coverage-file'],'PASS')
+            p.write_text('{"invented":true}');m.register('coverage','coverage',p.name)
+            self.assertEqual(GS.run_gates(m,'coverage',PL.POLICY,GS.Ctx(R,{},p,m=m,id='coverage'))['coverage-file'],'FAIL')
     def test_required_routes_and_internal_boundaries(self):
         cases={'plan-2':'plan','metric-layout':'layout','stage':'stage','xsheet':'xsheet','picture-plan':'layerplan','sound-plan':'soundplan','renderrequest':'request','renderresult':'backend','asset-catalog':'catalog','asset-pack':'pack','bloodshot-raster':'bloodshot-raster','bloodshotlayers':'bloodshot-pixels'}
         for k,g in cases.items():self.assertIsNotNone(GS.routed(k,g),(k,g));self.assertFalse(PL.POLICY['gates'][k][g].startswith('not-'),(k,g))
