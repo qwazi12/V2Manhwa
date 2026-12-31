@@ -15,7 +15,7 @@ WHAT THE PLANNER ADDS, AND ONLY THIS. Connecting actions a body cannot do withou
 walking), the consequence of a lost footing, an answer from whoever an action reaches, and the camera. Each says why. It never adds a
 person, a thing or a told event, and it never drops one: PLN-20 compares.
 Everything here is rules and whole-number arithmetic; the same input gives the same bytes. No story word, name or time is in this file."""
-import copy, json, sys
+import copy, json, re, sys
 from pathlib import Path
 try: from . import schema as X, story
 except ImportError: import schema as X, story
@@ -405,7 +405,7 @@ def make(source, reader=None, seconds=None, reading=None):
     if not reading['events']: raise PlanError('PLN-02', 'at least one action read from the source', 'nothing was read: ' + '; '.join(f'"{x["words"]}" ({x["why"]})' for x in reading['unresolved'])[:600])
     people, props, places = cast(reading); start = opening(reading, people, props, places); B = Builder(reading, start); A = B.build(); give_time(A, reading)
     facts, light = world_facts(reading); order = [p['id'] for p in people]; axis = dict(left=order[0] if order else 'world', right=order[-1] if order else 'world', direction=[1, 0, 0], rule='the camera stays on one side of the line from left to right')
-    gaps = [dict(unit=source['units'][0]['id'], words=X.canon(g)[:200], why='a gap the shot seed found', kind='unknown') for g in source['gaps']]
+    gaps = [dict(unit=g['between'][0], words=' to '.join(g['between']), why=f"the shot seed finds a gap here: comes in {', '.join(g['enter']) or 'nobody'}, goes {', '.join(g['leave']) or 'nobody'}; a person says whether a drawing is missing", kind='unknown') for g in source['gaps']]
     base = dict(format=X.FORMAT, rules=X.RULES, status='BLOCKED' if any(x['kind'] == 'unread' for x in reading['unresolved']) else 'COMPLETE', source=source, library=X.library_sha(), fps=[FPS, 1],
                 reader=dict(worker=reading['worker'], recorded_as=reading['recorded_as'], source_sha256=source['sha256'], cast=[dict(id=e['id'], kind=e['kind']) for e in reading['entities']], noted=reading['noted'], events=story.ledger(reading)),
                 world=dict(facts=facts), stage=dict(order=order, axis=axis), characters=people, props=props, places=places, opening=start, excluded=source['excluded'], unresolved=reading['unresolved'] + gaps)
@@ -490,6 +490,7 @@ def readable(source, reading, P=None, F=(), error=None):
     return '\n'.join(L) + '\n'
 def main(argv):
     load = lambda p: json.loads(Path(p).read_text(encoding='utf-8')); dump = lambda p, o: Path(p).write_text(json.dumps(o, indent=1, sort_keys=True, ensure_ascii=False) + '\n', encoding='utf-8')
+    if len(argv) >= 4 and argv[-2] != 'natural' and not re.fullmatch(r'\d+(\.\d+)?', argv[-2]): print('SECONDS is a number or natural'); return 2
     if len(argv) == 3 and argv[0] == 'export': Path(argv[2]).write_text(export(load(argv[1])), encoding='utf-8'); return 0
     if len(argv) == 3 and argv[0] == 'declarative': dump(argv[2], declarative(load(argv[1]))); return 0
     if len(argv) == 4 and argv[0] == 'text': source = story.text_source(Path(argv[1]).read_text(encoding='utf-8'), 'typed story')
@@ -497,7 +498,7 @@ def main(argv):
     else: print(__doc__.split('\n\n')[1]); return 2
     out = Path(argv[-1]); out.unlink(missing_ok=True); note = out.with_name(out.name + '.reading.txt'); reading = story.OfflineReader().read(source)          # an old plan never stands in for a failed run
     try: P = make(source, seconds=None if argv[-2] == 'natural' else float(argv[-2]), reading=reading)
-    except PlanError as x: text = readable(source, reading, error=f'NO PLAN. {x}'); note.write_text(text, encoding='utf-8'); print(text); return 1
+    except Exception as x: text = readable(source, reading, error=f'NO PLAN. {x}' if isinstance(x, PlanError) else f'NO PLAN. The planner itself failed: {type(x).__name__}: {x}'); note.write_text(text, encoding='utf-8'); print(text); return 1
     dump(out, P); F = X.check(P); text = readable(source, reading, P, F); note.write_text(text, encoding='utf-8'); print(text); print(f"{len(P['shots'])} shots, {P['seconds']:g} s: {out} and {note}")
     return dict(PASS=0, FAIL=1).get(X.verdict(F), 3)
 if __name__ == '__main__': sys.exit(main(sys.argv[1:]))

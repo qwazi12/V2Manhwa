@@ -181,6 +181,14 @@ for n, (text, words) in enumerate([('A boy walks into a garden. The boy photosyn
     attempt(f'F5-U{n + 1:02d}', f'unread: "{words}"', f)
 
 
+def heads(text): return [e['id'] for e in read(text)['entities'] if e['kind'] == 'character']
+attempt('F5-U06', 'nobody is met twice when a side clause comes first', lambda: (heads('As the wind blows, a boy and a girl run through a field.') == ['boy', 'girl'], heads('As the wind blows, a boy and a girl run through a field.')))
+def not_hers(): r = read('A girl holds a cup. The cup falls and hits the floor.'); return not any(e['actor'] == 'girl' and e['verb'] == 'hit' for e in r['events']) and any('hits' in x['words'] for x in r['unresolved']), [(e['actor'], e['verb']) for e in r['events']]
+attempt('F5-U07', 'what a thing does next is not given to a person', not_hers)
+def unlisted(): r = read('A man holds a zorb in a garden.'); return any('zorb' in x['words'] and x['kind'] == 'ambiguous' for x in r['unresolved']), r['unresolved']
+attempt('F5-U08', 'a noun outside the word list is said to be a guess', unlisted)
+
+
 # ------------------------------------------------------------------ the language-model seat: fixtures written by hand, no model behind them
 SA = story.text_source(A); REPLY = {k: v for k, v in read(A).items() if k in ('entities', 'events', 'facts', 'noted', 'unresolved')}; KEPT = []
 def stored(change=lambda r: None): r = copy.deepcopy(REPLY); change(r); return story.envelope(SA, 'fixture-worker', r, 'fixture')
