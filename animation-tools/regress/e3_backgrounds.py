@@ -54,7 +54,7 @@ class Fixtures:
             plates.append(x)
         parent['plates']=reg('plates',B.PLATES,dict(format=B.PLATES,plates=plates))
         req=dict(format=B.FORMAT,scene='scene',fps=self.fps,grid=self.grid,parents=parent)
-        return req,dict(format=B.REGISTRY,artifacts=self.reg)
+        return req,dict(format=B.REGISTRY_FORMAT,artifacts=self.reg)
 class Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

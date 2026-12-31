@@ -126,7 +126,7 @@ def exact(c):
     for j in plate_ids:
         p,b=records[j]
         reg[j]=dict(kind='background-plate',version=b['version'],sha256=b['sha256'],path=str(p.relative_to(base)))
-    registry=dict(format=B.REGISTRY,artifacts=reg)
+    registry=dict(format=B.REGISTRY_FORMAT,artifacts=reg)
     result = B.verify(B.read(path),request,registry,base,m.trust)
     frames = [f['frame'] for f in result['frames']]
     need(frames==list(range(len(frames))) and bool(frames), 'noncontiguous derived frame scope')

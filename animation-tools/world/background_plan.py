@@ -19,7 +19,7 @@ import common as CM
 VERSION='e3-background-2'
 FORMAT='background-request-set-1'
 LAYOUT='background-layout-1'
-REGISTRY='background-registry-1'
+REGISTRY_FORMAT='background-registry-1'
 PLATES='background-plate-catalog-1'
 OUT='background-requests-1'
 HASH=re.compile(r'[a-f0-9]{64}\Z')
@@ -282,7 +282,7 @@ def run(request,registry,root,trust):
     keys(request,{'format','scene','fps','grid','parents'},'request')
     need(request['format']==FORMAT,'unknown background request format')
     keys(registry,{'format','artifacts'},'registry')
-    need(registry['format']==REGISTRY and isinstance(registry['artifacts'],dict),'unsupported independent registry')
+    need(registry['format']==REGISTRY_FORMAT and isinstance(registry['artifacts'],dict),'unsupported independent registry')
     need(trust is not None and Path(trust).is_dir() and not Path(trust).resolve().is_relative_to(Path(root).resolve()),'trusted external signer registry required')
     keys(request['parents'],{'motion','camera','plan','layout','plates'},'parent bindings')
     parent=request['parents'];reg=registry['artifacts']
