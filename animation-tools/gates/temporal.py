@@ -126,11 +126,13 @@ def guarded(M, rules):
     return out
 
 
-def answered(M, findings, registry, none):
-    """Every rule of a gate answers. none: {rule: why there is nothing of its kind here}; those give NOT APPLICABLE. Any other silence is a FAIL."""
+def answered(M, findings, registry, none, stuck=()):
+    """Every rule of a gate answers. none: {rule: why there is nothing of its kind here}; those give NOT APPLICABLE.
+    stuck: rules that could not start because the claim they judge is broken; those give NEEDS REVIEW. Any other silence is a FAIL."""
     have = {f['rule'] for f in findings}; out = list(findings)
     for r in registry:
         if r['id'] in have: continue
+        if r['id'] in stuck and r['id'] not in none: out.append(finding(M, r['id'], 'NEEDS REVIEW', 'all', r['purpose'], 'the claim it judges cannot be used', [], [], r['applies_to'])); continue
         f = finding(M, r['id'], 'NOT APPLICABLE' if r['id'] in none else 'FAIL', 'all', r['purpose'], none.get(r['id'], 'the rule gave no answer'), [], [], r['applies_to'])
         if r['id'] in none: f['reason'] = dict(type='nothing of this kind', text=none[r['id']])
         out.append(f)

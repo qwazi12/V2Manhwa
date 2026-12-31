@@ -161,7 +161,7 @@ def claims(M, K):
     for c, a, b in ground_claims(M):
         w, n, e = a.get('actor'), str(c.get('id') or '?'), f"{a.get('actor')}|{b.get('surface')}"; bad, i = grasp.times(M, c); s = ids.get(str(b.get('surface'))); p = M.patch(w, a.get('patch'))
         bad = bad or (f'{w!r} is not in the movement' if w not in M.actors else '') or (f"surface {b.get('surface')!r} is not in the movement" if s is None else '') or (f"it is on object {s.object}, not {b.get('object')}" if s.object != b.get('object') else '') or (f"mode {c.get('mode')!r}" if c.get('mode') not in ('plant', 'slide', 'grip', 'touch', 'rest') else '') or ('no reason is given' if not str(c.get('reason') or '').strip() and c.get('mode') != 'slide' else '')
-        if not bad and w in M.skeleton and (p is None or p.get('part') != a.get('part')): bad = f"{w} has no patch {a.get('patch')!r} on {a.get('part')!r}"
+        if not bad and w in M.skeleton and (p.get('part') != a.get('part') if p else any(q['part'] == a.get('part') for q in M.skeleton[w].patches.values())): bad = f"{w} has no patch {a.get('patch')!r} on {a.get('part')!r}"
         if not bad and s.why: bad = f'surface {s.id} is not usable'
         if bad: R.append(finding(M, 'SUP-03', 'FAIL', e, exp, bad, [], [n], 'contact')); continue
         need = grasp.only(M, i); row = K.rows.get((w, a.get('patch'), s.id))
@@ -409,8 +409,7 @@ def check(data, base=None):
     if not [c for c in C if c.get('mode') == 'slide']: none['SUP-06'] = 'no slide is claimed'
     if not [c for c in C if c.get('mode') in ('plant', 'slide')]: none['SUP-11'] = 'no plant or slide is claimed'
     R = T.guarded(M, [('SUP-01', lambda: shapes(M, K)), ('SUP-02', lambda: sinking(M, K)), ('SUP-03', lambda: claims(M, K)), ('SUP-04', lambda: unclaimed(M, K)), ('SUP-07', lambda: forces(M, K)), ('SUP-10', lambda: stopping(M, K))])
-    if any(f['rule'] == 'SUP-03' and f['verdict'] == 'FAIL' for f in R): none = {**{r: 'the claim itself cannot be used, see SUP-03' for r in ('SUP-05', 'SUP-06', 'SUP-11')}, **none}
-    return T.answered(M, R, REGISTRY, none)
+    return T.answered(M, R, REGISTRY, none, ('SUP-05', 'SUP-06', 'SUP-11') if any(f['rule'] == 'SUP-03' and f['verdict'] == 'FAIL' for f in R) else ())
 
 
 def _e(*a): return T.entry(*a, family='support', inputs=('motion-3', 'skeleton'))

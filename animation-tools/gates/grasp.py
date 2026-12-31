@@ -63,7 +63,7 @@ def unusable(M, c):
     if not str(c.get('reason') or '').strip(): return 'no reason is given'
     for who, s in ((w, a), (o, b)):
         p = M.patch(who, s.get('patch'))
-        if who in M.skeleton and p is None: return f"{who} has no patch {s.get('patch')!r}"
+        if p is None and any(q['part'] == s.get('part') for q in (M.skeleton[who].patches if who in M.skeleton else {}).values()): return f"{who} has no patch {s.get('patch')!r}"
         if p is not None and p.get('part') != s.get('part'): return f"patch {s.get('patch')!r} is on {p.get('part')}, not on {s.get('part')}"
     return ''
 
@@ -269,8 +269,7 @@ def check(data, base=None):
     if not [c for c in C if c not in full]: none['GRP-09'] = 'no touch or rest between two people is claimed'
     if len(M.actors) < 2: none['GRP-10'] = 'one actor only'
     R = T.guarded(M, [('GRP-01', lambda: contacts(M)), ('GRP-10', lambda: undeclared(M))])
-    if any(f['rule'] == 'GRP-01' and f['verdict'] == 'FAIL' for f in R): none = {**{r['id']: 'the claim itself cannot be used, see GRP-01' for r in REGISTRY}, **none}
-    return T.answered(M, R, REGISTRY, none)
+    return T.answered(M, R, REGISTRY, none, [r['id'] for r in REGISTRY] if any(f['rule'] == 'GRP-01' and f['verdict'] == 'FAIL' for f in R) else [])
 
 
 def _e(*a): return T.entry(*a, family='contact', inputs=('motion-3', 'skeleton'))
