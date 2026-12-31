@@ -291,7 +291,11 @@ def reach(B, W, rq):
     """extend: the open hand travels to a hand's breadth off the target, palm toward it. hover: it waits there. Out of reach is refused."""
     ph = phases(rq); t = rq.get('target') or {}
     if not ('point' in t or 'thing' in t or 'person' in t and t.get('part') and t.get('patch')): raise Refused(rq['id'], f'{B.id}: a reach needs a point, a thing, or a part and patch of a person', actor=B.id)
-    s = side_of(B, W, rq, W.where(t)); g = _hand_goal(B, W, rq, s, *ph['extend'], t, 0. if 'point' in t else B.M['standoff']); g['c'], g['d'] = rq['i'][1], min(B.n - 1, rq['i'][1] + round(.5 * B.hz)); B.state(rq, 'reaches', t)
+    space=(rq.get('params') or {}).get('point_space','world')
+    if space not in ('world','shoulder') or space=='shoulder' and ('point' not in t or rq.get('part') not in ('L','R')):
+        raise Refused(rq['id'],'actor-relative reach requires explicit hand, shoulder-local RH metre point',actor=B.id)
+    s=side_of(B,W,rq,W.where(t));g=_hand_goal(B,W,rq,s,*ph['extend'],t,0. if 'point' in t else B.M['standoff']);g['point_space']=space
+    g['c'],g['d']=rq['i'][1],min(B.n-1,rq['i'][1]+round(.5*B.hz));B.state(rq,'reaches',dict(t,point_space=space))
 
 
 def grab(B, W, rq):
@@ -322,7 +326,7 @@ def release(B, W, rq):
         if not O.spans or O.spans[-1]['kind']!='regain' or O.spans[-1]['b']>a:
             raise Refused(rq['id'],'cannot release a loaded person before recovery completes',actor=B.id)
     k0, k1 = ph['open']; k1 = min(k1, k0 + round(.2 * B.hz)); s = grip['side']; g = grip['goal']; grip['hold'][1] = k0; grip['release'] = k0 + 1
-    ramp(B.close[s], k0, k1, -1.); ramp(g['away'], k1 - (k1 - k0) // 3, ph['withdraw'][0] + (ph['withdraw'][1] - ph['withdraw'][0]) // 2, B.M['standoff']); g['c'], g['d'] = ph['withdraw'][0], rq['i'][1]
+    ramp(B.close[s], k0, k1, -1.); ramp(g['away'], k0, k1, B.M['standoff']); g['c'], g['d'] = ph['withdraw'][0], rq['i'][1]
     B.events.append(dict(kind='release', i=[k0, k1], request=rq['id'])); B.state(rq, 'lets go', grip['target'])
 
 
@@ -356,7 +360,11 @@ def support(B, W, rq):
     if O.loose_from is not None:raise Refused(rq['id'],'vertical fall arrest/load transfer is not solved; only supported horizontal imbalance is implemented',actor=B.id)
     if B.M['mass'] is None or O.M['mass'] is None:
         raise Refused(rq['id'],'both measured body masses required for load transfer',actor=B.id)
-    O.spans.append(dict(kind='caught', a=k0, b=k1, request=rq['id'], by=B.id)); ramp(B.crouch, k0, k1, .04 * B.M['leg']); grip['carries'] = True
+    params=rq.get('params') or {};lower=float(params.get('lower_m',.04*B.M['leg']));lean=float(params.get('lean_deg',0.))
+    if not (0<lower<=.1*B.M['leg'] and -10<=lean<=10):
+        raise Refused(rq['id'],'unsupported load response posture, supply bounded lowering and lean',actor=B.id)
+    if 'lower_m' not in params:W.declare(f"requests.{rq['id']}.lower_m",lower,'generic load-response crouch; visible weight transfer and contact forces independently checked')
+    O.spans.append(dict(kind='caught',a=k0,b=k1,request=rq['id'],by=B.id));ramp(B.crouch,k0,k1,lower);ramp(B.lean,k0,k1,lean);grip['carries']=True
     B.state(rq, 'holds up', dict(person=who)); O.states.append(dict(i=[k0, rq['i'][1]], action='held', request=rq['id'], purpose='is held up', attention=dict(person=B.id)))
 
 
