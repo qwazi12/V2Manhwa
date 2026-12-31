@@ -36,9 +36,9 @@ from typing import Mapping
 import numpy as np
 from scipy.optimize import linprog
 HERE=Path(__file__).resolve().parent;ROOT=HERE.parent
-for d in (HERE,ROOT/'character',ROOT/'grey3d'):
+for d in (ROOT,HERE,ROOT/'character',ROOT/'grey3d'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
-import worker as W
+from motion import worker as W
 import stage as ST
 import skeleton as SK
 VERSION='metric-layout-generator-1';CONTRACT='metric-scene-constraints-1';EPS=1e-8

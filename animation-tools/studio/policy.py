@@ -12,6 +12,7 @@ import sound_worker as SW
 import motion_camera as MCAM
 import cel_on_record as CEL
 from render import worker as RW
+sys.path.insert(0,str(R/'film')); import final_on_record as FIN
 
 POLICY=dict(
  human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
@@ -75,7 +76,7 @@ POLICY=dict(
   'sound': {'sound':'not-built'},                 # no sound check exists yet: blocks until one is built (M4)
   'rendered':  {'rendered':rendered.RULES+'+'+bodies.RULES},       # the finished pictures, part by part (F4)
   'soundtrack':{'soundtrack':soundtrack.RULES},   # the planned cues against the decoded sound (F4)
-  'film':  {'timeline':timeline.RULES,
+  'film':  {'timeline':timeline.RULES,'final-decoded':FIN.RULES,
             'sequence':'not-wired',               # film/sequence_gate.py results are not bound to the film's inputs yet: blocks until M1/M2 wires them
             'shot':'not-wired',                   # film/shot_gate.py likewise
             'playback':'owner-1'},                # the owner watches the whole film at speed; only a person can record this

@@ -105,6 +105,7 @@ import sound_worker as SW
 import motion_camera as MCAM
 import cel_on_record as CEL
 from render import worker as RW
+sys.path.insert(0,str(R/'film')); import final_on_record as FIN
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
@@ -157,6 +158,7 @@ ROUTES={
  'drawings':{'assembly':(bodies.drawings,['character/assembly.py']+CHAR)},
  'art-records':{'actors':(art_on_record.gate,['finish/art_on_record.py','finish/art_actors.py','finish/guides.py','finish/fixture_art.py','grey3d/cam.py'])},
  'video':{'delivered':(bodies.delivered,['gates/timeline.py','gates/bodies.py'])},
+ 'film':{'timeline':(bodies.delivered,['gates/timeline.py','gates/bodies.py']), 'final-decoded':(FIN.gate,['film/final_on_record.py','gates/rendered.py','gates/timeline.py','grey3d/motion3_clock.py','studio/manifest.py','studio/policy.py'])},
  'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},
  'audio-intent':{'audio-intent':(voice.intent,['gates/voice.py'])},
  'narration':{'narration':(voice.timing,['gates/voice.py','narration/align.py','grey3d/motion3_clock.py'])},
