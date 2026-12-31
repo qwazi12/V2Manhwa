@@ -3,7 +3,7 @@ Nobody's design, no real character's proportions, never production art. Everythi
 import json, math
 from pathlib import Path
 import cv2, numpy as np
-from common import Camera, look_at, sha_bytes, sha_file
+from common import Camera, look_at, sha_bytes, sha_data, sha_file
 import assembly as AS, parts as PT, provenance as PV, sheet as SH, skeleton as SK
 
 BODIES = {      # shares of standing height
@@ -101,10 +101,10 @@ def paint(skel, sheet, P, M, projection, alter=None, colours=None):
             v = M[g(a)] @ np.array(out) * W[name] * .45; A, B = J[g(a)], J[g(b)]
             add((s, name), [ball(A, W[name]), ball(B, W[name])], depth=(g(a), g(b)), thick=W[name], facing=[(A + v + (B - A) * .1, A + v + (B - A) * .8, W[name] * .22, (g(a), out))] + slants(A, B, M[g(a)], W[name], g(a), SK.sign_of(s)))
         thin = W['finger']; fingers = [[ball(J[g(f + str(i))], thin), ball(J[g(f + str(i + 1))], thin)] for f in PT.FINGERS for i in (1, 2, 3)]; v = M[g('wrist')] @ np.array(out) * W['hand'] * .4
-        add((s, 'hand'), [ball(J[g('wrist')], W['forearm'] * .8), ball(J[g('index1')], thin * 1.1), ball(J[g('little1')], thin * 1.1), ball(J[g('thumb1')], thin)], *fingers, depth=(g('wrist'), g('middle4')), thick=W['hand'],
+        add((s, 'hand'), [ball(J[g('wrist')], W['forearm'] * .8), ball(J[g('index1')], thin * 1.1), ball(J[g('little1')], thin * 1.1), ball(J[g('thumb1')], thin), ball(J[g('hand')], W['hand'])], *fingers, depth=(g('wrist'), g('middle4')), thick=W['hand'],
             facing=[(J[g('wrist')] * .7 + J[g('middle1')] * .3 + v, J[g('middle1')] + v, W['hand'] * .5, (g('wrist'), out))])
-        w = W['foot']; v = M[g('ankle')] @ np.array(out) * w * .4
-        add((s, 'foot'), [ball(J[g('ankle')], W['shin'] * .9), ball(lift(g('heel'), g('ankle'), w * .7), w * .7), ball(lift(g('ball'), g('ankle'), w * .7), w * .7)], [ball(lift(g('ball'), g('ball'), w * .7), w * .7), ball(lift(g('toe'), g('ball'), w * .5), w * .5)],
+        w = W['foot']; wide = lambda j, frame, r: [ball(lift(g(j), g(frame), w * r) + M[g(frame)] @ np.array([x * (1 - r) * w / 2, 0, 0]), w * r) for x in (-1, 1)]; v = M[g('ankle')] @ np.array(out) * w * .4
+        add((s, 'foot'), [ball(J[g('ankle')], W['shin'] * .9), *wide('heel', 'ankle', .7), *wide('ball', 'ankle', .7)], [*wide('ball', 'ball', .7), *wide('toe', 'ball', .5)],
             depth=(g('heel'), g('toe')), thick=w, facing=[(lift(g('heel'), g('ankle'), w * .7) + v, lift(g('ball'), g('ankle'), w * .7) + v, w * .2, (g('ankle'), out))])
     return L
 
@@ -120,6 +120,12 @@ def png(path, img):
     ok, data = cv2.imencode('.png', img[:, :, ::-1] if img.ndim == 3 else img, [cv2.IMWRITE_PNG_COMPRESSION, 1]); Path(path).write_bytes(data.tobytes()); return dict(path=Path(path).name, sha256=sha_bytes(data.tobytes()))
 
 
+def layers(sheet, actor):
+    """the canonical list of the painted layers: one for each part of the body and costume"""
+    keys = list(PT.BODY) + [(c['side'], c['name']) for c in sheet['costume']]; ident = lambda k: '.'.join((actor,) + k)
+    return [dict(id=ident(k), version=1, fingerprint=sha_data(['made from nothing', ident(k)]), sha256=sha_data(['paint', ident(k)]), actor=actor, side=k[0], part=k[1]) for k in keys]
+
+
 def evidence(folder, skel, sheet, actor, joints, projection, layers, img, shows, bound, when, source='observer'):
     """parts-2 data and its files. Marks are whole pixels, as someone reading a picture would give them. Expected: from the body and the camera alone."""
     folder = Path(folder); folder.mkdir(parents=True, exist_ok=True); ident = lambda k: '.'.join((actor,) + k); seen = []
@@ -127,7 +133,7 @@ def evidence(folder, skel, sheet, actor, joints, projection, layers, img, shows,
         if not shows[k].any(): continue
         seen.append(dict(id=ident(k), amodal=png(folder / f'{k[0]}-{k[1]}-whole.png', l.mask.astype(np.uint8) * 255), visible=png(folder / f'{k[0]}-{k[1]}-shows.png', shows[k].astype(np.uint8) * 255), layer=ident(k), landmarks={j: [int(round(v)) for v in p] for j, p in l.marks.items()} if shows[k].sum() > .03 * l.mask.sum() else {}))          # nobody can place a joint on a sliver
     return dict(format='parts-2', **when, image=dict(png(folder / 'picture.png', img), width=img.shape[1], height=img.shape[0]), projection=projection,
-                bound_to=dict({k: bound[k] for k in ('motion', 'skeleton', 'camera', 'plan')}, layers=bound['layers']),
+                bound_to=dict({k: bound[k] for k in ('motion', 'skeleton', 'camera', 'plan')}, layers=[{n: l[n] for n in ('id', 'version', 'sha256')} for l in bound['layers']]),
                 expected=dict(source='plan+projection', parts=AS.derive_expected(skel, joints, projection, sheet, actor)), observed=dict(source=source, observer=dict(name='fixture-reader', version='1'), parts=seen))
 
 
@@ -147,11 +153,11 @@ def write_sheet(folder, name, owner=None, asymmetric=('the stripe on the outer s
     d = Path(folder); (d / 'panels').mkdir(parents=True); b = BODIES[name]; O, W = offsets(b), widths(b); who = f'mannequin-{name}'
     rng = np.random.default_rng(len(name)); png(d / 'panels' / 'made-up-panel.png', rng.integers(0, 255, (900, 720, 3), np.uint8)); panel = sha_file(d / 'panels' / 'made-up-panel.png'); src = [dict(panel='made-up-panel', sha256=panel, region=[10, 10, 600, 700])]
     S = dict(format='character-sheet-1', id=who + '-sheet', version=1, character=who, fixture=owner is None, unit='m', height=b['height'], offsets=O, widths=W, views={}, palette=dict(neutral={k: list(v) for k, v in COLOURS.items()}),
-             costume=[dict(name='collar', side='C', anchor='neck', joins=['neck', 'torso'])], asymmetric=list(asymmetric), expressions=['angry'], hands=[])
+             costume=[dict(name='collar', side='C', anchor='neck', joins=['neck', 'torso'])], asymmetric=list(asymmetric), uneven=[], expressions=['angry'], hands=[])
     skel = SK.Skeleton(SK.build(S, '0' * 64)); assets = []; H = b['height']
     def asset(id, role, file, img, **more): assets.append(dict(id=id, role=role, file=file, sha256=png(d / file, img)['sha256'], size=[img.shape[1], img.shape[0]], sources=src, **more))
     for view, yaw in VIEW_YAW.items():
-        pose = skel.grounded({'root': dict(yaw=yaw), 'Lshoulder': dict(abd=12), 'Rshoulder': dict(abd=12)}); P, M = skel.fk(pose, frames=True); cam = camera((0, H / 2, 0), H, 60.); L = paint(skel, S, P, M, cam); img, _ = compose(L); C = Camera(cam)
+        pose = skel.grounded({'root': dict(yaw=yaw), 'Lshoulder': dict(abd=20), 'Rshoulder': dict(abd=20)}); P, M = skel.fk(pose, frames=True); cam = camera((0, H / 2, 0), H, 60.); L = paint(skel, S, P, M, cam); img, _ = compose(L); C = Camera(cam)
         px = {j: C.project(p)[0] for j, p in P.items()}; box, why = PV.measure(img[:, :, ::-1]); row = lambda j: int(round(px[j][1])); at = lambda j: [int(round(v)) for v in px[j]]
         lm = dict(head_top=int(box['top']), chin=row('head'), shoulder=row('Lshoulder'), hip=row('Lhip'), knee=row('Lknee'), ankle=row('Lankle'), sole=int(box['bottom']))
         if view == 'front': lm.update({s + j: at(s + j) for s in 'LR' for j in ('shoulder', 'elbow', 'wrist')})
@@ -161,7 +167,7 @@ def write_sheet(folder, name, owner=None, asymmetric=('the stripe on the outer s
         P, M = skel.fk(frames=True)
         for face, x in (('back', 1), ('palm', -1)):
             w = P[s + 'middle1']; cam = look_at(w + np.array([x * SK.sign_of(s) * 2., 0, 0]), w, 8. * H / 1.8, 300, 300); L = paint(skel, S, P, M, cam)[s, 'hand']; img, _ = compose({(s, 'hand'): L}); C = Camera(cam); f = f'hand-{s}-{face}.png'
-            S['hands'].append(dict(id=f'hand-{s}-{face}', side=s, face=face, pose='open', file=f, sha256=png(d / f, img)['sha256'], size=[300, 300], sources=src, landmarks={k: [int(round(v)) for v in C.project(P[s + k])[0]] for k in ('wrist', 'index1', 'little1', 'thumb4')}))
+            S['hands'].append(dict(id=f'hand-{s}-{face}', side=s, face=face, pose='open', file=f, sha256=png(d / f, img)['sha256'], size=[300, 300], sources=src, landmarks={k: [int(round(v)) for v in C.project(P[s + k])[0]] for k in SH.HAND_MARKS}))
     D = dict(format='design-set-1', id=who + '-set', version=1, subject=who, kind='character', level=1, fixture=owner is None, scale=H, note='MADE UP for tests: plain shapes', assets=assets)
     D['approval'] = dict(assets=[dict(asset=a['id'], sha256=a['sha256']) for a in assets], set_sha256=PV.digest(D), by='test')
     size = lambda j: round(float(np.linalg.norm(O[j])), 5); model = dict(format='model-sheet-1', id=who + '-model', version=1, character=who, skeleton='humanoid', unit='m', scale=1.0, tol=.03, rest={k: size(j) for k, j in SK.SHEET_BONES.items()}, stretch=[], fixture=owner is None,
