@@ -1,5 +1,5 @@
 """Two independent numerical stories; no image, video, or renderer output."""
-import copy,json,sys,tempfile,unittest,math
+import copy,json,sys,tempfile,unittest,math,os,subprocess
 from pathlib import Path
 import numpy as np
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'regress'),str(R/'finish')]
@@ -44,7 +44,7 @@ def fixture(which):
 class Tests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name).resolve();trust,_=keys.make(self.root/'keys',{'owner':'owner'})
-        self.base=self.root/'project';self.base.mkdir();self.m=Manifest(self.base/'manifest.json',project='numeric-original',trust=trust)
+        self.project={};self.base=self.root/'project';self.base.mkdir();self.m=Manifest(self.base/'manifest.json',project='numeric-original',trust=trust)
     def tearDown(self):self.tmp.cleanup()
     def put(self,i,k,d,parents=(),draft=False):
         p=self.base/(i+'.json');p.write_bytes(G.CEL.canonical(d));self.m.register(i,k,p.name,parents=parents,draft=draft)
@@ -64,14 +64,14 @@ class Tests(unittest.TestCase):
         self.parents=['stage','motion','camera','xsheet','plan','sk']
         self.m0=M;self.s0=S;self.w=w;self.prop=prop
     def make(self):
-        self.out=G.prepare(self.m,self.parents,R,{})
+        self.out=G.prepare(self.m,self.parents,R,self.project)
         self.put('guides','native-guides',self.out,self.parents,draft=True)
     def verdict(self):
         route=GS.ROUTES.get('native-guides');pol=PL.POLICY['gates'].get('native-guides')
         try:
             GS.ROUTES['native-guides']={'native-guides':(G.gate,['finish/native_guides.py','finish/cel_on_record.py','world/background_plan.py','gates/motion_camera.py','finish/layerplan.py','finish/xsheet.py'])}
             PL.POLICY['gates']['native-guides']={'native-guides':G.RULES,'renderer':'not-built'}
-            GS.run_gates(self.m,'guides',PL.POLICY,GS.Ctx(R,{},self.m.file('guides'),m=self.m,id='guides'))
+            GS.run_gates(self.m,'guides',PL.POLICY,GS.Ctx(R,self.project,self.m.file('guides'),m=self.m,id='guides'))
             return self.m.verdict('guides','native-guides',G.RULES)
         finally:
             if route is None:GS.ROUTES.pop('native-guides',None)
@@ -103,7 +103,7 @@ class Tests(unittest.TestCase):
         self.setup_story(0);M=self.m0;M['surfaces'][-1]['local'][0][0]+=.2
         with self.assertRaisesRegex(ValueError,'prop surface missing/changed'):G.exact_stage(self.s0,M)
         self.put('motion','motion',M,['stage','sk'])
-        with self.assertRaisesRegex(ValueError,'stale registered parent'):G.prepare(self.m,self.parents,R,{})
+        with self.assertRaisesRegex(ValueError,'stale registered parent'):G.prepare(self.m,self.parents,R,self.project)
     def test_artifact_tamper(self):
         self.setup_story(0);self.make();self.out['frames'][0]['camera']['lens_mm']*=1.2
         self.put('guides','native-guides',self.out,self.parents,draft=True)
@@ -120,7 +120,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(all(f['shot']=='side' and 20<=f['i']<30 for f in self.out['frames']))
         self.assertEqual(self.verdict()['verdict'],'NEEDS REVIEW')
         self.put('scope','data',dict(format=G.SCOPE,ranges=[dict(shot='side',i=[10,30])]))
-        with self.assertRaisesRegex(ValueError,'outside guide scope'):G.prepare(self.m,self.parents,R,{})
+        with self.assertRaisesRegex(ValueError,'outside guide scope'):G.prepare(self.m,self.parents,R,self.project)
     def test_unsampled_camera_invalid(self):
         self.setup_story(0)
         C=G.CEL.read(self.m.file('camera'))
@@ -130,7 +130,7 @@ class Tests(unittest.TestCase):
         P=G.LP.build(self.m0,C,G.CEL.read(self.m.file('xsheet')),{self.w:G.CEL.read(self.m.file('sk'))},(160,90),
                      hashes=dict(motion=sha(self.m.file('motion')),camera=sha(self.m.file('camera')),xsheet=sha(self.m.file('xsheet')),skeletons={self.w:sha(self.m.file('sk'))}))
         self.put('plan','picture-plan',P,['motion','camera','xsheet','sk'])
-        with self.assertRaisesRegex(ValueError,'metric/unit'):G.prepare(self.m,self.parents,R,{})
+        with self.assertRaisesRegex(ValueError,'metric/unit'):G.prepare(self.m,self.parents,R,self.project)
     def test_prop_depth_order(self):
         # Analytic ray, actual finite front plane and capsule. No renderer.
         cam,_=G.camera_description(dict(i=0,matrix=[[60,0,-80,0],[0,-60,-45,0],[0,0,-1,0]],eye_m=[0,0,0],target_m=[0,0,-1],horizontal_fov_deg=2*math.degrees(math.atan(80/60))),160,90,36.)
@@ -143,7 +143,31 @@ class Tests(unittest.TestCase):
         row=next(q for q in Q if np.allclose(q['pixel'],px))
         self.assertEqual([x['id'] for x in row['hits']][:2],['opaque-wall','body'])
         self.assertLess(row['hits'][0]['depth_m'],row['hits'][1]['depth_m'])
+    def snapshot(self):
+        self.project={'stages':[{'files':[str(R/x) for x in G.GUIDE_CODE_FILES]}]}
+        for rel in G.GUIDE_CODE_FILES:
+            id='code:'+rel;self.m.register(id,'code',os.path.relpath(R/rel,self.base));self.parents.append(id)
+        data={}
+        for id in self.parents:
+            a=self.m.d['artifacts'][id]
+            data[id]=dict(path=str(self.m.file(id).resolve()),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],draft=a.get('draft',False),draws=a.get('draws'),parents=a['parents'])
+        p=self.base/'inputs.json';p.write_bytes(G.CEL.canonical(data));return p,data
+    def test_snapshot_cli(self):
+        self.setup_story(1);p,data=self.snapshot()
+        dest=self.base/'worker'
+        run=subprocess.run([sys.executable,str(R/'finish/native_guides.py'),'--inputs',str(p),'--output',str(dest),'--diagnostic'],capture_output=True,text=True)
+        self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+        self.assertEqual([x.name for x in dest.iterdir()],['native-guides.json'])
+        self.out=G.CEL.read(dest/'native-guides.json')
+        self.assertEqual(self.out,G.prepare(self.m,self.parents,R,self.project))
+        self.m.register('guides','native-guides','worker/native-guides.json',parents=self.parents,draft=True)
+        self.assertEqual(self.verdict()['verdict'],'NEEDS REVIEW')
+        self.assertEqual(len(self.out['code_inputs']),len(G.GUIDE_CODE_FILES))
+        # Missing exact implementation source is refused before publishing.
+        data.pop('code:'+G.GUIDE_CODE_FILES[0]);p.write_bytes(G.CEL.canonical(data))
+        with self.assertRaisesRegex(ValueError,'implementation code'):G.snapshot_worker(p,self.base/'bad',diagnostic=True)
+        self.assertFalse((self.base/'bad').exists())
     def test_missing_skeleton(self):
         self.setup_story(1);self.parents.remove('sk')
-        with self.assertRaisesRegex(ValueError,'missing exact skeleton'):G.prepare(self.m,self.parents,R,{})
+        with self.assertRaisesRegex(ValueError,'missing exact skeleton'):G.prepare(self.m,self.parents,R,self.project)
 if __name__=='__main__':unittest.main(verbosity=2)
