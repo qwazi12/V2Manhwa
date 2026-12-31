@@ -7,33 +7,39 @@ import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,c
 sys.path+=[str(R),str(R/'character'),str(R/'finish'),str(R/'render'),str(R/'assets'),str(R/'world')]; import art_on_record, conversion, voice, sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG
+from world import state_gate as WG, background_gate as BG
+import sound_worker as SW
 
 POLICY=dict(
  human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  given=['design','character-sheet','coverage','cel','audio-intent'],   # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
- parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','metric-layout','stage','background-layout','background-plate-catalog'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
+ parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
- internal=['asset-catalog','asset-pack','metric-layout','stage','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','actor-state','air-tracks','wind-field','background-layout','background-plate-catalog','background-requests','video'],
+ internal=['asset-catalog','asset-pack','metric-layout','stage','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','actor-state-tracks','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','sound-worker-pcm','sound-worker-report','background-layout','background-plate-catalog','background-requests','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
   'plan-2':{'plan':NG.PLAN.RULES+'+'+NG.RULES},
   'metric-layout':{'layout':NG.RULES,'review':'review-1'},
   'stage':{'stage':NG.RULES},
-  'actor-state':{'actors':'not-built','actor-art':'not-built'},
-  'air-tracks':{'air':'not-built','physical-air':'not-built'},
+  'actor-state-tracks':{'actors':WG.RULES,'actor-art':'not-built'},
+  'actor-state-plan':{'plan':'not-built'}, 'actor-visibility':{'visibility':'not-built'},
+  'air-tracks':{'air':WG.RULES,'physical-air':'not-built'},
+  'air-spec':{'spec':'not-built'},'air-roster':{'roster':'not-built'},
   'wind-field':{'wind':NG.RULES,'physical-wind':'not-built'},
   'asset-catalog':{'catalog':PG.RULES},
   'asset-pack':{'pack':PG.RULES,'visual-art':'not-built'},
   'background-layout':{'layout':'not-built'},
   'background-plate-catalog':{'catalog':'not-built'},
-  'background-requests':{'background-plan':'not-built','visual':'not-built'},
+  'background-requests':{'background-plan':BG.RULES,'visual':'not-built'},
   'xsheet':{'xsheet':XS.RULES},
   'renderrequest':{'request':RQ.RULES,'render':'owner-render-1'},
   'renderresult':{'backend':RB.RULES},
   'bloodshot-raster':{'bloodshot-raster':BS.RASTER_RULES},
   'bloodshotlayers':{'bloodshot-pixels':BS.RULES,'bloodshot-art':'owner-art-1'},
+  'sound-worker-pcm':{'sound-worker-pcm':SW.PCM_RULES},
+  'sound-worker-report':{'sound-worker-report':SW.RULES,'listening':'not-built'},
   'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-4','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES,
             'actors':world_actors.RULES,             # everybody in the scene has a state, a reason and an answer to what happens, on screen or off (gates/world_actors.py)
             'composition':composition.RULES},        # a shot made from a source panel is framed as the panel is (size, facing, place), measured against the panel's record (gates/composition.py)

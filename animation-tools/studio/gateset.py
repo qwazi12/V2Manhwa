@@ -100,6 +100,8 @@ def g_rig(c):
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG
+from world import state_gate as WG, background_gate as BG
+import sound_worker as SW
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
@@ -108,6 +110,11 @@ ROUTES={
  'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py'])},
  'stage':{'stage':(NG.stage,NATIVE+['motion/stage.py','motion/actions.py','grey3d/motion3_clock.py'])},
  'wind-field':{'wind':(NG.wind,NATIVE+['world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py'])},
+ 'actor-state-tracks':{'actors':(WG.actors,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py'])},
+ 'air-tracks':{'air':(WG.air,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py'])},
+ 'background-requests':{'background-plan':(BG.gate,['world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
+ 'sound-worker-pcm':{'sound-worker-pcm':(SW.pcm_gate,['finish/sound_worker.py','finish/soundplan.py','gates/soundtrack.py','narration/align.py','grey3d/motion3_clock.py','world/wind_adapter.py','world/motion3_air.py'])},
+ 'sound-worker-report':{'sound-worker-report':(SW.gate,['finish/sound_worker.py','finish/soundplan.py','gates/soundtrack.py','narration/align.py','grey3d/motion3_clock.py','world/wind_adapter.py','world/motion3_air.py'])},
  'asset-catalog':{'catalog':(PG.catalog,PACK)},
  'asset-pack':{'pack':(PG.gate,PACK)},
  'xsheet':{'xsheet':(XS.gate,['finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
