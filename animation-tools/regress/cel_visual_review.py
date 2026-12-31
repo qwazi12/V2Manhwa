@@ -1,5 +1,6 @@
 """Data-only visual review contract; pixel readback is mocked, no media created."""
 import copy, json, sys, tempfile, unittest
+import numpy as np
 from pathlib import Path
 from unittest.mock import patch
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'finish')]
@@ -9,8 +10,8 @@ from manifest import Manifest,reviewable
 import gateset as GS,policy as P
 def job(part='Lthumb1',side='L',state='visible',i=0):
     return dict(id='a'*63+'1',actor='fixture-actor',part=part,side=side,shot='shot-a',
-                i=i,drawn_i=i,drawing='drawing-0',state=state,geometry={'p':[[1,2],[3,4]]},
-                camera=[[1,0,0,0],[0,1,0,0],[0,0,1,1]],expected={'state':state},
+                i=i,drawn_i=i,drawing='drawing-0',state=state,geometry={'p':[[5,8],[18,8]],'w':4,'z':[2,2]},canvas=[24,16],
+                camera=[[1,0,0,0],[0,1,0,0],[0,0,1,1]],expected={'state':state,'inside':1.,'covered':0.,'depth':[2,2]},
                 design={'sha256':'b'*64},part_art={'sha256':'c'*64},material='skin',
                 source_views_sha256='d'*64,uses=[{'rate':'24','frame':0,'i':i,'shot':'shot-a'}],
                 painter_model={'id':'model'},disposition='TRANSPARENT_ONLY' if state in ('absent','out') else 'PAINT_CANDIDATE')
@@ -70,11 +71,13 @@ class Tests(unittest.TestCase):
             M.register('cel','cel-candidate','candidate.txt',parents=['jobs','model'],
                        draft=True,shot=j['shot'],frames=[0,1],draws={'actor':j['actor'],'side':j['side'],'part':j['part'],'item':j['id']})
             c=GS.Ctx(d,{},d/'candidate.txt',m=M,id='cel')
-            with patch.object(C,'make_jobs',return_value=S),patch.object(C,'measure_cel',return_value=meas()):
+            alpha=np.zeros((16,24),dtype=np.uint8);alpha[7:10,5:19]=255
+            with patch.object(C,'make_jobs',return_value=S),patch.object(C,'measure_cel',return_value=meas()),patch.object(V,'alpha_current',return_value=alpha):
                 F=V.candidate(c)
                 self.assertEqual(F[0]['verdict'],'PASS',F)
-                self.assertEqual(len(F),11)
+                self.assertGreater(len(F),11)
                 self.assertTrue(all(reviewable(x) for x in F[1:]))
+                self.assertTrue(any(x['rule']=='CELV-04' for x in F))
             with patch.object(C,'make_jobs',return_value=S),patch.object(C,'measure_cel',side_effect=ValueError('decoded raster unavailable')):
                 self.assertEqual(V.candidate(c)[0]['verdict'],'FAIL')
             with patch.object(C,'make_jobs',return_value=S),patch.object(C,'measure_cel',return_value=meas()):

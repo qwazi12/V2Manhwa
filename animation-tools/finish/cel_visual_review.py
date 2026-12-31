@@ -5,15 +5,16 @@ They do not prove anatomical identity, correct drawn fingers, joins or style.
 A reviewer must see the exact current pixels, source design and expected pose.
 No acquisition, rendering, provider invocation, media creation or signature here.
 """
-import sys
+import sys,hashlib
+import cv2,numpy as np
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
-from finish import cel_on_record as CEL
+from finish import cel_on_record as CEL,cel_geometry_qc as CQ
 from assets import pack_gate as PG
 from manifest import Manifest
 
-RULES='cel-visual-review-1'
+RULES='cel-visual-review-2'
 PART_CHECKS=('actor-identity','side-orientation','anatomy-shape','joint-seam',
              'design-material-colour','pose-registration','occlusion-silhouette')
 HAND_EXTRA=('finger-count-and-side','thumb-opposition','grip-contact')
@@ -70,6 +71,33 @@ def finding(c,rule,v,msg,unit,kind='declared',scope=None):
     if scope is not None:row.update(visual_scope_sha256=scope['scope_sha256'],visual_scope=scope['exact'])
     return row
 
+def alpha_current(path,job,measured):
+    """Read the actual registered raster without producing another image.
+    Match exact decoded bytes to the independent technical measurement.
+    """
+    raw=CEL.RD.steady(path);W,H=job['canvas']
+    a=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_UNCHANGED)
+    need(a is not None and a.dtype==np.uint8 and a.shape==(H,W,4),'decoded candidate RGBA changed')
+    need(hashlib.sha256(a.tobytes()).hexdigest()==measured['decoded_bgra_sha256'],
+         'decoded raster differs from independent measured bytes')
+    return a[:,:,3]
+
+def quantified(c,j,a,measure):
+    # No production calibration is supplied here. Only complete detachment,
+    # missing/unexpected paint are measurable hard failures. Other extent,
+    # stretch, gap and offset observations remain explicit review.
+    result=CQ.measure(j,a)
+    out=[]
+    for r in result['findings']:
+        kind='measured' if r['verdict'] in ('PASS','FAIL') else 'proxy'
+        details=dict(scope=result['scope_sha256'],metrics=result['metrics'],finding=r,
+                     actual_decoded=measure['decoded_bgra_sha256'])
+        unit=j['id']+'/'+r['rule']
+        row=finding(c,'CELV-04',r['verdict'],r['observed'],unit,kind,
+                    dict(scope_sha256=CEL.digest(details),exact=details))
+        out.append(row)
+    return out
+
 def candidate(c):
     try:
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
@@ -86,12 +114,13 @@ def candidate(c):
         need(CEL.pin(rec[j['painter_model']['id']][1])==j['painter_model'],'candidate painter model pin stale')
         measure=CEL.measure_cel(p,j)
         scope=unit_scope(j,a,measure)
+        quantitative=quantified(c,j,alpha_current(p,j,measure),measure)
         need(PG._closure(Manifest(m.path,project=m.project,trust=m.trust),c.id,PG._declared(c))==rec,'candidate or source changed during inspection')
         out=[finding(c,'CELV-01','PASS','actual registered RGBA and independent exact work-order scope measured',j['id'],'measured')]
-        if not scope:return out+[finding(c,'CELV-02','PASS','exact declared absent/out cel has zero decoded alpha pixels',j['id']+'/transparent','measured')]
+        if not scope:return out+[finding(c,'CELV-02','PASS','exact declared absent/out cel has zero decoded alpha pixels',j['id']+'/transparent','measured')]+quantitative
         for q in scope:
             out.append(finding(c,'CELV-02','NEEDS REVIEW',q['check']+' must be independently judged on these exact decoded pixels, source parts and guide',q['unit'],'proxy',q))
-        return out
+        return out+quantitative
     except (Bad,ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,SystemExit) as e:
         return [finding(c,'CELV-00','FAIL',str(e)[:300],c.id,'measured')]
 
@@ -123,4 +152,5 @@ REGISTRY=[
  dict(id='CELV-00',family='art-visual',purpose='invalid registered raster or current work-order scope fails',applies_to=['asset','character'],inputs=['cel-candidate','cel-job-set'],unit='native-cel-visual',tolerance='exact',tolerance_source='registered native work order',department='drawing',severity='blocking',controls=['cel_visual_review:test_native_scope'],faults=['cel_visual_review:test_wrong_scope'],checker='finish/cel_visual_review.py:candidate'),
  dict(id='CELV-01',family='art-visual',purpose='exact current raster and native job technical coverage',applies_to=['asset','character'],inputs=['cel-candidate','cel-job-set'],unit='native-cel-visual',tolerance='exact',tolerance_source='registered native work order and decoded raster',department='drawing',severity='blocking',controls=['cel_visual_review:test_native_scope'],faults=['cel_visual_review:test_wrong_scope'],checker='finish/cel_visual_review.py:candidate'),
  dict(id='CELV-02',family='art-visual',purpose='individual independent visual review of every part/side/anatomy/join, source/material and guide scope',applies_to=['asset','character','body-part'],inputs=['cel-candidate','cel-job-set','asset-pack'],unit='native-cel-visual',tolerance='exact',tolerance_source='current approved source and actual raster',department='drawing',severity='blocking',controls=['cel_visual_review:test_scope_per_part'],faults=['cel_visual_review:test_missing_or_unexpected_paint'],checker='finish/cel_visual_review.py:candidate'),
+ dict(id='CELV-04',family='art-visual',purpose='quantitative independent alpha geometry evidence, hard detached or missing paint and scoped uncertain stretch/connector/extent',applies_to=['asset','body-part'],inputs=['cel-candidate','cel-job-set'],unit='native-cel-visual',tolerance='exact measurable presence; uncalibrated shape proxy',tolerance_source='independent pose projection and actual decoded alpha',department='drawing',severity='blocking',controls=['cel_geometry_qc:test_controls'],faults=['cel_geometry_qc:test_faults'],checker='finish/cel_visual_review.py:candidate'),
  dict(id='CELV-03',family='art-visual',purpose='every returned native job must have exact current independent visual evidence',applies_to=['asset','character','body-part'],inputs=['cel-return-set','cel-candidate'],unit='native-cel-visual',tolerance='exact',tolerance_source='live candidate gates and current signed reviews',department='drawing',severity='blocking',controls=['cel_visual_review:test_native_scope'],faults=['cel_visual_review:test_wrong_scope'],checker='finish/cel_visual_review.py:return_set')]
