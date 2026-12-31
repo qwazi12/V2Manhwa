@@ -1,15 +1,15 @@
-"""TEMPORAL GATE for motion-2 movement (FOUNDATION.md). temporal.py MOTION.json [SKELETON.json ...]
+"""TEMPORAL GATE for motion-3 movement (FOUNDATION.md). temporal.py MOTION.json
 Every rule looks at EVERY native sample, never only at the 24, 48 or 60 export frames, and every limit is per second, so a movement
 gets the same answer at any sample rate. Nothing here trusts the plan: an event is a claim that is measured first (TMP-13).
 
-TMP-01 timeline        seconds x hz + 1 samples, sample i at i/hz, none missing, repeated or out of place
+TMP-01 timeline        whole-number samples 0 to N with both ends, none missing, repeated or out of place; presence covers them all
 TMP-02 order           no sample goes back against both its neighbours, none is a repeat in the middle of a movement
-TMP-03 evidence        every joint of the contract is there and finite in every sample; the skeleton is the one on record
+TMP-03 evidence        every joint and rotation is there and finite in every sample; the skeleton file is the one on record
 TMP-04 speed           trunk 9.5, head 11, everything else 17 m/s                                  (MOV-02)
 TMP-05 acceleration    of every joint, and of the trunk along the ground
 TMP-06 jerk            of every joint
 TMP-07 body turn       turning speed and acceleration of pelvis and chest, from the skeleton's own left and right
-TMP-08 facing          the declared facing agrees with the skeleton's
+TMP-08 agreement       joints are where root and local rotations put them; the root faces where left and right say
 TMP-09 head            no more than 80 degrees from the chest (MOV-04), and how fast it turns
 TMP-10 limb joints     elbow, knee, wrist, ankle, shoulder, hip: speed, acceleration, side of the bend  (MOV-10, MOV-11)
 TMP-11 left and right  never change places from one sample to the next
@@ -23,7 +23,7 @@ import hashlib, json, math, sys
 from pathlib import Path
 import numpy as np
 
-RULES = 'tmp-1'
+RULES = VERSION = 'tmp-2'
 SIDES = 'LR'
 SIDED = ('clavicle', 'shoulder', 'elbow', 'wrist', 'hand', 'hip', 'knee', 'ankle', 'heel', 'ball', 'toe')
 MIDDLE = ('pelvis', 'spine1', 'spine2', 'chest', 'neck', 'head', 'head_top')
@@ -32,9 +32,16 @@ BODY = MIDDLE + tuple(s + j for s in SIDES for j in SIDED)
 HANDS = tuple(f'{s}{f}{n}' for s in SIDES for f in FINGERS for n in range(1, 5))
 TRUNK = ('pelvis', 'spine1', 'spine2', 'chest', 'Lhip', 'Rhip')
 HEAD = ('neck', 'head', 'head_top')
+PARENT = {'pelvis': None, 'spine1': 'pelvis', 'spine2': 'spine1', 'chest': 'spine2', 'neck': 'chest', 'head': 'neck', 'head_top': 'head'}
+for _s in SIDES:
+    for _j, _p in dict(clavicle='chest', shoulder='clavicle', elbow='shoulder', wrist='elbow', hand='wrist', hip='pelvis', knee='hip', ankle='knee', heel='ankle', ball='ankle', toe='ball').items(): PARENT[_s + _j] = _p if _p in MIDDLE else _s + _p
+    for _f in FINGERS: PARENT.update({f'{_s}{_f}{n}': f'{_s}{_f}{n - 1}' if n > 1 else _s + 'wrist' for n in range(1, 5)})
+JOINTS = tuple(PARENT)
+TURNING = tuple(j for j in JOINTS if j != 'pelvis' and j in PARENT.values())      # joints with something after them: these need a rotation
 
 MIN_HZ = 96                      # below this a fault can sit between samples: NEEDS REVIEW               [engineering choice]
-TIME_TOL = .02                   # of one sample: room for times written with four or five decimals         [engineering choice]
+QUATERNION = 1e-3                # how far a rotation may be from unit length                                        (FOUNDATION.md)
+AGREE = .001                     # m between a joint and where the rotations put it: rounding only, as SKL-03         [engineering choice]
 SPEED = dict(trunk=9.5, head=11., other=17.)                       # m/s, movement.py LIM and OTHER
 EVENT_SPEED = 1.2                                                   # movement.py: 1.2 times while thrown
 FINE, FRAME = 1 / 120, 1 / 24    # seconds: the step for acceleration and jerk; one film frame at the baseline rate
@@ -52,43 +59,61 @@ RUN_SPEED = 2.5                  # m/s of the pelvis: running, measured, not tak
 FLEX_ACCEL = (60000., 30000.)    # degrees/s2: 2500 degrees/s reached in one film frame                              [engineering choice]
 BEND = (2160., 1080.)            # degrees/s the bend side may turn: MOV-10's 90 and 45 a frame
 HEAD_ANGLE = 80.                 # movement.py MOV-04
-FACING = (60., 35.)              # degrees between declared and measured facing                                      [engineering choice]
+FACING = (60., 35.)              # degrees between the root's front and the measured one                              [engineering choice]
 LENGTH = .03                     # movement.py MOV-08
 EVENT_LONGEST = dict(impact=.25, turn=2., fall=5., jump=2.)         # s: a claim cannot cover a whole scene          [engineering choice]
 
 
 # ---- findings ------------------------------------------------------------------------------------------------------------------
-def finding(rule, verdict, entity, samples, expected, observed, covered, unit='samples', evidence='measured', hz=None):
-    """One record of the shared contract. `frames` are native sample numbers. A PASS without full, real evidence is turned into NEEDS REVIEW here."""
-    short = covered[0] < covered[1] or covered[1] < 1
-    if verdict == 'PASS' and (short or evidence not in ('measured', 'reviewed')):
-        verdict = 'NEEDS REVIEW'; observed += f' | only {covered[0]} of {covered[1]} {unit} judged' if short else f' | evidence is {evidence}'
-    a, b = int(samples[0]), int(samples[1])
-    r = dict(rule=rule, verdict=verdict, shot='all', frames=[a, b], frame_base='native samples', expected=expected, observed=observed,
-             entity=entity, evidence=evidence, covered=[int(covered[0]), int(covered[1])], unit=unit)
-    if hz: r['t'] = [round(a / hz, 5), round(b / hz, 5)]
-    return r
+def runs(mask):
+    """unbroken stretches of True: [(first, last)]"""
+    d = np.flatnonzero(np.diff(np.concatenate([[0], np.asarray(mask, int), [0]])))
+    return [(int(a), int(b) - 1) for a, b in zip(d[::2], d[1::2])]
 
 
-def judge(M, rule, entity, tracks, expected, unit):
+def finding(M, rule, verdict, entity, expected, observed, judged=None, need=None, unit='sample', at=None, kind='measured', about='', source='joints'):
+    """One record of the shared contract. For samples, judged and need are masks; for other units they are lists of ids. A PASS that lacks
+    part of what was needed, or rests on anything but a measurement, becomes NEEDS REVIEW here, so no rule can forget it."""
+    if unit == 'sample':
+        n = M.n if M else 0; full = np.zeros(n, bool); judged = full if judged is None else np.asarray(judged, bool); need = np.ones(n, bool) if need is None else np.asarray(need, bool)
+        gone = [list(r) for r in runs(need & ~judged)]; units = [list(r) for r in runs(judged & need)]; empty = not (need & judged).any()
+    else:
+        judged, need = list(judged or []), list(need or []); units = judged; gone = [x for x in need if x not in judged]; empty = not judged
+    if verdict == 'PASS' and (gone or empty or kind not in ('measured', 'reviewed')):
+        verdict = 'NEEDS REVIEW'; observed += f' | not judged: {unit} {gone[:6]}' if gone or empty else f' | evidence is {kind}'
+    if at is None: at = (units[0][0], units[-1][1]) if unit == 'sample' and units else (0, max(0, (M.n if M else 1) - 1))
+    art, sha = (M.artifact, M.sha) if M else ('', '')
+    where = ','.join(f'{a}-{b}' for a, b in units) if unit == 'sample' else ','.join(map(str, units))
+    return dict(key='|'.join([rule, entity, f'{unit}:{about + ":" if about else ""}{where or "none"}', sha]), rule=rule, verdict=verdict, shot='all', frames=[int(at[0]), int(at[1])], frame_base='native samples', expected=expected, observed=observed,
+                entity=entity, unit=unit, units=units, missing=gone, evidence=dict(kind=kind, artifact=art, sha256=sha, checker=f'gates/{CHECKER.get(rule[:3], "?")}', checker_version=VERSIONS.get(rule[:3], '?'), source=source))
+CHECKER = dict(TMP='temporal.py', SUP='support.py', GRP='grasp.py'); VERSIONS = dict(TMP=VERSION)
+
+
+def spread(M, ok, first, need):
+    """which samples a centred measurement answers for: its own, and the few at the ends of a presence where no centred one exists"""
+    out = np.zeros(M.n, bool); out[first:first + len(ok)] = ok; tail = M.n - first - len(ok)
+    for a, b in runs(need):
+        if a + first <= b and out[a + first]: out[a:a + first] = True
+        if b - tail >= a and out[b - tail]: out[b - tail:b + 1] = True
+    return out
+
+
+def judge(M, rule, entity, tracks, expected, unit, need=None, source='joints'):
     """tracks: {label: (values, fail limit, review limit, sample number of the first value)}; a limit is a number or one per value.
     Every label over a limit is its own finding, so nothing hides behind a worse one. A value that is not a number is evidence that is missing."""
-    out, good, judged, need, worst = [], [], 0, 0, (-1., '', 0)
+    need = M.need[entity] if need is None else need; out, good, seen, worst = [], [], need.copy(), (-1., '', 0)
     for label, (v, fail, review, first) in tracks.items():
-        v = np.asarray(v, float); ok = np.isfinite(v); need += v.size; judged += int(ok.sum()); x = np.where(ok, v, -np.inf)
+        v = np.asarray(v, float); ok = np.isfinite(v); x = np.where(ok, v, -np.inf); has = spread(M, ok, first, need)
         verdict, limit = ('FAIL', fail) if (x > fail).any() else ('NEEDS REVIEW', review)
         over = x > limit
         if over.any():
-            at_ = np.flatnonzero(over); k = int(np.argmax(np.where(over, x, -np.inf))); lim = np.broadcast_to(limit, v.shape)[k]
-            out.append(finding(rule, verdict, entity, (at_[0] + first, at_[-1] + first), expected,
-                               f'{label}: {x[k]:.4g} {unit} at sample {k + first} ({(k + first) / M.hz:.4f} s), over {lim:.4g}; {at_.size} sample(s)', (ok.sum(), v.size), hz=M.hz))
+            i = np.flatnonzero(over); k = int(np.argmax(np.where(over, x, -np.inf))); lim = np.broadcast_to(limit, v.shape)[k]
+            out.append(finding(M, rule, verdict, entity, expected, f'{label}: {x[k]:.4g} {unit} at sample {k + first} ({(k + first) / M.hz:.4f} s), over {lim:.4g}; {i.size} sample(s)', has, need, at=(i[0] + first, i[-1] + first), about=label, source=source))
             continue
-        good.append(label)
+        good.append(label); seen &= has
         if ok.any() and x.max() > worst[0]: worst = (float(x.max()), label, int(x.argmax()) + first)
-    if good:
-        said = f'{len(good)} measured: largest {worst[0]:.4g} {unit} ({worst[1]}, sample {worst[2]})' if worst[1] else 'nothing could be measured'
-        out.append(finding(rule, 'PASS', entity, (0, M.n - 1), expected, said, (judged, need), hz=M.hz))
-    return out or [finding(rule, 'NEEDS REVIEW', entity, (0, M.n - 1), expected, 'nothing could be measured: the joints are not in the data', (0, 1), hz=M.hz)]
+    if good: out.append(finding(M, rule, 'PASS', entity, expected, f'{len(good)} measured: largest {worst[0]:.4g} {unit} ({worst[1]}, sample {worst[2]})' if worst[1] else 'nothing could be measured', seen, need, about='all others' if out else unit, source=source))
+    return out or [finding(M, rule, 'NEEDS REVIEW', entity, expected, 'nothing could be measured: the joints are not in the data', None, need)]
 
 
 def guarded(M, rules):
@@ -96,23 +121,24 @@ def guarded(M, rules):
     out = []
     for rule, fn in rules:
         try: out += fn()
-        except Exception as e: out.append(finding(rule, 'FAIL', 'all', (0, max(0, M.n - 1)), 'the check runs to its end', f'the check stopped: {type(e).__name__}: {e}', (0, 1), hz=M.hz))
+        except Exception as e: out.append(finding(M, rule, 'FAIL', 'all', 'the check runs to its end', f'the check stopped: {type(e).__name__}: {e}'))
     return out
 
 
-def opened(data, skeletons, registry):
+def opened(data, registry, base=None):
     """(Motion, []) or, when there is nothing that can be measured, (None, a FAIL for every rule of the gate)"""
     try:
-        M = data if isinstance(data, Motion) else Motion(data, skeletons)
-        why = '' if M.hz and M.n >= 8 and M.actors else f'{M.n} samples, {len(M.actors)} actors, hz {data.get("hz") if isinstance(data, dict) else M.hz!r}'
+        M = data if isinstance(data, Motion) else Motion(data, base)
+        why = '' if M.hz and M.n >= 8 and M.actors else f'{M.n} samples, {len(M.actors)} actors, hz {M.data.get("hz")!r}'
     except Exception as e: M, why = None, f'the file cannot be read: {type(e).__name__}: {e}'
     if not why: return M, []
-    return None, [finding(r['id'], 'FAIL', 'all', (0, 0), 'a movement that can be measured', why, (0, 1)) for r in registry]
+    return None, [finding(None, r['id'], 'FAIL', 'all', 'a movement that can be measured', why) for r in registry]
 
 
 # ---- reading -------------------------------------------------------------------------------------------------------------------
 def number(v): return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-def vector(v): return [float(x) for x in v] if isinstance(v, (list, tuple)) and len(v) == 3 and all(number(x) for x in v) else [math.nan] * 3
+def whole(v): return isinstance(v, int) and not isinstance(v, bool)
+def vector(v, n=3): return [float(x) for x in v] if isinstance(v, (list, tuple)) and len(v) == n and all(number(x) for x in v) else [math.nan] * n
 
 
 def rounding(v):
@@ -123,55 +149,84 @@ def rounding(v):
     return 0.
 
 
-class Motion:
-    """motion-2 as arrays. X[actor][joint] is (samples, 3), not-a-number where the joint is missing."""
-    def __init__(self, data, skeletons=None):
-        self.data = data; self.samples = data.get('samples') or []; self.n = len(self.samples)
-        self.hz = float(data['hz']) if number(data.get('hz')) and data['hz'] > 0 else None
-        self.contacts = data.get('contacts') or []; self.events = data.get('events') or []; self.surfaces = data.get('surfaces') or []
-        self.actors = sorted({w for s in self.samples for w in (s.get('actors') or {})})
-        self.X, self.facing, self.head_facing, self.present = {}, {}, {}, {}
-        for w in self.actors:
-            rows = [(s.get('actors') or {}).get(w) for s in self.samples]; self.present[w] = np.array([r is not None for r in rows]); rows = [r or {} for r in rows]
-            names = sorted({j for r in rows for j in (r.get('joints') or {})})
-            self.X[w] = {j: np.array([vector((r.get('joints') or {}).get(j)) for r in rows]) for j in names}
-            self.facing[w] = np.array([vector(r.get('facing')) for r in rows]); self.head_facing[w] = np.array([vector(r.get('head_facing')) for r in rows])
-        every = [p.ravel() for x in self.X.values() for p in x.values()]
-        self.q = rounding(np.concatenate(every)) if every else 0.
-        self.skeleton, self.skeleton_problem, self.allowed = {}, {}, {}
-        for w in self.actors: self._bind(w, (skeletons or {}).get(w))
+def matrices(q):
+    """(samples, 4) quaternions [w, x, y, z], as in the skeleton file -> (samples, 3, 3). Not-a-number unless the length is 1 within 1e-3."""
+    n = norm(q); q = np.where((np.abs(n - 1) <= QUATERNION)[:, None], q / np.maximum(n, 1e-9)[:, None], np.nan); w, x, y, z = q.T
+    return np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], 1).reshape(-1, 3, 3)
 
-    def _bind(self, w, source):
+
+class Skeleton:
+    """What the gates read from a skeleton file (skeleton-1, character/skeleton.py). ALL its field names are here, nowhere else in the gates.
+    A patch becomes {part, joint, points, normal} when it is flat, or {part, joint, axis: [a, b], radius} when it is round. The parts, the
+    whole limb as a rounded bone, come in the same round form. mass_kg is not in the format yet: without it weights in kilograms are unknown."""
+    def __init__(self, d):
+        if d.get('format') != 'skeleton-1' or d.get('basis') != 'rh-yup-m' or d.get('quaternion') != 'wxyz': raise ValueError('it is not a skeleton-1 file in rh-yup-m with wxyz rotations')
+        self.offsets = {j['name']: np.array(vector(j.get('offset'))) for j in d.get('joints') or []}; self.mass = float(d['mass_kg']) if number(d.get('mass_kg')) and d['mass_kg'] > 0 else None
+        self.patches = {k: self._shape(p, p.get('part')) for k, p in (d.get('patches') or {}).items()}; self.parts = {k: self._shape(p, k) for k, p in (d.get('parts') or {}).items()}
+
+    @staticmethod
+    def _shape(p, part):
+        out = dict(part=part, joint=p.get('frame')); ends = [p.get('a', p.get('center')), p.get('b', p.get('center'))]
+        if p.get('frame') not in PARENT: return out
+        if p.get('shape') == 'flat' and np.isfinite([vector(x) for x in p.get('points') or [None]]).all(): out.update(points=p['points'], normal=vector(p.get('normal')))
+        elif p.get('shape') != 'flat' and np.isfinite([vector(x) for x in ends]).all() and number(p.get('radius')) and p['radius'] > 0: out.update(axis=ends, radius=float(p['radius']))
+        return out
+
+    def finger(self, name): return (self.parts.get(name) or {}).get('radius')
+
+
+class Motion:
+    """motion-3 as arrays. X[actor][joint] is (samples, 3), turn[actor][joint] (samples, 3, 3) world rotation, not-a-number where missing."""
+    def __init__(self, source, base=None):
+        if isinstance(source, dict): self.data = source; self.artifact = 'in memory'; raw = json.dumps(source, sort_keys=True).encode(); self.base = Path(base or '.')
+        else: self.artifact = Path(source).name; raw = Path(source).read_bytes(); self.data = json.loads(raw); self.base = Path(base or Path(source).parent)
+        self.sha = hashlib.sha256(raw).hexdigest(); data = self.data; self.samples = data.get('samples') or []; self.n = len(self.samples); self.hz = rate(data.get('hz'))
+        self.contacts = data.get('contacts') or []; self.events = data.get('events') or []; self.surfaces = data.get('surfaces') or []
+        self.actors = sorted({w for s in self.samples for w in (s.get('actors') or {})} | set(data.get('presence') or {})); self.X, self.turn, self.root, self.there, self.here, self.need, self.bad_turn = {}, {}, {}, {}, {}, {}, {}
+        self.skeleton, self.skeleton_problem, self.allowed = {}, {}, {}
+        for w in self.actors:
+            rows = [(s.get('actors') or {}).get(w) for s in self.samples]; self.there[w] = np.array([r is not None for r in rows], bool); rows = [r or {} for r in rows]
+            self.X[w] = {j: np.array([vector((r.get('joints') or {}).get(j)) for r in rows]) for j in sorted({j for r in rows for j in (r.get('joints') or {})})}
+            self.need[w] = self._present(w); self.root[w] = np.array([vector((r.get('root') or {}).get('p')) for r in rows]); self._bind(w)
+            q = {j: np.array([vector((r.get('local') or {}).get(j), 4) for r in rows]) for j in TURNING}; q['pelvis'] = np.array([vector((r.get('root') or {}).get('q'), 4) for r in rows])
+            self.bad_turn[w] = {j: int((np.abs(norm(v) - 1) > QUATERNION).sum()) for j, v in q.items() if (np.abs(norm(v) - 1) > QUATERNION).any()}; T = self.turn[w] = {'pelvis': matrices(q['pelvis'])}
+            for j in TURNING: T[j] = T[PARENT[j]] @ matrices(q[j])
+        every = [p.ravel() for x in self.X.values() for p in x.values()]; self.q = rounding(np.concatenate(every)) if every else 0.
+
+    def _present(self, w):
+        """samples for which the plan says this actor must be in the data: everything but 'absent'. With no presence list, all of them."""
+        m = np.ones(self.n, bool)
+        for r in (self.data.get('presence') or {}).get(w) or []:
+            if r.get('state') == 'absent' and span(r.get('i')): m[r['i'][0]:r['i'][1] + 1] = False
+        return m
+
+    def _bind(self, w):
         """a skeleton counts only as a file whose sha256 is the one this movement names"""
-        want = (self.data.get('skeletons') or {}).get(w)
-        if source is None: self.skeleton_problem[w] = ('NEEDS REVIEW', 'no skeleton file was given'); return
-        if isinstance(source, dict): self.skeleton_problem[w] = ('NEEDS REVIEW', 'the skeleton was given without its file, so it cannot be tied to the movement'); return
-        try: raw = Path(source).read_bytes(); skeleton = json.loads(raw)
+        ref = (self.data.get('skeletons') or {}).get(w)
+        if not isinstance(ref, dict) or not ref.get('path'): self.skeleton_problem[w] = ('NEEDS REVIEW', 'the movement names no skeleton file'); return
+        try: raw = (self.base / ref['path']).read_bytes(); d = json.loads(raw)
         except (OSError, ValueError) as e: self.skeleton_problem[w] = ('FAIL', f'the skeleton file cannot be read: {type(e).__name__}'); return
         got = hashlib.sha256(raw).hexdigest()
-        if got != want: self.skeleton_problem[w] = ('FAIL', f'the skeleton file is {got[:12]}, the movement names {str(want)[:12]}'); return
-        self.skeleton[w] = skeleton
+        if got != ref.get('sha256'): self.skeleton_problem[w] = ('FAIL', f'the skeleton file is {got[:12]}, the movement names {str(ref.get("sha256"))[:12]}'); return
+        try: self.skeleton[w] = Skeleton(d)
+        except (ValueError, KeyError, TypeError, AttributeError) as e: self.skeleton_problem[w] = ('FAIL', f'the skeleton file cannot be used: {e}')
 
     def joint(self, w, j):
         p = self.X.get(w, {}).get(j)
         return p if p is not None else np.full((self.n, 3), np.nan)
 
-    def size(self, w, table, part):
-        """a positive number from the skeleton file, side first ('Rwrist'), then without side ('wrist'). None when it is not stated: never a default."""
-        T = self.skeleton.get(w, {}).get(table) or {}; v = T.get(part, T.get(part[1:]) if part[:1] in SIDES else None)
-        return float(v) if number(v) and v > 0 else None
-
-    def index(self, t):
-        """native samples inside a time interval, ends included"""
-        lo, hi = math.ceil(t[0] * self.hz - TIME_TOL), math.floor(t[1] * self.hz + TIME_TOL)
-        return np.arange(max(0, lo), min(self.n - 1, hi) + 1)
+    def patch(self, w, name): return self.skeleton[w].patches.get(name) if w in self.skeleton else None
+    def place(self, w, patch, points):
+        """points given in the axes of a patch's joint, in the world: (samples, points, 3)"""
+        return self.joint(w, patch['joint'])[:, None] + np.einsum('nij,kj->nki', self.turn[w][patch['joint']], np.atleast_2d(np.array(points, float)))
+    def into(self, w, patch, P): return np.einsum('nji,nj->ni', self.turn[w][patch['joint']], P - self.joint(w, patch['joint']))
+    def index(self, r): return np.arange(max(0, r[0]), min(self.n - 1, r[1]) + 1)
 
 
-def interval(t): return isinstance(t, (list, tuple)) and len(t) == 2 and all(number(x) for x in t) and t[0] <= t[1]
-def runs(mask):
-    """unbroken stretches of True: [(first, last)]"""
-    d = np.flatnonzero(np.diff(np.concatenate([[0], np.asarray(mask, int), [0]])))
-    return [(int(a), int(b) - 1) for a, b in zip(d[::2], d[1::2])]
+def rate(hz):
+    if isinstance(hz, (list, tuple)) and len(hz) == 2 and all(whole(x) and x > 0 for x in hz): return hz[0] / hz[1]
+    return float(hz) if whole(hz) and hz > 0 else None
+def span(r): return isinstance(r, (list, tuple)) and len(r) == 2 and all(whole(x) for x in r) and 0 <= r[0] <= r[1]
 
 
 # ---- numbers -------------------------------------------------------------------------------------------------------------------
@@ -224,7 +279,7 @@ def spin(M, F, width):
 def mask_of(M, w, kind, pad=0):
     """samples where a declared event of this kind was MEASURED (TMP-13), so that its higher, still bounded, limit applies"""
     m = np.zeros(M.n, bool)
-    for e in M.allowed.get((w, kind), []): i = M.index(e['t']); m[max(0, i[0] - pad):i[-1] + pad + 1] = True
+    for e in M.allowed.get((w, kind), []): i = M.index(e['i']); m[max(0, i[0] - pad):i[-1] + pad + 1] = True
     return m
 def part(mask, first, size): return mask[first:first + size]
 def group(j): return 'trunk' if j in TRUNK else 'head' if j in HEAD else 'other'
@@ -232,51 +287,53 @@ def group(j): return 'trunk' if j in TRUNK else 'head' if j in HEAD else 'other'
 
 # ---- rules -------------------------------------------------------------------------------------------------------------------
 def timeline(M):
-    d = M.data; bad = []; sec = d.get('seconds'); want = None
-    if d.get('format') != 'motion-2' or d.get('units') != 'm': bad.append(f"format {d.get('format')!r}, units {d.get('units')!r}: motion-2 in metres is required")
-    if not number(sec) or sec <= 0 or abs(sec * M.hz - round(sec * M.hz)) > 1e-4: bad.append(f'seconds is {sec!r}, not a whole number of samples')
-    else: want = round(sec * M.hz) + 1
-    if want is not None and M.n != want: bad.append(f'{M.n} samples, {want} expected')
-    t = np.array([s['t'] if number(s.get('t')) else math.nan for s in M.samples], float)
-    off = np.flatnonzero(~(np.abs(t - np.arange(M.n) / M.hz) <= TIME_TOL / M.hz))
-    if off.size: bad.append(f'{off.size} samples not at their time, first is sample {off[0]} at {t[off[0]]} s instead of {off[0] / M.hz:.6f}')
-    for w in M.actors:
-        if len(runs(M.present[w])) > 1: bad.append(f'{w} is missing from some samples in the middle')
-    R = [finding('TMP-01', 'FAIL' if bad else 'PASS', 'all', (off[0], off[-1]) if off.size else (0, M.n - 1), 'seconds x hz + 1 samples, sample i at i / hz',
-                 '; '.join(bad) or f'{M.n} samples at {M.hz:g} a second, all on time', (min(M.n, want or 0), want or 1), hz=M.hz)]
-    if M.hz < MIN_HZ: R.append(finding('TMP-01', 'NEEDS REVIEW', 'all', (0, M.n - 1), f'{MIN_HZ} samples a second or more', f'{M.hz:g}: a fault can sit between two samples', (0, 1), hz=M.hz))
-    for w in M.actors:
-        if not M.present[w].all(): R.append(finding('TMP-01', 'NEEDS REVIEW', w, (0, M.n - 1), 'everyone is there from the first sample to the last', f'{w} comes or goes inside the movement', (M.present[w].sum(), M.n), hz=M.hz))
-    return R
+    d = M.data; bad = []; N = d.get('samples_n'); i = [s.get('i') for s in M.samples]
+    if d.get('format') != 'motion-3' or d.get('basis') != 'rh-yup-m': bad.append(f"format {d.get('format')!r}, basis {d.get('basis')!r}: motion-3 in rh-yup-m is required")
+    if not whole(N) or N < 2: bad.append(f'samples_n is {N!r}')
+    elif M.n != N: bad.append(f'{M.n} samples, {N} expected')
+    right = np.array([whole(x) and x == k for k, x in enumerate(i)], bool); off = np.flatnonzero(~right)
+    if off.size: bad.append(f'{off.size} samples out of place, the first stands {off[0]}th and says it is {i[off[0]]!r}')
+    want = list(range(N)) if whole(N) and 0 < N < 10**7 else [0]; have = {x for x, ok in zip(i, right) if ok}
+    R = [finding(M, 'TMP-01', 'FAIL' if bad else 'PASS', 'all', 'sample k says it is k, from 0 to N with both ends', '; '.join(bad) or f'{M.n} samples at {M.hz:g} a second, all in place', right, at=(off[0], off[-1]) if off.size else None, about='clock')]
+    if bad and whole(N): R[0]['missing'] = [x for x in want if x not in have][:50]
+    if M.hz < MIN_HZ: R.append(finding(M, 'TMP-01', 'NEEDS REVIEW', 'all', f'{MIN_HZ} samples a second or more', f'{M.hz:g}: a fault can sit between two samples', about='rate'))
+    return R + [presence(M, w) for w in M.actors]
+
+
+def presence(M, w):
+    exp = 'presence covers every sample once, an absence has a reason, and the body is in the data exactly when it is not absent'; rows = (M.data.get('presence') or {}).get(w); why = []; count = np.zeros(M.n, int)
+    if not rows: return finding(M, 'TMP-01', 'NEEDS REVIEW', w, exp, 'the movement does not say when this actor is present', M.there[w], about='presence', kind='declared')
+    for r in rows:
+        if not span(r.get('i')) or r['i'][1] >= M.n or r.get('state') not in ('on', 'off-camera', 'absent'): why.append(f'unusable row {r!r}'); continue
+        count[r['i'][0]:r['i'][1] + 1] += 1
+        if r['state'] != 'on' and not str(r.get('reason') or '').strip(): why.append(f"{r['state']} without a reason")
+    for mask, text in ((count == 0, 'samples with no state'), (count > 1, 'samples with two states'), (M.need[w] & ~M.there[w], 'samples without the body'), (~M.need[w] & M.there[w], 'samples with a body that is absent')):
+        if mask.any(): why.append(f'{mask.sum()} {text}, first {np.flatnonzero(mask)[0]}')
+    return finding(M, 'TMP-01', 'FAIL' if why else 'PASS', w, exp, '; '.join(why) or 'presence and data agree', count == 1, about='presence')
 
 
 def order(M):
     R = []; exp = 'the whole body never steps back for one sample against the samples on both sides, and never stops for one sample inside a movement'
     for w in M.actors:
-        P = np.concatenate([M.X[w][j] for j in sorted(M.X[w])], 1); have = int(np.isfinite(P).all(1).sum()); D = np.nan_to_num(np.diff(P, axis=0)); L = norm(D); floor = max(1e-7, 4 * M.q * math.sqrt(D.shape[1]))
+        P = np.concatenate([M.X[w][j] for j in sorted(M.X[w])], 1); have = np.isfinite(P).all(1); D = np.nan_to_num(np.diff(P, axis=0)); L = norm(D); floor = max(1e-7, 4 * M.q * math.sqrt(D.shape[1]))
         cos = lambda i, j: dot(D[i], D[j]) / np.maximum(1e-12, L[i] * L[j])
         a, b, c = slice(None, -2), slice(1, -1), slice(2, None); near = np.minimum(L[a], L[c])
         back = (near > floor) & (L[b] > np.maximum(floor, .3 * near)) & (cos(a, b) < -.5) & (cos(b, c) < -.5)
         stall = (near > 10 * floor) & (L[b] < .05 * near) & (cos(a, c) > .5)
         i = np.flatnonzero(back | stall) + 2
-        R.append(finding('TMP-02', 'FAIL' if i.size else 'PASS', w, (i[0], i[-1]) if i.size else (0, M.n - 1), exp, f'{i.size} sample(s) out of order or repeated, first is sample {i[0]}' if i.size else 'every sample follows from the one before', (have, M.n), hz=M.hz))
+        R.append(finding(M, 'TMP-02', 'FAIL' if i.size else 'PASS', w, exp, f'{i.size} sample(s) out of order or repeated, first is sample {i[0]}' if i.size else 'every sample follows from the one before', have, M.need[w], at=(i[0], i[-1]) if i.size else None))
     return R
 
 
 def evidence(M):
-    R = []; exp = 'every joint of the contract, finite, in every sample, and the skeleton file on record'
+    R = []; exp = 'every joint and every rotation, finite and of unit length, in every sample, and the skeleton file on record'
     for w in M.actors:
-        here = M.present[w]; have = {j: np.isfinite(p).all(1) for j, p in M.X[w].items()}
-        gone = [j for j in BODY + HANDS if j not in have or not have[j].any()]
-        holes = {j: int((here & ~h).sum()) for j, h in have.items() if h.any() and (here & ~h).any()}
-        if holes: R.append(finding('TMP-03', 'FAIL', w, (0, M.n - 1), exp, 'joints that are there in some samples and not in others: ' + ', '.join(f'{j} ({n})' for j, n in list(holes.items())[:6]), (0, len(holes)), 'joints', hz=M.hz))
-        lack = [f"{len(gone)} joints: {', '.join(gone[:8])}{' ...' if len(gone) > 8 else ''}"] if gone else []; blind = 0
-        for name, v, note in (('facing', M.facing[w], ''), ('head_facing', M.head_facing[w], ' (the turn of the head cannot be measured from neck, head and head_top)')):
-            if (here & ~(norm(v) > .5)).any(): lack.append(name + note); blind += 1
-        total = len(BODY + HANDS) + 2
-        R.append(finding('TMP-03', 'NEEDS REVIEW' if lack else 'PASS', w, (0, M.n - 1), exp, 'not in the data: ' + '; '.join(lack) if lack else 'complete', (total - len(gone) - blind, total), 'joints', hz=M.hz))
-        v, why = M.skeleton_problem.get(w, ('PASS', 'the skeleton file is the one the movement names'))
-        R.append(finding('TMP-03', v, w, (0, M.n - 1), exp, why, (int(v == 'PASS'), 1), 'skeleton file', hz=M.hz))
+        need = M.need[w]; have = {j: np.isfinite(p).all(1) for j, p in M.X[w].items()}; have.update({'turn of ' + j: np.isfinite(M.turn[w][j]).all((1, 2)) for j in ('pelvis',) + TURNING})
+        names = list(JOINTS) + ['turn of ' + j for j in ('pelvis',) + TURNING]; gone = [j for j in names if j not in have or not (have[j] & need).any()]; holes = [j for j in names if j not in gone and (need & ~have[j]).any()]
+        bent = [f'{j} ({n})' for j, n in M.bad_turn[w].items()]
+        if holes or bent: R.append(finding(M, 'TMP-03', 'FAIL', w, exp, '; '.join(([f"in some samples and not in others: {', '.join(holes[:6])}"] if holes else []) + ([f"rotations that are not of unit length: {', '.join(bent[:6])}"] if bent else [])), [j for j in names if j not in gone and j not in holes], names, 'joint', about='broken'))
+        R.append(finding(M, 'TMP-03', 'NEEDS REVIEW' if gone else 'PASS', w, exp, f"{len(gone)} not in the data: {', '.join(gone[:8])}{' ...' if len(gone) > 8 else ''}" if gone else 'complete', [j for j in names if j not in gone and j not in holes], names, 'joint'))
+        v, why = M.skeleton_problem.get(w, ('PASS', 'the skeleton file is the one the movement names')); R.append(finding(M, 'TMP-03', v, w, exp, why, ['skeleton'] if v == 'PASS' else [], ['skeleton'], 'file', source='skeleton file'))
     return R
 
 
@@ -314,23 +371,26 @@ def measured_front(M, w):
     J = lambda j: M.joint(w, j); return frame(J('Lhip') - J('Rhip') + J('Lshoulder') - J('Rshoulder'), J('neck') - J('pelvis'))
 
 
-def facing(M):
-    R = []
+def agreement(M):
+    """TMP-08: the joints against the rotations and the skeleton file, and the root's front against the front that left and right give"""
+    R = []; exp = f'every joint within {AGREE * 1000:g} mm of where root and local rotations put it; the root faces the front that hips and shoulders give, within {FACING[0]:g} degrees'
     for w in M.actors:
-        F = measured_front(M, w); told = unit(across(M.facing[w], F[:, 1]))
-        R += judge(M, 'TMP-08', w, {'declared facing against the skeleton': (angle(told, F[:, 2]), *FACING, 0)}, f'within {FACING[0]:g} degrees: the front follows from which side is left', 'degrees')
+        T, sk = M.turn[w], M.skeleton.get(w); tracks = {'pelvis against root': (norm(M.joint(w, 'pelvis') - M.root[w]), AGREE, AGREE, 0)}
+        for j in JOINTS[1:]:
+            off = sk.offsets.get(j) if sk else None; there = M.joint(w, PARENT[j]) + T[PARENT[j]] @ off if off is not None else np.full((M.n, 3), np.nan)
+            tracks[j] = (norm(M.joint(w, j) - there), AGREE, AGREE, 0)
+        R += judge(M, 'TMP-08', w, tracks, exp, 'm', source='joints, rotations and skeleton file') + judge(M, 'TMP-08', w, {'front of the root': (angle(T['pelvis'][:, :, 2], measured_front(M, w)[:, 2]), *FACING, 0)}, exp, 'degrees')
     return R
 
 
 def head(M):
     R = []; exp = 'the head is no more than 80 degrees from the chest, round the spine or tilted, and turns no faster than a body may'
     for w in M.actors:
-        C = chest_frame(M, w); up = C[:, 1]; h = M.head_facing[w]; tall = M.joint(w, 'head_top') - M.joint(w, 'neck')
-        T = {'tilt from the spine': (angle(unit(tall), up), HEAD_ANGLE, HEAD_ANGLE, 0), 'turn from the chest': (angle(unit(across(h, up)), C[:, 2]), HEAD_ANGLE, HEAD_ANGLE, 0)}
-        R += judge(M, 'TMP-09', w, T, exp + '' if np.isfinite(h).any() else exp + ' (no head_facing in the data: a head turned the wrong way cannot be seen)', 'degrees')
-        v, a, k = spin(M, frame(np.cross(tall, h), tall), .2); turn = mask_of(M, w, 'turn', 1)[1:]
-        R += judge(M, 'TMP-09', w, {'turning speed': (v, *(np.where(turn, TURN['turn'][i], TURN['plain'][i]) for i in (0, 1)), 1)}, exp, 'degrees/s')
-        R += judge(M, 'TMP-09', w, {'turning acceleration': (a, 2 * TURN_ACCEL[0], 2 * TURN_ACCEL[1], k)}, exp, 'degrees/s2')
+        C = chest_frame(M, w); up = C[:, 1]; H = M.turn[w]['head'] if 'head' in M.turn[w] else np.full((M.n, 3, 3), np.nan); front = H[:, :, 2]; tall = M.joint(w, 'head_top') - M.joint(w, 'neck')
+        T = {'tilt from the spine': (angle(unit(tall), up), HEAD_ANGLE, HEAD_ANGLE, 0), 'turn from the chest': (angle(unit(across(front, up)), C[:, 2]), HEAD_ANGLE, HEAD_ANGLE, 0)}
+        v, a, k = spin(M, np.swapaxes(H, 1, 2), .2); turn = mask_of(M, w, 'turn', 1)[1:]
+        R += judge(M, 'TMP-09', w, T, exp, 'degrees', source='joints and head rotation') + judge(M, 'TMP-09', w, {'turning speed': (v, *(np.where(turn, TURN['turn'][i], TURN['plain'][i]) for i in (0, 1)), 1)}, exp, 'degrees/s', source='head rotation')
+        R += judge(M, 'TMP-09', w, {'turning acceleration': (a, 2 * TURN_ACCEL[0], 2 * TURN_ACCEL[1], k)}, exp, 'degrees/s2', source='head rotation')
     return R
 
 
@@ -378,11 +438,11 @@ def limbs(M):
 def sides(M):
     R = []; exp = 'the left and the right joint never change places between two samples'
     for w in M.actors:
-        bad, judged = [], 0
+        bad, judged = [], []
         for j in SIDED:
             L, Q = M.joint(w, 'L' + j), M.joint(w, 'R' + j); stay = norm(np.diff(L, axis=0)) + norm(np.diff(Q, axis=0)); swap = norm(L[1:] - Q[:-1]) + norm(Q[1:] - L[:-1])
-            judged += bool(np.isfinite(stay).all()); bad += [(int(i) + 1, j) for i in np.flatnonzero((stay > .04) & (swap < stay / 2))]
-        R.append(finding('TMP-11', 'FAIL' if bad else 'PASS', w, (min(bad)[0], max(bad)[0]) if bad else (0, M.n - 1), exp, 'change places: ' + ', '.join(f'{j} at sample {i}' for i, j in sorted(bad)[:6]) if bad else 'every pair keeps its sides', (judged, len(SIDED)), 'pairs', hz=M.hz))
+            judged += [j] if (np.isfinite(L) & np.isfinite(Q)).all(1)[M.need[w]].all() else []; bad += [(int(i) + 1, j) for i in np.flatnonzero((stay > .04) & (swap < stay / 2))]
+        R.append(finding(M, 'TMP-11', 'FAIL' if bad else 'PASS', w, exp, 'change places: ' + ', '.join(f'{j} at sample {i}' for i, j in sorted(bad)[:6]) if bad else 'every pair keeps its sides', judged, SIDED, 'pair', at=(min(bad)[0], max(bad)[0]) if bad else None))
     return R
 
 
@@ -396,9 +456,9 @@ def lengths(M):
     for w in M.actors:
         T = {}
         for a, b in BONES:
-            d = norm(M.joint(w, a) - M.joint(w, b)); usual = M.size(w, 'rest_m', f'{a}-{b}') or (float(np.nanmedian(d)) if np.isfinite(d).any() else math.nan)
+            d = norm(M.joint(w, a) - M.joint(w, b)); off = M.skeleton[w].offsets if w in M.skeleton else {}; rest = off.get(b) if PARENT.get(b) == a else None; usual = float(np.linalg.norm(rest)) if rest is not None else float(np.nanmedian(d)) if np.isfinite(d).any() else math.nan
             T[f'{a} to {b}'] = (less(np.abs(d - usual), math.sqrt(3) * M.q) / usual if usual > 1e-6 else np.full(M.n, np.nan), LENGTH, LENGTH, 0)
-        R += judge(M, 'TMP-12', w, T, "every bone within 3 percent of the skeleton's length (rest_m), or of its own usual length when the skeleton gives none", 'of its length')
+        R += judge(M, 'TMP-12', w, T, "every bone within 3 percent of the skeleton's length, or of its own usual length when there is no usable skeleton", 'of its length')
     return R
 
 
@@ -423,39 +483,38 @@ def events(M):
     """TMP-13. Only what is measured here may raise a limit elsewhere, so this runs first."""
     R = []; M.allowed = {}; exp = 'a declared event has an actor, a reason and a fitting length, and the movement shows it'
     for n, e in enumerate(M.events):
-        kind, w, t = e.get('kind'), e.get('actor'), e.get('t'); name = f'{w}: {kind} event {n}'
-        i = M.index(t) if interval(t) else np.arange(0)
-        if kind not in EVENT_LONGEST or w not in M.actors or i.size < 2: R.append(finding('TMP-13', 'FAIL', name, (0, 0), exp, f'unusable event: kind {kind!r}, actor {w!r}, t {t!r}', (0, 1), 'events', hz=M.hz)); continue
-        seen, why = event_shown(M, w, kind, i)
+        kind, w, r = e.get('kind'), e.get('actor'), e.get('i'); name = str(e.get('id') or f'event {n}'); ok = span(r) and r[1] < M.n and r[1] > r[0]
+        if kind not in EVENT_LONGEST or w not in M.actors or not ok: R.append(finding(M, 'TMP-13', 'FAIL', f'{w}|{name}', exp, f'unusable event: kind {kind!r}, actor {w!r}, i {r!r}', [], [name], 'event')); continue
+        i = M.index(r); seen, why = event_shown(M, w, kind, i); long = (r[1] - r[0]) / M.hz
         if not str(e.get('reason') or '').strip(): why.append('no reason is given')
-        if t[1] - t[0] > EVENT_LONGEST[kind]: why.append(f'{t[1] - t[0]:.2f} s is longer than a {kind} may be ({EVENT_LONGEST[kind]:g} s)')
+        if long > EVENT_LONGEST[kind]: why.append(f'{long:.2f} s is longer than a {kind} may be ({EVENT_LONGEST[kind]:g} s)')
         if not why: M.allowed.setdefault((w, kind), []).append(e)
-        R.append(finding('TMP-13', 'FAIL' if why else 'PASS', name, (i[0], i[-1]), exp, '; '.join(why + [seen]), (1, 1), 'events', hz=M.hz))
-    return R or [finding('TMP-13', 'PASS', 'all', (0, M.n - 1), exp, 'no events are declared, so no limit is raised', (1, 1), 'event lists', hz=M.hz)]
+        R.append(finding(M, 'TMP-13', 'FAIL' if why else 'PASS', f'{w}|{name}', exp, '; '.join(why + [f'{kind}: {seen}']), [name], [name], 'event', at=r))
+    return R or [finding(M, 'TMP-13', 'PASS', 'all', exp, 'no events are declared, so no limit is raised', ['event list'], ['event list'], 'list')]
 
 
-def check(data, skeletons=None):
-    """data: a motion-2 dict. skeletons: {actor: path of the skeleton file}. Returns findings."""
-    M, bad = opened(data, skeletons, REGISTRY)
+def check(data, base=None):
+    """data: the path of a motion-3 file (or its contents, with `base`, the folder the skeleton paths start from). Returns findings."""
+    M, bad = opened(data, REGISTRY, base)
     if bad: return bad
     return guarded(M, [('TMP-13', lambda: events(M)), ('TMP-01', lambda: timeline(M)), ('TMP-02', lambda: order(M)), ('TMP-03', lambda: evidence(M)), ('TMP-04', lambda: joint_motion(M)), ('TMP-07', lambda: turning(M)),
-                       ('TMP-08', lambda: facing(M)), ('TMP-09', lambda: head(M)), ('TMP-10', lambda: limbs(M)), ('TMP-11', lambda: sides(M)), ('TMP-12', lambda: lengths(M))])
+                       ('TMP-08', lambda: agreement(M)), ('TMP-09', lambda: head(M)), ('TMP-10', lambda: limbs(M)), ('TMP-11', lambda: sides(M)), ('TMP-12', lambda: lengths(M))])
 
 
-def entry(id, purpose, applies_to, unit, tolerance, source, controls, faults, family='movement', department='animation', inputs=('motion-2',)):
+def entry(id, purpose, applies_to, unit, tolerance, source, controls, faults, family='movement', department='animation', inputs=('motion-3',)):
     return dict(id=id, family=family, purpose=purpose, applies_to=applies_to, inputs=list(inputs), unit=unit, tolerance=tolerance, tolerance_source=source, department=department, severity='blocking', controls=controls, faults=faults)
 
 
 _ALL = ['still', 'walk', 'run', 'turn', 'stop']
 REGISTRY = [
-    entry('TMP-01', 'the movement has every sample at its time', 'movement', 'samples', {'time_of_a_sample': TIME_TOL, 'min_hz': MIN_HZ}, 'TL-01, TL-02; engineering choice', _ALL, ['missing sample', 'times shuffled']),
+    entry('TMP-01', 'the movement has every sample at its time', 'movement', 'samples', {'min_hz': MIN_HZ}, 'FOUNDATION.md space and time; TL-01, TL-02; min_hz engineering choice', _ALL, ['missing sample', 'samples shuffled', 'body missing while present']),
     entry('TMP-02', 'samples are in order', 'actor', 'samples', 'none', 'engineering choice', _ALL, ['two poses swapped', 'pose repeated']),
-    entry('TMP-03', 'joints and skeleton are there', 'actor', 'joints', 'none', 'FOUNDATION.md joint names', _ALL, ['joint missing for one sample', 'skeleton file changed'], inputs=('motion-2', 'skeleton')),
+    entry('TMP-03', 'joints and skeleton are there', 'actor', 'joints', {'quaternion': QUATERNION}, 'FOUNDATION.md', _ALL, ['joint missing for one sample', 'rotation not of unit length', 'skeleton file changed'], inputs=('motion-3', 'skeleton')),
     entry('TMP-04', 'joint speed', 'actor', 'samples', SPEED, 'movement.py MOV-02', _ALL, ['hand jumps for one sample']),
     entry('TMP-05', 'joint acceleration', 'actor', 'samples', {**ACCEL, 'ground': GROUND_ACCEL}, 'blocking.py BLK-02 along the ground; others engineering choice derived from MOV-02', _ALL, ['hand jerks 5 cm']),
     entry('TMP-06', 'joint jerk', 'actor', 'samples', {'reversal_s': JERK_TIME}, 'engineering choice', _ALL, ['pelvis pops 1 cm for one sample']),
     entry('TMP-07', 'body turning', 'actor', 'samples', {**TURN, 'accel': TURN_ACCEL}, 'MOV-10 90 degrees a frame at 24; halved when undeclared; acceleration engineering choice', _ALL, ['body turns 180 in one sample', 'declared turn does not excuse a flip']),
-    entry('TMP-08', 'declared facing is the real one', 'actor', 'samples', FACING, 'engineering choice', _ALL, ['declared facing reversed']),
+    entry('TMP-08', 'joints, rotations and front agree', 'actor', 'samples', {'joint_m': AGREE, 'front_deg': FACING}, 'FOUNDATION.md; size engineering choice', _ALL, ['joint moved off its rotation', 'root turned round'], inputs=('motion-3', 'skeleton')),
     entry('TMP-09', 'head against chest', 'actor', 'samples', HEAD_ANGLE, 'movement.py MOV-04; speed as TMP-07', _ALL, ['head flipped for one sample']),
     entry('TMP-10', 'limb joint speed and bend side', 'actor', 'samples', {**FLEX, 'accel': FLEX_ACCEL, 'bend': BEND}, 'movement.py MOV-10, MOV-11; acceleration engineering choice', _ALL, ['elbow snaps', 'knee bends to the other side']),
     entry('TMP-11', 'left and right keep their sides', 'actor', 'pairs', 'none', 'engineering choice', _ALL, ['legs swap for good in one sample']),
@@ -465,11 +524,10 @@ REGISTRY = [
 
 
 def main(check):
-    """GATE.py MOTION.json [SKELETON.json ...]: skeleton files are matched to actors by their hash"""
-    d = json.loads(Path(sys.argv[1]).read_text()); by_hash = {hashlib.sha256(Path(p).read_bytes()).hexdigest(): p for p in sys.argv[2:]}
-    R = check(d, {w: by_hash[h] for w, h in (d.get('skeletons') or {}).items() if h in by_hash})
+    """GATE.py MOTION.json"""
+    R = check(sys.argv[1])
     for r in R: print(r['verdict'], r['rule'], r['entity'], r['frames'], '|', r['observed'])
-    bad = any(r['verdict'] == 'FAIL' for r in R); print('FAIL' if bad else 'NEEDS REVIEW' if any(r['verdict'] != 'PASS' for r in R) else 'PASS'); sys.exit(1 if bad else 0)
+    bad = any(r['verdict'] == 'FAIL' for r in R); print('FAIL' if bad else 'NEEDS REVIEW' if not R or any(r['verdict'] != 'PASS' for r in R) else 'PASS'); sys.exit(1 if bad else 0)
 
 
 if __name__ == '__main__': main(check)
