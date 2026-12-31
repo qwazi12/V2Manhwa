@@ -24,6 +24,13 @@ class Cases(unittest.TestCase):
         changes=[lambda A:A[0].update(rate=[25,1]),lambda A:A[2]['shots'][0].update(i=[1,20]),lambda A:A[4]['rates']['24'][1].update(t_ns=0),lambda A:A[5]['rates']['24']['frames'][0]['image'].update(sha256='0'*64),lambda A:A[5]['rates']['24'].pop('video'),lambda A:A[7]['unresolved'].append({'id':'missing footstep'}),lambda A:A[7].update(samples_per_channel=3999),lambda A:A[7]['stems']['mix'].update(sha256='f'*64),lambda A:A[4].update(complete_three_rates=False),lambda A:A[6].update(sample_rate=44100)]
         for change in changes:
             A=list(fixture());change(A);self.assertRaises(MW.Refused,MW.expected_rows,*A)
+    def test_metadata_intent(self):
+        I,M,S,Q,C,V,P,D,_=fixture();roles=dict(motion=M,shots=S,render_request=Q,render_candidate=C,rendered=V,sound_plan=P,sound_report=D,mix={'fixture':'metadata only, no PCM'})
+        with tempfile.TemporaryDirectory() as d:
+            b=Path(d);snap={};ids={}
+            for r,x in roles.items():
+                p=b/(r+'.json');p.write_bytes(MW.enc(x));ids[r]=r;snap[r]=dict(kind=MW.ROLES[r],path=str(p),sha256=MW.sha(p.read_bytes()),version=1,fingerprint='f'*64)
+            a=MW.intent_from_snapshot(snap,ids,24);self.assertEqual(a['rate'],[24,1]);self.assertEqual(set(a['roles']),set(MW.ROLES));self.assertEqual(a['master'],MW.MASTER);(b/'motion.json').write_text('{}');self.assertRaises(MW.Refused,MW.intent_from_snapshot,snap,ids,24)
     def test_no_source_approval(self):
         class M:
             def source_ok(self):return False

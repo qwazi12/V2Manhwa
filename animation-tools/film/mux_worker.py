@@ -116,6 +116,8 @@ def intent_from_snapshot(snapshot,ids,rate):
     q=json.loads(steady(Path(snapshot[ids['render_request']]['path'])));need(q.get('format')=='render-1' and str(rate) in q['rates'],'requested rate not in render request')
     return dict(format=FORMAT,master=MASTER,rate=[rate,1],size=q['size'],roles=refs)
 
+REGISTRY=[dict(id='MUX-P01',family='master-mux',purpose='exact approved source/visual/PCM and master clock before any mux',applies_to=['studio'],inputs=['final-mux-intent-1','render-1','rendered-2','sound-worker-report-1','sound-plan-2'],unit='master intent',tolerance='exact source hashes, frame clock and PCM samples',tolerance_source='internal lossless master contract',department='finishing',severity='blocking',checker='film/mux_worker.py',controls=['mux_worker:test_controls','mux_worker:test_metadata_intent'],faults=['mux_worker:test_faults','mux_worker:test_no_source_approval'])]
+
 if __name__=='__main__':
     try:
         args=sys.argv[1:];need(len(args)==12 and args[0]=='intent','python film/mux_worker.py intent INPUTS.json OUTPUT.json RATE role=id (eight roles)');snapshot=json.loads(Path(args[1]).read_text());out=Path(args[2]);need(not out.exists(),'intent output already exists');ids={}
