@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 for _f in ('grey3d',):
     if str(HERE.parent / _f) not in sys.path: sys.path.insert(0, str(HERE.parent / _f))
-from motion3_clock import ClockError, MotionClock, exact_index, rational          # noqa: E402
+from motion3_clock import ClockError, MotionClock, exact_index, rational, integer          # noqa: E402
 
 FORMAT = 'stage-1'; HZ = [240, 1]; EXPORTS = (24, 48, 60)
 POSTURES = ('standing', 'crouching')
@@ -56,22 +56,23 @@ def problems(stage, verbs=()):
         if not isinstance(stage.get(k), list) or not all(isinstance(r, dict) and isinstance(r.get('id'), str) and r['id'] for r in stage[k]): P.append(f'{k}: a list of records with ids is needed')
         elif len(set(ids(k))) != len(ids(k)): P.append(f'{k}: an id is used twice')
     if P: return P
+    if set(ids('people'))&set(ids('things')) or set(ids('objects'))&set(ids('things')) or set(ids('people'))&set(ids('objects')): P.append('person, prop and world object IDs collide')
     if not stage['people']: P.append('nobody is on the stage')
     objects = {o['id']: o for o in stage['objects']}; surfaces = {s['id']: s for s in stage['surfaces']}; people = set(ids('people')); things = set(ids('things'))
     for o in stage['objects']:
-        if o.get('static') is not True or not vec(o.get('p'), 3) or not vec(o.get('q'), 4): P.append(f"object {o['id']}: a static object with p and q is needed (moving ground is not built)")
+        if o.get('static') is not True or not vec(o.get('p'), 3) or not vec(o.get('q'), 4) or abs(sum(v*v for v in o['q'])-1)>1e-6: P.append(f"object {o['id']}: a static object with p and q is needed (moving ground is not built)")
     for s in stage['surfaces']:
         if s.get('object') not in objects: P.append(f"surface {s['id']}: its object is not on the stage")
         if not (isinstance(s.get('local'), list) and len(s['local']) >= 3 and all(vec(p, 3) for p in s['local'])): P.append(f"surface {s['id']}: a finite polygon of three points or more is needed")
-        if not isinstance(s.get('friction'), dict): P.append(f"surface {s['id']}: friction must be stated as a value with its source, or as null")
+        if not isinstance(s.get('friction'), dict) or s['friction'].get('value') is not None and (not known(s['friction']) or s['friction']['value']<0): P.append(f"surface {s['id']}: friction must be stated as a value with its source, or as null")
     for p in stage['people']:
         if not isinstance(p.get('skeleton'), str): P.append(f"{p['id']}: no skeleton is named")
         if not vec(p.get('at'), 2) or p.get('surface') not in surfaces or not number(p.get('facing')): P.append(f"{p['id']}: a place [x, z] on a surface of the stage and a facing are needed")
-        if p.get('posture', 'standing') not in POSTURES: P.append(f"{p['id']}: posture {p.get('posture')!r} is not built")
+        if p.get('posture') not in POSTURES: P.append(f"{p['id']}: posture {p.get('posture')!r} is not built")
     for t in stage['things']:
         sh, at = t.get('shape') or {}, t.get('at') or {}
-        if not (sh.get('kind') == 'prism' and type(sh.get('sides')) is int and 4 <= sh['sides'] <= 12 and number(sh.get('radius')) and number(sh.get('height')) or sh.get('kind') == 'box' and vec(sh.get('size'), 3)): P.append(f"thing {t['id']}: its shape is not a prism or a box with sizes")
-        if not isinstance(t.get('mass'), dict): P.append(f"thing {t['id']}: mass must be stated as a value with its source, or as null")
+        if not (sh.get('kind') == 'prism' and type(sh.get('sides')) is int and 4 <= sh['sides'] <= 12 and number(sh.get('radius')) and sh['radius']>0 and number(sh.get('height')) and sh['height']>0 or sh.get('kind') == 'box' and vec(sh.get('size'), 3) and all(x>0 for x in sh['size'])): P.append(f"thing {t['id']}: its shape is not a prism or a box with sizes")
+        if not isinstance(t.get('mass'), dict) or t['mass'].get('value') is not None and (not known(t['mass']) or t['mass']['value']<=0): P.append(f"thing {t['id']}: mass must be stated as a value with its source, or as null")
         if not (at.get('surface') in surfaces and vec(at.get('p'), 2) or at.get('held_by') in people and at.get('hand') in ('L', 'R')): P.append(f"thing {t['id']}: it lies on no surface and is in no hand")
     for k in ('wind', 'tracks'):
         if stage.get(k) is not None and not isinstance(stage[k], (dict, list)): P.append(f'{k}: a record of another tool, or nothing')
@@ -83,9 +84,12 @@ def problems(stage, verbs=()):
         t = r.get('target')
         if t is not None and not (isinstance(t, dict) and (vec(t.get('point'), 3) or vec(t.get('place'), 2) or t.get('person') in people or t.get('thing') in things or number(t.get('facing')) or number(t.get('distance')))): P.append(f"request {r['id']}: target {t!r} names nothing on the stage")
         if r.get('recipient') is not None and r['recipient'] not in people: P.append(f"request {r['id']}: recipient {r['recipient']!r} is not on the stage")
+    next_i=0
     for s in stage['shots']:
-        if not span(s.get('i'), last) or s.get('size') not in SIZES or s.get('angle') not in ANGLES or s.get('move') not in MOVES or not number(s.get('lens')): P.append(f"shot {s['id']}: i, size, angle, move and lens are needed")
-        if not (isinstance(s.get('subject'), list) and s['subject'] and all(x in people | things for x in s['subject'])): P.append(f"shot {s['id']}: its subject is not on the stage")
+        if not span(s.get('i'), last) or s['i'][0]!=next_i or s['i'][1]<=next_i or any(s['i'][0]%clock(stage).export_step(fps) or s['i'][1]%clock(stage).export_step(fps) for fps in EXPORTS) or s.get('size') not in SIZES or s.get('angle') not in ANGLES or s.get('move') not in MOVES or not number(s.get('lens')): P.append(f"shot {s['id']}: i, size, angle, move and lens are needed")
+        if span(s.get('i'),last): next_i=s['i'][1]
+        if not (isinstance(s.get('subject'), list) and s['subject'] and len(s['subject'])==len(set(s['subject'])) and all(x in people | things for x in s['subject'])): P.append(f"shot {s['id']}: its subject is not on the stage")
+    if next_i!=last: P.append('shot ranges must partition the native timeline ending at its terminal')
     return P
 
 
@@ -98,7 +102,7 @@ def from_plan(plan, layout=None):
     (the same sections as a stage, each record found by its id; requests: {action id: {target, part, params}}) or is listed as unresolved.
     Nothing is filled in silently: a layout value that carries {"declared": reason} is copied to `declared`."""
     L = layout or {}; un, dec = [], []; hz = rational(HZ); plan_hz = rational((plan.get('timing') or {}).get('hz')); per = exact_index(hz / plan_hz, 'native samples per plan frame')
-    def at(f): return int(f) * per
+    def at(f): return integer(f,'plan frame index') * per
     def take(section, id, field, why):
         v = ((L.get(section) or {}).get(id) or {}).get(field)
         if v is None: un.append(dict(field=f'{section}.{id}.{field}', why=why)); return None
@@ -111,7 +115,11 @@ def from_plan(plan, layout=None):
     n = at(plan['timing']['frames']) + 1
     people = [dict(id=c['id'], skeleton=take('people', c['id'], 'skeleton', 'a plan names no skeleton file'), at=take('people', c['id'], 'at', 'a plan gives no positions'),
                    surface=take('people', c['id'], 'surface', 'a plan names a surface but no polygon'), facing=take('people', c['id'], 'facing', 'a plan gives no facing in degrees'),
-                   posture={'standing': 'standing', 'crouching': 'crouching'}.get(((plan.get('opening') or {}).get('people') or {}).get(c['id'], {}).get('posture'), 'standing')) for c in plan['characters']]
+                   posture=((L.get('people') or {}).get(c['id']) or {}).get('posture',((plan.get('opening') or {}).get('people') or {}).get(c['id'], {}).get('posture'))) for c in plan['characters']]
+    for p in people:
+        if p['posture'] not in POSTURES: un.append(dict(field=f"people.{p['id']}.posture",why='no supported initial standing/crouching posture is stated'))
+        presence=(plan.get('presence') or {}).get(p['id'])
+        if not isinstance(presence,list) or any(q.get('state')!='present' for q in presence):un.append(dict(field=f"people.{p['id']}.presence",why='entry/exit or missing presence is unsupported by this movement solver'))
     held = {v: (who, h[0]) for who, p in ((plan.get('opening') or {}).get('people') or {}).items() for h, v in (p.get('hands') or {}).items() if v}
     things = []
     for p in plan['props']:
@@ -135,10 +143,13 @@ def from_plan(plan, layout=None):
             if kind is None or kind == 'person' and VERB[a['verb']] in ('reach', 'grab') and not (target['part'] and target['patch']): un.append(dict(field=f"requests.{a['id']}.target", why=f"the plan says {a['target']!r} ({a.get('target_part')!r}) but no part and patch of a skeleton"))
         if target is None and VERB[a['verb']] in ('walk', 'run', 'turn'): un.append(dict(field=f"requests.{a['id']}.target", why='the plan gives no distance, place or angle'))
         part = extra.get('part') or ({'Rhand': 'R', 'Lhand': 'L'}.get(a.get('hand')))
-        requests.append(dict(id=a['id'], actor=a['actor'], verb=VERB[a['verb']], i=[at(T['f'][0]), min(n - 1, at(T['f'][1]))], phases={k: [at(v[0]), min(n - 1, at(v[1]))] for k, v in (T.get('phases') or {}).items()},
+        authored={k:[at(v[0]),at(v[1])] for k,v in (T.get('phases') or {}).items()}
+        engine_phases=extra.get('motion_phases') or {}
+        if authored and not engine_phases:dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
+        requests.append(dict(id=a['id'], actor=a['actor'], verb=VERB[a['verb']], i=[at(T['f'][0]), at(T['f'][1])], phases=engine_phases, source_phases=authored,
                              target=target, recipient=a.get('recipient'), part=part, params=extra.get('params') or {}))
-    shots = [dict(id=s['id'], i=[at(s['f'][0]), min(n - 1, at(s['f'][1]))], size=s['size'], angle=s['angle'], move=s['move'], lens=s['lens'], subject=[s['focus']] + [x for x in s.get('extra') or [] if x != s['focus']],
-                  axis=dict(left=s['axis'].get('left'), right=s['axis'].get('right')) if isinstance(s.get('axis'), dict) and s['axis'].get('left') else None) for s in plan['shots']]
+    shots = [dict(id=s['id'], i=[at(s['f'][0]), at(s['f'][1])], size=s['size'], angle=s['angle'], move=s['move'], lens=s['lens'], subject=[s['focus']] + [x for x in s.get('extra') or [] if x != s['focus']],
+                  axis=dict(left=s['axis'].get('left'), right=s['axis'].get('right')) if isinstance(s.get('axis'), dict) and s['axis'].get('left') and s['axis'].get('left')!=s['axis'].get('right') else None) for s in plan['shots']]
     wind = L.get('wind')
     if wind is None and any(a['verb'] == 'gust' for a in plan['actions']): un.append(dict(field='wind', why='the plan has wind but no speed or direction'))
     return dict(format=FORMAT, hz=HZ, samples_n=n, people=people, things=things, objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'), dict) else L.get('objects') or [], surfaces=surfaces, wind=wind, requests=requests, shots=shots,

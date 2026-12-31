@@ -30,7 +30,7 @@ import contact_wrench as CW    # noqa: E402
 import actions as A, stage as ST          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1'
+VERSION = 'mot-1.1'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -117,6 +117,9 @@ class World:
         objects = {o['id']: o for o in stage['objects']}
         for s in stage['surfaces']:
             o = objects[s['object']]; R = quat_matrix(o['q']); P = np.array(s['local'], float) @ R.T + np.array(o['p'], float); n = unit(sum(np.cross(P[i] - P[0], P[i + 1] - P[0]) for i in range(1, len(P) - 1)))
+            if n[1] < .9999 or np.ptp(P[:,1]) >= 1e-6: raise Refused(None, f"surface {s['id']}: only up-facing horizontal finite surfaces are supported")
+            edges=np.roll(P,-1,axis=0)-P
+            if any(np.linalg.norm(a-b)<1e-8 for k,a in enumerate(P) for b in P[k+1:]) or any(np.cross(e,edges[(k+1)%len(P)])[1]<=1e-9 for k,e in enumerate(edges)) or any(np.cross(e,q-P[k])[1]<-1e-8 for k,e in enumerate(edges) for q in P): raise Refused(None,f"surface {s['id']}: polygon must be simple, strictly convex and correctly wound")
             f = s['friction']; self.surfaces[s['id']] = dict(id=s['id'], object=s['object'], material=s.get('material'), poly=P[:, [0, 2]], y=float(P[:, 1].mean()), level=abs(n[1]) > .9999 and np.ptp(P[:, 1]) < 1e-6, mu=float(f['value']) if ST.known(f) else None)
             if not ST.known(f): self.unknown(f"surfaces.{s['id']}.friction", 'friction is not stated: what the ground can give is not known')
         for t in stage['things']: self.things[t['id']] = Thing(self, t)
@@ -161,6 +164,9 @@ class Thing:
         self.m = m; self.ap = self.rc * math.cos(math.pi / m); self.mass = float(t['mass']['value']) if ST.known(t['mass']) else None; at = t['at']; self.holder0 = (at['held_by'], at['hand']) if 'held_by' in at else None
         self.start = np.array([at['p'][0], W.surfaces[at['surface']]['y'], at['p'][1]]) if 'surface' in at else None; self.p = None; self.R = None; self.fall = None; self.bands = {}
         if self.mass is None: W.unknown(f"things.{t['id']}.mass", 'mass is not stated')
+        if self.start is not None:
+            S=W.surfaces[at['surface']];base=[(self.start+np.array(q))[[0,2]] for sid,Q in self.surfaces() if sid.endswith('_base') for q in Q]
+            if area(clip_convex(base,S['poly']))<.5*area(base):raise Refused(None,f"thing {t['id']}: initial base lacks finite support")
 
     def normal(self, j): a = 2 * math.pi * j / self.m; return np.array([math.cos(a), 0., math.sin(a)])
     def surfaces(self):
@@ -201,6 +207,9 @@ class Person:
             rows.append((lean, pel[2], pel[1] - c[1]))
         self.cal = np.array(rows).T
         self.B = A.Body(W, self.id, M, hz, n, p['at'], p['facing'], p['surface'], W.surfaces[p['surface']]['y'], p.get('posture', 'standing')); self.shape = {}; self.fail = None
+        for side in 'LR':
+            st=self.B.stances[side][0]; sid=W.footing(self.B,dict(id=None),side,st['p'],st['yaw'])
+            if sid!=st['surface']: raise Refused(None,f'{self.id}: initial foot {side} is not supported by the named surface',actor=self.id)
         self.J = np.zeros((n, len(SK.JOINTS), 3)); self.F = np.zeros((n, len(SK.JOINTS), 3, 3)); self.offp = None; self.head = np.zeros((n, 2)); self.reach_use = dict(L=0., R=0., leg=0.)
 
     def closed(self, s, palm_to_axis, ring):
@@ -259,13 +268,9 @@ class Solver:
         busy = np.zeros(self.n, bool); looking = np.zeros(self.n, bool)
         for s in B.states: busy[s['i'][0]:s['i'][1] + 1] = True
         for g in B.gaze: looking[g['a']:g['d'] + 1] = True
-        for O in self.W.bodies.values():
-            for e in O.events if O is not B else []:
-                k = e['i'][0] + round(A.REACTION * self.hz); d = min(self.n - 1, k + round(1.2 * self.hz))
-                if k < self.n - 2 and not looking[k:d + 1].any() and B.loose_from is None: B.gaze.append(dict(a=k, b=min(d, k + round(.3 * self.hz)), c=d, d=min(self.n - 1, d + round(.4 * self.hz)), target=dict(person=O.id), request=None, reaction=e['kind'], soft=True)); looking[k:d + 1] = True; B.states.append(dict(i=[k, d], action='react', request=e['request'], purpose=f"sees {O.id}: {e['kind']}", attention=dict(person=O.id)))
         edges = np.flatnonzero(np.diff(np.concatenate([[0], (~busy).astype(int), [0]])))
         for a, b in zip(edges[::2], edges[1::2] - 1):
-            B.states.append(dict(i=[int(a), int(b)], action='idle', request=None, purpose='waits', attention=None))
+            B.states.append(dict(i=[int(a), int(b)], action='idle', request=None, purpose='waits', attention=None)); self.W.declare(f'people.{B.id}.unplanned_interval.{int(a)}-{int(b)}','idle','no authored action covers these samples; diagnostic hold only, actor-state review required')
             if b - a > self.hz: A.idle(B, self.W, dict(id=None, verb='idle', i=[int(a), int(b)])); B.states.pop()
         B.states.sort(key=lambda s: (s['i'][0], s['i'][1]))
 
@@ -477,7 +482,20 @@ class Solver:
             pose = r['pose']
         Pj, Mj = sk.fk(pose, frames=True)
         for s in 'LR':
-            ang, off = SK.movements(s + 'ankle', Mj[s + 'knee'].T @ SK.root_matrix(P.fyaw[s][k])); pose[s + 'ankle'] = ang
+            ang, off = SK.movements(s + 'ankle', Mj[s + 'knee'].T @ SK.root_matrix(P.fyaw[s][k])); stance=B.stance(s,k)
+            if stance is None and not loose:
+                last=max((st['b'] for st in B.stances[s] if st['b']<k),default=0); nxt=min((st['a'] for st in B.stances[s] if st['a']>k),default=self.n-1)
+                u=(k-last)/max(1,nxt-last); band=3.*float(bump(u))
+                def upper(v,L):
+                    if band<1e-8:return min(v,L)
+                    if v<=L-band:return v
+                    if v>=L+band:return L
+                    t=(v-L+band)/(2*band);return L-band+band*(2*t-t*t)
+                # A swing ankle may flex; choose closest flat pose inside its
+                # actual rotational limits (smoothly saturating at the limit).
+                # Foot position and bone lengths do not change. Landing stays flat.
+                ang={m:-upper(-upper(v,SK.limit(s+'ankle',m).hard_hi),-SK.limit(s+'ankle',m).hard_lo) for m,v in ang.items()}; off=0.
+            pose[s + 'ankle'] = ang
             for m, v in ang.items():
                 L = SK.limit(s + 'ankle', m)
                 if not L.hard_lo - 1e-6 <= v <= L.hard_hi + 1e-6 and not loose: return None, f'{s} ankle {m} would be {v:.0f} degrees to keep the sole flat; possible {L.lo:g} to {L.hi:g}'
@@ -532,7 +550,7 @@ class Solver:
             w = SK.JOINTS.index(s + 'wrist'); T.R = P.F[k, w] @ fix[0]; T.p = P.J[k, w] + P.F[k, w] @ fix[1]; T.fall = None; T.owner = owner['actor']
         elif T.p is None: T.p = T.start.copy(); T.R = np.eye(3); T.owner = None
         elif T.owner is not None or T.fall is not None:
-            if T.fall is None: T.fall = dict(k=k - 1, p=T.path[k - 1].copy(), v=(T.path[k - 1] - T.path[k - 2]) * self.hz if k > 1 else np.zeros(3), landed=None); T.owner = None; T.events.append(dict(kind='falls', i=k - 1))
+            if T.fall is None: raise Refused(None,f'{T.id}: release into unsupported rigid-body drop; swept object geometry, impact response and landing contact are not solved',sample=k)
             f = T.fall
             if f['landed'] is None:
                 t = (k - f['k']) / self.hz; p = f['p'] + f['v'] * t - UP * G * t * t / 2; S = self.W.under(p[0], p[2], p[1], reach=1e9)
@@ -634,7 +652,7 @@ class Solver:
     def verify(self):
         out = {}; hz = self.hz
         for i, P in self.people.items():
-            J = P.J; v = np.linalg.norm(np.diff(J, axis=0), axis=2) * hz; k2 = 2; a = np.linalg.norm(J[2 * k2:] - 2 * J[k2:-k2] + J[:-2 * k2], axis=2) * (hz / k2)**2; trunk = [SK.JOINTS.index(j) for j in ('pelvis', 'spine1', 'spine2', 'chest', 'Lhip', 'Rhip', 'neck', 'head', 'head_top')]
+            J = P.J; v = np.linalg.norm(np.diff(J, axis=0), axis=2) * hz; k2 = 1; a = np.linalg.norm(J[2 * k2:] - 2 * J[k2:-k2] + J[:-2 * k2], axis=2) * (hz / k2)**2; trunk = [SK.JOINTS.index(j) for j in ('pelvis', 'spine1', 'spine2', 'chest', 'Lhip', 'Rhip', 'neck', 'head', 'head_top')]
             m = dict(speed=float(v.max()), accel=float(a.max()), trunk_accel=float(a[:, trunk].max())); bad = [f'{q} {m[q]:.4g} over {LIMITS[q]:g}' for q in LIMITS if m[q] > LIMITS[q]]
             if bad:
                 kk, jj = np.unravel_index(int(a.argmax()), a.shape); raise Refused(self.request_at(P.B, int(kk) + k2), f'{i}: the movement is not continuous enough to be written: ' + '; '.join(bad) + f' (worst at sample {kk + k2}, {SK.JOINTS[jj]})', actor=i, sample=int(kk) + k2)
@@ -643,6 +661,7 @@ class Solver:
                 a_ = SK.JOINTS.index(s + 'ankle')
                 for st in P.B.stances[s]:
                     if st['mode'] == 'plant' and st['b'] > st['a']: q = J[st['a']:st['b'] + 1, a_] + np.einsum('nij,j->ni', P.F[st['a']:st['b'] + 1, a_], np.array(P.sk.patches[s + 'sole']['center'])); drift = max(drift, float(np.linalg.norm(q - q[0], axis=1).max()))
+            if drift > .03: raise Refused(None,f'{i}: planted patch drift {drift:.3f} m exceeds 3 cm',actor=i)
             deep = 0.
             for S in self.W.surfaces.values():
                 if not S['level']: continue
@@ -717,7 +736,7 @@ class Solver:
         M['parents'] = dict(stage=self.stage_sha); M['state'] = {i: P.B.states for i, P in self.people.items()}; M['declared'] = W.declared; M['unknown'] = W.unknowns
         M['passed'] = {k: self.stage[k] for k in ('wind', 'tracks') if self.stage.get(k) is not None}          # other tools' records, carried unchanged: nothing here reads them
         M['things'] = {T.id: dict(events=T.events, mass_kg=T.mass) for T in W.things.values()}
-        M['solver'] = dict(version=VERSION, measures=self.measures, loads=loads, hand_fit_m={g['id']: round(g.get('fit', 0.), 5) for g in W.grips},
+        M['solver'] = dict(version=VERSION, diagnostic_only=True, passthrough_unvalidated=True, measures=self.measures, loads=loads, hand_fit_m={g['id']: round(g.get('fit', 0.), 5) for g in W.grips},
                            shots=self.stage.get('shots') or [])
         return M
 
@@ -730,20 +749,45 @@ def solve(stage, skeletons):
     """-> (motion-3 data or None, refusals). The same stage and skeleton files always give the same bytes."""
     try: S = Solver(stage, skeletons)
     except Refused as x: return None, [x.record]
-    S.stage_sha = stage_sha(stage); M = S.run()
-    return M, S.refused
+    except (TypeError,ValueError,KeyError,ArithmeticError,IndexError) as x: return None,[dict(request=None,why=f'stage/rig validation failed: {type(x).__name__}: {x}')]
+    try:
+        S.stage_sha = stage_sha(stage); M = S.run()
+        if M is not None: json.dumps(M,allow_nan=False)
+        return M, S.refused
+    except Refused as x: return None,[x.record]
+    except (TypeError,ValueError,KeyError,ArithmeticError,IndexError) as x: return None,[dict(request=None,why=f'solver refused malformed/unsupported state: {type(x).__name__}: {x}')]
+
+
+def solve_bundle(stage,skeletons,**camera_settings):
+    """-> (motion-3,camera-1,refusals); neither artifact on a refusal."""
+    M,refused=solve(stage,skeletons)
+    if M is None:return None,None,refused
+    try:
+        from camera import solve_camera
+        return M,solve_camera(stage,M,**camera_settings),refused
+    except Refused as e:return None,None,[e.record]
+    except (ValueError,TypeError,KeyError,ArithmeticError,IndexError) as e:return None,None,[dict(request=None,why=f'camera refused: {type(e).__name__}: {e}')]
 
 
 def main(argv):
-    layout = None
-    if '--layout' in argv: k = argv.index('--layout'); layout = ST.load(argv[k + 1]); argv = argv[:k] + argv[k + 2:]
-    if len(argv) < 3 or not all('=' in a for a in argv[1:-1]): print(__doc__); return 2
-    data = ST.load(argv[0]); stage = ST.from_plan(data, layout) if data.get('format') == 'plan-2' else data; skeletons = dict(a.split('=', 1) for a in argv[1:-1]); M, refused = solve(stage, skeletons)
+    layout=None; camera_out=None
+    try:
+        if '--layout' in argv: k=argv.index('--layout'); layout=ST.load(argv[k+1]); argv=argv[:k]+argv[k+2:]
+        if '--camera-out' in argv: k=argv.index('--camera-out'); camera_out=argv[k+1]; argv=argv[:k]+argv[k+2:]
+        if len(argv)<3 or not all('=' in a for a in argv[1:-1]): print(__doc__); return 2
+        data=ST.load(argv[0]); stage=ST.from_plan(data,layout) if data.get('format')=='plan-2' else data
+        skeletons=dict(a.split('=',1) for a in argv[1:-1]); C=None
+        if camera_out:M,C,refused=solve_bundle(stage,skeletons)
+        else:M,refused=solve(stage,skeletons)
+    except (TypeError,ValueError,KeyError,ArithmeticError,IndexError,OSError) as e:
+        M=None;stage=None;refused=[dict(request=None,why=f'input refused: {type(e).__name__}: {e}')]
     if M is None:
-        Path(argv[-1]).write_text(text(dict(format='motion-refused-1', refused=refused, stage=stage_sha(stage) if isinstance(stage, dict) else None)))
-        for r in refused: print('REFUSED', r.get('request'), '|', r['why'])
+        if argv:Path(argv[-1]).write_text(text(dict(format='motion-refused-1',refused=refused,stage=stage_sha(stage) if isinstance(stage,dict) else None)))
+        for r in refused:print('REFUSED',r.get('request'),'|',r['why'])
         return 2
-    Path(argv[-1]).write_text(text(M)); print(f"written {argv[-1]}: {M['samples_n']} samples, {len(M['contacts'])} contacts, {len(M['declared'])} declared, {len(M['unknown'])} unknown"); return 0
+    Path(argv[-1]).write_text(text(M))
+    if camera_out:Path(camera_out).write_text(text(C))
+    print(f"written {argv[-1]}: {M['samples_n']} samples, {len(M['contacts'])} contacts, {len(M['declared'])} declared, {len(M['unknown'])} unknown");return 0
 
 
 if __name__ == '__main__': sys.exit(main(sys.argv[1:]))
