@@ -18,7 +18,7 @@ for p in (ROOT,ROOT/'gates'):
 import rendered as R
 import timeline as TL
 from grey3d.motion3_clock import MotionClock
-RULES=VERSION='final-decoded-1'
+RULES=VERSION='final-decoded-2'
 CHECKER=('film/final_on_record.py',RULES)
 # Internal master is byte-identical RGB and PCM after decode.
 AUDIO_SR=48000;AUDIO_BLOCK=960
@@ -168,7 +168,7 @@ def check(movie,rate,motion,shots,request,candidate,observed,sound_plan,sound_re
         f('FIN-00','FAIL',str(e))
     return R.stamp_all(F,artifact)
 
-ROLES={'motion':'motion-3','shots':'shots-1','render_request':'render-1','render_candidate':'bloodshot-render-candidate-1','rendered':'rendered-2','sound_plan':'sound-plan-2','sound_report':'sound-worker-report-1','mix':None}
+ROLES={'motion':'motion-3','shots':'shots-1','render_request':'render-1','render_candidate':'bloodshot-render-candidate-1','rendered':'rendered-2','sound_plan':'sound-plan-2','sound_report':'sound-worker-report-1','sound_master':'sound-master-1','mix':None}
 
 def gate(c):
     """The lossless MOV must have all named source roles and intent as direct parents.
@@ -178,6 +178,8 @@ def gate(c):
     me=(getattr(c,'id','film'),'','','')
     try:
         from studio.manifest import fingerprint
+        from studio.policy import POLICY
+        import mux_worker as MUX
         A=c.m.d['artifacts'];m=c.m;a=A[c.id]
         def facts(i):
             q=A[i];p=m.file(i)
@@ -203,13 +205,13 @@ def gate(c):
         for i,(v,z) in sources.items():
             if v['kind']!='code' and z.suffix=='.json':
                 d=strict_json(raw(z))
-                if isinstance(d,dict) and d.get('format')=='final-mux-intent-1':intents.append((i,d))
-        need(len(intents)==1,'exactly one final-mux-intent-1 direct parent required')
-        intent_id,intent=intents[0];roles=intent['roles'];need(set(roles)==set(ROLES),'exact final mux role set required')
+                if isinstance(d,dict) and d.get('format')==MUX.FORMAT:intents.append((i,d))
+        need(len(intents)==1,'exactly one current final-mux-intent-2 direct parent required')
+        intent_id,intent=intents[0];roles=intent['roles'];need(sources[intent_id][0]['kind']=='final-mux-intent' and intent.get('master')==MUX.MASTER and set(roles)==set(ROLES)==set(MUX.ROLES),'exact current typed nine-role mux intent required')
         refs={};docs={};paths={}
         for k,fmt in ROLES.items():
             r=roles[k];i=r['id'];need(i in sources and i!=intent_id and i not in refs.values(),'foreign or duplicate mux input '+k)
-            v,p=sources[i];need(v['kind']!='code','code cannot supply source role '+k);need(set(r)=={'id','version','fingerprint','sha256'} and all(r[h]==v[z] for h,z in (('version','version'),('fingerprint','fp'),('sha256','sha256'))),'stale mux intent reference '+k)
+            v,p=sources[i];need(v['kind']==MUX.ROLES[k],'wrong typed registered mux source role '+k);need(set(r)=={'id','version','fingerprint','sha256'} and all(r[h]==v[z] for h,z in (('version','version'),('fingerprint','fp'),('sha256','sha256'))),'stale mux intent reference '+k)
             refs[k]=i;paths[k]=p
             if fmt:
                 d=strict_json(raw(p));need(d.get('format')==fmt,'wrong typed input '+k);docs[k]=d
@@ -236,9 +238,12 @@ def gate(c):
         need(refs['mix'] in set(m._upstream(refs['sound_report'])) or refs['sound_report'] in set(m._upstream(refs['mix'])) or sr['stems']['mix']['sha256']==roles['mix']['sha256'],'mix not bound to sound report')
         need(intent['size']==request['size'],'intent canvas differs from request')
         rate=parse_rate(intent['rate'])
+        clock=MotionClock.from_motion(docs['motion']);pcm=clock.duration*48000
+        need(pcm.denominator==1,'native duration does not fit exact PCM')
+        MUX.master_binding(intent,sp,sr,docs['sound_master'],pcm.numerator,roles['mix']['sha256'])
+        MUX.live_master(m,POLICY,refs['sound_master'],refs['sound_report'])
+        problems=m.problems([intent_id,*refs.values()],POLICY)
         F=check(file,rate,docs['motion'],docs['shots'],request,candidate,docs['rendered'],sp,sr,paths['mix'],candidate_base=paths['render_candidate'].parent,observed_base=paths['rendered'].parent,artifact=me,registered=True)
-        from studio.policy import POLICY
-        problems=m.problems(list(refs.values()),POLICY)
         if problems:
             # Never allow a generic final reviewer to waive unapproved inputs.
             F.append(R.finding('FIN-06','NEEDS REVIEW',f'{len(problems)} source approval/current-policy problems, first: {str(problems[0])[:220]}','all input gates independently current',entity='film',units=[],required=['all-source-approvals'],unit='source policy',kind='declared',artifact=me,checker=CHECKER,source='registered parent policy'))
@@ -248,4 +253,4 @@ def gate(c):
     except Exception as e:
         return R.stamp_all([R.finding('FIN-00','FAIL',str(e),'exact current typed direct mux parents',entity='film',unit='film',artifact=me,checker=CHECKER)],me)
 
-REGISTRY=[dict(id=k,family='final-film',purpose=v,applies_to=['film'],inputs=['final-mux-intent-1','render-1','motion-3','shots-1','bloodshot-render-candidate-1','rendered-2','sound-plan-2','sound-worker-report-1','PCM WAV'],unit='frame or audio block',tolerance='exact PTS/native/source identity, exact decoded RGB and PCM bytes',tolerance_source='engineering final container policy',department='finishing',severity='blocking',checker=CHECKER[0],controls=['final_on_record:test_controls'],faults=['final_on_record:test_faults']) for k,v in {'FIN-00':'invalid source, media or codec fails','FIN-01':'exact complete native frame and source lineage','FIN-02':'decoded presentation timestamps','FIN-03':'decoded final pixels against independently observed input images','FIN-04':'actual decoded audio against source PCM, sample timeline, levels and clip','FIN-05':'independent final playback not substituted by technical tests','FIN-06':'registered source approvals remain mandatory'}.items()]
+REGISTRY=[dict(id=k,family='final-film',purpose=v,applies_to=['film'],inputs=['final-mux-intent-2','sound-master-1','render-1','motion-3','shots-1','bloodshot-render-candidate-1','rendered-2','sound-plan-2','sound-worker-report-1','PCM WAV'],unit='frame or audio block',tolerance='exact PTS/native/source identity, exact decoded RGB and PCM bytes',tolerance_source='engineering final container policy',department='finishing',severity='blocking',checker=CHECKER[0],controls=['final_on_record:test_controls'],faults=['final_on_record:test_faults']) for k,v in {'FIN-00':'invalid source, media or codec fails','FIN-01':'exact complete native frame and source lineage','FIN-02':'decoded presentation timestamps','FIN-03':'decoded final pixels against independently observed input images','FIN-04':'actual decoded audio against source PCM, sample timeline, levels and clip','FIN-05':'independent final playback not substituted by technical tests','FIN-06':'registered source approvals remain mandatory'}.items()]

@@ -132,16 +132,18 @@ class Tests(unittest.TestCase):
             v['fp']=fingerprint(kind,sha,refs,None,None,False,None);records[i]=v
         def ref(i):
             a=records[i];return dict(id=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
-        add('motion','motion',self.motion);add('shots','shots',self.shots,['motion'])
+        add('motion','motion',self.motion);add('shots','shot-plan',self.shots,['motion'])
         self.request['inputs']={'movement':ref('motion')};add('render_request','renderrequest',self.request,['motion','shots'])
         self.candidate['request']=dict(request_id='render_request',request_sha256=ref('render_request')['sha256'],request_fp=ref('render_request')['fingerprint'])
-        add('render_candidate','render-candidate',self.candidate,['render_request'])
+        add('render_candidate','bloodshot-render-candidate',self.candidate,['render_request'])
         add('rendered','rendered',self.observed,['render_candidate','motion'])
         self.sp['motion']={'sha256':ref('motion')['sha256']};add('sound_plan','sound-plan',self.sp,['motion'])
         self.sr.update(motion_sha256=ref('motion')['sha256'],plan_sha256=ref('sound_plan')['sha256'])
         add('mix','sound-worker-pcm',b'not a wav; decoder mocked',['sound_plan'],'.wav')
         self.sr['stems']['mix']['sha256']=ref('mix')['sha256'];add('sound_report','sound-worker-report',self.sr,['mix','sound_plan'])
-        roles={k:ref(k) for k in G.ROLES};intent={'format':'final-mux-intent-1','roles':roles,'size':[16,16],'rate':[24,1]}
+        import mux_worker as MUX
+        add('sound_master','sound-master',{'format':'sound-master-1'},['sound_report','mix','motion','sound_plan','shots'])
+        roles={k:ref(k) for k in G.ROLES};intent={'format':MUX.FORMAT,'master':MUX.MASTER,'roles':roles,'size':[16,16],'rate':[24,1]}
         add('intent','final-mux-intent',intent,list(roles));add('code','code',b'not JSON, static code closure',[],'.json')
         code_old=paths['code'];code_root=Path('/tools/fixture');paths['code']=code_root/'code.json';data[paths['code']]=data.pop(code_old)
         add('film','film',b'not a movie; decoder mocked',['intent',*roles,'code'],'.mov')
@@ -149,8 +151,11 @@ class Tests(unittest.TestCase):
         c=SimpleNamespace(id='film',file=paths['film'],m=m,root=code_root)
         def check_mock(*a,**k):return []
         def route():
-            with patch.object(Path,'is_file',return_value=True),patch.object(Path,'is_symlink',return_value=False),patch.object(G.TL,'file_sha',side_effect=lambda p:G.digest(data[p])),patch.object(G,'raw',side_effect=lambda p:data[p]),patch.object(G,'check',side_effect=check_mock):
-                return G.gate(c)
+            with patch.object(Path,'is_file',return_value=True),patch.object(Path,'is_symlink',return_value=False),patch.object(G.TL,'file_sha',side_effect=lambda p:G.digest(data[p])),patch.object(G,'raw',side_effect=lambda p:data[p]),patch.object(G,'check',side_effect=check_mock),patch.object(MUX,'master_binding',return_value=True) as mb,patch.object(MUX,'live_master',return_value=([],[])) as lm:
+                result=G.gate(c)
+                if any(f['rule']=='FIN-06' for f in result):
+                    mb.assert_called_once();lm.assert_called_once();self.assertEqual(lm.call_args.args[-2:],('sound_master','sound_report'))
+                return result
         F=route();self.assertTrue(any(f['rule']=='FIN-06' and f['verdict']=='PASS' for f in F),F)
         m.problems.return_value=[dict(code='DRAFT')];F=route()
         z=next(f for f in F if f['rule']=='FIN-06');self.assertFalse(reviewable(z));self.assertTrue(z['missing_units'])
