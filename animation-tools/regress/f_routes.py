@@ -1,0 +1,63 @@
+"""Actual deployed route contracts: no policy or runner monkeypatches.
+Synthetic finishing fixture is deliberately diagnostics-only (raw motions and
+geometry are not C2/F3 approved). No render, generation, music or real inputs.
+"""
+import json,os,sys,tempfile,subprocess,unittest
+from pathlib import Path
+R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'studio')]
+import policy as PL,gateset as GS,keys
+from manifest import Manifest,sha,promote,Blocked
+
+class Tests(unittest.TestCase):
+    def test_required_routes_and_internal_boundaries(self):
+        cases={'plan-2':'plan','metric-layout':'layout','stage':'stage','xsheet':'xsheet','picture-plan':'layerplan','sound-plan':'soundplan','renderrequest':'request','renderresult':'backend','asset-catalog':'catalog','asset-pack':'pack','bloodshot-raster':'bloodshot-raster','bloodshotlayers':'bloodshot-pixels'}
+        for k,g in cases.items():self.assertIsNotNone(GS.routed(k,g),(k,g));self.assertFalse(PL.POLICY['gates'][k][g].startswith('not-'),(k,g))
+        self.assertEqual(PL.POLICY['gates']['asset-pack']['visual-art'],'not-built');self.assertEqual(PL.POLICY['human']['render'],'owner');self.assertEqual(PL.POLICY['human']['bloodshot-art'],'owner');self.assertNotIn('bloodshot-raster',PL.POLICY['raw']);self.assertIn('bloodshot-raster',PL.POLICY['internal'])
+    def test_native_plan_layout_stage_real_registered_parent_replay(self):
+        import planner,story,native_gates as NG
+        from motion import stage as ST
+        with tempfile.TemporaryDirectory() as tmp:
+            h=Path(tmp);m=Manifest(h/'manifest.json',project='native-route-fixture')
+            def reg(i,k,d,parents=()):
+                p=h/(i+'.json');p.write_text(json.dumps(d));m.register(i,k,p.name,parents);return p
+            src=story.text_source('A boy waits in a room.','typed story');P=planner.make(src,seconds=2);reg('source','data',src);pp=reg('plan','plan-2',P,['source']);g=GS.run_gates(m,'plan',PL.POLICY,GS.Ctx(R,{},pp,m=m,id='plan'));self.assertEqual(g['plan'],'PASS',m.verdict('plan','plan')['evidence'])
+            L=dict(people={'boy':dict(skeleton='boy-sk',at=[0,0],surface='room_ground',facing=0,posture='standing')},surfaces={'room_ground':dict(object='floor',friction=dict(value=.6,source='synthetic fixture'),local=[[-2,0,-2],[2,0,-2],[2,0,2],[-2,0,2]])},objects={'floor':dict(id='floor',static=True,p=[0,0,0],q=[1,0,0,0])},requests={'a01':{'motion_phases':{'action':[0,480]}}})
+            data=dict(format='metric-layout-1',basis='rh-yup-m',unit='m',units=dict(position='m',mass='kg',facing='deg',lens='mm',friction='dimensionless',quaternion='wxyz'),source='synthetic metric layout',plan_sha256=sha(pp),plan_semantic_sha256=P['plan_sha256'],layout=L);lp=reg('layout','metric-layout',data,['plan']);g=GS.run_gates(m,'layout',PL.POLICY,GS.Ctx(R,{},lp,m=m,id='layout'));self.assertEqual(g['layout'],'PASS')
+            d=ST.from_plan(P,L);sp=reg('stage','stage',d,['plan','layout']);g=GS.run_gates(m,'stage',PL.POLICY,GS.Ctx(R,{},sp,m=m,id='stage'));self.assertEqual(g['stage'],'PASS',m.verdict('stage','stage')['evidence'])
+            d['people'][0]['at'][0]=7;sp=reg('stage','stage',d,['plan','layout']);g=GS.run_gates(m,'stage',PL.POLICY,GS.Ctx(R,{},sp,m=m,id='stage'));self.assertEqual(g['stage'],'FAIL');self.assertIn('deterministic re-derivation',m.verdict('stage','stage')['evidence'][0]['observed'])
+            data['plan_sha256']='0'*64;lp=reg('layout','metric-layout',data,['plan']);g=GS.run_gates(m,'layout',PL.POLICY,GS.Ctx(R,{},lp,m=m,id='layout'));self.assertEqual(g['layout'],'FAIL')
+            source2=story.text_source('A boy sleeps.','typed story');reg('source','data',source2);pp=reg('plan','plan-2',P,['source']);g=GS.run_gates(m,'plan',PL.POLICY,GS.Ctx(R,{},pp,m=m,id='plan'));self.assertEqual(g['plan'],'FAIL')
+    def test_actual_wind_route_stays_diagnostic(self):
+        import wind_adapter as W
+        with tempfile.TemporaryDirectory() as tmp:
+            h=Path(tmp);d=h/'fixture';d.mkdir();subprocess.run([sys.executable,str(R/'regress/f8_finish.py'),'--fixture',str(d)],check=True,capture_output=True)
+            m=Manifest(d/'manifest.json',project='wind-route-fixture');names=['motion','wind','wind-pin','wind-contract']
+            for i in names:m.register(i,'data',i+'.json')
+            read=lambda n:json.loads((d/(n+'.json')).read_text());field=W.adapt(read('motion'),(d/'wind.json').read_bytes(),read('wind-pin')['pin'],read('wind-contract'));p=d/'windfield.json';p.write_text(json.dumps(field));m.register('field','wind-field',p.name,parents=names)
+            g=GS.run_gates(m,'field',PL.POLICY,GS.Ctx(R,{},p,m=m,id='field'));self.assertTrue(g['wind'].startswith('NEEDS REVIEW'),g);self.assertTrue(any(x['rule']=='WIND-01' and x['verdict']=='PASS' for x in m.verdict('field','wind')['evidence']))
+            (d/'wind.json').write_text('{}');g=GS.run_gates(m,'field',PL.POLICY,GS.Ctx(R,{},p,m=m,id='field'));self.assertTrue(g['wind'].startswith('FAIL'),g)
+    def test_internal_target_cannot_promote_even_when_technically_clear(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            h=Path(tmp);trust,people=keys.make(h/'keys',{'owner':'owner'});root=h/'project';root.mkdir();m=Manifest(root/'manifest.json',project='internal',trust=trust);p=root/'item';p.write_text('fixture');m.register('item','data',p.name);m.source('synthetic',True,people['owner']);pol=dict(raw=['data'],gates={},human={},internal=['data'])
+            with self.assertRaises(Blocked) as e:promote(m,'item',pol,h/'out')
+            self.assertIn('INTERNAL ONLY',{x['code'] for x in e.exception.problems});self.assertFalse((h/'out').exists())
+    def actual(self,tamper=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            h=Path(tmp);p=h/'project.json';out=h/'out';o=lambda i,k,path:dict(id=i,kind=k,path=path)
+            fx=['{py}','regress/f8_finish.py','--fixture','{stage}']
+            made=[o(i,'data',name) for i,name in [('motion','motion.json'),('shots','shots.json'),('camera','camera.json'),('wind','wind.json'),('wind-pin','wind-pin.json'),('wind-contract','wind-contract.json'),('skeleton-ada','skeleton-ada.json'),('skeleton-bo','skeleton-bo.json')]]
+            x=['{py}','regress/f8_finish.py','--tamper','{out}','{stage}'] if tamper else ['{py}','finish/xsheet.py','build','{out}/motion.json','{out}/shots.json','{stage}/xsheet.json']
+            stages=[dict(id='fixture',run=fx,makes=made,diagnostic=True),dict(id='exposure',needs=['fixture'],run=x,makes=[o('xsheet','xsheet','xsheet.json')],diagnostic=True),
+              dict(id='layout',needs=['fixture','exposure'],run=['{py}','finish/layerplan.py','build','{out}/motion.json','{out}/camera.json','{out}/xsheet.json','{stage}/layerplan.json','160','120','{out}/skeleton-ada.json','{out}/skeleton-bo.json'],makes=[o('layerplan','picture-plan','layerplan.json')],diagnostic=not tamper),
+              dict(id='sound',needs=['fixture'],run=['{py}','finish/soundplan.py','build','{out}/motion.json','{out}/shots.json','{stage}/soundplan.json','{out}/wind.json','{out}/wind-pin.json','{out}/wind-contract.json','{out}/skeleton-ada.json','{out}/skeleton-bo.json'],makes=[o('soundplan','sound-plan','soundplan.json')],diagnostic=True),
+              dict(id='consume',needs=['layout','sound'],run=['{py}','-c','import pathlib,sys; pathlib.Path(sys.argv[1]).write_text("should not run from diagnostic assets")','{stage}/never.txt'],makes=[o('consume','data','never.txt')])]
+            p.write_text(json.dumps(dict(name='actual-finish-routes',source=dict(origin='made-up diagnostic only'),stages=stages)))
+            proc=subprocess.run([sys.executable,str(R/'studio/run.py'),str(p),'--out',str(out)],capture_output=True,text=True,env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1'))
+            self.assertTrue((out/'gate-report.json').is_file(),proc.stdout[-2000:]+proc.stderr[-2000:]);r=json.loads((out/'gate-report.json').read_text());s={x['stage']:x for x in r['stages']};self.assertTrue(r['release']['blocked']);self.assertEqual(s['consume']['state'],'BLOCKED');self.assertFalse((out/'never.txt').exists())
+            if tamper:
+                self.assertEqual(s['exposure']['gates']['xsheet']['xsheet'],'FAIL',s['exposure']);self.assertEqual(s['layout']['state'],'BLOCKED');self.assertTrue(any('FAIL xsheet' in w for w in s['layout']['why']),s['layout']['why'])
+            else:
+                for sid,i,g in [('exposure','xsheet','xsheet'),('layout','layerplan','layerplan'),('sound','soundplan','soundplan')]:self.assertEqual(s[sid]['state'],'RAN',s[sid]);self.assertEqual(s[sid]['gates'][i][g],'PASS',s[sid]);self.assertTrue(s[sid]['draft'])
+    def test_technical_chain_through_shipped_runner(self):self.actual()
+    def test_real_xsheet_fault_blocks_nondiagnostic_layer_worker(self):self.actual(True)
+if __name__=='__main__':unittest.main(verbosity=2)

@@ -98,7 +98,25 @@ def g_rig(c):
     except Exception as x: return [rec('RIG-01','FAIL',f'the file cannot be read as a rig contract set ({type(x).__name__})','a rig contract set that can be read')]
     P,ok=rigcontract.bind(rig,c.parents('design')); W='every contract is, number for number, a model sheet on record as an input of this file'
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
+import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
+from assets import pack_gate as PG
+NATIVE=['studio/native_gates.py','gates/rendered.py']
+PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
+BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 ROUTES={
+ 'plan-2':{'plan':(NG.plan,NATIVE+['plan/schema.py','plan/story.py'])},
+ 'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py'])},
+ 'stage':{'stage':(NG.stage,NATIVE+['motion/stage.py','motion/actions.py','grey3d/motion3_clock.py'])},
+ 'wind-field':{'wind':(NG.wind,NATIVE+['world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py'])},
+ 'asset-catalog':{'catalog':(PG.catalog,PACK)},
+ 'asset-pack':{'pack':(PG.gate,PACK)},
+ 'xsheet':{'xsheet':(XS.gate,['finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
+ 'picture-plan':{'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
+ 'sound-plan':{'soundplan':(SP.gate,['finish/soundplan.py','finish/xsheet.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','gates/rendered.py'])},
+ 'renderrequest':{'request':(RQ.gate,['render/request.py','gates/rendered.py'])},
+ 'renderresult':{'backend':(RB.gate,['render/backends.py','render/request.py','gates/rendered.py'])},
+ 'bloodshot-raster':{'bloodshot-raster':(BS.raster_gate,BLOOD)},
+ 'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD)},
  'bake':{'source':(g_source,['grey3d/bake.py']),
          'joints':(lambda c:CK.tool('JNT',['joint_check.py',c.file],R/'grey3d'),['grey3d/joint_check.py']),
          'movement':(g_movement,['gates/movement.py','gates/rigcontract.py']),
@@ -148,7 +166,9 @@ def run_gates(m,i,policy,ctx):
         # Only the trusted motion adapter may declare the hash of a
         # transformed payload (canonical registered skeleton path rebind).
         mh=ctx._c.get('verified_motion_sha') if a['kind']=='motion' and g in ('temporal','support','grasp') else None
-        E=shaped(E,file,files[0] if files else 'studio/gateset.py',rv,allowed_checkers=files or ['studio/gateset.py'],verified_transforms={'in memory':mh} if mh else None)
+        transforms={'in memory':mh} if mh else {}
+        if a['kind']=='plan-2' and g=='plan' and ctx._c.get('verified_plan_sha'):transforms['plan']=ctx._c['verified_plan_sha']
+        E=shaped(E,file,files[0] if files else 'studio/gateset.py',rv,allowed_checkers=files or ['studio/gateset.py'],verified_transforms=transforms)
         for e in E:
             if e['verdict'] in ('FAIL','NEEDS REVIEW'): e['finding']=finding_id(e)
         v=CK.agg(E); k=_key(m,i,a['version'],a['fp'],g,rv); keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=_canon
