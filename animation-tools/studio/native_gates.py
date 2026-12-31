@@ -9,10 +9,10 @@ for d in (ROOT,ROOT/'plan',ROOT/'motion',ROOT/'world',ROOT/'gates'):
     if str(d) not in sys.path:sys.path.append(str(d))
 from manifest import sha
 from rendered import finding, on_record
-from motion import stage as ST
+from motion import stage as ST, layout as ML
 import schema as PLAN, story
 import wind_adapter as WIND
-RULES='native-parents-1'; LAYOUT='metric-layout-1';
+RULES='native-parents-2'; LAYOUT='metric-layout-1';
 class Refused(ValueError): pass
 class Missing(Refused): pass
 
@@ -65,7 +65,28 @@ def layout_data(c,L,P,p):
 def layout(c):
     def go():
         _,p,P=one(c,'plan-2');d=json.loads(c.file.read_text());layout_data(c,d,P,p)
-        return [row(c,'NAT-LAYOUT','PASS','metric layout envelope and exact registered plan identity agree')]
+        contract=one(c,ML.CONTRACT,True)
+        if contract:
+            _,_,C=contract; by={}; A=c.m.d['artifacts']
+            for r in A[c.id]['parents']:
+                a=A[r['id']]
+                if a['kind']=='skeleton':
+                    if a['sha256'] in by:raise Refused('ambiguous skeleton parents with identical bytes')
+                    raw=c.m.file(r['id']).read_bytes()
+                    if hashlib.sha256(raw).hexdigest()!=a['sha256']:raise Refused('registered skeleton bytes changed')
+                    by[a['sha256']]=raw
+            rigs={}
+            for k,v in C.get('actors',{}).items():
+                key=v['skeleton'];h=v['skeleton_sha256']
+                if h not in by:raise Missing('missing typed registered skeleton '+key)
+                if key in rigs and rigs[key]!=by[h]:raise Refused('one skeleton name maps to two byte identities')
+                rigs[key]=by[h]
+            if set(by)!={v['skeleton_sha256'] for v in C['actors'].values()}:raise Refused('unrelated skeleton parents')
+            exact=ML.generate(p.read_bytes(),C,rigs)
+            if canonical(d)!=canonical(exact):raise Refused('metric-layout differs from exact generated registered plan/regions/rig replay')
+            return [row(c,'NAT-LAYOUT','PASS','metric-layout exactly rederived from registered plan, region contract and skeleton bytes')]
+        if ML.VERSION in d['source'] or 'contract_sha256=' in d['source']:raise Missing('generated layout has no registered metric scene constraint contract')
+        return [row(c,'NAT-LAYOUT','PASS','authored metric layout envelope and exact registered plan identity agree; independent review still required')]
     return wrap(c,'NAT-LAYOUT',go)
 
 def stage(c):
@@ -104,4 +125,4 @@ def wind(c):
 def _rule(id,purpose,fn,unit,controls,faults):
     return dict(id=id,family='record',purpose=purpose,applies_to=['studio'],inputs=['manifest.json','registered typed parents'],unit=unit,tolerance='exact',tolerance_source='canonical input/output replay',department='production-record',severity='block',controls=controls,faults=faults,checker=f'studio/native_gates.py:{fn}')
 _TEST='f_routes:test_native_plan_layout_stage_real_registered_parent_replay'
-REGISTRY=[_rule('NAT-PLAN','exact registered story source and independent reading boundary','plan','artifacts',[_TEST],[_TEST]),_rule('NAT-LAYOUT','explicit metric-layout contract and registered plan hashes','layout','artifacts',[_TEST],[_TEST]),_rule('NAT-STAGE','exact rederived native stage from typed plan and layout','stage','artifacts',[_TEST],[_TEST]),_rule('NAT-WIND','diagnostic wind replay, no production physical or visual approval','wind','artifacts',['f_routes:test_actual_wind_route_stays_diagnostic'],['f_routes:test_actual_wind_route_stays_diagnostic'])]
+REGISTRY=[_rule('NAT-PLAN','exact registered story source and independent reading boundary','plan','artifacts',[_TEST],[_TEST]),_rule('NAT-LAYOUT','explicit metric-layout contract and registered plan hashes; generated region replay','layout','artifacts',[_TEST,'f_routes:test_generated_metric_layout_exact_registered_replay'],[_TEST,'f_routes:test_generated_metric_layout_exact_registered_replay']),_rule('NAT-STAGE','exact rederived native stage from typed plan and layout','stage','artifacts',[_TEST],[_TEST]),_rule('NAT-WIND','diagnostic wind replay, no production physical or visual approval','wind','artifacts',['f_routes:test_actual_wind_route_stays_diagnostic'],['f_routes:test_actual_wind_route_stays_diagnostic'])]

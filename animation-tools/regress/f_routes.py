@@ -27,6 +27,24 @@ class Tests(unittest.TestCase):
             d['people'][0]['at'][0]=7;sp=reg('stage','stage',d,['plan','layout']);g=GS.run_gates(m,'stage',PL.POLICY,GS.Ctx(R,{},sp,m=m,id='stage'));self.assertEqual(g['stage'],'FAIL');self.assertIn('deterministic re-derivation',m.verdict('stage','stage')['evidence'][0]['observed'])
             data['plan_sha256']='0'*64;lp=reg('layout','metric-layout',data,['plan']);g=GS.run_gates(m,'layout',PL.POLICY,GS.Ctx(R,{},lp,m=m,id='layout'));self.assertEqual(g['layout'],'FAIL')
             source2=story.text_source('A boy sleeps.','typed story');reg('source','data',source2);pp=reg('plan','plan-2',P,['source']);g=GS.run_gates(m,'plan',PL.POLICY,GS.Ctx(R,{},pp,m=m,id='plan'));self.assertEqual(g['plan'],'FAIL')
+    def test_generated_metric_layout_exact_registered_replay(self):
+        sys.path[:0]=[str(R/'regress'),str(R/'motion')]
+        from f6_metric_layout import contract_fixture
+        from motion import layout as ML
+        with tempfile.TemporaryDirectory(prefix='metric-registered-test-') as temp:
+            h=Path(temp);P,raw,C,ss,_=contract_fixture(0,h);m=Manifest(h/'manifest.json',project='metric-layout-replay')
+            def reg(i,k,p,b,parents=()):
+                f=h/p;f.write_bytes(b);m.register(i,k,p,parents);return f
+            reg('plan','plan-2','plan.json',raw);reg('constraints','data','constraints.json',json.dumps(C).encode());reg('rig','skeleton','rig.json',ss['tall'])
+            d=ML.generate(raw,C,ss)
+            def run(d,parents):
+                fp=reg('layout','metric-layout','layout.json',json.dumps(d).encode(),parents)
+                return GS.run_gates(m,'layout',PL.POLICY,GS.Ctx(R,{},fp,m=m,id='layout'))
+            self.assertEqual(run(d,['plan','constraints','rig'])['layout'],'PASS')
+            altered=json.loads(json.dumps(d));altered['layout']['people']['guard']['at'][0]+=0.4
+            self.assertEqual(run(altered,['plan','constraints','rig'])['layout'],'FAIL')
+            self.assertEqual(run(d,['plan','rig'])['layout'],'NEEDS REVIEW')
+            self.assertEqual(run(d,['plan','constraints'])['layout'],'NEEDS REVIEW')
     def test_actual_wind_route_stays_diagnostic(self):
         import wind_adapter as W
         with tempfile.TemporaryDirectory() as tmp:
