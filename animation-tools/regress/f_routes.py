@@ -77,10 +77,21 @@ class Tests(unittest.TestCase):
             m=Manifest(out/'manifest.json',project='code-scope')
             def reg(i,k,p):m.register(i,k,os.path.relpath(p,out))
             reg('script','code',helper);reg('foreign','code',foreign);reg('wrong-kind','data',helper);reg('repo-code','code',R/'finish/native_guides.py')
-            c=GS.Ctx(R,dict(stages=[dict(run=['{py}',str(helper)])]),helper,m=m,id='script');decl=PG._declared(c)
+            c=GS.Ctx(R,dict(stages=[dict(run=['{py}',str(Path(x)/'explicit.py')])]),helper,m=m,id='script');decl=PG._declared(c)
             self.assertEqual(PG._pin(m,'script',decl)[0],helper);self.assertEqual(PG._pin(m,'repo-code',decl)[0],(R/'finish/native_guides.py').resolve())
             for i in ('foreign','wrong-kind'):
                 with self.subTest(i=i),self.assertRaises(ValueError):PG._pin(m,i,decl)
+    def test_pack_visual_successor_exact_route(self):
+        from assets import pack_gate as PG,pack_visual_review as PAV
+        from studio.registry import active_rule_successors
+        by={r['id']:r for r in [*PG.REGISTRY,*PAV.REGISTRY]}
+        self.assertEqual(active_rule_successors(by),{'PAC-03':'PAV-02'})
+        route=GS.ROUTES['asset-pack']['visual-art'];rv=PL.POLICY['gates']['asset-pack']['visual-art']
+        try:
+            GS.ROUTES['asset-pack']['visual-art']=(PG.gate,route[1]);self.assertEqual(active_rule_successors(by),{})
+            GS.ROUTES['asset-pack']['visual-art']=route;PL.POLICY['gates']['asset-pack']['visual-art']='not-built';self.assertEqual(active_rule_successors(by),{})
+        finally:
+            GS.ROUTES['asset-pack']['visual-art']=route;PL.POLICY['gates']['asset-pack']['visual-art']=rv
     def test_actual_wind_route_stays_diagnostic(self):
         import wind_adapter as W
         with tempfile.TemporaryDirectory() as tmp:

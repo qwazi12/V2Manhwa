@@ -22,7 +22,7 @@ sys.path.insert(0,str(R/'studio'))
 from manifest import Manifest, fingerprint, sha
 from assets import pack as P
 
-RULES='pack-record-2'
+RULES='pack-record-3'
 REGISTRY=[
  dict(id='PAC-01',family='asset',purpose='current catalog/pack and all required ancestor files are exactly on record',
       applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['manifest.json','asset-catalog','asset-pack'],unit='asset',tolerance='exact',tolerance_source='exact manifest and content comparison',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_unregistered_art','c3_pack_gate:test_stale_parent','c3_pack_gate:test_foreign_catalog']),
@@ -99,7 +99,7 @@ def _declared(c):
         for x in st.get('run',[])[1:]:
             if not isinstance(x,str) or '{' in x or '}' in x:continue
             q=Path(os.path.abspath(cwd/x));p=q.resolve()
-            if q==p and p.suffix=='.py' and p.is_file() and not p.is_relative_to(R.resolve()):
+            if p.suffix=='.py' and p.is_file() and not p.is_relative_to(R.resolve()):
                 # Explicit external command operand is already validated by
                 # runner; rederive its local script dependency closure only.
                 out.code.update(closure(p,R,{'out','archive','audit','projects'}))
@@ -199,6 +199,20 @@ def _record_refs(c,mode):
     used|={sheet,skel,raw_id,cat_id}
     return m,records,base,sp,kp,raw_path,pd,rp,rh,used,sheet,skel,cat_id
 
+
+def visual_successor_live():
+    # A broad legacy visual hold may be replaced only by the precise current
+    # PAV checker in actual policy AND its exact callable route. Otherwise
+    # PAC-03 still blocks. The machine pack check never claims artistic PASS.
+    try:
+        from assets import pack_visual_review as PAV
+        import policy,gateset
+        route=gateset.routed('asset-pack','visual-art')
+        return (policy.POLICY['gates']['asset-pack'].get('visual-art')==PAV.RULES
+                and route is not None and route[0] is PAV.gate
+                and {'assets/pack_visual_review.py','assets/pack_gate.py','assets/pack.py'}<=set(route[1])
+                and any(x.get('id')=='PAV-02' for x in PAV.REGISTRY))
+    except (ImportError,KeyError,AttributeError,TypeError):return False
 
 def _check(c,mode):
     try:

@@ -22,7 +22,6 @@ from finish import native_guides as NG
 from studio import manager as M
 from studio import signer as SG
 from grey3d.motion3_clock import MotionClock
-import gateset as GS
 import rendered as R
 
 RULES='preview-proof-1'
@@ -46,6 +45,7 @@ def exact(o,fields):
 
 def active_plan(c,id):
     """Independent live numerical replay and current exact owner permission."""
+    import gateset as GS
     from manifest import Manifest
     m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
     a=m.d['artifacts'][id];need(a['kind']==BP.KIND and a.get('draft') is True,'preview plan must be private draft')

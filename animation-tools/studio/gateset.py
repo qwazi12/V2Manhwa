@@ -99,12 +99,12 @@ def g_rig(c):
     P,ok=rigcontract.bind(rig,c.parents('design')); W='every contract is, number for number, a model sheet on record as an input of this file'
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
-from assets import pack_gate as PG
+from assets import pack_gate as PG, pack_visual_review as PAV
 from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
-from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR
-from motion import blender_preview_worker as BP
+from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO
+from motion import blender_preview_worker as BP, preview_proof as PRV
 from studio import legacy_on_record as LEG
 from render import worker as RW
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
@@ -114,6 +114,7 @@ WINDCODE=['world/wind_worker.py','world/wind_adapter.py','world/motion3_air.py',
 WSPCODE=['world/source_proof.py','assets/pack_gate.py','world/plan_world.py','world/wind_adapter.py','finish/cel_on_record.py']
 WORLDPLAN=NATIVE+['world/plan_world.py','world/actor_state.py','world/motion3_air.py','motion/stage.py','grey3d/motion3_clock.py']
 PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
+PREVIEW=['motion/preview_proof.py','motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','studio/manager.py','grey3d/motion3_clock.py','gates/rendered.py','studio/manifest.py','studio/signer.py']
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 ROUTES={
@@ -141,17 +142,20 @@ ROUTES={
  'air-tracks':{'air':(WG.air,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-air':(AINV.gate,['world/air_invariants.py','world/state_gate.py','world/motion3_air.py','world/source_proof.py','grey3d/motion3_clock.py'])},
  'background-layout':{'layout':(BGC.layout,['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py']),'source-proof':(WSP.gate,WSPCODE)},
  'background-plate-catalog':{'catalog':(BGC.catalog,['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
+ 'background-observation':{'background-observation':(BGO.gate,['finish/background_observation.py','world/background_gate.py','world/background_plan.py','studio/signer.py'])},
  'background-requests':{'background-plan':(BG.gate,['world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
  'sound-worker-pcm':{'sound-worker-pcm':(SW.pcm_gate,['finish/sound_worker.py','finish/soundplan.py','gates/soundtrack.py','narration/align.py','grey3d/motion3_clock.py','world/wind_adapter.py','world/motion3_air.py'])},
  'sound-worker-report':{'sound-worker-report':(SW.gate,['finish/sound_worker.py','finish/soundplan.py','gates/soundtrack.py','narration/align.py','grey3d/motion3_clock.py','world/wind_adapter.py','world/motion3_air.py']), 'listening':(SM.listening_gate,['finish/sound_master.py','narration/align.py','grey3d/motion3_clock.py','gates/rendered.py','studio/manifest.py'])},
  'sound-master':{'sound-master':(SM.gate,['finish/sound_master.py','narration/align.py','grey3d/motion3_clock.py','gates/rendered.py','studio/manifest.py'])},
  'asset-catalog':{'catalog':(PG.catalog,PACK)},
- 'asset-pack':{'pack':(PG.gate,PACK)},
+ 'asset-pack':{'pack':(PG.gate,PACK),'visual-art':(PAV.gate,['assets/pack_visual_review.py']+PACK)},
  'cel-job-set':{'cel-jobs':(CEL.jobs_gate,CELCODE)},
  'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE),'visual-art':(CVR.return_set,CELCODE+['finish/cel_visual_review.py'])},
  'cel-candidate':{'visual-art':(CVR.candidate,CELCODE+['finish/cel_visual_review.py'])},
- 'native-preview-plan':{'preview-plan':(BP.gate,['motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','grey3d/motion3_clock.py','studio/manifest.py'])},
- 'native-guides':{'native-guides':(NGUIDE.gate,['finish/native_guides.py','finish/cel_on_record.py','world/background_plan.py','gates/motion_camera.py','finish/layerplan.py','finish/xsheet.py','assets/pack_gate.py'])},
+ 'native-preview-plan':{'preview-plan':(BP.gate,['motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','grey3d/motion3_clock.py','studio/manifest.py']),'visual':(PRV.plan_visual_gate,PREVIEW)},
+ 'native-preview-frame':{'identity':(PRV.frame_gate,PREVIEW)},
+ 'native-preview-proof':{'proof':(PRV.gate,PREVIEW)},
+ 'native-guides':{'native-guides':(NGUIDE.gate,['finish/native_guides.py','finish/cel_on_record.py','world/background_plan.py','gates/motion_camera.py','finish/layerplan.py','finish/xsheet.py','assets/pack_gate.py']),'renderer':(PRV.guide_renderer_gate,PREVIEW)},
  'shot-plan':{'shots':(SHOTS.gate,['finish/shot_plan.py','motion/worker.py','grey3d/motion3_clock.py','narration/align.py','gates/rendered.py'])},
  'xsheet':{'xsheet':(XS.gate,['finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'picture-plan':{'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
