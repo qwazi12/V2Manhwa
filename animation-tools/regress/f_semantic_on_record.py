@@ -37,6 +37,42 @@ class Tests(unittest.TestCase):
         missing,seen=G.observation_scope(E,[row]);self.assertEqual(len(missing),len(E)-1)
         row['defects']=['identity wrong']
         with self.assertRaises(ValueError):G.observation_scope(E,[row])
+    def test_exact_decoded_technical_coverage(self):
+        for k in (0,1):
+            for rate in (24,48,60):
+                _,_,_,m,_=case(k,rate)
+                from grey3d.motion3_clock import MotionClock
+                C=MotionClock(m['hz'],m['samples_n']);N=len(list(C.full_export(rate)))
+                B=(int(C.duration*48000)+959)//960
+                rows=[dict(rule=r,verdict='PASS',unit=u,unit_id=str(rate),units=[[0,n-1]],missing_units=[],
+                           evidence=dict(kind='measured',checker='film/final_on_record.py'))
+                      for r,u,n in [('FIN-01','frames',N),('FIN-02','frames',N),('FIN-03','frames',N),('FIN-04','audio blocks',B)]]
+                self.assertTrue(G.technical_complete(rows,m,rate))
+                for idx in range(4):
+                    for change in ('short','hole','missing','extra','proxy','wrong-rate','wrong-unit','duplicate','absent'):
+                        rr=copy.deepcopy(rows);q=rr[idx]
+                        if change=='short':q['units'][0][1]-=1
+                        elif change=='hole':q['units']=[[0,0],[2,q['units'][0][1]]]
+                        elif change=='missing':q['missing_units']=[[1,1]]
+                        elif change=='extra':q['units'][0][1]+=1
+                        elif change=='proxy':q['evidence']['kind']='proxy'
+                        elif change=='wrong-rate':q['unit_id']='23'
+                        elif change=='wrong-unit':q['unit']='file'
+                        elif change=='duplicate':rr.append(copy.deepcopy(q))
+                        elif change=='absent':rr.pop(idx)
+                        self.assertFalse(G.technical_complete(rr,m,rate),(idx,change,rate))
+    def test_actual_mocked_decoder_row_contract(self):
+        # Real final decoder checker with every media I/O seam mocked:
+        # verifies the semantic checker accepts its exact output shape.
+        import runpy
+        T=runpy.run_path(str(R/'regress'/'final_on_record.py'))['Tests']
+        for rate in (24,48,60):
+            t=T();t.fixture(rate);rows=t.judge(registered=True)
+            self.assertTrue(G.technical_complete(rows,t.motion,rate),rows)
+            from studio.findings import shaped
+            rows=shaped(rows,dict(artifact='film',version='v',fingerprint='f',sha256='s'),
+                        'film/final_on_record.py','final-decoded-2')
+            self.assertTrue(G.technical_complete(rows,t.motion,rate),rows)
     def test_missing_technical_witness(self):
         p,s,r,m,f=case(0)
         with tempfile.TemporaryDirectory() as folder:
