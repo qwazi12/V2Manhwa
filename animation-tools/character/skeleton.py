@@ -6,7 +6,7 @@ THE FILE, format `skeleton-1` (one JSON file per character; build() makes it fro
    "quaternion": "wxyz",                                                                 the order of every quaternion: [w, x, y, z]
    "joints": [{"name", "parent": name|null, "offset": [x, y, z],                         from the parent, in the parent's axes
                "order": "xzy", "dof": {movement: {"axis": "x|y|z", "sign": 1|-1,
-                                      "lo", "hi", "hard_lo", "hard_hi", "kind": "chart|cited|none", "source"}}}],
+                                      "lo", "hi", "hard_lo", "hard_hi", "kind": "chart|provisional|cited|none", "source"}}}],
    "parts": {part: {"frame": joint, "a": [x,y,z], "b": [x,y,z], "radius"}},             each body part as a rounded bone, in its frame
    "patches": {patch: {"part", "frame": joint, "center": [x,y,z], "normal": unit [x,y,z] outward, "points": [[x,y,z], ...]}}}
                     a closed outline: convex, planar, round `center`, owned by one part. A round limb has four flat patches, a joint end a disc.
@@ -27,11 +27,18 @@ MOVEMENTS in degrees, 0 = rest:
   finger 1 (MCP): flex, spread (+ to the thumb side)   2, 3 (PIP, DIP): flex     thumb1 (CMC): flex (+ across), opp (+ off the palm)   thumb2, 3 (MCP, IP): flex
 
 PROPORTIONS AND RADII come from the character sheet (`offsets`, `widths`). No length is written here; where on a part a patch lies is.
-LIMITS. Three kinds, always named in the finding:
-  chart     grey3d/joint_check.py (the owner's reference chart, with its HARD limit) or gate/species.json. Used unchanged.
-  cited     American Academy of Orthopaedic Surgeons, Joint Motion: Method of Measuring and Recording (1965), normal adult values.
-            Written from general knowledge; NOBODY HAS RE-READ THE BOOK FOR THIS FILE, so the table itself needs a reviewer.
-  none      no source at hand: any use of that movement is NEEDS REVIEW, no number is invented.
+LIMITS. Four kinds, always named in the finding. None of them is a hard maximum of the human body.
+  chart        an ARTISTIC limit of this project: grey3d/joint_check.py (the owner's reference chart, with its HARD limit) or gate/species.json. Used
+               unchanged. Inside: PASS. Between the chart and HARD: NEEDS REVIEW. Past HARD: FAIL.
+  provisional  a provisional ENGINEERING limit: a number somebody wrote down from general knowledge so that gross mistakes are caught. No page was read
+               for it. Inside: NEEDS REVIEW, evidence kind "proxy". Outside: FAIL. Within half a degree of rest nothing is being claimed, so that passes.
+               A signed review can accept a pose. It does not turn the number into evidence.
+  cited        PHYSICAL evidence. Allowed only with a whole record (CITATION): the page that was read, the axis it was measured about, the coordinate system,
+               the population, and the rotation coupled to it. NOTHING HERE IS CITED TODAY. Published studies give a spread by age and sex, not a maximum,
+               so even a cited range says what was measured in some people and no more.
+  none         no number at hand: any use of that movement is NEEDS REVIEW, and none is invented.
+THUMB BASE. A review of this file quoted one study of that joint: flexion 21.7 +/- 6.8, extension 19.5 +/- 5.7, abduction 51.1 +/- 5.5 degrees, about axes that
+are not the ones here. It was not read for this file, does not support the +15 cap of thumb1 flex, and changed no number.
 The limits in a file must equal the ones here: a file cannot loosen them. Another species needs its own topology, in reviewed code."""
 import json, math
 from collections import namedtuple
@@ -40,7 +47,7 @@ import numpy as np
 from common import SPECIES, Tally, angle, finding, guarded, number, point, register, sha_file, stamp, unit
 import joint_check as JC, figure as FIG
 
-VERSION = 'skl-1'; FORMAT = 'skeleton-1'; TOPOLOGY = 'human-1'
+VERSION = 'skl-2'; FORMAT = 'skeleton-1'; TOPOLOGY = 'human-1'
 FINGERS = ('thumb', 'index', 'middle', 'ring', 'little')
 PARENT = {'pelvis': None, 'spine1': 'pelvis', 'spine2': 'spine1', 'chest': 'spine2', 'neck': 'chest', 'head': 'neck', 'head_top': 'head'}
 for _s in 'LR':
@@ -57,25 +64,31 @@ Range = namedtuple('Range', 'lo hi hard_lo hard_hi kind source')
 _H = SPECIES['human']; _M = _H['margin']; _C, _X = JC.CHART, JC.HARD
 def _chart(lo, hi, hard_lo, hard_hi, source='grey3d/joint_check.py'): return Range(lo, hi, hard_lo, hard_hi, 'chart', source)
 def _species(lo, hi): return Range(lo, hi, round(lo * _M, 6), round(hi * _M, 6), 'chart', 'gate/species.json (human, margin 1.08)')
-def _cited(lo, hi): return Range(lo, hi, lo, hi, 'cited', 'AAOS 1965, not re-read')
+def _provisional(lo, hi): return Range(lo, hi, lo, hi, 'provisional', 'provisional engineering limit, no source read')
+CITATION = ('page', 'axis', 'coordinate', 'population', 'coupled_rotation')
+def cited(lo, hi, record):
+    """a limit from a page somebody read. record: what CITATION lists, each in words"""
+    gone = [k for k in CITATION if not (isinstance(record, dict) and isinstance(record.get(k), str) and record[k].strip())]
+    if gone: raise ValueError(f'not a citation, it does not record: {", ".join(gone)}')
+    return Range(lo, hi, lo, hi, 'cited', '; '.join(f'{k}: {record[k]}' for k in CITATION))
 _NONE = Range(None, None, None, None, 'none', 'no source')
 # kind of joint -> (order of its axes, {movement: (axis, sign, mirrored between sides?, limit)})
 MOVES = {
-    'spine': ('yxz', dict(twist=('y', -1, False, _species(-_H['spine_twist'], _H['spine_twist'])), flex=('x', 1, False, _species(-_H['spine_bend_back'], _H['spine_bend_forward'])), side=('z', 1, False, _cited(-35, 35)))),
-    'neck': ('yxz', dict(turn=('y', -1, False, _species(-_H['neck_turn'], _H['neck_turn'])), flex=('x', 1, False, _species(-_H['neck_up'], _H['neck_down'])), side=('z', 1, False, _cited(-45, 45)))),
+    'spine': ('yxz', dict(twist=('y', -1, False, _species(-_H['spine_twist'], _H['spine_twist'])), flex=('x', 1, False, _species(-_H['spine_bend_back'], _H['spine_bend_forward'])), side=('z', 1, False, _provisional(-35, 35)))),
+    'neck': ('yxz', dict(turn=('y', -1, False, _species(-_H['neck_turn'], _H['neck_turn'])), flex=('x', 1, False, _species(-_H['neck_up'], _H['neck_down'])), side=('z', 1, False, _provisional(-45, 45)))),
     'clavicle': ('zyx', {'raise': ('z', 1, True, _NONE), 'forward': ('y', -1, True, _NONE)}),
-    'shoulder': ('xzy', dict(flex=('x', -1, False, _chart(-_C['shoulder_extension'], _C['shoulder_flexion'], -_X['shoulder_extension'], _X['shoulder_flexion'])), abd=('z', 1, True, _cited(-45, 180)), rot=('y', -1, True, _cited(-90, 70)))),
-    'elbow': ('xzy', dict(flex=('x', -1, False, _chart(0, _C['elbow'], 0, _X['elbow'])), pron=('y', -1, True, _cited(-80, 80)))),
-    'wrist': ('zxy', dict(flex=('z', -1, True, _species(-_H['wrist_bend'][1], -_H['wrist_bend'][0])), dev=('x', -1, False, _cited(-30, 20)))),
+    'shoulder': ('xzy', dict(flex=('x', -1, False, _chart(-_C['shoulder_extension'], _C['shoulder_flexion'], -_X['shoulder_extension'], _X['shoulder_flexion'])), abd=('z', 1, True, _provisional(-45, 180)), rot=('y', -1, True, _provisional(-90, 70)))),
+    'elbow': ('xzy', dict(flex=('x', -1, False, _chart(0, _C['elbow'], 0, _X['elbow'])), pron=('y', -1, True, _provisional(-80, 80)))),
+    'wrist': ('zxy', dict(flex=('z', -1, True, _species(-_H['wrist_bend'][1], -_H['wrist_bend'][0])), dev=('x', -1, False, _provisional(-30, 20)))),
     # joint_check measures the thigh against the spine line and says 45 (forward) and 30 (back) of its hip figures belong to the spine
-    'hip': ('xzy', dict(flex=('x', -1, False, _chart(-(_C['hip_extension'] - 30), _C['hip_flexion'] - 45, -(_X['hip_extension'] - 30), _X['hip_flexion'] - 45, 'grey3d/joint_check.py less its spine share')), abd=('z', 1, True, _cited(-30, 45)), rot=('y', -1, True, _cited(-45, 45)))),
+    'hip': ('xzy', dict(flex=('x', -1, False, _chart(-(_C['hip_extension'] - 30), _C['hip_flexion'] - 45, -(_X['hip_extension'] - 30), _X['hip_flexion'] - 45, 'grey3d/joint_check.py less its spine share')), abd=('z', 1, True, _provisional(-30, 45)), rot=('y', -1, True, _provisional(-45, 45)))),
     'knee': ('xzy', dict(flex=('x', 1, False, _chart(-_C['knee_wrong_way'], _C['knee'], -_X['knee_wrong_way'], _X['knee'])))),
-    'ankle': ('xzy', dict(flex=('x', -1, False, _species(*_H['ankle_bend'])), inv=('z', -1, True, _cited(-15, 35)))),
-    'ball': ('xzy', dict(flex=('x', -1, False, _cited(-45, 70)))),
-    'finger1': ('zxy', dict(flex=('z', -1, True, _cited(-45, 90)), spread=('x', -1, False, _NONE))),
-    'finger2': ('zxy', dict(flex=('z', -1, True, _cited(0, 100)))), 'finger3': ('zxy', dict(flex=('z', -1, True, _cited(0, 90)))),
-    'thumb1': ('zxy', dict(opp=('z', -1, True, _cited(0, 70)), flex=('x', 1, False, _cited(-20, 15)))),
-    'thumb2': ('xzy', dict(flex=('x', 1, False, _cited(0, 50)))), 'thumb3': ('xzy', dict(flex=('x', 1, False, _cited(-20, 80)))),
+    'ankle': ('xzy', dict(flex=('x', -1, False, _species(*_H['ankle_bend'])), inv=('z', -1, True, _provisional(-15, 35)))),
+    'ball': ('xzy', dict(flex=('x', -1, False, _provisional(-45, 70)))),
+    'finger1': ('zxy', dict(flex=('z', -1, True, _provisional(-45, 90)), spread=('x', -1, False, _NONE))),
+    'finger2': ('zxy', dict(flex=('z', -1, True, _provisional(0, 100)))), 'finger3': ('zxy', dict(flex=('z', -1, True, _provisional(0, 90)))),
+    'thumb1': ('zxy', dict(opp=('z', -1, True, _provisional(0, 70)), flex=('x', 1, False, _provisional(-20, 15)))),
+    'thumb2': ('xzy', dict(flex=('x', 1, False, _provisional(0, 50)))), 'thumb3': ('xzy', dict(flex=('x', 1, False, _provisional(-20, 80)))),
 }
 GROUPS = {'spine': ('spine1', 'spine2', 'chest'), 'neck': ('neck', 'head')}         # a limit the sources give for the whole column: judged on the sum
 
@@ -334,12 +347,17 @@ def _outline_ok(q):
 
 
 # ------------------------------------------------------------------------------------------------ the gate
-LEN_TOL = .005          # a posed bone against its own rest length. Numbers, not drawing: rounding only
-FK_TOL = .001           # metres between a stored joint and the one its rotations give: contract 2.1
-OFF_AXIS = 1.           # degrees a joint may turn about an axis it does not have. Rounding only
-SOCKET = .5             # left and right sockets must be at least this share of their rest distance apart
+# All of these are ENGINEERING tolerances: chosen here, for the reason given, and taken from no study. (value, unit, reason)
+TOLERANCES = {
+    'LEN_TOL': (.005, 'share of the bone', 'a posed bone against its own rest length. These are numbers and not a drawing, so only rounding of stored positions is allowed for'),
+    'FK_TOL': (.001, 'metre', 'a stored joint against the one its rotations give. Contract 2.1 sets 1 mm; it too is an engineering figure, for rounding'),
+    'OFF_AXIS': (1., 'degree', 'turning about an axis the joint does not have. The right amount is none; one degree absorbs rounded quaternions'),
+    'SOCKET': (.5, 'share of the rest distance', 'left and right sockets closer than half their rest distance are taken for one shared point. Shrugging and leaning keep them well above it; not measured on people'),
+    'REST': (.5, 'degree', 'a movement this near to rest is no movement. Rounding'),
+}
+LEN_TOL, FK_TOL, OFF_AXIS, SOCKET, REST = (v[0] for v in TOLERANCES.values())
 WANT = {
-    'SKL-01': 'the skeleton has every joint, patch and trusted limit, from a named sheet, with separate left and right sockets on their own sides',
+    'SKL-01': 'the skeleton has every joint, patch and trusted limit, with separate left and right sockets on their own sides, and every length, part, radius, frame and patch is the one its own character sheet gives',
     'SKL-02': 'every joint movement of the pose is inside its limits, about axes the joint has',
     'SKL-03': 'every bone of the posed body has its rest length, and the stored joints are where the stored rotations put them',
     'SKL-04': 'measured from the joint positions: elbows, knees and hips inside the reference chart, no knee bent backwards',
@@ -347,16 +365,40 @@ WANT = {
 }
 
 
-def check_build(data):
-    wrong = problems(data); who = str(data.get('character', '?')) if isinstance(data, dict) else '?'
-    return [finding('SKL-01', 'FAIL' if wrong else 'PASS', who, WANT['SKL-01'], '; '.join(wrong)[:400] or f"{len(JOINTS)} joints and {len(data['patches'])} patches from sheet {data['sheet']['id']}", ['joints'] if wrong else JOINTS, unit='joint')]
+FROM_SHEET = ('sheet', 'character', 'height', 'offsets', 'parts', 'patches')
 
 
-def stamp_build(data, sha): return stamp(check_build(data), 'skeleton file', sha, 'character/skeleton.py', VERSION, 'skeleton file', artifact_version=data.get('version', 0), parents=[data.get('sheet', {}).get('sha256')])
+def _alike(a, b):
+    """the same data, numbers to a micrometre"""
+    if number(a) and number(b): return abs(a - b) <= 1e-6
+    if isinstance(a, dict) and isinstance(b, dict): return set(a) == set(b) and all(_alike(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)): return len(a) == len(b) and all(map(_alike, a, b))
+    return type(a) == type(b) and a == b
+
+
+def check_build(data, sheet=None, sheet_sha256=None):
+    """SKL-01. sheet: the character sheet's data as it is now, and its SHA-256. The skeleton is built again from it and compared: a body that is
+    sound in itself but belongs to another sheet fails. Without the sheet that half is NEEDS REVIEW."""
+    wrong = problems(data); who = str(data.get('character', '?')) if isinstance(data, dict) else '?'; s = Tally('SKL-01', who, WANT['SKL-01'], JOINTS + FROM_SHEET, 'joint or field')
+    if wrong: s.bad('joints', '; '.join(wrong)[:400]); return s.out
+    for j in JOINTS: s.ok(j)
+    if sheet is None or not sheet_sha256: [s.ask(k, 'the character sheet was not given, so this was not compared with it') for k in FROM_SHEET]; return s.close(f'{len(JOINTS)} joints sound in themselves')
+    want = build(sheet, sheet_sha256, data['version']); offsets_ = lambda d: {j['name']: j['offset'] for j in d['joints']}
+    for k in FROM_SHEET:
+        a, b = (offsets_(data), offsets_(want)) if k == 'offsets' else (data[k], want[k])
+        if _alike(a, b): s.ok(k); continue
+        which = sorted(n for n in set(a) | set(b) if not _alike(a.get(n), b.get(n))) if isinstance(a, dict) else []
+        s.bad(k, f'not what sheet {sheet["id"]} gives' + (f': {", ".join(which[:6])}' + (f' and {len(which) - 6} more' if len(which) > 6 else '') if which else f': {a} here, {b} there'))
+    return s.close(f"{len(JOINTS)} joints, {len(data['parts'])} parts and {len(data['patches'])} patches as sheet {data['sheet']['id']} gives them")
+
+
+def stamp_build(data, sha, sheet=None, sheet_sha256=None, **at):
+    return stamp(check_build(data, sheet, sheet_sha256), 'skeleton file', sha, 'character/skeleton.py', VERSION, 'skeleton file', artifact_version=data.get('version', 0), parents=[data.get('sheet', {}).get('sha256'), sheet_sha256], **at)
 
 
 def check_pose(skel, pose):
-    """SKL-02 on movements in degrees. The columns (spine, neck) are judged on their sum: that is what the sources give."""
+    """SKL-02 on movements in degrees. The columns (spine, neck) are judged on their sum: that is what the chart gives.
+    A movement inside a provisional limit is NEEDS REVIEW with evidence kind "proxy", never PASS; outside it is FAIL."""
     total = {}
     for j, a in pose.items():
         if j == 'root': continue
@@ -366,14 +408,15 @@ def check_pose(skel, pose):
         r = limit(j, name); e = f'{j} {name}'; text = f'{v:.1f} degrees'
         if not number(v): s.bad(e, 'not a number')
         elif r.kind == 'none':
-            if abs(v) > .5: s.ask(e, f'{text}: no source gives a limit for this movement')
+            if abs(v) > REST: s.ask(e, f'{text}: no source gives a limit for this movement')
             else: s.ok(e)
         elif name == 'flex' and j[1:] == 'shoulder' and v < r.lo and abs(total.get((j, 'abd'), 0)) > 60: s.ask(e, f'{text}: the arm lies near the side axis, where forward and back cannot be told apart')
         elif not r.hard_lo - 1e-6 <= v <= r.hard_hi + 1e-6: s.bad(e, f'{text}, possible {r.lo:g} to {r.hi:g} ({r.kind}: {r.source})')
         elif not r.lo - 1e-6 <= v <= r.hi + 1e-6: s.ask(e, f'{text} is a stretch: past {r.lo:g} to {r.hi:g} but under the hard limit ({r.source})')
+        elif r.kind == 'provisional' and abs(v) > REST: s.ask(e, f'{text}: inside {r.lo:g} to {r.hi:g}, but that is a provisional engineering limit with no source behind it', 'proxy')
         else: s.ok(e)
     if not total: s.ok('rest stance')
-    return s.close(f'{len(total)} movements in range; joints not named are at rest. Limits of kind "cited" still need a reviewer')
+    return s.close(f'{len(total)} movements inside the chart or at rest; joints not named are at rest')
 
 
 def check_local(skel, root, local, joints=None):
@@ -487,9 +530,9 @@ def _sides(skel, J, facing):
 _T = 'f2_character:'; _OK = [_T + 'poses in range']
 def _r(id, inputs, unit_, tol, src, controls, faults): return register(id, WANT[id], 'every character' if id == 'SKL-01' else 'every character in every sample', inputs, unit_, tol, src, controls, [_T + f for f in faults])
 REGISTRY = [
-    _r('SKL-01', ['skeleton-1'], 'joint', 'none', 'exact', [_T + 'skeleton bodies'], ['skeleton one shoulder point for both sides', 'skeleton limits loosened']),
-    _r('SKL-02', ['skeleton-1', 'motion-3'], 'joint movement', dict(limits='per joint, MOVES', off_axis_degrees=OFF_AXIS), 'joint_check.py and species.json unchanged; AAOS 1965 values written from general knowledge need a reviewer; clavicle and finger spread have no source', _OK, ['pose knee backwards', 'pose finger backwards', 'pose unsourced movement', 'local knee turned sideways']),
-    _r('SKL-03', ['skeleton-1', 'motion-3'], 'bone', dict(length=LEN_TOL, metres=FK_TOL), 'engineering choice: rounding of stored numbers only', _OK, ['joints forearm stretched', 'local joints disagree with rotations']),
+    _r('SKL-01', ['skeleton-1'], 'joint or field', 1e-6, 'engineering: rounding of stored numbers', [_T + 'skeleton bodies'], ['skeleton of another body', 'skeleton radius changed', 'skeleton one shoulder point for both sides', 'skeleton limits loosened']),
+    _r('SKL-02', ['skeleton-1', 'motion-3'], 'joint movement', dict(limits='per joint, MOVES', off_axis_degrees=OFF_AXIS, rest_degrees=REST), 'chart: joint_check.py and species.json unchanged, artistic. provisional: engineering limits with no source read, inside them NEEDS REVIEW. clavicle and finger spread: no number. off axis and rest: engineering, rounding', [_T + 'pose inside the chart'], ['pose inside a provisional limit only', 'pose knee backwards', 'pose finger backwards', 'pose unsourced movement', 'local knee turned sideways']),
+    _r('SKL-03', ['skeleton-1', 'motion-3'], 'bone', dict(length=LEN_TOL, metres=FK_TOL), 'engineering: rounding of stored numbers only (TOLERANCES)', _OK, ['joints forearm stretched', 'local joints disagree with rotations']),
     _r('SKL-04', ['motion-3'], 'joint measure', 'joint_check.py CHART and HARD', 'grey3d/joint_check.py unchanged', _OK, ['joints knee backwards', 'joints knee a little backwards']),
-    _r('SKL-05', ['skeleton-1', 'motion-3'], 'pair', dict(socket_share=SOCKET), 'engineering choice', _OK, ['joints one shoulder point', 'joints sides swapped', 'joints thumb reversed', 'joints wrong hand']),
+    _r('SKL-05', ['skeleton-1', 'motion-3'], 'pair', dict(socket_share=SOCKET), 'engineering (TOLERANCES)', _OK, ['joints one shoulder point', 'joints sides swapped', 'joints thumb reversed', 'joints wrong hand']),
 ]
