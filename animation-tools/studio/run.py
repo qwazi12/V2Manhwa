@@ -216,9 +216,11 @@ def run(project,out=None,quiet=False,release=None):
         except Exception: fx=False
         if not a or sha(p)!=a['sha256'] or bool(a.get('draft'))!=fx or a.get('draws')!=shows: m.register(i,kind,rel(p),draft=fx,draws=shows,note='given to the project'+(' as a FIXTURE: a draft, never releasable' if fx else ''))
         return i
-    def source(f):
+    def source(f,declared=None):
         p=(R/f).resolve(); i='src:'+(os.path.relpath(p,R) if inside(p,(R,)) else os.path.relpath(p,home)); a=m.d['artifacts'].get(i)
-        if not a or sha(p)!=a['sha256']: m.register(i,'code' if p.suffix=='.py' else 'data',rel(p))
+        kind=declared if declared in ('panel','data','report') else 'code' if p.suffix=='.py' else 'data'
+        if a and a['kind']!=kind: raise ValueError(f'{i} was registered as {a["kind"]}; not as {kind}. Register a new typed artifact through migration, not relabeling.')
+        if not a or sha(p)!=a['sha256']:m.register(i,kind,rel(p))
         return i
     def a_film(more=()): return bool(P.get('plan') or P.get('coverage')) or any(k not in POL['raw'] and k not in POL['parts'] for k in [a['kind'] for a in m.d['artifacts'].values()]+list(more))
     def above(ids): return list(dict.fromkeys([*ids,*sorted(set().union(*(m._upstream(i) for i in ids)))])) if ids else []
@@ -259,7 +261,7 @@ def run(project,out=None,quiet=False,release=None):
                     made[sid]=[given(f,kind,((st.get('assets') or {}).get(f) or {}).get('draws')) for f in st['files']]; row.update(state='REGISTERED',makes=made[sid],draft=any(m.d['artifacts'][i].get('draft') for i in made[sid]))
                     for i in made[sid]: row['gates'][i]=gateset.run_gates(m,i,POL,gateset.Ctx(R,P,m.file(i),None,m,i))
                     log('INFO',f"{len(made[sid])} {kind} file(s) on record"+(' (FIXTURE: draft)' if row['draft'] else ''),stage=sid,state='REGISTERED'); continue
-                made[sid]=[source(f) for f in st['files']]; row.update(state='REGISTERED',makes=made[sid]); log('INFO',f"{len(made[sid])} source files on record",stage=sid,state='REGISTERED'); continue
+                made[sid]=[source(f,kind) for f in st['files']]; row.update(state='REGISTERED',makes=made[sid]); log('INFO',f"{len(made[sid])} source files on record",stage=sid,state='REGISTERED'); continue
             need=st.get('needs',[]); dead=[n for n in need if n not in made]
             if dead: row.update(state='BLOCKED',why=[f'needs stage {n}, which did not complete' for n in dead]); log('WARN','blocked',stage=sid,state='BLOCKED'); continue
             ins=[i for n in need for i in made[n]]; cwd=R/st.get('cwd','.')
@@ -295,7 +297,13 @@ def run(project,out=None,quiet=False,release=None):
                 if lost: row.update(state='FAILED',why=[f'OUT could not be pointed at the version of {i} on record, so this stage was not run on it' for i in lost]); log('ERROR','inputs could not be brought in line with the record',stage=sid,state='FAILED'); continue
                 tries=1+int(st.get('retries',1)); ok=False; sd=None; why=''
                 for k in range(tries):
-                    row['attempts']=k+1; sd=stg/f'{sid}-{k+1}'; sd.mkdir(); began=now(); (stg/'inputs.json').write_text(json.dumps({i:dict(version=m.d['artifacts'][i]['version'],fingerprint=m.d['artifacts'][i]['fp'],sha256=m.d['artifacts'][i]['sha256']) for i in ins}))
+                    row['attempts']=k+1; sd=stg/f'{sid}-{k+1}'; sd.mkdir(); began=now()
+                    # A worker receives the runner's exact authorized direct
+                    # inputs, not the writable manifest or guessed output links.
+                    inputs={}
+                    for i in ins:
+                        a=m.d['artifacts'][i];inputs[i]=dict(version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],path=str(m.file(i).resolve()),kind=a['kind'],draft=bool(a.get('draft')),draws=a.get('draws'),parents=a['parents'])
+                    tmp=stg/f'inputs-{sid}-{k+1}.json';tmp.write_text(json.dumps(inputs,sort_keys=True));os.chmod(tmp,0o444);os.replace(tmp,stg/'inputs.json')
                     with open(out/'logs'/f'{sid}.log','a') as lf:
                         lf.write(f'--- {now()} run {rid} attempt {k+1}\n'); lf.flush()
                         try: rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode

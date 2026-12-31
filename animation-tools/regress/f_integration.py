@@ -3,7 +3,7 @@ import copy,json,os,stat,subprocess,sys,tempfile,unittest
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'regress')]
 from manifest import Manifest,sha
-import gateset as GS,findings as F,policy as PL,rigcontract as RC,observe as OBS
+import gateset as GS,findings as F,policy as PL,rigcontract as RC,observe as OBS,keys
 
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -23,6 +23,9 @@ class Tests(unittest.TestCase):
             self.assertIn('receipt ',m.d['artifacts'][i]['note']);self.assertFalse(m.file(i).stat().st_mode&0o222);self.assertTrue((m.file(i).parent/'.receipt.json').is_file())
         side=m.file('first').parent/'sidecar.txt';self.assertFalse(side.stat().st_mode&0o222);_,b=self.run_project();self.assertEqual([s['state'] for s in b['stages']],['REGISTERED','CURRENT','CURRENT'])
         side.chmod(0o644);side.write_text('changed');_,b=self.run_project();self.assertEqual(b['stages'][1]['state'],'RAN',b['stages'])
+    def test_declared_panel_kind_is_preserved_in_actual_runner(self):
+        self.project(lambda q:q['stages'][0].update(kind='panel'));_,r=self.run_project();m=Manifest(self.out/'manifest.json');self.assertEqual(m.d['artifacts']['src:raw.txt']['kind'],'panel');self.assertFalse(any(x['code']=='LINEAGE FAIL' for x in r['release']['problems']),r)
+        self.project();c,r=self.run_project();self.assertEqual(c,1,r);self.assertEqual(r['stages'][0]['state'],'FAILED');self.assertIn('not as data',str(r['stages'][0]['why']))
     def test_output_symlink_rejected_without_touching_input(self):
         def edit(q):q['stages'][1]['run']=['{py}','-c','import os,sys; os.symlink(sys.argv[1],sys.argv[2])',str(self.raw),'{stage}/first.txt']
         self.project(edit);mode=stat.S_IMODE(self.raw.stat().st_mode);c,r=self.run_project();self.assertEqual(c,1,r);self.assertEqual(r['stages'][1]['state'],'FAILED');self.assertEqual(stat.S_IMODE(self.raw.stat().st_mode),mode);self.assertFalse((self.out/'first.txt').exists())
@@ -45,6 +48,20 @@ class Tests(unittest.TestCase):
         f['evidence'].update(version=2,sha256=a['sha256'],checker='studio/observer.py');e=F.shaped([f],a,'gates/rigcontract.py','r')[0];self.assertEqual(e['verdict'],'FAIL');self.assertIn('checker not in',e['observed'])
     def test_given_unsigned_is_explicit_report_blocker(self):
         p=self.design();q=dict(name='given-fixture',source=dict(origin='synthetic only'),stages=[dict(id='given',kind='design',files=[str(p)],assets={str(p):dict(sha256=sha(p),**{'is':'model sheet fixture'})})]);self.p.write_text(json.dumps(q));self.run_project();m=Manifest(self.out/'manifest.json');m.record('design:sheet','design','PASS',[PL.rec('D','PASS','unsigned typed claim')],rule_version='owner-design-1');c,r=self.run_project();codes={p['code'] for p in r['release']['problems']};self.assertTrue(r['release']['blocked']);self.assertIn('UNSIGNED',codes);self.assertIn('NOT AUTHORISED',codes)
+    def test_generic_review_cannot_supply_missing_typed_evidence(self):
+        trust,people=keys.make(self.home/'outside-keys',{'reviewer':'reviewer'});base=self.home/'review-project';base.mkdir();p=base/'item.json';p.write_text('{}');m=Manifest(base/'manifest.json',project='review-fixture',trust=trust);m.register('x','data',p.name)
+        def line(kind,units,missing,rate=24):return dict(rule='CHECK',verdict='NEEDS REVIEW',observed='human judgment requested',entity='ada',unit='frame',units=units,missing_units=missing,rate=rate,key='typed:'+str(rate),evidence={'kind':kind})
+        for f in (line('declared',[4],[]),line('proxy',[],[4]),line('measured',[4],[5])):
+            m.record('x','g','NEEDS REVIEW',[f],rule_version='r');at=m.findings('x','g')[0]
+            with self.assertRaisesRegex(ValueError,'lacks required'):m.resolve('x','g',at['finding'],people['reviewer'],'looked at it','fixture',rule_version='r')
+            self.assertEqual(len(m.findings('x','g')),1)
+        m.record('x','g','NEEDS REVIEW',[line('proxy',[4],[],24),line('proxy',[4],[],48)],rule_version='r');a,b=m.findings('x','g');self.assertNotEqual(a['finding'],b['finding']);m.resolve('x','g',a['finding'],people['reviewer'],'checked the actual uncertainty','fixture',rule_version='r');self.assertEqual([e['rate'] for e in m.findings('x','g')],[48])
+    def test_exact_adapter_hash_not_arbitrary_relabel(self):
+        a=dict(artifact='motion',version=1,fingerprint='a'*64,sha256='b'*64)
+        f=dict(rule='TMP-01',verdict='PASS',observed='clock clean',entity='film',unit='sample',units=[[0,10]],evidence=dict(kind='measured',checker='gates/temporal.py',artifact='in memory',sha256='c'*64))
+        self.assertEqual(F.shaped([f],a,'gates/temporal.py','tmp')[0]['verdict'],'FAIL')
+        good=F.shaped([f],a,'gates/temporal.py','tmp',verified_transforms={'in memory':'c'*64})[0];self.assertEqual(good['verdict'],'PASS');self.assertEqual(good['evidence']['sha256'],a['sha256']);self.assertEqual(good['evidence']['looked_at']['sha256'],'c'*64)
+        self.assertEqual(F.shaped([f],a,'gates/temporal.py','tmp',verified_transforms={'in memory':'d'*64})[0]['verdict'],'FAIL')
     def test_producer_observer_cannot_supply_trusted_scope(self):
         rec={'observed':{'source':'observer','receipt':{'format':'observation-2','observer':'not-enrolled','units':['ada.hand']}},'image':{'path':'missing.png'}};before=copy.deepcopy(rec);m=Manifest(self.home/'manifest.json');self.assertEqual(OBS.confirm(m,[rec],self.home),[]);raw,ok=OBS.settle(m,rec,self.home);self.assertFalse(ok);self.assertEqual(raw,before)
 

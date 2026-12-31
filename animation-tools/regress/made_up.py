@@ -93,12 +93,11 @@ def cel(spec_file, which, out): spec = load(spec_file); who, side, name = which.
 
 
 # ---------------------------------------------------------------- pictures
-def paint(spec_file, motion, camera, plan, out, *cels):
-    """each layer is cited as the first version of its file, which is what the projects of f_all.py give"""
+def paint(spec_file, motion, camera, plan, out, inputs, *cels):
+    """each layer cites its actual runner input snapshot, not a guessed artifact version"""
     import cv2
-    from manifest import fingerprint
     spec, M, P = load(spec_file), load(motion), load(plan); bad = spec.get('faults', {}); out = Path(out); (out / 'i').mkdir(parents=True, exist_ok=True); yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    layer = {load(c)['shows']: dict(id='cel:' + Path(c).stem, version=1, fingerprint=fingerprint('cel', sha(c), [], None, None, False), sha256=sha(c)) for c in cels}; tint = {load(c)['shows']: load(c)['colours'] for c in cels}
+    record=load(inputs); layer = {load(c)['shows']: dict(id='cel:' + Path(c).stem, **{k:record['cel:'+Path(c).stem][k] for k in ('version','fingerprint','sha256')}) for c in cels}; tint = {load(c)['shows']: load(c)['colours'] for c in cels}
     def png(name, a): data = cv2.imencode('.png', a, [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes(); (out / f'i/{name}.png').write_bytes(data); return dict(path=f'i/{name}.png', sha256=hashlib.sha256(data).hexdigest())
     back = np.stack([95 + 20 * np.sin(xx / 37), 150 + 25 * yy / H, 175 + 20 * np.sin(yy / 23)], -1).astype(np.uint8); plate = png('plate', back); rates = {}
     for fps in spec['fps']:
@@ -135,10 +134,9 @@ def paint(spec_file, motion, camera, plan, out, *cels):
     save(out / 'rendered.json', dict(format='rendered-2', rates=rates))
 
 
-def drawings(spec_file, motion, camera, plan, body, sheet, out, *cels):
+def drawings(spec_file, motion, camera, plan, body, sheet, out, inputs, *cels):
     """drawings-1: one person, one frame, drawn part by part on the skeleton by the rasteriser of character/fixture.py. A fault moves or cuts drawn parts, never the skeleton"""
     import fixture as X, skeleton as SK, assembly as AS
-    from manifest import fingerprint
     spec, M, C, S = load(spec_file), load(motion), load(camera), load(sheet); bad = spec.get('faults', {}); person = spec['people'][0]; w, h = spec['canvas']; s = SK.load(body); a = M['samples'][0]['actors'][person['id']]
     pose = s.grounded(standing(person)); pose['root']['pos'] = a['root']['p']; P, T = s.fk(pose, frames=True); off = max(np.linalg.norm(P[j] - np.array(q)) for j, q in a['joints'].items())
     if off > 1e-4: raise SystemExit(f'the drawn pose is {off} m off the movement')
@@ -147,7 +145,7 @@ def drawings(spec_file, motion, camera, plan, body, sheet, out, *cels):
         if name in bad: k = (bad[name], side); L[k] = L[k].moved(*((22, 0) if side == 'hand' else (0, 16)))
     if 'hole under the neck' in bad:                                     # paint missing in the trunk, where the neck in front of it hides the hole
         t, n = L['C', 'torso'], L['C', 'neck']; both = t.mask & n.mask; ys, xs = np.nonzero(both); t.mask[(np.abs(np.arange(h)[:, None] - ys.mean()) < 6) & (np.abs(np.arange(w)[None] - xs.mean()) < 9) & both] = False
-    img, shows = X.compose(L); out = Path(out); cite = {Path(c).stem: dict(id='cel:' + Path(c).stem, version=1, fingerprint=fingerprint('cel', sha(c), [], None, None, False), sha256=sha(c)) for c in cels}
+    img, shows = X.compose(L); out = Path(out); record=load(inputs); cite = {Path(c).stem: dict(id='cel:' + Path(c).stem, **{k:record['cel:'+Path(c).stem][k] for k in ('version','fingerprint','sha256')}) for c in cels}
     ev = X.evidence(out / 'f0', s, S, person['id'], P, eye, L, img, shows, dict(motion=sha(motion), skeleton=sha(body), camera=sha(camera), plan=sha(plan), layers=list(cite.values())), dict(shot='S1', frame=0, i=0, fps=[spec['fps'][0], 1]), 'renderer')
     for p in ev['observed']['parts']: p['layer'] = 'cel:' + p['id']
     save(out / 'drawings.json', dict(format='drawings-1', frames=[ev], base='f0', reviews=[]))
