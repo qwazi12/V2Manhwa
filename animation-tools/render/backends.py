@@ -121,5 +121,5 @@ def bloodshot(m,policy,request_id,out,exe,scene='studio_scene',timeout=3600):
     except (OSError,ValueError): raise RQ.Refused(['the external tool wrote no readable result.json; nothing it made is accepted'])
     return res,check(q,RQ.files(m,q),res,f.parent)
 
-def _r(id,controls,faults): return dict(id=id,family='render',purpose=WHAT[id],applies_to=['frame','layer','body-part'],inputs=['render-1','render-result-1','motion-3','camera-1','picture-plan-2'],unit='frames',tolerance='gates/rendered.py LANDMARK' if id=='RB-05' else 'exact',tolerance_source='gates/rendered.py',department='render',severity='blocking',controls=controls,faults=faults)
+def _r(id,controls,faults): return dict(id=id,family='render',purpose=WHAT[id],applies_to=['frame','layer','body-part'],inputs=['render-1','render-result-1','motion-3','camera-1','picture-plan-2'],unit='frames',tolerance='gates/rendered.py LANDMARK' if id=='RB-05' else 'exact',tolerance_source='gates/rendered.py',department='render',severity='blocking',controls=['f8:'+x for x in controls],faults=['f8:'+x for x in faults],checker='render/backends.py')
 REGISTRY=[_r('RB-01',['RB-OK'],['RB-OTHER-REQUEST']),_r('RB-02',['RB-OK'],['RB-ONE-MORE','RB-RETIMED']),_r('RB-03',['RB-OK'],['RB-SIZE']),_r('RB-04',['RB-OK'],['RB-LAYER-LOST']),_r('RB-05',['RB-OK','BS-STUB'],['RB-MOVED-LIMB','RB-MOVED-CAMERA'])]

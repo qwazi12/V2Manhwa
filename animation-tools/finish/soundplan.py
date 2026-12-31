@@ -256,7 +256,7 @@ def gate(c):
     except (Bad,ValueError,OSError) as x: return [_finding('SP-01','FAIL',str(x),WHAT['SP-01'],entity='film',units=['plan'],unit='plan',artifact=me,checker=('finish/soundplan.py',VERSION),fault='input',at='input')]
     return check(json.loads(Path(c.file).read_text()),M,S,wind,_named(M,SK),sha(mp),me)
 
-def _r(id,unit,controls,faults): return dict(id=id,family='sound',purpose=WHAT[id],applies_to=['cue','contact','event'],inputs=['sound-plan-2','motion-3','shots-1','wind-1','wind-adapter-pin-1','wind-adapter-contract-1','skeleton-1'],unit=unit,tolerance=SET,tolerance_source='finish/soundplan.py SET: engineering choices, to be reviewed',department='sound',severity='blocking',controls=controls,faults=faults)
+def _r(id,unit,controls,faults): return dict(id=id,family='sound',purpose=WHAT[id],applies_to=['sound-cue','contact','reaction'],inputs=['sound-plan-2','motion-3','shots-1','wind-1','wind-adapter-pin-1','wind-adapter-contract-1','skeleton-1'],unit=unit,tolerance=SET,tolerance_source='finish/soundplan.py SET: engineering choices, to be reviewed',department='sound',severity='blocking',controls=['f8:'+x for x in controls],faults=['f8:'+x for x in faults],checker='finish/soundplan.py')
 REGISTRY=[_r('SP-01','plan',['SP-OK'],['SP-STALE']),_r('SP-02','cues',['SP-OK','SP-RATES'],['SP-LATE','SP-NO-CAUSE']),_r('SP-03','events',['SP-OK'],['SP-NO-CUE','SP-SILENCED']),_r('SP-04','cues',['SP-OK'],['SP-FETCHED']),_r('SP-05','slots',['SP-OK'],['SP-SLOT'])]
 
 if __name__=='__main__':
