@@ -170,18 +170,19 @@ def derive(c,m,rec,a):
     ancestors=[lineage_pin(v) for k,(p,v) in sorted(rec.items()) if k!=c.id]
     return build_scene(guide,R,pin(b),pin(rec[rid][1]),ancestors)
 
-def prepare(m,parent_ids,root,project):
-    """Pure data worker: caller writes JSON atomically and registers it normally."""
+def prepare(m,parent_ids,root,project,*,guard_ids=()):
+    """Pure data worker: selected roles stay direct; guard-only siblings belong
+    to the exact immutable ancestor roster, never to guide/request roles."""
     Manifest,CEL,NG,PG=deps()
     from gateset import Ctx
-    live=Manifest(m.path,project=m.project,trust=m.trust);ids=list(parent_ids)
-    need(len(ids)==len(set(ids)) and ids,'missing/duplicate preview inputs')
+    live=Manifest(m.path,project=m.project,trust=m.trust);ids=list(parent_ids);guards=list(guard_ids)
+    need(len(ids+guards)==len(set(ids+guards)) and ids,'missing/duplicate preview inputs or guards')
     c=Ctx(root,project,live.path,m=live,id=None);rec={}
-    for i in ids:rec.update(PG._closure(live,i,PG._declared(c)))
+    for i in ids+guards:rec.update(PG._closure(live,i,PG._declared(c)))
     need(all(m.d['artifacts'].get(i)==a for i,(p,a) in rec.items()),'stale manifest context')
     d=derive(c,live,rec,dict(parents=[dict(id=i) for i in ids]))
     again=Manifest(m.path,project=m.project,trust=m.trust);replay={}
-    for i in ids:replay.update(PG._closure(again,i,PG._declared(c)))
+    for i in ids+guards:replay.update(PG._closure(again,i,PG._declared(c)))
     need(replay==rec,'preview inputs changed during preparation');return d
 
 def replay(c):
@@ -234,7 +235,7 @@ def runtime_manifest(manifest,id,exe,expected_sha,trust=None):
     In Blender always use pinned trust, never a caller-chosen trust registry.
     """
     sys.path.insert(0,str(ROOT/'studio'))
-    from manifest import Manifest,fingerprint
+    from manifest import Manifest,record_fingerprint,dependency_refs
     m=Manifest(manifest,trust=trust);a=m.d['artifacts'].get(id)
     need(a and a['kind']==KIND and a.get('draft') is True,'not an exact draft preview plan')
     path=m.file(id).resolve();need(path.is_relative_to(m.root.resolve()) and sha(path)==a['sha256']==expected_sha,'preview scene hash/path differs')
@@ -254,8 +255,8 @@ def runtime_manifest(manifest,id,exe,expected_sha,trust=None):
         active.add(j);b=m.d['artifacts'].get(j);need(b is not None,'missing registered preview ancestor')
         if j!=id:need(pins.get(j)==lineage_pin(b),'stale/foreign signed ancestry')
         raw=Path(os.path.abspath(m.root.resolve()/b['path']));need(raw==raw.resolve() and sha(raw)==b['sha256'],'registered preview input missing/changed/symlink')
-        need(fingerprint(b['kind'],b['sha256'],b['parents'],b.get('shot'),b.get('frames'),b.get('draft'),b.get('draws'))==b['fp'],'changed record fingerprint')
-        for ref in b['parents']:
+        need(record_fingerprint(b)==b['fp'],'changed record fingerprint')
+        for ref in dependency_refs(b):
             p=m.d['artifacts'].get(ref['id']);need(p and all(ref.get(k)==p[k] for k in ('id','version','fp','sha256')),'stale parent snapshot')
             walk(ref['id'])
         # Never render a current artifact with an unresolved measured FAIL.

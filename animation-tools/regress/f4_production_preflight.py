@@ -75,6 +75,21 @@ class Controls(unittest.TestCase):
         self.source.write_text('changed');r=self.pre();self.assertEqual(self.stage(r,'work')['execution'],'BLOCKED')
         self.register_source();f=self.out/'wrong.json';f.write_text('wrong direct output');self.m.register('work-result','data','wrong.json',parents=['src:source.json'])
         self.assertEqual(self.stage(self.pre(),'work')['execution'],'BLOCKED')
+    def test_guard_scope_current_and_reverted(self):
+        self.add_stage('work');self.register_source();a=self.register('work')
+        f=self.out/'sibling.json';f.write_text('guard');self.m.register('sibling','data',f.name)
+        self.m.register('work-result','data',a['path'],parents=['src:source.json'],guard_parents=['sibling'])
+        self.assertEqual(self.stage(self.pre(),'work')['execution'],'CURRENT_RECORD')
+        f.write_text('changed');self.m.register('sibling','data',f.name)
+        f.write_text('guard');self.m.register('sibling','data',f.name)
+        self.assertEqual(self.stage(self.pre(),'work')['execution'],'BLOCKED')
+    def test_guard_outside_scope_blocks_before_read(self):
+        self.add_stage('work');self.register_source();a=self.register('work')
+        f=self.root/'undeclared.json';f.write_text('guard');self.m.register('sibling','data',str(f))
+        self.m.register('work-result','data',a['path'],parents=['src:source.json'],guard_parents=['sibling'])
+        with self.assertRaisesRegex(ValueError,'outside declared'):
+            P.safe_artifact(self.m,'work-result',{self.source.resolve()},self.root,self.out)
+        self.assertEqual(self.stage(self.pre(),'work')['execution'],'BLOCKED')
     def test_07_manager_pinned_current_lease_not_worker_liveness(self):
         self.add_stage('work');self.register_source();self.write_project()
         st=self.proj['stages'][-1];req=dict(department='production',capabilities=['python'],resources={'cpu':1},quote_micro=0)

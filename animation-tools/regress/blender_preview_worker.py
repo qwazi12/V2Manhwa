@@ -76,6 +76,19 @@ class Tests(unittest.TestCase):
         self.authorize()
         self.request['pose']='drawing';self.put('request','data',self.request);self.make()
         with self.assertRaisesRegex(ValueError,'owner diagnostic permission'):W.command(self.ctx(),'/usr/bin/false')
+    def test_guard_only_scene_exact_permission(self):
+        self.put('sibling','data',{'format':'nonrole-control','value':1})
+        self.plan=W.prepare(self.m,self.parents,R,{},guard_ids=['sibling'])
+        p=self.base/'preview.json';p.write_bytes(W.canon(self.plan))
+        self.m.register('preview','native-preview-plan',p.name,parents=self.parents,guard_parents=['sibling'],draft=True)
+        self.assertIn('sibling',{x['id'] for x in self.plan['ancestors']})
+        self.assertEqual({x['id'] for x in self.m.d['artifacts']['preview']['parents']},set(self.parents))
+        self.authorize();self.assertFalse(W.command(self.ctx(),'/usr/bin/false')['runnable'])
+        self.put('sibling','data',{'format':'nonrole-control','value':2})
+        self.put('sibling','data',{'format':'nonrole-control','value':1})
+        with self.assertRaises(ValueError):W.runtime_manifest(self.m.path,'preview','/usr/bin/false',self.m.d['artifacts']['preview']['sha256'],trust=self.m.trust)
+    def test_guard_cannot_be_required_request(self):
+        with self.assertRaises(ValueError):W.prepare(self.m,['guides'],R,{},guard_ids=['request'])
     def test_current_failed_ancestor(self):
         self.authorize()
         self.m.record('motion','test-fixture-failure','FAIL',[dict(rule='TEST',verdict='FAIL',observed='planted native fail')],rule_version='test')

@@ -27,6 +27,22 @@ from grey3d.motion3_clock import MotionClock
 import gateset as GS
 
 class Tests(unittest.TestCase):
+    def test_guarded_diagnostic_closure_not_role(self):
+        import tempfile
+        from manifest import Manifest
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);m=Manifest(p/'manifest.json','guarded')
+            for id,kind,body in [('selected','data','{}'),('guard','report','{"format":"private-grey-preview-receipt-1"}')]:
+                f=p/(id+'.json');f.write_text(body);m.register(id,kind,f.name,draft=True)
+            f=p/'proof.json';f.write_text('{}');m.register('proof',P.PROOF_KIND,f.name,parents=['selected'],guard_parents=['guard'],draft=True)
+            c=GS.Ctx(ROOT,{},f,m=m,id='proof');live,a,tree,parents=P.typed_parents(c,P.PROOF_KIND)
+            self.assertEqual(parents,['selected']);self.assertEqual(set(tree),{'selected','guard','proof'})
+            with self.assertRaises(ValueError):P.pick(live,parents,'report',P.RECEIPT)
+            P.unchanged(live,tree)
+            g=p/'guard.json';orig=g.read_text();g.write_text('{}');m.register('guard','report',g.name,draft=True)
+            g.write_text(orig);m.register('guard','report',g.name,draft=True)
+            with self.assertRaises(ValueError):P.unchanged(live,tree)
+            with self.assertRaises(ValueError):P.typed_parents(c,P.PROOF_KIND)
     def test_exact_live_guide_coverage(self):
         row=dict(rule='NGD-01',entity='guides',verdict='PASS',units=[0,4,10],missing=[],evidence=dict(kind='measured'))
         self.assertTrue(P.exact_guide_witness([row],'guides',[0,4,10]))
