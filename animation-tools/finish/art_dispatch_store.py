@@ -10,7 +10,7 @@ if the process crashed before launch. Never infer a zero charge from a timeout.
 import copy,contextlib,fcntl,json,os,stat,tempfile,time
 from pathlib import Path
 from finish import art_dispatch as AD
-from studio import provider_guard as G,manager as M,signer as SG
+from studio import provider_guard as G,manager as M,signer as SG,art_executor_runtime as RT
 from studio.manifest import Manifest
 FORMAT='private-art-store-1'; AUTH='art-execution-authorization-1'
 class Refused(ValueError):pass
@@ -35,6 +35,8 @@ def live_manifest(m):
 def budget_key(l):return sha({k:l[k] for k in ('project','budget_id','budget_version','budget_sha256','scope_sha256')})
 def base_ledger(b,s):return dict(format='provider-ledger-1',project=b['project'],budget_id=b['id'],budget_version=b['version'],budget_sha256=G.digest(b),scope_sha256=G.digest(s),rows=[])
 def pending(r):return r['status'] in ('reserved','running')
+def digest_terminal(t):return t['receipt_sha256']
+def terminal_status(t):return t['outcome'] if t['outcome'] in ('completed','failed','refused') else 'failed'
 def work_key(a):
     return sha({k:a.get(k) for k in ('project','job_set','jobs','closure_sha256','scope_sha256','adapter')})
 def checked_auth(a):
@@ -52,9 +54,21 @@ def scan(doc,ident,mode,head=None):
         if e['kind']=='DRY_RUN':
             need(mode=='dry-run','dry run cannot enter live/fixture store');fields(body,'ledger request audit');q=body['request'];need(q.get('format')==AD.REQUEST and q.get('may_dispatch') is False and q.get('provider_invoked') is False and q.get('provider',{}).get('adapter')=='dry_run','not a dry-run request');new=AD.check_ledger(body['ledger'],ident['project'],body['ledger']['head']);need(new['rows'][:-1]==dry['rows'] and len(new['rows'])==len(dry['rows'])+1,'nonappend dry-run ledger');row=new['rows'][-1];need(row['kind']=='dispatched' and row['adapter']=='dry_run' and row['request_sha256']==sha(q),'dry-run ledger row/request mismatch');dry=new
         elif e['kind']=='RESERVE':
-            need(mode in ('live','fixture'),'live reservation cannot enter dry run');fields(body,'authorization provider_ledger budget_key provider_decision issued_decision guard_pins');a=checked_auth(body['authorization']);l=body['provider_ledger'];k=body['budget_key'];d=body['provider_decision'];need(k==budget_key(l) and l['project']==ident['project'] and a['project']==ident['project'] and d['status']==('ELIGIBLE_TO_RESERVE' if mode=='live' else 'FIXTURE_ELIGIBLE') and d['fixture']==(mode=='fixture') and d['may_reserve']==(mode=='live') and d['may_launch'] is False,'invalid provider decision/scope');r=l['rows'][-1];aid=r['attempt_id'];prev=ledgers.get(k,dict(l,rows=[]));need(l['rows'][:-1]==prev['rows'] and aid not in attempts and r['status']=='reserved' and r['charged_micro'] is None and r['charge_basis']=='pending' and r['charge_evidence'] is None and all(r[x]==d['reservation'][x] for x in ('attempt_id','reserved_micro','quota_units','credit_units','ordinal')) and r['deadline_ns']==a['reservation']['deadline_ns']==body['issued_decision']['reservation']['deadline_ns']<=d['reservation']['deadline_ns'] and a['issued_ns']<=r['started_ns']<r['deadline_ns'] and a['reservation']==body['issued_decision']['reservation'] and r['ordinal']==len(l['rows']) and r['started_ns']==e['time_ns'],'reservation transition mismatch');attempts[aid]=dict(key=k,authorization=a,request_sha256=d['request_sha256']);ledgers[k]=l
+            need(mode in ('live','fixture'),'live reservation cannot enter dry run');fields(body,'authorization provider_ledger budget_key provider_decision issued_decision guard_pins');a=checked_auth(body['authorization']);l=body['provider_ledger'];k=body['budget_key'];d=body['provider_decision'];need(k==budget_key(l) and l['project']==ident['project'] and a['project']==ident['project'] and d['status']==('ELIGIBLE_TO_RESERVE' if mode=='live' else 'FIXTURE_ELIGIBLE') and d['fixture']==(mode=='fixture') and d['may_reserve']==(mode=='live') and d['may_launch'] is False,'invalid provider decision/scope');r=l['rows'][-1];aid=r['attempt_id'];prev=ledgers.get(k,dict(l,rows=[]));need(l['rows'][:-1]==prev['rows'] and aid not in attempts and r['status']=='reserved' and r['charged_micro'] is None and r['charge_basis']=='pending' and r['charge_evidence'] is None and all(r[x]==d['reservation'][x] for x in ('attempt_id','reserved_micro','quota_units','credit_units','ordinal')) and r['deadline_ns']==a['reservation']['deadline_ns']==body['issued_decision']['reservation']['deadline_ns']<=d['reservation']['deadline_ns'] and a['issued_ns']<=r['started_ns']<r['deadline_ns'] and a['reservation']==body['issued_decision']['reservation'] and r['ordinal']==len(l['rows']) and r['started_ns']==e['time_ns'],'reservation transition mismatch');attempts[aid]=dict(key=k,authorization=a,request_sha256=d['request_sha256'],reserve_event=e['hash'],guard_pins=body['guard_pins'],begin=None,started=None,terminal=None,uncertain=False);ledgers[k]=l
+        elif e['kind'] in ('BEGIN','STARTED','TERMINAL'):
+            need(mode in ('live','fixture'),'runtime transition outside reservation store');fields(body,'attempt_id evidence provider_ledger budget_key');aid=body['attempt_id'];k=body['budget_key'];need(aid in attempts and attempts[aid]['key']==k,'unknown runtime attempt');a=attempts[aid];l=body['provider_ledger'];prev=ledgers[k];need(budget_key(l)==k and len(l['rows'])==len(prev['rows']),'changed runtime ledger scope');rows=copy.deepcopy(prev['rows']);r=next(x for x in rows if x['attempt_id']==aid);need(pending(r) and a['terminal'] is None,'runtime attempt already terminal/settled');x=body['evidence']
+            if e['kind']=='BEGIN':
+                need(a['begin'] is None and x==RT.begin_scope(a['authorization'],x['backend'],a['reserve_event'],r,e['time_ns'],x['lease_sha256']),'duplicate/invalid begin');a['begin']=x
+            elif e['kind']=='STARTED':
+                need(a['begin'] is not None and a['started'] is None and not a['uncertain'],'unclaimed or uncertain process start');RT.process_scope(a['authorization'],a['begin'],x,e['time_ns']);need(not any(v['started'] and (v['started']['process_id'],v['started']['boot_sha256'],v['started']['process_start_ns'])==(x['process_id'],x['boot_sha256'],x['process_start_ns']) for v in attempts.values()),'process identity reused');a['started']=x;r['status']='running'
+            else:
+                need(a['begin'] is not None,'terminal without begin evidence');done=RT.terminal_scope(a['authorization'],a['begin'],a['started'],x,e['time_ns'])
+                if done:
+                    need(not a['uncertain'] or x['independent_reconciliation'],'uncertain prior observation needs independent reconciliation');a['terminal']=x
+                else:a['uncertain']=True
+            need(rows==l['rows'],'runtime transition alters another budget row');ledgers[k]=l
         elif e['kind']=='SETTLE':
-            need(mode in ('live','fixture'),'dry run cannot settle charges');fields(body,'attempt_id status charge_basis charged_micro charge_evidence provider_ledger budget_key terminal_evidence_sha256');aid=body['attempt_id'];k=body['budget_key'];need(aid in attempts and attempts[aid]['key']==k and k in ledgers,'unknown reservation');l=body['provider_ledger'];prev=ledgers[k];need(budget_key(l)==k and len(l['rows'])==len(prev['rows']),'budget history changed');rows=copy.deepcopy(prev['rows']);r=next(x for x in rows if x['attempt_id']==aid);need(pending(r) and body['status'] in ('completed','failed','refused') and AD.whole(body['charged_micro']) and body['charged_micro']<=r['reserved_micro'] and body['charge_basis'] in ('provider-ledger','observed-subscription-no-paid') and G.hash_ok(body['terminal_evidence_sha256']),'invalid/nonterminal/unknown settlement');r.update(status=body['status'],charged_micro=body['charged_micro'],charge_basis=body['charge_basis'],charge_evidence=body['charge_evidence']);need(rows==l['rows'],'settlement alters other history');ledgers[k]=l
+            need(mode in ('live','fixture'),'dry run cannot settle charges');fields(body,'attempt_id status charge_basis charged_micro charge_evidence provider_ledger budget_key terminal_evidence_sha256');aid=body['attempt_id'];k=body['budget_key'];need(aid in attempts and attempts[aid]['key']==k and k in ledgers,'unknown reservation');l=body['provider_ledger'];prev=ledgers[k];need(budget_key(l)==k and len(l['rows'])==len(prev['rows']),'budget history changed');rows=copy.deepcopy(prev['rows']);r=next(x for x in rows if x['attempt_id']==aid);need(pending(r) and attempts[aid]['terminal'] is not None and body['terminal_evidence_sha256']==digest_terminal(attempts[aid]['terminal']) and terminal_status(attempts[aid]['terminal'])==body['status'] and body['status'] in ('completed','failed','refused') and AD.whole(body['charged_micro']) and body['charged_micro']<=r['reserved_micro'] and body['charge_basis'] in ('provider-ledger','observed-subscription-no-paid') and G.hash_ok(body['terminal_evidence_sha256']),'invalid/nonterminal/unknown settlement');r.update(status=body['status'],charged_micro=body['charged_micro'],charge_basis=body['charge_basis'],charge_evidence=body['charge_evidence']);need(rows==l['rows'],'settlement alters other history');ledgers[k]=l
         else:raise Refused('unknown durable art event')
     need(doc['head']==h and (head is None or head==h),'stale/corrupt journal head');return dict(head=h,last=last,ledgers=ledgers,attempts=attempts,dry=dry)
 
@@ -127,13 +141,45 @@ class Store:
             for aid,old in s['attempts'].items():
                 if work_key(old['authorization'])!=work_key(a):continue
                 oldrow=next(x for x in s['ledgers'][old['key']]['rows'] if x['attempt_id']==aid)
-                need(oldrow['status'] in ('failed','refused'),'same work is already reserved, has uncertain outcome, or completed')
+                need(oldrow['status'] in ('failed','refused') and old.get('terminal') and old['terminal']['outcome'] not in ('cap','timeout','unknown'),'same work is already reserved, has uncertain outcome, or completed')
+            need(not any(pending(x) and (s['attempts'][x['attempt_id']]['started'] is None or s['attempts'][x['attempt_id']]['uncertain']) for ll in s['ledgers'].values() for x in ll['rows']),'prior reservation has no independent started process or uncertain outcome; reconcile first')
             ids=AD._refs_named(*docs.values());refs=M.read_tree(m,ids);current=[AD.ref(m.d['artifacts'][i]) for i in sorted(refs)];call=G.evaluate_fixture if self.mode=='fixture' else G.evaluate;kw={'test_trust':test_trust} if self.mode=='fixture' else {}
             issued_dec=call(*(guard[x] for x in keys),guard['pins'],current,now_ns=issued,code_only=False,**kw)
             dec=call(*(guard[x] for x in keys),guard['pins'],current,now_ns=t,code_only=False,**kw)
             for decision in (issued_dec,dec):need(decision['status']==('FIXTURE_ELIGIBLE' if self.mode=='fixture' else 'ELIGIBLE_TO_RESERVE') and decision['may_reserve']==(self.mode=='live') and decision['may_launch'] is False,'provider guard refused: '+str(decision.get('code')))
             need(a.get('project')==self.ident['project'] and a.get('provider_request_sha256')==dec['request_sha256'] and a.get('scope_sha256')==dec['scope_sha256'] and a.get('reservation')==issued_dec['reservation'] and all(issued_dec['reservation'][x]==dec['reservation'][x] for x in ('attempt_id','ordinal','reserved_micro','quota_units','credit_units')) and issued_dec['reservation']['deadline_ns']<=dec['reservation']['deadline_ns'],'art authorization reservation/scope mismatch')
             lm=live_manifest(m);need(M.read_tree(lm,ids)==refs and lm.d['rev']==m.d['rev'],'manifest changed before durable reservation');r=dict(issued_dec['reservation'],ordinal=q['ordinal'],status='reserved',started_ns=t,charged_micro=None,charge_basis='pending',charge_evidence=None);new=dict(cur,rows=copy.deepcopy(cur['rows'])+[r]);return self._append(d,s,'RESERVE',dict(authorization=a,provider_ledger=new,budget_key=k,provider_decision=dec,issued_decision=issued_dec,guard_pins=guard['pins']),t)
+    def _runtime_row(self,s,attempt_id):
+        need(attempt_id in s['attempts'],'unknown runtime reservation');a=s['attempts'][attempt_id];l=s['ledgers'][a['key']];r=next(x for x in l['rows'] if x['attempt_id']==attempt_id);return a,l,r
+    def begin(self,head,attempt_id,backend,guard,*,lease_sha256,root=None,project=None,code_only=True,fixture_backend=None,test_trust=None):
+        """Durable isolated launch INTENT only, not execution permission. Live
+        requires shipped currently enrolled executor and exact current owner,
+        source and signed provider guard. Recheck reservation's complete prefix;
+        a later reservation must wait until earlier begin is recorded.
+        """
+        need(self.mode in ('live','fixture') and code_only is False and G.hash_ok(head),'code-only/dry-run begin refused');need((self.mode=='fixture')==(test_trust is not None),'fixture/live runtime boundary')
+        with self.lock(),self.m._lock():
+            d,s=self._load(head);m=live_manifest(self.m);a,l,r=self._runtime_row(s,attempt_id);auth=a['authorization'];now=self.clock();need(a['begin'] is None and r==l['rows'][-1] and r['status']=='reserved','begin requires current last reserved attempt; earlier lease cannot start after another reservation')
+            RT.backend_scope(m,auth,backend,self.mode,fixture_backend)
+            need(guard['pins']==a['guard_pins'],'guard source/approval pins changed since reservation');keys=('request','budget','preflight','readiness','ledger');docs={k:G.parse(guard[k],guard['pins'][k],k) for k in keys};prefix=dict(l,rows=l['rows'][:-1]);need(G.canon(prefix)==guard['ledger'],'reservation predecessor ledger changed')
+            ids=AD._refs_named(*docs.values());refs=M.read_tree(m,ids);current=[AD.ref(m.d['artifacts'][i]) for i in sorted(refs)]
+            if self.mode=='live':
+                from finish import art_execution as AE
+                need(root is not None and Path(root).resolve()==Path(__file__).resolve().parents[1] and type(project) is dict,'exact project context required');n=int(attempt_id.rsplit('-',1)[-1]);check=AE.prepare_live(m,auth['job_set']['id'],auth['jobs'],root=Path(root),project=project,adapter=auth['adapter'],attempt=n,guard=guard,now_ns=auth['issued_ns'],code_only=False);need(check.get('status')=='ELIGIBLE_TO_RESERVE' and check.get('authorization')==auth,'current live source/owner/authorization changed')
+            call=G.evaluate_fixture if self.mode=='fixture' else G.evaluate;kw={'test_trust':test_trust} if self.mode=='fixture' else {};dec=call(*(guard[k] for k in keys),guard['pins'],current,now_ns=now,code_only=False,**kw);need(dec['status']==('FIXTURE_ELIGIBLE' if self.mode=='fixture' else 'ELIGIBLE_TO_RESERVE'),'current provider guard refused begin: '+str(dec.get('code')))
+            x=RT.begin_scope(auth,backend,a['reserve_event'],r,now,lease_sha256);lm=live_manifest(m);need(M.read_tree(lm,ids)==refs and lm.d['rev']==m.d['rev'],'guard ancestry changed before begin');return self._append(d,s,'BEGIN',dict(attempt_id=attempt_id,evidence=x,provider_ledger=l,budget_key=a['key']),now)
+    def record_started(self,head,attempt_id,evidence,*,fixture_backend=None):
+        need(self.mode in ('live','fixture') and G.hash_ok(head),'not a runtime store')
+        with self.lock(),self.m._lock():
+            d,s=self._load(head);m=live_manifest(self.m);a,l,r=self._runtime_row(s,attempt_id);need(a['begin'] is not None and a['started'] is None and a['terminal'] is None and not a['uncertain'],'no unclaimed started process');now=self.clock();b=a['begin']['backend'];v=RT.backend_scope(m,a['authorization'],b,self.mode,fixture_backend);RT.process_scope(a['authorization'],a['begin'],evidence,now);RT.receipt_scope(m,evidence,self.mode,'provider-process-start-attestation','executor-started','executor-started-1');need(callable(getattr(v,'verify_started',None)) and v.verify_started(m,a['authorization'],b,evidence) is True,'independent isolated process evidence missing')
+            rows=copy.deepcopy(l['rows']);next(x for x in rows if x['attempt_id']==attempt_id)['status']='running';return self._append(d,s,'STARTED',dict(attempt_id=attempt_id,evidence=evidence,provider_ledger=dict(l,rows=rows),budget_key=a['key']),now)
+    def observe_terminal(self,head,attempt_id,evidence,*,fixture_backend=None):
+        """Unknown/unreaped observation persists, never releases a lease. Exact
+        independently reaped terminal evidence may permit separate settlement.
+        """
+        need(self.mode in ('live','fixture') and G.hash_ok(head),'not a runtime store')
+        with self.lock(),self.m._lock():
+            d,s=self._load(head);m=live_manifest(self.m);a,l,r=self._runtime_row(s,attempt_id);need(a['begin'] is not None and a['terminal'] is None and pending(r),'no unresolved process reservation');now=self.clock();b=a['begin']['backend'];v=RT.backend_scope(m,a['authorization'],b,self.mode,fixture_backend);RT.terminal_scope(a['authorization'],a['begin'],a['started'],evidence,now);RT.receipt_scope(m,evidence,self.mode,'provider-terminal-attestation','executor-terminal','executor-terminal-1');need(callable(getattr(v,'verify_terminal',None)) and v.verify_terminal(m,a['authorization'],b,a['started'],evidence) is True,'independent terminal observation missing');return self._append(d,s,'TERMINAL',dict(attempt_id=attempt_id,evidence=evidence,provider_ledger=l,budget_key=a['key']),now)
     def reservation_record(self,head,attempt_id):
         """Read exact live reservation event; NOT permission to launch/return."""
         need(self.mode=='live' and G.hash_ok(head),'fixture/dry-run has no live reservation record')
@@ -148,10 +194,10 @@ class Store:
         with self.lock(), self.m._lock():
             d,s=self._load(head);m=live_manifest(self.m);need(attempt_id in s['attempts'],'unknown attempt');a=s['attempts'][attempt_id];row=next(x for x in s['ledgers'][a['key']]['rows'] if x['attempt_id']==attempt_id)
             ev=[x for x in d['events'] if x['kind']=='SETTLE' and x['body']['attempt_id']==attempt_id];need(len(ev)==1 and not pending(row),'no independently settled terminal event')
-            e=ev[0];proof={k:v for k,v in e['body'].items() if k!='provider_ledger'};ce=proof['charge_evidence'];M.read_tree(m,[ce['id']]);need(AD.ref(m.d['artifacts'][ce['id']])==ce,'stale settlement charge pin')
+            e=ev[0];proof={k:v for k,v in e['body'].items() if k!='provider_ledger'};ce=proof['charge_evidence'];RT.registered(m,ce,'provider-charge-attestation','provider-art-charge','provider-art-charge-1');need(a['terminal'] is not None and proof['terminal_evidence_sha256']==digest_terminal(a['terminal']),'settlement terminal mismatch');RT.receipt_scope(m,a['terminal'],self.mode,'provider-terminal-attestation','executor-terminal','executor-terminal-1')
             from finish import art_execution as AE
             verifier=getattr(AE,'verify_terminal_charge',None);need(callable(verifier) and verifier(m,a['authorization'],{k:v for k,v in proof.items() if k!='budget_key'}) is True,'independent terminal/charge verifier missing or rejected current record')
-            return dict(format='private-art-settlement-record-1',identity=self.ident,mode=self.mode,head=head,event_sha256=e['hash'],authorization=copy.deepcopy(a['authorization']),attempt=copy.deepcopy(row),proof=copy.deepcopy(proof),may_launch=False,provider_invoked=False)
+            return dict(format='private-art-settlement-record-1',identity=self.ident,mode=self.mode,head=head,event_sha256=e['hash'],authorization=copy.deepcopy(a['authorization']),attempt=copy.deepcopy(row),proof=copy.deepcopy(proof),terminal=copy.deepcopy(a['terminal']),may_launch=False,provider_invoked=False)
     def settle(self,head,attempt_id,*,status,charged_micro,charge_basis,charge_evidence,terminal_evidence_sha256,verify_settlement=None):
         """Only independent terminal and actual billing proof can settle. A
         timeout, unknown/no answer or failed delivery alone is NOT settlement.
@@ -162,8 +208,9 @@ class Store:
             d,s=self._load(head);m=live_manifest(self.m);need(attempt_id in s['attempts'],'unknown attempt');a=s['attempts'][attempt_id];k=a['key'];l=s['ledgers'][k];rows=copy.deepcopy(l['rows']);r=next(x for x in rows if x['attempt_id']==attempt_id);need(pending(r) and charged_micro<=r['reserved_micro'],'nonpending or over-cap charge requires reconciliation');need(charge_basis in ('provider-ledger','observed-subscription-no-paid'),'unknown billing basis');i=charge_evidence.get('id') if type(charge_evidence) is dict else None;tree=M.read_tree(m,[i]);need(charge_evidence==AD.ref(m.d['artifacts'][i]) and charge_evidence['kind']=='provider-charge-attestation' and not charge_evidence['draft'],'noncurrent actual charge evidence');proof=dict(attempt_id=attempt_id,status=status,charged_micro=charged_micro,charge_basis=charge_basis,charge_evidence=charge_evidence,terminal_evidence_sha256=terminal_evidence_sha256)
             expected=dict(format='provider-art-charge-1',project=self.ident['project'],budget_key=k,authorization_sha256=a['authorization']['authorization_sha256'],provider_request_sha256=a['request_sha256'],attempt_id=attempt_id,status=status,charged_micro=charged_micro,charge_basis=charge_basis,terminal_evidence_sha256=terminal_evidence_sha256)
             need(strict(m.file(i).read_bytes())==expected,'charge attestation content is not exact for this reservation')
+            need(a['terminal'] is not None and terminal_evidence_sha256==digest_terminal(a['terminal']) and terminal_status(a['terminal'])==status,'exact independently reaped terminal reconciliation required')
             if self.mode=='live':
-                need(verify_settlement is None,'live settlement cannot use injected verdict')
+                need(verify_settlement is None,'live settlement cannot use injected verdict');RT.registered(m,charge_evidence,'provider-charge-attestation','provider-art-charge','provider-art-charge-1');RT.receipt_scope(m,a['terminal'],self.mode,'provider-terminal-attestation','executor-terminal','executor-terminal-1')
                 from finish import art_execution as AE
                 verifier=getattr(AE,'verify_terminal_charge',None)
                 need(callable(verifier) and verifier(m,a['authorization'],proof) is True,'live independent terminal/charge verifier not enrolled or rejected')
