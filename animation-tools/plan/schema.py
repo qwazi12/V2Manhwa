@@ -562,7 +562,7 @@ def every_word(V, J):
             J.one(bad is None, u, f'"{word}" is held where the account says', bad)
         for m in re.finditer(r'\w+', U['text']): J.one(any(r['span'][0] <= m.start() and m.end() <= r['span'][1] for r in rows.get(u, [])), u, 'every word has a place in the reading or is said to be unread', f'"{m[0]}" at {m.start()} is in neither')
     for e in E.values():
-        if e['verb'] in LEX['second_party'] and not e['recipient'] and not (e['verb'] in ('speak', 'shout') and e['target']): J.one(any(LEX['second_party'][e['verb']] == x['why'] for x in P['unresolved'] if x['unit'] == e['unit']), e['id'], f"{e['verb']}: to whom, or a line that says it is missing", 'neither')
+        if e['verb'] in LEX['second_party'] and not (e['verb'] == 'put_down' and 'down' in e['quote'].lower().split()) and not e['recipient'] and not (e['verb'] in ('speak', 'shout') and e['target']): J.one(any(LEX['second_party'][e['verb']] == x['why'] for x in P['unresolved'] if x['unit'] == e['unit']), e['id'], f"{e['verb']}: to whom, or a line that says it is missing", 'neither')
 
 
 @rule('PLN-07', 'the state of each beat is what the actions before it lead to, and no state contradicts itself', 'states', 'beats', 0, 'exact', ['F5-F13', 'F5-F14'])

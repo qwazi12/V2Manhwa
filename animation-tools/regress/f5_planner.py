@@ -216,6 +216,11 @@ left('F5-W05', 'a gift with no receiver', 'A boy gives a cup.', 'gives a cup')
 left('F5-W06', 'a possessor by name', "A boy opens the king's door.", "king's")
 left('F5-W07', 'a preposition with no place', 'A boy opens a door despite a guard.', 'despite')
 left('F5-W08', 'an expression whose small word changes the verb', 'A boy turns off a lamp.', 'turns off a lamp')
+left('F5-W10', 'two people as one target', 'A boy and a girl stand in a garden. A man walks to them.', 'them')
+left('F5-W11', 'a second aim after "and"', 'A boy and a girl stand in a garden. The girl looks at the boy and then at a door.', 'at a door')
+left('F5-W12', 'two verbs side by side', 'A boy turns left.', 'left')
+left('F5-W13', 'the other students, when one is known', 'A student sits in a room. The other students laugh.', 'other students')
+attempt('F5-W14', 'a pronoun beside words that were not read is never sure', lambda: (lambda U: (any(x['kind'] == 'ambiguous' and x['words'] == 'she' for x in U), U))(read('A thief grabs a key. The old woman frowns. She throws the key into a river.')['unresolved']))
 left('F5-W09', 'a word with letters outside English', 'A boy opens a door na\u00efvely.', 'na\u00efvely')
 
 

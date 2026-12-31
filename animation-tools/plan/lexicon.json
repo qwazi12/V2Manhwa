@@ -1339,6 +1339,7 @@
  "second_party": {
   "give": "who receives this is not said",
   "throw": "who or what this is thrown to is not said",
+  "put_down": "where this is put is not said",
   "speak": "who is spoken to is not said",
   "shout": "who is shouted to is not said"
  },
