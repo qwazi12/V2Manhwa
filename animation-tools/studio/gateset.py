@@ -102,6 +102,7 @@ import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends a
 from assets import pack_gate as PG
 from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH
 import sound_worker as SW
+from finish import sound_master as SM
 import motion_camera as MCAM
 import cel_on_record as CEL
 import shot_plan as SHOTS
@@ -137,7 +138,8 @@ ROUTES={
  'background-plate-catalog':{'catalog':(BGC.catalog,['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
  'background-requests':{'background-plan':(BG.gate,['world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
  'sound-worker-pcm':{'sound-worker-pcm':(SW.pcm_gate,['finish/sound_worker.py','finish/soundplan.py','gates/soundtrack.py','narration/align.py','grey3d/motion3_clock.py','world/wind_adapter.py','world/motion3_air.py'])},
- 'sound-worker-report':{'sound-worker-report':(SW.gate,['finish/sound_worker.py','finish/soundplan.py','gates/soundtrack.py','narration/align.py','grey3d/motion3_clock.py','world/wind_adapter.py','world/motion3_air.py'])},
+ 'sound-worker-report':{'sound-worker-report':(SW.gate,['finish/sound_worker.py','finish/soundplan.py','gates/soundtrack.py','narration/align.py','grey3d/motion3_clock.py','world/wind_adapter.py','world/motion3_air.py']), 'listening':(SM.listening_gate,['finish/sound_master.py','narration/align.py','grey3d/motion3_clock.py','gates/rendered.py','studio/manifest.py'])},
+ 'sound-master':{'sound-master':(SM.gate,['finish/sound_master.py','narration/align.py','grey3d/motion3_clock.py','gates/rendered.py','studio/manifest.py'])},
  'asset-catalog':{'catalog':(PG.catalog,PACK)},
  'asset-pack':{'pack':(PG.gate,PACK)},
  'cel-job-set':{'cel-jobs':(CEL.jobs_gate,CELCODE)},
