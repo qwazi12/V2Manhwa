@@ -1,0 +1,287 @@
+"""Generic project graph factory for the native data-only studio.
+
+Input is an independently pinned project-factory-1 JSON authoring bundle.
+Source story/chapter, sealed plan, independent reader evidence, metric
+constraints/layout, rig/design, world and wind directives, and explicit audio
+intent are separate exact byte files. Missing/unsupported inputs are HOLDS,
+not an invented pose, region, timing, neutral wind, approval, or dummy stage.
+No provider, art/sound generation, render, release or scene-specific Python.
+All executable stages emitted here are diagnostic/draft only. The actual
+runner and its gates remain the authority; production approval is NOT emitted.
+
+The generic "adopt" command copies an exact independently pinned registered
+candidate into its typed diagnostic artifact after checking actual parent
+bytes and relevant schema/source bindings. It cannot bless arbitrary bytes
+or rewrite authored source hashes. Unknown inputs remain blocked. Existing
+workers then run the same native plan/layout/motion/camera/world/finishing
+contracts used by the rest of the studio. Factory output includes explicit
+downstream holds instead of a fake release/production command.
+"""
+import argparse
+import copy
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import sys
+ROOT=Path(__file__).resolve().parents[1]
+for d in (ROOT,ROOT/'studio',ROOT/'motion'):
+    if str(d) not in sys.path:sys.path.insert(0,str(d))
+from motion import worker as W,layout as ML,stage as ST
+from plan import schema as X,story as STORY,readings as RD
+from character import skeleton as SK
+from studio import run as RUN
+from world import plan_world as PW
+from grey3d.motion3_clock import MotionClock
+
+FORMAT='project-factory-1'
+HEX=re.compile('[0-9a-f]{64}\\Z');ID=re.compile('[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\\Z')
+class FactoryError(ValueError):pass
+def need(ok,msg):
+    if not ok:raise FactoryError(msg)
+def sha(b):return hashlib.sha256(b).hexdigest()
+def canon(o):return W.canon(o)+b'\n'
+def pin(raw,h):need(isinstance(raw,bytes) and isinstance(h,str) and HEX.fullmatch(h) and sha(raw)==h,'independent factory spec byte pin differs');return W.exact_json(raw,'factory spec')
+def inside(p,r):return p==r or r in p.parents
+def ref_bytes(r,home,label):
+    need(type(r) is dict and set(r)=={'path','sha256'},label+' exact path/hash reference required')
+    p=Path(r['path']);need(p.is_absolute() and p.resolve()==p and p.is_file() and (inside(p,home) or inside(p,ROOT)),label+' source outside declared project/tool root or unsafe path')
+    h,b=W.regular(str(p),label,capture=True);need(h==r['sha256'] and HEX.fullmatch(h),label+' changed exact source bytes')
+    return b
+
+def source_text(raw,mode):
+    if mode=='typed-text':return raw.decode('utf-8'),None
+    need(mode=='chapter-package','unknown source format')
+    doc=W.exact_json(raw,'chapter reader package');need(doc.get('format')=='chapter-reader-package-1','expected independently built chapter package')
+    q=doc['request'];RD.chapter_contract(q,q['text']);need(doc.get('request_sha256')==q['request_sha256'] and doc.get('source_sha256')==q['source_sha256'],'chapter package source/request seal differs')
+    return q['text'],q
+
+def validate_plan(raw,source_raw,source_mode,pair=None):
+    p=W.exact_json(raw,'plan');need(p.get('format')=='plan-2' and p.get('plan_sha256')==X.sha({k:v for k,v in p.items() if k!='plan_sha256'}),'sealed plan-2 required')
+    text,q=source_text(source_raw,source_mode);source=STORY.text_source(text,'typed story')
+    need(bool(text.strip()) and all(p['source'].get(k)==source[k] for k in ('kind','units','sha256')),'plan source is not the exact frozen source')
+    if pair is not None:
+        C=RD.compare(text,pair['responses'],pair['register'],chapter_request=q)
+        reading=C['reading'];need(p['reader'].get('events')==STORY.ledger(reading) and p['reader'].get('readers')==reading['readers'],'plan did not use this exact independent reader pair')
+    elif p['reader'].get('worker')=='offline-rules':
+        reading=STORY.OfflineReader().read(source);need(p['reader'].get('events')==STORY.ledger(reading),'frozen offline plan diverges from deterministic source reading')
+    return p
+
+def rig(raw):
+    d=W.exact_json(raw,'skeleton');errors=SK.problems(d);need(not errors,'invalid skeleton: '+'; '.join(errors[:5]));return d
+
+NAMES={'plan-2':'plan.json','skeleton':'skeleton.json','articulation':'articulation.json','metric-constraints':'constraints.json','metric-layout':'layout.json',
+       'world-directives':'world-directives.json','wind-authoring':'wind-authoring.json','audio-intent':'audio-intent.json','narration':'narration.json'}
+FORMATS={'articulation':'articulation-1','metric-constraints':ML.CONTRACT,'metric-layout':W.LAYOUT,'world-directives':PW.FORMAT,
+         'wind-authoring':'wind-authoring-1','audio-intent':'audio-intent-1','narration':'narration-set-1'}
+
+def json_candidate(kind,raw):
+    d=W.exact_json(raw,kind);need(isinstance(d,dict) and d.get('format')==FORMATS[kind],kind+' wrong format')
+    if kind=='metric-constraints':need(d.get('basis')=='rh-yup-m' and d.get('unit')=='m','metric constraints lack exact SI basis')
+    if kind=='metric-layout':need(d.get('basis')=='rh-yup-m' and d.get('unit')=='m' and d.get('units')==W.UNITS,'metric layout lacks exact SI basis')
+    if kind=='audio-intent':need(d.get('narration') in ('spoken','wordless') and d.get('effects') is True and isinstance(d.get('reason'),str) and d['reason'].strip(),'explicit audio intent absent')
+    if kind=='narration':need(set(d)=={'format','text','audio','words','scope','plan'} and all(isinstance(d[k],str) and HEX.fullmatch(d[k]) for k in ('text','audio','words','scope','plan')),'exact narration parent hashes required')
+    return d
+
+def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_id=None,pair_ids=()):
+    """Existing registered snapshot; exact bytes only. No arbitrary file copy."""
+    need(kind in NAMES,'unsupported typed adoption')
+    path,h,E=W.snapshot(inputs)
+    def get(i,expected=None):
+        need(i in E,'missing exact registered input '+i);r=E[i]
+        if expected is not None:need(r['sha256']==expected,'registered bytes differ from factory source pin '+i)
+        need(r['draws'] is None,'unexpected raster provenance')
+        a,b=W.regular(r['path'],i,capture=True);need(a==r['sha256'],'source changed in adoption');return b
+    need(len({i for i,_ in bound})==len(bound),'duplicate bound source reference')
+    for i,v in bound:get(i,v)
+    b=get(source_id,sha256)
+    if kind=='plan-2':
+        need(story_id is not None and source_mode in ('typed-text','chapter-package'),'plan adoption needs exact source binding')
+        p=None
+        if pair_ids:
+            need(len(pair_ids)==3,'exact two readers and their register required')
+            p=dict(responses=[get(i) for i in pair_ids[:2]],register=W.exact_json(get(pair_ids[2]),'reading register'))
+        validate_plan(b,get(story_id),source_mode,pair=p)
+    elif kind=='skeleton':
+        s=rig(b)
+        if not s['fixture']:
+            sheets=[(i,r) for i,r in E.items() if r['kind']=='character-sheet' and r['sha256']==s['sheet']['sha256']]
+            need(len(sheets)==1,'nonfixture skeleton must name exact registered character sheet')
+            i,_=sheets[0];sheet=W.exact_json(get(i),'character sheet');need(sheet.get('character')==s['character'],'skeleton character identity differs from sheet')
+            need(not any(x.get('verdict')=='FAIL' for x in SK.check_build(s,sheet,s['sheet']['sha256'])),'skeleton does not match exact source sheet')
+    else:
+        d=json_candidate(kind,b)
+        if kind=='articulation':
+            sheets=[r for r in E.values() if r['kind']=='character-sheet'];skels=[r for r in E.values() if r['kind']=='skeleton'];need(len(sheets)==len(skels)==1,'articulation requires exact typed sheet and rig parents')
+        if kind=='narration':
+            for key in ('text','audio','words','scope','plan'):
+                need(sum(r['sha256']==d[key] for r in E.values())==1,'narration exact parent missing or ambiguous '+key)
+    W.fresh(path,h,E);W.atomic_output(Path(output),{NAMES[kind]:b});return dict(format='factory-adoption-1',kind=kind,source=source_id,sha256=sha(b),diagnostic=True)
+
+def create(spec_bytes,spec_sha256,home):
+    s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
+    fields={'format','name','source','plan','reader_pair','metric_constraints','metric_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','width','height','sensor_width_mm','fps'}
+    need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
+    fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
+    holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
+    def hold(stage,why,author='source/production owner'):
+        holds.append(dict(stage=stage,reason=why,required_from=author))
+    def source_stage(label,r,kind='data'):
+        b=ref_bytes(r,home,label);p=Path(r['path']);i='src:'+__import__('os').path.relpath(p,ROOT if inside(p,ROOT) else home)
+        need(i not in raws,'same path cannot serve multiple distinct source roles')
+        sid='src-'+label;need(ID.fullmatch(sid),'source role unsafe')
+        ref=dict(path=str(p),sha256=r['sha256'],id=i,stage=sid);raws[i]=b;inputs[label]=ref
+        stages.append(dict(id=sid,department='intake',kind=kind,files=[str(p)],assets={str(p):{'sha256':r['sha256'],'is':'exact caller-pinned '+label}}));st_ids.add(sid);return ref
+    def output(i,k,p):return dict(id=i,kind=k,path=p)
+    def stage(i,dept,needs,cmd,outputs):
+        need(i not in st_ids and set(needs)<=st_ids,'factory dependency absent or duplicate')
+        stages.append(dict(id=i,department=dept,needs=list(dict.fromkeys(needs)),diagnostic=True,run=['{py}',*cmd],makes=outputs));st_ids.add(i)
+    adoption=['studio/project_factory.py','adopt','--inputs','{inputs}']
+    def typed(i,dept,kind,rawref,outkind=None,extra=(),bound=(),flags=()):
+        dst='typed-'+i;N=rawref
+        deps=[N['stage'],*[r['stage'] for r in bound],*extra]
+        args=[*adoption,'--source',N['id'],'--sha256',N['sha256'],'--kind',kind,'--output','{stage}/'+dst,*flags]
+        for r in bound:args+=['--bound',r['id']+'='+r['sha256']]
+        stage(i,dept,deps,args,[output(i,outkind or kind,dst+'/'+NAMES[kind])]);ids[i]=i
+        return '{out}/'+dst+'/'+NAMES[kind]
+    src=s.get('source')
+    if type(src) is not dict or set(src)!={'format','ref'}:raise FactoryError('exact source mode and supplied source file required')
+    sr=source_stage('story',src['ref']);text,q=source_text(raws[sr['id']],src['format'])
+    if q and (q.get('chapter_context') or {}).get('unresolved'):hold('source','chapter context contains unresolved source evidence')
+    pair=None;pairrefs=[]
+    if s.get('reader_pair') is not None:
+        r=s['reader_pair'];need(type(r) is dict and set(r)=={'first','second','register'},'exact reader pair and register refs required')
+        pairrefs=[source_stage('reader-'+k,r[k]) for k in ('first','second','register')]
+        pair=dict(responses=[raws[r['id']] for r in pairrefs[:2]],register=W.exact_json(raws[pairrefs[2]['id']],'reader register'))
+        comparison=RD.compare(text,pair['responses'],pair['register'],chapter_request=q)
+        if comparison['reading']['unresolved'] or comparison['disagreements'] or comparison['ungrounded']:hold('reading','independent reading remains unresolved')
+    else:hold('reading','no independent source reader pair supplied; offline or frozen plan only')
+    plan=None;pr=None;plan_path=None
+    if s.get('plan') is None:hold('plan','no sealed story-bound plan-2; never choose shot timings or actions')
+    else:
+        pr=source_stage('plan',s['plan']);plan=validate_plan(raws[pr['id']],raws[sr['id']],src['format'],pair)
+        flags=['--story',sr['id'],'--source-mode',src['format']]
+        for r in pairrefs:flags+=['--reader',r['id']]
+        plan_path=typed('plan','planning','plan-2',pr,bound=[sr,*pairrefs],flags=flags)
+        if plan.get('unresolved'):hold('plan','frozen plan contains unresolved semantic obligations')
+    skels={};skbytes={};rig_stages=[];rig_paths=[]
+    for key,v in sorted((s.get('skeletons') or {}).items()):
+        need(ID.fullmatch(key) and type(v) is dict and set(v)<={'rig','sheet','articulation'} and 'rig' in v,'invalid skeleton role/refs')
+        rr=source_stage('rig-'+key,v['rig']);b=raws[rr['id']];d=rig(b);extra=[];bound=[]
+        if not d['fixture']:
+            if v.get('sheet') is None or v.get('articulation') is None:
+                hold('rig-'+key,'nonfixture rig lacks exact approved sheet and articulation parents');continue
+            # A given sheet is still independently gated by the runner; no
+            # signature or approval claimed by this factory.
+            sheet_ref=source_stage('sheet-'+key,v['sheet'],'character-sheet')
+            need(sheet_ref['sha256']==d['sheet']['sha256'],'sheet digest differs from rig')
+            sheet_ref['id']='character-sheet:'+Path(sheet_ref['path']).stem;extra=[sheet_ref['stage']]
+        else:hold('rig-'+key,'numeric fixture rig is diagnostic, not approved character design')
+        rid='rig-'+key;rp=typed(rid,'character-design','skeleton',rr,extra=extra)
+        skels[key]=rid;skbytes[key]=b;rig_stages.append(rid);rig_paths.append(rp)
+        if not d['fixture']:
+            ar=source_stage('articulation-'+key,v['articulation']);typed('articulation-'+key,'character-design','articulation',ar,extra=[rid,*extra]);rig_stages.append('articulation-'+key)
+    metric=None;layout_doc=None;layout_path=None
+    need(not(s.get('metric_constraints') is not None and s.get('metric_layout') is not None),'choose constraints or exact layout, never both')
+    if plan is not None and skels:
+        if s.get('metric_constraints') is not None:
+            mr=source_stage('constraints',s['metric_constraints']);metric=json_candidate('metric-constraints',raws[mr['id']]);need(metric['plan_sha256']==pr['sha256'] and metric['plan_semantic_sha256']==plan['plan_sha256'],'stale metric constraints; factory never rebinds')
+            layout_doc=ML.generate(raws[pr['id']],metric,skbytes)
+            cp=typed('constraints','layout','metric-constraints',mr,outkind='data')
+            args=['motion/layout.py','--inputs','{inputs}','--plan','plan','--constraints','constraints','--output','{stage}/layout','--diagnostic']
+            for k,i in sorted(skels.items()):args+=['--skeleton',k+'='+i]
+            stage('layout','layout',['plan','constraints',*rig_stages],args,[output('metric-layout','metric-layout','layout/layout.json'),output('layout-evidence','report','layout/receipt.json')]);layout_path='{out}/layout/layout.json'
+        elif s.get('metric_layout') is not None:
+            mr=source_stage('layout',s['metric_layout']);layout_doc=json_candidate('metric-layout',raws[mr['id']]);need(layout_doc['plan_sha256']==pr['sha256'] and layout_doc['plan_semantic_sha256']==plan['plan_sha256'],'stale metric layout; factory never rebinds')
+            layout_path=typed('metric-layout','layout','metric-layout',mr,extra=['plan',*rig_stages])
+        else:hold('layout','no exact authored metric regions, prop shapes, surfaces, positions or layout')
+    else:hold('layout','missing sealed plan or complete explicit rig roster')
+    stage_doc=None;motion_ready=False
+    if layout_doc is not None:
+        actor_keys={p['skeleton'] for p in layout_doc['layout']['people'].values()};need(actor_keys==set(skels),'metric actor/rig roster differs')
+        stage_doc=ST.from_plan(plan,layout_doc['layout'])
+        if stage_doc['unresolved']:hold('motion','metric stage has unresolved geometry/actions: '+str(stage_doc['unresolved'][:6]))
+        else:
+            layout_sid='layout' if 'layout' in st_ids else 'metric-layout'
+            worker=['motion/worker.py','--inputs','{inputs}','--diagnostic']
+            stage('stage','layout',['plan',layout_sid],worker+['--mode','stage','--plan','plan','--layout','metric-layout','--output','{stage}/stage'],[output('metric-stage','stage','stage/stage.json'),output('stage-evidence','report','stage/receipt.json')])
+            model=W.MODEL.resolve();model_ref=source_stage('segment-model',dict(path=str(model),sha256=sha(model.read_bytes())))
+            args=worker+['--mode','motion','--plan','plan','--layout','metric-layout','--stage','metric-stage','--model',model_ref['id'],'--output','{stage}/motion']
+            for k,i in sorted(skels.items()):args+=['--skeleton',k+'='+i]
+            stage('motion','motion',['plan',layout_sid,'stage',*rig_stages,model_ref['stage']],args,[output('motion','motion','motion/motion.json'),output('motion-evidence','report','motion/receipt.json')]);motion_ready=True
+    width,height,sw=s.get('width'),s.get('height'),s.get('sensor_width_mm');camera_ready=False
+    if motion_ready and type(width) is int and width>0 and type(height) is int and height>0 and type(sw) in (int,float) and math.isfinite(sw) and sw>0:
+        stage('camera','camera',['plan','stage','motion'],['motion/worker.py','--inputs','{inputs}','--mode','camera','--stage','metric-stage','--motion','motion','--output','{stage}/camera','--width',str(width),'--height',str(height),'--sensor-width-mm',str(sw),'--diagnostic'],[output('camera','camera','camera/camera.json'),output('camera-evidence','report','camera/receipt.json')]);camera_ready=True
+    else:hold('camera','motion or explicit resolution/sensor metrics missing')
+    if motion_ready and s.get('world_directives') is not None:
+        wr=source_stage('world-directives',s['world_directives']);d=json_candidate('world-directives',raws[wr['id']])
+        need(d['plan_sha256']==pr['sha256'] and d['stage_sha256']==sha(W.canon(stage_doc)+b'\n'),'world directives bound to different plan/stage; no rebind')
+        typed('world-directives','world','world-directives',wr,outkind='data',extra=['plan','stage','motion'])
+        base=['world/plan_world.py','--inputs','{inputs}','--plan','plan','--stage','metric-stage','--motion','motion','--directives','world-directives','--diagnostic']
+        parents=['plan','stage','motion','world-directives']
+        for sid,kind in [('actor-plan','actor-state-plan'),('air-roster','air-roster'),('air-spec','air-spec')]:
+            extra=['air-roster'] if sid=='air-spec' else [];flag=['--roster','air-roster'] if extra else []
+            stage(sid,'world',parents+extra,base+flag+['--emit',kind,'--output','{stage}/'+sid],[output(sid,kind,sid+'/'+kind+'.json')])
+        for sid,mode,deps,kind in [('actor-tracks','actors',['plan','stage','motion','actor-plan'],'actor-state-tracks'),('air-tracks','air',['stage','motion','air-roster','air-spec'],'air-tracks')]:
+            stage(sid,'world',deps,['world/track_worker.py','--inputs','{inputs}','--mode',mode,'--output','{stage}/'+sid],[output(sid,kind,sid+'/'+kind+'.json')])
+        hold('world-source-proof','independent signed source/material evidence required; supplied directives are not approved')
+    else:hold('world','no exact authored actor condition/intent, prop handling, material/exposure and world-event directives')
+    if 'air-spec' in st_ids and s.get('wind_authoring') is not None:
+        w=source_stage('wind-authoring',s['wind_authoring']);wind=json_candidate('wind-authoring',raws[w['id']])
+        from world import wind_adapter
+        need(wind.get('field_sha256')==wind_adapter.digest(d['air']['field']) and isinstance(wind.get('motion_sha256'),str) and HEX.fullmatch(wind['motion_sha256']),'wind source is not bound to exact supplied native field and measured motion')
+        typed('wind-authoring','world','wind-authoring',w,outkind='data',extra=['motion','air-spec'])
+        for sid,name,extra in [('wind-source','wind.json',[]),('wind-contract','wind-contract.json',['wind-source']),('wind-pin','wind-pin.json',['wind-source','wind-contract']),('wind-field','wind-field.json',['air-tracks','wind-source','wind-contract','wind-pin'])]:
+            stage(sid,'world',['motion','air-spec','wind-authoring',*extra],['world/wind_worker.py','--inputs','{inputs}','--emit',sid,'--output','{stage}/'+sid],[output(sid,sid,sid+'/'+name)])
+    else:hold('wind','no explicit motion/field-bound wind authoring; never infer calm or a gust')
+    intent=None
+    if s.get('audio_intent') is not None:
+        ar=source_stage('audio-intent',s['audio_intent']);intent=json_candidate('audio-intent',raws[ar['id']]);typed('audio-intent','sound','audio-intent',ar)
+    else:hold('audio-intent','explicit spoken/wordless decision with effects required')
+    narration_ready=False
+    if intent and intent['narration']=='spoken':
+        n=s.get('narration')
+        if type(n) is dict and set(n)=={'set','text','audio','words','scope','plan'}:
+            nr=source_stage('narration-set',n['set']);doc=json_candidate('narration',raws[nr['id']]);rr=[source_stage('narration-'+k,n[k]) for k in ('text','audio','words','scope','plan')]
+            need(all(doc[k]==r['sha256'] for k,r in zip(('text','audio','words','scope','plan'),rr)),'narration-set hashes differ from explicit supplied source files')
+            typed('narration','sound','narration',nr,bound=rr);narration_ready=True;hold('narration-review','actual independently verified word-time/transcription witness required')
+        else:hold('narration','spoken intent lacks exact text/audio/word spans/scope/plan')
+    elif s.get('narration') is not None:raise FactoryError('narration source supplied without explicit spoken intent')
+    if motion_ready and intent and (intent['narration']=='wordless' or narration_ready):
+        deps=['plan','stage','motion','audio-intent']+(['narration'] if narration_ready else [])
+        if narration_ready:deps += [r['stage'] for r in rr] # exact narration parents independently visible to shot worker
+        stage('shots','planning',deps,['finish/shot_plan.py','--inputs','{inputs}','--output','{stage}/shot-plan'],[output('shots','shot-plan','shot-plan/shots.json')])
+        stage('exposure','animation',['motion','shots'],['finish/xsheet.py','build','{out}/motion/motion.json','{out}/shot-plan/shots.json','{stage}/xsheet.json'],[output('xsheet','xsheet','xsheet.json')])
+    else:hold('shots','motion or explicit exact narration/wordless intent missing')
+    if camera_ready and 'exposure' in st_ids:
+        stage('picture','compositing',['motion','camera','exposure',*rig_stages],['finish/layerplan.py','build','{out}/motion/motion.json','{out}/camera/camera.json','{out}/xsheet.json','{stage}/layerplan.json',str(width),str(height),*rig_paths],[output('layerplan','picture-plan','layerplan.json')])
+    else:hold('picture','camera or exposure plan missing')
+    if 'shots' in st_ids and 'wind-field' in st_ids:
+        stage('sound','sound',['motion','shots',*rig_stages,'wind-source','wind-contract','wind-pin','wind-field'],['finish/soundplan.py','build','{out}/motion/motion.json','{out}/shot-plan/shots.json','{stage}/soundplan.json','{out}/wind-source/wind.json','{out}/wind-pin/wind-pin.json','{out}/wind-contract/wind-contract.json',*rig_paths],[output('soundplan','sound-plan','soundplan.json')])
+    else:hold('sound','shot plan or independently authored wind field missing')
+    for dept,why in [('design','approved source-linked character/prop/environment sheets, articulation and palettes'),('background','approved location layout/plates and world source evidence'),('drawing','approved typed asset pack, guides, drawing jobs and independent image returns'),('visual-qc','independent observers/reviewer for actual frame anatomy, geometry, continuity and art'),('render','authorized renderer and approved exact layer stack'),('audio-master','authorized sound cue assets, listening proof and approved narration'),('final','verified film assembly, sequence/shot gates and owner playback/source/release signatures')]:
+        hold(dept,why)
+    project=dict(name=s['name'],fps=fps,source=dict(origin='caller-pinned factory source '+sr['sha256'],note='diagnostic only; no release permission granted'),stages=stages)
+    return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,holds=holds,inputs=inputs,stage_ids=[r['id'] for r in stages])
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
+    c=sub.add_parser('create');c.add_argument('--spec',type=Path,required=True);c.add_argument('--spec-sha256',required=True);c.add_argument('--project-out',type=Path,required=True);c.add_argument('--report-out',type=Path,required=True)
+    a=sub.add_parser('adopt');a.add_argument('--inputs',required=True);a.add_argument('--source',required=True);a.add_argument('--sha256',required=True);a.add_argument('--kind',required=True);a.add_argument('--output',required=True);a.add_argument('--bound',action='append',default=[]);a.add_argument('--story');a.add_argument('--source-mode');a.add_argument('--reader',action='append',default=[])
+    ns=p.parse_args(argv)
+    try:
+        if ns.cmd=='adopt':
+            bound=[tuple(x.split('=',1)) for x in ns.bound];adopt(ns.inputs,ns.source,ns.sha256,ns.kind,ns.output,bound=bound,source_mode=ns.source_mode,story_id=ns.story,pair_ids=ns.reader);return 0
+        po=ns.project_out.resolve();ro=ns.report_out.resolve();need(po!=ro and po.parent==ro.parent and not po.exists() and not ro.exists(),'output paths must be distinct new files in same project folder')
+        report=create(ns.spec.read_bytes(),ns.spec_sha256,po.parent);created=[]
+        try:
+            with po.open('xb') as f:f.write(canon(report['project']));created.append(po)
+            RUN.load(po,None)
+            with ro.open('xb') as f:f.write(canon(report));created.append(ro)
+        except BaseException:
+            for p in created:p.unlink(missing_ok=True)
+            raise
+        return 0
+    except (ValueError,TypeError,KeyError,AttributeError,OSError,RUN.Invalid) as e:print('REFUSED:',e,file=sys.stderr);return 2
+if __name__=='__main__':raise SystemExit(main())
