@@ -1,0 +1,131 @@
+"""Pure contract/route metadata tests. No worker, provider, renderer, media or
+source authorization. Fixture projects contain declared source/command names,
+not executed commands or image/audio bytes."""
+import copy,json,sys,tempfile,unittest
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
+import render
+from finish import native_guides
+sys.modules['native_guides']=native_guides
+import policy as PL,gateset as GS
+import production_contract as P
+import production_preflight as PF
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.base=Path(self.tmp.name).resolve();self.policy=PL.POLICY;self.routes=GS.ROUTES
+        self.req=P.requirements('typed-text','spoken',['hero','friend'],[24,48,60]);self.project,self.scope=self.fixture()
+    def tearDown(self):self.tmp.cleanup()
+    def fixture(self):
+        ids={r:'s-'+r.replace('@','-') for r in self.req};order=[];seen=set()
+        def visit(i):
+            if i in seen:return
+            v=self.req[i]
+            for d in v.direct+v.ancestors+v.any_direct:visit(d)
+            seen.add(i);order.append(i)
+        for role in self.req:visit(role)
+        stages=[];bindings={};source=P.sha(b'synthetic text')
+        for role in order:
+            v=self.req[role];i=ids[role];bindings[role]=[i]
+            st=dict(id=i,department=v.department)
+            if v.mode in ('source','supplied'):
+                k,n=v.kinds[0];self.assertEqual(n,1)
+                f=str(self.base/(i+'.json'));st.update(files=[f],kind=k,assets={f:{'sha256':source if role=='source' else 'a'*64,'is':'fixture metadata'}})
+            else:
+                deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct]))
+                cmd=v.workers[0] if v.workers else 'studio/run.py'
+                out=[]
+                for k,n in v.kinds:
+                    for j in range(n):
+                        name=['effects.wav','voice.wav','mix.wav'][j] if role=='sound-worker' and k=='sound-worker-pcm' else f'{k}-{j}.json'
+                        o=dict(id=i+'-'+k+'-'+str(j),kind=k,path=i+'/'+name)
+                        if v.rate is not None and k not in P.RAW:o['fps']=v.rate
+                        out.append(o)
+                st.update(needs=deps,run=['{py}',cmd,'{inputs}','{stage}'],makes=out,diagnostic=v.mode=='diagnostic')
+            stages.append(st)
+        project=dict(name='fixture',fps=[24,48,60],stages=stages)
+        scope=dict(format=P.FORMAT,project='fixture',project_sha256=P.sha(P.canon(project)),source_mode='typed-text',source_sha256=source,audio_mode='spoken',cast=['hero','friend'],rates=[24,48,60],bindings=bindings,auxiliary=[])
+        return project,scope
+    def report(self,policy=None,routes=None):
+        b=P.canon(self.project);self.scope['project_sha256']=P.sha(b);s=P.canon(self.scope)
+        return P.examine(b,s,P.sha(s),policy=self.policy if policy is None else policy,routes=self.routes if routes is None else routes,root=ROOT,home=self.base)
+    def st(self,role):return next(s for s in self.project['stages'] if s['id']==self.scope['bindings'][role][0])
+    def has(self,r,code,role=None,held=False):
+        self.assertTrue(any(x['code']==code and (role is None or x['role']==role) for x in r['holds' if held else 'structural_faults']),r['holds' if held else 'structural_faults'])
+    def test_complete_inventory_is_held_not_production(self):
+        r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults']);self.assertFalse(r['production_ready']);self.assertFalse(r['executable_scope_complete'])
+        self.assertIsNotNone(r['contract']);self.assertEqual(P.sha(P.canon(r['contract'])),r['contract_sha256'])
+        req=PF.contract_rows(P.canon(r['contract']),r['contract_sha256'],r['project_sha256'],self.project['name'])
+        self.assertEqual(set(req),{x['id'] for x in self.project['stages']})
+        self.has(r,'EXACT_ARTIFACT_PARENT_SCOPE','film@24',held=True)
+        self.has(r,'EXACT_ARTIFACT_PARENT_SCOPE','mux-intent@60',held=True)
+        self.has(r,'TYPED_RASTER_SOURCE_LINK','full-raster',held=True)
+        self.has(r,'REQUIRED_GATE_NOT_BUILT','cel-jobs',held=True)
+        self.assertTrue({'prop-continuity','background-observation','observed-render','film@48'}<=set(x['id'] for x in r['canonical_roles']))
+    def test_missing_role_actor_rate_and_hidden_output(self):
+        for role in ('world-source-evidence','prop-continuity','cel-receipts','actor-visibility','sound-master','film@48','character-sheet@friend','reader-second','background-observation'):
+            self.project,self.scope=self.fixture();self.scope['auxiliary']+=self.scope['bindings'].pop(role)
+            r=self.report();self.has(r,'MISSING_ROLE',role);self.assertIsNone(r['contract'])
+    def test_missing_direct_dependency_and_rate(self):
+        self.st('camera')['needs'].remove(self.st('motion')['id']);r=self.report();self.has(r,'MISSING_DIRECT_INPUT','camera');self.assertIsNone(r['contract'])
+        self.project,self.scope=self.fixture();self.st('film@48')['makes'][0]['fps']=24;r=self.report();self.has(r,'RATE_SCOPE_MISMATCH','film@48')
+    def test_reversed_dependency_and_reader_independence(self):
+        # Given reader outputs cannot declare dependencies. A generated first
+        # reader can be maliciously wired to second; static contract catches.
+        a=self.st('reader-first');b=self.st('reader-second');self.project['stages'].remove(a)
+        idx=self.project['stages'].index(b)+1;self.project['stages'].insert(idx,a)
+        a.pop('files');a.pop('assets');a.pop('kind');a.update(run=['{py}','plan/planner.py','{inputs}'],makes=[dict(id='reader-first-return',kind='data',path='read-a.json')],needs=[b['id']])
+        r=self.report();self.has(r,'READER_NOT_INDEPENDENT','plan')
+        self.project,self.scope=self.fixture()
+        # Upstream jobs depending on downstream actual returns either forms a
+        # cycle/forward dependency or fails canonical dependency assertions.
+        self.st('cel-jobs')['needs'].append(self.st('cel-returns')['id'])
+        with self.assertRaises(P.ContractError):self.report()
+    def test_raw_bypass_draft_and_owner_gate(self):
+        p=copy.deepcopy(self.policy);p['raw'].append('film')
+        r=self.report(policy=p);self.has(r,'RAW_GATE_BYPASS','film@24')
+        self.project,self.scope=self.fixture();self.st('motion')['diagnostic']=True;r=self.report()
+        self.has(r,'DRAFT_ONLY_STAGE','motion',held=True);self.has(r,'DRAFT_ANCESTRY','film@60',held=True)
+        p=copy.deepcopy(self.policy);p['human'].pop('playback',None);r=self.report(policy=p);self.has(r,'OWNER_GATE_BYPASS','film@24')
+    def test_route_and_policy_omission(self):
+        p=copy.deepcopy(self.policy);p['gates']['film'].pop('sequence')
+        r=self.report(policy=p);self.has(r,'REQUIRED_GATE_MISSING','film@24',held=True)
+        routes={k:dict(v) for k,v in self.routes.items()};routes.get('film',{}).pop('final-decoded',None)
+        r=self.report(routes=routes);self.has(r,'MACHINE_ROUTE_MISSING','film@48',held=True)
+    def test_declared_scope_pin_and_wrong_rate(self):
+        b=P.canon(self.project);s=P.canon(self.scope)
+        with self.assertRaises(P.ContractError):P.examine(b,s,'0'*64,policy=self.policy,routes=self.routes)
+        self.scope['rates']=[24]
+        with self.assertRaises(P.ContractError):self.report()
+    def test_chapter_wordless_roles(self):
+        q=P.requirements('chapter-package','wordless',['hero'],[24])
+        self.assertTrue({'chapter-panels','series-research','coverage','film@24'}<=set(q));self.assertNotIn('narration',q);self.assertNotIn('film@48',q)
+        self.assertEqual(q['film@24'].rate,24)
+    def test_artifact_selection_direct_guard_and_exact_mux(self):
+        def selected(st):
+            allout=[o for d in st['needs'] for z in self.project['stages'] if z['id']==d for o in z['makes']]
+            st['inputs']=[o['id'] for o in allout if o['kind'] not in ('soundtrack',) and (o['kind']!='sound-worker-pcm' or o['path'].endswith('/mix.wav'))]
+        for f in self.scope['rates']:
+            for role in (f'mux-intent@{f}',f'film@{f}'):selected(self.st(role))
+        r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults'])
+        self.assertFalse(any(x['code']=='EXACT_ARTIFACT_PARENT_SCOPE' for x in r['holds']))
+        self.has(r,'INPUT_SELECTION_RUNNER_PROOF',held=True)
+        mix=next(o for o in self.st('sound-worker')['makes'] if o['path'].endswith('/mix.wav'))
+        effects=next(o for o in self.st('sound-worker')['makes'] if o['path'].endswith('/effects.wav'))
+        st=self.st('film@24');st['inputs']=[effects['id'] if i==mix['id'] else i for i in st['inputs']]
+        self.has(self.report(),'WRONG_MUX_PCM','film@24')
+        st['inputs'].append('foreign-artifact')
+        with self.assertRaises(P.ContractError):self.report()
+    def test_selecting_receipt_cannot_omit_required_motion_guard(self):
+        m=self.st('motion');m['makes'].append(dict(id='motion-receipt',kind='report',path='motion-receipt.json'))
+        c=self.st('camera')
+        c['inputs']=[o['id'] for d in c['needs'] for z in self.project['stages'] if z['id']==d for o in z['makes'] if o['kind']!='motion']
+        self.has(self.report(),'REQUIRED_ARTIFACT_SELECTION','camera')
+        c['inputs'].remove('motion-receipt')
+        with self.assertRaises(P.ContractError):self.report()
+    def test_source_pin_department_output_and_auxiliary(self):
+        self.scope['source_sha256']='0'*64;r=self.report();self.has(r,'SOURCE_PIN_MISMATCH','source')
+        self.project,self.scope=self.fixture();self.st('camera')['department']='intake';r=self.report();self.has(r,'WRONG_DEPARTMENT','camera')
+        self.project,self.scope=self.fixture();self.st('motion')['makes'][0]['kind']='data';r=self.report();self.has(r,'WRONG_OUTPUT_KIND','motion')
+        self.project,self.scope=self.fixture();self.scope['auxiliary'].append(self.st('film@60')['id']);r=self.report();self.has(r,'STAGE_REUSED','auxiliary')
+if __name__=='__main__':unittest.main(verbosity=2)
