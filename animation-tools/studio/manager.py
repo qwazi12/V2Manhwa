@@ -1,0 +1,412 @@
+"""Durable production management metadata for the existing studio runner.
+
+No command is executed here. A claim reserves a specific stage/snapshot and
+budget; it is not authority to spend, generate art, enroll an observer, or
+release. The runner remains publication/gate authority. Receipts are exact
+scheduler receipts, verified against current registered manifest artifacts.
+
+State is an atomically replaced, lock-protected, hash-chained event journal.
+Its head may be externally pinned; without that independent pin a full local
+journal replacement is not cryptographically detectable. Worker names are local
+coordination identities, not owner/reviewer signatures.
+"""
+import argparse,contextlib,fcntl,hashlib,json,os,sys,tempfile,time,uuid
+from pathlib import Path
+from dataclasses import asdict
+ROOT=Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+import dag_scheduler as D
+import accounting as AC
+from manifest import Manifest,fingerprint,gates_for
+
+FORMAT='production-manager-1';PLAN='manager-plan-1'
+class ManagerError(ValueError):pass
+def need(ok,why):
+    if not ok:raise ManagerError(why)
+def canonical(x):return AC.canonical(x)
+def digest(x):return AC.sha(canonical(x))
+def strict(raw):return json.loads(raw,object_pairs_hook=AC.pairs,parse_constant=AC.invalid_constant)
+def valid_id(x):return isinstance(x,str) and bool(AC.ID.fullmatch(x))
+def int_ge(x,n=0):return type(x) is int and x>=n
+def hash_ok(x):return isinstance(x,str) and bool(AC.SHA.fullmatch(x))
+def exact_fields(x,keys,what):need(isinstance(x,dict) and set(x)==set(keys.split()),'invalid '+what+' fields')
+def stage_from(x):
+    exact_fields(x,'id needs outputs resources definition_sha256 max_attempts timeout diagnostic','stage')
+    need(isinstance(x['outputs'],list) and isinstance(x['needs'],list) and isinstance(x['resources'],dict),'malformed stage lists')
+    return D.Stage(x['id'],tuple(x['needs']),tuple(D.Output(**o) for o in x['outputs']),tuple(x['resources'].items()),x['definition_sha256'],x['max_attempts'],x['timeout'],x['diagnostic'])
+def normalize_plan(p):
+    exact_fields(p,'format project policy_sha256 budget quotas departments workers required_stages release_requested jobs','manager plan')
+    need(p['format']==PLAN and valid_id(p['project']) and hash_ok(p['policy_sha256']) and type(p['release_requested']) is bool,'bad project/policy identity')
+    b=p['budget'];exact_fields(b,'cap_micro wall_ns','budget');need(int_ge(b['cap_micro']) and int_ge(b['wall_ns'],1),'invalid budget')
+    dep=p['departments'];need(isinstance(dep,dict) and dep and all(valid_id(k) and int_ge(v,1) for k,v in dep.items()),'invalid department quotas')
+    workers=p['workers'];need(isinstance(workers,dict),'workers roster required')
+    for w,q in workers.items():
+        exact_fields(q,'departments capabilities slots no_paid','worker')
+        need(valid_id(w) and isinstance(q['departments'],list) and len(set(q['departments']))==len(q['departments']) and set(q['departments'])<=set(dep) and isinstance(q['capabilities'],list) and all(valid_id(c) for c in q['capabilities']) and len(set(q['capabilities']))==len(q['capabilities']) and int_ge(q['slots'],1) and type(q['no_paid']) is bool,'invalid worker declaration')
+    need(isinstance(p['required_stages'],list) and all(valid_id(x) for x in p['required_stages']) and len(set(p['required_stages']))==len(p['required_stages']),'invalid required stage roster')
+    need(isinstance(p['jobs'],list) and p['jobs'],'queue needs jobs')
+    jobs={};stages=[]
+    for row in p['jobs']:
+        exact_fields(row,'stage department inputs output_kinds capabilities quote_micro','job')
+        s=stage_from(row['stage']);need(row['department'] in dep and s.id not in jobs,'foreign department or duplicate job')
+        for key in ('inputs','capabilities'):
+            need(isinstance(row[key],list) and all(valid_id(v) for v in row[key]) and len(set(row[key]))==len(row[key]),'invalid job '+key)
+        need(isinstance(row['output_kinds'],dict) and set(row['output_kinds'])=={o.id for o in s.outputs} and all(valid_id(v) for v in row['output_kinds'].values()),'output kinds must cover exact stage outputs')
+        need(int_ge(row['quote_micro']),'cost quote must be known integer; no unknown zero')
+        jobs[s.id]=(s,row);stages.append(s)
+    by,closure=D.validate(stages,p['quotas']);return jobs,closure
+
+def plan_from_validated_project(project,policy,*,source_ids,code_ids,requirements,workers,departments,quotas,budget,required_stages,release_requested=False):
+    """Adapter helper AFTER run.load() and existing runner source registration.
+
+    Source/given stages never become invented executable stages. Their actual
+    registered ids (provided by runner) are folded into dependent command
+    snapshots. Exact imported code closure ids are supplied by runner, not
+    guessed from command strings. A stage's command/cwd/makes and config are
+    hashed as its definition. No commands, registrations or gates run here.
+    """
+    need(isinstance(project,dict) and isinstance(project.get('stages'),list),'validated runner project required')
+    src={x['id'] for x in project['stages'] if 'files' in x}
+    run={x['id'] for x in project['stages'] if 'run' in x}
+    need(src.isdisjoint(run) and len(src)+len(run)==len(project['stages']),'bad runner stage set')
+    need(set(source_ids)==src and set(code_ids)==set(requirements)==run,'runner must supply exact source/code and worker requirement roster')
+    need(all(isinstance(ids,list) and ids and all(valid_id(i) for i in ids) for ids in source_ids.values()),'source/given stages require actual registered ids')
+    jobs=[]
+    for z in project['stages']:
+        sid=z['id']
+        if sid in src:continue
+        q=requirements[sid];exact_fields(q,'department capabilities resources quote_micro','runner worker requirement')
+        need(isinstance(code_ids[sid],list) and all(valid_id(i) for i in code_ids[sid]),'code refs must be exact registered ids')
+        deps=z.get('needs',[]);need(all(i in src|run for i in deps),'unknown declared runner dependency')
+        inputs=list(dict.fromkeys([i for j in deps if j in src for i in source_ids[j]]+code_ids[sid]))
+        spec=D.Stage(sid,tuple(i for i in deps if i in run),tuple(D.Output(x['id'],x['path']) for x in z['makes']),tuple(q['resources'].items()),digest(dict(project=project['name'],stage=z,requirements=q)),1+z.get('retries',1),z.get('timeout',3600),bool(z.get('diagnostic')))
+        jobs.append(dict(stage=spec.record(),department=q['department'],inputs=inputs,output_kinds={x['id']:x['kind'] for x in z['makes']},capabilities=q['capabilities'],quote_micro=q['quote_micro']))
+    # A required given/source stage is represented by its already registered
+    # ids rather than an invented command/witness.
+    p=dict(format=PLAN,project=project['name'],policy_sha256=digest(policy),budget=budget,quotas=quotas,departments=departments,workers=workers,required_stages=[i for i in required_stages if i not in src],release_requested=release_requested,jobs=jobs)
+    normalize_plan(p);return p
+
+def event_hash(e):return digest({k:v for k,v in e.items() if k!='sha256'})
+def replay(d):
+    exact_fields(d,'format events head','journal');need(d['format']==FORMAT and isinstance(d['events'],list) and d['events'],'invalid/empty manager journal')
+    prev='0'*64;last=-1;plan=None;claims={};latest={};costs={};receipts={};ordinal={}
+    for n,e in enumerate(d['events']):
+        exact_fields(e,'seq time_ns type body prev sha256','event')
+        need(type(e['seq']) is int and e['seq']==n and e['prev']==prev and e['sha256']==event_hash(e) and int_ge(e['time_ns']) and e['time_ns']>=last,'manager journal hash/clock chain invalid')
+        prev=e['sha256'];last=e['time_ns'];typ=e['type'];b=e['body']
+        if n==0:
+            exact_fields(b,'plan','initial event');need(typ=='INIT','first event must install plan');plan=b['plan'];jobs,closure=normalize_plan(plan)
+            created=e['time_ns'];continue
+        need(typ in ('CLAIM','RENEW','FINISH','RECOVER'),'unknown manager event')
+        i=b['claim_id'];sid=b['stage'];need(sid in jobs,'unknown claimed stage')
+        if typ=='CLAIM':
+            exact_fields(b,'claim_id stage worker department snapshot key target_ids expires_ns reserved_micro ordinal','claim')
+            s,row=jobs[sid];w=plan['workers'].get(b['worker']);need(w and w['no_paid'] and b['department']==row['department'] and b['department'] in w['departments'] and set(row['capabilities'])<=set(w['capabilities']),'foreign claim worker/department')
+            need(valid_id(i) and int_ge(b['ordinal'],1) and b['ordinal']==ordinal.get(sid,0)+1<=s.max_attempts and b['reserved_micro']==0==row['quote_micro'] and b['target_ids']==[o.id for o in s.outputs],'bad claim ordinal/cost/targets')
+            snap=b['snapshot'];exact_fields(snap,'refs policy_key','claim snapshot');ss=D.Snapshot(tuple(D.Ref.from_dict(r) for r in snap['refs']),snap['policy_key']);need(b['key']==D.key(s,ss),'claim key differs from typed input/stage')
+            need(int_ge(b['expires_ns']) and e['time_ns']<b['expires_ns']<=created+plan['budget']['wall_ns'] and b['expires_ns']<=e['time_ns']+int(s.timeout*1e9),'claim lease invalid')
+            active_claims=[c for c in claims.values() if c['status']=='CLAIMED']
+            leases={k:0 for k in plan['quotas']}
+            for c in active_claims:
+                for k,v in jobs[c['stage']][0].demand().items():leases[k]+=v
+            need(all(leases[k]+v<=plan['quotas'][k] for k,v in s.demand().items()),'journal exceeded resource quota')
+            need(sum(c['department']==b['department'] for c in active_claims)<plan['departments'][b['department']] and sum(c['worker']==b['worker'] for c in active_claims)<w['slots'],'journal exceeded worker/department quota')
+            need(i not in claims and (sid not in latest or claims[latest[sid]]['status'] not in ('CLAIMED',)),'duplicate active claim')
+            claim=dict(b,status='CLAIMED',started_ns=e['time_ns']);claims[i]=claim;latest[sid]=i;ordinal[sid]=ordinal.get(sid,0)+1
+        else:
+            need(i in claims and claims[i]['stage']==sid and claims[i]['status']=='CLAIMED' and latest.get(sid)==i,'event does not belong to active claim')
+            claim=claims[i]
+            if typ=='RENEW':
+                exact_fields(b,'claim_id stage expires_ns','renewal')
+                need(e['time_ns']<claim['expires_ns'] and int_ge(b['expires_ns']) and e['time_ns']<b['expires_ns']<=created+plan['budget']['wall_ns'] and b['expires_ns']<=claim['started_ns']+int(jobs[sid][0].timeout*1e9),'invalid lease renewal')
+                claim['expires_ns']=b['expires_ns']
+            else:
+                exact_fields(b,'claim_id stage outcome receipt error cost '+('reap_evidence' if typ=='RECOVER' else 'terminal_evidence'),'settlement')
+                need((typ=='RECOVER' and b['outcome']=='PAUSED' and b['receipt'] is None) or (typ=='FINISH' and b['outcome'] in ('COMPLETE','FAILED') and (b['receipt'] is not None)==(b['outcome']=='COMPLETE') and e['time_ns']<claim['expires_ns']),'settlement state invalid')
+                if b['receipt'] is not None:
+                    rr=D.Receipt.from_dict(b['receipt']);need(rr.stage==sid and rr.key==claim['key'] and rr.snapshot.record()==claim['snapshot'] and {x.id for x in rr.outputs}==set(claim['target_ids']),'settlement receipt differs from claim')
+                if typ=='RECOVER' or b['outcome']=='FAILED':
+                    D.Ref.from_dict(b['reap_evidence'] if typ=='RECOVER' else b['terminal_evidence'])
+                cst=b['cost'];need(isinstance(cst,dict) and all(k in cst for k in ('exact_micro','measured_micro','refs','pins')) and all(cst[k] is None or int_ge(cst[k]) for k in ('exact_micro','measured_micro')),'malformed settlement accounting')
+                claim.update(status=b['outcome'],ended_ns=e['time_ns'],settlement=b)
+                costs[i]=b['cost']
+                if b.get('receipt') is not None:receipts[sid]=D.Receipt.from_dict(b['receipt'])
+    need(d['head']==prev,'journal head does not match event chain')
+    return dict(plan=plan,jobs=jobs,closure=closure,created=created,last=last,claims=claims,latest=latest,costs=costs,receipts=receipts,ordinals=ordinal,head=prev)
+
+def fresh_ref(m,i):
+    a=m.d['artifacts'].get(i);need(a is not None,'unregistered input '+i)
+    p=m.file(i);need(p.is_file() and Path(os.path.abspath(Path(m.root).resolve()/a['path']))==p.resolve() and not p.is_symlink(),'missing/unsafe artifact '+i)
+    before=p.stat()
+    h=hashlib.sha256()
+    with open(p,'rb') as f:
+        for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
+    after=p.stat();need((before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)==(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns),'artifact changed during verification '+i)
+    need(h.hexdigest()==a['sha256'],'changed artifact bytes '+i)
+    need(a['fp']==fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws')),'changed manifest fingerprint '+i)
+    return D.Ref(i,a['version'],a['fp'],a['sha256'])
+def read_tree(m,ids):
+    refs={};active=set()
+    def visit(i):
+        need(i not in active,'manifest cycle in '+i)
+        if i in refs:return
+        active.add(i);r=fresh_ref(m,i);a=m.d['artifacts'][i]
+        for p in a['parents']:
+            visit(p['id']);v=refs[p['id']]
+            need((v.version,v.fingerprint,v.sha256)==(p['version'],p['fp'],p['sha256']),'stale parent '+p['id']+' of '+i)
+        active.remove(i);refs[i]=r
+    for i in ids:visit(i)
+    return refs
+
+class Manager:
+    def __init__(self,path,manifest_path,policy,*,clock=time.time_ns,lock_timeout=5.,trusted_head=None,manifest_factory=Manifest):
+        self.path=Path(path);self.manifest_path=Path(manifest_path);self.policy=policy;self.clock=clock;self.lock_timeout=lock_timeout;self.trusted_head=trusted_head;self.manifest_factory=manifest_factory
+        need(self.path.resolve()!=self.manifest_path.resolve(),'manager journal cannot be the project manifest')
+        need(self.path.parent.resolve()==self.manifest_path.parent.resolve(),'manager journal must live beside project manifest')
+    @contextlib.contextmanager
+    def lock(self):
+        self.path.parent.mkdir(parents=True,exist_ok=True);p=self.path.with_suffix(self.path.suffix+'.lock')
+        need(not p.is_symlink() and not self.path.is_symlink(),'unsafe manager journal path')
+        with open(p,'a+') as f:
+            t=time.monotonic()
+            while True:
+                try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+                except BlockingIOError:
+                    need(time.monotonic()-t<self.lock_timeout,'manager lock busy');time.sleep(.01)
+            yield
+    def load(self):
+        need(self.path.is_file(),'manager not initialized')
+        d=strict(self.path.read_bytes());s=replay(d)
+        if self.trusted_head is not None:need(s['head']==self.trusted_head,'external manager head pin mismatch')
+        return d,s
+    def append(self,d,typ,body):
+        prior=d['events'][-1]['time_ns'] if d['events'] else -1;n=self.clock()
+        need(int_ge(n) and n>=prior,'wall clock rollback; manager needs reconciliation')
+        e=dict(seq=len(d['events']),time_ns=n,type=typ,body=body,prev=d['head']);e['sha256']=event_hash(e);d['events'].append(e);d['head']=e['sha256']
+        replay(d);tmp=None
+        try:
+            with tempfile.NamedTemporaryFile(dir=self.path.parent,prefix='.manager-',delete=False) as f:
+                tmp=Path(f.name);f.write(canonical(d));f.flush();os.fsync(f.fileno())
+            os.replace(tmp,self.path);tmp=None
+            fd=os.open(self.path.parent,os.O_RDONLY)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+        finally:
+            if tmp is not None:tmp.unlink(missing_ok=True)
+        if self.trusted_head is not None:self.trusted_head=d['head']
+        return e
+    def manifest(self,project):
+        need(self.manifest_path.is_file(),'project manifest is missing');m=self.manifest_factory(self.manifest_path,project=project);need(m.d.get('project')==project,'foreign project manifest');return m
+    def initialize(self,plan):
+        normalize_plan(plan);need(plan['policy_sha256']==digest(self.policy),'plan policy digest differs from current policy')
+        with self.lock():
+            need(not self.path.exists(),'manager already initialized; do not overwrite queue')
+            self.manifest(plan['project']);d=dict(format=FORMAT,events=[],head='0'*64);return self.append(d,'INIT',dict(plan=plan))
+    def current_receipt(self,m,s,r):
+        if not isinstance(r,D.Receipt) or r.stage!=s.id or set(x.id for x in r.outputs)!={o.id for o in s.outputs}:return False
+        try:
+            got=read_tree(m,[x.id for x in r.outputs]+[x.id for x in r.snapshot.refs])
+            return all(got.get(x.id)==x for x in (*r.outputs,*r.snapshot.refs))
+        except (ManagerError,OSError,KeyError):return False
+    def stage_snapshot(self,m,q,sid,*,extra_refs=()):
+        s,row=q['jobs'][sid];refs=set(row['inputs'])
+        deps={}
+        for dep in q['closure'][sid]:
+            r=q['receipts'].get(dep);last=q['claims'].get(q['latest'].get(dep));need(last and last['status']=='COMPLETE' and r is not None and self.current_receipt(m,q['jobs'][dep][0],r),'dependency has no current scheduler receipt '+dep)
+            if r.blocked and not s.diagnostic:raise ManagerError('dependency is gate-blocked/draft '+dep)
+            deps[dep]=r;refs.update(x.id for x in (*r.outputs,*r.snapshot.refs))
+        refs.update(extra_refs)
+        actual=read_tree(m,refs)
+        policy_key=digest({'policy':q['plan']['policy_sha256'],'definition':s.definition_sha256})
+        return D.check_snapshot(s,D.Snapshot(tuple(actual.values()),policy_key),deps)
+    def totals(self,q,m=None):
+        active=[c for c in q['claims'].values() if c['status']=='CLAIMED']
+        known=sum(c['measured_micro'] for c in q['costs'].values() if c['measured_micro'] is not None)
+        unknown=set(i for i,c in q['costs'].items() if c['exact_micro'] is None);stale=[]
+        if m is not None:
+            for i,c in q['costs'].items():
+                try:
+                    if c['refs'] is not None:
+                        need(all(fresh_ref(m,r['id'])==D.Ref.from_dict(r) for r in c['refs'].values()),'changed accounting evidence')
+                except (ManagerError,OSError,KeyError):unknown.add(i);stale.append(i)
+        unknown=sorted(unknown)
+        reserved=sum(c['reserved_micro'] for c in active)
+        cap=q['plan']['budget']['cap_micro'];remain=None if unknown else cap-known-reserved
+        return dict(cap_micro=cap,measured_micro=known,exact_total_micro=None if unknown else known,unknown_claims=unknown,stale_accounting_claims=stale,reserved_micro=reserved,remaining_micro=remain,elapsed_wall_ns=max(0,self.clock()-q['created']),wall_budget_ns=q['plan']['budget']['wall_ns'])
+    def issues(self,m,ids):
+        return m.problems(list(ids),self.policy)
+    def capability(self,q,sid,worker=None):
+        s,row=q['jobs'][sid];p=q['plan'];w=[]
+        for i,x in p['workers'].items():
+            if worker is not None and i!=worker:continue
+            if row['department'] in x['departments'] and set(row['capabilities'])<=set(x['capabilities']) and x['no_paid']:w.append(i)
+        return w
+    def readiness(self,m,q,sid):
+        s,row=q['jobs'][sid];now=self.clock();j=q['latest'].get(sid);c=q['claims'].get(j);r=q['receipts'].get(sid)
+        if c and c['status']=='CLAIMED':
+            if digest(self.policy)!=q['plan']['policy_sha256']:return 'RECOVERY_REQUIRED',['policy changed while claimed; stop/reconcile before new work']
+            if now>=c['expires_ns']:return 'RECOVERY_REQUIRED',['lease expired; actual worker must be stopped/reconciled, budget reservation retained']
+            try:
+                if self.stage_snapshot(m,q,sid,extra_refs=[x['id'] for x in c['snapshot']['refs']])!=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key']):return 'RECOVERY_REQUIRED',['claimed snapshot changed; stop/reconcile worker before reassignment']
+            except Exception as e:return 'RECOVERY_REQUIRED',[str(e)]
+            return 'CLAIMED',[c['worker']]
+        if digest(self.policy)!=q['plan']['policy_sha256']:return 'STALE',['policy revision changed; queue must be revised explicitly']
+        if r and c and c['status']=='COMPLETE':
+            if not self.current_receipt(m,s,r):return 'STALE',['receipt or exact registered input/output is stale']
+            try:need(self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in r.snapshot.refs])==r.snapshot,'current dependency snapshot differs')
+            except Exception as e:return 'STALE',[str(e)]
+            p=self.issues(m,[x.id for x in r.outputs])
+            if not p and not r.blocked:return 'COMPLETE',['current receipt; live runner gate witness still required before release']
+            return 'REVIEW' if p and all(x['code'] in ('NEEDS REVIEW','NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT') for x in p) else 'BLOCKED',[f"{x['code']} {x['artifact']} {x.get('gate') or ''}" for x in p] or ['receipt gate-blocked/draft']
+        if q['ordinals'].get(sid,0)>=s.max_attempts:return 'FAILED',['bounded attempt budget exhausted; new plan/review required']
+        if now>=q['created']+q['plan']['budget']['wall_ns']:return 'BLOCKED',['project wall-time budget exhausted']
+        if row['quote_micro']>0:return 'BLOCKED',['paid quote requires separate owner authorization; manager does not authorize spend']
+        if not self.capability(q,sid):return 'BLOCKED',['no declared authorized no-paid worker capability: '+', '.join(row['capabilities'])]
+        try:snap=self.stage_snapshot(m,q,sid)
+        except Exception as e:return 'BLOCKED',[str(e)]
+        issues=self.issues(m,[r.id for r in snap.refs])
+        if issues and not s.diagnostic:
+            return 'REVIEW' if all(x['code'] in ('NEEDS REVIEW','NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT') for x in issues) else 'BLOCKED',[f"{x['code']} {x['artifact']} {x.get('gate') or ''}" for x in issues]
+        return 'READY',['exact registered input closure available']
+    def status(self,*,routes=None):
+        with self.lock():
+            _,q=self.load();m=self.manifest(q['plan']['project']);now=self.clock();need(now>=q['last'],'clock moved backward; reconcile manager')
+            rows={};allids=set()
+            for sid,(s,row) in q['jobs'].items():
+                state,reasons=self.readiness(m,q,sid);latest=q['claims'].get(q['latest'].get(sid))
+                rows[sid]=dict(state=state,department=row['department'],needs=list(s.needs),outputs=[o.id for o in s.outputs],reasons=reasons,attempts=q['ordinals'].get(sid,0),max_attempts=s.max_attempts,worker=latest['worker'] if latest else None,last_outcome=latest['status'] if latest else None)
+                allids.update(row['inputs']);allids.update(o.id for o in s.outputs if o.id in m.d['artifacts'])
+            P=self.issues(m,sorted(allids));owner=[]
+            H=self.policy.get('human',{})
+            for x in P:
+                if H.get(x.get('gate'))=='owner' and x['code'] in ('NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT','NEEDS REVIEW'):
+                    try:r=fresh_ref(m,x['artifact'])
+                    except (ManagerError,OSError):continue
+                    other=[y for y in self.issues(m,[x['artifact']]) if H.get(y.get('gate'))!='owner' or y['code']=='FAIL']
+                    owner.append(dict(problem=x,artifact=asdict(r),actionable=not other))
+            if q['plan']['release_requested'] and not m.source_ok():owner.append(dict(problem={'code':'SOURCE PERMISSION','artifact':'source'},artifact=None,actionable=all(r['state']=='COMPLETE' for r in rows.values())))
+            doctor=self.doctor_plan(q,routes)
+            return dict(project=q['plan']['project'],head=q['head'],jobs=rows,counts={v:sum(r['state']==v for r in rows.values()) for v in sorted({r['state'] for r in rows.values()})},budget=self.totals(q,m),owner_decisions=owner,doctor=doctor,authority='COORDINATION ONLY; runner witnesses and owner release unchanged')
+    def doctor_plan(self,q,routes):
+        p=q['plan'];missing=sorted(set(p['required_stages'])-set(q['jobs']));caps=[];gaps=[]
+        for sid,(s,row) in q['jobs'].items():
+            if not self.capability(q,sid):caps.append(dict(stage=sid,department=row['department'],capabilities=row['capabilities']))
+            for oid,kind in row['output_kinds'].items():
+                G,bad=gates_for(self.policy,kind)
+                if bad:gaps.append(dict(stage=sid,artifact=oid,kind=kind,gate=None,reason=bad[0]))
+                for g,rv in G.items():
+                    if str(rv).startswith('not-'):gaps.append(dict(stage=sid,artifact=oid,kind=kind,gate=g,reason=str(rv)))
+                    elif routes is not None and g not in self.policy.get('human',{}) and g not in routes.get(kind,{}):gaps.append(dict(stage=sid,artifact=oid,kind=kind,gate=g,reason='machine route not connected'))
+        return dict(missing_stages=missing,missing_worker_capabilities=caps,gate_gaps=gaps,complete=routes is not None and not(missing or caps or gaps),structural_only=True,worker_capability_scope='declared roster, not verified executable performance',route_scope='current supplied runner routes' if routes is not None else 'policy only; machine route inspection missing')
+    def snapshot_for(self,sid,extra_refs=()):
+        """Runner/adapter helper, no job execution or claim."""
+        with self.lock():
+            _,q=self.load();m=self.manifest(q['plan']['project']);return self.stage_snapshot(m,q,sid,extra_refs=extra_refs)
+    def claim(self,sid,worker,snapshot,lease_ns,*,retry_stale=False):
+        need(isinstance(snapshot,D.Snapshot) and int_ge(lease_ns,1) and type(retry_stale) is bool,'typed exact snapshot and positive lease required')
+        with self.lock():
+            d,q=self.load();p=q['plan'];m=self.manifest(p['project']);s,row=q['jobs'][sid];now=self.clock()
+            state,why=self.readiness(m,q,sid)
+            need(state=='READY' or (state=='STALE' and retry_stale and digest(self.policy)==p['policy_sha256'] and q['ordinals'].get(sid,0)<s.max_attempts),f'{sid} not claimable: {state} {why}')
+            need(now>=q['last'] and now+lease_ns<=q['created']+p['budget']['wall_ns'] and lease_ns<=int(s.timeout*1e9),'lease exceeds job/project time budget')
+            need(worker in self.capability(q,sid,worker),'worker does not have declared no-paid capability')
+            actual=self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in snapshot.refs]);need(snapshot==actual,'claim snapshot differs from exact current registered closure')
+            probs=self.issues(m,[r.id for r in snapshot.refs]);need(not probs or s.diagnostic,'claimed inputs have unresolved gates')
+            active=[c for c in q['claims'].values() if c['status']=='CLAIMED'];used={k:0 for k in p['quotas']}
+            for c in active:
+                for k,v in q['jobs'][c['stage']][0].demand().items():used[k]+=v
+            need(all(used[k]+v<=p['quotas'][k] for k,v in s.demand().items()),'resource quota busy')
+            need(sum(c['department']==row['department'] for c in active)<p['departments'][row['department']],'department quota busy')
+            need(sum(c['worker']==worker for c in active)<p['workers'][worker]['slots'],'worker quota busy')
+            cap=self.totals(q,m);quote=row['quote_micro'];need(quote==0,'paid stage not authorized by this manager')
+            need(cap['measured_micro']+cap['reserved_micro']+quote<=cap['cap_micro'],'known/reserved cost exceeds cap')
+            # Unknown historic charges remain unknown. A declared no-paid stage
+            # may proceed with zero reservation; it must not claim zero cost.
+            body=dict(claim_id=uuid.uuid4().hex,stage=sid,worker=worker,department=row['department'],snapshot=snapshot.record(),key=D.key(s,snapshot),target_ids=[o.id for o in s.outputs],expires_ns=now+lease_ns,reserved_micro=quote,ordinal=q['ordinals'].get(sid,0)+1)
+            return self.append(d,'CLAIM',body)['body']
+    def renew(self,claim_id,worker,lease_ns):
+        need(int_ge(lease_ns,1),'positive renewal duration required')
+        with self.lock():
+            d,q=self.load();c=q['claims'][claim_id];sid=c['stage'];s,_=q['jobs'][sid];now=self.clock()
+            need(c['status']=='CLAIMED' and c['worker']==worker and now<c['expires_ns'],'expired or foreign claim cannot renew')
+            m=self.manifest(q['plan']['project']);state,_=self.readiness(m,q,sid);need(state=='CLAIMED','stale claim cannot renew')
+            expiry=now+lease_ns;need(expiry<=q['created']+q['plan']['budget']['wall_ns'] and expiry<=c['started_ns']+int(s.timeout*1e9),'renewal exceeds job/project budget')
+            return self.append(d,'RENEW',dict(claim_id=claim_id,stage=sid,expires_ns=expiry))
+    def accounting(self,m,c,bundle,pins,verify_accounting):
+        unknown=dict(exact_micro=None,measured_micro=None,report_sha256=None,refs=None,pins=None,reason='no independent complete charge evidence; cost unknown')
+        if bundle is None:return unknown
+        need(callable(verify_accounting) and verify_accounting(bundle,pins) is True,'accounting pins require independent caller verification')
+        need(isinstance(bundle,dict) and set(bundle)=={'plan','log','receipts','ledger'} and isinstance(pins,dict) and set(pins)==set(bundle),'exact four accounting references and independent pins required')
+        raw={}
+        for k,r in bundle.items():
+            need(isinstance(r,D.Ref) and fresh_ref(m,r.id)==r and r.sha256==pins[k],'stale accounting proof '+k);raw[k]=m.file(r.id).read_bytes()
+        report=AC.account(raw['plan'],raw['log'],raw['receipts'],raw['ledger'],pins)
+        log=AC.parse(raw['log'],pins['log'],'attempt log');need(log['run_id']==c['claim_id'],'accounting belongs to another claim')
+        want={x['id']:x['sha256'] for x in c['snapshot']['refs']}
+        for row in log['attempts']:need(row['stage']==c['stage'] and row['inputs']==want,'accounting attempt belongs to another stage/input closure')
+        return dict(exact_micro=report['cost']['exact_total_micro'],measured_micro=report['cost']['measured_subtotal_micro'],report_sha256=digest(report),refs={k:asdict(v) for k,v in bundle.items()},pins=pins,reason='independent pinned accounting structural report',run_id=log['run_id'],attempts=[dict(id=r['id'],status=r['status'],outputs=r['outputs']) for r in log['attempts']],findings=report['findings'])
+    def finish(self,claim_id,worker,*,receipt=None,error='',verify_receipt=None,terminal_evidence=None,verify_terminal=None,bundle=None,pins=None,verify_accounting=None):
+        """Only runner adapter calls success. Exact closure is revalidated; an
+        arbitrary signed name/hash or local claim never replaces runner gates."""
+        with self.lock():
+            d,q=self.load();c=q['claims'][claim_id];sid=c['stage'];s,row=q['jobs'][sid];m=self.manifest(q['plan']['project'])
+            need(c['status']=='CLAIMED' and c['worker']==worker and self.clock()<c['expires_ns'],'foreign/expired claim must be recovered, not finished')
+            need(digest(self.policy)==q['plan']['policy_sha256'],'policy changed; stop/recover claim first')
+            cost=self.accounting(m,c,bundle,pins,verify_accounting)
+            rec=None
+            if receipt is not None:
+                need(isinstance(receipt,D.Receipt) and receipt.stage==sid and receipt.key==c['key'] and receipt.snapshot.record()==c['snapshot'],'receipt is not this claimed stage/exact inputs')
+                need(self.current_receipt(m,s,receipt),'receipt stale against current manifest')
+                need(callable(verify_receipt) and verify_receipt(m,s,receipt) is True,'runner must independently reverify actual publication and gate evidence')
+                current_snapshot=self.stage_snapshot(m,q,sid,extra_refs=[x['id'] for x in c['snapshot']['refs']]);need(current_snapshot==receipt.snapshot,'inputs changed after claim')
+                for x in receipt.outputs:
+                    need(m.d['artifacts'][x.id]['kind']==row['output_kinds'][x.id],'wrong output artifact kind')
+                    parent_tree=read_tree(m,[x.id]);need(all(parent_tree.get(r.id)==r for r in receipt.snapshot.refs),'output not descended from exact claimed inputs')
+                issues=self.issues(m,[x.id for x in receipt.outputs]);need(not issues or receipt.blocked,'receipt hides unresolved output gates')
+                if cost.get('attempts') is not None:
+                    need(any(a['id']==receipt.attempt and a['status'] in ('success','cached') and a['outputs']=={x.id:x.sha256 for x in receipt.outputs} for a in cost['attempts']),'accounting proof missing exact scheduler attempt/output')
+                rec=receipt.record();outcome='COMPLETE'
+            else:
+                need(isinstance(error,str) and error.strip(),'failed attempt must explain why')
+                need(isinstance(terminal_evidence,D.Ref) and fresh_ref(m,terminal_evidence.id)==terminal_evidence and callable(verify_terminal) and verify_terminal(c,terminal_evidence) is True,'failed attempt requires current independent terminal/reaped evidence')
+                outcome='FAILED'
+            return self.append(d,'FINISH',dict(claim_id=claim_id,stage=sid,outcome=outcome,receipt=rec,error=error[:500],cost=cost,terminal_evidence=asdict(terminal_evidence) if terminal_evidence else None))
+    def recover(self,claim_id,*,evidence,verify_reaped,bundle=None,pins=None,verify_accounting=None,reason='worker cap or crash'):
+        """Recovery never treats an expired lease as a dead worker. Adapter
+        verifies process stopped/reaped or external session reconciliation."""
+        with self.lock():
+            d,q=self.load();c=q['claims'][claim_id];m=self.manifest(q['plan']['project'])
+            need(c['status']=='CLAIMED' and isinstance(evidence,D.Ref) and fresh_ref(m,evidence.id)==evidence,'recovery requires exact current registered evidence')
+            need(callable(verify_reaped) and verify_reaped(c,evidence) is True,'actual worker stop/reap must be independently verified')
+            cost=self.accounting(m,c,bundle,pins,verify_accounting)
+            return self.append(d,'RECOVER',dict(claim_id=claim_id,stage=c['stage'],outcome='PAUSED',receipt=None,error=str(reason)[:500],reap_evidence=asdict(evidence),cost=cost))
+    def scheduler_receipts(self):
+        """Advisory cache for the existing DAG scheduler; adapter.current must
+        still verify live bytes/lineage/gates before a cache hit."""
+        with self.lock():
+            _,q=self.load();m=self.manifest(q['plan']['project'])
+            return [r for sid,r in q['receipts'].items() if q['claims'][q['latest'][sid]]['status']=='COMPLETE' and self.current_receipt(m,q['jobs'][sid][0],r)]
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--manifest',required=True);p.add_argument('--journal',required=True)
+    sub=p.add_subparsers(dest='cmd',required=True);a=sub.add_parser('init');a.add_argument('plan')
+    sub.add_parser('status');sub.add_parser('doctor');sub.add_parser('commands')
+    a=sub.add_parser('snapshot');a.add_argument('stage');a.add_argument('--extra',action='append',default=[])
+    a=sub.add_parser('claim');a.add_argument('stage');a.add_argument('worker');a.add_argument('snapshot');a.add_argument('--lease-ns',type=int,required=True);a.add_argument('--retry-stale',action='store_true')
+    a=sub.add_parser('renew');a.add_argument('claim_id');a.add_argument('worker');a.add_argument('--lease-ns',type=int,required=True)
+    ns=p.parse_args(argv)
+    try:
+        import policy
+        m=Manager(ns.journal,ns.manifest,policy.POLICY)
+        if ns.cmd=='init':out=m.initialize(strict(Path(ns.plan).read_bytes()))
+        elif ns.cmd in ('status','doctor'):
+            import gateset
+            out=m.status(routes=gateset.ROUTES);out=out['doctor'] if ns.cmd=='doctor' else out
+        elif ns.cmd=='snapshot':out=m.snapshot_for(ns.stage,ns.extra).record()
+        elif ns.cmd=='claim':
+            d=strict(Path(ns.snapshot).read_bytes());out=m.claim(ns.stage,ns.worker,D.Snapshot(tuple(D.Ref.from_dict(r) for r in d['refs']),d['policy_key']),ns.lease_ns,retry_stale=ns.retry_stale)
+        elif ns.cmd=='renew':out=m.renew(ns.claim_id,ns.worker,ns.lease_ns)
+        else:out=dict(commands=['init','status','doctor','snapshot','claim','renew','commands'],note='metadata only; no executor. finish/recover require trusted runner callbacks; release is the existing runner.')
+        print(json.dumps(out,indent=2,sort_keys=True));return 0
+    except (ManagerError,D.ScheduleError,AC.AccountingError,ValueError,TypeError,KeyError,OSError) as e:print('REFUSED:',e,file=sys.stderr);return 2
+if __name__=='__main__':sys.exit(main())
