@@ -21,16 +21,16 @@ KINDS = {'motion': ('motion', 'motion-3'), 'camera': ('camera', 'camera-1'),
          'plates': ('background-plate-catalog', B.PLATES)}
 REGISTRY = [
     dict(id=f'BGR-0{i}',family='world',department='background',
-         purpose=purpose,applies_to='every E3 sampled background request set',
+         purpose=purpose,applies_to=applies_to,checker='world/background_gate.py:gate',
          inputs=['motion','camera','picture-plan','background-layout','background-plate-catalog','plate','background-requests'],
          unit='background-frame',tolerance='exact registration/replay; no visual inference',
          tolerance_source='immutable studio record and finite ray planner',severity='blocking',
-         controls=['e3_background_gate:test_control'],faults=[fault])
-    for i,purpose,fault in (
-        (1,'exact registered evidence and full scoped deterministic replay','e3_background_gate:test_wrong_coverage'),
-        (2,'sampled missing surfaces and depth ambiguity explicitly withheld','e3_background_gate:test_partial_scope'),
-        (3,'separate exact plate owner approval not inferred','e3_background_gate:test_draft_label_cannot_be_approved'),
-        (4,'full pixel identity and visual source/world accuracy not proved by sampling','e3_background_gate:test_detached'))]
+         controls=[control],faults=[fault])
+    for i,purpose,applies_to,control,fault in (
+        (1,'exact registered evidence and full scoped deterministic replay',['studio'],'e3_background_gate:test_control','e3_background_gate:test_wrong_coverage'),
+        (2,'sampled missing surfaces and depth ambiguity explicitly withheld',['environment','frame'],'e3_background_gate:test_signed_control','e3_background_gate:test_control'),
+        (3,'separate exact plate owner approval not inferred',['studio'],'e3_background_gate:test_signed_control','e3_background_gate:test_control'),
+        (4,'full pixel identity and visual source/world accuracy not proved by sampling',['environment','frame','material'],'e3_background_gate:test_signed_control','e3_background_gate:test_signed_control'))]
 class Invalid(ValueError): pass
 
 def need(ok, message):

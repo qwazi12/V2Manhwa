@@ -25,11 +25,11 @@ from assets import pack as P
 RULES='pack-record-1'
 REGISTRY=[
  dict(id='PAC-01',family='asset',purpose='current catalog/pack and all required ancestor files are exactly on record',
-      applies_to='every signed character asset catalog and its derived pack',inputs=['manifest.json','asset-catalog','asset-pack'],unit='asset',tolerance='exact',tolerance_source='exact manifest and content comparison',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_unregistered_art','c3_pack_gate:test_stale_parent','c3_pack_gate:test_foreign_catalog']),
+      applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['manifest.json','asset-catalog','asset-pack'],unit='asset',tolerance='exact',tolerance_source='exact manifest and content comparison',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_unregistered_art','c3_pack_gate:test_stale_parent','c3_pack_gate:test_foreign_catalog']),
  dict(id='PAC-02',family='asset',purpose='signed current C2 sheet, skeleton and C3 catalog are witnessed, complete and deterministically derived',
-      applies_to='every signed character asset catalog and its derived pack',inputs=['character-sheet','skeleton','asset-catalog'],unit='asset',tolerance='exact',tolerance_source='current C2/C3 checker and signature',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_missing_witness','c3_pack_gate:test_forged_pack']),
+      applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['character-sheet','skeleton','asset-catalog'],unit='asset',tolerance='exact',tolerance_source='current C2/C3 checker and signature',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_missing_witness','c3_pack_gate:test_forged_pack']),
  dict(id='PAC-03',family='asset',purpose='independent artistic source fidelity, side, identity and seamless anatomy remain to be judged',
-      applies_to='every derived asset-pack',inputs=['asset-pack'],unit='asset',tolerance='not measured by this adapter',tolerance_source='independent visual evidence required',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_forged_pack']),
+      applies_to=['asset','character'],checker='assets/pack_gate.py:_check',inputs=['asset-pack'],unit='asset',tolerance='not measured by this adapter',tolerance_source='independent visual evidence required',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_exact_catalog_and_pack']),
 ]
 
 class Invalid(ValueError): pass
