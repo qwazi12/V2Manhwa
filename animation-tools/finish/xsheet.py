@@ -43,7 +43,7 @@ for _d in('gates','grey3d'):
 from rendered import finding as _finding,sha,Bad,stamp_all,parent,on_record
 from motion3_clock import MotionClock,ShotClock,ClockError,validate_partition,export_rate,rational
 
-VERSION=RULES='xs-2.0'; FORMAT='xsheet-2'; RATES=(24,48,60)
+VERSION=RULES='xs-2.1'; FORMAT='xsheet-2'; RATES=(24,48,60)
 POLICY=dict(
  base=24,                                  # drawings start only on this grid, a second
  steps=dict(quiet=3,ordinary=2,fast=1),    # grid steps a drawing may stay: threes, twos, ones
@@ -166,7 +166,9 @@ def check(sheet,motion,shots,motion_sha=None,artifact=None):
         if not motion_sha or not sheet['motion'].get('sha256'): F.append(f('XS-01','NEEDS REVIEW','the sheet is not tied to a movement file by its hash',kind='declared',fault='unbound'))
         elif sheet['motion']['sha256']!=motion_sha: F.append(f('XS-01','FAIL','the sheet was made for another movement file',fault='stale-movement'))
         if sorted(sheet['drawings'])!=M.actors: F.append(f('XS-01','FAIL',f"the sheet covers {sorted(sheet['drawings'])}; the movement has {M.actors}",fault='actors'))
-        if not sheet.get('rates'): F.append(f('XS-01','FAIL','the sheet lists no export rate',fault='rates'))
+        if set(sheet.get('rates',{}))!={name(r) for r in RATES}: F.append(f('XS-01','FAIL','the sheet must list exactly all supported export rates',fault='rates'))
+        if sheet.get('version')!=VERSION or sheet['motion'].get('hz')!=pair(M.hz) or sheet['motion'].get('samples_n')!=M.n:
+            F.append(f('XS-01','FAIL','stale sheet version or native clock metadata',fault='clock-metadata'))
         if [x for x in F if x['verdict']=='FAIL']: return stamp_all(F,art)
         F.append(f('XS-01','PASS',f'{len(S)} shots, {len(M.actors)} actors, movement of {M.n} samples at {M.hz} Hz',units=list(span),unit='shots'))
         for r,R in sheet['rates'].items():                         # XS-02 the clock of every rate, by the shared clock
@@ -176,14 +178,19 @@ def check(sheet,motion,shots,motion_sha=None,artifact=None):
                 if name(R['fps'])!=r: bad.append(f"the rate is filed under {r} and says it is {name(R['fps'])}")
                 for x in R['frames']: rows.setdefault(x.get('shot'),[]).append(dict(frame=x.get('n'),i=x.get('i'),source_i=x.get('i'),pts=Fraction(x['n'])/export_rate(R['fps']) if type(x.get('n')) is int else None))
                 for sid,c in S: c.verify_export(R['fps'],rows.get(sid,[]))
+                if [(x.get('n'),x.get('i'),x.get('shot')) for x in R['frames']]!=want: bad.append('global frame order or shot partition differs')
                 if R.get('frames_n')!=len(want) or len(R['frames'])!=len(want): bad.append(f"{R.get('frames_n')} frames reported and {len(R['frames'])} listed; the shots have exactly {len(want)}")
             except ClockError as x: bad.append(f'at {r} a second: {x}')
             for b in bad: F.append(f('XS-02','FAIL',b,'film',[r],'rates','clock',r))
             if bad: continue
             F.append(f('XS-02','PASS',f'{len(want)} frames at {r} a second, each on its whole sample',units=[n for n,_,_ in want],unit='frames',at=r)); wrong=0
             for x in R['frames']:                                  # XS-05 what each frame shows
+                if set(x['show'])!=set(M.actors):
+                    wrong+=1;F.append(f('XS-05','FAIL','frame contains missing or foreign actor exposure entries','film',[x['n']],'frames','actor-coverage',f"{r}:{x['n']}"))
                 for a in M.actors:
                     owed=shown(sheet,a,x['i'],x['shot']); got=x['show'].get(a)
+                    if (got is None)==M.present(a,x['i']):
+                        wrong+=1;F.append(f('XS-05','FAIL',f'frame {x["n"]} presence disagrees with native movement',a,[x['n']],'frames','presence',f"{r}:{x['n']}"))
                     if got==owed: continue
                     d=next((d for d in sheet['drawings'][a] if d['id']==got),None); wrong+=1
                     if d is None: F.append(f('XS-05','FAIL',f"frame {x['n']} at {r} shows {got!r}; the drawing owed is {owed}",a,[x['n']],'frames','wrong-drawing',f"{r}:{x['n']}"))
@@ -193,23 +200,61 @@ def check(sheet,motion,shots,motion_sha=None,artifact=None):
         for a in M.actors:                                         # the drawings themselves
             D=sheet['drawings'][a]; E=M.contact_events(a); H={h['drawing']:h for h in sheet['holds'] if h['actor']==a}; bad=Counter()
             def no(rule,o,fault,at): bad[rule]+=1; F.append(f(rule,'FAIL',o,a,[at],'samples',fault,str(at)))
+            ids=[d['id'] for d in D]
+            if len(ids)!=len(set(ids)):no('XS-05','duplicate drawing ID','duplicate-drawing','ids')
+            held=[h for h in sheet['holds'] if h['actor']==a]
+            if len(held)!=len(H) or any(k not in ids for k in H):no('XS-06','duplicate or foreign hold record','hold-identity','holds')
+            for sid,(lo,hi) in span.items():
+                # A frame-to-sheet self-comparison cannot detect deleting the
+                # drawing *and* its exposure. Measure actual native presence.
+                coverage=Counter(i for d in D if d.get('shot')==sid and type(d.get('i')) is int and type(d.get('until')) is int and lo<=d['i']<d['until']<=hi for i in range(d['i'],d['until'],g))
+                for i in range(lo,hi,g):
+                    if coverage[i] != int(M.present(a,i)):no('XS-05',f'base-grid drawing coverage {coverage[i]} at sample {i}, expected {int(M.present(a,i))}','coverage',i)
             for d in D:
                 lo,hi=span.get(d.get('shot'),(0,-1))
-                if d['id']!=f"{a}@{d['i']}" or type(d['i']) is not int or type(d['until']) is not int or not lo<=d['i']<d['until']<=hi or d['i']%g or not M.present(a,d['i']): no('XS-05',f"drawing {d['id']} is not a drawing of sample {d['i']} on the grid inside shot {d.get('shot')}",'identity',d['i']); continue
+                if d['id']!=f"{a}@{d['i']}" or type(d['i']) is not int or type(d['until']) is not int or not lo<=d['i']<d['until']<=hi or d['i']%g or d['until']%g or not M.present(a,d['i']): no('XS-05',f"drawing {d['id']} is not a drawing of sample {d['i']} on the grid inside shot {d.get('shot')}",'identity',d['i']); continue
                 for s in range(d['i']+g,d['until'],g):
                     cls,v,j,ev=_class(M,a,s,g,lo,hi,E,pol); n=(s-d['i'])//g; m,mj=M.drift(a,d['i'],s)
                     if ev: no('XS-03',f"{d['id']} is held across {ev[0][2]} ({ev[0][1]} at sample {ev[0][0]})",'hold-across-contact',s); break
                     if m>tol and n>=pol['steps'][cls]: no('XS-04',f"{d['id']} is still on screen {n} steps on, where {cls} movement ({j} at {v:.2f} m/s) allows {pol['steps'][cls]} and {mj} has moved {m:.3f} m from the drawn pose",'held-too-long',s); break
+                cls,v,j,ev=_class(M,a,d['i'],g,lo,hi,E,pol)
+                if d.get('class')!=cls or d.get('speed')!=dict(value=round(v,4),joint=j) or d.get('contacts')!=[c_ for _,_,c_ in ev]:
+                    no('XS-05',f'drawing {d["id"]} has false native class, speed, joint or contact metadata','drawing-metadata',d['i'])
                 n=(d['until']-d['i'])//g; h=H.get(d['id'])
+                if h and (n<=1 or h.get('steps')!=n or h.get('kind') not in ('still','cadence')):no('XS-06','false hold steps or kind','hold-metadata',d['i'])
+
                 if n>1 and not (h and str(h.get('reason','')).strip() and h.get('i')==[d['i'],d['until']]): no('XS-06',f"{d['id']} stays {n} steps and no hold with a reason is declared for exactly that",'undeclared-hold',d['i'])
             starts={(d['shot'],d['i']) for d in D}
             for i,k,c_ in E:
                 sid=next((sid for sid,(lo,hi) in span.items() if lo<=i<hi),None); s=-(-i//g)*g
                 if sid and s<span[sid][1] and M.present(a,s) and (sid,s) not in starts: no('XS-03',f'no new drawing at sample {s} for the {k} of {c_} at sample {i}','hold-across-contact',i)
-            C=sheet['count'].get(a,{}); sec=sum((Fraction(g)/M.hz for lo,hi in span.values() for s in range(lo,hi,g) if M.present(a,s)),Fraction(0)); ok=C.get('drawings')==len(D) and C.get('seconds')==pair(sec) and abs(C.get('per_second',-1)-(len(D)/float(sec) if sec else 0))<1e-3
+            C=sheet['count'].get(a,{}); sec=sum((Fraction(g)/M.hz for lo,hi in span.values() for s in range(lo,hi,g) if M.present(a,s)),Fraction(0)); ok=C.get('drawings')==len(D) and C.get('seconds')==pair(sec) and abs(C.get('per_second',-1)-(len(D)/float(sec) if sec else 0))<1e-3 and C.get('by_class')==dict(Counter(d['class'] for d in D))
             F.append(f('XS-07','PASS' if ok else 'FAIL',f"{len(D)} drawings in {float(sec):.3f} s on screen: {len(D)/float(sec) if sec else 0:.2f} a second"+('' if ok else f"; the sheet reports {C.get('drawings')} and {C.get('per_second')}"),a,[d['i'] for d in D] or ['none'],'drawings','' if ok else 'count',at='count'))
             for rule,units,unit,msg in (('XS-03',[e[0] for e in E] or ['no contact'],'contact events',f'{len(E)} contact events, each with a new drawing'),('XS-04',[d['i'] for d in D],'drawings','no drawing outstays its class'),('XS-05',[d['i'] for d in D],'drawings','every drawing is of its own sample'),('XS-06',[d['i'] for d in D],'drawings',f'{len(H)} holds, each declared with a reason')):
                 if not bad[rule] and units: F.append(f(rule,'PASS',msg,a,units,unit,at='drawings'))
+        expevents=[]
+        for a in M.actors:
+            for sid,(lo,hi) in span.items():
+                for i,k,c_ in M.contact_events(a):
+                    if lo<=i<hi:
+                        t=-(-i//g)*g; draw=next((d['id'] for d in sheet['drawings'][a] if d['i']==t and d['shot']==sid),None)
+                        expevents.append(dict(id=f'{c_}:{k}:{a}',contact=c_,kind=k,actor=a,i=i,t=pair(M.clock.time(i)),drawing=draw))
+        if sheet.get('events')!=expevents:F.append(f('XS-03','FAIL','contact event roster or exact drawing/tick metadata differs',fault='event-roster'))
+        else:
+            for r in RATES:
+                k=name(r);want=_rate(sheet,M,S,r)
+                if sheet['rates'][k].get('events')!=want['events']:
+                    F.append(f('XS-03','FAIL',f'contact event timing differs at {k} fps',fault='event-timing',at=k))
+        expected_off=[]
+        for a in M.actors:
+            for sid,(lo,hi) in span.items():
+                for i in range(lo,hi,g):
+                    if M.present(a,i):continue
+                    reason=next(p.get('reason','') for p in M.m['presence'][a] if p['state']=='absent' and p['i'][0]<=i<=p['i'][1])
+                    if expected_off and expected_off[-1]['actor']==a and expected_off[-1]['shot']==sid and expected_off[-1]['i'][1]==i:expected_off[-1]['i'][1]=i+g
+                    else:expected_off.append(dict(actor=a,shot=sid,i=[i,i+g],reason=f'absent by the movement: {reason}'))
+        if sheet.get('off')!=expected_off or any(h['actor'] not in M.actors for h in sheet['holds']):
+            F.append(f('XS-05','FAIL','unaccounted native absence or foreign actor hold',fault='absence-roster'))
         return stamp_all(F,art)
     except (Bad,ClockError,KeyError,TypeError,IndexError,AttributeError,ValueError,StopIteration) as x: return [f('XS-01','FAIL',f'the check could not be carried out: {type(x).__name__}: {x}',fault='input')]
 def verdict(F): return 'FAIL' if any(x['verdict']=='FAIL' for x in F) else 'PASS' if F and all(x['verdict']=='PASS' for x in F) else 'NEEDS REVIEW'

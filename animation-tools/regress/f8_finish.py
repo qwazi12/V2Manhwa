@@ -53,8 +53,13 @@ def scene():
     eye=lambda i:[.2+(.4*(i-240)/240 if i>=240 else 0),1.0,4.2]; k=W/2/math.tan(math.radians(50)/2)
     C=dict(format='camera-1',samples={q:[dict(i=i,matrix=[[k,0,-W/2,W/2*eye(i)[2]-k*eye(i)[0]],[0,-k,-H/2,H/2*eye(i)[2]+k*eye(i)[1]],[0,0,-1,eye(i)[2]]]) for i in range(a,b)] for q,a,b in(('S1',0,240),('S2',240,480))})
     shots=dict(format='shots-1',shots=[dict(id='S1',i=[0,240]),dict(id='S2',i=[240,480])],narration=[dict(id='n1',text='a made-up line',i=[0,200])],dialogue=[dict(id='d1',speaker='bo',text='a made-up answer',i=[400,470])])
-    wind=dict(format='wind-1',spans=[dict(id='gust',i=[240,480],speed=6.0,direction=[1,0,0])])
-    return {'motion.json':js(M),'camera.json':js(C),'shots.json':js(shots),'wind.json':js(wind),'skeleton-ada.json':js(sk['ada']),'skeleton-bo.json':js(sk['bo'])}
+    wind=dict(format='wind-1',spans=[dict(id='calm',i=[0,239],speed=0.0,direction=[1,0,0]),dict(id='gust',i=[240,480],speed=6.0,direction=[1,0,0])])
+    src=dict(id='synthetic-wind',version='1',commit='559e80921b029bc0841315644227e716a355d19e',sha256=hashlib.sha256(js(wind)).hexdigest())
+    contract=dict(format=SP.WA.CONTRACT,source=src,motion_sha256=SP.WA.digest(M),units='m/s',basis='rh-yup-m',hz=HZ,samples_n=LAST+1,
+        span_convention='inclusive-native-partition',between_samples='linear-native-explicit',
+        events=[dict(id='gust-event',kind='gust',i=[239,480],source='synthetic authored fixture',reason='declared onset')],gusts=[dict(at_i=240,event_id='gust-event',source='synthetic authored fixture')],ramps=[])
+    pin=dict(format='wind-adapter-pin-1',pin=dict(source=src,contract_sha256=SP.WA.digest(contract)))
+    return {'motion.json':js(M),'camera.json':js(C),'shots.json':js(shots),'wind.json':js(wind),'wind-pin.json':js(pin),'wind-contract.json':js(contract),'skeleton-ada.json':js(sk['ada']),'skeleton-bo.json':js(sk['bo'])}
 def hold_across(X):
     """tamper with a sheet: the drawing owed to the start of L-step is dropped and the one before it stays on"""
     D=X['drawings']['ada']; k=next(k for k,d in enumerate(D) if d['i']==260); D[k-1]['until']=D[k]['until']; del D[k]
@@ -79,7 +84,7 @@ def refused(name,fn,word,note=''):
     except (Bad,RQ.Refused) as x: why=' | '.join(getattr(x,'reasons',[str(x)])); case(name,word in why,f'{note}: refused: {why[:170]}')
 FILES=scene(); D0=T/'scene'; D0.mkdir()
 for n_,b_ in FILES.items(): (D0/n_).write_bytes(b_)
-rd=lambda n:json.loads(FILES[n]); M,C,SH,WIND=rd('motion.json'),rd('camera.json'),rd('shots.json'),rd('wind.json'); SK={a:rd(f'skeleton-{a}.json') for a in('ada','bo')}
+rd=lambda n:json.loads(FILES[n]); M,C,SH,WIND=rd('motion.json'),rd('camera.json'),rd('shots.json'),dict(raw=FILES['wind.json'],pin=rd('wind-pin.json')['pin'],contract=rd('wind-contract.json')); SK={a:rd(f'skeleton-{a}.json') for a in('ada','bo')}
 HS=dict(motion=sha(D0/'motion.json'),camera=sha(D0/'camera.json'),skeletons={a:sha(D0/f'skeleton-{a}.json') for a in SK})
 
 # ================================================================ E1 exposure sheet
@@ -118,6 +123,20 @@ refused('XS-HZ',lambda:XS.build(dict(M,hz=100),SH),'clock','a 100 Hz movement ca
 refused('XS-CUT',lambda:XS.build(M,dict(SH,shots=[dict(id='S1',i=[0,250]),dict(id='S2',i=[250,480])])),'clock','a cut at sample 250 is not a frame at 48 or 60')
 refused('XS-GAP',lambda:XS.build(M,dict(SH,shots=[dict(id='S1',i=[0,240])])),'clock','shots that do not cover the movement')
 
+xs('XS-MISSING-RATE','XS-01',lambda Y:Y['rates'].pop('60'),'one supported output rate omitted')
+def delete_present(Y):
+    D=Y['drawings']['ada'];D.pop(0)
+    for R_ in Y['rates'].values():
+        for f in R_['frames']:f['show']['ada']=XS.shown(Y,'ada',f['i'],f['shot'])
+    Y['count']['ada']['drawings']=len(D);Y['count']['ada']['per_second']=round(len(D)/2,3)
+xs('XS-MISSING-DRAWING','XS-05',delete_present,'delete drawing and every corresponding exposure, should not pass against self')
+xs('XS-DUPLICATE-DRAWING','XS-05',lambda Y:Y['drawings']['ada'].append(copy.deepcopy(Y['drawings']['ada'][0])),'duplicate drawing identity')
+xs('XS-FOREIGN-SHOW','XS-05',lambda Y:Y['rates']['24']['frames'][0]['show'].update(phantom=None),'foreign actor exposure')
+xs('XS-ABSENCE-OMITTED','XS-05',lambda Y:Y['off'].clear(),'native absence reason silently omitted')
+xs('XS-EVENT-OMITTED','XS-03',lambda Y:Y['events'].pop(),'contact event disappeared from timing ledger')
+xs('XS-EVENT-TIME','XS-03',lambda Y:next(iter(Y['rates']['24']['events'].values())).update(i=999),'forged contact display tick')
+xs('XS-NATIVE-METADATA','XS-05',lambda Y:Y['drawings']['ada'][0]['speed'].update(value=999),'false speed metadata')
+
 # ================================================================ E2 layer plan
 P=LP.build(M,C,X,SK,(W,H),hashes=HS); (D0/'layerplan.json').write_text(json.dumps(P)); L0=LP.check(P,M,C,X,SK,HS)
 case('LP-OK',clean(L0),f"valid plan: {len(L0)} lines, all PASS; {len(P['layers'])} layers, {sum(len(v) for v in P['expected'].values())} frames")
@@ -147,13 +166,23 @@ lp('LP-STALE-CAMERA','LP-01',lambda Y:None,'a plan made for another camera file'
 refused('LP-NO-CAMERA',lambda:LP.build(M,dict(C,samples=dict(C['samples'],S2=C['samples']['S2'][:50])),X,SK,(W,H)),'camera','the camera is not given for a frame')
 refused('LP-WRONG-SKELETON',lambda:LP.build(M,C,X,SK,(W,H),hashes=dict(HS,skeletons=dict(HS['skeletons'],bo='0'*64))),'skeleton','a skeleton file the movement does not name')
 
+lp('LP-DUPLICATE-PART','LP-02',lambda Y:Y['expected']['24'][0]['parts'].append(copy.deepcopy(Y['expected']['24'][0]['parts'][0])),'duplicate part hidden by map conversion')
+lp('LP-FALSE-DEPTH','LP-03',lambda Y:part_of(Y,'24',200,'bo.Lshin').update(depth=[0.1,0.2]),'false depth despite correct state')
+lp('LP-FALSE-SHARE','LP-03',lambda Y:part_of(Y,'24',200,'bo.Lshin')['occluded_by'][0].update(share=.01),'false occluder share despite correct ID')
+lp('LP-FALSE-SET','LP-01',lambda Y:Y['set'][0]['points'][0].__setitem__(0,123),'fake occluder geometry with retained ID')
+lp('LP-EXTRA-EFFECT','LP-01',lambda Y:Y['effects'].append({'id':'unbound'}),'effect not derived from actual input')
+lp('LP-MISSING-REQUIREMENTS','LP-01',lambda Y:Y['not_planned'].clear(),'unbuilt environment/material obligations silently omitted')
+lp('LP-EXTRA-RATE','LP-02',lambda Y:Y['expected'].update({'25':[]}),'unexpected export rate')
+dupcam=copy.deepcopy(C);dupcam['samples']['S1'].append(copy.deepcopy(dupcam['samples']['S1'][0]))
+refused('LP-DUPLICATE-CAMERA',lambda:LP.build(M,dupcam,X,SK,(W,H)),'duplicate camera','duplicate native camera sample')
+
 # ================================================================ E4 sound plan
 S=SP.build(M,SH,WIND,SK,HS['motion']); (D0/'soundplan.json').write_text(json.dumps(S)); S0=SP.check(S,M,SH,WIND,SK,HS['motion'])
 cue=lambda k,S_=None:next((c for c in (S_ or S)['cues'] if c['id']==k),None); un={u['event']:u['reason'] for u in S['unheard']}
 case('SP-OK',clean(S0),f"valid plan: {len(S0)} lines, all PASS; {len(S['cues'])} cues, {len(S['unheard'])} unheard with reasons, {len(S['slots'])} slots")
 case('SP-CAUSES',cue('footstep:L-step')['i']==260 and cue('footstep:L-step')['material']=='stone' and cue('footstep:R-step')['i']==325 and cue('impact:land')['i']==300 and cue('impact:land')['speed']>2 and cue('grip:hold')['i']==400
-     and cue('wind:gust')['bed_i']==[240,480] and cue('cloth:gust:ada') and cue('cloth:gust:bo') and cue('breath:ada:360')['cause']['span']==[240,360] and set(un)=={'stand','lean','look'} and 'm/s' in un['lean'],
-     f"footsteps on stone at 260 and 325, impact at 300 ({cue('impact:land')['speed']} m/s), grip at 400, wind and cloth over the gust, a breath where the run ends; unheard: {un['lean'][:44]}")
+     and cue('wind:wind-run:gust')['bed_i']==[240,480] and {x['actor'] for x in S['cloth_review']}=={'ada','bo'} and not any(x['kind']=='cloth' for x in S['cues']) and cue('breath:ada:360')['cause']['span']==[240,360] and set(un)=={'stand','lean','look'} and 'm/s' in un['lean'],
+     f"footsteps on stone at 260 and 325, impact at 300 ({cue('impact:land')['speed']} m/s), grip at 400, canonical wind over the gust; cloth held for material evidence, a breath where the run ends; unheard: {un['lean'][:44]}")
 case('SP-NOTHING-FETCHED',all(c['source']['status']=='to be supplied' for c in S['cues']+S['slots']) and not any(D0.glob('*.wav')) and S['slots'][1]['speaker']=='bo' and S['slots'][0]['i']==[0,200],'every source is a record of what is to be supplied; narration and dialogue slots are the plan\'s')
 case('SP-RATES',all(cue('footstep:L-step')['t_exact']==ev(r,on)['t'] for r in X['rates']) and cue('footstep:R-step')['t_exact']==[65,48],'a cue sits on its native sample: the same time at 24, 48 and 60, and the step at 260 is heard on the frame it is drawn')
 import soundtrack as SN
@@ -169,6 +198,25 @@ sp('SP-FETCHED','SP-04',lambda Y:cue('impact:land',Y).update(source=dict(status=
 sp('SP-SLOT','SP-05',lambda Y:Y['slots'][0].update(i=[0,300]),'a narration slot longer than the plan\'s')
 sp('SP-STALE','SP-01',lambda Y:None,'a sound plan made for another movement file',motion_sha='0'*64)
 
+sp('SP-DUPLICATE-CAUSE','SP-02',lambda Y:Y['cues'].append(dict(cue('footstep:L-step',Y),id='duplicate-contact')),'same physical event under a new cue ID')
+sp('SP-WRONG-KIND','SP-02',lambda Y:cue('grip:hold',Y).update(kind='impact'),'grip mislabeled as impact at valid tick')
+sp('SP-WIND-BED-LOST','SP-02',lambda Y: [Y_ .pop('bed_i') for Y_ in Y['cues'] if Y_['kind']=='wind'],'positive wind bed metadata missing')
+sp('SP-WIND-STALE','SP-01',lambda Y:Y['wind_binding'].update(field_sha256='0'*64),'exact canonical wind binding changed')
+sp('SP-CLOTH-OMITTED','SP-03',lambda Y:Y['cloth_review'].pop(),'missing cloth material/track review disposition')
+raw_wind=rd('wind.json')
+case('SP-RAW-WIND-HOLD',any(x['verdict']=='NEEDS REVIEW' for x in SP.check(S,M,SH,raw_wind,SK,HS['motion'])),'bare wind-1 never claims complete field')
+badwind=dict(WIND,raw=WIND['raw']+b' ')
+case('SP-BAD-WIND-PIN','SP-01' in fails(SP.check(S,M,SH,badwind,SK,HS['motion'])),'changed raw wind bytes under stale trusted pin')
+def new_wind(w,events=[],gusts=[],ramps=[]):
+    raw=json.dumps(w).encode(); c=copy.deepcopy(WIND['contract']); c.update(events=events,gusts=gusts,ramps=ramps); c['source']['sha256']=hashlib.sha256(raw).hexdigest()
+    return dict(raw=raw,contract=c,pin=dict(source=c['source'],contract_sha256=SP.WA.digest(c)))
+calm=new_wind(dict(format='wind-1',spans=[dict(id='calm',i=[0,LAST],speed=0.,direction=[1,0,0])]))
+Z=SP.build(M,SH,calm,SK,HS['motion'])
+case('SP-EXPLICIT-CALM',not any(x['kind']=='wind' for x in Z['cues']) and not Z['cloth_review'] and clean(SP.check(Z,M,SH,calm,SK,HS['motion'])),'complete explicit zero field; no fake calm cue')
+sparse=new_wind(dict(format='wind-1',spans=[dict(id='gust',i=[240,LAST],speed=6.,direction=[1,0,0])]))
+case('SP-SPARSE-WIND-REFUSED','SP-01' in fails(SP.check(S,M,SH,sparse,SK,HS['motion'])),'sparse gust is not explicit calm')
+case('SP-NO-WIND-HOLD',any(x['verdict']=='NEEDS REVIEW' for x in SP.check(SP.build(M,SH,None,SK,HS['motion']),M,SH,None,SK,HS['motion'])),'missing native field is unknown, not calm')
+
 # ================================================================ E5 render request, on a real manifest with throwaway keys
 import keys as KEYS, signer as SG, policy as PL, gateset as GS
 from manifest import Manifest
@@ -179,7 +227,7 @@ PL.POLICY['human']['render']='owner'
 PL.POLICY['gates'].update(motion={'moved':'test-1'},camera={'camera':'test-1'},skeleton={'skeleton':'test-1'},xsheet={'xsheet':XS.RULES},pictureplan={'layerplan':LP.RULES},soundplan={'soundplan':SP.RULES},
                           renderrequest={'request':RQ.RULES,'render':'owner-render-1'},renderresult={'backend':BK.RULES},design={'sheetdata':'test-1','design':'owner-design-1'})
 GS.ROUTES.update(motion={'moved':(standin,[])},camera={'camera':(standin,[])},skeleton={'skeleton':(standin,[])},design={'sheetdata':(standin,[])},
-                 xsheet={'xsheet':(XS.gate,['finish/xsheet.py','grey3d/motion3_clock.py'])},pictureplan={'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py'])},soundplan={'soundplan':(SP.gate,['finish/soundplan.py','finish/xsheet.py'])},
+                 xsheet={'xsheet':(XS.gate,['finish/xsheet.py','grey3d/motion3_clock.py'])},pictureplan={'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py'])},soundplan={'soundplan':(SP.gate,['finish/soundplan.py','finish/xsheet.py','world/wind_adapter.py'])},
                  renderrequest={'request':(RQ.gate,['render/request.py'])},renderresult={'backend':(BK.gate,['render/backends.py','render/request.py'])})
 POL=PL.POLICY; ROLES=dict(movement='motion',xsheet='xsheet',layerplan='layerplan',camera='camera',designs=['design:ada'])
 def project(tag,sign=True,kinds={},draft=(),skip=(),alter=None):
@@ -191,8 +239,8 @@ def project(tag,sign=True,kinds={},draft=(),skip=(),alter=None):
     (h/'design-ada.json').write_text(json.dumps(dict(made_up='a design pack that stands for an approved one in this test'))); m=Manifest(h/'manifest.json',project=tag)
     def reg(i,kind,path,parents=()): m.register(i,kinds.get(i,kind),path,parents=parents,draft=i in draft); GS.run_gates(m,i,POL,GS.Ctx(R,{},m.file(i),None,m,i))
     for a in SK: reg(f'skeleton-{a}','skeleton',f'skeleton-{a}.json')
-    reg('shots','data','shots.json'); reg('wind','data','wind.json'); reg('motion','motion','motion.json',['skeleton-ada','skeleton-bo']); reg('camera','camera','camera.json')
-    reg('xsheet','xsheet','xsheet.json',['motion','shots']); reg('layerplan','pictureplan','layerplan.json',['motion','camera','xsheet','skeleton-ada','skeleton-bo']); reg('soundplan','soundplan','soundplan.json',['motion','shots','wind','skeleton-ada','skeleton-bo']); reg('design:ada','design','design-ada.json')
+    reg('shots','data','shots.json'); reg('wind','data','wind.json'); reg('wind-pin','data','wind-pin.json'); reg('wind-contract','data','wind-contract.json'); reg('motion','motion','motion.json',['skeleton-ada','skeleton-bo']); reg('camera','camera','camera.json')
+    reg('xsheet','xsheet','xsheet.json',['motion','shots']); reg('layerplan','pictureplan','layerplan.json',['motion','camera','xsheet','skeleton-ada','skeleton-bo']); reg('soundplan','soundplan','soundplan.json',['motion','shots','wind','wind-pin','wind-contract','skeleton-ada','skeleton-bo']); reg('design:ada','design','design-ada.json')
     if sign and 'design' not in skip: m.record('design:ada','design','PASS',[PL.rec('DESIGN','PASS','test owner: this made-up pack stands for an approved design')],rule_version='owner-design-1',by=OWNER)
     return m
 m=project('ok'); V={i:m.verdict(i,g)['verdict'] for i,g in(('xsheet','xsheet'),('layerplan','layerplan'),('soundplan','soundplan'))}
@@ -272,11 +320,11 @@ case('BS-RESULT-ON-RECORD',G4.get('backend')=='PASS','the result, registered as 
 import run as RUN
 def runner(tag,tamper=False):
     h=T/tag; h.mkdir(); fx=['{py}','regress/f8_finish.py','--fixture','{stage}']; o=lambda i,k,p:dict(id=i,kind=k,path=p)
-    made=[o('motion','motion','motion.json'),o('shots','data','shots.json'),o('camera','camera','camera.json'),o('wind','data','wind.json'),o('skeleton-ada','skeleton','skeleton-ada.json'),o('skeleton-bo','skeleton','skeleton-bo.json')]
+    made=[o('motion','motion','motion.json'),o('shots','data','shots.json'),o('camera','camera','camera.json'),o('wind','data','wind.json'),o('wind-pin','data','wind-pin.json'),o('wind-contract','data','wind-contract.json'),o('skeleton-ada','skeleton','skeleton-ada.json'),o('skeleton-bo','skeleton','skeleton-bo.json')]
     sheet=[dict(id='scene',run=fx,makes=made),dict(id='exposure',needs=['scene'],run=['{py}','regress/f8_finish.py','--tamper','{out}','{stage}'] if tamper else ['{py}','finish/xsheet.py','build','{out}/motion.json','{out}/shots.json','{stage}/xsheet.json'],makes=[o('xsheet','xsheet','xsheet.json')])]
     P_=dict(name=tag,about='a made-up scene through the finishing departments',stages=sheet+[
         dict(id='layout',needs=['scene','exposure'],run=['{py}','finish/layerplan.py','build','{out}/motion.json','{out}/camera.json','{out}/xsheet.json','{stage}/layerplan.json',str(W),str(H),'{out}/skeleton-ada.json','{out}/skeleton-bo.json'],makes=[o('layerplan','pictureplan','layerplan.json')]),
-        dict(id='sound',needs=['scene'],run=['{py}','finish/soundplan.py','build','{out}/motion.json','{out}/shots.json','{stage}/soundplan.json','{out}/wind.json','{out}/skeleton-ada.json','{out}/skeleton-bo.json'],makes=[o('soundplan','soundplan','soundplan.json')])])
+        dict(id='sound',needs=['scene'],run=['{py}','finish/soundplan.py','build','{out}/motion.json','{out}/shots.json','{stage}/soundplan.json','{out}/wind.json','{out}/wind-pin.json','{out}/wind-contract.json','{out}/skeleton-ada.json','{out}/skeleton-bo.json'],makes=[o('soundplan','soundplan','soundplan.json')])])
     (h/'p.json').write_text(json.dumps(P_)); rep,code=RUN.run(h/'p.json',h/'out',quiet=True); return {r['stage']:r for r in rep['stages']},rep
 if not ONLY or ONLY.startswith('RUN'):
     st,rep=runner('run-ok'); g=lambda s,i,k:st[s]['gates'].get(i,{}).get(k)

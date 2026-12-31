@@ -36,7 +36,7 @@ from rendered import finding as _finding,sha,Bad,stamp_all,parent,on_record,dige
 from motion3_clock import ClockError
 import xsheet as XS
 
-VERSION=RULES='lp-2.0'; FORMAT='picture-plan-2'
+VERSION=RULES='lp-2.1'; FORMAT='picture-plan-2'
 TOL=dict(visible=.25,hidden=.90,out=.10,     # shares of a part, as in gates/rendered.py TOL (visible_claim, hidden, out)
          names=.02,                          # an occluder is named when it covers at least this share
          side=480,                           # the depth picture is worked out at most this many pixels wide or high
@@ -129,6 +129,7 @@ def _build(motion,camera,sheet,skeletons,size,h,palette):
     if not all(type(v) is int and 16<=v<=16384 for v in (W,H)): raise Bad('the picture size is two whole numbers of pixels')
     actors={a:dict(parts=[dict(p,**({'colours':palette[p['id']]} if p['id'] in palette else {})) for p in parts_of(a,skeletons[a])]) for a in M.actors}; surf,moving=surfaces_of(motion)
     cam={(q,c['i']):np.array(c['matrix'],float) for q,C in camera['samples'].items() for c in C}
+    if len(cam)!=sum(len(C) for C in camera['samples'].values()):raise Bad('duplicate camera native tick')
     for m in cam.values():
         if m.shape!=(3,4) or not np.isfinite(m).all() or np.linalg.det(m[:,:3])<=0: raise Bad('a camera matrix is not a finite, right-handed 3 x 4 matrix')
     P=dict(format=FORMAT,version=VERSION,motion=dict(sha256=h.get('motion')),camera=dict(sha256=h.get('camera')),xsheet=dict(sha256=h.get('xsheet')),skeletons={a:dict(sha256=motion['skeletons'][a].get('sha256')) for a in M.actors},
@@ -161,19 +162,21 @@ def check(plan,motion,camera,sheet,skeletons,hashes=None,artifact=None):
             if not h.get(k) or not (plan.get(k) or {}).get('sha256'): F.append(f('LP-01','NEEDS REVIEW',f'the plan is not tied to a {k} file by its hash',kind='declared',fault='unbound',at=k))
             elif plan[k]['sha256']!=h[k]: F.append(f('LP-01','FAIL',f'the plan was made for another {k} file',fault='stale-'+k,at=k))
         W=build(motion,camera,sheet,skeletons,tuple(plan['size']),hashes=h,palette={p['id']:p['colours'] for A in plan['actors'].values() for p in A['parts'] if 'colours' in p})
-        for k in('skeletons','fps','shots','actors','drawings','holds','layers','surfaces'):
+        for k in('version','skeletons','fps','shots','actors','drawings','holds','layers','surfaces','effects','not_planned'):
             if plan.get(k)!=W[k]: F.append(f('LP-01','FAIL',f'the {k} of the plan are not what the files on record give',fault='not-derived',at=k))
-        if {s['id'] for s in plan.get('set',[])}!={s['id'] for s in W['set']}: F.append(f('LP-01','FAIL','the set pieces of the plan are not the surfaces that hide somebody',fault='not-derived',at='set'))
+        if [{k:v for k,v in r.items() if k!='colours'} for r in plan.get('set',[])]!=[{k:v for k,v in r.items() if k!='colours'} for r in W['set']]: F.append(f('LP-01','FAIL','the set pieces of the plan are not the surfaces that hide somebody',fault='not-derived',at='set'))
         if any(x['verdict']=='FAIL' for x in F): return stamp_all(F,art)
         if not F: F.append(f('LP-01','PASS',f"{sum(len(A['parts']) for A in W['actors'].values())} parts of {len(W['actors'])} actors, {len(W['layers'])} layers",units=[l['id'] for l in W['layers']],unit='layers'))
+        if set(plan.get('expected',{}))!=set(W['expected']):F.append(f('LP-02','FAIL','missing or foreign expected export rates',fault='rates'))
         for r,rows in W['expected'].items():
             got=plan.get('expected',{}).get(r); bad2=bad3=0
             if not isinstance(got,list) or [(x.get('n'),x.get('i'),x.get('shot')) for x in got]!=[(x['n'],x['i'],x['shot']) for x in rows]: F.append(f('LP-02','FAIL',f'the frames listed at {r} a second are not the frames of the exposure sheet','film',[r],'rates','frames',r)); continue
             for x,y in zip(got,rows):
                 A={p.get('id'):p for p in x.get('parts',[])}; B={p['id']:p for p in y['parts']}
+                if len(A)!=len(x.get('parts',[])):bad2+=1;F.append(f('LP-02','FAIL','duplicate part IDs in frame','film',[x['n']],'frames','duplicate-parts',f"{r}:{x['n']}"))
                 for i in sorted(set(A)^set(B)): bad2+=1; F.append(f('LP-02','FAIL',f"frame {x['n']} at {r}: {i} is {'listed and not expected' if i in A else 'expected and not listed'}",i,[x['n']],'frames','parts',f"{r}:{x['n']}:{i}"))
                 for i in sorted(set(A)&set(B)):
-                    d=[k for k in('actor','name','side','layer','state','order','drawn_i') if A[i].get(k)!=B[i][k]]+(['occluded_by'] if [o.get('id') for o in A[i].get('occluded_by',[])]!=[o['id'] for o in B[i]['occluded_by']] else [])
+                    d=[k for k in sorted(set(A[i])|set(B[i])) if k not in A[i] or k not in B[i] or A[i][k]!=B[i][k]]
                     if d: bad3+=1; F.append(f('LP-03','FAIL',f"frame {x['n']} at {r}: the plan says {', '.join(f'{k} {A[i].get(k)!r}' for k in d)}; the geometry gives {', '.join(f'{k} {B[i][k]!r}' for k in d)}",i,[x['n']],'frames','declared',f"{r}:{x['n']}:{i}"))
             n=[x['n'] for x in rows]
             if not bad2: F.append(f('LP-02','PASS',f'{len(n)} frames at {r}: every part of everybody present',units=n,unit='frames',at=r))
