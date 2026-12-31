@@ -89,7 +89,7 @@ def finding(M, rule, verdict, entity, expected, observed, judged=None, need=None
         verdict = 'NEEDS REVIEW'; observed += f' | not judged: {unit} {gone[:6]}' if gone or empty else f' | evidence is {kind}'
     if at is None: at = (units[0][0], units[-1][1]) if unit == 'sample' and units else (0, max(0, (M.n if M else 1) - 1))
     art, sha = (M.artifact, M.sha) if M else ('', '')
-    where = ','.join(f'{a}-{b}' for a, b in units) if unit == 'sample' else ','.join(map(str, units))
+    where = ','.join(f'{a}-{b}' for a, b in units) if unit == 'sample' else ','.join(map(str, units)) or 'none of ' + ','.join(map(str, need))
     ids = [rule, entity, f'{unit}:{about + ":" if about else ""}{where or "none"}', art, M.version if M else '', M.fingerprint if M else '', sha, VERSIONS.get(rule[:3], '?')]      # contract 2.1, item 4; the gate's version is that of its rules
     return dict(key='|'.join(ids), rule=rule, verdict=verdict, shot='all', frames=[int(at[0]), int(at[1])], frame_base='native samples', expected=expected, observed=observed,
                 entity=entity, unit=unit, units=units, missing=gone, fingerprint=ids[5], artifact_version=ids[4], evidence=dict(kind=kind, artifact=art, sha256=sha, checker=f'gates/{CHECKER.get(rule[:3], "?")}', checker_version=VERSIONS.get(rule[:3], '?'), source=source))

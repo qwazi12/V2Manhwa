@@ -155,11 +155,13 @@ def carrying(M, c):
 def holds(M):
     """[(gripper, held, samples in which the hold is measured AND proven to carry load, is that settled)] for every claimed grip"""
     if hasattr(M, 'held_by'): return M.held_by
-    out = []
+    out = []; M.unproven = {x: np.zeros(M.n, bool) for x in M.actors}      # samples in which it is not known what a person carries or is carried by
     for c in people(M):
         if c.get('mode') != 'grip' or unusable(M, c) or (c.get('load') or {}).get('claim') == 0: continue
         can = carrying(M, c); m = np.zeros(M.n, bool); _, i = times(M, c)
         if can == 'yes': m[i] = measure(M, c)['held'][i]
+        if can == 'unknown':
+            for x in 'ab': M.unproven[c[x]['actor']][i] = True
         out.append((c['a']['actor'], c['b']['actor'], m, can != 'unknown'))
     M.held_by = out; return out
 

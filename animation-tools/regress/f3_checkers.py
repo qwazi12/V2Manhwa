@@ -209,11 +209,11 @@ def cycle(count, period, both, places, x):
     return [('LR'[k % 2], k * period - both / 2 if k > 1 else -1., (k + 1) * period + both / 2 if k < count - 2 else 99., x * (1 if k % 2 == 0 else -1), places[k] - SOLE, 0.) for k in range(count)]
 
 
-def stepping(sc, P, height, load=1.):
+def stepping(sc, P, height, load=1., last=1.):
     b = follow(sc, P, height); b.solve(); sc.bodies['p'] = (b, 'p')
-    for q in P: sc.stand('p', q[0], q[1], q[2], load=load)
+    for q in P: sc.stand('p', q[0], q[1], q[2], load=last if q is P[-1] else load)
     return sc
-def walk(hz): return stepping(Scene(hz, 2.).ground(), cycle(5, .5, .15, [0, .45, .9, 1.35, 1.8], .06), .84)
+def walk(hz): return stepping(Scene(hz, 2.3).ground(), cycle(5, .5, .15, [0, .45, .9, 1.35, 1.8], .06), .84, last=.5)      # it ends on both feet
 def stop(hz): return stepping(Scene(hz, 2.6).ground(), cycle(5, .4, .12, [0., .48, .9, 1.1, 1.1], .06), .82)      # from a walk of 1.2 m/s to standing
 
 
@@ -315,10 +315,10 @@ def one_foot(hz, seconds=1.):
 def heel_only(hz): sc, b = one_foot(hz); tilt(b, 'R', np.full(sc.n, -12.), -.05); b.solve(); sc.press('p', 'R', 'foot', 'heel', 0, 99, load=0.); return sc
 def toe_only(hz): sc, b = one_foot(hz); tilt(b, 'R', np.full(sc.n, 25.), .13); b.solve(); sc.press('p', 'R', 'toes', 'toe', 0, 99, load=0.); return sc
 def rolling(hz):
-    """heel, whole foot, toes"""
+    """heel, whole foot, ball, toes"""
     sc, b = one_foot(hz); t = sc.t; base = b.feet['R'].copy(); down, up = -12 * (1 - ease((t - .2) / .2)), 30 * ease((t - .6) / .2); tilt(b, 'R', down, -.05); first = b.feet['R']; b.feet['R'] = base; tilt(b, 'R', up, .13)
     b.feet['R'] = np.where((t < .5)[:, None], first, b.feet['R']); b.foot_pitch['R'] = down + up; b.solve()
-    sc.press('p', 'R', 'foot', 'heel', 0, .34, load=0.); sc.press('p', 'R', 'foot', 'sole', .34, .66, load=0.); sc.press('p', 'R', 'toes', 'toe', .34, 99, load=0.); return sc
+    sc.press('p', 'R', 'foot', 'heel', 0, .34, load=0.); sc.press('p', 'R', 'foot', 'sole', .34, .63, load=0.); sc.press('p', 'R', 'foot', 'ball', .64, .70, load=0.); sc.press('p', 'R', 'toes', 'toe', .37, 99, load=0.); return sc
 
 
 def quick_arm(hz):
@@ -533,14 +533,14 @@ FAULTS = [   # rule, name, the control it is compared with, how to make it
     ('SUP-05', 'slow 10 cm slide of a plant', 'still', lambda: body_of('still', creep)), ('SUP-05', 'sliding in a contact of two samples', 'short contact', lambda: tap(HZ, 1.5).data()), ('SUP-05', 'left behind by a moving cart', 'standing on a moving cart', lambda: cart(HZ, True).data()),
     ('SUP-05', 'slide not declared', 'braced slide', lambda: data_of('braced slide', all_contacts('mode', 'plant'))), ('SUP-06', 'slide without a reason', 'braced slide', lambda: data_of('braced slide', all_contacts('reason', ''))), ('SUP-06', 'slide that speeds up by itself', 'braced slide', lambda: body_of('still', push_foot)),
     ('SUP-07', 'floating', 'still', lambda: body_of('still', lift)), ('SUP-07', 'low gravity', 'run', lambda: run(HZ, 4.).data()), ('SUP-07', 'hanging from a hold that is 3 cm off', 'hanging from a hold', lambda: hang(HZ, .03).data()), ('SUP-08', 'standing far outside the feet', 'still', lambda: body_of('still', lean)),
-    ('SUP-09', 'stop on ice', 'stop', lambda: data_of('stop', set_(['surfaces', 0, 'friction', 'value'], .05))), ('SUP-10', 'instant stop', 'stop', lambda: body_of('still', halt)), ('SUP-11', 'load of half the real one', WALK, lambda: data_of(WALK, all_contacts('load', dict(claim=.5, unit='BW')))),
+    ('SUP-09', 'stop on ice', 'stop', lambda: data_of('stop', set_(['surfaces', 0, 'friction', 'value'], .05))), ('SUP-10', 'instant stop', 'stop', lambda: body_of('still', halt)), ('SUP-11', 'load of half the real one', WALK, lambda: data_of(WALK, loads((.4, .1)))),
     ('GRP-01', "grip on own arm labelled as the other person's", PULL, lambda: own_arm(HZ)), ('GRP-01', 'hand shaped for the other side', PULL, lambda: body_of(PULL, back_hand)), ('GRP-01', 'grip on another face than the one named', PULL, lambda: data_of(PULL, lambda d: d['contacts'][-1]['b'].update(patch='Lwrist_ring_inner'))), ('GRP-02', 'grip 3 cm off', PULL, lambda: pull(HZ, gap=.03).data()), ('GRP-02', 'grip 3 cm inside', PULL, lambda: pull(HZ, gap=-.03).data()),
     ('GRP-02', 'two hands at one point', PULL, lambda: same_point(HZ)), ('GRP-03', 'palm turned away', PULL, lambda: body_of(PULL, turn_palm)), ('GRP-04', 'fist beside the wrist', PULL, lambda: pull(HZ, fist=1.5).data()), ('GRP-04', 'thumb on the wrong side', PULL, lambda: pull(HZ, thumb_way=-1).data()),
     ('GRP-05', 'hand never opens before the hold', PULL, lambda: pull(HZ, opens=False).data()), ('GRP-06', 'hand slides along the arm', PULL, lambda: pull(HZ, slip=-.06).data()), ('GRP-07', 'hold takes no load', PULL, lambda: pull(HZ, load=False).data()), ('GRP-08', 'still holding after the release', PULL, lambda: pull(HZ, stays=.3).data()),
     ('GRP-09', 'touch 4 cm off', 'touch', lambda: touching(HZ, .04).data()), ('GRP-10', 'grip not claimed', PULL, lambda: data_of(PULL, lambda d: d['contacts'].pop())),
 ]
 DOUBTS = [   # something is not known: the rule must ask, not pass and not fail
-    ('SUP-07', 'in the air for 0.04 s, at rest', hanging_still(.04), (240, 480)), ('SUP-07', 'in the air for 0.015 s, at rest', hanging_still(.015), (480,)), ('TMP-05', 'numbers rounded to a centimetre', lambda: data_of('still', coarse)), ('GRP-08', 'the file ends as the hand lets go', lambda: data_of(PULL, cut_off)),
+    ('SUP-07', 'in the air for 0.04 s, at rest', hanging_still(.04), (480,)), ('SUP-07', 'in the air for 0.033 s, at rest', hanging_still(.033), (240, 480)), ('SUP-07', 'in the air for 0.015 s, at rest', hanging_still(.015), (480,)), ('TMP-05', 'numbers rounded to a centimetre', lambda: data_of('still', coarse)), ('GRP-08', 'the file ends as the hand lets go', lambda: data_of(PULL, cut_off)),
     ('GRP-07', 'hold without any load entry', lambda: data_of(PULL, lambda d: d['contacts'][-1].pop('load'))), ('GRP-06', 'too few samples a second', lambda: pull(48).data(), (240,)), ('SUP-05', 'too few samples a second', lambda: still(48).data(), (240,)), ('SUP-07', 'hanging from a hold whose load is not stated', lambda: data_of('hanging from a hold', claim(load=None))),
     ('TMP-01', 'too few samples a second', lambda: still(60).data(), (240,)), ('TMP-03', 'no skeleton file', lambda: data_of('still', drop(['skeletons', 'p']))), ('SUP-03', 'no patches on the feet', lambda: data_of('still', drop(['skeletons', 'p']))), ('SUP-09', 'friction not stated', lambda: data_of('still', set_(['surfaces', 0, 'friction', 'value'], None))),
     ('SUP-11', 'load not stated', lambda: data_of('still', all_contacts('load', dict(claim=None, unit='N')))), ('SUP-08', 'body mass unknown while two are joined', lambda: data_of(PULL, lambda d: mend(d, 'q', lambda s: s.pop('mass_kg')))),
