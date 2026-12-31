@@ -16,7 +16,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
 from manifest import Manifest,dependency_refs,guard,Blocked
 from assets import pack_gate as PG
 from finish import cel_on_record as CEL,cel_visual_review as CVR,cel_join_qc as CJ,art_dispatch as AD
-RULES='production-cels-2'
+RULES='production-cels-3'
 JOB_KIND='production-cel-job-set';JOB_FORMAT='production-cel-jobs-1'
 DELIVERY_KIND='production-cel-delivery';DELIVERY_FORMAT='production-cel-delivery-1'
 RAW_KIND='production-art-raw';CEL_KIND='production-cel';RETURN_KIND='production-cel-return-set';RETURN_FORMAT='production-cel-returns-1'
@@ -181,7 +181,7 @@ def auth_shape(x):
 
 def delivery_shape(d,x,jobset):
     """Strict prospective delivery contract. No delivery authority conferred."""
-    keys(d,'format version job_set authorization authorization_sha256 attempt_id scope_sha256 reservation_event_sha256 terminal_event_sha256 store_head_sha256 terminal_evidence terminal_attestation charge_evidence charged_micro files fixture art_approved','live delivery')
+    keys(d,'format version job_set authorization authorization_sha256 attempt_id scope_sha256 reservation_event_sha256 terminal_event_sha256 store_head_sha256 terminal_evidence terminal_attestation settlement_attestation charge_evidence charged_micro files fixture art_approved','live delivery')
     need(d['format']==DELIVERY_FORMAT and d['version']==RULES and d['fixture'] is False and d['art_approved'] is False,'diagnostic/fixture/art-approved receipt forbidden')
     auth_shape(x);need(jobset.get('format')==JOB_FORMAT and jobset.get('version')==RULES,'wrong production job scope')
     need(d['job_set']==x['job_set'] and d['authorization_sha256']==x['authorization_sha256'] and d['attempt_id']==x['reservation']['attempt_id'] and d['scope_sha256']==x['scope_sha256'],'foreign authorization/attempt/scope')
@@ -195,7 +195,7 @@ def delivery_shape(d,x,jobset):
         need(r['job'] in jobs and jobs[r['job']]['disposition']=='PAINT_CANDIDATE' and r['canvas']==jobs[r['job']]['canvas'],'wrong job/canvas or transparent provider job')
         need(isinstance(r['raw'],dict) and set(r['raw'])=={'id','kind','version','fp','sha256'} and r['raw']['id'] not in seen and r['raw']['kind']==RAW_KIND and r['raw']['sha256']==r['sha256'] and hx(r['sha256']) and AD.whole(r['bytes'],1),'bad or repeated exact raw return pin')
         seen.add(r['raw']['id'])
-    for k in ('authorization','terminal_evidence','terminal_attestation','charge_evidence'):need(isinstance(d[k],dict) and set(d[k])=={'id','kind','version','fp','sha256'},'invalid exact receipt pin '+k)
+    for k in ('authorization','terminal_evidence','terminal_attestation','settlement_attestation','charge_evidence'):need(isinstance(d[k],dict) and set(d[k])=={'id','kind','version','fp','sha256'},'invalid exact receipt pin '+k)
     return d
 
 def terminal_claim(d,x,terminal,charge):
@@ -213,6 +213,14 @@ def terminal_claim(d,x,terminal,charge):
         need(charge[k]==x[k],'charge evidence mismatch '+k)
     need(charge['attempt_id']==d['attempt_id'] and charge['charged_micro']==d['charged_micro'] and charge['terminal_evidence_sha256']==d['terminal_attestation']['sha256'],'wrong exact charge/terminal linkage')
     need(isinstance(charge['budget_key'],str) and charge['budget_key'],'budget settlement key absent')
+
+def settlement_shape(s,d,x):
+    keys(s,'format project identity authorization_sha256 attempt_id reservation_event_sha256 terminal_event_sha256 terminal_attestation charge_evidence terminal_evidence','settlement witness')
+    need(s['format']=='provider-art-settlement-witness-1' and s['project']==x['project'] and s['authorization_sha256']==x['authorization_sha256'] and s['attempt_id']==d['attempt_id'],'foreign settlement witness')
+    for k in ('reservation_event_sha256','terminal_event_sha256','terminal_attestation','charge_evidence','terminal_evidence'):
+        need(s[k]==d[k],'settlement exact pin differs '+k)
+    need(hx(s['reservation_event_sha256']) and hx(s['terminal_event_sha256']) and s['reservation_event_sha256']!=s['terminal_event_sha256'],'settlement event identities invalid')
+    need(isinstance(s['identity'],dict) and s['identity'].get('project')==x['project'],'settlement manifest identity missing')
 
 def durable_reservation(d,x,record):
     """Read-only store witness, never a self-supplied record in production."""
@@ -272,13 +280,15 @@ def raw_binding(a,jobset,x,t,h,n):
 def inspect_raw_structure(c):
     m,rec,a=CEL.parent_scope(c,RAW_KIND)
     jid=CEL.one(a,rec,JOB_KIND);aid=CEL.one(a,rec,'art-execution-authorization')
-    tid=CEL.one(a,rec,'provider-terminal-delivery-evidence');hid=CEL.one(a,rec,'provider-charge-attestation');sid=CEL.one(a,rec,'provider-terminal-attestation')
-    need(set(noncode(a,rec))=={jid,aid,tid,hid,sid},'raw requires exact five selected delivery parents')
+    tid=CEL.one(a,rec,'provider-terminal-delivery-evidence');hid=CEL.one(a,rec,'provider-charge-attestation');sid=CEL.one(a,rec,'provider-terminal-attestation');wid=CEL.one(a,rec,'provider-settlement-attestation')
+    need(set(noncode(a,rec))=={jid,aid,tid,hid,sid,wid},'raw requires exact six selected delivery parents')
     need(all(not b.get('draft') and b['kind'] not in ('cel-candidate','cel-return-set','cel-job-set') for _,b in rec.values()),'raw draft or diagnostic ancestry')
-    need(jid in selected(rec[aid][1]) and all({jid,aid}<=set(m._upstream(i)) for i in (tid,hid,sid)),'raw authorization ancestry missing')
+    need(jid in selected(rec[aid][1]) and all({jid,aid}<=set(m._upstream(i)) for i in (tid,hid,sid,wid)),'raw authorization ancestry missing')
     x=CEL.read(rec[aid][0]);jobset=CEL.read(rec[jid][0]);t=CEL.read(rec[tid][0]);h=CEL.read(rec[hid][0])
     need(x['job_set']==pin(rec[jid][1]) and x['project']==m.project and x['closure_sha256']==closure_digest(m,jid),'raw foreign/stale authorization')
     need(h['terminal_evidence_sha256']==rec[sid][1]['sha256'],'raw charge/content proof differs')
+    s=CEL.read(rec[wid][0])
+    settlement_shape(s,dict(attempt_id=x['reservation']['attempt_id'],reservation_event_sha256=s['reservation_event_sha256'],terminal_event_sha256=s['terminal_event_sha256'],terminal_attestation=pin(rec[sid][1]),charge_evidence=pin(rec[hid][1]),terminal_evidence=pin(rec[tid][1])),x)
     p=rec[c.id][0];j=raw_binding(a,jobset,x,t,h,p.stat().st_size);measure=CEL.measure_cel(p,j)
     reasons,F=standing(m,jid,c.root,c.project,x['jobs'])
     wait(not reasons,'raw current owner/source/production input blocked: '+str(reasons)[:200])
@@ -306,17 +316,19 @@ def inspect_delivery(c):
     auth_shape(x);delivery_shape(d,x,jobset)
     need(d['job_set']==pin(rec[j][1]) and d['authorization']==pin(rec[auth_id][1]),'stale job/authorization pin')
     parents={j,auth_id}
-    for key in ('terminal_evidence','terminal_attestation','charge_evidence'):
+    for key in ('terminal_evidence','terminal_attestation','settlement_attestation','charge_evidence'):
         i=d[key]['id'];need(i in noncode(a,rec) and pin(rec[i][1])==d[key] and not rec[i][1].get('draft'),'foreign/stale terminal/charge evidence')
         need({j,auth_id}<=set(m._upstream(i)),'terminal/charge evidence lacks exact current authorization ancestry')
         parents.add(i)
-    need(rec[d['charge_evidence']['id']][1]['kind']=='provider-charge-attestation' and rec[d['terminal_evidence']['id']][1]['kind']=='provider-terminal-delivery-evidence' and rec[d['terminal_attestation']['id']][1]['kind']=='provider-terminal-attestation','wrong independent charge/terminal artifact kind')
+    need(rec[d['charge_evidence']['id']][1]['kind']=='provider-charge-attestation' and rec[d['terminal_evidence']['id']][1]['kind']=='provider-terminal-delivery-evidence' and rec[d['terminal_attestation']['id']][1]['kind']=='provider-terminal-attestation' and rec[d['settlement_attestation']['id']][1]['kind']=='provider-settlement-attestation','wrong independent charge/terminal artifact kind')
+    settlement_shape(CEL.read(rec[d['settlement_attestation']['id']][0]),d,x)
     terminal_claim(d,x,CEL.read(rec[d['terminal_evidence']['id']][0]),CEL.read(rec[d['charge_evidence']['id']][0]))
     for r in d['files']:
         i=r['raw']['id'];need(i in noncode(a,rec) and pin(rec[i][1])==r['raw'] and not rec[i][1].get('draft'),'foreign/stale raw return')
         need(rec[i][0].stat().st_size==r['bytes'],'returned byte count differs')
         from gateset import Ctx
         raw_job,raw_auth,raw_terminal,raw_charge,_=inspect_raw_structure(Ctx(c.root,c.project,rec[i][0],m=m,id=i))
+        need(d['settlement_attestation']['id'] in selected(rec[i][1]),'raw settlement attestation differs from delivery')
         need(raw_job['id']==r['job'] and same(raw_auth,x) and same(raw_terminal,CEL.read(rec[d['terminal_evidence']['id']][0])) and same(raw_charge,CEL.read(rec[d['charge_evidence']['id']][0])),'raw scope/authority differs from delivery')
         need({j,auth_id}<=set(m._upstream(i)),'raw return lacks exact production execution ancestry')
         parents.add(i)

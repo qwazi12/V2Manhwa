@@ -30,7 +30,7 @@ def data():
     x['authorization_sha256']=AD.digest(x)
     files=[dict(job=j['id'],raw=pin('raw',P.RAW_KIND),canvas=[16,16],sha256=H,bytes=20)]
     d=dict(format=P.DELIVERY_FORMAT,version=P.RULES,job_set=jobpin,authorization=pin('auth'),authorization_sha256=x['authorization_sha256'],attempt_id='attempt-1',scope_sha256=H3,
-           reservation_event_sha256=H,terminal_event_sha256=H2,store_head_sha256=H2,terminal_evidence=pin('terminal'),terminal_attestation=pin('attestation','provider-terminal-attestation',H3),charge_evidence=pin('charge','provider-charge-attestation'),charged_micro=20,
+           reservation_event_sha256=H,terminal_event_sha256=H2,store_head_sha256=H2,terminal_evidence=pin('terminal'),terminal_attestation=pin('attestation','provider-terminal-attestation',H3),settlement_attestation=pin('settlement','provider-settlement-attestation'),charge_evidence=pin('charge','provider-charge-attestation'),charged_micro=20,
            files=files,fixture=False,art_approved=False)
     term=dict(format=P.RECEIPT_EVIDENCE,project=x['project'],authorization_sha256=x['authorization_sha256'],provider_request_sha256=x['provider_request_sha256'],
               attempt_id=x['reservation']['attempt_id'],status='completed',adapter=x['adapter'],executable_sha256=x['executable_sha256'],command_sha256=x['command_sha256'],
@@ -58,6 +58,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(P.delivery_shape(d,x,o),d)
         P.terminal_claim(d,x,t,c)
         self.assertFalse(d['art_approved']);self.assertFalse(x['provider_invoked'])
+    def test_settlement_attestation_scope(self):
+        _,_,_,o,x,d,t,c=data()
+        s=dict(format='provider-art-settlement-witness-1',project=x['project'],identity={'project':x['project']},authorization_sha256=x['authorization_sha256'],**{k:d[k] for k in ('attempt_id','reservation_event_sha256','terminal_event_sha256','terminal_attestation','charge_evidence','terminal_evidence')})
+        P.settlement_shape(s,d,x)
+        for k in ('reservation_event_sha256','terminal_event_sha256','authorization_sha256'):
+            b=dict(s);b[k]='0'*64
+            with self.assertRaises(ValueError):P.settlement_shape(b,d,x)
     def test_author_issued(self):
         _,_,_,o,x,d,t,c=data()
         for q in (0,11,True,None):
