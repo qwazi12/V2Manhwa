@@ -5,7 +5,7 @@ import contextlib,sys,tempfile,unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-R=Path(__file__).resolve().parents[1];sys.path.insert(0,str(R/'film'));import mux_worker as MW
+R=Path(__file__).resolve().parents[1];sys.path.insert(0,str(R/'film'));import mux_worker as MW, final_on_record as FIN
 
 class FakeManifest:
     project='synthetic metadata only';path='/not-real/manifest.json';trust='/not-real/trust'
@@ -20,14 +20,17 @@ class Tests(unittest.TestCase):
         for name,val in [('_fresh',(self.m,self.I,self.rows,self.D)),('preflight',(self.I,self.rows,self.D)),('_pins',self.pins),('command',['/not-real/ffmpeg','-n','mocked-only']),('_file_identity',dict(sha256='9'*64,bytes=123)),('_verify_child',self.findings),('_publish',self.out)]:
             p=mock.patch.object(MW,name,return_value=val);self.fake[name]=p.start();self.addCleanup(p.stop)
         p=mock.patch.object(MW.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'fake metadata',stderr=b''));self.run_fake=p.start();self.addCleanup(p.stop)
-    def runit(self,enable=True):return MW.execute(self.m,{},'intent',self.out,'/not-real/ffmpeg','d'*64,'/not-real/ffprobe','e'*64,production_enable=enable,timeout=10)
+    def runit(self,enable=True,rule=FIN.RULES):return MW.execute(self.m,{'gates':{'film':{'final-decoded':rule}}},'intent',self.out,'/not-real/ffmpeg','d'*64,'/not-real/ffprobe','e'*64,production_enable=enable,timeout=10)
     def assert_no_media(self):self.assertFalse(self.out.exists());self.assertFalse(any(self.base.glob('.master-mux-*')))
     def test_guard_requires_explicit_enable(self):
         for v in (False,None,1,'yes'):
             with self.assertRaises(MW.Refused):self.runit(v)
         self.fake['_fresh'].assert_not_called();self.run_fake.assert_not_called();self.assert_no_media()
     def test_approved_mocked_process_and_decode(self):
-        r=self.runit();self.assertEqual(r['status'],'NEEDS REVIEW');self.assertEqual(r['authority'],'LOCAL_CANDIDATE_NOT_RELEASE_OR_PLAYBACK_APPROVAL');self.assertEqual(r['output']['sha256'],'9'*64);self.assertEqual(r['registration']['required_parents'],['intent','motion']);self.assertEqual(r['registration']['gate'],'final-decoded-1');self.run_fake.assert_called_once();self.fake['_verify_child'].assert_called_once();self.fake['_publish'].assert_called_once();self.assert_no_media()
+        r=self.runit();self.assertEqual(r['status'],'NEEDS REVIEW');self.assertEqual(r['authority'],'LOCAL_CANDIDATE_NOT_RELEASE_OR_PLAYBACK_APPROVAL');self.assertEqual(r['output']['sha256'],'9'*64);self.assertEqual(r['registration']['required_parents'],['intent','motion']);self.assertEqual(r['registration']['gate'],'final-decoded');self.assertEqual(r['registration']['rule_version'],FIN.RULES);self.run_fake.assert_called_once();self.fake['_verify_child'].assert_called_once();self.fake['_publish'].assert_called_once();self.assert_no_media()
+    def test_stale_final_decoder_policy(self):
+        with self.assertRaises(MW.Refused):self.runit(rule='final-decoded-1')
+        self.fake['_fresh'].assert_not_called();self.run_fake.assert_not_called();self.assert_no_media()
     def test_source_revoked_before_encode(self):
         self.fake['_fresh'].side_effect=[(self.m,self.I,self.rows,self.D),MW.Refused('source revoked')]
         with self.assertRaises(MW.MuxFailed) as e:self.runit()
