@@ -35,6 +35,100 @@ def mark_event(m,p,behavior='move',action='walk'):
 
 
 class ActorTests(unittest.TestCase):
+    def assert_invalid(self,m,p,message,v=None):
+        with self.assertRaisesRegex(A.StateError,message):A.compile_state(m,p,v)
+        rows=A.check(m,p,visibility=v)
+        self.assertEqual(A.verdict(rows),'FAIL',rows)
+        self.assertIn(message,rows[0]['observed'])
+
+    def test_visible_state_evidence_and_exact_digest(self):
+        m,p=fixture();r=p['cast'][1]['states'][0]
+        r.update(source='장면 ٣',intent='경비 중',still_reason='e\u0301coute la porte')
+        out=A.compile_state(m,p)
+        self.assertEqual(A.verdict(A.check(m,p,out)),'PASS')
+        self.assertEqual(out['tracks'][1]['samples'][0]['state']['source'],r['source'])
+        r['source']+='\u200b'
+        self.assertEqual(A.verdict(A.check(m,p,out)),'FAIL') # no source normalization
+        self.assertEqual(A.verdict(run(m,p)),'PASS')
+        for field in ('id','state','source','intent','still_reason'):
+            for value in ('\u200b'*8,'\u115f\u1160\u3164\uffa0','\u2800','\ufe0f\u034f\u2060','---',True,42,['x'],{}):
+                with self.subTest(field=field,value=value):
+                    old=r[field];r[field]=value
+                    self.assert_invalid(m,p,'visible letter or number')
+                    r[field]=old
+
+    def test_sources_reasons_response_and_visibility(self):
+        m,p=fixture();mark_event(m,p)
+        self.assertEqual(A.verdict(run(m,p)),'PASS')
+        event=p['events'][0];response=event['responses'][0]
+        response['reason']='escaping gust'
+        for row,key in ((event,'source'),(event,'reason'),(response,'reason'),
+                        (p['props'][0]['states'][0],'source'),(p['cast'][0]['lifecycle'][0],'reason'),
+                        (m['presence']['back'][0],'reason')):
+            with self.subTest(field=key):
+                old=row[key];row[key]='\u3164'
+                self.assert_invalid(m,p,'visible letter or number')
+                row[key]=old
+        v=dict(format=A.VIS,source='camera A',motion_sha256=A.digest(m),
+               actors={w:[dict(i=k,state='visible') for k in range(m['samples_n'])] for w in m['presence']})
+        self.assertEqual(A.verdict(run(m,p,v)),'NEEDS REVIEW')
+        v['source']='\u200d';self.assert_invalid(m,p,'visibility witness source',v)
+
+    def test_no_fictitious_transitions_or_empty_subjects(self):
+        m,p=fixture();back=p['cast'][1]
+        self.assertEqual(A.verdict(run(m,p)),'PASS')
+        for row,key in ((back['lifecycle'][0],'event'),(back['states'][0],'transition_event'),
+                        (p['props'][0]['states'][0],'transition_event')):
+            row[key]='ghost'
+            self.assert_invalid(m,p,'event without')
+            del row[key]
+        for kind in ('enter','leave','death','recover'):
+            p['events']=[dict(kind=kind,i=[1,1],id='change',subjects=[],source='scene',reason='script',responses=[])]
+            self.assert_invalid(m,p,'transition needs an affected actor')
+
+    def test_absence_reason_and_unique_event_per_edge(self):
+        m,p=fixture();back=p['cast'][1];base=back['states'][0]
+        back['states']=[];back['lifecycle']=[];m['presence']['back']=[]
+        for a,b,ev in ((0,119,None),(120,239,'exit'),(240,359,'return'),(360,480,'depart')):
+            present=ev in (None,'return')
+            row=dict(i=[a,b],present=present,reason='script cue')
+            if ev:
+                row['event']=ev
+                p['events'].append(dict(id=ev,i=[a,b],kind='enter' if present else 'leave',
+                                        subjects=['back'],source='scene',reason='script cue',responses=[]))
+            back['lifecycle'].append(row)
+            m['presence']['back'].append(dict(i=[a,b],state='present' if present else 'absent',reason='scene cue'))
+            if present:back['states'].append(dict(base,i=[a,b],id='watch-'+str(a)))
+            else:
+                for r in m['samples'][a:b+1]:del r['actors']['back']
+        self.assertEqual(A.verdict(run(m,p)),'NEEDS REVIEW')
+        gap=m['presence']['back'][1];del gap['reason']
+        self.assert_invalid(m,p,'motion presence reason')
+        gap['reason']='\u2060';self.assert_invalid(m,p,'motion presence reason')
+        gap['reason']='away';p['events'][0]['i'][1]=480
+        back['lifecycle'][-1]['event']='exit';p['events'].pop()
+        self.assert_invalid(m,p,'lifecycle event reused')
+
+    def test_inert_motion_requires_coverage_past_first_tick(self):
+        m,p=fixture(sec=1);r=p['cast'][1]['states'][0]
+        r.update(condition='unconscious',conscious=False,action='rest',posture='lying',
+                 attention=dict(kind='none',reason='unconscious'),moved_by=dict(event='move',reason='carried away'))
+        p['events']=[dict(id='move',kind='carry',i=[1,120],subjects=['back'],source='scene',reason='rescue',responses=[])]
+        for row in m['samples']:
+            body=row['actors']['back'];dx=.2*row['i']/120
+            body['root']['p'][0]+=dx
+            for point in body['joints'].values():point[0]+=dx
+        self.assertEqual(A.verdict(run(m,p)),'NEEDS REVIEW')
+        r['moved_by']['reason']='\u200b';self.assert_invalid(m,p,'movement reason')
+        r['moved_by']['reason']='carried'
+        event=p['events'][0]
+        for key,value in (('subjects',['hero']),('kind','sound')):
+            old=event[key];event[key]=value
+            self.assert_invalid(m,p,'movement event inconsistent')
+            event[key]=old
+        event['i'][1]=60
+        self.assertTrue(any(f['rule']=='ACT-05' and f['verdict']=='FAIL' and f['i']==[60,61] for f in run(m,p)))
+
     def test_native_coverage_and_calm_distinct(self):
         for hz in (120,240,480):
             with self.subTest(hz=hz):
