@@ -9,7 +9,7 @@ import json,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
-from finish import art_dispatch as AD
+from finish import art_dispatch as AD,production_cels as PC
 from studio import provider_guard as GUARD
 from manifest import Manifest,dependency_refs
 RULES='art-execution-authorization-1'
@@ -38,9 +38,11 @@ def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_n
         check(adapter not in ('dry_run','not_enrolled') and AD.ident(adapter),'BAD_ADAPTER','dry-run or unenrolled plan cannot authorize a live reservation')
         want=dict(provider=s['provider'],model=s['model'],version=s['executable_version'],adapter=adapter,
             scope_sha256=GUARD.digest(s),ceiling_micro=q['quote_micro'],attempt=attempt)
-        reasons,F=AD.standing(m,job_set_id,root,project,job_ids,want)
+        a=A.get(job_set_id)
+        check(a and a['kind']==PC.JOB_KIND and a.get('draft') is False,'DRAFT','live authorization requires a distinct non-diagnostic production cel job set')
+        reasons,F=PC.standing(m,job_set_id,root,project,job_ids,want)
         check(not reasons,'ART_SCOPE','; '.join(x['code']+': '+x['detail'] for x in reasons))
-        a=A[job_set_id];check(not a.get('draft'),'DRAFT','diagnostic work order cannot become production authorization')
+        check(not a.get('draft'),'DRAFT','diagnostic work order cannot become production authorization')
         check(m.source_ok(),'SOURCE_NOT_PERMITTED','current exact source permission required')
         # All independent ancestors, including guard-only dependencies, must
         # have their full applicable current verdicts, not just be intact.
@@ -86,7 +88,7 @@ def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_n
         # Re-read at the boundary. Actual store performs CAS and repeats the
         # exact guard under lock; an authorization alone never starts work.
         current_manifest=Manifest(m.path,project=m.project,trust=m.trust)
-        check(current_manifest.source_ok() and AD.closure_digest(current_manifest,job_set_id)==F['closure_sha256'],
+        check(current_manifest.source_ok() and PC.closure_digest(current_manifest,job_set_id)==F['closure_sha256'],
               'STALE_INPUT','source or work order changed during preparation')
         return dict(format='art-execution-result-1',status='ELIGIBLE_TO_RESERVE',code=None,detail='exact current authority; durable reservation still required',
                     authorization=auth,may_launch=False,provider_invoked=False)
