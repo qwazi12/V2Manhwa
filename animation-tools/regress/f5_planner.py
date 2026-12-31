@@ -523,6 +523,7 @@ pair('F5-P13', 'off-screen: only one reader says that she is out of the picture'
 S9 = 'A man stands in a yard. A woman grabs him outside the gate.'
 def s9(): return [*s8()[:5], means('q_r', 2, 'him', 'q_m', 'q_m'), does('q_2', 2, 'grabs', 'grip', 'q_w', target='q_m', places=[['outside', 'q_g']])]
 pair('F5-P14', 'off-screen: both readers have someone out of the picture grab a man in it', S9, s9, lambda r: r.append(Rd('q_o', 'offscreen', 2, 'outside the gate', of='q_w', value='outside the gate', when='q_2')), 'off-screen', 'grabs', alone=True)
+pair('F5-P16', 'action: both readers call a grab a hug', S9, s9, lambda r: rec(r, 'q_2').update(verb='hug'), 'event', 'grabs', alone=True)
 def reasons():
     U = read('Two boys run in a park. The boy stops. A man zorbs.')['unresolved']; return {x['reason'] for x in U} == {'ambiguous', 'unsupported'} and all(x['reason'] == 'unsupported' for x in U if 'zorbs' in x['words']), [(x['words'], x['reason']) for x in U]
 attempt('F5-P15', 'the offline reader too says whether the text is open or it cannot read it', reasons)

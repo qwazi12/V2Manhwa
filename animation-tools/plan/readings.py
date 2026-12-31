@@ -236,6 +236,8 @@ def ground(records, text):
     # events
     for e in events:
         T = [t for t in story.tokens(units[e['unit']]) if e['span'][0] <= t.s < e['span'][1]]; v = next((t.s for t in T if e['verb'] in X.VERB_FORMS.get(t.l, ())), e['span'][0]); u = e['unit']
+        can = {k for t in T for k in X.VERB_FORMS.get(t.l, ())}; still = e['verb'] == 'wait' and can & {'rise', 'sit', 'lie', 'kneel', 'crouch', 'lean'}          # 'stands' may be a state
+        if can and e['verb'] not in can and not still: bad(e, 'event', f"these words mean {' or '.join(sorted(can))} in the library, not {e['verb']}")
         for k, i in [('actor', e['actor']), ('target', e['target']), ('giver', e['giver']), ('receiver', e['receiver']), *(('place', i) for w, i in e['places']), *(('moved', i) for i in e['moves'])]:
             if i and i != 'world' and (u, i) not in mentions and not (k in ('actor', 'giver') and i in {x['actor'] for x in events if x is not e and x['unit'] == u}): bad(e, k, f'{i} is not mentioned in this sentence: no entity and no reference record says so')
         after = units[u][v:].lower(); by = re.search(r'\bby\b', after) or e['says']
