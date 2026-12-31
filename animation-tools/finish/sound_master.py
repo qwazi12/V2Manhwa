@@ -108,7 +108,7 @@ def _narration(D,B,refs,M,P,R,N,slots):
     """Rebind original archive text/word timing/audio. No generated dialogue or
     forced alignment/voice synthesis; existing authorized exact timings only."""
     if not slots:need(R.get('source_voice') is None and not set(NARR)&set(D),'foreign narration in wordless intent');return None,None
-    need(set(NARR)<=set(D),'missing original narration records');Q=D['narration'];need(Q.get('format')=='narration-set-1','wrong narrator set')
+    need(set(NARR)<=set(refs) and (set(NARR)-{'narration'})<=set(B) and 'narration' in D,'missing original narration records');Q=D['narration'];need(Q.get('format')=='narration-set-1','wrong narrator set')
     keys=('text','audio','words','scope','plan'); hashes={k:refs['narration_'+k]['sha256'] for k in keys};need(all(Q[k]==hashes[k] for k in keys),'stale original narrator parent')
     aligned=AL.align(*(B['narration_'+k] for k in keys),hashes,M['hz']);need(aligned['duration']==P['seconds_exact'],'archived narration clock differs');seen=[]
     C=MotionClock.from_motion(M)
