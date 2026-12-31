@@ -23,7 +23,7 @@ A milestone closes only when its tests pass **through `studio/run.py`** and Dot 
 
 Dot's local branch `dot/takeover-local-20261227` holds a declarative scene chain, contact-force solving, support continuity and more. It is not merged. Single files come over only after Dot says which are general, with credit in the commit.
 
-## Shared contract, revision 2.1 (frozen 2026-12-31)
+## Shared contract, revision 2.1 (frozen 2026-12-31), with optional addition 2.2
 
 Revised 2026-12-31 after Dot's review. Two rules run through all of it: **what is expected and what is observed come from different places**, and **every observation names exactly what it looked at**.
 
@@ -88,6 +88,15 @@ Where these and the text above differ, these hold. A later change needs a new re
 4. **Finding key.** `rule | entity | unit id | artifact id | artifact version | fingerprint | sha256`, plus rule and checker version. `fingerprint` covers the parents, so changing something and then restoring the same bytes does not revive an old approval. `reviewed` needs a signed review through `studio/signer.py`, limited to that artifact and those units; a typed name is not a review. Tests make throwaway keys at run time. No real key enters the repo, and nobody signs for the owner.
 5. **What cannot be seen is not measured.** An observer reads the decoded picture itself and never the renderer's labels. A fully hidden part has no observed landmark: record the projection and the occluder's mask as proof, verdict NEEDS REVIEW unless a rule accepts exactly that proof.
 6. **Nothing is silently not applicable.** `NOT APPLICABLE` is a record with rule, entity, units and a typed reason. Hidden, unknown, absent and real holds each have a test, and a real hold passes.
+
+### Revision 2.2: the empty plate (optional field of `parts-2`)
+2.1 above is unchanged. Accepted by review as an idea; the checks below are not built yet.
+
+- `plate: {path, sha256, made_from, removed}` is the same frame with nobody in it. `made_from` names the id, version, fingerprint and sha256 of the motion, camera, scene, light, effects, render settings and background layers. `removed` lists exactly the actor and part layers left out.
+- It counts only when every parent in `made_from` is the one the judged frame has, for the same shot, frame and sample, with the same size and colour space, and when `removed` is checked against the layers on record. Anything else is FAIL; anything missing is NEEDS REVIEW.
+- A plate and masks that both come from the renderer are not independent evidence of a part.
+- A pixel is one of: observed (told apart from the plate and from its neighbours by an independent source), hidden (declared and shown to be), or ambiguous. Paint in the colour of the background is ambiguous. Ambiguous area is NEEDS REVIEW; no share of it may be rounded up to full coverage.
+- Faults to plant: an extra hand or person in the plate, wrong frame, wrong camera, other shadow or occluder, a palette equal to the background, a hole filled with background colour.
 
 ### Tests
 Suites are `regress/f1_*.py` and so on: each prints one line per case, exits non-zero on any failure, uses only made-up data, and finishes in about a minute.
