@@ -22,21 +22,21 @@ def data():
     selected=[pin('motion','motion'),pin('camera','camera'),pin('xsheet','xsheet'),pin('plan','picture-plan'),pin('shots'),pin('model'),pin('pack','asset-pack')]
     guard=[pin('guide','native-guides')]
     order=P.recipe(numeric,selected,guard);jobpin=pin('jobs',P.JOB_KIND)
-    x=dict(format=P.AUTH_FORMAT,version=P.AUTH_FORMAT,project='original-test',job_set=jobpin,jobs=[j['id']],inputs=selected,closure_sha256=H,provider_request_sha256=H2,scope_sha256=H3,
+    x=dict(format=P.AUTH_FORMAT,version=P.AUTH_FORMAT,project='original-test',issued_ns=5,job_set=jobpin,jobs=[j['id']],inputs=selected,closure_sha256=H,provider_request_sha256=H2,scope_sha256=H3,
            budget=dict(id='budget',version=1,sha256=H,preflight_sha256=H,readiness_sha256=H,signed_events=['a'],trust_sha256=H),
            reservation=dict(attempt_id='attempt-1',ordinal=1,reserved_micro=100,quota_units=1,credit_units=0,deadline_ns=10),
            owner_art_event='fixture-only',source_event='fixture-only',executable_sha256=H,command_sha256=H2,adapter='future-adapter',
            may_launch=False,provider_invoked=False)
     x['authorization_sha256']=AD.digest(x)
-    files=[dict(job=j['id'],raw=pin('raw'),canvas=[16,16],sha256=H,bytes=20)]
+    files=[dict(job=j['id'],raw=pin('raw',P.RAW_KIND),canvas=[16,16],sha256=H,bytes=20)]
     d=dict(format=P.DELIVERY_FORMAT,version=P.RULES,job_set=jobpin,authorization=pin('auth'),authorization_sha256=x['authorization_sha256'],attempt_id='attempt-1',scope_sha256=H3,
-           reservation_event_sha256=H,terminal_event_sha256=H2,store_head_sha256=H2,terminal_evidence=pin('terminal'),charge_evidence=pin('charge','provider-charge-attestation'),charged_micro=20,
+           reservation_event_sha256=H,terminal_event_sha256=H2,store_head_sha256=H2,terminal_evidence=pin('terminal'),terminal_attestation=pin('attestation','provider-terminal-attestation',H3),charge_evidence=pin('charge','provider-charge-attestation'),charged_micro=20,
            files=files,fixture=False,art_approved=False)
     term=dict(format=P.RECEIPT_EVIDENCE,project=x['project'],authorization_sha256=x['authorization_sha256'],provider_request_sha256=x['provider_request_sha256'],
               attempt_id=x['reservation']['attempt_id'],status='completed',adapter=x['adapter'],executable_sha256=x['executable_sha256'],command_sha256=x['command_sha256'],
               files=[{k:v for k,v in files[0].items() if k!='raw'}])
     charge=dict(format='provider-art-charge-1',project=x['project'],budget_key='fixture-budget',authorization_sha256=x['authorization_sha256'],provider_request_sha256=x['provider_request_sha256'],
-                attempt_id='attempt-1',status='completed',charged_micro=20,charge_basis='provider-ledger',terminal_evidence_sha256=d['terminal_evidence']['sha256'])
+                attempt_id='attempt-1',status='completed',charged_micro=20,charge_basis='provider-ledger',terminal_evidence_sha256=d['terminal_attestation']['sha256'])
     return numeric,selected,guard,order,x,d,term,charge
 class Tests(unittest.TestCase):
     def test_recipe(self):
@@ -58,6 +58,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(P.delivery_shape(d,x,o),d)
         P.terminal_claim(d,x,t,c)
         self.assertFalse(d['art_approved']);self.assertFalse(x['provider_invoked'])
+    def test_author_issued(self):
+        _,_,_,o,x,d,t,c=data()
+        for q in (0,11,True,None):
+            b=copy.deepcopy(x);b['issued_ns']=q;b['authorization_sha256']=AD.digest({k:v for k,v in b.items() if k!='authorization_sha256'})
+            with self.assertRaisesRegex(P.Invalid,'issued'):P.auth_shape(b)
+    def test_raw_binding(self):
+        _,_,_,o,x,d,t,c=data();j=o['jobs'][0]
+        a=dict(kind=P.RAW_KIND,draft=False,draws=dict(actor=j['actor'],side=j['side'],part=j['part'],item=j['id']),shot=j['shot'],frames=[j['i'],j['i']+1],sha256=H)
+        self.assertEqual(P.raw_binding(a,o,x,t,c,20),j)
+    def test_raw_wrong_role(self):
+        _,_,_,o,x,d,t,c=data();j=o['jobs'][0]
+        a=dict(kind=P.RAW_KIND,draft=False,draws=dict(actor=j['actor'],side=j['side'],part=j['part'],item=j['id']),shot=j['shot'],frames=[j['i'],j['i']+1],sha256=H)
+        for bad in (dict(a,kind='data'),dict(a,sha256=H2),dict(a,draft=True),dict(a,frames=[1,2]),dict(a,draws=dict(a['draws'],actor='another'))):
+            with self.assertRaises(ValueError):P.raw_binding(bad,o,x,t,c,20)
+        d['files'][0]['raw']['kind']='data'
+        with self.assertRaisesRegex(P.Invalid,'raw return'):P.delivery_shape(d,x,o)
     def test_wrong_job(self):
         _,_,_,o,x,d,t,c=data()
         d['files'][0]['job']='0'*64
@@ -104,7 +120,7 @@ class Tests(unittest.TestCase):
         _,_,_,o,x,d,t,c=data()
         r=dict(format='private-art-settlement-record-1',identity=dict(project=x['project']),mode='live',head=H,event_sha256=H2,authorization=x,attempt={},
             proof=dict(attempt_id='attempt-1',status='completed',charged_micro=20,charge_basis='provider-ledger',charge_evidence=dict(id='charge',version=1,fingerprint=H2,sha256=H,kind='provider-charge-attestation',draft=False),terminal_evidence_sha256='0'*64,budget_key='fixture-only'),
-            may_launch=False,provider_invoked=False)
+            terminal={},may_launch=False,provider_invoked=False)
         with self.assertRaisesRegex(P.Invalid,"terminal scope/charge mismatch"):P.settlement_binding(d,x,r)
     def test_registered_production_work_order_gate_blocks(self):
         import gateset as GS,policy as PL
