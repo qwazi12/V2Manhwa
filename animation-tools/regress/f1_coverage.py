@@ -721,13 +721,21 @@ with tempfile.TemporaryDirectory() as t:
     report('RUN-P1', "control: the runner's own record, with pictures and every obligation measured, passes; leave out one person's support and it does not", r1['verdict'] == 'PASS' and r2['verdict'] == 'NEEDS REVIEW' and r2['counts']['MISSING'] == 1, f"{r1['verdict']} {r1['counts']} {r1['problems'][:1]}; then {r2['verdict']}")
 
     # a verdict typed into the record, and one this process found
-    line = {k: v for k, v in next(f for f in good if (f['rule'], f['entity']) == ('T-character', 'ada')).items() if k != 'gate'}
+    line = copy.deepcopy({k: v for k, v in next(f for f in good if (f['rule'], f['entity']) == ('T-character', 'ada')).items() if k != 'gate'})
+    # This stand-in exercises the current witness contract, including the
+    # exact checker dependency closure, without claiming a production gate ran.
+    import observer
+    line['evidence']['checker_sha256'] = observer.code_of(R / 'studio/obligations.py')
     m.record('bake', 'timeline', 'PASS', [line], rule_version=POL['gates']['bake']['timeline'])
     bare = registry([dict(x, gate='timeline') for x in RULES])
     typed = [f for f in OB.findings_from_run(m, POL) if f['rule'] == 'T-character']
     ran = [f for f in OB.findings_from_run(m, POL, lambda i, v, fp, gate, rv: 'PASS' if gate == 'timeline' else None) if f['rule'] == 'T-character']
     a, b = (row(run(pack, x, bare), 'T-character', 'ada') for x in (typed, ran))
     report('RUN-C1', 'a pass typed into the record counts for nothing: this process did not run that check. The same line counts when it did', a['state'] == 'MISSING' and 'did not run that check' in a['why'][0] and b['state'] == 'MET', a['why'])
+    bad = copy.deepcopy(ran)
+    bad[0]['evidence']['checker_sha256'] = sha('changed checker')
+    o = row(run(pack,bad,bare),'T-character','ada')
+    report('RUN-C2','even a witnessed record with a different checker closure cannot count',o['state']=='MISSING' and 'checker code/dependency digest' in '; '.join(o['why']),o['why'])
 
     lives, text = [], (t / 'motion.json').read_text()
     for now in (text, text.replace('gull', 'crow') + ' ', text):          # made, changed, and put back as it was
