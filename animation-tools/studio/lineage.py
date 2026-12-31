@@ -62,7 +62,7 @@ def required(project,out=None):
             for f in st['files']:
                 i=source((R/f).resolve(),st.get('kind','code')); need[i].update(stage=sid,asset=(st.get('assets') or {}).get(f)); made[sid].append(i)
             continue
-        ins={i for n in st.get('needs',[]) for i in made[n]}
+        ins=set(RUN.selected_inputs(st,made))
         given_paths={}
         for i,q in need.items():
             if q['file'] is not None:given_paths.setdefault(q['file'].resolve(),set()).add(i)
