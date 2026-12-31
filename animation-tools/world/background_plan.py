@@ -205,7 +205,10 @@ class Layout:
             rows=camera['samples'][sid];need(isinstance(rows,list),'camera rows missing')
             c={}
             for row in rows:
-                keys(row,{'i','matrix'},'camera row');i=uint(row['i'],'camera sample')
+                need(set(row) in ({'i','matrix'},{'i','matrix','eye_m','target_m','horizontal_fov_deg'}),'camera row has unknown/missing native fields');i=uint(row['i'],'camera sample')
+                if 'eye_m' in row:
+                    array(row['eye_m'],(3,),'camera eye');array(row['target_m'],(3,),'camera target')
+                    fov=row['horizontal_fov_deg'];need(type(fov) in (float,int) and math.isfinite(fov) and 0<fov<180,'invalid native camera field of view')
                 need(a<=i<b and i not in c,'wrong/duplicate camera tick')
                 c[i]=projection(row['matrix'],w,h)
             need(set(range(a,b,step))<=set(c),'missing requested frame camera sample')

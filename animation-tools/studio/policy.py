@@ -7,7 +7,7 @@ import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,c
 sys.path+=[str(R),str(R/'character'),str(R/'finish'),str(R/'render'),str(R/'assets'),str(R/'world')]; import art_on_record, conversion, voice, sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG
-from world import state_gate as WG, background_gate as BG
+from world import state_gate as WG, background_gate as BG, background_contracts as BGC
 import sound_worker as SW
 import motion_camera as MCAM
 import cel_on_record as CEL
@@ -41,8 +41,8 @@ POLICY=dict(
   'cel-job-set':{'cel-jobs':CEL.RULES,'dispatch':'not-built'},
   'cel-return-set':{'cel-returns':CEL.RULES,'visual-art':'not-built'},
   'cel-candidate':{'visual-art':'not-built'},
-  'background-layout':{'layout':'not-built'},
-  'background-plate-catalog':{'catalog':'not-built'},
+  'background-layout':{'layout':BGC.RULES,'source-proof':'not-built'},
+  'background-plate-catalog':{'catalog':BGC.RULES,'visual-art':'not-built'},
   'background-requests':{'background-plan':BG.RULES,'visual':'not-built'},
   'shot-plan':{'shots':SHOTS.RULES},
   'native-guides':{'native-guides':NGUIDE.RULES,'renderer':'not-built'},
