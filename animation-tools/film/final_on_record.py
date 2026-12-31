@@ -6,7 +6,7 @@ movie is decoded in display order; an encoded frame count is not visual evidence
 Audio is decoded against registered source PCM, without re-aligning away lateness.
 Full-pixel semantic review remains separate. Internal MOV master is lossless; a later lossy distribution codec requires its own policy and tests.
 """
-import hashlib,json,sys,subprocess,tempfile,wave
+import hashlib,json,os,sys,subprocess,tempfile,wave
 from fractions import Fraction
 from pathlib import Path
 import numpy as np
@@ -180,9 +180,14 @@ def gate(c):
         from studio.manifest import fingerprint
         A=c.m.d['artifacts'];m=c.m;a=A[c.id]
         def facts(i):
-            q=A[i];p=m.file(i);base=Path(m.root).resolve();need(base in p.resolve().parents and p.is_file(),'missing or foreign registered file: '+i)
-            rel=p.absolute().relative_to(Path(m.root).absolute());cur=base
-            for part in rel.parts:
+            q=A[i];p=m.file(i)
+            # Runner src: code can live in the actual tools checkout rather than
+            # OUT. It remains an exact registered code dependency, never a role.
+            base=Path(c.root if q['kind']=='code' else m.root).resolve()
+            norm=Path(os.path.abspath(p));real=p.resolve()
+            need(norm==real and base in real.parents and p.is_file(),'missing, symlinked or foreign registered file: '+i)
+            cur=base
+            for part in real.relative_to(base).parts:
                 cur=cur/part;need(not cur.is_symlink(),'registered source path traverses symlink: '+i)
             need(q['fp']==fingerprint(q['kind'],q['sha256'],q['parents'],q.get('shot'),q.get('frames'),q.get('draft'),q.get('draws')),'wrong manifest fingerprint: '+i)
             need(TL.file_sha(p)==q['sha256'],'registered artifact bytes changed: '+i)
@@ -196,7 +201,7 @@ def gate(c):
             v,z=facts(i);need(all(p[k]==v[k] for k in ('version','fp','sha256')),'stale direct parent '+i);sources[i]=(v,z)
         intents=[]
         for i,(v,z) in sources.items():
-            if z.suffix=='.json':
+            if v['kind']!='code' and z.suffix=='.json':
                 d=strict_json(raw(z))
                 if isinstance(d,dict) and d.get('format')=='final-mux-intent-1':intents.append((i,d))
         need(len(intents)==1,'exactly one final-mux-intent-1 direct parent required')
@@ -204,7 +209,7 @@ def gate(c):
         refs={};docs={};paths={}
         for k,fmt in ROLES.items():
             r=roles[k];i=r['id'];need(i in sources and i!=intent_id and i not in refs.values(),'foreign or duplicate mux input '+k)
-            v,p=sources[i];need(set(r)=={'id','version','fingerprint','sha256'} and all(r[h]==v[z] for h,z in (('version','version'),('fingerprint','fp'),('sha256','sha256'))),'stale mux intent reference '+k)
+            v,p=sources[i];need(v['kind']!='code','code cannot supply source role '+k);need(set(r)=={'id','version','fingerprint','sha256'} and all(r[h]==v[z] for h,z in (('version','version'),('fingerprint','fp'),('sha256','sha256'))),'stale mux intent reference '+k)
             refs[k]=i;paths[k]=p
             if fmt:
                 d=strict_json(raw(p));need(d.get('format')==fmt,'wrong typed input '+k);docs[k]=d

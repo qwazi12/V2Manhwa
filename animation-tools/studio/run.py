@@ -53,9 +53,8 @@ def closure(p,seen):
     seen[p]=1
     try: T=ast.parse(p.read_text())
     except SyntaxError: return seen
-    names={a.name.split('.')[0] for n in ast.walk(T) if isinstance(n,ast.Import) for a in n.names}|{n.module.split('.')[0] for n in ast.walk(T) if isinstance(n,ast.ImportFrom) and n.module}
-    for d in [p.parent]+sorted(x for x in R.iterdir() if x.is_dir() and x.name not in SKIP and not x.name.startswith('.')):
-        for nm in sorted(names): closure(d/(nm+'.py'),seen)
+    from code_closure import imports
+    for q in imports(p,R,SKIP):closure(q,seen)
     return seen
 now=lambda:datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 def seal(g):

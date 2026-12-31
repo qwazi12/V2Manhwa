@@ -64,9 +64,8 @@ def files_of(path,seen=None):
     seen={} if seen is None else seen; p=Path(path).resolve()
     if p in seen or p.suffix!='.py' or not p.is_file(): return seen
     raw=p.read_bytes(); seen[p]=hashlib.sha256(raw).hexdigest(); T=ast.parse(raw)
-    names={a.name.split('.')[0] for n in ast.walk(T) if isinstance(n,ast.Import) for a in n.names}|{n.module.split('.')[0] for n in ast.walk(T) if isinstance(n,ast.ImportFrom) and n.module}
-    for d in [p.parent]+sorted(x for x in R.iterdir() if x.is_dir() and x.name not in SKIP and not x.name.startswith('.')):
-        for n in sorted(names): files_of(d/f'{n}.py',seen)
+    from code_closure import imports
+    for q in imports(p,R,SKIP):files_of(q,seen)
     return seen
 def code_digest(path):
     """sha256 over the code of a script and all it imports from these tools, as it is on disk now"""
