@@ -271,4 +271,78 @@ class Tests(unittest.TestCase):
             p.write_bytes(P.canon(k))
             with self.assertRaisesRegex(P.PackError,'differs from canonical'):self.derive()
         finally:p.write_bytes(old)
+    def test_signed_inactive_costume_visible_aliases(self):
+        def bind(art,img,name):
+            path=self.base/name
+            self.assertTrue(cv2.imwrite(str(path),img))
+            art.update(file=name,sha256=CM.sha_file(path))
+        for mode in ('hidden','mirror-hidden','opaque','opaque-mirror','partial'):
+            with self.subTest(mode=mode):
+                c=copy.deepcopy(self.catalog)
+                hand=next(x['art'] for x in c['body'] if x['part']=='Lhand')
+                second=copy.deepcopy(c['states'][0]);second['id']='inactive';c['states'].append(second)
+                collar=second['costume'][0]['art']
+                im=cv2.imread(str(self.base/hand['file']),cv2.IMREAD_UNCHANGED)
+                if mode.startswith('opaque'):
+                    bind(hand,im[:,:,:3],'test-opaque.png')
+                    im[:,:,3]=255
+                if 'mirror' in mode:im=im[:,::-1].copy()
+                if 'hidden' in mode or mode=='partial':
+                    self.assertEqual(im[0,0,3],0)
+                    im[0,0,0]=199
+                    if mode=='partial':im[0,0,3]=1
+                bind(collar,im,'test-inactive.png')
+                self.assertNotEqual(hand['sha256'],collar['sha256'])
+                self.write_catalog(c)
+                if mode!='partial':
+                    with self.assertRaisesRegex(P.PackError,'copied or exactly mirrored'):self.derive()
+                else:
+                    pack=self.derive()
+                    self.assertEqual(pack['states'][1]['costume'][0]['art'],collar)
+                    self.assertFalse(pack['production_eligible'])
+                    self.assertEqual(CM.sha_file(self.base/collar['file']),collar['sha256'])
+
+    def test_same_costume_hidden_rgb_keeps_separate_file_pins(self):
+        c=copy.deepcopy(self.catalog);other=copy.deepcopy(c['states'][0]);other['id']='second'
+        art=other['costume'][0]['art'];original=art['sha256']
+        im=cv2.imread(str(self.base/art['file']),cv2.IMREAD_UNCHANGED)
+        im[0,0,:3]=[4,5,6];p=self.base/'test-same-collar.png'
+        self.assertTrue(cv2.imwrite(str(p),im));art.update(file=p.name,sha256=CM.sha_file(p))
+        c['states'].append(other);self.write_catalog(c);out=self.derive()
+        self.assertNotEqual(original,art['sha256'])
+        self.assertEqual([x['costume'][0]['art']['sha256'] for x in out['states']],[original,art['sha256']])
+        self.assertEqual(out['status'],'NEEDS REVIEW');self.assertFalse(out['production_eligible'])
+
+    def test_visible_reasons_on_signed_art_and_hair(self):
+        for value in ('\u200b'*8,'\u115f\u1160\u3164\uffa0'*3,'short'+'\u2800\ufe0f'*8,'........'):
+            for kind in ('body','hair'):
+                c=copy.deepcopy(self.catalog)
+                record=c['body'][0]['art'] if kind=='body' else c['states'][0]['hair']
+                record['reason']=value;self.write_catalog(c)
+                with self.subTest(kind=kind,value=repr(value)),self.assertRaisesRegex(P.PackError,'visible provenance'):
+                    self.derive()
+        c=copy.deepcopy(self.catalog);label='캐릭터 원본 참조 자료 \u200d'
+        c['body'][0]['art']['reason']=label;self.write_catalog(c)
+        self.assertEqual(self.derive()['body'][0]['art']['reason'],label)
+
+    def test_signed_opposite_costume_anchors_block_even_when_parents_agree(self):
+        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+            b=Path(tmp)/'sided';shutil.copytree(self.base,b)
+            sp=b/'sheet.json';kp=b/'skeleton.json';cp=b/'catalog.json'
+            for side,anchor,valid in [('L','Lwrist',True),('R','Rwrist',True),('L','neck',True),
+                                      ('L','Rwrist',False),('R','Lwrist',False)]:
+                with self.subTest(side=side,anchor=anchor):
+                    s=copy.deepcopy(self.sheet);c=copy.deepcopy(self.catalog)
+                    part=s['costume'][0];part.update(side=side,anchor=anchor,joins=['hand'])
+                    c['states'][0]['costume'][0].update(part)
+                    sp.write_bytes(P.canon(s));X.settle(sp,self.people['owner'])
+                    SK.save(SK.build(P.read_json(sp),CM.sha_file(sp)),kp)
+                    c.update(sheet_sha256=CM.sha_file(sp),skeleton_sha256=CM.sha_file(kp))
+                    c['approval']=CM.signed(P.approval_facts(c),self.people['owner'],'2000-01-01T00:00:00Z','TEST-sided')
+                    cp.write_bytes(P.canon(c))
+                    def derive():return P.derive(b,sp,kp,cp,panels_dir=b/'panels',trust=self.trust)
+                    if valid:self.assertFalse(derive()['production_eligible'])
+                    else:
+                        with self.assertRaisesRegex(P.PackError,'opposite-side costume anchor'):derive()
+
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -11,6 +11,7 @@ Pinned sheet/skeleton schema; deliberately fail closed after an incompatible ada
 """
 import argparse, hashlib, json, math, re, sys
 from pathlib import Path
+import unicodedata
 import cv2
 import numpy as np
 
@@ -18,7 +19,10 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'character'))
 import sheet as SH, skeleton as SK, common as CM, notmodelled as NM
 
-VERSION='c3-pack-2'
+VERSION='c3-pack-3'
+# Format controls and variation selectors are C/M categories. Hangul
+# fillers are letters (Lo), and the braille blank is a symbol (So).
+_BLANK_GLYPHS = '\u115f\u1160\u3164\uffa0\u2800'
 CATALOG='actor-asset-catalog-1'
 PACK='actor-asset-pack-1'
 PIN={'sheet.py':'40bdd414c8e1927571a1761527c57960731ccfe52db8119a4961ecfb392b2800',
@@ -54,7 +58,11 @@ def keys(o,want,label):
 def ident(x,label):require(isinstance(x,str) and ID.fullmatch(x) is not None,f'{label}: invalid id');return x
 def integer(x,label,n=1):require(type(x) is int and x>=n,f'{label}: invalid integer');return x
 def hexsha(x,label):require(isinstance(x,str) and HEX.fullmatch(x) is not None,f'{label}: invalid hash');return x
-def reason(x,label):require(isinstance(x,str) and len(x.strip())>=8,f'{label}: provenance reason required')
+def reason(x,label):
+    require(isinstance(x,str),f'{label}: provenance reason required')
+    visible=[c for c in x if c not in _BLANK_GLYPHS and unicodedata.category(c)[0] in 'LNPS']
+    require(len(visible)>=8 and any(c.isalnum() for c in visible),
+            f'{label}: visible provenance reason required')
 def finite3(x,label):require(isinstance(x,list) and len(x)==3 and all(type(v) in (int,float) and math.isfinite(v) for v in x),f'{label}: invalid 3-vector')
 def same(a,b):return canon(a)==canon(b)
 
@@ -158,8 +166,15 @@ def picture(base,a,have,label,seen,*,identity=None,kind='body',side=None,prop_id
         visible=int(np.count_nonzero(img[:,:,3]>=128))
         minimum=1 if w*h<=16 else max(4,math.ceil(w*h*.01))
         require(visible>=minimum,f'{label}: invisible or near-empty art ({visible} strong-alpha pixels; need {minimum})')
-    key=digest({'shape':list(img.shape),'pixels':sha(np.ascontiguousarray(img).tobytes())})
-    mirror=digest({'shape':list(img.shape),'pixels':sha(np.ascontiguousarray(img[:,::-1]).tobytes())})
+    # Compare the exact visible layer, independently of encoded bytes.
+    # This buffer is private to imdecode. Keep straight color at every
+    # nonzero alpha (no premultiplication, rounding or near-duplicate test).
+    if img.shape[2]==3:
+        img=cv2.cvtColor(img,cv2.COLOR_BGR2BGRA)
+    else:
+        img[img[:,:,3]==0,:3]=0
+    key=(w,h,sha(np.ascontiguousarray(img)))
+    mirror=(w,h,sha(np.ascontiguousarray(img[:,::-1])))
     # Across all states and asset categories, exact pixel reuse is allowed only
     # for the SAME logical costume/hair identity. No alias across identities,
     # even across mutually exclusive states, and no mirrored substitution.
@@ -290,7 +305,16 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews
         picture(base,f['art'],have,'foot '+side+' '+view,seen)
     require(foot=={(s,v) for s in 'LR' for v in ('sole','profile')},'missing independent foot views')
     states=c['states'];require(isinstance(states,list) and states,'missing explicit costume/hair states')
-    costume={(x['name'],x['side']):x for x in s['costume']}
+    costume={}
+    for part in s['costume']:
+        side=part['side'];joint=part['anchor'];key=(part['name'],side)
+        require(key not in costume,'duplicate approved costume identity')
+        # A signed parent and matching catalog can agree on the same wrong
+        # wrist. No cross-body evidence field exists in this adapter. Shared
+        # center joints are allowed, but L/R must never bind to R/L.
+        require(side not in ('L','R') or side_of(joint) in ('C',side),
+                f'{key}: opposite-side costume anchor {joint} requires unsupported cross-body evidence')
+        costume[key]=part
     state_ids=set()
     for st in states:
         keys(st,STATE_KEYS,'state');sid=ident(st['id'],'state id');require(sid not in state_ids,'duplicate state');state_ids.add(sid)

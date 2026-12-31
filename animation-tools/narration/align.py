@@ -68,7 +68,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT/'grey3d'))
 from motion3_clock import ClockError, MotionClock, ShotClock, rational, exact_index, validate_partition
 
-VERSION='f5-narration-align-2'
+VERSION='f5-narration-align-3'
+# Format controls and variation selectors are C/M categories. Hangul
+# fillers are letters (Lo), and the braille blank is a symbol (So).
+_BLANK_GLYPHS = '\u115f\u1160\u3164\uffa0\u2800'
 RATES=(24,48,60)
 WPS_LIMIT=Fraction(3)
 SHA=re.compile(r'[0-9a-f]{64}\Z')
@@ -342,7 +345,8 @@ def _silences(rows,gaps,source_ids):
         need(row['kind'] in KINDS if isinstance(row['kind'],str) else False,f'{gid}: unsupported silence action')
         intent=row['intent']
         need(isinstance(intent,str),f'{gid}: explicit visual intent required')
-        visible=[c for c in intent if not c.isspace() and unicodedata.category(c)[0] not in 'CMZ']
+        # Count content only. Do not alter signed text, offsets or the input pins.
+        visible=[c for c in intent if c not in _BLANK_GLYPHS and unicodedata.category(c)[0] in 'LNPS']
         need(len(visible)>=8 and any(unicodedata.category(c)[0] in 'LN' for c in visible),
              f'{gid}: explicit visible visual intent required (not formatting characters)')
         refs=_source_order(row['source_ids'],source_ids,gid)
