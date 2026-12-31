@@ -14,8 +14,8 @@ def numeric_skeleton(root,name):
     b=F.BODIES[name]; d=SK.build(dict(character='fixture-'+name,id='fixture-sheet-'+name,version=1,fixture=True,height=b['height'],offsets=F.offsets(b),widths=F.widths(b)),'0'*64)
     d['mass_kg']=70 if name=='tall' else 48; p=root/(name+'.json');SK.save(d,p);return str(p)
 
-def fixture(k):
-    P=planner.make(story.text_source(STORIES[k]),seconds=3); surf=P['places'][0]['surfaces'][0]['id'];who=P['characters'][0]['id']
+def fixture(k,source_text=None):
+    P=planner.make(story.text_source(STORIES[k] if source_text is None else source_text),seconds=3); surf=P['places'][0]['surfaces'][0]['id'];who=P['characters'][0]['id']
     L=dict(people={who:dict(skeleton='tall' if k==0 else 'small',at=[0,0],surface=surf,facing=0)},surfaces={surf:dict(object='platform',friction=dict(value=.8,source='synthetic engineering fixture'),local=[[-6,0,-6],[-6,0,6],[6,0,6],[6,0,-6]])},objects=[dict(id='platform',static=True,p=[0,0,0],q=[1,0,0,0])],requests={})
     if k==0:L['requests'][P['actions'][0]['id']]=dict(target=dict(distance=.4),part='R')
     else:

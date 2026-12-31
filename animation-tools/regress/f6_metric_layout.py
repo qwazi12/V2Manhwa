@@ -8,8 +8,8 @@ import layout as G,worker as W
 from f6_motion import fixture,numeric_skeleton,S,C,ST,MotionClock
 
 def rect(x,z,w=.25,h=.25):return [[x-w,z-h],[x+w,z-h],[x+w,z+h],[x-w,z+h]]
-def contract_fixture(k,root):
-    P,_,_=fixture(k);raw=W.canon(P)+b'\n';who=P['characters'][0]['id'];sid=P['places'][0]['surfaces'][0]['id'];key='tall' if k==0 else 'small';path=Path(numeric_skeleton(root,key));sk=path.read_bytes();skd=json.loads(sk)
+def contract_fixture(k,root,source_text=None):
+    P,_,_=fixture(k,source_text);raw=W.canon(P)+b'\n';who=P['characters'][0]['id'];sid=P['places'][0]['surfaces'][0]['id'];key='tall' if k==0 else 'small';path=Path(numeric_skeleton(root,key));sk=path.read_bytes();skd=json.loads(sk)
     # These are scene-design region extents and metric world surfaces, not an
     # authored per-character/prop placement or animation. Solver finds centres.
     anchors={'spawn':dict(surface=sid,polygon_xz=rect(0,0,.1,.1),role='entry',source='synthetic region'), 'route-end':dict(surface=sid,polygon_xz=rect(0,.4,.1,.1),role='exit',source='synthetic route region')}
