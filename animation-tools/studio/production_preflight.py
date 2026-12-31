@@ -27,7 +27,7 @@ ROOT=Path(__file__).resolve().parents[1]
 for d in (ROOT,ROOT/'studio'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
 import policy as PL,gateset as GS,run as RUN,manager as MG,observer as OB
-from manifest import Manifest,gates_for,reviewable
+from manifest import Manifest,gates_for,reviewable,dependency_refs
 
 VERSION='production-preflight-1'
 REVIEW={'NEEDS REVIEW','UNSIGNED','BAD SIGNATURE'}
@@ -157,7 +157,7 @@ def safe_artifact(m,i,declared,home,out,seen=None):
     p=m.file(i);q=p.resolve()
     need(not p.is_symlink(),'registered artifact path is symlink')
     need(inside(q,out) or q in declared or inside(q,ROOT) and a['kind']=='code' and q.suffix=='.py','registered artifact outside declared source/output or code scope: '+i)
-    for x in a['parents']:safe_artifact(m,x['id'],declared,home,out,seen)
+    for x in dependency_refs(a):safe_artifact(m,x['id'],declared,home,out,seen)
 
 def current_record(m,i,o,route_by,policy,declared,home,out,stage_id):
     a=m.d['artifacts'].get(i)

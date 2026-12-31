@@ -40,6 +40,20 @@ class Tests(unittest.TestCase):
     def finish(self,c,r=None,**kw):
         e=self.write('terminal-'+c['claim_id'],'report',b'test terminal worker evidence') if r is None else None
         return self.manager.finish(c['claim_id'],c['worker'],receipt=r,error='' if r else 'fake worker failure',verify_receipt=lambda m,s,r:True,terminal_evidence=e,verify_terminal=lambda *_:True,**kw)
+    def test_guard_only_claim_receipt_and_reverted_bytes(self):
+        self.write('sibling','data',b'guard')
+        self.m.register('source','data','source.json',guard_parents=['sibling'])
+        c=self.claim();self.assertIn('sibling',{r['id'] for r in c['snapshot']['refs']})
+        rs=D.Snapshot(tuple(D.Ref.from_dict(r) for r in c['snapshot']['refs']),c['snapshot']['policy_key'])
+        p=self.root/'a.json';p.write_bytes(b'output a')
+        self.m.register('a.out','data',p.name,parents=['source'],guard_parents=['sibling'])
+        r=D.Receipt('a',c['key'],'attempt-'+c['claim_id'],1,rs,(M.fresh_ref(self.m,'a.out'),),False)
+        self.finish(c,r);self.assertEqual(self.manager.status()['jobs']['a']['state'],'COMPLETE')
+        self.assertEqual([x['id'] for x in self.m.d['artifacts']['a.out']['parents']],['source'])
+        self.write('sibling','data',b'mutated');self.write('sibling','data',b'guard')
+        self.assertEqual(self.manager.status()['jobs']['a']['state'],'STALE')
+        self.assertEqual(self.manager.scheduler_receipts(),[])
+        with self.assertRaisesRegex(M.ManagerError,'stale parent'):M.read_tree(self.m,['a.out'])
     def test_ready_claim_dependencies_restart(self):
         st=self.manager.status();self.assertEqual({i:r['state'] for i,r in st['jobs'].items()},{'a':'READY','b':'BLOCKED','c':'READY'})
         a=self.claim();other=self.make_manager();self.assertEqual(other.status()['jobs']['a']['state'],'CLAIMED')

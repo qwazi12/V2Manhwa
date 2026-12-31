@@ -228,6 +228,8 @@ def typed_parents(c,kind):
     from manifest import Manifest
     m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);a=m.d['artifacts'][c.id]
     need(a['kind']==kind and a.get('draft') is True and m.file(c.id).resolve()==Path(c.file).resolve(),'wrong private diagnostic artifact/kind/path')
+    # read_tree includes immutable guard-only ancestors. They are evidence
+    # obligations, never substitute for actual direct typed inputs.
     tree=M.read_tree(m,[c.id]);parents=[p['id'] for p in a['parents']]
     need(len(parents)==len(set(parents)),'duplicate direct diagnostic parent')
     return m,a,tree,parents
@@ -247,7 +249,7 @@ def pick(m,parents,kind=None,fmt=None):
 def unchanged(m,tree):
     from manifest import Manifest
     n=Manifest(m.path,project=m.project,trust=m.trust)
-    need(all(M.fresh_ref(n,i)==r for i,r in tree.items()),'diagnostic artifact/ancestor changed during readback')
+    need(M.read_tree(n,tree)==tree,'diagnostic artifact/ancestor changed during readback')
 
 def fact(rule,v,text,me,units=(),required=None,kind='measured',**more):
     return R.finding(rule,v,text,'exact native private diagnostic scope; never final art',entity=me[0],units=units,required=required,unit='preview frames',kind=kind,source='independent native scene replay and actual decoded pixels',checker=CHECKER,artifact=me,**more)

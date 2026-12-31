@@ -17,7 +17,7 @@ ROOT=Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 import dag_scheduler as D
 import accounting as AC
-from manifest import Manifest,fingerprint,gates_for
+from manifest import Manifest,record_fingerprint,dependency_refs,gates_for
 
 FORMAT='production-manager-1';PLAN='manager-plan-1'
 class ManagerError(ValueError):pass
@@ -143,7 +143,9 @@ def fresh_ref(m,i):
         for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
     after=p.stat();need((before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)==(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns),'artifact changed during verification '+i)
     need(h.hexdigest()==a['sha256'],'changed artifact bytes '+i)
-    need(a['fp']==fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws')),'changed manifest fingerprint '+i)
+    try: expected_fp=record_fingerprint(a)
+    except (ValueError,TypeError,KeyError) as e:raise ManagerError('malformed manifest dependency identity '+i) from e
+    need(a['fp']==expected_fp,'changed manifest fingerprint '+i)
     return D.Ref(i,a['version'],a['fp'],a['sha256'])
 def read_tree(m,ids):
     refs={};active=set()
@@ -151,7 +153,7 @@ def read_tree(m,ids):
         need(i not in active,'manifest cycle in '+i)
         if i in refs:return
         active.add(i);r=fresh_ref(m,i);a=m.d['artifacts'][i]
-        for p in a['parents']:
+        for p in dependency_refs(a):
             visit(p['id']);v=refs[p['id']]
             need((v.version,v.fingerprint,v.sha256)==(p['version'],p['fp'],p['sha256']),'stale parent '+p['id']+' of '+i)
         active.remove(i);refs[i]=r
@@ -207,7 +209,7 @@ class Manager:
         try:
             got=read_tree(m,[x.id for x in r.outputs]+[x.id for x in r.snapshot.refs])
             return all(got.get(x.id)==x for x in (*r.outputs,*r.snapshot.refs))
-        except (ManagerError,OSError,KeyError):return False
+        except (ValueError,TypeError,OSError,KeyError):return False
     def stage_snapshot(self,m,q,sid,*,extra_refs=()):
         s,row=q['jobs'][sid];refs=set(row['inputs'])
         deps={}
