@@ -18,7 +18,7 @@ import motion_camera as MC,layerplan as LP,xsheet as XS,rendered as RD
 from assets import pack_gate as PG
 from grey3d.motion3_clock import MotionClock
 
-RULES='native-guides-1'
+RULES='native-guides-2'
 FORMAT='native-guide-scene-1'
 KIND='native-guides'
 EPS=1e-7
@@ -28,6 +28,11 @@ B2Z=np.array([[1,0,0],[0,0,-1],[0,1,0]],float)
 MAX_SAMPLES=512 # bounded per request; larger scenes use explicit scoped ranges
 MAX_BYTES=48*1024*1024
 SCOPE='native-guide-scope-1'
+GUIDE_CODE_FILES=(
+    'finish/native_guides.py','finish/cel_on_record.py','finish/xsheet.py','finish/layerplan.py',
+    'gates/motion_camera.py','gates/rendered.py','world/background_plan.py','assets/pack_gate.py',
+    'motion/stage.py','motion/worker.py','grey3d/motion3_clock.py',
+)
 GRID=(12,7) # sparse depth queries, not pixel coverage
 
 def need(ok,msg):
@@ -188,9 +193,10 @@ def depth_queries(cam,polys,caps,w,h):
                             nearest_ambiguous=len(hits)>1 and hits[1][0]-hits[0][0]<=EPS))
     return out
 
-def derive(c,m,rec,a):
+def derive(c,m,rec,a,documents=None):
+    read_input=lambda i:documents[i] if documents is not None else CEL.read(rec[i][0])
     ids={k:CEL.one(a,rec,kind) for k,kind in {'stage':'stage','motion':'motion','camera':'camera','xsheet':'xsheet','plan':'picture-plan'}.items()}
-    S,M,C,X,P=[CEL.read(rec[ids[k]][0]) for k in ('stage','motion','camera','xsheet','plan')]
+    S,M,C,X,P=[read_input(ids[k]) for k in ('stage','motion','camera','xsheet','plan')]
     clock,people,objects,surfaces,props=exact_stage(S,M)
     CEL.require_parent(rec[ids['motion']][1],[ids['stage']],'movement')
     CEL.require_parent(rec[ids['camera']][1],[ids['stage'],ids['motion']],'camera')
@@ -198,7 +204,7 @@ def derive(c,m,rec,a):
     CEL.require_parent(rec[ids['plan']][1],[ids[k] for k in ('motion','camera','xsheet')],'plan')
     skels={};skids={}
     for j in CEL.direct(a,rec,'skeleton'):
-        d=CEL.read(rec[j][0]);matches=[w for w,x in M['skeletons'].items() if x['sha256']==rec[j][1]['sha256']]
+        d=read_input(j);matches=[w for w,x in M['skeletons'].items() if x['sha256']==rec[j][1]['sha256']]
         need(len(matches)==1 and matches[0] not in skels,'foreign/duplicate skeleton')
         w=matches[0];need(d.get('format')=='skeleton-1' and d.get('basis')=='rh-yup-m' and d.get('species')=='human' and d.get('character')==w,'unsupported/wrong skeleton')
         skels[w]=d;skids[w]=j
@@ -218,11 +224,17 @@ def derive(c,m,rec,a):
     F=LP.check(P,M,C,X,skels,hashes);need(F and all(x['verdict']=='PASS' for x in F),'picture plan not exact native projection')
     parts={w:[dict(p,radius_exact=d['parts'][p['name']]['radius']) for p in LP.parts_of(w,d)] for w,d in skels.items()}
     required=set(ids.values())|set(skids.values())|set(pids)
+    codeids=CEL.direct(a,rec,'code')
+    if codeids:
+        expected_code={(ROOT/x).resolve() for x in GUIDE_CODE_FILES}
+        actual_code={rec[j][0].resolve() for j in codeids}
+        need(len(codeids)==len(actual_code) and actual_code==expected_code,'missing/foreign registered guide implementation code')
+        required.update(codeids)
     scope_ids=CEL.direct(a,rec,'data')
     scope=None
     if scope_ids:
         need(len(scope_ids)==1,'ambiguous scope input')
-        scope_id=scope_ids[0];scope=CEL.read(rec[scope_id][0]);required.add(scope_id)
+        scope_id=scope_ids[0];scope=read_input(scope_id);required.add(scope_id)
         need(isinstance(scope,dict) and set(scope)=={'format','ranges'} and scope['format']==SCOPE and isinstance(scope['ranges'],list) and scope['ranges'],'invalid typed guide scope')
         cursor=0
         for r in scope['ranges']:
@@ -277,6 +289,7 @@ def derive(c,m,rec,a):
         size_budget+=len(CEL.canonical(row));need(size_budget<=MAX_BYTES,'guide output byte budget exceeded; supply smaller exact scope')
     return dict(format=FORMAT,version=RULES,inputs={k:CEL.pin(rec[i][1]) for k,i in ids.items()},
                 skeletons={w:CEL.pin(rec[j][1]) for w,j in skids.items()},packs={w:CEL.pin(rec[v[0]][1]) for w,v in packs.items()},
+                code_inputs=[CEL.pin(rec[j][1]) for j in sorted(codeids)],
                 scope=dict(input=CEL.pin(rec[scope_ids[0]][1]) if scope else None,ranges=scope['ranges'] if scope else [dict(shot=k,i=v) for k,v in shots.items()],full_export_union=not bool(scope)),
                 canvas=[W,H],basis='rh-yup-m',clock=dict(hz=[clock.hz.numerator,clock.hz.denominator],samples_n=clock.samples_n),
                 frames=list(rows[k] for k in sorted(rows,key=lambda x:x[1])),depth_grid=list(GRID),
@@ -312,6 +325,42 @@ def gate(c):
     except (Exception,SystemExit) as e:return [finding(c,'NGD-01','FAIL',str(e)[:300],[c.id])]
     return [finding(c,'NGD-01','PASS',f"{len(d['frames'])} native export-union samples; exact projection, finite surfaces and sparse depth", [x['i'] for x in d['frames']]),
             finding(c,'NGD-02','NEEDS REVIEW','; '.join(d['limitations'])[:500],[c.id],'declared')]
+def snapshot_worker(inputs,output,*,diagnostic=False):
+    """Runner immutable {inputs} → bounded native-guides.json. No media.
+    Signed source packs need a fresh in-process C2/C3 witness, so the
+    independent subprocess route is explicitly numeric-only.
+    """
+    from motion import worker as W
+    need(diagnostic,'snapshot guide worker is numerical diagnostic only')
+    sp,sh,entries=W.snapshot(inputs)
+    need(not any(r['kind']=='asset-pack' for r in entries.values()),'signed pack guide requires in-process witnessed prepare, not snapshot assertion')
+    W.registered_code(entries,*[ROOT/x for x in GUIDE_CODE_FILES])
+    rec={}
+    for i,r in entries.items():
+        rec[i]=(Path(r['path']),dict(id=i,kind=r['kind'],version=r['version'],fp=r['fingerprint'],sha256=r['sha256'],
+                                      path=r['path'],parents=r['parents'],draft=r['draft'],draws=r['draws']))
+    a=dict(parents=[dict(id=i) for i in rec])
+    # Pure numeric derive uses only exact pinned direct inputs. No fake
+    # Manifest, pack witnesses, owner approvals or provider calls.
+    documents={i:W.read_json(entries,i,{r['kind']})[0] for i,r in entries.items() if r['kind']!='code'}
+    d=derive(None,None,rec,a,documents)
+    W.fresh(sp,sh,entries)
+    W.atomic_output(Path(output),{'native-guides.json':W.canon(d)+b'\n'})
+    return d
+
+def main(argv=None):
+    import argparse
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true')
+    a=p.parse_args(argv)
+    try:
+        d=snapshot_worker(a.inputs,a.output,diagnostic=a.diagnostic)
+        print(f"native numerical guide written: {len(d['frames'])} samples; no render")
+        return 0
+    except (Exception,SystemExit) as e:
+        print('NATIVE GUIDE REFUSED: '+str(e)[:500],file=sys.stderr);return 2
+
 REGISTRY=[
  dict(id='NGD-01',family='native-guide',purpose='exact native projection and finite scene guide replay',applies_to=['studio'],inputs=['stage','motion','camera','xsheet','picture-plan','skeleton','native-guides'],unit='sample',tolerance='exact native inputs and numerical validation',tolerance_source='motion camera decomposition and finite geometry',department='layout',severity='blocking',controls=['native_guides:test_two_numeric_stories'],faults=['native_guides:test_world_shape_mutation','native_guides:test_artifact_tamper'],checker='finish/native_guides.py:gate'),
  dict(id='NGD-02',family='native-guide',purpose='sparse numeric diagnostic not verified visual art or execution',applies_to=['studio'],inputs=['native-guides'],unit='sample',tolerance='no visual claim',tolerance_source='independent renderer and art review absent',department='layout',severity='blocking',controls=['native_guides:test_two_numeric_stories'],faults=['native_guides:test_two_numeric_stories'],checker='finish/native_guides.py:gate')]
+
+if __name__=='__main__':raise SystemExit(main())
