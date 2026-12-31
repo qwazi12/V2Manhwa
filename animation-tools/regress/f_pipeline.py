@@ -8,11 +8,12 @@ R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R/'moti
 from f6_metric_layout import contract_fixture
 from f6_motion_worker import runner,row,artifact,write,MODEL,SKEL,STAGE,MOTION
 from f6_motion import STORIES
+from f6_plan_world import data as world_data
 import worker as W
 
 def make_project(h,k):
     P,_,contract,ss,paths=contract_fixture(k,h); key=next(iter(ss)); raw=h/'story.txt';raw.write_text(STORIES[k])
-    constraint=write(h/'contract-template.json',contract); intent=write(h/'audio-intent.json',dict(format='audio-intent-1',narration='wordless',effects=True,reason='explicit diagnostic text-only fixture'))
+    constraint=write(h/'contract-template.json',contract);world_template=write(h/'world-template.json',world_data(k)[2]); intent=write(h/'audio-intent.json',dict(format='audio-intent-1',narration='wordless',effects=True,reason='explicit diagnostic text-only fixture'))
     src_rig=Path(paths[key])
     helper=h/'helper.py'
     helper.write_text("""import sys,json,hashlib
@@ -25,10 +26,18 @@ if mode=='source':
  wr(sys.argv[4],story.text_source(Path(sys.argv[3]).read_text(),'typed story'))
 elif mode=='constraints':
  p=Path(sys.argv[2]);c=rd(sys.argv[3]);c['plan_sha256']=hashlib.sha256(p.read_bytes()).hexdigest();c['plan_semantic_sha256']=rd(p)['plan_sha256'];wr(sys.argv[4],c)
+elif mode=='world-directives':
+ p,s,m=[Path(x) for x in sys.argv[2:5]];d=rd(sys.argv[5]);d['plan_sha256']=hashlib.sha256(p.read_bytes()).hexdigest();d['stage_sha256']=hashlib.sha256(s.read_bytes()).hexdigest()
+ M=rd(m)
+ for e in d['air']['entities']:
+  if e.get('mode')=='tether':
+   who=e['anchor']['actor'];joint=e['anchor']['joint'];a=M['samples'][0]['actors'][who]['joints'][joint];b=M['samples'][1]['actors'][who]['joints'][joint]
+   e['initial_tip_velocity_mps']=[(y-x)*240 for x,y in zip(a,b)]
+ wr(sys.argv[6],d)
 elif mode=='copy':Path(sys.argv[3]).write_bytes(Path(sys.argv[2]).read_bytes())
 """)
     o=lambda i,k,p:dict(id=i,kind=k,path=p)
-    source=dict(id='sources',files=[str(raw),str(constraint),str(src_rig),str(W.MODEL),str(R/'grey3d/run_table.json')],kind='data')
+    source=dict(id='sources',files=[str(raw),str(constraint),str(world_template),str(src_rig),str(W.MODEL),str(R/'grey3d/run_table.json')],kind='data')
     H=['{py}',str(helper)]
     worker=['{py}','motion/worker.py','--inputs','{inputs}','--diagnostic']
     s=[
@@ -40,12 +49,18 @@ elif mode=='copy':Path(sys.argv[3]).write_bytes(Path(sys.argv[2]).read_bytes())
       dict(id='layout',needs=['plan','rig','constraints'],diagnostic=True,run=['{py}','motion/layout.py','--inputs','{inputs}','--plan','plan','--constraints','metric-constraints','--skeleton',key+'='+SKEL,'--output','{stage}/layout','--diagnostic'],makes=[o('metric-layout','metric-layout','layout/layout.json'),o('layout-evidence','report','layout/receipt.json')]),
       dict(id='stage',needs=['plan','layout'],diagnostic=True,run=worker+['--mode','stage','--plan','plan','--layout','metric-layout','--output','{stage}/stage'],makes=[o(STAGE,'stage','stage/stage.json'),o('stage-evidence','report','stage/receipt.json')]),
       dict(id='motion',needs=['sources','plan','rig','layout','stage'],diagnostic=True,run=worker+['--mode','motion','--plan','plan','--layout','metric-layout','--stage',STAGE,'--skeleton',key+'='+SKEL,'--model',MODEL,'--output','{stage}/motion'],makes=[o(MOTION,'motion','motion/motion.json'),o('motion-evidence','report','motion/receipt.json')]),
+      dict(id='world-directives',needs=['sources','plan','stage','motion'],diagnostic=True,run=H+['world-directives','{out}/plan.json','{out}/stage/stage.json','{out}/motion/motion.json',str(world_template),'{stage}/world-directives.json'],makes=[o('world-directives','data','world-directives.json')]),
+      dict(id='actor-plan',needs=['plan','stage','motion','world-directives'],diagnostic=True,run=['{py}','world/plan_world.py','--inputs','{inputs}','--plan','plan','--stage',STAGE,'--motion',MOTION,'--directives','world-directives','--emit','actor-state-plan','--output','{stage}/actor-plan','--diagnostic'],makes=[o('actor-plan','actor-state-plan','actor-plan/actor-state-plan.json')]),
+      dict(id='air-roster',needs=['plan','stage','motion','world-directives'],diagnostic=True,run=['{py}','world/plan_world.py','--inputs','{inputs}','--plan','plan','--stage',STAGE,'--motion',MOTION,'--directives','world-directives','--emit','air-roster','--output','{stage}/air-roster','--diagnostic'],makes=[o('air-roster','air-roster','air-roster/air-roster.json')]),
+      dict(id='air-spec',needs=['plan','stage','motion','world-directives','air-roster'],diagnostic=True,run=['{py}','world/plan_world.py','--inputs','{inputs}','--plan','plan','--stage',STAGE,'--motion',MOTION,'--directives','world-directives','--roster','air-roster','--emit','air-spec','--output','{stage}/air-spec','--diagnostic'],makes=[o('air-spec','air-spec','air-spec/air-spec.json')]),
+      dict(id='actor-tracks',needs=['plan','stage','motion','actor-plan'],diagnostic=True,run=['{py}','world/track_worker.py','--inputs','{inputs}','--mode','actors','--output','{stage}/actor-tracks'],makes=[o('actor-tracks','actor-state-tracks','actor-tracks/actor-state-tracks.json')]),
+      dict(id='air-tracks',needs=['stage','motion','air-roster','air-spec'],diagnostic=True,run=['{py}','world/track_worker.py','--inputs','{inputs}','--mode','air','--output','{stage}/air-tracks'],makes=[o('air-tracks','air-tracks','air-tracks/air-tracks.json')]),
       dict(id='camera',needs=['plan','stage','motion'],diagnostic=True,run=worker+['--mode','camera','--stage',STAGE,'--motion',MOTION,'--output','{stage}/camera','--width','160','--height','120'],makes=[o('solved-camera','camera','camera/camera.json'),o('camera-evidence','report','camera/receipt.json')]),
       dict(id='shots',needs=['plan','stage','motion','audio-intent'],diagnostic=True,run=['{py}','finish/shot_plan.py','--inputs','{inputs}','--output','{stage}/shot-plan'],makes=[o('shots','shot-plan','shot-plan/shots.json')]),
       dict(id='exposure',needs=['motion','shots'],diagnostic=True,run=['{py}','finish/xsheet.py','build','{out}/motion/motion.json','{out}/shot-plan/shots.json','{stage}/xsheet.json'],makes=[o('xsheet','xsheet','xsheet.json')]),
       dict(id='picture',needs=['motion','camera','exposure','rig'],diagnostic=True,run=['{py}','finish/layerplan.py','build','{out}/motion/motion.json','{out}/camera/camera.json','{out}/xsheet.json','{stage}/layerplan.json','160','120','{out}/rig.json'],makes=[o('layerplan','picture-plan','layerplan.json')]),
       dict(id='sound',needs=['motion','shots','rig'],diagnostic=True,run=['{py}','finish/soundplan.py','build','{out}/motion/motion.json','{out}/shot-plan/shots.json','{stage}/soundplan.json','{out}/rig.json'],makes=[o('soundplan','sound-plan','soundplan.json')]),
-      dict(id='production',needs=['picture','sound'],run=H+['copy',str(raw),'{stage}/never.txt'],makes=[o('never','data','never.txt')])
+      dict(id='production',needs=['picture','sound','actor-tracks','air-tracks'],run=H+['copy',str(raw),'{stage}/never.txt'],makes=[o('never','data','never.txt')])
     ]
     p=write(h/'project.json',dict(name='generic-story-diagnostic-'+str(k),fps=[24,48,60],source=dict(origin='synthetic regions and fixture skeleton, NOT production-approved'),stages=s))
     return p,h/'out'
@@ -57,10 +72,11 @@ class Pipeline(unittest.TestCase):
             print('STAGES',[(x['stage'],x['state'],x.get('gates')) for x in rep['stages']],flush=True)
             print('GATE FINDINGS',[(v['artifact'],v['gate'],[(f.get('rule'),f.get('observed')) for f in v['evidence'] if f.get('verdict') not in ('PASS','NOT APPLICABLE')][:4]) for v in m['verdicts'] if v['artifact'] in ('plan','metric-layout',STAGE,MOTION,'solved-camera','xsheet','layerplan','soundplan','shots')],flush=True)
             self.assertTrue(rep['release']['blocked']);self.assertNotIn('never',m['artifacts'])
-            for sid in ('source','plan','rig','constraints','layout','stage','motion','camera','shots','exposure','picture','sound'):
+            for sid in ('source','plan','rig','constraints','layout','stage','motion','world-directives','actor-plan','air-roster','air-spec','actor-tracks','air-tracks','camera','shots','exposure','picture','sound'):
                 log=out/'logs'/(sid+'.log');self.assertIn(row(rep,sid)['state'],('RAN','CURRENT'),(sid,row(rep,sid),log.read_text()[-4000:] if log.exists() else '',r.stdout[-4000:],r.stderr[-2000:]))
             for sid,aid,g in [('plan','plan','plan'),('layout','metric-layout','layout'),('motion',MOTION,'temporal'),('motion',MOTION,'export'),('shots','shots','shots'),('exposure','xsheet','xsheet'),('picture','layerplan','layerplan')]:self.assertEqual(row(rep,sid)['gates'][aid][g],'PASS',(sid,g))
             self.assertEqual(row(rep,'sound')['gates']['soundplan']['soundplan'],'NEEDS REVIEW')
+            for sid,aid,g in [('actor-plan','actor-plan','plan'),('air-roster','air-roster','roster'),('air-spec','air-spec','spec'),('actor-tracks','actor-tracks','actors'),('air-tracks','air-tracks','air')]:self.assertEqual(row(rep,sid)['gates'][aid][g],'NEEDS REVIEW',(sid,g));self.assertTrue(any(v['artifact']==aid and v['gate']==g and any(f['verdict']=='PASS' for f in v['evidence']) for v in m['verdicts']))
             self.assertTrue(all(m['artifacts'][i]['draft'] for i in ('plan','metric-layout',STAGE,MOTION,'solved-camera','xsheet','layerplan','soundplan')))
             self.assertEqual(artifact(out,m,MOTION)['samples_n'],721)
             self.assertEqual(row(rep,'production')['state'],'BLOCKED')
