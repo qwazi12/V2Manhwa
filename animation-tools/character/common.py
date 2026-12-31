@@ -1,12 +1,14 @@
-"""Shared by the character department: findings in the FOUNDATION.md form (revision 2), the registry form, and the camera.
+"""Shared by the character department: findings in the FOUNDATION.md form (revision 2.1), the registry form, and the camera.
 Files here find each other through sys.path, as the rest of this repository does."""
 import hashlib, json, math, sys
 from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-for folder in ('design', 'gates', 'grey3d', 'character'):
+for folder in ('design', 'gates', 'grey3d', 'studio', 'character'):
     if str(ROOT / folder) not in sys.path: sys.path.insert(0, str(ROOT / folder))
+
+import signer as SG
 
 PROVEN = ('measured', 'reviewed')
 SPECIES = json.loads((ROOT / 'gate' / 'species.json').read_text())
@@ -23,13 +25,15 @@ def finding(rule, verdict, entity, expected, observed, units=(), need=None, unit
                 units=units, missing=missing, extra=extra, duplicate=twice, evidence=dict(kind=kind))
 
 
-def stamp(findings, artifact, sha256, checker, version, source, shot='all', frame=0):
-    """say what was looked at, and give every finding its key. A finding that already names its artifact keeps it."""
+def stamp(findings, artifact, sha256, checker, version, source, shot='all', frame=0, artifact_version=1, parents=()):
+    """say what was looked at, and give every finding its key (contract 2.1, item 4). parents: SHA-256 of everything the artifact was made from."""
+    fingerprint = sha_data([sha256, artifact_version] + sorted(str(p) for p in parents))
     out = []
     for f in findings:
         f = dict(f, shot=shot if f['shot'] == 'all' else f['shot'], frames=[frame, frame] if f['frames'] == [0, 0] else f['frames'])
-        f['evidence'] = {**dict(artifact=artifact, sha256=sha256, checker=checker, checker_version=version, source=source), **f['evidence']}
-        f['key'] = '|'.join([f['rule'], f['entity'], '+'.join(f['units'] or f['missing']) if len(f['units'] or f['missing']) <= 3 else sha_bytes('+'.join(f['units'] or f['missing']).encode())[:12], f['evidence']['sha256'] or 'no-artifact'])
+        f['evidence'] = {**dict(artifact=artifact, sha256=sha256, checker=checker, checker_version=version, source=source, artifact_version=artifact_version, fingerprint=fingerprint), **f['evidence']}
+        told = f['units'] + f['missing']; ident = '+'.join(told) if len(told) <= 3 else f'{len(told)} units {sha_data(told)[:12]}'
+        f['key'] = '|'.join(str(v) for v in (f['rule'], f['entity'], ident, artifact, artifact_version, fingerprint, sha256 or 'no-artifact', checker, version))
         out.append(f)
     return out
 
@@ -42,6 +46,9 @@ class Tally:
     def ok(self, entity, note=''):
         self.good.append(str(entity))
         if note: self.notes.append(note)
+    def skip(self, entity, reason):
+        """NOT APPLICABLE, with its reason: 'occluded' or 'out', and only once that was shown. Never a pass."""
+        self.told.add(str(entity)); f = finding(self.rule, 'NOT APPLICABLE', f'{self.who}|{entity}', self.want, f'not judged: {reason}', [entity], unit=self.unit); f['reason'] = reason; self.out.append(f)
     def close(self, text):
         """the failures and open questions, and one PASS naming every other unit. A unit nobody judged is missing there, and holds it back."""
         rest = [n for n in self.need if n not in self.told]; good = [g for g in self.good if g not in self.told]
@@ -51,8 +58,8 @@ class Tally:
 
 
 def verdict(findings):
-    """One verdict for a list. No finding at all is not a pass."""
-    kinds = {f['verdict'] for f in findings}
+    """One verdict for a list. No finding at all, or nothing but NOT APPLICABLE, is not a pass."""
+    kinds = {f['verdict'] for f in findings} - {'NOT APPLICABLE'}
     if 'FAIL' in kinds: return 'FAIL'
     return 'PASS' if kinds == {'PASS'} else 'NEEDS REVIEW'
 
@@ -67,6 +74,33 @@ def guarded(rule, entity, expected, check, *args, **kw):
 def register(id, purpose, applies_to, inputs, unit, tolerance, tolerance_source, controls, faults, family='character', severity='blocking'):
     return dict(id=id, family=family, purpose=purpose, applies_to=applies_to, inputs=inputs, unit=unit, tolerance=tolerance,
                 tolerance_source=tolerance_source, department='character', severity=severity, controls=controls, faults=faults)
+
+
+def signed(facts, person, at, event):
+    """facts with a person's signature on them. person: studio/signer.py Signer. event: an id used once"""
+    facts = dict(facts, ns=SG.NS, signer=person.principal, key_id=person.id, at=at, event=event); return dict(facts, sig=person.sign(SG.canon(facts)))
+
+
+def signature_problem(record, need, trust=None):
+    """'' when the record is signed by someone enrolled who may take this decision, else why not. A typed name is never enough."""
+    if not isinstance(record, dict) or not record.get('sig'): return 'it is not signed'
+    try: SG.verify({k: v for k, v in record.items() if k != 'sig'}, record['sig'], Path(trust or SG.TRUST), need)
+    except SG.Refused as x: return str(x)
+    return ''
+
+
+def review_facts(f): return dict(action='review', rule=f['rule'], entity=f['entity'], units=f['missing'], artifact=f['evidence']['artifact'], sha256=f['evidence']['sha256'], fingerprint=f['evidence']['fingerprint'], checker_version=f['evidence']['checker_version'], decision='PASS')
+
+
+def reviewed(findings, reviews, trust=None, never=()):
+    """Turn NEEDS REVIEW into PASS where a signed review covers exactly that finding, artifact, fingerprint and units. Never touches a FAIL, nor the rules in `never`."""
+    out, used = [], set()
+    for f in findings:
+        if f['verdict'] == 'NEEDS REVIEW' and f['rule'] not in never and f['missing'] and f['evidence']['sha256']:
+            facts = review_facts(f); r = next((r for r in reviews if isinstance(r, dict) and all(r.get(k) == v for k, v in facts.items()) and r.get('event') not in used and not signature_problem(r, 'reviewer', trust)), None)
+            if r: used.add(r['event']); f = dict(f, verdict='PASS', units=f['missing'], missing=[], observed=f"{f['observed']}. Reviewed: {r.get('note', 'accepted')}", evidence=dict(f['evidence'], kind='reviewed', reviewer=r['signer'], event=r['event']))
+        out.append(f)
+    return out
 
 
 def sha_bytes(data): return hashlib.sha256(data).hexdigest()

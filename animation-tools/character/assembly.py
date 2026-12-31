@@ -22,16 +22,18 @@ Things that are not this body (props, other people, a shadow) are expected parts
 
 FINGERS. Labels from the renderer do not prove a hand. With source "renderer" a hand can FAIL, but it cannot PASS without a review.
 
-REVIEWS. What pixels cannot settle is NEEDS REVIEW. A named reviewer's answer comes from the CALLER, never from the evidence file:
-  reviews=[{"rule", "entity", "image_sha256", "by", "verdict": "PASS", "note"}]
-It can only turn a NEEDS REVIEW of exactly that rule, entity and picture into PASS (kind: reviewed). It can never touch a FAIL. This gate
-does not check who the reviewer is: the caller must take reviews from signed records only.
+REVIEWS. What pixels cannot settle is NEEDS REVIEW. The CALLER may hand over signed reviews (common.reviewed, studio/signer.py): each covers one
+finding, one picture and its units. It never touches a FAIL, nor missing evidence (ASM-01, ASM-02).
+
+HIDDEN PARTS. The proof this gate accepts (ASM-13) is exactly: where the body and camera put the part, and the mask of nearer parts that show
+there and cover it. Every measurement on such a part is then NOT APPLICABLE, with the reason; it is never counted as measured.
+Amodal masks can only come from the drawn layers, never from a picture: lengths of ink, widths and overlaps rest on them.
 
 NOT JUDGED: which way the face looks, facial features, the outline of torso and pelvis, hand and foot width, line quality, style."""
 import math
 from pathlib import Path
 import cv2, numpy as np
-from common import Camera, Tally, finding, guarded, point, register, sha_bytes, stamp, unit, verdict
+from common import Camera, Tally, finding, guarded, point, register, reviewed, sha_bytes, sha_data, stamp, unit, verdict
 import provenance as PV, parts as PT, skeleton as SK
 
 VERSION = 'asm-1'; FORMAT = 'parts-2'
@@ -86,6 +88,9 @@ class Drawn:
 def _name(key): return (key[0] + ' ' if key[0] in 'LR' else '') + key[1]
 
 
+SHOWN = ('visible', 'partial')
+
+
 class Case:
     """everything the rules read"""
     def __init__(self, evidence, base, skel, joints, projection, sheet, actor):
@@ -109,10 +114,10 @@ class Case:
         got = [p for p in self.parts if p.key == key]; return got[0] if len(got) == 1 else None
     def usable(self, key):
         """the part, when it is there once and drawn; or None"""
-        p = self.one(key); return p if p is not None and p.area > 0 and p.state == 'visible' else None
+        p = self.one(key); return p if p is not None and p.area > 0 and p.state in SHOWN else None
     def away(self, key):
-        """hidden or out of frame, and shown to be"""
-        p = self.one(key); return p is not None and p.hidden
+        """'occluded' or 'out' when that was shown (ASM-13), else ''"""
+        p = self.one(key); return p.state if p is not None and p.hidden else ''
     def rest(self, *but): return [q for q in self.parts + self.others if q not in but]
     def bone(self, a, b): return self.px[b] - self.px[a]
     def crop(self, centre, r):
@@ -136,7 +141,7 @@ def _nearest_depth(c, key): return min(c.cam.depth(c.J[j]) for ab in c.lines(key
 
 
 def derive_expected(skel, joints, projection, sheet, actor):
-    """the `expected.parts` of parts-2 for one body, from skeleton, sheet and camera alone: every part, and whether the camera can see it.
+    """the `expected.parts` of parts-2 for one body, from skeleton, sheet and camera alone: every part, and what the camera can see of it.
     `occluded` is said only where nearer parts of the same body cover all of it; an occluder the plan knows of (another person, a wall) is the plan's to add."""
     c = Case({}, '.', skel, joints, projection, sheet, actor); spot = {k: _region(c, k, 1.) for k in c.expected}; out = []
     for k in c.expected:
@@ -144,13 +149,14 @@ def derive_expected(skel, joints, projection, sheet, actor):
         if not spot[k].any(): row['state'] = 'out'
         else:
             near = [q for q in c.expected if q != k and _nearest_depth(c, q) < _nearest_depth(c, k) - TOL['depth'] * skel.height and (spot[q] & core).any()]
-            if near and (np.any([spot[q] for q in near], axis=0) & core).sum() >= .99 * core.sum(): row.update(state='occluded', occluded_by=['.'.join((actor,) + q) for q in near])
+            share = (np.any([spot[q] for q in near], axis=0) & core).sum() / max(1, core.sum()) if near else 0
+            if share > .02: row.update(state='occluded' if share >= .99 else 'partial', occluded_by=['.'.join((actor,) + q) for q in near])
         out.append(row)
     return out
 
 
 # ---------------------------------------------------------------------------------------------- 01: reading the evidence
-CHECKS = ('format', 'picture', 'projection', 'bindings', 'expected side', 'observed side', 'two sources', 'lighting')
+CHECKS = ('format', 'time', 'picture', 'projection', 'bindings', 'expected side', 'observed side', 'two sources', 'lighting')
 
 
 def _picture(c, s, ref, what, mode):
@@ -168,13 +174,16 @@ def _picture(c, s, ref, what, mode):
 def _sha(v): return v.get('sha256') if isinstance(v, dict) else v
 
 
-def _read(c, bound):
+def _read(c, bound, when):
     s = c.tally('ASM-01', CHECKS, 'check of the evidence'); ev = c.ev
     if ev.get('format') != FORMAT: s.bad('format', f'it is not {FORMAT}'); return s.out
     s.ok('format'); c.img = _picture(c, s, ev.get('image'), 'picture', cv2.IMREAD_UNCHANGED)
     if c.img is not None and c.img.dtype != np.uint8: s.bad('picture', 'only 8 bit pictures are measured'); c.img = None
     s.ok('picture')
-    _projection(c, s); _bindings(ev, s, bound)
+    for k in ('shot', 'frame', 'i', 'fps'):
+        if ev.get(k) is None or when.get(k) is None: s.ask('time', f'{k}: not stated by the evidence or by the caller')
+        elif ev[k] != when[k]: s.bad('time', f'{k}: the evidence is for {ev[k]}, this frame is {when[k]}')
+    s.ok('time'); _projection(c, s); _bindings(ev, s, bound)
     if ev.get('lighting', 'neutral') not in c.sheet['palette']: s.bad('lighting', f"the sheet has no palette for {ev.get('lighting')!r}")
     s.ok('lighting'); rows = _expected_side(c, s); seen = _observed_side(c, s, rows)
     for r in rows:
@@ -220,7 +229,7 @@ def _expected_side(c, s):
     if twice: s.bad('expected side', f'listed twice: {", ".join(twice)}')
     if gone: s.bad('expected side', f'the body has these parts and the list leaves them out: {", ".join(gone)}')
     if new: s.bad('expected side', f'the body has no such parts: {", ".join(new)}')
-    if any(r.get('state') not in ('visible', 'occluded', 'out') for r in rows): s.bad('expected side', 'a state is not visible, occluded or out')
+    if any(r.get('state') not in SHOWN + ('occluded', 'out') for r in rows): s.bad('expected side', 'a state is not visible, partial, occluded or out')
     s.ok('expected side'); by = {(r['side'], r['name']): r for r in own}
     return [by.get(k) or next(r for r in mine.values() if (r['side'], r['name']) == k) for k in c.expected] + [r for r in rows if r['actor'] != c.actor]
 
@@ -263,10 +272,11 @@ def _covered(c, s, p):
     region = p.mask if p.area and p.whole else _region(c, p.key); byid = {q.id: q for q in c.rest()}; by = [byid.get(i) for i in p.row.get('occluded_by') or []]
     if not region.any(): s.bad(p, 'said to be hidden, but it is not in the frame at all'); return
     if not by or None in by or p in by: s.bad(p, 'said to be hidden, but it does not name the parts that hide it'); return
+    if p.marks: s.bad(p, 'said to be hidden, yet points were marked on it: nobody can see them, so they were not observed'); return
     if p.visible is not None and p.visible.sum() > (1 - TOL['hidden']) * region.sum(): s.bad(p, f'said to be hidden, but {int(p.visible.sum())} pixels of it show'); return
     cover = np.zeros_like(region); unproven = []; mine = _nearest_depth(c, p.key)
     for q in by:
-        if q.state != 'visible' or q.visible is None or not q.visible.any(): s.bad(p, f'its occluder {q.id} does not show in the picture'); return
+        if q.state not in SHOWN or q.visible is None or not q.visible.any(): s.bad(p, f'its occluder {q.id} does not show in the picture'); return
         if q.actor != c.actor: unproven.append(q.id)
         elif _nearest_depth(c, q.key) >= mine + TOL['depth'] * c.skel.height: s.bad(p, f'{q} is behind it, so it cannot hide it'); return
         cover |= q.visible                                                  # what shows there must be the occluder: amodal would let one hidden part vouch for another
@@ -282,7 +292,7 @@ def _present(c):
     for p in c.parts:
         h = c.scale(c.lines(p.key)[0][0]); n = c.twice.count(p.id)
         if n > 1: s.bad(p, f'observed {n} times')
-        elif p.state != 'visible':
+        elif p.state not in SHOWN:
             if p.hidden: s.ok(p)
             else: s.ask(p, 'said to be hidden or out of frame, and that was not shown (ASM-13)')
         elif not p.seen: s.bad(p, 'missing: it should be visible and was not observed')
@@ -306,7 +316,7 @@ def _other(j): return ('R' if j[0] == 'L' else 'L') + j[1:]
 def _ownership(c, order_ok):
     keys = [(s, n) for n in PT.SIDED for s in 'LR']; s = c.tally('ASM-03', c.names(keys), 'part')
     for key in keys:
-        if c.away(key): s.ok(_name(key)); continue
+        if c.away(key): s.skip(_name(key), c.away(key)); continue
         p = c.usable(key); marks = [m for m in PT.BODY[key].landmarks if p is not None and m in p.marks]
         if not marks: s.ask(_name(key), 'not judged: no drawn part with marks'); continue
         own = np.mean([np.linalg.norm(p.marks[m] - c.px[m]) for m in marks]); other = np.mean([np.linalg.norm(p.marks[m] - c.px[_other(m)]) for m in marks])
@@ -354,7 +364,8 @@ def _reuse(c):
     for name in PT.SIDED:
         L, R = c.usable(('L', name)), c.usable(('R', name))
         if L is None or R is None or c.img is None or L.visible is None or R.visible is None:
-            if c.away(('L', name)) or c.away(('R', name)): s.ok(name)
+            gone = c.away(('L', name)) or c.away(('R', name))
+            if gone: s.skip(name, gone)
             else: s.ask(name, 'not judged: one side is not drawn')
             continue
         how, seen, judged = _same(c, L, R)
@@ -381,7 +392,7 @@ def _joins(c):
     S = PT.seams(c.sheet['costume']); name = lambda ka, kb: f'{_name(ka)}-{_name(kb)}'; s = c.tally('ASM-05', [name(a, b) for a, b, _ in S], 'seam')
     for ka, kb, joint in S:
         e = name(ka, kb)
-        if c.away(ka) or c.away(kb): s.ok(e); continue
+        if c.away(ka) or c.away(kb): s.skip(e, c.away(ka) or c.away(kb)); continue
         a, b = c.usable(ka), c.usable(kb)
         if a is None or b is None: s.ask(e, 'not judged: one of the two is not drawn'); continue
         box = c.crop(c.px[joint], .09 * c.scale(joint)); A, B = a.mask[box], b.mask[box]; limit = c.limit('gap', joint, 1.)
@@ -426,7 +437,7 @@ def _covered_joint(c, a, b, joint):
 def _landmarks(c):
     s = c.tally('ASM-06', [f'{_name(k)}|{j}' for k, b in PT.BODY.items() for j in b.landmarks], 'mark')
     for key, body in PT.BODY.items():
-        if c.away(key): [s.ok(f'{_name(key)}|{j}') for j in body.landmarks]; continue
+        if c.away(key): [s.skip(f'{_name(key)}|{j}', c.away(key)) for j in body.landmarks]; continue
         p = c.usable(key)
         if p is None: [s.ask(f'{_name(key)}|{j}', 'not judged: not drawn') for j in body.landmarks]; continue
         away = cv2.distanceTransform((~p.mask).astype(np.uint8), cv2.DIST_L2, 5)
@@ -452,7 +463,7 @@ def _mark(c, s, p, j, away):
 def _lengths(c):
     keys = [(s, n) for n in PT.LIMBS for s in 'LR']; s = c.tally('ASM-07', c.names(keys), 'limb')
     for key in keys:
-        if c.away(key): s.ok(_name(key)); continue
+        if c.away(key): s.skip(_name(key), c.away(key)); continue
         p = c.usable(key); a, b = PT.BODY[key].joints
         if p is None or a not in p.marks or b not in p.marks: s.ask(_name(key), 'not judged: not drawn, or an end is not marked'); continue
         ppm = (c.ppm[a] + c.ppm[b]) / 2; L = float(np.linalg.norm(c.bone(a, b))); true = float(np.linalg.norm(c.J[a] - c.J[b])) * ppm; wide = c.width(key) * ppm
@@ -472,7 +483,7 @@ def _lengths(c):
 def _widths(c):
     keys = [k for k in PT.BODY if k[1] in PT.WIDE]; s = c.tally('ASM-11', c.names(keys), 'part')
     for key in keys:
-        if c.away(key): s.ok(_name(key)); continue
+        if c.away(key): s.skip(_name(key), c.away(key)); continue
         p = c.usable(key)
         if p is None: s.ask(_name(key), 'not judged: not drawn'); continue
         if not p.whole: s.ask(p, 'visible-only masks do not show the whole width'); continue
@@ -496,7 +507,7 @@ def _hands(c):
     s = c.tally('ASM-08', ['L hand', 'R hand'], 'hand')
     for side in 'LR':
         key = (side, 'hand')
-        if c.away(key): s.ok(_name(key)); continue
+        if c.away(key): s.skip(_name(key), c.away(key)); continue
         p = c.usable(key)
         if p is None or not all(side + n in p.marks for n in ('wrist', 'index1', 'little1', 'thumb4')): s.ask(_name(key), 'not judged: not drawn, or wrist, index1, little1 and thumb4 are not marked'); continue
         floor = max(4., .12 * _row(c, side) ** 2); seen = []; wrong = ''
@@ -525,16 +536,16 @@ def _fingers(c):
     s = c.tally('ASM-09', ['L hand', 'R hand'], 'hand')
     for side in 'LR':
         key = (side, 'hand')
-        if c.away(key): s.ok(_name(key)); continue
+        if c.away(key): s.skip(_name(key), c.away(key)); continue
         p = c.usable(key); pitch = _row(c, side) / 3
         if p is None: s.ask(_name(key), 'not judged: not drawn'); continue
         if pitch < 3: s.ask(p, f'too small to count: {pitch:.1f} pixels from finger to finger'); continue
-        got = digits(p.mask, pitch); tips = [c.px[side + f + '4'] for f in PT.FINGERS]
+        got = digits(p.visible if p.visible is not None else p.mask, pitch); open_ = p.visible is not None and p.visible.sum() >= .97 * p.area; tips = [c.px[side + f + '4'] for f in PT.FINGERS]
         clear = min(np.linalg.norm(a - b) for i, a in enumerate(tips) for b in tips[i + 1:]) > 1.05 * pitch
         flat = abs(_area(c.px, side, 'index1', 'little1')) > .3 * _row(c, side) * float(np.linalg.norm(c.J[side + 'hand'] - c.J[side + 'wrist'])) * c.ppm[side + 'wrist']
         straight = min(float(np.linalg.norm(c.bone(side + f + '1', side + f + '4'))) for f in PT.FINGERS[1:]) > 2 * pitch
         if got > 5: s.bad(p, f'{got} digits stand out from the palm')
-        elif not (flat and straight and clear and p.whole): s.ask(p, f'the fingers are closed, bent, seen edge on or partly covered in this pose, so they cannot be counted from the outline ({got} stand out)')
+        elif not (flat and straight and clear and open_): s.ask(p, f'the fingers are closed, bent, seen edge on or partly covered in this pose, so they cannot be counted from the outline ({got} stand out)')
         elif got != 5: s.bad(p, f'{got} digits stand out from the palm; the pose spreads all five to the camera')
         elif not c.independent: s.ask(p, 'five digits, but in a mask from the renderer: an independent observer or a review is needed')
         else: s.ok(p)
@@ -599,7 +610,7 @@ def _lab(bgr): return cv2.cvtColor(np.asarray(bgr, np.float32).reshape(1, -1, 3)
 def _palette(c):
     s = c.tally('ASM-12', c.names(c.expected), 'part'); colours = c.sheet['palette'].get(c.ev.get('lighting', 'neutral'))
     for key in c.expected:
-        if c.away(key): s.ok(_name(key)); continue
+        if c.away(key): s.skip(_name(key), c.away(key)); continue
         p = c.usable(key)
         if p is None or p.visible is None or c.img is None or c.img.ndim != 3 or colours is None: s.ask(_name(key), 'not judged: not drawn, or no colour to compare'); continue
         seen = c.img[:, :, :3][p.visible]
@@ -632,7 +643,7 @@ def _strays(c):
         known += p.visible; n = max(1, int(p.visible.sum())); empty = 1 - (p.visible & drawn).sum() / n; spill = (p.visible & ~p.mask).sum() / n
         if empty > .05: s.bad(p.id, f'{empty:.0%} of what is said to show of it is empty background in the picture')
         if spill > .02: s.bad(p.id, f'{spill:.0%} of what shows of it lies outside its own whole mask')
-        if p.whole and p.state == 'visible':
+        if p.whole and p.state in SHOWN:
             lost = p.mask & drawn & ~p.visible
             for q in c.rest(p):
                 if q.visible is not None: lost &= ~q.visible
@@ -650,32 +661,27 @@ RULES = (('ASM-02', _present), ('ASM-04', _reuse), ('ASM-05', _joins), ('ASM-06'
          ('ASM-09', _fingers), ('ASM-11', _widths), ('ASM-12', _palette), ('ASM-14', _strays))
 
 
-def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, bound=None, reviews=(), shot='all', frame=0):
+def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, bound=None, reviews=(), trust=None, when=None):
     """evidence: parts-2 data. base: folder its paths start from. joints: the posed skeleton in the world. projection: this frame's camera.
     sheet: character-sheet-1 data. facing: the way the pelvis faces. bound: {motion, skeleton, camera, plan: sha256, layers: [...]} as they are NOW.
+    when: {shot, frame, i, fps} of this frame. reviews: signed records; trust: the key registry, the studio's own when left out.
     -> findings, SKL-03 to 05 first"""
-    bound = bound or {}; ev = evidence if isinstance(evidence, dict) else {}; image = ev.get('image') if isinstance(ev.get('image'), dict) else {}; not_judged = ''
-    body = stamp(SK.check_joints(skel, joints, facing), 'posed skeleton', bound.get('motion', ''), 'character/skeleton.py', SK.VERSION, 'motion', shot, frame)
+    bound = bound or {}; ev = evidence if isinstance(evidence, dict) else {}; image = ev.get('image') if isinstance(ev.get('image'), dict) else {}; not_judged = ''; when = when or {}; at = dict(shot=when.get('shot', 'all'), frame=when.get('frame', 0))
+    body = stamp(SK.check_joints(skel, joints, facing), 'posed skeleton', bound.get('motion', ''), 'character/skeleton.py', SK.VERSION, 'motion', **at, parents=[bound.get('skeleton')])
     if not ev: not_judged = 'no assembled picture was given'
     elif any(not point(joints.get(j), 3) for j in SK.JOINTS): not_judged = 'not judged: the posed skeleton is incomplete'
     if not_judged: out = [finding(r, 'NEEDS REVIEW', actor, WANT[r], not_judged, [], ['picture'], 'picture') for r in WANT]
     else:
         c = Case(ev, base, skel, joints, projection, sheet, actor); run = lambda rule, fn, *a: guarded(rule, actor, WANT[rule], fn, c, *a); c.twice, c.strange = [], []
-        F = {'ASM-01': run('ASM-01', _read, bound)}
+        F = {'ASM-01': run('ASM-01', _read, bound, when)}
         if skel.data['sheet']['sha256'] != bound.get('sheet'): F['ASM-01'].append(finding('ASM-01', 'FAIL' if bound.get('sheet') else 'NEEDS REVIEW', f'{actor}|sheet', WANT['ASM-01'], 'stale: the skeleton was built from another version of the character sheet' if bound.get('sheet') else 'the caller did not say which character sheet is current', [], ['sheet'], 'check of the evidence'))
         F['ASM-13'] = run('ASM-13', _hidden); F['ASM-10'] = run('ASM-10', _order)
         F.update({rule: run(rule, fn) for rule, fn in RULES}); F['ASM-03'] = run('ASM-03', _ownership, verdict(F['ASM-10']) == 'PASS')
-        out = [_reviewed(f, reviews, image.get('sha256')) for r in sorted(F) for f in F[r]]
+        out = [f for r in sorted(F) for f in F[r]]
     observed = ev.get('observed') if isinstance(ev.get('observed'), dict) else {}; who = observed.get('observer') if isinstance(observed.get('observer'), dict) else {}
-    return body + stamp(out, str(image.get('path', '')), str(image.get('sha256', '')), 'character/assembly.py', VERSION, f"{observed.get('source', 'none')}:{who.get('name', '')}", shot, frame)
-
-
-def _reviewed(f, reviews, image):
-    if f['verdict'] != 'NEEDS REVIEW' or not image or f['rule'] in ('ASM-01', 'ASM-02'): return f          # evidence that is not there cannot be reviewed into being
-    r = next((r for r in reviews if (r.get('rule'), r.get('entity'), r.get('image_sha256'), r.get('verdict')) == (f['rule'], f['entity'], image, 'PASS') and str(r.get('by') or '').strip()), None)
-    if r is None: return f
-    g = finding(f['rule'], 'PASS', f['entity'], f['expected'], f"{f['observed']}. Looked at by {r['by']}: {r.get('note', 'accepted')}", sorted(set(f['units'] + f['missing'])), unit=f['unit'], kind='reviewed'); g['evidence']['reviewer'] = r['by']
-    return g
+    out = stamp(out, str(image.get('path', '')), str(image.get('sha256', '')), 'character/assembly.py', VERSION, f"{observed.get('source', 'none')}:{who.get('name', '')}", **at,
+                parents=[bound.get(k) for k in ('motion', 'skeleton', 'camera', 'plan', 'sheet')] + [_sha(l) for l in bound.get('layers') or []] + [sha_data(ev)])
+    return body + reviewed(out, reviews, trust, never=('ASM-01', 'ASM-02'))
 
 
 _T = 'f2_character:'

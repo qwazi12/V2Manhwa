@@ -21,13 +21,13 @@ ONE JSON FILE next to its pictures:
    "expressions": [name],                         the ones the story needs; each must be an expression asset of the design set
    "hands": [{"id", "side", "face": "palm|back", "pose", "file", "sha256", "size", "sources"/"inferred"+"reason",
               "landmarks": {"wrist", "index1", "little1", "thumb4": [x, y]}}],
-   "approval": {"digest", "design_set", "by", "at"}}         digest: provenance.digest(sheet), i.e. everything but this block
+   "approval": {"action", "digest", "design_set", ...signature}}      made by sign(): digest is provenance.digest(sheet), everything but this block
 A DRAFT (no approval, or a fixture) can be built and tested with. It never counts as approved, and nothing made from it can pass readiness.
-Who signed is the owner's signature in the studio (studio/signer.py); this file checks only WHAT an approval covers."""
+An approval counts only when an enrolled owner signed it (studio/signer.py). A typed name approves nothing."""
 import json
 from pathlib import Path
 import cv2, numpy as np
-from common import Tally, finding, guarded, number, point, register, sha_file, stamp, verdict
+from common import Tally, finding, guarded, number, point, register, sha_file, signature_problem, signed, stamp, verdict
 import provenance as PV, rigcontract as RC, parts as PT, skeleton as SK
 
 VERSION = 'sht-1'; FORMAT = 'character-sheet-1'
@@ -92,13 +92,13 @@ def shape_problems(S):
     return P
 
 
-def check(path, panels_dir=None):
+def check(path, panels_dir=None, trust=None):
     """Judge one character sheet file. -> findings"""
     path = Path(path); sha = sha_file(path) if path.is_file() else ''
-    return stamp(_check(path, panels_dir), path.name, sha, 'character/sheet.py', VERSION, 'files on disk')
+    return stamp(_check(path, panels_dir, trust), path.name, sha, 'character/sheet.py', VERSION, 'files on disk')
 
 
-def _check(path, panels_dir):
+def _check(path, panels_dir, trust):
     base = path.parent
     try: S = json.loads(path.read_text())
     except Exception as x: return [finding('SHT-01', 'FAIL', path.name, WANT['SHT-01'], f'cannot be read ({type(x).__name__})', ['sheet'], unit='sheet')] + _not_run(path.name)
@@ -112,7 +112,7 @@ def _check(path, panels_dir):
     D = json.loads((base / S['design_set']['file']).read_text()); M = json.loads((base / S['model_sheet']['file']).read_text())
     F = [finding('SHT-01', 'PASS', who, WANT['SHT-01'], f"sheet {S['id']} version {S['version']}, every field in place" + (' (a FIXTURE, always a draft)' if S['fixture'] else ''), ['sheet'], unit='sheet')]
     for rule, fn, args in (('SHT-02', _design_set, (base, D, panels_dir)), ('SHT-03', _lengths, (M,)), ('SHT-04', _views, (base, D)), ('SHT-05', _distinct, (base, D)), ('SHT-06', _palette_costume, ()),
-                           ('SHT-07', _hands, (base, panels_dir)), ('SHT-08', _expressions, (D,)), ('SHT-09', _approval, (D,))):
+                           ('SHT-07', _hands, (base, panels_dir)), ('SHT-08', _expressions, (D,)), ('SHT-09', _approval, (D, trust))):
         F += guarded(rule, who, WANT[rule], fn, who, S, *args)
     return F
 
@@ -280,28 +280,34 @@ def _expressions(who, S, D):
     return s.close(', '.join(s.need))
 
 
-def approval_state(S, D=None):
+def approval_facts(S): return dict(action='approve-character-sheet', id=S['id'], version=S['version'], digest=PV.digest(S), design_set=S['design_set']['sha256'], model_sheet=S['model_sheet']['sha256'])
+def sign(S, owner, at, event): return dict(S, approval=signed(approval_facts(S), owner, at, event))
+
+
+def approval_state(S, D=None, trust=None):
     """'approved', 'draft' or 'void', and why. D: the design set data; without it an approval cannot be confirmed."""
     a = S.get('approval')
     if S.get('fixture') is not False: return 'draft', 'a fixture is always a draft'
     if a is None: return 'draft', 'the sheet carries no approval'
-    if not (isinstance(a, dict) and set(a) <= {'digest', 'design_set', 'by', 'at', 'note'} and _text(a.get('by')) and _text(a.get('at'))): return 'void', 'the approval is incomplete (digest, design_set, by, at)'
-    if a.get('digest') != PV.digest(S): return 'void', 'the sheet changed after it was approved'
-    if a.get('design_set') != S['design_set']['sha256']: return 'void', 'the design set changed after the sheet was approved'
+    if not isinstance(a, dict) or a.get('action') != 'approve-character-sheet': return 'void', 'the approval is not one for a character sheet'
+    stale = [k for k, v in approval_facts(S).items() if a.get(k) != v]
+    if stale: return 'void', f'something changed after it was approved: {", ".join(stale)}'
+    why = signature_problem(a, 'owner', trust)
+    if why: return 'void', why
     if D is None or not D.get('approval'): return 'draft', 'the design set itself carries no approval'
-    return 'approved', f"covers sheet version {S['version']} and its design set. Whether the owner gave it is the studio signature, not this line"
+    return 'approved', f"signed by an enrolled owner for sheet version {S['version']} and its design set"
 
 
-def _approval(who, S, D):
-    state, why = approval_state(S, D); s = Tally('SHT-09', who, WANT['SHT-09'], ['approval'], 'approval')
+def _approval(who, S, D, trust):
+    state, why = approval_state(S, D, trust); s = Tally('SHT-09', who, WANT['SHT-09'], ['approval'], 'approval')
     if state == 'approved': s.ok('approval')
     else: (s.bad if state == 'void' else s.ask)('approval', f'{state}: {why}')
     return s.close(f'{state}: {why}')
 
 
-def state(path, panels_dir=None):
+def state(path, panels_dir=None, trust=None):
     """(findings, 'approved' | 'draft' | 'void' | 'broken'). Only 'approved' lets a character be animated: every rule PASS and the approval whole."""
-    F = check(path, panels_dir); v = verdict(F)
+    F = check(path, panels_dir, trust); v = verdict(F)
     if any(f['rule'] == 'SHT-09' and f['verdict'] == 'FAIL' for f in F): return F, 'void'
     return F, {'PASS': 'approved', 'FAIL': 'broken'}.get(v, 'draft')
 

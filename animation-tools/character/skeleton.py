@@ -1,24 +1,24 @@
 """ARTICULATED SKELETON and the skeleton FILE that motion, contacts and pictures bind to by SHA-256.
 
 THE FILE, format `skeleton-1` (one JSON file per character; build() makes it from the character sheet, save() writes it):
-  {"format": "skeleton-1", "species": "human", "topology": "human-1", "basis": "rh-yup-m", "character", "fixture": true|false,
+  {"format": "skeleton-1", "version": 1, "species": "human", "topology": "human-1", "basis": "rh-yup-m", "character", "fixture": true|false,
    "height": standing height in metres, "sheet": {"id", "version", "sha256"},           where every proportion came from
    "quaternion": "wxyz",                                                                 the order of every quaternion: [w, x, y, z]
    "joints": [{"name", "parent": name|null, "offset": [x, y, z],                         from the parent, in the parent's axes
                "order": "xzy", "dof": {movement: {"axis": "x|y|z", "sign": 1|-1,
                                       "lo", "hi", "hard_lo", "hard_hi", "kind": "chart|cited|none", "source"}}}],
    "parts": {part: {"frame": joint, "a": [x,y,z], "b": [x,y,z], "radius"}},             each body part as a rounded bone, in its frame
-   "patches": {patch: {"part", "frame": joint, "shape": "flat", "center", "normal", "points": [[x,y,z], ...]}      convex, planar
-                    or {"part", "frame", "shape": "tube", "a", "b", "radius"}                                       all round a limb (wrist ring)
-                    or {"part", "frame", "shape": "cap", "center", "normal", "radius"}}}                            rounded end (shoulder, knee)
+   "patches": {patch: {"part", "frame": joint, "center": [x,y,z], "normal": unit [x,y,z] outward, "points": [[x,y,z], ...]}}}
+                    a closed outline: convex, planar, round `center`, owned by one part. A round limb has four flat patches, a joint end a disc.
   BASIS. Right-handed, y up, metres. Rest stance: arms hanging, palms to the thighs, thumbs forward, facing +z. Every joint's own axes at rest
   are the body's: x to the character's LEFT, y up, z forward (left = up x facing). All rest rotations are identity.
   FRAME of a part or patch = the origin and axes of the named joint after it has turned. World point = P[frame] + M[frame] @ point.
   LOCAL ROTATION of a joint: about its own point, applied to everything beyond it, as the product of its axes in `order`
   ("xzy": Rx @ Rz @ Ry), each by sign x angle. An axis with no movement listed cannot turn.
   FORWARD KINEMATICS: M[joint] = M[parent] @ R(local[joint]);  P[joint] = P[parent] + M[parent] @ offset;  root {p, q} is the pelvis.
-  PATCH NAMES, each with side L or R in front: palm, back_of_hand, thumb_pad index_pad middle_pad ring_pad little_pad, wrist_ring, forearm,
-  elbow, upperarm, shoulder, hip, thigh, knee, shin, heel, ball, toe, sole. Without a side: chest, upper_back, belly, seat, head_front, head_back.
+  PATCH NAMES, each with side L or R in front: palm, back_of_hand, thumb_pad index_pad middle_pad ring_pad little_pad, heel, ball, toe, sole,
+  shoulder, elbow, hip, knee, and four faces _front _back _outer _inner of each of wrist_ring, forearm, upperarm, thigh, shin.
+  Without a side: chest, upper_back, belly, seat, head_front, head_back.  All faces are named as they lie at rest.
 
 MOVEMENTS in degrees, 0 = rest:
   spine1 spine2 chest: flex (+ forward), side (+ to own right), twist (+ to own right)      neck head: flex, side, turn
@@ -102,7 +102,7 @@ def to_quaternion(R):
                                             [R[0, 2] + R[2, 0], R[1, 2] + R[2, 1], R[2, 2] - R[0, 0] - R[1, 1], 0], [R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1], np.trace(R)]]) / 3
     x, y, z, w = np.linalg.eigh(K)[1][:, -1]; q = np.array([w, x, y, z]); return (q if w >= 0 else -q).tolist()
 def from_quaternion(q):
-    if not point(q, 4) or abs(np.linalg.norm(q) - 1) > 1e-3: raise ValueError('a quaternion must be four finite numbers of unit length [w, x, y, z]')
+    if not point(q, 4) or abs(np.linalg.norm(q) - 1) > 1e-6: raise ValueError('a quaternion must be four finite numbers of unit length [w, x, y, z]')
     w, x, y, z = unit(q)
     return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
 
@@ -166,11 +166,7 @@ class Skeleton:
     def patch(self, name, P, M):
         """a surface patch in the world, for a posed body: positions and directions turned, sizes kept"""
         q = self.patches[name]; p, R = P[q['frame']], M[q['frame']]; out = dict(q)
-        for k in ('center', 'a', 'b'):
-            if k in q: out[k] = p + R @ np.array(q[k])
-        if 'normal' in q: out['normal'] = R @ np.array(q['normal'])
-        if 'points' in q: out['points'] = [p + R @ np.array(v) for v in q['points']]
-        return out
+        out.update(center=p + R @ np.array(q['center']), normal=R @ np.array(q['normal']), points=[p + R @ np.array(v) for v in q['points']]); return out
 
     def grounded(self, pose, floor=0.0):
         """the same pose with its lowest joint point on the given height"""
@@ -221,7 +217,7 @@ def _over(joint, angles):
 WIDTHS = ('upperarm', 'forearm', 'thigh', 'shin', 'neck', 'head', 'torso', 'pelvis', 'hand', 'finger', 'foot')         # torso, pelvis: front to back. hand: palm to back. foot: ankle joint to outside of the sole is in the offsets; this is its breadth
 
 
-def build(sheet, sheet_sha256):
+def build(sheet, sheet_sha256, version=1):
     """character sheet data (character/sheet.py) -> skeleton-1 data. Lengths and radii are copied; none is made here."""
     joints = []
     for j in JOINTS:
@@ -229,7 +225,7 @@ def build(sheet, sheet_sha256):
         joints.append(dict(name=j, parent=PARENT[j], offset=[0., 0., 0.] if j == 'pelvis' else [float(v) for v in sheet['offsets'][j]], order=order,
                            dof={m: dict(axis=axis, sign=sign, **limit(j, m)._asdict()) for m, (axis, sign) in moves.items()}))
     parts, patches = _surfaces(sheet)
-    return dict(format=FORMAT, species='human', topology=TOPOLOGY, basis='rh-yup-m', quaternion='wxyz', character=sheet['character'], fixture=bool(sheet.get('fixture')), height=float(sheet['height']),
+    return dict(format=FORMAT, version=version, species='human', topology=TOPOLOGY, basis='rh-yup-m', quaternion='wxyz', character=sheet['character'], fixture=bool(sheet.get('fixture')), height=float(sheet['height']),
                 sheet=dict(id=sheet['id'], version=sheet['version'], sha256=sheet_sha256), joints=joints, parts=parts, patches=patches)
 
 
@@ -241,23 +237,28 @@ def _surfaces(sheet):
     def part(name, frame, a, b, width): parts[name] = dict(frame=frame, a=ls(a), b=ls(b), radius=round(width / 2, 6))
     def flat(name, part_, frame, center, normal, u, half_u, half_v):
         n = unit(normal); u = unit(np.array(u, float) - n * (np.array(u, float) @ n)); v = np.cross(n, u)
-        patches[name] = dict(part=part_, frame=frame, shape='flat', center=ls(center), normal=ls(n), points=[ls(center + u * a * half_u + v * b * half_v) for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))])
-    def tube(name, part_, frame, a, b, width): patches[name] = dict(part=part_, frame=frame, shape='tube', a=ls(a), b=ls(b), radius=round(width / 2, 6))
-    def cap(name, part_, frame, center, normal, width): patches[name] = dict(part=part_, frame=frame, shape='cap', center=ls(center), normal=ls(unit(normal)), radius=round(width / 2, 6))
+        patches[name] = dict(part=part_, frame=frame, center=ls(center), normal=ls(n), points=[ls(center + u * a * half_u + v * b * half_v) for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))])
+    def faces(name, part_, frame, a, b, width):
+        along = unit(b - a)
+        for face, n in (('front', [0, 0, 1.]), ('back', [0, 0, -1.]), ('outer', [sign_of(name[0]), 0, 0.]), ('inner', [-sign_of(name[0]), 0, 0.])):
+            n = unit(np.array(n) - along * (np.array(n) @ along)); flat(f'{name}_{face}', part_, frame, (a + b) / 2 + n * width / 2, n, along, np.linalg.norm(b - a) / 2, .35 * width)
+    def disc(name, part_, frame, center, normal, width):
+        n = unit(normal); u = unit(np.cross(n, [0, 1, 0])); v = np.cross(n, u); c = center + n * width / 2
+        patches[name] = dict(part=part_, frame=frame, center=ls(c), normal=ls(n), points=[ls(c + .35 * width * (u * math.cos(t) + v * math.sin(t))) for t in np.linspace(0, 2 * math.pi, 8, endpoint=False)])
     front, up = np.array([0, 0, 1.]), np.array([0, 1., 0])
     part('head', 'head', zero, o['head_top'], w['head']); part('neck', 'neck', zero, o['head'], w['neck'])
     part('torso', 'chest', -(o['spine2'] + o['chest']), o['neck'], w['torso']); part('pelvis', 'pelvis', zero, o['spine1'], w['pelvis'])
     across = abs(o['Lclavicle'][0] + o['Lshoulder'][0]); seat = abs(o['Lhip'][0]); trunk = np.linalg.norm(o['neck'])
     flat('chest', 'torso', 'chest', o['neck'] * .3 + front * w['torso'] / 2, front, up, .5 * trunk, .7 * across); flat('upper_back', 'torso', 'chest', o['neck'] * .3 - front * w['torso'] / 2, -front, up, .6 * trunk, .7 * across)
-    flat('belly', 'torso', 'spine2', o['chest'] * .5 + front * w['torso'] / 2, front, up, .5 * np.linalg.norm(o['chest']), .6 * across); flat('seat', 'pelvis', 'pelvis', -front * w['pelvis'] / 2, -front, up, .4 * w['pelvis'], 1.2 * seat)
-    for name, n in (('head_front', front), ('head_back', -front)): cap(name, 'head', 'head', o['head_top'] * .5, n, w['head'])
+    flat('belly', 'torso', 'chest', -o['chest'] * .5 + front * w['torso'] / 2, front, up, .5 * np.linalg.norm(o['chest']), .6 * across); flat('seat', 'pelvis', 'pelvis', -front * w['pelvis'] / 2, -front, up, .4 * w['pelvis'], 1.2 * seat)
+    for name, n in (('head_front', front), ('head_back', -front)): disc(name, 'head', 'head', o['head_top'] * .5, n, w['head'])
     for s in 'LR':
         out = np.array([sign_of(s), 0, 0.]); P = lambda n: s + n
         for name, frame, end in (('upperarm', 'shoulder', 'elbow'), ('forearm', 'elbow', 'wrist'), ('thigh', 'hip', 'knee'), ('shin', 'knee', 'ankle')):
-            part(P(name), P(frame), zero, o[P(end)], w[name]); tube(P(name), P(name), P(frame), o[P(end)] * .15, o[P(end)] * .85, w[name])
-        tube(P('wrist_ring'), P('forearm'), P('elbow'), o[P('wrist')] * .88, o[P('wrist')] * .99, w['forearm'])
-        cap(P('shoulder'), P('upperarm'), P('shoulder'), zero, out, w['upperarm']); cap(P('elbow'), P('forearm'), P('elbow'), zero, -front, w['forearm'])
-        cap(P('hip'), P('thigh'), P('hip'), zero, out, w['thigh']); cap(P('knee'), P('shin'), P('knee'), zero, front, w['shin'])
+            part(P(name), P(frame), zero, o[P(end)], w[name]); faces(P(name), P(name), P(frame), o[P(end)] * .15, o[P(end)] * .85, w[name])
+        faces(P('wrist_ring'), P('forearm'), P('elbow'), o[P('wrist')] * .88, o[P('wrist')] * .99, w['forearm'])
+        disc(P('shoulder'), P('upperarm'), P('shoulder'), zero, out, w['upperarm']); disc(P('elbow'), P('forearm'), P('elbow'), zero, -front, w['forearm'])
+        disc(P('hip'), P('thigh'), P('hip'), zero, out, w['thigh']); disc(P('knee'), P('shin'), P('knee'), zero, front, w['shin'])
         hand, row = o[P('hand')], o[P('index1')] - o[P('little1')]; part(P('hand'), P('wrist'), zero, hand, w['hand'])
         for name, n in (('palm', -out), ('back_of_hand', out)): flat(P(name), P('hand'), P('wrist'), hand * .55 + n * w['hand'] / 2, n, hand, .4 * np.linalg.norm(hand), .5 * np.linalg.norm(row))
         for f in FINGERS:
@@ -299,6 +300,7 @@ def problems(data):
     if not isinstance(data, dict) or data.get('format') != FORMAT: return [f'it is not {FORMAT} data']
     for k, v in (('species', 'human'), ('topology', TOPOLOGY), ('basis', 'rh-yup-m'), ('quaternion', 'wxyz')):
         if data.get(k) != v: return [f'{k} is {data.get(k)!r}; only {v} is known here']
+    if not (isinstance(data.get('version'), int) and data['version'] >= 1): return ['it carries no version']
     if not (isinstance(data.get('character'), str) and data['character']): return ['it names no character']
     if not isinstance(data.get('fixture'), bool): return ['fixture must be stated']
     s = data.get('sheet')
@@ -314,16 +316,25 @@ def problems(data):
     want = PATCHES - set(data['patches'])
     if want: P.append(f'no patch {", ".join(sorted(want)[:6])}')
     for n, q in data['patches'].items():
-        if q.get('part') not in data['parts'] or q.get('frame') not in JOINTS or q.get('shape') not in ('flat', 'tube', 'cap'): P.append(f'patch {n} names no known part, frame or shape')
+        if q.get('part') not in data['parts'] or q.get('frame') != data['parts'][q['part']]['frame'] or not _outline_ok(q): P.append(f'patch {n} is not a flat closed outline with a normal, moved by the part that owns it')
     return P
 
 
-PATCHES = {s + n for s in 'LR' for n in ('palm', 'back_of_hand', 'wrist_ring', 'forearm', 'elbow', 'upperarm', 'shoulder', 'hip', 'thigh', 'knee', 'shin', 'heel', 'ball', 'toe', 'sole') + tuple(f + '_pad' for f in FINGERS)} | {'chest', 'upper_back', 'belly', 'seat', 'head_front', 'head_back'}
+_FACED = ('wrist_ring', 'forearm', 'upperarm', 'thigh', 'shin')
+PATCHES = {s + n for s in 'LR' for n in ('palm', 'back_of_hand', 'shoulder', 'elbow', 'hip', 'knee', 'heel', 'ball', 'toe', 'sole') + tuple(f + '_pad' for f in FINGERS) + tuple(f'{l}_{f}' for l in _FACED for f in ('front', 'back', 'outer', 'inner'))} | {'chest', 'upper_back', 'belly', 'seat', 'head_front', 'head_back'}
+
+
+def _outline_ok(q):
+    """at least three points, in one plane with the centre, wound round a unit normal, convex"""
+    if not (point(q.get('center'), 3) and point(q.get('normal'), 3) and isinstance(q.get('points'), list) and len(q['points']) >= 3 and all(point(v, 3) for v in q['points'])): return False
+    n = np.array(q['normal'], float); P = np.array(q['points'], float) - np.array(q['center'], float); size = np.abs(P).max(); edges = np.roll(P, -1, 0) - P
+    turns = np.cross(edges, np.roll(edges, -1, 0)) @ n
+    return abs(np.linalg.norm(n) - 1) < 1e-3 and size > 0 and bool((np.abs(P @ n) < 1e-3 * size + 2e-6).all()) and bool((turns > 0).all() or (turns < 0).all())
 
 
 # ------------------------------------------------------------------------------------------------ the gate
 LEN_TOL = .005          # a posed bone against its own rest length. Numbers, not drawing: rounding only
-FK_TOL = .001           # metres between a stored joint and the one its rotations give. Rounding only
+FK_TOL = .001           # metres between a stored joint and the one its rotations give: contract 2.1
 OFF_AXIS = 1.           # degrees a joint may turn about an axis it does not have. Rounding only
 SOCKET = .5             # left and right sockets must be at least this share of their rest distance apart
 WANT = {
