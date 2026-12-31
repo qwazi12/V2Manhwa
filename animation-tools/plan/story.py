@@ -21,7 +21,8 @@ READING (reading-1)
   noted     {unit, span, why}                    words that could be an action and are not one here
   choices   {id, unit, span, quote, words, candidates, chosen, by, sure, events}     a word that picks one of several, and whom it picked
   account   {unit, span, how, event, entity, of}     for every word, the field that holds it
-  unresolved {unit, words, why, kind}            kind: unread (blocks) | ambiguous (read one way, a person confirms) | unknown"""
+  unresolved {unit, words, why, kind, reason}    kind: unread (blocks) | ambiguous (read one way, a person confirms) | unknown
+             reason: ambiguous (the text allows more than one meaning, or leaves it open: a person decides) | unsupported (the reader lacks the word or the grammar)"""
 import json, re
 from pathlib import Path
 try: from . import schema as X
@@ -177,9 +178,9 @@ class OfflineReader:
             self.held.add(T[i].s)
     def src(self, a, b, T): return dict(kind='source', unit=self.u['id'], span=[T[a].s, T[b - 1].e], quote=self.quote(a, b, T))
     def use(self, a, b): self.used.update(range(a, b))
-    def fail(self, words, why, kind='unread'):
+    def fail(self, words, why, kind='unread', reason=None):
         if kind == 'unread' and getattr(words, 'span', None): self.said.append(words.span)          # only words that are said to be unread count as said
-        x = dict(unit=self.u['id'], words=str(words), why=why, kind=kind)
+        x = dict(unit=self.u['id'], words=str(words), why=why, kind=kind, reason=reason or X.REASON[kind])
         if x not in self.un: self.un.append(x)
     def people(self): return [i for i, e in self.E.items() if e['kind'] == 'character']
     def add(self, kind, name, prov, **k):
@@ -190,7 +191,7 @@ class OfflineReader:
         elif kind == 'prop': self.sim.things[i] = X.thing('ground')
         return i
     def fact(self, what, value, prov):
-        if what == 'time of day' and any(f['what'] == what and f['value'] != value for f in self.facts): self.fail(prov['quote'], 'a second time of day: time has passed, and one plan is one scene', 'ambiguous')
+        if what == 'time of day' and any(f['what'] == what and f['value'] != value for f in self.facts): self.fail(prov['quote'], 'a second time of day: time has passed, and one plan is one scene', 'ambiguous', reason='unsupported')
         if not any(f['what'] == what and f['value'] == value for f in self.facts): self.facts.append(dict(id=f'fact{len(self.facts) + 1}', what=what, value=value, prov=prov))
 
     # ---- what a word is here
@@ -268,7 +269,7 @@ class OfflineReader:
         h = T[words[-1]]; name = h.w[0].isupper() and h.l not in NOUNS and (words[-1] > 0 or det is None)
         n = NP(a, i, det, [T[w].l for w in words[:-1]], h.l, num, name)
         odd = [w for w in n.adjs if w not in ADJ and w not in NOUNS and X.stem(w) not in NOUNS and not w.endswith(('ed', 'ing')) and w not in NUM]
-        if odd and not name: self.fail(self.quote(a, i, T), f"'{odd[0]}' is not a word the reader knows: it may be the noun, and '{h.l}' its verb", 'unread' if h.l.endswith(('s', 'ed')) else 'ambiguous')
+        if odd and not name: self.fail(self.quote(a, i, T), f"'{odd[0]}' is not a word the reader knows: it may be the noun, and '{h.l}' its verb", 'unread' if h.l.endswith(('s', 'ed')) else 'ambiguous', reason='unsupported')
         if i + 1 < end and T[i].l == 'of':
             n.of = self.np(T, i + 1, end); n.b = n.of.b if n.of else n.b
         elif h.l == 'one' or X.stem(h.l) in PEOPLE or any(e['kind'] == 'character' and noun(e) == X.stem(h.l) for e in self.E.values()): self.behind(n, T, end)
@@ -286,7 +287,7 @@ class OfflineReader:
     # ---- who and what a phrase means
     def doubt(self, word):
         """a pronoun beside words that were not read: they may name who or what it means"""
-        if any(x['kind'] == 'unread' and x['unit'] in self.near_units for x in self.un): self.fail(word, f"'{word}': something close by was not read, and this may mean that", 'ambiguous')
+        if any(x['kind'] == 'unread' and x['unit'] in self.near_units for x in self.un): self.fail(word, f"'{word}': something close by was not read, and this may mean that", 'ambiguous', reason='unsupported')
     def someone(self, form, act=None, not_=(), pool=None, words=None):
         """the one person a pronoun can mean: agreeing pronoun, then what their body can do now, then who was spoken of last"""
         pool = [i for i in (self.people() if pool is None else pool) if i not in not_ and self.E[i]['pronoun'] in (None, form)]
@@ -476,25 +477,25 @@ class OfflineReader:
         agent = role == 'subject' and acts and not (helpless and 'prop' in does['actor']) and s not in THINGS and s not in BODY
         if s in PEOPLE or n.name or agent:
             many = n.num or 1
-            if n.name and n.a == 0 and not re.search(r'[^.!?\s"\u201c]\s+' + re.escape(T[n.end - 1].w), self.text): self.fail(self.quote(n.a, n.b, T), 'taken for a name because of its capital letter, which any first word has', 'ambiguous')
-            if n.name and role not in ('subject', 'object'): self.fail(self.quote(n.a, n.b, T), 'taken for a person: it could be the name of a place', 'ambiguous')
+            if n.name and n.a == 0 and not re.search(r'[^.!?\s"\u201c]\s+' + re.escape(T[n.end - 1].w), self.text): self.fail(self.quote(n.a, n.b, T), 'taken for a name because of its capital letter, which any first word has', 'ambiguous', reason='unsupported')
+            if n.name and role not in ('subject', 'object'): self.fail(self.quote(n.a, n.b, T), 'taken for a person: it could be the name of a place', 'ambiguous', reason='unsupported')
             if n.det == 'the' and self.people(): self.fail(self.quote(n.a, n.b, T), 'nobody was called this before: read as someone new, but it may be one of those already here', 'ambiguous')
             if s not in LEX['groups'] and many == 1 and not n.name and (h != s or n.det in ('some', 'these', 'those')): self.fail(self.quote(n.a, n.b, T), 'how many people is not said; read as one figure', 'ambiguous')
             if s not in PEOPLE and not n.name and not suffix: self.used -= set(range(n.a, n.b)); self.fail(self.quote(n.a, n.b, T), f"'{h}' acts, and the reader does not know what it is"); self.use(n.a, n.b); return []
-            if s not in PEOPLE and not n.name and helpless: self.fail(self.quote(n.a, n.b, T), 'read as a person by the end of the word only: it could be a thing', 'ambiguous')
+            if s not in PEOPLE and not n.name and helpless: self.fail(self.quote(n.a, n.b, T), 'read as a person by the end of the word only: it could be a thing', 'ambiguous', reason='unsupported')
             whole = [T[k].w for k in range(n.a, n.end) if T[k].w[0].isupper()] if n.name else []; name = ' '.join(whole) if n.name else s; traits = [t for t in traits if t not in {w.lower() for w in whole}]; ids = [self.add('character', name + (f' {k + 1}' if many > 1 else ''), prov, traits=list(traits), pronoun='they' if s in LEX['groups'] else GENDER.get(s), count=3 if s in LEX['groups'] else 1, owner=list(owner), marks=[t for t in traits if t != 'some'] if many == 1 else [], **(dict(alias=[w.lower() for w in whole[:-1]]) if len(whole) > 1 else {})) for k in range(many)]
             if many > 1: self.group = ids; self.sets.append(ids)
             elif s in LEX['relations'] and len(owner) == 1: self.group = list(dict.fromkeys(owner + ids))
             return ids
         if role not in ('object', 'subject') and s not in NOUNS and n.det is None: self.used -= set(range(n.a, n.b)); return []          # 'in silence': no thing
         if s in X.VERB_FORMS and s not in NOUNS and role == 'object': self.fail(self.quote(n.a, n.b, T), f"'{h}' may be an action and not a thing"); return []
-        if s not in NOUNS: self.fail(self.quote(n.a, n.b, T), f"'{h}' is not in the word list; read as a thing" + (', and it could be a place' if role in ('in', 'at', 'through', 'across', 'inside') else ''), 'ambiguous')
+        if s not in NOUNS: self.fail(self.quote(n.a, n.b, T), f"'{h}' is not in the word list; read as a thing" + (', and it could be a place' if role in ('in', 'at', 'through', 'across', 'inside') else ''), 'ambiguous', reason='unsupported')
         if n.num and n.num > 1: traits = traits + [f'{n.num} of them']
         elif h != s and h in (s + 's', s + 'es') or h in LEX['irregular_plurals']: traits = traits + ['more than one']
         sub = 'worn' if s in LEX['worn'] else 'loose' if s in LEX['loose'] else 'fixed' if s in FIXTURES else 'held'
         return [self.add('prop', s, prov, sub=sub, traits=traits, owner=owner, marks=[t for t in n.adjs if h == s])]
     def new_place(self, s, prov, traits):
-        if self.place: self.fail(prov['quote'], f"a second place; read as part of the same scene as {self.E[self.place]['name']}", 'ambiguous')
+        if self.place: self.fail(prov['quote'], f"a second place; read as part of the same scene as {self.E[self.place]['name']}", 'ambiguous', reason='unsupported')
         kind = PLACES.get(s, 'outdoors'); i = self.add('place', s, prov, sub=kind, traits=traits, edge='open' if kind == 'raised' else None); self.place = self.place or i
         for t in traits: self.fact('place', t, prov)
         return i
@@ -602,7 +603,7 @@ class OfflineReader:
                 e = self.event_at(T, v, None, nxt, None); made += e; before = T[v - 1].l; way = next((x for x in self.ev[::-1] if e and x['actor'] == e[0]['actor'] and x is not e[0]), None)
                 if e and e[0]['verb'] == 'carry' and way and ACTIONS[way['verb']]['purpose'] == 'travel': e[0]['verb'] = 'hold'          # they are walking already: what this adds is the thing in their hands
                 if e and self.ev[-2:-1]: e[0]['join'] = dict(type='during', to=self.ev[-len(e) - 1]['id']) if len(self.ev) > len(e) else e[0]['join']
-                if X.stem(before) in PEOPLE: self.fail(self.quote(v - 1, nxt, T), 'who does this is not certain: read as the one the sentence is about', 'ambiguous')
+                if X.stem(before) in PEOPLE: self.fail(self.quote(v - 1, nxt, T), 'who does this is not certain: read as the one the sentence is about', 'ambiguous', reason='unsupported')
             else: made += self.event_at(T, v, n, nxt, given)
             at = nxt
         return made
@@ -723,7 +724,7 @@ class OfflineReader:
         else: fields0 = []
         if objs and alone and not ACTIONS[verb]['needs_target'] and l not in DIRECT: self.use(v, hi); self.fail(self.quote(v, hi, T), f"'{T[v].l}' done straight to something is not read"); return []
         if verb == 'reinforce' and objs and not alone: self.use(v, hi); self.fail(self.quote(v, hi, T), 'an expression with a meaning of its own'); return []
-        if word and alone: self.fail(self.quote(v, v + 1, T), f"read as the nearest action the library has, '{verb}'; what makes it a '{word}' is not planned", 'ambiguous')
+        if word and alone: self.fail(self.quote(v, v + 1, T), f"read as the nearest action the library has, '{verb}'; what makes it a '{word}' is not planned", 'ambiguous', reason='unsupported')
         if objs and X.stem(objs[0].head) in BODY and verb in OTHERWARD and verb == 'lift' and objs[0].det in POSS:
             self.use(objs[0].a, objs[0].b); self.fail(self.quote(v, objs[0].b, T), 'a gesture with a part of their own body: not in the library'); return []
         k = dict(mutual=l in MUTUAL and verb in ('look', 'nod', 'smile', 'hug'), manner=manner, expression=next((x for x in inner.adjs if x in LEX['expressions']), None) if inner else None)
@@ -745,7 +746,7 @@ class OfflineReader:
         if speech and spoken: self.used |= set(spoken); uses = uses | set(spoken); k['words'] = ' '.join(T[i].w.strip('"\u201c\u201d').strip(' ,') for i in spoken) or None
         if verb == 'leave' and target and self.E[target]['kind'] == 'prop' and objs: self.fail(self.quote(v, hi, T), 'to leave a thing behind is not in the library'); return []
         party = LEX['second_party'].get(verb) if verb != 'put_down' or 'down' not in {T[i].l for i in uses} else None
-        if party and not k.get('recipient') and not (verb in ('speak', 'shout') and target): self.fail(self.quote(a, hi, T), party, 'unread' if verb == 'give' else 'unknown')
+        if party and not k.get('recipient') and not (verb in ('speak', 'shout') and target): self.fail(self.quote(a, hi, T), party, 'unread' if verb == 'give' else 'unknown', reason='ambiguous')
         return self.make(T, uses, verb, subj, target, fields=fields, also=aux if l.endswith('ing') or begin else (), inner=inner, **k)
     def place_phrase(self, T, pp, verb, act, subj, target, k, fields):
         """one prepositional phrase: it may give the target, who receives, which hand, or over which edge -> the target"""
@@ -796,7 +797,7 @@ class OfflineReader:
             if c and verb in STILL and not {'up', 'down', 'gets'} & (set(manner) | {T[j].l for j in uses}) and (first or c['posture'] == POSTURE[verb]):          # 'sits by the window' at first sight: already sitting
                 use = 'wait'; already = first
                 if first: self.E[i]['posture'] = c['posture'] = POSTURE[verb]
-                elif verb == 'rise' and any(x['kind'] == 'unread' for x in self.un): self.fail(prov['quote'], 'read as standing there; something before this was not read, so it may be standing up', 'ambiguous')
+                elif verb == 'rise' and any(x['kind'] == 'unread' for x in self.un): self.fail(prov['quote'], 'read as standing there; something before this was not read, so it may be standing up', 'ambiguous', reason='unsupported')
             elif first and ACTIONS[verb]['elastic'] and ACTIONS[verb]['purpose'] == 'work': already = True
             elif verb == 'rise' and first: self.E[i]['posture'] = 'sitting'
             if enters or verb == 'enter': self.E[i]['present'] = not first
@@ -862,7 +863,7 @@ class OfflineReader:
         for e in u['elements']:
             if e['kind'] in ('fire', 'smoke_dust', 'energy_magic', 'light_source', 'debris'): self.event('world', 'effect', self.element(u, e), manner=[e['kind']])
         for w in u['lines']: self.line(u, w)
-        if u.get('unread_lines'): self.fail(f"{u['unread_lines']} line(s)", 'the words of these lines are not in the manifest or the record', 'unknown')
+        if u.get('unread_lines'): self.fail(f"{u['unread_lines']} line(s)", 'the words of these lines are not in the manifest or the record', 'unknown', reason='unsupported')
         if len(self.ev) == mark and len(self.un) == before: self.event('world', 'show', dict(kind='source', unit=u['id'], span=[0, len(u['text'])], quote=u['text']))
         spans = [e['prov']['span'] for e in self.ev[mark:]]
         for m in re.finditer(r"[A-Za-z']+", u['text']):
@@ -891,18 +892,11 @@ ENTITY_KEYS = set('id name kind sub traits marks owner pronoun level count wet e
 EVENT_KEYS = set('id unit actor verb read_as target recipient target_part own_hand arrives mutual manner words expression affects already enters over_edge back_onto join prov'.split())
 CHOICE_KEYS = set('id unit span quote words candidates chosen by sure events'.split())
 SECTIONS = ('entities', 'events', 'facts', 'noted', 'unresolved', 'account', 'choices')
-FIELDS = dict(
-    actor='who does it: an entity id, or world for weather and light', verb='one of verbs', read_as='the verb the words say, before any correction; usually the same. Someone who already sits when the story begins: verb wait, read_as sit, already true, posture sitting', target='whom or what it is done to or toward', recipient='who is given or thrown it',
-    target_part='the part of the other body', own_hand='which of their own hands, if said', arrives='true if they end up beside the target', mutual='true if each does it to the other', manner='list: how, and by, from, over what', words='what is said', expression='what the face shows, if said',
-    affects='list: what the weather moves', already='true if going on before the story begins', enters='true if they come into the scene by it', over_edge='true if over the edge', back_onto='the surface or place they are brought back to', join='type next, during or with, and the earlier event it goes with, or null',
-    prov='kind source, unit, span [start, end), quote', traits='list: every word said of them', marks='list: the words that told them apart when they were introduced one by one', owner='list of ids: whose it is', pronoun='he, she, they or null', count='how many', kind='character, prop, place or surface',
-    sub='for a place raised, indoors or outdoors; for a thing worn, loose, fixed or held; for a surface its material; else null', level='null: worked out later', wet='of a surface', edge='of a place one can fall from', present='true if there from the start', posture='if already sitting, lying ... at the start, else null')
 def request(source):
     """what a language-model worker is given. Everything it may answer with is named; it cannot add a verb, a camera or a time"""
     R = dict(format='reader-request-1', source=dict(sha256=source['sha256'], kind=source['kind'], units=[dict(id=u['id'], text=u['text']) for u in source['units']]),
              verbs={k: dict(actor=a['actor'], target=a['target'], needs_target=a['needs_target'], words=a['words']) for k, a in ACTIONS.items()},
-             entity_fields=sorted(ENTITY_KEYS), event_fields=sorted(EVENT_KEYS), kinds=['character', 'prop', 'place', 'surface'], joins=['next', 'during', 'with'], account_how=sorted(X.HOW), reply_sections=list(SECTIONS), choice_fields=sorted(CHOICE_KEYS), fields=FIELDS,
-             reply_file=dict(format=ENVELOPE, kind='person or model', worker='the name of the reader', recorded_as='live', source_sha256='as above', request_sha256='as below', reply='the JSON object asked for', reply_sha256='SHA-256 of the reply; plan/readings.py wrap fills it in'),
+             entity_fields=sorted(ENTITY_KEYS), event_fields=sorted(EVENT_KEYS), kinds=['character', 'prop', 'place', 'surface'], joins=['next', 'during', 'with'], account_how=sorted(X.HOW), reply_sections=list(SECTIONS), choice_fields=sorted(CHOICE_KEYS),
              instructions=['Return one JSON object: entities, events, facts, noted, unresolved, account. Use only the verbs listed.',
                            'account: for every word of the source one row (unit, span, how, event, entity, of) that names the field holding it; how is one of the names listed. A word nothing holds goes to unresolved.',
                            'Every entity and event quotes the exact words it comes from: unit, span [start, end) in that unit, quote.',
@@ -944,12 +938,12 @@ def check_reading(r, source):
         quoted(f"choice {x['id']}", dict(kind='source', unit=x['unit'], span=x['span'], quote=x['quote']))
         if any(set(y) != {'event', 'field'} or y['event'] not in seen or y['field'] not in EVENT_KEYS for y in x['events']): F.append(f"choice {x['id']}: names an event or field that does not exist")
     for x in r['unresolved']:
-        if set(x) != {'unit', 'words', 'why', 'kind'} or x['unit'] not in units or x['kind'] not in X.WHY_UNREAD: F.append(f'unresolved item {x}')
+        if set(x) != {'unit', 'words', 'why', 'kind', 'reason'} or x['reason'] not in ('ambiguous', 'unsupported') or x['unit'] not in units or x['kind'] not in X.WHY_UNREAD: F.append(f'unresolved item {x}')
     return F
 class ReaderError(ValueError): pass
-def envelope(source, worker, reply, recorded_as, kind='model'):
-    """a worker's reply as it is stored, to be replayed. recorded_as: 'live', or 'fixture' for one written by hand for a test. kind: offline, person or model"""
-    return dict(format=ENVELOPE, kind=kind, source_sha256=source['sha256'], request_sha256=request(source)['request_sha256'], worker=worker, recorded_as=recorded_as, reply=reply, reply_sha256=X.sha(reply))
+def envelope(source, worker, reply, recorded_as):
+    """a worker's reply as it is stored, to be replayed. recorded_as: 'live', or 'fixture' for one written by hand for a test."""
+    return dict(format=ENVELOPE, source_sha256=source['sha256'], request_sha256=request(source)['request_sha256'], worker=worker, recorded_as=recorded_as, reply=reply, reply_sha256=X.sha(reply))
 class ReplayReader:
     """reads from a stored reply. Refuses one that was changed, or that answers another source or an older library"""
     def __init__(self, stored): self.stored = stored

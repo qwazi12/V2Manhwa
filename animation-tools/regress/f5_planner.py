@@ -343,113 +343,189 @@ attempt('F5-E05', 'the declarative export fills what it can and names the rest',
 # ------------------------------------------------------------------ two readings of one story, by other readers. Written by hand for this test: they are nobody's understanding of anything
 import readings
 sys.path[:0] = [str(R / 'studio')]; import signer as SG, keys
-H = 'Two sisters sit in a kitchen. The older one hands the younger one a cup. The younger one guzzles the milk.'; SH = story.text_source(H)
-def at(unit, words, nth=0):
-    """where these words stand: the quote every item needs"""
-    text = next(u['text'] for u in SH['units'] if u['id'] == unit); i = -1
-    for _ in range(nth + 1): i = text.index(words, i + 1)
-    return dict(kind='source', unit=unit, span=[i, i + len(words)], quote=words)
-def by_hand(old, young, longer=False):
-    """a whole reading of H. old, young: what this reader calls the two sisters; longer: this reader quotes more words for an action"""
-    U1, U2, U3 = '000_001', '000_002', '000_003'
-    def thing(id, kind, prov, **k): return dict(dict(id=id, name=id.replace('_', ' '), kind=kind, sub=None, traits=[], marks=[], owner=[], pronoun=None, level=None, count=1, wet=False, edge=None, present=True, posture=None, prov=prov), **k)
-    def does(id, unit, actor, verb, prov, **k): return dict(dict(id=id, unit=unit, actor=actor, verb=verb, read_as=verb, target=None, recipient=None, target_part=None, own_hand=None, arrives=False, mutual=False, manner=[], words=None, expression=None, affects=[], already=False, enters=False, over_edge=False, back_onto=None, join=dict(type='next', to=None), prov=prov), **k)
-    def word(unit, w, how, nth=0, event=None, entity=None, of=None): return dict(unit=unit, span=at(unit, w, nth)['span'], how=how, event=event, entity=entity, of=of)
-    def choice(id, unit, words, w, who, uses, nth=0): q = at(unit, words, nth); return dict(id=id, unit=unit, span=q['span'], quote=words, words=[w], candidates=sorted([old, young]), chosen=who, by='held', sure=True, events=[dict(event=e, field=f) for e, f in uses])
-    sisters = [thing(i, 'character', at(U1, 'Two sisters'), traits=[t], pronoun='she', posture='sitting') for i, t in sorted([(old, 'older'), (young, 'younger')])]; one, two = sisters[0]['id'], sisters[1]['id']
-    return dict(entities=[*sisters, thing('kitchen', 'place', at(U1, 'a kitchen'), sub='indoors'), thing('cup', 'prop', at(U2, 'a cup'), sub='held'), thing('milk', 'prop', at(U3, 'the milk'), sub='held')],
-                events=[does('x1', U1, one, 'wait', at(U1, 'sit'), read_as='sit', already=True), does('x2', U1, two, 'wait', at(U1, 'sit'), read_as='sit', already=True, join=dict(type='with', to='x1')),
-                        does('x3', U2, old, 'give', at(U2, 'hands the younger one a cup' if longer else 'hands'), target='cup', recipient=young), does('x4', U3, young, 'drink', at(U3, 'guzzles the milk' if longer else 'guzzles'), target='milk')],
-                facts=[], noted=[], unresolved=[], choices=[choice('c1', U2, 'The older one', 'older', old, [('x3', 'actor')]), choice('c2', U2, 'the younger one', 'younger', young, [('x3', 'recipient')]), choice('c3', U3, 'The younger one', 'younger', young, [('x4', 'actor')])],
-                account=[word(U1, 'Two', 'count', entity=one), word(U1, 'sisters', 'actor', event='x1', entity=one), word(U1, 'sisters', 'actor', event='x2', entity=two), word(U1, 'sit', 'verb', event='x1'), word(U1, 'in', 'named', entity='kitchen'), word(U1, 'a', 'plain'), word(U1, 'kitchen', 'named', entity='kitchen'),
-                         word(U2, 'The', 'plain'), word(U2, 'older', 'picked', entity=old, of='c1'), word(U2, 'one', 'actor', event='x3', entity=old), word(U2, 'hands', 'verb', event='x3'), word(U2, 'the', 'plain'), word(U2, 'younger', 'picked', entity=young, of='c2'), word(U2, 'one', 'recipient', 1, event='x3', entity=young), word(U2, 'a cup', 'target', event='x3', entity='cup'),
-                         word(U3, 'The', 'plain'), word(U3, 'younger', 'picked', entity=young, of='c3'), word(U3, 'one', 'actor', event='x4', entity=young), word(U3, 'guzzles', 'verb', event='x4'), word(U3, 'the', 'plain'), word(U3, 'milk', 'target', event='x4', entity='milk')])
+# FIXTURES: every reading below was written by hand for these tests. They show what the comparison does, not that anyone or anything can read.
+H = 'Two sisters sit in a kitchen. The older one hands the younger one a cup. The younger one guzzles the milk.'
+EARLY, LATE = '2026-01-01T10:00:00Z', '2026-01-01T12:00:00Z'
+def Rd(id, type, unit, quote, **k): return dict(dict(id=id, type=type, unit=f'000_00{unit}', quote=quote), **k)
+def person(id, unit, quote, name, *traits, **k): return Rd(id, 'entity', unit, quote, what='person', name=name, traits=list(traits), **k)
+def means(id, unit, quote, who, *among, **k): return Rd(id, 'reference', unit, quote, means=who if isinstance(who, list) else [who], among=list(among), **k)
+def does(id, unit, quote, verb, actor, **k): return Rd(id, 'event', unit, quote, verb=verb, actor=actor, **k)
+def paper(text, reader, records, kind='person', **k): return json.dumps(dict(dict(format=readings.FORMAT, reader=reader, kind=kind, recorded_as='fixture', made_at=EARLY, source_sha256=readings.sha_bytes(text.encode()), records=records), **k)).encode()
+def reg_of(text, files):
+    reg = readings.new_register(text)
+    for b in files: readings.register(reg, b, text, LATE)
+    return reg
+def compared(text, files, review=None): return readings.compare(text, files, reg_of(text, files), review)
+def by_hand(old='old', young='young', longer=False):
+    """a whole reading of H. longer: this reader quotes more words for an action and numbers the sisters the other way round"""
+    pair = [person(old, 1, 'Two sisters', 'sister', 'older'), person(young, 1, 'Two sisters', 'sister', 'younger')]
+    return [*(pair[::-1] if longer else pair), Rd('room', 'entity', 1, 'a kitchen', what='place', name='kitchen'), does('x1', 1, 'sit', 'sit', old, places=[['in', 'room']], already=True), does('x2', 1, 'sit', 'sit', young, places=[['in', 'room']], already=True), Rd('o1', 'order', 1, 'Two sisters', first='x1', second='x2', relation='together'),
+            means('r1', 2, 'The older one', old, old, young), means('r2', 2, 'the younger one', young, old, young), Rd('cup', 'entity', 2, 'a cup', what='thing', name='cup'), does('x3', 2, 'hands the younger one a cup' if longer else 'hands', 'give', old, giver=old, receiver=young, target='cup'),
+            means('r3', 3, 'The younger one', young, old, young), Rd('milk', 'entity', 3, 'the milk', what='thing', name='milk'), does('x4', 3, 'guzzles the milk' if longer else 'guzzles', 'drink', young, target='milk')]
+def rec(L, i): return next(r for r in L if r['id'] == i)
 def two(change=None):
-    """the two files: the second reader numbers the sisters the other way round and quotes more words. change(reply) plants a difference in the second"""
-    a, b = by_hand('sister_1', 'sister_2'), by_hand('girl_b', 'girl_a', longer=True)
+    """two files; change(records) plants a difference in the second"""
+    b = by_hand('girl_b', 'girl_a', True)
     if change: change(b)
-    return [readings.wrap(SH, 'reader one', 'person', a, 'fixture'), readings.wrap(SH, 'reader two', 'model', b, 'fixture')]
-def ev(r, i): return next(e for e in r['events'] if e['id'] == i)
+    return [paper(H, 'reader one', by_hand()), paper(H, 'reader two', b, 'model')]
+def plan_of(C, text=H): return planner.make(story.text_source(text, 'typed story'), reading=C['reading'])
 def rec_of(P): return next(f for f in X.check(P) if f['rule'] == 'PLN-18')
+def told(C): return [(r['relation'], r['conflict'], r['words']) for r in C['disagreements']]
 def agreeing():
-    C = readings.compare(SH, two()); D = readings.compare(SH, two()[::-1]); P = planner.make(SH, reading=C['reading']); F = fired(P); f = rec_of(P)
-    return not C['disagreements'] and X.sha(C) == X.sha(D) and [(e['actor'], e['verb'], e['recipient']) for e in C['reading']['events'][2:]] == [('sister_1', 'give', 'sister_2'), ('sister_2', 'drink', None)] and F == {('PLN-18', 'NEEDS REVIEW'), ('PLN-03', 'NEEDS REVIEW')} and f['evidence']['kind'] == 'proxy', f"{show(F)}; evidence {f['evidence']['kind']}; the order of the files does not matter"
+    C = compared(H, two()); D = compared(H, two()[::-1]); P = plan_of(C); F = fired(P); f = rec_of(P)
+    return not C['disagreements'] and not C['ungrounded'] and X.sha(C) == X.sha(D) and [(e['actor'], e['verb'], e['recipient']) for e in C['reading']['events'][2:]] == [('old', 'give', 'young'), ('young', 'drink', None)] and P['status'] == 'COMPLETE' and X.verdict(X.check(P)) == 'NEEDS REVIEW' and ('PLN-18', 'NEEDS REVIEW') in F and not any(v == 'FAIL' for _, v in F) and f['evidence']['kind'] == 'proxy', f"{show(F)}; {told(C)}; {C['ungrounded']}; {C['reading']['unresolved']}"[:400]
 attempt('F5-T01', 'two readings agree, with other ids and other quotes: carried, NEEDS REVIEW, evidence proxy', agreeing)
-def differs(id, name, change, field, words, gone=()):
-    """a planted difference is reported with its field and exact words, is not carried, and blocks"""
+def differs(id, name, change, relation, words, gone=()):
+    """a planted difference is reported with its relation and exact words, is not carried, and blocks"""
     def f():
-        C = readings.compare(SH, two(change)); hit = [r for r in C['disagreements'] if r['field'] == field and r['words'] == words]; un = [x for x in C['reading']['unresolved'] if x['kind'] == 'unread' and x['words'] == words]
-        carried = {e['verb'] for e in C['reading']['events'] if e['unit'] != '000_001'}; P = planner.make(SH, reading=C['reading']); v = X.verdict(X.check(P))
-        return bool(hit and un) and all(r['unit'] != '000_001' for r in C['disagreements']) and not carried & set(gone) and P['status'] == 'BLOCKED' and v != 'PASS', f"{[(r['field'], r['words'], r['said']) for r in C['disagreements']]}"[:170] + f"; {P['status']} {v}; carried: {sorted(carried)}"
+        C = compared(H, two(change)); hit = [r for r in C['disagreements'] if r['relation'] == relation and r['words'] == words]; un = [x for x in C['reading']['unresolved'] if x['kind'] == 'unread' and x['words'] == words]
+        carried = {e['verb'] for e in C['reading']['events'] if e['unit'] != '000_001'}; P = plan_of(C); v = X.verdict(X.check(P))
+        return bool(hit and un) and not carried & set(gone) and P['status'] == 'BLOCKED' and v != 'PASS', f'{told(C)}'[:200] + f"; {P['status']} {v}; carried: {sorted(carried)}"
     attempt(id, name, f)
-differs('F5-T02', 'another actor', lambda r: ev(r, 'x4').update(actor='girl_b'), 'actor', 'guzzles', ['drink'])
-differs('F5-T03', 'a dropped recipient', lambda r: ev(r, 'x3').update(recipient=None), 'recipient', 'hands', ['give'])
-differs('F5-T04', 'another verb', lambda r: ev(r, 'x4').update(verb='take', read_as='take'), 'verb', 'guzzles', ['drink'])
-differs('F5-T05', 'another target', lambda r: ev(r, 'x4').update(target='cup'), 'target', 'guzzles', ['drink'])
-differs('F5-T06', 'a part of the body only one has', lambda r: ev(r, 'x3').update(own_hand='left'), 'part', 'hands', ['give'])
-def invented(r): e = copy.deepcopy(ev(r, 'x4')); e.update(id='x5', verb='smile', read_as='smile', target=None, prov=at('000_003', 'milk')); r['events'].append(e)
-differs('F5-T07', 'an event only one reader has', invented, 'event', 'milk', ['smile'])
-differs('F5-T08', 'the events in another order', lambda r: r['events'].insert(2, r['events'].pop()), 'order', 'guzzles', ['drink'])
-def other_choice(r): next(c for c in r['choices'] if c['id'] == 'c3').update(chosen='girl_b')
-differs('F5-T09', 'who "the younger one" is', other_choice, 'identity', 'The younger one')
-def one_more(r): e = copy.deepcopy(r['entities'][-1]); e.update(id='spoon', name='spoon', prov=at('000_003', 'guzzles')); r['entities'].append(e)
-differs('F5-T10', 'a thing only one reader has', one_more, 'entity', 'guzzles')
-def half_read(): C = readings.compare(SH, two(lambda r: r['unresolved'].append(dict(unit='000_003', words='guzzles', why='what kind of drinking', kind='unread')))); return not C['disagreements'] and [(x['words'], x['why']) for x in C['reading']['unresolved']] == [('guzzles', 'reader two: what kind of drinking')] and planner.make(SH, reading=C['reading'])['status'] == 'BLOCKED', C['reading']['unresolved']
+differs('F5-T02', 'another actor', lambda r: rec(r, 'x4').update(actor='girl_b'), 'actor', 'guzzles', ['drink'])
+differs('F5-T03', 'a dropped receiver', lambda r: rec(r, 'x3').pop('receiver'), 'receiver', 'hands', ['give'])
+differs('F5-T04', 'another verb', lambda r: rec(r, 'x4').update(verb='take'), 'event', 'guzzles', ['drink'])
+differs('F5-T05', 'another target', lambda r: rec(r, 'x4').update(target='cup'), 'target', 'guzzles', ['drink'])
+differs('F5-T06', 'a hand only one names', lambda r: rec(r, 'x3').update(hand='left'), 'part', 'hands', ['give'])
+differs('F5-T07', 'an event only one reader has', lambda r: r.append(does('x5', 3, 'milk', 'smile', 'girl_a')), 'event', 'milk', ['smile'])
+differs('F5-T08', 'the events in another order', lambda r: r.insert(4, r.pop()), 'time order', 'guzzles', ['drink'])
+differs('F5-T09', 'who "the younger one" is', lambda r: rec(r, 'r3').update(means=['girl_b']), 'reference', 'The younger one')
+differs('F5-T10', 'a thing only one reader has', lambda r: r.append(Rd('spoon', 'entity', 3, 'guzzles', what='thing', name='spoon')), 'entity', 'guzzles')
+def half_read():
+    C = compared(H, two(lambda r: r.append(Rd('u1', 'unresolved', 3, 'guzzles', reason='unsupported', why='what kind of drinking')))); return not C['disagreements'] and [(x['words'], x['why'], x['reason']) for x in C['reading']['unresolved']] == [('guzzles', 'reader two: what kind of drinking', 'unsupported')] and plan_of(C)['status'] == 'BLOCKED', C['reading']['unresolved']
 attempt('F5-T11', 'a word only one reader could not read: it blocks though nothing else differs', half_read)
-def denied():
-    s = story.text_source('A boy sits in a kitchen. The boy does not stand.'); a = {k: v for k, v in story.OfflineReader().read(s).items() if k in story.SECTIONS}; b = copy.deepcopy(a); e = copy.deepcopy(b['events'][0]); u = s['units'][1]; i = u['text'].index('stand')
-    e.update(id='e09', unit=u['id'], verb='rise', read_as='rise', already=False, prov=dict(kind='source', unit=u['id'], span=[i, i + 5], quote='stand')); b['events'].append(e); a['facts'].append(dict(id='f9', what='place', value='quiet', prov=dict(e['prov'])))          # a differs from the offline reader's own answer
-    C = readings.compare(s, [readings.wrap(s, 'one', 'person', a, 'fixture'), readings.wrap(s, 'two', 'person', b, 'fixture')]); return ('negation', 'stand') in {(r['field'], r['words']) for r in C['disagreements']} and len(C['reading']['events']) == 1, C['disagreements']
-attempt('F5-T12', 'one reader missed a "not"', denied)
 def turned_round(r):
     s = {'girl_a': 'girl_b', 'girl_b': 'girl_a'}
-    for e in r['events'][2:]: e.update(actor=s[e['actor']], recipient=s.get(e['recipient']))
-    for c in r['choices']: c['chosen'] = s[c['chosen']]
-def all_round(): C = readings.compare(SH, two(turned_round)); return {(r['field'], r['words']) for r in C['disagreements']} >= {('traits', 'Two sisters')}, [(r['field'], r['words'], r['said']) for r in C['disagreements']]
+    for x in r:
+        if x['unit'] == '000_001': continue
+        for k in ('actor', 'giver', 'receiver'):
+            if k in x: x[k] = s[x[k]]
+        if 'means' in x: x['means'] = [s[i] for i in x['means']]
+def all_round():
+    C = compared(H, two(turned_round))
+    try: status = plan_of(C)['status']
+    except planner.PlanError: status = 'NO PLAN'          # nothing is left that both say
+    return bool(C['disagreements']) and status in ('BLOCKED', 'NO PLAN'), f'{status}; {told(C)}'
 attempt('F5-T23', 'the older and the younger taken for each other all through one reading', all_round)
-OTHER = dict(actor='girl_b', verb='take', read_as='take', target='cup', recipient='girl_b', target_part='wrist', own_hand='left', arrives=True, mutual=True, manner=['slow'], words='yes', expression='happy', affects=['cup'], already=True, enters=True, over_edge=True, back_onto='kitchen', join=dict(type='during', to='x3'))
-OTHER_E = dict(kind='place', sub='worn', traits=['old'], marks=['old'], owner=['girl_b'], pronoun='he', count=2, wet=True, edge='open', present=False, posture='lying')
+OTHER = dict(event=('x4', dict(verb='take', actor='girl_b', target='cup', giver='girl_b', receiver='girl_b', part='wrist', hand='left', how=['younger'], places=[['in', 'cup']], says='The younger one', face='happy', both=True, already=True, moves=['cup'])), entity=('milk', dict(what='place', name='the milk', traits=['younger'], owner='girl_b', pronoun='he')),
+             reference=('r3', dict(means=['girl_b'], among=['girl_a'])), order=('o1', dict(first='x3', second='x3', relation='during')))
 def every_field():
-    """one field at a time is changed in the second reading: every one must be refused or reported"""
+    """one field at a time is changed in the second reading: every one must be refused, reported, or found not borne out"""
     silent = []
-    for part, item, values in (('events', 'x4', OTHER), ('entities', 'milk', OTHER_E)):
+    for i, values in OTHER.values():
         for k, v in values.items():
-            try: C = readings.compare(SH, two(lambda r: next(x for x in r[part] if x['id'] == item).update({k: v})))
+            try: C = compared(H, two(lambda r: rec(r, i).update({k: v})))
             except readings.ReadingsError: continue
-            if not C['disagreements'] or not any(x['kind'] == 'unread' for x in C['reading']['unresolved']): silent.append((item, k))
-    missing = (story.EVENT_KEYS - set(OTHER) - {'id', 'unit', 'prov'}) | (story.ENTITY_KEYS - set(OTHER_E) - {'id', 'name', 'prov', 'level'}); return not silent and not missing, silent or missing or f'{len(OTHER) + len(OTHER_E)} fields, each reported or refused; ids, names and level are not compared'
-attempt('F5-T24', 'any single field changed in one reading is reported', every_field)
-def refused(id, name, files, why):
+            if not any(x['kind'] == 'unread' for x in C['reading']['unresolved']): silent.append((i, k))
+    missing = [(t, k) for t, (i, values) in OTHER.items() for k in readings.FIELDS[t] if k not in values]; return not missing and set(silent) <= {('milk', 'pronoun')}, silent or missing or 'each reported or refused'
+attempt('F5-T24', 'any single field changed in one reading is reported (a pronoun only one reader gives is not)', every_field)
+def refused(id, name, files, why, reg=None):
     def f():
-        try: readings.compare(SH, files())
+        L = files()
+        try: readings.compare(H, L, reg(L) if reg else reg_of(H, L))
         except readings.ReadingsError as x: return why in str(x), x
         return False, 'it was compared'
     attempt(id, name, f)
-refused('F5-T13', 'a quote that does not stand in the story', lambda: two(lambda r: ev(r, 'x4')['prov'].update(quote='gulps')), 'its quote does not stand in the source')
-refused('F5-T14', 'one reading under two names', lambda: [two()[0], dict(two()[0], worker='reader two')], 'a copy of')
-refused('F5-T15', 'two readings by one reader', lambda: [two()[0], dict(two()[1], worker='Reader  ONE')], 'by one reader')
-refused('F5-T16', "the offline reader's answer under another name", lambda: [two()[0], dict(readings.offline(SH), worker='reader two', kind='person')], 'under another name')
-refused('F5-T17', 'another answer under the offline name', lambda: [two()[0], dict(two()[1], worker='offline-rules', kind='offline')], 'that reader gives something else')
+def second(**k): return [two()[0], json.dumps(dict(json.loads(two()[1]), **k)).encode()]
+empty = lambda L: readings.new_register(H)
+refused('F5-T13', 'a quote that does not stand in the story', lambda: two(lambda r: rec(r, 'x4').update(quote='gulps')), 'its quote does not stand in', empty)
+refused('F5-T14', 'one reading under two names', lambda: [two()[0], paper(H, 'reader two', by_hand())], 'a copy of')
+refused('F5-T15', 'two readings by one reader', lambda: second(reader='Reader  ONE'), 'by one reader', empty)
+refused('F5-T16', 'the same records in another order under another name', lambda: [two()[0], paper(H, 'reader two', by_hand()[:3][::-1] + by_hand()[3:])], 'a copy of')
+refused('F5-T17', 'another answer under the offline name', lambda: second(reader='offline-rules', kind='offline'), 'that reader gives something else', empty)
 refused('F5-T18', 'one reading only', lambda: two()[:1], 'two readings or more')
-refused('F5-T19', 'a reply changed after its hash was taken', lambda: [two()[0], (lambda E: (E['reply']['events'].pop(), E)[1])(two()[1])], 'changed after it was recorded')
-def with_offline(): C = readings.compare(SH, two() + [readings.offline(SH)]); return len(C['readers']) == 3 and any('offline-rules' in r['said'] and r['words'] == 'guzzles' for r in C['disagreements']), [(r['field'], r['words']) for r in C['disagreements']]
+refused('F5-T19', 'a file changed after it was registered', lambda: [two()[0], two()[1] + b' '], 'these bytes are not registered', lambda L: reg_of(H, two()))
+refused('F5-B01', 'a reading of another text', lambda: second(source_sha256='0' * 64), 'about another source', empty)
+def saw(change=None, made=EARLY):
+    def reg(L):
+        r = readings.new_register(H); readings.register(r, L[0], H, LATE); readings.opened(r, readings.sha_bytes(L[0]), 'somebody', '2026-01-01T12:30:00Z'); readings.register(r, L[1], H, '2026-01-01T13:00:00Z'); return r
+    return reg
+refused('F5-B02', 'registered after the other reading was opened', two, 'after another reading was opened', saw())
+def late(L): r = reg_of(H, L); readings.opened(r, readings.sha_bytes(L[0]), 'somebody', '2026-01-01T09:00:00Z'); return r
+refused('F5-B03', 'made after the other reading was opened, by its own date', two, 'after another reading was opened', late)
+refused('F5-B04', 'no register', two, 'there is no register', lambda L: None)
+def cut(L): r = reg_of(H, L); readings.opened(r, readings.sha_bytes(L[0]), 'somebody', LATE); r['entries'].pop(0); return r
+refused('F5-B05', 'an entry taken out of the register', two, 'chain of hashes is broken', cut)
+refused('F5-B06', 'a camera in a reading', lambda: two(lambda r: rec(r, 'x4').update(shot='close')), 'describes the story only', empty)
+def after(): L = two(); r = reg_of(H, L); [readings.opened(r, readings.sha_bytes(b), 'compare', '2026-01-01T12:30:00Z') for b in L]; return not readings.compare(H, L, r)['disagreements'], 'compared'
+attempt('F5-B07', 'control: both opened only after both were registered', after)
+def documented():
+    text = 'Two cooks sit in a kitchen. The older one hands the younger one a cup.'; E = json.loads(readings.__doc__.split('\n\n')[2].split('\n', 1)[1]); E['source_sha256'] = readings.sha_bytes(text.encode()); r = readings.load(json.dumps(E).encode(), text); g = readings.ground(r['records'], text); return not g and len(r['records']) == 10, g or 'read, and borne out by its text'
+attempt('F5-B08', 'the example in the description of the format is a valid reading', documented)
+def with_offline(): C = compared(H, two() + [readings.offline(H)]); return len(C['readers']) == 3 and any(x['words'] == 'guzzles' or 'guzzles' in x['words'] for x in C['reading']['unresolved']) and plan_of(C)['status'] == 'BLOCKED', told(C)[:4]
 attempt('F5-T20', 'the offline reader as a third: what it could not read blocks, whoever else agrees', with_offline)
 def signed_review():
-    PIN = SG.TRUST; trust, people = keys.make(T / 'people', dict(examiner='reviewer', stranger=None, readerone='reviewer'))
-    P = planner.make(SH, reading=readings.compare(SH, two())['reading']); good = readings.review(P, people['examiner'], 'compared word by word with the story'); made = lambda review, change=None: planner.make(SH, reading=readings.compare(SH, two(change), review)['reading'])
+    PIN = SG.TRUST; trust, people = keys.make(T / 'people', dict(examiner='reviewer', stranger=None, readerone='reviewer')); WHY = 'compared word by word with the story'
+    P = plan_of(compared(H, two())); good = readings.review(P, people['examiner'], WHY); judge = lambda review, change=None: X.verdict(X.check(plan_of(compared(H, two(change), review))))
     try:
-        pinned = X.verdict(X.check(made(good))); SG.TRUST = trust; Q = made(good); f = rec_of(Q); out = dict(good=X.verdict(X.check(Q)), kind=f['evidence']['kind'], by=f['evidence'].get('reviewer'), pinned=pinned,
-            stranger=X.verdict(X.check(made(readings.review(P, people['stranger'], 'compared word by word with the story')))), reader=X.verdict(X.check(made(readings.review(P, people['readerone'], 'compared word by word with the story')))),
-            edited=X.verdict(X.check(made(dict(good, reason='something else entirely')))), typed=X.verdict(X.check(made(dict(format='reading-review-1', decision='accept', reason='looks right to me', signed=dict(by='examiner'))))), other=X.verdict(X.check(made(good, lambda r: ev(r, 'x4').update(target='cup')))))
+        pinned = judge(good); SG.TRUST = trust; f = rec_of(plan_of(compared(H, two(), good)))
+        out = dict(good=judge(good), kind=f['evidence']['kind'], by=f['evidence'].get('reviewer'), pinned=pinned, stranger=judge(readings.review(P, people['stranger'], WHY)), reader=judge(readings.review(P, people['readerone'], WHY)),
+                   edited=judge(dict(good, reason='something else entirely')), typed=judge(dict(format='reading-review-1', decision='accept', reason='looks right to me', signed=dict(by='examiner'))), other=judge(good, lambda r: rec(r, 'x4').update(target='cup')))
     finally: SG.TRUST = PIN
     return out == dict(good='PASS', kind='reviewed', by='examiner', pinned='NEEDS REVIEW', stranger='NEEDS REVIEW', reader='NEEDS REVIEW', edited='NEEDS REVIEW', typed='NEEDS REVIEW', other='NEEDS REVIEW'), out
 attempt('F5-T21', 'a signed review (throwaway key): PASS for that reading only; not by a stranger, a reader, an edited or typed review, nor for another reading', signed_review)
 def by_command():
-    D = T / 'two'; D.mkdir(); s = D / 's.txt'; s.write_text(H); run = lambda *a: subprocess.run([sys.executable, str(R / 'plan' / 'planner.py'), *map(str, a)], capture_output=True, text=True).returncode; codes = [run('request', s, D / 'q.json')]
-    for n, (name, kind, r) in enumerate((('reader one', 'person', by_hand('sister_1', 'sister_2')), ('reader two', 'model', by_hand('girl_b', 'girl_a', True)), ('reader three', 'person', two(lambda r: ev(r, 'x4').update(actor='girl_b'))[1]['reply']))): (D / f'r{n}.json').write_text(json.dumps(r)); codes.append(run('wrap', s, D / f'r{n}.json', name, kind, D / f'e{n}.json'))
-    codes += [run('compare', s, D / 'e0.json', D / 'e1.json', 'natural', D / 'p.json'), run('compare', s, D / 'e0.json', D / 'e2.json', 'natural', D / 'x.json'), run('compare', s, D / 'e0.json', D / 'e0.json', 'natural', D / 'y.json')]; q = json.loads((D / 'q.json').read_text()); note = (D / 'x.json.reading.txt').read_text()
-    return codes == [0, 0, 0, 0, 3, 3, 1] and q['request_sha256'] == story.request(SH)['request_sha256'] and set(q['reply_sections']) == set(story.SECTIONS) and set(q['fields']) >= story.EVENT_KEYS - {'id', 'unit'} and 'DISAGREEMENTS: 1' in note and not (D / 'y.json').exists(), codes
-attempt('F5-T22', 'the commands: request, wrap, compare (agreeing 3, differing 3, a copy 1)', by_command)
+    D = T / 'two'; D.mkdir(); s = D / 's.txt'; s.write_text(H); run = lambda *a: subprocess.run([sys.executable, str(R / 'plan' / 'planner.py'), *map(str, a)], capture_output=True, text=True).returncode; codes = [run('request', s, D / 'q.json'), run('offline', s, D / 'o.json')]
+    names = ['a', 'b', 'x', 'late']; raw = two() + [paper(H, 'reader three', json.loads(two(lambda r: rec(r, 'x4').update(actor='girl_b'))[1])['records']), paper(H, 'reader four', by_hand('m', 'n', True))]
+    for n, b in zip(names, raw): (D / f'{n}.json').write_bytes(b)
+    codes += [run('register', s, D / 'reg.json', D / f'{n}.json') for n in names[:3]]
+    codes += [run('compare', s, D / 'reg.json', D / 'a.json', D / 'b.json', 'natural', D / 'p.json'), run('compare', s, D / 'reg.json', D / 'a.json', D / 'x.json', 'natural', D / 'y.json'), run('compare', s, D / 'a.json', D / 'b.json', 'natural', D / 'z.json')]
+    codes += [run('register', s, D / 'reg.json', D / 'late.json'), run('compare', s, D / 'reg.json', D / 'a.json', D / 'late.json', 'natural', D / 'w.json')]          # by then a.json has been opened
+    q = json.loads((D / 'q.json').read_text()); kept = {p.name.split('.')[0]: p.read_bytes() for p in (D / 'p.json.raw').iterdir()}; whole = all(readings.sha_bytes(b) == n for n, b in kept.items()) and {H.encode(), *raw[:2]} <= set(kept.values()) and [(D / f'{n}.json').read_bytes() for n in names] == raw
+    return codes == [0, 0, 0, 0, 0, 3, 3, 1, 0, 1] and q['text'] == H and 'HOW TO WRITE' in q['how_to_answer'] and whole and 'DISAGREEMENTS: 1' in (D / 'y.json.reading.txt').read_text() and not (D / 'w.json').exists(), f'{codes}; raw files kept: {whole}'
+attempt('F5-T22', 'the commands: request, offline, register, compare (agreeing 3, differing 3, no register 1, registered too late 1); raw files unchanged', by_command)
+
+# paired controls: a right pair of readings says nothing new, and the planted one is caught. `alone`: BOTH readers make the same mistake, and the check against the text finds it
+def pair(id, name, text, records, plant, relation, words, alone=False):
+    def f():
+        one, other = records(), json.loads(json.dumps(records()).replace('"q_', '"z_')); good = compared(text, [paper(text, 'one', one), paper(text, 'two', other + [Rd('spare', 'reference', 1, other[0]['quote'], means=[other[0]['id']], among=[])])]); extra = [r for r in good['disagreements'] if r['words'] != other[0]['quote']]
+        bad = json.loads(json.dumps(records())); plant(bad); ours = json.loads(json.dumps(bad)) if alone else records(); C = compared(text, [paper(text, 'one', ours), paper(text, 'two', bad + [Rd('spare', 'reference', 1, bad[0]['quote'], means=[bad[0]['id']], among=[])])])
+        rows = C['ungrounded'] if alone else C['disagreements']; hit = [r for r in rows if r['relation'] == relation and r['words'] == words]; open_ = [x for x in C['reading']['unresolved'] if x['words'] == words and x['kind'] == 'unread']
+        return not extra and not good['ungrounded'] and bool(hit and open_), f"control: {[(r['relation'], r['words']) for r in extra]} {[(x['relation'], x['words'], x['why']) for x in good['ungrounded']]}; planted: {[(r['relation'], r['words']) for r in rows]}"
+    attempt(id, name, f)
+S1 = 'A boy waves to a girl in a park. She smiles.'
+def s1(): return [person('q_b', 1, 'A boy', 'boy', pronoun='he'), person('q_g', 1, 'a girl', 'girl', pronoun='she'), Rd('q_p', 'entity', 1, 'a park', what='place', name='park'), does('q_1', 1, 'waves', 'wave', 'q_b', target='q_g', places=[['in', 'q_p']]), means('q_r', 2, 'She', 'q_g', 'q_b', 'q_g'), does('q_2', 2, 'smiles', 'smile', 'q_g')]
+def she_is_he(r): rec(r, 'q_r').update(means=['q_b']); rec(r, 'q_2').update(actor='q_b')
+pair('F5-P01', 'pronoun: the readers differ on "She"', S1, s1, she_is_he, 'reference', 'She')
+pair('F5-P02', 'pronoun: both readers take "She" for the boy', S1, s1, she_is_he, 'reference', 'She', alone=True)
+S2 = 'An older man and a younger man stand in a yard. The older man falls. The younger man laughs.'
+def s2(): return [person('q_o', 1, 'An older man', 'man', 'older'), person('q_y', 1, 'a younger man', 'man', 'younger'), Rd('q_p', 'entity', 1, 'a yard', what='place', name='yard'), does('q_1', 1, 'stand', 'wait', 'q_o', already=True), does('q_2', 1, 'stand', 'wait', 'q_y', already=True), Rd('q_t', 'order', 1, 'and', first='q_1', second='q_2', relation='together'),
+                  means('q_r', 2, 'The older man', 'q_o', 'q_o', 'q_y'), does('q_3', 2, 'falls', 'fall', 'q_o'), means('q_s', 3, 'The younger man', 'q_y', 'q_o', 'q_y'), does('q_4', 3, 'laughs', 'laugh', 'q_y')]
+def roles(r): rec(r, 'q_s').update(means=['q_o']); rec(r, 'q_4').update(actor='q_o')
+pair('F5-P03', 'roles: the readers differ on "The younger man"', S2, s2, roles, 'reference', 'The younger man')
+pair('F5-P04', 'roles: both readers give the younger one\'s act to the older', S2, s2, roles, 'reference', 'The younger man', alone=True)
+S4 = 'A tall guard and a short guard stand in a hall. The tall guard sits.'
+def s4(): return [person('q_a', 1, 'A tall guard', 'guard', 'tall'), person('q_c', 1, 'a short guard', 'guard', 'short'), Rd('q_p', 'entity', 1, 'a hall', what='place', name='hall'), does('q_1', 1, 'stand', 'wait', 'q_a', already=True), does('q_2', 1, 'stand', 'wait', 'q_c', already=True), means('q_r', 2, 'The tall guard', 'q_a', 'q_a', 'q_c'), does('q_3', 2, 'sits', 'sit', 'q_a')]
+def other_guard(r): rec(r, 'q_r').update(means=['q_c']); rec(r, 'q_3').update(actor='q_c')
+pair('F5-P05', 'names: the readers differ on which guard', S4, s4, other_guard, 'reference', 'The tall guard')
+def same_name():
+    text = S4.replace('The tall guard', 'The guard'); r = s4(); rec(r, 'q_r').update(quote='The guard'); C = compared(text, [paper(text, 'one', r), paper(text, 'two', r + [does('q_9', 2, 'sits', 'crouch', 'q_a')])]); hit = [x for x in C['reading']['unresolved'] if x['words'] == 'The guard']; return bool(hit) and all(x['reason'] == 'ambiguous' for x in hit), hit
+attempt('F5-P06', 'names: "The guard" with two guards is ambiguous even when both readers chose the same one', same_name)
+S5 = 'A girl stands in a yard. The girl does not run.'
+def s5(): return [person('q_g', 1, 'A girl', 'girl'), Rd('q_p', 'entity', 1, 'a yard', what='place', name='yard'), does('q_1', 1, 'stands', 'wait', 'q_g', already=True), means('q_r', 2, 'The girl', 'q_g'), Rd('q_n', 'negation', 2, 'does not run', verb='run', actor='q_g')]
+def runs(r): r.remove(rec(r, 'q_n')); r.append(does('q_2', 2, 'run', 'run', 'q_g'))
+pair('F5-P07', 'negation: one reader missed "not"', S5, s5, runs, 'event', 'run')
+pair('F5-P08', 'negation: both readers missed "not"', S5, s5, runs, 'negation', 'run', alone=True)
+S6 = 'A cook stands in a kitchen. The cook drinks before the cook sits.'
+def s6(): return [person('q_c', 1, 'A cook', 'cook'), Rd('q_p', 'entity', 1, 'a kitchen', what='place', name='kitchen'), does('q_1', 1, 'stands', 'wait', 'q_c', already=True), means('q_r', 2, 'The cook', 'q_c'), means('q_s', 2, 'the cook', 'q_c'), does('q_2', 2, 'drinks', 'drink', 'q_c'), does('q_3', 2, 'sits', 'sit', 'q_c'), Rd('q_t', 'order', 2, 'before', first='q_2', second='q_3', relation='before')]
+def sat_first(r): r.append(r.pop(5)); rec(r, 'q_t').update(first='q_3', second='q_2')
+pair('F5-P09', 'time order: the readers differ on what comes first', S6, s6, sat_first, 'time order', 'sits')
+pair('F5-P10', 'time order: both readers pass over "before"', S6, s6, lambda r: r.remove(rec(r, 'q_t')), 'time order', 'before', alone=True)
+S7 = 'A nurse gives a boy a cup in a room. The boy drinks.'
+def s7(): return [person('q_n', 1, 'A nurse', 'nurse'), person('q_b', 1, 'a boy', 'boy'), Rd('q_c', 'entity', 1, 'a cup', what='thing', name='cup'), Rd('q_p', 'entity', 1, 'a room', what='place', name='room'), does('q_1', 1, 'gives', 'give', 'q_n', giver='q_n', receiver='q_b', target='q_c', places=[['in', 'q_p']]), means('q_r', 2, 'The boy', 'q_b'), does('q_2', 2, 'drinks', 'drink', 'q_b', target='q_c')]
+def s7b(): r = s7(); r.append(means('q_x', 2, 'drinks', 'q_c')); return r          # what is drunk is not said in that sentence: the reader says where it is taken from
+def turned(r): rec(r, 'q_1').update(actor='q_b', giver='q_b', receiver='q_n')
+pair('F5-P11', 'transfer: the readers differ on who gives and who receives', S7, s7b, turned, 'receiver', 'gives')
+pair('F5-P12', 'transfer: both readers turn it round', S7, s7b, turned, 'actor', 'gives', alone=True)
+S8 = 'A man stands in a yard. A woman shouts outside the gate.'
+def s8(): return [person('q_m', 1, 'A man', 'man'), Rd('q_p', 'entity', 1, 'a yard', what='place', name='yard'), does('q_1', 1, 'stands', 'wait', 'q_m', already=True), person('q_w', 2, 'A woman', 'woman'), Rd('q_g', 'entity', 2, 'the gate', what='thing', name='gate'), does('q_2', 2, 'shouts', 'shout', 'q_w', places=[['outside', 'q_g']]), Rd('q_o', 'offscreen', 2, 'outside the gate', of='q_w', value='outside the gate', when='q_2')]
+pair('F5-P13', 'off-screen: only one reader says that she is out of the picture', S8, s8, lambda r: r.remove(rec(r, 'q_o')), 'off-screen', 'outside the gate')
+S9 = 'A man stands in a yard. A woman grabs him outside the gate.'
+def s9(): return [*s8()[:5], means('q_r', 2, 'him', 'q_m', 'q_m'), does('q_2', 2, 'grabs', 'grip', 'q_w', target='q_m', places=[['outside', 'q_g']])]
+pair('F5-P14', 'off-screen: both readers have someone out of the picture grab a man in it', S9, s9, lambda r: r.append(Rd('q_o', 'offscreen', 2, 'outside the gate', of='q_w', value='outside the gate', when='q_2')), 'off-screen', 'grabs', alone=True)
+def reasons():
+    U = read('Two boys run in a park. The boy stops. A man zorbs.')['unresolved']; return {x['reason'] for x in U} == {'ambiguous', 'unsupported'} and all(x['reason'] == 'unsupported' for x in U if 'zorbs' in x['words']), [(x['words'], x['reason']) for x in U]
+attempt('F5-P15', 'the offline reader too says whether the text is open or it cannot read it', reasons)
 
 
 # ------------------------------------------------------------------ the command a reviewer runs

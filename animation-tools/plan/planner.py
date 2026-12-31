@@ -2,14 +2,17 @@
 
   python3 plan/planner.py text STORY.txt SECONDS OUT.json          SECONDS: a number, or 'natural'
   python3 plan/planner.py chapter MANIFEST.json SEED.json SECONDS OUT.json
-  python3 plan/planner.py request STORY.txt OUT.json               what another reader (a person, a model) is given and must send back
-  python3 plan/planner.py wrap STORY.txt REPLY.json NAME KIND OUT.json     their answer as a reading file; KIND: person or model
-  python3 plan/planner.py compare STORY.txt READING1.json READING2.json ... SECONDS OUT.json    a plan from what the readings agree on (plan/readings.py);
-                                                                   a signed review file may stand among them
+  python3 plan/planner.py request STORY.txt OUT.json               what another reader (a person, a model) is given; how to answer is in it and in plan/readings.py
+  python3 plan/planner.py offline STORY.txt OUT.json               the offline reader's own reading in that format
+  python3 plan/planner.py register STORY.txt REGISTER.json READING.json    fingerprint a reading before anyone opens the other one (makes the register if new)
+  python3 plan/planner.py opened REGISTER.json READING.json NAME           write down that NAME was shown a reading
+  python3 plan/planner.py compare STORY.txt REGISTER.json READING1.json READING2.json ... SECONDS OUT.json    a plan from what the readings agree on;
+                                                                   a signed review file may stand among them. The register is told that they are open now
   python3 plan/planner.py review PLAN.json KEY NAME REASON OUT.json        sign the reading in a compared plan with your own key
   python3 plan/planner.py export PLAN.json OUT.py                  the SHOTS / STATES / ANCHORS file the older gates load
   python3 plan/planner.py declarative PLAN.json OUT.json           what this plan can fill of screenplay.json and scene.json
 
+compare also writes OUT.json.compared.json, and keeps the story, the register and every reading byte for byte in OUT.json.raw/ under their SHA-256.
 text, chapter and compare write OUT.json and, beside it, OUT.json.reading.txt: the people, things and events as they were read, and the exact words
 that stayed unresolved. Exit 0 only if nothing is unresolved and every rule passes; 3 when something is unresolved or for a person; 1 on FAIL.
 
@@ -415,9 +418,9 @@ def make(source, reader=None, seconds=None, reading=None):
     if not reading['events']: raise PlanError('PLN-02', 'at least one action read from the source', 'nothing was read: ' + '; '.join(f'"{x["words"]}" ({x["why"]})' for x in reading['unresolved'])[:600])
     people, props, places = cast(reading); start = opening(reading, people, props, places); B = Builder(reading, start); A = B.build(); give_time(A, reading)
     facts, light = world_facts(reading); order = [p['id'] for p in people]; axis = dict(left=order[0] if order else 'world', right=order[-1] if order else 'world', direction=[1, 0, 0], rule='the camera stays on one side of the line from left to right')
-    gaps = [dict(unit=g['between'][0], words=' to '.join(g['between']), why=f"the shot seed finds a gap here: comes in {', '.join(g['enter']) or 'nobody'}, goes {', '.join(g['leave']) or 'nobody'}; a person says whether a drawing is missing", kind='unknown') for g in source['gaps']]
+    gaps = [dict(unit=g['between'][0], words=' to '.join(g['between']), why=f"the shot seed finds a gap here: comes in {', '.join(g['enter']) or 'nobody'}, goes {', '.join(g['leave']) or 'nobody'}; a person says whether a drawing is missing", kind='unknown', reason='ambiguous') for g in source['gaps']]
     base = dict(format=X.FORMAT, rules=X.RULES, status='BLOCKED' if any(x['kind'] == 'unread' for x in reading['unresolved']) else 'COMPLETE', source=source, library=X.library_sha(), fps=[FPS, 1],
-                reader=dict(worker=reading['worker'], recorded_as=reading['recorded_as'], source_sha256=source['sha256'], cast=[dict(id=e['id'], kind=e['kind'], traits=e['traits'], owner=e['owner'], marks=e['marks']) for e in reading['entities']], account=reading['account'], choices=reading['choices'], noted=reading['noted'], readers=reading.get('readers', []), review=reading.get('review'), events=story.ledger(reading)),
+                reader=dict(worker=reading['worker'], recorded_as=reading['recorded_as'], source_sha256=source['sha256'], cast=[dict(id=e['id'], kind=e['kind'], traits=e['traits'], owner=e['owner'], marks=e['marks']) for e in reading['entities']], account=reading['account'], choices=reading['choices'], noted=reading['noted'], readers=reading.get('readers', []), relations=reading.get('relations', []), text_sha256=reading.get('text_sha256'), review=reading.get('review'), events=story.ledger(reading)),
                 world=dict(facts=facts), stage=dict(order=order, axis=axis), characters=people, props=props, places=places, opening=start, excluded=source['excluded'], unresolved=reading['unresolved'] + gaps)
     A, T, N = react(base, A, seconds); links, T = renumber(A, B.joins, T); links += [dict(action=a['id'], joins=[a['relations'][0]['to']], why=a['prov']['why']) for a in A if a['verb'] == 'show' and a['role'] == 'connecting']
     bs, span = beats(source, A, T, N); why = 'the length the caller asked for' if seconds is not None else 'the natural lengths in plan/actions.json, added up'
@@ -496,35 +499,49 @@ def readable(source, reading, P=None, F=(), error=None):
         L.append(f"  {u['id']}  {u['text']}")
         for e in reading['events']:
             if e['unit'] == u['id']: L.append(f"      {e['id']}  {describe(e)}" + (f" by the {e['target_part']}" if e['target_part'] else '') + (f"  how: {', '.join(e['manner'])}" if e['manner'] else '') + (f"  with the {e['own_hand']} hand" if e['own_hand'] else '') + (f"  moves: {', '.join(e['affects'])}" if e['affects'] else '') + (f'  says "{e["words"]}"' if e['words'] else '') + ('  (already going on)' if e['already'] else '') + f"   <- \"{e['prov'].get('quote')}\"")
-    L += ['', f'UNRESOLVED: {len(un)}'] + [f"  {x['unit']}  {x['kind'].upper()}  \"{x['words']}\"  {x['why']}" for x in un] + ['', 'RULES NOT PASSED'] + [f"  {f['rule']} {f['verdict']}  {f['entity']}: {f['observed']}" for f in F if f['verdict'] not in ('PASS', 'NOT APPLICABLE')]
+    L += ['', f'UNRESOLVED: {len(un)}'] + [f"  {x['unit']}  {x['kind'].upper()}, {x['reason']}  \"{x['words']}\"  {x['why']}" for x in un] + ['', 'RULES NOT PASSED'] + [f"  {f['rule']} {f['verdict']}  {f['entity']}: {f['observed']}" for f in F if f['verdict'] not in ('PASS', 'NOT APPLICABLE')]
     return '\n'.join(L) + '\n'
+def story_text(path): return Path(path).read_bytes().decode('utf-8')          # the bytes as they are: line ends count in the hash
 def readers_files(argv, load, dump):
     """the commands for other readers: what they are given, their answer as a file, a person's signature"""
-    if len(argv) == 3 and argv[0] == 'request': dump(argv[2], story.request(story.text_source(Path(argv[1]).read_text(encoding='utf-8'), 'typed story'))); return 0
-    if len(argv) == 6 and argv[0] == 'wrap' and argv[4] in ('person', 'model'):
-        source = story.text_source(Path(argv[1]).read_text(encoding='utf-8'), 'typed story'); E = readings.wrap(source, argv[3], argv[4], load(argv[2])); F = readings.check_file(source, E)
-        if F: print('\n'.join(F)); return 1
-        dump(argv[5], E); return 0
+    if len(argv) == 3 and argv[0] == 'request': dump(argv[2], readings.request(story_text(argv[1]))); return 0
+    if len(argv) == 3 and argv[0] == 'offline': Path(argv[2]).write_bytes(readings.offline(story_text(argv[1]))); return 0
+    if len(argv) == 4 and argv[0] in ('register', 'opened'):
+        try:
+            if argv[0] == 'opened': reg = readings.opened(load(argv[1]), readings.sha_bytes(Path(argv[2]).read_bytes()), argv[3]); dump(argv[1], reg); return 0
+            text = story_text(argv[1]); reg = load(argv[2]) if Path(argv[2]).exists() else readings.new_register(text)
+            dump(argv[2], readings.register(reg, Path(argv[3]).read_bytes(), text)); return 0
+        except readings.ReadingsError as x: print(f'NOT ENTERED. {x}'); return 1
     if len(argv) == 6 and argv[0] == 'review':
         sys.path.append(str(Path(__file__).resolve().parent.parent / 'studio')); import signer
         dump(argv[5], readings.review(load(argv[1]), signer.Signer(argv[2], argv[3]), argv[4])); return 0
     print(__doc__.split('\n\n')[1]); return 2
+def compared(argv, out, load, dump):
+    """the comparison the command line asks for: it keeps every raw file, and tells the register that the readings are open now"""
+    text = story_text(argv[1]); raw = {p: Path(p).read_bytes() for p in argv[2:-2]}; kinds = {p: load(p) for p in raw}; form = lambda p: kinds[p].get('format') if isinstance(kinds[p], dict) else None
+    signed = [kinds[p] for p in raw if form(p) == 'reading-review-1']; regs = [p for p in raw if form(p) == readings.REGISTER]; files = [raw[p] for p in argv[2:-2] if form(p) not in ('reading-review-1', readings.REGISTER)]
+    C = readings.compare(text, files, kinds[regs[0]] if len(regs) == 1 else None, signed[0] if signed else None)
+    keep = out.with_name(out.name + '.raw'); keep.mkdir(exist_ok=True)
+    for b, end in [(Path(argv[1]).read_bytes(), 'txt')] + [(b, 'json') for b in raw.values()]: (keep / f'{readings.sha_bytes(b)}.{end}').write_bytes(b)
+    reg = kinds[regs[0]]; known = {x['file_sha256'] for x in reg['entries'] if x['did'] == 'opened' and x['by'] == 'compare'}
+    for b in files:
+        if readings.sha_bytes(b) not in known: readings.opened(reg, readings.sha_bytes(b), 'compare')
+    dump(regs[0], reg); dump(out.with_name(out.name + '.compared.json'), {k: v for k, v in C.items() if k != 'reading'}); return C
 def main(argv):
     load = lambda p: json.loads(Path(p).read_text(encoding='utf-8')); dump = lambda p, o: Path(p).write_text(json.dumps(o, indent=1, sort_keys=True, ensure_ascii=False) + '\n', encoding='utf-8')
-    if argv and argv[0] in ('request', 'wrap', 'review'): return readers_files(argv, load, dump)
+    if argv and argv[0] in ('request', 'offline', 'register', 'opened', 'review'): return readers_files(argv, load, dump)
     if len(argv) >= 4 and argv[-2] != 'natural' and not re.fullmatch(r'\d+(\.\d+)?', argv[-2]): print('SECONDS is a number or natural'); return 2
     if len(argv) == 3 and argv[0] == 'export': Path(argv[2]).write_text(export(load(argv[1])), encoding='utf-8'); return 0
     if len(argv) == 3 and argv[0] == 'declarative': dump(argv[2], declarative(load(argv[1]))); return 0
     if len(argv) == 4 and argv[0] == 'text': source = story.text_source(Path(argv[1]).read_text(encoding='utf-8'), 'typed story')
     elif len(argv) == 5 and argv[0] == 'chapter': source = story.chapter_source(load(argv[1]), load(argv[2]))
-    elif len(argv) >= 6 and argv[0] == 'compare': source = story.text_source(Path(argv[1]).read_text(encoding='utf-8'), 'typed story')
+    elif len(argv) >= 6 and argv[0] == 'compare': source = story.text_source(story_text(argv[1]), 'typed story')
     else: print(__doc__.split('\n\n')[1]); return 2
     out = Path(argv[-1]); out.unlink(missing_ok=True); note = out.with_name(out.name + '.reading.txt'); C = None          # an old plan never stands in for a failed run
     if argv[0] == 'compare':
-        files = [load(p) for p in argv[2:-2]]; signed = [x for x in files if isinstance(x, dict) and x.get('format') == 'reading-review-1']
-        try: C = readings.compare(source, [x for x in files if x not in signed], signed[0] if signed else None)
+        try: C = compared(argv, out, load, dump)
         except readings.ReadingsError as x: text = f'RESULT: NO PLAN. The readings cannot be used. {x}\n'; note.write_text(text, encoding='utf-8'); print(text); return 1
-        reading = C['reading']; dump(out.with_name(out.name + '.compared.json'), {k: v for k, v in C.items() if k != 'reading'})
+        reading = C['reading']
     else: reading = story.OfflineReader().read(source)
     more = readings.readable(C) if C else ''
     try: P = make(source, seconds=None if argv[-2] == 'natural' else float(argv[-2]), reading=reading)

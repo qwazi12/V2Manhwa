@@ -34,7 +34,7 @@ MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoo
 RELATIONS = ('after', 'once', 'during', 'with', 'before', 'answers')
 PLAIN = ('a', 'an', 'the', 'and', 'but', 'then')          # the only words of a source that may be left without a place in the reading: they carry no event, person, number, time or place
 HOW = set('plain unresolved fact named trait owner count picked verb join manner actor target recipient back_onto affects target_part own_hand expression words record'.split())
-WHY_UNREAD = ('unread', 'ambiguous', 'unknown')
+WHY_UNREAD = ('unread', 'ambiguous', 'unknown'); REASON = dict(unread='unsupported', ambiguous='ambiguous', unknown='ambiguous')
 PRESENCE = ('present', 'absent')          # existence only; what is seen is worked out from the camera, later
 ROLES = ('told', 'connecting', 'consequence', 'reaction', 'closing')
 MODES = ('plant', 'slide', 'grip', 'touch', 'rest')
@@ -334,7 +334,7 @@ SHAPE = dict(
     connecting=dict(action=S, joins=list, why=S),
     shots=dict(id=S, beats=list, units=list, f=list, start_i=I, purpose=S, size=S, angle=S, move=S, lens=I, axis=dict, focus=S, part=S, extra=list, actions=list, eyelines=list, off_camera=list, compose=S, light=S, beat=S,
                feel=S, why=S, entry=list, exit=list, transition=S, prov=dict),
-    excluded=dict(unit=S, reason=S), unresolved=dict(unit=S, words=S, why=S, kind=S))
+    excluded=dict(unit=S, reason=S), unresolved=dict(unit=S, words=S, why=S, kind=S, reason=S))
 TOP = set(SHAPE) | set('format rules status presence source reader library fps seconds seconds_prov world stage opening timing plan_sha256'.split())
 MAY_BE_EMPTY = set('traits relations owner manner affects extra eyelines off_camera entry exit holds connecting excluded unresolved props reactions contacts surfaces actions units characters joins'.split())
 BLANK = re.compile(r'\s*(tbd|todo|\?+|n/?a|none|null|unknown|placeholder|\.\.\.)?\s*', re.I)
@@ -429,6 +429,7 @@ def coverage(V, J):
             ok = any(a <= m.start() and m.end() <= b for a, b in claimed) or any(w in x['words'].lower() for x in unread.get(u, []))
             J.one(ok, u, 'every word that can be an action is claimed by one, or noted as something else', f'nothing in the plan comes from the word "{m[0]}"')
     for x in P['unresolved']: J.one(False, x['unit'], 'everything in the source is understood', f'"{x["words"]}": {x["why"]}', review=True)
+    for x in P['unresolved']: J.one(x['kind'] in WHY_UNREAD and x['reason'] in ('ambiguous', 'unsupported'), x['unit'], 'says whether the text is open or the reader cannot read it', f"{x['kind']}, {x['reason']}")
     blocked = any(x['kind'] == 'unread' for x in P['unresolved']); J.one(P['status'] == ('BLOCKED' if blocked else 'COMPLETE'), 'status', 'BLOCKED while any words of the source are unread, else COMPLETE', P['status'])
 
 
