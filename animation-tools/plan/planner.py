@@ -485,12 +485,12 @@ def declarative(P):
 def readable(source, reading, P=None, F=(), error=None):
     """what was read, in words a person can compare with their own list, and the exact words that were not"""
     E = {k: [e for e in reading['entities'] if e['kind'] == k] for k in ('character', 'prop', 'place', 'surface')}; un = P['unresolved'] if P else reading['unresolved']; L = [f"RESULT: {error or P['status'] + ', ' + X.verdict(F)}", '']
-    for title, k in (('PEOPLE', 'character'), ('THINGS', 'prop'), ('PLACES', 'place'), ('SURFACES', 'surface')): L += [title] + [f"  {e['id']}  \"{e['prov'].get('quote')}\"" + (f"  {e['level']}" if e['level'] else '') for e in E[k]] + ([] if E[k] else ['  none']) + ['']
+    for title, k in (('PEOPLE', 'character'), ('THINGS', 'prop'), ('PLACES', 'place'), ('SURFACES', 'surface')): L += [title] + [f"  {e['id']}  \"{e['prov'].get('quote')}\"" + (f"  {e['level']}" if e['level'] else '') + (f"  of {', '.join(e['owner'])}" if e['owner'] else '') + (f"  described: {', '.join(e['traits'])}" if e['traits'] else '') for e in E[k]] + ([] if E[k] else ['  none']) + ['']
     L.append('EVENTS, IN TOLD ORDER')
     for u in source['units']:
         L.append(f"  {u['id']}  {u['text']}")
         for e in reading['events']:
-            if e['unit'] == u['id']: L.append(f"      {e['id']}  {describe(e)}" + (f" by the {e['target_part']}" if e['target_part'] else '') + (f'  says "{e["words"]}"' if e['words'] else '') + ('  (already going on)' if e['already'] else '') + f"   <- \"{e['prov'].get('quote')}\"")
+            if e['unit'] == u['id']: L.append(f"      {e['id']}  {describe(e)}" + (f" by the {e['target_part']}" if e['target_part'] else '') + (f"  how: {', '.join(e['manner'])}" if e['manner'] else '') + (f"  with the {e['own_hand']} hand" if e['own_hand'] else '') + (f"  moves: {', '.join(e['affects'])}" if e['affects'] else '') + (f'  says "{e["words"]}"' if e['words'] else '') + ('  (already going on)' if e['already'] else '') + f"   <- \"{e['prov'].get('quote')}\"")
     L += ['', f'UNRESOLVED: {len(un)}'] + [f"  {x['unit']}  {x['kind'].upper()}  \"{x['words']}\"  {x['why']}" for x in un] + ['', 'RULES NOT PASSED'] + [f"  {f['rule']} {f['verdict']}  {f['entity']}: {f['observed']}" for f in F if f['verdict'] not in ('PASS', 'NOT APPLICABLE')]
     return '\n'.join(L) + '\n'
 def main(argv):
