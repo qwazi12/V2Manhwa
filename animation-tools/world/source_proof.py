@@ -1,0 +1,435 @@
+"""Exact registered source-evidence receipts for authored world inputs.
+
+A ledger binds the ORIGINAL registered raw candidate, its exact story/plan/
+stage and exhaustive typed fields with native scope. A typed authored output
+is a byte-identical copy descended from that raw input and this ledger. This
+avoids a circular target fingerprint without granting authority to arbitrary
+unregistered text. The role signature binds every value/source/span and all
+raw parent versions. Derived world products replay the existing compiler or
+wind adapter and inherit exact upstream source evidence, never new source facts.
+No visual, physical, release or material-measurement approval is supplied.
+"""
+import json,sys,hashlib
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'world')]
+from manifest import Manifest
+from assets import pack_gate as PG
+from finish import cel_on_record as CEL
+from plan import schema as PLAN
+from world import plan_world as PW,wind_adapter as WIND
+from grey3d.motion3_clock import MotionClock,export_rate
+
+RULES='world-source-1'
+FORMAT='world-source-evidence-1'
+KIND='world-source-evidence'
+ASSUMPTION='world-engineering-assumption-1'
+TARGETS={'world-directives':'world-directives-1','background-layout':'background-layout-1',
+         'actor-state-plan':'actor-state-plan-1','air-spec':'motion3-air-1','air-roster':'air-roster-1'}
+DERIVED={'actor-state-plan':'actor-state-plan.json','air-spec':'air-spec.json','air-roster':'air-roster.json','world-compile':'world-compile.json'}
+ROOTFIELDS={
+ 'world-directives-1':({'format','plan_sha256','stage_sha256','actors','props','air'},{'format','plan_sha256','stage_sha256'}),
+ 'background-layout-1':({'format','scene','parents','locations','objects','surface_materials','anchors','shots'},{'format','parents'}),
+ 'actor-state-plan-1':({'format','cast','events','props','world_object_ids','cuts'},{'format'}),
+ 'motion3-air-1':({'format','gravity_mps2','field','entities'},{'format'}),
+ 'air-roster-1':({'format','entities'},{'format'}),
+ 'wind-1':({'format','spans'},{'format'}),
+ 'wind-authoring-1':({'format','source','commit','motion_sha256','field_sha256','events','gusts','ramps'},{'format','motion_sha256','field_sha256'}),
+ 'wind-adapter-contract-1':({'format','source','motion_sha256','units','basis','hz','samples_n','span_convention','between_samples','events','gusts','ramps'},
+                           {'format','source','motion_sha256','units','basis','hz','samples_n'}),
+}
+MAX_FIELDS=100000
+class Invalid(ValueError):pass
+class Hold(ValueError):pass
+
+def need(ok,msg):
+    if not ok:raise Invalid(msg)
+def text(s):return isinstance(s,str) and any(x.isalnum() for x in s)
+def canon(d):return json.dumps(d,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+def digest(d):return hashlib.sha256(canon(d)).hexdigest()
+def same(a,b):return canon(a)==canon(b)
+def pin(a):return CEL.pin(a)
+def esc(x):return str(x).replace('~','~0').replace('/','~1')
+def pointer(doc,path):
+    need(isinstance(path,str) and path.startswith('/'),'invalid JSON pointer')
+    v=doc
+    for q in path[1:].split('/'):
+        k=q.replace('~1','/').replace('~0','~')
+        need(esc(k)==q,'noncanonical JSON pointer')
+        if isinstance(v,list):
+            need(k.isdecimal() and str(int(k))==k and int(k)<len(v),'source array pointer missing')
+            v=v[int(k)]
+        else:
+            need(isinstance(v,dict) and k in v,'source field pointer missing');v=v[k]
+    return v
+def selected(rec,ref,kinds,label):
+    need(isinstance(ref,dict) and ref.get('id') in rec,label+' unregistered source')
+    p,a=rec[ref['id']]
+    need(a['kind'] in kinds and same(pin(a),ref),label+' stale/wrong kind/version/hash/fingerprint')
+    return p,a
+def direct(a,id):return id in {r['id'] for r in a['parents']}
+def require_direct(a,ids,label):need(all(direct(a,i) for i in ids),label+' not exact direct input')
+def assert_live(c,kind=None):
+    need(c.m is not None and c.id,'ordinary manifest context required')
+    m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
+    need(m.d.get('project')==c.m.d.get('project'),'manifest project changed')
+    rec=PG._closure(m,c.id,PG._declared(c))
+    need(all(c.m.d['artifacts'].get(i)==a for i,(p,a) in rec.items()),'stale live context')
+    p,a=rec[c.id]
+    need(p==Path(c.file).resolve() and (kind is None or a['kind']==kind),'wrong current artifact')
+    return m,rec,a,p
+def unchanged(c,m,rec):
+    m2=Manifest(m.path,project=m.project,trust=m.trust)
+    need(PG._closure(m2,c.id,PG._declared(c))==rec,'input changed during source proof')
+def one(a,rec,kind):
+    ids=[p['id'] for p in a['parents'] if rec[p['id']][1]['kind']==kind]
+    need(len(ids)==1,'exact one direct '+kind+' required')
+    return ids[0]
+def data_format(a,rec,fmt,kinds=None):
+    found=[]
+    for r in a['parents']:
+        p,b=rec[r['id']]
+        if b['kind'] not in (kinds or {'data'}) or p.suffix.lower()!='.json':continue
+        d=CEL.read(p)
+        if isinstance(d,dict) and d.get('format')==fmt:found.append((r['id'],d))
+    need(len(found)==1,'exact one direct '+fmt+' data input required')
+    return found[0]
+
+def context(ledger,rec,a):
+    C=ledger['context'];need(set(C) in ({'story','plan','stage'},{'story','plan','stage','motion'}),'bad source context fields')
+    values={}
+    for role,kinds in (('story',{'data'}),('plan',{'plan-2'}),('stage',{'stage'}),('motion',{'motion'})):
+        if role not in C:continue
+        p,b=selected(rec,C[role],kinds,role);require_direct(a,[b['id']],'ledger context');values[role]=CEL.read(p)
+    story,P,S=values['story'],values['plan'],values['stage']
+    need(story.get('format')=='story-source-1' and story.get('sha256')==PLAN.sha(story['units']),'story source semantic seal invalid')
+    need(P.get('format')=='plan-2' and P.get('plan_sha256')==PLAN.sha({k:v for k,v in P.items() if k!='plan_sha256'})
+         and same(P.get('source'),story),'plan is not exact current registered story source')
+    need(S.get('format')=='stage-1' and (S.get('source') or {}).get('plan_sha256')==P['plan_sha256'],'stage differs from source plan')
+    require_direct(rec[C['plan']['id']][1],[C['story']['id']],'plan story')
+    require_direct(rec[C['stage']['id']][1],[C['plan']['id']],'stage plan')
+    clock=MotionClock(S['hz'],S['samples_n']);rate=export_rate(P['timing']['hz']);step=clock.hz/rate
+    need(step.denominator==1 and P['timing']['frames']*step==clock.terminal_i,'source/native clock mismatch')
+    step=int(step)
+    if 'motion' in values:
+        M=values['motion'];need(M.get('format')=='motion-3' and M.get('basis')=='rh-yup-m' and MotionClock.from_motion(M)==clock,'native context motion clock differs')
+        need((M.get('parents') or {}).get('stage')==hashlib.sha256(json.dumps(S,sort_keys=True,separators=(',',':')).encode()).hexdigest(),'native context motion stage differs')
+        require_direct(rec[C['motion']['id']][1],[C['stage']['id']],'motion stage')
+    units=story['units'];by={u['id']:u for u in units}
+    need(len(by)==len(units) and all(isinstance(u.get('text'),str) for u in units),'invalid story source unit roster')
+    omitted={r['unit'] for r in P.get('excluded',[]) if 'unit' in r}|{r['unit'] for r in story.get('excluded',[]) if 'unit' in r}
+    first={};shots={};at=0
+    for q in P['shots']:
+        l,r=q['f'];need(type(l) is type(r) is int and l==at and l<r and r<=P['timing']['frames'],'plan shot partition differs')
+        lo,hi=l*step,r*step;shots[q['id']]=[lo,hi if hi==clock.terminal_i else hi-1];at=r
+        for u in q['units']:
+            need(u in by and u not in omitted,'unknown/excluded source unit in shot')
+            first.setdefault(u,lo)
+    need(at==P['timing']['frames'],'plan shot scope incomplete')
+    need([(q['id'],q['i']) for q in S['shots']]==[(q['id'],[v*step for v in q['f']]) for q in P['shots']],'stage shot scope differs from source plan')
+    return values,clock,by,first,shots
+
+def scoped(v,span,end):
+    if isinstance(v,dict) and 'i' in v:
+        i=v['i']
+        if type(i) is int:i=[i,i]
+        need(isinstance(i,list) and len(i)==2 and all(type(x) is int for x in i) and 0<=i[0]<=i[1]<=end,'invalid authored native scope')
+        return i
+    return span
+def slots(payload,end,shots):
+    fmt=payload.get('format');need(fmt in ROOTFIELDS,'unsupported authored target format')
+    required,header=ROOTFIELDS[fmt]
+    need(set(payload)<=required,'unknown authored target fields')
+    result={};missing=[('/'+k,'missing required field') for k in sorted(required-set(payload))]
+    def leaf(path,value,span):
+        need(len(result)<MAX_FIELDS,'source proof field budget exceeded')
+        result[path]=dict(path=path,scope=list(span),value_sha256=digest(value))
+    def walk(v,path,span):
+        span=scoped(v,span,end)
+        if isinstance(v,dict) and v:
+            if path.startswith('/shots/') and v.get('id') in shots:span=shots[v['id']]
+            for k,x in sorted(v.items()):
+                q=path+'/'+esc(k)
+                if k=='samples' and isinstance(x,list) and x and all(isinstance(y,dict) and type(y.get('i')) is int for y in x):
+                    ticks=[r['i'] for r in x];need(ticks==sorted(set(ticks)) and 0<=ticks[0]<=ticks[-1]<=end,'invalid sampled field clock')
+                    # Whole exact typed series is one obligation; no individual
+                    # sample can be omitted or edited under the same digest.
+                    leaf(q,x,[ticks[0],ticks[-1]])
+                else:walk(x,q,span)
+        elif isinstance(v,list) and any(isinstance(x,dict) for x in v):
+            for i,x in enumerate(v):walk(x,path+'/'+str(i),span)
+        else:leaf(path,v,span)
+    for k in sorted(set(payload)-header):walk(payload[k],'/'+esc(k),[0,end])
+    return result,missing
+
+def completeness(d,S,P,clock):
+    """Unwaivable missing authoring/coverage; structural kernels still judge physics."""
+    bad=[];fmt=d['format'];end=clock.terminal_i
+    def miss(path,msg):bad.append((path,msg))
+    def fields(path,row,want):
+        if not isinstance(row,dict):miss(path,'missing typed record');return
+        for k in sorted(set(want)-set(row)):miss(path+'/'+k,'missing required field')
+    if fmt=='world-directives-1':
+        cast={p['id'] for p in S['people']};props={p['id'] for p in S['things']};objects={p['id'] for p in S['objects']}
+        actors=d.get('actors',{});things=d.get('props',{});air=d.get('air')
+        need(isinstance(actors,dict) and isinstance(things,dict) and set(actors)<=cast and set(things)<=props,'foreign directive actor/prop')
+        for w in sorted(cast):
+            rows=actors.get(w)
+            if not isinstance(rows,list) or not rows:miss('/actors/'+esc(w),'missing actor directive');continue
+            timeline=PW.intervals(rows,clock,w)
+            # Current authored stage solver only admits all-present cast; any
+            # future lifecycle adapter must provide exact native presence.
+            presence=P['presence'].get(w,[]);rate=clock.hz/export_rate(P['timing']['hz']);present=set()
+            for p in presence:
+                if p['state']=='present':
+                    a,b=[int(v*rate) for v in p['f']];present.update(range(a,b+(b==end)))
+            if any((timeline[k] is not None)!=(k in present) for k in range(end+1)):miss('/actors/'+esc(w),'incomplete or foreign present actor spans')
+            for j,q in enumerate(rows):fields(f'/actors/{esc(w)}/{j}',q,('i','condition','intent','attention','breathing','source'))
+        for w in sorted(props):fields('/props/'+esc(w),things.get(w),('source','max_speed_mps','attachments'))
+        fields('/air',air,('source','scope','entities','coverage','gravity_mps2','field'))
+        if isinstance(air,dict) and all(k in air for k in ('scope','entities','coverage','field')):
+            scope=PW.roster(air['scope'],'source effect scope');entity=PW.roster(air['entities'],'source entities');coverage=PW.roster(air['coverage'],'effect coverage')
+            if set(scope)!=set(entity) or not scope:miss('/air/scope','missing/foreign air entities or empty roster')
+            if set(coverage)!=cast|props|objects:miss('/air/coverage','incomplete cast/prop/set effect inventory')
+            for j,e in enumerate(air['entities']):
+                mode=e.get('mode');req={'tether':{'anchor','mass_kg','drag_kg_s','length_m','rest_world','stiffness_N_m','damping_kg_s','initial_tip_offset_m','initial_tip_velocity_mps','exposure'},'free':{'mass_kg','drag_kg_s','initial_position_m','initial_velocity_mps','settle_surface','exposure'},'rigid':{'position_m'}}.get(mode)
+                if req is None:miss(f'/air/entities/{j}','unsupported material mode')
+                else:fields(f'/air/entities/{j}',e,req|{'id','kind','mode','material_source'})
+            f=air['field']
+            if not isinstance(f,dict) or not f.get('samples'):miss('/air/field','missing independent field samples')
+    elif fmt=='background-layout-1':
+        for j,r in enumerate(d.get('locations',[])):
+            fields(f'/locations/{j}',r,('id','palette','sky','states'))
+            states=r.get('states',[])
+            if [q.get('i') for q in states]!=list(range(end+1)):miss(f'/locations/{j}/states','incomplete native environment state track')
+        if not d.get('locations'):miss('/locations','missing independent location inventory')
+        for j,r in enumerate(d.get('objects',[])):fields(f'/objects/{j}',r,('id','location','role'))
+        for j,r in enumerate(d.get('shots',[])):fields(f'/shots/{j}',r,('id','location'))
+        for j,r in enumerate(d.get('anchors',[])):fields(f'/anchors/{j}',r,('id','surface','local'))
+    elif fmt=='actor-state-plan-1':
+        if {q.get('id') for q in d.get('cast',[])}!={q['id'] for q in S['people']}:miss('/cast','incomplete independent stage cast')
+        for j,r in enumerate(d.get('cast',[])):
+            fields(f'/cast/{j}',r,('id','role','lifecycle','states'))
+            for k,q in enumerate(r.get('states',[])):fields(f'/cast/{j}/states/{k}',q,('i','id','state','condition','conscious','intent','attention','posture','action','source'))
+    elif fmt=='air-roster-1':
+        if not d.get('entities'):miss('/entities','empty material roster requires independent evidence')
+        for j,r in enumerate(d.get('entities',[])):fields(f'/entities/{j}',r,('id','kind','mode','source','source_sha256'))
+    elif fmt=='motion3-air-1':
+        if not d.get('entities'):miss('/entities','empty material spec requires independent evidence')
+        if not isinstance(d.get('field'),dict) or not d['field'].get('samples'):miss('/field','missing authored field samples')
+    return bad
+
+def quote(values,first,by,unit,span,quote,scope):
+    need(unit in by and unit in first and first[unit]<=scope[0],'source unit is excluded, not shown yet, or future')
+    t=by[unit]['text'];need(isinstance(span,list) and len(span)==2 and all(type(v) is int for v in span) and 0<=span[0]<span[1]<=len(t)
+         and text(quote) and t[span[0]:span[1]]==quote,'source quote/span is not exact current source')
+def approval_facts(ledger):
+    r=ledger['raw']
+    return dict(action='approve-world-source-evidence',artifact=r['id'],version=r['version'],fingerprint=r['fp'],sha256=r['sha256'],
+                gate='source-proof',rule_version=RULES,unit='typed-world-fields',units=[x['path'] for x in ledger['claims']],decision='source-proof-approved',
+                evidence=digest({k:v for k,v in ledger.items() if k!='approval'}))
+def literal(value,quote_text):
+    if isinstance(value,str):return value==quote_text
+    try:return same(value,json.loads(quote_text))
+    except ValueError:return False
+
+def ledger_inspect(c):
+    m,rec,a,p=assert_live(c,KIND);d=CEL.read(p)
+    need(set(d)=={'format','raw','context','author','claims','approval'} and d['format']==FORMAT and text(d['author']) and isinstance(d['claims'],list),'invalid source ledger format')
+    rawpath,rawa=selected(rec,d['raw'],{'data','wind-source','wind-contract','wind-authoring'},'raw authored target')
+    require_direct(a,[rawa['id']],'raw authored candidate')
+    payload=CEL.read(rawpath);values,clock,by,first,shots=context(d,rec,a);P=values['plan'];S=values['stage']
+    need(payload.get('format') in ROOTFIELDS,'unsupported source ledger target')
+    if payload['format']=='world-directives-1':
+        need(payload.get('plan_sha256')==d['context']['plan']['sha256'] and payload.get('stage_sha256')==d['context']['stage']['sha256'],'authored directive plan/stage hash differs')
+    if payload['format'] in ('wind-adapter-contract-1','wind-authoring-1'):
+        need('motion' in d['context'] and payload.get('motion_sha256')==WIND.digest(values['motion']),'wind contract motion mismatch')
+    expected,missing=slots(payload,clock.terminal_i,shots);missing+=completeness(payload,S,P,clock)
+    claims={};used={rawa['id'],*[r['id'] for r in d['context'].values()]};owner=False;verified_design=set()
+    source_pins=set();independent_checked=set()
+    for r in d['claims']:
+        need(set(r)=={'path','scope','value_sha256','relation','evidence'} and r['path'] in expected and r['path'] not in claims,'foreign/duplicate authored field claim')
+        want=expected[r['path']];need(r['scope']==want['scope'] and r['value_sha256']==want['value_sha256'],'claim scope or typed value differs')
+        value=pointer(payload,r['path']);E=r['evidence'];ref=E.get('artifact') or {};relation=r['relation']
+        ep,ea=selected(rec,ref,{'data','character-sheet','asset-catalog'},'field evidence')
+        need(ea['id']!=rawa['id'] and ea['id']!=a['id'] and direct(a,ea['id']),'source is not independent registered direct evidence')
+        if ea['id'] not in independent_checked:
+            ancestors=PG._closure(m,ea['id'],PG._declared(c))
+            need(rawa['id'] not in ancestors,'evidence depends on target candidate')
+            independent_checked.add(ea['id'])
+        used.add(ea['id']);source_pins.add(ea['sha256'])
+        unit=E.get('unit');need(unit in first and first[unit]<=want['scope'][0],'future/excluded/wrong chapter source unit')
+        if relation=='source-quote':
+            need(set(E)=={'artifact','unit','span','quote'} and ea['id']==d['context']['story']['id'],'quote is not the independently registered story source')
+            quote(values,first,by,unit,E['span'],E['quote'],want['scope'])
+            need(literal(value,E['quote']),'observed quote does not literally support typed value; use explicitly authored inference')
+        elif relation=='panel-description':
+            need(set(E)=={'artifact','unit','pointer'} and ea['kind']=='data' and by[unit].get('kind')=='panel' and by[unit].get('record_sha256')==ea['sha256'],'source analysis is not exact current panel record')
+            need(same(pointer(CEL.read(ep),E['pointer']),value),'panel description field differs from authored value')
+        elif relation=='approved-design':
+            need(set(E)=={'artifact','unit','pointer'} and ea['kind'] in ('character-sheet','asset-catalog'),'wrong approved design evidence type')
+            v=CEL.read(ep);sourcepath=E['pointer']
+            allow=('/palette/','/costume/') if ea['kind']=='character-sheet' else ('/materials/','/body/','/states/','/props/')
+            need(any(sourcepath.startswith(k) for k in allow),'not a design/material fact')
+            if ea['id'] not in verified_design:
+                if ea['kind']=='character-sheet':need(c.found(ea['id'],'character-sheet')=='PASS','approved design lacks current exact witness')
+                else:
+                    from gateset import Ctx
+                    F=PG.catalog(Ctx(c.root,c.project,ep,m=m,id=ea['id']))
+                    need(F and all(x['verdict']=='PASS' for x in F),'approved material catalog lacks exact signed/witnessed proof')
+                verified_design.add(ea['id'])
+            need(same(pointer(v,sourcepath),value),'approved design field differs')
+            # The material belongs to the precise actor, not another valid sheet.
+            bits=r['path'].split('/')
+            who=bits[2].replace('~1','/').replace('~0','~') if len(bits)>2 and bits[1]=='actors' else None
+            if len(bits)>3 and bits[1]=='air' and bits[2] in ('entities','scope'):
+                who=(pointer(payload,'/'+'/'.join(bits[1:4])).get('anchor') or {}).get('actor')
+            need(who is not None and who==v.get('actor',v.get('character')),'approved design material has no exact same-actor owner')
+        elif relation=='engineering-assumption':
+            owner=True
+            need(set(E)=={'artifact','unit','claim'} and ea['kind']=='data','wrong engineering assumption evidence')
+            s=CEL.read(ep)
+            need(set(s)=={'format','story','author','claims'} and s['format']==ASSUMPTION and same(s['story'],d['context']['story']) and text(s['author']),'bad independent authored assumption artifact')
+            A={q['id']:q for q in s['claims']};need(len(A)==len(s['claims']) and E['claim'] in A,'missing/duplicate exact engineering claim')
+            q=A[E['claim']]
+            need(set(q)=={'id','path','scope','value','method','units','reason','unit','span','quote'} and q['path']==r['path'] and q['scope']==r['scope'] and same(q['value'],value)
+                 and q['unit']==unit and q['method'] in ('engineering-model','author-choice','known-fixture') and text(q['units']) and text(q['reason']),'assumption not independently scoped to this exact field/value')
+            quote(values,first,by,unit,q['span'],q['quote'],want['scope'])
+            if q['method']=='known-fixture':missing.append((r['path'],'synthetic fixture evidence only'))
+        elif relation=='artifact-hash':
+            owner=True
+            need(set(E)=={'artifact','unit'} and r['path'].endswith('/source_sha256') and value==ea['sha256'] and ea['kind'] in ('data','character-sheet','asset-catalog'),'artifact hash does not identify this exact source')
+            if ea['kind']=='data':
+                ev=CEL.read(ep)
+                need((ev.get('format')==ASSUMPTION and same(ev.get('story'),d['context']['story'])) or
+                     (by[unit].get('kind')=='panel' and by[unit].get('record_sha256')==ea['sha256']),'material source hash is not a current independent assumption or description')
+            elif ea['id'] not in verified_design:
+                if ea['kind']=='character-sheet':need(c.found(ea['id'],'character-sheet')=='PASS','material hash lacks current approved sheet witness')
+                else:
+                    from gateset import Ctx
+                    F=PG.catalog(Ctx(c.root,c.project,ep,m=m,id=ea['id']))
+                    need(F and all(x['verdict']=='PASS' for x in F),'material hash lacks current approved catalog witness')
+                verified_design.add(ea['id'])
+        else:raise Invalid('unsupported source evidence relation')
+        if value is None or isinstance(value,str) and (not text(value) or value.strip().lower() in ('unknown','not stated','unresolved')):missing.append((r['path'],'null/unknown value is not source proof'))
+        if r['path'].endswith('/fixture') and value is True:missing.append((r['path'],'fixture is not production source evidence'))
+        claims[r['path']]=r
+    # Actual material inventory source hashes cannot be arbitrary typed strings.
+    if payload.get('format')=='world-directives-1' and isinstance(payload.get('air'),dict):
+        for j,q in enumerate(payload['air'].get('scope',[])):
+            path=f'/air/scope/{j}/source_sha256'
+            if q.get('source_sha256') not in source_pins or claims.get(path,{}).get('relation')!='artifact-hash':missing.append((path,'material source not an exact independent registered artifact'))
+    missing += [(k,'uncovered authored field') for k in sorted(set(expected)-set(claims))]
+    need(used=={r['id'] for r in a['parents'] if rec[r['id']][1]['kind']!='code'},'unused/foreign ledger evidence parent')
+    sig=d['approval']
+    if sig is None:missing.append(('approval','missing independent source approval'))
+    else:
+        from common import signature_problem,SG
+        facts=approval_facts(d);form=SG.facts(**facts)
+        need(isinstance(sig,dict) and set(sig)==set(SG.FORM)|{'sig'} and all(same(sig.get(k),v) for k,v in form.items() if k not in ('signer','key_id','event','time')),'stale/foreign source approval facts')
+        need(sig.get('signer')!=d['author'],'source evidence author cannot approve own ledger')
+        need(not signature_problem(sig,'owner' if owner else 'reviewer',m.trust,m.ledger()),'invalid independent source approval or role')
+    unchanged(c,m,rec)
+    return dict(ledger=d,raw=rawa,expected=expected,claims=claims,missing=missing,source_count=len(source_pins),owner_required=owner)
+
+def authored(c,m,rec,a,p):
+    ids=[q['id'] for q in a['parents'] if rec[q['id']][1]['kind']==KIND]
+    if not ids:raise Hold('missing independent signed world-source-evidence ledger')
+    need(len(ids)==1,'ambiguous authored source proof ledger')
+    from gateset import Ctx
+    lid=ids[0];lp,_=rec[lid]
+    out=ledger_inspect(Ctx(c.root,c.project,lp,m=m,id=lid))
+    raw=out['raw'];need(direct(a,raw['id']) and a['sha256']==raw['sha256'],'typed authored target is not exact immutable reviewed raw copy')
+    payload=CEL.read(p)
+    need(TARGETS[a['kind']]==payload.get('format'),'wrong authored target format for kind')
+    C=out['ledger']['context']
+    if a['kind'] in ('world-directives','actor-state-plan','air-spec','air-roster'):
+        require_direct(a,[C['plan']['id'],C['stage']['id']],'authored world source roots')
+    if a['kind']=='background-layout':
+        need('motion' in C,'background layout must bind exact numeric motion')
+        require_direct(a,[C['motion']['id']],'background layout motion')
+        b=payload['parents'];need(b.get('motion')=={k:C['motion'][k] for k in ('id','version','sha256')},'background layout proof is for another movement')
+        for role,kind in [('camera','camera'),('plan','picture-plan')]:
+            j=one(a,rec,kind);z=rec[j][1]
+            need(b.get(role)=={k:z[k] for k in ('id','version','sha256')},'background layout '+role+' binding differs')
+            require_direct(z,[C['motion']['id']],'background '+role+' motion')
+    return out
+
+def derived(c,m,rec,a,p):
+    from gateset import Ctx
+    ids={k:one(a,rec,kind) for k,kind in [('plan','plan-2'),('stage','stage'),('directives','world-directives')]}
+    mo=[r['id'] for r in a['parents'] if rec[r['id']][1]['kind']=='motion'];need(len(mo)<=1,'ambiguous motion input')
+    if mo:ids['motion']=mo[0]
+    q,b=rec[ids['directives']];source=authored(Ctx(c.root,c.project,q,m=m,id=b['id']),m,rec,b,q)
+    C=source['ledger']['context']
+    need(all(ids[k]==C[k]['id'] for k in ('plan','stage')) and ('motion' not in C or ids.get('motion')==C['motion']['id']),'derived world source scope differs from upstream approved evidence')
+    raw={k:rec[i][0].read_bytes() for k,i in ids.items()};pins={k:rec[i][1]['sha256'] for k,i in ids.items()}
+    d=PW.compile_world(raw['plan'],raw['stage'],raw['directives'],pins,motion_bytes=raw.get('motion'),diagnostic=True)
+    outputs=PW.serialized_outputs(d);need(p.read_bytes()==outputs[DERIVED[a['kind']]],'derived world output differs from current source/compiler')
+    return source
+
+def wind(c,m,rec,a,p):
+    from gateset import Ctx
+    mi=one(a,rec,'motion');wi,w=data_format(a,rec,'wind-1',{'data','wind-source'});ci,contract=data_format(a,rec,WIND.CONTRACT,{'data','wind-contract'});pi,pinrecord=data_format(a,rec,'wind-adapter-pin-1',{'data','wind-pin'})
+    actual=WIND.adapt(CEL.read(rec[mi][0]),rec[wi][0].read_bytes(),pinrecord['pin'],contract)
+    need(same(actual,CEL.read(p)),'wind field differs from exact registered adapter')
+    ls=[r['id'] for r in a['parents'] if rec[r['id']][1]['kind']==KIND]
+    if not ls:raise Hold('missing independent wind source and transition proof ledgers')
+    found={}
+    for j in ls:
+        out=ledger_inspect(Ctx(c.root,c.project,rec[j][0],m=m,id=j));rid=out['raw']['id']
+        need(rid not in found,'duplicate wind evidence target')
+        need(out['ledger']['context'].get('motion')==pin(rec[mi][1]),'wind proof for another native movement')
+        found[rid]=out
+    # Preferred current worker: source velocity derives from exact air-spec;
+    # only the independently authored transition contract needs its own ledger.
+    au=[r['id'] for r in a['parents'] if rec[r['id']][1]['kind'] in ('data','wind-authoring') and rec[r['id']][0].suffix=='.json' and CEL.read(rec[r['id']][0]).get('format')=='wind-authoring-1']
+    if au:
+        need(len(au)==1 and set(found)=={au[0]},'wind worker needs exactly its authored transition ledger')
+        ai=au[0];A=CEL.read(rec[ai][0]);si=one(a,rec,'air-spec');sp,sa=rec[si];spec=CEL.read(sp)
+        M=CEL.read(rec[mi][0]);need(A.get('motion_sha256')==WIND.digest(M) and A.get('field_sha256')==WIND.digest(spec['field']),'wind authoring binds foreign motion/field')
+        need(contract['source']['commit']==A['commit'] and all(same(A[k],contract[k]) for k in ('events','gusts','ramps')),'wind contract differs from approved transition facts')
+        need(contract['source']['id']==wi and contract['source']['version']==str(rec[wi][1]['version']) and contract['source']['sha256']==rec[wi][1]['sha256'],'derived wind source identity/version changed')
+        for x,y in zip(spec['field']['samples'],actual['samples']):
+            need(x['i']==y['i'] and WIND.norm(WIND.sub(x['velocity_mps'],y['velocity_mps']))<=WIND.RAMP_TOL*max(1.,WIND.norm(x['velocity_mps'])),'derived wind samples differ from authored AIR field')
+        need(len(spec['field']['samples'])==len(actual['samples']),'derived wind field sample count differs')
+        cc=Ctx(c.root,c.project,sp,m=m,id=si)
+        if any(rec[v['id']][1]['kind']==KIND for v in sa['parents']):src=authored(cc,m,rec,sa,sp)
+        elif any(rec[v['id']][1]['kind']=='world-directives' for v in sa['parents']):src=derived(cc,m,rec,sa,sp)
+        else:raise Hold('AIR source proof missing for derived wind field')
+        need(same(src['ledger']['context'],found[ai]['ledger']['context']) or all(src['ledger']['context'].get(k)==found[ai]['ledger']['context'].get(k) for k in ('story','plan','stage')),'AIR and wind transition source context differ')
+        return dict(expected={**{'air:'+k:v for k,v in src['expected'].items()},**{'transition:'+k:v for k,v in found[ai]['expected'].items()}},missing=src['missing']+found[ai]['missing'])
+    need(set(found)=={wi,ci} and same(found[wi]['ledger']['context'],found[ci]['ledger']['context']),'missing exact raw wind source/contract ledger or scope differs')
+    return dict(expected={j+':'+x:v for j,o in found.items() for x,v in o['expected'].items()},missing=[v for o in found.values() for v in o['missing']])
+
+def row(c,r,v,msg,units,kind='measured'):
+    a=c.m.d['artifacts'][c.id]
+    return dict(rule=r,verdict=v,entity=c.id,unit='field',units=units if v=='PASS' else [],missing=[] if v=='PASS' else units,shot=a.get('shot') or 'all',frames=a.get('frames'),
+        observed=msg[:500],expected='exact scoped independent source/material facts or explicitly signed assumptions; no physical visual approval',
+        evidence=dict(kind=kind,source='current registered raw source and canonical signed scope',artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='world/source_proof.py',checker_version=RULES))
+def result(c,mode):
+    try:
+        if mode=='ledger':out=ledger_inspect(c)
+        else:
+            m,rec,a,p=assert_live(c)
+            if a['kind']=='wind-field':out=wind(c,m,rec,a,p)
+            elif a['kind'] in DERIVED and not any(rec[r['id']][1]['kind']==KIND for r in a['parents']):
+                if not any(rec[r['id']][1]['kind']=='world-directives' for r in a['parents']):raise Hold('missing typed authored directive source proof')
+                out=derived(c,m,rec,a,p)
+            else:
+                need(a['kind'] in TARGETS,'unsupported source proof target kind');out=authored(c,m,rec,a,p)
+            unchanged(c,m,rec)
+        missing=out['missing'];units=sorted(out['expected'])
+        if missing:
+            return [row(c,'WSP-01','NEEDS REVIEW',f'{len(missing)} source evidence gaps: '+str(missing[:4]),[k for k,v in missing],'declared')]
+        rows=[row(c,'WSP-01','PASS',f'{len(units)} exact scoped authored source/approved engineering fields, no physical or visual approval',units)]
+        if mode!='ledger' and c.m.d['artifacts'][c.id]['kind'] in (set(DERIVED)|{'wind-field'}):
+            rows.append(row(c,'WSP-02','NEEDS REVIEW','derived diagnostic compiler/field: source provenance is not measured physical or visual approval',[c.id],'declared'))
+        return rows
+    except Hold as e:return [row(c,'WSP-01','NEEDS REVIEW',str(e),[c.id],'declared')]
+    except (Exception,SystemExit) as e:return [row(c,'WSP-01','FAIL',str(e),[c.id])]
+def ledger_gate(c):return result(c,'ledger')
+def gate(c):return result(c,'target')
+REGISTRY=[
+ dict(id='WSP-01',family='world-source',purpose='exhaustive exact scoped source/approved assumption evidence and owner/reviewer decision',applies_to=['studio'],inputs=['world-source-evidence','story-source-1','world-directives','background-layout','wind-field'],unit='field',tolerance='exact',tolerance_source='registered source/field hashes and native scope',department='world',severity='blocking',controls=['world_source_proof:test_control'],faults=['world_source_proof:test_stale_scope','world_source_proof:test_future_source','world_source_proof:test_missing_claim'],checker='world/source_proof.py:result'),
+ dict(id='WSP-02',family='world-source',purpose='derived source proof does not approve physical or visual output',applies_to=['studio'],inputs=['world-compile','actor-state-plan','air-roster','air-spec','wind-field'],unit='field',tolerance='not measured',tolerance_source='independent physical/art gate required',department='world',severity='blocking',controls=['world_source_proof:test_wind_typed_authority_replay'],faults=['world_source_proof:test_wind_typed_authority_replay'],checker='world/source_proof.py:result')]
