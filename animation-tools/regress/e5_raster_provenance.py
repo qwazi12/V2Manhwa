@@ -58,10 +58,10 @@ class Tests(unittest.TestCase):
             a=dict(id=i,kind=kind,version=1,sha256=P.sha(i.encode()),parents=[make(k) for k in parents],guard_parents=[make(k) for k in guards],shot=None,frames=None,draft=False)
             a['fp']=P.record_fingerprint(a);A[i]=a;return a
         m=SimpleNamespace(d={'artifacts':A})
-        rec('req','renderrequest');rec('cel','cel-candidate');rec('ret','cel-return-set');rec('plate','plate');rec('cat','background-plate-catalog');rec('code','code')
-        for i,parents in [('legacy',['req']),('bound',['req','cel','ret']),('bg',['req','plate','cat'])]:
+        rec('req','renderrequest');rec('cel','cel-candidate');rec('ret','cel-return-set');rec('pc','production-cel');rec('pr','production-cel-return-set');rec('plate','plate');rec('cat','background-plate-catalog');rec('code','code')
+        for i,parents in [('legacy',['req']),('bound',['req','cel','ret']),('production',['req','pc','pr']),('bg',['req','plate','cat'])]:
             found=P.BL.raster_roles(m,rec(i,'bloodshot-raster',parents,guards=['code']),'req');self.assertEqual(set(found.values()),set(parents))
-        for parents in (['req','cel'],['req','cat','cel'],['req','cat','plate','ret'],['cel','ret']):
+        for parents in (['req','cel'],['req','cat','cel'],['req','cat','plate','ret'],['cel','ret'],['req','pc','ret'],['req','cel','pr']):
             with self.assertRaises(P.RQ.Refused):P.BL.raster_roles(m,rec('bad','bloodshot-raster',parents),'req')
         # Guard is not selected role and changing guard ref invalidates it.
         a=rec('guard-only','bloodshot-raster',['req'],guards=['cel','ret'])
@@ -80,7 +80,7 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p=Path(t)/'source';p.write_bytes(b'a');rec={'s':(p,{'sha256':P.sha(b'a')})};self.assertEqual(V.stable(rec,'s'),b'a');p.write_bytes(b'b')
             with self.assertRaises(P.Refused):V.stable(rec,'s')
-    def bound_mock(self,bind=False,fault=None):
+    def bound_mock(self,bind=False,fault=None,production=False):
         # Exact fake registered sources/ledger; no signatures or media.
         # Closure and approval callbacks are mocked deliberately; unsupported
         # old schema remains HOLD even if all approval callbacks say yes.
@@ -102,19 +102,20 @@ class Tests(unittest.TestCase):
             if bind:
                 j=dict(self.job,id='job',uses=[dict(rate=r,frame=0,i=0,shot='s') for r in w.q['rates']])
                 jp={k:V.pin(A[v]) for k,v in [('motion','movement'),('camera','camera'),('xsheet','xsheet'),('plan','layerplan')]}
-                reg('jobs','cel-job-set',P.canonical(dict(format=V.CEL.JOBS,inputs=jp,jobs=[j])),['movement','camera','xsheet','layerplan'])
+                reg('jobs',V.PC.JOB_KIND if production else 'cel-job-set',P.canonical(dict(format=V.PC.JOB_FORMAT if production else V.CEL.JOBS,version=V.PC.RULES,inputs=jp,jobs=[j])),['movement','camera','xsheet','layerplan'])
                 rgb=self.source.copy()
                 if fault=='source':rgb[2,2,:3]=[99,98,97]
                 b=b'exact-source';w.arr[b]=rgb
                 scope=dict(shot='s',frames=[0,1],draws=dict(actor='h',side='L',part='far',item='job'))
-                reg('cel','cel-candidate',b,['jobs'],scope)
-                reg('returns','cel-return-set',b'{}',['jobs','cel'])
-                rows=[dict(job='job',cel=V.pin(A['cel']),measurements=dict(decoded_bgra_sha256=P.sha(rgb.tobytes())))]
+                reg('cel',V.PC.CEL_KIND if production else 'cel-candidate',b,['jobs'],scope)
+                reg('returns',V.PC.RETURN_KIND if production else 'cel-return-set',b'{}',['jobs','cel'])
+                measure=dict(decoded_bgra_sha256=P.sha(rgb.tobytes()))
+                rows={'job':(j,A['cel'],measure,m.file('cel'))} if production else [dict(job='job',cel=V.pin(A['cel']),measurements=measure)]
             for i,b in w.raw.items():reg(i,'bloodshot-raster',b,['req','cel','returns'] if bind and i=='far-0' else ['req'])
             reg('ledger','bloodshotlayers',P.canonical(w.L),['req',*w.raw])
             c=SimpleNamespace(m=m,id='ledger',root=m.root,project={})
             with patch.object(V.RQ,'permitted',return_value=[]),patch.object(V.RQ,'_approved',return_value=[]):
-                run=lambda:V.inspect(c,{},reload=False,decoder=lambda raw,*args:w.arr[raw],return_verifier=lambda rc:(rows,[]))
+                run=lambda:V.inspect(c,{},reload=False,decoder=lambda raw,*args:w.arr[raw],return_verifier=lambda rc:(rows,[{'verdict':'NEEDS REVIEW' if fault=='joins' else 'PASS'}] if production else []))
                 if fault:
                     with self.assertRaises(P.Refused):run()
                     return
@@ -123,5 +124,8 @@ class Tests(unittest.TestCase):
     def test_live_mock_sole_request_holds(self):self.bound_mock()
     def test_live_mock_bound_part(self):self.bound_mock(True)
     def test_live_mock_bound_part_substitution(self):self.bound_mock(True,'source')
+    def test_production_mock_exact_source_pair(self):self.bound_mock(True,production=True)
+    def test_production_mock_missing_join_acceptance_refuses(self):self.bound_mock(True,'joins',production=True)
+    def test_production_mock_foreign_source_refuses(self):self.bound_mock(True,'source',production=True)
 
 if __name__=='__main__':unittest.main(verbosity=2)

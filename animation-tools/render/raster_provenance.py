@@ -11,9 +11,9 @@ hair/cloth/effects or prematting not already in a current approved typed
 source. These need separate actual-art/physical-source provenance, not an
 implicit transparent placeholder. Existing sole-request rasters are HOLD.
 
-The current native cel-return contract requires DRAFT candidates. It cannot
-currently supply release-approved cels: this proof does not bypass that
-restriction. The callback boundary is for tests only; production rechecks
+The legacy native cel-return contract is diagnostic only. Production part
+raster proof requires the distinct independently accepted production return
+set and exact live terminal/cel/join authority. It never promotes a draft. The callback boundary is for tests only; production rechecks
 live exact Manifest, its selected AND guard dependency closure, native
 geometry, exact signed source approval and actual bytes. No drawing/render.
 """
@@ -25,10 +25,10 @@ sys.path[:0]=[str(R),str(R/'render'),str(R/'studio'),str(R/'finish')]
 import proof_on_record as P
 import request as RQ
 from manifest import Manifest,dependency_refs
-from finish import cel_on_record as CEL,cel_visual_review as CVR
+from finish import cel_on_record as CEL,cel_visual_review as CVR,production_cels as PC
 from world import background_contracts as BGC,background_plan as BP
 
-RULES='raster-provenance-1'
+RULES='raster-provenance-2'
 MAX_USES=150000
 class Hold(ValueError):pass
 def need(ok,msg):P.need(ok,'RPV-01',msg)
@@ -71,6 +71,19 @@ def part_use(layer,entry,ref,job,source,actual,size):
     if expected['state'] in ('out','absent'):need(not visible,'absent/out source has paint')
     if expected['state'] in ('visible','partial'):need(visible,'visible source is empty')
     return compare_pixels(actual,source,size)
+
+def production_rows(rows,findings,jobset):
+    """Normalize independently inspected PC returns, not renderer claims."""
+    need(jobset.get('format')==PC.JOB_FORMAT and jobset.get('version')==PC.RULES,'wrong production job recipe')
+    jobs={j['id']:j for j in jobset['jobs']}
+    need(isinstance(rows,dict) and set(rows)==set(jobs),'incomplete production return roster')
+    need(isinstance(findings,list) and findings and all(f.get('verdict')=='PASS' for f in findings),'production joins not independently clear')
+    result=[]
+    for jid,(j,a,measure,p) in rows.items():
+        need(exact(j,jobs[jid]) and a['kind']==PC.CEL_KIND and a.get('draft') is False,'foreign or diagnostic returned cel')
+        need(P.validhex(measure.get('decoded_bgra_sha256')),'missing independent decoded cel measurement')
+        result.append(dict(job=jid,cel=pin(a),measurements=measure))
+    return result
 
 def plate_use(layer,entry,source,actual,plate,size):
     need(layer['kind']=='background','plate cannot substitute a prop/part/effect')
@@ -155,13 +168,21 @@ def inspect(c,policy,*,reload=True,decoder=None,return_verifier=None,catalog_ver
                 try:
                     read_ids.add(rid);actual=decode(stable(rec,rid,P.MAX_PNG),q['size'],'raster')
                     if layer['kind']=='part':
-                        cid=one(ra,m,'cel-candidate');ret=one(ra,m,'cel-return-set');require_sources(ra,[qid,cid,ret])
+                        rolek={A[i]['kind'] for i in ids(ra)}
+                        prod=rolek=={'renderrequest',PC.CEL_KIND,PC.RETURN_KIND}
+                        legacy=rolek=={'renderrequest','cel-candidate','cel-return-set'}
+                        need(prod or legacy,'exact returned cel/return-set source pair required')
+                        if legacy and return_verifier is None:raise Hold('legacy diagnostic cel cannot supply production raster')
+                        cid=one(ra,m,PC.CEL_KIND if prod else 'cel-candidate');ret=one(ra,m,PC.RETURN_KIND if prod else 'cel-return-set');require_sources(ra,[qid,cid,ret])
                         approved(m,policy,cid);approved(m,policy,ret);approved_ids.update((cid,ret));read_ids.add(cid)
                         if ret not in returned:
                             rc=Ctx(c.root,c.project,rec[ret][0],m=m,id=ret)
-                            rows,miss=(return_verifier or CEL.inspect_returns)(rc)
-                            need(not miss,'returned job set incomplete')
-                            jid=one(A[ret],m,'cel-job-set');jobset=jd(rec,jid)
+                            jid=one(A[ret],m,PC.JOB_KIND if prod else 'cel-job-set');jobset=jd(rec,jid)
+                            if prod:
+                                if return_verifier is None:PC.approved(rc,m,[ret])
+                                r,join=(return_verifier or PC.inspect_returns)(rc);rows=production_rows(r,join,jobset)
+                            else:
+                                rows,miss=return_verifier(rc);need(not miss,'returned job set incomplete')
                             for role,qr in [('motion','movement'),('camera','camera'),('xsheet','xsheet'),('plan','layerplan')]:
                                 need(jobset['inputs'][role]==pin(A[q['inputs'][qr]['id']]),'returned job set from other native request inputs')
                             returned[ret]=(rows,{j['id']:j for j in jobset['jobs']})
@@ -229,4 +250,4 @@ def candidate_gate(c):
         a=c.m.d['artifacts'].get(c.id,{})
         return [dict(rule='RPV-01',verdict='FAIL',entity=c.id,shot='all',frames=None,unit='native-layer-use',units=[],missing_units=[c.id],observed=str(e)[:500],expected='exact current candidate ledger provenance',evidence=dict(kind='measured',artifact=c.id,sha256=a.get('sha256'),fingerprint=a.get('fp'),version=a.get('version'),checker='render/raster_provenance.py',checker_version=RULES))]
 
-REGISTRY=[dict(id='RPV-01',family='raster-source-provenance',purpose='exact approved source layer native use and actual visible RGBA equality',applies_to=['frame','layer','artifact'],inputs=['render-1','bloodshot-layer-assets-1','native-cel-returns-1','native-cel-jobs-1','background-plate-catalog'],unit='native-layer-use',tolerance='exact native scope, alpha, visible RGB',tolerance_source='native work order and approved same-view plate identity',department='render',severity='blocking',checker='render/raster_provenance.py',controls=['e5_raster_provenance:'+x for x in ('test_exact_part','test_exact_plate','test_hidden_colour','test_live_mock_bound_part')],faults=['e5_raster_provenance:'+x for x in ('test_wrong_actor_side_part','test_wrong_pose_tick_rate','test_wrong_source_pixels','test_transparent_source','test_unapproved_matte','test_wrong_plate','test_guard_not_source','test_draft_rejected','test_stale_source_bytes','test_live_mock_bound_part_substitution','test_live_mock_sole_request_holds')])]
+REGISTRY=[dict(id='RPV-01',family='raster-source-provenance',purpose='exact approved source layer native use and actual visible RGBA equality',applies_to=['frame','layer','artifact'],inputs=['render-1','bloodshot-layer-assets-1','production-cel-returns-1','production-cel-jobs-1','background-plate-catalog'],unit='native-layer-use',tolerance='exact native scope, alpha, visible RGB',tolerance_source='native work order and approved same-view plate identity',department='render',severity='blocking',checker='render/raster_provenance.py',controls=['e5_raster_provenance:'+x for x in ('test_exact_part','test_exact_plate','test_hidden_colour','test_live_mock_bound_part','test_production_mock_exact_source_pair')],faults=['e5_raster_provenance:'+x for x in ('test_wrong_actor_side_part','test_wrong_pose_tick_rate','test_wrong_source_pixels','test_transparent_source','test_unapproved_matte','test_wrong_plate','test_guard_not_source','test_draft_rejected','test_stale_source_bytes','test_live_mock_bound_part_substitution','test_live_mock_sole_request_holds','test_production_mock_missing_join_acceptance_refuses','test_production_mock_foreign_source_refuses')])]

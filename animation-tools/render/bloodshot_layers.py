@@ -15,7 +15,7 @@ if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 import bloodshot_scene as BS
 import request as RQ
 from rendered import steady
-RULES='bs-layers-3'; RASTER_RULES='bs-raster-2'; FORMAT=BS.FORMAT
+RULES='bs-layers-4'; RASTER_RULES='bs-raster-3'; FORMAT=BS.FORMAT
 
 def req(ok,text): BS.require(ok,text)
 def hash_json(o): return BS.sha(json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False).encode())
@@ -39,7 +39,7 @@ def raster_roles(m,v,qid=None):
         a=m.d['artifacts'].get(ref['id']) or {}
         req(all(a.get(k)==ref[k] for k in ('sha256','fp','version')),'stale raster source/guard parent')
     parents=v['parents']; by={m.d['artifacts'][p['id']]['kind']:p['id'] for p in parents}
-    req(len(by)==len(parents) and set(by) in ({'renderrequest'},{'renderrequest','cel-candidate','cel-return-set'},{'renderrequest','plate','background-plate-catalog'}),'raster requires exact direct request and approved source role pair, or legacy diagnostic request only')
+    req(len(by)==len(parents) and set(by) in ({'renderrequest'},{'renderrequest','cel-candidate','cel-return-set'},{'renderrequest','production-cel','production-cel-return-set'},{'renderrequest','plate','background-plate-catalog'}),'raster requires exact direct request and approved source role pair, or legacy diagnostic request only')
     req(qid is None or by['renderrequest']==qid,'raster belongs to another renderrequest')
     return by
 
