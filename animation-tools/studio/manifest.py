@@ -45,10 +45,11 @@ stands: a decision copied elsewhere, edited, replayed, or signed by a key that i
 
 Problem codes: UNREGISTERED, MISSING FILE, CHANGED, RECORD CHANGED, STALE INPUT, CYCLE, UNKNOWN KIND, NO REQUIREMENTS, NO VERDICT,
 STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED, UNSIGNED, BAD SIGNATURE, NOT BUILT, UNVERIFIED, RECORD DIFFERS."""
-import json,hashlib,os,datetime,fcntl,time,contextlib,uuid,sys; from pathlib import Path
+import json,hashlib,os,datetime,fcntl,time,contextlib,uuid,sys,stat; from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent)); import signer as SG
 from findings import reason_of
 LOCK_WAIT=30
+SOURCE_RULE='source-permission-2'; DELIVERY_KINDS=frozenset({'film'}); DELIVERY_GATES=frozenset({'timeline','final-decoded','sequence','shot','playback'})
 SCHEMA=2; VERDICTS=('PASS','FAIL','NEEDS REVIEW','NOT APPLICABLE')
 class Blocked(SystemExit):
     def __init__(s,problems):
@@ -81,6 +82,49 @@ def gates_for(policy,kind):
     if not G[kind]: return {},('NO REQUIREMENTS',f"kind '{kind}' requires no gate and is not declared a raw input")
     if not isinstance(G[kind],dict) or not all(G[kind].values()): return {},('NO REQUIREMENTS',f"kind '{kind}': every required gate must name its rule version")
     return G[kind],None
+def delivery_kind(kind,policy):
+    """The only final delivery type in this studio is a fully gated film.
+    An extension, raw exemption, or custom unreviewed intermediate is never
+    release authority. The runner additionally checks actual media and path.
+    """
+    if not isinstance(policy,dict) or kind not in DELIVERY_KINDS:return False
+    if kind in policy.get('raw',[]) or kind in policy.get('internal',[]):return False
+    gates,bad=gates_for(policy,kind)
+    return (not bad and DELIVERY_GATES<=set(gates) and all(isinstance(r,str) and r and not r.startswith('not-') for r in gates.values())
+            and gates.get('playback')=='owner-1' and policy.get('human',{}).get('playback')=='owner')
+
+def delivery_container(src,dest):
+    """Secondary container/suffix sanity check, never a codec/playback proof.
+    The requested canonical film route must still independently decode media.
+    """
+    p=Path(src);q=Path(dest)
+    if p.suffix.lower() not in ('.mov','.mp4') or p.suffix.lower()!=q.suffix.lower():return False
+    try:
+        with p.open('rb') as f:header=f.read(4096);size=os.fstat(f.fileno()).st_size
+        if len(header)<16 or header[4:8]!=b'ftyp':return False
+        n=int.from_bytes(header[:4],'big')
+        if not (16<=n<=min(len(header),size,4096) and n%4==0):return False
+        known={b'qt  ',b'isom',b'iso2',b'iso4',b'iso5',b'iso6',b'mp41',b'mp42',b'avc1',b'M4V ',b'MSNV',b'dash'}
+        return bool({header[8:12],*(header[k:k+4] for k in range(16,n,4))}&known)
+    except OSError:return False
+
+def _stable_source_sha(path):
+    """Read an exact regular registered source; don't follow replaced links.
+    The inode/size/times must hold through the byte read and named path lookup.
+    """
+    p=Path(os.path.abspath(path))
+    if p.resolve()!=p:raise ValueError('symbolic source path')
+    fd=os.open(p,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0))
+    def version(a):return (a.st_dev,a.st_ino,a.st_size,a.st_mtime_ns,a.st_ctime_ns)
+    with os.fdopen(fd,'rb') as f:
+        a=os.fstat(f.fileno())
+        if not stat.S_ISREG(a.st_mode):raise ValueError('source is not a regular file')
+        h=hashlib.sha256()
+        for b in iter(lambda:f.read(1024*1024),b''):h.update(b)
+        if version(a)!=version(os.fstat(f.fileno())):raise ValueError('source changed during verification')
+    if version(a)!=version(os.stat(p,follow_symlinks=False)) or p.resolve()!=p:raise ValueError('source replaced during verification')
+    return str(p),h.hexdigest(),dict(device=a.st_dev,inode=a.st_ino,size=a.st_size,mtime_ns=a.st_mtime_ns,ctime_ns=a.st_ctime_ns)
+
 def reviewable(e):
     """A generic signed decision may judge uncertainty, not supply absent units.
     Legacy untyped human review retains its old path; typed picture/sound review
@@ -119,11 +163,63 @@ class Manifest:
         """write down the events accepted since the last time, so that no later call can use one of them for something else"""
         if set(s._events)-set(s.d.get('events',{})):
             with s._tx(): pass
+    def source_scope(s):
+        """An owner approves this exact immutable source roster in this local
+        project, not a human-readable label. Register all inputs first. Roots
+        include code (conservatively invalidates permission on changed code),
+        explicitly named source inputs and panels even if they have parents.
+        Derived descendants do not enlarge the source permission automatically.
+        """
+        d=s.d; nonce=d.get('scope_id')
+        if not isinstance(nonce,str) or len(nonce)!=32 or any(c not in '0123456789abcdef' for c in nonce):raise ValueError('project has no current source permission identity')
+        if s.project and s.project!=d.get('project'):raise ValueError('manifest project identity differs from requested project')
+        root=s.root.resolve();rs=root.stat()
+        if not stat.S_ISDIR(rs.st_mode):raise ValueError('invalid manifest root')
+        # Include the physical root and canonical manifest location. A copied
+        # JSON document (including its nonce) at a different root cannot count.
+        identity=dict(scope_id=nonce,project=d.get('project',''),manifest=str(s.path.resolve()),root=str(root),root_dev=rs.st_dev,root_ino=rs.st_ino)
+        A=d['artifacts']; roots=sorted(i for i,a in A.items() if not a['parents'] or i.startswith('src:') or a['kind']=='panel')
+        if not roots or not any(A[i]['kind']!='code' for i in roots):raise ValueError('register exact non-code source inputs before signing permission')
+        checked={}
+        def exact(i,active=()):
+            if i in active:raise ValueError('source ancestry cycle')
+            if i in checked:return checked[i]
+            a=A[i]
+            if a.get('id')!=i or type(a.get('version')) is not int or a['version']<1:raise ValueError('invalid source artifact identity')
+            if fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))!=a['fp']:raise ValueError('source fingerprint changed')
+            path,h,filesystem=_stable_source_sha(root/a['path'])
+            if h!=a['sha256']:raise ValueError('source content changed')
+            # Each explicit source's current ancestry is exact; changing a
+            # parent or substituting a file with the same filename never counts.
+            seen=set()
+            for r in a['parents']:
+                j=r['id']
+                if j in seen:raise ValueError('duplicate source parent')
+                seen.add(j);b=exact(j,active+(i,))
+                if (r['version'],r['fp'],r['sha256'])!=(b['version'],b['fp'],b['sha256']):raise ValueError('source parent changed')
+            out=dict(id=i,kind=a['kind'],path=path,version=a['version'],fp=a['fp'],sha256=h,filesystem=filesystem)
+            checked[i]=out;return out
+        for i in roots:exact(i)
+        return dict(format=SOURCE_RULE,identity=identity,inputs=[checked[i] for i in sorted(checked)])
     def source_ok(s):
-        """release permission counts only as the owner's signed decision"""
-        z=s.d['source']; return bool(z.get('authorised')) and s._signed(z,'owner',action='source',i=None,gate='',rule_version='',finding='',decision='authorised',evidence=dict(origin=z.get('origin'),note=z.get('note')))==''
+        """Current owner-signed specific source scope, with no legacy migration.
+        A stale in-memory manifest cannot authorize a changed/revoked source.
+        """
+        try:
+            z=s.d['source']
+            if z.get('authorised') is not True or z.get('rule_version')!=SOURCE_RULE or not isinstance(z.get('scope'),dict):return False
+            # Guard/promote use the lock; callers outside a transaction must
+            # also reject an out-of-date manifest snapshot.
+            if not s._held:
+                disk=json.loads(s.path.read_text())
+                if (disk.get('rev'),disk.get('source'),disk.get('scope_id'),disk.get('project'))!=(s.d.get('rev'),z,s.d.get('scope_id'),s.d.get('project')):return False
+                if disk.get('artifacts')!=s.d.get('artifacts'):return False
+            exact=s.source_scope()
+            if z['scope']!=exact:return False
+            return s._signed(z,'owner',action='source',i=None,gate='',rule_version=SOURCE_RULE,finding='',decision='authorised',evidence=dict(origin=z.get('origin'),note=z.get('note'),scope=exact))==''
+        except (ValueError,TypeError,KeyError,AttributeError,OSError,ArithmeticError):return False
     def _load(s):
-        s.d=json.loads(s.path.read_text()) if s.path.exists() else dict(schema=SCHEMA,rev=0,project=s.project,source=dict(origin='',authorised=False,by='',date='',note='not recorded'),artifacts={},verdicts=[],resolutions=[],releases=[])
+        s.d=json.loads(s.path.read_text()) if s.path.exists() else dict(schema=SCHEMA,rev=0,project=s.project,scope_id=uuid.uuid4().hex,source=dict(origin='',authorised=False,by='',date='',note='not recorded'),artifacts={},verdicts=[],resolutions=[],releases=[])
         if s.d.get('schema')!=SCHEMA: raise SystemExit(f"{s.path} is manifest schema {s.d.get('schema')}; this tool writes schema {SCHEMA}. Old approvals are not carried over: move the old file aside and register again.")
     def _write(s):
         if s._events: s.d['events']={**s._events,**s.d.get('events',{})}
@@ -164,10 +260,19 @@ class Manifest:
             s._write()
     def file(s,i): return s.root/s.d['artifacts'][i]['path']
     def source(s,origin,authorised,by='',note=''):
-        """where the material comes from. authorised=True is the owner's release permission and must be signed with the owner's key."""
+        """Permission is signed only after exact source inputs are registered.
+        A legacy manifest may get a new nonce and fresh owner decision; the old
+        signature is never carried forward or rewritten.
+        """
+        if type(authorised) is not bool:raise ValueError('source permission must be literal boolean')
         with s._tx():
-            sg=s._sign(by,'owner',action='source',i=None,gate='',rule_version='',finding='',decision='authorised',evidence=dict(origin=origin,note=note)) if authorised else dict(by=str(getattr(by,'principal',by) or ''))
-            s.d['source']=dict(origin=origin,authorised=bool(authorised),date=now(),note=note,**sg)
+            if authorised:
+                if not isinstance(origin,str) or not origin.strip() or not isinstance(note,str):raise ValueError('source origin and note required')
+                if 'scope_id' not in s.d:s.d['scope_id']=uuid.uuid4().hex
+                scope=s.source_scope()
+                sg=s._sign(by,'owner',action='source',i=None,gate='',rule_version=SOURCE_RULE,finding='',decision='authorised',evidence=dict(origin=origin,note=note,scope=scope))
+                s.d['source']=dict(origin=origin,authorised=True,date=now(),note=note,rule_version=SOURCE_RULE,scope=scope,**sg)
+            else:s.d['source']=dict(origin=origin,authorised=False,date=now(),note=note,by=str(getattr(by,'principal',by) or ''))
     def _upstream(s,i,seen=None):
         seen=set() if seen is None else seen
         for p in s.d['artifacts'].get(i,{}).get('parents',[]):
@@ -294,7 +399,7 @@ def guard(m,ids,policy,mode,witness=None):
     if not isinstance(policy,dict) or 'gates' not in policy: raise SystemExit('the release policy is missing: nothing can be judged releasable without it')
     P=m.problems(ids,policy)
     if mode=='release':
-        if not m.source_ok(): P.insert(0,dict(code='NOT AUTHORISED',artifact='source',gate=None,detail='no release permission signed by the owner is on record for the source material: '+(m.d['source'].get('note') or '')))
+        if not m.source_ok(): P.insert(0,dict(code='NOT AUTHORISED',artifact='source',gate=None,detail='no current exact source permission signed by the owner; legacy or changed source scopes require fresh approval: '+(m.d['source'].get('note') or '')))
         P+=m.unwitnessed(ids,policy,witness)
         if P: raise Blocked(P)
     return P
@@ -308,8 +413,11 @@ def promote(m,i,policy,dest,witness=None):
     a file changed between the check and the copy cannot reach the release folder."""
     import shutil
     with m._tx():
-        guard(m,[i],policy,'release',witness); a=m.d['artifacts'][i]
-        if a['kind'] in policy.get('internal',[]):raise Blocked([dict(code='INTERNAL ONLY',artifact=i,gate=None,detail='this typed intermediate is not a final release target')])
+        a=m.d['artifacts'].get(i)
+        if a is None:raise Blocked([dict(code='UNREGISTERED',artifact=i,gate=None,detail='release target is not registered')])
+        if not delivery_kind(a['kind'],policy):raise Blocked([dict(code='NOT DELIVERY',artifact=i,gate=None,detail='only the explicit final film kind with complete final gates and owner playback can be promoted')])
+        if not delivery_container(m.file(i),dest):raise Blocked([dict(code='NOT DELIVERY',artifact=i,gate=None,detail='final registered source and destination need matching MOV/MP4 suffix and plausible container header; actual final-decoded gate remains mandatory')])
+        guard(m,[i],policy,'release',witness)
         dest=Path(dest); dest.parent.mkdir(parents=True,exist_ok=True); tmp=dest.with_name(f'{dest.name}.{os.getpid()}.staged')
         try:
             shutil.copyfile(m.file(i),tmp)
