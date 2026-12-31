@@ -174,6 +174,18 @@ def gate(c):
         E=[_f('SW-01','PASS',f'{R["samples_per_channel"]} samples, 3 exact stems, {len(R["cues"])} exact cue dispositions')];E.extend(_f('SW-02','FAIL' if f['verdict']=='FAIL' else 'NEEDS REVIEW',f"{f['rule']}: {f['observed']}") for f in F if f['verdict']!='PASS');E.extend(_f('SW-03','NEEDS REVIEW',f"{u['id']}: {u['reason']}") for u in R['unresolved']);E.append(_f('SW-04','NEEDS REVIEW','original procedural effects require independent listening, acoustic/voice and picture review; no production approval'))
         return E
     except Exception as x:return [_f('SW-01','FAIL',str(x)[:500])]
+# Rule registry mirrors actual callbacks. Technical PCM/replay equality does
+# not establish acoustic quality; the independent listening gate is separate.
+def _registry(id,purpose,unit,tolerance,checker,controls,faults,severity='blocking'):
+    return dict(id=id,family='sound-worker',purpose=purpose,applies_to=['studio','sound-cue'],inputs=['sound-plan-2','motion-3','shots-1','audio-intent-1','sound-worker-report-1','soundtrack-1','PCM'],unit=unit,tolerance=tolerance,tolerance_source='exact worker/source/event replay; separate independent listening',department='sound',severity=severity,checker='finish/sound_worker.py:'+checker,controls=controls,faults=faults)
+REGISTRY=[
+    _registry('SWP-01','exact registered intermediate PCM stem independently rederived from source/event inputs','stem','byte equality','pcm_gate',['sound_worker_registry:test_pcm_callback_match'],['sound_worker_registry:test_pcm_callback_mismatch']),
+    _registry('SW-01','exact source/event worker report, three stems and soundtrack bundle independently replayed','report','byte and metadata equality','gate',['sound_worker_registry:test_report_callback_match','f8_sound_worker:test_runner_snapshot_and_gate'],['sound_worker_registry:test_report_callback_mismatch','f8_sound_worker:test_forged_cue','f8_sound_worker:test_stale_plan']),
+    _registry('SW-02','propagate every nonpassing independent soundtrack finding without downgrading FAIL','soundtrack finding','exact verdict retention','gate',['sound_worker_registry:test_soundtrack_review_preserved'],['sound_worker_registry:test_soundtrack_fail_preserved']),
+    _registry('SW-03','every unresolved effect/voice input explicitly requires review','unresolved input','no unresolved disposition is PASS','gate',['sound_worker_registry:test_unresolved_report_review'],['sound_worker_registry:test_unresolved_report_review','f8_sound_worker:test_missing_voice']),
+    _registry('SW-04','procedural effects and supplied voice require independent listening and picture review','listening requirement','always REVIEW on exact worker replay','gate',['sound_worker_registry:test_report_callback_match'],['sound_worker_registry:test_unresolved_report_review'],severity='review'),
+]
+
 if __name__=='__main__':
     try:
         need(len(sys.argv)==4 and sys.argv[1]=='build',__doc__);R=write(json.loads(Path(sys.argv[2]).read_text()),sys.argv[3]);print(R['status'],R['samples_per_channel'],'samples',len(R['unresolved']),'unresolved')
