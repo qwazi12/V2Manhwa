@@ -231,8 +231,26 @@ class Person:
                 return p
             def miss(x):
                 P = sk.fk(pose(x)); w = P[s + 'wrist']; d = [np.linalg.norm(((P[f'{s}{f}{n}'] - w) - a0)[:2]) - (ring + r_f) for n in (2, 3, 4)]; return np.array(d + [1e-4 * (v - a) for v, a in zip(x, lo)])
-            x0 = np.clip(np.array([35., 0., 25., 30.] if f == 'thumb' else [50., 60., 40.]), lo + 1e-6, hi - 1e-6); r = least_squares(miss, x0, bounds=(lo, hi), xtol=1e-12, ftol=1e-12)
-            out.update(pose(np.round(r.x, 6))); worst = max(worst, float(np.abs(miss(r.x)[:3]).max()))
+            x0 = np.clip(np.array([35., 0., 25., 30.] if f == 'thumb' else [50., 60., 40.]), lo + 1e-6, hi - 1e-6)
+            if f=='thumb':
+                # A radial distance-only fit lets the thumb curl on the SAME
+                # side as the fingers. Fit one actual opposing contact, with
+                # no deeply penetrating joints, while preserving all limits.
+                radial=-np.array(palm['normal']); tangent=np.cross([0.,0.,1.],radial); desired=1 if s=='L' else -1
+                def thumb_goal(x,j):
+                    P=sk.fk(pose(x));w=P[s+'wrist'];Q=np.array([P[s+'thumb'+str(k)]-w-a0 for k in (2,3,4)])
+                    gap=np.linalg.norm(Q[:,:2],axis=1)-ring-r_f
+                    ang=desired*np.degrees(np.arctan2(Q@tangent,Q@radial))
+                    return np.r_[gap[j], np.minimum(0.,gap+.004)*3, max(0.,30-ang[j])*.003, np.where(ang<0,np.maximum(0.,.016-gap)*np.minimum(1.,-ang/10),0.), 1e-5*(x-x0)]
+                trials=[]
+                for j in range(3):
+                    for initial in (x0,np.array([0.,-15.,0.,-15.]),np.array([60.,-15.,0.,-15.])):
+                        trial=least_squares(lambda x:thumb_goal(x,j),np.clip(initial,lo+1e-6,hi-1e-6),bounds=(lo,hi),xtol=1e-10,ftol=1e-10)
+                        trials.append((float(np.linalg.norm(trial.fun)),trial.x))
+                x=min(trials,key=lambda q:q[0])[1]
+            else:
+                x=least_squares(miss,x0,bounds=(lo,hi),xtol=1e-12,ftol=1e-12).x
+            out.update(pose(np.round(x,6))); worst=max(worst,float(np.abs(miss(x)[:3]).max()))
         self.shape[key] = (out, worst); return self.shape[key]
 
 
@@ -260,9 +278,12 @@ class Solver:
             if r['id'] in done: continue
             B = W.bodies[r['actor']]; r = dict(r, params=r.get('params') or {})
             try:
+                if r.get('phases'): A.phases(r)
                 if r['verb'] in ('walk', 'run'):
                     stop = next((q for q in R if q['verb'] == 'stop' and q['actor'] == r['actor'] and abs(q['i'][0] - r['i'][1]) <= 1), None); A.walk(B, W, r, stop)
-                    if stop: done.add(stop['id'])
+                    if stop:
+                        if stop.get('phases'): A.phases(stop)
+                        done.add(stop['id'])
                 else: A.VERBS[r['verb']](B, W, r)
             except Refused as x: self.refused.append(x.record)
         for B in W.bodies.values(): self.fill(B)
@@ -288,7 +309,13 @@ class Solver:
                 w[k] = (ease((k - st['a']) / r) if st['a'] > 0 and not (i and S[i - 1]['b'] + 1 == st['a']) else 1.) * (ease((st['b'] - k) / r) if st['b'] < n - 1 and not (i + 1 < len(S) and S[i + 1]['a'] == st['b'] + 1) else 1.)
                 if i + 1 < len(S) and S[i + 1]['a'] > st['b'] + 1:
                     nx = S[i + 1]; k = np.arange(st['b'] + 1, nx['a']); q = (k - st['b']) / (nx['a'] - st['b']); p0 = pos[st['b']]; p1 = nx['p'] if nx.get('path') is None else nx['path'][0]; e = ease(q)[:, None]
-                    lift = .07 * M['leg'] + .5 * abs(p1[1] - p0[1]); pos[k] = p0 + (p1 - p0) * e + UP * lift * (16 * q * q * (1 - q)**2)[:, None]; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]          # the foot leaves the ground at once: no hovering
+                    lift = .07 * M['leg'] + .5 * abs(p1[1] - p0[1])
+                    if nx.get('path') is not None:
+                        dt=1/hz;T=(nx['a']-st['b'])*dt;v1=(nx['path'][1]-nx['path'][0])*hz
+                        acc=(nx['path'][2]-2*nx['path'][1]+nx['path'][0])*hz**2 if len(nx['path'])>2 else np.zeros(3)
+                        pos[k]=quintic(p0,np.zeros(3),np.zeros(3),p1,v1,acc,T,q*T)
+                    else: pos[k]=p0+(p1-p0)*e
+                    pos[k] += UP*lift*(16*q*q*(1-q)**2)[:,None]; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]          # the foot leaves the ground at once: no hovering
                 elif i + 1 == len(S) and st['b'] < n - 1: pos[st['b'] + 1:] = pos[st['b']]; yaw[st['b'] + 1:] = st['yaw']
             P.ankle[s] = pos + UP * M['ankle_h']; P.fyaw[s] = yaw; P.w[s] = w; P.sup[s] = pos + np.stack([np.sin(np.radians(yaw)), 0 * yaw, np.cos(np.radians(yaw))], 1) * M['sole_fwd']
         W = P.w['L'] + P.w['R']; P.cop = (P.w['L'][:, None] * P.sup['L'] + P.w['R'][:, None] * P.sup['R']) / np.maximum(W, 1e-9)[:, None]
@@ -452,7 +479,11 @@ class Solver:
         for z in zs:
             x = sg * r; y = np.cross(z, x); Mh = np.stack([x, y, z], 1); opts.append((spot - Mh @ c_p, Mh))          # the palm looks at what it holds: its normal is -sign x own x axis
         if len(opts) == 1 or (g['choice'] or {}).get('z') is not None: return opts[(g['choice'] or {}).get('z') or 0]
-        cost = [self.arm_ik(P, s, pose, *o)[1] for o in opts]; g['choice'] = dict(z=int(np.argmin(cost)))
+        candidates=[self.arm_ik(P,s,pose,*o) for o in opts]
+        feasible=[(float(cost),j) for j,(sol,cost) in enumerate(candidates) if sol is not None]
+        if not feasible:
+            raise Refused(g['request'] if 'request' in g else None,f"{P.id}: neither anatomically legal palm orientation can reach the named patch; "+'; '.join(str(cost) for sol,cost in candidates),actor=P.id,sample=k)
+        g['choice']=dict(z=min(feasible)[1])
         return opts[g['choice']['z']]
 
     def arm_ik(self, P, s, pose, wrist, Mh):
@@ -688,7 +719,11 @@ class Solver:
             H, O = self.people[g['actor']], self.people[g['person']]; a, b = g['hold'][0], g['hold'][1] if g['hold'][1] is not None else self.n - 1
             if H.mass is None or O.mass is None: out[g['id']] = dict(newtons=None, why='a mass is not known'); continue
             w = SK.JOINTS.index(g['side'] + 'wrist'); y = np.maximum(.2, H.J[a:b + 1, w, 1] - O.cop[a:b + 1, 1]); f = O.mass * g['lack'][a:b + 1] / y[:, None]; size = np.linalg.norm(f, axis=1); k = int(size.argmax())
+            if not np.isfinite(size).all() or size[k]<1.:
+                raise Refused(g['request'],'claimed loaded hold has no measured nonzero support force',actor=H.id,sample=a+k)
             out[g['id']] = dict(newtons=float(size[k]), sample=a + k, on_held=[float(f[k, 0]), 0., float(f[k, 1])], on_holder=[float(-f[k, 0]), 0., float(-f[k, 1])], sum=[0., 0., 0.], height_m=float(y[k]), feasible=self.wrench(H, O, a + k))
+            if out[g['id']]['feasible'] is not True:
+                raise Refused(g['request'],'combined finite ground support cannot establish a feasible peak-load wrench',actor=H.id,sample=a+k)
         return out
 
     def wrench(self, H, O, k):
@@ -776,7 +811,27 @@ def solve(stage, skeletons):
     except (TypeError,ValueError,KeyError,ArithmeticError,IndexError) as x: return None,[dict(request=None,why=f'stage/rig validation failed: {type(x).__name__}: {x}')]
     try:
         S.stage_sha = stage_sha(stage); M = S.run()
-        if M is not None: json.dumps(M,allow_nan=False)
+        if M is not None:
+            json.dumps(M,allow_nan=False)
+            hard={'slip','fall','support','pull','grab','release'}
+            if any(r['verb'] in hard for r in stage['requests']):
+                import tempfile
+                gate_dir=str(HERE.parent/'gates')
+                if gate_dir not in sys.path:sys.path.insert(0,gate_dir)
+                import temporal,support,grasp
+                with tempfile.TemporaryDirectory(prefix='motion-native-validation-') as tmp:
+                    root=Path(tmp)
+                    for P in S.people.values():
+                        dest=root/P.path.name;raw=P.path.read_bytes()
+                        if dest.exists() and dest.read_bytes()!=raw:raise Refused(None,'skeleton basename collision at native physical validation')
+                        dest.write_bytes(raw)
+                    findings=[]
+                    for checker in (temporal,support,grasp):
+                        findings.extend(checker.check(M,base=root))
+                    failed=[dict(rule=f['rule'],observed=f.get('observed'),entity=f.get('entity'),at=f.get('at')) for f in findings if f['verdict']=='FAIL']
+                    if failed:
+                        return None,[dict(request=None,why='independent native physical gates refused the solved action',findings=failed)]
+                    M['solver']['independent_native_checks']=dict(failed=0,review=sum(f['verdict']=='NEEDS REVIEW' for f in findings),diagnostic_only=True)
         return M, S.refused
     except Refused as x: return None,[x.record]
     except (TypeError,ValueError,KeyError,ArithmeticError,IndexError) as x: return None,[dict(request=None,why=f'solver refused malformed/unsupported state: {type(x).__name__}: {x}')]
