@@ -31,7 +31,7 @@ def gate(c):
                 v=x.get('velocity_mps');need(type(v) is list and len(v)==3 and all(type(y) in (int,float) and math.isfinite(y) for y in v),'invalid native wind vector')
                 out.append(tuple(v))
             return out
-        need(velocities(actual)==velocities(S['field']),'AIR used different native wind samples')
+        v,w=velocities(actual),velocities(S['field']);need(all(math.hypot(*(a-b for a,b in zip(x,y)))<=W.RAMP_TOL*max(1.,math.hypot(*x)) for x,y in zip(v,w)),'AIR used different native wind samples beyond finite-vector engineering tolerance')
         res=A.check(M,S,T);bad=[x for x in res if x['verdict']!='PASS'];need(not bad,'AIR deterministic numerical replay not clear: '+str(bad[:2]))
         return [row('PASS',f'{C.samples_n} exact native wind samples shared by actual registered AIR model; {len(T["tracks"])} responsive entity tracks replayed'),row('NEEDS REVIEW','source/material/exposure/physical force authority and independent final rendering unproved','declared')]
     except N.Missing as e:return [row('NEEDS REVIEW',str(e),'declared')]

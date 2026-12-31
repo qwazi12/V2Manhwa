@@ -100,19 +100,17 @@ def g_rig(c):
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG
-from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH
-import sound_worker as SW
-from finish import sound_master as SM
+from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW
+from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
-import cel_on_record as CEL
-import shot_plan as SHOTS
-import native_guides as NGUIDE
+from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE
 from motion import blender_preview_worker as BP
 from studio import legacy_on_record as LEG
 from render import worker as RW
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
+WINDCODE=['world/wind_worker.py','world/wind_adapter.py','world/motion3_air.py','motion/worker.py','grey3d/motion3_clock.py','gates/rendered.py']
 WORLDPLAN=NATIVE+['world/plan_world.py','world/actor_state.py','world/motion3_air.py','motion/stage.py','grey3d/motion3_clock.py']
 PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py']
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
@@ -127,6 +125,9 @@ ROUTES={
  'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py','motion/layout.py','motion/worker.py','character/skeleton.py'])},
  'stage':{'stage':(NG.stage,NATIVE+['motion/stage.py','motion/actions.py','grey3d/motion3_clock.py'])},
  'camera':{'camera':(MCAM.gate,['gates/motion_camera.py','gates/rendered.py','grey3d/motion3_clock.py','studio/manifest.py','motion/camera.py','motion/stage.py','grey3d/motion3_coordinates.py','motion/actions.py'])},
+ 'wind-source':{'wind-source':(WW.gate,WINDCODE)},
+ 'wind-contract':{'wind-contract':(WW.gate,WINDCODE)},
+ 'wind-pin':{'wind-pin':(WW.gate,WINDCODE)},
  'wind-field':{'wind':(NG.wind,NATIVE+['world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-wind':(WPH.gate,['world/wind_physical.py','world/wind_adapter.py','world/motion3_air.py','studio/native_gates.py','grey3d/motion3_clock.py'])},
  'actor-state-plan':{'plan':(NG.world_compile,WORLDPLAN)},
  'air-spec':{'spec':(NG.world_compile,WORLDPLAN)},

@@ -7,13 +7,10 @@ import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,c
 sys.path+=[str(R),str(R/'character'),str(R/'finish'),str(R/'render'),str(R/'assets'),str(R/'world')]; import art_on_record, conversion, voice, sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG
-from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH
-import sound_worker as SW
-from finish import sound_master as SM
+from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW
+from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
-import cel_on_record as CEL
-import shot_plan as SHOTS
-import native_guides as NGUIDE
+from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE
 from motion import blender_preview_worker as BP
 from studio import legacy_on_record as LEG
 from render import worker as RW
@@ -25,7 +22,7 @@ POLICY=dict(
  parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
- internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','shot-plan','native-guides','native-preview-plan','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','video'],
+ internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','shot-plan','native-guides','native-preview-plan','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','wind-source','wind-contract','wind-pin','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'plan':  {'coverage':coverage.RULES+'+'+LEG.RULES,'frames':timeline.RULES+'+'+LEG.RULES},
@@ -38,6 +35,9 @@ POLICY=dict(
   'air-spec':{'spec':NG.RULES,'material-proof':'not-built'},'air-roster':{'roster':NG.RULES,'material-proof':'not-built'},
   'world-compile':{'compile':NG.RULES,'source-proof':'not-built'},
   'world-directives':{'source-proof':'not-built'},
+  'wind-source':{'wind-source':WW.RULES},
+  'wind-contract':{'wind-contract':WW.RULES},
+  'wind-pin':{'wind-pin':WW.RULES},
   'wind-field':{'wind':NG.RULES,'physical-wind':WPH.RULES,'source-proof':'not-built'},
   'asset-catalog':{'catalog':PG.RULES},
   'asset-pack':{'pack':PG.RULES,'visual-art':'not-built'},
