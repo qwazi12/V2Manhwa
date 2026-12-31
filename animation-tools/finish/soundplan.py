@@ -46,7 +46,7 @@ import xsheet as XS
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from world import wind_adapter as WA
 
-VERSION=RULES='sp-2.1'; FORMAT='sound-plan-2'
+VERSION=RULES='sp-2.2'; FORMAT='sound-plan-2'
 SET=dict(impact=.5,                 # metres a second: two things that close slower than this make no impact sound
          effort=2.5, breath=.5,     # metres a second of the pelvis, and for how many seconds, before a breath is owed
          tolerance=.040,            # seconds a cue may be off in the finished sound (gates/soundtrack.py TOL: about one frame at 24)
@@ -78,7 +78,7 @@ def closing(M,c,skeletons):
 def heard(M,c,skeletons,st):
     """what a contact sounds like: (cue kind, or None when it is unheard; the reason; closing speed or None)"""
     v,why=closing(M,c,skeletons); a=c['a']
-    if c['i']['acquire']==0 and c['i'].get('approach',0)==0: return None,'the contact is already there on the first sample: it has no start in this movement',v
+    if c['i']['acquire']==0 and c['i'].get('approach') in (None,0): return None,'the contact is already there on the first sample: it has no start in this movement',v
     if c['mode']=='plant' and any(k in str(a.get('part','')).lower() or k==a.get('patch') for k in FOOT): return 'footstep','',v
     if c['mode'] in('grip','slide'): return c['mode'],'',v
     if v is None or v>=st['impact']: return 'impact',why,v
@@ -126,7 +126,7 @@ def _build(motion,shots,wind,skeletons,motion_sha,st):
         if bed: c.update(bed=[float(T(bed[0])),float(T(bed[1]))],bed_i=list(bed))
         cues.append(c)
     for c in motion.get('contacts',[]):
-        a,b=c['a'],c['b']; i,rel=M.clock.sample_i(c['i']['acquire']),M.clock.sample_i(c['i']['release']); kind,why,v=heard(M,c,skeletons,st); s=surf.get(b.get('surface'),{}); mat=s.get('material') or 'unknown material'
+        a,b=c['a'],c['b']; i,release,rel=M.contact_span(c); kind,why,v=heard(M,c,skeletons,st); s=surf.get(b.get('surface'),{}); mat=s.get('material') or 'unknown material'
         if kind is None: unheard.append(dict(event=c['id'],reason=why)); continue
         src=dict(footstep=f'footstep on {mat}',grip='grip',slide=f'slide on {mat}',impact='impact, speed unknown: '+why if v is None else f'impact at {v:.1f} m/s')[kind]
         cue(f"{kind}:{c['id']}",kind,i,dict(type='contact',id=c['id'],phase='acquire'),source(src,T(rel)-T(i) if kind=='slide' else LENGTH[kind]),bed=(i,rel) if kind=='slide' else None,actor=a.get('actor'),surface=b.get('surface'),material=s.get('material'),speed=None if v is None else round(v,3))
@@ -198,7 +198,7 @@ def check(plan,motion,shots,wind=None,skeletons=None,motion_sha=None,artifact=No
             elif w is None: bad+=1; F.append(f('SP-02','FAIL',f"the cue names no cause that is on record ({cs.get('type')} {cs.get('id')!r})",n,[n],'cues','no-cause',n))
             elif late!=0 or c.get('t_exact')!=XS.pair(M.clock.time(w)) or abs(c.get('t',-1)-float(M.clock.time(w)))>1e-9 or c.get('event')!=cs.get('id'):
                 bad+=1; F.append(f('SP-02','FAIL',f"the cue is at sample {c.get('i')} ({c.get('t')} s); its cause {cs.get('id')} is at sample {w} ({float(M.clock.time(w))} s)"+(f": {abs(late)} samples, {abs(float(Fraction(late)/hz*24)):.2f} frames at 24, {'late' if late>0 else 'early'}" if late else ''),n,[n],'cues','late-cue',n))
-            elif c.get('bed_i') and (c['bed_i']!=([C[cs['id']]['i']['acquire'],C[cs['id']]['i']['release']] if cs['type']=='contact' else Wd[cs['id']]['i']) or c.get('bed')!=[float(M.clock.time(i)) for i in c['bed_i']]): bad+=1; F.append(f('SP-02','FAIL','the lasting sound does not run over the span of its cause',n,[n],'cues','bed',n))
+            elif c.get('bed_i') and (c['bed_i']!=([M.contact_span(C[cs['id']])[0],M.contact_span(C[cs['id']])[2]] if cs['type']=='contact' else Wd[cs['id']]['i']) or c.get('bed')!=[float(M.clock.time(i)) for i in c['bed_i']]): bad+=1; F.append(f('SP-02','FAIL','the lasting sound does not run over the span of its cause',n,[n],'cues','bed',n))
         if not bad: F.append(f('SP-02','PASS',f"{len(ids)} cues, each on the sample of a cause on record",units=ids or ['no cue'],unit='cues'))
         have={(c['cause']['type'],c['cause']['id']) for c in plan['cues'] if c.get('cause')}; un={u.get('event'):str(u.get('reason','')).strip() for u in plan.get('unheard',[])}; need=[('contact',i) for i in C]+[('event',i) for i in E]+[('wind',i) for i in Wd]; miss=0
         for t,i in need:
@@ -256,8 +256,8 @@ def gate(c):
     except (Bad,ValueError,OSError) as x: return [_finding('SP-01','FAIL',str(x),WHAT['SP-01'],entity='film',units=['plan'],unit='plan',artifact=me,checker=('finish/soundplan.py',VERSION),fault='input',at='input')]
     return check(json.loads(Path(c.file).read_text()),M,S,wind,_named(M,SK),sha(mp),me)
 
-def _r(id,unit,controls,faults): return dict(id=id,family='sound',purpose=WHAT[id],applies_to=['sound-cue','contact','reaction'],inputs=['sound-plan-2','motion-3','shots-1','wind-1','wind-adapter-pin-1','wind-adapter-contract-1','skeleton-1'],unit=unit,tolerance=SET,tolerance_source='finish/soundplan.py SET: engineering choices, to be reviewed',department='sound',severity='blocking',controls=['f8:'+x for x in controls],faults=['f8:'+x for x in faults],checker='finish/soundplan.py')
-REGISTRY=[_r('SP-01','plan',['SP-OK'],['SP-STALE']),_r('SP-02','cues',['SP-OK','SP-RATES'],['SP-LATE','SP-NO-CAUSE']),_r('SP-03','events',['SP-OK'],['SP-NO-CUE','SP-SILENCED']),_r('SP-04','cues',['SP-OK'],['SP-FETCHED']),_r('SP-05','slots',['SP-OK'],['SP-SLOT'])]
+def _r(id,unit,controls,faults): return dict(id=id,family='sound',purpose=WHAT[id],applies_to=['sound-cue','contact','reaction'],inputs=['sound-plan-2','motion-3','shots-1','wind-1','wind-adapter-pin-1','wind-adapter-contract-1','skeleton-1'],unit=unit,tolerance=SET,tolerance_source='finish/soundplan.py SET: engineering choices, to be reviewed',department='sound',severity='blocking',controls=[(x if ':' in x else 'f8:'+x) for x in controls],faults=[(x if ':' in x else 'f8:'+x) for x in faults],checker='finish/soundplan.py')
+REGISTRY=[_r('SP-01','plan',['SP-OK'],['SP-STALE']),_r('SP-02','cues',['SP-OK','SP-RATES','terminal_contact:test_slide_to_terminal','terminal_contact:test_initial_null_approach'],['SP-LATE','SP-NO-CAUSE','terminal_contact:test_null_release_ends_early','terminal_contact:test_missing_acquire']),_r('SP-03','events',['SP-OK'],['SP-NO-CUE','SP-SILENCED']),_r('SP-04','cues',['SP-OK'],['SP-FETCHED']),_r('SP-05','slots',['SP-OK'],['SP-SLOT'])]
 
 if __name__=='__main__':
     a=sys.argv[1:]; rd=lambda p:json.loads(Path(p).read_text())

@@ -43,7 +43,7 @@ for _d in('gates','grey3d'):
 from rendered import finding as _finding,sha,Bad,stamp_all,parent,on_record
 from motion3_clock import MotionClock,ShotClock,ClockError,validate_partition,export_rate,rational
 
-VERSION=RULES='xs-2.1'; FORMAT='xsheet-2'; RATES=(24,48,60)
+VERSION=RULES='xs-2.2'; FORMAT='xsheet-2'; RATES=(24,48,60)
 POLICY=dict(
  base=24,                                  # drawings start only on this grid, a second
  steps=dict(quiet=3,ordinary=2,fast=1),    # grid steps a drawing may stay: threes, twos, ones
@@ -86,11 +86,27 @@ class Motion:
     def drift(s,a,i0,i1):
         """how far the pose at i1 is from the pose at i0: (metres of the joint that moved most, joint)"""
         names,P=s.joints(a); d=np.linalg.norm(P[i1]-P[i0],axis=1); d=np.where(np.isfinite(d),d,np.inf); k=int(d.argmax()); return float(d[k]),names[k]
+    def contact_span(s,c):
+        """Exact acquired contact; None release means a hold through native
+        terminal only. No implied acquire or release event at the film end."""
+        ticks=c['i']; a=s.clock.sample_i(ticks.get('acquire')); release=ticks.get('release'); hold=ticks.get('hold'); approach=ticks.get('approach')
+        if approach is not None and s.clock.sample_i(approach)>a:raise Bad(f"contact {c['id']} approaches after acquisition")
+        if release is None:
+            if not isinstance(hold,list) or len(hold)!=2 or s.clock.sample_i(hold[0])<a or s.clock.sample_i(hold[1])!=s.clock.terminal_i or hold[0]>hold[1]:raise Bad(f"contact {c['id']} has no release but does not hold through exact terminal")
+            return a,None,s.clock.terminal_i
+        end=s.clock.sample_i(release)
+        if end<a:raise Bad(f"contact {c['id']} releases before acquisition")
+        if hold is not None:
+            if not isinstance(hold,list) or len(hold)!=2 or not a<=s.clock.sample_i(hold[0])<=s.clock.sample_i(hold[1])<=end:raise Bad(f"contact {c['id']} has invalid hold bounds")
+        return a,end,end
     def contact_events(s,a):
-        """[(sample, 'start'|'end', contact id)] of every contact this actor is part of"""
+        """Only native start/end events, not an invented terminal release."""
         E=[]
         for c in s.m.get('contacts',[]):
-            if a in (c['a'].get('actor'),c['b'].get('actor')): E+=[(s.clock.sample_i(c['i']['acquire']),'start',c['id']),(s.clock.sample_i(c['i']['release']),'end',c['id'])]
+            acq,rel,_=s.contact_span(c)
+            if a in (c['a'].get('actor'),c['b'].get('actor')):
+                E.append((acq,'start',c['id']))
+                if rel is not None:E.append((rel,'end',c['id']))
         return sorted(E)
 
 def _class(M,a,s,g,lo,hi,E,pol):
@@ -265,8 +281,8 @@ def gate(c):
     except Bad as x: return [_finding('XS-01','FAIL',str(x),WHAT['XS-01'],entity='film',units=['sheet'],unit='sheet',artifact=me,checker=('finish/xsheet.py',VERSION),fault='input',at='input')]
     return check(json.loads(Path(c.file).read_text()),M,S,sha(mp),me)
 
-def _r(id,purpose,tol,unit,controls,faults): return dict(id=id,family='exposure',purpose=purpose,applies_to=['exposure','frame','character'],inputs=['xsheet-2','motion-3','shots-1'],unit=unit,tolerance=tol,tolerance_source='finish/xsheet.py POLICY: engineering choices, to be reviewed by the owner',department='exposure',severity='blocking',controls=['f8:'+x for x in controls],faults=['f8:'+x for x in faults],checker='finish/xsheet.py')
-REGISTRY=[_r('XS-01',WHAT['XS-01'],'exact','sheet',['XS-OK'],['XS-STALE']),_r('XS-02',WHAT['XS-02'],'exact','frames',['XS-OK','XS-RATES'],['XS-RATE-48','XS-RATE-60','XS-FRACTION','XS-ONE-MORE','XS-HZ']),_r('XS-03',WHAT['XS-03'],'exact','contact events',['XS-OK'],['XS-HOLD-CONTACT']),
+def _r(id,purpose,tol,unit,controls,faults): return dict(id=id,family='exposure',purpose=purpose,applies_to=['exposure','frame','character'],inputs=['xsheet-2','motion-3','shots-1'],unit=unit,tolerance=tol,tolerance_source='finish/xsheet.py POLICY: engineering choices, to be reviewed by the owner',department='exposure',severity='blocking',controls=[(x if ':' in x else 'f8:'+x) for x in controls],faults=[(x if ':' in x else 'f8:'+x) for x in faults],checker='finish/xsheet.py')
+REGISTRY=[_r('XS-01',WHAT['XS-01'],'exact','sheet',['XS-OK'],['XS-STALE']),_r('XS-02',WHAT['XS-02'],'exact','frames',['XS-OK','XS-RATES'],['XS-RATE-48','XS-RATE-60','XS-FRACTION','XS-ONE-MORE','XS-HZ']),_r('XS-03',WHAT['XS-03'],'exact','contact events',['XS-OK','terminal_contact:test_terminal_hold','terminal_contact:test_real_release'],['XS-HOLD-CONTACT','terminal_contact:test_null_release_ends_early','terminal_contact:test_missing_acquire']),
           _r('XS-04',WHAT['XS-04'],POLICY,'drawings',['XS-OK'],['XS-LONG']),_r('XS-05',WHAT['XS-05'],POLICY['pose_tolerance'],'frames',['XS-OK'],['XS-REUSE']),_r('XS-06',WHAT['XS-06'],'exact','drawings',['XS-OK'],['XS-UNDECLARED']),_r('XS-07',WHAT['XS-07'],1e-3,'drawings',['XS-OK'],['XS-COUNT'])]
 
 if __name__=='__main__':
