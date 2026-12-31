@@ -60,11 +60,14 @@ class Controls(unittest.TestCase):
             d=Path(d); sk=d/'ske.json';sk.write_text('{}')
             motion=d/'motion.json'; data={'skeletons':{'hero':{'sha256':sha(sk.read_bytes()),'path':'not-an-input.json'}}}
             motion.write_text(json.dumps(data))
-            m=SimpleNamespace(d={'artifacts':{'move':{'sha256':sha(motion.read_bytes())},'ske':{'sha256':sha(sk.read_bytes())}}})
+            h=sha(sk.read_bytes());r=dict(id='ske',sha256=h,version=1,fp='a'*64);m=SimpleNamespace(d={'artifacts':{'move':{'sha256':sha(motion.read_bytes()),'parents':[r]},'ske':dict(r)}})
             c=SimpleNamespace(m=m,id='move',file=motion,parents=lambda k:[('ske',sk)] if k=='skeleton' else [],_c={})
-            rebound,_,lost=B.movement_of(c,motion)
+            rebound,blobs,lost=B.movement_of(c,motion)
             self.assertEqual(lost,[])
-            self.assertEqual(rebound['skeletons']['hero']['path'],str(sk.resolve()))
+            name='skeleton-'+h+'.json';self.assertEqual(rebound['skeletons']['hero']['path'],name);self.assertEqual(blobs[name],b'{}')
+            def real_relative_check(data,base):
+                rel=Path(data['skeletons']['hero']['path']);self.assertFalse(rel.is_absolute());self.assertEqual((Path(base)/rel).read_bytes(),b'{}');self.assertNotEqual(Path(base),d);return ['measured']
+            self.assertEqual(B.checked_motion(c,real_relative_check),['measured'])
             self.assertEqual(c._c['verified_motion_sha'],sha(json.dumps(rebound,sort_keys=True).encode()))
             sk.write_text('{"changed":true}')
             rebound,_,lost=B.movement_of(c,motion)
@@ -72,6 +75,31 @@ class Controls(unittest.TestCase):
             self.assertNotIn('verified_motion_sha',c._c)
             motion.write_text('{}')
             with self.assertRaises(ValueError):B.movement_of(c,motion)
+
+    def test_06_actual_kernel_with_registered_relative_rig(self):
+        # No video, only an actual numeric guard fixture, live manifest and
+        # actual strict temporal checker. Raw path is deliberately unusable.
+        from f6_motion import numeric_skeleton,fixture,S
+        from manifest import Manifest
+        import gateset
+        with tempfile.TemporaryDirectory() as folder:
+            base=Path(folder); rig=Path(numeric_skeleton(base,'tall'))
+            _,_,stage=fixture(0); motion,ref=S.solve(stage,{'tall':str(rig)})
+            self.assertIsNotNone(motion,ref)
+            who=next(iter(motion['skeletons']));motion['skeletons'][who]['path']='/untrusted/producer/skeleton.json'
+            mpath=base/'motion.json';mpath.write_text(S.text(motion))
+            man=Manifest(base/'manifest.json',project='relative-rig-test')
+            man.register('rig','skeleton',rig.name);man.register('movement','motion',mpath.name,parents=['rig'],draft=True)
+            c=gateset.Ctx(base,{},mpath,m=man,id='movement')
+            F=B.g_temporal(c)
+            self.assertFalse([x for x in F if x['rule']=='TMP-03' and x['verdict']=='FAIL'],F)
+            self.assertTrue(any(x['rule']=='TMP-03' and x['verdict']=='PASS' for x in F),F)
+            self.assertIn('verified_motion_sha',c._c)
+            self.assertIn('/untrusted/producer/skeleton.json',mpath.read_text())
+            def changes_parent(data,temp):
+                rig.write_text('{}');return []
+            with self.assertRaises(ValueError):B.checked_motion(c,changes_parent)
+            self.assertNotIn('verified_motion_sha',c._c)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

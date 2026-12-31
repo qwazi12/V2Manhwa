@@ -15,7 +15,7 @@ The clock is judged first: while TMP-01 does not pass, support and grasp are not
 FILES  articulation-1  {format, size:[w,h], sources:{item: {evidence: parts-2, base: folder beside this file, layers}}, reviews:[signed]}      reviews may also lie beside the manifest, in reviews/ID.json
        drawings-1      {format, frames:[parts-2], base: folder beside this file, reviews:[signed]}
        a layer         any file of kind "cel"; its stage says what it shows: "draws": {"actor", "side", "part"}"""
-import sys, json, hashlib
+import sys, json, hashlib, tempfile
 from fractions import Fraction
 from pathlib import Path
 import numpy as np
@@ -126,37 +126,60 @@ def not_ready(m, ins, makes, found):
 
 # ---------------------------------------------------------------- the movement
 def movement_of(c, path):
-    """a motion-3 file with its skeletons taken from the record: (data, folder, [actors whose skeleton is not an input on record])"""
+    """Current motion bytes plus a deterministic normalized relative rig map.
+    Producer paths are never followed. Return data, private rig bytes, lost actors.
+    """
     path=Path(path)
-    d=json.loads(path.read_text()); have=by_sha(c,'skeleton'); lost=[]
+    raw=path.read_bytes();d=json.loads(raw); have=by_sha(c,'skeleton');lost=[];blobs={}
     c._c.pop('verified_motion_sha',None)
     if not isinstance(d,dict): raise ValueError('it is not a movement')
     source=c.m.d['artifacts'].get(c.id) or {}
-    if path.resolve()!=Path(c.file).resolve() or sha(path)!=source.get('sha256'):
+    if path.resolve()!=Path(c.file).resolve() or hashlib.sha256(raw).hexdigest()!=source.get('sha256'):
         raise ValueError('movement bytes are not the exact registered artifact')
+    direct={r['id']:r for r in source.get('parents',[])}
     for w,s in (d.get('skeletons') or {}).items():
-        hit=have.get((s or {}).get('sha256'))
-        if hit and sha(hit[1])==s['sha256']:
-            d['skeletons'][w]=dict(s,path=str(hit[1].resolve()))
-        else:
-            lost.append(w)
-            # Never hand a producer-supplied path to a checker when the
-            # registered input was absent/different.
-            if isinstance(s,dict): d['skeletons'][w]={k:v for k,v in s.items() if k!='path'}
+        h=(s or {}).get('sha256') if isinstance(s,dict) else None;hit=have.get(h)
+        if hit:
+            i,p=hit;p=Path(p);a=c.m.d['artifacts'][i];parent=direct.get(i)
+            if parent and not p.is_symlink() and p.is_file() and (parent.get('sha256'),parent.get('version'),parent.get('fp'))==(a.get('sha256'),a.get('version'),a.get('fp')):
+                rig=p.read_bytes();actual=hashlib.sha256(rig).hexdigest()
+                if actual==h:
+                    name='skeleton-'+actual+'.json'
+                    d['skeletons'][w]=dict(s,path=name);blobs[name]=rig
+                    continue
+        lost.append(w)
+        if isinstance(s,dict): d['skeletons'][w]={k:v for k,v in s.items() if k!='path'}
     if not lost:
-        # Exact deterministic digest of the verified in-memory path-rebound
-        # adapter; runner may accept precisely this, not an arbitrary hash.
+        # Stable relative names include the exact byte hash; the folder is
+        # temporary and not embedded in the witnessed normalized digest.
         c._c['verified_motion_sha']=hashlib.sha256(json.dumps(d,sort_keys=True).encode()).hexdigest()
-    return d,path.parent,lost
+    return d,blobs,lost
 
+def checked_motion(c,check):
+    """Run strict relative-path kernels only on copied verified input bytes.
+    Recheck originals after inspection; a changed parent invalidates evidence.
+    """
+    d,blobs,lost=movement_of(c,c.file)
+    with tempfile.TemporaryDirectory(prefix='studio-motion-gate-') as folder:
+        base=Path(folder)
+        for name,raw in blobs.items():
+            p=base/name;p.write_bytes(raw);p.chmod(0o400)
+        F=check(d,base)
+        if any(hashlib.sha256((base/name).read_bytes()).digest()!=hashlib.sha256(raw).digest() for name,raw in blobs.items()):
+            raise ValueError('private verified rig copy changed during check')
+    again,b2,lost2=movement_of(c,c.file)
+    if (again,b2,lost2)!=(d,blobs,lost):
+        c._c.pop('verified_motion_sha',None);raise ValueError('registered movement or skeleton changed during check')
+    return F
 
 def g_temporal(c):
-    if 'temporal' not in c._c: c._c['temporal'] = temporal.check(*movement_of(c, c.file)[:2])
+    if 'temporal' not in c._c: c._c['temporal']=checked_motion(c,temporal.check)
     return c._c['temporal']
+
 def after_the_clock(check, registry):
     def gate(c):
         clock = [f for f in g_temporal(c) if f['rule'] == 'TMP-01']; bad = [f for f in clock if f['verdict'] != 'PASS']
-        if clock and not bad: return check(*movement_of(c, c.file)[:2])
+        if clock and not bad: return checked_motion(c,check)
         why = bad[0]['observed'] if bad else 'the clock was not judged'
         return [finding(r['id'], 'FAIL', c.id, f'not judged: the clock of this movement does not pass TMP-01 ({why})'[:240], [], ['every sample'], 'sample', expected=r['purpose']) for r in registry]
     return gate
@@ -170,7 +193,7 @@ def bound(c):
     all_ = [[0, d['samples_n'] - 1]] if whole(d.get('samples_n')) and d['samples_n'] > 0 else ['every sample']      # a person stands on one skeleton for the whole movement
     for w in people:
         h = ((d.get('skeletons') or {}).get(w) or {}).get('sha256')
-        F += [item('BND-02', h in have, w, f'on {have[h][0] if h in have else ""}', 'its skeleton is not an input on record'), item('BND-03', h in ready, w, 'approved to be animated', 'no articulation of this skeleton passed in this run', 'NEEDS REVIEW')]
+        F += [item('BND-02', h in have and w not in lost, w, f'on {have[h][0] if h in have else ""}', 'its skeleton is not an input on record'), item('BND-03', h in ready, w, 'approved to be animated', 'no articulation of this skeleton passed in this run', 'NEEDS REVIEW')]
         for f in F[-2:]: done = f['verdict'] == 'PASS'; f.update(unit='sample', units=all_ if done else [], missing=[] if done else all_)
     return F
 
