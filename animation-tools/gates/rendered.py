@@ -4,11 +4,11 @@ What is compared with what (nothing is compared with itself):
   PLAN + MOVEMENT + CAMERA say where every part must be   <->   MASKS say which pixels are that part   <->   PIXELS of the final picture
 The gate works out itself what must be seen. The `expected` block of a record is only a claim, held to that; `observed` never supplies it.
 
-INPUTS (FOUNDATION.md, contract revision 2)
-  rendered-2      {format, rates:{"24":{frames:[parts-2 ...], video:{path,sha256}}}}      paths are relative to the file
+INPUTS (FOUNDATION.md, contract revision 2.1)
+  rendered-2      {format, rates:{"24" or "24000/1001":{frames:[parts-2 ...], video:{path,sha256}}}}      paths are relative to the file
                   One field is added to parts-2: plate:{path,sha256}, the same frame with nobody in it. It is what tells a part from the background.
   picture-plan-2  what must be seen, from the plan, never from the renderer. Every moment is a native sample index; ranges [a,b] stop before b.
-                  {format, motion:{sha256}, camera:{sha256}, fps:[24,48], size:[w,h], shots:[{id,i:[a,b]}],
+                  {format, motion:{sha256}, camera:{sha256}, fps:[24,[48,1]], size:[w,h], shots:[{id,i:[a,b]}],
                    actors:{actor:{parts:[{id,name,side,bone:[joint,joint],width,colours:[[b,g,r]]}]}},       width in metres, colours from the approved model sheet
                    set:[{id,points:[[x,y,z]..],colours}],   effects:[{id,i}],      set pieces that may hide somebody; dust, shadows and the like
                    drawings:{actor:[i..]},                  when each new drawing goes on screen; none listed = a new drawing on every frame
@@ -31,6 +31,8 @@ RULES
   RND-12 the delivered video shows these frames
   RND-13 every record is bound to this movement, skeleton, camera, plan and to layer versions on record, and says who observed and who expected
   RND-14 fingers and contacts are confirmed by somebody other than the renderer
+A part of which nothing is seen gets NOT APPLICABLE lines, with a typed reason, for the rules that would have to see it; RND-03 judges whether it is really hidden, from
+its projection and the masks of the nearer parts over it. PARTIAL means partly behind something nearer, or cut by the edge of the frame.
 Where numbers cannot decide, the line is NEEDS REVIEW and names frame and part; a person settles it with a signed decision on that exact file and version of this
 check (studio/manifest.py resolve). All limits are in TOL and LANDMARK: engineering choices; none has been tuned on real footage."""
 import sys,os,re,json,math,hashlib,subprocess
@@ -42,7 +44,7 @@ HERE=Path(__file__).resolve().parent; ROOT=HERE.parent
 if str(ROOT/'finish') not in sys.path: sys.path.insert(0,str(ROOT/'finish'))
 from exposure import CADENCE
 
-VERSION=RULES='rnd-2'
+VERSION=RULES='rnd-2.1'
 TOL=dict(
  min_px=12,                   # pixels: a part (or what is left of it) smaller than this cannot be judged
  background=8,                # levels: a pixel this near the empty plate shows the background
@@ -50,7 +52,8 @@ TOL=dict(
  palette=40,                  # levels a channel: a pixel this near a model sheet colour is that colour (leaves room for shading)
  present_fail=.50, present_review=.70,              # drawn area as a share of the area the movement says is in the frame
  hidden=.90,                  # share of a hidden part that its named occluders must cover
- hidden_claim=.70, seen_claim=.98,                  # covered share, worked out from bones, from which "occluded" may be claimed, and above which "visible" may not
+ hidden_claim=.70, seen_claim=.98,                  # covered share, worked out from bones, from which "occluded" may be claimed, and above which "partial" may not
+ visible_claim=.25,           # share covered or outside the frame above which it is "partial", not "visible"
  out=.10,                     # share of a part that may still be in frame when it is said to be out of it
  stray=.05,                   # share of a visible mask that may lie outside the whole-part mask, or be claimed by another part too
  jump=.06, jump_min=2.0,      # unexplained move between frames, as a share of the part's size, and never under this many pixels
@@ -65,7 +68,7 @@ TOL=dict(
  same=1.0, moved=1.5,         # mean level difference of a repeated picture; pixels of movement that ought to have been seen
  held=.03,                    # metres a body may move under a declared hold before a person has to look
  unclaimed=30, unclaimed_px=20,                      # levels from the plate; pixels in one piece
- video_block=14.)             # mean level difference of the worst 8x8 block between a frame and the delivered video
+ video_block=14.)             # mean level difference, in brightness or colour, of the worst 8x8 block between a frame and the delivered video
 LONGEST_DRAWING=Fraction(max(hold for _,hold in CADENCE.values()),24)      # seconds: the owner's cadence table; one drawing longer than this is a hold and is declared as one
 FINGER=re.compile(r'[LR](thumb|index|middle|ring|little)\d')
 class Bad(ValueError): pass
@@ -80,22 +83,25 @@ def ranges(U):
         if out and out[-1][1]==u-1: out[-1][1]=u
         else: out.append([u,u])
     return out
-def finding(rule,verdict,observed,expected='',*,entity,units=(),required=None,unit,kind='measured',source='',artifact=('',''),checker=('gates/rendered.py',VERSION),shot='all',frames=None,at='',**more):
-    """one line of evidence. units: exactly what was judged; required: exactly what had to be (the same when not given).
+def finding(rule,verdict,observed,expected='',*,entity,units=(),required=None,unit,kind='measured',source='',artifact=('','','',''),checker=('gates/rendered.py',VERSION),shot='all',frames=None,at='',**more):
+    """one line of evidence. artifact: (id, sha256, version, fingerprint) of the file judged. units: exactly what was judged; required: exactly what had to be (the same when not given).
     A PASS is refused here unless it was measured or reviewed and the two sets are the same and not empty."""
     done=set(units); need=done if required is None else set(required); short=sorted(need-done,key=str); extra=sorted(done-need,key=str)
     if verdict=='PASS' and (kind not in('measured','reviewed') or not need or short or extra):
         verdict='NEEDS REVIEW'; observed=f"{observed} (not enough for a pass: evidence is {kind}, {len(short)} of {len(need)} not judged, {len(extra)} not asked for)"
     uid=at or (f'{frames[0]}-{frames[1]}' if frames else 'all')
     return dict(rule=rule,verdict=verdict,shot=shot,frames=list(frames) if frames is not None else None,expected=expected,observed=str(observed)[:400],
-        key=f'{rule}|{entity}|{uid}'+(f"/{more['fault']}" if more.get('fault') else '')+f'|{artifact[1]}',entity=entity,units=ranges(done),missing_units=ranges(short),unit=unit,
-        evidence=dict(kind=kind,artifact=artifact[0],sha256=artifact[1],checker=checker[0],checker_version=checker[1],source=source),**more)
+        key='',unit_id=uid+(f"/{more['fault']}" if more.get('fault') else ''),entity=entity,units=ranges(done),missing_units=ranges(short),unit=unit,
+        evidence=dict(kind=kind,artifact=artifact[0],sha256=artifact[1],version=artifact[2] if len(artifact)>2 else '',fingerprint=artifact[3] if len(artifact)>3 else '',checker=checker[0],checker_version=checker[1],source=source),**more)
 
 def stamp_all(F,artifact):
-    """tie findings to the file they are about, and make every key different: two lines about one thing get #2, #3"""
+    """tie findings to the file they are about and write their keys (contract 2.1, item 4). Two lines about one thing get #2, #3."""
     seen=defaultdict(int)
     for f in F:
-        if not f['evidence']['sha256']: f['evidence'].update(artifact=artifact[0],sha256=artifact[1]); f['key']+=artifact[1]
+        e=f['evidence']
+        if not e['artifact']: e.update(zip(('artifact','sha256','version','fingerprint'),artifact))
+        f['key']='|'.join(str(x) for x in (f['rule'],f['entity'],f['unit_id'],e['artifact'],e['version'],e['fingerprint'],e['sha256'],e['checker_version']))
+        if not f['observed'].startswith(f"{f['entity']}: "): f['observed']=f"{f['entity']}: {f['observed']}"       # studio/manifest.py names a finding by rule, shot, frames and this text: without the entity one signature would settle two fingers
         seen[f['key']]+=1
         if seen[f['key']]>1: f['key']+=f"#{seen[f['key']]}"
     return F
@@ -110,6 +116,7 @@ def steady(p):
     if len(raw)!=before.st_size or mark(last)!=mark(before) or mark(p.stat())!=mark(before): raise Bad(f'{p.name} changed while it was read')
     return raw
 def sha(p): return hashlib.sha256(steady(p)).hexdigest()
+def on_record(m,i,p): a=m.d['artifacts'][i]; return i,sha(p),a['version'],a['fp']
 def digest(o): return hashlib.sha256(json.dumps(o,sort_keys=True).encode()).hexdigest()
 LANDMARK=dict(pose=(3,.01),hand=(2,.006),foot=(2,.0045))         # (fewest pixels, share of picture height) a landmark may be from where the movement puts it
 def landmark_limit(joint,h):
@@ -117,7 +124,9 @@ def landmark_limit(joint,h):
     return max(LANDMARK[k][0],LANDMARK[k][1]*h)
 
 # ================================================================ what must be seen
-def rate_of(hz): return Fraction(*hz) if isinstance(hz,list) else Fraction(hz)
+def rate_of(hz):
+    """a rate as an exact fraction: 24, [24000, 1001] or '24000/1001'. str() of it is the name of the rate."""
+    return Fraction(*hz) if isinstance(hz,list) else Fraction(hz)
 def camera_matrix(eye,look,fov,w,h,roll=0.):
     """a camera-1 matrix from a place, a point it looks at and a width of view in degrees. Right-handed: right = forward x up."""
     e=np.array(eye,float); d=np.array(look,float)-e; d/=np.linalg.norm(d); x=np.cross(d,[0,1,0]); x/=np.linalg.norm(x); y=np.cross(d,x); a=math.radians(roll); k=w/2/math.tan(math.radians(fov)/2)
@@ -134,7 +143,7 @@ class Plan:
                 s.parts[p['id']]=p; s.actor[p['id']]=a
         for p in plan.get('set',[]): s.parts[p['id']]=p; s.actor[p['id']]='set'
         s.effects={e['id']:e for e in plan.get('effects',[])}
-        if [q['i'] for q in s.S]!=list(range(len(s.S))) or motion.get('samples_n',len(s.S)) not in(len(s.S),s.last): raise Bad('the samples of the movement are not numbered 0 to the end without a gap')
+        if [q['i'] for q in s.S]!=list(range(len(s.S))) or motion.get('samples_n')!=len(s.S): raise Bad('the samples of the movement are not numbered 0 to samples_n - 1 without a gap')
         s.cam={(q,c['i']):np.array(c['matrix'],float) for q,C in camera['samples'].items() for c in C}
         for M in s.cam.values():
             if M.shape!=(3,4) or not np.isfinite(M).all() or abs(np.linalg.norm(M[2,:3])-1)>1e-3: raise Bad('a camera matrix is not 3 x 4 with depth in metres')
@@ -198,13 +207,24 @@ def local(g):
     return cv2.getAffineTransform(np.float32([[0,0],[CW,0],[0,CH]]),src)
 def yx(m):
     """rows and columns of the pixels of a mask (np.nonzero, several times faster on a mostly empty one)"""
-    q=cv2.findNonZero(m.view(np.uint8)); return (q[:,0,1],q[:,0,0]) if q is not None else (np.zeros(0,int),)*2
+    q=cv2.findNonZero(m.astype(np.uint8)); q=q if q is None else q.reshape(-1,2); return (q[:,1],q[:,0]) if q is not None else (np.zeros(0,int),)*2
 def centre(m): y,x=yx(m); return np.array([x.mean(),y.mean()])
 def spread(a,b): return np.abs(a.astype(np.int16)-b.astype(np.int16)).max(axis=-1)
 def off_palette(X,colours): return np.stack([spread(X,np.broadcast_to(np.array(c,np.uint8),X.shape)) for c in colours]).min(0)
 def lab(c): return cv2.cvtColor((np.asarray(c,np.float32).reshape(1,-1,3)/255),cv2.COLOR_BGR2LAB)[0]
 def fat(m,n=3): return cv2.dilate(m.astype(np.uint8),np.ones((n,n),np.uint8))>0
 
+NONE=dict(absent='the movement says that this actor is not in the scene',out='by plan and camera it is outside the frame',hidden='nothing of it is seen: projection and occluder are judged by RND-03',sliver='too few of its pixels are seen to judge',unknown='its place could not be worked out: RND-03 fails')
+NONE['not-drawn']='nothing of it is drawn where it should be seen: RND-03 fails'
+def block_difference(a,b):
+    """mean level difference of every 8 x 8 block: the largest of brightness and the two colour channels. Colour is compared at half size, because ordinary
+    video formats keep no more than that; a whole missing finger still shows in both."""
+    h,w=a.shape[:2]; H,W=-h%16,-w%16; out=[]; A,B=(cv2.cvtColor(cv2.copyMakeBorder(q,0,H,0,W,cv2.BORDER_REPLICATE),cv2.COLOR_BGR2YCrCb).astype(np.float32) for q in(a,b)); H,W=h+H,w+W
+    for k in range(3):
+        p,q=A[...,k],B[...,k]
+        if k: p,q=(v.reshape(H//2,2,W//2,2).mean((1,3)) for v in(p,q))
+        n=4 if k else 8; out.append(np.abs(p-q).reshape(H//8,n,W//8,n).mean((1,3)))
+    return np.max(out,0)
 class Part:                                                       # one part in one frame: what was expected, what was observed
     def __init__(s,**k): s.__dict__.update(k)
 class Frame:
@@ -212,7 +232,7 @@ class Frame:
 
 class Judge:
     def __init__(s,bundle,plan,motion,camera,base,bound,layers,artifact):
-        s.b=bundle; s.P=Plan(plan,motion,camera); s.base=Path(base); s.bound=bound; s.layers=layers; s.artifact=artifact; s.raw=[]; s.done=defaultdict(set); s.need=defaultdict(set); s.cache={}; s.images={}
+        s.b=bundle; s.P=Plan(plan,motion,camera); s.base=Path(base); s.bound=bound; s.layers=layers; s.artifact=artifact; s.raw=[]; s.done=defaultdict(set); s.need=defaultdict(set); s.cache={}; s.images={}; s.none=defaultdict(list)
     # ---- keeping score
     def tick(s,rule,rate,ent,n,judged=True):
         s.need[rule,rate,ent].add(n)
@@ -244,6 +264,7 @@ class Judge:
                 if len(D)!=1: raise Bad('no evidence for this frame' if not D else 'this frame is listed more than once')
                 if D[0].get('format')!='parts-2': raise Bad('the evidence is not in the format parts-2')
                 if D[0].get('i')!=i: raise Bad(f"it says it shows sample {D[0].get('i')}; frame {n} at {r} a second is sample {i}")
+                if rate_of(D[0].get('fps') or 0)!=rate_of(r) or D[0].get('shot')!=q['id']: raise Bad(f"it says it is of shot {D[0].get('shot')} at {D[0].get('fps')} a second; it is of shot {q['id']} at {r}")
                 z=D[0]['image']; im=s.picture(z,'the picture',cv2.IMREAD_COLOR); s.images[r,n]=z
                 if (z.get('width'),z.get('height'))!=(P.w,P.h): raise Bad(f"the picture is listed as {z.get('width')}x{z.get('height')}, not {P.w}x{P.h}")
             except (Bad,KeyError,TypeError) as x: s.say('RND-01','FAIL','frame',r,'film',q['id'],n,str(x))
@@ -257,11 +278,16 @@ class Judge:
         s.bindings(f); s.masks(f); s.expect(f); now={}; f.lit=defaultdict(list)
         for i,g in f.G.items():
             p=s.present(f,i,g)
-            if p is None or p.area<TOL['min_px']: continue
+            if p is None: s.skip(f,i,'unknown'); continue
+            if not p.area and (f.obs.get(i) or {}).get('landmarks') and not g.get('out'): f.tick('RND-09',i); f.say('RND-09','FAIL','invented-landmark',i,'landmarks are given for a part of which nothing is seen: they cannot have been observed')
+            if p.area<TOL['min_px']: s.skip(f,i,'out' if p.gone else 'sliver' if p.area else 'hidden' if f.behind.get(i,0)>=TOL['hidden_claim'] else 'not-drawn'); continue
             s.pixels(f,p); s.placed(f,p); s.remember(f,p); now[i]=p
             if i in prev: s.pair(f,prev[i],p)
         s.order(f); s.light(f); s.repeats(f,now,still); s.unclaimed(f); s.confirmed(f)
         return now
+    def skip(s,f,i,why):
+        """the rules that need to see a part have nothing to look at: said, with a typed reason (absent, out, hidden, sliver, not-drawn, unknown), never left out"""
+        for rule in ('RND-02','RND-04','RND-05','RND-07','RND-09','RND-10') if why!='absent' else ('RND-02','RND-03','RND-04','RND-05','RND-07','RND-09','RND-10'): s.none[rule,f.r,i,f.shot,why].append(f.n)
     # ---- RND-13
     def bindings(s,f):
         d=f.d; B=d.get('bound_to') or {}; e,o=d.get('expected') or {},d.get('observed') or {}; bad=[]; f.tick('RND-13','film')
@@ -304,7 +330,10 @@ class Judge:
         P=s.P; f.G={}; f.F={}; f.behind={}; f.drawn={}; J={}
         for i in P.parts:
             a=P.actor[i]
-            if a!='set' and P.absent(a,f.i): continue                # the movement says this actor is not in the scene
+            if a!='set' and P.absent(a,f.i):                         # the movement says this actor is not in the scene
+                s.skip(f,i,'absent')
+                if f.obs.get(i) and (i in f.vis or i in f.whole): f.tick('RND-03',i); f.say('RND-03','FAIL','extra-part',i,'it is drawn while the movement says that its actor is absent')
+                continue
             if a!='set' and a not in J: f.drawn[a]=P.drawn_for(a,f.i); J[a]=((P.S[f.drawn[a]]['actors'].get(a) or {}).get('joints'))
             f.G[i]=P.geometry(i,f.M,J.get(a))
             if not f.G[i].get('out') and not f.G[i].get('unknown'): f.F[i]=stamp(f.own.shape,f.G[i])
@@ -330,13 +359,16 @@ class Judge:
         f.tick('RND-03',i); say=lambda v,fault,text:f.say('RND-03',v,fault,i,text)
         if g.get('unknown'): say('FAIL','no-place',g['unknown']); return None
         none=np.zeros_like(f.own,bool); V=f.own==f.ix[i] if i in f.ix else none; A=f.whole.get(i); F=f.F.get(i); full=0. if g.get('out') else full_area(g); inside_=int(F.sum()) if F is not None else 0
-        p=Part(i=i,a=s.P.actor[i],g=g,V=V,A=A,F=F,full=full,area=int(V.sum())); e=f.claim.get(i); state=e.get('state') if e else None; gone=g.get('out') or inside_<=TOL['out']*full
+        p=Part(i=i,a=s.P.actor[i],g=g,V=V,A=A,F=F,full=full,area=int(V.sum()),gone=False); e=f.claim.get(i); state=e.get('state') if e else None; gone=g.get('out') or inside_<=TOL['out']*full
         if e is None: say('FAIL','claim','it is in the plan and not in the expected list of this frame')
-        elif state not in('visible','occluded','out'): say('FAIL','claim',f'it is expected to be {state!r}; that is not visible, occluded or out')
+        elif state not in('visible','partial','occluded','out'): say('FAIL','claim',f'it is expected to be {state!r}; that is not visible, partial, occluded or out')
         elif state=='out' and not gone: say('FAIL','claim',f'it is expected out of the frame, but the camera has {inside_/full:.0%} of it in frame')
         elif state!='out' and (g.get('out') or not inside_): say('FAIL','claim',f'it is expected to be {state}, but the camera has it out of the frame')
         elif state=='occluded' and f.behind[i]<TOL['hidden_claim']: say('FAIL','false-occlusion',f'it is expected to be hidden, but by plan and camera only {f.behind[i]:.0%} of it is behind anything')
-        elif state=='visible' and f.behind.get(i,0)>TOL['seen_claim']: say('FAIL','claim','it is expected to be seen, but by plan and camera something nearer covers all of it')
+        elif state=='visible' and max(f.behind[i],1-inside_/full)>TOL['visible_claim']: say('FAIL','claim',f'it is expected to be wholly visible, but by plan and camera {f.behind[i]:.0%} of it is behind something and {max(0,1-inside_/full):.0%} is out of the frame')
+        elif state=='partial' and inside_>=.97*full and not any(i in e_ for e_ in f.meet): say('FAIL','claim','it is expected to be partly hidden, but by plan and camera nothing covers it and all of it is in the frame')
+        elif state=='partial' and f.behind[i]>TOL['seen_claim']: say('FAIL','claim','it is expected to be seen, but by plan and camera something nearer covers all of it')
+        p.gone=gone
         if gone: return p
         if full<TOL['min_px']: say('NEEDS REVIEW','too-small',f'it is only {full:.0f} pixels in this framing: too small to tell'); return p
         if A is None and not p.area: say('FAIL','missing-part',f'nothing of it is drawn; {inside_} pixels of it should be in the frame'); return p
@@ -348,7 +380,9 @@ class Judge:
         if bare>max(TOL['min_px'],TOL['out']*whole): say('FAIL','missing-part',f'{bare} pixels of it are neither seen nor covered by anything')
         elif not p.area:
             by=[b for b in (e or {}).get('occluded_by') or [] if b in f.ix and b!=i]; over=hidden&np.isin(f.own,[f.ix[b] for b in by]); far=[b for b in by if b in f.G and (hidden&(f.own==f.ix[b])).any() and nearer(f.G[b],g,hidden&(f.own==f.ix[b]))==-1]
-            if over.sum()<TOL['hidden']*whole: say('FAIL','false-occlusion',f"it is said to be hidden by {', '.join(by) or 'nothing named'}, which covers {over.sum()/max(1,whole):.0%} of it")
+            bare_=int((F&(f.own<0)).sum())
+            if bare_>max(TOL['min_px'],(1-TOL['hidden'])*inside_): say('FAIL','false-occlusion',f'it is said to be hidden, and {bare_} of the {inside_} pixels where the movement puts it show the background')
+            elif over.sum()<TOL['hidden']*whole: say('FAIL','false-occlusion',f"it is said to be hidden by {', '.join(by) or 'nothing named'}, which covers {over.sum()/max(1,whole):.0%} of it")
             elif far: say('FAIL','false-occlusion',f"it is said to be hidden by {', '.join(far)}, which is behind it")
         return p
     # ---- RND-02, RND-07
@@ -505,7 +539,7 @@ class Judge:
             J=next(q['actors'][a]['joints'] for q in P.S if a in q['actors']); left=sorted(set(J)-{j for p in d['actors'][a]['parts'] for j in p.get('bone',[])})
             if left: say('RND-01','NEEDS REVIEW','cast',a,'all',f"no drawn part is attached to {', '.join(left[:8])}"+(f' and {len(left)-8} more' if len(left)>8 else '')+': nothing says what should be seen there','declared')
         if not d.get('fps'): say('RND-01','FAIL','frames','film','all','the plan names no delivered rate')
-        extra=set(s.b.get('rates',{}))-{str(r) for r in d.get('fps',[])}
+        extra=set(s.b.get('rates',{}))-{str(rate_of(r)) for r in d.get('fps',[])}
         if extra: say('RND-01','FAIL','frames','film','all',f'evidence for a rate the plan does not deliver: {sorted(extra)}')
         if [x for q in P.shots for x in q['i']]!=sorted(x for q in P.shots for x in q['i']) or P.shots[0]['i'][0]!=0 or P.shots[-1]['i'][1]<P.last or any(a['i'][1]!=b['i'][0] for a,b in zip(P.shots,P.shots[1:])): say('RND-01','FAIL','frames','film','all','the shots of the plan do not follow each other over the whole movement')
     # ---- RND-12
@@ -522,8 +556,7 @@ class Judge:
         if late is not None: say('FAIL',late,f'the delivered video does not show this frame {float(late/rate_of(r)):.4f} s after the first: its clock is not {r} a second')
         for n in range(N):
             if (r,n) not in s.images: continue
-            s.done['RND-12',r,'film'].add(n); D=np.abs(np.frombuffer(p.stdout,np.uint8,z,n*z).reshape(s.P.h,s.P.w,3).astype(np.float32)-s.picture(s.images[r,n],'the picture',cv2.IMREAD_COLOR)).mean(2)
-            h,w=(s.P.h+7)//8,(s.P.w+7)//8; D=cv2.copyMakeBorder(D,0,h*8-s.P.h,0,w*8-s.P.w,cv2.BORDER_REPLICATE).reshape(h,8,w,8).mean((1,3)); y,x=np.unravel_index(D.argmax(),D.shape)
+            s.done['RND-12',r,'film'].add(n); D=block_difference(np.frombuffer(p.stdout,np.uint8,z,n*z).reshape(s.P.h,s.P.w,3),s.picture(s.images[r,n],'the picture',cv2.IMREAD_COLOR)); y,x=np.unravel_index(D.argmax(),D.shape)
             if D[y,x]>TOL['video_block']: say('FAIL',n,f'the delivered video is not this frame near ({x*8+4}, {y*8+4}): {D[y,x]:.0f} levels apart')
     # ---- the report
     def report(s):
@@ -534,7 +567,9 @@ class Judge:
             plan=rate=='plan'
             for a,b in ranges(rows): out.append(finding(rule,v,rows[a]+('' if plan else f' [{rate} a second]'),what[rule],entity=ent,units=() if plan else range(a,b+1),unit='plan' if plan else f'frames at {rate}',kind=kind,shot=shot,frames=None if plan else [a,b],at='plan' if plan else f'{rate}:{a}-{b}',rate=str(rate),fault=fault,**common))
         for (rule,rate,ent),need in s.need.items():
-            if (rule,rate,ent) not in hit: done=s.done[rule,rate,ent]; out.append(finding(rule,'PASS',f'nothing wrong in {len(done)} of {len(need)} frames [{rate} a second]' if rate!='plan' else 'the plan covers it',what[rule],entity=ent,units=done,required=need,unit=f'frames at {rate}' if rate!='plan' else 'plan',at=f'{rate}:all',rate=str(rate),**common))
+            if (rule,rate,ent) not in hit and need: done=s.done[rule,rate,ent]; out.append(finding(rule,'PASS',f'nothing wrong in {len(done)} of {len(need)} frames [{rate} a second]' if rate!='plan' else 'the plan covers it',what[rule],entity=ent,units=done,required=need,unit=f'frames at {rate}' if rate!='plan' else 'plan',at=f'{rate}:all',rate=str(rate),**common))
+        for (rule,rate,ent,shot,why),N in s.none.items():
+            for a,b in ranges(N): out.append(dict(finding(rule,'PASS','',what[rule],entity=ent,units=range(a,b+1),unit=f'frames at {rate}',kind='declared' if why=='absent' else 'measured',shot=shot,frames=[a,b],at=f'{rate}:{a}-{b}/{why}',rate=str(rate),reason=why,**common),verdict='NOT APPLICABLE',observed=NONE[why]))
         for r in what:                                              # a rule that was never applied says so
             if not any(x['rule']==r for x in out): out.append(finding(r,'NEEDS REVIEW','nothing in this film called for this rule, or it could not be applied',what[r],entity='film',unit='film',kind='declared',fault='not-applied',**common))
         return out
@@ -554,7 +589,7 @@ def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None
     bound=dict(motion=h.get('motion'),camera=h.get('camera'),plan=h.get('plan'),skeleton={a:x['sha256'] for a,x in motion.get('skeletons',{}).items()})
     try:
         J=Judge(bundle,plan,motion,camera,base,bound,layers,artifact); J.declared()
-        for r in plan.get('fps',[]): J.rate(r)
+        for r in plan.get('fps',[]): J.rate(str(rate_of(r)))
         return stamp_all(F+J.report(),artifact)
     except (Bad,KeyError,TypeError,IndexError,AttributeError,OSError) as x: return F+[bad(f'the check could not be carried out: {type(x).__name__}: {x}')]
 
@@ -573,11 +608,17 @@ def parent(c,fmt):
     return got[0]
 def gate(c):
     """for studio/gateset.py: judge the rendered-2 file c.file against the plan, movement, camera and layers ON RECORD as its inputs"""
-    me=(c.id,sha(c.file))
+    me=on_record(c.m,c.id,c.file)
     try: P,M,C=(parent(c,x) for x in('picture-plan-2','motion-3','camera-1'))
     except Bad as x: return [finding('RND-13','FAIL',str(x),'plan, movement and camera are inputs on record',entity='film',unit='film',artifact=me,fault='input')]
     A=c.m.d['artifacts']; layers={A[i]['sha256'] for i in c.m._upstream(c.id) if i in A}
-    return check(json.loads(Path(c.file).read_text()),P[1],M[1],C[1],Path(c.file).resolve().parent,hashes=dict(plan=sha(P[0]),motion=sha(M[0]),camera=sha(C[0])),layers=layers,artifact=me)
+    return fold(check(json.loads(Path(c.file).read_text()),P[1],M[1],C[1],Path(c.file).resolve().parent,hashes=dict(plan=sha(P[0]),motion=sha(M[0]),camera=sha(C[0])),layers=layers,artifact=me))
+def fold(F):
+    """studio/manifest.py knows no verdict NOT APPLICABLE yet: until it does, those records travel on the RND-03 line of the same part (the first line if it has none), in full"""
+    keep=[f for f in F if f['verdict']!='NOT APPLICABLE']
+    for x in F:
+        if x['verdict']=='NOT APPLICABLE': to=next((f for f in keep if f['rule']=='RND-03' and f['entity']==x['entity'] and f.get('rate')==x['rate']),keep[0]); to.setdefault('not_applicable',[]).append({k:x[k] for k in('rule','entity','units','unit','shot','reason','key')})
+    return keep
 
 def _r(id,purpose,tol,unit,controls,faults,causes): return dict(id=id,family='picture',purpose=purpose,applies_to=APPLIES.get(id,['body-part','frame']),inputs=['rendered-2','picture-plan-2','motion-3','camera-1'],unit=unit,tolerance={k:TOL[k] for k in tol} or 'exact',tolerance_source='engineering choice, needs review',department='compositing',severity='block',controls=['f4:'+x for x in controls],faults=['f4:'+x for x in faults],causes=causes,checker='gates/rendered.py')
 def _c(cause,department='compositing'): return dict(cause=cause,department=department)
@@ -586,13 +627,13 @@ _ok=['PIC-OK','PIC-OK-FAST']
 REGISTRY=[
  _r('RND-01','every frame of every delivered rate is there, unchanged and on a native sample, for everybody in the movement',[],'frames',_ok,['PIC-LOST-FRAME','PIC-NO-CAST','PIC-OFF-SAMPLE'],{'frame':_c('a frame was not written, or was changed after it was written'),'cast':_c('the picture plan leaves somebody out','planning'),'clock':_c('the rate does not divide the rate of the movement','planning')}),
  _r('RND-02','the pixels under a visible mask are that part',['background','background_fail','background_review','palette'],'part-frames',_ok,['PIC-BOOT-BG'],{'background-under-mask':_c('the part was masked but its drawing was not composited')}),
- _r('RND-03','every expected part is seen, truly hidden, or out of frame',['min_px','present_fail','present_review','hidden','hidden_claim','seen_claim','out','stray'],'part-frames',_ok+['PIC-OK-HIDDEN'],['PIC-FINGER','PIC-FINGER-BOTH','PIC-ACTOR-1RATE','PIC-FALSE-HIDE','PIC-EXTRA'],{'missing-part':_c('the layer of this part was not composited on these frames'),'false-occlusion':_c('the part was dropped and reported as hidden'),'extra-part':_c('a part outside the plan was composited')}),
+ _r('RND-03','every expected part is seen, truly hidden, or out of frame',['min_px','present_fail','present_review','hidden','hidden_claim','seen_claim','out','stray'],'part-frames',_ok+['PIC-OK-HIDDEN'],['PIC-FINGER','PIC-FINGER-BOTH','PIC-ACTOR-1RATE','PIC-FALSE-HIDE','PIC-EXTRA','PIC-ABSENT-DRAWN','PIC-STATE'],{'missing-part':_c('the layer of this part was not composited on these frames'),'false-occlusion':_c('the part was dropped and reported as hidden'),'extra-part':_c('a part outside the plan was composited')}),
  _r('RND-04','no part jumps beyond what movement and camera explain',['jump','jump_min','size_jump','turn'],'part-frames',_ok+['PIC-OK-CUT'],['PIC-JUMP'],{}),
  _r('RND-05','no part turns into another drawing inside a shot',['shape_fail','shape_review','paint_fail','paint_review','turn'],'part-frames',_ok+['PIC-OK-CUT'],['PIC-SWAP'],{'swap':_c('two unrelated drawings follow each other with no drawing between them','drawing')}),
  _r('RND-06','the nearer part is in front',['order_px','depth'],'pair-frames',_ok,['PIC-ORDER','PIC-ORDER-PIXELS'],{'order':_c('the layer order does not follow depth')}),
  _r('RND-07','a part keeps the colours of its model sheet or of a declared restyle',['palette','chroma_fail','chroma_review','light_fail','light_review'],'part-frames',_ok+['PIC-OK-RESTYLE'],['PIC-IDENTITY','PIC-DRIFT'],{'identity':_c('the art of another character was used','drawing')}),
  _r('RND-08','bodies are lit from the side the scene light is on',['light_angle','light_wrong','light_min'],'actor-frames',_ok,['PIC-LIGHT'],{'wrong-side':_c('the shading was painted for another light direction','drawing')}),
- _r('RND-09','a part is where this movement puts it',['place','place_review','place_min'],'part-frames',_ok,['PIC-STALE','PIC-STALE-RELABELLED'],{'stale':_c('the frame was rendered from another version of the movement')}),
+ _r('RND-09','a part is where this movement puts it',['place','place_review','place_min'],'part-frames',_ok,['PIC-STALE','PIC-STALE-RELABELLED','PIC-INVENTED'],{'stale':_c('the frame was rendered from another version of the movement')}),
  _r('RND-10','a repeated picture is one the plan declares',['same','moved','held'],'part-frames',_ok+['PIC-OK-HOLD','PIC-OK-TWOS'],['PIC-REPEAT','PIC-LONG-DRAWING'],{'repeat':_c('an earlier frame was written again in place of this one')}),
  _r('RND-11','nothing is drawn that no mask accounts for',['unclaimed','unclaimed_px'],'frames',_ok,['PIC-UNCLAIMED'],{}),
  _r('RND-12','the delivered video shows these frames',['video_block'],'frames',_ok,['PIC-VIDEO','PIC-CLOCK'],{'video':_c('the video was encoded from other frames','assembly')}),
