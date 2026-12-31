@@ -110,7 +110,7 @@ import native_guides as NGUIDE
 from motion import blender_preview_worker as BP
 from studio import legacy_on_record as LEG
 from render import worker as RW
-sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX; sys.path.remove(str(R/'film'))
+sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
 WORLDPLAN=NATIVE+['world/plan_world.py','world/actor_state.py','world/motion3_air.py','motion/stage.py','grey3d/motion3_clock.py']
@@ -181,7 +181,7 @@ ROUTES={
  'drawings':{'assembly':(bodies.drawings,['character/assembly.py']+CHAR)},
  'art-records':{'actors':(art_on_record.gate,['finish/art_on_record.py','finish/art_actors.py','finish/guides.py','finish/fixture_art.py','grey3d/cam.py'])},
  'video':{'delivered':(bodies.delivered,['gates/timeline.py','gates/bodies.py'])},
- 'film':{'timeline':(bodies.delivered,['gates/timeline.py','gates/bodies.py']), 'final-decoded':(FIN.gate,['film/final_on_record.py','gates/rendered.py','gates/timeline.py','grey3d/motion3_clock.py','studio/manifest.py','studio/policy.py'])},
+ 'film':{'timeline':(bodies.delivered,['gates/timeline.py','gates/bodies.py']), 'final-decoded':(FIN.gate,['film/final_on_record.py','gates/rendered.py','gates/timeline.py','grey3d/motion3_clock.py','studio/manifest.py','studio/policy.py']), 'sequence':(SEM.sequence,['film/semantic_on_record.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py']), 'shot':(SEM.shot,['film/semantic_on_record.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py'])},
  'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},
  'audio-intent':{'audio-intent':(voice.intent,['gates/voice.py'])},
  'narration':{'narration':(voice.timing,['gates/voice.py','narration/align.py','grey3d/motion3_clock.py'])},

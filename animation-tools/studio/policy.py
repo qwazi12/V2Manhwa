@@ -17,7 +17,7 @@ import native_guides as NGUIDE
 from motion import blender_preview_worker as BP
 from studio import legacy_on_record as LEG
 from render import worker as RW
-sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX; sys.path.remove(str(R/'film'))
+sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 
 POLICY=dict(
  human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner','master-mux':'owner','preview-render':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
@@ -89,8 +89,8 @@ POLICY=dict(
   'rendered':  {'rendered':rendered.RULES+'+'+bodies.RULES},       # the finished pictures, part by part (F4)
   'soundtrack':{'soundtrack':soundtrack.RULES},   # the planned cues against the decoded sound (F4)
   'film':  {'timeline':timeline.RULES,'final-decoded':FIN.RULES,
-            'sequence':'not-wired',               # film/sequence_gate.py results are not bound to the film's inputs yet: blocks until M1/M2 wires them
-            'shot':'not-wired',                   # film/shot_gate.py likewise
+            'sequence':SEM.RULES,                 # exact semantic scope of actual decoded source; independent review mandatory
+            'shot':SEM.RULES,
             'playback':'owner-1'},                # the owner watches the whole film at speed; only a person can record this
  })
 PY=sys.executable
