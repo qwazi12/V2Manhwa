@@ -53,7 +53,8 @@ def closure(p,seen):
     seen[p]=1
     try: T=ast.parse(p.read_text())
     except SyntaxError: return seen
-    from code_closure import imports
+    if str(R) not in sys.path:sys.path.append(str(R))
+    from studio.code_closure import imports
     for q in imports(p,R,SKIP):closure(q,seen)
     return seen
 now=lambda:datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
