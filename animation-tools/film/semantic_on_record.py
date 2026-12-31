@@ -114,8 +114,8 @@ def technical_complete(live,motion,rate):
             return False
     return True
 
-def gate(c,family):
-    rule='SEM-SEQ' if family=='sequence' else 'SEM-SHOT'
+def gate(c,family,rule):
+    need((family,rule) in (('sequence','SEM-SEQ'),('shot','SEM-SHOT')),'invalid semantic gate family/rule')
     try:
         m,S=snapshot(c);A=S[c.id][0];need(A['kind']=='film','not the delivered film kind')
         by={}
@@ -139,7 +139,7 @@ def gate(c,family):
         return F
     except (Refused,ValueError,TypeError,KeyError,AttributeError,OSError,ArithmeticError) as e:
         return [finding(c,rule,'FAIL',c.id,str(e),[c.id],'measured')]
-def sequence(c):return gate(c,'sequence')
-def shot(c):return gate(c,'shot')
+def sequence(c):return gate(c,'sequence','SEM-SEQ')
+def shot(c):return gate(c,'shot','SEM-SHOT')
 
 REGISTRY=[dict(id=i,family='semantic-film',purpose=purpose,applies_to=scope,inputs=['film','plan-2','shots-1','motion-3','render-1','final-decoded'],unit='semantic-unit',tolerance='exact scope and independent observation',tolerance_source='registered native plan and decoded film',department='quality',severity='blocking',controls=['semantic_on_record:test_scope_two_unrelated_stories'],faults=['semantic_on_record:test_missing_actor','semantic_on_record:test_wrong_rate_or_duplicate_observation','semantic_on_record:test_missing_technical_witness'],checker='film/semantic_on_record.py:'+fn) for i,purpose,scope,fn in (('SEM-SEQ','independent temporal continuity for all characters, props, actions and cuts',['character','prop','action','transition'],'sequence'),('SEM-SHOT','independent source, anatomy, composition and world proof for every shot',['shot','body-part','environment','beat'],'shot'))]
