@@ -2,7 +2,7 @@
 
     items(skel)                     the list: every pose in every view, built from the skeleton. Each has the joints, the facing and the camera to draw it with
     readiness(skeleton_path, sheet_path, sources, ...)      -> {"ready", "verdict", "construction", "findings", "blocking"}
-    sources = {item key: {"evidence": parts-2 data, "base": folder of its files, "layers": the canonical list, see character/assembly.py IDENTITY}}
+    sources = {item key: {"evidence": parts-2 data, "base": folder of its files, "layers": the canonical list, "observation_mapping": separately supplied runner association (if observed), see character/assembly.py IDENTITY}}
 
 A pose or view with no assembled picture blocks. So does a draft sheet: a draft can be built and tested ("construction"), never animated ("ready").
 Every picture is bound to hashes this file works out itself, from the skeleton file, the pose, the camera and this list.
@@ -167,7 +167,7 @@ def judge_items(suite, skel, skeleton_sha, sheet, sheet_sha, sources, only=None)
         v = sources.get(i['key'])
         if not v or not v.get('evidence') or only is not None and i['key'] not in only: continue
         b = binding(i, skeleton_sha, sheet_sha, v.get('layers'))
-        out[i['key']] = AS.judge(v['evidence'], v['base'], skel, i['joints'], i['camera'], sheet, sheet['character'], i['facing'], b, when=when(i))
+        out[i['key']] = AS.judge(v['evidence'], v['base'], skel, i['joints'], i['camera'], sheet, sheet['character'], i['facing'], b, when=when(i), observation_mapping=v.get('observation_mapping'))
     return out
 
 
