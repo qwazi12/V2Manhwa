@@ -37,8 +37,10 @@ def need(ok, message):
     if not ok: raise Invalid(message)
 
 def declared_paths(c):
-    return {(Path(c.root)/f).resolve() for st in c.project.get('stages', [])
-            if isinstance(st, dict) for f in st.get('files', []) if isinstance(f, str)}
+    # Same exact validated command-code closure as other registered gates.
+    # Do not treat code allowances as selected material/art/source roles.
+    from assets import pack_gate as PG
+    return PG._declared(c)
 
 def closure(m, i, declared):
     records = {}
@@ -52,7 +54,7 @@ def closure(m, i, declared):
              'missing/invalid registered record '+j)
         p = Path(os.path.abspath(m.root.resolve()/a['path']))
         need(p == p.resolve() and p.is_file(), 'missing/symlink registered artifact '+j)
-        need(p.is_relative_to(m.root.resolve()) or p in declared or (a['kind']=='code' and p.is_relative_to(R.resolve())), 'outside declared input/root '+j)
+        need(p.is_relative_to(m.root.resolve()) or p in declared or (a['kind']=='code' and (p.is_relative_to(R.resolve()) or p in getattr(declared,'code',set()))), 'outside declared input/root '+j)
         need(sha(p) == a['sha256'], 'changed registered bytes '+j)
         need(record_fingerprint(a) == a['fp'],
              'changed manifest fingerprint '+j)

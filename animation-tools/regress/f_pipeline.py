@@ -85,7 +85,9 @@ elif mode=='copy':Path(sys.argv[3]).write_bytes(Path(sys.argv[2]).read_bytes())
       dict(id='picture',needs=['motion','camera','exposure','rig'],diagnostic=True,run=['{py}','finish/layerplan.py','build','{out}/motion/motion.json','{out}/camera/camera.json','{out}/xsheet.json','{stage}/layerplan.json','160','120','{out}/rig.json'],makes=[o('layerplan','picture-plan','layerplan.json')]),
       dict(id='guides',needs=['stage','motion','camera','exposure','picture','rig'],diagnostic=True,run=['{py}','finish/native_guides.py','--inputs','{inputs}','--output','{stage}/guides','--diagnostic'],makes=[o('guides','native-guides','guides/native-guides.json')]),
       dict(id='sound',needs=['motion','shots','rig','wind-source','wind-contract','wind-pin','wind-field'],diagnostic=True,run=['{py}','finish/soundplan.py','build','{out}/motion/motion.json','{out}/shot-plan/shots.json','{stage}/soundplan.json','{out}/wind-source/wind.json','{out}/wind-pin/wind-pin.json','{out}/wind-contract/wind-contract.json','{out}/rig.json'],makes=[o('soundplan','sound-plan','soundplan.json')]),
-      dict(id='production',needs=['picture','sound','actor-tracks','air-tracks','guides'],run=H+['copy',str(raw),'{stage}/never.txt'],makes=[o('never','data','never.txt')])
+      dict(id='prop-record',needs=['plan','stage','motion','actor-plan','actor-tracks','air-roster','air-spec','air-tracks','actor-visibility'],diagnostic=True,run=['{py}','world/record_worker.py','--inputs','{inputs}','--mode','props','--output','{stage}/prop-record','--diagnostic'],makes=[o('prop-continuity','prop-continuity','prop-record/prop-continuity.json')]),
+      dict(id='source-effect',needs=['source','plan','stage','motion','actor-plan','actor-tracks','air-roster','air-spec','air-tracks','actor-visibility'],diagnostic=True,run=['{py}','world/record_worker.py','--inputs','{inputs}','--mode','source-state','--output','{stage}/source-effect','--diagnostic'],makes=[o('source-state-effects','source-state-effects','source-effect/source-state-effects.json')]),
+      dict(id='production',needs=['picture','sound','actor-tracks','air-tracks','guides','prop-record','source-effect'],run=H+['copy',str(raw),'{stage}/never.txt'],makes=[o('never','data','never.txt')])
     ]
     p=write(h/'project.json',dict(name='generic-story-diagnostic-'+str(k),fps=[24,48,60],source=dict(origin='synthetic regions and fixture skeleton, NOT production-approved'),stages=s))
     return p,h/'out'
@@ -110,7 +112,7 @@ class Pipeline(unittest.TestCase):
             print('STAGES',[(x['stage'],x['state'],x.get('gates')) for x in rep['stages']],flush=True)
             print('GATE FINDINGS',[(v['artifact'],v['gate'],[(f.get('rule'),f.get('observed')) for f in v['evidence'] if f.get('verdict') not in ('PASS','NOT APPLICABLE')][:4]) for v in m['verdicts'] if v['artifact'] in ('plan','metric-layout',STAGE,MOTION,'solved-camera','xsheet','layerplan','soundplan','shots')],flush=True)
             self.assertTrue(rep['release']['blocked']);self.assertNotIn('never',m['artifacts'])
-            for sid in ('source','plan','rig','constraints','layout','stage','motion','world-directives','actor-plan','air-roster','air-spec','actor-tracks','air-tracks','wind-authoring','wind-source','wind-contract','wind-pin','wind-field','camera','actor-visibility','shots','exposure','picture','guides','sound'):
+            for sid in ('source','plan','rig','constraints','layout','stage','motion','world-directives','actor-plan','air-roster','air-spec','actor-tracks','air-tracks','wind-authoring','wind-source','wind-contract','wind-pin','wind-field','camera','actor-visibility','shots','exposure','picture','guides','sound','prop-record','source-effect'):
                 log=out/'logs'/(sid+'.log');self.assertIn(row(rep,sid)['state'],('RAN','CURRENT'),(sid,row(rep,sid),log.read_text()[-4000:] if log.exists() else '',r.stdout[-4000:],r.stderr[-2000:]))
             for sid,aid,g in [('plan','plan','plan'),('layout','metric-layout','layout'),('motion',MOTION,'temporal'),('motion',MOTION,'export'),('shots','shots','shots'),('exposure','xsheet','xsheet'),('picture','layerplan','layerplan')]:self.assertEqual(row(rep,sid)['gates'][aid][g],'PASS',(sid,g))
             self.assertEqual(row(rep,'actor-tracks')['gates']['actor-tracks']['actor-art'],'NEEDS REVIEW')
@@ -124,5 +126,7 @@ class Pipeline(unittest.TestCase):
             for sid,aid,g in [('actor-plan','actor-plan','plan'),('air-roster','air-roster','roster'),('air-spec','air-spec','spec'),('actor-tracks','actor-tracks','actors'),('air-tracks','air-tracks','air')]:self.assertEqual(row(rep,sid)['gates'][aid][g],'NEEDS REVIEW',(sid,g));self.assertTrue(any(v['artifact']==aid and v['gate']==g and any(f['verdict']=='PASS' for f in v['evidence']) for v in m['verdicts']))
             self.assertTrue(all(m['artifacts'][i]['draft'] for i in ('plan','metric-layout',STAGE,MOTION,'solved-camera','xsheet','layerplan','soundplan')))
             self.assertEqual(artifact(out,m,MOTION)['samples_n'],721)
+            self.assertEqual(row(rep,'prop-record')['gates']['prop-continuity']['prop-continuity'],'NEEDS REVIEW')
+            self.assertEqual(row(rep,'source-effect')['gates']['source-state-effects']['source-state-effects'],'NEEDS REVIEW')
             self.assertEqual(row(rep,'production')['state'],'BLOCKED')
 if __name__=='__main__':unittest.main(verbosity=2)
