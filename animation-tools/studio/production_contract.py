@@ -1,0 +1,435 @@
+"""Canonical production inventory/graph compiler for the existing preflight.
+
+A project is not complete just because every stage it happens to declare is
+listed in a readiness contract. This independently enumerates the mandatory
+native production roles from a pinned source/audio/cast/rate scope, maps them
+to actual validated executable project stages and checks direct/ancestral
+dependencies. The output is a preflight-compatible required-stage inventory,
+never a worker, an owner approval, a gate verdict, or permission to render.
+
+Stage-level binding is structural: actual per-panel, actor, prop, cue, drawing
+and pixel coverage still belongs to current artifact gates. No fabricated
+worker or role artifact is created for a missing role. Known typed parent
+seams remain explicit holds; a draft diagnostic graph is not production.
+"""
+import argparse,ast,hashlib,json,os,sys
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+FORMAT='canonical-production-scope-1'
+CONTRACT='production-readiness-contract-1'
+REPORT='production-contract-report-1'
+RULES='production-contract-1'
+RATES=(24,48,60)
+RAW={'code','data','report','panel'}
+class ContractError(ValueError):pass
+def need(ok,msg):
+    if not ok:raise ContractError(msg)
+def canon(o):return json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False,ensure_ascii=True).encode()
+def sha(b):return hashlib.sha256(b).hexdigest()
+def digest(o):return sha(canon(o))
+def hash_ok(x):return isinstance(x,str) and len(x)==64 and all(c in '0123456789abcdef' for c in x)
+def strict(raw):
+    def pairs(a):
+        out={}
+        for k,v in a:need(k not in out,'duplicate JSON field '+k);out[k]=v
+        return out
+    def bad(x):raise ContractError('nonfinite JSON '+x)
+    return json.loads(raw,object_pairs_hook=pairs,parse_constant=bad)
+def exact(o,keys,label):need(isinstance(o,dict) and set(o)==set(keys.split()),'wrong '+label+' fields')
+def ident(x):return isinstance(x,str) and bool(x.strip()) and len(x)<=100 and not any(c in x for c in '\n\r\x00@/')
+def rates_of(p):
+    r=p.get('fps',24);r=r if isinstance(r,list) else [r]
+    need(r and all(type(x) is int and x in RATES for x in r) and len(set(r))==len(r),'invalid/duplicate declared frame rate');return sorted(r)
+
+@dataclass(frozen=True)
+class Role:
+    id:str
+    department:str
+    kinds:tuple[tuple[str,int],...]
+    direct:tuple[str,...]=()
+    ancestors:tuple[str,...]=()
+    any_direct:tuple[str,...]=()
+    mode:str='production' # production, source, diagnostic, supplied
+    many:bool=False
+    rate:int|None=None
+    workers:tuple[str,...]=()
+    # Exact artifact-level parent kind counts, where current gate explicitly
+    # rejects all non-code extras; runner stage-level sibling expansion matters.
+    exact_parent_kinds:tuple[tuple[str,int],...]|None=None
+
+def requirements(source_mode,audio_mode,cast,rates):
+    need(source_mode in ('typed-text','chapter-package') and audio_mode in ('spoken','wordless'),'explicit source/audio mode required')
+    need(isinstance(cast,list) and cast and all(ident(x) for x in cast) and len(set(cast))==len(cast),'exact nonempty actor roster required')
+    need(rates and all(type(x) is int and x in RATES for x in rates) and len(set(rates))==len(rates),'invalid rate roster')
+    Q={}
+    def r(i,d,k,direct=(),anc=(),any_=(),mode='production',many=False,rate=None,workers=(),exact_parents=None):
+        kinds={k:1} if isinstance(k,str) else k
+        Q[i]=Role(i,d,tuple(sorted(kinds.items())),tuple(direct),tuple(anc),tuple(any_),mode,many,rate,tuple(workers),tuple(sorted(exact_parents.items())) if exact_parents is not None else None)
+        return i
+    r('source','intake','data',mode='source')
+    if source_mode=='chapter-package':
+        r('chapter-panels','intake','panel',mode='source',many=True)
+        r('series-research','intake','data',anc=('chapter-panels','source'),workers=())
+    sr=('source','chapter-panels','series-research') if source_mode=='chapter-package' else ('source',)
+    r('source-normalized','intake','data',direct=sr,workers=('plan/story.py','series/adapters.py','studio/project_factory.py'))
+    # Independent reader outputs are separately supplied/derived; the plan
+    # must directly bind both and register, not a shared single reading.
+    for i in ('reader-first','reader-second','reader-register'):
+        r(i,'intake','data',mode='supplied')
+    r('reading-comparison','intake','data',direct=('source-normalized','reader-first','reader-second','reader-register'),workers=('plan/readings.py','series/reader_bridge.py'))
+    r('plan','planning','plan-2',direct=(*sr,'reader-first','reader-second','reader-register'),anc=('reading-comparison',),workers=('studio/project_factory.py','plan/planner.py'))
+    if source_mode=='chapter-package':
+        r('coverage','planning','coverage',anc=('plan','chapter-panels'))
+    sheets=[];rigs=[];arts=[];packs=[]
+    for a in cast:
+        sh=r('character-sheet@'+a,'character-design','character-sheet',mode='supplied');sheets.append(sh)
+        sk=r('skeleton@'+a,'character-design','skeleton',direct=(sh,),workers=('studio/project_factory.py','character/skeleton.py'));rigs.append(sk)
+        ar=r('articulation@'+a,'character-design','articulation',direct=(sh,sk),workers=('studio/project_factory.py','character/articulation.py'));arts.append(ar)
+        cat=r('asset-catalog@'+a,'character-design','asset-catalog',direct=(sh,sk),workers=('assets/pack_gate.py','studio/project_factory.py'))
+        packs.append(r('asset-pack@'+a,'character-design','asset-pack',direct=(sh,sk,cat),workers=('assets/pack.py','assets/pack_gate.py')))
+    r('layout','layout','metric-layout',direct=('plan',*rigs),anc=tuple(arts),workers=('motion/layout.py','studio/project_factory.py'))
+    r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))
+    r('motion','motion','motion',direct=('plan','layout','stage',*rigs),anc=tuple(arts),workers=('motion/worker.py',))
+    r('camera','camera','camera',direct=('plan','stage','motion'),workers=('motion/worker.py',))
+    # Source proof ledgers are many: world, wind, background, materials. Each
+    # actual typed source gate verifies its own exact ledger, not this count.
+    r('world-source-evidence','world','world-source-evidence',anc=('plan','stage'),many=True)
+    r('world-directives','world','world-directives',direct=('plan','stage'),any_=('world-source-evidence',),workers=('studio/project_factory.py','world/plan_world.py'))
+    r('world-compile','world','world-compile',direct=('plan','stage','motion','world-directives'),workers=('world/plan_world.py',))
+    r('actor-plan','world','actor-state-plan',direct=('plan','stage','world-directives'),workers=('world/plan_world.py','studio/project_factory.py'))
+    r('actor-visibility','world','actor-visibility',direct=('motion','camera',*rigs),workers=('world/visibility_worker.py',))
+    r('actor-tracks','world','actor-state-tracks',direct=('plan','stage','motion','actor-plan','actor-visibility'),workers=('world/track_worker.py',))
+    r('air-roster','world','air-roster',direct=('plan','stage','world-directives'),workers=('world/plan_world.py','studio/project_factory.py'))
+    r('air-spec','world','air-spec',direct=('plan','stage','world-directives','air-roster'),workers=('world/plan_world.py','studio/project_factory.py'))
+    r('air-tracks','world','air-tracks',direct=('motion','air-spec','air-roster'),workers=('world/track_worker.py',))
+    r('prop-continuity','world','prop-continuity',direct=('plan','stage','motion','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',workers=('world/prop_continuity.py',))
+    r('source-state-effects','world','source-state-effects',direct=('source-normalized','reading-comparison','plan','stage','motion','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',workers=('world/source_state_effects.py',))
+    r('wind-source','world','wind-source',direct=('motion','air-spec'),workers=('world/wind_worker.py',))
+    r('wind-contract','world','wind-contract',direct=('motion','air-spec','wind-source'),workers=('world/wind_worker.py',))
+    r('wind-pin','world','wind-pin',direct=('motion','wind-source','wind-contract'),workers=('world/wind_worker.py',))
+    r('wind-field','world','wind-field',direct=('motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin'),any_=('world-source-evidence',),workers=('world/wind_worker.py',))
+    r('audio-intent','sound','audio-intent',workers=('studio/project_factory.py',))
+    narr=()
+    if audio_mode=='spoken':
+        for i in ('narration-text','narration-audio','narration-words','narration-scope','narration-plan'):r(i,'sound','data',mode='source')
+        narr=('narration-text','narration-audio','narration-words','narration-scope','narration-plan')
+        r('narration','sound','narration',direct=narr,workers=('studio/project_factory.py','finish/narration.py'))
+        narr=('narration',*narr)
+    r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),workers=('finish/shot_plan.py',))
+    r('exposure','animation','xsheet',direct=('motion','shots'),workers=('finish/xsheet.py',))
+    r('picture','compositing','picture-plan',direct=('motion','camera','exposure',*rigs),workers=('finish/layerplan.py',))
+    r('guides','layout','native-guides',direct=('stage','motion','camera','exposure','picture',*rigs),workers=('finish/native_guides.py',))
+    # Diagnostic side branch: must not become an upstream production input.
+    for f in rates:
+        p=r(f'preview-plan@{f}','layout','native-preview-plan',direct=('guides',),mode='diagnostic',rate=f,workers=('motion/blender_preview_worker.py',))
+        rr=r(f'preview-raw-receipt@{f}','layout','report',direct=(p,),mode='diagnostic',rate=f,workers=('motion/blender_preview_worker.py','motion/preview_proof.py'))
+        er=r(f'preview-execution@{f}','layout','report',direct=(p,rr),mode='diagnostic',rate=f,workers=('motion/preview_proof.py',))
+        v=r(f'preview-frames@{f}','layout','native-preview-frame',direct=(p,rr),many=True,mode='diagnostic',rate=f)
+        r(f'preview-proof@{f}','visual-qc','native-preview-proof',direct=(p,rr,er,v),mode='diagnostic',rate=f,workers=('motion/preview_proof.py',))
+    r('painter-model','drawing','data',mode='supplied')
+    r('cel-jobs','drawing','cel-job-set',direct=('motion','camera','exposure','picture','shots','painter-model',*packs),anc=('guides','actor-visibility'),workers=('finish/cel_on_record.py',))
+    # Candidate execution is dispatch, not a fake report whose gate says
+    # "dispatch completed". Separate receipt stage follows actual candidate.
+    r('cel-dispatch-and-candidates','drawing','cel-candidate',direct=('cel-jobs','painter-model'),many=True)
+    r('cel-receipts','drawing','data',direct=('cel-jobs','painter-model'),any_=('cel-dispatch-and-candidates',),many=True)
+    r('cel-returns','drawing','cel-return-set',direct=('cel-jobs','cel-dispatch-and-candidates','cel-receipts'),workers=('finish/cel_on_record.py',))
+    r('background-layout','background','background-layout',direct=('motion','camera','picture'),any_=('world-source-evidence',),anc=('world-directives',),workers=('world/background_contracts.py','studio/project_factory.py'))
+    # Actual plate catalog includes typed exact approved plate asset parents.
+    # Current migration gates on legacy plate artifacts therefore remain held.
+    r('background-plates','background','plate',direct=('background-layout','motion','camera','picture'),many=True)
+    r('background-catalog','background','background-plate-catalog',direct=('background-layout','background-plates','motion','camera','picture'),workers=('world/background_contracts.py',))
+    r('background-requests','background','background-requests',direct=('background-layout','background-catalog','motion','camera','picture'),workers=('world/background_gate.py','world/background_plan.py'))
+    r('background-observation','visual-qc','background-observation',direct=('background-requests',),anc=('background-plates','background-layout'),workers=('finish/background_observation.py',))
+    r('sound-plan','sound','sound-plan',direct=('motion','shots',*rigs,'wind-source','wind-contract','wind-pin','wind-field'),workers=('finish/soundplan.py',))
+    r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=('sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_worker.py',))
+    r('sound-master','sound','sound-master',direct=('sound-worker','sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_master.py',))
+    # Current render request schema has motion/camera/xsheet/picture/design
+    # roles. Actual source cel/background ancestry is REQUIRED, but the typed
+    # binding gap is reported separately below. Never pretend ancestry proves
+    # that renderer actually consumed the pixels.
+    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),workers=('render/request.py',))
+    r('full-raster','compositing','bloodshot-raster',direct=('render-request',),many=True)
+    r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','full-raster'),workers=('render/bloodshot_layers.py','render/bloodshot_scene.py'))
+    r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),workers=('render/worker.py',))
+    videos=[]
+    for f in rates:
+        videos.append(r(f'visual-video@{f}','render','video',direct=('render-candidate','motion','shots'),rate=f))
+    r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger',*videos),workers=())
+    for f in rates:
+        parents=('motion','shots','render-request','render-candidate','observed-render','sound-plan','sound-worker','sound-master')
+        # Need 9 exact roles. sound-worker contributes report+mix only, NOT
+        # effects/voice/descriptor. Existing runner stage-level needs cannot
+        # select those siblings; static exact parent count exposes that seam.
+        k={'motion':1,'shot-plan':1,'renderrequest':1,'bloodshot-render-candidate':1,'rendered':1,'sound-plan':1,'sound-worker-report':1,'sound-master':1,'sound-worker-pcm':1}
+        mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,rate=f,workers=('film/mux_worker.py',),exact_parents=k)
+        r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_worker.py',),exact_parents={**k,'final-mux-intent':1})
+    # No invented release stage. Actual last film gates and existing
+    # studio/run.py --release are the only release boundary.
+    # Check the canonical dependency graph itself for omissions/cycles.
+    for v in Q.values():need(set(v.direct+v.ancestors+v.any_direct)<=set(Q),'canonical role graph missing predecessor')
+    closure(Q,{i:set(v.direct+v.ancestors+v.any_direct) for i,v in Q.items()})
+    return Q
+
+def closure(nodes,edges):
+    result={};active=set()
+    def visit(i):
+        if i in result:return result[i]
+        need(i not in active,'dependency cycle at '+i);active.add(i);out=set()
+        for j in edges[i]:need(j in nodes,'unknown dependency '+j);out.add(j);out.update(visit(j))
+        active.remove(i);result[i]=out;return out
+    for i in nodes:visit(i)
+    return result
+
+# Non-negotiable minimum gate inventory, independent of the policy a caller
+# supplies. Removing an entire gate from policy is not a legitimate completion.
+GATE_FLOOR={
+ 'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
+ 'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},
+ 'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
+ 'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'source-state-effects':{'source-state-effects','physical-execution'},
+ 'wind-source':{'wind-source'},'wind-contract':{'wind-contract'},'wind-pin':{'wind-pin'},'wind-field':{'wind','physical-wind','source-proof'},
+ 'audio-intent':{'audio-intent'},'narration':{'narration'},'shot-plan':{'shots'},'xsheet':{'xsheet'},'picture-plan':{'layerplan'},
+ 'native-guides':{'native-guides','renderer'},'native-preview-plan':{'preview-plan','preview-render','visual'},'native-preview-frame':{'identity'},'native-preview-proof':{'proof'},
+ 'cel-job-set':{'cel-jobs','dispatch'},'cel-candidate':{'visual-art'},'cel-return-set':{'cel-returns','visual-art'},
+ 'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
+ 'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
+ 'renderrequest':{'request','render'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof'},
+ 'video':{'delivered'},'rendered':{'rendered'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
+ 'coverage':{'coverage-file'},
+}
+OWNER_FLOOR={'playback','render','bloodshot-art','master-mux','preview-render'}
+def scope_data(raw,pin,project_raw,project):
+    need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
+    s=strict(raw);exact(s,'format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary','production scope')
+    need(s['format']==FORMAT and s['project']==project['name'] and s['project_sha256']==sha(project_raw) and hash_ok(s['source_sha256']),'scope not bound to exact project/source')
+    need(s['rates']==rates_of(project),'independent scope rate differs from project rates')
+    need(isinstance(s['bindings'],dict) and isinstance(s['auxiliary'],list),'role bindings and auxiliary roster required')
+    need(len(set(s['auxiliary']))==len(s['auxiliary']) and all(ident(i) for i in s['auxiliary']),'bad auxiliary stage roster')
+    return s
+
+def source_outputs(st,home,policy,root):
+    # Same runner/preflight ID convention, no source registration or read.
+    out=[]
+    if 'files' not in st:
+        for o in st['makes']:out.append(dict(id=o['id'],kind=o['kind'],path=o['path'],fps=o.get('fps')))
+        return out
+    k=st.get('kind','code')
+    for f in st['files']:
+        p=(root/f).resolve()
+        if k in policy.get('given',[]):i=f'{k}:{p.stem}';kind=k
+        else:
+            i='src:'+os.path.relpath(p,root if p==root or root in p.parents else home)
+            kind=k if k in ('panel','data','report') else 'code' if p.suffix=='.py' else 'data'
+        out.append(dict(id=i,kind=kind,path=str(p),fps=None,source=True,hash=(st.get('assets',{}).get(f) or {}).get('sha256')))
+    return out
+
+def project_structure(p,policy,root,home):
+    need(isinstance(p,dict) and ident(p.get('name')) and isinstance(p.get('stages'),list) and p['stages'],'invalid declared project')
+    by={};out={};ids=set();paths=set();edges={}
+    for st in p['stages']:
+        i=st.get('id');need(ident(i) and i not in by and ident(st.get('department')),'duplicate/invalid stage or department')
+        need(('run'in st)!=('files'in st),'stage is neither exactly command nor source')
+        d=st.get('needs',[]);need(isinstance(d,list) and len(d)==len(set(d)) and all(j in by for j in d),'stage dependency unknown, forward or cyclic')
+        if 'files'in st:need(isinstance(st['files'],list) and st['files'] and not d,'source stage cannot silently declare executable dependency')
+        else:
+            need(isinstance(st['run'],list) and len(st['run'])>=2 and st['run'][0]=='{py}' and all(isinstance(a,str) for a in st['run']),'worker command not validated Python runner command')
+            need(isinstance(st.get('makes'),list) and st['makes'],'missing executable outputs')
+        v=source_outputs(st,home,policy,root)
+        for o in v:
+            need(isinstance(o['id'],str) and o['id'] and o['id'] not in ids,'duplicate output artifact id '+str(o['id']));ids.add(o['id'])
+            if 'run'in st:
+                q=Path(o['path']);need(not q.is_absolute() and '..' not in q.parts and all(not x.startswith('.') for x in q.parts),'unsafe project output path')
+                key=tuple(x.casefold() for x in q.parts);need(not any(key[:len(z)]==z or z[:len(key)]==key for z in paths),'conflicting output path');paths.add(key)
+        by[i]=st;out[i]=v;edges[i]=set(d)
+    # Optional exact artifact selection is a PROPOSED runner interface.
+    # Structural validator checks it now; actual runner integration/retest
+    # still required. Omitted selection preserves all sibling semantics.
+    selected={}
+    for i,st in by.items():
+        available={o['id']:(d,o) for d in st.get('needs',[]) for o in out[d]}
+        if 'inputs' in st:
+            q=st['inputs'];need('run' in st and isinstance(q,list) and all(isinstance(x,str) for x in q) and len(set(q))==len(q),'invalid explicit direct input artifact selection')
+            need(set(q)<=set(available),'selected input outside declared direct needs: '+i)
+            need({available[x][0] for x in q}==set(st.get('needs',[])),'each declared need must contribute selected artifact: '+i)
+            selected[i]={x:available[x] for x in q}
+        else:selected[i]=available
+    return by,out,edges,closure(by,edges),selected
+
+def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None):
+    """Pure static assertion. Actual project loader should also validate path
+    rules/command lineage before running. Returns candidate preflight contract
+    only for complete canonical stage mapping, with all known holds separate."""
+    root=Path(root).resolve();home=Path(home or root).resolve();p=strict(project_raw);s=scope_data(scope_raw,scope_sha,project_raw,p)
+    req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'])
+    by,outs,edges,anc,selected=project_structure(p,policy,root,home)
+    faults=[];holds=[];rows=[];mapped={};bound={}
+    def issue(code,role,detail,stage=None,hold=False):
+        (holds if hold else faults).append(dict(code=code,role=role,stage=stage,detail=detail))
+    for role,L in s['bindings'].items():
+        if role not in req:issue('FOREIGN_ROLE',role,'role not in canonical scope');continue
+        if not isinstance(L,list) or not L or len(set(L))!=len(L) or not all(ident(i) for i in L):
+            issue('BAD_BINDING',role,'expected nonempty unique stage list');continue
+        q=req[role]
+        if not q.many and len(L)!=1:issue('MULTIPLE_STAGES',role,'singleton role has multiple stages')
+        bound[role]=[]
+        for i in L:
+            if i not in by:issue('MISSING_STAGE',role,'bound stage absent',i);continue
+            if i in mapped:issue('STAGE_REUSED',role,'already bound as '+mapped[i],i);continue
+            mapped[i]=role;bound[role].append(i)
+    for role in req:
+        if not bound.get(role):issue('MISSING_ROLE',role,'canonical required role has no actual stage')
+    auxiliary=set(s['auxiliary'])
+    for i in auxiliary:
+        if i not in by:issue('UNKNOWN_AUXILIARY','auxiliary','declared auxiliary stage missing',i)
+        elif i in mapped:issue('STAGE_REUSED','auxiliary','required role cannot also be auxiliary',i)
+        elif any(o['kind'] not in RAW for o in outs[i]):issue('AUXILIARY_BYPASS','auxiliary','typed production output cannot hide as auxiliary',i)
+        elif not any(i in ancestors for j,ancestors in anc.items() if j in mapped):issue('ORPHAN_AUXILIARY','auxiliary','not an ancestor of any required stage',i)
+    for i in set(by)-set(mapped)-auxiliary:issue('UNBOUND_STAGE','project','executable stage unclassified',i)
+    role_anc=closure(req,{i:set(v.direct+v.ancestors+v.any_direct) for i,v in req.items()})
+    def ids(role):return set(bound.get(role,[]))
+    def required_inputs(role):return {i for d in role for i in ids(d)}
+    # Independent reader stages must not be direct/transitive siblings of one
+    # another. Their actual model/run identity checked by plan source gate.
+    if ids('reader-first') and ids('reader-second'):
+        for a in ids('reader-first'):
+            for b in ids('reader-second'):
+                if a in anc[b] or b in anc[a]:issue('READER_NOT_INDEPENDENT','plan','first and second reader depend on one another')
+    for role,v in req.items():
+        for i in bound.get(role,[]):
+            st=by[i];o=outs[i];ks=Counter(x['kind'] for x in o);expected=dict(v.kinds)
+            if st['department']!=v.department:issue('WRONG_DEPARTMENT',role,f"expected {v.department}, got {st['department']}",i)
+            for k,n in expected.items():
+                if ks[k]<n:issue('WRONG_OUTPUT_KIND',role,f'needs at least {n} {k}, found {ks[k]}',i)
+                elif not v.many and ks[k]>n:issue('EXCESS_TYPED_OUTPUT',role,f'expected exactly {n} {k}, found {ks[k]}',i)
+            for k in set(ks)-set(expected)-RAW:issue('FOREIGN_TYPED_OUTPUT',role,'undeclared typed output '+k,i)
+            if v.mode=='source' and 'files' not in st:issue('SOURCE_NOT_GIVEN',role,'exact source must be declared file input',i)
+            if v.mode in ('production','diagnostic') and 'run' not in st:issue('NO_EXECUTABLE_STAGE',role,'required generated evidence cannot be hand-registered source',i)
+            if v.mode=='production' and st.get('diagnostic'):issue('DRAFT_ONLY_STAGE',role,'declared diagnostic output cannot enter production',i,hold=True)
+            if v.mode=='diagnostic' and not st.get('diagnostic'):issue('PRIVATE_DIAGNOSTIC_NOT_FENCED',role,'private diagnostic branch must explicitly be draft-only',i)
+            if v.rate is not None:
+                for x in o:
+                    if x['kind'] in expected and x['kind'] not in RAW and x['fps']!=v.rate:issue('RATE_SCOPE_MISMATCH',role,f'exact declared output fps {v.rate} required',i)
+            elif any(x['fps'] is not None and x['kind'] in expected and x['kind'] not in RAW for x in o):
+                issue('GLOBAL_ROLE_RATE_NARROWED',role,'shared all-rate artifact must not be declared one rate only; actual gates verify entire rate set',i)
+            # Exact predecessor requirements and anti-cycle/dependency ancestry.
+            missing=required_inputs(v.direct)-edges[i]
+            if missing:issue('MISSING_DIRECT_INPUT',role,'missing direct required stages: '+', '.join(sorted(missing)),i)
+            missing=required_inputs(v.ancestors)-anc[i]
+            if missing:issue('MISSING_ANCESTRY',role,'missing upstream required stages: '+', '.join(sorted(missing)),i)
+            for other in v.any_direct:
+                if ids(other) and not (edges[i]&ids(other)):issue('MISSING_DIRECT_SCOPED_INPUT',role,'at least one exact direct '+other+' stage required',i)
+            invalid=[j for j in anc[i] if j in mapped and role in role_anc[mapped[j]]]
+            if invalid:issue('REVERSED_REQUIRED_DEPENDENCY',role,'depends on its own downstream result: '+', '.join(sorted(invalid)),i)
+            if v.mode=='production':
+                bad=[j for j in anc[i] if by[j].get('diagnostic')]
+                if bad:issue('DRAFT_ANCESTRY',role,'production depends on draft branch: '+', '.join(sorted(bad)),i,hold=True)
+            if role=='sound-worker':
+                names={Path(x['path']).name for x in o if x['kind']=='sound-worker-pcm'}
+                if names!={'effects.wav','voice.wav','mix.wav'}:issue('SOUND_STEM_SCOPE',role,'three exact effects/voice/mix PCM output filenames required',i)
+            # Selecting only a raw receipt from a typed predecessor is not
+            # a valid dependency. Require that role's primary artifact(s), with
+            # explicit narrow sound-worker subset only for strict mux/final.
+            for pred in v.direct+v.any_direct:
+                for j in ids(pred)&edges[i]:
+                    have=Counter(o['kind'] for dep,o in selected[i].values() if dep==j)
+                    needk=dict(req[pred].kinds)
+                    if pred=='sound-worker' and v.exact_parent_kinds is not None:needk={'sound-worker-pcm':1,'sound-worker-report':1}
+                    for k,n in needk.items():
+                        if have[k]<n:issue('REQUIRED_ARTIFACT_SELECTION',role,f'{j}: selected {have[k]} {k}, requires {n}',i)
+                    if pred=='sound-worker' and v.exact_parent_kinds is not None:
+                        pcm=[Path(o['path']).name for dep,o in selected[i].values() if dep==j and o['kind']=='sound-worker-pcm']
+                        if pcm!=['mix.wav'] and 'inputs' in st:issue('WRONG_MUX_PCM',role,'exact selected PCM must be mix.wav, not effects/voice siblings',i)
+            if v.exact_parent_kinds is not None:
+                direct_outputs=[x for _,x in selected[i].values()]
+                # Current runner sends all outputs of need stages as parents.
+                # Only code closure extras usable for strict mux/final roles.
+                actual=Counter(x['kind'] for x in direct_outputs if x['kind']!='code')
+                want=dict(v.exact_parent_kinds)
+                if actual!=want:issue('EXACT_ARTIFACT_PARENT_SCOPE',role,f'selected/legacy stage-wide parents {dict(actual)} != exact typed gate parents {want}; select exact artifact IDs without omitting required guards',i,hold=True)
+            if role=='source':
+                have={x.get('hash') for x in o}
+                if s['source_sha256'] not in have:issue('SOURCE_PIN_MISMATCH',role,'declared source asset SHA does not match independent source scope',i)
+            if 'run'in st:
+                command=st['run'][1]
+                worker=(root/st.get('cwd','.')/command.replace('{root}',str(root))).resolve()
+                if not worker.is_file() or worker.suffix!='.py' or not (worker==root or root in worker.parents or worker==home or home in worker.parents):
+                    issue('WORKER_PATH_UNRESOLVED',role,'no actual existing declared Python stage entrypoint',i,hold=True)
+                if worker.is_file() and worker.suffix=='.py':
+                    try:
+                        syntax=ast.parse(worker.read_text())
+                        entry=any(isinstance(x,ast.If) and any(isinstance(z,ast.Name) and z.id=='__name__' for z in ast.walk(x.test)) and any(isinstance(z,ast.Constant) and z.value=='__main__' for z in ast.walk(x.test)) for x in syntax.body)
+                        # Older scripts execute argv processing at top level;
+                        # require actual explicit entry rather than assuming
+                        # a library with functions is an executable producer.
+                        direct_argv=any(isinstance(z,ast.Attribute) and isinstance(z.value,ast.Name) and z.value.id=='sys' and z.attr=='argv' for x in syntax.body if not isinstance(x,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) for z in ast.walk(x))
+                        if not(entry or direct_argv):issue('WORKER_ENTRY_NOT_PROVEN',role,'existing module has no declared CLI entry; not evidence of an executable worker',i,hold=True)
+                    except (OSError,SyntaxError,UnicodeError):issue('WORKER_ENTRY_NOT_PROVEN',role,'cannot parse worker entrypoint',i,hold=True)
+                if v.workers:
+                    allowed={(root/x).resolve() for x in v.workers}
+                    if worker not in allowed:issue('WORKER_CONTRACT_UNRECOGNIZED',role,'declared entrypoint not in known canonical worker set',i,hold=True)
+                else:issue('WORKER_CONTRACT_HELD',role,'no independently established executable worker contract for required role; do not invent one',i,hold=True)
+            for k in expected:
+                if k in policy.get('raw',[]):
+                    if k not in RAW:issue('RAW_GATE_BYPASS',role,'protected production kind declared raw '+k,i)
+                    continue
+                g=policy.get('gates',{}).get(k)
+                if not isinstance(g,dict) or not g:
+                    issue('KIND_GATE_MISSING',role,'current policy lacks gate requirements for '+k,i,hold=True);continue
+                for gate in GATE_FLOOR.get(k,set())-set(g):issue('REQUIRED_GATE_MISSING',role,f'{k}:{gate} missing from policy',i,hold=True)
+                for gate,rv in g.items():
+                    if not isinstance(rv,str) or not rv or rv.startswith('not-'):issue('REQUIRED_GATE_NOT_BUILT',role,f'{k}:{gate} {rv}',i,hold=True)
+                    elif gate in OWNER_FLOOR and policy.get('human',{}).get(gate)!='owner':issue('OWNER_GATE_BYPASS',role,f'{k}:{gate} no current required owner role',i)
+                    elif gate not in policy.get('human',{}) and not routes.get(k,{}).get(gate):issue('MACHINE_ROUTE_MISSING',role,f'{k}:{gate} no actual route',i,hold=True)
+            rows.append(dict(role=role,stage=i,department=v.department,mode=v.mode,rate=v.rate,outputs=o,declared_needs=st.get('needs',[]),selected_inputs=list(selected[i])))
+    # Known architectural seams must not vanish when someone wires only a
+    # machine route. Until the typed contracts actually support a predecessor
+    # association, they remain explicit independent integration requirements.
+    if policy.get('gates',{}).get('renderrequest',{}).get('request')=='rq-1.0':
+        issue('TYPED_RASTER_SOURCE_LINK','full-raster','Current rq-1.0 request omits exact approved cel/background pixels. Sole request parent on raster plus ancestor list is not content binding; typed evaluated source/art lineage required.',hold=True)
+    if str(policy.get('gates',{}).get('cel-job-set',{}).get('dispatch','not-built')).startswith('not-'):
+        issue('UPSTREAM_DISPATCH_RESULT_CYCLE','cel-jobs','Unbuilt dispatch gate sits on upstream job set; actual dispatch/returned pixel proof must not be required before dispatch can run. Separate launch permission and downstream proof.',hold=True)
+    if any('inputs' in st for st in by.values()):
+        issue('INPUT_SELECTION_RUNNER_PROOF','project','explicit input artifact IDs structurally validated; actual runner selection integration and live guard non-bypass tests required before production',hold=True)
+    # An inventory may describe a graph with held workers/approval/testing,
+    # provided every mandatory role is represented structurally. Preflight
+    # independently checks every required stage; no partial graph gets a pin.
+    contract=None
+    if not faults:
+        contract=dict(format=CONTRACT,project=p['name'],project_sha256=sha(project_raw),
+                      required_stages=[dict(id=i,department=by[i]['department'],outputs={o['id']:o['kind'] for o in outs[i]},needs=by[i].get('needs',[])) for i in by])
+    return dict(format=REPORT,version=RULES,authority='STRUCTURAL_REQUIRED_INVENTORY_ONLY_NOT_GATE_PASS_OR_RELEASE',scope_sha256=scope_sha,project_sha256=sha(project_raw),
+                canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,known_worker_entries=list(v.workers)) for v in req.values()],
+                bound_rows=rows,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
+                static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('project',type=Path);p.add_argument('--scope',type=Path,required=True);p.add_argument('--scope-sha256',required=True);p.add_argument('--out',type=Path);p.add_argument('--report',type=Path);p.add_argument('--contract',type=Path)
+    a=p.parse_args(argv)
+    try:
+        # Existing runner/preflight validate actual paths/allowed kinds/commands.
+        # No run() or stage invocation.
+        sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
+        import render  # explicit package rather than legacy grey3d/render.py
+        from finish import native_guides as guide_lib
+        sys.modules['native_guides']=guide_lib
+        import run as RUN,policy as PL,gateset as GS
+        project=a.project.resolve();raw=project.read_bytes()
+        # A diagnostic draft may be missing future types; RUN.load refusal
+        # remains a hold instead of inventing a command/artifact.
+        load_problem=None
+        try:_,home,_=RUN.load(project,a.out)
+        except RUN.Invalid as e:home=project.parent;load_problem=str(e.args[0])
+        r=examine(raw,a.scope.read_bytes(),a.scope_sha256,policy=PL.POLICY,routes=GS.ROUTES,root=ROOT,home=home)
+        if load_problem:
+            r['holds'].append(dict(code='RUNNER_PROJECT_INVALID',role='project',stage=None,detail=load_problem));r['executable_scope_complete']=False
+        if a.report:
+            with a.report.open('xb') as f:f.write(canon(r))
+        if a.contract and r['contract'] is not None:
+            with a.contract.open('xb') as f:f.write(canon(r['contract']))
+        print(json.dumps(r,indent=2,sort_keys=True));return 0 if r['executable_scope_complete'] else 3
+    except (ContractError,ValueError,TypeError,KeyError,OSError) as e:
+        print('REFUSED:',e,file=sys.stderr);return 2
+if __name__=='__main__':sys.exit(main())
