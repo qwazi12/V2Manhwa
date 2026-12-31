@@ -152,7 +152,7 @@ def walk(B, W, rq, stop=None):
     off = wrap(psi - B.facing(a))
     if abs(off) > 30: raise Refused(rq['id'], f'{B.id}: the way lies {off:.0f} degrees off the way the body faces; it turns first (a turn request)', actor=B.id)
     Ta = min(1., .35 * T) if not run_ else min(1.2, .4 * T); Td = (stop['i'][1] - stop['i'][0]) / hz if stop else Ta; vc = D / (T - Ta / 2 - Td / 2)
-    Tw, Tmin, Tr, S = 1.67 * root, 1.2 * root, 1.1 * root, .67 * root; v_walk = STEP_MAX * L / Tmin; v_run = STANCE_RUN * L / S; mu = W.friction(B.last('L')['surface']); a_max = min(AMAX, mu * G) if mu is not None else AMAX
+    Tw, Tmin, Tr, S = (1.25 if run_ else 1.67) * root, (1.0 if run_ else 1.2) * root, .98 * root, .60 * root; v_walk = STEP_MAX * L / (1.2 * root); v_run = STANCE_RUN * L / S; mu = W.friction(B.last('L')['surface']); a_max = min(AMAX, mu * G) if mu is not None else AMAX
     if not run_ and vc > v_walk: raise Refused(rq['id'], f'{B.id}: {D:.2f} m in {T:.2f} s needs {vc:.2f} m/s; a flat-footed walk on a {L:.2f} m leg reaches {v_walk:.2f} (heel-and-toe walking is not built): run, or take longer', actor=B.id, asked=vc, limit=v_walk)
     if vc > v_run: raise Refused(rq['id'], f'{B.id}: {vc:.2f} m/s is asked; this run reaches {v_run:.2f} on a {L:.2f} m leg', actor=B.id, asked=vc, limit=v_run)
     for name, v, t in (('start', vc, Ta), ('stop', vc, Td)):
@@ -163,11 +163,11 @@ def walk(B, W, rq, stop=None):
     def accel(t): return (speed(t + 1e-3) - speed(t - 1e-3)) / 2e-3
     fast = lambda t: run_ and speed(t) > v_walk * .98
     period = lambda t: Tr if fast(t) else float(np.clip(STEP_MAX * L / max(float(speed(t)), 1e-6), Tmin, Tw))
-    end = b / hz - .1; tau = [t0 + .5 * Tw]
+    end = b / hz - .1; tau = [t0 + (.2 if run_ else .5) * Tw]
     while tau[-1] < end: tau.append(tau[-1] + period(tau[-1] + .5 * period(tau[-1])))
     tau = tau[:-1]; K = len(tau) - 1
     if K < 2: raise Refused(rq['id'], f'{B.id}: {T:.2f} s is too short for two steps ({2 * Tw + .6:.2f} s or more)', actor=B.id)
-    half = lambda k: (-(Tr - S) / 2 if fast(tau[k]) and 1 < k < K - 1 else .15 * (tau[min(k + 1, K)] - tau[max(k - 1, 0)]) / (2 if 0 < k < K else 1))
+    half = lambda k: (-(Tr - S) / 2 if fast(tau[k]) and 1 < k < K - 1 else (.08 if run_ else .15) * (tau[min(k + 1, K)] - tau[max(k - 1, 0)]) / (2 if 0 < k < K else 1))
     o = [half(k) for k in range(K + 1)]; fit = (end + o[K] - tau[0]) / (tau[K] - tau[0]); tau = [tau[0] + (x - tau[0]) * fit for x in tau]
     first = rq.get('part') if rq.get('part') in ('L', 'R') else None
     if first is None: first = 'R'; W.declare(f"requests.{rq['id']}.part", first, 'the request names no foot to step first; the right one is used')
@@ -175,11 +175,15 @@ def walk(B, W, rq, stop=None):
     ramp(B.yaw, a, at(tau[1] - o[1]), off)
     for k in range(1, K + 1):
         s = first if k % 2 == 1 else 'LR'[first == 'L']; closing = k >= K - 1; mid = (tau[k] + tau[min(k + 1, K)]) / 2; run_step = o[k] < 0 or (k < K and o[k + 1] < 0)
-        along = D if closing else float(dist(mid) - h * accel(mid) / G); wide = M['hip_half'] * (1. if closing else .35 if run_step else .65)
+        along = D if closing else float(dist(mid) - (.25 if run_ else 1.)*h*accel(mid)/G); wide = M['hip_half'] * (1. if closing else .35 if run_step else .65)
         p = c0 * [1, 0, 1] + [0, B.ground(s)[1], 0] + fwd * (along - M['sole_fwd']) + lft * wide * (1 if s == 'L' else -1)
-        B.step(rq, s, at(tau[k - 1] + o[k - 1]), at(tau[k] - o[k]), p, psi)
+        st=B.step(rq, s, at(tau[k - 1] + o[k - 1]), at(tau[k] - o[k]), p, psi)
+        if run_ and (o[k-1]<0 or o[k]<0):st['run_swing']=True
         if o[k] < 0: B.flights.append((at(tau[k] + o[k]), at(tau[k] - o[k])))
     kk = np.arange(a, b + 1); t = kk / hz; ph = np.interp(t, tau, np.arange(K + 1)) * math.pi; amp = np.minimum(1., speed(t) / v_walk) * (14 + 10 * np.clip((speed(t) - v_walk) / max(1e-6, v_run - v_walk), 0, 1)); lead = 1 if first == 'L' else -1
+    if run_:
+        W.declare(f"requests.{rq['id']}.gait_policy",dict(native='ballistic-supported-jog',flight_duration='leg-dependent',max_peak_ground_BW=3.5,lean_deg=12.),'bounded engineering gait with actual measured native airborne witnesses; actor-specific athletic calibration still needed')
+        B.lean[kk]+=12.*np.clip(speed(t)/v_walk,0.,1.)
     for s, g in (('L', 1), ('R', -1)): B.arm[s]['flex'][kk] += g * lead * amp * np.sin(ph); B.arm[s]['elbow'][kk] += 50 * np.clip((speed(t) - v_walk) / max(1e-6, v_run - v_walk), 0, 1) * (1 if run_ else 0)
     flights=sum(1 for x in o if x<0)
     if run_ and flights==0:raise Refused(rq['id'],'a run without an actual flight phase is a walk; revise distance/duration or use walk',actor=B.id)
