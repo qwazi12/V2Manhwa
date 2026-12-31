@@ -36,6 +36,50 @@ def clause_at(line, a, b):
             hi = m.start(); break
     return lo, hi
 
+# Narrow direct-object grammar only. Transfers, directional actions, passive
+# syntax and other constructions are not guessed by a nearest-noun heuristic.
+DIRECT_OBJECT={'open','close','hold','grip','release','drop','take','lift','push','pull','hit','kick','touch','carry'}
+STATIVE_WAIT={'rise','sit','lie','kneel','crouch','lean'}
+
+def lexical_action(t,e):
+    possible=set(X.VERB_FORMS.get(t.l,()))
+    if LEXICAL_ALIASES.get(t.l):possible.add(LEXICAL_ALIASES[t.l])
+    return e['verb'] in possible or e['verb']=='wait' and bool(possible&STATIVE_WAIT)
+
+def coordinated_predicates(line,unit,events,mentions):
+    """Conservative finite predicates after an explicit coordinating marker.
+    Distinct lexical verbs cannot be hidden inside one broad quote or manner.
+    An ambiguous noun/verb without a precise mention is a HOLD, not an
+    invented action. Only sentences already containing a lexical event are
+    examined here; the existing whole-word/account gate covers other gaps.
+    """
+    T=story.tokens(line);L=[e for e in events.values() if e['unit']==unit]
+    for n,t in enumerate(T):
+        if t.k!='w' or t.l not in ('and','then'):continue
+        if not any(e['span'][0]<t.s and any(q.k=='w' and e['span'][0]<=q.s and q.e<=min(t.s,e['span'][1]) and lexical_action(q,e) for q in T) for e in L):continue
+        j=n+1
+        while j<len(T) and (T[j].k=='p' and T[j].w==',' or T[j].k=='w' and T[j].l in ('then','also','again','finally','now')):j+=1
+        if j>=len(T) or T[j].k!='w':continue
+        # A separately named conjoined subject may occur before the verb.
+        # Only exact entity/reference mentions, not a guessed noun subject.
+        explicit=False
+        subject=[span for span,ids in mentions.get(unit,[]) if span[0]==T[j].s and span[1]>T[j].s]
+        if subject:
+            end=max(x[1] for x in subject)
+            while j<len(T) and T[j].e<=end:j+=1
+            explicit=True
+            while j<len(T) and T[j].k=='w' and T[j].l in X.LEX['adverbs']:j+=1
+        if j>=len(T) or T[j].k!='w':continue
+        q=T[j];possible=set(X.VERB_FORMS.get(q.l,()))
+        if LEXICAL_ALIASES.get(q.l):possible.add(LEXICAL_ALIASES[q.l])
+        if not possible:continue
+        # Infinitive/negative/auxiliary cases are not guessed. Ambiguous
+        # noun forms are noted only when not exactly accounted as a noun.
+        if q.l in X.LEX['auxiliaries'] or q.l in ('not','never','to'):continue
+        noun_declared=any(a<=q.s and q.e<=b for (a,b),_ in mentions.get(unit,[]))
+        if noun_declared and not explicit:continue
+        yield q,possible,(X.stem(q.l) in story.NOUNS and not explicit)
+
 def evaluate(records, text):
     """Find explicit contradictions and unsupported claimed relations. Pure."""
     units = {u['id']: u['text'] for u in story.text_source(text)['units']}
@@ -78,6 +122,14 @@ def evaluate(records, text):
             continue
         v=matched[0].s if matched else a
         lo,hi=clause_at(line,v,matched[0].e if matched else b)
+        # A coordinator after a prior finite action and before an explicitly
+        # named new subject is a true clause boundary. This is different from
+        # 'Ada and Ben wait' where there is no prior predicate.
+        for m in re.finditer(r'\band\b',line[lo:v],re.I):
+            at=lo+m.start();end=lo+m.end()
+            prior=any(x['id']!=e['id'] and x['unit']==e['unit'] and any(t.k=='w' and x['span'][0]<=t.s and t.e<=min(at,x['span'][1]) and lexical_action(t,x) for t in story.tokens(line)) for x in events.values())
+            explicit=any(end<=sp[0] and sp[1]<=v and re.fullmatch(r'\s*',line[end:sp[0]]) and re.fullmatch(r'\s*',line[sp[1]:v]) for sp,_ in mentions[e['unit']])
+            if prior and explicit:lo=end;break
         # Narrow, explicit subject window. Coordinated subjects are retained
         # when a conjunction directly separates their mention spans.
         before=[(s,ids) for s,ids in mentions[e['unit']] if lo<=s[0] and s[1]<=v]
@@ -109,6 +161,46 @@ def evaluate(records, text):
             later=[t for t in story.tokens(line) if j<=t.s<hi and t.l in X.VERB_FORMS]
             if any(j<=s[0] and s[1]<=t.s for t in later for s,_ in mentions[e['unit']]):
                 hi=v+joined.start();break
+        if verb in DIRECT_OBJECT and matched:
+            # Exact post-verb noun/reference immediately attached to this
+            # predicate, not a later prepositional object ('beside a door').
+            end=matched[0].e
+            adjacent=[(sp,ids) for sp,ids in mentions[e['unit']] if end<=sp[0] and sp[1]<=hi and
+                re.fullmatch(r'\s*(?:the\s+|a\s+|an\s+)?',line[end:sp[0]],re.I)]
+            if adjacent:
+                nearest=min(sp[0] for sp,_ in adjacent)
+                attached=[(sp,ids) for sp,ids in adjacent if sp[0]==nearest]
+                # A possessive-only reference may introduce a body part or
+                # owned prop; it does not prove the direct target by itself.
+                sp=max((sp for sp,_ in attached),key=lambda p:p[1])
+                possessive=len(words(line[slice(*sp)]))==1 and words(line[slice(*sp)])[0] in story.POSS
+                if not possessive:
+                    exact_targets={i for _,ids in attached for i in ids}
+                    # A second coordinated object may have its own event
+                    # on the exact same lexical verb, handled below.
+                    first_end=max(q[1] for q,_ in attached)
+                    # Preserve the complete coordinated direct-object scope.
+                    # Do not invent a second action: require an exact second
+                    # source record on the same predicate or an explicit HOLD.
+                    object_ids=set(exact_targets);coord_end=first_end
+                    while True:
+                        following=[(q,ids) for q,ids in mentions[e['unit']] if coord_end<q[0] and q[1]<=hi and re.fullmatch(r'\s+and\s+(?:the\s+|a\s+|an\s+)?',line[coord_end:q[0]],re.I)]
+                        if not following:break
+                        at=min(q[0] for q,_ in following);group=[(q,ids) for q,ids in following if q[0]==at]
+                        group_end=max(q[1] for q,_ in group);new={i for _,ids in group for i in ids}
+                        # A following explicit subject plus finite verb starts
+                        # a separate clause, not another object.
+                        after=next((t for t in story.tokens(line) if t.k=='w' and t.s>=group_end),None)
+                        if after and after.l in X.VERB_FORMS and re.fullmatch(r'\s*',line[group_end:after.s]):break
+                        if any(KIND.get(entities[i]['what']) not in library['target'] for i in new):break
+                        object_ids.update(new);coord_end=group_end
+                    if len(exact_targets)==1 and target not in object_ids:
+                        hold(e,'target',f'explicit adjacent direct object is {next(iter(exact_targets))}, not declared target')
+                    if len(object_ids)>1:
+                        addressed={q.get('target') for q in events.values() if q['unit']==e['unit'] and q['actor']==e['actor'] and q['verb']==verb and q['span'][0]<=matched[0].s and matched[0].e<=q['span'][1]}
+                        missing=object_ids-addressed
+                        if missing and not any(q['type']=='unresolved' and q['unit']==e['unit'] and q['span'][0]<=first_end and coord_end<=q['span'][1] for q in records):
+                            hold(e,'target','coordinated direct objects lack scoped source events or explicit unresolved evidence: '+', '.join(sorted(missing)),'ambiguous')
         for prep,ident in e['places']:
             # The actual predicate must occur right before the named local
             # mention; merely appearing anywhere in the sentence is not proof.
@@ -120,6 +212,14 @@ def evaluate(records, text):
                     attached=True;break
             if not attached:
                 hold(e,'place',f'no clause-local "{prep}" predicate attached to {ident}')
+    for unit,line in units.items():
+        for q,possible,ambiguous in coordinated_predicates(line,unit,events,mentions):
+            accounted=any(r['unit']==unit and r['span'][0]<=q.s and q.e<=r['span'][1] and
+                (r['type']=='event' and lexical_action(q,r) or r['type'] in ('negation','unresolved')) for r in records)
+            if not accounted:
+                findings.append(dict(unit=unit,span=[q.s,q.e],words=q.w,relation='event',
+                    why='explicit coordinated predicate has no matching event or explicit unresolved relation; broad quotes/manner cannot cover an additional action',
+                    reason='ambiguous' if ambiguous else 'unsupported'))
     for r in records:
         if r['type']=='state':
             ev=events.get(r['when']); value=' '.join(words(r['value']))

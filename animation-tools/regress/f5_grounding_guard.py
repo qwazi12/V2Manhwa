@@ -2,7 +2,7 @@
 import json, sys, unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from plan import readings as R, grounding_guard as G
+from plan import readings as R, grounding_guard as G, planner, story
 
 def ent(i,q,k='person',u=1):
     return dict(id=i,type='entity',unit=f'000_{u:03}',quote=q,what=k,name=i)
@@ -63,7 +63,7 @@ class Test(unittest.TestCase):
         self.pair(t,a,a+[state('s','releases','nia','nothing','e',about='holding')],'state')
     def test_wrong_spatial_attachment(self):
         t='Nia walks beside a table and Ben sits under a tree.'
-        a=[ent('nia','Nia'),ent('table','a table','thing'),ent('ben','Ben'),ent('tree','a tree','thing')]
+        a=[ent('nia','Nia'),ent('table','a table','thing'),ent('ben','Ben'),ent('tree','a tree','thing'),ev('b','sits','sit','ben',places=[['under','tree']])]
         self.pair(t,a+[ev('e','walks','walk','nia',places=[['beside','table']])],
                   a+[ev('e','walks','walk','nia',places=[['under','tree']])],'place')
 
@@ -75,6 +75,61 @@ class Integration(unittest.TestCase):
         reg=R.new_register(t)
         for f in files:R.register(reg,f,t,'2026-01-01T01:00:00Z')
         return R.compare(t,files,reg)
+    def another(self,rows):
+        # Independent fixture IDs on event records only. Exact declared
+        # source roles are unchanged, so comparison cannot fail just on IDs.
+        return [dict(r,id='alt'+r['id']) if r['type']=='event' else r for r in rows]
+    def test_conjoined_lexical_action_cannot_hide_inside_manner(self):
+        t='A cook sits and laughs.'
+        good=[ent('cook','A cook'),ev('sit','sits','sit','cook'),ev('laugh','laughs','laugh','cook')]
+        c=self.compare(t,good,self.another(good))
+        self.assertEqual(c['ungrounded'],[]);self.assertFalse(c['reading']['unresolved'])
+        self.assertEqual([x['verb'] for x in c['reading']['events']],['sit','laugh'])
+        # Both readers agree on the same mistake; quote coverage is broad
+        # and every word is nominally accounted as a manner. The independent
+        # grounding check must still find the missing action.
+        bad=[ent('cook','A cook'),ev('sit','sits and laughs','sit','cook',how=['laughs'])]
+        c=self.compare(t,bad,self.another(bad))
+        self.assertEqual(c['disagreements'],[])
+        self.assertTrue(any(x['relation']=='event' and x['words']=='laughs' for x in c['ungrounded']))
+        self.assertTrue(any(x['words']=='laughs' for x in c['reading']['unresolved']))
+        self.assertEqual(planner.make(story.text_source(t,'typed story'),reading=c['reading'])['status'],'BLOCKED')
+    def test_conjoined_named_subject_requires_own_predicate(self):
+        t='Ada sits and Ben runs.'
+        good=[ent('ada','Ada'),ent('ben','Ben'),ev('sit','sits','sit','ada'),ev('run','runs','run','ben')]
+        self.assertEqual(check(t,good),[])
+        bad=[ent('ada','Ada'),ent('ben','Ben'),ev('sit','sits and Ben runs','sit','ada',how=['runs'])]
+        c=self.compare(t,bad,self.another(bad))
+        self.assertTrue(any(x['relation']=='event' and x['words']=='runs' for x in c['ungrounded']))
+    def test_direct_object_cannot_be_replaced_by_spatial_modifier(self):
+        t='Nia opens a box beside a door.'
+        nouns=[ent('nia','Nia'),ent('box','a box','thing'),ent('door','a door','thing')]
+        good=nouns+[ev('e','opens','open','nia',target='box',places=[['beside','door']])]
+        c=self.compare(t,good,self.another(good))
+        self.assertEqual(c['ungrounded'],[]);self.assertFalse(c['reading']['unresolved'])
+        self.assertEqual(c['reading']['events'][0]['target'],'box')
+        for wrong in ('door',None):
+            bad=nouns+[ev('e','opens','open','nia',target=wrong,places=[['beside','door']])]
+            c=self.compare(t,bad,self.another(bad))
+            self.assertEqual(c['disagreements'],[])
+            self.assertTrue(any(x['relation']=='target' for x in c['ungrounded']))
+            self.assertTrue(c['reading']['unresolved'])
+            self.assertFalse(c['reading']['events']) # wrong/omitted source target not exported
+            with self.assertRaises(planner.PlanError):planner.make(story.text_source(t,'typed story'),reading=c['reading'])
+    def test_conjunction_objects_not_automatically_extra_actions(self):
+        t='A cook holds a cup and a bowl.'
+        rows=[ent('cook','A cook'),ent('cup','a cup','thing'),ent('bowl','a bowl','thing'),ev('e','holds','hold','cook',target='cup')]
+        # A coordinate noun is not an additional verb, but its object role
+        # still cannot disappear. Explicit second source record is accepted.
+        faults=check(t,rows);self.assertFalse(any(x['relation']=='event' for x in faults))
+        self.assertTrue(any(x['relation']=='target' and 'bowl' in x['why'] for x in faults))
+        full=rows+[ev('e2','holds','hold','cook',target='bowl')]
+        self.assertEqual(check(t,full),[])
+        c=self.compare(t,rows,self.another(rows))
+        self.assertTrue(c['reading']['unresolved'])
+        c=self.compare(t,full,self.another(full))
+        self.assertEqual(c['ungrounded'],[])
+        self.assertEqual({x['target'] for x in c['reading']['events']},{'cup','bowl'})
     def test_same_wrong_reference_both_readers_block(self):
         t='Ada and Ben wait. Ada runs.'
         a=[ent('ada','Ada'),ent('ben','Ben'),ref('r','Ada',['ben'],2),ev('e','runs','run','ben',2)]
