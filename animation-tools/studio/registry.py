@@ -49,6 +49,7 @@ SUITES = {
     'wrench': 'regress/contact_wrench.py', 'continuity': 'regress/support_continuity.py', 'braking': 'regress/test_translational_braking.py',
     'reg': 'regress/run.py', 'world': 'world/test_world.py', 'plan': 'gate/test_plan_gate.py',
     'f1': 'regress/f1_coverage.py', 'f2': 'regress/f2_character.py', 'f3': 'regress/f3_checkers.py', 'f4': 'regress/f4_evidence.py', 'f5': 'regress/f5_planner.py',
+    'fall': 'regress/f_all.py', 'c3_pack_gate': 'regress/c3_pack_gate.py', 'f6_bodies': 'regress/f6_bodies.py',
 }
 UNTOUCHED = 'untouched'                                 # the fault test also asserts that the same data without the fault passes
 DEFAULT = 'number in the checker; a working default, not calibrated on measured footage'
@@ -400,16 +401,20 @@ def modules_with_registry(root=R):
     return found
 
 
-def load_module(path):
+def load_module(path, root=R):
     name = 'registry_of_' + re.sub(r'\W', '_', str(path))
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    sys.path.insert(0, str(Path(path).parent))
+    # Gate modules may import sibling packages (assets.pack, grey3d.clock).
+    # Script execution of studio/run.py otherwise puts only studio/ on sys.path.
+    # Restore precisely the previous import path even if a module added paths.
+    before = list(sys.path)
+    sys.path[:0] = [str(Path(path).parent), str(Path(root).resolve())]
     try:
         spec.loader.exec_module(module)
     finally:
-        sys.path.remove(str(Path(path).parent))
+        sys.path[:] = before
     return module
 
 
@@ -419,7 +424,7 @@ def collect(root=R):
     for path in modules_with_registry(root):
         rel = path.relative_to(root).as_posix()
         try:
-            rows = load_module(path).REGISTRY
+            rows = load_module(path, root).REGISTRY
             if not isinstance(rows, (list, tuple)) or not all(isinstance(r, dict) for r in rows):
                 raise TypeError('REGISTRY is not a list of dicts')
         except (Exception, SystemExit) as x:
