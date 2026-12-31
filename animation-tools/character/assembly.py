@@ -602,12 +602,26 @@ def _ink_joint(c, a, b, joint, narrow):
         elif q.actor != c.actor and (q.visible[box] & (a.mask | b.mask)[box]).any(): return None, f'{q.id} lies across the joint'
     if not a_said.any() or not b_said.any(): return (True, '') if over.any() else (None, 'one of the two does not show at this joint')
     if not A.any() or not B.any(): return False, f'at the {joint} nothing of {a if not A.any() else b} is painted, only the colour of the background'
+    if not _runs_on(A, B, over, narrow): return False, f'in the picture the paint of {a} and {b} does not run on across the {joint}: the colour of the background lies between them, or only a narrow bridge'
+    if c.img.ndim == 3 and not _runs_on(*(_theirs(c, m, box, names) for m, names in ((A, [a.name]), (B, [b.name]), (over, None))), narrow): return None, f'something that has the colour of neither {a} nor {b}, and is not line work, lies across the {joint}'
+    return True, ''
+
+
+def _runs_on(A, B, over, narrow):
+    """are the main bodies of A and B one piece, over a bridge wide enough?"""
+    if not A.any() or not B.any(): return False
     thick = min(2 * float(cv2.distanceTransform(np.pad(k, 1).astype(np.uint8), cv2.DIST_L2, 5).max()) for k in (A, B)); d = max(1, int(min(TOL['ink_seam'] * narrow, .7 * thick)))          # a part of which little shows cannot make a wide bridge
-    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d)); thin = cv2.erode((A | B | over).astype(np.uint8), disc, borderValue=1)
-    for m in ((A | B | over).astype(np.uint8),) if not (thin & A).any() or not (thin & B).any() else (thin,):          # a part of which only a sliver shows: any contact will do
-        _, ids = cv2.connectedComponents(m, connectivity=4); main = [int(np.bincount(ids[(m > 0) & k]).argmax()) for k in (A, B)]
-    if main[0] == main[1]: return True, ''
-    return False, f'in the picture the paint of {a} and {b} does not run on across the {joint}: the colour of the background lies between them, or a bridge under {d} pixels'
+    whole = (A | B | over).astype(np.uint8); thin = cv2.erode(whole, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d)), borderValue=1)
+    if not (thin & A).any() or not (thin & B).any(): thin = whole           # a sliver: any contact will do
+    _, ids = cv2.connectedComponents(thin, connectivity=4); return bool(np.bincount(ids[(thin > 0) & A]).argmax() == np.bincount(ids[(thin > 0) & B]).argmax())
+
+
+def _theirs(c, mask, box, names):
+    """the pixels of a mask in the sheet's colour for these parts (any part when None), or line work"""
+    colours = c.sheet['palette'].get(c.ev.get('lighting', 'neutral')) or {}; out = np.zeros_like(mask); seen = _lab(c.img[box][:, :, :3][mask]) if mask.any() else np.zeros((0, 3)); ok = seen[:, 0] <= 22
+    for n in names or list(colours):
+        if n in colours: d = seen - _lab(np.array(colours[n][::-1])[None])[0]; ok = ok | (np.hypot(d[:, 1], d[:, 2]) <= TOL['hue']) & (np.abs(d[:, 0]) <= TOL['light'])
+    out[mask] = ok; return out
 
 
 def _across(c, key, xs, ys):

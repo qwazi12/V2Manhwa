@@ -460,9 +460,9 @@ fault('asm order wrong in the paint only', 'ASM-10', 'R forearm', sc=near, pictu
 
 def _third_arm(img, shows):
     l = front().paint()['R', 'forearm'].moved(60, 150); img[l.mask] = l.ink[l.mask]; return img
-def cut(side, name, joint, rows, wide=60, off=0):
+def cut(side, name, joint, rows, wide=60, off=0, colour=255):
     """a strip in the colour of the paper through the finished picture; skeleton, masks and marks stay as they were"""
-    def picture(img, shows): x, y = (int(round(v)) for v in front().C.project(front().P[side + joint])[0]); y += off; img[y - rows // 2:y + rows // 2 + 1, x - wide:x + wide] = 255; return img
+    def picture(img, shows): x, y = (int(round(v)) for v in front().C.project(front().P[side + joint])[0]); y += off; at = img[y - rows // 2:y + rows // 2 + 1, x - wide:x + wide]; at[(at != 255).any(axis=2)] = colour; return img
     return picture
 def _figure(ev, d): m = np.any([cv2.imread(str(d / q['visible']['path']), 0) > 127 for q in ev['observed']['parts']], axis=0); ev['figure'] = X.png(d / 'figure.png', m.astype(np.uint8) * 255)          # the outline as it was before the cut
 fault('asm ink cut at the wrist', 'ASM-05', 'R hand-R forearm', picture=cut('R', 'hand', 'wrist', 3))
@@ -603,6 +603,7 @@ def open_(name, rule, entity, sc=front, **kw):
     """must be NEEDS REVIEW under this rule, which had nothing open before"""
     @case(name)
     def _(): s = sc(TALL); F = s.run(**kw); f = says(F, rule, 'NEEDS REVIEW', entity); return f is not None and says(s.base, rule, 'NEEDS REVIEW', entity) is None and CM.verdict(F) != 'PASS', short(f) + f'; verdict {CM.verdict(F)}'
+open_('asm strip of a strange colour at the wrist', 'ASM-05', 'colour of neither', picture=cut('R', 'hand', 'wrist', 1, colour=(60, 170, 220)))
 open_('asm hole in the colour of the background', 'ASM-14', 'L.thigh', picture=_spot('L', 'thigh'))
 open_('asm small hole in the colour of the background', 'ASM-14', 'L.thigh', picture=_spot('L', 'thigh', 1))
 open_('asm hole with a silhouette that hides it', 'ASM-14', 'L.thigh', picture=_spot('L', 'thigh'), edit=_figure)
