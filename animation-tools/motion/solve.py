@@ -30,7 +30,7 @@ import contact_wrench as CW    # noqa: E402
 import actions as A, stage as ST          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.1'
+VERSION = 'mot-1.2'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -122,6 +122,10 @@ class World:
             if any(np.linalg.norm(a-b)<1e-8 for k,a in enumerate(P) for b in P[k+1:]) or any(np.cross(e,edges[(k+1)%len(P)])[1]<=1e-9 for k,e in enumerate(edges)) or any(np.cross(e,q-P[k])[1]<-1e-8 for k,e in enumerate(edges) for q in P): raise Refused(None,f"surface {s['id']}: polygon must be simple, strictly convex and correctly wound")
             f = s['friction']; self.surfaces[s['id']] = dict(id=s['id'], object=s['object'], material=s.get('material'), poly=P[:, [0, 2]], y=float(P[:, 1].mean()), level=abs(n[1]) > .9999 and np.ptp(P[:, 1]) < 1e-6, mu=float(f['value']) if ST.known(f) else None)
             if not ST.known(f): self.unknown(f"surfaces.{s['id']}.friction", 'friction is not stated: what the ground can give is not known')
+        for n,S in enumerate(self.surfaces.values()):
+            for Q in list(self.surfaces.values())[n+1:]:
+                if abs(S['y']-Q['y'])<1e-6 and area(clip_convex(S['poly'],Q['poly']))>1e-8:
+                    raise Refused(None,f"coplanar supports {S['id']} and {Q['id']} overlap; contact ownership is ambiguous")
         for t in stage['things']: self.things[t['id']] = Thing(self, t)
 
     def declare(self, field, value, reason):
@@ -703,6 +707,20 @@ class Solver:
             return bool(r['existential_witness']['feasible']) if 'existential_witness' in r else None
         except Exception: return None
 
+    def touching_windows(self, P, patch, surface, a, b):
+        # Auxiliary heel/ball/toe witnesses are derived from the actual solved
+        # patch corners, not inferred from a planted sole or a duplicated load.
+        p=P.sk.patches[patch]; j=SK.JOINTS.index(p['frame']); points=np.array(p['points'],float)
+        Q=np.einsum('nij,kj->nki',P.F[a:b+1,j],points)+P.J[a:b+1,j,None,:]
+        S=self.W.surfaces[surface]; ok=[]
+        for q in Q:
+            flat=q[:,[0,2]]; full=area(flat)
+            # Only flat, essentially down patches with at least half their
+            # actual footprint on the finite support qualify in this solver.
+            ok.append(bool(full>1e-10 and np.min(q[:,1]-S['y'])>=-.001 and np.max(np.abs(q[:,1]-S['y']))<=.006 and area(clip_convex(flat,S['poly']))>=.5*full))
+        cuts=np.flatnonzero(np.diff(np.r_[False,ok,False])).tolist()
+        return [(a+i,a+j-1) for i,j in zip(cuts[::2],cuts[1::2])]
+
     def motion(self):
         W, n = self.W, self.n; r = lambda a, d: np.round(a, d).tolist(); rows = [dict(i=k, actors={}) for k in range(n)]; par = [SK.JOINTS.index(SK.PARENT[j]) for j in SK.JOINTS[1:]]; loads = self.loads()
         for i, P in self.people.items():
@@ -718,9 +736,15 @@ class Solver:
                 for st in P.B.stances[s]:
                     if st['b'] <= st['a']: continue
                     k = np.arange(st['a'], st['b'] + 1); bw = float((P.w[s][k] / np.maximum(P.w['L'][k] + P.w['R'][k], 1e-9) * P.push[k] / G).max()); S = W.surfaces[st['surface']]; why = f"{st['reason']}: {s} foot on {st['surface']}"
-                    for part, patch, mode, load in ((s + 'foot', s + 'sole', st['mode'], dict(claim=round(bw, 3), unit='BW')), (s + 'toes', s + 'toe', 'touch' if st['mode'] == 'plant' else st['mode'], dict(claim=None, unit='BW'))):
-                        contacts.append(dict(id=f'{i}_{patch}_{st["a"]}', a=dict(actor=i, part=part, patch=patch), b=dict(object=S['object'], surface=S['id'], patch=None), mode=mode, i=dict(approach=None, acquire=st['a'], hold=[st['a'], st['b']], release=last(st['b'])), load=load,
-                                             reason=why + ('' if part.endswith('foot') else '; the toes lie on it, the load is stated on the sole')))
+                    for part, patch in ((s+'foot',s+'sole'),(s+'foot',s+'heel'),(s+'foot',s+'ball'),(s+'toes',s+'toe')):
+                        primary=patch.endswith('sole')
+                        mode=st['mode'] if primary or st['mode']=='slide' else 'touch'
+                        load=dict(claim=round(bw,3) if primary else None,unit='BW')
+                        windows=self.touching_windows(P,patch,S['id'],st['a'],st['b'])
+                        if primary and windows!=[(st['a'],st['b'])]:
+                            raise Refused(None,f'{i}: claimed sole {patch} does not touch named finite support for its whole stance',actor=i)
+                        for a,b in windows:
+                            contacts.append(dict(id=f'{i}_{patch}_{a}',a=dict(actor=i,part=part,patch=patch),b=dict(object=S['object'],surface=S['id'],patch=None),mode=mode,i=dict(approach=None,acquire=a,hold=[a,b],release=last(b)),load=load,reason=why+('' if primary else '; independently measured auxiliary patch, no duplicate load')))
             for e in P.B.events:
                 if e['kind'] == 'fall': events.append(dict(id=f"{i}_fall_{e['i'][0]}", kind='fall', actor=i, i=e['i'], reason=f"request {e['request']}: nothing holds the body"))
         for g in W.grips:
