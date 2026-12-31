@@ -77,3 +77,11 @@ Every transfer must use current registered parent hashes. Independently measured
 5. Full 10-second Last Step 24/48/60 and unrelated story with no per-story code rewrites. Measure full authorized chapter/narrated recap throughput, not estimate an untested 24–32 hour target.
 
 No provider calls or credit spend, no released material, no public main changes. Claude capped at 17:27; Dot owns takeover integration until an explicit RESUME and non-overlapping handoff.
+
+### 17:50 ET evidence update
+- Generic metric layout 6b8e451: 7/7 tests, two unrelated plans solve from authored **regions**, geometry and rig dimensions rather than exact hand-entered actor positions; actual shipped runner diagnostic layout→motion→camera bundle. This does not prove arbitrary inferred layout or advanced choreography.
+- Independent camera 236e926: 14/14 tests, live exact parent binding and separate stage-level review. No final pixels certified.
+- Chapter reader bridge bdb1c408: 10/10 mock local chapter intake controls, exact enriched sealed panel/series context; launcher binding of enriched bytes still in progress.
+- Actor-state Astra ae74cac 24/24; nine previously passing malformed lifecycle/metadata controls now fail. Recompile old actor tracks, preserve physical-force review.
+- **New independent blocker:** Astra reran motion under stricter F3 (aad4f9e) and found both generic story fixtures fail SUP-04: heel/ball contact claims omitted; standalone solver also allowed missing presence and duplicate camera shot IDs. Assigned motion worker exact patch-level measured contact windows, full lifecycle and unique shot guards. Do not treat earlier 8/8 or 7/7 as acceptance of the current stricter code.
+- Bloodshot synthetic 3-still backend smoke: actual lint passes, actual still execution returned "failed to open scene reader"; no output published. Renderer worker investigating concrete CLI/path cause on synthetic input only. No claim of real rendered footage.

@@ -18,6 +18,11 @@ Plan schema (all i:[a,b] inclusive; partition spans cover 0..terminal):
          attachment:null|{actor,joint,offset_world_m},transition_event?,source}]}]
  world_object_ids:[IDs], cuts:[native start indexes, beginning with 0]
  attention:{kind:'actor',actor}|{kind:'point',point_m}|{kind:'none',reason}
+ Text evidence must contain a visible letter or number. Exact authored strings
+ remain bound by digest. This checks evidence presence, not the truth of prose.
+ Absence requires a reason in both the plan and motion. Each lifecycle event
+ can witness one change per named actor. Optional moved_by:{event,reason}
+ must cite an external cause for this actor overlapping the state.
  states for absent actors MUST be absent; life and state spans can't bridge gaps.
  motion-3 objects: static one transform or moving transform per native sample;
  all props and world objects persist for their entire scene (creation/disposal unsupported here).
@@ -44,7 +49,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from grey3d.motion3_clock import MotionClock, ClockError, integer
 
-VERSION='actor-state-1.0'
+VERSION='actor-state-1.1'
 INPUT='actor-state-plan-1'; OUTPUT='actor-state-tracks-1'; VIS='actor-visibility-1'
 # Existing WLD engineering thresholds, not universally calibrated anatomy.
 CALM=.06; CALM_SECONDS=3.; BREATH=.004; ATTENTION_ANGLE=45.; ATTENTION_SHARE=.6
@@ -53,6 +58,7 @@ RESPONSE_MOVE=.02; RESPONSE_SPEED=.20; RESPONSE_TURN=20.; ATTACH_TOL=.01
 CONDITIONS={'healthy','injured','exhausted','unconscious','dead'}
 POSTURES={'standing','kneeling','crouching','lying','moving','carried','thrown','floating','seated'}
 ACTIONS={'idle','watch','rest','walk','run','brace','reach','grip','pull','release','fall','recover','look','flinch','carry','carried','stop','turn','gesture','speak','react','sleep'}
+MOVEMENT_CAUSES={'force','carry','impact','blast','wind','fall'}
 LIFE_EVENTS={'enter','leave'}; CONDITION_EVENTS={'injury','death','recover','unconscious','exhaustion','wake'}
 PROP_EVENTS={'transfer','release','acquire','drop','attach','detach'}
 OTHER_EVENTS={'impact','wind','sound','threat','turn','fall','jump','arrival','gesture','blast','dialogue','observation','force','signal','environment','carry'}
@@ -67,7 +73,14 @@ def need(ok,msg):
     if not ok: raise StateError(msg)
 def obj(x,label): need(isinstance(x,Mapping),f'{label} must be object'); return x
 def arr(x,label): need(isinstance(x,list),f'{label} must be list'); return x
-def txt(x,label): need(isinstance(x,str) and bool(x.strip()),f'{label} must be nonempty string'); return x
+# As in motion3_air, keep the authored text (and its digest) verbatim.
+# Hangul fillers are classified as letters. They cannot witness visible text.
+_BLANK_GLYPHS='\u115f\u1160\u3164\uffa0\u2800'
+def visible_text(x):
+    return isinstance(x,str) and any(c.isalnum() and c not in _BLANK_GLYPHS for c in x)
+def txt(x,label):
+    need(visible_text(x),f'{label} needs a visible letter or number')
+    return x
 def boolean(x,label): need(type(x) is bool,f'{label} must be bool'); return x
 def number(x,label): need(type(x) in (int,float) and math.isfinite(x),f'{label} not finite number'); return float(x)
 def vec(x,label): need(isinstance(x,(list,tuple)) and len(x)==3,f'{label} must be xyz'); return tuple(number(v,label) for v in x)
@@ -177,12 +190,14 @@ def model(motion,plan,visibility=None):
     cast=ids(plan.get('cast'),'cast');need(bool(cast),'frozen cast missing/empty');events=ids(plan.get('events'),'events');props=ids(plan.get('props'),'props')
     for e in events.values():
         need(e.get('kind') in EVENT_KINDS,'unsupported event kind '+str(e.get('kind')));span(clock,e.get('i'),e['id']);id_list(e.get('subjects'),e['id']+' subjects',cast);txt(e.get('source'),e['id']+' event source');txt(e.get('reason'),e['id']+' event reason')
+        if e['kind'] in LIFE_EVENTS|CONDITION_EVENTS:
+            need(e['subjects'],e['id']+' transition needs an affected actor')
         seen=set()
         for r in arr(e.get('responses'),e['id']+' responses'):
             r=obj(r,'response');w=r.get('actor');need(w in cast and w not in seen,e['id']+' unknown/duplicate response actor');seen.add(w)
             a,b=span(clock,r.get('window'),'response window');need(a>=e['i'][0],e['id']+' response precedes cause')
             txt(r.get('action'),'response action');txt(r.get('behavior'),'response behavior')
-            if r['behavior']=='ignore':txt(r.get('reason'),'ignored event reason')
+            if r['behavior']=='ignore' or 'reason' in r:txt(r.get('reason'),'response reason')
         scope=e.get('scope')
         if scope is not None:
             scope=obj(scope,e['id']+' scope');need(scope.get('kind') in ('global','radius'),e['id']+' unsupported event scope')
@@ -198,9 +213,16 @@ def model(motion,plan,visibility=None):
     for w,c in cast.items():
         need(c.get('role') in ('foreground','background'),w+' unknown actor role')
         rows=partition(clock,c.get('lifecycle'),w+' lifecycle');lifecycle_rows[w]=rows;life[w]=[boolean(r.get('present'),w+' presence') for r in rows]
-        for k,r in enumerate(rows):
+        used=set()
+        for r in c['lifecycle']:
+            k=r['i'][0]
             txt(r.get('reason'),w+' lifecycle reason')
-            if k and life[w][k]!=life[w][k-1]:transition(events,r.get('event'),k,w,{'enter'} if life[w][k] else {'leave'},w+' lifecycle')
+            if k and life[w][k]!=life[w][k-1]:
+                transition(events,r.get('event'),k,w,{'enter'} if life[w][k] else {'leave'},w+' lifecycle')
+                need(r['event'] not in used,w+' lifecycle event reused')
+                used.add(r['event'])
+            else:
+                need(r.get('event') is None,w+' lifecycle event without a presence change')
         q=partition(clock,c.get('states'),w+' state',covered=life[w]); states[w]=q
         seen_state=set()
         for k,r in enumerate(q):
@@ -208,6 +230,13 @@ def model(motion,plan,visibility=None):
             if k and q[k-1] is r:continue
             sid=txt(r.get('id'),w+' state id');need(sid not in seen_state,w+' repeated state id');seen_state.add(sid)
             for key in ('state','intent','source','action','posture','condition'):txt(r.get(key),w+' '+key)
+            if 'still_reason' in r:txt(r['still_reason'],w+' still reason')
+            if 'moved_by' in r:
+                cause=obj(r['moved_by'],w+' movement cause')
+                txt(cause.get('reason'),w+' movement reason')
+                e=events.get(txt(cause.get('event'),w+' movement event'))
+                need(e is not None and w in e['subjects'] and e['kind'] in MOVEMENT_CAUSES
+                     and e['i'][0]<=r['i'][1] and k<=e['i'][1],w+' movement event inconsistent with state')
             if r['condition'] not in CONDITIONS or r['posture'] not in POSTURES or r['action'] not in ACTIONS:F.append(finding('ACT-05','NEEDS REVIEW',w,'unsupported condition/posture/action',r['i']))
             cns=boolean(r.get('conscious'),w+' conscious');need(not cns if r['condition'] in ('dead','unconscious') else cns,w+' condition/conscious contradiction')
             try:attention(r,cast,w)
@@ -221,9 +250,13 @@ def model(motion,plan,visibility=None):
                 kind={'injured':'injury','dead':'death','unconscious':'unconscious','exhausted':'exhaustion','healthy':'wake' if old=='unconscious' else 'recover'}.get(new)
                 if kind is None:F.append(finding('ACT-05','NEEDS REVIEW',w,'unsupported condition transition',r['i']))
                 else:transition(events,r.get('transition_event'),k,w,{kind},w+' condition')
+            else:
+                need(r.get('transition_event') is None,w+' condition event without a condition change')
     actual_presence=obj(motion.get('presence'),'motion presence');need(set(actual_presence)==set(cast),'motion presence cast differs from independent frozen cast')
     for w in cast:
         p=partition(clock,actual_presence[w],w+' motion presence');need(all(r.get('state')==('present' if expected else 'absent') for r,expected in zip(p,life[w])),w+' motion presence contradicts frozen lifecycle')
+        for r in actual_presence[w]:
+            if r['state']=='absent' or 'reason' in r:txt(r.get('reason'),w+' motion presence reason')
     for k,row in enumerate(motion['samples']):
         actual=obj(row.get('actors'),'motion actors');want={w for w in cast if life[w][k]};need(set(actual)==want,f'tick {k}: motion cast != independent expected cast')
     for w in cast:loc[w]=[actor_location(motion,k,w) if life[w][k] else None for k in range(clock.samples_n)]
@@ -242,11 +275,13 @@ def model(motion,plan,visibility=None):
                 actual=add(actor_joint(motion,k,owner,j),offset)
                 if norm(sub(pos[k],actual))>ATTACH_TOL:F.append(finding('ACT-PROP','FAIL',pid,'prop origin misses declared actor joint offset (proxy)',[k,k]))
             else:need(r['attachment'] is None,pid+' detached mode has attachment')
-            if k and q[k-1] is not r:
-                old=q[k-1];change=(old['owner'],old['mode'],old['attachment'])!=(owner,mode,r['attachment'])
+            if not k or q[k-1] is not r:
+                old=q[k-1] if k else r
+                change=(old['owner'],old['mode'],old['attachment'])!=(owner,mode,r['attachment'])
                 if change:
                     eid=r.get('transition_event');need(isinstance(eid,str) and eid in events,pid+' prop transition missing event');e=events[eid]
                     need(e['kind'] in PROP_EVENTS and e.get('prop')==pid and e['i'][0]<=k<=e['i'][1] and e['from_owner']==old['owner'] and e['to_owner']==owner,pid+' prop transition contradicts event')
+                else:need(r.get('transition_event') is None,pid+' prop event without an ownership or attachment change')
             if k and q[k-1] is r and mode=='rest' and norm(sub(pos[k],pos[k-1]))>.001:F.append(finding('ACT-PROP','NEEDS REVIEW',pid,'moving resting prop needs support-motion evidence',[k-1,k]))
             if k and norm(sub(pos[k],pos[k-1]))*float(clock.hz)>vmax:F.append(finding('ACT-PROP','FAIL',pid,'prop position jump beyond declared speed bound',[k-1,k]))
     return dict(clock=clock,cast=cast,events=events,life=life,lifecycle_rows=lifecycle_rows,states=states,loc=loc,vis=vis,props=props,prop_states=prop_states,prop_locs=prop_locs,prop_rotations=prop_rotations,world_tracks=world_tracks,findings=F)
@@ -307,7 +342,7 @@ def calm_check(motion,M,speeds,joint_data):
         for a,b in runs([bool(r and r['conscious'] and r['action'] in ('idle','watch','rest')) for r in q]):
             # A deliberate short hold may not be long enough to measure breathing,
             # but it still requires explicit purpose and a breathing state.
-            if any(not str(q[k].get('still_reason') or '').strip() or q[k].get('breathing') is not True for k in range(a,b+1)):
+            if any(not visible_text(q[k].get('still_reason')) or q[k].get('breathing') is not True for k in range(a,b+1)):
                 F.append(finding('ACT-02','FAIL',w,'conscious calm state lacks explicit still reason or breathing expectation',[a,b]))
             elif (b-a)/clock.hz<CALM_SECONDS:
                 points=[J[k].get('chest') for k in range(a,b+1)]
@@ -317,7 +352,7 @@ def calm_check(motion,M,speeds,joint_data):
         for a,b in runs(still):
             a-=1
             if (b-a)/clock.hz<CALM_SECONDS:continue
-            if any(not str(q[k].get('still_reason') or '').strip() or q[k].get('breathing') is not True for k in range(a,b+1)):
+            if any(not visible_text(q[k].get('still_reason')) or q[k].get('breathing') is not True for k in range(a,b+1)):
                 F.append(finding('ACT-02','FAIL',w,'frozen conscious actor across native ticks lacks still reason/breathing expectation',[a,b]));continue
             breath=[J[k].get('chest') for k in range(a,b+1)]
             if any(x is None for x in breath):F.append(finding('ACT-02','NEEDS REVIEW',w,'no measured chest track to evaluate breathing proxy',[a,b]));continue
@@ -344,15 +379,20 @@ def calm_check(motion,M,speeds,joint_data):
         for a,b in runs([bool(r and r['action'] in ('walk','run')) for r in q]):
             if (b-a)/clock.hz>=1 and all(x is None or x<CALM for x in speed[a:b+1]):F.append(finding('ACT-05','FAIL',w,'planned walking/running actor is stationary',[a,b]))
         for a,b in runs([bool(r and not r['conscious']) for r in q]):
+            first_move=None
             for k in range(max(1,a),b+1):
                 if speed[k] is None or speed[k]<=.12:continue
                 cause=q[k].get('moved_by')
                 if not isinstance(cause,Mapping) or cause.get('event') not in M['events']:
                     F.append(finding('ACT-05','FAIL',w,'unconscious/dead body moves without registered external cause',[k-1,k]));break
                 e=M['events'][cause['event']]
-                if w not in e['subjects'] or e['kind'] not in ('force','carry','impact','blast','wind','fall') or not e['i'][0]<=k<=e['i'][1] or not str(cause.get('reason') or '').strip():
+                if not e['i'][0]<=k<=e['i'][1]:
                     F.append(finding('ACT-05','FAIL',w,'unconscious movement cause inconsistent with event',[k-1,k]));break
-                F.append(finding('ACT-05','NEEDS REVIEW',w,'inert-body external force/load is not independently verified here',[k-1,k]));break
+                # A valid first tick cannot cover a later missing or expired cause.
+                if first_move is None:first_move=k
+            else:
+                if first_move is not None:
+                    F.append(finding('ACT-05','NEEDS REVIEW',w,'inert-body external force/load is not independently verified here',[first_move-1,b]))
         # Consciousness and life conditions are planned semantics; motion cannot establish death.
         for k,r in enumerate(q):
             if r is None or (k and q[k-1] is r):continue
