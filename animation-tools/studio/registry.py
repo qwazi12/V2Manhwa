@@ -566,7 +566,7 @@ def finding(code, about, expected, observed):
     own = Path(__file__).resolve()
     digest = hashlib.sha256(own.read_bytes()).hexdigest()
     return dict(rule='REG-' + code, verdict='FAIL', shot='all', frames=None, expected=expected, observed=str(observed)[:300], entity=str(about), code=code,
-                key=f'REG-{code}|{about}|{about}|{digest}', units=[str(about)], unit='rule',
+                key='|'.join([f'REG-{code}', str(about), str(about), 'studio/registry.py', VERSION, digest, digest, VERSION, VERSION]), units=[str(about)], unit='rule',
                 evidence=dict(kind='measured', artifact='studio/registry.py', sha256=digest, checker='studio/registry.py:validate', checker_version=VERSION, source='the code of the gates, routes and suites'))
 
 
