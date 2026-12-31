@@ -39,9 +39,10 @@ def short(units):
     return text if len(text) <= 60 else f'{len(units)} units {hashlib.sha256(text.encode()).hexdigest()[:12]}'
 
 
-def shaped(findings, file, checker, checker_version, rule_version=None):
+def shaped(findings, file, checker, checker_version, rule_version=None, allowed_checkers=None):
     """file: {artifact, version, fingerprint, sha256} on record. checker, checker_version: of the module that ran, for findings that do not name their own"""
-    out, seen = [], {}
+    out, seen, digests = [], {}, {}
+    allowed=set(allowed_checkers or [checker])
     for f in findings:
         f = dict(f)
         if not in_form(f):
@@ -49,13 +50,32 @@ def shaped(findings, file, checker, checker_version, rule_version=None):
                      evidence=dict(kind='proxy', source='the gate does not say exactly what it judged'))
         e = f['evidence'] = dict(f['evidence'])
         if f['entity'] in WHOLE: f['entity'] = file['artifact']
-        if e.get('sha256') and e['sha256'] != file['sha256']: e['looked_at'] = {k: e.get(k) for k in ('artifact', 'sha256')}       # the gate names a file inside the one on record: kept, and the finding is about the one on record
+        # A gate may name its local filename and local fingerprint; the live
+        # runner binds it to the enclosing record. It may not launder a hash
+        # that is about different bytes or a stale explicitly registered ID.
+        issues=[]; named=e.get('artifact'); named_checker=e.get('checker') or checker
+        if e.get('sha256') and e['sha256']!=file['sha256']:
+            issues.append('the evidence explicitly judged different bytes')
+        if named==file['artifact'] and 'version' in e:
+            for k in ('version','fingerprint','sha256'):
+                if e.get(k) not in (None,'') and e[k]!=file[k]:issues.append('stale explicitly registered '+k)
+        if named_checker not in allowed: issues.append('checker not in this routed gate')
+        try:
+            if named_checker not in digests:digests[named_checker]=observer.code_of(ROOT / named_checker)
+            h=digests[named_checker]
+            if e.get('checker_sha256') and e['checker_sha256']!=h:issues.append('checker code digest differs from the running code')
+        except Exception:
+            h='';issues.append('checker code could not be bound')
+        if issues:
+            e['original_binding']={k:e.get(k) for k in ('artifact','sha256','version','fingerprint','checker','checker_sha256')}
+            f['verdict']='FAIL';f['observed']=str(f.get('observed',''))+' [invalid evidence: '+ '; '.join(issues)+']';e['kind']='proxy'
+        elif named and named!=file['artifact']:
+            e['looked_at']={k:e.get(k) for k in ('artifact','sha256','artifact_version','fingerprint')}
         e.pop('artifact_version', None); f.pop('artifact_version', None); f.pop('fingerprint', None)
-        e.update(file, checker=e.get('checker') or checker, checker_version=e.get('checker_version') or checker_version)
+        e.update(file, checker=named_checker, checker_version=e.get('checker_version') or checker_version, checker_sha256=h)
         f['rule_version'] = str(f.get('rule_version') or (e['checker_version'] if not f.get('legacy') else rule_version) or checker_version)
-        e.setdefault('checker_sha256', observer.code_of(ROOT / e['checker']))
         if f['verdict'] == 'NOT APPLICABLE' and reason_of(f): f['reason'] = reason_of(f)
-        unit_id = f.get('unit_id') or f"{f.get('unit')}:{short(f['units'] or f.get('missing') or f.get('missing_units') or [])}" + (f":{f['shot']}" if f.get('shot') not in (None, 'all') else '')
+        unit_id = f.get('unit_id') or f"{f.get('unit')}:{short(f['units'] or f.get('missing') or f.get('missing_units') or [])}" + (f":{f['shot']}" if f.get('shot') not in (None, 'all') else '') + (f":rate={f['rate']}" if f.get('rate') is not None else '')
         key = lambda u: finding_key(f['rule'], f['entity'], u, *[file[k] for k in ('artifact', 'version', 'fingerprint', 'sha256')], f['rule_version'], e['checker_version'])
         n = seen[key(unit_id)] = seen.get(key(unit_id), 0) + 1
         f['key'] = key(unit_id if n == 1 else f'{unit_id}#{n}')

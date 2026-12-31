@@ -7,16 +7,17 @@ whether one is believed is studio/observer.py's, and only there.
                                                            again, so that studio/observer.py can hold the record against a run of this process. The record is not touched
 
 Nobody is enrolled, so today look() refuses and confirm() does nothing: every picture waits for a person. No project file, option or variable can change that."""
-import json, os, subprocess, sys, tempfile
+import hashlib, json, os, subprocess, sys, tempfile
 from pathlib import Path
 import cv2
+import numpy as np
 import observer as OB
 
 TIMEOUT = 600
 
 
-def look(m, name, picture, folder, clock, bound_to, units):
-    job = OB.begin(name); picture = Path(picture); pixels = cv2.imread(str(picture), cv2.IMREAD_COLOR)
+def look(m, name, picture, folder, clock, bound_to, units, *, record_receipt=True):
+    job = OB.begin(name); picture = Path(picture); raw=picture.read_bytes(); pixels = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if pixels is None: raise ValueError('the picture cannot be decoded')
     with tempfile.TemporaryDirectory() as d:
         cv2.imwrite(str(Path(d) / 'picture.png'), pixels)                       # written again from its pixels: no name, no text, no labels travel with it
@@ -25,14 +26,50 @@ def look(m, name, picture, folder, clock, bound_to, units):
         except subprocess.TimeoutExpired: run.kill(); run.wait(); raise RuntimeError(f'the observer {name} did not finish in {TIMEOUT} s')
         if exit or not (Path(d) / 'seen.json').is_file(): raise RuntimeError(f'the observer {name} stopped without an answer (exit {exit})')
         answer = json.loads((Path(d) / 'seen.json').read_text())
-    parts = OB.parts_of(answer, folder); receipt = OB.finish(job, picture.read_bytes(), pixels.tobytes(), clock, bound_to, units, parts, run.pid, exit)
-    with m._tx(): m.d.setdefault('receipts', []).append(receipt)
+    parts = OB.parts_of(answer, folder); receipt = OB.finish(job, raw, pixels.tobytes(), clock, bound_to, units, parts, run.pid, exit)
+    if record_receipt:
+        with m._tx(): m.d.setdefault('receipts', []).append(receipt)
     return dict(source='observer', observer=dict(name=name, version=job['version']), parts=parts, receipt=receipt)
 
 
-def confirm(m, records, folder):
+def settle(m, record, folder, artifact=None, *, bound=None, units=None, clock=None):
+    """Rerun only with an independently supplied *expected* binding, exact units
+    and clock. Never take these from a receipt. Return raw record unchanged and
+    whether its observation was genuinely witnessed in this process.
+    `artifact` is retained for callers describing the registered record; it is
+    not a substitute for `bound` (which includes exact input versions).
+    """
+    if not isinstance(record,dict) or bound is None or units is None or clock is None:return record,False
+    if not isinstance(units,(list,tuple,set)) or not units or not all(isinstance(u,str) and u for u in units) or len(units)!=len(set(units)):return record,False
+    try:
+        seen=record.get('observed');slip=seen.get('receipt') if isinstance(seen,dict) else None
+        if not isinstance(slip,dict) or seen.get('source')!='observer' or OB.enrolled(slip.get('observer'))[0] is None:return record,False
+        image=record['image'];rel=Path(image['path']);root=Path(folder).resolve();p=root/rel
+        if rel.is_absolute() or '..' in rel.parts or not p.resolve().is_relative_to(root):return record,False
+        t=root
+        for part in rel.parts:
+            t=t/part
+            if t.is_symlink():return record,False
+        h=hashlib.sha256(p.read_bytes()).hexdigest()
+        if image.get('sha256')!=h or slip.get('picture')!=h:return record,False
+        if OB.canon(slip.get('clock'))!=OB.canon(OB._clock(clock)) or slip.get('artifact')!=OB.digest(bound) or slip.get('units')!=sorted(set(units)):return record,False
+        # Masks from the new answer are written to a throwaway folder only;
+        # the immutable original evidence and manifest are not edited.
+        with tempfile.TemporaryDirectory() as d:
+            look(m,slip['observer'],p,d,clock,bound,units,record_receipt=False)
+        return record,OB.trusted(seen,h,clock,bound,units)[0]
+    except (Exception,SystemExit):return record,False
+
+
+def confirm(m, records, folder, *, expected=None):
+    """Compatibility helper. `expected(record)` must return independently
+    derived (binding, units, clock). Missing expected context means no witness.
+    This deliberately does not 'confirm' labels supplied by producers."""
+    if not callable(expected):return []
+    results=[]
     for r in records:
-        seen = r.get('observed') if isinstance(r, dict) else None; slip = seen.get('receipt') if isinstance(seen, dict) else None
-        if not isinstance(slip, dict) or OB.enrolled(slip.get('observer'))[0] is None: continue
-        with tempfile.TemporaryDirectory() as d:                                # its masks are only compared: nothing is written beside the record
-            look(m, slip['observer'], Path(folder) / r['image']['path'], d, {k: r.get(k) for k in ('shot', 'frame', 'i', 'fps')}, r.get('bound_to'), slip.get('units') or [])
+        try:
+            bound,units,clock=expected(r)
+            results.append(settle(m,r,folder,bound=bound,units=units,clock=clock))
+        except (Exception,SystemExit):results.append((r,False))
+    return results

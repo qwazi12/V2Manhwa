@@ -109,7 +109,7 @@ def moved(m):
     for i,a in A.items():
         if not m.file(i).is_file(): W[i]='its file is gone'
         elif sha(m.file(i))!=a['sha256']: W[i]='its file is not the one on record'
-        elif fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'))!=a['fp']: W[i]='its record was edited'
+        elif fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))!=a['fp']: W[i]='its record was edited'
         for p in a['parents']:
             q=A.get(p['id'])
             if i not in W and (q is None or (q['fp'],q['version'])!=(p['fp'],p['version'])): W[i]=f"it was made from version {p['version']} of {p['id']}, which is now "+(f"version {q['version']}" if q else 'not on record')
@@ -171,10 +171,11 @@ def broken(m,i,st):
     if g[2]!=f"{r.get('key')}-{r.get('run')}-{r.get('attempt')}" or r.get('stage')!=st['id'] or r.get('key')!=k[3] or r.get('project')!=m.project: return 'broken','its receipt is of another run, stage or project'
     if sorted(have)!=sorted(tuple(p[x] for x in('id','version','fp','sha256')) for p in a['parents']): return 'broken','its receipt names other inputs than the record'
     if (r.get('command'),r.get('cwd'),r.get('makes'))!=(st['run'],st.get('cwd','.'),st['makes']): return 'broken','its receipt is of another command than the project now gives'
+    if any(p.is_symlink() or (p.is_file() and p.stat().st_nlink>1) for p in D.rglob('*')): return 'broken','symbolic or hardlink aliases in the published version'
     if files_in(D)!=r.get('files'): return 'broken','the files of its version are not the ones the run left: something was changed, added or taken away'
     if r['files'].get(os.path.join(*g[3:]),{}).get('sha256')!=a['sha256']: return 'broken','the file on record is not one the run left'
-    if any(stat.S_IMODE(p.stat().st_mode)&0o222 for p in [D,m.file(i),f]): return 'broken','its version can be written to: it was unlocked after it was published'
-    if r.get('runner')!=OB.code_of(HERE/'run.py'): return 'old','it was made by an earlier version of the runner'
+    if any(stat.S_IMODE(p.stat().st_mode)&0o222 for p in [D,*D.rglob('*')]): return 'broken','its version can be written to: it was unlocked after it was published'
+    if r.get('runner')!=OB.code_of(HERE/'run.py') or r.get('checks')!=checks_of(st): return 'old','it was made by an earlier runner or checker version'
     return '',f"run {r['run']} had its inputs on record before it was made, and left {len(r['files'])} file(s)"
 def proven(m,i,st): return i in m.d['artifacts'] and not broken(m,i,st)[0]
 def unproven(m,ids,stages):

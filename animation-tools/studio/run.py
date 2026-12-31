@@ -60,7 +60,12 @@ def closure(p,seen):
 now=lambda:datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 def seal(g):
     """a published version is read-only, folders too: nothing in it can be written over, added or taken away by a later command"""
-    for d,_,_ in os.walk(g,topdown=False): os.chmod(d,0o555)
+    for d,_,files in os.walk(g,topdown=False):
+        for name in files:
+            p=Path(d)/name
+            if p.is_symlink():raise ValueError("symbolic link in staged output")
+            os.chmod(p,0o444)
+        os.chmod(d,0o555)
 def rm(g):
     for d,_,_ in os.walk(g): os.chmod(d,0o755)
     shutil.rmtree(g,ignore_errors=True)
@@ -139,7 +144,17 @@ def repair_orders(project,out,P,m,S,LN,rid):
     """OUT/repair-orders.json: one order for everything that failed in this run, for the department that can cure it. Orders only: nothing is carried out here.
     Carrying them out is studio/repair.py repair(judge, workers, ...), with workers handed in by whoever calls it"""
     import repair as RP
-    F=[dict(e,artifact=i,version=m.d['artifacts'][i]['version'],gate=g) for r in S for i in r['makes'] for g,rv in (PL.POLICY['gates'].get(m.d['artifacts'][i]['kind']) or {}).items() for e in (m.verdict(i,g,rv) or {}).get('evidence',[]) if e['verdict']=='FAIL']
+    F=[]
+    for r in S:
+        for i in r['makes']:
+            if i not in m.d['artifacts']:continue
+            a=m.d['artifacts'][i]
+            for g,rv in (PL.POLICY['gates'].get(a['kind']) or {}).items():
+                if g in PL.POLICY.get('human',{}):
+                    v=m.verdict(i,g,rv)
+                    E=v['evidence'] if v and not m._signed(v,PL.POLICY['human'][g],action='verdict',i=i,gate=g,rule_version=rv,finding='',decision=v['verdict'],evidence=v['evidence']) else []
+                else:E=gateset.witness_rows(m,i,a['version'],a['fp'],g,rv) or []
+                F += [dict(e,artifact=i,version=a['version'],gate=g,run=rid) for e in E if e['verdict']=='FAIL']
     F+=[dict(f,artifact=f.get('artifact') or f.get('entity')) for f in LN if f['verdict']=='FAIL']; O=[]
     if F:
         try: rules=(obligations._REGISTRY or [obligations.REG.Registry()])[0].rules; O=RP.orders(F,RP.Project(project,out),rules)
@@ -168,7 +183,7 @@ def run(project,out=None,quiet=False,release=None):
         except Exception: dead=True
         if dead: shutil.rmtree(d,ignore_errors=True)
     stg=out/'.staging'/f'{rid}-{os.getpid()}'; stg.mkdir(parents=True); store=out/'.store'
-    m=Manifest(out/'manifest.json',project=P['name']); src=P.get('source',{})
+    m=Manifest(out/'manifest.json',project=P['name']); gateset.reset_witness(m); src=P.get('source',{})
     if m.d['source'].get('origin')!=src.get('origin',''): m.source(src.get('origin',''),False,note=src.get('note',''))          # never True from a project file
     def views():
         """point OUT/<path> at the version on record for every published file; return the ones that could not be pointed"""
@@ -256,6 +271,18 @@ def run(project,out=None,quiet=False,release=None):
             if probs and not diag:
                 row.update(state='BLOCKED',why=sorted({f"{p['code']} {p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '') for p in probs})); log('WARN','blocked by its inputs',stage=sid,state='BLOCKED'); continue
             snap=sorted((i,m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version']) for i in ins)
+            # Every upstream input is rechecked at publication, not just the
+            # immediate dependency records. Diagnostics can use failed gates,
+            # not mutable or missing data.
+            all_snap={i:(m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version'],m.d['artifacts'][i]['sha256']) for i in above(ins)}
+            def moved_inputs():
+                A=m.d['artifacts'];bad=[]
+                for i,(fp,version,h) in all_snap.items():
+                    q=A.get(i)
+                    if not q or (q['fp'],q['version'],q['sha256'])!=(fp,version,h) or not m.file(i).is_file() or sha(m.file(i))!=h:bad.append(i)
+                return bad
+            moved=moved_inputs()
+            if moved:row.update(state='FAILED',why=[f'input {i} is not its registered bytes before the stage' for i in moved]);log('ERROR','input snapshot changed',stage=sid,state='FAILED');continue
             key=hashlib.sha256(json.dumps([st['run'],st.get('cwd','.'),diag,draft,st['makes'],snap,sys.version.split()[0],{k:POL['gates'].get(k) for k in sorted({o['kind'] for o in st['makes']})},POL.get('human')],sort_keys=True).encode()).hexdigest()[:16]
             def current(o):
                 A=m.d['artifacts']; a=A.get(o['id'])
@@ -274,6 +301,10 @@ def run(project,out=None,quiet=False,release=None):
                         try: rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
                         except subprocess.TimeoutExpired: rc=-1; lf.write('timed out\n')
                     lost=[o['id'] for o in st['makes'] if not ((sd/o['path']).is_file() and (sd/o['path']).stat().st_size>0)]
+                    # Do not follow a generated symlink (including nested paths)
+                    # or a hardlink to an external input when sealing output.
+                    unsafe=[str(p.relative_to(sd)) for p in sd.rglob('*') if p.is_symlink() or (p.is_file() and p.stat().st_nlink>1)]
+                    if unsafe:lost+=['unsafe staged file: '+p for p in unsafe]
                     ok=rc==0 and not lost; why=f'exit {rc}' if rc else f"the command exited 0 but this attempt did not write: {', '.join(lost)}"
                     if ok: break
                     shutil.rmtree(sd,ignore_errors=True); log('WARN',f'attempt {k+1} of {tries} failed ({why})',stage=sid)
@@ -282,7 +313,7 @@ def run(project,out=None,quiet=False,release=None):
                 gen=store/sid/f'{key}-{rid}-{row["attempts"]}'
                 try:
                   with m._tx():                                     # commit: inputs compared again, then the whole version published by one rename and recorded in one write
-                    A=m.d['artifacts']; moved=[i for i in ins if i not in A or not m.file(i).is_file() or sha(m.file(i))!=A[i]['sha256'] or (i,A[i]['fp'],A[i]['version']) not in snap]
+                    A=m.d['artifacts']; moved=moved_inputs()
                     if moved: row.update(state='FAILED',why=[f'input {i} changed while the stage was running (it is not the version this stage read); nothing was published' for i in moved])
                     elif all(current(o) for o in st['makes']): row['state']='CURRENT'; row['why']=['another run published the same work first; this run\'s copy was discarded']
                     else:
@@ -309,10 +340,15 @@ def run(project,out=None,quiet=False,release=None):
     if not unlinked: sweep()
     # ---- report
     outs=[i for r in S if r['state'] in('RAN','CURRENT') for i in r['makes']]; 
-    if a_film(): probs=(m.problems(outs,POL) if outs else [])+obligations.run_problems(m,P,R,POL)[0]; probs+=not_true(m,whole_result(),POL)
-    else: probs=m.problems(outs,POL) if outs else []
+    checked=list(dict.fromkeys([i for r in S if r['state'] in ('RAN','CURRENT','REGISTERED') for i in r['makes']]))
+    # Given designs are also real approval obligations. A stage-less artifact
+    # is not allowed to make an otherwise blocked run look ready.
+    probs=m.problems(checked,POL)+m.unwitnessed(checked,POL,gateset.witness(m)) if checked else []
+    if a_film(): probs+=obligations.run_problems(m,P,R,POL)[0]; probs+=not_true(m,whole_result(),POL)
     probs=probs+on_the_side()+voice.owed(m,P,True)
-    m.keep_events(); auth=m.source_ok(); bad=[r for r in S if r['state'] in('FAILED','BLOCKED')]+([dict(stage='(links)')] if unlinked else [])
+    m.keep_events(); auth=m.source_ok()
+    if not auth: probs.append(dict(code='NOT AUTHORISED',artifact='source',gate='source',detail='no current owner signature authorizes release of this source'))
+    bad=[r for r in S if r['state'] in('FAILED','BLOCKED')]+([dict(stage='(links)')] if unlinked else [])
     try: LN=[f for f in lineage.check(project,out) if f['verdict'] not in('PASS','NOT APPLICABLE')]
     except Exception as x: LN=[dict(rule='LIN',verdict='FAIL',entity='project',observed=f'the lineage check itself failed ({type(x).__name__}: {str(x)[:140]})')]
     if any(f['verdict']=='FAIL' for f in LN): bad.append(dict(stage='(lineage)'))

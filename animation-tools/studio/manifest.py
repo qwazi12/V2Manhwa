@@ -55,8 +55,12 @@ class Blocked(SystemExit):
         s.problems=problems; super().__init__('BLOCKED, nothing was written:\n'+'\n'.join(f"  {p['code']:16}{p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '')+f"  {p['detail']}" for p in problems))
 def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def now(): return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-def fingerprint(kind,sha256,parents,shot,frames,draft):
-    return hashlib.sha256(json.dumps([kind,sha256,sorted((p['id'],p['fp'],p['version']) for p in parents),shot,frames,bool(draft)],sort_keys=True).encode()).hexdigest()
+def fingerprint(kind,sha256,parents,shot,frames,draft,draws=None):
+    facts=[kind,sha256,sorted((p['id'],p['fp'],p['version']) for p in parents),shot,frames,bool(draft)]
+    # Preserve existing hashes for artifacts without a drawn identity; otherwise
+    # side/actor/part are part of the signed immutable artifact fingerprint.
+    if draws is not None: facts.append({'draws':draws})
+    return hashlib.sha256(json.dumps(facts,sort_keys=True).encode()).hexdigest()
 def finding_id(e):
     fr=e.get('frames'); fr='-'.join(map(str,fr)) if isinstance(fr,(list,tuple)) else 'all'
     of=str(e.get('observed','')); who={k:e[k] for k in('entity','unit','units') if e.get(k) not in(None,'',[],())} if not e.get('legacy') else {}      # a line from a gate that does not say what it judged keeps the id it always had
@@ -164,7 +168,7 @@ class Manifest:
             if p not in A: raise Blocked([dict(code='UNREGISTERED',artifact=p,detail=f'input of {i} is not in the manifest')])
             if not s.file(p).exists(): raise Blocked([dict(code='MISSING FILE',artifact=p,detail=f'input of {i} is missing')])
             par.append(dict(id=p,sha256=sha(s.file(p)),fp=A[p]['fp'],version=A[p]['version']))
-        frames=list(frames) if frames is not None else None; h=sha(f); fp=fingerprint(kind,h,par,shot,frames,draft); same=bool(old) and old['fp']==fp and old.get('draws')==draws
+        frames=list(frames) if frames is not None else None; h=sha(f); fp=fingerprint(kind,h,par,shot,frames,draft,draws); same=bool(old) and old['fp']==fp and old.get('draws')==draws
         A[i]=dict(id=i,kind=kind,path=str(path),sha256=h,fp=fp,version=(old['version'] if same else (old['version']+1 if old else 1)),parents=par,shot=shot,frames=frames,draft=bool(draft),note=note,registered=(old['registered'] if same else now()),**(dict(draws=draws) if draws else {}))
         return A[i]
     def record(s,i,gate,verdict,evidence=(),rule_version='',tool='',by=None):
@@ -214,7 +218,7 @@ class Manifest:
         if not a: add('UNREGISTERED','not in the manifest'); return P
         if not s.file(i).exists(): add('MISSING FILE',f"{a['path']} is gone"); return P
         if sha(s.file(i))!=a['sha256']: add('CHANGED',f"{a['path']} was changed after version {a['version']} was registered; its checks no longer count"); return P
-        if fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'))!=a.get('fp'): add('RECORD CHANGED','the manifest entry was edited after it was registered (kind, inputs, shot, frames or draft flag); register it again'); return P
+        if fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))!=a.get('fp'): add('RECORD CHANGED','the manifest entry was edited after it was registered (kind, inputs, shot, frames or draft flag); register it again'); return P
         if a.get('draft'): add('DRAFT','made in draft mode from blocked inputs; make it again from approved inputs')
         for p in a['parents']:
             q=s.d['artifacts'].get(p['id'])
