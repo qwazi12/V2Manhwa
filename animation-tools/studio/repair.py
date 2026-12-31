@@ -99,9 +99,9 @@ def stated(checker):
 def unproved(o,F,registry,G):
     """why the findings F do not show that the order is carried out, or ''. Only a thing that should not exist (the faults a rule lists under `vanish`: an extra
     part, a sound heard twice) is cured by being gone; then the rule must still pass, for anything, on every unit where it had failed."""
-    same=[f for f in F if f['rule']==o['rule'] and f.get('artifact')==o['artifact'] and f.get('rate')==o['rate']]; its=[f for f in same if f.get('entity')==o['entity'] or o['entity'] in (f.get('units') or [])]
+    same=[f for f in F if f['rule']==o['rule'] and f.get('artifact')==o['artifact'] and f.get('rate')==o['rate'] and (f.get('shot')==o.get('shot') or (f.get('shot')=='all' and f['rule'].startswith('RND-') and f.get('rate') not in (None,'plan')))]; its=[f for f in same if f.get('entity')==o['entity'] or o['entity'] in (f.get('units') or [])]
     if failing([f for f in same if f.get('entity')==o['entity']]): return 'it still fails'
-    gone=o['fault'] in next((r.get('vanish',[]) for r in registry if r['id']==o['rule']),[]); m=G.record(); a=m.d['artifacts'].get(o['artifact']) if m else None; was=o['was']
+    registered=next((r for r in registry if r['id']==o['rule']),{}); gone=o['fault'] in registered.get('vanish',[]); m=G.record(); a=m.d['artifacts'].get(o['artifact']) if m else None; was=o['was']
     if a is None: return f"{o['artifact']} is not on record"
     if (a['version'],a['fp'])==(was.get('version'),was.get('fp')): return f"{o['artifact']} is still the version that failed ({a['version']})"
     good=set(); no=[]
@@ -111,8 +111,10 @@ def unproved(o,F,registry,G):
         why='it is not measured or reviewed' if e.get('kind') not in('measured','reviewed') or f.get('missing_units') else \
             'it is about another version of the file' if (e.get('version'),e.get('fingerprint'),e.get('sha256'))!=(a['version'],a['fp'],a['sha256']) else \
             'it does not come from a run after the repair' if not f.get('run') or f['run']==was.get('run') else \
+            'it is not the checker registered for this rule' if c!=registered.get('checker') else \
             'it does not say which code judged it' if not known or not e.get('checker_sha256') else \
-            'the check has changed since' if e['checker_sha256']!=OB.code_digest(RUN.R/c) or e.get('checker_version')!=stated(c) else ''
+            'the check has changed since' if e['checker_sha256']!=OB.code_digest(RUN.R/c) or e.get('checker_version')!=stated(c) else \
+            'it is not a live routed finding from this run' if not hasattr(G,'_live_findings') or f['run']!=G._last_run or OB.digest(f) not in G._live_findings else ''
         if why: no.append(why)
         else: good|=units_of(f)
     left=set(o['units'])-good-({o['entity']} if gone else set())
@@ -174,6 +176,8 @@ def repair(judge,workers,G,registry,max_attempts=MAX_ATTEMPTS,dry_run=False,ledg
         if o['key'] in seen or len(done)>=MAX_ORDERS: continue
         why=unproved(o,F,registry,G); o.update(status='ESCALATED' if why else 'REPAIRED',why='it stopped being reported while something else was repaired: '+why if why else ''); done.append(o); book.keep(o)
     left=len(failing(F)); given=sum(o['status']=='ESCALATED' for o in done); wait=waiting(F); some=any(f['verdict']=='PASS' for f in F)
+    if not getattr(G,'_run_clear',False) and not any(f.get('rule')=='RUN-STATUS' for f in wait):
+        wait=wait+[dict(PL.rec('RUN-STATUS','NEEDS REVIEW','no clear current studio run was witnessed'),entity='project',artifact=None)]
     status='ESCALATED' if left or given or not some else 'NOT READY' if wait else 'READY'
     why={'ESCALATED':f'{left} failure(s) left; {given} order(s) for an independent reviewer','NOT READY':f"nothing fails; {len(wait)} line(s) wait for a person: "+', '.join(sorted({str(f['rule']) for f in wait})[:8]),'READY':''}[status]
     return dict(status=status,ready=status=='READY',orders=done,findings=F,open=wait,why=why)
@@ -182,16 +186,37 @@ def through_runner(G,also=()):
     """a judge that runs the project through studio/run.py, which makes again only the stages whose inputs changed and runs every gate. Every finding carries the
     artifact and version it is about. also: more checks, as functions of no arguments that return findings (lineage, for one)."""
     def judge(order):
-        rep,code=RUN.run(str(G.file),str(G.out),quiet=True); F=[]
+        rep,code=RUN.run(str(G.file),str(G.out),quiet=True); F=[]; G._live_findings=set(); G._last_run=rep.get('runId'); G._run_clear=code==0 and (rep.get('release') or {}).get('blocked') is False and (rep.get('release') or {}).get('source_authorised') is True
         if code==2: return [dict(PL.rec('RUN','FAIL','the project file is not valid'),entity='project',artifact=None)]
         for st in rep['stages']:
             if st['state'] in('FAILED','BLOCKED'): F.append(dict(PL.rec('RUN','FAIL',f"stage {st['stage']} {st['state']}: "+'; '.join(st['why'])),entity=st['stage'],artifact=(G.made.get(st['stage']) or [None])[0],fault=st['state'].lower()))
-        m=G.record(); ran={(i,g) for st in rep['stages'] for i,D in st['gates'].items() for g,v in D.items() if not str(v).startswith('NOT RUN')}
+        m=G.record()
+        if m is None: return [dict(PL.rec('RUN','FAIL','the runner produced no manifest'),entity='project',artifact=None)]
+        ran={(i,g) for st in rep['stages'] for i,D in st['gates'].items() for g,v in D.items() if not str(v).startswith('NOT RUN')}
         for i,a in m.d['artifacts'].items():
             for g,rv in (PL.POLICY['gates'].get(a['kind']) or {}).items():
                 v=m.verdict(i,g,rv); at=dict(artifact=i,version=a['version'],gate=g,run=rep['runId'] if (i,g) in ran else None)
                 if v is None: F.append(dict(PL.rec(g.upper(),'NEEDS REVIEW','nobody has answered this gate for this version'),entity=i,**at)); continue
-                F+=[dict(e,**at,settled=e['verdict']=='NEEDS REVIEW' and m._resolved(i,v,e)) for e in v['evidence']]
-        for x in also: F+=[dict(f,artifact=f.get('artifact') or f['evidence']['artifact'] or None,run=rep['runId']) for f in x()]
+                role=PL.POLICY.get('human',{}).get(g)
+                if role:
+                    why=m._signed(v,role,action='verdict',i=i,gate=g,rule_version=v['rule_version'],finding='',decision=v['verdict'],evidence=v['evidence'])
+                    if why:
+                        F.append(dict(PL.rec(g.upper(),'NEEDS REVIEW',f'approval is not valid: {why}'),entity=i,**at)); continue
+                elif (i,g) not in ran or GS.witness(m)(i,a['version'],a['fp'],g,rv)!=v['verdict']:
+                    F.append(dict(PL.rec(g.upper(),'NEEDS REVIEW','the current runner has not witnessed this gate verdict'),entity=i,**at)); continue
+                rows=[dict(e,**at,settled=e['verdict']=='NEEDS REVIEW' and m._resolved(i,v,e)) for e in v['evidence']]
+                F+=rows
+                if (i,g) in ran and role is None: G._live_findings.update(OB.digest(e) for e in rows)
+        # Repair readiness is never a more permissive release decision.
+        # The original failing findings remain repairable; release blockers
+        # are separate non-waivable prerequisites, not synthetic repair jobs.
+        rel=rep.get('release') or {}; probs=rel.get('problems') or []
+        for q in probs:
+            F.append(dict(PL.rec('RUN-RELEASE','NEEDS REVIEW',f"{q.get('code')} {q.get('artifact')}: {q.get('detail')}",shot='all'),entity=str(q.get('artifact') or 'project'),artifact=q.get('artifact'),gate=q.get('gate'),fault=q.get('code'),run=G._last_run))
+        if rel.get('source_authorised') is not True:
+            F.append(dict(PL.rec('RUN-SOURCE','NEEDS REVIEW','no signed source release permission'),entity='source',artifact=None,run=G._last_run))
+        if code or rel.get('blocked') is not False:
+            F.append(dict(PL.rec('RUN-STATUS','NEEDS REVIEW',f"current runner not clear (exit {code})"),entity='project',artifact=None,run=G._last_run))
+        for x in also: F+=[dict(f,artifact=f.get('artifact') or f['evidence']['artifact'] or None,run=None,settled=False) for f in x()]
         return F
     return judge
