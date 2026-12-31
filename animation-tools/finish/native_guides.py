@@ -18,7 +18,7 @@ import motion_camera as MC,layerplan as LP,xsheet as XS,rendered as RD
 from assets import pack_gate as PG
 from grey3d.motion3_clock import MotionClock
 
-RULES='native-guides-3'
+RULES='native-guides-4'
 FORMAT='native-guide-scene-1'
 KIND='native-guides'
 EPS=1e-7
@@ -234,6 +234,31 @@ def derive(c,m,rec,a,documents=None):
     F=LP.check(P,M,C,X,skels,hashes);need(F and all(x['verdict']=='PASS' for x in F),'picture plan not exact native projection')
     parts={w:[dict(p,radius_exact=d['parts'][p['name']]['radius']) for p in LP.parts_of(w,d)] for w,d in skels.items()}
     required=set(ids.values())|set(skids.values())|set(pids)
+    # Ordinary runner needs may include the exact co-produced diagnostic
+    # motion worker receipt. It is never accepted merely by its filename.
+    from motion import worker as MW
+    reports={}
+    for j in CEL.direct(a,rec,'report'):
+        d=read_input(j);z=rec[j][1];mode=d.get('mode')
+        need(set(d)=={'format','version','mode','diagnostic','production_approval','requires_runner_gates','source','clock','snapshot_sha256','inputs','stage_sha256','declared','unknown','outputs'} and MW.ishex(d.get('snapshot_sha256')) and isinstance(d.get('source'),dict) and isinstance(d.get('declared'),list) and isinstance(d.get('unknown'),list) and d.get('format')==MW.RECEIPT and d.get('version')==MW.VERSION and mode in ('stage','motion','camera') and mode not in reports,
+             'unknown/duplicate guide report; only exact native worker siblings accepted')
+        v=rec[ids[mode]][1]
+        need(d.get('diagnostic') is True and d.get('production_approval') is False and d.get('requires_runner_gates') is True
+             and d.get('outputs')=={mode+'.json':v['sha256']} and d.get('stage_sha256')==MW.sha(MW.canon(S)) and same(d.get('clock'),MW.pack(clock)),
+             'native worker report does not bind exact diagnostic output/clock')
+        need(same(sorted(z['parents'],key=lambda x:x['id']),sorted(v['parents'],key=lambda x:x['id'])),'native worker report is not exact output-parent sibling')
+        inputs=d.get('inputs')
+        refs={q['id']:q for q in v['parents']}
+        need(isinstance(inputs,dict) and set(inputs)==set(refs),'native worker receipt input roster differs')
+        for k,r in refs.items():
+            got=inputs[k]
+            need(isinstance(got,dict) and set(got)=={'kind','version','fingerprint','sha256','draws','draft','parents'} and
+                 (got['version'],got['fingerprint'],got['sha256'])==(r['version'],r['fp'],r['sha256']),'native worker receipt input identity differs')
+            if k in rec:
+                live=rec[k][1]
+                want=dict(kind=live['kind'],version=live['version'],fingerprint=live['fp'],sha256=live['sha256'],draws=live.get('draws'),draft=live.get('draft',False),parents=live['parents'])
+                need(same(got,want),'native worker receipt current registered input differs')
+        reports[mode]=j;required.add(j)
     codeids=CEL.direct(a,rec,'code')
     if codeids:
         expected_code=set(guide_code_paths())
@@ -299,7 +324,7 @@ def derive(c,m,rec,a,documents=None):
         size_budget+=len(CEL.canonical(row));need(size_budget<=MAX_BYTES,'guide output byte budget exceeded; supply smaller exact scope')
     return dict(format=FORMAT,version=RULES,inputs={k:CEL.pin(rec[i][1]) for k,i in ids.items()},
                 skeletons={w:CEL.pin(rec[j][1]) for w,j in skids.items()},packs={w:CEL.pin(rec[v[0]][1]) for w,v in packs.items()},
-                code_inputs=[CEL.pin(rec[j][1]) for j in sorted(codeids)],
+                code_inputs=[CEL.pin(rec[j][1]) for j in sorted(codeids)],worker_receipts={mode:CEL.pin(rec[j][1]) for mode,j in sorted(reports.items())},
                 scope=dict(input=CEL.pin(rec[scope_ids[0]][1]) if scope else None,ranges=scope['ranges'] if scope else [dict(shot=k,i=v) for k,v in shots.items()],full_export_union=not bool(scope)),
                 canvas=[W,H],basis='rh-yup-m',clock=dict(hz=[clock.hz.numerator,clock.hz.denominator],samples_n=clock.samples_n),
                 frames=list(rows[k] for k in sorted(rows,key=lambda x:x[1])),depth_grid=list(GRID),
