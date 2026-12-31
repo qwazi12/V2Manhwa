@@ -108,7 +108,7 @@ def safe_registered(m,i):
         cur=cur/component;require(not cur.is_symlink(),'symlink artifact '+i)
     require(p.is_file(),'missing artifact '+i)
     require(sha(p)==a['sha256'],'content hash changed '+i)
-    require(fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'))==a['fp'],'artifact fingerprint changed '+i)
+    require(fingerprint(a['kind'],a['sha256'],a['parents'],a.get('shot'),a.get('frames'),a.get('draft'),a.get('draws'))==a['fp'],'artifact fingerprint changed '+i)
     return p
 
 def exact_ancestry(m,seed):
