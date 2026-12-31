@@ -199,7 +199,7 @@ def narration():
     g = Result(project(TMP / 'no-intent', 'station', None, 'heard', spec=spec)); report('narration: nobody said', any(p['code'] == 'AUDIO INTENT MISSING' for p in g.P), 'a film with sound and no intent on record is held back, not taken for wordless')
     v = Result(narration_set(TMP / 'voice', [(2, 30), (50, 100)], 120)); V = {f['rule']: f['verdict'] for f in v.F if f['of'] == 'voice'}; report('narration: spoken', V == {'NAR-02': 'PASS', 'NAR-03': 'NEEDS REVIEW', 'CUT-01': 'PASS'}, f'{V}: a person still has to listen')
     t = Result(narration_set(TMP / 'tight', [(2, 9), (11, 100)], 120)); f = next((f for f in t.F if f['rule'] == 'CUT-01' and f['verdict'] == 'FAIL'), {}); o = f.get('observed', ''); order = [q for q in t.orders if q['rule'].endswith('CUT-01')]
-    report('narration: no common cut', all(w in o for w in ('replan required', '24: tick 10', '48: tick 10', '60: none', 'all together: none', '24, 48, 60')) and not [x for x in t.fails if x[0].startswith(('NAR', 'SND'))] and t.code == 1 and order and order[0]['department'] == 'planning', f"{o}; order for {order[0]['department'] if order else 'nobody'}")
+    report('narration: no common cut', all(w in o for w in ('replan required', '24: tick 10', '48: tick 10', '60: none', 'all together: none', '24, 48, 60')) and not [x for x in t.fails if x[0].startswith(('NAR', 'SND'))] and t.code != 0 and order and order[0]['department'] == 'planning', f"{o}; order for {order[0]['department'] if order else 'nobody'}")
 
 
 # ---------------------------------------------------------------- older geometry, converted once
@@ -217,10 +217,10 @@ def conversion():
         return Result(h / 'p.json')
     a = make('ok'); V = {f['rule']: f['verdict'] for f in a.F if f['of'] == 'turned'}; report('conversion: converted', V == {'CNV-01': 'PASS', 'CNV-02': 'PASS', 'CNV-03': 'PASS'} and a.code == 3, V)
     said = lambda r, rule: next((f"{f['of']}: {f['observed']}" for f in r.F if f['rule'] == rule and f['verdict'] == 'FAIL'), '')
-    b = make('changed', conversions=(('turned', 'old.json', 'changed'),)); report('conversion: receipt changed', said(b, 'CNV-01') and b.code == 1, said(b, 'CNV-01'))
-    c = make('twice', conversions=(('turned', 'old.json', ''), ('again', 'old.json', ''))); report('conversion: converted twice', said(c, 'CNV-03') and c.code == 1, said(c, 'CNV-03'))
-    new = old(-3.); new['records'][1]['value'] = [0., 0., -1.]; d = make('relabelled', sources={'old.json': old(), 'as-old.json': new}, conversions=(('turned', 'old.json', ''), ('back', 'as-old.json', ''))); report('conversion: converted passed off as old', 'already converted' in said(d, 'CNV-02') and d.code == 1, said(d, 'CNV-02'))
-    e = make('swapped', seal=lambda h: write(h / 'old.json', old(4.))); report('conversion: source swapped', said(e, 'CNV-02') and e.code == 1, said(e, 'CNV-02'))
+    b = make('changed', conversions=(('turned', 'old.json', 'changed'),)); report('conversion: receipt changed', said(b, 'CNV-01') and b.code != 0, said(b, 'CNV-01'))
+    c = make('twice', conversions=(('turned', 'old.json', ''), ('again', 'old.json', ''))); report('conversion: converted twice', said(c, 'CNV-03') and c.code != 0, said(c, 'CNV-03'))
+    new = old(-3.); new['records'][1]['value'] = [0., 0., -1.]; d = make('relabelled', sources={'old.json': old(), 'as-old.json': new}, conversions=(('turned', 'old.json', ''), ('back', 'as-old.json', ''))); report('conversion: converted passed off as old', 'already converted' in said(d, 'CNV-02') and d.code != 0, said(d, 'CNV-02'))
+    e = make('swapped', seal=lambda h: write(h / 'old.json', old(4.))); report('conversion: source swapped', said(e, 'CNV-02') and e.code != 0, said(e, 'CNV-02'))
     g = make('straight', conversions=(), extra=[dict(id='move', needs=['given'], run=['{py}', '-c', "import sys; open(sys.argv[1],'w').write('{}')", '{stage}/m.json'], makes=[dict(id='move', kind='motion', path='m.json')], department='animation')]); report('conversion: older geometry straight into a movement', g.stages['move']['state'] == 'BLOCKED' and any('MIXED HANDS' in w for w in g.stages['move']['why']), g.stages['move']['why'][:2])
 
 

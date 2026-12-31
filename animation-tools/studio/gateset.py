@@ -36,7 +36,7 @@ def g_coverage(c):
     import obligations as OB
     d=json.loads(c.file.read_text()); odd=sorted(set(d)-set(OB.EXTRA)) if isinstance(d,dict) else ['it is not an object']; ok=not odd
     return [dict(rec('COV-FILE','PASS' if ok else 'FAIL','only parts it may hold' if ok else f"it holds what it may not: {', '.join(odd)[:160]}",'assets, layers, exposures, sound, export and waivers, and nothing else'),entity=c.id,unit='item',units=[c.id] if ok else [],missing=[] if ok else [c.id],evidence=dict(kind='measured',source='the file itself'))]
-CHAR=['gates/bodies.py','studio/observe.py','character/common.py','character/skeleton.py']
+CHAR=['gates/bodies.py','studio/observe.py','studio/observer.py','character/common.py','character/skeleton.py']
 def ident(files): h=hashlib.sha256(); [h.update((R/f).read_bytes()) for f in files]; return h.hexdigest()[:12]
 def g_source(c):
     import tempfile
@@ -89,7 +89,7 @@ ROUTES={
  'world':{'world':(g_world,['world/qa.py','world/engine.py'])},
  'design':{'sheetdata':(g_sheetdata,['gates/rigcontract.py'])},
  'rig':{'rig':(g_rig,['gates/rigcontract.py'])},
- 'rendered':{'rendered':(bodies.pictures,['gates/rendered.py','finish/exposure.py','gates/bodies.py','studio/observe.py'])},
+ 'rendered':{'rendered':(bodies.pictures,['gates/rendered.py','finish/exposure.py','gates/bodies.py','studio/observe.py','studio/observer.py'])},
  'character-sheet':{'character-sheet':(bodies.character_sheet,['character/sheet.py']+CHAR)},
  'skeleton':{'skeleton':(bodies.skeleton,CHAR)},
  'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR)},
@@ -105,7 +105,7 @@ ROUTES={
  'audio-intent':{'audio-intent':(voice.intent,['gates/voice.py'])},
  'narration':{'narration':(voice.timing,['gates/voice.py','narration/align.py','grey3d/motion3_clock.py'])},
  'conversion':{'conversion':(conversion.gate,['gates/conversion.py','grey3d/motion3_conversion.py','grey3d/motion3_coordinates.py'])},
- 'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','gates/rendered.py'])},
+ 'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','gates/rendered.py','studio/observer.py'])},
 }
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):

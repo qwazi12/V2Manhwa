@@ -2,12 +2,15 @@
 
   finding_key()  the one place where a key is put together
   shaped()       what studio/gateset.py does to whatever a gate returned, before it goes on record: ties it to the file ON RECORD (id, version, fingerprint,
-                 sha256), names the checker and its version, writes the key, and gives every reason a type
+                 sha256), names the checker, its version and the hash of its code, writes the key, and gives every reason a type
 
 A gate from before the contract says a rule, a verdict and a sentence, and not what it judged. shaped() adds what is truly known (which file, which version, which
 checker) and marks the evidence `proxy`: such a line still fails or holds back a file, and can never cover an obligation. Units are never made up: they are empty.
 Those lines carry legacy=True, and studio/manifest.py gives them the finding id they always had."""
 import hashlib, json
+from pathlib import Path
+import observer
+ROOT = Path(__file__).resolve().parent.parent
 
 VERDICTS = ('PASS', 'FAIL', 'NEEDS REVIEW', 'NOT APPLICABLE')
 PROVEN = ('measured', 'reviewed')
@@ -50,6 +53,7 @@ def shaped(findings, file, checker, checker_version, rule_version=None):
         e.pop('artifact_version', None); f.pop('artifact_version', None); f.pop('fingerprint', None)
         e.update(file, checker=e.get('checker') or checker, checker_version=e.get('checker_version') or checker_version)
         f['rule_version'] = str(f.get('rule_version') or (e['checker_version'] if not f.get('legacy') else rule_version) or checker_version)
+        e.setdefault('checker_sha256', observer.code_of(ROOT / e['checker']))
         if f['verdict'] == 'NOT APPLICABLE' and reason_of(f): f['reason'] = reason_of(f)
         unit_id = f.get('unit_id') or f"{f.get('unit')}:{short(f['units'] or f.get('missing') or f.get('missing_units') or [])}" + (f":{f['shot']}" if f.get('shot') not in (None, 'all') else '')
         key = lambda u: finding_key(f['rule'], f['entity'], u, *[file[k] for k in ('artifact', 'version', 'fingerprint', 'sha256')], f['rule_version'], e['checker_version'])

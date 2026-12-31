@@ -12,7 +12,7 @@ by itself, and answers what only the record can tell:
 
 The clock is judged first: while TMP-01 does not pass, support and grasp are not asked, because their answers would rest on times nobody can trust.
 
-FILES  articulation-1  {format, size:[w,h], sources:{item: {evidence: parts-2, base: folder beside this file, layers}}, reviews:[signed]}
+FILES  articulation-1  {format, size:[w,h], sources:{item: {evidence: parts-2, base: folder beside this file, layers}}, reviews:[signed]}      reviews may also lie beside the manifest, in reviews/ID.json
        drawings-1      {format, frames:[parts-2], base: folder beside this file, reviews:[signed]}
        a layer         any file of kind "cel"; its stage says what it shows: "draws": {"actor", "side", "part"}"""
 import sys, json
@@ -21,7 +21,7 @@ import numpy as np
 R = Path(__file__).resolve().parent.parent
 for d in ('studio', 'gates', 'character'):
     if str(R / d) not in sys.path: sys.path.append(str(R / d))
-import temporal, support, grasp, timeline, rendered as RD
+import temporal, support, grasp, timeline, observe, rendered as RD
 from manifest import sha
 
 VERSION = RULES = 'bnd-1'
@@ -42,6 +42,9 @@ def inside(folder, name):
     if p != root and root not in p.parents: raise ValueError(f'{name} is outside the folder of the file that names it')
     return p
 def by_sha(c, kind): return {c.m.d['artifacts'][i]['sha256']: (i, p) for i, p in c.parents(kind)}
+def canonical(c, item=None):
+    """which layer gives which part of whom, from the manifest and never from the evidence: the rows of character/assembly.py IDENTITY. A layer drawn for one item of an articulation says so ("draws": {..., "item"})"""
+    return [dict(id=i, version=a['version'], fingerprint=a['fp'], sha256=a['sha256'], **{k: a['draws'][k] for k in ('actor', 'side', 'part')}) for i, a in sorted(upstream(c).items()) if a['kind'] == 'cel' and a.get('draws') and a['draws'].get('item') in (None, item)]
 def upstream(c): A = c.m.d['artifacts']; return {i: A[i] for i in c.m._upstream(c.id) if i in A}
 
 
@@ -49,23 +52,23 @@ def upstream(c): A = c.m.d['artifacts']; return {i: A[i] for i in c.m._upstream(
 def panels(p): q = Path(p).parent / 'panels'; return q if q.is_dir() else None
 def character_sheet(c):
     import sheet as SH
-    return SH.state(c.file, panels(c.file), c.m.trust)[0]
+    return SH.state(c.file, panels(c.file), c.m.trust, RD.reviews_of(c))[0]
 
 
 def skeleton(c):
     import skeleton as SK
     d = json.loads(c.file.read_text()); want = (d.get('sheet') or {}).get('sha256'); who = str(d.get('character') or c.id); up = by_sha(c, 'character-sheet')
-    return SK.stamp_build(d, sha(c.file)) + [item('BND-01', want in up, who, f'made from {up[want][0] if want in up else ""}', f'it names the sheet {str(want)[:12]}, which is not an input on record')]
+    return SK.stamp_build(d, sha(c.file), *((json.loads(up[want][1].read_text()), want) if want in up else ())) + [item('BND-01', want in up, who, f'made from {up[want][0] if want in up else ""}', f'it names the sheet {str(want)[:12]}, which is not an input on record')]
 
 
 def articulation(c):
-    import articulation as AR, observe
+    import articulation as AR
     sk, sh = c.parents('skeleton'), c.parents('character-sheet'); d = json.loads(c.file.read_text())
     if len(sk) != 1 or len(sh) != 1: return [item('BND-03', False, c.id, '', f'it needs one skeleton and one character sheet as inputs on record; there are {len(sk)} and {len(sh)}')]
     if d.get('format') != 'articulation-1': return [item('BND-03', False, c.id, '', 'it is not articulation-1')]
     sources = {}
-    for k, v in (d.get('sources') or {}).items(): base = inside(c.file.parent, v.get('base')); sources[k] = dict(v, base=base, evidence=observe.settle(c.m, v.get('evidence'), base, c.id)[0])
-    return AR.readiness(sk[0][1], sh[0][1], sources, panels(sh[0][1]), d.get('reviews') or (), c.m.trust, tuple(d.get('size') or (720, 900)))['findings']
+    for k, v in (d.get('sources') or {}).items(): base = inside(c.file.parent, v.get('base')); observe.confirm(c.m, [v.get('evidence')], base); sources[k] = dict(v, base=base, layers=canonical(c, k))
+    return AR.readiness(sk[0][1], sh[0][1], sources, panels(sh[0][1]), [*(d.get('reviews') or ()), *RD.reviews_of(c)], c.m.trust, tuple(d.get('size') or (720, 900)))['findings']
 
 
 def not_ready(m, ins, makes, found):
@@ -164,26 +167,27 @@ def layer_lines(c, frames):
 
 
 def pictures(c):
-    """the rendered-2 file: gates/rendered.py with the plan, movement, camera and layers on record, and with observers only as far as studio/observe.py trusts them"""
-    import observe
+    """the rendered-2 file: gates/rendered.py with the plan, movement, camera and layers on record, and with observers only as far as studio/observer.py trusts them"""
     me = RD.on_record(c.m, c.id, c.file); d = json.loads(c.file.read_text())
     try: P, M, C = (RD.parent(c, x) for x in ('picture-plan-2', 'motion-3', 'camera-1'))
     except RD.Bad as x: return [RD.finding('RND-13', 'FAIL', str(x), 'plan, movement and camera are inputs on record', entity='film', unit='film', artifact=me, fault='input')]
     every = []
     for r in (d.get('rates') or {}).values():
-        r['frames'] = [observe.settle(c.m, f, c.file.parent, c.id)[0] for f in r.get('frames') or []]; every += r['frames']
-    return RD.check(d, P[1], M[1], C[1], Path(c.file).resolve().parent, hashes=dict(plan=sha(P[0]), motion=sha(M[0]), camera=sha(C[0])), layers={a['sha256'] for a in upstream(c).values()}, artifact=me) + layer_lines(c, every)
+        every += r.get('frames') or []
+    observe.confirm(c.m, every, c.file.parent)
+    return RD.check(d, P[1], M[1], C[1], Path(c.file).resolve().parent, hashes=dict(plan=sha(P[0]), motion=sha(M[0]), camera=sha(C[0])), layers={i: dict(version=a['version'], fingerprint=a['fp'], sha256=a['sha256']) for i, a in upstream(c).items()}, artifact=me, reviews=RD.reviews_of(c), trust=c.m.trust, project=c.m.project) + layer_lines(c, every)
 
 
 def drawings(c):
     """character/assembly.py judge() for every actor on every drawn frame, folded to one line for each rule, entity and verdict with the frames it covers"""
-    import assembly as AS, observe, skeleton as SK
+    import assembly as AS, skeleton as SK
     d = json.loads(c.file.read_text()); up = [c.parents(k) for k in ('motion', 'camera', 'picture-plan')]; no = lambda text: [finding('BND-05', 'FAIL', c.id, text, [], ['every frame'], 'frame')]
     if d.get('format') != 'drawings-1' or not d.get('frames'): return no('it is not drawings-1 with at least one frame')
     if [len(x) for x in up] != [1, 1, 1]: return no(f'it needs one movement, one camera and one picture plan as inputs on record; there are {", ".join(str(len(x)) for x in up)}')
     base = inside(c.file.parent, d.get('base')); mo, ca, pl = (x[0][1] for x in up); M, C = json.loads(mo.read_text()), json.loads(ca.read_text()); A = upstream(c); files = {a['sha256']: c.m.file(i) for i, a in A.items()}; rows = {}; read = []
+    observe.confirm(c.m, d['frames'], base)
     for ev in d['frames']:
-        ev, _ = observe.settle(c.m, ev, base, c.id); read.append(ev); s, i, n, fps = (ev.get(k) for k in ('shot', 'i', 'frame', 'fps')); at = (s, n if whole(n) else -1); img = ev.get('image') or {}
+        read.append(ev); s, i, n, fps = (ev.get(k) for k in ('shot', 'i', 'frame', 'fps')); at = (s, n if whole(n) else -1); img = ev.get('image') or {}
         clock = whole(i) and whole(n) and isinstance(fps, list) and len(fps) == 2 and all(whole(x) and x > 0 for x in fps) and i * fps[0] == n * M['hz'] * fps[1] and i < M['samples_n'] - 1
         row = next((x for x in M['samples'] if x['i'] == i), None) if clock else None; view = next((x for x in C.get('samples', {}).get(s, []) if x['i'] == i), None)
         for w in sorted(row['actors']) if row else ['every actor']:
@@ -192,10 +196,10 @@ def drawings(c):
                   'the drawing does not mention this actor' if not any(p.get('actor') == w for p in (ev.get('expected') or {}).get('parts') or []) else ''
             rows.setdefault(('BND-05', w), []).append((at, 'FAIL' if why else 'PASS', why or 'judged, with what is on record', 'measured'))
             if why: continue
-            here = row['actors'][w]; named = (ev.get('bound_to') or {}).get('layers') or []
-            now = dict(motion=sha(mo), skeleton=sha(body), camera=sha(ca), plan=sha(pl), sheet=sha(sheet), layers=[x for x in named if isinstance(x, dict) and x.get('sha256') in files])
+            here = row['actors'][w]
+            now = dict(motion=sha(mo), skeleton=sha(body), camera=sha(ca), plan=sha(pl), sheet=sha(sheet), layers=canonical(c))
             for x in AS.judge(ev, base, skel, {k: np.array(v, float) for k, v in here['joints'].items()}, dict(matrix=view['matrix'], width=img.get('width'), height=img.get('height')), json.loads(Path(sheet).read_text()), w,
-                              SK.facing_of(here['root']), now, d.get('reviews') or (), c.m.trust, dict(shot=s, frame=n, i=i, fps=fps)):
+                              SK.facing_of(here['root']), now, [*(d.get('reviews') or ()), *RD.reviews_of(c)], c.m.trust, dict(shot=s, frame=n, i=i, fps=fps)):
                 rows.setdefault((x['rule'], x['entity']), []).append((at, x['verdict'], x['observed'], x['evidence']['kind'], x))
     return [f for (rule, who), L in rows.items() for f in folded(rule, who, L)] + layer_lines(c, read)
 

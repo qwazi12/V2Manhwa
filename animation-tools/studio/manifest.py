@@ -60,6 +60,7 @@ def fingerprint(kind,sha256,parents,shot,frames,draft):
 def finding_id(e):
     fr=e.get('frames'); fr='-'.join(map(str,fr)) if isinstance(fr,(list,tuple)) else 'all'
     of=str(e.get('observed','')); who={k:e[k] for k in('entity','unit','units') if e.get(k) not in(None,'',[],())} if not e.get('legacy') else {}      # a line from a gate that does not say what it judged keeps the id it always had
+    if who and (e.get('evidence') or {}).get('checker_sha256'): who['checker_sha256']=e['evidence']['checker_sha256']      # a decision is about what this very code said
     if who: of+='\n'+json.dumps(who,sort_keys=True,default=str)      # two entities with the same words are two findings: one decision never settles both
     return f"{e.get('rule','?')}/{e.get('shot','all')}/{fr}/"+hashlib.sha1(of.encode()).hexdigest()[:8]
 def gates_for(policy,kind):

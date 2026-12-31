@@ -159,6 +159,7 @@ def run(project,out=None,quiet=False,release=None):
         if not quiet: [print('INVALID',b) for b in x.args[0]]
         return dict(project=str(Path(project).name),invalid=x.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
     (out/'logs').mkdir(parents=True,exist_ok=True); rid=uuid.uuid4().hex[:12]; POL=PL.POLICY
+    import lineage                                              # here, because lineage reads this module
     def log(level,msg,**k):
         with open(out/'logs'/'run.jsonl','a') as f: f.write(json.dumps(dict(timestamp=now(),level=level,service='studio.run',runId=rid,project=P['name'],message=msg,**k))+'\n')
         if not quiet: print(f"{level:5} {msg}"+(''.join(f' {a}={b}' for a,b in k.items() if a in('stage','state'))),flush=True)
@@ -193,7 +194,7 @@ def run(project,out=None,quiet=False,release=None):
                 if ('.store',g.parent.name,g.name) not in keep: rm(g)
     lost=views()
     if not lost: sweep()
-    rel=lambda p:os.path.relpath(p,out); fmt=lambda x,stage:x.replace('{py}',sys.executable).replace('{out}',str(out)).replace('{root}',str(R)).replace('{stage}',str(stage)); made={}; S=[]
+    rel=lambda p:os.path.relpath(p,out); fmt=lambda x,stage:x.replace('{py}',sys.executable).replace('{out}',str(out)).replace('{root}',str(R)).replace('{stage}',str(stage)).replace('{inputs}',str(stg/'inputs.json')); made={}; S=[]
     def given(f,kind,shows=None):                                          # a file the project is given that has gates of its own (a model sheet): registered under its own id, a fixture as a DRAFT
         p=(R/f).resolve(); i=f'{kind}:{p.stem}'; a=m.d['artifacts'].get(i)
         try: fx=json.loads(p.read_text()).get('fixture') is True
@@ -251,7 +252,7 @@ def run(project,out=None,quiet=False,release=None):
                 if '{out}' in x or '{stage}' in x: continue
                 c=Path(fmt(x,'')); c=c if c.is_absolute() else cwd/c
                 if c.suffix=='.py' and c.is_file() and inside(c,(R,home)): ins+=[source(f) for f in closure(c,{})]
-            ins=list(dict.fromkeys(ins)); probs=blockers(ins,[o['kind'] for o in st['makes']]); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
+            ins=list(dict.fromkeys(ins)); probs=blockers(ins,[o['kind'] for o in st['makes']])+lineage.unproven(m,ins,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
             if probs and not diag:
                 row.update(state='BLOCKED',why=sorted({f"{p['code']} {p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '') for p in probs})); log('WARN','blocked by its inputs',stage=sid,state='BLOCKED'); continue
             snap=sorted((i,m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version']) for i in ins)
@@ -260,14 +261,14 @@ def run(project,out=None,quiet=False,release=None):
                 A=m.d['artifacts']; a=A.get(o['id'])
                 if not a or Path(a['path']).parts[:2]!=('.store',sid) or Path(*Path(a['path']).parts[3:])!=Path(os.path.normpath(o['path'])): return False
                 f=m.file(o['id'])
-                return a['kind']==o['kind'] and f.is_file() and sha(f)==a['sha256'] and a.get('note','').endswith('key '+key) and bool(a.get('draft'))==draft and sorted((p['id'],p['fp'],p['version']) for p in a['parents'])==snap
+                return a['kind']==o['kind'] and f.is_file() and sha(f)==a['sha256'] and a.get('note','').endswith('key '+key) and lineage.proven(m,o['id'],st) and bool(a.get('draft'))==draft and sorted((p['id'],p['fp'],p['version']) for p in a['parents'])==snap
             if all(current(o) for o in st['makes']): row['state']='CURRENT'; log('INFO','outputs are current, not run again',stage=sid,state='CURRENT')
             else:
                 lost=[i for i in views() if i in ins]
                 if lost: row.update(state='FAILED',why=[f'OUT could not be pointed at the version of {i} on record, so this stage was not run on it' for i in lost]); log('ERROR','inputs could not be brought in line with the record',stage=sid,state='FAILED'); continue
                 tries=1+int(st.get('retries',1)); ok=False; sd=None; why=''
                 for k in range(tries):
-                    row['attempts']=k+1; sd=stg/f'{sid}-{k+1}'; sd.mkdir()
+                    row['attempts']=k+1; sd=stg/f'{sid}-{k+1}'; sd.mkdir(); began=now(); (stg/'inputs.json').write_text(json.dumps({i:dict(version=m.d['artifacts'][i]['version'],fingerprint=m.d['artifacts'][i]['fp'],sha256=m.d['artifacts'][i]['sha256']) for i in ins}))
                     with open(out/'logs'/f'{sid}.log','a') as lf:
                         lf.write(f'--- {now()} run {rid} attempt {k+1}\n'); lf.flush()
                         try: rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
@@ -286,8 +287,8 @@ def run(project,out=None,quiet=False,release=None):
                     elif all(current(o) for o in st['makes']): row['state']='CURRENT'; row['why']=['another run published the same work first; this run\'s copy was discarded']
                     else:
                         for o in st['makes']: os.chmod(sd/o['path'],0o444)
-                        gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
-                        for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; key {key}",draws=o.get('draws'))
+                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,[fmt(x,sd) for x in st['run']],began); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
+                        for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; receipt {slip}; key {key}",draws=o.get('draws'))
                         row['state']='RAN'
                 except Exception as x:                              # nothing was recorded: the earlier version is untouched and still the one on record
                     rm(gen); row.update(state='FAILED',why=[f'could not publish what the stage made ({type(x).__name__}: {str(x)[:120]}). Nothing changed on record; the earlier version, if any, is intact'])
@@ -312,7 +313,6 @@ def run(project,out=None,quiet=False,release=None):
     else: probs=m.problems(outs,POL) if outs else []
     probs=probs+on_the_side()+voice.owed(m,P,True)
     m.keep_events(); auth=m.source_ok(); bad=[r for r in S if r['state'] in('FAILED','BLOCKED')]+([dict(stage='(links)')] if unlinked else [])
-    import lineage                                              # here, because lineage reads this module
     try: LN=[f for f in lineage.check(project,out) if f['verdict'] not in('PASS','NOT APPLICABLE')]
     except Exception as x: LN=[dict(rule='LIN',verdict='FAIL',entity='project',observed=f'the lineage check itself failed ({type(x).__name__}: {str(x)[:140]})')]
     if any(f['verdict']=='FAIL' for f in LN): bad.append(dict(stage='(lineage)'))
