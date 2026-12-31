@@ -154,7 +154,7 @@ class Tests(unittest.TestCase):
             data[id]=dict(path=str(self.m.file(id).resolve()),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],draft=a.get('draft',False),draws=a.get('draws'),parents=a['parents'])
         p=self.base/'inputs.json';p.write_bytes(G.CEL.canonical(data));return p,data
     def test_snapshot_cli(self):
-        self.setup_story(1);p,data=self.snapshot()
+        self.setup_story(1);self.receipt_siblings();p,data=self.snapshot()
         dest=self.base/'worker'
         run=subprocess.run([sys.executable,str(R/'finish/native_guides.py'),'--inputs',str(p),'--output',str(dest),'--diagnostic'],capture_output=True,text=True)
         self.assertEqual(run.returncode,0,run.stdout+run.stderr)
@@ -168,6 +168,22 @@ class Tests(unittest.TestCase):
         data.pop('code:'+G.GUIDE_CODE_FILES[0]);p.write_bytes(G.CEL.canonical(data))
         with self.assertRaisesRegex(ValueError,'implementation code'):G.snapshot_worker(p,self.base/'bad',diagnostic=True)
         self.assertFalse((self.base/'bad').exists())
+    def receipt_siblings(self):
+        from motion import worker as MW
+        for mode in ('stage','motion','camera'):
+            a=self.m.d['artifacts'][mode];parents=[r['id'] for r in a['parents']]
+            snap={}
+            for i in parents:
+                v=self.m.d['artifacts'][i];snap[i]=dict(path=str(self.m.file(i)),kind=v['kind'],version=v['version'],fingerprint=v['fp'],sha256=v['sha256'],draws=v.get('draws'),draft=v.get('draft',False),parents=v['parents'])
+            raw=self.m.file(mode).read_bytes()
+            receipt=MW.common_receipt(mode,True,'0'*64,snap,G.ST.clock(self.s0),self.s0,{mode+'.json':raw},{'fixture':'numeric exact sibling'})
+            id=mode+'-evidence';self.put(id,'report',receipt,parents);self.parents.append(id)
+    def test_exact_motion_worker_receipt_siblings(self):
+        self.setup_story(0);self.receipt_siblings();self.make();self.assertEqual(self.verdict()['verdict'],'NEEDS REVIEW')
+        self.assertEqual(set(self.out['worker_receipts']),{'stage','motion','camera'})
+        p=self.base/'camera-evidence.json';receipt=G.CEL.read(p);receipt['outputs']['camera.json']='0'*64
+        a=self.m.d['artifacts']['camera-evidence'];self.put('camera-evidence','report',receipt,[r['id'] for r in a['parents']])
+        with self.assertRaisesRegex(ValueError,'exact diagnostic output/clock'):G.prepare(self.m,self.parents,R,self.project)
     def test_missing_skeleton(self):
         self.setup_story(1);self.parents.remove('sk')
         with self.assertRaisesRegex(ValueError,'missing exact skeleton'):G.prepare(self.m,self.parents,R,self.project)
