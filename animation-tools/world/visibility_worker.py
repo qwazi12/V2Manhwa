@@ -14,7 +14,7 @@ from motion import worker as W
 from world import actor_state as ACT
 from grey3d.motion3_clock import MotionClock
 from grey3d.motion3_coordinates import _projection_from_rh
-VERSION=RULES='actor-visibility-geometry-1'
+VERSION=RULES='actor-visibility-geometry-2'
 FORMAT=ACT.VIS
 EPS=1e-7
 
@@ -44,6 +44,11 @@ def polygon_contains(p,b):
     e=np.roll(p,-1,axis=0)-p; n=np.roll(e,-1,axis=0)
     turns=e[:,0]*n[:,1]-e[:,1]*n[:,0]
     if not (np.all(turns>EPS) or np.all(turns<-EPS)):return False
+    # Same-turn star polygons are not convex. Every vertex must lie in
+    # every oriented edge halfspace, including a margin for roundoff.
+    v=p[:,None,:]-p[None,:,:]
+    cross=e[None,:,0]*v[:,:,1]-e[None,:,1]*v[:,:,0]
+    if not (np.all(cross>=-EPS) or np.all(cross<=EPS)):return False
     corners=np.array([[x,y] for x in b[:,0] for y in b[:,1]])
     d=corners[:,None,:]-p[None,:,:]
     c=e[None,:,0]*d[:,:,1]-e[None,:,1]*d[:,:,0]
@@ -61,22 +66,54 @@ def skeleton(raw):
     # Bounds include every joint and each rigid capsule endpoint in its rest
     # frame. Only exact joint-ending capsules supported; no guessed FK.
     segments=[]
-    for p in k['parts'].values():
+    for name,p in sorted(k['parts'].items()):
         ends=[]
         for q in ('a','b'):
             v=at(p['frame'])+finite(p[q],(3,),'part end');j=min(rest,key=lambda n:np.linalg.norm(rest[n]-v))
             need(np.linalg.norm(rest[j]-v)<=1e-4,'part endpoint not bound to native joint')
             ends.append(j)
         r=p['radius'];need(type(r) in (float,int) and 0<r<100,'invalid capsule radius')
-        segments.append((*ends,float(r)+1e-4))
+        segments.append((*ends,float(r)+1e-4,name))
     need(segments,'missing actor capsule bounds');return set(J),segments
 def actor_box(a,rig):
     names,seg=rig;J=a['joints'];need(set(J)==names,'native joint roster differs from registered skeleton')
     D={j:finite(v,(3,),'joint') for j,v in J.items()};P=np.array(list(D.values()))
     lo=P.min(0);hi=P.max(0)
-    for a,b,r in seg:
+    for a,b,r,_ in seg:
         lo=np.minimum(lo,np.minimum(D[a],D[b])-r);hi=np.maximum(hi,np.maximum(D[a],D[b])+r)
     return box(lo,hi),P
+def plane_clear(Q,eye,P):
+    """Every point of convex target box and eye strictly same side of
+    infinite plane => no camera-to-target segment can cross finite polygon.
+    This is a disjointness proof, not an opacity assumption or floor snap.
+    """
+    normal=np.cross(Q[1]-Q[0],Q[2]-Q[0]);n=float(np.linalg.norm(normal))
+    if n<=EPS:return False
+    normal/=n
+    eye_d=float((eye-Q[0])@normal)
+    d=(P-Q[0])@normal
+    return (eye_d>EPS and np.min(d)>EPS) or (eye_d<-EPS and np.max(d)<-EPS)
+
+def proof(M,P,w,h,eye,world,others,unmodelled):
+    outside,q=envelope(M,P,w,h)
+    if outside:return 'out',[]
+    if q is None:return 'unknown',['camera-plane']
+    xy,near,far=q;b=bounds(xy);blocked=[];maybe=list(unmodelled)
+    for sa,planar,Q,out,t in world:
+        if out or (planar and plane_clear(Q,eye,P)):continue
+        if t is None:maybe.append(sa['id']);continue
+        poly,zn,zf=t
+        if zn>=far+EPS or not intersect(b,bounds(poly)):continue
+        if planar and sa.get('opaque') is True and zf<near-EPS and polygon_contains(poly,b):blocked.append(sa['id'])
+        else:maybe.append(sa['id'])
+    for other,(out,t) in others.items():
+        if out:continue
+        if t is None or (t[1]<far+EPS and intersect(b,bounds(t[0]))):maybe.append(other)
+    if blocked:return 'occluded',sorted(blocked)
+    if maybe:return 'unknown',sorted(set(maybe))
+    if np.all(b[0]>=0) and np.all(b[1]<=[w,h]):return 'visible',[]
+    return 'unknown',['frustum-edge']
+
 def derive(m,c,rig_bytes):
     clock=MotionClock.from_motion(m);need(m['basis']=='rh-yup-m' and c['basis']=='rh-yup-m' and c['format']=='camera-1','camera/motion format or basis')
     need(c['parents']['motion_sha256']==ACT.digest(m) and c['parents']['stage_sha256']==m['parents']['stage'],'camera not exact movement/stage')
@@ -91,7 +128,7 @@ def derive(m,c,rig_bytes):
             M=finite(r['matrix'],(3,4),'camera projection');eye=finite(r['eye_m'],(3,),'camera eye');target=finite(r['target_m'],(3,),'camera target')
             f=r['horizontal_fov_deg'];need(type(f) in (float,int) and 1e-3<f<179,'invalid FOV')
             exact=np.asarray(_projection_from_rh(dict(eye=eye,look=target,fov=f,roll=0.,width=w,height=h))['matrix'])
-            need(np.allclose(M,exact,rtol=0,atol=1e-7),'camera matrix contradicts projection inputs');mats[i]=M
+            need(np.allclose(M,exact,rtol=0,atol=1e-7),'camera matrix contradicts projection inputs');mats[i]=(M,eye)
         start=b
     need(start==clock.terminal_i and set(c['samples'])==ids,'camera native coverage')
     cast=m['skeletons'];need(bool(cast) and set(cast)==set(m['presence']),'motion actor roster mismatch')
@@ -121,42 +158,44 @@ def derive(m,c,rig_bytes):
         if i not in mats:
             for a in tracks:tracks[a].append(dict(i=i,state='unknown' if a in A else 'not_present',reason='terminal has no camera sample'))
             continue
-        M=mats[i];env={};jointpx={}
+        M,eye=mats[i];env={};parts={};jointpx={}
         for a,v in A.items():
-            P,J=actor_box(v,rigs[cast[a]['sha256']]);env[a]=envelope(M,P,w,h);jointpx[a]=project(M,J)
+            P,J=actor_box(v,rigs[cast[a]['sha256']]);env[a]=envelope(M,P,w,h);jointpx[a]=project(M,J);parts[a]=P
         world=[]
         for s,P,planar in surfaces:
             o=objects[s['object']];r=o['transforms'][0 if o['static'] else i]
             Q=P@rotation(r['q']).T+finite(r['p'],(3,),'object translation')
-            world.append((s,planar,*envelope(M,Q,w,h)))
+            world.append((s,planar,Q,*envelope(M,Q,w,h)))
         for a in tracks:
+            evidence={}
             if a not in A:state,why='not_present','native lifecycle absent'
             else:
-                outside,q=env[a]
-                if outside:state,why='out','entire registered capsule envelope outside native frustum'
-                elif q is None:state,why='unknown','capsule intersects camera plane'
+                others={k:v for k,v in env.items() if k!=a}
+                state,causes=proof(M,parts[a],w,h,eye,world,others,no_geometry)
+                evidence['envelope_state']=state;evidence['possible_or_blocking_ids']=causes
+                if state=='out':why='entire registered capsule envelope outside native frustum'
+                elif state=='occluded':why='registered opaque planar surface covers complete capsule proxy'
+                elif state=='visible':why='complete envelope inside and no registered proxy occluder'
                 else:
-                    xy,near,far=q;b=bounds(xy);blocked=[];maybe=list(no_geometry)
-                    for sa,planar,out,t in world:
-                        if out:continue
-                        if t is None:maybe.append(sa['id']);continue
-                        poly,zn,zf=t
-                        if zn>=far+EPS or not intersect(b,bounds(poly)):continue
-                        if planar and sa.get('opaque') is True and zf<near-EPS and polygon_contains(poly,b):blocked.append(sa['id'])
-                        else:maybe.append(sa['id'])
-                    for other,(out,t) in env.items():
-                        if other==a or out:continue
-                        if t is None or (t[1]<far+EPS and intersect(b,bounds(t[0]))):maybe.append(other)
-                    if blocked:state,why='occluded','registered opaque planar surface covering complete capsule proxy: '+','.join(sorted(blocked))
-                    elif maybe:state,why='unknown','possible occlusion/unmodelled geometry: '+','.join(sorted(set(maybe)))
-                    elif np.all(b[0]>=0) and np.all(b[1]<=[w,h]):state,why='visible','capsule envelope inside frustum with no registered proxy occluder'
-                    else:
-                        j=jointpx[a]
-                        inside=None if j is None else np.all((j[0]>=0)&(j[0]<=[w,h]),axis=1)
-                        if inside is not None and inside.any() and not inside.all():state,why='partial','registered joints both inside and outside native frustum'
-                        else:state,why='unknown','frustum boundary ambiguous for capsule proxy'
-            tracks[a].append(dict(i=i,state=state,reason=why))
-    return dict(format=FORMAT,version=VERSION,source='native camera and registered capsule/world geometry only; no observed pixels, hair/cloth/FX or art visibility',motion_sha256=ACT.digest(m),camera_sha256=ACT.digest(c),skeleton_sha256=sorted(wanted),actors=tracks,diagnostic_only=True)
+                    # Tight per-capsule boxes: a floor can cross a foot proxy
+                    # while all torso/arm/head rays are provably above it.
+                    # Never classify whole body visible from a subset. Partial
+                    # denotes a proven visible subset with unresolved remainder.
+                    J=A[a]['joints'];rig=rigs[cast[a]['sha256']]
+                    counts={k:0 for k in ('out','occluded','visible','unknown')}
+                    clear=[];unresolved=[]
+                    for u,v,r,name in rig[1]:
+                        lo=np.minimum(J[u],J[v])-r;hi=np.maximum(J[u],J[v])+r
+                        status,_=proof(M,box(lo,hi),w,h,eye,world,others,no_geometry)
+                        counts[status]+=1
+                        if status=='visible':clear.append(name)
+                        elif status=='unknown':unresolved.append(name)
+                    evidence.update(capsule_counts=counts,clear_capsule_names=clear,unknown_capsule_names=unresolved)
+                    if clear:
+                        state='partial';why='proven in-frame unobstructed capsule subset; full body not established'
+                    else:why='no clear capsule subset established; possible occlusion or frustum ambiguity'
+            tracks[a].append(dict(i=i,state=state,reason=why,geometry=evidence))
+    return dict(format=FORMAT,version=VERSION,source='native camera and registered capsule/world geometry only; no observed pixels, hair/cloth/FX or art visibility; partial means a proven visible capsule subset, remainder not established',motion_sha256=ACT.digest(m),camera_sha256=ACT.digest(c),skeleton_sha256=sorted(wanted),actors=tracks,diagnostic_only=True)
 
 def build(E):
     def one(kind):
@@ -194,6 +233,6 @@ def main():
 if __name__=='__main__':raise SystemExit(main())
 
 REGISTRY=[
-    dict(id='VIS-01',family='world',purpose='exact conservative native frustum and registered world geometry replay, no fabricated actor visibility',applies_to=['character','frame'],inputs=['motion-3','camera-1','skeleton-1','actor-visibility-1'],unit='sample',tolerance='exact witness replay; 1e-7 numeric projection/geometry margin, 1e-4m capsule endpoint allowance',tolerance_source='world/visibility_worker.py',department='world',severity='blocking',controls=['visibility_worker:test_frustum','visibility_worker:test_registered_replay_forgery'],faults=['visibility_worker:test_stale_camera_or_roster','visibility_worker:test_registered_replay_forgery'],checker='world/visibility_worker.py'),
+    dict(id='VIS-01',family='world',purpose='exact conservative native frustum and registered world geometry replay, no fabricated actor visibility',applies_to=['character','frame'],inputs=['motion-3','camera-1','skeleton-1','actor-visibility-1'],unit='sample',tolerance='exact witness replay; 1e-7 numeric projection/geometry margin, 1e-4m capsule endpoint allowance',tolerance_source='world/visibility_worker.py',department='world',severity='blocking',controls=['visibility_worker:test_frustum','visibility_worker:test_registered_replay_forgery','visibility_worker:test_two_actual_generic_native_fixtures'],faults=['visibility_worker:test_stale_camera_or_roster','visibility_worker:test_registered_replay_forgery','visibility_worker:test_plane_disjoint_proof_and_star_rejection'],checker='world/visibility_worker.py'),
     dict(id='VIS-02',family='world',purpose='retain unknown or unverified geometric visibility and distinguish proxy from observed art',applies_to=['character','frame'],inputs=['motion-3','camera-1','skeleton-1','actor-visibility-1'],unit='sample',tolerance='no substituted pixel or artistic approval',tolerance_source='world/visibility_worker.py',department='world',severity='blocking',controls=['visibility_worker:test_opaque_moving_surface'],faults=['visibility_worker:test_registered_replay_forgery'],checker='world/visibility_worker.py'),
 ]

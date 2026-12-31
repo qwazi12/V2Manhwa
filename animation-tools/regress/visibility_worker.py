@@ -1,7 +1,7 @@
 """Numeric data only, no raster/video generation."""
 import copy,json,sys,tempfile,unittest
 from pathlib import Path
-R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'gates')]
+R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'gates'),str(R/'regress')]
 from world import visibility_worker as V
 from world import actor_state as A
 from motion import worker as W
@@ -33,6 +33,30 @@ class Tests(unittest.TestCase):
         self.assertEqual(d['actors']['a'][0]['state'],'occluded')
         self.assertEqual(d['actors']['a'][1]['state'],'visible')
         m,c,r=fixture(True,False);self.assertEqual(V.derive(m,c,r)['actors']['a'][0]['state'],'unknown')
+    def test_plane_disjoint_proof_and_star_rejection(self):
+        import numpy as np
+        Q=np.array([[-3.,0,-3],[-3,0,3],[3,0,3],[3,0,-3]])
+        eye=np.array([0.,1.,-3])
+        self.assertTrue(V.plane_clear(Q,eye,V.box([-.2,.5,-.2],[.2,1.,.2])))
+        self.assertFalse(V.plane_clear(Q,eye,V.box([-.2,-.01,-.2],[.2,1.,.2])))
+        self.assertFalse(V.plane_clear(Q,eye,V.box([-.2,-1.,-.2],[.2,-.5,.2])))
+        star=np.array([[np.cos(2*np.pi*i/5),np.sin(2*np.pi*i/5)] for i in (0,2,4,1,3)])
+        self.assertFalse(V.polygon_contains(star,np.array([[-.01,-.01],[.01,.01]])))
+    def test_two_actual_generic_native_fixtures(self):
+        from f6_motion import fixture,numeric_skeleton,S
+        import collections
+        with tempfile.TemporaryDirectory() as d:
+            paths={n:numeric_skeleton(Path(d),n) for n in ('tall','small')}
+            for k in (0,1):
+                p,_,stage=fixture(k);m,c,e=S.solve_bundle(stage,paths);self.assertIsNotNone(m,e)
+                needed={v['sha256'] for v in m['skeletons'].values()}
+                r={W.sha(raw):raw for path in paths.values() for raw in [Path(path).read_bytes()] if W.sha(raw) in needed}
+                v=V.derive(m,c,r);who=p['characters'][0]['id'];rows=v['actors'][who]
+                self.assertEqual(len(rows),721);self.assertEqual(rows[-1]['state'],'unknown')
+                self.assertEqual(collections.Counter(x['state'] for x in rows),{'partial':720,'unknown':1})
+                self.assertGreaterEqual(min(x['geometry']['capsule_counts']['visible'] for x in rows[:-1]),44)
+                self.assertEqual(rows[0]['geometry']['capsule_counts']['unknown'],4)
+                print('actual',who,collections.Counter(x['state'] for x in rows),'first capsule counts',rows[0]['geometry']['capsule_counts'],'digest',W.sha(W.canon(v)),flush=True)
     def test_stale_camera_or_roster(self):
         m,c,r=fixture();m['samples'][0]['actors']['a']['joints']['head'][0]=1
         with self.assertRaises(ValueError):V.derive(m,c,r)
