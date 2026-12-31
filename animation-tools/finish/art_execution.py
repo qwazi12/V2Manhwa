@@ -1,0 +1,101 @@
+"""Current production art authorization guard. Does not invoke a provider.
+
+The dry-run request is never a live authorization. This boundary rederives
+current work orders, all selected/guarded ancestry, owner and source scope,
+and independently pinned provider budget, availability and billing before a
+durable live reservation may even be considered. It cannot create art.
+"""
+import json,sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parent.parent
+sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
+from finish import art_dispatch as AD
+from studio import provider_guard as GUARD
+from manifest import Manifest,dependency_refs
+RULES='art-execution-authorization-1'
+OPERATION='generate-image'
+# An eligible budget is not a live provider or a transport. No enrolled
+# executor is asserted until a separate approved and isolated adapter exists.
+EXECUTOR_ENROLLED={}
+
+def blocked(code,detail):
+    return dict(format='art-execution-result-1',status='BLOCKED',code=code,detail=str(detail)[:300],authorization=None,
+                may_launch=False,provider_invoked=False)
+def check(ok,code,detail):
+    if not ok:raise AD.Refused(code,detail)
+def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_ns,code_only=True):
+    """A future approved reservation can consume this exact authorization.
+    There is no caller-supplied production witness or eligibility flag.
+    """
+    if code_only is not False:return blocked('CODE_ONLY','owner has not authorized live drawing or a provider call')
+    try:
+        from gateset import witness
+        from policy import POLICY
+        m=Manifest(m.path,project=m.project,trust=m.trust);A=m.d['artifacts'];q=AD._loose(guard.get('request'))
+        check(isinstance(q,dict) and isinstance(q.get('scope'),dict),'BAD_PROVIDER','exact signed provider request missing')
+        s=q['scope'];check(s.get('operation')==OPERATION and s.get('project')==m.project and
+            s.get('role')==AD.ROLE and s.get('stage')==AD.STAGE,'BAD_SCOPE','provider scope is not the current studio drawing role')
+        check(adapter not in ('dry_run','not_enrolled') and AD.ident(adapter),'BAD_ADAPTER','dry-run or unenrolled plan cannot authorize a live reservation')
+        want=dict(provider=s['provider'],model=s['model'],version=s['executable_version'],adapter=adapter,
+            scope_sha256=GUARD.digest(s),ceiling_micro=q['quote_micro'],attempt=attempt)
+        reasons,F=AD.standing(m,job_set_id,root,project,job_ids,want)
+        check(not reasons,'ART_SCOPE','; '.join(x['code']+': '+x['detail'] for x in reasons))
+        a=A[job_set_id];check(not a.get('draft'),'DRAFT','diagnostic work order cannot become production authorization')
+        check(m.source_ok(),'SOURCE_NOT_PERMITTED','current exact source permission required')
+        # All independent ancestors, including guard-only dependencies, must
+        # have their full applicable current verdicts, not just be intact.
+        deps=[p['id'] for p in dependency_refs(a)]
+        problems=m.problems(deps,POLICY)+m.unwitnessed(deps,POLICY,witness(m))
+        check(not problems,'UPSTREAM_BLOCKED','; '.join(p['code']+': '+p['detail'] for p in problems))
+        # The work-order technical approval itself must run in this process.
+        # Owner art-dispatch approval is a separate exact scope checked by AD.
+        rv=POLICY['gates'].get(a['kind'],{}).get('cel-jobs')
+        from gateset import witness_rows
+        live=witness_rows(m,job_set_id,a['version'],a['fp'],'cel-jobs',rv) if rv else None
+        check(bool(live) and not any(f['verdict']=='FAIL' for f in live) and
+              any(f['rule']=='CELR-01' and f['verdict']=='PASS' and f.get('evidence',{}).get('kind')=='measured' for f in live),
+              'WORK_ORDER_UNCHECKED','exact current independently derived technical job-set witness required')
+        # No silent bypass of future/unknown job-set gates. Only the explicit
+        # owner authorization and technical work-order checks may govern this
+        # pre-art stage; artistic return checks belong to downstream artifacts.
+        check(POLICY['gates'][a['kind']].get(AD.AUTH_GATE)==AD.AUTH_RULES and
+              POLICY['human'].get(AD.AUTH_GATE)=='owner','ART_GATE_MISSING','exact owner work-order authorization policy is not connected')
+        check(not m.problems([job_set_id],POLICY),'WORK_ORDER_BLOCKED','job set still has unresolved or diagnostic-only gates')
+        direct=sorted([F['job_set']['id']]+[p['id'] for p in F['inputs']])
+        check(sorted(r['id'] for r in s['source_refs'])==direct,'PROVIDER_SCOPE','provider may see only exact approved selected job/source scope')
+        key=AD.work_key(m.project,F['job_set'],job_ids,F['closure_sha256'],want['scope_sha256'],adapter)
+        check(q['attempt_id']==AD.attempt_id(key,attempt),'REPLAY','provider request belongs to another work or attempt')
+        docs=[AD._loose(guard.get(k)) for k in ('budget','preflight','readiness','ledger')]
+        ids=AD._refs_named(q,*docs)|set(F['records'])
+        current=[AD.ref(A[i]) for i in sorted(ids) if i in A and not AD.identity(m,i)]
+        dec=GUARD.evaluate(*[guard[k] for k in ('request','budget','preflight','readiness','ledger')],guard['pins'],current,
+                           now_ns=now_ns,code_only=False)
+        check(dec.get('status')=='ELIGIBLE_TO_RESERVE' and dec.get('may_reserve') is True and dec.get('fixture') is False and
+              dec.get('provider_invoked') is False,'PROVIDER_GUARD',str(dec.get('detail',dec.get('status'))))
+        check(dec['request_sha256']==guard['pins']['request'] and dec['scope_sha256']==GUARD.digest(s) and
+              dec['reservation']['reserved_micro']==q['quote_micro'],'BUDGET','provider decision was for another exact attempt')
+        auth=dict(format=RULES,version=RULES,project=m.project,job_set=F['job_set'],jobs=sorted(job_ids),inputs=F['inputs'],
+              closure_sha256=F['closure_sha256'],provider_request_sha256=guard['pins']['request'],scope_sha256=dec['scope_sha256'],
+              budget={'id':dec['budget_id'],'version':dec['budget_version'],'sha256':dec['budget_sha256'],
+                      'preflight_sha256':dec['preflight_sha256'],'readiness_sha256':dec['readiness_sha256'],
+                      'signed_events':dec['signed_events'],'trust_sha256':dec['trust_sha256']},
+              reservation=dec['reservation'],owner_art_event=F['auth']['event'],source_event=F['source']['event'],
+              executable_sha256=s['executable_sha256'],command_sha256=s['command_sha256'],adapter=adapter,
+              may_launch=False,provider_invoked=False)
+        auth['authorization_sha256']=AD.digest(auth)
+        # Re-read at the boundary. Actual store performs CAS and repeats the
+        # exact guard under lock; an authorization alone never starts work.
+        current_manifest=Manifest(m.path,project=m.project,trust=m.trust)
+        check(current_manifest.source_ok() and AD.closure_digest(current_manifest,job_set_id)==F['closure_sha256'],
+              'STALE_INPUT','source or work order changed during preparation')
+        return dict(format='art-execution-result-1',status='ELIGIBLE_TO_RESERVE',code=None,detail='exact current authority; durable reservation still required',
+                    authorization=auth,may_launch=False,provider_invoked=False)
+    except AD.Refused as e:return blocked(e.code,e)
+    except (ValueError,KeyError,TypeError,AttributeError,OSError,SystemExit) as e:return blocked('INVALID',e)
+
+def launch(authorization,*args,**kwargs):
+    """Do not confuse eligible reservation with executable authorization.
+    No provider is enrolled in this build; until actual approved isolation and
+    durable attempt lease exist it is unsafe to dispatch any job.
+    """
+    return blocked('EXECUTOR_NOT_ENROLLED','no approved isolated live art executor is enrolled; no provider call occurred')

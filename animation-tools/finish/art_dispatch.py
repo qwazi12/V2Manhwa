@@ -207,7 +207,10 @@ def closure(m, start):
     while todo:
         i = todo.pop()
         if i in seen: continue
-        seen.add(i); todo += [p['id'] for p in (m.d['artifacts'].get(i) or {}).get('parents', [])]
+        seen.add(i); entry=m.d['artifacts'].get(i)
+        need(entry is not None,'RECORD_STALE','missing registered ancestor '+i)
+        from manifest import dependency_refs
+        todo += [p['id'] for p in dependency_refs(entry)]
     return sorted(seen)
 
 
