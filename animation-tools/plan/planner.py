@@ -105,7 +105,9 @@ class Builder:
             fix = LIB['remedies'][p]
             if fix == 'recover' and c['balance'] == 'off': self.between('recover', who, f'nobody can {verb} before they have their balance', depth=depth)
             elif fix == 'rise' and c['balance'] == 'steady': self.between('rise', who, f'nobody can {verb} before standing up', depth=depth)
-            elif fix == 'come_near' and t in self.names and c['balance'] == 'steady': self.between('walk', who, f'nobody can {verb} {n} from a distance', depth=depth, target=t, arrives=True)
+            elif fix == 'come_near' and t in self.names and c['balance'] in ('steady', 'off'):
+                if c['balance'] == 'off': self.between('recover', who, f'nobody can go to {n} before they have their balance', depth=depth)
+                self.between('walk', who, f'nobody can {verb} {n} from a distance', depth=depth, target=t, arrives=True)
             elif fix == 'grip_or_lift' and t: self.between('lift' if t in self.sim.things else 'grip', who, f'nobody can {verb} {n} before holding it', depth=depth, target=t)
             elif fix == 'release':
                 held = next((x for x in c['hands'].values() if x and x != t), None)
@@ -116,7 +118,7 @@ class Builder:
     def catcher(self, n, who):
         """the later event in which someone else takes hold of a person who lost their footing, if it comes before they help themselves"""
         for e in self.ev[n + 1:]:
-            if e['target'] == who and e['actor'] != who and 'hold_target' in ACTIONS[e['verb']]['effects']: return e
+            if e['target'] == who and e['actor'] != who and e['verb'] == 'grip': return e          # to lift or carry someone is to come to them after the fall
             if e['actor'] == who and (ACTIONS[e['verb']]['channel'] == 'legs' or 'steady' in ACTIONS[e['verb']]['pre']) and e['verb'] != 'fall': return None
         return None
 
@@ -131,7 +133,10 @@ class Builder:
         if verb == 'lunge' and k['target'] is None: k['target'] = c['attention'] if c['attention'] in self.names else None
         if c and not e['already']:
             if not c['present'] and verb != 'enter': self.between('enter', who, 'they were not in the scene before: they come in')
-            self.ready(dict(k, verb=verb, actor=who)); self.lead_in(verb, who, k['target'])
+            self.ready(dict(k, verb=verb, actor=who)); to = self.sim.people.get(k['recipient'])
+            if verb == 'give' and to and self.sim.free_hand(k['recipient']) is None:          # nobody can be handed a thing with both hands full
+                full = to['hands'][X.HANDS[0]]; self.between('put_down' if full in self.sim.things else 'release', k['recipient'], 'a hand has to be free to be given something', target=full)
+            self.lead_in(verb, who, k['target'])
         fall = (self.catches[e['id']] or self.tip_over(e)) if e['id'] in self.catches else None
         r = self.add(verb, who, 'told', e['prov'], self.join(e), event=e['id'], read_as=e['read_as'], **k); self.own[e['id']] = r
         if c and e['target'] and self.sim.holds(who, e['target']): r['hand'] = next(h for h in X.HANDS if c['hands'][h] == e['target'])

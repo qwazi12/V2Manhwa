@@ -185,6 +185,8 @@ def heads(text): return [e['id'] for e in read(text)['entities'] if e['kind'] ==
 attempt('F5-U06', 'nobody is met twice when a side clause comes first', lambda: (heads('As the wind blows, a boy and a girl run through a field.') == ['boy', 'girl'], heads('As the wind blows, a boy and a girl run through a field.')))
 def not_hers(): r = read('A girl holds a cup. The cup falls and hits the floor.'); return not any(e['actor'] == 'girl' and e['verb'] == 'hit' for e in r['events']) and any('hits' in x['words'] for x in r['unresolved']), [(e['actor'], e['verb']) for e in r['events']]
 attempt('F5-U07', 'what a thing does next is not given to a person', not_hers)
+attempt('F5-U09', "'her' is never a crowd", lambda: (lambda r: (event(r, 'lift')['target'] == 'dancer', event(r, 'lift')['target']))(read('A dancer falls. The crowd gasps. Her partner runs to her and lifts her.')))
+attempt('F5-B03', 'someone with full hands puts something down before being handed a thing', lambda: (lambda F: (not [f for f in F if f[1] == 'FAIL'], show(F)))(fired(plan('A cook lifts a crate in a kitchen. A waiter gives the cook a towel.'))))
 def unlisted(): r = read('A man holds a zorb in a garden.'); return any('zorb' in x['words'] and x['kind'] == 'ambiguous' for x in r['unresolved']), r['unresolved']
 attempt('F5-U08', 'a noun outside the word list is said to be a guess', unlisted)
 

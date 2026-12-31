@@ -298,6 +298,7 @@ def stem(w):
     """a noun in the singular"""
     w = w.lower()
     if w in LEX['irregular_plurals']: return LEX['irregular_plurals'][w]
+    if w.endswith('men') and len(w) > 4: return w[:-3] + 'man'
     if w.endswith('ies') and len(w) > 4: return w[:-3] + 'y'
     if re.search(r'(s|sh|ch|x)es$', w): return w[:-2]
     return w[:-1] if w.endswith('s') and not w.endswith('ss') and len(w) > 3 else w

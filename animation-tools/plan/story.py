@@ -101,7 +101,7 @@ FORM = LEX['pronouns']['form']; POSS = set(LEX['pronouns']['possessive']); SELF 
 DET = set(LEX['determiners']) | {'whose'}; PREP = set(LEX['prepositions']); ADV = set(LEX['adverbs']); AUX = set(LEX['auxiliaries']); START = set(LEX['start_words']); LINKS = set(LEX['unread_links'])
 TOGETHER = set(LEX['together_words']); BEFORE = set(LEX['before_words']); THEN = set(LEX['then_words']); CLAUSE = TOGETHER | BEFORE | {'after'}
 MANNER = {w: k for k, W in LEX['manner'].items() for w in W}; NEG = set(LEX['negations']) | set(LEX['not_done'])
-ADJ = set(LEX['adjectives']) | set(LEX['expressions']) | {w for W in LEX['qualities'].values() for w in W} | set(LEX['materials']) | {w for w in MANNER if not w.endswith('ly')}
+ADJ = set(LEX['adjectives']) | set(LEX['telling']) | set(LEX['expressions']) | {w for W in LEX['qualities'].values() for w in W} | set(LEX['materials']) | {w for w in MANNER if not w.endswith('ly')}
 LIGHT_ = {f for w in LIB['light_verbs'] for f in X.forms(w)}
 PLACES = {w: k for k, W in LEX['places'].items() for w in W}; SURFACES = set(LEX['surfaces']); FIXTURES = set(LEX['fixtures']); WORLD = {w: k for k, W in LEX['world'].items() for w in W}
 PARTS = set(LEX['parts_of_place']); PEOPLE = set(LEX['relations']) | set(LEX['people']); BODY = LEX['body']; NUM = LEX['numbers']; TIMES = LEX['times']; MOVING = set(LEX['moving_words'])
@@ -251,7 +251,7 @@ class OfflineReader:
         return i
     def both(self):
         if len(self.group) == 2: return list(self.group)
-        who = sorted(list(dict.fromkeys(reversed(self.recent)))[:2], key=self.people().index)
+        one = [i for i in dict.fromkeys(reversed(self.recent)) if self.E[i]['pronoun'] != 'they']; who = sorted((one if len(one) > 1 else list(dict.fromkeys(reversed(self.recent))))[:2], key=self.people().index)
         if len(self.people()) > 2: self.fail('they / both', f"could be any of {len(self.people())} people; read as {' and '.join(self.E[i]['name'] for i in who)}", 'ambiguous')
         return who
     def resolve(self, n, T, role, act=None, subject=()):
@@ -309,7 +309,7 @@ class OfflineReader:
         form = FORM[n.det]
         if form == 'they': return self.both()
         others = role == 'object' and act and act['verb'] in OTHERWARD and h in BODY          # one grips another's wrist, not one's own
-        pool = [p for p in self.people() if p not in subject] if others else subject or self.last or self.people()
+        pool = [p for p in self.people() if p not in subject] if others else subject or [i for i in self.last if self.E[i]['pronoun'] != 'they'] or self.people()          # a crowd is not a 'he' or a 'she'
         i = self.someone(form, pool=pool, words=f'{n.det} {h}'); return [i] if i else []
     def is_doing(self, i, verbs):
         c = self.sim.people.get(i)
@@ -333,7 +333,7 @@ class OfflineReader:
             if s not in LEX['groups'] and many == 1 and not n.name and (h != s or n.det in ('some', 'these', 'those')): self.fail(self.quote(n.a, n.b, T), 'how many people is not said; read as one figure', 'ambiguous')
             if s not in PEOPLE and not n.name and not suffix: self.used -= set(range(n.a, n.b)); self.fail(self.quote(n.a, n.b, T), f"'{h}' acts, and the reader does not know what it is"); self.use(n.a, n.b); return []
             if s not in PEOPLE and not n.name and helpless: self.fail(self.quote(n.a, n.b, T), 'read as a person by the end of the word only: it could be a thing', 'ambiguous')
-            name = T[n.b - 1].w if n.name else s; ids = [self.add('character', name + (f' {k + 1}' if many > 1 else ''), prov, traits=list(traits), pronoun=GENDER.get(s), count=3 if s in LEX['groups'] else 1) for k in range(many)]
+            name = T[n.b - 1].w if n.name else s; ids = [self.add('character', name + (f' {k + 1}' if many > 1 else ''), prov, traits=list(traits), pronoun='they' if s in LEX['groups'] else GENDER.get(s), count=3 if s in LEX['groups'] else 1) for k in range(many)]
             if many > 1: self.group = ids
             elif s in LEX['relations'] and len(owner) == 1: self.group = list(dict.fromkeys(owner + ids))
             return ids

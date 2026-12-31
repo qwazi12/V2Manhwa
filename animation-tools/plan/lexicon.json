@@ -625,6 +625,13 @@
   "ember"
  ],
  "irregular_plurals": {
+  "thieves": "thief",
+  "wolves": "wolf",
+  "wives": "wife",
+  "loaves": "loaf",
+  "halves": "half",
+  "geese": "goose",
+  "mice": "mouse",
   "leaves": "leaf",
   "feet": "foot",
   "children": "child",
@@ -903,7 +910,8 @@
   "aside",
   "ahead",
   "upright",
-  "alone"
+  "alone",
+  "next"
  ],
  "auxiliaries": [
   "is",
