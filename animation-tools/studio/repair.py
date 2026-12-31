@@ -81,10 +81,13 @@ def orders(F,G,registry):
         if key(f) not in out: out[key(f)]=make_order(f,G,registry)
         elif f.get('frames') and out[key(f)]['frames']: w=out[key(f)]; w['frames']=[min(w['frames'][0],f['frames'][0]),max(w['frames'][1],f['frames'][1])]
     return list(out.values())
-def proved(o,F):
-    """the check gives a PASS for this rule on this entity, or, where it reports by actor or as a whole, on what the entity belongs to. No failure of it is left."""
+def proved(o,F,registry):
+    """No failure of it is left, and a PASS names it: as the entity, or among the units judged. Only a thing that should not exist (the faults a rule lists under
+    `vanish`: an extra part, a sound heard twice) is cured by being gone; then the rule must still pass on something."""
     same=[f for f in F if f['rule']==o['rule'] and f.get('artifact')==o['artifact'] and f.get('rate')==o['rate']]; mine=[f for f in same if f.get('entity')==o['entity']]
-    return not failing(mine) and any(f['verdict']=='PASS' for f in (mine or same))
+    if failing(mine): return False
+    gone=o['fault'] in next((r.get('vanish',[]) for r in registry if r['id']==o['rule']),[])
+    return any(f['verdict']=='PASS' and (gone or f.get('entity')==o['entity'] or o['entity'] in (f.get('units') or [])) for f in same)
 
 class Book:
     """tries and outcomes, kept on disk so that starting again does not start the count again"""
@@ -104,7 +107,7 @@ def work(o,F,judge,worker,registry,book,max_attempts):
         if rules_print(registry)==mark: F=judge(o)
         if rules_print(registry)!=mark: o.update(status='ESCALATED',why='the rules, limits, policy or checkers were changed during the repair; its result does not count'); break
         now=bulk(F); left=now.get(o['key'],0); o['broke']=sorted(k for k,n in now.items() if k!=o['key'] and n>start.get(k,0))
-        if not left and not o['broke'] and proved(o,F): o.update(status='REPAIRED',why=''); break
+        if not left and not o['broke'] and proved(o,F,registry): o.update(status='REPAIRED',why=''); break
         o['why']=stopped or ('the repair broke something else: '+'; '.join(o['broke'][:4]) if o['broke'] else f'still failing on {left} frame(s), {best} at best before' if left else 'the failure is gone, but no check says that the rule now passes there')
         if left<best and not o['broke']: best=left; stuck=0
         else: stuck+=1
