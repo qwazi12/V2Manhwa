@@ -133,7 +133,10 @@ def from_inputs(snapshot):
             a_,b_=(M.clock.time(i) for i in slot['i']); w=[x for x in words if a_<=Fraction(*x['time'][0]) and Fraction(*x['time'][1])<=b_];need(w and ' '.join(x['text'] for x in w)==' '.join(slot['text'].split()),'exact source voice words do not match narration slot');covered.extend(x['i'] for x in w)
         need(covered==list(range(len(words))),'spoken words outside/duplicated across exact narration slots')
         voice=wav_read(B[refs['audio']],N);voice_ref=dict(set=v,source_audio=refs['audio'],sha256=q['audio'],aligned_sha256=sha(enc(aligned)))
-    recognized={p,a,m,s}|set(by_parent)|({v}|set(refs.values()) if v else set());need(recognized==set(snapshot),'unexpected direct input: '+','.join(sorted(set(snapshot)-recognized)))
+    # The ordinary runner also supplies its static code closure. Code is hash-
+    # verified above, never interpreted as source/audio data or a cue.
+    codes={i for i,z in snapshot.items() if z['kind']=='code' and Path(z['path']).suffix=='.py'}
+    recognized={p,a,m,s}|set(by_parent)|codes|({v}|set(refs.values()) if v else set());need(recognized==set(snapshot),'unexpected direct input: '+','.join(sorted(set(snapshot)-recognized)))
     stems,report=compute(D[p],D[m],D[s],snapshot[m]['sha256'],wind,sk,D[a],voice)
     report.update(input_sha256={i:z['sha256'] for i,z in snapshot.items()},source_voice=voice_ref)
     return stems,report,D[p],D[m]

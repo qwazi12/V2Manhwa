@@ -56,6 +56,9 @@ class Cases(unittest.TestCase):
             for kind,name in [('sound-worker-pcm','effects.wav'),('sound-worker-report','sound-worker-report.json')]:
                 id=name.split('.')[0];m.register(id,kind,str((out/name).relative_to(base)),parents=list(D));c=GS.Ctx(base,{},m.file(id),None,m,id);F=SW.pcm_gate(c) if kind.endswith('pcm') else SW.gate(c);self.assertEqual(F[0]['verdict'],'PASS',F)
             b=out/'effects.wav';b.write_bytes(b.read_bytes()[:-1]);self.assertEqual(SW.gate(c)[0]['verdict'],'FAIL')
+    def test_real_runner_code_closure_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d).resolve();m,D=snapshot(base);p=base/'worker.py';p.write_text('# synthetic closure input, not executed');a=m.register('code','code','worker.py');D['code']=dict(path=str(p),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind='code',parents=[]);self.assertEqual(SW.from_inputs(D)[1]['samples_per_channel'],96000)
     def test_exact_narration_registered(self):
         with tempfile.TemporaryDirectory() as d:
             m,D=snapshot(Path(d).resolve(),spoken=True);S,R,P,M=SW.from_inputs(D);self.assertTrue(R['source_voice']['sha256']);self.assertFalse(np.any(S['voice']));self.assertTrue(any(c.get('mix')=='WITHHELD_PROTECTED_VOICE' for c in R['cues']));D['audio']['sha256']='f'*64;self.assertRaises(SW.Refused,SW.from_inputs,D)
