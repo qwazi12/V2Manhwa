@@ -20,7 +20,7 @@ Last update: 2026-12-31 17:06 ET.
 | B6 | Grey preview from registered movement | `motion/preview.py` | fr-motion | motion worker | B2 | made only from files on record | started |
 | C1 | Skeleton and rig | `character/skeleton.py` | fr-character | character worker | - | review faults block | BUILT, review failed, in repair |
 | C2 | Model sheet gate | `character/sheet.py` | fr-character | character worker | - | only owner-approved sheets count | BUILT, in repair |
-| C3 | Character and prop packs on the rig | - | - | unassigned | C1, owner-approved designs | parts, sides and versions bound | MISSING |
+| C3 | Character and prop packs on the rig | `assets/pack.py`, `regress/c3_pack.py` (format and made-up fixtures only) | Dot's branch | Dot (given 17:07) | C1, owner-approved designs | parts, sides and versions bound | MISSING |
 | C4 | Drawing worker | `finish/art_worker.py art_actors.py` (old) | foundation-repair | integration worker (adapter) | C3, B2 | draws from motion-3 and packs only | BUILT for old data |
 | D1 | Coverage: everything owed is checked | `studio/registry.py obligations.py` | fr-coverage | coverage worker | - | Dot's 9 faults block | BUILT, review failed, in repair |
 | D2 | Movement, support, grip, timing gates | `gates/temporal.py support.py grasp.py timeline.py` | fr-checkers | checkers worker | - | Dot's and Astra's faults block at 120, 240, 480 Hz | BUILT, review failed, in repair |
