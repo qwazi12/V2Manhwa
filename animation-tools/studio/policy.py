@@ -7,25 +7,27 @@ import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,c
 sys.path+=[str(R),str(R/'character'),str(R/'finish'),str(R/'render'),str(R/'assets'),str(R/'world')]; import art_on_record, conversion, voice, sheet as _SH,skeleton as _SK,articulation as _AR,assembly as _AS
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG
-from world import state_gate as WG, background_gate as BG, background_contracts as BGC
+from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH
 import sound_worker as SW
 import motion_camera as MCAM
 import cel_on_record as CEL
 import shot_plan as SHOTS
 import native_guides as NGUIDE
+from motion import blender_preview_worker as BP
+from studio import legacy_on_record as LEG
 from render import worker as RW
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX; sys.path.remove(str(R/'film'))
 
 POLICY=dict(
- human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner','master-mux':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
+ human={'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner','master-mux':'owner','preview-render':'owner'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  given=['design','character-sheet','coverage','cel','audio-intent'],   # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
  parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
- internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','shot-plan','native-guides','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','sound-worker-pcm','sound-worker-report','background-layout','background-plate-catalog','background-requests','video'],
+ internal=['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','metric-layout','stage','shot-plan','native-guides','native-preview-plan','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','sound-worker-pcm','sound-worker-report','background-layout','background-plate-catalog','background-requests','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
-  'plan':  {'coverage':coverage.RULES,'frames':timeline.RULES},
+  'plan':  {'coverage':coverage.RULES+'+'+LEG.RULES,'frames':timeline.RULES+'+'+LEG.RULES},
   'plan-2':{'plan':NG.PLAN.RULES+'+'+NG.RULES},
   'metric-layout':{'layout':NG.RULES,'review':'review-1'},
   'stage':{'stage':NG.RULES},
@@ -35,7 +37,7 @@ POLICY=dict(
   'air-spec':{'spec':NG.RULES,'material-proof':'not-built'},'air-roster':{'roster':NG.RULES,'material-proof':'not-built'},
   'world-compile':{'compile':NG.RULES,'source-proof':'not-built'},
   'world-directives':{'source-proof':'not-built'},
-  'wind-field':{'wind':NG.RULES,'physical-wind':'not-built'},
+  'wind-field':{'wind':NG.RULES,'physical-wind':WPH.RULES,'source-proof':'not-built'},
   'asset-catalog':{'catalog':PG.RULES},
   'asset-pack':{'pack':PG.RULES,'visual-art':'not-built'},
   'cel-job-set':{'cel-jobs':CEL.RULES,'dispatch':'not-built'},
@@ -46,6 +48,7 @@ POLICY=dict(
   'background-requests':{'background-plan':BG.RULES,'visual':'not-built'},
   'shot-plan':{'shots':SHOTS.RULES},
   'native-guides':{'native-guides':NGUIDE.RULES,'renderer':'not-built'},
+  'native-preview-plan':{'preview-plan':BP.RULES,'preview-render':'preview-owner-1','visual':'not-built'},
   'xsheet':{'xsheet':XS.RULES},
   'renderrequest':{'request':RQ.RULES,'render':'owner-render-1'},
   'renderresult':{'backend':RB.RULES},
@@ -58,7 +61,7 @@ POLICY=dict(
   'bake':  {'source':'src-1','joints':'jnt-1','movement':movement.RULES,'camera':'cam-4','blocking':blocking.RULES,'contact':'int-1','timeline':timeline.RULES,'continuity':continuity.RULES,
             'actors':world_actors.RULES,             # everybody in the scene has a state, a reason and an answer to what happens, on screen or off (gates/world_actors.py)
             'composition':composition.RULES},        # a shot made from a source panel is framed as the panel is (size, facing, place), measured against the panel's record (gates/composition.py)
-  'sheet': {'sheet':'sheet-1'},
+  'sheet': {'sheet':LEG.RULES,'migration':'not-built'},
   'design':{'sheetdata':rigcontract.SHEET_RULES,   # model sheet data: complete and well formed (gates/rigcontract.py)
             'design':'owner-design-1'},           # and it is the design: only the owner's signature says so
   'rig':   {'rig':rigcontract.RULES},             # a rig contract set: every contract is, number for number, a model sheet on record as its input
@@ -70,7 +73,7 @@ POLICY=dict(
   'camera':{'camera':MCAM.RULES},
   'picture-plan':{'layerplan':LP.RULES},            # exact registered motion/camera/exposure/skeletons
   'sound-plan':{'soundplan':SP.RULES},              # exact current motion/shots/wind adapter/skeletons
-  'cel':{'cel':'not-built'},                      # one drawn layer. The picture it ends up in is judged; the layer by itself has no gate here yet: blocks
+  'cel':{'cel':LEG.RULES,'migration':'not-built'},                      # one drawn layer. The picture it ends up in is judged; the layer by itself has no gate here yet: blocks
   'drawings':{'assembly':_AS.VERSION+'+'+bodies.RULES},   # drawn actors, part by part, on the skeleton (character/assembly.py judge)
   'art-records':{'actors':art_on_record.RULES},   # what an observer saw in drawings made on the older movement: can fail them, can never pass or cover them (finish/art_on_record.py)
   'video':{'delivered':timeline.RULES},           # a delivered video: every frame, in time, at the project's rate
@@ -79,8 +82,8 @@ POLICY=dict(
   'narration':{'narration':voice.RULES},          # the voice, its words and their times, against the shots
   'conversion':{'conversion':conversion.RULES},   # the receipt of older left-handed geometry turned into the right-handed world, once (gates/conversion.py)
   'preview':{'review':'review-1'},                # a grey preview is for looking at: only a reviewer's recorded look could clear it, and it is never the film
-  'plate': {'plate':'not-built'},                 # no background check exists yet: blocks until one is built (M3)
-  'sound': {'sound':'not-built'},                 # no sound check exists yet: blocks until one is built (M4)
+  'plate': {'plate':LEG.RULES,'migration':'not-built'},                 # no background check exists yet: blocks until one is built (M3)
+  'sound': {'sound':LEG.RULES,'migration':'not-built'},                 # no sound check exists yet: blocks until one is built (M4)
   'rendered':  {'rendered':rendered.RULES+'+'+bodies.RULES},       # the finished pictures, part by part (F4)
   'soundtrack':{'soundtrack':soundtrack.RULES},   # the planned cues against the decoded sound (F4)
   'film':  {'timeline':timeline.RULES,'final-decoded':FIN.RULES,
