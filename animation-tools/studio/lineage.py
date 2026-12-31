@@ -26,13 +26,13 @@ from manifest import Manifest,sha,gates_for,fingerprint
 sys.path.append(str(HERE.parent/'gates'))
 from rendered import finding as _finding,stamp_all
 
-VERSION=RULES='lin-2'
+VERSION=RULES='lin-2.1'
 R=RUN.R
 NAMES_A_FILE=re.compile(r'[\w./ -]+\.(json|png|jpg|wav|txt|csv)')
 
-def finding(rule,verdict,observed,entity,units=(),required=None,evidence='measured',unit='inputs',sha256='',fault='',at='',**more):
+def finding(rule,verdict,observed,entity,units=(),required=None,evidence='measured',unit='inputs',rec=None,sha256='',fault='',at='',**more):
     """units: the ids that were compared; required: the ids that had to be. gates/rendered.py finding() refuses a PASS when the two differ."""
-    return dict(_finding(rule,verdict,observed,WHAT[rule],entity=entity,units=units,required=required,unit=unit,kind=evidence,source='project file, manifest and run log',artifact=(entity,sha256),checker=('studio/lineage.py',VERSION),at=at,fault=fault,**more),artifact=entity)
+    return dict(_finding(rule,verdict,observed,WHAT[rule],entity=entity,units=units,required=required,unit=unit,kind=evidence,source='project file, manifest and run log',artifact=(entity,sha256 or (rec or {}).get('sha256',''),(rec or {}).get('version',''),(rec or {}).get('fp','')),checker=('studio/lineage.py',VERSION),at=at,fault=fault,**more),artifact=entity)
 def source_id(p,home):
     """the id studio/run.py gives a source file"""
     p=Path(p).resolve(); return 'src:'+(os.path.relpath(p,R) if RUN.inside(p,(R,)) else os.path.relpath(p,home))
@@ -144,7 +144,7 @@ def check(project,out=None):
     """every finding about the lineage of a project that has been run. Nothing is written."""
     return stamp_all(compare(project,out),('',''))
 def compare(project,out):
-    A={}; P,home,out,need,loose=required(project,out); F=[]; f=lambda rule,v,why,i,**k:F.append(finding(rule,v,why,i,sha256=(A.get(i) or {}).get('sha256','') if A else '',**k))
+    A={}; P,home,out,need,loose=required(project,out); F=[]; f=lambda rule,v,why,i,**k:F.append(finding(rule,v,why,i,rec=A.get(i),**k))
     if not (out/'manifest.json').is_file(): return [finding('LIN-01','FAIL','nothing is on record: the project has not been run','project',required=set(need),unit='artifacts',fault='no-record')]
     m=Manifest(out/'manifest.json',project=P['name']); A=m.d['artifacts']; W=moved(m); log=[]
     if (out/'logs/run.jsonl').is_file():
@@ -169,17 +169,17 @@ def compare(project,out):
         if 'st' in q:
             p,why=provenance(m,i,q,log); v={'recorded before':'PASS','after the fact':'NEEDS REVIEW','another recipe':'FAIL'}[p]
             f('LIN-06',v,why,i,evidence='proxy' if p=='after the fact' else 'measured',units=[i],unit='artifacts',fault='' if v=='PASS' else p.replace(' ','-'))
-        elif q['stage'] and q['kind']!='code': F.append(named_asset(i,q,need))
+        elif q['stage'] and q['kind']!='code': F.append(named_asset(i,q,need,a))
     Z=approvals(m); void=[z for z in Z if z[2]=='VOID']
     for i,g,_,why in void: f('LIN-04','FAIL',f'the approval of {g} no longer stands: {why}',i,gate=g,at=g,fault='void-approval',units=[f'{i}:{g}'],unit='approvals')
     if not void: f('LIN-04','PASS',f'{len(Z)} approvals on record, each for what is there now' if Z else 'no approval is on record, so none can be out of date','project',units=[f'{z[0]}:{z[1]}' for z in Z] or ['record'],unit='approvals')
     return F
-def named_asset(i,q,need):
+def named_asset(i,q,need,rec=None):
     """LIN-05 for one asset a project is given"""
     z=q['asset'] or {}; h=sha(q['file']) if q['file'].is_file() else None; other=next((j for j,o in need.items() if j!=i and (o['asset'] or {}).get('sha256')==h),None)
-    if not z.get('sha256'): return finding('LIN-05','NEEDS REVIEW','the plan does not name this asset by its hash, so another valid one in its place would not be noticed',i,required=[i],evidence='declared',unit='assets',fault='unnamed',sha256=h or '')
-    if h==z['sha256']: return finding('LIN-05','PASS',f"the asset the plan names: {z.get('is','no description')}",i,units=[i],unit='assets',sha256=h)
-    return finding('LIN-05','FAIL',f"it is not the asset the plan names ({z.get('is','no description')})"+(f'; it is the file of {other}' if other else ''),i,units=[i],unit='assets',fault='substituted',sha256=h or '')
+    if not z.get('sha256'): return finding('LIN-05','NEEDS REVIEW','the plan does not name this asset by its hash, so another valid one in its place would not be noticed',i,required=[i],evidence='declared',unit='assets',fault='unnamed',sha256=h or '',rec=rec)
+    if h==z['sha256']: return finding('LIN-05','PASS',f"the asset the plan names: {z.get('is','no description')}",i,units=[i],unit='assets',sha256=h,rec=rec)
+    return finding('LIN-05','FAIL',f"it is not the asset the plan names ({z.get('is','no description')})"+(f'; it is the file of {other}' if other else ''),i,units=[i],unit='assets',fault='substituted',sha256=h or '',rec=rec)
 
 def _r(id,purpose,controls,faults,causes): return dict(id=id,family='lineage',purpose=purpose,applies_to=['asset'] if id=='LIN-05' else ['studio'],inputs=['project file','manifest.json','logs/run.jsonl'],unit='artifacts',tolerance='exact',tolerance_source='exact comparison',department='production-record',severity='block',controls=controls,faults=faults,causes=causes,checker='studio/lineage.py')
 _c=lambda c,d='production-record':dict(cause=c,department=d)
@@ -187,7 +187,7 @@ REGISTRY=[
  _r('LIN-01','a file is made from exactly the inputs the project gives it',['f4:LIN-OK'],['f4:LIN-MISSING-INPUT','f4:LIN-EXTRA-INPUT','f4:LIN-UNDECLARED'],{'missing-input':_c('the record lists fewer inputs than the stage has'),'undeclared-input':_c('the stage reads a file it does not declare','planning')}),
  _r('LIN-02','files and inputs are the ones on record',['f4:LIN-OK','f4:LIN-OK-REMADE'],['f4:LIN-CHANGED'],{}),
  _r('LIN-03','nothing is made from something that has since changed',['f4:LIN-OK','f4:LIN-OK-REMADE'],['f4:LIN-DESCENDANTS'],{'stale':_c('an input changed and the stages after it were not run again')}),
- _r('LIN-04','approvals stand only on what was approved',['f4:LIN-OK','f4:LIN-OK-REMADE'],['f4:LIN-APPROVAL'],{'void-approval':_c('something the approval covered changed after it was given')}),
+ _r('LIN-04','approvals stand only on what was approved',['f4:LIN-OK','f4:LIN-OK-REMADE'],['f4:LIN-APPROVAL','f4:LIN-RESTORED'],{'void-approval':_c('something the approval covered changed after it was given')}),
  _r('LIN-05','every asset is the one the plan names',['f4:LIN-OK'],['f4:LIN-SWAPPED'],{'substituted':_c('another asset was put in the place of the named one','drawing')}),
  _r('LIN-06','inputs were on record before the product was made',['f4:LIN-OK'],['f4:LIN-BY-HAND'],{'after-the-fact':_c('the product was registered by hand and not made by the runner')}),
 ]
