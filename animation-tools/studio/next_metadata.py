@@ -77,6 +77,11 @@ def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32):
     need(type(limit) is int and 1<=limit<=128,'finite declaration expansion limit required')
     project=PC.strict(project_raw);scope=PC.scope_data(scope_raw,scope_sha,project_raw,project)
     prior_project,prior_scope=PC.sha(project_raw),scope_sha
+    # Returned objects have a canonical byte encoding even if the pinned
+    # originals used indentation or another valid serialization. Validate
+    # exact originals first, then independently re-pin the successor pair.
+    project_raw=PC.canon(project);scope['project_sha256']=PC.sha(project_raw)
+    scope_raw=PC.canon(scope);scope_sha=PC.sha(scope_raw)
     added=[]
     for _ in range(limit):
         report=propose(project_raw,scope_raw,scope_sha,home)

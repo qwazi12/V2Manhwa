@@ -48,6 +48,16 @@ class Tests(unittest.TestCase):
                 self.assertFalse(any(RUN.media_stage(k) for k in z['project']['stages'] if 'run' in k))
                 with self.assertRaises(ValueError):N.compose_ready(PC.canon(z['project']),raw,pin,h)
                 with self.assertRaises(ValueError):N.compose_ready(PC.canon(p),raw,pin,h,limit=0)
+    def test_noncanonical_original_successor_is_reproducibly_pinned(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            h=Path(d).resolve();p,s,f=self.setup(h,'In a yard, a guard waits.')
+            praw=json.dumps(p,indent=2).encode();s['project_sha256']=PC.sha(praw);sraw=json.dumps(s,indent=3).encode();pin=PC.sha(sraw)
+            z=N.compose_ready(praw,sraw,pin,h)
+            self.assertEqual(z['prior_project_sha256'],PC.sha(praw));self.assertEqual(z['prior_scope_sha256'],pin)
+            self.assertEqual(z['project_sha256'],PC.sha(PC.canon(z['project'])));self.assertEqual(z['scope_sha256'],PC.sha(PC.canon(z['scope'])))
+            self.assertEqual(z['scope']['project_sha256'],z['project_sha256'])
+            self.assertFalse(z['execution_authorized'])
     def test_foreign_or_changed_source_refused(self):
         with tempfile.TemporaryDirectory() as d:
             h=Path(d).resolve();p,s,f=self.setup(h,'A guard waits.')
