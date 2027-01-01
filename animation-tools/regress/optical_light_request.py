@@ -135,10 +135,15 @@ class Tests(unittest.TestCase):
                     project['stages'] += [dict(id='measurement-request-stage',run=['{py}',R.WORKER,R.KIND],inputs=base_ids,makes=[ro]),dict(id='physical-proof-stage',run=['{py}',O.WORKER,O.KIND],inputs=[*base_ids,ro['id']],makes=[o])]
                     source_before=copy.deepcopy(m.d['source'])
                     output=home/'.staging'/('fixture-'+str(os.getpid()))/'measurement-1';output.mkdir(parents=True)
-                    R.stage_metadata(m,ROOT,project,base_ids,[],output,ro,code_only=False)
-                    target=home/ro['path'];target.parent.mkdir(parents=True);target.write_bytes((output/ro['path']).read_bytes())
-                    m.register(ro['id'],R.KIND,ro['path'],parents=base_ids,shot=shot,frames=[0,0]);ctx=Ctx(ROOT,project,target,m=m,id=ro['id'])
+                    from studio import run as RUN
+                    self.assertEqual(RUN.coordinator_mode(project['stages'][-2]),R.KIND);self.assertFalse(RUN.media_stage(project['stages'][-2]));self.assertTrue(RUN.media_stage(project['stages'][-1]))
+                    RUN.coordinator_call(R.KIND,m,project,base_ids,[],output,declared=ro)
+                    path=str(Path('.store')/'measurement-request-stage'/'fixture-generation'/ro['path']);target=home/path;target.parent.mkdir(parents=True);target.write_bytes((output/ro['path']).read_bytes())
+                    m.register(ro['id'],R.KIND,path,parents=base_ids,shot=shot,frames=[0,0]);ctx=Ctx(ROOT,project,target,m=m,id=ro['id'])
                     self.assertEqual(R.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(m.d['source'],source_before);self.assertTrue(m.source_ok())
+                    from studio import policy as PL
+                    import gateset as GS
+                    self.assertEqual(GS.run_gates(m,ro['id'],PL.POLICY,ctx).get('physical-light-request'),'PASS')
                     rpin=PC.pin(m.d['artifacts'][ro['id']]);packet=dict(format=R.PACKET,request=rpin,output=o,capability='UNENROLLED',measurement={})
                     allids=[*base_ids,ro['id']]
                     def qualify():

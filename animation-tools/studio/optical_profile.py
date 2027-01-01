@@ -124,7 +124,9 @@ def add_light_roles(r,*,native=False,optional=False,package_role='optical-enviro
     else:
         r('optical-light-design-intent','quality',L.E.INTENT,mode='supplied')
         r('optical-light-design','lighting',L.E.LIGHT,direct=('background-layout','optical-light-design-intent','world-source-evidence'),workers=('render/environment_frame_plan.py',))
-    r('optical-physical-light-intent','quality',L.INTENT,mode='supplied',many=True)
+    if native:
+        r('optical-physical-light-intent','visual-qc','optical-physical-light-request',direct=(p,package_role,'camera','optical-light-design'),any_=('optical-environment-observation','optical-occlusion','optical-actor-reference'),many=True,workers=('render/optical_light_request.py',))
+    else:r('optical-physical-light-intent','quality',L.INTENT,mode='supplied',many=True)
     r('optical-physical-light-proof','visual-qc',L.KIND,direct=(p,package_role,'camera','optical-light-design'),any_=('optical-environment-observation','optical-occlusion','optical-actor-reference','optical-physical-light-intent'),many=True,workers=(L.WORKER,))
     r(SSV.INTENT,'quality',SSV.INTENT,mode='supplied',many=True,optional=True)
     r(SSV.KIND,'visual-qc',SSV.KIND,direct=(p,),any_=('optical-occlusion','optical-physical-light-proof',SSV.INTENT),many=True,optional=True,workers=(SSV.WORKER,),exact_parents=dict.fromkeys(SSV.ROLES,1))
@@ -171,6 +173,7 @@ def coordinator(role,*,native=False):
     if stem=='optical-mouth-coverage':return OMC.KIND
     if stem=='mouth-calibration':return MCL.KIND
     if native and stem=='optical-light-design-intent':return 'environment-light-authoring-request'
+    if native and stem=='optical-physical-light-intent':return 'optical-physical-light-request'
     if native and stem=='optical-environment-package':
         from render import native_environment_package as NEP
         return NEP.MODE
@@ -210,8 +213,11 @@ def exact_roles(role,kinds,*,native=False):
     if mode in M.MODES:M.roles(mode,kinds);return True
     if mode in CA.MODES:CA.roles(mode,kinds);return True
     if mode==SSV.KIND:SSV.roles(kinds);return True
-    if mode==L.KIND:L.roles(kinds);return True
-    if mode==L.E.LIGHT:return kinds==["background-layout",L.E.INTENT,"world-source-evidence"]
+    if mode=='optical-physical-light-request':L.roles([*kinds,'optical-physical-light-request']);return True
+    if mode=='environment-light-authoring-request':return kinds==['background-layout','world-source-evidence']
+    if mode==L.KIND:
+        L.roles(kinds);return kinds[-1]==('optical-physical-light-request' if native else L.INTENT)
+    if mode==L.E.LIGHT:return kinds==['background-layout','environment-light-authoring-request' if native else L.E.INTENT,'world-source-evidence']
     if mode==OP.RAW:return kinds==['renderrequest','bloodshotlayers',N.KIND,'world-source-evidence',OP.DELIVERY]
     if mode==Q.SOURCE:OP.source_roles(kinds);return True
     if mode==Q.EXECUTION:return kinds==['renderrequest',Q.SOURCE,'bloodshot-executable',OP.BACKEND]

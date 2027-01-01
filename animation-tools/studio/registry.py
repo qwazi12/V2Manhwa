@@ -78,6 +78,7 @@ SUITES = {
     'sound_cause_completeness':'regress/sound_cause_completeness.py',
     'actor_perception':'regress/actor_perception.py',
     'native_sound_coverage':'regress/native_sound_coverage.py',
+    'optical_light_request':'regress/optical_light_request.py',
     'native_light_authoring':'regress/native_light_authoring.py',
     'render_request_pack_authority':'regress/render_request_pack_authority.py',
     'pack_gate_routing':'regress/pack_gate_routing.py',

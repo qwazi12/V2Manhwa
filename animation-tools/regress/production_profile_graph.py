@@ -38,6 +38,10 @@ class Tests(unittest.TestCase):
                 self.assertEqual(v.mode,'production');self.assertEqual(dict(v.kinds),{'environment-light-authoring-request':1});self.assertEqual(v.direct,('background-layout','world-directive-evidence'))
                 anc=C.closure(r,{i:set(q.direct+q.ancestors+q.any_direct+q.any_ancestors+q.guard_direct) for i,q in r.items()});self.assertIn('world-directive-evidence',anc['background-layout']);self.assertNotIn('optical-light-design-intent',anc['background-layout'])
                 self.assertEqual(r['optical-light-design'].direct,('background-layout','optical-light-design-intent','world-directive-evidence'))
+                from studio import optical_profile as OPT
+                self.assertTrue(OPT.exact_roles('optical-light-design-intent',['background-layout','world-source-evidence'],native=True));self.assertTrue(OPT.exact_roles('optical-light-design',['background-layout','environment-light-authoring-request','world-source-evidence'],native=True));self.assertFalse(OPT.exact_roles('optical-light-design',['background-layout','environment-light-intent','world-source-evidence'],native=True))
+                self.assertEqual(dict(r['optical-physical-light-intent'].kinds),{'optical-physical-light-request':1});self.assertEqual(r['optical-physical-light-intent'].mode,'production')
+                kinds=[*OPT.L.BASE,OPT.CA.REF];self.assertTrue(OPT.exact_roles('optical-physical-light-intent',kinds,native=True));self.assertTrue(OPT.exact_roles('optical-physical-light-proof',[*kinds,'optical-physical-light-request'],native=True));self.assertFalse(OPT.exact_roles('optical-physical-light-proof',[*kinds,OPT.L.INTENT],native=True))
         old=C.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='supplied',render_mode='optical')['optical-light-design-intent'];self.assertEqual(old.mode,'supplied');self.assertEqual(dict(old.kinds),{'environment-light-intent':1})
     def test_reuse_requires_real_chapter_profile(self):
         with self.assertRaises(ValueError):C.requirements('typed-text','spoken',['guard'],[24,48,60],character_mode='native-reuse')

@@ -85,7 +85,7 @@ def stage_metadata(m,root,project,ids,guards,output,declared,*,mode=KIND,code_on
 
 def gate(c):
     a=c.m.d['artifacts'][c.id]
-    def row(v,msg):return [dict(rule='OPL-REQUEST-01',verdict=v,entity=c.id,shot=a.get('shot') or 'all',frames=a.get('frames'),unit='item',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='current exact scoped measurement request only, never instrumental proof',evidence=dict(kind='measured' if v=='PASS' else 'declared',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
+    def row(v,msg):return [dict(rule='OPL-REQUEST-01',verdict=v,entity=c.id,shot=a.get('shot') or 'all',frames=a.get('frames'),unit='item',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='current exact scoped measurement request only, never instrumental proof',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='current independently selected frame, camera, receiver geometry and source grant',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);p,a=rec[c.id];d=L.RPV.jd(rec,c.id);o=check(d['request'])
         hits=[s for s in c.project['stages'] if s.get('makes')==[o]]

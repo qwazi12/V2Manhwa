@@ -651,6 +651,7 @@ GATE_FLOOR={
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
  'grounded-jump-force-diagnosis':{'force-diagnosis'},'grounded-jump-force-work-order':{'force-work'},'grounded-jump-force-calibration-review':{'force-calibration','grounded-jump-force-reviewer','grounded-jump-force-owner'},'grounded-jump-force-model-proof':{'force-model'},
  'grounded-jump-calibration-review':{'calibration-scope','grounded-jump-calibration-owner','grounded-jump-calibration-reviewer'},'grounded-jump-source-authority':{'source-authority'},
+ 'optical-physical-light-request':{'physical-light-request','optical-physical-light-request-owner','optical-physical-light-request-review'},
  'environment-light-authoring-request':{'light-authoring-request','environment-light-authoring-owner','environment-light-authoring-review'},
  'source-reaction-scope':{'reaction-scope'},
  'adaptive-geometry-claims-generated':{'generated-metric-claims'},
@@ -1261,10 +1262,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             if len(views)<2 or len({v.get('view') for v in views})!=len(views) or any(any(v.get(k)!=own.get(k) for k in ('fps','shot','frames','logical')) for v in views):
                 issue('OPTICAL_CALIBRATED_VIEW_SCOPE','optical-actor-reference','reference requires distinct actual calibrated views of the exact same held pose/time and logical part',i)
         for role,kinds in (
-            ('optical-source-frame',(OPT.N.KIND,)),('optical-physical-light-proof',(OPT.N.KIND,OPT.EV.KIND,OPT.CA.REF)),('optical-environment-measurement',(OPT.EV.RAW_KIND,)),
+            ('optical-source-frame',(OPT.N.KIND,)),('optical-physical-light-intent',(OPT.N.KIND,OPT.EV.KIND,OPT.CA.REF)),('optical-physical-light-proof',(OPT.N.KIND,OPT.EV.KIND,OPT.CA.REF,'optical-physical-light-request')),('optical-environment-measurement',(OPT.EV.RAW_KIND,)),
             ('optical-environment-observation',(OPT.EV.RAW_KIND,OPT.EV.OBS_KIND)),
             ('optical-actor-depth',(OPT.N.COVER,)),('optical-occlusion',(OPT.EV.KIND,OPT.N.COVER,OPT.N.DEPTH))):
             for i in ids(role):
+                if role=='optical-physical-light-intent' and character_mode=='supplied':continue
                 own=tick(by[i]['makes'][0]) if by[i].get('makes') else None
                 if own is None or any(x!=own for k in kinds for x in scoped_selected(i,k)):
                     issue('OPTICAL_FRAME_PARENT_SCOPE',role,'selected optical source/measurement belongs to another exact rate/shot/native tick',i)

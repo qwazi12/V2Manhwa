@@ -218,7 +218,7 @@ from render import optical_auxiliary as AUX
 from render import optical_metric_worker as OMW
 from render import optical_metric_proof as OMP
 from render import optical_calibrated_acquisition as OCA
-from render import optical_physical_light as OPL
+from render import optical_physical_light as OPL,optical_light_request as OLR
 from render import source_shadow_proof as SSV
 OSPCODE=list(dict.fromkeys(['render/optical_successor.py','render/ranked_candidate.py','render/bloodshot_scene.py','studio/lineage.py','studio/observer.py']+NCRCODE))
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
@@ -518,8 +518,9 @@ ROUTES={
  EV.OBS_KIND:{'independent-depth':(OMP.environment_depth,['studio/source_review_identity.py','render/optical_production.py',OMP.WORKER,OMW.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
  SSV.INTENT:{'source-shadow-input':(SSV.input_gate,[SSV.WORKER])},
  SSV.KIND:{'independent-shadow-visibility':(SSV.gate,['studio/source_review_identity.py','render/optical_production.py',SSV.WORKER,OPL.WORKER,OMP.WORKER,'render/ordinary_auxiliary.py'])},
+ OLR.KIND:{'physical-light-request':(OLR.gate,[OLR.WORKER,OPL.WORKER,'render/native_light_authoring.py','render/environment_frame_plan.py','world/native_layout_authoring.py','studio/art_terminal_verifier.py','studio/manifest.py','studio/signer.py',OCA.WORKER,OMP.WORKER])},
  OPL.INTENT:{'physical-light-input':(OPL.input_gate,[OPL.WORKER])},
- OPL.KIND:{'independent-physical-light':(OPL.gate,['studio/source_review_identity.py','render/optical_production.py',OPL.WORKER,OCA.WORKER,OMP.WORKER,'render/environment_frame_plan.py'])},
+ OPL.KIND:{'independent-physical-light':(OPL.gate,['studio/source_review_identity.py','render/optical_production.py',OPL.WORKER,OLR.WORKER,OCA.WORKER,OMP.WORKER,'render/environment_frame_plan.py'])},
  OCA.JOB:{'calibrated-view-job':(OCA.gate,['studio/source_review_identity.py','render/optical_production.py',OCA.WORKER,OMP.WORKER,'render/environment_recipe.py','studio/observer.py'])},
  OCA.VIEW:{'calibrated-source-acquisition':(OCA.gate,['studio/source_review_identity.py','render/optical_production.py',OCA.WORKER,OMP.WORKER,'render/optical_review.py','studio/observer.py'])},
  OCA.REF:{'calibrated-surface-proof':(OCA.gate,['studio/source_review_identity.py','render/optical_production.py',OCA.WORKER,OMP.WORKER,'studio/observer.py'])},

@@ -86,6 +86,13 @@ class Tests(unittest.TestCase):
                 self.assertEqual(bool(st.get('diagnostic')),draft);self.assertFalse(R.media_stage(st));self.assertFalse(z['release_authorized'])
                 self.assertEqual(R.coordinator_mode(st),None if mode=='head-action-proof' else mode)
                 with self.assertRaises(ValueError):D.extend(doc,[dict(q,inputs=ids[:-1])],self.home)
+    def test_physical_measurement_request_declaration_is_metadata_not_media(self):
+        from render import optical_physical_light as L,optical_light_request as OLR
+        kinds=[*L.BASE,L.CA.REF];ids=['source-'+str(i) for i in range(len(kinds))]
+        doc=dict(name='fixture',fps=[24,48,60],stages=[dict(id=j,department='intake',needs=[],run=['{py}','fixture.py'],makes=[dict(id=j,kind=k,path=j+'.json')]) for j,k in zip(ids,kinds)])
+        q=dict(id='request',mode=OLR.KIND,needs=ids,inputs=ids,params={'output_id':'measurement','fps':24,'shot':'fixture','i':0});p=dict(id='proof',mode=L.KIND,needs=[*ids,'request'],inputs=[*ids,'measurement'],params={'output_id':'physical-proof','fps':24,'shot':'fixture','i':0})
+        z=D.extend(doc,[q,p],self.home);a,b=z['project']['stages'][-2:];self.assertEqual(R.coordinator_mode(a),OLR.KIND);self.assertFalse(R.media_stage(a));self.assertTrue(R.media_stage(b));self.assertFalse(z['release_authorized'])
+        with self.assertRaises(ValueError):D.extend(doc,[dict(q,inputs=ids[:-2])],self.home)
     def test_pinned_composition_writes_only_new_json(self):
         from motion import worker as W
         a=self.home/'project.json';b=self.home/'requests.json';c=self.home/'new.json'
