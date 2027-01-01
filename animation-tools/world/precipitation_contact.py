@@ -7,9 +7,12 @@ transfer to an actual body, or wetness model. Existing collector retains all
 caught mass; emitting secondary drops would double-count mass without a new
 transport solver. Never authorize splash/audio or replace physical holds.
 """
+import math,sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
 from world import precipitation as P, motion3_air as AIR
 from world import precipitation_exposure as PPE
-import math
 
 FORMAT='precipitation-contact-budget-1'
 need=P.need
@@ -67,3 +70,70 @@ def derive(raw,pins,transport,*,stage=None,rigs=None,exposure=None):
 def verify(raw,pins,transport,receipt,**kwargs):
     need(P.exact(derive(raw,pins,transport,**kwargs),receipt),'collector contact budget differs from exact independent replay')
     return 'NEEDS REVIEW'
+
+KIND='precipitation-contact-budget'
+RULES='precipitation-contact-budget-1'
+REGISTRY=[
+    dict(id='PCB-01',family='world',department='world',purpose='exact registered source, transport, finite receiver and independently rederived geometry/contact budget',applies_to=['studio'],inputs=['precipitation-tracks','precipitation-exposure','motion','stage','skeleton','story-source','story-reading','plan-2'],unit='source-obligation',tolerance='exact source/clock/selected role replay, analytic substep receiver crossing',tolerance_source='registered current source and finite authored collector model',severity='blocking',checker='world/precipitation_contact.py:gate',controls=['precipitation_contact:test_registered_worker'],faults=['precipitation_contact:test_registered_faults']),
+    dict(id='PCB-02',family='world',department='world',purpose='model-only incident energy/momentum; uncertain interception, force, wetness, splash, audio and physical approval withheld',applies_to=['reaction','material'],inputs=[KIND],unit='source-obligation',tolerance='exact weighted mass budget; no secondary emission or force claims',tolerance_source='same authored transport numerical replay',severity='blocking',checker='world/precipitation_contact.py:gate',controls=['precipitation_contact:test_two_source_incident_contacts'],faults=['precipitation_contact:test_forged_arrival_or_force_fails'])
+]
+
+def build(entries,*,diagnostic=False):
+    from world import record_worker as REC,precipitation_record as PR
+    from motion import worker as MW
+    need(diagnostic is True,'contact budget is an explicitly model-only diagnostic')
+    ti,track=REC.pick(entries,(PR.TRACK,),(P.VERSION,))
+    ei,exposure=REC.pick(entries,(PPE.KIND,),(PPE.FORMAT,))
+    si,stage=REC.pick(entries,('stage',),('stage-1',))
+    raw,pins,ids=PR.selected({i:r for i,r in entries.items() if r['kind'] not in (PR.TRACK,PPE.KIND,'stage','skeleton')})
+    ri=[];rigs={}
+    for i,r in entries.items():
+        if r['kind']=='skeleton':
+            _,blob=MW.read_json(entries,i,{'skeleton'});sha=MW.sha(blob)
+            need(sha not in rigs,'duplicate selected skeleton bytes');rigs[sha]=blob;ri.append(i)
+    need(bool(ri),'missing actual selected skeleton role')
+    selected={*ids.values(),si,ti,*ri}
+    need(len(selected)==len(ids)+2+len(ri),'duplicate selected contact role')
+    need(all(i in selected or i==ei or r['kind']=='code' for i,r in entries.items()),'extra selected contact semantic role')
+    need({r['id'] for r in entries[ei]['parents'] if r['id'] not in entries or entries[r['id']]['kind']!='code'}==selected,
+        'exposure lacks exact selected direct source/transport/stage/rig role set')
+    need({r['id'] for r in entries[ti]['parents'] if r['id'] not in entries or entries[r['id']]['kind']!='code'}==set(ids.values()),'transport lacks exact selected direct source role set')
+    need(si in {r['id'] for r in entries[ids['motion']]['parents']},'motion lacks exact selected stage')
+    need(ids['plan'] in {r['id'] for r in entries[si]['parents']},'stage lacks exact selected source plan')
+    need(exposure.get('selected')=={i:REC.pin(i,entries) for i in sorted(selected)},'stale/foreign geometry exposure selected pins')
+    result=derive(raw,pins,track,stage=stage,rigs=rigs,exposure={k:v for k,v in exposure.items() if k!='selected'})
+    result['parents']={i:REC.pin(i,entries) for i in sorted(selected|{ei})}
+    result['registered_exposure_sha256']=entries[ei]['sha256']
+    return result
+
+def gate(c):
+    from world import state_gate as WG,precipitation_record as PR
+    def row(rule,verdict,why,units):
+        a=c.m.d['artifacts'][c.id]
+        return dict(rule=rule,verdict=verdict,entity=c.id,shot='all',unit='source-obligation',frames=a.get('frames'),units=units if verdict=='PASS' else [],missing_units=units if verdict!='PASS' else [],observed=why,expected='exact source-bound retained collector incident budget only; no actual physical or visual approval',
+            evidence=dict(kind='declared' if verdict=='NEEDS REVIEW' else 'measured',source='current independent registered source and authored numerical receiver/geometry replay',checker='world/precipitation_contact.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+    try:
+        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==KIND and a.get('draft') is True,'exact diagnostic contact budget kind required')
+        E={i:dict(path=p,kind=b['kind'],version=b['version'],fingerprint=b['fp'],sha256=b['sha256'],parents=b['parents'],draft=bool(b.get('draft')),draws=b.get('draws')) for q in a['parents'] for i in [q['id']] for b,p in [S[i]]}
+        from gateset import Ctx
+        spec_id=next(i for i,x in E.items() if x['kind']==PR.SPEC)
+        sv=PR.spec_gate(Ctx(c.root,c.project,m.file(spec_id),m=m,id=spec_id))
+        need(any(x['rule']=='PPT-01' and x['verdict']=='PASS' for x in sv) and not any(x['verdict']=='FAIL' for x in sv),'current registered source specification failed replay')
+        d=build(E,diagnostic=True)
+        need(P.exact(d,WG.read(c.file)) and WG.snapshot(c)[1]==S,'stale or changed contact-budget result')
+        need(a.get('shot') in (None,'all') and a.get('frames')==d['scope'],'wrong registered inclusive native contact scope')
+        ids=[x['id'] for x in d['contacts']] or [c.id]
+        return [row('PCB-01','PASS','exact source, transport, PPE geometry and finite collector incident replay',ids),
+                row('PCB-02','NEEDS REVIEW','; '.join(d['holds']),ids)]
+    except (Exception,SystemExit) as e:return [row('PCB-01','FAIL',str(e)[:250],[c.id])]
+
+def main():
+    import argparse
+    from motion import worker as MW
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
+    try:
+        path,h,e=MW.snapshot(a.inputs);d=build(e,diagnostic=a.diagnostic);MW.fresh(path,h,e)
+        MW.atomic_output(Path(a.output),{'precipitation-contact-budget.json':MW.canon(d)+b'\n'})
+    except (Exception,SystemExit) as e:print('REFUSED:',str(e)[:300]);return 2
+    return 0
+if __name__=='__main__':raise SystemExit(main())

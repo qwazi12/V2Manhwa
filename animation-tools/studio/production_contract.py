@@ -177,6 +177,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('precipitation-spec','world','precipitation-spec',direct=(*weather,'precipitation-authoring'),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
     r('precipitation-tracks','world','precipitation-tracks',direct=(*weather,'precipitation-spec'),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
     r('precipitation-exposure','world','precipitation-exposure',direct=(*weather,'precipitation-spec','precipitation-tracks','stage',*rigs),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
+    r('precipitation-contact-budget','world','precipitation-contact-budget',direct=(*weather,'precipitation-spec','precipitation-tracks','precipitation-exposure','stage',*rigs),mode='diagnostic',optional=True,workers=('world/precipitation_contact.py',))
     r('weather-source-state-evidence','world','source-state-effects',direct=('source-normalized','reading-comparison','plan','precipitation-tracks','precipitation-exposure'),workers=('world/record_worker.py',),mode='diagnostic',optional=True)
     r('audio-intent','sound','audio-intent',workers=('studio/project_factory.py',))
     narr=()
@@ -400,6 +401,7 @@ GATE_FLOOR={
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
+ 'precipitation-contact-budget':{'contact-budget'},
  'precipitation-authoring':{'author','source-authority'},'precipitation-spec':{'spec','source-authority'},'precipitation-tracks':{'transport','physical-execution'},'precipitation-exposure':{'exposure','physical-execution'},
  'background-projection-preflight':{'background-projection-preflight','actual-raster'},'native-raster-plan':{'native-raster-plan','materialization'},
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
