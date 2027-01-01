@@ -14,7 +14,7 @@ def need(ok,why):
 def roster(o):
     need(type(o) is dict and set(o)=={'format','readers'} and o['format']==ROSTER and type(o['readers']) is list and len(o['readers'])==2,'explicit exact two-reader roster required')
     rows=o['readers'];need(all(type(r) is dict and set(r)=={'principal','kind'} and isinstance(r['principal'],str) and RA.PRINCIPAL.fullmatch(r['principal']) and r['kind'] in ('person','model') for r in rows),'plain distinct accountable reader principals and types required')
-    need(len({''.join(c for c in r['principal'].casefold() if c.isalnum()) for r in rows})==2,'reader principals are aliases, not separate jobs');return sorted(rows,key=lambda x:x['principal'])
+    need(len({RA.principal_identity(r['principal']) for r in rows})==2,'reader principals are aliases, not separate jobs');return sorted(rows,key=lambda x:x['principal'])
 def pin(m,i):
     a=m.d['artifacts'][i];return dict(id=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],kind=a['kind'])
 def derive(c,m,E,*,diagnostic):

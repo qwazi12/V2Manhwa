@@ -12,6 +12,10 @@ FORMAT='reading-attestation-set-1';RULES='reader-accountability-1'
 HEX=re.compile(r'[0-9a-f]{32}\Z');PRINCIPAL=re.compile(r'[A-Za-z0-9][A-Za-z0-9._@-]{0,63}\Z')
 def need(ok,why):
     if not ok:raise ValueError(why)
+def principal_identity(s):
+    # Conservative alias collision fence: separators and letter case cannot
+    # establish independent accountability even if keys differ.
+    return ''.join(c for c in str(s).casefold() if c.isalnum())
 def scope(m):
     # Deliberate anti-clone binding. A copied/moved/restored project is not
     # a continuation of the original accountable signatures. A new manifest
@@ -30,7 +34,7 @@ def context(m,source,register,readers,review):
         p=pin(m,i);d=W.exact_json(m.file(i).read_bytes(),'raw independent reading');name=d.get('reader')
         need(d.get('format')==RD.FORMAT and d.get('recorded_as')=='live' and isinstance(name,str) and PRINCIPAL.fullmatch(name),'accountable live raw reader principal required')
         r.append(dict(input=p,name=name))
-    need(len({X.name_of(x['name']) for x in r})==2,'reader names are aliases, not distinct')
+    need(len({principal_identity(x['name']) for x in r})==2,'reader names are aliases, not distinct')
     doc=W.exact_json(m.file(review).read_bytes(),'exact semantic review');s=doc.get('signed');need(doc.get('format')=='reading-review-1' and isinstance(s,dict) and PRINCIPAL.fullmatch(str(s.get('by',''))),'exact signed semantic reviewer required')
     return dict(scope=scope(m),source=pin(m,source),register=pin(m,register),review=pin(m,review)),sorted(r,key=lambda a:a['input']['id']),s
 
@@ -66,12 +70,12 @@ def verify(m,bundle,source,register,readers,review,*,ledger):
     RR=bundle['readers'];need(type(RR) is list and len(RR)==2,'exact two reader attestations required')
     seen={};events=set();keys=set();names=set()
     def check(F,z,role):
-        need(z['event'] not in events and z['key_id'] not in keys and X.name_of(z['by']) not in names,'same event, signing key or accountable identity reused by multiple roles')
+        need(z['event'] not in events and z['key_id'] not in keys and principal_identity(z['by']) not in names,'same event, signing key or accountable identity reused by multiple roles')
         # A reviewer may not sign as an enrolled owner. Actual returned role
         # must match exactly, not legacy reviewer-or-owner permission.
         need(SG.verify(F,z['sig'],m.trust,role)==role,'accountable role must be independently enrolled '+role)
         why=SG.counts(F,z['sig'],m.trust,role,seen);need(not why,why)
-        events.add(z['event']);keys.add(z['key_id']);names.add(X.name_of(z['by']))
+        events.add(z['event']);keys.add(z['key_id']);names.add(principal_identity(z['by']))
     for r,want in zip(RR,rows):
         need(type(r) is dict and set(r)=={'input','name','signed'} and {k:r[k] for k in want}==want,'reader attestation raw artifact identity/version/hash changed')
         z=signed(r['signed']);need(z['by']==r['name'],'reader signature principal differs from response name')
@@ -79,7 +83,7 @@ def verify(m,bundle,source,register,readers,review,*,ledger):
     q=bundle['reviewer'];want=dict(name=sem['by']);need(type(q) is dict and set(q)=={'name','signed'} and q['name']==want['name'],'reviewer identity changed')
     z=signed(q['signed']);need(z['by']==q['name'] and z['key_id']==sem['key_id'] and sem['event'] not in events and sem['event']!=z['event'],'reviewer must use exact semantic-review key and distinct event')
     check(facts(C,want,z,RR),z,'reviewer')
-    owner=m.d.get('source',{});need(not owner.get('sig') or owner.get('key_id') not in keys and X.name_of(owner.get('by')) not in names,'owner source signature cannot also identify an accountable reader/reviewer')
+    owner=m.d.get('source',{});need(not owner.get('sig') or owner.get('key_id') not in keys and principal_identity(owner.get('by')) not in names,'owner source signature cannot also identify an accountable reader/reviewer')
     need(isinstance(ledger,dict) and all(ledger.get(e,h)==h for e,h in seen.items()),'accountability signed event was used for another decision (replay)')
     ledger.update(seen)
     return True

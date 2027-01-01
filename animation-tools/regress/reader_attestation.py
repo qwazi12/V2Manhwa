@@ -50,6 +50,15 @@ class Tests(unittest.TestCase):
         # restore distinct proper reader keys first, then isolate owner refusal
         allow.write_text('\n'.join(lines)+'\n');d=self.bundle(reviewer='owner')
         with self.assertRaisesRegex(ValueError,'accountable role'):self.verify(d)
+    def test_punctuation_alias_even_with_separately_enrolled_key(self):
+        # Two different enrolled keys under only punctuation-variant names
+        # cannot establish independent accountable identity.
+        allow=self.trust/'allowed_signers';line=next(x for x in allow.read_text().splitlines() if x.startswith('alias '));allow.write_text(allow.read_text()+line.replace('alias ','reader_a ',1)+'\n')
+        roles=self.trust/'roles.json';r=json.loads(roles.read_text());r['reader_a']='reader';roles.write_text(json.dumps(r));raw1=self.m.file('first').read_bytes();d=json.loads(self.m.file('second').read_bytes());d['reader']='reader_a';raw2=W.canon(d);reg=RD.new_register(self.text)
+        for raw in (raw1,raw2):RD.register(reg,raw,self.text,T)
+        self.reg('second',raw2);self.reg('register',W.canon(reg));R=RD.compare(self.text,[raw1,raw2],reg)['reading'];P=PP.make(story.text_source(self.text,'typed story'),reading=R,delivery_rates=(24,48,60));self.reg('review',W.canon(RD.review(P,self.signers['judge'],'disposable exact alias attack source review')))
+        alias=SG.Signer(self.signers['alias'].key,'reader_a');self.assertNotEqual(alias.id,self.signers['reader-a'].id)
+        with self.assertRaisesRegex(ValueError,'aliases'):self.bundle([self.signers['reader-a'],alias])
     def test_cross_project_scope_and_unenrolled_reader(self):
         d=self.bundle();m=self.m;other=self.h/'other';other.mkdir();self.m=Manifest(other/'manifest.json',project='read-proof',trust=self.trust);self.home=other
         for i in ('source','first','second','register','review'):self.reg(i,m.file(i).read_bytes())
