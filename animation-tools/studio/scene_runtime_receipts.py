@@ -27,6 +27,7 @@ REVIEW='typed-scene-runtime-plan-review'
 PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
+ 'source-weather-work-orders':('world/source_weather_work.py',True,('plan-2',)),
  'approved-scene-global-final-playback-review':('film/scene_global_final_review.py',False,()),
  'approved-scene-global-final-playback-complete':('film/scene_global_final_review.py',False,()),
  'approved-chapter-scene-ordinary-actor-binding':('assets/chapter_scene_ordinary_actor_binding.py',False,()),

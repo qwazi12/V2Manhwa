@@ -21,7 +21,8 @@ VERBS=('rain','rain_stop','runoff','snow')
 def declaration(i):
     need(PC.AD.ident(i),'invalid source weather work id');return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
 def roles(kinds):
-    return Counter(kinds) in (Counter({'story-source':1,'story-reading':1,'plan-2':1}),Counter({'story-source':1,'story-reading':1,'plan-2':1,'chapter-source-record':1,'data':1}))
+    q=Counter(kinds);p=q.pop('plan-2',0)
+    return p<=1 and q in (Counter({'story-source':1,'story-reading':1}),Counter({'story-source':1,'story-reading':1,'chapter-source-record':1,'data':1}))
 def weather_subject(source,reading,e):
     u=next(z for z in source['units'] if z['id']==e['unit']);prov=e['prov'];places=[];how=[]
     for k in e['manner']:
@@ -106,17 +107,18 @@ def scope(source,reading,plan,request=None):
         places=[p for p in plan['places'] if z and p['id']==z['location']]
         receiver=[dict(surface=s['id'],literal_source_material=s['material'],finite_polygon=None,material_source=None,metric_verified=False) for p in places for s in p['surfaces']]
         out.append(dict(event=x['event'],action=a['id'],field=x['field'],verb=v,source_target=e['target'],source=x['source'],lexical=lex,location_scope=z,semantic=semantic,source_status='EXACT_LOCATED_SOURCE_WEATHER' if lex and z else 'HOLD_SOURCE_EVENT_LOCATION_OR_WORDS',symbolic_prior=prior,phase=phase,authored_plan_frames=[lo,hi],authored_effect_frame=f,authored_native_window=[10*lo,10*hi],authored_effect_i=10*f,measured_effect_time=None,receiver_candidates=receiver,source_holds=holds,model_required=['INDEPENDENT_SCENE_NATIVE_METRIC_AND_FINITE_RECEIVER_GEOMETRY','CURRENT_INDEPENDENT_MATERIAL_AND_WORLD_STATE','SOURCE_TIMING_OR_APPROVED_AUTHORED_NATIVE_CLOCK','BOUNDED_EMITTER_AND_LIQUID_FLUX_REFERENCE','QUALIFIED_AIR_FIELD_AND_GRAVITY','CURRENT_PM_MODEL_QUALIFICATION_AND_INDEPENDENT_REVIEW'],actual_weather_verified=False,actual_force_verified=False,actual_visual_verified=False))
-    return dict(format=RULES,origin='canonical-chapter-panels' if request else 'original-typed-story',source_sha256=source['sha256'],reading_sha256=X.sha(reading),plan_sha256=plan['plan_sha256'],request_sha256=request['request_sha256'] if request else None,clock=dict(plan_frames=plan['timing']['frames'],native_hz=[240,1],native_samples=C.samples_n,authority='EXACT_CURRENT_EDITORIAL_PLAN_CLOCK_NOT_MEASURED_WEATHER'),events=out,scene_partition_holds=partition_holds,unresolved_plan=plan['unresolved'],future_return=dict(format=RETURN,required=['current exact work artifact version/hash/source grant and exact event+scene roster','independently reviewed source timing or explicitly owner-approved authored native clock','exact approved scene-local metric plan/stage/motion and named finite receiver material+geometry','independent bounded model SI coefficients, emitter/flux/prehistory and outlet if owed','current exact approved AIR/wind field, PMQ request and independent reference review','separate physical, wetness, visible layer and acoustic evidence'],automatic_admission=False,requires_new_current_independent_reviews=True),physical_verified=False,production_blocking=True,production_release=False)
+    return dict(format=RULES,origin='canonical-chapter-panels' if request else 'original-typed-story',source_sha256=source['sha256'],reading_sha256=X.sha(reading),plan_sha256=plan['plan_sha256'],request_sha256=request['request_sha256'] if request else None,clock=dict(plan_frames=plan['timing']['frames'],native_hz=[240,1],native_samples=C.samples_n,authority='EXACT_CURRENT_EDITORIAL_PLAN_CLOCK_NOT_MEASURED_WEATHER'),events=out,scene_partition_holds=partition_holds,unresolved_plan=plan['unresolved'],blocked_source_plan=plan,future_return=dict(format=RETURN,required=['current exact work artifact version/hash/source grant and exact event+scene roster','independently reviewed source timing or explicitly owner-approved authored native clock','exact approved scene-local metric plan/stage/motion and named finite receiver material+geometry','independent bounded model SI coefficients, emitter/flux/prehistory and outlet if owed','current exact approved AIR/wind field, PMQ request and independent reference review','separate physical, wetness, visible layer and acoustic evidence'],automatic_admission=False,requires_new_current_independent_reviews=True),physical_verified=False,production_blocking=True,production_release=False)
 
 def derive(m,c,rec,s,g):
     MA.active(MODE);ids=[i for i in s if rec[i][1]['kind']!='code'];need(roles(rec[i][1]['kind'] for i in ids) and not [i for i in g if rec[i][1]['kind']!='code'] and m.source_ok(),'exact independently approved source role and current private scope required')
-    by={rec[i][1]['kind']:i for i in ids};si,ri,pi=(by[k] for k in ('story-source','story-reading','plan-2'))
-    need(rec[pi][1]['draft'] is True and not rec[si][1]['draft'] and not rec[ri][1]['draft'] and {si,ri}<=set(PC.selected(rec[pi][1])) and si in PC.selected(rec[ri][1]),'exact current draft source-plan ancestry')
+    by={rec[i][1]['kind']:i for i in ids};si,ri=(by[k] for k in ('story-source','story-reading'));pi=by.get('plan-2')
+    need(not rec[si][1]['draft'] and not rec[ri][1]['draft'] and si in PC.selected(rec[ri][1]),'exact current independently compared source ancestry')
+    if pi is not None:need(rec[pi][1]['draft'] is True and {si,ri}<=set(PC.selected(rec[pi][1])),'exact optional current draft source-plan ancestry')
     PC.approved(c,m,[si,ri]);request=None
     if 'chapter-source-record' in by:
         from series import chapter_coverage_record as CV
         ci,di=by['chapter-source-record'],by['data']
-        need(not rec[ci][1]['draft'] and not rec[di][1]['draft'] and {ci,di}<=set(PC.selected(rec[si][1])) and {ci,di}<=set(PC.selected(rec[pi][1])),'exact canonical chapter source cohort required')
+        need(not rec[ci][1]['draft'] and not rec[di][1]['draft'] and not rec[di][1]['parents'] and not PC.guarded(rec[di][1]) and {ci,di}<=set(PC.selected(rec[si][1])) and (pi is None or {ci,di}<=set(PC.selected(rec[pi][1]))),'exact canonical chapter source cohort required')
         request,_=CV.registered_context(m,c.root,c.project,ci,di)
     else:
         need(not any(a['kind']=='chapter-source-record' for _,a in rec.values()),'chapter cannot use original typed source role alias')
@@ -125,7 +127,8 @@ def derive(m,c,rec,s,g):
     for i,fn in ((si,SN.source_gate),(ri,SN.reading_gate)):
         rows=fn(Ctx(c.root,c.project,rec[i][0],m=m,id=i));PC.wait(rows and all(x['verdict']=='PASS' for x in rows),'current source/reader independent replay held')
     def read(i):return W.exact_json(rec[i][0].read_bytes(),'exact registered source weather role')
-    return dict(scope(read(si),read(ri),read(pi),request),inputs={k:PC.pin(rec[i][1]) for k,i in by.items()},source_event=m.d['source']['event'])
+    source,reader=read(si),read(ri);plan=PP.make(source,reading=reader,delivery_rates=(24,48,60)) if pi is None else read(pi)
+    return dict(scope(source,reader,plan,request),inputs={k:PC.pin(rec[i][1]) for k,i in by.items()},source_event=m.d['source']['event'])
 
 def declared_scope(project,o,s,g,rec):
     ids=[i for i in s if rec[i][1]['kind']!='code'];hits=[st for st in project['stages'] if st.get('run')==['{py}',WORKER,MODE] and st.get('makes')==[o]]
@@ -152,4 +155,4 @@ def gate(c):
         return [row('SWW-01','PASS','exact current independently read source weather work'),row('SWW-02','NEEDS REVIEW','source/metric/model/actual weather, material and visual proof remain held')]
     except (PC.Hold,MA.Refused) as e:return [row('SWW-02','NEEDS REVIEW',e)]
     except (Exception,SystemExit) as e:return [row('SWW-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='world-source',department='effects',purpose=p,applies_to=['studio'],inputs=['story-source','story-reading','plan-2','chapter-source-record'],unit='artifact',tolerance='exact current independently read source, canonical locative and authored event clock',tolerance_source='current canonical source and independent reader',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved private independent source not available; code-only fixtures do not confer source or physical approval',faults=['source_weather_work:test_two_originals','source_weather_work:test_two_chapters','source_weather_work:test_no_private_scope']) for i,p in [('SWW-01','exact current diagnostic source weather scope'),('SWW-02','explicit missing physical and material authority')]]
+REGISTRY=[dict(id=i,family='world-source',department='effects',purpose=p,applies_to=['studio'],inputs=['story-source','story-reading','plan-2','chapter-source-record'],unit='artifact',tolerance='exact current independently read source, canonical locative and authored event clock',tolerance_source='current canonical source and independent reader',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved private independent source not available; code-only fixtures do not confer source or physical approval',faults=['source_weather_work:test_two_originals','source_weather_work:test_two_chapters','source_weather_work:test_no_private_scope','source_weather_work:test_closed_runner_and_receipt']) for i,p in [('SWW-01','exact current diagnostic source weather scope'),('SWW-02','explicit missing physical and material authority')]]
