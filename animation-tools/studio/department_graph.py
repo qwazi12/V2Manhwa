@@ -107,6 +107,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.ORDINARY_PROP_PROOF_MODES+RUN.ORDINARY_PROP_RUNTIME_MODES:
+        from render import ordinary_prop_proof as PP,ordinary_prop_runtime as RT
+        need(set(params)=={"output_id"},"exact prop runtime/scene/readback output ID")
+        return (RUN.ORDINARY_PROP_RUNTIME_WORKER if mode in RUN.ORDINARY_PROP_RUNTIME_MODES else RUN.ORDINARY_PROP_PROOF_WORKER),"render" if mode!=PP.PROOF else "visual-qc",[RT.backend_declaration(params["output_id"]) if mode==RT.KIND else PP.declaration(mode,params["output_id"])]
     if mode==RUN.ORDINARY_PROP_RASTER_MODE:
         from render import prop_raster_requests as PR
         need(set(params)=={"output_id","fps","shot","i","logical"},"exact native whole-prop raster request")
@@ -519,6 +523,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode in RUN.ORDINARY_PROP_PROOF_MODES+RUN.ORDINARY_PROP_RUNTIME_MODES:
+            from render import ordinary_prop_proof as PP,ordinary_prop_runtime as RT
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)
+            base=['renderrequest','prop-raster-request-set','ordinary-prop-ledger']
+            expect=base if mode==PP.SCENE else base+[PP.SCENE,'bloodshot-executable','bloodshot-runtime-observation'] if mode==RT.KIND else base+[PP.SCENE,RT.KIND] if mode==PP.CANDIDATE else base+[PP.SCENE,PP.CANDIDATE,'native-render-observer-capability']
+            need(c==Counter(expect) and set(selected)==available,'exact current distinct prop runtime/scene/candidate/readback proof roster')
         if mode in (RUN.ORDINARY_PROP_RASTER_MODE,RUN.ORDINARY_PROP_LEDGER_MODE):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)

@@ -413,6 +413,11 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if native and render_mode=='bloodshot':
         r('ordinary-prop-raster','compositing','prop-layer-rgba',direct=('render-request','prop-raster-request-set'),any_=('environment-props',),many=True,optional=True,workers=('render/ordinary_prop_raster.py',),exact_parents={'renderrequest':1,'prop-raster-request-set':1,'environment-prop-rgba':1})
         r('ordinary-prop-ledger','compositing','ordinary-prop-ledger',direct=('render-request','prop-raster-request-set','actor-raster','background-raster','transparent-raster','effect-raster','ordinary-prop-raster'),optional=True,workers=('render/ordinary_prop_ledger.py',))
+    if native and render_mode=='bloodshot':
+        r('ordinary-prop-scene','render','ordinary-prop-scene',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger'),optional=True,workers=('render/ordinary_prop_proof.py',))
+        r('ordinary-prop-backend','render','ordinary-prop-backend',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','renderer-executable','renderer-runtime-observation'),optional=True,workers=('render/ordinary_prop_runtime.py',))
+        r('ordinary-prop-render-candidate','render','ordinary-prop-render-candidate',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend'),optional=True,workers=('render/ordinary_prop_runtime.py',))
+        r('ordinary-prop-render-readback','visual-qc','ordinary-prop-render-readback',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-render-candidate','native-observer-capability'),optional=True,workers=('render/ordinary_prop_proof.py',))
     r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
@@ -493,6 +498,7 @@ GATE_FLOOR={
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'approved-native-state-join':{'native-state-join'},
+ 'ordinary-prop-scene':{'prop-scene'},'ordinary-prop-backend':{'prop-backend','prop-isolation-review','prop-render-owner'},'ordinary-prop-render-candidate':{'prop-candidate'},'ordinary-prop-render-readback':{'prop-independent-readback'},
  'prop-layer-rgba':{'prop-raster-source'},'ordinary-prop-ledger':{'prop-layer-ledger'},
  'prop-raster-request-set':{'prop-raster-requests'},
  'aperture-kinematic-review':{'aperture-kinematic','aperture-kinematic-owner','aperture-kinematic-reviewer'},'aperture-source-authority':{'aperture-source-authority'},'native-aperture-state':{'native-aperture-state'},'aperture-motion-candidate':{'aperture-motion-candidate'},
@@ -539,8 +545,8 @@ from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
-OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -640,7 +646,7 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
-    if role in ('ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
+    if role in ('ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
     if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'
