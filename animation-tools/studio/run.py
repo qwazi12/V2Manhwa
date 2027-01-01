@@ -142,6 +142,25 @@ def selected_inputs(st,made):
     if not set(chosen)<=set(available) or any(not (set(g)&set(chosen)) for g in groups):
         raise ValueError('inputs must select only direct declared needs, at least one artifact from each')
     return list(chosen)
+def coordinator_mode(st):
+    """Closed internal worker declarations: only these metadata stages need
+    current in-process gate witnesses. No arbitrary Python callback or media.
+    """
+    cmd=st.get('run');path='finish/production_cel_worker.py'
+    if not isinstance(cmd,list) or len(cmd)<2 or cmd[1]!=path:return None
+    if cmd not in (['{py}',path,'jobs'],['{py}',path,'returns']):raise ValueError('invalid production cel coordinator mode')
+    mode=cmd[2];expected=('production-cel-job-set','production-cel-jobs.json') if mode=='jobs' else ('production-cel-return-set','production-cel-returns.json')
+    makes=st.get('makes');
+    if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(makes,list) or len(makes)!=1 or (makes[0].get('kind'),makes[0].get('path'))!=expected:
+        raise ValueError('coordinator cel metadata requires exact non-diagnostic single typed output')
+    return mode
+
+def coordinator_call(mode,m,project,selected,guards,output):
+    from finish import production_cel_worker as worker
+    if mode not in ('jobs','returns'):raise ValueError('unrecognized trusted in-process worker')
+    call=worker.run_jobs if mode=='jobs' else worker.run_returns
+    return call(m,R,project,selected,guards,output,code_only=False)
+
 def load(project,out):
     pf=Path(project).resolve(); home=pf.parent; bad=[]; POL=PL.POLICY; known=set(POL['gates'])|set(POL['raw'])
     try: P=json.loads(pf.read_text())
@@ -189,6 +208,8 @@ def load(project,out):
             run=st['run']
             if not (isinstance(run,list) and len(run)>1 and all(isinstance(x,str) for x in run) and run[0]=='{py}'): bad.append(f'{sid}: the command is a list that starts with {{py}}; only this Python is run')
             if not inside(R/str(st.get('cwd','.')),(R,)): bad.append(f'{sid}: the working folder must be inside the tools')
+            try:coordinator_mode(st)
+            except (ValueError,TypeError,AttributeError) as e:bad.append(f'{sid}: {e}')
             mk=st.get('makes')
             if not isinstance(mk,list) or not mk: bad.append(f'{sid}: a command stage says what it makes')
             for o in mk if isinstance(mk,list) else []:
@@ -438,8 +459,15 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                     tmp=stg/f'inputs-{sid}-{k+1}.json';tmp.write_text(json.dumps(inputs,sort_keys=True));os.chmod(tmp,0o444);os.replace(tmp,stg/'inputs.json')
                     with open(out/'logs'/f'{sid}.log','a') as lf:
                         lf.write(f'--- {now()} run {rid} attempt {k+1}\n'); lf.flush()
-                        try: rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
+                        try:
+                            mode=coordinator_mode(st)
+                            if mode:
+                                r=coordinator_call(mode,m,P,ins,omitted,sd);lf.write('in-process metadata worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
+                            else:rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
                         except subprocess.TimeoutExpired: rc=-1; lf.write('timed out\n')
+                        except (ValueError,OSError,KeyError,TypeError,SystemExit) as e:
+                            if not coordinator_mode(st):raise
+                            rc=2;lf.write('trusted metadata worker refused: '+str(e)[:300]+'\n')
                     lost=[o['id'] for o in st['makes'] if not ((sd/o['path']).is_file() and (sd/o['path']).stat().st_size>0)]
                     # Check actual raw output bytes, not only filename extensions.
                     # Never follow a staged symlink while classifying bytes.
@@ -470,7 +498,8 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                             if o['kind'] in POL['raw'] and media_signature(p):
                                 raise ValueError('media bytes disguised as raw output: '+o['id'])
                             os.chmod(p,0o444)
-                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,[fmt(x,sd) for x in st['run']],began,guard_ids=omitted); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
+                        mode=coordinator_mode(st);ran=['in-process','finish/production_cel_worker.py',mode] if mode else [fmt(x,sd) for x in st['run']]
+                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,ran,began,guard_ids=omitted,execution='in-process-metadata' if mode else 'subprocess'); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
                         for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; receipt {slip}; key {key}",draws=o.get('draws'),guard_parents=omitted)
                         row['state']='RAN'
                 except Exception as x:                              # nothing was recorded: the earlier version is untouched and still the one on record
@@ -483,7 +512,7 @@ def run(project,out=None,quiet=False,release=None,dag=None):
             made[sid]=[o['id'] for o in st['makes']]; row['makes']=made[sid]
             def rerun(t,st=st,cwd=cwd):
                 subprocess.run([fmt(x,t) for x in st['run']],cwd=cwd,capture_output=True); return Path(t)/st['makes'][0]['path']
-            for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),rerun,m,o['id']))
+            for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),None if coordinator_mode(st) else rerun,m,o['id']))
         except Exception as x: row.update(state='FAILED',why=row['why']+[f'the runner could not finish this stage ({type(x).__name__}: {str(x)[:140]}). Nothing it made was recorded']); log('ERROR',row['why'][-1][:160],stage=sid,state='FAILED')
     if dag is not None:
         import dag_scheduler as D, dag_runner_adapter as A, manager as M

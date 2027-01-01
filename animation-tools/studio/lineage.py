@@ -160,9 +160,10 @@ def checks_of(st):
             r=GS.routed(k,g)
             if r: out[f'{k}:{g}']={f:OB.code_of(R/f) for f in r[1]}
     return out
-def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=()):
+def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess'):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
-    A=m.d['artifacts']; o=dict(format='receipt-1',project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
+    if execution not in ('subprocess','in-process-metadata'):raise ValueError('unknown execution receipt')
+    A=m.d['artifacts']; o=dict(format='receipt-1',execution=execution,project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
         inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
     f=Path(folder)/RECEIPT; f.write_text(json.dumps(o,indent=1,sort_keys=True)); os.chmod(f,0o444); return sha(f)
@@ -180,6 +181,10 @@ def broken(m,i,st):
     if sorted(have)!=sorted(tuple(p[x] for x in('id','version','fp','sha256')) for p in a['parents']): return 'broken','its receipt names other inputs than the record'
     if sorted(guard_have)!=sorted(tuple(p[x] for x in ('id','version','fp','sha256')) for p in a.get('guard_parents',[])):return 'broken','its receipt names different guard inputs than the record'
     if (r.get('command'),r.get('cwd'),r.get('makes'))!=(st['run'],st.get('cwd','.'),st['makes']): return 'broken','its receipt is of another command than the project now gives'
+    # The fixed metadata worker ran in the current coordinator, not a shell or subprocess.
+    internal=st['run'][1:2]==['finish/production_cel_worker.py']
+    if r.get('execution','subprocess')!=('in-process-metadata' if internal else 'subprocess'):return 'broken','receipt execution mode differs from declared worker'
+    if internal and r.get('ran')!=['in-process','finish/production_cel_worker.py',st['run'][2]]:return 'broken','internal metadata worker identity differs'
     if any(p.is_symlink() or (p.is_file() and p.stat().st_nlink>1) for p in D.rglob('*')): return 'broken','symbolic or hardlink aliases in the published version'
     if files_in(D)!=r.get('files'): return 'broken','the files of its version are not the ones the run left: something was changed, added or taken away'
     if r['files'].get(os.path.join(*g[3:]),{}).get('sha256')!=a['sha256']: return 'broken','the file on record is not one the run left'
