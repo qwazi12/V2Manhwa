@@ -45,6 +45,7 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # checker file/function, but a finding of one role cannot qualify another.
 # Rule coverage still requires genuine current regression receipt evidence.
 SCENE_SOURCE_EMITTERS={
+    'typed-story-global-physical-work-roster/global-physical-work':('motion/scene_global_physical_work.py',('TSGP-01','TSGP-02')),
     'typed-scene-global-department-join/global-department-join':('studio/scene_global_department_join.py',('TSGD-01','TSGD-02')),
     'typed-scene-global-actor-work-roster/global-actor-work':('assets/scene_actor_global_work.py',('TSAG-01','TSAG-02')),
     'typed-scene-local-environment-roster/scene-environment-roster':('world/scene_environment_roster.py',('TSER-01','TSER-02')),
@@ -237,6 +238,7 @@ SUITES = {
     'scene_actor_global_work':'regress/scene_actor_global_work.py',
     'scene_actor_view_work':'regress/scene_actor_view_work.py',
     'scene_actor_drawing_work':'regress/scene_actor_drawing_work.py',
+    'scene_global_physical_work':'regress/scene_global_physical_work.py',
     'scene_global_department_join':'regress/scene_global_department_join.py',
     'scene_department_join':'regress/scene_department_join.py',
     'scene_runtime_physical_intake':'regress/scene_runtime_physical_intake.py',

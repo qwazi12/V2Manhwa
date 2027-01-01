@@ -16,8 +16,8 @@ from character import skeleton as SK
 
 def docpin(i,k,d,ascii=True):return dict(pin(i,k),sha256=W.sha(W.canon(d,ascii=ascii)+b'\n'))
 
-def build(text,root,with_calibration=False):
-    S,read,*_=pair(text);assembly=SA.compile(S,read);wk,wp,act,ap,prop,pp=fixture(text,S,read)
+def build(text,root,with_calibration=False,source_pair=None):
+    S,read=source_pair if source_pair is not None else pair(text)[:2];assembly=SA.compile(S,read);wk,wp,act,ap,prop,pp=fixture(text,S,read)
     sourcepin=docpin('story-source','story-source',S,False);readingpin=docpin('story-reading','story-reading',read,False);wk.update(normalized=sourcepin,reading=readingpin)
     local=[];rigseen={};propseen={}
     # All scene-local numeric set/rig scopes assembled under one global
@@ -73,6 +73,27 @@ class Tests(unittest.TestCase):
                     if fault!='work_pin':row['work_pin']=docpin(row['work_pin']['id'],Q.KIND,q)
                     with self.subTest(fault=fault):self.assertRaises(ValueError,G.scope,*b)
                 print('global exact physical source',k,'scenes',len(d['scenes']),'actions',len(d['actions']),'contacts',len(d['contacts']),flush=True)
+    def test_single_canonical_scene_only(self):
+        from regress.scene_runtime_sound_roster import single_source
+        with tempfile.TemporaryDirectory() as t:
+            for k in range(2):
+                text,pair0=single_source(k);h=Path(t)/str(k);h.mkdir();args=build(text,h,source_pair=pair0);d=G.scope(*args)
+                self.assertEqual(len(d['scenes']),1);self.assertEqual(d['editorial_cuts'],[]);self.assertFalse(d['production_release'])
+                broken=copy.deepcopy(list(args));broken[4].clear();self.assertRaises(ValueError,G.scope,*broken)
+                broken=copy.deepcopy(list(args));broken[4].append(copy.deepcopy(broken[4][0]));self.assertRaises(ValueError,G.scope,*broken)
+                print('single canonical physical source',k,len(d['actions']),len(d['contacts']),flush=True)
+    def test_exact_static_private_role_producers(self):
+        from studio import run as RUN,department_graph as DG,media_authority as MA
+        modes=[(MW,False),(Q,True),(C,True)]
+        stages=[]
+        for n,(mod,draft) in enumerate(modes):
+            o=mod.declaration('out'+str(n));stages.append(dict(id='s'+str(n),run=['{py}',mod.WORKER,mod.MODE],makes=[o],diagnostic=draft,inputs=['in'+str(i) for i in range({MW.KIND:3,Q.KIND:1,C.KIND:2}[mod.KIND])]))
+        o=G.declaration('all');s=dict(id='all',run=['{py}',G.WORKER,G.MODE],diagnostic=True,makes=[o],inputs=['out0','out1','out2'],needs=['s0','s1','s2'])
+        self.assertEqual(DG.declaration(G.MODE,'all',dict(output_id='all'))[2],[o]);self.assertEqual(MA.roster({'stages':[s]},['all'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],G.MODE)
+        self.assertTrue(RUN.global_physical_work_inputs(s,stages,s['inputs']))
+        s1=dict(s,inputs=['out0','out1'],needs=['s0','s1']);self.assertTrue(RUN.global_physical_work_inputs(s1,stages,s1['inputs']))
+        s2=dict(s,inputs=['out0','out2'],needs=['s0','s2']);self.assertRaises(ValueError,RUN.global_physical_work_inputs,s2,stages,s2['inputs'])
+        bad=copy.deepcopy(stages);bad[1]['diagnostic']=False;self.assertRaises(ValueError,RUN.global_physical_work_inputs,s,bad,s['inputs'])
     def test_private_scope_refused(self):
         with patch.object(G.MA,'active',side_effect=G.MA.Refused('no owner scope')),patch.object(G.PC,'exact') as read,patch.object(G.TREE,'selected_tree') as tree:
             c=NS(m=NS(d={'artifacts':{'x':dict(kind=G.KIND,draft=True,version=1,sha256='a'*64,fp='b'*64)}}),id='x');self.assertEqual(G.gate(c)[0]['verdict'],'NEEDS REVIEW')
