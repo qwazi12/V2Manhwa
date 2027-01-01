@@ -168,6 +168,7 @@ SUITES = {
     'terminal_scene_diagnostic_routes':'regress/terminal_scene_diagnostic_routes.py',
     'typed_story_scene_factory':'regress/typed_story_scene_factory.py',
     'typed_scene_asset_source':'regress/typed_scene_asset_source.py',
+    'scene_actor_intrinsic':'regress/scene_actor_intrinsic.py',
     'typed_scene_prop_intrinsic':'regress/typed_scene_prop_intrinsic.py',
     'scene_design_intent_live':'regress/scene_design_intent_live.py',
     'typed_story_scene_assembly':'regress/typed_story_scene_assembly.py',

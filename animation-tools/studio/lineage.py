@@ -461,6 +461,20 @@ def supplied_background_plate_matches(st,w,files,inputs,guards):
         return [q['kind'] for q in w['selected']]==SBA.PLATE_ROLES and [q['id'] for q in w['selected']]==st['inputs'] and w['source']==w['selected'][3] and w['adoption']==w['selected'][0] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def scene_actor_intrinsic_matches(st,w,files,inputs,guards):
+    """Exact private actor metadata receipt only; actual gate independently replays."""
+    try:
+        from assets import scene_actor_intrinsic as A
+        o=st['makes'][0]
+        if st.get('diagnostic') or st.get('run')!=['{py}',A.WORKER,A.MODE] or o!=A.declaration(o['id']):return False
+        if set(w)!={'format','mode','output','selected','guards','authority','production_release'} or w['format']!=A.RULES or w['mode']!=A.MODE or w['authority']!='APPROVED_CURRENT_SOURCE_ACTOR_INTRINSIC_IDENTITY_AND_RIG_ONLY_NO_PLACEMENT_OR_PHYSICAL_STATE' or w['production_release'] is not False:return False
+        if set(files)!={o['path']} or w['output']!=dict(o,sha256=files[o['path']]['sha256']):return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid exact receipt roster')
+            return {q['id']:q for q in rows}
+        return A.roles(q['kind'] for q in w['selected'] if q['kind']!='code') and [q['id'] for q in w['selected'] if q['kind']!='code']==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def supplied_background_media_matches(st,w,files,inputs,guards):
     """Receipt structure only; actual media gate remains independently required."""
     try:
@@ -593,6 +607,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
     if RUN.coordinator_mode(st) in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (execution!='in-process-metadata' or not supplied_projection_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied projection receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (execution!='in-process-metadata' or not supplied_background_plate_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied plate materialization receipt missing or wrong')
+    if RUN.coordinator_mode(st)==RUN.SCENE_ACTOR_INTRINSIC_MODE and (execution!='in-process-metadata' or not scene_actor_intrinsic_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact actor intrinsic metadata receipt missing or wrong')
     if RUN.coordinator_mode(st) in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (execution!='in-process-metadata' or not supplied_background_media_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied background actual observation/adoption receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE and (execution!='in-process-metadata' or not supplied_background_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied background metadata receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.OPTICAL_METRIC_REQUEST_MODE and (execution!='in-process-metadata' or not optical_metric_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact native metric metadata request receipt missing or wrong')
@@ -622,6 +637,7 @@ def broken(m,i,st):
     if mode and r.get('ran')!=['in-process',st['run'][1],mode]:return 'broken','internal worker identity differs'
     if mode in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (a.get('draft') or not supplied_projection_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied projection receipt missing or wrong'
     if mode==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (a.get('draft') or not supplied_background_plate_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied plate materialization receipt missing or wrong'
+    if mode==RUN.SCENE_ACTOR_INTRINSIC_MODE and (a.get('draft') or not scene_actor_intrinsic_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact actor intrinsic metadata receipt missing or wrong'
     if mode in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (a.get('draft') or not supplied_background_media_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied background actual observation/adoption receipt missing or wrong'
     if mode==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE and (a.get('draft') or not supplied_background_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied background metadata receipt missing or wrong'
     if mode==RUN.OPTICAL_METRIC_REQUEST_MODE and (a.get('draft') or not optical_metric_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'

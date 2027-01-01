@@ -45,4 +45,41 @@ class Tests(unittest.TestCase):
             c=NS(m=NS(d={'artifacts':{'x':dict(kind=A.KIND,draft=False,version=1,sha256='a'*64,fp='b'*64)}}),id='x');self.assertEqual(A.gate(c)[0]['verdict'],'NEEDS REVIEW');read.assert_not_called()
             with self.assertRaises(ValueError):A.stage(None,None,None,[],[],None,{},approved_media=True)
             read.assert_not_called()
+    def test_registered_private_actor_route(self):
+        from studio import run as RUN,department_graph as DG,studio_app as APP,policy as POL,gateset as GS,lineage as LN,registry as REG
+        from assets import scene_actor_intrinsic as A
+        self.assertEqual(RUN.SCENE_ACTOR_INTRINSIC_MODE,A.MODE)
+        self.assertIn(A.MODE,RUN.MEDIA_MODES);self.assertIn(A.MODE,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(A.MODE,RUN.CODE_GUARD_MODES)
+        self.assertNotIn(A.MODE,RUN.SUPPLIED_BACKGROUND_MEDIA_MODES)
+        self.assertEqual(POL.POLICY['gates'][A.KIND],{'actor-intrinsic-binding':A.RULES})
+        g,code=GS.routed(A.KIND,'actor-intrinsic-binding');self.assertIs(g,A.gate);self.assertIn(A.WORKER,code);self.assertTrue(all((ROOT/p).is_file() for p in code))
+        for n in (1,2):
+            kinds=[A.S.SOURCE,A.S.WORK,A.OA.KIND]+list(A.ROLES.values())*n
+            names=['input-'+str(i) for i in range(len(kinds))]
+            o=A.declaration('bound-'+str(n));st=dict(id='actor-stage',run=['{py}',A.WORKER,A.MODE],inputs=names,makes=[o])
+            self.assertEqual(DG.declaration(A.MODE,'actor-stage',dict(output_id=o['id'])),(A.WORKER,'character-design',[o]))
+            self.assertEqual(RUN.coordinator_mode(st),A.MODE)
+            self.assertEqual(A.MA.roster({'stages':[st]},['actor-stage'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],A.MODE)
+            with patch.object(A.PC,'exact',side_effect=AssertionError('unexpected private read')) as read:
+                with self.assertRaisesRegex(ValueError,'code-only'):
+                    RUN.coordinator_call(A.MODE,None,{'stages':[st]},names,[],None,declared=o)
+                with self.assertRaises(ValueError):
+                    RUN.coordinator_call(A.MODE,None,{'stages':[st]},names,[],None,declared=o,approved_media=True)
+                with self.assertRaisesRegex(ValueError,'private actor ancestry'):
+                    APP.verify_data_graph({'stages':[st]})
+                read.assert_not_called()
+            rows=[pin(i,k,'a'*64) for i,k in zip(names,kinds)]
+            files={o['path']:{'sha256':'b'*64}}
+            proof=dict(format=A.RULES,mode=A.MODE,output=dict(o,sha256='b'*64),selected=rows,guards=[],authority='APPROVED_CURRENT_SOURCE_ACTOR_INTRINSIC_IDENTITY_AND_RIG_ONLY_NO_PLACEMENT_OR_PHYSICAL_STATE',production_release=False)
+            self.assertTrue(LN.scene_actor_intrinsic_matches(st,proof,files,rows,[]))
+            for bad in ('foreign','missing','draft','guard','claim'):
+                b=copy.deepcopy(st);w=copy.deepcopy(proof)
+                if bad=='foreign':w['selected'][0]['sha256']='c'*64
+                elif bad=='missing':w['selected'].pop()
+                elif bad=='draft':b['diagnostic']=True
+                elif bad=='guard':w['guards']=[w['selected'].pop()]
+                else:w['production_release']=True
+                self.assertFalse(LN.scene_actor_intrinsic_matches(b,w,files,rows,[]))
+            for bad in (dict(diagnostic=True),dict(guard_inputs=['foreign']),dict(inputs=names[:-1]),dict(inputs=names[:-1]+[names[0]])):
+                with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,**bad))
 if __name__=='__main__':unittest.main()

@@ -153,6 +153,10 @@ def declaration(mode,sid,params):
         from world import environment_layout_seed as ES
         need(set(params)=={'output_id'},'exact source environment layout seed identity')
         return ES.WORKER,'background',[ES.declaration(params['output_id'])]
+    if mode==RUN.SCENE_ACTOR_INTRINSIC_MODE:
+        from assets import scene_actor_intrinsic as A
+        need(set(params)=={"output_id"},"exact actor intrinsic binding identity")
+        return A.WORKER,"character-design",[A.declaration(params["output_id"])]
     if mode in RUN.TYPED_SCENE_PROP_MODES:
         from world import scene_prop_intrinsic as A
         need(set(params)=={'output_id'},'exact source intrinsic prop review identity')
@@ -854,6 +858,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode==RUN.BACKGROUND_SEED_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(len(selected)==1 and kinds[selected[0]]=='background-layout-authoring-request' and set(selected)==available,'exact current native layout authoring request only')
+        if mode==RUN.SCENE_ACTOR_INTRINSIC_MODE:
+            from assets import scene_actor_intrinsic as A
+            kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}
+            need(A.roles(kinds[i] for i in selected) and set(selected)==available,"exact current source actor roles and independent approved design/rig/pose evidence required")
         if mode in RUN.TYPED_SCENE_PROP_MODES:
             from world import scene_prop_intrinsic as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
