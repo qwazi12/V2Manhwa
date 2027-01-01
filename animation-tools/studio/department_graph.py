@@ -110,6 +110,10 @@ SINGLE={
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 NATIVE_TRACK_MODES={'actor-visibility':('world/visibility_worker.py',None,'actor-visibility.json'),'actor-state-tracks':('world/track_worker.py','actors','actor-state-tracks.json'),'air-tracks':('world/track_worker.py','air','air-tracks.json')}
 def declaration(mode,sid,params):
+    if mode=='shot-plan':
+        from studio import role_output as RO
+        need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact native shot plan output identity or deterministic scope required')
+        i=params['output_id'];return 'finish/shot_plan.py','planning',[dict(id=i,kind='shot-plan',path=RO.scoped(i,'shots.json') if params.get('scoped') else 'shots.json')]
     if mode in NATIVE_TRACK_MODES:
         from studio import role_output as RO
         need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact native track output identity or deterministic scope required')
@@ -1790,6 +1794,19 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(sorted(kinds[i] for i in selected)==sorted(['story-source','story-reading','plan-2','motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin','data']),'exact selected source/native wind/ambient request roles')
             st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}','--diagnostic'];st['diagnostic']=True
+        if mode=='shot-plan':
+            from collections import Counter
+            from finish import local_audio_scope as LA
+            from motion import grounded_turn_force_authority as GTRF
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
+            intent=[k for k in ('audio-intent',*sorted(LA.KINDS)) if cnt[k]]
+            # This ordinary snapshot compiler supports exact effects-only
+            # local scope (and legacy explicit wordless intent); any actual
+            # global narration archive still requires its dedicated source
+            # worker and exact actual reader gate. No arbitrary raw audio.
+            need(len(intent)==1 and cnt==Counter({'plan-2':1,'stage':1,'motion':1,intent[0]:1}) and set(guard)<={GTRF.KIND} and sum(guard.values())<=1,'exact selected source-local shot plan/stage/motion/effects intent required; only exact turn qualification guard permitted')
+            st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}']+(['--output-id',makes[0]['id']] if q['params'].get('scoped') else [])
         if mode in NATIVE_TRACK_MODES:
             from collections import Counter
             from world import air_model_qualification as AQ
@@ -1816,7 +1833,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
         if mode in (RUN.SOURCE_WEATHER_WORK_MODE,RUN.CHAPTER_LOCAL_AUDIO_WORK_MODE,RUN.CHAPTER_GLOBAL_AUDIO_WORK_MODE,RUN.CHAPTER_COVERAGE_MODE,RUN.CHAPTER_ENVIRONMENT_MODE,RUN.CHAPTER_LOCAL_SCOPE_MODE,RUN.SCENE_FINISHING_WORK_MODE,RUN.SCENE_GLOBAL_DEPARTMENT_JOIN_MODE,RUN.SCENE_ENVIRONMENT_ROSTER_MODE,RUN.SCENE_GLOBAL_PHYSICAL_WORK_MODE,RUN.SCENE_GLOBAL_ACTOR_WORK_MODE,RUN.SCENE_RUNTIME_CALIBRATION_MODE,RUN.SCENE_RUNTIME_ACOUSTIC_WORK_MODE,RUN.SCENE_DEPARTMENT_JOIN_MODE,RUN.SCENE_ACTOR_VIEW_WORK_MODE,RUN.SCENE_RUNTIME_PHYSICAL_MODE,RUN.SCENE_ACTOR_DRAWING_WORK_MODE,RUN.SCENE_ENVIRONMENT_VIEW_MODE,RUN.SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE,RUN.SCENE_RUNTIME_SOUND_ROSTER_MODE,RUN.SCENE_RUNTIME_SOUND_MODE,RUN.SCENE_ENVIRONMENT_MODE,RUN.SCENE_RUNTIME_CAMERA_MODE,RUN.SCENE_RUNTIME_MOTION_MODE,RUN.POPULATION_MODE,RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.SCENE_NARRATION_REVIEW_MODE,RUN.SCENE_LOCAL_NARRATION_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
-        legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','hand-point-proof','passive-support-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
+        legacy=mode in ('shot-plan','prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','hand-point-proof','passive-support-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
         if legacy:
             # These exact CLI workers use selected inputs plus naturally
             # checked omitted siblings; explicit coordinator guard declarations

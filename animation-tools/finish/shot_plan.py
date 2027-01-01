@@ -161,9 +161,11 @@ def gate(c):
         return result
     except (ValueError,TypeError,KeyError,AttributeError,OSError) as e:return [row('FAIL',str(e))]
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--output-id');a=p.parse_args()
     try:
-        path,h,E=W.snapshot(a.inputs);ids,n=picks(E);d,_=compile_entries(E,ids,n);W.fresh(path,h,E);out=Path(a.output);W.atomic_output(out,{'shots.json':canon(d)+b'\n'})
+        path,h,E=W.snapshot(a.inputs);ids,n=picks(E);d,_=compile_entries(E,ids,n);W.fresh(path,h,E);out=Path(a.output)
+        from studio import role_output as RO
+        name=RO.scoped(a.output_id,'shots.json') if a.output_id is not None else 'shots.json';W.atomic_output(out,{name:canon(d)+b'\n'})
     except (ValueError,KeyError,TypeError,OSError) as e:print('REFUSED:',e);return 2
     return 0
 REGISTRY=[dict(id='NATIVE-SHOTS',family='native-shots',purpose='exact reusable source and narration to native cuts',applies_to=['studio'],inputs=['plan-2','stage-1','motion-3','audio-intent-1','narration-set-1'],unit='artifact',tolerance='exact native frame and source lineage',tolerance_source='canonical registered input replay',department='planning',severity='blocking',checker='finish/shot_plan.py',controls=['shot_plan:test_wordless_registered','sound_editorial:test_source_authored_mix_targets_two_native_scopes'],faults=['sound_editorial:test_source_authored_mix_targets_two_native_scopes','shot_plan:test_faults','shot_plan:test_spoken_cross_cut_rejected','shot_plan:test_unrelated_turn_authority_guard_cannot_supply_native_shots'])]

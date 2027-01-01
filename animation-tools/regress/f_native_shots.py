@@ -23,6 +23,35 @@ class Tests(unittest.TestCase):
             x,al=S.compile_entries(E,{k:k for k in S.ROLES});self.assertIsNone(al);self.assertEqual(x['shots'],[dict(id='01',i=[0,720])]);self.assertFalse(x['narration'])
             p=put('shot-plan','shot-plan',x,list(S.ROLES));g=G.run_gates(m,'shot-plan',P.POLICY,G.Ctx(R,{},p,m=m,id='shot-plan'));self.assertEqual(g['shots'],'PASS')
             x['shots'][0]['i'][1]-=10;p=put('shot-plan','shot-plan',x,list(S.ROLES));g=G.run_gates(m,'shot-plan',P.POLICY,G.Ctx(R,{},p,m=m,id='shot-plan'));self.assertEqual(g['shots'],'FAIL')
+    def test_scoped_department_shots_two_current_numeric_inputs(self):
+        from studio import department_graph as D,role_output as RO
+        from unittest.mock import patch
+        import run as RUN
+        from motion import grounded_turn_force_authority as GTRF
+        with tempfile.TemporaryDirectory(prefix='scoped-shots-') as d:
+            h=Path(d).resolve();m=Manifest(h/'manifest.json',project='scoped-shots');project=dict(name=m.project,fps=[24,48,60],stages=[])
+            requests=[]
+            for n in (0,1):
+                E={};ids=[]
+                for (role,(k,_)),v in zip(S.ROLES.items(),self.docs(n)):
+                    i=f'{role}-{n}';ids.append(i);f=h/(i+'.json');f.write_bytes(S.canon(v));m.register(i,k,f.name)
+                    a=m.d['artifacts'][i];E[i]=dict(path=str(f),kind=k,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],draws=a.get('draws'),draft=False,parents=a['parents'])
+                    project['stages'].append(dict(id=i,department='planning',run=['{py}','fixture.py'],needs=[],makes=[dict(id=i,kind=k,path=i+'.json')]))
+                q=dict(id=f'shot-stage-{n}',mode='shot-plan',needs=ids,inputs=ids,params=dict(output_id=f'shots-{n}',scoped=True));requests.append(q)
+                sp=h/('snapshot-'+str(n)+'.json');sp.write_bytes(S.canon(E));out=h/('attempt-'+str(n));out.mkdir()
+                # Actual existing CLI body and independent registered gate
+                # on two unrelated numeric inputs, no media or fake source grant.
+                with patch.object(sys,'argv',['shot_plan.py','--inputs',str(sp),'--output',str(out),'--output-id',q['params']['output_id']]):self.assertEqual(S.main(),0)
+                path=RO.scoped(q['params']['output_id'],'shots.json');f=out/path;self.assertTrue(f.is_file());self.assertEqual([x for x in out.rglob('*') if x.is_file()],[f])
+                i=q['params']['output_id'];m.register(i,'shot-plan',str(f.relative_to(h)),parents=ids)
+                self.assertEqual(G.run_gates(m,i,P.POLICY,G.Ctx(R,{},f,m=m,id=i))['shots'],'PASS')
+            p=D.extend(project,requests,h)['project'];a,b=p['stages'][-2:]
+            for st in (a,b):
+                self.assertIsNone(RUN.coordinator_mode(st));self.assertEqual(st['run'],['{py}','finish/shot_plan.py','--inputs','{inputs}','--output','{stage}','--output-id',st['makes'][0]['id']])
+                self.assertEqual(st['makes'][0]['path'],RO.scoped(st['makes'][0]['id'],'shots.json'))
+            self.assertNotEqual(a['makes'][0]['path'],b['makes'][0]['path'])
+            for bad in (dict(requests[0],inputs=requests[0]['inputs'][:-1]),dict(requests[0],params={'output_id':'x','path':'arbitrary'}),dict(requests[0],inputs=[*requests[0]['inputs'][:-1],'intent-1'])):
+                with self.assertRaises(ValueError):D.extend(project,[bad],h)
     def test_unrelated_turn_authority_guard_cannot_supply_native_shots(self):
         from motion import grounded_turn_force_authority as GTRF
         for k in (0,1):
