@@ -219,6 +219,9 @@ def duck_intent_gate(c):
 def chapter_source_integrity_gate(c):
     from series import source_integrity as SI
     return SI.gate(c)
+def approved_native_state_join_gate(c):
+    from world import approved_native_state_join as NJ
+    return NJ.gate(c)
 def aperture_work_gate(c):
     from world import aperture_work as APW
     return APW.gate(c)
@@ -280,6 +283,7 @@ ROUTES={
  'approved-source-continuity':{'approved-source-continuity':(CR.source,CONT_CODE+['studio/plan_compilation.py','finish/production_cels.py','finish/production_cel_worker.py'])},
  'approved-continuity-authoring':{'approved-continuity-authoring':(CR.author,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py']),'source-authority':(CAUTH.gate,CONT_CODE+['studio/signer.py','finish/production_cels.py','world/actor_state.py'])},
  ACC.KIND:{'approved-continuity-compile':(ACC.gate,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py'])},
+ 'approved-native-state-join':{'native-state-join':(approved_native_state_join_gate,['world/approved_native_state_join.py','world/native_continuity_proof.py','world/approved_continuity_compile.py','world/approved_world_compile.py','world/air_model_qualification.py','world/source_state_effects.py','world/visibility_worker.py','world/actor_state.py','world/prop_production.py','studio/manifest.py','studio/signer.py'])},
  'aperture-work':{'aperture-work':(aperture_work_gate,['world/aperture_work.py','motion/stage.py','motion/layout_approved.py','world/source_state_effects.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
  'precipitation-retention-model':{'precipitation-retention-model':(precipitation_retention_gate,['world/precipitation_retention.py','world/precipitation_model_qualification.py','finish/qualified_precipitation_work.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py'])},
  'qualified-precipitation-work':{'qualified-precipitation-work':(qualified_precipitation_work_gate,['finish/qualified_precipitation_work.py','world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','finish/native_guides.py','finish/native_guide_worker.py','finish/layerplan.py','grey3d/motion3_clock.py','studio/manifest.py'])},
@@ -511,7 +515,7 @@ ROUTES={
  'xsheet':{'xsheet':(XS.gate,['finish/xsheet.py','finish/cel_performance_binding.py','finish/performance_exposure.py','plan/planner.py','plan/story.py','motion/worker.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'picture-plan':{'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'sound-plan':{'soundplan':(SP.gate,['finish/soundplan.py','finish/xsheet.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','gates/rendered.py'])},
- 'renderrequest':{'request':(approved_render_request_gate,['render/request.py','render/request_production.py','world/prop_production.py','studio/manifest.py','studio/signer.py','gates/rendered.py'])},
+ 'renderrequest':{'request':(approved_render_request_gate,['render/request.py','render/request_production.py','world/approved_native_state_join.py','world/prop_production.py','studio/manifest.py','studio/signer.py','gates/rendered.py'])},
  'renderresult':{'backend':(RB.gate,['render/backends.py','render/request.py','gates/rendered.py'])},
  'bloodshot-raster':{'bloodshot-raster':(BS.raster_gate,BLOOD+['studio/source_review_identity.py','render/raster_source_evidence.py','studio/media_authority.py','assets/historical_character_archive.py']),'raster-source-evidence':(NRS.gate,BLOOD+['studio/source_review_identity.py','render/raster_source_evidence.py','render/native_raster_worker.py','finish/semantic_raster_binding.py','render/native_raster_materialize.py','render/raster_provenance.py','finish/semantic_raster_binding.py','studio/media_authority.py','assets/historical_character_archive.py'])},
  'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD+['studio/source_review_identity.py','render/raster_source_evidence.py','studio/media_authority.py','assets/historical_character_archive.py']),'raster-provenance':(RPV.gate,['studio/source_review_identity.py','render/raster_source_evidence.py','studio/media_authority.py','assets/historical_character_archive.py','render/ordinary_auxiliary.py','render/raster_provenance.py','finish/semantic_raster_binding.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','finish/production_cels.py','finish/art_execution.py','studio/art_terminal_verifier.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},

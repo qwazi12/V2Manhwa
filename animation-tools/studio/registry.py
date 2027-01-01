@@ -50,6 +50,7 @@ SUITES = {
     'approved_world_compile':'regress/approved_world_compile.py',
     'approved_wind':'regress/approved_wind.py',
     'local_sfx_ducking':'regress/local_sfx_ducking.py',
+    'approved_native_state_join':'regress/approved_native_state_join.py',
     'f6_foot_roll_lazy':'regress/f6_foot_roll_lazy.py',
     'f_prop_raster_requests':'regress/f_prop_raster_requests.py',
     'aperture_work':'regress/aperture_work.py',

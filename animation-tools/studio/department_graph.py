@@ -66,6 +66,7 @@ SINGLE={
  'approved-wind-contract':(RUN.APPROVED_WIND_WORKER,'world','wind-contract','wind-contract.json'),
  'approved-wind-pin':(RUN.APPROVED_WIND_WORKER,'world','wind-pin','wind-pin.json'),
  'approved-wind-field':(RUN.APPROVED_WIND_WORKER,'world','wind-field','wind-field.json'),
+ 'approved-native-state-join':(RUN.STATE_JOIN_WORKER,'world','approved-native-state-join','approved-native-state-join.json'),
  'aperture-work':(RUN.APERTURE_WORKER,'world','aperture-work','aperture-work.json'),
  'precipitation-retention-model':(RUN.PRECIP_RETENTION_WORKER,'effects','precipitation-retention-model','precipitation-retention-model.json'),
  'qualified-precipitation-work':(RUN.QUAL_PRECIP_WORKER,'effects','qualified-precipitation-work','qualified-precipitation-work.json'),
@@ -523,6 +524,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             if mode==RUN.NATIVE_WSP_MODE:
                 need(all(cnt[k]==1 for k in ('story-source','story-reading','plan-2','stage')) and cnt['motion']<=1 and cnt['data']>=2 and not guard,'exact typed source/reading/plan/stage, raw target and signed packet plus claim evidence selected')
             else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'data':1,'world-source-evidence':1}) and guard==Counter({'approved-continuity-compile':1}),'exact reviewed raw directive and continuity guard roles')
+        if mode==RUN.STATE_JOIN_MODE:
+            from world import approved_native_state_join as NJ
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
+            need(cnt.pop('skeleton',0)>0 and cnt==Counter(NJ.ROLES.values()) and set(selected)==available,'exact current approved independent native state join roles')
         if mode==RUN.APERTURE_MODE:
             from world import aperture_work as APW
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

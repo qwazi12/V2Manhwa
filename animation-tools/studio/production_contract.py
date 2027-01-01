@@ -194,14 +194,15 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if native:
         r('source-continuity-requirements','world','source-continuity-requirements',direct=('plan',),workers=('world/continuity_record.py',))
         r('approved-source-continuity','world','approved-source-continuity',direct=('plan','source-continuity-requirements'),workers=('world/continuity_record.py',))
-        r('source-continuity','world','source-continuity',direct=('plan',),guards=('source-continuity-requirements',),mode='diagnostic',workers=('world/continuity_record.py',))
+        r('source-continuity','world','source-continuity',direct=('plan',),guards=('source-continuity-requirements',),mode='diagnostic',optional=True,workers=('world/continuity_record.py',))
         r('continuity-author-source','world','data',mode='source')
         r('continuity-author-review','world','data',mode='source')
         r('approved-continuity-authoring','world','approved-continuity-authoring',direct=('plan','stage','approved-source-continuity','continuity-author-source'),guards=('continuity-author-review',),workers=('world/continuity_record.py',))
         r('approved-continuity-compile','world','approved-continuity-compile',direct=('plan','stage','motion','approved-source-continuity','approved-continuity-authoring'),workers=('world/approved_continuity_compile.py',))
-        r('continuity-authoring','world','continuity-authoring',direct=('plan','stage','source-continuity','continuity-author-source'),guards=('continuity-author-review',),mode='diagnostic',workers=('world/continuity_record.py',))
-        r('continuity-compile','world','continuity-world-compile',direct=('plan','stage','motion','source-continuity','continuity-authoring'),mode='diagnostic',workers=('world/continuity_record.py',))
-        r('native-continuity-proof','world','native-continuity-proof',direct=('plan','stage','motion','camera','source-continuity','continuity-authoring','continuity-compile','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','source-state-effects','prop-continuity',*rigs),guards=tuple(arts),mode='diagnostic',workers=('world/continuity_record.py',))
+        r('continuity-authoring','world','continuity-authoring',direct=('plan','stage','source-continuity','continuity-author-source'),guards=('continuity-author-review',),mode='diagnostic',optional=True,workers=('world/continuity_record.py',))
+        r('continuity-compile','world','continuity-world-compile',direct=('plan','stage','motion','source-continuity','continuity-authoring'),mode='diagnostic',optional=True,workers=('world/continuity_record.py',))
+        r('native-continuity-proof','world','native-continuity-proof',direct=('plan','stage','motion','camera','source-continuity','continuity-authoring','continuity-compile','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','source-state-effects','prop-continuity',*rigs),guards=tuple(arts),mode='diagnostic',optional=True,workers=('world/continuity_record.py',))
+    if native:r('approved-native-state-join','world','approved-native-state-join',direct=('source-normalized','reading-comparison','plan','stage','motion','camera','approved-source-continuity','approved-continuity-compile','world-compile','world-directives','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','air-model-calibration','prop-continuity-production',*rigs),workers=('world/approved_native_state_join.py',))
     r('wind-authoring-source','world','data',mode='source')
     if native:
         r('wind-transition-review-packet','world','data',mode='source')
@@ -372,7 +373,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # roles. Actual source cel/background ancestry is REQUIRED, but the typed
     # binding gap is reported separately below. Never pretend ancestry proves
     # that renderer actually consumed the pixels.
-    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',),workers=('render/request_production.py',))
+    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join',) if native else ())),workers=('render/request_production.py',))
     if native:
         r('prop-render-work','render','prop-render-work',direct=('render-request','background-layout','prop-continuity-production','stage','actor-tracks','environment-props'),workers=('render/prop_render_work.py',))
         r('prop-layer-scope','render','prop-layer-scope',direct=('render-request','prop-render-work'),workers=('render/prop_layer_scope.py',))
@@ -474,6 +475,7 @@ GATE_FLOOR={
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
+ 'approved-native-state-join':{'native-state-join'},
  'prop-raster-request-set':{'prop-raster-requests'},
  'aperture-work':{'aperture-work'},
  'precipitation-retention-model':{'precipitation-retention-model'},
@@ -628,6 +630,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
+    if role=='approved-native-state-join':return role
     if role in ('aperture-work','precipitation-retention-model','qualified-precipitation-work','precipitation-model-request','precipitation-model-qualification'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
     if (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')

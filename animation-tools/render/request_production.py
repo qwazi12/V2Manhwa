@@ -5,7 +5,7 @@ from motion import worker as W
 from studio import role_output as RO
 from render import request as RQ
 from manifest import Manifest
-MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-2'
+MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-3'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
@@ -16,7 +16,8 @@ def roles(rec,selected,guards):
     need(all(len(by[k])==1 for k in ('motion','camera','xsheet','picture-plan')) and by['asset-pack'] and sum(map(len,by.values()))==len(chosen),'exact selected movement/camera/exposure/picture/design pack roles required')
     proof=[i for i in g if rec[i][1]['kind']=='prop-continuity-production']
     need(all(rec[i][1].get('draft') is False for i in chosen),'all selected inputs must be explicit non-draft records')
-    need(len(proof)==1 and len(g)==1 and rec[proof[0]][1].get('draft') is False,'exact one current non-draft independent prop proof must be guard-only')
+    joined=[i for i in g if rec[i][1]['kind']=='approved-native-state-join']
+    need(len(proof)==1 and len(joined)<=1 and len(g)==1+len(joined) and all(rec[i][1].get('draft') is False for i in proof+joined),'exact current non-draft independent prop and optional native state proof must be guard-only')
     need(not (set(chosen)&set(g)),'selected/guard overlap')
     return dict(movement=by['motion'][0],camera=by['camera'][0],xsheet=by['xsheet'][0],layerplan=by['picture-plan'][0],designs=by['asset-pack']),proof[0]
 def proof_identity(packet,rec,r):
@@ -32,6 +33,14 @@ def derive(m,c,rec,selected,guards):
     findings=PPP.gate(Ctx(c.root,c.project,m.file(proof),m=m,id=proof))
     need(findings and all(f['verdict'] in ('PASS','NOT APPLICABLE') for f in findings) and any(f['verdict']=='PASS' for f in findings),'independent current prop native proof not clear')
     proof_identity(W.exact_json(m.file(proof).read_bytes(),'prop proof'),rec,r)
+    join=[i for i in guards if rec[i][1]['kind']=='approved-native-state-join']
+    native=any(st.get('run',[None,None])[:2]==['{py}','motion/approved_native.py'] for st in c.project.get('stages',[]))
+    need(not native or len(join)==1,'native request requires exact current approved native state join guard')
+    if join:
+        from world import approved_native_state_join as NJ
+        j=join[0];f=NJ.gate(Ctx(c.root,c.project,m.file(j),m=m,id=j));need(f and all(q['verdict']=='PASS' for q in f),'independent current native state join not clear')
+        v=W.exact_json(m.file(j).read_bytes(),'current independent state join')
+        need(all(v['roles'][k]==PC.pin(rec[i][1]) for k,i in [('motion',r['movement']),('camera',r['camera']),('prop-proof',proof)]),'foreign world join guard scope')
     return RQ.build(m,POLICY,r)
 def stage(m,root,project,selected,guards,output,declared):
     declaration(declared);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
