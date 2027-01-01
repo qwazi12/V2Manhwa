@@ -35,4 +35,16 @@ class Tests(unittest.TestCase):
                     B,W=check(bad);self.assertIsNone(W);self.assertTrue(any(x['check']=='identity' and actual in x['thing'] for x in B),B)
                     F=self.actual(bad);self.assertTrue(any(r['rule']=='WORLD-identity' and r['verdict']=='FAIL' and actual in r['observed'] for r in F),F)
                     self.assertFalse(any(r['verdict']=='PASS' for r in F))
+    def test_future_event_target_validated_without_executing_outside_clock(self):
+        for k in (0,1):
+            d,who,prop,place,state=scene(k);d['events'][0]['t']=3
+            # A known future event remains valid, but is not executed or
+            # retimed inside the observed two-second world.
+            B,W=check(d);self.assertEqual(B,[]);self.assertEqual(W.at(prop,2)['state']['condition'],'unchanged');self.assertEqual(W.log,[])
+            self.assertEqual([(r['rule'],r['verdict']) for r in self.actual(d)],[('WORLD','PASS')])
+            for target in ('unregistered-target',place,None):
+                with self.subTest(k=k,target=target):
+                    bad=copy.deepcopy(d);bad['events'][0]['effects'][0]['id']=target
+                    B,W=check(bad);self.assertIsNone(W);self.assertTrue(any(x['check']=='identity' and x['time']==3 and x['thing']==str(target) for x in B),B)
+                    F=self.actual(bad);self.assertTrue(any(r['rule']=='WORLD-identity' and r['verdict']=='FAIL' for r in F),F)
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -14,6 +14,19 @@ def check(d):
     for i in set(ids):
         if ids.count(i)>1: bad(0,i,'identity','two things share this name','give each its own')
     if B: return B,None
+    # World.apply resolves only entities, not place IDs. Validate the whole
+    # authored target roster before simulation: camera/end-time truncation
+    # must never hide an unknown target in an otherwise persistent world.
+    entity_ids={q['id'] for q in d['entities']}
+    for ev in d['events']:
+        effects=ev['effects']
+        if not isinstance(effects,list):
+            bad(ev['t'],'event','identity','event effects are not a target roster','supply the exact entity targets');continue
+        for x in effects:
+            i=x.get('id') if isinstance(x,dict) else None
+            if not isinstance(i,str) or i not in entity_ids:
+                bad(ev['t'],str(i),'identity','an event touches something that does not exist as an entity','add it or correct the name')
+    if B: return B,None
     try: W=World(d)
     except KeyError as e: bad(0,str(e),'identity','an event touches something that does not exist','add it or correct the name'); return B,None
     T=np.arange(0,W.end,1/24); ex={x['id']:x for x in d['laws'].get('exceptions',[])}

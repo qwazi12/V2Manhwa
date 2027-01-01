@@ -420,7 +420,7 @@ POLICY=dict(
   'design':{'sheetdata':rigcontract.SHEET_RULES,   # model sheet data: complete and well formed (gates/rigcontract.py)
             'design':'owner-design-1'},           # and it is the design: only the owner's signature says so
   'rig':   {'rig':rigcontract.RULES},             # a rig contract set: every contract is, number for number, a model sheet on record as its input
-  'world': {'world':'world-1'},                   # a world file passes the world gate (scale, collision, support, cause, continuity, light, camera)
+  'world': {'world':'world-2'},                   # a world file passes the world gate (scale, collision, support, cause, continuity, light, camera)
   'character-sheet':{'character-sheet':_SH.VERSION},   # a whole character sheet; the owner's signature is in the sheet itself and this gate checks it (character/sheet.py)
   'skeleton':{'skeleton':_SK.VERSION+'+'+bodies.RULES},   # built from the sheet on record
   'articulation':{'articulation':_AR.VERSION},    # every pose and view put together and approved: before this passes the character is not animated (character/articulation.py readiness)

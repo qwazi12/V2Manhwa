@@ -539,7 +539,7 @@ def world_rule(name, purpose, applies_to, tests):
 
 WORLD = family('world', 'world/qa.py', 'check', ['environment'], ['world file'], 'layout', gate='world', rules=[
     world_rule('missing fact', 'every place and thing states its facts and source', ['environment', 'prop', 'material'], ['fact left out']),
-    rule('WORLD-identity','every thing is one thing with one id','see checker','in checker','world_identity:test_two_unique_actor_worlds_and_event_targets','world_identity:test_duplicate_and_unknown_event_target_fail_exact_identity',token='identity',applies_to=['prop','character']),
+    rule('WORLD-identity','every thing is one thing with one id','see checker','in checker','world_identity:test_two_unique_actor_worlds_and_event_targets world_identity:test_future_event_target_validated_without_executing_outside_clock','world_identity:test_duplicate_and_unknown_event_target_fail_exact_identity world_identity:test_future_event_target_validated_without_executing_outside_clock',token='identity',applies_to=['prop','character']),
     world_rule('world law', 'magic has a law', ['effect', 'force'], ['magic with no law']),
     world_rule('scale', 'people and things are a believable size', ['character', 'prop', 'environment'], ['giant in a normal street', 'door too low for them', 'drawn too big']),
     world_rule('collision', 'nobody walks through things', ['collision'], ['walks through a wall']),
