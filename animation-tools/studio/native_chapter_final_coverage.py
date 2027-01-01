@@ -32,7 +32,7 @@ def units(proof):
         out[rule]=f
     return out
 
-def live(m,project,root,pack,policy,findings,projection,inputs):
+def live(m,project,root,pack,policy,findings,projection,inputs=None):
     import gateset as GS
     from series import approved_chapter_coverage as A
     from motion import worker as W
@@ -55,8 +55,8 @@ def live(m,project,root,pack,policy,findings,projection,inputs):
             need(film.get('id') in D and NR.declared_current(m,pack['files'],film['id'],D[film['id']]) and {p,i}<=m._all_upstream(film['id']),'foreign final delivery ancestry')
     c=GS.Ctx(root,project,m.file(i),m=m,id=i);need(NC.verify_guard(m,c,p,[i])==i,'current approved chapter replay failed')
     a=m.d['artifacts'][i];rv=policy['gates'][A.KIND][A.KIND];route=GS.routed(A.KIND,A.KIND)
-    need(route and route[0] is A.gate and rv==A.RULES and GS.witness(m)(i,a['version'],a['fp'],A.KIND,rv)=='PASS','current exact independent machine witness absent')
-    replay=GS.shaped(A.gate(c),dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']),route[1][0],rv,allowed_checkers=route[1])
+    need(route and route[0] is GS.approved_chapter_coverage_gate and route[1][0]==A.WORKER and rv==A.RULES and GS.witness(m)(i,a['version'],a['fp'],A.KIND,rv)=='PASS','current exact independent machine witness absent')
+    replay=GS.shaped(route[0](c),dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']),route[1][0],rv,allowed_checkers=route[1])
     raw=GS.witness_rows(m,i,a['version'],a['fp'],A.KIND,rv);matches=[f for f in findings if f.get('rule')==WRAPPER and f.get('entity')==i]
     # Caller supplies all raw rows, including policy-owned rows exactly once.
     need(len(matches)==1 and not matches[0].get('not_run') and matches[0].get('gate')==A.KIND,'missing/duplicate/stale wrapper evidence')
