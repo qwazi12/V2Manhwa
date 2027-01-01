@@ -66,10 +66,29 @@ class T(unittest.TestCase):
             y=2+n;fingers[name]=[[x,y,2.8] for x in (3,4,5,7)];actual[name]=dict(state='visible',joints=[y*w+x for x in (3,4,5,7)])
         a['contact']['finger_states']=actual;e=dict(amodal=am,visible=vis,depth=np.full((h,w),3.),front={},contact=dict(mode='attached',actor='hero',side='L',receiver=None,mask=hand,points=points,fingers=fingers));p=np.zeros((h,w,3),np.uint8)
         out=A.verify(j,a,e,p);self.assertFalse(out['force_authority'])
+        b=copy.deepcopy(a);fragment=hand.copy();fragment[7,2]=False;b['contact']['other_runs']=A.PV.mask_runs(fragment)
+        with self.assertRaisesRegex(ValueError,'complete current hand region'):A.verify(j,b,e,p)
         b=copy.deepcopy(a);b['contact']['finger_states']['little']['joints'][-1]=b['contact']['finger_states']['thumb']['joints'][-1]
         with self.assertRaises(ValueError):A.verify(j,b,e,p)
         b=copy.deepcopy(a);b['contact']['finger_states']['index']['state']='independently-resolved-occluded'
         with self.assertRaisesRegex(ValueError,'hidden finger'):A.verify(j,b,e,p)
+    def test_owner_region_rivals_across_two_contexts(self):
+        # Two independently positioned anonymous source hands. Old OPA
+        # compared observed region to requested hand only: 100% owner vs
+        # 80% plausible other actor was accepted even across changed framing.
+        for off,side in ((1,'L'),(4,'R')):
+            shape=(14,18);hand=np.zeros(shape,bool);hand[3:7,off:off+5]=True
+            other=hand.copy();other[3:7,off]=False
+            obs=[dict(id='anonymous',part='hand',side=side,runs=A.PV.mask_runs(hand))]
+            self.assertEqual(A.PV.area(A.PV.intersect(obs[0]['runs'],A.PV.mask_runs(other)))/A.PV.area(obs[0]['runs']),.8)
+            self.assertIsNone(A.observed_region(obs,[18,14],hand,'hand',side,rivals=[other],whole=True))
+            other=np.roll(hand,7,axis=1)
+            np.testing.assert_array_equal(A.observed_region(obs,[18,14],hand,'hand',side,rivals=[other],whole=True),hand)
+            # A wrong-side report and a truncated source projection cannot
+            # become an independently identified whole hand by clipping.
+            self.assertIsNone(A.observed_region(obs,[18,14],hand,'hand','R' if side=='L' else 'L',whole=True))
+            partial=hand.copy();partial[3,off]=False
+            self.assertIsNone(A.observed_region(obs,[18,14],partial,'hand',side,whole=True))
     def test_missing_support_actual_color_and_exchanged_view(self):
         j,a,e,p=sample()
         for mode in ('far','rgb','view','hidden'):

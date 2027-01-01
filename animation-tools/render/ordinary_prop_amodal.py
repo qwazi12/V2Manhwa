@@ -19,7 +19,7 @@ from assets import historical_character_archive as HA
 import observer as OB
 WORKER='render/ordinary_prop_amodal.py'
 JOB='ordinary-prop-amodal-job';CAP='ordinary-prop-amodal-capability';ACQ='ordinary-prop-amodal-acquisition';PROOF='ordinary-prop-amodal-proof';ALL='ordinary-prop-amodal-complete'
-RULES='ordinary-prop-amodal-2';MODES=(JOB,ACQ,PROOF,ALL);ANSWER='independent-prop-amodal-answer-1'
+RULES='ordinary-prop-amodal-3';MODES=(JOB,ACQ,PROOF,ALL);ANSWER='independent-prop-amodal-answer-1'
 REVIEW='ordinary-prop-amodal-review';REVIEW_RULE=REVIEW+'-1';CAP_REVIEW='ordinary-prop-amodal-capability-review';CAP_REVIEW_RULE=CAP_REVIEW+'-1'
 CAPS=('amodal-silhouette','hidden-pixel-association','metric-depth','visible-contact','whole-hand-finger-identity','independent-source-view')
 ENROLLED=MappingProxyType({});LIVE={}
@@ -99,6 +99,8 @@ def verify(job,ans,expected,px):
     contact=ans['contact'];ec=expected['contact'];need(contact['mode']==ec['mode'] and contact['actor']==ec['actor'] and contact['side']==ec['side'] and contact['receiver']==ec['receiver'],'wrong owner actor/hand/receiver')
     other=inds(contact['other_runs'],N);need(not np.any(other&vi),'visible contact masks overlap impossibly')
     wait(np.all(~other|ec['mask'].reshape(-1)),'observed hand/support falls outside independently projected source region')
+    if ec['mode']=='attached':
+        wait(np.array_equal(other,ec['mask'].reshape(-1)),'independent complete current hand region differs from prior owner/side association')
     # Contact points must be within one pixel of BOTH independently observed
     # regions and the projected native contact neighborhood.
     def near(mask,i,r=1):
@@ -186,6 +188,28 @@ def capsule_depth(camera,a,b,r,size):
     if baba>1e-15:quad(D,eye-b,lambda t:np.ones(len(t),bool))
     return np.minimum.reduce(roots).reshape(h,w)
 
+def observed_region(ob,canvas,mask,cls,side,*,rivals=(),whole=False):
+    """Anonymous actual region association. A same-class/side rival actor
+    covering >=75% of the same observation is plausible, even when the
+    selected owner's source projection covers more. Role names and planned
+    foreground/hidden flags do not independently identify the hand.
+    No color or depth calibration is inferred to distinguish the rivals.
+    """
+    w,h=canvas;candidates=[]
+    for z in ob:
+        if z['part']==cls and z['side']==side:
+            a=inds(z['runs'],w*h).reshape(h,w);area=int(a.sum())
+            overlap=int(np.count_nonzero(a&mask))/max(area,1)
+            if overlap>=.75:candidates.append((overlap,z['id'],a))
+    candidates.sort(key=lambda v:v[:2],reverse=True)
+    if not candidates or len(candidates)>1 and candidates[0][0]-candidates[1][0]<.15:return None
+    a=candidates[0][2]
+    if any(np.count_nonzero(a&g)/max(int(a.sum()),1)>=.75 for g in rivals):return None
+    # A grip's independent whole hand may not be silently trimmed to a
+    # convenient contact fragment. Where not entirely attributable, hold.
+    if whole:return a if np.all(~a|mask) else None
+    return a&mask
+
 def expected_geometry(m,c,job,ctx):
     """Independent native finite ray planes, source held-part projection and
     actual prior anonymous region associations, not any renderer layer mask."""
@@ -202,26 +226,29 @@ def expected_geometry(m,c,job,ctx):
     front={};ob=ctx['blind']['regions'];pic=F['layerplan'];layers={z['id']:z for z in pic['layers']}
     import rendered as RD
     plan=RD.Plan(pic,M,F['camera']);camera=np.asarray(s['camera'],float)
-    def observed_region(logical,mask,cls,side):
-        candidates=[]
-        for z in ob:
-            if z['part']==cls and z['side']==side:
-                a=inds(z['runs'],w*h).reshape(h,w);overlap=int(np.count_nonzero(a&mask))/max(int(a.sum()),1)
-                if overlap>=.75:candidates.append((overlap,z['id'],a))
-        candidates.sort(key=lambda v:v[:2],reverse=True)
-        if not candidates or len(candidates)>1 and candidates[0][0]-candidates[1][0]<.15:return None
-        return candidates[0][2]&mask
+    # Exact current held actors, including potential rivals not themselves
+    # ordered in front of the prop. Unknown competing geometry cannot be
+    # treated as absence or excluded by a planned depth label.
+    actor_rows={e['id']:e for e in r['order'] if e['kind']=='actor-part'}
+    def actor_mask(lid):
+        e=actor_rows[lid];actor=plan.actor[lid];J=M['samples'][e['drawn_i']]['actors'][actor]['joints'];g=plan.geometry(lid,camera,J)
+        wait(not g.get('unknown'),'unknown competing source actor geometry')
+        return np.zeros((h,w),bool) if g.get('out') else RD.stamp((h,w),g)
+    def actor_rivals(lid,cls,side):
+        return [actor_mask(k) for k in actor_rows if k in plan.parts and k!=lid and plan.parts[k].get('name',k)==cls and plan.parts[k].get('side','C')==side]
+    def region(lid,mask,cls,side,*,actor=False,whole=False):
+        return observed_region(ob,[w,h],mask,cls,side,rivals=actor_rivals(lid,cls,side) if actor else (),whole=whole)
     for e in r['order']:
         if e['relation']!='PROP_BEHIND' or e['bounds']['depth'] is None:continue
         lid=e['id'];mask=None;metric=None
         if e['kind']=='set-surface' and lid in geo:
-            g=ray({lid:geo[lid]});metric=g['front_depth'];mask=observed_region(lid,np.isfinite(metric),'set','C')
+            g=ray({lid:geo[lid]});metric=g['front_depth'];mask=region(lid,np.isfinite(metric),'set','C')
         elif e['kind']=='prop':
-            oid=lid.removeprefix('prop.');g=ray({k:v for k,v in geo.items() if v['object']==oid});metric=g['front_depth'];mask=observed_region(lid,np.isfinite(metric),'prop:'+oid,'C')
+            oid=lid.removeprefix('prop.');g=ray({k:v for k,v in geo.items() if v['object']==oid});metric=g['front_depth'];mask=region(lid,np.isfinite(metric),'prop:'+oid,'C')
         elif e['kind']=='actor-part' and lid in plan.parts:
             actor=plan.actor[lid];J=M['samples'][e['drawn_i']]['actors'][actor]['joints'];g=plan.geometry(lid,camera,J)
             if not g.get('out') and not g.get('unknown'):
-                p=plan.parts[lid];bone=p.get('bone',[]);wait(len(bone)==2,'source actor finite capsule absent');metric=capsule_depth(camera,J[bone[0]],J[bone[1]],p['width']/2,[w,h]);mask=observed_region(lid,np.isfinite(metric),p.get('name',lid),p.get('side','C'))
+                p=plan.parts[lid];bone=p.get('bone',[]);wait(len(bone)==2,'source actor finite capsule absent');metric=capsule_depth(camera,J[bone[0]],J[bone[1]],p['width']/2,[w,h]);mask=region(lid,np.isfinite(metric),p.get('name',lid),p.get('side','C'),actor=True)
         if mask is not None:front[lid]=dict(mask=mask,depth=metric,near=e['bounds']['depth'][0],far=e['bounds']['depth'][1])
     V=np.asarray(r['world_vertices_m'],float);held=s['held_contact'];points=np.zeros((h,w),bool)
     def mark(v):
@@ -229,7 +256,7 @@ def expected_geometry(m,c,job,ctx):
         if 0<=x<w and 0<=y<h:points[y,x]=True
     if held['mode']=='rest':
         static={k:(v['world'],v['normal']) for k,v in geo.items() if v['role']!='prop'};supports,penetrates=CONT.support(V,static);wait(len(supports)==1 and not penetrates,'finite rest support unknown or intersects receiver')
-        sid=supports[0];g=ray({sid:geo[sid]});mask=observed_region(sid,g['front']>=0,'set','C');wait(mask is not None,'independent actual support surface association unavailable')
+        sid=supports[0];g=ray({sid:geo[sid]});mask=region(sid,g['front']>=0,'set','C');wait(mask is not None,'independent actual support surface association unavailable')
         poly,n=static[sid];bottom=V[np.abs((V-poly[0])@n)<=CONT.EPS]
         for a in bottom:
             for b in bottom:
@@ -239,7 +266,7 @@ def expected_geometry(m,c,job,ctx):
         actor=held['actor'];side=held['hand'][0];part=held['hand'];hits=[k for k,v in plan.parts.items() if plan.actor[k]==actor and v.get('side')==side and v.get('name') in ('hand',part)]
         wait(len(hits)==1 and held['hold'] is None,'exact current hand association/hold missing')
         lid=hits[0];J=M['samples'][held['held_drawn_i']]['actors'][actor]['joints'];g=plan.geometry(lid,camera,J);wait(not g.get('out') and not g.get('unknown'),'actual hand source projection unavailable')
-        mask=observed_region(lid,RD.stamp((h,w),g),plan.parts[lid].get('name',lid),side);wait(mask is not None,'independently observed actual hand region unavailable')
+        mask=region(lid,RD.stamp((h,w),g),plan.parts[lid].get('name',lid),side,actor=True,whole=True);wait(mask is not None,'independently observed actual hand region unavailable')
         mark(J[held['wrist']]);finger={}
         from character.skeleton import FINGERS
         for name in FINGERS:
@@ -497,4 +524,4 @@ def gate(c):
         from render.native_render_acquisition import Hold as VisibleHold
         return [finding(c,rule,'NEEDS REVIEW' if isinstance(e,VisibleHold) else 'FAIL',e)]
 
-REGISTRY=[dict(id=r,family='ordinary-prop-amodal',department='render',purpose=p,applies_to=['prop','frame','contact'],checker=WORKER+':gate',inputs=[JOB,CAP,ACQ,PROOF,ALL,PP.CANDIDATE,PP.PROOF,PR.KIND,NF.KIND],unit='prop-amodal-contact',tolerance='exact native identity/source and full silhouette/depth; no unknown hidden or contact/force pass',tolerance_source='independent actual observer, approved original source geometry, actual current frame and independent reviewer',severity='blocking',controls=[],no_control_reason='no actual enrolled observer/production source/media or independently qualified native force in code-only build',faults=['f_ordinary_prop_amodal:test_hidden_depth_and_unknown','f_ordinary_prop_amodal:test_contact_wrong_actor_hand_and_missing_fingers','f_ordinary_prop_amodal:test_source_alpha_and_no_enrollment','f_ordinary_prop_amodal:test_all_rate_completeness']) for r,p in [('OPA-00','actual independently enrolled full prop amodal/contact observer qualification'),('OPA-01','independent actual anonymous source-view job exact native frame scope'),('OPA-02','independently captured whole silhouette/depth/contact actual local observation'),('OPA-03','separate independent current reviewer approval of exact actual capture'),('OPA-04','exact all-rate complete independently observed prop scope'),('OPL-02','complete actual prop visual contact and independently qualified required native force, or explicit HOLD')]]
+REGISTRY=[dict(id=r,family='ordinary-prop-amodal',department='render',purpose=p,applies_to=['prop','frame','contact'],checker=WORKER+':gate',inputs=[JOB,CAP,ACQ,PROOF,ALL,PP.CANDIDATE,PP.PROOF,PR.KIND,NF.KIND],unit='prop-amodal-contact',tolerance='exact native identity/source and full silhouette/depth; no unknown hidden or contact/force pass',tolerance_source='independent actual observer, approved original source geometry, actual current frame and independent reviewer',severity='blocking',controls=[],no_control_reason='no actual enrolled observer/production source/media or independently qualified native force in code-only build',faults=['f_ordinary_prop_amodal:test_hidden_depth_and_unknown','f_ordinary_prop_amodal:test_contact_wrong_actor_hand_and_missing_fingers','f_ordinary_prop_amodal:test_owner_region_rivals_across_two_contexts', 'f_ordinary_prop_amodal:test_whole_grip_numeric_topology_and_hidden_contact','f_ordinary_prop_amodal:test_source_alpha_and_no_enrollment','f_ordinary_prop_amodal:test_all_rate_completeness']) for r,p in [('OPA-00','actual independently enrolled full prop amodal/contact observer qualification'),('OPA-01','independent actual anonymous source-view job exact native frame scope'),('OPA-02','independently captured whole silhouette/depth/contact actual local observation'),('OPA-03','separate independent current reviewer approval of exact actual capture'),('OPA-04','exact all-rate complete independently observed prop scope'),('OPL-02','complete actual prop visual contact and independently qualified required native force, or explicit HOLD')]]
