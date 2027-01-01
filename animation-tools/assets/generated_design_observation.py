@@ -58,6 +58,19 @@ def signed_packet(m,rec,selected,mode):
     packet=e[0]['packet'];obs=submission_shape(packet,[PC.pin(rec[j][1]) for j in s],mode)
     bind=dict(pack=PC.pin(a),event=v['event'],packet_sha256=W.sha(W.canon(packet)))
     return obs,packet,bind,s
+def observation_review_evidence(observation,note):
+    """Explicit independent review of the exact already measured output."""
+    need(type(note) is str and 8<=len(note.strip())<=2400,'explicit independent reviewer observation required')
+    bind=observation.get('measurement_intake')
+    need(type(bind) is dict and set(bind)=={'pack','event','packet_sha256'},'exact signed generated measurement intake binding required')
+    return [dict(rule='independent-generated-observation-review',verdict='PASS',observed=note,
+                 scope=dict(observation_sha256=W.sha(W.canon(observation)),measurement_intake=bind))]
+
+def reviewed_observation(observation,verdict):
+    E=verdict.get('evidence')
+    need(type(E) is list and len(E)==1 and type(E[0]) is dict and E==observation_review_evidence(observation,E[0].get('observed')),'generic reviewer verdict does not bind actual current generated observation and signed packet')
+    return verdict
+
 def selected_submission(m,c,rec,selected,guards,mode):
     PC.approved(c,m,[*selected,*guards])
     obs,packet,bind,s=signed_packet(m,rec,selected,mode)

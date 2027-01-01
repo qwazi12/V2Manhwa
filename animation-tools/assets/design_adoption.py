@@ -208,6 +208,9 @@ def derive_observation(m,c,rec,selected,obs,*,review_required=False,supplemental
         if rec[ji][1]['kind']==DD.JOB_KIND:
             from assets.design_review_identity import independent_generated
             independent_generated(m,v,rec,selected,ji)
+            if 'measurement_intake' in obs:
+                from assets import generated_design_observation as GO
+                GO.reviewed_observation(obs,v)
         need(approved_live(m,oi,'design-observation-data'),'current independent observation structural witness missing')
     need(set(selected)==needed and all(not z['draft'] for _,z in rec.values()),'extra or draft source observation roles')
     if 'measurement_intake' in obs:

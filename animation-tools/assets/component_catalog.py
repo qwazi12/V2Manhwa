@@ -83,6 +83,9 @@ def current_recipe(m,c,rec,selected,obs,*,review_required=False):
         v=signed(m,rec[oi][1],'component-observation-review','component-observation-review-1','reviewer')
         from assets.design_review_identity import independent_generated
         independent_generated(m,v,rec,selected,ji,sheet_id=si)
+        if 'measurement_intake' in obs:
+            from assets import generated_design_observation as GO
+            GO.reviewed_observation(obs,v)
     from assets.design_paths import scoped_base
     dp=(scoped_base(S,rec[si][0].parent,m.root)/S['design_set']['file']).resolve();match=[i for i,(p,a) in rec.items() if p==dp and a['sha256']==S['design_set']['sha256']]
     need(len(match)==1,'approved C2 directional design set not exact registered ancestor')
