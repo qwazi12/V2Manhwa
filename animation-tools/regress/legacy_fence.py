@@ -34,6 +34,14 @@ class Tests(unittest.TestCase):
             source=self.p/('chapter-'+chapter+'.txt');source.write_text('An original story fixture.')
             p=self.spec();p['stages'][0]['files']=[str(source)];self.load(p)
         self.assertFalse(self.out.exists())
+    def test_explicit_historical_module_invocation_refused_without_import(self):
+        cases=[(['-m','world.world_ch34'],'.'),(['-mmotion.worker'],'.'),(['-I','-m','jobs'],'film'),(['-mfilm.jobs'],'.')]
+        for args,cwd in cases:
+            p=self.spec();p['stages'][1].update(run=['{py}',*args],cwd=cwd)
+            if args==['-mmotion.worker']:self.load(p)
+            else:
+                with self.subTest(args=args),self.assertRaises(R.Invalid):self.load(p)
+        self.assertFalse(self.out.exists())
     def test_direct_old_checker_without_flag_does_not_touch_sample(self):
         r=subprocess.run([sys.executable,str(ROOT/'studio/check.py'),'status'],capture_output=True,text=True)
         self.assertEqual(r.returncode,2);self.assertIn('LEGACY ONLY',r.stderr)

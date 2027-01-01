@@ -12,6 +12,12 @@ def is_legacy(value,root,cwd=None):
     p=Path(value);p=(p if p.is_absolute() else (Path(cwd or root)/p)).resolve();root=Path(root).resolve()
     return p.is_relative_to(root) and p.relative_to(root).as_posix() in LEGACY
 
+def historical_module(module,root,cwd):
+    """Recognize explicit Python -m paths, without importing any module."""
+    if not isinstance(module,str) or not module or any(not x.isidentifier() for x in module.split('.')):return False
+    rel='/'.join(module.split('.'))+'.py'
+    return is_legacy(rel,root,root) or is_legacy(rel,root,cwd)
+
 def issues(project,root):
     """Check actual direct command/plan/source role declarations incl ancestry.
     Does not monkeypatch or execute historical modules or move existing files.
@@ -21,7 +27,15 @@ def issues(project,root):
         if not isinstance(st,dict) or not isinstance(st.get('id'),str):continue
         sid=st['id'];cwd=Path(root)/str(st.get('cwd','.'));own=[]
         if isinstance(st.get('files'),list):own=[x for x in st['files'] if is_legacy(x,root)]
-        if isinstance(st.get('run'),list):own.extend(x for x in st['run'][1:] if is_legacy(x,root,cwd))
+        if isinstance(st.get('run'),list):
+            argv=st['run'][1:]
+            own.extend(x for x in argv if is_legacy(x,root,cwd))
+            for j,arg in enumerate(argv):
+                if not isinstance(arg,str):continue
+                if arg=='-m' and j+1<len(argv) and historical_module(argv[j+1],root,cwd):
+                    own.append('-m '+argv[j+1])
+                elif arg.startswith('-m') and len(arg)>2 and historical_module(arg[2:],root,cwd):
+                    own.append(arg)
         deps=st.get('needs',[]);deps=deps if isinstance(deps,list) else []
         inherited=[x for d in deps if isinstance(d,str) for x in flags.get(d,[])]
         flags[sid]=sorted(set(own+inherited))
