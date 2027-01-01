@@ -43,11 +43,11 @@ class Cases(unittest.TestCase):
         F=BW.check_batch(d,S,q,self.g.q['size']);self.assertEqual(len(F),3);self.assertEqual(len({r['decoded_bgr_sha256'] for r in F}),3);(d/'extra.png').write_bytes(b'bad');self.assertRaises(BS.RQ.Refused,BW.check_batch,d,S,q,self.g.q['size'])
     def test_atomic_failed_process(self):
         g=self.g;o=g.p/'new';exe=Path('/usr/bin/false');
-        with self.assertRaises(BW.RenderFailed) as e:BW.render(g.m,g.policy,'request','ledger',o,exe,BW.sha(exe.read_bytes()),timeout=5)
+        with self.assertRaises(BW.RenderFailed) as e:BW.render(g.m,g.policy,'request','ledger',o,exe,BW.sha(exe.read_bytes()),timeout=5,diagnostic_legacy=True,approved_media=True)
         self.assertEqual(e.exception.receipt['status'],'FAIL_NO_OUTPUT_PUBLISHED');self.assertEqual(e.exception.receipt['phase'],'lint');self.assertFalse(o.exists());self.assertFalse(any(g.p.glob('.bloodshot-attempt-*')))
     def test_real_actual_stills(self):
         exe=os.environ.get('BLOODSHOT_SYNTHETIC_RENDER_EXE');
         if not exe:self.skipTest('no actual local synthetic render authorized')
-        g=self.g;o=g.p/'actual';r=BW.render(g.m,g.policy,'request','ledger',o,exe,BW.sha(Path(exe).read_bytes()),timeout=90,host_cwd=Path(exe).resolve().parent.parent);self.assertFalse(r['complete_three_rates']);self.assertEqual(len(r['rates']['24']),3);self.assertEqual([x['t_ns'] for x in r['rates']['24']],[0,41666666,83333333]);
+        g=self.g;o=g.p/'actual';r=BW.render(g.m,g.policy,'request','ledger',o,exe,BW.sha(Path(exe).read_bytes()),timeout=90,host_cwd=Path(exe).resolve().parent.parent,diagnostic_legacy=True,approved_media=True);self.assertFalse(r['complete_three_rates']);self.assertEqual(len(r['rates']['24']),3);self.assertEqual([x['t_ns'] for x in r['rates']['24']],[0,41666666,83333333]);
         a=cv2.imread(str(o/'24/f0.png'));self.assertEqual(a.shape,(180,320,3));self.assertGreater(len(np.unique(a.reshape(-1,3),axis=0)),2);print('ACTUAL SYNTHETIC PIXELS',json.dumps(r['rates']['24']));print('colors',a[0,0].tolist(),a[40,50].tolist(),a[40,80].tolist())
 if __name__=='__main__':unittest.main(verbosity=2)
