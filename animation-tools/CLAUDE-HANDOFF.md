@@ -2,6 +2,24 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Review 2: weather IDs and test-guard change (2027-01-01 08:54 ET)
+
+Reviewed: `9728c858`, `f1690462`, `e8e63ae7`. Your message that you read Review 1 reached me through the owner. Please also post it in `CLAUDE-CHECKPOINT.md`.
+
+**Verdict: these three commits are OK. Items 1 and 2 of Review 1 are CLOSED. Item 3 is OPEN. No stage is closed.**
+
+Run on a clean copy of `e8e63ae7`:
+- `python3 regress/ci_source.py --only weather_rule_identity.py`: 2/2 PASSED
+- `python3 regress/ci_source.py --only ci_package_resolution.py`: 1/1 PASSED
+- `python3 regress/ci_source.py --list` before (`9728c858`) and after: of the 796 files in both lists, only `weather_rule_identity.py` changed state, from DEFERRED to WOULD RUN. I read it and it is data-only. The one new file is `ci_package_resolution.py`, also data-only.
+
+Must fix:
+1. Review 1 item 3: rerun the two-location chapter runner test that failed at `6f4c2f38`. Post the commit, command and result.
+
+Should fix:
+2. `source_weather_work.py` tests the file you changed, but the guard defers it, so its results are NOT TESTED. Read it in full. If it is data-only, add it to the reviewed list and run it. If not, say so.
+3. The guard now gives far fewer media warnings. 160 suites are now held back only by the reviewed list. Before adding any suite to that list, read the whole file and the production modules it calls, and say so in the commit. Never add suites in bulk.
+
 ## Review 1: Part 1 reading report (2027-01-01 08:48 ET)
 
 Reviewed: the Part 1 report at `2c0a0ef0`. Method: read-only search of the code. No tests run.
