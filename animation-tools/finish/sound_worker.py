@@ -11,10 +11,11 @@ HERE=Path(__file__).resolve().parent; ROOT=HERE.parent
 for d in (HERE,ROOT/'gates',ROOT/'narration',ROOT/'studio',ROOT):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
 from studio import media_authority as MA
+from finish import narrator_inputs as NI
 import soundplan as SP, soundtrack as ST, align as AL
 from rendered import steady
-RATE=48000; VERSION=RULES='sound-worker-1'; MAX_SAMPLES=RATE*900; MAX_CUES=5000
-PCM_RULES='sound-worker-pcm-1'
+RATE=48000; VERSION=RULES='sound-worker-2'; MAX_SAMPLES=RATE*900; MAX_CUES=5000
+PCM_RULES='sound-worker-pcm-2'
 class Refused(ValueError):pass
 
 def need(ok,why):
@@ -67,7 +68,7 @@ def compute(plan,motion,shots,motion_sha,wind=None,skeletons=None,intent=None,vo
     need(enc(plan)==enc(expected),'sound plan is not exact current source/event rederivation')
     F=SP.check(plan,motion,shots,wind,skeletons or {},motion_sha);need(not any(f['verdict']!='PASS' for f in F),'sound plan unresolved or failed')
     M=SP.XS.Motion(motion);N=at(M.clock.duration);need(0<N<=MAX_SAMPLES and len(plan['cues'])<=MAX_CUES,'bounded worker duration/cue budget exceeded')
-    need(isinstance(intent,dict) and intent.get('format')=='audio-intent-1' and intent.get('narration') in ('spoken','wordless') and intent.get('effects') is True and str(intent.get('reason','')).strip(),'explicit audio intent required')
+    need(isinstance(intent,dict) and intent.get('format')=='audio-intent-1' and intent.get('source_speech')!='diegetic_dialogue' and intent.get('narration') in ('spoken','wordless') and intent.get('effects') is True and str(intent.get('reason','')).strip(),'explicit audio intent required')
     slots=[]; protected=np.zeros(N,bool)
     for s in plan['slots']:
         a,b=(at(M.clock.time(i)) for i in s['i']);need(0<=a<b<=N and not protected[a:b].any(),'invalid/overlapping speech slot');protected[a:b]=True;slots.append(dict(id=s['id'],kind=s['kind'],samples=[a,b]))
@@ -121,10 +122,8 @@ def from_inputs(snapshot):
     sk={a:D[i] for a,x in D[m].get('skeletons',{}).items() for i in by_parent if isinstance(D.get(i),dict) and D[i].get('format')=='skeleton-1' and snapshot[i]['sha256']==x.get('sha256')}
     N=at(SP.XS.Motion(D[m]).clock.duration);v=pick('narration-set-1',True);voice=None;voice_ref=None
     if v:
-        need(snapshot[v]['kind']=='narration' and D[a]['narration']=='spoken','foreign narration set/intent'); q=D[v];keys=('text','audio','words','scope','plan'); vp={x['id']:x for x in snapshot[v]['parents']}; refs={}
-        for k in keys:
-            ids=[i for i in vp if i in B and snapshot[i]['sha256']==q.get(k)];need(len(ids)==1,'missing/ambiguous narration '+k);i=ids[0];need(all(vp[i].get(x)==snapshot[i].get(y) for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'stale narration parent');refs[k]=i
-        need(set(refs.values())==set(vp),'foreign narration parent')
+        need(snapshot[v]['kind']=='narration' and not snapshot[v].get('draft') and D[a]['narration']=='spoken' and D[a].get('source_speech')!='diegetic_dialogue','foreign narration set/intent or unsupported actor dialogue');q=D[v];keys=NI.KEYS
+        refs=NI.select(q,snapshot[v]['parents'],snapshot,snapshot,need=need)
         aligned=AL.align(*(B[refs[k]] for k in keys),{k:q[k] for k in keys},D[m]['hz'])
         need(aligned['duration']==D[p]['seconds_exact'],'narration clock differs from sound plan')
         # Every measured word must be in an exact original narration slot and
@@ -182,7 +181,7 @@ def _snapshot(c):
             need(i in guards and guards[i]==p and A[i]['kind']=='code','missing exact guarded sound plan code '+i)
             parents.append(p)
     for p in parents:
-        i=p['id'];a=A[i];need(all(a[k]==p[k] for k in ('sha256','version','fp')),'stale registered parent '+i);D[i]=dict(path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind=a['kind'],parents=a['parents'],draft=a.get('draft',False))
+        i=p['id'];a=A[i];need(all(a[k]==p[k] for k in ('sha256','version','fp')),'stale registered parent '+i);D[i]=dict(path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind=a['kind'],parents=a['parents'],guard_parents=a.get('guard_parents',[]),draft=a.get('draft',False))
     return D
 
 def _f(rule,v,o):return dict(rule=rule,verdict=v,shot='all',frames=None,observed=o,expected='exact current source-event plan and deterministic actual PCM, draft only')

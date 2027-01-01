@@ -25,7 +25,7 @@ def snapshot(base,spoken=False,calm=True,events=True):
     put('soundplan','sound-plan',P,['motion','shots','wind','contract','pin'])
     if spoken:
         parts=list(FN.fixture());audio=SW.wav_bytes(np.zeros((96000,2),np.int16));parts[1]=audio; data,hashes=FN.pack(*parts)
-        for k,b in zip(('text','audio','words','scope','plan'),data):put(k,'data',b,ext='.wav' if k=='audio' else '.txt' if k=='text' else '.json')
+        for k,b in zip(('text','audio','words','scope','plan'),data):put(k,'narration-source-audio' if k=='audio' else 'data',b,ext='.wav' if k=='audio' else '.txt' if k=='text' else '.json')
         put('narration','narration',dict(format='narration-set-1',**hashes),['text','audio','words','scope','plan'])
     return m,D
 

@@ -28,7 +28,7 @@ class Fixture:
         P=C.SW.SP.build(M,S,dict(raw=C.SW.enc(wind),pin=pin['pin'],contract=C0),{},mm['sha256'])
         self.P=P;self.M=M
         self.noncode=[*inputs,'sound-plan','audio-intent'];self.code=[]
-        for p in (C.COMMAND,'finish/sound_worker.py','finish/sound_master.py','gates/soundtrack.py'):
+        for p in (C.COMMAND,'finish/sound_worker.py','finish/sound_master.py','finish/narrator_inputs.py','gates/soundtrack.py'):
             i='src:'+p;self.m.register(i,'code',str((R/p).resolve()));self.code.append(i)
         put('sound-plan','sound-plan',P,[*inputs,self.code[1]])
         put('guard','data',{'fixture':'original guard'},['motion']);self.guards=['guard'];self.sel=self.noncode+self.code
@@ -158,13 +158,34 @@ class Tests(unittest.TestCase):
     def test_exact_spoken_archive_roles_without_audio_synthesis(self):
         x=self.x;rec={}
         for k in C.NARR_KEYS:
-            p=x.out/('archive-'+k+'.txt');p.write_text('original inert '+k+' fixture metadata');rec[k]=(p,x.m.register(k,'data',p.name))
+            p=x.out/('archive-'+k+'.txt');p.write_text('original inert '+k+' fixture metadata');rec[k]=(p,x.m.register(k,'narration-source-audio' if k=='audio' else 'data',p.name))
         n=x.out/'narration.json';n.write_bytes(C.SM.enc(dict(format='narration-set-1',**{k:a['sha256'] for k,(_,a) in rec.items()})))
         rec['narration']=(n,x.m.register('narration','narration',n.name,parents=list(rec)))
         a=x.out/'spoken-intent.json';a.write_bytes(C.SM.enc(dict(format='audio-intent-1',narration='spoken')));rec['intent']=(a,x.m.register('intent','audio-intent',a.name))
         selected=list(rec)
         ids=C.narration_roles(rec,selected,'intent');self.assertEqual(len(ids),6);self.assertEqual(ids['narration_audio'],'audio')
         with self.assertRaisesRegex(C.Refused,'archive audio'):C.narration_roles(rec,[i for i in selected if i!='audio'],'intent')
+    def test_reviewed_original_narrator_and_foreign_source_rejected(self):
+        # Actual disposable signed original source + word/meaning review,
+        # inert supplied PCM placeholder (no voice decode or synthesis).
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('speech_source_fixture',R/'regress/speech_performance.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);Source=module.Tests;Source.setUpClass();f=Source('test_narrator_only');f.setUp()
+        try:
+            f.build(f.review,'narrator_only');m=f.m
+            rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()};selected=['nset','text','audio','words','scope','plan','intent']
+            roles=C.narration_roles(rec,selected,'intent');self.assertEqual(roles['narration_audio'],'audio');self.assertEqual(rec['audio'][1]['kind'],'narration-source-audio')
+            q=C.read_doc(rec,'nset');parents=rec['nset'][1]['parents'];records={i:a for i,(_,a) in rec.items()};self.assertEqual(C.NI.select(q,parents,records,selected,need=C.need),{k:k for k in C.NARR_KEYS})
+            for kind in ('data','local-sfx-source','sound-worker-pcm'):
+                bad=dict(records);bad['audio']=dict(bad['audio'],kind=kind)
+                with self.assertRaises(C.Refused):C.NI.select(q,parents,bad,selected,need=C.need)
+            for bad in (dict(records['audio'],draft=True),dict(records['audio'],parents=[parents[0]]),dict(records['audio'],guard_parents=[parents[0]]),dict(records['audio'],version=999)):
+                with self.assertRaises(C.Refused):C.NI.select(q,parents,dict(records,audio=bad),selected,need=C.need)
+            with self.assertRaises(C.Refused):C.NI.select(q,parents,records,[i for i in selected if i!='audio'],need=C.need)
+            self.assertEqual(C.SM.NARR['narration_audio'],'narration-source-audio')
+            intent=C.read_doc(rec,'intent');intent['source_speech']='diegetic_dialogue'
+            with patch.object(C,'read_doc',side_effect=lambda r,i:intent if i=='intent' else q):
+                with self.assertRaisesRegex(C.Refused,'dialogue'):C.narration_roles(rec,selected,'intent')
+        finally:f.doCleanups();Source.tearDownClass()
     def test_stale_guard_version_refuses_actual_source_prepare(self):
         x=self.x;m=Manifest(x.m.path,project=x.m.project,trust=x.m.trust);p=m.file('guard');orig=p.read_bytes()
         p.write_text('changed metadata');m.register('guard','data',p.name,parents=['motion'])

@@ -12,14 +12,14 @@ ROOT=Path(__file__).resolve().parents[1]
 for d in (ROOT,ROOT/'studio',ROOT/'film',ROOT/'finish'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
 from studio import media_authority as MA
-from finish import production_cel_worker as CW,production_cels as PC,sound_master as SM
+from finish import production_cel_worker as CW,production_cels as PC,sound_master as SM,narrator_inputs as NI
 import mux_coordinator as MC
 import sound_worker as SW
-RULES='sound-coordinator-2';COMMAND='finish/sound_coordinator.py'
+RULES='sound-coordinator-3';COMMAND='finish/sound_coordinator.py'
 STEMS={'sound/worker/effects.wav':'sound-worker-pcm','sound/worker/voice.wav':'sound-worker-pcm','sound/worker/mix.wav':'sound-worker-pcm','sound/worker/soundtrack.json':'soundtrack','sound/worker/sound-worker-report.json':'sound-worker-report'}
 MASTER='sound/master/sound-master.json'
 BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','audio_intent':'audio-intent'}
-NARR_KEYS=('text','audio','words','scope','plan')
+NARR_KEYS=NI.KEYS
 class Refused(ValueError):pass
 def need(ok,why):
     if not ok:raise Refused(why)
@@ -46,12 +46,9 @@ def narration_roles(rec,selected,intent):
         need(n is None,'foreign narrator in explicit wordless project');return {}
     need(n is not None,'spoken audio requires exact approved original narrator')
     d=read_doc(rec,n);need(d.get('format')=='narration-set-1','wrong original narrator format')
-    P=rec[n][1]['parents'];refs={p['id']:p for p in P};need(len(refs)==5==len(P),'narrator must bind exact five archive sources')
-    out={'narration':n}
-    for k in NARR_KEYS:
-        got=[p['id'] for p in P if p['sha256']==d.get(k)];need(len(got)==1 and got[0] in selected,'missing/ambiguous direct narrator archive '+k)
-        i=got[0];a=rec[i][1];need(a['kind']=='data' and all(a[z]==refs[i][z] for z in ('version','fp','sha256')),'foreign/stale narrator archive '+k)
-        out['narration_'+k]=i
+    need(A.get('source_speech')!='diegetic_dialogue','separate actor dialogue sound route unsupported; no narrator substitution')
+    roles=NI.select(d,rec[n][1]['parents'],{i:x[1] for i,x in rec.items()},selected,need=need)
+    out={'narration':n}|{'narration_'+k:i for k,i in roles.items()}
     need(len(set(out.values()))==6,'aliased narrator role');return out
 def roles(rec,selected,stage,mode,guards=()):
     ids={r:one(rec,selected,k) for r,k in BASE.items()};narr=narration_roles(rec,selected,ids['audio_intent']);ids.update(narr)
@@ -94,10 +91,10 @@ def roles(rec,selected,stage,mode,guards=()):
     return ids,P,M
 def code_inputs(rec,selected,guards,root):
     paths={Path(rec[i][0]).resolve() for i in [*selected,*guards] if rec[i][1]['kind']=='code'}
-    want={Path(root).resolve()/p for p in (COMMAND,'finish/sound_worker.py','finish/sound_master.py','gates/soundtrack.py')}
+    want={Path(root).resolve()/p for p in (COMMAND,'finish/sound_worker.py','finish/sound_master.py','finish/narrator_inputs.py','gates/soundtrack.py')}
     need(want<=paths,'exact sound coordinator/mixer/master/independent checker direct code required')
 def snap(rec,selected):
-    return {i:dict(path=str(rec[i][0]),kind=rec[i][1]['kind'],version=rec[i][1]['version'],fingerprint=rec[i][1]['fp'],sha256=rec[i][1]['sha256'],parents=rec[i][1]['parents'],guard_parents=rec[i][1].get('guard_parents',[])) for i in selected}
+    return {i:dict(path=str(rec[i][0]),kind=rec[i][1]['kind'],version=rec[i][1]['version'],fingerprint=rec[i][1]['fp'],sha256=rec[i][1]['sha256'],parents=rec[i][1]['parents'],guard_parents=rec[i][1].get('guard_parents',[]),draft=rec[i][1].get('draft',False)) for i in selected}
 def prepare(m,root,project,selected,guards,declared,mode):
     s,L=declaration(mode,project,declared);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     code_inputs(rec,selected,guards,root)

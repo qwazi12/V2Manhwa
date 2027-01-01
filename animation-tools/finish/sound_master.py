@@ -12,15 +12,16 @@ from fractions import Fraction
 from pathlib import Path
 import numpy as np
 ROOT=Path(__file__).resolve().parent.parent
-for d in ('studio','gates','narration','grey3d','finish'):
+for d in ('.','studio','gates','narration','grey3d','finish'):
     if str(ROOT/d) not in sys.path:sys.path.insert(0,str(ROOT/d))
 from rendered import steady,finding
 from motion3_clock import MotionClock
 from manifest import Manifest,gates_for,record_fingerprint,dependency_refs,_stable_source_sha
 import align as AL
-FORMAT='sound-master-1'; RULES=VERSION='sound-master-4'; LISTEN_RULES='sound-master-listening-4'; RATE=48000; MAX_N=RATE*900
+from finish import narrator_inputs as NI
+FORMAT='sound-master-1'; RULES=VERSION='sound-master-5'; LISTEN_RULES='sound-master-listening-5'; RATE=48000; MAX_N=RATE*900
 BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','report':'sound-worker-report','effects':'sound-worker-pcm','voice':'sound-worker-pcm','mix':'sound-worker-pcm','soundtrack':'soundtrack','audio_intent':'audio-intent'}
-NARR={'narration':'narration','narration_text':None,'narration_audio':None,'narration_words':None,'narration_scope':None,'narration_plan':None}
+NARR={'narration':'narration'}|{'narration_'+k:v for k,v in NI.KINDS.items()}
 class Refused(ValueError):pass
 
 def need(ok,msg):
@@ -50,7 +51,7 @@ def security_closure(m,ids):
             q=A.get(r['id']) or {};need(all(q.get(k)==r[k] for k in ('version','fp','sha256')),'stale selected/guard dependency '+r['id'])
             walk(r['id'])
         active.remove(i)
-        seen[i]=dict(id=i,kind=a['kind'],version=a['version'],fp=a['fp'],sha256=h,path=real,parents=a['parents'],guard_parents=a.get('guard_parents',[]))
+        seen[i]=dict(id=i,kind=a['kind'],version=a['version'],fp=a['fp'],sha256=h,path=real,parents=a['parents'],guard_parents=a.get('guard_parents',[]),draft=a.get('draft',False))
     for i in ids:walk(i)
     current=Manifest(m.path,project=m.project,trust=m.trust)
     need(all(current.d['artifacts'].get(i)==A[i] for i in seen),'current sound security manifest closure changed')
@@ -62,7 +63,7 @@ def snapshot_guard_refs(snapshot):
     the ordinary runner and live gate must verify the full omitted closure.
     """
     for i,a in snapshot.items():
-        d=dict(parents=a.get('parents',[]),guard_parents=a.get('guard_parents',[]))
+        d=dict(parents=a.get('parents',[]),guard_parents=a.get('guard_parents',[]),draft=a.get('draft',False))
         for p in dependency_refs(d):
             if p['id'] in snapshot:
                 q=snapshot[p['id']]
@@ -86,7 +87,7 @@ def report_scope(M,P,R,A):
     for rule in ('SND-01','SND-02','SND-07','SND-09'):
         for r in (24,48,60):need(any(f.get('rule')==rule and f.get('verdict')=='PASS' and f'[{r}]' in f.get('observed','') for f in F),'missing actual soundtrack technical evidence '+rule+' at '+str(r))
     need(any(f.get('rule')=='SND-03' and f.get('verdict')=='PASS' for f in F),'missing exact native cue evidence')
-    need(A['format']=='audio-intent-1' and A['narration'] in ('spoken','wordless') and A['effects'] is True and str(A.get('reason','')).strip(),'exact audio intent missing')
+    need(A['format']=='audio-intent-1' and A.get('source_speech')!='diegetic_dialogue' and A['narration'] in ('spoken','wordless') and A['effects'] is True and str(A.get('reason','')).strip(),'exact audio intent missing')
     slots=[];end=0
     for s in P['slots']:
         a,b=(at(C.time(i)) for i in s['i']);need(0<=a<b<=N and a>=end and s['kind']=='narration','overlapping/foreign dialogue/voice slot');end=b;slots.append(dict(id=s['id'],kind=s['kind'],samples=[a,b]))
@@ -189,14 +190,14 @@ def from_snapshot(snapshot,ids):
         need(enc(snapshot[ids[k]]['parents'])==enc(p) and enc(snapshot[ids[k]].get('guard_parents',[]))==enc(snapshot[ids['report']].get('guard_parents',[])),'stem/descriptor has different selected/guard source generation '+k)
     if 'narration' in ids:
         i=ids['narration'];need(i in parents and all(parents[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'report narrator set stale')
-        Q={x['id']:x for x in snapshot[i]['parents']};need(set(Q)=={ids[k] for k in NARR if k!='narration'},'narrator set direct source parents missing/extra')
+        Q={x['id']:x for x in snapshot[i]['parents']};roles=NI.select(D['narration'],snapshot[i]['parents'],snapshot,set(ids.values()),need=need);need(all(ids['narration_'+k]==v for k,v in roles.items()),'narrator set direct exact source role differs')
         for k in NARR:
             i=ids[k];need(i in parents and all(parents[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'report narrator source stale '+k)
             if k!='narration':need(all(Q[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'narrator archive parent stale '+k)
     return assemble(D,B,refs,paths)
 
 def _snap(m,i):
-    a=m.d['artifacts'][i];return dict(kind=a['kind'],path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],parents=a['parents'],guard_parents=a.get('guard_parents',[]))
+    a=m.d['artifacts'][i];return dict(kind=a['kind'],path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],parents=a['parents'],guard_parents=a.get('guard_parents',[]),draft=a.get('draft',False))
 def _f(rule,v,msg,D=None):
     """Typed scope without allocating one object per PCM sample. Inclusive
     compact units cover every exact sample per channel; explicit half-open
@@ -228,8 +229,7 @@ def _listening_ids(m,report_id):
         if got:ids[k]=got[0]
     if 'narration' in ids:
         Q=json.loads(read(m.file(ids['narration']),A[ids['narration']]['sha256']));parents=A[ids['narration']]['parents']
-        for k in ('text','audio','words','scope','plan'):
-            got=[p['id'] for p in parents if p['sha256']==Q[k] and p['id'] in par];need(len(got)==1,'narrator source absent '+k);ids['narration_'+k]=got[0]
+        roles=NI.select(Q,parents,A,par,need=need);ids.update({'narration_'+k:i for k,i in roles.items()})
     security_closure(m,ids.values());snap={i:_snap(m,i) for i in ids.values()};return ids,snap
 
 def listening_gate(c):
