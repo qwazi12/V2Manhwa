@@ -237,9 +237,9 @@ class _Current:
             RUN.coordinator_mode(st) == CSD.JOBS or (si in self.selected[sid] and
             RUN.coordinator_mode(st) == 'design-art-jobs') for sid,st in self.by.items())
         self.ids = sorted((wanted & manifest.d['artifacts'].keys()) | {si})
-        closure = set(self.ids)
-        for i in self.ids:
-            closure.update(manifest._all_upstream(i))
+        from studio import character_code_guards as CG
+        self.impl = CG.verify(manifest,self.ids,self.by,out,self.selected,self.guards)
+        closure = self.impl.closure
         # The caller must already be inside the owner's ordinary execution
         # scope. Never use a project field, receipt text or cached PASS for it.
         for st in self.by.values():
@@ -249,7 +249,7 @@ class _Current:
                 MA.require(manifest,project,mode,st['makes'])
         need(manifest.source_ok(), 'current owner source approval missing')
         live,c,rec = tree.selected_tree(manifest,PC.ROOT,project,self.ids,[])
-        need(manifest.d == live.d and not lineage.unproven(live,self.ids,project['stages'])
+        need(manifest.d == live.d and set(rec)==closure and not lineage.unproven(live,self.ids,project['stages'])
              and all(not a['draft'] for _,a in rec.values()), 'missing or stale production receipts')
         CEL.approved(c,live,self.ids)
         self.live,self.c,self.rec = live,c,rec
@@ -296,6 +296,7 @@ class _Current:
         live,c,rec = tree.selected_tree(self.live,PC.ROOT,self.project,self.ids,[])
         need(live.d == self.live.d and rec == self.rec and live.source_ok(), 'actor evidence changed')
         CEL.approved(c,live,self.ids)
+        self.impl.recheck()
 
     def one(self,key):
         return _one(self.rows[key])
