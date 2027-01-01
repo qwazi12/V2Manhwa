@@ -37,7 +37,7 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):D.extend(dict(self.project,fps=24),[f],self.home)
     def test_actor_scoped_metadata_can_repeat_without_path_collision(self):
         from studio import role_output as RO
-        for mode in ('canonical-skeleton','c2-design-draft','articulation-assembly-jobs','c2-unsigned-package','component-catalog-recipe','character-sheet-recipe','design-candidate-pack'):
+        for mode in ('canonical-skeleton','c2-design-draft','articulation-assembly-jobs','c2-unsigned-package','component-catalog-recipe','character-sheet-recipe','design-candidate-pack','design-jobs','design-art-jobs'):
             requests=[dict(self.req,id='actor-a',mode=mode,params={'output_id':'a-'+mode,'scoped':True}),dict(self.req,id='actor-b',mode=mode,params={'output_id':'b-'+mode,'scoped':True})]
             r=D.extend(self.project,requests,self.home)['project'];a,b=r['stages'][-2:]
             self.assertEqual(R.coordinator_mode(a),mode);self.assertEqual(R.coordinator_mode(b),mode)
@@ -45,7 +45,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(a['makes'][0]['path'],RO.scoped(a['makes'][0]['id'],D.SINGLE[mode][3]))
             bad=__import__('copy').deepcopy(a);bad['makes'][0]['path']=b['makes'][0]['path']
             with self.assertRaises(ValueError):R.coordinator_mode(bad)
-        with self.assertRaises(ValueError):D.extend(self.project,[dict(self.req,params={'output_id':'unsafe','scoped':True})],self.home)
+        with self.assertRaises(ValueError):D.extend(self.project,[dict(self.req,mode='sound-master',params={'output_id':'unsafe','scoped':True})],self.home)
         views=[dict(self.req,id='view-'+a,mode='design-view-materialized',params={'output_id':'front-'+a,'role':'turnaround:front','scoped':True}) for a in ('a','b')]
         out=D.extend(self.project,views,self.home)['project']['stages'][-2:]
         self.assertTrue(all(R.coordinator_mode(x)=='design-view-materialized' and R.media_stage(x) for x in out));self.assertNotEqual(out[0]['makes'][0]['path'],out[1]['makes'][0]['path'])
