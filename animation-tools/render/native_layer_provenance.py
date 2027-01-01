@@ -10,7 +10,7 @@ from fractions import Fraction
 from manifest import Manifest
 from render import proof_on_record as P,raster_provenance as RPV,request as RQ,bloodshot_layers as BL
 from finish import production_cels as PC,cel_visual_review as CVR,cel_on_record as CEL
-RULES='native-layer-provenance-5'
+RULES='native-layer-provenance-6'
 
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -66,6 +66,7 @@ def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None,*,prop_ledg
                     perf=semantic.bind(j)
                     info.update(source=pin(ca),return_set=pin(artifacts[ret]),job=j['id'],drawn_i=v['drawn_i'],state=v['state'])
                     if perf is not None:info['source_performance']=perf
+                    if 'source_appearance' in j:info['source_appearance']=j['source_appearance']
                 elif layer['kind']=='background':
                     need(set(roles)=={'renderrequest','plate','background-plate-catalog'},'native background requires exact approved typed plate/catalog')
                     info.update(source=pin(artifacts[roles['plate']]),catalog=pin(artifacts[roles['background-plate-catalog']]))
@@ -135,6 +136,8 @@ def live_scope(c,m,rec,direct,plan_path,motion_path,camera_path):
             cache[ret]=D
         D=cache[ret];return CVR.job_for(A[cid],dict(format=CEL.JOBS,jobs=D['jobs']))
     out=scopes(q,F['movement'],F['xsheet'],F['layerplan'],L,A,lid,qid,lookup)
+    from render import actor_material_palette as AMP
+    AMP.bind(q,F['movement'],out,rec,qid)
     candidates=[i for i in direct if A[i]['kind']=='bloodshot-render-candidate']
     if len(candidates)!=1:raise Hold('native observed frame requires exact selected actual render candidate')
     ci=candidates[0];ca=A[ci];need(not ca.get('draft') and {lid,qid}<=set(selected(ca)),'render candidate belongs to other native request/ledger')

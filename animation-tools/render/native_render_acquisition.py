@@ -17,7 +17,7 @@ import observer as OB
 import rendered as RD
 ROOT=Path(__file__).resolve().parents[1];WORKER='render/native_render_acquisition.py'
 CAP='native-render-observer-capability';ACQ='native-render-visible-acquisition';FRAME='native-render-frame-observation';MODES=(ACQ,FRAME)
-CAP_RULE=CAP+'-2';ACQ_RULE=ACQ+'-2';FRAME_RULE=FRAME+'-2'
+CAP_RULE=CAP+'-2';ACQ_RULE=ACQ+'-3';FRAME_RULE=FRAME+'-3'
 REVIEW='native-render-capability-review';REVIEW_RULE=REVIEW+'-2'
 ANSWER='native-render-blind-answer-2';CAPS=('visible-region','part-class','side','landmark','palette-sample','occlusion-order','nonactor-class','nonactor-source-colour','nonactor-occlusion','nonactor-material');ENROLLED=MappingProxyType({})
 # Internal provenance token (not serialized). Never accept supplied detached process identity.
@@ -109,7 +109,7 @@ def scope(c,m,rec,ids,d):
         for k,point in joints.items():
             u,v=map(round,point)
             if 0<=u<P.w and 0<=v<P.h and any(m[v,u] for m in dust_arrays.values()):covered_joints.append(k)
-        geoms[x]=dict(joints=joints,occluded_landmarks=covered_joints,part=p.get('name',x),side=p.get('side','C'),state=state,occluded_by=sorted(set(front)),runs=[] if g.get('out') or g.get('unknown') else PV.mask_runs(RD.stamp((P.h,P.w),g)),unknown=g.get('unknown'),colours=P.colours(x,i) or [])
+        geoms[x]=dict(joints=joints,occluded_landmarks=covered_joints,part=p.get('name',x),side=p.get('side','C'),state=state,occluded_by=sorted(set(front)),runs=[] if g.get('out') or g.get('unknown') else PV.mask_runs(RD.stamp((P.h,P.w),g)),unknown=g.get('unknown'),colours=P.colours(x,i) or [],actor_palette=f.get('actor_palette',{}).get(x))
     for k,g in ng.items():
         if k not in owed:owed.append(k)
         rows.append(dict(id=k,actor='set',side='C',name=k,state=g['state'],occluded_by=g['occluded_by']))
@@ -141,7 +141,13 @@ def associate(ans,geo,caps,*,source_pixels=None,source_holds=()):
             if 'palette-sample' not in caps or not NNO.colour_samples(g,r['samples'],source_pixels.get(lid),ans['canvas'][0]):unknown.add('source-colour:'+lid)
             if PV.iou(g['visible'],r['runs'])<.95:unknown.add('nonactor-visible-coverage:'+lid)
             continue
-        if not g['colours'] or not r['samples'] or 'palette-sample' not in caps:unknown.add('palette:'+lid)
+        ap=g.get('actor_palette')
+        if ap is not None:
+            material=r['material'].casefold();rgb=ap['materials'].get(material)
+            if ap['unknown'] or rgb is None:unknown.add('actor-material-light:'+lid)
+            elif not r['samples'] or 'palette-sample' not in caps:unknown.add('palette:'+lid)
+            elif any(max(abs(a-b) for a,b in zip(s['rgb'],rgb))>RD.TOL['palette'] for s in r['samples']):unknown.add('actor-material-palette-mismatch:'+lid)
+        elif not g['colours'] or not r['samples'] or 'palette-sample' not in caps:unknown.add('palette:'+lid)
         else:
             # Palette values in RD are BGR. A measured difference is not
             # automatically a wrong character: lighting/art may change it.
@@ -241,7 +247,7 @@ def derive_acq(c,m,rec,selected,guards,d,*,record=None,execute=False):
     ans=answer_scope(obs['parts'][0]['answer'],j['canvas'])
     raw=RP.safe_bytes(p,RP.MAX_PNG);px=RP.decode_png(raw,j['canvas'],'frame');need(RP.sha(raw)==j['image']['sha256'] and RP.sha(px.tobytes())==j['pixels_sha256'],'candidate source frame changed');actual_samples(ans,px)
     a=associate(ans,j['geometry'],cap['capabilities'],source_pixels=j['source_pixels'],source_holds=j['source_holds'])
-    doc=dict(format=ACQ_RULE,clock=j['clock'],canvas=j['canvas'],image=j['image'],pixels_sha256=j['pixels_sha256'],bound_to=j['bound_to'],expected=j['expected'],projection=j['projection'],owed=j['owed'],nonactor_scope_sha256=NNO.digest(j['nonactor_geometry']),observed=obs,**a,authority='ACTUAL_BLIND_OBSERVATION_NOT_SEMANTIC_APPROVAL',production_release=False)
+    doc=dict(format=ACQ_RULE,clock=j['clock'],canvas=j['canvas'],image=j['image'],pixels_sha256=j['pixels_sha256'],bound_to=j['bound_to'],expected=j['expected'],projection=j['projection'],owed=j['owed'],nonactor_scope_sha256=NNO.digest(j['nonactor_geometry']),actor_palette_sha256=NNO.digest(j['scope'].get('actor_palette',{})),observed=obs,**a,authority='ACTUAL_BLIND_OBSERVATION_NOT_SEMANTIC_APPROVAL',production_release=False)
     if not execute:need(RP.exact(record,doc),'stored native acquisition differs from current replay')
     return doc
 def read_current(c,m,rec,id):
@@ -267,6 +273,7 @@ def derive_frame(c,m,rec,selected,guards,d,*,record=None,execute=False):
     vi=by_mask(c,m,rec,j,j['scope'],ids.get(NA.VISIBLE,[]),NA.VISIBLE);am=by_mask(c,m,rec,j,j['scope'],ids.get(NA.AMODAL,[]),NA.AMODAL)
     need(set(vi)==set(acq['associated']),'missing/extra actual associated visible mask')
     need(acq['nonactor_scope_sha256']==NNO.digest(j['nonactor_geometry']),'nonactor source geometry changed after acquisition')
+    need(acq['actor_palette_sha256']==NNO.digest(j['scope'].get('actor_palette',{})),'exact source actor palette/lighting changed after acquisition')
     asks={x['id'] for x in j['expected']['parts'] if x['state']!='out'}
     wait(set(am)==asks,'complete independent amodal proof required for every in-frame part')
     # Empty plate independently rederived by the separate plate route. No
@@ -296,7 +303,7 @@ def derive_frame(c,m,rec,selected,guards,d,*,record=None,execute=False):
         obs=record['observed'];need(obs['parts']==parts and obs['observer']==base['observer'],'derived frame observation changed')
         wait((digest(base),digest(obs)) in FRAME_LIVE,'missing current actual independent mapped observation witness')
         ok,why=SW.current_trust(obs,dict(picture_sha256=j['image']['sha256'],pixels_sha256=j['pixels_sha256']),j['clock'],j['bound_to'],j['owed']);wait(ok,why)
-    doc=dict(format='parts-2',**j['clock'],image=j['image'],bound_to=j['bound_to'],expected=j['expected'],projection=j['projection'],observed=obs,plate=plate,nonactor_scope_sha256=acq['nonactor_scope_sha256'])
+    doc=dict(format='parts-2',**j['clock'],image=j['image'],bound_to=j['bound_to'],expected=j['expected'],projection=j['projection'],observed=obs,plate=plate,nonactor_scope_sha256=acq['nonactor_scope_sha256'],actor_palette_sha256=acq['actor_palette_sha256'])
     if not execute:need(RP.exact(doc,record),'stored parts-2 differs from independently mapped current native observation')
     return doc
 def row(c,rule,v,msg,rv,kind='measured'):
@@ -329,4 +336,5 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     return dict(format=ACQ_RULE if mode==ACQ else FRAME_RULE,mode=mode,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
 REGISTRY=[dict(id=id,family='native-render-acquisition',purpose=purpose,applies_to=['studio'],inputs=['registered native rendered candidate and independent evaluator'],unit='record',tolerance='exact source, scope, receipt and independent observer mapping',tolerance_source='native plan/clock and observed specific image',department='visual-qc',severity='blocking',checker=WORKER+':'+checker,controls=[] if id!='NRA-02' else ['native_render_acquisition:test_unique_association'],no_control_reason='no actual authorized media or production independent enrolment',faults=['native_render_acquisition:test_ambiguity_and_missing_never_clear','native_render_acquisition:test_no_authority']) for id,purpose,checker in [('NRA-01','independent capability and runtime','capability_gate'),('NRA-02','exact blind current source and reconciled acquisition','gate'),('NRA-03','complete typed independent frame observation','gate')]]
 REGISTRY.append(dict(id='NNO-01',family='native-nonactor-observation',purpose='exact source-bound independent set/prop/effect/shadow frame measurement',applies_to=['studio'],inputs=['current native independent source-approved nonactor geometry and masks'],unit='record',tolerance='exact source identity/geometry, visible and amodal coverage and approved opaque RGB',tolerance_source='independent blind current observation and exact finite source',department='visual-qc',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='no actual independently enrolled visual observer or authorized media',faults=['native_nonactor_observation:test_masks_unknown','native_nonactor_observation:test_ambiguous_and_material']))
+next(x for x in REGISTRY if x['id']=='NRA-02')['faults'].append('f_actor_material_palette:test_actual_material_light_scope_two_contexts')
 if __name__=='__main__':raise SystemExit('trusted signed ordinary runner only')

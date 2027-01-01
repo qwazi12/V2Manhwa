@@ -16,7 +16,7 @@ from world import background_plan as B
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT/'gates') not in sys.path:sys.path.insert(0,str(ROOT/'gates'))
 import rendered as RD
-RULES='production-optical-parts-1'
+RULES='production-optical-parts-2'
 KIND='production-optical-part-observation'
 INTENT='production-optical-part-intent'
 MASK='production-optical-observed-mask'
@@ -149,6 +149,8 @@ def source_scopes(m,c,rec,qi,li,ei):
             Exposure(F['xsheet']).workorder(q,cache[ret])
         return CVR.job_for(A[cid],dict(format=CEL.JOBS,jobs=cache[ret]['jobs']))
     scoped=NL.scopes(q,F['movement'],F['xsheet'],F['layerplan'],L,A,li,qi,lookup)
+    from render import actor_material_palette as AMP
+    AMP.bind(q,F['movement'],scoped,rec,qi)
     by={(x['clock']['rate'],x['clock']['n']):x for x in exe['frames']};need(len(by)==len(exe['frames']) and set(by)==set(scoped),'incomplete optical execution/native source scope')
     out={}
     for k,z in scoped.items():

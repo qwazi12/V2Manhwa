@@ -53,7 +53,7 @@ from exposure import CADENCE
 import observer as OB
 if Path(OB.__file__).resolve()!=ROOT/'studio'/'observer.py': raise ImportError('another module called observer was loaded first (qa/observer.py has the same name): trust in observers cannot be judged')
 
-VERSION=RULES='rnd-2.8'
+VERSION=RULES='rnd-2.9'
 TOL=dict(
  min_px=12,                   # pixels: a part (or what is left of it) smaller than this cannot be judged
  background=8,                # levels: a pixel this near the empty plate shows the background
@@ -295,6 +295,16 @@ class Judge:
         f=(s.native_assets or {}).get('paths',{}).get((ref.get('path'),ref.get('sha256')))
         if f is None:raise Bad(f'{what} is not an exact independently scoped registered native asset')
         return f
+    def colours(s,f,i):
+        """Production actor palettes are current C3 source-workorder and
+        authored lighting scoped, not the unvalidated picture-plan palette.
+        Legacy diagnostic plan palette behavior stays separate.
+        """
+        if s.native_layers is not None and s.P.actor.get(i)!='set':
+            scope=s.native_layers.get((f.r,f.n),{})
+            if 'actor_palette' in scope:
+                a=scope['actor_palette'].get(i);return a.get('colours') if a and not a.get('unknown') else None
+        return s.P.colours(i,f.i)
     def picture(s,ref,what,flag):
         f=s.path(ref,what)
         if not f.is_file(): raise Bad(f'{what} is missing')
@@ -479,7 +489,7 @@ class Judge:
         P=s.P
         h=z['sha256']
         if h not in s.paint:                                        # somebody left in the plate would hide himself: his colours in it are looked for
-            K={i:q['colours'] for i,q in P.parts.items() if P.actor[i]!='set' and q.get('colours')}; C=[c for v in K.values() for c in v]; s.paint[h]=None
+            K={i:s.colours(f,i) for i,q in P.parts.items() if P.actor[i]!='set' and s.colours(f,i)}; C=[c for v in K.values() for c in v]; s.paint[h]=None
             if C:
                 k,_,st,ce=cv2.connectedComponentsWithStats((off_palette(im,C)<=TOL['palette']/2).astype(np.uint8)); b=1+int(np.argmax(st[1:,4])) if k>1 else 0
                 if b and st[b,4]>=TOL['unclaimed_px']: s.paint[h]=f'{st[b,4]} pixels in one piece near ({ce[b][0]:.0f}, {ce[b][1]:.0f}) of the empty plate have the colours of somebody: part of them may have been left in it'
@@ -616,13 +626,13 @@ class Judge:
         return p
     # ---- RND-02, RND-07
     def pixels(s,f,p):
-        i=p.i; col=s.P.colours(i,f.i); core=cv2.erode(p.V.astype(np.uint8),np.ones((3,3),np.uint8))>0; y,x=yx(core if core.sum()>=TOL['min_px'] else p.V); px=f.im[y,x]
+        i=p.i; col=s.colours(f,i); core=cv2.erode(p.V.astype(np.uint8),np.ones((3,3),np.uint8))>0; y,x=yx(core if core.sum()>=TOL['min_px'] else p.V); px=f.im[y,x]
         def stands(X,y,x):                                          # pixels that look like the empty plate
             if f.plate is not None: return spread(X,f.plate[y,x])<=TOL['background']
             near=np.unique(f.im[fat(p.V,9)&(f.own<0)]//8,axis=0)[:256]*8+4; return off_palette(X,near)<=TOL['background'] if len(near) else np.zeros(len(X),bool)      # a stand-in: the pixels round the part
         bare=stands(px,y,x)
         if not col:
-            for x in('RND-02','RND-07'): f.tick(x,i,False); f.say(x,'NEEDS REVIEW','no-colours',i,'the plan gives no model sheet colours for it','declared')
+            for x in('RND-02','RND-07'): f.tick(x,i,False); f.say(x,'NEEDS REVIEW','no-colours',i,'no exact approved material palette for current source lighting; no guessed colour correction','declared')
             return
         own=off_palette(px,col)<=TOL['palette']; f.tick('RND-02',i); v,u=yx(p.V); Z=f.im[v,u]; B,O=stands(Z,v,u),off_palette(Z,col)<=TOL['palette']; n=len(Z); say=lambda v,fault,text,kind='measured':f.say('RND-02',v,fault,i,text,kind)
         if p.a=='set':                                              # a set piece belongs to the empty plate: there it has to look the same
@@ -643,7 +653,7 @@ class Judge:
             if len(Z)>=max(TOL['min_px'],.2*len(L)): m=np.median(Z,0)-C[k]; light=max(light,abs(m[0])); hue=max(hue,float(np.hypot(*m[1:])))
         v='FAIL' if share<.5 or hue>TOL['chroma_fail'] or light>TOL['light_fail'] else 'NEEDS REVIEW' if share<.75 or hue>TOL['chroma_review'] or light>TOL['light_review'] else None
         if v:
-            twin=[q for q in s.P.parts if s.P.actor[q]!=p.a and s.P.parts[q].get('name')==s.P.parts[i].get('name') and s.P.parts[q].get('colours')]; mid=np.median(X,0)[None]; other=next((s.P.actor[q] for q in twin if off_palette(mid,s.P.parts[q]['colours'])[0]<=TOL['palette']/2),None)
+            twin=[q for q in s.P.parts if s.P.actor[q]!=p.a and s.P.parts[q].get('name')==s.P.parts[i].get('name') and s.colours(f,q)]; mid=np.median(X,0)[None]; other=next((s.P.actor[q] for q in twin if off_palette(mid,s.colours(f,q))[0]<=TOL['palette']/2),None)
             f.say('RND-07',v,'identity' if other and share<.5 else 'colour',i,f'{share:.0%} of it is in its own colours; off by {hue:.0f} in hue and {light:.0f} in lightness'+(f'. These are the colours of {other}' if other and share<.75 else ''))
         y,x=y[painted],x[painted]; c=np.sqrt(p.full); f.lit[p.a].append((np.stack([(x-x.mean())/c,(y-y.mean())/c],1),L[:,0]-L[:,0].mean()))
     # ---- RND-09
@@ -662,7 +672,7 @@ class Judge:
             elif o>max(TOL['place_min'],TOL['place_review']*p.size): f.say('RND-09','NEEDS REVIEW','off-place',i,f'its drawing sits {o:.1f} pixels off its bones')
     def remember(s,f,p):
         """what the next frame is compared with: the part cut out, and the part in its own frame of reference"""
-        y,x=yx(p.V); p.n=f.n; p.i_=f.i; p.shot=f.shot; p.camera=f.M; p.drawn_i=f.drawn.get(p.a); p.box=a,b,c,d=(y.min(),y.max()+1,x.min(),x.max()+1); p.pix=np.where(p.V[a:b,c:d,None],f.im[a:b,c:d],0); p.q=None
+        y,x=yx(p.V); p.n=f.n; p.i_=f.i; p.shot=f.shot; p.camera=f.M; p.drawn_i=f.drawn.get(p.a); p.source_colours=s.colours(f,p.i); p.box=a,b,c,d=(y.min(),y.max()+1,x.min(),x.max()+1); p.pix=np.where(p.V[a:b,c:d,None],f.im[a:b,c:d],0); p.q=None
         if p.a!='set': p.q=((s.P.S[f.drawn[p.a]]['actors'].get(p.a) or {}).get('root') or {}).get('q')
         T=local(p.g) if not p.g.get('out') else None; p.patch=None
         if T is None: return
@@ -719,7 +729,7 @@ class Judge:
         both=u.clear&v.clear; A,B=u.cell&both,v.cell&both; join,meet=(A|B).sum(),(A&B).sum(); enough=join>=CW*CH*.1; f.tick('RND-05',i,bool(enough))
         if not enough: f.say('RND-05','NEEDS REVIEW','not-comparable',i,'too little of it is in view in both frames to compare the drawings'); return
         iou=meet/join; paint=float(np.abs(u.patch-v.patch)[A&B].mean()) if meet else 255.
-        if iou>=TOL['shape_review'] and P.colours(i,f.i)!=P.colours(i,u.i_): return            # new colours on the same drawing, declared: RND-07 holds it to the new ones
+        if iou>=TOL['shape_review'] and getattr(v,'source_colours',P.colours(i,f.i))!=getattr(u,'source_colours',P.colours(i,u.i_)): return            # new colours on the same drawing, declared: RND-07 holds it to the new ones
         if iou<TOL['shape_fail'] or paint>TOL['paint_fail']: grade=bad
         elif iou<TOL['shape_review'] or paint>TOL['paint_review']: grade='NEEDS REVIEW'
         else: return
@@ -735,7 +745,7 @@ class Judge:
             if O.sum()<TOL['order_px']: continue
             w=nearer(f.G[i],f.G[j],O); f.tick('RND-06',e,w!=0)
             if w==0: f.say('RND-06','NEEDS REVIEW','same-depth',e,'they overlap at nearly the same depth, so which is in front cannot be worked out'); continue
-            near,far=(i,j) if w==1 else (j,i); back=(f.own[O]==f.ix[far]).mean(); X=f.im[O]; cn,cf=P.colours(near,f.i),P.colours(far,f.i)
+            near,far=(i,j) if w==1 else (j,i); back=(f.own[O]==f.ix[far]).mean(); X=f.im[O]; cn,cf=s.colours(f,near),s.colours(f,far)
             if back>.5: f.say('RND-06','FAIL','order',e,f'{far} is in front of {near} on {back:.0%} of their overlap, and {near} is nearer the camera'); continue
             if back>.25: f.say('RND-06','NEEDS REVIEW','order',e,f'{far} covers {near} on {back:.0%} of their overlap, and {near} is nearer the camera')
             if not cn or not cf: continue
@@ -751,7 +761,7 @@ class Judge:
                 if P.actor[i]!=P.actor[j]: continue
                 J=P.S[f.drawn[P.actor[i]]]['actors'][P.actor[i]]['joints']; a,b=P.parts[i],P.parts[j]
                 if apart(*(J[x] for x in a['bone']),*(J[x] for x in b['bone']))>TOL['joined']*(a['width']+b['width'])/2: continue
-                U,V=now[i].V,now[j].V; e=f'{i}|{j}'; c=P.colours(i,f.i),P.colours(j,f.i); f.tick('RND-15',e,all(c))
+                U,V=now[i].V,now[j].V; e=f'{i}|{j}'; c=s.colours(f,i),s.colours(f,j); f.tick('RND-15',e,all(c))
                 if not all(c): f.say('RND-15','NEEDS REVIEW','no-colours',e,'the plan gives no colours for both','declared'); continue
                 y,x=np.nonzero((U|V).any(1))[0],np.nonzero((U|V).any(0))[0]; w=np.s_[max(0,y[0]-1):y[-1]+2,max(0,x[0]-1):x[-1]+2]; U,V=U[w],V[w]; X=f.im[w]; M=U|V
                 paint=M&((U&(off_palette(X,c[0])<=TOL['palette']))|(V&(off_palette(X,c[1])<=TOL['palette']))); bare=spread(X,f.plate[w])<=TOL['background'] if f.plate is not None else np.zeros(M.shape,bool)
@@ -993,3 +1003,5 @@ for _i,_f in {'RND-03':['extra-part','extra-claim','out-of-frame-ghost'],'RND-06
 
 for _i,_test in [('RND-03','f_rendered_cut_continuity:test_absent_actor_no_observed_parts_or_landmarks'),('RND-05','f_rendered_cut_continuity:test_same_view_cut_genuine_and_swapped')]:
     next(r for r in REGISTRY if r['id']==_i)['faults'].append(_test)
+
+next(r for r in REGISTRY if r['id']=='RND-07')['faults'].append('f_actor_material_palette:test_actual_material_light_scope_two_contexts')

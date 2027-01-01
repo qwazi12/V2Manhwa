@@ -15,7 +15,7 @@ from studio import media_authority as MA,semantic_witness as SW
 from assets import historical_character_archive as HA
 from motion import worker as W,preview_visual as PV
 import rendered as RD
-WORKER='render/ordinary_prop_scene_bridge.py';RULES='ordinary-prop-scene-bridge-2'
+WORKER='render/ordinary_prop_scene_bridge.py';RULES='ordinary-prop-scene-bridge-3'
 ACQ='ordinary-prop-scene-frame-acquisition';FRAME='ordinary-prop-scene-frame-proof';RENDERED='ordinary-prop-rendered'
 VISIBLE='ordinary-prop-scene-visible-mask';AMODAL='ordinary-prop-scene-amodal-mask';PLATE='ordinary-prop-scene-empty-plate'
 MODES=(ACQ,FRAME,RENDERED);AMODAL_JOB='ordinary-prop-scene-amodal-job';READ_MODES=(*MODES,VISIBLE,AMODAL,AMODAL_JOB,PLATE,'ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics','ordinary-prop-visual-story-jobs','ordinary-prop-visual-story-review');MASKS={VISIBLE:'observer-delivery',AMODAL:'independent-amodal',PLATE:'plate-replay'}
@@ -63,6 +63,8 @@ def native_context(c,m,rec,selected,guards,mode):
             Exposure(X).workorder(Q,D);cache[ret]=D
         return CVR.job_for(A[cid],dict(format=CEL.JOBS,jobs=cache[ret]['jobs']))
     native=NL.scopes(Q,M,X,P,L,A,li,qi,lookup,prop_ledger=True)
+    from render import actor_material_palette as AMP
+    AMP.bind(Q,M,native,rec,qi)
     wi=req['inputs']['work']['id'];need(wi in m._upstream(ri),'foreign current prop render work');work=RPV.jd(rec,wi);layout=RPV.jd(rec,work['inputs']['layout']['id']);locations={z['id']:z['location'] for z in layout['shots']};local_props={z['id']:z['location'] for z in layout['objects'] if z['role']=='prop'}
     source_plans=[i for i in m._upstream(wi) if rec[i][1]['kind']=='plan-2'];wait(len(source_plans)==1,'whole prop independent class requires unique current source plan');source_plan=RPV.jd(rec,source_plans[0]);names={v['id']:v['name'] for v in source_plan['props']};need(set(local_props)<=set(names),'native prop identity not bound to source plan')
     need(len({NNO.label(names[k]) for k in local_props})==len(local_props),'identical source prop classes require independent instance association')
@@ -141,7 +143,7 @@ def scope(c,m,rec,selected,guards,o):
         for name,point in lm.items():
             x,y=map(round,point)
             if 0<=x<w and 0<=y<h and hide[y,x]:covered.append(name)
-        geo[k]=dict(joints=lm,occluded_landmarks=covered,part=p.get('name',k),side=p.get('side','C'),state=state,occluded_by=front,runs=PV.mask_runs(mask&~hide),unknown=g.get('unknown'),colours=P.colours(k,i) or [])
+        geo[k]=dict(joints=lm,occluded_landmarks=covered,part=p.get('name',k),side=p.get('side','C'),state=state,occluded_by=front,runs=PV.mask_runs(mask&~hide),unknown=g.get('unknown'),colours=P.colours(k,i) or [],actor_palette=f.get('actor_palette',{}).get(k))
         rows.append(dict(id=k,actor=actor,side=p.get('side','C'),name=p.get('name',k),state=state,occluded_by=front))
     for k,g in ng.items():
         if k not in owed:owed.append(k)
@@ -160,7 +162,7 @@ def acquire_frame(c,m,rec,selected,guards,o,*,old=None):
     need(obs['observer']==dict(name=cap['name'],version=cap['version']) and type(obs.get('parts')) is list and len(obs['parts'])==1 and obs['parts'][0].get('id')=='blind-native-render-answer','foreign full scene observer')
     raw=RP.safe_bytes(p,RP.MAX_PNG);px=RP.decode_png(raw,j['canvas'],'frame');need(W.sha(raw)==j['image']['sha256'] and W.sha(px.tobytes())==j['pixels_sha256'],'actual current decoded scene bytes differ')
     ans=NRA.answer_scope(obs['parts'][0]['answer'],j['canvas']);NRA.actual_samples(ans,px);a=NRA.associate(ans,j['geometry'],cap['capabilities'],source_pixels=j['source_pixels'],source_holds=j['source_holds'])
-    d=dict(format=RULES,kind=ACQ,**{k:j[k] for k in ('clock','canvas','image','pixels_sha256','bound_to','expected','projection','owed')},candidate=PC.pin(rec[j['context']['ids'][PP.CANDIDATE]][1]),prop_complete=PC.pin(rec[j['context']['ids'][OPA.ALL]][1]),observed=obs,**a,nonactor_scope_sha256=NNO.digest(j['nonactor_geometry']),authority='ACTUAL_BLIND_FULL_ACTOR_SCENE_PROP_ACQUISITION_NOT_AMODAL_OR_RELEASE',production_release=False)
+    d=dict(format=RULES,kind=ACQ,**{k:j[k] for k in ('clock','canvas','image','pixels_sha256','bound_to','expected','projection','owed')},candidate=PC.pin(rec[j['context']['ids'][PP.CANDIDATE]][1]),prop_complete=PC.pin(rec[j['context']['ids'][OPA.ALL]][1]),observed=obs,**a,nonactor_scope_sha256=NNO.digest(j['nonactor_geometry']),actor_palette_sha256=NNO.digest(j['scope'].get('actor_palette',{})),authority='ACTUAL_BLIND_FULL_ACTOR_SCENE_PROP_ACQUISITION_NOT_AMODAL_OR_RELEASE',production_release=False)
     if old is not None:need(same(d,old),'edited/stale actual full scene acquisition')
     return d
 
