@@ -51,6 +51,10 @@ class Tests(unittest.TestCase):
                         from narration import reviewed_coordinator as NRC
                         o['path']=NRC.MODES[mode][1]
                     elif mode in ('jobs','returns'):o['path']='production-cel-'+mode+'.json'
+                    elif mode in ('native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate'):
+                        from render import native_render_media_worker as NM
+                        sc=dict(candidate={'id':'fixture-render','version':1,'fingerprint':'a'*64,'sha256':'b'*64},rate='24',n=0,i=0,shot='S',logical={'hand':dict(kind='part',actor='hero',side='L',part='hand')})
+                        st['makes']=[NM.declaration(mode,o['id'],sc,'empty-plate' if mode==NM.NA.PLATE else 'hand')]
                     elif mode in ('native-cel-picture-observation','native-cel-sequence-observation'):
                         from finish import cel_independent_observer as IO
                         st['makes']=[IO.declaration(mode,o['id'],P.sha(b'fixture-paint') if mode==IO.OBS else None)]

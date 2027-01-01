@@ -132,6 +132,10 @@ def cel_independent_observer_gate(c):
     from finish import cel_independent_observer as CIO
     return CIO.gate(c)
 CEL_OBSERVER_CODE=['finish/cel_independent_observer.py','motion/preview_visual.py','studio/observer.py','observer/cel_rgba_topology.py','studio/media_authority.py']
+def native_render_media_gate(c):
+    from render import native_render_media_worker as NRM
+    return NRM.gate(c)
+NATIVE_RENDER_MEDIA_CODE=['render/native_render_media_worker.py','render/native_render_evidence.py','render/native_render_assets.py','render/native_render_media_worker.py','render/native_render_evidence.py','render/native_layer_provenance.py','render/native_render_acquisition.py','render/raster_provenance.py','motion/preview_visual.py','studio/media_authority.py','studio/art_terminal_verifier.py']
 PRODUCTIONCEL=['motion/preview_technical.py',*CEL_OBSERVER_CODE,'finish/production_cel_delivery.py','finish/cel_picture_observation.py','motion/preview_alignment.py','finish/production_cels.py','finish/art_authority_shape.py','assets/design_dispatch.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
@@ -324,6 +328,10 @@ ROUTES={
  'native-cel-observer-capability':{'cel-observer-capability':(cel_independent_observer_gate,CEL_OBSERVER_CODE)},
  'native-cel-picture-observation':{'cel-picture-observation':(cel_independent_observer_gate,CEL_OBSERVER_CODE+PRODUCTIONCEL)},
  'native-cel-sequence-observation':{'cel-sequence-observation':(cel_independent_observer_gate,CEL_OBSERVER_CODE+PRODUCTIONCEL)},
+ 'native-render-visible-mask':{'observer-delivery':(native_render_media_gate,NATIVE_RENDER_MEDIA_CODE)},
+ 'native-render-amodal-job':{'amodal-work-order':(native_render_media_gate,NATIVE_RENDER_MEDIA_CODE)},
+ 'native-render-amodal-mask':{'independent-amodal':(native_render_media_gate,NATIVE_RENDER_MEDIA_CODE)},
+ 'native-render-empty-plate':{'plate-replay':(native_render_media_gate,NATIVE_RENDER_MEDIA_CODE)},
  'production-art-raw':{'raw-delivery':(PCR.raw_gate,PRODUCTIONCEL)},
  'production-cel-delivery':{'delivery':(PCR.delivery_gate,PRODUCTIONCEL)},
  'production-cel':{'visual-art':(PCR.candidate_gate,PRODUCTIONCEL)},
@@ -363,7 +371,7 @@ ROUTES={
  'world':{'world':(g_world,['world/qa.py','world/engine.py'])},
  'design':{'sheetdata':(g_sheetdata,['gates/rigcontract.py'])},
  'rig':{'rig':(g_rig,['gates/rigcontract.py'])},
- 'rendered':{'rendered':(OBR.check_native,['render/observed_render.py','film/visual_video.py','studio/semantic_witness.py','studio/media_authority.py','gates/rendered.py','render/native_layer_provenance.py','render/native_render_assets.py','render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','finish/xsheet.py','finish/layerplan.py','finish/exposure.py','gates/bodies.py','studio/observe.py','studio/observer.py'])},
+ 'rendered':{'rendered':(OBR.check_native,['render/observed_render.py','film/visual_video.py','studio/semantic_witness.py','studio/media_authority.py','gates/rendered.py','render/native_layer_provenance.py','render/native_render_assets.py','render/native_render_media_worker.py','render/native_render_evidence.py','render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','finish/xsheet.py','finish/layerplan.py','finish/exposure.py','gates/bodies.py','studio/observe.py','studio/observer.py'])},
  'character-sheet':{'character-sheet':(bodies.character_sheet,['character/sheet.py']+CHAR+ORIG)},
  'skeleton':{'skeleton':(bodies.skeleton,CHAR)},
  'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR+ORIG+ARTPOSE+PACK+CSRCODE)},
