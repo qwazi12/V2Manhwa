@@ -46,4 +46,21 @@ class Tests(unittest.TestCase):
             self.assertEqual(a['run'],['{py}','motion/grounded_turn_record.py','--inputs','{inputs}','--output','{stage}/proof','--diagnostic']);self.assertTrue(a['diagnostic'])
             self.assertIsNone(RUN.coordinator_mode(a));self.assertTrue(b['diagnostic']);self.assertEqual([x['kind'] for x in b['makes']],['stage','report'])
             with self.assertRaises(ValueError):DG.extend(p,[dict(q,inputs=['plan','layout','stage','motion','src:model.json'])],home)
+    def test_seat_work_actual_diagnostic_graph_and_report_siblings(self):
+        from motion import seat_cycle_force_work as SFW
+        with tempfile.TemporaryDirectory() as t:
+            home=Path(t).resolve();p={'name':'metadata-seat-source','fps':[24,48,60],'stages':[]}
+            for i,k in [('plan','plan-2'),('layout','metric-layout'),('stage','stage'),('motion','motion'),('rig','skeleton')]:
+                o=[dict(id=i,kind=k,path=i+'/'+i+'.json')]
+                if i in ('stage','motion'):o.append(dict(id=i+'-receipt',kind='report',path=i+'/receipt.json'))
+                p['stages'].append(dict(id=i,department='motion',needs=[],run=['{py}','motion/worker.py','{inputs}','{stage}'],makes=o,diagnostic=True))
+            p['stages'].append(dict(id='model',department='motion',files=[str(home/'model.json')],kind='data'))
+            src=['plan','layout','stage','motion','rig','src:model.json'];deps=['plan','layout','stage','motion','rig','model']
+            proof=dict(id='seat-proof',mode='seat-cycle-proof',needs=deps,inputs=src,params={'output_id':'seat-proof'})
+            work=dict(id='seat-force',mode=SFW.KIND,needs=deps+['seat-proof'],inputs=src+['seat-proof'],params={'output_id':'seat-force'})
+            z=DG.extend(p,[proof,work],home)['project'];a,b=z['stages'][-2:]
+            self.assertTrue(a['diagnostic']);self.assertNotIn('guard_inputs',a);self.assertIsNone(RUN.coordinator_mode(a))
+            self.assertTrue(b['diagnostic']);self.assertEqual(RUN.coordinator_mode(b),SFW.KIND);self.assertEqual(b['guard_inputs'],['motion-receipt','stage-receipt'])
+            with self.assertRaises(ValueError):DG.extend(p,[proof,dict(work,inputs=[i for i in work['inputs'] if i!='rig'])],home)
+            self.assertEqual(PL.POLICY['gates'][SFW.KIND][SFW.GATE],SFW.RULES);self.assertEqual(GS.ROUTES[SFW.KIND][SFW.GATE][0],SFW.gate)
 if __name__=='__main__':unittest.main()
