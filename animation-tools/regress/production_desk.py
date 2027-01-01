@@ -1,0 +1,97 @@
+"""Actual validated runner graph and Manager metadata, no stage execution."""
+import tempfile,sys,copy,json,unittest
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'studio'))
+import production_desk as D
+from manifest import Manifest
+S=10**9
+class Clock:
+    def __init__(self):self.n=1700000000000000000
+    def __call__(self):return self.n
+def write(path,obj):path.write_bytes(D.PC.canon(obj));return D.sha(path.read_bytes())
+class Case:
+    def __init__(self,base,k=0,*,credits=0,mode='CODE_ONLY',time_est=2*S):
+        self.base=base;self.out=base/'out';self.out.mkdir();self.clock=Clock()
+        a,b,c=('intake-check','plan-check','world-check') if not k else ('research-check','sound-plan-check','layout-check')
+        self.names=(a,b,c);deps=('planning','world') if not k else ('sound','layout')
+        src=base/'source.txt';src.write_text('An original guard waits.' if not k else 'An original clerk looks at a clock.')
+        tool=base/'metadata_worker.py';tool.write_text('# original inert worker definition, never executed in this test\n')
+        def st(i,dep,needs):
+            return dict(id=i,department=dep,run=['{py}',str(tool),'{inputs}','{stage}'],needs=needs,makes=[dict(id=i+'-out',kind='data',path=i+'.json')],diagnostic=True,retries=1,timeout=10)
+        self.project=dict(name='desk-fixture-'+str(k),fps=24,stages=[dict(id='source',department='intake',kind='data',files=[str(src)],assets={str(src):{'sha256':D.sha(src.read_bytes()),'is':'original source'}}),st(a,'intake',['source']),st(b,deps[0],[a]),st(c,deps[1],['source'])])
+        self.pf=base/'project.json';ps=write(self.pf,self.project)
+        scope=dict(format=D.PC.FORMAT,project=self.project['name'],project_sha256=ps,source_mode='typed-text',source_sha256=D.sha(src.read_bytes()),audio_mode='wordless',cast=['guard' if not k else 'clerk'],rates=[24],bindings={'source':['source']},auxiliary=[a,b,c])
+        self.sf=base/'scope.json';self.ss=write(self.sf,scope)
+        self.conf=dict(format=D.FORMAT,project_sha256=ps,scope_sha256=self.ss,budget=dict(cap_micro=0,wall_ns=100*S),departments={'intake':1,deps[0]:1,deps[1]:1},quotas={'workers':2,'cpu':2},workers={'one':dict(departments=['intake',deps[0]],capabilities=['python-data'],slots=1,no_paid=True),'two':dict(departments=[deps[1]],capabilities=['python-data'],slots=1,no_paid=True)},jobs={})
+        for i,dep in ((a,'intake'),(b,deps[0]),(c,deps[1])):self.conf['jobs'][i]=dict(department=dep,capabilities=['python-data'],resources={'cpu':1},quote_micro=0,credits_units=credits if i==a else 0,estimated_wall_ns=time_est if i==a else 2*S,priority=90 if i==a else 20,work_mode=mode if i==a else 'CODE_ONLY')
+        self.cf=base/'config.json';self.cs=write(self.cf,self.conf)
+        self.m=Manifest(self.out/'manifest.json',project=self.project['name'])
+        for p,kind in ((src,'data'),(tool,'code')):
+            self.m.register(D.srcid(p,base),kind,str(p.relative_to(self.out)) if self.out in p.parents else '../'+p.name)
+        self.d=self.open()
+    def open(self,head=None):return D.Desk(self.pf,self.out,self.sf,self.ss,self.cf,self.cs,head=head,clock=self.clock)
+    def snapshot(self):return self.d.initialize()
+class Tests(unittest.TestCase):
+    def test_two_unrelated_validated_projects_actual_claim_and_restart(self):
+        for k in (0,1):
+            with tempfile.TemporaryDirectory() as tmp:
+                x=Case(Path(tmp),k);a,b,c=x.names;st=x.snapshot();r={i['stage']:i for i in st['queue']}
+                self.assertEqual(r[a]['state'],'READY_CODE_ONLY');self.assertEqual(r[b]['state'],'BLOCKED');self.assertEqual(r[c]['state'],'READY_CODE_ONLY');self.assertFalse(st['release_ready']);self.assertTrue(st['canonical_inventory']['faults'])
+                one=x.d.claim('one',3*S,head=st['head']);self.assertEqual(one['stage'],a);self.assertEqual(one['authority'],'CODE_ONLY_COORDINATION_RESERVATION')
+                desk=x.open();st=desk.status();two=desk.claim('two',3*S,head=st['head']);self.assertEqual(two['stage'],c);self.assertNotEqual(one['claim_id'],two['claim_id'])
+                self.assertEqual(desk.handoff(one['claim_id'],'one')['snapshot'],one['snapshot'])
+                with self.assertRaises(ValueError):desk.claim('one',3*S,head=st['head']) # stale head / occupied
+                self.assertEqual(len(desk.manager.load()[1]['claims']),2)
+    def test_credit_production_and_time_holds(self):
+        for kw,state in (({'credits':1},'PAID_OR_CREDIT_HELD'),({'mode':'PRODUCTION'},'PRODUCTION_HELD'),({'time_est':11*S},'TIME_HELD')):
+            with tempfile.TemporaryDirectory() as tmp:
+                x=Case(Path(tmp),**kw);st=x.snapshot();r=next(y for y in st['queue'] if y['stage']==x.names[0]);self.assertEqual(r['state'],state)
+                with self.assertRaises(ValueError):x.d.claim('one',20*S,head=st['head'])
+    def test_current_source_and_code_not_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x=Case(Path(tmp));st=x.snapshot();(x.base/'metadata_worker.py').write_text('# changed code')
+            r=x.d.status()['queue'];self.assertTrue(all(y['state']!='READY_CODE_ONLY' for y in r))
+            with self.assertRaises(ValueError):x.d.claim('one',3*S,head=st['head'])
+    def test_config_priority_credit_scope_is_journal_pinned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x=Case(Path(tmp));x.snapshot();x.conf['jobs'][x.names[0]]['priority']=1;x.cs=write(x.cf,x.conf)
+            with self.assertRaises(ValueError):x.open().status()
+    def test_unwitnessed_typed_input_stops_diagnostic_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x=Case(Path(tmp));a=x.names[0]
+            # Existing runner accepts given design metadata; its independent
+            # sheetdata/owner gates are absent. A diagnostic Manager readiness
+            # alone must not turn this into a ready production-desk scope.
+            p=x.base/'design.json';p.write_text('{"fixture":true}')
+            x.project['stages'].insert(1,dict(id='design-given',kind='design',department='intake',files=[str(p)]))
+            x.project['stages'][2]['needs'].append('design-given')
+            ps=write(x.pf,x.project);scope=json.loads(x.sf.read_text());scope['project_sha256']=ps;scope['auxiliary'].append('design-given');x.ss=write(x.sf,scope)
+            x.conf.update(project_sha256=ps,scope_sha256=x.ss);x.cs=write(x.cf,x.conf)
+            x.m.register('design:design','design','../design.json',draft=True);x.d=x.open()
+            st=x.snapshot();row=next(y for y in st['queue'] if y['stage']==a)
+            self.assertEqual(row['manager_state'],'READY');self.assertEqual(row['state'],'AWAITING_INDEPENDENT_REVIEW')
+            self.assertTrue(any('UNVERIFIED' in z or 'NO VERDICT' in z for z in row['reasons']))
+            with self.assertRaises(ValueError):x.d.claim('one',3*S,head=st['head'])
+    def test_prior_failed_claim_requires_explicit_bounded_repair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x=Case(Path(tmp));s=x.snapshot();h=x.d.claim('one',3*S,head=s['head'])
+            # Test-only synthetic *failure* terminal evidence, never a
+            # successful/actual worker or fabricated production receipt.
+            q=x.out/'terminal-report.json';q.write_text('fixture terminal, no process spawned');x.m.register('terminal','report',q.name)
+            x.d.manager.finish(h['claim_id'],'one',error='fixture failed work',terminal_evidence=D.MG.fresh_ref(x.m,'terminal'),verify_terminal=lambda *_:True)
+            st=x.d.status();self.assertEqual(next(y for y in st['queue'] if y['stage']==h['stage'])['state'],'REPAIR_REQUIRED')
+            with self.assertRaises(ValueError):x.d.claim('one',3*S,head=st['head'])
+            retry=x.d.claim('one',3*S,head=st['head'],stage=h['stage'],retry_claim=h['claim_id'],repair_reason='fixture scoped retry of failed metadata attempt')
+            self.assertEqual(retry['ordinal'],2)
+            x.d.manager.finish(retry['claim_id'],'one',error='fixture failed work twice',terminal_evidence=D.MG.fresh_ref(x.m,'terminal'),verify_terminal=lambda *_:True)
+            st=x.d.status();self.assertEqual(next(y for y in st['queue'] if y['stage']==h['stage'])['state'],'FAILED')
+            with self.assertRaises(ValueError):x.d.claim('one',3*S,head=st['head'],retry_claim=retry['claim_id'],repair_reason='not an extra attempt')
+    def test_expired_worker_not_reassigned_and_handoff_foreign(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x=Case(Path(tmp));s=x.snapshot();h=x.d.claim('one',3*S,head=s['head']);x.clock.n+=4*S
+            st=x.d.status();r=next(y for y in st['queue'] if y['stage']==h['stage']);self.assertEqual(r['state'],'RECOVERY_REQUIRED')
+            with self.assertRaises(ValueError):x.d.handoff(h['claim_id'],'one')
+            with self.assertRaises(ValueError):x.d.handoff(h['claim_id'],'two')
+            self.assertEqual(len(x.d.manager.load()[1]['claims']),1)
+if __name__=='__main__':unittest.main()

@@ -1,0 +1,202 @@
+"""Actual metadata production desk over the existing validated runner/Manager.
+
+No worker execution, provider dispatch, cost authorization, media, signing or
+publication. The Manager is the sole durable lease/attempt journal. Missing
+canonical roles are real blockers, not invented runnable stages. A handoff is
+a reservation for bounded code/data-only work, never command execution.
+"""
+import argparse,json,os,sys,time
+from pathlib import Path
+HERE=Path(__file__).resolve().parent
+if str(HERE) not in sys.path:sys.path.insert(0,str(HERE))
+import manager as MG,dag_scheduler as D,run as RUN,policy as PL,gateset as GS
+import production_contract as PC
+FORMAT='production-desk-1';REPORT='production-desk-status-1'
+# Metadata-only scope is deliberately narrower than all runner output types.
+# Actual command execution remains unauthorized even in this list.
+METADATA_SUFFIX={'.json','.md','.txt','.csv'}
+class Refused(ValueError):pass
+def need(x,why):
+    if not x:raise Refused(why)
+def sha(b):return PC.sha(b)
+def strict_pin(path,pin):
+    b=Path(path).read_bytes();need(PC.hash_ok(pin) and sha(b)==pin,'exact independent input byte pin differs');return b,MG.strict(b)
+def safe_metadata(o):
+    k=o['kind']
+    return Path(o['path']).suffix.lower() in METADATA_SUFFIX and k not in ('film','video','rendered','production-cel','production-art-raw','sound-worker-pcm','art-execution-authorization','final-mux-intent') and not k.startswith(('provider-','bloodshot-','native-preview-'))
+def srcid(path,home):
+    p=Path(path).resolve();return 'src:'+os.path.relpath(p,RUN.R if RUN.inside(p,(RUN.R,)) else Path(home).resolve())
+def actual_paths(project,home):
+    """Same static code closure and source ID convention as the real runner.
+    No registration or commands; absent code/source remains an explicit hold.
+    """
+    sources={};codes={};expected={};issues={}
+    def add(i,p,k,h):
+        old=expected.get(i)
+        need(old is None or old[:2]==(p,k) and (old[2] is None or h is None or old[2]==h),'colliding source/code artifact identity '+i)
+        expected[i]=(p,k,h if h is not None else old[2] if old else None)
+    for s in project['stages']:
+        sid=s['id']
+        if 'files' in s:
+            rows=PC.source_outputs(s,home,PL.POLICY,RUN.R);sources[sid]=[r['id'] for r in rows]
+            for r in rows:add(r['id'],Path(r['path']).resolve(),r['kind'],r.get('hash'))
+        else:
+            cwd=RUN.R/s.get('cwd','.');ids=[];entries=[]
+            for x in s['run'][1:]:
+                if any(k in x for k in ('{stage}','{out}','{inputs}')):continue
+                p=Path(x.replace('{root}',str(RUN.R)).replace('{py}',sys.executable));p=p if p.is_absolute() else cwd/p
+                if p.suffix!='.py':continue
+                if not RUN.inside(p,(RUN.R,home)) or not p.is_file():
+                    issues.setdefault(sid,[]).append('unavailable or outside exact Python entry/closure');continue
+                paths=RUN.closure(p,{})
+                entries.append(str(p.resolve()))
+                for c in paths:
+                    i=srcid(c,home);add(i,c.resolve(),'code',None);ids.append(i)
+            if not entries:issues.setdefault(sid,[]).append('no actual registered Python code closure; arbitrary command not claimable')
+            codes[sid]=list(dict.fromkeys(ids))
+    return sources,codes,expected,issues
+
+def configuration(p,scope_sha,project_raw,conf):
+    need(set(conf)=={'format','project_sha256','scope_sha256','budget','departments','workers','quotas','jobs'} and conf['format']==FORMAT and conf['project_sha256']==sha(project_raw) and conf['scope_sha256']==scope_sha,'desk configuration not bound to exact project/source scope')
+    executable={s['id']:s for s in p['stages'] if 'run' in s}
+    need(set(conf['jobs'])==set(executable),'exact per-stage department capability/time/credit/priority roster required')
+    req={};meta={}
+    for sid,s in executable.items():
+        q=conf['jobs'][sid];need(set(q)=={'department','capabilities','resources','quote_micro','credits_units','estimated_wall_ns','priority','work_mode'},'invalid job requirement fields')
+        need(q['department']==s.get('department') and q['department'] in conf['departments'],'job department differs from validated project')
+        need(type(q['credits_units']) is int and q['credits_units']>=0 and type(q['estimated_wall_ns']) is int and q['estimated_wall_ns']>0 and type(q['priority']) is int and 0<=q['priority']<=100,'unknown credit/time/priority estimate')
+        need(q['work_mode'] in ('CODE_ONLY','PRODUCTION','INDEPENDENT_REVIEW','OWNER_DECISION'),'unknown worker mode')
+        req[sid]={k:q[k] for k in ('department','capabilities','resources','quote_micro')};meta[sid]=q
+    return req,meta
+
+class Desk:
+    def __init__(self,project,out,scope,scope_sha,config,config_sha,*,journal=None,head=None,clock=time.time_ns):
+        self.project_file=Path(project).resolve();self.project_raw=self.project_file.read_bytes();MG.strict(self.project_raw)
+        self.scope_raw,_=strict_pin(scope,scope_sha);self.scope_sha=scope_sha;self.config_raw,self.conf=strict_pin(config,config_sha);self.config_sha=config_sha
+        self.P,self.home,self.out=RUN.load(self.project_file,out);need(MG.strict(self.project_raw)==self.P,'project changed during validation')
+        self.manifest_path=self.out/'manifest.json';self.journal=Path(journal or self.out/'manager.json').resolve();need(self.journal.parent==self.out.resolve(),'journal must remain beside exact project manifest')
+        self.manager=MG.Manager(self.journal,self.manifest_path,PL.POLICY,clock=clock,trusted_head=head)
+        self.config_path=Path(config).resolve();self.scope_path=Path(scope).resolve()
+        self.contract=PC.examine(self.project_raw,self.scope_raw,scope_sha,policy=PL.POLICY,routes=GS.ROUTES,root=RUN.R,home=self.home)
+        need(not any(x['code']=='SOURCE_PIN_MISMATCH' for x in self.contract['structural_faults']),'canonical source bytes disagree with independently pinned scope')
+        req,self.meta=configuration(self.P,scope_sha,self.project_raw,self.conf)
+        self.source_ids,self.code_ids,self.paths,self.static_issues=actual_paths(self.P,self.home)
+        self.stages={s['id']:s for s in self.P['stages']}
+        # Every actual executable stage is owed. Missing canonical roles are
+        # separately reported by the canonical contract, not fake jobs.
+        self.plan=MG.plan_from_validated_project(self.P,PL.POLICY,source_ids=self.source_ids,code_ids=self.code_ids,requirements=req,workers=self.conf['workers'],departments=self.conf['departments'],quotas=self.conf['quotas'],budget=self.conf['budget'],required_stages=list(self.stages),release_requested=False)
+        # Bind coordination-only priority/credit/time/scope metadata into the
+        # existing immutable stage definition, without inventing a second
+        # queue/journal. Any later runner adapter must consume these exact
+        # Manager Stage records rather than recompute its old default key.
+        for row in self.plan['jobs']:
+            row['stage']['definition_sha256']=MG.digest([row['stage']['definition_sha256'],self.config_sha,self.scope_sha])
+        MG.normalize_plan(self.plan)
+    def fresh(self):
+        need(self.project_file.read_bytes()==self.project_raw and self.scope_path.read_bytes()==self.scope_raw and self.config_path.read_bytes()==self.config_raw,'desk source/project/config changed; rebuild exact work plan')
+        need(actual_paths(self.P,self.home)==(self.source_ids,self.code_ids,self.paths,self.static_issues),'current static code closure or declared source paths changed; explicit Manager reconciliation required')
+    def initialize(self):
+        self.fresh();self.manager.initialize(self.plan);return self.status()
+    def _record(self):
+        self.fresh();_,q=self.manager.load();need(MG.digest(q['plan'])==MG.digest(self.plan),'persistent Manager plan differs from validated graph/requirements; explicit reconciliation required')
+        return q,self.manager.manifest(self.P['name'])
+    def path_problems(self,m,ids):
+        out=[]
+        for i in sorted(set(ids)&set(self.paths)):
+            p,kind,h=self.paths[i];a=m.d['artifacts'].get(i)
+            try:
+                need(a and a['kind']==kind and m.file(i).resolve()==p,'registered source/code role or path differs')
+                r=MG.fresh_ref(m,i);need(h is None or h==r.sha256,'declared source asset hash differs')
+            except (ValueError,TypeError,KeyError,OSError) as e:out.append(dict(artifact=i,reason=str(e)))
+        return out
+    def witness_problems(self,m,ids):
+        return m.unwitnessed(ids,PL.POLICY,GS.witness(m))
+    def _jobs(self,q,m,st):
+        plan=q['plan'];active=[c for c in q['claims'].values() if c['status']=='CLAIMED'];used={k:0 for k in plan['quotas']}
+        for c in active:
+            for k,v in q['jobs'][c['stage']][0].demand().items():used[k]+=v
+        result=[]
+        for sid,row in st['jobs'].items():
+            spec,job=q['jobs'][sid];mode=self.meta[sid];s=self.stages[sid];state=row['state'];reasons=list(row['reasons']);eligible=[];snap=None;repair=False
+            if state=='COMPLETE':
+                ids=[o.id for o in spec.outputs]
+                w=self.witness_problems(m,ids)
+                if w:state='AWAITING_REWITNESS';reasons.extend(x['code']+' '+x['artifact']+'/'+str(x['gate']) for x in w)
+                else:state='CURRENT_RECEIPT_ONLY'
+            elif state=='REVIEW':state='AWAITING_INDEPENDENT_REVIEW'
+            elif state in ('READY','STALE'):
+                if state=='STALE' or row['attempts']>0:state='REPAIR_REQUIRED';repair=True
+                if row['attempts']>=row['max_attempts']:state='FAILED';reasons.append('bounded attempts exhausted')
+                try:snap=self.manager.stage_snapshot(m,q,sid)
+                except Exception as e:state='BLOCKED';reasons.append(str(e))
+                if snap:
+                    ids=[r.id for r in snap.refs];source=self.path_problems(m,ids)
+                    guards=self.manager.issues(m,ids);w=self.witness_problems(m,ids)
+                    if source:state='BLOCKED';reasons.extend(x['artifact']+': '+x['reason'] for x in source)
+                    if guards or w:
+                        state='AWAITING_INDEPENDENT_REVIEW' if not any(x['code']=='FAIL' for x in guards) else 'BLOCKED'
+                        reasons.extend(x['code']+' '+x['artifact']+'/'+str(x.get('gate')) for x in guards+w)
+            if state in ('READY','REPAIR_REQUIRED') and mode['work_mode']!='CODE_ONLY':
+                state={'PRODUCTION':'PRODUCTION_HELD','INDEPENDENT_REVIEW':'AWAITING_INDEPENDENT_REVIEW','OWNER_DECISION':'AWAITING_OWNER_DECISION'}[mode['work_mode']]
+            if state in ('READY','REPAIR_REQUIRED'):
+                if mode['quote_micro']!=0 or mode['credits_units']!=0:state='PAID_OR_CREDIT_HELD';reasons.append('zero authorized paid/credit execution only')
+                elif self.static_issues.get(sid):state='BLOCKED';reasons+=self.static_issues[sid]
+                elif any(not safe_metadata(o) for o in s['makes']):
+                    state='PRODUCTION_HELD';reasons.append('output is not a code-only metadata handoff; no media/production authorization')
+                elif mode['estimated_wall_ns']>min(int(spec.timeout*1e9),max(0,st['budget']['wall_budget_ns']-st['budget']['elapsed_wall_ns'])):
+                    state='TIME_HELD';reasons.append('declared estimate exceeds remaining job/project wall budget')
+                else:
+                    enough=all(used[k]+v<=plan['quotas'][k] for k,v in spec.demand().items()) and sum(c['department']==job['department'] for c in active)<plan['departments'][job['department']]
+                    if enough:
+                        eligible=[w for w in self.manager.capability(q,sid) if sum(c['worker']==w for c in active)<plan['workers'][w]['slots']]
+                    if not eligible:state='WAIT_CAPACITY';reasons.append('current worker/department/resource lease quota unavailable')
+                    elif not repair:state='READY_CODE_ONLY'
+            role=[r['role'] for r in self.contract['bound_rows'] if r['stage']==sid]
+            result.append(dict(stage=sid,department=row['department'],roles=role,state=state,manager_state=row['state'],reasons=list(dict.fromkeys(reasons)),needs=row['needs'],outputs=row['outputs'],attempts=row['attempts'],max_attempts=row['max_attempts'],last_claim=q['latest'].get(sid),last_outcome=row['last_outcome'],worker=row['worker'],eligible_workers=sorted(eligible),capabilities=job['capabilities'],resources=dict(spec.resources),quote_micro=mode['quote_micro'],credits_units=mode['credits_units'],estimated_wall_ns=mode['estimated_wall_ns'],priority=mode['priority'],downstream_count=sum(sid in v for v in q['closure'].values()),snapshot_sha256=MG.digest(snap.record()) if snap else None))
+        return sorted(result,key=lambda x:(x['state']!='READY_CODE_ONLY',-x['priority'],-x['downstream_count'],x['estimated_wall_ns'],x['stage']))
+    def status(self):
+        q,m=self._record();st=self.manager.status(routes=GS.ROUTES);need(q['head']==st['head'],'manager changed during desk status; refresh')
+        rows=self._jobs(q,m,st)
+        q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'current manager/manifest changed during desk planning')
+        return dict(format=REPORT,project=self.P['name'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,head=q['head'],head_independently_pinned=self.manager.trusted_head is not None,queue=rows,budget=st['budget'],owner_decisions=st['owner_decisions'],canonical_inventory=dict(status=self.contract['status'],faults=self.contract['structural_faults'],holds=self.contract['holds']),doctor=st['doctor'],release_ready=False,authority='COORDINATION_ONLY_NO_MEDIA_PROVIDER_OR_WORKER_EXECUTION')
+    def claim(self,worker,lease_ns,*,stage=None,head,retry_claim=None,repair_reason=None):
+        st=self.status();need(st['head']==head,'stale desk journal head; refresh')
+        rows=[r for r in st['queue'] if (stage is None or r['stage']==stage) and worker in r['eligible_workers'] and (r['state']=='READY_CODE_ONLY' or r['state']=='REPAIR_REQUIRED' and retry_claim==r['last_claim'] and isinstance(repair_reason,str) and repair_reason.strip())]
+        need(rows,'no exact eligible code-only claim (repair requires explicit prior claim and reason)')
+        row=rows[0];need(type(lease_ns) is int and lease_ns>=row['estimated_wall_ns'],'claim lease shorter than declared work estimate')
+        q,m=self._record();need(q['head']==head,'manager changed before claim')
+        snap=self.manager.snapshot_for(row['stage']);ids=[r.id for r in snap.refs]
+        need(not self.path_problems(m,ids) and not self.manager.issues(m,ids) and not self.witness_problems(m,ids),'current independent closure changed or missing witness')
+        if row['snapshot_sha256'] is not None:need(MG.digest(snap.record())==row['snapshot_sha256'],'snapshot changed before claim')
+        # Manager atomically revalidates snapshot, resource, capability, lease
+        # and attempt bounds. It alone writes the durable claim.
+        # Independent expected-head pin is verified *inside* Manager's
+        # lock by its existing trusted_head API, no duplicate lease logic.
+        pinned=MG.Manager(self.journal,self.manifest_path,PL.POLICY,clock=self.manager.clock,trusted_head=head)
+        c=pinned.claim(row['stage'],worker,snap,lease_ns,retry_stale=(row['manager_state']=='STALE'))
+        if self.manager.trusted_head is not None:self.manager.trusted_head=pinned.trusted_head
+        h=self.handoff(c['claim_id'],worker)
+        if retry_claim:h['repair_request']=dict(prior_claim=retry_claim,reason=repair_reason,authority='explicit coordination note only; no repair or gate pass')
+        return h
+    def handoff(self,claim_id,worker):
+        q,m=self._record();c=q['claims'].get(claim_id)
+        need(c and c['worker']==worker and c['status']=='CLAIMED','no current exact worker claim')
+        state,_=self.manager.readiness(m,q,c['stage']);need(state=='CLAIMED','expired/stale claim requires actual reconciliation')
+        spec,_=q['jobs'][c['stage']];need(self.meta[c['stage']]['work_mode']=='CODE_ONLY' and c['reserved_micro']==0 and self.meta[c['stage']]['credits_units']==0,'not a permitted code-only reservation')
+        ids=[r['id'] for r in c['snapshot']['refs']]
+        need(not self.static_issues.get(c['stage']) and all(safe_metadata(o) for o in self.stages[c['stage']]['makes']),'not exact safe metadata scope')
+        need(not self.path_problems(m,ids) and not self.manager.issues(m,ids) and not self.witness_problems(m,ids),'current input integrity/witness missing; stop and reconcile')
+        return dict(format='production-desk-handoff-1',claim_id=claim_id,worker=worker,stage=c['stage'],department=c['department'],ordinal=c['ordinal'],max_attempts=spec.max_attempts,expires_ns=c['expires_ns'],snapshot=c['snapshot'],definition_sha256=spec.definition_sha256,target_ids=c['target_ids'],journal_head=q['head'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,authority='CODE_ONLY_COORDINATION_RESERVATION',instructions=['Work only within exact assigned source/code inputs and own isolated code/data metadata workspace.','No media/image/audio generation, paid calls, model invocation, installation, upload, main/deploy, owner/reviewer signature or production approval.','Do not execute the runner stage or write Manifest/Manager verdicts from this handoff. Return evidence to existing runner/manager verifier; no self-completion.','If blocked or expired, report exact blocker and reconcile existing lease; never invent worker terminal evidence.'],release=False)
+
+def main(argv=None):
+    a=argparse.ArgumentParser(description=__doc__);a.add_argument('--project',required=True);a.add_argument('--out',required=True);a.add_argument('--scope',required=True);a.add_argument('--scope-sha256',required=True);a.add_argument('--config',required=True);a.add_argument('--config-sha256',required=True);a.add_argument('--journal');a.add_argument('--head')
+    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');ns=a.parse_args(argv)
+    try:
+        d=Desk(ns.project,ns.out,ns.scope,ns.scope_sha256,ns.config,ns.config_sha256,journal=ns.journal,head=ns.head)
+        if ns.cmd=='init':r=d.initialize()
+        elif ns.cmd=='status':r=d.status()
+        elif ns.cmd=='claim':r=d.claim(ns.worker,ns.lease_ns,head=ns.expected_head,stage=ns.stage,retry_claim=ns.retry_claim,repair_reason=ns.repair_reason)
+        else:r=d.handoff(ns.claim_id,ns.worker)
+        print(json.dumps(r,sort_keys=True,indent=2));return 0
+    except (ValueError,TypeError,KeyError,OSError,RUN.Invalid) as e:print('REFUSED:',e,file=sys.stderr);return 2
+if __name__=='__main__':raise SystemExit(main())
