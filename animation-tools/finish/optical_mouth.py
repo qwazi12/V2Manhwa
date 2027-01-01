@@ -8,7 +8,7 @@ from grey3d.motion3_clock import MotionClock
 from character import skeleton as SK
 from motion import worker as W
 from narration import source_review as SR
-KIND='optical-mouth-coverage';RULES=KIND+'-1';WORKER='finish/optical_mouth.py'
+KIND='optical-mouth-coverage';RULES=KIND+'-2';WORKER='finish/optical_mouth.py'
 REVIEW='optical-mouth-raw-observation';REVIEW_RULE=REVIEW+'-1'
 BASE={**OFH.BASE,'audio-intent':'intent','narration':'narration'}
 need=MF.need;hold=MF.hold
@@ -38,16 +38,17 @@ def obligations(speech,motion,frames):
     C=MotionClock.from_motion(motion);actual={(int(r),n):dict(i=f['i'],shot=f['shot'],image_sha256=f['image']['sha256']) for (r,n),f in frames.items()}
     return MC.required_obligations(speech,C,actual,[24,48,60])
 
-def fit(plan,motion,camera,sk,cals,speech,frame,drawn,actor,phone,mask):
-    from finish import performance_exposure as PE
+def fit(plan,motion,camera,sk,cals,speech,frame,drawn,actor,phone,mask,*,identity=None):
+    from finish import performance_exposure as PE,cel_on_record as CEL
+    identity=identity or {}
     from plan import schema as X
     C=MotionClock.from_motion(motion);V=X.View(plan);state=V.state_at(int(Fraction(frame['i'])*Fraction(*plan['fps'])/C.hz))['people'][actor]
     expression=PE.expression_role(state['expression']);hold(expression is not None,'actual source mouth expression unresolved')
-    hits=[(i,c) for i,c in cals.items() if c['actor']==actor and c['expression']==expression and c['viseme']==phone['viseme']]
+    hits=[(i,c) for i,c in cals.items() if c['actor']==CEL.asset_actor(actor,identity) and c['expression']==expression and c['viseme']==phone['viseme']]
     hold(hits,'actual approved exact source expression/viseme component missing')
     scopes=[];why=[]
     for i,c in hits:
-        try:scopes.append((i,MF.expected(plan,motion,camera,sk,c,speech,frame,drawn_i=drawn,allow_partial=True)))
+        try:scopes.append((i,MF.expected(plan,motion,camera,sk,c,speech,frame,drawn_i=drawn,allow_partial=True,actor=actor,identity=identity)))
         except PC.Hold as e:why.append(str(e))
     hold(len(scopes)==1,'no unique independently calibrated actual optical mouth view/exposure/visibility: '+('; '.join(why))[:280])
     j,s=scopes[0];visible=mask(s['head'],'visible')
@@ -68,14 +69,14 @@ def derive(c,m,rec,ids,guards):
     else:speech=SP.derive_registered(m,[role[k] for k in ('plan','stage','motion','intent','narration')])
     mode,want=obligations(speech,motion,frames)
     if mode in ('narrator_only','no_source_speech'):need(not cids and not want,'narrator/no speech must not select actor mouth components')
-    skels={}
-    for j in sids:
-        x=read(j);a=x['character'];need(a not in skels and j in m._upstream(role['motion']) and motion['skeletons'][a]['sha256']==A[j]['sha256'],'foreign/duplicate actual optical source rig');skels[a]=(j,SK.Skeleton(x))
-    need(set(skels)==set(motion['skeletons'])=={x['id'] for x in plan['characters']},'exact current source actor/skeleton roster incomplete')
+    from finish import cel_on_record as CEL,adopted_performance as AP
+    identity=CEL.actor_scope(c,m,rec,role['motion'],motion);skels=AP.rig_rows(m,rec,role['motion'],motion,sids,identity,read)
+    need(set(skels)=={x['id'] for x in plan['characters']},'exact current source actor/skeleton roster incomplete')
     cal={};roles=set()
     for j in cids:
-        x=CL.registered(m,j,project=c.project);a=x['actor'];p=x['inputs']['pack']['id']
-        need(a in skels and p in m._upstream(role['parts']) and read(p)['actor']==a and read(p)['skeleton']['sha256']==A[skels[a][0]]['sha256'],'actual optical mouth calibration is foreign source actor/rig/pack')
+        x=CL.registered(m,j,project=c.project);a=AP.plan_actor(x['actor'],identity,motion);p=x['inputs']['pack']['id']
+        need(p in m._upstream(role['parts']),'actual optical mouth calibration is foreign source actor/rig/pack')
+        AP.match_pack(m,rec,a,identity,p,read(p),motion,read)
         k=(a,x['role']);need(k not in roles,'duplicate actual source mouth calibration role');roles.add(k);cal[j]=x
     rows=[];used=set();verified={}
     for k,(interval,phone,image) in sorted(want.items()):
@@ -83,7 +84,7 @@ def derive(c,m,rec,ids,guards):
         if fk not in verified:verified[fk]=OFH.verified_frame(ctx,fk)
         ex,z,im,path=verified[fk];need(im['sha256']==image and actor in z['drawn'],'actual current optical speaker drawing/image missing')
         mask=OFH.current_masks(m,rec,role['parts'],parts['execution'],ex,f)
-        j,scope=fit(plan,motion,camera,skels[actor][1],cal,speech,f,z['drawn'][actor],actor,phone,mask)
+        j,scope=fit(plan,motion,camera,skels[actor][1],cal,speech,f,z['drawn'][actor],actor,phone,mask,identity=identity)
         need(MC.key(scope)==k and scope['samples']==interval and scope['phone']==phone and scope['frame_image']['sha256']==image,'wrong source event/phoneme/current optical exposure')
         scope['calibration']=SR.pin(m,j);scope['skeleton']=SR.pin(m,skels[actor][0]);rows.append(scope);used.add(j)
     need(used==set(cids),'unused or foreign selected approved optical mouth calibration')

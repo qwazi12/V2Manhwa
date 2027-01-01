@@ -53,7 +53,7 @@ from exposure import CADENCE
 import observer as OB
 if Path(OB.__file__).resolve()!=ROOT/'studio'/'observer.py': raise ImportError('another module called observer was loaded first (qa/observer.py has the same name): trust in observers cannot be judged')
 
-VERSION=RULES='rnd-2.6'
+VERSION=RULES='rnd-2.7'
 TOL=dict(
  min_px=12,                   # pixels: a part (or what is left of it) smaller than this cannot be judged
  background=8,                # levels: a pixel this near the empty plate shows the background

@@ -11,7 +11,7 @@ from motion import worker as W
 from narration import source_review as SR
 from studio.manifest import Manifest
 from finish import sound_master as SM
-FORMAT='speech-mouth-work-draft-2'
+FORMAT='speech-mouth-work-draft-3'
 KIND='speech-mouth-work-draft';RULES=FORMAT
 
 
@@ -41,9 +41,11 @@ def derive(speech,work,perf,guide):
     need(speech['hz']==perf['hz'] and speech['samples_n']==perf['samples_n'],'speech/native clock mismatch')
     step=Fraction(48000,Fraction(*speech['hz']));need(step.denominator==1,'nonexact PCM native samples');step=step.numerator
     frames={(f['shot'],f['i']):f for f in guide['frames']};need(len(frames)==len(guide['frames']),'duplicate guide frame')
-    head={}
+    identity=perf.get('actor_identity') or {};head={}
     for j in work['jobs']:
         if j['role']!='head':continue
+        if identity:need(j['actor'] in identity and j.get('actor_binding')==identity[j['actor']] and j.get('asset_actor')==identity[j['actor']]['asset_actor'],'foreign adopted speech head identity')
+        else:need('asset_actor' not in j and 'actor_binding' not in j,'unbound adopted speech head identity')
         k=(j['shot'],j['i'],j['actor']);need(k not in head and j['part']=='head' and j['side']=='C' and j['destination']==list(k)+['head'],'duplicate or wrong head destination');need(j['id']==PO.digest({k:v for k,v in j.items() if k!='id'}),'head work digest invalid');head[k]=j
     events={e['event']:e for e in speech['events']};seen=set()
     for eid,rows in tracks.items():
@@ -81,6 +83,9 @@ def derive(speech,work,perf,guide):
             expr=j['reference_assets'].get(expression) if j['pack'] is not None else None
             roles=[dict(actor=a,component='mouth',side='C',view=view,expression=expression,viseme=v,required_role=('mouth:'+view+':'+expression+':'+v if view=='front' else None),role_template='mouth:<exact independently reviewed directional view>:'+expression+':'+v,component_ref=None,local_geometry=None,view_authority='HEAD_FACING_PROXY_ONLY_EXACT_SIGNED_CHARACTER_VIEW_REQUIRED',source_expression_reference=expr,required_geometry='independently observed actor-specific mouth landmarks, head-local anchors, scale, directional occlusion and pose compatibility') for v in visemes]
             row=dict(event=eid,source=e['source'],unit=e['unit'],action=e['action'],shot=shot,i=i,actor=a,destination=j['destination'],head_work=j['id'],head_pose_sha256=j['performance_pose_sha256'],camera_sha256=j['camera_sha256'],pack=j['pack'],expression_reference=expr,exact_native_phone=copy.deepcopy(r),required_components=roles,export_intersections=byrate,geometry=j['geometry'],geometry_authority='HEAD_PART_ONLY_NOT_MOUTH_OR_OCCLUSION',status='HOLD_MISSING_APPROVED_MOUTH_COMPONENT_AND_GEOMETRY',production_blocking=True)
+            if j.get('asset_actor'):
+                row['asset_actor']=j['asset_actor'];row['actor_binding']=copy.deepcopy(j['actor_binding'])
+                for req in roles:req['asset_actor']=j['asset_actor']
             row['id']=PO.digest(row);result['jobs'].append(row);result['holds'].append(dict(job=row['id'],reason='exact independent mouth geometry and expression/view/viseme component missing; no generic fallback'))
         for p in phones:
             for rate in (24,48,60):
@@ -97,11 +102,12 @@ def prepare(m,speech_id,performance_id,guide_id,root,project,*,roles,numeric_id=
     """Recompute exact registered speech, native geometry and head exposures.
     No new gate, provider, registration or work dispatch.
     """
-    from finish import performance_work_orders as PO
+    from finish import performance_work_orders as PO,adopted_performance as AP
+    AP.require_native_read(m,[speech_id,performance_id,guide_id],'speech-mouth-work')
     if calibration_ids:
         from studio import media_authority as MA
         from finish import mouth_calibration as MC
-        MA.active(MC.KIND,'speech-mouth-frame-proof') # do not hash private calibration/asset bytes during a diagnostic run
+        MA.active(MC.KIND,'speech-mouth-frame-proof','speech-mouth-work') # do not hash private calibration/asset bytes during a diagnostic run
     live=Manifest(m.path,project=m.project,trust=m.trust);need(live.d==m.d,'manifest changed before mouth work')
     A=live.d['artifacts'];a=A[speech_id];need(a['kind']==SP.KIND and a['draft'],'exact speech diagnostic required')
     SM.security_closure(live,[speech_id,performance_id,guide_id]+([numeric_id] if numeric_id else [])+list(calibration_ids))
@@ -117,7 +123,7 @@ def prepare(m,speech_id,performance_id,guide_id,root,project,*,roles,numeric_id=
     used=set()
     for row in d['jobs']:
         for req in row['required_components']:
-            k=(req['actor'],req['view'],req['expression'],req['viseme']);hit=records.get(k)
+            k=(req.get('asset_actor',req['actor']),req['view'],req['expression'],req['viseme']);hit=records.get(k)
             if not hit:continue
             i,z=hit;need(row['pack'] is not None and z['inputs']['pack']['id']==row['pack']['id'] and z['inputs']['pack']['sha256']==row['pack']['sha256'] and req['source_expression_reference'] is not None and z['source_expression']['sha256']==req['source_expression_reference']['sha256'],'calibrated mouth belongs to a different approved pack/expression')
             used.add(i);req['candidate_calibration']=SR.pin(live,i)
@@ -147,6 +153,8 @@ def gate(c):
     def row(v,msg,kind='measured'):
         r=PR.row(c,'MOUTH-WORK-01',v,msg,kind);r['evidence'].update(checker='finish/speech_mouth_work.py',checker_version=RULES);return r
     try:
+        from finish import adopted_performance as AP
+        AP.require_native_read(c.m,[c.id],'speech-mouth-work')
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==KIND and a['draft'],'mouth work must remain diagnostic')
         ids=[x['id'] for x in a['parents'] if S[x['id']][0]['kind']!='code'];d=selected(m,c.root,c.project,ids)
         need(d==WG.read(c.file) and d['production_eligible'] is False and d['provider_authorized'] is False,'mouth work differs from independent replay or claims authority')

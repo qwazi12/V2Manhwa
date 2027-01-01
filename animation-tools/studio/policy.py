@@ -51,11 +51,11 @@ POLICY=dict(
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   'mouth-source-requirements':{'mouth-source-requirements':'mouth-source-requirements-1'},
-  'optical-mouth-coverage':{'optical-mouth-coverage':'optical-mouth-coverage-1'},
-  'optical-face-hand-coverage':{'optical-face-hand-coverage':'optical-face-hand-coverage-1'},
-  'face-hand-frame-proof':{'face-hand-frame-proof':'face-hand-frame-proof-1'},
+  'optical-mouth-coverage':{'optical-mouth-coverage':'optical-mouth-coverage-2'},
+  'optical-face-hand-coverage':{'optical-face-hand-coverage':'optical-face-hand-coverage-2'},
+  'face-hand-frame-proof':{'face-hand-frame-proof':'face-hand-frame-proof-2'},
   'face-hand-coverage':{'face-hand-coverage':'face-hand-coverage-1'},
-  'speech-mouth-frame-proof':{'mouth-frame-proof':'speech-mouth-frame-proof-1'},
+  'speech-mouth-frame-proof':{'mouth-frame-proof':'speech-mouth-frame-proof-2'},
   'speech-mouth-coverage':{'mouth-coverage':'speech-mouth-coverage-1'},
   PVO.CAP:{'preview-observer-capability':PVO.CAP_RULE,PVO.REVIEW:PVO.REVIEW_RULE},
   PVO.JOB:{'preview-visual-job':PVO.JOB_RULE},PVO.OBS:{'preview-visual-observation':PVO.OBS_RULE},PVO.JUDGE:{'preview-visual-judgement':PVO.JUDGE_RULE},

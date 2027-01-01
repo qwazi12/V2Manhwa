@@ -70,17 +70,20 @@ def projected_patch(site,points,M,radius):
     if len(hull)<3 or cv2.contourArea(hull)<2:return None
     return cv2.pointPolygonTest(hull,tuple(map(float,site)),True)>=-radius
 
-def registered_skeletons(m,records,mi,motion):
+def registered_skeletons(m,records,mi,motion,*,c=None):
     from assets import design_adoption as DA
     from render import raster_provenance as RPV
     from character import skeleton as SK
-    from finish import production_cels as PC
+    from finish import production_cels as PC,cel_on_record as CEL
+    identity=CEL.actor_scope(c,m,records,mi,motion) if c is not None else {}
     A=m.d['artifacts'];anc=m._upstream(mi);out={}
     for a,ref in motion['skeletons'].items():
         hits=[i for i in anc if i in records and A[i]['kind']=='skeleton' and A[i]['sha256']==ref['sha256'] and not A[i]['draft']]
         PC.wait(len(hits)==1,'exact current registered skeleton for grip patch missing')
         i=hits[0];PC.wait(DA.approved_live(m,i,'skeleton'),'current independent skeleton gate needed for actual rendered grip')
-        d=RPV.jd(records,i);need(d['character']==a and SK.Skeleton(d).character==a,'foreign registered grip source rig');out[a]=d
+        asset=CEL.asset_actor(a,identity)
+        if identity:need(identity[a]['rig']==PC.pin(A[i]),'foreign exact reviewed grip rig')
+        d=RPV.jd(records,i);need(d['character']==asset and SK.Skeleton(d).character==asset and ref.get('character',asset)==asset,'foreign registered grip source rig');out[a]=d
     return out
 
 def frame(s,f,previous):

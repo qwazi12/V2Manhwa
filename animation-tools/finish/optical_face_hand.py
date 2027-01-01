@@ -12,7 +12,7 @@ from character import skeleton as SK
 from motion import worker as W
 from grey3d.motion3_clock import MotionClock
 from narration import source_review as SR
-KIND='optical-face-hand-coverage';RULES=KIND+'-1';WORKER='finish/optical_face_hand.py'
+KIND='optical-face-hand-coverage';RULES=KIND+'-2';WORKER='finish/optical_face_hand.py'
 REVIEW='optical-face-hand-raw-observation';REVIEW_RULE=REVIEW+'-1'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','production-optical-part-observation':'parts'}
 need=F.need;hold=F.hold
@@ -107,12 +107,11 @@ def derive(c,m,rec,ids,guards):
     from plan import schema as X
     role,pids,sids=direct(m,ids);PC.approved(c,m,[*ids,*guards]);A=m.d['artifacts'];read=lambda i:RPV.jd(rec,i)
     ctx=source_scope(c,m,rec,role);plan,motion,camera,parts,frames,scoped=(ctx[k] for k in ('plan','motion','camera','parts','frames','scoped'))
-    packs={};skels={}
-    for j in pids:
-        x=read(j);a=x['actor'];need(a not in packs and j in m._upstream(role['parts']),'foreign/duplicate approved optical actor pack');packs[a]=(j,x)
-    for j in sids:
-        x=read(j);a=x['character'];need(a not in skels and j in m._upstream(role['motion']),'foreign/duplicate actual optical actor rig');skels[a]=(j,SK.Skeleton(x))
-    need(set(packs)==set(skels)==set(motion['skeletons'])=={a['id'] for a in plan['characters']},'incomplete exact optical actor registry')
+    from finish import cel_on_record as CEL,adopted_performance as AP
+    identity=CEL.actor_scope(c,m,rec,role['motion'],motion)
+    packs=AP.pack_rows(m,rec,role['motion'],motion,role['parts'],pids,identity,read)
+    skels=AP.rig_rows(m,rec,role['motion'],motion,sids,identity,read)
+    need(set(skels)=={a['id'] for a in plan['characters']},'incomplete exact optical actor registry')
     out=[];C=MotionClock.from_motion(motion);V=X.View(plan)
     for k,f in frames.items():
         ex,z,image,path=verified_frame(ctx,k);i=f['i'];n=f['frame'];rate=f['fps'][0]
@@ -125,7 +124,7 @@ def derive(c,m,rec,ids,guards):
             present=actor in motion['samples'][i]['actors'];need(present==states[actor]['present'],'source optical actor presence differs')
             if not present:continue
             drawn=z['drawn'][actor];need(type(drawn) is int and 0<=drawn<=i and actor in motion['samples'][drawn]['actors'],'invalid actual optical drawn exposure')
-            x=F.actor_scope(actor,sk,pack,motion['samples'][drawn]['actors'][actor],cams[0],states[actor],f,mask);x['drawn_i']=drawn;x['pack']=SR.pin(m,pj);x['skeleton']=SR.pin(m,sj);actors.append(x)
+            x=F.actor_scope(actor,sk,pack,motion['samples'][drawn]['actors'][actor],cams[0],states[actor],f,mask,identity=identity);x['drawn_i']=drawn;x['pack']=SR.pin(m,pj);x['skeleton']=SR.pin(m,sj);actors.append(x)
         out.append(dict(clock={v:f[v] for v in ('shot','frame','i','fps')},image=image,actors=actors))
     d=dict(format=RULES,authority='ACTUAL_ALL_RATE_OPTICAL_FACE_HAND_SCOPE_ONLY',inputs={k:SR.pin(m,j) for k,j in sorted(role.items())},request=parts['request'],source=parts['source'],execution=parts['execution'],review=parts['review'],rates=[24,48,60],frames=out,production_release=False)
     # Do not retain decoded per-frame mask arrays across a whole film.

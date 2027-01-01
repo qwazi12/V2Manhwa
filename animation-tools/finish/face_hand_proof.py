@@ -14,7 +14,7 @@ from character import skeleton as SK,sheet as SH
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-frame-proof';RULES=KIND+'-1';WORKER='finish/face_hand_proof.py'
+KIND='face-hand-frame-proof';RULES=KIND+'-2';WORKER='finish/face_hand_proof.py'
 REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-1'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','native-render-frame-observation':'frame'}
 need=MF.need;hold=MF.hold
@@ -135,9 +135,9 @@ def face_scope(actor,parts,measure,pack,canvas,head_local,cam,state):
     eye_visible=v!='back'
     return dict(visible=True,visibility=s,view=v,view_ref=ref,expression=expr,expression_ref=refs['expressions'][expr],eyes=state['eyes'],eye_ref=refs['expressions'][eye],eye_visible=eye_visible,attention=state.get('attention'),joints=groups)
 
-def actor_scope(actor,sk,pack,pose,cam,state,frame,mask):
-    from finish import layerplan as LP
-    need(sk.character==pack['actor']==actor,'foreign approved source actor')
+def actor_scope(actor,sk,pack,pose,cam,state,frame,mask,*,identity=None):
+    from finish import layerplan as LP,cel_on_record as CEL
+    identity=identity or {};need(sk.character==pack['actor']==CEL.asset_actor(actor,identity),'foreign approved source actor')
     parts=[p for p in LP.parts_of(actor,sk.data) if p['name'] in ('head','neck','Lforearm','Rforearm','Lhand','Rhand') or any(p['name'].startswith(s+d) for s in 'LR' for d in SK.FINGERS)]
     expected={x['id']:x for x in frame['expected']['parts'] if x['actor']==actor};obs={x['id']:x for x in frame['observed']['parts']}
     need(set(p['id'] for p in parts)<=set(expected),'actual frame omitted exact canonical head/hand joint part')
@@ -147,7 +147,7 @@ def actor_scope(actor,sk,pack,pose,cam,state,frame,mask):
     canvas=[frame['image']['width'],frame['image']['height']]
     measure={p['id']:part_joints(p,expected[p['id']],obs.get(p['id']),M,J,canvas,mask) for p in parts}
     f=face_scope(actor,parts,measure,pack,canvas,dict(origin=J['head'],axes=axes['head']),cam,state)
-    return dict(actor=actor,face=f,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)))
+    return dict(actor=actor,face=f,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)),**({'asset_actor':identity[actor]['asset_actor'],'actor_binding':identity[actor]} if identity else {}))
 
 def raw_actor(scope,o,mask=None):
     """Independent actual group identification, count and seam observations.
@@ -250,12 +250,11 @@ def derive(c,m,rec,ids,guards):
     C,_=MF.clock(motion,frame);i=frame['i'];n=frame['frame'];r=frame['fps'][0];sc=ns[(str(r),n)]
     need(sc['candidate_image']==frame['image'],'frame is not exact actual current native candidate image')
     cams=[x for x in cam['samples'][frame['shot']] if x['i']==i];need(len(cams)==1,'exact actual source camera missing')
-    packs={};skels={}
-    for j in pids:
-        d=read(j);a=d['actor'];need(a not in packs and j in m._upstream(role['frame']),'foreign/duplicate approved actual actor pack');packs[a]=(j,d)
-    for j in sids:
-        d=read(j);a=d['character'];need(a not in skels and j in m._upstream(role['motion']),'foreign/duplicate approved actual rig');skels[a]=(j,SK.Skeleton(d))
-    need(set(packs)==set(skels)==set(motion['skeletons'])=={a['id'] for a in plan['characters']},'actual current cast/source pack/rig roster incomplete')
+    from finish import cel_on_record as CEL,adopted_performance as AP
+    identity=CEL.actor_scope(c,m,rec,role['motion'],motion)
+    packs=AP.pack_rows(m,rec,role['motion'],motion,role['frame'],pids,identity,read)
+    skels=AP.rig_rows(m,rec,role['motion'],motion,sids,identity,read)
+    need(set(skels)=={a['id'] for a in plan['characters']},'actual current cast/source pack/rig roster incomplete')
     mask=current_masks(m,role['frame'],frame);V=X.View(plan);states=V.state_at(int(Fraction(i)*Fraction(*plan['fps'])/C.hz))['people'];actors=[]
     for actor,(sj,sk) in sorted(skels.items()):
         pj,pack=packs[actor];ref=motion['skeletons'][actor]
@@ -263,7 +262,7 @@ def derive(c,m,rec,ids,guards):
         present=actor in motion['samples'][i]['actors'];need(present==states[actor]['present'],'source/physical actor presence differs')
         if not present:continue
         drawn=sc['drawn'][actor];need(type(drawn) is int and 0<=drawn<=i and actor in motion['samples'][drawn]['actors'],'invalid actual native drawing pose')
-        z=actor_scope(actor,sk,pack,motion['samples'][drawn]['actors'][actor],cams[0],states[actor],frame,mask);z['drawn_i']=drawn;z['pack']=SR.pin(m,pj);z['skeleton']=SR.pin(m,sj);actors.append(z)
+        z=actor_scope(actor,sk,pack,motion['samples'][drawn]['actors'][actor],cams[0],states[actor],frame,mask,identity=identity);z['drawn_i']=drawn;z['pack']=SR.pin(m,pj);z['skeleton']=SR.pin(m,sj);actors.append(z)
     out=dict(format=RULES,authority='ACTUAL_FRAME_FACE_HAND_GROUP_SCOPE_ONLY',inputs={k:SR.pin(m,j) for k,j in sorted(role.items())},candidate=SR.pin(m,ci),clock={k:frame[k] for k in ('shot','frame','i','fps')},image=frame['image'],actors=actors,production_release=False)
     return out,mask
 

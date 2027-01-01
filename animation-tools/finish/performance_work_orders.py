@@ -17,7 +17,7 @@ from studio.manifest import Manifest,dependency_refs
 from assets import design_jobs as DJ,pack_gate as PG
 from motion import worker as W
 FORMAT='performance-native-work-orders-1'
-RULES='performance-native-work-orders-1'
+RULES='performance-native-work-orders-2'
 class Refused(ValueError):pass
 def need(ok,msg):
     if not ok:raise Refused(msg)
@@ -50,9 +50,11 @@ def derive(perf,guide,motion,skels,*,numeric=None,scope_pins=None):
     need(set(skels)==set(perf['tracks'])==set(motion['skeletons']),'foreign/missing actor skeleton')
     for k in ('stage','motion','camera','xsheet'):
         need(guide['inputs'][k]['sha256']==perf['pins'][k],'guide/performance input differs '+k)
+    identity=perf.get('actor_identity') or {};need(not identity or set(identity)==set(skels),'incomplete adopted performance actor mapping')
     parts={}
     for a,sk in skels.items():
-        need(sk['character']==a and guide['skeletons'][a]['sha256']==motion['skeletons'][a]['sha256'],'wrong actor skeleton')
+        need(sk['character']==CEL.asset_actor(a,identity) and guide['skeletons'][a]['sha256']==motion['skeletons'][a]['sha256'],'wrong actor skeleton')
+        if identity:need(identity[a]['rig']==guide['skeletons'][a] and perf['reference_packs'][a]['actor_binding']==identity[a],'foreign adopted performance rig / source binding')
         pp=NG.LP.parts_of(a,sk)
         parts[a]={p['name']:p for p in pp}
         need({part_role(dict(part=p['name'],side=p['side'])) for p in pp}>={'head','Lhand','Rhand'},'missing exact native head/hand part roster')
@@ -129,6 +131,7 @@ def derive(perf,guide,motion,skels,*,numeric=None,scope_pins=None):
                     geometry=_pose_geometry(frame,p,pose['joints'],guide['canvas']),camera_sha256=digest(frame['camera']),pack=bound,
                     base_job=j['id'] if j else None,missing_refs=missing,action='REPLACE_OR_ENRICH_EXACT_EXISTING_PART_NEVER_OVERLAY',production_blocking=True,
                     uses=copy.deepcopy(use),limitations=limitations)
+                if identity:row['asset_actor']=identity[actor]['asset_actor'];row['actor_binding']=copy.deepcopy(identity[actor])
                 row['id']=digest(row);jobs.append(row)
                 holds.append(row['id']) # Every attachment needs a new exact delivery/QA route.
     need(jobs,'scope has no performance destinations')
@@ -140,6 +143,8 @@ def derive(perf,guide,motion,skels,*,numeric=None,scope_pins=None):
 def prepare(m,performance_id,guide_id,root,project,*,roles,numeric_id=None):
     """Exact registered source replay; no registration or external invocation."""
     from gateset import Ctx
+    from finish import adopted_performance as AP
+    AP.require_native_read(m,[performance_id,guide_id]+([numeric_id] if numeric_id else []),'performance-work-orders','speech-mouth-work')
     live=Manifest(m.path,project=m.project,trust=m.trust)
     need(live.d==m.d,'manifest changed before performance work planning')
     ids=[performance_id,guide_id]+([numeric_id] if numeric_id else [])
@@ -150,7 +155,7 @@ def prepare(m,performance_id,guide_id,root,project,*,roles,numeric_id=None):
         PG._closure(live,i,PG._declared(Ctx(root,project,live.file(i),m=live,id=i)))
     p=live.d['artifacts'][performance_id];g=live.d['artifacts'][guide_id]
     need(p['kind']=='performance-exposure' and g['kind']==NG.KIND,'wrong performance or native guide artifact kind')
-    perf=PE.compile_registered(live,**roles)
+    perf=PE.compile_registered(live,root=root,project=project,**roles)
     need(same(perf,docs[performance_id]),'registered performance differs from independent source replay')
     input_ids=[roles[k] for k in ('source','plan','stage','motion','camera','shots','xsheet')]+list(roles['packs'].values())+list(roles.get('reader_ids',()))+([roles['reading_id']] if roles.get('reading_id') else [])
     need(set(input_ids)<={x['id'] for x in dependency_refs(p)},'performance artifact omits exact registered dependency')

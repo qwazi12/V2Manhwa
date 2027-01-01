@@ -121,7 +121,7 @@ def live(c,bundle,scopes):
     pi,mi,ci=[one(k) for k in ('picture-plan','motion','camera')]
     Pdoc,Mdoc,Cdoc=[RPV.jd(records,i) for i in (pi,mi,ci)]
     from gates import body_topology as BT
-    try:ans['skeletons']=BT.registered_skeletons(m,records,mi,Mdoc)
+    try:ans['skeletons']=BT.registered_skeletons(m,records,mi,Mdoc,c=c)
     except PC.Hold as ex:raise N.Hold(str(ex)) from ex
     ans['nonactors']={}
     for r,D in bundle['rates'].items():

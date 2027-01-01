@@ -4,7 +4,7 @@ No pixel production, provider authority or artistic approval follows from this.
 from pathlib import Path
 from world import state_gate as WG
 from studio import source_normalization as SN
-RULES='performance-record-1'
+RULES='performance-record-2'
 EXPOSURE='performance-exposure';WORK='performance-native-work-orders'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -44,9 +44,11 @@ def row(c,rule,v,msg,kind='measured'):
 def exposure(c):
     from finish import performance_exposure as PE
     try:
+        from finish import adopted_performance as AP
+        AP.require_native_read(c.m,[c.id],'performance-exposure')
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==EXPOSURE and a['draft'],'performance exposure must remain a diagnostic record')
         d=WG.read(c.file);r,ids=roles(m,d);need(selected(a,S)==ids,'performance exposure roles must be exact direct selected inputs, not guards')
-        need(PE.verify_registered(m,PE.canon(d),**r),'performance exposure replay mismatch')
+        need(PE.verify_registered(m,PE.canon(d),root=c.root,project=c.project,**r),'performance exposure replay mismatch')
         need(d.get('production_blocking') is True and d.get('art_approved') is False and d.get('provider_authorized') is False,'performance candidate cannot claim approval')
         need(WG.snapshot(c)[1]==S,'registered performance inputs changed during replay')
         return [row(c,'PER-REC-01','PASS','exact native face, eye, hand and expression obligation data replayed'),row(c,'PER-REC-03','NEEDS REVIEW','actual independent expression/eye/hand paint and visual evidence missing','declared')]
@@ -54,6 +56,8 @@ def exposure(c):
 def work(c):
     from finish import performance_exposure as PE,performance_work_orders as PO
     try:
+        from finish import adopted_performance as AP
+        AP.require_native_read(c.m,[c.id],'performance-work-orders')
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==WORK and a['draft'],'performance work must remain diagnostic')
         d=WG.read(c.file);ids=selected(a,S);need(set(d['inputs'])==ids,'work-order roles must be exact direct selected inputs')
         p=[i for i in ids if S[i][0]['kind']==EXPOSURE];g=[i for i in ids if S[i][0]['kind']=='native-guides'];n=[i for i in ids if S[i][0]['kind'] in ('cel-job-set','production-cel-job-set')]
@@ -75,6 +79,8 @@ def derive_selected(m,root,project,ids,mode):
     """
     from finish import performance_exposure as PE,performance_work_orders as PO
     from assets import design_jobs as DJ
+    from finish import adopted_performance as AP
+    AP.require_native_read(m,ids,mode)
     A=m.d['artifacts'];inputs=[i for i in ids if A[i]['kind']!='code']
     def one(types,optional=False):
         q=[i for i in inputs if A[i]['kind'] in types]
@@ -93,10 +99,12 @@ def derive_selected(m,root,project,ids,mode):
         if A[source]['kind']==SN.SOURCE:
             z=[q['id'] for q in A[source]['parents'] if A[q['id']]['kind']=='data'];need(len(z)==1,'normalized story has no exact original');raw=DJ.pin(m,z[0])[1]
         r['source_mode']=SN.source_mode(raw);r['packs']={}
+        from finish import adopted_performance as AP
+        md=WG.read(m.file(r['motion']));identity,_=AP.diagnostic_scope(m,r['motion'],md,root,project)
         for i in inputs:
             if A[i]['kind']!='asset-pack':continue
-            d=WG.read(m.file(i));actor=d['actor'];need(actor not in r['packs'],'multiple selected packs for same actor');r['packs'][actor]=i
-        d=PE.compile_registered(m,**r);_,expected=roles(m,d)
+            d=WG.read(m.file(i));actor=AP.plan_actor(d['actor'],identity,md);need(actor not in r['packs'],'multiple selected packs for same actor');r['packs'][actor]=i
+        d=PE.compile_registered(m,root=root,project=project,**r);_,expected=roles(m,d)
         need(set(inputs)==expected,'unused or missing exact selected performance role')
         return d
     need(mode=='performance-work-orders','invalid performance mode')
@@ -120,6 +128,8 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
     need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and declared['path']==name and AD.ident(declared['id']),'wrong performance metadata declaration')
     hits=[s for s in project['stages'] if declared['id'] in [o['id'] for o in s.get('makes',[])]]
     need(len(hits)==1 and hits[0].get('run')==['{py}',COMMAND,mode] and hits[0].get('diagnostic') is True and hits[0].get('makes')==[declared],'performance metadata stage must remain diagnostic')
+    from finish import adopted_performance as AP
+    AP.require_native_read(m,[*selected_ids,*guards],mode)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
     data={i for i in selected_ids if rec[i][1]['kind']!='code'}
     need(data==set(hits[0]['inputs']),'performance stage input roster differs')

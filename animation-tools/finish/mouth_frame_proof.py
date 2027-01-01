@@ -16,7 +16,7 @@ from motion import worker as W
 from narration import source_review as SR
 
 KIND='speech-mouth-frame-proof'
-RULES=KIND+'-1'
+RULES=KIND+'-2'
 REVIEW='speech-mouth-raw-observation'
 REVIEW_RULE=REVIEW+'-1'
 MARKS=MC.MARKS
@@ -57,9 +57,11 @@ def phone(speech,actor,shot,interval):
     return e,p
 
 
-def expected(plan,motion,camera,sk,cal,speech,frame,*,drawn_i=None,allow_partial=False):
-    from finish import performance_exposure as PE
-    C,interval=clock(motion,frame);i=frame['i'];actor=cal['actor']
+def expected(plan,motion,camera,sk,cal,speech,frame,*,drawn_i=None,allow_partial=False,actor=None,identity=None):
+    from finish import performance_exposure as PE,cel_on_record as CEL
+    identity=identity or {};actor=cal['actor'] if actor is None else actor
+    need(cal['actor']==CEL.asset_actor(actor,identity),'foreign adopted mouth calibration actor')
+    C,interval=clock(motion,frame);i=frame['i']
     event,p=phone(speech,actor,frame['shot'],interval)
     rows=[r for r in speech['tracks'][event['event']] if r['i']==i]
     need(len(rows)==1 and rows[0]['actor']==actor and rows[0]['sample']==interval[0] and rows[0]['phone']==p and rows[0]['viseme']==p['viseme'],'exact actual sampled phone differs')
@@ -86,7 +88,7 @@ def expected(plan,motion,camera,sk,cal,speech,frame,*,drawn_i=None,allow_partial
             old_scene=V.after[aid]
         old_state=PE._sample_state(old_scene['people'][actor],draw,trans)
         hold(old_state['present'] and old_state['expression_role']==state['expression_role'] and not old_state['transitions'],'held actual mouth artwork comes from a different source expression')
-    s=motion['samples'][draw];need(s['i']==draw and sk.character==actor and actor in s['actors'],'foreign actor/native pose')
+    s=motion['samples'][draw];need(s['i']==draw and sk.character==cal['actor'] and actor in s['actors'],'foreign actor/native pose')
     pose=s['actors'][actor];j,axes=sk.fk_local(pose['root'],pose['local'],frames=True)
     need(np.allclose(j['head'],pose['joints']['head'],atol=SK.FK_TOL,rtol=0),'stored head position differs from canonical measured rig')
     cams=[r for r in camera['samples'][frame['shot']] if r['i']==i];need(len(cams)==1,'exact native camera missing')
@@ -106,6 +108,7 @@ def expected(plan,motion,camera,sk,cal,speech,frame,*,drawn_i=None,allow_partial
     width=float(np.linalg.norm(np.array(marks['left_corner'])-marks['right_corner']))
     hold(width>=MIN_WIDTH_PX,'mouth too small for calibrated pixel evidence')
     out=dict(actor=actor,event=event['event'],action=event['action'],source=event['source'],shot=frame['shot'],i=i,frame=frame['frame'],fps=frame['fps'],samples=interval,phone=p,expression=cal['expression'],view=cal['view'],component_role=cal['role'],head=head[0]['id'],pose_sha256=W.sha(W.canon(pose)),frame_image=frame['image'],visible_head=observed[0]['visible'],head_observation_sha256=W.sha(W.canon(observed[0])),expected_marks=marks,canvas=[w,h])
+    if identity:out.update(asset_actor=identity[actor]['asset_actor'],actor_binding=identity[actor])
     if drawn_i is not None:out['drawn_i']=draw
     return out
 
@@ -160,12 +163,15 @@ def registered(c,m,ids):
     need({role['motion'],role['camera']}<=set(PC.selected(A[role['frame']])) and frame['bound_to']['motion']==A[role['motion']]['sha256'] and frame['bound_to']['camera']==A[role['camera']]['sha256'],'foreign actual selected observed frame source')
     speech=SP.derive_registered(m,[role[k] for k in ('plan','stage','motion','intent','narration')])
     mdoc=doc('motion');cal=MC.registered(m,role['calibration'],project=c.project);sk=SK.Skeleton(doc('skeleton'))
-    ref=mdoc['skeletons'][cal['actor']]
-    need(ref['sha256']==A[role['skeleton']]['sha256'] and frame['bound_to']['skeleton'][cal['actor']]==ref['sha256'] and role['skeleton'] in m._upstream(role['motion']),'foreign rig/actor for actual native mouth')
-    # Selected calibration's approved asset pack itself must be tied to this rig.
+    from finish import cel_on_record as CEL,adopted_performance as AP
+    rec=PC.exact(m,c,role['frame']);identity=CEL.actor_scope(c,m,rec,role['motion'],mdoc);actor=AP.plan_actor(cal['actor'],identity,mdoc)
+    ref=mdoc['skeletons'][actor]
+    need(ref['sha256']==A[role['skeleton']]['sha256'] and frame['bound_to']['skeleton'][actor]==ref['sha256'] and role['skeleton'] in m._upstream(role['motion']),'foreign rig/actor for actual native mouth')
+    if identity:need(identity[actor]['rig']==PC.pin(A[role['skeleton']]),'foreign exact adopted source rig for calibrated mouth')
     p=cal['inputs']['pack']['id'];pack=W.exact_json(SM.read(m.file(p),A[p]['sha256']),'approved mouth pack')
-    need(pack['actor']==cal['actor'] and pack['skeleton']['sha256']==ref['sha256'] and p in m._upstream(role['frame']),'calibrated mouth is not from actual frame actor pack')
-    z=expected(doc('plan'),mdoc,doc('camera'),sk,cal,speech,frame)
+    need(p in m._upstream(role['frame']),'calibrated mouth is not from actual frame actor pack')
+    AP.match_pack(m,rec,actor,identity,p,pack,mdoc,lambda j:W.exact_json(SM.read(m.file(j),A[j]['sha256']),'actual adopted mouth source'))
+    z=expected(doc('plan'),mdoc,doc('camera'),sk,cal,speech,frame,actor=actor,identity=identity)
     return dict(format=RULES,authority='EXACT_ACTUAL_FRAME_MOUTH_REVIEW_SCOPE_ONLY',inputs={k:SR.pin(m,i) for k,i in sorted(role.items())},scope=z,production_release=False)
 
 def visible_head_mask(m,frame_id,scope):

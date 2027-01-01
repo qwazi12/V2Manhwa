@@ -47,8 +47,9 @@ def exact(raw,h,label):
 def _pin_plan(p):
     need(p.get('format')=='plan-2' and p['plan_sha256']==X.sha({k:v for k,v in p.items() if k!='plan_sha256'}),'source plan seal invalid')
     need(not any(f['verdict']=='FAIL' for f in X.check(p)),'source plan has failed independent schema findings')
-def _refs(pack,actor,motion):
-    need(pack.get('format')=='actor-asset-pack-1' and pack.get('actor')==actor,'pack actor identity differs')
+def _refs(pack,actor,motion,identity=None):
+    from finish import cel_on_record as CEL
+    need(pack.get('format')=='actor-asset-pack-1' and pack.get('actor')==CEL.asset_actor(actor,identity or {}),'pack actor identity differs')
     need(pack.get('skeleton',{}).get('sha256')==motion['skeletons'][actor]['sha256'],'pack skeleton identity differs')
     need(W.ishex(pack.get('sheet',{}).get('sha256')),'pack sheet identity missing')
     sv=pack.get('source_views',{});ex=sv.get('expressions') or {};hands=sv.get('hands') or []
@@ -106,7 +107,7 @@ def _sample_state(st,k,trans):
         if t['start']<=k<t['end']:
             active.append(dict(field=t['field'],from_value=t['old'],to_value=t['new'],progress=pair(Fraction(k-t['start'],t['end']-t['start'])),action=t['action'],event=t['event'],authority=t['authority']))
     return dict(present=st['present'],expression=st['expression'],expression_role=role,eyes=st['eyes'],attention=st['attention'],hands=dict(st['hands']),transitions=active)
-def _derive(p,stage,m,cam,shots,x,packs,pins,verified=None):
+def _derive(p,stage,m,cam,shots,x,packs,pins,verified=None,identity=None):
     _pin_plan(p);C=MotionClock.from_motion(m);C.require_ticks(m['samples']);g=C.export_step(24)
     need(stage.get('format')=='stage-1' and stage['source']['plan_sha256']==p['plan_sha256'] and m['parents']['stage']==CAM.sha(stage),'stale source-plan/stage/motion chain')
     need(cam.get('format')=='camera-1' and cam['parents']==dict(stage_sha256=CAM.sha(stage),motion_sha256=CAM.sha(m)) and cam['samples_n']==C.samples_n and Fraction(*cam['hz'])==C.hz,'stale camera/native clock')
@@ -118,7 +119,7 @@ def _derive(p,stage,m,cam,shots,x,packs,pins,verified=None):
     M=XS.Motion(m);S=M.shots(shots,RATES);need(not any(f['verdict']=='FAIL' for f in XS.check(x,m,shots,motion_sha=pins['motion'])),'body exposure sheet fails exact native replay')
     need(x['policy']==XS.POLICY,'unapproved body exposure cadence')
     actors={r['id'] for r in p['characters']};need(actors==set(m['skeletons'])==set(m['presence'])==set(x['drawings']),'actor lifecycle/motion/exposure roster mismatch')
-    need(set(packs)<=actors,'foreign pack actor')
+    identity=identity or {};need(set(packs)<=actors and (not identity or set(identity)==actors),'foreign pack actor or incomplete current adopted actor mapping')
     all_cam={}
     for sid,c in S:
         rr=cam['samples'][sid];need([r['i'] for r in rr]==list(range(c.start_i,c.end_i)),'camera missing/repeated native sample')
@@ -136,11 +137,12 @@ def _derive(p,stage,m,cam,shots,x,packs,pins,verified=None):
             span=life.get('i');need(type(span) is list and len(span)==2 and all(type(z) is int for z in span) and span[0]==cursor and span[0]<=span[1]<=C.terminal_i and life.get('state') in ('present','absent'),'native presence not exact full partition')
             cursor=span[1]+1
         need(cursor==C.samples_n,'missing terminal native actor presence')
-        E,H=_refs(packs[actor],actor,m) if actor in packs else ({},{})
+        E,H=_refs(packs[actor],actor,m,identity) if actor in packs else ({},{})
         vp=verified.get(actor)
         refs[actor]=dict(pack_sha256=pins['packs'].get(actor),registered=vp,authority='CURRENT_APPROVED_REFERENCE_METADATA_ONLY' if vp else 'UNVERIFIED_OR_MISSING_PACK')
         V,tx,per=transitions(p,C,actor,replay);events[actor]=tx;D=[];track=[]
         needed=set(source_role_keys(p,actor))
+        if identity:refs[actor]['actor_binding']=copy.deepcopy(identity[actor]);refs[actor]['asset_actor']=identity[actor]['asset_actor']
         if not vp:missing.append(dict(actor=actor,kind='pack',role='current registered pack approval/visual witness'))
         for role in needed:
             if role not in E:missing.append(dict(actor=actor,kind='expression',role=role))
@@ -234,7 +236,7 @@ def _derive(p,stage,m,cam,shots,x,packs,pins,verified=None):
     missing=list({digest(canon(r)):r for r in missing}.values())
     return dict(format=FORMAT,version=VERSION,authority='DRAWING_REQUIREMENTS_ONLY',production_blocking=True,art_approved=False,provider_authorized=False,pins=copy.deepcopy(pins),
                 hz=pair(C.hz),samples_n=C.samples_n,base_fps=24,tracks=tracks,transitions=events,drawings=drawings,holds=holds,rates=rates,counts=counts,reference_packs=refs,missing=missing,
-                review=['actual facial pixels, eye direction and each digit/hand pose need independent observation','source semantic reading and current registered approval cannot certify rendered expression','no lip movement or speech timing inferred; separate source audio/phoneme or narrator treatment required'])
+                **({'actor_identity':copy.deepcopy(identity)} if identity else {}),review=['actual facial pixels, eye direction and each digit/hand pose need independent observation','source semantic reading and current registered approval cannot certify rendered expression','no lip movement or speech timing inferred; separate source audio/phoneme or narrator treatment required'])
 def reader_pins(pair):
     d=dict(responses=[digest(b) for b in pair['responses']],register=digest(canon(pair['register'])))
     if pair.get('review') is not None:d['review']=digest(canon(pair['review']))
@@ -254,7 +256,7 @@ def verify(inputs,pack_raws,pins,output,source_mode='typed-text',pair_readers=No
     need(canon(compile(inputs,pack_raws,pins,source_mode,pair_readers))==output,'performance exposure differs from independent replay')
     return True
 
-def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,source_mode='typed-text',reader_ids=(),reading_id=None):
+def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,source_mode='typed-text',reader_ids=(),reading_id=None,root=None,project=None):
     """Read current manifest data and check actual signed pack/visual witnesses.
 
     No caller-provided approved flag accepted. Output still work requirements,
@@ -265,6 +267,8 @@ def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,so
     from studio import source_normalization as SN
     from plan import readings as RD
     import gateset as GS,policy as PL
+    from finish import adopted_performance as AP
+    AP.require_native_read(m,[motion],'performance-exposure','performance-work-orders','speech-mouth-work')
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed before performance planning')
     ids=dict(source=source,plan=plan,stage=stage,motion=motion,camera=camera,shots=shots,xsheet=xsheet)
     given=list(ids.values())+list(packs.values())+list(reader_ids)+([reading_id] if reading_id else [])
@@ -318,14 +322,17 @@ def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,so
     need({source,raw_source,*reader_ids,*([reading_id] if reading_id else [])}<=m._all_upstream(plan),'registered source/reader lineage missing from plan')
     p=PF.validate_plan(raw['plan'],raw['source'],source_mode,pair_reads)
     need(p['reader']['worker']=='offline-rules' or pair_reads is not None,'sealed independent source pair missing')
+    from finish import adopted_performance as AP
+    md=exact(raw['motion'],pins['motion'],'motion');identity,rec=AP.diagnostic_scope(m,motion,md,root,project)
     pins['packs']={};docs={};verified={};registered['packs']={}
     for actor,i in packs.items():
         ref,b=DJ.pin(m,i);need(ref['kind']=='asset-pack','wrong registered pack kind')
         registered['packs'][actor]=ref;pins['packs'][actor]=ref['sha256'];docs[actor]=W.exact_json(b,'asset pack')
         a=m.d['artifacts'][i]
+        if identity:AP.match_pack(m,rec,actor,identity,i,docs[actor],md,lambda j:W.exact_json(DJ.pin(m,j)[1],'exact adopted performance role'))
         if not a.get('draft') and DJ.live(m,i,'pack') and DJ.live(m,i,'visual-art') and not m.problems([i],PL.POLICY) and not m.unwitnessed([i],PL.POLICY,GS.witness(m)):
             verified[actor]=ref
-    d=_derive(p,*(exact(raw[k],pins[k],k) for k in ('stage','motion','camera','shots','xsheet')),docs,pins,verified)
+    d=_derive(p,*(exact(raw[k],pins[k],k) for k in ('stage','motion','camera','shots','xsheet')),docs,pins,verified,identity)
     d['registered']=registered;d['source_mode']=source_mode
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed during performance planning')
     return d

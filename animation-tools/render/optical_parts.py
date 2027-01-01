@@ -292,7 +292,7 @@ def rnd_gate(c):
         # unchanged, but receive the distinct optical frame record. The
         # native layer inventory is only baseline actor source lineage.
         from gates import body_topology as BT
-        assets['skeletons']=BT.registered_skeletons(m,rec,q['inputs']['movement']['id'],F['movement'])
+        assets['skeletons']=BT.registered_skeletons(m,rec,q['inputs']['movement']['id'],F['movement'],c=c)
         result=RD.check(d,F['layerplan'],F['movement'],F['camera'],file.parent,hashes=hashes,layers=layers,artifact=me,reviews=RD.reviews_of(c),trust=m.trust,project=m.project,native_layers=frames,native_assets=assets,optical=True)
         # Empty plate and visual video have distinct role gates. No RND11/12
         # measured PASS can come from an actor-containing baseline or absent clip.
