@@ -4,7 +4,7 @@ from world import continuity_directives as CD,state_gate as WG,plan_world as PW
 from plan import continuity_obligations as CO
 from motion import worker as W
 RULES='continuity-record-1';ADOPT_RULE='continuity-adoption-1';LEDGER='source-continuity';AUTHOR='continuity-authoring';COMPILE='continuity-world-compile'
-MODES={'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json'),'continuity-authoring':(AUTHOR,'continuity-authoring.json'),'continuity-directives':('world-directives','world-directives.json')}
+MODES={'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json'),'continuity-authoring':(AUTHOR,'continuity-authoring.json'),'continuity-directives':('world-directives','world-directives.json'),'native-continuity-proof':('native-continuity-proof','native-continuity-proof.json')}
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def selected(a,S):return [q['id'] for q in a['parents'] if S[q['id']][0]['kind']!='code']
@@ -68,6 +68,9 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
     if mode=='source-continuity':
         plan=roles(live,ids,{'plan':'plan-2'})['plan'];d=CO.derive(WG.read(live.file(plan)));raw=CO.canon(d)
     elif mode=='continuity-compile':d=compile_selected(live,root,project,ids);raw=PW.canon(d)
+    elif mode=='native-continuity-proof':
+        from world import native_continuity_proof as NCP
+        raw=PW.canon(NCP.derive_selected(live,root,project,ids))
     else:
         from world import continuity_adoption as CA
         raw=(CA.author_selected if mode=='continuity-authoring' else CA.directives_selected)(live,root,project,ids)

@@ -48,6 +48,7 @@ SINGLE={
  'continuity-authoring':(RUN.CONTINUITY_WORKER,'world','continuity-authoring','continuity-authoring.json'),
  'continuity-directives':(RUN.CONTINUITY_WORKER,'world','world-directives','world-directives.json'),
  'source-continuity':(RUN.CONTINUITY_WORKER,'world','source-continuity','source-continuity.json'),
+ 'native-continuity-proof':(RUN.CONTINUITY_WORKER,'world','native-continuity-proof','native-continuity-proof.json'),
  'continuity-compile':(RUN.CONTINUITY_WORKER,'world','continuity-world-compile','continuity-world-compile.json'),
  'reviewed-sfx-binding':(RUN.REVIEWED_SOUND_WORKER,'sound','reviewed-sfx-binding','sound/reviewed-bindings/reviewed-sfx-binding.json'),
  **{x:(RUN.COMPONENT_WORKER,'character-design',x,x+'.json') for x in RUN.COMPONENT_META},
