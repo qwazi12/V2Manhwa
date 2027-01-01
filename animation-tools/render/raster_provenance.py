@@ -6,10 +6,10 @@ Supported derivations only:
   newly painted matte is allowed.
   BACKGROUND: exact approved actor-free opaque plate at its own registered
   guide tick/shot. BGR->BGRA alpha 255 is the only permitted conversion.
-Unsupported: other-angle plate reprojection; shadows, occluding set pieces,
-hair/cloth/effects or prematting not already in a current approved typed
-source. These need separate actual-art/physical-source provenance, not an
-implicit transparent placeholder. Existing sole-request rasters are HOLD.
+AUXILIARY: exact separately approved ordinary finite same-view auxiliary
+recipe and actual reviewed paint, independently replayed and copied unchanged.
+Unsupported rank-crossing, moving/unknown surfaces, unknown source art and
+legacy sole-request rasters remain HOLD; no implicit transparent placeholder.
 
 The legacy native cel-return contract is diagnostic only. Production part
 raster proof requires the distinct independently accepted production return
@@ -28,7 +28,7 @@ from manifest import Manifest,dependency_refs
 from finish import cel_on_record as CEL,cel_visual_review as CVR,production_cels as PC
 from world import background_contracts as BGC,background_plan as BP
 
-RULES='raster-provenance-2'
+RULES='raster-provenance-3'
 MAX_USES=150000
 class Hold(ValueError):pass
 def need(ok,msg):P.need(ok,'RPV-01',msg)
@@ -141,7 +141,12 @@ def inspect(c,policy,*,reload=True,decoder=None,return_verifier=None,catalog_ver
     production authority; gate() itself has no testing knobs."""
     from gateset import Ctx
     current=lambda:Manifest(c.m.path,project=c.m.project,trust=c.m.trust) if reload else c.m
-    m=current();rec=closure(m,c.id,c.project,c.root);A=m.d['artifacts'];a=rec[c.id][1]
+    m=current();A=m.d['artifacts'];a=A[c.id]
+    if any(A.get(p['id'],{}).get('kind')=='bloodshot-raster' and any(A.get(q['id'],{}).get('kind')=='ordinary-auxiliary-paint' for q in A[p['id']]['parents']) for p in a['parents']):
+        from studio import media_authority as MA
+        from render import ordinary_auxiliary as OA
+        MA.active(*OA.READ_MODES)
+    rec=closure(m,c.id,c.project,c.root);a=rec[c.id][1]
     need(a['kind']=='bloodshotlayers','wrong artifact kind')
     L=jd(rec,c.id);qid,q=split_sources(None,rec,c.id)
     qrefs={q['inputs'][k]['id'] for k in RQ.ROLES}|{x['id'] for x in q['inputs']['designs']}
@@ -163,8 +168,8 @@ def inspect(c,policy,*,reload=True,decoder=None,return_verifier=None,catalog_ver
                 used.add(rid);ra=A[rid]
                 # Preserve truthful diagnosis, not a fake PASS on old rasters.
                 if ids(ra)=={qid}:holds.append((key,'legacy sole-request raster has no approved source'));continue
-                if layer['kind'] not in ('part','background'):
-                    holds.append((key,'no approved typed shadow/set/effect provenance derivation built'));continue
+                if layer['kind'] not in ('part','background') and {A[i]['kind'] for i in ids(ra)}!={'renderrequest','ordinary-auxiliary-recipe','ordinary-auxiliary-paint'}:
+                    holds.append((key,'no approved exact typed ordinary auxiliary source proof'));continue
                 try:
                     read_ids.add(rid);actual=decode(stable(rec,rid,P.MAX_PNG),q['size'],'raster')
                     if layer['kind']=='part':
@@ -192,15 +197,24 @@ def inspect(c,policy,*,reload=True,decoder=None,return_verifier=None,catalog_ver
                         src=decode(stable(rec,cid,P.MAX_PNG),q['size'],'raster')
                         need(P.sha(src.tobytes())==matches[0]['measurements']['decoded_bgra_sha256'],'actual source differs from independent cel return measurement')
                         h=part_use(layer,e,ref,j,src,actual,q['size'])
-                    else:
+                    elif layer['kind']=='background':
                         pid=one(ra,m,'plate');cat=one(ra,m,'background-plate-catalog');require_sources(ra,[qid,pid,cat]);approved(m,policy,pid);approved_ids.update((pid,cat));read_ids.add(pid)
                         if cat not in cats:cats[cat]=(catalog_verifier or plate_catalog)(m,rec,cat,context)
                         rows,inputs=cats[cat]
                         need(all(inputs[k]==q['inputs'][r]['id'] for k,r in [('motion','movement'),('camera','camera'),('plan','layerplan')]),'plate catalog from another native request')
                         need(pid in rows,'unapproved or foreign plate')
                         src=decode(stable(rec,pid,P.MAX_PNG),q['size'],'plate');h=plate_use(layer,e,src,actual,rows[pid],q['size'])
+                    else:
+                        from render import ordinary_auxiliary as OA
+                        ri=one(ra,m,OA.RECIPE);pi=one(ra,m,OA.PAINT);require_sources(ra,[qid,ri,pi]);approved(m,policy,ri);approved(m,policy,pi);approved_ids.update((ri,pi));read_ids.add(pi)
+                        need(set(PC.selected(A[pi]))=={qid,ri},'foreign actual auxiliary paint ancestry')
+                        doc,measure,src=OA.paint_proof(c,m,rec,pi)
+                        use=dict(rate=e['rate'],n=e['n'],i=e['i'],shot=e['shot'],layer=layer['id'],drawn_i=None)
+                        need(doc['request']==pin(A[qid]) and doc['layer']==layer and use in doc['uses'],'actual typed auxiliary source belongs to another request/layer/tick')
+                        need(np.array_equal(src,actual),'actual auxiliary raster differs from independently approved source paint')
+                        h=measure['decoded_bgra_sha256']
                     out.append((key,h))
-                except Hold as x:holds.append((key,str(x)))
+                except (Hold,PC.Hold) as x:holds.append((key,str(x)))
     need(ids(a)==used|{qid},'unused/foreign ledger selected parent')
     fresh=current();need(closure(fresh,c.id,c.project,c.root)==rec,'live provenance changed during proof')
     need(not RQ.permitted(fresh,policy,qid),'request permission changed')

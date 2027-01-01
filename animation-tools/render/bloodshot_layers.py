@@ -15,7 +15,7 @@ if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 import bloodshot_scene as BS
 import request as RQ
 from rendered import steady
-RULES='bs-layers-4'; RASTER_RULES='bs-raster-3'; FORMAT=BS.FORMAT
+RULES='bs-layers-5'; RASTER_RULES='bs-raster-4'; FORMAT=BS.FORMAT
 
 def req(ok,text): BS.require(ok,text)
 def hash_json(o): return BS.sha(json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False).encode())
@@ -39,7 +39,7 @@ def raster_roles(m,v,qid=None):
         a=m.d['artifacts'].get(ref['id']) or {}
         req(all(a.get(k)==ref[k] for k in ('sha256','fp','version')),'stale raster source/guard parent')
     parents=v['parents']; by={m.d['artifacts'][p['id']]['kind']:p['id'] for p in parents}
-    req(len(by)==len(parents) and set(by) in ({'renderrequest'},{'renderrequest','cel-candidate','cel-return-set'},{'renderrequest','production-cel','production-cel-return-set'},{'renderrequest','plate','background-plate-catalog'}),'raster requires exact direct request and approved source role pair, or legacy diagnostic request only')
+    req(len(by)==len(parents) and set(by) in ({'renderrequest'},{'renderrequest','cel-candidate','cel-return-set'},{'renderrequest','production-cel','production-cel-return-set'},{'renderrequest','plate','background-plate-catalog'},{'renderrequest','ordinary-auxiliary-recipe','ordinary-auxiliary-paint'}),'raster requires exact direct request and approved source role pair, or legacy diagnostic request only')
     req(qid is None or by['renderrequest']==qid,'raster belongs to another renderrequest')
     return by
 
@@ -56,7 +56,11 @@ def raster_pixels(b,q):
 
 def raster_findings(m,policy,i):
     try:
-        q=raster_request(m,policy,i); roles=raster_roles(m,m.d['artifacts'][i]); d=raster_pixels(read_file(m,i,32*1024*1024),q)
+        roles=raster_roles(m,m.d['artifacts'][i])
+        if 'ordinary-auxiliary-paint' in roles:
+            from studio import media_authority as MA
+            MA.active('raster','ledger','candidate')
+        q=raster_request(m,policy,i); d=raster_pixels(read_file(m,i,32*1024*1024),q)
         return [dict(rule='BSR-01',verdict='PASS',shot='all',frames=None,observed=f"Technical raster only ({'legacy sole request: no artwork provenance' if len(roles)==1 else 'typed source roles, ledger provenance gate still required'}): exact request {q['id']}; BGRA {d['decoded_bgra_sha256']}; nonzero/opaque alpha {d['visible_pixels']}/{d['opaque_pixels']}, bbox {d['bbox']}",expected='exact registered request dimensions and pixel bytes; NOT artistic/owner approval')]
     except (RQ.Refused,KeyError,IndexError,TypeError,ValueError,OSError,AttributeError,OverflowError) as e:
         return [dict(rule='BSR-01',verdict='FAIL',shot='all',frames=None,observed=str(e)[:500],expected='exact registered RGBA and direct renderrequest parent')]
@@ -70,6 +74,10 @@ def inspect(m,policy,i):
     Never issues approval; returns reusable inputs and deterministic measurements.
     """
     a=m.d['artifacts'].get(i) or {}; req(a.get('kind')=='bloodshotlayers','wrong ledger kind')
+    A=m.d['artifacts']
+    if any(A.get(p['id'],{}).get('kind')=='bloodshot-raster' and any(A.get(q['id'],{}).get('kind')=='ordinary-auxiliary-paint' for q in A[p['id']]['parents']) for p in a['parents']):
+        from studio import media_authority as MA
+        MA.active('ledger','candidate')
     ledger=json.loads(read_file(m,i,64*1024*1024)); parents=a['parents']; par={p['id']:p for p in parents}; req(len(par)==len(parents),'duplicate registered parent')
     for rid,p in par.items():
         v=m.d['artifacts'].get(rid) or {}; req(all(v.get(k)==p.get(k) for k in ('sha256','fp','version')),'stale parent snapshot')

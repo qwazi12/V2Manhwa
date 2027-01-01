@@ -34,6 +34,10 @@ def recipe_parents(qref,recipe):
     elif recipe['operation']=='COPY_OR_ADD_OPAQUE_ALPHA':
         fields(s,'kind plate catalog');need(s['kind']=='background' and s['plate']['kind']=='plate' and s['catalog']['kind']=='background-plate-catalog','invalid exact plate source pair')
         ps=[qref,s['plate'],s['catalog']]
+    elif recipe['operation']=='COPY_APPROVED_AUXILIARY_RGBA':
+        fields(s,'kind auxiliary_recipe auxiliary_paint decoded_bgra_sha256')
+        need(s['kind'] in ('shadow','set','effects') and s['auxiliary_recipe']['kind']=='ordinary-auxiliary-recipe' and s['auxiliary_paint']['kind']=='ordinary-auxiliary-paint' and P.validhex(s['decoded_bgra_sha256']),'invalid independently approved auxiliary source pair')
+        ps=[qref,s['auxiliary_recipe'],s['auxiliary_paint']]
     else:raise Invalid('unsupported materialization; no fallback')
     need(ps[0]['kind']=='renderrequest' and len({x['id'] for x in ps})==3,'duplicate/foreign source role')
     for x in ps:
@@ -78,7 +82,7 @@ def pixels(recipe,source,size):
     """Pure numeric pixel derivation: BGRA from explicitly approved BGRA cel,
     or same-view opaque BGR plate plus alpha. No resizing/filter/paint."""
     operation=recipe['operation'];s=recipe['source']
-    if operation=='COPY_FULL_CANVAS_RGBA':
+    if operation in ('COPY_FULL_CANVAS_RGBA','COPY_APPROVED_AUXILIARY_RGBA'):
         a=RPV.canvas(source,size)
         need(P.sha(a.tobytes())==s['decoded_bgra_sha256'],'decoded approved cel mismatch')
     elif operation=='COPY_OR_ADD_OPAQUE_ALPHA':

@@ -10,7 +10,7 @@ from fractions import Fraction
 from manifest import Manifest
 from render import proof_on_record as P,raster_provenance as RPV,request as RQ,bloodshot_layers as BL
 from finish import production_cels as PC,cel_visual_review as CVR,cel_on_record as CEL
-RULES='native-layer-provenance-2'
+RULES='native-layer-provenance-3'
 
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -55,10 +55,9 @@ def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None):
                     need(set(roles)=={'renderrequest','plate','background-plate-catalog'},'native background requires exact approved typed plate/catalog')
                     info.update(source=pin(artifacts[roles['plate']]),catalog=pin(artifacts[roles['background-plate-catalog']]))
                 else:
-                    # Actual RPV currently has no approved typed source for
-                    # these roles; the live route cannot pass. Retain exact
-                    # raster identity here without claiming source approval.
-                    info['unproven_role']=True
+                    if set(roles)=={'renderrequest','ordinary-auxiliary-recipe','ordinary-auxiliary-paint'}:
+                        info.update(auxiliary_recipe=pin(artifacts[roles['ordinary-auxiliary-recipe']]),auxiliary_paint=pin(artifacts[roles['ordinary-auxiliary-paint']]))
+                    else:info['unproven_role']=True
                 need(lid not in logical and rid not in {x['id'] for x in refs},'ambiguous/reused raster identity across distinct logical layers of one frame')
                 logical[lid]=info;refs.append(info['raster']);seen.add(rid)
             need(set(logical)==set(q['layers']),'incomplete logical frame layer roster')

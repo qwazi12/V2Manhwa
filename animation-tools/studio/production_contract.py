@@ -256,7 +256,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # Shadow/effect proof not built yet; any declared auxiliary raster is
     # held until independently source-bound. Actual native layer gate decides
     # whether optional effect layers are owed, never this static inventory.
-    r('effect-raster','compositing','bloodshot-raster',direct=('render-request',),anc=('world-directives','air-tracks'),many=True,optional=True)
+    r('ordinary-auxiliary-design','compositing','ordinary-auxiliary-design',mode='supplied',many=True,optional=True)
+    r('ordinary-auxiliary-recipe','compositing','ordinary-auxiliary-recipe',direct=('render-request','plan','stage','world-directives','air-roster','air-spec','air-tracks','wind-field'),any_=('ordinary-auxiliary-design',),many=True,optional=True,workers=('render/ordinary_auxiliary.py',))
+    r('ordinary-auxiliary-paint','compositing','ordinary-auxiliary-paint',direct=('render-request',),any_=('ordinary-auxiliary-recipe',),many=True,optional=True,workers=('render/ordinary_auxiliary.py',))
+    r('effect-raster','compositing','bloodshot-raster',direct=('render-request',),any_=('ordinary-auxiliary-recipe','ordinary-auxiliary-paint'),anc=('world-directives','air-tracks'),many=True,optional=True,exact_parents={'renderrequest':1,'ordinary-auxiliary-recipe':1,'ordinary-auxiliary-paint':1},workers=('render/native_raster_worker.py',))
     r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
@@ -326,13 +329,14 @@ GATE_FLOOR={
  'sound-editorial':{'editorial','acoustic-review'},'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
+ 'ordinary-auxiliary-design':{'ordinary-auxiliary-design'},'ordinary-auxiliary-recipe':{'ordinary-auxiliary-recipe','ordinary-auxiliary-authority','ordinary-auxiliary-design-review'},'ordinary-auxiliary-paint':{'ordinary-auxiliary-paint','ordinary-auxiliary-art-review'},
  'video':{'delivered'},'rendered':{'rendered'},'native-render-observer-capability':{'native-render-capability','native-render-capability-review'},'native-render-visible-acquisition':{'native-visible-acquisition'},'native-render-frame-observation':{'independent-observation'},'native-render-visible-mask':{'observer-delivery'},'native-render-amodal-job':{'amodal-work-order','native-amodal-packet-review'},'native-render-amodal-mask':{'independent-amodal'},'native-render-empty-plate':{'plate-replay'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
  'coverage':{'coverage-file'},'chapter-coverage':{'chapter-coverage-replay'},
 }
 from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
-OWNER_FLOOR=NC.OWNERS|{'preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|{'native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+OWNER_FLOOR=NC.OWNERS|{'ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR=NC.REVIEWERS|{'ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -447,7 +451,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='cel-observed':return 'native-cel-picture-observation'
     if role=='cel-sequence':return 'native-cel-sequence-observation'
     if role in ('cel-raw','cel-delivery','cel-painted','cel-transparent'):return 'production-'+role
-    if role in ('actor-raster','background-raster','transparent-raster'):return 'raster'
+    if role in ('ordinary-auxiliary-recipe','ordinary-auxiliary-paint'):return role
+    if role in ('actor-raster','background-raster','transparent-raster','effect-raster'):return 'raster'
     if role=='layer-ledger':return 'ledger'
     if role=='render-candidate':return 'candidate'
     if role.startswith('mux-intent@'):return 'intent'
@@ -676,7 +681,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     issue('SOUND_EXECUTION_UNPROVEN','sound-worker','Exact sound coordinator and all-output receipt exist; actual authorized nonmusical stems, bounded pinned codecs and independent listening/source acceptance remain unproved.',hold=True)
     issue('FINAL_MUX_EXECUTION_UNPROVEN','film','Fixed exact mux intent/master coordinator exists; real installed tool pins, actual authorized source/audio/visual/decoded master and owner playback remain required.',hold=True)
     if bound.get('effect-raster'):
-        issue('EFFECT_RASTER_TYPED_PROOF','effect-raster','Actual typed shadow/set/effect provenance execution remains held until independently bound to source layer and pixels; no decorative substitute.',hold=True)
+        issue('EFFECT_RASTER_TYPED_PROOF','effect-raster','Ordinary finite same-view auxiliary worker and distinct reviewed paint are built; actual independently signed source/geometry and pixels, full per-use proof, and authorized execution remain held. Unsupported crossings, unknown lighting/tethers/weather require optical successor.',hold=True)
     if not routes.get('bloodshotlayers',{}).get('raster-provenance') or not routes.get('bloodshot-render-candidate',{}).get('render-raster-provenance'):
         issue('TYPED_RASTER_SOURCE_LINK','actor-raster','Independent RPV source proof routes on layer and candidate both required.',hold=True)
     if any('inputs' in st for st in by.values()):

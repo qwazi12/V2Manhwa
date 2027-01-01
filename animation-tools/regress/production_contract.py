@@ -84,6 +84,8 @@ class Tests(unittest.TestCase):
                     elif mode=='local-master':o['path']='sound/local-master/local-sfx-master.json'
                     elif mode in ('native-render-visible-acquisition','native-render-frame-observation'):
                         o.update(path=mode+'.json',fps=24,shot='S',frames=[0,1])
+                    elif mode=='ordinary-auxiliary-recipe':o['path']='ordinary-auxiliary-recipe.json'
+                    elif mode=='ordinary-auxiliary-paint':o['path']='ordinary-auxiliary-paint.png'
                     elif mode=='visual-video':o['path']=f'visual-{v.rate}.mov'
                     elif mode=='observed-render':o['path']='observed-render.json'
                     elif mode=='intent':o['path']=f'mux-intents/{v.rate}/final-mux-intent.json'

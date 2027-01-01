@@ -1,7 +1,8 @@
 """Future explicit in-process per-source raster and subsequent ledger worker.
 
 No draft NRP ancestry: independently derive each recipe from the current exact
-approved renderrequest + production cel/return set OR same-view plate/catalog.
+approved renderrequest + production cel/return set OR same-view plate/catalog
+OR distinct exact current ordinary auxiliary recipe and reviewed actual paint.
 Optional NRP audit is a comparison only, cannot determine pixels or readiness.
 Actual source and code guards still traverse M0. A bulk/sibling raster artifact
 cannot supply the independent selected source pair. This code is not executed
@@ -123,6 +124,15 @@ def derive_recipe(m,c,rec,selected,qid,q,F,_within_stage=None):
         need(pi in cat and all(inputs[k]==q['inputs'][v]['id'] for k,v in [('motion','movement'),('camera','camera'),('plan','layerplan')]),'foreign/unapproved same-view plate catalog')
         recipe=dict(operation='COPY_OR_ADD_OPAQUE_ALPHA',source=dict(kind='background',plate=pin(rec[pi][1]),catalog=pin(rec[ci][1])))
         uses=plate_uses(q,entries,cat[pi])
+    elif set(by)=={'renderrequest','ordinary-auxiliary-recipe','ordinary-auxiliary-paint'}:
+        from render import ordinary_auxiliary as OA
+        ri,pi=by['ordinary-auxiliary-recipe'],by['ordinary-auxiliary-paint']
+        need(set(PC.selected(rec[pi][1]))=={qid,ri},'foreign auxiliary paint source recipe')
+        doc,measure,_=OA.paint_proof(c,m,rec,pi)
+        need(doc['request']==pin(rec[qid][1]),'foreign auxiliary request')
+        recipe=dict(operation='COPY_APPROVED_AUXILIARY_RGBA',source=dict(kind=doc['layer']['kind'],auxiliary_recipe=pin(rec[ri][1]),auxiliary_paint=pin(rec[pi][1]),decoded_bgra_sha256=measure['decoded_bgra_sha256']))
+        uses=doc['uses']
+        need(all((u['rate'],u['n'],u['layer']) in entries and entries[u['rate'],u['n'],u['layer']]['layer']==doc['layer'] for u in uses),'foreign ordinary auxiliary use')
     else:raise Invalid('exact selected request and approved production source pair required')
     return spec(pin(rec[qid][1]),recipe,uses)
 
@@ -149,9 +159,9 @@ def audit_nrp(m,c,plan_ref,s):
 def encode_recipe(rec,q,s):
     """Future actual deterministic one-raster lossless encoding. Not called
     except after explicit code-only false and current authorization."""
-    r=s['recipe'];z=r['source'];ref=z['cel'] if z['kind']=='part' else z['plate']
+    r=s['recipe'];z=r['source'];ref=z['cel'] if z['kind']=='part' else z['plate'] if z['kind']=='background' else z['auxiliary_paint']
     b=RPV.stable(rec,ref['id'],P.MAX_PNG)
-    a=RPV.decode_image(b,q['size'],'raster' if z['kind']=='part' else 'plate')
+    a=RPV.decode_image(b,q['size'],'plate' if z['kind']=='background' else 'raster')
     a=M.pixels(r,a,q['size'])
     ok,enc=cv2.imencode('.png',a,[cv2.IMWRITE_PNG_COMPRESSION,3]);need(ok,'PNG encode refused')
     raw=enc.tobytes();need(len(raw)<=P.MAX_PNG,'encoded raster cap exceeded')
@@ -211,7 +221,7 @@ def ledger_recipe(q,F,bindings):
         for u in s['uses']:
             k=(u['rate'],u['n'],u['layer']);need(k in uses and k not in chosen,'foreign/ambiguous raster source for native layer use')
             row=uses[k];e,l,p=row['entry'],row['layer'],row['part'];kind=s['recipe']['source']['kind']
-            need((l['kind']=='part' and kind=='part') or (l['kind']=='background' and kind=='background'),'wrong source for native layer role')
+            need(l['kind']==kind,'wrong source for native layer role')
             need(exact(u,dict(rate=e['rate'],n=e['n'],i=e['i'],shot=e['shot'],layer=l['id'],drawn_i=p['drawn_i'] if p else None)),'native raster use differs from request')
             v=dict(id=l['id'],raster=dict(id=a['id'],sha256=a['sha256']))
             if l['kind']=='part':v['drawn_i']=u['drawn_i']
@@ -235,7 +245,7 @@ def prepare_ledger(m,root,project,selected,guards=()):
     bindings=[];specs={};within_stage={}
     for i in raster_ids:
         p,a=rec[i];roles=BL.raster_roles(live,a,qid)
-        need(set(roles) in ({'renderrequest',PC.CEL_KIND,PC.RETURN_KIND},{'renderrequest','plate','background-plate-catalog'}),'legacy sole-request raster cannot supply production ledger')
+        need(set(roles) in ({'renderrequest',PC.CEL_KIND,PC.RETURN_KIND},{'renderrequest','plate','background-plate-catalog'},{'renderrequest','ordinary-auxiliary-recipe','ordinary-auxiliary-paint'}),'legacy sole-request raster cannot supply production ledger')
         parent_ids=[x['id'] for x in a['parents']]
         s=derive_recipe(live,c,rec,parent_ids,qid,q,F,within_stage)
         need(a['id']==s['id'] and [pin(rec[k][1]) for k in parent_ids]==s['parents'],'registered raster does not match exact derived recipe/parent order')
@@ -243,8 +253,8 @@ def prepare_ledger(m,root,project,selected,guards=()):
     # No media byte decode/ledger output for a partial layer plan.
     doc,sources=ledger_recipe(q,F,bindings)
     for i,s in specs.items():
-        r=s['recipe'];z=r['source'];src=z['cel'] if z['kind']=='part' else z['plate']
-        raw=RPV.stable(rec,src['id'],P.MAX_PNG);source=RPV.decode_image(raw,q['size'],'raster' if z['kind']=='part' else 'plate');expected=M.pixels(r,source,q['size'])
+        r=s['recipe'];z=r['source'];src=z['cel'] if z['kind']=='part' else z['plate'] if z['kind']=='background' else z['auxiliary_paint']
+        raw=RPV.stable(rec,src['id'],P.MAX_PNG);source=RPV.decode_image(raw,q['size'],'plate' if z['kind']=='background' else 'raster');expected=M.pixels(r,source,q['size'])
         actual=RPV.decode_image(RPV.stable(rec,i,P.MAX_PNG),q['size'],'raster')
         need(np.array_equal(expected,actual),'registered raster pixels differ from exact independently approved source recipe')
     again=CW.snapshot_same(live,c,rec,selected,guards);M.require_execution(False,again,c,qid)

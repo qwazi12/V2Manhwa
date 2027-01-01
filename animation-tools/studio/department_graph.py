@@ -102,6 +102,11 @@ def declaration(mode,sid,params):
         from render import optical_candidate as OC
         need(set(params)=={'output_id'},'exact optical candidate output ID');o=dict(id=params['output_id'],kind=OC.KIND,path=OC.PATH);OC.declaration(o)
         return RUN.OPTICAL_CANDIDATE_WORKER,'render',[o]
+    if mode in RUN.ORDINARY_AUX_MODES:
+        from render import ordinary_auxiliary as OA
+        from studio import role_output as RO
+        need(set(params)=={'output_id'},'exact ordinary auxiliary output')
+        o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],'ordinary-auxiliary-recipe.json' if mode==OA.RECIPE else 'ordinary-auxiliary-paint.png'));OA.declaration(mode,o);return RUN.ORDINARY_AUX_WORKER,'compositing',[o]
     if mode in RUN.NATIVE_OBS_MODES:
         from render import native_render_acquisition as NRA
         from studio import role_output as RO
