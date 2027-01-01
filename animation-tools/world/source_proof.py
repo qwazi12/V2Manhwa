@@ -20,7 +20,7 @@ from plan import schema as PLAN
 from world import plan_world as PW,wind_adapter as WIND
 from grey3d.motion3_clock import MotionClock,export_rate
 
-RULES='world-source-3'
+RULES='world-source-4'
 FORMAT='world-source-evidence-1'
 KIND='world-source-evidence'
 ASSUMPTION='world-engineering-assumption-1'
@@ -156,6 +156,11 @@ def slots(payload,end,shots):
         result[path]=dict(path=path,scope=list(span),value_sha256=digest(value))
     def walk(v,path,span):
         span=scoped(v,span,end)
+        if fmt in ('wind-authoring-1','wind-adapter-contract-1') and path.startswith('/gusts/') and isinstance(v,dict) and 'at_i' in v:
+            k=v['at_i'];need(type(k) is int and 1<=k<=end,'invalid authored gust native transition')
+            # Gust is one exact native interpolation interval, not an
+            # all-scene field claim. Do not give later source a wider horizon.
+            span=[k-1,k]
         if isinstance(v,dict) and v:
             if path.startswith('/shots/') and v.get('id') in shots:span=shots[v['id']]
             for k,x in sorted(v.items()):
@@ -459,11 +464,18 @@ def row(c,r,v,msg,units,kind='measured'):
 def result(c,mode):
     from finish import production_cels as PC
     try:
-        qualified=False
+        qualified=False;wind_qualified=False
         if mode=='ledger':out=ledger_inspect(c)
         else:
             m,rec,a,p=assert_live(c)
-            if a['kind']=='wind-field':out=wind(c,m,rec,a,p)
+            if a['kind']=='wind-field':
+                from world import approved_wind as AW
+                # Only actual selected approved source successors, never a
+                # relabelled diagnostic artifact or an ordinary numeric pin.
+                srcs=[j['id'] for j in a['parents'] if rec[j['id']][1]['kind']=='wind-source']
+                if a.get('draft') is False and len(srcs)==1 and AW.source_stage_present(c,rec[srcs[0]][1],'wind-source'):
+                    out=AW.field_replay(c,m,rec,a,p);wind_qualified=True
+                else:out=wind(c,m,rec,a,p)
             elif a['kind'] in DERIVED and not any(rec[r['id']][1]['kind']==KIND for r in a['parents']):
                 if not any(rec[r['id']][1]['kind']=='world-directives' for r in a['parents']):raise Hold('missing typed authored directive source proof')
                 out=derived(c,m,rec,a,p);qualified=a.get('draft') is False
@@ -474,8 +486,9 @@ def result(c,mode):
         if missing:
             return [row(c,'WSP-01','NEEDS REVIEW',f'{len(missing)} source evidence gaps: '+str(missing[:4]),[k for k,v in missing],'declared')]
         rows=[row(c,'WSP-01','PASS',f'{len(units)} exact scoped authored source/approved engineering fields, no physical or visual approval',units)]
+        if wind_qualified:rows.append(row(c,'WSP-04','PASS','exact current independently approved wind source transitions and actual AIR numeric replay; physical force/material and visual review remain independently owed',[c.id],'measured'))
         if qualified:rows.append(row(c,'WSP-03','PASS','current exact approved source/material inventory and native numeric compiler replay; physical material and visual measurements remain owed',[c.id],'measured'))
-        if mode!='ledger' and c.m.d['artifacts'][c.id]['kind'] in (set(DERIVED)|{'wind-field'}) and not qualified:
+        if mode!='ledger' and c.m.d['artifacts'][c.id]['kind'] in (set(DERIVED)|{'wind-field'}) and not (qualified or wind_qualified):
             rows.append(row(c,'WSP-02','NEEDS REVIEW','derived diagnostic compiler/field: source provenance is not measured physical or visual approval',[c.id],'declared'))
         return rows
     except (Hold,PC.Hold) as e:return [row(c,'WSP-01','NEEDS REVIEW',str(e),[c.id],'declared')]
@@ -487,3 +500,5 @@ REGISTRY=[
  dict(id='WSP-02',family='world-source',purpose='derived source proof does not approve physical or visual output',applies_to=['studio'],inputs=['world-compile','actor-state-plan','air-roster','air-spec','wind-field'],unit='field',tolerance='not measured',tolerance_source='independent physical/art gate required',department='world',severity='blocking',controls=['world_source_proof:test_wind_typed_authority_replay'],faults=['world_source_proof:test_wind_typed_authority_replay'],checker='world/source_proof.py:result')]
 
 REGISTRY.append(dict(id='WSP-03',family='world-source',purpose='independent current material source model and approved native numeric world replay, no physical or visual approval',applies_to=['studio'],inputs=['world-compile','actor-state-plan','air-roster','air-spec','world-source-evidence'],unit='field',tolerance='exact source and numerical replay',tolerance_source='current independent signed authored source fields',department='world',severity='blocking',controls=['approved_world_compile:test_actual_two_numeric_worlds'],faults=['approved_world_compile:test_missing_foreign_or_fixture_material','approved_world_compile:test_wrong_or_unrelated_material_subject'],checker='world/source_proof.py:result'))
+
+REGISTRY.append(dict(id='WSP-04',family='world-source',purpose='exact independently approved wind source and transition model with actual AIR numeric replay, no physical force/material or visual approval',applies_to=['studio'],inputs=['wind-field','wind-source','wind-contract','wind-pin','world-source-evidence','air-tracks'],unit='field',tolerance='all sampled vectors and exact predecessor source fields',tolerance_source='current independently signed source field and native model',department='world',severity='blocking',controls=['approved_wind:test_two_actual_numeric_fields'],faults=['approved_wind:test_missing_or_foreign_transition_evidence','approved_wind:test_stale_predecessor_or_wrong_field'],checker='world/source_proof.py:result'))

@@ -12,7 +12,7 @@ from motion import worker as MW
 from world import wind_adapter as W,motion3_air as AIR
 from grey3d.motion3_clock import MotionClock
 from gates.rendered import finding,on_record
-RULES='wind-source-1';AUTHOR='wind-authoring-1'
+RULES='wind-source-2';AUTHOR='wind-authoring-1'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def field_rows(M,S,A):
@@ -75,7 +75,16 @@ def gate(c):
     def row(v,msg,kind='measured'):
         return finding('WIND-SOURCE',v,msg,'exact registered complete field and authored wind transition/source provenance',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind=kind,source='independent wind source replay',checker=('world/wind_worker.py',RULES),artifact=on_record(c.m,c.id,c.file),fault='input' if v=='FAIL' else '')
     try:
-        a=c.m.d['artifacts'][c.id];E={}
+        a=c.m.d['artifacts'][c.id]
+        from world import approved_wind as AP,source_proof as SP
+        if AP.source_stage_present(c,a,a['kind']):
+            need(a.get('draft') is False,'approved wind source stage cannot emit draft')
+            from finish import production_cels as PC
+            try:
+                m,rec,a,p=SP.assert_live(c);AP.approved_replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
+                return [row('PASS','exact current independently source-approved wind documentary model and all native transition values; no physical or visual authority')]
+            except (PC.Hold,SP.Hold) as e:return [row('NEEDS REVIEW',str(e),'declared')]
+        E={}
         for r in a['parents']:
             q=c.m.d['artifacts'][r['id']];need((q['version'],q['fp'],q['sha256'])==(r['version'],r['fp'],r['sha256']),'stale direct source parent');p=c.m.file(r['id']).resolve();h,_=MW.regular(str(p),r['id']);need(h==q['sha256'],'changed source bytes')
             E[r['id']]=dict(kind=q['kind'],path=str(p),version=q['version'],fingerprint=q['fp'],sha256=q['sha256'],draws=q.get('draws'),draft=bool(q.get('draft')),parents=q['parents'])
@@ -87,5 +96,5 @@ def main():
     try:path,h,E=MW.snapshot(a.inputs);name,d=build(E,a.emit);MW.fresh(path,h,E);MW.atomic_output(Path(a.output),{name:MW.canon(d)+b'\n'})
     except (ValueError,TypeError,KeyError,AttributeError,OSError) as e:print('REFUSED:',e);return 2
     return 0
-REGISTRY=[dict(id='WIND-SOURCE',family='world',purpose='canonical full explicit wind field and authored changes',applies_to=['studio'],inputs=['motion-3','motion3-air-1','wind-authoring-1','wind-1','wind-adapter-contract-1'],unit='artifact',tolerance='exact sample coverage and engineering vector tolerance 1e-9',tolerance_source='wind adapter exact transition validator',department='world',severity='blocking',checker='world/wind_worker.py',controls=['wind_worker:test_registered_split'],faults=['wind_worker:test_registered_split','wind_worker:test_missing_transition_refused'])]
+REGISTRY=[dict(id='WIND-SOURCE',family='world',purpose='canonical full explicit wind field and authored changes',applies_to=['studio'],inputs=['motion-3','motion3-air-1','wind-authoring-1','wind-1','wind-adapter-contract-1'],unit='artifact',tolerance='exact sample coverage and engineering vector tolerance 1e-9',tolerance_source='wind adapter exact transition validator',department='world',severity='blocking',checker='world/wind_worker.py',controls=['wind_worker:test_registered_split','approved_wind:test_two_actual_numeric_fields'],faults=['wind_worker:test_registered_split','wind_worker:test_missing_transition_refused','approved_wind:test_missing_or_foreign_transition_evidence','approved_wind:test_exact_gust_scope_not_whole_scene'])]
 if __name__=='__main__':raise SystemExit(main())

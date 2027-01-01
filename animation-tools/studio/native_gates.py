@@ -13,7 +13,7 @@ from motion import stage as ST, layout as ML
 import schema as PLAN, story
 import wind_adapter as WIND
 from world import plan_world as PW
-RULES='native-parents-6'; LAYOUT='metric-layout-1';
+RULES='native-parents-7'; LAYOUT='metric-layout-1';
 class Refused(ValueError): pass
 class Missing(Refused): pass
 
@@ -193,6 +193,14 @@ def _diagnostic(c,rule,fn):
     return wrap(c,rule,go)
 
 def wind(c):
+    from world import approved_wind as AW,source_proof as SP
+    if c.m.d['artifacts'][c.id].get('draft') is False and AW.field_source_present(c,c.m.d['artifacts'][c.id]):
+        from finish import production_cels as PC
+        try:
+            m,rec,a,p=SP.assert_live(c);AW.field_replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
+            return [row(c,'NAT-WIND','PASS','exact current source model and native numeric AIR replay; independent physical-wind review remains required')]
+        except (PC.Hold,SP.Hold) as e:return [row(c,'NAT-WIND','NEEDS REVIEW',str(e),kind='declared')]
+        except (Exception,SystemExit) as e:return [row(c,'NAT-WIND','FAIL',str(e))]
     def run(d):
         M=one(c,'motion-3')[2];_,p,_=one(c,'wind-1');pin=one(c,'wind-adapter-pin-1')[2];contract=one(c,WIND.CONTRACT)[2]
         return WIND.check(M,p.read_bytes(),pin['pin'],contract,d)
