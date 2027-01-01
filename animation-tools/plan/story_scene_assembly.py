@@ -1,4 +1,4 @@
-"""Typed original story: plan separate physical scenes before global editing.
+"""Typed original story: plan one or more source-local physical scenes before global editing.
 
 Unlike a chapter's canonical panel locations, typed story locatives must be
 explicitly read and exactly grounded. Never put every source actor on the
@@ -29,7 +29,7 @@ def classify_source(S,R):
     need(not story.check_reading(R,S),'independent source reading structure changed')
     U={u['id']:u for u in S['units']};E={e['id']:e for e in R['entities']};T={e['id']:e for e in R['events']}
     need(len(U)==len(S['units']) and len(E)==len(R['entities']) and len(T)==len(R['events']),'duplicate source unit/entity/event')
-    need(requires_scene_assembly(R),'typed separated scene assembly requires multiple named locations')
+    need(any(e['kind']=='place' for e in E.values()),'typed source scene assembly requires at least one exact named location')
     need(all(u['kind']=='sentence' for u in U.values()),'canonical chapter units use chapter scene assembly')
     return U,E,T
 
@@ -112,7 +112,7 @@ def partition(S,R):
         cur['units'].append(uid);cur['events']+= [e['id'] for e in events];cur['entities'].update(refs|{loc});cur['location_evidence']+=cues
         cur['unit_scope'].append(dict(unit=uid,basis=basis,actor_entities=sorted(i for i in refs if E[i]['kind']=='character'),source_location_assertions=assertions))
         for e in events:need(e['id'] not in assigned,'duplicate event assignment');assigned[e['id']]=len(groups)-1
-    need(len(groups)>1 and set(assigned)==set(T) and {g['location'] for g in groups}=={e['id'] for e in E.values() if e['kind']=='place'},'typed source multiple named physical locations lack exact distinct scene partition')
+    need(bool(groups) and set(assigned)==set(T) and {g['location'] for g in groups}=={e['id'] for e in E.values() if e['kind']=='place'},'typed source named physical location lacks exact scene partition')
     for e in R['events']:
         j=e['join'];i=j.get('to')
         if i is not None and assigned[i]!=assigned[e['id']]:
@@ -211,4 +211,4 @@ def compile(S,R,*,rates=RATES):
     need(global_shots and global_shots[0]['global_frames'][0]==0 and global_shots[-1]['global_frames'][1]==cursor and all(a['global_frames'][1]==b['global_frames'][0] for a,b in zip(global_shots,global_shots[1:])),'global shot edit partition gap/overlap')
     return seal(dict(format=FORMAT,source_sha256=S['sha256'],source_reading_sha256=X.sha(R),clock=dict(plan_fps=24,native_hz=240,plan_frames=cursor,native_samples=clock.samples_n,exports={str(r):len(clock.full_export(r)) for r in rates}),scenes=s_out,global_actions=global_actions,global_shots=global_shots,cross_scene_source_relations=cross,transitions=transitions,
         narration=dict(coverage=[dict(scene=s['id'],source_units=s['source_units'],window=s['window']) for s in s_out],status='INDEPENDENT_MEASURED_NARRATION_ALIGNMENT_REQUIRED'),
-        authority='EXACT_TYPED_STORY_LOCAL_PLANS_AND_EDITORIAL_SCOPE_ONLY',production_blocking=True,holds=['INDEPENDENT_SCENE_METRIC_LAYOUT','CROSS_LOCATION_STATE_AND_DIEGETIC_TRANSITION_REVIEW','MEASURED_NARRATION_ALIGNMENT','INDEPENDENT_ART_RENDER_AND_OWNER_REVIEW']),'assembly_sha256')
+        authority='EXACT_TYPED_STORY_LOCAL_PLANS_AND_EDITORIAL_SCOPE_ONLY',production_blocking=True,holds=['INDEPENDENT_SCENE_METRIC_LAYOUT',('CROSS_LOCATION_STATE_AND_DIEGETIC_TRANSITION_REVIEW' if len(groups)>1 else 'SOURCE_LOCAL_WORLD_AND_LIFECYCLE_REVIEW'),'MEASURED_NARRATION_ALIGNMENT','INDEPENDENT_ART_RENDER_AND_OWNER_REVIEW']),'assembly_sha256')

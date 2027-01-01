@@ -127,7 +127,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_pipeline','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -293,13 +293,15 @@ def create(spec_bytes,spec_sha256,home):
     else:
         need(s.get('reading_review') is None and s.get('reader_attestations') is None,'review/accountability supplied without independent reader pair')
         hold('reading','no independent source reader pair supplied; offline or frozen plan only')
-    # A source with several physical locations cannot be represented by
-    # the ordinary single-world plan/metric pipeline. Decide from the exact
-    # independent compared source, not from supplied choreography or layout.
+    # Default single-world behavior remains, but a caller may explicitly
+    # request the very same source-local scene chain for one named location.
+    # Never fall back to an ordinary plan when that exact source is held.
+    scene_opt=s.get('typed_scene_pipeline',False);need(type(scene_opt) is bool,'typed scene pipeline opt-in must be boolean')
+    need(not scene_opt or (q is None and src['format']=='typed-text' and pair is not None),'typed scene pipeline opt-in requires exact original typed source and independent reader pair')
     if q is None and src['format']=='typed-text' and pair is not None:
         from plan import story_scene_assembly as SA
         R=comparison['reading']
-        if SA.requires_scene_assembly(R):
+        if SA.requires_scene_assembly(R) or scene_opt:
             from plan import story_scene_record as TA,story_scene_jobs_record as TJ,story_scene_join_record as TC
             need(s.get('scene_plan') is None and not scene_native and not chapter_cov,'typed original scene route cannot use canonical chapter scene inputs')
             need(type(s.get('retime_narration',False)) is bool,'retime_narration must be explicit boolean')
@@ -367,11 +369,11 @@ def create(spec_bytes,spec_sha256,home):
                 if key in s and s[key] is not None:
                     reason=('global supplied plan cannot replace independent local scene plans' if key=='plan' else 'exact scene-local metric/world or editorial narration successor required; supplied single-world input not consumed')
                     unapplied[key]=dict(value=copy.deepcopy(s[key]),reason=reason);hold('typed-scene-'+key,reason)
-            for lane,why in [('scene-metrics','independent exact per-location source metric regions, rig and asset calibration'),('scene-native','local source-matched native stage/action/physics/camera/world inputs'),('scene-continuity','exact cross-cut elapsed, transport, lifecycle and actor/prop state evidence'),('scene-narration','independent measured words, silence and source meaning on shared editorial clock; no global retime'),('design','approved source-based character/prop/background art and animation assets'),('visual-qc','actual independently observed animation/film frames'),('render','authorized exact layers and renderer'),('audio-master','authorized audio and listening review'),('final','all actual film, source, owner review and release obligations')]:hold(lane,why)
+            for lane,why in [('scene-metrics','independent exact per-location source metric regions, rig and asset calibration'),('scene-native','local source-matched native stage/action/physics/camera/world inputs'),('scene-continuity','exact cross-cut elapsed, transport, lifecycle and actor/prop state evidence' if scene_prediction is None or len(scene_prediction['scenes'])>1 else 'exact source-local lifecycle, actor/prop states and actual native world evidence'),('scene-narration','independent measured words, silence and source meaning on shared editorial clock; no global retime'),('design','approved source-based character/prop/background art and animation assets'),('visual-qc','actual independently observed animation/film frames'),('render','authorized exact layers and renderer'),('audio-master','authorized audio and listening review'),('final','all actual film, source, owner review and release obligations')]:hold(lane,why)
             project=dict(name=s['name'],fps=fps,source=dict(origin=OS.ORIGIN if source_authority else 'caller-pinned factory source '+sr['sha256'],note='typed separate-source-scenes; source design authority only if exact original source signed, no release permission granted'),stages=stages)
             return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None,source_asset_requirements=asset_requirements,source_asset_binding_stage=AB.KIND if given_assets is not None else None,source_design_work_stage=SAS.WORK if source_authority else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
-    need((s.get('typed_scene_source_authority') is None or s.get('typed_scene_source_authority') is False) and s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'typed scene source authority only for multiple-location original story')
-    need(s.get('typed_scene_assets') is None,'typed scene assets only supported for independently compared multiple-location original story')
+    need((s.get('typed_scene_source_authority') is None or s.get('typed_scene_source_authority') is False) and s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'typed scene source authority only for exact source-local original story scene route')
+    need(s.get('typed_scene_assets') is None,'typed scene assets only supported for independently compared original source scene route')
     plan=None;pr=None;plan_path=None
     if s.get('scene_plan') is not None:
         from plan import chapter_scene_record as CSR

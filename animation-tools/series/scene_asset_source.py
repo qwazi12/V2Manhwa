@@ -1,4 +1,4 @@
-"""Source-first authority and design work for multi-location original stories.
+"""Source-first authority and design work for original source-local stories.
 
 This is an independent non-draft source metadata route, not an approved
 physical global plan or any artistic/metric approval. No draft scene plan
@@ -101,7 +101,7 @@ def derive(m,c,rec,s,g,mode):
         PC.approved(c,m,list(ids.values()))
         S=W.exact_json(rec[si][0].read_bytes(),'exact normalized original source');R=W.exact_json(rec[ri][0].read_bytes(),'exact independent original source reading')
         return dict(format=SOURCE_RULE,source=PC.pin(rec[raw][1]),normalized=PC.pin(rec[si][1]),reading=PC.pin(rec[ri][1]),source_event=m.d['source']['event'],
-                    source_scope=source_scope(S,R,rec[raw][1]['sha256']),authority='ORIGINAL_TYPED_MULTISCENE_SOURCE_IDENTITY_AUTHORITY_ONLY',
+                    source_scope=source_scope(S,R,rec[raw][1]['sha256']),authority=('ORIGINAL_TYPED_MULTISCENE_SOURCE_IDENTITY_AUTHORITY_ONLY' if SA.requires_scene_assembly(R) else 'ORIGINAL_TYPED_SINGLE_SCENE_SOURCE_IDENTITY_AUTHORITY_ONLY'),
                     source_artwork=False,provider_authorized=False,art_approved=False,metric_calibrated=False,production_release=False)
     i=ids[SOURCE];c0=Ctx(c.root,c.project,rec[i][0],m=m,id=i)
     F=gate(c0);need([x['verdict'] for x in F]==['PASS'],'exact current source asset authority replay failed')
