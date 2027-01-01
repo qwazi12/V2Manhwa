@@ -87,10 +87,17 @@ def verify_sheet_scope(c,m,rec,sheet_id,S,D):
     need(len(pp)==1 and DA.approved_live(m,pp[0],'c2-package'),'missing current direct unsigned C2 package proof')
     P=DA._read(rec,pp[0]);need(P['recipe']['id'] in direct and DA.approved_live(m,P['recipe']['id'],'design-recipe'),'missing exact direct independently reviewed recipe');PC.approved(c,m,pp)
     need({k:v for k,v in D.items() if k!='approval'}==P['design_set'],'root-scoped signed D differs from unsigned deterministic package')
-    for key in ('design_set','model_sheet'):
-        r=S[key];p=resolve(m.root,r['file']);h=[i for i in selected if rec[i][0]==p and rec[i][1]['sha256']==r['sha256']];need(len(h)==1,'metadata path/hash not exact selected artifact');doc=W.exact_json(p.read_bytes(),'exact C2 metadata file');need(doc==D if key=='design_set' else doc==P['model_sheet'],'C2 metadata differs from actual package')
+    from assets import c2_metadata as CM
+    metadata={}
+    for key,kind in (('design_set',CM.DESIGN),('model_sheet',CM.MODEL)):
+        r=S[key];p=resolve(m.root,r['file']);h=[i for i in direct if rec[i][0]==p and rec[i][1]['kind']==kind and rec[i][1]['sha256']==r['sha256']];need(len(h)==1 and DA.approved_live(m,h[0],'c2-metadata'),'metadata path/hash not exact directly selected typed current artifact');doc=W.exact_json(p.read_bytes(),'exact C2 metadata file');need(doc==D if key=='design_set' else doc==P['model_sheet'],'C2 metadata differs from actual package');metadata[key]=h[0]
     want=bind_sheet(P,m.root,dict(path=S['design_set']['file'],sha256=S['design_set']['sha256']),dict(path=S['model_sheet']['file'],sha256=S['model_sheet']['sha256']))
     need({k:v for k,v in S.items() if k!='approval'}==want,'root-scoped sheet differs from deterministic package')
+    si=[i for i in direct if rec[i][1]['kind']==CM.SHEET];xi=[i for i in direct if rec[i][1]['kind']==CM.SIG];need(len(si)==len(xi)==1 and DA.approved_live(m,si[0],'c2-metadata') and DA.approved_live(m,xi[0],'c2-sheet-signature') and DA._read(rec,si[0])==want,'missing exact current unsigned sheet and derived actual owner signature')
+    X=DA._read(rec,xi[0]);need(X['package']==PC.pin(rec[pp[0]][1]) and X['unsigned_sheet']==PC.pin(rec[si[0]][1]) and X['design_set']==PC.pin(rec[metadata['design_set']][1]) and X['model_sheet']==PC.pin(rec[metadata['model_sheet']][1]) and X['owner_signature']==S.get('approval'),'owner signature evidence differs from actual signed sheet')
+    from studio.art_terminal_verifier import signed
+    v=signed(m,rec[si[0]][1],CM.OWNER_S,CM.OWNER_S_RULE,'owner');need(X['owner_verdict_sha256']==W.sha(W.canon(v)) and CM.detached(want,D,v,m.trust,m.ledger())==S.get('approval'),'current owner signature no longer matches exact signed sheet')
+    PC.approved(c,m,[*metadata.values(),*si,*xi])
     for r in P['views']:
         i=r['pin']['id'];need(i in selected and rec[i][0]==resolve(m.root,r['path']) and PC.pin(rec[i][1])==r['pin'] and DA.approved_live(m,i,'view-materialized'),'root-scoped view missing current selected typed artifact witness')
     return P
