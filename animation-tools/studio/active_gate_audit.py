@@ -17,6 +17,10 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'supplied-background-source/supplied-background-source':('world/supplied_background_adoption.py','SBA-SOURCE-01'),
+    'supplied-background-adoption-request/supplied-background-request':('world/supplied_background_adoption.py','SBA-REQUEST-01'),
+    'supplied-background-source-observation/supplied-background-observation':('world/supplied_background_adoption.py','SBA-OBS-01'),
+    'supplied-background-adoption/supplied-background-adoption':('world/supplied_background_adoption.py','SBA-ADOPT-01'),
     'design-job-set/design-jobs':('assets/design_jobs.py','DJ-01'),
     'elevated-step-force-work-order/elevated-step-force-work':('motion/elevated_step_force_work.py','ESTEPFORCE-WORK-01'),
     'grounded-turn-force-diagnostic-work-order/grounded-turn-force-diagnostic-work':('motion/grounded_turn_force_authority.py','GTRF-DIAG-01'),
