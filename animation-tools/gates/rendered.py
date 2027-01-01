@@ -53,7 +53,7 @@ from exposure import CADENCE
 import observer as OB
 if Path(OB.__file__).resolve()!=ROOT/'studio'/'observer.py': raise ImportError('another module called observer was loaded first (qa/observer.py has the same name): trust in observers cannot be judged')
 
-VERSION=RULES='rnd-2.7'
+VERSION=RULES='rnd-2.8'
 TOL=dict(
  min_px=12,                   # pixels: a part (or what is left of it) smaller than this cannot be judged
  background=8,                # levels: a pixel this near the empty plate shows the background
@@ -327,8 +327,13 @@ class Judge:
                 if (z.get('width'),z.get('height'))!=(P.w,P.h): raise Bad(f"the picture is listed as {z.get('width')}x{z.get('height')}, not {P.w}x{P.h}")
             except (Bad,KeyError,TypeError) as x: s.say('RND-01','FAIL','frame',r,'film',q['id'],n,str(x))
             s.tick('RND-01',r,'film',n,im is not None)
-            if q['id']!=pshot: prev,still,topology,pshot={},{},{},q['id']       # a cut the plan declares: nothing carries over
-            prev=s.frame(Frame(r=r,n=n,i=i,q=q,shot=q['id'],d=D[0],im=im),prev,still,topology) if im is not None else {}
+            cut=prev if q['id']!=pshot else {}
+            if q['id']!=pshot: prev,still,topology,pshot={},{},{},q['id']
+            if im is not None:
+                f=Frame(r=r,n=n,i=i,q=q,shot=q['id'],d=D[0],im=im)
+                prev=s.frame(f,prev,still,topology)
+                if cut:s.cut_continuity(f,cut,prev)
+            else:prev={}
             if im is None:topology.clear()
         s.video(r,N,E.get('video'))
     def frame(s,f,prev,still,topology=None):
@@ -513,7 +518,8 @@ class Judge:
             a=P.actor[i]
             if a!='set' and P.absent(a,f.i):                         # the movement says this actor is not in the scene
                 s.skip(f,i,'absent')
-                if f.obs.get(i) and (i in f.vis or i in f.whole): f.tick('RND-03',i); f.say('RND-03','FAIL','extra-part',i,'it is drawn while the movement says that its actor is absent')
+                if ((i in f.vis and f.vis[i].any()) or (i in f.whole and f.whole[i].any()) or (f.obs.get(i) or {}).get('landmarks')):
+                    f.tick('RND-03',i); f.say('RND-03','FAIL','extra-part',i,'visible/amodal paint or observed landmarks claimed while the movement says that its actor is absent')
                 continue
             if a!='set' and a not in J:
                 if s.native_layers is not None:
@@ -656,12 +662,48 @@ class Judge:
             elif o>max(TOL['place_min'],TOL['place_review']*p.size): f.say('RND-09','NEEDS REVIEW','off-place',i,f'its drawing sits {o:.1f} pixels off its bones')
     def remember(s,f,p):
         """what the next frame is compared with: the part cut out, and the part in its own frame of reference"""
-        y,x=yx(p.V); p.n=f.n; p.i_=f.i; p.box=a,b,c,d=(y.min(),y.max()+1,x.min(),x.max()+1); p.pix=np.where(p.V[a:b,c:d,None],f.im[a:b,c:d],0); p.q=None
+        y,x=yx(p.V); p.n=f.n; p.i_=f.i; p.shot=f.shot; p.camera=f.M; p.drawn_i=f.drawn.get(p.a); p.box=a,b,c,d=(y.min(),y.max()+1,x.min(),x.max()+1); p.pix=np.where(p.V[a:b,c:d,None],f.im[a:b,c:d],0); p.q=None
         if p.a!='set': p.q=((s.P.S[f.drawn[p.a]]['actors'].get(p.a) or {}).get('root') or {}).get('q')
         T=local(p.g) if not p.g.get('out') else None; p.patch=None
         if T is None: return
         cut=lambda m,flag:cv2.warpAffine(m,T,(CW,CH),flags=flag|cv2.WARP_INVERSE_MAP,borderMode=cv2.BORDER_CONSTANT)
         p.patch=cut(f.im,cv2.INTER_LINEAR).astype(np.float32); p.cell=cut(p.V.astype(np.uint8),cv2.INTER_NEAREST)>0; p.clear=cut(((f.own<0)|p.V).astype(np.uint8),cv2.INTER_NEAREST)>0
+    def cut_continuity(s,f,before,after):
+        """A cut is not a license for a same-view, same-pose body substitution.
+
+        Only compare adjacent actual observed body parts when the source
+        geometric view is exactly equivalent. Other camera angles have no
+        comparable local pixel basis and keep their own per-frame/semantic
+        review; do not infer state transport across separate scene projects.
+        Source restyles/redraws and changed source performance are legitimate
+        reasons to review, not automatic visual approval.
+        """
+        for i,v in after.items():
+            u=before.get(i)
+            if u is None or v.a=='set' or u.n+1!=v.n or 'p' not in u.g or 'p' not in v.g:continue
+            if any(s.P.absent(v.a,k) for k in range(u.i_,v.i_+1)):continue
+            if not np.allclose(u.camera,v.camera,rtol=0,atol=1e-8):continue
+            # Same projected joints/width/depth and body facing; a genuine
+            # source pose/view change must not be mistaken for a swap.
+            if not all(np.allclose(u.g[k],v.g[k],rtol=0,atol=1e-8) for k in ('p','w','z')):continue
+            if (u.q is None)!=(v.q is None) or (u.q is not None and abs(float(np.dot(u.q,v.q)))<1-1e-8):continue
+            # A joint elsewhere on the actor (e.g. finger roll) can change
+            # its visible silhouette even when this capsule is unchanged.
+            A=(s.P.S[u.drawn_i]['actors'].get(v.a) or {}).get('joints') if whole(u.drawn_i) else None
+            B=(s.P.S[v.drawn_i]['actors'].get(v.a) or {}).get('joints') if whole(v.drawn_i) else None
+            if not A or not B or set(A)!=set(B) or any(not np.allclose(A[k],B[k],rtol=0,atol=1e-8) for k in A):continue
+            old=s.P.shot(u.i_);new=s.P.shot(v.i_)
+            if any(old.get(k)!=new.get(k) for k in ('scene','scene_id','location')):continue
+            # Exact declared source changes retain their current individual
+            # render checks. In native performance scope a changed state is
+            # not comparable as an unchanged face/hand drawing.
+            if s.native_layers is not None:
+                def state(p):
+                    layer=s.P.parts[i].get('layer',i)
+                    row=s.native_layers.get((f.r,p.n),{}).get('logical',{}).get(layer,{})
+                    return (row.get('source_performance') or {}).get('source_state')
+                if state(u)!=state(v):continue
+            s.pair(f,u,v)
     # ---- RND-04, RND-05
     def pair(s,f,u,v):
         P=s.P; i=v.i; why=next((x['reason'] for x in P.d.get('redraws',[]) if x['actor']==v.a and i in x.get('parts',[i]) and x.get('reason') and inside(x,f.i)),None)
@@ -930,7 +972,7 @@ REGISTRY=[
  _r('RND-02','the pixels under a visible mask are that part',['background','background_fail','palette'],'part-frames',_ok+['PIC-OK-OBSERVED'],['PIC-BOOT-BG','PIC-HOLE'],{'background-under-mask':_c('the part was masked but its drawing was not composited')}),
  _r('RND-03','every expected part is seen, truly hidden, or out of frame',['min_px','present_fail','present_review','hidden','hidden_place','hidden_place_review','hidden_claim','seen_claim','out','stray'],'part-frames',_ok+['PIC-OK-HIDDEN'],['PIC-FINGER','PIC-FINGER-BOTH','PIC-ACTOR-1RATE','PIC-FALSE-HIDE','PIC-EXTRA','PIC-ABSENT-DRAWN','PIC-STATE','PIC-HIDDEN-ELSEWHERE','PIC-GHOST'],{'hidden-elsewhere':_c('the outline given for a hidden part is not its own'),'missing-part':_c('the layer of this part was not composited on these frames'),'false-occlusion':_c('the part was dropped and reported as hidden'),'extra-part':_c('a part outside the plan was composited'),'out-of-frame-ghost':_c('a continuously excluded part still claims actual visible/amodal pixels or landmarks','drawing')}),
  _r('RND-04','no part jumps beyond what movement and camera explain',['jump','jump_min','size_jump','turn'],'part-frames',_ok+['PIC-OK-CUT'],['PIC-JUMP'],{}),
- _r('RND-05','no part turns into another drawing inside a shot',['shape_fail','shape_review','paint_fail','paint_review','turn'],'part-frames',_ok+['PIC-OK-CUT'],['PIC-SWAP'],{'swap':_c('two unrelated drawings follow each other with no drawing between them','drawing')}),
+ _r('RND-05','no part turns into another drawing inside a shot or an exactly comparable continuous cut',['shape_fail','shape_review','paint_fail','paint_review','turn'],'part-frames',_ok+['PIC-OK-CUT'],['PIC-SWAP'],{'swap':_c('two unrelated drawings follow each other with no drawing between them','drawing')}),
  _r('RND-06','the nearer part is in front',['order_px','depth'],'pair-frames',_ok,['PIC-ORDER','PIC-ORDER-PIXELS'],{'order':_c('the layer order does not follow depth'),'claimed-twice':_c('two part identities claim the same independently observed visible pixels; categorical ownership is exclusive','compositing')}),
  _r('RND-07','a part keeps the colours of its model sheet or of a declared restyle',['palette','chroma_fail','chroma_review','light_fail','light_review'],'part-frames',_ok+['PIC-OK-RESTYLE'],['PIC-IDENTITY','PIC-DRIFT'],{'identity':_c('the art of another character was used','drawing')}),
  _r('RND-08','bodies are lit from the side the scene light is on',['light_angle','light_wrong','light_min'],'actor-frames',_ok,['PIC-LIGHT'],{'wrong-side':_c('the shading was painted for another light direction','drawing')}),
@@ -948,3 +990,6 @@ for _i,_test,_tol in (('RND-03','f_rendered_visible_ownership:test_proven_out_no
     _entry=next(r for r in REGISTRY if r['id']==_i);_entry['faults'].append(_test);_entry['tolerance'].update(_tol)
 next(r for r in REGISTRY if r['id']=='RND-03')['faults'].extend(['f_rendered_visible_ownership:test_visible_sliver_not_gone_and_cannot_vanish_two_rigs','f_rendered_visible_ownership:test_zero_sample_without_finite_exclusion_held'])
 for _i,_f in {'RND-03':['extra-part','extra-claim','out-of-frame-ghost'],'RND-06':['claimed-twice']}.items(): next(r for r in REGISTRY if r['id']==_i)['vanish']=_f      # cured by being gone (studio/repair.py)
+
+for _i,_test in [('RND-03','f_rendered_cut_continuity:test_absent_actor_no_observed_parts_or_landmarks'),('RND-05','f_rendered_cut_continuity:test_same_view_cut_genuine_and_swapped')]:
+    next(r for r in REGISTRY if r['id']==_i)['faults'].append(_test)
