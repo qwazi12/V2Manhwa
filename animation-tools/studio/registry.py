@@ -83,6 +83,7 @@ SUITES = {
     'native_chapter_coverage':'regress/native_chapter_coverage.py',
     'native_chapter_selection':'regress/native_chapter_selection.py',
     'native_semantic_coverage':'regress/native_semantic_coverage.py',
+    'native_final_coverage':'regress/native_final_coverage.py',
     'f_owner_playback':'regress/f_owner_playback.py',
     'native_narration_coverage':'regress/native_narration_coverage.py',
     'f5_chapter_narration':'regress/f5_chapter_narration.py',
