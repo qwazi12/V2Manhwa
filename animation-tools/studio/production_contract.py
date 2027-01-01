@@ -159,9 +159,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     native_rig_roles=(*sheets,*arts) if native else ()
     reuse_anc=tuple('character-reuse-proof@'+a for a in cast) if character_mode=='native-reuse' else ()
     if native:
-        for role in ('adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry','adaptive-geometry-claims'):
+        for role in ('adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry'):
             r(role,'layout','data',mode='source')
         r('adaptive-calibration','layout','data',mode='source',many=True)
+        r('adaptive-geometry-claims','layout','adaptive-geometry-claims-generated',direct=('plan','source-normalized','adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry','adaptive-calibration'),workers=('motion/layout_input_claims.py',))
         r('metric-source-work-order','layout','metric-source-work-order',direct=('plan','source-normalized','character-source-context'),workers=('motion/layout_requirements_record.py',))
         r('metric-source-candidate','layout','metric-source-candidate',direct=('metric-source-work-order','plan','source-normalized','character-source-context','adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry','adaptive-geometry-claims','adaptive-calibration','design-work-orders',*('design-adoption@'+a for a in cast),*rigs),guards=tuple(arts),workers=('motion/layout_requirements_record.py',))
         r('adaptive-geometry-review','layout','adaptive-geometry-review',direct=('plan','source-normalized','character-source-context','adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry','adaptive-geometry-claims','adaptive-calibration','design-work-orders',*('design-adoption@'+a for a in cast),*rigs),guards=tuple(arts),workers=('motion/layout_approved.py',))
@@ -649,6 +650,7 @@ GATE_FLOOR={
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
  'grounded-jump-force-diagnosis':{'force-diagnosis'},'grounded-jump-force-work-order':{'force-work'},'grounded-jump-force-calibration-review':{'force-calibration','grounded-jump-force-reviewer','grounded-jump-force-owner'},'grounded-jump-force-model-proof':{'force-model'},
  'grounded-jump-calibration-review':{'calibration-scope','grounded-jump-calibration-owner','grounded-jump-calibration-reviewer'},'grounded-jump-source-authority':{'source-authority'},
+ 'adaptive-geometry-claims-generated':{'generated-metric-claims'},
  'metric-source-work-order':{'metric-source'},'metric-source-candidate':{'metric-source'},
  'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','swept-body','swept-world-support','swept-world-solids','grasp','export','bound'},'camera':{'camera'},
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
@@ -826,6 +828,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if character_mode!='supplied' and role in ('actor-plan','air-roster','air-spec','world-compile'):return 'approved-actor-state-plan' if role=='actor-plan' else 'approved-'+role
     if character_mode!='supplied' and role in ('grounded-jump-force-diagnosis','grounded-jump-force-work-order','grounded-jump-force-calibration-review','grounded-jump-force-model-proof'):return role
     if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role
+    if role=='adaptive-geometry-claims':return 'adaptive-geometry-claims-generated'
     if role in ('metric-source-work-order','metric-source-candidate'):return role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role

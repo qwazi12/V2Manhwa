@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(R
 import regress.department_resolver as RR
 from regress.department_work_roster import pair
 from regress.layout_requirements import fixture
-from studio import reader_commit_reveal as RC,reader_work_orders as RO,reader_attestation as RA,source_normalization as SN,plan_compilation as AP
+from studio import run as RUN,department_graph as DG,production_contract as CONTRACT,reader_commit_reveal as RC,reader_work_orders as RO,reader_attestation as RA,source_normalization as SN,plan_compilation as AP
 from plan import readings as RD,planner as PP
 from motion import layout_input_claims as IC,layout_approved as A,layout_requirements_record as MR,worker as W
 from finish import production_cels as PC
@@ -58,9 +58,9 @@ class Tests(unittest.TestCase):
         return f,S,P,K,B,Pr,cals,[p,n,*geo,*cals],rigs
     def run_claim(self,f,ids):
         m=f.m;made=IC.declaration('auto-claims')
-        st=dict(id='auto-claims',department='layout',needs=[f.owner[j] for j in ids],inputs=ids,run=['{py}',IC.WORKER,IC.MODE],makes=[made]);f.p['stages'].append(st)
+        q=dict(id='auto-claims',mode=IC.MODE,needs=[f.owner[j] for j in ids],inputs=ids,params={'output_id':'auto-claims'});f.p=DG.extend(f.p,[q],f.home)['project'];st=f.p['stages'][-1];self.assertEqual(RUN.coordinator_mode(st),IC.MODE);self.assertFalse(RUN.media_stage(st))
         folder=f.out/'.staging'/('fixture-'+str(os.getpid()))/'claim-1';folder.mkdir(parents=True)
-        IC.stage_metadata(m,ROOT,f.p,ids,[],folder,made,code_only=False)
+        RUN.coordinator_call(IC.MODE,m,f.p,ids,[],folder,declared=made)
         out=f.out/made['path'];out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes((folder/made['path']).read_bytes());m.register(made['id'],made['kind'],made['path'],parents=ids,draft=False);f.owner[made['id']]='auto-claims'
         c=f.ctx(made['id']);self.assertEqual(IC.gate(c)[0]['verdict'],'PASS',IC.gate(c));return c
     def test_actual_two_source_geometry_inputs(self):

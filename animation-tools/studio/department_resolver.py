@@ -13,7 +13,7 @@ from motion import worker as W
 FORMAT='department-role-resolution-1'
 # All are data-only fixed coordinators, not arbitrary code. Other roles
 # retain exact named missing-work obligations until explicitly authored.
-SAFE={'normalize-source','reader-work-orders','normalize-reading','compile-plan',
+SAFE={'adaptive-geometry-claims-generated','normalize-source','reader-work-orders','normalize-reading','compile-plan',
       'source-continuity-requirements','approved-source-continuity',
       'metric-source-work-order','source-performance-requirements','approved-chapter-coverage'}
 def need(ok,msg):

@@ -268,6 +268,10 @@ def declaration(mode,sid,params):
         from motion import grounded_jump_authority as GJA
         need(set(params)=={'output_id'},'exact grounded jump source calibration role')
         return RUN.GROUND_JUMP_AUTH_WORKER,'layout',[GJA.declaration(mode,params['output_id'])]
+    if mode==RUN.GENERATED_METRIC_MODE:
+        from motion import layout_input_claims as IC
+        need(set(params)=={'output_id'},'exact generated source calibration claim output')
+        return IC.WORKER,'layout',[IC.declaration(params['output_id'])]
     if mode in RUN.METRIC_SOURCE_MODES:
         from motion import layout_requirements_record as MR
         need(set(params)=={"output_id"},"exact source metric role")
@@ -637,6 +641,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.forbidden(profile)
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode==RUN.GENERATED_METRIC_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected);raw=c.pop('data',0)
+            need(raw>=4 and c==Counter({'plan-2':1,'story-source':1}) and set(selected)==available,'exact current source, plan and calibration data roles')
         if mode in RUN.METRIC_SOURCE_MODES:
             from collections import Counter
             from motion import layout_requirements_record as MR
@@ -644,7 +652,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(c["story-source"]==c["plan-2"]==1,"exact source normalized story and plan")
             auth=sum(c[k] for k in MR.SOURCE_KINDS);need(auth<=1,"exact one documentary source authority")
             if mode==MR.REQUEST:need(sum(c.values())==2+auth and set(selected)==available,"exact direct metric work-order roles")
-            else:need(c[MR.REQUEST]==1 and c["skeleton"]>0 and c["data"]>=5 and all(kinds[i]=="articulation" for i in available-set(selected)),"exact work order, measured inputs and articulation guards")
+            else:need(c[MR.REQUEST]==1 and c["skeleton"]>0 and c[RUN.GENERATED_METRIC_MODE]<=1 and c["data"]+c[RUN.GENERATED_METRIC_MODE]>=5 and all(kinds[i]=="articulation" for i in available-set(selected)),"exact work order, measured inputs and articulation guards")
         if mode==RUN.ACTOR_PERCEPTION_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)
