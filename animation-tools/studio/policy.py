@@ -282,7 +282,7 @@ POLICY=dict(
   'ordinary-prop-scene-amodal-job':{'amodal-job':'ordinary-prop-scene-media-1','native-amodal-packet-review':'native-amodal-packet-review-1'},
   'ordinary-prop-scene-amodal-mask':{'independent-amodal':'ordinary-prop-scene-media-1'},
   'ordinary-prop-scene-empty-plate':{'plate-replay':'ordinary-prop-scene-media-1'},
-  'actor-perception-envelope':{'perception-envelope':'actor-perception-envelope-1'},
+  'actor-perception-envelope':{'perception-envelope':'actor-perception-envelope-2'},
   'finite-world-occlusion-candidate':{'finite-occlusion':'finite-world-occlusion-candidate-2'},
   'ordinary-prop-scene-frame-acquisition':{'scene-acquisition':'ordinary-prop-scene-bridge-1'},
   'ordinary-prop-scene-frame-proof':{'scene-frame':'ordinary-prop-scene-bridge-1'},
