@@ -211,6 +211,35 @@ class Tests(unittest.TestCase):
             f.add(z['scene'], 'sound-stems', 'sound-stems', list(f.selected[sid]),
                   list(f.guards[sid]), dict(scoped=True))
 
+    def test_receipt_rejects_split_generation_or_foreign_parents(self):
+        from studio import scene_runtime_receipts as RR
+        f = Fixture(self.home, 2)
+        f.graph()
+        pcm = f.global_roles['audio_pcm']
+        st = f.by[pcm]
+        code = ['src:' + S.MIX.WORKER, 'src:studio/scene_runtime_receipts.py']
+        def record(i, kind):
+            return dict(id=i, kind=kind, version=1, fp='a'*64, sha256='b'*64, draft=False)
+        records = {i: record(i, 'code') for i in code}
+        for i in st['inputs'] + st['guard_inputs']:
+            sid, o = f.owners[i]
+            records[i] = dict(record(i, o['kind']), path='.store/' + sid + '/generation/' + o['path'],
+                              parents=[dict(id=j) for j in f.selected[sid]],
+                              guard_parents=[dict(id=j) for j in f.guards[sid]])
+        selected = [RR.pin(records[i]) for i in sorted(st['inputs'])]
+        guards = [RR.pin(records[i]) for i in sorted(code + st['guard_inputs'])]
+        self.assertTrue(S.pcm_receipt_siblings(selected, guards, records))
+        self.assertEqual(RR.inputs_ok(S.MIX.PCM, selected, guards, records, st=st).PCM, S.MIX.PCM)
+        i = st['guard_inputs'][0]
+        for change in (dict(path=records[i]['path'].replace('/generation/', '/other/')),
+                       dict(parents=[]), dict(guard_parents=[]), dict(kind='data')):
+            bad = dict(records)
+            bad[i] = dict(bad[i], **change)
+            with self.assertRaises(ValueError):
+                S.pcm_receipt_siblings(selected, guards, bad)
+            with self.assertRaises(ValueError):
+                RR.inputs_ok(S.MIX.PCM, selected, guards, bad, st=st)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

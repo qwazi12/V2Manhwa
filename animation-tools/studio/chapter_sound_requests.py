@@ -129,6 +129,39 @@ def pcm_guard_shape(st):
             and len(guards) == (len(ids) - 1 - len(voices)) * (len(SC.STEMS) - 1))
 
 
+def pcm_receipt_siblings(selected, guards, artifacts):
+    """Verify registered package paths and common lineage without file I/O.
+
+    Runtime receipt rosters are sorted pins. They cannot use graph position
+    or the producer declaration alone to infer a particular generation.
+    """
+    effects = {p['id'] for p in selected if p['kind'] == SC.STEMS[EFFECTS]}
+    extra = {p['id'] for p in guards if p['kind'] != 'code'}
+    need(effects and not effects & extra and len(extra) == (len(SC.STEMS) - 1) * len(effects),
+         'exact number of guarded local sound siblings required')
+    by_name = {PurePosixPath(p).name: p for p in SC.STEMS}
+    groups = {}
+    for i in effects | extra:
+        a = artifacts[i]
+        path = PurePosixPath(a['path'])
+        need(path.as_posix() == a['path'] and len(path.parts) == 6 and path.parts[0] == '.store'
+             and '..' not in path.parts and path.name in by_name, 'invalid stored sound sibling path')
+        group = groups.setdefault(path.parts[:3], {})
+        p = by_name[path.name]
+        need(p not in group and (p == EFFECTS) == (i in effects), 'duplicate or wrong guarded sound stem')
+        group[p] = i
+    for generation, mapping in groups.items():
+        outputs = SC.stem_declarations(mapping, scoped=True)
+        ref = artifacts[mapping[EFFECTS]]
+        need(ref['parents'], 'missing real local sound generation parents')
+        for o in outputs:
+            a = artifacts[o['id']]
+            need(a['path'] == str(PurePosixPath(*generation, o['path'])) and a['kind'] == o['kind']
+                 and a['parents'] == ref['parents'] and a.get('guard_parents', []) == ref.get('guard_parents', []),
+                 'foreign package generation, path, kind or sound sibling parents')
+    return True
+
+
 def pcm_siblings(stages, selected, guards):
     """Only the four unselected, co-produced siblings of each effects input.
 
