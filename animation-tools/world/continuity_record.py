@@ -3,7 +3,7 @@ from pathlib import Path
 from world import continuity_directives as CD,state_gate as WG,plan_world as PW
 from plan import continuity_obligations as CO
 from motion import worker as W
-RULES='continuity-record-1';LEDGER='source-continuity';AUTHOR='continuity-authoring';COMPILE='continuity-world-compile'
+RULES='continuity-record-1';ADOPT_RULE='continuity-adoption-1';LEDGER='source-continuity';AUTHOR='continuity-authoring';COMPILE='continuity-world-compile'
 MODES={'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json'),'continuity-authoring':(AUTHOR,'continuity-authoring.json'),'continuity-directives':('world-directives','world-directives.json')}
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -85,6 +85,7 @@ def world_directives_source_proof(c):
     """Exact adopted diagnostic directives add independent replay; ordinary
     source-approved directives retain the unchanged WSP proof route."""
     from world import continuity_adoption as CA,source_proof as WSP
+    need(CA.RULES==ADOPT_RULE,'continuity adoption rule drift')
     a=c.m.d['artifacts'][c.id]
     if any(c.m.d['artifacts'].get(x['id'],{}).get('kind')==COMPILE for x in a['parents']):
         return CA.gate(c)+WSP.gate(c)

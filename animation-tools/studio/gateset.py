@@ -101,7 +101,7 @@ def g_rig(c):
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG, pack_visual_review as PAV
-from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE, continuity_record as CR, continuity_adoption as CA
+from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE, continuity_record as CR
 from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM, local_sfx_package as LSP, reviewed_sound as RSB
 import motion_camera as MCAM
 from narration import timing_record as NTR
