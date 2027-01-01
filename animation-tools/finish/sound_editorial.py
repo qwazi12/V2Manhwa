@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD,sound_spatial_context as SSC
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-14';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-15';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -57,6 +57,34 @@ def acoustic_source_obligations(units,source_rows,shots=()):
             scheduled_cues=[],acoustic_onset_sample=None,acoustic_end_sample=None,audible_source=None,quiet_verified=False,status='HOLD',reason='Exact acoustic-language evidence requires independent meaning/emitter/timing review; an action verb, same-unit cue or quiet expression does not resolve this source claim. No sound or cancellation scheduled.'))
     return result
 
+def staged_receiver_material(stage,motion,cues):
+    """Bind each actual contact cue receiver to the current staged identity.
+    Native surface records are not independent source material authority.
+    Static stage surfaces are copied verbatim by the native solver; generated
+    prop faces take their material from the exact staged prop, never from a
+    second, self-consistent cue/material label in the motion.
+    """
+    def unique(rows):
+        out={x['id']:x for x in rows}
+        need(len(out)==len(rows),'duplicate staged/native receiver identity')
+        return out
+    stages=unique(stage.get('surfaces',[]));props=unique(stage.get('things',[]))
+    native=unique(motion.get('surfaces',[]));contacts=unique(motion.get('contacts',[]))
+    for q in cues:
+        if q['cause']['type']!='contact':continue
+        contact=contacts[q['cause']['id']];receiver=contact['b'];sid=receiver.get('surface')
+        if sid is None:
+            need(q.get('material') is None,'material claim without exact receiver surface')
+            continue
+        sf=native.get(sid)
+        need(sf is not None and sf.get('object')==receiver.get('object') and sf.get('material')==q.get('material'),'foreign native sound receiver material or object')
+        if sid in stages:
+            st=stages[sid]
+            need(st.get('object')==sf.get('object') and st.get('material')==sf.get('material'),'sound receiver identity/material differs from exact staged surface')
+        else:
+            obj=props.get(sf.get('object'))
+            need(obj is not None and obj.get('material','not stated')==sf.get('material'),'sound receiver identity/material differs from exact staged prop')
+
 def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,wind,skeletons,weather=None,ambient=None):
     bound,source_binding=equivalent_source(source,plan)
     units,events,actions,independent=SSE.event_map(bound,plan,reading)
@@ -76,6 +104,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     expected=SP.build(motion,shots,wind,skeletons,motion_sha)
     need(same(expected,sound),'sound-plan differs from exact native cue replay')
     need(all(f['verdict']!='FAIL' for f in SP.check(sound,motion,shots,wind,skeletons,motion_sha)),'causal sound plan failed')
+    staged_receiver_material(stage,motion,sound['cues'])
     def sample(i):return SW.at(C.clock.time(i))
     rate=Fraction(*plan['timing']['hz'])
     def window(a):
@@ -265,7 +294,7 @@ def gate(c):
         need(WG.snapshot(c)[1]==S,'parent changed during independent replay')
         return [row('SE-01','PASS',f"{len(D['source_events'])} exact source-event work orders and {len(D['cues'])} exact native candidate cues"),row('SE-02','NEEDS REVIEW',f"{len(D['holds'])} cue holds; {len(D['environment'])} environment and {len(D['object_events'])} object-event reviews; source, material, listening, voice and production acceptance separate")]
     except (Exception,SystemExit) as e:return [row('SE-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing','sound_wind_clock:test_two_original_source_persistent_beds','sound_wind_clock:test_exact_voice_protection_and_no_quiet_claim','sound_acoustic_source:test_two_real_native_source_units','sound_editorial:test_two_actual_registered_no_wind_diagnostic'],faults=['sound_editorial:test_tamper','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load','sound_wind_clock:test_overlapping_wrong_source_clock_does_not_link','sound_wind_clock:test_foreign_transition_cannot_supply_source_gust_or_settle','sound_acoustic_source:test_no_waiver_or_fabricated_timing','sound_editorial:test_two_actual_registered_no_wind_diagnostic']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
+REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing','sound_wind_clock:test_two_original_source_persistent_beds','sound_wind_clock:test_exact_voice_protection_and_no_quiet_claim','sound_acoustic_source:test_two_real_native_source_units','sound_editorial:test_two_actual_registered_no_wind_diagnostic'],faults=['sound_editorial:test_tamper','sound_receiver_material:test_two_exact_source_receivers','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load','sound_wind_clock:test_overlapping_wrong_source_clock_does_not_link','sound_wind_clock:test_foreign_transition_cannot_supply_source_gust_or_settle','sound_acoustic_source:test_no_waiver_or_fabricated_timing','sound_editorial:test_two_actual_registered_no_wind_diagnostic']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
     try:
