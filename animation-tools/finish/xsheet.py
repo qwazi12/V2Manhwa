@@ -44,7 +44,7 @@ for _d in('gates','grey3d'):
 from rendered import finding as _finding,sha,Bad,stamp_all,parent,on_record
 from motion3_clock import MotionClock,ShotClock,ClockError,validate_partition,export_rate,rational
 
-VERSION=RULES='xs-2.3'; FORMAT='xsheet-2'; RATES=(24,48,60)
+VERSION=RULES='xs-2.4'; FORMAT='xsheet-2'; RATES=(24,48,60)
 POLICY=dict(
  base=24,                                  # drawings start only on this grid, a second
  steps=dict(quiet=3,ordinary=2,fast=1),    # grid steps a drawing may stay: threes, twos, ones
@@ -87,6 +87,22 @@ class Motion:
     def drift(s,a,i0,i1):
         """how far the pose at i1 is from the pose at i0: (metres of the joint that moved most, joint)"""
         names,P=s.joints(a); d=np.linalg.norm(P[i1]-P[i0],axis=1); d=np.where(np.isfinite(d),d,np.inf); k=int(d.argmax()); return float(d[k]),names[k]
+    def drift_span(s,a,i0,i1,*,start=None):
+        """Largest source-joint departure at ANY native tick, not merely
+        the endpoint of a held drawing. Nonfinite present evidence is bad."""
+        names,P=s.joints(a);start=i0 if start is None else start;d=np.linalg.norm(P[start:i1+1]-P[i0],axis=2);d=np.where(np.isfinite(d),d,np.inf)
+        t,k=np.unravel_index(int(d.argmax()),d.shape);return float(d[t,k]),names[k],start+int(t)
+    def hidden_excursion(s,a,lo,hi):
+        """Deviation from the source joint's endpoint segment within a base
+        grid cell. Ordinary progression along it is not an animation fault;
+        a loop/overshoot absent from both common-grid drawings is unresolved.
+        This is a geometric review threshold, not a demand for 240 drawings/s.
+        """
+        names,P=s.joints(a);A=P[lo];B=P[hi];Q=P[lo+1:hi]
+        if not len(Q):return 0.,names[0],lo
+        D=B-A;length=(D*D).sum(axis=1);U=np.divide(((Q-A)*D).sum(axis=2),length,out=np.zeros((len(Q),len(names))),where=length>1e-20)
+        along=A+np.clip(U,0.,1.)[...,None]*D;err=np.linalg.norm(Q-along,axis=2);err=np.where(np.isfinite(err),err,np.inf)
+        j,k=np.unravel_index(int(err.argmax()),err.shape);return float(err[j,k]),names[k],lo+1+int(j)
     def contact_span(s,c):
         """Exact acquired contact; None release means a hold through native
         terminal only. No implied acquire or release event at the film end."""
@@ -150,7 +166,11 @@ def _build(motion,shots,pol,rates,motion_sha,source_plan=None):
                 nonlocal cur
                 if cur is None: return
                 cur['until']=until; n=(until-cur['i'])//g; h=cur.pop('_h')
-                if n>1: holds.append(dict(actor=a,drawing=cur['id'],i=[cur['i'],until],steps=n,kind='still' if h['still'] else 'cadence',reason='; '.join(dict.fromkeys(h['why']))))
+                if n>1:
+                    drift,_,_=M.drift_span(a,cur['i'],until-1)
+                    still=h['still'] and drift<=tol
+                    if h['still'] and not still:h['why'].append('cadence: native movement starts between common-grid drawing samples; not still throughout')
+                    holds.append(dict(actor=a,drawing=cur['id'],i=[cur['i'],until],steps=n,kind='still' if still else 'cadence',reason='; '.join(dict.fromkeys(h['why']))))
                 cur=None
             for s in range(lo,hi,g):
                 if not M.present(a,s):
@@ -163,12 +183,14 @@ def _build(motion,shots,pol,rates,motion_sha,source_plan=None):
                 elif ev: why='a contact '+' and '.join(f'{k}s ({c_})' for _,k,c_ in ev)
                 elif (a,sid,s) in owed: why='source semantic change: '+', '.join(owed[(a,sid,s)]['roles'])
                 else:
-                    d,dj=M.drift(a,cur['i'],s); n=(s-cur['i'])//g; need=pol['steps'][cls]
+                    d,dj,_=M.drift_span(a,cur['i'],s,start=s-g+1); prior=cur['_h']['drift']
+                    if d>prior[0]:cur['_h']['drift']=(d,dj)
+                    d,dj=cur['_h']['drift']; n=(s-cur['i'])//g; need=pol['steps'][cls]
                     if d<=tol: cur['_h']['still']|=n>=need; cur['_h']['why'].append(f'still: no joint has left the drawn pose by more than {tol} m')
                     elif n>=need: why=f'{cls} movement on {NAMES.get(need,need)}'
                     else: cur['_h']['why'].append(f'on {NAMES.get(need,need)}: {cls} movement, fastest joint {j} at {v:.2f} m/s')
                 if why:
-                    close(s); cur=dict(id=f'{a}@{s}',i=s,until=None,shot=sid,**{'class':cls},speed=dict(value=round(v,4),joint=j),why=why,contacts=[c_ for _,_,c_ in ev],_h=dict(still=False,why=[])); D[a].append(cur)
+                    close(s); cur=dict(id=f'{a}@{s}',i=s,until=None,shot=sid,**{'class':cls},speed=dict(value=round(v,4),joint=j),why=why,contacts=[c_ for _,_,c_ in ev],_h=dict(still=False,why=[],drift=(0.,''))); D[a].append(cur)
             close(hi)
             for i,k,c_ in E:
                 if lo<=i<hi:
@@ -251,8 +273,11 @@ def check(sheet,motion,shots,motion_sha=None,artifact=None,source_plan=None):
             for d in D:
                 lo,hi=span.get(d.get('shot'),(0,-1))
                 if d['id']!=f"{a}@{d['i']}" or type(d['i']) is not int or type(d['until']) is not int or not lo<=d['i']<d['until']<=hi or d['i']%g or d['until']%g or not M.present(a,d['i']): no('XS-05',f"drawing {d['id']} is not a drawing of sample {d['i']} on the grid inside shot {d.get('shot')}",'identity',d['i']); continue
+                worst=(0.,'')
                 for s in range(d['i']+g,d['until'],g):
-                    cls,v,j,ev=_class(M,a,s,g,lo,hi,E,pol); n=(s-d['i'])//g; m,mj=M.drift(a,d['i'],s)
+                    cls,v,j,ev=_class(M,a,s,g,lo,hi,E,pol); n=(s-d['i'])//g; m,mj,_=M.drift_span(a,d['i'],s,start=s-g+1)
+                    if m>worst[0]:worst=(m,mj)
+                    m,mj=worst
                     if ev: no('XS-03',f"{d['id']} is held across {ev[0][2]} ({ev[0][1]} at sample {ev[0][0]})",'hold-across-contact',s); break
                     if m>tol and n>=pol['steps'][cls]: no('XS-04',f"{d['id']} is still on screen {n} steps on, where {cls} movement ({j} at {v:.2f} m/s) allows {pol['steps'][cls]} and {mj} has moved {m:.3f} m from the drawn pose",'held-too-long',s); break
                 cls,v,j,ev=_class(M,a,d['i'],g,lo,hi,E,pol)
@@ -260,8 +285,26 @@ def check(sheet,motion,shots,motion_sha=None,artifact=None,source_plan=None):
                     no('XS-05',f'drawing {d["id"]} has false native class, speed, joint or contact metadata','drawing-metadata',d['i'])
                 n=(d['until']-d['i'])//g; h=H.get(d['id'])
                 if h and (n<=1 or h.get('steps')!=n or h.get('kind') not in ('still','cadence')):no('XS-06','false hold steps or kind','hold-metadata',d['i'])
+                if h and h.get('kind')=='still':
+                    md,j,tick=M.drift_span(a,d['i'],d['until']-1)
+                    if md>tol:no('XS-04',f'{d["id"]} claims a still hold but {j} departs {md:.3f} m at native tick {tick}','false-still-native',tick)
 
                 if n>1 and not (h and str(h.get('reason','')).strip() and h.get('i')==[d['i'],d['until']]): no('XS-06',f"{d['id']} stays {n} steps and no hold with a reason is declared for exactly that",'undeclared-hold',d['i'])
+            if source_plan is not None:
+                # Every native source tick must be considered, including
+                # ticks not exported at 24/48/60. A common-grid exposure
+                # cannot prove an unrepresented loop or transient absence.
+                for sid,(lo,hi) in span.items():
+                    for b in range(lo,hi,g):
+                        pres=[M.present(a,k) for k in range(b,b+g)]
+                        if any(x!=pres[0] for x in pres):
+                            bad['XS-04']+=1;F.append(f('XS-04','NEEDS REVIEW',f'native actor presence changes inside common-grid cell {b}:{b+g}; exact 24/48/60 drawing scope cannot infer the transition',a,[b],'samples','native-subgrid-presence',str(b),kind='measured'));continue
+                        # A following absent actor is a legitimate source
+                        # boundary; never invent geometry for its endpoint.
+                        if not pres[0] or not M.present(a,b+g):continue
+                        md,j,tick=M.hidden_excursion(a,b,b+g)
+                        if md>tol:
+                            bad['XS-04']+=1;F.append(f('XS-04','NEEDS REVIEW',f'{j} has a source-only {md:.3f} m interior excursion at native tick {tick} beyond common-grid endpoint segment {b}:{b+g}; adapt timing/drawings or independently review',a,[tick],'samples','native-subgrid-excursion',f'{sid}:{tick}',kind='measured'))
             starts={(d['shot'],d['i']) for d in D}
             for i,k,c_ in E:
                 sid=next((sid for sid,(lo,hi) in span.items() if lo<=i<hi),None); s=-(-i//g)*g
@@ -322,7 +365,7 @@ def gate(c):
 
 def _r(id,purpose,tol,unit,controls,faults): return dict(id=id,family='exposure',purpose=purpose,applies_to=['exposure','frame','character'],inputs=['xsheet-2','motion-3','shots-1']+(['plan-2'] if id=='XS-08' else []),unit=unit,tolerance=tol,tolerance_source='finish/xsheet.py POLICY: engineering choices, to be reviewed by the owner',department='exposure',severity='blocking',controls=[(x if ':' in x else 'f8:'+x) for x in controls],faults=[(x if ':' in x else 'f8:'+x) for x in faults],checker='finish/xsheet.py')
 REGISTRY=[_r('XS-01',WHAT['XS-01'],'exact','sheet',['XS-OK'],['XS-STALE']),_r('XS-02',WHAT['XS-02'],'exact','frames',['XS-OK','XS-RATES'],['XS-RATE-48','XS-RATE-60','XS-FRACTION','XS-ONE-MORE','XS-HZ']),_r('XS-03',WHAT['XS-03'],'exact','contact events',['XS-OK','terminal_contact:test_terminal_hold','terminal_contact:test_real_release'],['XS-HOLD-CONTACT','terminal_contact:test_null_release_ends_early','terminal_contact:test_missing_acquire']),
-          _r('XS-04',WHAT['XS-04'],POLICY,'drawings',['XS-OK'],['XS-LONG']),_r('XS-05',WHAT['XS-05'],POLICY['pose_tolerance'],'frames',['XS-OK'],['XS-REUSE']),_r('XS-06',WHAT['XS-06'],'exact','drawings',['XS-OK'],['XS-UNDECLARED']),_r('XS-07',WHAT['XS-07'],1e-3,'drawings',['XS-OK'],['XS-COUNT'])]
+          _r('XS-04',WHAT['XS-04'],POLICY,'drawings',['XS-OK'],['XS-LONG','f_xsheet_semantic:test_unsampled_native_excursion_and_true_hold_two_stories']),_r('XS-05',WHAT['XS-05'],POLICY['pose_tolerance'],'frames',['XS-OK'],['XS-REUSE']),_r('XS-06',WHAT['XS-06'],'exact','drawings',['XS-OK'],['XS-UNDECLARED']),_r('XS-07',WHAT['XS-07'],1e-3,'drawings',['XS-OK'],['XS-COUNT'])]
 
 REGISTRY.append(_r('XS-08',WHAT['XS-08'],'exact','semantic-boundaries',['f_xsheet_semantic:test_two_source_stories'],['f_xsheet_semantic:test_stale_held_drawing_detected']))
 

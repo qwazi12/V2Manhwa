@@ -29,6 +29,36 @@ class Tests(unittest.TestCase):
                 for f in X['rates'][str(rate)]['frames']:
                     for a,d in f['show'].items():
                         self.assertEqual(d,XS.shown(X,a,f['i']//10*10,f['shot']))
+    def test_unsampled_native_excursion_and_true_hold_two_stories(self):
+        for text,joint in [('In a park, Ada and Ben wait. They exchange a relieved look.','Lhand'),('In a hall, Cora and Dean wait. Cora smiles. Dean looks at Cora.','Rhand')]:
+            p,M,S=fixture(text);a=sorted(M['skeletons'])[0]
+            def alter(m,values):
+                for n,v in enumerate(values):m['samples'][n]['actors'][a]['joints'][joint][0]=v
+                return m
+            # Every exported native tick at 24/48/60 sees the same pose.
+            # A genuine within-grid limb excursion formerly looked still.
+            fault=alter(copy.deepcopy(M),[0,.01,.02,.01,0]);Sbad=dict(S,parents=dict(S['parents'],motion=W.sha(W.canon(fault))))
+            X=XS.build(fault,Sbad,motion_sha=H,source_plan=p)
+            self.assertTrue(all(fault['samples'][f['i']]['actors'][a]['joints'][joint][0]==0 for R in X['rates'].values() for f in R['frames']))
+            F=XS.check(X,fault,Sbad,H,source_plan=p)
+            self.assertTrue(any(z['rule']=='XS-04' and z['fault']=='native-subgrid-excursion' and z['verdict']=='NEEDS REVIEW' and z['entity']==a for z in F),F)
+            self.assertFalse(any(z['rule']=='XS-04' and z['verdict']=='PASS' and z['entity']==a for z in F))
+            # A true still claim over the affected interval is false, even
+            # with exact matching 24-grid endpoint/held exposure identities.
+            Y=copy.deepcopy(X);h=next(h for h in Y['holds'] if h['actor']==a and h['i'][0]<=2<h['i'][1]);self.assertEqual(h['kind'],'cadence');h['kind']='still'
+            self.assertTrue(any(z['fault']=='false-still-native' and z['verdict']=='FAIL' for z in XS.check(Y,fault,Sbad,H,source_plan=p)))
+            # Progression along a source segment is legitimate held cadence,
+            # including different intermediate speed, not an omitted loop.
+            path=alter(copy.deepcopy(M),[0,.001,.002,.005,.01,.013,.016,.018,.019,.02]+[.02]*(M['samples_n']-10));Sgood=dict(S,parents=dict(S['parents'],motion=W.sha(W.canon(path))))
+            Y=XS.build(path,Sgood,motion_sha=H,source_plan=p)
+            self.assertFalse(any(z['fault']=='native-subgrid-excursion' for z in XS.check(Y,path,Sgood,H,source_plan=p)))
+            Z=XS.build(M,S,motion_sha=H,source_plan=p);self.assertTrue(all(z['verdict']=='PASS' for z in XS.check(Z,M,S,H,source_plan=p)))
+            # Actor genuinely absent between all three export grids: do not
+            # infer continuity from the visible endpoint and identical sheet.
+            absent=copy.deepcopy(M);absent['presence']={a:[dict(state='absent',i=[1,3],reason='source absence')]}
+            for t in (1,2,3):del absent['samples'][t]['actors'][a]
+            Sa=dict(S,parents=dict(S['parents'],motion=W.sha(W.canon(absent))));Q=XS.build(absent,Sa,motion_sha=H,source_plan=p)
+            self.assertTrue(any(z['fault']=='native-subgrid-presence' and z['verdict']=='NEEDS REVIEW' for z in XS.check(Q,absent,Sa,H,source_plan=p)))
     def test_stale_held_drawing_detected(self):
         p,M,S=fixture('In a park, Ada and Ben wait. They exchange a relieved look.')
         X=XS.build(M,S,motion_sha=H,source_plan=p);Y=XS.build(M,S,motion_sha=H)
