@@ -12,6 +12,53 @@ RULES='next-studio-metadata-1'
 FIXED={'environment-light-authoring-request','source-reaction-scope','adaptive-geometry-claims-generated','reader-work-orders','series-research-continuity','normalize-source','normalize-reading','compile-plan','series-research','approved-adaptive-constraints','approved-adaptive-layout','adaptive-geometry-review','approved-native-stage','approved-native-motion','approved-native-camera','source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','approved-air-roster','approved-air-spec','approved-actor-state-plan','approved-world-compile','approved-wind-source','approved-wind-contract','approved-wind-pin','approved-wind-field','air-model-calibration-request','air-model-calibration','world-source-evidence-adopt','approved-world-directives','source-continuity','continuity-authoring','continuity-compile','native-guide-numerical-record','approved-render-request','native-background-requests','native-environment-surface-package','mouth-source-requirements'}
 def need(ok,why):
     if not ok:raise ValueError(why)
+
+def prepared_scope(project_raw, work, home):
+    """Map only the original factory's exact source roles. No approval is implied."""
+    from studio import character_stage_requests as CSR
+    from collections import Counter
+    project = PC.strict(project_raw)
+    need(work['source_mode']=='typed-text' and project['character_order_scope']==CSR.bind(work),
+         'prepared character scope mismatch')
+    by, out, _, _, selected, guards = PC.project_structure(project,PL.POLICY,ROOT,home)
+    profile = work['profile']
+    cast = sorted(work['actors'])
+    roles = PC.requirements(source_mode='typed-text',cast=cast,rates=work['rates'],**profile)
+    bindings = {}
+    roots = {'source':'src-story', 'reader-first':'src-reader-first', 'reader-second':'src-reader-second',
+             'reader-review':'src-reading-review', 'reader-attestations':'src-reader-attestations',
+             'reader-roster':'src-reader-roster', 'reader-register':'src-reader-register',
+             'department-work-profile':'src-department-profile'}
+    for key, sid in roots.items():
+        if key not in roles or sid not in by:
+            continue
+        need(roles[key].mode in ('source','supplied') and not by[sid].get('diagnostic')
+             and len(out[sid])==1 and out[sid][0].get('source') and out[sid][0]['kind']=='data'
+             and PC.hash_ok(out[sid][0]['hash']), 'foreign or draft source role '+key)
+        bindings[key]=[sid]
+    need('source' in bindings,'missing original typed story stage')
+    for key, sid in [('source-normalized','source-normalization'),('reader-work-orders','reader-work-orders'),
+                     ('reading-comparison','reading-normalization')]:
+        if sid not in by or key not in roles or by[sid].get('diagnostic'):
+            continue
+        rule=roles[key]
+        # A raw register in a planning graph is not a native commit/reveal ceremony.
+        if any(k not in bindings for k in rule.direct):
+            continue
+        expected={o['id'] for k in rule.direct for stage in bindings[k] for o in out[stage]}
+        mode=PC.expected_coordinator(key,source_mode='typed-text',**profile)
+        need(not guards[sid] and set(selected[sid])==expected and by[sid]['run'][1] in rule.workers
+             and RUN.coordinator_mode(by[sid])==mode
+             and Counter(o['kind'] for o in out[sid])==Counter(dict(rule.kinds)),
+             'foreign reader or source role '+key)
+        bindings[key]=[sid]
+    assigned={s for row in bindings.values() for s in row}
+    scope=dict(format=PC.FORMAT,project=project['name'],project_sha256=PC.sha(project_raw),
+               source_mode='typed-text',source_sha256=out['src-story'][0]['hash'],cast=cast,
+               rates=work['rates'],bindings=bindings,auxiliary=[i for i in by if i not in assigned],**profile)
+    raw=PC.canon(scope)
+    return PC.scope_data(raw,PC.sha(raw),project_raw,project)
+
 def propose(project_raw,scope_raw,scope_sha,home):
     p=PC.strict(project_raw);s=PC.scope_data(scope_raw,scope_sha,project_raw,p)
     home=Path(home).resolve();by,out,edges,anc,_,_=PC.project_structure(p,PL.POLICY,ROOT,home)

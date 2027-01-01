@@ -319,6 +319,10 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         freport=PF.create(fs_raw,fs_ref['sha256'],home);P=freport['project']
         pr=write('project.json',P)
         RUN.load(pr['path'],None)
+        if 'character_order_scope' in P:
+            from studio import next_metadata as NM
+            scope=NM.prepared_scope(PF.canon(P),character_setup['character_work'],home)
+            write('production-scope.json',scope)
         write('factory-report.json',freport)
         # Verify every original pinned read again before the new graph is
         # exposed. Existing factory/runner will reverify each selected input.

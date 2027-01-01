@@ -159,5 +159,38 @@ class Tests(unittest.TestCase):
         self.assertFalse(report['media_authorized'])
 
 
+
+    def test_automatic_partial_scope_and_replay_at_front_door(self):
+        for story in (F.A,F.B):
+            home=self.home()
+            spec,_=F.fixture(home,story)
+            f=spec['factory']
+            profile=F.load(f['typed_scene_design_profile'])
+            f['typed_scene_design_profile']=F.ref(home,'profile.json',dict(profile,production=PROFILE))
+            report,args=self.prepare(home,spec)
+            project=report['project']
+            ref=report['outputs']['production-scope.json']
+            scope=F.load(ref)
+            self.assertEqual(scope['project_sha256'],project['sha256'])
+            self.assertEqual(scope['bindings']['source-normalized'],['source-normalization'])
+            self.assertNotIn('reading-comparison',scope['bindings'])
+            self.assertIn('reading-normalization',scope['auxiliary'])
+            self.assertEqual(scope['cast'],sorted(report['character_setup']['character_work']['actors']))
+            APP.prepared(*args)
+            out,err=io.StringIO(),io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code=APP.main(['next-metadata','--project',project['path'],'--project-sha256',project['sha256'],
+                               '--scope',ref['path'],'--scope-sha256',ref['sha256']])
+            self.assertEqual(code,0,err.getvalue())
+            result=json.loads(out.getvalue())
+            self.assertFalse(result['execution_authorized'] or result['media_authorized'])
+            self.assertTrue(any(r['role']=='reader-commitment-documents' and r['status']=='SOURCE_OR_REVIEW_REQUIRED'
+                                for r in result['roles']))
+            del scope['bindings']['reader-attestations']
+            report['outputs']['production-scope.json']=F.ref(home,'altered-scope.json',APP.FACTORY.canon(scope))
+            altered=F.ref(home,'altered.json',report)
+            with self.assertRaisesRegex(ValueError,'prepared scope differs'):
+                APP.prepared(*args[:2],altered['path'],altered['sha256'])
+
 if __name__ == '__main__':
     unittest.main()
