@@ -20,9 +20,9 @@ GOOD=[
 ]
 HOLDS=[
     ('In a room, a teacher sits. The teacher stands up.','posture'),
-    ('In a classroom, a teacher speaks to a student.','speak'),
+    ('In a classroom, a teacher speaks to a student.','speech/listening needs exact audio/phoneme or authorized narrator-recount treatment and independent performance witness'),
     ('In a kitchen, a cook carries a cup.','semantic slot only'),
-    ('In a workshop, a painter carries a box. The painter puts down the box.','put_down'),
+    ('In a workshop, a painter carries a box. The painter puts down the box.','source pickup/place lacks exact stationary material/load transfer binding'),
     ('In a garden, a gardener waits. A gust blows. The gardener looks at a tree.','gust'),
     ('In a room, a worker holds a cup. The worker drops the cup.','prop holding'),
     ('In a kitchen, a cook takes a cup.','Connecting approach held'),
