@@ -916,6 +916,29 @@ def ordinary_prop_chain_missing(bound,profile=None):
     present={k for k in ORDINARY_PROP_CHAIN if bound.get(k)}
     return [] if not present and profile!='ordinary-prop' else [k for k in ORDINARY_PROP_CHAIN if k not in present and k != 'ordinary-prop-scene-amodal-job']
 
+def native_metric_request_links(by,selected,bound):
+    """Exact scoped source frontier; independent runtime request replay still required."""
+    faults=[]
+    ids=lambda role:set(bound.get(role,[]))
+    def issue(code,role,detail,stage):faults.append(dict(code=code,role=role,detail=detail,stage=stage))
+    for upstream,downstream,mode in (
+        ('optical-environment-measurement-intent','optical-environment-measurement',OPT.EV.OBS_KIND),
+        ('optical-actor-coverage-intent','optical-actor-coverage',OPT.N.COVER),
+        ('optical-actor-depth-intent','optical-actor-depth',OPT.N.DEPTH)):
+        for i in ids(upstream):
+            own=by[i].get('makes',[{}])[0];aid=own.get('id')
+            hits=[j for j in ids(downstream) if aid in selected[j]]
+            if len(hits)!=1:
+                issue('NATIVE_METRIC_REQUEST_CONSUMER',upstream,'each derived request must have exactly one selected observation consumer',i);continue
+            j=hits[0];target=by[j].get('makes',[{}])[0]
+            if target.get('kind')!=mode or any(own.get(k)!=target.get(k) for k in ('fps','shot','frames','logical')) or list(selected[j])!=[*selected[i],aid]:
+                issue('NATIVE_METRIC_REQUEST_SCOPE',downstream,'exact same native request clock/logical and ordered selected sources before importer',j)
+        for j in ids(downstream):
+            refs=[(dep,x) for dep,x in selected[j].values() if x['kind']==OPT.MR.KIND]
+            if len(refs)!=1 or refs[0][0] not in ids(upstream):
+                issue('NATIVE_METRIC_REQUEST_CONSUMER',downstream,'exact corresponding canonical native metric request selected, not legacy or guard-only',j)
+    return faults
+
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None):
     """Pure static assertion. Actual project loader should also validate path
     rules/command lineage before running. Returns candidate preflight contract
@@ -1138,7 +1161,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                     want['prop-render-work']=1
                     if not all(dep in ids('prop-render-work') for dep,x in selected[i].values() if x['kind']=='prop-render-work'):issue('RENDERER_ADVICE_PROP_SCOPE',role,'optional native prop work must be current canonical prop-render-work',i)
                 if role=='finite-world-occlusion-candidate' and ids('world-geometry-role-candidate'):want['world-geometry-role-candidate']=1
-                if character_mode!='supplied' and role in ('optical-environment-layer','optical-environment-measurement'):
+                if character_mode!='supplied' and role in ('optical-environment-layer','optical-environment-measurement','optical-environment-measurement-intent'):
                     is_prop=st.get('makes',[{}])[0].get('logical')!=OPT.EV.BACKGROUND
                     selected_pr=[dep for dep,z in selected[i].values() if z['kind']=='prop-raster-request-set']
                     if is_prop:
@@ -1196,7 +1219,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 # Unsupported measurement branches have no trusted creator; a
                 # library or raw files are not executable production evidence.
                 if set(expected)&OPT.UNBUILT:issue('OPTICAL_MEASUREMENT_PROOF_HELD',role,'exact numeric/import writer is not independent approved physical depth/visual evidence; actual enrolled observation remains held',i,hold=True)
-                if role in ('optical-actor-coverage','optical-actor-depth','optical-occlusion'):
+                if role in ('optical-actor-coverage','optical-actor-depth','optical-occlusion','optical-actor-coverage-intent','optical-actor-depth-intent') and v.mode!='supplied':
                     rr=[mapped.get(dep) for dep,x in selected[i].values() if x['kind']=='bloodshot-raster']
                     if any(r not in ('actor-raster','transparent-raster') for r in rr):issue('OPTICAL_ACTOR_RASTER_ROLE',role,'only exact actor or transparent returned-cel raster, not receiver/effect',i)
             if role=='source':
@@ -1285,6 +1308,8 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 issue('OPTICAL_PLATE_ROSTER_SCOPE','optical-parts','exact actor-free plate for each declared optical frame, no reused other camera/tick',i)
             clip_rates=[declared(dep,x['id']).get('fps') for dep,x in selected[i].values() if x['kind']==OPT.O.VIDEO]
             if sorted(clip_rates)!=s['rates']:issue('OPTICAL_CLIP_ROSTER_SCOPE','optical-parts','one exact visual-only clip per requested rate',i)
+    if character_mode!='supplied':
+        for q in native_metric_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
     # Scoped attempts may be parallel and each exact return uses only its own
     # evidence. But no declared raw/evidence branch may silently disappear.
     for upstream,downstream in (

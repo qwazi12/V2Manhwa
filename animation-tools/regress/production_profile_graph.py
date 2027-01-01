@@ -47,6 +47,47 @@ class Tests(unittest.TestCase):
                 self.assertEqual(dict(r['optical-physical-light-intent'].kinds),{'optical-physical-light-request':1});self.assertEqual(r['optical-physical-light-intent'].mode,'production')
                 kinds=[*OPT.L.BASE,OPT.CA.REF];self.assertTrue(OPT.exact_roles('optical-physical-light-intent',kinds,native=True));self.assertTrue(OPT.exact_roles('optical-physical-light-proof',[*kinds,'optical-physical-light-request'],native=True));self.assertFalse(OPT.exact_roles('optical-physical-light-proof',[*kinds,OPT.L.INTENT],native=True))
         old=C.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='supplied',render_mode='optical')['optical-light-design-intent'];self.assertEqual(old.mode,'supplied');self.assertEqual(dict(old.kinds),{'environment-light-intent':1})
+    def test_native_metric_requests_exact_consumer_scope_and_all_profiles(self):
+        import copy
+        from studio import optical_profile as OPT,department_graph as DG,run as RUN,policy as PL,gateset as GS,registry as REG
+        MR=OPT.MR;M=OPT.M
+        pairs=(('optical-environment-measurement-intent','optical-environment-measurement',M.EV.OBS_KIND,['renderrequest',M.ER.KIND,M.EV.RAW_KIND],M.EV.BACKGROUND),
+               ('optical-actor-coverage-intent','optical-actor-coverage',M.N.COVER,['renderrequest','bloodshot-raster','picture-plan',M.ER.KIND],'actor.head'),
+               ('optical-actor-depth-intent','optical-actor-depth',M.N.DEPTH,['renderrequest','bloodshot-raster',M.N.COVER,M.ER.KIND],'actor.head'))
+        for src in ('typed-text','chapter-package'):
+            for profile in ('bloodshot','optical','ordinary-prop'):
+                roles=C.requirements(src,'wordless',['actor'],[24,48,60],character_mode='native-generated',render_mode=profile)
+                anc=C.closure(roles,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct) for i,v in roles.items()})
+                self.assertIn(MR.KIND,OPT.SCOPED);self.assertIn('optical-physical-light-request',OPT.SCOPED)
+                for before,after,mode,kinds,logical in pairs:
+                    r=roles[before];self.assertEqual(dict(r.kinds),{MR.KIND:1});self.assertEqual(r.mode,'production');self.assertEqual(r.optional,profile!='optical')
+                    self.assertIn(before,anc[after]);self.assertNotIn(after,anc[before]);self.assertTrue(OPT.exact_roles(before,kinds,native=True));self.assertTrue(OPT.exact_roles(after,kinds+[MR.KIND],native=True))
+                    self.assertFalse(OPT.exact_roles(after,kinds+[M.INTENT],native=True));self.assertTrue(OPT.exact_roles(after,kinds+[M.INTENT],native=False))
+                    self.assertEqual(C.expected_coordinator(before,character_mode='native-generated',source_mode=src,render_mode=profile),MR.KIND)
+        for rate,shot in ((24,'corridor'),(60,'station')):
+            by={};selected={};bound={}
+            for n,(before,after,mode,kinds,logical) in enumerate(pairs):
+                rid='request-'+str(n);oid='output-'+str(n);si='request-stage-'+str(n);sj='output-stage-'+str(n)
+                inputs=['src-'+str(n)+'-'+str(k) for k in range(len(kinds))]
+                _,_,ro=DG.declaration(MR.KIND,si,dict(output_id=rid,fps=rate,shot=shot,i=0,logical=logical));_,_,out=DG.declaration(mode,sj,dict(output_id=oid,fps=rate,shot=shot,i=0,logical=logical))
+                a=dict(id=si,run=['{py}',MR.WORKER,MR.KIND],inputs=inputs,makes=ro);b=dict(id=sj,run=['{py}',M.WORKER,mode],inputs=inputs+[rid],makes=out)
+                self.assertEqual(RUN.coordinator_mode(a),MR.KIND);self.assertEqual(RUN.coordinator_mode(b),mode);self.assertFalse(RUN.media_stage(a));self.assertTrue(RUN.media_stage(b))
+                by[si]=a;by[sj]=b;bound[before]=[si];bound[after]=[sj]
+                selected[si]={i:(i,dict(id=i,kind=k)) for i,k in zip(inputs,kinds)};selected[sj]={**selected[si],rid:(si,ro[0])}
+            self.assertEqual(C.native_metric_request_links(by,selected,bound),[])
+            bad=copy.deepcopy(by);bad['output-stage-0']['makes'][0]['logical']='foreign'
+            self.assertTrue(any(x['code']=='NATIVE_METRIC_REQUEST_SCOPE' for x in C.native_metric_request_links(bad,selected,bound)))
+            bad=copy.deepcopy(selected);bad['output-stage-1'].pop('request-1')
+            self.assertTrue(any(x['code']=='NATIVE_METRIC_REQUEST_CONSUMER' for x in C.native_metric_request_links(by,bad,bound)))
+            bad=copy.deepcopy(selected);r=bad['output-stage-2'];r[next(iter(r))]=('foreign',dict(id='foreign',kind='renderrequest'));# same key must still point to actual source declaration
+            # actual static comparison checks selected ID order; change actual ID.
+            first=next(iter(r));r['foreign']=r.pop(first)
+            self.assertTrue(any(x['code']=='NATIVE_METRIC_REQUEST_SCOPE' for x in C.native_metric_request_links(by,bad,bound)))
+        self.assertEqual(PL.POLICY['gates'][MR.KIND],OPT.GATES[MR.KIND]);self.assertEqual(PL.POLICY['human'][MR.OWNER],'owner');self.assertEqual(PL.POLICY['human'][MR.REVIEW],'reviewer')
+        self.assertEqual(GS.ROUTES[MR.KIND]['metric-request'][0],MR.gate)
+        for rule in MR.REGISTRY:self.assertFalse(REG.checker_problem(rule))
+        legacy=C.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='supplied',render_mode='optical')
+        for before,after,_,_,_ in pairs:self.assertEqual(legacy[before].mode,'supplied');self.assertEqual(dict(legacy[before].kinds),{M.INTENT:1})
     def test_reuse_requires_real_chapter_profile(self):
         with self.assertRaises(ValueError):C.requirements('typed-text','spoken',['guard'],[24,48,60],character_mode='native-reuse')
 if __name__=='__main__':unittest.main(verbosity=2)

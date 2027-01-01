@@ -104,9 +104,21 @@ class Tests(unittest.TestCase):
                         mode=target['kind'];ro=R.declaration(target['id']+'-request',24,shot,0,target['logical'])
                         request_id=ro['id'];project['stages'] += [dict(id=request_id+'-stage',run=['{py}',R.WORKER,R.KIND],inputs=selected,makes=[ro]),dict(id=target['id']+'-stage',run=['{py}',MW0.WORKER,mode],inputs=[*selected,request_id],makes=[target])]
                         source_before=copy.deepcopy(m.d['source']);output=home/'.staging'/('fixture-'+str(os.getpid()))/(request_id+'-1');output.mkdir(parents=True)
-                        R.stage_metadata(m,ROOT,project,selected,[],output,ro,code_only=False)
+                        from studio import run as RUN,department_graph as DG,lineage as LIN,studio_app as APP,policy as PL
+                        import gateset as GS
+                        actual=project['stages'][-2]
+                        ww,dd,decls=DG.declaration(R.KIND,actual['id'],dict(output_id=request_id,fps=24,shot=shot,i=0,logical=target['logical']))
+                        self.assertEqual((ww,decls),(R.WORKER,[ro]));self.assertEqual(RUN.coordinator_mode(actual),R.KIND);self.assertFalse(RUN.media_stage(actual));self.assertTrue(APP.verify_data_graph({'stages':[actual]}))
+                        with self.assertRaises(ValueError):RUN.coordinator_mode(dict(actual,diagnostic=True))
+                        with patch.object(MW0.RPV,'decode_image',side_effect=AssertionError('no media decode in request')),patch.object(MW0,'expected_environment',side_effect=AssertionError('no pixels')),patch.object(MW0.OP.RW,'read_png',side_effect=AssertionError('no media')):
+                            receipt=RUN.coordinator_call(R.KIND,m,project,selected,[],output,declared=ro)
+                        pins=[pin(i) for i in selected];files={ro['path']:dict(sha256=receipt['output']['sha256'])}
+                        self.assertTrue(LIN.optical_metric_request_matches(actual,receipt,files,pins,[]));bad=copy.deepcopy(receipt);bad['selected'][0]['id']='foreign'
+                        self.assertFalse(LIN.optical_metric_request_matches(actual,bad,files,pins,[]))
+                        self.assertEqual(PL.POLICY['human'][R.OWNER],'owner');self.assertEqual(PL.POLICY['human'][R.REVIEW],'reviewer')
+
                         path=home/ro['path'];path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes((output/ro['path']).read_bytes());m.register(request_id,R.KIND,ro['path'],parents=selected,shot=shot,frames=[0,0])
-                        ctx=Ctx(ROOT,project,path,m=m,id=request_id);self.assertEqual(R.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(m.d['source'],source_before);self.assertTrue(m.source_ok())
+                        ctx=Ctx(ROOT,project,path,m=m,id=request_id);self.assertEqual(R.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(GS.run_gates(m,request_id,PL.POLICY,ctx)['metric-request'],'PASS');self.assertEqual(m.d['source'],source_before);self.assertTrue(m.source_ok())
                         # Mutated consumer output still fails before any
                         # observer or source pixel read. Request is immutable.
                         consumer=project['stages'][-1]

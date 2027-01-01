@@ -9,7 +9,7 @@ from finish import optical_face_hand as OFH,optical_mouth as OMC,mouth_calibrati
 from render import optical_production as OP,optical_qualification as Q,optical_review as OR,optical_parts as O,optical_auxiliary as A,native_occlusion_record as N,environment_recipe as ER,environment_visual as EV
 from film import optical_master as OM
 from render import optical_physical_light as L,source_shadow_proof as SSV
-from render import optical_metric_worker as M,optical_metric_proof as MP,optical_calibrated_acquisition as CA
+from render import optical_metric_worker as M,optical_metric_proof as MP,optical_calibrated_acquisition as CA,optical_metric_request as MR
 
 MODES=('bloodshot','optical','ordinary-prop')
 WORKERS={
@@ -23,7 +23,7 @@ WORKERS.update({k:M.WORKER for k in M.MODES})
 WORKERS.update({k:CA.WORKER for k in CA.MODES})
 WORKERS[L.KIND]=L.WORKER
 WORKERS[SSV.KIND]=SSV.WORKER
-SCOPED={L.KIND,SSV.KIND}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
+SCOPED={L.KIND,SSV.KIND,MR.KIND,'optical-physical-light-request'}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
 # Concrete writer routes now exist, but actual independent metric/visual
 # evidence and current owner approval remain unproved.
 UNBUILT={L.KIND,SSV.KIND,ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
@@ -75,7 +75,8 @@ def add_metric_roles(r,*,native=False,source_mode='typed-text',optional=False,pa
     if not native and include_package:
         r('optical-environment-props','background',ER.PROP_KIND,direct=('background-layout',),many=True,optional=True)
         r('optical-environment-package-intent','quality',M.INTENT,mode='supplied')
-    r('optical-environment-measurement-intent','quality',M.INTENT,mode='supplied',many=True)
+    if native:r('optical-environment-measurement-intent','visual-qc',MR.KIND,direct=(p,package_role),any_=('optical-environment-layer',),many=True,workers=(MR.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1,EV.RAW_KIND:1})
+    else:r('optical-environment-measurement-intent','quality',M.INTENT,mode='supplied',many=True)
     # Separate actual acquisition branch. It remains an input obligation
     # when actor depth is owed; absent views are a hard runtime HOLD, not
     # an invitation to synthesize unseen metric anatomy.
@@ -87,8 +88,12 @@ def add_metric_roles(r,*,native=False,source_mode='typed-text',optional=False,pa
     r('optical-calibrated-pose-view','visual-qc',CA.VIEW,any_=('optical-calibrated-view-job','optical-calibrated-view-delivery','optical-calibrated-view-intent'),many=True,optional=True,workers=(CA.WORKER,),exact_parents=dict.fromkeys((CA.JOB,CA.DELIVERY,CA.VIEW_INTENT),1))
     r('optical-actor-reference','visual-qc',CA.REF,direct=(p,package_role,'picture','camera'),any_=('actor-raster','cel-painted','optical-calibrated-pose-view','optical-calibrated-reference-intent'),many=True,optional=True,workers=(CA.WORKER,))
 
-    r('optical-actor-coverage-intent','quality',M.INTENT,mode='supplied',many=True)
-    r('optical-actor-depth-intent','quality',M.INTENT,mode='supplied',many=True)
+    if native:
+        r('optical-actor-coverage-intent','visual-qc',MR.KIND,direct=(p,'picture',package_role),many=True,workers=(MR.WORKER,))
+        r('optical-actor-depth-intent','visual-qc',MR.KIND,direct=(p,package_role),any_=('optical-actor-coverage',),many=True,workers=(MR.WORKER,))
+    else:
+        r('optical-actor-coverage-intent','quality',M.INTENT,mode='supplied',many=True)
+        r('optical-actor-depth-intent','quality',M.INTENT,mode='supplied',many=True)
     if include_package and native:
         # Current exact owner-approved typed source art (not a raw imported
         # package or late detached intent). Native package validates all
@@ -102,10 +107,10 @@ def add_metric_roles(r,*,native=False,source_mode='typed-text',optional=False,pa
     elif include_package:
         r(package_role,'background',ER.KIND,direct=(p,'background-layout','background-catalog','optical-environment-package-intent'),any_=('source','optical-environment-props'),workers=(M.WORKER,))
     r('optical-environment-layer','background',EV.RAW_KIND,direct=(p,package_role),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1})
-    r('optical-environment-measurement','visual-qc',EV.OBS_KIND,direct=(p,package_role),any_=('optical-environment-layer','optical-environment-measurement-intent'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1,EV.RAW_KIND:1,M.INTENT:1})
+    r('optical-environment-measurement','visual-qc',EV.OBS_KIND,direct=(p,package_role),any_=('optical-environment-layer','optical-environment-measurement-intent'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1,EV.RAW_KIND:1,(MR.KIND if native else M.INTENT):1})
     r('optical-environment-observation','visual-qc',EV.KIND,direct=(p,package_role),any_=('optical-environment-layer','optical-environment-measurement'),many=True,workers=(M.WORKER,))
-    r('optical-actor-coverage','visual-qc',N.COVER,direct=(p,'picture',package_role),any_=('optical-actor-coverage-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
-    r('optical-actor-depth','visual-qc',N.DEPTH,direct=(p,package_role),any_=('optical-actor-coverage','optical-actor-depth-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
+    r('optical-actor-coverage','visual-qc',N.COVER,direct=(p,'picture',package_role),any_=('optical-actor-coverage-intent',*(('optical-actor-reference',) if not native else ())),many=True,workers=(M.WORKER,))
+    r('optical-actor-depth','visual-qc',N.DEPTH,direct=(p,package_role),any_=('optical-actor-coverage','optical-actor-depth-intent',*(('optical-actor-reference',) if not native else ())),many=True,workers=(M.WORKER,))
     r('optical-occlusion','visual-qc',N.KIND,direct=(p,package_role,'prop-layer-scope') if native else (p,package_role),any_=('optical-environment-observation',),many=True,workers=(M.WORKER,))
 
 
@@ -174,6 +179,7 @@ def coordinator(role,*,native=False):
     if stem=='mouth-calibration':return MCL.KIND
     if native and stem=='optical-light-design-intent':return 'environment-light-authoring-request'
     if native and stem=='optical-physical-light-intent':return 'optical-physical-light-request'
+    if native and stem in ('optical-environment-measurement-intent','optical-actor-coverage-intent','optical-actor-depth-intent'):return MR.KIND
     if native and stem=='optical-environment-package':
         from render import native_environment_package as NEP
         return NEP.MODE
@@ -210,7 +216,13 @@ def exact_roles(role,kinds,*,native=False):
     if mode==MCL.KIND:return Counter(kinds)==Counter({'asset-pack':1,'approved-multiview-asset-pack':1,'multiview-component-catalog':1,'component-materialized':1})
     if mode==OFH.KIND:
         C=Counter(kinds);return all(C[k]==1 for k in OFH.BASE) and C['asset-pack']==C['skeleton']>0 and set(C)==set(OFH.BASE)|{'asset-pack','skeleton'}
-    if mode in M.MODES:M.roles(mode,kinds);return True
+    if mode==MR.KIND:
+        target={'optical-environment-measurement-intent':EV.OBS_KIND,'optical-actor-coverage-intent':N.COVER,'optical-actor-depth-intent':N.DEPTH}[role]
+        return MR.source_roles(kinds)==target
+    if mode in M.MODES:
+        M.roles(mode,kinds)
+        if mode in MR.MODES:return kinds[-1]==(MR.KIND if native else M.INTENT)
+        return True
     if mode in CA.MODES:CA.roles(mode,kinds);return True
     if mode==SSV.KIND:SSV.roles(kinds);return True
     if mode=='optical-physical-light-request':L.roles([*kinds,'optical-physical-light-request']);return True
@@ -249,6 +261,8 @@ OWNERS={g for d in GATES.values() for g,v in d.items() if v=='owner-1'}|{'enviro
 REVIEWERS={g for d in GATES.values() for g,v in d.items() if v=='review-1'}
 
 GATES[M.INTENT]={'optical-metric-input':M.RULES}
+GATES[MR.KIND]={'metric-request':MR.RULES,MR.OWNER:MR.OWNER_RULE,MR.REVIEW:MR.REVIEW_RULE}
+OWNERS.add(MR.OWNER);REVIEWERS.add(MR.REVIEW)
 for k in M.MODES:GATES[k]['optical-metric-writer']=M.RULES
 
 for k,g in [(ER.KIND,'production-visual'),(N.KIND,'production-depth'),(N.COVER,'independent-observer'),(N.DEPTH,'independent-observer'),(EV.KIND,'production-visual'),(EV.RAW_KIND,'source-art'),(EV.OBS_KIND,'independent-depth')]:GATES[k][g]=MP.RULES

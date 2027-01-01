@@ -309,6 +309,10 @@ def declaration(mode,sid,params):
         need(set(params)=={"output_id","fps","shot","i"},"exact independent full-shadow scope")
         j=params["output_id"];o=dict(id=j,kind=mode,path=f"source-shadow/{j}.json",fps=params["fps"],shot=params["shot"],frames=[params["i"],params["i"]],logical="all")
         S.declaration(o);return S.WORKER,"visual-qc",[o]
+    if mode==RUN.OPTICAL_METRIC_REQUEST_MODE:
+        from render import optical_metric_request as OMR
+        need(set(params)=={'output_id','fps','shot','i','logical'},'exact scoped independent native metric request')
+        return OMR.WORKER,'visual-qc',[OMR.declaration(params['output_id'],params['fps'],params['shot'],params['i'],params['logical'])]
     if mode==RUN.OPTICAL_LIGHT_REQUEST_MODE:
         from render import optical_light_request as OLR
         need(set(params)=={'output_id','fps','shot','i'},'exact scoped independent physical measurement request')
@@ -955,6 +959,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from render import source_shadow_proof as S
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};S.roles([kinds[i] for i in selected])
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'source shadow rate outside project')
+        if mode==RUN.OPTICAL_METRIC_REQUEST_MODE:
+            from render import optical_metric_request as OMR
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};OMR.source_roles([kinds[i] for i in selected]);need(set(selected)==available,'exact scoped native metric request selected sources, no semantic guards')
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'native metric request rate outside project')
         if mode==RUN.OPTICAL_LIGHT_REQUEST_MODE:
             from render import optical_light_request as OLR,optical_physical_light as L
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};L.roles([kinds[i] for i in selected]+[OLR.KIND]);need(set(selected)==available,'exact scoped current physical light request roles, no semantic guards')

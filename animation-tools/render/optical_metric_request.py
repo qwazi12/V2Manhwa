@@ -26,6 +26,14 @@ def check(o):
     need(o==declaration(o['id'],o['fps'],o['shot'],o['frames'][0],o['logical']),'exact scoped independent metric request declaration')
     return o
 
+def source_roles(kinds):
+    modes=[]
+    for mode in MODES:
+        try:M.roles(mode,[*kinds,KIND]);modes.append(mode)
+        except (ValueError,TypeError,KeyError):pass
+    need(len(modes)==1,'exact one native metric request source role roster')
+    return modes[0]
+
 def context(m,c,rec,ids,guards,o):
     check(o);M.Q.no_drafts(rec);need(all(rec[i][1]['kind']=='code' for i in guards),'metric request guards must be code only')
     try:g=NLA.grant(m)
@@ -37,7 +45,7 @@ def context(m,c,rec,ids,guards,o):
     need(len(hits)==1,'exact one declared independent native metric consumer')
     s,p=hits[0];mode=p['kind'];M.declaration(mode,p)
     need(s.get('run')==['{py}',M.WORKER,mode] and not s.get('diagnostic') and s['inputs']==[*ids,o['id']] and all(p[k]==o[k] for k in ('fps','shot','frames','logical')),'foreign native metric consumer or exact clock/role')
-    M.roles(mode,[rec[i][1]['kind'] for i in ids]+[KIND])
+    need(source_roles([rec[i][1]['kind'] for i in ids])==mode,'native metric consumer differs from selected source roles')
     qi=M.one(rec,ids,'renderrequest');pi=M.one(rec,ids,M.ER.KIND)
     need(NEP.source_scope(m,c,pi),'late native request requires exact independently reviewed native environment package')
     pin=lambda i:PC.pin(rec[i][1]);read=lambda i:M.RPV.jd(rec,i)
