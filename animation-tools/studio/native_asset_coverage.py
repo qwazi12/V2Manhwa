@@ -13,6 +13,10 @@ from pathlib import Path
 # kinds, a JSON suffix, arbitrary files or renderer labels.
 # kind : (exact trusted modes, document format, required machine/human gates)
 OWNERS={
+ 'chapter-source-record':(('chapter-current-source-replay',),'chapter-source-record-1',('source-context',)),
+ 'series-research':(('series-research',),'series-research-1',('series-research',)),
+ 'series-research-continuity':(('series-research-continuity',),'series-research-continuity-1',('series-research-continuity',)),
+ 'approved-chapter-coverage':(('approved-chapter-coverage',),'approved-chapter-coverage-1',('approved-chapter-coverage',)),
  'story-source':(('normalize-source',),'story-source-1',('normalize-source',)),
  'story-reading':(('normalize-reading',),'reading-1',('normalize-reading',)),
  'plan-2':(('compile-plan','reviewed-narration-plan'),'plan-2',('plan',)),
@@ -133,7 +137,7 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
     # These source roles are already excluded by pack_from_run; even a
     # unique row for one of them was therefore explicitly requested by
     # the project and must not be discarded.
-    preexcluded={'story-source','story-reading','plan-2','reader-work-orders','reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison'}
+    preexcluded={'chapter-source-record','series-research','series-research-continuity','story-source','story-reading','plan-2','reader-work-orders','reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison'}
     cleaned=dict(pack,assets=[r for r in pack.get('assets',[]) if not (isinstance(r,dict) and set(r)=={'id'} and r['id'] in owned and owned[r['id']]['kind'] not in preexcluded and counts[r['id']]==1)])
     for i in owned:
         if i in far:
@@ -167,11 +171,16 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
         except (ValueError,TypeError,KeyError,AttributeError,OSError):pass
         (policy_rows if accept else filtered).append(f)
     plan=pre_art_scope(m,project,policy,owned,far,construction,inputs,witness)
+    from studio import native_chapter_coverage as NC
+    chapter_scope=None
+    try:chapter_scope=NC.scope(m,project,root,policy,cleaned,owned,far,construction,inputs,witness)
+    except (Exception,SystemExit) as e:issues.append(dict(code='CHAPTER COVERAGE HOLD',artifact='project',gate='coverage',detail=str(e)[:240]))
     unique={}
     for p in issues:unique[(p['code'],p.get('artifact'),p.get('gate'),p.get('detail'))]=p
-    return dict(pack=cleaned,findings=filtered,policy_rows=policy_rows,owned=owned,policy_blockers=list(unique.values()),pre_art_plan=plan)
+    return dict(pack=cleaned,findings=filtered,policy_rows=policy_rows,owned=owned,policy_blockers=list(unique.values()),pre_art_plan=plan,chapter_scope=chapter_scope)
 
 def defer(obligation,projection):
     """Never clear/settle the obligation; only defer exact missing legacy
     plan work for a currently independently verified source-only constructor."""
-    return bool(projection['pre_art_plan'] and obligation.get('artifact')==projection['pre_art_plan'] and obligation.get('role')=='plan' and obligation.get('state')=='MISSING' and (obligation.get('rule') in PRE_ART_RULES or obligation.get('rule') is None and obligation.get('entity') in ('none:panel','none:transition')))
+    from studio import native_chapter_coverage as NC
+    return NC.defer(obligation,projection) or bool(projection['pre_art_plan'] and obligation.get('artifact')==projection['pre_art_plan'] and obligation.get('role')=='plan' and obligation.get('state')=='MISSING' and (obligation.get('rule') in PRE_ART_RULES or obligation.get('rule') is None and obligation.get('entity') in ('none:panel','none:transition')))

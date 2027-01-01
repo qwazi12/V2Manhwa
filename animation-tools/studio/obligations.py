@@ -1787,6 +1787,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         if 'native_role_selection' in pack:result['native_role_selection']=pack['native_role_selection']
         result['native_policy_evidence'] = projection['policy_rows']
         result['native_policy_blockers'] = projection['policy_blockers']
+        result['native_chapter_scope'] = projection.get('chapter_scope')
         far = set(inputs or ()).union(*[m._all_upstream(i) for i in inputs or ()])
         reached = {one_role(m, i) for i in far if i in m.d['artifacts']} - {None}
     except (Exception, SystemExit) as x:
@@ -1804,7 +1805,8 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     source_only=native_source_only_construction(construction,inputs,ks)
     pre=pre if pre and inputs is not None and pre['mode']==construction and not ks&{'motion','bake','rendered','film','video','soundtrack'} else None
     owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not N.defer(o,projection) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset')) and not pre_retime_missing_timing(o,pre)]
-    out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
+    from studio import native_chapter_coverage as NC
+    out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not NC.defer_problem(p,projection) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
     out += [row(p['code'],p.get('artifact','project'),p.get('detail',''),p.get('gate','coverage')) for p in projection['policy_blockers']]
     groups = {}
     for o in owing:
