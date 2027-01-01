@@ -12,6 +12,7 @@ from finish import art_dispatch as AD, production_cels as PC
 
 VERSION='provider-art-command-preflight-1'
 COMMAND='provider-art-command-1'
+MODEL='provider-art-model-record-1'
 
 def need(ok, detail):
     if not ok: raise ValueError(detail)
@@ -49,7 +50,38 @@ def expected_command(scope):
                 input_contract=kind,input_format=fmt,input_rule=rule,output_contract=raw,
                 transport='enrolled-fixed-art-transport',shell=False)
 
-def verify(m,scope):
+def verify_model(m,scope,by,job,adapter):
+    """Model pin is a typed record rather than an opaque named blob."""
+    rec=by['provider-model']
+    d=G.parse(m.file(rec['id']).read_bytes(),rec['sha256'],'provider model')
+    G.shape(d,'format provider model version adapter tool executable_sha256','provider model')
+    need(d['format']==MODEL and all(AD.ident(d[k]) for k in ('provider','model','adapter','tool')) and d['adapter'] not in ('dry_run','not_enrolled') and
+         (d['provider'],d['model'],d['version'],d['executable_sha256'])==(scope['provider'],scope['model'],scope['executable_version'],scope['executable_sha256']),
+         'provider model identity differs from exact command scope')
+    need(adapter is None or d['adapter']==adapter,'provider model adapter differs from expected execution adapter')
+    kind,fmt,rule,_=command_contract(scope)
+    j=G.parse(m.file(job['id']).read_bytes(),job['sha256'],'selected work order')
+    need(j.get('format')==fmt and j.get('version')==rule,'selected art job has wrong format/version')
+    if kind==PC.JOB_KIND:
+        pm=j.get('painter_model')
+        need(type(pm) is dict and isinstance(pm.get('id'),str),'missing selected painter model pin')
+        hits=[r for r in scope['source_refs'] if r['id']==pm['id']]
+        need(len(hits)==1 and pm==PC.pin(m.d['artifacts'][pm['id']]),'painter model must be selected exact job input')
+        p=G.parse(m.file(pm['id']).read_bytes(),pm['sha256'],'painter model')
+        G.shape(p,'format provider model version adapter','painter model');need(p['format']=='painter-model-1','wrong painter model format')
+    else:
+        p=j.get('model');need(type(p) is dict and p.get('tool')==d['tool'] and p.get('executable_sha256')==d['executable_sha256'],'design work order model/tool executable differs')
+        if j.get('authority')=='ENVIRONMENT_CANDIDATE_WORK_ORDER_ONLY':
+            it=j.get('intent')
+            need(type(it) is dict and isinstance(it.get('id'),str),'missing current environment dispatch intent')
+            hits=[r for r in scope['source_refs'] if r['id']==it['id']]
+            need(len(hits)==1 and hits[0]['kind']=='environment-art-dispatch-intent' and it==PC.pin(m.d['artifacts'][it['id']]),'environment intent must be selected exact job input')
+            doc=G.parse(m.file(it['id']).read_bytes(),it['sha256'],'environment dispatch intent')
+            need(doc.get('format')=='environment-art-dispatch-intent-2' and doc.get('tools')=={r['kind']:PC.pin(m.d['artifacts'][r['id']]) for r in by.values()},'environment dispatch intent tool/executable/model/command scope differs')
+    need(all(p.get(k)==d[k] for k in ('provider','model','version','adapter')),'provider model differs from selected work order')
+    return rec['sha256']
+
+def verify(m,scope,adapter=None):
     """Read current declared artifacts and independently hash actual binary.
     Must be called again at an enrolled launch boundary. No caller callbacks.
     """
@@ -65,8 +97,9 @@ def verify(m,scope):
     by={r['kind']:r for r in scope['execution_refs']}
     command=by['provider-command']; raw=m.file(command['id']).read_bytes()
     need(G.parse(raw,command['sha256'],'provider command')==expected_command(scope),'command not the exact fixed declarative art transport contract')
+    model_digest=verify_model(m,scope,by,jobs[0],adapter)
     actual=file_digest(scope['executable'])
     need(actual==by['provider-executable']['sha256']==scope['executable_sha256'],'actual executable bytes differ from approved pin')
     need(M.read_tree(m,ids)==tree,'execution/source artifacts changed during preflight')
     return dict(format=VERSION,scope_sha256=scoped,command_sha256=command['sha256'],executable_sha256=actual,
-                verified=True,may_launch=False,provider_invoked=False,limitations=['isolation/enrollment and actual billing require independent proof'])
+                model_sha256=model_digest,verified=True,may_launch=False,provider_invoked=False,limitations=['isolation/enrollment and actual billing require independent proof'])

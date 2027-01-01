@@ -53,7 +53,7 @@ def guard_current(m,a,l,r,guard,now,*,mode,root,project,test_trust=None):
         from finish import art_execution as AE
         need(Path(root).resolve()==ROOT and type(project) is dict,'foreign code/project context');n=int(r['attempt_id'].rsplit('-',1)[-1]);prepared=AE.prepare_live(m,auth['job_set']['id'],auth['jobs'],root=Path(root),project=project,adapter=auth['adapter'],attempt=n,guard=guard,now_ns=auth['issued_ns'],code_only=False)
         need(prepared.get('status')=='ELIGIBLE_TO_RESERVE' and prepared.get('authorization')==auth,'current source/owner/work authorization changed')
-        preflight=EP.verify(m,scope);need(preflight['verified'] is True and preflight['scope_sha256']==auth['scope_sha256'] and preflight['executable_sha256']==auth['executable_sha256'] and preflight['command_sha256']==auth['command_sha256'] and preflight['may_launch'] is False,'actual binary/command preflight failed')
+        preflight=EP.verify(m,scope,adapter=auth["adapter"]);need(preflight['verified'] is True and preflight['scope_sha256']==auth['scope_sha256'] and preflight['executable_sha256']==auth['executable_sha256'] and preflight['command_sha256']==auth['command_sha256'] and preflight['may_launch'] is False,'actual binary/command preflight failed')
     else:
         # Fixture data does not establish actual binary or OS isolation.
         preflight=dict(verified=False,scope_sha256=auth['scope_sha256'],executable_sha256=auth['executable_sha256'],command_sha256=auth['command_sha256'],may_launch=False)

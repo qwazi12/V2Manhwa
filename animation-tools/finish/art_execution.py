@@ -87,7 +87,7 @@ def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_n
         # declarative command, not a CLI-help/login assertion. This is also
         # rerun by the durable store before reservation and BEGIN.
         from studio.provider_executor_preflight import verify as executor_preflight
-        EP=executor_preflight(m,s)
+        EP=executor_preflight(m,s,adapter=adapter)
         check(EP['verified'] is True and EP['scope_sha256']==dec['scope_sha256'] and EP['may_launch'] is False,
               'EXECUTOR_PREFLIGHT','actual executable/command readback did not match the signed scope')
         auth=dict(format=RULES,version=RULES,project=m.project,issued_ns=now_ns,job_set=F['job_set'],jobs=sorted(job_ids),inputs=F['inputs'],
