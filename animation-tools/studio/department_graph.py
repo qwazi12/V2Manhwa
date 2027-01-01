@@ -613,7 +613,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         need(isinstance(selected,list) and selected and all(isinstance(x,str) for x in selected) and len(selected)==len(set(selected)) and set(selected)<=available,'selected role must be an actual direct dependency artifact')
         worker,dept,makes=declaration(mode,sid,q['params'])
         need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) or (mode=='environment-rank-raster' and re.fullmatch('environment-rank-[a-f0-9]{64}',o['id'])) or (mode==RUN.ORDINARY_PROP_RASTER_MODE and re.fullmatch('prop-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
-        need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
+        need(all(o['kind'] in policy['gates'] or (mode=='terminal-diagnostic-stage' and o['kind']=='report') for o in makes),'typed actual gate not registered yet')
         if profile is not None:
             prior=kinds_present;added={x['kind'] for x in makes}
             forbidden=OPT.forbidden(profile)
@@ -1014,7 +1014,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
         if mode in (RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
-        need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
+        need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         by[sid]=st;out[sid]=PC.source_outputs(st,home,policy,root)
         kinds_present.update(x['kind'] for x in out[sid])
