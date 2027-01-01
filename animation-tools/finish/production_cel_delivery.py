@@ -93,10 +93,12 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
         jid=js[0];jset=load(rec,jid);j=exact_job(declared,jset);need(declared==declaration(mode,declared['id'],j),'wrong exact native cel declaration')
         PC.approved(c,live,[*selected,*guards]);need(PC.same(jset,PC.make_jobs(Ctx(root,project,rec[jid][0],m=live,id=jid))),'stale native job data')
         if mode==PAINT:
-            di=[i for i in s if rec[i][1]['kind']==PC.DELIVERY_KIND];need(len(di)==1 and set(s)=={jid,di[0]} and j['disposition']=='PAINT_CANDIDATE','exact production delivery required, not transparent')
+            from finish import cel_independent_observer as IO
+            di=[i for i in s if rec[i][1]['kind']==PC.DELIVERY_KIND];oi=[i for i in s if rec[i][1]['kind']==IO.OBS];need(len(di)==len(oi)==1 and set(s)=={jid,di[0],oi[0]} and j['disposition']=='PAINT_CANDIDATE','exact delivery and independent actual colored observation required')
             receipt=PC.inspect_delivery(Ctx(root,project,rec[di[0]][0],m=live,id=di[0]));need(receipt['job_set']==PC.pin(rec[jid][1]),'foreign delivery')
             rows=[r for r in receipt['files'] if r['job']==j['id']];need(len(rows)==1,'exact returned paint role absent')
             r=rows[0];i=r['raw']['id'];need(i in rec and PC.pin(rec[i][1])==r['raw'] and i in live._upstream(di[0]),'foreign selected raw receipt')
+            observed=CEL.read(rec[oi[0]][0]);need(observed['bound']['job']==j['id'] and observed['bound']['inputs'][PC.RAW_KIND]==r['raw'] and observed['bound']['inputs'][PC.DELIVERY_KIND]==PC.pin(rec[di[0]][1]) and observed['bound']['inputs'][PC.JOB_KIND]==PC.pin(rec[jid][1]),'wrong observed exact colored returned bytes')
             raw=CEL.RD.steady(rec[i][0]);need(W.sha(raw)==r['sha256'] and len(raw)==r['bytes'],'actual raw bytes changed')
         else:need(s==[jid],'transparent cannot consume a provider receipt');raw=blank(j)
     CW.snapshot_same(live,c,rec,selected,guards);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']

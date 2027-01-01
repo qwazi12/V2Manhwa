@@ -355,11 +355,13 @@ def inspect_cel(c):
     need(a.get('draws',{}).get('item')==j['id'],'missing exact production job ID')
     parents={jid}
     if j['disposition']=='PAINT_CANDIDATE':
-        di=CEL.one(a,rec,DELIVERY_KIND);parents.add(di)
+        from finish import cel_independent_observer as IO
+        di=CEL.one(a,rec,DELIVERY_KIND);oi=CEL.one(a,rec,IO.OBS);parents.update((di,oi))
         receipt=inspect_delivery(Ctx(c.root,c.project,rec[di][0],m=m,id=di))
         need(receipt['job_set']==pin(rec[jid][1]),'delivery from another production job set')
         row=next((x for x in receipt['files'] if x['job']==j['id']),None)
         need(row is not None and row['sha256']==a['sha256'] and row['bytes']==p.stat().st_size,'actual cel bytes not the delivered original')
+        approved(c,m,[oi]);d=CEL.read(rec[oi][0]);need(d['bound']['job']==j['id'] and d['bound']['inputs'][RAW_KIND]==row['raw'] and d['bound']['inputs'][DELIVERY_KIND]==pin(rec[di][1]) and d['bound']['inputs'][JOB_KIND]==pin(rec[jid][1]),'wrong exact independent colored observation pixels/job')
     else:
         approved(c,m,[jid])
     need(set(noncode(a,rec))==parents,'foreign production cel parent')
@@ -379,12 +381,14 @@ def inspect_returns(c):
     jobset=CEL.read(rec[jid][0]);need(same(jobset,make_jobs(Ctx(c.root,c.project,rec[jid][0],m=m,id=jid))),'stale job set')
     d=CEL.read(c.file);keys(d,'format version job_set returns art_approved production_release','production return set')
     need(d['format']==RETURN_FORMAT and d['version']==RULES and d['job_set']==pin(rec[jid][1]) and d['art_approved'] is False and d['production_release'] is False,'wrong return authority')
+    from finish import cel_independent_observer as IO
+    si=CEL.one(a,rec,IO.SEQ);approved(c,m,[si]);seq=CEL.read(rec[si][0]);IO.sequence_review(m,rec[si][1],seq);need(seq['job_set']==pin(rec[jid][1]) and not seq['comparison']['faults'] and seq['comparison']['complete'] and {v['id'] for v in seq['cels']}=={r['cel']['id'] for r in d['returns']},'exact current independent colored sequence evidence missing')
     jobs={j['id']:j for j in jobset['jobs']}
     need(isinstance(d['returns'],list) and len(d['returns'])==len(jobs) and {x.get('job') for x in d['returns']}==set(jobs),'complete native production job roster required')
     from policy import POLICY
     rv=POLICY['gates'].get(CEL_KIND,{}).get('visual-art')
     wait(rv==RULES,'production CELV gate unconnected')
-    rows={};used={jid};pix={}
+    rows={};used={jid,si};pix={}
     for r in d['returns']:
         keys(r,'job cel','production return row');i=r['cel']['id'];need(i not in used and i in noncode(a,rec) and pin(rec[i][1])==r['cel'],'foreign/reused returned cel')
         used.add(i);j,b,measure,p=inspect_cel(Ctx(c.root,c.project,rec[i][0],m=m,id=i))

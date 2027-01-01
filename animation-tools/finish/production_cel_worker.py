@@ -79,9 +79,12 @@ def prepare_return_metadata(m,root,project,selected,guards=()):
     roles=[i for i in selected if rec[i][1]['kind']!='code']
     jobs=[i for i in roles if rec[i][1]['kind']==PC.JOB_KIND]
     cels=[i for i in roles if rec[i][1]['kind']==PC.CEL_KIND]
-    need(len(jobs)==1 and cels and len(roles)==len(cels)+1,'exact job set and selected production cels required')
+    from finish import cel_independent_observer as IO
+    seq=[i for i in roles if rec[i][1]['kind']==IO.SEQ]
+    need(len(jobs)==len(seq)==1 and cels and len(roles)==len(cels)+2,'exact job set, independent sequence and selected production cels required')
     jid=jobs[0];jobset=CEL.read(rec[jid][0]);need(exact(jobset,PC.make_jobs(Ctx(root,project,rec[jid][0],m=live,id=jid))),'edited/stale job set')
     PC.approved(c,live,[*selected,*guards])
+    q=CEL.read(rec[seq[0]][0]);IO.sequence_review(live,rec[seq[0]][1],q);need(q['job_set']==PC.pin(rec[jid][1]) and {p['id'] for p in q['cels']}==set(cels) and q['comparison']['complete'] and not q['comparison']['faults'],'wrong current independent sequence scope')
     rv=POLICY['gates'].get(PC.CEL_KIND,{}).get('visual-art');PC.wait(rv==PC.RULES,'production CELV gate not connected')
     rows={}
     for i in cels:
