@@ -1901,6 +1901,11 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         from studio import scene_global_frontier as GF
         frontier=GF.reconcile(m,project,root,policy,scene,registry,witness,raw_global,pack['files'])
         result['native_scene_global_frontier_reconciliation']=frontier
+        singleton=GF.singleton_rows(m,scene,frontier,pack['files'],result['problems'])
+        result['native_scene_false_singleton_diagnostics']=singleton
+        for f in singleton:
+            p=f['raw'];q=row(p['code'],p['about'],p['detail'])
+            if q in out:out.remove(q)
         out+=frontier['problems']
     if result['verdict'] != 'PASS' and not out and inputs is None:
         out.append(row('', 'project', f"verdict {result['verdict']}"))

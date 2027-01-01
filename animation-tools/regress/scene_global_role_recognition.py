@@ -124,6 +124,35 @@ class Tests(unittest.TestCase):
                 self.assertEqual([[x['frontier']['artifact']['id'] for x in row['frontiers']] for row in f['scenes']],[[f'local-effects-{j}'] for j in range(len(w['scenes']))])
                 self.assertEqual([x['frontiers'][0]['scope'] for x in f['scenes']],['local-construction']*len(w['scenes']))
                 self.assertFalse(f['frontier_complete']);self.assertTrue(f['problems']);self.assertTrue(probs);self.assertFalse(f['global_composition_verified'])
+    def test_only_exact_false_singleton_rows_after_complete_frontier(self):
+        # Reducer control only: disposable fixture coverage audit stands in
+        # for fully observed future media. This does not remotely or locally
+        # produce any actual positive gate witness. Actual run negative above.
+        from studio import scene_global_frontier as GF,lineage,policy as PL
+        import registry as REG
+        with tempfile.TemporaryDirectory() as temp:
+            for n,single in ((0,False),(1,True)):
+                h=Path(temp)/str(n);h.mkdir();m,P,w=fixture_graph(h,n,single=single);local_audio(m,P,w,frontier=True)
+                st=admission(w);P['stages'].append(st);z=select(m,P,st);files=OB.files_now(m)
+                a=Q.constructor_frontiers(m,P,z,files,require_lineage=False)
+                rows=[dict(scene=x['scene'],plan=x['plan'],global_frames=x['global_frames'],global_native_range=x['global_native_range'],frontiers=[dict(frontier=f,scope='local-construction',problems=[]) for f in x['frontiers']]) for x in a]
+                complete=dict(constructor=st['id'],scenes=rows,frontier_complete=True,problems=[])
+                from studio import obligations as OB2
+                p=OB2.problem('NO SHOTS','plan','the plan has no shots')
+                q=OB2.problem('NO MOVEMENT','movement','the project has no movement data, so nothing in it can be timed')
+                src=Q.read(m,'source');u=src['units'][0];k='beat' if u.get('kind')=='sentence' else 'panel'
+                v=OB2.problem('STORY NOT SHOWN',u['id'],f'this {k} is in the story and the plan neither shows it nor says specifically why it is left out')
+                unknown=OB2.problem('STORY NOT SHOWN','unknown-source-unit',v['detail'])
+                with patch.object(m,'source_ok',return_value=True):
+                    x=GF.singleton_rows(m,z,complete,files,[p,q,v,unknown])
+                    self.assertEqual([x['raw'] for x in x],[p,v])
+                    bad=dict(complete,scenes=rows[:-1]);self.assertFalse(GF.singleton_rows(m,z,bad,files,[p,v]))
+                    bad=dict(complete,frontier_complete=False);self.assertFalse(GF.singleton_rows(m,z,bad,files,[p,v]))
+                    bad=dict(complete,problems=[{'detail':'real independent receipt missing'}]);self.assertFalse(GF.singleton_rows(m,z,bad,files,[p,v]))
+                    stale=copy.deepcopy(files);stale['local-effects-0']['stale']='changed';self.assertFalse(GF.singleton_rows(m,z,complete,stale,[p,v]))
+                    with patch.object(lineage,'proven',return_value=False):
+                        failed=GF.reconcile(m,P,ROOT,PL.POLICY,z,REG.Registry(),lambda *x:None,[],files)
+                    self.assertFalse(failed['frontier_complete']);self.assertIn('lineage receipt',str(failed['problems']));self.assertFalse(GF.singleton_rows(m,z,failed,files,[p,v]))
     def test_single_canonical_source_and_original_narrator_separate(self):
         with tempfile.TemporaryDirectory() as temp:
             m,P,w=fixture_graph(Path(temp),0,single=True);local_audio(m,P,w)
