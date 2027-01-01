@@ -68,7 +68,7 @@ SUITES = {
     'swept_world_authority':'regress/swept_world_authority.py',
     'swept_world_solids':'regress/swept_world_solids.py',
     'swept_world_support':'regress/swept_world_support.py',
-    'grounded_turn_downstream_contract':'regress/grounded_turn_downstream_contract.py','grounded_turn_force_routes':'regress/grounded_turn_force_routes.py','f6_seat_cycle_force':'regress/f6_seat_cycle_force.py','f6_grounded_turn_force':'regress/f6_grounded_turn_force.py','f6_grounded_turn_trajectory':'regress/f6_grounded_turn_trajectory.py','f6_grounded_turn_record':'regress/f6_grounded_turn_record.py',
+    'grounded_turn_downstream_contract':'regress/grounded_turn_downstream_contract.py','grounded_turn_force_routes':'regress/grounded_turn_force_routes.py','f6_seat_cycle_force_work':'regress/f6_seat_cycle_force_work.py','f6_seat_cycle_force':'regress/f6_seat_cycle_force.py','f6_grounded_turn_force':'regress/f6_grounded_turn_force.py','f6_grounded_turn_trajectory':'regress/f6_grounded_turn_trajectory.py','f6_grounded_turn_record':'regress/f6_grounded_turn_record.py',
     'f6_grounded_turn_runner':'regress/f6_grounded_turn_runner.py',
     'f6_grounded_turn':'regress/f6_grounded_turn.py',
     'swept_body_authority':'regress/swept_body_authority.py',

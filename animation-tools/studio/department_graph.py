@@ -124,6 +124,13 @@ def declaration(mode,sid,params):
         from studio import department_work_roster_record as DWR
         need(set(params)=={'output_id'},'exact department work roster identity')
         return DWR.WORKER,'planning',[DWR.declaration(params['output_id'])]
+    if mode==RUN.SEAT_FORCE_MODE:
+        from motion import seat_cycle_force_work as SFW
+        need(set(params)=={'output_id'},'exact seat force procurement work role')
+        return SFW.WORKER,'motion',[SFW.declaration(params['output_id'])]
+    if mode=='seat-cycle-proof':
+        need(set(params)=={'output_id'},'exact seat diagnostic identity');i=params['output_id']
+        return 'motion/seat_cycle_record.py','motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
     if mode=='grounded-turn-proof':
         need(set(params)=={'output_id'},'exact grounded turn diagnostic identity');i=params['output_id']
         return 'motion/grounded_turn_record.py','motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
@@ -680,6 +687,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             elif mode==GTRF.REVIEW:
                 need(counts.pop('data',0)>0 and counts==Counter({GTRF.WORK:1}),'exact work plus owner source calibration observations')
             else:need(counts==Counter({GTRF.WORK:1,GTRF.REVIEW:1,'motion':1}),'exact source force authority review/work/motion')
+        if mode in ('seat-cycle-proof',RUN.SEAT_FORCE_MODE):
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
+            expected=Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':1})
+            if mode==RUN.SEAT_FORCE_MODE:expected['seat-cycle-proof']=1
+            counts.pop('report',0)
+            need(counts==expected and all(kinds[i]=='report' for i in available-set(selected)),'exact native single supported seat scope; only declared nonsemantic receipt siblings')
         if mode=='grounded-turn-proof':
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
@@ -992,8 +1006,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 st['run']=['{py}',worker,'--inputs','{inputs}','--mode','stage','--plan',plan,'--layout',layout,'--output',directory,'--diagnostic']
             else:st['run']=['{py}',worker,'--mode','proposal' if mode=='terminal-route-proposal' else 'proof','--inputs','{inputs}','--output',directory,'--diagnostic']
             st['diagnostic']=True
-        if mode==RUN.GROUND_TURN_FORCE_MODES[0]:st['diagnostic']=True
-        if mode=='grounded-turn-proof':
+        if mode in (RUN.GROUND_TURN_FORCE_MODES[0],RUN.SEAT_FORCE_MODE):st['diagnostic']=True
+        if mode in ('grounded-turn-proof','seat-cycle-proof'):
             st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}/'+q['params']['output_id'],'--diagnostic'];st['diagnostic']=True
         if mode=='precipitation-contact-budget':
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
@@ -1014,7 +1028,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
         if mode in (RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
-        legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof')
+        legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','seat-cycle-proof')
         if legacy:
             # These exact CLI workers use selected inputs plus naturally
             # checked omitted siblings; explicit coordinator guard declarations
