@@ -357,7 +357,7 @@ def create(spec_bytes,spec_sha256,home):
                     from studio import character_setup as CS
                     profile=W.exact_json(ref_bytes(s['typed_scene_design_profile'],home,'typed design profile'),'typed design profile')
                     need(type(profile) is dict,'typed design profile object required')
-                    _,expected=CS.typed(text,sr['sha256'],R,raw,profile)
+                    _,expected=CS.typed(text,sr['sha256'],R,raw,profile,rates=fps)
                     need(dispatch==expected,'candidate work differs from the exact derived character roster')
                 if dispatch is not None:
                     stage('scene-design-art-jobs','character-design',[SAS.WORK,SI.MODE,sr['stage'],di['stage']],['assets/design_dispatch.py','design-art-jobs'],[dict(id='scene-design-art-jobs',kind=DD.JOB_KIND,path=RO.scoped('scene-design-art-jobs','design-art-jobs.json'))]);stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.WORK,SI.MODE,sr['id'],di['id']]

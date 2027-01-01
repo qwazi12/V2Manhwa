@@ -4,6 +4,7 @@ Only prepare and frozen proposal verification are exercised. The run-data
 tamper checks put a hard tripwire before any stage execution.
 """
 import contextlib
+import inspect
 import io
 import json
 import sys
@@ -20,7 +21,7 @@ from studio import native_character_contract as NC, character_orders as CO
 
 
 GENERATED = dict(audio_mode='wordless', sound_mode='procedural', character_mode='native-generated',
-                 render_mode='bloodshot', environment_mode='native-generated')
+                 render_mode=inspect.signature(PC.requirements).parameters['render_mode'].default, environment_mode='native-generated')
 
 
 class Tests(unittest.TestCase):

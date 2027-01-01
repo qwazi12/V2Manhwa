@@ -268,7 +268,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
             if grounded:
                 choices=design_input('typed_scene_design_choices')
                 profile=design_input('typed_scene_design_profile')
-                character_setup,dispatch=CS.typed(text,source_ref['sha256'],read,choices,profile)
+                character_setup,dispatch=CS.typed(text,source_ref['sha256'],read,choices,profile,rates=f['fps'])
                 write('character-setup.json',character_setup)
                 if character_setup['questions']:hold('character-setup','resolve listed character questions before candidate work')
                 if profile is None:hold('character-setup','pinned design model, tool and canvas required for candidate work')
