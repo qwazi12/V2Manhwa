@@ -18,6 +18,8 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'continuity-authoring':(RUN.CONTINUITY_WORKER,'world','continuity-authoring','continuity-authoring.json'),
+ 'continuity-directives':(RUN.CONTINUITY_WORKER,'world','world-directives','world-directives.json'),
  'source-continuity':(RUN.CONTINUITY_WORKER,'world','source-continuity','source-continuity.json'),
  'continuity-compile':(RUN.CONTINUITY_WORKER,'world','continuity-world-compile','continuity-world-compile.json'),
  'reviewed-sfx-binding':(RUN.REVIEWED_SOUND_WORKER,'sound','reviewed-sfx-binding','sound/reviewed-bindings/reviewed-sfx-binding.json'),
