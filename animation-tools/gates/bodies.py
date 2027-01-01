@@ -297,6 +297,10 @@ def bound(c):
         r=AN.motion_bound(c)
         if r['rule']!='ANM-01':raise ValueError('wrong approved source motion proof rule')
         F.append(r)
+        if r['verdict']=='PASS':
+            extra=AN.moving_respiration_bound(c)
+            if any(q['rule']!='MR-01' for q in extra):raise ValueError('wrong calibrated moving physiology proof rule')
+            F.extend(extra)
     return F
 
 

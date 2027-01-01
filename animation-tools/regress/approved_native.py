@@ -15,7 +15,7 @@ from studio import native_gates as NG,run as RUN,production_contract as PC
 from gates import motion_camera
 import keys
 class Tests(unittest.TestCase):
-    def fixture(self,case,wait=False):
+    def fixture(self,case,wait=False,respiration=None):
         t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);base=Path(t.name).resolve();h=base/'project';h.mkdir()
         trust,sign=keys.make(base/'keys-temp',{'fixture-owner':'owner','fixture-reviewer':'reviewer'})
         project={'name':'fixture-approved-native','size':[160,120],'stages':[dict(id='model-source',files=[str(W.MODEL.resolve())])]}
@@ -37,6 +37,11 @@ class Tests(unittest.TestCase):
             i,j=[x*10 for x in p['timing']['actions'][a['id']]['f']]
             if a['verb']=='walk':
                 ta=round(min(1.,.35*(j-i)/240)*240);action[a['id']]=dict(source='explicit synthetic independently reviewed action timing and first-foot fixture',part='L',motion_phases=dict(start=[i,i+ta],cycle=[i+ta,j-ta],settle=[j-ta,j]))
+                if respiration is not None:
+                    from motion import moving_respiration as MR
+                    from character import skeleton as SK
+                    rigkey=case['actors'][a['actor']][0];raw=ss[rigkey];sk=SK.Skeleton(json.loads(raw))
+                    action[a['id']]['params']={MR.PARAM:dict(format=MR.FORMAT,actor=a['actor'],action=a['id'],plan_sha256=p['plan_sha256'],rig_sha256=W.sha(raw),source=copy.deepcopy(a['prov']),torso_length_m=sum(sk.length(j) for j in ('spine1','spine2','chest')),amplitude_deg=respiration['amplitude_deg'],period_s=respiration['period_s'],phase_rad=respiration['phase_rad'],chest_excursion_m=respiration['chest_excursion_m'],calibration='disposable synthetic metric posture calibration; not observed human tissue or actual source art')}
             elif wait:action[a['id']]=dict(source='explicit synthetic source idle interval',motion_phases=dict(breathe=[i,j]))
         K=dict(format=A.LA.FORMAT,source='synthetic finite current metric geometry fixture',clearance_m=c['clearance_m'],objects=c['objects'],surfaces=c['surfaces'],anchors=anchors,routes=c['routes'],default_facing={x['anchor']:x['facing'] for x in c['actors'].values()},action_bindings=action)
         B=dict(format=A.LR.FORMAT,bindings={x:y['skeleton'] for x,y in c['actors'].items()},rig_sha256={k:W.sha(v) for k,v in ss.items()})

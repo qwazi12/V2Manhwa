@@ -12,7 +12,7 @@ from finish import production_cels as PC,production_cel_worker as CW,cel_on_reco
 from grey3d.motion3_clock import MotionClock
 from studio import role_output as RO
 from manifest import Manifest
-WORKER='motion/approved_native.py';STAGE='approved-native-stage';MOTION='approved-native-motion';CAMERA='approved-native-camera';MODES=(STAGE,MOTION,CAMERA);RULES='approved-native-geometry-1'
+WORKER='motion/approved_native.py';STAGE='approved-native-stage';MOTION='approved-native-motion';CAMERA='approved-native-camera';MODES=(STAGE,MOTION,CAMERA);RULES='approved-native-geometry-2'
 need=PC.need
 def declaration(mode,i):
     need(mode in MODES and PC.AD.ident(i),'exact native metadata stage')
@@ -46,7 +46,10 @@ def stage_scope(P,L):
         need(r.get('phases'),'native explicit phase roster is missing')
         phases=AC.phases(r);i,j=r['i'];h=float(ST.clock(S).hz)
         if v=='walk':
-            need(r.get('part') in ('L','R') and not r.get('params') and not a.get('arrives'),'walk requires explicit reviewed leading foot, no unknown arrival/params')
+            from motion import moving_respiration as MR
+            params=r.get('params') or {}
+            need(r.get('part') in ('L','R') and set(params) in (set(),{MR.PARAM}) and not a.get('arrives'),'walk requires explicit reviewed leading foot, no unknown arrival/params')
+            if params:MR.model(S,r['actor'],plan=P)
             ta=min(1.,.35*(j-i)/h)*h
             need(abs(ta-round(ta))<1e-8,'walk acceleration boundaries off native clock')
             ta=round(ta)
@@ -94,6 +97,10 @@ def motion(m,c,rec,selected,guards):
             ref['character']=sk[z['skeleton']][1]['character']
         for actor,z in L['people'].items():M['skeletons'][actor]['path']=Path(paths[z['skeleton']]).name
         need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'solver has unknown/default/independently unreviewed performance declaration: '+str((M.get('unknown'),[x for x in M.get('declared',[]) if x not in S.get('declared',[])]))[:400])
+        from motion import moving_respiration as MR
+        if any(MR.PARAM in (r.get('params') or {}) for r in S['requests']):
+            independent=MR.measure(S,M,{a:sk[z['skeleton']][2] for a,z in L['people'].items()})
+            need(independent==M['solver'].get('moving_respiration_witness'),'actual moving torso/COM independently reconstructed witness differs')
         # Actual F3 verification on original pinned rig bytes. Gate layer
         # independently repeats current registered temporal/support/grasp.
         from gates import temporal,support,grasp
@@ -155,4 +162,24 @@ def motion_bound(c):
     try:rederive(c,MOTION);v='PASS';why='exact approved layout/stage, solver and source-reviewed geometry rederived; no added unknown/default'
     except (Exception,SystemExit) as e:v='FAIL';why=str(e)
     return RD.finding('ANM-01',v,why,'exact approved native source movement and no new declaration',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind='measured',source='actual independent closed native movement replay',checker=(WORKER,RULES),artifact=RD.on_record(c.m,c.id,c.file))
-REGISTRY=[dict(id='ANM-01',family='approved-native',purpose='exact source-reviewed native solver and declaration replay',applies_to=['studio'],inputs=['plan-2','metric-layout','stage','motion','skeleton'],unit='artifact',tolerance='exact independent native source, no unknown/new declaration',tolerance_source='actual current approved adaptive geometry and native numerical solver',department='motion',severity='blocking',checker=WORKER+':motion_bound',controls=[],no_control_reason='actual non-draft continuous-moving physiology remains unknown; no positive physical or source-motion approval can be claimed',faults=['approved_native:test_actual_walk_stage_motion_hold','approved_native:test_unreviewed_phase_and_idle_hold'])]
+def moving_respiration_bound(c):
+    from gates import rendered as RD
+    from motion import moving_respiration as MR
+    def row(v,why,actor,scope=(),proof=None):
+        z=RD.finding('MR-01',v,why,'exact source-calibrated moving torso proxy, actual FK and geometric COM scope',entity=actor,unit='sample',units=list(scope) if v=='PASS' else [],required=list(scope) or [actor],kind='measured',source='current registered native motion, source-reviewed stage and exact rig bytes; no true human respiration or force approval',checker=('motion/approved_native.py',MR.RULES),artifact=RD.on_record(c.m,c.id,c.file))
+        if proof is not None:z['moving_respiration_geometry']=proof
+        return z
+    try:
+        a=c.m.d['artifacts'][c.id];m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);need(a==rec[c.id][1] and not a['draft'],'wrong current approved moving physiology artifact')
+        ids,r=roles(rec,PC.selected(a),('plan-2','metric-layout','stage'));p,l,st=(r[k] for k in ('plan-2','metric-layout','stage'))
+        S=stage_context(m,c,rec,p,l,st)
+        if not any(MR.PARAM in (q.get('params') or {}) for q in S['requests']):return []
+        AAG.approved_inputs(m,c,rec,PC.selected(a),PC.guarded(a))
+        M=CEL.read(c.file);by={rec[i][1]['sha256']:rec[i][0].read_bytes() for i in ids if rec[i][1]['kind']=='skeleton'}
+        need(set(by)=={q['sha256'] for q in M['skeletons'].values()},'moving respiration exact current selected rig roster differs')
+        report=MR.measure(S,M,{w:by[q['sha256']] for w,q in M['skeletons'].items()})
+        need(report==M['solver'].get('moving_respiration_witness') and report['actors'],'actual native moving physiology witness differs')
+        need(rec==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id),'moving physiology source changed')
+        return [row('PASS','actual calibrated torso waveform, FK and segment-model COM reconstructed independently; physical tissue/perception/force proof separate',w,range(v['scope'][0],v['scope'][1]+1),v) for w,v in sorted(report['actors'].items())]
+    except (Exception,SystemExit) as e:return [row('FAIL',str(e),c.id)]
+REGISTRY=[dict(id='ANM-01',family='approved-native',purpose='exact source-reviewed native solver and declaration replay',applies_to=['studio'],inputs=['plan-2','metric-layout','stage','motion','skeleton'],unit='artifact',tolerance='exact independent native source, no unknown/new declaration',tolerance_source='actual current approved adaptive geometry and native numerical solver',department='motion',severity='blocking',checker=WORKER+':motion_bound',controls=['moving_respiration:test_two_actual_calibrated_walks'],faults=['approved_native:test_actual_walk_stage_motion_hold','approved_native:test_unreviewed_phase_and_idle_hold']),dict(id='MR-01',family='approved-native',purpose='actual source-calibrated moving torso geometry and whole-body COM native sample replay; not true human breathing, force or source visual approval',applies_to=['studio'],inputs=['motion','stage','skeleton','plan-2','moving-respiration-1'],unit='sample',tolerance='exact source-calibrated waveform; actual FK and rotation serialization error only; actual independently authored torso excursion range',tolerance_source='actual current source-reviewed calibrated geometry, rig morphology and native anatomical segment model',department='motion',severity='blocking',checker=WORKER+':moving_respiration_bound',controls=['moving_respiration:test_two_actual_calibrated_walks'],faults=['moving_respiration:test_exact_scope_forgery_and_frozen_native'])]

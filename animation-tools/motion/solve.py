@@ -35,7 +35,7 @@ import prop_acquisition as PA
 import prop_transport as PT          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.10'
+VERSION = 'mot-1.11'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -324,6 +324,17 @@ class Solver:
         continue that same pose but do not establish its source truth.
         No pose/joint-length modification, no active load or ground switch."""
         B=P.B;hz=self.hz;n=self.n;W=self.W
+        from motion import moving_respiration as MR
+        calibrated=MR.model(self.stage,P.id)
+        if calibrated is not None:
+            MR.rig(calibrated,P.path.read_bytes())
+            if any(P.id in (g.get('actor'),g.get('person')) for g in W.grips) or np.any(abs(B.lean)>1e-8) or np.any(abs(B.crouch)>1e-8) or B.flights or B.loose_from is not None:
+                raise Refused(None,'calibrated walking respiration conflicts with another posture/contact channel',actor=P.id)
+            # Apply the independently source-authored bounded geometric
+            # motion before the existing articulated COM/dynamics/IK solve.
+            # It is not a source-inferred default or measured human tissue.
+            P.moving_respiration_track=MR.lean_track(self.stage,calibrated)
+            return
         blocked=np.zeros(n,bool);authored=np.zeros(n,bool);freeze=np.zeros(n,bool)
         for r in requests:
             if r['actor']!=P.id:continue
@@ -782,6 +793,12 @@ class Solver:
 
     def pose(self, P, k, p):
         B, sk, M = P.B, P.sk, P.M; yaw = float(B.yaw[k]); lean = float(B.lean[k]) + HINGE * float(B.crouch[k]) / M['leg']; pose = dict(trunk(lean), root=dict(pos=[float(v) for v in p], yaw=yaw, pitch=.7 * lean))          # sitting lower, the hips go back and the trunk forward
+        # Separate calibrated respiration from actual gait/crouch lean.
+        # This small explicit torso flex runs inside every FK/COM/IK pose,
+        # not a post-render body offset or a source-inferred default.
+        if hasattr(P,'moving_respiration_track'):
+            for j in ('spine1','spine2','chest'):
+                pose[j]=dict(flex=lean/10+float(P.moving_respiration_track[k])/3)
         for s in 'LR':
             pose[s + 'shoulder'] = dict(flex=float(B.arm[s]['flex'][k])); pose[s + 'elbow'] = dict(flex=float(B.arm[s]['elbow'][k])); c = float(B.close[s][k])
             if c > 1e-9: pose.update(HT.blend(s,P.hand[s],c))
@@ -1369,8 +1386,14 @@ def solve(stage, skeletons):
         S.stage_sha = stage_sha(stage); M = S.run()
         if M is not None:
             json.dumps(M,allow_nan=False)
+            from motion import moving_respiration as MR
+            moving=any(MR.PARAM in (q.get('params') or {}) for q in stage['requests'])
+            if moving:
+                for a,P in S.people.items():
+                    if MR.requests_for(stage,a):M['skeletons'][a]['character']=P.sk.character
+                M['solver']['moving_respiration_witness']=MR.measure(stage,M,{a:P.path.read_bytes() for a,P in S.people.items()})
             hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step'}
-            if any(r['verb'] in hard or r['verb']=='hold_prop' for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
+            if moving or any(r['verb'] in hard or r['verb']=='hold_prop' for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
                 if gate_dir not in sys.path:sys.path.insert(0,gate_dir)

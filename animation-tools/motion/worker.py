@@ -264,6 +264,8 @@ def stage_data(entries,plan_id,layout_id,diagnostic):
         from motion import native_turn_worker as NT
         stage=NT.stage_from_record(entries,plan_id,layout_id,turn_ids[0],diagnostic=True)
     else:stage=ST.from_plan(plan,layout,narrator_disposition=raw)
+    if any('moving_respiration' in (q.get('params') or {}) for q in stage['requests']):
+        registered_code(entries,HERE/'moving_respiration.py',HERE/'solve.py',ROOT/'character'/'skeleton.py',ROOT/'gates'/'support.py')
     bad=ST.problems(stage,AC.VERBS)
     require(not bad,'metric stage refused: '+'; '.join(bad[:10]))
     if not diagnostic:require(not stage.get('declared') and not stage.get('unresolved'),'metric layout/action defaults require review before non-diagnostic motion')
