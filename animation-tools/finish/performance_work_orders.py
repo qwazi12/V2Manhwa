@@ -151,7 +151,7 @@ def prepare(m,performance_id,guide_id,root,project,*,roles,numeric_id=None):
     need(p['kind']=='performance-exposure' and g['kind']==NG.KIND,'wrong performance or native guide artifact kind')
     perf=PE.compile_registered(live,**roles)
     need(same(perf,docs[performance_id]),'registered performance differs from independent source replay')
-    input_ids=[roles[k] for k in ('source','plan','stage','motion','camera','shots','xsheet')]+list(roles['packs'].values())+list(roles.get('reader_ids',()))
+    input_ids=[roles[k] for k in ('source','plan','stage','motion','camera','shots','xsheet')]+list(roles['packs'].values())+list(roles.get('reader_ids',()))+([roles['reading_id']] if roles.get('reading_id') else [])
     need(set(input_ids)<={x['id'] for x in dependency_refs(p)},'performance artifact omits exact registered dependency')
     guide=NG.prepare(live,[x['id'] for x in g['parents']],root,project)
     need(same(guide,docs[guide_id]),'registered native guide differs from independent replay')

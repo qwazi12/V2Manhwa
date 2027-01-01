@@ -250,7 +250,7 @@ def verify(inputs,pack_raws,pins,output,source_mode='typed-text',pair_readers=No
     need(canon(compile(inputs,pack_raws,pins,source_mode,pair_readers))==output,'performance exposure differs from independent replay')
     return True
 
-def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,source_mode='typed-text',reader_ids=()):
+def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,source_mode='typed-text',reader_ids=(),reading_id=None):
     """Read current manifest data and check actual signed pack/visual witnesses.
 
     No caller-provided approved flag accepted. Output still work requirements,
@@ -258,14 +258,52 @@ def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,so
     """
     from assets import design_jobs as DJ
     from studio.manifest import Manifest
+    from studio import source_normalization as SN
+    from plan import readings as RD
     import gateset as GS,policy as PL
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed before performance planning')
     ids=dict(source=source,plan=plan,stage=stage,motion=motion,camera=camera,shots=shots,xsheet=xsheet)
-    need(len(set(ids.values())|set(packs.values())|set(reader_ids))==len(ids)+len(packs)+len(reader_ids),'duplicate registered performance parent role')
+    given=list(ids.values())+list(packs.values())+list(reader_ids)+([reading_id] if reading_id else [])
+    need(len(set(given))==len(given),'duplicate registered performance parent role')
     raw={};pins={};registered={}
     kinds=dict(source='data',plan='plan-2',stage='stage',motion='motion',camera='camera',shots='shot-plan',xsheet='xsheet')
     for k,i in ids.items():
-        ref,b=DJ.pin(m,i);need(ref['kind']==kinds[k],'wrong registered '+k+' kind');raw[k]=b;pins[k]=ref['sha256'];registered[k]=ref
+        ref,b=DJ.pin(m,i);need(ref['kind']==kinds[k] or k=='source' and ref['kind']==SN.SOURCE,'wrong registered '+k+' kind');raw[k]=b;pins[k]=ref['sha256'];registered[k]=ref
+    def parents(i):
+        result={}
+        for r in m.d['artifacts'][i]['parents']:
+            ref,b=DJ.pin(m,r['id']);need((r['version'],r['fp'],r['sha256'])==(ref['version'],ref['fingerprint'],ref['sha256']),'stale selected source/reading parent')
+            a=m.d['artifacts'][r['id']]
+            result[r['id']]=dict(path=str(m.file(r['id'])),kind=a['kind'],sha256=a['sha256'],parents=a['parents'])
+        return result
+    raw_source=source
+    if registered['source']['kind']==SN.SOURCE:
+        er=parents(source);rs=[i for i,x in er.items() if x['kind']=='data']
+        need(len(rs)==1 and all(x['kind'] in ('data','code','chapter-source-record') for x in er.values()),'normalized source lacks exact unique raw source')
+        raw_source=rs[0];ref,b=DJ.pin(m,raw_source);need(source_mode==SN.source_mode(b),'raw source mode mismatch')
+        want=SN.derive_source(er,raw_source)
+        need(W.exact_json(raw['source'],'normalized source')==want,'normalized story differs from exact raw source')
+        registered['raw_source']=ref;pins['normalized_source']=pins['source'];raw['source']=b;pins['source']=ref['sha256']
+    if reading_id:
+        need(registered['source']['kind']==SN.SOURCE,'normalized reading needs normalized source')
+        rr,b=DJ.pin(m,reading_id);need(rr['kind']==SN.READING,'wrong registered normalized reading kind')
+        er=parents(reading_id);need(source in er and raw_source in er and er[source]['kind']==SN.SOURCE,'normalized reading source lineage differs')
+        rd=[];reg=[];review=[]
+        for i,x in er.items():
+            if i in (source,raw_source) or x['kind'] in ('code','report'):continue
+            need(x['kind']=='data','foreign reading parent kind')
+            _,r=DJ.pin(m,i);d=W.exact_json(r,'reading input')
+            if d.get('format')==RD.FORMAT:rd.append(i)
+            elif d.get('format')==RD.REGISTER:reg.append(i)
+            elif d.get('format')=='reading-review-1':review.append(i)
+            else:raise Refused('unknown normalized reading input')
+        need(len(rd)==2 and len(reg)==1 and len(review)<=1,'ambiguous normalized reader pair')
+        auto=rd+reg+review
+        need(not reader_ids or list(reader_ids)==auto,'caller reader pair differs from registered normalized reading')
+        reader_ids=auto
+        want=SN.derive_reading(er,raw_source,source,rd,reg[0],review[0] if review else None)
+        need(W.exact_json(b,'normalized reading')==want,'normalized reading differs from exact registered comparison')
+        registered['reading']=rr;pins['normalized_reading']=rr['sha256']
     pair_reads=None
     if reader_ids:
         need(len(reader_ids) in (3,4),'exact two source readers and register, optional review required')
@@ -273,7 +311,7 @@ def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,so
         pair_reads=dict(responses=[r[1] for r in rr[:2]],register=W.exact_json(rr[2][1],'reader register'))
         if len(rr)==4:pair_reads['review']=W.exact_json(rr[3][1],'reading review')
         pins['readers']=reader_pins(pair_reads)
-    need({source,*reader_ids}<=m._all_upstream(plan),'registered source/reader lineage missing from plan')
+    need({source,raw_source,*reader_ids,*([reading_id] if reading_id else [])}<=m._all_upstream(plan),'registered source/reader lineage missing from plan')
     p=PF.validate_plan(raw['plan'],raw['source'],source_mode,pair_reads)
     need(p['reader']['worker']=='offline-rules' or pair_reads is not None,'sealed independent source pair missing')
     pins['packs']={};docs={};verified={};registered['packs']={}
