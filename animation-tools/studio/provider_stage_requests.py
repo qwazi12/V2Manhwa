@@ -286,10 +286,12 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     tools = V.ROLES.keys() & req.keys()
     for key,why in tool_faults(req,bound,by,out,selected,home):
         raise PC.ContractError(why)
-    for key,why in request_faults(req,bound,graph,home):
+    from studio import typed_design_requests as TD
+    checked_req,checked_bound=TD.context(project,scope,req,graph,home)
+    for key,why in request_faults(checked_req,checked_bound,graph,home):
         raise PC.ContractError(why)
     requests={key for key,kind in kinds.items() if kind==REQUEST}
-    for key,why in attestation_faults(req,bound,graph,home):
+    for key,why in attestation_faults(checked_req,checked_bound,graph,home):
         raise PC.ContractError(why)
     observations={key for key,kind in kinds.items() if kind in PDR.EVIDENCE[:3]}
     supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations)
@@ -337,4 +339,4 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
                     item.update(blocker='PROVIDER_REQUEST_SCOPE_REQUIRED',
                                 detail='Current exact approved job, ordered parents and independently verified tools required.')
         result.append(item)
-    return result
+    return result+TD.offers(project,scope,checked_req,checked_bound,graph,home,manifest=manifest)
