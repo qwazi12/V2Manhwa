@@ -161,6 +161,8 @@ def chapter_ordinary_delegate(pair,fn,files):
 SUITES = {
     'setup_standstill':'regress/setup_standstill.py',
     'typed_local_requests':'regress/typed_local_requests.py',
+    'chapter_setup_report':'regress/chapter_setup_report.py',
+    'chapter_advance':'regress/chapter_advance.py',
     'provider_stage_requests':'regress/provider_stage_requests.py',
     'prop_plan_scope':'regress/prop_plan_scope.py',
     'character_inventory':'regress/character_inventory.py',

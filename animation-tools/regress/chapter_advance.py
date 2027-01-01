@@ -14,7 +14,7 @@ class Tests(unittest.TestCase):
         self.t=tempfile.TemporaryDirectory();self.addCleanup(self.t.cleanup);self.home=Path(self.t.name).resolve()
         self.path=self.home/'chapter.json';self.out=self.home/'out';self.out.mkdir()
         self.o=C.declaration(C.WORK,'source-work')
-        self.P=dict(name='chapter-test',stages=[dict(id='source',run=['{py}',C.WORKER,C.WORK],makes=[self.o])])
+        self.P=dict(name='chapter-test',fps=[24,48,60],stages=[dict(id='source',run=['{py}',C.WORKER,C.WORK],makes=[self.o])])
         self.raw=W.canon(self.P);self.path.write_bytes(self.raw);self.sha=A.digest(self.raw)
         self.next=copy.deepcopy(self.P);self.next['stages'].append(dict(id='next',run=['{py}',C.WORKER,C.WORK],inputs=['source-work'],needs=['source'],makes=[C.declaration(C.WORK,'next-work')]))
         self.row=[dict(stage='source',state='CURRENT',makes=['source-work'])]

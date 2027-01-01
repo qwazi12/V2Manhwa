@@ -28441,11 +28441,6 @@
       "stage": 7,
       "state": "open"
     },
-    "unregistered/regress/chapter_advance.py": {
-      "owner": "Tester",
-      "stage": 7,
-      "state": "open"
-    },
     "unregistered/regress/chapter_environment_requests.py": {
       "owner": "Tester",
       "stage": 7,

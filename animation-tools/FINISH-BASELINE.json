@@ -1740,6 +1740,11 @@
     "world/world_evidence"
   ],
   "retired": {
+    "unregistered/regress/chapter_advance.py": {
+      "commit": "9eda16c6f9de099e16391e84ade3493aa3e6f35d",
+      "reason": "Suite registered",
+      "registration": "chapter_advance"
+    },
     "unregistered/regress/chapter_pipeline_requests.py": {
       "commit": "b425e447acb431f21e312c9beccc043454a028d7",
       "reason": "Suite registered",
