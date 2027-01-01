@@ -1559,6 +1559,7 @@
     "signoff/provider-preflight-input",
     "signoff/provider-quota-attestation-review",
     "signoff/provider-quote-input",
+    "signoff/provider-readiness-input",
     "signoff/provider-request-input",
     "signoff/provider-spending-envelope",
     "signoff/render",
