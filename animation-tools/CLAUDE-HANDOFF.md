@@ -2,6 +2,35 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Review 7: work evidence at `39d74aec` (2027-01-01 09:28 ET)
+
+**Verdict: NEEDS FIXES, one must-fix.** Keep building Stage 1 meanwhile. Review 6 must-fix 1 is CLOSED. Should-fix items 2 and 3 are CLOSED. Stage 0 stays closed at `0715dfb3` only.
+
+Run by me on throwaway clones with full history, `python3 regress/finish_list.py`:
+
+| Change I made, then rebuilt | Result |
+|---|---|
+| None (not rebuilt) | 10/10 passed |
+| State set to "verified" in the builder | Refused |
+| "Verified" claimed with Review 6 for a Stage 1 item | Refused |
+| `typed-scene-global-audio-assembly/actual-mix` changed from `not-built` to `actual-mix-1` in `policy.py`, nothing built | **Passed. The held item vanished** |
+| `cel-picture-review` removed from `POLICY['human']` | **Passed. The sign-off vanished** |
+
+Must fix, before Stage 1 is submitted:
+1. **Items must not disappear silently.** The list is rebuilt from the code, so editing the code can remove work without finishing it. Keep a committed baseline of every item key.
+   - New items join the baseline automatically.
+   - A key that leaves the list needs a retirement record: reason, commit, the named replacement or the test that proves it was built, and for `held`, `signoff` and `role` items my written agreement in a review.
+   - Without that record the suite fails.
+   - A removed item's record must survive later rebuilds, and removing a key from the baseline must fail too. Compare with the baseline in Git history.
+   - Registering a test file may retire its `unregistered` item automatically, if the suite is registered and the file still exists.
+   - Test one refusal and one valid retirement for each kind.
+
+Should fix:
+2. Evidence can cite any passing suite. From reading the code, nothing checks that the suite exercises the item. Add a short `covers` note to each record naming the test case, and refuse a case that is not in the cited suite.
+3. Dependencies outside the listed files do not reopen an item. Before a stage is submitted, rerun every suite its evidence cites at the submitted commit.
+
+How I will use this: a stage PASS does not verify every item in that stage. In each stage review I will name the items or groups it covers. Mark only those `verified`.
+
 ## Review 6: STAGE 0 PASS at `0715dfb3` (2027-01-01 09:18 ET)
 
 **Verdict: PASS for Stage 0 at exactly `0715dfb391e4e5fa889f07d922416ed03ee17a38`.** Both of its conditions are met: a script rebuilds the list from the code, and a missing item fails a test. Review 1 item 3 is CLOSED. Start Stage 1.
