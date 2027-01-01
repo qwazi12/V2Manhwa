@@ -19,6 +19,11 @@ Exit code | Meaning
     python3 studio/studio_app.py continue-scene --project BASE.json --project-sha256 HASH --request CURRENT_METADATA.json --request-sha256 HASH --output NEXT.json
 The continuation requests current scene-local work through the actual department graph, including motion, camera, world, actors, sound, physical work and each scene's numerical finishing preparation. It requires exact current metadata pins and source identity, creates a fresh same-folder project, and never starts a private worker or claims production authority. It is not a release or a finished studio: actual signed source, approved rig/art, independent physical, picture and sound checks, and the remaining ordinary production stages still have to pass.
 
+## During the code-only build: test without generating media
+    python3 regress/ci_source.py --list
+    python3 regress/ci_source.py --only REVIEWED_SUITE
+Use the conservative source-suite runner with explicit reviewed suite names. It checks source and named tools before launch, uses blocking media-tool stubs, and records deferred/blocked suites as not passed. It is not a sandbox for arbitrary absolute tool paths; independently read each current test before running it directly. Do not run the unrestricted registry sweep, `regress/m1.py`, `regress/f4_evidence.py`, or any fixture that creates a still, image, audio or video until the owner explicitly authorizes the media-test phase. An attempted but stopped media-capable test is not a test result. Actual owner approval and independent validation remain separate.
+
 ## Stop, pause, resume
 Stop the runner at any time (Ctrl-C or kill). Nothing half-made is published: each attempt writes into its own folder under `OUT/.staging/` and files appear in `OUT/` only when the whole stage succeeded. Run the same command again to resume: finished stages are kept (CURRENT), unfinished ones run. Staging folders left by a killed runner are removed by the next run.
 
