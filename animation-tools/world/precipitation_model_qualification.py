@@ -73,6 +73,7 @@ def request(m,c,rec,selected,guards):
     projection=None
     if SP.local_plan_record(rec,r['plan']):
         _,_,projection=SP.continuity_projection(c,m,rec,r['plan'],r['source'],r['reading'])
+        wait(projection.get('origin')!='canonical-chapter-panels','chapter-local precipitation requires canonical package/reader scene rederive in the transport and receiver model; no original-story alias')
     else:
         need({r['source'],r['reading']}<=set(PC.selected(rec[r['plan']][1])),'foreign/guard-only normalized source lineage')
     need(r['plan'] in PC.selected(rec[r['stage']][1]) and {r['stage'],*rigs}<=selected_up(r['motion']),'foreign or guard-only stage/rig lineage')

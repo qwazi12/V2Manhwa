@@ -11,7 +11,7 @@ from series import chapter_scene_asset_source as CA
 from regress.chapter_scene_runtime import case
 from regress.chapter_scene_local_metric import cases
 from plan import continuity_obligations as CO
-from world import source_state_effects as SSE
+from world import source_state_effects as SSE,continuity_record as CR
 
 class Tests(unittest.TestCase):
     def test_two_chapter_numeric_scopes(self):
@@ -24,11 +24,37 @@ class Tests(unittest.TestCase):
                     self.assertEqual(projection['source_panels'],r['source_panels']);self.assertEqual(projection['origin'],'canonical-chapter-panels')
                     self.assertEqual(projection['chapter_source'],r['source']);self.assertEqual(projection['story'],p['source'])
                     self.assertTrue(SSE.compile_obligations(projection['story'],p,r['projected_reader'])['source_reading_bound'])
-                    self.assertRaises(ValueError,SSE.compile_obligations,src,p,reader) if src!=projection['story'] else None
+                    if src!=projection['story']:self.assertRaises(ValueError,SSE.compile_obligations,src,p,reader)
                     doc=CRT.numeric_stage(*b);st=CRO.stage_scope(W.canon(p),runtime,rp,metric,mp,kit,metric['proof']['layout'],doc)
                     self.assertEqual(SP.numeric_context_values(dict(story=projection['story'],plan=p,stage=st))[1].terminal_i,r['local_native_range'][1]-r['local_native_range'][0])
                     self.assertEqual(projection['environment_material_scope_sha256'],SP.digest(doc['environment_scope']))
                     self.assertFalse(doc['environment_scope']['physical_verified'])
+                    # Actual symbolic compiler invoked behind mocked live gate
+                    # standing. No old global chapter coverage guard is used
+                    # as a substitute for the independently reviewed local plan.
+                    from regress.scene_intrinsic_binding import pin
+                    f=h/('plan-'+r['scene']+'.json');f.write_bytes(W.canon(p))
+                    rec={'p':(f,dict(pin('p','plan-2',W.sha(f.read_bytes())),draft=False,parents=[{'id':'rt'}])),
+                         'rt':(h/'not-read',dict(rp,draft=False,parents=[]))}
+                    m=NS(d=dict(artifacts={i:z[1] for i,z in rec.items()}),source_ok=lambda:True)
+                    c=NS(project={})
+                    with patch.object(SP,'continuity_projection',return_value=(projection['story'],r['projected_reader'],projection)) as live,patch.object(CR,'roles',wraps=CR.roles),patch.object(NLA.PC,'approved'):
+                        result=CR.approved_requirements(m,c,rec,['p'],[])
+                        self.assertEqual(result['obligations'],CO.derive(p));self.assertFalse(result['production_release']);live.assert_called_once()
+                        with self.assertRaises(ValueError):CR.approved_requirements(m,c,rec,['p'],['rt'])
+
+                    with tempfile.TemporaryDirectory(dir=h) as rigdir:
+                        rigpaths={}
+                        for k,z in raw[8].items():
+                            path=Path(rigdir)/(k+'.json');path.write_bytes(z);rigpaths[k]=path
+                        motion,refused=solve.solve(st,rigpaths)
+                    self.assertFalse(refused);self.assertIsNotNone(motion)
+                    material=EM.motion_material_scope(st,motion,doc['environment_scope']);self.assertFalse(material['physical_verified'])
+                    self.assertEqual(material['named_set_surfaces'],doc['environment_scope']['named_set_surfaces'])
+                    loc=p['places'][0]['id'];layout=dict(format=EM.E.BG.LAYOUT,scene=r['scene'],locations=[dict(id=loc,palette=material['palette_reference'])],shots=[dict(id=x['id'],location=loc) for x in p['shots']],surface_materials={x['surface']:x['material'] for x in material['named_set_surfaces']})
+                    bg=EM.background_material_scope(layout,loc,motion,material);self.assertFalse(bg['actual_illumination_verified'])
+                    wrong=copy.deepcopy(motion);wrong['surfaces'][0]['material_source']['sha256']='f'*64
+                    self.assertRaises(ValueError,EM.motion_material_scope,st,wrong,doc['environment_scope'])
                     for f in ('source','panel','event','origin','reader'):
                         x=copy.deepcopy(r)
                         if f=='source':x['source_units']=['foreign']
