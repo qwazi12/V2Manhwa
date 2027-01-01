@@ -24,20 +24,20 @@ class Tests(unittest.TestCase):
         for q in m['samples']:q['actors']['guard']=copy.deepcopy(initial)
         with self.assertRaises(ValueError):self.run_one([B[0],B[1],PW.canon(m),B[3]],u)
     def test_current_registered_roles_and_guard(self):
-        from studio.manifest import Manifest
+        from manifest import Manifest
         from gateset import Ctx
         from finish import production_cels as PC
         with tempfile.TemporaryDirectory() as tmp:
-            h=Path(tmp);m=Manifest(h/'manifest.json','symbolic-compile-fixture')
+            h=Path(tmp);m=Manifest(h/'manifest.json','symbolic-compile-fixture');project={'name':m.project,'stages':[]}
             _,_,_,_,_,B,u=N.Tests.controls[0]
             def put(i,k,b,parents=(),guards=(),draft=False):
-                f=h/(i+'.json');f.write_bytes(b if isinstance(b,bytes) else PW.canon(b));m.register(i,k,f.name,parents=parents,guard_parents=guards,draft=draft);return Ctx(ROOT,{},f,m=m,id=i)
+                f=h/(i+'.json');f.write_bytes(b if isinstance(b,bytes) else PW.canon(b));m.register(i,k,f.name,parents=parents,guard_parents=guards,draft=draft);return Ctx(ROOT,project,f,m=m,id=i)
             for (i,k,b,parents) in [('plan','plan-2',B[0],[]),('stage','stage',B[1],['plan']),('motion','motion',B[2],['stage']),('ledger','approved-source-continuity',B[3],['plan']),('author','approved-continuity-authoring',PW.canon(u),['plan','stage','ledger'])]:put(i,k,b,parents)
             ids=['plan','stage','motion','ledger','author']
             # Substitute only actual owner/current upstream witness boundaries;
             # real registered scope and native numerical checks remain exercised.
             with patch.object(Manifest,'source_ok',return_value=True),patch.object(PC,'approved'):
-                d=A.derive(m,ROOT,{},ids)
+                d=A.derive(m,ROOT,project,ids)
                 c=put('compiled',A.KIND,d,ids)
                 self.assertEqual(A.gate(c)[0]['verdict'],'PASS')
                 self.assertFalse(d['visual_verified']);self.assertFalse(d['physical_material_verified'])
