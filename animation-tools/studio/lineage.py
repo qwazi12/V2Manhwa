@@ -219,8 +219,13 @@ def depth_rank_matches(st,w,files):
 
 def environment_matches(st,w,files):
     try:
-        from render import environment_frame_plan as E
+        from render import environment_frame_plan as E,environment_rank_layers as ERL
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        if mode==ERL.KIND:
+            return (st.get('diagnostic') is True and w['format']==ERL.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']=='PRIVATE_ENVIRONMENT_RANK_METADATA_ONLY' and
+                w['scope']==dict(shot=o['shot'],frames=o['frames']) and [p['id'] for p in w['selected']]==st['inputs'] and
+                [p['kind'] for p in w['selected']] in (['renderrequest','environment-frame-plan','native-occlusion-observation','depth-ranked-layer-ledger'],['renderrequest','environment-frame-plan','native-occlusion-observation','depth-ranked-layer-ledger','static-shadow-receiver-design']) and
+                w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']})
         if w['format']!=E.RULES or w['mode']!=mode or w['production_eligible'] is not False or w['output']!={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']} or [p['id'] for p in w['selected']]!=st['inputs']:return False
         if mode=='environment-frame-plan':
             return st.get('diagnostic') is True and w['must_register_draft'] is True and w['authority']=='PRIVATE_ENVIRONMENT_WORK_METADATA_ONLY' and [p['kind'] for p in w['selected']] in (['renderrequest','environment-surface-package'],['renderrequest','environment-surface-package','environment-light-design']) and w['scope']=={'shot':o.get('shot'),'frames':o.get('frames'),'full':o.get('shot') in (None,'all')}

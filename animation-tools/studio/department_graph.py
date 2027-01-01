@@ -61,6 +61,11 @@ SINGLE={
  'candidate':(RUN.CANDIDATE_WORKER,'render','bloodshot-render-candidate','candidate/render-candidate.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.ENV_RANK_MODE:
+        from render import environment_rank_layers as ERL
+        need(set(params)=={'output_id','shot','i'},'exact native environment rank tick required')
+        o=dict(id=params['output_id'],kind=ERL.KIND,path=ERL.path_for(params['output_id']),shot=params['shot'],frames=[params['i'],params['i']])
+        ERL.declaration(o);return RUN.ENV_RANK_WORKER,'compositing',[o]
     if mode=='environment-frame-plan':
         from render import environment_frame_plan as EF
         need(set(params) in ({'output_id'},{'output_id','shot','frames'}),'environment work needs exact output or inclusive native shot scope')
@@ -130,6 +135,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         worker,dept,makes=declaration(mode,sid,q['params'])
         need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
         need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
+        if mode==RUN.ENV_RANK_MODE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            roles=[kinds[i] for i in selected]
+            need(roles in (['renderrequest','environment-frame-plan','native-occlusion-observation','depth-ranked-layer-ledger'],['renderrequest','environment-frame-plan','native-occlusion-observation','depth-ranked-layer-ledger','static-shadow-receiver-design']),'exact selected request/EFP/NOC/DRC and optional shadow receiver required')
         if mode in RUN.ENVIRONMENT_MODES:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             roles=[kinds[i] for i in selected]
@@ -142,7 +151,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode=='reviewed-sfx-binding' else mode],makes=makes,retries=0)
-        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+(RUN.RANK_PROVIDER_MODE,'environment-frame-plan'):st['diagnostic']=True
+        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+(RUN.RANK_PROVIDER_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE):st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())

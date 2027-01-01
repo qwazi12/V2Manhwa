@@ -77,11 +77,73 @@ class Test(unittest.TestCase):
         self.assertEqual(R.receiver_shape(d,p,l,lt,rows),{'wallface':{'base'}})
         d['receivers'][0]['rgba_sha256']='4'*64
         with self.assertRaisesRegex(PC.Invalid,'not exact observed'):R.receiver_shape(d,p,l,lt,rows)
+    def test_receiver_signature_exactness(self):
+        from regress import keys
+        import signer as SG,uuid
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);trust,people=keys.make(root/'test-keys',{'owner':'owner','reviewer':'reviewer'});out=root/'project';out.mkdir();m=Manifest(out/'manifest.json',project='original',trust=trust)
+            # Typed metadata placeholders, no actual raster or source approval.
+            for id,kind in [('pkg',R.ER.KIND),('layout','background-layout'),('light',R.EFP.LIGHT),('art','plate')]:
+                (out/(id+'.json')).write_text('{}');m.register(id,kind,id+'.json')
+            p=lambda id:R.pin(m.d['artifacts'][id])
+            source=[dict(asset=p('art'),surface_ids=['wallface'],rgba_sha256='3'*64,location='square',state={'id':'day'})]
+            d=dict(format=R.RECEIVER+'-1',package=p('pkg'),light=p('light'),layout=p('layout'),location='square',state='day',receivers=[dict(surface='wallface',asset=p('art'),rgba_sha256='3'*64,responsibility='BASE_EXCLUDES_DECLARED_STATIC_CAST_SHADOW')],authority='AUTHOR_DECLARED_UNSHADOWED_RECEIVER_FOR_STATIC_SHADOW_ONLY',owner=None,reviewer=None)
+            for role in ('owner','reviewer'):
+                k=people[role];facts=R.receiver_facts(m.project,d,m.d['artifacts']['pkg'],role)
+                facts.update(signer=k.principal,key_id=k.id,event='TEST-shadow-'+uuid.uuid4().hex,time='2000-01-01T00:00:00Z')
+                d[role]=dict(facts,sig=k.sign(SG.canon(facts)))
+            f=out/'receiver.json';f.write_bytes(R.B.canon(d));m.register('receiver',R.RECEIVER,'receiver.json',['pkg','light','layout','art'])
+            rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()}
+            self.assertEqual(R.checked_receiver(None,m,rec,'receiver',p('pkg'),p('light'),p('layout'),source),{'wallface':{'art'}})
+            d['reviewer']['evidence']='4'*64;f.write_bytes(R.B.canon(d));m.register('receiver',R.RECEIVER,'receiver.json',['pkg','light','layout','art'])
+            rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()}
+            with self.assertRaisesRegex(PC.Invalid,'wrong source scope'):R.checked_receiver(None,m,rec,'receiver',p('pkg'),p('light'),p('layout'),source)
     def test_registered_missing_roles(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);m=Manifest(root/'manifest.json',project='original');p=root/'rank.json';p.write_text('{}');m.register('rank',R.KIND,'rank.json',draft=True,shot='s',frames=[0,0])
             c=Ctx(ROOT,{'name':'original'},p,m=m,id='rank');r=R.gate(c)
             self.assertEqual(r[0]['verdict'],'FAIL')
+    def route_stage(self):
+        from studio import run as RUN
+        return dict(id='env-rank',department='compositing',diagnostic=True,inputs=['req','efp','noc','drc'],guard_inputs=[],run=['{py}',RUN.ENV_RANK_WORKER,RUN.ENV_RANK_MODE],
+            makes=[dict(id='env-rank',kind=R.KIND,path=R.path_for('env-rank'),shot='s',frames=[10,10])])
+    def test_route_is_exact_diagnostic_metadata(self):
+        from studio import run as RUN,studio_app as APP,lineage as LIN
+        s=self.route_stage();self.assertEqual(RUN.coordinator_mode(s),R.KIND);self.assertFalse(RUN.media_stage(s));self.assertTrue(APP.verify_data_graph({'stages':[s]}))
+        self.assertEqual(RUN.coordinator_execution(R.KIND),'in-process-environment-metadata')
+        o=s['makes'][0];files={o['path']:{'sha256':'1'*64}};w=dict(format=R.RULES,mode=R.KIND,must_register_draft=True,production_eligible=False,authority='PRIVATE_ENVIRONMENT_RANK_METADATA_ONLY',
+            scope={'shot':'s','frames':[10,10]},selected=[dict(id=i,kind=k) for i,k in zip(s['inputs'],['renderrequest','environment-frame-plan','native-occlusion-observation','depth-ranked-layer-ledger'])],
+            output={k:o[k] for k in ('id','kind','path')}|{'sha256':'1'*64})
+        self.assertTrue(LIN.environment_matches(s,w,files));self.assertFalse(LIN.environment_matches(s,dict(w,must_register_draft=False),files))
+        bad=copy.deepcopy(s);bad['diagnostic']=False
+        with self.assertRaises(ValueError):RUN.coordinator_mode(bad)
+        bad=copy.deepcopy(s);bad['makes'][0]['frames']=[10,11]
+        with self.assertRaises(ValueError):RUN.coordinator_mode(bad)
+    def test_exact_runner_dispatch(self):
+        from studio import run as RUN
+        s=self.route_stage()
+        with patch.object(R,'stage',return_value={'must_register_draft':True}) as worker:
+            x=RUN.coordinator_call(R.KIND,None,{},s['inputs'],[],None,declared=s['makes'][0],approved_media=False)
+            self.assertTrue(x['must_register_draft']);worker.assert_called_once();self.assertFalse(worker.call_args.kwargs['code_only'])
+    def test_department_exact_source_roles(self):
+        from studio import department_graph as D
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            p=dict(name='original environment rank',fps=24,stages=[dict(id=i,department='planning',diagnostic=True,run=['{py}','motion/worker.py'],makes=[dict(id=i,kind=k,path=i+'.json')]) for i,k in [('req','renderrequest'),('efp','environment-frame-plan'),('noc','native-occlusion-observation'),('drc','depth-ranked-layer-ledger')]])
+            req=dict(id='rank-work',mode=R.KIND,needs=['req','efp','noc','drc'],inputs=['req','efp','noc','drc'],params={'output_id':'rank-work','shot':'s','i':10})
+            a=D.extend(p,[req],root)['project'];self.assertTrue(a['stages'][-1]['diagnostic'])
+            # Two native ticks must be distinct stable paths.
+            second=dict(req,id='rank-work2',params={'output_id':'rank-work2','shot':'s','i':20})
+            b=D.extend(a,[second],root)['project'];self.assertNotEqual(a['stages'][-1]['makes'][0]['path'],b['stages'][-1]['makes'][0]['path'])
+            with self.assertRaises(ValueError):D.extend(p,[dict(req,inputs=['req','noc','efp','drc'])],root)
+    def test_registered_policy_distinct_holds(self):
+        from studio import policy as P,gateset as G,registry as REG
+        self.assertEqual(G.ROUTES[R.KIND]['environment-rank-layers'][0],R.gate)
+        self.assertEqual(G.ROUTES[R.RECEIVER]['shadow-receiver-design'][0],R.receiver_gate)
+        self.assertEqual(P.POLICY['gates'][R.KIND]['rank-consumer'],'not-built')
+        self.assertEqual(P.POLICY['gates'][R.RECEIVER]['physical-light'],'not-built')
+        self.assertNotIn(R.RECEIVER,P.POLICY['given'])
+        for row in R.REGISTRY:self.assertFalse(REG.checker_problem(row))
     def test_metadata_no_media(self):
         with patch.object(R.W,'atomic_stage',side_effect=AssertionError('no bytes')):
             with self.assertRaises(PC.Invalid):R.stage(None,None,None,[],[],None,{},code_only=True)

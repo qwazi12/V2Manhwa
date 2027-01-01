@@ -279,4 +279,4 @@ REGISTRY=[
  dict(id=RECEIVER_RULE,token='RECEIVER_RULE',family='world',department='lighting',purpose='separate independently signed unshadowed receiver source responsibility, not physical illumination',
       applies_to=['environment','material'],checker='render/environment_rank_layers.py:receiver_gate',inputs=[RECEIVER,ER.KIND,EFP.LIGHT,'plate'],unit='environment-frame',
       tolerance='exact selected source RGBA/receiver/state and independent signature',tolerance_source='registered observed source art and author declared responsibility',severity='blocking',
-      controls=['environment_rank_layers:test_shadow_receiver_exact_source'],faults=['environment_rank_layers:test_shadow_receiver_exact_source'])]
+      controls=['environment_rank_layers:test_shadow_receiver_exact_source','environment_rank_layers:test_receiver_signature_exactness'],faults=['environment_rank_layers:test_receiver_signature_exactness'])]
