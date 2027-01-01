@@ -118,6 +118,7 @@ from world import environment_layout_seed as ESEED,source_reaction_scope as REAC
 from motion import head_action_record as HEAD,hand_wave_record as WAVE,standing_bow_record as BOW,hand_point_record as POINT
 from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_scene_join_record as TSC,story_scene_native_candidate as TSN,story_scene_asset_binding as TSAB
 from series import scene_asset_source as TSAS
+from world import scene_prop_intrinsic as TSPI
 from world import finite_fracture as FFR
 from studio import renderer_profile_advice as RPA
 from gates import swept_body as SWB,swept_world_support as SWW,swept_world_solids as SWO
@@ -413,6 +414,8 @@ ROUTES={
  'standing-bow-proof':{'standing-bow':(BOW.gate,list(BOW.CODE))},
  'hand-point-proof':{'hand-point':(POINT.gate,list(POINT.CODE))},
  'typed-story-native-candidate':{'typed-story-native-candidate':(TSN.gate,NATIVE+['plan/story_scene_native_candidate.py','plan/story_scene_asset_binding.py','world/anatomical_segment_model_v1.json','plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','plan/source_location_state.py','world/source_state_effects.py','motion/layout_requirements.py','motion/layout_approved.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
+ 'typed-scene-prop-geometry-review':{'intrinsic-source-data':(TSPI.gate,SNCODE+['world/scene_prop_intrinsic.py','series/scene_asset_source.py','plan/story_scene_asset_binding.py','motion/layout_requirements.py','motion/layout.py','motion/stage.py','studio/art_terminal_verifier.py','studio/signer.py'])},
+ 'approved-typed-scene-prop-intrinsic-binding':{'intrinsic-source-binding':(TSPI.gate,SNCODE+['world/scene_prop_intrinsic.py','series/scene_asset_source.py','plan/story_scene_asset_binding.py','motion/layout_requirements.py','motion/layout.py','motion/stage.py','studio/art_terminal_verifier.py','studio/signer.py'])},
  'typed-scene-asset-source-authority':{'source-context':(TSAS.gate,SNCODE+['series/scene_asset_source.py','series/original_source_record.py','assets/original_authoring.py','assets/design_adoption.py','motion/layout_requirements.py','finish/performance_exposure.py','character/sheet.py','character/skeleton.py'])},
  'typed-scene-design-work-orders':{'source-design-work':(TSAS.gate,SNCODE+['series/scene_asset_source.py','series/original_source_record.py','assets/original_authoring.py','assets/design_adoption.py','motion/layout_requirements.py','finish/performance_exposure.py','character/sheet.py','character/skeleton.py'])},
  'typed-story-scene-asset-binding':{'typed-story-scene-asset-binding':(TSAB.gate,NATIVE+['plan/story_scene_asset_binding.py','plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','plan/source_location_state.py','world/source_state_effects.py','motion/layout_requirements.py','motion/layout.py','character/skeleton.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},

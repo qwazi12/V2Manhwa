@@ -11,13 +11,14 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders'}
+    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     if not applies(project):return
     from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_asset_binding as AB,story_scene_native_candidate as N
     from series import scene_asset_source as SAS
+    from world import scene_prop_intrinsic as SPI
     from motion import worker as W
     from studio import production_contract as PC,run as RUN,policy as PL
     stages={s['id']:s for s in project['stages']}
@@ -58,9 +59,21 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
                 upstream=typed_inputs(owners[i][0]);need(raw in upstream,'source normalization selects foreign raw source')
                 if kind=='story-reading':need(any(o['kind']=='story-source' and k in roles for k,o in upstream.items()),'independent reading selects foreign normalized source')
         else:source_authority_scope(next(iter(roles)),SAS.SOURCE)
+    def intrinsic_scope(a,mode):
+        need(a in owners,'source intrinsic role not declared in this project')
+        sid,out=owners[a];s=stages[sid];need(out['kind']==mode and s.get('run')==['{py}',SPI.WORKER,mode] and s.get('makes')==[SPI.declaration(mode,a)] and not s.get('diagnostic'),'source intrinsic role requires exact trusted non-draft producer')
+        roles=typed_inputs(sid);need(not guards[sid] and SPI.roles(mode,(o['kind'] for o in roles.values())),'exact selected non-draft intrinsic source roles required')
+        if mode==SPI.REVIEW:
+            need(all(o.get('source') is True for o in roles.values() if o['kind']=='data'),'intrinsic geometry and calibration must be directly selected independent source roots')
+            source_authority_scope(next(i for i,o in roles.items() if o['kind']==SAS.WORK),SAS.WORK)
+        else:intrinsic_scope(next(iter(roles)),SPI.REVIEW)
     currents=set()
     for i,s in stages.items():
         os_=outputs[i];kinds={o['kind'] for o in os_}
+        for mode in SPI.MODES:
+            if mode in kinds or s.get('run')==['{py}',SPI.WORKER,mode]:
+                need(len(os_)==1 and os_[0]['kind']==mode,'exact single intrinsic prop review/binding output required')
+                intrinsic_scope(os_[0]['id'],mode)
         for mode in SAS.MODES:
             if mode in kinds or s.get('run')==['{py}',SAS.WORKER,mode]:
                 need(len(os_)==1 and os_[0]['kind']==mode,'exact single source authorization/design work output required')
