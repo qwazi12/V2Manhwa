@@ -123,7 +123,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -151,6 +151,25 @@ def create(spec_bytes,spec_sha256,home):
     if type(src) is not dict or set(src)!={'format','ref'}:raise FactoryError('exact source mode and supplied source file required')
     sr=source_stage('story',src['ref']);text,q=source_text(raws[sr['id']],src['format'])
     if q and (q.get('chapter_context') or {}).get('unresolved'):hold('source','chapter context contains unresolved source evidence')
+    integrity=s.get('source_integrity_only',False);need(type(integrity) is bool,'explicit source integrity only flag')
+    if integrity:
+        from series import source_integrity as SI
+        need(q is not None and src['format']=='chapter-package' and s.get('chapter_source') is not None,'source-integrity-only needs exact chapter package/replay evidence')
+        allowed={'format','name','source','fps','chapter_source','source_integrity_only','reader_roster'}
+        need(set(s)<=allowed,'source integrity only cannot include plan/production/art/narration/retime roles')
+        cs=s['chapter_source'];need(type(cs) is dict and set(cs)=={'spec','original_refs'} and type(cs['original_refs']) is list and cs['original_refs'],'exact original chapter replay scope')
+        sp=source_stage('chapter-replay-spec',cs['spec']);rr=[]
+        for i,r in enumerate(cs['original_refs']):rr.append(source_stage('chapter-original-'+str(i),r,'panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'))
+        stage(SI.KIND,'intake',[sr['stage'],sp['stage'],*[r['stage'] for r in rr]],[RUN.SOURCE_INTEGRITY_WORKER,SI.MODE],[output(SI.KIND,SI.KIND,SI.PATH)]);stages[-1]['inputs']=[sr['id'],sp['id'],*[r['id'] for r in rr]]
+        stage('source-normalization','intake',[sr['stage'],SI.KIND],['studio/source_normalization.py','normalize-source'],[output('story-source','story-source','story-source.json')]);stages[-1]['inputs']=[sr['id'],SI.KIND]
+        if s.get('reader_roster') is not None:
+            from studio import reader_work_orders as RO
+            r=source_stage('reader-roster',s['reader_roster']);RO.roster(W.exact_json(raws[r['id']],'explicit reader roster'))
+            stage(RO.KIND,'intake',[sr['stage'],'source-normalization',r['stage'],SI.KIND],['studio/source_normalization.py',RO.KIND],[output(RO.KIND,RO.KIND,RO.PATH)]);stages[-1]['inputs']=[sr['id'],'story-source',r['id'],SI.KIND]
+        hold('source-integrity','actual independently permission-reviewed original source bytes must still pass')
+        hold('production','source-integrity diagnostic cannot authorize history, semantics, design, audio, provider, plan, motion or release')
+        project=dict(name=s['name'],fps=fps,source=dict(origin='caller-pinned factory source '+sr['sha256'],note='source integrity diagnostic only; no release permission granted'),stages=stages)
+        return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=dict(authority='SOURCE_INTEGRITY_READER_PREPARATION_ONLY',production_eligible=False),holds=holds,inputs=inputs,stage_ids=[r['id'] for r in stages])
     source_replay=None;chapter_cov=s.get('chapter_coverage',False);scene_native=s.get('scene_native_plan') is not None;derive_plan=s.get('derive_plan',False);need(type(derive_plan) is bool and not (derive_plan and (s.get('plan') is not None or s.get('scene_plan') is not None)),'derive_plan excludes supplied candidate or multi-scene route')
     need(not scene_native or (q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and s.get('plan') is None and not s.get('retime_narration')),'native scene natural source requires canonical multi-location chapter with independent reading and no fixed retime')
     need(all(s.get(k) is None or scene_native for k in ('scene_native_metrics','scene_native_world','scene_native_transition')),'scene metrics/world/transition inputs need exact native scene source schedule')
