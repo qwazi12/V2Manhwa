@@ -223,9 +223,44 @@ def verify_source_reviews(m,asset):
     for g,rv in [('source-rights',SOURCE_RIGHTS),('source-listening',SOURCE_LISTEN)]:
         r=m.verdict(aid,g,rv);need(r['evidence'][0]['source_review']['asset']==asset,'local source approval belongs to another asset declaration')
     return True
+BIND_REVIEW='local-sfx-binding-review-1'
+def binding_rights_gate(c):
+    """Recompute every explicit binding and its source rights+listening.
+    Diagnostic binding is never a permission to mix or generate media.
+    """
+    from manifest import Manifest
+    def row(v,unit,why):
+        return dict(rule='SAB-01',verdict=v,entity=unit,shot='all',frames=None,observed=str(why)[:500],
+          expected='exact causal assignment with current signed owner source and separate full source listening, no film mix authority',
+          unit='sound-cue',units=[unit] if v=='PASS' else [],missing_units=[] if v=='PASS' else [unit],
+          evidence=dict(kind='measured' if v in ('PASS','FAIL') else 'declared',source='exact registered current source binding replay',checker='finish/sound_assets.py',checker_version=BIND_REVIEW))
+    try:
+        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==KIND and a.get('draft') is True,'exact diagnostic sound binding required')
+        E={p['id']:dict(path=path,kind=b['kind'],version=b['version'],fingerprint=b['fp'],sha256=b['sha256'],parents=b['parents'],draws=b.get('draws'),draft=bool(b.get('draft'))) for p in a['parents'] for b,path in [S[p['id']]]}
+        D=selected(E);need(W.canon(D)==W.canon(WG.read(c.file)),'stale/altered exact sound binding')
+        cat={x['id']:x for x in D['catalog']}
+        owned=m.source_ok()
+        known={r['id'] for r in m.d['source']['scope']['inputs']} if owned else set()
+        owned=owned and {i for i,x in D['parents'].items() if x['kind'] in ('local-sfx-source','data')}<=known
+        out=[row('PASS' if owned else 'NEEDS REVIEW','source','Exact owner source and request scope current' if owned else 'Missing exact owner source and binding request permission')]
+        fields='id blob rights class material supplied_by original_locator acquired_on duration_samples onset_sample'.split()
+        for b in D['bindings']:
+            ok=False
+            if owned and b['status']=='CANDIDATE_LOCAL_BINDING':
+                z=cat[b['asset']]
+                try:ok=verify_source_reviews(m,{k:z[k] for k in fields})
+                except (ValueError,KeyError,TypeError,OSError):pass
+            out.append(row('PASS' if ok else 'NEEDS REVIEW',b['cue'],'Current exact documentary rights and independent full source listening for explicit cue binding; no mix approval' if ok else 'Binding or independently signed source clearance absent or unresolved'))
+        for i,u in enumerate(D['unresolved']):out.append(row('NEEDS REVIEW','unresolved:'+str(i),u['reason']))
+        need(WG.snapshot(c)[1]==S and Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'source permission or binding changed during review')
+        return out
+    except (Exception,SystemExit) as e:return [row('FAIL',c.id,e)]
+
 REGISTRY=[dict(id=i,family='sound-assets',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:gate',inputs=['sound-editorial-1','local-sfx-request-1','local-sfx-rights-1','local-sfx-source'],unit='sound-cue',tolerance='exact bytes, declared provenance, native 48k clock; rights/listening independent',tolerance_source='registered source identity and editorial cue',severity='blocking',controls=['sound_assets:test_exact_registered_metadata'],faults=['sound_assets:test_faults']) for i,p in [('SA-01','complete exact local asset and causal cue binding metadata'),('SA-02','source rights, sound identity and independent listening remain review')]]
 REGISTRY.append(dict(id='SAS-01',family='sound-assets',department='sound',purpose='exact original local SFX byte structure; no rights or acoustic approval',applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:source_gate',inputs=['local-sfx-source'],unit='source-asset',tolerance='exact bytes and bounded RIFF PCM structural metadata',tolerance_source='local registered original source',severity='blocking',controls=['sound_assets:test_source_gate'],faults=['sound_assets:test_source_gate']))
 REGISTRY.append(dict(id='SAS-02',family='sound-assets',department='sound',purpose='exact owner documentary rights and separately enrolled full local source listening',applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:source_review_gate',inputs=['local-sfx-source','local-sfx-rights-1','local documentary rights evidence'],unit='source-asset',tolerance='exact source version, current owner scope, documentary and full PCM sample clock, two signed decisions',tolerance_source='registered source bytes and actual independent human signatures',severity='blocking',controls=['sound_assets:test_source_signed_review'],faults=['sound_assets:test_source_signed_review']))
+REGISTRY.append(dict(id="SAB-01",family="sound-assets",department="sound",purpose="current owner documentary and independent listening on each exact explicit cue binding",applies_to=["studio","sound-cue"],checker="finish/sound_assets.py:binding_rights_gate",inputs=[KIND,"local-sfx-source"],unit="sound-cue",tolerance="exact source pin, current source scope, independent signatures and each assigned cue",tolerance_source="current owner source/rights plus independent source listening",severity="blocking",controls=["sound_procurement:test_binding_clearance_exact"],faults=["sound_procurement:test_binding_clearance_exact"]))
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
     try:

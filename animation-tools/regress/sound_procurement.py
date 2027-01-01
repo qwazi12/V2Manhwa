@@ -51,4 +51,40 @@ class Tests(unittest.TestCase):
             st=dict(id='procure',department=dept,run=['{py}',worker,'sound-procurement'],inputs=ids,makes=makes,diagnostic=True);project=dict(name=m.project,stages=[st]);self.assertEqual(RUN.coordinator_mode(st),'sound-procurement');self.assertFalse(RUN.media_stage(st))
             out=m.root/'.staging'/('inert-'+str(os.getpid()))/'procure-1';out.mkdir(parents=True);receipt=RUN.coordinator_call('sound-procurement',m,project,ids,[],out,declared=makes[0]);self.assertFalse(receipt['provider_authorized']);self.assertEqual(json.loads((out/P.PATH).read_bytes()),d);self.assertEqual([x.name for x in out.iterdir()],[P.PATH])
             q=m.file('proof');q.write_bytes(q.read_bytes()+b' changed');self.assertEqual(P.gate(c)[0]['verdict'],'FAIL')
+    def sign_sources(self,m,people,assets):
+        for asset in assets:
+            for w,g,rv,who in [('rights','source-rights',A.SOURCE_RIGHTS,'owner'),('listening','source-listening',A.SOURCE_LISTEN,'reviewer')]:
+                r=A.source_review_row(m,asset['blob']['id'],asset,w);m.record(asset['blob']['id'],g,'PASS',[r],rv,by=people[who])
+    def test_clearance_exact_candidate(self):
+        meta=dict(rate=48000,channels=1,samples_per_channel=9600,encoding='PCM16LE_RIFF_WAVE')
+        with tempfile.TemporaryDirectory() as t,patch.object(A,'pcm_header',return_value=meta):
+            m,ids,put,people,assets=self.project(Path(t).resolve(),0);self.sign_sources(m,people,assets)
+            d=P.build(m,ids);put('procurement',P.KIND,d,ids,draft=True);c=Ctx(R,{},m.file('procurement'),m=m,id='procurement')
+            rows=P.clearance_gate(c);good={r['entity'] for r in rows if r['verdict']=='PASS'}
+            self.assertEqual(good,{'source',*(r['cue'] for r in d['rows'])},rows)
+            self.assertFalse(d['production_eligible']);self.assertFalse(d['provider_authorized'])
+    def test_clearance_stale_or_unapproved(self):
+        with tempfile.TemporaryDirectory() as t:
+            m,ids,put,people,assets=self.project(Path(t).resolve(),0)
+            d=P.build(m,ids);put('procurement',P.KIND,d,ids,draft=True);c=Ctx(R,{},m.file('procurement'),m=m,id='procurement')
+            rows=P.clearance_gate(c);self.assertTrue(all(r['verdict']=='NEEDS REVIEW' for r in rows if r['entity']!='source'),rows)
+            bad=copy.deepcopy(d);bad['rows'].pop();put('procurement',P.KIND,bad,ids,draft=True)
+            self.assertEqual(P.clearance_gate(c)[0]['verdict'],'FAIL')
+    def test_binding_clearance_exact(self):
+        from finish import sound_editorial as E
+        meta=dict(rate=48000,channels=1,samples_per_channel=9600,encoding='PCM16LE_RIFF_WAVE')
+        with tempfile.TemporaryDirectory() as t,patch.object(A,'pcm_header',return_value=meta):
+            m,ids,put,people,assets=self.project(Path(t).resolve(),0)
+            d=P.build(m,ids);ed=E.selected(RS.entries(m,d['native_ids']))
+            put('editorial','sound-editorial',ed,d['native_ids'],draft=True)
+            request=dict(format=A.REQUEST,editorial=RS.exact_ref('editorial',m),assets=assets,assignments=[dict(cue=x['id'],asset=assets[0]['id'],asset_offset_samples=assets[0]['onset_sample']) for x in ed['cues']])
+            put('binding-request','data',request);m.source('exact inert source scope after binding request',True,people['owner'])
+            parents=['editorial','binding-request','blob','proof','rights']
+            b=A.selected(RS.entries(m,parents));put('binding',A.KIND,b,parents,draft=True);c=Ctx(R,{},m.file('binding'),m=m,id='binding')
+            before=A.binding_rights_gate(c);self.assertTrue(all(r['verdict']=='NEEDS REVIEW' for r in before if r['entity']!='source'),before)
+            self.sign_sources(m,people,assets);after=A.binding_rights_gate(c)
+            self.assertEqual({r['entity'] for r in after if r['verdict']=='PASS'},{'source',*(x['id'] for x in ed['cues'])},after)
+            self.assertFalse(b['production_eligible'])
+            bad=copy.deepcopy(b);bad['bindings'].pop();put('binding',A.KIND,bad,parents,draft=True)
+            self.assertEqual(A.binding_rights_gate(c)[0]['verdict'],'FAIL')
 if __name__=='__main__':unittest.main(verbosity=2)
