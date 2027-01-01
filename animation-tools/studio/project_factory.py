@@ -127,7 +127,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -173,6 +173,9 @@ def create(spec_bytes,spec_sha256,home):
     def state_work(chapter_stage,chapter_kind):
         stage(PS.KIND,'intake',[sr['stage'],chapter_stage],[PS.WORKER,PS.MODE],[PS.declaration(PS.KIND)]);stages[-1]['inputs']=[sr['id'],chapter_kind]
         hold(PS.KIND,'current source-only panel state work; exact identity/state and independent visual continuity review remain owed; no state reuse or source approval')
+    from studio import recurring_state_work_record as RSW
+    want_recurring=s.get('recurring_state_work_orders',False);need(type(want_recurring) is bool,'recurring state work flag must be boolean')
+    need(not want_recurring or (q is not None and s.get('chapter_source') is not None and s.get('prior_chapter') is not None and not s.get('source_integrity_only')),'explicit recurring state work needs current and exact preceding chapter source scopes')
     integrity=s.get('source_integrity_only',False);need(type(integrity) is bool,'explicit source integrity only flag')
     if integrity:
         from series import source_integrity as SI
@@ -208,7 +211,7 @@ def create(spec_bytes,spec_sha256,home):
         for i,r in enumerate(cs['original_refs']):
             kind='panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'
             raws_refs.append(source_stage('chapter-original-'+str(i),r,kind))
-        if (want_population or want_state) and q['chapter_context']['unresolved']:
+        if (want_population or want_state or want_recurring) and q['chapter_context']['unresolved']:
             # Exact original integrity can publish an evidence work list even
             # when full source semantics/normalization remain held. This is
             # a separate diagnostic branch, not replacement chapter authority.
@@ -243,6 +246,17 @@ def create(spec_bytes,spec_sha256,home):
                 else:rr.append(source_stage('prior-original-'+str(n),z,kind))
             stage('prior-chapter-source','intake',[pr['stage'],sp['stage'],*[v['stage'] for v in rr]],['plan/chapter_scene_record.py','chapter-current-source-replay'],[output('prior-chapter-source-record','chapter-source-record','prior-chapter-source-record.json')]);stages[-1]['inputs']=[pr['id'],sp['id'],*[v['id'] for v in rr]]
             stage('prior-series-research','intake',[pr['stage'],'prior-chapter-source'],['series/research_record.py','series-research'],[output('prior-series-research','series-research','prior-series-research.json')]);stages[-1]['inputs']=[pr['id'],'prior-chapter-source-record'];deps.append('prior-series-research');selected.append('prior-series-research')
+            if want_recurring:
+                # Explicit request for independently verified source metadata
+                # only; existing normal owner source/permission gates remain.
+                # Never treat earlier default-draft context as approved.
+                for st in stages:
+                    if st['id'] in ('prior-chapter-source','prior-series-research'):st['diagnostic']=False
+                from series import source_integrity as SI
+                current_stage=SI.KIND if SI.KIND in st_ids else source_replay
+                current_role=SI.KIND if current_stage==SI.KIND else 'chapter-source-record'
+                stage(RSW.KIND,'intake',[sr['stage'],current_stage,pr['stage'],'prior-series-research'],[RSW.WORKER,RSW.MODE],[RSW.declaration(RSW.KIND)]);stages[-1]['inputs']=[sr['id'],current_role,pr['id'],'prior-series-research']
+                hold(RSW.KIND,'requested independent prior source-context replay and current panel-specific state resolution; no historical state or visual approval transfer')
         elif q['chapter_context']['chapter']!=1:hold('series-history','later chapter requires exact immediate prior independently replayed source research; no invented predecessor')
         history_stage=SH.KIND;stage(history_stage,'intake',deps,['series/research_record.py',SH.MODE],[output(SH.KIND,SH.KIND,SH.PATH)]);stages[-1]['inputs']=selected
     elif s.get('prior_chapter') is not None:raise FactoryError('prior chapter supplied without canonical current chapter')

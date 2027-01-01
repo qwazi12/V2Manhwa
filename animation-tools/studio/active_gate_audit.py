@@ -22,6 +22,7 @@ LOCALIZED={
     'design-art-raw/raw-provenance':('assets/design_returns.py','DAR-01'),
     'design-art-candidate-pack/design-candidate-pack':('assets/design_returns.py','DCP-01'),
     'design-art-candidate-set/design-candidate':('assets/design_dispatch.py','DAC-01'),
+    'recurring-source-state-work/recurring-source-state-work':('studio/recurring_state_work_record.py','RECURRING-STATE-WORK-01'),
     'chapter-panel-state-work/chapter-panel-state-work':('studio/panel_state_work_record.py','PANEL-STATE-WORK-01'),
     'source-population-work-order/source-population-work-order':('studio/population_work_record.py','POPULATION-WORK-01'),
     'supplied-background-projection-request/supplied-projection-request':('world/supplied_background_projection.py','SBP-REQUEST-01'),

@@ -1338,7 +1338,7 @@ def pack_from_run(m, project, root, *, direct_inputs=None, direct_guards=None, c
     files = files_now(m)
     pack = dict(name=project.get('name'), artifacts={}, files=files, assets=[], parts=[], story=[], found=[])
     miss = lambda about, detail: pack['found'].append(problem('NOT ON RECORD', about, detail, 'plan'))
-    roles = {};source_meta={'chapter-panel-state-work':'chapter-panel-state-work-1','source-population-work-order':'source-population-work-order-1','chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','series-research-continuity':'series-research-continuity-1','reader-work-orders':'reader-work-orders-1','chapter-source-integrity':'chapter-source-integrity-1','reader-commitment-set':'reader-commit-reveal-1','reader-reveal-set':'reader-commit-reveal-1','reader-reveal-register':'reading-register-1','reader-reveal-comparison':'readings-compared-1','native-obligation-intent':'native-obligation-intent-1','audio-intent':'audio-intent-1','source-performance-requirements':'source-performance-requirements-1','source-performance-treatment':'source-performance-treatment-1'}
+    roles = {};source_meta={'recurring-source-state-work':'recurring-source-state-work-1','chapter-panel-state-work':'chapter-panel-state-work-1','source-population-work-order':'source-population-work-order-1','chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','series-research-continuity':'series-research-continuity-1','reader-work-orders':'reader-work-orders-1','chapter-source-integrity':'chapter-source-integrity-1','reader-commitment-set':'reader-commit-reveal-1','reader-reveal-set':'reader-commit-reveal-1','reader-reveal-register':'reading-register-1','reader-reveal-comparison':'readings-compared-1','native-obligation-intent':'native-obligation-intent-1','audio-intent':'audio-intent-1','source-performance-requirements':'source-performance-requirements-1','source-performance-treatment':'source-performance-treatment-1'}
     for i in files:
         roles.setdefault(one_role(m, i), []).append(i)
         # The exact typed normalization outputs are story evidence, not a
@@ -1823,8 +1823,11 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         population_meta=PW.metadata_witnesses(m,root,project,policy,registry,raw_findings)
         from studio import panel_state_work_record as PS
         panel_state_meta=PS.metadata_witnesses(m,root,project,policy,registry,raw_findings)
-        reconcile_rows=[f for f in reconcile_rows if not any(f==x['raw'] for x in population_meta+panel_state_meta)]
+        from studio import recurring_state_work_record as RS
+        recurring_state_meta=RS.metadata_witnesses(m,root,project,policy,registry,raw_findings)
+        reconcile_rows=[f for f in reconcile_rows if not any(f==x['raw'] for x in population_meta+panel_state_meta+recurring_state_meta)]
         result = reconcile(plan, optical_coverage_findings(pack,reconcile_rows), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy),native_motion=(ma,mc),native_semantic=(sa,sc),native_final=(fa,fc),native_chapter=(ca,cc))
+        result['recurring_source_state_work_metadata_identity']=recurring_state_meta
         result['chapter_panel_state_work_metadata_identity']=panel_state_meta
         result['source_population_work_metadata_identity']=population_meta # raw evidence retained, no source obligations replaced
         result['native_physical_absent_scopes']=mn

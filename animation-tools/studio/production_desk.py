@@ -174,8 +174,10 @@ class Desk:
         population_work=PW.current(m,RUN.R,self.P)
         from studio import panel_state_work_record as PS
         panel_state_work=PS.current(m,RUN.R,self.P)
+        from studio import recurring_state_work_record as RS
+        recurring_state_work=RS.current(m,RUN.R,self.P)
         q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'current manager/manifest changed during desk planning')
-        return dict(format=REPORT,project=self.P['name'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,head=q['head'],head_independently_pinned=self.manager.trusted_head is not None,queue=rows,budget=st['budget'],stage_accounting=st['stage_accounting'],owner_decisions=st['owner_decisions'],reviewer_decisions=st['reviewer_decisions'],sound_decisions=st.get('sound_decisions',[]),source_population_work=population_work,chapter_panel_state_work=panel_state_work,canonical_inventory=dict(status=self.contract['status'],faults=self.contract['structural_faults'],holds=self.contract['holds']),doctor=st['doctor'],release_ready=False,authority='COORDINATION_ONLY_NO_MEDIA_PROVIDER_OR_WORKER_EXECUTION')
+        return dict(format=REPORT,project=self.P['name'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,head=q['head'],head_independently_pinned=self.manager.trusted_head is not None,queue=rows,budget=st['budget'],stage_accounting=st['stage_accounting'],owner_decisions=st['owner_decisions'],reviewer_decisions=st['reviewer_decisions'],sound_decisions=st.get('sound_decisions',[]),source_population_work=population_work,chapter_panel_state_work=panel_state_work,recurring_source_state_work=recurring_state_work,canonical_inventory=dict(status=self.contract['status'],faults=self.contract['structural_faults'],holds=self.contract['holds']),doctor=st['doctor'],release_ready=False,authority='COORDINATION_ONLY_NO_MEDIA_PROVIDER_OR_WORKER_EXECUTION')
     def claim(self,worker,lease_ns,*,stage=None,head,retry_claim=None,repair_reason=None,execution_task_id=None,retake_artifact=None,retake_task_id=None):
         st=self.status();need(st['head']==head,'stale desk journal head; refresh')
         # A scoped recovery request is not a request for the next arbitrary

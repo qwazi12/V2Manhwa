@@ -37,7 +37,8 @@ class Tests(unittest.TestCase):
         return home,out
     def actual(self,series,who,field,old,new):
         home,pair=self.pair(series,who,field,old,new);spec=dict(format=PF.FORMAT,name=series,source=dict(format='chapter-package',ref=pair[1]['source']),chapter_source=pair[1]['chapter_source'],prior_chapter=pair[0],fps=[24,48,60]);raw=PF.canon(spec);P=PF.create(raw,W.sha(raw),home)['project'];P['stages']=P['stages'][:next(i for i,s in enumerate(P['stages']) if s['id']==SH.KIND)+1]
-        for s in P['stages']:s.pop('diagnostic',None)
+        for s in P['stages']:
+            if s['id'] in ('chapter-source','series-research','prior-chapter-source','prior-series-research',SH.KIND):s.pop('diagnostic',None)
         path=home/'series-history.json';path.write_bytes(W.canon(P));out=home/'series-history-out'
         with patch.object(MF.SG,'TRUST',Path(self.trust)):
             r,_=RUN.run(path,out,quiet=True);m=Manifest(out/'manifest.json',project=series,trust=self.trust);self.assertNotIn(SH.KIND,m.d['artifacts']);m.source(P['source']['origin'],True,by=self.people['owner']);r,_=RUN.run(path,out,quiet=True)

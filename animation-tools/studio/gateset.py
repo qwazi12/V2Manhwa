@@ -360,6 +360,9 @@ PREVIEWVISUAL=['motion/preview_visual.py','motion/preview_alignment.py','observe
 def approved_render_request_gate(c):
     from render import request_production as ARQ
     return ARQ.gate(c)
+def recurring_state_work_gate(c):
+    from studio import recurring_state_work_record as RS
+    return RS.gate(c)
 def panel_state_work_gate(c):
     from studio import panel_state_work_record as PS
     return PS.gate(c)
@@ -371,6 +374,7 @@ def department_roster_gate(c):
     return DWR.gate(c)
 
 ROUTES={
+ 'recurring-source-state-work':{'recurring-source-state-work':(recurring_state_work_gate,SNCODE+['studio/recurring_state_work_record.py','series/recurring_state_scope.py','studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
  'chapter-panel-state-work':{'chapter-panel-state-work':(panel_state_work_gate,SNCODE+['studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
  'source-population-work-order':{'source-population-work-order':(population_work_gate,SNCODE+['studio/population_work_record.py','plan/source_population_work.py','plan/source_population.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
  **{k:{'reader-protocol':(reader_commit_reveal_gate,SNCODE+['studio/reader_commit_reveal.py','studio/reader_attestation.py','studio/reader_work_orders.py','studio/manifest.py','studio/signer.py','plan/readings.py'])} for k in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison')},

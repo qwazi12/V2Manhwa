@@ -139,7 +139,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     fields={'format','name','mode','source','reader_pair','reading_review','reader_attestations','reader_roster','prior_chapter','seconds','factory'}
     need(type(spec) is dict and set(spec)<=fields and spec.get('format')==FORMAT and isinstance(spec.get('name'),str) and ID.fullmatch(spec['name']) and home.is_dir(),'invalid entry spec')
     need(spec.get('mode') in ('typed-text','chapter'),'mode must be typed-text or chapter')
-    f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','population_work_orders','panel_state_work_orders'}
+    f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','population_work_orders','panel_state_work_orders','recurring_state_work_orders'}
     need(type(f) is dict and set(f)<=allowed and 'fps' in f,'explicit factory options required; source/plan/reader overrides refused')
     seconds=spec.get('seconds');need(seconds=='natural' or type(seconds) in (int,float) and math.isfinite(seconds) and 0<seconds<36000,'explicit positive seconds or natural required')
     # Real CLI time is observed locally, never supplied by the project file.
