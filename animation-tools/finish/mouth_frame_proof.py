@@ -57,7 +57,7 @@ def phone(speech,actor,shot,interval):
     return e,p
 
 
-def expected(plan,motion,camera,sk,cal,speech,frame):
+def expected(plan,motion,camera,sk,cal,speech,frame,*,drawn_i=None,allow_partial=False):
     from finish import performance_exposure as PE
     C,interval=clock(motion,frame);i=frame['i'];actor=cal['actor']
     event,p=phone(speech,actor,frame['shot'],interval)
@@ -72,10 +72,21 @@ def expected(plan,motion,camera,sk,cal,speech,frame):
     hold(state['present'] and state['expression_role'] is not None and not state['transitions'],'unresolved expression/attention transition')
     need(cal['expression']==state['expression_role'],'wrong exact source expression')
     head=[x for x in frame['expected']['parts'] if x['actor']==actor and x['name']=='head' and x['side']=='C']
-    hold(len(head)==1 and head[0]['state']=='visible' and not head[0].get('occluded_by'),'head occlusion or visibility ambiguous')
+    hold(len(head)==1 and ((head[0]['state']=='visible' and not head[0].get('occluded_by')) or (allow_partial and head[0]['state']=='partial')),'head/mouth occlusion or visibility ambiguous')
     observed=[x for x in frame['observed']['parts'] if x['id']==head[0]['id']]
     hold(len(observed)==1 and observed[0].get('visible') is not None,'actual independent visible head observation missing')
-    s=motion['samples'][i];need(s['i']==i and sk.character==actor and actor in s['actors'],'foreign actor/native pose')
+    draw=i if drawn_i is None else drawn_i
+    need(type(draw) is int and 0<=draw<=i,'foreign actual drawn native exposure')
+    if draw!=i:
+        old=[x for x in speech['tracks'][event['event']] if x['i']==draw]
+        hold(len(old)==1 and old[0]['actor']==actor and old[0]['viseme']==p['viseme'],'held artwork comes from another viseme or source speech exposure')
+        old_scene=plan['opening']
+        for aid in V.order:
+            if V.T[aid]['effect']*per>draw:break
+            old_scene=V.after[aid]
+        old_state=PE._sample_state(old_scene['people'][actor],draw,trans)
+        hold(old_state['present'] and old_state['expression_role']==state['expression_role'] and not old_state['transitions'],'held actual mouth artwork comes from a different source expression')
+    s=motion['samples'][draw];need(s['i']==draw and sk.character==actor and actor in s['actors'],'foreign actor/native pose')
     pose=s['actors'][actor];j,axes=sk.fk_local(pose['root'],pose['local'],frames=True)
     need(np.allclose(j['head'],pose['joints']['head'],atol=SK.FK_TOL,rtol=0),'stored head position differs from canonical measured rig')
     cams=[r for r in camera['samples'][frame['shot']] if r['i']==i];need(len(cams)==1,'exact native camera missing')
@@ -94,7 +105,9 @@ def expected(plan,motion,camera,sk,cal,speech,frame):
         marks[name]=xy.tolist()
     width=float(np.linalg.norm(np.array(marks['left_corner'])-marks['right_corner']))
     hold(width>=MIN_WIDTH_PX,'mouth too small for calibrated pixel evidence')
-    return dict(actor=actor,event=event['event'],action=event['action'],source=event['source'],shot=frame['shot'],i=i,frame=frame['frame'],fps=frame['fps'],samples=interval,phone=p,expression=cal['expression'],view=cal['view'],component_role=cal['role'],head=head[0]['id'],pose_sha256=W.sha(W.canon(pose)),frame_image=frame['image'],visible_head=observed[0]['visible'],head_observation_sha256=W.sha(W.canon(observed[0])),expected_marks=marks,canvas=[w,h])
+    out=dict(actor=actor,event=event['event'],action=event['action'],source=event['source'],shot=frame['shot'],i=i,frame=frame['frame'],fps=frame['fps'],samples=interval,phone=p,expression=cal['expression'],view=cal['view'],component_role=cal['role'],head=head[0]['id'],pose_sha256=W.sha(W.canon(pose)),frame_image=frame['image'],visible_head=observed[0]['visible'],head_observation_sha256=W.sha(W.canon(observed[0])),expected_marks=marks,canvas=[w,h])
+    if drawn_i is not None:out['drawn_i']=draw
+    return out
 
 
 def evidence(scope,obs,visible=None):

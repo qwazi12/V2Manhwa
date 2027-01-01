@@ -24,20 +24,12 @@ def direct(m,ids):
 
 def key(z):return (z['actor'],z['event'],tuple(z['fps']),z['frame'],z['shot'],z['i'])
 
-def coverage(speech,motion,candidate,proofs,*,rates):
-    C=MotionClock.from_motion(motion);C.require_ticks(motion['samples'])
-    need(type(rates) is list and rates and len(set(rates))==len(rates) and set(rates)<=set((24,48,60)) and set(candidate['rates'])==set(map(str,rates)),'wrong required candidate rates')
-    actual={}
-    for r in rates:
-        step=C.export_step(r);N=len(C.full_export(r));rows=candidate['rates'][str(r)]
-        need(len(rows)==N,'missing or extra actual candidate frames')
-        for n,z in enumerate(rows):
-            need(z['n']==n and z['i']==n*step and type(z['shot']) is str and bool(z['shot']),'wrong exact native candidate frame clock')
-            actual[r,n]=z
+def required_obligations(speech,C,actual,rates):
+    """Canonical source PCM obligations for already verified actual delivery frame roster."""
     mode=speech['treatment']['mode'];want={}
     if mode in ('narrator_only','no_source_speech'):
-        need(not speech['tracks'] and not proofs,'narration/no speech cannot be converted into actor dialogue')
-        return dict(mode=mode,required=0,covered=0,proofs=[],holds=[],authority='NO_DIEGETIC_MOUTH_REQUESTS_ONLY_NO_VISUAL_OR_SOUND_APPROVAL')
+        need(not speech['tracks'],'narration/no speech cannot be converted into actor dialogue')
+        return mode,want
     hold(mode=='diegetic_dialogue','silent/unknown source speech disposition has no approved visual implementation')
     events=speech['events'];need(len({e['event'] for e in events})==len(events),'duplicate source speech event')
     hold({e['event'] for e in speech['treatment']['events']}=={e['event'] for e in events}==set(speech['tracks']),'source speech event or independently aligned phone coverage incomplete')
@@ -55,6 +47,22 @@ def coverage(speech,motion,candidate,proofs,*,rates):
                     k=(e['actor'],e['event'],(r,1),n,z['shot'],z['i'])
                     need(k not in want,'duplicate/overlapping native speaking obligation')
                     want[k]=(interval,phone,z['image_sha256'])
+    return mode,want
+
+def coverage(speech,motion,candidate,proofs,*,rates):
+    C=MotionClock.from_motion(motion);C.require_ticks(motion['samples'])
+    need(type(rates) is list and rates and len(set(rates))==len(rates) and set(rates)<=set((24,48,60)) and set(candidate['rates'])==set(map(str,rates)),'wrong required candidate rates')
+    actual={}
+    for r in rates:
+        step=C.export_step(r);N=len(C.full_export(r));rows=candidate['rates'][str(r)]
+        need(len(rows)==N,'missing or extra actual candidate frames')
+        for n,z in enumerate(rows):
+            need(z['n']==n and z['i']==n*step and type(z['shot']) is str and bool(z['shot']),'wrong exact native candidate frame clock')
+            actual[r,n]=z
+    mode,want=required_obligations(speech,C,actual,rates)
+    if mode in ('narrator_only','no_source_speech'):
+        need(not proofs,'narration/no speech cannot be converted into actor dialogue')
+        return dict(mode=mode,required=0,covered=0,proofs=[],holds=[],authority='NO_DIEGETIC_MOUTH_REQUESTS_ONLY_NO_VISUAL_OR_SOUND_APPROVAL')
     by={}
     for row in proofs:
         z=row['scope'];k=key(z)

@@ -13,7 +13,7 @@ from render import optical_qualification as Q,optical_production as OP,worker as
 from studio import media_authority as MA,observer as OB,signer as SG
 from world import background_plan as B
 ROOT=Path(__file__).resolve().parents[1]
-RULES='production-optical-review-1';ADMISSION_RULES='production-optical-admission-2'
+RULES='production-optical-review-1';ADMISSION_RULES='production-optical-admission-3'
 REVIEW=Q.REVIEW;INTENT='production-optical-independent-review-intent';ADMISSION='production-optical-mux-admission'
 REVIEW_PATH='production-optical-independent-review.json'
 FRAME_CAPABILITIES=MappingProxyType({})
@@ -38,6 +38,16 @@ def face_hand_guard(m,rec,part,guards):
     if native:PC.wait(len(found)==1,'current native optical production requires exact all-rate independent face-hand coverage')
     return found
 
+def mouth_guard(m,rec,part,guards):
+    from finish import optical_mouth as OM
+    A=m.d['artifacts'];anc=m._upstream(part)
+    native=any(A[i]['kind'] in ('c2-unsigned-package','native-character-reuse-proof') for i in anc)
+    spoken=any(A[i]['kind']=='narration' for i in anc)
+    found=[i for i in guards if rec[i][1]['kind']==OM.KIND]
+    need(len(found)<=1,'duplicate actual optical mouth coverage guard')
+    if native and spoken:PC.wait(len(found)==1,'current native spoken optical production requires exact all-rate optical mouth coverage')
+    return found
+
 def selected(m,root,project,ids,guards,o,mode):
     auth(m,project,mode,o)
     hits=[s for s in project['stages'] if s.get('makes')==[o] and s.get('run')==['{py}','render/optical_review.py',mode] and not s.get('diagnostic')]
@@ -45,7 +55,8 @@ def selected(m,root,project,ids,guards,o,mode):
     live,c,rec=CW.selected_tree(m,root,project,ids,guards);Q.no_drafts(rec)
     need([rec[i][1]['kind'] for i in ids]==(ROLES if mode==REVIEW else ADMISSION_ROLES),'foreign optical review/admission selected roles')
     facehand=face_hand_guard(live,rec,ids[-1],guards) if mode==ADMISSION else []
-    need(all(rec[i][1]['kind']=='code' or i in facehand for i in guards),'foreign optical review/admission guard role')
+    mouth=mouth_guard(live,rec,ids[-1],guards) if mode==ADMISSION else []
+    need(all(rec[i][1]['kind']=='code' or i in facehand+mouth for i in guards),'foreign optical review/admission guard role')
     PC.approved(c,live,[*ids,*guards]);return live,c,rec
 
 def review_shape(doc,refs,rows,sem,source,execution):
@@ -252,6 +263,12 @@ def prepare_admission(m,root,project,ids,guards,o):
         from narration import source_review as SR
         d0=RPV.jd(rec,facehand[0])
         need(d0['format']==FH.RULES and d0['inputs']['parts']==SR.pin(live,part) and d0['request']==refs[0] and d0['source']==refs[2] and d0['execution']==refs[3] and d0['review']==refs[4] and d0['rates']==[24,48,60] and d0['production_release'] is False,'foreign actual optical face-hand source/execution/part/rate coverage')
+    mouth=mouth_guard(live,rec,part,guards)
+    if mouth:
+        from finish import optical_mouth as OM
+        from narration import source_review as SR
+        d0=RPV.jd(rec,mouth[0])
+        need(d0['format']==OM.RULES and d0['inputs']['parts']==SR.pin(live,part) and d0['request']==refs[0] and d0['source']==refs[2] and d0['execution']==refs[3] and d0['review']==refs[4] and d0['rates']==[24,48,60] and d0['production_release'] is False,'foreign actual optical mouth source/execution/part/rate coverage')
     need(PC.selected(rec[ex][1])[:2]==[qi,src] and set((qi,src,ex))<=set(PC.selected(rec[rev][1])) and set((qi,si,src,ex,rev))<=set(PC.selected(rec[qual][1])) and set((qi,src,ex,rev))<=set(PC.selected(rec[part][1])),'qualification does not descend exact approved execution/review')
     d=admitted_descriptor(o['fps'],refs,q,F,*[RPV.jd(rec[i]) for i in (si,src,ex,rev,qual,part)])
     # Exact actual flattened input readback is separate from final decoder.

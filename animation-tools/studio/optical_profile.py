@@ -5,7 +5,7 @@ ledger, not a private rank/optical draft or an ordinary rendered candidate.
 Missing metric observation writers are explicit production role holds.
 """
 from collections import Counter
-from finish import optical_face_hand as OFH
+from finish import optical_face_hand as OFH,optical_mouth as OMC,mouth_calibration as MCL
 from render import optical_production as OP,optical_qualification as Q,optical_review as OR,optical_parts as O,optical_auxiliary as A,native_occlusion_record as N,environment_recipe as ER,environment_visual as EV
 from film import optical_master as OM
 from render import optical_physical_light as L,source_shadow_proof as SSV
@@ -18,6 +18,7 @@ WORKERS={
  O.KIND:'render/optical_parts.py',O.MASK:'render/optical_parts.py',O.PLATE:'render/optical_parts.py',O.VIDEO:'render/optical_parts.py',
  OM.INTENT:'film/optical_master.py',OM.MASTER:'film/optical_master.py'}
 WORKERS[OFH.KIND]=OFH.WORKER
+WORKERS[OMC.KIND]=OMC.WORKER
 WORKERS.update({k:M.WORKER for k in M.MODES})
 WORKERS.update({k:CA.WORKER for k in CA.MODES})
 WORKERS[L.KIND]=L.WORKER
@@ -26,7 +27,7 @@ SCOPED={L.KIND,SSV.KIND}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.D
 # Concrete writer routes now exist, but actual independent metric/visual
 # evidence and current owner approval remain unproved.
 UNBUILT={L.KIND,SSV.KIND,ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
-NONOPTICAL={'face-hand-frame-proof','face-hand-coverage','bloodshot-runtime-observation','bloodshot-render-candidate','bloodshot-backend','native-render-frame-observation','native-render-visible-acquisition','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','rendered','video','final-mux-intent'}
+NONOPTICAL={'speech-mouth-frame-proof','speech-mouth-coverage','face-hand-frame-proof','face-hand-coverage','bloodshot-runtime-observation','bloodshot-render-candidate','bloodshot-backend','native-render-frame-observation','native-render-visible-acquisition','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','rendered','video','final-mux-intent'}
 OPTICAL=(set(WORKERS)-{OM.MASTER,L.KIND,SSV.KIND}-set(M.MODES)-set(CA.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT}
 SHARED_METRIC_ROLES={'optical-environment-props','optical-environment-package-intent','optical-environment-measurement-intent','optical-camera-intent','optical-calibrated-view-delivery','optical-calibrated-view-intent','optical-calibrated-reference-intent','optical-calibrated-view-job','optical-calibrated-pose-view','optical-actor-reference','optical-actor-coverage-intent','optical-actor-depth-intent','optical-environment-package','optical-environment-layer','optical-environment-measurement','optical-environment-observation','optical-actor-coverage','optical-actor-depth','optical-occlusion','optical-light-design','optical-light-design-intent','optical-physical-light-intent','optical-physical-light-proof',SSV.KIND,SSV.INTENT}
 
@@ -108,7 +109,7 @@ def add_light_roles(r,*,optional=False,package_role='optical-environment-package
     r(SSV.INTENT,'quality',SSV.INTENT,mode='supplied',many=True,optional=True)
     r(SSV.KIND,'visual-qc',SSV.KIND,direct=(p,),any_=('optical-occlusion','optical-physical-light-proof',SSV.INTENT),many=True,optional=True,workers=(SSV.WORKER,),exact_parents=dict.fromkeys(SSV.ROLES,1))
 
-def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs=()):
+def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs=(),audio_mode='wordless'):
     p='render-request';b='layer-ledger'
     add_metric_roles(r,native=native,source_mode=source_mode)
     add_light_roles(r)
@@ -134,6 +135,10 @@ def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs
     if native:
         r('optical-face-hand-coverage','quality',OFH.KIND,direct=('plan','stage','motion','camera','picture','optical-parts',*packs,*rigs),workers=(OFH.WORKER,),exact_parents={**{k:1 for k in OFH.BASE},'asset-pack':len(packs),'skeleton':len(rigs)})
         facehand=('optical-face-hand-coverage',)
+    if native and audio_mode=='spoken':
+        r('mouth-calibration','visual-qc',MCL.KIND,many=True,optional=True,workers=(MCL.WORKER,),exact_parents={'asset-pack':1,'approved-multiview-asset-pack':1,'multiview-component-catalog':1,'component-materialized':1})
+        r('optical-mouth-coverage','quality',OMC.KIND,direct=('plan','stage','motion','camera','picture','optical-parts','audio-intent','narration',*rigs),any_=('mouth-calibration',),workers=(OMC.WORKER,))
+        facehand=facehand+('optical-mouth-coverage',)
     sound='local-sfx-master' if sound_mode=='local-sfx' else 'sound-master'
     for f in rates:
         admission=r(f'optical-admission@{f}','quality',OR.ADMISSION,direct=(p,'shots','optical-source-proof','optical-execution','optical-review','optical-qualification','optical-parts'),rate=f,guards=facehand,workers=(WORKERS[OR.ADMISSION],),exact_parents=dict.fromkeys(OR.ADMISSION_ROLES,1))
@@ -143,6 +148,8 @@ def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs
 def coordinator(role,*,native=False):
     stem=role.split('@',1)[0]
     if stem=='optical-face-hand-coverage':return OFH.KIND
+    if stem=='optical-mouth-coverage':return OMC.KIND
+    if stem=='mouth-calibration':return MCL.KIND
     if native and stem=='optical-environment-package':
         from render import native_environment_package as NEP
         return NEP.MODE
@@ -153,7 +160,7 @@ def unexpected_guards(role,selected,guards,*,native=False):
     immutable noncode guards. They cannot satisfy an actual selected art ref."""
     noncode=[(dep,x) for dep,x in guards.values() if x['kind']!='code']
     if native and role.startswith('optical-admission@'):
-        noncode=[(dep,x) for dep,x in noncode if x['kind']!=OFH.KIND]
+        noncode=[(dep,x) for dep,x in noncode if x['kind'] not in (OFH.KIND,OMC.KIND)]
     if native and role=='optical-environment-package':
         from render import native_environment_package as NEP
         kinds=set(NEP.SOURCE_KINDS)|{ER.PROP_KIND}
@@ -174,6 +181,9 @@ def exact_roles(role,kinds,*,native=False):
         # full exact source and asset pin roster.
         need_source=sum(C[k] for k in NEP.SOURCE_KINDS)>0
         return need_source and all(C[k]==1 for k in core) and set(C)<=core|set(NEP.SOURCE_KINDS)|{ER.PROP_KIND}
+    if mode==OMC.KIND:
+        C=Counter(kinds);return all(C[k]==1 for k in OMC.BASE) and C['skeleton']>0 and set(C)<=set(OMC.BASE)|{'skeleton',MCL.KIND}
+    if mode==MCL.KIND:return Counter(kinds)==Counter({'asset-pack':1,'approved-multiview-asset-pack':1,'multiview-component-catalog':1,'component-materialized':1})
     if mode==OFH.KIND:
         C=Counter(kinds);return all(C[k]==1 for k in OFH.BASE) and C['asset-pack']==C['skeleton']>0 and set(C)==set(OFH.BASE)|{'asset-pack','skeleton'}
     if mode in M.MODES:M.roles(mode,kinds);return True
@@ -207,7 +217,7 @@ GATES={
  OR.INTENT:{'optical-review-intent':OR.RULES},Q.REVIEW:{'independent-optical-production-review':OR.RULES,'production-optical-final-owner':'owner-1','production-optical-final-reviewer':'review-1'},Q.KIND:{'optical-qualification':Q.RULES},
  O.DELIVERY:{'optical-part-input':O.RULES,'optical-mask-delivery-owner':'owner-1'},O.INTENT:{'optical-part-input':O.RULES},O.MASK:{'optical-mask-copy':O.RULES},A.INTENT:{'optical-empty-plate-input':A.RULES},O.PLATE:{'optical-empty-plate-proof':A.RULES},O.VIDEO:{'optical-visual-video':A.RULES},
  O.KIND:{'optical-part-scope':O.RULES,'optical-rnd':O.RD.RULES+'+'+__import__('gates.bodies',fromlist=['RULES']).RULES},
- OFH.KIND:{'optical-face-hand-coverage':OFH.RULES},OR.ADMISSION:{'optical-mux-input':OR.ADMISSION_RULES,'production-optical-admission-owner':'owner-1'},OM.INTENT:{'optical-master-intent':OM.RULES,'production-optical-master-owner':'owner-1'}}
+ OFH.KIND:{'optical-face-hand-coverage':OFH.RULES},OMC.KIND:{'optical-mouth-coverage':OMC.RULES},OR.ADMISSION:{'optical-mux-input':OR.ADMISSION_RULES,'production-optical-admission-owner':'owner-1'},OM.INTENT:{'optical-master-intent':OM.RULES,'production-optical-master-owner':'owner-1'}}
 OWNERS={g for d in GATES.values() for g,v in d.items() if v=='owner-1'}|{'environment-art-owner'}
 REVIEWERS={g for d in GATES.values() for g,v in d.items() if v=='review-1'}
 

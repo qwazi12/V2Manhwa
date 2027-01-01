@@ -60,7 +60,7 @@ def current_masks(m,rec,parts_id,execution_pin,scope,frame):
     from studio import media_authority as MA
     from render import optical_parts as O,native_render_assets as NA
     import cv2
-    MA.active(KIND);A=m.d['artifacts'];rows={x['id']:x for x in frame['observed']['parts']};need(len(rows)==len(frame['observed']['parts']),'duplicate optical observed part')
+    MA.active(KIND,'optical-mouth-coverage');A=m.d['artifacts'];rows={x['id']:x for x in frame['observed']['parts']};need(len(rows)==len(frame['observed']['parts']),'duplicate optical observed part')
     selected=PC.selected(A[parts_id]);cache={};w,h=frame['image']['width'],frame['image']['height']
     def mask(id,role):
         k=(id,role)
@@ -76,11 +76,11 @@ def current_masks(m,rec,parts_id,execution_pin,scope,frame):
         cache[k]=z==255;return cache[k]
     return mask
 
-def derive(c,m,rec,ids,guards):
-    from render import optical_parts as O,optical_qualification as Q,raster_provenance as RPV
-    from plan import schema as X
-    role,pids,sids=direct(m,ids);PC.approved(c,m,[*ids,*guards]);A=m.d['artifacts'];read=lambda i:RPV.jd(rec,i)
-    d={k:read(i) for k,i in role.items()};plan,stage,motion,camera,picture,parts=(d[k] for k in ('plan','stage','motion','camera','picture','parts'))
+def source_scope(c,m,rec,role):
+    """Already current independently witnessed OPART lineage; never invoke its observer. Both final anatomy and dialogue gates use this exact optical draw scope."""
+    from render import optical_parts as O,raster_provenance as RPV
+    A=m.d['artifacts'];read=lambda i:RPV.jd(rec,i)
+    d={k:read(role[k]) for k in BASE.values()};plan,stage,motion,camera,picture,parts=(d[k] for k in ('plan','stage','motion','camera','picture','parts'))
     need(stage['source']['plan_sha256']==plan['plan_sha256'] and motion['parents']['stage']==W.sha(W.canon(stage)) and role['plan'] in m._upstream(role['stage']) and role['stage'] in m._upstream(role['motion']),'detached optical actual source/native pose')
     parents=PC.selected(A[role['parts']]);O.part_roles([A[i]['kind'] for i in parents]);qi,li,si,ei,vi,ii=parents[:6]
     req,src,exe,rev=(read(j) for j in (qi,si,ei,vi))
@@ -92,6 +92,21 @@ def derive(c,m,rec,ids,guards):
     # independently approved every exact mask and landmark.
     q,source,scoped=O.source_scopes(m,c,rec,qi,li,ei)
     need(set(scoped)==set(frames) and source['movement']==motion and source['camera']==camera and source['layerplan']==picture,'optical native draw evidence differs')
+    return dict(plan=plan,stage=stage,motion=motion,camera=camera,picture=picture,parts=parts,request=req,source=src,execution=exe,frames=frames,scoped=scoped)
+
+def verified_frame(context,k):
+    from render import optical_parts as O,proof_on_record as RP
+    f=context['frames'][k];ex,z,image,path=context['scoped'][k];req=context['request'];motion=context['motion'];parts=context['parts'];src=context['source']
+    bound=dict(motion=req['inputs']['movement']['sha256'],camera=req['inputs']['camera']['sha256'],plan=req['inputs']['layerplan']['sha256'],skeleton={a:x['sha256'] for a,x in motion['skeletons'].items()},layers=z['layers'],optical_source=parts['source'],optical_execution=parts['execution'],optical_review=parts['review'],story_plan=src['plan'])
+    O.frame_shape(f,ex,image,bound);need(z['candidate_image']==image,'foreign actual optical execution image')
+    need(RP.sha(RP.safe_bytes(path,RP.MAX_PNG))==image['sha256'],'actual current optical picture bytes changed after independent frame observation')
+    return ex,z,image,path
+
+def derive(c,m,rec,ids,guards):
+    from render import raster_provenance as RPV
+    from plan import schema as X
+    role,pids,sids=direct(m,ids);PC.approved(c,m,[*ids,*guards]);A=m.d['artifacts'];read=lambda i:RPV.jd(rec,i)
+    ctx=source_scope(c,m,rec,role);plan,motion,camera,parts,frames,scoped=(ctx[k] for k in ('plan','motion','camera','parts','frames','scoped'))
     packs={};skels={}
     for j in pids:
         x=read(j);a=x['actor'];need(a not in packs and j in m._upstream(role['parts']),'foreign/duplicate approved optical actor pack');packs[a]=(j,x)
@@ -100,11 +115,7 @@ def derive(c,m,rec,ids,guards):
     need(set(packs)==set(skels)==set(motion['skeletons'])=={a['id'] for a in plan['characters']},'incomplete exact optical actor registry')
     out=[];C=MotionClock.from_motion(motion);V=X.View(plan)
     for k,f in frames.items():
-        ex,z,image,path=scoped[k];i=f['i'];n=f['frame'];rate=f['fps'][0]
-        bound=dict(motion=req['inputs']['movement']['sha256'],camera=req['inputs']['camera']['sha256'],plan=req['inputs']['layerplan']['sha256'],skeleton={a:x['sha256'] for a,x in motion['skeletons'].items()},layers=z['layers'],optical_source=parts['source'],optical_execution=parts['execution'],optical_review=parts['review'],story_plan=src['plan'])
-        O.frame_shape(f,ex,image,bound);need(z['candidate_image']==image,'foreign actual optical execution image')
-        from render import proof_on_record as RP
-        need(RP.sha(RP.safe_bytes(path,RP.MAX_PNG))==image['sha256'],'actual current optical picture bytes changed after independent frame observation')
+        ex,z,image,path=verified_frame(ctx,k);i=f['i'];n=f['frame'];rate=f['fps'][0]
         mask=current_masks(m,rec,role['parts'],parts['execution'],ex,f)
         cams=[x for x in camera['samples'][f['shot']] if x['i']==i];need(len(cams)==1,'exact optical native camera missing')
         states=V.state_at(int(Fraction(i)*Fraction(*plan['fps'])/C.hz))['people'];actors=[]

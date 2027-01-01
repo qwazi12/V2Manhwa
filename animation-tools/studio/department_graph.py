@@ -194,6 +194,10 @@ def declaration(mode,sid,params):
         from studio import role_output as RO
         need(set(params)=={'output_id'},'exact ordinary auxiliary output')
         o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],'ordinary-auxiliary-recipe.json' if mode==OA.RECIPE else 'ordinary-auxiliary-paint.png'));OA.declaration(mode,o);return RUN.ORDINARY_AUX_WORKER,'compositing',[o]
+    if mode==RUN.OPTICAL_MOUTH_MODE:
+        from finish import optical_mouth as OM
+        need(set(params)=={'output_id'},'exact whole optical mouth coverage output')
+        o=dict(id=params['output_id'],kind=mode,path=mode+'.json');OM.declaration(o);return OM.WORKER,'quality',[o]
     if mode==RUN.OPTICAL_FACE_HAND_MODE:
         from finish import optical_face_hand as FH
         need(set(params)=={'output_id'},'exact whole optical face-hand coverage output')
@@ -485,6 +489,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 need(roles==AUX.roles(mode),'exact optical auxiliary selected roles')
             elif mode==OPART.MASK:need(roles==['renderrequest','bloodshotlayers',OPART.Q.EXECUTION,OPART.DELIVERY],'exact optical mask delivery roles required')
             else:OPART.part_roles(roles)
+        if mode==RUN.OPTICAL_MOUTH_MODE:
+            from studio import optical_profile as OPT
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(OPT.exact_roles('optical-mouth-coverage',[kinds[i] for i in selected],native=True),'exact current optical source/narration/part/rig and approved mouth roles')
         if mode==RUN.OPTICAL_FACE_HAND_MODE:
             from studio import optical_profile as OPT
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(OPT.exact_roles('optical-face-hand-coverage',[kinds[i] for i in selected],native=True),'exact current optical part/native source and actor pack/rig roles')

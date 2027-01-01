@@ -118,7 +118,7 @@ from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NG
 from series import research_record as SERSEARCH
 from motion import narrator_disposition as ND,native_turn_record as NTURN,elevated_step_record as ESTEP,native_turn_authority as NTSA,grounded_jump_record as GJUMP
 from finish import sound_procurement as SPQ
-from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW,mouth_frame_proof as MFP,mouth_coverage as MCV,mouth_source_requirements as MSR,face_hand_proof as FHP,face_hand_coverage as FHC,optical_face_hand as OFH
+from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW,mouth_frame_proof as MFP,mouth_coverage as MCV,mouth_source_requirements as MSR,face_hand_proof as FHP,face_hand_coverage as FHC,optical_face_hand as OFH,optical_mouth as OMC
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
 from finish import native_effect_work as NEW
@@ -290,8 +290,9 @@ ROUTES={
  OPART.KIND:{'optical-part-scope':(OPART.scope_gate,['render/optical_parts.py','render/optical_review.py','render/native_layer_provenance.py','gates/rendered.py']+OSPCODE),'optical-rnd':(OPART.rnd_gate,['render/optical_parts.py','gates/rendered.py','gates/bodies.py','render/native_layer_provenance.py','studio/observer.py']+OSPCODE)},
  OR.INTENT:{'optical-review-intent':(OR.intent_gate,['render/optical_review.py']+OSPCODE)},
  OR.REVIEW:{'independent-optical-production-review':(OR.review_gate,['render/optical_review.py','render/optical_qualification.py','render/optical_production.py']+OSPCODE)},
+ OMC.KIND:{'optical-mouth-coverage':(OMC.gate,['finish/optical_mouth.py','finish/optical_face_hand.py','finish/mouth_frame_proof.py','finish/mouth_coverage.py','finish/mouth_calibration.py','finish/speech_performance.py','finish/performance_exposure.py','finish/production_cels.py','render/optical_parts.py','render/optical_review.py','render/native_layer_provenance.py','studio/media_authority.py','studio/art_terminal_verifier.py','assets/historical_character_archive.py','character/skeleton.py','grey3d/motion3_clock.py','narration/source_review.py','studio/manifest.py']+OSPCODE)},
  OFH.KIND:{'optical-face-hand-coverage':(OFH.gate,['finish/optical_face_hand.py','finish/face_hand_proof.py','finish/mouth_frame_proof.py','finish/production_cels.py','render/optical_parts.py','render/optical_review.py','render/native_layer_provenance.py','render/native_render_assets.py','studio/media_authority.py','studio/art_terminal_verifier.py','assets/historical_character_archive.py','character/skeleton.py','character/sheet.py','grey3d/motion3_clock.py','narration/source_review.py','studio/manifest.py','gates/rendered.py']+OSPCODE)},
- OR.ADMISSION:{'optical-mux-input':(OR.admission_gate,['finish/optical_face_hand.py','finish/face_hand_proof.py','render/optical_review.py','render/optical_qualification.py','render/optical_production.py']+OSPCODE)},
+ OR.ADMISSION:{'optical-mux-input':(OR.admission_gate,['finish/optical_mouth.py','finish/optical_face_hand.py','finish/face_hand_proof.py','render/optical_review.py','render/optical_qualification.py','render/optical_production.py']+OSPCODE)},
  OP.DELIVERY:{'optical-input':(OP.input_gate,['render/optical_production.py']+OSPCODE)},
  OP.INTENT:{'optical-input':(OP.input_gate,['render/optical_production.py']+OSPCODE)},
  OP.BACKEND:{'optical-input':(OP.input_gate,['render/optical_production.py']+OSPCODE)},
