@@ -72,9 +72,9 @@ class Tests(unittest.TestCase):
                             if mode==OPT.O.PLATE:params['frame']=0
                             if mode in OPT.M.MODES:params['logical']='all' if mode in (OPT.EV.KIND,OPT.N.KIND) else 'part' if mode in (OPT.N.COVER,OPT.N.DEPTH) else '__background__'
                         worker,dept,st['makes']=DG.declaration(mode,i,params)
-                    elif mode=='typed-story-scene-assembly':
-                        from plan import story_scene_record as SR
-                        st['makes']=[SR.declaration(o['id'])]
+                    elif mode in ('typed-story-scene-assembly','typed-story-scene-jobs','typed-story-scene-join'):
+                        from plan import story_scene_record as SR,story_scene_jobs_record as SJ,story_scene_join_record as SC
+                        st['makes']=[{'typed-story-scene-assembly':SR,'typed-story-scene-jobs':SJ,'typed-story-scene-join':SC}[mode].declaration(o['id'])]
                     elif mode=='bloodshot-backend':o['path']='bloodshot-backend.json'
                     elif mode=='environment-light-design':o['path']='environment-light-design.json'
                     elif mode in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):

@@ -107,7 +107,8 @@ from world import geometry_roles as WGR
 from assets import environment_reuse_catalog as HERC
 from render import ordinary_prop_visual_story_review as OVS
 from film import ordinary_prop_master as OPM
-from plan import story_scene_record as TSA
+from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_scene_join_record as TSC
+from world import finite_fracture as FFR
 from gates import swept_body as SWB
 from world import swept_body_authority as SBA
 from motion import terminal_route as TR
@@ -383,6 +384,9 @@ ROUTES={
  'finite-world-occlusion-candidate':{'finite-occlusion':(finite_occlusion_gate,['world/finite_occlusion.py','world/geometry_roles.py','world/background_plan.py','world/environment_art_jobs.py','finish/native_guides.py','motion/stage.py','motion/place_scope.py','studio/manifest.py','studio/signer.py'])},
  **{k:{g:(whole_prop_actor_semantic_gate,['render/ordinary_prop_actor_semantics.py','render/ordinary_prop_scene_media.py','render/ordinary_prop_scene_bridge.py','render/ordinary_prop_amodal.py','gates/body_topology.py','finish/face_hand_proof.py','finish/mouth_frame_proof.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])} for k,g in (('ordinary-prop-actor-frame-semantics','actor-frame-semantics'),('ordinary-prop-actor-sequence-semantics','actor-sequence-semantics'))},
  **{k:{g:(whole_prop_scene_media_gate,['render/ordinary_prop_scene_media.py','render/ordinary_prop_scene_bridge.py','render/ordinary_prop_amodal.py','render/ordinary_prop_runtime.py','render/native_render_media_worker.py','render/native_render_acquisition.py','render/native_layer_provenance.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])} for k,g in (('ordinary-prop-scene-visible-mask','observer-delivery'),('ordinary-prop-scene-amodal-job','amodal-job'),('ordinary-prop-scene-amodal-mask','independent-amodal'),('ordinary-prop-scene-empty-plate','plate-replay'))},
+ 'typed-story-scene-jobs':{'typed-story-scene-jobs':(TSJ.gate,['plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','motion/layout_requirements.py','motion/stage.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
+ 'typed-story-scene-join':{'typed-story-scene-join':(TSC.gate,['plan/story_scene_join_record.py','plan/story_scene_join.py','plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','narration/align.py','studio/manifest.py','studio/signer.py'])},
+ 'finite-fracture-candidate':{'finite-fracture':(FFR.gate,['world/finite_fracture.py','world/source_state_effects.py','world/source_proof.py','world/background_plan.py','gates/articulated_collision.py','studio/manifest.py','studio/signer.py'])},
  'terminal-route-proposal':{'terminal-proposal':(TR.proposal_gate,['motion/terminal_route.py','motion/terminal_proposal.py','motion/terminal_phase.py','motion/terminal_footfall.py','motion/terminal_balance.py','motion/worker.py','motion/solve.py','motion/stage.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},
  'terminal-route-proof':{'terminal-proof':(TR.proof_gate,['motion/terminal_route.py','motion/terminal_proposal.py','motion/terminal_phase.py','motion/terminal_footfall.py','motion/terminal_balance.py','motion/worker.py','motion/solve.py','motion/stage.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},
  'typed-story-scene-assembly':{'typed-story-scenes':(TSA.gate,['plan/story_scene_record.py','plan/story_scene_assembly.py','plan/planner.py','plan/readings.py','plan/schema.py','studio/source_normalization.py','studio/plan_compilation.py','studio/manifest.py','studio/signer.py'])},

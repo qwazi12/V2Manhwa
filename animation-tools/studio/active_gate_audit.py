@@ -17,6 +17,9 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'typed-story-scene-jobs/typed-story-scene-jobs':('plan/story_scene_jobs_record.py',('TSJ-01','TSJ-02')),
+    'typed-story-scene-join/typed-story-scene-join':('plan/story_scene_join_record.py',('TSC-01','TSC-02')),
+    'finite-fracture-candidate/finite-fracture':('world/finite_fracture.py',('FINITE-FRACTURE-01','FINITE-FRACTURE-02')),
     'terminal-route-proposal/terminal-proposal':('motion/terminal_route.py','TERM-ROUTE-01'),
     'terminal-route-proof/terminal-proof':('motion/terminal_route.py','TERM-ROUTE-02'),
     'typed-story-scene-assembly/typed-story-scenes':('plan/story_scene_record.py',('TSA-01','TSA-02')),

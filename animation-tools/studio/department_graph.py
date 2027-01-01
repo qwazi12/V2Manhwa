@@ -112,6 +112,16 @@ def declaration(mode,sid,params):
         from film import ordinary_prop_master as PM
         need(set(params)=={'output_id','fps'},'exact distinct prop master output and delivery rate')
         return RUN.PROP_MASTER_WORKER,'final',[PM.declaration(mode,params['output_id'],params['fps'])]
+    if mode in ('terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof'):
+        need(set(params)=={'output_id'},'exact terminal diagnostic identity');i=params['output_id']
+        if mode=='terminal-diagnostic-stage':return 'motion/worker.py','layout',[dict(id=i,kind='stage',path=i+'/stage.json'),dict(id=i+'-report',kind='report',path=i+'/receipt.json')]
+        return 'motion/terminal_route.py','motion',[dict(id=i,kind=mode,path=i+'/'+('proposal.json' if mode=='terminal-route-proposal' else 'proof.json'))]
+    if mode in (RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE):
+        from plan import story_scene_jobs_record as SJ,story_scene_join_record as SC
+        from world import finite_fracture as FF
+        u={RUN.TYPED_STORY_JOBS_MODE:SJ,RUN.TYPED_STORY_JOIN_MODE:SC,RUN.FINITE_FRACTURE_MODE:FF}[mode]
+        need(set(params)=={'output_id'},'exact source-bound diagnostic identity')
+        return u.WORKER,'world' if mode==RUN.FINITE_FRACTURE_MODE else 'planning',[u.declaration(params['output_id'])]
     if mode==getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly'):
         from plan import story_scene_record as SR
         need(set(params)=={'output_id'},'exact typed-story scene assembly output')
@@ -625,6 +635,19 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             extra=available-set(selected)
             snd=[n for n in q['needs'] if z['report'] in {o['id'] for o in out[n]} and z['mix'] in {o['id'] for o in out[n]}]
             need(not extra or (len(snd)==1 and extra=={o['id'] for o in out[snd[0]]}-{z['report'],z['mix']} and {Path(kinds[i]['path']).name for i in extra} in ({'effects.wav','voice.wav'},{'effects.wav','voice.wav','soundtrack.json'})),'only exact same-stage sound siblings may be guards')
+        if mode in ('terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof'):
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected);extra=available-set(selected)
+            if mode=='terminal-diagnostic-stage':need(counts==Counter({'plan-2':1,'metric-layout':1}) and not extra,'exact source plan/layout draft terminal stage')
+            else:
+                rig=counts.pop('skeleton',0);want=Counter({'plan-2':1,'metric-layout':1,'stage':1,'data':4})
+                if mode=='terminal-route-proof':want['terminal-route-proposal']=1
+                need(rig>0 and counts==want and all(kinds[i]=='report' for i in extra),'exact source/rig/model/phase/anchor/selection and optional stage report guard')
+        if mode in (RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE):
+            from world import finite_fracture as FF
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            expected={RUN.TYPED_STORY_JOBS_MODE:(RUN.TYPED_STORY_SCENE_MODE,),RUN.TYPED_STORY_JOIN_MODE:(RUN.TYPED_STORY_JOBS_MODE,),RUN.FINITE_FRACTURE_MODE:FF.ROLES}
+            need(tuple(kinds[i] for i in selected)==tuple(expected[mode]) and set(selected)==available,'exact source-only diagnostic roster')
         if mode==getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly'):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
@@ -913,6 +936,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode in ('reviewed-sfx-binding',RUN.NARRATOR_BODY_MODE) else 'candidate' if mode==RUN.NARRATOR_BODY_CANDIDATE else mode],makes=makes,retries=0)
+        if mode in ('terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof'):
+            i=q['params']['output_id'];directory='{stage}/'+i
+            if mode=='terminal-diagnostic-stage':
+                plan=next(j for j in selected if kinds[j]=='plan-2');layout=next(j for j in selected if kinds[j]=='metric-layout')
+                st['run']=['{py}',worker,'--inputs','{inputs}','--mode','stage','--plan',plan,'--layout',layout,'--output',directory,'--diagnostic']
+            else:st['run']=['{py}',worker,'--mode','proposal' if mode=='terminal-route-proposal' else 'proof','--inputs','{inputs}','--output',directory,'--diagnostic']
+            st['diagnostic']=True
         if mode=='precipitation-contact-budget':
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
             need(roles.count('skeleton')>=1 and sorted(x for x in roles if x!='skeleton')==sorted(['story-source','story-reading','plan-2','motion','wind-source','wind-contract','wind-pin','wind-field','precipitation-spec','precipitation-tracks','precipitation-exposure','stage']),'exact selected source/native collector geometry roles')
@@ -930,7 +960,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode in (RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
+        if mode in (RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
