@@ -127,7 +127,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('air-roster','world','air-roster',direct=('plan','stage','world-directives'),workers=('world/plan_world.py','studio/project_factory.py'))
     r('air-spec','world','air-spec',direct=('plan','stage','world-directives','air-roster'),workers=('world/plan_world.py','studio/project_factory.py'))
     r('air-tracks','world','air-tracks',direct=('motion','air-spec','air-roster'),workers=('world/track_worker.py',))
-    r('prop-continuity','world','prop-continuity',direct=('plan','stage','motion','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',workers=('world/prop_continuity.py',))
+    r('prop-continuity','world','prop-continuity',direct=('plan','stage','motion','camera','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',workers=('world/record_worker.py',))
     r('source-state-effects','world','source-state-effects',direct=('source-normalized','reading-comparison','plan','stage','motion','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',workers=('world/source_state_effects.py',))
     r('wind-source','world','wind-source',direct=('motion','air-spec'),workers=('world/wind_worker.py',))
     r('wind-contract','world','wind-contract',direct=('motion','air-spec','wind-source'),workers=('world/wind_worker.py',))

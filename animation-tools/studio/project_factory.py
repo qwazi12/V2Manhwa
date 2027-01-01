@@ -348,6 +348,11 @@ def create(spec_bytes,spec_sha256,home):
             stage(sid,'world',parents+extra,base+flag+['--emit',kind,'--output','{stage}/'+sid],[output(sid,kind,sid+'/'+kind+'.json')])
         for sid,mode,deps,kind in [('actor-tracks','actors',['plan','stage','motion','actor-plan'],'actor-state-tracks'),('air-tracks','air',['stage','motion','air-roster','air-spec'],'air-tracks')]:
             stage(sid,'world',deps,['world/track_worker.py','--inputs','{inputs}','--mode',mode,'--output','{stage}/'+sid],[output(sid,kind,sid+'/'+kind+'.json')])
+        if camera_ready:
+            deps=['plan','stage','motion','camera','actor-plan','actor-tracks','air-roster','air-spec','air-tracks']
+            stage('prop-continuity','world',deps,['world/record_worker.py','--inputs','{inputs}','--mode','props','--output','{stage}/prop-continuity','--diagnostic'],[output('prop-continuity','prop-continuity','prop-continuity/prop-continuity.json')])
+            stages[-1]['inputs']=['plan','metric-stage','motion','camera','actor-plan','actor-tracks','air-roster','air-spec','air-tracks']
+        else:hold('prop-continuity','exact native camera or world state unavailable; no offscreen prop transfer assumption')
         hold('world-source-proof','independent signed source/material evidence required; supplied directives are not approved')
     else:hold('world','no exact authored actor condition/intent, prop handling, material/exposure and world-event directives')
     if 'air-spec' in st_ids and s.get('wind_authoring') is not None:

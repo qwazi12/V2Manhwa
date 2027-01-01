@@ -12,7 +12,7 @@ from motion import stage as ST
 from manifest import Manifest
 from character import skeleton as SK
 from plan import schema as PS
-RULES='prop-continuity-1'; KIND='prop-continuity'; FORMAT=KIND+'-1'
+RULES='prop-continuity-2'; KIND='prop-continuity'; FORMAT=KIND+'-1'
 # Numerical stage vertex rounding only, no universal physical tolerance.
 EPS=2e-6
 REGISTRY=[dict(id='PCW-0'+str(i),family='world',department='world',purpose=p,applies_to=a,
@@ -23,7 +23,9 @@ REGISTRY=[dict(id='PCW-0'+str(i),family='world',department='world',purpose=p,app
         (2,'native grips link independent semantic ownership and rigid attachment',['prop','attachment'],'prop_continuity:test_grip','prop_continuity:test_false_grip'),
         (3,'rest contact and rigid nonintersection at native ticks; unknown swept and dynamic response withheld',['prop','support'],'prop_continuity:test_two_stories','prop_continuity:test_rest_float'),
         (4,'one physical identity across independent air and world namespaces',['prop','particles'],'prop_continuity:test_two_stories','prop_continuity:test_air_alias'),
-        (5,'remaining physical/source uncertainty is explicit',['prop','material'],'prop_continuity:test_two_stories','prop_continuity:test_two_stories')]]
+        (5,'remaining physical/source uncertainty is explicit',['prop','material'],'prop_continuity:test_two_stories','prop_continuity:test_two_stories'),
+        (6,'exact per-prop state and native cut/transition observation',['prop','attachment'],'prop_continuity:test_two_source_prop_cut_actual','prop_continuity:test_scoped_camera_cut'),
+        (7,'source asset, physical and visible contact evidence unwaivable',['prop','material'],'prop_continuity:test_scoped_camera_cut','prop_continuity:test_scoped_camera_cut')]]
 need=G.need
 
 def same(a,b):return ACT.digest(a)==ACT.digest(b)
@@ -81,7 +83,12 @@ def contact_roster(M,objects,surfaces,props,clock):
         for e,o in ((ends[0],ends[1]),(ends[1],ends[0])):
             if o.get('object') not in props or 'actor' not in e:continue
             part=e.get('part');need(part in ('Lhand','Rhand') and e.get('patch')==part[0]+'palm','prop grip must name exact hand/palm')
-            hold=c.get('i',{}).get('hold');a,b=ACT.span(clock,hold,'native grip hold')
+            tim=c.get('i',{});hold=tim.get('hold');a,b=ACT.span(clock,hold,'native grip hold')
+            acq=tim.get('acquire');release=tim.get('release');approach=tim.get('approach')
+            need({'acquire','release'}<=set(tim),'native grip lacks explicit acquisition/release bounds')
+            need((acq is None and a==0) or (type(acq) is int and 0<=acq<=a),'native grip acquire contradicts hold')
+            need((release is None and b==clock.terminal_i) or (type(release) is int and b<=release<=clock.terminal_i),'native grip release contradicts hold')
+            need(approach is None or (acq is not None and type(approach) is int and 0<=approach<=acq),'native grip approach contradicts acquisition')
             for k in range(a,b+1):
                 need(e['actor'] in M['samples'][k]['actors'],'grip owner absent')
                 owners[o['object']][k].append((e['actor'],part[0],cid))
@@ -113,7 +120,7 @@ def overlap(A,Af,Bv,Bf):
         if min(q.max(),r.max())-max(q.min(),r.min())<=EPS:return False
     return True
 
-def analyze(P,S,M,AP,AT,AR,AS,AA,V=None):
+def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
     clock=ACT.MotionClock.from_motion(M);n=clock.samples_n
     need((ST.clock(S).hz,ST.clock(S).samples_n)==(clock.hz,clock.samples_n) and not ST.problems(S),'invalid stage/native clock')
     need(P.get('plan_sha256')==PS.sha({k:v for k,v in P.items() if k!='plan_sha256'}),'plan semantic seal changed')
@@ -174,6 +181,10 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None):
             need(st['mode']=='attached' and st['owner']==at['held_by'] and st['attachment']['joint'][0]==at['hand'],'opening grip differs from stage')
     summaries={pid:dict(ticks=n,attached=0,rest=0,free=0,unknown_support=0,shared_grip=0,rotation_review=0,
                         mass_known=props[pid]['mass']['value'] is not None,material_known=props[pid].get('material') not in (None,'not stated')) for pid in props}
+    # Exact source anchors are observations of the plan, not approval of
+    # metric mass, materials, an unseen attachment or physical contact.
+    from world import prop_continuity_scope as PCS
+    scope=PCS.Scope(P,S,M,AP,AT,props,objs,shapes,cr,clock,per,CAM)
     stable={}
     for k in range(n):
         boxes={}
@@ -187,6 +198,8 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None):
             vertices=v@R.T+p;boxes[pid]=(vertices,[(q@R.T+p,R@normal) for q,normal in F])
             grips=cr[pid][k];sides=[(x,y) for x,y,_ in grips]
             need(len(sides)==len(set(sides)),'duplicate active hand grip '+pid)
+            measured_support,penetrates=support(vertices,fixed)
+            scope.observe(pid,k,s,grips,measured_support,penetrates)
             if mode=='attached':
                 j=s['attachment']['joint'];need(j in ('Lwrist','Rwrist','Lhand','Rhand'),'unsupported semantic grip joint')
                 need((owner,j[0]) in sides,'semantic owner/side lacks actual native grip '+pid+' tick '+str(k))
@@ -212,7 +225,7 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None):
                     if k and state[pid]['samples'][k-1]['state']['mode']=='rest':
                         R0,p0=transform(objs[pid],k-1)
                         need(np.linalg.norm(p-p0)<=EPS and np.max(abs(R-R0))<=EPS,'resting prop jumps/rotates '+pid+' tick '+str(k))
-                    supporting,penetrates=support(vertices,fixed)
+                    supporting=measured_support
                     if k==0:
                         sid=t['at']['surface'];poly,normal=fixed[sid]
                         heights=(vertices-poly[0])@normal
@@ -225,7 +238,7 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None):
             for qid,(q,Q) in list(boxes.items())[i+1:]:
                 need(not overlap(v,F,q,Q),'native convex prop penetration '+pid+'/'+qid+' tick '+str(k))
     return dict(format=FORMAT,version=RULES,samples_n=n,cuts=cuts,objects=sorted(world),props=summaries,
-        air_entities=sorted(airm),unknown_world_geometry=sorted(oid for oid in world if not any(x['object']==oid for x in surfs.values())),source_truth=False,production_eligible=False,
+        scope=scope.finalize(),air_entities=sorted(airm),unknown_world_geometry=sorted(oid for oid in world if not any(x['object']==oid for x in surfs.values())),source_truth=False,production_eligible=False,
         limitations='native sample convex prop/support geometry and exact ownership only; no swept collision, force, hidden shape, shared grip load or free-motion physics proof')
 
 def derive(c):
@@ -241,11 +254,13 @@ def derive(c):
     AI,AP=one(('actor-state-plan',),ACT.INPUT);TI,AT=one(('actor-state-tracks',),ACT.OUTPUT)
     RI,AR=one(('air-roster',),'air-roster-1');EI,AS=one(('air-spec',),AIR.INPUT);WI,AA=one(('air-tracks',),AIR.OUTPUT)
     VI,V=one(('actor-visibility',),ACT.VIS,True)
+    CI,CAM=one(('camera',),'camera-1',True)
     for j,parents in [(SI,[PI]),(MI,[SI]),(AI,[PI,SI]),(TI,[PI,SI,MI,AI]+([VI] if VI else [])),(RI,[SI]),(EI,[RI]),(WI,[MI,SI,RI,EI])]:
         need(set(parents)<=set(m._upstream(j)),'wrong registered ancestry '+j)
-    out=analyze(P,S,M,AP,AT,AR,AS,AA,V)
+    if CI:need({PI,SI,MI}<=set(m._upstream(CI)),'wrong registered camera/plan/native ancestry')
+    out=analyze(P,S,M,AP,AT,AR,AS,AA,V,CAM)
     need(a.get('shot') in (None,'all') and a.get('frames') in (None,[0,out['samples_n']-1]),'wrong native scope')
-    out['parents']={j:ref(records[j][1]) for j in (PI,SI,MI,AI,TI,RI,EI,WI,VI) if j}
+    out['parents']={j:ref(records[j][1]) for j in (PI,SI,MI,AI,TI,RI,EI,WI,VI,CI) if j}
     need(G.closure(Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==records,'current lineage changed')
     return out
 
@@ -259,8 +274,15 @@ def gate(c):
         o=derive(c);need(same(o,B.read(c.file)),'continuity receipt differs from exact replay')
     except (Exception,SystemExit) as e:return [line(c,'PCW-01','FAIL',str(e)[:250],[c.id])]
     span=[[0,o['samples_n']]]
-    return [line(c,'PCW-01','PASS','exact fixed stage geometry, world/prop identities and all native ticks through cuts',span),
+    result=[line(c,'PCW-01','PASS','exact fixed stage geometry, world/prop identities and all native ticks through cuts',span),
             line(c,'PCW-02','PASS' if o['props'] else 'NEEDS REVIEW','semantic owner/side agrees with native grip and persistent relative attachment, or no prop scope to credit',span),
             line(c,'PCW-03','NEEDS REVIEW' if o['unknown_world_geometry'] or any(x['unknown_support'] or x['free'] for x in o['props'].values()) else 'PASS','native finite support and sampled convex prop nonpenetration; unresolved support/free motion withheld',span),
             line(c,'PCW-04','PASS' if o['air_entities'] else 'NEEDS REVIEW','independent secondary identity and air replay, no competing physical object paths',span),
             line(c,'PCW-05','NEEDS REVIEW','unwaivable source/material/force/swept collision and actual visual/contact truth remain unproved',span)]
+    for pid,q in sorted(o['scope']['props'].items()):
+        r=line(c,'PCW-06','PASS','exact per-prop native state/support/attachment roster and transition/cut scope',span);r['entity']=pid;result.append(r)
+        for h in q['holds']:
+            r=line(c,'PCW-07','NEEDS REVIEW',h['reason'],[[h['i'][0],h['i'][1]+1]]);r['entity']=pid;r['native_scope']=h['i'];result.append(r)
+    if not o['scope']['camera_measured']:
+        result.append(line(c,'PCW-07','NEEDS REVIEW','missing exact camera parent; native continuity is not visible continuity',span))
+    return result

@@ -63,7 +63,9 @@ def build(entries,mode,*,diagnostic=False):
     used={pi}|{j for j in ids+[vi] if j}
     if mode=='props':
         need(all(ids),'prop continuity needs complete selected native clock and world tracks')
-        out=PCW.analyze(P,*data,V);name='prop-continuity.json'
+        ci,C=pick(entries,('camera',),('camera-1',),True)
+        if ci:require_ancestors(entries,ci,[pi,ids[0],ids[1]]);used.add(ci)
+        out=PCW.analyze(P,*data,V,C);name='prop-continuity.json'
         out['parents']={j:pin(j,entries) for j in used}
     elif mode=='source-state':
         si,src=pick(entries,('data','story-source'),('story-source-1',))

@@ -102,6 +102,7 @@ class Tests(unittest.TestCase):
             self.assertTrue(all((R/st['run'][1]).is_file() for st in r['project']['stages'] if 'run' in st))
             spec=next(st for st in r['project']['stages'] if st['id']=='air-spec')
             self.assertIn('air-roster',spec['needs']);self.assertIn('--roster',spec['run'])
+            prop=next(x for x in r['project']['stages'] if x['id']=='prop-continuity');self.assertTrue(prop['diagnostic']);self.assertIn('camera',prop['inputs']);self.assertIn('actor-tracks',prop['inputs'])
             self.assertIn('final',{x['stage'] for x in r['holds']})
     def test_02_missing_authored_inputs_omit_descendants(self):
         h,s=self.fixture(0);s.pop('metric_constraints');s.pop('audio_intent');r=self.build(h,s);self.load(h,r)
