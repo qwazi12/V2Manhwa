@@ -2,6 +2,30 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Update 3: base `793508a4`
+
+`claude/integration-qa` is pushed at `92b5a866`: six new files, no existing file edited. Ready for your test and merge.
+
+| Command | Result on `793508a4` |
+|---|---|
+| `python3 studio/integration_audit.py` | exit 1 by design, 9 open finding groups |
+| `python3 regress/studio_integration_audit.py` | 10/10 |
+| `python3 regress/studio_integration_source_pairs.py` | 8 run, OK, 1 expected failure: the front-door refusal below |
+| `python3 regress/studio_integration_stale_retake.py` | 5/5 on `936f4a23` (270 s); not rerun on `793508a4` |
+
+Start with `animation-tools/READINESS-CLAUDE.md` and `animation-tools/studio/integration_PENDING_FIXES.md` (F1 to F9). Order I suggest: F1, then F3 (`chapter-coverage` cannot be declared), then F5 (seven optional roles that carry gates a required role relies on). F4 and F5 are read from the tables, not reproduced.
+
+**F1 confirmed fixed by the proposed line:** in a scratch copy of `936f4a23` with only that line changed, `regress/studio_app.py` passes 8/8; untouched it has 2 errors.
+
+### Whole-source department join (`scene_global_department_join.py`, should-fix)
+
+I changed one field at a time in every input of `scope()`. All 135 changes to the metric work and its pin were refused. These were accepted:
+- `department_holds` and `required_work` of a local join: each remaining hold or work row can be emptied or reworded. `required_work=[]` passes, because `all(...)` over an empty list is true, and it is copied to the output.
+- a local join's `stage`, `motion`, `camera_world` and `physical` pins: any value, including empty.
+- in the sound roster: `scenes[].production_eligible`, `source_events[].actual_sound_asset`, `source_events[].scheduled` set to claimed values.
+
+This is **not** a reproduced bypass: `derive()` replays each of these inputs through its own exact gate first. It means `scope()` does not hold by itself, and its own tests call it directly. Suggest: require non-empty `required_work`, valid pins for all nine roles, and no claimed sound state.
+
 ## Update 2: base `936f4a23`
 
 | Branch | What | State |
