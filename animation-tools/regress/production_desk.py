@@ -57,6 +57,28 @@ class Tests(unittest.TestCase):
             snap=D.MG.D.Snapshot(tuple(D.MG.D.Ref.from_dict(r) for r in a['snapshot']['refs']),a['snapshot']['policy_key'])
             x.d.manager.begin(a['claim_id'],'one','test-fixture-attempt',snap,a['definition_sha256'],S,prior_head=a['journal_head'])
             with self.assertRaises(ValueError):x.d.runner_binding([a])
+    def test_two_original_projects_reassign_unconsumed_checkpoint(self):
+        for k in (0,1):
+            with tempfile.TemporaryDirectory() as tmp:
+                x=Case(Path(tmp),k);a,b,c=x.names
+                x.conf['workers']['backup']=copy.deepcopy(x.conf['workers']['one'])
+                x.cs=write(x.cf,x.conf);x.d=x.open();s=x.snapshot()
+                first=x.d.claim('one',3*S,stage=a,head=s['head'])
+                other=x.d.claim('two',3*S,stage=c,head=first['journal_head'])
+                transfer=x.d.reassign(first,'backup',head=other['journal_head'],reason='fixture operator switches available agent')
+                self.assertTrue(transfer['same_claim']);self.assertTrue(transfer['no_new_attempt'])
+                h=transfer['handoff'];self.assertEqual(h['claim_id'],first['claim_id']);self.assertEqual(h['ordinal'],first['ordinal']);self.assertEqual(h['snapshot'],first['snapshot']);self.assertEqual(h['expires_ns'],first['expires_ns']);self.assertEqual(h['assignment_generation'],1)
+                self.assertFalse(transfer['release'])
+                with self.assertRaises(ValueError):x.d.runner_binding([first])
+                back=x.d.reassign(h,'one',head=h['journal_head'],reason='fixture second handoff')
+                v=back['handoff'];self.assertEqual(v['assignment_generation'],2)
+                with self.assertRaises(ValueError):x.d.runner_binding([first])
+                binding=x.d.runner_binding([v,other]);self.assertEqual(len(binding['preclaimed']),2);self.assertFalse(binding['may_execute'])
+                self.assertEqual(len(x.d.manager.load()[1]['claims']),2)
+                restarted=x.open();s=restarted.status();self.assertEqual(s['head'],v['journal_head'])
+                snap=D.MG.D.Snapshot(tuple(D.MG.D.Ref.from_dict(r) for r in v['snapshot']['refs']),v['snapshot']['policy_key'])
+                restarted.manager.begin(v['claim_id'],'one','fixture-current-attempt',snap,v['definition_sha256'],S,prior_head=v['journal_head'])
+                with self.assertRaises(ValueError):restarted.reassign(v,'backup',head=restarted.status()['head'],reason='begun cannot transfer')
     def test_credit_production_and_time_holds(self):
         for kw,state in (({'credits':1},'PAID_OR_CREDIT_HELD'),({'mode':'PRODUCTION'},'PRODUCTION_HELD'),({'time_est':11*S},'TIME_HELD')):
             with tempfile.TemporaryDirectory() as tmp:

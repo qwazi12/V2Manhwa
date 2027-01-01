@@ -304,6 +304,43 @@ class Tests(unittest.TestCase):
         self.finish(a,self.publication(a));b=self.claim('b');self.finish(b,self.publication(b))
         self.write('a.out','data',b'changed output',['source'])
         status=self.manager.status();self.assertEqual(status['jobs']['a']['state'],'STALE');self.assertEqual(status['jobs']['b']['state'],'STALE')
+    def test_explicit_same_claim_transfer_and_old_handoff_revocation(self):
+        p=self.make_plan();p['workers']['backup']=dict(departments=['motion'],capabilities=['python'],slots=1,no_paid=True);self.plan=p;self.replace_plan(p)
+        a=self.claim();old=self.manager.status()['head'];snap=self.manager.snapshot_for('a')
+        def move(src,dst,head,assignment):
+            return self.manager.reassign(a['claim_id'],src,dst,expected_head=head,expected_assignment=assignment,snapshot_sha256=M.digest(snap.record()),reason='fixture operator handoff')
+        c=self.claim('c','worker2');head=self.manager.status()['head'];b=move('worker1','backup',head,old)
+        self.assertEqual(b['claim_id'],a['claim_id']);self.assertEqual(b['ordinal'],1);self.assertEqual(b['expires_ns'],a['expires_ns'])
+        self.assertEqual(len(self.manager.load()[1]['claims']),2)
+        tampered,_=self.manager.load();tampered['events'][-1]['body']['prior_assignment']='f'*64;tampered['events'][-1]['sha256']=M.event_hash(tampered['events'][-1]);tampered['head']=tampered['events'][-1]['sha256']
+        with self.assertRaises(M.ManagerError):M.replay(tampered)
+        with self.assertRaises(M.ManagerError):move('backup','worker1',head,b['assignment_event'])
+        again=move('backup','worker1',b['journal_head'],b['assignment_event'])
+        # The worker name is back to original, but the old assignment isn't.
+        spec=self.manager.load()[1]['jobs']['a'][0]
+        for prior in (None,old,b['journal_head']):
+            with self.assertRaises(M.ManagerError):self.manager.begin(a['claim_id'],'worker1','attempt-'+a['claim_id'],snap,spec.definition_sha256,S,prior_head=prior)
+        with self.assertRaises(M.ManagerError):self.manager.renew(a['claim_id'],'worker1',S,assignment_event=old)
+        self.manager.begin(a['claim_id'],'worker1','attempt-'+a['claim_id'],snap,spec.definition_sha256,3*S,prior_head=again['journal_head'])
+        with self.assertRaises(M.ManagerError):move('worker1','backup',self.manager.status()['head'],again['assignment_event'])
+        r=self.publication(a,begin=False)
+        with self.assertRaises(M.ManagerError):self.finish(a,r)
+        self.finish(a,r,assignment_event=again['assignment_event'])
+        later=self.make_manager();self.assertEqual(later.scheduler_receipts(),[r]);self.assertEqual(later.status()['jobs']['b']['state'],'READY')
+        self.assertEqual(later.status()['jobs']['c']['state'],'CLAIMED')
+        self.assertEqual(later.load()[1]['ordinals']['a'],1)
+    def test_reassignment_quota_expiry_and_source_change(self):
+        p=self.make_plan();p['workers']['backup']=dict(departments=['motion','art'],capabilities=['python'],slots=1,no_paid=True);self.plan=p;self.replace_plan(p)
+        a=self.claim();c=self.claim('c','backup');q=self.manager.load()[1];pin=q['claims'][a['claim_id']]['assignment_event']
+        def request(worker='backup'):
+            return self.manager.reassign(a['claim_id'],'worker1',worker,expected_head=self.manager.status()['head'],expected_assignment=pin,snapshot_sha256=M.digest(a['snapshot']),reason='explicit test request')
+        with self.assertRaisesRegex(M.ManagerError,'quota'):request()
+        with self.assertRaisesRegex(M.ManagerError,'capability'):request('worker2')
+        self.manager.recover(c['claim_id'],evidence=self.write('reaped','report',b'exact independent fixture stop'),verify_reaped=lambda *_:True)
+        self.write('source','data',b'stale source')
+        with self.assertRaises(M.ManagerError):request()
+        self.clock.advance(6*S)
+        with self.assertRaises(M.ManagerError):request()
     def test_renewal_and_foreign_worker(self):
         c=self.claim();self.clock.advance(S)
         with self.assertRaises(M.ManagerError):self.manager.renew(c['claim_id'],'worker2',2*S)

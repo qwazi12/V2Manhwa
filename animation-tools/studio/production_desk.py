@@ -21,9 +21,7 @@ def need(x,why):
 def sha(b):return PC.sha(b)
 def strict_pin(path,pin):
     b=Path(path).read_bytes();need(PC.hash_ok(pin) and sha(b)==pin,'exact independent input byte pin differs');return b,MG.strict(b)
-def safe_metadata(o):
-    k=o['kind']
-    return Path(o['path']).suffix.lower() in METADATA_SUFFIX and k not in ('film','video','rendered','production-cel','production-art-raw','sound-worker-pcm','art-execution-authorization','final-mux-intent') and not k.startswith(('provider-','bloodshot-','native-preview-'))
+def safe_metadata(o):return MG.metadata_output(o['kind'],o['path'])
 def srcid(path,home):
     p=Path(path).resolve();return 'src:'+os.path.relpath(p,RUN.R if RUN.inside(p,(RUN.R,)) else Path(home).resolve())
 def actual_paths(project,home):
@@ -154,7 +152,7 @@ class Desk:
                     if not eligible:state='WAIT_CAPACITY';reasons.append('current worker/department/resource lease quota unavailable')
                     elif not repair:state='READY_CODE_ONLY'
             role=[r['role'] for r in self.contract['bound_rows'] if r['stage']==sid]
-            result.append(dict(stage=sid,department=row['department'],roles=role,state=state,manager_state=row['state'],reasons=list(dict.fromkeys(reasons)),needs=row['needs'],outputs=row['outputs'],attempts=row['attempts'],max_attempts=row['max_attempts'],last_claim=q['latest'].get(sid),last_outcome=row['last_outcome'],worker=row['worker'],eligible_workers=sorted(eligible),capabilities=job['capabilities'],resources=dict(spec.resources),quote_micro=mode['quote_micro'],credits_units=mode['credits_units'],estimated_wall_ns=mode['estimated_wall_ns'],priority=mode['priority'],downstream_count=sum(sid in v for v in q['closure'].values()),snapshot_sha256=MG.digest(snap.record()) if snap else None))
+            result.append(dict(stage=sid,department=row['department'],roles=role,state=state,manager_state=row['state'],reasons=list(dict.fromkeys(reasons)),needs=row['needs'],outputs=row['outputs'],attempts=row['attempts'],max_attempts=row['max_attempts'],last_claim=q['latest'].get(sid),last_outcome=row['last_outcome'],worker=row['worker'],assignment_event=row['assignment_event'],assignment_generation=row['assignment_generation'],eligible_workers=sorted(eligible),capabilities=job['capabilities'],resources=dict(spec.resources),quote_micro=mode['quote_micro'],credits_units=mode['credits_units'],estimated_wall_ns=mode['estimated_wall_ns'],priority=mode['priority'],downstream_count=sum(sid in v for v in q['closure'].values()),snapshot_sha256=MG.digest(snap.record()) if snap else None))
         return sorted(result,key=lambda x:(x['state']!='READY_CODE_ONLY',-x['priority'],-x['downstream_count'],x['estimated_wall_ns'],x['stage']))
     def status(self):
         q,m=self._record();st=self.manager.status(routes=GS.ROUTES);need(q['head']==st['head'],'manager changed during desk status; refresh')
@@ -314,8 +312,20 @@ class Desk:
         prior=MG.retry_predecessor(q,c);proof=MG.retry_terminal(m,q,prior)
         retry_history=None if prior is None else dict(claim=prior['claim_id'],ordinal=prior['ordinal'],status=prior['status'],
             settlement_sha256=MG.digest(prior.get('settlement')),terminal=None if proof is None else dict(id=proof.id,version=proof.version,fingerprint=proof.fingerprint,sha256=proof.sha256))
-        return dict(format='production-desk-handoff-1',claim_id=claim_id,worker=worker,stage=c['stage'],department=c['department'],ordinal=c['ordinal'],max_attempts=spec.max_attempts,expires_ns=c['expires_ns'],snapshot=c['snapshot'],definition_sha256=spec.definition_sha256,target_ids=c['target_ids'],retry_history=retry_history,journal_head=q['head'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,authority='CODE_ONLY_COORDINATION_RESERVATION',instructions=['Work only within exact assigned source/code inputs and own isolated code/data metadata workspace.','No media/image/audio generation, paid calls, model invocation, installation, upload, main/deploy, owner/reviewer signature or production approval.','Do not execute the runner stage or write Manifest/Manager verdicts from this handoff. Return evidence to existing runner/manager verifier; no self-completion.','If blocked or expired, report exact blocker and reconcile existing lease; never invent worker terminal evidence.'],release=False)
+        return dict(format='production-desk-handoff-1',claim_id=claim_id,worker=worker,stage=c['stage'],department=c['department'],ordinal=c['ordinal'],max_attempts=spec.max_attempts,expires_ns=c['expires_ns'],snapshot=c['snapshot'],definition_sha256=spec.definition_sha256,target_ids=c['target_ids'],retry_history=retry_history,assignment_event=c['assignment_event'],assignment_generation=c['assignment_generation'],journal_head=q['head'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,authority='CODE_ONLY_COORDINATION_RESERVATION',instructions=['Work only within exact assigned source/code inputs and own isolated code/data metadata workspace.','No media/image/audio generation, paid calls, model invocation, installation, upload, main/deploy, owner/reviewer signature or production approval.','Do not execute the runner stage or write Manifest/Manager verdicts from this handoff. Return evidence to existing runner/manager verifier; no self-completion.','If blocked or expired, report exact blocker and reconcile existing lease; never invent worker terminal evidence.'],release=False)
 
+
+    def reassign(self,handoff,new_worker,*,head,reason):
+        """Move a never-consumed CODE_ONLY reservation, not ongoing work."""
+        binding=self.runner_binding([handoff]);need(binding['journal_head']==head,'stale desk reassignment head')
+        q,m=self._record();need(q['head']==head,'manager changed before reassignment')
+        sid=handoff['stage'];need(sid in self._retake_code_only(),'only current no-cost CODE_ONLY metadata reservation may transfer')
+        pinned=MG.Manager(self.journal,self.manifest_path,PL.POLICY,clock=self.manager.clock,trusted_head=head,manifest_factory=self.manager.manifest_factory)
+        result=pinned.reassign(handoff['claim_id'],handoff['worker'],new_worker,expected_head=head,expected_assignment=handoff['assignment_event'],snapshot_sha256=MG.digest(handoff['snapshot']),reason=reason)
+        if self.manager.trusted_head is not None:self.manager.trusted_head=result['journal_head']
+        h=self.handoff(handoff['claim_id'],new_worker)
+        return dict(format='production-desk-reassignment-1',prior_head=head,head=h['journal_head'],same_claim=True,no_new_attempt=True,handoff=h,
+            revoked_assignment=handoff['assignment_event'],authority='UNCONSUMED_CODE_ONLY_CHECKPOINT_RESERVATION_TRANSFER_NOT_EXECUTION_OR_STOP_PROOF',release=False)
 
     def runner_binding(self,handoffs):
         """Exact adapter stage/definition and preclaim pins, no execution.
@@ -327,10 +337,10 @@ class Desk:
         for h in handoffs:
             need(type(h) is dict and h.get('authority')=='CODE_ONLY_COORDINATION_RESERVATION' and h.get('release') is False,'invalid desk handoff authority')
             now=self.handoff(h['claim_id'],h['worker'])
-            fields=('format','claim_id','worker','stage','department','ordinal','max_attempts','expires_ns','snapshot','definition_sha256','target_ids','retry_history','project_sha256','scope_sha256','config_sha256')
+            fields=('format','claim_id','worker','stage','department','ordinal','max_attempts','expires_ns','snapshot','definition_sha256','target_ids','retry_history','assignment_event','assignment_generation','project_sha256','scope_sha256','config_sha256')
             need(all(h.get(k)==now[k] for k in fields),'stale/foreign/edited desk handoff')
             heads=[e['sha256'] for e in d['events']];prior=h.get('journal_head')
-            need(prior in heads and any(e['type']=='CLAIM' and e['body']['claim_id']==h['claim_id'] for e in d['events'][:heads.index(prior)+1]),'handoff does not pin exact historic claim event')
+            need(prior in heads and now['assignment_event'] in heads[:heads.index(prior)+1],'handoff does not pin exact current assignment event')
             sid=h['stage'];need(sid not in pins,'duplicate stage handoff')
             pins[sid]=dict(claim_id=h['claim_id'],journal_head=prior);workers[sid]=h['worker']
         self.fresh();need(self.manager.load()[1]['head']==q['head'],'manager changed during binding; refresh')
@@ -340,7 +350,7 @@ class Desk:
 
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('--project',required=True);a.add_argument('--out',required=True);a.add_argument('--scope',required=True);a.add_argument('--scope-sha256',required=True);a.add_argument('--config',required=True);a.add_argument('--config-sha256',required=True);a.add_argument('--journal');a.add_argument('--head')
-    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t.add_argument('--stage');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);e=sub.add_parser('claim-execution-retake');e.add_argument('stage');e.add_argument('task_id');e.add_argument('worker');e.add_argument('--lease-ns',type=int,required=True);e.add_argument('--expected-head',required=True);b=sub.add_parser('bind-handoffs');b.add_argument('--handoffs',required=True);b.add_argument('--handoffs-sha256',required=True);ns=a.parse_args(argv)
+    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t.add_argument('--stage');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);e=sub.add_parser('claim-execution-retake');e.add_argument('stage');e.add_argument('task_id');e.add_argument('worker');e.add_argument('--lease-ns',type=int,required=True);e.add_argument('--expected-head',required=True);v=sub.add_parser('reassign');v.add_argument('--handoff',required=True);v.add_argument('--handoff-sha256',required=True);v.add_argument('--worker',required=True);v.add_argument('--expected-head',required=True);v.add_argument('--reason',required=True);b=sub.add_parser('bind-handoffs');b.add_argument('--handoffs',required=True);b.add_argument('--handoffs-sha256',required=True);ns=a.parse_args(argv)
     try:
         d=Desk(ns.project,ns.out,ns.scope,ns.scope_sha256,ns.config,ns.config_sha256,journal=ns.journal,head=ns.head)
         if ns.cmd=='init':r=d.initialize()
@@ -354,6 +364,8 @@ def main(argv=None):
         elif ns.cmd=='claim-execution-retake':r=d.claim_execution_retake(ns.stage,ns.task_id,ns.worker,ns.lease_ns,head=ns.expected_head)
         elif ns.cmd=='claim-retake':r=d.claim_retake(ns.artifact,ns.task_id,ns.worker,ns.lease_ns,head=ns.expected_head)
         elif ns.cmd=='reconcile-review':r=d.reconcile_review(ns.stage,head=ns.expected_head,claim_stage=ns.claim_stage,worker=ns.worker,lease_ns=ns.lease_ns)
+        elif ns.cmd=='reassign':
+            raw,doc=strict_pin(ns.handoff,ns.handoff_sha256);r=d.reassign(doc,ns.worker,head=ns.expected_head,reason=ns.reason)
         elif ns.cmd=='bind-handoffs':
             raw,doc=strict_pin(ns.handoffs,ns.handoffs_sha256);r=d.runner_binding(doc)
         else:r=d.handoff(ns.claim_id,ns.worker)

@@ -376,7 +376,7 @@ class Adapter:
         blocked=self._gates(z,refs,p) or p.draft
         rec=D.Receipt(t.stage.id,t.key,t.id,t.number,t.snapshot,refs,blocked)
         if self.manager is not None:
-            self.manager.finish(p.claim['claim_id'],p.claim['worker'],receipt=rec,verify_receipt=lambda m,s,r:r==rec and p.exit.reaped and self._current(z,p.inputs,p.serial_key,p.draft)==refs,**self._accounting(p,rec))
+            self.manager.finish(p.claim['claim_id'],p.claim['worker'],receipt=rec,assignment_event=p.claim.get('assignment_event'),verify_receipt=lambda m,s,r:r==rec and p.exit.reaped and self._current(z,p.inputs,p.serial_key,p.draft)==refs,**self._accounting(p,rec))
         clean(p.path);self.prepared.pop(t.id)
         return D.Published(refs,blocked)
     def current(self,stage,snapshot,receipt):
@@ -404,7 +404,7 @@ class Adapter:
             # Failed/expired/capped claim may require recovery, never assume
             # lease expiry means process dead.
             if self.manager.clock()>=p.claim['expires_ns']:
-                self.manager.recover(p.claim['claim_id'],evidence=e,verify_reaped=lambda c,r:p.exit.reaped and r==e,reason=why,**kw)
+                self.manager.recover(p.claim['claim_id'],evidence=e,assignment_event=p.claim.get('assignment_event'),verify_reaped=lambda c,r:p.exit.reaped and r==e,reason=why,**kw)
             else:
-                self.manager.finish(p.claim['claim_id'],p.claim['worker'],error=why,terminal_evidence=e,verify_terminal=lambda c,r:p.exit.reaped and r==e,**kw)
+                self.manager.finish(p.claim['claim_id'],p.claim['worker'],error=why,terminal_evidence=e,assignment_event=p.claim.get('assignment_event'),verify_terminal=lambda c,r:p.exit.reaped and r==e,**kw)
         clean(p.path);self.prepared.pop(t.id)

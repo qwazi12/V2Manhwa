@@ -184,6 +184,24 @@ class Tests(unittest.TestCase):
             self.assertEqual(c['status'],'COMPLETE')
             self.assertEqual(c['begin']['attempt'],c['settlement']['receipt']['attempt'])
         self.assertEqual(rec['ordinals']['a'],1);self.assertEqual(rec['ordinals']['b'],1)
+    def test_reassigned_preclaim_actual_metadata_publication(self):
+        jobs=[dict(stage=s.record(),department='test',inputs=['source','src:fixture_worker.py'],output_kinds={o.id:'data' for o in s.outputs},capabilities=['python'],quote_micro=0) for s in self.stages]
+        plan=dict(format=M.PLAN,project='fixture',policy_sha256=M.digest(A.PL.POLICY),budget=dict(cap_micro=0,wall_ns=10**10),quotas={'workers':2,'cpu':2},departments={'test':2},workers={'worker':dict(departments=['test'],capabilities=['python'],slots=2,no_paid=True),'backup':dict(departments=['test'],capabilities=['python'],slots=1,no_paid=True)},required_stages=['a','b','c'],release_requested=False,jobs=jobs)
+        manager=M.Manager(self.out/'manager.json',self.out/'manifest.json',A.PL.POLICY,clock=self.clock.wall);manager.initialize(plan)
+        a=manager.claim('a','worker',manager.snapshot_for('a'),2*10**9);old=manager.status()['head']
+        b=manager.claim('b','worker',manager.snapshot_for('b'),2*10**9);head=manager.status()['head']
+        moved=manager.reassign(a['claim_id'],'worker','backup',expected_head=head,expected_assignment=old,snapshot_sha256=M.digest(a['snapshot']),reason='fixture operator transfers unstarted reservation')
+        handoffs={'a':dict(claim_id=a['claim_id'],journal_head=moved['journal_head']),'b':dict(claim_id=b['claim_id'],journal_head=head)}
+        adapter=self.adapter(manager=manager,worker_for=lambda s:'backup' if s.id=='a' else 'worker',preclaimed=handoffs,terminal_evidence=lambda *_:None)
+        # New worker consumes same durable claim. Independent peer starts
+        # under its older still-valid assignment head; no reclaims.
+        t,h=self.start_one(adapter);u,j=self.start_one(adapter,'b');self.clock.sleep(.25)
+        adapter.publish(t,adapter.poll(h));adapter.publish(u,adapter.poll(j))
+        _,q=manager.load();self.assertEqual(len(q['claims']),2);self.assertEqual(q['ordinals'],{'a':1,'b':1})
+        self.assertEqual(q['claims'][a['claim_id']]['worker'],'backup');self.assertEqual(q['claims'][a['claim_id']]['status'],'COMPLETE')
+        self.assertEqual({r.stage for r in manager.scheduler_receipts()},{'a','b'})
+        self.assertEqual(manager.status()['jobs']['c']['state'],'READY')
+        self.assertEqual({z.claim_id for z in self.backend.launched},{a['claim_id'],b['claim_id']})
     def test_private_view_not_mutable_out_alias(self):
         a=self.adapter();R=self.run_(a)
         # All launch paths are private even when a previous output exists.

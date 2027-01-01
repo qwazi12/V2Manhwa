@@ -94,6 +94,23 @@ def plan_from_validated_project(project,policy,*,source_ids,code_ids,requirement
     p=dict(format=PLAN,project=project['name'],policy_sha256=digest(policy),budget=budget,quotas=quotas,departments=departments,workers=workers,required_stages=[i for i in required_stages if i not in src],release_requested=release_requested,jobs=jobs)
     normalize_plan(p);return p
 
+def metadata_output(kind,path):
+    # Same narrow reservation policy used by the production desk. This does
+    # not authorize a worker, even if output suffix/kind is metadata.
+    return Path(path).suffix.lower() in {'.json','.md','.txt','.csv'} and kind not in ('film','video','rendered','production-cel','production-art-raw','sound-worker-pcm','art-execution-authorization','final-mux-intent') and not kind.startswith(('provider-','bloodshot-','native-preview-'))
+
+def assignment_current(c,pin):
+    need(pin==c['assignment_event'] or (pin is None and c['assignment_generation']==0),'stale or missing current assignment event')
+
+def reassignment_valid(plan,jobs,claims,c,b,now):
+    sid=c['stage'];s,row=jobs[sid];w=plan['workers'].get(b['new_worker'])
+    need(c['status']=='CLAIMED' and 'begin' not in c and now<c['expires_ns'],'begun, expired or settled claim requires independent recovery, not reassignment')
+    need(b['old_worker']==c['worker'] and b['new_worker']!=c['worker'] and b['prior_assignment']==c['assignment_event'] and b['snapshot_sha256']==digest(c['snapshot']) and b['definition_sha256']==s.definition_sha256,'stale/foreign assignment or checkpoint')
+    need(isinstance(b['reason'],str) and b['reason'].strip() and len(b['reason'])<=500,'explicit reassignment reason required')
+    need(c['reserved_micro']==row['quote_micro']==0 and all(metadata_output(row['output_kinds'][o.id],o.path) for o in s.outputs),'only no-cost metadata reservations can be reassigned')
+    need(w and w['no_paid'] and c['department'] in w['departments'] and set(row['capabilities'])<=set(w['capabilities']),'new worker lacks exact no-paid department/capability')
+    need(sum(x['status']=='CLAIMED' and x['worker']==b['new_worker'] for x in claims.values())<w['slots'],'new worker quota busy')
+
 def event_hash(e):return digest({k:v for k,v in e.items() if k!='sha256'})
 def replay(d):
     exact_fields(d,'format events head','journal');need(d['format']==FORMAT and isinstance(d['events'],list) and d['events'],'invalid/empty manager journal')
@@ -105,7 +122,7 @@ def replay(d):
         if n==0:
             exact_fields(b,'plan','initial event');need(typ=='INIT','first event must install plan');plan=b['plan'];jobs,closure=normalize_plan(plan)
             created=e['time_ns'];continue
-        need(typ in ('CLAIM','BEGIN','RENEW','FINISH','RECOVER','REWITNESS'),'unknown manager event')
+        need(typ in ('CLAIM','BEGIN','RENEW','FINISH','RECOVER','REWITNESS','REASSIGN'),'unknown manager event')
         i=b['claim_id'];sid=b['stage'];need(sid in jobs,'unknown claimed stage')
         if typ=='REWITNESS':
             exact_fields(b,'claim_id stage proof','re-witness event')
@@ -141,20 +158,24 @@ def replay(d):
             need(sum(c['department']==b['department'] for c in active_claims)<plan['departments'][b['department']] and sum(c['worker']==b['worker'] for c in active_claims)<w['slots'],'journal exceeded worker/department quota')
             need(i not in claims and (sid not in latest or claims[latest[sid]]['status'] not in ('CLAIMED',)),'duplicate active claim')
             rewitnesses.pop(sid,None)
-            claim=dict(b,status='CLAIMED',started_ns=e['time_ns']);claims[i]=claim;latest[sid]=i;ordinal[sid]=ordinal.get(sid,0)+1
+            claim=dict(b,status='CLAIMED',started_ns=e['time_ns'],assignment_event=e['sha256'],assignment_generation=0);claims[i]=claim;latest[sid]=i;ordinal[sid]=ordinal.get(sid,0)+1
         else:
             need(i in claims and claims[i]['stage']==sid and claims[i]['status']=='CLAIMED' and latest.get(sid)==i,'event does not belong to active claim')
             claim=claims[i]
-            if typ=='BEGIN':
-                exact_fields(b,'claim_id stage worker attempt definition_sha256 snapshot_sha256 deadline_ns','execution begin')
+            if typ=='REASSIGN':
+                exact_fields(b,'claim_id stage old_worker new_worker prior_assignment snapshot_sha256 definition_sha256 reason','reassignment')
+                reassignment_valid(plan,jobs,claims,claim,b,e['time_ns'])
+                claim.update(worker=b['new_worker'],assignment_event=e['sha256'],assignment_generation=claim['assignment_generation']+1)
+            elif typ=='BEGIN':
+                exact_fields(b,'claim_id stage worker attempt definition_sha256 snapshot_sha256 deadline_ns'+(' assignment_event' if 'assignment_event' in b else ''),'execution begin');assignment_current(claim,b.get('assignment_event'))
                 need('begin' not in claim and b['worker']==claim['worker'] and D.token(b['attempt']) and b['definition_sha256']==jobs[sid][0].definition_sha256 and b['snapshot_sha256']==digest(claim['snapshot']) and int_ge(b['deadline_ns']) and e['time_ns']<b['deadline_ns']<=claim['expires_ns'],'duplicate/foreign/stale execution begin')
                 claim['begin']=dict(b,event=e['sha256']);claim['begin_event_ns']=e['time_ns']
             elif typ=='RENEW':
-                exact_fields(b,'claim_id stage expires_ns','renewal')
+                exact_fields(b,'claim_id stage expires_ns'+(' assignment_event' if 'assignment_event' in b else ''),'renewal');assignment_current(claim,b.get('assignment_event'))
                 need(e['time_ns']<claim['expires_ns'] and int_ge(b['expires_ns']) and e['time_ns']<b['expires_ns']<=created+plan['budget']['wall_ns'] and b['expires_ns']<=claim['started_ns']+int(jobs[sid][0].timeout*1e9),'invalid lease renewal')
                 claim['expires_ns']=b['expires_ns']
             else:
-                exact_fields(b,'claim_id stage outcome receipt error cost '+('reap_evidence' if typ=='RECOVER' else 'terminal_evidence'),'settlement')
+                exact_fields(b,'claim_id stage outcome receipt error cost '+('reap_evidence' if typ=='RECOVER' else 'terminal_evidence')+(' assignment_event' if 'assignment_event' in b else ''),'settlement');assignment_current(claim,b.get('assignment_event'))
                 need((typ=='RECOVER' and b['outcome']=='PAUSED' and b['receipt'] is None) or (typ=='FINISH' and b['outcome'] in ('COMPLETE','FAILED') and (b['receipt'] is not None)==(b['outcome']=='COMPLETE') and e['time_ns']<claim['expires_ns']),'settlement state invalid')
                 if b['receipt'] is not None:
                     rr=D.Receipt.from_dict(b['receipt']);need(rr.stage==sid and rr.key==claim['key'] and rr.snapshot.record()==claim['snapshot'] and {x.id for x in rr.outputs}==set(claim['target_ids']) and ('begin' in claim and rr.attempt==claim['begin']['attempt'] and e['time_ns']<claim['begin']['deadline_ns']),'settlement receipt differs from claim or exact consuming attempt')
@@ -414,7 +435,7 @@ class Manager:
             rows={};allids=set();sound_cache={}
             for sid,(s,row) in q['jobs'].items():
                 state,reasons=self.readiness(m,q,sid,sound_cache=sound_cache);latest=q['claims'].get(q['latest'].get(sid))
-                rows[sid]=dict(state=state,department=row['department'],needs=list(s.needs),outputs=[o.id for o in s.outputs],reasons=reasons,attempts=q['ordinals'].get(sid,0),max_attempts=s.max_attempts,worker=latest['worker'] if latest else None,last_outcome=latest['status'] if latest else None)
+                rows[sid]=dict(state=state,department=row['department'],needs=list(s.needs),outputs=[o.id for o in s.outputs],reasons=reasons,attempts=q['ordinals'].get(sid,0),max_attempts=s.max_attempts,worker=latest['worker'] if latest else None,assignment_event=latest['assignment_event'] if latest else None,assignment_generation=latest['assignment_generation'] if latest else None,last_outcome=latest['status'] if latest else None)
                 allids.update(row['inputs']);allids.update(o.id for o in s.outputs if o.id in m.d['artifacts'])
             P=self.issues(m,sorted(allids));owner=[];reviewer=[];sound=[]
             for sid in q['jobs']:
@@ -518,6 +539,21 @@ class Manager:
             require_retry_history(self.manifest(p['project']),q,sid)
             body=dict(claim_id=uuid.uuid4().hex,stage=sid,worker=worker,department=row['department'],snapshot=snapshot.record(),key=D.key(s,snapshot),target_ids=[o.id for o in s.outputs],expires_ns=now+lease_ns,reserved_micro=quote,ordinal=q['ordinals'].get(sid,0)+1)
             return self.append(d,'CLAIM',body)['body']
+    def reassign(self,claim_id,old_worker,new_worker,*,expected_head,expected_assignment,snapshot_sha256,reason):
+        """Explicit atomic transfer of an unconsumed metadata lease.
+        Running work requires independent reap/recovery; no process transfer.
+        """
+        need(hash_ok(expected_head) and hash_ok(expected_assignment) and hash_ok(snapshot_sha256),'exact independent head/assignment/checkpoint pins required')
+        with self.lock():
+            d,q=self.load();need(q['head']==expected_head,'stale reassignment journal head')
+            c=q['claims'].get(claim_id);need(c and q['latest'].get(c['stage'])==claim_id,'unknown/obsolete claim')
+            sid=c['stage'];s,_=q['jobs'][sid];m=self.manifest(q['plan']['project']);now=self.clock()
+            b=dict(claim_id=claim_id,stage=sid,old_worker=old_worker,new_worker=new_worker,prior_assignment=expected_assignment,snapshot_sha256=snapshot_sha256,definition_sha256=s.definition_sha256,reason=reason)
+            reassignment_valid(q['plan'],q['jobs'],q['claims'],c,b,now)
+            need(self.readiness(m,q,sid)[0]=='CLAIMED' and self.stage_snapshot(m,q,sid,extra_refs=[r['id'] for r in c['snapshot']['refs']]).record()==c['snapshot'],'current checkpoint or policy changed; reconcile instead')
+            need(self.manifest(q['plan']['project']).d==m.d,'manifest changed during reassignment')
+            e=self.append(d,'REASSIGN',b)
+            return dict(claim_id=claim_id,stage=sid,worker=new_worker,ordinal=c['ordinal'],expires_ns=c['expires_ns'],assignment_event=e['sha256'],journal_head=e['sha256'])
     def begin(self,claim_id,worker,attempt,snapshot,definition_sha256,run_budget_ns,*,prior_head=None):
         """Atomically consume one exact active claim before a worker starts.
         Lost response is durable uncertainty. Independent predecessor head may
@@ -528,25 +564,27 @@ class Manager:
             d,q=self.load();c=q['claims'].get(claim_id);need(c is not None,'unknown execution claim')
             sid=c['stage'];s,row=q['jobs'][sid];now=self.clock()
             need(c['status']=='CLAIMED' and q['latest'].get(sid)==claim_id and c['worker']==worker and 'begin' not in c and now<c['expires_ns'],'claim already consumed, foreign or expired')
+            if c['assignment_generation']>0:need(prior_head is not None,'reassigned claim requires exact current handoff head')
             if prior_head is not None:
                 need(hash_ok(prior_head),'independent prior journal head required')
                 heads=[e['sha256'] for e in d['events']]
-                need(prior_head in heads and any(e['type']=='CLAIM' and e['body']['claim_id']==claim_id for e in d['events'][:heads.index(prior_head)+1]),'claim absent from exact prior handoff head')
+                need(prior_head in heads and c['assignment_event'] in heads[:heads.index(prior_head)+1],'current assignment absent from exact prior handoff head')
             m=self.manifest(q['plan']['project']);state,_=self.readiness(m,q,sid)
             need(state=='CLAIMED' and digest(self.policy)==q['plan']['policy_sha256'],'stale execution claim policy or input state')
             current=self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in snapshot.refs])
             need(current==snapshot and snapshot.record()==c['snapshot'] and s.definition_sha256==definition_sha256 and D.key(s,snapshot)==c['key'],'execution attempt differs from exact durable claimed inputs/definition')
-            body=dict(claim_id=claim_id,stage=sid,worker=worker,attempt=attempt,definition_sha256=definition_sha256,snapshot_sha256=digest(snapshot.record()),deadline_ns=min(c['expires_ns'],now+run_budget_ns))
+            body=dict(claim_id=claim_id,stage=sid,worker=worker,attempt=attempt,definition_sha256=definition_sha256,snapshot_sha256=digest(snapshot.record()),deadline_ns=min(c['expires_ns'],now+run_budget_ns),assignment_event=c['assignment_event'])
             e=self.append(d,'BEGIN',body)
             return dict(c,begin=dict(body,event=e['sha256']),begin_event_ns=e['time_ns'])
-    def renew(self,claim_id,worker,lease_ns):
+    def renew(self,claim_id,worker,lease_ns,*,assignment_event=None):
         need(int_ge(lease_ns,1),'positive renewal duration required')
         with self.lock():
             d,q=self.load();c=q['claims'][claim_id];sid=c['stage'];s,_=q['jobs'][sid];now=self.clock()
+            assignment_current(c,assignment_event)
             need(c['status']=='CLAIMED' and c['worker']==worker and now<c['expires_ns'],'expired or foreign claim cannot renew')
             m=self.manifest(q['plan']['project']);state,_=self.readiness(m,q,sid);need(state=='CLAIMED','stale claim cannot renew')
             expiry=now+lease_ns;need(expiry<=q['created']+q['plan']['budget']['wall_ns'] and expiry<=c['started_ns']+int(s.timeout*1e9),'renewal exceeds job/project budget')
-            return self.append(d,'RENEW',dict(claim_id=claim_id,stage=sid,expires_ns=expiry))
+            return self.append(d,'RENEW',dict(claim_id=claim_id,stage=sid,expires_ns=expiry,assignment_event=c['assignment_event']))
     def _accounting_readback(self,m,c,bundle,pins,receipt,upper_ns):
         need(isinstance(bundle,dict) and set(bundle)=={'plan','log','receipts','ledger'} and isinstance(pins,dict) and set(pins)==set(bundle),'exact four accounting references and independent pins required')
         need(all(isinstance(r,D.Ref) for r in bundle.values()) and len({r.id for r in bundle.values()})==4,'invalid/aliased accounting evidence roles')
@@ -586,13 +624,14 @@ class Manager:
             need(c and c['status']=='CLAIMED' and c['worker']==worker and c.get('begin',{}).get('attempt')==attempt and self.clock()<c['begin']['deadline_ns'],'publication lacks current exact consuming claim')
             need(snapshot.record()==c['snapshot'] and self.readiness(m,q,c['stage'])[0]=='CLAIMED','publication claim/input/terminal history stale; stop and reconcile')
             return True
-    def finish(self,claim_id,worker,*,receipt=None,error='',verify_receipt=None,terminal_evidence=None,verify_terminal=None,bundle=None,pins=None,verify_accounting=None):
+    def finish(self,claim_id,worker,*,receipt=None,error='',verify_receipt=None,terminal_evidence=None,verify_terminal=None,bundle=None,pins=None,verify_accounting=None,assignment_event=None):
         """Only runner adapter calls success. Exact closure is revalidated; an
         arbitrary signed name/hash or local claim never replaces runner gates.
         Every successful settlement requires a durable BEGIN; pre-BEGIN
         historical complete journals fail closed, never silently upgraded."""
         with self.lock():
             d,q=self.load();c=q['claims'][claim_id];sid=c['stage'];s,row=q['jobs'][sid];m=self.manifest(q['plan']['project'])
+            assignment_current(c,assignment_event)
             need(c['status']=='CLAIMED' and c['worker']==worker and self.clock()<c['expires_ns'],'foreign/expired claim must be recovered, not finished')
             need(digest(self.policy)==q['plan']['policy_sha256'],'policy changed; stop/recover claim first')
             cost=self.accounting(m,c,bundle,pins,verify_accounting,receipt)
@@ -616,17 +655,18 @@ class Manager:
                 check_terminal(m,q,c,terminal_evidence);need(callable(verify_terminal) and verify_terminal(c,terminal_evidence) is True,'failed attempt requires current independent terminal/reaped evidence')
                 check_terminal(self.manifest(q['plan']['project']),q,c,terminal_evidence)
                 outcome='FAILED'
-            return self.append(d,'FINISH',dict(claim_id=claim_id,stage=sid,outcome=outcome,receipt=rec,error=error[:500],cost=cost,terminal_evidence=asdict(terminal_evidence) if terminal_evidence else None))
-    def recover(self,claim_id,*,evidence,verify_reaped,bundle=None,pins=None,verify_accounting=None,reason='worker cap or crash'):
+            return self.append(d,'FINISH',dict(claim_id=claim_id,stage=sid,outcome=outcome,receipt=rec,error=error[:500],cost=cost,terminal_evidence=asdict(terminal_evidence) if terminal_evidence else None,assignment_event=c['assignment_event']))
+    def recover(self,claim_id,*,evidence,verify_reaped,bundle=None,pins=None,verify_accounting=None,reason='worker cap or crash',assignment_event=None):
         """Recovery never treats an expired lease as a dead worker. Adapter
         verifies process stopped/reaped or external session reconciliation."""
         with self.lock():
             d,q=self.load();c=q['claims'][claim_id];m=self.manifest(q['plan']['project'])
+            assignment_current(c,assignment_event)
             need(c['status']=='CLAIMED','recovery requires active current claim');check_terminal(m,q,c,evidence)
             need(callable(verify_reaped) and verify_reaped(c,evidence) is True,'actual worker stop/reap must be independently verified')
             check_terminal(self.manifest(q['plan']['project']),q,c,evidence)
             cost=self.accounting(m,c,bundle,pins,verify_accounting)
-            return self.append(d,'RECOVER',dict(claim_id=claim_id,stage=c['stage'],outcome='PAUSED',receipt=None,error=str(reason)[:500],reap_evidence=asdict(evidence),cost=cost))
+            return self.append(d,'RECOVER',dict(claim_id=claim_id,stage=c['stage'],outcome='PAUSED',receipt=None,error=str(reason)[:500],reap_evidence=asdict(evidence),cost=cost,assignment_event=c['assignment_event']))
     def rewitness(self,sid,project_path,project_sha256,*,desk=None):
         """Append exact read-only metadata review proof after ordinary gate
         recomputation. No worker, lease, retry, charge, or old receipt edit."""
@@ -677,7 +717,7 @@ def main(argv=None):
     a=sub.add_parser('rewitness');a.add_argument('stage');a.add_argument('--project',required=True);a.add_argument('--project-sha256',required=True)
     a=sub.add_parser('snapshot');a.add_argument('stage');a.add_argument('--extra',action='append',default=[])
     a=sub.add_parser('claim');a.add_argument('stage');a.add_argument('worker');a.add_argument('snapshot');a.add_argument('--lease-ns',type=int,required=True);a.add_argument('--retry-stale',action='store_true')
-    a=sub.add_parser('renew');a.add_argument('claim_id');a.add_argument('worker');a.add_argument('--lease-ns',type=int,required=True)
+    a=sub.add_parser('renew');a.add_argument('claim_id');a.add_argument('worker');a.add_argument('--lease-ns',type=int,required=True);a.add_argument('--assignment-event')
     ns=p.parse_args(argv)
     try:
         import policy
@@ -690,7 +730,7 @@ def main(argv=None):
         elif ns.cmd=='snapshot':out=m.snapshot_for(ns.stage,ns.extra).record()
         elif ns.cmd=='claim':
             d=strict(Path(ns.snapshot).read_bytes());out=m.claim(ns.stage,ns.worker,D.Snapshot(tuple(D.Ref.from_dict(r) for r in d['refs']),d['policy_key']),ns.lease_ns,retry_stale=ns.retry_stale)
-        elif ns.cmd=='renew':out=m.renew(ns.claim_id,ns.worker,ns.lease_ns)
+        elif ns.cmd=='renew':out=m.renew(ns.claim_id,ns.worker,ns.lease_ns,assignment_event=ns.assignment_event)
         else:out=dict(commands=['init','status','doctor','rewitness','snapshot','claim','renew','commands'],note='metadata only; no executor. finish/recover require trusted runner callbacks; release is the existing runner.')
         print(json.dumps(out,indent=2,sort_keys=True));return 0
     except (ManagerError,D.ScheduleError,AC.AccountingError,ValueError,TypeError,KeyError,OSError) as e:print('REFUSED:',e,file=sys.stderr);return 2
