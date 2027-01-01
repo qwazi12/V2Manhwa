@@ -606,8 +606,18 @@ def form(report):
     report.say('form', 'only a hold that is proven to carry load holds anybody up', [n for n, k in carried.items() if k] == ['sound'], str(carried))
     report.say('form', 'NOT APPLICABLE says why', all((f.get('reason') or {}).get('type') for f in F if f['verdict'] == 'NOT APPLICABLE')); report.say('form', 'every rule answers in every movement', all({r['id'] for r in GATES[g].REGISTRY} == {f['rule'] for f in judged(n, g)} for n in CONTROLS for g in GATES))
     for bad, what in (({}, 'nothing'), (dict(format='motion-3', hz=240, samples_n=0, samples=[]), 'no samples'), ('missing.json', 'no file')): report.say('form', f'{what} is never a pass', all({f['verdict'] for f in g.check(bad, FOLDER)} == {'FAIL'} for g in GATES.values()))
-    mine = {(x[0], x[1]) for x in FAULTS + DOUBTS}; lost = [f"{r['id']}: {n}" for g in GATES.values() for r in g.REGISTRY for n in r['faults'] if (r['id'], n) not in mine] + [f"{r['id']}: control {n}" for g in GATES.values() for r in g.REGISTRY for n in r['controls'] if n not in CONTROLS]
-    bare = [r['id'] for g in GATES.values() for r in g.REGISTRY if not r['faults'] or not r['controls'] or not any(x[0] == r['id'] for x in FAULTS)]; report.say('form', 'every rule has a control and a fault here', not lost and not bare, '; '.join(lost + bare))
+    # SUP-12 owns independent full-FK calibrated-material fixtures in its separately
+    # executed registered suite. Legacy point-patch fixtures cannot stand in for
+    # these controls; validate exact test names, never credit their execution here.
+    import ast
+    external={'SUP-12': 'f6_foot_clearance'}
+    def exact_external(rule, name):
+        suite=external.get(rule)
+        if suite is None or not name.startswith(suite+':test_'):return False
+        source=Path(__file__).resolve().with_name(suite+'.py')
+        return any(isinstance(node,ast.FunctionDef) and node.name==name.split(':',1)[1] for node in ast.walk(ast.parse(source.read_text())))
+    mine = {(x[0], x[1]) for x in FAULTS + DOUBTS}; lost = [f"{r['id']}: {n}" for g in GATES.values() for r in g.REGISTRY for n in r['faults'] if (r['id'], n) not in mine and not exact_external(r['id'],n)] + [f"{r['id']}: control {n}" for g in GATES.values() for r in g.REGISTRY for n in r['controls'] if n not in CONTROLS and not exact_external(r['id'],n)]
+    bare = [r['id'] for g in GATES.values() for r in g.REGISTRY if not r['faults'] or not r['controls'] or not(any(x[0] == r['id'] for x in FAULTS) or any(exact_external(r['id'],n) for n in r['faults']))]; report.say('form', 'every rule has a control and a fault here or in its exact registered suite', not lost and not bare, '; '.join(lost + bare))
 
 
 if __name__ == '__main__':
