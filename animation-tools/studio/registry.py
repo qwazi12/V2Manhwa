@@ -86,7 +86,7 @@ SCENE_SOURCE_EMITTERS={
     'chapter-scene-actor-intrinsic-review/chapter-actor-intrinsic-review':('assets/chapter_scene_actor_intrinsic.py',('CSAI-01',)),
     'approved-chapter-scene-actor-intrinsic-binding/chapter-actor-intrinsic-binding':('assets/chapter_scene_actor_intrinsic.py',('CSAI-02',)),
     'chapter-scene-design-dispatch-request/chapter-scene-design-request':('assets/chapter_scene_design_dispatch.py',('CSD-01',)),
-    'source-weather-work-orders/source-weather-work-orders':('world/source_weather_work.py',('SWW-01','SWW-02')),
+    'source-weather-work-orders/source-weather-work-orders':('world/source_weather_work.py',('SCWW-01','SCWW-02')),
     'chapter-local-environment-work/chapter-local-environment-work':('world/chapter_environment_scope.py',('CLEW-01','CLEW-02')),
     'chapter-local-metric-scope/chapter-local-metric-scope':('plan/chapter_scene_metric_scope.py',('CLMS-01','CLMS-02')),
     'chapter-scene-asset-source-authority/chapter-scene-source-context':('series/chapter_scene_asset_source.py',('CSAS-01',)),
@@ -158,6 +158,7 @@ def chapter_ordinary_delegate(pair,fn,files):
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
+    'weather_rule_identity':'regress/weather_rule_identity.py',
     'f5_weather_subject':'regress/f5_weather_subject.py',
     'receipt_binding':'regress/receipt_binding.py',
     'scene_runtime_receipt_binding':'regress/scene_runtime_receipt_binding.py',

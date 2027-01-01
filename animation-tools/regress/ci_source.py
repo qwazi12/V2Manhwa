@@ -33,6 +33,7 @@ TOOL_RE = re.compile(r'(?i)(?<![a-z])(' + '|'.join(TOOLS) + r'|libx26[45])(?![a-
 MAGIC = (b'\x89PNG', b'IHDR', b'IDAT', b'RIFF', b'WAVEfmt', b'ftyp', b'moov')
 MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|webm|avi|m4v|wav|mp3|aac|m4a|flac|ogg)(?![a-z0-9])')
 DATA_ONLY_REVIEWED = frozenset({
+    'weather_rule_identity.py',
     'f5_grounding_guard.py','f5_planner.py','f5_chapter_reader_execution.py',
     'f5_reader_launch.py','f5_chapter_reader_bridge.py','f5_reader_provider.py',
     'f5_narration.py','f6_metric_layout.py','f6_run_native.py','f6_hard_actions.py',

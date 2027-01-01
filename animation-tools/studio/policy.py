@@ -411,7 +411,7 @@ POLICY=dict(
   'approved-chapter-scene-actor-intrinsic-binding':{'chapter-actor-intrinsic-binding':'approved-chapter-scene-actor-intrinsic-binding-1'},
   'chapter-scene-design-dispatch-request':{'chapter-scene-design-request':'chapter-scene-design-dispatch-1','chapter-scene-design-intent-owner':'chapter-scene-design-intent-owner-1','chapter-scene-design-intent-review':'chapter-scene-design-intent-review-1'},
   'chapter-scene-design-work-orders':{'chapter-scene-design-work':'chapter-scene-design-work-orders-1'},
-  'source-weather-work-orders':{'source-weather-work-orders':'source-weather-work-orders-1'},
+  'source-weather-work-orders':{'source-weather-work-orders':'source-weather-work-orders-2'},
   'chapter-local-environment-work':{'chapter-local-environment-work':'chapter-local-environment-work-1'},
   'chapter-local-metric-scope':{'chapter-local-metric-scope':'registered-chapter-local-metric-scope-1'},
   'typed-scene-asset-source-authority':{'source-context':'typed-scene-asset-source-authority-1'},

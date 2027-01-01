@@ -14,7 +14,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from studio import media_authority as MA,role_output as RO,scene_runtime_receipts as REC
 from world import precipitation_coordinator as TREE
 from manifest import Manifest
-KIND=MODE='source-weather-work-orders';RULES=KIND+'-1';WORKER='world/source_weather_work.py'
+KIND=MODE='source-weather-work-orders';RULES=KIND+'-2';WORKER='world/source_weather_work.py'
 RETURN='source-weather-independent-return-1'
 need=PC.need
 VERBS=('rain','rain_stop','runoff','snow')
@@ -152,7 +152,7 @@ def gate(c):
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);s=PC.selected(a);g=PC.guarded(a);st=declared_scope(c.project,o,s,g,rec);rel=Path(a['path']);want=Path(o['path']);scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts)
         need(rec[c.id][1]==a and scoped and not rel.is_absolute() and '..' not in rel.parts and rec[c.id][0]==m.root.resolve()/rel and rec[c.id][0]==Path(c.file).resolve(),'foreign exact source weather work output')
         d=derive(m,c,rec,s,g);need(c.file.read_bytes()==W.canon(d)+b'\n' and PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'source weather work replay or current inputs differ')
-        return [row('SWW-01','PASS','exact current independently read source weather work'),row('SWW-02','NEEDS REVIEW','source/metric/model/actual weather, material and visual proof remain held')]
-    except (PC.Hold,MA.Refused) as e:return [row('SWW-02','NEEDS REVIEW',e)]
-    except (Exception,SystemExit) as e:return [row('SWW-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='world-source',department='effects',purpose=p,applies_to=['studio'],inputs=['story-source','story-reading','plan-2','chapter-source-record'],unit='artifact',tolerance='exact current independently read source, canonical locative and authored event clock',tolerance_source='current canonical source and independent reader',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved private independent source not available; code-only fixtures do not confer source or physical approval',faults=['source_weather_work:test_two_originals','source_weather_work:test_two_chapters','source_weather_work:test_no_private_scope','source_weather_work:test_closed_runner_and_receipt']) for i,p in [('SWW-01','exact current diagnostic source weather scope'),('SWW-02','explicit missing physical and material authority')]]
+        return [row('SCWW-01','PASS','exact current independently read source weather work'),row('SCWW-02','NEEDS REVIEW','source/metric/model/actual weather, material and visual proof remain held')]
+    except (PC.Hold,MA.Refused) as e:return [row('SCWW-02','NEEDS REVIEW',e)]
+    except (Exception,SystemExit) as e:return [row('SCWW-01','FAIL',e)]
+REGISTRY=[dict(id=i,family='world-source',department='effects',purpose=p,applies_to=['studio'],inputs=['story-source','story-reading','plan-2','chapter-source-record'],unit='artifact',tolerance='exact current independently read source, canonical locative and authored event clock',tolerance_source='current canonical source and independent reader',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved private independent source not available; code-only fixtures do not confer source or physical approval',faults=['source_weather_work:test_two_originals','source_weather_work:test_two_chapters','source_weather_work:test_no_private_scope','source_weather_work:test_closed_runner_and_receipt']) for i,p in [('SCWW-01','exact current diagnostic source weather scope'),('SCWW-02','explicit missing physical and material authority')]]
