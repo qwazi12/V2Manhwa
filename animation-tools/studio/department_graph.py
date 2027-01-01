@@ -71,6 +71,13 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.OPTICAL_REVIEW_MODES:
+        from render import optical_review as OR
+        if mode==OR.REVIEW:
+            need(set(params)=={'output_id'},'exact optical review output');o=dict(id=params['output_id'],kind=mode,path=OR.REVIEW_PATH)
+        else:
+            need(set(params)=={'output_id','fps'},'exact optical admission rate');o=dict(id=params['output_id'],kind=mode,path=f'optical-mux-admissions/{params["fps"]}/admission.json',fps=params['fps'])
+        OR.declaration(mode,o);return RUN.OPTICAL_REVIEW_WORKER,'quality',[o]
     if mode in RUN.OPTICAL_PRODUCTION_MODES:
         from render import optical_production as OP
         if mode==OP.RAW:
@@ -289,6 +296,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing']),'exact narrator body candidate source roles required')
         if mode==RUN.NARRATOR_BODY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing','narrator-body-review']),'exact narrator source and independent body selected roles required')
+        if mode in RUN.OPTICAL_REVIEW_MODES:
+            from render import optical_review as OR
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==(OR.ROLES if mode==OR.REVIEW else OR.ADMISSION_ROLES),'exact approved-only optical review/admission roles')
         if mode in RUN.OPTICAL_PRODUCTION_MODES:
             from render import optical_production as OP
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]

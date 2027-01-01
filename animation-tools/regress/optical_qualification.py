@@ -51,7 +51,7 @@ class T(unittest.TestCase):
         with patch.object(Q.CW,'selected_tree') as tree:
             with self.assertRaises(MA.Refused):R.coordinator_call(Q.MODE,None,{'stages':[s]},s['inputs'],[],None,declared=os[0],approved_media=True)
             tree.assert_not_called()
-        self.assertTrue(all('not-built' in P.POLICY['gates'][x].values() for x in (Q.REVIEW,Q.KIND)))
+        self.assertEqual(P.POLICY['gates']['production-optical-mux-admission']['optical-master-backend'],'not-built')
         with patch.object(Q,'CAPABILITIES',{}),self.assertRaisesRegex(PC.Hold,'not enrolled'):Q.verify_capabilities(None,{'s':(None,dict(kind=Q.SOURCE,version=1,fp='a'*64,sha256='b'*64))},['s'],{})
         from studio import lineage as L
         selected=[dict(id=i,kind=k) for i,k in zip(s['inputs'],Q.ROLES)]

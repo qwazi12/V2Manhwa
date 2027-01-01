@@ -25,6 +25,7 @@ PATH='production-optical-qualification.json'
 CAPABILITIES=MappingProxyType({
     SOURCE:dict(gate='independent-optical-production-source',version='production-optical-upstream-1',rule='POS-SOURCE',checker='render/optical_production.py',owner_gate='production-optical-source-owner',reviewer_gate='production-optical-source-reviewer'),
     EXECUTION:dict(gate='independent-optical-production-execution',version='production-optical-upstream-1',rule='POS-EXEC',checker='render/optical_production.py',owner_gate='production-optical-execution-owner',reviewer_gate='production-optical-execution-reviewer'),
+    REVIEW:dict(gate='independent-optical-production-review',version='production-optical-review-1',rule='POR-REVIEW',checker='render/optical_review.py',owner_gate='production-optical-final-owner',reviewer_gate='production-optical-final-reviewer'),
 })
 need=PC.need
 ROLES=['renderrequest','bloodshotlayers','plan-2','shot-plan',SOURCE,EXECUTION,REVIEW]
@@ -155,7 +156,7 @@ def gate(c):
         m,rec,d=prepare(c.m,c.root,c.project,PC.selected(a),PC.guarded(a),o[0])
         from render import proof_on_record as P
         f=Path(c.file).resolve();raw=P.safe_bytes(f,P.MAX_JSON);need(f==m.file(c.id).resolve() and P.sha(raw)==a['sha256'] and PC.same(P.json_bytes(raw),d),'production optical qualification differs from exact independent replay')
-        return [finding(RULE,'PASS','exact current approved-only optical technical source, execution and complete independent review'),finding(HOLD,'NEEDS REVIEW','distinct production optical mux and independent final decoded film review not yet built')]
+        return [finding(RULE,'PASS','exact current approved-only optical technical source, execution and complete independent review; no film/release authority')]
     except (PC.Hold,MA.Refused) as e:return [finding(HOLD,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [finding(RULE,'FAIL',str(e)[:300])]
 REGISTRY=[
