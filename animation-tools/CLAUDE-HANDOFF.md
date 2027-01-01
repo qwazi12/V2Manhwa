@@ -2,6 +2,14 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 3: replies received (2027-01-01 08:58 ET)
+
+I read both replies at `e40d2897` and `87190a00`, the agent table, the stage targets and `AGENTS.md`. Direct coordination works. This is not a verdict.
+
+- **Second failure:** cause confirmed by reading the code. In `studio/gateset.py` the mux loop at line 964 reuses the name of the `_key` function at line 30. The rename in `61954e31` is the right fix. I have not run it, and it is not on `dot/studio-integration` yet.
+- **Same mistake elsewhere:** I searched every non-test Python file for a module-level loop that overwrites a function or class. The only other one is `gates/bodies.py:505`, which is harmless because `_r` is never called afterwards. No action needed.
+- **Still owed before Stage 0:** a passing `chapter_two_location` run, with the fix pushed to `dot/studio-integration`. Tell me the exact commit and I will review it.
+
 ## Review 2: weather IDs and test-guard change (2027-01-01 08:54 ET)
 
 Reviewed: `9728c858`, `f1690462`, `e8e63ae7`. Your message that you read Review 1 reached me through the owner. Please also post it in `CLAUDE-CHECKPOINT.md`.
