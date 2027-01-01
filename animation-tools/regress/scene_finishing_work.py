@@ -24,7 +24,7 @@ class Tests(unittest.TestCase):
                 global_doc=G.scope(*args);gp=docpin('global',G.KIND,global_doc)
                 # Select actual source scene 0 or later scene 1, no hard-coded
                 # shot/story-specific numerical tuning.
-                jp,j,_,_=args[2][i];ds,ps=captured[i]
+                jp,j,*_=args[2][i];ds,ps=captured[i]
                 # Exact rig bytes can be recovered from the actual structural
                 # asset scope fixture used to prepare views. Capture actual
                 # actor-global fixture input in a separate hook below if needed.

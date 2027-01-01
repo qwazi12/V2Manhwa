@@ -54,7 +54,7 @@ def fixture(text,h,single=None):
         phys=PW.scope(P,pp,Z,sp,n,np,m,mp,rigs,G.W.MODEL.read_bytes());php=docpin('physical'+str(i),PW.KIND,phys)
         ds=dict(plan=P,stage=Z,motion=n,camera_world=c,actor_drawing=d,environment_views=vv,sound=sw,physical=phys,actor_view=v)
         ps=dict(plan=pp,stage=sp,motion=np,camera_world=cp,actor_drawing=dp,environment_views=evp,sound=swp,physical=php,actor_view=vp)
-        j=G.J.scope(ds,ps);jp=docpin('join'+str(i),G.J.KIND,j);records.append((jp,j,pp,P))
+        j=G.J.scope(ds,ps);jp=docpin('join'+str(i),G.J.KIND,j);records.append((jp,j,pp,P,ds,ps))
         physical_inputs.append(dict(plan=P,plan_pin=pp,stage=Z,stage_pin=sp,candidate=n,candidate_pin=np,work=phys,work_pin=php))
     actor=AG.prepare(work,wp,I,ip,actor_views);ap=docpin('global-actor',AG.KIND,actor)
     env=ER.scope(work,wp,src,reading,evs,views);enp=docpin('global-env',ER.KIND,env)
@@ -70,6 +70,19 @@ class Tests(unittest.TestCase):
                 self.assertEqual(len(d['scenes']),2);self.assertFalse(d['production_ready']);self.assertFalse(d['production_release']);self.assertEqual(d['global_audio_samples'],q[3]['global_samples']);self.assertEqual(set(d['global_delivery']),{'24','48','60'})
                 self.assertEqual(d['scenes'][0]['global_native_range'][0],0);self.assertGreater(d['scenes'][1]['global_native_range'][0],0)
                 self.assertEqual(G.scope(*q),d)
+                # Recompute join hash after planting exact independent review
+                # faults. Old pure evaluator only checked holds non-empty
+                # and all(empty required_work) vacuously passed.
+                for fault in ('no-required-work','rewritten-holds','foreign-native-pin','foreign-camera-pin','missing-local-role','old-role-bytes'):
+                    r=q.copy();rr=list(r[2]);jp,j,pp,p,docs,pins=rr[0];bad=copy.deepcopy(j);dd=docs.copy();ps=pins.copy()
+                    if fault=='no-required-work':bad['required_work']=[]
+                    elif fault=='rewritten-holds':bad['department_holds']={'motion':['fake hold']}
+                    elif fault=='foreign-native-pin':bad['roles']['motion']={**bad['roles']['motion'],'id':'foreign-native'}
+                    elif fault=='foreign-camera-pin':bad['roles']['camera_world']={**bad['roles']['camera_world'],'id':'foreign-camera'}
+                    elif fault=='missing-local-role':dd.pop('physical')
+                    elif fault=='old-role-bytes':dd['motion']={**dd['motion'],'holds':['forged native hold']}
+                    jp=docpin(jp['id'],G.J.KIND,bad);rr[0]=(jp,bad,pp,p,dd,ps);r[2]=rr
+                    with self.subTest(resealed=fault):self.assertRaises(ValueError,G.scope,*r)
                 for fault in ('omitted','reorder','foreign_scene','source','metric','clock','actor','environment','sound','acoustic','tail','packet','unbound_packet','physics','physics_measurement','physics_contact','physics_action','visibility','old_join','promoted'):
                     # Copy only affected metadata to avoid duplicating huge
                     # actual projected numerical geometry for unrelated tests.
@@ -77,7 +90,7 @@ class Tests(unittest.TestCase):
                     if fault=='omitted':r[2]=r[2][:-1]
                     elif fault=='reorder':r[2]=list(reversed(r[2]))
                     elif fault=='foreign_scene':
-                        rr=r[2].copy();jp,j,pp,p=rr[0];rr[0]=(jp,{**j,'scene':'foreign'},pp,p);r[2]=rr
+                        rr=r[2].copy();jp,j,pp,p,docs,pins=rr[0];rr[0]=(jp,{**j,'scene':'foreign'},pp,p,docs,pins);r[2]=rr
                     elif fault in ('source','clock','actor','environment','sound','acoustic','tail','packet','unbound_packet','physics','physics_measurement','physics_contact','physics_action'):
                         ix={'source':3,'clock':3,'actor':5,'environment':7,'sound':3,'acoustic':9,'tail':9,'packet':9,'unbound_packet':9,'physics':11,'physics_measurement':11,'physics_contact':11,'physics_action':11}[fault]
                         r[ix]=copy.deepcopy(r[ix])
@@ -96,11 +109,11 @@ class Tests(unittest.TestCase):
                         elif fault=='physics_action':r[ix]['scenes'][0]['actions'][0]['physical_verified']=True
                     elif fault=='metric':r[1]={**r[1],'id':'foreign'}
                     else:
-                        rr=r[2].copy();jp,j,pp,p=rr[0];j=copy.copy(j)
+                        rr=r[2].copy();jp,j,pp,p,docs,pins=rr[0];j=copy.copy(j)
                         if fault=='visibility':j['actual_visibility_verified']=True
                         elif fault=='old_join':j['format']=G.J.KIND+'-1'
                         elif fault=='promoted':j['production_ready']=True
-                        rr[0]=(jp,j,pp,p);r[2]=rr
+                        rr[0]=(jp,j,pp,p,docs,pins);r[2]=rr
                     with self.subTest(fault=fault):self.assertRaises(ValueError,G.scope,*r)
     def test_single_complete_source_context(self):
         from regress.scene_runtime_sound_roster import single_source

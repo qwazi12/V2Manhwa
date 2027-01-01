@@ -14,7 +14,7 @@ from world import scene_environment_roster as ER
 from studio import scene_department_join as J,media_authority as MA,role_output as RO
 from finish import scene_runtime_sound_roster as SR,scene_runtime_acoustic_work as AC,production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
-WORKER='studio/scene_global_department_join.py';KIND=MODE='typed-scene-global-department-join';RULES=KIND+'-2'
+WORKER='studio/scene_global_department_join.py';KIND=MODE='typed-scene-global-department-join';RULES=KIND+'-3'
 ACTOR='typed-scene-global-actor-work-roster';ENV='typed-scene-local-environment-roster'
 need=PC.need
 def declaration(i):
@@ -27,11 +27,15 @@ def read(rec,i):return W.exact_json(rec[i][0].read_bytes(),'exact current whole-
 def sha(d):return W.sha(W.canon(d))
 def scope(metric,metricpin,records,sound,soundpin,actor,actorpin,env,envpin,acoustic,acousticpin,physical,physicalpin):
     """Pure cross-scene exact scope verification, not authority issuance.
-    records are ordered (join pin, join record, exact local plan pin, plan).
+    records are ordered (join pin, join record, exact local plan pin, plan,
+    exact nine local role documents, exact nine local role pins).
+    Rebuild every full local join; never accept its own required work/hold claims.
     """
     need(metric['format']==M.RULES and metric==SA.seal({k:v for k,v in metric.items() if k!='work_sha256'},'work_sha256') and metric['authority']=='EXACT_SOURCE_INTRINSIC_TO_LOCAL_METRIC_PROCUREMENT_ONLY' and metric['production_release'] is False,'exact approved source-only metric work required')
     need(metricpin['kind']==M.KIND and soundpin['kind']==SR.KIND and actorpin['kind']==ACTOR and envpin['kind']==ENV and acousticpin['kind']==AC.KIND and physicalpin['kind']==GP.KIND,'foreign whole-source roster kind')
     need(len({q['id'] for q in [metricpin,soundpin,actorpin,envpin,acousticpin,physicalpin,*[r[0] for r in records]]})==6+len(records),'duplicate source department record')
+    for doc,ref in ((metric,metricpin),(sound,soundpin),(actor,actorpin),(env,envpin),(acoustic,acousticpin),(physical,physicalpin)):
+        need(ref['sha256']==W.sha(W.canon(doc)+b'\n'),'stale exact source-global role bytes')
     scenes=metric['scenes'];need(len(records)==len(scenes)>=1,'missing/extra canonical source scene')
     need(sound['format']==SR.RULES and actor['format']==AG.RULES and env['format']==ER.RULES and acoustic['format']==AC.RULES and physical['format']==GP.RULES,'wrong actual current global work format')
     for d in (sound,actor,env,acoustic,physical):
@@ -47,8 +51,14 @@ def scope(metric,metricpin,records,sound,soundpin,actor,actorpin,env,envpin,acou
     packets={q['work_id']:q for q in acoustic['packets']};need(len(packets)==len(acoustic['packets']),'duplicate exact acoustic work identity');seen_packets=set()
     cursor=0;global_units=[];global_events=[];out=[];all_rate={str(r):[] for r in (24,48,60)}
     for j,record,ar,er,sr,ac,ph in zip(scenes,records,actor['scenes'],env['scenes'],sound['scenes'],acoustic['scenes'],physical['scenes']):
-        jp,L,pp,P=record;sid=j['scene'];a,b=j['native_range'];gf=j['global_frames'];loc=j['source_location'];N=b-a
+        need(type(record) in (list,tuple) and len(record)==6,'exact local join and complete selected role documents required')
+        jp,L,pp,P,docs,pins=record;sid=j['scene'];a,b=j['native_range'];gf=j['global_frames'];loc=j['source_location'];N=b-a
         need(jp['kind']==J.KIND and L['format']==J.RULES and L['authority']=='EXACT_DIAGNOSTIC_SCENE_DEPARTMENT_DEPENDENCY_ROSTER_ONLY' and not L['production_ready'] and not L['production_release'],'old eight-role or promoted local department work')
+        need(jp['sha256']==W.sha(W.canon(L)+b'\n'),'stale exact local department join bytes')
+        need(set(docs)==set(pins)==set(J.ROLES) and pins==L['roles'] and docs['plan']==P and pins['plan']==pp,'foreign or incomplete exact nine local role records')
+        for k,kind in J.ROLES.items():
+            need(pins[k]['kind']==kind and pins[k]['sha256']==W.sha(W.canon(docs[k])+b'\n'),'stale exact local department role bytes '+k)
+        need(J.scope(docs,pins)==L,'local department required work, holds or role scope differs from exact independently reconstructed join')
         need(pp==L['roles']['plan'] and pp['kind']==RT.PLAN and P['format']==RT.rules(RT.PLAN) and P['scope']['work']==metricpin and P['scope']['scene']==sid and P['scope']['source_event']==metric['source_event'],'foreign exact current local runtime plan/metric work')
         need(L['source']==metric['source'] and L['reading']==metric['reading'] and L['source_event']==metric['source_event'] and L['scene']==sid and L['location']==loc and L['global_frames']==gf and L['global_native_range']==[cursor,b]==[a,b] and L['local_native_range']==[0,N] and L['source_units']==j['source_units'] and L['source_events']==j['source_events'],'foreign or incomplete local scene source/span')
         need(P['scope']['plan']['plan_sha256']==j['source_plan_sha256'] and P['scope']['source_units']==L['source_units'] and P['scope']['source_events']==L['source_events'],'foreign current local semantic source plan')
@@ -126,7 +136,9 @@ def derive(m,c,rec,s,g):
         replay(i,J,'TSDJ-01','TSDJ-02');d=read(rec,i);pi=d['roles']['plan']['id']
         need(pi in PC.selected(rec[i][1]) and d['roles']['plan']==pin(rec,pi),'foreign current local runtime plan record')
         p=read(rec,pi);need(p['scope']['work']==pin(rec,wi),'foreign current local plan metric work')
-        records.append((pin(rec,i),d,pin(rec,pi),p))
+        lp=d['roles'];actual_selected=set(PC.selected(rec[i][1]));need(set(lp)==set(J.ROLES) and all(q['id'] in actual_selected and pin(rec,q['id'])==q for q in lp.values()),'local join role pin differs from actual direct selected current record')
+        docs={k:read(rec,r['id']) for k,r in lp.items()};pins={k:pin(rec,r['id']) for k,r in lp.items()}
+        records.append((pin(rec,i),d,pin(rec,pi),p,docs,pins))
     args=[]
     for mod,r1,r2 in ((SR,'TSRSR-01','TSRSR-02'),(AG,'TSAG-01','TSAG-02'),(ER,'TSER-01','TSER-02'),(AC,'TSRAW-01','TSRAW-02'),(GP,'TSGP-01','TSGP-02')):
         i=next(i for i in ids if rec[i][1]['kind']==mod.KIND)
