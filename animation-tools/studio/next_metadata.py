@@ -66,6 +66,8 @@ def prepared_scope(project_raw, work, home):
     bindings.update(TAI.bindings(project,by,out,home,profile))
     from studio import provider_tool_inputs as PTI
     bindings.update(PTI.bindings(project,by,out,home,roles))
+    from studio import typed_preview_requests as TPV
+    bindings.update(TPV.bindings(project,by,out,home,roles))
     assigned={s for row in bindings.values() for s in row}
     scope=dict(format=PC.FORMAT,project=project['name'],project_sha256=PC.sha(project_raw),
                source_mode='typed-text',source_sha256=out['src-story'][0]['hash'],cast=cast,
@@ -86,6 +88,8 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
         seen.update(TP.verify_scope(p,s,home,graph,manifest=manifest))
     from studio import provider_tool_inputs as PTI
     PTI.verify(p,s,by,out,home,req)
+    from studio import typed_preview_requests as TPV
+    TPV.verify(p,s,by,out,home,req)
     need(set(bound)<=set(req),'unknown canonical role binding')
     for role,ids in bound.items():
         need(isinstance(ids,list) and ids and (req[role].many or len(ids)==1) and not seen.intersection(ids) and all(i in by for i in ids),'duplicate or foreign role/stage binding')

@@ -132,10 +132,12 @@ def create(spec_bytes,spec_sha256,home):
     fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','chapter_scene_pipeline','chapter_scene_source_authority','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_pipeline','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','reader_protocol','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     from studio import provider_tool_inputs as PTI
     from studio import typed_layout_inputs as TLI
-    fields.update({PTI.FIELD,TLI.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
+    from studio import typed_preview_requests as TPV
+    fields.update({TPV.FIELD,PTI.FIELD,TLI.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
     need('preview_requests' not in s or 'department_profile' in s,'preview requests require current department orders')
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     PTI.validate_spec(s)
+    TPV.validate_spec(s)
     TLI.check_spec(s)
     if 'reader_protocol' in s:
         from studio import reader_stage_requests as RS
@@ -460,6 +462,7 @@ def create(spec_bytes,spec_sha256,home):
                 hold('reader-protocol',native['hold'])
             from studio import design_work_inputs as DWI
             PTI.attach(s,project,setup,home,source_stage)
+            TPV.attach(s,project,setup,home,source_stage)
             DWI.attach(s,project,setup,home,source_stage)
             TLI.attach(s,project,home,source_stage,raws,scene_prediction,predicted_jobs if scene_prediction else None)
             from studio import typed_scene_discovery as TSD

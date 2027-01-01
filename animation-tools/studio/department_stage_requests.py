@@ -423,6 +423,9 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
     preview_roots = DB.prepared_bindings(by,out,profile['rates'],home)
     need(not preview_roots or profile['character_mode']!='supplied', 'foreign preview profile')
     roots.update(preview_roots)
+    from studio import typed_preview_requests as TPV
+    preview_inputs=TPV.bindings(project,by,out,home) if profile['source_mode']=='typed-text' else {}
+    roots.update(preview_inputs)
     from studio import provider_tool_inputs as PTI
     tools=PTI.bindings(project,by,out,home) if profile['source_mode']=='typed-text' else {}
     roots.update(tools)
@@ -481,7 +484,7 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
         source_project = dict(project,render_mode=profile['render_mode'])
         # Keep every required sound binding in a partial production scope.
         # A raw intent by itself must still fail exact proof validation.
-        known = {'source':['src-story'],**tools}
+        known = {'source':['src-story'],**tools,**preview_inputs,**preview_roots}
         if TAI.KIND in by:
             known.update({k:roots[k] for k in (TAI.KIND,TAI.INTENT,'department-work-profile')})
         assigned = {sid for ids in known.values() for sid in ids}
