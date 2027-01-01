@@ -49,6 +49,7 @@ SUITES = {
     'approved_continuity_compile':'regress/approved_continuity_compile.py',
     'approved_world_compile':'regress/approved_world_compile.py',
     'approved_wind':'regress/approved_wind.py',
+    'local_sfx_ducking':'regress/local_sfx_ducking.py',
     'air_model_qualification':'regress/air_model_qualification.py',
     'native_world_source_proof':'regress/native_world_source_proof.py',
     'approved_world_directives':'regress/approved_world_directives.py',

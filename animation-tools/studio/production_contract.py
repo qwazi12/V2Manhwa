@@ -325,6 +325,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('local-sfx-rights-documents','sound','data',mode='source',many=True,optional=True)
         r('local-sfx-procurement-inventory','sound','data',mode='source',optional=True)
         r('sound-delivery-credit-work','sound','sound-delivery-credit-work',direct=(*native_sound,'local-sfx-sources','local-sfx-rights-documents'),mode='diagnostic',optional=True,workers=('finish/sound_delivery_credit.py',))
+        if audio_mode=='spoken':r('local-sfx-duck-intent','sound','local-sfx-duck-intent',direct=(*native_sound,'local-sfx-rights-documents','local-sfx-sources'),mode='diagnostic',optional=True,workers=('finish/local_sfx_ducking.py',))
         r('sound-procurement','sound','sound-procurement-draft',direct=(*native_sound,'local-sfx-sources','local-sfx-rights-documents','local-sfx-procurement-inventory'),mode='diagnostic',optional=True,workers=('finish/sound_coordinator.py',))
         # Late exact signed manifest request + independent semantic decisions
         # on the current sound-plan, not output-dependent raw review roots.
@@ -464,6 +465,7 @@ GATE_FLOOR={
  'plate':{'plate','migration','environment-art-owner'},'environment-surface-package':{'environment-source','production-visual'},'background-layout-authoring-request':{'layout-authoring-request','layout-authoring-owner','layout-source-review'},'background-layout-authoring-result':{'layout-authoring-result'},'environment-art-intent-request':{'environment-intent-request','environment-intent-owner','environment-intent-review'},'environment-art-dispatch-intent':{'environment-intent-result'},'environment-art-work-orders':{'environment-art-jobs'},'environment-art-observation':{'environment-art-observation'},'environment-prop-rgba':{'source-art','environment-art-owner'},'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
  'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
  'sound-delivery-credit-work':{'credit-work'},
+ 'local-sfx-duck-intent':{'duck-intent'},
  'sound-editorial':{'editorial','acoustic-review'},'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-runtime-observation':{'runtime-qualification'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster','raster-source-evidence'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
@@ -610,7 +612,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='narration':return 'narration-set'
     if role=='reviewed-narration-timing':return role
     if role=='plan' and audio_mode=='spoken':return 'reviewed-narration-plan'
-    if role=='sound-delivery-credit-work':return role
+    if role in ('sound-delivery-credit-work','local-sfx-duck-intent'):return role
     if role=='sound-procurement':return 'sound-procurement'
     if role=='reviewed-sfx-binding':return 'reviewed-sfx-binding'
     if role=='local-sfx-mix-plan':return 'local-sfx-plan'

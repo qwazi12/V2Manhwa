@@ -251,6 +251,8 @@ def gate(c):
     def row(rule,v,o):
         return dict(rule=rule,verdict=v,shot='all',frames=None,observed=str(o)[:400],expected='exact independently reviewed optional metadata only; no actual audio or final listening')
     try:
+        from studio import media_authority as MA
+        MA.active(KIND)
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==KIND and a.get('draft') is True,'distinct diagnostic optional intent required')
         selected=[p['id'] for p in a['parents'] if S[p['id']][0]['kind']!='code'];D=from_live(m,selected)
         need(SM.enc(D)==SM.enc(WG.read(c.file)) and WG.snapshot(c)[1]==S,'stale or substituted optional duck intent')
@@ -319,6 +321,8 @@ def stage(m,root,project,selected,guards,output,declared,*,code_only=True):
     exact(declared,'id kind path');need(declared['kind']==KIND and declared['path']==PATH and AD.ident(declared['id']),'wrong exact optional intent output declaration')
     hits=[s for s in project['stages'] if declared['id'] in [o['id'] for o in s.get('makes',[])]]
     need(len(hits)==1 and hits[0].get('run')==['{py}',COMMAND,MODE] and hits[0].get('diagnostic') is True and hits[0].get('cwd','.')=='.' and hits[0]['makes']==[declared],'optional signed duck metadata must remain diagnostic')
+    from studio import media_authority as MA
+    MA.active(KIND) # metadata derives from actual already-authorized source PCM bytes
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     ids=[i for i in selected if rec[i][1]['kind']!='code'];need(set(ids)==set(hits[0]['inputs']),'exact direct duck source roles differ')
     d=from_live(live,ids)

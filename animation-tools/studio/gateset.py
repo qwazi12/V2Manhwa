@@ -213,6 +213,9 @@ LSPCODE=['finish/sound_review_handoff.py','finish/local_sfx_package.py','finish/
 CCCODE=['assets/component_catalog.py','assets/generated_design_observation.py','assets/component_jobs.py','finish/mouth_source_requirements.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 from world import continuity_authority as CAUTH
 from world import approved_continuity_compile as ACC
+def duck_intent_gate(c):
+    from finish import local_sfx_ducking as D
+    return D.gate(c)
 def air_model_gate(c):
     from world import air_model_qualification as AQ
     return AQ.gate(c)
@@ -272,6 +275,7 @@ ROUTES={
  LSP.PCM:{'pcm':(LSP.pcm_gate,LSPCODE)},
  LSP.REPORT:{'package':(LSP.report_gate,LSPCODE),'listening':(LSP.listening_gate,LSPCODE)},
  LSP.MASTER:{'master':(LSP.master_gate,LSPCODE)},
+ 'local-sfx-duck-intent':{'duck-intent':(duck_intent_gate,['finish/local_sfx_ducking.py','finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/local_sfx_mix.py','finish/sound_master.py','finish/shot_plan.py','finish/speech_performance.py','finish/narrator_inputs.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])},
  LSM.KIND:{'mix-intent':(LSM.gate,['finish/sound_review_handoff.py','finish/local_sfx_mix.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/sound_master.py','finish/sound_worker.py','studio/signer.py','studio/manifest.py'])},
  NOC.KIND:{'production-depth':(OMP.occlusion_gate,['studio/source_review_identity.py','render/optical_production.py',OMP.WORKER,OMW.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py']),'native-occlusion':(NOC.gate,NOCCODE)},
  NOC.COVER:{'independent-observer':(OMP.actor_gate,['studio/source_review_identity.py','render/optical_production.py',OMP.WORKER,OMW.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py']),'coverage-observation':(NOC.coverage_gate,NOCCODE)},

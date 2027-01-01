@@ -117,4 +117,21 @@ class Cases(unittest.TestCase):
                 self.assertEqual(set(got['source_ids']),{'native','asset-source','rights','proof'});self.assertFalse(got['media_authorized'])
                 self.assertEqual(call.call_args.args[2],got['request'])
                 with self.assertRaises(ValueError):D.prepare_choices(m,[],'inventory',[],p)
+    def test_ordinary_route_diagnostic_only_authorized_readback(self):
+        import run
+        from studio import media_authority as MA
+        import production_contract as PC
+        from studio import policy,gateset
+        dec=dict(id='duck',kind=D.KIND,path=D.PATH)
+        st=dict(id='optional-duck',run=['{py}',D.COMMAND,D.MODE],inputs=['sound'],diagnostic=True,makes=[dec])
+        self.assertEqual(run.coordinator_mode(st),D.MODE)
+        self.assertTrue(run.media_stage(st));self.assertIn(D.MODE,run.PRIVATE_GATE_READ_MODES)
+        self.assertEqual(MA.roster({'stages':[st]},['optional-duck'],run.coordinator_mode,run.MEDIA_MODES)[0]['mode'],D.MODE)
+        for change in (dict(diagnostic=False),dict(guard_inputs=['other']),dict(makes=[dict(dec,path='not-duck.json')])):
+            with self.assertRaises(ValueError):run.coordinator_mode(dict(st,**change))
+        with self.assertRaisesRegex(ValueError,'code-only'):
+            run.coordinator_call(D.MODE,None,{'stages':[st]},[],[],None,declared=dec)
+        with self.assertRaisesRegex(ValueError,'independently signed'):
+            run.coordinator_call(D.MODE,None,{'stages':[st]},[],[],None,declared=dec,approved_media=True)
+        self.assertIn('duck-intent',policy.POLICY['gates'][D.KIND]);self.assertIn('duck-intent',gateset.ROUTES[D.KIND])
 if __name__=='__main__':unittest.main()

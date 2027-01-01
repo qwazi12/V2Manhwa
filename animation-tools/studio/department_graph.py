@@ -77,6 +77,7 @@ SINGLE={
  'performance-exposure':(RUN.PERFORMANCE_WORKER,'animation','performance-exposure','performance-exposure.json'),
  'performance-work-orders':(RUN.PERFORMANCE_WORKER,'drawing','performance-native-work-orders','performance-work-orders.json'),
  'local-master':(RUN.LOCAL_PACKAGE_WORKER,'sound','local-sfx-master','sound/local-master/local-sfx-master.json'),
+ 'local-sfx-duck-intent':(RUN.DUCK_WORKER,'sound','local-sfx-duck-intent','local-sfx-duck-intent.json'),
  'local-sfx-plan':(RUN.LOCAL_SFX_WORKER,'sound','local-sfx-mix-plan','sound/local-mix-plan/local-sfx-mix-plan.json'),
  'original-source':(RUN.ORIGINAL_SOURCE_WORKER,'intake','original-story-source-record','original-source-record.json'),
  'design-jobs':(RUN.DESIGN_JOB_WORKER,'character-design','design-job-set','design-jobs.json'),
@@ -662,7 +663,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work','environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
+        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         need(not OPT.profile_issues(doc),'mixed production render profile')
