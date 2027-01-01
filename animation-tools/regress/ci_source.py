@@ -37,6 +37,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_narration_requests.py',
     'provider_quote_input.py',
     'provider_spending_envelope.py',
+    'typed_shot_requests.py',
     'typed_plan_bindings.py',
     'typed_scene_discovery.py',
     'provider_attestation.py',

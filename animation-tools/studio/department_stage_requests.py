@@ -518,6 +518,9 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
         for request in proposed:
             if request not in requests:
                 requests.append(request)
+    if local_rows:
+        from studio import typed_shot_requests as TSR
+        requests.extend(TSR.propose(project,home,graph,profile,scenes,local_rows,bound,reports))
     if requests:
         # Check the union for conflicting output paths, even when each
         # independent request would have extended the graph in isolation.
