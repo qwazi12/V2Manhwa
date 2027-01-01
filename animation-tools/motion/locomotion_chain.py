@@ -8,19 +8,21 @@ import math
 import numpy as np
 from motion import actions as A
 from grey3d.motion3_clock import rational,exact_index
-FORMAT='locomotion-chain-1';PARAM='locomotion_chain'
+FORMAT='locomotion-chain-1';FORMAT2='locomotion-chain-2';PARAM='locomotion_chain'
 KEYS={'format','plan_sha256','rig_sha256','actor','actions','surface','speed_mps','distances_m','stop_effect_i','first_foot','evidence','heel_roll'}
 def need(x,msg):
     if not x:raise ValueError(msg)
 def finite(x):return type(x) in (int,float) and math.isfinite(x)
 def seal(x):return isinstance(x,str) and len(x)==64 and all(c in '0123456789abcdef' for c in x)
 def validate(r):
-    need(type(r) is dict and set(r)==KEYS and r['format']==FORMAT and seal(r['plan_sha256']) and seal(r['rig_sha256']),'exact draft locomotion-chain contract required')
+    need(type(r) is dict and r.get('format') in (FORMAT,FORMAT2) and set(r)==KEYS|({'terminal_limits'} if r['format']==FORMAT2 else set()) and seal(r['plan_sha256']) and seal(r['rig_sha256']),'exact draft locomotion-chain contract required')
     need(all(isinstance(r[k],str) and r[k] for k in ('actor','surface')) and isinstance(r['first_foot'],str) and r['first_foot'] in 'LR' and len(r['first_foot'])==1,'exact actor, finite support and starting foot required')
     ids=r['actions'];v=r['speed_mps'];d=r['distances_m'];need(type(ids) is list and len(ids)>=3 and len(ids)<=32 and all(isinstance(x,str) and x for x in ids) and len(set(ids))==len(ids),'exact ordered walk/run/stop action roster required')
     need(type(v) is list and len(v)==len(ids)+1 and v[0]==v[-1]==0 and all(finite(x) for x in v) and all(x>0 for x in v[1:-1]),'continuous strictly nonzero internal speed knots, rest endpoints required')
     need(type(d) is list and len(d)==len(ids) and all(finite(x) and x>0 for x in d) and type(r['stop_effect_i']) is int,'exact calibrated distance and terminal stop effect required')
     roll=r['heel_roll'];need(type(roll) is dict and set(roll)=={'pitch_deg','rise_ticks','brake_hold_ticks','toe_capacity_N','normal_capacity_N'} and finite(roll['pitch_deg']) and 3<=roll['pitch_deg']<=35 and type(roll['rise_ticks']) is int and 29<=roll['rise_ticks']<=120 and type(roll['brake_hold_ticks']) is int and 0<=roll['brake_hold_ticks']<=120 and all(type(roll[k]) is dict and set(roll[k])=={'L','R'} and all(finite(v) and v>0 for v in roll[k].values()) for k in ('toe_capacity_N','normal_capacity_N')),'exact measured foot geometry, toe rise duration and normal capacity calibration required')
+    if r['format']==FORMAT2:
+        lim=r['terminal_limits'];need(type(lim) is dict and set(lim)=={'speed_mps','accel_mps2','jerk_mps3','support_margin_m'} and all(finite(v) and v>0 for v in lim.values()) and lim['accel_mps2']<=A.AMAX,'explicit bounded stop acceleration/jerk/support calibration required')
     e=r['evidence'];need(type(e) is dict and set(e)=={'kind','sha256','description'} and e['kind'] in ('synthetic-fixture','metric-draft') and seal(e['sha256']) and isinstance(e['description'],str) and e['description'].strip(),'independent calibration source required')
 def chain(stage,r):
     validate(r);R=stage['requests'];ids=r['actions'];qs=[q for x in ids for q in R if q['id']==x];need(len(qs)==len(ids) and [q['id'] for q in qs]==ids,'unknown/duplicated native action')
@@ -30,6 +32,7 @@ def chain(stage,r):
     need(stage.get('source',{}).get('plan_sha256')==r['plan_sha256'] and rational(stage['hz'])==240,'exact native source plan/clock required')
     a,b=qs[0]['i'][0],qs[-1]['i'][1];need(qs[-1]['i'][0]<r['stop_effect_i']<b and qs[-1].get('source_phases',{}).get('action',[None,None])[-1]==r['stop_effect_i'],'stop effect differs from exact source timing')
     need(not any(q['actor']==r['actor'] and q['id'] not in ids and max(q['i'][0],a)<min(q['i'][1],b) for q in R),'overlapping unidentified source action in continuous gait')
+    if r['format']==FORMAT2:need(not any(q['actor']==r['actor'] and q['id'] not in ids and q['i'][0]>=b and q['verb'] not in ('idle','look','nod') for q in R),'terminal stand cannot overwrite later authored movement/load')
     person=next(p for p in stage['people'] if p['id']==r['actor']);need(person['surface']==r['surface'] and person['posture']=='standing','exact initial finite support and standing source condition required')
     need(len([s for s in stage['surfaces'] if s['id']==r['surface']])==1,'exact named support missing')
     for k,q in enumerate(qs):
@@ -99,10 +102,28 @@ def author(B,W,stage,r):
     B.crouch[kk]+=.03*L*A.ease((t-(run_start-.5))/.5)*(1-A.ease((t-end0)/max(.3,root)))
     for side,g in (('L',1),('R',-1)):
         B.arm[side]['flex'][kk]+=g*lead*amp*np.sin(ph);B.arm[side]['elbow'][kk]+=50*np.clip((speed-vwalk)/max(1e-6,vrun-vwalk),0,1)*A.ease((t-run_start)/max(.15,root))
-    B.travel=dict(a=a,b=b,speed=float(v.max()),steps=K,flights=len(B.flights));B.locomotion_chain=dict(record=r,ticks=ticks,run_start=ticks[ri],heading_deg=psi)
+    B.travel=dict(a=a,b=b,speed=float(v.max()),steps=K,flights=len(B.flights));B.locomotion_chain=dict(record=r,ticks=ticks,run_start=ticks[ri],heading_deg=psi,terminal_xz=(c0+fwd*D)[[0,2]].tolist())
     for q in qs:B.state(q,'continuous calibrated gait '+q['verb'],q.get('target'))
     return qs
 
+
+def terminal_candidate(solver,P,C,F,h,e,hull):
+    """Use the generic reduced COM optimizer at exact source brake interval.
+    Inputs here are planned calibrated rig contact geometry; actual FK/F3,
+    measured dynamics and registered source/force proof still mandatory.
+    """
+    from motion import terminal_balance as TB
+    c=P.B.locomotion_chain;r=c['record']
+    if r['format']!=FORMAT2:return C
+    a,b=c['ticks'][-2:];need(a>=2 and b<solver.n and np.max(np.abs(e[a:b+1]))<1e-9,'terminal source gait requires actual unloaded native boundary')
+    need(not P.air[a:b+1].any() and np.all(F[a:b+1]>0),'terminal source stop overlaps flight/unsupported ground reaction')
+    mu=solver.W.friction(r['surface']);rows=[]
+    for k in range(a,b+1):
+        poly=hull(solver.soles(P,k));need(len(poly)>=3,'terminal source stop has no finite calibrated planted support polygon')
+        rows.append(dict(i=k,height_m=float(h[k]),normal_accel_mps2=float(F[k]),friction=float(mu),external_accel_xz_mps2=[0.,0.],support_polygon_xz_m=poly.tolist()))
+    start=dict(position_m=C[a].tolist(),velocity_mps=((C[a]-C[a-1])*solver.hz).tolist(),acceleration_mps2=((C[a]-2*C[a-1]+C[a-2])*solver.hz**2).tolist());goal=c['terminal_xz'];need(np.linalg.norm(C[-1]-goal)<.001,'terminal physically authored foot support center differs from exact route end')
+    s=dict(format=TB.FORMAT,hz=int(solver.hz),ticks=list(range(a,b+1)),support_plane_y_m=float(solver.W.surfaces[r['surface']]['y']),start=start,terminal_position_m=goal,limits=r['terminal_limits'],samples=rows,reference_position_m=C[a:b+1].tolist(),evidence=r['evidence'],assumptions=dict(horizontal_common_plane=True,angular_momentum_rate_Nm_per_kg=[0.,0.,0.]))
+    o=TB.solve(s);C=C.copy();C[a:b+1]=np.asarray(o['position_m']);C[b+1:]=np.asarray(goal);P.terminal_com_candidate=o;return C
 
 def roll_profiles(m,stage):
     """Reconstruct exact native alternating sole/toe phases from raw contacts.

@@ -610,6 +610,10 @@ class Solver:
             if B.loose_from is not None and cur < B.loose_from: bvp(cur, B.loose_from, C[cur], still(B.loose_from)); cur = B.loose_from
             if B.loose_from is not None: ode(cur, n - 1)
             else: bvp(cur, n - 1, C[cur], still(n - 1))
+        if hasattr(B,'locomotion_chain'):
+            from motion import locomotion_chain as LC
+            try:C=LC.terminal_candidate(self,P,C,F,h,e,hull)
+            except (ValueError,TypeError,KeyError,ArithmeticError) as exc:raise Refused(None,'actual source terminal COM candidate refused: '+str(exc),actor=B.id)
         acc = np.zeros((n, 2)); acc[1:-1] = (C[2:] - 2 * C[1:-1] + C[:-2]) * hz * hz; P.C = np.stack([C[:, 0], P.Y, C[:, 1]], 1)
         P.lack = F[:, None] * p - (F[:, None] * C - h[:, None] * acc) - e          # what the feet cannot give: m2/s2, times mass over the height of a hold = the force of that hold
         P.lack[[0, -1]] = 0; P.lack[P.air | (F < .05 * G)] = 0
