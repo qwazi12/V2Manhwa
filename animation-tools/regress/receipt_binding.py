@@ -211,6 +211,51 @@ class Order(unittest.TestCase):
         self.assertTrue(L.visual_finish_matches(st(ids),w,F));self.assertTrue(L.visual_finish_matches(st(ids[::-1]),w,F))
         self.assertFalse(L.visual_finish_matches(st(ids[:-1]+['stranger']),w,F));self.assertFalse(L.visual_finish_matches(st(ids[:-1]),w,F))
 
+class Floor(unittest.TestCase):
+    """187 metadata steps had a completion record nobody read: an empty one, or one naming another step's file, was published and passed on every later read.
+    The three shapes here are the three the workers use. coordinator_mode is fixed so that the floor is tested alone; the route suites drive it for real."""
+    def open_modes(self):
+        every={x for n in dir(RUN) if n.endswith(('_MODES','_MODE')) for x in ([getattr(RUN,n)] if isinstance(getattr(RUN,n),str) else getattr(RUN,n)) if isinstance(x,str)}
+        return sorted(m for m in every if RUN.coordinator_execution(m)=='in-process-metadata')
+    def case(self,q,two=False):
+        M=[dict(id=q['thing']+'-plan',kind='plan-note',path='plan.json',shot=q['shot'])]+([dict(id=q['thing']+'-list',kind='plan-list',path='d/list.json')] if two else [])
+        F={o['path']:dict(sha256=h(o['id']),bytes=40+n) for n,o in enumerate(M)}
+        I=[dict(id=i,kind='source',version=n+1,fp=h('f'+i),sha256=h('s'+i)) for n,i in enumerate((q['actor'],q['part']))];G=[dict(id='code-x',kind='code',version=1,fp=h(5),sha256=h(6))]
+        return dict(id='s',run=['{py}','plan/any.py','the-mode'],inputs=[q['part'],q['actor']],makes=M),F,I,G
+    def shapes(self,st,F,I,G):
+        o=st['makes'][0];x=F[o['path']];pins=dict(selected=I[::-1],guards=G)
+        return dict(row=dict(mode='the-mode',output=dict(o,sha256=x['sha256']),production_release=False,**pins),table=dict(release=False,outputs={o['id']:dict(kind=o['kind'],path=o['path'],**x)},**pins),bare=dict(status='HELD',production_eligible=False,sha256=x['sha256']))
+    def run_(self,st,w,F,I,G):
+        with mock.patch.object(RUN,'coordinator_mode',lambda s:'the-mode'),mock.patch.object(RUN,'coordinator_execution',lambda m:'in-process-metadata'):return RB.floor(st,w,F,I,G)
+    def test_each_shape_accepts_its_own_run_and_nothing_else(self):
+        for q in STORIES.values():
+            st,F,I,G=self.case(q)
+            for name,w in self.shapes(st,F,I,G).items():
+                with self.subTest(shape=name):
+                    self.assertTrue(self.run_(st,w,F,I,G))
+                    self.assertFalse(self.run_(st,w,{'plan.json':dict(sha256=h('newer'),bytes=40)},I,G));self.assertFalse(self.run_(st,w,dict(F,**{'extra.json':dict(sha256=h(1),bytes=1)}),I,G));self.assertFalse(self.run_(st,w,{},I,G))
+                    for k in RB.NEVER:
+                        for v in (True,1,0,None):self.assertFalse(self.run_(st,dict(w,**{k:v}),F,I,G))
+                    self.assertFalse(self.run_(st,dict(w,mode='another'),F,I,G))
+                    if 'selected' in w:
+                        self.assertFalse(self.run_(st,w,F,I[1:],G));self.assertFalse(self.run_(st,w,F,I,[]));self.assertFalse(self.run_(st,w,F,[dict(I[0],sha256=h('moved')),I[1]],G));self.assertFalse(self.run_(st,w,F,[dict(I[0],version=9),I[1]],G))
+            w=self.shapes(st,F,I,G)['row']
+            for k in ('id','kind','path','shot','sha256'):self.assertFalse(self.run_(st,dict(w,output=dict(w['output'],**{k:'foreign'})),F,I,G));
+            for bad in (None,{},[],'done',dict(w,output=None),dict(w,outputs={}),{k:v for k,v in w.items() if k!='output'}):self.assertFalse(self.run_(st,bad,F,I,G))
+    def test_every_file_of_a_step_with_two_has_to_be_named(self):
+        for q in STORIES.values():
+            st,F,I,G=self.case(q,True);T={o['id']:dict(kind=o['kind'],path=o['path'],**F[o['path']]) for o in st['makes']};one=dict(list(T.items())[:1])
+            self.assertTrue(self.run_(st,dict(outputs=T,release=False),F,I,G));self.assertFalse(self.run_(st,dict(outputs=one,release=False),F,I,G))
+            self.assertFalse(self.run_(st,dict(sha256=F['plan.json']['sha256']),F,I,G));self.assertFalse(self.run_(st,dict(output=dict(st['makes'][0],sha256=F['plan.json']['sha256'])),F,I,G))
+    def test_no_metadata_step_can_publish_an_empty_or_foreign_record(self):
+        M=self.open_modes();self.assertGreater(len(M),200)
+        for m in M:
+            st=dict(id='s',run=['{py}','x',m],inputs=[],makes=[dict(id='o',kind=m,path='o.json')])
+            for w in ({},None,dict(mode=m,output=dict(id='o',kind=m,path='o.json',sha256=h('another file')),production_release=False)):
+                with self.subTest(mode=m),tempfile.TemporaryDirectory() as t,mock.patch.object(RUN,'coordinator_mode',lambda s:m),mock.patch.object(L,'checks_of',lambda s:{}),mock.patch.object(L.OB,'code_of',lambda p:h(0)):
+                    (Path(t)/'o.json').write_text('{}')
+                    with self.assertRaises(ValueError):L.write_receipt(SimpleNamespace(project='p',d=dict(artifacts={})),st,'k','r',1,[],t,['x'],'now',execution='in-process-metadata',worker_proof=w)
+
 class Real(unittest.TestCase):
     """nothing patched: one finishing record, one private record and one private clip, through the real writer and the real reader"""
     def test_real_path(self):
