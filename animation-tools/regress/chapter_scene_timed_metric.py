@@ -2,6 +2,7 @@
 import copy,tempfile,unittest,sys
 from pathlib import Path
 from fractions import Fraction
+from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
 from regress import chapter_scene_intrinsic_metric_work as FX
 from regress.chapter_scene_timing import aligned
@@ -63,4 +64,24 @@ class Tests(unittest.TestCase):
             o=maker('result');st=dict(run=['{py}',worker,mode],makes=[o],inputs=['p'+str(i) for i in range(ids)])
             self.assertEqual(RUN.coordinator_mode(st),mode)
             with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=True))
+    def test_exact_timed_private_graph_predecessors(self):
+        from studio import run as RUN
+        with tempfile.TemporaryDirectory() as d:
+            h=Path(d).resolve();root=dict(id='documents',kind='data',files=[])
+            for i in range(2):
+                p=h/f'doc{i}.json';p.write_text('{}');root['files'].append(str(p))
+            source=dict(id='work',run=['{py}',M.C.WORKER,M.C.WORK],inputs=['source'],makes=[M.C.declaration(M.C.WORK,'work')])
+            timing=dict(id='timing',run=['{py}',N.WORKER,N.NARRATOR],inputs=['request','audio'],makes=[N.declaration(N.NARRATOR,'timing')])
+            actor=dict(id='actor',run=['{py}',M.A.WORKER,M.A.BIND],inputs=['review'],makes=[M.A.declaration(M.A.BIND,'actor')])
+            review=dict(id='env-review',run=['{py}',E.WORKER,E.REVIEW],needs=['work','timing','documents'],inputs=['work','timing']+RUN.stage_artifact_ids(root,h),makes=[E.declaration(E.REVIEW,'env-review')])
+            bind=dict(id='env',run=['{py}',E.WORKER,E.BIND],inputs=['env-review'],makes=[E.declaration(E.BIND,'env')])
+            metric=dict(id='metric',run=['{py}',M.WORKER,M.MODE],needs=['work','timing','actor','env'],inputs=['work','timing','actor','env'],makes=[M.declaration('metric')])
+            self.assertTrue(RUN.chapter_environment_intrinsic_inputs(review,[source,timing,root],review['inputs'],h))
+            self.assertTrue(RUN.chapter_intrinsic_metric_inputs(metric,[source,timing,actor,bind],metric['inputs']))
+            for bad in (dict(timing,diagnostic=True),dict(timing,run=['{py}',N.WORKER,N.REQUEST],makes=[N.declaration(N.REQUEST,'timing')])):
+                with self.assertRaises(ValueError):RUN.chapter_environment_intrinsic_inputs(review,[source,bad,root],review['inputs'],h)
+                with self.assertRaises(ValueError):RUN.chapter_intrinsic_metric_inputs(metric,[source,bad,actor,bind],metric['inputs'])
+            p=h/'p.json';p.write_bytes(W.canon(dict(name='inert-timing',stages=[review,metric])))
+            with patch.object(RUN,'load',side_effect=AssertionError('private source read before signed scope')) as read:
+                out,code=RUN.run(p,h/'out',approved_media=True);self.assertEqual(code,3);self.assertEqual(out['release']['problems'][0]['code'],'MEDIA_AUTHORITY_BLOCKED');read.assert_not_called()
 if __name__=='__main__':unittest.main()
