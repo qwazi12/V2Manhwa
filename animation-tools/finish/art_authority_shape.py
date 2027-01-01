@@ -7,7 +7,8 @@ def need(ok,msg):
 def keys(d,fields,label):need(type(d) is dict and set(d)==set(fields.split()),label+' fields invalid')
 def hx(v):return type(v) is str and bool(AD.HEX.fullmatch(v))
 def check(x,*,expected_kind=None):
-    keys(x,'format version project issued_ns job_set jobs inputs closure_sha256 provider_request_sha256 scope_sha256 budget reservation owner_art_event source_event executable_sha256 command_sha256 adapter may_launch provider_invoked authorization_sha256','live authorization')
+    fields='format version project issued_ns job_set jobs inputs closure_sha256 provider_request_sha256 scope_sha256 budget reservation owner_art_event source_event executable_sha256 command_sha256 adapter may_launch provider_invoked authorization_sha256'
+    keys(x,fields+(' work_claims' if type(x) is dict and 'work_claims' in x else ''),'live authorization')
     need(x['format']==AUTH_FORMAT and x['version']==AUTH_FORMAT and x['may_launch'] is False and x['provider_invoked'] is False,'not an exact pre-execution authorization')
     need(x['authorization_sha256']==AD.digest({k:v for k,v in x.items() if k!='authorization_sha256'}),'authorization seal differs')
     need(isinstance(x['job_set'],dict) and set(x['job_set'])=={'id','kind','version','fp','sha256'} and x['job_set']['kind'] in JOB_KINDS and (expected_kind is None or x['job_set']['kind']==expected_kind) and AD.ident(x['job_set']['id']) and AD.whole(x['job_set']['version'],1) and hx(x['job_set']['fp']) and hx(x['job_set']['sha256']),'authorization is not for production job kind')
@@ -15,6 +16,11 @@ def check(x,*,expected_kind=None):
     need(all(isinstance(x[k],str) and x[k] for k in ('project','owner_art_event','source_event')),'missing exact authority event identity')
     for k in ('closure_sha256','provider_request_sha256','scope_sha256','executable_sha256','command_sha256'):need(hx(x[k]),'invalid authorization digest '+k)
     need(isinstance(x['jobs'],list) and x['jobs']==sorted(set(x['jobs'])) and x['jobs'] and all(hx(v) for v in x['jobs']),'invalid authorization job scope')
+    if 'work_claims' in x:
+        from world import environment_art_partition as EPART
+        need(x['job_set']['kind']=='design-art-job-set','environment claims valid only for design work kind')
+        EPART.shape(x['work_claims'],x['jobs'])
+        need(x['work_claims']['work_order'] in x['inputs'],'environment claim work order must be exact selected authorization input')
     need(AD.ident(x['adapter']) and x['adapter'] not in ('dry_run','not_enrolled'),'diagnostic adapter authorization')
     keys(x['reservation'],'attempt_id ordinal reserved_micro quota_units credit_units deadline_ns','authorization reservation')
     r=x['reservation'];need(AD.ident(r['attempt_id']) and AD.whole(r['ordinal'],1) and AD.whole(r['reserved_micro']) and AD.whole(r['quota_units'],1) and AD.whole(r['credit_units']) and AD.whole(r['deadline_ns'],1),'authorization reservation invalid')

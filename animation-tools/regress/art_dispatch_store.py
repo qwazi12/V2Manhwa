@@ -130,6 +130,21 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):settle(self.head)
         self.q['attempt_id']='attempt-2'
         with self.assertRaisesRegex(ValueError,'same work'):self.reserve()
+    def test_environment_same_view_cross_partition_durable_reserve(self):
+        # Disposable fixture journal: no provider, actual live trust or media.
+        from world import environment_art_partition as EP
+        def env(g,id,job):
+            a=self.authorization(g,jobs=(job,))
+            a['job_set']=dict(id=id,kind='design-art-job-set',version=1,fp='a'*64,sha256='b'*64)
+            a['work_claims']=dict(format=EP.FORMAT,work_order=dict(id='work',kind='environment-art-work-orders',version=1,fp='a'*64,sha256='b'*64),
+                rows=[dict(job=job,work_job='c'*64,source_view_sha256='d'*64)])
+            a['authorization_sha256']=S.sha({k:v for k,v in a.items() if k!='authorization_sha256'})
+            return a
+        g=self.guard();a=env(g,'partition1','e'*64);self.head=self.reserve(g=g,a=a)
+        self.q['attempt_id']='attempt-2';g2=self.guard();a2=env(g2,'partition2','f'*64)
+        with self.assertRaisesRegex(ValueError,'environment source-view already reserved'):self.reserve(g=g2,a=a2)
+        state=self.store.snapshot(self.head);self.assertEqual(len(state['attempts']),1)
+        self.assertEqual(state['attempts']['attempt-1']['authorization']['work_claims'],a['work_claims'])
     def test_nonprivate_or_foreign_journal(self):
         self.store.path.chmod(0o644)
         with self.assertRaisesRegex(ValueError,'unsafe'):self.store.snapshot(self.head)

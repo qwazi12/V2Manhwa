@@ -44,6 +44,10 @@ def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_n
             scope_sha256=GUARD.digest(s),ceiling_micro=q['quote_micro'],attempt=attempt,executable_sha256=s['executable_sha256'])
         reasons,F=WOR.standing(m,job_set_id,root,project,job_ids,want)
         check(not reasons,'ART_SCOPE','; '.join(x['code']+': '+x['detail'] for x in reasons))
+        claim=None
+        if is_design:
+            from world import environment_art_partition as EPART
+            claim=EPART.claim_current(m,job_set_id,job_ids,F['jobs'])
         check(not a.get('draft'),'DRAFT','diagnostic work order cannot become production authorization')
         check(m.source_ok(),'SOURCE_NOT_PERMITTED','current exact source permission required')
         # All independent ancestors, including guard-only dependencies, must
@@ -94,6 +98,7 @@ def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_n
               reservation=dec['reservation'],owner_art_event=F['auth']['event'],source_event=F['source']['event'],
               executable_sha256=s['executable_sha256'],command_sha256=s['command_sha256'],adapter=adapter,
               may_launch=False,provider_invoked=False)
+        if claim is not None:auth['work_claims']=claim
         auth['authorization_sha256']=AD.digest(auth)
         # Re-read at the boundary. Actual store performs CAS and repeats the
         # exact guard under lock; an authorization alone never starts work.

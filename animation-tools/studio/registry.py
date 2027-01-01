@@ -42,7 +42,7 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
-    'provider_live_gates':'regress/provider_live_gates.py',
+    'provider_live_gates':'regress/provider_live_gates.py','f_environment_partition':'regress/f_environment_partition.py',
     'f_environment_art_jobs':'regress/f_environment_art_jobs.py','f_native_environment':'regress/f_native_environment.py',
     'f5_chapter_coverage_routes':'regress/f5_chapter_coverage_routes.py','f5_scene_native':'regress/f5_scene_native.py','source_batch':'regress/source_batch.py',
     'm0': 'regress/m0.py', 'm1': 'regress/m1.py', 'm2': 'regress/m2.py', 'm3': 'regress/m3_design.py', 'm4': 'regress/m4_finish.py',
@@ -493,7 +493,7 @@ def collect(root=R):
     # in code-only mode; retain that explicit missing proof rather than
     # mislabel a mocked eligible decision as the positive control.
     if (root/'finish/art_execution.py').is_file() and not any(r['id']=='AEA-01' for r in rules):
-        rules.append(dict(id='AEA-01',emits='AEA-01',token='AEA-01',family='art-live-authority',purpose='exact independently enrolled isolated provider authorization',applies_to=['studio'],inputs=['art-execution-authorization','provider-request','provider-budget','provider-preflight','provider-readiness','provider-ledger'],department='studio',unit='authorization',tolerance='exact independent guard and enrolled execution scope',tolerance_source='authority rederive from signed original decision time',severity='blocking',checker='finish/art_execution.py:authorization_gate',version='art-live-authority-1',controls=[],no_control_reason='actual enrolled executor not available; no live positive control authorized',faults=['art_live_authority:test_actual_missing_enrollment_cannot_pass_even_mock_eligibility','art_live_authority:test_guard_only_pin_cannot_supply_required_role','art_live_authority:test_foreign_exact_request_refused','art_live_authority:test_actual_wrong_authorization_rederivation_refuses'],legacy=False))
+        rules.append(dict(id='AEA-01',emits='AEA-01',token='AEA-01',family='art-live-authority',purpose='exact independently enrolled isolated provider authorization',applies_to=['studio'],inputs=['art-execution-authorization','provider-request','provider-budget','provider-preflight','provider-readiness','provider-ledger'],department='studio',unit='authorization',tolerance='exact independent guard and enrolled execution scope',tolerance_source='authority rederive from signed original decision time',severity='blocking',checker='finish/art_execution.py:authorization_gate',version='art-live-authority-1',controls=[],no_control_reason='actual enrolled executor not available; no live positive control authorized',faults=['art_live_authority:test_actual_missing_enrollment_cannot_pass_even_mock_eligibility','art_live_authority:test_guard_only_pin_cannot_supply_required_role','art_live_authority:test_foreign_exact_request_refused','art_live_authority:test_actual_wrong_authorization_rederivation_refuses','f_environment_partition:test_actual_current_partition_overlap','f_environment_partition:test_stale_current_partition_refused','f_environment_partition:test_global_history_cost_and_zero_retry','art_dispatch_store:test_environment_same_view_cross_partition_durable_reserve'],legacy=False))
     return rules, bad
 
 
