@@ -117,7 +117,7 @@ from finish import native_effect_work as NEW, native_effect_geometry as NEG
 from render import native_optical_recipe as NOR, native_optical_proof as NOP, native_optical_consumer as NCR, optical_successor as OSP
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC, environment_frame_plan as EFP, environment_rank_layers as ERL, environment_rank_consumer as ERC, actor_shadow as ASG
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
-NATIVE=['studio/native_gates.py','gates/rendered.py','motion/narrator_disposition.py','finish/speech_performance.py','narration/source_review.py']
+NATIVE=['studio/native_gates.py','plan/chapter_intent.py','series/source_text.py','gates/rendered.py','motion/narrator_disposition.py','finish/speech_performance.py','narration/source_review.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
 WINDCODE=['world/wind_worker.py','world/wind_adapter.py','world/motion3_air.py','motion/worker.py','grey3d/motion3_clock.py','gates/rendered.py']
 WSPCODE=['world/source_proof.py','assets/pack_gate.py','world/plan_world.py','motion/solve.py','world/wind_adapter.py','finish/cel_on_record.py']

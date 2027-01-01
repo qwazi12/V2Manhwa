@@ -61,9 +61,13 @@ def validate_plan(raw,source_raw,source_mode,pair=None):
     need(bool(text.strip()) and all(p['source'].get(k)==source[k] for k in ('kind','units','sha256')),'plan source is not the exact frozen source')
     if pair is not None:
         C=RD.compare(text,pair['responses'],pair['register'],review=pair.get('review'),chapter_request=q)
-        reading=C['reading'];need(p['reader'].get('events')==STORY.ledger(reading) and p['reader'].get('readers')==reading['readers'] and p['reader'].get('review')==reading.get('review'),'plan did not use this exact independent reader pair/review')
+        reading=C['reading'];need(p['reader'].get('events')==STORY.ledger(reading) and p['reader'].get('readers')==reading['readers'] and p['reader'].get('review')==reading.get('review') and (q is None or p['reader'].get('relations')==reading.get('relations')),'plan did not use this exact independent reader pair/review')
     elif p['reader'].get('worker')=='offline-rules':
         reading=STORY.OfflineReader().read(source);need(p['reader'].get('events')==STORY.ledger(reading),'frozen offline plan diverges from deterministic source reading')
+    if q is not None:
+        from plan import chapter_intent as CI
+        need(pair is not None,'chapter source adaptation requires exact independent sealed reader pair')
+        CI.verify_plan_context(p,q);CI.verify_adapted(p,q)
     return p
 
 def rig(raw):
@@ -206,7 +210,10 @@ def create(spec_bytes,spec_sha256,home):
     elif s.get('narration') is not None:raise FactoryError('narration source supplied without explicit spoken intent')
     need(s.get('retime_narration') in (None,True,False) and type(s.get('retime_narration',False)) is bool,'retime_narration must be explicit boolean')
     if s.get('retime_narration') is True:
-        if plan is None or not narration_ready:
+        if src['format']=='chapter-package':
+            hold('retiming','chapter retiming requires independently rederived exact source-informed shot/visual mapping after narration; cannot silently retime the approved source plan')
+            plan=None
+        elif plan is None or not narration_ready:
             hold('retiming','exact source plan and original narration source set required');plan=None
         else:
             from narration import timing_record as NTR

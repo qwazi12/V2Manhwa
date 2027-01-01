@@ -4,7 +4,7 @@ Header-only source fixtures, no image/audio/model calls.
 """
 import copy,json,sys,tempfile,unittest
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT)]
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT),str(ROOT/'studio')]
 from series import intake,registry as REG,reader_bridge as RB
 from plan import readings as RD,chapter_intent as CI,planner,story,schema as X
 from f5_chapter_reader_bridge import png
@@ -130,6 +130,26 @@ class Tests(unittest.TestCase):
             if carry['unit'] in s['units']:s['units'].remove(carry['unit'])
         X.seal(bad);self.assertTrue(any(r['rule']=='PLN-02' and r['verdict']=='FAIL' for r in X.check(bad)))
         with self.assertRaises(CI.Refused):CI.verify_adapted(bad,q)
+    def test_registered_gate_replays_exact_chapter_context_and_source_visual_shots(self):
+        from studio import native_gates as NG
+        from manifest import Manifest
+        from gateset import Ctx
+        from keys import make
+        q,c,p=self.go('silver','Mira','walks','yard',['cup','crate'])
+        adapted,_=CI.adapt(p,q);trust,_=make(self.root/'gate-keys',{'owner':'owner','reviewer':'reviewer'})
+        home=self.root/'gate-project';home.mkdir();m=Manifest(home/'manifest.json','chapter-gate-fixture',trust=trust)
+        def reg(i,k,d,parents=()):
+            path=put(home/(i+'.json'),d);m.register(i,k,path.name,parents=parents,draft=True);return path
+        package=dict(format='chapter-reader-package-1',request=q,request_sha256=q['request_sha256'],source_sha256=q['source_sha256'])
+        reg('package','data',package);reg('source','story-source',story.text_source(q['text'],'typed story'),['package'])
+        reg('reading','story-reading',c['reading'],['source','package'])
+        path=reg('plan','plan-2',adapted,['package','source','reading'])
+        rows=NG.plan(Ctx(ROOT,{},path,m=m,id='plan'))
+        self.assertFalse([r for r in rows if r['verdict']=='FAIL'],rows)
+        bad=reg('bad-plan','plan-2',p,['package','source','reading'])
+        fail=NG.plan(Ctx(ROOT,{},bad,m=m,id='bad-plan'));self.assertTrue(any(r['verdict']=='FAIL' for r in fail),fail)
+        foreign=reg('foreign-plan','plan-2',adapted,['source','reading'])
+        fail=NG.plan(Ctx(ROOT,{},foreign,m=m,id='foreign-plan'));self.assertTrue(any(r['verdict']=='FAIL' for r in fail),fail)
     def test_cross_panel_or_other_actor_corroboration_refused(self):
         q=fixture(self.root,'glass','Mira','walks','yard',['cup','crate']);f,_=envelopes(q,'Mira','walks','yard',['cup','crate'])
         d=json.loads(f[0]);r=next(x for x in d['records'] if x['type']=='corroboration');r['event']='aevent1'

@@ -55,6 +55,15 @@ def plan(c):
                 from plan import planner
                 issues=planner.validate_source_effects(d,C)
                 if issues:raise Refused('normalized independent reading/source effects differ: '+'; '.join(issues)[:180])
+                chapter=one(c,'chapter-reader-package-1',True)
+                if chapter:
+                    from plan import chapter_intent as CI
+                    from series.source_text import source_text
+                    _,q=source_text(chapter[1].read_bytes(),'chapter-package')
+                    if d['reader'].get('relations')!=C.get('relations'):raise Refused('chapter plan reader relations differ from actual independent reading')
+                    CI.verify_plan_context(d,q);CI.verify_adapted(d,q)
+                elif any(r.get('type') in ('chapter-context','chapter-credit','corroboration') for r in d['reader'].get('relations',[])):
+                    raise Refused('chapter-context relations lack exact direct canonical chapter source')
                 if C.get('recorded_as')!='live' or not PLAN.reviewed(d)[0]:F.append(row(c,'NAT-PLAN','NEEDS REVIEW','normalized external reading replay matches; actual live independent signature still required',kind='declared'))
         if d['reader']['worker']=='offline-rules' and any(c.m.d['artifacts'][r['id']]['kind']=='story-source' for r in c.m.d['artifacts'][c.id]['parents']):F.append(row(c,'NAT-PLAN','NEEDS REVIEW','offline grammar only; actual independent source readers required for production',kind='declared'))
         F.append(row(c,'NAT-PLAN','PASS','registered story source matches the canonical plan input'))
