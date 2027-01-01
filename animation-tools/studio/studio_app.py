@@ -65,6 +65,11 @@ def verify_data_graph(project):
             outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}
             i=o.get('id','');folders=[i]+(['hand-point'] if i=='hand-point-proof' else [])
             need(st.get('diagnostic') is True and isinstance(i,str) and FACTORY.ID.fullmatch(i) and any(cmd==['{py}','motion/hand_point_record.py','--inputs','{inputs}','--output','{stage}/'+folder,'--diagnostic'] and o==dict(id=i,kind='hand-point-proof',path=folder+'/proof.json') for folder in folders),'invalid exact indicative point diagnostic declaration')
+        elif cmd[1]=='motion/passive_support_record.py':
+            # Exact metadata-only passive source support diagnostic.
+            outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}
+            i=o.get('id','');folders=[i]+(['passive-support'] if i=='passive-support-proof' else [])
+            need(st.get('diagnostic') is True and isinstance(i,str) and FACTORY.ID.fullmatch(i) and any(cmd==['{py}','motion/passive_support_record.py','--inputs','{inputs}','--output','{stage}/'+folder,'--diagnostic'] and o==dict(id=i,kind='passive-support-proof',path=folder+'/proof.json') for folder in folders),'invalid exact passive source support diagnostic declaration')
         elif cmd[1]=='motion/standing_bow_record.py':
             # Closed metadata-only standing bow diagnostic; exact declaration.
             outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}

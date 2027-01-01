@@ -130,6 +130,7 @@ SUITES = {
     'f6_hand_wave':'regress/f6_hand_wave.py','f6_hand_wave_route':'regress/f6_hand_wave_route.py',
     'f6_standing_bow':'regress/f6_standing_bow.py','f6_standing_bow_route':'regress/f6_standing_bow_route.py',
     'f6_hand_point':'regress/f6_hand_point.py','f6_hand_point_route':'regress/f6_hand_point_route.py',
+    'f6_passive_support_native':'regress/f6_passive_support_native.py','f6_passive_support_route':'regress/f6_passive_support_route.py',
     'layout_input_claims':'regress/layout_input_claims.py',
     'layout_requirements_record':'regress/layout_requirements_record.py',
     'metric_source_routes':'regress/metric_source_routes.py',

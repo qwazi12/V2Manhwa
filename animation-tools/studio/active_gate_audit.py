@@ -45,6 +45,7 @@ LOCALIZED={
     'typed-story-scene-asset-binding/typed-story-scene-asset-binding':('plan/story_scene_asset_binding.py',('TSAB-01','TSAB-02')),
     'typed-story-native-candidate/typed-story-native-candidate':('plan/story_scene_native_candidate.py',('TSN-01','TSN-02')),
     'hand-point-proof/hand-point':('motion/hand_point_record.py','POINT-01'),
+    'passive-support-proof/passive-support':('motion/passive_support_record.py','PAS-SUP-01'),
     'typed-story-scene-jobs/typed-story-scene-jobs':('plan/story_scene_jobs_record.py',('TSJ-01','TSJ-02')),
     'typed-story-scene-sound-work/typed-story-scene-sound-work':('finish/source_scene_sound_record.py',('TSSW-01','TSSW-02')),
     'typed-story-scene-join/typed-story-scene-join':('plan/story_scene_join_record.py',('TSC-01','TSC-02')),

@@ -510,6 +510,17 @@ def create(spec_bytes,spec_sha256,home):
                     stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
                     hold('head-action-proof','diagnostic numerical head geometry only; actual eye/perception/physiology and visual source remain independent')
 
+            from motion import passive_support as PSUP
+            if PSUP.claims(plan):
+                try:
+                    need(PSUP.scope(plan,stage_doc.get(PSUP.PARAM,{})),'exact passive source support roster required')
+                    PSUP.stage_record(stage_doc)
+                except (ValueError,KeyError,TypeError,StopIteration) as e:hold('passive-support-proof','source passive support unresolved: '+str(e)[:190])
+                else:
+                    stage('passive-support-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/passive_support_record.py','--inputs','{inputs}','--output','{stage}/passive-support','--diagnostic'],[output('passive-support-proof','passive-support-proof','passive-support/proof.json')])
+                    stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
+                    hold('passive-support-proof','draft exact finite static source geometry only; actual independent structural capacity/material/pressure/source and visual occlusion held')
+
             if any(a.get('verb')=='point' for a in plan.get('actions',[])):
                 from motion import hand_point as HP
                 try:
