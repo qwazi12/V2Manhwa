@@ -96,7 +96,7 @@ def recipe(S,K,D,observed,asof,intent,pins,refs):
     need(len(refs)==len(expected) and {r['sha256'] for r in refs}==expected and len({r['id'] for r in refs})==len(refs),'exact selected approved component reference images missing/extra/aliased')
     out=dict(format=DD.FORMAT,version=DD.RULES,authority='C3_COMPONENT_CANDIDATE_WORK_ORDER_ONLY_NO_PACK_APPROVAL',
              work_order=pins['recipe'],intent=pins['intent'],model=I['model'],references=sorted(refs,key=lambda x:x['id']),jobs=sorted(jobs,key=lambda x:x['id']),
-             component_basis=dict(sheet=pins['sheet'],skeleton=pins['skeleton'],candidate_recipe=pins['recipe'],state=state,source_record=pins['source_record'],hair_source=hf['id'],active_views=list(VIEWS)),
+             component_basis=dict(sheet=pins['sheet'],skeleton=pins['skeleton'],candidate_recipe=pins['recipe'],state=state,source_record=pins['source_record'],hair_source=hf['id'],hair_status=hair['status'],hair_material=hair['material'],active_views=list(VIEWS)),
              provider_authorized=False,art_approved=False,production_release=False)
     out['jobs_sha256']=AD.digest(out);return out
 

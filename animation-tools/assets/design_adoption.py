@@ -15,7 +15,7 @@ from finish import production_cels as PC
 from manifest import Manifest
 OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-1'
 RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-1'
-ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-1'
+ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-2'
 class Invalid(ValueError):pass
 def need(ok,msg):
     if not ok:raise Invalid(msg)
@@ -177,8 +177,9 @@ def recipe_gate(c):
     except (Exception,SystemExit):return finding(c,'CDR-01','FAIL','draft C2 metadata recipe refused or not independently observed',RECIPE_RULES)
 
 def adopt_selected(m,c,rec,selected,guards):
-    ri=_role(rec,selected,RECIPE_KIND);si=_role(rec,selected,'character-sheet');ki=_role(rec,selected,'skeleton');pi=_role(rec,selected,'asset-pack')
-    need(set(selected)=={ri,si,ki,pi} and approved_live(m,ri,'design-recipe') and approved_live(m,si,'character-sheet') and approved_live(m,ki,'skeleton') and approved_live(m,pi,'pack') and approved_live(m,pi,'visual-art'),'actual current C2/C3 independent approvals missing')
+    from assets import component_catalog as CC
+    ri=_role(rec,selected,RECIPE_KIND);si=_role(rec,selected,'character-sheet');ki=_role(rec,selected,'skeleton');pi=_role(rec,selected,'asset-pack');mi=_role(rec,selected,CC.LINK_KIND)
+    need(set(selected)=={ri,si,ki,pi,mi} and approved_live(m,mi,'approved-multiview-link') and approved_live(m,ri,'design-recipe') and approved_live(m,si,'character-sheet') and approved_live(m,ki,'skeleton') and approved_live(m,pi,'pack') and approved_live(m,pi,'visual-art'),'actual current C2/C3 independent approvals missing')
     PC.approved(c,m,[*selected,*guards])
     recipe_doc=_read(rec,ri);sheet=_read(rec,si);rig=_read(rec,ki);pack=_read(rec,pi)
     need(recipe_doc['format']==RECIPE and recipe_doc['actor']==sheet['character']==rig['character']==pack['actor'] and not recipe_doc['holds'] and pack['active_state']==recipe_doc['state'],'owner sheet/rig/asset pack scope or inferred source view unresolved')
@@ -198,11 +199,12 @@ def adopt_selected(m,c,rec,selected,guards):
         need(len(wantref)==1 and b['sha256']==wantref[0]['raw']['sha256'] and wantref[0]['raw']['id'] in m._all_upstream(b['id']),'materialized design reference not exact original candidate lineage')
     # Existing C3 component catalog and owner approval are independently
     # checked by pack/visual gates. Never synthesize layers from turnaround.
-    feet={r['role']:r for r in recipe_doc['bindings'] if r['role'].startswith('foot:')}
+    link=_read(rec,mi);need(link['asset_pack']==PC.pin(rec[pi][1]) and link['actor']==sheet['character'] and link['state']==recipe_doc['state'] and link['renderer_multiview_verified'] is False,'wrong actual approved multiview component link')
+    feet={r['role']:r for r in recipe_doc['bindings'] if r['role'].startswith('foot:')};observed={x['role']:x for x in link['feet']}
     for f in pack['feet']:
-        k='foot:'+f['side']+':'+f['view'];need(k in feet and f['art']['sha256']==feet[k]['raw']['sha256'],'foot candidate component not exact approved view; separate independently derived component art required')
+        k='foot:'+f['side']+':'+f['view'];n='component-'+k;need(k in feet and n in observed and observed[n]['observed_foot']==feet[k]['raw'] and observed[n]['raw']['sha256']==f['art']['sha256'],'foot component not exact independently generated art with original observed foot reference')
     return dict(format=ADOPT,authority='LINK_ONLY_EXISTING_CURRENT_APPROVED_C2_C3_ASSETS',canonical_entity=recipe_doc['canonical_entity'],actor=recipe_doc['actor'],state=recipe_doc['state'],
-                recipe=PC.pin(rec[ri][1]),sheet=PC.pin(rec[si][1]),skeleton=PC.pin(rec[ki][1]),asset_pack=PC.pin(rec[pi][1]),provider_authorized=False,production_release=False)
+                recipe=PC.pin(rec[ri][1]),sheet=PC.pin(rec[si][1]),skeleton=PC.pin(rec[ki][1]),asset_pack=PC.pin(rec[pi][1]),multiview_pack=PC.pin(rec[mi][1]),renderer_multiview_verified=False,provider_authorized=False,production_release=False)
 def adopted(c):
     m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);full=PC.exact(m,c,c.id);a=full[c.id][1];need(a['kind']==ADOPT_KIND and not a['draft'],'wrong adoption kind')
     rec={i:r for i,r in full.items() if i!=c.id}
