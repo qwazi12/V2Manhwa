@@ -213,6 +213,7 @@ def global_physical_work_inputs(st,stages,chosen):
         if len(mk)!=1 or mk[0]['id'] not in chosen or mk[0]['kind'] not in (A.MW.KIND,A.Q.KIND,A.C.KIND) or coordinator_mode(q)!=mk[0]['kind'] or bool(q.get('diagnostic'))!=(mk[0]['kind'] in (A.Q.KIND,A.C.KIND)):raise ValueError('global physical work rejects generic, foreign or guard-only producer')
         kinds.append(mk[0]['kind'])
     if not A.roles(kinds):raise ValueError('global physical work requires one source metric and complete direct local work roster')
+    return True
 
 def chapter_scene_asset_inputs(st,stages,chosen,home):
     from series import chapter_scene_asset_source as A
