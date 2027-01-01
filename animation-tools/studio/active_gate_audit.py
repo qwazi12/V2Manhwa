@@ -5,7 +5,7 @@ active. A route without mapped controls is a real gap, not a guessed pass.
 This never runs tests, invokes media/providers, changes policy or approves
 artifacts. Evidence is current existing regression receipt data only.
 """
-import argparse,hashlib,importlib.util,json,sys
+import argparse,ast,hashlib,importlib.util,inspect,json,sys,textwrap
 from pathlib import Path
 from collections import Counter
 ROOT=Path(__file__).resolve().parents[1]
@@ -48,8 +48,27 @@ LOCALIZED={
     'native-cel-observer-capability/cel-observer-capability':('finish/cel_independent_observer.py','CCO-03'),
     'native-cel-picture-observation/cel-picture-observation':('finish/cel_independent_observer.py','CCO-04'),
     'native-cel-sequence-observation/cel-sequence-observation':('finish/cel_independent_observer.py','CCO-05'),
+    'production-optical-part-observation/optical-rnd':('gates/rendered.py',tuple(f'RND-{i:02d}' for i in range(1,16))+('BND-06',)),
 
 }
+def verified_delegate(f,checker,rule,pair,files):
+    # Some real gates are intentionally lazy imports; AST wiring only sees
+    # module-level aliases. Validate the exact import and call before mapping
+    # an explicitly known checker rule. This is audit routing, not evidence.
+    if checker not in files:return False
+    try:
+        t=ast.parse(textwrap.dedent(inspect.getsource(f)))
+        if pair=='production-optical-part-observation/optical-rnd' and checker=='gates/rendered.py':
+            if f.__module__!='render.optical_parts' or f.__name__!='rnd_gate':return False
+            mod=f.__globals__.get('RD')
+            if Path(getattr(mod,'__file__','')).resolve()!=(ROOT/checker).resolve():return False
+            return any(isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and isinstance(x.func.value,ast.Name) and x.func.value.id=='RD' and x.func.attr=='check' and any(k.arg=='optical' and isinstance(k.value,ast.Constant) and k.value.value is True for k in x.keywords) for x in ast.walk(t))
+        fn=str(rule.get('checker','')).partition(':')[2]
+        if fn!='gate':return False
+        module=Path(checker).stem;pkg=Path(checker).parent.as_posix().replace('/','.')
+        aliases={a.asname or a.name for n in ast.walk(t) if isinstance(n,ast.ImportFrom) and n.module==pkg for a in n.names if a.name==module}
+        return any(isinstance(x,ast.Return) and isinstance(x.value,ast.Call) and isinstance(x.value.func,ast.Attribute) and isinstance(x.value.func.value,ast.Name) and x.value.func.value.id in aliases and x.value.func.attr==fn for x in ast.walk(t))
+    except (SyntaxError,TypeError,ValueError,OSError):return False
 def sha(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def read_ci():
     spec=importlib.util.spec_from_file_location('_active_ci_source',ROOT/'regress/ci_source.py')
@@ -141,9 +160,10 @@ def build(receipt_source=REG.RECEIPTS):
                     qualified=bool(str(rule.get('checker','')).partition(':')[2])
                     reached=REG.wired(rule,wires)
                     token=rule.get('token') or rule.get('emits') or rule['id']
+                    delegate=bool(explicit and verified_delegate(f,ck,rule,pair,files))
                     if qualified:
-                        if pair not in reached:continue
-                        mapping='reachable-checker-function'
+                        if pair not in reached and not delegate:continue
+                        mapping='verified-lazy-delegate' if delegate else 'reachable-checker-function'
                     else:
                         if ck not in functions:functions[ck]=REG.functions(ROOT/ck)
                         localized={x for name,text in functions[ck].items() if REG.names(text,token) for x in wires.get((ck,name),[])}
@@ -151,8 +171,8 @@ def build(receipt_source=REG.RECEIPTS):
                         # owning declared callback, but if its emitting
                         # function cannot be localized that is an open gap.
                         if localized:
-                            if pair not in localized:continue
-                            mapping='reachable-rule-token'
+                            if pair not in localized and not delegate:continue
+                            mapping='verified-lazy-delegate' if delegate else 'reachable-rule-token'
                         else:mapping='module-declared-unlocalized'
                     key=rule['id']
                     if key not in meta:meta[key]=rule_meta(rule,receipts,now,approved,ci)
