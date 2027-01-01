@@ -2233,6 +2233,8 @@ def load(project,out,expected_project_sha=None):
                     elif c[:len(c2)]==c2 or c2[:len(c)]==c: bad.append(f"{sid}: output {o['id']} ({p}) sits inside, or holds, output {o2}")
                 where[c]=o['id']
                 if o.get('kind') not in known: bad.append(f"{sid}: output {o['id']} is of a kind the policy does not know ({o.get('kind')})")
+                elif o['kind']==SCENE_ENVIRONMENT_MODE and run!=['{py}',SCENE_ENVIRONMENT_WORKER,SCENE_ENVIRONMENT_MODE]:bad.append(f"{sid}: exact private diagnostic source-local environment input worker required")
+                elif o['kind']==SCENE_ENVIRONMENT_VIEW_MODE and run!=['{py}',SCENE_ENVIRONMENT_VIEW_WORKER,SCENE_ENVIRONMENT_VIEW_MODE]:bad.append(f"{sid}: exact private diagnostic source-local environment view-work worker required")
                 elif o['kind']==SCENE_RUNTIME_SOUND_MODE and run!=['{py}',SCENE_RUNTIME_SOUND_WORKER,SCENE_RUNTIME_SOUND_MODE]:bad.append(f"{sid}: exact private diagnostic runtime sound worker required")
                 elif o['kind']==SCENE_ACTOR_DRAWING_WORK_MODE and run!=['{py}',SCENE_ACTOR_DRAWING_WORK_WORKER,SCENE_ACTOR_DRAWING_WORK_MODE]:bad.append(f"{sid}: exact private diagnostic source-local actor drawing worker required")
                 elif o['kind']==SCENE_LOCAL_NARRATION_MODE and run!=['{py}',SCENE_LOCAL_NARRATION_WORKER,SCENE_LOCAL_NARRATION_MODE]:bad.append(f"{sid}: exact private diagnostic local narrator timing worker required")

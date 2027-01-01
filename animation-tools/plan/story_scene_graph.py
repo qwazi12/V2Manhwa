@@ -11,14 +11,14 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
+    kinds={'typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     if not applies(project):return
     from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_asset_binding as AB,story_scene_native_candidate as N
     from series import scene_asset_source as SAS
-    from world import scene_prop_intrinsic as SPI
+    from world import scene_prop_intrinsic as SPI,scene_environment_input as EI,scene_environment_views as EV
     from plan import scene_intrinsic_binding as CB,scene_metric_work as MW
     from motion import scene_local_metric as MR,scene_runtime as RT,scene_runtime_motion as NM,scene_runtime_camera as CW,scene_runtime_physical_work as FP
     from finish import scene_runtime_sound as RS
@@ -72,6 +72,14 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
             need(all(o.get('source') is True for o in roles.values() if o['kind']=='data'),'intrinsic geometry and calibration must be directly selected independent source roots')
             source_authority_scope(next(i for i,o in roles.items() if o['kind']==SAS.WORK),SAS.WORK)
         else:intrinsic_scope(next(iter(roles)),SPI.REVIEW)
+    def env_scope(a):
+        sid=exact_producer(a,EI);rr=typed_inputs(sid)
+        need(EI.roles(o['kind'] for o in rr.values()),'exact selected local environment plan/stage/metric return required')
+        pi=next(j for j,o in rr.items() if o['kind']==RT.PLAN);si=next(j for j,o in rr.items() if o['kind']==RT.STAGE);mi=next(j for j,o in rr.items() if o['kind']==MR.RETURN)
+        ss=owners[si][0];need(stages[ss].get('run')==['{py}',RT.WORKER,RT.STAGE] and set(typed_inputs(ss))=={pi,mi} and not guards[ss],'environment source runtime stage selects a foreign plan or metric return')
+        # The general RT/MR loops below independently enforce exact
+        # non-draft producers and recursive same-source review lineage.
+        return pi,si,mi
     currents=set()
     for i,s in stages.items():
         os_=outputs[i];kinds={o['kind'] for o in os_}
@@ -79,6 +87,18 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
             need(len(os_)==1 and os_[0]['kind']==FP.KIND and s.get('run')==['{py}',FP.WORKER,FP.MODE] and s.get('makes')==[FP.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic local physical work producer required')
             rr=typed_inputs(i);need(not guards[i] and FP.roles(o['kind'] for o in rr.values()),'exact sole current local native motion candidate required for physical work')
             ni=next(iter(rr));ns=exact_producer(ni,NM);need(NM.roles(o['kind'] for o in typed_inputs(ns).values()),'foreign local native candidate parent scope')
+        if EI.KIND in kinds or s.get('run')==['{py}',EI.WORKER,EI.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==EI.KIND,'exact single local environment input required')
+            env_scope(os_[0]['id'])
+        if EV.KIND in kinds or s.get('run')==['{py}',EV.WORKER,EV.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==EV.KIND,'exact single local environment view-work required')
+            sid=exact_producer(os_[0]['id'],EV);rr=typed_inputs(sid)
+            need(EV.roles(o['kind'] for o in rr.values()),'exact selected local environment and camera-world diagnostic roles required')
+            ei=next(j for j,o in rr.items() if o['kind']==EI.KIND);ci=next(j for j,o in rr.items() if o['kind']==CW.KIND)
+            pi,si,mi=env_scope(ei);cs=exact_producer(ci,CW);cr=typed_inputs(cs)
+            need(CW.roles(o['kind'] for o in cr.values()) and {j for j,o in cr.items() if o['kind'] in (RT.PLAN,RT.STAGE)}=={pi,si},'foreign local camera plan/stage in environment view-work')
+            # The global camera/native loops enforce its exact native and rig
+            # roster; here identity equality ensures it is the ENV world.
         if CW.KIND in kinds or s.get('run')==['{py}',CW.WORKER,CW.MODE]:
             need(len(os_)==1 and os_[0]['kind']==CW.KIND and s.get('run')==['{py}',CW.WORKER,CW.MODE] and s.get('makes')==[CW.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic local camera/world producer required')
             rr=typed_inputs(i);need(not guards[i] and CW.roles(o['kind'] for o in rr.values()),'exact selected local native camera/world roles required')
