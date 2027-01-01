@@ -47,4 +47,14 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):C.recipe(S,K,D,O,A,I,pins,refs)
         A['facts'][0]['value']=dict(status='present',material='head')
         d=C.recipe(S,K,D,O,A,I,pins,refs);self.assertEqual(sum(j['role'].startswith('component-hair:') for j in d['jobs']),4)
+    def test_original_hair_current_owner_intent_not_fake_fact(self):
+        S,K,D,O,A,I,pins,refs=data();entity='original:'+'1'*32+':subject';O['canonical_entity']=entity
+        q=dict(id='owner-intent',kind='original-design-intent',version=1,fingerprint='4'*64,sha256='5'*64);r=dict(id='source',kind='original-story-source-record',version=1,fingerprint='6'*64,sha256='7'*64)
+        original=dict(intent=q,source_record=r,subjects=[dict(canonical_entity=entity,kind='character',state=O['state'],height_m=S['height'],metric={'height_m':S['height']},palette=copy.deepcopy(S['palette']['neutral']),hair={'status':'absent','description':'shaved head'})])
+        for x in D['assets']+S['hands']:x['authored']=dict(intent=q,source_record=r)
+        I['hair']['source_fact']=q['id'];d=C.recipe(S,K,D,O,{},I,pins,refs,original=original)
+        self.assertEqual(d['component_basis']['original_intent'],q);self.assertFalse(d['art_approved'])
+        I['hair']['material']='head';I['hair']['status']='present'
+        with self.assertRaises(ValueError):C.recipe(S,K,D,O,{},I,pins,refs,original=original)
+
 if __name__=='__main__':unittest.main()

@@ -26,7 +26,7 @@ def validate_intent(d):
     need(type(d['props']) is list,'explicit prop attachment roster required')
     return d
 
-def recipe(S,K,D,observed,asof,intent,pins,refs):
+def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None):
     from assets import design_dispatch as DD
     I=validate_intent(intent);actor=S['character'];entity=observed['canonical_entity'];state=I['active_state']
     need(observed['actor']==actor==K['character']==D['subject'] and observed['state']==state and not observed['holds'] and not S['fixture'] and not K['fixture'],'wrong approved observed actor/state or unresolved geometry')
@@ -74,7 +74,14 @@ def recipe(S,K,D,observed,asof,intent,pins,refs):
         need(x['anchor'] in SK.JOINTS and all(j in K['parts'] for j in x['joins']),'costume attachment incomplete')
         for v in VIEWS:
             emit('component-costume:'+x['name']+':'+x['side']+':'+v,v,x['side'],dict(anchor=x['anchor'],joins=x['joins']),x['name'],approved([turn[v]],'costume',x['side']))
-    hair=I['hair'];hf=fact(asof,hair['source_fact'],entity,'hair')
+    hair=I['hair']
+    if original is not None:
+        from assets import original_provenance as OP
+        subject=OP.subject(original,entity,state);h=subject['hair'];mat='hair' if h['status']=='present' and 'hair' in subject['palette'] else None
+        need(subject['palette']==S['palette']['neutral'] and subject['metric']['height_m']==S['height'] and hair['source_fact']==original['intent']['id'] and hair['status']==h['status'] and hair['material']==mat and (h['status']=='absent' or mat is not None),'exact original owner-authored hair status/palette material required')
+        need(all(z.get('authored',{}).get('intent')==original['intent'] and z['authored'].get('source_record')==original['source_record'] for z in D['assets']+S['hands']),'original C2 view provenance differs from exact authorized actor intent')
+        hf=dict(id=original['intent']['id'],value=dict(status=h['status'],material=mat));need(not I['props'],'original prop local grip needs separately approved calibration; no invented author fact')
+    else:hf=fact(asof,hair['source_fact'],entity,'hair')
     need(hf['value']=={'status':hair['status'],'material':hair['material']},'hair appearance/material does not match authorized exact source state')
     if hair['status']=='present':
         for v in VIEWS:emit('component-hair:'+v,v,'C',dict(anchor='head'),hair['material'],approved([turn[v]],'hair'),dict(source_fact=hf['id']))
@@ -98,6 +105,7 @@ def recipe(S,K,D,observed,asof,intent,pins,refs):
              work_order=pins['recipe'],intent=pins['intent'],model=I['model'],references=sorted(refs,key=lambda x:x['id']),jobs=sorted(jobs,key=lambda x:x['id']),
              component_basis=dict(sheet=pins['sheet'],skeleton=pins['skeleton'],candidate_recipe=pins['recipe'],state=state,source_record=pins['source_record'],hair_source=hf['id'],hair_status=hair['status'],hair_material=hair['material'],active_views=list(VIEWS)),
              provider_authorized=False,art_approved=False,production_release=False)
+    if original is not None:out['component_basis']['original_intent']=original['intent']
     out['jobs_sha256']=AD.digest(out);return out
 
 def derive_selected(m,c,rec,selected,guards,intent_id,I):
@@ -105,17 +113,27 @@ def derive_selected(m,c,rec,selected,guards,intent_id,I):
     ids=[i for i in selected if rec[i][1]['kind']!='code']
     def one(kind):
         hits=[i for i in ids if rec[i][1]['kind']==kind];need(len(hits)==1,'exact selected '+kind+' required');return hits[0]
-    si=one('character-sheet');ki=one('skeleton');ri=one(DA.RECIPE_KIND);ci=one('chapter-source-record')
-    q=W.exact_json(rec[ci][0].read_bytes(),'current original chapter source');pi=q['package']['id'];need(pi in ids,'exact authorized source package direct parent required')
+    si=one('character-sheet');ki=one('skeleton');ri=one(DA.RECIPE_KIND);original=None;extra=set()
+    if any(rec[i][1]['kind']=='original-story-source-record' for i in ids):
+        from assets import original_authoring as OA,original_provenance as OP
+        ci=one('original-story-source-record');ai=one(OA.KIND);q=W.exact_json(rec[ci][0].read_bytes(),'current original typed source');owner=W.exact_json(rec[ai][0].read_bytes(),'current owner design intent');pi=q['source']['id'];extra.add(ai)
+        need(q['source_artwork'] is False and owner['source']==q['source'] and owner['source_record']==DJ.pin(m,ci)[0] and OA.authorized(m,ai),'current signed original creative intent missing')
+        original=dict(source_record=DJ.pin(m,ci)[0],source=q['source'],intent=DJ.pin(m,ai)[0],subjects=owner['subjects'])
+    else:
+        ci=one('chapter-source-record');q=W.exact_json(rec[ci][0].read_bytes(),'current original chapter source');pi=q['package']['id']
+    need(pi in ids,'exact authorized source direct parent required')
     need(all(not a['draft'] for _,a in rec.values()) and DA.approved_live(m,si,'character-sheet') and DA.approved_live(m,ki,'skeleton') and DA.approved_live(m,ri,'design-recipe') and DA.approved_live(m,ci,'source-context'),'current independently approved C2/rig/recipe/source evidence required')
     PC.approved(c,m,[*selected,*guards])
     S=W.exact_json(rec[si][0].read_bytes(),'approved sheet');K=W.exact_json(rec[ki][0].read_bytes(),'approved rig');O=W.exact_json(rec[ri][0].read_bytes(),'observed sheet recipe')
     by=[(p,a) for p,a in rec.values() if p==(rec[si][0].parent/S['design_set']['file']).resolve() and a['sha256']==S['design_set']['sha256']]
     need(len(by)==1,'approved design-set source not exact registered ancestor');D=W.exact_json(by[0][0].read_bytes(),'approved design set')
     need(SH.approval_state(S,D,m.trust)[0]=='approved','owner-approved C2 exact sheet required')
-    a=W.exact_json(rec[pi][0].read_bytes(),'chapter package')['request']['chapter_context']['world_reference']['catalog_as_of']
-    need(q['as_of_sha256']==a['answer_sha256'],'foreign authorized as-of evidence')
-    refs=set(ids)-{si,ki,ri,ci,pi,intent_id}
+    if original is not None:
+        need(OP.current_context(c,si) is not None,'original C2 current actual source provenance absent');a={}
+    else:
+        a=W.exact_json(rec[pi][0].read_bytes(),'chapter package')['request']['chapter_context']['world_reference']['catalog_as_of']
+        need(q['as_of_sha256']==a['answer_sha256'],'foreign authorized as-of evidence')
+    refs=set(ids)-{si,ki,ri,ci,pi,intent_id}-extra
     need(refs and refs<=(m._all_upstream(si)|m._all_upstream(ri)),'reference image not independently approved C2/observed candidate ancestry')
     pins={k:PC.pin(rec[i][1]) for k,i in dict(sheet=si,skeleton=ki,recipe=ri,source_record=ci,intent=intent_id).items()}
-    return recipe(S,K,D,O,a,I,pins,[PC.pin(rec[i][1]) for i in sorted(refs)])
+    return recipe(S,K,D,O,a,I,pins,[PC.pin(rec[i][1]) for i in sorted(refs)],original=original)
