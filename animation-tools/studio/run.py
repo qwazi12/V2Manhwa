@@ -1826,11 +1826,11 @@ def coordinator_mode(st):
     if mode in AIR_MODEL_MODES:
         from world import air_model_qualification as AQ
         n=st.get('inputs');bad=not isinstance(n,list) or (len(n)!=len(AQ.ROLES) if mode==AQ.REQUEST else len(n)<3)
-        if bad or st.get('guard_inputs') or st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or makes[0]!=AQ.declaration(mode,makes[0].get('id')):raise ValueError('exact current AIR material model request/calibration role scope required')
+        if bad or st.get('guard_inputs') or st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or not RO.matches(makes[0],AQ.declaration(mode,makes[0].get('id'))):raise ValueError('exact current AIR material model request/calibration role scope required')
         return mode
     if mode in APPROVED_WIND_MODES:
         from world import approved_wind as aw
-        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs'])!=len(aw.role_set(aw.KINDS[mode])) or st.get('guard_inputs') or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or makes[0]!=aw.declaration(mode,makes[0].get('id')):raise ValueError('exact current approved wind source/transition roles required')
+        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs'])!=len(aw.role_set(aw.KINDS[mode])) or st.get('guard_inputs') or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or not RO.matches(makes[0],aw.declaration(mode,makes[0].get('id'))):raise ValueError('exact current approved wind source/transition roles required')
         return mode
     if mode in APPROVED_WORLD_MODES:
         from world import approved_world_compile as awc

@@ -58,6 +58,38 @@ class Tests(unittest.TestCase):
                     q=CR.approved_requirements(m,c,rec,['plan'],[]);self.assertEqual(q['obligations'],CO.derive(P));self.assertFalse(q['production_release'])
                     put('requirements',CR.SOURCE_REQUIREMENTS,q,['plan']);A['requirements']=rec['requirements'][1]
                     self.assertEqual(CR.approved_ledger(m,c,rec,['plan','requirements'],[]),CO.canon(CO.derive(P)))
+                    # Actual approved wind consumer, original global source
+                    # evidence held exact while native local field is authored
+                    # explicitly. Only actual upstream signed-gate standing is
+                    # mocked; no inference of source weather or measured force.
+                    from world import approved_wind as AW,approved_world_compile as AWC,motion3_air as AIR,wind_worker as WW,wind_adapter as WA
+                    spec=dict(format=AIR.INPUT,field=dict(source='explicit independent fixture wind model',samples=[dict(i=i,velocity_mps=[float(n+1),0.,0.]) for i in range(M['samples_n'])]))
+                    author=dict(format=WW.AUTHOR,source='independent hypothetical steady fixture field',commit='a'*40,motion_sha256=WA.digest(M),field_sha256=WA.digest(spec['field']),events=[dict(id='steady',kind='wind',i=[0,M['samples_n']-1],source='explicit author-only fixture',reason='unchanged field')],gusts=[],ramps=[])
+                    ap=put('wind-author','data',author);put('air-spec','air-spec',spec,['motion','stage','plan','directives'])
+                    ep=put('wind-proof',SP.KIND,{'format':SP.NATIVE_FORMAT},['wind-author','plan','story','reading','motion','stage']);A.update({i:a for i,(_,a) in rec.items()})
+                    slots,_=SP.slots(author,M['samples_n']-1,{})
+                    claims={k:dict(z,relation='engineering-assumption',evidence={'artifact':si}) for k,z in slots.items()}
+                    ledger=dict(format=SP.NATIVE_FORMAT,context=C,reading=ri)
+                    proof=dict(raw=rec['wind-author'][1],ledger=ledger,missing=[],expected=slots,claims=claims)
+                    ws=['motion','air-spec','wind-author','wind-proof']
+                    with patch.object(AW.PC,'exact',return_value=rec),patch.object(AWC,'approved_replay',return_value=proof),patch.object(SP,'ledger_inspect',return_value=proof):
+                        rawwind,windproof=AW.derive(m,c,rec,ws,[],'wind-source')
+                        self.assertEqual(W.exact_json(rawwind,'actual numeric wind'),WW.raw_wind(M,spec,author))
+                        scope=windproof['source_wind_transition_scope'];self.assertEqual(scope['source_projection'],sc);self.assertFalse(scope['physical_verified']);self.assertFalse(scope['acoustic_silence_verified']);self.assertEqual(scope['events'],[])
+                        for mutation in ('foreign-reading','source-pin','wrong-clock','missing-reader'):
+                            q=copy.deepcopy(proof)
+                            if mutation=='foreign-reading':q['ledger']['reading']=au
+                            elif mutation=='source-pin':q['ledger']['context']['story']['sha256']='f'*64
+                            elif mutation=='missing-reader':q['ledger'].pop('reading')
+                            else:
+                                other=copy.deepcopy(author);other['motion_sha256']='f'*64
+                                saved=rec['wind-author'];put('wind-author','data',other)
+                            with patch.object(SP,'ledger_inspect',return_value=q):
+                                self.assertRaises(ValueError,AW.derive,m,c,rec,ws,[],'wind-source')
+                            if mutation=='wrong-clock':rec['wind-author']=saved;saved[0].write_bytes(W.canon(author)+b'\n')
+                    # Explicitly authored steady fields do not assert source
+                    # silence or physical force even in quiet scenes.
+
 
                     # Legacy direct global source path cannot replace exact local ancestry.
                     refs={'parents':[dict(id=i) for i in selected]}
@@ -127,7 +159,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(RUN.coordinator_mode(st),NJ.KIND)
                 st['makes'][0]['path']=RO.scoped('foreign-'+x,NJ.PATH)
                 self.assertRaises(ValueError,RUN.coordinator_mode,st)
-            for mode,n,g in ((CR.SOURCE_REQUIREMENTS,1,0),(CR.APPROVED_LEDGER,2,0),(CR.APPROVED_AUTHOR,4,1),('approved-continuity-compile',5,0),('native-world-source-evidence',6,0),('approved-world-directives',5,1),('approved-world-compile',4,0),('approved-actor-state-plan',4,0),('approved-air-roster',4,0),('approved-air-spec',5,0)):
+            for mode,n,g in ((CR.SOURCE_REQUIREMENTS,1,0),(CR.APPROVED_LEDGER,2,0),(CR.APPROVED_AUTHOR,4,1),('approved-continuity-compile',5,0),('native-world-source-evidence',6,0),('approved-world-directives',5,1),('approved-world-compile',4,0),('approved-actor-state-plan',4,0),('approved-air-roster',4,0),('approved-air-spec',5,0),('approved-wind-source',4,0),('approved-wind-contract',5,0),('approved-wind-pin',6,0),('approved-wind-field',8,0),('air-model-calibration-request',7,0),('air-model-calibration',3,0)):
                 if mode=='native-world-source-evidence':mode=RUN.NATIVE_WSP_MODE
                 for x in ('a','b'):
                     i='out-'+x;worker,dept,out=DG.declaration(mode,i,{'output_id':i,'scoped':True})
@@ -144,5 +176,9 @@ class Tests(unittest.TestCase):
             self.assertRaises(ValueError,NJ.derive,m,ROOT,{'stages':[op]},['plan'],[]);read.assert_not_called()
             self.assertRaises(ValueError,ACC.derive,m,ROOT,{'stages':[op]},['plan'],[]);read.assert_not_called()
             self.assertRaises(ValueError,AWD.derive,m,ROOT,{'stages':[op]},['plan'],[]);read.assert_not_called()
+            from world import approved_wind as AW,air_model_qualification as AQ
+            self.assertRaises(ValueError,AW.stage_metadata,m,ROOT,{'stages':[op]},['plan'],[],None,AW.declaration('approved-wind-source','x'),mode='approved-wind-source',code_only=False);read.assert_not_called()
+            self.assertRaises(ValueError,AQ.stage_metadata,m,ROOT,{'stages':[op]},['plan'],[],None,AQ.declaration(AQ.REQUEST,'x'),mode=AQ.REQUEST,code_only=False);read.assert_not_called()
+
 
 if __name__=='__main__':unittest.main(verbosity=2)

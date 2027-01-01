@@ -12,7 +12,7 @@ from motion import worker as MW
 from world import wind_adapter as W,motion3_air as AIR
 from grey3d.motion3_clock import MotionClock
 from gates.rendered import finding,on_record
-RULES='wind-source-3';AUTHOR='wind-authoring-1'
+RULES='wind-source-4';AUTHOR='wind-authoring-1'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def field_rows(M,S,A):
@@ -81,7 +81,7 @@ def gate(c):
             need(a.get('draft') is False,'approved wind source stage cannot emit draft')
             from finish import production_cels as PC
             try:
-                m,rec,a,p=SP.assert_live(c);proof=AP.approved_replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
+                SP.require_local_scope(c.m,c.project,[c.id]);m,rec,a,p=SP.assert_live(c);proof=AP.approved_replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
                 f=row('PASS','exact current independently source-approved wind documentary model, all native transition values and told-event scope; no physical, visual or acoustic authority');f['evidence']['source_wind_transition_scope']=proof['source_wind_transition_scope'];return [f]
             except (PC.Hold,SP.Hold) as e:return [row('NEEDS REVIEW',str(e),'declared')]
         E={}

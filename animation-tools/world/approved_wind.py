@@ -9,7 +9,7 @@ from world import wind_worker as WW,wind_adapter as W,motion3_air as AIR,source_
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as MW
 from studio import role_output as RO
-WORKER='world/approved_wind.py';RULES='approved-wind-source-model-3'
+WORKER='world/approved_wind.py';RULES='approved-wind-source-model-4'
 MODES=('approved-wind-source','approved-wind-contract','approved-wind-pin','approved-wind-field')
 KINDS={m:m.removeprefix('approved-') for m in MODES}
 PATHS={'wind-source':'wind.json','wind-contract':'wind-contract.json','wind-pin':'wind-pin.json','wind-field':'wind-field.json'}
@@ -133,6 +133,22 @@ def numeric(M,S,A,kind,source=None,contract=None,pin=None,tracks=None):
     need(AINV.check_invariants(M,S,tracks),'no actual finite AIR numeric invariant scope')
     return MW.canon(F)+b'\n'
 
+def source_plan_reading(c,m,rec,proof):
+    """Actual signed global source evidence for one current local plan.
+    Returned reader is an exact validated projection, not a new live reader."""
+    C=proof['ledger']['context'];pi,si=C['plan']['id'],C['story']['id']
+    need(C['plan']==PC.pin(rec[pi][1]) and C['story']==PC.pin(rec[si][1]),'foreign exact wind source plan/story records')
+    plan=doc(rec,pi);reading=proof['ledger'].get('reading')
+    projection=None
+    if SP.local_plan_record(rec,pi):
+        need(proof['ledger'].get('format')==SP.NATIVE_FORMAT and reading is not None and reading==PC.pin(rec[reading['id']][1]),'local wind requires exact global independent reader')
+        src,reader,projection=SP.continuity_projection(c,m,rec,pi,si,reading['id'])
+        need(SP.same(plan['source'],src),'wind local plan differs from current source projection')
+    else:
+        need(SP.same(plan['source'],doc(rec,si)),'wind plan differs from exact current source')
+        reader=doc(rec,reading['id']) if reading is not None else None
+    return plan,reader,projection
+
 def derive(m,c,rec,selected,guards,kind):
     from gateset import Ctx
     from world import approved_world_compile as AWC
@@ -156,10 +172,9 @@ def derive(m,c,rec,selected,guards,kind):
     need(all(C[k]==ctx[k] for k in ('story','plan','stage')) and C.get('motion')==PC.pin(rec[mi][1]) and raw['id'] in PC.selected(rec[wi][1]),'foreign exact wind source story/stage/motion or raw author evidence')
     M,S,A=[doc(rec,r[k]) for k in ('motion','spec','author')]
     raw_field=authorized_source_fields(M,S,A,proof,raw,rec)
-    pi,st=C['plan']['id'],C['story']['id'];need(C['plan']==PC.pin(rec[pi][1]) and C['story']==PC.pin(rec[st][1]),'foreign exact wind source plan/story records')
-    plan=doc(rec,pi);need(SP.same(plan['source'],doc(rec,st)),'wind plan differs from exact current source')
-    reading=proof['ledger'].get('reading');reading=doc(rec,reading['id']) if reading is not None else None
+    plan,reading,projection=source_plan_reading(c,m,rec,proof)
     semantic=source_transition_scope(M,S,A,proof,plan,C['story'],reading=reading,raw=raw_field)
+    if projection is not None:semantic['source_projection']=projection
     # Every predecessor is from the same complete current selected source
     # chain, not merely semantically identical bytes imported from elsewhere.
     for k in ('source','contract','pin'):
@@ -188,7 +203,7 @@ def field_source_present(c,a,rec=None):
 def stage_declared(c,a,kind):
     hits=[s for s in c.project['stages'] if a['id'] in [o['id'] for o in s.get('makes',[])]]
     m='approved-'+kind
-    need(len(hits)==1 and m in MODES and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,m] and hits[0].get('makes')==[declaration(m,a['id'])],'exact trusted approved wind source coordinator stage required')
+    need(len(hits)==1 and m in MODES and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,m] and len(hits[0].get('makes',[]))==1 and RO.matches(hits[0]['makes'][0],declaration(m,a['id'])),'exact trusted approved wind source coordinator stage required')
     return hits[0]
 def approved_replay(c,m,rec,a,p):
     k=a['kind'];need(k in PATHS and a.get('draft') is False,'draft/foreign approved wind role')
@@ -219,7 +234,7 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     if code_only:
         need(output is None,'code-only cannot write approved wind source');return dict(mode=mode,production_release=False)
     kind=KINDS[mode];need(RO.matches(declared,declaration(mode,declared['id'])),'wrong approved wind output declaration')
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    SP.require_local_scope(m,project,[*selected,*guards]);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     st=stage_declared(c,declared,kind);need(set(st['inputs'])=={i for i in selected if rec[i][1]['kind']!='code'},'approved wind selected input mismatch')
     if kind=='wind-field':
         # Actual final writer is admitted only after independent source-model

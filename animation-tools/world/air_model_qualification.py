@@ -175,7 +175,7 @@ def verify_review(m,packet):
 
 def stage_declared(c,a,mode):
     hits=[s for s in c.project.get('stages',[]) if a['id'] in [o['id'] for o in s.get('makes',[])]]
-    need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,mode] and hits[0].get('makes')==[declaration(mode,a['id'])],'exact trusted AIR model metadata stage required')
+    need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,mode] and len(hits[0].get('makes',[]))==1 and RO.matches(hits[0]['makes'][0],declaration(mode,a['id'])),'exact trusted AIR model metadata stage required')
     return hits[0]
 def selected_declared(c,a,rec):
     st=stage_declared(c,a,a['kind']);s=PC.selected(a);g=PC.guarded(a)
@@ -214,7 +214,7 @@ def gate(c):
     def row(v,msg):
         a=c.m.d['artifacts'][c.id];return [dict(rule='AIR-MODEL-REQUEST' if a['kind']==REQUEST else 'AIR-MODEL-QUALIFICATION',verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=msg[:300],expected='exact independent source/material documented model calibration; no empirical force, visual or release approval',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='current source-approved AIR field/geometry and independent calibrated model references',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
-        m,rec,a,p=SP.assert_live(c);replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
+        SP.require_local_scope(c.m,c.project,[c.id]);m,rec,a,p=SP.assert_live(c);replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
         from studio import source_normalization as SN
         SN._merge_ledger(c,m)
         return row('PASS','exact native numerical model scope'+(' and independently signed documentary reference calibration' if a['kind']==KIND else '; independent calibration required'))
@@ -225,7 +225,7 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     if code_only:
         need(output is None,'code-only cannot write AIR model qualification');return dict(format=RULES,mode=mode,production_release=False)
     need(RO.matches(declared,declaration(mode,declared['id'])),'wrong AIR model output declaration')
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    SP.require_local_scope(m,project,[*selected,*guards]);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     st=stage_declared(c,declared,mode);need(set(st['inputs'])=={i for i in selected if rec[i][1]['kind']!='code'},'wrong exact AIR model selected declaration')
     d=derive(live,c,rec,selected,guards,mode);raw=W.canon(d)+b'\n'
     CW.snapshot_same(live,c,rec,selected,guards);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
