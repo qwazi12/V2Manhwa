@@ -90,5 +90,6 @@ class T(unittest.TestCase):
         b=copy.deepcopy(ans);b['regions'][0]['samples'][0]['rgb']=[0,0,0]
         with self.assertRaisesRegex(ValueError,'claimed color'):V.associate([row],[u],b,q['size'],px)
         b=copy.deepcopy(row);b['visible_pixels']=0;b['expected_visible_runs']=[]
-        with self.assertRaisesRegex(ValueError,'amodal'):V.associate([b],[u],ans,q['size'],px)
+        with self.assertRaisesRegex(ValueError,'visible where technical scope expects hidden'):V.associate([b],[u],ans,q['size'],px)
+        empty=dict(ans,regions=[]);m=V.associate([b],[u],empty,q['size'],px)[0];self.assertEqual(m['visibility'],'NO_VISIBLE_ASSOCIATION_AMODAL_REQUIRED')
 if __name__=='__main__':unittest.main()

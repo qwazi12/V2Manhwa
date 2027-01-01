@@ -16,7 +16,7 @@ SCENE=LED.SCENE_MODE
 CANDIDATE='ordinary-prop-render-candidate'
 PROOF='ordinary-prop-render-readback'
 WORKER='render/ordinary_prop_proof.py'
-RULES='ordinary-prop-proof-1'
+RULES='ordinary-prop-proof-2'
 need=PC.need;wait=PC.wait;same=PC.same
 
 def declaration(kind,id):
@@ -116,7 +116,7 @@ def gate(c):
         MA.active(kind);HA.require_read_scope(c.m,c.project,c.id,WORKER,kind)
         if kind==PROOF:
             from render import ordinary_prop_readback as V
-            V.replay(c);return [row('OPPV-01','PASS','actual independent blind prop region observation and exact decoded source frame current'),row('OPL-02','NEEDS REVIEW','separate independent full amodal/contact/rest-support evidence and whole final semantic review still required')]
+            V.replay(c);return [row('OPPV-01','PASS','actual independent blind prop region observation and exact decoded source frame current; downstream OPL-02 amodal/contact/force proof remains mandatory')]
         if kind!=SCENE:return [row('OPL-02','NEEDS REVIEW','actual independently enrolled prop-aware isolated renderer and blind region/contact acquisition unavailable')]
         selected,guards=PC.selected(a),PC.guarded(a);m,ctx,rec=CW.selected_tree(c.m,c.root,c.project,selected,guards);by={rec[i][1]['kind']:i for i in selected};need(len(by)==len(selected)==3 and set(by)=={'renderrequest',LED.KIND,PR.KIND},'wrong exact scene roles')
         qi,li,pi=(by[k] for k in ('renderrequest',LED.KIND,PR.KIND));q=RPV.jd(rec,qi);L=RPV.jd(rec,li);o=declaration(SCENE,c.id)
@@ -129,4 +129,4 @@ def gate(c):
         from render.native_render_acquisition import Hold as ObserverHold
         return [row('OPPS-01' if kind==SCENE else 'OPL-02','NEEDS REVIEW' if isinstance(e,ObserverHold) else 'FAIL',e)]
 
-REGISTRY=[dict(id=r,family='ordinary-prop-proof',department='render',purpose=p,applies_to=['prop','frame','layer'],checker=WORKER+':gate',inputs=['renderrequest',PR.KIND,LED.KIND,SCENE,CANDIDATE],unit='prop-frame-proof',tolerance='exact native current scope and independent actual decoded frame, no unknown semantic pass',tolerance_source='registered current source and independent blind visible capture',severity='blocking',controls=['f_ordinary_prop_proof:test_scene_scope'] if r=='OPPS-01' else ['f_ordinary_prop_proof:test_blind_visible_and_contact_boundary'] if r=='OPPV-01' else [],faults=['f_ordinary_prop_proof:test_wrong_actual_final_even_self_consistent_hash','f_ordinary_prop_proof:test_wrong_source_clock_omission','f_ordinary_prop_proof:test_no_live_candidate']) for r,p in [('OPPS-01','actual native exact prop scene metadata'),('OPPV-01','actual independently captured visible prop region only'),('OPL-02','independent amodal and support/contact actual output evidence required')]]
+REGISTRY=[dict(id=r,family='ordinary-prop-proof',department='render',purpose=p,applies_to=['prop','frame','layer'],checker=WORKER+':gate',inputs=['renderrequest',PR.KIND,LED.KIND,SCENE,CANDIDATE],unit='prop-frame-proof',tolerance='exact native current scope and independent actual decoded frame, no unknown semantic pass',tolerance_source='registered current source and independent blind visible capture',severity='blocking',controls=['f_ordinary_prop_proof:test_scene_scope'] if r=='OPPS-01' else ['f_ordinary_prop_proof:test_blind_visible_and_contact_boundary'] if r=='OPPV-01' else [],faults=['f_ordinary_prop_proof:test_wrong_actual_final_even_self_consistent_hash','f_ordinary_prop_proof:test_wrong_source_clock_omission','f_ordinary_prop_proof:test_no_live_candidate']) for r,p in [('OPPS-01','actual native exact prop scene metadata'),('OPPV-01','actual independently captured visible prop region only')]]

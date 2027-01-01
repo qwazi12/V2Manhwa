@@ -19,13 +19,17 @@ def associate(rows,units,answer,canvas,px):
     used=set();out=[]
     for row,u in zip(rows,units):
         need(row['logical']==u['logical'] and row['scope_sha256']==u['scope_sha256'],'wrong exact observed prop scope')
-        expected=row['expected_visible_runs'];wait(row['visible_pixels']>0 and expected,'fully hidden prop needs separate independently captured amodal scope')
+        expected=row['expected_visible_runs'];need((row['visible_pixels']>0)==bool(expected),'foreign expected current visible scope')
         obj=u['scope']['prop'];owner=u['scope']['owner'];mat=owner.get('material') if isinstance(owner,dict) else None
         wait(type(mat) is str and bool(mat),'source material absent')
         vals=[]
         for r in answer['regions']:
             if r['part']!='prop:'+obj or r['side']!='C' or r['material'].casefold()!=mat.casefold() or not r['samples']:continue
             score=PV.iou(expected,r['runs']);vals.append((score,r['id'],r))
+        if not expected:
+            wait(not vals,'independently reported prop visible where technical scope expects hidden')
+            out.append(dict(logical=row['logical'],scope_sha256=row['scope_sha256'],anonymous_region=None,visible_iou=None,runs=[],samples=[],material=mat,visibility='NO_VISIBLE_ASSOCIATION_AMODAL_REQUIRED'))
+            continue
         vals.sort(key=lambda x:x[:2],reverse=True)
         wait(vals and vals[0][0]>=.95 and (len(vals)==1 or vals[0][0]-vals[1][0]>=.15),'independent prop identity/material/visible association unknown')
         score,id,r=vals[0];need(id not in used,'duplicate blind prop region association')
@@ -80,6 +84,7 @@ def stage(m,root,project,selected,guards,output,declared,*,approved_media=False)
         raise
     return dict(format=PP.RULES,mode=MODE,output={**declared,'sha256':W.sha(raw)},production_release=False)
 def replay(c):
-    MA.active(MODE);a=c.m.d['artifacts'][c.id]
+    from assets import historical_character_archive as HA
+    MA.active(MODE,'ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete');HA.require_read_scope(c.m,c.project,c.id,WORKER,MODE);a=c.m.d['artifacts'][c.id]
     rec=PC.exact(c.m,c,c.id);d=RPV.jd(rec,c.id);derive(c,c.m,rec,PC.selected(a),PC.guarded(a),record=d);need(PC.exact(c.m,c,c.id)==rec,'actual independent prop readback source changed')
     return d
