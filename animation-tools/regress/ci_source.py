@@ -33,7 +33,7 @@ TOOL_RE = re.compile(r'(?i)(?<![a-z])(' + '|'.join(TOOLS) + r'|libx26[45])(?![a-
 MAGIC = (b'\x89PNG', b'IHDR', b'IDAT', b'RIFF', b'WAVEfmt', b'ftyp', b'moov')
 MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|webm|avi|m4v|wav|mp3|aac|m4a|flac|ogg)(?![a-z0-9])')
 DATA_ONLY_REVIEWED = frozenset({
-    'weather_rule_identity.py',
+    'weather_rule_identity.py', 'ci_package_resolution.py',
     'f5_grounding_guard.py','f5_planner.py','f5_chapter_reader_execution.py',
     'f5_reader_launch.py','f5_chapter_reader_bridge.py','f5_reader_provider.py',
     'f5_narration.py','f6_metric_layout.py','f6_run_native.py','f6_hard_actions.py',
@@ -215,13 +215,51 @@ class FrozenAnalysis:
                     names.update(self.resolve(x) for x in cands)
             d['named']=frozenset(names)
         return d['named']
+    def regression_imports(self, p):
+        """Resolve qualified modules by exact path. Retain all candidates
+        for bare, relative or unresolved imports, and the conservative
+        codec traversal even for same-named modules.
+        """
+        info = self.info(p)
+        if 'regression_imports' not in info:
+            found = set()
+            for node in ast.walk(self.tree(p)):
+                if isinstance(node, ast.Import):
+                    modules = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    base = node.module or ''
+                    modules = [base] + [base + '.' + a.name for a in node.names]
+                    if node.level:
+                        found.update(local([a.name for a in node.names] + base.split('.'), self.by))
+                elif isinstance(node, ast.Call):
+                    if getattr(node.func, 'id', getattr(node.func, 'attr', '')) in ('__import__', 'import_module'):
+                        found.update(local(imported(node), self.by))
+                    continue
+                else:
+                    continue
+                for name in modules:
+                    parts = name.split('.')
+                    leaf = parts[-1]
+                    exact = ROOT.joinpath(*parts).with_suffix('.py') if leaf else None
+                    candidates = self.by.get(leaf, ())
+                    if len(parts) > 1 and exact in candidates and parts[0]:
+                        found.add(exact)
+                    else:
+                        found.update(candidates)
+                    found.update(self.by.get(parts[0], ()))
+                    for n in range(1, len(parts)):
+                        init = ROOT.joinpath(*parts[:n], '__init__.py')
+                        if init in self.by.get('__init__', ()):
+                            found.add(init)
+            info['regression_imports'] = frozenset(x for x in found if x.parent == HERE)
+        return info['regression_imports']
     def family(self,p,files):
         if p not in self.families:
             found=set();todo=[p]
             while todo:
                 q=todo.pop()
                 if q in found or q not in files or self.tree(q) is None:continue
-                found.add(q);todo.extend(x for x in self.children(q) if x.parent==HERE and x in files)
+                found.add(q);todo.extend(self.regression_imports(q) & files)
             self.families[p]=frozenset(found)
         return self.families[p]
     def reach_codecs(self,p):
