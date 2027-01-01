@@ -155,7 +155,19 @@ def hand_insert_contract(plan,shot):
                 if q and q.get('release')==x['id'] and q.get('hand') in ('Lhand','Rhand'):witnesses.append(q)
             if len(witnesses)==1:
                 q=witnesses[0];rows.append(dict(action=x['id'],side=q['hand'][0],continued_from=q['grip'],exact_source=q['source']))
-    if not rows:return None
+    if not rows:
+        # A long source-derived detail beat can be split into adjacent shots.
+        # Carry its exact framing subject/hand, never fabricate a new action.
+        shots=plan.get('shots',[]);at=next((i for i,v in enumerate(shots) if v.get('id')==shot.get('id')),None)
+        if at is None or at==0:return None
+        prev=shots[at-1]
+        if not (prev.get('f',[None,None])[1]==a and all(prev.get(k)==shot.get(k) for k in ('focus','part','size','why')) and set(prev.get('units',[]))&set(shot.get('units',[]))):return None
+        # A different source hand event in the intervening shot cannot be
+        # silently erased by the inherited framing.
+        if any(x.get('actor')==who and x.get('role')=='told' and a<=T[x['id']]['f'][0]<b for x in plan['actions']):return None
+        q=hand_insert_contract(plan,prev)
+        if q is None:return None
+        return dict(format='hand-insert-1',actor=who,sides=q['sides'],actions=q['actions'],continued_from_shot=prev['id'])
     return dict(format='hand-insert-1',actor=who,sides=sorted({x['side'] for x in rows}),actions=rows)
 
 def initial_source_side(plan,prop,who,hand):
