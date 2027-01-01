@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-3';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-4';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -53,7 +53,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     need(same(expected,sound),'sound-plan differs from exact native cue replay')
     need(all(f['verdict']!='FAIL' for f in SP.check(sound,motion,shots,wind,skeletons,motion_sha)),'causal sound plan failed')
     def sample(i):return SW.at(C.clock.time(i))
-    rate=Fraction(*plan['fps'])
+    rate=Fraction(*plan['timing']['hz'])
     def window(a):
         f=plan['timing']['actions'][a['id']]['f'];out=[C.clock.sample_i(int(Fraction(x)*C.hz/rate)) for x in f]
         need(all(Fraction(x)*C.hz/rate==y for x,y in zip(f,out)) and 0<=out[0]<out[1]<=end,'nonexact source native action clock')
@@ -62,6 +62,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     for s in sound['slots']:
         a,b=map(sample,s['i']);need(0<=a<b<=N,'invalid voice slot')
         slots.append(dict(id=s['id'],kind=s['kind'],samples=[a,b],speaker=s.get('speaker'),status='SUPPLIED_SOURCE_VOICE_REQUIRED'))
+    need(len({s['id'] for s in slots})==len(slots),'duplicate protected voice slot identity')
     ordered=sorted(slots,key=lambda s:s['samples']);need(all(x['samples'][1]<=y['samples'][0] for x,y in zip(ordered,ordered[1:])),'overlapping protected speech slots')
     need(intent['narration']!='wordless' or not slots,'wordless intent with voice slots')
     controlled=SWORLD.controlled_placements(plan,stage,motion,events,actions)
@@ -97,6 +98,8 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         if cause['type']=='wind':reasons.append('continuous wind field is not measured audible acoustic placement')
         if reasons:holds.extend(dict(id=c['id'],reason=r) for r in reasons)
         cue_rows.append(dict(id=c['id'],kind=c['kind'],cause=cause,native_i=c['i'],samples=[lo,hi],asset_offset_samples=0,source_requirement=c['source'],actor=c.get('actor'),material=c.get('material'),voice_overlap=overlap,possible_duplicate_contacts=dup,**({'controlled_placement':cp['id']} if cp else {}),status='HOLD' if reasons else 'CANDIDATE_EXACT_CAUSE',reasons=reasons))
+    wind_timing=SWORLD.wind_source_links(plan,motion,events,actions,SP.wind_field(motion,wind),cue_rows,slots)
+    wind_links={x['source_event']:{q['cue'] for q in x['cue_links']} for x in wind_timing['source_links']}
     # Map only exact same actor/native action request coverage; this is a
     # candidate relation, not automatic proof the source event caused sound.
     srcrows=[];linked=set()
@@ -105,7 +108,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         if e.get('words'):family='voice'
         candidates=[]
         for q in cue_rows:
-            i=q['native_i'];iswind=q['kind']=='wind' and family=='wind' and e['actor']=='world' and max(q['samples'][0],sample(lo))<min(q['samples'][1],sample(hi))
+            i=q['native_i'];iswind=q['id'] in wind_links.get(eid,set())
             types={'footsteps':('footstep','slide'),'takeoff_or_landing':('pushoff','footstep'),'landing':('footstep','bodyfall','impact'),'body_or_surface_contact':('bodyfall','impact'),'slip_or_surface_contact':('slide','impact'),'impact':('impact',),'handling':('grip','impact','slide'),'object_contact':('impact',),'object_landing':('impact',)}
             states=motion.get('state',{}).get(e['actor'],[])
             owned=any(z.get('request')==a['id'] and z['i'][0]<=i<=z['i'][1] for z in states)
@@ -131,8 +134,10 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     for q in sound.get('cloth_review',[]):env.append(dict(id='cloth:'+q['actor']+':'+q['wind_event'],field='cloth',status='HOLD',reason=q['reason'],native_window=q['i']))
     if weather is not None:
         raw,pins,tracks=weather;need(pins['motion']['sha256']==motion_sha,'weather candidate belongs to another native movement')
-        for e in SWORLD.weather_candidate(raw,pins,tracks):env.append(dict(id='weather-candidate:'+e['event'],field='weather_acoustic_candidate',**e))
-    return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if intent['narration']=='spoken' else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
+        for e in SWORLD.weather_candidate(raw,pins,tracks):
+            timing=SWORLD.protect_candidate_window(e.get('possible_receiver_activity'),slots,N)
+            env.append(dict(id='weather-candidate:'+e['event'],field='weather_acoustic_candidate',receiver_activity_is_envelope_only=True,voice_protection=timing,**e))
+    return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,wind_timing=wind_timing,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if intent['narration']=='spoken' else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
 
 ROLES={'source':(('data','story-source'),('story-source-1',)),'reading':(('data','reading','story-reading'),('reading-1','readings-compared-1')),'plan':(('plan-2',),('plan-2',)),'stage':(('stage',),('stage-1',)),'motion':(('motion',),('motion-3',)),'shots':(('shot-plan',),('shots-1',)),'intent':(('audio-intent',),('audio-intent-1',)),'sound':(('sound-plan',),('sound-plan-2',)),'wind_source':(('wind-source',),('wind-1',)),'wind_contract':(('wind-contract',),(SP.WA.CONTRACT,)),'wind_pin':(('wind-pin',),('wind-adapter-pin-1',)),'wind_field':(('wind-field',),(None,))}
 def selected(entries):
@@ -179,7 +184,7 @@ def gate(c):
         need(WG.snapshot(c)[1]==S,'parent changed during independent replay')
         return [row('SE-01','PASS',f"{len(D['source_events'])} exact source-event work orders and {len(D['cues'])} exact native candidate cues"),row('SE-02','NEEDS REVIEW',f"{len(D['holds'])} cue holds; {len(D['environment'])} environment and {len(D['object_events'])} object-event reviews; source, material, listening, voice and production acceptance separate")]
     except (Exception,SystemExit) as e:return [row('SE-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing'],faults=['sound_editorial:test_tamper','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
+REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing','sound_wind_clock:test_two_original_source_persistent_beds','sound_wind_clock:test_exact_voice_protection_and_no_quiet_claim'],faults=['sound_editorial:test_tamper','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load','sound_wind_clock:test_overlapping_wrong_source_clock_does_not_link']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
     try:

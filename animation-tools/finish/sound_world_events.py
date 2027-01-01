@@ -99,13 +99,80 @@ def weather_candidate(raw,pins,tracks):
         i=e['i'];kind=e['verb'];material=spec['receiver_material']['name']
         if kind=='rain':
             hit=[arrival(x) for x in hits if births[x['id']]['source_event']==e['event']]
-            windows=[min(hit),min(N,max(hit)+1)] if hit else None
+            windows=[min(hit),min(N,max(hit)+1)] if hit and min(hit)<N else None
             out.append(dict(event=e['event'],kind='rain',source=e['source'],native_i=i,source_sample=sample(C,i),possible_receiver_activity=windows,material=material,receiver=tracks['receiver_surface'],status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='weighted liquid parcel arrivals, candidate bed only; no individual drops, true source field or acoustic onset measured'))
         elif kind=='rain_stop':
             previous=next((z for z in reversed(schedule[:idx]) if z['verb']=='rain'),None);need(previous is not None,'rain stop lacks exact previous source rain');post=[arrival(x) for x in hits if x['step_i']>=i and births[x['id']]['source_event']==previous['event']];need(not any(x['born_i']>=i for x in tracks['births'] if not any(z['verb']=='rain' and z['i']>i and z['i']<=x['born_i'] for z in schedule)),'rain emission persists after source stop')
-            out.append(dict(event=e['event'],kind='rain_stop',source=e['source'],native_i=i,source_sample=sample(C,i),poststop_receiver_arrival_count=len(post),last_possible_receiver_sample=max(post) if post else None,material=material,status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='emission stops, airborne water still arrives; no instantaneous sound cutoff inferred'))
+            out.append(dict(event=e['event'],kind='rain_stop',source=e['source'],native_i=i,source_sample=sample(C,i),poststop_receiver_arrival_count=len(post),last_possible_receiver_sample=max(post) if post else None,possible_receiver_activity=[min(post),min(N,max(post)+1)] if post and min(post)<N else None,material=material,status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='emission stops, airborne water still arrives; no instantaneous sound cutoff inferred'))
         elif kind=='runoff':
             spans=[x['i'] for x in drain if x['source_event']==e['event'] and x['mass_kg']>0];window=[sample(C,min(x[0] for x in spans)),sample(C,max(x[1] for x in spans))] if spans else None
             out.append(dict(event=e['event'],kind='runoff',source=e['source'],native_i=i,source_sample=sample(C,i),possible_receiver_activity=window,material=material,receiver=tracks['receiver_surface'],status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='positive candidate outlet discharge only; no actual downstream material/acoustic proof'))
         else:raise ValueError('unsupported precipitation event')
     return out
+
+def protect_candidate_window(window,slots,film_samples):
+    """Exact sample-domain planned voice protection, never measured silence."""
+    if window is None:return dict(candidate_sample_window=None,voice_intersections=[],outside_declared_voice_slots=[],quiet_verified=False)
+    a,b=window;need(type(a) is int and type(b) is int and 0<=a<b<=film_samples,'invalid candidate sample window')
+    out=[];gaps=[];cursor=a;seen=set();prev=0
+    for s in sorted(slots,key=lambda x:x['samples']):
+        lo,hi=s['samples'];need(s['id'] not in seen and type(lo) is int and type(hi) is int and prev<=lo<hi<=film_samples,'invalid/overlapping protected voice slots')
+        seen.add(s['id']);prev=hi
+        x,y=max(a,lo),min(b,hi)
+        if x>=y:continue
+        if cursor<x:gaps.append([cursor,x])
+        out.append(dict(slot=s['id'],kind=s['kind'],samples=[x,y]));cursor=y
+    if cursor<b:gaps.append([cursor,b])
+    return dict(candidate_sample_window=[a,b],voice_intersections=out,outside_declared_voice_slots=gaps,quiet_verified=False)
+
+def wind_source_links(plan,motion,events,actions,field,cues,slots):
+    """Source gust and persistent bed are distinct; overlap is not causation.
+    Wind-1 only carries an authored source quote (not source unit ID), so
+    duplicate source quotes fail closed. A source gust must uniquely bind
+    exact event onset + attached native transition, not mere nonzero wind.
+    """
+    from grey3d.motion3_clock import rational,exact_index
+    C=MotionClock.from_motion(motion);N=sample(C,C.terminal_i)
+    scale=exact_index(C.hz/rational(plan['timing']['hz'],positive=True),'source wind action clock')
+    need(C.terminal_i==plan['timing']['frames']*scale,'source wind/native duration differs')
+    F=field['provenance']['transitions'] if field is not None else dict(events=[],gusts=[],ramps=[])
+    rows=[];linked=set()
+    for eid,e in events.items():
+        if e['actor']!='world' or e['verb'] not in ('gust','calm'):continue
+        a=actions[eid];T=plan['timing']['actions'][a['id']];effect=T['effect']*scale;lo,hi=[x*scale for x in T['f']]
+        need(0<=lo<=effect<=hi<=C.terminal_i,'source wind effect outside exact action')
+        base=dict(source_event=eid,action=a['id'],source=a['prov'],source_effect_i=effect,source_effect_sample=sample(C,effect),source_window=[lo,hi],
+          field_event=None,cue_links=[],status='HOLD_UNBOUND_SOURCE_WIND',quiet_verified=False)
+        # No source-specific exact onset for pre-existing or continuing wind.
+        if e.get('already'):
+            rows.append(dict(base,reason='continuing source wind has no independently measured onset'));continue
+        if sum(x['quote']==e['quote'] for x in events.values())!=1:
+            rows.append(dict(base,reason='wind native contract quote does not uniquely identify source event'));continue
+        kind='gust' if e['verb']=='gust' else 'settle'
+        candidates=[x for x in F['events'] if x['kind']==kind and x['source']==e['quote']]
+        if len(candidates)!=1:
+            rows.append(dict(base,reason='no unique source-quote-bound canonical wind event'));continue
+        ev=candidates[0];start,end=ev['i']
+        tr=[x for x in F['gusts'] if x['event_id']==ev['id']]
+        ramps=[x for x in F['ramps'] if x['event_id']==ev['id']]
+        onset=min([x['at_i']-1 for x in tr]+[x['i'][0] for x in ramps]+[C.terminal_i+1])
+        if not (start==effect==onset<end<=hi):
+            rows.append(dict(base,reason='candidate field transition/window differs from exact source effect clock'));continue
+        V=field['samples'];velocity=[x['velocity_mps'] for x in V[start:end+1]]
+        if e['verb']=='calm':
+            # A calm transition is field evidence, not proof of quiet audio.
+            if math.hypot(*velocity[-1])!=0 or not any(math.hypot(*v)>0 for v in velocity[:-1]):
+                rows.append(dict(base,reason='settle event has no positive-to-calm transition'));continue
+        elif not any(math.hypot(*v)>math.hypot(*velocity[0]) for v in velocity[1:]):
+            rows.append(dict(base,reason='gust event has no positive speed increase from its initial state'));continue
+        selected=[]
+        if e['verb']=='gust':
+            for q in cues:
+                if q['kind']!='wind' or q['cause']['type']!='wind':continue
+                x,y=max(sample(C,start),q['samples'][0]),min(sample(C,end),q['samples'][1])
+                if x<y:
+                    selected.append(dict(cue=q['id'],scope=protect_candidate_window([x,y],slots,N)))
+                    linked.add(q['id'])
+        rows.append(dict(base,field_event=ev['id'],field_scope=[start,end],cue_links=selected,
+            status='HOLD_EXACT_MODEL_TRANSITION_NOT_ACOUSTIC',reason='exact authored field transition only; continuous bed not exact audible onset, no silence/rights/listening approval'))
+    return dict(source_links=rows,unbound_bed_cues=[q['id'] for q in cues if q['kind']=='wind' and q['id'] not in linked],quiet_verified=False,production_eligible=False)

@@ -57,6 +57,22 @@ class Tests(unittest.TestCase):
             D=E.build_ledger(**F)
         self.assertEqual(D['voice_status'],'HOLD_EXACT_SOURCE_VOICE_REQUIRED');self.assertTrue(all('source-slot' in q['voice_overlap'] for q in D['cues']))
         self.assertTrue(all(q['status']=='HOLD' for q in D['cues']))
+    def test_actual_unbound_wind_bed_and_voice(self):
+        F=copy.deepcopy(self.fixtures[0]);M=F['motion'];N=M['samples_n']-1
+        raw=E.W.canon(dict(format='wind-1',spans=[dict(id='persistent',i=[0,N],speed=2.,direction=[1,0,0])]))
+        source=dict(id='wind-source',version='1',commit='a'*40,sha256=E.W.sha(raw))
+        contract=dict(format=WA.CONTRACT,source=source,motion_sha256=WA.digest(M),units='m/s',basis='rh-yup-m',hz=M['hz'],samples_n=M['samples_n'],span_convention='inclusive-native-partition',between_samples='linear-native-explicit',events=[dict(id='ambient',kind='wind',i=[0,N],source='unrelated model field',reason='author candidate')],gusts=[],ramps=[])
+        F['wind']=dict(raw=raw,pin=dict(source=source,contract_sha256=WA.digest(contract)),contract=contract)
+        F['intent']['narration']='spoken';F['shots']['parents']['intent']=E.W.sha(E.W.canon(F['intent']));F['shots']['narration']=[dict(id='narrator',text='original supplied slot',i=[0,N])]
+        F['sound']=E.SP.build(M,F['shots'],F['wind'],F['skeletons'],F['motion_sha'])
+        D=E.build_ledger(**F);c=next(x for x in D['cues'] if x['kind']=='wind')
+        self.assertEqual(c['status'],'HOLD');self.assertEqual(c['voice_overlap'],['narrator'])
+        self.assertEqual(D['wind_timing']['unbound_bed_cues'],[c['id']]);self.assertFalse(D['wind_timing']['quiet_verified'])
+    def test_duplicate_voice_identity_disjoint_clock(self):
+        F=copy.deepcopy(self.fixtures[0]);F['intent']['narration']='spoken';F['shots']['parents']['intent']=E.W.sha(E.W.canon(F['intent']))
+        F['shots']['narration']=[dict(id='same-slot',text='first supplied text',i=[0,100]),dict(id='same-slot',text='second supplied text',i=[100,200])]
+        F['sound']=E.SP.build(F['motion'],F['shots'],F['wind'],F['skeletons'],F['motion_sha'])
+        with self.assertRaisesRegex(ValueError,'duplicate protected voice'):E.build_ledger(**F)
     def test_registered_metadata_replay_and_guard_only_refusal(self):
         F=self.fixtures[0]
         with tempfile.TemporaryDirectory() as d:

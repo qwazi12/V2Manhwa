@@ -1,0 +1,70 @@
+"""Exact original source + typed native wind and planned voice metadata only."""
+import sys,unittest,copy
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'regress'),str(ROOT/'studio')]
+from finish import sound_world_events as W,sound_editorial as E
+from world import source_state_effects as SSE,wind_adapter as WA
+from plan import story,planner
+from f6_air import fixture
+from f6_wind_adapter import pin,span
+
+def control(k=0,wrong=None):
+    text=('A guard waits in a yard. The wind blows.' if k==0 else 'A sailor waits on a deck. The wind gusts.')
+    if wrong=='repeat':text+=' The wind blows.'
+    src=story.text_source(text);reading=story.OfflineReader().read(src);p=planner.make(src,seconds=6)
+    _,es,ac,_=SSE.event_map(src,p,reading)
+    e=next(x for x in es.values() if x['verb']=='gust');t=p['timing']['actions'][ac[e['id']]['id']]
+    M,_=fixture(120,6,wind=False,moving=False);a=t['effect']*5;z=a+20
+    if wrong=='early':a-=4;z-=4
+    if wrong=='late':a+=4;z+=4
+    direction=[1,0,0] if k else [0,0,1]
+    # Persistent underlying bed across event boundaries; exact source gust
+    # rises from 1 m/s to 5, returns to 1, never resets native bed identity.
+    w=dict(format='wind-1',spans=[span('before',0,a,1,direction),span('gust',a+1,z-1,5,direction),span('after',z,M['samples_n']-1,1,direction)])
+    meta=dict(events=[dict(id='gust-event',kind='gust',i=[a,z],source=e['quote'] if wrong!='quote' else 'unrelated source event',reason='authored numeric candidate')],gusts=[dict(at_i=a+1,event_id='gust-event',source='explicit transition'),dict(at_i=z,event_id='gust-event',source='explicit return')])
+    raw,wp,c=pin(M,w,metadata=meta);field=WA.adapt(M,raw,wp,c)
+    C=W.MotionClock.from_motion(M)
+    cues=[dict(id='wind:'+r['id'],kind='wind',cause=dict(type='wind',id=r['id']),samples=[W.sample(C,i) for i in r['i']]) for r in E.SP.wind_beds(field)]
+    slots=[dict(id='narrator-1',kind='narration',samples=[W.sample(C,a+5),W.sample(C,a+10)])]
+    return p,M,es,ac,field,cues,slots
+
+class Cases(unittest.TestCase):
+    def test_two_original_source_persistent_beds(self):
+        for k in (0,1):
+            a=control(k);q=W.wind_source_links(*a);self.assertEqual(len(a[-2]),1)
+            r=q['source_links'][0];self.assertEqual(r['status'],'HOLD_EXACT_MODEL_TRANSITION_NOT_ACOUSTIC')
+            self.assertEqual(r['field_event'],'gust-event');self.assertEqual(r['field_scope'][0],r['source_effect_i'])
+            s=r['cue_links'][0]['scope'];self.assertEqual(s['voice_intersections'][0]['slot'],'narrator-1')
+            self.assertEqual(len(s['outside_declared_voice_slots']),2)
+            self.assertFalse(s['quiet_verified']);self.assertFalse(q['production_eligible'])
+            self.assertGreater(s['candidate_sample_window'][0],a[-2][0]['samples'][0])
+            self.assertEqual(q['unbound_bed_cues'],[])
+    def test_overlapping_wrong_source_clock_does_not_link(self):
+        for fault in ('quote','early','late','repeat'):
+            q=W.wind_source_links(*control(wrong=fault));self.assertTrue(all(not r['cue_links'] for r in q['source_links']),fault)
+            self.assertTrue(q['unbound_bed_cues']);self.assertFalse(q['quiet_verified'])
+    def test_exact_voice_protection_and_no_quiet_claim(self):
+        w=W.protect_candidate_window([100,300],[dict(id='a',kind='narration',samples=[0,150]),dict(id='b',kind='dialogue',samples=[200,400])],400)
+        self.assertEqual(w['outside_declared_voice_slots'],[[150,200]])
+        self.assertEqual([q['samples'] for q in w['voice_intersections']],[[100,150],[200,300]])
+        self.assertFalse(w['quiet_verified'])
+        self.assertFalse(W.protect_candidate_window(None,[],400)['quiet_verified'])
+        with self.assertRaises(ValueError):W.protect_candidate_window([0,300],[dict(id='a',kind='narration',samples=[0,150]),dict(id='b',kind='dialogue',samples=[149,200])],400)
+    def test_weather_tail_and_voice_window(self):
+        import runpy
+        F=runpy.run_path(str(ROOT/'regress/precipitation.py'))
+        for k in (0,1):
+            D,p=F['fixture'](k);raw=F['raw'](D);t=W.PR.simulate(raw,p);rows=W.weather_candidate(raw,p,t)
+            tail=rows[1];a,b=tail['possible_receiver_activity'];self.assertGreaterEqual(a,tail['source_sample']);self.assertGreater(b,a)
+            N=W.sample(W.MotionClock.from_motion(D['motion']),D['motion']['samples_n']-1)
+            protected=W.protect_candidate_window([a,b],[dict(id='narrator',kind='narration',samples=[a,b])],N)
+            self.assertEqual(protected['outside_declared_voice_slots'],[]);self.assertFalse(protected['quiet_verified'])
+    def test_calm_does_not_mean_silence(self):
+        src=story.text_source('A guard waits in a yard. The wind calms.');r=story.OfflineReader().read(src);p=planner.make(src,seconds=6)
+        _,es,ac,_=SSE.event_map(src,p,r);e=next(x for x in es.values() if x['verb']=='calm');a=p['timing']['actions'][ac[e['id']]['id']]['effect']*5
+        M,_=fixture(120,6,wind=False,moving=False)
+        w=dict(format='wind-1',spans=[span('before',0,a,4),span('after',a+1,720,0)])
+        raw,wp,c=pin(M,w,metadata=dict(events=[dict(id='settle',kind='settle',i=[a,a+1],source=e['quote'],reason='authored candidate')],gusts=[dict(at_i=a+1,event_id='settle',source='authored')]))
+        f=WA.adapt(M,raw,wp,c);out=W.wind_source_links(p,M,es,ac,f,[],[])
+        q=out['source_links'][0];self.assertEqual(q['status'],'HOLD_EXACT_MODEL_TRANSITION_NOT_ACOUSTIC');self.assertEqual(q['cue_links'],[]);self.assertFalse(q['quiet_verified'])
+if __name__=='__main__':unittest.main()
