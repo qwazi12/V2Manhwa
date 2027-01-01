@@ -49,7 +49,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from grey3d.motion3_clock import MotionClock, ClockError, integer
 
-VERSION='actor-state-1.4'
+VERSION='actor-state-1.5'
 INPUT='actor-state-plan-1'; OUTPUT='actor-state-tracks-1'; VIS='actor-visibility-1'
 # Existing WLD engineering thresholds, not universally calibrated anatomy.
 CALM=.06; CALM_SECONDS=3.; BREATH=.004;
@@ -556,6 +556,18 @@ def transitions_check(M):
         for k,row in enumerate(track):
             if row is None:continue
             if last is not None and k>last+1:
+                # Both endpoints belong to this one exact scene-local native
+                # metric motion; never compare coordinates of distinct scenes.
+                # Straight-line distance is a conservative lower bound on an
+                # unknown offscreen route. Enter/leave source cues authorize
+                # no unseen instantaneous transit or alternative physical clock.
+                dt=float((k-last)/M['clock'].hz)
+                distance=norm(sub(M['loc'][w][k],M['loc'][w][last]))
+                if distance>MAX_ROOT_SPEED*dt:
+                    F.append(finding('ACT-04','FAIL',w,f'same-world return across source absence requires at least {distance/dt:.3g} m/s, beyond native root speed bound; no missing-path exemption',[last,k]))
+                # A feasible lower bound is never proof of actual offscreen
+                # route, obstacle clearance, entry/exit force, or visibility.
+                # Existing lifecycle REVIEW remains mandatory.
                 old,new=track[last]['condition'],row['condition']
                 if old!=new:
                     if old=='dead':

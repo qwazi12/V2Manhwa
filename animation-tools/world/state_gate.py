@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
 from grey3d.motion3_clock import MotionClock, exact_index, rational
-VERSION=RULES='world-record-10'
+VERSION=RULES='world-record-11'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
 ACT_RULE_IDS=frozenset(('ACT-00','ACT-02','ACT-03','ACT-04','ACT-05','ACT-06','ACT-PROP','ACT-VIS'))
 AIR_RULE_IDS=frozenset(('AIR3-00','AIR3-01','AIR3-03','AIR3-04','AIR3-05','AIR3-06'))
@@ -265,3 +265,9 @@ for _rule in REGISTRY:
     if _rule['id']=='ACT-06':
         _case='f6_population_native:test_actual_distinct_native_group_members_and_offscreen_rotated_copy'
         _rule['controls'].append(_case);_rule['faults'].append(_case)
+
+# Exact source-clock same-world exit/return displacement lower-bound proof.
+for _row in REGISTRY:
+    if _row['id']=='ACT-04':
+        _row['controls'].append('offscreen_transit:test_native_exact_source_absence_lower_bound')
+        _row['faults']+=['offscreen_transit:test_native_exact_source_absence_lower_bound','offscreen_transit:test_live_registered_source_return_scope']
