@@ -20,7 +20,7 @@ from studio.art_terminal_verifier import signed
 WORKER='assets/environment_reuse_catalog.py'
 FORMAT='historical-environment-reference-1'
 PRIOR='historical-environment-source-proof';CANDIDATE='historical-environment-candidate';ADOPTION='historical-environment-readoption'
-MODES=(PRIOR,CANDIDATE,ADOPTION);RULES='historical-environment-source-1'
+MODES=(PRIOR,CANDIDATE,ADOPTION);RULES='historical-environment-source-2'
 PO='historical-env-prior-owner';PR='historical-env-prior-reviewer';CO='historical-env-current-owner';CR='historical-env-current-reviewer'
 SIG_RULE='historical-environment-metadata-scope-1'
 KINDS={'location':'location-reference-metadata','prop':'prop-reference-metadata'}
@@ -64,8 +64,37 @@ def panel_scope(d,e):
     hold(all((x['panel'],'crop') in ev and (x['panel'],'record') in ev for x in occurrences),'current exact canonical occurrence lacks both crop and analysis evidence')
     return occurrences
 
+def state_compatibility(hist,active,entity,origin):
+    """Independent source metadata comparison at exact asset origin.
+    Reference metadata describes only a narrow state/material/scale/location
+    tuple. A newly introduced or superseded additional physical/appearance
+    claim must not be treated as an unchanged reference. Exact equal-value
+    restatements are safe to retain as evidence, not fresh geometry approval.
+    """
+    old={i:f for i,f in hist.items() if f['kind']=='fact' and f['subject']==entity and f['established']<=origin}
+    replaced={f['supersedes'] for f in old.values() if f.get('supersedes')}
+    hold(replaced<=set(old),'source origin fact history incomplete')
+    orig=[f for i,f in old.items() if i not in replaced]
+    now=[f for f in active.values() if f['kind']=='fact' and f['subject']==entity]
+    def groups(rows):
+        g={}
+        for f in rows:
+            hold(text(f['field']) and f.get('spans'),'source reference field lacks exact origin/current evidence')
+            key=f['field'];g.setdefault(key,{})
+            value=sha(f['value']);g[key].setdefault(value,[]).append(dict(id=f['id'],established=f['established'],spans=f['spans']))
+        return g
+    p,c=groups(orig),groups(now);hold(p and c,'source origin/current canonical entity context missing')
+    hold(set(p)==set(c),'source reference field roster changed since originating chapter: '+', '.join(sorted(set(c)^set(p))))
+    rows=[]
+    for k in sorted(p):
+        hold(len(p[k])==len(c[k])==1,'source reference field conflicting at origin/current: '+k)
+        hold(set(p[k])==set(c[k]),'source reference field changed since originating chapter: '+k)
+        v=next(iter(p[k]));rows.append(dict(field=k,value_sha256=v,origin_facts=sorted(p[k][v],key=lambda x:x['id']),current_facts=sorted(c[k][v],key=lambda x:x['id'])))
+    d=dict(format='environment-source-state-compatibility-1',entity=entity,origin_chapter=origin,fields=rows,authority='SOURCE_REFERENCE_CONTEXT_ONLY_NO_ART_OR_GEOMETRY_APPROVAL')
+    d['sha256']=sha(d);return d
+
 def scope(research,raw):
-    d=reference(raw);_,active,entities,assets,_=SH.validate(research)
+    d=reference(raw);hist,active,entities,assets,_=SH.validate(research)
     need(all(d[k]==research[k] for k in ('series_id','edition','variant')) and d['chapter']<=research['chapter'],'foreign/future historical source metadata')
     entity=d['entity'];hold(entity in entities,'source entity missing from current authorized chapter')
     e=entities[entity];hold(e['kind']==d['entity_kind'] and e['status']=='source-confirmed' and type(e['first_seen']) is int and e['first_seen']<=d['chapter'],'foreign or unconfirmed source entity')
@@ -83,6 +112,8 @@ def scope(research,raw):
         if field in e['claims']:hold(W.canon(e['claims'][field])==W.canon(value),'registry source descriptor conflicts with exact catalog '+field)
         values[field]=sorted(rows,key=lambda x:x['id'])
     if e.get('state') is not None:hold(e['state']==d['state'],'registry current state differs')
+    compatibility=state_compatibility(hist,active,entity,d['chapter'])
+    registry_context=dict(owner=e.get('owner'),additional_claims={k:v for k,v in e['claims'].items() if k not in fields})
     candidates=[a for a in e['reuse_candidates'] if a.get('asset_id')==d['asset_id'] and a.get('state')==d['state']]
     hold(len(candidates)==1,'no unique exact current registry reference asset')
     a=candidates[0];kind=KINDS[d['entity_kind']]
@@ -95,7 +126,7 @@ def scope(research,raw):
     cat=assets.get(d['asset_id'])
     hold(cat and cat['entity']==entity and cat['state']==d['state'] and cat['kind']==kind and cat['sha256']==W.sha(raw) and cat['spans'] and max(x['chapter'] for x in cat['spans'])<=d['chapter'],'no exact currently authorized catalog metadata asset')
     return dict(reference=d,reference_sha256=W.sha(raw),entity_id=entity,source_kind=e['kind'],registry_entity_sha256=e['registry_sha256'],registry_asset_sha256=a['asset_sha256'],registry_version=a['version'],derived_from=prov,
-        catalog_asset_sha256=sha(cat),catalog_asset_id=cat['id'],source_facts=values,occurrences=occurrences,location=d['location'])
+        catalog_asset_sha256=sha(cat),catalog_asset_id=cat['id'],source_facts=values,source_state_compatibility=compatibility,unrepresented_registry_context=registry_context,occurrences=occurrences,location=d['location'])
 
 def prior(prior_research,metadata_raw):
     d=reference(metadata_raw);need(d['chapter']<=prior_research['chapter'],'prior reference originated after approved source context')
@@ -109,6 +140,7 @@ def candidate(old,current,history,metadata_raw):
     need(current['chapter']==old['chapter']+1,'exact preceding chapter required')
     for k in ('reference_sha256','entity_id','source_kind','registry_asset_sha256','registry_version','derived_from','catalog_asset_sha256','catalog_asset_id','location'):
         hold(before[k]==after[k],'historical reference '+k+' changed')
+    hold(before['unrepresented_registry_context']==after['unrepresented_registry_context'],'historical reference unrepresented owner/descriptor context changed; independent current reference review required')
     rows=[r for r in history['asset_reuse'] if r['entity']==after['entity_id'] and r['asset_id']==after['catalog_asset_id'] and r['state']==after['reference']['state']]
     hold(len(rows)==1 and rows[0]['disposition']=='EXACT_REUSABLE_REFERENCE_ONLY_CURRENT_ART_REVIEW_REQUIRED','source history cannot preserve exact reference asset')
     return dict(format=CANDIDATE+'-1',version=RULES,prior_scope=before,current_scope=after,status='CURRENT_INDEPENDENT_REFERENCE_REVIEW_REQUIRED',
