@@ -6,10 +6,12 @@ import run
 from film import ordinary_prop_playback as P,ordinary_prop_master as PM
 from finish import production_cels as PC
 from unittest.mock import patch
+from regress import finished_review as FX
+from finish import department_duties as DD
 def pin(kind,id):return dict(id=id,kind=kind,sha256=PC.digest([id,'bytes']),fp=PC.digest([id,'lineage']),version=1)
 def fixture(rate=24,spoken=False,local=False):
-    N=960 if spoken else 720;seconds=N//240;motion=dict(format='motion-3',hz=240,samples_n=N+1,samples=[dict(i=i) for i in range(N+1)])
-    shots=dict(format='shots-1',shots=[dict(id='first',i=[0,240]),dict(id='follow',i=[240,N])])
+    # Two unrelated real plans, each cut into three shots.
+    plan,shots,_,mo=FX.split(int(spoken),rate);N=mo['samples_n']-1;seconds=N//240;motion=dict(format='motion-3',hz=240,samples_n=N+1,samples=[dict(i=i) for i in range(N+1)])
     audio=dict(format='audio-intent-1',narration='spoken' if spoken else 'wordless',effects=True)
     narration={'format':'narration-set-1'} if spoken else None
     sound=dict(format='sound-plan-2',sample_rate=48000,rates=[24,48,60],seconds_exact=[seconds,1],slots=[dict(id='voice-slot',kind='narration',i=[100,200],text='Clerk speaks.')] if spoken else [],unheard=[],cues=[dict(id='foot',kind='footstep',i=300,cause=dict(i=300,id='footfall'),event='footfall',t_exact=[5,4],source=dict(seconds_min=.2))])
@@ -21,7 +23,6 @@ def fixture(rate=24,spoken=False,local=False):
     d=dict(format=PM.RULES,kind=PM.DECODED,authority='ACTUAL_INDEPENDENT_DECODED_PROP_MIXED_MASTER_TECHNICAL_ONLY',production_release=False,owner_release=False,master=refs['master'],intent=refs['intent'],roles=rol,measurement=dict(rate=[rate,1],frames=seconds*rate,samples_per_channel=seconds*48000,seconds_exact=[seconds,1],pcm_sha256='c'*64,exact_sync=True,master_identity={'sha256':refs['master']['sha256']},video_pts_sha256='d'*64,audio_pts_sha256='e'*64,frame_hashes_sha256='f'*64))
     visual=dict(story_review=refs['visual_review'],source_grant_sha256=grant,visual_only=True)
     review=dict(source_grant_sha256=grant,audio_verified=False)
-    plan=dict(format='plan-2',plan_sha256='a'*64)
     prior=dict(principal='prior',key_id='key');actual=dict(listener=dict(signer='prior',key_id='key',event='e',finding='f'),report=rol['report'],mix=rol['mix'],master=refs['sound_master'],cues=[dict(id='foot',cause=sound['cues'][0]['cause'],samples=[60000,69600],decision='USE_EXACT_LOCAL_CUE' if local else 'USE_EXACT_PROCEDURAL_CUE',proof_sha256='d'*64)])
     return rate,refs,d,intent,visual,review,plan,motion,shots,sound,audio,narration,grant,[prior],actual
 def answers(job):
@@ -129,6 +130,34 @@ class T(unittest.TestCase):
                     r=m.d['resolutions'][-1];expected=dict(signer=r['by'],key_id=r['key_id'],event=r['event'],finding=r['finding'])
                     if local:master['listening']=expected
                     result=P.actual_sound_review(m,rec,d,'sound-master',sound);self.assertEqual(result['listener'],expected)
+    def test_continuity_units_owed_all_rates(self):
+        for rate in (24,48,60):
+            for spoken in (False,True):
+                f=fixture(rate,spoken);U=P.build_job(*f)['scope']['units'];by=lambda k:[x for x in U if x['kind']==k]
+                self.assertEqual([x['frames'] for x in by('finished-state')],[[0,rate],[rate,2*rate],[2*rate,3*rate]])
+                self.assertEqual([x['source']['frame_ids'] for x in by('finished-cut')],[[rate-1,rate],[2*rate-1,2*rate]])
+                self.assertEqual(len(by('duty-occlusion')),3 if spoken else 0)          # only the story whose props share the frame owes it
+                self.assertFalse(by('duty-lighting-change')+by('duty-effects-weather'))
+    def test_owed_duty_cannot_be_left_out(self):
+        j=P.build_job(*fixture(24,True));a=answers(j);self.assertEqual(P.observations(j,a)['missing'],[])
+        for k in ('finished-state','finished-cut','duty-occlusion'):
+            short=[x for x in a if not x['id'].startswith(k+':')];self.assertTrue(all(x.startswith(k+':') for x in P.observations(j,short)['missing']) and P.observations(j,short)['missing'])
+            b=copy.deepcopy(a);z=next(x for x in b if x['id'].startswith(k+':'));z['observations']={P.CHECKS[0]:'An answer to some other question entirely.'}
+            with self.assertRaises(PC.Invalid):P.observations(j,b)
+    def test_unsettled_duty_holds_and_foreign_plan_refused(self):
+        row=dict(duty='lighting-change',because=['cannot be read'],plan_records=[],shots=None)
+        with patch.object(DD,'derive',return_value=[dict(row,owed=DD.HELD)]):
+            with self.assertRaises(PC.Hold):P.build_job(*fixture())
+        with patch.object(DD,'derive',return_value=[dict(row,owed=DD.OWED)]):self.assertEqual(sum(x['kind']=='duty-lighting-change' for x in P.build_job(*fixture())['scope']['units']),3)
+        for edit in ('seal','other story','shot name'):
+            z=list(fixture());z[6]=copy.deepcopy(z[6]);z[8]=copy.deepcopy(z[8])
+            if edit=='seal':z[6]['title']='changed after sealing'
+            elif edit=='other story':z[6]=fixture(spoken=True)[6];z[6]['shots'][0]['id']='elsewhere'
+            else:z[8]['shots'][1]['id']='elsewhere'
+            with self.assertRaises(ValueError,msg=edit):P.build_job(*z)
+    def test_planned_silence_is_checked(self):
+        z=list(fixture());e=z[6]['actions'][0]['id'];z[9]['unheard']=[dict(event=e,reason='too slow to sound')]
+        U=[x for x in P.build_job(*z)['scope']['units'] if x['kind']=='unheard'];self.assertEqual([x['entity'] for x in U],[e])
     def test_no_scope(self):
         self.assertFalse(P.REVIEWERS)
         for mode in P.MODES:

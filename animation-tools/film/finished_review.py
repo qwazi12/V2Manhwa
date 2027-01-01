@@ -43,7 +43,16 @@ def in_scene(plan,shot):
     a,b=shot['f'];return {w for w,rows in plan['presence'].items() if w not in shot['off_camera'] and any(r['state']=='present' and r['f'][0]<b and a<r['f'][1] for r in rows)}
 def continuity_units(plan,shots,request,motion,rate):
     """(owed, held). Every owed unit names exact frames of this film."""
-    S=spans(plan,shots,request,motion,rate);ps={s['id']:s for s in plan['shots']};owed=[];held=[]
+    return continuity_over(plan,spans(plan,shots,request,motion,rate),rate)
+def native_spans(plan,shots,motion,rate):
+    """The same shot ranges for a delivery that has no render request in its inputs."""
+    bad=[r for r in PLAN.check(plan) if r['verdict']=='FAIL'];need(not bad and plan.get('plan_sha256')==PLAN.sha({k:v for k,v in plan.items() if k!='plan_sha256'}),'the source plan is not whole')
+    C=MotionClock(motion['hz'],motion['samples_n']);step=C.export_step(rate);n=plan['timing']['frames'];need(C.terminal_i%n==0,'plan and movement clocks differ');per=C.terminal_i//n
+    need([(s['id'],[f*per for f in s['f']]) for s in plan['shots']]==[(s['id'],s['i']) for s in shots['shots']],'the shots are not the planned shots')
+    need(all(i%step==0 for s in shots['shots'] for i in s['i']),'a cut falls between frames at this rate')
+    return [dict(shot=s['id'],native=s['i'],frames=[i//step for i in s['i']]) for s in shots['shots']]
+def continuity_over(plan,S,rate):
+    ps={s['id']:s for s in plan['shots']};owed=[];held=[]
     def add(kind,entity,x,why,**extra):owed.append(dict(id=f"{x['shot']}/{kind}/{entity}",kind=kind,entity=entity,shot=x['shot'],rate=rate,frames=extra.pop('frames',x['frames']),native=x['native'],why=why,**extra))
     where={}
     for n,x in enumerate(S):

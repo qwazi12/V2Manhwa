@@ -9,14 +9,15 @@ from fractions import Fraction
 from types import MappingProxyType
 from finish import production_cels as PC,production_cel_worker as CW
 from render import ordinary_prop_scene_bridge as B,ordinary_prop_visual_story_review as VS,raster_provenance as RPV
-from film import ordinary_prop_master as PM
+from film import ordinary_prop_master as PM,finished_review as FR
+from plan import schema as PLAN
 from motion import worker as W
 from grey3d.motion3_clock import MotionClock
 from studio import media_authority as MA,signer as SG
 from assets import historical_character_archive as HA
 JOB='ordinary-prop-playback-jobs';REVIEW='ordinary-prop-playback-review';OWNER_JOB='ordinary-prop-owner-review-work-order'
-MODES=(JOB,REVIEW,OWNER_JOB);RULES='ordinary-prop-playback-2';WORKER='film/ordinary_prop_playback.py'
-HUMAN='ordinary-prop-audiovisual-review';HUMAN_RULE=HUMAN+'-2'
+MODES=(JOB,REVIEW,OWNER_JOB);RULES='ordinary-prop-playback-3';WORKER='film/ordinary_prop_playback.py'
+HUMAN='ordinary-prop-audiovisual-review';HUMAN_RULE=HUMAN+'-3'
 GATES={JOB:'playback-jobs',REVIEW:'playback-review',OWNER_JOB:'owner-review-preparation'}
 RULE={JOB:'OPAV-01',REVIEW:'OPAV-02',OWNER_JOB:'OPAV-03'}
 METHOD='ACTUAL_COMPLETE_MIXED_MASTER_AUDIOVISUAL_PLAYBACK_AGAINST_APPROVED_SOURCE'
@@ -98,7 +99,11 @@ def actual_sound_review(m,rec,d,mid,sound):
         reviewer=SM.independent_resolution(m,rid,SM.LISTEN_RULES,rows,'SML-01','SML-02');binding=None
     return dict(listener=reviewer,report=d['roles']['report'],mix=d['roles']['mix'],master=d['roles']['sound_master'],cues=approved_cue_dispositions(sound,master,binding))
 
-def compile_scope(rate,motion,shots,sound,audio,narration,actual_cues):
+# What one reviewer must answer for each kind of continuity unit, in the same
+# words the ordinary film's continuity gate uses (film/finished_review.py).
+CONTINUITY={'finished-state':('planned-state-held',),'finished-cut':('state-across-cut',),'finished-return':('state-on-return',),
+ 'duty-lighting-change':('planned-light-change',),'duty-effects-weather':('planned-effects-weather',),'duty-occlusion':('planned-occlusion',)}
+def compile_scope(rate,motion,shots,sound,audio,narration,actual_cues,plan):
     """Complete frame/audio clock batches, plus explicit cue and speech units.
     Source slots/cues are not inferred from renderer timing or user silence.
     """
@@ -144,6 +149,16 @@ def compile_scope(rate,motion,shots,sound,audio,narration,actual_cues):
             # its source interval and inspect the actual in-film intersection
             # for no duplicate/added impulse; never call the interval silence.
             add('no-added-cue',c['id'],a,min(b,N),('causal-effects-sync','prop-world-continuity','unintended-silence-or-music'),dict(plan_cue=c,approved=x))
+    # An event the plan leaves without sound is a claim to check, not a gap.
+    V=PLAN.View(plan).T;per=C.terminal_i//plan['timing']['frames']
+    for u in sound['unheard']:
+        f=V.get(u['event'],{}).get('f');lo,hi=(sample_at(C,f[0]*per),sample_at(C,f[1]*per)) if f else (0,N)
+        add('unheard',u['event'],lo,hi,('unintended-silence-or-music',),u)
+    # State across the whole story, plus the duties only some stories owe.
+    owed,held=FR.continuity_over(plan,FR.native_spans(plan,shots,motion,rate),rate)
+    wait(not held,'the plan does not settle whether this is owed: '+'; '.join(x['id'] for x in held))
+    for x in owed:
+        a,b=x['frames'];add(x['kind'],x['shot']+':'+x['entity'],sample_at(C,a*step),sample_at(C,b*step),CONTINUITY[x['kind']],dict(why=x['why'],frame_ids=x.get('frame_ids'),native=x['native'],plan_records=x.get('plan_records')),x['shot'])
     return dict(rate=[rate,1],seconds_exact=[C.duration.numerator,C.duration.denominator],frames=len(frames),samples_per_channel=N,units=out,narration_mode=audio['narration'],source_unheard_sha256=PC.digest(sound['unheard']))
 
 def build_job(rate,refs,d,intent,visual,review,plan,motion,shots,sound,audio,narration,grant,excluded,actual_sound):
@@ -155,7 +170,7 @@ def build_job(rate,refs,d,intent,visual,review,plan,motion,shots,sound,audio,nar
     need(actual_sound['master']==refs['sound_master'] and actual_sound['report']==d['roles']['report'] and actual_sound['mix']==d['roles']['mix'],'foreign exact actual audio review source')
     listener=actual_sound['listener'];need({'principal':listener['signer'],'key_id':listener['key_id']} in excluded,'prior actual independent sound listener not excluded')
     choices={x['decision'] for x in actual_sound['cues']};need(choices<=({'USE_EXACT_PROCEDURAL_CUE'} if refs['sound_master']['kind']==PM.PROCEDURAL['sound_master'] else {'USE_EXACT_LOCAL_CUE','OMIT_REDUNDANT_AUXILIARY_CONTACT','NO_ADDED_IMPACT_CONTROLLED_CONTACT'}),'mixed/foreign actual sound cue disposition profile')
-    scope=compile_scope(rate,motion,shots,sound,audio,narration,actual_sound['cues']);q=d['measurement']
+    scope=compile_scope(rate,motion,shots,sound,audio,narration,actual_sound['cues'],plan);q=d['measurement']
     need(q['rate']==scope['rate']==intent['rate'] and q['seconds_exact']==scope['seconds_exact']==intent['seconds_exact'] and q['frames']==scope['frames']==intent['frames_n'] and q['samples_per_channel']==scope['samples_per_channel']==intent['samples_per_channel'] and q['pcm_sha256']==intent['pcm_sha256'] and q['exact_sync'] is True and q['master_identity']['sha256']==refs['master']['sha256'],'wrong current mixed-master bytes/sample/frame/rate')
     need(PC.hx(q['video_pts_sha256']) and PC.hx(q['audio_pts_sha256']) and PC.hx(q['frame_hashes_sha256']),'actual independently decoded evidence missing')
     return dict(format=RULES,kind=JOB,inputs=refs,source_grant_sha256=grant,source_seal=plan['plan_sha256'],scope=scope,excluded_reviewers=excluded,actual_sound_review_sha256=PC.digest(actual_sound),decode_sha256=PC.digest(q),authority='CURRENT_EXACT_ACTUAL_AV_PLAYBACK_WORK_ORDER_ONLY',production_release=False,owner_release=False)

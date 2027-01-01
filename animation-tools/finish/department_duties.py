@@ -187,8 +187,9 @@ def _declared(profile,policy):
                 if H.get(g)=='owner':owner.append(dict(role=i,kind=k,gate=g,rule_version=rv));continue
                 if str(rv).startswith('not-'):continue
                 for d in DUTIES:
-                    # film/finished_review.py derives the duties only some stories owe from the plan, inside the film's continuity gate
-                    if d in CONDITIONAL and k=='film' and g=='continuity':out[d].append(dict(role=i,kind=k,gate=g,rule_version=rv,signer=H.get(g)));continue
+                    # film/finished_review.py derives the duties only some stories owe from the plan, inside the film's continuity gate;
+                    # the mixed-master playback review (film/ordinary_prop_playback.py) owes the same units and continuity
+                    if d in CONDITIONAL and k=='film' and g=='continuity' or d in (*CONDITIONAL,'continuity') and k=='ordinary-prop-playback-jobs' and g=='ordinary-prop-audiovisual-review':out[d].append(dict(role=i,kind=k,gate=g,rule_version=rv,signer=H.get(g)));continue
                     if GATE_WORDS[d](g) and Q[i].department in (late if d in ('shot-sequence','audiovisual-review') else DC.FINISHING):out[d].append(dict(role=i,kind=k,gate=g,rule_version=rv,signer=H.get(g)))
     return dict(delivery_roles=sorted(ends),gates=out,owner_gates=owner,no_gate_declared=[d for d in DUTIES if not out[d]]),Q,C
 
