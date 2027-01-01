@@ -133,6 +133,28 @@ def declaration(mode,sid,params):
         f=params['fps'];k,p=('final-mux-intent',f'mux-intents/{f}/final-mux-intent.json') if mode=='intent' else ('film',f'masters/{f}/master.mov')
         return RUN.MUX_WORKER,'final',[dict(id=params['output_id'],kind=k,path=p,fps=f)]
     raise ValueError('unknown fixed production department mode')
+def selected_roles(selectors,needs,outputs):
+    """Deterministically select typed outputs of named exact direct stages.
+
+    Count is explicit, including multi-output roles. A ambiguous/foreign/stale
+    declaration is refused rather than choosing the first similarly named
+    artifact. Omitted sibling outputs remain ordinary runner guards. This is
+    graph construction only; actual workers independently verify current bytes,
+    actor/time identities, approvals and source ownership on execution.
+    """
+    need(type(selectors) is list and selectors,'exact ordered typed role selectors required')
+    selected=[]
+    for q in selectors:
+        need(type(q) is dict and set(q) in ({'stage','kind','count'},{'stage','kind','count','fps'}),'closed role selector shape')
+        n,k,c=q['stage'],q['kind'],q['count']
+        need(n in needs and n in outputs and isinstance(k,str) and k and type(c) is int and 1<=c<=100000,'selector must name existing direct stage and exact positive typed count')
+        if 'fps' in q:need(type(q['fps']) is int and q['fps'] in (24,48,60),'exact native export rate required')
+        ids=sorted(a['id'] for a in outputs[n] if a['kind']==k and ('fps' not in q or a.get('fps')==q['fps']))
+        need(len(ids)==c,'typed role count differs for '+n+'/'+k+'; no arbitrary first match')
+        selected.extend(ids)
+    need(len(selected)==len(set(selected)),'duplicate typed role selection')
+    return selected
+
 def extend(project,requests,home,*,root=ROOT,policy=None):
     """Append typed, topologically ordered fixed worker stages to an existing graph.
 
@@ -144,12 +166,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
     policy=P.POLICY if policy is None else policy
     doc=copy.deepcopy(project);need(type(requests) is list and requests,'empty stage request roster')
     for q in requests:
-        need(type(q) is dict and set(q)=={'id','mode','needs','inputs','params'},'closed department request shape; no arbitrary command or output path')
+        need(type(q) is dict and set(q) in ({'id','mode','needs','inputs','params'},{'id','mode','needs','selectors','params'}),'closed department request shape; no arbitrary command or output path')
         sid,mode=q['id'],q['mode']
         need(identifier(sid) and type(q['params']) is dict,'invalid stage/parameter identity')
         by,out,_,_,_,_=PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
         need(sid not in by and isinstance(q['needs'],list) and len(q['needs'])==len(set(q['needs'])) and all(n in by for n in q['needs']),'existing exact acyclic dependencies required')
-        available={a['id'] for n in q['needs'] for a in out[n]};selected=q['inputs']
+        available={a['id'] for n in q['needs'] for a in out[n]};selected=q['inputs'] if 'inputs' in q else selected_roles(q['selectors'],q['needs'],out)
         need(isinstance(selected,list) and selected and all(isinstance(x,str) for x in selected) and len(selected)==len(set(selected)) and set(selected)<=available,'selected role must be an actual direct dependency artifact')
         worker,dept,makes=declaration(mode,sid,q['params'])
         need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) or (mode=='environment-rank-raster' and re.fullmatch('environment-rank-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')

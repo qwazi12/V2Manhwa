@@ -9,6 +9,14 @@ class Tests(unittest.TestCase):
         self.t=tempfile.TemporaryDirectory();self.addCleanup(self.t.cleanup);self.home=Path(self.t.name).resolve()
         self.project=dict(name='generic fixture',fps=[24,48,60],stages=[dict(id='inputs',department='planning',kind='data',files=[str(self.home/'source.json'),str(self.home/'guard.json')])])
         self.req=dict(id='work',mode='design-jobs',needs=['inputs'],inputs=['src:source.json'],params={'output_id':'work-orders'})
+    def test_select_exact_typed_stage_roles_not_guessing(self):
+        q={k:v for k,v in self.req.items() if k!='inputs'}
+        q['selectors']=[{'stage':'inputs','kind':'data','count':2}]
+        r=D.extend(self.project,[q],self.home)['project']['stages'][-1]
+        self.assertEqual(r['inputs'],['src:guard.json','src:source.json']);self.assertEqual(r['guard_inputs'],[])
+        for selectors in ([{'stage':'inputs','kind':'data','count':1}],[{'stage':'foreign','kind':'data','count':2}],[{'stage':'inputs','kind':'code','count':1}],[{'stage':'inputs','kind':'data','count':2}]*2,[{'stage':'inputs','kind':'data','count':2,'fps':24}]):
+            with self.assertRaises(ValueError):D.extend(self.project,[dict(q,selectors=selectors)],self.home)
+        self.assertEqual(D.selected_roles([{'stage':'r','kind':'rendered','count':1,'fps':48}],['r'],{'r':[{'kind':'rendered','id':'f24','fps':24},{'kind':'rendered','id':'f48','fps':48}]}),['f48'])
     def test_real_exact_selected_and_guard_stage(self):
         r=D.extend(self.project,[self.req],self.home);s=r['project']['stages'][-1]
         self.assertEqual(R.coordinator_mode(s),'design-jobs')
