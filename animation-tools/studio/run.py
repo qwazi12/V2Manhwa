@@ -201,6 +201,11 @@ def coordinator_mode(st):
             if type(rate) is not int or rate not in (24,48,60) or (kind,name)!=expected or set(o)!={'id','kind','path','fps'}:raise ValueError('wrong exact multirate mux declaration')
     return mode
 
+MATERIAL_MEDIA_KINDS={'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','environment-prop-rgba','environment-layer-rgba',*DESIGN_MEDIA}
+def media_stage(st):
+    """Any declared media materialization, even a legacy/direct command."""
+    return coordinator_mode(st) in MEDIA_MODES or any(o.get('kind') in MATERIAL_MEDIA_KINDS or Path(o['path']).suffix.lower() in MEDIA for o in st.get('makes',[]))
+
 def coordinator_execution(mode):
     return {'design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
@@ -498,7 +503,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             if dead: row.update(state='BLOCKED',why=[f'needs stage {n}, which did not complete' for n in dead]); log('WARN','blocked',stage=sid,state='BLOCKED'); continue
             dependency_ids=list(dict.fromkeys(i for n in need for i in made[n]))
             mode=coordinator_mode(st)
-            if mode in MEDIA_MODES and approved_media is not True:
+            if approved_media is not True and media_stage(st):
                 row.update(state='BLOCKED',why=['code-only: actual media materialization requires explicit approved media run']);log('WARN','media authorization required',stage=sid,state='BLOCKED');continue
             ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
             for x in st['run'][1:]:                                 # every script the command names is an input too
@@ -581,6 +586,10 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                     # or a hardlink to an external input when sealing output.
                     unsafe=[str(p.relative_to(sd)) for p in sd.rglob('*') if p.is_symlink() or (p.is_file() and p.stat().st_nlink>1)]
                     if unsafe:lost+=['unsafe staged file: '+p for p in unsafe]
+                    if approved_media is not True and not unsafe:
+                        for p in sd.rglob('*'):
+                            if p.is_file() and (p.suffix.lower() in MEDIA or media_signature(p)):
+                                lost.append('code-only media sidecar: '+str(p.relative_to(sd)))
                     ok=rc==0 and not lost; why=f'exit {rc}' if rc else f"the command exited 0 but this attempt did not write: {', '.join(lost)}"
                     if ok: break
                     shutil.rmtree(sd,ignore_errors=True); log('WARN',f'attempt {k+1} of {tries} failed ({why})',stage=sid)
