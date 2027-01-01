@@ -43,6 +43,20 @@ class Tests(unittest.TestCase):
                 self.assertEqual(desk.handoff(one['claim_id'],'one')['snapshot'],one['snapshot'])
                 with self.assertRaises(ValueError):desk.claim('one',3*S,head=st['head']) # stale head / occupied
                 self.assertEqual(len(desk.manager.load()[1]['claims']),2)
+    def test_exact_adapter_binding_does_not_launch_or_reclaim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x=Case(Path(tmp));st=x.snapshot();a=x.d.claim('one',3*S,head=st['head'])
+            st=x.d.status();b=x.d.claim('two',3*S,head=st['head'])
+            v=x.d.runner_binding([a,b]);self.assertFalse(v['may_execute']);self.assertFalse(v['release'])
+            self.assertEqual(v['definition_context'],dict(scope_sha256=x.ss,config_sha256=x.cs))
+            self.assertEqual(v['preclaimed'][a['stage']]['claim_id'],a['claim_id']);self.assertEqual(v['preclaimed'][b['stage']]['journal_head'],b['journal_head'])
+            self.assertEqual(len(x.d.manager.load()[1]['claims']),2)
+            for bad in (dict(a,definition_sha256='0'*64),dict(a,journal_head='0'*64),dict(a,worker='two')):
+                with self.assertRaises(ValueError):x.d.runner_binding([bad])
+            with self.assertRaises(ValueError):x.d.runner_binding([a,a])
+            snap=D.MG.D.Snapshot(tuple(D.MG.D.Ref.from_dict(r) for r in a['snapshot']['refs']),a['snapshot']['policy_key'])
+            x.d.manager.begin(a['claim_id'],'one','test-fixture-attempt',snap,a['definition_sha256'],S,prior_head=a['journal_head'])
+            with self.assertRaises(ValueError):x.d.runner_binding([a])
     def test_credit_production_and_time_holds(self):
         for kw,state in (({'credits':1},'PAID_OR_CREDIT_HELD'),({'mode':'PRODUCTION'},'PRODUCTION_HELD'),({'time_est':11*S},'TIME_HELD')):
             with tempfile.TemporaryDirectory() as tmp:

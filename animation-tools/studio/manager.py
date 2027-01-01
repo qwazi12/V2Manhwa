@@ -104,7 +104,7 @@ def replay(d):
         if n==0:
             exact_fields(b,'plan','initial event');need(typ=='INIT','first event must install plan');plan=b['plan'];jobs,closure=normalize_plan(plan)
             created=e['time_ns'];continue
-        need(typ in ('CLAIM','RENEW','FINISH','RECOVER','REWITNESS'),'unknown manager event')
+        need(typ in ('CLAIM','BEGIN','RENEW','FINISH','RECOVER','REWITNESS'),'unknown manager event')
         i=b['claim_id'];sid=b['stage'];need(sid in jobs,'unknown claimed stage')
         if typ=='REWITNESS':
             exact_fields(b,'claim_id stage proof','re-witness event')
@@ -144,7 +144,11 @@ def replay(d):
         else:
             need(i in claims and claims[i]['stage']==sid and claims[i]['status']=='CLAIMED' and latest.get(sid)==i,'event does not belong to active claim')
             claim=claims[i]
-            if typ=='RENEW':
+            if typ=='BEGIN':
+                exact_fields(b,'claim_id stage worker attempt definition_sha256 snapshot_sha256 deadline_ns','execution begin')
+                need('begin' not in claim and b['worker']==claim['worker'] and D.token(b['attempt']) and b['definition_sha256']==jobs[sid][0].definition_sha256 and b['snapshot_sha256']==digest(claim['snapshot']) and int_ge(b['deadline_ns']) and e['time_ns']<b['deadline_ns']<=claim['expires_ns'],'duplicate/foreign/stale execution begin')
+                claim['begin']=dict(b,event=e['sha256'])
+            elif typ=='RENEW':
                 exact_fields(b,'claim_id stage expires_ns','renewal')
                 need(e['time_ns']<claim['expires_ns'] and int_ge(b['expires_ns']) and e['time_ns']<b['expires_ns']<=created+plan['budget']['wall_ns'] and b['expires_ns']<=claim['started_ns']+int(jobs[sid][0].timeout*1e9),'invalid lease renewal')
                 claim['expires_ns']=b['expires_ns']
@@ -152,7 +156,7 @@ def replay(d):
                 exact_fields(b,'claim_id stage outcome receipt error cost '+('reap_evidence' if typ=='RECOVER' else 'terminal_evidence'),'settlement')
                 need((typ=='RECOVER' and b['outcome']=='PAUSED' and b['receipt'] is None) or (typ=='FINISH' and b['outcome'] in ('COMPLETE','FAILED') and (b['receipt'] is not None)==(b['outcome']=='COMPLETE') and e['time_ns']<claim['expires_ns']),'settlement state invalid')
                 if b['receipt'] is not None:
-                    rr=D.Receipt.from_dict(b['receipt']);need(rr.stage==sid and rr.key==claim['key'] and rr.snapshot.record()==claim['snapshot'] and {x.id for x in rr.outputs}==set(claim['target_ids']),'settlement receipt differs from claim')
+                    rr=D.Receipt.from_dict(b['receipt']);need(rr.stage==sid and rr.key==claim['key'] and rr.snapshot.record()==claim['snapshot'] and {x.id for x in rr.outputs}==set(claim['target_ids']) and ('begin' not in claim or rr.attempt==claim['begin']['attempt'] and e['time_ns']<claim['begin']['deadline_ns']),'settlement receipt differs from claim or exact consuming attempt')
                 if typ=='RECOVER' or b['outcome']=='FAILED':
                     D.Ref.from_dict(b['reap_evidence'] if typ=='RECOVER' else b['terminal_evidence'])
                 cst=b['cost'];need(isinstance(cst,dict) and all(k in cst for k in ('exact_micro','measured_micro','refs','pins')) and all(cst[k] is None or int_ge(cst[k]) for k in ('exact_micro','measured_micro')),'malformed settlement accounting')
@@ -453,6 +457,27 @@ class Manager:
             # may proceed with zero reservation; it must not claim zero cost.
             body=dict(claim_id=uuid.uuid4().hex,stage=sid,worker=worker,department=row['department'],snapshot=snapshot.record(),key=D.key(s,snapshot),target_ids=[o.id for o in s.outputs],expires_ns=now+lease_ns,reserved_micro=quote,ordinal=q['ordinals'].get(sid,0)+1)
             return self.append(d,'CLAIM',body)['body']
+    def begin(self,claim_id,worker,attempt,snapshot,definition_sha256,run_budget_ns,*,prior_head=None):
+        """Atomically consume one exact active claim before a worker starts.
+        Lost response is durable uncertainty. Independent predecessor head may
+        be an ancestor because nonconflicting claims advance the shared journal.
+        """
+        need(isinstance(snapshot,D.Snapshot) and D.token(attempt) and int_ge(run_budget_ns,1),'exact attempt/snapshot/budget required')
+        with self.lock():
+            d,q=self.load();c=q['claims'].get(claim_id);need(c is not None,'unknown execution claim')
+            sid=c['stage'];s,row=q['jobs'][sid];now=self.clock()
+            need(c['status']=='CLAIMED' and q['latest'].get(sid)==claim_id and c['worker']==worker and 'begin' not in c and now<c['expires_ns'],'claim already consumed, foreign or expired')
+            if prior_head is not None:
+                need(hash_ok(prior_head),'independent prior journal head required')
+                heads=[e['sha256'] for e in d['events']]
+                need(prior_head in heads and any(e['type']=='CLAIM' and e['body']['claim_id']==claim_id for e in d['events'][:heads.index(prior_head)+1]),'claim absent from exact prior handoff head')
+            m=self.manifest(q['plan']['project']);state,_=self.readiness(m,q,sid)
+            need(state=='CLAIMED' and digest(self.policy)==q['plan']['policy_sha256'],'stale execution claim policy or input state')
+            current=self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in snapshot.refs])
+            need(current==snapshot and snapshot.record()==c['snapshot'] and s.definition_sha256==definition_sha256 and D.key(s,snapshot)==c['key'],'execution attempt differs from exact durable claimed inputs/definition')
+            body=dict(claim_id=claim_id,stage=sid,worker=worker,attempt=attempt,definition_sha256=definition_sha256,snapshot_sha256=digest(snapshot.record()),deadline_ns=min(c['expires_ns'],now+run_budget_ns))
+            e=self.append(d,'BEGIN',body)
+            return dict(c,begin=dict(body,event=e['sha256']))
     def renew(self,claim_id,worker,lease_ns):
         need(int_ge(lease_ns,1),'positive renewal duration required')
         with self.lock():
@@ -484,7 +509,7 @@ class Manager:
             cost=self.accounting(m,c,bundle,pins,verify_accounting)
             rec=None
             if receipt is not None:
-                need(isinstance(receipt,D.Receipt) and receipt.stage==sid and receipt.key==c['key'] and receipt.snapshot.record()==c['snapshot'],'receipt is not this claimed stage/exact inputs')
+                need(isinstance(receipt,D.Receipt) and receipt.stage==sid and receipt.key==c['key'] and receipt.snapshot.record()==c['snapshot'] and ('begin' not in c or receipt.attempt==c['begin']['attempt'] and self.clock()<c['begin']['deadline_ns']),'receipt is not this claimed stage/exact consuming attempt/inputs')
                 need(self.current_receipt(m,s,receipt),'receipt stale against current manifest')
                 need(callable(verify_receipt) and verify_receipt(m,s,receipt) is True,'runner must independently reverify actual publication and gate evidence')
                 current_snapshot=self.stage_snapshot(m,q,sid,extra_refs=[x['id'] for x in c['snapshot']['refs']]);need(current_snapshot==receipt.snapshot,'inputs changed after claim')

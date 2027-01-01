@@ -119,11 +119,15 @@ class Adapter:
                  direct_inputs,blockers,gate_outputs,views,log,backend,
                  manager=None,worker_for=None,terminal_evidence=None,accounting_for=None,
                  clock=time.monotonic,cancelled=lambda:False,policy=None,
-                 witness=None,guard_inputs=None,guard_blockers=None):
+                 witness=None,guard_inputs=None,guard_blockers=None,preclaimed=None,definition_context=None):
         self.m=manifest;self.project=project;self.home=Path(home);self.out=Path(out).resolve();self.staging=Path(staging).resolve();self.run_id=run_id
         self.stages={s.id:s for s in stages};self.raw={s['id']:s for s in project['stages'] if 'run' in s};self.req=requirements
         self.direct_inputs=direct_inputs;self.blockers=blockers;self.gate_outputs=gate_outputs;self.views=views;self.log=log;self.backend=backend
         self.manager=manager;self.worker_for=worker_for;self.terminal_evidence=terminal_evidence;self.accounting_for=accounting_for
+        self.preclaimed=dict(preclaimed or {});self.definition_context=definition_context
+        need(not self.preclaimed or manager is not None,'preclaimed handoff requires durable manager')
+        need(all(k in self.stages and type(v) is dict and set(v)=={'claim_id','journal_head'} and D.token(v['claim_id']) and D.sha(v['journal_head']) for k,v in self.preclaimed.items()),'invalid independently pinned handoff roster')
+        if definition_context is not None:need(manager is not None and type(definition_context) is dict and set(definition_context)=={'scope_sha256','config_sha256'} and all(D.sha(v) for v in definition_context.values()),'exact production desk definition context required')
         self.clock=clock;self.cancelled=cancelled;self.policy=PL.POLICY if policy is None else policy
         self.witness=witness or (lambda:gateset.witness(self.m))
         self.guard_inputs=guard_inputs or (lambda z,deps,ids:ids)
@@ -137,7 +141,9 @@ class Adapter:
         if manager is not None:need(callable(worker_for) and callable(terminal_evidence),'durable manager requires worker identity and terminal/reap evidence adapter')
         for sid,s in self.stages.items():
             z=self.raw[sid];q=requirements[sid]
-            need(s.definition_sha256==M.digest(dict(project=project['name'],stage=z,requirements=q)),'stage definition differs from actual validated runner command '+sid)
+            definition=M.digest(dict(project=project['name'],stage=z,requirements=q))
+            if self.definition_context is not None:definition=M.digest([definition,self.definition_context['config_sha256'],self.definition_context['scope_sha256']])
+            need(s.definition_sha256==definition,'stage definition differs from actual validated runner command '+sid)
             need(s.diagnostic==bool(z.get('diagnostic')) and s.max_attempts==1+z.get('retries',1) and s.timeout==z.get('timeout',3600),'stage execution policy differs '+sid)
             need(dict(s.resources)==q['resources'] and [(o.id,o.path) for o in s.outputs]==[(o['id'],o['path']) for o in z['makes']],'stage outputs/resources differ '+sid)
             need(set(s.needs)=={x for x in z.get('needs',[]) if x in self.raw},'DAG differs from validated runner stage')
@@ -222,10 +228,21 @@ class Adapter:
     def start(self,t):
         try:
             p=self.prepare(t)
+            launch_deadline=t.deadline
             if self.manager is not None:
-                ns=max(1,int((t.deadline-self.clock())*1e9));p.claim=self.manager.claim(t.stage.id,self.worker_for(t.stage),t.snapshot,ns,retry_stale=True)
-            launch=Launch(t.id,t.stage.id,p.command,p.cwd,p.output,p.input_file,p.view,p.input_hash,t.deadline,tuple(sorted(t.stage.demand().items())),p.claim['claim_id'] if p.claim else None,t.stage.definition_sha256,tuple((o.id,o.path) for o in t.stage.outputs),tuple(r for r in t.snapshot.refs if r.id in self._guard_ids(self.raw[t.stage.id],p.inputs)))
-            need(self.clock()<t.deadline and not self.cancelled(),'attempt cancelled or timed out before backend start')
+                ns=max(1,int((t.deadline-self.clock())*1e9));who=self.worker_for(t.stage)
+                handoff=self.preclaimed.get(t.stage.id)
+                if handoff:
+                    # Never replace a rejected/consumed external claim by a
+                    # new claim silently. BEGIN is a one-time durable CAS.
+                    p.claim=self.manager.begin(handoff['claim_id'],who,t.id,t.snapshot,t.stage.definition_sha256,ns,prior_head=handoff['journal_head'])
+                    self.preclaimed.pop(t.stage.id)
+                else:
+                    p.claim=self.manager.claim(t.stage.id,who,t.snapshot,ns,retry_stale=True)
+                    p.claim=self.manager.begin(p.claim['claim_id'],who,t.id,t.snapshot,t.stage.definition_sha256,ns)
+                launch_deadline=min(launch_deadline,self.clock()+max(0,(p.claim['begin']['deadline_ns']-self.manager.clock())/1e9))
+            launch=Launch(t.id,t.stage.id,p.command,p.cwd,p.output,p.input_file,p.view,p.input_hash,launch_deadline,tuple(sorted(t.stage.demand().items())),p.claim['claim_id'] if p.claim else None,t.stage.definition_sha256,tuple((o.id,o.path) for o in t.stage.outputs),tuple(r for r in t.snapshot.refs if r.id in self._guard_ids(self.raw[t.stage.id],p.inputs)))
+            need(self.clock()<launch_deadline and not self.cancelled(),'attempt cancelled or timed out before backend start')
         except (Exception,SystemExit) as e:
             # No backend process has been invoked yet. Cleanup via scheduler
             # discard (including any completed manager claim).
@@ -317,7 +334,7 @@ class Adapter:
         p=self.prepared.get(t.id);z=self.raw[t.stage.id]
         need(p is not None and p.attempt==t and p.exit is not None and p.exit.reaped and p.exit.returncode==0 and result.ok and result.payload==t.id,'no actual reaped successful attempt to publish')
         try:
-            self._validate(p);need(self.clock()<t.deadline and not self.cancelled(),'deadline/cancellation before publication')
+            self._validate(p);need(self.clock()<t.deadline and not self.cancelled() and (self.manager is None or self.manager.clock()<p.claim['begin']['deadline_ns']),'deadline/cancellation before publication')
         except Exception as e:raise D.PublishRejected(str(e)) from e
         # Only failures proven before any rename/manifest change are safe
         # PublishRejected. Exceptions after rename/tx start are ambiguous
@@ -328,7 +345,7 @@ class Adapter:
                 snap,ids=self._snapshot(t.stage,self.dependencies.get(t.stage.id,{}))
                 need(snap==t.snapshot and ids==p.inputs,'input closure changed before atomic publication')
                 need(self._draft(z,ids)==p.draft and self._key(z,ids,p.draft)==p.serial_key,'effective policy/draft or serial key changed')
-                need(self.clock()<t.deadline and not self.cancelled(),'cancel/deadline inside publication lock')
+                need(self.clock()<t.deadline and not self.cancelled() and (self.manager is None or self.manager.clock()<p.claim['begin']['deadline_ns']),'cancel/deadline inside publication lock')
                 self._validate(p)
                 existing=self._current(z,ids,p.serial_key,p.draft)
                 if existing is None:

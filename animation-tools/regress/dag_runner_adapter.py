@@ -136,6 +136,31 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(manager.scheduler_receipts()),3);self.assertIsNone(manager.status()['budget']['exact_total_micro'])
         self.assertEqual(manager.status()['jobs']['a']['attempts'],2)
         self.assertTrue(all(x.claim_id for x in self.backend.launched))
+    def test_exact_preclaimed_handoff_consumed_once(self):
+        jobs=[dict(stage=s.record(),department='test',inputs=['source','src:fixture_worker.py'],output_kinds={o.id:'data' for o in s.outputs},capabilities=['python'],quote_micro=0) for s in self.stages]
+        plan=dict(format=M.PLAN,project='fixture',policy_sha256=M.digest(A.PL.POLICY),budget=dict(cap_micro=0,wall_ns=10**10),quotas={'workers':2,'cpu':2},departments={'test':2},workers={'worker':dict(departments=['test'],capabilities=['python'],slots=2,no_paid=True)},required_stages=['a','b','c'],release_requested=False,jobs=jobs)
+        manager=M.Manager(self.out/'manager.json',self.out/'manifest.json',A.PL.POLICY,clock=self.clock.wall);manager.initialize(plan)
+        handoffs={}
+        for sid in ('a','b'):
+            c=manager.claim(sid,'worker',manager.snapshot_for(sid),2*10**9)
+            _,rec=manager.load();handoffs[sid]=dict(claim_id=c['claim_id'],journal_head=rec['head'])
+        def evidence(p,res):
+            i='term-'+p.attempt.id;q=self.out/(i+'.json');q.write_text('{"terminal_fixture":true}');self.m.register(i,'report',q.name)
+            return M.fresh_ref(self.m,i)
+        # Snapshot pinned at a’s old journal head still valid after b reserves.
+        a=self.adapter(manager=manager,worker_for=lambda s:'worker',terminal_evidence=evidence,preclaimed=handoffs)
+        t,h=self.start_one(a)
+        with self.assertRaises(M.ManagerError):
+            manager.begin(handoffs['a']['claim_id'],'worker','duplicate',t.snapshot,t.stage.definition_sha256,10**9,prior_head=handoffs['a']['journal_head'])
+        self.assertEqual(len(self.backend.launched),1)
+        u,j=self.start_one(a,'b');self.clock.sleep(.25)
+        a.publish(t,a.poll(h));a.publish(u,a.poll(j))
+        _,rec=manager.load()
+        for sid in ('a','b'):
+            c=rec['claims'][handoffs[sid]['claim_id']]
+            self.assertEqual(c['status'],'COMPLETE')
+            self.assertEqual(c['begin']['attempt'],c['settlement']['receipt']['attempt'])
+        self.assertEqual(rec['ordinals']['a'],1);self.assertEqual(rec['ordinals']['b'],1)
     def test_private_view_not_mutable_out_alias(self):
         a=self.adapter();R=self.run_(a)
         # All launch paths are private even when a previous output exists.

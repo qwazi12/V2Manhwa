@@ -79,7 +79,7 @@ class Desk:
         self.config_path=Path(config).resolve();self.scope_path=Path(scope).resolve()
         self.contract=PC.examine(self.project_raw,self.scope_raw,scope_sha,policy=PL.POLICY,routes=GS.ROUTES,root=RUN.R,home=self.home)
         need(not any(x['code']=='SOURCE_PIN_MISMATCH' for x in self.contract['structural_faults']),'canonical source bytes disagree with independently pinned scope')
-        req,self.meta=configuration(self.P,scope_sha,self.project_raw,self.conf)
+        req,self.meta=configuration(self.P,scope_sha,self.project_raw,self.conf);self.requirements=req
         self.source_ids,self.code_ids,self.paths,self.static_issues=actual_paths(self.P,self.home)
         self.stages={s['id']:s for s in self.P['stages']}
         # Every actual executable stage is owed. Missing canonical roles are
@@ -282,7 +282,7 @@ class Desk:
         return response
     def handoff(self,claim_id,worker):
         q,m=self._record();c=q['claims'].get(claim_id)
-        need(c and c['worker']==worker and c['status']=='CLAIMED','no current exact worker claim')
+        need(c and c['worker']==worker and c['status']=='CLAIMED' and 'begin' not in c,'no current unconsumed exact worker claim')
         state,_=self.manager.readiness(m,q,c['stage']);need(state=='CLAIMED','expired/stale claim requires actual reconciliation')
         spec,_=q['jobs'][c['stage']];need(self.meta[c['stage']]['work_mode']=='CODE_ONLY' and c['reserved_micro']==0 and self.meta[c['stage']]['credits_units']==0,'not a permitted code-only reservation')
         ids=[r['id'] for r in c['snapshot']['refs']]
@@ -290,9 +290,31 @@ class Desk:
         need(not self.path_problems(m,ids) and not self.manager.issues(m,ids) and not self.witness_problems(m,ids),'current input integrity/witness missing; stop and reconcile')
         return dict(format='production-desk-handoff-1',claim_id=claim_id,worker=worker,stage=c['stage'],department=c['department'],ordinal=c['ordinal'],max_attempts=spec.max_attempts,expires_ns=c['expires_ns'],snapshot=c['snapshot'],definition_sha256=spec.definition_sha256,target_ids=c['target_ids'],journal_head=q['head'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,authority='CODE_ONLY_COORDINATION_RESERVATION',instructions=['Work only within exact assigned source/code inputs and own isolated code/data metadata workspace.','No media/image/audio generation, paid calls, model invocation, installation, upload, main/deploy, owner/reviewer signature or production approval.','Do not execute the runner stage or write Manifest/Manager verdicts from this handoff. Return evidence to existing runner/manager verifier; no self-completion.','If blocked or expired, report exact blocker and reconcile existing lease; never invent worker terminal evidence.'],release=False)
 
+
+    def runner_binding(self,handoffs):
+        """Exact adapter stage/definition and preclaim pins, no execution.
+        The adapter must atomically BEGIN each claim, verify backend authority,
+        and finish via actual independently rechecked receipt.
+        """
+        self.fresh();need(isinstance(handoffs,list) and handoffs,'at least one exact desk handoff required')
+        d,q=self.manager.load();pins={};workers={}
+        for h in handoffs:
+            need(type(h) is dict and h.get('authority')=='CODE_ONLY_COORDINATION_RESERVATION' and h.get('release') is False,'invalid desk handoff authority')
+            now=self.handoff(h['claim_id'],h['worker'])
+            fields=('format','claim_id','worker','stage','department','ordinal','max_attempts','expires_ns','snapshot','definition_sha256','target_ids','project_sha256','scope_sha256','config_sha256')
+            need(all(h.get(k)==now[k] for k in fields),'stale/foreign/edited desk handoff')
+            heads=[e['sha256'] for e in d['events']];prior=h.get('journal_head')
+            need(prior in heads and any(e['type']=='CLAIM' and e['body']['claim_id']==h['claim_id'] for e in d['events'][:heads.index(prior)+1]),'handoff does not pin exact historic claim event')
+            sid=h['stage'];need(sid not in pins,'duplicate stage handoff')
+            pins[sid]=dict(claim_id=h['claim_id'],journal_head=prior);workers[sid]=h['worker']
+        self.fresh();need(self.manager.load()[1]['head']==q['head'],'manager changed during binding; refresh')
+        return dict(format='production-desk-runner-binding-1',project_sha256=sha(self.project_raw),journal_head=q['head'],definition_context=dict(scope_sha256=self.scope_sha,config_sha256=self.config_sha),
+                    stages=[s.record() for s,r in q['jobs'].values()],requirements=self.requirements,preclaimed=pins,worker_for=workers,
+                    authority='EXACT_PRECLAIM_METADATA_ONLY',may_execute=False,release=False)
+
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('--project',required=True);a.add_argument('--out',required=True);a.add_argument('--scope',required=True);a.add_argument('--scope-sha256',required=True);a.add_argument('--config',required=True);a.add_argument('--config-sha256',required=True);a.add_argument('--journal');a.add_argument('--head')
-    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);ns=a.parse_args(argv)
+    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);b=sub.add_parser('bind-handoffs');b.add_argument('--handoffs',required=True);b.add_argument('--handoffs-sha256',required=True);ns=a.parse_args(argv)
     try:
         d=Desk(ns.project,ns.out,ns.scope,ns.scope_sha256,ns.config,ns.config_sha256,journal=ns.journal,head=ns.head)
         if ns.cmd=='init':r=d.initialize()
@@ -305,6 +327,8 @@ def main(argv=None):
         elif ns.cmd=='recheck':r=d.recheck_artifact(ns.artifact,ns.task_id,head=ns.expected_head)
         elif ns.cmd=='claim-retake':r=d.claim_retake(ns.artifact,ns.task_id,ns.worker,ns.lease_ns,head=ns.expected_head)
         elif ns.cmd=='reconcile-review':r=d.reconcile_review(ns.stage,head=ns.expected_head,claim_stage=ns.claim_stage,worker=ns.worker,lease_ns=ns.lease_ns)
+        elif ns.cmd=='bind-handoffs':
+            raw,doc=strict_pin(ns.handoffs,ns.handoffs_sha256);r=d.runner_binding(doc)
         else:r=d.handoff(ns.claim_id,ns.worker)
         print(json.dumps(r,sort_keys=True,indent=2));return 0
     except (ValueError,TypeError,KeyError,OSError,RUN.Invalid) as e:print('REFUSED:',e,file=sys.stderr);return 2
