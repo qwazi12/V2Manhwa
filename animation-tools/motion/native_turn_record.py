@@ -1,7 +1,7 @@
 """Independent live selected-parent native loaded-turn author/replay gates."""
 from motion import native_turn_worker as NW,worker as W
 from world import state_gate as WG
-RULES='native-turn-author-record-1';PROOF_RULES='native-turn-motion-replay-1'
+RULES='native-turn-author-record-1';PROOF_RULES='native-turn-motion-replay-2'
 AUTHOR=NW.AUTHOR;PROOF=NW.PROOF
 def need(ok,msg):
     if not ok:raise ValueError(msg)
