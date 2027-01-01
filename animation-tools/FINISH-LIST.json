@@ -801,7 +801,7 @@
       "goal": "Rebuild the complete work list from source",
       "owner": "Lead",
       "stage": 0,
-      "state": "built"
+      "state": "open"
     },
     "milestone/one-command": {
       "goal": "Resume, retry affected work up to three times and check release",

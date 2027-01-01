@@ -2,11 +2,12 @@
 import json
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'studio')]
-from studio import finish_list as inventory
+from studio import finish_list as inventory, finish_evidence as evidence
 from studio import integration_audit as audit
 
 
@@ -78,6 +79,72 @@ class FinishList(unittest.TestCase):
         unlisted = audit.suites(self.mods)['unregistered_test_files']
         self.assertFalse({'regress/' + name for name in unlisted} - self.keys('unregistered'))
         self.assertFalse(set(self.mods['REG'].SUITES.values()) & self.keys('unregistered'))
+
+
+    def test_no_state_without_independent_evidence(self):
+        # This check is separate from the builder. Editing a default in build()
+        # and committing the regenerated file cannot create a passing state.
+        expected = evidence.states(self.items, evidence.read())
+        for key, row in self.items.items():
+            self.assertEqual(row['state'], expected.get(key, 'open'), key)
+
+    def test_mode_without_a_worker_is_listed(self):
+        with patch.object(self.mods['RUN'], 'CHAPTER_UNASSIGNED_MODE', 'unassigned', create=True):
+            row = inventory.build()['items']['coordinator/unassigned']
+        self.assertIsNone(row['worker'])
+        self.assertEqual(row['state'], 'open')
+
+
+class Evidence(unittest.TestCase):
+    key = 'milestone/inventory'
+    rows = {key: dict(stage=0), 'held/unfinished/check': dict(stage=6)}
+    commit = '0715dfb391e4e5fa889f07d922416ed03ee17a38'
+    review = dict(number=6, commit=commit, handoff='089a906157d366d27010ec957219b787b4a094ae')
+    built = dict(state='built', commit=commit, files=['studio/finish_list.py'],
+                 test='python3 regress/ci_source.py --only finish_list weather_rule_identity',
+                 result=dict(exit=0, passed=8, total=8))
+
+    def test_history_and_stale_inputs(self):
+        history = evidence.History()
+        history.require_ancestor(self.commit)
+        self.assertTrue(history.current('HEAD', ['studio/integration_audit.py']))
+        self.assertFalse(history.current(self.commit, ['studio/finish_list.py']))
+        with self.assertRaises(ValueError):
+            history.require_ancestor('0' * 40)
+        proof = dict(self.built, state='verified', review=self.review)
+        self.assertEqual(evidence.states(self.rows, {self.key: proof}), {self.key: 'open'})
+        # A clean file comparison alone never supplies an independent verdict.
+        with patch.object(history, 'current', return_value=True) as compare:
+            self.assertEqual(evidence.states(self.rows, {self.key: self.built}, history)[self.key], 'built')
+            self.assertEqual(evidence.states(self.rows, {self.key: proof}, history)[self.key], 'verified')
+            self.assertIn('regress/finish_list.py', compare.call_args.args[1])
+            self.assertIn('studio/finish_list.py', compare.call_args.args[1])
+
+    def test_missing_or_invalid_proof(self):
+        for field in self.built:
+            bad = dict(self.built)
+            del bad[field]
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                evidence.states(self.rows, {self.key: bad})
+        for change in [dict(files=[]), dict(files=['../outside']), dict(commit='0'*40),
+                       dict(test='other command'),
+                       dict(test='python3 regress/ci_source.py --only finish_list missing_suite'), dict(result=dict(exit=0, passed=2, total=3)),
+                       dict(result=dict(exit=1, passed=2, total=2)), dict(state='verified')]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                evidence.states(self.rows, {self.key: dict(self.built, **change)})
+        with self.assertRaises(ValueError):
+            evidence.states(self.rows, {'unknown/item': self.built})
+
+    def test_exact_verdict_and_policy_hold(self):
+        for change in [dict(number=1), dict(commit='0'*40), dict(handoff=self.commit)]:
+            proof = dict(self.built, state='verified', review=dict(self.review, **change))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                evidence.states(self.rows, {self.key: proof})
+        proof = dict(self.built, state='verified', review=self.review)
+        with self.assertRaisesRegex(ValueError, 'policy still holds'):
+            evidence.states(self.rows, {'held/unfinished/check': proof})
+        with self.assertRaisesRegex(ValueError, 'matching Claude PASS'):
+            evidence.check_review(evidence.History(), self.review, 1, self.commit)
 
 
 if __name__ == '__main__':

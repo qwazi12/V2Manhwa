@@ -1,0 +1,24 @@
+{
+  "format": "studio-finish-evidence-1",
+  "items": {
+    "milestone/inventory": {
+      "state": "verified",
+      "commit": "0715dfb391e4e5fa889f07d922416ed03ee17a38",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity",
+      "result": {
+        "exit": 0,
+        "passed": 8,
+        "total": 8
+      },
+      "files": [
+        "studio/finish_list.py",
+        "regress/finish_list.py"
+      ],
+      "review": {
+        "number": 6,
+        "commit": "0715dfb391e4e5fa889f07d922416ed03ee17a38",
+        "handoff": "089a906157d366d27010ec957219b787b4a094ae"
+      }
+    }
+  }
+}

@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'studio')]
-from studio import integration_audit as audit
+from studio import integration_audit as audit, finish_evidence as evidence
 from studio import scene_production_roles as scene
 from studio import chapter_visual_requests as visual
 from studio import chapter_pipeline_requests as chapter
@@ -99,8 +99,6 @@ def build():
 
     for stage, (key, goal) in enumerate(WORK):
         add('milestone', key, stage, goal=goal)
-    # The inventory implementation exists. Verification still requires independent review.
-    rows['milestone/inventory']['state'] = 'built'
     variants = collections.defaultdict(lambda: collections.defaultdict(list))
     names = []
     for profile, roles in profiles(mods):
@@ -144,8 +142,13 @@ def build():
             if worker in workers or 'chapter-' in mode or mode in modes:
                 if modes.setdefault(mode, worker) != worker:
                     raise ValueError('conflicting worker for ' + mode)
+    # An unconnected constant is still an obligation, even without a worker.
+    for label, value in vars(run).items():
+        if label.startswith('CHAPTER_') and label.endswith(('_MODE', '_MODES')):
+            for mode in ([value] if isinstance(value, str) else value):
+                modes.setdefault(mode, None)
     for key, worker in modes.items():
-        stage = 3 if key in global_modes else 1 if worker.startswith(('series/', 'assets/', 'plan/')) else 2
+        stage = 3 if key in global_modes else 1 if worker and worker.startswith(('series/', 'assets/', 'plan/')) else 2
         add('coordinator', key, stage, worker=worker)
 
     uses = collections.defaultdict(list)
@@ -161,6 +164,8 @@ def build():
     registered = {Path(p).as_posix() for p in mods['REG'].SUITES.values() if isinstance(p, str)}
     for path in set(suite_files(ROOT)) - registered:
         add('unregistered', path, 7)
+    for key, state in evidence.states(rows, evidence.read()).items():
+        rows[key]['state'] = state
     return dict(format='studio-finish-list-1', rates=list(pc.RATES), profiles=sorted(names),
                 profile_groups={ref: list(group) for group, ref in refs.items()},
                 items=dict(sorted(rows.items())))
