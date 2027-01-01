@@ -148,6 +148,75 @@ def owner_evidence(packet):
     return [dict(rule=OWNER,verdict='PASS',observed='Owner approved exact authored source-layout response and explicitly marked assumptions; no new source grant or art release',packet=packet)]
 def reviewer_evidence(packet):
     return [dict(rule=REVIEW,verdict='PASS',observed='Independent reviewer verified exact current authored layout claim evidence and all native source state scopes',packet_sha256=W.sha(W.canon(packet)))]
+def source_locations(P,M,L,units,first,clock):
+    """Exact symbolic room identity constraints, not physical navigation.
+
+    A signed author may resolve unknown design choices, not contradict an
+    already independently grounded source location. The current layout has
+    one location per object and per shot; genuine multi-room transitions
+    require a different native world/location trajectory, not disappearance.
+    """
+    from plan import schema as PS
+    from grey3d.motion3_clock import exact_index,rational
+    step=exact_index(clock.hz/rational(P['timing']['hz'],positive=True),'source/native frame')
+    V=PS.View(P);known={};surfaces={}
+    for place in P['places']:
+        p=place['prov'];u=p.get('unit')
+        if p.get('kind')=='source' and u in first:
+            need(u in units and type(p['span']) is list and len(p['span'])==2 and 0<=p['span'][0]<p['span'][1]<=len(units[u]['text']) and units[u]['text'][slice(*p['span'])]==p['quote'],'invalid exact source location anchor')
+            known[place['id']]=first[u]
+        for face in place['surfaces']:
+            need(face['id'] not in surfaces,'ambiguous source surface location')
+            surfaces[face['id']]=place['id']
+    declared={x['id']:x['location'] for x in L['objects']};shots={x['id']:x['location'] for x in L['shots']}
+    fixed={}
+    for o in M['objects']:
+        oid=o['id']
+        if oid in V.props:continue
+        locs={surfaces[f['id']] for f in M['surfaces'] if f['object']==oid and surfaces.get(f['id']) in known}
+        wait(len(locs)<=1,'multi-location source set requires separate exact native scene geometry '+oid)
+        if locs:
+            loc=next(iter(locs));need(declared[oid]==loc,'source set surface assigned to contradictory location '+oid)
+            fixed[oid]=loc
+    def locate(state,id,tick,seen=frozenset()):
+        if not isinstance(id,str) or id in seen:return set()
+        seen=seen|{id};location=surfaces.get(id,id if id in known else fixed.get(id))
+        if location in known:return {location} if known[location]<=tick else set()
+        if id in state['people']:
+            q=state['people'][id]
+            return locate(state,q.get('support'),tick,seen) if q['present'] else set()
+        if id in state['things']:
+            q=state['things'][id];return locate(state,q.get('at'),tick,seen)|locate(state,q.get('held_by'),tick,seen)
+        return set()
+    # An explicit source transition may not yet update the symbolic
+    # support track (e.g. entering another named room). Do not keep using
+    # the old room or assert arrival from a target alone: hold unsupported
+    # transitions until the actual native location trajectory is resolved.
+    for i in V.order:
+        a=V.A[i];t=V.T[i]['effect']*step;target=a.get('target')
+        if a.get('role')=='told' and a.get('verb') in ('walk','run','enter') and target in known and known[target]<=t:
+            before=locate(V.before[i],a['actor'],t)
+            if before and target not in before:
+                after=locate(V.after[i],a['actor'],t)
+                wait(after=={target},'source cross-location transition lacks resolved native destination support '+i)
+    moments=sorted({0,V.N,*[V.T[i]['effect'] for i in V.order],*[x['f'][0] for x in P['shots']],*[t//step+(t%step!=0) for t in known.values()]})
+    trajectories={i:set() for i in V.props}
+    for k in moments:
+        if not 0<=k<=V.N:continue
+        state=V.state_at(k);tick=k*step
+        for id,locs in trajectories.items():locs.update(locate(state,id,tick))
+    for id,locs in trajectories.items():
+        wait(len(locs)<=1,'source prop moves across locations; current layout has no native location trajectory '+id)
+        if locs:need(declared[id]==next(iter(locs)),'source prop assigned to contradictory location '+id)
+    for shot in P['shots']:
+        lo,hi=shot['f'];locs=set()
+        for k in moments:
+            if lo<=k<hi:
+                state=V.state_at(k)
+                for id in [shot['focus'],*shot.get('extra',[])]:locs.update(locate(state,id,k*step))
+        wait(len(locs)<=1,'source shot subjects span locations; current layout cannot represent cross-room view '+shot['id'])
+        if locs:need(shots[shot['id']]==next(iter(locs)),'source shot subjects assigned to contradictory location '+shot['id'])
+
 def approved_response(m,c,rec,request_id):
     a=rec[request_id][1];need(a['kind']==REQUEST,'exact typed layout authoring request required')
     req=data(rec,request_id);s=PC.selected(a);g=PC.guarded(a)
@@ -161,6 +230,7 @@ def approved_response(m,c,rec,request_id):
     L=p['layout'];parents={k:BG.pin(rec[ctx[v]][1]) for k,v in (('motion','motion'),('camera','camera'),('plan','picture-plan'))}
     need(L.get('format')==B.LAYOUT and L['parents']==parents,'stale exact layout geometry source pins')
     for rate in Pic['fps']:B.Layout(M,L,Pic,Cam,clock,B.export_rate(rate),*Pic['size'])
+    source_locations(values['plan'],M,L,units,first,clock)
     panel_docs={u:dict(pin=r['record'],data=data(rec,r['record']['id'])) for u,r in by.items()}
     expected_,rows=claims(p,req,values,clock,units,first,shots,panel_docs)
     return dict(format=RESULT+'-2',request=PC.pin(a),context=C,source_grant=req['source_grant'],layout=L,panel_units=by,claims=[rows[k] for k in sorted(rows)],owner_event=ov['event'],reviewer_event=rv['event'],packet_sha256=W.sha(W.canon(p)),authority='CURRENT_OWNER_AND_DISTINCT_REVIEWER_AUTHORED_LAYOUT_SOURCE_PROOF_ONLY',production_release=False)
@@ -200,4 +270,4 @@ def gate(c):
     except (Hold,PC.Hold,SP.Hold) as e:return row('NEEDS REVIEW',str(e)[:240])
     except Exception as e:return row('FAIL',str(e)[:240])
 
-REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest','f_native_layout_authoring:test_chapter_sentence_panel_exact_mapping','f_native_layout_authoring:test_chapter_panel_source_refs_bound'])]]
+REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest','f_native_layout_authoring:test_chapter_sentence_panel_exact_mapping','f_native_layout_authoring:test_chapter_panel_source_refs_bound','native_light_authoring:test_two_native_layouts_source_grant_lifecycle','native_light_authoring:test_named_room_transition_unresolved'])]]

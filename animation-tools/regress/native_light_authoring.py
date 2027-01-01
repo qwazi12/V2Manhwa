@@ -14,12 +14,31 @@ from character.common import signed
 import keys
 
 class Tests(unittest.TestCase):
+    def test_named_room_transition_unresolved(self):
+        # Actual original source planner currently leaves the symbolic
+        # support in the prior room on both of these explicit enter events.
+        # This is not a production motion fixture and must remain held.
+        for k,text in [(0,'A guard walks along a corridor. The guard enters a hall.'),(1,'In a station, a clerk waits by a wooden counter. The clerk enters a room.')]:
+            from plan import schema as PS
+            P,_,St=fixture(k,text);clock=B.MotionClock(St['hz'],St['samples_n'])
+            units={u['id']:u for u in P['source']['units']};first={}
+            for sh in P['shots']:
+                for u in sh['units']:first.setdefault(u,sh['f'][0]*10)
+            for ac in P['actions']:
+                if ac['unit'] in first:first[ac['unit']]=max(first[ac['unit']],P['timing']['actions'][ac['id']]['f'][0]*10)
+            V=PS.View(P);entry=[a for a in P['actions'] if a['verb']=='enter'][0]
+            self.assertNotEqual(V.after[entry['id']]['people'][entry['actor']]['support'],entry['target']+'_ground')
+            loc=P['places'][0]['id'];M={'objects':[{'id':o['id']} for o in St['objects']+St['things']],'surfaces':St['surfaces']}
+            L={'objects':[dict(id=o['id'],location=loc) for o in M['objects']],'shots':[dict(id=q['id'],location=loc) for q in P['shots']]}
+            with self.assertRaisesRegex(NLA.Hold,'cross-location transition lacks resolved native destination support'):
+                NLA.source_locations(P,M,L,units,first,clock)
+
     def test_two_native_layouts_source_grant_lifecycle(self):
         for k in (0,1):
             with tempfile.TemporaryDirectory() as t:
                 base=Path(t).resolve();home=base/'project';home.mkdir();trust,people=keys.make(base/'keys',{'owner':'owner','reviewer':'reviewer'})
                 m=Manifest(home/'manifest.json',project='native-light-fixture-'+str(k),trust=trust);project=dict(name=m.project,stages=[])
-                P,_,St=fixture(k);paths={n:numeric_skeleton(base,n) for n in ('small','tall')}
+                P,_,St=fixture(k,None if k==0 else 'In a station, a clerk waits by a wooden counter. The clerk looks at a clock.');paths={n:numeric_skeleton(base,n) for n in ('small','tall')}
                 # Original synthetic numerical material assumptions only.
                 for f in St['surfaces']:f['material']='fixture-stone' if not k else 'fixture-wood'
                 for r in St['things']:r['material']='fixture-wood'
@@ -50,8 +69,28 @@ class Tests(unittest.TestCase):
                         u=min(first,key=lambda z:first[z]);text=units[u]['text'];expected,values=NLA.expected(L,clock.terminal_i,shots)
                         packet=dict(format=NLA.PACKET,request=PC.pin(m.d['artifacts']['layout-request']),author='owner',layout=L,
                                     claims=[dict(**x,relation='engineering-assumption',evidence=dict(artifact=req['context']['story'],unit=u,span=[0,len(text)],quote=text,method='author-choice',units=SP.field_units(key,values[key]),reason='explicit disposable fixture numeric layout; no real artwork')) for key,x in sorted(expected.items())])
-                        m.record('layout-request',NLA.OWNER,'PASS',NLA.owner_evidence(packet),NLA.OWNER_RULE,by=people['owner'])
-                        m.record('layout-request',NLA.REVIEW,'PASS',NLA.reviewer_evidence(packet),NLA.REVIEW_RULE,by=people['reviewer'])
+                        def review(p):
+                            m.record('layout-request',NLA.OWNER,'PASS',NLA.owner_evidence(p),NLA.OWNER_RULE,by=people['owner'])
+                            m.record('layout-request',NLA.REVIEW,'PASS',NLA.reviewer_evidence(p),NLA.REVIEW_RULE,by=people['reviewer'])
+                        # Prior response allowed a separately authored adjacent
+                        # room with valid geometry and signed assumptions to
+                        # contradict the exact source-named room.
+                        for fault in ('set','shot',*(['prop'] if k else [])):
+                            wrong=copy.deepcopy(L);room='fixture-other-room'
+                            wrong['locations'].append(dict(copy.deepcopy(wrong['locations'][0]),id=room))
+                            if fault=='set':next(o for o in wrong['objects'] if o['role']=='set-static')['location']=room
+                            elif fault=='prop':next(o for o in wrong['objects'] if o['role']=='prop')['location']=room
+                            else:wrong['shots'][0]['location']=room
+                            for rate in Pic['fps']:B.Layout(M,wrong,Pic,C,clock,B.export_rate(rate),*Pic['size'])
+                            ww,vv=NLA.expected(wrong,clock.terminal_i,shots)
+                            bad=dict(packet,layout=wrong,claims=[dict(**x,relation='engineering-assumption',evidence=dict(artifact=req['context']['story'],unit=u,span=[0,len(text)],quote=text,method='author-choice',units=SP.field_units(key,vv[key]),reason='explicit disposable numeric alternate room hypothesis')) for key,x in sorted(ww.items())])
+                            # These exact signatures and field claims are valid
+                            # structurally but cannot override source location.
+                            review(bad)
+                            live,c,rec=CW.selected_tree(m,ROOT,project,['layout-request'],[])
+                            with self.assertRaisesRegex(ValueError,'contradictory location'):
+                                NLA.result(live,c,rec,['layout-request'],[])
+                        review(packet)
                         live,c,rec=CW.selected_tree(m,ROOT,project,['layout-request'],[]);d=NLA.result(live,c,rec,['layout-request'],[])
                         put('layout-result',NLA.RESULT,d,['layout-request'])
                         ids=['motion','camera','picture','layout-request','layout-result'];live,c,rec=CW.selected_tree(m,ROOT,project,ids,[]);raw=EJ.layout_adopt(live,c,rec,ids,[])
