@@ -85,7 +85,7 @@ class Tests(unittest.TestCase):
         self.m.register(i,k,os.path.relpath(p,self.out),parents=parents);return M.fresh_ref(self.m,i)
     def stage(self,i,needs=()):
         return dict(id=i,needs=list(needs),run=['{py}',str(self.tool),'{inputs}','{stage}/'+i+'.json',*['{out}/'+d+'.json' for d in needs]],cwd='.',makes=[dict(id=i+'.out',path=i+'.json',kind='data')],retries=0,timeout=2)
-    def backend(self):return W.ProcessWorker(self.out/'manifest.json','fixture',self.pins,verify_capability=lambda m,p,d:True,clock=self.clock,sleep=self.clock.sleep,term_grace=.1,kill_grace=.1)
+    def backend(self):return W.ProcessWorker(self.out/'manifest.json','fixture',self.pins,verify_capability=lambda m,p,d:True,fixture=True,clock=self.clock,sleep=self.clock.sleep,term_grace=.1,kill_grace=.1)
     def adapter(self,w):return A.Adapter(manifest=self.m,project=self.P,home=self.home,out=self.out,staging=self.stg,run_id='worker1234',stages=self.stages,requirements=self.req,direct_inputs=lambda z,d:[self.script.id,self.src.id,self.pins[z['id']].id]+[r.id for dep in z['needs'] for r in d[dep].outputs],blockers=lambda ids,k:self.m.problems(ids,A.PL.POLICY),gate_outputs=lambda z,ids,p:self.gates.append(z['id']),views=lambda:[],log=lambda *a,**k:self.logs.append(k),backend=w,clock=self.clock)
     def run_mock(self,workers):
         w=self.backend();a=self.adapter(w)
@@ -100,24 +100,13 @@ class Tests(unittest.TestCase):
     def test_actual_sandbox_availability_fail_closed(self):
         w=self.backend();r=w.doctor();print('REAL SEATBELT:',r)
         L=self.launch(w)
-        if not r['available']:
-            with patch.object(W.subprocess,'Popen',side_effect=AssertionError('unsandboxed process launch forbidden')):
-                with self.assertRaises(D.LaunchRejected):w.start(L)
-            self.assertFalse(any(L.output.iterdir()))
-        else:
-            # If a future machine permits nested Seatbelt, this is one tiny
-            # permitted text fixture only. No test media or paid call.
-            actual=W.ProcessWorker(self.out/'manifest.json','fixture',self.pins,verify_capability=lambda *_:True)
-            # Convert virtual deadline to actual monotonic domain.
-            from dataclasses import replace
-            L=replace(L,deadline=W.time.monotonic()+2)
-            h=actual.start(L);end=W.time.monotonic()+3
-            while W.time.monotonic()<end:
-                x=actual.poll(h)
-                if x is not None:break
-                W.time.sleep(.02)
-            else:actual.cancel(h);self.fail('data fixture did not finish')
-            self.assertEqual(x.returncode,0,x.detail)
+        # The no-op availability probe can run, but mocked review can never
+        # authorize a real stage, even on a capable host.
+        with self.assertRaises(D.LaunchRejected):w.start(L)
+        self.assertFalse(any(L.output.iterdir()))
+    def test_actual_worker_requires_fixed_reviewer(self):
+        with self.assertRaisesRegex(W.WorkerError,'fixed independent cryptographic reviewer'):
+            W.ProcessWorker(self.out/'manifest.json','fixture',self.pins,verify_capability=lambda *_:True)
     def test_parallel_serial_manifest_data_equivalence(self):
         r=self.run_mock(2);self.assertEqual(r['states'],dict.fromkeys(('a','b','c'),'RAN'),r);self.assertEqual(self.kernel.peak,2)
         first={i:self.m.file(i+'.out').read_bytes() for i in ('a','b','c')};self.assertEqual(json.loads(first['c'])['value'],3)

@@ -145,9 +145,11 @@ def private_env(runtime):
     return {'PATH':'/usr/bin:/bin','HOME':str(runtime),'TMPDIR':str(runtime),'LANG':'C','LC_ALL':'C','TZ':'UTC','PYTHONNOUSERSITE':'1','PYTHONDONTWRITEBYTECODE':'1','OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','VECLIB_MAXIMUM_THREADS':'1'}
 
 class ProcessWorker:
-    def __init__(self,manifest_path,project,capability_pins,*,verify_capability,clock=time.monotonic,sleep=time.sleep,term_grace=.5,kill_grace=2.):
+    def __init__(self,manifest_path,project,capability_pins,*,verify_capability,clock=time.monotonic,sleep=time.sleep,term_grace=.5,kill_grace=2.,fixture=False):
         need(isinstance(capability_pins,dict) and all(D.token(k) and isinstance(v,D.Ref) for k,v in capability_pins.items()),'independently pinned registered capability roster required')
-        need(callable(verify_capability),'independent code/capability reviewer callback required')
+        from studio.data_worker_review import ReviewedCapability
+        need(type(fixture) is bool and (callable(verify_capability) if fixture else type(verify_capability) is ReviewedCapability),'actual data worker requires fixed independent cryptographic reviewer, not caller callback')
+        self.fixture=fixture
         self.manifest_path=Path(manifest_path);self.project=project;self.pins=dict(capability_pins);self.verify_capability=verify_capability
         self.clock=clock;self.sleep=sleep;self.term_grace=term_grace;self.kill_grace=kill_grace;self.availability=None
         need(0<term_grace<=5 and 0<kill_grace<=10,'invalid process reap grace')
@@ -179,6 +181,8 @@ class ProcessWorker:
         pin=self.pins[L.stage_id];need(M.fresh_ref(m,pin.id)==pin,'registered capability bytes/version changed')
         cap=M.strict(m.file(pin.id).read_bytes());ref,outputs=cap_fields(cap)
         need(cap['stage_id']==L.stage_id and cap['definition_sha256']==L.definition_sha256 and outputs==L.outputs,'capability not for exact stage definition or output declaration')
+        from studio.data_worker_review import ReviewedCapability
+        need(self.fixture or type(self.verify_capability) is ReviewedCapability,'actual review verifier cannot be substituted')
         cap_digest=M.digest(cap);need(self.verify_capability(m,pin,cap) is True and M.digest(cap)==cap_digest,'capability has no independent unchanged reviewed authority')
         ancestry=M.read_tree(m,[pin.id]);need(ancestry.get(ref.id)==ref and {x['id'] for x in m.d['artifacts'][pin.id]['parents']}=={ref.id},'capability not directly descended from exact reviewed script')
         rec=m.d['artifacts'][ref.id];src=exact_path(m.file(ref.id).resolve());need(rec['kind']=='code' and src.suffix=='.py','capability script must be registered code')
@@ -221,6 +225,9 @@ class ProcessWorker:
             s=self.prepare(L)
             availability=self.doctor() if self.availability is None else self.availability
             need(availability['available'],availability['reason'])
+            if self.fixture:
+                from unittest.mock import Mock
+                need(isinstance(subprocess.Popen,Mock) and isinstance(os.waitid,Mock) and isinstance(os.killpg,Mock),'fixture reviewer cannot launch a real process')
             need(self.clock()<L.deadline,'deadline reached before sandboxed process')
             m=Manifest(self.manifest_path,project=self.project)
             need(all(M.fresh_ref(m,r.id)==r for r in s.refs),'registered inputs changed before sandboxed launch')
