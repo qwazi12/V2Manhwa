@@ -40,6 +40,47 @@ def selected(m,root,project,mode,ids,guards,o):
     need(all(rec[i][1]['kind']=='code' for i in guards),'optical guard roles must be exact implementation')
     PC.approved(c,live,[*ids,*guards]);return live,c,rec
 
+def world_source(m,c,rec,qi,bi,wi):
+    """Current native world evidence is not any same-kind source ledger.
+
+    Request geometry remains selected; its independent whole-world state
+    join is guard-only. Bind the one approved native directive ledger from
+    that join. Keep legacy supplied source authority separate, with the
+    existing exact request/baseline ancestry requirement.
+    """
+    from world import approved_native_state_join as NJ,source_proof as SP
+    def a(i):
+        z=rec[i][1];need(z==m.d['artifacts'][i] and not z.get('draft'),'stale/draft world source scope');return z
+    def pin(i):return PC.pin(a(i))
+    def one(i,kind,guard=False):
+        ids=PC.guarded(a(i)) if guard else PC.selected(a(i))
+        out=[j for j in ids if a(j)['kind']==kind]
+        need(len(out)==1,'exact current '+kind+(' guard' if guard else ' selected source')+' required')
+        return out[0]
+    need(a(qi)['kind']=='renderrequest' and a(bi)['kind']=='bloodshotlayers' and a(wi)['kind']==SP.KIND and qi in PC.selected(a(bi)),'wrong current request/baseline/world source roles')
+    jg=[i for i in PC.guarded(a(qi)) if a(i)['kind']==NJ.KIND]
+    js=[i for i in PC.selected(a(qi)) if a(i)['kind']==NJ.KIND]
+    native=bool(jg or js) or any(s.get('run',[])[:2]==['{py}','motion/approved_native.py'] for s in c.project.get('stages',[]))
+    if not native:
+        need(wi in m._all_upstream(qi) or wi in m._all_upstream(bi),'world source is not approved request/baseline ancestry')
+        return pin(wi)
+    need(not js and len(jg)==1,'native optical source requires exact independent state join as request guard only')
+    j=jg[0];d=RPV.jd(rec,j);PC.wait(m.source_ok(),'current owner source grant required')
+    need(d['format']==NJ.RULES and d['current_source_event']==m.d['source']['event'] and d['authority']=='CURRENT_SOURCE_NATIVE_NUMERICAL_JOIN_ONLY' and d['production_release'] is False,'foreign/stale approved native world state join')
+    di=one(j,'world-directives');need(d['roles']['directives']==pin(di),'foreign exact native world directive')
+    ei=one(di,SP.KIND);need(wi==ei and wi in m._all_upstream(qi),'native optical source must select exact directive evidence, not general/guard-only ledger')
+    q=RPV.jd(rec,qi);e=RPV.jd(rec,ei)
+    need(e['format']==SP.NATIVE_FORMAT and e['project_identity']==m.source_scope()['identity'],'foreign native source evidence project/scope')
+    for role,qrole in (('motion','movement'),('camera','camera')):
+        i=one(qi,role);x=q['inputs'][qrole];y=pin(i);want={**{k:v for k,v in y.items() if k!='fp'},'fingerprint':y['fp']}
+        need(x==want and d['roles'][role]==y and i==one(j,role),'foreign current approved native '+role)
+    for key,kind in (('story','story-source'),('plan','plan-2'),('stage','stage'),('motion','motion')):
+        i=one(j,kind);jkey='source' if key=='story' else key
+        need(d['roles'][jkey]==pin(i) and e['context'][key]==pin(i) and i==one(ei,kind),'world directive evidence from other native '+key)
+    ri=one(j,'story-reading')
+    need(d['roles']['reading']==e['reading']==pin(ri) and ri==one(ei,'story-reading'),'world evidence from other independent reading')
+    return pin(wi)
+
 def source_roles(kinds):
     pre=['renderrequest','bloodshotlayers','plan-2','shot-plan','world-source-evidence']
     n=kinds.count(RAW)
@@ -88,7 +129,7 @@ def prepare_source(m,root,project,ids,guards,o):
     q,F=Q.D.verified_request(live,c,rec,qi);rows,_=Q.expected(q,F,RPV.jd(rec,pi),RPV.jd(rec,si));ledger=RPV.jd(rec,bi)
     P.native(q,F['movement'],F['xsheet'],F['layerplan'],ledger)
     need(len(rows)==n and qi in PC.selected(rec[bi][1]),'incomplete production optical scope or foreign approved baseline')
-    world=refs[4];need(wi in live._all_upstream(qi) or wi in live._all_upstream(bi),'world source is not approved native request ancestry')
+    world=world_source(live,c,rec,qi,bi,wi);need(world==refs[4],'foreign exact current optical world scope')
     out=[]
     for ((rate,frame),w),ni,li,ri,ii in zip(rows.items(),ids[5:5+n],ids[5+n:5+2*n],ids[5+2*n:5+3*n],ids[5+3*n:]):
         clock={k:w[k] for k in ('rate','n','i','shot','time','t_ns')};oa=rec[ni][1];ra=rec[ri][1];att=RPV.jd(rec,ii);npin,rpin=PC.pin(oa),PC.pin(ra)
@@ -268,7 +309,7 @@ def verify_execution(doc,receipt,source,plan,refs):
 def prepare_raw(m,root,project,ids,guards,o):
     live,c,rec=selected(m,root,project,RAW,ids,guards,o)
     need([rec[i][1]['kind'] for i in ids]==['renderrequest','bloodshotlayers',N.KIND,'world-source-evidence',DELIVERY],'exact raw artist delivery & native source roles')
-    qi,bi,ni,wi,di=ids;q,F=Q.D.verified_request(live,c,rec,qi);d=RPV.jd(rec,ni);rate=str(o['fps'])
+    qi,bi,ni,wi,di=ids;world_source(live,c,rec,qi,bi,wi);q,F=Q.D.verified_request(live,c,rec,qi);d=RPV.jd(rec,ni);rate=str(o['fps'])
     need(d['request']==PC.pin(rec[qi][1]) and (d['rate'],d['shot'],d['i'])==(rate,o['shot'],o['frames'][0]) and qi in PC.selected(rec[bi][1]),'wrong raw source camera/depth/frame')
     need(any(f['i']==o['frames'][0] and f['shot']==o['shot'] for f in RW.roster(q,F['movement'])[rate]),'raw source not a native export frame')
     # Exact authorized delivered art bytes, not generated or approved here.
