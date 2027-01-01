@@ -225,9 +225,13 @@ def gate(c):
         return [f('VIS-01','FAIL',str(e),[],'measured')]
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--output-id');a=p.parse_args()
     try:
-        path,h,E=W.snapshot(a.inputs);d=build(E);W.fresh(path,h,E);W.atomic_output(Path(a.output),d)
+        path,h,E=W.snapshot(a.inputs);d=build(E);W.fresh(path,h,E)
+        if a.output_id is not None:
+            from studio import role_output as RO
+            d={RO.scoped(a.output_id,k):v for k,v in d.items()}
+        W.atomic_output(Path(a.output),d)
     except (ValueError,TypeError,KeyError,AttributeError,OSError,ArithmeticError) as e:print('REFUSED:',e);return 2
     return 0
 if __name__=='__main__':raise SystemExit(main())

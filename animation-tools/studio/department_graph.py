@@ -108,7 +108,13 @@ SINGLE={
  'sound-delivery-credit-work':(RUN.SOUND_CREDIT_WORKER,'sound','sound-delivery-credit-work','sound-delivery-credit-work.json'),
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
+NATIVE_TRACK_MODES={'actor-visibility':('world/visibility_worker.py',None,'actor-visibility.json'),'actor-state-tracks':('world/track_worker.py','actors','actor-state-tracks.json'),'air-tracks':('world/track_worker.py','air','air-tracks.json')}
 def declaration(mode,sid,params):
+    if mode in NATIVE_TRACK_MODES:
+        from studio import role_output as RO
+        need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact native track output identity or deterministic scope required')
+        worker,_,name=NATIVE_TRACK_MODES[mode];i=params['output_id']
+        return worker,'world',[dict(id=i,kind=mode,path=RO.scoped(i,name) if params.get('scoped') else name)]
     if mode in RUN.PROP_PLAYBACK_MODES:
         from film import ordinary_prop_playback as PB
         need(set(params)=={'output_id','fps'},'exact distinct prop playback output and delivery rate')
@@ -1781,6 +1787,21 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(sorted(kinds[i] for i in selected)==sorted(['story-source','story-reading','plan-2','motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin','data']),'exact selected source/native wind/ambient request roles')
             st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}','--diagnostic'];st['diagnostic']=True
+        if mode in NATIVE_TRACK_MODES:
+            from collections import Counter
+            from world import air_model_qualification as AQ
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
+            if mode=='actor-visibility':
+                n=cnt.pop('skeleton',0)
+                need(n>0 and cnt==Counter({'motion':1,'camera':1}) and guard==Counter({'articulation':n}),'exact native visibility motion/camera, same-count selected skeletons and articulation-only guards required')
+            else:
+                expect={'plan-2':1,'stage':1,'motion':1,'actor-state-plan':1,'actor-visibility':1} if mode=='actor-state-tracks' else {'motion':1,'stage':1,'air-roster':1,'air-spec':1,AQ.KIND:1}
+                need(cnt==Counter(expect) and not guard,'exact selected current native tracks role roster; no semantic guard aliases')
+            _,lane,_=NATIVE_TRACK_MODES[mode]
+            st['run']=['{py}',worker,'--inputs','{inputs}']+(['--mode',lane] if lane else [])+['--output','{stage}']+(['--output-id',makes[0]['id']] if q['params'].get('scoped') else [])
+            if mode!='actor-visibility':st.pop('guard_inputs',None)
+            else:need(RUN.articulation_guard_worker(st)=='visibility','exact guarded native visibility declaration')
         if mode=='prop-continuity-production':
             from world import prop_production as PPP
             from collections import Counter
@@ -1798,7 +1819,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             # checked omitted siblings; explicit coordinator guard declarations
             # are not a privilege of legacy commands.
             st.pop('guard_inputs',None)
-        need(RUN.coordinator_mode(st)==(None if legacy else mode),'declaration does not match actual trusted runner')
+        need(RUN.coordinator_mode(st)==(None if legacy or mode in NATIVE_TRACK_MODES else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         by[sid]=st;out[sid]=PC.source_outputs(st,home,policy,root)
         kinds_present.update(x['kind'] for x in out[sid])
