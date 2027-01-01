@@ -120,7 +120,7 @@ def expected_environment(m,c,rec,qi,pi,o):
 
 def require_complete_surface(layer,g):
     """Geometry-only completeness check, no image alpha inference."""
-    PC.wait(not (layer['geometric']&~layer['known']).any() and not g['tie'].any(),'unknown source/receiver coverage or tied geometry')
+    PC.wait(not EV.missing_coverage(layer).any() and not g['tie'].any(),'unknown source/receiver coverage or tied geometry')
 
 def env_aggregate(rec,ids,o,qref,pref,expected):
     rows={};raw=set(refs(rec,ids,EV.RAW_KIND));seen=set()

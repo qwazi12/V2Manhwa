@@ -190,7 +190,7 @@ def active():
 
 def env_observation(m,c,rec,v,g,e,receipt,size,clock):
     ri=v['raster']['id'];need(ref(rec,ri)==v['raster'],'foreign observed layer raster')
-    PC.wait(not (e['geometric']&~e['known']).any() and not g['tie'].any(),'independent receiver has unknown hidden paint or ambiguous depth')
+    PC.wait(not EV.missing_coverage(e).any() and not g['tie'].any(),'independent receiver has unknown hidden paint or ambiguous depth')
     scope=dict(request=v['request'],package=v['package'],raster=v['raster'],surface=v['surface'],projection_scope_sha256=B.digest(receipt),geometry_sha256=B.digest(v['geometry']))
     need(v['expected_scope']==scope['projection_scope_sha256'],'foreign independently calibrated camera rays')
     w=v['depth_observation'];PC.wait(w is not None,'independent environment ownership observation unavailable')

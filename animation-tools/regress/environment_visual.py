@@ -69,6 +69,46 @@ class Test(unittest.TestCase):
         v=E.measure(l,g['ids'],l['rgba'],reported(g,l));self.assertEqual(v['known'],0);self.assertGreater(v['unknown'],0)
         a=l['rgba'].copy();a[l['geometric']]=[1,2,3,255]
         with self.assertRaisesRegex(PC.Invalid,'decoded pixels differ'):E.measure(l,g['ids'],a,reported(g,l))
+    def test_unregistered_background_receiver(self):
+        # Two distinct independent finite geometry contexts. No real art,
+        # source image or observer; a tiny synthetic numeric RGBA envelope
+        # represents already known receiver ownership only.
+        from regress.background_projection_preflight import Layout,plane
+        from render import optical_metric_worker as M,optical_metric_proof as MP
+        for w,h,name,z,extent in ((16,12,'courtyard-wall',5.,.8),(23,15,'station-screen',8.,1.6)):
+            L=Layout(w=w,h=h)
+            L.old=L.cur={name:plane(name,z,0,extent)}
+            # Separate ray implementation, not copied from EV's computation.
+            q=V.rays(L,'a',0);known=q['labels']>=0
+            self.assertTrue(known.any());self.assertTrue((~known).any())
+            rgba=np.zeros((h,w,4),np.uint8);rgba[known,3]=255
+            projected=dict(surface_ids=q['ids'],front_labels=q['front'],front_depth=q['front_depth'],ambiguous=q['tie'],background_labels=q['labels'],background_depth=q['depth'],background_rgba=rgba,background_known=known,prop_rgba={})
+            g,ls=E.expected(L,'a',0,projected);layer=ls[E.BACKGROUND]
+            self.assertTrue(np.array_equal(layer['geometric'],known))
+            self.assertTrue(np.all(layer['labels'][~known]==-1));self.assertTrue(np.isinf(layer['depth'][~known]).all())
+            self.assertEqual(E.measure(layer,g['ids'],rgba,reported(g,layer))['unknown'],int((~known).sum()))
+            with self.assertRaisesRegex(PC.Hold,'unknown source/receiver'):M.require_complete_surface(layer,g)
+            # Actual independent measurement entry must refuse before any
+            # observer, pixel access or fabricated metric reference.
+            with patch.object(MP,'actual_observer',side_effect=AssertionError('no observer on unknown receiver')):
+                with self.assertRaisesRegex(PC.Hold,'unknown hidden paint'):
+                    MP.env_observation(None,None,{'raw':(None,{'id':'raw','kind':'environment-layer-rgba','version':1,'fp':'1'*64,'sha256':'2'*64})},
+                        {'raster':{'id':'raw','kind':'environment-layer-rgba','version':1,'fp':'1'*64,'sha256':'2'*64}},g,layer,None,[w,h],None)
+            forged=copy.deepcopy(projected);forged['background_known'][:]=True;forged['background_rgba'][:,:,3]=255
+            with self.assertRaisesRegex(PC.Invalid,'background alpha differs'):E.expected(L,'a',0,forged)
+            # Same logical receiver ID, but wrong physical plane depth:
+            # existing independent geometry must still fail the stale layer.
+            L.old=L.cur={name:plane(name,z+1.,0,extent)}
+            with self.assertRaisesRegex(PC.Invalid,'independent geometry'):E.expected(L,'a',0,projected)
+            L.old=L.cur={name:plane(name,z,0,extent)}
+            # A separately declared sky is a legitimate *geometric*
+            # receiver model, not evidence of its art or physical depth.
+            L.locations['loc']['sky']={'id':name+'-sky','material':'fixture-sky','source':'fixture authored sky'}
+            q=V.rays(L,'a',0);self.assertTrue((q['labels']>=0).all())
+            rgba=np.zeros((h,w,4),np.uint8);rgba[:,:,3]=255
+            projected=dict(surface_ids=q['ids'],front_labels=q['front'],front_depth=q['front_depth'],ambiguous=q['tie'],background_labels=q['labels'],background_depth=q['depth'],background_rgba=rgba,background_known=np.ones((h,w),bool),prop_rgba={})
+            g,ls=E.expected(L,'a',0,projected);M.require_complete_surface(ls[E.BACKGROUND],g)
+            self.assertEqual(E.measure(ls[E.BACKGROUND],g['ids'],rgba,reported(g,ls[E.BACKGROUND]))['unknown'],0)
     def test_forged_expected(self):
         L,g,ls,out=example();out['front_depth'][0,0]+=1
         with self.assertRaisesRegex(PC.Invalid,'independent geometry'):E.expected(L,'b',1,out)

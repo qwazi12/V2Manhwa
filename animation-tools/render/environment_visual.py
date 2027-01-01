@@ -68,10 +68,13 @@ def expected(L,shot,i,projected):
          np.array_equal(q['bg'],projected['background_labels']) and np.array_equal(V.canonical_depth(q['bg_depth']),V.canonical_depth(projected['background_depth'])),
          'source recipe depth disagrees with independent geometry')
     bg=projected['background_rgba'];known=projected['background_known'];need(bg.shape==(h,w,4) and known.shape==(h,w) and known.dtype==bool,'invalid source-derived background buffer')
-    need(np.array_equal(bg[:,:,3]==255,known) and not np.any(bg[~known]) and not np.any(known&q['tie']),'background alpha differs from source ownership')
+    need(np.array_equal(bg[:,:,3]==255,known) and not np.any(bg[~known]) and not np.any(known&(q['tie']|(q['bg']<0))),'background alpha differs from source ownership')
     # Every geometric visible prop face is required, including an entirely
     # unknown one. No disappearance by omitted layer or new arbitrary paint.
-    out={BACKGROUND:dict(rgba=bg,geometric=(q['bg']>=0)&~q['tie'],known=known,
+    # A frame needs a receiver behind every pixel, even if no finite
+    # receiver or explicit sky is registered there. This is an obligation,
+    # not new geometry: keep labels/depth/physical support unchanged.
+    out={BACKGROUND:dict(rgba=bg,geometric=(q['bg']>=0)&~q['tie'],required=np.ones((h,w),bool),known=known,
                          labels=q['bg'],depth=q['bg_depth'])}
     for j,sid in enumerate(ids):
         if q['geometry'].get(sid,{}).get('role')!='prop':continue
@@ -79,7 +82,7 @@ def expected(L,shot,i,projected):
         if not np.any(visible):continue
         a=projected['prop_rgba'].get(sid,np.zeros_like(bg));k=a[:,:,3]==255
         need(a.shape==bg.shape and not np.any(a[~k]) and not np.any(k&~visible),'source prop RGBA lies outside independent front surface')
-        out[sid]=dict(rgba=a,known=k,geometric=visible,labels=np.where(visible,j,-1),depth=np.where(visible,q['front_depth'],np.inf))
+        out[sid]=dict(rgba=a,known=k,geometric=visible,required=visible.copy(),labels=np.where(visible,j,-1),depth=np.where(visible,q['front_depth'],np.inf))
     need(set(projected['prop_rgba'])<=set(out)-{BACKGROUND},'foreign source prop layer')
     return q,out
 
@@ -93,6 +96,13 @@ def unpack_depth(rows,n):
         z[i:i+count]=np.inf if value is None else value;i+=count
     need(i==n,'depth runs incomplete')
     return z
+
+def missing_coverage(layer):
+    # Missing receiver geometry and missing paint both remain held, but
+    # only actual geometrically identified source pixels may be known.
+    g=layer['geometric'];k=layer['known'];r=layer['required']
+    need(g.shape==k.shape==r.shape and all(x.dtype==bool for x in (g,k,r)) and not np.any(g&~r) and not np.any(k&~g),'invalid environment receiver coverage obligation')
+    return r&~k
 
 def measure(layer,ids,actual,observed):
     """Numerical checks only. Unknown areas/independent runtime evidence
@@ -108,7 +118,7 @@ def measure(layer,ids,actual,observed):
     want=known&np.isfinite(z)
     need(np.array_equal(np.isfinite(d),want) and np.allclose(d[want],z[want],atol=EPS,rtol=0),'metric depth differs from exact camera-ray depth')
     need(not np.any(known&~geo),'source ownership outside finite geometry')
-    return dict(known=int(known.sum()),unknown=int((geo&~known).sum()),rgba_sha256=V.digest(actual),mask_sha256=V.digest(mask),
+    return dict(known=int(known.sum()),unknown=int(missing_coverage(layer).sum()),rgba_sha256=V.digest(actual),mask_sha256=V.digest(mask),
         depth_sha256=V.digest(V.canonical_depth(d)),metric_depth_pixels=int(want.sum()),authority='NUMERIC_COMPARISON_ONLY')
 
 def require_source_scope(c):
@@ -210,9 +220,9 @@ REGISTRY=[
       tolerance='exact RGBA and observed ownership; finite camera depth ±1e-6m',
       tolerance_source='independent finite polygon ray intersection and registered source observation',
       severity='blocking',controls=['environment_visual:test_control','environment_visual:test_scalar_ray_oracle'],
-      faults=['environment_visual:test_changed_candidate','environment_visual:test_mask_forgery','environment_visual:test_depth_forgery','environment_visual:test_forged_expected']),
+      faults=['environment_visual:test_changed_candidate','environment_visual:test_mask_forgery','environment_visual:test_depth_forgery','environment_visual:test_forged_expected','environment_visual:test_unregistered_background_receiver']),
  dict(id=UNKNOWN_RULE,token='UNKNOWN_RULE',family='world',department='background',purpose='missing independent observer/metric depth and actor overlap never credited',
       applies_to=['environment','frame'],checker='render/environment_visual.py:gate',
       inputs=[KIND,OBS_KIND,R.KIND],unit='environment-layer',
       tolerance='independent capability and complete verified ownership mandatory',tolerance_source='observer enrollment, exact source and scope',
-      severity='blocking',controls=['environment_visual:test_unknown_retained'],faults=['environment_visual:test_receipt_absent','environment_visual:test_manifest_missing_parents','f_optical_native_environment_profile:test_source_read_fenced_before_hash_and_decode'])]
+      severity='blocking',controls=['environment_visual:test_unknown_retained'],faults=['environment_visual:test_receipt_absent','environment_visual:test_manifest_missing_parents','environment_visual:test_unregistered_background_receiver','f_optical_native_environment_profile:test_source_read_fenced_before_hash_and_decode'])]

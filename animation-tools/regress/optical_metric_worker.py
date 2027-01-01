@@ -55,7 +55,7 @@ class T(unittest.TestCase):
         import numpy as np
         # Numeric ownership/geometry only, no raster arrays or art.
         for geometry,known,tie in [([True,True,False],[True,True,False],[False,False,False]),([False,True,True,True],[False,True,True,True],[False]*4)]:
-            x={k:np.array(v,dtype=bool) for k,v in [('geometric',geometry),('known',known)]};g={'tie':np.array(tie,dtype=bool)}
+            x={k:np.array(v,dtype=bool) for k,v in [('geometric',geometry),('known',known)]};g={'tie':np.array(tie,dtype=bool)};x['required']=x['geometric'].copy()
             M.require_complete_surface(x,g)
             x['known'][next(i for i,v in enumerate(geometry) if v)]=False
             with self.assertRaises(M.PC.Hold):M.require_complete_surface(x,g)
