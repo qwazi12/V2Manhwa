@@ -1,0 +1,298 @@
+"""Exact current source-local ordinary production lane role selection.
+
+Local legacy coverage must reconcile the *selected* ordinary scene, never
+arbitrarily choose among all plans or relabel a global source as local.
+Whole-source mode keeps the complete canonical scene roster and explicitly
+owes aggregate delivery; it cannot return a substitute singleton plan/film.
+No media read, approval, worker invocation or aggregate qualification.
+"""
+from collections import Counter
+from pathlib import Path
+from studio import native_role_selection as NRS,scene_ordinary_plan as OP,production_contract as PC
+from motion import scene_runtime as RT,scene_ordinary_geometry as G,worker as W
+from plan import scene_metric_work as MW,story_scene_assembly as SA
+from studio import run as RUN
+from finish import production_cels as CEL
+RULES='scene-production-role-selection-1'
+ACTOR='approved-scene-ordinary-actor-binding';MOTION='approved-scene-ordinary-motion';CAMERA='approved-scene-ordinary-camera'
+AUDIO='approved-scene-local-audio-intent';MOTION_WORKER='motion/scene_ordinary_motion.py'
+need=NRS.need
+def mode(st):return RUN.coordinator_mode(st)
+def semantic(m,i,guard=False):
+    a=m.d['artifacts'][i];A=m.d['artifacts']
+    rows=a.get('guard_parents' if guard else 'parents',[])
+    need(len(rows)==len({q['id'] for q in rows}),'ambiguous actual selected ancestry')
+    for q in rows:
+        b=A[q['id']];need((q['version'],q['fp'],q['sha256'])==(b['version'],b['fp'],b['sha256']),'stale actual selected source ancestor')
+    return {q['id'] for q in rows if A[q['id']]['kind']!='code'}
+def declaration_ancestors(D,i):
+    seen=set();active=set()
+    def walk(j):
+        if j not in D or j in seen:return
+        need(j not in active,'declared selected scene graph cycle')
+        active.add(j)
+        for k in D[j][0].get('inputs',[]):walk(k)
+        active.remove(j);seen.add(j)
+    walk(i);return seen-{i}
+def actual_ancestors(m,i,*,guards=False):
+    seen=set();active=set()
+    def walk(j):
+        if j in seen:return
+        need(j not in active,'actual selected scene graph cycle')
+        active.add(j)
+        for k in semantic(m,j)| (semantic(m,j,True) if guards else set()):walk(k)
+        active.remove(j);seen.add(j)
+    walk(i);return seen-{i}
+def scoped_declaration(D,i,workmode,worker,output_kind,declaration=None):
+    need(i in D,'exact current declared producer missing '+i);s,o=D[i]
+    need(s.get('run')==['{py}',worker,workmode] and s.get('makes')==[o] and not s.get('diagnostic') and o['kind']==output_kind and (declaration is None or o==declaration),'wrong exact current source-local producer '+i)
+    return s,o
+def exact_current(m,files,D,i,wit,gate=None,require_lineage=True):
+    a=NRS.declared_current(m,files,i,D[i],require_lineage=require_lineage)
+    need(gate is None or wit(i,gate),'current independent exact scene role witness missing '+i)
+    return CEL.pin(m.d['artifacts'][i])
+def read(m,i):return NRS.data(m,i)
+def pin(m,i):return CEL.pin(m.d['artifacts'][i])
+def one_exact(items,label):
+    need(len(items)==1,'missing/ambiguous exact '+label);return next(iter(items))
+
+def canonical_work(m,files,D,wi,wit,require_lineage):
+    scoped_declaration(D,wi,MW.MODE,MW.WORKER,MW.KIND,MW.declaration(wi));wp=exact_current(m,files,D,wi,wit,'local-metric-work',require_lineage)
+    d=read(m,wi);need(d['format']==MW.RULES and d['source_event']==m.d['source']['event'],'foreign current source metric work grant')
+    si,ri=d['source']['id'],d['reading']['id'];need(d['source']==pin(m,si) and d['reading']==pin(m,ri),'foreign current normalized source/independent reading pins')
+    exact_current(m,files,D,si,wit,'normalize-source',require_lineage);exact_current(m,files,D,ri,wit,'normalize-reading',require_lineage)
+    need({si,ri}<=actual_ancestors(m,wi),'guard-only original source or independent reading')
+    source,reading=read(m,si),read(m,ri);a=SA.compile(source,reading)
+    need(a['assembly_sha256']==d['assembly_sha256'] and d['clock']==a['clock'] and [q['scene'] for q in d['scenes']]==[q['id'] for q in a['scenes']],'current source metric work omits or reorders canonical scenes')
+    for j,s in zip(d['scenes'],a['scenes']):
+        need(j['source_location']==s['location'] and j['source_units']==s['source_units'] and j['source_plan_sha256']==s['plan']['plan_sha256'] and j['global_frames']==s['global_frames'] and j['native_range']==s['window']['native_range'],'foreign canonical source metric scene clock and roster')
+    return wp,d,source,reading,a
+
+def runtime_lane(m,files,D,ri,wit,require_lineage):
+    scoped_declaration(D,ri,RT.PLAN,RT.WORKER,RT.PLAN,RT.declaration(RT.PLAN,ri))
+    rp=exact_current(m,files,D,ri,wit,'runtime-plan',require_lineage);d=read(m,ri);r=d['scope'];wi=r['work']['id']
+    wp,work,source,reading,assembly=canonical_work(m,files,D,wi,wit,require_lineage)
+    need(r['work']==wp and r['source']==work['source'] and r['reading']==work['reading'] and wi in actual_ancestors(m,ri),'foreign runtime local source work ancestry')
+    P=OP.scope(d,rp,source,reading,m.d['source']['event'])
+    return dict(runtime=rp,metric_work=wp,metric_return=r['metric_return'],scene=r['scene'],source=d['scope']['source'],reading=d['scope']['reading'],source_event=r['source_event'],source_units=r['source_units'],source_events=r['source_events'],global_frames=r['global_frames'],global_native_range=r['local_native_range'],projected_source=r['projection_source'],projected_reading=r['projected_reader'],plan_sha256=P['plan_sha256'],plan_raw_sha256=W.sha(W.canon(P)),clock=assembly['clock'])
+
+def plans_in(D,i,plan_decls):return ({i}|declaration_ancestors(D,i))&set(plan_decls)
+def stage_scope(D,inputs,guards,construction=None,stage_id=None):
+    """Choose exact declared constructor by all selected and guard IDs, never
+    mode alone, artifact order or unrelated sibling. Ambiguous target holds."""
+    direct=set(inputs);guard=set(guards)
+    candidates=[]
+    for i,(s,o) in D.items():
+        if stage_id is not None and s['id']!=stage_id:continue
+        if s.get('diagnostic') or set(s.get('inputs',[]))!=direct or set(s.get('guard_inputs',[]))!=guard:continue
+        if construction is not None and mode(s)!=construction:continue
+        if s['id'] not in {x['id'] for x in candidates}:candidates.append(s)
+    return one_exact(candidates,'declared stage constructor with current direct and guard roster')
+
+def exact_lane_ancestry(m,roots,lane):
+    """Even a pre-ordinary metric, runtime or source-only guard can belong
+    to another scene without having an ordinary plan ancestor. Check actual
+    selected/guard ancestry and immutable semantic identity, not stage names."""
+    A=m.d['artifacts'];full=set(roots)
+    for i in list(full):full|=actual_ancestors(m,i,guards=True)
+    expected={RT.PLAN:lane['runtime']['id'],G.LM.RETURN:lane['metric_return']['id'],MW.KIND:lane['metric_work']['id'],'story-source':lane['source']['id'],'story-reading':lane['reading']['id']}
+    for k,i in expected.items():need({j for j in full if A[j]['kind']==k}<={i},'foreign exact source-local '+k+' in selected or guard ancestry')
+    for j in full:
+        if A[j]['kind']==RT.STAGE:need(semantic(m,j)=={expected[RT.PLAN],expected[G.LM.RETURN]},'foreign runtime stage scope hidden in local ancestry')
+    return full
+
+def current_delivery(m,files,D,lane,wit,require_lineage,rates,profile,plan_decls):
+    """Exact all-rate local expected intent and actual per-rate evidence.
+    Never infer the projection rate or let a local film become global."""
+    A=m.d['artifacts'];pi=lane['plan_id'];duration=lane['global_frames'][1]-lane['global_frames'][0]
+    need(profile in ('bloodshot','optical','ordinary-prop') and duration>0 and all(duration*r%24==0 for r in rates),'foreign source-local delivery profile or nonintegral local output clock')
+    slots={str(r):dict(expected_frames=duration*r//24,video=None,film=None) for r in rates}
+    result=dict(rates=slots,projection_rate=None,source_roles={},film=None)
+    noiids=[i for i,q in D.items() if q[1]['kind']=='native-obligation-intent' and tuple(q[0].get('run',[]))==NRS.NOI_WORKER and not q[0].get('diagnostic') and plans_in(D,i,plan_decls)=={pi}]
+    need(len(noiids)<=1,'ambiguous same-source local expected obligation intent')
+    if not noiids or noiids[0] not in files:
+        lane['pending'].append('native-obligation-intent');lane['pending'] += [f'film@{r}' for r in rates]+([f'video@{r}' for r in rates] if profile=='bloodshot' else []);return result
+    i=noiids[0]
+    try:
+        from studio import native_obligation_intent as NOI
+        need(D[i][1]==NOI.declaration(i),'foreign declared local expected intent path')
+        ip=exact_current(m,files,D,i,wit,'native-obligations',require_lineage)
+        exact_lane_ancestry(m,[i],lane)
+        d=read(m,i);need(d['format']==NOI.RULES and d['authority']=='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' and d['production_release'] is False and set(d['roles'])==set(NOI.ROLES) and d['roles']['plan']==lane['plan'],'foreign exact local expected obligation proof')
+        need(set(d['rates'])==set(slots) and semantic(m,i)=={q['id'] for q in d['roles'].values()},'same-scene expected intent selected role or rate roster drift')
+        for role,q in d['roles'].items():
+            j=q['id'];need(q==pin(m,j) and q['kind']==NOI.ROLES[role] and pi in ({j}|actual_ancestors(m,j)) and plans_in(D,j,plan_decls)=={pi},'foreign exact local intent role '+role)
+            NRS.exact_pin(m,j,files)
+        for r,v in slots.items():
+            actual=d['rates'][r];need(actual['fps']==int(r) and actual['frames']==v['expected_frames'],'foreign exact local expected frame count')
+        exp=d['coverage']['export'];r=exp['fps'];need(type(r) is int and str(r) in slots and exp['frames']==slots[str(r)]['expected_frames'],'exact independently witnessed local legacy projection rate missing')
+        result['projection_rate']=r;result['source_roles']={k:q['id'] for k,q in d['roles'].items()};result['source_roles']['native-obligation-intent']=i
+        lane['roles']['native-obligation-intent']=ip
+    except Exception as e:
+        lane['problems'].append(dict(role='film',id=i,reason=str(e)));return result
+    for role,work,kind,gates in [('video',NRS.VIDEO_WORKER,'video',('delivered',)),('film',NRS.FILM_WORKER.get(profile),'film',('timeline','final-decoded'))]:
+        if work is None or role=='video' and profile!='bloodshot':continue
+        all_kind=[j for j,q in D.items() if q[1]['kind']==kind and not q[0].get('diagnostic') and plans_in(D,j,plan_decls)=={pi}]
+        declared=[j for j in all_kind if tuple(D[j][0].get('run',[]))==work]
+        if set(all_kind)!=set(declared) or any(str(D[j][1].get('fps')) not in slots or type(D[j][1].get('fps')) is not int for j in declared):
+            lane['problems'].append(dict(role='film',id=role,reason='foreign/mixed-profile or extra-rate same-scene declared delivery'))
+            continue
+        for r,slot in slots.items():
+            hits=[j for j in declared if D[j][1].get('fps')==int(r)];need(len(hits)<=1,'duplicate declared local '+role+'@'+r)
+            if not hits:lane['pending'].append(role+'@'+r);continue
+            j=hits[0];v=dict(id=j,declared=True,current=False,witnessed=False);slot[role]=v
+            if j not in files:lane['pending'].append(role+'@'+r);continue
+            try:
+                path=f'visual-{r}.mov' if role=='video' else f'masters/{r}/master.mov' if profile=='bloodshot' else f'optical-masters/{r}/master.mov'
+                need(D[j][1]['path']==path,'foreign declared local per-rate output path')
+                exact_current(m,files,D,j,wit,None,require_lineage);v['current']=True
+                scope=exact_lane_ancestry(m,[j],lane);need({pi,result['source_roles']['motion']}<=scope and (role!='film' or result['source_roles']['sound'] in scope),'foreign exact local delivery source/motion/sound scope')
+                need(all(wit(j,g) for g in gates),'current independently witnessed local rate delivery missing')
+                v['witnessed']=True
+                if role=='film' and int(r)==result['projection_rate']:result['film']=j
+            except Exception as e:lane['problems'].append(dict(role='film',id=j,reason=str(e)))
+    return result
+
+def role_types():
+    return {
+        'plan':('plan-2','plan',OP.WORKER,OP.MODE),
+        'layout':('metric-layout','layout',G.WORKER,G.LAYOUT),
+        'stage':('stage','stage',G.WORKER,G.STAGE),
+        'actor-binding':(ACTOR,'ordinary-local-actor-binding','assets/scene_ordinary_actor_binding.py',ACTOR),
+        'movement':('motion','bound',MOTION_WORKER,MOTION),
+        'camera':('camera','camera',MOTION_WORKER,CAMERA),
+        # Existing registered native finishing workers; no inferred role by
+        # generic kind. Additional exact source-local finishing modes can
+        # be added once actual independently reviewed routes are enrolled.
+        'soundtrack':('soundtrack','soundtrack','finish/sound_coordinator.py','sound-stems'),
+        'pictures':('rendered','rendered','render/observed_render.py','observed-render'),
+    }
+
+def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=None,stage_id=None):
+    """Current source-local typed role registry. A witness override is only
+    for isolated test fixtures; default uses live same-process gate/receipt.
+    The local selection never declares source/physical/visual release."""
+    A=m.d['artifacts'];D=NRS.declarations(project);require_lineage=witness is None
+    wit=witness or (lambda i,g:NRS.witness_default(m,i,g))
+    out=dict(format=RULES,applicable=False,scope=None,roles={},source_roles={},rates={},projection_rate=None,pending_roles=[],problems=[],lanes=[],global_composition_verified=False,production_release=False)
+    plan_decls={i:p for i,p in D.items() if p[0].get('run')==['{py}',OP.WORKER,OP.MODE]}
+    if not plan_decls:return out
+    out['applicable']=True
+    def issue(about,why,role='plan',code='NOT ON RECORD'):
+        out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role=role))
+    try:
+        need(m.source_ok(),'current exact owner source grant required for source-local lane selection')
+        need(all(p[1]==OP.declaration(i) and not p[0].get('diagnostic') for i,p in plan_decls.items()),'foreign ordinary local plan output declaration')
+        foreign=[i for i,p in D.items() if p[1]['kind']=='plan-2' and not p[0].get('diagnostic') and i not in plan_decls]
+        need(not foreign,'ordinary local lanes cannot silently mix global/nonlocal ordinary plan declarations')
+        rates=PC.rates_of(project);out['rates']={str(r):dict(expected_frames=None,film=None,video=None) for r in rates}
+        chosen_pi=None;si=set();gi=set();st=None
+        if inputs is not None:
+            need(type(inputs) in (list,tuple,set) and len(inputs)==len(set(inputs)) and type(guards or []) in (list,tuple,set) and len(guards or [])==len(set(guards or [])),'duplicate or invalid actual constructor selection')
+            si={i for i in inputs if A[i]['kind']!='code'};gi={i for i in (guards or []) if A[i]['kind']!='code'};need(not si&gi,'selected and guard-only semantic roles overlap')
+            for i in si|gi:NRS.exact_pin(m,i,files)
+            st=stage_scope(D,si,gi,construction,stage_id)
+            pd={j for i in si for j in ({i}|actual_ancestors(m,i)) if j in plan_decls}
+            if mode(st)==OP.MODE:
+                pd={o['id'] for o in st['makes']};need(len(pd)==len(si)==1 and si==set(st['inputs']),'wrong exact ordinary local plan constructor')
+            if not pd:
+                need(not any(({i}|actual_ancestors(m,i,guards=True))&set(plan_decls) for i in gi),'ordinary local scope exists only hidden as guard')
+                out['scope']='pre-local-construction';out['constructor']=st['id'];out['selected']=sorted(si);out['guards']=sorted(gi)
+                local_ids=set(si)|set(gi)
+                for i in local_ids.copy():local_ids|=actual_ancestors(m,i,guards=True)
+                out['file_ids']=sorted(local_ids)
+                return out
+            chosen_pi=one_exact(pd,'selected ordinary source-local plan lane')
+            need(all(not (({i}|actual_ancestors(m,i,guards=True))&set(plan_decls)-{chosen_pi}) for i in gi),'foreign source-local ordinary plan hidden in guard scope')
+            need(all(not (({i}|actual_ancestors(m,i))&set(plan_decls)-{chosen_pi}) for i in si),'mixed actual source-local ordinary selected scope')
+        need(len({p[0]['inputs'][0] for p in plan_decls.values() if len(p[0].get('inputs',[]))==1})==len(plan_decls),'duplicate declaration for same current runtime source role')
+        lanes={};failures={}
+        for pi,(plan_stage,o) in plan_decls.items():
+            need(len(plan_stage.get('inputs',[]))==1 and not plan_stage.get('guard_inputs'),'ordinary local plan exact selected runtime producer only')
+            ri=plan_stage['inputs'][0]
+            scoped_declaration(D,ri,RT.PLAN,RT.WORKER,RT.PLAN,RT.declaration(RT.PLAN,ri))
+            if ri not in files:
+                out['pending_roles'].append('runtime:'+ri);continue
+            try:ctx=runtime_lane(m,files,D,ri,wit,require_lineage)
+            except Exception as e:
+                failures[pi]=str(e)
+                if pi==chosen_pi:raise
+                continue
+            sid=ctx['scene']
+            need(sid not in lanes,'duplicate declared ordinary plan for the same canonical scene')
+            if pi in files:
+                try:
+                    pp=exact_current(m,files,D,pi,wit,'plan',require_lineage)
+                    need(semantic(m,pi)=={ri} and pp['sha256']==ctx['plan_raw_sha256'] and read(m,pi)['plan_sha256']==ctx['plan_sha256'],'ordinary local plan is not the same exact source projection')
+                    ctx['plan']=pp
+                except Exception as e:
+                    failures[pi]=str(e);ctx['plan']=None
+                    if pi==chosen_pi and mode(st)!=OP.MODE:raise
+            else:ctx['plan']=None
+            ctx['plan_id']=pi;ctx['roles']={};ctx['pending']=[];ctx['problems']=[]
+            for role,(kind,gate,worker,workmode) in role_types().items():
+                hits=[i for i,q in D.items() if q[1]['kind']==kind and q[0].get('run')==['{py}',worker,workmode] and not q[0].get('diagnostic') and plans_in(D,i,plan_decls)=={pi}]
+                if role=='plan':hits=[pi]
+                elif role in ('layout','stage','actor-binding','movement','camera'):
+                    all_kind=[i for i,q in D.items() if q[1]['kind']==kind and not q[0].get('diagnostic') and plans_in(D,i,plan_decls)=={pi}]
+                    need(set(all_kind)==set(hits),'foreign generic ordinary source-local '+role+' declaration')
+                need(len(hits)<=1,'duplicate declared same-scene ordinary '+role)
+                if not hits or hits[0] not in files:ctx['pending'].append(role);continue
+                j=hits[0]
+                if role=='plan' and ctx['plan'] is None:ctx['pending'].append(role);continue
+                try:
+                    pp=exact_current(m,files,D,j,wit,gate,require_lineage)
+                    need(j==pi or (pi in actual_ancestors(m,j) and ({j}|actual_ancestors(m,j))&set(plan_decls)=={pi}),'foreign or mixed actual ordinary scene ancestry')
+                    exact_lane_ancestry(m,[j],ctx)
+                    ctx['roles'][role]=pp
+                except Exception as e:ctx['problems'].append(dict(role=role,id=j,reason=str(e)))
+            ctx['delivery']=current_delivery(m,files,D,ctx,wit,require_lineage,rates,project.get('render_mode','bloodshot'),plan_decls)
+            lanes[sid]=ctx
+        out['lanes']=list(lanes.values())
+        # One exact current whole-source M scope, independent of caller
+        # ordering. Missing canonical lanes remain explicit final blockers.
+        workids={q['metric_work']['id'] for q in lanes.values()}
+        need(len(workids)<=1,'ordinary local lanes belong to different whole-source scopes')
+        if not workids:
+            for pi,why in failures.items():issue(pi,why)
+            issue('scene-production','no current canonical source-local runtime lane');return out
+        wi=next(iter(workids));wp,work,source,reading,assembly=canonical_work(m,files,D,wi,wit,require_lineage)
+        ordered=[q['id'] for q in assembly['scenes']];need(set(lanes)<=set(ordered),'foreign local plan not present in canonical source')
+        out['lanes']=[lanes[i] for i in ordered if i in lanes]
+        out['source_work']=wp;out['source_event']=work['source_event'];out['canonical_scenes']=ordered;out['clock']=assembly['clock']
+        if inputs is None:
+            out['scope']='whole-source'
+            for pi,why in failures.items():issue(pi,why)
+            for sid in ordered:
+                if sid not in lanes:issue(sid,'canonical source scene has no current ordinary plan/runtime lane')
+            issue('whole-source-delivery','exact all-scene global composition and final independent delivery evidence mandatory; no singleton legacy projection','film')
+            return out
+        pi=chosen_pi
+        lane=one_exact([q for q in lanes.values() if q['plan_id']==pi],'current selected canonical source-local lane')
+        exact_lane_ancestry(m,si|gi,lane)
+        out['scope']='local-construction';out['scene']=lane['scene'];out['constructor']=st['id'];out['selected']=sorted(si);out['guards']=sorted(gi)
+        out['source_roles']={r:q['id'] for r,q in lane['roles'].items()};out['source_roles'].update(lane['delivery']['source_roles']);out['roles']={r:q['id'] for r,q in lane['roles'].items() if r in ('plan','movement','camera','pictures','soundtrack')}
+        out['projection_rate']=lane['delivery']['projection_rate'];out['rates']=lane['delivery']['rates']
+        if lane['delivery']['film'] is not None:out['roles']['film']=lane['delivery']['film']
+        # Restrict legacy pack to this exact lane plus immutable selected
+        # source/rig ancestry; whole-source sibling errors remain visible in
+        # the independent global roster and never become another scene's pass.
+        local_ids=set(si)|set(gi)|{lane['runtime']['id']}
+        for i in local_ids.copy():local_ids|=actual_ancestors(m,i,guards=True)
+        for q in lane['roles'].values():
+            i=q['id'];local_ids|={i}|actual_ancestors(m,i,guards=True)
+        for r in lane['delivery']['rates'].values():
+            for q in (r['video'],r['film']):
+                if q and q['current']:
+                    i=q['id'];local_ids|={i}|actual_ancestors(m,i,guards=True)
+        out['file_ids']=sorted(local_ids)
+        out['local_story']=[lane['projected_source'],lane['projected_reading']]
+        out['local_story_authority']={'runtime':lane['runtime'],'source':lane['source'],'reading':lane['reading'],'source_event':lane['source_event'],'projection_not_independent_reader':True}
+        out['local_global_frames']=lane['global_frames'];out['local_global_native_range']=lane['global_native_range']
+        for r in rates:out['rates'][str(r)]['expected_frames']=(lane['global_frames'][1]-lane['global_frames'][0])*r//24
+        out['pending_roles']=list(lane['pending'])
+        for q in lane['problems']:issue(q['id'],q['reason'],q['role'])
+        return out
+    except Exception as e:
+        out.update(scope=None,roles={},source_roles={},projection_rate=None);out.pop('file_ids',None);out.pop('local_story',None)
+        issue('scene-production',e);return out
