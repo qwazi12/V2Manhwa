@@ -57,7 +57,7 @@ class Tests(unittest.TestCase):
     def tearDownClass(c):c.tmp.cleanup()
     def test_actual_turn_author_stage_motion_replay(self):
         p,out,P=self.good;r,rep,m=self.result
-        for sid,i,gate in (('author','turn-author','author'),('proof','turn-proof','replay')):
+        for sid,i,gate in (('author','turn-author','turn-author'),('proof','turn-proof','turn-proof')):
             sr=row(rep,sid);self.assertIn(sr['state'],('RAN','CURRENT'),(sr,r.stdout[-2000:],r.stderr[-2000:]))
             self.assertEqual(sr['gates'][i][gate],'PASS',sr)
             self.assertTrue(m['artifacts'][i]['draft'])
@@ -74,6 +74,6 @@ class Tests(unittest.TestCase):
         d=self.root/'wrong';d.mkdir();pf,out,P=project(d,wrong=True,full=False);_,rep,m=run(pf,out)
         self.assertNotIn('turn-author',m['artifacts']);self.assertIn(row(rep,'author')['state'],('FAILED','BLOCKED'))
         _,out,P=self.good;m=Manifest(out/'manifest.json',project=P['name']);a=m.d['artifacts']['turn-author'];p=[q['id'] for q in a['parents']];g=next(i for i in p if i.endswith('geometry.json'))
-        m.register('turn-author',NW.AUTHOR,a['path'],parents=[i for i in p if i!=g],guard_parents=[g],draft=True)
-        self.assertEqual(GS.run_gates(m,'turn-author',PL.POLICY,GS.Ctx(R,P,m.file('turn-author'),m=m,id='turn-author'))['author'],'FAIL')
+        m.register('turn-author',NW.AUTHOR,a['path'],parents=[i for i in p if i!=g],guard_parents=[g,*[q['id'] for q in a.get('guard_parents',[])]],draft=True)
+        self.assertEqual(GS.run_gates(m,'turn-author',PL.POLICY,GS.Ctx(R,P,m.file('turn-author'),m=m,id='turn-author'))['turn-author'],'FAIL')
 if __name__=='__main__':unittest.main(verbosity=2)
