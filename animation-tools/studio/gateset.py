@@ -995,6 +995,10 @@ from studio import provider_terminal_stage as PT
 for _terminal_kind in ['provider-terminal-delivery-evidence','provider-terminal-attestation']:
     ROUTES.setdefault(_terminal_kind,{})[PT.GATE]=(PT.gate,list(dict.fromkeys(PT.CODE+PROVIDERLIVE)))
 
+from studio import provider_settlement_stage as PBS
+for _settlement_kind in ['provider-billing-record','provider-charge-source','provider-charge-attestation','provider-settlement-attestation']:
+    ROUTES.setdefault(_settlement_kind,{})[PBS.GATE]=(PBS.gate,list(dict.fromkeys(PBS.CODE+PROVIDERLIVE)))
+
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

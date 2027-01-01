@@ -1,7 +1,7 @@
 """Unsigned declaration and receipt-shape tests. Only temporary text and JSON.
 
 No registered returns, signing, media files, journal access or worker calls.
-Absent billing and settlement producers are structural test doubles, never approved inputs.
+The runner declares every billing stage. No returned evidence has been approved.
 """
 from copy import deepcopy
 from pathlib import Path
@@ -26,25 +26,20 @@ def _base(test):
     budget,ledger = (added[k] for k in TD.POSITIONS)
     preflight = added[TD.PREFLIGHT]
 
-    def metadata(i,kind,parents,worker='absent-billing-projection.py'):
-        # No stage is run. These approved-shape edges supply no file, authority
-        # or witness and can never be consumed through the live entry point.
-        p['stages'].append(dict(id=i,department=TD.DEPT,needs=parents,inputs=list(parents),
-                                run=['{py}',worker],makes=[dict(id=i,kind=kind,path=i+'.json')]))
-        s['auxiliary'].append(i)
-        return i
-
     executor = added['scene-design-executor']
     auth = added['scene-design-authorization']
     test.assertEqual(F.R.stage(p,auth)['inputs'],
                      [TD.JOB,request,budget,preflight,added['scene-design-readiness'],ledger])
     test.assertEqual(F.R.stage(p,added['scene-design-started'])['inputs'],[auth,executor])
     content,terminal = added['scene-design-terminal-content'],added['scene-design-terminal']
-    record = metadata('billing-record','provider-billing-record',[auth])
-    bill = metadata('billing','provider-charge-source',[auth,request,record])
-    charge = metadata('charge',DR.EVIDENCE['charge_evidence'],[auth,terminal,bill])
-    metadata('settled',DR.EVIDENCE['settlement_attestation'],[auth,terminal,charge,content])
-    s['project_sha256'] = PC.digest(p)
+    from studio import provider_settlement_stage as PBS
+    record,bill,charge,settled = [added[k] for k in PBS.roles(TD.ROLE)]
+    test.assertEqual(F.R.stage(p,record)['guard_inputs'],[terminal])
+    for i,inputs in [(record,[auth]),(bill,[auth,request,record]),(charge,[auth,terminal,bill]),
+                     (settled,[auth,terminal,charge,content])]:
+        test.assertEqual(F.R.stage(p,i)['inputs'],inputs)
+        test.assertTrue(PBS.verify_declaration(p,F.R.stage(p,i)))
+    test.assertEqual(s['project_sha256'],PC.digest(p))
     return home,p,s,jobs
 
 
@@ -81,7 +76,11 @@ class Tests(unittest.TestCase):
         self.assertEqual(hold['blocker'],'CURRENT_SETTLED_DESIGN_REQUIRED')
         self.assertFalse(hold['proposal'] or hold.get('proposals') or hold['execution_authorized']
                          or hold['provider_authorized'] or hold['media_authorized'])
-        self.assertFalse(T.applies(result['project']))
+        no_settlement = deepcopy(result['project'])
+        no_settlement['stages'] = [s for s in no_settlement['stages'] if not any(
+            o['kind']==DR.EVIDENCE['settlement_attestation'] for o in s.get('makes',()))]
+        self.assertFalse(T.applies(no_settlement))
+        self.assertTrue(T.applies(result['project']))
         self.assertFalse(T._declared(T._graph(result['project'],h)))
         h,p,s,jobs = _base(self)
         self.assertTrue(T.applies(p))
@@ -148,8 +147,10 @@ class Tests(unittest.TestCase):
             if change=='diagnostic':
                 by[by[started]['inputs'][0]]['diagnostic'] = True
             if change=='settlement':
-                by['settled']['inputs'].remove('charge')
-                by['settled']['needs'].remove('charge')
+                settlement = by[next(i for i in by[first]['inputs'] if i.startswith('provider-settlement-attestation-'))]
+                charge, = [i for i in settlement['inputs'] if i.startswith('provider-charge-attestation-')]
+                settlement['inputs'].remove(charge)
+                settlement['needs'].remove(charge)
             if change=='guard':
                 terminal = next(i for i in by[first]['inputs'] if i in by and any(
                     o['kind']==DR.EVIDENCE['terminal_attestation'] for o in by[i].get('makes',())))
@@ -158,8 +159,10 @@ class Tests(unittest.TestCase):
             if change=='missing-start':
                 other['stages'].remove(by[started])
             if change=='missing-billing':
-                by['billing']['inputs'].remove('billing-record')
-                by['billing']['needs'].remove('billing-record')
+                bill, = [st for st in by.values() if st['id'].startswith('provider-charge-source-')]
+                record, = [i for i in bill['inputs'] if i.startswith('provider-billing-record-')]
+                bill['inputs'].remove(record)
+                bill['needs'].remove(record)
             with self.subTest(change=change),self.assertRaises(ValueError):
                 T.validate(other,h,jobs)
 

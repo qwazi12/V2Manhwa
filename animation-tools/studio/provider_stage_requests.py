@@ -324,7 +324,9 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     start={key for key,kind in kinds.items() if kind in ['provider-process-start-attestation']}
     from studio import provider_terminal_stage as PT
     terminal={key for key,kind in kinds.items() if kind in ['provider-terminal-delivery-evidence','provider-terminal-attestation']}
-    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions-preflights-readiness-eligibility-terminal-start)
+    from studio import provider_settlement_stage as PBS
+    settlement={key for key,kind in kinds.items() if kind in ['provider-billing-record','provider-charge-source','provider-charge-attestation','provider-settlement-attestation']}
+    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions-preflights-readiness-eligibility-settlement-terminal-start)
     if supplied:
         raise PC.ContractError('No supported provider binding in automatic setup for '+', '.join(supplied))
     result = []
@@ -385,4 +387,5 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     result=RD.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
     result=AE.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
     result=RT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
-    return PT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
+    result=PT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
+    return PBS.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)

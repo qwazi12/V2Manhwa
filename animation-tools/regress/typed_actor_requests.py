@@ -98,26 +98,34 @@ class Tests(unittest.TestCase):
             self.assertIn(one('c2-sheet-signature'),by[one('character-sheet')]['inputs'])
             self.assertNotIn('design-adoption@'+target['source_entity'],rows)
         self.assertEqual(sum(o['kind']==DR.PACK_KIND for st in by.values() for o in st.get('makes',[])),1)
-        # No trusted billing producers exist in this synthetic base. Exercise
-        # real compose and check the runner reports only those original faults.
+        # Every upstream stage must now pass the actual project loader before composition.
         a = D.F.ref(h,'actor-project.json',p)
         b = D.F.ref(h,'actor-requests.json',dict(format=T.DG.RULES,requests=result['requests']))
-        def refusals(item):
-            with self.assertRaises(T.RUN.Invalid) as caught:
-                T.RUN.load(item['path'],None,expected_project_sha=item['sha256'])
-            return caught.exception.args[0]
-        faults = refusals(a)
-        self.assertTrue(any('billing-record:' in reason and 'selected direct inputs' in reason for reason in faults),faults)
         doc = result['project']
-        self.assertEqual(refusals(D.F.ref(h,'actor-graph.json',doc)),faults)
+        for ref,expected in ((a,p),(D.F.ref(h,'actor-graph.json',doc),doc)):
+            loaded,_,_ = T.RUN.load(ref['path'],None,expected_project_sha=ref['sha256'])
+            self.assertEqual(loaded,expected)
         target = h/'actor-proposal.json'
         stdout,stderr = io.StringIO(),io.StringIO()
         with contextlib.redirect_stdout(stdout),contextlib.redirect_stderr(stderr):
             rc = D.F.APP.main(['compose','--project',a['path'],'--project-sha256',a['sha256'],
                                '--requests',b['path'],'--requests-sha256',b['sha256'],'--output',str(target)])
+        self.assertEqual(rc,0,stderr.getvalue())
+        self.assertEqual(PC.strict(target.read_bytes()),doc)
+        broken = deepcopy(p)
+        settled, = [row for row in broken['stages'] if any(
+            o['kind']==DR.EVIDENCE['settlement_attestation'] for o in row.get('makes',()))]
+        settled['inputs'].pop()
+        wrong = D.F.ref(h,'bad-billing.json',broken)
+        with self.assertRaises(T.RUN.Invalid):
+            T.RUN.load(wrong['path'],None,expected_project_sha=wrong['sha256'])
+        refused = h/'refused.json'
+        with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(stderr):
+            rc = D.F.APP.main(['compose','--project',wrong['path'],'--project-sha256',wrong['sha256'],
+                               '--requests',b['path'],'--requests-sha256',b['sha256'],'--output',str(refused)])
         self.assertEqual(rc,2,stderr.getvalue())
         self.assertIn('REFUSED:',stderr.getvalue())
-        self.assertFalse(target.exists())
+        self.assertFalse(refused.exists())
         self.assertEqual(T.after_run(None,p,h,None,s['project_sha256'],[])['status'],'HELD')
         scope = T.runtime_scope(doc,h)
         replay = T.continuation(doc,h,scope,jobs,pack,pins)

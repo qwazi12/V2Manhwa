@@ -78,7 +78,9 @@ def _selection(project,graph):
     _,bill = find('provider-billing-record',auth,[auth])
     _,source = find('provider-charge-source',auth,[auth,rid,bill])
     charge = take('charge_evidence',auth,[auth,terminal,source])
-    take('settlement_attestation',auth,[auth,terminal,charge,content])
+    settled = take('settlement_attestation',auth,[auth,terminal,charge,content])
+    from studio import provider_settlement_stage as PBS
+    need(PBS.verify_declaration(project,by[owners[settled]]),'foreign settlement or incomplete billing chain')
     return ids,owners,rid
 
 
@@ -283,7 +285,12 @@ def _live(m,project,graph,*,run=None,packet=False):
          'authorization did not cover this shared request')
     for name,gate in SIGNED.items():
         AT.signed(m,rec[ids[name]][1],gate,gate+'-1')
-    charge,settled = read(ids['charge_evidence']),read(ids['settlement_attestation'])
+    from studio import provider_settlement_stage as PBS
+    charge = PBS.verified(m,project,ids['charge_evidence'])
+    settled = PBS.verified(m,project,ids['settlement_attestation'])
+    need(PC.canon(charge)==PC.canon(read(ids['charge_evidence']))
+         and PC.canon(settled)==PC.canon(read(ids['settlement_attestation'])),
+         'charge or settlement differs from current verified records')
     roster = _receipts(project,jobs,auth,read(ids['terminal_evidence']),charge)
     from studio import provider_terminal_stage as PT
     terminal = PT.verified(m,project,ids['terminal_attestation'])
