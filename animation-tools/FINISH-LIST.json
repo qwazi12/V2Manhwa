@@ -1820,7 +1820,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
         }
       ]
     },
@@ -1838,7 +1840,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
         }
       ]
     },
@@ -2008,7 +2012,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
         }
       ]
     },
@@ -3540,6 +3546,66 @@
         }
       ]
     },
+    "role/component-tool-provider-auth-attestation": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open",
+      "variants": [
+        {
+          "department": "character-design",
+          "kinds": {
+            "provider-auth-attestation": 1
+          },
+          "mode": "production",
+          "optional": false,
+          "profiles": "p02",
+          "rate": null,
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
+        }
+      ]
+    },
+    "role/component-tool-provider-billing-attestation": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open",
+      "variants": [
+        {
+          "department": "character-design",
+          "kinds": {
+            "provider-billing-attestation": 1
+          },
+          "mode": "production",
+          "optional": false,
+          "profiles": "p02",
+          "rate": null,
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
+        }
+      ]
+    },
+    "role/component-tool-provider-quota-attestation": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open",
+      "variants": [
+        {
+          "department": "character-design",
+          "kinds": {
+            "provider-quota-attestation": 1
+          },
+          "mode": "production",
+          "optional": false,
+          "profiles": "p02",
+          "rate": null,
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
+        }
+      ]
+    },
     "role/continuity-author-review": {
       "owner": "Scenes",
       "stage": 2,
@@ -4204,7 +4270,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
         }
       ]
     },
@@ -4222,7 +4290,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
         }
       ]
     },
@@ -4392,7 +4462,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
         }
       ]
     },
@@ -4997,6 +5069,105 @@
           "rate": null,
           "workers": [
             "world/environment_art_returns.py"
+          ]
+        }
+      ]
+    },
+    "role/environment-provider-auth-attestation": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "variants": [
+        {
+          "department": "background",
+          "kinds": {
+            "provider-auth-attestation": 1
+          },
+          "mode": "production",
+          "optional": false,
+          "profiles": "p09",
+          "rate": null,
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
+        },
+        {
+          "department": "background",
+          "kinds": {
+            "provider-auth-attestation": 1
+          },
+          "mode": "production",
+          "optional": true,
+          "profiles": "p12",
+          "rate": null,
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
+        }
+      ]
+    },
+    "role/environment-provider-billing-attestation": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "variants": [
+        {
+          "department": "background",
+          "kinds": {
+            "provider-billing-attestation": 1
+          },
+          "mode": "production",
+          "optional": false,
+          "profiles": "p09",
+          "rate": null,
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
+        },
+        {
+          "department": "background",
+          "kinds": {
+            "provider-billing-attestation": 1
+          },
+          "mode": "production",
+          "optional": true,
+          "profiles": "p12",
+          "rate": null,
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
+        }
+      ]
+    },
+    "role/environment-provider-quota-attestation": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "variants": [
+        {
+          "department": "background",
+          "kinds": {
+            "provider-quota-attestation": 1
+          },
+          "mode": "production",
+          "optional": false,
+          "profiles": "p09",
+          "rate": null,
+          "workers": [
+            "studio/provider_attestation.py"
+          ]
+        },
+        {
+          "department": "background",
+          "kinds": {
+            "provider-quota-attestation": 1
+          },
+          "mode": "production",
+          "optional": true,
+          "profiles": "p12",
+          "rate": null,
+          "workers": [
+            "studio/provider_attestation.py"
           ]
         }
       ]
@@ -28386,6 +28557,14 @@
       "kinds": [
         "provider-charge-attestation"
       ],
+      "owner": "Review",
+      "required_role": "reviewer",
+      "role": "reviewer",
+      "stage": 4,
+      "state": "open"
+    },
+    "signoff/provider-attestation-input": {
+      "kinds": [],
       "owner": "Review",
       "required_role": "reviewer",
       "role": "reviewer",

@@ -5,7 +5,7 @@ MODES={'environment-art-intent-request':'environment-art-intent-request','enviro
 def counts(*k):
     from collections import Counter
     return dict(Counter(k))
-def build(r,source_mode,tools,attests,*,supplied=False):
+def build(r,source_mode,tools,*,supplied=False):
     def v(n,k,**kw):return r(n,'background',k,**kw)
     def t(n,k,**kw):return v('environment-'+n,k,**kw)
     request=v('background-layout-authoring-request','background-layout-authoring-request',direct=('source-normalized','character-source-context','plan','stage','motion','camera','picture','world-directives'),workers=('world/native_layout_authoring.py',),exact_parents=counts('story-source','original-story-source-record' if source_mode=='typed-text' else 'chapter-source-record','plan-2','stage','motion','camera','picture-plan','world-directives'))
@@ -31,6 +31,7 @@ def build(r,source_mode,tools,attests,*,supplied=False):
     ex=t('executor','provider-executor-attestation',any_anc=(pr,),many=True)
     ready=t('studio-readiness','studio-readiness',any_anc=(ex,),many=True)
     budget=t('budget','provider-budget',any_=(pr,),many=True,exact_parents=counts('provider-request'))
+    attests=tuple(t(k,k,many=True) for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'))
     flight=t('preflight','provider-preflight',any_=(pr,*attests),many=True,exact_parents=counts('provider-request','provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'))
     readiness=t('readiness','provider-readiness',any_=(pr,ready),many=True,exact_parents=counts('provider-request','studio-readiness'))
     led=t('ledger','provider-ledger',any_=(pr,budget),many=True)

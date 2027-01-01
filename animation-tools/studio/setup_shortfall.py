@@ -31,12 +31,16 @@ def _bound(rule, req, bound, graph, profile):
             continue
         need(rule.mode in ('production','diagnostic') and not APP.RUN.media_stage(st),
              'unexpected non-metadata stage')
-        for keys,actual,choices in ((rule.direct,selected[sid],rule.any_direct),
+        for keys,actual,choices in ((rule.direct,selected[sid],rule.any_direct+rule.per_request),
                                     (rule.guard_direct,guards[sid],())):
             mandatory = [k for k in keys if not req[k].optional or k in bound]
             need(all(k in bound for k in mandatory),'missing predecessor for '+rule.id)
             expected = {o['id'] for k in mandatory for dep in bound[k] for o in out[dep]}
             alternatives = {o['id'] for k in choices for dep in bound.get(k,[]) for o in out[dep]}
+            if actual is selected[sid] and rule.kinds==(('provider-request',1),):
+                job=next(iter(actual))
+                job_sid=actual[job][0]
+                expected.update(selected[job_sid])
             need(expected <= set(actual) <= expected | alternatives
                  and (not choices or set(actual) & alternatives), 'changed selected or guarded parents')
         need(all(k in bound and set(bound[k]) <= anc[sid] for k in rule.ancestors if not req[k].optional)
@@ -98,6 +102,9 @@ def measure(entry, entry_sha256, report_path, report_sha256):
     graph = PC.project_structure(project,APP.RUN.PL.POLICY,PC.ROOT,home)
     bound = scope['bindings']
     req = PC.requirements('typed-text',cast=scope['cast'],rates=scope['rates'],**work['profile'])
+    from studio import provider_stage_requests as PS
+    need(not list(PS.request_faults(req,bound,graph,home)) and not list(PS.attestation_faults(req,bound,graph,home)),
+         'provider bindings do not cover the exact current jobs and requests')
     forced = set(PC.ordinary_prop_chain_missing({},profile['render_mode']))
     held = {r['role']:r['status'] for r in closed['remaining']}
     groups, roles, department_orders = {}, {}, {}
