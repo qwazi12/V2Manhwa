@@ -127,7 +127,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','chapter_scene_pipeline','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_pipeline','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','chapter_scene_pipeline','chapter_scene_source_authority','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_pipeline','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -198,6 +198,8 @@ def create(spec_bytes,spec_sha256,home):
         project=dict(name=s['name'],fps=fps,source=dict(origin='caller-pinned factory source '+sr['sha256'],note='source integrity diagnostic only; no release permission granted'),stages=stages)
         return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=dict(authority='SOURCE_INTEGRITY_READER_PREPARATION_ONLY',production_eligible=False),holds=holds,inputs=inputs,stage_ids=[r['id'] for r in stages])
     chapter_pipeline=s.get('chapter_scene_pipeline',False);need(type(chapter_pipeline) is bool,'chapter_scene_pipeline must be boolean')
+    chapter_authority=s.get('chapter_scene_source_authority',False);need(type(chapter_authority) is bool and (not chapter_authority or chapter_pipeline),'chapter source work requires exact explicit canonical chapter scene pipeline')
+    need(type(s.get('chapter_coverage',False)) is bool,'chapter coverage flag must be explicit boolean')
     if chapter_pipeline:need(q is not None and not any(s.get(k) is not None for k in ('plan','scene_plan','scene_native_plan','metric_layout','metric_constraints','adaptive_layout','world_directives','narration','audio_intent')) and not s.get('derive_plan') and not s.get('retime_narration'),'chapter source-local opt-in excludes supplied global plan, layout, world or narration; independent local evidence required')
     source_replay=None;chapter_cov=s.get('chapter_coverage',False) or chapter_pipeline;scene_native=s.get('scene_native_plan') is not None or chapter_pipeline;derive_plan=s.get('derive_plan',False);need(type(derive_plan) is bool and not (derive_plan and (s.get('plan') is not None or s.get('scene_plan') is not None)),'derive_plan excludes supplied candidate or multi-scene route')
     need(not scene_native or (q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and s.get('plan') is None and not s.get('retime_narration')),'native scene natural source requires canonical multi-location chapter with independent reading and no fixed retime')
@@ -421,6 +423,17 @@ def create(spec_bytes,spec_sha256,home):
         for local in schedule['scenes']:
             i=CNR.out_id(CNR.LOCAL,local['scene']);stage(i,'planning',[k],['plan/chapter_native_record.py',CNR.LOCAL],[output(i,CNR.LOCAL,i+'.json')]);stages[-1]['inputs']=[k]
         hold('scene-native-schedule','native scene plans use a new natural duration proposal, not measured narration or approved chapter timeline')
+        if chapter_authority:
+            from series import chapter_scene_asset_source as CAS
+            from plan import chapter_scene_metric_scope as CLMS
+            need(chapter_pipeline and reviewref is not None and attestref is not None and Rv.get('recorded_as')=='live' and Rv.get('review') and not Rv['unresolved'],'current independently reviewed/accountable canonical chapter reading required before private source authority work')
+            for st in stages:
+                if st['id'] in (source_replay,'series-research','source-normalization','reading-normalization',work_order_stage,'series-research-continuity'):st['diagnostic']=False
+            stage(CAS.SOURCE,'character-design',[sr['stage'],source_replay,'series-research','source-normalization','reading-normalization'],[CAS.WORKER,CAS.SOURCE],[CAS.declaration(CAS.SOURCE,CAS.SOURCE)]);stages[-1]['inputs']=[sr['id'],'chapter-source-record','series-research','story-source','story-reading'];stages[-1]['diagnostic']=False
+            stage(CAS.WORK,'character-design',[CAS.SOURCE],[CAS.WORKER,CAS.WORK],[CAS.declaration(CAS.WORK,CAS.WORK)]);stages[-1]['inputs']=[CAS.SOURCE];stages[-1]['diagnostic']=False
+            stage(CLMS.KIND,'planning',[CAS.WORK,CNR.SCHEDULE,COV.KIND],[CLMS.WORKER,CLMS.MODE],[CLMS.declaration(CLMS.KIND)]);stages[-1]['inputs']=[CAS.WORK,CNR.SCHEDULE,COV.KIND]
+            hold(CLMS.KIND,'private current authorized canonical source, independent reader and actual source work gates; exact local intrinsic, metric calibration, measured narration and physical review separately required')
+
     # Existing narration bytes are staged before motion only when explicitly
     # requested. No synthesis, alignment inference or stale metric rebinding.
     intent=None; narration_ready=False; rr=[];nr=None
