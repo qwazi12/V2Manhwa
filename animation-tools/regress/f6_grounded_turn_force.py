@@ -138,6 +138,50 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):F.semantic_proof(q)
         q=copy.deepcopy(second);q['parents']['layout']['version']=True
         with self.assertRaises(ValueError):F.semantic_proof(q)
+class MixedCastControls(unittest.TestCase):
+    def test_real_mixed_cast_recheck_all_rigs_calibrate_turn_only(self):
+        from regress.f6_grounded_turn import fixture
+        from regress.f6_foot_roll import fixture as foot
+        import f6_motion as M0
+        from motion import stage as ST,solve as SOL,grounded_turn as GT
+        from regress.f6_motion_worker import layout_doc
+        with tempfile.TemporaryDirectory() as td:
+            h=Path(td);_,L,_,rigs,a=fixture(h,0)
+            P=M0.planner.make(M0.story.text_source('In a shop, a clerk waits near a clock. A guard waits. The clerk turns toward the clock.'),seconds=5,delivery_rates=(24,48,60))
+            prior=a['id'];a=next(v for v in P['actions'] if v['verb']=='turn')
+            q=L['requests'].pop(prior);q['params'][GT.PARAM]['plan_sha256']=P['plan_sha256'];q['params'][GT.PARAM]['action']=a['id'];L['requests'][a['id']]=q
+            _,r=foot(h,1);rigs['small']=str(r);L['people']['guard']=dict(skeleton='small',at=[-2.,1.],surface='shop_ground',facing=155.)
+            S=ST.from_plan(P,L);M,why=SOL.solve(S,rigs);self.assertIsNotNone(M,why);self.assertEqual(M['solver']['independent_native_checks']['failed'],0);self.assertEqual(set(M['skeletons']),{'clerk','guard'})
+            m=Manifest(h/'manifest.json',project='mixed-cast-diagnostic')
+            pp=write(h/'plan.json',P);lp=write(h/'layout.json',layout_doc(P,pp.read_bytes(),L));sp=write(h/'stage.json',S);mp=write(h/'motion.json',M)
+            sem=['plan','layout','stage','clerk-rig','guard-rig','model','motion']
+            for i,k,f,parents in (('plan','plan-2',pp,()),('layout','metric-layout',lp,('plan',)),('stage','stage',sp,('plan','layout')),('clerk-rig','skeleton',Path(rigs['tall']),()),('guard-rig','skeleton',Path(rigs['small']),()),('model','data',W.MODEL,()),('motion','motion',mp,tuple(sem[:-1]))):
+                m.register(i,k,str(f),parents=list(parents),draft=False)
+            code=list(A.required_code(A.WORK));cids=['src:'+x for x in code];m.register_source_batch([(i,'code',str(R/v)) for i,v in zip(cids,code)]);ids=sem+cids
+            scope,_,_,_=A.replay_non_draft_source_roles(m,ids)
+            self.assertEqual(set(scope['scene_rigs']),{'clerk','guard'});self.assertEqual(set(scope['rigs']),{a['id']});self.assertEqual(scope['rigs'][a['id']],scope['scene_rigs']['clerk'])
+            self.assertEqual(set(scope['parents']),set(sem))
+            self.assertEqual(set(scope['recipe']['turns']),{a['id']})
+            q=G.build(A.entries(m,ids,[]),diagnostic=True);f=write(h/'proof.json',q);m.register('proof',G.KIND,str(f),parents=ids,draft=True)
+            live=G.gate(ctx(m,'proof'));self.assertEqual(live[0]['verdict'],'PASS',live)
+            with patch.object(A.N,'live',return_value=dict(disposable_actual_callback=F.sha(live))):
+                d=A.diagnostic_work_payload(m,sem+['proof'])
+            self.assertEqual(d['scope']['scene_rigs'],scope['scene_rigs']);self.assertEqual(d['scope']['rigs'],scope['rigs'])
+            self.assertEqual(d['scope']['recipe'],scope['recipe'])
+            rig=Path(rigs['tall']);sk=SK.load(rig);order=scope['recipe'];actor=order['turns'][a['id']];body=body_model(sk,'clerk',rig)
+            cal=dict(format=F.FORMAT,source_kind='SYNTHETIC_NUMERIC',recipe_sha256=F.sha(order),actor='clerk',action=a['id'],rig_sha256=actor['rig_sha256'],body_parcels=body,sole_pressure_Pa={'L':250000.,'R':250000.},normal_capacity_N={'L':sk.data['mass_kg']*20.,'R':sk.data['mass_kg']*20.},ground_friction=.65,sole_contact_m={s:dict(max_gap_m=.006,max_compression_m=.001) for s in 'LR'},ground_material=actor['ground_material'])
+            numeric=F.numeric(S,M,order,{a['id']:cal},h);self.assertEqual(set(numeric['turns']),{a['id']});self.assertTrue(numeric['full_numeric_coverage']);self.assertFalse(numeric['production_eligible'])
+            self.assertTrue(A.production_hold(m,['motion'],[]))
+            with self.assertRaises(ValueError):F.numeric(S,M,order,{a['id']:cal,'idle-guard':cal},h)
+            with self.assertRaisesRegex(ValueError,'scene rig'):A.replay_non_draft_source_roles(m,[i for i in ids if i!='guard-rig'])
+            with self.assertRaisesRegex(ValueError,'actor roster'):A.scene_rig_roles(m,sem,S,dict(M,skeletons={'clerk':M['skeletons']['clerk']}),'motion')
+            # No foreign extra rig or same-byte aliased role; current source
+            # actual motion must directly select both exact rig artifacts.
+            foreign=write(h/'foreign-rig.json',{'fixture':True});m.register('foreign-rig','skeleton',str(foreign),draft=False)
+            with self.assertRaisesRegex(ValueError,'foreign or missing'):A.replay_non_draft_source_roles(m,ids+['foreign-rig'])
+            m.register('motion','motion',str(mp),parents=[i for i in sem[:-1] if i!='guard-rig'],guard_parents=['guard-rig'],draft=False)
+            with self.assertRaisesRegex(ValueError,'direct native motion input'):A.replay_non_draft_source_roles(m,ids)
+            print('mixed cast full native F3',M['solver']['independent_native_checks']['failed'],'actors',sorted(scope['scene_rigs']),'calibration actions',list(numeric['turns']),'held numeric ticks',len(numeric['failures']),flush=True)
 class GuardControls(unittest.TestCase):
     def test_explicit_guard_scope_and_work_articulation_roster(self):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup);h=Path(temp.name)
@@ -173,6 +217,19 @@ class GuardControls(unittest.TestCase):
             indirect=write(h/'indirect.json',{'format':'guard-only-fixture'})
             m.register('indirect','data',str(indirect),parents=['rig'],guard_parents=['motion'],draft=False)
             self.assertRaises(ValueError,A.verified_qualification_guards,m,['indirect'],['authority'])
+    def test_articulation_scope_includes_nonturning_scene_rig(self):
+        from gates import bodies as B
+        with tempfile.TemporaryDirectory() as td:
+            h=Path(td);m=Manifest(h/'manifest.json',project='mixed-art-guard-roles')
+            for i in ('clerk','guard'):
+                f=write(h/(i+'.json'),{'fixture':i});m.register(i,'skeleton',str(f),draft=False)
+                f=write(h/(i+'-art.json'),dict(format='articulation-2',skeleton=A.N.pin(m,i)));m.register(i+'-art','articulation',str(f),parents=[i],draft=False)
+            # The real source/articulation gate stays unavailable on this
+            # fixture; mock only tests exact guard role and cardinality.
+            with patch.object(B,'guarded_articulation',return_value=True):
+                self.assertRaises(ValueError,A.articulation_guards,m,['clerk','guard'],['clerk-art'],A.WORK)
+                self.assertEqual(A.articulation_guards(m,['clerk','guard'],['clerk-art','guard-art'],A.WORK),{'clerk':'clerk-art','guard':'guard-art'})
+            self.assertRaises(ValueError,A.articulation_guards,m,['clerk','guard'],['clerk-art','guard-art'],A.WORK)
 class MathControls(unittest.TestCase):
     def test_paired_math_contact_wrench_and_observed_trace(self):
         # Nonzero yaw torque from actual mathematically defined bilateral

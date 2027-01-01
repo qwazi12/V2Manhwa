@@ -98,3 +98,19 @@ roots, approved live rig/plan and independent work/review/authority gates.
 Any changed measurement content, timing, geometry, model or actual motion
 requires a new exact measurement recipe. Recipe-1 records are not silently
 migrated or accepted as recipe-2.
+
+## Multi-actor native scene scope
+
+Version 3 actual work/review/authority and version 2 diagnostic work use
+`scope.scene_rigs` for **every** actual actor in the selected stage and
+native motion. Every rig must be the exact directly selected motion
+parent, matching the actual rig content and native path. Current source
+and articulation checks apply to all direct rig roles, including actors
+who remain idle, and the independent F3 replay receives the entire scene.
+The force recipe and `scope.rigs` remain restricted to the actual authored
+turn action/actor subset. Only those actions may have force calibration and
+measurement records, and the authority runner materializes all native
+rigs before independently evaluating that restricted force subset. A
+foreign/guard-only rig or a missing non-turning scene rig fails; idle
+actors do not inherit turning force authority. Older receipts require
+regeneration and are not accepted as the new authority formats.
