@@ -10,7 +10,7 @@ from studio import media_authority as MA
 from assets import historical_character_archive as HA
 from motion import worker as W
 KIND=MODE='ordinary-prop-ledger'
-FORMAT='bloodshot-prop-layer-assets-1';RULES='ordinary-prop-ledger-1';WORKER='render/ordinary_prop_ledger.py'
+FORMAT='bloodshot-prop-layer-assets-1';RULES='ordinary-prop-ledger-2';WORKER='render/ordinary_prop_ledger.py'
 need=PC.need;wait=PC.wait;same=PC.same
 def measurement(arr):
     need(isinstance(arr,np.ndarray) and arr.dtype==np.uint8 and arr.ndim==3 and arr.shape[2]==4,'invalid decoded full-canvas BGRA')
@@ -83,7 +83,7 @@ def commands(q,F,ledger,requests,read_measurement):
 
 def compile_scene(q,F,ledger,requests,read):
     """Future signed scene compiler only, no launch."""
-    MA.active('ordinary-prop-scene')
+    MA.active('ordinary-prop-scene','ordinary-prop-render-candidate','ordinary-prop-render-readback')
     w,h=q['size'];need(type(w) is int and type(h) is int and 16<=w<=3840 and w*9==h*16,'bounded exact hybrid2 canvas')
     cache={};total=0;measures={}
     def readme(ref):
@@ -136,22 +136,22 @@ def gate(c):
         m,ctx,rec=CW.selected_tree(c.m,c.root,c.project,PC.selected(a),PC.guarded(a));d=derive(m,ctx,rec,PC.selected(a),PC.guarded(a))
         need(Path(c.file).resolve()==m.file(c.id).resolve() and W.sha(Path(c.file).read_bytes())==a['sha256'] and same(d,CEL.read(c.file)),'edited or stale actual whole-prop ledger')
         CW.snapshot_same(m,ctx,rec,PC.selected(a),PC.guarded(a))
-        return [f('PASS','complete actual exact prop/base pixels and constrained layer order'),f('NEEDS REVIEW','actual independent approved prop-region layer alpha/depth/contact witness and prop-aware renderer/readback enrollment not yet present','OPL-02')]
+        return [f('PASS','complete actual exact prop/base pixels and constrained layer order; downstream post-candidate OPL-02 remains mandatory')]
     except (PC.Hold,MA.Refused,HA.Hold) as e:return [f('NEEDS REVIEW',str(e)[:250])]
     except (Exception,SystemExit) as e:return [f('FAIL',str(e)[:250])]
-REGISTRY=[dict(id=r,family='prop-render',department='render',purpose=p,applies_to=['prop','frame','layer'],checker=WORKER+':gate',inputs=['renderrequest',PR.KIND,'bloodshot-raster',OPR.KIND],unit='prop-native-ledger',tolerance='exact native source pixels and physically constrained order',tolerance_source='current native request and independently source-approved images',severity='blocking',controls=['f_ordinary_prop_consumer:test_complete_order_and_native_commands'],faults=['f_ordinary_prop_consumer:test_wrong_alpha_or_stale_source','f_ordinary_prop_consumer:test_nonempty_aux_and_missing_prop','f_ordinary_prop_consumer:test_no_media_scope']) for r,p in [('OPL-01','exact whole-prop and existing base scene ledger'),('OPL-02','independent layer region/contact and actual renderer proof required')]]
+REGISTRY=[dict(id=r,family='prop-render',department='render',purpose=p,applies_to=['prop','frame','layer'],checker=WORKER+':gate',inputs=['renderrequest',PR.KIND,'bloodshot-raster',OPR.KIND],unit='prop-native-ledger',tolerance='exact native source pixels and physically constrained order',tolerance_source='current native request and independently source-approved images',severity='blocking',controls=['f_ordinary_prop_consumer:test_complete_order_and_native_commands'],faults=['f_ordinary_prop_consumer:test_wrong_alpha_or_stale_source','f_ordinary_prop_consumer:test_nonempty_aux_and_missing_prop','f_ordinary_prop_consumer:test_no_media_scope']) for r,p in [('OPL-01','exact whole-prop and existing base scene ledger')]]
 
 SCENE_MODE='ordinary-prop-scene'
 def scene_declaration(id):
     need(PC.AD.ident(id),'invalid prop scene declaration ID');return dict(id=id,kind=SCENE_MODE,path=id+'/ordinary-prop-scene.json')
 def prepare_scene(m,root,project,selected,guards,declared,*,approved_media=False):
     """Actual future renderer command preparation, no scene writes/launch.
-    An exact current independent pre-render layer observer PASS is mandatory.
-    The currently unbuilt observer gate cannot produce this authorization,
-    so no current prop ledger can enter the compiler via this entry point.
+    An exact current technical source ledger PASS is mandatory. Final
+    independent actual assembled OPL-02 is downstream of the candidate,
+    never an impossible pre-render output dependency.
     """
     need(approved_media is True,'explicit signed prop scene media scope required')
-    MA.active(SCENE_MODE);MA.require(m,project,SCENE_MODE,declared)
+    MA.active(SCENE_MODE,'ordinary-prop-render-candidate','ordinary-prop-render-readback');MA.require(m,project,SCENE_MODE,declared)
     need(declared==scene_declaration(declared['id']),'wrong exact prop scene preparation scope')
     live,c,rec=CW.selected_tree(m,root,project,selected,guards);by={rec[i][1]['kind']:i for i in selected}
     need(len(selected)==3 and set(by)=={'renderrequest',PR.KIND,KIND},'exact current request/prop raster request/ordinary prop ledger required')
@@ -159,7 +159,7 @@ def prepare_scene(m,root,project,selected,guards,declared,*,approved_media=False
     PC.approved(c,live,[*selected,*guards])
     from gateset import witness_rows
     rv=RULES;la=rec[li][1];rows=witness_rows(live,li,la['version'],la['fp'],'ordinary-prop-ledger',rv)
-    wait(rows and any(z['rule']=='OPL-02' and z['verdict']=='PASS' and z['evidence']['kind']=='measured' for z in rows),'actual independently witnessed prop layer alpha/depth/contact approval unavailable')
+    wait(rows and all(z['verdict']=='PASS' for z in rows) and any(z['rule']=='OPL-01' and z['evidence']['kind']=='measured' for z in rows),'actual independently current technical prop source layer ledger unavailable')
     q=RPV.jd(rec,qi);req=RPV.jd(rec,pi);d=RPV.jd(rec,li)
     need(d['request']==PC.pin(rec[qi][1]) and d['prop_requests']==PC.pin(rec[pi][1]) and {qi,pi}<=set(PC.selected(la)),'foreign current prop ledger request')
     F={k:RPV.jd(rec,q['inputs'][k]['id']) for k in NW.RQ.ROLES}

@@ -216,6 +216,8 @@ class Supervisor:
         again,rec,d,p=authorize(Ctx(self.c.root,self.c.project,self.c.file,m=m,id=self.c.id))
         need(rec==self.records and d==self.d and d['request']['id']==request and d['ledger']['id']==ledger and p==safe_path(exe) and d['executable']['sha256']==exe_sha,'isolated exact backend/request/ledger changed')
         return again
+    def verified_job(self,m,job):
+        return actual_job(m,self.records,self.d,self.exe,job)
     def invoke(self,argv,env,job,out,runtime,size,timeout):
         from studio import media_authority as MA
         MA.active(self.MEDIA_MODE)
@@ -224,7 +226,7 @@ class Supervisor:
         self.verify_current(m,self.d['request']['id'],self.d['ledger']['id'],self.exe,self.d['executable']['sha256'])
         job=safe_path(job);runtime=safe_path(runtime);need(runtime.is_dir() and not any(runtime.iterdir()) and runtime.parent==job.parent,'private runtime must be a fresh sibling of copied job')
         if out is not None:need(safe_path(out).parent==job.parent,'foreign output directory')
-        if self._job is None:self._job=(job,actual_job(m,self.records,self.d,self.exe,job))
+        if self._job is None:self._job=(job,self.verified_job(m,job))
         need(self._job[0]==job,'isolated supervisor cannot swap native copied job')
         before=copied_tree(job);need(before==self._job[1]['files'],'actual copied files/scene/export differ from independently derived approved job')
         xs=command_job(self._job[1],argv,env,self.exe,job,out,size)

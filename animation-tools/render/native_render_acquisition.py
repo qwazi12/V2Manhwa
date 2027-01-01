@@ -186,8 +186,8 @@ def actual_samples(ans,px):
         for z in r['landmarks'].values():
             if z['state']=='visible':
                 x,y=map(round,z['pixel']);need(0<=x<w and 0<=y<px.shape[0] and PV.contains(r['runs'],y*w+x),'visible landmark outside its observed region')
-def acquire(cap,j,picture):
-    MA.active(ACQ);entry=capability(cap)
+def acquire(cap,j,picture,*,media_mode=ACQ):
+    need(media_mode in (ACQ,'ordinary-prop-render-readback'),'foreign independent observer operation');MA.active(media_mode);entry=capability(cap)
     raw=RP.safe_bytes(picture,RP.MAX_PNG);px=RP.decode_png(raw,j['canvas'],'frame');need(RP.sha(raw)==j['image']['sha256'] and RP.sha(px.tobytes())==j['pixels_sha256'],'actual candidate image/pixel identity differs')
     ident=OB.begin(cap['name']);need(ident['version']==cap['version'] and ident['code']==cap['code'],'observer identity changed')
     import cv2
@@ -197,7 +197,7 @@ def acquire(cap,j,picture):
         pol=PV.sandbox_profile(entry,cap,inp,private);policy=root/'observer.sb';policy.write_text(pol);policy.chmod(0o400);out=private/'seen.json'
         argv=[str(PV.SANDBOX),'-f',str(policy),cap['interpreter']['path'],'-I',ident['script'],str(p),str(out)]
         need(all(hasattr(os,k) for k in ('waitid','WNOWAIT','WEXITED','WNOHANG','killpg')),'safe group supervision unavailable')
-        MA.active(ACQ);capability(cap)
+        MA.active(media_mode);capability(cap)
         proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=private,env={'PATH':'/usr/bin:/bin','HOME':str(private/'home'),'TMPDIR':str(private/'tmp'),'LANG':'C','PYTHONDONTWRITEBYTECODE':'1'},shell=False,start_new_session=True,close_fds=True)
         term=lambda:os.waitid(os.P_PID,proc.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT);bad=False;start=time.monotonic_ns()
         try:
@@ -219,7 +219,7 @@ def acquire(cap,j,picture):
         need(not bad and exit==0 and out.is_file() and not out.is_symlink() and out.stat().st_nlink==1 and out.stat().st_size<=LIMIT and RP.sha(policy.read_bytes())==RP.sha(pol.encode()) and RP.sha(p.read_bytes())==ph,'isolated actual observer output invalid')
         ans=answer_scope(RP.json_bytes(RP.safe_bytes(out,LIMIT)),j['canvas']);actual_samples(ans,px)
         supervision=dict(profile_sha256=RP.sha(pol.encode()),anonymous_picture_sha256=ph,argv_sha256=digest(argv),start_ns=start,end_ns=time.monotonic_ns(),group_reaped=True,exit=exit)
-    MA.active(ACQ);capability(cap)
+    MA.active(media_mode);capability(cap)
     parts=[dict(id='blind-native-render-answer',answer=ans)]
     rec=OB.finish(ident,raw,px.tobytes(),j['clock'],j['bound_to'],j['owed'],parts,proc.pid,exit)
     obs=dict(source='observer',observer=dict(name=cap['name'],version=cap['version']),parts=parts,receipt=rec,supervision=supervision)
