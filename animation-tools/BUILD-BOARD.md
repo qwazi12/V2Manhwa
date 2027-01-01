@@ -1,8 +1,10 @@
 # Build board
 
-## Current integration checkpoint — 2027-01-01 06:10 ET
+## Current integration checkpoint — 2027-01-01 06:15 ET
 
 This supersedes the historical December 31 table below as a status report for `dot/studio-integration`. The original board is preserved for traceability. **Studio code is in development; production is not approved.** No new sample, private media, provider usage, release, deploy or main-branch merge is authorized.
+
+**06:15 ET update (code-only WIP):** Source-panel continuity draft work now uses the real registered chapter integrity runner (author 2/2, independent frozen rerun in progress). A separately reviewed metadata-only source dialogue test found two identical cross-location utterances could each claim both quotes; extended existing PN/L requirements to preserve exact raw quote ownership and mark repeated ambiguity HOLD (author 12/12, independent frozen tests pending). The broader regression run detected mid-test source edits via the exact closure change checker; rerunning untouched frozen code, not waiving that failure. Current last structural audit: 675 policy pairs, 808 mapped distinct rule IDs, 136 test metadata gaps, 372 deferred evidence, 115 signer requirements, 52 missing/excluded routes. Zero module/unused/unknown/unmapped rule errors; still BLOCKED, not any kind of final production clearance.
 
 **06:10 ET update:** Source-local narration pre-native review and exact private timing scope, canonical panel-state inventory, and population route/witness verification integrated. Root independently reran 15/15 narrator/panel metadata tests, 38/38 cumulative loose-prop resting anchor and continuity tests, and 39/39 source-native explicit lighting transition/environment/profile tests. The lighting change must occur at its exact source event and is not proof of physical radiometry or rendered pixels. Claude has claimed finishing and integration QA in two local branches; new-file claims accepted in CLAUDE-CHECKPOINT.md, remote branch publication and worker results remain pending. Six Dot lanes remain active. Still no new media, spend, actual approvals or release.
 
