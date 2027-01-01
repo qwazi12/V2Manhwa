@@ -413,6 +413,10 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
     graph = PC.project_structure(project,PL.POLICY,DG.ROOT,home)
     by,out = graph[:2]
     roots, diagnostic = _source_graph(project,home,profile,graph)
+    from studio import department_stage_bindings as DB
+    preview_roots = DB.prepared_bindings(by,out,profile['rates'],home)
+    need(not preview_roots or profile['character_mode']!='supplied', 'foreign preview profile')
+    roots.update(preview_roots)
     source = out['src-story'][0]
     from series.source_text import source_text
     from plan import story
