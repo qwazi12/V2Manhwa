@@ -20,16 +20,16 @@ class Tests(unittest.TestCase):
         m.record('film','final-decoded','NEEDS REVIEW',E+[f],rv,tool='final-decoded@'+GS.ident(route[1]))
         # Only the already-reviewed semantic gate rows are mocked here:
         # real semantic and geometry work, and final decode, are not exercised.
-        for g in ('timeline','sequence','shot'):
+        for g in ('timeline',*OP.MR.ALL_GATES):
             rv=P['gates']['film'][g];route=GS.routed('film',g)
             raw=dict(rule='inert-'+g,verdict='PASS',entity='film',unit='frames',units=[[0,N-1]],missing_units=[],observed='inert gate metadata only',evidence=dict(kind='measured' if g=='timeline' else 'reviewed',checker=route[1][0]))
             if g!='timeline':
                 # Inert exact signed semantic observation (not an actual
                 # semantic machine scope or actual visual review).
                 obs=dict(id='film',verdict='PASS');signed=dict(rule='SEM-HUMAN',verdict='PASS',observed='inert mock complete semantic scope',request_sha256='a'*64,observation=obs)
-                m.record('film',OP.MR.GATES[g],'PASS',[signed],OP.MR.RULES,by=people['reviewer'])
-                hv=m.verdict('film',OP.MR.GATES[g],OP.MR.RULES)
-                raw['human_review']=dict(gate=OP.MR.GATES[g],rule_version=OP.MR.RULES,request_sha256=signed['request_sha256'],review_event=hv['event'],reviewer=hv['by'],key_id=hv['key_id'],verdict_sha256=OP.digest(hv));raw['semantic_observation']=obs
+                m.record('film',OP.MR.ALL_GATES[g],'PASS',[signed],OP.MR.RULES,by=people['reviewer'])
+                hv=m.verdict('film',OP.MR.ALL_GATES[g],OP.MR.RULES)
+                raw['human_review']=dict(gate=OP.MR.ALL_GATES[g],rule_version=OP.MR.RULES,request_sha256=signed['request_sha256'],review_event=hv['event'],reviewer=hv['by'],key_id=hv['key_id'],verdict_sha256=OP.digest(hv));raw['semantic_observation']=obs
             rows=GS.shaped([raw],dict(artifact='film',version=a['version'],fingerprint=a['fp'],sha256=a['sha256']),route[1][0],rv,allowed_checkers=route[1]);m.record('film',g,'PASS',rows,rv,tool=g+'@'+GS.ident(route[1]))
         return m,c,people,P
     def row(self,q):

@@ -117,18 +117,18 @@ def current_scope(m,i,policy):
                 if g=='timeline':need(v['verdict']=='PASS' and v['evidence'],'complete exact final timeline required')
                 # The final semantic gate must have completed actual signed
                 # scoped observations, never generic proxy resolutions.
-                if g in ('sequence','shot'):
+                if g in MR.ALL_GATES:
                     need(v['verdict']=='PASS' and v['evidence'] and all(e['verdict']=='PASS' and e.get('evidence',{}).get('kind')=='reviewed' and e.get('human_review') for e in v['evidence']),'complete independently reviewed final semantic scope required')
                     # The current human record must still be the exact one
                     # consumed by every machine-reviewed semantic finding.
-                    hv=m.verdict(i,MR.GATES[g],MR.RULES)
-                    need(hv and hv['verdict']=='PASS' and not m._signed(hv,'reviewer',action='verdict',i=i,gate=MR.GATES[g],rule_version=MR.RULES,finding='',decision='PASS',evidence=hv['evidence']),'current exact independent semantic signature required')
+                    hv=m.verdict(i,MR.ALL_GATES[g],MR.RULES)
+                    need(hv and hv['verdict']=='PASS' and not m._signed(hv,'reviewer',action='verdict',i=i,gate=MR.ALL_GATES[g],rule_version=MR.RULES,finding='',decision='PASS',evidence=hv['evidence']),'current exact independent semantic signature required')
                     allowed_reviewer(m,dict(excluded_owners=MR.owners(m,i,policy)),hv['by'],hv['key_id'])
                     signed_rows={x['observation']['id']:x for x in hv['evidence']}
                     need(len(signed_rows)==len(hv['evidence'])==len(v['evidence']),'incomplete/duplicate current semantic human observation roster')
                     for e in v['evidence']:
                         x=signed_rows[e['entity']]
-                        want=dict(gate=MR.GATES[g],rule_version=MR.RULES,request_sha256=x['request_sha256'],review_event=hv['event'],reviewer=hv['by'],key_id=hv['key_id'],verdict_sha256=digest(hv))
+                        want=dict(gate=MR.ALL_GATES[g],rule_version=MR.RULES,request_sha256=x['request_sha256'],review_event=hv['event'],reviewer=hv['by'],key_id=hv['key_id'],verdict_sha256=digest(hv))
                         need(e['human_review']==want and e['semantic_observation']==x['observation'] and x['verdict']=='PASS' and x['observation']['verdict']=='PASS','stale or foreign exact signed semantic observation')
                     proofs[j+'/'+g+'-human']=digest(hv)
                 elif g=='final-decoded':
@@ -137,7 +137,7 @@ def current_scope(m,i,policy):
                     need(any(r['finding']==iq['finding'] and r['by']==iv['by'] and r['key_id']==iv['key_id'] and r.get('evidence')==dict(review_event=iv['event'],request_sha256=digest(iq),verdict_sha256=digest(iv)) for r in resolved),'current exact independent playback finding resolution required')
                     proofs[j+'/independent-playback']=digest(iv)
             proofs[j+'/'+g]=digest(dict(verdict=body,resolutions=resolved))
-    need({'timeline','final-decoded','sequence','shot'}<=set(finals),'missing exact final gate family')
+    need({'timeline','final-decoded',*MR.ALL_GATES}<=set(finals),'missing exact final gate family')
     live=finals['final-decoded']['evidence'];rs=[e['unit_id'] for e in live if e['rule']=='FIN-01']
     need(len(rs)==1 and rs[0] in ('24','48','60'),'exact final delivery rate required');rate=int(rs[0])
     motion=[read(m.file(j)) for j in m._upstream(i) if A[j]['kind']=='motion']

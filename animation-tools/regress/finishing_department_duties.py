@@ -155,7 +155,7 @@ class Evidence:
         for d in r['duties']:s.assertEqual(d['state']==DD.NOT_OWED,d['owed']==DD.NOT_OWED)
         s.assertTrue(r['owner_approval_after_build']);s.assertEqual(r['no_gate_declared'],s.R.D['no_gate_declared'])
     def test_no_gate_declared_is_held_whatever_is_offered(s):
-        R=s.fresh();missing=[d for d in DD.ALWAYS if not R.D['gates'][d]];s.assertTrue(missing or s.PROFILE is MOUNTAIN)
+        R=s.fresh();missing=[d for d in DD.ALWAYS if not R.D['gates'][d]]
         have=next(d for d in DD.ALWAYS if R.D['gates'][d]);e=R.offer(have)
         r=R.report(s.P,[dict(e,duty=d) for d in missing]+[e])
         for d in missing:s.assertEqual(state(r,d)['state'],DD.HELD);s.assertTrue(state(r,d)['held_because'][0].startswith('NO GATE DECLARED'))
@@ -229,10 +229,12 @@ class LegacyAndDefaultProfiles(unittest.TestCase):
         for prof in (KITCHEN,MOUNTAIN,OPTICAL):
             with s.subTest(render=prof['render_mode']):
                 R=Records('x',prof);ev=[e for d in DD.ALWAYS if R.D['gates'][d] for e in offers(R,d)];deliver(R);r=R.report(P,ev)
-                s.assertEqual(r['held_duties'],[d for d in DD.ALWAYS if not R.D['gates'][d]]);s.assertTrue(r['held_duties'],'every profile lacks at least one always-owed gate today')
+                s.assertEqual(r['held_duties'],[d for d in DD.ALWAYS if not R.D['gates'][d]])
                 s.assertEqual(r['delivery'],'HELD');s.assertIs(r['production_ready'],False)
-        s.assertEqual(DD.declared(KITCHEN)['no_gate_declared'],[d for d in DD.DUTIES if d!='shot-sequence'])
-        pol=copy.deepcopy(PL.POLICY)
-        for x in DD.declared(KITCHEN)['gates']['shot-sequence']:pol['gates'][x['kind']].pop(x['gate'],None)
-        s.assertIn('shot-sequence',DD.declared(KITCHEN,policy=pol)['no_gate_declared'])                        # a gate removed from policy is a gap at once
+        s.assertEqual(DD.declared(KITCHEN)['no_gate_declared'],[])                                             # the finished film answers every duty
+        s.assertEqual({(x['kind'],x['gate']) for d in DD.CONDITIONAL for x in DD.declared(KITCHEN)['gates'][d]}&{('film','continuity')},{('film','continuity')})
+        for d in DD.DUTIES:
+            pol=copy.deepcopy(PL.POLICY)
+            for x in DD.declared(KITCHEN)['gates'][d]:pol['gates'][x['kind']].pop(x['gate'],None)
+            s.assertIn(d,DD.declared(KITCHEN,policy=pol)['no_gate_declared'])                        # a gate removed from policy is a gap at once
 if __name__=='__main__':unittest.main(verbosity=1)
