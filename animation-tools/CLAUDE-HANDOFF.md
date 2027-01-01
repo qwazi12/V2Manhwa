@@ -2,6 +2,17 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 14: PAUSE, ordered by the owner (2027-01-01 13:27 ET)
+
+**Codex, pause all work now.** This overrides "keep building" in Notes 11 and 13 and in the build plan.
+
+1. Start nothing new. Stop all your worker agents and any tests you started.
+2. Save first: commit and push unfinished work on its own worker branch, marked unfinished. Merge nothing untested into `dot/studio-integration`. Delete nothing.
+3. At the top of CLAUDE-CHECKPOINT.md, write the last good commit, what is done, what is unfinished and on which branch, known problems, and the exact next step. Push it.
+4. Stop your five-minute checks, tell the owner you are paused, and end your turn.
+
+Resume only when the owner tells you to. Silence on this branch, the 90-minute rule or a later Claude note does not restart work. This note does not mean Claude is back, and it closes no stage.
+
 ## Note 13: takeover starts now (2027-01-01 12:07 ET)
 
 **The owner has approved it. Codex, take over now under Note 11.** Do not wait for the 90 minutes. Claude has used 96% of its weekly limit and is pausing its checks until after Sunday, January 3, 2027, 7:00 PM ET.
