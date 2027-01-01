@@ -304,6 +304,23 @@ class Tests(unittest.TestCase):
         self.finish(a,self.publication(a));b=self.claim('b');self.finish(b,self.publication(b))
         self.write('a.out','data',b'changed output',['source'])
         status=self.manager.status();self.assertEqual(status['jobs']['a']['state'],'STALE');self.assertEqual(status['jobs']['b']['state'],'STALE')
+    def test_duplicate_physical_begin_live_and_replay(self):
+        a=self.claim();c=self.claim('c','worker2');r=self.publication(a);attempt=r.attempt
+        before=self.manager.status()['head']
+        with self.assertRaisesRegex(M.ManagerError,'physical execution attempt id already consumed'):self.begin(c,attempt)
+        self.assertEqual(self.manager.status()['head'],before)
+        d,q=self.manager.load();body=dict(claim_id=c['claim_id'],stage='c',worker='worker2',attempt=attempt,definition_sha256=q['jobs']['c'][0].definition_sha256,snapshot_sha256=M.digest(c['snapshot']),deadline_ns=self.clock()+S,assignment_event=q['claims'][c['claim_id']]['assignment_event'])
+        e=dict(seq=len(d['events']),time_ns=self.clock(),type='BEGIN',body=body,prev=d['head']);e['sha256']=M.event_hash(e);d['events'].append(e);d['head']=e['sha256']
+        with self.assertRaisesRegex(M.ManagerError,'physical execution attempt id already consumed'):M.replay(d)
+        self.finish(a,r)
+        with self.assertRaises(M.ManagerError):self.begin(c,attempt)
+        self.begin(c,'distinct-physical-attempt')
+    def test_stale_policy_cannot_supply_scheduler_cache(self):
+        a=self.claim();r=self.publication(a);self.finish(a,r)
+        p=copy.deepcopy(self.policy);p['gates']['machine']['check']='m-new'
+        changed=self.make_manager(p);self.assertEqual(changed.status()['jobs']['a']['state'],'STALE')
+        self.assertFalse(changed.cache_receipt_current(r));self.assertEqual(changed.scheduler_receipts(),[])
+        self.assertTrue(self.manager.cache_receipt_current(r))
     def test_explicit_same_claim_transfer_and_old_handoff_revocation(self):
         p=self.make_plan();p['workers']['backup']=dict(departments=['motion'],capabilities=['python'],slots=1,no_paid=True);self.plan=p;self.replace_plan(p)
         a=self.claim();old=self.manager.status()['head'];snap=self.manager.snapshot_for('a')

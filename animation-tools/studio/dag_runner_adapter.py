@@ -138,7 +138,10 @@ class Adapter:
         need(re.fullmatch('[A-Za-z0-9]{8,64}',run_id or '') is not None,'runner run identity must be exact plain token')
         need(set(self.stages)==set(self.raw)==set(requirements),'exact validated command stage and resource definition roster required')
         need(M.digest(self.policy)==M.digest(PL.POLICY),'adapter must use same current runner policy as lineage')
-        if manager is not None:need(callable(worker_for) and callable(terminal_evidence),'durable manager requires worker identity and terminal/reap evidence adapter')
+        if manager is not None:
+            need(callable(worker_for) and callable(terminal_evidence),'durable manager requires worker identity and terminal/reap evidence adapter')
+            need(Path(manager.manifest_path).resolve()==Path(self.m.path).resolve() and self.m.project==project['name'] and M.digest(manager.policy)==M.digest(self.policy),'foreign manager manifest/project/current policy')
+
         for sid,s in self.stages.items():
             z=self.raw[sid];q=requirements[sid]
             definition=M.digest(dict(project=project['name'],stage=z,requirements=q))
@@ -173,8 +176,23 @@ class Adapter:
         # Guard-only siblings are not worker aliases, inputs or direct parents.
         guard_ids=self.guard_inputs(self.raw[s.id],deps,ids)
         refs=stable_inputs(self.m,tuple(dict.fromkeys([*ids,*guard_ids,*[r.id for d in deps.values() for r in (*d.outputs,*d.snapshot.refs)]])))
-        key=M.digest({'policy':M.digest(self.policy),'definition':s.definition_sha256})
-        snap=D.check_snapshot(s,D.Snapshot(tuple(refs.values()),key),deps)
+        if self.manager is not None:
+            # The ordinary Manager is the authority for current human review,
+            # independently resolved findings and exact late sound scope. A
+            # bare policy/definition key silently omits that authority. Use
+            # its data-only snapshot replay, never another claimed receipt.
+            _,q=self.manager.load()
+            need(q['plan']['project']==self.m.project and q['plan']['policy_sha256']==M.digest(self.policy)==M.digest(self.manager.policy) and q['jobs'][s.id][0]==s,'manager project/policy/definition changed')
+            live=self.manager.manifest(q['plan']['project'])
+            need(live.d==self.m.d and Path(live.trust).resolve()==Path(self.m.trust).resolve(),'manager/adapter exact current manifest and trust differ')
+            need(all(q['receipts'].get(i)==r for i,r in deps.items()),'foreign/stale scheduler dependency receipt')
+            expected=self.manager.stage_snapshot(live,q,s.id,extra_refs=refs)
+            need(expected.refs==tuple(sorted(refs.values())),'manager and adapter exact data/guard closure differs')
+            snap=D.check_snapshot(s,expected,deps)
+        else:
+            key=M.digest({'policy':M.digest(self.policy),'definition':s.definition_sha256})
+            snap=D.check_snapshot(s,D.Snapshot(tuple(refs.values()),key),deps)
+
         return snap,ids
     def snapshot(self,stage,dependencies):
         self.reload();snap,ids=self._snapshot(stage,dependencies)

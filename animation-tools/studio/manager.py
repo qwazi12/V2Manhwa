@@ -114,7 +114,7 @@ def reassignment_valid(plan,jobs,claims,c,b,now):
 def event_hash(e):return digest({k:v for k,v in e.items() if k!='sha256'})
 def replay(d):
     exact_fields(d,'format events head','journal');need(d['format']==FORMAT and isinstance(d['events'],list) and d['events'],'invalid/empty manager journal')
-    prev='0'*64;last=-1;plan=None;claims={};latest={};costs={};receipts={};ordinal={};rewitnesses={}
+    prev='0'*64;last=-1;plan=None;claims={};latest={};costs={};receipts={};ordinal={};rewitnesses={};begun_attempts=set()
     for n,e in enumerate(d['events']):
         exact_fields(e,'seq time_ns type body prev sha256','event')
         need(type(e['seq']) is int and e['seq']==n and e['prev']==prev and e['sha256']==event_hash(e) and int_ge(e['time_ns']) and e['time_ns']>=last,'manager journal hash/clock chain invalid')
@@ -169,6 +169,8 @@ def replay(d):
             elif typ=='BEGIN':
                 exact_fields(b,'claim_id stage worker attempt definition_sha256 snapshot_sha256 deadline_ns'+(' assignment_event' if 'assignment_event' in b else ''),'execution begin');assignment_current(claim,b.get('assignment_event'))
                 need('begin' not in claim and b['worker']==claim['worker'] and D.token(b['attempt']) and b['definition_sha256']==jobs[sid][0].definition_sha256 and b['snapshot_sha256']==digest(claim['snapshot']) and int_ge(b['deadline_ns']) and e['time_ns']<b['deadline_ns']<=claim['expires_ns'],'duplicate/foreign/stale execution begin')
+                need(b['attempt'] not in begun_attempts,'physical execution attempt id already consumed by another claim')
+                begun_attempts.add(b['attempt'])
                 claim['begin']=dict(b,event=e['sha256']);claim['begin_event_ns']=e['time_ns']
             elif typ=='RENEW':
                 exact_fields(b,'claim_id stage expires_ns'+(' assignment_event' if 'assignment_event' in b else ''),'renewal');assignment_current(claim,b.get('assignment_event'))
@@ -564,6 +566,7 @@ class Manager:
             d,q=self.load();c=q['claims'].get(claim_id);need(c is not None,'unknown execution claim')
             sid=c['stage'];s,row=q['jobs'][sid];now=self.clock()
             need(c['status']=='CLAIMED' and q['latest'].get(sid)==claim_id and c['worker']==worker and 'begin' not in c and now<c['expires_ns'],'claim already consumed, foreign or expired')
+            need(not any(x.get('begin',{}).get('attempt')==attempt for x in q['claims'].values()),'physical execution attempt id already consumed by another claim')
             if c['assignment_generation']>0:need(prior_head is not None,'reassigned claim requires exact current handoff head')
             if prior_head is not None:
                 need(hash_ok(prior_head),'independent prior journal head required')
@@ -691,14 +694,13 @@ class Manager:
             return dict(format=RW.FORMAT,state='REWITNESSED',stage=sid,head=e['sha256'],proof_sha256=digest(proof),no_new_attempt=True)
     def _resume_receipt_current(self,m,q,r):
         sid=r.stage;latest=q['claims'].get(q['latest'].get(sid))
-        if not latest or latest['status']!='COMPLETE' or q['receipts'].get(sid)!=r:return False
+        if digest(self.policy)!=q['plan']['policy_sha256'] or not latest or latest['status']!='COMPLETE' or q['receipts'].get(sid)!=r:return False
         if not self.current_receipt(m,q['jobs'][sid][0],r) or not self.rewitness_current(m,q,sid):return False
         try:
             require_retry_history(m,q,sid,before_ordinal=latest['ordinal'])
-            for dep in q['closure'][sid]:require_retry_history(m,q,dep)
-            if self.policy_key(m,q,sid,review_refs=[x.id for x in r.snapshot.refs])!=r.snapshot.policy_key:return False
-            if any(dep not in q['receipts'] or self.policy_key(m,q,dep,review_refs=[x.id for x in q['receipts'][dep].snapshot.refs])!=q['receipts'][dep].snapshot.policy_key for dep in q['closure'][sid]):return False
-            return True
+            # Same exact dependency/current review/re-witness closure as a
+            # new ordinary claim. No bare frozen policy digest cache bypass.
+            return self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in r.snapshot.refs])==r.snapshot
         except (ValueError,TypeError,OSError,KeyError):return False
     def cache_receipt_current(self,r):
         with self.lock():

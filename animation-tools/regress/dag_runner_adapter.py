@@ -184,6 +184,28 @@ class Tests(unittest.TestCase):
             self.assertEqual(c['status'],'COMPLETE')
             self.assertEqual(c['begin']['attempt'],c['settlement']['receipt']['attempt'])
         self.assertEqual(rec['ordinals']['a'],1);self.assertEqual(rec['ordinals']['b'],1)
+    def test_manager_review_scope_adapter_exact_snapshot_and_mutation(self):
+        from unittest.mock import patch
+        policy=copy.deepcopy(A.PL.POLICY);policy['gates']['fixture-human']={'fixture-review':'fixture-review-1'};policy['human']['fixture-review']='reviewer'
+        f=self.out/'review.json';f.write_text('{"fixture":true}');self.m.register('review','fixture-human',f.name)
+        evidence=[dict(rule='fixture-review',verdict='NEEDS REVIEW',observed='original pending diagnostic metadata review')]
+        self.m.record('review','fixture-review','NEEDS REVIEW',evidence,'fixture-review-1')
+        raw=self.direct;self.direct=lambda z,deps:raw(z,deps)+['review']
+        self.project['stages'][0]['diagnostic']=True;self.stages=self.build()
+        jobs=[dict(stage=s.record(),department='test',inputs=['source','src:fixture_worker.py','review'],output_kinds={o.id:'data' for o in s.outputs},capabilities=['python'],quote_micro=0) for s in self.stages]
+        plan=dict(format=M.PLAN,project='fixture',policy_sha256=M.digest(policy),budget=dict(cap_micro=0,wall_ns=10**10),quotas={'workers':2,'cpu':2},departments={'test':2},workers={'worker':dict(departments=['test'],capabilities=['python'],slots=2,no_paid=True)},required_stages=['a','b','c'],release_requested=False,jobs=jobs)
+        manager=M.Manager(self.out/'manager.json',self.out/'manifest.json',policy,clock=self.clock.wall);manager.initialize(plan)
+        with patch.object(A.PL,'POLICY',policy):
+            adapter=self.adapter(manager=manager,worker_for=lambda s:'worker',terminal_evidence=lambda *_:None,policy=policy)
+            s=self.stages[0];snap=adapter.snapshot(s,{})
+            self.assertEqual(snap,manager.snapshot_for('a'));self.assertNotEqual(snap.policy_key,M.digest({'policy':M.digest(policy),'definition':s.definition_sha256}))
+            t=D.Attempt(s,'fixture-old-attempt',1,D.key(s,snap),snap,self.clock(),self.clock()+2)
+            self.m.record('review','fixture-review','NEEDS REVIEW',[dict(rule='fixture-review',verdict='NEEDS REVIEW',observed='updated pending diagnostic metadata review')],'fixture-review-1')
+            with self.assertRaises(D.LaunchRejected):adapter.start(t)
+            self.assertEqual(len(self.backend.launched),0)
+            u,h=self.start_one(adapter);self.assertNotEqual(u.snapshot.policy_key,snap.policy_key)
+            self.clock.sleep(.25);adapter.publish(u,adapter.poll(h))
+            self.assertEqual(manager.load()[1]['ordinals']['a'],1);self.assertTrue(manager.load()[1]['receipts']['a'].blocked)
     def test_reassigned_preclaim_actual_metadata_publication(self):
         jobs=[dict(stage=s.record(),department='test',inputs=['source','src:fixture_worker.py'],output_kinds={o.id:'data' for o in s.outputs},capabilities=['python'],quote_micro=0) for s in self.stages]
         plan=dict(format=M.PLAN,project='fixture',policy_sha256=M.digest(A.PL.POLICY),budget=dict(cap_micro=0,wall_ns=10**10),quotas={'workers':2,'cpu':2},departments={'test':2},workers={'worker':dict(departments=['test'],capabilities=['python'],slots=2,no_paid=True),'backup':dict(departments=['test'],capabilities=['python'],slots=1,no_paid=True)},required_stages=['a','b','c'],release_requested=False,jobs=jobs)
