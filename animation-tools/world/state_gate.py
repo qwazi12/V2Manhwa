@@ -166,3 +166,8 @@ REGISTRY=[
     _r('AIR3-05','hair/cloth tether root stays attached to actual joint and length is fixed',['costume','attachment'],'f6_air:test_moving_anchor_and_length','f6_world_on_record:test_air_forged_track','wholly numerical constraint'),
     _r('AIR3-06','settled dust has finite support or remains in flight',['particles','support'],'f6_air:test_finite_support_no_infinite_floor','f6_air:test_bad_output_coverage_and_stale','finite support model'),
 ]
+
+for _row in REGISTRY:
+    if _row['id']=='ACT-02':
+        _row['controls'].append('f6_living_freeze:test_source_actor_nod_then_off_camera_has_distinct_native_living_idle')
+        _row['faults']+=['f6_living_freeze:test_omitted_source_living_scope_actual_551_tick_freeze_blocks','f6_living_freeze:test_near_static_jitter_and_intentional_claim_do_not_bypass_native_freeze','f6_living_freeze:test_foreign_or_stale_physiology_binding_refused']
