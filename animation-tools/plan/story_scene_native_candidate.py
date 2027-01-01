@@ -54,7 +54,7 @@ def derive(m,c,rec,s,g):
     clock=MotionClock.from_motion(motion);need(clock.samples_n==job['local_native_samples']==ST.clock(stage).samples_n and clock.hz==ST.clock(stage).hz,'exact local native clock differs')
     need(set(motion['skeletons'])==set(job['actor_ids']) and all(rec[sk[p['skeleton']]][1]['sha256']==motion['skeletons'][p['id']]['sha256'] for p in stage['people']),'actual local rig identity changed')
     need(cam.get('diagnostic_only') is True,'scene candidate camera must stay diagnostic')
-    return dict(format=RULES,source=PC.pin(rec[si][1]),reading=PC.pin(rec[ri][1]),jobs=PC.pin(rec[ji][1]),inputs=PC.pin(rec[di][1]),rigs={k:PC.pin(rec[v][1]) for k,v in sorted(sk.items())},scene=d['scene'],job_sha256=job['job_sha256'],segment_model_sha256=W.sha(W.MODEL.read_bytes()),editorial_window=job['window'],stage=stage,motion=motion,camera=cam,holds=['INDEPENDENT_CURRENT_SCENE_METRIC_AND_MATERIAL_SOURCE_REVIEW','SOURCE_CALIBRATED_NATIVE_DYNAMICS_AND_RENDERED_OBSERVATION','OFFSCREEN_LIFECYCLE_AND_NARRATION','NO_GLOBAL_PHYSICAL_CONCATENATION_OR_RELEASE'],production_blocking=True)
+    return dict(format=RULES,source=PC.pin(rec[si][1]),reading=PC.pin(rec[ri][1]),jobs=PC.pin(rec[ji][1]),inputs=PC.pin(rec[di][1]),rigs={k:PC.pin(rec[v][1]) for k,v in sorted(sk.items())},scene=d['scene'],job_sha256=job['job_sha256'],segment_model_sha256=W.sha(W.MODEL.read_bytes()),source_event=m.d['source']['event'],editorial_window=job['window'],stage=stage,motion=motion,camera=cam,holds=['INDEPENDENT_CURRENT_SCENE_METRIC_AND_MATERIAL_SOURCE_REVIEW','SOURCE_CALIBRATED_NATIVE_DYNAMICS_AND_RENDERED_OBSERVATION','OFFSCREEN_LIFECYCLE_AND_NARRATION','NO_GLOBAL_PHYSICAL_CONCATENATION_OR_RELEASE'],production_blocking=True)
 
 def declared_scope(project,o,s,g,rec):
     need(RO.matches(o,declaration(o['id'])),'wrong exact native candidate declaration')
@@ -67,7 +67,7 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode=MODE,di
     folder=CW.attempt_folder(m,output);live,c,rec=TREE.selected_tree(m,root,project,selected,guards);declared_scope(project,declared,selected,guards,rec)
     d=derive(live,c,rec,selected,guards);b=W.canon(d)+b'\n'
     def fresh():
-        n,ct,re=TREE.selected_tree(live,root,project,selected,guards);need(re==rec and n.source_ok(),'exact local scene input or source grant changed')
+        n,ct,re=TREE.selected_tree(live,root,project,selected,guards);need(re==rec and n.source_ok() and n.d['source']==live.d['source'],'exact local scene input or source grant changed')
     fresh();W.atomic_output(folder,{declared['path']:b});f=folder/declared['path']
     try:fresh();need(f.read_bytes()==b,'staged native metadata changed')
     except Exception:

@@ -310,6 +310,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('audio-intent','sound','audio-intent',workers=('studio/project_factory.py',))
     if native:
         r('source-performance-requirements','planning','source-performance-requirements',direct=('plan','source-normalized','reading-comparison','audio-intent'),workers=('motion/source_performance.py',),exact_parents={'plan-2':1,'story-source':1,'story-reading':1,'audio-intent':1})
+        r('source-reaction-scope','world','source-reaction-scope',direct=('plan','source-normalized','reading-comparison','audio-intent','source-performance-requirements','stage','motion','actor-plan','actor-tracks','actor-visibility',*rigs),workers=('world/source_reaction_scope.py',),exact_parents={**dict.fromkeys(('plan-2','story-source','story-reading','audio-intent','source-performance-requirements','stage','motion','actor-state-plan','actor-state-tracks','actor-visibility'),1),'skeleton':len(rigs)})
         r('source-performance-treatment','motion','source-performance-treatment',direct=('plan','source-normalized','reading-comparison','audio-intent','source-performance-requirements','stage','motion'),mode='diagnostic',optional=True,workers=('motion/source_performance.py',),exact_parents={'plan-2':1,'story-source':1,'story-reading':1,'audio-intent':1,'source-performance-requirements':1,'stage':1,'motion':1})
     narr=()
     if audio_mode=='spoken':
@@ -449,7 +450,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if native:r('finite-fracture-candidate','world','finite-fracture-candidate',direct=('source-normalized','reading-comparison','plan','layout','finite-fracture-author'),mode='diagnostic',optional=True,workers=('world/finite_fracture.py',),exact_parents={'story-source':1,'story-reading':1,'plan-2':1,'metric-layout':1,'data':1})
     if native:r('world-geometry-role-candidate','world','world-geometry-role-candidate',direct=('stage','motion','background-layout','world-geometry-author'),mode='diagnostic',optional=True,workers=('world/geometry_roles.py',),exact_parents={'stage':1,'motion':1,'background-layout':1,'data':1})
     if native:r('finite-world-occlusion-candidate','world','finite-world-occlusion-candidate',direct=('background-layout','motion','camera','picture','environment-art-work-orders'),any_=('world-geometry-role-candidate',),mode='diagnostic',optional=True,workers=('world/finite_occlusion.py',),exact_parents={'background-layout':1,'motion':1,'camera':1,'picture-plan':1,'environment-art-work-orders':1})
-    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join','native-obligation-intent','source-performance-requirements') if native else ()),*(('approved-chapter-coverage',) if chapter else ())),workers=('render/request_production.py',))
+    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join','native-obligation-intent','source-performance-requirements','source-reaction-scope') if native else ()),*(('approved-chapter-coverage',) if chapter else ())),workers=('render/request_production.py',))
     if native:
         r('prop-render-work','render','prop-render-work',direct=('render-request','background-layout','prop-continuity-production','stage','actor-tracks','environment-props'),workers=('render/prop_render_work.py',))
         r('prop-layer-scope','render','prop-layer-scope',direct=('render-request','prop-render-work'),workers=('render/prop_layer_scope.py',))
@@ -650,6 +651,7 @@ GATE_FLOOR={
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
  'grounded-jump-force-diagnosis':{'force-diagnosis'},'grounded-jump-force-work-order':{'force-work'},'grounded-jump-force-calibration-review':{'force-calibration','grounded-jump-force-reviewer','grounded-jump-force-owner'},'grounded-jump-force-model-proof':{'force-model'},
  'grounded-jump-calibration-review':{'calibration-scope','grounded-jump-calibration-owner','grounded-jump-calibration-reviewer'},'grounded-jump-source-authority':{'source-authority'},
+ 'source-reaction-scope':{'reaction-scope'},
  'adaptive-geometry-claims-generated':{'generated-metric-claims'},
  'metric-source-work-order':{'metric-source'},'metric-source-candidate':{'metric-source'},
  'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','swept-body','swept-world-support','swept-world-solids','grasp','export','bound'},'camera':{'camera'},
@@ -815,6 +817,7 @@ def seat_diagnostic_shape(role,st,selected):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
+    if role=='source-reaction-scope':return role
     if role.startswith('ordinary-prop-visual-video@'):return 'ordinary-prop-visual-video'
     from film import ordinary_prop_master as PM,ordinary_prop_playback as PB
     if role.split('@',1)[0] in (*PM.MODES,*PB.MODES):return role.split('@',1)[0]

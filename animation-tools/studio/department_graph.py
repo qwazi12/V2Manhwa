@@ -201,6 +201,10 @@ def declaration(mode,sid,params):
         from film import ordinary_prop_visual_video as PV
         need(set(params)=={'output_id','fps'},'exact private prop visual output')
         return RUN.PROP_VISUAL_WORKER,'render',[PV.declaration(dict(id=params['output_id'],kind=mode,path=f"prop-visual-{params['fps']}.mov",fps=params['fps']))]
+    if mode==RUN.SOURCE_REACTION_MODE:
+        from world import source_reaction_scope as SR
+        need(set(params)=={'output_id'},'exact source/native reaction output identity')
+        return SR.WORKER,'world',[SR.declaration(params['output_id'])]
     if mode in RUN.SOURCE_PERFORMANCE_MODES:
         from motion import source_performance as SF
         need(set(params)=={'output_id'},'exact source performance output identity')
@@ -657,6 +661,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             auth=sum(c[k] for k in MR.SOURCE_KINDS);need(auth<=1,"exact one documentary source authority")
             if mode==MR.REQUEST:need(sum(c.values())==2+auth and set(selected)==available,"exact direct metric work-order roles")
             else:need(c[MR.REQUEST]==1 and c["skeleton"]>0 and c[RUN.GENERATED_METRIC_MODE]<=1 and c["data"]+c[RUN.GENERATED_METRIC_MODE]>=5 and all(kinds[i]=="articulation" for i in available-set(selected)),"exact work order, measured inputs and articulation guards")
+        if mode==RUN.SOURCE_REACTION_MODE:
+            from collections import Counter
+            from world import source_reaction_scope as SR
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected);rig=c.pop('skeleton',0)
+            need(rig>0 and c==Counter(SR.ROLES) and set(selected)==available,'exact current source/native reaction roles and all scene rigs')
         if mode==RUN.ACTOR_PERCEPTION_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)

@@ -5,7 +5,7 @@ from motion import worker as W
 from studio import role_output as RO
 from render import request as RQ
 from manifest import Manifest
-MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-6'
+MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-7'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
@@ -20,13 +20,25 @@ def roles(rec,selected,guards):
     chapter=[i for i in g if rec[i][1]['kind']=='approved-chapter-coverage']
     intent=[i for i in g if rec[i][1]['kind']=='native-obligation-intent']
     perf=[i for i in g if rec[i][1]['kind']=='source-performance-requirements']
-    need(len(proof)==1 and len(joined)<=1 and len(chapter)<=1 and len(intent)<=1 and len(perf)<=1 and len(g)==1+len(joined)+len(chapter)+len(intent)+len(perf) and all(rec[i][1].get('draft') is False for i in proof+joined+chapter+intent+perf),'exact current non-draft prop/native/chapters proof must be guard-only')
+    reaction=[i for i in g if rec[i][1]['kind']=='source-reaction-scope']
+    need(len(reaction)<=1 and len(proof)==1 and len(joined)<=1 and len(chapter)<=1 and len(intent)<=1 and len(perf)<=1 and len(g)==1+len(joined)+len(chapter)+len(intent)+len(perf)+len(reaction) and all(rec[i][1].get('draft') is False for i in proof+joined+chapter+intent+perf+reaction),'exact current non-draft prop/native/chapters proof must be guard-only')
     need(not (set(chosen)&set(g)),'selected/guard overlap')
     return dict(movement=by['motion'][0],camera=by['camera'][0],xsheet=by['xsheet'][0],layerplan=by['picture-plan'][0],designs=by['asset-pack']),proof[0]
 def proof_identity(packet,rec,r):
     need(isinstance(packet,dict) and isinstance(packet.get('roles'),dict),'exact current prop proof roles absent')
     for role,selected in (('motion',r['movement']),('camera',r['camera'])):
         need(packet['roles'].get(role)==PC.pin(rec[selected][1]),'prop proof is not tied to the exact selected '+role)
+def reaction_identity(packet,rec,r,join,perf):
+    """Exact current source/body/state obligations, not an observation of
+    perception or visible acting. All held rows still block this request."""
+    need(isinstance(packet,dict) and isinstance(packet.get('roles'),dict) and packet.get('holds')==[] and packet.get('production_release') is False,'unresolved or foreign source reaction scope')
+    rr=packet['roles'];need(rr.get('motion')==PC.pin(rec[r['movement']][1]),'source reaction scope refers to foreign movement')
+    need(rr.get('source-performance-requirements')==PC.pin(rec[perf][1]),'foreign source performance requirements for reaction scope')
+    j=W.exact_json(rec[join][0].read_bytes(),'current world state join')
+    p=W.exact_json(rec[perf][0].read_bytes(),'current source performance requirements')
+    need(all(rr.get(k)==j['roles'].get(v) for k,v in [('plan-2','plan'),('story-source','source'),('story-reading','reading'),('stage','stage'),('motion','motion'),('actor-state-plan','actor-plan'),('actor-state-tracks','actor-tracks'),('actor-visibility','visibility')]),'source reaction lies outside exact world-join scope')
+    need(all(rr.get(k)==p['inputs'].get(k) for k in ('plan-2','story-source','story-reading','audio-intent')),'source reaction lies outside exact source performance scope')
+    need(packet.get('actual_perception_approved') is False and packet.get('actual_visual_audio_approved') is False,'reaction diagnostic cannot assert sensory or visual/audio authority')
 def derive(m,c,rec,selected,guards):
     from policy import POLICY
     r,proof=roles(rec,selected,guards);PC.approved(c,m,[*selected,*guards])
@@ -58,6 +70,13 @@ def derive(m,c,rec,selected,guards):
         j=perf[0];f=SF.gate(Ctx(c.root,c.project,m.file(j),m=m,id=j));need(f and all(q['verdict']=='PASS' for q in f),'independent source performance obligations not current')
         v=W.exact_json(m.file(j).read_bytes(),'current source performance obligations')
         need(all(v['inputs'][k]['id'] in m._upstream(r['movement']) for k in ('plan-2','story-source','story-reading')),'source performer/recipient scope belongs to another plan')
+    reaction=[i for i in guards if rec[i][1]['kind']=='source-reaction-scope']
+    need(not native or len(reaction)==1,'native request requires exact current source-conditioned world reaction scope')
+    if reaction:
+        from world import source_reaction_scope as RS
+        need(len(join)==len(perf)==1,'source reaction needs independently current state join and performance guard')
+        j=reaction[0];f=RS.gate(Ctx(c.root,c.project,m.file(j),m=m,id=j));need(f and [(q['rule'],q['verdict']) for q in f]==[('REACT-SCOPE-01','PASS'),('REACT-SCOPE-02','PASS')],'independent source/native reaction scope remains held')
+        reaction_identity(W.exact_json(m.file(j).read_bytes(),'current independent source reaction'),rec,r,join[0],perf[0])
     cp=[i for i in guards if rec[i][1]['kind']=='approved-chapter-coverage']
     upstream=m._upstream(r['movement']);chapter=any(m.d['artifacts'][i]['kind']=='chapter-source-record' for i in upstream)
     need(not chapter or len(cp)==1,'chapter render request requires exact approved independent panel/plan coverage')
