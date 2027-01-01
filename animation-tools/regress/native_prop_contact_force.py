@@ -28,6 +28,51 @@ class Tests(unittest.TestCase):
             q=self.fixture(k);d=F.classify(*q);self.assertFalse(d['holds']);self.assertTrue(d['props'])
             for v in d['props'].values():
                 self.assertEqual(v['mode'],'PASSIVE_REST_NO_ACTOR_CONTACT_FORCE_OWED');self.assertFalse(v['unmeasured_actor_force']);self.assertFalse(v['contact_spans']);self.assertTrue(v['support_ids'])
+    def test_actual_registered_passive_force_exemption_only(self):
+        """Actual numeric source/actor track, registered immutable readback.
+        Test-only source authority mocks isolate the conditional no-actor-
+        load branch; never enroll a force calibration or claim art standing.
+        """
+        from manifest import Manifest
+        from keys import make
+        import gateset as GS
+        import contextlib
+        for k in (0,1):
+            for active in (False,True):
+                with self.subTest(k=k,active=active),tempfile.TemporaryDirectory() as tmp:
+                    base=Path(tmp).resolve();root=base/'project';root.mkdir();trust,people=make(base/'keys',{'owner':'owner'})
+                    m=Manifest(root/'manifest.json','inert passive-force control',trust=trust)
+                    p,s,M,T=self.fixture(k)
+                    if active:self.actual_contact((p,s,M,T))
+                    def put(i,kind,d,parents=(),guards=()):
+                        path=root/(i+'.json');path.write_bytes(F.W.canon(d)+b'\n');m.register(i,kind,path.name,parents=parents,guard_parents=guards);return path
+                    put('plan','plan-2',p);put('stage','stage',s,['plan']);put('motion','motion',M,['stage','plan']);put('tracks','actor-state-tracks',T,['motion','stage','plan'])
+                    pins={n:F.PC.pin(m.d['artifacts'][i]) for n,i in [('plan','plan'),('stage','stage'),('motion','motion'),('actor_tracks','tracks')]}
+                    put('material',F.PPP.KIND,dict(format=F.PPP.FORMAT,roles=pins,fixture='inert exact role handoff only; no actual material proof'),['plan','stage','motion','tracks'])
+                    m.source('disposable numeric fixture only',True,people['owner'])
+                    ids=['plan','stage','motion','tracks','material'];project=dict(name=m.project,stages=[])
+                    # These are the ONLY upstream authority boundaries mocked.
+                    # Actual registered role closure, exact numeric classify,
+                    # serialized report gate replay, freshness and source
+                    # signature are exercised, with no media or physical source
+                    # force author/principal enrollment.
+                    with contextlib.ExitStack() as st:
+                        st.enter_context(patch.object(F.MA,'active',return_value=None))
+                        st.enter_context(patch.object(F.HA,'require_read_scope',return_value=None))
+                        st.enter_context(patch.object(F.PC,'approved',return_value=None))
+                        live,c,rec=F.CW.selected_tree(m,root,project,ids,[])
+                        d=F.derive(live,c,rec,ids,[])
+                        self.assertEqual(d['status'],'NEEDS REVIEW' if active else 'PASS')
+                        self.assertFalse(d['force']);self.assertFalse(d['material_capacity_claim']);self.assertFalse(d['visual_verified']);self.assertFalse(d['production_release'])
+                        path=put('proof',F.KIND,d,ids);ctx=GS.Ctx(root,project,path,m=m,id='proof');rows=F.gate(ctx)
+                        self.assertEqual([(x['rule'],x['verdict']) for x in rows],[('NPCF-01','PASS'),('NPCF-02','NEEDS REVIEW' if active else 'PASS')],rows)
+                        # Exact active contact cannot be reclassified merely
+                        # by editing output; independently replay rejects it.
+                        bad=copy.deepcopy(d);bad['status']='PASS' if active else 'NEEDS REVIEW';put('proof',F.KIND,bad,ids)
+                        self.assertEqual(F.gate(GS.Ctx(root,project,path,m=m,id='proof'))[0]['verdict'],'FAIL')
+                        # Guard-only motion is not a selected source role.
+                        put('proof',F.KIND,d,[i for i in ids if i!='motion'],['motion'])
+                        self.assertEqual(F.gate(GS.Ctx(root,project,path,m=m,id='proof'))[0]['verdict'],'FAIL')
     def actual_contact(self,q,mode='touch',part='Rhand',patch='Rpalm'):
         p,s,m,t=q;pid=s['things'][0]['id'];who=s['people'][0]['id'];f=next(x['id'] for x in m['surfaces'] if x['object']==pid)
         m['contacts'].append(dict(id='actual-interaction-fixture',mode=mode,a=dict(actor=who,part=part,patch=patch),b=dict(object=pid,surface=f),i=dict(hold=[1,7]),load=None))
