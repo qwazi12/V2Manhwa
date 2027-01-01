@@ -360,6 +360,7 @@ SUITES = {
     'scene_runtime_motion':'regress/scene_runtime_motion.py',
     'scene_runtime':'regress/scene_runtime.py',
     'scene_local_metric':'regress/scene_local_metric.py',
+    'original_scene_material_scope':'regress/original_scene_material_scope.py',
     'performance_reference_assets':'regress/performance_reference_assets.py',
     'scene_performance_work':'regress/scene_performance_work.py',
     'scene_metric_work':'regress/scene_metric_work.py',

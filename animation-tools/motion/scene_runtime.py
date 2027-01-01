@@ -59,7 +59,7 @@ def verified(m,a,d):
 def numeric_stage(plan_review,planpin,metric,metricpin):
     need(plan_review['format']==rules(PLAN) and plan_review['authority']=='CURRENT_SIGNED_SOURCE_LOCAL_RUNTIME_PLAN_ONLY','no approved current local source plan')
     r=plan_review['scope'];need(r['metric_return']==metricpin and r['work']==metric['work'] and r['source_event']==metric['source_event'] and r['scene']==metric['proof']['scene'] and r['plan']==metric['proof']['source_plan'],'runtime plan/metric return scope changed or foreign scene')
-    p=r['plan'];L0=metric['proof']['layout'];d=ST.from_plan(p,L0['layout'])
+    p=r['plan'];L0=metric['proof']['layout'];d=ST.from_plan(p,L0['layout'],environment_surface_materials=L.stage_materials(metric['proof']))
     need(not ST.problems(d) and d==metric['proof']['stage'],'local runtime stage differs from independently reviewed numeric source metric replay')
     a,b=r['local_native_range'];need(d['samples_n']==b-a+1 and d['source']['plan_sha256']==p['plan_sha256'],'native local source/timing drift')
     need({x['id'] for x in d['people']}=={x['id'] for x in p['characters']} and {x['id'] for x in d['things']}=={x['id'] for x in p['props']},'lost source-local entity')

@@ -33,7 +33,7 @@ def layout_scope(plan_raw,runtime,runtimepin,metric,metricpin):
     proof=metric['proof'];L=proof['layout'];C=proof['constraints']
     need(L['format']=='metric-layout-1' and L['plan_sha256']==C['plan_sha256']==W.sha(plan_raw) and L['plan_semantic_sha256']==C['plan_semantic_sha256']==P['plan_sha256'],'actual metric plan raw/semantic hash drift')
     need(proof['metric_candidate']['layout_sha256']==LM.Q.sha(L) and proof['metric_candidate']['constraints_sha256']==LM.Q.sha(C),'actual independently reviewed numeric metric layout/constraints byte drift')
-    need(ST.from_plan(P,L['layout'])==verified_stage['stage'],'ordinary local layout differs from independently reviewed numerical runtime stage')
+    need(ST.from_plan(P,L['layout'],environment_surface_materials=LM.stage_materials(proof))==verified_stage['stage'],'ordinary local layout differs from independently reviewed numerical runtime stage')
     return L
 
 def stage_scope(plan_raw,runtime,runtimepin,metric,metricpin,layout,stage):
@@ -42,7 +42,7 @@ def stage_scope(plan_raw,runtime,runtimepin,metric,metricpin,layout,stage):
     need(stage==RT.numeric_stage(runtime,runtimepin,metric,metricpin),'foreign exact source-local runtime stage/clock')
     # Existing ordinary source-approved admission refuses generic phases,
     # unsupported eye/gaze or body proxies and undeclared assumptions.
-    try:S=AN.stage_scope(W.exact_json(plan_raw,'ordinary exact local plan'),L)
+    try:S=AN.stage_scope(W.exact_json(plan_raw,'ordinary exact local plan'),L,environment_surface_materials=LM.stage_materials(metric['proof']))
     except (ValueError,KeyError,TypeError) as e:raise PC.Hold('ordinary native source action/phase authority held: '+str(e)) from e
     need(S==stage['stage'],'ordinary approved native stage differs from exact reviewed local source numeric stage')
     return S

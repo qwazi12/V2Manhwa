@@ -147,18 +147,48 @@ def request(source_raw,plan_raw):
            authority='SOURCE_DOCUMENTARY_PROCUREMENT_ONLY',production_eligible=False)
     return dict(D,work_order_sha256=sha(D))
 
-def compare_candidate(work_order,source_raw,plan_raw,kit_raw,binding_raw,prop_raw,skeletons):
+MATERIAL_DOC='scene-environment-material-document-1'
+def material_scope(want,P,K,document,scene_intent):
+    """Explicit independent documentary mapping of exact literal source
+    material to a named finite face. No material from color, no inferred
+    friction, no unknown surface fill. Registered LM separately verifies
+    the document is an authorized independent root and signed reviewer scope."""
+    raw,pin=document;d=W.exact_json(raw,'exact source material document')
+    need(type(pin) is dict and set(pin)=={'id','kind','version','fp','sha256'} and pin['kind']=='data' and isinstance(pin['id'],str) and bool(pin['id']) and type(pin['version']) is int and pin['version']>0 and W.ishex(pin['fp']) and W.sha(raw)==pin['sha256'],'stale exact documentary material bytes')
+    need(type(d) is dict and set(d)=={'format','scene_intent','plan_sha256','kit_sha256','faces'} and d['format']==MATERIAL_DOC and isinstance(scene_intent,dict) and scene_intent.get('local_plan_sha256')==P['plan_sha256'] and d['scene_intent']==scene_intent and d['plan_sha256']==P['plan_sha256'] and d['kit_sha256']==sha(K),'foreign exact local material scene, plan or finite kit')
+    faces={s['id']:(pl['id'],s) for pl in P['places'] for s in pl['surfaces']};need(len(faces)==sum(len(pl['surfaces']) for pl in P['places']),'duplicate named source faces')
+    facts0={(r['id'],f['field']):f for r in want['roles'] if r['role'] in ('place','surface') for f in r['source_facts'] if f['field']=='material'}
+    need(bool(facts0) and type(d['faces']) is list and len(d['faces'])==len(faces),'exact observed named material face roster required; unknown material needs separate scope')
+    out={};bindings=[];seen=set()
+    for row in d['faces']:
+        need(type(row) is dict and set(row)=={'surface','material','geometry_sha256','method','reference_locator','source_facts'} and row['surface'] in faces and row['surface'] not in out,'foreign or duplicate source material face')
+        sid=row['surface'];loc,s=faces[sid];mat=s.get('material');g=K['surfaces'][sid];objs=[o for o in K['objects'] if o['id']==g['object']]
+        need(len(objs)==1 and mat in MATERIALS and row['material']==mat and row['geometry_sha256']==sha(dict(surface=sid,polygon=g['local'],object=objs[0])),'material contradicts literal source or calibrated finite face')
+        need(row['method'] in ('surveyed-material','calibrated-material-reference') and isinstance(row['reference_locator'],str) and len(row['reference_locator'].strip())>=12,'independent documentary material reference required')
+        need(type(row['source_facts']) is list and row['source_facts'],'named material face has no exact source fact binding')
+        for f in row['source_facts']:
+            need(type(f) is dict,'invalid exact material source fact');key=(f.get('role'),'material');need(set(f)=={'role','source'} and key in facts0 and key not in seen and f['role'] in (sid,loc) and f['source']==facts0[key]['source'] and ('wood' if mat=='wooden' else mat)==facts0[key]['value'],'foreign/stale source material quote, place/face or duplicate role')
+            seen.add(key);bindings.append(dict(role=key[0],field='material',actual=facts0[key]['value'],source=f['source'],surface=sid,document=pin))
+        out[sid]=ST.prop_material(dict(id=mat,source=row['reference_locator'],sha256=pin['sha256']))
+    need(set(out)==set(faces) and seen==set(facts0),'omitted exact named face/material source fact')
+    return dict(document=pin,surface_materials=out,bindings=sorted(bindings,key=lambda x:x['role']),authority='DOCUMENTARY_LITERAL_MATERIAL_IDENTITY_ONLY',physical_verified=False,visual_verified=False,production_release=False)
+
+def compare_candidate(work_order,source_raw,plan_raw,kit_raw,binding_raw,prop_raw,skeletons,*,material_document=None,scene_intent=None):
     """Revalidate exact work order, actual metric candidate and explicit
     source values. The data report still owes current independent scope
     and signed documentary calibration gates. Does not sign anything."""
     want=request(source_raw,plan_raw);need(work_order==want,'missing/stale/forged exact source metric procurement work order')
-    need(not want['holds'],'source metric work order remains unresolved: '+str(want['holds'][:2]))
     P=W.exact_json(plan_raw,'source plan');K=W.exact_json(kit_raw,'metric set kit');B=W.exact_json(binding_raw,'metric rig binding');Pr=W.exact_json(prop_raw,'metric props')
+    materials=material_scope(want,P,K,material_document,scene_intent) if material_document is not None else None
+    allowed={(x['role'],x['field'],sha(x['source'])) for x in materials['bindings']} if materials else set()
+    exact_reasons={'exact source value needs a separately calibrated matching geometric role (not invented floor/body/material mapping)','exact named surface source value requires independently bound metric material/dimension reference; current set schema cannot certify this field'}
+    holds=[h for h in want['holds'] if not (h.get('reason') in exact_reasons and (h.get('entity'),h.get('field'),sha(h.get('evidence'))) in allowed)]
+    need(not holds,'source metric work order remains unresolved: '+str(holds[:2]))
     need(Pr.get('format')=='metric-prop-geometry-1' and set(Pr)=={'format','props'},'wrong exact prop geometry roster')
     mapping=LR.bindings(binding_raw,skeletons)
     expected={r['id']:r for r in want['roles']}
     need(set(mapping)=={i for i,r in expected.items() if r['role']=='actor'} and set(Pr['props'])=={i for i,r in expected.items() if r['role']=='prop'} and set(K['surfaces'])=={i for i,r in expected.items() if r['role']=='surface'},'metric candidate location/actor/prop roster differs from exact source')
-    proven=[];missing=[]
+    proven=list(materials['bindings']) if materials else [];missing=[]
     for i,r in expected.items():
         kind=r['role']
         if kind=='actor':
@@ -185,7 +215,7 @@ def compare_candidate(work_order,source_raw,plan_raw,kit_raw,binding_raw,prop_ra
     need(not missing,'metric documentary inputs remain missing: '+str(missing))
     C,L,old=LA.compile(plan_raw,kit_raw,pins={'plan':W.sha(plan_raw),'kit':W.sha(kit_raw)},skeletons=skeletons,rig_bindings=mapping,prop_assets=Pr['props'])
     return dict(format=RESULT,work_order_sha256=want['work_order_sha256'],source_values_compared=proven,inputs={'kit':W.sha(kit_raw),'bindings':W.sha(binding_raw),'props':W.sha(prop_raw),'rigs':{k:W.sha(v) for k,v in sorted(skeletons.items())}},constraints_sha256=sha(C),layout_sha256=sha(L),
-                authority='NUMERICAL_CANDIDATE_ONLY_SEPARATE_DOCUMENTARY_AND_SOURCE_REVIEW_REQUIRED',production_eligible=False),C,L
+                **({'environment_materials':materials} if materials else {}),authority='NUMERICAL_CANDIDATE_ONLY_SEPARATE_DOCUMENTARY_AND_SOURCE_REVIEW_REQUIRED',production_eligible=False),C,L
 
 def main():
     """Standalone metadata inspection only: exact local source and plan pins."""

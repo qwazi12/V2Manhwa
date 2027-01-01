@@ -34,7 +34,7 @@ def intent(work,j):
         local_plan_sha256=j['source_plan_sha256'],metric_request_sha256=sha(j['metric_request']),
         canonical_location=j['canonical_location'],actor_intrinsics=[dict(entity=a['source_entity'],canonical=a['canonical_entity'],rig_sha256=a['rig']['sha256']) for a in j['actor_intrinsics']],
         prop_intrinsics=[dict(entity=p['source_entity'],canonical=p['canonical_entity'],intrinsic_sha256=p['intrinsic_sha256']) for p in j['prop_intrinsics']])
-def numeric(source,reading,work,packet,kit,binding,props,rigs,claims,cals):
+def numeric(source,reading,work,packet,kit,binding,props,rigs,claims,cals,*,material_document=None):
     hits=[j for j in work['scenes'] if j['scene']==packet['intent']['scene']];need(len(hits)==1,'unknown local scene')
     j=hits[0];need(packet['format']==PACKET and packet['intent']==intent(work,j),'foreign local metric semantic intent')
     a=SA.compile(source,reading);need(a['assembly_sha256']==work['assembly_sha256'],'foreign source scene replay')
@@ -54,11 +54,19 @@ def numeric(source,reading,work,packet,kit,binding,props,rigs,claims,cals):
         need(q['scene_intent']==packet['intent'],'foreign local documentary calibration')
         clean[i]={k:v for k,v in q.items() if k!='scene_intent'}
     fields=LA.claim_scope(s['source'],kit,binding,props,claims,clean)
-    proof,C,L=Q.compare_candidate(j['metric_request'],sr,pr,W.canon(kit),W.canon(binding),W.canon(props),rigs)
-    stage=ST.from_plan(p,L['layout']);need(not ST.problems(stage),'native local stage refused: '+str(ST.problems(stage)[:2]))
+    need(('environment_materials' not in packet and material_document is None) or (material_document is not None and packet.get('environment_materials')==material_document[1]['id']),'exact selected independent material document required')
+    proof,C,L=Q.compare_candidate(j['metric_request'],sr,pr,W.canon(kit),W.canon(binding),W.canon(props),rigs,material_document=material_document,scene_intent=packet['intent'])
+    materials=proof.get('environment_materials');stage=ST.from_plan(p,L['layout'],environment_surface_materials=materials['surface_materials'] if materials else None);need(not ST.problems(stage),'native local stage refused: '+str(ST.problems(stage)[:2]))
     need(stage['samples_n']==s['window']['native_range'][1]-s['window']['native_range'][0]+1 and stage['source']['plan_sha256']==p['plan_sha256'],'wrong local native clock or source')
     return dict(scene=j['scene'],intent=packet['intent'],fields=fields,constraints=C,layout=L,stage=stage,metric_candidate=proof,source_plan=p,
         authority='EXACT_LOCAL_DOCUMENTARY_NUMERIC_CANDIDATE_ONLY',physical_state_verified=False,physical_support_verified=False,production_release=False)
+def stage_materials(proof):
+    z=proof['metric_candidate'].get('environment_materials')
+    if z is None:return None
+    need(z['authority']=='DOCUMENTARY_LITERAL_MATERIAL_IDENTITY_ONLY' and z['physical_verified'] is False and z['visual_verified'] is False and z['production_release'] is False,'invalid local documentary material authority')
+    m=z['surface_materials'];need(all(v['sha256']==z['document']['sha256'] for v in m.values()),'foreign local material document bytes')
+    return m
+
 def read(rec,i):return W.exact_json(rec[i][0].read_bytes(),'exact local metric source record')
 def pin(rec,i):return PC.pin(rec[i][1])
 def review(m,c,rec,s,g):
@@ -75,8 +83,8 @@ def review(m,c,rec,s,g):
     roots={i:read(rec,i) for i in ids if rec[i][1]['kind']=='data'}
     need(all(not rec[i][1]['parents'] and not PC.guarded(rec[i][1]) and i in {q['id'] for q in m.source_scope()['inputs']} for i in roots),'all local metric documents must be direct immutable owner-authorized source roots')
     pp=[i for i,d in roots.items() if d.get('format')==PACKET];need(len(pp)==1,'exact one local metric return packet')
-    packet=roots[pp[0]];PC.keys(packet,'format intent kit binding claims calibrations','local metric return packet')
-    docids=[packet['kit'],packet['binding'],packet['claims'],*packet['calibrations']]
+    packet=roots[pp[0]];PC.keys(packet,'format intent kit binding claims calibrations'+(' environment_materials' if 'environment_materials' in packet else ''),'local metric return packet')
+    docids=[packet['kit'],packet['binding'],packet['claims'],*packet['calibrations']]+([packet['environment_materials']] if 'environment_materials' in packet else [])
     need(len(docids)==len(set(docids)) and set(docids)==set(roots)-set(pp),'exact selected local metric return document roles')
     j=next((j for j in work['scenes'] if j['scene']==packet['intent']['scene']),None);need(j is not None,'foreign work scene')
     rb=roots[packet['binding']];want={a['source_entity']:a for a in j['actor_intrinsics']};rids=[i for i in ids if rec[i][1]['kind']=='skeleton']
@@ -93,7 +101,7 @@ def review(m,c,rec,s,g):
         gp=read(rec,pi)['geometry'];need(pin(rec,gp['id'])==gp,'foreign intrinsic prop bytes')
         allprops=read(rec,gp['id'])['props'];pr['props']={x['source_entity']:allprops[x['source_entity']] for x in j['prop_intrinsics']}
     source=read(rec,work['source']['id']);reading=read(rec,work['reading']['id'])
-    z=numeric(source,reading,work,packet,roots[packet['kit']],rb,pr,rigs,roots[packet['claims']],{i:roots[i] for i in packet['calibrations']})
+    z=numeric(source,reading,work,packet,roots[packet['kit']],rb,pr,rigs,roots[packet['claims']],{i:roots[i] for i in packet['calibrations']},material_document=(rec[packet['environment_materials']][0].read_bytes(),pin(rec,packet['environment_materials'])) if 'environment_materials' in packet else None)
     return dict(format=RR,work=pin(rec,wi),source_event=work['source_event'],documents=[pin(rec,i) for i in sorted(roots)],rigs=[pin(rec,i) for i in sorted(rids)],articulations=[pin(rec,i) for i in sorted(aids)],proof=z,authority='LOCAL_DOCUMENTARY_REVIEW_REQUEST_ONLY',production_release=False)
 def decision(role,d):
     need(role in (OWNER,REVIEWER),'invalid local metric reviewer')
@@ -147,4 +155,4 @@ def gate(c):
     except (PC.Hold,MA.Refused) as e:return [row('NEEDS REVIEW',e)]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
 
-REGISTRY=[dict(id=i,family='typed-scene-local-metric-review',department='layout',purpose=p,applies_to=['studio'],inputs=[M.KIND,REVIEW,RETURN],unit='artifact',tolerance='exact source-local scope, current calibrated documentary fields and independently rederived numeric layout/stage; not physical or visual approval',tolerance_source='current source and signed independent metric scope',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual source approved actor media and independent calibrated source not available; pure numeric fixture cannot verify production gate',faults=['scene_local_metric:test_two_actual_numeric_source_scopes','scene_local_metric:test_private_read_refused','scene_local_metric:test_exact_review_scope_and_roles']) for i,p in [('TSLR-01','exact local source metric documentary review request'),('TSLR-02','exact distinct current owner/reviewer local documentary metric return')]]
+REGISTRY=[dict(id=i,family='typed-scene-local-metric-review',department='layout',purpose=p,applies_to=['studio'],inputs=[M.KIND,REVIEW,RETURN],unit='artifact',tolerance='exact source-local scope, current calibrated documentary fields and independently rederived numeric layout/stage; not physical or visual approval',tolerance_source='current source and signed independent metric scope',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual source approved actor media and independent calibrated source not available; pure numeric fixture cannot verify production gate',faults=['scene_local_metric:test_two_actual_numeric_source_scopes','scene_local_metric:test_private_read_refused','scene_local_metric:test_exact_review_scope_and_roles','original_scene_material_scope:test_two_named_material_current_local_stage']) for i,p in [('TSLR-01','exact local source metric documentary review request'),('TSLR-02','exact distinct current owner/reviewer local documentary metric return')]]
