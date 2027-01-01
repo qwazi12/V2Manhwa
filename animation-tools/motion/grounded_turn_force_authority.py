@@ -17,6 +17,15 @@ MEASURE='grounded-turn-force-source-observation-1'
 RULES='grounded-turn-force-authority-2';WORK_RULES='grounded-turn-force-work-order-2';REVIEW_RULES='grounded-turn-force-review-2';DIAG_RULES='grounded-turn-force-diagnostic-work-order-1'
 DG='grounded-turn-force-diagnostic-work';WG='grounded-turn-force-work';QG='grounded-turn-force-review';SG='grounded-turn-force-authority'
 RG='grounded-turn-force-reviewer';OG='grounded-turn-force-owner';RR='grounded-turn-force-reviewer-1';OR='grounded-turn-force-owner-1'
+ROOT=Path(__file__).resolve().parents[1]
+REPLAY_CODE=('motion/grounded_turn_force_authority.py','motion/grounded_turn_force.py','motion/grounded_turn_record.py','motion/grounded_turn.py','motion/native_turn_authority.py','motion/stage.py','motion/solve.py','motion/worker.py','gates/support.py','gates/temporal.py','gates/grasp.py','gates/foot_clearance.py','world/state_gate.py','studio/manifest.py','studio/gateset.py','studio/policy.py','studio/signer.py','studio/role_output.py','character/skeleton.py')
+AUTH_CODE=REPLAY_CODE+('motion/grounded_jump_force.py','motion/supported_posture.py','world/body_parcels.py','world/prop_calibration.py','world/prop_transport.py','world/rigid_angular.py')
+def required_code(mode):
+    need(mode in MODES,'unknown source force implementation scope')
+    return AUTH_CODE if mode==KIND else REPLAY_CODE
+def verify_code(m,ids,guards,mode):
+    W.registered_code(entries(m,ids,guards),*(ROOT/x for x in required_code(mode)))
+
 need=F.need;sha=F.sha;exact=F.exact
 def selected_data(m,ids):return N.data_ids(m,ids)
 def read(m,i,kind):return N.read(m,i,kind)
@@ -75,7 +84,7 @@ def replay_non_draft_source_roles(m,ids,guards=()):
     need(rigs and set(sem)=={*roles.values(),*model,*[v['id'] for v in rigs.values()]},'foreign or missing exact direct source/metric/native/rig role')
     # Exact original F3, finite target geometry and heading actually checked;
     # inline diagnostic metadata, not a registered draft ancestor.
-    Q=GR.build(entries(m,ids,guards),diagnostic=True)
+    verify_code(m,ids,guards,WORK);Q=GR.build(entries(m,ids,guards),diagnostic=True)
     need(Q['parents']==pins(m,sem) and Q['stage_sha256']==s['sha256'] and Q['motion_sha256']==n['sha256'],'inline proof source byte roster differs')
     order=F.recipe(P,S,M,Q);need(set(order['turns'])==set(rigs),'wrong exact source turn work scope')
     return dict(proof=dict(inline_remeasurement_sha256=sha(Q),authority='INDEPENDENT_NUMERIC_TARGET_TURN_CHECK_ONLY'),plan=p,layout=l,stage=s,motion=n,rigs=rigs,model=N.pin(m,model[0]),recipe=order,parents=pins(m,sem)),P,S,M
@@ -104,8 +113,18 @@ def work_current(m,i):
 def original(m,i,roots):
     p,d=read(m,i,'data');a=m.d['artifacts'][i];need(i in roots and all(roots[i][k]==p[k] for k in ('sha256','fp','version')) and a['draft'] is False and not a['parents'] and not a.get('guard_parents'),'measurement must be original current owner-scoped raw source, not synthesized by worker')
     return p,d
-def review_payload(m,ids):
-    ids=selected_data(m,ids);wi=N.one(m,ids,WORK);w=work_current(m,wi);q=w['scope'];order=q['recipe'];base=[i for i in ids if i!=wi]
+def review_payload(m,ids,*,_prequalification=False):
+    ids=selected_data(m,ids);wi=N.one(m,ids,WORK)
+    if _prequalification:
+        # Exact existing non-draft metadata and ancestry only. The closed
+        # ordinary review computation below ALWAYS reruns work_current and
+        # actual live source/rig gates; this private path only recognizes the
+        # one force-hold dependency for preparation, never emits an artifact.
+        _,w=read(m,wi,WORK);N.ancestry(m,wi);need(m.d['artifacts'][wi]['draft'] is False and w.get('format')==WORK+'-2' and w.get('production_eligible') is False,'not exact non-draft force work')
+        want={i:q for i,q in N.direct(m,wi).items() if m.d['artifacts'][i]['kind']!='code'}
+        need(w['scope']['parents']==want,'work source direct parent roster differs')
+    else:w=work_current(m,wi)
+    q=w['scope'];order=q['recipe'];base=[i for i in ids if i!=wi]
     need(m.source_ok(),'current exact owner-signed source permission required')
     _,P=read(m,q['plan']['id'],'plan-2');need(P.get('reader',{}).get('recorded_as')=='live' and not m.d['artifacts'][q['plan']['id']]['draft'],'source plan fixture/draft cannot establish actual physical measurement authority')
     for i in (q['stage']['id'],q['motion']['id'],q['layout']['id']):need(m.d['artifacts'][i]['draft'] is False,'draft physical source/stage/motion cannot establish measured source force authority')
@@ -116,7 +135,7 @@ def review_payload(m,ids):
         a=m.d['artifacts'][i];need(a['draft'] is False,'draft source rig or plan')
         if g=='skeleton':
             _,sk=read(m,i,'skeleton');need(sk.get('fixture') is False,'synthetic fixture rig cannot establish measured force authority')
-        actual.append(N.live(m,i,g,POL.POLICY['gates'][a['kind']][g]))
+        if not _prequalification:actual.append(N.live(m,i,g,POL.POLICY['gates'][a['kind']][g]))
     roots={v['id']:v for v in m.d['source']['scope']['inputs']};cals={};traces={};obs={}
     for i in base:
         pin,d=original(m,i,roots);aid=d.get('action');need(aid in order['turns'],'foreign exact source measurement action')
@@ -177,7 +196,7 @@ def gate(c,mode):
     try:
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);N.ancestry(m,c.id);a=m.d['artifacts'][c.id]
         need(a['kind']==kind and a['draft']==(mode==DIAG_WORK),'wrong source turn force successor kind/draft')
-        guards=code_guards(m,a);d=fn(m,list(N.direct(m,c.id)),guards) if mode==WORK else fn(m,list(N.direct(m,c.id)));need(c.file.read_bytes()==W.canon(d)+b'\n','published source turn force record differs from live exact replay')
+        guards=code_guards(m,a);ids=list(N.direct(m,c.id));verify_code(m,ids,guards,mode);d=fn(m,ids,guards) if mode==WORK else fn(m,ids);need(c.file.read_bytes()==W.canon(d)+b'\n','published source turn force record differs from live exact replay')
         return [row('FAIL' if mode==KIND and not d['clears_grounded_turn_force_hold_only'] else 'PASS','exact measured-source force model status '+d.get('status','reviewed scope only')+'; no global production authorization')]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
 def diagnostic_work_gate(c):return gate(c,DIAG_WORK)
@@ -187,14 +206,15 @@ def authority_gate(c):return gate(c,KIND)
 def permits_prequalification_hold(m,selected,mode,declared,blocker):
     """Exact single scoped metadata preparation exception for the force
     hold that this route itself must resolve. Never permits another FAIL,
-    draft, review, owner gate, or any output outside these two modes."""
+    draft, review, owner gate, or any output outside these three modes."""
     try:
-        if mode not in (WORK,KIND) or declared!=declaration(mode,declared['id']):return False
+        if mode not in (WORK,REVIEW,KIND) or declared!=declaration(mode,declared['id']):return False
         if blocker.get('code')!='GROUNDED TURN FORCE SOURCE HOLD' or blocker.get('gate')!=SG:return False
-        ids=selected_data(m,selected);mi=N.one(m,ids,'motion')
-        if blocker.get('artifact')!=mi or not m.source_ok():return False
+        ids=selected_data(m,selected)
+        if not m.source_ok():return False
         if any(m.d['artifacts'][i]['draft'] or any(m.d['artifacts'][a]['draft'] for a in m._all_upstream(i)) for i in ids):return False
         if mode==WORK:
+            mi=N.one(m,ids,'motion')
             # The full work_payload subsequently independently remeasures
             # GR.build, actual source plan/rig checks and exact direct roles.
             stage=N.one(m,ids,'stage');pi=N.one(m,ids,'plan-2');li=N.one(m,ids,'metric-layout');_,P=read(m,pi,'plan-2')
@@ -208,10 +228,18 @@ def permits_prequalification_hold(m,selected,mode,declared,blocker):
             need(len(model)==1 and set(ids)=={mi,pi,li,stage,*rigs,*model},'foreign/missing semantic preparation role')
             need(stage in N.direct(m,mi),'actual selected motion not from exact selected stage')
             need(not any(m.d['artifacts'][i]['kind'] in (GR.KIND,DIAG_WORK) for i in ids),'diagnostic artifact cannot enter actual preparation')
+        elif mode==REVIEW:
+            wi=N.one(m,ids,WORK);_,w=read(m,wi,WORK);mi=w['scope']['motion']['id']
+            need(w['scope']['motion']==N.pin(m,mi,'motion') and mi in N.direct(m,wi),'source review does not descend from exact actual work motion')
+            # Exact original owner-scope measured field/calibration and dynamic
+            # trace roster, including actor/rig/material/native tick bindings.
+            # Does not write/sign/review anything; the full closed coordinator
+            # performs independent live proof and gate replay again.
+            r=review_payload(m,ids,_prequalification=True);need(r['work']==N.pin(m,wi,WORK),'wrong direct review work source')
         else:
-            wi=N.one(m,ids,WORK);ri=N.one(m,ids,REVIEW);need(set(ids)=={mi,wi,ri},'wrong exact qualification inputs')
+            mi=N.one(m,ids,'motion');wi=N.one(m,ids,WORK);ri=N.one(m,ids,REVIEW);need(set(ids)=={mi,wi,ri},'wrong exact qualification inputs')
             _,w=read(m,wi,WORK);_,r=read(m,ri,REVIEW);need(w['scope']['motion']==N.pin(m,mi,'motion') and r['work']==N.pin(m,wi,WORK),'foreign actual motion work/review')
-        return True
+        return blocker.get('artifact')==mi
     except (Exception,SystemExit):return False
 
 def production_hold(m,selected,makes):
@@ -247,7 +275,7 @@ for rule,purpose,kind,checker,controls,faults in (
     REGISTRY.append(dict(id=rule,family=kind,purpose=purpose,applies_to=['studio'],inputs={DIAG_WORK:[GR.KIND,'plan-2','stage-1','motion-3','skeleton-1'],WORK:['plan-2','metric-layout-1','stage-1','motion-3','skeleton-1'],REVIEW:[WORK,F.FORMAT,F.OBS,MEASURE],KIND:['motion-3',WORK,REVIEW]}[kind],unit='item',tolerance='exact current source/rig/material/force, bounded independent trace uncertainty and native support',tolerance_source='actual independent measured source calibration; not a production waiver',department='movement',severity='blocking',checker=WORKER+':'+checker,controls=controls,faults=faults))
 def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,code_only=False):
     need(mode in MODES and declared==declaration(mode,declared['id']) and not [i for i in guards if m.d['artifacts'][i]['kind']!='code'],'only exact selected grounded turn force inputs/output')
-    d=work_payload(m,selected_ids,guards) if mode==WORK else {DIAG_WORK:diagnostic_work_payload,REVIEW:review_payload,KIND:authority_payload}[mode](m,selected_ids)
+    verify_code(m,selected_ids,guards,mode);d=work_payload(m,selected_ids,guards) if mode==WORK else {DIAG_WORK:diagnostic_work_payload,REVIEW:review_payload,KIND:authority_payload}[mode](m,selected_ids)
     fresh=Manifest(m.path,project=m.project,trust=m.trust);need(fresh.d==m.d,'source force graph changed during stage')
     f=Path(output)/declared['path'];f.parent.mkdir(parents=True,exist_ok=True);need(not f.exists(),'never overwrite force source successor');f.write_bytes(W.canon(d)+b'\n')
     return dict(status=d.get('status','review source scope only'),production_eligible=False,sha256=W.sha(f.read_bytes()))

@@ -80,7 +80,7 @@ class Tests(unittest.TestCase):
         h=self.root/'acyclic-structural';h.mkdir();trust,keys=make(self.root/'acyclic-fixture-keys',{'fixture-owner':'owner','fixture-reviewer':'reviewer'});m=Manifest(h/'manifest.json',project='acyclic-disposable',trust=trust)
         for id,kind,parents in (('plan','plan-2',()),('layout','metric-layout',('plan',)),('stage','stage',('plan','layout')),('rig','skeleton',()),('model','data',()),('motion','motion',('plan','layout','stage','rig','model'))):
             m.register(id,kind,str(src.file(id)),parents=list(parents),draft=False)
-        code=['motion/grounded_turn_record.py','motion/grounded_turn.py','motion/stage.py','motion/solve.py','gates/support.py','gates/temporal.py','gates/grasp.py','gates/foot_clearance.py']
+        code=list(A.required_code(A.WORK))
         cids=['src:'+x for x in code];m.register_source_batch([(i,'code',str(R/v)) for i,v in zip(cids,code)])
         sem=['plan','layout','stage','rig','model','motion'];selected=sem+cids
         scope,_,_,_=A.replay_non_draft_source_roles(m,selected)
