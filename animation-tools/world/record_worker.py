@@ -74,8 +74,16 @@ def build(entries,mode,*,diagnostic=False):
         used.add(si)
         if ri:used.add(ri)
         compiled=SSE.compile_obligations(src,P,r);f=SSE.native_check(src,P,compiled,*data,V=V)
+        from world import precipitation_record as PR,precipitation_exposure as PPE,source_weather_evidence as WEV
+        ti,T=pick(entries,(PR.TRACK,),('precipitation-transport-1',),True);ei,E=pick(entries,(PPE.KIND,),(PPE.FORMAT,),True)
+        need(bool(ti)==bool(ei),'partial selected weather transport/exposure proof')
+        extra={}
+        if ti:
+            need(ri is not None and all(i in {q['id'] for q in entries[ei]['parents']} for i in (si,ri,pi,ti)),'foreign actual selected weather source/transport evidence')
+            require_ancestors(entries,ei,[si,ri,pi,ti]);used|={ti,ei}
+            extra['weather_evidence']=WEV.derive(P,compiled,T,E,source_pin=pin(si,entries),reading_pin=pin(ri,entries),plan_pin=pin(pi,entries),track_pin=pin(ti,entries),exposure_pin=pin(ei,entries))
         out=dict(format=SSE.FORMAT,version=SSE.RULES,compiled=compiled,findings=f,
-                 parents={j:pin(j,entries) for j in used},production_eligible=False,status='NEEDS REVIEW')
+                 parents={j:pin(j,entries) for j in used},production_eligible=False,status='NEEDS REVIEW',**extra)
         name='source-state-effects.json'
     else:raise ValueError('unknown diagnostic record lane')
     # The stage may receive a registered motion/layout receipt sibling and

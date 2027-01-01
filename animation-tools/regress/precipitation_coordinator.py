@@ -49,14 +49,14 @@ def fixture(h,k):
     weather=dict(format='precipitation-authoring-1',spec=dict(format='precipitation-spec-1',authority='AUTHOR_INFERRED_CANDIDATE',source_assumption='numeric authored finite collector only',receiver_surface=sid,receiver_model='finite-horizontal-open-column-collector',receiver_material=dict(name='stone',source='numeric engineering author fixture',model='impermeable-retained-water-candidate'),emitter=dict(bounds_xz_m=[2,2,3,3] if k==0 else [-.1,-.1,.1,.1],height_above_receiver_m=2.5,cells_xz=[1,1],emit_every_ticks=10,initial_velocity_mps=[0,-.5,0],source='numeric author fixture'),drop=dict(material='liquid-water',material_source='numeric material fixture',representative_mass_kg=.00001,drag_kg_s=.00005),gravity_mps2=[0,-9.81,0],initial_receiver_kg=0.,schedule=schedule,drain=dict(model='first-order-retained-water-outlet',surface=sid,outlet_m=[0,0,0],rate_s_inv=.6,source='numeric engineering outlet candidate')))
     ar=put('weather-author.json',weather)
     spec=dict(format=PF.FORMAT,name='weather-'+str(k),source=dict(format='typed-text',ref=sr),plan=pr,reader_pair=pair,metric_layout=layout,skeletons={'rig':dict(rig=rig)},world_directives=dref,wind_authoring=wind,precipitation_authoring=ar,fps=[24,48,60])
-    return spec,world,weather
+    return spec,world,weather,stage,m
 
 class Cases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp=tempfile.TemporaryDirectory();cls.fixtures=[]
         for k in (0,1):
-            h=Path(cls.tmp.name).resolve()/str(k);h.mkdir();s,w,a=fixture(h,k);cls.fixtures.append((h,s,w,a))
+            h=Path(cls.tmp.name).resolve()/str(k);h.mkdir();s,w,a,_,_=fixture(h,k);cls.fixtures.append((h,s,w,a))
     @classmethod
     def tearDownClass(cls):cls.tmp.cleanup()
     def test_actual_fixed_modes_and_factory(self):
@@ -76,7 +76,7 @@ class Cases(unittest.TestCase):
                 self.assertTrue(any(x['rule']==rule and x['verdict']=='PASS' for v in m['verdicts'] if v['artifact']==mode for x in v['evidence']),mode)
             exp=artifact(out,m,C.PPE.KIND);self.assertEqual(exp['possible_interception_samples']>0,bool(k));self.assertFalse(exp['production_eligible']);self.assertTrue(rep['release']['blocked'])
             live=Manifest(out/'manifest.json',project=p['name']);x=live.d['artifacts'][C.AUTH];parents=[q['id'] for q in x['parents']];raw_id=parents[0]
-            live.register(C.AUTH,C.AUTH,x['path'],parents[1:],guard_parents=[raw_id],draft=True)
+            live.register(C.AUTH,C.AUTH,x['path'],parents[1:],guard_parents=[raw_id,*[g['id'] for g in x.get('guard_parents',[])]],draft=True)
             self.assertEqual(GS.run_gates(live,C.AUTH,PL.POLICY,GS.Ctx(ROOT,p,live.file(C.AUTH),m=live,id=C.AUTH))['author'],'FAIL')
     def test_foreign_author_and_guard_only(self):
         h,s,w,a=self.fixtures[0];p=Path(s['plan']['path']).read_bytes();src=json.loads(p)['source'];reading=RD.compare(Path(s['source']['ref']['path']).read_text(),[Path(s['reader_pair'][k]['path']).read_bytes() for k in ('first','second')],json.loads(Path(s['reader_pair']['register']['path']).read_bytes()))['reading']
@@ -87,4 +87,47 @@ class Cases(unittest.TestCase):
         self.assertFalse(C.roles(C.AUTH,['story-source','story-reading','plan-2']))
         with self.assertRaises(ValueError):PW.serialized_outputs(w,'bundle')
         with self.assertRaises(ValueError):PW.serialized_outputs(dict(w,unresolved=w['unresolved']+[dict(lane='all')]),'air-roster')
+def fixed_fixture(h,k):
+    from studio import source_normalization as SN
+    from world import wind_worker as WW
+    from f_world_record_worker import entries
+    s,w,q,stage,mo=fixture(h,k);m=Manifest(h/'manifest.json',project=s['name'])
+    def put(i,kind,b,parents=()):
+        f=h/('registered-'+i+'.json');f.write_bytes(b if isinstance(b,bytes) else raw(b));m.register(i,kind,f.name,parents,draft=True)
+    def b(ref):return Path(ref['path']).read_bytes()
+    put('raw','data',b(s['source']['ref']))
+    for i in ('first','second','register'):put(i,'data',b(s['reader_pair'][i]))
+    src=SN.derive_source(entries(m,['raw']),'raw');put('source','story-source',src,['raw'])
+    reading=SN.derive_reading(entries(m,['raw','source','first','second','register']),'raw','source',['first','second'],'register')
+    put('reading','story-reading',reading,['raw','source','first','second','register']);put('plan','plan-2',b(s['plan']),['source','reading'])
+    put('rig','skeleton',b(s['skeletons']['rig']['rig']));put('stage','stage',stage,['plan','rig']);put('motion','motion',mo,['plan','stage','rig'])
+    put('air','air-spec',w['air_spec'],['stage','motion']);put('wind-auth','data',b(s['wind_authoring']),['motion','air'])
+    for mode in ('wind-source','wind-contract','wind-pin','wind-field'):
+        sel=['motion','air','wind-auth']+[k for k in ('wind-source','wind-contract','wind-pin') if k in m.d['artifacts']]
+        _,v=WW.build(entries(m,sel),mode);put(mode,mode,v,sel)
+    put('author-raw','data',b(s['precipitation_authoring']))
+    return m
+
+class FixedModes(unittest.TestCase):
+    def test_current_coordinator_receipts_two_sources(self):
+        from studio import lineage
+        from f_world_record_worker import entries
+        for k in (0,1):
+            with tempfile.TemporaryDirectory() as t:
+                h=Path(t).resolve();m=fixed_fixture(h,k);project={'name':m.project,'stages':[]}
+                base=['source','reading','plan','motion','wind-source','wind-contract','wind-pin','wind-field']
+                seq=[(C.AUTH,['author-raw',*base[:3]]),(C.PR.SPEC,[*base,'new-author']),(C.PR.TRACK,[*base,'new-spec']),(C.PPE.KIND,[*base,'new-spec','new-tracks','stage','rig'])]
+                targets=['new-author','new-spec','new-tracks','new-exposure']
+                for n,(mode,selected) in enumerate(seq):
+                    aid=targets[n];o=C.declaration(mode,aid);st=dict(id=aid,run=['{py}',C.WORKER,mode],inputs=selected,diagnostic=True,makes=[o]);self.assertEqual(RUN.coordinator_mode(st),mode)
+                    out=h/'.staging'/('proof-'+str(os.getpid()))/(aid+'-1');out.mkdir(parents=True)
+                    proof=RUN.coordinator_call(mode,m,project,selected,[],out,declared=o)
+                    f=out/o['path'];self.assertTrue(f.is_file());self.assertTrue(lineage.precipitation_matches(st,proof,{o['path']:dict(sha256=W.sha(f.read_bytes()))},[{k:m.d['artifacts'][i][k] for k in ('id','kind','version','fp','sha256')} for i in selected],[]))
+                    m.register(aid,mode,str(f.relative_to(h)),selected,draft=True)
+                    gates=GS.run_gates(m,aid,PL.POLICY,GS.Ctx(ROOT,project,f,m=m,id=aid));name={C.AUTH:'author',C.PR.SPEC:'spec',C.PR.TRACK:'transport',C.PPE.KIND:'exposure'}[mode]
+                    self.assertEqual(gates[name],'NEEDS REVIEW',m.verdict(aid,name)['evidence'])
+                    self.assertTrue(any(x['verdict']=='PASS' for x in m.verdict(aid,name)['evidence']))
+                evidence=json.loads(m.file('new-exposure').read_bytes());self.assertEqual(evidence['possible_interception_samples']>0,bool(k));self.assertFalse(evidence['production_eligible'])
+                old=m.d['artifacts']['new-author'];m.register('bad-author',C.AUTH,old['path'],['source','reading','plan'],guard_parents=['author-raw'],draft=True)
+                self.assertEqual(GS.run_gates(m,'bad-author',PL.POLICY,GS.Ctx(ROOT,project,m.file('bad-author'),m=m,id='bad-author'))['author'],'FAIL')
 if __name__=='__main__':unittest.main(verbosity=2)

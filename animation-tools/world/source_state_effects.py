@@ -13,7 +13,7 @@ from plan import schema as P,story
 from world import actor_state as ACT,motion3_air as AIR,background_gate as G,background_plan as B
 from grey3d.motion3_clock import MotionClock,rational,exact_index
 from manifest import Manifest
-RULES='source-state-effects-4';KIND='source-state-effects';FORMAT=KIND+'-1'
+RULES='source-state-effects-5';KIND='source-state-effects';FORMAT=KIND+'-1'
 REGISTRY=[dict(id='SSE-0'+str(i),family='world',department='world',purpose=p,applies_to=a,checker='world/source_state_effects.py:gate',
         inputs=['story-source-1','plan-2','reading-1','motion','actor-state-tracks','air-tracks'],unit='source-obligation',
         tolerance='exact source spans, identities and native ticks; no inferred physical facts',tolerance_source='source reading and current registered native replay',severity='blocking',controls=[c],faults=[f])
@@ -22,6 +22,7 @@ REGISTRY=[dict(id='SSE-0'+str(i),family='world',department='world',purpose=p,app
         (2,'state identity, onset and continuing effects are distinct',['narrative-state','prop'],'source_state_effects:test_two_stories','source_state_effects:test_wrong_holding'),
         (3,'native ownership/contact and AIR cannot substitute unrelated state',['attachment','wind','prop'],'source_state_effects:test_native_grip','source_state_effects:test_wrong_native_owner'),
         (4,'missing physics, source ambiguity or causal evidence remains explicit HOLD',['reaction','environment','material'],'source_state_effects:test_weather','source_state_effects:test_weather')]]
+REGISTRY.append(dict(id='SSE-05',family='world',department='world',purpose='current finite numeric source weather onset, cessation and outlet event evidence; preserves source physical hold',applies_to=['studio'],checker='world/source_state_effects.py:gate',inputs=['source-state-effects','precipitation-tracks','precipitation-exposure','story-source','story-reading','plan-2'],unit='source-obligation',tolerance='exact source event/clock, finite collector mass and actual exposure evidence; no empirical wetness proof',tolerance_source='registered source and current precipitation numeric replay',severity='blocking',controls=['source_weather_evidence:test_actual_source_candidate_binding'],faults=['source_weather_evidence:test_foreign_event_or_exposure']))
 need=G.need
 HOLD='HOLD'; PASS='MEASURED'; FAIL='FAIL'
 # Lexical gap sentinels only: no semantic event or trajectory is inferred by them.
@@ -345,10 +346,23 @@ def derive(c):
     need(not vi or all(ids),'visibility without native contract')
     compiled=compile_obligations(src,p,r)
     f=native_check(src,p,compiled,*[x for j,x in pairs],V=v)
+    from world import precipitation_record as PR,precipitation_exposure as PPE,source_weather_evidence as WEV
+    ti,T=one(('precipitation-transport-1',),(PR.TRACK,),True)
+    ei,E=one((PPE.FORMAT,),(PPE.KIND,),True)
+    need(bool(ti)==bool(ei),'partial selected weather transport/exposure proof')
+    preview=None
+    if ti:
+        from gateset import Ctx
+        need(ri is not None and all(x in {r['id'] for r in records[ei][1]['parents']} for x in (si,ri,pi,ti)),'foreign selected weather source/transport evidence')
+        for j,gatefn,rule in ((ti,PR.tracks_gate,'PPT-02'),(ei,PPE.gate,'PPE-01')):
+            rows=gatefn(Ctx(c.root,c.project,records[j][0],m=m,id=j))
+            need(any(x['rule']==rule and x['verdict']=='PASS' for x in rows) and not any(x['verdict']=='FAIL' for x in rows),'actual current weather evidence failed independent replay')
+        preview=WEV.derive(p,compiled,T,E,source_pin=ref(records[si][1]),reading_pin=ref(records[ri][1]),plan_pin=ref(records[pi][1]),track_pin=ref(records[ti][1]),exposure_pin=ref(records[ei][1]))
+
     n=pairs[1][1]['samples_n'] if all(ids) else compiled['plan_samples_n']
     need(a.get('shot') in (None,'all') and a.get('frames') in (None,[0,n-1]),'source-state scope differs')
     need(G.closure(Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==records,'current native/source record changed')
-    return dict(format=FORMAT,version=RULES,compiled=compiled,findings=f,parents={j:ref(records[j][1]) for j in [si,pi,ri,vi]+ids if j},production_eligible=False,status='NEEDS REVIEW')
+    return dict(format=FORMAT,version=RULES,compiled=compiled,findings=f,parents={j:ref(records[j][1]) for j in [si,pi,ri,vi,ti,ei]+ids if j},production_eligible=False,status='NEEDS REVIEW',**({'weather_evidence':preview} if preview is not None else {}))
 def row(c,rule,verdict,why,units):
     a=c.m.d['artifacts'].get(c.id,{})
     return dict(rule=rule,verdict=verdict,entity=c.id,unit='source-obligation',shot=a.get('shot') or 'all',frames=a.get('frames'),
@@ -366,5 +380,9 @@ def gate(c):
     for f in d['findings']:
         v='FAIL' if f['status']==FAIL else 'PASS' if f['status']==PASS else 'NEEDS REVIEW'
         rows.append(row(c,'SSE-02' if f['id'] in conflicts else 'SSE-03' if v!='NEEDS REVIEW' else 'SSE-04',v,f['detail'],[f['id']]))
+    if 'weather_evidence' in d:
+        W=d['weather_evidence']['source_obligations'];known=[x['obligation'] for x in W if x['numeric_status'].startswith('FINITE_MODEL_')]
+        if known:rows.append(row(c,'SSE-05','PASS','exact current finite numeric weather onset/cessation/outlet event evidence independently replayed; not physical source/actual wetness proof',known))
+        rows.append(row(c,'SSE-04','NEEDS REVIEW','finite numeric precipitation and receiver exposure only; actual material, actor/prop response, visual/weather physics and source authority remain held',[x['obligation'] for x in W] or [c.id]))
     rows.append(row(c,'SSE-04','NEEDS REVIEW','production physical execution and independent source/art authority remain held',ids or [c.id]))
     return rows

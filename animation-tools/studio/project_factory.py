@@ -402,6 +402,9 @@ def create(spec_bytes,spec_sha256,home):
                 stage(mode,'world',deps+[PPA.PR.SPEC,PPA.PR.TRACK,'stage',*skels.values()],[PPA.WORKER,mode],[PPA.declaration(mode,mode)])
                 stages[-1]['inputs']=select+[PPA.PR.SPEC,PPA.PR.TRACK,'metric-stage',*skels.values()]
                 hold(mode,'exact numeric weather transport/exposure is diagnostic; actual finite interception/wetting/material dynamics, environmental camera, source and optical evidence remain unproved')
+                stage('weather-source-state-effects','world',['source-normalization','reading-normalization','plan',PPA.PR.TRACK,PPA.PPE.KIND],['world/record_worker.py','--inputs','{inputs}','--mode','source-state','--output','{stage}/weather-source-state','--diagnostic'],[output('weather-source-state-effects','source-state-effects','weather-source-state/source-state-effects.json')])
+                stages[-1]['inputs']=['story-source','story-reading','plan',PPA.PR.TRACK,PPA.PPE.KIND]
+
             else:hold('precipitation-tracks','exact current native motion and authored canonical wind chain required; no guessed wind or water')
     elif plan and any(e.get('field') in ('precipitation','residual_water') for e in plan.get('reader',{}).get('source_effects',[])):
         hold('precipitation-authoring','source weather requires explicit finite collector/material/flux author input; no guessed rain or runoff')

@@ -139,6 +139,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('precipitation-spec','world','precipitation-spec',direct=(*weather,'precipitation-authoring'),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
     r('precipitation-tracks','world','precipitation-tracks',direct=(*weather,'precipitation-spec'),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
     r('precipitation-exposure','world','precipitation-exposure',direct=(*weather,'precipitation-spec','precipitation-tracks','stage',*rigs),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
+    r('weather-source-state-evidence','world','source-state-effects',direct=('source-normalized','reading-comparison','plan','precipitation-tracks','precipitation-exposure'),workers=('world/record_worker.py',),mode='diagnostic',optional=True)
     r('audio-intent','sound','audio-intent',workers=('studio/project_factory.py',))
     narr=()
     if audio_mode=='spoken':
