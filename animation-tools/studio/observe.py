@@ -16,7 +16,7 @@ import observer as OB
 TIMEOUT = 600
 
 
-def look(m, name, picture, folder, clock, bound_to, units, *, record_receipt=True):
+def look(m, name, picture, folder, clock, bound_to, units, *, record_receipt=True,registered_masks=None):
     job = OB.begin(name); picture = Path(picture); raw=picture.read_bytes(); pixels = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if pixels is None: raise ValueError('the picture cannot be decoded')
     with tempfile.TemporaryDirectory() as d:
@@ -26,13 +26,13 @@ def look(m, name, picture, folder, clock, bound_to, units, *, record_receipt=Tru
         except subprocess.TimeoutExpired: run.kill(); run.wait(); raise RuntimeError(f'the observer {name} did not finish in {TIMEOUT} s')
         if exit or not (Path(d) / 'seen.json').is_file(): raise RuntimeError(f'the observer {name} stopped without an answer (exit {exit})')
         answer = json.loads((Path(d) / 'seen.json').read_text())
-    parts = OB.parts_of(answer, folder); receipt = OB.finish(job, raw, pixels.tobytes(), clock, bound_to, units, parts, run.pid, exit)
+    parts = OB.parts_of(answer, folder) if registered_masks is None else OB.parts_of(answer, folder,registered_masks=registered_masks); receipt = OB.finish(job, raw, pixels.tobytes(), clock, bound_to, units, parts, run.pid, exit)
     if record_receipt:
         with m._tx(): m.d.setdefault('receipts', []).append(receipt)
     return dict(source='observer', observer=dict(name=name, version=job['version']), parts=parts, receipt=receipt)
 
 
-def settle(m, record, folder, artifact=None, *, bound=None, units=None, clock=None):
+def settle(m, record, folder, artifact=None, *, bound=None, units=None, clock=None,registered_masks=None):
     """Rerun only with an independently supplied *expected* binding, exact units
     and clock. Never take these from a receipt. Return raw record unchanged and
     whether its observation was genuinely witnessed in this process.
@@ -55,8 +55,12 @@ def settle(m, record, folder, artifact=None, *, bound=None, units=None, clock=No
         if OB.canon(slip.get('clock'))!=OB.canon(OB._clock(clock)) or slip.get('artifact')!=OB.digest(bound) or slip.get('units')!=sorted(set(units)):return record,False
         # Masks from the new answer are written to a throwaway folder only;
         # the immutable original evidence and manifest are not edited.
-        with tempfile.TemporaryDirectory() as d:
-            look(m,slip['observer'],p,d,clock,bound,units,record_receipt=False)
+        if registered_masks is None:
+            with tempfile.TemporaryDirectory() as d:
+                look(m,slip['observer'],p,d,clock,bound,units,record_receipt=False)
+        else:
+            if {x['id']:x['visible'] for x in seen.get('parts',[]) if x.get('visible') is not None}!=registered_masks:return record,False
+            look(m,slip['observer'],p,root,clock,bound,units,record_receipt=False,registered_masks=registered_masks)
         return record,OB.trusted(seen,h,clock,bound,units)[0]
     except (Exception,SystemExit):return record,False
 

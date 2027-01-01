@@ -129,13 +129,37 @@ def finish(job,picture,pixels,clock,artifact,units,parts,pid,exit):
         units=sorted(set(units)),code=job['code'],depends=job['depends'],outputs=digest(parts),execution=dict(runner=os.getpid(),observer=pid,command=[Path(job['script']).name]+job['command'],start=job['start'],end=now(),exit=exit))
     _runs.add(_outcome(r)); return r
 def _outcome(r): return digest({k:v for k,v in r.items() if k not in('run','execution')})      # what two runs of one observer on one picture have to have in common
-def parts_of(answer,folder):
-    """the masks are written to folder/seen; paths are relative to it"""
-    out=[]; (Path(folder)/'seen').mkdir(parents=True,exist_ok=True)
+def registered_mask_ref(folder,ref,raw):
+    """Bind observer-produced bytes to an already registered exact root-relative
+    path. Caller supplies only independently verified selected mask refs. No
+    post-hoc rewriting of prior receipts, no path read outside project root.
+    """
+    if not isinstance(ref,dict) or set(ref)!={'path','sha256'} or not isinstance(ref['path'],str):raise Refused('invalid independently registered mask ref')
+    root=Path(folder).resolve();rel=Path(ref['path']);p=root/rel
+    if rel.is_absolute() or '..' in rel.parts or ref['path']!=rel.as_posix() or p.resolve()!=p or not p.is_relative_to(root) or any(q.is_symlink() for q in (p,*p.parents)):raise Refused('registered mask path escapes exact current root')
+    h=hashlib.sha256(raw).hexdigest()
+    if ref['sha256']!=h or not p.is_file() or p.read_bytes()!=raw:raise Refused('observer output disagrees with independently registered mask bytes')
+    return dict(ref)
+
+def parts_of(answer,folder,*,registered_masks=None):
+    """Legacy writes masks into folder/seen. Root-record mode verifies exact
+    existing mask refs and emits those canonical paths in a NEW receipt; the
+    independent observer never receives the IDs, paths or mask data from caller.
+    """
+    out=[]; used=set()
+    if registered_masks is None:(Path(folder)/'seen').mkdir(parents=True,exist_ok=True)
+    elif not isinstance(registered_masks,dict):raise Refused('exact registered observer mask mapping required')
     for o in answer['parts']:
-        ref=None
-        if o.get('visible_png'): raw=base64.b64decode(o['visible_png']); h=hashlib.sha256(raw).hexdigest(); f=f'seen/{h[:20]}.png'; (Path(folder)/f).write_bytes(raw); ref=dict(path=f,sha256=h)
-        out.append(dict(id=str(o['id']),amodal=None,visible=ref,landmarks=o.get('landmarks') or {}))
+        ref=None;ident=str(o['id'])
+        if o.get('visible_png'):
+            raw=base64.b64decode(o['visible_png']); h=hashlib.sha256(raw).hexdigest()
+            if registered_masks is None:
+                f=f'seen/{h[:20]}.png'; (Path(folder)/f).write_bytes(raw); ref=dict(path=f,sha256=h)
+            else:
+                if ident not in registered_masks or ident in used:raise Refused('observer mask part absent or duplicated in independent registered mapping')
+                ref=registered_mask_ref(folder,registered_masks[ident],raw);used.add(ident)
+        out.append(dict(id=ident,amodal=None,visible=ref,landmarks=o.get('landmarks') or {}))
+    if registered_masks is not None and used!=set(registered_masks):raise Refused('independently registered mask roster differs from actual observer output')
     return out
 def trusted(record,picture_sha256,clock,artifact,units=None):
     """-> (bool, why). See the top of this file."""
