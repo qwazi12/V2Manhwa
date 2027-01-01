@@ -2708,6 +2708,12 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
         try:
             private_raw=Path(project).read_bytes();private_graph=json.loads(private_raw)
         except (OSError,ValueError,TypeError):private_graph=None
+        if MA.ordinary_scene_stages(private_graph):
+            if approved_media is not True:raise MA.Refused('code-only: private ordinary scene graph blocked before any source read')
+            if expected_project_sha is not None and hashlib.sha256(private_raw).hexdigest()!=expected_project_sha:raise MA.Refused('private ordinary scene project changed before authorization')
+            try:MA.ordinary_scene_graph_before_read(private_graph,private_raw,media_authorization,mux_tools,coordinator_mode,MEDIA_MODES)
+            except (ValueError,KeyError,TypeError,AttributeError) as e:raise MA.Refused('private ordinary scene before-read scope blocked: '+str(e)) from e
+            expected_project_sha=hashlib.sha256(private_raw).hexdigest()
         if isinstance(private_graph,dict) and isinstance(private_graph.get('stages'),list) and any(type(st) is dict and ((st.get('run') or [])[:2] in (['{py}',SCENE_NARRATION_REVIEW_WORKER],['{py}',SCENE_LOCAL_NARRATION_WORKER],['{py}',SCENE_RUNTIME_SOUND_WORKER],['{py}',SCENE_LOCAL_AUDIO_INTENT_WORKER],['{py}',SCENE_RUNTIME_SOUND_ROSTER_WORKER],['{py}',SCENE_RUNTIME_ACOUSTIC_WORK_WORKER]) or any(type(x) is dict and x.get('kind') in (SCENE_NARRATION_REVIEW_MODE,SCENE_LOCAL_NARRATION_MODE,SCENE_RUNTIME_SOUND_MODE,SCENE_RUNTIME_SOUND_ROSTER_MODE,SCENE_RUNTIME_ACOUSTIC_WORK_MODE,SCENE_LOCAL_AUDIO_INTENT_MODE) for x in st.get('makes',[]) or [])) for st in private_graph['stages']):
             if approved_media is not True:raise MA.Refused('code-only: private original narrator graph blocked before any source read')
             if expected_project_sha is not None and hashlib.sha256(private_raw).hexdigest()!=expected_project_sha:raise MA.Refused('private narrator project changed before authorization')

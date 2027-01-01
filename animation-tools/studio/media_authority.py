@@ -86,6 +86,55 @@ def chapter_scene_graph_before_read(project,project_raw,doc,tools,mode_fn,media_
     except (SG.Refused,ValueError,TypeError) as ex:raise Refused('private canonical chapter signature before-read refused: '+str(ex)) from ex
     return p
 
+# Ordinary source-local production reads actual approved C2/C3 source artwork,
+# source-derived geometry/metric reviews, and private audio intent. These
+# workers share a pre-registration fence; normal legacy plan/layout/motion
+# output kinds alone do not opt a project into this private source profile.
+ORDINARY_SCENE_PRIVATE={
+    'approved-scene-ordinary-plan':('studio/scene_ordinary_plan.py','plan-2'),
+    'approved-scene-ordinary-layout':('motion/scene_ordinary_geometry.py','metric-layout'),
+    'approved-scene-ordinary-stage':('motion/scene_ordinary_geometry.py','stage'),
+    'approved-scene-ordinary-actor-binding':('assets/scene_ordinary_actor_binding.py','approved-scene-ordinary-actor-binding'),
+    'approved-scene-local-audio-intent':('finish/scene_local_audio_intent.py','approved-scene-local-audio-intent'),
+    'approved-scene-ordinary-motion':('motion/scene_ordinary_motion.py','motion'),
+    'approved-scene-ordinary-camera':('motion/scene_ordinary_motion.py','camera'),
+}
+def ordinary_scene_stages(project):
+    if not isinstance(project,dict) or not isinstance(project.get('stages'),list):return []
+    workers={v[0] for v in ORDINARY_SCENE_PRIVATE.values()};unique_kinds={k for k,v in ORDINARY_SCENE_PRIVATE.items() if v[1]==k}
+    out=[]
+    for st in project['stages']:
+        if not isinstance(st,dict):continue
+        cmd=st.get('run');makes=st.get('makes')
+        named=type(cmd) is list and ((len(cmd)>1 and isinstance(cmd[1],str) and cmd[1] in workers) or (len(cmd)>2 and isinstance(cmd[2],str) and cmd[2] in ORDINARY_SCENE_PRIVATE))
+        typed=isinstance(makes,list) and any(isinstance(o,dict) and isinstance(o.get('kind'),str) and o['kind'] in unique_kinds for o in makes)
+        if named or typed:out.append(st)
+    return out
+
+def ordinary_scene_graph_before_read(project,project_raw,doc,tools,mode_fn,media_modes,*,now=None):
+    """Signature-only pre-load fence. No source path, manifest, art/audio
+    bytes or tools are read here. Ordinary MA.verify still checks current
+    source grant, exact provenance and replay ledger after this early check.
+    Never accepts a bare flag, malformed/draft worker or generic aliases."""
+    stages=ordinary_scene_stages(project)
+    if not stages:return
+    need(type(doc) is dict and set(doc)=={'payload','by','key_id','event','time','sig'},'private ordinary scene graph requires exact separate signed owner scope before source read')
+    p=doc['payload'];need(type(p) is dict and set(p)=={'format','project','project_sha256','graph_sha256','source_scope_sha256','source_event','stages','tools_sha256','issued_at','expires_at'},'wrong private ordinary scene media scope')
+    need(p['format']==RULES and p['project']==project['name'] and p['project_sha256']==sha(project_raw) and p['graph_sha256']==SG.digest(project) and p['tools_sha256']==(SG.digest(tools) if tools is not None else None),'foreign private ordinary scene project/media scope')
+    need(isinstance(p['source_scope_sha256'],str) and re.fullmatch('[a-f0-9]{64}',p['source_scope_sha256']) and isinstance(p['source_event'],str) and p['source_event'] and isinstance(doc['event'],str) and doc['event'] and doc['sig'],'missing exact current source event/scope or owner signature')
+    now=datetime.datetime.now(datetime.timezone.utc) if now is None else now
+    i,e=timevalue(p['issued_at']),timevalue(p['expires_at'])
+    need(i<=now<e and datetime.timedelta(0)<e-i<=datetime.timedelta(hours=24) and doc['time']==p['issued_at'],'private ordinary scene source scope expired or unbounded')
+    need(isinstance(p['stages'],list) and all(type(x) is dict and set(x)=={'id','mode','declaration_sha256'} for x in p['stages']),'wrong private ordinary scene stage roster')
+    need(p['stages']==roster(project,[x['id'] for x in p['stages']],mode_fn,media_modes),'forged or stale private ordinary scene stage roster')
+    for st in stages:
+        m=mode_fn(st);need(m in ORDINARY_SCENE_PRIVATE and not st.get('diagnostic'),'private ordinary scene mode must be exact non-draft trusted producer')
+        worker,kind=ORDINARY_SCENE_PRIVATE[m]
+        need(st['run']==['{py}',worker,m] and len(st['makes'])==1 and st['makes'][0]['kind']==kind and any(x['id']==st['id'] and x['mode']==m for x in p['stages']),'private ordinary scene stage absent from exact owner scope or wrong worker/kind')
+    try:need(SG.verify(facts(p,doc),doc['sig'],SG.PINNED,'owner')=='owner','exact enrolled owner media signature required')
+    except (SG.Refused,ValueError,TypeError) as ex:raise Refused('private ordinary scene signature before-read refused: '+str(ex)) from ex
+    return p
+
 @contextmanager
 def scope(doc,project_raw,tools,mode_fn,media_modes,project_path=None):
     token=_CTX.set((doc,project_raw,tools,mode_fn,media_modes,project_path))
