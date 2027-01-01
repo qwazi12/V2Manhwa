@@ -172,12 +172,49 @@ class Desk:
         # and attempt bounds. It alone writes the durable claim.
         # Independent expected-head pin is verified *inside* Manager's
         # lock by its existing trusted_head API, no duplicate lease logic.
-        pinned=MG.Manager(self.journal,self.manifest_path,PL.POLICY,clock=self.manager.clock,trusted_head=head)
+        pinned=MG.Manager(self.journal,self.manifest_path,PL.POLICY,clock=self.manager.clock,trusted_head=head,manifest_factory=self.manager.manifest_factory)
         c=pinned.claim(row['stage'],worker,snap,lease_ns,retry_stale=(row['manager_state']=='STALE'))
         if self.manager.trusted_head is not None:self.manager.trusted_head=pinned.trusted_head
         h=self.handoff(c['claim_id'],worker)
         if retry_claim:h['repair_request']=dict(prior_claim=retry_claim,reason=repair_reason,authority='explicit coordination note only; no repair or gate pass')
         return h
+    def reconcile_review(self,stage,*,head,claim_stage=None,worker=None,lease_ns=None):
+        """Explicit operator-directed late review. Recompute only the named
+        metadata receipt and optionally reserve one named dependent code-only
+        job in this same process. No worker execution, media, charges/retries.
+        """
+        need(MG.hash_ok(head),'independent current journal head required')
+        q,m=self._record();need(q['head']==head,'stale desk journal head; refresh')
+        need(stage in q['jobs'],'unknown review stage')
+        z=self.stages[stage];meta=self.meta[stage]
+        need(meta['quote_micro']==0 and meta['credits_units']==0 and not RUN.media_stage(z) and all(safe_metadata(o) for o in z['makes']),'review re-witness must be no-cost safe metadata')
+        requested=claim_stage is not None or worker is not None or lease_ns is not None
+        if requested:
+            need(isinstance(claim_stage,str) and isinstance(worker,str) and type(lease_ns) is int and lease_ns>0,'explicit dependent stage, worker and lease required together')
+            need(claim_stage in q['jobs'] and stage in q['closure'][claim_stage],'claim must be an exact descendant of the named reviewed stage')
+            cm=self.meta[claim_stage];cz=self.stages[claim_stage]
+            need(cm['work_mode']=='CODE_ONLY' and cm['quote_micro']==0 and cm['credits_units']==0 and not RUN.media_stage(cz) and all(safe_metadata(o) for o in cz['makes']),'dependent must be exact no-cost CODE_ONLY metadata')
+            need(worker in self.manager.capability(q,claim_stage,worker),'dependent worker does not have declared no-paid capability')
+        pins=dict(scope_path=str(self.scope_path),scope_sha256=self.scope_sha,config_path=str(self.config_path),config_sha256=self.config_sha)
+        pinned=MG.Manager(self.journal,self.manifest_path,PL.POLICY,clock=self.manager.clock,trusted_head=head,manifest_factory=self.manager.manifest_factory)
+        result=pinned.rewitness(stage,self.project_file,sha(self.project_raw),desk=pins)
+        newhead=result['head']
+        if self.manager.trusted_head is not None:self.manager.trusted_head=newhead
+        response=dict(format='desk-review-reconciliation-1',stage=stage,prior_head=head,head=newhead,project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,reconciliation=result,claim=None,claim_state='NOT_REQUESTED',authority='CODE_ONLY_COORDINATION_NO_MEDIA_OR_WORKER_EXECUTION',release=False)
+        if requested:
+            try:
+                response['claim']=self.claim(worker,lease_ns,stage=claim_stage,head=newhead)
+                response.update(head=response['claim']['journal_head'],claim_state='CLAIMED')
+            except (ValueError,TypeError,KeyError,OSError,RUN.Invalid) as e:
+                # Review already reconciled; report that honestly even if
+                # the optional dependent remains blocked or concurrent work
+                # changes the head. Never retry or claim another stage.
+                current=MG.Manager(self.journal,self.manifest_path,PL.POLICY,clock=self.manager.clock,manifest_factory=self.manager.manifest_factory)
+                _,after=current.load();response.update(head=after['head'],claim_state='BLOCKED_OR_RECONCILIATION_REQUIRED',claim_reason=str(e)[:500])
+                claim=after['claims'].get(after['latest'].get(claim_stage))
+                if claim and claim['status']=='CLAIMED' and claim['worker']==worker and claim['claim_id'] not in q['claims']:
+                    response['current_claim_id']=claim['claim_id']
+        return response
     def handoff(self,claim_id,worker):
         q,m=self._record();c=q['claims'].get(claim_id)
         need(c and c['worker']==worker and c['status']=='CLAIMED','no current exact worker claim')
@@ -190,12 +227,13 @@ class Desk:
 
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('--project',required=True);a.add_argument('--out',required=True);a.add_argument('--scope',required=True);a.add_argument('--scope-sha256',required=True);a.add_argument('--config',required=True);a.add_argument('--config-sha256',required=True);a.add_argument('--journal');a.add_argument('--head')
-    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');ns=a.parse_args(argv)
+    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');ns=a.parse_args(argv)
     try:
         d=Desk(ns.project,ns.out,ns.scope,ns.scope_sha256,ns.config,ns.config_sha256,journal=ns.journal,head=ns.head)
         if ns.cmd=='init':r=d.initialize()
         elif ns.cmd=='status':r=d.status()
         elif ns.cmd=='claim':r=d.claim(ns.worker,ns.lease_ns,head=ns.expected_head,stage=ns.stage,retry_claim=ns.retry_claim,repair_reason=ns.repair_reason)
+        elif ns.cmd=='reconcile-review':r=d.reconcile_review(ns.stage,head=ns.expected_head,claim_stage=ns.claim_stage,worker=ns.worker,lease_ns=ns.lease_ns)
         else:r=d.handoff(ns.claim_id,ns.worker)
         print(json.dumps(r,sort_keys=True,indent=2));return 0
     except (ValueError,TypeError,KeyError,OSError,RUN.Invalid) as e:print('REFUSED:',e,file=sys.stderr);return 2

@@ -104,7 +104,10 @@ def replay(d):
             exact_fields(b,'claim_id stage proof','re-witness event')
             need(i in claims and latest.get(sid)==i and claims[i]['stage']==sid and claims[i]['status']=='COMPLETE','re-witness may only refer to completed original claim')
             original=D.Receipt.from_dict(claims[i]['settlement']['receipt']);proof=b['proof'];s,row=jobs[sid]
-            exact_fields(proof,'format stage project_path project_sha256 prior_receipt_sha256 outputs source_sha256 gates reviewers','re-witness proof')
+            exact_fields(proof,'format stage project_path project_sha256 prior_receipt_sha256 outputs source_sha256 gates reviewers'+(' desk' if 'desk' in proof else ''),'re-witness proof')
+            if 'desk' in proof:
+                exact_fields(proof['desk'],'scope_path scope_sha256 config_path config_sha256','desk re-witness context')
+                need(all(isinstance(proof['desk'][k+'_path'],str) and Path(proof['desk'][k+'_path']).is_absolute() and hash_ok(proof['desk'][k+'_sha256']) for k in ('scope','config')),'invalid exact desk pin')
             need(original.blocked and not s.diagnostic and row['quote_micro']==0 and proof['format']=='metadata-review-rewitness-1' and proof['stage']==sid and proof['prior_receipt_sha256']==digest(original.record()) and proof['outputs']==[asdict(x) for x in original.outputs],'foreign/nonblocked original receipt')
             need(isinstance(proof['project_path'],str) and Path(proof['project_path']).is_absolute() and all(hash_ok(proof[k]) for k in ('project_sha256','source_sha256')),'invalid proof project/source identity')
             need(isinstance(proof['gates'],list) and proof['gates'] and isinstance(proof['reviewers'],list) and proof['reviewers'],'missing exact gate/reviewer roster')
@@ -445,7 +448,7 @@ class Manager:
             need(callable(verify_reaped) and verify_reaped(c,evidence) is True,'actual worker stop/reap must be independently verified')
             cost=self.accounting(m,c,bundle,pins,verify_accounting)
             return self.append(d,'RECOVER',dict(claim_id=claim_id,stage=c['stage'],outcome='PAUSED',receipt=None,error=str(reason)[:500],reap_evidence=asdict(evidence),cost=cost))
-    def rewitness(self,sid,project_path,project_sha256):
+    def rewitness(self,sid,project_path,project_sha256,*,desk=None):
         """Append exact read-only metadata review proof after ordinary gate
         recomputation. No worker, lease, retry, charge, or old receipt edit."""
         from studio import review_rewitness as RW
@@ -459,7 +462,7 @@ class Manager:
             need(not any(c['status']=='CLAIMED' for c in q['claims'].values()),'reconcile all active leases first')
             need(self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in orig.snapshot.refs])==orig.snapshot,'current exact dependency snapshot differs')
             p=Path(project_path);need(p.is_absolute() and p.resolve()==p,'explicit exact project path required')
-            proof=RW.derive(m,q,sid,orig,p,project_sha256,self.policy,recompute=True)
+            proof=RW.derive(m,q,sid,orig,p,project_sha256,self.policy,recompute=True,desk=desk)
             fresh=self.manifest(q['plan']['project'])
             need(self.current_receipt(fresh,s,orig) and fresh.d==m.d,'source/gates changed during re-witness')
             RW.remember(fresh,proof)

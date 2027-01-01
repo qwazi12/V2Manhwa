@@ -114,8 +114,8 @@ def derive(m,nset,plan,source,reader):
     need(e['witness']['scope']==base,'review bound to different canonical source or plan')
     q,d=T.rederive(p,s,n,b)
     return dict(format=FORMAT,authority='SOURCE_NARRATION_TIMING_ONLY',source_review_sha256=W.sha(W.canon(e)),inputs=base['inputs'],plan=q,retiming=d,visual_carry=[x for x in e['witness']['review']['source_dispositions'] if x['decision']=='VISUAL_CARRY_REQUIRED'])
-def finding(c,v,msg):
-    r=T.line(c,'NRW-02',v,msg)
+def finding(c,rule,v,msg):
+    r=T.line(c,rule,v,msg)
     r['evidence'].update(checker='narration/source_review.py',checker_version=RULES)
     return r
 def gate(c):
@@ -125,7 +125,7 @@ def gate(c):
         refs=d['inputs'];need({i for i,x in E.items() if x['kind']!='code'}=={x['id'] for x in refs.values()},'exact direct reviewed timing roles required')
         q=derive(m,*(refs[k]['id'] for k in ('nset','original_plan','source','reader')))
         need(W.canon(q)==W.canon(d),'reviewed timing differs from independent replay')
-        return [finding(c,'PASS','exact complete independent narration witness and source-bound native retiming; visual carry still owed')]
-    except (Exception,SystemExit) as e:return [finding(c,'FAIL',e)]
+        return [finding(c,'NRW-02','PASS','exact complete independent narration witness and source-bound native retiming; visual carry still owed')]
+    except (Exception,SystemExit) as e:return [finding(c,'NRW-02','FAIL',e)]
 
 REGISTRY=[dict(id='NRW-02',family='narration-source-review',purpose='complete independently signed narration/source review and exact retiming replay',applies_to=['studio'],inputs=['narration-set-1','story-source-1','reading-1','plan-2'],unit='item',tolerance='exact current original source, words, PCM and approved review',tolerance_source='exact original source and enrolled independent reviewer',department='sound',severity='blocking',checker='narration/source_review.py:gate',controls=['narration_source_review:test_signed_control'],faults=['narration_source_review:test_changed_original_bytes','narration_source_review:test_owner_not_reviewer','narration_source_review:test_reject_missing_and_wrong_claim'])]

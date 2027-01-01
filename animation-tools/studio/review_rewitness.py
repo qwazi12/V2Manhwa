@@ -23,7 +23,25 @@ def topological(m,ids):
         out.append(i)
     for i in ids:go(i)
     return out
-def exact(m,q,sid,r,project_path,project_sha,policy):
+def desk_definition(P,project_path,project_sha,sid,req,pins):
+    if pins is None:return M.digest(dict(project=P['name'],stage=next(z for z in P['stages'] if z['id']==sid),requirements=req))
+    from studio import production_desk as PD
+    M.exact_fields(pins,'scope_path scope_sha256 config_path config_sha256','desk re-witness context')
+    for role in ('scope','config'):
+        p=Path(pins[role+'_path']);need(p.is_absolute() and p.resolve()==p and p.is_file() and not p.is_symlink(),'unsafe exact desk '+role+' path')
+    project_raw=Path(project_path).read_bytes();need(M.AC.sha(project_raw)==project_sha,'desk project changed')
+    scope_raw,_=PD.strict_pin(pins['scope_path'],pins['scope_sha256'])
+    conf_raw,conf=PD.strict_pin(pins['config_path'],pins['config_sha256'])
+    scope=PD.PC.scope_data(scope_raw,pins['scope_sha256'],project_raw,P)
+    source_stages=scope['bindings'].get('source')
+    need(isinstance(source_stages,list) and len(source_stages)==1,'exact independently declared desk source stage required')
+    source=[z for z in P['stages'] if z['id']==source_stages[0] and 'files' in z and z.get('kind')=='data']
+    need(len(source)==1 and sum(v.get('sha256')==scope['source_sha256'] for v in source[0].get('assets',{}).values())==1,'desk source scope differs from current project declaration')
+    actual,meta=PD.configuration(P,pins['scope_sha256'],project_raw,conf)
+    need(actual.get(sid)==req and meta[sid]['quote_micro']==0 and meta[sid]['credits_units']==0,'desk stage requirement/credit mismatch')
+    raw=M.digest(dict(project=P['name'],stage=next(z for z in P['stages'] if z['id']==sid),requirements=req))
+    return M.digest([raw,pins['config_sha256'],pins['scope_sha256']])
+def exact(m,q,sid,r,project_path,project_sha,policy,desk=None):
     need(M.hash_ok(project_sha) and M.digest(policy)==M.digest(PL.POLICY)==q['plan']['policy_sha256'],'current exact shipped policy/project pin required')
     p=Path(project_path);need(p.is_absolute() and p.resolve()==p and p.is_file() and not p.is_symlink() and M.AC.sha(p.read_bytes())==project_sha,'changed or unsafe exact project file')
     try:P,home,out=RUN.load(p,m.root,expected_project_sha=project_sha)
@@ -32,7 +50,7 @@ def exact(m,q,sid,r,project_path,project_sha,policy):
     hits=[z for z in P['stages'] if z['id']==sid];need(len(hits)==1,'exact original stage absent')
     z=hits[0];s,row=q['jobs'][sid]
     req=dict(department=row['department'],capabilities=row['capabilities'],resources=dict(s.resources),quote_micro=row['quote_micro'])
-    need(s.definition_sha256==M.digest(dict(project=P['name'],stage=z,requirements=req)) and not s.diagnostic and not z.get('diagnostic') and row['quote_micro']==0,'wrong stage definition or draft/paid stage')
+    need(s.definition_sha256==desk_definition(P,p,project_sha,sid,req,desk) and not s.diagnostic and not z.get('diagnostic') and row['quote_micro']==0,'wrong stage definition or draft/paid stage')
     need([(o.id,o.path) for o in s.outputs]==[(o['id'],o['path']) for o in z['makes']] and set(row['output_kinds'].values())<=TARGET,'not an eligible metadata review stage')
     need(not RUN.media_stage(z),'no media stage re-witness')
     tree=M.read_tree(m,[x.id for x in r.outputs]+[x.id for x in r.snapshot.refs])
@@ -76,8 +94,8 @@ def witnesses(m,r,tree,policy):
     need(reviews,'no separately signed independent reviewer decision on this output')
     need(not m.problems([x.id for x in r.outputs],policy) and not m.unwitnessed([x.id for x in r.outputs],policy,GS.witness(m)),'current live source/ancestor gates still blocked')
     return rows,reviews
-def derive(m,q,sid,r,project_path,project_sha,policy,*,recompute):
-    P,tree,z=exact(m,q,sid,r,project_path,project_sha,policy)
+def derive(m,q,sid,r,project_path,project_sha,policy,*,recompute,desk=None):
+    P,tree,z=exact(m,q,sid,r,project_path,project_sha,policy,desk)
     if recompute:
         from finish import sound_worker as SW
         # Gates use only exact registered original input bytes under the
@@ -88,9 +106,9 @@ def derive(m,q,sid,r,project_path,project_sha,policy,*,recompute):
                 if a['kind'] not in policy['raw']:
                     GS.run_gates(m,i,policy,GS.Ctx(RUN.R,P,m.file(i),None,m,i))
         m._load()
-        P,tree,z=exact(m,q,sid,r,project_path,project_sha,policy)
+        P,tree,z=exact(m,q,sid,r,project_path,project_sha,policy,desk)
     rows,reviews=witnesses(m,r,tree,policy)
-    return dict(format=FORMAT,stage=sid,project_path=str(project_path),project_sha256=project_sha,prior_receipt_sha256=M.digest(r.record()),outputs=[M.asdict(x) for x in r.outputs],source_sha256=M.digest(m.d['source']),gates=rows,reviewers=reviews)
+    return dict(format=FORMAT,stage=sid,project_path=str(project_path),project_sha256=project_sha,prior_receipt_sha256=M.digest(r.record()),outputs=[M.asdict(x) for x in r.outputs],source_sha256=M.digest(m.d['source']),gates=rows,reviewers=reviews,**({'desk':dict(desk)} if desk is not None else {}))
 _LIVE={}
 def remember(m,proof):
     if len(_LIVE)>=128:_LIVE.pop(next(iter(_LIVE)))
@@ -106,7 +124,7 @@ def live(m,q,sid,proof,policy):
         need(M.digest(policy)==q['plan']['policy_sha256']==M.digest(PL.POLICY) and m.source_ok() and M.digest(m.d['source'])==proof['source_sha256'],'source or policy changed')
         tree=M.read_tree(m,[x.id for x in (*orig.outputs,*orig.snapshot.refs)])
         need(all(tree.get(x.id)==x for x in (*orig.outputs,*orig.snapshot.refs)),'stale receipt')
-        P,_,_=RUN.load(path,m.root,expected_project_sha=proof['project_sha256']);by={o['id']:z for z in P['stages'] for o in z.get('makes',[])}
+        P,_,_=RUN.load(path,m.root,expected_project_sha=proof['project_sha256']);stage,row=q['jobs'][sid];req=dict(department=row['department'],capabilities=row['capabilities'],resources=dict(stage.resources),quote_micro=row['quote_micro']);need(stage.definition_sha256==desk_definition(P,path,proof['project_sha256'],sid,req,proof.get('desk')),'desk configuration or stage identity changed');by={o['id']:z for z in P['stages'] for o in z.get('makes',[])}
         for i in tree:
             if i in by:need(LN.proven(m,i,by[i]) and m.d['artifacts'][i]['note'].endswith('key '+LN.key_of(by[i],m.d['artifacts'][i])),'lineage changed')
         rows,reviews=witnesses(m,orig,tree,policy)
