@@ -33,7 +33,7 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):F.part_joints(p,exp,obs,M,J,[40,40],mask)
     def scope(self,partial=False):
         j=dict(visible={},hidden={},visible_joins=['Lwrist'])
-        f=dict(visible=True,visibility='visible',view='front',view_ref={'sha256':H},expression='neutral',expression_ref={'sha256':H},eyes='open',eye_ref={'sha256':H},eye_visible=True,attention=None,joints={'visible_joins':['neck']})
+        f=dict(visible=True,visibility='visible',eye_axis=[5.,0.],view='front',view_ref={'sha256':H},expression='neutral',expression_ref={'sha256':H},eyes='open',eye_ref={'sha256':H},eye_visible=True,attention=None,joints={'visible_joins':['neck']})
         h=dict(side='L',visible=True,fully_visible=not partial,source_face='palm',source_ref={'sha256':H},visible_digits=list(SK.FINGERS if not partial else SK.FINGERS[:3]),hidden_digits=[] if not partial else list(SK.FINGERS[3:]),count_required=5 if not partial else None,joints=j)
         return dict(actor='a',face=f,hands=[h,dict(side='R',visible=False)])
     def raw(self,s):
@@ -106,6 +106,35 @@ class Tests(unittest.TestCase):
                 collinear=copy.deepcopy(observed);collinear[keys[2]]=((expected[keys[0]]+expected[keys[1]])/2).tolist()
                 with self.assertRaises(PC.Hold):F.hand_direction(side,observed,collinear)
                 with self.assertRaises(PC.Hold):F.hand_direction(side,observed,{keys[0]:expected[keys[0]]})
+    def test_projected_anatomical_eye_order_two_rolled_rigs(self):
+        from f_rendered_visible_ownership import rig as actual_rig
+        from character import skeleton as SK,fixture as FX
+        from f_component_jobs import data
+        from gates import rendered as RD
+        for shape,actor,roll in [('tall','station-clerk',115.),('small','harbor-sailor',-115.)]:
+            with self.subTest(actor=actor):
+                S,*_=data();b=FX.BODIES[shape];S.update(character=actor,height=b['height'],offsets=FX.offsets(b),widths=FX.widths(b));K=SK.build(S,'1'*64,1);sk=SK.Skeleton(K);pose=sk.grounded({});J,axes=sk.fk(pose,frames=True)
+                o=J['head'];A=axes['head'];eye=o+A[:,2]*2.;look=o
+                M=RD.camera_matrix(eye,look,45,100,100,roll=roll);h=dict(origin=o,axes=A,front_center=K['patches']['head_front']['center'],radius=K['parts']['head']['radius'])
+                axis=F.eye_axis(h,dict(matrix=M));self.assertIsNotNone(axis);v=np.array(axis);v/=np.linalg.norm(v);self.assertLess(v[0],0.)
+                # Canonical anatomical left can be screen-left on a rolled
+                # view. Existing raw screen-x would reject the correct pair,
+                # and accept exactly reversed eye identities instead.
+                scope=self.scope();scope['actor']=actor;scope['face']['eye_axis']=axis;raw=self.raw(scope);raw['actor']=actor
+                centre=np.array([50.,50.]);good={'L':(centre+4*v).tolist(),'R':(centre-4*v).tolist()};bad={'L':good['R'],'R':good['L']}
+                mask=lambda *_:np.ones((100,100),bool)
+                raw['face']['eye_marks']=good;self.assertTrue(F.raw_actor(scope,raw,mask))
+                raw['face']['eye_marks']=bad;self.assertGreater(bad['L'][0],bad['R'][0])
+                with self.assertRaisesRegex(ValueError,'reversed'):F.raw_actor(scope,raw,mask)
+                scope['face']['view']='threequarter';raw['face']['view']='threequarter'
+                with self.assertRaisesRegex(ValueError,'reversed'):F.raw_actor(scope,raw,mask)
+                # Orthogonal placement (e.g. one eyebrow/cheek mislabeled),
+                # and unobservable projected lateral direction cannot prove
+                # identity just because both points hit the same head mask.
+                w=np.array([-v[1],v[0]])+.001*v;raw['face']['eye_marks']={'L':(centre+4*w).tolist(),'R':(centre-4*w).tolist()}
+                with self.assertRaises(PC.Hold):F.raw_actor(scope,raw,mask)
+                scope['face']['eye_axis']=None;raw['face']['eye_marks']=good
+                with self.assertRaises(PC.Hold):F.raw_actor(scope,raw,mask)
     def test_eye_actual_visible_support_and_known_hidden(self):
         s=self.scope();z=self.raw(s);mask=np.ones((10,10),bool)
         self.assertTrue(F.raw_actor(s,z,lambda *_:mask))

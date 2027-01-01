@@ -14,7 +14,7 @@ from character import skeleton as SK,sheet as SH
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-frame-proof';RULES=KIND+'-3';WORKER='finish/face_hand_proof.py'
+KIND='face-hand-frame-proof';RULES=KIND+'-4';WORKER='finish/face_hand_proof.py'
 REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-1'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','native-render-frame-observation':'frame'}
 need=MF.need;hold=MF.hold
@@ -133,6 +133,35 @@ def hand_scope(actor,side,parts,measure,pack,canvas,mask=None,*,projected):
     else:face=None;ref=None
     return dict(side=side,visible=shown,fully_visible=full,visible_digits=known,hidden_digits=[d for d in SK.FINGERS if d not in known],count_required=5 if full else None,source_face=face,source_ref=ref,joints=group)
 
+def eye_axis(head_local,cam):
+    """Projected *anatomical* left tangent of the actual canonical head.
+    This is a side-order basis, not estimated eye landmarks or gaze.
+    Use exact source-approved head patch/radius and current camera including
+    roll and perspective, never the screen horizontal as anatomical left.
+    """
+    R=np.asarray(head_local['axes'],float);o=np.asarray(head_local['origin'],float);c=np.asarray(head_local['front_center'],float);r=head_local['radius'];M=np.asarray(cam['matrix'],float)
+    need(R.shape==(3,3) and M.shape==(3,4) and o.shape==c.shape==(3,) and np.isfinite(R).all() and np.isfinite(M).all() and np.isfinite(o).all() and np.isfinite(c).all() and type(r) in (float,int) and r>0 and math.isfinite(r),'invalid canonical head orientation source')
+    # Canonical skeleton positive local X is anatomical left. Tangent
+    # points need only have finite depth, not be visible in a cropped view.
+    Q=[M@np.r_[o+R@(c+np.array([k*r,0.,0.])),1.] for k in (-1,1)]
+    if any(not np.isfinite(q).all() or q[2]<=.05 for q in Q):return None
+    v=Q[1][:2]/Q[1][2]-Q[0][:2]/Q[0][2]
+    if np.linalg.norm(v)<2.:return None
+    return v.tolist()
+
+def eye_order(marks,axis):
+    """Reject mirrored actual eye ordering; near-edge or highly skewed
+    positions need independently calibrated face evidence, not guessed eyes.
+    """
+    need(set(marks)=={'L','R'},'two independently observed eyes required for anatomical ordering')
+    hold(axis is not None,'head anatomical left projection unresolved for actual eye pair')
+    a=np.asarray(axis,float);v=np.asarray(marks['L'],float)-marks['R'];n=float(np.linalg.norm(a));d=float(np.linalg.norm(v))
+    need(a.shape==(2,) and np.isfinite(a).all() and n>=2. and v.shape==(2,) and np.isfinite(v).all(),'invalid projected head orientation or independent eye pair')
+    along=float(v@a/n)
+    hold(abs(along)>=2.,'actual eye pair has unresolved separation along anatomical direction')
+    need(along>0.,'actual independent eye sides reversed along projected anatomical head axis')
+    hold(along>=.5*d,'actual eye pair is severely skewed against anatomical direction')
+
 def face_scope(actor,parts,measure,pack,canvas,head_local,cam,state):
     from finish import performance_exposure as PE
     H=[p for p in parts if p['name'] in ('head','neck')];need({x['name'] for x in H}=={'head','neck'},'canonical head/neck attachments missing')
@@ -150,7 +179,8 @@ def face_scope(actor,parts,measure,pack,canvas,head_local,cam,state):
     # Back view cannot establish visible eye state; known face side is still
     # evaluated, not a fictional eye measurement.
     eye_visible=v!='back'
-    return dict(visible=True,visibility=s,view=v,view_ref=ref,expression=expr,expression_ref=refs['expressions'][expr],eyes=state['eyes'],eye_ref=refs['expressions'][eye],eye_visible=eye_visible,attention=state.get('attention'),joints=groups)
+    axis=eye_axis(head_local,cam) if eye_visible else None
+    return dict(visible=True,visibility=s,eye_axis=axis,view=v,view_ref=ref,expression=expr,expression_ref=refs['expressions'][expr],eyes=state['eyes'],eye_ref=refs['expressions'][eye],eye_visible=eye_visible,attention=state.get('attention'),joints=groups)
 
 def actor_scope(actor,sk,pack,pose,cam,state,frame,mask,*,identity=None):
     from finish import layerplan as LP,cel_on_record as CEL
@@ -163,7 +193,7 @@ def actor_scope(actor,sk,pack,pose,cam,state,frame,mask,*,identity=None):
     need(all(np.allclose(J[k],pose['joints'][k],atol=SK.FK_TOL,rtol=0) for k in J),'actual pose differs from canonical source rig')
     canvas=[frame['image']['width'],frame['image']['height']]
     measure={p['id']:part_joints(p,expected[p['id']],obs.get(p['id']),M,J,canvas,mask) for p in parts}
-    f=face_scope(actor,parts,measure,pack,canvas,dict(origin=J['head'],axes=axes['head']),cam,state)
+    f=face_scope(actor,parts,measure,pack,canvas,dict(origin=J['head'],axes=axes['head'],front_center=sk.data['patches']['head_front']['center'],radius=sk.data['parts']['head']['radius']),cam,state)
     projected={k:px(M,J[k],*canvas) for s in 'LR' for k in (s+'wrist',s+'index1',s+'little1')}
     return dict(actor=actor,face=f,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask,projected=projected) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)),**({'asset_actor':identity[actor]['asset_actor'],'actor_binding':identity[actor]} if identity else {}))
 
@@ -187,7 +217,7 @@ def raw_actor(scope,o,mask=None):
                 if mask is not None:hold(inside(mask(scope['actor']+'.head','visible'),p,0),'actual observed eye is outside independently observed head support')
             if set(marks)=={'L','R'}:
                 need(np.linalg.norm(np.array(marks['L'])-marks['R'])>=2,'independent eye landmarks collapsed or duplicated')
-                if f['view']=='front':need(marks['L'][0]>marks['R'][0],'actual independent frontal anatomical eye sides reversed')
+                eye_order(marks,f.get('eye_axis'))
             # There is no independently calibrated actual pupil geometry / eye
             # gaze source yet. A head-facing proxy cannot certify physical gaze.
             if f['attention'] is not None and f['eyes']=='open':
@@ -338,4 +368,4 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     with q.open('xb') as f:f.write(raw)
     MC.assert_only(p,q)
     return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
-REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and joint attachments, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; palm/back ordering must agree with canonical projected wrist/index/little; smallest altitude >=2 px; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze','f_face_hand_proof:test_source_projected_palm_back_reversal_two_rigs'])]
+REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and joint attachments, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; any independently observed two-eye ordering against actual projected anatomical left, not screen x; palm/back ordering must agree with canonical projected wrist/index/little; smallest altitude >=2 px; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze','f_face_hand_proof:test_source_projected_palm_back_reversal_two_rigs','f_face_hand_proof:test_projected_anatomical_eye_order_two_rolled_rigs'])]
