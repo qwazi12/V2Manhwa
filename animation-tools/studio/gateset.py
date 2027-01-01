@@ -104,6 +104,8 @@ from world import precipitation_record as PREC, state_gate as WG, background_gat
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from narration import timing_record as NTR
+from film import semantic_jobs_record as SJR
+from studio import capability_record as CAP
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
@@ -121,6 +123,8 @@ PRODUCTIONCEL=['finish/production_cels.py']+CELCODE+['finish/cel_visual_review.p
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 ROUTES={
+ 'capability-preflight':{'inventory':(CAP.gate,['studio/capability_record.py','studio/capability_preflight.py','studio/project_factory.py','motion/stage.py','motion/actions.py','world/source_state_effects.py'])},
+ 'semantic-review-job-set':{'semantic-jobs':(SJR.gate,['film/semantic_jobs_record.py','film/semantic_review_jobs.py','film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','studio/manifest.py'])},
  'narration-source-audio':{'source-audio':(NTR.audio_gate,['narration/timing_record.py','narration/align.py','world/state_gate.py','studio/manifest.py'])},
  'narration-plan-timing':{'timing':(NTR.timing_gate,['narration/timing_record.py','narration/align.py','narration/plan_timing.py','plan/planner.py','world/state_gate.py','studio/manifest.py'])},
  'adaptive-constraints':{'author':(LAR.gate,['motion/layout_author_record.py','motion/layout_author.py','motion/layout.py','motion/worker.py','world/state_gate.py','world/record_worker.py','studio/manifest.py'])},

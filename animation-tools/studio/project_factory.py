@@ -298,8 +298,18 @@ def create(spec_bytes,spec_sha256,home):
     else:hold('sound','shot plan or independently authored wind field missing')
     for dept,why in [('design','approved source-linked character/prop/environment sheets, articulation and palettes'),('background','approved location layout/plates and world source evidence'),('drawing','approved typed asset pack, guides, drawing jobs and independent image returns'),('visual-qc','independent observers/reviewer for actual frame anatomy, geometry, continuity and art'),('render','authorized renderer and approved exact layer stack'),('audio-master','authorized sound cue assets, listening proof and approved narration'),('final','verified film assembly, sequence/shot gates and owner playback/source/release signatures')]:
         hold(dept,why)
+    # Actual registered capability/demand roster runs from current exact
+    # source/plan/stage and independent reader pair (if supplied).
+    capdeps=[sr['stage']];capargs=['studio/capability_record.py','--inputs','{inputs}','--source',sr['id'],'--mode',src['format'],'--output','{stage}/capability','--diagnostic']
+    if plan is not None and 'plan' in st_ids:capdeps+=['plan'];capargs+=['--plan','plan']
+    if 'stage' in st_ids:capdeps+=['stage'];capargs+=['--stage','metric-stage']
+    for r in pairrefs:capdeps.append(r['stage']);capargs+=['--reader',r['id']]
+    stage('capability','planning',capdeps,capargs,[output('capability','capability-preflight','capability/capability.json')])
+    from studio import capability_preflight as CP
+    pair_sha=CP.sha(CP.canonical(dict(responses=[CP.sha(x) for x in pair['responses']],register=pair['register']))) if pair else None
+    cap=CP.probe(raws[sr['id']],sr['sha256'],src['format'],plan_raw=raws[pr['id']] if plan else None,plan_sha256=pr['sha256'] if plan else None,pair=pair,pair_sha256=pair_sha,stage_raw=W.canon(stage_doc)+b'\n' if stage_doc else None,stage_sha256=CP.sha(W.canon(stage_doc)+b'\n') if stage_doc else None)
     project=dict(name=s['name'],fps=fps,source=dict(origin='caller-pinned factory source '+sr['sha256'],note='diagnostic only; no release permission granted'),stages=stages)
-    return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,holds=holds,inputs=inputs,stage_ids=[r['id'] for r in stages])
+    return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=cap,holds=holds,inputs=inputs,stage_ids=[r['id'] for r in stages])
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
