@@ -258,8 +258,8 @@ class Frame:
     def __init__(s,**k): s.__dict__.update(k)
 
 class Judge:
-    def __init__(s,bundle,plan,motion,camera,base,bound,layers,artifact,native_layers=None,native_assets=None):
-        s.b=bundle; s.P=Plan(plan,motion,camera); s.base=Path(base); s.bound=bound; s.layers=layers; s.artifact=artifact; s.native_layers=native_layers; s.native_assets=native_assets; s.raw=[]; s.done=defaultdict(set); s.need=defaultdict(set); s.cache={}; s.images={}; s.paint={}; s.none=defaultdict(list)
+    def __init__(s,bundle,plan,motion,camera,base,bound,layers,artifact,native_layers=None,native_assets=None,optical=False):
+        s.b=bundle; s.P=Plan(plan,motion,camera); s.base=Path(base); s.bound=bound; s.layers=layers; s.artifact=artifact; s.native_layers=native_layers; s.native_assets=native_assets; s.optical=optical; s.raw=[]; s.done=defaultdict(set); s.need=defaultdict(set); s.cache={}; s.images={}; s.paint={}; s.none=defaultdict(list)
     # ---- keeping score
     def tick(s,rule,rate,ent,n,judged=True):
         s.need[rule,rate,ent].add(n)
@@ -294,7 +294,8 @@ class Judge:
             i=n*int(per); q=P.shot(i); D=by.get(n,[]); im=None
             try:
                 if len(D)!=1: raise Bad('no evidence for this frame' if not D else 'this frame is listed more than once')
-                if D[0].get('format')!='parts-2': raise Bad('the evidence is not in the format parts-2')
+                want='optical-parts-1' if s.optical else 'parts-2'
+                if D[0].get('format')!=want: raise Bad('the evidence is not in the format '+want)
                 if not whole(D[0].get('i')) or D[0]['i']!=i: raise Bad(f"it says it shows sample {D[0].get('i')}; frame {n} at {r} a second is sample {i}")
                 if any(type(x) is bool for x in np.ravel(np.array(D[0].get('fps'),object))) or rate_of(D[0].get('fps') or 0)!=rate_of(r) or D[0].get('shot')!=q['id']: raise Bad(f"it says it is of shot {D[0].get('shot')} at {D[0].get('fps')} a second; it is of shot {q['id']} at {r}")
                 z=D[0]['image']; im=s.picture(z,'the picture',cv2.IMREAD_COLOR); s.images[r,n]=z
@@ -320,7 +321,8 @@ class Judge:
         return now
     def owed(s,f):
         """the parts that are due in this frame by plan and movement, whatever the record lists"""
-        return [i for i in s.P.parts if s.P.actor[i]=='set' or not s.P.absent(s.P.actor[i],f.i)]
+        parts=[i for i in s.P.parts if s.P.actor[i]=='set' or not s.P.absent(s.P.actor[i],f.i)]
+        return parts+([i for i,x in s.P.effects.items() if inside(x,f.i)] if s.optical else [])
     def skip(s,f,i,why):
         """the rules that need to see a part have nothing to look at: said, with a typed reason (absent, out, hidden, sliver, not-drawn, unknown), never left out"""
         for rule in ('RND-02','RND-04','RND-05','RND-07','RND-09','RND-10') if why!='absent' else ('RND-02','RND-03','RND-04','RND-05','RND-07','RND-09','RND-10'): s.none[rule,f.r,i,f.shot,why].append(f.n)
@@ -762,12 +764,13 @@ class Judge:
             if not any(x['rule']==r for x in out): out.append(finding(r,'NEEDS REVIEW','nothing in this film called for this rule, or it could not be applied',what[r],entity='film',unit='film',kind='declared',fault='not-applied',**common))
         return out
 
-def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None,reviews=(),trust=None,project='',native_layers=None,native_assets=None):
+def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None,reviews=(),trust=None,project='',native_layers=None,native_assets=None,optical=False):
     """The four files as read; base: the folder the bundle's paths start from. hashes: sha256 of the plan, motion and camera files really given.
     layers: what is on record as an input of this picture, {id: {version, fingerprint, sha256}}. A plain set of hashes is accepted and settles less. artifact: (id, sha256) of the file judged.
     reviews: signed reviews (studio/observer.py review_of, sign_review); each settles only the units and pictures it names, and never a FAIL."""
     artifact=artifact or ('rendered',digest(bundle)); bad=lambda t:finding('RND-01','FAIL',t,'readable evidence, plan, movement and camera',entity='film',unit='film',artifact=artifact,fault='input')
-    for k,x,want in (('evidence',bundle,'rendered-2'),('plan',plan,'picture-plan-2'),('movement',motion,'motion-3'),('camera',camera,'camera-1')):
+    if optical and (native_layers is None or native_assets is None):return [bad('optical evidence requires exact independently verified native scope and registered assets')]
+    for k,x,want in (('evidence',bundle,'production-optical-part-observation-1' if optical else 'rendered-2'),('plan',plan,'picture-plan-2'),('movement',motion,'motion-3'),('camera',camera,'camera-1')):
         if not isinstance(x,dict) or x.get('format')!=want: return [bad(f'the {k} is not in the format {want}')]
     if ('expected' in plan or 'xsheet' in plan) and (native_layers is None or native_assets is None):return [finding('RND-13','NEEDS REVIEW','native picture plan requires the actual studio-verified per-frame raster provenance; direct legacy layer claims do not establish it',entity='film',unit='film',kind='declared',artifact=artifact,fault='unbound')]
     if not motion.get('samples') or not plan.get('actors') or not plan.get('shots'): return [bad('the plan or the movement is empty')]
@@ -778,7 +781,7 @@ def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None
         elif want!=h[k]: F.append(finding('RND-13','FAIL',f'the picture plan was made for another {k} file',entity='film',unit='plan',artifact=artifact,at=f'plan:{k}',fault='plan-binding'))
     bound=dict(motion=h.get('motion'),camera=h.get('camera'),plan=h.get('plan'),skeleton={a:x['sha256'] for a,x in motion.get('skeletons',{}).items()})
     try:
-        J=Judge(bundle,plan,motion,camera,base,bound,layers,artifact,native_layers,native_assets); J.declared()
+        J=Judge(bundle,plan,motion,camera,base,bound,layers,artifact,native_layers,native_assets,optical=optical); J.declared()
         for r in plan.get('fps',[]): J.rate(str(rate_of(r)))
         return OB.attest(stamp_all(F+J.report(),artifact),reviews,trust,project)
     except (Bad,KeyError,TypeError,IndexError,AttributeError,OSError) as x: return F+[bad(f'the check could not be carried out: {type(x).__name__}: {x}')]

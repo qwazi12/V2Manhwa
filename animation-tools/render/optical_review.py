@@ -22,7 +22,7 @@ ISOLATION_CAPABILITIES=MappingProxyType({})
 need=PC.need
 MAX_SEQUENCE_BYTES=RW.MAX_OUTPUT
 ROLES=['renderrequest','plan-2','shot-plan',Q.SOURCE,Q.EXECUTION,INTENT]
-ADMISSION_ROLES=['renderrequest','shot-plan',Q.SOURCE,Q.EXECUTION,REVIEW,Q.KIND]
+ADMISSION_ROLES=['renderrequest','shot-plan',Q.SOURCE,Q.EXECUTION,REVIEW,Q.KIND,'production-optical-part-observation']
 def declaration(mode,o):
     if mode==REVIEW:
         need(isinstance(o,dict) and set(o)=={'id','kind','path'} and o['kind']==mode and isinstance(o['id'],str) and o['id'] and o['path']==REVIEW_PATH,'exact production review declaration')
@@ -88,12 +88,12 @@ def isolated_observer_command(argv,folder):
     p=folder/'observer.sb';rules += [f'(deny file-write* (subpath {quote(folder/"frames")}) (literal {quote(folder/"picture.png")}) (literal {quote(p)}))'];p.write_text('\n'.join(rules)+'\n');p.chmod(0o444)
     return [str(IB.SANDBOX),'-f',str(p),str(exe),*argv[1:]]
 
-def observer_process(argv,folder):
+def observer_process(argv,folder,*,mode=REVIEW):
     """Fixed trusted local observer process; no project command, environment
     or cwd. Independent capability enrollment is checked by the caller.
     Bounded logs, output and process group. No provider/network fallback.
     """
-    MA.active(REVIEW)
+    need(mode in (REVIEW,'production-optical-part-observation'),'foreign optical observer mode');MA.active(mode)
     out=folder/'observed.json';stdout=folder/'stdout';stderr=folder/'stderr'
     env=dict(PATH='/usr/bin:/bin',HOME=str(folder),TMPDIR=str(folder),PYTHONDONTWRITEBYTECODE='1')
     start=time.monotonic()
@@ -110,7 +110,7 @@ def observer_process(argv,folder):
                 try:os.killpg(p.pid,signal.SIGKILL)
                 except ProcessLookupError:pass
                 p.wait(timeout=5)
-    MA.active(REVIEW);need(P.sha(P.safe_bytes(policy,P.MAX_JSON))==policy_sha,'independent observer sandbox policy changed');need(p.returncode==0 and out.is_file() and not out.is_symlink() and out.stat().st_nlink==1,'actual independent observer failed')
+    MA.active(mode);need(P.sha(P.safe_bytes(policy,P.MAX_JSON))==policy_sha,'independent observer sandbox policy changed');need(p.returncode==0 and out.is_file() and not out.is_symlink() and out.stat().st_nlink==1,'actual independent observer failed')
     return P.json_bytes(P.safe_bytes(out,P.MAX_JSON)),p.pid
 
 def run_frame(name,path,work,b,im):
@@ -202,22 +202,25 @@ def prepare_review(m,root,project,ids,guards,o):
     auth(live,project,REVIEW,o);CW.snapshot_same(live,c,rec,ids,guards)
     return live,rec,dict(format=REVIEW+'-1',request=refs[0],source=refs[3],execution=refs[4],frame_observations=d['frame_observations'],sequence_observations=d['sequence_observations'],authority='INDEPENDENT_ACTUAL_PRODUCTION_OPTICAL_REVIEW_ONLY')
 
-def admitted_descriptor(rate,refs,q,F,shots,source,execution,review,qualification):
+def admitted_descriptor(rate,refs,q,F,shots,source,execution,review,qualification,parts):
     """Exact typed flattened input to a future optical-only master. No
     rendered-2 or bloodshot-render-candidate alias; no sound or codec claims.
     """
     need(type(rate) is int and rate in (24,48,60) and [x['kind'] for x in refs]==ADMISSION_ROLES,'invalid optical mux admission roles/rate')
-    qr,sr,src,ex,rev,qual=refs
+    qr,sr,src,ex,rev,qual,part_ref=refs
     need(qualification['format']==Q.RULES and qualification['authority']=='QUALIFIED_CURRENT_APPROVED_INPUT_TECHNICAL_SOURCE_ONLY' and qualification['release_authority'] is False and [qualification[k] for k in ('request','shots','source','execution','review')]==[qr,sr,src,ex,rev],'foreign qualification/execution/independent review')
+    need(parts['format']=='production-optical-part-observation-1' and parts['authority']=='INDEPENDENT_ACTUAL_OPTICAL_PART_OBSERVATION_ONLY' and [parts[k] for k in ('request','source','execution','review')]==[qr,src,ex,rev],'foreign independently observed optical parts')
     need(source['request']==execution['request']==review['request']==qr and execution['source']==review['source']==src and review['execution']==ex and source['shots']==sr,'foreign actual production optical source')
     roster=RW.roster(q,F['movement']);all_count=sum(len(x) for x in roster.values())
     need(len(qualification['frames'])==len(source['frames'])==len(execution['frames'])==len(review['frame_observations'])==all_count,'incomplete approved optical full rate coverage')
+    need(set(parts['rates'])==set(roster) and all(len(parts['rates'][r]['frames'])==len(frames) for r,frames in roster.items()),'incomplete optical part frame coverage')
     out=[];cursor=0
     for r,frames in sorted(roster.items(),key=lambda x:int(x[0])):
         for f in frames:
             c=dict(rate=r,**f);z=qualification['frames'][cursor];s=source['frames'][cursor];e=execution['frames'][cursor];v=review['frame_observations'][cursor];cursor+=1
             need(all(z[k]==val for k,val in c.items()) and s['clock']==e['clock']==v['clock']==c and z['source_frame_sha256']==B.digest(s) and z['execution_frame_sha256']==B.digest(e) and z['review_frame_sha256']==B.digest(v) and z['decoded_rgba_sha256']==e['decoded_rgba_sha256']==s['approved_frame_sha256'],'qualified source/render/review frame mismatch')
             need(e['path']==f'{r}/f{c["n"]}.png' and [e['width'],e['height']]==q['size'] and type(e['bytes']) is int and e['bytes']>0 and all(PC.hx(e[k]) for k in ('image_sha256','decoded_bgr_sha256','decoded_rgba_sha256')),'foreign or malformed qualified optical frame')
+            part=parts['rates'][r]['frames'][f['n']];need(part['format']=='optical-parts-1' and (part['rate'],part['frame'],part['i'],part['shot'],part['image']['sha256'])==(r,f['n'],f['i'],f['shot'],e['image_sha256']),'foreign exact independently observed optical frame')
             if r==str(rate):out.append(dict(**c,path=e['path'],image_sha256=e['image_sha256'],decoded_bgr_sha256=e['decoded_bgr_sha256'],decoded_rgba_sha256=e['decoded_rgba_sha256'],bytes=e['bytes'],width=e['width'],height=e['height'],source_frame_sha256=z['source_frame_sha256'],review_frame_sha256=z['review_frame_sha256']))
     # Canonical shot clock independently from source, not output filename.
     from grey3d.motion3_clock import MotionClock
@@ -228,13 +231,13 @@ def admitted_descriptor(rate,refs,q,F,shots,source,execution,review,qualificatio
         native.extend((i,sh['id']) for i in range(a,b,step));at=b
     need(at==C.terminal_i and [(x['i'],x['shot']) for x in out]==native and len(out)==len(C.full_export(rate)),'optical mux admission shot/frame continuity differs')
     pcm=C.duration*48000;need(pcm.denominator==1,'optical mux duration not exact PCM clock')
-    return dict(format=ADMISSION+'-1',request=qr,shots=sr,source=src,execution=ex,review=rev,qualification=qual,rate=[rate,1],size=q['size'],frames=out,frames_n=len(out),seconds_exact=[C.duration.numerator,C.duration.denominator],samples_per_channel=pcm.numerator,sequence_scope_sha256=qualification['sequence_scope_sha256'],authority='APPROVED_OPTICAL_FLATTENED_INPUT_ONLY',release_authority=False)
+    return dict(format=ADMISSION+'-1',request=qr,shots=sr,source=src,execution=ex,review=rev,qualification=qual,parts=part_ref,rate=[rate,1],size=q['size'],frames=out,frames_n=len(out),seconds_exact=[C.duration.numerator,C.duration.denominator],samples_per_channel=pcm.numerator,sequence_scope_sha256=qualification['sequence_scope_sha256'],authority='APPROVED_OPTICAL_FLATTENED_INPUT_ONLY',release_authority=False)
 
 def prepare_admission(m,root,project,ids,guards,o):
-    live,c,rec=selected(m,root,project,ids,guards,o,ADMISSION);qi,si,src,ex,rev,qual=ids;refs=[PC.pin(rec[i][1]) for i in ids]
+    live,c,rec=selected(m,root,project,ids,guards,o,ADMISSION);qi,si,src,ex,rev,qual,part=ids;refs=[PC.pin(rec[i][1]) for i in ids]
     q,F=Q.D.verified_request(live,c,rec,qi)
-    need(PC.selected(rec[ex][1])[:2]==[qi,src] and set((qi,src,ex))<=set(PC.selected(rec[rev][1])) and set((qi,si,src,ex,rev))<=set(PC.selected(rec[qual][1])),'qualification does not descend exact approved execution/review')
-    d=admitted_descriptor(o['fps'],refs,q,F,*[RPV.jd(rec[i]) for i in (si,src,ex,rev,qual)])
+    need(PC.selected(rec[ex][1])[:2]==[qi,src] and set((qi,src,ex))<=set(PC.selected(rec[rev][1])) and set((qi,si,src,ex,rev))<=set(PC.selected(rec[qual][1])) and set((qi,src,ex,rev))<=set(PC.selected(rec[part][1])),'qualification does not descend exact approved execution/review')
+    d=admitted_descriptor(o['fps'],refs,q,F,*[RPV.jd(rec[i]) for i in (si,src,ex,rev,qual,part)])
     # Exact actual flattened input readback is separate from final decoder.
     total=0
     for row in d['frames']:

@@ -72,7 +72,7 @@ ONCE = {'beat', 'panel', 'action', 'material', 'asset', 'cut', 'transition', 'sh
 PICTURE = {'image', 'frame', 'layer', 'film', 'parts-2', 'picture', 'mask', 'render', 'landmarks', 'exposure sheet'}   # a rule with one of these inputs judges pictures
 
 # The files a film is made of, in the order they are made. A role is what a file is for; kinds are what the policy may call it.
-ROLE_KINDS = {'story': ('data',), 'plan': ('plan',), 'world': ('world',), 'movement': ('bake', 'motion'), 'camera': ('camera', 'data'), 'pictures': ('rendered',), 'soundtrack': ('soundtrack',), 'film': ('film', 'video')}
+ROLE_KINDS = {'story': ('data',), 'plan': ('plan', 'plan-2'), 'world': ('world',), 'movement': ('bake', 'motion'), 'camera': ('camera', 'data'), 'pictures': ('rendered', 'production-optical-part-observation'), 'soundtrack': ('soundtrack',), 'film': ('film', 'video')}
 ORDER = {'story': 0, 'plan': 1, 'world': 1, 'movement': 2, 'camera': 2, 'pictures': 3, 'soundtrack': 3, 'asset': 3, 'film': 4}
 MADE_FROM = {'plan': ('story',), 'movement': ('plan',), 'camera': ('plan',), 'pictures': ('plan', 'movement', 'camera'), 'film': ('plan', 'movement', 'pictures')}
 # a rule's inputs -> the file it judges. The first that fits: the last thing made is what is judged, the rest is what it is compared with
@@ -743,7 +743,8 @@ def owed(entity, registry, frames, artifacts, files):
     """one obligation for every rule that applies to this kind of thing; one with no rule when none does"""
     out, nothing = [], entity['id'].startswith('none:')
     for rule in [None] if nothing else registry.for_kind(entity['kind']) or [None]:
-        picture = entity['kind'] == 'frame' or bool(rule and judges_pictures(rule))
+        optical=files.get(artifacts.get('pictures'),{}).get('kind')=='production-optical-part-observation'
+        picture = entity['kind'] == 'frame' or bool(rule and (judges_pictures(rule) or (optical and (rule['id'].startswith('RND-') or rule['id']=='BND-06'))))
         name = rule['id'] if rule else None
         gaps = list(registry.gaps.get(name, [])) if rule else ['NOT MENTIONED: ' + entity['why']] if nothing else [f"NO CHECKER: no rule in the registry applies to {entity['kind']}"]
         if entity['kind'] in ONCE:
@@ -792,13 +793,15 @@ def read_visibility(records, artifacts, files, E, bad):
     for r in rows_of(records):
         frame, bound = r.get('frame'), r.get('bound_to')
         expected = r.get('expected')
-        if r.get('format') != 'parts-2' or not is_index(frame) or not isinstance(bound, dict) or not isinstance(expected, dict) or expected.get('source') != 'plan+projection':
+        fmt='optical-parts-1' if held and files.get(held,{}).get('kind')=='production-optical-part-observation' else 'parts-2'
+        if r.get('format') != fmt or not is_index(frame) or not isinstance(bound, dict) or not isinstance(expected, dict) or expected.get('source') != 'plan+projection':
             bad.append(problem('BAD PICTURE RECORD', frame, 'it is not a parts-2 record with a frame, what it is bound to, and expected parts from plan+projection'))
             continue
         if not held or r.get('held_in') != held:
             bad.append(problem('BAD PICTURE RECORD', frame, f"it comes from {r.get('held_in')!r}, not from the pictures on record ({held})"))
             continue
-        wrong = [role for role, word in (('movement', 'motion'), ('camera', 'camera'), ('plan', 'plan')) if role not in artifacts or not is_file(bound.get(word), files[artifacts[role]])
+        plan_word='story_plan' if fmt=='optical-parts-1' else 'plan'
+        wrong = [role for role, word in (('movement', 'motion'), ('camera', 'camera'), ('plan', plan_word)) if role not in artifacts or not is_file(bound.get(word), files[artifacts[role]])
                  or (files[held].get('made_from') or {}).get(artifacts[role]) != files[artifacts[role]]['version']]
         if wrong:
             bad.append(problem('STALE PICTURE RECORD', frame, f"it was not worked out from the {' and '.join(wrong)} on record as they are now"))
@@ -1267,7 +1270,19 @@ def pack_from_run(m, project, root):
     pack['story'] = [read(i) for i in held.get('story', [])]
     pack.update({role: read(held[role]) for role in ('movement', 'world') if role in held})
     if 'pictures' in held:
-        pack['parts'] = [dict(r, held_in=held['pictures']) for r in picture_records(read(held['pictures']))]
+        i=held['pictures'];kind=files[i]['kind']
+        if kind=='production-optical-part-observation':
+            # Current independent optical scope witness, exact immutable
+            # version, not the flattened execution/admission's labels.
+            from studio import gateset,policy
+            a=m.d['artifacts'][i];rv=policy.POLICY['gates'][kind].get('optical-part-scope')
+            rows=gateset.witness_rows(m,i,a['version'],a['fp'],'optical-part-scope',rv)
+            rndver=policy.POLICY['gates'][kind].get('optical-rnd');rnd=gateset.witness_rows(m,i,a['version'],a['fp'],'optical-rnd',rndver)
+            if a.get('draft') or files[i]['stale'] or not rows or not all(x['verdict']=='PASS' for x in rows) or not rnd or any(x['verdict'] not in ('PASS','NOT APPLICABLE') for x in rnd):
+                pack['found'].append(problem('BAD PICTURE RECORD',i,'actual current independent optical part scope not witnessed','pictures'))
+            else:
+                d=read(i);pack['parts']=[dict(r,held_in=i) for r in optical_picture_records(d,project)]
+        else:pack['parts']=[dict(r,held_in=i) for r in picture_records(read(i))]
     if 'plan' in held:
         pack['plan'] = read_plan(m.file(held['plan']))
         named = (Path(root) / project['plan']).resolve() if project.get('plan') else None
@@ -1294,6 +1309,64 @@ def picture_records(held):
         held = (held['rates'][min(held['rates'], key=lambda k: Fraction(str(k)))] or {}).get('frames')
     return [r for r in (held if isinstance(held, list) else [held]) if isinstance(r, dict) and r.get('format') == 'parts-2']
 
+
+def optical_picture_records(d,project):
+    """Use exact project delivery rate for OBL frame numbering. Never
+    splice different native rates or treat an admission as parts evidence."""
+    if not isinstance(d,dict) or d.get('format')!='production-optical-part-observation-1' or d.get('authority')!='INDEPENDENT_ACTUAL_OPTICAL_PART_OBSERVATION_ONLY':return []
+    rate=project.get('fps',24);rates=rate if isinstance(rate,list) else [rate];r=str(min(rates))
+    rows=d.get('rates',{}).get(r,{}).get('frames',[])
+    if not isinstance(rows,list) or any(x.get('format')!='optical-parts-1' or x.get('rate')!=r or x.get('frame')!=n or x.get('fps')!=[int(r),1] for n,x in enumerate(rows)):raise ValueError('foreign optical coverage frame/rate')
+    return rows
+
+def optical_coverage_findings(pack,findings):
+    """Map only exact current optical RND measured scope to OBL's single
+    export clock. Preserve all other rule obligations, failures and unknowns;
+    no reviewed signature is rewritten, no pair/actor claim expanded.
+    """
+    i=pack.get('artifacts',{}).get('pictures');file=pack.get('files',{}).get(i,{})
+    if file.get('kind')!='production-optical-part-observation' or file.get('stale'):return findings
+    exp=pack.get('export') or {};fps=rate_of(exp.get('fps'));count=exp.get('frames')
+    if fps is None or fps.denominator!=1 or not is_index(count) or count<1:return findings
+    rate=str(int(fps));parts=pack.get('parts',[]);alias={}
+    for r in parts:
+        if r.get('format')!='optical-parts-1' or r.get('rate')!=rate:continue
+        for p in r.get('expected',{}).get('parts',[]):
+            ident=p.get('id');canonical=part_name(p);alias.setdefault(ident,set()).add(canonical)
+    rows=[]
+    for f in findings:
+        e=f.get('evidence') or {};rule=f.get('rule','')
+        if e.get('artifact')!=i or f.get('gate')!='optical-rnd' or not rule.startswith('RND-') or f.get('not_run') or e.get('kind')!='measured':
+            rows.append(f);continue
+        # RND gate still requires all rates. A non-export-rate PASS is not
+        # evidence on this export clock; its FAIL/REVIEW must remain visible.
+        if f.get('rate')!=rate:
+            if f.get('verdict')!='PASS':rows.append(f)
+            continue
+        if f.get('unit')!=f'frames at {rate}' or read_key(f)[1]:
+            rows.append(f);continue
+        units,again,bad=read_units(f.get('units'),f'frames at {rate}')
+        if bad or again or not units or any(type(x) is not int or not 0<=x<count for x in units):
+            rows.append(f);continue
+        who=f.get('entity');dest=who;unit='frame';out=sorted(units)
+        if who=='film' and rule in ('RND-01','RND-10','RND-11','RND-13'):
+            dest='film/frames'
+        elif who=='film' and rule=='RND-12':
+            # Actual independent full decoded visual clip, never infer one
+            # item-level export PASS from an incomplete frame subset.
+            if f.get('verdict')!='PASS' or units!=set(range(count)):
+                rows.append(f);continue
+            dest=str(exp.get('id') or 'export');unit='item';out=[dest]
+        elif who in alias and len(alias[who])==1:
+            dest=next(iter(alias[who]))
+        elif '|' in str(who): # pair/contacts aren't a per-part proof
+            rows.append(f);continue
+        # Original evidence checker and exact artifact/version untouched.
+        old=str(f['key']);head=f'{rule}|{who}|'
+        if not old.startswith(head):rows.append(f);continue
+        g=dict(f,entity=dest,unit=unit,units=out,key=f'{rule}|{dest}|'+old[len(head):],optical_original_key=old,optical_export_rate=rate)
+        rows.append(g)
+    return rows
 
 def findings_from_run(m, policy, witness=None):
     """every line of evidence of the verdicts that stand now, with the gate that said it. A pass counts only if that gate ran in this very process on this
@@ -1331,7 +1404,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         pack = pack_from_run(m, project, root)
         plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
         plan['problems'] += pack['found']
-        result = reconcile(plan, findings_from_run(m, policy, witness), registry, m.trust, m.ledger())
+        result = reconcile(plan, optical_coverage_findings(pack, findings_from_run(m, policy, witness)), registry, m.trust, m.ledger())
         far = set(inputs or ()).union(*[m._all_upstream(i) for i in inputs or ()])
         reached = {one_role(m, i) for i in far if i in m.d['artifacts']} - {None}
     except (Exception, SystemExit) as x:

@@ -71,6 +71,13 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.OPTICAL_PARTS_MODES:
+        from render import optical_parts as OPART
+        if mode==OPART.MASK:
+            need(set(params)=={'output_id','fps','shot','i','draws'},'exact optical observed mask scope');o=dict(id=params['output_id'],kind=mode,path=f'optical-observer-masks/{params["output_id"]}-{params["fps"]}-{params["i"]}.png',shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'],draws=params['draws']);OPART.mask_decl(o)
+        else:
+            need(set(params)=={'output_id'},'exact optical part observation output');o=dict(id=params['output_id'],kind=mode,path=OPART.PATH);OPART.declaration(o)
+        return RUN.OPTICAL_PARTS_WORKER,'quality',[o]
     if mode in RUN.OPTICAL_MASTER_MODES:
         from film import optical_master as OM
         need(set(params)=={'output_id','fps'},'exact optical master output rate');r=params['fps'];o=dict(id=params['output_id'],kind=OM.INTENT if mode==OM.INTENT else 'film',path=f'optical-master-intents/{r}/intent.json' if mode==OM.INTENT else f'optical-masters/{r}/master.mov',fps=r);OM.declaration(mode,o);return RUN.OPTICAL_MASTER_WORKER,'finishing',[o]
@@ -324,6 +331,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             from film import optical_master as OM
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};OM.typed_roles([kinds[i] for i in selected],mode)
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical master rate outside project')
+        if mode in RUN.OPTICAL_PARTS_MODES:
+            from render import optical_parts as OPART
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
+            if mode==OPART.MASK:need(roles==['renderrequest','bloodshotlayers',OPART.Q.EXECUTION,OPART.DELIVERY],'exact optical mask delivery roles required')
+            else:OPART.part_roles(roles)
         if mode in RUN.OPTICAL_REVIEW_MODES:
             from render import optical_review as OR
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==(OR.ROLES if mode==OR.REVIEW else OR.ADMISSION_ROLES),'exact approved-only optical review/admission roles')

@@ -10,8 +10,8 @@ from regress.optical_review import make
 from regress.native_raster_plan import pin
 
 def fixture():
-    r,rows,sem,s,e,d,a,q,F,shots,review,qual=make()
-    ad=O.OR.admitted_descriptor(24,a,q,F,shots,s,e,review,qual);ar=pin('admission',O.OR.ADMISSION);master=pin('master','sound-master')
+    r,rows,sem,s,e,d,a,q,F,shots,review,qual,parts=make()
+    ad=O.OR.admitted_descriptor(24,a,q,F,shots,s,e,review,qual,parts);ar=pin('admission',O.OR.ADMISSION);master=pin('master','sound-master')
     motion=pin('motion','motion');snd=dict(local=False,report=pin('report','sound-worker-report'),plan=pin('sound-plan','sound-plan'),mix=pin('mix','sound-worker-pcm'),pcm_sha256='a'*64)
     args=[24,ar,master,ad,a[0],a[3],a[1],motion,snd]
     return args

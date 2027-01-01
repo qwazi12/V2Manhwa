@@ -258,6 +258,14 @@ def environment_matches(st,w,files):
             from film import optical_master as OM
             OM.declaration(mode,o);OM.typed_roles([p['kind'] for p in w['selected']],mode)
             return not st.get('diagnostic') and w['format']==OM.RULES and w['mode']==mode and w['production_eligible'] is False and w['authority']=='EXACT_APPROVED_OPTICAL_MASTER_INPUT_ONLY' and [p['id'] for p in w['selected']]==st['inputs'] and w['output']==o|{'sha256':f['sha256']}
+        if mode in ('production-optical-observed-mask','production-optical-part-observation'):
+            from render import optical_parts as OPART
+            roles=[p['kind'] for p in w['selected']]
+            if mode==OPART.MASK:
+                OPART.mask_decl(o)
+                if roles!=['renderrequest','bloodshotlayers',OPART.Q.EXECUTION,OPART.DELIVERY] or not isinstance(w['scope'],list) or len(w['scope'])!=2:return False
+            else:OPART.declaration(o);OPART.part_roles(roles)
+            return not st.get('diagnostic') and w['format']==OPART.RULES and w['mode']==mode and w['production_eligible'] is False and [p['id'] for p in w['selected']]==st['inputs'] and w['output']==o|{'sha256':f['sha256']} and w['authority']==('EXACT_SUPPLIED_MASK_BYTES_NOT_INDEPENDENT_AUTHORITY' if mode==OPART.MASK else 'INDEPENDENT_ACTUAL_OPTICAL_PART_OBSERVATION_ONLY')
         if mode in ('production-optical-independent-review','production-optical-mux-admission'):
             from render import optical_review as OR
             OR.declaration(mode,o)
