@@ -60,6 +60,8 @@ SUITES = {
     'f6_foot_roll_lazy':'regress/f6_foot_roll_lazy.py',
     'ordinary_prop_amodal_routes':'regress/ordinary_prop_amodal_routes.py',
     'f_ordinary_prop_amodal':'regress/f_ordinary_prop_amodal.py',
+    'design_reader_protocol':'regress/design_reader_protocol.py',
+    'studio_generality':'regress/studio_generality.py',
     'reader_commit_reveal_routes':'regress/reader_commit_reveal_routes.py',
     'f_ordinary_prop_proof':'regress/f_ordinary_prop_proof.py',
     'f_ordinary_prop_consumer':'regress/f_ordinary_prop_consumer.py',
