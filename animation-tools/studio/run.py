@@ -171,6 +171,7 @@ def load(project,out):
         if ('files' in st)==('run' in st): bad.append(f'{sid}: a stage either lists source files or runs one command')
         elif 'files' in st:
             if 'inputs' in st:bad.append(f'{sid}: source stage cannot select command inputs')
+            if st.get('needs',[])!=[]:bad.append(f'{sid}: source stage cannot declare executable dependencies')
             if not isinstance(st['files'],list) or not st['files'] or any(not isinstance(f,str) or not inside(R/f,(R,home)) for f in st['files']): bad.append(f'{sid}: source files must sit inside the tools or the project\'s own folder')
             k_=st.get('kind','code'); GIV=POL.get('given',[])
             if k_ not in POL['raw'] and k_ not in GIV: bad.append(f"{sid}: files are registered as a raw kind ({', '.join(POL['raw'])}) or as a kind a project is given ({', '.join(GIV)})")

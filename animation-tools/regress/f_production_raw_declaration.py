@@ -15,6 +15,12 @@ class Tests(unittest.TestCase):
         # This validates declaration only -- actual raw gate remains strict.
         from policy import POLICY
         self.assertIn('raw-delivery',POLICY['gates'][PC.RAW_KIND]);self.assertNotIn(PC.RAW_KIND,POLICY['raw'])
+    def test_source_dependency_cannot_be_ignored(self):
+        for needs in (['nonexistent'],['source'],None,'source',{},True):
+            d=copy.deepcopy(self.spec);d['stages'][0]['needs']=needs
+            with self.subTest(needs=needs),self.assertRaises(R.Invalid): self.load(d)
+        d=copy.deepcopy(self.spec);d['stages'][0]['needs']=[];self.assertEqual(self.load(d)['stages'][0]['needs'],[])
+        self.assertFalse(self.out.exists())
     def test_missing_or_invalid_lineage_rejected_before_stage(self):
         for fault in ('missing-item','wrong-item','missing-draws','missing-shot','multi-tick','missing-frames','wrong-side'):
             with self.subTest(fault=fault):

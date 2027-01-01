@@ -122,3 +122,42 @@ def verify_terminal_delivery(m,authorization,delivery,settled):
 def verify_raw_delivery(c,job,authorization,terminal,charge,measurement):
     from studio.art_terminal_verifier import verify_raw_delivery as verify
     return verify(c,job,authorization,terminal,charge,measurement)
+
+LIVE_RULE='art-live-authority-1'
+GUARD_KINDS={'request':'provider-request','budget':'provider-budget','preflight':'provider-preflight','readiness':'provider-readiness','ledger':'provider-ledger'}
+
+def authorization_gate(c):
+    """Independent on-record work-order authorization, not provider activity.
+    A valid signed budget alone cannot accept a live auth: exact guard docs,
+    actual immutable executable/command and enrolled isolation must all stand.
+    Unenrolled/unknown execution is a hard FAIL, not a waivable review.
+    """
+    a=c.m.d['artifacts'].get(c.id,{})
+    def result(v,why):
+        return [dict(rule='AEA-01',verdict=v,entity=c.id,unit='authorization',shot='all',frames=None,
+            units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(why)[:350],
+            expected='exact rederived current signed work and isolated enrolled provider authority; no dispatch',
+            evidence=dict(kind='measured',source='current selected authorization and independent signed source, guard, executable and isolation',checker='finish/art_execution.py',checker_version=LIVE_RULE,artifact=c.id,sha256=a.get('sha256'),version=a.get('version'),fingerprint=a.get('fp')))]
+    try:
+        from assets import pack_gate as PG
+        from studio import art_executor_runtime as RT
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PG._closure(m,c.id,PG._declared(c));p,a=rec[c.id]
+        check(a['kind']=='art-execution-authorization' and a.get('draft') is False and p==Path(c.file).resolve(),'AUTH_SCOPE','not an exact production authorization')
+        x=GUARD.parse(p.read_bytes(),a['sha256'],'authorization');PC.auth_shape(x)
+        check(x['project']==m.project,'AUTH_SCOPE','foreign project')
+        parents=[rec[r['id']][1] for r in a['parents'] if rec[r['id']][1]['kind']!='code'];by={z['kind']:z for z in parents}
+        check(len(parents)==len(by) and set(by)==set(GUARD_KINDS.values())|{PC.JOB_KIND},'GUARD_SCOPE','exact selected job and five provider guard document roles required')
+        check(PC.pin(by[PC.JOB_KIND])==x['job_set'],'AUTH_SCOPE','wrong selected production work order')
+        raw={k:rec[by[v]['id']][0].read_bytes() for k,v in GUARD_KINDS.items()};pins={k:by[v]['sha256'] for k,v in GUARD_KINDS.items()}
+        check(all(AD.digest(GUARD.parse(raw[k],pins[k],k)) for k in raw),'GUARD_SCOPE','guard document not exact')
+        check(pins['request']==x['provider_request_sha256'],'GUARD_SCOPE','original request differs')
+        # The shipped boundary rechecks current source, owner, technical
+        # work-order and guard docs at their original reserved decision time.
+        n=int(x['reservation']['attempt_id'].rsplit('-',1)[-1]);guard=dict(raw,pins=pins)
+        prepared=prepare_live(m,x['job_set']['id'],x['jobs'],root=c.root,project=c.project,adapter=x['adapter'],attempt=n,guard=guard,now_ns=x['issued_ns'],code_only=False)
+        check(prepared.get('status')=='ELIGIBLE_TO_RESERVE' and prepared.get('authorization')==x,'AUTH_REDERIVE','current exact live work order did not rederive: '+str(prepared.get('code')))
+        entry=EXECUTOR_ENROLLED.get(x['adapter']);check(type(entry) is dict and set(entry)=={'identity','backend'},'EXECUTOR_NOT_ENROLLED','no actual independently enrolled isolated live executor')
+        RT.backend_scope(m,x,entry['identity'],'live')
+        check(PG._closure(Manifest(m.path,project=m.project,trust=m.trust),c.id,PG._declared(c))==rec,'STALE_INPUT','authority dependency changed during check')
+        return result('PASS','current exact authorized job and independently enrolled isolated executor; still requires durable reservation/BEGIN')
+    except (Exception,SystemExit) as e:return result('FAIL',e)
