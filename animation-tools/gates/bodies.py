@@ -143,7 +143,7 @@ PRE_ARTICULATION={'historical-character-readoption-jobs':'historical-character-r
 GUARDED_RIG_OUTPUTS={
     'layout':{'metric-layout','report'},'camera':{'camera','report'},
     'visibility':{'actor-visibility'},'picture':{'picture-plan'},
-    'guides':{'native-guides'},'sound-plan':{'sound-plan'},
+    'guides':{'native-guides'},'guides-numerical':{'native-guide-numerical-record'},'sound-plan':{'sound-plan'},
     'sound-stems':{'sound-worker-pcm','sound-worker-report','soundtrack'},
 }
 def guarded_articulation(m,rig,guards,found):

@@ -18,9 +18,10 @@ import motion_camera as MC,layerplan as LP,xsheet as XS,rendered as RD
 from assets import pack_gate as PG
 from grey3d.motion3_clock import MotionClock
 
-RULES='native-guides-5'
+RULES='native-guides-6'
 FORMAT='native-guide-scene-1'
 KIND='native-guides'
+NUMERICAL_KIND='native-guide-numerical-record'
 EPS=1e-7
 NEAR=.05
 # Proper active rotation, det +1: RH y-up metres to Blender z-up metres.
@@ -333,14 +334,17 @@ def derive(c,m,rec,a,documents=None):
                 authority='NUMERICAL_GUIDE_ONLY',production_eligible=False,limitations=limits+['sparse finite-surface/capsule ray samples, not complete pixel occlusion','no hair/cloth/effect/photo/art/lighting inference; no renderer used'])
 
 def make(c):
-    m,rec,a=CEL.parent_scope(c,KIND)
+    kind=c.m.d['artifacts'][c.id]['kind'];need(kind in (KIND,NUMERICAL_KIND),'wrong native guide kind')
+    m,rec,a=CEL.parent_scope(c,kind)
     # A producer marker is not proof. Re-derive from the exact registered
     # trusted stage and independent current approval scope.
     doc=CEL.read(c.file)
     if 'registered_scope' in doc or 'numerical_guide_approved_inputs' in doc:
         from finish import native_guide_worker as GW
         GW.stage_declared(c,a);out=GW.derive(c,m,rec,a)
-    else:out=derive(c,m,rec,a)
+    else:
+        need(kind==KIND,'numerical guide successor requires exact approved source scope')
+        out=derive(c,m,rec,a)
     CEL.unchanged(c,m,rec);return out
 
 def prepare(m,parent_ids,root,project):

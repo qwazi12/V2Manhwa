@@ -6,18 +6,20 @@ from finish import production_cel_worker as CW,production_cels as PC
 from studio import role_output as RO
 from motion import worker as W
 
-MODE='native-guide-record';COMMAND='finish/native_guide_worker.py';KIND=NG.KIND;PATH='native-guides.json'
+MODE='native-guide-record';NUMERICAL_MODE='native-guide-numerical-record';MODES=(MODE,NUMERICAL_MODE);COMMAND='finish/native_guide_worker.py';KIND=NG.KIND;PATH='native-guides.json'
 AUTH='NUMERICAL_GUIDE_ONLY'
+NUMERICAL_KIND=NG.NUMERICAL_KIND
+KINDS={MODE:KIND,NUMERICAL_MODE:NUMERICAL_KIND}
 
 def declaration(d):
-    NG.need(isinstance(d,dict) and RO.matches(d,dict(id=d.get('id'),kind=KIND,path=PATH)),'wrong exact native guide metadata output')
+    NG.need(isinstance(d,dict) and d.get('kind') in KINDS.values() and RO.matches(d,dict(id=d.get('id'),kind=d['kind'],path=PATH)),'wrong exact native guide metadata output')
     return d
 
 def stage_declared(c,a):
     hits=[s for s in c.project.get('stages',[]) if a['id'] in [o['id'] for o in s.get('makes',[])]]
     NG.need(len(hits)==1,'native guide record lacks exact ordinary stage')
     st=hits[0];outs=st.get('makes',[])
-    NG.need(st.get('run')==['{py}',COMMAND,MODE] and not st.get('diagnostic') and st.get('cwd','.')=='.' and len(outs)==1,'guide record is not the trusted non-diagnostic stage')
+    mode=st.get('run',[None,None,None])[-1];NG.need(mode in MODES and a.get('kind',outs[0].get('kind') if outs else None)==KINDS[mode] and outs and outs[0].get('kind')==KINDS[mode] and st.get('run')==['{py}',COMMAND,mode] and not st.get('diagnostic') and st.get('cwd','.')=='.' and len(outs)==1,'guide record is not the trusted non-diagnostic stage')
     declaration(outs[0]);NG.need(type(st.get('inputs')) is list and type(st.get('guard_inputs')) is list and st['guard_inputs'],'exact explicit selected/guard stage declaration required');return st
 
 def declared_scope(st,rec,selected,guards):
@@ -64,7 +66,7 @@ def stage(m,root,project,selected,guards,output,declared,*,code_only=True):
         return dict(mode=MODE,authority='CODE_ONLY_NO_OUTPUT',production_eligible=False)
     declaration(declared);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     st=stage_declared(c,dict(id=declared['id']));NG.need(st['makes']==[declared],'staged output differs from exact declared guide')
-    a=dict(id=declared['id'],parents=[dict(id=i) for i in selected],guard_parents=[dict(id=i) for i in guards],draft=False)
+    a=dict(id=declared['id'],kind=declared['kind'],parents=[dict(id=i) for i in selected],guard_parents=[dict(id=i) for i in guards],draft=False)
     d=derive(c,live,rec,a);CW.snapshot_same(live,c,rec,selected,guards);CW.attempt_folder(live,p)
     raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw})
     try: CW.snapshot_same(live,c,rec,selected,guards);NG.need((p/declared['path']).is_file() and not (p/declared['path']).is_symlink() and W.sha((p/declared['path']).read_bytes())==W.sha(raw) and [v.relative_to(p).as_posix() for v in p.rglob('*') if v.is_file() or v.is_symlink()]==[declared['path']],'native guide changed at publication')
@@ -72,4 +74,4 @@ def stage(m,root,project,selected,guards,output,declared,*,code_only=True):
         f=p/declared['path']
         if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
         raise
-    return dict(mode=MODE,output=dict(declared,sha256=W.sha(raw)),provider_authorized=False,production_release=False)
+    return dict(mode=NUMERICAL_MODE if declared['kind']==NUMERICAL_KIND else MODE,output=dict(declared,sha256=W.sha(raw)),provider_authorized=False,production_release=False)

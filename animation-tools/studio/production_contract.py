@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 FORMAT='canonical-production-scope-1'
 CONTRACT='production-readiness-contract-1'
 REPORT='production-contract-report-1'
-RULES='production-contract-4'
+RULES='production-contract-5'
 RATES=(24,48,60)
 RAW={'code','data','report','panel'}
 class ContractError(ValueError):pass
@@ -139,19 +139,36 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),workers=('finish/shot_plan.py',))
     r('exposure','animation','xsheet',direct=('motion','shots'),workers=('finish/xsheet.py',))
     r('picture','compositing','picture-plan',direct=('motion','camera','exposure',*rigs),guards=tuple(arts) if native else (),workers=('finish/layerplan.py',))
-    r('guides','layout','native-guides',direct=('stage','motion','camera','exposure','picture',*rigs),guards=tuple(arts) if native else (),workers=('finish/native_guide_worker.py',) if native else ('finish/native_guides.py',))
-    # Diagnostic side branch: must not become an upstream production input.
-    for f in rates:
-        p=r(f'preview-plan@{f}','layout','native-preview-plan',direct=('guides',),mode='diagnostic',rate=f,workers=('motion/blender_preview_worker.py',))
-        rr=r(f'preview-raw-receipt@{f}','layout','report',direct=(p,),mode='diagnostic',rate=f,workers=('motion/blender_preview_worker.py','motion/preview_proof.py'))
-        er=r(f'preview-execution@{f}','layout','report',direct=(p,rr),mode='diagnostic',rate=f,workers=('motion/preview_proof.py',))
-        v=r(f'preview-frames@{f}','layout','native-preview-frame',direct=(p,rr),many=True,mode='diagnostic',rate=f)
-        r(f'preview-proof@{f}','visual-qc','native-preview-proof',direct=(p,rr,er,v),mode='diagnostic',rate=f,workers=('motion/preview_proof.py',))
+    r('guides','layout','native-guide-numerical-record' if native else 'native-guides',direct=('stage','motion','camera','exposure','picture',*rigs),guards=tuple(arts) if native else (),workers=('finish/native_guide_worker.py',) if native else ('finish/native_guides.py',))
+    # Distinct current numerical guide type cannot grant visual authority.
+    # Native production requires both physical and held-drawing private preview
+    # alignment evidence at every requested rate, before any cel production.
+    preview_accepts=[]
+    if native:
+        backend=r('preview-backend','layout','native-preview-backend',mode='source')
+        for f in rates:
+            for pose in ('physical','drawing'):
+                t=f'@{f}:{pose}';req=r('preview-request'+t,'layout','data',mode='source')
+                p=r('preview-technical-plan'+t,'layout','native-preview-technical-plan',direct=('guides',req,backend),rate=f,workers=('motion/preview_technical.py',))
+                er=r('preview-render-execution'+t,'layout','native-preview-render-execution',direct=(p,backend),rate=f,workers=())
+                rb=[]
+                for name,kind in (('rgba','native-preview-rgba'),('labels','native-preview-label-map'),('depth','native-preview-depth-map'),('joints','native-preview-joint-readback')):
+                    rb.append(r('preview-'+name+t,'layout',kind,direct=(p,er),rate=f,many=True,workers=()))
+                al=r('preview-alignment'+t,'visual-qc','native-preview-alignment',direct=(p,er),any_=tuple(rb),many=True,rate=f,workers=('motion/preview_technical.py',),exact_parents={'native-preview-technical-plan':1,'native-preview-render-execution':1,**{kind:1 for kind in ('native-preview-rgba','native-preview-label-map','native-preview-depth-map','native-preview-joint-readback')}})
+                preview_accepts.append(r('preview-acceptance'+t,'visual-qc','native-preview-acceptance',direct=(p,al),rate=f,workers=('motion/preview_technical.py',)))
+    else:
+        # Diagnostic side branch: must not become an upstream production input.
+        for f in rates:
+            p=r(f'preview-plan@{f}','layout','native-preview-plan',direct=('guides',),mode='diagnostic',rate=f,workers=('motion/blender_preview_worker.py',))
+            rr=r(f'preview-raw-receipt@{f}','layout','report',direct=(p,),mode='diagnostic',rate=f,workers=('motion/blender_preview_worker.py','motion/preview_proof.py'))
+            er=r(f'preview-execution@{f}','layout','report',direct=(p,rr),mode='diagnostic',rate=f,workers=('motion/preview_proof.py',))
+            v=r(f'preview-frames@{f}','layout','native-preview-frame',direct=(p,rr),many=True,mode='diagnostic',rate=f)
+            r(f'preview-proof@{f}','visual-qc','native-preview-proof',direct=(p,rr,er,v),mode='diagnostic',rate=f,workers=('motion/preview_proof.py',))
     r('painter-model','drawing','data',mode='supplied')
     # Numeric diagnostic cel-job-set/cel-candidate/cel-return-set cannot be
     # production roles. Dispatch/terminal/billing/settlement each has its
     # own immutable current stage; downstream responses never gate upstream.
-    r('cel-jobs','drawing','production-cel-job-set',direct=('motion','camera','exposure','picture','shots','painter-model',*packs),anc=('guides','actor-visibility'),workers=('finish/production_cel_worker.py',))
+    r('cel-jobs','drawing','production-cel-job-set',direct=('motion','camera','exposure','picture','shots','painter-model',*packs),anc=('guides','actor-visibility'),guards=tuple(preview_accepts),workers=('finish/production_cel_worker.py',))
     # Typed provider tools are *not* raw painter model metadata. The current
     # historical record gate checks bounded bytes; there is no actual tool
     # acquisition or enrollment worker in this structural inventory.
@@ -272,6 +289,7 @@ GATE_FLOOR={
  'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'source-state-effects':{'source-state-effects','physical-execution'},
  'wind-source':{'wind-source'},'wind-contract':{'wind-contract'},'wind-pin':{'wind-pin'},'wind-field':{'wind','physical-wind','source-proof'},
  'audio-intent':{'audio-intent'},'narration':{'narration','narration-witness'},'narration-source-audio':{'source-audio'},'reviewed-narration-timing':{'reviewed-timing'},'shot-plan':{'shots'},'xsheet':{'xsheet'},'picture-plan':{'layerplan'},
+ 'native-guide-numerical-record':{'native-guides'},'native-preview-backend':{'backend-record','preview-backend-isolation'},'native-preview-technical-plan':{'preview-technical-plan','preview-technical-owner'},'native-preview-render-execution':{'actual-renderer-execution'},'native-preview-rgba':{'actual-readback'},'native-preview-label-map':{'actual-readback'},'native-preview-depth-map':{'actual-readback'},'native-preview-joint-readback':{'actual-readback'},'native-preview-alignment':{'preview-alignment'},'native-preview-acceptance':{'preview-acceptance','preview-scene-review'},
  'native-guides':{'native-guides','renderer'},'native-preview-plan':{'preview-plan','preview-render','visual'},'native-preview-frame':{'identity'},'native-preview-proof':{'proof'},
  'production-cel-job-set':{'cel-jobs','art-dispatch'},'art-execution-authorization':{'live-authority'},'provider-request':{'source-record'},'provider-billing-record':{'source-record'},
  'provider-executor-attestation':{'executor-isolation'},'provider-process-start-attestation':{'executor-started'},'provider-terminal-delivery-evidence':{'executor-delivery-content','live-provider-content'},'provider-terminal-attestation':{'executor-terminal','live-executor-attestation'},'provider-charge-source':{'provider-charge-source'},'provider-charge-attestation':{'provider-art-charge','live-provider-charge'},'provider-settlement-attestation':{'executor-settlement'},
@@ -286,8 +304,8 @@ GATE_FLOOR={
 }
 from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
-OWNER_FLOOR=NC.OWNERS|{'source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|{'narration-witness','source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
+OWNER_FLOOR=NC.OWNERS|{'preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR=NC.REVIEWERS|{'preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -369,7 +387,10 @@ def project_structure(p,policy,root,home):
     return by,out,edges,closure(by,edges),selected,guards
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text'):
-    if character_mode!='supplied' and role=='guides':return 'native-guide-record'
+    if character_mode!='supplied' and role=='guides':return 'native-guide-numerical-record'
+    if character_mode!='supplied':
+        for mode in ('preview-technical-plan','preview-alignment','preview-acceptance'):
+            if role.startswith(mode+'@'):return 'native-'+mode
     if character_mode=='native-reuse' and role=='design-work-orders':return 'design-jobs'
     if character_mode=='native-reuse' and role.startswith('character-reuse-proof@'):return 'native-character-reuse-proof'
     if character_mode=='native-generated':
@@ -569,7 +590,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         # Closed runtime downstream guard verification exists; it cannot make
         # the two actual diagnostic-only worker modes production-ready.
         issue('LAYOUT_PRODUCTION_WORKER_HELD','layout','The current metric layout CLI emits diagnostic-only geometry. A source-authorized production successor must independently verify exact metric geometry; rig articulation guards now work but do not grant that authority.',hold=True)
-        issue('GUIDES_PRODUCTION_WORKER_HELD','guides','The current native guide CLI is intentionally diagnostic-only. A current approved source-bound guide successor and downstream actual art observation remain required.',hold=True)
+        issue('ACTUAL_PREVIEW_RENDERER_PROOF_HELD','guides','Distinct numerical guide successor is source-approved metadata only. Native production drawing requires every rate and both physical/held-drawing independently approved preview acceptance. Actual isolated Blender execution and readback kinds remain held; full-length segment-union remains unresolved.',hold=True)
         issue('NATIVE_CHARACTER_TRANSPORT_UNPROVEN','design-work-orders','Actual isolated provider authorization, candidate return bytes, independent observations, signed view/component/pose reviews and current source scope all remain mandatory; static inventory cannot grant them.',hold=True)
     if character_mode=='native-reuse':
         for a in s['cast']:

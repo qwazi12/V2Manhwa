@@ -18,6 +18,7 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'native-guide-numerical-record':(RUN.NATIVE_GUIDE_WORKER,'layout','native-guide-numerical-record','native-guides.json'),
  'native-guide-record':(RUN.NATIVE_GUIDE_WORKER,'layout','native-guides','native-guides.json'),
  'native-character-reuse-proof':(RUN.CHAR_REUSE_WORKER,'character-design','native-character-reuse-proof','native-character-reuse-proof.json'),
  'articulation-assembly-jobs':(RUN.ARTICULATION_WORKER,'character-design','articulation-assembly-jobs','articulation-assembly-jobs.json'),
@@ -74,6 +75,12 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i','fps'},'exact optical recipe rate/native tick required')
         o=dict(id=params['output_id'],kind=NOR.KIND,path=f"native-optical-recipes/{params['output_id']}-{params['fps']}-{params['i']}.json",shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
         NOR.declaration(o);return RUN.OPTICAL_RECIPE_WORKER,'effects',[o]
+    if mode in RUN.PREVIEW_TECH_MODES:
+        from motion import preview_technical as PVT
+        from studio import role_output as RO
+        need(set(params)=={'output_id','fps'},'exact preview technical rate role required')
+        o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],PVT.PATHS[mode]),fps=params['fps']);PVT.output_declaration(mode,o)
+        return RUN.PREVIEW_TECH_WORKER,'layout',[o]
     if mode in RUN.EFFECT_GEOMETRY_MODES:
         from finish import native_effect_geometry as NEG
         need(set(params)=={'output_id','shot','i','fps'},'exact effect geometry/style rate and native tick required')
@@ -130,7 +137,7 @@ def declaration(mode,sid,params):
         EF.declaration(out)
         return RUN.ENVIRONMENT_WORKER,'background',[out]
     if mode in SINGLE:
-        scopable=mode in (RUN.CHAR_REUSE_MODE,RUN.NATIVE_GUIDE_MODE) or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
+        scopable=mode in (RUN.CHAR_REUSE_MODE,*RUN.NATIVE_GUIDE_MODES) or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
         need(set(params)=={'output_id'} or scopable and set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact metadata output identity or explicit artifact scope required')
         worker,dept,kind,path=SINGLE[mode]
         if params.get('scoped') is True:

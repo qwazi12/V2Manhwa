@@ -68,7 +68,7 @@ class Controls(unittest.TestCase):
     def test_closed_route_no_media_or_cli_promotion(self):
         _,_,_,_,_,out,project=self.fixture();st=project['stages'][0]
         self.assertEqual(RUN.coordinator_mode(st),W.MODE);self.assertEqual(RUN.articulation_guard_worker(st),'guides');self.assertTrue(APP.verify_data_graph(project));self.assertNotIn(W.MODE,RUN.MEDIA_MODES)
-        self.assertEqual(DG.declaration(W.MODE,'guide',{'output_id':'guide'})[2],[out]);self.assertEqual(P.expected_coordinator('guides',character_mode='native-generated'),W.MODE)
+        self.assertEqual(DG.declaration(W.MODE,'guide',{'output_id':'guide'})[2],[out]);self.assertEqual(P.expected_coordinator('guides',character_mode='native-generated'),W.NUMERICAL_MODE)
         for change in ({'diagnostic':True},{'guard_inputs':[]},{'makes':[dict(out,path='outside.json')]}):
             with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,**change))
         self.assertEqual(RUN.coordinator_mode(dict(st,run=['{py}','finish/native_guides.py','--inputs','{inputs}','--output','{stage}','--diagnostic'])),None)
