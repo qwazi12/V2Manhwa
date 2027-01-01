@@ -189,3 +189,29 @@ def verify_design_return_source(m,a,ids,original,want):
         need(selected(ra,m)==set(ids.values()) and want in b['delivery_payload']['files'] and want['job'] in a['jobs'] and ra['sha256']==want['sha256'] and p.stat().st_size==want['bytes'],'wrong derived original returned design file')
         return True
     except (Exception,SystemExit):return False
+
+
+def cel_delivery_context(m,a,ids):
+    """Current durable terminal charge/settlement for production native cels.
+    No design job may enter this typed lane and no caller receipt suffices."""
+    from finish import production_cel_delivery as CD
+    need(a['job_set']['kind']==PC.JOB_KIND and set(ids)==set(CD.EVIDENCE),'wrong distinct production cel job/evidence scope')
+    m=live_m(m);v,_=_enrolled(m,a)
+    need(ids['job_set']==a['job_set']['id'],'foreign production cel job set')
+    ss,sp,_=current(m,ids['settlement_attestation'],'provider-settlement-attestation');sw=read(sp)
+    d=dict(attempt_id=a['reservation']['attempt_id'],reservation_event_sha256=sw['reservation_event_sha256'],terminal_event_sha256=sw['terminal_event_sha256'],settlement_attestation=pin(ss))
+    actual,runtime=_actual_settlement(m,a,d);b=_charge_bundle(m,a,actual['proof'],runtime=runtime);_settlement(m,a,d,actual,b)
+    need(ids['authorization']==b['authorization']['id'] and ids['terminal_attestation']==b['terminal']['id'] and ids['terminal_evidence']==b['delivery']['id'] and ids['charge_evidence']==b['charge']['id'],'wrong actual current cel transport evidence roster')
+    return m,v,b,actual
+
+def read_cel_return_source(m,a,ids,want):
+    """Read previously returned exact private PNG bytes, never generate.
+    Independently enrolled backend readback is mandatory and absent today."""
+    from studio import media_authority as MA
+    MA.active('production-cel-raw')
+    m,v,b,_=cel_delivery_context(m,a,ids)
+    need(want in b['delivery_payload']['files'] and want['job'] in a['jobs'],'wrong native returned job role')
+    fn=getattr(v,'read_returned_production_cel',None);need(callable(fn),'enrolled backend has no current native cel return readback')
+    raw=fn(m,a,b['terminal_payload'],b['delivery_payload'],want)
+    need(type(raw) is bytes and len(raw)==want['bytes'] and sha(raw)==want['sha256'],'actual native returned bytes differ from terminal evidence')
+    return raw

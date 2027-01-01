@@ -270,6 +270,8 @@ def raw_binding(a,jobset,x,t,h,n):
     return j
 
 def inspect_raw_structure(c):
+    from finish import production_cel_delivery as CD
+    CD.read_scope(c,CD.RAW)
     m,rec,a=CEL.parent_scope(c,RAW_KIND)
     jid=CEL.one(a,rec,JOB_KIND);aid=CEL.one(a,rec,'art-execution-authorization')
     tid=CEL.one(a,rec,'provider-terminal-delivery-evidence');hid=CEL.one(a,rec,'provider-charge-attestation');sid=CEL.one(a,rec,'provider-terminal-attestation');wid=CEL.one(a,rec,'provider-settlement-attestation')
@@ -299,6 +301,8 @@ def inspect_raw(c):
     return j,measure
 
 def inspect_delivery(c):
+    from finish import production_cel_delivery as CD
+    CD.read_scope(c,CD.DELIVERY)
     m,rec,a=CEL.parent_scope(c,DELIVERY_KIND)
     need(a.get('draft') is False,'draft delivery cannot become production')
     d=CEL.read(c.file);j=CEL.one(a,rec,JOB_KIND);auth_id=d['authorization']['id']
@@ -339,6 +343,8 @@ def inspect_delivery(c):
     return d
 
 def inspect_cel(c):
+    from finish import production_cel_delivery as CD
+    CD.read_scope(c,CD.cel_mode(c))
     m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=exact(m,c,c.id);p,a=rec[c.id]
     need(a['kind']==CEL_KIND and a.get('draft') is False and p==Path(c.file).resolve(),'wrong non-draft production cel')
     need(all(c.m.d['artifacts'].get(i)==b and not b.get('draft') and b['kind'] not in ('cel-candidate','cel-return-set','cel-job-set') for i,(_,b) in rec.items()),'stale/draft diagnostic cel ancestry')
@@ -365,6 +371,8 @@ def inspect_cel(c):
     CEL.unchanged(c,m,rec);return j,a,measure,p
 
 def inspect_returns(c):
+    from finish import production_cel_delivery as CD
+    CD.read_scope(c,'returns')
     m,rec,a=CEL.parent_scope(c,RETURN_KIND);need(a.get('draft') is False and all(not b.get('draft') and b['kind'] not in ('cel-job-set','cel-candidate','cel-return-set') for _,b in rec.values()),'draft or diagnostic return ancestry forbidden')
     if guarded(a):approved(c,m,guarded(a))
     jid=CEL.one(a,rec,JOB_KIND);from gateset import Ctx,witness_rows
@@ -446,7 +454,8 @@ def candidate_gate(c):
         j,a,measure,p=inspect_cel(c);scope=CVR.unit_scope(j,a,measure);q=CVR.quantified(c,j,CVR.alpha_current(p,j,measure),measure)
         out=[CVR.finding(c,'CELV-01','PASS','exact independent production native work order and actual raster bytes',j['id'],'measured')]
         if not scope:return out+[CVR.finding(c,'CELV-02','PASS','exact absent/out transparent sentinel',j['id']+'/transparent','measured')]+q
-        return out+[CVR.finding(c,'CELV-02','NEEDS REVIEW',s['check']+' independent exact source-material/pose review required',s['unit'],'proxy',s) for s in scope]+q
+        from finish import cel_picture_observation as CO
+        return CO.apply(c,j,a,measure,out+[CVR.finding(c,'CELV-02','NEEDS REVIEW',s['check']+' independent exact source-material/pose review required',s['unit'],'proxy',s) for s in scope]+q)
     return safe(c,'PCR-03',go)
 def returns_gate(c):
     def go():
@@ -461,3 +470,6 @@ REGISTRY=[dict(id=id,family='cel-production',department='drawing',purpose=p,appl
         ('PCR-03','production raster exact independent source/provenance and CELV',['asset','body-part'],'candidate_gate','production_cels:test_delivery_schema','production_cels:test_wrong_job'),
         ('PCR-05','actual raw original raster and exact authorized role',['asset'],'raw_gate','production_cels:test_raw_binding','production_cels:test_raw_wrong_role'),
         ('PCR-04','complete returned production roster with independent joins',['asset','frame'],'returns_gate','production_cels:test_recipe','production_cels:test_missing_job')]]
+
+# Rule emitted by candidate_gate after exact independent signed picture intake.
+REGISTRY.append(dict(id='CELV-07',family='cel-production',purpose='require exact current independent cel picture observations',applies_to=['asset','body-part'],inputs=['production-cel'],unit='job',tolerance='complete exact current scope and independent reviewer signed verdict',tolerance_source='actual decoded cel/source/pose and independent observed units',department='drawing',severity='blocking',checker='finish/production_cels.py:candidate_gate',controls=['f_cel_delivery:test_picture_scope'],faults=['f_cel_delivery:test_picture_missing_or_foreign']))

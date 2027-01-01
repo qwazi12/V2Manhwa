@@ -113,6 +113,9 @@ def worker(m,root,project,selected,guards,output,*,mode,code_only=True):
         need(output is None,'code-only preview cannot target staging')
         # No source access, no fake computed job count or approval.
         return dict(format='production-cel-worker-preview-1',mode=mode,authority='CODE_ONLY_NO_PRODUCTION_ARTIFACT',production_eligible=False,provider_authorized=False)
+    if mode=='returns':
+        from studio import media_authority as MA
+        MA.active('returns')
     p=attempt_folder(m,output)
     live,c,rec=selected_tree(m,root,project,selected,guards)
     if mode=='jobs':
