@@ -27,20 +27,40 @@ FORMAT='chapter-pipeline-continuation-1'
 FIELDS={'source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection','world_evidence','environment_evidence'}
 need=SP.need
 
+def _reuse_lookup(project,home,root,selected,guards):
+    """Index actual runner selections, then reconstruct each unique match."""
+    def identity(worker,output,ids,deps,guard_ids):
+        # All three visual clips share the same candidate, motion and shots.
+        rate=output.get('fps')
+        need(rate is None or type(rate) is int,'invalid chapter output fps')
+        return worker,output['kind'],rate,tuple(ids),frozenset(deps),frozenset(guard_ids)
+    existing_jobs={}
+    for ix,st in enumerate(project['stages']):
+        if 'run' not in st or len(st['makes'])!=1:continue
+        # Native exposure consumes all direct dependencies implicitly.
+        sid=st['id']
+        key=identity(st['run'][1],st['makes'][0],selected[sid],st.get('needs',()),guards[sid])
+        existing_jobs.setdefault(key,[]).append((ix,st))
+    def lookup(q,worker,output,guard_ids):
+        key=identity(worker,output,q['inputs'],q['needs'],guard_ids)
+        hits=existing_jobs.get(key,[])
+        need(len(hits)<=1,'ambiguous repeated chapter continuation source job')
+        if not hits:return None
+        ix,st=hits[0]
+        source_q=dict(q,id=st['id'],needs=st['needs'],params=dict(q['params'],output_id=st['makes'][0]['id']))
+        prefix=dict(project,stages=project['stages'][:ix])
+        expected=DG.extend(prefix,[source_q],home,root=root)['project']['stages'][-1]
+        need(st==expected,'existing chapter stage differs; no overwrite')
+        return st
+    return lookup
+
 def continuation(project,home,inputs,current_pins,*,root=ROOT):
     need(type(inputs) is dict and set(inputs)<=FIELDS,'unknown chapter continuation input field')
     need(type(current_pins) is dict and all(k==SP.pin_shape(v)['id'] for k,v in current_pins.items()),'exact supplied current registered pin roster required')
     home,root=Path(home).resolve(),Path(root).resolve()
     by,out,edges,anc,selected,guards=PC.project_structure(project,PL.POLICY,root,home)
     owners={o['id']:(sid,o) for sid,rows in out.items() for o in rows}
-    # Match the actual worker and selected/guard split. Reconstruct matching
-    # declarations below before accepting even an older, differently named ID.
-    existing_jobs={}
-    for ix,st in enumerate(project['stages']):
-        if 'run' not in st or len(st['makes'])!=1:continue
-        key=(st['run'][1],st['makes'][0]['kind'],tuple(st.get('inputs',())),
-             frozenset(st.get('needs',())),frozenset(guards[st['id']]))
-        existing_jobs.setdefault(key,[]).append((ix,st))
+    reuse=_reuse_lookup(project,home,root,selected,guards)
     requests=[];holds=[];bindings=[];global_roles={};design_roster=[];narrator=None;wi=None
     def hold(scope,message):holds.append(dict(scope=scope,reason=str(message)))
     def role(p,k=None,source=False):
@@ -69,16 +89,11 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         # Reuse a uniquely exact existing declaration even if it has an
         # older operator-chosen artifact ID. Never repeat the same source
         # job or accept another same-kind output on unrelated inputs.
-        key=(worker,makes[0]['kind'],tuple(ids),frozenset(deps),frozenset(guard_ids))
-        hits=existing_jobs.get(key,[])
-        need(len(hits)<=1,'ambiguous repeated chapter continuation source job')
-        if hits:
-            ix,st=hits[0];existing=st['makes'][0]['id'];eid=st['id']
+        st=reuse(q,worker,makes[0],guard_ids)
+        if st is not None:
+            existing=st['makes'][0]['id'];eid=st['id']
             need((sid not in by or sid==eid) and (sid not in owners or sid==existing),
                  'chapter continuation ID collision; no overwrite')
-            source_q=dict(q,id=eid,needs=st['needs'],params=dict(params,output_id=existing))
-            prefix=dict(project,stages=project['stages'][:ix]);expected=DG.extend(prefix,[source_q],home,root=root)['project']['stages'][-1]
-            need(st==expected,'existing chapter stage differs; no overwrite')
             return existing
         need(sid not in by and sid not in owners,'chapter continuation ID collision; no overwrite')
         requests.append(q);out[sid]=makes;owners[sid]=(sid,makes[0])
