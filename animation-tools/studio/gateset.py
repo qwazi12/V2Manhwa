@@ -728,7 +728,11 @@ ROUTES={
 # Reviewer identity is a transitive dependency of every affected native design gate.
 _design_identity_dependencies={'assets/c2_metadata.py','assets/component_catalog.py','assets/design_adoption.py','assets/generated_design_observation.py','assets/rig_successors.py'}
 for _gate_map in ROUTES.values():
-    for _callback,_files in _gate_map.values():
+    for _gate_name,(_callback,_files) in _gate_map.items():
+        # Some exact worker dependency constants are tuples. Extend a local
+        # mutable copy, not the worker's exported immutable code list.
+        if not isinstance(_files,list):
+            _files=list(_files);_gate_map[_gate_name]=(_callback,_files)
         if _design_identity_dependencies.intersection(_files) and 'assets/design_review_identity.py' not in _files:
             _files.append('assets/design_review_identity.py')
         # Layout and final visible ownership now share one conservative
