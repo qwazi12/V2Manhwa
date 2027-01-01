@@ -41,6 +41,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_actor_requests.py',
     'typed_return_requests.py',
     'provider_eligibility.py',
+    'setup_actor_hold.py',
     'provider_readiness_stage.py',
     'provider_preflight_stage.py',
     'typed_design_requests.py',

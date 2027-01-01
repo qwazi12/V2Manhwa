@@ -167,6 +167,7 @@ SUITES = {
     'typed_actor_requests':'regress/typed_actor_requests.py',
     'typed_return_requests':'regress/typed_return_requests.py',
     'provider_eligibility':'regress/provider_eligibility.py',
+    'setup_actor_hold':'regress/setup_actor_hold.py',
     'provider_readiness_stage':'regress/provider_readiness_stage.py',
     'provider_preflight_stage':'regress/provider_preflight_stage.py',
     'typed_design_requests':'regress/typed_design_requests.py',
