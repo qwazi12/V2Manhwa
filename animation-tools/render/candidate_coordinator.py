@@ -133,3 +133,45 @@ def gate(c):
     except (Exception,SystemExit) as e:return [row('FAIL',str(e)[:250])]
 
 REGISTRY=[dict(id='BSC-01',family='bloodshot-isolated-execution',purpose='exact actual in-process isolated candidate execution with private frame receipts',applies_to=['studio','frame'],inputs=['bloodshot-render-candidate','bloodshot-backend','renderrequest','bloodshotlayers'],unit='candidate-execution',tolerance='current exact source and runtime witness',tolerance_source='actual fixed supervisor invocation and immutable candidate bytes',department='render',severity='blocking',checker='render/candidate_coordinator.py:gate',controls=['candidate_coordinator:test_execution_receipt_no_approval'],faults=['candidate_coordinator:test_legacy_authority_rejected','candidate_coordinator:test_explicit_flag_before_access'])]
+
+# Distinct rank provider adapter. Do not reuse the old fixed-layer RPV or
+# sealed backend Supervisor for an unapproved diagnostic rank ledger.
+def planned_ranked(m,root,project,selected,guards):
+    from render import ranked_candidate as RC
+    return RC.planned(m,root,project,selected,guards)
+
+def staged_ranked_provider(m,root,project,selected,guards,output,declared,*,code_only=True):
+    """Metadata-only current ranked provider plan. Runner must register draft."""
+    from render import ranked_candidate as RC,native_raster_worker as W
+    need(code_only is False,'code-only preview cannot stage ranked provider metadata')
+    need(isinstance(declared,dict) and set(declared)=={'id','kind','path'} and declared['kind']==RC.PROVIDER and declared['path']==RC.PROVIDER_PATH,'exact ranked provider declaration required')
+    p=CW.attempt_folder(m,output)
+    live,c,rec,qid,lid,eid,d=planned_ranked(m,root,project,selected,guards)
+    raw=MW.canon(d)+b'\n';f=W.atomic_stage(live,p,RC.PROVIDER_PATH,raw)
+    try:
+        _,_,now,_,_,_,again=planned_ranked(live,root,project,selected,guards)
+        need(rec==now and exact(d,again) and f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw),'rank provider metadata or source changed')
+    except Exception:
+        if f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw):f.unlink()
+        raise
+    return dict(format=RC.RULES,mode='rank-provider',output=dict(id=declared['id'],kind=RC.PROVIDER,path=RC.PROVIDER_PATH,sha256=P.sha(raw)),
+        selected=[pin(rec[i][1]) for i in selected],guards=[pin(rec[i][1]) for i in guards],
+        must_register_draft=True,production_eligible=False,holds=d['holds'],authority='RANKED_PROVIDER_PLAN_ONLY_NO_EXECUTION')
+
+def staged_ranked_candidate(m,root,project,selected,guards,output,declared,*,approved_media=False,timeout=RW.MAX_TIME):
+    """Future exact distinct ranked candidate mode, held before any output
+    or process until actual source/backend/observer proof is implemented."""
+    from render import ranked_candidate as RC
+    from studio import media_authority as MA
+    from gateset import Ctx
+    need(approved_media is True,'no explicit approved ranked media invocation')
+    MA.active(RC.MODE);MA.require(m,project,RC.MODE,declared)
+    need(isinstance(declared,dict) and set(declared)=={'id','kind','path'} and declared['kind']==RC.CANDIDATE and declared['path']==RC.CANDIDATE_PATH and type(timeout) is int and 0<timeout<=RW.MAX_TIME,'exact ranked candidate declaration/timeout required')
+    live,c,rec=CW.selected_tree(m,root,project,selected,guards);by={rec[i][1]['kind']:i for i in selected}
+    need(len(by)==len(selected)==3 and set(by)=={'renderrequest',RC.D.KIND,RC.PROVIDER} and all(rec[i][1]['kind']=='code' for i in guards),'exact ranked candidate source roles required')
+    pc=Ctx(root,project,rec[by[RC.PROVIDER]][0],m=live,id=by[RC.PROVIDER])
+    _,_,_,qid,lid,_,plan=RC.provider_inspect(pc)
+    need(qid==by['renderrequest'] and lid==by[RC.D.KIND],'rank provider from foreign request/ledger')
+    PC.wait(plan['execution_ready'] is True and not plan['holds'],'ranked provider independently unverified; no renderer launch')
+    # Even a forged future readiness flag cannot reach the old Supervisor.
+    raise PC.Hold('distinct ranked isolated backend executor is not built; fixed-role Bloodshot cannot consume rank ledger')
