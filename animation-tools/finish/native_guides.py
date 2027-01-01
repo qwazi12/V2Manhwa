@@ -18,7 +18,7 @@ import motion_camera as MC,layerplan as LP,xsheet as XS,rendered as RD
 from assets import pack_gate as PG
 from grey3d.motion3_clock import MotionClock
 
-RULES='native-guides-7'
+RULES='native-guides-8'
 FORMAT='native-guide-scene-1'
 KIND='native-guides'
 NUMERICAL_KIND='native-guide-numerical-record'
@@ -89,11 +89,16 @@ def exact_stage(S,M):
     # Actual solver's finite prism shape, not a guessed mesh or infinite plane.
     for oid,t in props.items():
         sh=t['shape']
-        if sh['kind']=='box':
-            need(abs(sh['size'][0]-sh['size'][2])<=1e-9,'nonsquare plan box unsupported by native solver')
-            rc=math.hypot(sh['size'][0],sh['size'][2])/2;h=sh['size'][1];n=4
-        else:rc,h,n=sh['radius'],sh['height'],sh['sides']
-        def v(j,y):a=2*math.pi*(j+.5)/n;return [rc*math.cos(a),y,rc*math.sin(a)]
+        if sh['kind']=='box' and abs(sh['size'][0]-sh['size'][2])>1e-9:
+            # Independent exact finite cuboid reconstruction, NOT a circular
+            # approximation and NOT an acceptance of a manipulated rectangle.
+            sx,h,sz=sh['size'];n=4;corners=((sx/2,sz/2),(-sx/2,sz/2),(-sx/2,-sz/2),(sx/2,-sz/2))
+            need(objects[oid]['static'] and 'surface' in t['at'] and all(not (c.get('a',{}).get('object')==oid or c.get('b',{}).get('object')==oid) for c in M.get('contacts',[])),'rectangular passive prop contact or motion remains unsupported')
+            def v(j,y):x,z=corners[j%n];return [x,y,z]
+        else:
+            if sh['kind']=='box':rc=math.hypot(sh['size'][0],sh['size'][2])/2;h=sh['size'][1];n=4
+            else:rc,h,n=sh['radius'],sh['height'],sh['sides']
+            def v(j,y):a=2*math.pi*(j+.5)/n;return [rc*math.cos(a),y,rc*math.sin(a)]
         polys={f'{oid}_side{j}':[v(j-1,0),v(j-1,h),v(j,h),v(j,0)] for j in range(n)}
         polys[f'{oid}_top']=[v(j,h) for j in range(n)][::-1];polys[f'{oid}_base']=[v(j,0) for j in range(n)]
         for sid,p in polys.items():
@@ -213,7 +218,14 @@ def derive(c,m,rec,a,documents=None):
     CEL.require_parent(rec[ids['camera']][1],[ids['stage'],ids['motion']],'camera')
     CEL.require_parent(rec[ids['xsheet']][1],[ids['motion']],'xsheet')
     CEL.require_parent(rec[ids['plan']][1],[ids[k] for k in ('motion','camera','xsheet')],'plan')
-    identity=CEL.actor_scope(c,m,rec,ids["motion"],M)
+    if m is None:
+        # The old immutable snapshot CLI is strictly diagnostic; it has no
+        # manifest to witness canonical actor adoption. Only the existing
+        # exact actor==skeleton-name numeric fixture path is permitted.
+        from motion import layout_approved as AAG
+        need(c is None and documents is not None and not any(x[1]['kind'] in ('metric-layout',AAG.CONSTRAINT,AAG.REVIEW,'asset-pack') for x in rec.values()),'canonical actor mapping needs actual live registered witness')
+        identity={}
+    else:identity=CEL.actor_scope(c,m,rec,ids['motion'],M)
     skels={};skids={}
     for j in CEL.direct(a,rec,'skeleton'):
         d=read_input(j);matches=[w for w,x in M['skeletons'].items() if x['sha256']==rec[j][1]['sha256']]

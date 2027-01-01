@@ -44,11 +44,19 @@ class Tests(unittest.TestCase):
             raw,c,rigs=contract(p,dict(actors={'curator':('small',-2,0,0),'writer':('tall',0,2,180),'janitor':('small',2,0,-90)},props={}),paths)
             stage=ST.from_plan(p,L.generate(raw,c,rigs)['layout']);motion,cam,why=S.solve_bundle(stage,paths,width=160,height=120)
             self.assertIsNone(motion);self.assertIsNone(cam);self.assertTrue(any('framing would be too small' in x['why'] for x in why),why)
-    def test_unsupported_geometry_is_not_substituted(self):
+    def test_static_rectangular_geometry_is_not_substituted(self):
         with tempfile.TemporaryDirectory() as td:
             paths={k:numeric_skeleton(Path(td),k) for k in ('tall','small')}
             p=planner.make(story.text_source('In a museum, a curator waits. The curator looks at a painting.'),delivery_rates=(24,48,60));raw,c,rigs=contract(p,dict(actors={'curator':('small',.8,.5,0)},props={'painting':(.8,3,[.4,1.6,.15])}),paths)
-            with self.assertRaisesRegex(ValueError,'square-plan box'):L.generate(raw,c,rigs)
+            stage=ST.from_plan(p,L.generate(raw,c,rigs)['layout']);m,cam,why=S.solve_bundle(stage,paths,width=160,height=120);self.assertIsNotNone(m,why)
+            from finish import native_guides as NG
+            NG.exact_stage(stage,m)
+            import numpy as np
+            fs=[x for x in m['surfaces'] if x['object']=='painting'];self.assertTrue(np.allclose(np.ptp([p for x in fs for p in x['local']],axis=0),[.4,1.6,.15]))
+            wrong=copy.deepcopy(m);next(x for x in wrong['surfaces'] if x['object']=='painting')['local'][0][2]=.2
+            with self.assertRaisesRegex(ValueError,'prop surface missing/changed'):NG.exact_stage(stage,wrong)
+            wrong=copy.deepcopy(m);wrong['contacts'].append(dict(a={'actor':'curator'},b={'object':'painting'}))
+            with self.assertRaisesRegex(ValueError,'rectangular passive prop contact'):NG.exact_stage(stage,wrong)
     def test_role_graph_relabel_roster_is_not_a_sample_switch(self):
         for cast in (['tailor'],['curator','writer','janitor'],['unseen-alpha','unseen-beta']):
             for source in ('typed-text','chapter-package'):
