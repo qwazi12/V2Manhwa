@@ -123,6 +123,8 @@ SUITES = {
     'legacy_fence':'regress/legacy_fence.py',
     'review_rewitness':'regress/review_rewitness.py',
     'chapter_scene_authority_factory':'regress/chapter_scene_authority_factory.py',
+    'chapter_scene_source_alias':'regress/chapter_scene_source_alias.py',
+    'chapter_scene_source_metadata':'regress/chapter_scene_source_metadata.py',
     'chapter_coverage_department_graph':'regress/chapter_coverage_department_graph.py',
     'chapter_scene_pipeline':'regress/chapter_scene_pipeline.py',
     'chapter_environment_work':'regress/chapter_environment_work.py',
