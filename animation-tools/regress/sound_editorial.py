@@ -75,6 +75,37 @@ class Tests(unittest.TestCase):
             q=copy.deepcopy(D);q['cues'].pop();out.write_bytes(E.W.canon(q));m.register('editorial',E.KIND,out.name,parents=ids,draft=True);self.assertEqual(E.gate(c)[0]['verdict'],'FAIL')
             # Omitted raw source is never filled from the guard closure.
             m.register('editorial',E.KIND,out.name,parents=[i for i in ids if i!='source'],guard_parents=['source'],draft=True);self.assertEqual(E.gate(c)[0]['verdict'],'FAIL')
+    def test_acoustic_scope_gate(self):
+        from finish import acoustic_review as ACR,reviewed_sound as RS
+        from manifest import reviewable
+        import policy as PL
+        from keys import make
+        for k,F in enumerate(self.fixtures):
+            with tempfile.TemporaryDirectory() as d:
+                h=Path(d).resolve();outdir=h/'out';outdir.mkdir();trust,keys=make(h/'keys',{'owner':'owner'})
+                m=Manifest(outdir/'manifest.json','original acoustic fixture',trust=trust);ids=[]
+                def put(i,kind,o,parents=(),raw=None):
+                    p=outdir/(i+'.json');p.write_bytes(E.W.canon(o) if raw is None else raw);m.register(i,kind,p.name,parents=parents);ids.append(i)
+                put('source','data',F['source']);put('plan','plan-2',F['plan'],['source'])
+                sk=self.h/('tall.json' if k==0 else 'small.json')
+                put('rig','skeleton',None,raw=sk.read_bytes());put('stage','stage',F['stage'],['plan']);put('motion','motion',F['motion'],['stage','rig']);put('intent','audio-intent',F['intent'])
+                put('shots','shot-plan',F['shots'],['plan','stage','motion','intent']);wind=F['wind']
+                put('wind-source','wind-source',None,['motion'],raw=wind['raw']);put('wind-contract','wind-contract',wind['contract'],['motion','wind-source']);put('wind-pin','wind-pin',dict(format='wind-adapter-pin-1',pin=wind['pin']),['wind-source','wind-contract']);put('wind-field','wind-field',E.SP.wind_field(F['motion'],wind),['wind-source','wind-contract','wind-pin','motion'])
+                put('sound','sound-plan',F['sound'],['motion','shots','rig','wind-source','wind-contract','wind-pin','wind-field'])
+                entries={i:dict(path=str(m.file(i)),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],parents=a['parents'],draws=a.get('draws'),draft=bool(a.get('draft'))) for i,a in m.d['artifacts'].items()}
+                ledger=E.selected(entries);p=outdir/E.FILENAME;p.write_bytes(E.W.canon(ledger));m.register('editorial',E.KIND,p.name,parents=ids,draft=True)
+                c=GS.Ctx(R,{},p,m=m,id='editorial');Q=ACR.review_queue(c)
+                self.assertFalse(Q['source_permission_current']);self.assertFalse(Q['production_eligible']);self.assertEqual(len(Q['tasks']),sum(len(ledger[z]) for z in ('cues','source_events','unheard','environment','object_events','voice_slots')))
+                self.assertTrue(any(t['id'].startswith('environment:') for t in Q['tasks']))
+                verdict=GS.run_gates(m,'editorial',PL.POLICY,c);self.assertEqual(verdict['acoustic-review'],'NEEDS REVIEW')
+                gate=m.verdict('editorial','acoustic-review',ACR.RULES);held=[x for x in gate['evidence'] if x['verdict']=='NEEDS REVIEW'];self.assertTrue(held);self.assertTrue(all(not reviewable(x) for x in held))
+                m.source('exact original disposable source fixture metadata',True,keys['owner']);Q=ACR.review_queue(c);self.assertTrue(Q['source_permission_current']);self.assertFalse(Q['production_eligible']);self.assertTrue(any(t['state']=='AWAITING_INDEPENDENT_SOURCE_DISPOSITION' for t in Q['tasks']))
+                fake=outdir/'forged-binding.json';fake.write_bytes(E.W.canon({'full_editorial':ledger,'status':'approved'}));m.register('binding',RS.KIND,fake.name,parents=ids)
+                with self.assertRaises(ValueError):ACR.review_queue(c,'binding')
+                # A changed current source version/parent cannot be hidden by
+                # the same stored editorial and review payload.
+                q=outdir/'source.json';q.write_bytes(q.read_bytes()+b' ');m.register('source','data',q.name)
+                self.assertEqual(ACR.gate(c)[0]['verdict'],'FAIL')
     def test_possible_same_stance_duplicate_no_auto_deletion(self):
         F=copy.deepcopy(self.fixtures[0]);q=next(c for c in F['motion']['contacts'] if c['id']==F['sound']['cues'][0]['cause']['id'])
         c=copy.deepcopy(q);c['id']='planted-auxiliary';c['a']['patch']=c['a']['part'][0]+'heel';F['motion']['contacts'].append(c)

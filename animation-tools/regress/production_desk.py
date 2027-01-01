@@ -94,4 +94,11 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):x.d.handoff(h['claim_id'],'one')
             with self.assertRaises(ValueError):x.d.handoff(h['claim_id'],'two')
             self.assertEqual(len(x.d.manager.load()[1]['claims']),1)
+    def test_acoustic_review_refuses_unmanaged_or_wrong_kind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x=Case(Path(tmp));s=x.snapshot()
+            with self.assertRaises(ValueError):x.d.acoustic_review_status('foreign')
+            source=next(i for i,(_,kind,_) in x.d.paths.items() if kind=='data')
+            with self.assertRaisesRegex(ValueError,'editorial draft'):x.d.acoustic_review_status(source)
+            self.assertEqual(x.d.status()['head'],s['head'])
 if __name__=='__main__':unittest.main()

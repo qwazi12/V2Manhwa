@@ -103,6 +103,7 @@ import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends a
 from assets import pack_gate as PG, pack_visual_review as PAV
 from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE, continuity_record as CR
 from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM, local_sfx_package as LSP, reviewed_sound as RSB
+from finish import acoustic_review as ACR
 import motion_camera as MCAM
 from narration import timing_record as NTR,source_review as NRW
 from film import semantic_jobs_record as SJR
@@ -227,7 +228,7 @@ ROUTES={
  NOC.KIND:{'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py']),'native-occlusion':(NOC.gate,NOCCODE)},
  NOC.COVER:{'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py']),'coverage-observation':(NOC.coverage_gate,NOCCODE)},
  NOC.DEPTH:{'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py']),'depth-observation':(NOC.depth_gate,NOCCODE)},
- SED.KIND:{'editorial':(SED.gate,['finish/sound_editorial.py','finish/sound_world_events.py','finish/soundplan.py','finish/sound_worker.py','world/wind_adapter.py','studio/source_normalization.py','grey3d/motion3_clock.py','studio/manifest.py'])},
+ SED.KIND:{'editorial':(SED.gate,['finish/sound_editorial.py','finish/sound_world_events.py','finish/soundplan.py','finish/sound_worker.py','world/wind_adapter.py','studio/source_normalization.py','grey3d/motion3_clock.py','studio/manifest.py']),'acoustic-review':(ACR.gate,['finish/acoustic_review.py','finish/sound_editorial.py','finish/reviewed_sound.py','finish/sound_review_handoff.py','finish/sound_assets.py','studio/manifest.py'])},
  SAS.KIND:{'bindings':(SAS.gate,['finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'local-sfx-source':{'source':(SAS.source_gate,['finish/sound_assets.py','studio/manifest.py','world/state_gate.py']),'rights-listening':(SAS.source_review_gate,['finish/sound_assets.py','studio/manifest.py','studio/signer.py','world/state_gate.py'])},
  ND.KIND:{'narrator-disposition':(ND.gate,['motion/narrator_disposition.py','motion/layout.py','motion/stage.py','finish/speech_performance.py','narration/source_review.py','studio/manifest.py','world/state_gate.py'])},

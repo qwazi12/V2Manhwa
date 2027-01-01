@@ -158,7 +158,9 @@ class Tests(unittest.TestCase):
             self.assertEqual(dict(e.kinds),{'sound-editorial':1})
             self.assertFalse(any('sound-editorial' in x.direct+x.ancestors+x.any_direct+x.any_ancestors+x.guard_direct for x in r.values()))
         self.assertEqual(P.GATE_FLOOR['sound-editorial'],{'editorial','acoustic-review'})
-        self.assertEqual(self.policy['gates']['sound-editorial']['acoustic-review'],'not-built')
+        from finish import acoustic_review as ACR
+        self.assertEqual(self.policy['gates']['sound-editorial']['acoustic-review'],ACR.RULES)
+        self.assertIs(self.routes['sound-editorial']['acoustic-review'][0],ACR.gate)
     def test_local_sound_roles_never_mixed_with_procedural(self):
         local=P.requirements('typed-text','spoken',['hero','friend'],[24,48,60],sound_mode='local-sfx')
         self.assertEqual(dict(local['sound-worker'].kinds),{'local-sfx-stem-pcm':3,'local-sfx-stem-report':1})

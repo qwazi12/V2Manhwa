@@ -10,6 +10,7 @@ import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends a
 from assets import pack_gate as PG, pack_visual_review as PAV
 from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE, continuity_record as CR
 from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM, local_sfx_package as LSP, reviewed_sound as RSB
+from finish import acoustic_review as ACR
 import motion_camera as MCAM
 from narration import timing_record as NTR,source_review as NRW
 from film import semantic_jobs_record as SJR
@@ -63,7 +64,7 @@ POLICY=dict(
   CHSC.KIND:{'scene-assembly-replay':CHSC.RULES},
   CHC.KIND:{'chapter-coverage-replay':CHC.RULES},
   **{k:{'chapter-native-replay':CHNR.RULES} for k in CHNR.MODES},
-  SED.KIND:{'editorial':SED.RULES,'acoustic-review':'not-built'},
+  SED.KIND:{'editorial':SED.RULES,'acoustic-review':ACR.RULES},
   'series-research':{'series-research':'series-research-1'},
   NTURN.AUTHOR:{'turn-author':NTURN.RULES,'source-authority':'not-built'},
   NTURN.PROOF:{'turn-proof':NTURN.PROOF_RULES,'source-authority':'not-built'},
