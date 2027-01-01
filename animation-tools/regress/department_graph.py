@@ -71,6 +71,21 @@ class Tests(unittest.TestCase):
         for files in ({'../escape.json':b'no'},{'folder/.secret':b'no'},{'a':b'file','a/b':b'child'},{'a/../b':b'no'}):
             with self.assertRaises((ValueError,OSError)):W.atomic_output(other,files)
             self.assertFalse(list(other.iterdir()));self.assertFalse((self.home/'escape.json').exists())
+    def test_general_source_conditioned_metadata_declarations(self):
+        from world import source_reaction_scope as REACT
+        cases=[('typed-story-native-candidate',['typed-story-scene-jobs','data','skeleton'],True),('background-layout-seed',['background-layout-authoring-request'],True),('adaptive-geometry-claims-generated',['plan-2','story-source','data','data','data','data'],False),('head-action-proof',['plan-2','metric-layout','stage','motion','data','skeleton'],True),('source-reaction-scope',sorted(REACT.ROLES)+['skeleton'],False)]
+        for mode,kinds,draft in cases:
+            with self.subTest(mode=mode):
+                # Only exercise declaration shapes. No manufactured source or
+                # current witness is supplied, and no worker is executed here.
+                ids=['input-'+str(i) for i in range(len(kinds))]
+                stages=[dict(id=k,department='intake',needs=[],run=['{py}','fixture.py'],makes=[dict(id=k,kind=t,path=k+'.json')]) for k,t in zip(ids,kinds)]
+                doc=dict(name='fixture',fps=[24,48,60],stages=stages)
+                q=dict(id='work',mode=mode,needs=ids,inputs=ids,params={'output_id':'work'})
+                z=D.extend(doc,[q],self.home);st=z['project']['stages'][-1]
+                self.assertEqual(bool(st.get('diagnostic')),draft);self.assertFalse(R.media_stage(st));self.assertFalse(z['release_authorized'])
+                self.assertEqual(R.coordinator_mode(st),None if mode=='head-action-proof' else mode)
+                with self.assertRaises(ValueError):D.extend(doc,[dict(q,inputs=ids[:-1])],self.home)
     def test_pinned_composition_writes_only_new_json(self):
         from motion import worker as W
         a=self.home/'project.json';b=self.home/'requests.json';c=self.home/'new.json'
