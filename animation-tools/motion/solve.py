@@ -756,7 +756,7 @@ class Solver:
 
     def gaze(self, P, k, Pj, Mj):
         """(turn, flex) of neck and head together, in degrees, toward whatever the eyes are on, each look eased in and out"""
-        out = np.zeros(2)
+        out = np.zeros(2);active=[]
         for g in P.B.gaze:
             if not g['a'] <= k <= g['d']: continue
             w = float(ease((k - g['a']) / max(1, g['b'] - g['a'])) * (1 - ease((k - g['c']) / max(1, g['d'] - g['c'])))); t = g['target']
@@ -768,7 +768,18 @@ class Solver:
             if not (Lt.lo <= turn_ <= Lt.hi and Lf.lo <= flex <= Lf.hi):
                 if g.get('soft'): continue          # a glance nobody asked for is simply not made
                 return None, f"look ({g['request']}): the target is {turn_:.0f} degrees round and {flex:.0f} down from the chest; the neck turns {Lt.lo:g} to {Lt.hi:g} and bends {Lf.lo:g} to {Lf.hi:g}: the body must turn first"
-            out += w * np.array([turn_, flex])
+            if w>1e-9:
+                key=('person',t['person']) if 'person' in t else ('thing',t['thing']) if 'thing' in t else ('point',tuple(t['point']))
+                active.append((key,w,np.array([turn_,flex])))
+        # Same-target looks may overlap; use the strongest envelope, not an
+        # additive double turn. Conflicting simultaneous target directions HOLD.
+        if active:
+            if any(x[0]!=active[0][0] for x in active):return None,'simultaneous distinct gaze targets need an authored transition'
+            t,w,v=max(active,key=lambda x:x[1]);out=w*v
+        try:out[1]+=A.PERF.pitch_at(P.B.head_gestures,k)
+        except ValueError as exc:return None,str(exc)
+        Lt,Lf=SK.limit('neck','turn'),SK.limit('neck','flex')
+        if not (Lt.lo<=out[0]<=Lt.hi and Lf.lo<=out[1]<=Lf.hi):return None,'combined gaze and nod exceeds conservative neck articulation limits'
         return float(out[0]), float(out[1])
 
     def thing_at(self, T, k):
@@ -905,9 +916,11 @@ class Solver:
                     if outside(J[k, j, [0, 2]], S['poly']) < -.002 and low[k, j] < .3: deep = max(deep, float(low[k, j]))
             if deep > .001: raise Refused(None, f'{i}: a joint goes {deep * 1000:.1f} mm into a surface: landing on the ground, or moving through it, is not built', actor=i)
             hs = np.abs(np.diff(P.head[:, 0])).max() * hz if self.n > 1 else 0.
+            hp = np.abs(np.diff(P.head[:,1])).max()*hz if self.n>1 else 0.
+            if hp>A.TURN_RATE:raise Refused(None,f'{i}: head pitch rate {hp:.0f} degrees/s exceeds {A.TURN_RATE:g}',actor=i)
             if hs > A.TURN_RATE: raise Refused(None, f'{i}: the head would turn at {hs:.0f} degrees a second; {A.TURN_RATE:g} is the most: give the look more time', actor=i)
             com_out = max([outside(P.C[k, [0, 2]], self.soles(P, k)) for k in range(0, self.n, 8) if not P.air[k] and P.push[k] > .5 * G and not P.holds[k]] or [0.])
-            out[i] = dict(m, foot_drift_mm=drift * 1000, deepest_mm=deep * 1000, head_turn_deg_s=float(hs), reach_share=dict(P.reach_use), com_outside_soles_m=float(com_out), travel=P.B.travel)
+            out[i] = dict(m, foot_drift_mm=drift * 1000, deepest_mm=deep * 1000, head_turn_deg_s=float(hs),head_pitch_deg_s=float(hp), reach_share=dict(P.reach_use), com_outside_soles_m=float(com_out), travel=P.B.travel)
         return out
 
     def loads(self):

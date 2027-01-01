@@ -179,6 +179,8 @@ class Sim:
         self._let_go(a['actor'], t)
         if t in self.things: self.things[t].update(at=a.get('recipient') or self.ground, by=a['actor'], motion='still')
     _do_drop_target = _do_throw_target = _do_set_down
+    def _do_listen_to(self,a,c,t):
+        if t:c['attention']=t
     def _do_attend(self, a, c, t):
         c['eyes'] = 'open'
         if t: c['attention'] = t

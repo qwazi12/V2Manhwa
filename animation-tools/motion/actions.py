@@ -9,6 +9,8 @@ What cannot be done is refused with a record (Refused): a bone is never stretche
 PHASES names the parts of each; a request may give their sample ranges, else the shares written here are used."""
 import math
 import numpy as np
+try:from . import performance as PERF
+except ImportError:import performance as PERF
 
 G = 9.81
 AMAX = 7.0                    # m/s2 a body may ask of the ground whatever the surface says: blocking.py AMAX, as gates/support.py uses it
@@ -16,7 +18,7 @@ TURN_RATE = 720.              # degrees/s: gates/temporal.py TURN plain, review 
 REACTION = .2                 # s before anyone answers something seen: plan/actions.json limits.reaction_s (a rounded textbook value)
 BREATH = 4.                   # s for one breath at rest                                                         [engineering choice]
 STEP_MAX, STANCE_RUN = .4, .4 # share of the leg a flat-footed step, and the hip's travel over a planted running foot, may cover: more needs the heel to lift, which is not built
-PHASES = dict(idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
+PHASES = dict(nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
               plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
               reach=('extend', 'hover'), grab=('approach', 'close', 'hold'), carry=('lift', 'hold'), give=('offer', 'hold'), support=('take_load', 'hold'), pull=('load', 'draw', 'settle'),
               release=('open', 'withdraw'), hold_prop=('hold',), recover=('step', 'settle'))
@@ -66,6 +68,7 @@ class Body:
         self.stances = {s: [dict(a=0, b=n - 1, p=np.array([at[0], ground_y, at[1]]) + left_of(facing) * M['hip_half'] * (1 if s == 'L' else -1) - heading(facing) * M['sole_fwd'], yaw=float(facing), surface=surface, mode='plant', reason='stands')] for s in 'LR'}
         self.crouch = np.full(n, M['crouch'] if posture == 'crouching' else 0.); self.yaw = np.full(n, float(facing)); self.lean = z.copy(); self.ext = np.zeros((n, 3)); self.push = np.ones(n)
         self.flights, self.spans, self.gaze, self.events, self.states, self.loose_from = [], [], [], [], [], None
+        self.head_gestures=[]
         self.arm = {s: dict(flex=z.copy(), elbow=np.full(n, M['elbow_rest']), goals=[]) for s in 'LR'}; self.close = {s: z.copy() for s in 'LR'}; self.grips = []; self.travel = None; self.holds_me = []
 
     # ---- where things stand at a sample
@@ -114,6 +117,28 @@ def look(B, W, rq):
     if rq.get('target') is None: raise Refused(rq['id'], f'{B.id}: nothing to look at is named', actor=B.id)
     B.gaze.append(dict(a=ph['turn_to'][0], b=max(ph['turn_to'][1], ph['turn_to'][0] + round(.15 * B.hz)), c=rq['i'][1], d=min(B.n - 1, rq['i'][1] + round(.4 * B.hz)), target=rq['target'], request=rq['id'])); B.state(rq, 'looks', rq['target'])
 
+
+def nod(B,W,rq):
+    """Source nod is a bounded down/up head gesture, not a still pose."""
+    ph=phases(rq);a,mid=ph['down'];_,b=ph['up'];params=rq.get('params') or {}
+    deg=params.get('nod_deg',12.)
+    if type(deg) not in (int,float) or not math.isfinite(deg) or not 5<=deg<=25:
+        raise Refused(rq['id'],'nod must request a bounded 5–25 degree diagnostic head gesture',actor=B.id)
+    if 'nod_deg' in params and not (isinstance(params.get('nod_source'),str) and params['nod_source'].strip()):
+        raise Refused(rq['id'],'explicit nod amplitude requires authoring evidence',actor=B.id)
+    if min(mid-a,b-mid)/B.hz<.15:
+        raise Refused(rq['id'],'nod down and return phases each need at least .15 seconds',actor=B.id)
+    if any(max(a,g['a'])<min(b,g['b']) for g in B.head_gestures):
+        raise Refused(rq['id'],'overlapping head gestures must be choreographed',actor=B.id)
+    B.head_gestures.append(dict(a=a,mid=mid,b=b,deg=float(deg),request=rq['id']))
+    t=rq.get('target')
+    if t is not None:
+        if set(t)-{'person','part','patch'} or t.get('part') or t.get('patch') or t.get('person') not in W.bodies or t['person']==B.id:
+            raise Refused(rq['id'],'directed nod needs an exact other person',actor=B.id)
+        # Turn toward the person and back inside the authored nod window.
+        q=max(1,round((b-a)/3));B.gaze.append(dict(a=a,b=a+q,c=b-q,d=b,target={'person':t['person']},request=rq['id']))
+    W.declare('requests.'+rq['id']+'.head_gesture',dict(amplitude_deg=float(deg),i=[a,mid,b]),params.get('nod_source','diagnostic engineering nod amplitude, not source-measured articulation'))
+    B.state(rq,'nods',t)
 
 def turn(B, W, rq):
     """pivot: the body turns on the spot at a steady rate, eased in and out; the feet are put down again one at a time, each no more than a twelfth of a turn on"""
@@ -411,5 +436,5 @@ def pull(B, W, rq):
     ramp(B.lean, *ph['load'], -4.); ramp(B.lean, *ph['settle'], 4.); B.state(rq, 'pulls', dict(person=who)); O.states.append(dict(i=list(rq['i']), action='pulled', request=rq['id'], purpose='is pulled back', attention=dict(person=B.id)))
 
 
-VERBS = dict(idle=idle, look=look, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
+VERBS = dict(idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
              support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)

@@ -28,7 +28,7 @@ SIZES = ('extreme close-up', 'insert', 'close-up', 'medium', 'over-shoulder', 'f
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 # plan-2 verb -> the action of this engine. General body verbs only; a verb with no entry is listed as unresolved, never guessed.
 VERB = dict(walk='walk', run='run', stop='stop', step='plant', brace='brace', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
-            pull='pull', release='release', carry='carry', look='look', notice='look', turn='turn', wait='idle', breathe='idle', give='give', offer='give', take='grab', drop='release')
+            pull='pull', release='release', carry='carry', look='look', notice='look', nod='nod', turn='turn', wait='idle', breathe='idle', give='give', offer='give', take='grab', drop='release')
 
 
 def clock(stage):
@@ -219,6 +219,15 @@ def from_plan(plan, layout=None):
         if visual_only(plan,a):
             dec.append(dict(field=f'requests.{a["id"]}.visual_hold',value=dict(i=[at(T['f'][0]),at(T['f'][1])],unit=a['unit'],source_actions=a['prov']['from']),reason='source-plan connecting show is visual time only, not a physical world action; shot coverage remains mandatory'))
             continue
+        if a['verb'] in ('speak','shout','listen'):
+            try:
+                try:from . import performance as PERF
+                except ImportError:import performance as PERF
+                obligation=PERF.speech_obligation(plan,a,at)
+                dec.append(dict(field=f'requests.{a["id"]}.dialogue',value=obligation,reason='source performance state only, not actual spoken sound or mouth articulation'))
+                un.append(dict(field=f'requests.{a["id"]}.verb',why='speech/listening needs exact audio/phoneme or authorized narrator-recount treatment and independent performance witness'))
+            except ValueError as exc:un.append(dict(field=f'requests.{a["id"]}.verb',why=str(exc)))
+            continue
         prop=a.get('target') in {q['id'] for q in plan['props']}
         engine=VERB.get(a['verb'])
         if a['verb']=='give':
@@ -262,6 +271,9 @@ def from_plan(plan, layout=None):
         part = extra.get('part') or stated
         if prop and a['verb'] in ('take','grip') and not ((event_side(plan,a) or {}).get('hand')=={'L':'left','R':'right'}.get(part) and part in ('L','R')):
             un.append(dict(field=f'requests.{a["id"]}.part',why='prop acquisition lacks exact source hand or approved physical binding'))
+        if a['verb'] in ('look','notice','nod'):
+            if a.get('target_part') not in (None,'head','face'):un.append(dict(field=f'requests.{a["id"]}.target',why='specific source body-part gaze is not solved by head-centre direction proxy'))
+            dec.append(dict(field=f'requests.{a["id"]}.eye_target',value=target,reason='head orientation is a gaze proxy; independent eye articulation is not present in this skeleton'))
         authored={k:[at(v[0]),at(v[1])] for k,v in (T.get('phases') or {}).items()}
         engine_phases=extra.get('motion_phases') or {}
         if authored and not engine_phases:dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))

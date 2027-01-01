@@ -4607,6 +4607,54 @@
     "value": "no_transfer",
     "why": "source refusal preserves ownership; native refusal gesture/intent is not built"
    }
+  },
+  "listen": {
+   "words": [
+    "listen"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "character",
+    "prop",
+    "world"
+   ],
+   "needs_target": false,
+   "channel": "attention",
+   "purpose": "look",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [
+    "listen_to"
+   ],
+   "phases": {
+    "anticipation": 0.03,
+    "action": 0.2,
+    "contact": 0.3,
+    "follow_through": 0,
+    "settle": 0
+   },
+   "natural": 0.9,
+   "basis": "engineering choice: an eye movement and the head following it; a viewer needs about half a second to read a look",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "listening state does not invent voice or eye movement",
+   "ends_with": [
+    "attention"
+   ],
+   "source_effect": {
+    "field": "auditory_attention",
+    "value": "listener",
+    "why": "source listening state requires actual timed sound/perception and visual performance witness; no fabricated gaze or speech"
+   }
   }
  }
 }
