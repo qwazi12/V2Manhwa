@@ -7,7 +7,7 @@ from studio import source_normalization as SN,role_output as RO
 from motion import worker as W
 from finish import production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
-WORKER='plan/story_scene_record.py';KIND='typed-story-scene-assembly';MODE=KIND;RULES='typed-story-scene-assembly-record-1'
+WORKER='plan/story_scene_record.py';KIND='typed-story-scene-assembly';MODE=KIND;RULES='typed-story-scene-assembly-record-2'
 need=PC.need
 def declaration(i):
     need(PC.AD.ident(i),'invalid scene assembly id');return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
@@ -58,4 +58,4 @@ def gate(c):
         need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'registered source/scene ancestry changed')
         return [row('TSA-01','PASS','exact typed source scene partition local plans and shared editorial clock'),row('TSA-02','NEEDS REVIEW','separate metric staging, cross-scene lifecycle/transport, narration and actual rendered edit independently owed')]
     except (Exception,SystemExit) as e:return [row('TSA-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='typed-source-scenes',department='planning',purpose=p,applies_to=['studio'],inputs=['story-source','story-reading',KIND],unit='artifact',tolerance='exact independently compared source, scene unit/event inventory and common native edit clock',tolerance_source='current immutable source/reader and adaptive local planner',severity='blocking',checker=WORKER+':gate',controls=['typed_story_scene_record:test_registered_independent_source_scene_candidate'],faults=['typed_story_scene_record:test_registered_independent_source_scene_candidate','typed_story_scene_assembly:test_unknown_actor_or_cross_scene_physical_relation_holds']) for i,p in [('TSA-01','exact typed source independently compiled local scenes'),('TSA-02','no source location transport/metrics/narration or render approval')]]
+REGISTRY=[dict(id=i,family='typed-source-scenes',department='planning',purpose=p,applies_to=['studio'],inputs=['story-source','story-reading',KIND],unit='artifact',tolerance='exact independently compared source, scene unit/event inventory and common native edit clock',tolerance_source='current immutable source/reader and adaptive local planner',severity='blocking',checker=WORKER+':gate',controls=['typed_story_scene_record:test_registered_independent_source_scene_candidate'],faults=['typed_story_scene_record:test_registered_independent_source_scene_candidate','typed_story_scene_assembly:test_unknown_actor_or_cross_scene_physical_relation_holds','typed_story_scene_assembly:test_explicit_departure_disables_inherited_scene_location']) for i,p in [('TSA-01','exact typed source independently compiled local scenes'),('TSA-02','no source location transport/metrics/narration or render approval')]]

@@ -8,7 +8,7 @@ planner on its original units. It is not a new live reading or approval.
 """
 import copy
 from fractions import Fraction
-from plan import planner as PP,readings as RD,schema as X,story
+from plan import planner as PP,readings as RD,schema as X,story,source_location_state as LS
 from grey3d.motion3_clock import MotionClock
 from plan.chapter_scene_assembly import bound
 FORMAT='typed-story-scene-assembly-1'; SCENE='typed-story-native-scene-1'; RATES=(24,48,60)
@@ -57,6 +57,8 @@ def participants(e,E):
 def partition(S,R):
     U,E,T=classify_source(S,R);groups=[];cur=None;assigned={};cross=[]
     order={u:i for i,u in enumerate(U)}
+    symbolic=LS.derive(S,R);location_rows={q['event']:q for a in symbolic['actors'].values() for q in a['events']}
+    known={};unplaced=set()
     need(all(order[a['unit']]<=order[b['unit']] for a,b in zip(R['events'],R['events'][1:])),'out-of-source-order/flashback events need separately authored edit chronology')
     for uid,u in U.items():
         events=[e for e in R['events'] if e['unit']==uid];need(events,'source unit lacks independently read scene action; cannot silently discard')
@@ -84,8 +86,31 @@ def partition(S,R):
             bodies={i for i in refs if E[i]['kind']=='character'}
             need(bool(bodies) and bodies<=cur['entities'],'unlocated new actor/world event cannot silently inherit scene')
             basis='same explicit actor continuity in consecutive source unit; not a metric position'
+        # Actor identity occurrence in a prior scene is not location authority.
+        # In particular, a completed exit does not leave a body available for
+        # inherited staging on the room floor. Preserve the source assertion
+        # independently of the local planner's generic appear/disappear proxy.
+        assertions=[]
+        for e in events:
+            row=location_rows.get(e['id']);who=e['actor']
+            if row is not None:
+                k=row['kind'];after=row['after']
+                need(k not in ('CONTRADICTORY_SOURCE_LOCATION','UNRESOLVED_ONGOING_ENTRY_EXIT','UNBOUND_SOURCE_ENTRY_EXIT'),'unresolved exact source location action; separate transit staging required')
+                if k in ('EXPLICIT_SOURCE_LOCATIVE','EXPLICIT_SOURCE_ENTRY'):
+                    need(after['place']==loc,'exact named source membership differs from scene location')
+                    known[who]=loc;unplaced.discard(who)
+                else:
+                    need(who not in unplaced and known.get(who,loc)==loc,'actor location explicitly departed or elsewhere; cannot inherit scene after source transit '+who)
+                    if k in ('EXPLICIT_SOURCE_EXIT','NAMED_TRAVEL_TARGET_NOT_ARRIVAL'):
+                        unplaced.add(who);known.pop(who,None)
+                if k!='NO_NEW_SOURCE_LOCATION':assertions.append(copy.deepcopy(row))
+            # Other participating source actors also cannot be pulled back
+            # into this room by a mere target/recipient mention.
+            for i in participants(e,E)-{who}:
+                if E[i]['kind']=='character':
+                    need(i not in unplaced and known.get(i,loc)==loc,'target/recipient source location explicitly departed or elsewhere; exact staging required '+i)
         cur['units'].append(uid);cur['events']+= [e['id'] for e in events];cur['entities'].update(refs|{loc});cur['location_evidence']+=cues
-        cur['unit_scope'].append(dict(unit=uid,basis=basis,actor_entities=sorted(i for i in refs if E[i]['kind']=='character')))
+        cur['unit_scope'].append(dict(unit=uid,basis=basis,actor_entities=sorted(i for i in refs if E[i]['kind']=='character'),source_location_assertions=assertions))
         for e in events:need(e['id'] not in assigned,'duplicate event assignment');assigned[e['id']]=len(groups)-1
     need(len(groups)>1 and set(assigned)==set(T) and {g['location'] for g in groups}=={e['id'] for e in E.values() if e['kind']=='place'},'typed source multiple named physical locations lack exact distinct scene partition')
     for e in R['events']:

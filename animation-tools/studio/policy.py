@@ -330,7 +330,7 @@ POLICY=dict(
   'finite-fracture-candidate':{'finite-fracture':'finite-fracture-candidate-1'},
   'terminal-route-proposal':{'terminal-proposal':'terminal-route-proposal-replay-1'},
   'terminal-route-proof':{'terminal-proof':'terminal-route-native-replay-1'},
-  'typed-story-scene-assembly':{'typed-story-scenes':'typed-story-scene-assembly-record-1'},
+  'typed-story-scene-assembly':{'typed-story-scenes':'typed-story-scene-assembly-record-2'},
   'ordinary-prop-master-intent':{'prop-master-intent':'ordinary-prop-master-1','ordinary-prop-master-owner':'ordinary-prop-master-owner-1'},
   'ordinary-prop-mixed-master':{'prop-master-candidate':'ordinary-prop-master-1'},
   'ordinary-prop-master-decoded':{'prop-master-decoded':'ordinary-prop-master-1'},
