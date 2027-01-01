@@ -161,6 +161,7 @@ def chapter_ordinary_delegate(pair,fn,files):
 SUITES = {
     'typed_design_requests':'regress/typed_design_requests.py',
     'typed_metric_discovery':'regress/typed_metric_discovery.py',
+    'provider_position':'regress/provider_position.py',
     'typed_narration_requests':'regress/typed_narration_requests.py',
     'provider_quote_input':'regress/provider_quote_input.py',
     'provider_spending_envelope':'regress/provider_spending_envelope.py',

@@ -35,6 +35,7 @@ MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|web
 DATA_ONLY_REVIEWED = frozenset({
     'typed_design_requests.py',
     'typed_metric_discovery.py',
+    'provider_position.py',
     'typed_narration_requests.py',
     'provider_quote_input.py',
     'provider_spending_envelope.py',
