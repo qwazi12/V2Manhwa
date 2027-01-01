@@ -51,7 +51,7 @@ class Tests(unittest.TestCase):
                     for n,tool in enumerate(profile.tools):
                         current[tool]=['proof-'+str(n)]
                         current[tool+'-input']=['original-'+str(n)]
-                    scope=dict(bindings=current,render_mode='bloodshot')
+                    scope=dict(bindings=current,render_mode=project.get('render_mode'))
                     item,=stages.enrich(project,scope,req,graph,[offered],home=ROOT)
                     self.assertEqual(item['proposals'],batch)
                     self.assertEqual(item['status'],'DECLARATION_SET_READY_NOT_APPROVED')
