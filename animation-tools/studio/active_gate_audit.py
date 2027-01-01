@@ -50,6 +50,7 @@ LOCALIZED={
     'typed-scene-runtime-acoustic-work/runtime-acoustic-work':('finish/scene_runtime_acoustic_work.py','TSRAW-01'),
     'typed-scene-runtime-sound-roster/runtime-sound-roster':('finish/scene_runtime_sound_roster.py','TSRSR-01'),
     'typed-scene-runtime-sound-work/runtime-sound-work':('finish/scene_runtime_sound.py','TSRS-01'),
+    'typed-scene-global-actor-work-roster/global-actor-work':('assets/scene_actor_global_work.py',('TSAG-01','TSAG-02')),
     'typed-scene-runtime-actor-view-work/actor-view-work':('assets/scene_actor_view_work.py',('TSAV-01','TSAV-02')),
     'typed-scene-runtime-actor-drawing-work/actor-drawing-work':('assets/scene_actor_drawing_work.py',('TSAW-01','TSAW-02')),
     'typed-scene-runtime-department-join/runtime-department-join':('studio/scene_department_join.py',('TSDJ-01','TSDJ-02')),

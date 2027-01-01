@@ -189,6 +189,7 @@ SUITES = {
     'scene_runtime_acoustic_work':'regress/scene_runtime_acoustic_work.py',
     'scene_runtime_sound_roster':'regress/scene_runtime_sound_roster.py',
     'scene_runtime_sound':'regress/scene_runtime_sound.py',
+    'scene_actor_global_work':'regress/scene_actor_global_work.py',
     'scene_actor_view_work':'regress/scene_actor_view_work.py',
     'scene_actor_drawing_work':'regress/scene_actor_drawing_work.py',
     'scene_department_join':'regress/scene_department_join.py',
