@@ -166,6 +166,34 @@ class Tests(unittest.TestCase):
                         st['inputs']=old
                     data('original-actor',SOM.ACTOR);m.d['source']={'event':w['source_event']};st['inputs']=[i if i!='cab-0' else 'original-actor' for i in st['inputs']]
                     held=S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=SOM.MOTION,stage_id=st['id'],witness=lambda *x:True);self.assertIsNone(held['scope']);self.assertIn('original role',str(held['problems']).replace('typed-original','original'))
+    def test_current_shared_chapter_source_guard_keeps_local_lane_only(self):
+        from render import request_production as RQ
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();m,P,w,d=chapter_scope_fixture(h,label,who,places,props)
+                def given(i,k,parents=(),guards=()):
+                    f=h/(i+'.json');f.write_bytes(b'{}');m.register(i,k,f.name,parents=list(parents),guard_parents=list(guards),draft=False)
+                n=len(w['scenes'])-1;pi=f'plan-{n}'
+                for k in ('motion','camera','xsheet','picture-plan','asset-pack'):given(k,k,[pi])
+                for k in ('prop-continuity-production','approved-native-state-join'):given(k,k,[pi])
+                st=dict(id='request',run=['{py}',RQ.WORKER,RQ.MODE],inputs=['motion','camera','xsheet','picture-plan','asset-pack'],guard_inputs=['prop-continuity-production','approved-native-state-join','cgss'],makes=[dict(id='rq',kind=RQ.KIND,path=RQ.PATH)],diagnostic=False);P['stages'].append(st)
+                self.assertEqual(RUN.coordinator_mode(st),RQ.MODE)
+                m.d['source']={'event':w['source_event']}
+                def select(wit=lambda *x:True):
+                    return S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=st['guard_inputs'],construction=RQ.MODE,stage_id=st['id'],witness=wit)
+                with patch.object(m,'source_ok',return_value=True):
+                    z=select();self.assertEqual(z['scope'],'local-construction',z['problems']);self.assertEqual(z['roles']['plan'],pi);self.assertIn('cgss',z['file_ids']);self.assertFalse(z['production_release'])
+                    if n:self.assertNotIn('plan-0',z['file_ids'])
+                    self.assertIsNone(select(lambda i,g:i!='cgss')['scope'])
+                    self.assertIsNone(select(None)['scope'])
+                    # Guard-only blessing cannot hide another local producer
+                    # or direct selected whole-source role.
+                    if n:
+                        given('foreign','data',['plan-0']);m.d['source']={'event':w['source_event']}
+                        st['guard_inputs'].append('foreign');self.assertIsNone(select()['scope']);st['guard_inputs'].pop()
+                    st['guard_inputs'].remove('cgss');st['inputs'].append('cgss')
+                    self.assertIsNone(select()['scope']);st['inputs'].pop();st['guard_inputs'].append('cgss')
+                    m.file('cgss').write_bytes(b'{}');self.assertIsNone(select()['scope'])
     def test_exact_global_chapter_audio_diagnostic_never_approval(self):
         from finish import chapter_global_audio_work as A
         with tempfile.TemporaryDirectory() as t:
