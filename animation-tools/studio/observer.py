@@ -75,14 +75,8 @@ def code_of(path):
     if k not in _code: _code[k]=code_digest(k)
     return _code[k]
 
-def dependency_fingerprint(path,*,root=R):
-    """Fingerprint an explicitly declared checker dependency.
-
-    Python retains the existing recursively enrolled code digest. Static JSON
-    is separately typed, strictly decoded and hashed from exact current bytes,
-    never parsed as executable code nor cached. Unknown formats and paths are
-    refused instead of dropping a dependency from the receipt.
-    """
+def _dependency_path(path,root):
+    """Exact local, nonsymlink dependency path, with no implicit imports."""
     root=Path(root).resolve();p=Path(path)
     if not p.is_absolute():p=root/p
     try:rel=p.relative_to(root)
@@ -93,8 +87,14 @@ def dependency_fingerprint(path,*,root=R):
         q=q/part
         if q.is_symlink():raise Refused('symbolic checker dependency path')
     if not q.is_file() or q.resolve()!=q:raise Refused('missing or invalid checker dependency '+str(rel))
+    if q.suffix not in ('.py','.json'):raise Refused('unsupported static checker dependency format '+str(rel))
+    return q
+
+def dependency_fingerprint(path,*,root=R):
+    """Python code identity or fresh strictly decoded static JSON identity."""
+    q=_dependency_path(path,root)
     if q.suffix=='.py':return code_of(q)
-    if q.suffix!='.json':raise Refused('unsupported static checker dependency format '+str(rel))
+    rel=q.relative_to(Path(root).resolve())
     def pairs(rows):
         d={}
         for name,value in rows:
@@ -111,6 +111,31 @@ def dependency_fingerprint(path,*,root=R):
     version=obj.get('version')
     if version is not None and (type(version) not in (str,int) or version==''):raise Refused('invalid static checker JSON version')
     return dict(kind='static-json',sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw),format=obj['format'],version=version)
+
+def dependency_fingerprints(paths,*,root=R):
+    """One verified multi-entry traversal for new process code identities.
+
+    Retain exactly the existing per-script code_of() digest and cache
+    semantics. The new traversal shares only verified current source reads;
+    static JSON stays uncached and must be unchanged during this transaction.
+    """
+    from studio.code_closure import FrozenClosure
+    exact={key:_dependency_path(key,root) for key in paths}
+    static={key:dependency_fingerprint(q,root=root) for key,q in exact.items() if q.suffix=='.json'}
+    missing=list(dict.fromkeys(str(q) for q in exact.values() if q.suffix=='.py' and str(q) not in _code))
+    if missing:
+        name=lambda p:str(p.relative_to(R)) if R in p.parents else p.name
+        found=FrozenClosure(R,SKIP).walk_many(missing,hashes=True)
+        new={path:digest(sorted([name(p),h] for p,h in files.items())) for path,files in zip(missing,found) if files}
+        if set(new)!=set(missing):raise Refused('missing checker code identity in batch')
+    else:new={}
+    # Do not populate the process code cache after a failed dependency check.
+    for key,q in exact.items():
+        if _dependency_path(key,root)!=q:raise Refused('checker dependency path changed during batch')
+        if key in static and dependency_fingerprint(q,root=root)!=static[key]:
+            raise Refused('static checker dependency changed during batch')
+    _code.update(new)
+    return {key:static[key] if key in static else _code[str(q)] for key,q in exact.items()}
 
 # ---------------------------------------------------------------- who is enrolled
 def _testing(): f=getattr(sys.modules.get('__main__'),'__file__',None); return bool(f) and Path(f).resolve().parent==R/'regress'

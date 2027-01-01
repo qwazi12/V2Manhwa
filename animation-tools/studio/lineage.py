@@ -199,12 +199,14 @@ def files_in(folder):
     F=Path(folder); return {str(p.relative_to(F)):dict(sha256=sha(p),bytes=p.stat().st_size) for p in sorted(F.rglob('*')) if p.is_file() and str(p.relative_to(F))!=RECEIPT}
 def checks_of(st):
     """{kind:gate: the code that answers it now}, for what a stage makes"""
-    out={}
+    routes={}
     for k in sorted({o['kind'] for o in st['makes']}):
         for g in PL.POLICY['gates'].get(k) or {}:
             r=GS.routed(k,g)
-            if r: out[f'{k}:{g}']={f:OB.dependency_fingerprint(R/f,root=R) for f in r[1]}
-    return out
+            if r:routes[f'{k}:{g}']=r[1]
+    paths=list(dict.fromkeys(f for fs in routes.values() for f in fs))
+    pins=OB.dependency_fingerprints(paths,root=R)
+    return {key:{f:pins[f] for f in files} for key,files in routes.items()}
 def sound_proof_matches(st,w,files):
     """Sound receipts bind all staged outputs and roles, not only the first stem."""
     try:

@@ -11,6 +11,42 @@ class Tests(unittest.TestCase):
         self.assertEqual(q['kind'],'static-json');self.assertEqual(q['format'],'provisional-axisymmetric-body-model-1')
         self.assertEqual(q['sha256'],__import__('hashlib').sha256((R/'world/anatomical_segment_model_v1.json').read_bytes()).hexdigest())
         self.assertEqual(out['motion:bound']['motion/solve.py'],OB.code_of(R/'motion/solve.py'))
+    def test_visible_feature_checker_exact_both_render_profiles_and_prop_routes(self):
+        from studio import gateset as G,policy as P
+        from finish import face_hand_proof as FH,optical_face_hand as OFH,face_hand_coverage as FHC
+        from render import ordinary_prop_actor_semantics as OPAS
+        cases=(('face-hand-frame-proof','face-hand-frame-proof',FH.RULES),
+               ('face-hand-coverage','face-hand-coverage',FHC.RULES),
+               ('optical-face-hand-coverage','optical-face-hand-coverage',OFH.RULES),
+               ('ordinary-prop-actor-frame-semantics','actor-frame-semantics',OPAS.RULES),
+               ('ordinary-prop-actor-sequence-semantics','actor-sequence-semantics',OPAS.RULES))
+        for kind,gate,version in cases:
+            with self.subTest(kind=kind):
+                self.assertEqual(P.POLICY['gates'][kind][gate],version)
+                _,files=G.routed(kind,gate);self.assertIn('finish/final_feature_temporal.py',files)
+                receipt=LIN.checks_of({'makes':[{'kind':kind}]})
+                self.assertEqual(receipt[kind+':'+gate]['finish/final_feature_temporal.py'],OB.code_of(R/'finish/final_feature_temporal.py'))
+    def test_batch_code_identity_matches_individual_and_static_is_fresh(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();(root/'library').mkdir()
+            (root/'library/__init__.py').write_text('')
+            (root/'library/common.py').write_text('value=2\n')
+            (root/'one.py').write_text('from library import common\n')
+            (root/'two.py').write_text('from library.common import value\n')
+            model=root/'model.json';model.write_text('{"format":"check-1","value":1}')
+            names=['one.py','two.py','model.json']
+            with patch.object(OB,'R',root),patch.object(OB,'_code',{}):
+                old={name:OB.dependency_fingerprint(root/name,root=root) for name in names}
+                OB._code.clear()
+                batch=OB.dependency_fingerprints(names,root=root);self.assertEqual(batch,old)
+                model.write_text('{"format":"check-1","value":2}')
+                updated=OB.dependency_fingerprints(names,root=root)
+                self.assertNotEqual(updated['model.json'],old['model.json'])
+                self.assertEqual(updated['one.py'],old['one.py'])
+                cache=dict(OB._code)
+                (root/'bad.py').symlink_to(root/'one.py')
+                with self.assertRaises(OB.Refused):OB.dependency_fingerprints(['one.py','bad.py'],root=root)
+                self.assertEqual(OB._code,cache)
     def test_same_size_static_data_edit_changes_actual_checks_receipt(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve();q=root/'model.json';q.write_text('{"format":"fixture-1","version":1,"x":1}')
