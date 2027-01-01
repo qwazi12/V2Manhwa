@@ -256,7 +256,7 @@ POLICY=dict(
   NCP.KIND:{'native-continuity-proof':NCP.RULES},
   CR.SOURCE_REQUIREMENTS:{'source-obligations':CR.SOURCE_RULES},
   CR.LEDGER:{'source-continuity':CR.RULES,'native-proof':'not-built'},
-  CR.AUTHOR:{'continuity-authoring':CR.RULES,'source-authority':'not-built'},
+  CR.AUTHOR:{'continuity-authoring':CR.RULES,'source-authority':'continuity-authority-1'},
   CR.COMPILE:{'continuity-compile':CR.RULES,'native-visual-proof':'not-built'},
   'world-directives':{'source-proof':WSP.RULES+'+'+CR.ADOPT_RULE},
   'world-source-evidence':{'source-evidence':WSP.RULES},
