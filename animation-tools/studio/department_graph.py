@@ -163,6 +163,10 @@ def declaration(mode,sid,params):
         from assets import scene_actor_intrinsic as A
         need(set(params)=={"output_id"},"exact actor intrinsic binding identity")
         return A.WORKER,"character-design",[A.declaration(params["output_id"])]
+    if mode==RUN.SCENE_ENVIRONMENT_VIEW_MODE:
+        from world import scene_environment_views as A
+        need(set(params)=={'output_id'},'exact source-local environment view-work identity')
+        return A.WORKER,'background',[A.declaration(params['output_id'])]
     if mode==RUN.SCENE_ENVIRONMENT_MODE:
         from world import scene_environment_input as A
         need(set(params)=={'output_id'},'exact source-local environment input identity')
@@ -935,6 +939,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from assets import scene_actor_intrinsic as A
             kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,"exact current source actor roles and independent approved design/rig/pose evidence required")
+        if mode==RUN.SCENE_ENVIRONMENT_VIEW_MODE:
+            from world import scene_environment_views as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact direct scene-local diagnostic environment and camera input scope required')
         if mode==RUN.SCENE_ENVIRONMENT_MODE:
             from world import scene_environment_input as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
@@ -1392,7 +1400,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode in (RUN.SCENE_RUNTIME_SOUND_MODE,RUN.SCENE_ENVIRONMENT_MODE,RUN.SCENE_RUNTIME_CAMERA_MODE,RUN.SCENE_RUNTIME_MOTION_MODE,RUN.POPULATION_MODE,RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.SCENE_NARRATION_REVIEW_MODE,RUN.SCENE_LOCAL_NARRATION_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
+        if mode in (RUN.SCENE_ENVIRONMENT_VIEW_MODE,RUN.SCENE_RUNTIME_SOUND_MODE,RUN.SCENE_ENVIRONMENT_MODE,RUN.SCENE_RUNTIME_CAMERA_MODE,RUN.SCENE_RUNTIME_MOTION_MODE,RUN.POPULATION_MODE,RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.SCENE_NARRATION_REVIEW_MODE,RUN.SCENE_LOCAL_NARRATION_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','hand-point-proof','passive-support-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
         if legacy:

@@ -181,6 +181,7 @@ SUITES = {
     'typed_scene_asset_source':'regress/typed_scene_asset_source.py',
     'scene_actor_intrinsic':'regress/scene_actor_intrinsic.py',
     'typed_scene_prop_intrinsic':'regress/typed_scene_prop_intrinsic.py',
+    'scene_environment_views':'regress/scene_environment_views.py',
     'scene_environment_input':'regress/scene_environment_input.py',
     'scene_runtime_camera':'regress/scene_runtime_camera.py',
     'scene_runtime_sound':'regress/scene_runtime_sound.py',
