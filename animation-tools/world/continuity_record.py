@@ -80,6 +80,10 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
         raise
     return dict(format=RULES,mode=mode,output=dict(id=declared['id'],kind=kind,path=name,sha256=W.sha(raw)),selected=[PC.pin(rec[i][1]) for i in selected_ids],guards=[PC.pin(rec[i][1]) for i in guards],production_release=False,production_eligible=False)
 REGISTRY=[dict(id=i,family='continuity-record',purpose=p,applies_to=['studio'],inputs=['source-continuity-1','continuity-authoring-1','continuity-world-compile-1'],unit='item',tolerance='exact native/source and selected immutable replay',tolerance_source='independent source continuity ledger and actual native world compiler',department='world',severity='blocking',checker='world/continuity_record.py:'+fn,controls=['continuity_record:test_exact_registered_replay'],faults=['continuity_record:test_wrong_or_guard_only_scope']) for i,p,fn in [('CONT-01','source world actor/prop continuity obligation replay','source'),('CONT-02','exact authored directive source binding','author'),('CONT-03','unverified world source/authoring/visual scopes remain HOLD','compile_gate'),('CONT-04','exact independently replayed native continuity compiler','compile_gate')]]
+for _r in REGISTRY:
+    if _r['id']=='CONT-04':
+        _r['controls'].append('f6_continuity_channels:test_exact_compatible_source_channels_actual_native')
+        _r['faults']+=['f6_continuity_channels:test_conflicting_or_unmeasured_channels_remain_held','f6_continuity_channels:test_conflicting_authored_priority_does_not_override_measured_composition']
 
 def world_directives_source_proof(c):
     """Exact adopted diagnostic directives add independent replay; ordinary
