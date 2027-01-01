@@ -45,6 +45,8 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # checker file/function, but a finding of one role cannot qualify another.
 # Rule coverage still requires genuine current regression receipt evidence.
 SCENE_SOURCE_EMITTERS={
+    'chapter-scene-actor-intrinsic-review/chapter-actor-intrinsic-review':('assets/chapter_scene_actor_intrinsic.py',('CSAI-01',)),
+    'approved-chapter-scene-actor-intrinsic-binding/chapter-actor-intrinsic-binding':('assets/chapter_scene_actor_intrinsic.py',('CSAI-02',)),
     'chapter-scene-design-dispatch-request/chapter-scene-design-request':('assets/chapter_scene_design_dispatch.py',('CSD-01',)),
     'chapter-scene-asset-source-authority/chapter-scene-source-context':('series/chapter_scene_asset_source.py',('CSAS-01',)),
     'chapter-scene-design-work-orders/chapter-scene-design-work':('series/chapter_scene_asset_source.py',('CSAS-02',)),
@@ -232,6 +234,7 @@ SUITES = {
     'finite_fracture':'regress/finite_fracture.py',
     'terminal_scene_diagnostic_routes':'regress/terminal_scene_diagnostic_routes.py',
     'typed_story_scene_factory':'regress/typed_story_scene_factory.py',
+    'chapter_scene_actor_intrinsic':'regress/chapter_scene_actor_intrinsic.py',
     'chapter_scene_design_dispatch':'regress/chapter_scene_design_dispatch.py',
     'chapter_scene_asset_source':'regress/chapter_scene_asset_source.py',
     'chapter_actor_global_boundary':'regress/chapter_actor_global_boundary.py',

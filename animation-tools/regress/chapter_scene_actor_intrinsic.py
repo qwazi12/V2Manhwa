@@ -45,6 +45,33 @@ class Tests(unittest.TestCase):
                 elif fault=='panel':j['scene_uses'][0]['panels']=[]
                 else:J['jobs'][0]['work_job']='foreign'
                 with self.subTest(fault=fault):self.assertRaises(ValueError,I.contract,*y)
+    def test_actual_registered_intrinsic_route(self):
+        from studio import run as RUN,department_graph as DG,policy as POL,gateset as GS,scene_runtime_receipts as REC,studio_app as APP
+        from assets import rig_successors as RS,c2_metadata as CM,articulation_pipeline as AP
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve()
+            wi=dict(id='work',run=['{py}',I.C.WORKER,I.C.WORK],inputs=['source'],makes=[I.C.declaration(I.C.WORK,'work')])
+            st=lambda n,w,mode,o:dict(id=n,run=['{py}',w,mode],inputs=['upstream'],makes=[o])
+            predecessors=[wi,st('sheet',RUN.C2_METADATA_WORKER,CM.FINAL_MODE,CM.declaration(CM.FINAL_MODE,'sheet')),st('rig',RUN.RIG_SUCCESSOR_WORKER,RS.SKELETON,RS.declaration(RS.SKELETON,'rig')),st('pack',RUN.RIG_SUCCESSOR_WORKER,RS.PACK,RS.declaration(RS.PACK,'pack')),st('adoption',RUN.DESIGN_ADOPTION_WORKER,I.DA.ADOPT_KIND,dict(id='adoption',kind=I.DA.ADOPT_KIND,path='candidate-design-adoption.json')),st('articulation',RUN.ARTICULATION_WORKER,AP.FINAL_MODE,AP.declaration(AP.FINAL_MODE,'articulation'))]
+            # Exact current trusted worker declarations independently checked by
+            # ordinary coordinator; no predecessor data or art is accessed.
+            rq=dict(id='review',run=['{py}',I.WORKER,I.REVIEW],needs=[q['id'] for q in predecessors],inputs=[q['makes'][0]['id'] for q in predecessors],makes=[I.declaration(I.REVIEW,'review')])
+            bn=dict(id='bind',run=['{py}',I.WORKER,I.BIND],needs=['review'],inputs=['review'],makes=[I.declaration(I.BIND,'bind')])
+            self.assertTrue(RUN.chapter_actor_intrinsic_inputs(rq,predecessors,rq['inputs']));self.assertTrue(RUN.chapter_actor_intrinsic_inputs(bn,[rq],bn['inputs']))
+            for bad in (dict(predecessors[1],diagnostic=True),dict(predecessors[1],run=['{py}','fake.py','fake'])):
+                self.assertRaises(ValueError,RUN.chapter_actor_intrinsic_inputs,rq,[predecessors[0],bad,*predecessors[2:]],rq['inputs'])
+            for st,ks,g in ((rq,[I.C.WORK,*I.ROLES.values()],'chapter-actor-intrinsic-review'),(bn,[I.REVIEW],'chapter-actor-intrinsic-binding')):
+                mode=st['run'][2];o=st['makes'][0];self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st));self.assertEqual(DG.declaration(mode,st['id'],{'output_id':o['id']}),(I.WORKER,'character-design',[o]))
+                f,code=GS.routed(mode,g);self.assertIs(f,I.gate);self.assertIn(I.WORKER,code);self.assertTrue(all((ROOT/p).is_file() for p in code));self.assertEqual(POL.POLICY['gates'][mode][g],I.rules(mode))
+                with patch.object(I.TREE,'selected_tree',side_effect=AssertionError('private read before authority')) as read:
+                    with self.assertRaisesRegex(ValueError,'code-only'):RUN.coordinator_call(mode,None,{},st['inputs'],[],None,declared=o)
+                    with self.assertRaises(ValueError):RUN.coordinator_call(mode,None,{},st['inputs'],[],None,declared=o,approved_media=True)
+                    with self.assertRaisesRegex(ValueError,'canonical chapter source/cast ancestry'):APP.verify_data_graph({'stages':[st]})
+                    read.assert_not_called()
+                ps=[pin(i,k) for i,k in zip(st['inputs'],ks)];gs=[pin('src:'+I.WORKER,'code'),pin('src:studio/scene_runtime_receipts.py','code')];A={x['id']:dict(x,draft=False) for x in ps+gs};r={i:(h/i,a) for i,a in A.items()};b=b'inert metadata'
+                w=REC.build(mode,False,o,b,r,[x['id'] for x in ps],[x['id'] for x in gs]);files={o['path']:{'sha256':W.sha(b),'bytes':len(b)}}
+                self.assertTrue(REC.matches(st,w,files,w['selected'],w['guards'],A));bad=copy.deepcopy(w);bad['selected'][0]['sha256']='f'*64;self.assertFalse(REC.matches(st,bad,files,w['selected'],w['guards'],A))
     def test_no_private_read_or_scope(self):
         for mode in I.MODES:
             c=NS(m=NS(d={'artifacts':{'x':dict(kind=mode,draft=False,version=1,fp='a'*64,sha256='b'*64)}}),id='x')

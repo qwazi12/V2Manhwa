@@ -12,7 +12,8 @@ EXECUTION='in-process-metadata'
 RT='motion/scene_runtime.py'
 CHAPTER_ASSET='series/chapter_scene_asset_source.py'
 CHAPTER_DESIGN='assets/chapter_scene_design_dispatch.py'
-MULTI_MODE_WORKERS=(RT,CHAPTER_ASSET,CHAPTER_DESIGN)
+CHAPTER_INTRINSIC='assets/chapter_scene_actor_intrinsic.py'
+MULTI_MODE_WORKERS=(RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC)
 MOTION='typed-scene-runtime-motion-candidate'
 CAMERA='typed-scene-runtime-camera-world-candidate'
 ENV='typed-scene-local-environment-input'
@@ -22,6 +23,8 @@ REVIEW='typed-scene-runtime-plan-review'
 PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
+ 'chapter-scene-actor-intrinsic-review':(CHAPTER_INTRINSIC,False,()),
+ 'approved-chapter-scene-actor-intrinsic-binding':(CHAPTER_INTRINSIC,False,()),
  'chapter-scene-design-dispatch-request':(CHAPTER_DESIGN,False,()),
  'chapter-scene-design-art-jobs':(CHAPTER_DESIGN,False,()),
  'typed-story-global-physical-work-roster':('motion/scene_global_physical_work.py',True,(PHYSICAL,'typed-scene-runtime-physical-calibration-candidate')),
