@@ -64,7 +64,7 @@ POLICY=dict(
   'optical-face-hand-coverage':{'optical-face-hand-coverage':'optical-face-hand-coverage-2'},
   'face-hand-frame-proof':{'face-hand-frame-proof':'face-hand-frame-proof-4'},
   'face-hand-coverage':{'face-hand-coverage':'face-hand-coverage-1'},
-  'speech-mouth-frame-proof':{'mouth-frame-proof':'speech-mouth-frame-proof-2'},
+  'speech-mouth-frame-proof':{'mouth-frame-proof':'speech-mouth-frame-proof-3'},
   'speech-mouth-coverage':{'mouth-coverage':'speech-mouth-coverage-1'},
   PVO.CAP:{'preview-observer-capability':PVO.CAP_RULE,PVO.REVIEW:PVO.REVIEW_RULE},
   PVO.JOB:{'preview-visual-job':PVO.JOB_RULE},PVO.OBS:{'preview-visual-observation':PVO.OBS_RULE},PVO.JUDGE:{'preview-visual-judgement':PVO.JUDGE_RULE},
