@@ -35,7 +35,7 @@ import grasp, temporal as T
 from convex_solid import Solid
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-4'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-5'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -275,6 +275,30 @@ def claims(M, K):
             R.append(finding(M,'SUP-03','FAIL',e,'bearing patch and support surface face toward each other',
                              f'{n}: patch outward normal points along support normal at {reversed_.size} samples, first {reversed_[0]}',
                              grasp.only(M,i[np.isfinite(faces[i])]),need,at=(reversed_[0],reversed_[-1]),about=n+' opposing normal'))
+        if c.get('contact_kind')=='edge_brush':
+            # An independently measured small secondary material subpatch is
+            # not a planted/gripping load-bearing contact. It does not make
+            # a weak primary contact pass or contribute a second finger.
+            # Require adjacent shared edge, same patch, exact concurrent
+            # primary contact and no claimed pressure/weight.
+            valid=np.zeros(M.n,bool)
+            if c.get('mode')=='touch' and s.object in K.solids and (c.get('load') or {}).get('claim') is None:
+                vertices={tuple(np.round(v,6)) for v in s.points}
+                for parent,x,y in ground_claims(M):
+                    if parent is c or parent.get('mode') not in ('grip','touch') or parent.get('contact_kind')=='edge_brush' or x.get('actor')!=w or x.get('patch')!=a['patch'] or y.get('object')!=s.object or y.get('surface')==s.id:continue
+                    other=ids.get(y['surface']);r2=K.rows.get((w,a['patch'],y['surface']))
+                    if other is None or r2 is None or len(vertices&{tuple(np.round(v,6)) for v in other.points})<2:continue
+                    err,ticks=grasp.times(M,parent)
+                    if err:continue
+                    live=np.zeros(M.n,bool);live[ticks]=True
+                    valid |= live & (r2['on']>=ON[0]) & (r2['normal_dot']< -1e-6) & r2['known']
+                valid &= K.down(w,a['patch'],s.id) & (row['on']>0) & (row['on']<ON[0]) & (row['normal_dot']< -1e-6) & row['known']
+            miss=i[~valid[i]]
+            R.append(finding(M,'SUP-03','FAIL' if miss.size else 'PASS',e,'nonbearing adjacent edge subpatch is actual shallow contact and backed by same patch primary contact; zero load and grip credit',f'{miss.size} samples lack measured adjunct edge contact' if miss.size else f'{len(i)} measured adjacent shallow contact samples, no bearing credit',need,need,at=(int(miss[0]),int(miss[-1])) if miss.size else None,about=n+' edge brush'))
+            R+=planted(M,K,c,w,s,row,i,e,n)
+            continue
+        if c.get('contact_kind') is not None:
+            R.append(finding(M,'SUP-03','FAIL',e,exp,'unsupported typed material contact kind',[],[n],'contact',about=n));continue
         down = K.down(w, a['patch'], s.id); off = i[~down[i] & row['known'][i]]; on, over = float(row['on'][i].min()), float(row['over'][i].min()); k = int(off[0]) if off.size else 0
         text = f'{off.size} of {i.size} samples do not touch; at sample {k} the patch is {row["low"][k] * 100:.1f} cm from the plane and {row["over"][k] * 100:.0f} percent over the surface' if off.size else f'down in all {i.size} samples, at least {over * 100:.0f} percent of the patch over the surface and {on * 100:.0f} percent of it touching'
         R.append(finding(M, 'SUP-03', 'FAIL' if off.size or min(on, over) < ON[0] else 'NEEDS REVIEW' if min(on, over) < ON[1] else 'PASS', e, exp + f'; {ON[0]:.0%} of it or more is over the surface, and as much is within {TOUCH * 1000:g} mm of it', text, need & row['known'], need, at=(off[0], off[-1]) if off.size else None, about=n))
@@ -299,7 +323,7 @@ def solid_grips(M,K):
         for name in ('thumb','index','middle','ring','little'):
             patch=side+name+'_pad';contacts=[]
             for c,x,y in ground_claims(M):
-                if c.get('mode')!='touch' or x.get('actor')!=who or x.get('patch')!=patch or y.get('object')!=obj:continue
+                if c.get('mode')!='touch' or c.get('contact_kind')=='edge_brush' or x.get('actor')!=who or x.get('patch')!=patch or y.get('object')!=obj:continue
                 z=K.rows.get((who,patch,y['surface']));p=M.patch(who,patch);face=next((f for f in K.solids[obj].faces if f.id==y['surface']),None)
                 err,ticks=grasp.times(M,c);load=(c.get('load') or {}).get('claim')
                 if err or z is None or p is None or x.get('part')!=p['part'] or face is None or load is not None:continue
@@ -420,7 +444,7 @@ class Units:
         # model would be needed before crediting its upward surfaces.
         carried={}
         for c,a,b in ground_claims(self.M):
-            if c.get('mode')=='grip' and a.get('actor') in g and b['object'] in self.K.solids:
+            if c.get('mode')=='grip' and b['object'] in self.K.solids:
                 bad,i=grasp.times(self.M,c)
                 if not bad:carried.setdefault(b['object'],np.zeros(self.M.n,bool))[i]=True
         for w in g:

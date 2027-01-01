@@ -1,5 +1,7 @@
 """Independent real native closed-prop geometry controls, no media."""
-import copy,unittest
+import copy,unittest,tempfile
+from pathlib import Path
+from unittest.mock import patch
 import numpy as np
 import f6_hand_continuity as HC
 import f6_motion as F
@@ -9,9 +11,18 @@ def failures(report,rule):return [r for r in report if r['rule']==rule and r['ve
 class Tests(unittest.TestCase):
     @classmethod
     def setUpClass(c):
-        HC.Tests.setUpClass();c.controls=HC.Tests.controls;c.root=HC.Tests.root
+        # Preserve the actual historical radial-model counterexample,
+        # even though the production fitter now refuses it before baking.
+        # This test-local injection is NOT a production fallback.
+        c.tmp=tempfile.TemporaryDirectory();c.root=Path(c.tmp.name);c.controls=[]
+        def old_radial(sk,side,faces,R,p,seed,palm_face):return seed,(R,p),dict(pressure='unmeasured')
+        with patch('prop_grasp.fit_initial',side_effect=old_radial):
+            for k in (0,1):
+                s,w,side=HC.stage_for(k,legacy=True);rig=F.numeric_skeleton(c.root,s['people'][0]['skeleton']);sol=F.S.Solver(s,{s['people'][0]['skeleton']:rig});sol.stage_sha=F.S.stage_sha(s);m=sol.run()
+                if m is None:raise AssertionError(sol.refused)
+                c.controls.append((s,w,side,rig,sol,m))
     @classmethod
-    def tearDownClass(c):HC.Tests.tearDownClass()
+    def tearDownClass(c):c.tmp.cleanup()
     def test_actual_finite_material_vs_infinite_opposite_plane(self):
         for s,w,side,rig,sol,m in self.controls:
             obj=s['things'][0]['id'];obs=F.temporal.Motion(m,self.root);K=F.support.Contacts(obs)

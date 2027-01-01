@@ -29,10 +29,11 @@ for _f in ('character', 'world', 'motion'):
 import skeleton as SK          # noqa: E402
 import contact_wrench as CW    # noqa: E402
 import actions as A, stage as ST
-import hand_transition as HT          # noqa: E402
+import hand_transition as HT
+import prop_grasp as PG          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.5'
+VERSION = 'mot-1.6'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -858,7 +859,22 @@ class Solver:
                 for s in 'LR':
                     g = next((g for g in P.B.grips if g['side'] == s), None); P.hand[s] = {}
                     for g in [g for g in P.B.grips if g['side'] == s]:
-                        if g['thing']: T = W.things[g['thing']]; sh, miss = P.closed(s, T.ap + GAP, T.rc + 2 * GAP)
+                        if g['thing']:
+                            T = W.things[g['thing']]; sh, miss = P.closed(s, T.ap + GAP, T.rc + 2 * GAP)
+                            if g['approach'] is None and g['hold'][0]==0:
+                                sg=SK.sign_of(s);nf=T.normal(0);At=np.stack([nf,UP,np.cross(nf,UP)],1)
+                                Bh=np.array([[sg,0,0],[0,0,1.],[0,-sg,0]]).T;Rf=Bh@At.T
+                                cp=np.asarray(P.sk.patches[s+'palm']['center'])
+                                p0=cp-Rf@(nf*(T.ap+GAP)+UP*T.band(g,P.M['palm_w']))
+                                try:
+                                    sh,g['fix'],g['material_fit']=PG.fit_initial(P.sk,s,T.surfaces(),Rf,p0,sh,f'{T.id}_side0')
+                                except ValueError as exc:raise Refused(g['request'],str(exc),actor=P.id,sample=0)
+                                g['goal']['choice']=dict(face=0)
+                                # Actual finite face center gaps, not the old
+                                # circular seed residual, for fitted props.
+                                miss=max((abs(v) for v in g['material_fit'].get('center_gap_m',{}).values()),default=miss)
+                            else:
+                                raise Refused(g['request'],'rigid prop acquisition requires continuous finite-material fitted approach and release; not yet supported',actor=P.id)
                         else: R = P_[g['person']].sk.parts[g['target']['part']]['radius']; sh, miss = P.closed(s, R + GAP, R + GAP)
                         if P.hand[s] and P.hand[s] != sh: raise Refused(g['request'], f'{P.id}: the {s} hand is asked to close round two different sizes in one movement; one hand shape per hand is built', actor=P.id)
                         P.hand[s] = sh; g['fit'] = miss
@@ -1037,7 +1053,7 @@ class Solver:
             a = g['hold'][0]; b = g['hold'][1] if g['hold'][1] is not None else n - 1; s = g['side']; P = self.people[g['actor']]; base = dict(id=g['id'], a=dict(actor=g['actor'], part=s + 'hand', patch=s + 'palm'), mode='grip', i=dict(approach=g['approach'], acquire=a if g['approach'] is not None else None, hold=[a, b], release=g['release']))
             if g['thing']:
                 T = W.things[g['thing']]; others = [x for x in W.grips if x['thing'] == T.id and x is not g and x['hold'][0] <= b and (x['hold'][1] is None or x['hold'][1] >= a)]
-                claim = round(T.mass * G, 3) if T.mass is not None and not others else None; contacts.append(dict(base, b=dict(object=T.id, surface=f"{T.id}_side{g['goal']['choice']['face']}", patch=None), load=dict(claim=claim, unit='N'), reason=f"holds {T.id}" + ('' if claim is not None else ': its weight on this hand is not known' if T.mass is None else ': shared with another hand, the share is not modelled')))
+                claim = None; contacts.append(dict(base, b=dict(object=T.id, surface=f"{T.id}_side{g['goal']['choice']['face']}", patch=None), load=dict(claim=claim, unit='N'), reason=f"holds {T.id}: fitted geometry only, grip pressure and capacity not calibrated"))
             else:
                 L = loads.get(g['id']); claim = (round(L['newtons'], 2) if L['newtons'] is not None else None) if L else 0
                 contacts.append(dict(base, b=dict(actor=g['person'], part=g['target']['part'], patch=g['target']['patch']), load=dict(claim=claim, unit='N'), reason=f"holds {g['person']} by the {g['target']['part']}" + (': carries nothing; no support or pull was asked' if L is None else '')))
@@ -1072,8 +1088,28 @@ class Solver:
                             mask[:first]=False;mask[end+1:]=False
                             for a,b in Tcheck.runs(mask):
                                 contacts.append(dict(id=f"{g['id']}_{name}_{face.id}_{a}",a=dict(actor=who,part=part,patch=name),b=dict(object=obj,surface=face.id,patch=None),mode='touch',i=dict(approach=None,acquire=int(a),hold=[int(a),int(b)],release=None if b==n-1 else int(b)),load=dict(claim=None,unit='N'),reason='actual independently measurable finger pad on finite prop face; no duplicated load'))
+                    # Adjacent finite-face edge brushes are different from
+                    # full-pad bearing contacts. Emit only when an exact
+                    # concurrent same-patch primary contact already exists.
+                    faces={f.id:f for f in K.solids[obj].faces}
+                    for primary in list(contacts):
+                        x,y=primary['a'],primary['b']
+                        if x.get('actor')!=who or y.get('object')!=obj or x.get('patch') not in [s+'palm']+[s+f+'_pad' for f in SK.FINGERS]:continue
+                        name=x['patch'];part=x['part'];orig=faces[y['surface']]
+                        verts={tuple(np.round(v,6)) for v in orig.points}
+                        r0=K.rows[who,name,orig.id];a0,b0=primary['i']['hold']
+                        for face in faces.values():
+                            if face.id==orig.id or len(verts&{tuple(np.round(v,6)) for v in face.points})<2:continue
+                            z=K.rows[who,name,face.id]
+                            mask=z['known'] & (z['on']>0) & (z['on']<Sup.ON[0]) & (z['normal_dot']< -1e-6) & (r0['on']>=Sup.ON[0])
+                            mask[:a0]=False;mask[b0+1:]=False
+                            for a,b in Tcheck.runs(mask):
+                                # A repeated edge found from two adjacent
+                                # primaries is one physical contact.
+                                if any(c['a']==x and c['b'].get('surface')==face.id and c['i']['hold'][0]<=b and c['i']['hold'][1]>=a for c in contacts):continue
+                                contacts.append(dict(id=f"{g['id']}_{name}_{face.id}_edge_{a}",a=dict(x),b=dict(object=obj,surface=face.id,patch=None),mode='touch',contact_kind='edge_brush',i=dict(approach=None,acquire=int(a),hold=[int(a),int(b)],release=None if b==n-1 else int(b)),load=dict(claim=None,unit='N'),reason='actual shallow adjacent edge subpatch only; supports no load and earns no grip credit'))
         M['solver'] = dict(version=VERSION, diagnostic_only=True, passthrough_unvalidated=True, measures=self.measures, loads=loads, hand_fit_m={g['id']: round(g.get('fit', 0.), 5) for g in W.grips},
-                           shots=self.stage.get('shots') or [])
+                           shots=self.stage.get('shots') or [], material_grasp_fit={g['id']:g['material_fit'] for g in W.grips if 'material_fit' in g})
         return M
 
 

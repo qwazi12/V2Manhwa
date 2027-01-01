@@ -8,11 +8,11 @@ import hand_transition as H
 import vertical_pose as V
 from motion3_clock import MotionClock
 
-def stage_for(k):
+def stage_for(k,legacy=False):
     _,_,s=F.fixture(k);who=s['people'][0]['id'];side='R' if k==0 else 'L'
     s['samples_n']=241;s['shots']=[dict(s['shots'][0],i=[0,240],subject=[who],size='full',angle='eye',move='static',axis=None)]
     s['requests']=[request('idle',who,'idle',0,240)]
-    s['things']=[dict(id='cup' if k==0 else 'tool',shape=dict(kind='box',size=[.1,.1,.1]) if k==0 else dict(kind='prism',sides=8,radius=.025,height=.15),mass=dict(value=.2,source='synthetic metric fixture'),at=dict(held_by=who,hand=side))]
+    s['things']=[dict(id='cup' if k==0 else 'tool',shape=(dict(kind='box',size=[.1,.1,.1]) if legacy else dict(kind='prism',sides=6,radius=.038,height=.16)) if k==0 else dict(kind='prism',sides=8,radius=.025,height=.15),mass=dict(value=.2,source='synthetic metric fixture'),at=dict(held_by=who,hand=side))]
     return s,who,side
 
 class Tests(unittest.TestCase):
