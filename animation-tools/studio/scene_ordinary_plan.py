@@ -61,7 +61,7 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,approved_med
     need(approved_media is True,'explicit separately authorized private local ordinary plan scope required')
     MA.active(MODE);MA.require(m,project,MODE,declared)
     folder=CW.attempt_folder(m,output);live,c,rec=TREE.selected_tree(m,root,project,selected,guards);declared_scope(project,declared,selected,guards,rec)
-    p=derive(live,c,rec,selected,guards);b=W.canon(p)+b'\n'
+    p=derive(live,c,rec,selected,guards);b=W.canon(p)
     def fresh():
         n,ct,re=TREE.selected_tree(live,root,project,selected,guards);need(re==rec and derive(n,ct,re,selected,guards)==p,'local source/reader/review changed')
     fresh();W.atomic_output(folder,{declared['path']:b});f=folder/declared['path']
@@ -98,7 +98,7 @@ def gate(c):
         s=PC.selected(a);g=PC.guarded(a);o=declaration(c.id);st=declared_scope(c.project,o,s,g,rec)
         rel=Path(a['path']);want=Path(o['path']);scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts)
         need(not rel.is_absolute() and '..' not in rel.parts and scoped and rec[c.id][0]==m.root.resolve()/rel and rec[c.id][0]==Path(c.file).resolve(),'wrong canonical ordinary local plan path')
-        p=derive(m,c,rec,s,g);need(c.file.read_bytes()==W.canon(p)+b'\n','ordinary local plan differs from exact independent replay')
+        p=derive(m,c,rec,s,g);need(c.file.read_bytes()==W.canon(p),'ordinary local plan differs from exact independent replay')
         i=next(i for i in s if rec[i][1]['kind']==RT.PLAN);d=RT.read(rec,i)
         F=source_findings(p,dict(runtime_plan=RT.pin(rec,i),local_review=d['review'],reviews=d['reviews'],source_event=d['scope']['source_event']))
         need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'current source-local authority changed')
