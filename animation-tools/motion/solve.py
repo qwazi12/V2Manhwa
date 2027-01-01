@@ -1352,7 +1352,7 @@ def solve(stage, skeletons):
         S.stage_sha = stage_sha(stage); M = S.run()
         if M is not None:
             json.dumps(M,allow_nan=False)
-            hard={'run','slip','fall','support','pull','grab','release'}
+            hard={'run','slip','fall','support','pull','grab','release','crouch'}
             if any(r['verb'] in hard or r['verb']=='hold_prop' for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
@@ -1392,6 +1392,10 @@ def solve(stage, skeletons):
                                 actual.append(dict(planned=[a,b],measured=[x,y],vertical_mps2=float(vy),side_mps2=float(side),gate_uncertainty_mps2=float(uncertainty)))
                             witnesses[who]=actual
                         M['solver']['airborne_run_witness']=witnesses
+                    if any(r['verb']=='crouch' for r in stage['requests']):
+                        from motion import grounded_crouch as GC
+                        try:M['solver']['grounded_crouch_witness']=GC.measure(M,stage,S.people,S.W)
+                        except ValueError as e:raise Refused(None,'actual grounded posture refused: '+str(e))
                     M['solver']['independent_native_checks']=dict(failed=0,review=sum(f['verdict']=='NEEDS REVIEW' for f in findings),diagnostic_only=True)
         return M, S.refused
     except Refused as x: return None,[x.record]

@@ -28,7 +28,7 @@ POSTURES = ('standing', 'crouching','sitting')
 SIZES = ('extreme close-up', 'insert', 'close-up', 'medium', 'over-shoulder', 'full', 'wide', 'extreme wide'); ANGLES = ('eye', 'high', 'low')
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 # plan-2 verb -> the action of this engine. General body verbs only; a verb with no entry is listed as unresolved, never guessed.
-VERB = dict(walk='walk', run='run', stop='stop', step='plant', brace='brace', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
+VERB = dict(walk='walk', run='run', stop='stop', step='plant', brace='brace', crouch='crouch', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
             pull='pull', release='release', carry='carry', look='look', notice='look', nod='nod', turn='turn', wait='idle', breathe='idle', give='give', offer='give', take='grab', drop='release')
 
 
@@ -100,6 +100,13 @@ def problems(stage, verbs=()):
         t = r.get('target')
         if t is not None and not (isinstance(t, dict) and (vec(t.get('point'), 3) or vec(t.get('place'), 2) or t.get('person') in people or t.get('thing') in things or number(t.get('facing')) or number(t.get('distance')))): P.append(f"request {r['id']}: target {t!r} names nothing on the stage")
         if r.get('recipient') is not None and r['recipient'] not in people: P.append(f"request {r['id']}: recipient {r['recipient']!r} is not on the stage")
+        if r.get('verb')=='crouch':
+            from motion import grounded_crouch as GC
+            try:
+                q=r['params']['grounded_crouch']
+                if q['format']!=GC.FORMAT or q['plan_sha256']!=stage['source']['plan_sha256'] or q['action']!=r['id'] or q['actor']!=r['actor'] or q['surface'] not in surfaces:
+                    P.append(f"request {r['id']}: stale/foreign source-bound grounded crouch contract")
+            except (KeyError,TypeError):P.append(f"request {r['id']}: missing exact source-bound grounded crouch contract")
     from motion import narrator_disposition as ND
     if any(r.get('verb')=='narrator_recount' for r in stage['requests']) or 'source_performance' in stage:
         try:
@@ -416,6 +423,16 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         engine_phases=extra.get('motion_phases') or {}
         if authored and not engine_phases:dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
         params=dict(extra.get('params') or {})
+        if engine=='crouch':
+            try:
+                from motion import grounded_crouch as GC
+                if set(params)!={'grounded_crouch'} or extra.get('target') is not None or part is not None or engine_phases:raise ValueError('crouch permits only the exact source-bound metric depth, no hidden target/phase overrides')
+                f=GC.source(plan,a,params['grounded_crouch']);engine_phases={k:[at(v[0]),at(v[1])] for k,v in f.items()}
+            except (ValueError,KeyError,TypeError,StopIteration) as e:un.append(dict(field=f"requests.{a['id']}.grounded_crouch",why=str(e)))
+        if engine=='stand_up' and any(q['actor']==a['actor'] and q['verb']=='crouch' and plan['timing']['actions'][q['id']]['f'][1]<=T['f'][0] for q in plan['actions']):
+            if engine_phases or params or target is not None or part is not None or not T['f'][0]<T['effect']<T['f'][1]:
+                un.append(dict(field=f"requests.{a['id']}.rise",why='grounded crouch rise requires exact source effect and no hidden posture/target overrides'))
+            else:engine_phases=dict(rise=[at(T['f'][0]),at(T['effect'])],settle=[at(T['effect']),at(T['f'][1])])
         if engine=='prop_route_leg':
             from motion import native_loaded_turn as NLT
             params=NLT.leg_params(L['native_loaded_turn'],a['id'])

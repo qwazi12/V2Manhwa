@@ -19,7 +19,7 @@ REACTION = .2                 # s before anyone answers something seen: plan/act
 BREATH = 4.                   # s for one breath at rest                                                         [engineering choice]
 STEP_MAX, STANCE_RUN = .4, .4 # share of the leg a flat-footed step, and the hip's travel over a planted running foot, may cover: more needs the heel to lift, which is not built
 PHASES = dict(prop_route_leg=('action',), prop_carry=('start','cycle','settle'), prop_lift=('take_load','raise'), prop_place=('lower','unload'), nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
-              plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
+              crouch=('anticipate','lower','hold'), plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
               reach=('extend', 'hover'), grab=('approach', 'close', 'hold'), carry=('lift', 'hold'), give=('offer', 'hold'), support=('take_load', 'hold'), pull=('load', 'draw', 'settle'),
               release=('open', 'withdraw'), hold_prop=('hold',), recover=('step', 'settle'))
 SHARES = dict(look=(.4, .6), brace=(.45, .35, .2), slip=(.2, .5, .3), fall=(.35, .25, .4), stand_up=(.8, .2), reach=(.8, .2), grab=(.45, .25, .3), carry=(.5, .5), give=(.6, .4),
@@ -255,6 +255,22 @@ def brace(B, W, rq):
         raise Refused(rq['id'],'unsupported brace reach/lowering/lean; supply feasible geometry and timing',actor=B.id)
     p=B.ground(s)-heading(against)*step;k0,k1=ph['set'];B.step(rq,s,k0+max(2,round(.15*(k1-k0))),k1,p,yaw)
     ramp(B.crouch,*ph['lower'],lower);ramp(B.lean,*ph['lower'],lean);B.state(rq,'braces')
+
+
+def crouch(B,W,rq):
+    """Lower the actual articulated pelvis over two stationary feet."""
+    from motion import grounded_crouch as GC
+    ph=phases(rq);a,b=rq['i'];M=B.M
+    try:d,surface=GC.native(rq,M['leg'],B.hz)
+    except (ValueError,TypeError,KeyError,ArithmeticError) as e:raise Refused(rq['id'],str(e),actor=B.id)
+    if abs(float(B.crouch[a]))>.01 or B.loose_from is not None or B.grips or B.holds_me or B.spans or np.any(B.push[a:b+1]!=1):
+        raise Refused(rq['id'],'only unloaded standing two-foot crouch is supported',actor=B.id)
+    for side in 'LR':
+        st=B.stance(side,a)
+        if st is None or st['b']<b or st['surface']!=surface or st['mode']!='plant' or st.get('path') is not None:
+            raise Refused(rq['id'],'crouch requires actual unchanged both-foot finite support',actor=B.id)
+    ramp(B.crouch,*ph['lower'],d);B.state(rq,'crouches down')
+    W.declare(f"requests.{rq['id']}.grounded_crouch",dict(lower_m=d,surface=surface),'explicit independent diagnostic metric depth; real source body/contact calibration not approved')
 
 
 def stand_up(B, W, rq):
@@ -527,5 +543,5 @@ def pull(B, W, rq):
     ramp(B.lean, *ph['load'], -4.); ramp(B.lean, *ph['settle'], 4.); B.state(rq, 'pulls', dict(person=who)); O.states.append(dict(i=list(rq['i']), action='pulled', request=rq['id'], purpose='is pulled back', attention=dict(person=B.id)))
 
 
-VERBS = dict(prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
+VERBS = dict(prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, crouch=crouch, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
              support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)
