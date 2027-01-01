@@ -259,7 +259,7 @@ class FrozenAnalysis:
             while todo:
                 q=todo.pop()
                 if q in found or q not in files or self.tree(q) is None:continue
-                found.add(q);todo.extend(self.regression_imports(q) & files)
+                found.add(q);todo.extend(self.regression_imports(q).intersection(files))
             self.families[p]=frozenset(found)
         return self.families[p]
     def reach_codecs(self,p):
