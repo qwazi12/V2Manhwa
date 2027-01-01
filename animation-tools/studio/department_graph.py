@@ -55,6 +55,10 @@ SINGLE={
  'approved-source-continuity':(RUN.CONTINUITY_WORKER,'world','approved-source-continuity','approved-source-continuity.json'),
  'approved-continuity-authoring':(RUN.CONTINUITY_WORKER,'world','approved-continuity-authoring','approved-continuity-authoring.json'),
  'approved-continuity-compile':(RUN.APPROVED_CONTINUITY_COMPILE_WORKER,'world','approved-continuity-compile','approved-continuity-compile.json'),
+ 'approved-actor-state-plan':(RUN.APPROVED_WORLD_WORKER,'world','actor-state-plan','actor-state-plan.json'),
+ 'approved-air-roster':(RUN.APPROVED_WORLD_WORKER,'world','air-roster','air-roster.json'),
+ 'approved-air-spec':(RUN.APPROVED_WORLD_WORKER,'world','air-spec','air-spec.json'),
+ 'approved-world-compile':(RUN.APPROVED_WORLD_WORKER,'world','world-compile','world-compile.json'),
  'source-continuity':(RUN.CONTINUITY_WORKER,'world','source-continuity','source-continuity.json'),
  'native-continuity-proof':(RUN.CONTINUITY_WORKER,'world','native-continuity-proof','native-continuity-proof.json'),
  'continuity-compile':(RUN.CONTINUITY_WORKER,'world','continuity-world-compile','continuity-world-compile.json'),
@@ -463,6 +467,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode in RUN.APPROVED_WORLD_MODES:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
+            want=Counter({'plan-2':1,'stage':1,'motion':1,'world-directives':1})
+            if mode=='approved-air-spec':want['air-roster']=1
+            need(cnt==want and set(selected)==available,'exact selected approved world, current native motion and current material roster roles')
         if mode in ('approved-source-continuity','approved-continuity-authoring','approved-continuity-compile'):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))

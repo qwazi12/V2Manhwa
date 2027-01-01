@@ -149,12 +149,12 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # actual typed source gate verifies its own exact ledger, not this count.
     r('world-source-evidence','world','world-source-evidence',anc=('plan','stage'),many=True)
     r('world-directives','world','world-directives',direct=('plan','stage'),guards=('approved-continuity-compile',) if native else (),any_=('world-source-evidence',),workers=('studio/project_factory.py','world/plan_world.py'))
-    r('world-compile','world','world-compile',direct=('plan','stage','motion','world-directives'),workers=('world/plan_world.py',))
-    r('actor-plan','world','actor-state-plan',direct=('plan','stage','world-directives'),workers=('world/plan_world.py','studio/project_factory.py'))
+    r('world-compile','world','world-compile',direct=('plan','stage','motion','world-directives'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py',))
+    r('actor-plan','world','actor-state-plan',direct=('plan','stage','motion','world-directives') if native else ('plan','stage','world-directives'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py','studio/project_factory.py'))
     r('actor-visibility','world','actor-visibility',direct=('motion','camera',*rigs),guards=tuple(arts) if native else (),workers=('world/visibility_worker.py',))
     r('actor-tracks','world','actor-state-tracks',direct=('plan','stage','motion','actor-plan','actor-visibility'),workers=('world/track_worker.py',))
-    r('air-roster','world','air-roster',direct=('plan','stage','world-directives'),workers=('world/plan_world.py','studio/project_factory.py'))
-    r('air-spec','world','air-spec',direct=('plan','stage','world-directives','air-roster'),workers=('world/plan_world.py','studio/project_factory.py'))
+    r('air-roster','world','air-roster',direct=('plan','stage','motion','world-directives') if native else ('plan','stage','world-directives'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py','studio/project_factory.py'))
+    r('air-spec','world','air-spec',direct=('plan','stage','motion','world-directives','air-roster') if native else ('plan','stage','world-directives','air-roster'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py','studio/project_factory.py'))
     r('air-tracks','world','air-tracks',direct=('motion','air-spec','air-roster'),workers=('world/track_worker.py',))
     r('prop-continuity','world','prop-continuity',direct=('plan','stage','motion','camera','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',optional=True,workers=('world/record_worker.py',))
     r('prop-production-review','world','data',mode='source')
@@ -533,6 +533,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
+    if character_mode!='supplied' and role in ('actor-plan','air-roster','air-spec','world-compile'):return 'approved-actor-state-plan' if role=='actor-plan' else 'approved-'+role
     if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
