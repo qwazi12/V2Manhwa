@@ -159,7 +159,7 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
         if type(c.get('count')) is int and c['count']>1:hold(id,'distinct-actor-roster','source group count exceeds one native actor identity; expand each person or prove distinct registered instance roster',group='actors',entity=id,detail=c['count'])
         if plan:
             op=plan['opening']['people'].get(id,{});post=op.get('posture');presence=plan.get('presence',{}).get(id,[])
-            if post not in ST.POSTURES:hold(id,'unsupported-initial-posture','native stage supports only explicit standing/crouching initial posture; cannot silently turn sitting/lying etc into idle',group='motion',entity=id,detail=post)
+            if post not in ST.POSTURES:hold(id,'unsupported-initial-posture','native stage supports explicit standing/crouching or calibrated single-actor seated support; cannot silently turn unsupported sitting/lying into idle',group='motion',entity=id,detail=post)
             if any(x.get('state')!='present' for x in presence):hold(id,'entry-exit-presence','current native solver requires continuous actor presence; actor arrival/departure must be physically represented',group='actors',entity=id,detail=presence)
     for id,o in props.items():conditional(id,'prop-identity','exact separate shape/material/mass/support/holder/interaction needed; no copied prop or arbitrary dimensions',group='props',entity=id,detail=dict(kind=o.get('kind') or o.get('sub'),owner=o.get('owner')))
     for id,p in places.items():

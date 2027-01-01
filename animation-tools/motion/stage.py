@@ -23,7 +23,7 @@ for _f in ('grey3d',):
 from motion3_clock import ClockError, MotionClock, exact_index, rational, integer          # noqa: E402
 
 FORMAT = 'stage-1'; HZ = [240, 1]; EXPORTS = (24, 48, 60)
-POSTURES = ('standing', 'crouching')
+POSTURES = ('standing', 'crouching','sitting')
 SIZES = ('extreme close-up', 'insert', 'close-up', 'medium', 'over-shoulder', 'full', 'wide', 'extreme wide'); ANGLES = ('eye', 'high', 'low')
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 # plan-2 verb -> the action of this engine. General body verbs only; a verb with no entry is listed as unresolved, never guessed.
@@ -69,6 +69,11 @@ def problems(stage, verbs=()):
         if not isinstance(p.get('skeleton'), str): P.append(f"{p['id']}: no skeleton is named")
         if not vec(p.get('at'), 2) or p.get('surface') not in surfaces or not number(p.get('facing')): P.append(f"{p['id']}: a place [x, z] on a surface of the stage and a facing are needed")
         if p.get('posture') not in POSTURES: P.append(f"{p['id']}: posture {p.get('posture')!r} is not built")
+    if any(p.get('posture')=='sitting' for p in stage['people']) or 'supported_posture' in stage:
+        try:
+            from motion import posture_stage as PS
+            PS.validate(stage)
+        except (ValueError,TypeError,KeyError,StopIteration,ArithmeticError) as e:P.append('supported posture: '+str(e))
     initial_hands={}
     for t in stage['things']:
         sh, at = t.get('shape') or {}, t.get('at') or {}
@@ -172,7 +177,7 @@ def from_plan(plan, layout=None):
     for p in people:
         authored=((L.get('people') or {}).get(p['id']) or {}).get('posture')
         if authored is not None and authored!=p['posture']:un.append(dict(field=f"people.{p['id']}.posture",why='layout posture contradicts exact source-plan opening; cannot substitute a supported pose'))
-        if p['posture'] not in POSTURES: un.append(dict(field=f"people.{p['id']}.posture",why='no supported initial standing/crouching posture is stated'))
+        if p['posture'] not in POSTURES: un.append(dict(field=f"people.{p['id']}.posture",why='no supported initial standing/crouching/seated posture is stated'))
         presence=(plan.get('presence') or {}).get(p['id'])
         cursor=0; valid=isinstance(presence,list) and bool(presence)
         if valid:
@@ -266,5 +271,12 @@ def from_plan(plan, layout=None):
                   axis=dict(left=s['axis'].get('left'), right=s['axis'].get('right')) if isinstance(s.get('axis'), dict) and s['axis'].get('left') and s['axis'].get('left')!=s['axis'].get('right') else None) for s in plan['shots']]
     wind = L.get('wind')
     if wind is None and any(a['verb'] == 'gust' for a in plan['actions']): un.append(dict(field='wind', why='the plan has wind but no speed or direction'))
-    return dict(format=FORMAT, hz=HZ, samples_n=n, people=people, things=things, objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'), dict) else L.get('objects') or [], surfaces=surfaces, wind=wind, requests=requests, shots=shots,
+    result=dict(format=FORMAT, hz=HZ, samples_n=n, people=people, things=things, objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'), dict) else L.get('objects') or [], surfaces=surfaces, wind=wind, requests=requests, shots=shots,
                 declared=dec + list(L.get('declared') or []), unresolved=un, source=dict(format=plan.get('format'), plan_sha256=plan.get('plan_sha256')))
+    if any(p.get('posture')=='sitting' for p in people) or 'seat_support' in L:
+        try:
+            from motion import posture_stage as PS
+            result['supported_posture']=PS.from_plan(plan,result,L.get('seat_support'))
+            result['declared'].append(dict(field='supported_posture',value=PS.RULE,reason='finite explicit seat-bearing mechanics; independent source calibration, chair volume/visual and human force certification still owed'))
+        except (ValueError,TypeError,KeyError,StopIteration,ArithmeticError) as e:un.append(dict(field='supported_posture',why=str(e)))
+    return result

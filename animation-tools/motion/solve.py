@@ -1043,6 +1043,23 @@ def stage_sha(stage): return hashlib.sha256(json.dumps(stage, sort_keys=True, se
 
 def solve(stage, skeletons):
     """-> (motion-3 data or None, refusals). The same stage and skeleton files always give the same bytes."""
+    if 'supported_posture' in stage or any(p.get('posture')=='sitting' for p in stage.get('people',[])):
+        try:
+            from motion import posture_stage as PS
+            from motion import supported_posture as SP
+            errs=ST.problems(stage)
+            if errs:raise ValueError('; '.join(errs))
+            spec=PS.validate(stage);p=stage['people'][0]
+            M,report=SP.solve(spec,skeletons[p['skeleton']])
+            M['parents']['stage']=stage_sha(stage)
+            M['declared']=list(stage.get('declared') or [])
+            M['unknown']=[dict(field='chair_volume_and_human_angular_dynamics',why='finite bearing/floor only; source chair volume and independently calibrated forces/visual proof remain owed')]
+            M['passed']={k:stage[k] for k in ('wind','tracks') if stage.get(k) is not None}
+            M['things']={stage['things'][0]['id']:dict(events=[],mass_kg=stage['things'][0]['mass']['value'])}
+            M['state']={p['id']:[dict(request=r['id'],i=r['i'],state='seated' if r['verb']=='idle' else 'sit-to-stand') for r in stage['requests']]}
+            M['solver'].update(shots=stage['shots'],independent_native_checks=dict(failed=0,review=report['strict_f3_reviews'],diagnostic_only=True),supported_posture_report=report)
+            return M,[]
+        except (ValueError,TypeError,KeyError,StopIteration,ArithmeticError) as e:return None,[dict(request=None,why='source supported posture refused: '+str(e)[:1200])]
     try: S = Solver(stage, skeletons)
     except Refused as x: return None, [x.record]
     except (TypeError,ValueError,KeyError,ArithmeticError,IndexError) as x: return None,[dict(request=None,why=f'stage/rig validation failed: {type(x).__name__}: {x}')]
