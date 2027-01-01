@@ -147,7 +147,7 @@ class Tests(unittest.TestCase):
                     if mode not in ('jobs','returns'):
                         allout=[o for d in deps for z in stages if z['id']==d for o in P.source_outputs(z,self.base,self.policy,ROOT)]
                         guardstage={ids[x] for x in v.guard_direct}
-                        if mode=='approved-render-request':guardstage.update(ids[x] for x in v.ancestors if x not in v.direct)
+                        if mode=='approved-render-request' and 'cel-returns' not in v.guard_direct:guardstage.update(ids[x] for x in v.ancestors if x not in v.direct)
                         guardids={o['id'] for z in stages if z['id'] in guardstage for o in P.source_outputs(z,self.base,self.policy,ROOT)}
                         if mode in ('intent','master'):
                             guardids.update(o['id'] for o in allout if o['kind']=='soundtrack' or (o['kind'] in ('sound-worker-pcm','local-sfx-stem-pcm') and not o['path'].endswith('/mix.wav')))
@@ -324,7 +324,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(q['film@24'].rate,24)
         for mode in ('wordless','spoken'):
             t=P.requirements('chapter-package',mode,['hero'],[24],character_mode='native-generated')
-            self.assertNotIn('coverage',t);self.assertIn('native-obligation-intent',t);self.assertFalse(t['native-obligation-intent'].optional);self.assertIn('native-obligation-intent',t['render-request'].guard_direct);self.assertIn('chapter-coverage',t)
+            self.assertNotIn('coverage',t);self.assertIn('native-obligation-intent',t);self.assertFalse(t['native-obligation-intent'].optional);self.assertIn('native-obligation-intent',t['render-request'].guard_direct);self.assertTrue({'cel-returns','background-observation'}<=set(t['render-request'].guard_direct));self.assertFalse({'cel-returns','background-observation'}&set(t['render-request'].direct));self.assertIn('chapter-coverage',t)
             v=t['chapter-coverage'];self.assertEqual(v.mode,'diagnostic')
             self.assertEqual(set(v.direct),{'source','character-source-context','series-research','original-plan' if mode=='spoken' else 'plan'})
             self.assertEqual(P.expected_coordinator('chapter-coverage',character_mode='native-generated'),'chapter-coverage')
