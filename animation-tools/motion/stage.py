@@ -516,7 +516,17 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         target = extra.get('target')
         if engine=='prop_route_leg':target=dict(thing=transport_actions[a['id']][1]['target'])
         if engine=='elevated_step':target=None
-        if target is None and a.get('target') and engine!='elevated_step':
+        source_place_idle=False
+        if engine=='idle' and a.get('target') in {p['id'] for p in plan['places']}:
+            try:
+                from motion import place_scope as PS
+                pp=next(p for p in people if p['id']==a['actor'])
+                if target is not None:raise ValueError('locative wait cannot carry an invented gaze/movement target')
+                source_place_idle=PS.idle_in_place(plan,a,pp['surface'])
+                if not source_place_idle:raise ValueError('no exact source named-place wait scope')
+            except (ValueError,KeyError,StopIteration,TypeError) as why:
+                un.append(dict(field=f"requests.{a['id']}.target",why=str(why)));continue
+        if target is None and a.get('target') and engine!='elevated_step' and not source_place_idle:
             kind = 'person' if a['target'] in {c['id'] for c in plan['characters']} else 'thing' if a['target'] in {p['id'] for p in plan['props']} else None
             if kind == 'person': target = dict(person=a['target'], part=extra.get('part'), patch=extra.get('patch'))
             elif kind == 'thing': target = dict(thing=a['target'])

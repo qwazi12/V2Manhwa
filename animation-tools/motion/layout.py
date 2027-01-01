@@ -268,6 +268,10 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
                 if other!=w and anchors[items[other]['anchor']]['surface']==anchors[goal]['surface'] and np.linalg.norm(dest-p)<items[w]['radius']+items[other]['radius']+gap-EPS:raise ReviewRequired(aid+' goal overlaps occupied metric footprint '+other)
             declared.append(dict(field='requests.'+aid+'.target',value=q['target'],reason='derived from registered goal region '+goal))
         elif v=='turn' and 'bearing_deg' in extra:q['target']=dict(facing=num(extra['bearing_deg'],aid+' bearing'))
+        elif v=='idle' and target in {p['id'] for p in plan['places']}:
+            from motion import place_scope as PS
+            require(PS.idle_in_place(plan,act,people[w]['surface']),aid+' exact source named-place idle scope required')
+            require(not ({'look_anchor','goal_anchor','bearing_deg'}&set(extra)),aid+' locative wait cannot add a gaze/movement override')
         elif target in cast:
             q['target']=dict(person=target)
             if v in ('reach','grab'):
