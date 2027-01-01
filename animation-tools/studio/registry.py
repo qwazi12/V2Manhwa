@@ -156,6 +156,7 @@ SUITES = {
     'f6_aligned_stair_roll_record':'regress/f6_aligned_stair_roll_record.py',
     'f6_stair_descent':'regress/f6_stair_descent.py',
     'f6_stair_descent_record':'regress/f6_stair_descent_record.py',
+    'f6_foot_clearance':'regress/f6_foot_clearance.py',
     'f_face_hand_proof': 'regress/f_face_hand_proof.py', 'f_optical_face_hand': 'regress/f_optical_face_hand.py', 'f_optical_mouth': 'regress/f_optical_mouth.py', 'f_mouth_frame_proof': 'regress/f_mouth_frame_proof.py', 'f_mouth_coverage': 'regress/f_mouth_coverage.py',
     'approved_adaptive_layout': 'regress/approved_adaptive_layout.py',
     'prop_production': 'regress/prop_production.py',

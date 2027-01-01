@@ -343,6 +343,7 @@ _HANG = 'the load arrives before the file, so the hold is not proven to carry an
 CONTROLS = {**PLAIN, 'braced slide': (slide, RATES, {'SUP-06': 'an authored slide always goes to a person, as in BLK-05'}), 'grip and pull': (pull, RATES, {'SUP-11': 'both stand, so how much the hold carries cannot be measured'}),
             'hanging from a hold': (hang, RATES, {'GRP-05': 'taking hold is before the file', 'GRP-07': _HANG, 'SUP-07': _HANG, 'SUP-08': _HANG, 'SUP-09': _HANG, 'SUP-11': _HANG})}
 MODEL = {f'SUP-{k:02}': 'the centre of mass comes from a table of body segments, not from this body' for k in (7, 8, 9, 10, 11)}
+MODEL['SUP-12']='legacy fixtures have no independently calibrated full material foot envelopes; non-overlapping measured patch proxy only' # remains NEEDS REVIEW
 GATES = dict(TMP=temporal, SUP=support, GRP=grasp)
 BUILT, JUDGED = {}, {}
 HZ, ODD = 240, 121                          # of the case that is running. The odd sample is on no 24, 48 or 60 frame

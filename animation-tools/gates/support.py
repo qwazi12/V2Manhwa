@@ -33,9 +33,10 @@ for folder in (HERE, HERE.parent / 'world'):
 import articulated_dynamics as AD, contact_wrench as CW
 import grasp, temporal as T
 from convex_solid import Solid
+import foot_clearance
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-13'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-14'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -838,7 +839,7 @@ def check(data, base=None):
     if not [c for c in C if c.get('mode') != 'slide']: none['SUP-05'] = 'nothing is claimed to stay in place on a surface'
     if not [c for c in C if c.get('mode') == 'slide']: none['SUP-06'] = 'no slide is claimed'
     if not [c for c in C if c.get('mode') in ('plant', 'slide')] and not [c for c in grasp.people(M) if c.get('mode') == 'grip']: none['SUP-11'] = 'no plant, slide or hold is claimed'
-    R = T.guarded(M, [('SUP-01', lambda: shapes(M, K)), ('SUP-02', lambda: sinking(M, K)), ('SUP-03', lambda: claims(M, K)+solid_grips(M,K)+supported_material_lifecycle(M,K)), ('SUP-04', lambda: unclaimed(M, K)), ('SUP-07', lambda: forces(M, K, U)), ('SUP-10', lambda: stopping(M, K)), ('SUP-11', lambda: loads(M, K, U))])
+    R = T.guarded(M, [('SUP-01', lambda: shapes(M, K)), ('SUP-02', lambda: sinking(M, K)), ('SUP-03', lambda: claims(M, K)+solid_grips(M,K)+supported_material_lifecycle(M,K)), ('SUP-04', lambda: unclaimed(M, K)), ('SUP-07', lambda: forces(M, K, U)), ('SUP-10', lambda: stopping(M, K)), ('SUP-11', lambda: loads(M, K, U)), ('SUP-12', lambda: foot_clearance.measure(M,K,hull))])
     return T.doubted(T.answered(M, R, REGISTRY, none, ('SUP-05', 'SUP-06', 'SUP-11') if any(f['rule'] == 'SUP-03' and f['verdict'] == 'FAIL' for f in R) else ()), asks)
 
 
@@ -856,6 +857,7 @@ REGISTRY = [
     _e('SUP-09', 'friction', 'actor or joined actors', 'samples', {'friction': AMAX / G, 'weak': WEAK, 'missing': FALL}, 'blocking.py AMAX; weak push engineering choice', _S, ['stop on ice', 'thrown sideways with no weight on the ground']),
     _e('SUP-10', 'stopping distance', 'actor', 'samples', {'a': AMAX}, 'blocking.py BLK-01', _S, ['instant stop']),
     _e('SUP-11', 'stated loads carry the body together', 'plant, slide or hold', 'contacts', {'room': ROOM, 'tilt_m': TILT, 'static_m': STATIC}, 'engineering choice', _S+['prop_calibration:test_finite_distributed_pressure_and_friction','prop_calibration:test_actual_two_source_work_orders'], ['prop_calibration:test_opposed_hand_and_shared_capacity','prop_calibration:test_source_observation_and_signature_scopes','prop_calibration:test_signed_author_separation','load of half the real one', 'loads that are all 0', 'loads that are all one body weight', 'loads twice the weight in all', 'all the load on the toes', 'all the load on one foot of two', 'a hold said to carry three times the one who hangs']),
+    _e('SUP-12', 'same-actor left/right material foot support footprints do not overlap', 'actor', 'samples', {'clearance_m':'actual calibrated material capsules and exact common-surface contact outlines; native quantization only'}, 'exact pinned material geometry; no generic same-foot/different-surface exemption', ['f6_foot_clearance:test_calibrated_separate_feet_and_distinct_surfaces','f6_foot_clearance:test_legacy_unmeasured_material_review'], ['f6_foot_clearance:test_actual_same_surface_bilateral_overlap_refused','f6_foot_clearance:test_corrupt_or_unknown_calibration_not_false_pass']),
 ]
 
 if __name__ == '__main__': T.main(check)
