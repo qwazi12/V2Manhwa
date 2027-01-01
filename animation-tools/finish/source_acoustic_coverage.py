@@ -9,7 +9,7 @@ from finish import sound_editorial as E,reviewed_sound as RS,sound_event_reuse a
 from world import record_worker as REC
 from narration import align as AL,source_review as SR
 from studio.manifest import Manifest
-RULES='source-acoustic-coverage-4'
+RULES='source-acoustic-coverage-5'
 # Additional source-language evidence, not an automatic sound classifier.
 # E already preserves familiar explicit acoustic vocabulary; preserve omitted
 # material/ambient words without duplicating exact spans or asserting sound.
@@ -130,7 +130,7 @@ def coverage(ed,docs,source,units,events,actions,obligations,narration=None,mean
     for q in contexts:
         u=q['source']['unit'];need(u in units,'foreign exact context source unit');ev=q.get('event');e=E0.get(ev)
         field=q['field'];lexical=bool(E.ACOUSTIC_CLAIM.search(units[u]['text']) or AMBIENT_WORDS.search(units[u]['text']))
-        context_review=lexical or field in ('negation','offscreen_state','state_place','prop_owner','prop_transfer','prop_retention','prop_refusal','support','condition','aperture','precipitation','residual_water','wind_state','precipitation_cessation','forced_grip_loss') or bool(e and e['family']!='no_intrinsic_sound')
+        context_review=lexical or field in ('negation','offscreen_state','state_place','prop_owner','prop_transfer','prop_retention','prop_refusal','support','condition','aperture','weather_fact','precipitation','residual_water','wind_state','precipitation_cessation','forced_grip_loss') or bool(e and e['family']!='no_intrinsic_sound')
         # Every world/source constraint appears once, including the fields
         # which the original environment acoustic subset did not retain.
         relation_rows.append(dict(id=q['id'],field=field,source=q['source'],entity=q['entity'],target=q.get('target'),value=q['value'],source_event=ev,
