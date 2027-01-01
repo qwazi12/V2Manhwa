@@ -201,7 +201,7 @@ def requirements(source_mode,audio_mode,cast,rates):
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
     # is an exact mandatory guard, not a source raster/selected candidate role.
-    r('renderer-executable','render','bloodshot-executable')
+    r('renderer-executable','render','bloodshot-executable',mode='supplied')
     r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1})
     r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),guards=('renderer-backend',),workers=('render/candidate_coordinator.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1})
     videos=[]
@@ -258,6 +258,19 @@ GATE_FLOOR={
 }
 OWNER_FLOOR={'playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
 REVIEWER_FLOOR={*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
+def finishing_gate_versions():
+    """Use actual shipped implementations, not old hardcoded rule strings.
+    Static scope still cannot confer machine/reviewer/owner approval."""
+    from render import worker as RW,raster_provenance as RPV,proof_on_record as RPO,bloodshot_layers as BL,isolated_backend as IB,candidate_coordinator as CC
+    from film import mux_coordinator as MC
+    import final_on_record as FIN
+    return {'bloodshot-executable':{'source-record':IB.RULES},
+        'bloodshot-backend':{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},
+        'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES},
+        'bloodshotlayers':{'bloodshot-pixels':BL.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
+        'bloodshot-render-candidate':{'bloodshot-render-worker':RW.RULES,'render-proof':RPO.RULES,'render-raster-provenance':RPV.RULES,'isolated-execution':CC.RULES},
+        'final-mux-intent':{'master-intent':MC.MW.RULES,'master-mux':'owner-master-1'},'film':{'final-decoded':FIN.RULES}}
+
 def scope_data(raw,pin,project_raw,project):
     need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
     s=strict(raw);exact(s,'format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary','production scope')
@@ -313,6 +326,11 @@ def project_structure(p,policy,root,home):
         available={o['id']:(d,o) for d in st.get('needs',[]) for o in out[d]}
         try:chosen=RUN.selected_inputs(st,roster)
         except ValueError as e:raise ContractError('wrong exact selected/guard inputs for '+i+': '+str(e)) from e
+        # Actual coordinator moves every selected implementation code record
+        # into guards after declared selection; preserve that effective role.
+        try:mode=RUN.coordinator_mode(st)
+        except ValueError:mode=None # explicit mode fault reported below
+        if mode in RUN.CODE_GUARD_MODES:chosen=[x for x in chosen if available[x][1]['kind']!='code']
         selected[i]={x:available[x] for x in chosen}
         guards[i]={x:v for x,v in available.items() if x not in selected[i]}
     return by,out,edges,closure(by,edges),selected,guards
@@ -334,7 +352,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     root=Path(root).resolve();home=Path(home or root).resolve();p=strict(project_raw);s=scope_data(scope_raw,scope_sha,project_raw,p)
     req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'])
     by,outs,edges,anc,selected,guards=project_structure(p,policy,root,home)
-    faults=[];holds=[];rows=[];mapped={};bound={}
+    faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions()
     def issue(code,role,detail,stage=None,hold=False):
         (holds if hold else faults).append(dict(code=code,role=role,stage=stage,detail=detail))
     for role,L in s['bindings'].items():
@@ -471,7 +489,8 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 for gate in GATE_FLOOR.get(k,set())-set(g):issue('REQUIRED_GATE_MISSING',role,f'{k}:{gate} missing from policy',i,hold=True)
                 for gate,rv in g.items():
                     if not isinstance(rv,str) or not rv or rv.startswith('not-'):issue('REQUIRED_GATE_NOT_BUILT',role,f'{k}:{gate} {rv}',i,hold=True)
-                    elif gate in OWNER_FLOOR and policy.get('human',{}).get(gate)!='owner':issue('OWNER_GATE_BYPASS',role,f'{k}:{gate} no current required owner role',i)
+                    elif gate in versions.get(k,{}) and rv!=versions[k][gate]:issue('STALE_GATE_VERSION',role,f'{k}:{gate} requires current {versions[k][gate]}, got {rv}',i,hold=True)
+                    if gate in OWNER_FLOOR and policy.get('human',{}).get(gate)!='owner':issue('OWNER_GATE_BYPASS',role,f'{k}:{gate} no current required owner role',i)
                     elif gate in REVIEWER_FLOOR and policy.get('human',{}).get(gate)!='reviewer':issue('REVIEWER_GATE_BYPASS',role,f'{k}:{gate} no current independent reviewer role',i)
                     elif gate not in policy.get('human',{}) and not routes.get(k,{}).get(gate):issue('MACHINE_ROUTE_MISSING',role,f'{k}:{gate} no actual route',i,hold=True)
             rows.append(dict(role=role,stage=i,department=v.department,mode=v.mode,rate=v.rate,outputs=o,declared_needs=st.get('needs',[]),selected_inputs=list(selected[i]),guard_inputs=list(guards[i])))

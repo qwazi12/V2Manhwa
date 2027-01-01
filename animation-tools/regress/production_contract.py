@@ -28,7 +28,7 @@ class Tests(unittest.TestCase):
         for role in order:
             v=self.req[role];i=ids[role];bindings[role]=[i]
             st=dict(id=i,department=v.department)
-            if v.mode in ('source','supplied'):
+            if v.mode=='source' or (v.mode=='supplied' and v.kinds[0][0] in set(self.policy['raw'])|set(self.policy.get('given',[]))):
                 k,n=v.kinds[0];self.assertEqual(n,1)
                 f=str(self.base/(i+'.json'));st.update(files=[f],kind=k,assets={f:{'sha256':source if role=='source' else 'a'*64,'is':'fixture metadata'}})
             else:
@@ -124,9 +124,18 @@ class Tests(unittest.TestCase):
         p=copy.deepcopy(self.policy);p['gates']['bloodshot-backend']={'backend':'bloodshot-isolated-backend-1','bloodshot-isolation':'bloodshot-isolation-1','bloodshot-execute':'bloodshot-execute-1'}
         p['human']['bloodshot-isolation']='owner';p['human']['bloodshot-execute']='reviewer'
         r=self.report(policy=p);self.has(r,'REVIEWER_GATE_BYPASS','renderer-backend');self.has(r,'OWNER_GATE_BYPASS','renderer-backend')
+    def test_stale_finishing_gate_version(self):
+        p=copy.deepcopy(self.policy);p['gates']['bloodshot-render-candidate']['bloodshot-render-worker']='obsolete'
+        self.has(self.report(policy=p),'STALE_GATE_VERSION','render-candidate',held=True)
     def test_wrong_native_raster_worker_declaration(self):
         st=self.st('actor-raster');st['makes'][0]['path']='rasters/unrelated.png'
         self.has(self.report(),'COORDINATOR_MODE_INVALID','actor-raster')
+    def test_finishing_code_moves_to_effective_guard(self):
+        st=self.st('actor-raster');source=dict(id='reviewed-helper',department='compositing',kind='code',files=[str(self.base/'helper.py')],assets={str(self.base/'helper.py'):{'sha256':'a'*64,'is':'fixture code reference'}})
+        self.project['stages'].insert(self.project['stages'].index(st),source);self.scope['auxiliary'].append(source['id'])
+        st['needs'].append(source['id']);st['inputs'].append('src:helper.py')
+        r=self.report();row=next(x for x in r['bound_rows'] if x['role']=='actor-raster')
+        self.assertTrue(r['shape_complete'],r['structural_faults']);self.assertIn('src:helper.py',row['guard_inputs']);self.assertNotIn('src:helper.py',row['selected_inputs'])
     def test_whole_guard_not_for_arbitrary_cli(self):
         x=self.st('camera');source=self.st('motion')['makes'][0]['id']
         allout=[o['id'] for dep in x['needs'] for st in self.project['stages'] if st['id']==dep for o in st.get('makes',[])]
@@ -189,6 +198,8 @@ class Tests(unittest.TestCase):
         with self.assertRaises(P.ContractError):self.report()
     def test_selecting_receipt_cannot_omit_required_motion_guard(self):
         m=self.st('motion');m['makes'].append(dict(id='motion-receipt',kind='report',path='motion-receipt.json'))
+        for st in self.project['stages']:
+            if m['id'] in st.get('needs',[]) and 'guard_inputs' in st:st['guard_inputs'].append('motion-receipt')
         c=self.st('camera')
         c['inputs']=[o['id'] for d in c['needs'] for z in self.project['stages'] if z['id']==d for o in z['makes'] if o['kind']!='motion']
         self.has(self.report(),'REQUIRED_ARTIFACT_SELECTION','camera')
