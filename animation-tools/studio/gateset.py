@@ -746,6 +746,8 @@ for _gate_map in ROUTES.values():
             _files.append('finish/final_feature_temporal.py')
         if any(x in _files for x in ('finish/face_hand_proof.py','finish/optical_face_hand.py','render/ordinary_prop_actor_semantics.py')) and 'assets/attached_prop_binding.py' not in _files:
             _files.append('assets/attached_prop_binding.py')
+        if any(x in _files for x in ('plan/story.py','plan/readings.py','plan/planner.py','plan/schema.py','plan/continuity_obligations.py','motion/layout.py','motion/stage.py')) and 'plan/passive_placement.py' not in _files:
+            _files.append('plan/passive_placement.py')
         if any(x in _files for x in ('render/native_layer_provenance.py','render/native_render_acquisition.py','render/optical_parts.py','render/ordinary_prop_scene_bridge.py','gates/rendered.py')) and 'render/actor_material_palette.py' not in _files:
             _files.append('render/actor_material_palette.py')
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
