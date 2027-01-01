@@ -29,6 +29,16 @@ class Tests(unittest.TestCase):
             j=CN.join_numerical(z,bundles,author);self.assertTrue(j['production_blocking']);self.assertEqual(j['global_frames'],z['new_frames']);self.assertTrue(all(e['diegetic_elapsed'] is None and e['transport'] is None for e in j['edits']))
             self.assertEqual([r['native_range'][0] for r in j['scenes']],[10*s['new_global_frames'][0] for s in z['scenes']]);self.assertEqual(j['exports'],{str(r):z['new_frames']*r//24 for r in (24,48,60)})
             with self.assertRaises(CN.Refused):CN.join_numerical(z,bundles[::-1],author)
+    def test_actual_single_canonical_scene_and_edit_join(self):
+        for name,who,verb,places,props,rig in [('larch','Mira','walks',['shop'],['cup'],'tall'),('beech','Niko','waits',['garden'],['basket'],'small')]:
+            P,R,q=self.source(name,who,verb,places,props)
+            a=CS.compile(P,q);self.assertEqual(len(a['scenes']),1);self.assertEqual(a['edits'],[])
+            z=CN.propose_schedule(P,R,q);self.assertEqual(z['status'],'NEEDS REVIEW',z['unresolved']);self.assertEqual(len(z['scenes']),1);self.assertEqual(z['edits'],[])
+            s=z['scenes'][0];self.assertEqual(s['panels'],a['scenes'][0]['panel_ids']);self.assertEqual([x['global_action'] for x in s['action_map']],[x['id'] for x in P['actions']])
+            metric=self.metric(s,verb=='walks',rig,0);author={s['scene']:dict(metric=metric,skeleton_paths={rig:self.rigs[rig]})};b=CN.numerical_scene(s,metric,{rig:self.rigs[rig]})
+            j=CN.join_numerical(z,[b],author);self.assertTrue(j['production_blocking']);self.assertEqual(j['global_frames'],z['new_frames']);self.assertEqual(j['edits'],[])
+            self.assertEqual(j['exports'],{str(r):z['new_frames']*r//24 for r in (24,48,60)})
+            with self.assertRaises(CN.Refused):CN.join_numerical(z,[],author)
     def test_frozen_short_scene_refuses_native_walk_and_fixed_duration_never_replanned(self):
         P,R,q=self.source('fir','Mira','walks',['shop','yard'],['cup','crate']);a=CS.compile(P,q);d=CN.compile(P,R,q,a);self.assertEqual(d['status'],'NEEDS REVIEW',d['unresolved'])
         s=d['scenes'][0];metric=self.metric(s,True,'tall',0)

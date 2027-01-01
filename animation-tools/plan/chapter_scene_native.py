@@ -118,7 +118,7 @@ def propose_schedule(P,R,q):
     """
     need(P['seconds_prov']['why'].startswith('natural '),'only an unmeasured natural draft can receive a new scene-aware duration proposal')
     need(P['reader']['events']==story.ledger(R) and P['reader'].get('relations')==R.get('relations') and not PP.validate_source_effects(P,R),'independent global reading differs')
-    ctx,rows,groups,holds=CI.visual_rows(P,q);need(len(groups)>1 and not [h for h in holds if h['code']!='SEPARATE_CANONICAL_LOCATION_SCENES_REQUIRE_NATIVE_SCENE_ASSEMBLY'],'scene scope ambiguous or not multiple locations')
+    ctx,rows,groups,holds=CI.visual_rows(P,q);need(bool(groups) and not [h for h in holds if h['code']!='SEPARATE_CANONICAL_LOCATION_SCENES_REQUIRE_NATIVE_SCENE_ASSEMBLY'],'scene scope ambiguous or no exact location')
     I=CS.names(P,ctx);A={x['id']:x for x in P['actions']};V=X.View(P);T=P['timing']['actions'];row={r['panel']:r for r in rows};result=[];un=[];at=0;all_ids=set()
     for n,g in enumerate(groups):
         sid=f'scene-{n+1:03d}';ids=[i for i,a in A.items() if a['unit'] in g['units']];need(ids and not all_ids.intersection(ids),'duplicated/missing scene actions');all_ids.update(ids)

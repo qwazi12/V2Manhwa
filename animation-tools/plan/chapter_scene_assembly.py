@@ -36,7 +36,7 @@ def compile(P,req,*,rates=RATES):
     need(P['status']=='COMPLETE' and not P['unresolved'] and not any(r['verdict']=='FAIL' for r in X.check(P)),'unresolved or invalid source plan')
     ctx,rows,groups,holds=CI.visual_rows(P,req)
     need(not [h for h in holds if h['code']!='SEPARATE_CANONICAL_LOCATION_SCENES_REQUIRE_NATIVE_SCENE_ASSEMBLY'],'unresolved canonical panel/source intent')
-    need(len(groups)>1,'separate scene assembly requires multiple location occurrences')
+    need(bool(groups),'canonical scene assembly requires at least one exact location occurrence')
     N=P['timing']['frames'];C=MotionClock(Fraction(240),N*10+1); T=P['timing']['actions'];I=names(P,ctx);U={x['unit']:x['panel'] for x in ctx['reader_unit_map']};R={r['panel']:r for r in rows};A={a['id']:a for a in P['actions']}; V=X.View(P)
     source_occurrence={}; action_scene={}; scenes=[];cross=[];cur=0
     for n,g in enumerate(groups):
