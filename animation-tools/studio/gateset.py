@@ -261,6 +261,15 @@ def precipitation_model_gate(c):
 def air_model_gate(c):
     from world import air_model_qualification as AQ
     return AQ.gate(c)
+def finite_occlusion_gate(c):
+    from world import finite_occlusion as FO
+    return FO.gate(c)
+def whole_prop_scene_gate(c):
+    from render import ordinary_prop_scene_bridge as SB
+    return SB.gate(c)
+def prop_visual_video_gate(c):
+    from film import ordinary_prop_visual_video as PV
+    return PV.gate(c)
 def source_performance_gate(c):
     from motion import source_performance as SF
     return SF.gate(c)
@@ -350,6 +359,9 @@ ROUTES={
  'air-model-calibration-request':{'air-model-request':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'air-model-calibration':{'air-model-qualification':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'prop-layer-rgba':{'prop-raster-source':(ordinary_prop_raster_gate,['render/ordinary_prop_raster.py','render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/raster_provenance.py','world/environment_art_returns.py','studio/media_authority.py','studio/manifest.py','assets/historical_character_archive.py'])},
+ 'finite-world-occlusion-candidate':{'finite-occlusion':(finite_occlusion_gate,['world/finite_occlusion.py','world/background_plan.py','world/environment_art_jobs.py','finish/native_guides.py','motion/stage.py','studio/manifest.py','studio/signer.py'])},
+ **{k:{g:(whole_prop_scene_gate,['render/ordinary_prop_scene_bridge.py','render/ordinary_prop_amodal.py','render/ordinary_prop_runtime.py','render/native_render_acquisition.py','render/native_layer_provenance.py','render/native_nonactor_observation.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])} for k,g in (('ordinary-prop-scene-frame-acquisition','scene-acquisition'),('ordinary-prop-scene-frame-proof','scene-frame'),('ordinary-prop-rendered','scene-rendered'))},
+ 'ordinary-prop-visual-video':{'delivered':(prop_visual_video_gate,['film/ordinary_prop_visual_video.py','film/visual_video.py','film/mux_worker.py','render/ordinary_prop_scene_bridge.py','render/ordinary_prop_amodal.py','render/ordinary_prop_runtime.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])},
  'source-performance-requirements':{'source-performance':(source_performance_gate,['motion/source_performance.py','motion/narrator_disposition.py','motion/stage.py','motion/performance.py','plan/schema.py','plan/planner.py','plan/story.py','studio/source_normalization.py','studio/plan_compilation.py','finish/speech_performance.py','narration/source_review.py','gates/rendered.py','studio/manifest.py','finish/production_cels.py','finish/production_cel_worker.py'])},
  'source-performance-treatment':{'source-treatment':(source_performance_gate,['motion/source_performance.py','motion/narrator_disposition.py','motion/stage.py','motion/performance.py','plan/schema.py','plan/planner.py','plan/story.py','studio/source_normalization.py','studio/plan_compilation.py','finish/speech_performance.py','narration/source_review.py','gates/rendered.py','studio/manifest.py','finish/production_cels.py','finish/production_cel_worker.py'])},
  'native-obligation-intent':{'native-obligations':(native_obligation_gate,['studio/native_obligation_intent.py','studio/obligations.py','finish/xsheet.py','finish/layerplan.py','finish/soundplan.py','grey3d/motion3_clock.py','studio/manifest.py','studio/signer.py'])},

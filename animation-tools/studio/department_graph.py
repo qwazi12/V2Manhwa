@@ -108,6 +108,18 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.FINITE_OCCLUSION_MODE:
+        from world import finite_occlusion as FO
+        need(set(params)=={'output_id'},'exact finite visibility diagnostic output identity')
+        return RUN.FINITE_OCCLUSION_WORKER,'world',[FO.declaration(params['output_id'])]
+    if mode in RUN.PROP_SCENE_MODES:
+        from render import ordinary_prop_scene_bridge as SB
+        need(set(params)==({'output_id'} if mode==SB.RENDERED else {'output_id','clock'}),'exact private whole prop scene output')
+        return RUN.PROP_SCENE_WORKER,'visual-qc',[SB.declaration(mode,params['output_id'],params.get('clock'))]
+    if mode==RUN.PROP_VISUAL_MODE:
+        from film import ordinary_prop_visual_video as PV
+        need(set(params)=={'output_id','fps'},'exact private prop visual output')
+        return RUN.PROP_VISUAL_WORKER,'render',[PV.declaration(dict(id=params['output_id'],kind=mode,path=f"prop-visual-{params['fps']}.mov",fps=params['fps']))]
     if mode in RUN.SOURCE_PERFORMANCE_MODES:
         from motion import source_performance as SF
         need(set(params)=={'output_id'},'exact source performance output identity')
@@ -540,6 +552,20 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode==RUN.FINITE_OCCLUSION_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(Counter(kinds[i] for i in selected)==Counter({'background-layout':1,'motion':1,'camera':1,'picture-plan':1,'environment-art-work-orders':1}) and set(selected)==available,'exact current finite source geometry scope')
+        if mode in RUN.PROP_SCENE_MODES:
+            from render import ordinary_prop_scene_bridge as SB
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};rec={i:(None,{'kind':k}) for i,k in kinds.items()}
+            SB.groups(rec,selected,mode);need(set(selected)==available,'exact distinct prop scene proof selection')
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
+            if mode!=SB.RENDERED:need(makes[0]['fps'] in rates,'native prop scene rate outside project')
+        if mode==RUN.PROP_VISUAL_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(Counter(kinds[i] for i in selected)==Counter({'ordinary-prop-render-candidate':1,'motion':1,'shot-plan':1,'ordinary-prop-amodal-complete':1}) and set(selected)==available,'exact independent prop visual scope')
         if mode==RUN.NATIVE_OBLIGATION_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

@@ -63,3 +63,5 @@ def gate(c):
             V.readback(p,movie,tools,d['fps'],size,rows,time.monotonic()+1800,mode=MODE)
         need(PC.exact(c.m,c,c.id)==rec,'current prop visual closure changed');return [row('PASS','all independently decoded RGB/PTS prop clip frames match')]
     except Exception as e:return [row('NEEDS REVIEW' if isinstance(e,PC.Hold) or 'authorized' in str(e) else 'FAIL',e)]
+
+REGISTRY=[dict(id='PVV-01',family='ordinary-prop-video',department='final',purpose='actual independent visual-only native RGB and exact clock readback of current distinct prop candidate',applies_to=['studio'],inputs=['ordinary-prop-render-candidate','motion','shot-plan','ordinary-prop-amodal-complete'],unit='frames',tolerance='exact current decoded RGB/PTS frame roster; no audio or semantic approval',tolerance_source='actual current candidate and pinned independent codec/inspection scope',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual authorized prop visual media/codec/backend not enrolled',faults=['f_ordinary_prop_scene_bridge:test_visual_roster_clock_and_foreign','f_ordinary_prop_scene_bridge:test_no_source_read'])]

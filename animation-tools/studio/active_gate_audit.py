@@ -17,6 +17,11 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'finite-world-occlusion-candidate/finite-occlusion':('world/finite_occlusion.py',('FINITE-OCCLUSION-01','FINITE-OCCLUSION-02')),
+    'ordinary-prop-scene-frame-acquisition/scene-acquisition':('render/ordinary_prop_scene_bridge.py','OPS-01'),
+    'ordinary-prop-scene-frame-proof/scene-frame':('render/ordinary_prop_scene_bridge.py','OPS-02'),
+    'ordinary-prop-rendered/scene-rendered':('render/ordinary_prop_scene_bridge.py','OPS-03'),
+    'ordinary-prop-visual-video/delivered':('film/ordinary_prop_visual_video.py','PVV-01'),
     'source-performance-requirements/source-performance':('motion/source_performance.py','SPREQ-01'),
     'source-performance-treatment/source-treatment':('motion/source_performance.py',('SPT-01','SPT-02')),
     'native-obligation-intent/native-obligations':('studio/native_obligation_intent.py','NOI-01'),

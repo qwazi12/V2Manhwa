@@ -398,6 +398,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # binding gap is reported separately below. Never pretend ancestry proves
     # that renderer actually consumed the pixels.
     if native:r('native-obligation-intent','quality','native-obligation-intent',direct=('plan','motion','exposure','picture','sound-plan'),workers=('studio/native_obligation_intent.py',),exact_parents={'plan-2':1,'motion':1,'xsheet':1,'picture-plan':1,'sound-plan':1})
+    if native:r('finite-world-occlusion-candidate','world','finite-world-occlusion-candidate',direct=('background-layout','motion','camera','picture','environment-art-work-orders'),mode='diagnostic',optional=True,workers=('world/finite_occlusion.py',),exact_parents={'background-layout':1,'motion':1,'camera':1,'picture-plan':1,'environment-art-work-orders':1})
     r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join','native-obligation-intent','source-performance-requirements') if native else ()),*(('approved-chapter-coverage',) if chapter else ())),workers=('render/request_production.py',))
     if native:
         r('prop-render-work','render','prop-render-work',direct=('render-request','background-layout','prop-continuity-production','stage','actor-tracks','environment-props'),workers=('render/prop_render_work.py',))
@@ -435,6 +436,13 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('ordinary-prop-amodal-acquisition','visual-qc','ordinary-prop-amodal-acquisition',direct=('ordinary-prop-amodal-capability',),any_=('ordinary-prop-amodal-job',),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-capability':1})
         r('ordinary-prop-amodal-proof','visual-qc','ordinary-prop-amodal-proof',any_=('ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition'),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-acquisition':1})
         r('ordinary-prop-amodal-complete','visual-qc','ordinary-prop-amodal-complete',direct=('ordinary-prop-render-candidate','prop-raster-request-set','ordinary-prop-amodal-proof','native-prop-contact-force-proof'),optional=True,workers=('render/ordinary_prop_amodal.py',))
+        prop_scene=('render-request','motion','camera','picture','ordinary-prop-ledger','prop-raster-request-set','ordinary-prop-render-candidate','ordinary-prop-amodal-complete')
+        r('ordinary-prop-scene-frame-acquisition','visual-qc','ordinary-prop-scene-frame-acquisition',direct=(*prop_scene,'native-observer-capability'),many=True,optional=True,workers=('render/ordinary_prop_scene_bridge.py',))
+        r('ordinary-prop-scene-frame-proof','visual-qc','ordinary-prop-scene-frame-proof',direct=prop_scene,any_=('ordinary-prop-scene-frame-acquisition',),many=True,optional=True,workers=('render/ordinary_prop_scene_bridge.py',))
+        clips=[]
+        for f in RATES:
+            clips.append(r(f'ordinary-prop-visual-video@{f}','render','ordinary-prop-visual-video',direct=('ordinary-prop-render-candidate','motion','shots','ordinary-prop-amodal-complete'),rate=f,optional=True,workers=('film/ordinary_prop_visual_video.py',),exact_parents={'ordinary-prop-render-candidate':1,'motion':1,'shot-plan':1,'ordinary-prop-amodal-complete':1}))
+        r('ordinary-prop-rendered','visual-qc','ordinary-prop-rendered',direct=(*prop_scene,'ordinary-prop-scene-frame-proof',*clips),optional=True,workers=('render/ordinary_prop_scene_bridge.py',))
     r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
@@ -515,6 +523,8 @@ GATE_FLOOR={
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'approved-native-state-join':{'native-state-join'},
+ 'finite-world-occlusion-candidate':{'finite-occlusion'},
+ 'ordinary-prop-scene-frame-acquisition':{'scene-acquisition'},'ordinary-prop-scene-frame-proof':{'scene-frame'},'ordinary-prop-rendered':{'scene-rendered'},'ordinary-prop-visual-video':{'delivered'},
  'source-performance-requirements':{'source-performance'},'source-performance-treatment':{'source-treatment'},
  'native-obligation-intent':{'native-obligations'},
  'native-prop-contact-force-proof':{'contact-force'},
@@ -671,7 +681,8 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
-    if role in ('source-performance-requirements','source-performance-treatment','native-obligation-intent','native-prop-contact-force-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
+    if role.startswith('ordinary-prop-visual-video@'):return 'ordinary-prop-visual-video'
+    if role in ('finite-world-occlusion-candidate','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-rendered','source-performance-requirements','source-performance-treatment','native-obligation-intent','native-prop-contact-force-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
     if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'
@@ -747,7 +758,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role.startswith('film@'):return 'master'
     return None
 
-ORDINARY_PROP_CHAIN=('ordinary-prop-raster','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-amodal-capability','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','native-prop-contact-force-proof')
+ORDINARY_PROP_CHAIN=('ordinary-prop-raster','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-amodal-capability','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','native-prop-contact-force-proof','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-rendered',*(f'ordinary-prop-visual-video@{f}' for f in RATES))
 def ordinary_prop_chain_missing(bound):
     """A prop-aware production branch is optional only as a whole. Once
     selected it cannot erase its dependent independent evidence by omitting
@@ -830,7 +841,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 for x in st.get('makes',[]):
                     if x['kind'] in OPT.SCOPED and (x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][0]!=x['frames'][1] or not x.get('shot')):
                         issue('OPTICAL_NATIVE_SCOPE',role,'exact declared rate, shot and inclusive native tick required',i)
-            elif role in ('ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','face-hand-frame-proof','mouth-frame-proof','native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
+            elif role in ('ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','face-hand-frame-proof','mouth-frame-proof','native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
                 for x in st.get('makes',[]):
                     if x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][1]!=x['frames'][0]+1 or not x.get('shot'):
                         issue('NATIVE_OBSERVATION_SCOPE',role,'exact per-native-tick shot and delivery rate required',i)
