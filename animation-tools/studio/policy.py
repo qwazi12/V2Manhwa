@@ -284,7 +284,7 @@ POLICY=dict(
   'approved-continuity-compile':{'approved-continuity-compile':'approved-continuity-compile-3'},
   'prop-render-work':{'prop-render-work':'prop-render-work-1'},
   'prop-layer-scope':{'prop-layer-scope':'prop-layer-scope-1'},
-  'approved-native-state-join':{'native-state-join':'approved-native-state-join-1'},
+  'approved-native-state-join':{'native-state-join':'approved-native-state-join-2'},
   'prop-layer-rgba':{'prop-raster-source':'ordinary-prop-raster-1'},
   'ordinary-prop-ledger':{'prop-layer-ledger':'ordinary-prop-ledger-2'},
   'ordinary-prop-scene':{'prop-scene':'ordinary-prop-proof-2'},
