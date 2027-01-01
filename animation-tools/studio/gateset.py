@@ -117,7 +117,7 @@ from world import chapter_scene_world_record as CWR
 from series import chapter_coverage_record as CHC
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from series import research_record as SERSEARCH,research_continuity as SERHIST
-from motion import narrator_disposition as ND,native_turn_record as NTURN,elevated_step_record as ESTEP,native_turn_authority as NTSA,grounded_jump_record as GJUMP,grounded_jump_authority as GJA,grounded_jump_force as GJF,seat_cycle_record as SCYCLE
+from motion import narrator_disposition as ND,native_turn_record as NTURN,elevated_step_record as ESTEP,native_turn_authority as NTSA,grounded_jump_record as GJUMP,grounded_jump_authority as GJA,grounded_jump_force as GJF,grounded_jump_force_diagnostics as GD,seat_cycle_record as SCYCLE
 from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW,mouth_frame_proof as MFP,mouth_coverage as MCV,mouth_source_requirements as MSR,face_hand_proof as FHP,face_hand_coverage as FHC,optical_face_hand as OFH,optical_mouth as OMC
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
@@ -258,6 +258,7 @@ ROUTES={
  NTURN.PROOF:{'turn-proof':(NTURN.replay,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
  NTSA.KIND:{NTSA.SG:(NTSA.gate,NATIVE+['motion/native_turn_authority.py','motion/native_turn_source_lifecycle.py','motion/native_turn_record.py','motion/native_turn_worker.py','world/state_gate.py','studio/manifest.py','studio/signer.py'])},
  ESTEP.KIND:{'elevated-step':(ESTEP.gate,NATIVE+['motion/foot_roll.py','motion/elevated_step_record.py','motion/elevated_step.py','motion/worker.py','motion/stage.py','motion/solve.py','character/skeleton.py','world/contact_wrench.py','world/state_gate.py','gates/support.py','gates/temporal.py','gates/grasp.py'])},
+ GD.KIND:{'force-diagnosis':(GD.gate,NATIVE+['motion/grounded_jump_force_diagnostics.py','motion/grounded_jump_force.py','motion/grounded_jump_motion.py','motion/grounded_jump_authority.py','world/body_parcels.py','world/prop_calibration.py','gates/support.py','gates/temporal.py','world/contact_wrench.py'])},
  GJF.WORK:{GJF.W_GATE:(GJF.gate,NATIVE+['motion/grounded_jump_force.py','motion/grounded_jump_motion.py','motion/grounded_jump_authority.py','world/body_parcels.py','world/prop_calibration.py','gates/support.py','gates/temporal.py','world/contact_wrench.py'])},
  GJF.REVIEW:{GJF.R_GATE:(GJF.gate,NATIVE+['motion/grounded_jump_force.py','motion/grounded_jump_motion.py','motion/grounded_jump_authority.py','world/body_parcels.py','world/prop_calibration.py','gates/support.py','gates/temporal.py','world/contact_wrench.py'])},
  GJF.PROOF:{GJF.P_GATE:(GJF.gate,NATIVE+['motion/grounded_jump_force.py','motion/grounded_jump_motion.py','motion/grounded_jump_authority.py','world/body_parcels.py','world/prop_calibration.py','gates/support.py','gates/temporal.py','world/contact_wrench.py'])},

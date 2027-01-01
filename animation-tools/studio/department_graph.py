@@ -125,6 +125,10 @@ def declaration(mode,sid,params):
         from motion import approved_native as AN
         need(set(params)=={'output_id'},'exact approved native geometry role')
         return RUN.APPROVED_NATIVE_WORKER,{'approved-native-stage':'layout','approved-native-motion':'motion','approved-native-camera':'camera'}[mode],[AN.declaration(mode,params['output_id'])]
+    if mode==RUN.GROUND_JUMP_DIAG_MODE:
+        from motion import grounded_jump_force_diagnostics as GD
+        need(set(params)=={'output_id'},'exact native force failure localization role')
+        return RUN.GROUND_JUMP_DIAG_WORKER,'motion',[GD.declaration(params['output_id'])]
     if mode in RUN.GROUND_JUMP_FORCE_MODES:
         from motion import grounded_jump_force as GJF
         need(set(params)=={'output_id'},'exact native jump force record role')
@@ -704,7 +708,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
+        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         by[sid]=st;out[sid]=PC.source_outputs(st,home,policy,root)
