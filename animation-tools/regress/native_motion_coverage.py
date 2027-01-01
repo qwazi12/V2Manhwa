@@ -26,6 +26,10 @@ class Tests(unittest.TestCase):
         for k in (0,1):
             m,project,pack,g,fs,policy,p,s,d,rs=self.make(k);before=O.reconcile(g,fs,self.reg,m.trust,m.ledger());a,b,c,n=NM.current(m,project,pack,g,self.reg,policy,fs)
             self.assertTrue(b,b);self.assertTrue(c);self.assertTrue(n);actor=next(iter(d['skeletons']));self.assertTrue({('TMP-01','motion'),('TMP-01',actor),('TMP-03',actor),('TMP-11',actor)}<=set(b));self.assertTrue(any(rule=='SUP-01' for rule,_ in b));ground=NM.scope(p,s,d)['ground']
+            from grey3d.motion3_clock import MotionClock
+            clock=MotionClock.from_motion(d);self.assertEqual(clock.terminal_i,720)
+            for rate in (24,48,60):
+                native=list(clock.full_export(rate));self.assertEqual(len(native),rate*3);self.assertNotIn(clock.terminal_i,native)
             self.assertTrue(ground);self.assertTrue(all(('SUP-03','native-contact/'+i) in b for i in ground),set(ground)-{x[1].removeprefix('native-contact/') for x in b if x[0]=='SUP-03'})
             self.assertFalse(any(f.get('verdict')=='FAIL' or f.get('verdict')=='NEEDS REVIEW' for f in c.values()));self.assertFalse(any(x[0]=='SUP-05' for x in b));self.assertTrue(any(f['rule']=='SUP-11' and f['verdict']=='NEEDS REVIEW' for f in fs))
             after=O.reconcile(a,fs,self.reg,m.trust,m.ledger(),native_motion=(b,c));self.assertNotEqual(after['verdict'],'PASS')

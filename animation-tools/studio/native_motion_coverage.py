@@ -164,9 +164,12 @@ def current(m,project,pack,plan,registry,policy,findings):
         P=W.exact_json(m.file(pid).read_bytes(),'native source plan');S=W.exact_json(m.file(sid).read_bytes(),'native stage');M=W.exact_json(m.file(mid).read_bytes(),'native motion');need(PC.same(P,pack['plan']) and PC.same(M,pack['movement']),'legacy view not from exact current native files')
         need({A[i]['sha256'] for i in rigs}=={x['sha256'] for x in M['skeletons'].values()} and len(rigs)==len({A[i]['sha256'] for i in rigs}),'missing/foreign selected current native rigs')
         rows=[]
+        from gates import temporal as T,support as SUP,grasp as GRP
+        bodies=GS.bodies
+        expected={'temporal':(T.RULES,bodies.g_temporal),'support':(SUP.RULES,bodies.g_support),'grasp':(GRP.RULES,bodies.g_grasp)}
         for gate in ('temporal','support','grasp'):
             rv=policy['gates'].get('motion',{}).get(gate);route=GS.routed('motion',gate)
-            if not rv or not route:continue
+            if not rv or not route or (rv,route[0])!=expected[gate]:continue
             found=GS.witness_rows(m,mid,ma['version'],ma['fp'],gate,rv)
             if found:
                 live=[{k:v for k,v in q.items() if k not in ('gate','not_run')} for q in findings if q.get('gate')==gate and not q.get('not_run') and q.get('evidence',{}).get('artifact')==mid]
