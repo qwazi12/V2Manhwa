@@ -28,6 +28,11 @@ class Tests(unittest.TestCase):
             f=Path(numeric_skeleton(base,i));d=json.loads(f.read_text());sheet=put('sheet-'+i,'character-sheet',dict(format='character-sheet-1',character=d['character'],fixture_note='NOT approved visual art; numeric test only'))
             d['fixture']=False;d['sheet']['sha256']=W.sha(sheet.file.read_bytes());f.write_bytes(W.canon(d)+b'\n');paths[i]=str(f)
             put('rig-'+i,'skeleton',f.read_bytes(),['sheet-'+i]);put('art-'+i,'articulation',dict(format='articulation-1',fixture_note='mocked upstream visual readiness only'),['sheet-'+i,'rig-'+i]);rigs.append('rig-'+i);sheets.append('sheet-'+i);arts.append('art-'+i)
+        # Geometry-only disposable fixture. Actual adopted source actor
+        # mapping is verified separately by f_adopted_actor_binding.
+        put('fixture-design-jobs','design-job-set',{});adoptions=[]
+        for i in rigs:
+            a='fixture-adoption-'+i;put(a,'candidate-design-adoption',{});adoptions.append(a)
         pb,c,ss=contract(p,case,paths);self.assertEqual(pb,m.file('plan').read_bytes())
         anchors=copy.deepcopy(c['anchors'])
         for a in anchors.values():
@@ -60,7 +65,7 @@ class Tests(unittest.TestCase):
             path=h/'.staging'/('fixture-'+str(os.getpid()))/(i+'-1');path.mkdir(parents=True)
             module.stage_metadata(m,R,project,selected,guards,path,o,mode=mode,code_only=False)
             return put(i,o['kind'],(path/o['path']).read_bytes(),selected,guards)
-        review=stage(A,A.REVIEW,'review',['story','plan','src-record','kit','bindings','props','claims','calibration',*rigs],arts)
+        review=stage(A,A.REVIEW,'review',['story','plan','src-record','kit','bindings','props','claims','calibration','fixture-design-jobs',*adoptions,*rigs],arts)
         d=A.CEL.read(review.file)
         for gate,rule,who in [(A.OWNER,A.OWNER_RULE,'fixture-owner'),(A.REVIEWER,A.SRC_RULE,'fixture-reviewer')]:
             m.record('review',gate,'PASS',A.decision(gate,d),rule,by=sign[who])
@@ -70,7 +75,7 @@ class Tests(unittest.TestCase):
     def test_actual_walk_stage_motion_hold(self):
         cases=[dict(text='A courier walks along a stone path.',actors={'courier':('tall',0,0,0)},props={},route=('path',0,.4)),dict(text='A clerk walks along a wooden hallway.',actors={'clerk':('small',0,0,0)},props={},route=('hallway',0,.3))]
         for case in cases:
-            with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'):
+            with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'),patch.object(A,'current_actor_bindings',return_value=[]):
                 m,p,put,stage,rigs,sheets,arts=self.fixture(case)
                 ctx=stage(N,N.STAGE,'stage',['plan','layout'],[]);self.assertEqual(NG.stage(ctx)[0]['verdict'],'PASS',NG.stage(ctx))
                 self.assertEqual(A.CEL.read(ctx.file)['declared'],A.CEL.read(m.file('layout'))['layout']['declared'])
@@ -92,7 +97,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(N.motion_bound(q)['verdict'],'FAIL')
                 with self.assertRaises(Exception):stage(N,N.CAMERA,'camera-foreign',['plan','stage','motion',*rigs],arts)
     def test_unreviewed_phase_and_idle_hold(self):
-        with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'):
+        with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'),patch.object(A,'current_actor_bindings',return_value=[]):
             m,p,put,stage,rigs,sheets,arts=self.fixture(dict(text='A clerk waits.',actors={'clerk':('small',0,0,0)},props={}),wait=True)
             P=A.CEL.read(m.file('plan'));L=A.CEL.read(m.file('layout'));bad=copy.deepcopy(L);bad['layout']['requests']['a01']['motion_phases']={}
             with self.assertRaises(Exception):N.stage_scope(P,bad)

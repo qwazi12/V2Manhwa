@@ -20,7 +20,7 @@ class Test(unittest.TestCase):
         f=F.Tests();self.addCleanup(f.doCleanups);return f.fixture(cases[k],respiration=configs[k])
     def test_two_actual_calibrated_walks(self):
         for k in (0,1):
-            with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'):
+            with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'),patch.object(A,'current_actor_bindings',return_value=[]):
                 m,p,put,stage,rigs,sheets,arts=self.fixture(k)
                 s=stage(N,N.STAGE,'stage',['plan','layout'],[]);self.assertEqual(NG.stage(s)[0]['verdict'],'PASS',NG.stage(s))
                 q=stage(N,N.MOTION,'motion',['plan','layout','stage',*rigs,*sheets,*arts,'segment-model'],[])
@@ -34,7 +34,7 @@ class Test(unittest.TestCase):
                 c=stage(N,N.CAMERA,'camera',['plan','stage','motion',*rigs],arts);f=motion_camera.gate(c);self.assertFalse(any(z['verdict']=='FAIL' for z in f),f)
                 self.assertEqual(A.CEL.read(c.file)['samples_n'],M['samples_n'])
     def test_exact_scope_forgery_and_frozen_native(self):
-        with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'):
+        with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'),patch.object(A,'current_actor_bindings',return_value=[]):
             m,p,put,stage,rigs,sheets,arts=self.fixture(0)
             s=stage(N,N.STAGE,'stage',['plan','layout'],[]);S=A.CEL.read(s.file);a=S['people'][0]['id'];raw=m.file(rigs[0]).read_bytes()
             for field,value in [('phase_rad',99),('rig_sha256','0'*64),('source',{}),('torso_length_m',.4)]:
