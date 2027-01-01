@@ -5,11 +5,11 @@ waiver, new raw source root, source re-sign or production clearance is created.
 The signed authority successor is narrowly scoped to exact source/calibration
 records and actual current independently reproduced native motion.
 """
-import json,hashlib,sys
+import json,hashlib,sys,re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
-from motion import native_turn_record as NT,worker as W
+from motion import native_turn_record as NT,worker as W,native_turn_source_lifecycle as LC
 from studio.manifest import Manifest,record_fingerprint,dependency_refs
 REVIEW='native-turn-source-review';OWNER='native-turn-owner-calibration';KIND='native-turn-source-authority'
 FORMAT=KIND+'-1';EVIDENCE='native-turn-calibration-evidence-1'
@@ -92,6 +92,8 @@ def scope(m,ids):
     need(set(evidence)==set(ROLES),'missing calibration role')
     _,rd=read(m,rig['id'],'skeleton')
     fixture=rd.get('fixture') is not False or PL.get('reader',{}).get('recorded_as')!='live' or any(v['source_class']!='MEASURED_CALIBRATION' for v in evidence.values())
+    lifecycle=LC.compare(PL,L['layout'],w,M)
+    need(fixture or lifecycle['status']=='MATCH','measured source authority blocked: actual native acquisition/support/release contradicts exact source effect boundaries')
     # Exact source/rig review cannot be claimed from synthetic data. For
     # measured scope, actual current approved source-plan and skeleton checks
     # are required in addition to both signatures.
@@ -100,10 +102,13 @@ def scope(m,ids):
         import policy as POL
         for k,g in ((roles['plan-2'],'plan'),(rig['id'],'skeleton')):
             rv=POL.POLICY['gates'][m.d['artifacts'][k]['kind']][g];actual.append(live(m,k,g,rv));need(m.d['artifacts'][k]['draft'] is False,'draft source plan/rig not actual owner calibration')
-    return dict(author=a,proof=p,plan=A['plan'],layout=A['layout'],stage=st,motion=mo,rigs=rigs,original_author_parents=A['parents'],original_proof_parents=P['parents'],source_scope_sha256=digest(m.d['source']['scope']),actor=actor,object=obj,source_witness=w,metric_intent_sha256=C['author']['intent_sha256'],native_window=C['author']['absolute_native_i'],calibration=evidence,technical=[live(m,ai,'turn-author',NT.RULES),live(m,pi,'turn-proof',NT.PROOF_RULES)],actual_source_checks=actual,scope_class='SYNTHETIC_CONTROL' if fixture else 'MEASURED_CALIBRATION')
+    return dict(author=a,proof=p,plan=A['plan'],layout=A['layout'],stage=st,motion=mo,rigs=rigs,original_author_parents=A['parents'],original_proof_parents=P['parents'],source_scope_sha256=digest(m.d['source']['scope']),source_permission_sha256=digest(m.d['source']),source_contact_lifecycle=lifecycle,source_reader_names=[x['name'] for x in PL['reader'].get('readers',[])],actor=actor,object=obj,source_witness=w,metric_intent_sha256=C['author']['intent_sha256'],native_window=C['author']['absolute_native_i'],calibration=evidence,technical=[live(m,ai,'turn-author',NT.RULES),live(m,pi,'turn-proof',NT.PROOF_RULES)],actual_source_checks=actual,scope_class='SYNTHETIC_CONTROL' if fixture else 'MEASURED_CALIBRATION')
 def review_payload(m,ids,observations):
     q=scope(m,ids);need(type(observations) is dict and set(observations)==set(REVIEW_AREAS),'independent reviewer must cover each source semantic/metric/native area')
-    for k,r in observations.items():exact(r,'decision observed','review observation');need(r['decision']=='CONFIRMED_EXACT_SCOPE' and text(r['observed']),'reviewer has not confirmed exact '+k)
+    for k,r in observations.items():
+        exact(r,'decision observed','review observation')
+        want='FIXTURE_MISMATCH_ACKNOWLEDGED' if k=='native-motion' and q['scope_class']=='SYNTHETIC_CONTROL' and q['source_contact_lifecycle']['status']!='MATCH' else 'CONFIRMED_EXACT_SCOPE'
+        need(r['decision']==want and text(r['observed']),'reviewer has not explicitly confirmed or acknowledged exact '+k)
     return dict(format=REVIEW+'-1',scope=q,observations=observations,production_eligible=False)
 def review_row(m,i):
     _,r=read(m,i,REVIEW);exact(r,'format scope observations production_eligible','invalid typed source reviewer record');need(m.d['artifacts'][i]['draft'] is False,'draft reviewer response cannot establish source scope')
@@ -115,6 +120,8 @@ def signed(m,i,gate,version,role,row):
     return v
 def owner_payload(m,ids,observations):
     ids=data_ids(m,ids);ri=one(m,ids,REVIEW);base=[i for i in ids if i!=ri];q=scope(m,base);exact_parent_roles(m,ri,base);rr=review_row(m,ri);rv=signed(m,ri,RG,RR,'reviewer',rr)
+    norm=lambda x:re.sub(r'\W+','',str(x).casefold())
+    need(norm(rv['by']) not in {norm(n) for n in q['source_reader_names']},'source authority reviewer cannot be one of original independent readers')
     need(type(observations) is dict and set(observations)==set(ROLES),'owner must explicitly confirm each material calibration role')
     for k,r in observations.items():
         exact(r,'decision evidence_sha256 observed','owner calibration observation');need(r['decision']=='CONFIRMED_EXACT_CALIBRATION_SCOPE' and r['evidence_sha256']==q['calibration'][k]['pin']['sha256'] and text(r['observed']),'owner calibration not exact current role '+k)
@@ -143,7 +150,9 @@ def production_hold(m,ids,makes):
     for i in ids:
         if A[i]['kind']!='motion':continue
         stages=[p['id'] for p in A[i]['parents'] if A[p['id']]['kind']=='stage']
-        if not any('native_loaded_turn' in read(m,s,'stage')[1] for s in stages):continue
+        try:is_turn=any('native_loaded_turn' in read(m,s,'stage')[1] for s in stages)
+        except (ValueError,KeyError,TypeError,OSError):is_turn=False
+        if not is_turn:continue
         ok=[]
         for j in ids:
             if A[j]['kind']!=KIND:continue

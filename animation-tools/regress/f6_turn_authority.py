@@ -36,7 +36,7 @@ class Tests(unittest.TestCase):
         ids={'plan':'plan','layout':'layout','geometry':'geometry','angular':'angular','body':'body','intent':'intent','feet':'feet','model':'model'}
         reg('selection','data',dict(format=NW.SELECT,roles={k:sel(v) for k,v in ids.items()},rigs={key:sel('rig')}))
         code=[]
-        for f in ('motion/native_turn_worker.py','motion/native_loaded_turn.py','motion/loaded_turn_author.py','plan/loaded_turn_source.py','world/rigid_angular.py','world/body_parcels.py','motion/solve.py','world/loaded_turn_transport.py','motion/native_turn_authority.py'):
+        for f in ('motion/native_turn_worker.py','motion/native_loaded_turn.py','motion/loaded_turn_author.py','plan/loaded_turn_source.py','world/rigid_angular.py','world/body_parcels.py','motion/solve.py','world/loaded_turn_transport.py','motion/native_turn_authority.py','motion/native_turn_source_lifecycle.py'):
             i='code:'+f;m.register(i,'code',str(R/f));code.append(i)
         def entry(i):
             a=m.d['artifacts'][i];return dict(path=str(m.file(i).resolve()),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],parents=a['parents'],draft=a['draft'],draws=a.get('draws'),**({'guard_parents':a['guard_parents']} if a.get('guard_parents') else {}))
@@ -54,6 +54,7 @@ class Tests(unittest.TestCase):
         m.source('disposable exact numeric source roots, not real calibration',True,c.keys['owner']);assert m.source_ok();c.source_scope=copy.deepcopy(m.d['source']['scope'])
         c.base=['author','proof',*['e-'+k for k in A.ROLES]]
         obs={k:dict(decision='CONFIRMED_EXACT_SCOPE',observed='Disposable independent review control; actual human calibration not represented') for k in A.REVIEW_AREAS}
+        obs['native-motion']=dict(decision='FIXTURE_MISMATCH_ACKNOWLEDGED',observed='Disposable reviewer recognizes actual source/native contact timing discrepancies; no physical semantic waiver')
         response=A.review_payload(m,c.base,obs);reg('review',A.REVIEW,response,c.base)
     @classmethod
     def tearDownClass(c):c.temp.cleanup()
@@ -68,7 +69,7 @@ class Tests(unittest.TestCase):
         m.record('owner',A.OG,'PASS',[orow],rule_version=A.OR,by=self.keys['reviewer'])
         with self.assertRaisesRegex(ValueError,'owner signature'):A.selected(m,[*self.base,'review','owner'])
         m.record('owner',A.OG,'PASS',[orow],rule_version=A.OR,by=self.keys['owner'])
-        ids=[*self.base,'review','owner'];d=A.selected(m,ids);self.assertEqual(d['source_authority'],'FIXTURE_SCOPE_ONLY');self.assertFalse(d['production_eligible'])
+        ids=[*self.base,'review','owner'];d=A.selected(m,ids);self.assertEqual(d['source_authority'],'FIXTURE_SCOPE_ONLY');self.assertFalse(d['production_eligible']);lifecycle=d['scope']['source_contact_lifecycle'];self.assertEqual(lifecycle['status'],'MISMATCH');self.assertEqual([(r['source_i'],r['native_i']) for r in lifecycle['event_effects']],[(370,370),(770,701),(2900,2875),(3160,3061)]);self.assertEqual(d['scope']['source_permission_sha256'],A.digest(m.d['source']))
         self.assertEqual(m.d['source']['scope'],self.source_scope);self.assertTrue(m.source_ok())
         out=self.root/'successor';out.mkdir();dec=dict(id='successor',kind=A.KIND,path='native-turn-source-authority.json')
         spec=dict(run=['{py}','motion/native_turn_authority.py','native-turn-source-authority'],diagnostic=True,inputs=ids,makes=[dec]);self.assertEqual(RUN.coordinator_mode(spec),A.KIND)
