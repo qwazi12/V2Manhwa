@@ -9,7 +9,7 @@ from studio import role_output as RO
 from studio.art_terminal_verifier import signed
 from manifest import Manifest
 WORKER='world/native_layout_authoring.py';REQUEST='background-layout-authoring-request';RESULT='background-layout-authoring-result';MODES=(REQUEST,RESULT)
-RULES='native-layout-authoring-3';PACKET='native-layout-authoring-packet-1';OWNER='layout-authoring-owner';REVIEW='layout-source-review';OWNER_RULE=OWNER+'-1';REVIEW_RULE=REVIEW+'-1'
+RULES='native-layout-authoring-4';PACKET='native-layout-authoring-packet-1';OWNER='layout-authoring-owner';REVIEW='layout-source-review';OWNER_RULE=OWNER+'-1';REVIEW_RULE=REVIEW+'-1'
 CONTEXT_KINDS=('story-source','plan-2','stage','motion','camera','picture-plan','world-directives')
 SOURCE_KINDS=('original-story-source-record','chapter-source-record')
 class Hold(ValueError):pass
@@ -217,6 +217,14 @@ def source_locations(P,M,L,units,first,clock):
         wait(len(locs)<=1,'source shot subjects span locations; current layout cannot represent cross-room view '+shot['id'])
         if locs:need(shots[shot['id']]==next(iter(locs)),'source shot subjects assigned to contradictory location '+shot['id'])
 
+def opening_environment_continuation(P,unit):
+    """Only an opening source unit can scope an already-active environment
+    to the opening image. The planner may backdate 'already' to frame zero
+    for choreography; a later unit is not evidence of environmental prehistory.
+    """
+    units=P['source']['units']
+    wait(bool(units) and unit==units[0]['id'],'later source continuing environment needs independent prehistory/scene scope; cannot backdate to opening')
+
 def source_weather(P,L,clock):
     """Preserve explicit source precipitation state at the native effect
     clock; do not infer weather from wind/calm, color, wetness or sky.
@@ -228,11 +236,12 @@ def source_weather(P,L,clock):
     events=[e for e in P['reader'].get('source_effects',[]) if e.get('field')=='precipitation']
     if not events:return
     step=exact_index(clock.hz/rational(P['timing']['hz'],positive=True),'source/native weather frame')
+    need(clock.terminal_i==P['timing']['frames']*step,'source/native weather duration differs')
     actions={a['event']:a for a in P['actions'] if a['role']=='told'}
     source={r['id']:r for r in P['reader']['events']}
     need(len({r['event'] for r in events})==len(events),'duplicate source precipitation state event')
     active_locs={s['location'] for s in L['shots']}
-    wait(len(active_locs)==1,'source weather requires explicit spatial scope for multi-location native layout')
+    wait(len(P['places'])==len(active_locs)==1,'source weather requires explicit spatial scope for multi-location native layout')
     loc=next(iter(active_locs));states=[r for r in L['locations'] if r['id']==loc]
     need(len(states)==1,'foreign active source weather location')
     weather=states[0]['states'];need(len(weather)==clock.samples_n and all(r['i']==i for i,r in enumerate(weather)),'incomplete exact native weather state clock')
@@ -246,7 +255,8 @@ def source_weather(P,L,clock):
         need(e['value']==value and e['phase']==('initial/continuing' if r['already'] else 'transition'),'foreign precipitation state/phase')
         t=P['timing']['actions'][a['id']]['effect']*step
         if e['phase']=='initial/continuing':
-            wait(value!='off','source rain cessation lacks explicit initial state');t=0
+            wait(value!='off','source rain cessation lacks explicit initial state')
+            opening_environment_continuation(P,r['unit']);t=0
         need(0<=t<=clock.terminal_i,'source precipitation effect outside native clock')
         transitions.append((t,value,j,e['phase']))
     need(all(x[0]<y[0] for x,y in zip(transitions,transitions[1:])),'overlapping/reversed exact source precipitation effects')
@@ -293,7 +303,9 @@ def source_light_transitions(P,clock):
         need(0<=span[0]<span[1]<=len(unit['text']) and unit['text'][span[0]:span[1]]==p['quote'],'source lighting quote/span differs')
         t=P['timing']['actions'][a['id']];f0,f1=t['f'];effect=t['effect']
         need(all(type(i) is int for i in (f0,f1,effect)) and 0<=f0<effect<=f1<=P['timing']['frames'],'invalid exact source light action/effect time')
-        if r['already']:wait(f0==0,'source ongoing darkening prehistory is not independently scoped')
+        if r['already']:
+            opening_environment_continuation(P,r['unit'])
+            wait(f0==0,'source ongoing darkening prehistory is not independently scoped')
         h=W.sha(W.canon(dict(event=r['id'],action=a['id'],source=p)))
         out.append(dict(event=r['id'],action=a['id'],source=p,start_i=f0*step,effect_i=effect*step,darkening='source-darkening:'+h,darkened_relative='source-darkened:'+h,authority='SYMBOLIC_RELATIVE_SOURCE_CHANGE_ONLY'))
     wait(all(a['effect_i']<b['start_i'] for a,b in zip(out,out[1:])),'overlapping/reversed or unobservable separate source light transitions require an independent time/space disposition')
@@ -310,7 +322,7 @@ def source_lighting(P,L,clock):
         # Non-source lighting remains independently authored, not inferred
         # from source absence. Only reserved source claims need a real event.
         need(not any(reserved(r) for x in L['locations'] for r in x['states']),'phantom source lighting transition without exact reader event');return rows
-    locs={s['location'] for s in L['shots']};wait(len(locs)==1,'source lighting change needs explicit spatial scope for multi-location native layout')
+    locs={s['location'] for s in L['shots']};wait(len(P['places'])==len(locs)==1,'source lighting change needs explicit spatial scope for multi-location native layout')
     loc=next(iter(locs));z=[r for r in L['locations'] if r['id']==loc];need(len(z)==1,'foreign active source lighting location')
     need(not any(reserved(r) for x in L['locations'] if x['id']!=loc for r in x['states']),'source lighting transition assigned to unrelated location')
     states=z[0]['states'];need(len(states)==clock.samples_n and all(r['i']==i for i,r in enumerate(states)),'incomplete exact native source lighting state clock')
@@ -393,4 +405,4 @@ def gate(c):
     except (Hold,PC.Hold,SP.Hold) as e:return row('NEEDS REVIEW',str(e)[:240])
     except Exception as e:return row('FAIL',str(e)[:240])
 
-REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest','f_native_layout_authoring:test_chapter_sentence_panel_exact_mapping','f_native_layout_authoring:test_chapter_panel_source_refs_bound','native_light_authoring:test_two_native_layouts_source_grant_lifecycle','native_light_authoring:test_named_room_transition_unresolved','native_layout_weather:test_two_source_weather_layout_states','native_layout_lighting:test_two_explicit_source_transitions_and_claims'])]]
+REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest','f_native_layout_authoring:test_chapter_sentence_panel_exact_mapping','f_native_layout_authoring:test_chapter_panel_source_refs_bound','native_light_authoring:test_two_native_layouts_source_grant_lifecycle','native_light_authoring:test_named_room_transition_unresolved','native_layout_weather:test_two_source_weather_layout_states','native_layout_weather:test_opening_continuation_not_late_source_backdated_weather_or_light','native_layout_lighting:test_two_explicit_source_transitions_and_claims'])]]
