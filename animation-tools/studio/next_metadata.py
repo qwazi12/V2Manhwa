@@ -1,0 +1,85 @@
+"""Propose exact next closed metadata departments from a partial scoped project.
+
+No source approval, signing, media, worker launch, or invented assets. This
+front door derives declarations only for fixed simple typed modes with all
+required direct roles already bound; dynamic frame/art jobs need actual work
+orders. Each proposal must be independently re-pinned before execution.
+"""
+from pathlib import Path
+from studio import production_contract as PC,department_graph as DG,policy as PL,run as RUN
+ROOT=Path(__file__).resolve().parents[1]
+RULES='next-studio-metadata-1'
+FIXED={'normalize-source','normalize-reading','compile-plan','series-research','approved-adaptive-constraints','approved-adaptive-layout','adaptive-geometry-review','approved-native-stage','approved-native-motion','approved-native-camera','source-continuity-requirements','source-continuity','continuity-authoring','continuity-compile','native-guide-numerical-record','approved-render-request','native-background-requests','native-environment-surface-package','mouth-source-requirements'}
+def need(ok,why):
+    if not ok:raise ValueError(why)
+def propose(project_raw,scope_raw,scope_sha,home):
+    p=PC.strict(project_raw);s=PC.scope_data(scope_raw,scope_sha,project_raw,p)
+    home=Path(home).resolve();by,out,edges,anc,_,_=PC.project_structure(p,PL.POLICY,ROOT,home)
+    ctx=(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],s.get('sound_mode','procedural'),s.get('character_mode','supplied'),s.get('render_mode','bloodshot'))
+    req=PC.requirements(*ctx);bound=s['bindings'];seen=set()
+    need(set(bound)<=set(req),'unknown canonical role binding')
+    for role,ids in bound.items():
+        need(isinstance(ids,list) and ids and (req[role].many or len(ids)==1) and not seen.intersection(ids) and all(i in by for i in ids),'duplicate or foreign role/stage binding')
+        seen.update(ids)
+        for i in ids:
+            from collections import Counter
+            need(Counter(x['kind'] for x in out[i])==Counter(dict(req[role].kinds)),'bound role output kind mismatch '+role)
+    need(set(s['auxiliary']).isdisjoint(seen) and set(s['auxiliary'])<=set(by),'foreign auxiliary stage')
+    need(set(by)==seen|set(s['auxiliary']),'unmapped current stage must not enter automatic composition')
+    src=[o for i in bound.get('source',[]) for o in out[i]]
+    need(len(src)==1 and src[0].get('source') and src[0]['kind']=='data' and src[0]['hash']==s['source_sha256'],'exact declared raw source pin required')
+    q=Path(src[0]['path']);declared=Path(by[bound['source'][0]]['files'][0]);declared=declared if declared.is_absolute() else ROOT/declared
+    need(q.is_file() and (q.is_relative_to(home) or q.is_relative_to(ROOT)) and declared.absolute()==q and not declared.is_symlink(),'raw source must be an exact local declared regular file')
+    need(PC.sha(q.read_bytes())==s['source_sha256'],'current source bytes differ')
+    rows=[]
+    for role,r in req.items():
+        if role in bound or r.optional:continue
+        mode=PC.expected_coordinator(role,ctx[4],ctx[1],ctx[5],ctx[0],ctx[6])
+        row=dict(role=role,department=r.department,missing=[],status='',proposal=None)
+        if r.mode in ('source','supplied'):
+            row['status']='SOURCE_OR_REVIEW_REQUIRED'
+        elif r.many or r.rate is not None or mode not in FIXED:
+            row['status']='EXACT_WORK_ORDER_OR_MANUAL_SCOPE_REQUIRED'
+        else:
+            directs=[x for x in r.direct if not req[x].optional or x in bound]
+            guards=[x for x in r.guard_direct if not req[x].optional or x in bound]
+            miss=[x for x in directs+guards if x not in bound]
+            if miss:row.update(status='WAIT_DEPENDENCIES',missing=miss)
+            elif r.any_direct or r.any_ancestors:row['status']='EXACT_ALTERNATIVE_SOURCE_ROSTER_REQUIRED'
+            else:
+                ds=list(dict.fromkeys(i for k in directs for i in bound[k]));gs=list(dict.fromkeys(i for k in guards for i in bound[k]))
+                need(not set(ds)&set(gs),'selected role cannot also be guard')
+                deps=ds+gs;up=set(deps)|set().union(*(anc[i] for i in deps))
+                missed=[k for k in r.ancestors if not req[k].optional and (k not in bound or not set(bound[k])<=up)]
+                if missed:row.update(status='WAIT_EXACT_ANCESTRY',missing=missed)
+                else:
+                    # Never silently choose among siblings or dynamic scope.
+                    sid='auto-'+role
+                    inputs=[o['id'] for i in ds for o in out[i]]
+                    proposal=dict(id=sid,mode=mode,needs=deps,inputs=inputs,params={'output_id':sid})
+                    try:
+                        ext=DG.extend(p,[proposal],home,render_mode=ctx[6])
+                        st=ext['project']['stages'][-1];need(not RUN.media_stage(st),'actual media stage cannot be automatically proposed')
+                        need(st['department']==r.department,'worker department differs from canonical role')
+                        from collections import Counter
+                        need(Counter(o['kind'] for o in st['makes'])==Counter(dict(r.kinds)),'actual coordinator output kind differs')
+                        row.update(status='DECLARATION_READY_NOT_APPROVED',proposal=proposal)
+                    except (ValueError,KeyError,TypeError,OSError,RUN.Invalid) as e:row.update(status='EXACT_DECLARATION_HELD',detail=str(e)[:180])
+        rows.append(row)
+    return dict(format=RULES,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,roles=rows,authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
+
+def main(argv=None):
+    import argparse,json,sys
+    a=argparse.ArgumentParser(description=__doc__)
+    for k in ('project','project-sha256','scope','scope-sha256'):a.add_argument('--'+k,required=True)
+    n=a.parse_args(argv)
+    try:
+        p=Path(n.project).absolute();scope=Path(n.scope).absolute()
+        need(p.is_file() and p==p.resolve() and scope.is_file() and scope==scope.resolve() and scope.is_relative_to(p.parent),'exact local project and scope paths required')
+        raw=p.read_bytes();need(PC.sha(raw)==n.project_sha256,'exact independent project pin required')
+        RUN.load(p,None,n.project_sha256)
+        result=propose(raw,scope.read_bytes(),n.scope_sha256,p.parent)
+        print(json.dumps(result,indent=1));return 0
+    except (ValueError,OSError,TypeError,KeyError,RUN.Invalid) as e:
+        print(json.dumps(dict(status='BLOCKED',reason=str(e)[:250],execution_authorized=False)),file=sys.stderr);return 3
+if __name__=='__main__':raise SystemExit(main())

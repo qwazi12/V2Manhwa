@@ -18,6 +18,9 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'normalize-source':(RUN.NORMALIZATION_WORKER,'intake','story-source','story-source.json'),
+ 'normalize-reading':(RUN.NORMALIZATION_WORKER,'planning','story-reading','story-reading.json'),
+ 'compile-plan':(RUN.NORMALIZATION_WORKER,'planning','plan-2','plan.json'),
  'approved-render-request':(RUN.APPROVED_RENDER_REQUEST_WORKER,'render','renderrequest','approved-render-request.json'),
  'native-guide-numerical-record':(RUN.NATIVE_GUIDE_WORKER,'layout','native-guide-numerical-record','native-guides.json'),
  'native-guide-record':(RUN.NATIVE_GUIDE_WORKER,'layout','native-guides','native-guides.json'),
@@ -452,6 +455,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode in RUN.NORMALIZATION_MODES:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
+            if mode=='normalize-source':need(cnt in (Counter(data=1),Counter({'data':1,'chapter-source-record':1})),'exact raw source/chapter context required')
+            elif mode=='normalize-reading':need(cnt==Counter({'data':6,'story-source':1}),'exact whole accountable reader role roster, no legacy omission')
+            else:need(cnt in (Counter({'data':6,'story-source':1,'story-reading':1}),Counter({'data':6,'story-source':1,'story-reading':1,'chapter-source-record':1,'series-research':1})),'exact normalized source/reader and optional paired chapter research')
+            need(set(selected)==available,'no guard alias can stand for required source reader role')
         if mode==RUN.SERIES_RESEARCH_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==['chapter-source-record','data'],'exact series research chapter source and package')
         if mode==RUN.NARRATOR_BODY_CANDIDATE:

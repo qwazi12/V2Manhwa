@@ -129,6 +129,9 @@ def main(argv=None):
     if argv[:1]==['retake']:
         from studio import retake_report
         return retake_report.main(argv[1:])
+    if argv[:1]==['next-metadata']:
+        from studio import next_metadata
+        return next_metadata.main(argv[1:])
     if argv[:1]==['run-production']:
         from studio import production_launch
         return production_launch.main(argv[1:])
