@@ -23,6 +23,7 @@ REVIEW='typed-scene-runtime-plan-review'
 PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
+ 'typed-scene-local-finishing-work':('finish/scene_finishing_work.py',True,('typed-scene-global-department-join','typed-scene-runtime-department-join')),
  'chapter-scene-actor-intrinsic-review':(CHAPTER_INTRINSIC,False,()),
  'approved-chapter-scene-actor-intrinsic-binding':(CHAPTER_INTRINSIC,False,()),
  'chapter-scene-design-dispatch-request':(CHAPTER_DESIGN,False,()),

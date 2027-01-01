@@ -11,7 +11,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-story-global-physical-work-roster','typed-scene-local-environment-roster','typed-scene-runtime-physical-calibration-candidate','typed-scene-runtime-acoustic-work','typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate','typed-scene-global-department-join'}
+    kinds={'typed-story-global-physical-work-roster','typed-scene-local-environment-roster','typed-scene-runtime-physical-calibration-candidate','typed-scene-runtime-acoustic-work','typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate','typed-scene-global-department-join','typed-scene-local-finishing-work'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
@@ -28,6 +28,7 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     from studio import production_contract as PC,run as RUN,policy as PL
     from studio import scene_department_join as DJ
     from studio import scene_global_department_join as GJ
+    from finish import scene_finishing_work as FW
     stages={s['id']:s for s in project['stages']}
     if outputs is None:outputs={i:PC.source_outputs(s,home,PL.POLICY,root) for i,s in stages.items()}
     owners={o['id']:(i,o) for i,os_ in outputs.items() for o in os_}
@@ -169,6 +170,11 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
                     need(stages[ps].get('run')==['{py}',RT.WORKER,RT.PLAN],'exact trusted runtime plan producer required')
                     ri=next(iter(typed_inputs(ps)));rs=owners[ri][0]
                     need(stages[rs].get('run')==['{py}',RT.WORKER,RT.REVIEW] and set(typed_inputs(rs))=={mi},'foreign local metric return in runtime stage')
+        if FW.KIND in kinds or s.get('run')==['{py}',FW.WORKER,FW.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==FW.KIND and s.get('run')==['{py}',FW.WORKER,FW.MODE] and s.get('makes')==[FW.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic local finishing work required')
+            rr=typed_inputs(i);need(not guards[i] and FW.roles(o['kind'] for o in rr.values()),'exact selected current global and local department work required')
+            gi=next(j for j,o in rr.items() if o['kind']==GJ.KIND);ji=next(j for j,o in rr.items() if o['kind']==DJ.KIND);gs=owners[gi][0]
+            need(stages[gs].get('run')==['{py}',GJ.WORKER,GJ.MODE] and ji in typed_inputs(gs),'local scene work is foreign to selected whole-source aggregate')
         if GJ.KIND in kinds or s.get('run')==['{py}',GJ.WORKER,GJ.MODE]:
             need(len(os_)==1 and os_[0]['kind']==GJ.KIND and s.get('run')==['{py}',GJ.WORKER,GJ.MODE] and s.get('makes')==[GJ.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic whole-source department join')
             rr=typed_inputs(i);need(not guards[i] and GJ.roles(o['kind'] for o in rr.values()),'complete exact local joins and global department roster roles required')

@@ -17,6 +17,7 @@ import gateset as GS
 def h(s):return hashlib.sha256(s.encode()).hexdigest()
 def kinds(mode,n):
     return {
+        'typed-scene-local-finishing-work':['typed-scene-global-department-join','typed-scene-runtime-department-join'],
         'chapter-local-metric-scope':['chapter-scene-design-work-orders','chapter-native-schedule','chapter-coverage'],
         CSAI.REVIEW:['chapter-scene-design-work-orders']+list(CSAI.ROLES.values())*n,
         CSAI.BIND:[CSAI.REVIEW],
