@@ -99,7 +99,10 @@ def production_hold(m,selected,makes):
                     if q.get('scope',{}).get('stage_sha256')==W.sha(W.canon(st)) and q.get('physical_force_approved') is False:reviewed.append(j)
         if len(reviewed)==len(found):
             note='current exact reviewed pre-motion source geometry exists; '
-            note+=('independent diagnostic native proof exists; ' if exact else 'no exact selected independent native support proof; ')
+            from gates import bodies
+            a=A[i];bound=GS.witness_rows(m,i,a['version'],a['fp'],'bound',bodies.RULES)
+            measured=bool(bound) and any(v['rule']=='GJP-01' and v['verdict']=='PASS' for v in bound) and any(v['rule']=='GJP-02' and v['verdict']=='NEEDS REVIEW' and v.get('missing_units') for v in bound)
+            note+=('current independently remeasured native numeric receipt exists; ' if measured else 'independent diagnostic native proof exists; ' if exact else 'no exact selected independent native support proof; ')
             note+='actual production force, contact pressure/angular calibration and visual approval remain required'
         else:note='current independently replayed diagnostic proof exists, actual owner material/rig calibration and production source authorization still missing' if exact else 'source grounded jump has no current exact selected independent calibrated support proof'
         out.append(dict(code='GROUNDED JUMP HOLD',artifact=i,gate='grounded-jump',detail=note))

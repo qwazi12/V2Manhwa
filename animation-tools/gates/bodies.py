@@ -301,6 +301,10 @@ def bound(c):
             extra=AN.moving_respiration_bound(c)
             if any(q['rule']!='MR-01' for q in extra):raise ValueError('wrong calibrated moving physiology proof rule')
             F.extend(extra)
+            from motion import grounded_jump_motion as GJP
+            jump=GJP.bound(c)
+            if any(q['rule'] not in ('GJP-01','GJP-02') for q in jump):raise ValueError('wrong grounded jump native scope proof rule')
+            F.extend(jump)
     return F
 
 

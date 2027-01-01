@@ -14,7 +14,7 @@ import gateset as GS,policy as PL,run as RUN
 from studio import native_gates as NG,production_contract as PC
 import keys
 class Tests(unittest.TestCase):
-    def fixture(self,k):
+    def fixture(self,k,motion=False):
         t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);base=Path(t.name).resolve();h=base/'project';h.mkdir()
         trust,sign=keys.make(base/'keys-temp',{'fixture-owner':'owner','fixture-reviewer':'reviewer'})
         m=Manifest(h/'manifest.json',project='synthetic-jump-authority-control',trust=trust)
@@ -25,6 +25,9 @@ class Tests(unittest.TestCase):
         rig['fixture']=False
         for j in ('Lfoot','Ltoes','Rfoot','Rtoes'):
             rig['parts'][j]['material_envelope_evidence'].update(kind='calibration',source='DISPOSABLE synthetic exact envelope fixture; not real calibration')
+        sheet=W.canon(dict(format='character-sheet-1',character=rig['character'],fixture_note='DISPOSABLE numeric source review control only, no actual approved artwork'))+b'\n'
+        if motion:
+            rig['sheet']['sha256']=W.sha(sheet);L['people'][who]['character_id']=rig['character']
         rawr=W.canon(rig)+b'\n'
         d=L['requests'][aid]['params']['grounded_jump'];d['rig_sha256']=W.sha(rawr);d['evidence'].update(kind='metric-draft',description='DISPOSABLE synthetic data test schema, no real measurement')
         for q in p['actions']:
@@ -34,12 +37,15 @@ class Tests(unittest.TestCase):
         _,rows=GJA.scope_rows(p,layout,{key:rawr});row=rows[aid];ev={k:row[k] for k in ('measurement','ground','body','source')}
         ev.update(format=GJA.EVIDENCE,action=aid,method='surveyed-metric',source_ref='DISPOSABLE synthetic fixture exact field values; not actual source calibration',source_class='MEASURED_CALIBRATION')
         evraw=W.canon(ev)+b'\n';d['evidence']['sha256']=W.sha(evraw)
-        project={'name':m.project,'stages':[]}
+        project={'name':m.project,'stages':([dict(id='model-source',files=[str(W.MODEL.resolve())])] if motion else [])}
         def put(i,kind,v,parents=(),guards=(),draft=False):
             f=h/(i+'.json');f.write_bytes(v if type(v) is bytes else W.canon(v)+b'\n');m.register(i,kind,f.name,parents=parents,guard_parents=guards,draft=draft)
             return Ctx(R,project,f,m=m,id=i)
         put('raw-plan','data',rawp);put('plan','plan-2',rawp,['raw-plan'])
-        put('raw-rig','data',rawr);put('rig','skeleton',rawr,['raw-rig']);put('art','articulation',{},['rig'])
+        put('raw-rig','data',rawr)
+        if motion:
+            put('sheet','character-sheet',sheet);put('rig','skeleton',rawr,['raw-rig','sheet']);put('art','articulation',dict(format='articulation-1',fixture_note='mocked upstream actual visual standing only'),['rig','sheet']);m.register('segment-model','data',str(W.MODEL.resolve()))
+        else:put('rig','skeleton',rawr,['raw-rig']);put('art','articulation',{},['rig'])
         put('constraint','approved-adaptive-constraints',dict(actors={who:dict(skeleton=key,skeleton_sha256=W.sha(rawr))}),['plan','rig'],['art'])
         put('layout','metric-layout',layout,['plan','constraint','rig'],['art']);put('calibration','data',evraw)
         m.source('DISPOSABLE synthetic fixture source scope only',True,sign['fixture-owner'])

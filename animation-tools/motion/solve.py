@@ -1428,6 +1428,13 @@ def solve(stage, skeletons):
     try:
         S.stage_sha = stage_sha(stage); M = S.run()
         if M is not None:
+            # A canonical source actor ID and the actual adopted rig's
+            # character ID need not be textually equal. Serialize the exact
+            # character identity from the pinned rig before the internal
+            # F3 check, never infer a rig from a source name. Approved
+            # callers independently verify layout/rig character binding.
+            for actor,P in S.people.items():
+                if P.sk.data.get('fixture') is False:M['skeletons'][actor]['character']=P.sk.character
             json.dumps(M,allow_nan=False)
             from motion import moving_respiration as MR
             moving=any(MR.PARAM in (q.get('params') or {}) for q in stage['requests'])

@@ -12,7 +12,7 @@ from finish import production_cels as PC,production_cel_worker as CW,cel_on_reco
 from grey3d.motion3_clock import MotionClock
 from studio import role_output as RO
 from manifest import Manifest
-WORKER='motion/approved_native.py';STAGE='approved-native-stage';MOTION='approved-native-motion';CAMERA='approved-native-camera';MODES=(STAGE,MOTION,CAMERA);RULES='approved-native-geometry-2'
+WORKER='motion/approved_native.py';STAGE='approved-native-stage';MOTION='approved-native-motion';CAMERA='approved-native-camera';MODES=(STAGE,MOTION,CAMERA);RULES='approved-native-geometry-3'
 need=PC.need
 def declaration(mode,i):
     need(mode in MODES and PC.AD.ident(i),'exact native metadata stage')
@@ -131,6 +131,8 @@ def motion(m,c,rec,selected,guards):
     # a producer assertion. If absent, normal physical holds remain.
     PCAL.review_scope(m,rec,selected,guards,result_id=c.id,strict=True)
     S=stage_context(m,c,rec,p,l,s);L=data(rec,l)['layout'];by={rec[i][1]['sha256']:i for i in rig}
+    from motion import grounded_jump_motion as GJP
+    jump=GJP.source_context(m,c,rec,p,l,s,S)
     need(len(by)==len(rig),'ambiguous motion rig identities')
     ci=next(i for i in PC.selected(rec[l][1]) if rec[i][1]['kind']==AAG.CONSTRAINT)
     mapping={v['skeleton']:by[v['skeleton_sha256']] for v in data(rec,ci)['actors'].values()}
@@ -148,19 +150,24 @@ def motion(m,c,rec,selected,guards):
             ai=sk[z['skeleton']][0];ref=M['skeletons'][actor];need(ref['sha256']==rec[ai][1]['sha256'],'actual native rig bytes differ')
             ref['character']=sk[z['skeleton']][1]['character']
         for actor,z in L['people'].items():M['skeletons'][actor]['path']=Path(paths[z['skeleton']]).name
-        need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'solver has unknown/default/independently unreviewed performance declaration: '+str((M.get('unknown'),[x for x in M.get('declared',[]) if x not in S.get('declared',[])]))[:400])
+        if jump is None:
+            need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'solver has unknown/default/independently unreviewed performance declaration: '+str((M.get('unknown'),[x for x in M.get('declared',[]) if x not in S.get('declared',[])]))[:400])
         from motion import moving_respiration as MR
         if any(MR.PARAM in (r.get('params') or {}) for r in S['requests']):
             independent=MR.measure(S,M,{a:sk[z['skeleton']][2] for a,z in L['people'].items()})
             need(independent==M['solver'].get('moving_respiration_witness'),'actual moving torso/COM independently reconstructed witness differs')
         # Actual F3 verification on original pinned rig bytes. Gate layer
         # independently repeats current registered temporal/support/grasp.
-        from gates import temporal,support,grasp
-        for fn in (temporal.check,support.check,grasp.check):
-            f=fn(M,base)
-            need(not any(x['verdict']=='FAIL' for x in f),'actual native F3 failure '+str([(x.get('rule'),x.get('observed')) for x in f if x['verdict']=='FAIL'])[:350])
-        for actor,z in L['people'].items():M['skeletons'][actor]['path']=Path(rec[sk[z['skeleton']][0]][0]).name
-    need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'solver has unknown/default/independently unreviewed performance declaration: '+str((M.get('unknown'),[x for x in M.get('declared',[]) if x not in S.get('declared',[])]))[:400])
+        checks=GJP.f3(M,base)
+        for actor,z in L['people'].items():
+            key=z['skeleton'];ai=sk[key][0];name=Path(rec[ai][0]).name
+            M['skeletons'][actor]['path']=name
+            if jump is not None:
+                raw=sk[key][2];dest=base/name;need(not dest.exists() or dest.read_bytes()==raw,'native jump registered rig basename alias');dest.write_bytes(raw)
+        if jump is not None:
+            refs={actor:PC.pin(rec[sk[z['skeleton']][0]][1]) for actor,z in L['people'].items()}
+            M['solver'][GJP.RECEIPT]=GJP.receipt(S,M,jump,base,refs,PC.pin(rec[model[0]][1]),checks)
+    if jump is None:need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'solver has unknown/default/independently unreviewed performance declaration: '+str((M.get('unknown'),[x for x in M.get('declared',[]) if x not in S.get('declared',[])]))[:400])
     # Solver diagnostic_only flags intentionally remain intact: only real
     # current independent machine/reviewer gates can authorize use.
     return M
@@ -172,7 +179,10 @@ def camera(m,c,rec,selected,guards):
     AAG.rig_guard(m,c,rec,rig,guards)
     ma=rec[mid][1];need({p,s,*rig}<=set(PC.selected(ma)) and not ma['draft'],'camera lacks exact current selected native motion lineage')
     L=[i for i in PC.selected(ma) if rec[i][1]['kind']=='metric-layout'];need(len(L)==1,'camera requires source-reviewed adaptive native motion')
-    S=stage_context(m,c,rec,p,L[0],s);M=data(rec,mid);need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'unreviewed motion declarations cannot reach native camera')
+    S=stage_context(m,c,rec,p,L[0],s);M=data(rec,mid)
+    from motion import grounded_jump_motion as GJP
+    need(GJP.RECEIPT not in M.get('solver',{}),'grounded jump actual numeric motion remains held until independent physical force/pressure/angular and performance proof; cannot authorize production camera')
+    need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'unreviewed motion declarations cannot reach native camera')
     by={rec[i][1]['sha256']:rec[i][0].read_bytes() for i in rig};need(len(by)==len(rig) and set(by)=={x['sha256'] for x in M['skeletons'].values()},'camera exact current selected rig identities')
     from motion import camera as CAM
     # Fixed canonical size, no arbitrary per-call camera dimensions.
@@ -216,9 +226,12 @@ def rederive(c,mode):
 
 def motion_bound(c):
     from gates import rendered as RD
-    try:rederive(c,MOTION);v='PASS';why='exact approved layout/stage, solver and source-reviewed geometry rederived; no added unknown/default'
+    try:
+        d=rederive(c,MOTION);v='PASS'
+        from motion import grounded_jump_motion as GJP
+        why='exact source-approved layout/stage and actual numerical native jump reconstructed; mandatory GJP physical scope hold separate' if GJP.RECEIPT in d['solver'] else 'exact approved layout/stage, solver and source-reviewed geometry rederived; no added unknown/default'
     except (Exception,SystemExit) as e:v='FAIL';why=str(e)
-    return RD.finding('ANM-01',v,why,'exact approved native source movement and no new declaration',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind='measured',source='actual independent closed native movement replay',checker=(WORKER,RULES),artifact=RD.on_record(c.m,c.id,c.file))
+    return RD.finding('ANM-01',v,why,'exact approved source movement and only exact measured or explicitly held native declarations',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind='measured',source='actual independent closed native movement replay',checker=(WORKER,RULES),artifact=RD.on_record(c.m,c.id,c.file))
 def moving_respiration_bound(c):
     from gates import rendered as RD
     from motion import moving_respiration as MR
@@ -239,4 +252,4 @@ def moving_respiration_bound(c):
         need(rec==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id),'moving physiology source changed')
         return [row('PASS','actual calibrated torso waveform, FK and segment-model COM reconstructed independently; physical tissue/perception/force proof separate',w,range(v['scope'][0],v['scope'][1]+1),v) for w,v in sorted(report['actors'].items())]
     except (Exception,SystemExit) as e:return [row('FAIL',str(e),c.id)]
-REGISTRY=[dict(id='ANM-01',family='approved-native',purpose='exact source-reviewed native solver and declaration replay',applies_to=['studio'],inputs=['plan-2','metric-layout','stage','motion','skeleton'],unit='artifact',tolerance='exact independent native source, no unknown/new declaration',tolerance_source='actual current approved adaptive geometry and native numerical solver',department='motion',severity='blocking',checker=WORKER+':motion_bound',controls=['moving_respiration:test_two_actual_calibrated_walks'],faults=['approved_native:test_actual_walk_stage_motion_hold','approved_native:test_unreviewed_phase_and_idle_hold']),dict(id='MR-01',family='approved-native',purpose='actual source-calibrated moving torso geometry and whole-body COM native sample replay; not true human breathing, force or source visual approval',applies_to=['studio'],inputs=['motion','stage','skeleton','plan-2','moving-respiration-1'],unit='sample',tolerance='exact source-calibrated waveform; actual FK and rotation serialization error only; actual independently authored torso excursion range',tolerance_source='actual current source-reviewed calibrated geometry, rig morphology and native anatomical segment model',department='motion',severity='blocking',checker=WORKER+':moving_respiration_bound',controls=['moving_respiration:test_two_actual_calibrated_walks'],faults=['moving_respiration:test_exact_scope_forgery_and_frozen_native'])]
+REGISTRY=[dict(id='ANM-01',family='approved-native',purpose='exact source-reviewed native solver and declaration replay',applies_to=['studio'],inputs=['plan-2','metric-layout','stage','motion','skeleton'],unit='artifact',tolerance='exact independent native source; no unrecognized unknown/declaration, explicit grounded-jump residual physical evidence remains held',tolerance_source='actual current approved adaptive geometry and native numerical solver',department='motion',severity='blocking',checker=WORKER+':motion_bound',controls=['moving_respiration:test_two_actual_calibrated_walks','grounded_jump_native_motion:test_two_source_native_numeric_receipts_and_mandatory_holds'],faults=['approved_native:test_actual_walk_stage_motion_hold','approved_native:test_unreviewed_phase_and_idle_hold','grounded_jump_native_motion:test_foreign_lifecycle_and_generic_review_refused']),dict(id='MR-01',family='approved-native',purpose='actual source-calibrated moving torso geometry and whole-body COM native sample replay; not true human breathing, force or source visual approval',applies_to=['studio'],inputs=['motion','stage','skeleton','plan-2','moving-respiration-1'],unit='sample',tolerance='exact source-calibrated waveform; actual FK and rotation serialization error only; actual independently authored torso excursion range',tolerance_source='actual current source-reviewed calibrated geometry, rig morphology and native anatomical segment model',department='motion',severity='blocking',checker=WORKER+':moving_respiration_bound',controls=['moving_respiration:test_two_actual_calibrated_walks'],faults=['moving_respiration:test_exact_scope_forgery_and_frozen_native'])]
