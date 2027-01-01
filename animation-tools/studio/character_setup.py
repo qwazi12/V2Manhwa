@@ -110,7 +110,7 @@ def verify_prepared(spec, report, home):
     outputs = report['outputs']
     factory = doc(outputs['factory-spec.json'], 'character factory')
     W.require(factory['source']==dict(format='typed-text',ref=src) and
-              all(factory.get(k)==spec.get(k) for k in ('reader_pair','reading_review','reader_attestations','reader_roster')),
+              all(factory.get(k)==spec.get(k) for k in ('reader_pair','reading_review','reader_attestations','reader_roster','reader_protocol')),
               'source or reader inputs differ from original entry')
     W.require(all(factory.get(k) == f.get(k) for k in
                   ('typed_scene_source_authority','typed_scene_design_profile','typed_scene_design_choices','fps')),

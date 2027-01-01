@@ -97,6 +97,10 @@ def _typed(project, home, work, by, out, selected, guards):
     ordered = normalized + [out[sid][0]['id'] for sid in roots]
     if RO.KIND in by:
         ordered.append(out[stage(RO.KIND)][0]['id'])
+    from studio import reader_stage_requests as RS, reader_commit_reveal as CR
+    if 'reading-comparison' in RS.prepared_bindings(project,home):
+        ordered.remove(out['src-reader-register'][0]['id'])
+        ordered.extend(CR.BIND_KINDS)
     accountability = W.exact_json(evidence['src-reader-attestations'],'reader accountability')
     PC.need(list(selected[read]) == ordered and type(accountability) is dict and accountability.get('format') == RA.FORMAT,
             'reading must select the current independent reader pair, register, review and accountability')

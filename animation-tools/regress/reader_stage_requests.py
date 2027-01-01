@@ -84,6 +84,38 @@ class Tests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         return Path(temp.name).resolve()
 
+    def test_front_door_replays_only_complete_accountability(self):
+        from studio import next_metadata as NM
+        for pending in (True,False):
+            home=self.home()
+            spec,_=F.fixture(home,F.B)
+            fs,protocol=fixture(home,pending=pending)
+            for key in ('reader_roster','reader_pair','reader_attestations','reading_review'):
+                spec[key]=fs[key]
+            spec['reader_protocol']=protocol
+            f=spec['factory']
+            profile=F.load(f['typed_scene_design_profile'])
+            production=dict(audio_mode='wordless',sound_mode='procedural',character_mode='native-generated',
+                            render_mode='ordinary-prop',environment_mode='native-generated')
+            f['typed_scene_design_profile']=F.ref(home,'choices-profile.json',dict(profile,production=production))
+            report,args=F.Tests.prepare(self,home,spec)
+            _,project,current=F.APP.prepared(*args)
+            scope=F.load(report['outputs']['production-scope.json'])
+            expected=RS.prepared_bindings(project,home)
+            self.assertTrue(expected)
+            self.assertEqual(expected,{k:scope['bindings'][k] for k in expected})
+            self.assertEqual('reading-comparison' in scope['bindings'],not pending)
+            self.assertTrue(all(k in current['inputs'] for k in ('reader-commitment-documents-0',
+                                                              'reader-reveal-documents-1')))
+            raw=PF.canon(scope)
+            proposal=NM.propose(PF.canon(project),raw,W.sha(raw),home)
+            self.assertFalse(proposal['execution_authorized'])
+            rows={r['role']:r for r in proposal['roles']}
+            if pending:self.assertIsNone(rows['reading-comparison']['proposal'])
+            else:self.assertNotIn('reading-comparison',rows)
+            F.ref(home,'reveal-first.json',dict(substituted=True))
+            with self.assertRaises(ValueError):F.APP.prepared(*args)
+
     def test_exact_declarations(self):
         for scenes in (F.A, F.B):
             with self.subTest(scenes=scenes):

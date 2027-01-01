@@ -189,6 +189,16 @@ def _source_graph(project, home, profile, graph):
         return bound,[]
     roots = ['src-reader-first','src-reader-second','src-reader-register']
     roots += [sid for sid in ('src-reading-review','src-reader-attestations','reader-work-orders') if sid in by]
+    from studio import reader_stage_requests as RS, reader_commit_reveal as CR
+    native=RS.prepared_bindings(project, home)
+    if native:
+        need(profile['character_mode']!='supplied' and 'reader-work-orders' in by,
+             'native reader work must match the current production profile')
+        bound.update(native)
+        bound['reader-work-orders']=['reader-work-orders']
+    if 'reading-comparison' in native:
+        roots.remove('src-reader-register')
+        roots.extend(CR.BIND_KINDS)
     expected = [src,out[norm][0]['id'],*[out[sid][0]['id'] for sid in roots]]
     need(RUN.coordinator_mode(by[read])=='normalize-reading' and list(selected[read])==expected
          and not guards[read], 'foreign reader or missing independent evidence')
