@@ -11,7 +11,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding'}
+    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
@@ -19,6 +19,8 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_asset_binding as AB,story_scene_native_candidate as N
     from series import scene_asset_source as SAS
     from world import scene_prop_intrinsic as SPI
+    from plan import scene_intrinsic_binding as CB
+    from assets import scene_actor_intrinsic as A
     from motion import worker as W
     from studio import production_contract as PC,run as RUN,policy as PL
     stages={s['id']:s for s in project['stages']}
@@ -70,6 +72,15 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     currents=set()
     for i,s in stages.items():
         os_=outputs[i];kinds={o['kind'] for o in os_}
+        if CB.KIND in kinds or s.get('run')==['{py}',CB.WORKER,CB.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==CB.KIND and s.get('run')==['{py}',CB.WORKER,CB.MODE] and s.get('makes')==[CB.declaration(os_[0]['id'])] and not s.get('diagnostic'),'exact combined intrinsic source producer required')
+            roles=typed_inputs(i);need(not guards[i] and CB.roles(o['kind'] for o in roles.values()),'exact selected source work and actual intrinsic actor/prop roles required')
+            wi=next(k for k,o in roles.items() if o['kind']==SAS.WORK);source_authority_scope(wi,SAS.WORK)
+            ai=next(k for k,o in roles.items() if o['kind']==A.KIND);asid=owners[ai][0];ast=stages[asid];ar=typed_inputs(asid)
+            need(ast.get('run')==['{py}',A.WORKER,A.MODE] and ast.get('makes')==[A.declaration(ai)] and not ast.get('diagnostic') and not guards[asid] and A.roles(o['kind'] for o in ar.values()) and wi in ar,'combined intrinsic actor scope not the exact current source work producer')
+            pi=next((k for k,o in roles.items() if o['kind']==SPI.BIND),None)
+            if pi:
+                intrinsic_scope(pi,SPI.BIND);rv=next(iter(typed_inputs(owners[pi][0])));need(wi in typed_inputs(owners[rv][0]),'combined intrinsic prop review selects foreign source work')
         for mode in SPI.MODES:
             if mode in kinds or s.get('run')==['{py}',SPI.WORKER,mode]:
                 need(len(os_)==1 and os_[0]['kind']==mode,'exact single intrinsic prop review/binding output required')

@@ -157,6 +157,10 @@ def declaration(mode,sid,params):
         from assets import scene_actor_intrinsic as A
         need(set(params)=={"output_id"},"exact actor intrinsic binding identity")
         return A.WORKER,"character-design",[A.declaration(params["output_id"])]
+    if mode==RUN.TYPED_SCENE_INTRINSIC_MODE:
+        from plan import scene_intrinsic_binding as A
+        need(set(params)=={'output_id'},'exact combined source intrinsic binding identity')
+        return A.WORKER,'planning',[A.declaration(params['output_id'])]
     if mode in RUN.TYPED_SCENE_PROP_MODES:
         from world import scene_prop_intrinsic as A
         need(set(params)=={'output_id'},'exact source intrinsic prop review identity')
@@ -870,6 +874,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from assets import scene_actor_intrinsic as A
             kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,"exact current source actor roles and independent approved design/rig/pose evidence required")
+        if mode==RUN.TYPED_SCENE_INTRINSIC_MODE:
+            from plan import scene_intrinsic_binding as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact current source work and independently approved actor/prop intrinsic roles required')
         if mode in RUN.TYPED_SCENE_PROP_MODES:
             from world import scene_prop_intrinsic as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

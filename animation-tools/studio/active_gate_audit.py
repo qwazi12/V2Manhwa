@@ -38,6 +38,7 @@ LOCALIZED={
     'grounded-turn-proof/grounded-turn':('motion/grounded_turn_record.py','GTRN-01'),
     'hand-wave-proof/hand-wave':('motion/hand_wave_record.py','WAVE-01'),
     'standing-bow-proof/standing-bow':('motion/standing_bow_record.py','BOW-01'),
+    'approved-typed-scene-intrinsic-asset-binding/intrinsic-asset-binding':('plan/scene_intrinsic_binding.py','TSAI-COMBINED-01'),
     'typed-scene-prop-geometry-review/intrinsic-source-data':('world/scene_prop_intrinsic.py','TSPI-01'),
     'approved-typed-scene-actor-intrinsic-binding/actor-intrinsic-binding':('assets/scene_actor_intrinsic.py','TSAI-01'),
     'approved-typed-scene-prop-intrinsic-binding/intrinsic-source-binding':('world/scene_prop_intrinsic.py','TSPI-02'),
