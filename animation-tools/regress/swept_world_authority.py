@@ -47,6 +47,29 @@ class Tests(unittest.TestCase):
             self.assertTrue(any(o['topology']=='FINITE_OPEN_SURFACES' for o in d['objects'].values()))
             if k:self.assertTrue(any(o['topology']=='CLOSED_CONVEX_VOLUME' for o in d['objects'].values()))
             print('WORLD SOURCE MODEL',k,{oid:(len(o['intervals']),list(o['geometries'])) for oid,o in d['objects'].items()},flush=True)
+    def test_shared_world_shape_bounds_for_both_consumers(self):
+        for k,(P,S,M,mat,path) in enumerate(self.controls):
+            d=A.numeric(P,S,M,mat,path,capture='SYNTHETIC_NUMERIC');b=A.WorldBounds(M,d)
+            shapes=[(oid,sid) for oid,o in d['objects'].items() for sid in o['geometries']]
+            self.assertTrue(b.diagnostic_only);self.assertIsNone(b.source_review_sha256)
+            for oid,sid in shapes:
+                r=b.one(oid,sid,0);self.assertFalse(r['actual_clearance_proved'])
+                self.assertAlmostEqual(r['outer_error_upper_m'],d['objects'][oid]['intervals'][0]['shapes'][sid]['source_outer_path_error_upper_m'])
+                with self.assertRaises(ValueError):b.one(oid,sid,M['samples_n']-1)
+                with self.assertRaises(ValueError):b.one(oid,'foreign',0)
+            if k:
+                x,y=shapes[:2];q=b.pair(*x,*y,0)
+                self.assertAlmostEqual(q['source_outer_path_error_sum_m'],b.one(*x,0)['outer_error_upper_m']+b.one(*y,0)['outer_error_upper_m'])
+                self.assertFalse(q['actual_contact_or_force_approved'])
+                with self.assertRaises(ValueError):b.pair(*x,*x,0)
+            for fault in ('radius','tick','travel','error','shape'):
+                z=copy.deepcopy(d);oid,sid=shapes[0]
+                if fault=='radius':z['objects'][oid]['geometries'][sid]['radius_m']+=1
+                elif fault=='tick':z['objects'][oid]['intervals'][0]['i']=1
+                elif fault=='travel':z['objects'][oid]['intervals'][0]['shapes'][sid]['model_travel_upper_m']+=1
+                elif fault=='error':z['objects'][oid]['intervals'][0]['shapes'][sid]['source_outer_path_error_upper_m']=0.
+                else:z['objects'][oid]['geometries'].pop(sid)
+                with self.subTest(fault=fault),self.assertRaises(ValueError):A.WorldBounds(M,z)
     def test_continuous_moving_object_envelope(self):
         # Independent simple nonzero finite object path primitive, no source
         # claim that the actual stationary prop was transported.

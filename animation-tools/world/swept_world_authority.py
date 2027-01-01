@@ -107,7 +107,7 @@ def path_rows(doc,w,oid,model):
         for sid,g in model['geometries'].items():
             radius=g['radius_m'];inflate=g['outer_error_m']+r['origin_error_m']+2*radius*math.sin(r['orientation_error_rad']/2)
             shapes[sid]=dict(model_travel_upper_m=t+a*radius,source_outer_path_error_upper_m=inflate,geometry_outer_error_m=g['outer_error_m'])
-        out.append(dict(i=i,origin_travel_m=t,rotation_rad=a,shapes=shapes))
+        out.append(dict(i=i,origin_travel_m=t,rotation_rad=a,origin_error_m=r['origin_error_m'],orientation_error_rad=r['orientation_error_rad'],shapes=shapes))
     return out
 
 def validate(P,S,materials,path,expected,*,capture):
@@ -264,3 +264,64 @@ def actual_scope(c,M,authority):
     numeric_result=numeric(now['plan'],now['stage'],M,now['materials'],now['path'],capture='INDEPENDENT_MEASURED')
     latest=live_review(c);need(latest is not None and latest['packet_sha256']==now['packet_sha256'] and latest['record_scope']==now['record_scope'],'world source changed during exact numeric calibration')
     return dict(numeric_result,source_review_sha256=now['packet_sha256'],documentary_authority_verified=True)
+
+class WorldBounds:
+    """Exact canonical numerical per-interval bounds for both SWW and SWO.
+    This data helper makes NO clearance decision. Consumers must call the
+    live current_world_bounds wrapper for documentary source authority,
+    then independently measure actual pair distances/contact scope.
+    """
+    def __init__(self,M,doc):
+        from types import SimpleNamespace
+        need(doc['format']==NUMERIC and doc['motion_commitment']==SBA.commitment(M) and doc['production_release'] is False and doc['actual_contact_material_approved'] is False,'foreign current numerical world calibration scope')
+        clock=MotionClock.from_motion(M);need(doc['clock']==dict(hz=M['hz'],samples_n=clock.samples_n),'wrong exact current world clock')
+        # Reuse SWW's actual canonical finite geometry selection, also used
+        # by the independent SWO kernel. No caller-supplied shape alias.
+        geom,unknown=SWW.geometry(SimpleNamespace(data=M,n=clock.samples_n,surfaces=M['surfaces'],contacts=M.get('contacts',[])))
+        wait(not unknown,'unknown finite world geometry cannot supply complete calibrated source scope')
+        models=doc['objects'];expected={}
+        for o,s in geom:
+            expected.setdefault(o.id,{})
+            need(s.id not in expected[o.id],'duplicate canonical world shape')
+            expected[o.id][s.id]=(o,s)
+        need(set(expected)==set(models),'foreign/incomplete actual canonical world shape objects')
+        rows={};self._interval_count=clock.samples_n-1
+        for oid,shapes in expected.items():
+            r=models[oid];need(set(shapes)==set(r['geometries']) and len(r['intervals'])==self._interval_count,'missing exact canonical source shape/interval')
+            for sid,(o,s) in shapes.items():
+                g=r['geometries'][sid];radius=SWW.radius_of(s)
+                actual_faces=sorted(v.id for v in s.faces) if isinstance(s,SWW.Convex) else [s.id]
+                need(abs(g['radius_m']-radius)<=1e-9 and g['faces']==actual_faces and number(g['outer_error_m']),'foreign exact shape radius/face roster')
+                for i,v in enumerate(r['intervals']):
+                    need(v['i']==i and set(v['shapes'])==set(shapes) and all(number(v[k]) for k in ('origin_travel_m','rotation_rad','origin_error_m','orientation_error_rad')) and v['orientation_error_rad']<=math.pi,'invalid exact world calibration interval')
+                    t=float(o.translation[i]);a=float(o.angle[i]);need(abs(v['origin_travel_m']-t)<=1e-9 and abs(v['rotation_rad']-a)<=1e-9,'actual canonical nominal path differs from bound receipt')
+                    q=v['shapes'][sid];inflate=g['outer_error_m']+v['origin_error_m']+2*radius*math.sin(v['orientation_error_rad']/2)
+                    need(all(number(q[k]) for k in ('model_travel_upper_m','source_outer_path_error_upper_m','geometry_outer_error_m')) and abs(q['geometry_outer_error_m']-g['outer_error_m'])<=1e-12 and abs(q['model_travel_upper_m']-(t+a*radius))<=1e-9 and abs(q['source_outer_path_error_upper_m']-inflate)<=1e-9,'actual canonical shape travel/error bound mismatch')
+                    rows[(oid,sid,i)]=dict(object=oid,shape=sid,i=i,outer_error_upper_m=inflate,nominal_travel_upper_m=t+a*radius)
+        self._rows=rows
+        self.scope_sha256=digest(dict(motion_commitment=doc['motion_commitment'],clock=doc['clock'],capture_class=doc['capture_class'],rows=[rows[k] for k in sorted(rows)]))
+        self.motion_commitment=doc['motion_commitment']
+        self.source_capture_class=doc['capture_class']
+        self.diagnostic_only=True
+        self.source_review_sha256=None
+
+    def one(self,oid,sid,i):
+        need(type(i) is int and 0<=i<self._interval_count and (oid,sid,i) in self._rows,'foreign object/shape/native interval')
+        return dict(self._rows[(oid,sid,i)],scope_sha256=self.scope_sha256,source_review_sha256=self.source_review_sha256,actual_clearance_proved=False,production_release=False)
+
+    def pair(self,oa,sa,ob,sb,i):
+        need(oa!=ob,'world-world pair must name different exact native objects')
+        a=self.one(oa,sa,i);b=self.one(ob,sb,i)
+        return dict(a=a,b=b,i=i,source_outer_path_error_sum_m=a['outer_error_upper_m']+b['outer_error_upper_m'],
+            nominal_relative_travel_upper_m=a['nominal_travel_upper_m']+b['nominal_travel_upper_m'],
+            scope_sha256=self.scope_sha256,source_review_sha256=self.source_review_sha256,actual_clearance_proved=False,actual_contact_or_force_approved=False,production_release=False)
+
+def current_world_bounds(c,M,authority):
+    """Live registered source authority for SWW (one) and SWO (pair).
+    No source calibration substitutes for current independent pair geometry.
+    """
+    doc=actual_scope(c,M,authority)
+    need(doc['documentary_authority_verified'] is True and doc['capture_class']=='INDEPENDENT_MEASURED','unverified world documentary source scope')
+    r=WorldBounds(M,doc)
+    r.source_review_sha256=doc['source_review_sha256']
+    return r
