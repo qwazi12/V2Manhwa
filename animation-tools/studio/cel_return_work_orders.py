@@ -36,7 +36,7 @@ def propose(jobset,x,t,h,sw,pins,producers,observer=None):
         # it as a receipt, registered artifact, or actual materialization.
         receipts.append(dict(**r,raw=dict(id=rawid,kind=P.RAW_KIND,version=1,fp='0'*64,sha256=r['sha256'])))
         if observer is not None:
-            cap,cp=observer;need(cap['kind']==O.CAP and P.AD.ident(cp) and cap['id'] not in selected,'wrong separate observer capability')
+            cap,cp=observer;need(cap['kind']==O.CAP and P.AD.ident(cp) and cap['id'] not in selected and cp not in producers.values(),'observer capability requires a separate producer and artifact')
             obs.append(req(obid,O.OBS,[producers['job_set'],cp,receipt,rawid],[pins['job_set']['id'],cap['id'],receipt,rawid],job=jid))
             paint.append(req(paintid,D.PAINT,[producers['job_set'],receipt,obid],[pins['job_set']['id'],receipt,obid],job=role))
     d=dict(format=P.DELIVERY_FORMAT,version=P.RULES,job_set=x['job_set'],authorization=pins['authorization'],authorization_sha256=x['authorization_sha256'],attempt_id=attempt,scope_sha256=x['scope_sha256'],reservation_event_sha256=sw['reservation_event_sha256'],terminal_event_sha256=sw['terminal_event_sha256'],store_head_sha256=sw['terminal_event_sha256'],terminal_evidence=pins['terminal_evidence'],terminal_attestation=pins['terminal_attestation'],settlement_attestation=pins['settlement_attestation'],charge_evidence=pins['charge_evidence'],charged_micro=h['charged_micro'],files=receipts,fixture=False,art_approved=False)
@@ -74,7 +74,7 @@ def prepare(project_raw,scope_raw,scope_sha,m,home,settlement_id,settlement_sha)
     need(live.d==m.d and bundle['delivery_payload']==t and bundle['charge_payload']==h and bundle['job_set']==pins['job_set'],'verified exact live terminal evidence differs')
     cap=None;cb=s['bindings'].get('cel-observer-capability',[])
     if cb:
-        need(len(cb)==1 and cb[0] in by,'invalid independent observer binding')
+        need(len(cb)==1 and cb[0] in by and cb[0] not in producers.values(),'invalid or aliased independent observer producer binding')
         hits=[o['id'] for o in out[cb[0]] if o['kind']==O.CAP and o['id'] in A]
         if hits:
             need(len(hits)==1,'ambiguous current observer capability')

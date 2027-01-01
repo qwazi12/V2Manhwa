@@ -26,6 +26,8 @@ class Tests(unittest.TestCase):
         for q in z['requests']:
             w,dep,makes=DG.declaration(q['mode'],q['id'],q['params'])
             self.assertEqual(run.coordinator_mode(dict(run=['{py}',w,q['mode']],inputs=q['inputs'],makes=makes)),q['mode'])
+        for cp in (v[6]['job_set'],v[6]['authorization']):
+            with self.assertRaisesRegex(ValueError,'separate producer'):A.propose(*v,observer=(cap,cp))
         a=A.propose(*v);self.assertTrue(a['observer_followup_required']);self.assertEqual(len(a['requests']),2)
     def test_substitution_and_roster_attacks(self):
         for idx,fn in [(2,lambda t:t['files'].clear()),(2,lambda t:t['files'][0].update(bytes=0)),(2,lambda t:t['files'][0].update(canvas=[1,1])),(3,lambda h:h.update(charged_micro=101)),(4,lambda sw:sw.update(terminal_event_sha256=sw['reservation_event_sha256'])),(5,lambda p:p['terminal_attestation'].update(sha256='0'*64)),(5,lambda p:p['job_set'].update(id='other'))]:

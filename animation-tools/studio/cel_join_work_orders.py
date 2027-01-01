@@ -31,12 +31,18 @@ def build(project,scope,jobset,jobset_id,home):
             need(w['disposition']==('PAINT_CANDIDATE' if mode==D.PAINT else 'TRANSPARENT_ONLY') and jobset_id in selected[sid],'wrong paint/blank or selected jobset')
             if mode==D.TRANSPARENT:need(set(selected[sid])=={jobset_id} and w['state'] in ('absent','out'),'implicit blank or foreign parent')
             got[jid]=(sid,o,mode)
+    capstages=bindings.get('cel-observer-capability',[])
+    if bindings.get('cel-observed'):
+        need(len(capstages)==1 and capstages[0] in by,'exact single scoped independent observer capability producer required')
+        capstage=capstages[0];caps=[o for o in out[capstage] if o['kind']==O.CAP];need(len(out[capstage])==len(caps)==1,'exact independently scoped singleton observer output required');capid=caps[0]['id']
+        other={i for role,rows in bindings.items() if role!='cel-observer-capability' for i in rows};need(capstage not in other,'observer producer aliases another scoped production role')
     for sid in bindings.get('cel-observed',[]):
         st,o=one(sid,O.OBS);need(RUN.coordinator_mode(st)==O.OBS,'wrong independent observation mode')
         path=o['path'];need(path.startswith('cel-observation-') and path.endswith('.json'),'wrong observation path')
         jid=path[len('cel-observation-'):-5];need(jid in want and jid not in obs and want[jid]['disposition']=='PAINT_CANDIDATE' and o==O.declaration(O.OBS,o['id'],jid),'foreign/duplicate independent observation')
         roles={q['kind']:(b,q) for b,q in selected[sid].values()};need(set(roles)=={P.JOB_KIND,P.RAW_KIND,P.DELIVERY_KIND,O.CAP} and len(selected[sid])==4 and roles[P.JOB_KIND][1]['id']==jobset_id,'wrong exact independent observation inputs')
-        rb,ro=roles[P.RAW_KIND];dr=by[rb]['makes'][0];need(RUN.coordinator_mode(by[rb])==D.RAW and D.declared_job(dr)['id']==jid,'wrong returned raw job')
+        cp,co=roles[O.CAP];need(cp==capstage and co['id']==capid,'observation selected a foreign or non-scoped independent capability')
+        rb,ro=roles[P.RAW_KIND];raws=by[rb].get('makes',[]);need(len(raws)==1 and raws[0]['id']==ro['id'],'raw producer output aliases another selected artifact');dr=raws[0];need(RUN.coordinator_mode(by[rb])==D.RAW and D.declared_job(dr)['id']==jid,'wrong returned raw job')
         db,delivery=roles[P.DELIVERY_KIND];need(RUN.coordinator_mode(by[db])==D.DELIVERY and ro['id'] in selected[db] and jobset_id in selected[db],'delivery not exact raw parent')
         if jid in got:
             cb,_,mode=got[jid];need(mode==D.PAINT and set(selected[cb])=={jobset_id,delivery['id'],o['id']},'paint not bound to exact independent returned observation')
