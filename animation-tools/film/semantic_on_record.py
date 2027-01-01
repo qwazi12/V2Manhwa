@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world.state_gate import snapshot,read,need,Refused,rows
 from grey3d.motion3_clock import MotionClock
 from plan import schema as PLAN
-VERSION=RULES='film-semantics-4'
+VERSION=RULES='film-semantics-5'
 def canon(o):return json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False)
 def sha(o):return hashlib.sha256(canon(o).encode()).hexdigest()
 def scope(plan,shots,request,motion,rate):
@@ -147,7 +147,7 @@ def technical_complete(live,motion,rate):
             return False
     return True
 
-def gate(c,family,rule):
+def scope_rows(c,family,rule,*,recorded=False):
     need((family,rule) in (('sequence','SEM-SEQ'),('shot','SEM-SHOT')),'invalid semantic gate family/rule')
     try:
         m,S=snapshot(c);A=S[c.id][0];need(A['kind']=='film','not the delivered film kind')
@@ -158,14 +158,17 @@ def gate(c,family,rule):
             d=read(p);f=d.get('format') if isinstance(d,dict) else None
             if f in ('plan-2','shots-1','motion-3','render-1','picture-plan-2','camera-1'):by.setdefault(f,[]).append(d)
         need(all(len(by.get(f,[]))==1 for f in ('plan-2','shots-1','motion-3','render-1')),'missing or ambiguous current semantic source parents')
-        rate=next((o.get('fps') for st in c.project.get('stages',[]) for o in st.get('makes',[]) if o['id']==c.id),None)
-        need(type(rate) is int,'film has no explicit exact rate in project')
+        rates=[o.get('fps') for st in c.project.get('stages',[]) for o in st.get('makes',[]) if o['id']==c.id]
+        need(len(rates)==1 and type(rates[0]) is int,'film has no unique explicit exact rate in project');rate=rates[0]
         E=scope(by['plan-2'][0],by['shots-1'][0],by['render-1'][0],by['motion-3'][0],rate)
         wanted={'sequence':{'actor-continuity','prop-continuity','action','cut-continuity','actor-state-interval','prop-state-interval','source-reaction'},'shot':{'anatomy-identity','beat','world-and-effects','camera','source-coverage'}}[family]
         E=[x for x in E if x['kind'] in wanted];need(E,'no semantic obligations derived')
         import gateset,policy
         rv=policy.POLICY['gates']['film']['final-decoded']
-        live=gateset.witness_rows(m,c.id,A['version'],A['fp'],'final-decoded',rv)
+        if recorded:
+            v=m.verdict(c.id,'final-decoded',rv);route=gateset.routed('film','final-decoded')
+            live=v['evidence'] if v and route and v.get('tool')=='final-decoded@'+gateset.ident(route[1]) and v.get('sha256')==A['sha256'] else None
+        else:live=gateset.witness_rows(m,c.id,A['version'],A['fp'],'final-decoded',rv)
         ok=technical_complete(live,by['motion-3'][0],rate)
         F=[finding(c,rule,'NEEDS REVIEW',x['id'],x['why']+('; complete current decoded film requires independent scoped visual review' if ok else '; exact current decoded film evidence missing'),[x['id']],'proxy' if ok else 'declared',scope_ledger=x) for x in E]
         if family=='shot':
@@ -181,10 +184,15 @@ def gate(c,family,rule):
                     g=dict(id=name,shot=x['shot'],rate=rate,frames=[x['n'],x['n']+1],details=x)
                     F.append(finding(c,rule,'NEEDS REVIEW',name,x['detail']['reason'],[name],'declared',scope_ledger=g))
         need(snapshot(c)[1]==S,'current film or its source changed during semantic scope verification')
-        return F
+        return F,live
     except (Refused,ValueError,TypeError,KeyError,AttributeError,OSError,ArithmeticError) as e:
-        return [finding(c,rule,'FAIL',c.id,str(e),[c.id],'measured')]
+        return [finding(c,rule,'FAIL',c.id,str(e),[c.id],'measured')],None
+
+def gate(c,family,rule):
+    F,live=scope_rows(c,family,rule)
+    from film import semantic_manual_review as MR
+    return MR.consume(c,family,F,live)
 def sequence(c):return gate(c,'sequence','SEM-SEQ')
 def shot(c):return gate(c,'shot','SEM-SHOT')
 
-REGISTRY=[dict(id=i,family='semantic-film',purpose=purpose,applies_to=scope,inputs=['film','plan-2','shots-1','motion-3','render-1','final-decoded'],unit='semantic-unit',tolerance='exact scope and independent observation',tolerance_source='registered native plan and decoded film',department='quality',severity='blocking',controls=['semantic_on_record:test_scope_two_unrelated_stories'],faults=['semantic_on_record:test_missing_actor','semantic_on_record:test_wrong_rate_or_duplicate_observation','semantic_on_record:test_missing_technical_witness'],checker='film/semantic_on_record.py:'+fn) for i,purpose,scope,fn in (('SEM-SEQ','independent temporal continuity for all characters, props, actions and cuts',['character','prop','action','transition'],'sequence'),('SEM-SHOT','independent source, anatomy, composition and world proof for every shot',['shot','body-part','environment','beat'],'shot'))]
+REGISTRY=[dict(id=i,family='semantic-film',purpose=purpose,applies_to=scope,inputs=['film','plan-2','shots-1','motion-3','render-1','final-decoded'],unit='semantic-unit',tolerance='exact scope and independent observation',tolerance_source='registered native plan and decoded film',department='quality',severity='blocking',controls=['semantic_on_record:test_scope_two_unrelated_stories'],faults=['semantic_on_record:test_missing_actor','semantic_on_record:test_wrong_rate_or_duplicate_observation','semantic_on_record:test_missing_technical_witness','semantic_manual_review:test_two_actual_source_scopes_signed_consumption','semantic_manual_review:test_signed_defect_and_uncertainty_remain_nonpass'],checker='film/semantic_on_record.py:'+fn) for i,purpose,scope,fn in (('SEM-SEQ','independent temporal continuity for all characters, props, actions and cuts',['character','prop','action','transition'],'sequence'),('SEM-SHOT','independent source, anatomy, composition and world proof for every shot',['shot','body-part','environment','beat'],'shot'))]
