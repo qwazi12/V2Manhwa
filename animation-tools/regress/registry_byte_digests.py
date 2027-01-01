@@ -1,5 +1,6 @@
 """Byte-bound static dependency audit/receipt checks. No worker/media."""
-import hashlib,os,sys,tempfile,unittest
+import ast,hashlib,os,sys,tempfile,unittest
+from unittest.mock import patch
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'studio'),str(R)]
 import registry as REG
@@ -24,4 +25,19 @@ class Tests(unittest.TestCase):
         b=self.r/'pkg/b.py';st=b.stat();b.write_text('x=9\n');os.utime(b,ns=(st.st_atime_ns,st.st_mtime_ns))
         now=REG.receipt('pkg/a.py',[],['pkg/b.py','pkg/c.py'],root=self.r)
         self.assertNotEqual(rec['suite_digest'],now['suite_digest']);self.assertNotEqual(rec['checkers']['pkg/b.py'],now['checkers']['pkg/b.py']);self.assertEqual(rec['checkers']['pkg/c.py'],now['checkers']['pkg/c.py'])
+    def test_actual_utf8_function_segment_and_metadata_changed(self):
+        f=self.r/'pkg/a.py';src='def test_α():\n    return "R-ONE"\n';f.write_text(src)
+        self.assertEqual(REG.functions(f)['test_α'],ast.get_source_segment(src,ast.parse(src).body[0]))
+        with patch.object(REG,'R',self.r):
+            row=dict(checker='pkg/a.py:test_α',token='R-ONE');self.assertEqual(REG.checker_problem(row),'')
+            self.assertEqual(REG.test_exists('a:test_α',{'a':'pkg/a.py'}),'')
+            st=f.stat();f.write_text(src.replace('test_α','test_β').replace('R-ONE','R-TWO'));os.utime(f,ns=(st.st_atime_ns,st.st_mtime_ns))
+            self.assertIn('no function',REG.checker_problem(row));self.assertIn('no such test',REG.test_exists('a:test_α',{'a':'pkg/a.py'}))
+    def test_reach_batch_cache_does_not_reuse_wrong_route_files(self):
+        f=lambda:None
+        with patch.object(REG,'where',return_value=('fixture.py','route')),patch.object(REG,'references',return_value=(set(),{'one.py','two.py'})) as r:
+            cache={};wc={};x=REG.reach([f],['a/one.py'],cache,wc);y=REG.reach([f],['b/two.py'],cache,wc)
+            self.assertEqual(x,{('fixture.py','route'),('a/one.py','*')})
+            self.assertEqual(y,{('fixture.py','route'),('b/two.py','*')})
+            self.assertEqual(r.call_count,1)
 if __name__=='__main__':unittest.main(verbosity=2)

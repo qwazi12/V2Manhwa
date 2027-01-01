@@ -19,6 +19,7 @@ receipts are plain files, and whoever can write into out/receipts can forge one.
 in this process is asked for as well (obligations.findings_from_run)."""
 import ast, dis, hashlib, importlib, importlib.util, json, os, platform, re, subprocess, sys, types
 from pathlib import Path
+from functools import lru_cache
 R = Path(__file__).resolve().parent.parent
 VERSION = 'registry-2'
 RECEIPTS = R / 'out' / 'receipts'
@@ -509,19 +510,23 @@ def collect(root=R):
     return rules, bad
 
 
-def functions(path):
-    """{qualified name: source} of every function and method in a file"""
-    text = Path(path).read_text()
-    out = {}
-
-    def walk(body, prefix=''):
+@lru_cache(maxsize=256)
+def functions_text(text):
+    """Cache by actual source text; AST columns are UTF-8 byte offsets."""
+    out={};lines=[line.encode('utf-8') for line in text.splitlines(keepends=True)]
+    def segment(node):
+        a,b=node.lineno-1,node.end_lineno-1
+        if a==b:return lines[a][node.col_offset:node.end_col_offset].decode('utf-8')
+        return b''.join([lines[a][node.col_offset:],*lines[a+1:b],lines[b][:node.end_col_offset]]).decode('utf-8')
+    def walk(body,prefix=''):
         for node in body:
-            if isinstance(node, ast.ClassDef):
-                walk(node.body, prefix + node.name + '.')
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                out[prefix + node.name] = ast.get_source_segment(text, node) or ''
-    walk(ast.parse(text).body)
-    return out
+            if isinstance(node,ast.ClassDef):walk(node.body,prefix+node.name+'.')
+            elif isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)):out[prefix+node.name]=segment(node)
+    walk(ast.parse(text).body);return out
+
+def functions(path):
+    """Exact current qualified function source (including UTF-8)."""
+    return dict(functions_text(Path(path).read_text()))
 
 
 def names(text, token):
@@ -619,9 +624,10 @@ def where(fn):
     return (path.relative_to(R).as_posix(), fn.__code__.co_qualname) if path.is_relative_to(R) else None
 
 
-def reach(roots, files=()):
+def reach(roots, files=(), refs_cache=None, where_cache=None):
     """every (file, function) reached from these functions; a script the code names counts whole when the route lists it in `files`"""
     seen, todo, got = set(), list(roots), set()
+    refs_cache={} if refs_cache is None else refs_cache;where_cache={} if where_cache is None else where_cache
     while todo:
         item = todo.pop()
         if id(item) in seen:
@@ -630,10 +636,13 @@ def reach(roots, files=()):
         if isinstance(item, type):
             todo += [f for f in vars(item).values() if isinstance(f, types.FunctionType)]
             continue
-        if not isinstance(item, types.FunctionType) or where(item) is None:
-            continue
-        got.add(where(item))
-        more, scripts = references(item)
+        if not isinstance(item,types.FunctionType):continue
+        if item not in where_cache:where_cache[item]=where(item)
+        position=where_cache[item]
+        if position is None:continue
+        got.add(position)
+        if item not in refs_cache:refs_cache[item]=references(item)
+        more,scripts=refs_cache[item]
         todo += more
         got |= {(f, '*') for f in files if Path(f).name in scripts}
     return got
@@ -647,15 +656,15 @@ def wiring(routes=None, policy=None, runner=None):
         routes = gateset.ROUTES if routes is None else routes
         policy = gateset.CK.POLICY if policy is None else policy
         runner = run.run if runner is None else runner
-    out = {}
+    out = {};refs_cache={};where_cache={}
     for kind, gates in policy['gates'].items():
         for gate, version in gates.items():
             route = routes.get(kind, {}).get(gate)
             if route is None or str(version).startswith('not-'):
                 continue
-            for place in reach([route[0]], route[1]):
+            for place in reach([route[0]], route[1],refs_cache,where_cache):
                 out.setdefault(place, []).append(f'{kind}/{gate}')
-    for place in reach([runner]):
+    for place in reach([runner],refs_cache=refs_cache,where_cache=where_cache):
         out.setdefault(place, []).append('runner')
     return out
 
@@ -841,11 +850,12 @@ def test_exists(ref, suites=SUITES, _cache={}):
     path = R / suites[suite]
     if not path.is_file():
         return f'{ref}: {suites[suite]} does not exist'
-    if path not in _cache:
-        tree = list(ast.walk(ast.parse(path.read_text())))
-        _cache[path] = [n.value.lower() for n in tree if isinstance(n, ast.Constant) and isinstance(n.value, str)] + [n.name.lower() for n in tree if isinstance(n, ast.FunctionDef)]
+    text=path.read_text();identity=hashlib.sha256(text.encode()).hexdigest()
+    if path not in _cache or _cache[path][0]!=identity:
+        tree=list(ast.walk(ast.parse(text)))
+        _cache[path]=(identity,[n.value.lower() for n in tree if isinstance(n,ast.Constant) and isinstance(n.value,str)]+[n.name.lower() for n in tree if isinstance(n,ast.FunctionDef)])
     want = {name.lower(), name.lower().replace('_', ' ')}
-    if name and any(text in want or any(re.match(re.escape(w) + r'(?![\w-])', text) for w in want) for text in _cache[path]):
+    if name and any(text in want or any(re.match(re.escape(w) + r'(?![\w-])', text) for w in want) for text in _cache[path][1]):
         return ''
     return f'{ref}: no such test in {suites[suite]}'
 
@@ -857,11 +867,11 @@ def checker_problem(row, _cache={}):
     path = R / file
     if not path.is_file():
         return f'{file} does not exist'
-    if path not in _cache:
-        _cache[path] = functions(path)
-    if func and func not in _cache[path]:
+    source=path.read_text();identity=hashlib.sha256(source.encode()).hexdigest()
+    if path not in _cache or _cache[path][0]!=identity:_cache[path]=(identity,functions_text(source))
+    if func and func not in _cache[path][1]:
         return f'{file} has no function {func}'
-    text = _cache[path][func] if func else path.read_text()
+    text=_cache[path][1][func] if func else source
     if row.get('token') and not names(text, row['token']):
         return f"{file}:{func} never names {row['token']}"
     return ''
