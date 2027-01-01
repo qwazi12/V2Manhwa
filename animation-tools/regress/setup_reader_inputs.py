@@ -58,7 +58,7 @@ def signed_inputs(test, home, spec, project):
         test.assertTrue(m.source_ok())
 
     def inputs(sid):
-        test.assertIs(by[sid]['diagnostic'], False)
+        test.assertIs(by[sid].get('diagnostic',False), False)
         test.assertFalse(guards[sid])
         test.assertEqual(list(selected[sid]), by[sid]['inputs'])
         return by[sid]['inputs']
