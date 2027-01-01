@@ -182,9 +182,39 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
     chapter_scope=None
     try:chapter_scope=NC.scope(m,project,root,policy,cleaned,owned,far,construction,inputs,witness,direct_inputs=direct_inputs,direct_guards=direct_guards)
     except (Exception,SystemExit) as e:issues.append(dict(code='CHAPTER COVERAGE HOLD',artifact='project',gate='coverage',detail=str(e)[:240]))
+    future=future_rows(m,project,root,policy,pack['files'],owned,far,chapter_scope,findings,registry,witness)
     unique={}
     for p in issues:unique[(p['code'],p.get('artifact'),p.get('gate'),p.get('detail'))]=p
-    return dict(pack=cleaned,findings=filtered,policy_rows=policy_rows,owned=owned,policy_blockers=list(unique.values()),pre_art_plan=plan,chapter_scope=chapter_scope)
+    return dict(pack=cleaned,findings=filtered,policy_rows=policy_rows,owned=owned,policy_blockers=list(unique.values()),pre_art_plan=plan,chapter_scope=chapter_scope,future_policy_rows=future)
+
+def future_rows(m,project,root,policy,files,owned,far,chapter_scope,findings,registry,witness):
+    """Retain old unrelated raw source rows as pending, not as a live PASS.
+    Only an exact independently replayed chapter constructor may defer a
+    resulting local legacy entity problem. Full reconciliation retains it."""
+    if not chapter_scope:return []
+    from studio import obligations as O
+    import registry as REG,observer
+    keys=collections.Counter(f.get('key') for f in findings if isinstance(f,dict))
+    entities=collections.Counter((f.get('entity'),f.get('rule')) for f in findings if isinstance(f,dict))
+    out=[]
+    for f in findings:
+        try:
+            e=f['evidence'];i=e['artifact'];r=owned[i];gate=f['gate'];rv=r['gate_versions'][gate]
+            need(i not in far and r['kind'] in NNC.GIVEN and r==NNC.declared_given(m,project,root,files,policy,i),'not exact unrelated raw narration metadata')
+            need(f['entity']==i and f['verdict']=='PASS' and not f.get('legacy') and keys[f['key']]==entities[i,f['rule']]==1,'not unique successful raw row')
+            need(gate not in policy.get('human',{}) and f.get('not_run')==f'{gate} on {i} is only on record: this process did not run that check' and witness(i,r['version'],r['fingerprint'],gate,rv) is None,'not an unwitnessed raw machine row')
+            rule=registry.qualify(f['rule'],gate);need(rule is not None,'unknown registry rule')
+            row=registry.by_id[rule];checker=str(e['checker']).partition(':')[0]
+            need(set(REG.kinds_of(row))=={REG.STUDIO} and checker==str(row['checker']).partition(':')[0] and e.get('kind')=='measured' and e.get('checker_sha256')==observer.code_of(Path(root)/checker),'wrong exact checker')
+            k,why=O.read_key(f);need(not why and k['artifact']==i and all(str(r[n])==k[n] for n in ('version','fingerprint','sha256')),'wrong exact raw key')
+            v=m.verdict(i,gate,rv);raw={k:v for k,v in f.items() if k not in ('gate','not_run')}
+            need(v and v['verdict']=='PASS' and v['sha256']==r['sha256'] and v['evidence']==[raw],'old verdict differs or contains another finding')
+            out.append(dict(finding=f,problem=O.problem('UNREGISTERED ENTITY',i,f'{rule} judged something the project does not have'),authority='UNRELATED_RAW_SOURCE_AWAITING_LIVE_GATE_NOT_SETTLED'))
+        except (ValueError,KeyError,TypeError,AttributeError,OSError):continue
+    return out
+
+def defer_future_problem(problem,projection):
+    return any(problem==r['problem'] for r in projection.get('future_policy_rows',[]))
 
 def defer(obligation,projection):
     """Never clear/settle the obligation; only defer exact missing legacy
