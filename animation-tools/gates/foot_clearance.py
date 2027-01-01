@@ -104,7 +104,7 @@ def measure(M,K,hull):
                     p=axes['L'+l];q=axes['R'+r];g.append(segment_distance(p[:,0],p[:,1],q[:,0],q[:,1])-M.part(w,'L'+l)['radius']-M.part(w,'R'+r)['radius'])
             gap[ix]=np.min(g,axis=0)
         if not same.any():
-            suspicious=different&geometry_known&(gap < -tol)
+            suspicious=different&(~geometry_known|(gap < -tol))
             unresolved=unknown|suspicious
             if unresolved.any():out.append(T.finding(M,RULE,'NEEDS REVIEW',w,exp,'incomplete material support scope or possible material overlap on different support planes; exact relationship not established',unresolved&known,unresolved,source='actual support and pinned material geometry'))
             else:out.append(T.finding(M,RULE,'NOT APPLICABLE',w,exp,'no simultaneous left/right measured contact on the same surface',same,same,source='actual finite support geometry'))
@@ -113,13 +113,13 @@ def measure(M,K,hull):
             ready=same&known&geometry_known;bad=ready&(gap < -tol);border=ready&~bad&((gap < tol)|(depth>0));ok=ready&~bad&~border
             if bad.any():out.append(T.finding(M,RULE,'FAIL',w,exp,f'{bad.sum()} native samples overlap; worst actual capsule penetration {max(0.,-float(gap[bad].min())):.6f} m; same-plane contact intersection depth {float(depth[bad].max()):.6f} m',bad,bad,source='actual FK calibrated bilateral foot/toes capsules and clipped same-surface contact polygons'))
             if ok.any():out.append(T.finding(M,RULE,'PASS',w,exp,f'{ok.sum()} native samples have measured separate bilateral material footprints; minimum actual capsule clearance {float(gap[ok].min()):.6f} m',ok,ok,source='actual pinned calibrated material geometry'))
-            unresolved=(same&~ready)|border|unknown|(different&geometry_known&(gap < -tol))
+            unresolved=(same&~ready)|border|unknown|(different&(~geometry_known|(gap < -tol)))
             if unresolved.any():out.append(T.finding(M,RULE,'NEEDS REVIEW',w,exp,'near-touch within native quantization, contact polygon/capsule disagreement, missing material geometry, or ambiguous different-support relationship',unresolved&known&geometry_known,unresolved,source='actual material support scope'))
         else:
             ready=same&known;overlap=ready&(depth>tol)
             if overlap.any():out.append(T.finding(M,RULE,'NEEDS REVIEW',w,exp,f'{overlap.sum()} native samples have overlapping declared support patches (depth {float(depth[overlap].max()):.6f} m) but full material calibration absent',overlap,overlap,source='measured declared support patches, uncalibrated material'))
             rest=ready&~overlap
             if rest.any():out.append(T.finding(M,RULE,'PASS',w,exp,why+'; measured legacy support patches do not overlap beyond quantization',rest,rest,kind='proxy',source='uncalibrated support patch proxy only'))
-            missing=(same&~ready)|unknown
+            missing=(same&~ready)|unknown|different
             if missing.any():out.append(T.finding(M,RULE,'NEEDS REVIEW',w,exp,'missing actual material/contact geometry',missing&known,missing,source='actual finite support scope'))
     return out
