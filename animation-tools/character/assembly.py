@@ -52,7 +52,7 @@ import provenance as PV, parts as PT, skeleton as SK
 try: import observer as OBSERVER          # studio/observer.py. Tests put their own in its place; nothing in production can
 except ImportError: OBSERVER = None
 
-VERSION = 'asm-4'; FORMAT = 'parts-2'
+VERSION = 'asm-5'; FORMAT = 'parts-2'
 # Lengths are shares of the body's standing height as it would be drawn at that joint's depth, so they hold at any size and distance.
 # ALL are engineering choices made on plain test figures. None has been tuned on real drawings: they need a reviewer.
 TOL = dict(
@@ -249,8 +249,14 @@ def _read(c, bound, when):
     for r in rows:
         o = seen.get(r['id']); masks = {}
         for k in ('amodal', 'visible'):
-            if o is None or o.get(k) is None: masks[k] = None; continue
-            m = _picture(c, s, o[k], f"{r['id']} {k}", cv2.IMREAD_GRAYSCALE); masks[k] = m > 127 if m is not None else None
+            ref=(o or {}).get(k)
+            if k=='amodal' and getattr(c,'amodal_mapping',None) is not None:
+                # Separate independently reviewed layer-alpha source; raw observer
+                # bytes/receipt are never enriched or rewritten.
+                if ref is not None:s.bad('observed side','raw observed record cannot assert separately supplied amodal mask')
+                ref=c.amodal_mapping.get(r['id'])
+            if ref is None: masks[k] = None; continue
+            m = _picture(c, s, ref, f"{r['id']} {k}", cv2.IMREAD_GRAYSCALE); masks[k] = m > 127 if m is not None else None
         (c.parts if r['actor'] == c.actor else c.others).append(Drawn(r, o, masks['amodal'], masks['visible']))
     _reused_masks(c, s); _two_sources(c, s); _find_ground(c, s)
     return s.close(f'picture and {len(seen)} observed parts read, every SHA-256 correct')
@@ -992,7 +998,7 @@ def _held(F):
     return [f if f['verdict'] != 'PASS' else finding(f['rule'], 'NEEDS REVIEW', f['entity'], f['expected'], f"{f['observed']} [by an untrusted observation]", [], f['units'], f['unit'], 'proxy') for f in F]
 
 
-def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, bound=None, reviews=(), trust=None, when=None, observation_mapping=None):
+def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, bound=None, reviews=(), trust=None, when=None, observation_mapping=None, amodal_mapping=None):
     """evidence: parts-2 data. base: folder its paths start from. joints: the posed skeleton in the world. projection: this frame's camera.
     sheet: character-sheet-1 data. facing: the way the pelvis faces. bound: {motion, skeleton, camera, plan, sheet: sha256, layers: the canonical
     list, see IDENTITY} as they are NOW.
@@ -1005,19 +1011,27 @@ def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, b
     if not_judged: out = [finding(r, 'NEEDS REVIEW', actor, WANT[r], not_judged, [], ['picture'], 'picture') for r in WANT]
     else:
         c = Case(ev, base, skel, joints, projection, sheet, actor); run = lambda rule, fn, *a: guarded(rule, actor, WANT[rule], fn, c, *a); c.twice, c.strange = [], []
-        c.bound=bound; c.map_ok=False; c.map_bad=False
+        c.bound=bound; c.map_ok=False; c.map_bad=False; c.amodal_mapping=None
+        if 'amodal_witnesses' in ev:
+            try:owed=set(_owed(c))
+            except (ValueError,KeyError,TypeError):owed=set()
+            if owed and isinstance(amodal_mapping,dict) and _exact(amodal_mapping,ev['amodal_witnesses']) and set(amodal_mapping)==owed:
+                c.amodal_mapping=amodal_mapping
+            else:c.amodal_scope_bad=True
         if observation_mapping is not None:
             try: c.map_ok=_exact(observation_mapping,globals()['observation_mapping'](ev,bound,when,_owed(c)))
             except (ValueError,TypeError,KeyError): c.map_ok=False
             c.map_bad=not c.map_ok
         c.independent, why = _trust(c, {k: when.get(k) for k in ('shot', 'frame', 'i', 'fps')}, OBSERVER); F = {'ASM-01': run('ASM-01', _read, bound, when)}
+        if getattr(c,'amodal_scope_bad',False):
+            F['ASM-01'].append(finding('ASM-01','FAIL',f'{actor}|amodal',WANT['ASM-01'],'separate independent amodal witness mapping missing, foreign or stale',[],['amodal-map'],'check of evidence'))
         if skel.data['sheet']['sha256'] != bound.get('sheet'): F['ASM-01'].append(finding('ASM-01', 'FAIL' if bound.get('sheet') else 'NEEDS REVIEW', f'{actor}|sheet', WANT['ASM-01'], 'stale: the skeleton was built from another version of the character sheet' if bound.get('sheet') else 'the caller did not say which character sheet is current', [], ['sheet'], 'check of the evidence'))
         F['ASM-13'] = run('ASM-13', _hidden); F['ASM-10'] = run('ASM-10', _order)
         F.update({rule: run(rule, fn) for rule, fn in RULES}); F['ASM-03'] = run('ASM-03', _ownership, verdict(F['ASM-10']) == 'PASS')
         F['ASM-15'] = run('ASM-15', _observer, why); out = [f for r in sorted(F) for f in (F[r] if c.independent or r in ('ASM-01', 'ASM-15') else _held(F[r]))]
     observed = ev.get('observed') if isinstance(ev.get('observed'), dict) else {}; who = observed.get('observer') if isinstance(observed.get('observer'), dict) else {}
     out = stamp(out, str(image.get('path', '')), str(image.get('sha256', '')), 'character/assembly.py', VERSION, f"{observed.get('source', 'none')}:{who.get('name', '')}", **at,
-                parents=[bound.get(k) for k in ('motion', 'skeleton', 'camera', 'plan', 'sheet')] + [sha_data(l) for l in bound.get('layers') or []] + [sha_data(ev),sha_data(observation_mapping)])
+                parents=[bound.get(k) for k in ('motion', 'skeleton', 'camera', 'plan', 'sheet')] + [sha_data(l) for l in bound.get('layers') or []] + [sha_data(ev),sha_data(observation_mapping)] + ([sha_data(amodal_mapping)] if amodal_mapping is not None else []))
     return body + reviewed(out, reviews, trust, never=('ASM-01', 'ASM-02'))
 
 

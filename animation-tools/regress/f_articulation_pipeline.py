@@ -35,14 +35,18 @@ class Tests(unittest.TestCase):
         rows=[]
         for n,l in enumerate(q['layers']):
             refs=[x['art']['id'] for x in l['source_components']];a=record('layer-'+str(n),A.LAYER,parents=['jobs',*refs],draws=dict(actor=l['actor'],side=l['side'],part=l['part'],item=l['job']));rows.append(a)
-        pp=record('picture',A.PICTURE,parents=['jobs',*[x['id'] for x in rows]]);mask=record('mask',A.MASK,parents=['picture']);bound=dict(q['pose_binding'],layers=A.layer_roster(q,rows));ev=dict(format='parts-2',bound_to=bound,projection=q['camera'],expected={'source':'plan+projection'},observed={'source':'observer','parts':[dict(id='a',visible={'path':'mask.bin','sha256':mask['sha256']})]},image={'path':'picture.bin','sha256':pp['sha256']},**q['clock']);ob=record('observer',A.OBS,dict(job=q['job'],evidence=ev),parents=['picture','mask']);selected=['jobs','picture','observer',*[x['id'] for x in rows],'mask'];d=dict(format=A.EV_RULES,job_set=PC.pin(ji),job=q['job'],picture=PC.pin(pp),layers=[PC.pin(rec[i][1]) for i in sorted(x['id'] for x in rows)],masks=[PC.pin(mask)],observation=PC.pin(ob),evidence=ev)
+        from assets import articulation_observer as AO
+        pp=record('picture',A.PICTURE,parents=['jobs',*[x['id'] for x in rows]]);mask=record('visible-mask',AO.VISIBLE,parents=['picture']);bound=dict(q['pose_binding'],layers=A.layer_roster(q,rows));amodal={};ams=[]
+        for n,l in enumerate(q['layers']):
+            x=record('amodal-'+str(n),AO.AMODAL,parents=['picture']);ams.append(x['id']);amodal['.'.join(l[k] for k in ('actor','side','part'))]=dict(path=x['id']+'.bin',sha256=x['sha256'])
+        ev=dict(format='parts-2',bound_to=bound,projection=q['camera'],expected={'source':'plan+projection'},observed={'source':'observer','parts':[dict(id=next(iter(amodal)),visible={'path':'visible-mask.bin','sha256':mask['sha256']},amodal=None)]},amodal_witnesses=amodal,image={'path':'picture.bin','sha256':pp['sha256']},**q['clock']);ob=record('observer',A.OBS,dict(format=AO.OBS_RULE,job=q['job'],evidence=ev),parents=['picture','visible-mask',*ams]);selected=['jobs','picture','observer',*[x['id'] for x in rows],'visible-mask',*ams];d=dict(format=A.EV_RULES,job_set=PC.pin(ji),job=q['job'],picture=PC.pin(pp),layers=[PC.pin(rec[i][1]) for i in sorted(x['id'] for x in rows)],masks=[PC.pin(rec[i][1]) for i in sorted(['visible-mask',*ams])],observation=PC.pin(ob),evidence=ev)
         class M:
             def _upstream(self,i):return up[i]
         m=M();m.root=root
         with patch.object(A.DA,'_read',side_effect=lambda r,i:docs[i]),patch.object(A.DA,'approved_live',return_value=True),patch.object(A.PC,'approved'):
             self.assertEqual(A.evidence_scope(m,None,rec,selected,[],d)[1]['job'],q['job'])
-            for mutate in (lambda e:e.update(frame=99),lambda e:e['observed']['parts'][0]['visible'].update(path='../wrong'),lambda e:e['bound_to'].update(camera='9'*64)):
-                qd=copy.deepcopy(d);mutate(qd['evidence']);docs['observer']=dict(job=q['job'],evidence=qd['evidence'])
+            for mutate in (lambda e:e.update(frame=99),lambda e:e['observed']['parts'][0]['visible'].update(path='../wrong'),lambda e:e['bound_to'].update(camera='9'*64),lambda e:e['amodal_witnesses'].pop(next(iter(e['amodal_witnesses']))),lambda e:e['observed']['parts'][0].update(amodal={'path':'amodal-0.bin','sha256':'0'*64})):
+                qd=copy.deepcopy(d);mutate(qd['evidence']);docs['observer']=dict(format=AO.OBS_RULE,job=q['job'],evidence=qd['evidence'])
                 with self.assertRaises(ValueError):A.evidence_scope(m,None,rec,selected,[],qd)
 
     def test_missing_source_direction(self):

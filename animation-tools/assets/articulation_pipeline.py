@@ -12,7 +12,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
 from studio import role_output as RO
 from manifest import Manifest
-JOBS='articulation-assembly-jobs';JOBS_RULES='articulation-assembly-jobs-1';EVIDENCE='articulation-pose-evidence';EV_RULES='articulation-pose-evidence-1';FINAL='articulation';FINAL_MODE='articulation-adopt';FMT='articulation-2';FINAL_RULES='articulation-2-proof-1'
+JOBS='articulation-assembly-jobs';JOBS_RULES='articulation-assembly-jobs-1';EVIDENCE='articulation-pose-evidence';EV_RULES='articulation-pose-evidence-2';FINAL='articulation';FINAL_MODE='articulation-adopt';FMT='articulation-2';FINAL_RULES='articulation-2-proof-1'
 LAYER='articulation-pose-layer';PICTURE='articulation-pose-picture';MASK='articulation-pose-mask';MEDIA=(LAYER,PICTURE,MASK);OBS='articulation-pose-observation'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -84,29 +84,31 @@ def layer_roster(job,rows):
     return sorted(out,key=lambda z:(z['actor'],z['side'],z['part'],z['id']))
 
 def evidence_scope(m,c,rec,selected,guards,doc):
-    ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,JOBS);pi=DA._role(rec,ids,PICTURE);oi=DA._role(rec,ids,OBS);J=read(c,rec,ji);q=item(J,doc['job']);need(doc['format']==EV_RULES and set(doc)=={'format','job_set','job','picture','layers','masks','observation','evidence'} and doc['job_set']==PC.pin(rec[ji][1]) and doc['picture']==PC.pin(rec[pi][1]) and doc['observation']==PC.pin(rec[oi][1]) and read(c,rec,oi)==dict(job=q['job'],evidence=doc['evidence']),'pose evidence wrong exact selected picture/job scope')
-    need(DA.approved_live(m,ji,'assembly-jobs'),'current registered assembly job roster required');PC.approved(c,m,[*selected,*guards])
-    layers=[i for i in ids if rec[i][1]['kind']==LAYER];masks=[i for i in ids if rec[i][1]['kind']==MASK];need(set(ids)=={ji,pi,oi,*layers,*masks} and len(ids)==len(set(ids)) and doc['layers']==[PC.pin(rec[i][1]) for i in sorted(layers)] and doc['masks']==[PC.pin(rec[i][1]) for i in sorted(masks)],'exact direct typed pose input roster required')
+    from assets import articulation_observer as AO
+    ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,JOBS);pi=DA._role(rec,ids,PICTURE);oi=DA._role(rec,ids,OBS);J=read(c,rec,ji);q=item(J,doc['job']);O=read(c,rec,oi)
+    need(doc['format']==EV_RULES and set(doc)=={'format','job_set','job','picture','layers','masks','observation','evidence'} and doc['job_set']==PC.pin(rec[ji][1]) and doc['picture']==PC.pin(rec[pi][1]) and doc['observation']==PC.pin(rec[oi][1]) and O['format']==AO.OBS_RULE and O['job']==q['job'] and O['evidence']==doc['evidence'],'pose evidence wrong exact independently derived observation/selected picture/job scope')
+    need(DA.approved_live(m,ji,'assembly-jobs') and DA.approved_live(m,oi,'pose-observation'),'current independent pose observation and assembly jobs required');PC.approved(c,m,[*selected,*guards])
+    layers=[i for i in ids if rec[i][1]['kind']==LAYER];masks=[i for i in ids if rec[i][1]['kind'] in (AO.VISIBLE,AO.AMODAL)];need(set(ids)=={ji,pi,oi,*layers,*masks} and len(ids)==len(set(ids)) and doc['layers']==[PC.pin(rec[i][1]) for i in sorted(layers)] and doc['masks']==[PC.pin(rec[i][1]) for i in sorted(masks)],'exact direct typed separate visible/amodal input roster required')
     bound=dict(q['pose_binding'],layers=layer_roster(q,[rec[i][1] for i in layers]));ev=doc['evidence'];need(ev.get('format')=='parts-2' and ev.get('bound_to')==bound and all(ev.get(k)==v for k,v in q['clock'].items()) and ev.get('projection')==q['camera'] and ev.get('expected',{}).get('source')=='plan+projection' and ev.get('observed',{}).get('source')=='observer','actual pose evidence binding/clock/camera/source separation mismatch')
     for i in layers:
         a=rec[i][1];part=next(x for x in q['layers'] if x['job']==a['draws']['item']);need(ji in {r['id'] for r in a['parents']} and {x['art']['id'] for x in part['source_components']}<=m._upstream(i),'layer lacks exact selected job and approved component source ancestry')
     need(ji in {r['id'] for r in rec[pi][1]['parents']} and set(layers)<=m._upstream(pi),'assembled picture lacks exact selected job/layers')
     def exact_file(ref,roster):
         p=resolve(m.root,ref['path']);hit=[i for i in roster if rec[i][0]==p and rec[i][1]['sha256']==ref['sha256']];need(len(hit)==1,'picture/mask not exact current registered typed path and hash');return hit[0]
-    need(exact_file(ev['image'],[pi])==pi,'wrong actual assembled picture')
-    used={}
+    need(exact_file(ev['image'],[pi])==pi,'wrong actual assembled picture');used=set();vm=[i for i in masks if rec[i][1]['kind']==AO.VISIBLE];am=[i for i in masks if rec[i][1]['kind']==AO.AMODAL]
     for p in ev['observed']['parts']:
-        for k in ('amodal','visible'):
-            if p.get(k) is not None:
-                i=exact_file(p[k],masks);need((i not in used or used[i]==p['id']) and pi in m._upstream(i),'borrowed or unrelated pose mask');used[i]=p['id']
-    if ev.get('figure') is not None:
-        i=exact_file(ev['figure'],masks);need(i not in used and pi in m._upstream(i),'wrong exact pose figure mask');used[i]='figure'
-    need(set(used)==set(masks) and pi in m._upstream(oi) and set(masks)<=m._upstream(oi),'unused/extra or unrelated registered observer mask/picture lineage')
-    si=J['roles']['sheet']['id'];ki=J['roles']['skeleton']['id'];S=read(c,rec,si);K=read(c,rec,ki);return J,q,ev,bound,S,K,pi
+        need(p.get('amodal') is None,'raw image-only observer receipt cannot be enriched with amodal source')
+        if p.get('visible') is not None:
+            i=exact_file(p['visible'],vm);need(i not in used and pi in m._upstream(i),'borrowed or unrelated actual visible pose mask');used.add(i)
+    si=J['roles']['sheet']['id'];ki=J['roles']['skeleton']['id'];S=read(c,rec,si);K=read(c,rec,ki);owed=set(AS.observation_units(SK.Skeleton(K),S,S['character'],bound));M=ev.get('amodal_witnesses');need(type(M) is dict and set(M)==owed,'complete separately independently reviewed amodal mask map required')
+    for unit,ref in M.items():
+        i=exact_file(ref,am);need(i not in used and pi in m._upstream(i),'wrong exact independent amodal mask');used.add(i)
+    need(set(used)==set(masks) and pi in m._upstream(oi) and set(masks)<=m._upstream(oi) and 'figure' not in ev,'unused/extra or unrelated typed mask/picture lineage');return J,q,ev,bound,S,K,pi
 
 def derive_evidence(m,c,rec,selected,guards):
+    from assets import articulation_observer as AO
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,JOBS);pi=DA._role(rec,ids,PICTURE);oi=DA._role(rec,ids,OBS);O=read(c,rec,oi)
-    doc=dict(format=EV_RULES,job_set=PC.pin(rec[ji][1]),job=O['job'],picture=PC.pin(rec[pi][1]),layers=[PC.pin(rec[i][1]) for i in sorted(ids) if rec[i][1]['kind']==LAYER],masks=[PC.pin(rec[i][1]) for i in sorted(ids) if rec[i][1]['kind']==MASK],observation=PC.pin(rec[oi][1]),evidence=O['evidence'])
+    doc=dict(format=EV_RULES,job_set=PC.pin(rec[ji][1]),job=O['job'],picture=PC.pin(rec[pi][1]),layers=[PC.pin(rec[i][1]) for i in sorted(ids) if rec[i][1]['kind']==LAYER],masks=[PC.pin(rec[i][1]) for i in sorted(ids) if rec[i][1]['kind'] in (AO.VISIBLE,AO.AMODAL)],observation=PC.pin(rec[oi][1]),evidence=O['evidence'])
     evidence_scope(m,c,rec,selected,guards,doc);return doc
 
 def derive_final(m,c,rec,selected,guards):
@@ -147,15 +149,14 @@ def jobs_gate(c):
 def pose_gate(c):
     """Future live gate on already registered pixels. Not called by metadata tests."""
     try:
-        import observe
+        import observer as OB
         from gates import rendered as RD
         m,full,a,rec,s,g=context(c);doc=W.exact_json(c.file.read_bytes(),'pose evidence');need(a['kind']==EVIDENCE and not a['draft'] and derive_evidence(m,c,rec,s,g)==doc,'wrong exact registered pose evidence')
         J,q,ev,bound,S,K,pi=evidence_scope(m,c,rec,s,g,doc);sk=SK.Skeleton(K);expected=AS.derive_expected(sk,q['joints'],q['camera'],S,S['character']);need(ev['expected']['parts']==expected,'expected part visibility differs from independently projected body')
-        artifact=AS.observation_artifact(bound);units=AS.observation_units(sk,S,S['character'],bound);registered={x['id']:x['visible'] for x in ev['observed']['parts'] if x.get('visible') is not None}
-        raw,witnessed=observe.settle(m,ev,m.root,c.id,bound=artifact,units=units,clock=q['clock'],registered_masks=registered)
-        if not witnessed or raw!=ev:
-            result=row(c,'APE-01',EV_RULES,'NEEDS REVIEW','independently enrolled image-only observer not witnessed; exact registered visible mask receipt required');result[0]['evidence']['kind']='declared';return result
-        mapping=AS.observation_mapping(ev,bound,q['clock'],units);F=AS.judge(ev,m.root,sk,q['joints'],q['camera'],S,S['character'],q['facing'],bound,RD.reviews_of(c),m.trust,when=q['clock'],observation_mapping=mapping)
+        artifact=AS.observation_artifact(bound);units=AS.observation_units(sk,S,S['character'],bound);witnessed,why=OB.trusted(ev['observed'],ev['image']['sha256'],q['clock'],artifact,units)
+        if not witnessed:
+            result=row(c,'APE-01',EV_RULES,'NEEDS REVIEW','current independent enrolled observer witness missing: '+why);result[0]['evidence']['kind']='declared';return result
+        mapping=AS.observation_mapping(ev,bound,q['clock'],units);F=AS.judge(ev,m.root,sk,q['joints'],q['camera'],S,S['character'],q['facing'],bound,RD.reviews_of(c),m.trust,when=q['clock'],observation_mapping=mapping,amodal_mapping=ev['amodal_witnesses'])
         need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==full,'pose evidence scope changed during readback');v=CM.verdict(F)
         result=row(c,'APE-01',EV_RULES,v,'actual enrolled independent assembled pose evidence measured: '+v,RS.native(F))
         # A summary cannot be waived as a group: only exact AS finding-level
