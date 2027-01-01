@@ -37,14 +37,14 @@ def compile_semantics(src,R,project,chapter=None):
 def derive(c,m,E,*,diagnostic):
     from series import research_record as SR,source_text
     from gateset import Ctx
-    need(E and all(x['kind'] in ('data','code',SN.SOURCE,SN.READING,'chapter-source-record','series-research','reader-work-orders','series-research-continuity') for x in E.values()),'foreign plan input: no raw plan candidate allowed')
+    need(E and all(x['kind'] in ('data','code',SN.SOURCE,SN.READING,'chapter-source-record','series-research','reader-work-orders','series-research-continuity','reader-reveal-set','reader-reveal-register','reader-reveal-comparison') for x in E.values()),'foreign plan input: no raw plan candidate allowed')
     by=lambda k:[i for i,x in E.items() if x['kind']==k]
     ns,rs,csr,research,history=by(SN.SOURCE),by(SN.READING),by('chapter-source-record'),by('series-research'),by('series-research-continuity')
     need(len(ns)==len(rs)==1 and len(csr)==len(research)<=1 and len(history)<=1,'exact normalized source + reading and paired chapter context roles required')
     if not diagnostic:need(all(not E[i]['draft'] for i in E),'non-draft plan cannot descend from draft source evidence')
     # Every reader input selected for this plan must be the precise current
     # direct roster used by the normalized comparison (not an equivalent copy).
-    read_ids={i for i in SN._direct(m,rs[0])};actual={i for i,x in E.items() if x['kind'] in ('data',SN.SOURCE,'reader-work-orders')}
+    read_ids={i for i in SN._direct(m,rs[0])};actual={i for i,x in E.items() if x['kind'] in ('data',SN.SOURCE,'reader-work-orders','reader-reveal-set','reader-reveal-register','reader-reveal-comparison')}
     need(read_ids==actual,'plan raw source/reader/register/reviewer roles differ from exact normalized reading')
     readE={i:E[i] for i in actual};src,R=SN._reading_proof(c,m,readE,diagnostic=diagnostic)
     need(W.exact_json(SN.read(E,rs[0]),'registered independent reading')==R,'registered normalized reading is not exact current independent comparison')

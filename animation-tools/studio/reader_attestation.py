@@ -27,7 +27,7 @@ def pin(m,i):
     a=m.d['artifacts'].get(i);need(a and a['kind']=='data' and not a['draft'] and not dependency_refs(a),'raw non-draft independently supplied root data required: '+str(i))
     p=m.file(i);need(p.is_file() and not p.is_symlink() and W.sha(p.read_bytes())==a['sha256'] and record_fingerprint(a)==a['fp'],'changed registered raw evidence '+i)
     return dict(id=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
-def context(m,source,register,readers,review,work_order=None):
+def context(m,source,register,readers,review,work_order=None,*,protocol=None,ctx=None):
     ids=[source,register,*readers,review];need(len(readers)==2 and len(set(ids))==5,'exact distinct raw source, register, reader pair and review')
     r=[]
     for i in readers:
@@ -36,7 +36,16 @@ def context(m,source,register,readers,review,work_order=None):
         r.append(dict(input=p,name=name))
     need(len({principal_identity(x['name']) for x in r})==2,'reader names are aliases, not distinct')
     doc=W.exact_json(m.file(review).read_bytes(),'exact semantic review');s=doc.get('signed');need(doc.get('format')=='reading-review-1' and isinstance(s,dict) and PRINCIPAL.fullmatch(str(s.get('by',''))),'exact signed semantic reviewer required')
-    C=dict(scope=scope(m),source=pin(m,source),register=pin(m,register),review=pin(m,review))
+    from studio import reader_commit_reveal as CR
+    required=CR.protocol_required(m,work_order,ctx.project if ctx is not None else None)
+    need(not required or protocol is not None,'current addressed work order requires exact signed commitment/reveal protocol')
+    if protocol is not None:
+        need(ctx is not None and work_order is not None and required and isinstance(protocol,dict) and protocol.get('register',{}).get('id')==register,'typed signed protocol requires actual current addressed work order and separate register')
+        exact=CR.binding(ctx,m,work_order,protocol['reveal_set']['id'],register,protocol['comparison']['id'],readers);need(exact==protocol,'foreign/stale signed reader protocol binding')
+        reg=exact['register']
+    else:reg=pin(m,register)
+    C=dict(scope=scope(m),source=pin(m,source),register=reg,review=pin(m,review))
+    if protocol is not None:C['protocol']=exact
     if work_order is not None:
         from manifest import record_fingerprint
         from studio import reader_work_orders as RO
@@ -63,12 +72,12 @@ def facts(C,row,stamp,review_rows=None):
 def stamp(signer,make):
     z=dict(by=signer.principal,key_id=signer.id,event=uuid.uuid4().hex,time=datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00','Z'))
     return dict(z,sig=signer.sign(SG.canon(make(z))))
-def create(m,source,register,readers,review,reader_signers,review_signer,*,work_order=None):
+def create(m,source,register,readers,review,reader_signers,review_signer,*,work_order=None,protocol=None,ctx=None):
     """Explicit signing helper with separately supplied authorized signers.
     It never creates keys, enrolls roles, signs source permission, or invokes
     any provider. Actual worker only uses verify, not this helper.
     """
-    C,rows,semantic=context(m,source,register,readers,review,work_order);need(len(reader_signers)==2,'two separate accountable signers required');sign={s.principal:s for s in reader_signers}
+    C,rows,semantic=context(m,source,register,readers,review,work_order,protocol=protocol,ctx=ctx);need(len(reader_signers)==2,'two separate accountable signers required');sign={s.principal:s for s in reader_signers}
     need(set(sign)=={x['name'] for x in rows},'signer principal must exactly match raw reading identity')
     RR=[dict(**r,signed=stamp(sign[r['name']],lambda z:facts(C,r,z))) for r in rows];q=dict(name=semantic['by']);need(review_signer.principal==q['name'] and review_signer.id==semantic['key_id'],'accountable reviewer must be exact same owner of semantic review key')
     return dict(format=FORMAT,**C,readers=RR,reviewer=dict(**q,signed=stamp(review_signer,lambda z:facts(C,q,z,RR))))
@@ -78,8 +87,8 @@ def signed(s):
     except (ValueError,OverflowError):raise ValueError('malformed accountable timestamp')
     return s
 
-def verify(m,bundle,source,register,readers,review,*,ledger,work_order=None):
-    C,rows,sem=context(m,source,register,readers,review,work_order)
+def verify(m,bundle,source,register,readers,review,*,ledger,work_order=None,protocol=None,ctx=None):
+    C,rows,sem=context(m,source,register,readers,review,work_order,protocol=protocol,ctx=ctx)
     need(type(bundle) is dict and set(bundle)=={'format',*C,'readers','reviewer'} and bundle['format']==FORMAT and all(bundle[k]==v for k,v in C.items()),'foreign, stale or malformed reading accountability scope')
     RR=bundle['readers'];need(type(RR) is list and len(RR)==2,'exact two reader attestations required')
     seen={};events=set();keys=set();names=set()

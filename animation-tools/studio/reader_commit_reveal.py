@@ -177,3 +177,36 @@ def gate(c):
         return [row(rule,'PASS','exact two-phase protocol record replay; no semantic approval, blind timing not mechanically proved')]
     except (Exception,SystemExit) as e:return [row(rule,'FAIL',e)]
 REGISTRY=[dict(id=i,family='reader-commit-reveal',purpose=p,applies_to=['studio'],inputs=[RULES],unit='item',tolerance='exact current signed independent reader protocol and raw response hashes; no approval of semantics',tolerance_source='live enrolled reader trust, addressed work order and signed phase-one/phase-two records',department='intake',severity='blocking',checker='studio/reader_commit_reveal.py:gate',controls=['reader_commit_reveal:test_actual_pair'],faults=['reader_commit_reveal:test_phase_faults']) for i,p in [('RCR-01','current distinct reader hash commitments before reveal'),('RCR-02','current signed reveal pair binds prior commitment set and exact raw responses'),('RCR-03','standard register rederived with both registered before openings'),('RCR-04','separate exact independent comparison with no semantic review')]]
+
+BIND_KINDS=(REVEAL_SET,REGISTER_KIND,COMPARISON_KIND)
+def protocol_required(m,order_id,project=None):
+    """Current registered commitment or exact declared route makes the
+    protocol mandatory for this addressed work order, not a selectable waiver.
+    Old unrelated work-order versions cannot force/prove current protocol.
+    """
+    if order_id is None:return False
+    A=m.d['artifacts'];a=A[order_id];want=dict(id=order_id,version=a['version'],fp=a['fp'],sha256=a['sha256'])
+    actual=[i for i,x in A.items() if x['kind']==COMMIT_SET and want in x['parents']]
+    declared=[s for s in (project or {}).get('stages',[]) if s.get('run')==['{py}','studio/reader_commit_reveal.py',COMMIT_SET] and order_id in s.get('inputs',[])]
+    need(len(actual)<=1 and len(declared)<=1,'ambiguous first commitment protocol scope for current addressed order');return bool(actual or declared)
+def binding(c,m,order_id,reveal_id,register_id,comparison_id,response_ids):
+    """Exact separate typed outputs, no arbitrary root register or raw-copy
+    adoption. This is independently replayed by normalization/accountability.
+    """
+    from gateset import Ctx
+    ids=[reveal_id,register_id,comparison_id];need(len(set(ids))==3 and len(response_ids)==2 and len(set(response_ids))==2 and not set(ids)&set(response_ids),'exact three distinct typed protocol roles and raw pair');A=m.d['artifacts'];pins={k:pin(m,i,k) for k,i in zip(BIND_KINDS,ids)}
+    for k,i in zip(BIND_KINDS,ids):
+        F=gate(Ctx(c.root,c.project,m.file(i),m=m,id=i));need(F and all(x['verdict']=='PASS' for x in F),'current reader protocol failed exact independent replay: '+k)
+    rr=W.exact_json(m.file(reveal_id).read_bytes(),'current revealed pair receipt');wp=pin(m,order_id,RO.KIND);need(rr['work_order']==wp,'revealed pair belongs to different addressed work order')
+    need(sorted((RA.pin(m,i) for i in response_ids),key=lambda x:x['id'])==sorted((x['input'] for x in rr['responses']),key=lambda x:x['id']),'revealed raw response pair differs from independently selected readers')
+    for i,sha in ((register_id,'register_sha256'),(comparison_id,'comparison_sha256')):
+        need([x['id'] for x in A[i]['parents'] if A[x['id']]['kind']!='code']==[reveal_id] and A[i]['sha256']==rr[sha],'separate register/comparison differs from exact revealed pair output')
+    return dict(commitment_set=rr['commitment_set'],reveal_set=pins[REVEAL_SET],register=pins[REGISTER_KIND],comparison=pins[COMPARISON_KIND],pair_sha256=rr['pair_sha256'])
+def selected_binding(c,m,order_id,E,response_ids):
+    """Current declared/registered protocol cannot be omitted or guard-only.
+    Legacy unaddressed path cannot opt into an unrelated protocol artifact.
+    """
+    roles={k:[i for i,x in E.items() if x['kind']==k] for k in BIND_KINDS};required=protocol_required(m,order_id,c.project)
+    if not required and not any(roles.values()):return None
+    need(order_id is not None and required and all(len(x)==1 for x in roles.values()),'exact declared current commit/reveal receipt, typed register and comparison must be directly selected')
+    return binding(c,m,order_id,roles[REVEAL_SET][0],roles[REGISTER_KIND][0],roles[COMPARISON_KIND][0],response_ids)

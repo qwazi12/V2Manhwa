@@ -59,7 +59,7 @@ def gate(c):
         return [row(c,'PASS','exact current original source and two separately addressed identical request jobs; no dispatch, reader signature or semantic approval')]
     except (Exception,SystemExit) as e:return [row(c,'FAIL',e)]
 
-def unsigned_accountability(c,m,order_id,readers,register,review):
+def unsigned_accountability(c,m,order_id,readers,register,review,*,protocol=None):
     """Prepare exact unsigned *signing recipe* after both independent returns
     are registered. No private key access/signature. Must use actual RA facts
     for later individual signatures; this is not the attestation set. Current
@@ -69,7 +69,7 @@ def unsigned_accountability(c,m,order_id,readers,register,review):
     o=m.d['artifacts'].get(order_id);need(o and o['kind']==KIND and not o['draft'],'exact current non-draft reader work-order scope required')
     F=gate(Ctx(c.root,c.project,m.file(order_id),m=m,id=order_id));need(F and all(x['verdict']=='PASS' for x in F),'current original work orders failed independent replay')
     d=W.exact_json(m.file(order_id).read_bytes(),'reader work orders');q=d['request'];text=q['text'];chapter=q if d['source_mode']=='chapter-package' else None
-    C,rows,review_stamp=RA.context(m,d['source']['id'],register,readers,review,work_order=order_id);by={r['name']:r for r in rows};need(set(by)=={j['reader'] for j in d['jobs']},'raw reader returns differ from explicit addressed jobs')
+    C,rows,review_stamp=RA.context(m,d['source']['id'],register,readers,review,work_order=order_id,protocol=protocol,ctx=c);by={r['name']:r for r in rows};need(set(by)=={j['reader'] for j in d['jobs']},'raw reader returns differ from explicit addressed jobs')
     for j in d['jobs']:
         r=by[j['reader']];raw=m.file(r['input']['id']).read_bytes();doc=RD.load(raw,text,chapter_request=chapter);need(doc['reader']==j['reader'] and doc['kind']==j['kind'] and doc['recorded_as']=='live','raw independent response identity/type differs from work order')
     reg=W.exact_json(m.file(register).read_bytes(),'sealed reader register');rv=W.exact_json(m.file(review).read_bytes(),'semantic review')

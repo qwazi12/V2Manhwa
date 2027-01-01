@@ -25,8 +25,8 @@ def derive_source(E,source):
     need(E[source]['kind']=='data','exact raw story data source required')
     raw=read(E,source);mode=source_mode(raw);text,chapter=source_text(raw,mode)
     need(bool(text.strip()),'empty source');return story.text_source(text,'typed story')
-def derive_reading(E,source,norm,readers,register,review=None):
-    need(len(readers)==2 and len(set(readers))==2 and all(E[i]['kind']=='data' for i in [*readers,register]+([review] if review else [])) and E[norm]['kind']==SOURCE,'exact two raw readers, register and normalized source required')
+def derive_reading(E,source,norm,readers,register,review=None,*,protocol=None):
+    need(len(readers)==2 and len(set(readers))==2 and all(E[i]['kind']=='data' for i in [*readers]+([review] if review else [])) and (E[register]['kind']=='data' and protocol is None or E[register]['kind']=='reader-reveal-register' and protocol is not None and protocol['register']['id']==register and protocol['register']['sha256']==E[register]['sha256']) and E[norm]['kind']==SOURCE,'exact two raw readers, register and normalized source required')
     raw=read(E,source);mode=source_mode(raw);text,chapter=source_text(raw,mode)
     d=W.exact_json(read(E,norm),'normalized source');need(d==derive_source(E,source),'normalized source differs from independently selected raw bytes')
     need(source in {x['id'] for x in E[norm]['parents']},'normalized source was not directly derived from this exact raw source')
@@ -101,9 +101,12 @@ def _reading_proof(c,m,E,*,diagnostic):
     if orders:
         from gateset import Ctx
         F=RO.gate(Ctx(c.root,c.project,m.file(orders[0]),m=m,id=orders[0]));need(F and all(f['verdict']=='PASS' for f in F),'selected exact current reader work order failed replay');need(diagnostic or not E[orders[0]]['draft'],'production reading cannot use diagnostic work order')
+    from studio import reader_commit_reveal as CR
     readers=[];reg=[];review=[];attest=[]
     for i,x in E.items():
         if i in (norm,rid,*orders) or x['kind']=='code':continue
+        if x['kind']==CR.REGISTER_KIND:reg.append(i);continue
+        if x['kind'] in (CR.REVEAL_SET,CR.COMPARISON_KIND):continue
         need(x['kind']=='data','foreign reader role');v=W.exact_json(read(E,i),'reader or register/review');fmt=v.get('format') if isinstance(v,dict) else None
         if fmt==RD.FORMAT:readers.append(i)
         elif fmt==RD.REGISTER:reg.append(i)
@@ -111,11 +114,12 @@ def _reading_proof(c,m,E,*,diagnostic):
         elif fmt==RA.FORMAT:attest.append(i)
         else:raise ValueError('unknown or foreign raw reader role')
     need(len(reg)==1 and len(readers)==2 and len(review)<=1 and len(attest)<=1,'missing or ambiguous independent reader/register/review/accountability roles')
-    R=derive_reading(E,rid,norm,readers,reg[0],review[0] if review else None)
+    protocol=CR.selected_binding(c,m,orders[0] if orders else None,E,readers);need((protocol is None)==(E[reg[0]]['kind']=='data'),'standard reader register must be the exact selected typed revealed register when protocol is current')
+    R=derive_reading(E,rid,norm,readers,reg[0],review[0] if review else None,protocol=protocol)
     if not diagnostic:
         need(len(review)==len(attest)==1,'production independent reader accountability signatures and review required')
         ledger=dict(c.m.ledger());current=m.ledger();need(all(ledger.get(e,h)==h for e,h in current.items()),'current signed event replay ledger conflicts with caller snapshot');ledger.update(current);_review(m,src,R,ledger)
-        RA.verify(m,W.exact_json(read(E,attest[0]),'reader accountability'),rid,reg[0],readers,review[0],ledger=ledger,work_order=orders[0] if orders else None)
+        RA.verify(m,W.exact_json(read(E,attest[0]),'reader accountability'),rid,reg[0],readers,review[0],ledger=ledger,work_order=orders[0] if orders else None,protocol=protocol,ctx=c)
         c.m.ledger().update(ledger)
     return src,R
 
