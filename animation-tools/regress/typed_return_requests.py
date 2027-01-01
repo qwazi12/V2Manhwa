@@ -10,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT),str(ROOT/'studio')]
-from regress import typed_design_requests as F, production_cels as C
+from regress import typed_design_requests as F, inert_receipt_inputs as C
 from studio import typed_return_requests as T
 
 TD,PC,DD,DR,RUN = T.TD,T.PC,T.DD,T.DR,T.RUN
@@ -64,14 +64,7 @@ def fixture(test):
 
 def receipts(p,jobs):
     """No signature, actual authorization, returned bytes or live journal."""
-    _,_,_,_,a,_,terminal,charge = C.data()
-    a.update(project=p['name'],job_set=C.pin(TD.JOB,DD.JOB_KIND),jobs=[j['id'] for j in jobs['jobs']])
-    a['authorization_sha256'] = DD.AD.digest({k:v for k,v in a.items() if k!='authorization_sha256'})
-    for d in (terminal,charge):
-        d.update(project=p['name'],authorization_sha256=a['authorization_sha256'])
-    terminal['files'] = [dict(job=j['id'],canvas=j['canvas'],bytes=20,sha256=PC.digest(j['id']))
-                         for j in jobs['jobs']]
-    return a,terminal,charge
+    return C.records(p['name'],C.pin(TD.JOB,DD.JOB_KIND),jobs['jobs'])
 
 
 class Tests(unittest.TestCase):
