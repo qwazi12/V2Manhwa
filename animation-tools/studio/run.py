@@ -42,6 +42,14 @@ Exit code: 0 everything ran and nothing blocks a release; 3 everything ran but a
 1 a stage failed or was blocked; 2 the project file is not valid and nothing was run."""
 import sys,os,re,json,ast,subprocess,hashlib,time,random,uuid,datetime,shutil,unicodedata; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio')]
+# A package caller and the historical CLI must share the exact same runner.
+# Regression helper paths can otherwise shadow an unqualified 'run' import.
+if __name__ in ('run','studio.run','__main__'):
+    _runner_module=sys.modules[__name__]
+    for _runner_alias in ('run','studio.run'):
+        if _runner_alias in sys.modules and sys.modules[_runner_alias] is not _runner_module:
+            raise RuntimeError('duplicate studio runner module: '+_runner_alias)
+        sys.modules[_runner_alias]=_runner_module
 if __name__=='__main__':
     # Fresh CLI process must import the pinned checker sources, never stale
     # timestamp-valid caches written by an earlier edit. No cache is created.

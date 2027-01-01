@@ -28,8 +28,9 @@ from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
+if str(HERE.parent) not in sys.path: sys.path.insert(0,str(HERE.parent))
 if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
-import run as RUN, policy as PL
+from studio import run as RUN, policy as PL
 from manifest import Manifest,sha,gates_for,fingerprint,record_fingerprint,dependency_refs
 sys.path.append(str(HERE.parent/'gates'))
 from rendered import finding as _finding,stamp_all
