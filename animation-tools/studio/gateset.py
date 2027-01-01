@@ -255,6 +255,9 @@ def precipitation_model_gate(c):
 def air_model_gate(c):
     from world import air_model_qualification as AQ
     return AQ.gate(c)
+def ordinary_prop_amodal_gate(c):
+    from render import ordinary_prop_amodal as PA
+    return PA.gate(c)
 def ordinary_prop_proof_gate(c):
     from render import ordinary_prop_proof as PP
     return PP.gate(c)
@@ -330,6 +333,7 @@ ROUTES={
  'air-model-calibration-request':{'air-model-request':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'air-model-calibration':{'air-model-qualification':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'prop-layer-rgba':{'prop-raster-source':(ordinary_prop_raster_gate,['render/ordinary_prop_raster.py','render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/raster_provenance.py','world/environment_art_returns.py','studio/media_authority.py','studio/manifest.py','assets/historical_character_archive.py'])},
+ **{k:{'prop-amodal':(ordinary_prop_amodal_gate,['render/ordinary_prop_amodal.py','render/ordinary_prop_readback.py','render/ordinary_prop_proof.py','render/ordinary_prop_runtime.py','render/prop_raster_requests.py','render/native_render_acquisition.py','world/environment_art_returns.py','studio/observer.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])} for k in ('ordinary-prop-amodal-capability','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete')},
  'ordinary-prop-scene':{'prop-scene':(ordinary_prop_proof_gate,['render/ordinary_prop_proof.py','render/ordinary_prop_ledger.py','render/ordinary_prop_raster.py','render/prop_raster_requests.py','render/bloodshot_scene.py','studio/media_authority.py','studio/manifest.py'])},
  'ordinary-prop-backend':{'prop-backend':(ordinary_prop_runtime_gate,['render/ordinary_prop_runtime.py','render/ordinary_prop_proof.py','render/isolated_backend.py','render/backend_qualification.py','studio/media_authority.py','studio/signer.py','studio/manifest.py'])},
  'ordinary-prop-render-candidate':{'prop-candidate':(ordinary_prop_runtime_gate,['render/ordinary_prop_runtime.py','render/ordinary_prop_proof.py','render/ordinary_prop_ledger.py','render/isolated_backend.py','render/backend_qualification.py','render/worker.py','studio/media_authority.py','studio/manifest.py'])},

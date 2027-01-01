@@ -421,6 +421,11 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('ordinary-prop-backend','render','ordinary-prop-backend',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','renderer-executable','renderer-runtime-observation'),optional=True,workers=('render/ordinary_prop_runtime.py',))
         r('ordinary-prop-render-candidate','render','ordinary-prop-render-candidate',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend'),optional=True,workers=('render/ordinary_prop_runtime.py',))
         r('ordinary-prop-render-readback','visual-qc','ordinary-prop-render-readback',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-render-candidate','native-observer-capability'),optional=True,workers=('render/ordinary_prop_proof.py',))
+        r('ordinary-prop-amodal-capability','visual-qc','ordinary-prop-amodal-capability',mode='supplied',optional=True)
+        r('ordinary-prop-amodal-job','visual-qc','ordinary-prop-amodal-job',direct=('render-request','prop-raster-request-set','ordinary-prop-render-candidate','ordinary-prop-render-readback'),any_=('environment-props',*(('chapter-panels',) if chapter else ())),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',))
+        r('ordinary-prop-amodal-acquisition','visual-qc','ordinary-prop-amodal-acquisition',direct=('ordinary-prop-amodal-capability',),any_=('ordinary-prop-amodal-job',),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-capability':1})
+        r('ordinary-prop-amodal-proof','visual-qc','ordinary-prop-amodal-proof',any_=('ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition'),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-acquisition':1})
+        r('ordinary-prop-amodal-complete','visual-qc','ordinary-prop-amodal-complete',direct=('ordinary-prop-render-candidate','prop-raster-request-set','ordinary-prop-amodal-proof'),optional=True,workers=('render/ordinary_prop_amodal.py',))
     r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
@@ -501,6 +506,7 @@ GATE_FLOOR={
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'approved-native-state-join':{'native-state-join'},
+ 'ordinary-prop-amodal-capability':{'prop-amodal','ordinary-prop-amodal-capability-review'},'ordinary-prop-amodal-acquisition':{'prop-amodal','ordinary-prop-amodal-review'},**{k:{'prop-amodal'} for k in ('ordinary-prop-amodal-job','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete')},
  'ordinary-prop-scene':{'prop-scene'},'ordinary-prop-backend':{'prop-backend','prop-isolation-review','prop-render-owner'},'ordinary-prop-render-candidate':{'prop-candidate'},'ordinary-prop-render-readback':{'prop-independent-readback'},
  'prop-layer-rgba':{'prop-raster-source'},'ordinary-prop-ledger':{'prop-layer-ledger'},
  'prop-raster-request-set':{'prop-raster-requests'},
@@ -651,7 +657,7 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
-    if role in ('ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
+    if role in ('ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
     if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'
@@ -800,7 +806,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 for x in st.get('makes',[]):
                     if x['kind'] in OPT.SCOPED and (x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][0]!=x['frames'][1] or not x.get('shot')):
                         issue('OPTICAL_NATIVE_SCOPE',role,'exact declared rate, shot and inclusive native tick required',i)
-            elif role in ('face-hand-frame-proof','mouth-frame-proof','native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
+            elif role in ('ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','face-hand-frame-proof','mouth-frame-proof','native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
                 for x in st.get('makes',[]):
                     if x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][1]!=x['frames'][0]+1 or not x.get('shot'):
                         issue('NATIVE_OBSERVATION_SCOPE',role,'exact per-native-tick shot and delivery rate required',i)

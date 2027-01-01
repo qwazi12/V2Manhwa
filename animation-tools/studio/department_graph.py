@@ -108,6 +108,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.ORDINARY_PROP_AMODAL_MODES:
+        from render import ordinary_prop_amodal as PA
+        need(set(params)==({'output_id'} if mode==PA.ALL else {'output_id','clock','logical'}),'exact private prop amodal stage declaration')
+        return RUN.ORDINARY_PROP_AMODAL_WORKER,'visual-qc',[PA.declaration(mode,params['output_id'],params.get('clock'),params.get('logical'))]
     if mode in RUN.ORDINARY_PROP_PROOF_MODES+RUN.ORDINARY_PROP_RUNTIME_MODES:
         from render import ordinary_prop_proof as PP,ordinary_prop_runtime as RT
         need(set(params)=={"output_id"},"exact prop runtime/scene/readback output ID")
@@ -524,6 +528,18 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode in RUN.ORDINARY_PROP_AMODAL_MODES:
+            from render import ordinary_prop_amodal as PA
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)
+            base=Counter({'renderrequest':1,'prop-raster-request-set':1,'ordinary-prop-render-candidate':1,'ordinary-prop-render-readback':1,'environment-prop-rgba':1})
+            if mode==PA.JOB:ok=c['panel']>0 and c==base+Counter({'panel':c['panel']})
+            elif mode==PA.ACQ:ok=c==Counter({PA.JOB:1,PA.CAP:1})
+            elif mode==PA.PROOF:ok=c==Counter({PA.JOB:1,PA.ACQ:1})
+            else:ok=c[PA.PROOF]>0 and c==Counter({PA.PROOF:c[PA.PROOF],'ordinary-prop-render-candidate':1,'prop-raster-request-set':1})
+            need(ok and set(selected)==available,'exact independently authorized prop amodal and source input roster')
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
+            if mode!=PA.ALL:need(makes[0]['fps'] in rates,'native prop evidence rate not in project')
         if mode in RUN.ORDINARY_PROP_PROOF_MODES+RUN.ORDINARY_PROP_RUNTIME_MODES:
             from render import ordinary_prop_proof as PP,ordinary_prop_runtime as RT
             from collections import Counter

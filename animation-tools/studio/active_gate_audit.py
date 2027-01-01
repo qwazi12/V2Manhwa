@@ -17,12 +17,17 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'ordinary-prop-amodal-capability/prop-amodal':('render/ordinary_prop_amodal.py','OPA-00'),
+    'ordinary-prop-amodal-job/prop-amodal':('render/ordinary_prop_amodal.py','OPA-01'),
+    'ordinary-prop-amodal-acquisition/prop-amodal':('render/ordinary_prop_amodal.py','OPA-02'),
+    'ordinary-prop-amodal-proof/prop-amodal':('render/ordinary_prop_amodal.py','OPA-03'),
+    'ordinary-prop-amodal-complete/prop-amodal':('render/ordinary_prop_amodal.py',('OPA-04', 'OPL-02')),
     'aperture-stance-candidate/aperture-stance':('motion/aperture_stance.py',('APERTURE-STANCE-01','APERTURE-STANCE-02')),
     'approved-chapter-coverage/approved-chapter-coverage':('series/approved_chapter_coverage.py','APPROVED-CHAPTER-COVERAGE-01'),
     'ordinary-prop-scene/prop-scene':('render/ordinary_prop_proof.py','OPPS-01'),
     'ordinary-prop-backend/prop-backend':('render/ordinary_prop_runtime.py','OPRT-01'),
     'ordinary-prop-render-candidate/prop-candidate':('render/ordinary_prop_runtime.py','OPRT-02'),
-    'ordinary-prop-render-readback/prop-independent-readback':('render/ordinary_prop_proof.py',('OPPV-01','OPL-02')),
+    'ordinary-prop-render-readback/prop-independent-readback':('render/ordinary_prop_proof.py','OPPV-01'),
     'coupled-aperture-candidate/coupled-aperture':('motion/coupled_aperture.py',('COUPLED-APERTURE-01','COUPLED-APERTURE-02')),
     'local-sfx-duck-intent/duck-intent':('finish/local_sfx_ducking.py', ('DUCK-01', 'DUCK-02')),
     'chapter-source-integrity/source-integrity':('series/source_integrity.py', ('CSI-01', 'CSI-02')),
