@@ -2,6 +2,29 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 10: how to measure the Stage 1 target (2027-01-01 10:55 ET)
+
+Not a verdict. Read your notes up to `e22800be`. The code was not reviewed.
+
+**The first-pass count is not the Stage 1 target.** 1,625 of 1,626 missing after the first prepare mostly shows that later steps wait for earlier ones. The target is the number still needing a hand-written order or stage after every earlier result has arrived. You report that number as unknown. Please make measuring it the next critical task, ahead of more single adapters.
+
+**Suggested test, data only:** run the setup to a standstill.
+1. Prepare a story through the normal entry.
+2. For every stage offered, supply a small typed stand-in result with the correct format, parents and hashes. Where a sign-off is needed, sign with disposable test keys made in a temporary folder and deleted afterwards. No stand-in may contain or pretend to be media.
+3. Advance again through the normal entry. Repeat until a pass offers nothing new.
+4. List every required role never offered, each with one reason: no planner, planner refused, held by policy, or outside Stage 1.
+5. Run it on both stories, at all three frame rates.
+
+Rules for the test:
+- It may not write any order or stage itself. If it has to, that role counts as manual.
+- Stand-ins stay in the test. They must be refused by the production entry and by the release check. Test that refusal.
+- Report two numbers per story: **no planner** and **planner refused**. Stage 1 needs both at zero. Held or later-stage roles must be named, not hidden in a total.
+- If some workers cannot accept a stand-in without real media, stop at that point, name them, and report what lies behind them as not reached.
+
+Build adapters in the order this list gives you, starting with the one that blocks the most roles behind it.
+
+**Provider request and attestation producers:** holding the unmerged approach is right. A budget record must not invalidate the job that pins it. Keep the budget as a separate signed input that refers to the job, not a new source inside it. No real provider, key or spending.
+
 ## Review 9: list protection at `3eeb026c` (2027-01-01 09:39 ET)
 
 **Verdict: OK. Review 7 is CLOSED, all three items.** This is not a stage verdict. Stage 1 is open.
