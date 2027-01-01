@@ -100,7 +100,8 @@ def derive_selected(m,c,rec,selected,guards):
     # Distinct component intent uses the same shared authorization, job IDs,
     # provider budget, transport and candidate return path. It cannot blend a
     # turnaround intent with independently approved component work.
-    from assets import component_jobs as CJ
+    from assets import component_jobs as CJ,performance_reference_assets as PRA
+    if any(rec[p][1]['kind']==PRA.REQUEST for p in parents):return PRA.dispatch(m,c,rec,selected,guards)
     from world import environment_art_dispatch as EAD
     from world import native_environment_intent as NEI
     typed=[p for p in parents if rec[p][1]['kind']==NEI.INTENT]
@@ -143,10 +144,13 @@ def derive_selected(m,c,rec,selected,guards):
     return recipe(W.exact_json(rec[w][0].read_bytes(),'design work set'),PC.pin(rec[w][1]),intent,PC.pin(rec[i][1]),[PC.pin(rec[j][1]) for j in sorted(rids)])
 
 def make(c):
-    m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);a=rec[c.id][1]
-    need(a['kind']==JOB_KIND and not a['draft'],'non-draft design art job set required')
-    # The output itself and all selected/guard ancestors must be current.
-    return derive_selected(m,c,{i:x for i,x in rec.items() if i!=c.id},[x['id'] for x in a['parents']],[x['id'] for x in a.get('guard_parents',[])])
+    from assets import performance_reference_assets as PRA
+    m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
+    with PRA.job_scope(m,c.project,c.id):
+        rec=PC.exact(m,c,c.id);a=rec[c.id][1]
+        need(a['kind']==JOB_KIND and not a['draft'],'non-draft design art job set required')
+        # The output itself and all selected/guard ancestors must be current.
+        return derive_selected(m,c,{i:x for i,x in rec.items() if i!=c.id},[x['id'] for x in a['parents']],[x['id'] for x in a.get('guard_parents',[])])
 
 def stage_jobs(m,root,project,selected,guards=(),output=None,*,declared=None,code_only=True):
     from finish import production_cel_worker as CW
@@ -154,6 +158,8 @@ def stage_jobs(m,root,project,selected,guards=(),output=None,*,declared=None,cod
     if code_only:
         need(output is None,'code-only cannot stage')
         return dict(format=RULES,authority='CODE_ONLY_NO_DESIGN_CANDIDATE_JOB_ARTIFACT',provider_authorized=False,production_release=False)
+    from assets import performance_reference_assets as PRA
+    need(not any(m.d['artifacts'].get(i,{}).get('kind')==PRA.REQUEST for i in selected),'supplemental reference jobs require dedicated signed private stage, not legacy design dispatcher')
     from studio import role_output as RO
     need(type(declared) is dict and AD.ident(declared.get('id')) and RO.matches(declared,dict(id=declared['id'],kind=JOB_KIND,path='design-art-jobs.json')),'exact design candidate work-order staging declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
@@ -177,6 +183,12 @@ def gate(c):
     except (Exception,SystemExit):return row('FAIL','design candidate work order refused or changed')
 
 def standing(m,job_set_id,root,project,job_ids,want=None):
+    from assets import performance_reference_assets as PRA
+    try:
+        with PRA.job_scope(m,project,job_set_id):return _standing(m,job_set_id,root,project,job_ids,want)
+    except (Exception,SystemExit) as e:return [dict(code='ART_SCOPE',detail=str(e)[:200])],{}
+
+def _standing(m,job_set_id,root,project,job_ids,want=None):
     from gateset import Ctx
     from policy import POLICY
     F={}
@@ -186,6 +198,9 @@ def standing(m,job_set_id,root,project,job_ids,want=None):
         records=PC.exact(m,c,job_set_id);A=m.d['artifacts'];need(DJ.live(m,job_set_id,GATE),'fresh design-art-jobs witness missing')
         PC.approved(c,m,[job_set_id]);need(m.source_ok() and POLICY['gates'][JOB_KIND].get(AD.AUTH_GATE)==AD.AUTH_RULES and POLICY['human'].get(AD.AUTH_GATE)=='owner','source/owner scope policy absent')
         v=m.verdict(job_set_id,AD.AUTH_GATE,AD.AUTH_RULES);need(v and v['verdict']=='PASS' and len(v['evidence'])==1,'exact owner art scope missing')
+        if d['authority']=='SOURCE_PERFORMANCE_CANDIDATE_WORK_ORDER_ONLY':
+            from assets.design_review_identity import source_owner
+            source_owner(m,a,AD.AUTH_GATE,AD.AUTH_RULES)
         s=v['evidence'][0].get('scope');need(type(s) is dict and set(s)==set(AD.AUTH_SCOPE) and AD.authorization_evidence(**s)[0]['scope']==s,'malformed owner scope')
         by={j['id']:j for j in d['jobs']};ask=list(job_ids)
         need(ask and len(ask)==len(set(ask)) and set(ask)<=set(s['jobs'])<=set(by),'foreign design job or owner scope')

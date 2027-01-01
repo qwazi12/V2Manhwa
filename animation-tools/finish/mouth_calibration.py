@@ -36,6 +36,13 @@ def validate_metadata(d,pack,link,multi,entry,rgba):
     need(d['decoded_pixel_sha256']==entry['decoded_pixel_sha256']==hashlib.sha256(np.ascontiguousarray(rgba).tobytes()).hexdigest(),'actual mouth pixels differ from independent component observation')
     need(rgba.dtype==np.uint8 and rgba.ndim==3 and rgba.shape[2]==4 and [rgba.shape[1],rgba.shape[0]]==entry['art']['size'] and np.any(rgba[...,3]>0),'mouth component must have actual visible RGBA')
     need(type(d['observation']) is str and len(d['observation'].strip())>=20,'independent role, source and mouth anchor observation required')
+    return validate_geometry(d,rgba)
+
+def validate_geometry(d,rgba):
+    """Independent local landmark/plane and actual decoded painted support.
+    Caller must separately bind exact source views, role, bytes and signatures.
+    This never creates an approved source or substitutes a body pack.
+    """
     need(set(d['landmarks'])==set(MARKS),'complete exact lip/corner landmarks required')
     plane=d['mouth_plane'];need(set(plane)=={'basis','origin_m','normal','left','up','max_planar_error_m'} and plane['basis']=='canonical-head-local-m','explicit actor-specific head-local plane required')
     def vec(x,n):
