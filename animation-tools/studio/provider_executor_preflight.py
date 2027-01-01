@@ -30,12 +30,23 @@ def file_digest(path):
         need(identity(before)==identity(after)==identity(visible) and p.resolve(strict=True)==p, 'executable changed during readback')
         return h.hexdigest()
 
+def command_contract(scope):
+    """No caller-selected schema: exact painter role/stage fixes the contract."""
+    from assets import design_dispatch as DD
+    role=scope.get('role'),scope.get('stage')
+    if role==(AD.ROLE,AD.STAGE):
+        return PC.JOB_KIND,PC.JOB_FORMAT,PC.RULES,PC.RAW_KIND
+    if role==(DD.ROLE,DD.STAGE):
+        return DD.JOB_KIND,DD.FORMAT,DD.RULES,DD.RAW_KIND
+    raise ValueError('unsupported exact art role/stage')
+
 def expected_command(scope):
+    kind,fmt,rule,raw=command_contract(scope)
     return dict(format=COMMAND,provider=scope['provider'],operation='generate-image',model=scope['model'],
                 executable=scope['executable'],executable_sha256=scope['executable_sha256'],
                 executable_version=scope['executable_version'],config_sha256=scope['config_sha256'],
                 auth_channel=scope['auth_channel'],environment=G.ENV,
-                input_contract=PC.JOB_KIND,input_format=PC.JOB_FORMAT,input_rule=PC.RULES,output_contract=PC.RAW_KIND,
+                input_contract=kind,input_format=fmt,input_rule=rule,output_contract=raw,
                 transport='enrolled-fixed-art-transport',shell=False)
 
 def verify(m,scope):
@@ -47,6 +58,10 @@ def verify(m,scope):
     current={i:AD.ref(m.d['artifacts'][i]) for i in tree}
     need(scope['operation']=='generate-image', 'not the art role')
     scoped=G.check_scope(scope,current)
+    kind,_,_,_=command_contract(scope)
+    from assets import design_dispatch as DD
+    jobs=[r for r in scope['source_refs'] if r['kind'] in (PC.JOB_KIND,DD.JOB_KIND)]
+    need(len(jobs)==1 and jobs[0]['kind']==kind,'exact one selected role-appropriate art job set required')
     by={r['kind']:r for r in scope['execution_refs']}
     command=by['provider-command']; raw=m.file(command['id']).read_bytes()
     need(G.parse(raw,command['sha256'],'provider command')==expected_command(scope),'command not the exact fixed declarative art transport contract')
