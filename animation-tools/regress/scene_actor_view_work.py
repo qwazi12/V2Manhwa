@@ -49,6 +49,49 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(V.PC.Hold):V.replay(ctx,None,rec,'item',module,key,rules)
                 gate.return_value=[dict(rule=rules[0],verdict='FAIL'),good[1]]
                 with self.assertRaises(V.PC.Hold):V.replay(ctx,None,rec,'item',module,key,rules)
+    def test_registered_ordinary_view_work_route(self):
+        from studio import run as RUN,department_graph as DG,studio_app as APP,gateset as GS,policy as POL,lineage as LN,registry as REG
+        self.assertEqual(RUN.SCENE_ACTOR_VIEW_WORK_MODE,V.MODE);self.assertEqual(POL.POLICY['gates'][V.KIND],{'actor-view-work':V.RULES})
+        fn,code=GS.routed(V.KIND,'actor-view-work');self.assertIs(fn,V.gate);self.assertIn(V.WORKER,code);self.assertTrue(all((ROOT/f).is_file() for f in code))
+        self.assertEqual(REG.SUITES['scene_actor_view_work'],'regress/scene_actor_view_work.py')
+        for suffix in ('one','two'):
+            o=V.declaration('actor-view-'+suffix);ids=['actor-'+suffix,'camera-'+suffix]
+            d=dict(id='drawing',run=['{py}',D.WORKER,D.MODE],inputs=['a','b','c','d','e','f'],makes=[D.declaration(ids[0])],diagnostic=True)
+            c=dict(id='camera',run=['{py}',C.WORKER,C.MODE],inputs=['a','b','c','d','e'],makes=[C.declaration(ids[1])],diagnostic=True)
+            st=dict(id='view-'+suffix,needs=['drawing','camera'],run=['{py}',V.WORKER,V.MODE],inputs=ids,makes=[o],diagnostic=True)
+            self.assertEqual(DG.declaration(V.MODE,st['id'],{'output_id':o['id']}),(V.WORKER,'animation',[o]))
+            self.assertEqual(RUN.coordinator_mode(st),V.MODE);self.assertEqual(RUN.coordinator_execution(V.MODE),'in-process-metadata');self.assertTrue(RUN.media_stage(st));self.assertIn(V.MODE,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(V.MODE,RUN.CODE_GUARD_MODES)
+            self.assertEqual(V.MA.roster({'stages':[st]},[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],V.MODE)
+            self.assertTrue(RUN.actor_view_inputs(st,[d,c],ids))
+            for wrong in (dict(d,run=['{py}','fake.py','anything']),dict(d,diagnostic=False),dict(d,makes=[C.declaration(ids[0])])):
+                with self.assertRaises(ValueError):RUN.actor_view_inputs(st,[wrong,c],ids)
+            with self.assertRaises(ValueError):RUN.actor_view_inputs(st,[d,c],ids[:1])
+            for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['extra']),dict(st,inputs=ids[:1]),dict(st,inputs=ids[:1]*2)):
+                with self.assertRaises(ValueError):RUN.coordinator_mode(bad)
+            bad=dict(st,run=['{py}','other.py','anything']);self.assertTrue(RUN.media_stage(bad))
+            with tempfile.TemporaryDirectory() as t:
+                p=Path(t)/'project.json';forged=dict(bad,inputs=[],needs=[]);p.write_bytes(W.canon(dict(name='forged-view-work',stages=[forged])))
+                with self.assertRaisesRegex(RUN.Invalid,'exact private diagnostic source-local actor view worker required'):RUN.load(p,Path(t)/'out')
+            with patch.object(V.TREE,'selected_tree',side_effect=AssertionError('unexpected private read')) as read:
+                with self.assertRaisesRegex(ValueError,'code-only'):RUN.coordinator_call(V.MODE,None,{'stages':[st]},ids,[],None,declared=o)
+                with self.assertRaises(ValueError):RUN.coordinator_call(V.MODE,None,{'stages':[st]},ids,[],None,declared=o,approved_media=True)
+                with self.assertRaisesRegex(ValueError,'actor view ancestry'):APP.verify_data_graph({'stages':[st]})
+                read.assert_not_called()
+            selected=[pin(ids[0],D.KIND),pin(ids[1],C.KIND)];guards=[pin('code:worker','code')];files={o['path']:dict(sha256='b'*64,bytes=20)}
+            proof=dict(format=V.RULES,mode=V.MODE,diagnostic=True,output=dict(o,sha256='b'*64),selected=selected,guards=guards,provider_authorized=False,production_release=False)
+            self.assertTrue(LN.scene_actor_view_work_matches(st,proof,files,selected,guards))
+            for fault in ('draft','source','guard','provider','release','mode','path','foreign','guard-only'):
+                b=copy.deepcopy(proof);q=copy.deepcopy(st)
+                if fault=='draft':b['diagnostic']=False
+                elif fault=='source':b['selected'][0]['sha256']='e'*64
+                elif fault=='guard':b['guards']=[]
+                elif fault=='provider':b['provider_authorized']=True
+                elif fault=='release':b['production_release']=True
+                elif fault=='mode':q['diagnostic']=False
+                elif fault=='path':b['output']['path']='foreign.json'
+                elif fault=='foreign':b['selected'][1]['kind']='camera'
+                else:b['guards'].append(b['selected'].pop())
+                self.assertFalse(LN.scene_actor_view_work_matches(q,b,files,selected,guards))
     def test_private_scope_refusal(self):
         self.assertTrue(V.roles([D.KIND,C.KIND]));self.assertFalse(V.roles([D.KIND,'camera']))
         with patch.object(V.MA,'active',side_effect=V.MA.Refused('no owner scope')),patch.object(V.PC,'exact') as read,patch.object(V.TREE,'selected_tree') as tree:
