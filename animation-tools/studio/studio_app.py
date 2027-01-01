@@ -38,6 +38,7 @@ def verify_data_graph(project):
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
         need(mode not in RUN.PREVIEW_EXEC_MODES,'actual isolated preview media requires signed media stage')
+        need(mode not in RUN.GENERATED_PRIVATE_MODES,'actual generated source observations and recipe pixel checks require signed media stage')
         need(mode not in RUN.POSE_ACQUISITION_MODES+RUN.AMODAL_INTAKE_MODES+RUN.HISTORICAL_CHAR_MODES+RUN.HISTORICAL_OBSERVATION_MODES+RUN.GENERATED_PRIVATE_MODES+(RUN.HISTORICAL_READOPT_MODE,),'pose acquisition including private embedded media JSON requires signed media run only')
         need(mode not in RUN.PRIVATE_SOURCE_READ_MODES+RUN.PREVIEW_TECH_MEDIA,'environment rank stage reads or writes actual raster bytes; signed media run only')
         if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+(RUN.NARRATOR_BODY_MODE,'sound-procurement','depth-rank-ledger','rank-provider','environment-frame-plan','environment-rank-layer-plan','actor-shadow-geometry','native-effect-work','native-effect-style','native-effect-geometry'):
