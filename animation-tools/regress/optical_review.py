@@ -58,7 +58,7 @@ class T(unittest.TestCase):
             selected=[dict(id=i,kind=k) for i,k in zip(s['inputs'],O.ROLES if mode==O.REVIEW else O.ADMISSION_ROLES)]
             w=dict(format=O.RULES,mode=mode,output=os[0]|{'sha256':'a'*64},selected=selected,production_eligible=False,authority='INDEPENDENT_ACTUAL_PRODUCTION_OPTICAL_REVIEW_ONLY' if mode==O.REVIEW else 'APPROVED_OPTICAL_FLATTENED_INPUT_ONLY')
             f={os[0]['path']:{'sha256':'a'*64}};self.assertTrue(L.environment_matches(s,w,f));self.assertFalse(L.environment_matches(s,dict(w,selected=selected[:-1]),f))
-        self.assertEqual(P.POLICY['gates'][O.ADMISSION]['optical-master-backend'],'not-built')
+        self.assertEqual(P.POLICY['gates']['production-optical-master-intent']['production-optical-master-owner'],'owner-1')
         self.assertFalse(O.FRAME_CAPABILITIES);self.assertFalse(O.SEQUENCE_CAPABILITIES)
         for r in O.REGISTRY:self.assertFalse(REG.checker_problem(r))
 if __name__=='__main__':unittest.main()

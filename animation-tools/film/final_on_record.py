@@ -184,6 +184,10 @@ def gate(c):
     """
     me=(getattr(c,'id','film'),'','','')
     try:
+        # Only exact typed optical intent selects the separate finishing path.
+        if any(c.m.d['artifacts'].get(x['id'],{}).get('kind')=='production-optical-master-intent' for x in c.m.d['artifacts'].get(c.id,{}).get('parents',[])):
+            from film import optical_master
+            return optical_master.final_gate(c)
         from studio.manifest import Manifest,record_fingerprint,dependency_refs
         from studio.policy import POLICY
         import mux_worker as MUX
@@ -288,3 +292,53 @@ def gate(c):
         return R.stamp_all([R.finding('FIN-00','FAIL',str(e),'exact current typed direct mux parents',entity='film',unit='film',artifact=me,checker=CHECKER)],me)
 
 REGISTRY=[dict(id=k,family='final-film',purpose=v,applies_to=['film'],inputs=['final-mux-intent-2','sound-master-1','render-1','motion-3','shots-1','bloodshot-render-candidate-1','rendered-2','sound-plan-2','sound-worker-report-1','PCM WAV'],unit='frame or audio block',tolerance='exact PTS/native/source identity, exact decoded RGB and PCM bytes',tolerance_source='engineering final container policy',department='finishing',severity='blocking',checker=CHECKER[0],controls=['final_on_record:test_controls'],faults=['final_on_record:test_faults']) for k,v in {'FIN-00':'invalid source, media or codec fails','FIN-01':'exact complete native frame and source lineage','FIN-02':'decoded presentation timestamps','FIN-03':'decoded final pixels against independently observed input images','FIN-04':'actual decoded audio against source PCM, sample timeline, levels and clip','FIN-05':'independent final playback not substituted by technical tests','FIN-06':'registered source approvals remain mandatory'}.items()]
+
+def check_optical(movie,rate,motion,shots,request,admission,sound_plan,sound_report,mix_path,*,execution_base,artifact=('film','','',''),registered=False,local_voice_proof=None):
+    """Distinct approved flattened optical source. No legacy BSW/rendered-2
+    aliases. Independently decode actual MOV PTS, RGB and PCM exactly as the
+    fixed-role final checker; the mux caller must separately prove admission,
+    actual independent review, and current source/owner policy."""
+    F=[];done=[]
+    def f(rule,v,why,units=(),required=None,kind='measured',unit='file',**more):
+        F.append(R.finding(rule,v,why,'actual decoded film against exact current approved optical sources',entity='film',units=units,required=required,unit=unit,kind=kind,source='independent ffmpeg decoded media; qualified optical PNG and actual source PCM',artifact=artifact,checker=CHECKER,at=str(rate),**more))
+    try:
+        from render import optical_review as OR,worker as RW
+        from studio import media_authority as MA
+        MA.active('optical-master')
+        need(type(rate) is int and rate in (24,48,60) and admission['format']==OR.ADMISSION+'-1' and admission['authority']=='APPROVED_OPTICAL_FLATTENED_INPUT_ONLY' and admission['release_authority'] is False and request['format']=='render-1','wrong optical admission format or authority')
+        clock,expected=clock_records(motion,shots,request,rate);N=len(expected);w,h=request['size'];rows=admission['frames']
+        need(admission['rate']==[rate,1] and admission['size']==[w,h] and admission['frames_n']==N==len(rows) and type(w) is int and type(h) is int and 16<=w<=MAX_W and 16<=h<=MAX_H,'optical canvas/frame count differs')
+        need([(x['n'],x['i'],x['shot']) for x in rows]==expected and all(type(x['n']) is int and type(x['i']) is int and x['rate']==str(rate) and Fraction(*x['time'])==clock.time(x['i']) and x['t_ns']==x['n']*1000000000//rate and x['path']==f'{rate}/f{x["n"]}.png' for x in rows),'optical source frame/native clock differs')
+        f('FIN-01','PASS' if registered else 'NEEDS REVIEW',f'{N} qualified optical source frames and native clock complete',range(N),kind='measured' if registered else 'declared',unit='frames')
+        before=TL.file_sha(movie);streams=probe(movie);v=[s for s in streams if s['codec_type']=='video'];a=[s for s in streams if s['codec_type']=='audio']
+        need(len(v)==len(a)==1 and len(streams)==2,'exactly one video and one audio stream required')
+        v,a=v[0],a[0]
+        need((v['width'],v['height'])==(w,h) and not v.get('disposition',{}).get('attached_pic'),'movie dimensions or attached picture')
+        need(v.get('sample_aspect_ratio') in (None,'N/A','1:1') and v.get('field_order') in (None,'unknown','progressive'),'unexpected display aspect/interlace')
+        need(not v.get('tags',{}).get('rotate') and not any('Display Matrix' in str(x.get('side_data_type','')) or 'rotation' in x for x in v.get('side_data_list',[])),'unexpected movie display rotation/matrix')
+        need(Path(movie).suffix.lower()=='.mov' and v.get('codec_name')=='h264' and v.get('pix_fmt') in ('gbrp','rgb24','bgr24'),'internal optical master must use RGB H.264 MOV')
+        ticks,base=TL.decoded_clock(movie);z=TL.check_decoded_ticks(ticks,base,N,rate)
+        need(all(x['verdict']=='PASS' for x in z),'actual optical movie PTS/count mismatch')
+        f('FIN-02','PASS',f'{N} decoded presentation timestamps on exact {rate} fps grid',range(N),unit='frames')
+        bad=[]
+        for k,im in enumerate(movie_images(movie,w,h,N)):
+            x=rows[k];src=safe(execution_base,x['path']);b,p=RW.read_png(src,w,h)
+            need(len(b)==x['bytes'] and digest(b)==x['image_sha256'] and digest(p.tobytes())==x['decoded_bgr_sha256'] and (x['width'],x['height'])==(w,h),'qualified optical decoded input changed')
+            if not pixel_identity(im,p):bad.append(k)
+            else:done.append(k)
+        need(len(done)+len(bad)==N,'decoder did not provide every optical source frame')
+        f('FIN-03','FAIL' if bad else 'PASS',f'{len(bad)} wrong frames; first failures {bad[:12]}; exact BGR byte identity enforced',done,range(N),unit='frames',fault_samples=bad[:32])
+        import local_sound_mux as LS
+        islocal=sound_report.get('format')==LS.FORMATS['sound_report']
+        need(sound_plan['format']=='sound-plan-2' and (islocal or sound_report['format']=='sound-worker-report-1') and (local_voice_proof is not None)==islocal,'wrong optical soundtrack/voice proof')
+        ns=int(clock.duration*AUDIO_SR);need(clock.duration*AUDIO_SR==ns and admission['samples_per_channel']==ns,'noninteger or mismatched audio horizon')
+        need(sound_plan.get('sample_rate')==AUDIO_SR and Fraction(*sound_plan['seconds_exact'])==clock.duration and (sound_report['clock']['samples_per_channel'] if islocal else sound_report['samples_per_channel'])==ns,'sound plan/report and motion duration differ')
+        wav,pcm=pcm_wav(mix_path);mr=sound_report['stems']['mix'];need(len(wav)==ns and digest(raw(mix_path))==mr['sha256'] and pcm==mr['pcm_sha256'],'approved mix PCM differs')
+        need(a['codec_name']=='pcm_s16le' and int(a['sample_rate'])==AUDIO_SR and a['channels']==2,'unsupported optical master audio codec/rate/channels')
+        actual,blocks=audio_compare(wav,movie,ns,a['codec_name'],**({'local_voice_proof':local_voice_proof} if islocal else {}))
+        f('FIN-04','PASS',f'{actual} decoded audio samples/channel, {blocks} exact 20 ms stereo blocks; byte-identical PCM',range(blocks),unit='audio blocks')
+        need(TL.file_sha(movie)==before,'optical movie changed during independent decode')
+        ready=registered and not bad
+        f('FIN-05','NEEDS REVIEW','independent full movie playback still required',range(N) if ready else [],range(N),kind='proxy' if ready else 'declared',unit='frames')
+    except (Bad,KeyError,ValueError,TypeError,IndexError,AttributeError,ArithmeticError,OSError,subprocess.SubprocessError,wave.Error) as e:f('FIN-00','FAIL',str(e))
+    return R.stamp_all(F,artifact)

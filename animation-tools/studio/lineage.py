@@ -202,6 +202,14 @@ def design_view_matches(st,w,files):
         return w['format']==V.RULES and w['mode']==V.KIND and w['output']==dict(o,sha256=f['sha256']) and DA.viewfile(w['role'])==o['path'] and re.fullmatch('[a-f0-9]{64}',w['job']) is not None and w['provider_authorized'] is False and w['art_approved'] is False and w['production_release'] is False
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def optical_master_matches(st,w,files):
+    try:
+        from film import optical_master as OM
+        o=st['makes'][0];OM.declaration(OM.MASTER,o);OM.typed_roles([p['kind'] for p in w['selected']],OM.MASTER)
+        e=w['execution_receipt'];f=files[o['path']];OM.MX._actual_ok(e['decode_findings'])
+        return not st.get('diagnostic') and w['format']==OM.RULES and w['mode']==OM.MASTER and w['production_eligible'] is False and w['authority']=='OPTICAL_MASTER_ACTUAL_DECODE_NOT_PLAYBACK_OR_RELEASE' and [p['id'] for p in w['selected']]==st['inputs'] and e['format']==OM.RULES and e['authority']==w['authority'] and e['intent']==w['selected'][0] and e['admission']==w['selected'][1] and e['sound_master']==w['selected'][2] and e['output']['sha256']==f['sha256'] and e['output']['bytes']==f['bytes'] and e['release_authority'] is False and all(re.fullmatch('[a-f0-9]{64}',e[k]) for k in ('command_sha256','input_sha256')) and w['output']==o|e['output']
+    except (KeyError,TypeError,AttributeError,ValueError):return False
+
 def optical_production_execution_matches(st,w,files):
     try:
         from render import optical_production as OP
@@ -246,6 +254,10 @@ def environment_matches(st,w,files):
         from finish import native_effect_work as NEW,native_effect_geometry as NEG
         from render import native_optical_recipe as NOR,native_optical_proof as NOP,optical_successor as OSP
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        if mode=='production-optical-master-intent':
+            from film import optical_master as OM
+            OM.declaration(mode,o);OM.typed_roles([p['kind'] for p in w['selected']],mode)
+            return not st.get('diagnostic') and w['format']==OM.RULES and w['mode']==mode and w['production_eligible'] is False and w['authority']=='EXACT_APPROVED_OPTICAL_MASTER_INPUT_ONLY' and [p['id'] for p in w['selected']]==st['inputs'] and w['output']==o|{'sha256':f['sha256']}
         if mode in ('production-optical-independent-review','production-optical-mux-admission'):
             from render import optical_review as OR
             OR.declaration(mode,o)
@@ -340,6 +352,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-preview-media' and not preview_media_matches(st,worker_proof,o['files']):raise ValueError('exact private preview media receipt missing or wrong')
     if execution=='in-process-raster' and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',worker_proof['recipe_hash'])):raise ValueError('exact native raster recipe receipt missing')
     if execution in ('in-process-render','in-process-mux') and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('execution_receipt'),dict) or not isinstance(worker_proof.get('output'),dict)):raise ValueError('exact isolated media execution receipt missing')
+    if execution=='in-process-mux' and RUN.coordinator_mode(st)=='optical-master' and not optical_master_matches(st,worker_proof,o['files']):raise ValueError('exact optical master execution receipt missing/wrong')
     if execution=='in-process-render' and RUN.coordinator_mode(st)=='production-optical-render-execution' and not optical_production_execution_matches(st,worker_proof,o['files']):raise ValueError('exact production optical execution receipt missing/wrong')
     if execution=='in-process-render' and RUN.coordinator_mode(st)=='optical-candidate' and not optical_candidate_matches(st,worker_proof,o['files']):raise ValueError('exact private optical execution receipt missing or wrong')
     if execution=='in-process-depth-rank' and not depth_rank_matches(st,worker_proof,o['files']):raise ValueError('exact private rank draft receipt missing or wrong')
@@ -375,6 +388,7 @@ def broken(m,i,st):
     if expected in ('in-process-render','in-process-mux'):
         w=r.get('worker_proof');o=w.get('output') if isinstance(w,dict) else None
         if not isinstance(w,dict) or not isinstance(w.get('execution_receipt'),dict) or not isinstance(o,dict) or o.get('id')!=i or o.get('sha256')!=a['sha256']:return 'broken','isolated media execution evidence or exact output pin missing'
+    if mode=='optical-master' and (a.get('draft') or not optical_master_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact optical master execution receipt missing/wrong'
     if mode=='production-optical-render-execution' and (a.get('draft') or not optical_production_execution_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact production optical execution receipt missing/wrong'
     if mode=='optical-candidate' and (not a.get('draft') or not optical_candidate_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact private optical execution receipt missing or wrong'
     if expected=='in-process-depth-rank' and (not a.get('draft') or not depth_rank_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact private rank draft receipt missing or wrong'

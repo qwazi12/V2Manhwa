@@ -71,6 +71,9 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.OPTICAL_MASTER_MODES:
+        from film import optical_master as OM
+        need(set(params)=={'output_id','fps'},'exact optical master output rate');r=params['fps'];o=dict(id=params['output_id'],kind=OM.INTENT if mode==OM.INTENT else 'film',path=f'optical-master-intents/{r}/intent.json' if mode==OM.INTENT else f'optical-masters/{r}/master.mov',fps=r);OM.declaration(mode,o);return RUN.OPTICAL_MASTER_WORKER,'finishing',[o]
     if mode in RUN.OPTICAL_REVIEW_MODES:
         from render import optical_review as OR
         if mode==OR.REVIEW:
@@ -308,6 +311,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing']),'exact narrator body candidate source roles required')
         if mode==RUN.NARRATOR_BODY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing','narrator-body-review']),'exact narrator source and independent body selected roles required')
+        if mode in RUN.OPTICAL_MASTER_MODES:
+            from film import optical_master as OM
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};OM.typed_roles([kinds[i] for i in selected],mode)
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical master rate outside project')
         if mode in RUN.OPTICAL_REVIEW_MODES:
             from render import optical_review as OR
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==(OR.ROLES if mode==OR.REVIEW else OR.ADMISSION_ROLES),'exact approved-only optical review/admission roles')

@@ -151,6 +151,7 @@ NORCODE=list(dict.fromkeys(['render/native_optical_recipe.py','studio/media_auth
 NOPCODE=list(dict.fromkeys(['render/native_optical_proof.py','render/native_optical_consumer.py','studio/observer.py','studio/signer.py']+NORCODE))
 NCRCODE=list(dict.fromkeys(['render/native_optical_consumer.py']+NOPCODE+NORCODE))
 from render import optical_candidate as OC,optical_qualification as OQ,optical_production as OP,optical_review as OR
+from film import optical_master as OM
 OSPCODE=list(dict.fromkeys(['render/optical_successor.py','render/ranked_candidate.py','render/bloodshot_scene.py','studio/lineage.py','studio/observer.py']+NCRCODE))
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
 RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
@@ -212,6 +213,7 @@ ROUTES={
  NEG.STYLE:{'effect-style':(NEG.style_gate,NEGCODE)},
  OSP.INTENT:{'optical-pixel-review-intent':(OSP.intent_gate,OSPCODE)},
  OSP.REVIEW:{'independent-optical-pixel-review':(OSP.review_gate,OSPCODE)},
+ OM.INTENT:{'optical-master-intent':(OM.intent_gate,['film/optical_master.py','film/mux_worker.py','film/final_on_record.py','finish/sound_master.py','film/local_sound_mux.py','finish/local_sfx_package.py']+OSPCODE)},
  OR.INTENT:{'optical-review-intent':(OR.intent_gate,['render/optical_review.py']+OSPCODE)},
  OR.REVIEW:{'independent-optical-production-review':(OR.review_gate,['render/optical_review.py','render/optical_qualification.py','render/optical_production.py']+OSPCODE)},
  OR.ADMISSION:{'optical-mux-input':(OR.admission_gate,['render/optical_review.py','render/optical_qualification.py','render/optical_production.py']+OSPCODE)},
@@ -372,7 +374,7 @@ ROUTES={
  'drawings':{'assembly':(bodies.drawings,['character/assembly.py']+CHAR)},
  'art-records':{'actors':(art_on_record.gate,['finish/art_on_record.py','finish/art_actors.py','finish/guides.py','finish/fixture_art.py','grey3d/cam.py'])},
  'video':{'delivered':(VV.delivered,['film/visual_video.py','film/mux_coordinator.py','film/final_on_record.py','studio/media_authority.py','render/proof_on_record.py','gates/timeline.py','gates/bodies.py'])},
- 'film':{'timeline':(bodies.delivered,['gates/timeline.py','gates/bodies.py']), 'final-decoded':(FIN.gate,['film/final_on_record.py','film/mux_worker.py','film/local_sound_mux.py','finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/narrator_inputs.py','finish/sound_master.py','gates/rendered.py','gates/timeline.py','grey3d/motion3_clock.py','studio/manifest.py','studio/policy.py']), 'sequence':(SEM.sequence,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py']), 'shot':(SEM.shot,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py'])},
+ 'film':{'timeline':(bodies.delivered,['gates/timeline.py','gates/bodies.py']), 'final-decoded':(FIN.gate,['film/final_on_record.py','film/optical_master.py','render/optical_review.py','render/optical_production.py','render/optical_qualification.py','film/mux_worker.py','film/local_sound_mux.py','finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/narrator_inputs.py','finish/sound_master.py','gates/rendered.py','gates/timeline.py','grey3d/motion3_clock.py','studio/manifest.py','studio/policy.py']), 'sequence':(SEM.sequence,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py']), 'shot':(SEM.shot,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py'])},
  'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},
  'audio-intent':{'audio-intent':(voice.intent,['gates/voice.py'])},
  'narration':{'narration':(voice.timing,['gates/voice.py','narration/align.py','narration/source_review.py','finish/speech_performance.py','world/source_state_effects.py','finish/sound_master.py','studio/manifest.py','grey3d/motion3_clock.py'])},
