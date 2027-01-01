@@ -671,7 +671,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from motion import grounded_turn_force_authority as GTRF
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
-            need(set(selected)==available,'exact selected grounded force roles; no semantic guards')
+            extra=available-set(selected)
+            need(not extra or (mode==GTRF.WORK and all(kinds[i]=='articulation' for i in extra)),'exact selected grounded force roles; only work permits exact articulation guards')
             if mode==GTRF.DIAG_WORK or mode==GTRF.WORK:
                 rig=counts.pop('skeleton',0);want=Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1})
                 if mode==GTRF.DIAG_WORK:want['grounded-turn-proof']=1

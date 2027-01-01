@@ -153,6 +153,7 @@ def articulation_guard_worker(st):
     if worker=='motion/worker.py' and args.count('--mode')==1 and args[args.index('--mode')+1:args.index('--mode')+2]==['camera'] and snapshot:mode='camera'
     elif worker==APPROVED_NATIVE_WORKER and args==['approved-native-camera'] and coordinator_mode(st)=='approved-native-camera':mode=args[0]
     elif worker==GROUND_JUMP_FORCE_WORKER and args==[GROUND_JUMP_FORCE_MODES[0]] and coordinator_mode(st)==args[0]:mode=args[0]
+    elif worker==GROUND_TURN_FORCE_WORKER and args==[GROUND_TURN_FORCE_MODES[1]] and coordinator_mode(st)==args[0]:mode=args[0]
     elif worker==GROUND_JUMP_AUTH_WORKER and args and tuple(args)==(args[0],) and coordinator_mode(st) in GROUND_JUMP_AUTH_MODES:mode=args[0]
     elif worker==METRIC_SOURCE_WORKER and args==[METRIC_SOURCE_MODES[1]] and coordinator_mode(st)==args[0]:mode=args[0]
     elif worker==APPROVED_LAYOUT_WORKER and args and tuple(args)==(args[0],) and coordinator_mode(st) in APPROVED_LAYOUT_MODES:mode=args[0]
@@ -164,7 +165,7 @@ def articulation_guard_worker(st):
     elif worker=='finish/soundplan.py' and args[:1]==['build'] and fileout(3):mode='sound-plan'
     elif worker==SOUND_WORKER and args==['sound-stems'] and coordinator_mode(st)=='sound-stems':mode='sound-stems'
     # Exactly one typed principal output; expected report companions only.
-    counts={**{x:1 for x in APPROVED_LAYOUT_MODES+GROUND_JUMP_AUTH_MODES+(GROUND_JUMP_FORCE_MODES[0],METRIC_SOURCE_MODES[1])},'approved-native-camera':1,'layout':2,'camera':2,'visibility':1,'picture':1,'guides':1,'guides-numerical':1,'sound-plan':1,'sound-stems':5}
+    counts={**{x:1 for x in APPROVED_LAYOUT_MODES+GROUND_JUMP_AUTH_MODES+(GROUND_TURN_FORCE_MODES[1],GROUND_JUMP_FORCE_MODES[0],METRIC_SOURCE_MODES[1])},'approved-native-camera':1,'layout':2,'camera':2,'visibility':1,'picture':1,'guides':1,'guides-numerical':1,'sound-plan':1,'sound-stems':5}
     if mode and len(kinds)==counts[mode] and set(kinds)==bodies.GUARDED_RIG_OUTPUTS[mode]:return mode
     return None
 
@@ -558,7 +559,7 @@ def coordinator_mode(st):
     if mode in GROUND_TURN_FORCE_MODES:
         from motion import grounded_turn_force_authority as GTRF
         ins=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
-        if bool(st.get('diagnostic'))!=(mode==GTRF.DIAG_WORK) or st.get('cwd','.')!='.' or not isinstance(ins,list) or not ins or len(set(ins))!=len(ins) or not isinstance(o,dict) or o!=GTRF.declaration(mode,o.get('id')) or st.get('guard_inputs'):raise ValueError('exact source turn force metadata declaration; code guards only')
+        if bool(st.get('diagnostic'))!=(mode==GTRF.DIAG_WORK) or st.get('cwd','.')!='.' or not isinstance(ins,list) or not ins or len(set(ins))!=len(ins) or not isinstance(o,dict) or o!=GTRF.declaration(mode,o.get('id')) or (mode!=GTRF.WORK and st.get('guard_inputs')):raise ValueError('exact source turn force metadata declaration; only closed work supports exact articulation guards')
         return mode
     if mode in GROUND_JUMP_FORCE_MODES:
         from motion import grounded_jump_force as GJF
