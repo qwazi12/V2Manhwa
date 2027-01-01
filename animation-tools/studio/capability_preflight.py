@@ -45,7 +45,7 @@ GROUPS={
  'visual':{'character-sheet':('character-sheet',),'asset-pack':('pack','visual-art'),'production-cel-job-set':('cel-jobs','art-dispatch'),'art-execution-authorization':('live-authority',),'production-art-raw':('raw-delivery','live-delivery'),'production-cel-delivery':('delivery','live-delivery'),'production-cel':('visual-art',),'production-cel-return-set':('visual-art',),'background-layout':('layout','source-proof'),'background-plate-catalog':('catalog','visual-art'),'background-observation':('background-observation','production-visual')},
  'render':{'bloodshotlayers':('bloodshot-pixels','raster-provenance','bloodshot-art'),'bloodshot-render-candidate':('bloodshot-render-worker','render-proof','render-raster-provenance'),'rendered':('rendered',)},
  'audio':{'audio-intent':('audio-intent',),'sound-plan':('soundplan',),'sound-worker-report':('sound-worker-report','listening'),'sound-master':('sound-master',)},
- 'final':{'film':('timeline','final-decoded','sequence','shot','playback')},
+ 'final':{'film':('timeline','final-decoded','sequence','shot','continuity','audiovisual-review','playback')},
 }
 # Known target/state limitations of current real action/solver implementation.
 # No scene IDs or story constants. Keep these checked against actual routes;
