@@ -66,10 +66,11 @@ def _selection(project,graph):
     ready,_ = find('provider-readiness',rid,[rid],['studio-readiness'])
     executor, = [sid for sid in anc[ready] if any(o['kind']=='provider-executor-attestation' for o in out[sid])]
     ex, = out[executor]
+    from studio import art_executor_runtime as RT
     start,_ = find('provider-process-start-attestation',auth,[auth,ex['id']])
     content = take('terminal_evidence',auth,[auth,TD.JOB])
     need(request['id'] in anc[executor] and ready in anc[owners[auth]]
-         and by[start]['run'][1]=='studio/art_executor_runtime.py',
+         and RT.verify_declaration(project,by[start]),
          'no exact executor, readiness and process-start declarations')
     terminal = take('terminal_attestation',auth,[auth,content])
     _,bill = find('provider-billing-record',auth,[auth])

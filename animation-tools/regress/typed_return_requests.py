@@ -38,8 +38,7 @@ def _base(test):
     auth = added['scene-design-authorization']
     test.assertEqual(F.R.stage(p,auth)['inputs'],
                      [TD.JOB,request,budget,preflight,added['scene-design-readiness'],ledger])
-    metadata('started','provider-process-start-attestation',[auth,executor],
-             'studio/art_executor_runtime.py')
+    test.assertEqual(F.R.stage(p,added['scene-design-started'])['inputs'],[auth,executor])
     content = metadata('delivery',DR.EVIDENCE['terminal_evidence'],[auth,TD.JOB])
     terminal = metadata('terminal',DR.EVIDENCE['terminal_attestation'],[auth,content])
     record = metadata('billing-record','provider-billing-record',[auth])
@@ -137,6 +136,8 @@ class Tests(unittest.TestCase):
                        'missing-start','missing-billing'):
             other = deepcopy(p)
             by = {st['id']:st for st in other['stages']}
+            started, = [i for i,row in by.items() if any(o['kind']=='provider-process-start-attestation'
+                                                          for o in row.get('makes',()))]
             if change=='source':
                 by[first]['inputs'][-1] = by[first]['needs'][-1] = by[second]['inputs'][-1]
             if change=='side':
@@ -150,7 +151,7 @@ class Tests(unittest.TestCase):
             if change=='swapped':
                 by[T.PACK]['inputs'].reverse()
             if change=='diagnostic':
-                by[by['started']['inputs'][0]]['diagnostic'] = True
+                by[by[started]['inputs'][0]]['diagnostic'] = True
             if change=='settlement':
                 by['settled']['inputs'].remove('charge')
                 by['settled']['needs'].remove('charge')
@@ -158,7 +159,7 @@ class Tests(unittest.TestCase):
                 by[first]['inputs'].remove('terminal')
                 by[first]['guard_inputs'] = ['terminal']
             if change=='missing-start':
-                other['stages'].remove(by['started'])
+                other['stages'].remove(by[started])
             if change=='missing-billing':
                 by['billing']['inputs'].remove('billing-record')
                 by['billing']['needs'].remove('billing-record')

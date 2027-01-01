@@ -109,7 +109,9 @@ def measure(entry, entry_sha256, report_path, report_sha256):
     from studio import provider_preflight_stage as PF
     from studio import provider_readiness_stage as RD
     from finish import art_execution as AE
+    from studio import art_executor_runtime as RT
     need(not list(AE.faults(checked_req,checked_bound,graph,home,scope=scope))
+         and not list(RT.faults(checked_req,checked_bound,graph,home,scope=scope))
          and not list(PP.faults(checked_req,checked_bound,graph,home))
          and not list(RD.faults(checked_req,checked_bound,graph,home,scope=scope))
          and not list(PF.faults(checked_req,checked_bound,graph,home))
