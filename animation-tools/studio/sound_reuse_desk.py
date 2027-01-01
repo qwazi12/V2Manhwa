@@ -15,6 +15,7 @@ def main(argv=None):
     a.add_argument('--manifest',required=True);a.add_argument('--manifest-sha256',required=True);a.add_argument('--project-name',required=True)
     sub=a.add_subparsers(dest='mode',required=True)
     x=sub.add_parser('archive');x.add_argument('--reviewed-binding-id',required=True)
+    x=sub.add_parser('acoustic-coverage');x.add_argument('--native-id',action='append',required=True)
     x=sub.add_parser('options');x.add_argument('--archive-id',required=True);x.add_argument('--native-id',action='append',required=True);x.add_argument('--current-asset-id',action='append',default=[])
     n=a.parse_args(argv)
     try:
@@ -22,6 +23,9 @@ def main(argv=None):
         m=Manifest(p,n.project_name)
         R.need(m.project==n.project_name,'foreign manifest project')
         if n.mode=='archive':z=R.archive_from_reviewed(m,n.reviewed_binding_id)
+        elif n.mode=='acoustic-coverage':
+            from finish import source_acoustic_coverage as AC
+            z=AC.work_live(m,n.native_id)
         else:z=R.reuse_live(m,n.native_id,n.archive_id,n.current_asset_id)
         R.need(p.read_bytes()==raw,'manifest bytes changed during metadata-only work')
         print(json.dumps(dict(format='sound-reuse-desk-1',mode=n.mode,metadata=z,media_authorized=False,spend_authorized=False,release_authorized=False),indent=1));return 0
