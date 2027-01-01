@@ -136,7 +136,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     """
     need(isinstance(spec_sha,str) and HEX.fullmatch(spec_sha) and digest(spec_raw)==spec_sha,'independent entry spec byte pin differs')
     spec=parse(spec_raw,'entry spec');home=Path(home).resolve()
-    fields={'format','name','mode','source','reader_pair','reading_review','reader_attestations','seconds','factory'}
+    fields={'format','name','mode','source','reader_pair','reading_review','reader_attestations','reader_roster','seconds','factory'}
     need(type(spec) is dict and set(spec)<=fields and spec.get('format')==FORMAT and isinstance(spec.get('name'),str) and ID.fullmatch(spec['name']) and home.is_dir(),'invalid entry spec')
     need(spec.get('mode') in ('typed-text','chapter'),'mode must be typed-text or chapter')
     f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration'}
@@ -242,6 +242,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         if pair is not None:fs['reader_pair']=pair
         if spec.get('reading_review') is not None:fs['reading_review']=spec['reading_review']
         if spec.get('reader_attestations') is not None:fs['reader_attestations']=spec['reader_attestations']
+        if spec.get('reader_roster') is not None:fs['reader_roster']=spec['reader_roster']
         if chapter_replay is not None:fs['chapter_source']=chapter_replay
         if plan_ref is not None:fs['plan']=plan_ref
         if scene_plan_ref is not None:fs['scene_plan']=scene_plan_ref

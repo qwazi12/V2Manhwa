@@ -74,6 +74,7 @@ POLICY=dict(
   PERFREC.WORK:{'performance-work-orders':PERFREC.RULES,'paint-proof':'not-built'},
   SN.SOURCE:{'normalize-source':SN.RULES},
   SN.READING:{'normalize-reading':SN.RULES},
+  'reader-work-orders':{'reader-work-orders':'reader-work-orders-1'},
   CHSC.SOURCE:{'scene-source-replay':CHSC.RULES},
   CHSC.KIND:{'scene-assembly-replay':CHSC.RULES},
   CHC.KIND:{'chapter-coverage-replay':CHC.RULES},

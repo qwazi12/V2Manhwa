@@ -123,7 +123,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','reader_attestations','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -165,7 +165,7 @@ def create(spec_bytes,spec_sha256,home):
         for i,r in enumerate(cs['original_refs']):
             kind='panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'
             raws_refs.append(source_stage('chapter-original-'+str(i),r,kind))
-        if s.get('scene_plan') is not None or chapter_cov or scene_native or derive_plan:
+        if s.get('scene_plan') is not None or chapter_cov or scene_native or derive_plan or s.get('reader_roster') is not None:
             stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['plan/chapter_scene_record.py','chapter-current-source-replay'],[output('chapter-source-record','chapter-source-record','chapter-source-record.json')]);stages[-1]['inputs']=[sr['id'],csref['id'],*[r['id'] for r in raws_refs]]
         else:stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['series/chapter_source_record.py','--inputs','{inputs}','--spec',csref['id'],'--package',sr['id'],'--output','{stage}/chapter-source'],[output('chapter-source-record','chapter-source-record','chapter-source/chapter-source-record.json')])
         source_replay='chapter-source'
@@ -174,6 +174,12 @@ def create(spec_bytes,spec_sha256,home):
     elif src['format']=='chapter-package':hold('chapter-source','no independently registered current source replay spec and original bytes')
     sdeps=[sr['stage']]+([source_replay] if source_replay else [])
     stage('source-normalization','intake',sdeps,['studio/source_normalization.py','normalize-source'],[output('story-source','story-source','story-source.json')]);stages[-1]['inputs']=[sr['id']]+(['chapter-source-record'] if source_replay else [])
+    if s.get('reader_roster') is not None:
+        from studio import reader_work_orders as RO
+        rr=source_stage('reader-roster',s['reader_roster']);RO.roster(W.exact_json(raws[rr['id']],'explicit reader roster'));need(q is None or source_replay,'chapter work orders require current exact original source replay')
+        deps=[sr['stage'],'source-normalization',rr['stage']]+([source_replay] if q is not None else [])
+        stage(RO.KIND,'intake',deps,['studio/source_normalization.py',RO.KIND],[output(RO.KIND,RO.KIND,RO.PATH)]);stages[-1]['inputs']=[sr['id'],'story-source',rr['id']]+(['chapter-source-record'] if q is not None else [])
+        hold('reader-work-orders','current signed source scope and separately accountable reader dispatch/returns/review required; no provider invoked')
     pair=None;pairrefs=[];reviewref=None;attestref=None
     if s.get('reader_pair') is not None:
         r=s['reader_pair'];need(type(r) is dict and set(r)=={'first','second','register'},'exact reader pair and register refs required')

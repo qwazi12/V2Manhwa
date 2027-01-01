@@ -1254,7 +1254,7 @@ def pack_from_run(m, project, root):
     files = files_now(m)
     pack = dict(name=project.get('name'), artifacts={}, files=files, assets=[], parts=[], story=[], found=[])
     miss = lambda about, detail: pack['found'].append(problem('NOT ON RECORD', about, detail, 'plan'))
-    roles = {};source_meta={'chapter-source-record':'chapter-source-record-1','series-research':'series-research-1'}
+    roles = {};source_meta={'chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','reader-work-orders':'reader-work-orders-1'}
     for i in files:
         roles.setdefault(one_role(m, i), []).append(i)
         # The exact typed normalization outputs are story evidence, not a

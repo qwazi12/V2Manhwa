@@ -111,7 +111,7 @@ from finish import acoustic_review as ACR
 import motion_camera as MCAM
 from narration import timing_record as NTR,source_review as NRW
 from film import semantic_jobs_record as SJR
-from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
+from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN,reader_work_orders as RWO
 from plan import chapter_scene_record as CHSC,chapter_native_record as CHNR
 from world import chapter_scene_world_record as CWR
 from series import chapter_coverage_record as CHC
@@ -274,6 +274,7 @@ ROUTES={
  PERFREC.WORK:{'performance-work-orders':(PERFREC.work,PERFCODE)},
  SN.SOURCE:{'normalize-source':(SN.source_gate,SNCODE)},
  SN.READING:{'normalize-reading':(SN.reading_gate,SNCODE)},
+ RWO.KIND:{'reader-work-orders':(RWO.gate,SNCODE+['studio/reader_work_orders.py','plan/reader_launch.py','studio/reader_attestation.py'])},
  CHSC.SOURCE:{'scene-source-replay':(CHSC.source_gate,CHSCCODE)},
  CHSC.KIND:{'scene-assembly-replay':(CHSC.assembly_gate,CHSCCODE)},
  **{k:{'chapter-native-replay':(CHNR.gate,list(dict.fromkeys(['plan/chapter_native_record.py','plan/chapter_scene_native.py','motion/layout.py','motion/stage.py','motion/solve.py','motion/camera.py','series/research_record.py']+CHSCCODE)))} for k in CHNR.MODES},

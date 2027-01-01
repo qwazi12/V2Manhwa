@@ -94,7 +94,7 @@ SUITES = {
     'raster_source_evidence':'regress/raster_source_evidence.py',
     'moving_respiration':'regress/moving_respiration.py',
     'prop_calibration':'regress/prop_calibration.py',
-    'approved_plan_routes':'regress/approved_plan_routes.py','reader_attestation':'regress/reader_attestation.py','event_ledger':'regress/event_ledger.py',
+    'approved_plan_routes':'regress/approved_plan_routes.py','reader_attestation':'regress/reader_attestation.py','event_ledger':'regress/event_ledger.py','reader_work_orders':'regress/reader_work_orders.py',
     'precipitation_coordinator': 'regress/precipitation_coordinator.py',
     'source_shadow_proof':'regress/source_shadow_proof.py',
     'optical_physical_light':'regress/optical_physical_light.py',
