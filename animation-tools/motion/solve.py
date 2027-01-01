@@ -27,7 +27,7 @@ if str(HERE.parent) not in sys.path:sys.path.insert(0,str(HERE.parent))
 for _f in ('character', 'world', 'motion'):
     if str(HERE.parent / _f) not in sys.path: sys.path.insert(0, str(HERE.parent / _f))
 import skeleton as SK          # noqa: E402
-import contact_wrench as CW    # noqa: E402
+from world import contact_wrench as CW    # noqa: E402
 import actions as A, stage as ST
 import hand_transition as HT
 import prop_grasp as PG

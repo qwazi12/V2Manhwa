@@ -14,10 +14,10 @@ import sys,json,math,hashlib
 from pathlib import Path
 import numpy as np
 R=Path(__file__).resolve().parents[1]
-sys.path[:0]=[str(R/'motion'),str(R/'gates'),str(R/'world'),str(R/'grey3d')]
+sys.path[:0]=[str(R),str(R/'motion'),str(R/'gates'),str(R/'world'),str(R/'grey3d')]
 import vertical_arrest as V
 import temporal as T,support as S,grasp as G
-import contact_wrench as CW
+from world import contact_wrench as CW
 from motion3_clock import MotionClock
 RULES='vertical-preflight-1'; FORMAT='vertical-3d-calibration-1'
 MAX_TICKS=2400

@@ -11,8 +11,9 @@ wrench is provisional—not production human material/force calibration.
 import sys,json,copy,math,hashlib
 from pathlib import Path
 import numpy as np
+if str(Path(__file__).resolve().parents[1]) not in sys.path:sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from vertical_pose import *
-import contact_wrench as CW
+from world import contact_wrench as CW
 RULES='supported-posture-1';MAX_SAMPLES=2401
 
 def smooth(t):t=np.clip(t,0,1);return 10*t**3-15*t**4+6*t**5

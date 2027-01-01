@@ -126,6 +126,10 @@ def declaration(mode,sid,params):
         from world import geometry_roles as WG
         need(set(params)=={'output_id'},'exact world geometry role diagnostic output')
         return RUN.WORLD_GEOMETRY_ROLE_WORKER,'world',[WG.declaration(params['output_id'])]
+    if mode in RUN.ENV_REUSE_MODES:
+        from assets import environment_reuse_catalog as ER
+        need(set(params)=={'output_id'},'exact recurring environment reference identity')
+        return RUN.ENV_REUSE_WORKER,'layout',[ER.declaration(mode,params['output_id'])]
     if mode==RUN.FINITE_OCCLUSION_MODE:
         from world import finite_occlusion as FO
         need(set(params)=={'output_id'},'exact finite visibility diagnostic output identity')
@@ -594,10 +598,17 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from world import geometry_roles as WG
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(tuple(kinds[i] for i in selected)==WG.ROLES and set(selected)==available,'exact ordered current world geometry author scope')
+        if mode in RUN.ENV_REUSE_MODES:
+            from collections import Counter
+            from assets import environment_reuse_catalog as ER
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            expect={ER.PRIOR:Counter({'series-research':1,'data':1}),ER.CANDIDATE:Counter({ER.PRIOR:1,'series-research':2,'series-research-continuity':1}),ER.ADOPTION:Counter({ER.CANDIDATE:1})}
+            need(Counter(kinds[i] for i in selected)==expect[mode] and set(selected)==available,'exact historical current recurring documentary roles')
         if mode==RUN.FINITE_OCCLUSION_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
-            need(Counter(kinds[i] for i in selected)==Counter({'background-layout':1,'motion':1,'camera':1,'picture-plan':1,'environment-art-work-orders':1}) and set(selected)==available,'exact current finite source geometry scope')
+            from world import finite_occlusion as FO
+            need(tuple(kinds[i] for i in selected) in (FO.ROLES,(*FO.ROLES,'world-geometry-role-candidate')) and set(selected)==available,'exact ordered current finite source/material geometry scope')
         if mode in RUN.PROP_ACTOR_SEMANTICS_MODES:
             from render import ordinary_prop_actor_semantics as AS
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};rec={i:(None,{'kind':k}) for i,k in kinds.items()};AS.grouped(rec,selected,mode);need(set(selected)==available,'exact selected current prop actor semantic roles')
@@ -899,7 +910,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode==RUN.WORLD_GEOMETRY_ROLE_MODE:st['diagnostic']=True
+        if mode in (RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)

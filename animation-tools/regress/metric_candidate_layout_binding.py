@@ -33,6 +33,7 @@ class Tests(unittest.TestCase):
         for x in alt:x['calibration']='calibration-alt'
         altcal=copy.deepcopy(cal);altcal['origin']='synthetic independent documentary fixture B'
         put('claims-alt','data',dict(format=A.CLAIMS,fields=alt));put('calibration-alt','data',altcal)
+        put('unrelated','data',{'format':'foreign-scope'})
         m.source('synthetic fixture source only',True,key['fixture-owner'])
         home=m.path.parent
         def stage(worker,mode,i,selected,guards):
@@ -50,9 +51,16 @@ class Tests(unittest.TestCase):
             m.record('review',A.OWNER,'PASS',A.decision(A.OWNER,d),A.OWNER_RULE,by=key['fixture-owner']);m.record('review',A.REVIEWER,'PASS',A.decision(A.REVIEWER,d),A.SRC_RULE,by=key['fixture-reviewer'])
             co=stage(A,A.CONSTRAINT,'constraints',['review','plan',*rigs],art);self.assertEqual(A.gate(co)[0]['verdict'],'PASS')
             l=stage(A,A.LAYOUT,'layout',['constraints','plan',*rigs],[*art,'metric-candidate-A']);self.assertEqual(NG.layout(l)[0]['verdict'],'PASS',NG.layout(l))
-            # Legacy standalone/supplied pathway remains byte-identical;
-            # native production contract independently requires the new guard.
-            legacy=stage(A,A.LAYOUT,'legacy-layout',['constraints','plan',*rigs],art);self.assertEqual(A.CEL.read(l.file),A.CEL.read(legacy.file))
+            # Once the project declares the metric procurement path, omission
+            # is refused by both the actual worker and independent gate.
+            with self.assertRaisesRegex(ValueError,'native source metric candidate guard required'):stage(A,A.LAYOUT,'omitted-layout',['constraints','plan',*rigs],art)
+            self.assertNotIn('omitted-layout',m.d['artifacts'])
+            omitted=put('forged-omitted','metric-layout',l.file.read_bytes(),['constraints','plan',*rigs],art)
+            self.assertEqual(NG.layout(omitted)[0]['verdict'],'FAIL')
+            # Extra unrelated selected data is not a calibration claim.
+            with self.assertRaisesRegex(ValueError,'extra or missing selected source geometry'):stage(MR,MR.CANDIDATE,'extra-candidate',['metric-work',*ids,'unrelated'],art)
+            # Restore the previously pinned source event before the remaining
+            # negative tests by keeping it unchanged (the grant below is not needed).
             with self.assertRaisesRegex(ValueError,'exact approved review selected'):stage(A,A.LAYOUT,'wrong-layout',['constraints','plan',*rigs],[*art,'metric-candidate-B'])
             self.assertNotIn('wrong-layout',m.d['artifacts'])
             with self.assertRaisesRegex(ValueError,'exact one distinct'):stage(A,A.LAYOUT,'duplicate-layout',['constraints','plan',*rigs],[*art,'metric-candidate-A','metric-candidate-B'])

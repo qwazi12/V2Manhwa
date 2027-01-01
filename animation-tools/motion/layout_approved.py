@@ -186,7 +186,10 @@ def layout(m,c,rec,selected,guards):
     # the native structural contract requires the candidate separately.
     from motion import layout_requirements_record as MR
     candidates=[i for i in guards if rec[i][1]['kind']==MR.CANDIDATE]
+    native_stage=any(st.get('run',[None,None])[:2] in (['{py}','motion/approved_native.py'],['{py}','motion/layout_requirements_record.py']) for st in c.project.get('stages',[]))
+    declared_candidate=any(o.get('kind')==MR.CANDIDATE for st in c.project.get('stages',[]) for o in st.get('makes',[]))
     need(len(candidates)<=1,'exact one distinct source metric candidate guard')
+    need(not (native_stage or declared_candidate) or len(candidates)==1,'native source metric candidate guard required')
     art_guards=[i for i in guards if i not in candidates]
     rig_guard(m,c,rec,rigs,art_guards);need({i for i in art_guards if rec[i][1]['kind']!='code'}=={i for i in PC.guarded(a) if rec[i][1]['kind']!='code'},'layout current articulation scope differs')
     # Separate existing normal metric-layout generation from candidate

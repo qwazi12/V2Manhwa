@@ -104,6 +104,14 @@ class T(unittest.TestCase):
         d=dict(body=dict(findings=[]),actors=[],mouths=[]);f=dict(expected=dict(parts=[]));a=dict(associated={})
         with patch('studio.art_terminal_verifier.signed',side_effect=AssertionError('orphan reviewer called')):
             self.assertTrue(A.review_frame(SimpleNamespace(),'frame',d,None,f,a))
+    def test_expected_visible_actor_not_erased_by_missing_association(self):
+        from types import SimpleNamespace
+        d=dict(body=dict(findings=[]),actors=[dict(actor='visitor',face={'visible':False},hands=[])],mouths=[])
+        f=dict(expected=dict(parts=[dict(id='visitor.Lhand',actor='visitor',state='visible')]))
+        with patch('studio.art_terminal_verifier.signed',side_effect=AssertionError('missing association must hold first')):
+            with self.assertRaisesRegex(A.PC.Hold,'missing independent association'):A.review_frame(SimpleNamespace(),'frame',d,None,f,dict(associated={}))
+            f['expected']['parts'][0]['state']='out'
+            self.assertTrue(A.review_frame(SimpleNamespace(),'frame',d,None,f,dict(associated={})))
     def test_exact_actor_sequence_guard(self):
         from types import SimpleNamespace
         good=dict(id='sequence',kind=A.SEQUENCE,version=2,fp='a'*64,sha256='b'*64,draft=False)

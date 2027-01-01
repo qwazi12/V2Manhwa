@@ -28,9 +28,9 @@ import numpy as np
 from scipy import sparse
 from scipy.optimize import linprog
 HERE = Path(__file__).resolve().parent
-for folder in (HERE, HERE.parent / 'world'):
+for folder in (HERE.parent,HERE, HERE.parent / 'world'):
     if str(folder) not in sys.path: sys.path.insert(0, str(folder))
-import articulated_dynamics as AD, contact_wrench as CW
+from world import articulated_dynamics as AD, contact_wrench as CW
 import grasp, temporal as T
 from convex_solid import Solid
 import foot_clearance

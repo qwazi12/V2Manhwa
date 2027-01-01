@@ -207,7 +207,15 @@ def review_frame(m,fi,doc,mask,frame,acq):
         if r['verdict']=='FAIL':raise ValueError('actual decoded body attachment failure: '+r['entity']+': '+r['observed'])
         wait(r['verdict']=='PASS','actual body/prop contact or visibility unresolved: '+r['entity']+': '+r['observed'])
     from studio.art_terminal_verifier import signed
-    owed={z['actor']:z for z in doc['actors'] if any(x['actor']==z['actor'] and x['id'] in acq['associated'] for x in frame['expected']['parts'])}
+    # Visibility obligation is derived from exact source+camera projection, not
+    # the observer's returned list. Missing associations cannot shrink scope.
+    actors={z['actor']:z for z in doc['actors']};parts=[p for p in frame['expected']['parts'] if p['actor']!='set']
+    need(len(actors)==len(doc['actors']) and len({p['id'] for p in parts})==len(parts) and all(p['actor'] in actors for p in parts),'foreign or duplicate source actor projection')
+    wait(not acq.get('unknown') and not acq.get('faults'),'actual source scene acquisition is incomplete')
+    visible=[p for p in parts if p.get('state') in ('visible','partial')]
+    wait(all(p.get('state') in ('visible','partial','occluded','out','absent') for p in parts),'source actor visibility unresolved')
+    wait(all(p['id'] in acq['associated'] for p in visible),'expected visible actor part missing independent association')
+    owed={k:actors[k] for k in {p['actor'] for p in visible}}
     if owed:
         try:v=signed(m,m.d['artifacts'][fi],REVIEW,REVIEW_RULE,'reviewer')
         except Exception as e:raise PC.Hold('independent actual whole body/side/source identity observation missing') from e
