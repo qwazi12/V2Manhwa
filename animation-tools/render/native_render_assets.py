@@ -120,6 +120,9 @@ def live(c,bundle,scopes):
         hits=[i for i in direct if A[i]['kind']==kind];need(len(hits)==1,'exact selected native nonactor role '+kind);return hits[0]
     pi,mi,ci=[one(k) for k in ('picture-plan','motion','camera')]
     Pdoc,Mdoc,Cdoc=[RPV.jd(records,i) for i in (pi,mi,ci)]
+    from gates import body_topology as BT
+    try:ans['skeletons']=BT.registered_skeletons(m,records,mi,Mdoc)
+    except PC.Hold as ex:raise N.Hold(str(ex)) from ex
     ans['nonactors']={}
     for r,D in bundle['rates'].items():
         for f in D['frames']:

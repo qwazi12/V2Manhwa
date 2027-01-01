@@ -53,7 +53,7 @@ from exposure import CADENCE
 import observer as OB
 if Path(OB.__file__).resolve()!=ROOT/'studio'/'observer.py': raise ImportError('another module called observer was loaded first (qa/observer.py has the same name): trust in observers cannot be judged')
 
-VERSION=RULES='rnd-2.5'
+VERSION=RULES='rnd-2.6'
 TOL=dict(
  min_px=12,                   # pixels: a part (or what is left of it) smaller than this cannot be judged
  background=8,                # levels: a pixel this near the empty plate shows the background
@@ -284,7 +284,7 @@ class Judge:
         return s.cache[h,flag]
     # ---- one rate
     def rate(s,r):
-        P=s.P; E=s.b['rates'].get(str(r)) or {}; per=P.hz/rate_of(r); by=defaultdict(list); prev={}; still={}; pshot=None
+        P=s.P; E=s.b['rates'].get(str(r)) or {}; per=P.hz/rate_of(r); by=defaultdict(list); prev={}; still={}; topology={}; pshot=None
         if per.denominator!=1: s.say('RND-01','FAIL','clock','plan',f'{r} a second','all',0,f'frames at {r} a second do not fall on samples at {P.hz} a second: this rate cannot be exported from this movement'); return
         N=int(Fraction(P.last)/per)
         for d in E.get('frames') or []: by[d.get('frame') if whole(d.get('frame')) else repr(d.get('frame'))].append(d)
@@ -302,10 +302,11 @@ class Judge:
                 if (z.get('width'),z.get('height'))!=(P.w,P.h): raise Bad(f"the picture is listed as {z.get('width')}x{z.get('height')}, not {P.w}x{P.h}")
             except (Bad,KeyError,TypeError) as x: s.say('RND-01','FAIL','frame',r,'film',q['id'],n,str(x))
             s.tick('RND-01',r,'film',n,im is not None)
-            if q['id']!=pshot: prev,still,pshot={},{},q['id']       # a cut the plan declares: nothing carries over
-            prev=s.frame(Frame(r=r,n=n,i=i,q=q,shot=q['id'],d=D[0],im=im),prev,still) if im is not None else {}
+            if q['id']!=pshot: prev,still,topology,pshot={},{},{},q['id']       # a cut the plan declares: nothing carries over
+            prev=s.frame(Frame(r=r,n=n,i=i,q=q,shot=q['id'],d=D[0],im=im),prev,still,topology) if im is not None else {}
+            if im is None:topology.clear()
         s.video(r,N,E.get('video'))
-    def frame(s,f,prev,still):
+    def frame(s,f,prev,still,topology=None):
         """judge one frame. Returns what the next one is compared with."""
         P=s.P; f.say=lambda rule,v,fault,ent,text,kind='measured':s.say(rule,v,fault,f.r,ent,f.shot,f.n,text,kind); f.tick=lambda rule,ent,judged=True:s.tick(rule,f.r,ent,f.n,judged); f.M=P.camera(f.q,f.i)
         f.ordinary=(s.native_assets or {}).get('nonactors',{}).get((f.r,f.n),{}) if s.native_layers is not None and not s.optical else {}
@@ -320,6 +321,12 @@ class Judge:
             s.pixels(f,p); s.placed(f,p); s.remember(f,p); now[i]=p
             if i in prev: s.pair(f,prev[i],p)
         s.ordinary_nonactors(f); s.order(f); s.joined(f,now); s.light(f); s.repeats(f,now,still); s.unclaimed(f); s.confirmed(f)
+        if s.native_layers is not None:
+            from gates import body_topology as BT
+            try:BT.frame(s,f,topology if topology is not None else {})
+            except (ValueError,KeyError,TypeError,IndexError) as e:
+                f.tick(BT.RULE,'film',False);f.say(BT.RULE,'FAIL','topology-binding','film',str(e))
+                if topology is not None:topology.clear()
         return now
     def owed(s,f):
         """the parts that are due in this frame by plan and movement, whatever the record lists"""
@@ -808,6 +815,7 @@ class Judge:
         for (rule,rate,ent,shot,why),N in s.none.items():
             for a,b in ranges(N): out.append(dict(finding(rule,'PASS','',what[rule],entity=ent,units=range(a,b+1),unit=f'frames at {rate}',kind='declared' if why=='absent' else 'measured',shot=shot,frames=[a,b],at=f'{rate}:{a}-{b}/{why}',rate=str(rate),reason=why,**common),verdict='NOT APPLICABLE',observed=NONE[why]))
         for r in what:                                              # a rule that was never applied says so
+            if r=='RND-16' and s.native_layers is None:continue # legacy diagnostic route has no current independent native topology source
             if not any(x['rule']==r for x in out): out.append(finding(r,'NEEDS REVIEW','nothing in this film called for this rule, or it could not be applied',what[r],entity='film',unit='film',kind='declared',fault='not-applied',**common))
         return out
 
@@ -884,4 +892,5 @@ REGISTRY=[
  _r('RND-14','fingers and contacts are confirmed by somebody other than the renderer',[],'part-frames and contact-frames',['PIC-OK-OBSERVED'],['PIC-RENDERER-ONLY','PIC-RELABELLED','PIC-CONTACT-GAP'],{'contact-gap':_c('the drawings do not touch where the movement does','drawing')}),
  _r('RND-15','parts of a body that are joined are joined by paint in the picture',['joined','palette','background'],'pair-frames',_ok,['PIC-CUT-HAND','PIC-CUT-FOOT'],{'cut':_c('the drawing is broken at a joint, or something was painted over it','drawing'),'apart':_c('two parts were placed without meeting at their joint')}),
 ]
+REGISTRY.append(dict(id='RND-16',family='picture',purpose='actual local canonical shoulder/elbow/wrist/hip/knee/ankle, neck/torso/foot and grip seam paint support with consecutive independent residual continuity',applies_to=['body-part','frame','character'],inputs=['rendered-2','production-optical-part-observation-1','picture-plan-2','motion-3','camera-1','skeleton-1'],unit='pair-frames',tolerance='local source socket projected width; 2px minimum or 25% local radius adjacent residual; 3px minimum or 50% accumulated residual engineering threshold, actual mask/paint and independent landmark proof',tolerance_source='approved canonical source joints and actual independently observed final picture; engineering threshold requires actual art validation',department='compositing',severity='block',checker='gates/rendered.py',controls=[],no_control_reason='actual independent native/optical frame and local art observer not yet enrolled/acquired',faults=['f_body_topology:test_local_gap_and_wrong_site','f_body_topology:test_occlusion_and_temporal_residual','f_body_topology:test_exact_canonical_side_and_sequence','f_body_topology:test_no_current_independent_observer','f_body_topology:test_registered_skeleton_scope'],causes={'local-attachment':_c('actual adjacent paint or independent landmark/target patch differs from canonical socket','drawing'),'local-evidence':_c('local independent actual evidence unresolved'),'socket-residual-drift':_c('seam residual accumulates beyond source motion','drawing'),'socket-residual-jump':_c('seam moves discontinuously beyond source motion','drawing')}))
 for _i,_f in {'RND-03':['extra-part','extra-claim'],'RND-06':['claimed-twice']}.items(): next(r for r in REGISTRY if r['id']==_i)['vanish']=_f      # cured by being gone (studio/repair.py)
