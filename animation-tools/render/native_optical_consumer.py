@@ -243,10 +243,10 @@ def gate(c):
         live,ctx,rec,q,r,plan,base=replay(m,c.root,c.project,PC.selected(a),PC.guarded(a),o);auth(live,c.project,o)
         raw=RPV.stable(full,c.id,P.MAX_PNG);actual=RPV.decode_image(raw,q['size'],'raster')[:,:,[2,1,0,3]].copy()
         measure=BL.raster_pixels(raw,q);need(measure['decoded_bgra_sha256']==P.sha(actual[:,:,[2,1,0,3]].copy().tobytes()),'optical raster BSR/RPV readback mismatch')
-        verify_decoded(live,c.project,o,base,actual,plan);auth(live,c.project,o)
+        decoded_sha=verify_decoded(live,c.project,o,base,actual,plan);auth(live,c.project,o)
         need(G.closure(G.Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==full,'optical raster source changed')
         approved_input_proofs(live,ctx,rec,PC.selected(a)[2],PC.selected(a)[3])
-        return [finding(c,RULE,'PASS','exact decoded optical candidate equals independent ordered source and preserves every untouched receiver sample'),finding(c,HOLD,'NEEDS REVIEW','independent actual optical pixel/shape/material visual review and rank/production consumer remain unavailable')]
+        return [finding(c,RULE,'PASS','exact decoded optical candidate equals independent ordered source; decoded_rgba_sha256='+decoded_sha),finding(c,HOLD,'NEEDS REVIEW','independent actual optical pixel/shape/material visual review and rank/production consumer remain unavailable')]
     except (PC.Hold,MA.Refused) as e:return [finding(c,HOLD,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [finding(c,RULE,'FAIL',str(e)[:300])]
 REGISTRY=[
