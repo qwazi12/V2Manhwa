@@ -67,6 +67,8 @@ class Tests(unittest.TestCase):
         b=copy.deepcopy(cur);a=b['world_reference']['catalog_as_of'];next(z for z in a['superseded'] if z['id']=='claim-1')['value']='rewritten';self.assertTrue(any(x['code']=='HISTORICAL_FACT_OR_EVENT_REWRITTEN' for x in SH.compare(reseal(b),prev)['faults']))
         b=copy.deepcopy(cur);next(e for e in b['known_entities'] if e['kind']=='character')['claims']['unknown-power']='invented';self.assertIn('UNSUPPORTED_REGISTRY_DESCRIPTOR_UPDATE',{x['code'] for x in SH.compare(b,prev)['holds']})
         b=copy.deepcopy(cur);b['edition']='foreign';self.assertRaisesRegex(ValueError,'foreign',SH.compare,b,prev)
+        b=copy.deepcopy(cur);b['variant']='foreign';self.assertRaisesRegex(ValueError,'foreign',SH.compare,b,prev)
+        b=copy.deepcopy(cur);next(e for e in b['known_entities'] if e['kind']=='character')['status']='inferred';self.assertIn('HISTORICAL_SOURCE_CONFIRMATION_DOWNGRADED',{x['code'] for x in SH.compare(b,prev)['holds']})
         self.assertRaisesRegex(ValueError,'future',SH.compare,prev,cur)
         b=copy.deepcopy(cur);b['chapter']=3;b['world_reference']['catalog_as_of']['chapter']=3;self.assertRaisesRegex(ValueError,'gap',SH.compare,reseal(b),prev)
         b=copy.deepcopy(cur);a=b['world_reference']['catalog_as_of'];z=copy.deepcopy(a['facts'][0]);z.update(id='late-claim',kind='fact',subject='pines:lena',field='unseen',value='not current',supersedes=None,spans=copy.deepcopy(prev['world_reference']['catalog_as_of']['facts'][0]['spans']),established=1);z.pop('causes',None);a['facts'].append(z);self.assertIn('LATE_HISTORICAL_DISCOVERY_NOT_A_CURRENT_EVENT',{x['code'] for x in SH.compare(reseal(b),prev)['holds']})

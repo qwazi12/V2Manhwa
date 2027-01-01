@@ -32,7 +32,7 @@ def data(package_raw,src,src_pin,pkg_pin):
             a['authority']='SOURCE_CATALOG_REFERENCE_ONLY_CURRENT_INDEPENDENT_REVIEW_REQUIRED'
         known.append(dict(id=entity,kind=e['kind'],name=e['name'],aliases=e['aliases'],first_seen=e['first_seen'],last_seen=e['last_seen'],level=e['level'],owner=e['owner'],state=e['state'],status=e['status'],claims=e['descriptor'],unknowns=e['unknowns'],evidence=e['evidence'],registry_sha256=e['sha256'],reuse_candidates=candidates))
     noted=[dict(panel=p['panel'],figures=p['figures'],location=p['location'],elements=p['elements']) for p in ctx['panels'] if not p['credit_only']]
-    return dict(format=RULES,series_id=ctx['series_id'],chapter=ch,edition=ctx['edition'],context_sha256=ctx['context_sha256'],source=src_pin,package=pkg_pin,known_entities=known,chapter_visual_context=noted,world_reference=ctx['world_reference'],unresolved=ctx['unresolved'],authority='SOURCE_RESEARCH_ONLY_NO_CURRENT_ART_PHYSICS_OR_SEMANTIC_APPROVAL',production_release=False)
+    return dict(format=RULES,series_id=ctx['series_id'],chapter=ch,edition=ctx['edition'],variant=ctx['variant'],context_sha256=ctx['context_sha256'],source=src_pin,package=pkg_pin,known_entities=known,chapter_visual_context=noted,world_reference=ctx['world_reference'],unresolved=ctx['unresolved'],authority='SOURCE_RESEARCH_ONLY_NO_CURRENT_ART_PHYSICS_OR_SEMANTIC_APPROVAL',production_release=False)
 def derive(c,m,rec,a):
     from series import chapter_source_record as CSR
     ids=PC.selected(a);need(len(ids)==2 and len(set(ids))==2,'exact two direct research source roles')

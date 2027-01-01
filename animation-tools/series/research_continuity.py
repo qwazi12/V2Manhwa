@@ -45,8 +45,8 @@ def compare(current,previous=None):
     def hold(code,**k):holds.append(dict(code=code,**k))
     if previous is None:
         need(n==1,'chapter after first requires independently replayed immediate previous research; no invented predecessor')
-        return dict(format=RULES,series_id=current['series_id'],edition=current['edition'],chapter=n,previous_chapter=None,status='MATCH',retained=[],introduced=[dict(id=i,kind=f['kind'],established=f['established'],spans=f['spans']) for i,f in sorted(C.items())],updates=[],entities=[dict(id=i,disposition='FIRST_CHAPTER_SOURCE_CONTEXT_ONLY') for i in sorted(E)],asset_reuse=[],faults=[],holds=[],authority='SOURCE_HISTORY_BOOTSTRAP_ONLY_NO_NATIVE_OR_VISUAL_APPROVAL',production_release=False)
-    P,Ap,F,B,Wp=validate(previous);p=previous['chapter'];need(previous['series_id']==current['series_id'] and previous['edition']==current['edition'],'foreign series or edition cannot continue another episode')
+        return dict(format=RULES,series_id=current['series_id'],edition=current['edition'],variant=current['variant'],chapter=n,previous_chapter=None,status='MATCH',retained=[],introduced=[dict(id=i,kind=f['kind'],established=f['established'],spans=f['spans']) for i,f in sorted(C.items())],updates=[],entities=[dict(id=i,disposition='FIRST_CHAPTER_SOURCE_CONTEXT_ONLY') for i in sorted(E)],asset_reuse=[],faults=[],holds=[],authority='SOURCE_HISTORY_BOOTSTRAP_ONLY_NO_NATIVE_OR_VISUAL_APPROVAL',production_release=False)
+    P,Ap,F,B,Wp=validate(previous);p=previous['chapter'];need(previous['series_id']==current['series_id'] and previous['edition']==current['edition'] and previous['variant']==current['variant'],'foreign series, edition or variant cannot continue another episode')
     need(p<n,'future/same-chapter source cannot serve as previous episode');need(p+1==n,'chapter history gap; exact immediate previous authorized source research required')
     for i,f in sorted(P.items()):
         if i not in C:fault('HISTORICAL_FACT_OR_EVENT_REMOVED',id=i);continue
@@ -78,6 +78,7 @@ def compare(current,previous=None):
         if old['kind']!=cur['kind'] or old['first_seen']!=cur['first_seen']:fault('HISTORICAL_ENTITY_IDENTITY_REWRITTEN',entity=i)
         if not evidence(old)<=evidence(cur):fault('HISTORICAL_ENTITY_SOURCE_EVIDENCE_REMOVED',entity=i)
         changes=[]
+        if old['status']=='source-confirmed' and cur['status']!='source-confirmed':hold('HISTORICAL_SOURCE_CONFIRMATION_DOWNGRADED',entity=i)
         for field in ('name','owner','state','aliases'):
             if old[field]==cur[field]:continue
             support=supported(i,field,cur[field]);changes.append(dict(field=field,source_facts=support,disposition='CURRENT_EXACT_CATALOG_SOURCE' if support else 'REGISTRY_CLAIM_REVIEW_REQUIRED'))
@@ -99,7 +100,7 @@ def compare(current,previous=None):
     for i,a in sorted(B.items()):
         if i not in A:fault('HISTORICAL_CATALOG_ASSET_REMOVED',id=i)
         elif A[i]!=a:fault('HISTORICAL_CATALOG_ASSET_REWRITTEN',id=i)
-    return dict(format=RULES,series_id=current['series_id'],edition=current['edition'],chapter=n,previous_chapter=p,status='BLOCKED' if faults else 'NEEDS REVIEW' if holds else 'MATCH',retained=retained,introduced=introduced,updates=updates,entities=entity_rows,asset_reuse=asset_rows,faults=faults,holds=holds,authority='SOURCE_HISTORY_CONTINUITY_ONLY_NO_NATIVE_OR_VISUAL_APPROVAL',production_release=False)
+    return dict(format=RULES,series_id=current['series_id'],edition=current['edition'],variant=current['variant'],chapter=n,previous_chapter=p,status='BLOCKED' if faults else 'NEEDS REVIEW' if holds else 'MATCH',retained=retained,introduced=introduced,updates=updates,entities=entity_rows,asset_reuse=asset_rows,faults=faults,holds=holds,authority='SOURCE_HISTORY_CONTINUITY_ONLY_NO_NATIVE_OR_VISUAL_APPROVAL',production_release=False)
 
 def derive(c,m,rec,a):
     ids=PC.selected(a);need(len(ids) in (1,2) and len(set(ids))==len(ids) and all(rec[i][1]['kind']==SR.KIND for i in ids),'current plus exact immediate previous research roles only, current first')

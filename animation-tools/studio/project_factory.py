@@ -179,7 +179,7 @@ def create(spec_bytes,spec_sha256,home):
         deps=['series-research'];selected=['series-research'];prior=s.get('prior_chapter')
         if prior is not None:
             need(type(prior) is dict and set(prior)=={'source','chapter_source'},'exact prior chapter package and original replay references required')
-            pr=source_stage('prior-story',prior['source']);_,pq=source_text(raws[pr['id']],'chapter-package');now=q['chapter_context'];old=pq['chapter_context'];need(old['series_id']==now['series_id'] and old['edition']==now['edition'] and old['chapter']+1==now['chapter'],'foreign, future or nonconsecutive prior chapter')
+            pr=source_stage('prior-story',prior['source']);_,pq=source_text(raws[pr['id']],'chapter-package');now=q['chapter_context'];old=pq['chapter_context'];need(old['series_id']==now['series_id'] and old['edition']==now['edition'] and old['variant']==now['variant'] and old['chapter']+1==now['chapter'],'foreign, future or nonconsecutive prior chapter')
             cs=prior['chapter_source'];need(type(cs) is dict and set(cs)=={'spec','original_refs'} and type(cs['original_refs']) is list and cs['original_refs'],'exact prior original source replay specification and inventory required');sp=source_stage('prior-chapter-replay-spec',cs['spec']);rr=[]
             # Current source replay may already select the exact same historical
             # raw item. Reuse that registered root strictly by path/hash/kind;
