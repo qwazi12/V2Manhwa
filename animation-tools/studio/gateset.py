@@ -185,7 +185,7 @@ BLOOD=['studio/source_review_identity.py','render/ordinary_auxiliary.py','render
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 CSRCODE=['series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/legacy_catalog_adapter.py','studio/chapter_project_entry.py','studio/signer.py','studio/source_routes.py','studio/manifest.py']
 BSCODE=['render/prop_layer_scope.py','render/prop_render_work.py','world/prop_continuity.py','studio/source_review_identity.py','studio/art_terminal_verifier.py','render/backend_qualification.py','render/isolated_backend.py','render/candidate_coordinator.py','render/worker.py','render/raster_provenance.py','finish/semantic_raster_binding.py','render/proof_on_record.py','render/request.py','finish/production_cels.py','studio/manifest.py']
-SNCODE=list(dict.fromkeys(['series/source_integrity.py','studio/source_normalization.py','series/source_text.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','studio/plan_compilation.py','studio/reader_attestation.py','studio/reader_work_orders.py','plan/reader_launch.py','series/research_record.py','series/research_continuity.py','plan/chapter_intent.py','world/state_gate.py','studio/signer.py','studio/manifest.py']+CSRCODE))
+SNCODE=list(dict.fromkeys(['studio/reader_commit_reveal.py','series/source_integrity.py','studio/source_normalization.py','series/source_text.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','studio/plan_compilation.py','studio/reader_attestation.py','studio/reader_work_orders.py','plan/reader_launch.py','series/research_record.py','series/research_continuity.py','plan/chapter_intent.py','world/state_gate.py','studio/signer.py','studio/manifest.py']+CSRCODE))
 CHSCCODE=list(dict.fromkeys(['plan/chapter_scene_record.py','plan/chapter_scene_assembly.py','plan/chapter_intent.py','plan/grounding_guard.py','plan/coverage.py','grey3d/motion3_clock.py']+SNCODE+CSRCODE))
 PERFCODE=['finish/adopted_performance.py','finish/speech_performance.py','finish/performance_record.py','finish/performance_exposure.py','finish/performance_work_orders.py','finish/native_guides.py','assets/design_jobs.py','studio/project_factory.py']+CELCODE+PACK+SNCODE
 NOCCODE=['render/prop_layer_scope.py','render/prop_render_work.py','world/prop_continuity.py','studio/source_review_identity.py','assets/historical_character_archive.py','studio/media_authority.py','render/optical_metric_worker.py','render/native_occlusion_record.py','render/native_occlusion.py','render/environment_recipe.py','render/environment_visual.py','render/native_raster_worker.py','finish/semantic_raster_binding.py','render/native_raster_materialize.py','render/raster_provenance.py','finish/semantic_raster_binding.py','render/proof_on_record.py','studio/observer.py','studio/signer.py','finish/background_observation.py','studio/manifest.py']+PRODUCTIONCEL
@@ -216,6 +216,9 @@ from world import approved_continuity_compile as ACC
 def duck_intent_gate(c):
     from finish import local_sfx_ducking as D
     return D.gate(c)
+def reader_commit_reveal_gate(c):
+    from studio import reader_commit_reveal as RC
+    return RC.gate(c)
 def chapter_source_integrity_gate(c):
     from series import source_integrity as SI
     return SI.gate(c)
@@ -260,6 +263,7 @@ def approved_render_request_gate(c):
     from render import request_production as ARQ
     return ARQ.gate(c)
 ROUTES={
+ **{k:{'reader-protocol':(reader_commit_reveal_gate,SNCODE+['studio/reader_commit_reveal.py','studio/reader_attestation.py','studio/reader_work_orders.py','studio/manifest.py','studio/signer.py','plan/readings.py'])} for k in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison')},
  'chapter-source-integrity':{'source-integrity':(chapter_source_integrity_gate,['series/source_integrity.py','series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/source_text.py','studio/signer.py','studio/manifest.py']+CSRCODE)},
  SERSEARCH.KIND:{'series-research':(SERSEARCH.gate,['series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py']+CSRCODE)},
  SERHIST.KIND:{'series-research-continuity':(SERHIST.gate,['series/research_continuity.py','series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py','series/catalog.py']+CSRCODE)},

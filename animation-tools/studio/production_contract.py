@@ -105,6 +105,13 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if native:
         r('reader-roster','intake','data',mode='supplied')
         r('reader-work-orders','intake','reader-work-orders',direct=('source','source-normalized','reader-roster',*(('character-source-context',) if chapter else ())),workers=('studio/source_normalization.py',),exact_parents={'data':2,'story-source':1,**({'chapter-source-record':1} if chapter else {})},guards=('series-research-continuity',) if chapter else ())
+    if native:
+        r('reader-commitment-documents','intake','data',mode='source',many=True,optional=True)
+        r('reader-reveal-documents','intake','data',mode='source',many=True,optional=True)
+        r('reader-commitment-set','intake','reader-commitment-set',direct=('reader-work-orders','reader-commitment-documents'),optional=True,workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-work-orders':1,'data':2})
+        r('reader-reveal-set','intake','reader-reveal-set',direct=('reader-commitment-set','reader-reveal-documents','reader-first','reader-second'),optional=True,workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-commitment-set':1,'data':4})
+        r('reader-reveal-register','intake','reader-reveal-register',direct=('reader-reveal-set',),optional=True,workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-reveal-set':1})
+        r('reader-reveal-comparison','intake','reader-reveal-comparison',direct=('reader-reveal-set',),optional=True,workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-reveal-set':1})
     # All production profiles use two distinct raw readers, their sealed
     # register and exact independent enrolled review. Diagnostic factory
     # graphs without a review stay useful but never shape a release.
@@ -479,6 +486,7 @@ GATE_FLOOR={
  'prop-raster-request-set':{'prop-raster-requests'},
  'aperture-work':{'aperture-work'},
  'precipitation-retention-model':{'precipitation-retention-model'},
+ **{k:{'reader-protocol'} for k in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison')},
  'chapter-source-integrity':{'source-integrity'},
  'qualified-precipitation-work':{'qualified-precipitation-work'},
  'precipitation-model-request':{'precipitation-model-request'},'precipitation-model-qualification':{'precipitation-model-qualification'},
@@ -642,6 +650,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='source-normalized':return 'normalize-source'
     if role=='reader-work-orders':return 'reader-work-orders'
     if role=='prior-chapter-source-context':return 'chapter-current-source-replay'
+    if role in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison'):return role
     if role=='chapter-source-integrity':return role
     if role=='prior-series-research':return 'series-research'
     if role=='series-research-continuity':return role
