@@ -15,6 +15,13 @@ class Tests(unittest.TestCase):
         for k in (0,1):
             with self.subTest(k=k),tempfile.TemporaryDirectory() as t,patch.object(LN,'proven',return_value=True):
                 m,c,people,decoder=FM.Tests().setup(Path(t),k);rate=24 if k==0 else 48
+                # A real independently unresolved playback question in the
+                # inert decoder witness, not a passed owner review.
+                a=m.d['artifacts']['film'];finrv=PL.POLICY['gates']['film']['final-decoded'];finroute=GS.routed('film','final-decoded')
+                F5=dict(rule='FIN-05',verdict='NEEDS REVIEW',entity='film',unit='frames',unit_id=str(rate),units=decoder[0]['units'],missing_units=[],observed='independent playback still owed',evidence=dict(kind='proxy',checker='film/final_on_record.py'))
+                decoder+=GS.shaped([F5],dict(artifact='film',version=a['version'],fingerprint=a['fp'],sha256=a['sha256']),finroute[1][0],finrv,allowed_checkers=finroute[1])
+                m.record('film','final-decoded','NEEDS REVIEW',decoder,finrv,tool='final-decoded@'+GS.ident(finroute[1]))
+                decoder=m.verdict('film','final-decoded',finrv)['evidence']
                 q=MR.manual_request(c,'sequence');MR.submit(c,'sequence',q,FM.Tests().answers(q),people['reviewer'])
                 a=m.d['artifacts']['film'];rv=SEM.RULES;route=GS.routed('film','sequence')
                 original=GS.witness_rows
@@ -29,7 +36,7 @@ class Tests(unittest.TestCase):
                     with self.assertRaises(ValueError):NS.live_family(m,c.project,c.root,'film',60,'sequence',PL.POLICY,found)
                     wrong=copy.deepcopy(found);wrong[0]['human_review']['review_event']='foreign'
                     with self.assertRaises(ValueError):NS.live_family(m,c.project,c.root,'film',rate,'sequence',PL.POLICY,wrong)
-                    sel=dict(applicable=True,projection_rate=rate,rates={str(rate):dict(film=dict(id='film',current=True,witnessed=True)),'60':dict(film=dict(id='pending',current=False,witnessed=False))})
+                    sel=dict(applicable=True,projection_rate=rate,rates={str(rate):dict(film=dict(id='film',current=True,witnessed=False)),'60':dict(film=None)})
                     p=dict(name=m.project,entities=[],obligations=[],problems=[],waivers=[],files={},seen={});reg=REG.Registry()
                     p,answers,used=NS.current(m,c.project,c.root,dict(native_role_selection=sel),p,reg,PL.POLICY,found)
                     self.assertEqual(len(used),len(raw))
@@ -47,4 +54,22 @@ class Tests(unittest.TestCase):
                     out=O.reconcile(p,found,reg,m.trust,m.ledger(),native_semantic=(answers,used))
                     self.assertEqual(out['counts'][O.MET],len(met),out['obligations'][:2])
                     self.assertNotEqual(out['verdict'],'PASS')
+                    # Partial decoder evidence cannot authorize even a
+                    # currently signed exact semantic review.
+                    bad=copy.deepcopy(decoder);bad[0]['units'][0][1]-=1
+                    with patch.object(GS,'witness_rows',side_effect=lambda *args:bad if args[-2]=='final-decoded' else raw):
+                        p,missing,used=NS.current(m,c.project,c.root,dict(native_role_selection=sel),dict(name=m.project,entities=[],obligations=[],problems=[],waivers=[],files={},seen={}),reg,PL.POLICY,found)
+                        self.assertFalse(missing);self.assertFalse(used)
+                if k==0:
+                    q=MR.manual_request(c,'shot');MR.submit(c,'shot',q,FM.Tests().answers(q),people['reviewer'])
+                    with patch.object(GS,'witness_rows',side_effect=witness):
+                        fs=SEM.shot(c)
+                    sr=GS.routed('film','shot');sh=GS.shaped(fs,dict(artifact='film',version=a['version'],fingerprint=a['fp'],sha256=a['sha256']),sr[1][0],rv,allowed_checkers=sr[1])
+                    from manifest import finding_id
+                    for f in sh:
+                        if f['verdict'] in ('FAIL','NEEDS REVIEW'):f['finding']=finding_id(f)
+                    found_sh=[dict(f,gate='shot',not_run='') for f in sh]
+                    with patch.object(GS,'witness_rows',side_effect=lambda *args:decoder if args[-2]=='final-decoded' else sh if args[-2]=='shot' else None):
+                        exp,actual,reviewed=NS.live_family(m,c.project,c.root,'film',rate,'shot',PL.POLICY,found_sh)
+                        self.assertEqual(len(reviewed),len(q['units']));self.assertTrue(any(f['verdict']=='NEEDS REVIEW' and f['evidence']['kind']=='declared' for f in actual))
 if __name__=='__main__':unittest.main(verbosity=2)

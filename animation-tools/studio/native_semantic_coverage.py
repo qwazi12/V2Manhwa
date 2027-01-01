@@ -12,7 +12,7 @@ def live_family(m,project,root,i,rate,family,policy,findings):
     import gateset as GS
     import semantic_on_record as SEM
     from film import semantic_manual_review as MR
-    from manifest import Manifest
+    from manifest import Manifest,finding_id
     a=m.d['artifacts'][i];rv=policy['gates']['film'][family]
     need(a['kind']=='film' and not a['draft'] and rv==SEM.RULES and m.source_ok(),'exact current approved source and final film required')
     route=GS.routed('film',family);need(route and route[0] is getattr(SEM,family),'foreign semantic route')
@@ -24,6 +24,8 @@ def live_family(m,project,root,i,rate,family,policy,findings):
     need(request['rate']==str(rate) and all(q['rate']==str(rate) for q in request['units']) and all(q['rate'] in (None,str(rate)) for q in request['unwaivable']),'foreign exact delivery rate')
     replay=MR.consume(c,family,F,decoder)
     shaped=GS.shaped(replay,dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']),route[1][0],rv,allowed_checkers=route[1])
+    for q in shaped:
+        if q['verdict'] in ('FAIL','NEEDS REVIEW'):q['finding']=finding_id(q)
     raw=GS.witness_rows(m,i,a['version'],a['fp'],family,rv)
     observed=[{k:v for k,v in f.items() if k not in ('gate','not_run')} for f in findings if f.get('gate')==family and f.get('evidence',{}).get('artifact')==i and not f.get('not_run')]
     need(raw==observed==shaped,'current exact independent semantic machine witness/replay differs')
@@ -47,11 +49,14 @@ def current(m,project,root,pack,plan,registry,policy,findings):
     # Explicit obligation universe, including every declared delivery rate
     # even if that film is still pending. No first/only-film shortcut.
     for rate,slot in sorted(selection['rates'].items()):
-        film=slot.get('film',{});i=film.get('id')
+        film=slot.get('film') or {};i=film.get('id')
         for family,rule in MR.RULE.items():
             exact=[]
             try:
-                need(film.get('current') and film.get('witnessed'),'delivery film not currently independently witnessed')
+                need(film.get('current'),'delivery film not currently exact declared output')
+                # Full independently replayed FIN01–04/06 is required in
+                # live_family. Separate FIN05/owner playback need not have
+                # cleared already to consume the exact semantic observations.
                 expected,raw,met=live_family(m,project,root,i,int(rate),family,policy,findings)
                 lookup={f['entity']:f for f in raw};need(len(lookup)==len(raw),'duplicate semantic scope')
                 for e in expected:
