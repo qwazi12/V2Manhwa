@@ -26,13 +26,55 @@ class Tests(unittest.TestCase):
             # derived metric stage bytes rather than factory rewriting them.
             layout=F.ML.generate(raw,json.loads(F.canon(c)),ss);stage=F.ST.from_plan(json.loads(raw),layout['layout'])
             d=world_data(k)[2];d['plan_sha256']=plan['sha256'];d['stage_sha256']=F.sha(F.W.canon(stage)+b'\n')
-            s['world_directives']=put('world-directives.json',d)
             # Independent numerical fixture measures actual motion before
             # authoring its exact explicit field ledger; never guess a hash.
             from motion import solve
             from world import wind_adapter
             M,refused=solve.solve(stage,{key:str(rig)});self.assertIsNotNone(M,refused)
             for who in M['skeletons']:M['skeletons'][who]['path']='skeleton.json'
+            # Author the numerical fixture's initial tether state against the
+            # measured native moving anchor; zero world velocity is not a
+            # physically valid stationary-relative hair tip in this walk.
+            from world import motion3_air as AIR
+            clock=AIR.MotionClock.from_motion(M)
+            for entity in d['air']['entities']:
+                if entity['mode']=='tether':
+                    a,b=AIR.anchor_rows(clock,M,entity['anchor'])[:2]
+                    entity['initial_tip_velocity_mps']=[float((y-x)*clock.hz) for x,y in zip(a,b)]
+            # Prove corrected material state before emitting the graph; the
+            # prior zero-velocity fixture is retained as a negative control.
+            from world import plan_world as PW
+            motion_bytes=F.W.canon(M)
+            stage_bytes=F.W.canon(stage)+b'\n'
+            def verify_fixture(directives):
+                b=F.canon(directives)
+                pins=dict(plan=F.sha(raw),stage=F.sha(stage_bytes),directives=F.sha(b),motion=F.sha(motion_bytes))
+                return PW.compile_world(raw,stage_bytes,b,pins,motion_bytes=motion_bytes,diagnostic=True)
+            initial_zero=copy.deepcopy(d)
+            for entity in initial_zero['air']['entities']:
+                if entity['mode']=='tether':entity['initial_tip_velocity_mps']=[0,0,0]
+            if k==0:
+                rejected=verify_fixture(initial_zero)
+                self.assertIsNone(rejected['air_spec'])
+                self.assertTrue(any('initial velocity violates constraint' in r['why'] for r in rejected['unresolved']))
+            if k==1:
+                # Original fixture's guessed clock location differs from the
+                # generated metric layout; source names the clock, not XYZ.
+                # Retain the authored pre-look waiting state, bind the exact
+                # source prop only once the native look effect lands.
+                with self.assertRaisesRegex(PW.WorldPlanError,'attention point differs'):
+                    verify_fixture(d)
+                from fractions import Fraction
+                look=next(a for a in P['actions'] if a['role']=='told' and a['verb']=='look')
+                tick=Fraction(P['timing']['actions'][look['id']]['effect'])*clock.hz/Fraction(*P['timing']['hz'])
+                self.assertEqual(tick.denominator,1);i=clock.sample_i(tick.numerator)
+                old=d['actors'][look['actor']][0];self.assertGreater(i,old['i'][0])
+                d['actors'][look['actor']]=[dict(old,i=[old['i'][0],i-1]),dict(old,i=[i,old['i'][1]],attention=dict(kind='prop',prop=look['target']))]
+            measured=verify_fixture(d)
+            self.assertIsNotNone(measured['air_spec'],measured['unresolved'])
+            self.assertEqual(measured['status'],'NEEDS REVIEW')
+            self.assertTrue(measured['production_blocking'])
+            s['world_directives']=put('world-directives.json',d)
             s['wind_authoring']=put('wind-authoring.json',dict(format='wind-authoring-1',source='explicit independently authored synthetic field and measured numerical motion',commit='1'*40,motion_sha256=wind_adapter.digest(M),field_sha256=wind_adapter.digest(d['air']['field']),events=[],gusts=[],ramps=[]))
         return h,s
     def build(self,h,s):
