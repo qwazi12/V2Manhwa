@@ -16,7 +16,7 @@ from gates import body_topology as BT,rendered as RD
 from plan import schema as PS
 from grey3d.motion3_clock import MotionClock
 FRAME='ordinary-prop-actor-frame-semantics';SEQUENCE='ordinary-prop-actor-sequence-semantics'
-RULES='ordinary-prop-actor-semantics-3';WORKER='render/ordinary_prop_actor_semantics.py'
+RULES='ordinary-prop-actor-semantics-4';WORKER='render/ordinary_prop_actor_semantics.py'
 REVIEW='ordinary-prop-body-raw-observation';REVIEW_RULE=REVIEW+'-2'
 MODES=(FRAME,SEQUENCE)
 need=PC.need;wait=PC.wait
@@ -174,6 +174,7 @@ def scope_frame(c,m,rec,selected,guards,o):
         draw=sc['drawn'][actor];need(type(draw) is int and 0<=draw<=i,'missing independent exact drawn source pose')
         z=FH.actor_scope(actor,sk,pack,motion['samples'][draw]['actors'][actor],cams[0],states[actor],frame,mask,identity=identity)
         z.update(drawn_i=draw,pack=PC.pin(rec[pj][1]),skeleton=PC.pin(rec[sj][1]));actors.append(z)
+    FH.distinct_actor_fingertips(actors)
     p=m.root/d['image']['path'];raw=RP.safe_bytes(p,RP.MAX_PNG);px=RP.decode_png(raw,d['canvas'],'frame');need(W.sha(raw)==d['image']['sha256'] and W.sha(px.tobytes())==d['pixels_sha256'],'actual final composed source changed')
     pi=d['plate']['id'];need(pi in PC.selected(a) and d['plate']==PC.pin(rec[pi][1]),'foreign actual independent empty plate')
     plate=RP.decode_png(RPV.stable(rec,pi,RP.MAX_PNG),d['canvas'],'frame')

@@ -53,12 +53,14 @@ class Tests(unittest.TestCase):
         from f_component_jobs import data
         S,K,*_=data();actor='actor-test';parts=LP.parts_of(actor,K)
         body=[p for p in parts if p['name'] in ('Lforearm','Lhand') or any(p['name'].startswith('L'+d) for d in SK.FINGERS)]
-        coords={k:[10,10] for p in body for k in p['bone']};coords.update(Lwrist=[10,15],Lindex1=[5,10],Llittle1=[15,10])
+        coords={k:[10,10] for p in body for k in p['bone']};coords.update(Lwrist=[10,15],Lindex1=[5,10],Llittle1=[15,10]);coords.update({('L'+d+'4'):[4+4*j,5] for j,d in enumerate(SK.FINGERS)})
         measure={p['id']:dict(state='visible',visible={k:coords[k] for k in p['bone']},hidden={}) for p in body}
         pack={'source_views':{'hands':[dict(side='L',face=f,sha256=H,landmarks={k:[1,1] for k in F.SH.HAND_MARKS}) for f in ('palm','back')]}}
         pm=np.ones((40,40),bool)
         h=F.hand_scope(actor,'L',parts,measure,pack,[40,40],lambda *_:pm,projected=coords)
         self.assertEqual(h['count_required'],5);self.assertTrue(all('L'+d+'1->Lhand' in h['joints']['visible_joins'] for d in SK.FINGERS))
+        bad=copy.deepcopy(measure);bad[actor+'.Lindex3']['visible']['Lindex4']=coords['Lthumb4']
+        with self.assertRaisesRegex(ValueError,'duplicate independently observed digit tip'):F.hand_scope(actor,'L',parts,bad,pack,[40,40],lambda *_:pm,projected=coords)
         pm[:]=False
         with self.assertRaises(ValueError):F.hand_scope(actor,'L',parts,measure,pack,[40,40],lambda *_:pm,projected=coords)
     def test_source_projected_palm_back_reversal_two_rigs(self):
@@ -89,7 +91,7 @@ class Tests(unittest.TestCase):
                 axis=points[ib]-points[ia];axis/=np.linalg.norm(axis);nrm=np.array([-axis[1],axis[0]]);span=np.ptp(points@nrm)
                 points=(points-points.mean(0))*3./span+540.;signed=points@nrm;midline=(signed.min()+signed.max())/2
                 mirror=points-2*(signed-midline)[:,None]*nrm
-                E={k:v.tolist() for k,v in zip(keys,points)};O={k:v.tolist() for k,v in zip(keys,mirror)}
+                E={k:v.tolist() for k,v in zip(keys,points)};O={k:v.tolist() for k,v in zip(keys,mirror)};tips={side+d+'4':[520.+4*j,525.] for j,d in enumerate(SK.FINGERS)};E.update(tips);O.update(tips)
                 self.assertTrue(all(np.linalg.norm(x-y)<=landmark_limit(k,1080) for k,x,y in zip(keys,points,mirror)))
                 self.assertNotEqual(F.SH.hand_turn(side,*points),F.SH.hand_turn(side,*mirror))
                 with self.assertRaisesRegex(ValueError,'reverses'):F.hand_direction(side,O,E)
@@ -106,6 +108,32 @@ class Tests(unittest.TestCase):
                 collinear=copy.deepcopy(observed);collinear[keys[2]]=((expected[keys[0]]+expected[keys[1]])/2).tolist()
                 with self.assertRaises(PC.Hold):F.hand_direction(side,observed,collinear)
                 with self.assertRaises(PC.Hold):F.hand_direction(side,observed,{keys[0]:expected[keys[0]]})
+    def test_distinct_visible_fingertips_two_rigs_and_crossings(self):
+        from f_rendered_visible_ownership import rig as actual_rig
+        from gates.rendered import landmark_limit
+        actors=[]
+        for shape,actor,side in [('tall','station-clerk','L'),('small','harbor-sailor','R')]:
+            P,i,J=actual_rig(shape,actor,side+'hand');keys=[side+d+'4' for d in SK.FINGERS]
+            # Actual canonical fingertip plane, scaled to two nearest tips
+            # being separated yet inside old independent landmark tolerance.
+            a,b,c=(np.array(J[side+x]) for x in ('wrist','index1','little1'));x=b-a;x/=np.linalg.norm(x);normal=np.cross(x,c-a);normal/=np.linalg.norm(normal);y=np.cross(normal,x)
+            pts=np.array([[np.dot(J[k]-a,x),np.dot(J[k]-a,y)] for k in keys]);sep,A,B=min((np.linalg.norm(pts[j]-pts[l]),j,l) for j in range(5) for l in range(j+1,5));self.assertGreater(sep,0.)
+            pts=(pts-pts.mean(0))*3./sep+540.;expected={k:p.tolist() for k,p in zip(keys,pts)};marks=copy.deepcopy(expected)
+            # Partial visibility: two tips independently visible, all other
+            # fingers omitted only from this visible-mark check, not counted.
+            visible={keys[j]:marks[keys[j]] for j in (A,B)};F.fingertip_identity(side,visible,expected,actor)
+            bad=copy.deepcopy(visible);bad[keys[B]]=bad[keys[A]];self.assertLess(np.linalg.norm(np.array(bad[keys[B]])-expected[keys[B]]),landmark_limit(keys[B],1080))
+            with self.assertRaisesRegex(ValueError,'duplicate independently observed digit tip'):F.fingertip_identity(side,bad,expected,actor)
+            swapped={keys[A]:visible[keys[B]],keys[B]:visible[keys[A]]}
+            with self.assertRaisesRegex(ValueError,'identity reverses'):F.fingertip_identity(side,swapped,expected,actor)
+            overlap=copy.deepcopy(expected);overlap[keys[B]]=overlap[keys[A]]
+            with self.assertRaises(PC.Hold):F.fingertip_identity(side,visible,overlap,actor)
+            actors.append(dict(actor=actor,hands=[dict(side=side,joints=dict(visible=visible))]))
+        # Independently labelled crossed actors cannot use the very same
+        # visible fingertip pixel, even when own per-joint tolerances pass.
+        one,two=actors;p=next(iter(one['hands'][0]['joints']['visible'].values()));k=next(iter(two['hands'][0]['joints']['visible']));two['hands'][0]['joints']['visible'][k]=p
+        with self.assertRaisesRegex(PC.Hold,'crossing identity unresolved'):F.distinct_actor_fingertips(actors)
+        two['hands'][0]['joints']['visible']={j:[v[0]+100,v[1]+100] for j,v in two['hands'][0]['joints']['visible'].items()};F.distinct_actor_fingertips(actors)
     def test_projected_anatomical_eye_order_two_rolled_rigs(self):
         from f_rendered_visible_ownership import rig as actual_rig
         from character import skeleton as SK,fixture as FX

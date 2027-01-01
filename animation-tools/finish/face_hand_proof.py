@@ -14,7 +14,7 @@ from character import skeleton as SK,sheet as SH
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-frame-proof';RULES=KIND+'-7';WORKER='finish/face_hand_proof.py'
+KIND='face-hand-frame-proof';RULES=KIND+'-8';WORKER='finish/face_hand_proof.py'
 REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-3'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','native-render-frame-observation':'frame'}
 need=MF.need;hold=MF.hold
@@ -96,6 +96,39 @@ def hand_direction(side,observed,expected):
     need(have==want,'independently observed palm/back direction reverses the current canonical source hand projection')
     return have
 
+def fingertip_identity(side,marks,projected,actor,mask=None):
+    """Independently visible digit tips must remain distinct source sites.
+    Separate role labels or marks inside each other's one-pixel tolerance
+    do not establish independent anatomical ownership. Truly unresolved
+    overlapping/edge-on projection is held, never counted as two tips.
+    """
+    tips=[side+d+'4' for d in SK.FINGERS if side+d+'4' in marks]
+    for k in tips:
+        hold(projected.get(k) is not None,'visible digit tip lacks exact in-frame source projection')
+        if mask is not None:hold(inside(mask(actor+'.'+k[:-1]+'3','visible'),marks[k],0),'visible digit tip lacks exact independently observed terminal digit pixel')
+    for j,a in enumerate(tips):
+        for b in tips[j+1:]:
+            e=np.asarray(projected[a],float)-projected[b];v=np.asarray(marks[a],float)-marks[b]
+            nd=float(np.linalg.norm(e));nv=float(np.linalg.norm(v))
+            hold(nd>=2.,'canonical digit tip separation too small or overlapped for independent identity')
+            need(nv>0.,'duplicate independently observed digit tip on distinguishable canonical source sites')
+            hold(nv>=2.,'actual digit tip separation too small for independent identity')
+            need(float(e@v)>0.,'independently observed digit tip identity reverses distinguishable canonical source sites')
+
+def distinct_actor_fingertips(scopes):
+    """No two visible finger tips across actors or sides can own the same
+    rounded actual image pixel, regardless of their independent role names.
+    Occluded fingertips are absent from marks; ambiguous crossings HOLD.
+    """
+    seen={}
+    for z in scopes:
+        for h in z['hands']:
+            for k,p in h['joints']['visible'].items():
+                if k not in {h['side']+d+'4' for d in SK.FINGERS}:continue
+                point=tuple(round(x) for x in p);who=(z['actor'],k)
+                hold(point not in seen or seen[point]==who,'duplicate visible fingertip pixel across independently named actors/hands; crossing identity unresolved')
+                seen[point]=who
+
 def hand_scope(actor,side,parts,measure,pack,canvas,mask=None,*,projected):
     body=[p for p in parts if p['name'] in (side+'forearm',side+'hand') or any(p['name'].startswith(side+d) for d in SK.FINGERS)]
     H=[p for p in body if p['name']!=side+'forearm'];need(len(H)==16 and {p['name'] for p in H}=={side+'hand'}|{side+d+str(k) for d in SK.FINGERS for k in (1,2,3)},'incomplete canonical hand segment roster')
@@ -119,6 +152,7 @@ def hand_scope(actor,side,parts,measure,pack,canvas,mask=None,*,projected):
                 need(inside(PM,group['visible'][k],max(2,round(.002*canvas[1]))),'actual visible finger root detached from measured palm')
             group['visible_joins'].append(k+'->'+side+'hand')
         group['visible_joins'].sort()
+    fingertip_identity(side,group['visible'],projected,actor,mask)
     full=all(s=='visible' for s in states.values()) and all(side+d+'4' in group['visible'] for d in SK.FINGERS)
     if shown:
         marks=group['visible'];j=[side+x for x in ('wrist','index1','little1')]
@@ -194,7 +228,7 @@ def actor_scope(actor,sk,pack,pose,cam,state,frame,mask,*,identity=None):
     canvas=[frame['image']['width'],frame['image']['height']]
     measure={p['id']:part_joints(p,expected[p['id']],obs.get(p['id']),M,J,canvas,mask) for p in parts}
     f=face_scope(actor,parts,measure,pack,canvas,dict(origin=J['head'],axes=axes['head'],front_center=sk.data['patches']['head_front']['center'],radius=sk.data['parts']['head']['radius']),cam,state)
-    projected={k:px(M,J[k],*canvas) for s in 'LR' for k in (s+'wrist',s+'index1',s+'little1')}
+    projected={k:px(M,J[k],*canvas) for s in 'LR' for k in (s+'wrist',s+'index1',s+'little1',*[s+d+'4' for d in SK.FINGERS])}
     from finish import final_attachment_evidence as FA
     appearance=FA.scope(actor,sk.data,pack,J,M,frame,mask)
     return dict(actor=actor,face=f,appearance=appearance,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask,projected=projected) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)),**({'asset_actor':identity[actor]['asset_actor'],'actor_binding':identity[actor]} if identity else {}))
@@ -330,6 +364,7 @@ def derive(c,m,rec,ids,guards):
         if not present:continue
         drawn=sc['drawn'][actor];need(type(drawn) is int and 0<=drawn<=i and actor in motion['samples'][drawn]['actors'],'invalid actual native drawing pose')
         z=actor_scope(actor,sk,pack,motion['samples'][drawn]['actors'][actor],cams[0],states[actor],frame,mask,identity=identity);z['drawn_i']=drawn;z['pack']=SR.pin(m,pj);z['skeleton']=SR.pin(m,sj);actors.append(z)
+    distinct_actor_fingertips(actors)
     out=dict(format=RULES,authority='ACTUAL_FRAME_FACE_HAND_GROUP_SCOPE_ONLY',inputs={k:SR.pin(m,j) for k,j in sorted(role.items())},candidate=SR.pin(m,ci),clock={k:frame[k] for k in ('shot','frame','i','fps')},image=frame['image'],actors=actors,production_release=False)
     return out,mask
 
@@ -403,4 +438,4 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     with q.open('xb') as f:f.write(raw)
     MC.assert_only(p,q)
     return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
-REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and active costume/hair attachment owner evidence, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; any independently observed two-eye ordering against actual projected anatomical left, not screen x; palm/back ordering must agree with canonical projected wrist/index/little; smallest altitude >=2 px; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze','f_face_hand_proof:test_source_projected_palm_back_reversal_two_rigs','f_face_hand_proof:test_projected_anatomical_eye_order_two_rolled_rigs','f_face_hand_proof:test_actual_face_transition_rear_and_partial_occlusion','f_final_attachment_evidence:test_two_independent_rigs_detached_and_unknown'])]
+REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and active costume/hair attachment owner evidence, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; any independently observed two-eye ordering against actual projected anatomical left, not screen x; palm/back ordering must agree with canonical projected wrist/index/little; smallest altitude >=2 px; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze','f_face_hand_proof:test_source_projected_palm_back_reversal_two_rigs','f_face_hand_proof:test_projected_anatomical_eye_order_two_rolled_rigs','f_face_hand_proof:test_actual_face_transition_rear_and_partial_occlusion','f_face_hand_proof:test_distinct_visible_fingertips_two_rigs_and_crossings','f_final_attachment_evidence:test_two_independent_rigs_detached_and_unknown'])]

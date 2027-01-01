@@ -12,7 +12,7 @@ from character import skeleton as SK
 from motion import worker as W
 from grey3d.motion3_clock import MotionClock
 from narration import source_review as SR
-KIND='optical-face-hand-coverage';RULES=KIND+'-5';WORKER='finish/optical_face_hand.py'
+KIND='optical-face-hand-coverage';RULES=KIND+'-6';WORKER='finish/optical_face_hand.py'
 REVIEW='optical-face-hand-raw-observation';REVIEW_RULE=REVIEW+'-3'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','production-optical-part-observation':'parts'}
 need=F.need;hold=F.hold
@@ -125,6 +125,7 @@ def derive(c,m,rec,ids,guards):
             if not present:continue
             drawn=z['drawn'][actor];need(type(drawn) is int and 0<=drawn<=i and actor in motion['samples'][drawn]['actors'],'invalid actual optical drawn exposure')
             x=F.actor_scope(actor,sk,pack,motion['samples'][drawn]['actors'][actor],cams[0],states[actor],f,mask,identity=identity);x['drawn_i']=drawn;x['pack']=SR.pin(m,pj);x['skeleton']=SR.pin(m,sj);actors.append(x)
+        F.distinct_actor_fingertips(actors)
         out.append(dict(clock={v:f[v] for v in ('shot','frame','i','fps')},image=image,actors=actors))
     d=dict(format=RULES,authority='ACTUAL_ALL_RATE_OPTICAL_FACE_HAND_SCOPE_ONLY',inputs={k:SR.pin(m,j) for k,j in sorted(role.items())},request=parts['request'],source=parts['source'],execution=parts['execution'],review=parts['review'],rates=[24,48,60],frames=out,production_release=False)
     # Do not retain decoded per-frame mask arrays across a whole film.
