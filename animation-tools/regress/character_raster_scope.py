@@ -197,7 +197,9 @@ class RasterScope(unittest.TestCase):
         key = 'pose-layer@first:00'
         mask = 'pose-renderer-mask@first:00'
         d = self.stage(key)['makes'][0]['draws']
-        for name in (mask,key):
+        # Remove both consumers of the replaced layer to keep the seeded
+        # graph acyclic. The new layer must fail on its mixed cast alone.
+        for name in (mask,'pose-picture@first:00',key):
             self.project['stages'].remove(self.stage(name))
             self.bound.pop(name)
         work = CSR._current(self.scope,self.project['character_order_scope'])
