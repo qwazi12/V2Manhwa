@@ -8,6 +8,7 @@ from pathlib import Path
 from assets import design_adoption as DA,design_view_materialization as VM
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
+from studio import role_output as RO
 from manifest import Manifest
 KIND='c2-unsigned-package';RULES='c2-unsigned-package-1';PATH_SCOPE='registered-project-root'
 def need(ok,msg):
@@ -59,7 +60,7 @@ def derive(m,c,rec,selected,guards):
 def stage(m,root,project,selected,guards,output,declared,*,code_only=True):
     if code_only:
         need(output is None,'code-only preview cannot stage');return dict(format=RULES,authority='CODE_ONLY_NO_METADATA_STAGE',art_approved=False,production_release=False)
-    need(declared==dict(id=declared['id'],kind=KIND,path='c2-unsigned-package.json') and DA.plain(declared['id']),'wrong exact C2 unsigned package declaration')
+    need(RO.matches(declared,dict(id=declared['id'],kind=KIND,path='c2-unsigned-package.json')) and DA.plain(declared['id']),'wrong exact C2 unsigned package declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);d=derive(live,c,rec,selected,guards);CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(W.sha(f.read_bytes())==W.sha(raw),'C2 package bytes changed')
     except Exception:

@@ -11,6 +11,7 @@ from character import sheet as SH,skeleton as SK
 from design import provenance as PV
 from gates import rigcontract as RC
 from motion import worker as W
+from studio import role_output as RO
 from finish import production_cels as PC
 from manifest import Manifest
 OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-2'
@@ -272,14 +273,14 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
         need(output is None,'code-only preview cannot stage')
         return dict(format=RECIPE,authority='CODE_ONLY_NO_DESIGN_ARTIFACT',art_approved=False,production_release=False)
     kind,name=(RECIPE_KIND,'character-sheet-recipe.json') if mode=='character-sheet-recipe' else (ADOPT_KIND,'candidate-design-adoption.json')
-    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and declared['path']==name and plain(declared['id']),'wrong exact design metadata declaration')
+    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and RO.matches(declared,dict(id=declared['id'],kind=kind,path=name)) and plain(declared['id']),'wrong exact design metadata declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     PC.approved(c,live,[*selected,*guards])
     data_ids=[i for i in selected if rec[i][1]['kind']!='code']
     if kind==RECIPE_KIND:
         oi=_role(rec,data_ids,OBS_KIND);d=derive_observation(live,c,rec,data_ids,_read(rec,oi),review_required=True)
     else:d=adopt_selected(live,c,rec,data_ids,guards)
-    CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{name:raw});f=p/name
+    CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';name=declared['path'];W.atomic_output(p,{name:raw});f=p/name
     try:
         CW.snapshot_same(live,c,rec,selected,guards);need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'staged design metadata changed')
     except Exception:

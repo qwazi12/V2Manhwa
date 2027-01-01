@@ -13,6 +13,7 @@ from design import provenance as PV
 from finish import production_cels as PC,production_cel_worker as CW
 from studio.art_terminal_verifier import signed
 from motion import worker as W
+from studio import role_output as RO
 from manifest import Manifest
 RULES='c2-metadata-1';SIG_RULES='c2-sheet-signature-1';OWNER_D='c2-design-owner';OWNER_D_RULE='owner-c2-design-1';OWNER_S='c2-sheet-owner';OWNER_S_RULE='owner-c2-sheet-1'
 DRAFT='c2-design-draft';DESIGN='c2-design-set';MODEL='c2-model-sheet';SHEET='c2-sheet-unsigned';SIG='c2-sheet-signature';FINAL='character-sheet';FINAL_MODE='c2-sheet-approved'
@@ -76,7 +77,7 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
     need(type(code_only) is bool,'explicit code-only mode required')
     if code_only:
         need(output is None,'code-only preview cannot stage');return dict(format=RULES,authority='CODE_ONLY_NO_METADATA_STAGE',art_approved=False,production_release=False)
-    need(declared==declaration(mode,declared.get('id')),'wrong exact C2 metadata output declaration')
+    need(RO.matches(declared,declaration(mode,declared.get('id'))),'wrong exact C2 metadata output declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);d=derive(live,c,rec,selected,guards,mode);CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(W.sha(f.read_bytes())==W.sha(raw),'C2 metadata output bytes changed')
     except Exception:

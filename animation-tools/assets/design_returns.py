@@ -8,6 +8,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studi
 from assets import design_dispatch as DD,design_jobs as DJ
 from finish import production_cels as PC,production_cel_worker as CW,art_dispatch as AD,art_authority_shape as AS
 from motion import worker as W
+from studio import role_output as RO
 from manifest import Manifest
 SOURCE_KIND='design-art-return-bytes';RULES='design-raw-provenance-1'
 PACK_KIND='design-art-candidate-pack';PACK_FORMAT='design-art-candidate-pack-1'
@@ -242,9 +243,9 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
         need(output is None,'code-only cannot stage')
         return dict(format=PACK_FORMAT,authority='CODE_ONLY_NO_CANDIDATE_ARTIFACT',provider_authorized=False,production_release=False)
     kind,name,fn=(DD.RETURN_KIND,'design-candidate-batch.json',batch_document) if mode=='design-candidate-batch' else (PACK_KIND,'design-candidate-pack.json',pack_document)
-    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and declared['path']==name and AD.ident(declared['id']),'wrong exact candidate metadata declaration')
+    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and RO.matches(declared,dict(id=declared['id'],kind=kind,path=name)) and AD.ident(declared['id']),'wrong exact candidate metadata declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
-    d=fn(live,c,rec,selected,guards);CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{name:raw});f=p/name
+    d=fn(live,c,rec,selected,guards);CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';name=declared['path'];W.atomic_output(p,{name:raw});f=p/name
     try:
         CW.snapshot_same(live,c,rec,selected,guards);need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'candidate metadata changed')
     except Exception:

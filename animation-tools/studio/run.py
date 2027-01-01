@@ -248,27 +248,40 @@ def coordinator_mode(st):
             if set(o)!={'id','kind','path','draws'} or kind!=mode or not design_draws(d) or name!=tag+d['item']+'.png':raise ValueError('wrong exact derived design raster declaration')
         if mode in DESIGN_METADATA:
             pair=('design-art-candidate-set','design-candidate-batch.json') if mode=='design-candidate-batch' else ('design-art-candidate-pack','design-candidate-pack.json')
-            if (kind,name)!=pair or set(o)!={'id','kind','path'}:raise ValueError('wrong exact design candidate metadata declaration')
-        if mode=='design-view-materialized' and (kind!=mode or set(o)!={'id','kind','path'} or not isinstance(name,str) or not re.fullmatch(r'view-(turnaround|expression|hand|foot)-[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.png',name)):raise ValueError('wrong exact materialized design view declaration')
+            from studio import role_output as RO
+            if not RO.matches(o,dict(id=id,kind=pair[0],path=pair[1])):raise ValueError('wrong exact design candidate metadata declaration')
+        if mode=='design-view-materialized':
+            from studio import role_output as RO
+            base=Path(name).name if isinstance(name,str) else ''
+            if not re.fullmatch(r'view-(turnaround|expression|hand|foot)-[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.png',base) or not RO.matches(o,dict(id=id,kind=mode,path=base)):raise ValueError('wrong exact materialized design view declaration')
         if mode=='component-materialized' and (kind!=mode or set(o)!={'id','kind','path'} or not isinstance(name,str) or not re.fullmatch(r'component-[a-f0-9]{64}\.png',name)):raise ValueError('wrong exact materialized component declaration')
-        if mode in COMPONENT_META and ((kind,name)!=(mode,mode+'.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact component metadata declaration')
+        if mode in COMPONENT_META:
+            from studio import role_output as RO
+            if not RO.matches(o,dict(id=id,kind=mode,path=mode+'.json')):raise ValueError('wrong exact scoped metadata declaration')
         if mode in ARTICULATION_MODES:
             from assets import articulation_pipeline as AP
-            if o!=AP.declaration(mode,id):raise ValueError('wrong exact articulation successor declaration')
+            from studio import role_output as RO
+            if not RO.matches(o,AP.declaration(mode,id)):raise ValueError('wrong exact articulation successor declaration')
         if mode in RIG_SUCCESSOR_MODES:
             from assets import rig_successors as RS
-            if o!=RS.declaration(mode,id):raise ValueError('wrong exact rig successor declaration')
+            from studio import role_output as RO
+            if not RO.matches(o,RS.declaration(mode,id)):raise ValueError('wrong exact rig successor declaration')
         if mode in C2_METADATA_MODES:
             from assets import c2_metadata as CM
-            if o!=CM.declaration(mode,id):raise ValueError('wrong exact C2 successor declaration')
-        if mode=='c2-unsigned-package' and ((kind,name)!=('c2-unsigned-package','c2-unsigned-package.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact unsigned C2 package declaration')
+            from studio import role_output as RO
+            if not RO.matches(o,CM.declaration(mode,id)):raise ValueError('wrong exact C2 successor declaration')
+        if mode=='c2-unsigned-package':
+            from studio import role_output as RO
+            if not RO.matches(o,dict(id=id,kind='c2-unsigned-package',path='c2-unsigned-package.json')):raise ValueError('wrong exact unsigned C2 package declaration')
         if mode in NARRATION_MODES:
             from narration import reviewed_coordinator as NR
             NR.declaration(mode,o)
         if mode=='reviewed-sfx-binding' and ((kind,name)!=('reviewed-sfx-binding','sound/reviewed-bindings/reviewed-sfx-binding.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact reviewed sound successor declaration')
         if mode=='local-sfx-plan' and ((kind,name)!=('local-sfx-mix-plan','sound/local-mix-plan/local-sfx-mix-plan.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact local SFX metadata declaration')
         if mode=='original-source' and ((kind,name)!=('original-story-source-record','original-source-record.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact original-story source declaration')
-        if mode in DESIGN_ADOPTION and ((kind,name)!=(mode,mode+'.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design adoption metadata declaration')
+        if mode in DESIGN_ADOPTION:
+            from studio import role_output as RO
+            if not RO.matches(o,dict(id=id,kind=mode,path=mode+'.json')):raise ValueError('wrong exact scoped metadata declaration')
         if mode=='design-jobs' and ((kind,name)!=('design-job-set','design-jobs.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design-work-order declaration')
         if mode=='design-art-jobs' and ((kind,name)!=('design-art-job-set','design-art-jobs.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design-art-work-order declaration')
         if mode=='raster' and (kind!='bloodshot-raster' or not isinstance(id,str) or re.fullmatch(r'native-raster-[a-f0-9]{64}',id) is None or name!='rasters/'+id+'.png'):raise ValueError('wrong exact native raster declaration')

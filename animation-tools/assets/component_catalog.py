@@ -9,6 +9,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studi
 from assets import pack as P,design_dispatch as DD,design_returns as DR,design_adoption as DA
 from finish import production_cels as PC
 from motion import worker as W
+from studio import role_output as RO
 from manifest import Manifest
 OBS_KIND='component-art-observation';OBS='component-art-observation-1';OBS_RULE='component-art-observation-1'
 RECIPE_KIND='component-catalog-recipe';RECIPE='component-catalog-recipe-1'
@@ -222,13 +223,13 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     if code_only:
         need(output is None,'code-only cannot stage')
         return dict(format=RECIPE,authority='CODE_ONLY_NO_CATALOG_ARTIFACT',art_approved=False,production_release=False)
-    kind,name=map_[mode];need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and declared['path']==name and DA.plain(declared['id']),'wrong exact component metadata declaration')
+    kind,name=map_[mode];need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and RO.matches(declared,dict(id=declared['id'],kind=kind,path=name)) and DA.plain(declared['id']),'wrong exact component metadata declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);s=[i for i in selected if rec[i][1]['kind']!='code'];PC.approved(c,live,[*selected,*guards])
     if mode=='component-catalog-recipe':
         oi=selected_kind(rec,s,OBS_KIND);d=current_recipe(live,c,rec,s,read(rec,oi),review_required=True)
     elif mode=='multiview-component-catalog':d=current_multi(live,c,rec,s)
     else:d=approved_link(live,c,rec,s,guards)
-    CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{name:raw});f=p/name
+    CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';name=declared['path'];W.atomic_output(p,{name:raw});f=p/name
     try:CW.snapshot_same(live,c,rec,selected,guards);need(W.sha(f.read_bytes())==W.sha(raw),'staged component metadata changed')
     except Exception:
         if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()

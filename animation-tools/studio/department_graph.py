@@ -69,16 +69,24 @@ def declaration(mode,sid,params):
         EF.declaration(out)
         return RUN.ENVIRONMENT_WORKER,'background',[out]
     if mode in SINGLE:
-        need(set(params)=={'output_id'},'exact metadata output identity required')
+        scopable=mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package',)
+        need(set(params)=={'output_id'} or scopable and set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact metadata output identity or explicit artifact scope required')
         worker,dept,kind,path=SINGLE[mode]
+        if params.get('scoped') is True:
+            from studio import role_output as RO
+            path=RO.scoped(params['output_id'],path)
         return worker,dept,[dict(id=params['output_id'],kind=kind,path=path)]
     if mode=='depth-rank-raster':
         need(set(params)=={'output_id','shot','draws'} and isinstance(params['output_id'],str) and re.fullmatch('depth-rank-[a-f0-9]{64}',params['output_id']),'exact computed depth rank raster identity')
         i=params['output_id'];d=params['draws'];return RUN.DEPTH_RANK_WORKER,'compositing',[dict(id=i,kind='depth-ranked-raster',path='rank-rasters/'+i+'.png',shot=params['shot'],frames=[d['i'],d['i']],draws=copy.deepcopy(d))]
     if mode=='design-view-materialized':
-        need(set(params)=={'output_id','role'} and isinstance(params['role'],str) and re.fullmatch(r'(turnaround|expression|hand|foot):[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',params['role']),'exact derived design view role required')
+        need((set(params)=={'output_id','role'} or set(params)=={'output_id','role','scoped'} and params['scoped'] is True) and isinstance(params['role'],str) and re.fullmatch(r'(turnaround|expression|hand|foot):[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',params['role']),'exact derived design view role required')
         from assets import design_adoption as DA
-        return RUN.DESIGN_VIEW_WORKER,'character-design',[dict(id=params['output_id'],kind=mode,path=DA.viewfile(params['role']))]
+        path=DA.viewfile(params['role'])
+        if params.get('scoped') is True:
+            from studio import role_output as RO
+            path=RO.scoped(params['output_id'],path)
+        return RUN.DESIGN_VIEW_WORKER,'character-design',[dict(id=params['output_id'],kind=mode,path=path)]
     if mode=='component-materialized':
         need(set(params)=={'output_id','job'} and isinstance(params['job'],str) and re.fullmatch('[a-f0-9]{64}',params['job']),'exact derived component job required')
         return RUN.COMPONENT_WORKER,'character-design',[dict(id=params['output_id'],kind=mode,path='component-'+params['job']+'.png')]

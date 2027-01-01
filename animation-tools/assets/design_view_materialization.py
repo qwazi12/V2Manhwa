@@ -7,6 +7,7 @@ from pathlib import Path
 from assets import design_adoption as DA,design_dispatch as DD,design_returns as DR
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
+from studio import role_output as RO
 from manifest import Manifest
 KIND='design-view-materialized';RULES='design-view-materialized-1'
 def need(ok,msg):
@@ -40,7 +41,7 @@ def stage(m,root,project,selected,guards,output,declared,*,approved_media=False)
     from studio import media_authority as MA
     MA.active(KIND)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
-    b,ri,i=selected_inputs(live,c,rec,selected,declared.get('path'));need(declared==declaration(b,declared['id']),'wrong derived view declaration')
+    b,ri,i=selected_inputs(live,c,rec,selected,Path(declared.get('path')).name);need(RO.matches(declared,declaration(b,declared['id'])),'wrong derived view declaration')
     PC.approved(c,live,[*selected,*guards]);h,raw=W.regular(str(rec[i][0].resolve()),'current candidate view bytes',capture=True);need(h==b['raw']['sha256'],'candidate bytes differ')
     CW.snapshot_same(live,c,rec,selected,guards);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:

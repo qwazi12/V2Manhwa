@@ -9,6 +9,7 @@ from character import skeleton as SK,articulation as AR,sheet as SH,common as CM
 from finish import production_cels as PC,production_cel_worker as CW
 from studio.art_terminal_verifier import signed
 from motion import worker as W
+from studio import role_output as RO
 from manifest import Manifest
 SKELETON='canonical-skeleton';ORDERS='articulation-work-orders';CATALOG='canonical-asset-catalog';PACK='canonical-asset-pack';RULES='rig-successors-1';ORDER_RULES='articulation-work-orders-1'
 MODES=(SKELETON,ORDERS,CATALOG,PACK)
@@ -68,7 +69,7 @@ def declaration(mode,id):
 def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
     if code_only:
         need(output is None,'code-only preview cannot stage');return dict(format=RULES,authority='CODE_ONLY_NO_RIG_STAGE',production_release=False)
-    need(declared==declaration(mode,declared.get('id')),'wrong exact rig successor declaration');p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);d=derive(live,c,rec,selected,guards,mode);CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
+    need(RO.matches(declared,declaration(mode,declared.get('id'))),'wrong exact rig successor declaration');p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);d=derive(live,c,rec,selected,guards,mode);CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(W.sha(f.read_bytes())==W.sha(raw),'rig successor bytes changed')
     except Exception:
         if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()

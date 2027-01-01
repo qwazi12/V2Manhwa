@@ -10,6 +10,7 @@ from assets.design_paths import resolve
 from character import articulation as AR,assembly as AS,parts as PT,skeleton as SK,sheet as SH,common as CM
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
+from studio import role_output as RO
 from manifest import Manifest
 JOBS='articulation-assembly-jobs';JOBS_RULES='articulation-assembly-jobs-1';EVIDENCE='articulation-pose-evidence';EV_RULES='articulation-pose-evidence-1';FINAL='articulation';FINAL_MODE='articulation-adopt';FMT='articulation-2';FINAL_RULES='articulation-2-proof-1'
 LAYER='articulation-pose-layer';PICTURE='articulation-pose-picture';MASK='articulation-pose-mask';MEDIA=(LAYER,PICTURE,MASK);OBS='articulation-pose-observation'
@@ -123,7 +124,7 @@ def declaration(mode,id):
 def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
     if code_only:
         need(output is None,'code-only preview cannot stage');return dict(authority='CODE_ONLY_NO_ARTICULATION_STAGE',production_release=False)
-    need(declared==declaration(mode,declared.get('id')),'wrong exact articulation metadata output');p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);d={JOBS:derive_jobs,EVIDENCE:derive_evidence,FINAL_MODE:derive_final}[mode](live,c,rec,selected,guards);CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
+    need(RO.matches(declared,declaration(mode,declared.get('id'))),'wrong exact articulation metadata output');p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);d={JOBS:derive_jobs,EVIDENCE:derive_evidence,FINAL_MODE:derive_final}[mode](live,c,rec,selected,guards);CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(W.sha(f.read_bytes())==W.sha(raw),'articulation metadata bytes changed')
     except Exception:
         if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()

@@ -167,8 +167,13 @@ def atomic_output(out,files):
         require(out.is_dir() and not out.is_symlink() and not list(out.iterdir()),'{stage} must be empty; never overwrite');before=out.stat()
     d=Path(tempfile.mkdtemp(prefix='.motion-attempt-',dir=out.parent))
     try:
+        roster=[]
         for name,raw in files.items():
-            with (d/name).open('xb') as f:f.write(raw);f.flush();os.fsync(f.fileno())
+            q=Path(name);require(isinstance(name,str) and not q.is_absolute() and q.parts and all(x not in ('.','..') and not x.startswith('.') for x in q.parts) and str(q)==name and '\\' not in name,'unsafe atomic output relative path')
+            key=tuple(x.casefold() for x in q.parts);require(not any(key[:len(z)]==z or z[:len(key)]==key for z in roster),'conflicting atomic output path');roster.append(key)
+            fpath=d/q;fpath.parent.mkdir(parents=True,exist_ok=True)
+            require(fpath.resolve()==fpath and d in fpath.parents,'unsafe atomic output ancestry')
+            with fpath.open('xb') as f:f.write(raw);f.flush();os.fsync(f.fileno())
         if existed:
             after=out.stat();require((before.st_dev,before.st_ino)==(after.st_dev,after.st_ino) and not list(out.iterdir()),'output attempt directory changed')
         else:require(not out.exists() and not out.is_symlink(),'output attempt path appeared during solve')
