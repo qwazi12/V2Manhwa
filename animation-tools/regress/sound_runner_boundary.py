@@ -45,8 +45,12 @@ class Tests(unittest.TestCase):
         for mode in ('sound-stems','sound-master'):
             s=self.stage(mode)
             files={o['path']:dict(sha256='a'*64,bytes=8) for o in s['makes']}
-            w=dict(format=S.RULES,mode=mode,provider_authorized=False,release=False,outputs={o['id']:dict(kind=o['kind'],path=o['path'],**files[o['path']]) for o in s['makes']})
-            self.assertTrue(L.sound_proof_matches(s,w,files))
+            from finish import procedural_sound_source as PS
+            roles=([*S.BASE.values(),*sorted(PS.EXTRA),'wind-source','wind-contract','wind-pin','wind-field','skeleton'] if mode=='sound-stems' else list(S.SM.BASE.values()))
+            I=[dict(id='in'+str(i),kind=k,version=1,fp='b'*64,sha256='c'*64) for i,k in enumerate(roles)];s['inputs']=[p['id'] for p in I]
+            more=dict(tools={k:dict(path='/inert/'+k,sha256='a'*64) for k in ('ffmpeg','ffprobe')},samples_per_channel=48,report_sha256=files[next(o['path'] for o in s['makes'] if o['kind']=='sound-worker-report')]['sha256'],unresolved=[],requires_independent_listening=True,codec_supervision='exact pinned executable before/after each invocation; shared monotonic child-process deadline') if mode=='sound-stems' else dict(samples_per_channel=48,requires_gate=S.SM.RULES)
+            w=dict(format=S.RULES,mode=mode,authority='STAGED_UNAPPROVED_SOUND_METADATA_OR_STEMS_ONLY',selected=I,guards=[],production_approved=False,provider_authorized=False,release=False,**more,outputs={o['id']:dict(kind=o['kind'],path=o['path'],**files[o['path']]) for o in s['makes']})
+            self.assertTrue(L.sound_proof_matches(s,w,files,I,[]))
             for fault in ('missing','foreign','wrong_hash','wrong_size','released'):
                 q=copy.deepcopy(w)
                 k=s['makes'][-1]['id']
@@ -55,5 +59,5 @@ class Tests(unittest.TestCase):
                 if fault=='wrong_hash':q['outputs'][k]['sha256']='b'*64
                 if fault=='wrong_size':q['outputs'][k]['bytes']=9
                 if fault=='released':q['release']=True
-                self.assertFalse(L.sound_proof_matches(s,q,files))
+                self.assertFalse(L.sound_proof_matches(s,q,files,I,[]))
 if __name__=='__main__':unittest.main()

@@ -216,29 +216,62 @@ def checks_of(st):
     paths=list(dict.fromkeys(f for fs in routes.values() for f in fs))
     pins=OB.dependency_fingerprints(paths,root=R)
     return {key:{f:pins[f] for f in files} for key,files in routes.items()}
-def sound_proof_matches(st,w,files):
-    """Sound receipts bind all staged outputs and roles, not only the first stem."""
+def sound_proof_matches(st,w,files,inputs=None,guards=None):
+    """Exact sound receipt roster; no source waveform read or listening claim."""
     try:
-        from finish import sound_coordinator as SC,local_sfx_package as LP
-        expected=LP.RULES if st['run'][2] in ('local-stems','local-master') else SC.RULES
-        if w['format']!=expected or w['mode']!=st['run'][2] or w['provider_authorized'] is not False or w['release'] is not False:return False
-        out=w['outputs']
-        if set(out)!={o['id'] for o in st['makes']}:return False
-        for o in st['makes']:
-            r=out[o['id']];f=files[o['path']]
-            if (r['kind'],r['path'],r['sha256'],r['bytes'])!=(o['kind'],o['path'],f['sha256'],f['bytes']):return False
-        return True
-    except (KeyError,ValueError,TypeError,AttributeError):return False
+        from finish import sound_coordinator as SC,local_sfx_package as LP,procedural_sound_source as PS
+        from collections import Counter
+        mode=RUN.coordinator_mode(st)
+        if mode not in ('sound-stems','sound-master','local-stems','local-master') or RUN.coordinator_execution(mode)!='in-process-sound':return False
+        if mode.startswith('local-'):LP.declarations({'stages':[st]},mode,st['makes'])
+        else:SC.declaration(mode,{'stages':[st]},st['makes'])
+        S,G=exact_receipt_inputs(st,w,inputs,guards);ks=Counter(q['kind'] for q in S.values() if q['kind']!='code')
+        if set(files)!={o['path'] for o in st['makes']}:return False
+        if w['mode']!=mode or w['format']!=(LP.RULES if mode.startswith('local-') else SC.RULES) or w['provider_authorized'] is not False or w['release'] is not False or w['production_approved'] is not False:return False
+        common={'format','mode','authority','provider_authorized','release','selected','guards','outputs','production_approved'}
+        if mode=='local-stems':
+            if ks!=Counter({LP.L.KIND:1}) or w['authority']!='STAGED_LOCAL_SOURCE_STEMS_ONLY' or w['requires_independent_listening'] is not True:return False
+            extra={'requires_independent_listening'}
+        elif mode=='local-master':
+            if ks!=Counter({LP.L.KIND:1,LP.REPORT:1,LP.PCM:3}) or w['authority']!='STAGED_LOCAL_SOURCE_MASTER_ONLY' or w['requires_gate']!=LP.MASTER_RULES:return False
+            extra={'requires_gate'}
+        else:
+            if w['authority']!='STAGED_UNAPPROVED_SOUND_METADATA_OR_STEMS_ONLY' or type(w['samples_per_channel']) is not int or w['samples_per_channel']<=0:return False
+            # Spoken archive is exactly one narration set plus exact one
+            # typed original audio and four metadata records. Actual source
+            # intent, sibling identity and listening remain independent gates.
+            if ks.get('narration'):
+                if {k:ks.pop(k,0) for k in ('narration','narration-source-audio','data')}!={'narration':1,'narration-source-audio':1,'data':4}:return False
+            if mode=='sound-stems':
+                ks.pop('skeleton',0) # count independently bound to motion at worker/gate
+                if ks!=Counter([*SC.BASE.values(),*PS.EXTRA,'wind-source','wind-contract','wind-pin','wind-field']):return False
+                report=next(o for o in st['makes'] if o['kind']=='sound-worker-report')
+                if w['report_sha256']!=files[report['path']]['sha256'] or w['requires_independent_listening'] is not True or w['codec_supervision']!='exact pinned executable before/after each invocation; shared monotonic child-process deadline':return False
+                tools=w['tools'];unresolved=w['unresolved']
+                if type(tools) is not dict or set(tools)!={'ffmpeg','ffprobe'} or not all(type(x) is dict and set(x)=={'path','sha256'} and isinstance(x['path'],str) and Path(x['path']).is_absolute() and '..' not in Path(x['path']).parts and isinstance(x['sha256'],str) and re.fullmatch('[a-f0-9]{64}',x['sha256']) for x in tools.values()) or not isinstance(unresolved,list):return False
+                extra={'tools','samples_per_channel','report_sha256','unresolved','requires_independent_listening','codec_supervision'}
+            else:
+                if ks!=Counter(SC.SM.BASE.values()) or w['requires_gate']!=SC.SM.RULES:return False
+                extra={'samples_per_channel','requires_gate'}
+        if set(w)!=common|extra:return False
+        expected={o['id']:dict(kind=o['kind'],path=o['path'],**exact_file_evidence(files,o['path'])) for o in st['makes']}
+        return RB.same(w['outputs'],expected)
+    except (KeyError,ValueError,TypeError,AttributeError,IndexError,StopIteration):return False
 
-def design_return_matches(st,w,files):
+def design_return_matches(st,w,files,inputs=None,guards=None):
     try:
         from assets import design_returns as DR
-        mode=st['run'][2];o=st['makes'][0];f=files[o['path']]
-        expected=DR.SOURCE_RULES if mode=='design-art-return-bytes' else DR.RULES
-        return (w['format']==expected and w['mode']==mode and w['output']==dict(o,sha256=f['sha256']) and
-                w['measurement']['sha256']==f['sha256'] and w['measurement']['bytes']==f['bytes'] and
+        mode=RUN.coordinator_mode(st)
+        if mode not in (DR.SOURCE_KIND,DR.DD.RAW_KIND) or RUN.coordinator_execution(mode)!='in-process-design-return' or len(st['makes'])!=1:return False
+        o=st['makes'][0];f=exact_file_evidence(files,o['path']);S,G=exact_receipt_inputs(st,w,inputs,guards)
+        rec={i:(None,p) for i,p in S.items()};DR.roles(rec,[i for i in S],DR.SOURCE_KIND if mode==DR.DD.RAW_KIND else None)
+        expected=DR.SOURCE_RULES if mode==DR.SOURCE_KIND else DR.RULES
+        z=w['measurement'];canvas=z['canvas']
+        if set(z)!={'bytes','sha256','decoded_pixel_sha256','canvas','channels','visible_pixels'} or not isinstance(canvas,list) or len(canvas)!=2 or not all(type(k) is int and 64<=k<=4096 for k in canvas) or type(z['channels']) is not int or z['channels'] not in (3,4) or not isinstance(z['decoded_pixel_sha256'],str) or not re.fullmatch('[a-f0-9]{64}',z['decoded_pixel_sha256']) or type(z['visible_pixels']) is not int or not 16<=z['visible_pixels']<=canvas[0]*canvas[1]:return False
+        return (set(w)=={'format','mode','output','measurement','selected','guards','provider_authorized','art_approved','production_release'} and w['format']==expected and w['mode']==mode and RB.same(w['output'],dict(o,sha256=f['sha256'])) and
+                z['sha256']==f['sha256'] and RB.same(z['bytes'],f['bytes']) and set(files)=={o['path']} and
                 w['provider_authorized'] is False and w['art_approved'] is False and w['production_release'] is False)
-    except (KeyError,TypeError,ValueError,AttributeError):return False
+    except (KeyError,TypeError,ValueError,AttributeError,IndexError):return False
 
 def component_materialization_matches(st,w,files):
     try:
@@ -277,11 +310,13 @@ def optical_candidate_matches(st,w,files):
         return st.get('diagnostic') is True and w['format']==C.RULES and w['mode']==C.MODE and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']=='PRIVATE_OPTICAL_EXECUTION_ONLY' and [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==['renderrequest',C.O.ERC.LEDGER,C.IB.EXE_KIND,C.O.KIND,C.BACKEND] and e['backend']==w['selected'][4] and bool(e['invocations']) and bool(e['chunks']) and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':files[o['path']]['sha256']}
     except (KeyError,TypeError,AttributeError,ValueError):return False
 
-def depth_rank_matches(st,w,files):
+def depth_rank_matches(st,w,files,inputs=None,guards=None):
     try:
         from render import depth_rank_worker as D,ranked_candidate as RC,environment_rank_consumer as ERC,native_optical_consumer as NCR
-        o=st['makes'][0];f=files[o['path']]
-        mode=st['run'][2]
+        mode=RUN.coordinator_mode(st)
+        if mode not in (*D.MODES,NCR.MODE,ERC.RASTER_MODE,ERC.LEDGER_MODE,'rank-provider') or RUN.coordinator_execution(mode)!='in-process-depth-rank' or len(st['makes'])!=1:return False
+        o=st['makes'][0];f=exact_file_evidence(files,o['path']);S,G=exact_receipt_inputs(st,w,inputs,guards)
+        if set(files)!={o['path']} or not all(q['kind']=='code' for q in G.values()) or any(k in w and w[k] is not False for k in RB.NEVER):return False
         if mode==NCR.MODE:
             NCR.declaration(o)
             return st.get('diagnostic') is True and w['format']==NCR.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']=='PRIVATE_OPTICAL_RASTER_CANDIDATE_ONLY' and w['scope']==dict(rate=str(o['fps']),shot=o['shot'],frames=o['frames']) and all(re.fullmatch('[a-f0-9]{64}',w[k]) is not None for k in ('source_recipe_sha256','schedule_sha256','decoded_rgba_sha256')) and [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==['renderrequest',NCR.R.KIND,NCR.STYLE_PROOF,NCR.RECEIVER_PROOF] and w['holds'] and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}
@@ -297,9 +332,17 @@ def depth_rank_matches(st,w,files):
                     w['authority']=='RANKED_PROVIDER_PLAN_ONLY_NO_EXECUTION' and isinstance(w['holds'],list) and bool(w['holds']) and
                     [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==['renderrequest','depth-ranked-layer-ledger','bloodshot-executable'] and
                     w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']})
-        return (st.get('diagnostic') is True and w['format']==D.RULES and w['mode']==st['run'][2] and w['must_register_draft'] is True and w['production_eligible'] is False and
-                w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']})
-    except (KeyError,TypeError,ValueError,AttributeError):return False
+        if mode not in D.MODES:return False
+        D.declaration(mode,o);kinds=[p['kind'] for p in w['selected']]
+        if [p['id'] for p in w['selected'] if p['kind']!='code']!=st['inputs'] or w['format']!=D.RULES or w['mode']!=mode or w['must_register_draft'] is not True or w['production_eligible'] is not False:return False
+        if not RB.same(w['output'],{k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}) or not isinstance(w['holds'],list):return False
+        common={'format','mode','output','selected','guards','holds','must_register_draft','production_eligible','authority'}
+        if mode==D.RASTER_MODE:
+            if kinds!=['renderrequest',D.N.KIND] or set(w)!=common|{'spec','recipe_sha256','rank_source_lineage_sha256','bsr_measurement'} or w['authority']!='PRIVATE_DIAGNOSTIC_RANK_BYTES_ONLY':return False
+            spec=w['spec'];d=o['draws'];expected=D.D.rank_spec(w['selected'][0],w['selected'][1],d['rate'],d['n'],d['i'],o['shot'],{k:spec[k] for k in ('rank','rgba_sha256','ownership_sha256')})
+            return RB.same(spec,expected) and spec['id']==o['id'] and spec['rank']==d['rank'] and w['bsr_measurement']['sha256']==f['sha256'] and all(D.MW.ishex(w[k]) for k in ('recipe_sha256','rank_source_lineage_sha256')) and D.MW.ishex(w['bsr_measurement']['decoded_bgra_sha256'])
+        return kinds and kinds[0]=='renderrequest' and kinds.count('renderrequest')==1 and kinds.count(D.N.KIND)>0 and kinds.count(D.D.RASTER)>0 and set(kinds)=={'renderrequest',D.N.KIND,D.D.RASTER} and set(w)==common|{'proofs_sha256','mapping_sha256','frames'} and w['authority']=='PRIVATE_DIAGNOSTIC_RANK_LEDGER_METADATA' and type(w['frames']) is int and w['frames']>0 and all(D.MW.ishex(w[k]) for k in ('proofs_sha256','mapping_sha256'))
+    except (KeyError,TypeError,ValueError,AttributeError,IndexError):return False
 
 def environment_matches(st,w,files):
     try:
@@ -836,7 +879,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if worker_proof is not None:o['worker_proof']=worker_proof
     mode=RUN.coordinator_mode(st);exact=RB.owns(mode)
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
-    if RUN.coordinator_execution(mode) in ('in-process-preview-media','in-process-visual-finish') and (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]):raise ValueError('exact private preview/visual worker execution mismatch')
+    if RUN.coordinator_execution(mode) in ('in-process-preview-media','in-process-visual-finish','in-process-sound','in-process-design-return','in-process-depth-rank') and (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]):raise ValueError('exact private preview/visual worker execution mismatch')
     if execution=='in-process-visual-finish' and not exact and not visual_finish_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact visual finish receipt missing or wrong')
     if execution=='in-process-preview-visual' and not preview_visual_matches(st,worker_proof,o['files']):raise ValueError('exact independent preview visual receipt missing or wrong')
     if execution=='in-process-preview-media' and not preview_media_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact private preview media receipt missing or wrong')
@@ -845,12 +888,12 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-mux' and RUN.coordinator_mode(st)=='optical-master' and not optical_master_matches(st,worker_proof,o['files']):raise ValueError('exact optical master execution receipt missing/wrong')
     if execution=='in-process-render' and RUN.coordinator_mode(st)=='production-optical-render-execution' and not optical_production_execution_matches(st,worker_proof,o['files']):raise ValueError('exact production optical execution receipt missing/wrong')
     if execution=='in-process-render' and RUN.coordinator_mode(st)=='optical-candidate' and not optical_candidate_matches(st,worker_proof,o['files']):raise ValueError('exact private optical execution receipt missing or wrong')
-    if execution=='in-process-depth-rank' and not depth_rank_matches(st,worker_proof,o['files']):raise ValueError('exact private rank draft receipt missing or wrong')
+    if execution=='in-process-depth-rank' and not depth_rank_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact private rank draft receipt missing or wrong')
     if execution=='in-process-environment-metadata' and not environment_matches(st,worker_proof,o['files']):raise ValueError('exact environment metadata receipt missing or wrong')
     if execution=='in-process-design-view' and not design_view_matches(st,worker_proof,o['files']):raise ValueError('exact materialized design view receipt missing or wrong')
     if execution=='in-process-component-materialization' and not component_materialization_matches(st,worker_proof,o['files']):raise ValueError('exact materialized component receipt missing or wrong')
-    if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files']):raise ValueError('exact derived design-return receipt missing or wrong')
-    if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
+    if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact derived design-return receipt missing or wrong')
+    if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact sound package receipt missing or wrong')
     if execution=='in-process-metadata' and not RB.floor(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('metadata receipt does not speak of this run')
     if exact and (execution!=RUN.coordinator_execution(RUN.coordinator_mode(st)) or not RB.matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact worker receipt missing or wrong')
     mode=RUN.coordinator_mode(st)
@@ -926,11 +969,11 @@ def broken(m,i,st):
     exact=RB.owns(mode)
     if expected=='in-process-metadata' and not RB.floor(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):return 'broken','metadata receipt does not speak of the run that made this'
     if exact and (a.get('draft') or not RB.matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact worker receipt missing or wrong'
-    if expected in ('in-process-preview-media','in-process-visual-finish') and not exact:
+    if expected in ('in-process-preview-media','in-process-visual-finish','in-process-sound','in-process-design-return','in-process-depth-rank') and not exact:
         try:
             current=lambda rows:[{k:m.d['artifacts'][p['id']][k] for k in RB.PIN} for p in rows]
             I=current(a['parents']);G=current(a.get('guard_parents',[]))
-            if a.get('draft') is not False or not RB.same(RB.roster(I),RB.roster(r['inputs'])) or not RB.same(RB.roster(G),RB.roster(r.get('guards',[]))):return 'broken','current preview/visual receipt input kind/version/guard differs'
+            if a.get('draft') is not (expected=='in-process-depth-rank') or not RB.same(RB.roster(I),RB.roster(r['inputs'])) or not RB.same(RB.roster(G),RB.roster(r.get('guards',[]))):return 'broken','current exact private receipt input kind/version/guard differs'
         except (KeyError,TypeError,ValueError):return 'broken','current preview/visual receipt source unavailable'
     if expected=='in-process-visual-finish' and not exact and not visual_finish_matches(st,r.get('worker_proof'),r.get('files',{}),I,G):return 'broken','exact visual finish receipt missing or wrong'
     if expected=='in-process-preview-visual' and not preview_visual_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact independent preview visual receipt missing or wrong'
@@ -942,12 +985,12 @@ def broken(m,i,st):
     if mode=='optical-master' and (a.get('draft') or not optical_master_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact optical master execution receipt missing/wrong'
     if mode=='production-optical-render-execution' and (a.get('draft') or not optical_production_execution_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact production optical execution receipt missing/wrong'
     if mode=='optical-candidate' and (not a.get('draft') or not optical_candidate_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact private optical execution receipt missing or wrong'
-    if expected=='in-process-depth-rank' and (not a.get('draft') or not depth_rank_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact private rank draft receipt missing or wrong'
+    if expected=='in-process-depth-rank' and (not a.get('draft') or not depth_rank_matches(st,r.get('worker_proof'),r.get('files',{}),I,G)):return 'broken','exact private rank draft receipt missing or wrong'
     if expected=='in-process-environment-metadata' and (bool(a.get('draft'))!=bool(st.get('diagnostic')) or not environment_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact environment metadata receipt missing or wrong'
     if expected=='in-process-design-view' and not design_view_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact materialized design view receipt missing or wrong'
     if expected=='in-process-component-materialization' and not component_materialization_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact materialized component receipt missing or wrong'
-    if expected=='in-process-design-return' and not design_return_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact derived design-return receipt missing or wrong'
-    if expected=='in-process-sound' and not sound_proof_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact sound package receipt missing or wrong'
+    if expected=='in-process-design-return' and not design_return_matches(st,r.get('worker_proof'),r.get('files',{}),I,G):return 'broken','exact derived design-return receipt missing or wrong'
+    if expected=='in-process-sound' and not sound_proof_matches(st,r.get('worker_proof'),r.get('files',{}),I,G):return 'broken','exact sound package receipt missing or wrong'
     if any(p.is_symlink() or (p.is_file() and p.stat().st_nlink>1) for p in D.rglob('*')): return 'broken','symbolic or hardlink aliases in the published version'
     if files_in(D)!=r.get('files'): return 'broken','the files of its version are not the ones the run left: something was changed, added or taken away'
     if r['files'].get(os.path.join(*g[3:]),{}).get('sha256')!=a['sha256']: return 'broken','the file on record is not one the run left'

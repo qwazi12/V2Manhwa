@@ -32,7 +32,8 @@ class Tests(unittest.TestCase):
     def test_derived_bytes_receipt_cannot_relabel(self):
         for mode in R.DESIGN_MEDIA:
             s=self.stage(mode);o=s['makes'][0];h='b'*64;files={o['path']:dict(sha256=h,bytes=12)}
-            w=dict(format=DR.SOURCE_RULES if mode=='design-art-return-bytes' else DR.RULES,mode=mode,output=dict(o,sha256=h),measurement=dict(sha256=h,bytes=12),provider_authorized=False,art_approved=False,production_release=False)
-            self.assertTrue(L.design_return_matches(s,w,files))
-            w['art_approved']=True;self.assertFalse(L.design_return_matches(s,w,files))
+            roles=list(DR.EVIDENCE.values())+([DR.SOURCE_KIND] if mode==DR.DD.RAW_KIND else []);I=[dict(id='in'+str(i),kind=k,version=1,fp='c'*64,sha256='d'*64) for i,k in enumerate(roles)];s['inputs']=[p['id'] for p in I]
+            w=dict(selected=I,guards=[],format=DR.SOURCE_RULES if mode=='design-art-return-bytes' else DR.RULES,mode=mode,output=dict(o,sha256=h),measurement=dict(sha256=h,bytes=12,decoded_pixel_sha256='a'*64,canvas=[64,64],channels=4,visible_pixels=16),provider_authorized=False,art_approved=False,production_release=False)
+            self.assertTrue(L.design_return_matches(s,w,files,I,[]))
+            w['art_approved']=True;self.assertFalse(L.design_return_matches(s,w,files,I,[]))
 if __name__=='__main__':unittest.main()

@@ -80,8 +80,8 @@ class Test(unittest.TestCase):
             with self.assertRaises(ValueError):D.extend(p,[dict(r,inputs=ids[::-1])],Path(tmp))
             with self.assertRaises(MA.Refused):R.coordinator_call(C.MODE,None,q,ids,[],None,declared=o,approved_media=True)
             with self.assertRaises(ValueError):R.coordinator_call(C.MODE,None,q,ids,[],None,declared=o)
-            w=dict(format=C.RULES,mode=C.MODE,must_register_draft=True,production_eligible=False,authority='PRIVATE_OPTICAL_RASTER_CANDIDATE_ONLY',scope=dict(rate='24',shot='s',frames=[0,0]),source_recipe_sha256='1'*64,schedule_sha256='2'*64,decoded_rgba_sha256='3'*64,selected=[dict(id=i,kind=k) for i,k in zip(ids,roles)],holds=['visual observer unavailable'],output={k:o[k] for k in ('id','kind','path')}|{'sha256':'a'*64})
-            f={o['path']:{'sha256':'a'*64}};self.assertTrue(L.depth_rank_matches(s,w,f));self.assertFalse(L.depth_rank_matches(s,dict(w,selected=w['selected'][::-1]),f));self.assertFalse(L.depth_rank_matches(s,dict(w,production_eligible=True),f))
+            w=dict(format=C.RULES,mode=C.MODE,must_register_draft=True,production_eligible=False,authority='PRIVATE_OPTICAL_RASTER_CANDIDATE_ONLY',scope=dict(rate='24',shot='s',frames=[0,0]),source_recipe_sha256='1'*64,schedule_sha256='2'*64,decoded_rgba_sha256='3'*64,selected=[dict(id=i,kind=k,version=1,fp='b'*64,sha256='c'*64) for i,k in zip(ids,roles)],guards=[],holds=['visual observer unavailable'],output={k:o[k] for k in ('id','kind','path')}|{'sha256':'a'*64})
+            f={o['path']:{'sha256':'a'*64,'bytes':10}};self.assertTrue(L.depth_rank_matches(s,w,f,w['selected'],[]));self.assertFalse(L.depth_rank_matches(s,dict(w,selected=w['selected'][::-1]),f,w['selected'],[]));self.assertFalse(L.depth_rank_matches(s,dict(w,production_eligible=True),f,w['selected'],[]))
             self.assertEqual(G.ROUTES[C.KIND]['native-optical-raster'][0],C.gate);self.assertEqual(P.POLICY['gates'][C.KIND]['effect-visual'],'not-built')
             for z in C.REGISTRY:self.assertFalse(REG.checker_problem(z))
     def test_registered_no_scope(self):

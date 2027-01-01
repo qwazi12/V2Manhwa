@@ -56,10 +56,10 @@ class Test(unittest.TestCase):
         self.assertIn('ranked_candidate',REG.SUITES)
         for row in RC.REGISTRY:self.assertFalse(REG.checker_problem(row))
     def test_provider_receipt_must_be_draft(self):
-        s=declaration();o=s['makes'][0];files={o['path']:{'sha256':'1'*64}};w=dict(format=RC.RULES,mode='rank-provider',must_register_draft=True,production_eligible=False,
-            authority='RANKED_PROVIDER_PLAN_ONLY_NO_EXECUTION',holds=['ranked runtime unavailable'],selected=[dict(id=id,kind=kind) for id,kind in [('req','renderrequest'),('ledger','depth-ranked-layer-ledger'),('exe','bloodshot-executable')]],
+        s=declaration();o=s['makes'][0];files={o['path']:{'sha256':'1'*64,'bytes':10}};w=dict(format=RC.RULES,mode='rank-provider',must_register_draft=True,production_eligible=False,
+            authority='RANKED_PROVIDER_PLAN_ONLY_NO_EXECUTION',holds=['ranked runtime unavailable'],guards=[],selected=[dict(id=id,kind=kind,version=1,fp='a'*64,sha256='b'*64) for id,kind in [('req','renderrequest'),('ledger','depth-ranked-layer-ledger'),('exe','bloodshot-executable')]],
             output=dict(o,sha256='1'*64))
-        self.assertTrue(LIN.depth_rank_matches(s,w,files))
+        self.assertTrue(LIN.depth_rank_matches(s,w,files,w['selected'],[]))
         for patch_ in ({'must_register_draft':False},{'production_eligible':True},{'holds':[]},{'authority':'PRODUCTION'},{'selected':[]},{'output':dict(o,sha256='2'*64)}):
-            self.assertFalse(LIN.depth_rank_matches(s,dict(w,**patch_),files))
+            self.assertFalse(LIN.depth_rank_matches(s,dict(w,**patch_),files,w['selected'],[]))
 if __name__=='__main__':unittest.main()

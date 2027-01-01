@@ -87,15 +87,15 @@ class Test(unittest.TestCase):
     def test_lineage_distinct(self):
         from studio import lineage as L
         for mode in (C.RASTER_MODE,C.LEDGER_MODE):
-            st=self.route(mode);o=st['makes'][0];f={o['path']:{'sha256':'1'*64}}
+            st=self.route(mode);o=st['makes'][0];f={o['path']:{'sha256':'1'*64,'bytes':10}}
             roles=['renderrequest',C.E.KIND]+([C.RASTER] if mode==C.LEDGER_MODE else [])
             selected=[pin(i,k) for i,k in zip(st['inputs'],roles)]
-            w=dict(format=C.RULES,mode=mode,must_register_draft=True,production_eligible=False,authority='PRIVATE_ENVIRONMENT_RANK_BYTES_ONLY' if mode==C.RASTER_MODE else 'PRIVATE_ENVIRONMENT_RANK_LEDGER_ONLY',selected=selected,output={k:o[k] for k in ('id','kind','path')}|{'sha256':'1'*64})
+            w=dict(format=C.RULES,mode=mode,must_register_draft=True,production_eligible=False,authority='PRIVATE_ENVIRONMENT_RANK_BYTES_ONLY' if mode==C.RASTER_MODE else 'PRIVATE_ENVIRONMENT_RANK_LEDGER_ONLY',selected=selected,guards=[],output={k:o[k] for k in ('id','kind','path')}|{'sha256':'1'*64})
             if mode==C.RASTER_MODE:
                 w.update(spec=dict(id=o['id'],shot=o['shot'],request=selected[0],environment_plan=selected[1],**o['draws']),holds=['unknown'])
-            self.assertTrue(L.depth_rank_matches(st,w,f))
-            self.assertFalse(L.depth_rank_matches(st,dict(w,production_eligible=True),f))
-            self.assertFalse(L.depth_rank_matches(st,dict(w,selected=selected[::-1]),f))
+            self.assertTrue(L.depth_rank_matches(st,w,f,selected,[]))
+            self.assertFalse(L.depth_rank_matches(st,dict(w,production_eligible=True),f,selected,[]))
+            self.assertFalse(L.depth_rank_matches(st,dict(w,selected=selected[::-1]),f,selected,[]))
     def test_policy_distinct(self):
         from studio import policy as P,gateset as G,registry as REG
         self.assertEqual(G.ROUTES[C.RASTER]['environment-rank-raster'][0],C.raster_gate)
