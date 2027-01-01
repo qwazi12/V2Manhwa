@@ -56,21 +56,27 @@ class Tests(unittest.TestCase):
                 raw,K,ss,b,Pr,p,l,w=kit(k,root);C,L,r=compile(raw,K,ss,b,Pr);S=AN.stage_scope(p,L);paths={}
                 for key,v in ss.items():
                     f=root/(key+'.json');f.write_bytes(v);paths[key]=f
-                M,why=solve.solve(S,paths)
-                if k==0:
-                    self.assertIsNotNone(M,why)
-                    failures=[q for G in (temporal,support,grasp) for q in G.check(M,base=root) if q['verdict']=='FAIL']
-                    self.assertFalse(failures,failures)
-                    fields={q['field'] for q in M['unknown']}
-                    self.assertTrue(any(f.endswith('material_wrench') for f in fields))
-                    self.assertTrue(any(f.endswith('load_calibration') for f in fields))
-                    self.assertTrue(any(q['field'].endswith('supported_pickup_torso_settle') for q in M['declared']))
-                    self.assertTrue(M['solver']['diagnostic_only'])
-                else:
-                    # Independent morphology/contact path must not be forced
-                    # through production merely because layout passed.
-                    self.assertIsNone(M)
-                    self.assertTrue(any('accel' in q['why'] and 'not continuous enough' in q['why'] for q in why),why)
+                # The real solver fills every joint/transform. Run the
+                # independent temporal/support/grasp gates once, without
+                # duplicating the expensive full-native replay in solve().
+                solver=solve.Solver(S,paths);solver.stage_sha=solve.stage_sha(S);M=solver.run()
+                self.assertIsNotNone(M,solver.refused)
+                failures=[q for G in (temporal,support,grasp) for q in G.check(M,base=root) if q['verdict']=='FAIL']
+                self.assertFalse(failures,failures)
+                fields={q['field'] for q in M['unknown']}
+                self.assertTrue(any(f.endswith('material_wrench') for f in fields))
+                self.assertTrue(any(f.endswith('load_calibration') for f in fields))
+                self.assertTrue(any(q['field'].endswith('supported_pickup_torso_settle') for q in M['declared']))
+                self.assertTrue(M['solver']['diagnostic_only'])
+                actor=w['actor'];side=w['hand'][0];scope=M['solver']['measures'][actor]['supported_hand_paths'][0]
+                self.assertEqual(scope['withdraw_window'],next(q for q in S['requests'] if q['id']==w['release'])['phases']['withdraw'])
+                release=next(q for q in M['things'][w['target']]['events'] if q['kind']=='grasp_released')
+                self.assertEqual(release['i'],p['timing']['actions'][w['release']]['effect']*10)
+                ii,jj=scope['withdraw_window'];trace=solver.people[actor].J[:,solve.SK.JOINTS.index(side+'middle4')]
+                accel=np.linalg.norm(np.diff(trace,n=2,axis=0),axis=1)*solver.hz**2
+                self.assertLessEqual(float(accel[ii-1:jj].max()),solve.LIMITS['accel'])
+                self.assertEqual(solve.LIMITS['accel'],480.)
+                if k==1:self.assertEqual(scope['modes']['withdraw']['kind'],'continuous_waypoint')
     def test_registered_independent_source_review_then_stage(self):
         from motion import layout_approved as A
         from manifest import Manifest

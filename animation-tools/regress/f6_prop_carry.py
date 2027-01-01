@@ -43,14 +43,8 @@ class Tests(unittest.TestCase):
         c.tmp=tempfile.TemporaryDirectory();c.root=Path(c.tmp.name);c.controls=[]
         for k in (0,1):
             s,rig,p,l,w=source(k,c.root);m,why=F.S.solve(s,{s['people'][0]['skeleton']:rig})
-            if k==0:
-                if m is None:raise AssertionError(why)
-                c.controls.append((s,rig,p,l,w,m))
-            else:
-                # Preserve independent divergent morphology/layout: actual
-                # source table collision or no feasible bounded approach is
-                # a refusal, not a fake positive control.
-                c.divergent=(s,rig,p,l,w,m,why)
+            if m is None:raise AssertionError(why)
+            c.controls.append((s,rig,p,l,w,m))
     @classmethod
     def tearDownClass(c):c.tmp.cleanup()
     def test_actual_source_route_and_coupled_wrenches(self):
@@ -69,10 +63,16 @@ class Tests(unittest.TestCase):
             self.assertTrue(any(v['rule']=='SUP-11' and v['verdict']=='NEEDS REVIEW' for v in fs));self.assertTrue(m['solver']['diagnostic_only'])
             c=MotionClock.from_motion(m)
             for fps in (24,48,60):self.assertEqual(len(list(c.full_export(fps))),int(c.duration*fps))
-    def test_independent_divergent_small_source_layout_refused(self):
-        s,rig,p,l,w,m,why=self.divergent
-        self.assertFalse(F.ST.problems(s));self.assertIsNone(m)
-        self.assertTrue(any('supported hand approach' in q['why'] or 'table_top' in q['why'] or (q.get('request')==w['release'] and 'accel' in q['why'] and 'not continuous enough' in q['why']) for q in why),why)
+    def test_independent_small_source_release_native_continuity(self):
+        s,rig,p,l,w,m=self.controls[1]
+        self.assertFalse(F.ST.problems(s));self.assertIsNotNone(m)
+        actor=w['actor'];side=w['hand'][0];scope=m['solver']['measures'][actor]['supported_hand_paths'][0]
+        self.assertEqual(scope['modes']['withdraw']['kind'],'continuous_waypoint')
+        self.assertEqual(scope['withdraw_window'],next(q for q in s['requests'] if q['id']==w['release'])['phases']['withdraw'])
+        motion=F.temporal.Motion(m,self.root);trace=motion.joint(actor,side+'middle4')
+        i,j=scope['withdraw_window'];accel=np.linalg.norm(np.diff(trace,n=2,axis=0),axis=1)*240**2
+        self.assertLessEqual(float(accel[i-1:j].max()),480.)
+        self.assertTrue(any(q['field'].endswith('material_wrench') for q in m['unknown']))
     def test_exact_source_effects_and_prior_layout_refused(self):
         s,rig,p,l,w,m=self.controls[0];tim=p['timing']['actions']
         obj=m['things'][w['target']];events={e['kind']:e['i'] for e in obj['events']}
