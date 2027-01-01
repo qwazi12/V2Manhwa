@@ -198,6 +198,15 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
     except (ValueError,KeyError,TypeError,AttributeError) as e:raise ValueError('ordinary department graph continuation refused: '+str(e)) from e
     return dict(format=RULES,status='STATIC_CONTINUATION_REQUESTED_NO_EXECUTION',metric_work=wp,intrinsic=ip,audio_intent=ai,narrator_timing=inputs['narrator_timing']['pin'] if nid else None,scene_bindings=bindings,global_rosters=global_rosters,requests=requests,project=doc,holds=downstream,can_execute=False,production_release=False)
 
+def _planner(project):
+    from series import scene_asset_source as SAS
+    source=project.get('source')
+    if isinstance(source,dict) and source.get('origin')==SAS.OS.ORIGIN:
+        from studio import typed_local_requests
+        return typed_local_requests.continuation
+    return continuation
+
+
 def from_manifest(m,project,home,inputs,*,root=ROOT):
     """In-process static handoff from the current manifest pin snapshot.
     No m.file()/source hashing/private reads; caller supplies metadata bytes.
@@ -206,7 +215,7 @@ def from_manifest(m,project,home,inputs,*,root=ROOT):
     """
     need(m.project==project['name'],'foreign manifest/project')
     current={i:pin_shape({k:a[k] for k in ('id','kind','version','fp','sha256')}) for i,a in m.d['artifacts'].items()}
-    d=continuation(project,home,inputs,current,root=root)
+    d=_planner(project)(project,home,inputs,current,root=root)
     if d['project'] is not None:
         _,w=document(inputs['metric_work'],M.KIND,current)
         if not m.d.get('source') or m.d['source'].get('event')!=w['source_event']:
@@ -253,7 +262,7 @@ def write_project(project_file,project_sha,request_file,request_sha,output_file)
     p=W.exact_json(x,'source continuation project');q=W.exact_json(y,'source continuation envelope')
     try:inputs,current=decode_request(q)
     except Missing as e:return dict(format=RULES,status='HOLD_MISSING_EXACT_PREREQUISITES',holds=[str(e)],project_path=None,requests=0,media_authorized=False,release_authorized=False)
-    d=continuation(p,a.parent,inputs,current)
+    d=_planner(p)(p,a.parent,inputs,current)
     if d['project'] is None or not d['requests']:
         return dict(format=RULES,status=d['status'] if d['project'] is None else 'NO_NEW_CONTINUATION_REQUESTS',holds=d['holds'],project_path=None,requests=0,media_authorized=False,release_authorized=False)
     payload=W.canon(d['project'])+b'\n';digest=W.sha(payload)
