@@ -65,6 +65,7 @@ SINGLE={
  'approved-wind-contract':(RUN.APPROVED_WIND_WORKER,'world','wind-contract','wind-contract.json'),
  'approved-wind-pin':(RUN.APPROVED_WIND_WORKER,'world','wind-pin','wind-pin.json'),
  'approved-wind-field':(RUN.APPROVED_WIND_WORKER,'world','wind-field','wind-field.json'),
+ 'precipitation-retention-model':(RUN.PRECIP_RETENTION_WORKER,'effects','precipitation-retention-model','precipitation-retention-model.json'),
  'qualified-precipitation-work':(RUN.QUAL_PRECIP_WORKER,'effects','qualified-precipitation-work','qualified-precipitation-work.json'),
  'precipitation-model-request':(RUN.PRECIP_MODEL_WORKER,'world','precipitation-model-request','precipitation-model-request.json'),
  'precipitation-model-qualification':(RUN.PRECIP_MODEL_WORKER,'world','precipitation-model-qualification','precipitation-model-qualification.json'),
@@ -509,6 +510,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             if mode==RUN.NATIVE_WSP_MODE:
                 need(all(cnt[k]==1 for k in ('story-source','story-reading','plan-2','stage')) and cnt['motion']<=1 and cnt['data']>=2 and not guard,'exact typed source/reading/plan/stage, raw target and signed packet plus claim evidence selected')
             else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'data':1,'world-source-evidence':1}) and guard==Counter({'approved-continuity-compile':1}),'exact reviewed raw directive and continuity guard roles')
+        if mode==RUN.PRECIP_RETENTION_MODE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need([kinds[i] for i in selected]==['precipitation-model-qualification','data','data'] and set(selected)==available,'exact qualified receiver, material and independent review selected roster')
         if mode==RUN.QUAL_PRECIP_MODE:
             from finish import qualified_precipitation_work as QPW
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
@@ -696,7 +700,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
+        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         by[sid]=st;out[sid]=PC.source_outputs(st,home,policy,root)

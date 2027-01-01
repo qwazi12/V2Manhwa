@@ -50,6 +50,7 @@ SUITES = {
     'approved_world_compile':'regress/approved_world_compile.py',
     'approved_wind':'regress/approved_wind.py',
     'local_sfx_ducking':'regress/local_sfx_ducking.py',
+    'precipitation_retention':'regress/precipitation_retention.py',
     'qualified_precipitation_work':'regress/qualified_precipitation_work.py',
     'precipitation_model_qualification':'regress/precipitation_model_qualification.py',
     'air_model_qualification':'regress/air_model_qualification.py',
