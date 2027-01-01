@@ -82,7 +82,17 @@ def adopt_gate(c):
     """Called by ordinary plan gate where a producer declares a retiming."""
     try:
         m,S,a,E=scope(c)
+        from narration import source_review as SR
+        reviewed=[i for i,b in E.items() if b['kind']==SR.KIND]
         hits=[i for i,b in E.items() if b['kind']==KIND]
+        if reviewed:
+            need(len(reviewed)==1 and not hits and not a.get('draft'),'exact nondraft reviewed timing successor required')
+            from gateset import Ctx
+            i=reviewed[0];nested=Ctx(c.root,c.project,m.file(i),m=m,id=i)
+            need(all(r['verdict']=='PASS' for r in SR.gate(nested)),'reviewed timing successor failed live replay')
+            d=W.exact_json(read(E,i),'reviewed timing')
+            need(W.exact_json(c.file.read_bytes(),'retimed plan')==d['plan'],'retimed plan differs from reviewed timing')
+            return [line(c,'NTR-04','PASS','exact reviewed source narration timing; visual source obligations remain')]
         if not hits:
             p=W.exact_json(c.file.read_bytes(),'plan')
             need('exact pinned measured narration windows' not in str(p.get('seconds_prov','')),'narration-retimed plan has no selected timing descriptor')

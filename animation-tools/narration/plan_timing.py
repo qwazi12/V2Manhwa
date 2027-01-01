@@ -38,6 +38,15 @@ def intervals(aligned):
     S=aligned['shots'];B=aligned['beats'];W=aligned['words'];Q=aligned['silence_obligations']
     need(all(type(z) is list for z in (S,B,W,Q)) and S and B and W,'missing ordered timing inventory')
     need(len({s['id'] for s in S})==len(S) and len({b['id'] for b in B})==len(B),'duplicate cut/beat')
+    # A single original gap may straddle a cut. AL preserves the exact
+    # original source list in each resulting fragment, not per-shot attribution.
+    gap_roles={}
+    for q in Q:
+        g=gap_roles.setdefault(q['id'],dict(refs=q['source_ids'],shots=set()))
+        need(g['refs']==q['source_ids'],'changed silence source ownership across fragments')
+        g['shots'].add(q['shot_id'])
+    for g in gap_roles.values():
+        need(bool(g['refs']) and set(g['refs'])<={u for s in S if s['id'] in g['shots'] for u in s['source_ids']},'wrong original silence ownership')
     cur=at=0; rows=[]; parts=[]
     for s in S:
         native=s['native_range'];need(type(native) is list and len(native)==2 and all(type(i) is int for i in native),'invalid cut')
@@ -54,7 +63,7 @@ def intervals(aligned):
         for q in Q:
             if q['shot_id']!=s['id']:continue
             x,y=[Fraction(*v) for v in q['time']]
-            need(q['beat_id']==s['beat_id'] and t<=x<y<=u and set(q['source_ids'])<=set(s['source_ids']),'wrong silence ownership')
+            need(q['beat_id']==s['beat_id'] and t<=x<y<=u,'wrong silence ownership')
             parts.append((x,y))
         rows.append((s,a,b));cur=last;at=b
     need(cur==len(W) and at==N and all(q['shot_id'] in {s['id'] for s in S} for q in Q),'incomplete word, cut or silence inventory')

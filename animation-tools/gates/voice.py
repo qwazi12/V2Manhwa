@@ -17,7 +17,7 @@ for d in ('studio', 'gates', 'narration'):
     if str(R / d) not in sys.path: sys.path.append(str(R / d))
 import align as AL
 from bodies import finding, rates
-VERSION = RULES = 'nar-1'
+VERSION = RULES = 'nar-2'
 WANT = {'NAR-01': 'spoken or wordless, with a reason, and nothing on record against it', 'NAR-02': 'words, voice, source and shots fit together exactly', 'NAR-03': 'a person has listened: these words, at these times',
         'CUT-01': 'a frame of every delivered rate between the two words where the shot changes'}
 SETS = ('text', 'audio', 'words', 'scope', 'plan')
@@ -81,11 +81,19 @@ def timing(c):
         if not str(x).startswith('CUT-01'): return [say('NAR-02', 'FAIL', c.id, str(x))]
         W = [w for w in windows(json.loads(data['words']), json.loads(data['plan']), hz, AL.RATES)]; tight = [w for w in W if not set.intersection(*(set(v) for v in w[4].values()))]
         text = '; '.join(f"{a} to {b}: between the words lie ticks {lo} to {hi} of {hz} a second; " + ', '.join(f"{r}: {'tick ' + str(t[0]) if t else 'none'}" for r, t in by.items()) + ', all together: none' for a, b, lo, hi, by in tight)
-        return [say('NAR-02', 'PASS', c.id, 'the voice and its word times fit the text'), say('NAR-03', 'NEEDS REVIEW', c.id, 'nobody has listened yet'), say('CUT-01', 'FAIL', c.id, f"replan required ({text or str(x)}). The voice is not at fault; the delivered rates stay {', '.join(map(str, rates(c.project)))}", fault='replan')]
+        return [say('NAR-02', 'PASS', c.id, 'the voice and its word times fit the text'), dict(say('NAR-03', 'NEEDS REVIEW', c.id, 'nobody has listened yet'),evidence=dict(kind='declared',source='missing independent full narration witness')), say('CUT-01', 'FAIL', c.id, f"replan required ({text or str(x)}). The voice is not at fault; the delivered rates stay {', '.join(map(str, rates(c.project)))}", fault='replan')]
     slow = out['findings']
-    return [say('NAR-02', 'NEEDS REVIEW' if slow else 'PASS', c.id, f"{len(out['words'])} words in {len(out['shots'])} shots" + (f"; {len(slow)} shots are spoken faster than the guideline" if slow else '')), say('NAR-03', 'NEEDS REVIEW', c.id, out['timing_witness']['reason']), say('CUT-01', 'PASS', c.id, f"cuts on ticks {[s['native_range'][0] for s in out['shots']][1:]}, a frame at every rate")]
+    from narration import source_review as SR
+    try:
+        witness=SR.verify(c.m,c.id)
+        w=say('NAR-03','PASS' if witness else 'NEEDS REVIEW',c.id,
+              'exact independently signed original PCM, words, timings and source meanings' if witness else 'missing complete independently signed source/word/timing witness')
+        if not witness:w['evidence']['kind']='declared'
+    except (Exception,SystemExit) as e:
+        w=say('NAR-03','FAIL',c.id,'invalid current independent narration witness: '+str(e)[:300])
+    return [say('NAR-02', 'NEEDS REVIEW' if slow else 'PASS', c.id, f"{len(out['words'])} words in {len(out['shots'])} shots" + (f"; {len(slow)} shots are spoken faster than the guideline" if slow else '')), w, say('CUT-01', 'PASS', c.id, f"cuts on ticks {[s['native_range'][0] for s in out['shots']][1:]}, a frame at every rate")]
 
 
 def _r(id, department, inputs, control, fault): return dict(id=id, family='narration', purpose=WANT[id], applies_to=['studio'], inputs=inputs, unit='film', tolerance='exact', tolerance_source='exact comparison', department=department, severity='blocking', controls=['fall:' + control], faults=['fall:' + fault], checker='gates/voice.py')
-REGISTRY = [_r('NAR-01', 'planning', ['audio-intent-1'], 'wordless', 'wordless with a voice'), _r('NAR-02', 'sound', ['narration-set-1'], 'spoken', 'spoken without a voice'), dict(_r('NAR-03', 'sound', ['narration-set-1'], 'spoken', ''), faults=[], no_fault_reason='always waits for a person'),
+REGISTRY = [_r('NAR-01', 'planning', ['audio-intent-1'], 'wordless', 'wordless with a voice'), _r('NAR-02', 'sound', ['narration-set-1'], 'spoken', 'spoken without a voice'), dict(_r('NAR-03', 'sound', ['narration-set-1'], 'spoken', ''), controls=['narration_source_review:test_signed_control'],faults=['narration_source_review:test_owner_not_reviewer','narration_source_review:test_changed_original_bytes']),
             _r('CUT-01', 'planning', ['narration-set-1'], 'spoken', 'no common cut')]
