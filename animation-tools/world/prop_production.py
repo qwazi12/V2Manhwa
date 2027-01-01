@@ -15,7 +15,7 @@ from finish import cel_on_record as CEL
 from manifest import Manifest,guard,Blocked,dependency_refs
 from studio import signer as SG
 
-KIND='prop-continuity-production';FORMAT=KIND+'-1';RULES='prop-production-1'
+KIND='prop-continuity-production';FORMAT=KIND+'-2';RULES='prop-production-2'
 MEAS='prop-calibration-evidence-1';OBS='prop-measurement-observation-1'
 ROLES={'plan':'plan-2','stage':'stage','motion':'motion','camera':'camera','actor_plan':'actor-state-plan','actor_tracks':'actor-state-tracks','visibility':'actor-visibility','air_roster':'air-roster','air_spec':'air-spec','air_tracks':'air-tracks','directives':'world-directives'}
 class Invalid(ValueError):pass
@@ -148,8 +148,34 @@ def observation(raw,observations):
     wait(seen==set(fields),'independent physical measurement fields incomplete')
 
 
+def author_facts(doc,project,record):
+    """An accountable author signs the exact evidence payload before review.
+    The two signatures cannot sign each other recursively: only the reviewer
+    signs the author's exact signed statement along with the payload."""
+    return SG.facts(action='author-prop-production-evidence',project=project,artifact=record['id'],version=record['version'],fingerprint=record['fp'],sha256=record['sha256'],gate='prop-production',rule_version=RULES,unit='prop',units=sorted(doc['measurements']),decision='authored-source-measurement-roster',evidence=digest({k:v for k,v in doc.items() if k not in ('author_statement','approval')}))
+
 def facts(doc,project,record):
     return SG.facts(action='approve-prop-production-evidence',project=project,artifact=record['id'],version=record['version'],fingerprint=record['fp'],sha256=record['sha256'],gate='prop-production',rule_version=RULES,unit='prop',units=sorted(doc['measurements']),decision='production-native-continuity-reviewed',evidence=digest({k:v for k,v in doc.items() if k!='approval'}))
+
+def verify_signers(doc,project,record,trust,ledger):
+    """Two exact independently verifiable decisions. A free-text author,
+    a reviewer signing with a different alias of the same key, or a copied
+    prior author signature cannot satisfy separation of duties."""
+    from character.common import signature_problem
+    author=doc.get('author_statement');reviewer=doc.get('approval')
+    wait(isinstance(author,dict),'missing signed accountable prop evidence author')
+    wait(isinstance(reviewer,dict),'missing independent exact source/native physical reviewer')
+    def checked(sig,f,label):
+        need(set(sig)==set(SG.FORM)|{'sig'} and all(same(sig.get(k),v) for k,v in f.items() if k not in ('signer','key_id','event','time')),'stale/foreign '+label+' facts')
+        need(not signature_problem(sig,'reviewer',trust,ledger),'invalid independently enrolled '+label+' signature')
+        return SG.verify({k:v for k,v in sig.items() if k!='sig'},sig['sig'],trust,'reviewer')
+    checked(author,author_facts(doc,project,record),'author')
+    need(author['signer']==doc['author'],'signed author identity differs from declared author')
+    role=checked(reviewer,facts(doc,project,record),'reviewer')
+    need(role=='reviewer','independent enrolled reviewer required, owner alone not substitute')
+    need(reviewer['signer']!=author['signer'] and reviewer['key_id']!=author['key_id'] and reviewer['event']!=author['event'],'self-authored calibration review or shared signing key')
+    return True
+
 
 def gate(c):
     """Supplied signed evidence packet. Never accept draft ancestor as authority.
@@ -161,7 +187,7 @@ def gate(c):
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));a=rec[c.id][1];d=CEL.read(rec[c.id][0])
         need(a['kind']==KIND and rec[c.id][0]==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==r for i,(_,r) in rec.items()),'stale registered prop production packet')
         wait(a.get('draft') is False,'draft prop production packet cannot authorize native work')
-        need(set(d)=={'format','project_identity','roles','measurements','art','author','approval'} and d['format']==FORMAT and isinstance(d['author'],str) and d['author'].strip(),'invalid prop production packet')
+        need(set(d)=={'format','project_identity','roles','measurements','art','author','author_statement','approval'} and d['format']==FORMAT and isinstance(d['author'],str) and d['author'].strip(),'invalid prop production packet')
         need(set(d['roles'])==set(ROLES),'incomplete exact native role roster')
         need(same(d['project_identity'],m.source_scope()['identity']),'foreign cloned project review scope')
         packets=[r['id'] for r in a['parents'] if rec[r['id']][1]['kind']=='data' and rec[r['id']][0].suffix=='.json' and CEL.read(rec[r['id']][0]).get('format')==FORMAT]
@@ -217,17 +243,13 @@ def gate(c):
         need(used==actual,'undeclared/unused prop production evidence parent')
         try:guard(m,[*used,*[r['id'] for r in a.get('guard_parents',[])]],POLICY,'release',witness(m))
         except Blocked as e:raise Hold('approved calibration/art/source proof missing: '+str(e)[:150])
-        sig=d['approval'];wait(isinstance(sig,dict),'missing independent exact source/native physical reviewer')
-        f=facts(d,m.d['project'],rec[ids['motion']][1]);need(set(sig)==set(SG.FORM)|{'sig'} and all(same(sig.get(k),v) for k,v in f.items() if k not in ('signer','key_id','event','time')),'stale/foreign reviewer facts')
-        need(sig['signer']!=d['author'],'self-authored calibration review')
-        from character.common import signature_problem
-        need(not signature_problem(sig,'reviewer',m.trust,m.ledger()) and SG.verify({k:v for k,v in sig.items() if k!='sig'},sig['sig'],m.trust,'reviewer')=='reviewer','independent enrolled reviewer required, owner alone not substitute')
+        verify_signers(d,m.d['project'],rec[ids['motion']][1],m.trust,m.ledger())
         need(G.closure(Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==rec,'source/native evidence changed during production admission')
         return line('PASS',f'{len(props)} exact source/native calibrated prop roles, full native scope; actual rendered visual/contact still mandatory downstream')
     except Hold as e:return line('NEEDS REVIEW',str(e)[:250])
     except (Exception,SystemExit) as e:return line('FAIL',str(e)[:250])
 
-REGISTRY=[dict(id='PPP-01',family='world',department='world',purpose='exact independently calibrated and reviewed pre-render source-native prop continuity; no final film visibility',applies_to=['prop','attachment','material'],checker='world/prop_production.py:gate',inputs=[*ROLES.values(),'asset-pack','environment-prop-rgba','data'],unit='item',tolerance='exact typed identities, conservative analytic swept clearance, native serialization rounding only',tolerance_source='approved measured source and actual current native prop trajectory',severity='blocking',controls=['prop_production:test_bounded_static_and_swept_clearance'],faults=['prop_production:test_incomplete_calibration_and_wrong_units','prop_production:test_missing_exact_gate_roles'])]
+REGISTRY=[dict(id='PPP-01',family='world',department='world',purpose='exact independently calibrated and reviewed pre-render source-native prop continuity; no final film visibility',applies_to=['prop','attachment','material'],checker='world/prop_production.py:gate',inputs=[*ROLES.values(),'asset-pack','environment-prop-rgba','data'],unit='item',tolerance='exact typed identities, conservative analytic swept clearance, native serialization rounding only',tolerance_source='approved measured source and actual current native prop trajectory',severity='blocking',controls=['prop_production:test_bounded_static_and_swept_clearance','prop_production:test_independent_signed_author_and_reviewer'],faults=['prop_production:test_incomplete_calibration_and_wrong_units','prop_production:test_missing_exact_gate_roles','prop_production:test_unsigned_stale_and_same_key_author_rejected'])]
 
 def build(entries):
     """Metadata-only worker: preserve exact independently supplied signed
@@ -236,7 +258,7 @@ def build(entries):
     from motion import worker as W
     from world import record_worker as RW
     i,d=RW.pick(entries,('data',),(FORMAT,))
-    need(isinstance(d,dict) and set(d)=={'format','project_identity','roles','measurements','art','author','approval'} and set(d['roles'])==set(ROLES),'exact signed prop review packet roles missing')
+    need(isinstance(d,dict) and set(d)=={'format','project_identity','roles','measurements','art','author','author_statement','approval'} and set(d['roles'])==set(ROLES),'exact signed prop review packet roles missing')
     used={i}
     def select(r,kinds):
         j=r['id'];need(j in entries and entries[j]['kind'] in kinds and same(RW.pin(j,entries),r),'stale/foreign selected prop proof input')

@@ -42,7 +42,7 @@ class Tests(unittest.TestCase):
     def test_missing_exact_gate_roles(self):
         with tempfile.TemporaryDirectory() as t:
             root=Path(t);m=Manifest(root/'manifest.json',project='synthetic-metadata-control')
-            d=dict(format=Q.FORMAT,project_identity={'fixture':'metadata-only'},roles={},measurements={},art={},author='fixture',approval=None)
+            d=dict(format=Q.FORMAT,project_identity={'fixture':'metadata-only'},roles={},measurements={},art={},author='fixture',author_statement=None,approval=None)
             (root/'packet.json').write_text(json.dumps(d));m.register('packet',Q.KIND,'packet.json',frames=[0,240])
             c=GS.Ctx(root,{},root/'packet.json',m=m,id='packet')
             f=Q.gate(c);self.assertEqual(f[0]['verdict'],'FAIL');self.assertIn('incomplete exact native role roster',f[0]['observed'])
@@ -65,7 +65,7 @@ class Tests(unittest.TestCase):
             # The worker only copies a source packet; arbitrary stub role bytes
             # never satisfy the independent production gate.
             for role,kind in Q.ROLES.items():put(role,kind,{'fixture':role})
-            doc=dict(format=Q.FORMAT,project_identity={'fixture':'metadata-only'},roles={r:RW.pin(r,entries) for r in Q.ROLES},measurements={},art={},author='fixture',approval=None);put('raw','data',doc)
+            doc=dict(format=Q.FORMAT,project_identity={'fixture':'metadata-only'},roles={r:RW.pin(r,entries) for r in Q.ROLES},measurements={},art={},author='fixture',author_statement=None,approval=None);put('raw','data',doc)
             self.assertEqual(json.loads(Q.build(entries)[Q.KIND+'.json']),doc)
             import subprocess
             snap=root/'inputs.json';snap.write_bytes(W.canon(entries))
@@ -119,11 +119,56 @@ class Tests(unittest.TestCase):
                 # measurement/art/source grants or independent reviewer present.
 
     def test_signature_facts_bind_all_material_and_art(self):
-        d=dict(format=Q.FORMAT,project_identity={'fixture':'metadata-only'},roles={'motion':{'id':'m'}},measurements={'cup':{'sha256':'a'*64}},art={'cup':[{'sha256':'b'*64}]},author='author',approval=None)
+        d=dict(format=Q.FORMAT,project_identity={'fixture':'metadata-only'},roles={'motion':{'id':'m'}},measurements={'cup':{'sha256':'a'*64}},art={'cup':[{'sha256':'b'*64}]},author='author',author_statement=None,approval=None)
         m=dict(id='m',version=1,fp='c'*64,sha256='d'*64);f=Q.facts(d,'original',m)
         for path in ('measurements','art','roles'):
             q=copy.deepcopy(d);q[path]={}
             self.assertNotEqual(Q.facts(q,'original',m)['evidence'],f['evidence'])
         self.assertNotEqual(Q.facts(d,'foreign',m),f)
         self.assertNotEqual(Q.facts(d,'original',{**m,'version':2}),f)
+    def signed_packet(self,root):
+        import keys,uuid
+        from character.common import signed
+        trust,people=keys.make(root/'throwaway',{'author':'owner','reviewer':'reviewer','another':'reviewer'})
+        d=dict(format=Q.FORMAT,project_identity={'fixture':'metadata-only'},roles={'motion':{'id':'m'}},measurements={'cup':{'sha256':'a'*64}},art={'cup':[{'sha256':'b'*64}]},author='author',author_statement=None,approval=None)
+        m=dict(id='m',version=1,fp='c'*64,sha256='d'*64)
+        def sign(f,who):return signed(f,who,'2026-12-31T00:00:00Z',uuid.uuid4().hex)
+        d['author_statement']=sign(Q.author_facts(d,'original',m),people['author'])
+        d['approval']=sign(Q.facts(d,'original',m),people['reviewer'])
+        return trust,people,d,m,sign
+    def test_independent_signed_author_and_reviewer(self):
+        with tempfile.TemporaryDirectory() as t:
+            trust,people,d,m,sign=self.signed_packet(Path(t))
+            ledger={}
+            self.assertTrue(Q.verify_signers(d,'original',m,trust,ledger))
+            self.assertTrue(Q.verify_signers(d,'original',m,trust,ledger))
+            self.assertEqual(len(ledger),2) # two distinct accountable decisions
+    def test_unsigned_stale_and_same_key_author_rejected(self):
+        with tempfile.TemporaryDirectory() as t:
+            trust,people,d,m,sign=self.signed_packet(Path(t))
+            # A formerly unsigned/free-text author never becomes accountable
+            # merely because a reviewer can sign the packet.
+            q=copy.deepcopy(d);q['author_statement']=None;q['approval']=sign(Q.facts(q,'original',m),people['reviewer'])
+            with self.assertRaisesRegex(Q.Hold,'signed accountable'):Q.verify_signers(q,'original',m,trust,{})
+            q=copy.deepcopy(d);q['author']='another';q['approval']=sign(Q.facts(q,'original',m),people['reviewer'])
+            with self.assertRaisesRegex(Q.Invalid,'author facts'):Q.verify_signers(q,'original',m,trust,{})
+            for field in ('measurements','roles','art','project_identity'):
+                q=copy.deepcopy(d);q[field]={};q['approval']=sign(Q.facts(q,'original',m),people['reviewer'])
+                with self.assertRaisesRegex(Q.Invalid,'author facts'):Q.verify_signers(q,'original',m,trust,{})
+            with self.assertRaisesRegex(Q.Invalid,'author facts'):Q.verify_signers(d,'other-project',m,trust,{})
+            with self.assertRaisesRegex(Q.Invalid,'author facts'):Q.verify_signers(d,'original',{**m,'version':2},trust,{})
+            q=copy.deepcopy(d);q['author_statement']=sign(Q.author_facts(q,'original',m),people['author'])
+            with self.assertRaisesRegex(Q.Invalid,'reviewer facts'):Q.verify_signers(q,'original',m,trust,{})
+            # Assign a separate test principal to the author's exact same key;
+            # principal-only checks would accept an alias.
+            roles=json.loads((trust/'roles.json').read_text());roles['author-alias']='reviewer';(trust/'roles.json').write_text(json.dumps(roles))
+            line=next(x for x in (trust/'allowed_signers').read_text().splitlines() if x.startswith('author '))
+            with (trust/'allowed_signers').open('a') as f:f.write(line.replace('author ','author-alias ',1)+'\n')
+            alias=Q.SG.Signer(people['author'].key,'author-alias')
+            q=copy.deepcopy(d);q['approval']=sign(Q.facts(q,'original',m),alias)
+            with self.assertRaisesRegex(Q.Invalid,'shared signing key'):Q.verify_signers(q,'original',m,trust,{})
+            q=copy.deepcopy(d);q['approval']=sign(Q.facts(q,'original',m),people['author'])
+            with self.assertRaisesRegex(Q.Invalid,'owner alone'):Q.verify_signers(q,'original',m,trust,{})
+            q=copy.deepcopy(d);q['author']='reviewer';q['author_statement']=sign(Q.author_facts(q,'original',m),people['reviewer']);q['approval']=sign(Q.facts(q,'original',m),people['reviewer'])
+            with self.assertRaisesRegex(Q.Invalid,'self-authored'):Q.verify_signers(q,'original',m,trust,{})
 if __name__=='__main__':unittest.main(verbosity=2)
