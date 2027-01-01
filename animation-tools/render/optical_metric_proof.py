@@ -281,7 +281,7 @@ def environment_depth(c):
         m,ctx,rec,ids,gs,o=selected(c,EV.OBS_KIND);qi=M.one(rec,ids,'renderrequest');pi=M.one(rec,ids,ER.KIND);ri=M.one(rec,ids,EV.RAW_KIND)
         g,layers,receipt,target=M.expected_environment(m,ctx,rec,qi,pi,o);q,F=Q.D.verified_request(m,ctx,rec,qi);d=P.json_bytes(output_bytes(c,m,P.MAX_JSON));M.check_scope(d,o)
         s=o['logical'];need(d['surface']==s and s in layers and d['raster']==ref(rec,ri) and d['package']==ref(rec,pi) and d['request']==ref(rec,qi),'wrong actual measurement scope')
-        
+
         rows=M.frame_entries(q,F,o);n=next(iter(rows.values()))['entry']['n'];clock0=dict(shot=o['shot'],frame=n,i=o['frames'][0],fps=o['fps'])
         rgba=RPV.decode_image(RPV.stable(rec,ri,P.MAX_PNG),q['size'],'raster')[:,:,[2,1,0,3]]
         EV.measure(layers[s],g['ids'],rgba,d['geometry']);env_observation(m,ctx,rec,d,g,layers[s],receipt,q['size'],clock0)
