@@ -38,6 +38,7 @@ def verify_data_graph(project):
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
         need(mode!=RUN.SCENE_NARRATION_REVIEW_MODE,"original narrator audio read requires exact signed private media scope")
+        need(mode!=RUN.SCENE_PERFORMANCE_WORK_MODE,"actual local speech and actor ancestry require exact signed private media read scope")
         need(mode!=RUN.SCENE_ACTOR_INTRINSIC_MODE,"actual private actor ancestry requires exact signed media read scope")
         need(mode!=RUN.SEMANTIC_REVIEW_MODE,'actual private final film review requires owner signed media scope')
         need(mode not in (RUN.SUPPLIED_FRAME_PROOF,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA+RUN.SUPPLIED_BACKGROUND_MEDIA_MODES+(RUN.SUPPLIED_BACKGROUND_PLATE_MODE,),'actual supplied source observation/adoption requires authorized media scope')

@@ -79,4 +79,50 @@ class Tests(unittest.TestCase):
         x=dict(id='local-mouth-A',kind=P.MS.KIND,path=P.RO.scoped('local-mouth-A',P.MS.KIND+'.json'));y=dict(id='local-mouth-B',kind=P.MS.KIND,path=P.RO.scoped('local-mouth-B',P.MS.KIND+'.json'))
         self.assertNotEqual(P.MS.declaration(x)['path'],P.MS.declaration(y)['path']);self.assertEqual(P.MS.declaration(dict(x,path=P.MS.KIND+'.json'))['path'],P.MS.KIND+'.json')
         with self.assertRaises(ValueError):P.MS.declaration(dict(x,path=y['path']))
+    def test_exact_private_runner_and_receipts(self):
+        from studio import run as RUN,department_graph as DG,studio_app as APP,policy as POL,gateset as GS,lineage as LN
+        self.assertEqual(RUN.SCENE_PERFORMANCE_WORK_MODE,P.MODE)
+        self.assertIn(P.MODE,RUN.MEDIA_MODES);self.assertIn(P.MODE,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(P.MODE,RUN.CODE_GUARD_MODES)
+        self.assertEqual(POL.POLICY['gates'][P.KIND],{'performance-asset-work':P.RULES})
+        g,code=GS.routed(P.KIND,'performance-asset-work');self.assertIs(g,P.gate);self.assertIn(P.WORKER,code);self.assertTrue(all((ROOT/f).is_file() for f in code))
+        o=P.declaration('scene-performance');ids=['input-'+str(n) for n in range(len(P.ROLES))]
+        st=dict(id='performance-stage',run=['{py}',P.WORKER,P.MODE],inputs=ids,makes=[o])
+        self.assertEqual(DG.declaration(P.MODE,st['id'],dict(output_id=o['id'])),(P.WORKER,'character-design',[o]))
+        self.assertEqual(RUN.coordinator_mode(st),P.MODE);self.assertEqual(RUN.coordinator_execution(P.MODE),'in-process-metadata')
+        self.assertTrue(RUN.media_stage(st));self.assertEqual(P.MA.roster({'stages':[st]},[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],P.MODE)
+        with patch.object(P.PC,'exact',side_effect=AssertionError('unexpected private read')) as read:
+            with self.assertRaisesRegex(ValueError,'code-only'):RUN.coordinator_call(P.MODE,None,{'stages':[st]},ids,[],None,declared=o)
+            with self.assertRaises(ValueError):RUN.coordinator_call(P.MODE,None,{'stages':[st]},ids,[],None,declared=o,approved_media=True)
+            with self.assertRaisesRegex(ValueError,'local speech and actor ancestry'):APP.verify_data_graph({'stages':[st]})
+            read.assert_not_called()
+        for change in (dict(diagnostic=True),dict(guard_inputs=['foreign']),dict(inputs=ids[:-1]),dict(inputs=ids[:-1]+ids[:1])):
+            with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,**change))
+        rows=[pin(i,k) for i,k in zip(ids,P.ROLES)];files={o['path']:dict(sha256='b'*64,bytes=123)}
+        w=dict(format=P.RULES,mode=P.MODE,output=dict(o,sha256='b'*64),selected=rows,guards=[],provider_authorized=False,production_release=False)
+        self.assertTrue(LN.scene_performance_work_matches(st,w,files,rows,[]))
+        for fault in ('foreign','stale','missing','draft','guard','release'):
+            bad=copy.deepcopy(w);b=copy.deepcopy(st)
+            if fault=='foreign':bad['selected'][-1]['kind']='scene-narration-reviewed-global'
+            elif fault=='stale':bad['selected'][0]['sha256']='f'*64
+            elif fault=='missing':bad['selected'].pop()
+            elif fault=='draft':b['diagnostic']=True
+            elif fault=='guard':bad['guards']=[bad['selected'].pop()]
+            else:bad['production_release']=True
+            self.assertFalse(LN.scene_performance_work_matches(b,bad,files,rows,[]))
+        # Real local mouth source work could not publish through the previous
+        # observed-render-only receipt adapter. Both legacy and scoped forms
+        # now publish only a typed, private metadata receipt.
+        self.assertEqual(RUN.coordinator_execution(P.MS.KIND),'in-process-metadata')
+        code_guard=pin('code:source','code');source=sorted([pin('plan','plan-2'),pin('audio','audio-intent'),pin('voice','narration')],key=lambda x:x['id'])
+        for n in ('scene-one-mouth','scene-two-mouth'):
+            worker,dept,outs=DG.declaration(P.MS.KIND,n,dict(output_id=n,scoped=True));out=outs[0];q=dict(id=n,run=['{py}',worker,P.MS.KIND],makes=outs,inputs=['plan','audio','voice'])
+            self.assertEqual(out['path'],P.RO.scoped(n,P.MS.KIND+'.json'));self.assertEqual(RUN.coordinator_mode(q),P.MS.KIND)
+            fs={out['path']:dict(sha256='a'*64,bytes=321)};proof=dict(format=P.MS.RULES,mode=P.MS.KIND,output=dict(out,**fs[out['path']]),selected=source,guards=[code_guard],provider_authorized=False,release=False)
+            self.assertFalse(LN.visual_finish_matches(q,proof,fs)) # previously no valid receipt publication
+            self.assertTrue(LN.mouth_source_work_matches(q,proof,fs,source,[code_guard]))
+            self.assertFalse(LN.mouth_source_work_matches(q,proof,fs,source,[]))
+            bad=copy.deepcopy(proof);bad['output']['bytes']+=1;self.assertFalse(LN.mouth_source_work_matches(q,bad,fs,source,[code_guard]))
+            bad=copy.deepcopy(proof);bad['selected'][0]['kind']='data';self.assertFalse(LN.mouth_source_work_matches(q,bad,fs,source,[code_guard]))
+        self.assertEqual(DG.declaration(P.MS.KIND,'legacy',dict(output_id='legacy'))[2][0]['path'],P.MS.KIND+'.json')
+        with self.assertRaises(ValueError):DG.declaration(P.MS.KIND,'legacy',dict(output_id='legacy',scoped=False))
 if __name__=='__main__':unittest.main(verbosity=2)

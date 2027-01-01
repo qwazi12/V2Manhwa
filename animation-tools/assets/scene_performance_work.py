@@ -10,7 +10,7 @@ from pathlib import Path
 from manifest import Manifest
 from assets import design_adoption as DA,component_catalog as CC,pack as PACK,historical_character_archive as HA
 from plan import scene_intrinsic_binding as I,scene_metric_work as M,schema as X
-from finish import production_cels as PC,production_cel_worker as CW,mouth_source_requirements as MS,speech_performance as SP,performance_exposure as PE
+from finish import production_cels as PC,production_cel_worker as CW,mouth_source_requirements as MS,speech_performance as SP
 from narration import source_review as SR
 from studio import role_output as RO,media_authority as MA
 from world import precipitation_coordinator as TREE
@@ -66,6 +66,7 @@ def role_ref(q,space):
 
 def supplements(actor,pack,rig,plan,mouth_rows,*,scope):
     """Only metadata. Existing approved field payloads are replayed by derive."""
+    from finish import performance_exposure as PE
     p=pack;aid=actor['source_entity'];stable=actor['asset_actor']
     need(p['format']=='actor-asset-pack-1' and p['actor']==stable==rig['character'] and p['active_state']==actor['state'] and p['sheet']['sha256']==actor['sheet']['sha256'] and p['skeleton']['sha256']==actor['rig']['sha256'] and W.sha(W.canon(rig))==actor['source_geometry_sha256'],'wrong current base actor pack or intrinsic rig')
     sv=p['source_views'];turn=sv['turnarounds'];ex=sv['expressions'];heads={v:role_ref(turn[v],'design') for v in ('front','side','back','threequarter')};base={k:role_ref(q,'design') for k,q in ex.items()}
@@ -166,4 +167,4 @@ def gate(c):
     except (PC.Hold,MA.Refused,HA.Hold) as e:return row('NEEDS REVIEW',e)
     except (Exception,SystemExit) as e:return row('FAIL',e)
 
-REGISTRY=[dict(id='TSPA-01',family='typed-scene-performance',department='character-design',purpose='source-local independently reviewed speech and exact unchanged intrinsic actor references',applies_to=['studio'],inputs=list(ROLES),unit='artifact',tolerance='no omitted/foreign actor, speaker, event, expression, view or measured phone; no base pack overwrite',tolerance_source='current independent local source voice review and actor C2/C3 witnesses',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved local source plan and reviewed audio/art not acquired; structural metadata tests only',faults=['scene_performance_work:test_two_local_source_contracts','scene_performance_work:test_no_private_scope'])]
+REGISTRY=[dict(id='TSPA-01',family='typed-scene-performance',department='character-design',purpose='source-local independently reviewed speech and exact unchanged intrinsic actor references',applies_to=['studio'],inputs=list(ROLES),unit='artifact',tolerance='no omitted/foreign actor, speaker, event, expression, view or measured phone; no base pack overwrite',tolerance_source='current independent local source voice review and actor C2/C3 witnesses',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved local source plan and reviewed audio/art not acquired; structural metadata tests only',faults=['scene_performance_work:test_two_local_source_contracts','scene_performance_work:test_no_private_scope','scene_performance_work:test_exact_private_runner_and_receipts'])]

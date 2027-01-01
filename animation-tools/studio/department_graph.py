@@ -161,6 +161,10 @@ def declaration(mode,sid,params):
         from motion import scene_local_metric as A
         need(set(params)=={'output_id'},'exact scene-local metric review/return identity')
         return A.WORKER,'layout',[A.declaration(mode,params['output_id'])]
+    if mode==RUN.SCENE_PERFORMANCE_WORK_MODE:
+        from assets import scene_performance_work as A
+        need(set(params)=={"output_id"},"exact scene performance work identity")
+        return A.WORKER,"character-design",[A.declaration(params["output_id"])]
     if mode==RUN.SCENE_METRIC_WORK_MODE:
         from plan import scene_metric_work as A
         need(set(params)=={'output_id'},'exact scene-local metric work identity')
@@ -510,8 +514,9 @@ def declaration(mode,sid,params):
         if mode==MP.KIND:
             need(set(params)=={'output_id','fps','shot','i'},'exact mouth proof rate/shot/native tick')
             o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],mode+'.json'),fps=params['fps'],shot=params['shot'],frames=[params['i'],params['i']+1]);MP.declaration(o);return RUN.MOUTH_FRAME_WORKER,'visual-qc',[o]
-        need(set(params)=={'output_id'},'exact mouth source/calibration/coverage output')
-        o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],mode+'.json') if mode==CL.KIND else mode+'.json')
+        scoped=mode==MS.KIND and set(params)=={'output_id','scoped'} and params['scoped'] is True
+        need(set(params)=={'output_id'} or scoped,'exact mouth source/calibration/coverage output')
+        o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],mode+'.json') if mode==CL.KIND or scoped else mode+'.json')
         q={x.KIND:x for x in (MS,CL,MC)}[mode];q.declaration(o);return q.WORKER,('planning' if mode==MS.KIND else 'visual-qc'),[o]
     if mode in RUN.NATIVE_OBS_MODES:
         from render import native_render_acquisition as NRA
@@ -890,6 +895,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from motion import scene_local_metric as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(A.roles(mode,(kinds[i] for i in selected)) and set(selected)==available,'exact local metric source work, rigs, articulations and calibrated roots or review required')
+        if mode==RUN.SCENE_PERFORMANCE_WORK_MODE:
+            from assets import scene_performance_work as A
+            kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}
+            producers={o["id"]:by[n] for n in q["needs"] for o in out[n]}
+            need(A.roles(kinds[i] for i in selected) and set(selected)==available and all(not producers[i].get("diagnostic") for i in selected),"exact current non-draft local reviewed plan, source timing and approved intrinsic actor roles required")
+            need(all(RUN.coordinator_mode(producers[i])==expected for i in selected for kind,expected in ((A.I.KIND,RUN.TYPED_SCENE_INTRINSIC_MODE),(A.M.KIND,RUN.SCENE_METRIC_WORK_MODE),(A.MS.KIND,A.MS.KIND)) if kinds[i]==kind),"exact trusted current source and local speech scope producers required")
         if mode==RUN.SCENE_METRIC_WORK_MODE:
             from plan import scene_metric_work as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

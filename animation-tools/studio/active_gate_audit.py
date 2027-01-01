@@ -40,6 +40,7 @@ LOCALIZED={
     'standing-bow-proof/standing-bow':('motion/standing_bow_record.py','BOW-01'),
     'typed-scene-local-metric-review/local-metric-review-data':('motion/scene_local_metric.py','TSLR-01'),
     'approved-typed-scene-local-metric-return/local-metric-return':('motion/scene_local_metric.py','TSLR-02'),
+    'typed-scene-performance-asset-work-orders/performance-asset-work':('assets/scene_performance_work.py','TSPA-01'),
     'typed-scene-local-metric-work-orders/local-metric-work':('plan/scene_metric_work.py','TSLM-01'),
     'approved-typed-scene-intrinsic-asset-binding/intrinsic-asset-binding':('plan/scene_intrinsic_binding.py','TSAI-COMBINED-01'),
     'typed-scene-prop-geometry-review/intrinsic-source-data':('world/scene_prop_intrinsic.py','TSPI-01'),

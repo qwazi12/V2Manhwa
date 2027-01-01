@@ -489,6 +489,35 @@ def scene_narration_review_matches(st,w,files,inputs,guards):
         return [q['id'] for q in w['selected'] if q['kind']!='code']==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards)
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def mouth_source_work_matches(st,w,files,inputs,guards):
+    """Exact signed private speech metadata, not observed rendered output."""
+    try:
+        from finish import mouth_source_requirements as A
+        o=st['makes'][0];A.declaration(o)
+        if st.get('diagnostic') or st.get('run')!=['{py}',A.WORKER,A.KIND]:return False
+        if set(w)!={'format','mode','output','selected','guards','provider_authorized','release'} or w['format']!=A.RULES or w['mode']!=A.KIND or w['provider_authorized'] is not False or w['release'] is not False:return False
+        if set(files)!={o['path']} or w['output']!=dict(o,**files[o['path']]):return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid exact receipt roster')
+            return {q['id']:q for q in rows}
+        s=roster(w['selected']);g=roster(w['guards']);d=[q for q in s.values() if q['kind']!='code']
+        return len(d)==3 and {q['kind'] for q in d}=={'plan-2','audio-intent','narration'} and {q['id'] for q in d}==set(st['inputs']) and s==roster(inputs) and g==roster(guards) and not set(s)&set(g)
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
+def scene_performance_work_matches(st,w,files,inputs,guards):
+    """Exact private source performance work receipt; no approval or media."""
+    try:
+        from assets import scene_performance_work as A
+        o=st['makes'][0]
+        if st.get('diagnostic') or st.get('run')!=['{py}',A.WORKER,A.MODE] or o!=A.declaration(o['id']):return False
+        if set(w)!={'format','mode','output','selected','guards','provider_authorized','production_release'} or w['format']!=A.RULES or w['mode']!=A.MODE or w['provider_authorized'] is not False or w['production_release'] is not False:return False
+        if set(files)!={o['path']} or w['output']!=dict(o,sha256=files[o['path']]['sha256']):return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid exact receipt roster')
+            return {q['id']:q for q in rows}
+        return A.roles(q['kind'] for q in w['selected'] if q['kind']!='code') and [q['id'] for q in w['selected'] if q['kind']!='code']==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def scene_actor_intrinsic_matches(st,w,files,inputs,guards):
     """Exact private actor metadata receipt only; actual gate independently replays."""
     try:
@@ -637,6 +666,8 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if RUN.coordinator_mode(st) in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (execution!='in-process-metadata' or not supplied_projection_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied projection receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (execution!='in-process-metadata' or not supplied_background_plate_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied plate materialization receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SCENE_NARRATION_REVIEW_MODE and (execution!='in-process-metadata' or not scene_narration_review_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact private reviewed narrator metadata receipt missing or wrong')
+    if RUN.coordinator_mode(st)=='mouth-source-requirements' and (execution!='in-process-metadata' or not mouth_source_work_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact mouth source metadata receipt missing or wrong')
+    if RUN.coordinator_mode(st)==RUN.SCENE_PERFORMANCE_WORK_MODE and (execution!='in-process-metadata' or not scene_performance_work_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact scene performance work receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SCENE_ACTOR_INTRINSIC_MODE and (execution!='in-process-metadata' or not scene_actor_intrinsic_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact actor intrinsic metadata receipt missing or wrong')
     if RUN.coordinator_mode(st) in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (execution!='in-process-metadata' or not supplied_background_media_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied background actual observation/adoption receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE and (execution!='in-process-metadata' or not supplied_background_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied background metadata receipt missing or wrong')
@@ -669,6 +700,8 @@ def broken(m,i,st):
     if mode in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (a.get('draft') or not supplied_projection_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied projection receipt missing or wrong'
     if mode==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (a.get('draft') or not supplied_background_plate_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied plate materialization receipt missing or wrong'
     if mode==RUN.SCENE_NARRATION_REVIEW_MODE and (not a.get('draft') or not scene_narration_review_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact private diagnostic reviewed narrator metadata receipt missing or wrong'
+    if mode=='mouth-source-requirements' and (a.get('draft') or not mouth_source_work_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact mouth source metadata receipt missing or wrong'
+    if mode==RUN.SCENE_PERFORMANCE_WORK_MODE and (a.get('draft') or not scene_performance_work_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact scene performance work receipt missing or wrong'
     if mode==RUN.SCENE_ACTOR_INTRINSIC_MODE and (a.get('draft') or not scene_actor_intrinsic_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact actor intrinsic metadata receipt missing or wrong'
     if mode in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (a.get('draft') or not supplied_background_media_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied background actual observation/adoption receipt missing or wrong'
     if mode==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE and (a.get('draft') or not supplied_background_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied background metadata receipt missing or wrong'
