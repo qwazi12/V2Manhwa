@@ -17,7 +17,7 @@ for d in (ROOT/'gates',ROOT):
 from grey3d.motion3_clock import MotionClock, ClockError, integer, rational, exact_index
 import rendered as R
 
-RULES=VERSION='mcam-1'
+RULES=VERSION='mcam-2'
 CHECKER=('gates/motion_camera.py',RULES)
 RATES=(24,48,60)
 NEAR=.05                     # m engineering clipping policy, independent of solver
@@ -382,11 +382,26 @@ def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=Non
                 if s['move']!='zoom' and abs(cam['k']/expected_k-1)>PTOL or s['move']=='zoom' and i==a and abs(cam['k']/expected_k-1)>PTOL:lens_bad.append(i)
                 ax=s['axis']
                 if ax:
-                    L,Rp=ax['left'],ax['right'];need(L in subject_centres and Rp in subject_centres,'axis names subject not framed')
-                    ac,z_=projected(cam,np.array([subject_centres[L],subject_centres[Rp]]))
-                    if z_.min()>NEAR and abs(ac[0,0]-ac[1,0])>1e-6:
+                    # Independently measure the persistent physical line.
+                    # Off-camera actors don't contribute to framing bounds.
+                    # Missing/offscene anchor is an axis failure, not a
+                    # fabricated subject clipping failure.
+                    try:
+                        L,Rp=ax['left'],ax['right'];pair={L,Rp};world={r['id'] for r in S['people']}
+                        need(L!=Rp and bool(pair&set(s['subject'])) and pair<=world and pair<=set(M['skeletons']),'invalid distinct world axis roster')
+                        axis_pts=[]
+                        for v in (L,Rp):
+                            life=[r for r in M.get('presence',{}).get(v,[]) if r['i'][0]<=i<=r['i'][1]]
+                            need(len(life)==1 and life[0]['state']=='present' and v in M['samples'][i]['actors'],'axis actor absent or unverified at sample')
+                            J=M['samples'][i]['actors'][v]['joints'];names=ROI.get(s['size'],tuple(J))
+                            axis_pts.append(np.array([arr(J.get(j),(3,),f'{v} axis {j}') for j in names]).mean(0))
+                        need(np.linalg.norm((axis_pts[1]-axis_pts[0])*[1,0,1])>1e-6,'axis actors coincident')
+                        ac,z_=projected(cam,np.array(axis_pts))
+                        need(z_.min()>NEAR and abs(ac[0,0]-ac[1,0])>1e-6,'axis projection unresolved')
                         axis_done.append(i)
                         if ac[0,0]>=ac[1,0]:axis_bad.append(i)
+                    except (ValueError,TypeError,KeyError,IndexError,ArithmeticError):axis_bad.append(i)
+
             except Exception as ex:
                 geom_ok=False;unknown.append(i);clipped.append(i);centres.append(np.zeros(3))
                 if len(clipped)==1:geom_error=str(ex)
@@ -411,7 +426,7 @@ def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=Non
             axis_flip=key in axis_history and axis_history[key]!=pair
             if len(axis_done)==len(need_ids) and not axis_bad and not axis_flip:axis_history[key]=pair
         axis_v='FAIL' if axis_bad or axis_flip else 'NEEDS REVIEW' if not cut_ok or (not no_pair_open and (ax is None or len(axis_done)!=len(need_ids))) else 'PASS'
-        emit('MCAM-08',axis_v,f'transition {cut!r}; {len(axis_bad)} sample(s) violate measured left/right order; '+('pair reversed after a cut or intervening shot' if axis_flip else 'exact planned single-subject opening; no inter-subject axis or prior cut applies' if no_pair_open else 'required axis not established' if ax is None else 'axis order checked where both subjects project'),need_ids if no_pair_open else axis_done if ax else [],axis_not_applicable=no_pair_open,kind='declared' if axis_v=='NEEDS REVIEW' and len(axis_done)!=len(need_ids) else 'measured')
+        emit('MCAM-08',axis_v,f'transition {cut!r}; {len(axis_bad)} sample(s) violate measured left/right order; '+('pair reversed after a cut or intervening shot' if axis_flip else 'exact planned single-subject opening; no inter-subject axis or prior cut applies' if no_pair_open else 'required axis not established' if ax is None else 'axis order checked from exact persistent actor anchors, framed or off-camera'),need_ids if no_pair_open else axis_done if ax else [],axis_not_applicable=no_pair_open,kind='declared' if axis_v=='NEEDS REVIEW' and len(axis_done)!=len(need_ids) else 'measured')
         intent=all(isinstance(q.get(k),str) and q[k].strip() for k in ('compose','why','purpose')) and isinstance(q.get('eyelines'),list)
         # Cinematic choice is reviewable only after complete numerical evidence.
         # This is a shot-scoped proxy judgment; no signature is made here and

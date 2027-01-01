@@ -400,7 +400,7 @@ def react(base, A, seconds, grid=1, exact_length=False):
     tried = set(); ids = len(A)
     while True:
         T, N = fit(A, seconds, grid, exact_length); V = view(base, A, T, N)
-        if any(x.get('kind')=='unread' for x in base.get('unresolved',[])):return A,T,N
+        if base.get('unresolved'):return A,T,N
         gap = next(((a, who, verbs) for a, who, _, verbs, can in owes(V) if can and (a['id'], who) not in tried and not answer(V, a, who, verbs)), None)
         if gap is None: return A, T, N
         a, who, verbs = gap; tried.add((a['id'], who)); at = A.index(a) + 1; kind = V.kinds.get(a['actor'])
@@ -470,10 +470,17 @@ def holds(V):
     out = []
     for who, runs in X.idle_runs(V).items():
         for a, b in runs:
-            wait = next((x for x in V.A.values() if x['actor'] == who and x['verb'] == 'wait' and x['role'] == 'told' and V.T[x['id']]['f'][0] <= a), None); st = V.state_at(a)['people'][who]
-            busy = next((V.A[i] for i in V.order[::-1] if V.A[i]['actor'] in V.people - {who} and V.T[i]['f'][0] < b and V.T[i]['f'][1] > a and ACTIONS[V.A[i]['verb']]['purpose'] != 'rest'), None)
-            why = 'the source has them waiting' if wait else f"attention is on {busy['actor']}, who has the action" if busy else 'the story is over and the last image rests' if b == V.N else 'the weather or the place has the moment'
-            out.append(dict(id=f'h{len(out) + 1:02d}', who=who, f=[a, b], reason=f"{why}; {st['posture']}, breathing, small weight shifts", prov=wait['prov'] if wait else designed('stillness is given a reason, so it reads as meant')))
+            waits = [x for x in V.A.values() if x['actor'] == who and x['verb'] == 'wait' and x['role'] == 'told' and V.T[x['id']]['f'][0] <= a and V.T[x['id']]['f'][1] >= b]
+            wait = max(waits,key=lambda x:V.T[x['id']]['f'][0]) if waits else None
+            st = V.state_at(a)['people'][who];last=V.state_at(b-1)['people'][who]
+            # A prior wait is not an everlasting source instruction. Camera
+            # focus on someone else does not establish the idle actor's gaze.
+            if wait:why='the source explicitly has them waiting throughout this interval'
+            else:why='no activity specified here; author individual idle behavior or an explicit justified stillness/absence state'
+            if st['attention'] is None or st['attention']!=last['attention']:why+='; attention unspecified or changes; do not infer gaze from camera focus'
+            elif st['attention'] in V.people and not V.state_at(b-1)['people'][st['attention']]['present']:why+='; the last named attention target departs; reorientation or last-known target needs review'
+            else:why+=f"; last stated attention: {st['attention']}; verify ongoing attention"
+            out.append(dict(id=f'h{len(out) + 1:02d}', who=who, f=[a, b], reason=f"{why}; {st['posture']}; breathing/weight shifts are animation obligations, not measured movement", prov=wait['prov'] if wait else designed('unwritten idle activity requires individual authoring and review')))
     return out
 
 
@@ -613,7 +620,7 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
     for b in bs: b['state'] = V.beat_state[b['id']]
     P['reactions'] = []
     for a, who, role, verbs, can in owes(V):
-        b = answer(V, a, who, verbs); none = None if b else ('source understanding incomplete; reaction not invented' if any(x.get('kind')=='unread' for x in P.get('unresolved',[])) else 'no answer fits in the time left') if can else 'off their feet at that moment and unable to answer'
+        b = answer(V, a, who, verbs); none = None if b else ('source understanding incomplete; reaction not invented' if P.get('unresolved') else 'no answer fits in the time left') if can else 'off their feet at that moment and unable to answer'
         P['reactions'].append(dict(id=f"r{len(P['reactions']) + 1:02d}", to=a['id'], actor=who, role=role, by=b and b['id'], none_because=none, prov=b['prov'] if b else inferred('their state at that moment', a['id'], who)))
     partition=shared_cuts(A,T,N,grid) if exact_length else None
     P.update(contacts=contacts(V), sounds=sounds(V), holds=holds(V), shots=shots(V, order, axis, light, partition=partition), presence=presence(V))

@@ -771,6 +771,9 @@ def sounds(V, J):
 @rule('PLN-16', 'nobody stands idle without a written reason, and a long hold goes to a person', 'idle stretches', 'characters', '1.0 s; 8 s', 'plan/actions.json hold_s; gates/world_actors.py REVIEW_AFTER', ['F5-F32', 'F5-F33'])
 def holds(V, J):
     J.none('no-people', 'nobody is in this story')
+    try:from .continuity_obligations import hold_issues
+    except ImportError:from continuity_obligations import hold_issues
+    for who,span,why in hold_issues(V):J.one(False,who,'source-bound hold intent and unique exact interval',why,V.shot_at(span[0]),span)
     for who, runs in idle_runs(V).items():
         J.n += 1; J.units.append(who)
         for a, b in runs:

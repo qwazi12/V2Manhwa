@@ -16,7 +16,7 @@ from actions import Refused,ease,heading
 from motion3_clock import MotionClock,ClockError
 from motion3_coordinates import _projection_from_rh
 
-VERSION='camera-motion-1'
+VERSION='camera-motion-2'
 # Requested size interpreted as engineering target fraction of the frame height.
 SIZE=dict(**{'extreme close-up':.80,'close-up':.78,'medium':.78,'over-shoulder':.78,'full':.76,'wide':.5,'extreme wide':.3,'insert':.75})
 ROI={'extreme close-up':('head','head_top'),'close-up':('neck','head','head_top','Lshoulder','Rshoulder'),'medium':('pelvis','spine1','spine2','chest','neck','head','head_top','Lshoulder','Rshoulder','Lelbow','Relbow','Lwrist','Rwrist'),'over-shoulder':('pelvis','chest','neck','head','head_top','Lshoulder','Rshoulder')}
@@ -45,6 +45,16 @@ def geometry(motion,subject,k,size):
     r=obj['transforms'][0 if obj['static'] else k];p=np.array(r['p'],float);R=quat(r['q']);points=[np.array(q,float) for s in motion['surfaces'] if s['object']==subject for q in s['local']]
     if not points:raise Refused(None,'camera subject has no registered geometry',actor=subject,sample=k)
     return np.array(points)@R.T+p
+
+def axis_center(stage,motion,w,k,size):
+    # Axis anchors are persistent actors, not necessarily framed subjects.
+    roster={r['id'] for r in stage['people']}
+    life=[r for r in motion.get('presence',{}).get(w,[]) if r['i'][0]<=k<=r['i'][1]]
+    if w not in roster or w not in motion['skeletons'] or len(life)!=1 or life[0]['state']!='present' or w not in motion['samples'][k]['actors']:
+        raise Refused(None,'axis actor identity/presence missing at native sample',actor=w,sample=k)
+    p=geometry(motion,w,k,size).mean(0)
+    if not np.isfinite(p).all():raise Refused(None,'axis actor geometry nonfinite',actor=w,sample=k)
+    return p
 
 def projection(eye,target,fov,width,height):
     out=_projection_from_rh(dict(eye=eye.tolist(),look=target.tolist(),fov=fov,roll=0.,width=width,height=height))
@@ -77,7 +87,7 @@ def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
     if clock!=ST.clock(stage) or motion.get('basis')!='rh-yup-m':raise ValueError('camera motion and stage clocks/basis disagree')
     if motion.get('parents',{}).get('stage')!=sha(stage):raise ValueError('camera must use the exact solved stage binding')
     if type(width) is not int or type(height) is not int or min(width,height)<=0 or not ST.number(sensor_width_mm) or sensor_width_mm<=0:raise ValueError('camera output policy invalid')
-    shots=stage['shots'];shot_partition(clock,shots);out={};reports=[]
+    shots=stage['shots'];shot_partition(clock,shots);out={};reports=[];axis_history={}
     for shot in shots:
         sid=shot['id'];a,b=shot['i'];size=shot['size'];move=shot['move'];lens=float(shot['lens'])
         if not 1<=lens<=300:raise Refused(sid,'lens must be finite positive mm in supported 1..300 range')
@@ -89,8 +99,11 @@ def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
         front=quat(row['root']['q'])@np.array([0.,0.,1.]) if row else np.array([0.,0.,1.]);front=unit(front*[1,0,1]);axis=shot.get('axis')
         if axis:
             left,right=axis.get('left'),axis.get('right');need={left,right}
-            if not all(w in shot['subject'] for w in need) or left==right:raise Refused(sid,'screen axis must identify distinct subjects in shot')
-            diff=geometry(motion,right,a,size).mean(0)-geometry(motion,left,a,size).mean(0);flat=diff*[1,0,1]
+            if left==right or not need.intersection(shot['subject']):raise Refused(sid,'screen axis needs distinct world actors and at least one framed subject')
+            pair=(left,right);key=frozenset(pair)
+            if key in axis_history and axis_history[key]!=pair:raise Refused(sid,'declared axis reverses across cuts')
+            axis_history[key]=pair
+            diff=axis_center(stage,motion,right,a,size)-axis_center(stage,motion,left,a,size);flat=diff*[1,0,1]
             if np.linalg.norm(flat)<1e-6:raise Refused(sid,'screen axis subjects have no horizontal separation')
             # Eye side chosen to give left/right order on the picture.
             front=unit(np.cross(flat,UP))
@@ -122,8 +135,9 @@ def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
                 if px is None or np.max(np.abs((px-[width/2,height/2])/[width/2,height/2]))>.94:ok=False;break
                 maximum=max(maximum,float(np.ptp(px[:,1])/height))
                 if axis:
-                    aa=pixels(M,geometry(motion,axis['left'],a+j,size));bb=pixels(M,geometry(motion,axis['right'],a+j,size))
-                    if aa is None or bb is None or aa[:,0].mean()>=bb[:,0].mean():axis_bad=True;break
+                    aa=axis_center(stage,motion,axis['left'],a+j,size);bb=axis_center(stage,motion,axis['right'],a+j,size)
+                    pxaxis=pixels(M,np.array([aa,bb]))
+                    if pxaxis is None or np.linalg.norm((bb-aa)*[1,0,1])<1e-6 or pxaxis[0,0]>=pxaxis[1,0]:axis_bad=True;break
                 records.append(dict(i=a+j,matrix=M.tolist(),eye_m=eye.tolist(),target_m=target.tolist(),horizontal_fov_deg=fv))
             if axis_bad:raise Refused(sid,'declared screen direction flips within shot')
             if ok:break

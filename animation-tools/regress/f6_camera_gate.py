@@ -134,6 +134,8 @@ class Tests(unittest.TestCase):
     def test_axis_declared_pair_order(self):
         who=self.S['shots'][0]['subject'][0];other='other-subject'
         self.M['skeletons'][other]=copy.deepcopy(self.M['skeletons'][who])
+        self.M['presence'][other]=copy.deepcopy(self.M['presence'][who])
+        self.S['people'].append(dict(self.S['people'][0],id=other))
         for row in self.M['samples']:
             q=copy.deepcopy(row['actors'][who]);q['root']['p'][0]+=.6
             for pt in q['joints'].values():pt[0]+=.6
