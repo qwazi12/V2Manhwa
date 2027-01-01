@@ -12,6 +12,12 @@ from world import source_weather_work as weather
 
 
 class RuleIdentity(unittest.TestCase):
+    def test_gate_registration_preserves_live_witness_lookup(self):
+        import gateset
+        manifest = SimpleNamespace(path=ROOT / "absent-manifest.json")
+        self.assertIsNone(gateset.witness_rows(manifest, "missing", 1, "fp", "gate", "v"))
+        self.assertIsNone(gateset.witness(manifest)("missing", 1, "fp", "gate", "v"))
+
     def test_unique_global_rules_and_separate_scopes(self):
         rows, bad = registry.collect()
         self.assertFalse(bad)
