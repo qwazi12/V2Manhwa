@@ -93,6 +93,7 @@ class Tests(unittest.TestCase):
                     else:
                         self.assertNotIn('READY',rows[k]['status'])
                         self.assertFalse(rows[k].get('provider_authorized'))
+                self.assertEqual({q['params']['role'] for q in offered},set(keys))
                 if offered:
                     result = DG.extend(project,offered,h)
                     self.assertEqual(result['status'],'UNEXECUTED_PRODUCTION_DECLARATIONS')

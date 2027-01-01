@@ -153,6 +153,8 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
         package,source_status,_=ENTRY.chapter(spec['source'],F,SG.PINNED,when);need(package is not None and source_status==r['source'],'current chapter source permission/evidence no longer stands');need(ENTRY.parse(ref(r['outputs']['chapter-package.json'],home),'original chapter package')==package,'chapter source or catalog changed since preparation');F.verify()
     elif spec['mode']=='typed-text':need(sha(ref(spec['source']['ref'],home))==r['source']['sha256'],'typed source changed')
     else:raise Held('unknown source mode')
+    from studio import provider_tool_inputs as PTI
+    PTI.verify_report(spec,ENTRY.parse(fs,'factory spec'))
     current=FACTORY.create(fs,sha(fs),home);need(current['production_blocking'] is True and current['project']==project,'prepared graph is not current factory output');verify_data_graph(project)
     if spec['mode']=='typed-text' and spec['factory'].get('typed_scene_source_authority') is True:
         from studio import character_setup as CS
