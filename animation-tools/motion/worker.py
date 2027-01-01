@@ -91,12 +91,14 @@ def snapshot(path):
     p=Path(path).resolve();h,raw=regular(p,'runner snapshot',capture=True);d=exact_json(raw,'runner snapshot')
     require(isinstance(d,dict) and bool(d),'runner snapshot missing/empty')
     for aid,r in d.items():
-        require(isinstance(aid,str) and bool(aid) and isinstance(r,dict) and set(r)=={'version','fingerprint','sha256','path','kind','draft','draws','parents'},'unsupported runner snapshot entry '+str(aid))
+        require(isinstance(aid,str) and bool(aid) and isinstance(r,dict) and set(r) in ({'version','fingerprint','sha256','path','kind','draft','draws','parents'},{'version','fingerprint','sha256','path','kind','draft','draws','parents','guard_parents'}),'unsupported runner snapshot entry '+str(aid))
         require(type(r['version']) is int and r['version']>0 and ishex(r['fingerprint']) and ishex(r['sha256']),aid+' invalid version/fingerprint/hash')
         require(type(r['draft']) is bool and isinstance(r['kind'],str) and r['kind'],aid+' missing kind/draft')
         d_=r['draws'];require(d_ is None or isinstance(d_,dict) and set(d_)=={'actor','side','part'} and d_['side'] in ('L','R','C') and all(isinstance(d_[x],str) and d_[x] for x in ('actor','part')),aid+' invalid draws provenance')
-        require(isinstance(r['parents'],list),aid+' parents must be list');seen=set()
-        for ref in r['parents']:
+        guards=r.get('guard_parents',[])
+        require(isinstance(r['parents'],list) and isinstance(guards,list),aid+' parents and guard_parents must be lists');seen=set()
+        # Guard-only refs preserve immutable ancestry but never become selected data.
+        for ref in [*r['parents'],*guards]:
             parent_ref(ref,aid);require(ref['id'] not in seen,aid+' duplicate parent');seen.add(ref['id'])
             if ref['id'] in d:
                 q=d[ref['id']];require((ref['sha256'],ref['fp'],ref['version'])==(q.get('sha256'),q.get('fingerprint'),q.get('version')),aid+' parent differs from snapshot')
