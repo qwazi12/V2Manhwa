@@ -96,8 +96,8 @@ def declared_scope(project,o,s,g,rec):
     need(o==declaration(o['id']) and len(hits)==1 and hits[0].get('diagnostic') is True and set(hits[0]['inputs'])==set(ids) and not hits[0].get('guard_inputs') and not [i for i in g if rec[i][1]['kind']!='code'] and roles(rec[i][1]['kind'] for i in ids),'exact diagnostic chapter acoustic work selected roles')
     return hits[0]
 
-def derive(m,c,rec,s,g):
-    MA.active(MODE)
+def derive(m,c,rec,s,g,*,mode=MODE):
+    need(mode in (MODE,'chapter-local-audio-work'),'foreign chapter acoustic source rederivation mode');MA.active(mode)
     ids=[i for i in s if rec[i][1]['kind']!='code']
     need(roles(rec[i][1]['kind'] for i in ids) and not [i for i in g if rec[i][1]['kind']!='code'] and all(not a['draft'] for _,a in rec.values()) and m.source_ok(),'exact current approved chapter source and original audio intent')
     PC.approved(c,m,ids)
@@ -106,7 +106,7 @@ def derive(m,c,rec,s,g):
     from gates import voice
     with MA.stage_scope(m,c.project,C.MODE,C.declaration(ci)):
         F=C.gate(Ctx(c.root,c.project,rec[ci][0],m=m,id=ci));PC.wait([(x['rule'],x['verdict']) for x in F]==[('CGSS-01','PASS')],'actual independent current chapter source gate held')
-    MA.active(MODE)
+    MA.active(mode)
     need([i for i,a in m.d['artifacts'].items() if a['kind']=='audio-intent']==[ai] and not PC.selected(rec[ai][1]) and not PC.guarded(rec[ai][1]),'exact one original given chapter audio intent')
     f=voice.intent(Ctx(c.root,c.project,rec[ai][0],m=m,id=ai));need(f and f[0]['rule']=='NAR-01' and f[0]['verdict']=='PASS','original chapter source audio intent refused')
     d=C.read(rec,ci);need(d['source_event']==m.d['source']['event'] and d['current_source_scope_verified'] is True and d['source_panel_coverage_verified'] is True,'canonical chapter source panel coverage held')
