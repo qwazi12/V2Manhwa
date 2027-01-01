@@ -29,7 +29,7 @@ MODES={
  'multiview':'multiview-component-catalog','asset-catalog':'canonical-asset-catalog','asset-pack':'canonical-asset-pack','multiview-link':'approved-multiview-asset-pack',
  'design-adoption':'candidate-design-adoption','articulation-orders':'articulation-work-orders','assembly-jobs':'articulation-assembly-jobs',
  'pose-calibration':'articulation-component-calibration','pose-plan':'articulation-pose-raster-plan','pose-layer':'articulation-pose-layer','pose-picture':'articulation-pose-picture',
- 'pose-renderer-mask':'articulation-renderer-mask','pose-observer-job':'articulation-observer-job','pose-observer-acquisition':'articulation-observer-acquisition','pose-observer-response':'articulation-observer-response-source','pose-visible-mask':'articulation-pose-visible-mask','pose-observer-return':'articulation-observer-return','pose-amodal-proof':'articulation-amodal-proof','pose-observation':'articulation-pose-observation','pose-evidence':'articulation-pose-evidence','articulation':'articulation-adopt'
+ 'pose-renderer-mask':'articulation-renderer-mask','pose-observer-job':'articulation-observer-job','pose-observer-acquisition':'articulation-observer-acquisition','pose-observer-response':'articulation-observer-response-source','pose-visible-mask':'articulation-pose-visible-mask','pose-observer-return':'articulation-observer-return','pose-amodal-source':'articulation-independent-amodal-source','pose-amodal-mask':'articulation-pose-amodal-mask','pose-amodal-proof':'articulation-amodal-proof','pose-observation':'articulation-pose-observation','pose-evidence':'articulation-pose-evidence','articulation':'articulation-adopt'
 }
 
 # Required independent gates; missing route is a hold, not a paper approval.
@@ -49,10 +49,10 @@ GATES={
  'articulation-component-calibration':{'calibration-data'},'articulation-pose-raster-plan':{'pose-raster-plan'},
  'articulation-pose-layer':{'pose-layer'},'articulation-pose-picture':{'pose-picture'},'articulation-renderer-mask':{'renderer-mask'},
  'articulation-observer-job':{'observer-job'},'articulation-observer-return':{'observer-return'},'articulation-amodal-proof':{'amodal-proof'},'articulation-pose-observation':{'pose-observation'},
- 'articulation-observer-acquisition':{'acquisition'},'articulation-observer-response-source':{'response-acquisition'},'articulation-pose-visible-mask':{'visible-acquisition'},'articulation-pose-amodal-mask':{'production'},'articulation-independent-amodal-source':{'production','independent-amodal-review'},'articulation-pose-evidence':{'pose-evidence'}
+ 'articulation-observer-acquisition':{'acquisition'},'articulation-observer-response-source':{'response-acquisition'},'articulation-pose-visible-mask':{'visible-acquisition'},'articulation-amodal-review-packet':{'independent-amodal-packet-review'},'articulation-pose-amodal-mask':{'amodal-intake-mask'},'articulation-independent-amodal-source':{'amodal-intake-source'},'articulation-pose-evidence':{'pose-evidence'}
 }
 OWNERS={'original-design-authority','c2-design-owner','c2-sheet-owner','multiview-component-owner'}
-REVIEWERS={'design-observation-review','component-observation-review','independent-amodal-review'}
+REVIEWERS={'design-observation-review','component-observation-review','independent-amodal-packet-review'}
 ART_DRAW_KINDS={'design-art-return-bytes','design-art-raw','articulation-pose-layer','articulation-renderer-mask'}
 
 def kind_counts(*k):
@@ -69,7 +69,7 @@ def add_source(r,source_mode):
 def actor_of(role):
     name,sep,actor=role.partition('@')
     if not sep:return None
-    if name in ('pose-plan','pose-layer','pose-picture','pose-renderer-mask','pose-mask','pose-observation','pose-evidence','pose-observer-job','pose-observer-acquisition','pose-observer-response','pose-visible-mask','pose-observer-return','pose-amodal-source','pose-amodal-mask','pose-amodal-proof'):return actor.rsplit(':',1)[0]
+    if name in ('pose-plan','pose-layer','pose-picture','pose-renderer-mask','pose-mask','pose-observation','pose-evidence','pose-observer-job','pose-observer-acquisition','pose-observer-response','pose-visible-mask','pose-observer-return','pose-amodal-packet','pose-amodal-source','pose-amodal-mask','pose-amodal-proof'):return actor.rsplit(':',1)[0]
     return actor
 
 def build(r,source_mode,cast):
@@ -161,8 +161,9 @@ def build(r,source_mode,cast):
             ore=p('pose-observer-return','articulation-observer-return',direct=(oj,response,visible),workers=('assets/articulation_observer.py',))
             # Amodal coverage is separately independently sourced/reviewed;
             # no renderer mask enters a selected observation source role.
-            amsource=p('pose-amodal-source','articulation-independent-amodal-source',direct=(oj,),any_=(layers,),many=True,workers=())
-            amask=p('pose-amodal-mask','articulation-pose-amodal-mask',direct=(oj,),any_=(amsource,),many=True,workers=())
+            packet=p('pose-amodal-packet','articulation-amodal-review-packet',mode='source',many=True)
+            amsource=p('pose-amodal-source','articulation-independent-amodal-source',direct=(oj,),any_=(layers,packet),many=True,workers=('assets/articulation_amodal_intake.py',),exact_parents=kind_counts('articulation-observer-job','articulation-pose-layer','articulation-amodal-review-packet'))
+            amask=p('pose-amodal-mask','articulation-pose-amodal-mask',direct=(oj,),any_=(layers,packet,amsource),many=True,workers=('assets/articulation_amodal_intake.py',),exact_parents=kind_counts('articulation-observer-job','articulation-pose-layer','articulation-amodal-review-packet','articulation-independent-amodal-source'))
             aproof=p('pose-amodal-proof','articulation-amodal-proof',direct=(oj,),any_=(layers,amsource,amask),many=True,workers=('assets/articulation_observer.py',),exact_parents=kind_counts('articulation-observer-job','articulation-pose-layer','articulation-independent-amodal-source','articulation-pose-amodal-mask'))
             ob=p('pose-observation','articulation-pose-observation',direct=(oj,ore,aproof),workers=('assets/articulation_observer.py',))
             evs.append(p('pose-evidence','articulation-pose-evidence',direct=(jobs,picture,ob,layers,visible,amask),guards=(renderer,),workers=('assets/articulation_pipeline.py',)))

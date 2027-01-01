@@ -565,7 +565,10 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                         if not any(j in anc[i] for i in ids(v)):issue('UNCONSUMED_CHARACTER_EVIDENCE',u,'actual typed character attempt never reaches '+v,j)
             for role,detail in ((f'design-observation@{a}','Actual independent candidate shape, source fidelity and measured owner-approved design not yet proven.'),(f'pose-calibration@{a}','Actual current component landmark calibration and all supported viewpoints require independent proof.'),(f'articulation@{a}','All 45 exact pose jobs need distinct actual assembled pixels, independent visible/amodal observations and exact readiness witness; no numerical fixture or provider record substitutes.')):
                 issue('NATIVE_CHARACTER_ACTUAL_PROOF_REQUIRED',role,detail,hold=True)
-        issue('NATIVE_DOWNSTREAM_ART_SCOPE_UNPROVEN','motion','Strict non-motion worker inputs require current articulation guarded separately; runtime readiness must independently resolve that exact rig-linked current guard before these stages execute.',hold=True)
+        # Closed runtime downstream guard verification exists; it cannot make
+        # the two actual diagnostic-only worker modes production-ready.
+        issue('LAYOUT_PRODUCTION_WORKER_HELD','layout','The current metric layout CLI emits diagnostic-only geometry. A source-authorized production successor must independently verify exact metric geometry; rig articulation guards now work but do not grant that authority.',hold=True)
+        issue('GUIDES_PRODUCTION_WORKER_HELD','guides','The current native guide CLI is intentionally diagnostic-only. A current approved source-bound guide successor and downstream actual art observation remain required.',hold=True)
         issue('NATIVE_CHARACTER_TRANSPORT_UNPROVEN','design-work-orders','Actual isolated provider authorization, candidate return bytes, independent observations, signed view/component/pose reviews and current source scope all remain mandatory; static inventory cannot grant them.',hold=True)
     if character_mode=='native-reuse':
         for a in s['cast']:

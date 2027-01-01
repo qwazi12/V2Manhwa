@@ -32,6 +32,19 @@ class Controls(unittest.TestCase):
                 self.assertIn('pose-renderer-mask'+suf,ev.guard_direct);self.assertNotIn('pose-renderer-mask'+suf,ev.direct)
                 am=q['pose-amodal-proof'+suf];self.assertEqual(dict(am.exact_parent_kinds)['articulation-pose-layer'],1)
         self.assertIn('skeleton@hero',q['motion'].direct);self.assertIn('articulation@hero',q['motion'].direct);self.assertIn('character-sheet@hero',q['motion'].direct)
+        for name in ('layout','camera','actor-visibility','picture','guides','sound-plan','sound-worker'):
+            for actor in ('hero','friend'):
+                self.assertIn('skeleton@'+actor,q[name].direct)
+                self.assertIn('articulation@'+actor,q[name].guard_direct)
+                self.assertNotIn('articulation@'+actor,q[name].direct)
+        self.assertFalse(q['motion'].guard_direct)
+        for actor in ('hero','friend'):
+            suf=f'@{actor}:00';packet='pose-amodal-packet'+suf
+            self.assertEqual(q[packet].mode,'source')
+            self.assertIn(packet,q['pose-amodal-source'+suf].any_direct)
+            self.assertIn(packet,q['pose-amodal-mask'+suf].any_direct)
+            self.assertNotIn('pose-renderer-mask'+suf,q['pose-amodal-source'+suf].any_direct)
+            self.assertEqual(dict(q['pose-amodal-mask'+suf].exact_parent_kinds)['articulation-pose-layer'],1)
         old=P.requirements('typed-text','wordless',['hero','friend'],[24])
         self.assertEqual(old['character-sheet@hero'].mode,'supplied');self.assertNotIn('pose-evidence@hero:00',old)
     def test_native_reuse_has_no_new_pose_or_legacy_sheet_and_current_proof(self):
