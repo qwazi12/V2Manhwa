@@ -16,6 +16,8 @@ import keys
 DIM='In a conservatory, Ivo waits. Sela looks at a 2 meter tall steel obelisk.'
 SIDE='In a solarium, Soren waits. Tavi waits to the left of Soren.'
 AMB='In a conservatory, Ivo waits. Sela looks at a roughly 2 meter tall steel obelisk.'
+ACTOR='In a solarium, 180 centimeter tall Umi waits.'
+SURFACE='In a solarium, Umi waits on a 4 meter wide stone floor.'
 def pair(text):
     def response(p):
         R=[]
@@ -25,6 +27,12 @@ def pair(text):
             put('sela','entity',2,'Sela',what='person',name='Sela')
             q='a 2 meter tall steel obelisk' if text==DIM else 'a roughly 2 meter tall steel obelisk';traits=['2','meter','tall','steel']+(['roughly'] if text==AMB else [])
             put('obelisk','entity',2,q,what='thing',name='obelisk',traits=traits);put('look','event',2,'looks',actor=p+'sela',verb='look',target=p+'obelisk',places=[['at',p+'obelisk']])
+        elif text in (ACTOR,SURFACE):
+            put('place','entity',1,'a solarium',what='place',name='solarium')
+            if text==ACTOR:
+                put('umi','entity',1,'180 centimeter tall Umi',what='person',name='Umi',traits=['180','centimeter','tall']);put('wait','event',1,'waits',actor=p+'umi',verb='wait',places=[['in',p+'place']])
+            else:
+                put('umi','entity',1,'Umi',what='person',name='Umi');put('floor','entity',1,'a 4 meter wide stone floor',what='surface',name='floor',traits=['4','meter','wide','stone']);put('wait','event',1,'waits',actor=p+'umi',verb='wait',places=[['in',p+'place'],['on',p+'floor']])
         else:
             put('place','entity',1,'a solarium',what='place',name='solarium');put('soren','entity',1,'Soren',what='person',name='Soren');put('wait','event',1,'waits',actor=p+'soren',verb='wait',places=[['in',p+'place']])
             put('tavi','entity',2,'Tavi',what='person',name='Tavi');put('ref','reference',2,'Soren',means=[p+'soren'],among=[p+'soren']);put('wait2','event',2,'waits',actor=p+'tavi',verb='wait',places=[['to the left of',p+'soren']])
@@ -115,6 +123,18 @@ class Tests(unittest.TestCase):
         src,P,C=plan(SIDE);J=Q.request(W.canon(src),W.canon(P))
         self.assertTrue(J['holds'],J);self.assertFalse(J['production_eligible'])
         self.assertTrue(J['relations'],J);r=J['relations'][0];self.assertEqual(r['relation'],'to the left of');self.assertIsNone(r['world_axis']);self.assertEqual(r['evidence'][0]['quote'].lower(),'to');self.assertTrue(any('left-right' in x['reason'] for x in J['holds']))
+    def test_exact_actor_height_and_surface_documentary_hold(self):
+        src,P,C=plan(ACTOR);self.assertFalse(P['unresolved'],P['unresolved']);sr,pr=W.canon(src),W.canon(P);J=Q.request(sr,pr);self.assertFalse(J['holds'],J['holds'])
+        r=next(x for x in J['roles'] if x['role']=='actor');f=next(x for x in r['measurements'] if x['field']=='height_m')
+        self.assertEqual(f['status'],'SOURCE_VALUE_DOCUMENTARY_CALIBRATION_REQUIRED');self.assertEqual(f['source_values'][0]['value'],1.8);self.assertIsNone(f['documentary_value'])
+        K,B,Pr,ss=fixture(P,self.h);out,C,L=Q.compare_candidate(J,sr,pr,W.canon(K),W.canon(B),W.canon(Pr),ss)
+        self.assertEqual(out['source_values_compared'][0]['actual'],1.8)
+        # Supply an independently valid smaller rig instead of mutating a
+        # declared height in place; exact source height still blocks.
+        b=Path(numeric_skeleton(self.h,'small')).read_bytes();x=W.exact_json(b,'small fixture rig');x['character']='fixture-'+r['id'];ss['rig0']=W.canon(x);B['rig_sha256']['rig0']=W.sha(ss['rig0'])
+        self.assertRaisesRegex(ValueError,'contradicts exact source dimension',Q.compare_candidate,J,sr,pr,W.canon(K),W.canon(B),W.canon(Pr),ss)
+        src,P,C=plan(SURFACE);J=Q.request(W.canon(src),W.canon(P));r=next(x for x in J['roles'] if x['role']=='surface' and x['source'])
+        self.assertEqual({(x['field'],x['value']) for x in r['source_facts']},{('width_m',4.),('material','stone')});self.assertTrue(any(x.get('entity')==r['id'] and 'cannot certify' in x['reason'] for x in J['holds']),J)
     def test_exact_signed_comparison_source(self):
         # Current prior route has real two signed reader commitment/reveal
         # proof. Here separately verify a disposable independent reviewer

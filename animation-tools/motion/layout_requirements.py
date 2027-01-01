@@ -88,6 +88,14 @@ def request(source_raw,plan_raw):
     kinds={x['id']:'actor' for x in P['characters']}|{x['id']:'prop' for x in P['props']}|{x['id']:'place' for x in P['places']}
     need(set(P['opening']['people'])=={i for i in E if kinds[i]=='actor'} and set(P['opening']['things'])=={i for i in E if kinds[i]=='prop'},'opening identity roster differs')
     fields={'actor':['independently calibrated rig identity','height_m','body footprint and anatomy','initial support and finite region','facing basis and bearing'],'prop':['shape and all dimensions','mass_kg','material','finite support/initial hand ownership','finite placement region'],'place':['scene-local world basis and orientation','finite geometry and dimensions','actual support roster','surface material and friction','safe region and route geometry']}
+    def measurements(kind,source_values):
+        # Stable machine field IDs, exact no-default documentary scope. A
+        # literal source value narrows the request, never supplies calibration.
+        names={'actor':['rig_identity','height_m','body_geometry','initial_support','placement_region','facing_basis_bearing'],
+               'prop':['shape_dimensions','height_m','width_m','depth_m','mass_kg','material','initial_support_ownership','placement_region'],
+               'place':['local_basis_orientation','finite_geometry','height_m','width_m','depth_m','support_roster','surface_material_friction','placement_route_regions'],
+               'surface':['surface_object_transform','finite_support_polygon','height_m','width_m','depth_m','material','friction','load_capacity']}[kind]
+        return [dict(field=i,status='SOURCE_VALUE_DOCUMENTARY_CALIBRATION_REQUIRED' if any(j['field']==i for j in source_values) else 'DOCUMENTARY_VALUE_REQUIRED',source_values=[j for j in source_values if j['field']==i],documentary_value=None) for i in names]
     for i in sorted(E):
         row=E[i];kind=kinds[i];p=row.get('prov',{})
         if p.get('kind')!='source':
@@ -99,12 +107,15 @@ def request(source_raw,plan_raw):
         for x in fs:
             if kind=='place' or (kind=='actor' and x['field']!='height_m'):
                 holds.append(dict(entity=i,reason='exact source value needs a separately calibrated matching geometric role (not invented floor/body/material mapping)',evidence=x['source'],field=x['field']))
-        R.append(dict(id=i,name=row['name'],role=kind,source=prov,source_kind=row.get('kind'),source_facts=fs,documentary_required=fields[kind],
+        R.append(dict(id=i,name=row['name'],role=kind,source=prov,source_kind=row.get('kind'),source_facts=fs,documentary_required=fields[kind],measurements=measurements(kind,fs),
             opening=copy.deepcopy(P['opening']['people' if kind=='actor' else 'things'][i]) if kind in ('actor','prop') else None))
         if kind=='place':
             for s in row['surfaces']:
                 spr=s.get('prov',{});sp=quote(spr,U) if spr.get('kind')=='source' else None
-                R.append(dict(id=s['id'],name=s['name'],role='surface',parent=i,source=sp,source_kind=spr.get('kind'),source_facts=[],documentary_required=['actual finite support polygon and object transform','surface material identity and calibrated friction','extent/height and load capacity'],opening=None))
+                sf,sh=facts(s,'surface',sp) if sp else ([],[])
+                for x in sh:holds.append(dict(entity=s['id'],**x))
+                for f in sf:holds.append(dict(entity=s['id'],reason='exact named surface source value requires independently bound metric material/dimension reference; current set schema cannot certify this field',field=f['field'],evidence=f['source']))
+                R.append(dict(id=s['id'],name=s['name'],role='surface',parent=i,source=sp,source_kind=spr.get('kind'),source_facts=sf,documentary_required=['actual finite support polygon and object transform','surface material identity and calibrated friction','extent/height and load capacity'],measurements=measurements('surface',sf),opening=None))
     needs={r['id']:r for r in R};need(len(needs)==len(R),'duplicate metric role identity')
     relations=[]
     for e in P['reader']['events']:
@@ -132,7 +143,7 @@ def request(source_raw,plan_raw):
         for m in REL_CUE.finditer(u['text']):
             if not any(r['evidence'][0]['unit']==u['id'] and min(z['span'][0] for z in r['evidence'])<=m.start() and m.end()<=max(z['span'][1] for z in r['evidence']) for r in relations):
                 holds.append(dict(reason='unbound source side/relative geometry cue',evidence=dict(unit=u['id'],span=list(m.span()),quote=m[0])))
-    D=dict(format=FORMAT,version=METHOD,source_sha256=W.sha(source_raw),plan_sha256=W.sha(plan_raw),semantic_plan_sha256=P['plan_sha256'],roles=R,relations=relations,holds=holds,
+    D=dict(format=FORMAT,version=METHOD,source_sha256=W.sha(source_raw),plan_sha256=W.sha(plan_raw),semantic_plan_sha256=P['plan_sha256'],source_semantic_sha256=S['sha256'],reading_subject_sha256=X.review_subject(P),roles=R,relations=relations,holds=holds,
            authority='SOURCE_DOCUMENTARY_PROCUREMENT_ONLY',production_eligible=False)
     return dict(D,work_order_sha256=sha(D))
 
@@ -175,3 +186,15 @@ def compare_candidate(work_order,source_raw,plan_raw,kit_raw,binding_raw,prop_ra
     C,L,old=LA.compile(plan_raw,kit_raw,pins={'plan':W.sha(plan_raw),'kit':W.sha(kit_raw)},skeletons=skeletons,rig_bindings=mapping,prop_assets=Pr['props'])
     return dict(format=RESULT,work_order_sha256=want['work_order_sha256'],source_values_compared=proven,inputs={'kit':W.sha(kit_raw),'bindings':W.sha(binding_raw),'props':W.sha(prop_raw),'rigs':{k:W.sha(v) for k,v in sorted(skeletons.items())}},constraints_sha256=sha(C),layout_sha256=sha(L),
                 authority='NUMERICAL_CANDIDATE_ONLY_SEPARATE_DOCUMENTARY_AND_SOURCE_REVIEW_REQUIRED',production_eligible=False),C,L
+
+def main():
+    """Standalone metadata inspection only: exact local source and plan pins."""
+    import argparse
+    from pathlib import Path
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--source',required=True,type=Path);ap.add_argument('--source-sha256',required=True)
+    ap.add_argument('--plan',required=True,type=Path);ap.add_argument('--plan-sha256',required=True)
+    a=ap.parse_args();s=a.source.read_bytes();p=a.plan.read_bytes()
+    need(W.sha(s)==a.source_sha256 and W.sha(p)==a.plan_sha256,'stale exact local source or plan pin')
+    print(W.canon(request(s,p)).decode('utf-8'))
+if __name__=='__main__':main()
