@@ -93,6 +93,99 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             B.verify_scope(updated,scope,h,graph,manifest={'untrusted':True})
 
+    def test_department_consumers_and_guarded_resume(self):
+        from studio import department_stage_requests as DS, project_factory as PF
+        h,p,s,d,pins = fixture(self)
+        result = B.advance(p,h,d,pins,scope=s)
+        doc,scope = result['project'],result['scope']
+        source = F.load(dict(path=h/'setup-entry-report.json'))
+        orders = F.load(source['outputs']['department-orders.json'])
+        def prepare(project,s,roster=orders):
+            return DS.prepare(project,h,roster,W.sha(PF.canon(roster)),
+                              scope=(PC.canon(s),PC.digest(s)))
+        report = prepare(doc,scope)
+        self.assertFalse(report['execution_authorized'] or report['production_ready']
+                         or report['media_authorized'] or report['production_release'])
+        kinds = ('source-continuity-requirements','actor-visibility')
+        batch = [q for q in report['bundle']['requests'] if q['mode'] in kinds]
+        self.assertEqual(len(batch),2*len(scope[B.FIELD]))
+        graph = B.DG.extend(doc,batch,h)['project']
+        by,out,_,_,selected,guards = PC.project_structure(graph,RUN.PL.POLICY,ROOT,h)
+        for local,scene in zip(scope[B.FIELD],report['scenes']):
+            self.assertEqual(local['scene'],scene['scene'])
+            self.assertEqual({k:v['stage'] for k,v in scene['local_inputs'].items()},local['stages'])
+            self.assertIsNone(scene['roles']['plan']['proposal'])
+            self.assertIsNone(scene['roles']['shots']['proposal'])
+            cont,vis = [scene['roles'][k]['proposal'] for k in kinds]
+            self.assertEqual(cont['inputs'],[local['plan']])
+            camera = local['stages']['camera']
+            rigs = [i for i,(_,o) in selected[camera].items() if o['kind']=='skeleton']
+            self.assertEqual(vis['inputs'],[local['motion'],local['camera'],*rigs])
+            self.assertEqual(set(guards[vis['id']]),set(guards[camera]))
+            self.assertTrue(guards[camera])
+            for q in (cont,vis):
+                st = by[q['id']]
+                self.assertFalse(st.get('diagnostic') or RUN.media_stage(st))
+                self.assertEqual(list(selected[q['id']]),q['inputs'])
+        # Existing proposals remain auxiliary for the global contract. Reconstruct
+        # the same declarations on resume without inventing a singleton plan.
+        saved = dict(scope,project_sha256=PC.digest(graph),
+                     auxiliary=[*scope['auxiliary'],*[q['id'] for q in batch]])
+        again = prepare(graph,saved)
+        self.assertFalse([q for q in again['bundle']['requests'] if q['mode'] in kinds])
+        for scene in again['scenes']:
+            for k in kinds:
+                self.assertEqual(scene['roles'][k]['status'],'DECLARED_NOT_APPROVED')
+        for fault in ('reverse','offset','foreign-plan','omit-guard','order-seal'):
+            bad = deepcopy(orders)
+            a,b = bad['scenes']
+            if fault=='reverse':bad['scenes'].reverse()
+            if fault=='offset':b['clock']['editorial_offset_native']=0
+            if fault=='foreign-plan':b['source_plan_sha256']=a['source_plan_sha256']
+            r = next(o for o in a['orders'] if o['role']=='actor-visibility')
+            if fault=='omit-guard':r['dependencies']['guards'].clear()
+            if fault=='order-seal':r['order_sha256']='f'*64
+            bad['orders_sha256']=DS.X.sha({k:v for k,v in bad.items() if k!='orders_sha256'})
+            with self.subTest(fault=fault),self.assertRaises(ValueError):
+                prepare(doc,scope,bad)
+        changed = deepcopy(graph)
+        st = next(x for x in changed['stages'] if x['id']==vis['id'])
+        st['guard_inputs'] = []
+        with self.assertRaises((ValueError,RUN.Invalid)):
+            prepare(changed,dict(saved,project_sha256=PC.digest(changed)))
+
+    def test_preview_requires_the_same_scene_and_current_actor_scope(self):
+        h,p,s,d,pins = fixture(self)
+        result = B.advance(p,h,d,pins,scope=s)
+        doc,scope = result['project'],result['scope']
+        pair = (PC.canon(scope),PC.digest(scope))
+        graph = PC.project_structure(doc,RUN.PL.POLICY,ROOT,h)
+        orders = F.load(F.load(dict(path=h/'setup-entry-report.json'))['outputs']['department-orders.json'])
+        keys = ('plan','stage','actor_binding','motion','camera')
+        for r,record in zip(scope[B.FIELD],d['metric_returns']):
+            raw = W.canon(W.exact_json(record['record']['raw'],'fixture')['proof']['source_plan'])
+            for k in keys:
+                i = r[k]
+                o, = graph[1][r['stages'][k]]
+                pins[i] = pin(i,o['kind'],W.sha(raw if k=='plan' else i.encode()))
+        a,b = scope[B.FIELD]
+        raw = W.canon(W.exact_json(d['metric_returns'][0]['record']['raw'],'fixture')['proof']['source_plan'])
+        plan = dict(pin=pins[a['plan']],raw=raw)
+        selected = {k:pins[a[k]] for k in keys}
+        def bind(p,selection,scope_pair=pair):
+            return B.preview_binding(doc,h,graph,orders['profile'],orders['scenes'][0],
+                pins,p,dict(ordinary_scene_scope=selection),scope=scope_pair)
+        self.assertEqual(bind(plan,selected),a['scene'])
+        for k in keys:
+            with self.subTest(foreign=k),self.assertRaises(ValueError):
+                bind(plan,dict(selected,**{k:pins[b[k]]}))
+        with self.assertRaises(ValueError):
+            bind(plan,dict(selected,motion=dict(selected['motion'],version=2)))
+        with self.assertRaises(ValueError):
+            bind(plan,selected,None)
+        with self.assertRaises(ValueError):
+            bind(dict(plan,raw=raw+b'\n'),selected)
+
     def test_hold_and_missing_metric_return(self):
         h,prepared,s = S.Tests.prepare(self,F.A)
         row = S.Tests.propose(self,h,prepared,s)['plan']
@@ -129,7 +222,7 @@ class Tests(unittest.TestCase):
             if fault=='global':bad['bindings']['plan']=[a['stages']['plan']]
             with self.subTest(fault=fault),self.assertRaises(ValueError):
                 B.verify_scope(doc,bad,h,graph)
-        for fault in ('guard','wrong','draft','duplicate','extra','camera'):
+        for fault in ('guard','wrong','draft','duplicate','extra','camera','actor-packages'):
             bad = deepcopy(doc)
             by = {x['id']:x for x in bad['stages']}
             a,b = scope[B.FIELD]
@@ -142,6 +235,11 @@ class Tests(unittest.TestCase):
             if fault=='duplicate':bad['stages'].append(deepcopy(stage))
             if fault=='extra':stage['run']=['{py}','studio/source_normalization.py','compile-plan']
             if fault=='camera':by[b['stages']['camera']]['guard_inputs']=[]
+            if fault=='actor-packages':
+                actor, = [x for x in by.values() if x.get('run',[None])[-1]==B.TL.AB.A.MODE]
+                ids = actor['inputs']
+                n = len(B.TL.AB.ROLES)
+                ids[3:] = ids[3+n:]+ids[3:3+n]
             with self.subTest(fault=fault),self.assertRaises(ValueError):
                 graph2 = PC.project_structure(bad,RUN.PL.POLICY,ROOT,h)
                 B.verify_scope(bad,dict(scope,project_sha256=PC.digest(bad)),h,graph2)

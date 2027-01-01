@@ -58,7 +58,7 @@ def validate_shape(scope,project):
     return stages
 
 
-def _original(project,home,graph,scope=None):
+def _documents(project,home,graph,scope=None):
     by,out = graph[:2]
     need(project.get('source',{}).get('origin')==SAS.OS.ORIGIN and 'character_order_scope' in project,
          'prepared original typed story required')
@@ -74,7 +74,11 @@ def _original(project,home,graph,scope=None):
              and sorted(scope['cast'])==cast and scope['source_sha256']==out['src-story'][0]['hash'],
              'foreign typed reading, cast or source scope')
     original = dict(bindings=roots,cast=cast)
-    source,reading = TS._scene_required(project,original,home,graph,documents=True)
+    return TS._scene_required(project,original,home,graph,documents=True)
+
+
+def _original(project,home,graph,scope=None):
+    source,reading = _documents(project,home,graph,scope)
     need(SA.requires_scene_assembly(reading),'single-world story cannot use separate-scene bindings')
     assembly = SA.compile(source,reading)
     need(len(assembly['scenes'])>1,'separate source scenes required')
@@ -91,7 +95,7 @@ def _info(scene):
                 native_range=scene['window']['native_range'])
 
 
-def _rows(graph,assembly):
+def _rows(graph,assembly,project):
     """Rebuild the six local producers and their direct edges from the actual graph."""
     by,out,_,anc,selected,guards = graph
     owner = {o['id']:sid for sid,items in out.items() for o in items}
@@ -134,6 +138,9 @@ def _rows(graph,assembly):
          and outputs(SP.LM.RETURN)==metrics and outputs(SP.LM.REVIEW)==reviews
          and all(outputs(m)==ids for m,ids in runtime.items()), 'global, foreign or duplicate local producer')
     exact(work,[intrinsic,'story-source','story-reading'])
+    # SP.continuation fixes these ordinal identities from the actual metric
+    # work. Reordering complete stage families cannot relabel another scene.
+    seed = W.sha(W.canon([project['name'],work]))[:12]
     model, = [o['id'] for items in out.values() for o in items if o.get('source')
               and o['kind']=='data' and Path(o['path'])==W.MODEL.resolve()]
     rows,packages = [],{}
@@ -143,6 +150,8 @@ def _rows(graph,assembly):
                  runtime_review=runtime[SP.RT.REVIEW][n],runtime_plan=runtime[SP.RT.PLAN][n],
                  runtime_stage=runtime[SP.RT.STAGE][n],stages={k:owner[i] for k,i in values.items()})
         rr,rp,rs,metric = [r[k] for k in ('runtime_review','runtime_plan','runtime_stage','local_metric')]
+        need([rr,rp,rs]==[f'sp-{seed}-s{n+1:03d}-{k}' for k in ('review','plan','stage')],
+             'runtime scope does not match original scene ordinal')
         p,l,t,a,m,c = [values[k] for k in LOCAL]
         exact(metric,[reviews[n]])
         exact(rr,[metric])
@@ -171,6 +180,18 @@ def _rows(graph,assembly):
         rows.append(r)
     need(len({i for ids in packages.values() for i in ids})==len(packages)*len(TL.AB.ROLES),
          'one actor package cannot supply multiple characters')
+    # typed_metric_requests orders the adopted packages by canonical source
+    # entity. Tie each local actor back to those exact original selections.
+    actor, = series(TL.AB.A.MODE,1)
+    combined = list(selected[owner[intrinsic]])
+    need(len(combined)>=2 and combined[1]==actor and kind[combined[0]]==SAS.WORK,
+         'different combined intrinsic or source work')
+    raw_sha = out['src-story'][0]['hash']
+    ordered = sorted(packages,key=lambda a:SAS.OA.entity(raw_sha,a))
+    roots = list(selected[owner[actor]])[:3]
+    need(len(roots)==3 and roots[1]==combined[0] and kind[roots[0]]==SAS.SOURCE,
+         'different original actor source work')
+    exact(actor,[*roots,*(i for a in ordered for i in packages[a])])
     return rows
 
 
@@ -186,7 +207,7 @@ def from_result(project,home,inputs,current_pins,result):
     doc = result['project']
     graph = PC.project_structure(doc,RUN.PL.POLICY,PC.ROOT,home)
     source,reading,assembly = _original(doc,home,graph)
-    rows = _rows(graph,assembly)
+    rows = _rows(graph,assembly,doc)
     wp,work = SP.document(inputs['metric_work'],SP.M.KIND,current_pins)
     need(work['assembly_sha256']==assembly['assembly_sha256'] and work['clock']==assembly['clock']
          and len(rows)==len(work['scenes'])==len(inputs['metric_returns'])==len(result['ordinary_scenes'])
@@ -269,7 +290,7 @@ def verify_scope(project,scope,home,graph,*,manifest=None):
         return set()
     ids = validate_shape(scope,project)
     _,_,assembly = _original(project,Path(home).resolve(),graph,scope)
-    rows = _rows(graph,assembly)
+    rows = _rows(graph,assembly,project)
     need(PC.canon(scope[FIELD])==PC.canon(rows),'different local scope, scene order, clock or plan ancestry')
     if manifest is not None:
         _current(manifest,project,graph,rows,assembly)
@@ -313,3 +334,149 @@ def enrich(project,scope,home,rows,graph,*,manifest=None):
     return [dict(row,status=status,missing=missing,detail=detail,proposal=None,local_plans=info,
                  provider_authorized=False,production_release=False,execution_authorized=False,
                  media_authorized=False) if row['role'] in held else row for row in rows]
+
+
+def _match_scene(row,scene,profile):
+    start,stop = row['native_range']
+    need(scene['scene']==row['scene'] and scene['source_plan_sha256']==row['source_plan_sha256']
+         and scene['actors']==row['actors'] and scene['locations']==[row['location']]
+         and scene['clock']==dict(native_samples=stop-start+1,editorial_offset_native=start,
+                                  rates=profile['rates']), 'wrong source scene, clock, location, plan or cast')
+
+
+def department_inputs(project,scope,home,graph,orders,text,compared):
+    """Run after the factory profile and independent comparison have been replayed.
+
+    Local producers remain separate from singleton contract bindings. The caller
+    checks those through next_metadata even when every local declaration exists.
+    """
+    from studio import chapter_department_orders as DO
+    profile,scenes = orders['profile'],orders['scenes']
+    need(FIELD in scope and all(scope.get(k)==profile[k] for k in DO.CHOICES)
+         and len(scope[FIELD])==len(scenes)
+         and PC.canon(orders)==PC.canon(DO.prepare(text,compared,profile)),
+         'different original typed department orders, profile or count')
+    verify_scope(project,scope,home,graph)
+    for row,scene in zip(scope[FIELD],scenes):
+        _match_scene(row,scene,profile)
+    return {r['scene']:r for r in scope[FIELD]}
+
+
+def _geometry(row,graph,bound):
+    """Only consume the packages selected for this scene by its actual worker."""
+    by,out,_,_,selected,guards = graph
+    owners = {o['id']:s for s,items in out.items() for o in items}
+    local = {k:[v] for k,v in row['stages'].items()}
+    assets = list(selected[row['stages']['actor_binding']])[4:]
+    width = len(TL.AB.ROLES)
+    need(len(assets)==width*len(row['actors']),'wrong local asset count')
+    for n,a in enumerate(row['actors']):
+        inputs = dict(zip(TL.AB.ROLES,assets[n*width:(n+1)*width]))
+        rig,art = inputs['rig'],inputs['articulation']
+        need([i for i,(_,o) in selected[owners[art]].items() if o['kind']=='skeleton']==[rig]
+             and rig in selected[row['stages']['camera']] and art in guards[row['stages']['camera']],
+             'wrong local rig or articulation guard for '+a)
+        for key,i in [('skeleton@'+a,rig),('articulation@'+a,art)]:
+            sid = owners[i]
+            need(len(out[sid])==1 and not by[sid].get('diagnostic')
+                 and (key not in bound or bound[key]==[sid]),'foreign local character evidence '+key)
+            local[key] = [sid]
+    return local
+
+
+def department_scene(project,home,graph,profile,scene,row,bound,report):
+    """Scoped metadata proposals only. Never satisfy a global job from one scene.
+
+    Use the same contract, parameter and runner checks as the factory. Reuse
+    requires exact reconstruction, including the selected/guard distinction.
+    """
+    from studio import department_stage_requests as DS
+    from studio.chapter_pipeline_requests import _reuse_lookup
+    _match_scene(row,scene,profile)
+    need(report['scene']==scene['scene'] and report['source_plan_sha256']==row['source_plan_sha256'],
+         'different department scene report')
+    req = DS.contract(scene,profile)
+    local = _geometry(row,graph,bound)
+    by,out,_,_,selected,guards = graph
+    reuse = _reuse_lookup(project,home,DG.ROOT,selected,guards)
+    for k,ids in local.items():
+        if k not in LOCAL:
+            DS._bound_role(k,req[k],ids,graph,profile)
+    requests = []
+    report['local_inputs'] = {k:dict(stage=row['stages'][k],output=row[k],mode=MODES[k],
+                                      status='DECLARED_NOT_APPROVED') for k in LOCAL}
+    for order in scene['orders']:
+        k = order['role']
+        if k not in ('source-continuity-requirements','actor-visibility'):
+            continue
+        need(k not in bound and order['applicable'] and req[k].mode=='production',
+             'a singleton or inactive job cannot stand in for '+k)
+        deps = DS._active(order,req,local)
+        need(not any(deps[x] for x in ('ancestors','any_direct','any_ancestors'))
+             and all(d in local for d in deps['inputs']+deps['guards']),
+             'missing exact local dependencies for '+k)
+        direct = [local[d][0] for d in deps['inputs']]
+        guard = [local[d][0] for d in deps['guards']]
+        ids = [o['id'] for s in direct for o in out[s]]
+        guarded = [o['id'] for s in guard for o in out[s]]
+        params = DS._params(order,scene)
+        q = dict(id=params['output_id'],mode=DS._mode(order),needs=direct+guard,inputs=ids,params=params)
+        worker,dept,makes = DG.declaration(q['mode'],q['id'],params)
+        need(params.get('scoped') is True and worker in req[k].workers and dept==req[k].department
+             and len(makes)==1 and dict(req[k].kinds)=={makes[0]['kind']:1},
+             'unscoped or wrong local worker '+k)
+        old = reuse(q,worker,makes[0],guarded)
+        record = report['roles'][k]
+        record.update(missing=[],guards=deps['guards'],scene=row['scene'])
+        record.pop('reason',None)
+        if old is None:
+            need(DS._offer(project,home,scene,order,req[k],deps,local,graph,None)==q,
+                 'different local declaration or selected roles '+k)
+            requests.append(q)
+            record.update(status='DECLARATION_READY_NOT_APPROVED',proposal=q)
+        else:
+            need(not RUN.media_stage(old) and not old.get('diagnostic')
+                 and (q['id'] not in by or q['id']==old['id'])
+                 and all(o['id']!=q['id'] or s==old['id'] for s,items in out.items() for o in items),
+                 'conflicting local declaration '+k)
+            DS._check_edges(order,deps,dict(local,**{k:[old['id']]}),graph)
+            record.update(status='DECLARED_NOT_APPROVED',stages=[old['id']],proposal=None)
+        report['manual_stage_types'].pop(k,None)
+    return requests
+
+
+def preview_binding(project,home,graph,profile,scene,current_pins,plan,guide,*,scope=None):
+    """Additional source checks after DB._local_inputs checks the actual numerical guide.
+
+    A one-scene guide may be valid in isolation and still belong to another
+    original project or ordinal. Keep chapter and single-world consumers intact.
+    """
+    from studio import chapter_department_orders as DO, department_stage_requests as DS
+    if profile['source_mode']!='typed-text':
+        return
+    plans = [o['id'] for items in graph[1].values() for o in items if o['kind']=='plan-2']
+    if len(plans)<=1 and 'character_order_scope' not in project:
+        return
+    if len(plans)<=1:
+        _,reading = _documents(project,Path(home).resolve(),graph)
+        if not SA.requires_scene_assembly(reading):
+            return
+    need(isinstance(scope,(tuple,list)) and len(scope)==2,
+         'current ordered local scope required for a multi-scene preview')
+    s = PC.scope_data(*scope,PC.canon(project),project)
+    need(FIELD in s and all(s.get(k)==profile[k] for k in DO.CHOICES),
+         'different typed preview profile or missing ordered scene scope')
+    home = Path(home).resolve()
+    DS._source_graph(project,home,profile,graph)
+    verify_scope(project,s,home,graph)
+    row, = [r for r in s[FIELD] if r['scene']==scene['scene']]
+    _match_scene(row,scene,profile)
+    pp,P = SP.document(plan,'plan-2',current_pins)
+    need(pp['id']==row['plan'] and plan['raw']==W.canon(P)
+         and P['plan_sha256']==row['source_plan_sha256']==DO.X.sha({k:v for k,v in P.items() if k!='plan_sha256'}),
+         'foreign or noncanonical local preview plan')
+    pins = guide['ordinary_scene_scope']
+    for k in ('plan','stage','actor_binding','motion','camera'):
+        need(k in pins and SP.exact_pin(current_pins,pins[k])==row[k],
+             'wrong scene in preview geometry '+k)
+    return row['scene']
