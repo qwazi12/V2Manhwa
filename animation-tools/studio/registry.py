@@ -67,6 +67,8 @@ SUITES = {
     'aperture_waypoint':'regress/aperture_waypoint.py',
     'sound_grounded_landing':'regress/sound_grounded_landing.py',
     'f6_rectangular_props':'regress/f6_rectangular_props.py',
+    'unseen_reader_routes':'regress/unseen_reader_routes.py',
+    'sound_loose_material':'regress/sound_loose_material.py',
     'source_performance':'regress/source_performance.py',
     'sound_relative_slide':'regress/sound_relative_slide.py',
     'f6_gait_terminal_candidate':'regress/f6_gait_terminal_candidate.py',
