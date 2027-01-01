@@ -328,6 +328,7 @@ SUITES = {
     'scene_global_visual_master':'regress/scene_global_visual_master.py',
     'scene_global_visual_review':'regress/scene_global_visual_review.py',
     'scene_global_visual_admission':'regress/scene_global_visual_admission.py',
+    'chapter_global_visual_admission':'regress/chapter_global_visual_admission.py',
     'chapter_scene_ordinary_actor_binding':'regress/chapter_scene_ordinary_actor_binding.py',
     'scene_ordinary_actor_binding':'regress/scene_ordinary_actor_binding.py',
     'scene_actor_intrinsic':'regress/scene_actor_intrinsic.py',

@@ -916,6 +916,8 @@ _cgss_code=list(dict.fromkeys(_csrt_code+[CGSS.WORKER,'studio/scene_runtime_rece
 ROUTES[CGSS.KIND]={'chapter-global-source-scope':(CGSS.gate,_cgss_code)}
 from finish import chapter_global_audio_work as CGAW
 ROUTES[CGAW.KIND]={'chapter-global-audio-work':(CGAW.gate,list(dict.fromkeys(_cgss_code+[CGAW.WORKER,'finish/speech_performance.py','gates/voice.py'])))}
+_tsgva_code=list(dict.fromkeys(_tsgva_code+_cgss_code+['assets/chapter_scene_ordinary_actor_binding.py']))
+ROUTES[TSGVA.KIND]={'global-visual-admission':(TSGVA.gate,_tsgva_code)}
 for _kind,_gate_key in (('plan-2','plan'),('metric-layout','layout'),('stage','stage')):
     _fn,_files=ROUTES[_kind][_gate_key]
     ROUTES[_kind][_gate_key]=(_fn,list(dict.fromkeys(_files+_csrt_code)))
