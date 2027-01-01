@@ -98,7 +98,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('prior-chapter-panels','intake','panel',mode='source',many=True,optional=True)
         r('prior-chapter-source-context','intake','chapter-source-record',direct=('prior-chapter-package','prior-chapter-replay-spec'),workers=('plan/chapter_scene_record.py',),optional=True)
         r('prior-series-research','intake','series-research',direct=('prior-chapter-package','prior-chapter-source-context'),workers=('series/research_record.py',),exact_parents={'data':1,'chapter-source-record':1},optional=True)
-        r('series-research-continuity','intake','series-research-continuity',direct=('series-research',),workers=('series/research_record.py',))
+        r('series-research-continuity','intake','series-research-continuity',direct=('series-research','prior-series-research'),workers=('series/research_record.py',))
     norm=('source','character-source-context') if chapter else ('source',)
     r('source-normalized','intake','story-source',direct=norm,anc=('chapter-panels',) if chapter else (),workers=('studio/source_normalization.py',),exact_parents={'data':1,**({'chapter-source-record':1} if chapter else {})})
     if native:

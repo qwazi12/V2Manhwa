@@ -18,6 +18,7 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'reader-work-orders':(RUN.NORMALIZATION_WORKER,'intake','reader-work-orders','reader-work-orders.json'),
  'normalize-source':(RUN.NORMALIZATION_WORKER,'intake','story-source','story-source.json'),
  'normalize-reading':(RUN.NORMALIZATION_WORKER,'planning','story-reading','story-reading.json'),
  'compile-plan':(RUN.NORMALIZATION_WORKER,'planning','plan-2','plan.json'),
@@ -40,6 +41,7 @@ SINGLE={
  'c2-sheet-signature':(RUN.C2_METADATA_WORKER,'character-design','c2-sheet-signature','character-sheet-signature.json'),
  'c2-sheet-approved':(RUN.C2_METADATA_WORKER,'character-design','character-sheet','character-sheet.json'),
  'rank-provider':(RUN.CANDIDATE_WORKER,'render','depth-ranked-candidate-provider','ranked-provider.json'),
+ RUN.SERIES_CONTINUITY_MODE:(RUN.SERIES_RESEARCH_WORKER,'intake','series-research-continuity','series-research-continuity.json'),
  RUN.SERIES_RESEARCH_MODE:(RUN.SERIES_RESEARCH_WORKER,'intake','series-research','series-research.json'),
  RUN.NARRATOR_BODY_CANDIDATE:(RUN.NARRATOR_BODY_WORKER,'planning','narrator-body-review','narrator-body-review.json'),
  RUN.NARRATOR_BODY_MODE:(RUN.NARRATOR_BODY_WORKER,'planning','narrator-disposition','narrator-disposition.json'),
@@ -538,10 +540,19 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode in RUN.NORMALIZATION_MODES:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
-            if mode=='normalize-source':need(cnt in (Counter(data=1),Counter({'data':1,'chapter-source-record':1})),'exact raw source/chapter context required')
-            elif mode=='normalize-reading':need(cnt==Counter({'data':6,'story-source':1}),'exact whole accountable reader role roster, no legacy omission')
-            else:need(cnt in (Counter({'data':6,'story-source':1,'story-reading':1}),Counter({'data':6,'story-source':1,'story-reading':1,'chapter-source-record':1,'series-research':1})),'exact normalized source/reader and optional paired chapter research')
-            need(set(selected)==available,'no guard alias can stand for required source reader role')
+            guards=Counter(kinds[i] for i in available-set(selected))
+            if mode=='normalize-source':need(cnt in (Counter(data=1),Counter({'data':1,'chapter-source-record':1})) and not guards,'exact raw source/chapter context required')
+            elif mode=='reader-work-orders':
+                typed=Counter({'data':2,'story-source':1});chapter=typed+Counter({'chapter-source-record':1})
+                need((cnt==typed and not guards) or (cnt==chapter and guards==Counter({'series-research-continuity':1})),'exact source, reader roster and chapter-only history guard required')
+            elif mode=='normalize-reading':
+                base=Counter({'data':6,'story-source':1})
+                need(cnt in (base,base+Counter({'reader-work-orders':1})) and not guards,'exact independently accountable reader roles and current native work order')
+            else:
+                base=Counter({'data':6,'story-source':1,'story-reading':1});native=base+Counter({'reader-work-orders':1});chapter=Counter({'chapter-source-record':1,'series-research':1})
+                need(cnt in (base,base+chapter,native,native+chapter+Counter({'series-research-continuity':1})) and not guards,'exact normalized source/reader, native work order, and current chapter history selected')
+        if mode==RUN.SERIES_CONTINUITY_MODE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(len(selected) in (1,2) and all(kinds[i]=='series-research' for i in selected) and set(selected)==available,'exact current and optional immediate prior selected research, no guard alias')
         if mode==RUN.SERIES_RESEARCH_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==['chapter-source-record','data'],'exact series research chapter source and package')
         if mode==RUN.NARRATOR_BODY_CANDIDATE:
