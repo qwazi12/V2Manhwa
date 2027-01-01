@@ -19,7 +19,7 @@ REACTION = .2                 # s before anyone answers something seen: plan/act
 BREATH = 4.                   # s for one breath at rest                                                         [engineering choice]
 STEP_MAX, STANCE_RUN = .4, .4 # share of the leg a flat-footed step, and the hip's travel over a planted running foot, may cover: more needs the heel to lift, which is not built
 PHASES = dict(prop_route_leg=('action',), prop_carry=('start','cycle','settle'), prop_lift=('take_load','raise'), prop_place=('lower','unload'), nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
-              crouch=('anticipate','lower','hold'), plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
+              elevated_step=('anticipate','swing','hold'), crouch=('anticipate','lower','hold'), plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
               reach=('extend', 'hover'), grab=('approach', 'close', 'hold'), carry=('lift', 'hold'), give=('offer', 'hold'), support=('take_load', 'hold'), pull=('load', 'draw', 'settle'),
               release=('open', 'withdraw'), hold_prop=('hold',), recover=('step', 'settle'))
 SHARES = dict(look=(.4, .6), brace=(.45, .35, .2), slip=(.2, .5, .3), fall=(.35, .25, .4), stand_up=(.8, .2), reach=(.8, .2), grab=(.45, .25, .3), carry=(.5, .5), give=(.6, .4),
@@ -68,7 +68,7 @@ class Body:
         self.stances = {s: [dict(a=0, b=n - 1, p=np.array([at[0], ground_y, at[1]]) + left_of(facing) * M['hip_half'] * (1 if s == 'L' else -1) - heading(facing) * M['sole_fwd'], yaw=float(facing), surface=surface, mode='plant', reason='stands')] for s in 'LR'}
         self.crouch = np.full(n, M['crouch'] if posture == 'crouching' else 0.); self.yaw = np.full(n, float(facing)); self.lean = z.copy(); self.ext = np.zeros((n, 3)); self.push = np.ones(n)
         self.flights, self.spans, self.gaze, self.events, self.states, self.loose_from = [], [], [], [], [], None
-        self.head_gestures=[]
+        self.head_gestures=[];self.elevated_steps=[]
         self.arm = {s: dict(flex=z.copy(), elbow=np.full(n, M['elbow_rest']), goals=[]) for s in 'LR'}; self.close = {s: z.copy() for s in 'LR'}; self.grips = []; self.travel = None; self.holds_me = []
 
     # ---- where things stand at a sample
@@ -80,10 +80,10 @@ class Body:
         return sum(self.ground(s) + heading(self.last(s)['yaw']) * self.M['sole_fwd'] for s in 'LR') / 2
     def facing(self, k): return float(self.yaw[min(k, self.n - 1)])
 
-    def step(self, rq, s, lift, land, p, yaw, mode='plant', path=None, reason=''):
+    def step(self, rq, s, lift, land, p, yaw, mode='plant', path=None, reason='',surface=None):
         cur = self.last(s)
         if not cur['a'] < lift < land < self.n - 1: raise Refused(rq['id'], f'{self.id}: no time for the {s} foot to step: lift {lift}, land {land}, planted since {cur["a"]}', actor=self.id)
-        p = np.array(p, float); sid = self.W.footing(self, rq, s, p if path is None else path[-1], yaw); p[1] = self.W.surfaces[sid]['y']
+        p = np.array(p, float); sid = self.W.footing(self, rq, s, p if path is None else path[-1], yaw,required=surface); p[1] = self.W.surfaces[sid]['y']
         if path is not None:
             path[:,1]=p[1]
             if any(self.W.footing(self,rq,s,q,yaw)!=sid for q in path):
@@ -243,6 +243,14 @@ def plant(B, W, rq):
     if far > .5 * M['leg']: raise Refused(rq['id'], f'{B.id}: the place is {far:.2f} m from the other foot; a flat-footed step covers {.5 * M["leg"]:.2f} m', actor=B.id, asked=far, limit=.5 * M['leg'])
     B.step(rq, s, ph['lift'][1], ph['swing'][1], p, yaw); B.state(rq, 'plants a foot', t)
 
+
+def elevated_step(B,W,rq):
+    from motion import elevated_step as ES
+    try:r,p,yaw,delta=ES.native(B,W,rq)
+    except (ValueError,TypeError,KeyError,ArithmeticError) as e:raise Refused(rq['id'],str(e),actor=B.id)
+    lift,land=rq['phases']['swing'];st=B.step(rq,r['foot'],lift,land,p,yaw,surface=r['destination_surface']);st['elevated_swing']=True;B.elevated_steps.append(dict(a=rq['i'][0],b=rq['i'][1],old_y=W.surfaces[r['source_surface']]['y'],new_y=W.surfaces[r['destination_surface']]['y']))
+    B.state(rq,'steps onto elevated support',dict(surface=r['destination_surface'],foot=r['foot']))
+    W.declare(f"requests.{rq['id']}.elevated_step",dict(foot=r['foot'],upper_height_m=delta,surface=r['destination_surface']),'exact one-foot metric transfer and finite solid; no second step or approved source skill')
 
 def brace(B, W, rq):
     """set: one foot goes back against the load. lower: the body sinks on bent knees. hold: it stays low until a recover."""
@@ -546,5 +554,5 @@ def pull(B, W, rq):
 def sit_down(B,W,rq):
     raise Refused(rq['id'],'seat acquisition requires independently calibrated supported posture solver',actor=B.id)
 
-VERBS = dict(prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, crouch=crouch, sit_down=sit_down, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
+VERBS = dict(prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, elevated_step=elevated_step, brace=brace, crouch=crouch, sit_down=sit_down, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
              support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)

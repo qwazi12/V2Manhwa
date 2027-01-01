@@ -100,6 +100,12 @@ def problems(stage, verbs=()):
         t = r.get('target')
         if t is not None and not (isinstance(t, dict) and (vec(t.get('point'), 3) or vec(t.get('place'), 2) or t.get('person') in people or t.get('thing') in things or number(t.get('facing')) or number(t.get('distance')))): P.append(f"request {r['id']}: target {t!r} names nothing on the stage")
         if r.get('recipient') is not None and r['recipient'] not in people: P.append(f"request {r['id']}: recipient {r['recipient']!r} is not on the stage")
+        if r.get('verb')=='elevated_step':
+            from motion import elevated_step as ES
+            try:
+                q=r['params']['elevated_step'];ES.validate(q);ES.prism(stage,q)
+                if q['plan_sha256']!=stage['source']['plan_sha256'] or q['action']!=r['id'] or q['actor']!=r['actor']:P.append(f"request {r['id']}: stale/foreign elevated step source")
+            except (ValueError,KeyError,TypeError,StopIteration,ArithmeticError):P.append(f"request {r['id']}: missing exact calibrated elevated step geometry")
         if r.get('verb')=='crouch':
             from motion import grounded_crouch as GC
             try:
@@ -385,6 +391,9 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
             continue
         prop=a.get('target') in {q['id'] for q in plan['props']}
         engine=VERB.get(a['verb'])
+        if a['verb']=='step' and 'up' in a['manner'] and a.get('target') is not None and 'onto '+a['target'] in a['manner']:
+            engine='elevated_step'
+
         if a['id'] in transport_actions and transport_actions[a['id']][0]=='prop_route_leg':engine='prop_route_leg'
         elif a['verb'] in ('lift','put_down','carry') and prop:
             tr=transport_actions.get(a['id'])
@@ -417,10 +426,12 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         if a['actor'] not in {c['id'] for c in plan['characters']}: continue          # weather and the like: not a body
         target = extra.get('target')
         if engine=='prop_route_leg':target=dict(thing=transport_actions[a['id']][1]['target'])
-        if target is None and a.get('target'):
+        if engine=='elevated_step':target=None
+        if target is None and a.get('target') and engine!='elevated_step':
             kind = 'person' if a['target'] in {c['id'] for c in plan['characters']} else 'thing' if a['target'] in {p['id'] for p in plan['props']} else None
             if kind == 'person': target = dict(person=a['target'], part=extra.get('part'), patch=extra.get('patch'))
             elif kind == 'thing': target = dict(thing=a['target'])
+            if engine=='idle' and a['target'] in {s['id'] for p in plan['places'] for s in p['surfaces']}:kind='surface'
             if kind is None or kind == 'person' and engine in ('reach', 'grab') and not (target['part'] and target['patch']): un.append(dict(field=f"requests.{a['id']}.target", why=f"the plan says {a['target']!r} ({a.get('target_part')!r}) but no part and patch of a skeleton"))
         if engine in ('walk','run') and not (isinstance(target,dict) and (vec(target.get('place'),2) or vec(target.get('point'),3) or number(target.get('distance')))):
             un.append(dict(field=f"requests.{a['id']}.target",why='locomotion needs an exact metric route goal or distance; a named prop/person is not a walk destination'))
@@ -443,6 +454,12 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         engine_phases=extra.get('motion_phases') or {}
         if authored and not engine_phases:dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
         params=dict(extra.get('params') or {})
+        if engine=='elevated_step':
+            try:
+                from motion import elevated_step as ES
+                if set(params)!={'elevated_step'} or extra.get('target') is not None or part is not None or engine_phases:raise ValueError('elevated step permits only calibrated source-bound foot and target support geometry')
+                f=ES.source(plan,a,params['elevated_step']);engine_phases={k:[at(v[0]),at(v[1])] for k,v in f.items()}
+            except (ValueError,KeyError,TypeError,StopIteration) as e:un.append(dict(field=f"requests.{a['id']}.elevated_step",why=str(e)))
         if engine=='crouch':
             try:
                 from motion import grounded_crouch as GC

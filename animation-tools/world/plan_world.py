@@ -135,12 +135,25 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
     rq=roster(S['requests'],'stage request')
     want_requests={aid for aid,a in acts.items() if a['actor'] in C and a['verb'] in ST.VERB}
     need(set(rq)==want_requests,'stage motion request inventory differs from supported plan actions')
-    for k,r in rq.items():need(k in acts and r['actor']==acts[k]['actor'] and r['verb']==ST.VERB[acts[k]['verb']] and r['i']==[f(v) for v in tim[k]['f']],'stage request not exact plan action window')
+    elevated={}
+    for k,r in rq.items():
+        wanted=ST.VERB[acts[k]['verb']]
+        if r['verb']=='elevated_step':
+            from motion import elevated_step as ES
+            phases=ES.source(P,acts[k],r['params']['elevated_step']);need(r['phases']=={n:[f(v) for v in span] for n,span in phases.items()},'elevated step source timing differs');wanted='elevated_step';elevated[k]=r
+        need(k in acts and r['actor']==acts[k]['actor'] and r['verb']==wanted and r['i']==[f(v) for v in tim[k]['f']],'stage request not exact plan action window')
     if M is not None:
         need(MotionClock.from_motion(M)==clock and M.get('basis')=='rh-yup-m','motion clock/basis differs')
         # Motion solver's exact existing stage digest convention.
         h=hashlib.sha256(json.dumps(S,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         need(M.get('parents',{}).get('stage')==h,'motion stage lineage differs')
+    for k,r in elevated.items():
+        need(M is not None,'actual native elevated support contact unavailable');q=r['params']['elevated_step'];who=q['actor'];side=q['foot'];other='L' if side=='R' else 'R';land=r['phases']['swing'][1]
+        exact=[c for c in M.get('contacts',[]) if c.get('mode')=='plant' and c.get('a',{}).get('actor')==who and c['a'].get('patch')==side+'sole' and c.get('b',{}).get('surface')==q['destination_surface'] and c['i']['hold'][0]==land]
+        held=[c for c in M.get('contacts',[]) if c.get('mode')=='plant' and c.get('a',{}).get('actor')==who and c['a'].get('patch')==other+'sole' and c.get('b',{}).get('surface')==q['source_surface'] and c['i']['hold'][0]<=r['i'][0] and c['i']['hold'][1]>=r['i'][1]]
+        need(len(exact)==len(held)==1,'actual one-foot elevation contact and opposite support lifecycle differ')
+        w=M.get('solver',{}).get('elevated_step_witness',{}).get(k,{})
+        need(w.get('status')=='PROVISIONAL_NUMERIC_WRENCH' and w.get('production_eligible') is False and w.get('landing_i')==land,'native elevated material/load witness absent')
     unresolved=[];events=[];obligations=[]
     def un(lane,who,why,i=None):
         r=dict(lane=lane,entity=who,why=why,i=i)
@@ -258,12 +271,15 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
                 if len(chosen)!=1:un('actor',w,'overlapping actions need explicit priority');states.append(None);continue
             a=chosen[0] if chosen else None
             verb=VERB.get(a['verb']) if a else 'idle'
+            if a and a['id'] in elevated:verb='elevated_step'
             posture='seated' if row['posture']=='sitting' else row['posture']
             if w in seated:
                 mode,first,last,start,stop=seated[w]
                 if mode=='down':posture='standing' if k<start else 'moving' if k<first else 'seated'
                 else:posture='seated' if k<=last else 'moving' if k<stop else 'standing'
             elif posture=='seated':un('actor',w,'seated source posture needs actual native calibrated seat support');states.append(None);continue
+            if a and a['id'] in elevated:
+                step=elevated[a['id']];lift,land=step['phases']['swing'];posture='moving' if lift<=k<land else 'standing'
             if verb is None or posture not in ACT.POSTURES:un('actor',w,'unsupported action/posture');states.append(None);continue
             att=d['attention']
             target=row.get('attention')

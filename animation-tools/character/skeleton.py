@@ -249,9 +249,31 @@ def seat_contact_problems(sheet):
     if e['kind']=='synthetic' and sheet.get('fixture') is not True:return ['synthetic seat geometry allowed only for explicit fixture']
     return []
 
+def foot_envelope_problems(sheet):
+    """Optional calibrated collision envelope for rigid solid foot contact.
+
+    Exact local capsule axes/radius, not a guessed shift of old proxy bones.
+    Flat bearing patch and independent envelope both remain measured.
+    """
+    if 'foot_envelopes' not in sheet:return []
+    Q=sheet['foot_envelopes'];W=sheet.get('widths') or {};O=sheet.get('offsets') or {}
+    names={s+n for s in 'LR' for n in ('foot','toes')}
+    if type(Q) is not dict or set(Q)!=names or not number(W.get('foot')) or W['foot']<=0:return ['foot_envelopes must cover each exact foot and toes']
+    for name,v in Q.items():
+        if type(v) is not dict or set(v)!={'a_m','b_m','radius_m','evidence'} or not point(v['a_m'],3) or not point(v['b_m'],3) or not number(v['radius_m']) or v['radius_m']<=0:return ['invalid calibrated material envelope '+name]
+        a,b=np.asarray(v['a_m']),np.asarray(v['b_m']);r=v['radius_m'];s=name[0];toe=name.endswith('toes')
+        if not point(O.get(s+'heel'),3) or not point(O.get(s+'ball'),3) or not point(O.get(s+'toe'),3):return ['material envelope missing exact skeletal offset']
+        plane=0. if toe else min(O[s+'heel'][1],O[s+'ball'][1]);z0=0. if toe else O[s+'heel'][2];z1=O[s+'toe'][2] if toe else O[s+'ball'][2]
+        if abs(2*r-W['foot'])>2e-6 or abs(min(a[1],b[1])-r-plane)>2e-6 or max(abs(a[0]),abs(b[0]))>2e-6 or min(a[2],b[2])<min(z0,z1)-r or max(a[2],b[2])>max(z0,z1)+r or np.linalg.norm(a-b)<1e-6:return ['calibrated material envelope contradicts width, sole plane or exact joint bounds '+name]
+        e=v['evidence']
+        if type(e) is not dict or set(e)!={'kind','source','sha256'} or e['kind'] not in ('synthetic','calibration') or not isinstance(e['source'],str) or not e['source'].strip() or not isinstance(e['sha256'],str) or len(e['sha256'])!=64 or any(c not in '0123456789abcdef' for c in e['sha256']):return ['foot envelope needs explicit calibration evidence '+name]
+        if e['kind']=='synthetic' and sheet.get('fixture') is not True:return ['synthetic foot envelope allowed only for explicit fixture']
+    return []
+
+
 def build(sheet, sheet_sha256, version=1):
     """character sheet data (character/sheet.py) -> skeleton-1 data. Lengths and radii are copied; none is made here."""
-    bad=seat_contact_problems(sheet)
+    bad=seat_contact_problems(sheet)+foot_envelope_problems(sheet)
     if bad:raise ValueError('; '.join(bad))
     joints = []
     for j in JOINTS:
@@ -303,6 +325,9 @@ def _surfaces(sheet):
             tip = o[P(f + '4')]; _, moves = _signs(P(f + '3')); axis, sign = moves['flex']; closes = unit(np.cross(sign * np.eye(3)['xyz'.index(axis)], tip))          # the side the last joint closes toward is the pad
             flat(P(f + '_pad'), P(f + '3'), P(f + '3'), tip * .55 + closes * w['finger'] / 2, closes, tip, .4 * np.linalg.norm(tip), .4 * w['finger'])
         heel, ball, toe = o[P('heel')], o[P('ball')], o[P('toe')]; part(P('foot'), P('ankle'), heel, ball, w['foot']); part(P('toes'), P('ball'), zero, toe, w['foot'])
+        if 'foot_envelopes' in sheet:
+            for n in ('foot','toes'):
+                m=sheet['foot_envelopes'][P(n)];parts[P(n)].update(a=ls(m['a_m']),b=ls(m['b_m']),radius=round(m['radius_m'],6),material_envelope_evidence=dict(m['evidence']))
         floor = lambda v: np.array([v[0], min(heel[1], ball[1]), v[2]]); long = ball - heel; size = np.linalg.norm(long)          # heel and ball joints mark the underside of the sole
         flat(P('heel'), P('foot'), P('ankle'), floor(heel + long * .1), -up, front, .15 * size, .35 * w['foot']); flat(P('ball'), P('foot'), P('ankle'), floor(ball), -up, front, .15 * size, .5 * w['foot'])
         flat(P('sole'), P('foot'), P('ankle'), floor(heel + long * .5), -up, front, .5 * size, .4 * w['foot']); flat(P('toe'), P('toes'), P('ball'), toe * .6, -up, toe, .4 * np.linalg.norm(toe), .45 * w['foot'])
@@ -361,6 +386,14 @@ def problems(data):
         else:
             pts=np.asarray(q['points'],float);d=np.ptp(pts,axis=0)/2
             P+=seat_contact_problems(dict(fixture=data['fixture'],widths={'pelvis':2*pel['radius']},seat_contact=dict(center_m=q['center'],half_width_m=float(d[0]),half_depth_m=float(d[2]),evidence=q.get('evidence'))))
+    env={}
+    for s in 'LR':
+        for n in ('foot','toes'):
+            name=s+n;part=data['parts'].get(name,{})
+            if 'material_envelope_evidence' in part:env[name]=dict(a_m=part.get('a'),b_m=part.get('b'),radius_m=part.get('radius'),evidence=part['material_envelope_evidence'])
+    if env:
+        widths={'foot':2*env.get('Lfoot',{}).get('radius_m',0.)} if number(env.get('Lfoot',{}).get('radius_m')) else {}
+        P+=foot_envelope_problems(dict(fixture=data['fixture'],widths=widths,offsets={j['name']:j['offset'] for j in J[1:]},foot_envelopes=env))
     return P
 
 

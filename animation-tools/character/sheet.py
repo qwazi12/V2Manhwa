@@ -43,7 +43,7 @@ SIDE_TOL = .15          # how far the drawn left-right spread may be from what t
 SIZE_TOL = .15          # a width or length measured in a picture against the sheet's number, and never under 2 pixels. Engineering choice
 HEIGHT_TOL = .04        # joints' own height against the stated standing height. Engineering choice: leaves room for hair and soles
 KEYS = {'path_scope', 'format', 'id', 'version', 'character', 'fixture', 'unit', 'height', 'design_set', 'model_sheet', 'offsets', 'widths', 'views', 'palette', 'costume',
-        'asymmetric', 'uneven', 'symmetric_parts', 'expressions', 'hands', 'approval', 'note', 'seat_contact'}
+        'asymmetric', 'uneven', 'symmetric_parts', 'expressions', 'hands', 'approval', 'note', 'seat_contact', 'foot_envelopes'}
 WANT = {
     'SHT-01': 'the character sheet is complete and well formed, and names its design set and model sheet by SHA-256',
     'SHT-02': 'the design set behind it passes design/provenance.py: pictures, sources, four views, scale, landmark heights, approval',
@@ -82,7 +82,7 @@ def shape_problems(S):
         v = S.get(k)
         if not (isinstance(v, dict) and _text(v.get('file')) and not Path(v['file']).is_absolute() and '..' not in Path(v['file']).parts and PV.hexsha(v.get('sha256'))): P.append(f'{k} needs a file next to the sheet and its sha256')
     P += SK.offset_problems(S.get('offsets'), S.get('height'))
-    P += SK.seat_contact_problems(S)
+    P += SK.seat_contact_problems(S)+SK.foot_envelope_problems(S)
     w = S.get('widths'); w = w if isinstance(w, dict) else {}
     miss = [n for n in SK.WIDTHS if not (number(w.get(n)) and w[n] > 0)]
     if miss: P.append(f'no width for {", ".join(miss)}')
@@ -135,6 +135,10 @@ def _check(path, panels_dir, trust, authored=None,asset_root=None):
         q=finding('SHT-01','NEEDS REVIEW',who,WANT['SHT-01'],'optional seat-bearing calibration source declared; independent exact calibration witness not implemented, no production seat claim',[],['seat-contact-calibration'],'sheet')
         q['evidence']=dict(kind='declared',source='seat_contact source declaration, no actual calibration witness')
         q['missing_units']=['seat-contact-calibration'];F.append(q)
+    if 'foot_envelopes' in S:
+        q=finding('SHT-01','NEEDS REVIEW',who,WANT['SHT-01'],'optional material foot/toe envelope source declared; independent exact calibration witness not implemented',[],['foot-material-calibration'],'sheet')
+        q['evidence']=dict(kind='declared',source='foot_envelopes source declaration, no actual calibration witness')
+        q['missing_units']=['foot-material-calibration'];F.append(q)
     for rule, fn, args in (('SHT-02', _design_set, (base, D, panels_dir, authored,asset_root)), ('SHT-03', _lengths, (M, panels_dir)), ('SHT-04', _views, (base, D)), ('SHT-05', _distinct, (base, D)), ('SHT-06', _palette_costume, ()),
                            ('SHT-07', _hands, (base, panels_dir, authored)), ('SHT-08', _expressions, (D,)), ('SHT-09', _approval, (D, trust)), ('SHT-10', _sizes, (base, D))):
         F += guarded(rule, who, WANT[rule], fn, who, S, *args)

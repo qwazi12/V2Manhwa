@@ -146,14 +146,15 @@ class World:
             if s['level'] and abs(s['y'] - near_y) <= reach and outside(np.array([x, z]), s['poly']) <= 0 and (best is None or s['y'] > best['y']): best = s
         return best
 
-    def footing(self, B, rq, s, p, yaw):
+    def footing(self, B, rq, s, p, yaw,required=None):
         """the surface a foot put down at p stands on: half its sole or more must lie on it (gates/support.py ON, the level a person looks from)"""
         R = SK.root_matrix(yaw); sole = [(p + R @ np.array(q, float))[[0, 2]] for q in B.M['sole']]; c = np.mean(sole, 0); best, share = None, 0.
         for S in self.surfaces.values():
+            if required is not None and (S['id']!=required or abs(S['y']-p[1])>1e-8):continue
             if not S['level'] or abs(S['y'] - p[1]) > .5 * B.M['leg']: continue
             k = area(clip_convex(sole, S['poly'])) / area(sole)
             if k > share: best, share = S, k
-        if best is None or share < .5: raise Refused(rq['id'], f"{B.id}: the {s} foot at ({c[0]:.2f}, {c[1]:.2f}) would stand {share:.0%} on a surface" + (f" ({best['id']})" if best else '') + '; past an edge there is nothing, and half the sole is the least', actor=B.id, share=round(share, 3))
+        if best is None or share < (.999 if required is not None else .5): raise Refused(rq['id'], f"{B.id}: the {s} foot at ({c[0]:.2f}, {c[1]:.2f}) would stand {share:.0%} on a surface" + (f" ({best['id']})" if best else '') + ('; exact elevated contact needs the whole sole on the named top' if required is not None else '; past an edge there is nothing, and half the sole is the least'), actor=B.id, share=round(share, 3))
         return best['id']
 
     def where(self, t):
@@ -215,7 +216,7 @@ class Person:
                 pel = pel + e
             rows.append((lean, pel[2], pel[1] - c[1]))
         self.cal = np.array(rows).T
-        self.B = A.Body(W, self.id, M, hz, n, p['at'], p['facing'], p['surface'], W.surfaces[p['surface']]['y'], p.get('posture', 'standing')); self.shape = {}; self.fail = None
+        self.B = A.Body(W, self.id, M, hz, n, p['at'], p['facing'], p['surface'], W.surfaces[p['surface']]['y'], p.get('posture', 'standing')); self.shape = {}; self.fail = None;self.B.skeleton_sha256=self.sha;self.B.material_foot_envelopes=all('material_envelope_evidence' in sk.parts[s+n] for s in 'LR' for n in ('foot','toes'))
         for side in 'LR':
             st=self.B.stances[side][0]; sid=W.footing(self.B,dict(id=None),side,st['p'],st['yaw'])
             if sid!=st['surface']: raise Refused(None,f'{self.id}: initial foot {side} is not supported by the named surface',actor=self.id)
@@ -425,7 +426,17 @@ class Solver:
                         # Ease acceleration off both contact boundaries without
                         # discarding the high-clearance mid-flight trajectory.
                         eps=.035; profile*=q*(1-q)/((q+eps)*(1-q+eps))*((.5+eps)/.5)**2
-                    pos[k] += UP*lift*profile[:,None]; yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]          # the foot leaves the ground at once: no hovering
+                    pos[k] += UP*lift*profile[:,None]
+                    if nx.get('elevated_swing'):
+                        # Lift clear before traversing the independently
+                        # calibrated solid edge; then lower at the target.
+                        # Separable C2 quintics prevent teleport or abrupt
+                        # lift/landing acceleration at the phase boundaries.
+                        a=.24;b=.76;u=ease((q-a)/(b-a));h=max(p0[1],p1[1])+.08*M['leg']
+                        pos[k]=p0+(p1-p0)*u[:,None]
+                        pos[k,1]=p0[1]+(h-p0[1])*ease(q/a)+(p1[1]-h)*ease((q-b)/(1-b))
+                    yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]          # no hovering
+
                 elif i + 1 == len(S) and st['b'] < n - 1: pos[st['b'] + 1:] = pos[st['b']]; yaw[st['b'] + 1:] = st['yaw']
             P.ankle[s] = pos + UP * M['ankle_h']; P.fyaw[s] = yaw; P.w[s] = w; P.sup[s] = pos + np.stack([np.sin(np.radians(yaw)), 0 * yaw, np.cos(np.radians(yaw))], 1) * M['sole_fwd']
         W = P.w['L'] + P.w['R']; P.cop = (P.w['L'][:, None] * P.sup['L'] + P.w['R'][:, None] * P.sup['R']) / np.maximum(W, 1e-9)[:, None]
@@ -438,7 +449,10 @@ class Solver:
 
     # ---- 3 height
     def height(self, P):
-        B = P.B; n, hz = self.n, self.hz; M = P.M; Y = P.cop[:, 1] + M['com_h'] - B.crouch; S = round(.67 * math.sqrt(M['leg'] / G) * hz); dt = 1 / hz; F = sorted(B.flights); ends = []; baseline=Y.copy()
+        B = P.B; n, hz = self.n, self.hz; M = P.M; base_y=P.cop[:,1].copy()
+        for tr in B.elevated_steps:
+            a,b=tr['a'],tr['b'];k=np.arange(a,b+1);base_y[k]=tr['old_y']+(tr['new_y']-tr['old_y'])*.5*ease((k-a)/(b-a))
+        Y = base_y + M['com_h'] - B.crouch; S = round(.67 * math.sqrt(M['leg'] / G) * hz); dt = 1 / hz; F = sorted(B.flights); ends = []; baseline=Y.copy()
         for i, (a, b) in enumerate(F):
             T = (b - a) * dt; v0 = (Y[b] - Y[a] + G * T * T / 2) / T; t = np.arange(b - a + 1) * dt; ya = Y[a]; ends.append((a, b, v0, v0 - G * T, ya, Y[b])); Y[a:b + 1] = ya + v0 * t - G * t * t / 2
         def bridge(start,end,v0,v1,y0,y1,push0,push1):
@@ -1222,6 +1236,9 @@ class Solver:
             else:
                 L = loads.get(g['id']); claim = (round(L['newtons'], 2) if L['newtons'] is not None else None) if L else 0
                 contacts.append(dict(base, b=dict(actor=g['person'], part=g['target']['part'], patch=g['target']['patch']), load=dict(claim=claim, unit='N'), reason=f"holds {g['person']} by the {g['target']['part']}" + (': carries nothing; no support or pull was asked' if L is None else '')))
+        from motion import elevated_step as ES
+        for req in self.stage['requests']:
+            if req['verb']=='elevated_step':surfaces.extend(ES.prism(self.stage,req['params']['elevated_step']))
         M = dict(format='motion-3', version=1, hz=self.stage['hz'], samples_n=n, basis='rh-yup-m', skeletons={i: dict(path=P.path.name, sha256=P.sha, species='human') for i, P in self.people.items()}, surfaces=surfaces, objects=objects,
                  presence={i: [dict(i=[0, n - 1], state='present', reason='on the stage the whole time, seen or not')] for i in self.people}, samples=rows, contacts=contacts, events=events)
         M['parents'] = dict(stage=self.stage_sha); M['state'] = {i: P.B.states for i, P in self.people.items()}; M['declared'] = W.declared; M['unknown'] = W.unknowns
@@ -1352,7 +1369,7 @@ def solve(stage, skeletons):
         S.stage_sha = stage_sha(stage); M = S.run()
         if M is not None:
             json.dumps(M,allow_nan=False)
-            hard={'run','slip','fall','support','pull','grab','release','crouch'}
+            hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step'}
             if any(r['verb'] in hard or r['verb']=='hold_prop' for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
@@ -1392,6 +1409,10 @@ def solve(stage, skeletons):
                                 actual.append(dict(planned=[a,b],measured=[x,y],vertical_mps2=float(vy),side_mps2=float(side),gate_uncertainty_mps2=float(uncertainty)))
                             witnesses[who]=actual
                         M['solver']['airborne_run_witness']=witnesses
+                    if any(r['verb']=='elevated_step' for r in stage['requests']):
+                        from motion import elevated_step as ES
+                        try:M['solver']['elevated_step_witness']=ES.force(M,stage,root)
+                        except ValueError as e:raise Refused(None,'actual elevated step support refused: '+str(e))
                     if any(r['verb']=='crouch' for r in stage['requests']):
                         from motion import grounded_crouch as GC
                         try:M['solver']['grounded_crouch_witness']=GC.measure(M,stage,S.people,S.W)

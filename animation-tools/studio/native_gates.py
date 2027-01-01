@@ -124,7 +124,7 @@ def stage(c):
         if ex is None:ex=ST.from_plan(P,layout,narrator_disposition=speech)
         if canonical(d)!=canonical(ex):raise Refused('stage is not exact deterministic re-derivation of plan/layout')
         from motion import actions as AC
-        probs=ST.problems(d,AC.VERBS if 'native_loaded_turn' in d else tuple(ST.VERB.values())); F=[]
+        probs=ST.problems(d,AC.VERBS if 'native_loaded_turn' in d or any(r.get('verb')=='elevated_step' for r in d.get('requests',[])) else tuple(ST.VERB.values())); F=[]
         if probs:F += [row(c,'NAT-STAGE','NEEDS REVIEW' if s.startswith('unresolved:') else 'FAIL',s,kind='declared' if s.startswith('unresolved:') else 'measured') for s in probs]
         else:F.append(row(c,'NAT-STAGE','PASS','stage replay and native geometry checks match the registered source'))
         if c.m.d['artifacts'][pi]['kind']!='plan-2' or c.m.d['artifacts'][li]['kind']!='metric-layout':F.append(row(c,'NAT-STAGE','NEEDS REVIEW','stage must use typed plan-2 and metric-layout, not raw stand-ins',kind='declared'))
