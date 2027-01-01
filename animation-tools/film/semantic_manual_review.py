@@ -2,7 +2,7 @@
 The machine verifies scope and signature, not visual judgment. Actual
 decoded film review is human-supplied; no generic waiver or automatic PASS.
 """
-import copy,json,hashlib,sys
+import copy,json,hashlib,sys,unicodedata
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 for p in (ROOT,ROOT/'studio',ROOT/'film'):
@@ -73,7 +73,8 @@ def validate_observations(req,rows):
 
 def reviewer_allowed(m,req,principal,key):
     roles=json.loads((m.trust/'roles.json').read_text())
-    need(roles.get(principal)=='reviewer' and not any(principal==x['principal'] or key==x['key_id'] for x in req['excluded_owners']),'actual independently enrolled reviewer must be distinct from source/production owner principal and key')
+    norm=lambda x:unicodedata.normalize('NFKC',x).strip().casefold()
+    need(roles.get(principal)=='reviewer' and not any(norm(principal)==norm(x['principal']) or key==x['key_id'] for x in req['excluded_owners']),'actual independently enrolled reviewer must be distinct from source/production owner principal and key')
 
 def prior_defect(m,i,family,req):
     """A verified human FAIL on unchanged exact film cannot be overwritten

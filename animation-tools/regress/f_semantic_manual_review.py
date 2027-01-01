@@ -47,11 +47,15 @@ class Tests(unittest.TestCase):
                         # No same-process decoder witness => no generic waiver.
                         self.assertTrue(all(f['verdict']!='PASS' for f in SEM.gate(c,family,MR.RULE[family])))
                         before=m.path.read_bytes()
-                        for fault in ('owner','producer','owner-key-alias','missing','foreign-rate','foreign-frame','foreign-hash','unexamined','unknown-unit','stale-request'):
+                        for fault in ('owner','producer','owner-key-alias','owner-normalized-alias','missing','foreign-rate','foreign-frame','foreign-hash','unexamined','unknown-unit','stale-request'):
                             r=copy.deepcopy(rows);q0=copy.deepcopy(q);person=people['reviewer']
                             if fault in ('owner','producer'):person=people['source' if fault=='owner' else 'producer']
                             if fault=='owner-key-alias':
                                 lines=(m.trust/'allowed_signers').read_text().splitlines();(m.trust/'allowed_signers').write_text('\n'.join(lines+[lines[1].replace('producer','alias',1)])+'\n');roles=__import__('json').loads((m.trust/'roles.json').read_text());roles['alias']='reviewer';(m.trust/'roles.json').write_text(__import__('json').dumps(roles));person=SG.Signer(people['producer'].key,'alias')
+                            if fault=='owner-normalized-alias':
+                                # A different enrolled signing key cannot
+                                # create a second principal via case alias.
+                                lines=(m.trust/'allowed_signers').read_text().splitlines();(m.trust/'allowed_signers').write_text('\n'.join(lines+[lines[2].replace('reviewer','SOURCE',1)])+'\n');roles=__import__('json').loads((m.trust/'roles.json').read_text());roles['SOURCE']='reviewer';(m.trust/'roles.json').write_text(__import__('json').dumps(roles));person=SG.Signer(people['reviewer'].key,'SOURCE')
                             if fault=='missing':r.pop()
                             if fault=='foreign-rate':r[0]['rate']='60'
                             if fault=='foreign-frame':r[0]['frames'][1]+=1
