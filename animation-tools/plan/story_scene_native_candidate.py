@@ -14,7 +14,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
 from grey3d.motion3_clock import MotionClock
 from collections import Counter
-KIND=MODE='typed-story-native-candidate';WORKER='plan/story_scene_native_candidate.py';RULES='typed-story-native-candidate-1';INPUT='typed-story-native-inputs-1'
+KIND=MODE='typed-story-native-candidate';WORKER='plan/story_scene_native_candidate.py';RULES='typed-story-native-candidate-2';INPUT='typed-story-native-inputs-1'
 need=PC.need
 
 def declaration(i):
@@ -22,13 +22,14 @@ def declaration(i):
 
 def roles(kinds):
     q=Counter(kinds);n=q.pop('skeleton',0)
-    return n>0 and q==Counter({JR.KIND:1,'data':1})
+    return n>0 and q==Counter({JR.KIND:1,'data':2})
 
 def derive(m,c,rec,s,g):
     from gateset import Ctx
     need(m.source_ok(),'current owner source authorization required')
     ids=[i for i in s if rec[i][1]['kind']!='code'];need(not [i for i in g if rec[i][1]['kind']!='code'] and roles(rec[i][1]['kind'] for i in ids),'exact draft source jobs/input/rig roster required')
-    ji=next(i for i in ids if rec[i][1]['kind']==JR.KIND);di=next(i for i in ids if rec[i][1]['kind']=='data')
+    ji=next(i for i in ids if rec[i][1]['kind']==JR.KIND);model_ids=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0]==W.MODEL.resolve()];need(len(model_ids)==1,'exact shipped segment model selected data required');mi=model_ids[0];di=next(i for i in ids if rec[i][1]['kind']=='data' and i!=mi)
+    model_raw=rec[mi][0].read_bytes();need(W.sha(model_raw)==rec[mi][1]['sha256'] and W.exact_json(model_raw,'shipped anatomical model')['types']==SOL._types,'solver loaded model differs from selected current typed data')
     rows=JR.gate(Ctx(c.root,c.project,rec[ji][0],m=m,id=ji));need([(x['rule'],x['verdict']) for x in rows]==[('TSJ-01','PASS'),('TSJ-02','NEEDS REVIEW')],'exact source scene roster refused or holds lost')
     j=W.exact_json(rec[ji][0].read_bytes(),'source scene jobs');a=W.exact_json(rec[j['assembly']['id']][0].read_bytes(),'scene assembly');si=j['source']['id'];ri=j['reading']['id']
     source=W.exact_json(rec[si][0].read_bytes(),'normalized source');reading=W.exact_json(rec[ri][0].read_bytes(),'exact independently compared reading')
@@ -54,12 +55,13 @@ def derive(m,c,rec,s,g):
     clock=MotionClock.from_motion(motion);need(clock.samples_n==job['local_native_samples']==ST.clock(stage).samples_n and clock.hz==ST.clock(stage).hz,'exact local native clock differs')
     need(set(motion['skeletons'])==set(job['actor_ids']) and all(rec[sk[p['skeleton']]][1]['sha256']==motion['skeletons'][p['id']]['sha256'] for p in stage['people']),'actual local rig identity changed')
     need(cam.get('diagnostic_only') is True,'scene candidate camera must stay diagnostic')
-    return dict(format=RULES,source=PC.pin(rec[si][1]),reading=PC.pin(rec[ri][1]),jobs=PC.pin(rec[ji][1]),inputs=PC.pin(rec[di][1]),rigs={k:PC.pin(rec[v][1]) for k,v in sorted(sk.items())},scene=d['scene'],job_sha256=job['job_sha256'],segment_model_sha256=W.sha(W.MODEL.read_bytes()),source_event=m.d['source']['event'],editorial_window=job['window'],stage=stage,motion=motion,camera=cam,holds=['INDEPENDENT_CURRENT_SCENE_METRIC_AND_MATERIAL_SOURCE_REVIEW','SOURCE_CALIBRATED_NATIVE_DYNAMICS_AND_RENDERED_OBSERVATION','OFFSCREEN_LIFECYCLE_AND_NARRATION','NO_GLOBAL_PHYSICAL_CONCATENATION_OR_RELEASE'],production_blocking=True)
+    return dict(format=RULES,source=PC.pin(rec[si][1]),reading=PC.pin(rec[ri][1]),jobs=PC.pin(rec[ji][1]),inputs=PC.pin(rec[di][1]),rigs={k:PC.pin(rec[v][1]) for k,v in sorted(sk.items())},scene=d['scene'],job_sha256=job['job_sha256'],segment_model=PC.pin(rec[mi][1]),source_event=m.d['source']['event'],editorial_window=job['window'],stage=stage,motion=motion,camera=cam,holds=['INDEPENDENT_CURRENT_SCENE_METRIC_AND_MATERIAL_SOURCE_REVIEW','SOURCE_CALIBRATED_NATIVE_DYNAMICS_AND_RENDERED_OBSERVATION','OFFSCREEN_LIFECYCLE_AND_NARRATION','NO_GLOBAL_PHYSICAL_CONCATENATION_OR_RELEASE'],production_blocking=True)
 
 def declared_scope(project,o,s,g,rec):
     need(RO.matches(o,declaration(o['id'])),'wrong exact native candidate declaration')
     hit=[a for a in project['stages'] if a.get('makes')==[o] and a.get('run')==['{py}',WORKER,MODE]]
     need(len(hit)==1 and hit[0].get('diagnostic') is True and set(hit[0]['inputs'])=={i for i in s if rec[i][1]['kind']!='code'} and not hit[0].get('guard_inputs') and not [i for i in g if rec[i][1]['kind']!='code'],'exact draft local native scene scope required')
+    return hit[0]
 
 def stage_metadata(m,root,project,selected,guards,output,declared,*,mode=MODE,diagnostic=True,code_only=True):
     need(mode==MODE and diagnostic is True and type(code_only) is bool,'only diagnostic local scene data permitted')
@@ -81,8 +83,11 @@ def gate(c):
         return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact scene-local source, metric and actual native movement/camera replay; no production authority',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='independent source roster and numeric solve replay',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
     try:
         need(a['kind']==KIND and a['draft'] is True,'native scene candidate must remain draft')
-        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);need(rec[c.id][1]==a and rec[c.id][0]==(m.root/declaration(c.id)['path']).resolve() and rec[c.id][0]==Path(c.file).resolve(),'stale or foreign candidate output path')
-        s=PC.selected(a);g=PC.guarded(a);declared_scope(c.project,declaration(c.id),s,g,rec);d=derive(m,c,rec,s,g)
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);need(rec[c.id][1]==a,'stale candidate output record')
+        s=PC.selected(a);g=PC.guarded(a);o=declaration(c.id);st=declared_scope(c.project,o,s,g,rec)
+        rel=Path(a['path']);want=Path(o['path']);actual=rec[c.id][0];scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts)
+        need(not rel.is_absolute() and '..' not in rel.parts and scoped and actual==m.root.resolve()/rel and actual==Path(c.file).resolve(),'stale or foreign candidate output path')
+        d=derive(m,c,rec,s,g)
         need(c.file.read_bytes()==W.canon(d)+b'\n','registered native scene replay differs')
         need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'scene candidate inputs changed')
         return [row('TSN-01','PASS','actual separate native stage, motion and camera rederived at exact source-local clock'),row('TSN-02','NEEDS REVIEW','source calibration, actual art, cross-cut continuity and playback still owed')]

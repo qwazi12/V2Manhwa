@@ -73,7 +73,7 @@ class Tests(unittest.TestCase):
             self.assertFalse(list(other.iterdir()));self.assertFalse((self.home/'escape.json').exists())
     def test_general_source_conditioned_metadata_declarations(self):
         from world import source_reaction_scope as REACT
-        cases=[('typed-story-native-candidate',['typed-story-scene-jobs','data','skeleton'],True),('background-layout-seed',['background-layout-authoring-request'],True),('adaptive-geometry-claims-generated',['plan-2','story-source','data','data','data','data'],False),('head-action-proof',['plan-2','metric-layout','stage','motion','data','skeleton'],True),('source-reaction-scope',sorted(REACT.ROLES)+['skeleton'],False)]
+        cases=[('typed-story-native-candidate',['typed-story-scene-jobs','data','data','skeleton'],True),('background-layout-seed',['background-layout-authoring-request'],True),('adaptive-geometry-claims-generated',['plan-2','story-source','data','data','data','data'],False),('head-action-proof',['plan-2','metric-layout','stage','motion','data','skeleton'],True),('source-reaction-scope',sorted(REACT.ROLES)+['skeleton'],False)]
         for mode,kinds,draft in cases:
             with self.subTest(mode=mode):
                 # Only exercise declaration shapes. No manufactured source or

@@ -22,14 +22,14 @@ sys.path.insert(0,str(R/'studio'))
 from manifest import Manifest, record_fingerprint, dependency_refs, sha
 from assets import pack as P
 
-RULES='pack-record-7'
+RULES='pack-record-8'
 REGISTRY=[
  dict(id='PAC-01',family='asset',purpose='current catalog/pack and all required ancestor files are exactly on record',
       applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['manifest.json','asset-catalog','asset-pack'],unit='asset',tolerance='exact',tolerance_source='exact manifest and content comparison',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_unregistered_art','c3_pack_gate:test_stale_parent','c3_pack_gate:test_foreign_catalog']),
  dict(id='PAC-02',family='asset',purpose='signed current C2 sheet, skeleton and C3 catalog are witnessed, complete and deterministically derived',
       applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['character-sheet','skeleton','asset-catalog'],unit='asset',tolerance='exact',tolerance_source='current C2/C3 checker and signature',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_missing_witness','c3_pack_gate:test_forged_pack']),
  dict(id='PAC-03',family='asset',purpose='independent artistic source fidelity, side, identity and seamless anatomy remain to be judged',
-      applies_to=['asset','character'],checker='assets/pack_gate.py:_check',inputs=['asset-pack'],unit='asset',tolerance='not measured by this adapter',tolerance_source='independent visual evidence required',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_exact_catalog_and_pack']),
+      applies_to=['asset','character'],checker='assets/pack_gate.py:_check',inputs=['asset-pack'],unit='asset',tolerance='not measured by this adapter',tolerance_source='independent visual evidence required',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_exact_catalog_and_pack','pack_gate_routing:test_technical_gate_yields_only_to_actual_precise_visual_route']),
 ]
 
 class Invalid(ValueError): pass
@@ -269,9 +269,10 @@ def _check(c,mode):
     except (ValueError,KeyError,TypeError,OSError,IndexError,RuntimeError,SystemExit) as x:
         return [first,_finding(c,'PAC-02','FAIL',str(x) or type(x).__name__,[c.id])]
     rows=[first,_finding(c,'PAC-02','PASS',f'{p["actor"]}: current approved C2 sheet and skeleton, signed catalog and all component/source bytes re-derived exactly',sorted(used))]
-    if mode=='pack':
-        # A separate signed artistic/observer gate must be built and wired.
-        # This finding is not proof that an image depicts the signed role.
+    if mode=='pack' and not visual_successor_live():
+        # The exact separate visual-art checker owns the current scoped
+        # review. Only retain the old broad hold if that route is absent or
+        # weakened; never make the technical gate depend on its successor.
         rows.append(_finding(c,'PAC-03','NEEDS REVIEW','source likeness, side, grip, independent anatomy, seams and actual artistic quality not observed; not a production-ready art pack',[c.id]))
     return rows
 

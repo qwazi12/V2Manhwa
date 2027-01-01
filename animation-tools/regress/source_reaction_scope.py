@@ -58,7 +58,7 @@ class Tests(unittest.TestCase):
                 trust,people=keys.make(base/'keys',{'owner':'owner'})
                 man=Manifest(root/'manifest.json',project='reaction-fixture',trust=trust);project={'name':man.project,'stages':[]}
                 def put(i,k,d,parents=(),guards=()):
-                    f=root/(R.declaration(i)['path'] if k==R.KIND else i+'.json');f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(d if isinstance(d,bytes) else W.canon(d)+b'\n');man.register(i,k,str(f.relative_to(root)),parents=parents,guard_parents=guards,draft=False)
+                    f=root/((str(Path('.store')/(i+'-stage')/'fixture-generation'/R.declaration(i)['path']) if ix==1 else R.declaration(i)['path']) if k==R.KIND else i+'.json');f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(d if isinstance(d,bytes) else W.canon(d)+b'\n');man.register(i,k,str(f.relative_to(root)),parents=parents,guard_parents=guards,draft=False)
                     return Ctx(ROOT,project,f,m=man,id=i)
                 put('source','story-source',src);put('reader','story-reading',reading,['source']);put('intent','audio-intent',intent0)
                 put('plan','plan-2',p,['source','reader'])
@@ -75,7 +75,10 @@ class Tests(unittest.TestCase):
                     o=module.declaration(mode,i) if module is SP else module.declaration(i)
                     project['stages'].append(dict(id=i+'-stage',run=['{py}',module.WORKER,mode],inputs=ids,guard_inputs=list(guards if declared_guards is None else declared_guards),makes=[o]))
                     folder=root/'.staging'/('reaction-fixture-'+str(os.getpid()))/(i+'-1');folder.mkdir(parents=True)
-                    module.stage_metadata(man,ROOT,project,ids,list(guards),folder,o,code_only=False,**({'mode':mode} if module is SP else {}))
+                    from studio import run as RUN
+                    if module is R and declared_guards==[]:
+                        self.assertEqual(RUN.coordinator_mode(project['stages'][-1]),R.MODE);self.assertFalse(RUN.media_stage(project['stages'][-1]));RUN.coordinator_call(mode,man,project,ids,list(guards),folder,declared=o)
+                    else:module.stage_metadata(man,ROOT,project,ids,list(guards),folder,o,code_only=False,**({'mode':mode} if module is SP else {}))
                     return put(i,o['kind'],(folder/o['path']).read_bytes(),ids,guards)
                 # Actual source requirement worker and actual source gate,
                 # with unrelated existing art/physical upstream standing
@@ -88,6 +91,9 @@ class Tests(unittest.TestCase):
                     q=stage(R,R.MODE,'reaction',ids,['fixture-code'],declared_guards=[])
                     rows=R.gate(q);self.assertEqual([x['verdict'] for x in rows],['PASS','PASS' if ix<2 else 'NEEDS REVIEW'],rows)
                     if ix==2:self.assertTrue(rows[-1]['missing_units']);self.assertEqual(rows[-1]['evidence']['kind'],'declared')
+                    if ix in (0,2):
+                        from studio import policy as PL
+                        self.assertEqual(GS.run_gates(man,'reaction',PL.POLICY,q).get('reaction-scope'),'PASS' if ix==0 else 'NEEDS REVIEW')
                     got=W.exact_json(q.file.read_bytes(),'reaction fixture result');self.assertFalse(got['production_release'])
                     baddecl=R.declaration('foreign-path');project['stages'].append(dict(id='foreign-path-stage',run=['{py}',R.WORKER,R.MODE],inputs=ids,guard_inputs=[],makes=[baddecl]))
                     wrong=root/'wrong-reaction.json';wrong.write_bytes(q.file.read_bytes());man.register('foreign-path',R.KIND,wrong.name,parents=ids,guard_parents=['fixture-code'])
