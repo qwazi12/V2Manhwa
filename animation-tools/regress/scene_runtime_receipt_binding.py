@@ -20,6 +20,7 @@ def kinds(mode,n):
         R.MOTION:[R.PLAN,R.STAGE,'data']+['skeleton','articulation']*n,
         R.CAMERA:[R.PLAN,R.STAGE,R.MOTION]+['skeleton','articulation']*n,
         R.ENV:[R.PLAN,R.STAGE,LM.RETURN],R.VIEW:[R.ENV,R.CAMERA],R.PHYSICAL:[R.MOTION],
+        'typed-scene-runtime-physical-calibration-candidate':[R.PHYSICAL,'data'],
     }[mode]
 class Case:
     def __init__(self,root,mode,story,n):
@@ -81,7 +82,7 @@ class Tests(unittest.TestCase):
             ctx=NS(root=ROOT,project=c.P,m=c.m,id=i,file=c.dir/c.o['path'])
             findings=c.u.gate(ctx);self.assertTrue(findings);self.assertTrue(all(f['verdict']!='PASS' for f in findings),findings)
             count+=1
-        self.assertEqual(count,16)
+        self.assertEqual(count,2*len(R.SPECS))
     def test_exact_receipt_faults_rejected(self):
         for c in self.each():
             old={k:c.w[k] for k in ('mode','diagnostic','output','production_release')}
