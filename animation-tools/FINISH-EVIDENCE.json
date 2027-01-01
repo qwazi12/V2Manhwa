@@ -20,6 +20,264 @@
         "commit": "0715dfb391e4e5fa889f07d922416ed03ee17a38",
         "handoff": "089a906157d366d27010ec957219b787b4a094ae"
       }
+    },
+    "role/preview-request@24:physical": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/department_stage_requests.py",
+        "studio/department_stage_bindings.py",
+        "studio/department_graph.py",
+        "studio/chapter_department_orders.py",
+        "studio/project_factory.py",
+        "studio/chapter_project_entry.py",
+        "studio/run.py",
+        "studio/studio_app.py",
+        "studio/next_metadata.py"
+      ],
+      "covers": "automatic_stage_audit.Tests.test_preview_request_swaps_and_stale_bytes: preparation binds every requested pose and rate, rejects deleted, swapped or changed metadata"
+    },
+    "role/preview-request@24:drawing": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/department_stage_requests.py",
+        "studio/department_stage_bindings.py",
+        "studio/department_graph.py",
+        "studio/chapter_department_orders.py",
+        "studio/project_factory.py",
+        "studio/chapter_project_entry.py",
+        "studio/run.py",
+        "studio/studio_app.py",
+        "studio/next_metadata.py"
+      ],
+      "covers": "automatic_stage_audit.Tests.test_preview_request_swaps_and_stale_bytes: preparation binds every requested pose and rate, rejects deleted, swapped or changed metadata"
+    },
+    "role/preview-request@48:physical": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/department_stage_requests.py",
+        "studio/department_stage_bindings.py",
+        "studio/department_graph.py",
+        "studio/chapter_department_orders.py",
+        "studio/project_factory.py",
+        "studio/chapter_project_entry.py",
+        "studio/run.py",
+        "studio/studio_app.py",
+        "studio/next_metadata.py"
+      ],
+      "covers": "automatic_stage_audit.Tests.test_preview_request_swaps_and_stale_bytes: preparation binds every requested pose and rate, rejects deleted, swapped or changed metadata"
+    },
+    "role/preview-request@48:drawing": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/department_stage_requests.py",
+        "studio/department_stage_bindings.py",
+        "studio/department_graph.py",
+        "studio/chapter_department_orders.py",
+        "studio/project_factory.py",
+        "studio/chapter_project_entry.py",
+        "studio/run.py",
+        "studio/studio_app.py",
+        "studio/next_metadata.py"
+      ],
+      "covers": "automatic_stage_audit.Tests.test_preview_request_swaps_and_stale_bytes: preparation binds every requested pose and rate, rejects deleted, swapped or changed metadata"
+    },
+    "role/preview-request@60:physical": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/department_stage_requests.py",
+        "studio/department_stage_bindings.py",
+        "studio/department_graph.py",
+        "studio/chapter_department_orders.py",
+        "studio/project_factory.py",
+        "studio/chapter_project_entry.py",
+        "studio/run.py",
+        "studio/studio_app.py",
+        "studio/next_metadata.py"
+      ],
+      "covers": "automatic_stage_audit.Tests.test_preview_request_swaps_and_stale_bytes: preparation binds every requested pose and rate, rejects deleted, swapped or changed metadata"
+    },
+    "role/preview-request@60:drawing": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/department_stage_requests.py",
+        "studio/department_stage_bindings.py",
+        "studio/department_graph.py",
+        "studio/chapter_department_orders.py",
+        "studio/project_factory.py",
+        "studio/chapter_project_entry.py",
+        "studio/run.py",
+        "studio/studio_app.py",
+        "studio/next_metadata.py"
+      ],
+      "covers": "automatic_stage_audit.Tests.test_preview_request_swaps_and_stale_bytes: preparation binds every requested pose and rate, rejects deleted, swapped or changed metadata"
+    },
+    "continuation/department_profile": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/chapter_pipeline_requests.py",
+        "studio/chapter_registered_continuation.py",
+        "studio/department_stage_requests.py",
+        "studio/chapter_department_orders.py",
+        "studio/department_graph.py",
+        "studio/chapter_visual_requests.py",
+        "studio/chapter_state_requests.py",
+        "studio/run.py"
+      ],
+      "covers": "registered_stage_setup.Tests.test_registered_one_and_two_scene_selection: continuation maps original orders to exact current declarations, selected parents and guards on both initial and resumed chapter graphs"
+    },
+    "world/actor_visibility": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/chapter_pipeline_requests.py",
+        "studio/chapter_registered_continuation.py",
+        "studio/department_stage_requests.py",
+        "studio/chapter_department_orders.py",
+        "studio/department_graph.py",
+        "studio/chapter_visual_requests.py",
+        "studio/chapter_state_requests.py",
+        "studio/run.py"
+      ],
+      "covers": "registered_stage_setup.Tests.test_registered_one_and_two_scene_selection: continuation maps original orders to exact current declarations, selected parents and guards on both initial and resumed chapter graphs"
+    },
+    "visual/picture": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/chapter_pipeline_requests.py",
+        "studio/chapter_registered_continuation.py",
+        "studio/department_stage_requests.py",
+        "studio/chapter_department_orders.py",
+        "studio/department_graph.py",
+        "studio/chapter_visual_requests.py",
+        "studio/chapter_state_requests.py",
+        "studio/run.py"
+      ],
+      "covers": "registered_stage_setup.Tests.test_registered_one_and_two_scene_selection: continuation maps original orders to exact current declarations, selected parents and guards on both initial and resumed chapter graphs"
+    },
+    "visual/guide": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/chapter_pipeline_requests.py",
+        "studio/chapter_registered_continuation.py",
+        "studio/department_stage_requests.py",
+        "studio/chapter_department_orders.py",
+        "studio/department_graph.py",
+        "studio/chapter_visual_requests.py",
+        "studio/chapter_state_requests.py",
+        "studio/run.py"
+      ],
+      "covers": "registered_stage_setup.Tests.test_registered_one_and_two_scene_selection: continuation maps original orders to exact current declarations, selected parents and guards on both initial and resumed chapter graphs"
+    },
+    "visual/xsheet": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/chapter_pipeline_requests.py",
+        "studio/chapter_registered_continuation.py",
+        "studio/department_stage_requests.py",
+        "studio/chapter_department_orders.py",
+        "studio/department_graph.py",
+        "studio/chapter_visual_requests.py",
+        "studio/chapter_state_requests.py",
+        "studio/run.py"
+      ],
+      "covers": "registered_stage_setup.Tests.test_registered_one_and_two_scene_selection: continuation maps original orders to exact current declarations, selected parents and guards on both initial and resumed chapter graphs"
+    },
+    "coordinator/approved-chapter-scene-completion": {
+      "state": "built",
+      "commit": "0ab8fe733dc1b1c6b6d9d56866e8d83198b9c339",
+      "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity automatic_stage_audit department_stage_bindings department_stage_requests stage_one_coverage character_stage_requests reader_stage_requests character_setup registered_stage_setup chapter_scene_record_checks",
+      "result": {
+        "exit": 0,
+        "passed": 62,
+        "total": 62
+      },
+      "files": [
+        "studio/chapter_scene_completion.py",
+        "studio/run.py",
+        "studio/department_graph.py",
+        "studio/registry.py",
+        "studio/gateset.py",
+        "studio/policy.py",
+        "studio/media_authority.py",
+        "studio/scene_runtime_receipts.py"
+      ],
+      "covers": "chapter_scene_record_checks.ChapterSceneRecord.test_runner_and_private_routing: chapter-scene coordinator, private gate, receipt and refusal of unsigned access, no live delivery claimed"
     }
   }
 }
