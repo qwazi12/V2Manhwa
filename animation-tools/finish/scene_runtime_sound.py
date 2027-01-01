@@ -111,7 +111,12 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,approved_med
     except Exception:
         if f.is_file() and not f.is_symlink() and f.read_bytes()==raw:f.unlink()
         raise
-    return dict(mode=MODE,diagnostic=True,output={**declared,'sha256':W.sha(raw)},production_release=False)
+    return receipt(declared,W.sha(raw),[pin for pin in (RT.pin(rec,i) for i in selected)],[pin for pin in (RT.pin(rec,i) for i in guards)])
+def receipt(declared,sha,selected,guards):
+    need(declared==declaration(declared['id']) and W.ishex(sha),'wrong exact runtime sound receipt')
+    need(roles(x['kind'] for x in selected if x['kind']!='code') and all(x['kind']=='code' for x in guards),'wrong runtime sound receipt roles')
+    need(len({x['id'] for x in selected+guards})==len(selected+guards),'duplicate runtime sound receipt role')
+    return dict(format=RULES,mode=MODE,diagnostic=True,output={**declared,'sha256':sha},selected=selected,guards=guards,production_release=False)
 
 def gate(c):
     a=c.m.d['artifacts'][c.id]

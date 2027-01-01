@@ -63,6 +63,30 @@ class Tests(unittest.TestCase):
                     else:z[9]['source_timing']['scenes'][0]['original_narrator_fragments'].pop()
                     with self.subTest(f=f):self.assertRaises((ValueError,KeyError,StopIteration),S.scope,*z)
                 print(n,d['location'],d['global_samples'],len(d['source_events']),len(x['original_narrator_local']['original_narrator_fragments']))
+    def test_declared_route_and_unsigned_roster(self):
+        from studio import run as RUN,department_graph as DG,media_authority as MA,policy,studio_app as APP,lineage as LIN
+        for ids in (['p','s','a'],['p','s','a','l']):
+            st=dict(id='snd',run=['{py}',S.WORKER,S.MODE],inputs=ids,makes=[S.declaration('o')],diagnostic=True)
+            self.assertEqual(RUN.coordinator_mode(st),S.MODE)
+            self.assertTrue(RUN.media_stage(st));self.assertIn(S.MODE,RUN.PRIVATE_GATE_READ_MODES)
+            self.assertEqual(DG.declaration(S.MODE,'snd',{'output_id':'o'})[2],st['makes'])
+            graph=dict(name='synthetic',stages=[st]);self.assertEqual(MA.roster(graph,['snd'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],S.MODE)
+            with self.assertRaises(MA.Refused):MA.narrator_graph_before_read(graph,S.W.canon(graph),None,None,RUN.coordinator_mode,RUN.MEDIA_MODES)
+            with self.assertRaises(APP.Held):APP.verify_data_graph(graph)
+            with tempfile.TemporaryDirectory() as td:
+                path=Path(td)/'project.json';path.write_bytes(S.W.canon(graph))
+                with patch.object(RUN,'load',side_effect=AssertionError('source tree accessed')),patch.object(RUN,'_run',side_effect=AssertionError('unauthorized runtime sound')):
+                    for q in ({},{'approved_media':True},{'approved_media':True,'media_authorization':{}}):
+                        report,status=RUN.run(path,quiet=True,**q);self.assertEqual(status,3);self.assertTrue(report['release']['blocked'])
+            roles=[S.RT.PLAN,S.RT.STAGE,'audio-intent',S.L.KIND][:len(ids)]
+            pins=[dict(id=i,kind=k,version=1,fp='a'*64,sha256='b'*64) for i,k in zip(ids,roles)]
+            o=st['makes'][0];files={o['path']:dict(sha256='e'*64,bytes=10)}
+            receipt=S.receipt(o,'e'*64,pins,[]);self.assertTrue(LIN.scene_runtime_sound_matches(st,receipt,files,list(reversed(pins)),[]))
+            bad=copy.deepcopy(receipt);bad['selected'][0]['version']=2;self.assertFalse(LIN.scene_runtime_sound_matches(st,bad,files,pins,[]))
+            for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['foreign']),dict(st,inputs=['p','s'])):
+                self.assertRaises(ValueError,RUN.coordinator_mode,bad)
+        self.assertTrue(S.roles([S.RT.PLAN,S.RT.STAGE,'audio-intent',S.L.KIND]))
+        self.assertFalse(S.roles([S.RT.PLAN,S.RT.STAGE,S.L.KIND,'audio-intent']))
     def test_no_private_scope(self):
         with patch.object(S.MA,'active',side_effect=S.MA.Refused('no owner scope')),patch.object(S.PC,'exact') as read,patch.object(S.TREE,'selected_tree') as tree:
             c=NS(m=NS(d={'artifacts':{'x':dict(kind=S.KIND,draft=True,version=1,sha256='a'*64,fp='b'*64)}}),id='x')

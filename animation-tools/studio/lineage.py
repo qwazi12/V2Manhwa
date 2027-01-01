@@ -483,6 +483,21 @@ def supplied_background_plate_matches(st,w,files,inputs,guards):
         return [q['kind'] for q in w['selected']]==SBA.PLATE_ROLES and [q['id'] for q in w['selected']]==st['inputs'] and w['source']==w['selected'][3] and w['adoption']==w['selected'][0] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def scene_runtime_sound_matches(st,w,files,inputs,guards):
+    """Private runtime sound metadata receipt, never PCM output.
+    The gate independently checks original bytes and signed reviewer under
+    exact current media scope; this only checks lineage/output identity."""
+    try:
+        from finish import scene_runtime_sound as N
+        o=st['makes'][0]
+        if st.get('diagnostic') is not True or st.get('run')!=['{py}',N.WORKER,N.MODE] or o!=N.declaration(o['id']):return False
+        if set(files)!={o['path']} or w!=N.receipt(o,files[o['path']]['sha256'],w['selected'],w['guards']):return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid receipt roster')
+            return {q['id']:q for q in rows}
+        return [q['id'] for q in w['selected'] if q['kind']!='code']==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards)
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def scene_local_narration_matches(st,w,files,inputs,guards):
     """Private local narrator timing metadata receipt, never PCM output.
     The gate independently checks original bytes and signed reviewer under
@@ -706,6 +721,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_FRAME_PROOF and (execution!='in-process-metadata' or not supplied_frame_proof_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied frame proof receipt missing or wrong')
     if RUN.coordinator_mode(st) in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (execution!='in-process-metadata' or not supplied_projection_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied projection receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (execution!='in-process-metadata' or not supplied_background_plate_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied plate materialization receipt missing or wrong')
+    if RUN.coordinator_mode(st)==RUN.SCENE_RUNTIME_SOUND_MODE and (execution!='in-process-metadata' or not scene_runtime_sound_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact private runtime sound timing receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SCENE_LOCAL_NARRATION_MODE and (execution!='in-process-metadata' or not scene_local_narration_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact private local narrator timing receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SCENE_NARRATION_REVIEW_MODE and (execution!='in-process-metadata' or not scene_narration_review_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact private reviewed narrator metadata receipt missing or wrong')
     if RUN.coordinator_mode(st)=='mouth-source-requirements' and (execution!='in-process-metadata' or not mouth_source_work_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact mouth source metadata receipt missing or wrong')
@@ -742,6 +758,7 @@ def broken(m,i,st):
     if mode==RUN.SUPPLIED_FRAME_PROOF and (a.get('draft') or not supplied_frame_proof_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied frame proof receipt missing or wrong'
     if mode in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (a.get('draft') or not supplied_projection_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied projection receipt missing or wrong'
     if mode==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (a.get('draft') or not supplied_background_plate_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied plate materialization receipt missing or wrong'
+    if mode==RUN.SCENE_RUNTIME_SOUND_MODE and (not a.get('draft') or not scene_runtime_sound_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact private diagnostic runtime sound timing receipt missing or wrong'
     if mode==RUN.SCENE_LOCAL_NARRATION_MODE and (not a.get('draft') or not scene_local_narration_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact private diagnostic local narrator timing receipt missing or wrong'
     if mode==RUN.SCENE_NARRATION_REVIEW_MODE and (not a.get('draft') or not scene_narration_review_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact private diagnostic reviewed narrator metadata receipt missing or wrong'
     if mode=='mouth-source-requirements' and (a.get('draft') or not mouth_source_work_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact mouth source metadata receipt missing or wrong'
