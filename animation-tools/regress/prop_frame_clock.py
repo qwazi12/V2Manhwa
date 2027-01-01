@@ -46,6 +46,22 @@ class FrameMetadata(unittest.TestCase):
         stages.append(root)
         ids.append(PC.source_outputs(root,self.home,F.PL.POLICY,F.DG.ROOT)[0]['id'])
         project=dict(name='inert',stages=stages,render_mode='ordinary-prop',fps=list(PC.RATES))
+        from studio import optical_profile as OPT
+        self.assertTrue(OPT.profile_issues(project))
+        # Supply the actual guarded request declaration. All predecessor
+        # descriptors are inert, and the graph is never executed.
+        stages.pop(0)
+        selected=[ids[1],ids[2],'exposure',ids[3],'pack']
+        guards=['proof','state','perf','reaction','intent','returns','back','chapter']
+        for i,k in zip(['exposure','pack']+guards,
+                ['xsheet','asset-pack','prop-continuity-production','approved-native-state-join',
+                 'source-performance-requirements','source-reaction-scope','native-obligation-intent',
+                 F.SB.PC.RETURN_KIND,'background-observation','approved-chapter-global-source-scope']):
+            stages.append(dict(id=i,department='layout',needs=[],
+                run=['{py}','studio/project_factory.py','fixture'],
+                makes=[dict(id=i,kind=k,path=i+'.json')]))
+        project=F.DG.extend(project,[dict(id=ids[0],mode=F.RP.MODE,needs=selected+guards,
+            inputs=selected,params=dict(output_id=ids[0],scoped=True))],self.home)['project']
         mode=F.SB.ACQ
         row=dict(id='one:'+mode,role=mode,coordinator=mode,department='visual-qc',many=True,
                  applicable=True,kinds={mode:1},order_sha256=PC.digest(self.scene))
