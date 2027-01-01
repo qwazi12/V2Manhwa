@@ -28,9 +28,14 @@ CAM={'camera','shot-plan','picture-plan','renderrequest','motion','stage'}
 PROP={'prop-render-work','prop-layer-scope','prop-raster-request-set','prop-layer-rgba','environment-prop-rgba','motion','stage','picture-plan','ordinary-prop-ledger'}
 SET={'background-layout','background-requests','background-observation','plate','environment-layer-rgba','environment-frame-plan','bloodshot-raster','ordinary-auxiliary-recipe','ordinary-auxiliary-paint','ordinary-prop-ledger','picture-plan'}
 SOUND={'sound-plan','sound-worker-report','local-sfx-stem-report','sound-master','local-sfx-master','shot-plan','narration-plan-timing','motion'}
+LIGHT={'environment-light-design','environment-light-intent','optical-physical-light-intent','optical-physical-light-proof','plate','bloodshot-raster','plan-2'}
+WEATHER={'air-roster','air-spec','air-tracks','wind-field','precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure','source-state-effects','native-effect-geometry','native-effect-style','plan-2'}
 CATS={
  'anatomy':BODY,'identity':BODY|SET,'prop':PROP,'contact':BODY|PROP,'composition':CAM|SET,'camera':CAM,'continuity':BODY|PROP|CAM,'source-story':CAM|{'plan-2'},'environment':SET,'palette':BODY|SET,'effects':SET|SOUND,'exposure':BODY|CAM,'occlusion':BODY|PROP|SET,
- 'identity-anatomy-attachments':BODY,'prop-world-continuity':PROP|SET,'source-story-camera-exposure':CAM|BODY|{'plan-2'},'narration-speech-sync':SOUND,'causal-effects-sync':SOUND|PROP,'audibility-quality-levels':SOUND,'unintended-silence-or-music':SOUND,'composite-continuity':BODY|CAM|PROP|SET}
+ 'identity-anatomy-attachments':BODY,'prop-world-continuity':PROP|SET,'source-story-camera-exposure':CAM|BODY|{'plan-2'},'narration-speech-sync':SOUND,'causal-effects-sync':SOUND|PROP,'audibility-quality-levels':SOUND,'unintended-silence-or-music':SOUND,'composite-continuity':BODY|CAM|PROP|SET,
+ # the continuity units of the full playback review (film/ordinary_prop_playback.py CONTINUITY)
+ **{k:BODY|PROP|SET|LIGHT|{'plan-2'} for k in ('planned-state-held','state-across-cut','state-on-return')},
+ 'planned-light-change':LIGHT,'planned-effects-weather':WEATHER|SOUND,'planned-occlusion':BODY|PROP|SET|{'ordinary-prop-scene-amodal-mask','ordinary-prop-amodal-complete'}}
 def pin(a):return PC.pin(a)
 
 def extract(job,rows,profile):
@@ -46,7 +51,7 @@ def extract(job,rows,profile):
             # AV cut/cue/speech units may span cuts. The shot must be
             # independently resolved later if not a single declared shot.
             shot=u.get('shot')
-            if (profile==AV.JOB and u['kind']!='playback') or (profile==VS.JOB and u['kind']=='cut-continuity'):shot=None
+            if (profile==AV.JOB and u['kind'] not in ('playback','finished-state') and not u['kind'].startswith('duty-')) or (profile==VS.JOB and u['kind']=='cut-continuity'):shot=None
             x=dict(profile=profile,unit=u['id'],unit_scope_sha256=u['scope_sha256'],index=index,rate=rate,frame=n,native_i=n*(240//rate),sample=d.get('sample'),shot=shot,category=d['category'],observed=d['observed'],source_unit=u.get('source'),source_kind=u['kind'])
             x['defect_sha256']=PC.digest(x);out.append(x)
     need(len({x['defect_sha256'] for x in out})==len(out),'duplicate review defect identity')
