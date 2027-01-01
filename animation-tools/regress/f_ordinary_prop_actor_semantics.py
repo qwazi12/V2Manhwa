@@ -17,7 +17,7 @@ def fixture(actor):
         c['rates'][str(r)]=[]
         for n,i in enumerate(range(0,20,240//r)):
             z=dict(n=n,i=i,shot='s',image_sha256=A.PC.digest([actor,r,n]));c['rates'][str(r)].append(z)
-            d=dict(format=A.RULES,kind=A.FRAME,candidate=cp,prop_complete=op,production_release=False,clock=dict(fps=[r,1],i=i,frame=n,shot='s'),image=dict(sha256=z['image_sha256']),actors=[dict(actor=actor)],body=dict(raw_picture_sha256=z['image_sha256'],findings=[],sockets={actor+':shoulder':dict(state='visible',residual=[0,0],radius=6.)}),mouths=[])
+            d=dict(format=A.RULES,kind=A.FRAME,candidate=cp,prop_complete=op,production_release=False,clock=dict(fps=[r,1],i=i,frame=n,shot='s'),image=dict(sha256=z['image_sha256']),actors=[dict(actor=actor)],body=dict(raw_picture_sha256=z['image_sha256'],findings=[],sockets={actor+':shoulder':dict(state='visible',residual=[0,0],radius=6.)}),mouths=[],speech_mode='narrator_only')
             rows.append((pin(A.FRAME,'frame-'+str(r)+'-'+str(n)),d))
     speech=dict(treatment=dict(mode='narrator_only',events=[]),events=[],tracks={})
     return m,c,cp,op,rows,speech
@@ -73,6 +73,48 @@ class T(unittest.TestCase):
             elif fault=='force':co['force_coverage'][0]['actor_force_owed']=False
             else:ff.vis['a.Lhand']=np.roll(z,4,axis=0)
             with self.assertRaises((ValueError,A.PC.Hold),msg=fault):A.whole_grip(q,ff,s,rr,co)
+    def test_wordless_no_narration_and_spoken_exact_source(self):
+        word=dict(format='audio-intent-1',narration='wordless');spoken=dict(word,narration='spoken')
+        none=dict(mode='no_source_speech',events=[]);silent=dict(mode='silent_source',events=[dict(event='talk')]);narr=dict(mode='narrator_only',events=[]);dia=dict(mode='diegetic_dialogue',events=[])
+        self.assertEqual(A.speech_disposition(none,word,False),('no_source_speech',False))
+        self.assertEqual(A.speech_disposition(silent,word,False),('silent_source',False))
+        for t in (none,narr,dia):self.assertEqual(A.speech_disposition(t,spoken,True),(t['mode'],True))
+        for t,i,n in ((none,word,True),(none,spoken,False),(silent,spoken,True),(narr,word,False),(dia,word,False)):
+            with self.assertRaises(ValueError):A.speech_disposition(t,i,n)
+        for mode in ('no_source_speech','silent_source'):
+            m,c,cp,op,rows,_=fixture('quiet')
+            for _,d in rows:d['speech_mode']=mode
+            speech=dict(treatment=dict(mode=mode,events=[]),events=[],tracks={})
+            self.assertEqual(A.sequence_data(m,c,cp,op,rows,speech)['speech']['covered'],0)
+            rows[0][1]['mouths']=[dict(scope={})]
+            with self.assertRaises(ValueError):A.sequence_data(m,c,cp,op,rows,speech)
+    def test_spoken_narration_without_dialogue_still_reviewed(self):
+        p=dict(format='plan-2');t=dict(mode='no_source_speech',events=[]);intent=dict(format='audio-intent-1',narration='spoken');ids={'plan-2':'p','narration':'n'}
+        with patch.object(A.SP,'treatment',return_value=t),patch.object(A.SP,'reviewed_voice',return_value=(p,dict(witness=dict(review=dict(diegetic=[]))),'timing')) as review:
+            z=A.speech_source(None,ids,p,intent);review.assert_called_once_with(None,'p','n');self.assertEqual(z['tracks'],{})
+        with patch.object(A.SP,'treatment',return_value=t),patch.object(A.SP,'reviewed_voice',return_value=(p,dict(witness=dict(review=dict(diegetic=['foreign']))),'timing')):
+            with self.assertRaises(ValueError):A.speech_source(None,ids,p,intent)
+        with patch.object(A.SP,'treatment',return_value=t),patch.object(A.SP,'reviewed_voice',side_effect=AssertionError('wordless narrator accessed')):
+            self.assertEqual(A.speech_source(None,{'plan-2':'p'},p,dict(intent,narration='wordless'))['tracks'],{})
+        with self.assertRaises(ValueError):A.assert_no_guard_narration({'n':(None,dict(kind='narration'))},['n'],{})
+    def test_no_actor_no_raw_review_or_narration_required(self):
+        from types import SimpleNamespace
+        keys=A.COMMON|{A.B.FRAME};rec={k:(None,dict(kind=k)) for k in keys}
+        self.assertEqual(set(A.grouped(rec,list(rec),A.FRAME)),keys)
+        d=dict(body=dict(findings=[]),actors=[],mouths=[]);f=dict(expected=dict(parts=[]));a=dict(associated={})
+        with patch('studio.art_terminal_verifier.signed',side_effect=AssertionError('orphan reviewer called')):
+            self.assertTrue(A.review_frame(SimpleNamespace(),'frame',d,None,f,a))
+    def test_exact_actor_sequence_guard(self):
+        from types import SimpleNamespace
+        good=dict(id='sequence',kind=A.SEQUENCE,version=2,fp='a'*64,sha256='b'*64,draft=False)
+        ref={k:good[k] for k in ('id','version','fp','sha256')};m=SimpleNamespace(d=dict(artifacts={'sequence':good}));a=dict(parents=[],guard_parents=[ref])
+        with patch('gateset.witness_rows',return_value=[dict(rule='OPAS-02',verdict='PASS')]):
+            self.assertEqual(A.B.sequence_guard(m,a),'sequence')
+            with self.assertRaises(A.PC.Hold):A.B.sequence_guard(m,dict(parents=[],guard_parents=[]))
+            with self.assertRaises(ValueError):A.B.sequence_guard(m,dict(parents=[dict(id='sequence')],guard_parents=[]))
+            with self.assertRaises(ValueError):A.B.sequence_guard(m,dict(parents=[],guard_parents=[dict(ref,version=1)]))
+        with patch('gateset.witness_rows',return_value=[]):
+            with self.assertRaises(A.PC.Hold):A.B.sequence_guard(m,a)
     def test_no_actual_review_and_no_private_read(self):
         with patch.object(A.CW,'selected_tree',side_effect=AssertionError('private source read')):
             for mode in A.MODES:

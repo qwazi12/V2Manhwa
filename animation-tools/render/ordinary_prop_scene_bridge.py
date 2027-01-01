@@ -32,7 +32,7 @@ def groups(rec,selected,mode):
     by={}
     for i in selected:by.setdefault(rec[i][1]['kind'],[]).append(i)
     extra={NRA.CAP} if mode==ACQ else {ACQ} if mode==FRAME else {FRAME,'ordinary-prop-visual-video'}
-    need(COMMON|extra<=set(by)<=COMMON|extra|(set(MASKS) if mode in (FRAME,RENDERED) else set()),'missing/foreign full prop scene proof roles; legacy actor masks are not transferable')
+    need(COMMON|extra<=set(by)<=COMMON|extra|(set(MASKS) if mode==FRAME else set()),'missing/foreign full prop scene proof roles; legacy actor masks are not transferable')
     need(all(len(by[k])==1 for k in COMMON|({NRA.CAP} if mode==ACQ else {ACQ} if mode==FRAME else set())),'duplicate prop scene role')
     return by
 def live_gate(m,rec,i,key,rule,required=None):
@@ -196,26 +196,77 @@ def coverage(candidate_pin,complete_pin,request,candidate,complete,entries):
     wait(set(units)==set(owed),'missing whole-scene proof at one or more native frames')
     return [units[k] for k in sorted(units)]
 
+def sequence_guard(m,a):
+    """Exact current guard-only OPAS-02, never an actor proof renamed rendered
+    or an omitted/draft/replayed/stale semantic ancestor."""
+    from render import ordinary_prop_actor_semantics as AS
+    from gateset import witness_rows
+    A=m.d['artifacts'];direct=set(PC.selected(a));refs=[r for r in a.get('guard_parents',[]) if A[r['id']]['kind']==AS.SEQUENCE]
+    need(not any(A[i]['kind']==AS.SEQUENCE for i in direct),'actor sequence must be exact separate guard, not a replacement picture role')
+    wait(len(refs)==1,'current exact independently measured whole actor sequence guard missing')
+    r=refs[0];q=A[r['id']]
+    need(not q.get('draft') and all(r[k]==q[k] for k in ('version','fp','sha256')),'stale or diagnostic independently measured actor sequence guard')
+    rows=witness_rows(m,r['id'],q['version'],q['fp'],'actor-sequence-semantics',AS.RULES)
+    wait(rows and {x['rule'] for x in rows if x['verdict']=='PASS'}=={'OPAS-02'} and all(x['verdict']=='PASS' for x in rows),'current independent actual actor sequence gate witness unavailable')
+    return r['id']
+
+def rendered_sources(c,m,rec,selected,guards,o):
+    """Future read-only aggregate boundary. Verify complete exact sequence
+    guard AND same-candidate source frames/visual clips before explicitly
+    holding the remaining whole-film scene/semantic review."""
+    from render import ordinary_prop_actor_semantics as AS
+    from film import ordinary_prop_visual_video as VV
+    from types import SimpleNamespace
+    MA.active(RENDERED);need(o==declaration(RENDERED,o['id']),'foreign exact final scene output')
+    # Before stage output registration use exact current declared selected +
+    # guard pin roster, never claim a witness for this not-yet-created output.
+    proposed=dict(parents=[dict(id=i) for i in selected],guard_parents=[{k:rec[i][1][k] for k in ('id','version','fp','sha256')} for i in guards])
+    ai=sequence_guard(m,proposed)
+    need(ai in guards and ai not in selected,'actor sequence guard is not exact current selected scope')
+    HA.require_read_scope(m,c.project,ai,AS.WORKER,AS.SEQUENCE)
+    ctx=native_context(c,m,rec,selected,guards,RENDERED);ids=ctx['ids'];by=ctx['by']
+    q=rec[ai][1];D=RPV.jd(rec,ai)
+    need(D['format']==AS.RULES and D['kind']==AS.SEQUENCE and D['production_release'] is False and D['coverage']['authority']=='EXACT_CURRENT_ACTOR_BODY_FACE_HAND_AND_SOURCE_MOUTH_SEQUENCE_SCOPE_ONLY_NO_WHOLE_FILM_RELEASE','foreign actor semantic sequence authority')
+    for k in (PP.CANDIDATE,OPA.ALL,'motion','camera','picture-plan'):
+        need(D['inputs'][k]==PC.pin(rec[ids[k]][1]),'foreign actor sequence current exact source role '+k)
+    direct=set(PC.selected(q));expected=set(by[FRAME]);actual=set()
+    for p in D['coverage']['frames']:
+        i=p['id'];need(i in direct and p==PC.pin(rec[i][1]) and p['kind']==AS.FRAME,'foreign exact independently reviewed actor frame pin')
+        d=RPV.jd(rec,i);f=d['inputs'][FRAME];need(f['id'] in expected and f==PC.pin(rec[f['id']][1]) and f['id'] not in actual,'actor sequence proof belongs to another source frame or duplicates it');actual.add(f['id'])
+    wait(actual==expected,'complete exact independently reviewed actor sequence/current scene frame relation missing')
+    rows=coverage(PC.pin(rec[ids[PP.CANDIDATE]][1]),PC.pin(rec[ids[OPA.ALL]][1]),ctx['q'],ctx['candidate'],ctx['prop_complete'],[(PC.pin(rec[i][1]),RPV.jd(rec,i)) for i in by[FRAME]])
+    need(D['coverage']['required']==len(rows),'actor sequence coverage count differs')
+    for i in by[FRAME]:live_gate(m,rec,i,'scene-frame',RULES,['OPS-02'])
+    videos={}
+    for i in by[VV.MODE]:
+        HA.require_read_scope(m,c.project,i,VV.WORKER,VV.MODE);live_gate(m,rec,i,'delivered',VV.RULES,['PVV-01'])
+        z=rec[i][1];want={ids[k] for k in (PP.CANDIDATE,OPA.ALL,'motion')};need(want<=set(PC.selected(z)),'foreign exact verified visual clip scope')
+        d=[o for s in c.project['stages'] for o in s['makes'] if o['id']==i];need(len(d)==1,'exact verified prop visual clip declaration');v=VV.declaration(d[0]);need(v['fps'] not in videos,'duplicate prop visual clip rate');videos[v['fps']]=PC.pin(z)
+    wait(set(videos)=={24,48,60},'missing exact independently decoded visual-only clip at delivery rate')
+    return dict(actor_sequence=PC.pin(q),frames=rows,visuals=videos,production_release=False)
+
 def require_final(m,candidate_id,rendered_id,request_id):
     """Strict future mux/final admission; currently no whole-picture PASS
     producer exists. Called before any media processing, even when metadata
     claims completion. The prop-only OPA result cannot authorize a movie."""
     A=m.d['artifacts'];a=A[rendered_id];need(a['kind']==RENDERED and A[candidate_id]['kind']==PP.CANDIDATE and A[request_id]['kind']=='renderrequest','foreign explicit prop final roles')
     direct=set(PC.selected(a));need({candidate_id,request_id}<=direct,'prop final roles lack exact selected lineage')
-    ids=[i for i in direct if A[i]['kind']==OPA.ALL];need(len(ids)==1,'exact complete prop evidence required')
+    ids=[i for i in direct if A[i]['kind']==OPA.ALL];need(len(ids)==1,'exact complete prop evidence required');sequence_guard(m,a)
     from gateset import witness_rows
     need(not a.get('draft'),'draft prop scene proof')
     rows=witness_rows(m,rendered_id,a['version'],a['fp'],'scene-rendered',RULES)
     wait(rows and {r['rule'] for r in rows if r['verdict']=='PASS'}=={'OPS-03'} and all(r['verdict']=='PASS' for r in rows),'complete independent actor/scene/frame/semantic proof not available')
     # Current code has no independent actor/empty-plate route for this
     # candidate type; do not permit an externally manufactured PASS.
-    raise PC.Hold('prop candidate final scope held: independently qualified actor amodal, empty plate, face/hand/mouth and whole-body sequence replay not wired')
+    raise PC.Hold('prop candidate final scope held: whole-film source/scene semantic and independent decoded picture approval not wired')
 
 def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
     need(approved_media is True,'explicit signed private whole prop scene media scope required');MA.active(mode);MA.require(m,project,mode,declared)
     need(mode in MODES,'unsupported prop scene mode')
-    if mode==RENDERED:raise PC.Hold('whole final actor/face/hand/lip and temporal semantic verification not available for actual prop candidate')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    if mode==RENDERED:
+        rendered_sources(c,live,rec,selected,guards,declared)
+        raise PC.Hold('all source actor/frame/visual scope bound, whole-film independent source/story/scene/decoded picture semantic proof still required')
     if mode==ACQ:d=acquire_frame(c,live,rec,selected,guards,declared)
     else:
         from render.ordinary_prop_scene_media import frame_record
@@ -228,8 +279,10 @@ def gate(c):
     a=c.m.d['artifacts'][c.id];mode=a['kind'];rule={ACQ:'OPS-01',FRAME:'OPS-02',RENDERED:'OPS-03'}[mode]
     try:
         MA.active(mode);HA.require_read_scope(c.m,c.project,c.id,WORKER,mode);o=output_decl(c,c.id,mode)
-        if mode==RENDERED:raise PC.Hold('independent full-scene body/face/hand/lip and temporal semantic review not wired; prop-only evidence cannot substitute')
         rec=PC.exact(c.m,c,c.id);d=RPV.jd(rec,c.id);selected=[i for i in PC.selected(a) if rec[i][1]['kind']!='code'];guards=PC.guarded(a)
+        if mode==RENDERED:
+            rendered_sources(c,c.m,rec,selected,guards,o)
+            raise PC.Hold('current actor/frame/visual scope verified; separate actual whole-film source/story/scene/decoded picture semantic proof not wired')
         if mode==ACQ:
             acquire_frame(c,c.m,rec,selected,guards,o,old=d)
             return [finding(c,rule,'PASS','actual independently acquired full flattened scene; no amodal or semantic approval')]

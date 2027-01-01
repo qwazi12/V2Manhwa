@@ -20,7 +20,8 @@ RULES='ordinary-prop-actor-semantics-1';WORKER='render/ordinary_prop_actor_seman
 REVIEW='ordinary-prop-body-raw-observation';REVIEW_RULE=REVIEW+'-1'
 MODES=(FRAME,SEQUENCE)
 need=PC.need;wait=PC.wait
-COMMON={PP.CANDIDATE,OPA.ALL,'plan-2','stage','motion','camera','picture-plan','audio-intent','narration'}
+COMMON={PP.CANDIDATE,OPA.ALL,'plan-2','stage','motion','camera','picture-plan','audio-intent'}
+OPTIONAL='narration'
 MULTI={'asset-pack','skeleton',CAL.KIND}
 def declaration(mode,id,clock=None):
     need(mode in MODES and PC.AD.ident(id),'foreign actor semantic declaration');o=dict(id=id,kind=mode,path=id+'/'+mode+'.json')
@@ -34,9 +35,10 @@ def grouped(rec,selected,mode):
     for i in selected:
         if rec[i][1]['kind']!='code':g.setdefault(rec[i][1]['kind'],[]).append(i)
     if mode==FRAME:
-        base=COMMON|{B.FRAME};need(base|{'skeleton','asset-pack'}<=set(g)<=base|MULTI and all(len(g[k])==1 for k in base),'exact actual frame/plan/camera/cast/source speech and calibration roles required')
+        base=COMMON|{B.FRAME};need(base<=set(g)<=base|MULTI|{OPTIONAL} and all(len(g[k])==1 for k in base) and len(g.get('asset-pack',[]))==len(g.get('skeleton',[])),'exact actual frame/plan/camera/cast/source speech and calibration roles required')
     else:
-        base=COMMON|{FRAME};need(set(g)==base and all(len(g[k])==1 for k in COMMON) and g[FRAME],'exact complete frame-semantic evidence roster')
+        base=COMMON|{FRAME};need(base<=set(g)<=base|{OPTIONAL} and all(len(g[k])==1 for k in COMMON) and g[FRAME],'exact complete frame-semantic evidence roster')
+    need(len(g.get(OPTIONAL,[]))<=1,'duplicate narration input')
     return g
 
 def current_mask(m,rec,frame_id,d):
@@ -126,14 +128,33 @@ def body_observation(d,frame,scope,raw):
         q=owed[x['id']];a=d['associated'][x['id']];need(x['name']==q['name'] and x['side']==q['side'] and x['region']==a['region'] and type(x['visible_pixels']) is int and x['visible_pixels']==PV.area(a['runs']),'wrong actual body identity, side, region or visible coverage');rows[x['id']]=x
     need(set(rows)==set(owed),'incomplete actual independently observed visible body group');return True
 
+def speech_disposition(treatment,intent,has_narration):
+    """Exact narrated vs wordless intent; source silence does not authorize
+    lip movement or an invented audible track."""
+    need(intent.get('format')=='audio-intent-1' and intent.get('narration') in ('spoken','wordless'),'missing exact source audio intent')
+    mode=treatment['mode'];spoken=intent['narration']=='spoken'
+    need(spoken==has_narration,'spoken source requires exact narration; wordless source forbids narration')
+    if mode in ('narrator_only','diegetic_dialogue'):need(spoken,'spoken source speech treatment cannot use wordless intent')
+    elif mode=='silent_source':need(not spoken,'silent source speech must be wordless')
+    else:need(mode=='no_source_speech' and not treatment['events'],'source speech disposition absent or contradictory')
+    return mode,spoken
+
 def speech_source(m,roles,plan,intent):
-    t=SP.treatment(plan,intent)
-    if t['mode']=='no_source_speech':
-        need(not t['events'],'source dialogue omitted');return dict(treatment=t,events=[],tracks={})
-    return SP.derive_registered(m,[roles[k] for k in ('plan-2','stage','motion','audio-intent','narration')])
+    t=SP.treatment(plan,intent);mode,spoken=speech_disposition(t,intent,OPTIONAL in roles)
+    if not spoken:
+        # Source semantic obligations remain in the source reader and shot
+        # gates. Silence never implies an audible speaker or lip proof.
+        return dict(treatment=t,events=t['events'],tracks={},authority='WORDLESS_SOURCE_NO_AUDIBLE_OR_LIP_CLAIMS')
+    if mode=='no_source_speech':
+        p,proof,_=SP.reviewed_voice(m,roles['plan-2'],roles[OPTIONAL]);need(PC.same(p,plan) and not proof['witness']['review'].get('diegetic'),'actual reviewed spoken narration differs or includes unauthorized diegetic speech')
+        return dict(treatment=t,events=[],tracks={},authority='APPROVED_NARRATION_NO_SOURCE_DIALOGUE_OR_LIP_CLAIMS')
+    return SP.derive_registered(m,[roles[k] for k in ('plan-2','stage','motion','audio-intent',OPTIONAL)])
+
+def assert_no_guard_narration(rec,guards,ids):
+    need(not any(rec[i][1]['kind']==OPTIONAL and i!=ids.get(OPTIONAL) for i in guards),'guard-only or foreign narration cannot substitute for exact selected audio intent role')
 
 def scope_frame(c,m,rec,selected,guards,o):
-    MA.active(*MODES);g=grouped(rec,selected,FRAME);PC.approved(c,m,[*selected,*guards]);ids={k:g[k][0] for k in COMMON|{B.FRAME}}
+    MA.active(*MODES);g=grouped(rec,selected,FRAME);PC.approved(c,m,[*selected,*guards]);ids={k:g[k][0] for k in COMMON|{B.FRAME}|({OPTIONAL} if OPTIONAL in g else set())};assert_no_guard_narration(rec,guards,ids)
     fi=ids[B.FRAME];a=rec[fi][1];HA.require_read_scope(m,c.project,fi,B.WORKER,B.FRAME);B.live_gate(m,rec,fi,'scene-frame',B.RULES,['OPS-02'])
     d=RPV.jd(rec,fi);need(d['candidate']==PC.pin(rec[ids[PP.CANDIDATE]][1]) and d['prop_complete']==PC.pin(rec[ids[OPA.ALL]][1]) and not d['production_release'],'foreign actual frame candidate or prop force/amodal scope')
     need(o==declaration(FRAME,o['id'],d['clock']),'foreign exact semantic frame output clock')
@@ -144,7 +165,7 @@ def scope_frame(c,m,rec,selected,guards,o):
     plan,stage,motion,camera,picture,intent=[read(ids[k]) for k in ('plan-2','stage','motion','camera','picture-plan','audio-intent')]
     need(stage['source']['plan_sha256']==plan['plan_sha256'] and motion['parents']['stage']==W.sha(W.canon(stage)) and ids['plan-2'] in m._upstream(ids['stage']) and ids['stage'] in m._upstream(ids['motion']),'detached actual source to motion')
     for k in ('motion','camera','picture-plan'):need(ids[k]==j['context']['ids'][k] and ids[k] in PC.selected(a),'foreign actual selected frame source '+k)
-    identity=CEL.actor_scope(c,m,rec,ids['motion'],motion);packs=AP.pack_rows(m,rec,ids['motion'],motion,fi,g['asset-pack'],identity,read);skels=AP.rig_rows(m,rec,ids['motion'],motion,g['skeleton'],identity,read)
+    identity=CEL.actor_scope(c,m,rec,ids['motion'],motion);packs=AP.pack_rows(m,rec,ids['motion'],motion,fi,g.get('asset-pack',[]),identity,read);skels=AP.rig_rows(m,rec,ids['motion'],motion,g.get('skeleton',[]),identity,read);need(set(skels)=={v['id'] for v in plan['characters']},'approved actual cast/rig roster differs from source')
     C,interval=MF.clock(motion,frame);i=frame['i'];cams=[v for v in camera['samples'][frame['shot']] if v['i']==i];need(len(cams)==1,'missing exact native frame camera')
     V=PS.View(plan);states=V.state_at(int(Fraction(i)*Fraction(*plan['fps'])/C.hz))['people'];mask=current_mask(m,rec,fi,d);actors=[]
     for actor,(sj,sk) in sorted(skels.items()):
@@ -160,7 +181,7 @@ def scope_frame(c,m,rec,selected,guards,o):
     speech=speech_source(m,ids,plan,intent);actual={(frame['fps'][0],frame['frame']):dict(shot=frame['shot'],i=i,image_sha256=d['image']['sha256'])}
     # Exact PCM intersection: narrator-only never receives mouth proof.
     mode=speech['treatment']['mode'];mouths=[];used=set()
-    if mode in ('narrator_only','no_source_speech'):need(not speech['tracks'] and not g.get(CAL.KIND),'narrator/no speech cannot animate visible lips')
+    if mode in ('narrator_only','no_source_speech','silent_source'):need(not speech['tracks'] and not g.get(CAL.KIND),'narrator/wordless/no source speech cannot authorize audible or diegetic lip claims')
     else:
         wait(mode=='diegetic_dialogue','unresolved source speech disposition')
         for e in speech['events']:
@@ -220,7 +241,7 @@ def sequence_data(motion,candidate,candidate_pin,prop_pin,rows,speech):
         q=d['clock'];k=q['fps'][0],q['frame'];need(q['fps']==[k[0],1] and k in actual and k not in seen,'duplicate/foreign semantic native frame')
         z=actual[k];need(q['i']==z['i'] and q['shot']==z['shot'] and d['image']['sha256']==z['image_sha256'],'actual actor semantic source picture changed')
         cast=[x['actor'] for x in d['actors']];need(len(cast)==len(set(cast)) and set(cast)==set(motion['samples'][q['i']]['actors']),'actual semantic frame cast omitted or substituted')
-        need(d['body']['raw_picture_sha256']==z['image_sha256'],'source pixels differ from actual body measurement')
+        need(d['body']['raw_picture_sha256']==z['image_sha256'] and d['speech_mode']==speech['treatment']['mode'],'source pixels or actual audio disposition differ from frame measurement')
         for f in d['body']['findings']:
             if f['verdict']=='FAIL':raise ValueError('actual actor body topology failed')
             wait(f['verdict']=='PASS','unresolved actual actor body topology')
@@ -238,14 +259,17 @@ def sequence_data(motion,candidate,candidate_pin,prop_pin,rows,speech):
                 v['baseline']=old.get('baseline',old['residual']);v['baseline_radius']=old.get('baseline_radius',old['radius'])
             now[ent]=v
         prior[key]=(k[1],now)
-    m=MC.coverage(speech,motion,candidate,mouths,rates=[24,48,60])
+    if speech['treatment']['mode']=='silent_source':
+        need(not speech['tracks'] and not mouths,'silent source cannot claim audible/visible-speaking mouth proof')
+        m=dict(mode='silent_source',required=0,covered=0,proofs=[],holds=[],authority='EXPLICIT_SILENT_SOURCE_NO_LIP_OR_AUDIO_CLAIMS_NOT_STORY_OR_SOUND_APPROVAL')
+    else:m=MC.coverage(speech,motion,candidate,mouths,rates=[24,48,60])
     return dict(frames=[seen[k][0] for k in sorted(seen)],required=len(actual),comparable_socket_transitions=checked,speech=m,authority='EXACT_CURRENT_ACTOR_BODY_FACE_HAND_AND_SOURCE_MOUTH_SEQUENCE_SCOPE_ONLY_NO_WHOLE_FILM_RELEASE')
 
 def derive_sequence(c,m,rec,selected,guards):
-    MA.active(SEQUENCE);g=grouped(rec,selected,SEQUENCE);PC.approved(c,m,[*selected,*guards]);ids={k:g[k][0] for k in COMMON};rows=[]
+    MA.active(SEQUENCE);g=grouped(rec,selected,SEQUENCE);PC.approved(c,m,[*selected,*guards]);ids={k:g[k][0] for k in COMMON|({OPTIONAL} if OPTIONAL in g else set())};assert_no_guard_narration(rec,guards,ids);rows=[]
     for i in g[FRAME]:
         a=rec[i][1];HA.require_read_scope(m,c.project,i,WORKER,FRAME);B.live_gate(m,rec,i,'actor-frame-semantics',RULES,['OPAS-01'])
-        d=RPV.jd(rec,i);need(all(d['inputs'][k]==PC.pin(rec[j][1]) for k,j in ids.items()),'foreign current sequence source role')
+        d=RPV.jd(rec,i);need(set(d['inputs'])==set(ids)|{B.FRAME} and all(d['inputs'][k]==PC.pin(rec[j][1]) for k,j in ids.items()),'foreign current sequence source or narration role')
         rows.append((PC.pin(a),d))
     candidate,motion,plan,intent=[RPV.jd(rec,ids[k]) for k in (PP.CANDIDATE,'motion','plan-2','audio-intent')]
     s=speech_source(m,ids,plan,intent)
