@@ -63,6 +63,8 @@ SINGLE={
  'approved-wind-contract':(RUN.APPROVED_WIND_WORKER,'world','wind-contract','wind-contract.json'),
  'approved-wind-pin':(RUN.APPROVED_WIND_WORKER,'world','wind-pin','wind-pin.json'),
  'approved-wind-field':(RUN.APPROVED_WIND_WORKER,'world','wind-field','wind-field.json'),
+ 'precipitation-model-request':(RUN.PRECIP_MODEL_WORKER,'world','precipitation-model-request','precipitation-model-request.json'),
+ 'precipitation-model-qualification':(RUN.PRECIP_MODEL_WORKER,'world','precipitation-model-qualification','precipitation-model-qualification.json'),
  'air-model-calibration-request':(RUN.AIR_MODEL_WORKER,'world','air-model-calibration-request','air-model-calibration-request.json'),
  'air-model-calibration':(RUN.AIR_MODEL_WORKER,'world','air-model-calibration','air-model-calibration.json'),
  'world-source-evidence-adopt':(RUN.NATIVE_WSP_WORKER,'world','world-source-evidence','world-source-evidence.json'),
@@ -499,6 +501,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             if mode==RUN.NATIVE_WSP_MODE:
                 need(all(cnt[k]==1 for k in ('story-source','story-reading','plan-2','stage')) and cnt['motion']<=1 and cnt['data']>=2 and not guard,'exact typed source/reading/plan/stage, raw target and signed packet plus claim evidence selected')
             else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'data':1,'world-source-evidence':1}) and guard==Counter({'approved-continuity-compile':1}),'exact reviewed raw directive and continuity guard roles')
+        if mode in RUN.PRECIP_MODEL_MODES:
+            from world import precipitation_model_qualification as PM
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
+            if mode==PM.REQUEST:need(cnt.pop('skeleton',0)>0 and cnt==Counter(PM.BASE.values()) and set(selected)==available,'exact current finite model, source, wind, AIR and measured rig roster')
+            else:need(cnt==Counter({PM.REQUEST:1,'data':2}) and set(selected)==available,'exact reviewed documentary precipitation model request/reference/packet')
         if mode in RUN.AIR_MODEL_MODES:
             from world import air_model_qualification as AQ
             from collections import Counter

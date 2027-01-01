@@ -213,6 +213,11 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('source-ambient-response','world','source-ambient-response',direct=('source-normalized','reading-comparison','plan','motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin','ambient-response-request'),mode='diagnostic',optional=True,workers=('world/source_ambient_response.py',))
     weather=('source-normalized','reading-comparison','plan','motion','wind-source','wind-contract','wind-pin','wind-field')
     r('precipitation-author-source','world','data',mode='source',optional=True)
+    if native:
+        r('precipitation-model-request','world','precipitation-model-request',direct=(*weather,'stage','air-tracks','air-model-calibration','precipitation-author-source',*rigs),optional=True,workers=('world/precipitation_model_qualification.py',))
+        r('precipitation-model-reference','world','data',mode='source',optional=True)
+        r('precipitation-model-review-packet','world','data',mode='source',optional=True)
+        r('precipitation-model-qualification','world','precipitation-model-qualification',direct=('precipitation-model-request','precipitation-model-reference','precipitation-model-review-packet'),optional=True,workers=('world/precipitation_model_qualification.py',))
     r('precipitation-authoring','world','precipitation-authoring',direct=('precipitation-author-source','source-normalized','reading-comparison','plan'),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
     r('precipitation-spec','world','precipitation-spec',direct=(*weather,'precipitation-authoring'),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
     r('precipitation-tracks','world','precipitation-tracks',direct=(*weather,'precipitation-spec'),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
@@ -446,6 +451,7 @@ GATE_FLOOR={
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
+ 'precipitation-model-request':{'precipitation-model-request'},'precipitation-model-qualification':{'precipitation-model-qualification'},
  'precipitation-contact-budget':{'contact-budget'},
  'precipitation-authoring':{'author','source-authority'},'precipitation-spec':{'spec','source-authority'},'precipitation-tracks':{'transport','physical-execution'},'precipitation-exposure':{'exposure','physical-execution'},
  'background-projection-preflight':{'background-projection-preflight','actual-raster'},'native-raster-plan':{'native-raster-plan','materialization'},
@@ -582,6 +588,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
+    if role in ('precipitation-model-request','precipitation-model-qualification'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
     if (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
     if character_mode!='supplied':

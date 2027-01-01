@@ -216,6 +216,9 @@ from world import approved_continuity_compile as ACC
 def duck_intent_gate(c):
     from finish import local_sfx_ducking as D
     return D.gate(c)
+def precipitation_model_gate(c):
+    from world import precipitation_model_qualification as PM
+    return PM.gate(c)
 def air_model_gate(c):
     from world import air_model_qualification as AQ
     return AQ.gate(c)
@@ -259,6 +262,8 @@ ROUTES={
  'approved-source-continuity':{'approved-source-continuity':(CR.source,CONT_CODE+['studio/plan_compilation.py','finish/production_cels.py','finish/production_cel_worker.py'])},
  'approved-continuity-authoring':{'approved-continuity-authoring':(CR.author,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py']),'source-authority':(CAUTH.gate,CONT_CODE+['studio/signer.py','finish/production_cels.py','world/actor_state.py'])},
  ACC.KIND:{'approved-continuity-compile':(ACC.gate,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py'])},
+ 'precipitation-model-request':{'precipitation-model-request':(precipitation_model_gate,['world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','world/source_proof.py','studio/source_normalization.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py'])},
+ 'precipitation-model-qualification':{'precipitation-model-qualification':(precipitation_model_gate,['world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','world/source_proof.py','studio/source_normalization.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py'])},
  'air-model-calibration-request':{'air-model-request':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'air-model-calibration':{'air-model-qualification':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'prop-layer-scope':{'prop-layer-scope':(prop_layer_scope_gate,['render/prop_layer_scope.py','render/prop_render_work.py','world/prop_continuity.py','render/raster_provenance.py','render/request.py','finish/production_cels.py','studio/media_authority.py'])},
