@@ -17,6 +17,9 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'ordinary-prop-master-intent/prop-master-intent':('film/ordinary_prop_master.py','OPM-01'),
+    'ordinary-prop-mixed-master/prop-master-candidate':('film/ordinary_prop_master.py','OPM-02'),
+    'ordinary-prop-master-decoded/prop-master-decoded':('film/ordinary_prop_master.py','OPM-03'),
     'ordinary-prop-visual-story-jobs/visual-story-jobs':('render/ordinary_prop_visual_story_review.py','OVS-01'),
     'ordinary-prop-visual-story-review/visual-story-review':('render/ordinary_prop_visual_story_review.py','OVS-02'),
     'ordinary-prop-actor-frame-semantics/actor-frame-semantics':('render/ordinary_prop_actor_semantics.py','OPAS-01'),
