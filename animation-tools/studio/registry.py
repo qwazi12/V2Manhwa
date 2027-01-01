@@ -78,6 +78,7 @@ SUITES = {
     'sound_cause_completeness':'regress/sound_cause_completeness.py',
     'actor_perception':'regress/actor_perception.py',
     'runtime_identity':'regress/runtime_identity.py',
+    'f_cel_review_identity':'regress/f_cel_review_identity.py',
     'native_asset_coverage':'regress/native_asset_coverage.py',
     'native_sound_coverage':'regress/native_sound_coverage.py',
     'optical_light_request':'regress/optical_light_request.py',
@@ -1272,7 +1273,17 @@ class Registry:
         fits only one rule or is spelled out in full. A bare name two families use is settled by the gate, or not at all"""
         hits = [self.by_id[name]] if name in self.by_id else [r for r in self.rules if r.get('emits') == name]
         if gate:
-            hits = [r for r in hits if gate in {r.get('gate'), r.get('family')} | (self.own.get(checker_file(r)) or self.said_by.get(checker_file(r), set()))]
+            def emitters(r):
+                f=checker_file(r)
+                # Rendered findings are emitted by the trusted native visual
+                # and optical part wrappers, not every helper that imports
+                # rendered.finding/stamp_all (soundtrack, camera, narration).
+                # This is an explicit rule-family route, not file-level
+                # transitive dependency authority.
+                if f=='gates/rendered.py' and r.get('id','').startswith('RND-'):
+                    return {'rendered','optical-rnd'}
+                return {r.get('gate'),r.get('family')} | (self.own.get(f) or self.said_by.get(f,set()))
+            hits = [r for r in hits if gate in emitters(r)]
         return hits[0]['id'] if len(hits) == 1 else None
 
     def summary(self):

@@ -161,7 +161,7 @@ CELCODE=['finish/cel_performance_binding.py','finish/performance_exposure.py','f
 def cel_independent_observer_gate(c):
     from finish import cel_independent_observer as CIO
     return CIO.gate(c)
-CEL_OBSERVER_CODE=['finish/cel_independent_observer.py','motion/preview_visual.py','studio/observer.py','observer/cel_rgba_topology.py','studio/media_authority.py']
+CEL_OBSERVER_CODE=['finish/cel_review_identity.py','studio/signer.py','finish/cel_independent_observer.py','motion/preview_visual.py','studio/observer.py','observer/cel_rgba_topology.py','studio/media_authority.py']
 def provider_live_gate(c):
     from studio import provider_live_gates as PLG
     return PLG.gate(c)
