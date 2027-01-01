@@ -33,9 +33,8 @@ class Tests(unittest.TestCase):
         d=self.grant()
         self.assertEqual(A.verify(self.m,self.project,self.raw,d,None,R.coordinator_mode,R.MEDIA_MODES,now=self.now),d['payload'])
         with A.scope(d,self.raw,None,R.coordinator_mode,R.MEDIA_MODES):
-            with A.stage_scope(self.m,self.project,'master',self.project['stages'][0]['makes'][0]):
-                self.assertEqual(A.active('master'),'master')
-                with self.assertRaises(A.Refused):A.active('candidate')
+            with self.assertRaisesRegex(A.Refused,'pinned enrolled production trust'):
+                with A.stage_scope(self.m,self.project,'master',self.project['stages'][0]['makes'][0]):self.fail('fixture registry cannot create real media scope')
             with self.assertRaises(A.Refused):A.active('master')
         with self.assertRaises(A.Refused):A.active('master')
     def test_reviewer_tampering_stage_and_expiry_refused(self):
