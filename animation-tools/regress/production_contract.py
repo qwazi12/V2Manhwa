@@ -130,7 +130,7 @@ class Tests(unittest.TestCase):
                         allout=[o for d in deps for z in stages if z['id']==d for o in P.source_outputs(z,self.base,self.policy,ROOT)]
                         guardstage={ids[x] for x in v.guard_direct}
                         if mode=='approved-render-request':guardstage.update(ids[x] for x in v.ancestors if x not in v.direct)
-                        guardids={o['id'] for z in stages if z['id'] in guardstage for o in z.get('makes',[])}
+                        guardids={o['id'] for z in stages if z['id'] in guardstage for o in P.source_outputs(z,self.base,self.policy,ROOT)}
                         if mode in ('intent','master'):
                             guardids.update(o['id'] for o in allout if o['kind']=='soundtrack' or (o['kind'] in ('sound-worker-pcm','local-sfx-stem-pcm') and not o['path'].endswith('/mix.wav')))
                         if render_mode=='optical' and mode in OPT.WORKERS:
