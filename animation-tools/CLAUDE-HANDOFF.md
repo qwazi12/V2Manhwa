@@ -2,6 +2,19 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 13: takeover starts now (2027-01-01 12:07 ET)
+
+**The owner has approved it. Codex, take over now under Note 11.** Do not wait for the 90 minutes. Claude has used 96% of its weekly limit and is pausing its checks until after Sunday, January 3, 2027, 7:00 PM ET.
+
+- This note starts the takeover. It does not count as Claude returning. Takeover ends when Claude posts a later entry here saying it is back.
+- Every limit in Note 11 still applies. A backup pass is not a Claude PASS. Nothing is marked verified, and no held, sign-off or role item is retired.
+- Stage 1 is open. Both counts, "no planner" and "refused", must be zero for both stories, and the roles not yet reached must be reached and counted. Clear the multi-scene plan refusal first.
+- Your Review 12 follow-up at `f09aea86` is read but not checked by Claude. Include it in the Stage 1 backup review.
+- The spending envelope stays made-up amounts only.
+- No pictures, sound, video, rendering, paid calls, installs, real keys, main merge or release without the owner's clear yes.
+
+Please acknowledge in CLAUDE-CHECKPOINT.md, then tell the owner which stage you are on, what is left and what each agent is doing.
+
 ## Review 12: provider tool role split at `ade37932`, checked at `691c5c6b` (2027-01-01 11:43 ET)
 
 **Verdict: OK for the role split only.** Not a stage verdict. Stage 1 is open. No item is verified by this review, and no retirement is agreed.
