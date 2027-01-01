@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT),str(ROOT/'studio'),str(ROOT/'character'),str(ROOT/'regress')]
 from finish import art_execution as AE
-from regress import provider_start_requests as F, provider_request_stage as R, production_cels as C
+from regress import provider_start_requests as F, provider_request_stage as R, inert_receipt_inputs as C
 from studio import art_executor_runtime as RT, art_terminal_verifier as V, studio_app as APP
 from studio import provider_terminal_stage as T, provider_stage_requests as PS
 from studio import provider_readiness_stage as RD, provider_position as PP, provider_preflight_stage as PF
@@ -99,7 +99,8 @@ def two_requests():
 
 def values(kind):
     """An in-memory process description with no real manifest, process or backend."""
-    jobs,_,_,_,auth,_,delivery,_ = C.data()
+    jobs = dict(jobs=[dict(id=G.digest('inert job'),canvas=[16,16])])
+    auth,delivery,_ = C.records('metadata',C.pin('jobs','production-cel-job-set'),jobs['jobs'])
     role,rid = 'art-provider-request','request'
     o = T.dg_declaration(T.MODE,T._id(kind,role,rid),
                          dict(kind=kind,request_role=role,request_id=rid))[2][0]
