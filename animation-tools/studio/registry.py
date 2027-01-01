@@ -1089,6 +1089,9 @@ def not_run(ref, row, receipts, now, suites=SUITES):
     suite, colon, name = str(ref).partition('#')[0].partition(':')
     tries = [suites.get(suite)] if colon else [suites[s] for s in suites if s.startswith('f')]
     want, why, file = (name if colon else suite).lower().replace('_', ' '), '', checker_file(row)
+    # unittest method names are identifiers, not legacy report prose.
+    exact_name=name if colon else suite
+    unittest_name=bool(re.fullmatch(r'test_\w+',exact_name))
     for path in filter(None, tries):
         r = receipts.get(path)
         if r is None:
@@ -1099,7 +1102,16 @@ def not_run(ref, row, receipts, now, suites=SUITES):
         if type(r.get('exit')) is not int or r['exit']!=0:
             why = f'{path} has nonzero or invalid suite exit {r.get("exit")!r}'
             continue
-        hits = [t for t in r['ran'] if re.match(re.escape(want) + r'(?![\w-])', str(t.get('test')).lower().replace('_', ' '))]
+        if not isinstance(r.get('ran'),list) or any(not isinstance(t,dict) or not isinstance(t.get('test'),str) or not isinstance(t.get('state'),str) for t in r['ran']):
+            why = f'{path} has malformed test rows'
+            continue
+        if unittest_name:
+            hits=[t for t in r['ran'] if t['test']==exact_name]
+            if len(hits)>1:
+                why=f'{path} has ambiguous duplicate exact unittest name {exact_name}'
+                continue
+        else:
+            hits = [t for t in r['ran'] if re.match(re.escape(want) + r'(?![\w-])', t['test'].lower().replace('_', ' '))]
         if not hits:
             why = why or f'the receipt of {path} has no such test'
         elif r.get('suite_digest') != now[path]:
