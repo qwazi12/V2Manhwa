@@ -68,7 +68,7 @@ def verify_data_graph(project):
         elif mode==RUN.ELEVATED_FORCE_MODE:
             need(st.get('diagnostic') is True,'exact elevation force procurement is diagnostic metadata only')
         elif mode is not None:
-            need(mode in metadata and not st.get('diagnostic'),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
+            need(mode in metadata and (not st.get('diagnostic') or mode in RUN.NORMALIZATION_MODES),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
         elif cmd[1]=='motion/elevated_step_record.py':
             outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}
             i=o.get('id','');folders=[i]+(['elevated-step'] if i=='elevated-step-proof' else [])
