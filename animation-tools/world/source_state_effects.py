@@ -13,7 +13,7 @@ from plan import schema as P,story
 from world import actor_state as ACT,motion3_air as AIR,background_gate as G,background_plan as B
 from grey3d.motion3_clock import MotionClock,rational,exact_index
 from manifest import Manifest
-RULES='source-state-effects-2';KIND='source-state-effects';FORMAT=KIND+'-1'
+RULES='source-state-effects-3';KIND='source-state-effects';FORMAT=KIND+'-1'
 REGISTRY=[dict(id='SSE-0'+str(i),family='world',department='world',purpose=p,applies_to=a,checker='world/source_state_effects.py:gate',
         inputs=['story-source-1','plan-2','reading-1','motion','actor-state-tracks','air-tracks'],unit='source-obligation',
         tolerance='exact source spans, identities and native ticks; no inferred physical facts',tolerance_source='source reading and current registered native replay',severity='blocking',controls=[c],faults=[f])
@@ -161,7 +161,7 @@ def compile_obligations(src,plan,reading=None):
                 target=candidates[0];field='prop_owner';value=who
             else:why=why or 'holding state has no uniquely identified object'
         elif about=='posture' and who in actors:
-            field='posture';why=why or (None if value in ACT.POSTURES else 'unsupported source posture word')
+            field='posture';value='seated' if value=='sitting' else value;why=why or (None if value in ACT.POSTURES else 'unsupported source posture word')
         elif about=='place':
             candidates=[i for i,x in (places|surfaces).items() if value==i or value.casefold()==x.get('name','').casefold()]
             if len(candidates)==1:target=candidates[0]
@@ -287,6 +287,12 @@ def native_check(src,plan,compiled,S=None,M=None,AP=None,AT=None,AR=None,AS=None
                 row=tr['samples'][i];got=(row.get('state') or {}).get('posture')
                 state=HOLD if got is None else FAIL if got!=r['value'] else HOLD
                 why='actor posture state contradicts source' if state==FAIL else 'native state is metadata; geometric source posture observation required'
+                if r['value']=='seated':
+                    spec=(S.get('supported_posture') or {}).get('spec',{})
+                    actual=[c for c in contacts if c['mode']=='rest' and c['i']['hold'][0]<=i<=c['i']['hold'][1] and any(a.get('actor')==r['entity'] and a.get('patch')=='seat_bottom' and b.get('surface')==spec.get('seat_surface') for a,b in ((c['a'],c['b']),(c['b'],c['a'])))]
+                    if spec.get('actor')==r['entity'] and not actual:state=FAIL;why='source seated state lacks exact native chair bearing contact'
+                    elif actual and got=='seated':why='source seated posture matches declared native seat contact roster; independent geometry/source calibration still required'
+
             elif r['field']=='support':
                 # Source landing state is causal support, not just a planted
                 # proxy. Direct native contact roster contradictions are measurable.

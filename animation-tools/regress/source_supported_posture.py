@@ -8,7 +8,7 @@ from motion import stage as ST,solve as S,posture_stage as PS,worker as W
 from f6_supported_posture import fixture as anatomy
 class Tests(unittest.TestCase):
     def fixture(self,k,mode='sit_to_stand'):
-        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);h=Path(t.name)
+        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);h=Path(t.name).resolve()
         name=('tall','small')[k];sheet,base,path=anatomy(h,name,mode)
         who=('clerk','gardener')[k];source=f'In a room, a {who} sits on a chair.'+(f' The {who} stands up.' if mode=='sit_to_stand' else '')
         p=planner.make(story.text_source(source,'typed story'),seconds=4 if mode=='sit_to_stand' else 3,delivery_rates=(24,48,60))

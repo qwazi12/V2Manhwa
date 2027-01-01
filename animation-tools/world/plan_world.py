@@ -162,6 +162,24 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
         while at<len(V.order) and f(tim[V.order[at]]['effect'])<=k:
             current=V.after[V.order[at]];at+=1
         native_states.append(current)
+    # Exact alias from plan vocabulary to world state, with finite seated
+    # release determined by actual native contact roster (not planned label).
+    seated={}
+    if S.get('supported_posture'):
+        from motion import posture_stage as PS
+        spec=PS.validate(S);who=spec['actor']
+        if M is None:un('actor',who,'actual native seat contact and release unavailable')
+        else:
+            spans=[]
+            for c in M.get('contacts',[]):
+                if c.get('mode')!='rest':continue
+                for a,b in ((c['a'],c['b']),(c['b'],c['a'])):
+                    if a.get('actor')==who and a.get('patch')=='seat_bottom' and b.get('surface')==spec['seat_surface']:spans.append(c['i']['hold'])
+            need(len(spans)==1 and spans[0][0]==0,'exact initial native seat contact absent')
+            last=spans[0][1]
+            stop=spec['phases'].get('rise_end_i',end+1)
+            need(last==end if spec['mode']=='seated_idle' else spec['phases']['lean_end_i']<=last<stop,'native chair release contradicts exact source rise phase')
+            seated[who]=(last,stop)
     action_at={w:[[] for _ in range(end+1)] for w in C}
     for a in acts.values():
         lo,hi=[f(v) for v in tim[a['id']]['f']]
@@ -235,7 +253,11 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
                 if len(chosen)!=1:un('actor',w,'overlapping actions need explicit priority');states.append(None);continue
             a=chosen[0] if chosen else None
             verb=VERB.get(a['verb']) if a else 'idle'
-            if verb is None or row['posture'] not in ACT.POSTURES:un('actor',w,'unsupported action/posture');states.append(None);continue
+            posture='seated' if row['posture']=='sitting' else row['posture']
+            if w in seated:
+                last,stop=seated[w];posture='seated' if k<=last else 'moving' if k<stop else 'standing'
+            elif posture=='seated':un('actor',w,'seated source posture needs actual native calibrated seat support');states.append(None);continue
+            if verb is None or posture not in ACT.POSTURES:un('actor',w,'unsupported action/posture');states.append(None);continue
             att=d['attention']
             target=row.get('attention')
             if target in C:need(att.get('kind')=='actor' and att.get('actor')==target,'attention contradicts plan actor target')
@@ -261,7 +283,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
                 if att is None:
                     un('actor',w,'authored prop attention has no exact static metric target');states.append(None);continue
             related=[eid for start,eids in links[w].items() if start==k for eid in eids]
-            sr=dict(state='plan '+(a['id']+' '+a['verb'] if a else 'explicit idle state'),condition=d['condition'],conscious=row['conscious'],intent=d['intent'],attention=att,posture=row['posture'],action=verb,source=d['source']+'; plan '+(a['id'] if a else 'state replay'),breathing=d['breathing'],responds_to=related)
+            sr=dict(state='plan '+(a['id']+' '+a['verb'] if a else 'explicit idle state'),condition=d['condition'],conscious=row['conscious'],intent=d['intent'],attention=att,posture=posture,action=verb,source=d['source']+'; plan '+(a['id'] if a else 'state replay'),breathing=d['breathing'],responds_to=related)
             if d.get('still_reason'):
                 need(text(d['still_reason']),'invalid still reason');sr['still_reason']=d['still_reason']
             elif verb=='idle':un('actor',w,'idle actor lacks authored reason')

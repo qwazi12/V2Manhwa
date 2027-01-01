@@ -120,7 +120,7 @@ def plan_and_layout(entries,plan_id,layout_id,diagnostic):
     require(l['basis']=='rh-yup-m' and l['unit']=='m' and l['units']==UNITS,'metric layout has unsupported/unknown units or basis')
     require(isinstance(l['source'],str) and l['source'].strip(),'metric layout lacks source provenance')
     require(l['plan_sha256']==entries[plan_id]['sha256'] and l['plan_semantic_sha256']==seal,'metric layout bound to another plan artifact')
-    x=l['layout'];require(isinstance(x,dict) and set(x)<={'people','surfaces','objects','things','requests','wind','tracks','declared'},'unsupported layout data')
+    x=l['layout'];require(isinstance(x,dict) and set(x)<={'people','surfaces','objects','things','requests','wind','tracks','declared','seat_support'},'unsupported layout data')
     actors={r['id'] for r in plan['characters']};props={r['id'] for r in plan['props']};surfaces={s['id'] for p in plan['places'] for s in p['surfaces']};actions={a['id'] for a in plan['actions']}
     for k,need in (('people',actors),('things',props),('surfaces',surfaces)):
         have=x.get(k,{})
@@ -199,6 +199,7 @@ def stage_data(entries,plan_id,layout_id,diagnostic):
     plan,l,layout=plan_and_layout(entries,plan_id,layout_id,diagnostic)
     import stage as ST
     import actions as AC
+    if 'seat_support' in layout:registered_code(entries,HERE/'posture_stage.py')
     stage=ST.from_plan(plan,layout);bad=ST.problems(stage,AC.VERBS)
     require(not bad,'metric stage refused: '+'; '.join(bad[:10]))
     if not diagnostic:require(not stage.get('declared') and not stage.get('unresolved'),'metric layout/action defaults require review before non-diagnostic motion')
@@ -228,6 +229,7 @@ def run(inputs,plan_id,layout_id,mapping,model_id,output,*,diagnostic=False,widt
         prior,_=read_json(entries,stage_id,{'data','stage','metric-stage'});require(prior.get('format')=='stage-1' and canon(prior)==canon(stage),'registered stage-1 differs from exact plan/layout rederive')
         parent(entries,stage_id,plan_id);parent(entries,stage_id,layout_id)
         if not diagnostic:require(not entries[stage_id]['draft'],'draft stage cannot authorize non-diagnostic movement')
+    if 'supported_posture' in stage:registered_code(entries,HERE/'posture_stage.py',HERE/'supported_posture.py')
     skels=skeleton_inputs(entries,mapping,layout,diagnostic)
     if not diagnostic:require(all(not r['draft'] for r in entries.values()),'draft input prevents non-diagnostic solve')
     # Import only after verifying every file in snapshot (solve reads model at import).
