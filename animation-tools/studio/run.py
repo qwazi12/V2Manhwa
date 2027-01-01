@@ -153,14 +153,21 @@ RASTER_WORKER='render/native_raster_worker.py'
 CEL_WORKER='finish/production_cel_worker.py'
 DESIGN_JOB_WORKER='assets/design_job_worker.py'
 DESIGN_ART_WORKER='assets/design_dispatch.py'
+DESIGN_RETURN_WORKER='assets/design_returns.py'
 CANDIDATE_WORKER='render/candidate_coordinator.py'
 MUX_WORKER='film/mux_coordinator.py'
 SOUND_WORKER='finish/sound_coordinator.py'
-CODE_GUARD_MODES=('sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
-MEDIA_MODES=('sound-stems','raster','ledger','candidate','master')
+DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
+DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
+CODE_GUARD_MODES=DESIGN_MEDIA+DESIGN_METADATA+('sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+MEDIA_MODES=DESIGN_MEDIA+('sound-stems','raster','ledger','candidate','master')
+def design_draws(d):
+    role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
+    return isinstance(d,dict) and set(d)=={'actor','side','part','item'} and role(d['actor']) and role(d['part']) and d['side'] in ('L','R','C') and isinstance(d['item'],str) and re.fullmatch(r'[a-f0-9]{64}',d['item']) is not None
+
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
@@ -177,6 +184,13 @@ def coordinator_mode(st):
         if (kind,name)!=expected:raise ValueError('wrong exact cel coordinator output')
     else:
         if not isinstance(st.get('inputs'),list) or not st['inputs']:raise ValueError('coordinator needs explicit selected source roles')
+        if mode in DESIGN_MEDIA:
+            tag='design-return-' if mode=='design-art-return-bytes' else 'design-raw-'
+            d=o.get('draws')
+            if set(o)!={'id','kind','path','draws'} or kind!=mode or not design_draws(d) or name!=tag+d['item']+'.png':raise ValueError('wrong exact derived design raster declaration')
+        if mode in DESIGN_METADATA:
+            pair=('design-art-candidate-set','design-candidate-batch.json') if mode=='design-candidate-batch' else ('design-art-candidate-pack','design-candidate-pack.json')
+            if (kind,name)!=pair or set(o)!={'id','kind','path'}:raise ValueError('wrong exact design candidate metadata declaration')
         if mode=='design-jobs' and ((kind,name)!=('design-job-set','design-jobs.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design-work-order declaration')
         if mode=='design-art-jobs' and ((kind,name)!=('design-art-job-set','design-art-jobs.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design-art-work-order declaration')
         if mode=='raster' and (kind!='bloodshot-raster' or not isinstance(id,str) or re.fullmatch(r'native-raster-[a-f0-9]{64}',id) is None or name!='rasters/'+id+'.png'):raise ValueError('wrong exact native raster declaration')
@@ -188,7 +202,7 @@ def coordinator_mode(st):
     return mode
 
 def coordinator_execution(mode):
-    return {'sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
+    return {'design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
 def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
     if mode=='design-art-jobs':
@@ -201,6 +215,11 @@ def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appro
         from finish import production_cel_worker as worker
         return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False)
     if mode in MEDIA_MODES and approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
+    if mode in DESIGN_MEDIA+DESIGN_METADATA:
+        from assets import design_returns as worker
+        if mode=='design-art-return-bytes':return worker.stage_original(m,R,project,selected,guards,output,declared,approved_media=True)
+        if mode=='design-art-raw':return worker.stage_raw(m,R,project,selected,guards,output,declared,approved_media=True)
+        return worker.stage_metadata(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
     if mode in ('sound-stems','sound-master'):
         from finish import sound_coordinator as worker
         if mode=='sound-stems':return worker.run_stems(m,R,project,selected,guards,output,declared=declared,approved_media=True,tools=mux_tools,timeout=timeout)
@@ -230,6 +249,7 @@ def load(project,out):
     fps_=P.get('fps',24); fps_=fps_ if isinstance(fps_,list) else [fps_]
     if not fps_ or any(type(x) is not int or x not in bodies.timeline.RATES for x in fps_): bad.append(f"fps is one or more of {', '.join(map(str,sorted(bodies.timeline.RATES)))}")
     def draws(d,kind):
+        if kind in DESIGN_MEDIA:return design_draws(d)
         expected={'actor','side','part','item'} if kind in ('cel-candidate','production-cel','production-art-raw') else {'actor','side','part'}
         return (isinstance(d,dict) and set(d)==expected and tok(d['actor']) and tok(d['part']) and d['side'] in ('L','R','C')
                 and ('item' not in expected or isinstance(d['item'],str) and re.fullmatch('[a-f0-9]{64}',d['item']) is not None))

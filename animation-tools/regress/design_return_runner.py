@@ -1,0 +1,37 @@
+"""Data-only boundary controls for exact derived design return, no media or provider."""
+import sys,unittest,copy
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
+import run as R,lineage as L
+from assets import design_returns as DR
+class Tests(unittest.TestCase):
+    def stage(self,mode):
+        j='a'*64
+        if mode in R.DESIGN_MEDIA:
+            o=dict(id='candidate',kind=mode,path=('design-return-' if mode=='design-art-return-bytes' else 'design-raw-')+j+'.png',draws=dict(actor='actor:source',side='L',part='hand:L:open',item=j))
+        elif mode=='design-candidate-batch':o=dict(id='batch',kind='design-art-candidate-set',path='design-candidate-batch.json')
+        else:o=dict(id='pack',kind='design-art-candidate-pack',path='design-candidate-pack.json')
+        return dict(id='return',run=['{py}',R.DESIGN_RETURN_WORKER,mode],inputs=['one'],makes=[o])
+    def test_fixed_modes_and_no_extra_scope(self):
+        for mode in R.DESIGN_MEDIA+R.DESIGN_METADATA:
+            s=self.stage(mode);self.assertEqual(R.coordinator_mode(s),mode)
+            for alteration in ('kind','path','extra','implicit'):
+                p=copy.deepcopy(s)
+                if alteration=='kind':p['makes'][0]['kind']='film'
+                if alteration=='path':p['makes'][0]['path']='unknown.png'
+                if alteration=='extra':p['makes'][0]['frames']=[1,2]
+                if alteration=='implicit':p['inputs']=[]
+                with self.assertRaises(ValueError):R.coordinator_mode(p)
+    def test_default_no_media(self):
+        for mode in R.DESIGN_MEDIA:
+            with patch.object(DR,'stage_original') as orig,patch.object(DR,'stage_raw') as raw,self.assertRaisesRegex(ValueError,'code-only'):
+                R.coordinator_call(mode,None,{},[],[],None,declared=self.stage(mode)['makes'][0])
+            orig.assert_not_called();raw.assert_not_called()
+    def test_derived_bytes_receipt_cannot_relabel(self):
+        for mode in R.DESIGN_MEDIA:
+            s=self.stage(mode);o=s['makes'][0];h='b'*64;files={o['path']:dict(sha256=h,bytes=12)}
+            w=dict(format=DR.SOURCE_RULES if mode=='design-art-return-bytes' else DR.RULES,mode=mode,output=dict(o,sha256=h),measurement=dict(sha256=h,bytes=12),provider_authorized=False,art_approved=False,production_release=False)
+            self.assertTrue(L.design_return_matches(s,w,files))
+            w['art_approved']=True;self.assertFalse(L.design_return_matches(s,w,files))
+if __name__=='__main__':unittest.main()
