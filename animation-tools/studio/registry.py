@@ -77,6 +77,7 @@ SUITES = {
     'source_shadow_proof':'regress/source_shadow_proof.py',
     'optical_physical_light':'regress/optical_physical_light.py',
     'optical_calibrated_acquisition': 'regress/optical_calibrated_acquisition.py',
+    'source_ambient_response':'regress/source_ambient_response.py',
     'source_weather_evidence': 'regress/source_weather_evidence.py', 'precipitation_lineage': 'regress/precipitation_lineage.py',
     'source_profile_routes': 'regress/source_profile_routes.py',
     'f6_turn_authority': 'regress/f6_turn_authority.py',

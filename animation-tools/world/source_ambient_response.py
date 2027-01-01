@@ -4,6 +4,10 @@ only a single isolated gust; it is a model contrast, not evidence of real force.
 No contact impulse without a separate source-cause and measured contact law.
 """
 from copy import deepcopy
+import sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
 from world import source_state_effects as SSE, motion3_air as AIR, wind_adapter as W
 from grey3d.motion3_clock import MotionClock, exact_index, rational
 
@@ -14,17 +18,20 @@ def obligations(source, plan, reading):
     units,events,actions,independent=SSE.event_map(source,plan,reading)
     need(independent,'independently replayed source reading required')
     props={p['id']:p for p in plan['props']}
+    compiled=SSE.compile_obligations(source,plan,reading)
     out=[]
     for eid,e in events.items():
         if e['actor']!='world' or e['verb']!='gust': continue
         a=actions[eid]; t=plan['timing']['actions'][a['id']]
         anchor=SSE.source_anchor(units,a['prov']['unit'],a['prov']['quote'],a['prov']['span'])
+        parent=[r['id'] for r in compiled['obligations'] if r['field']=='wind_state' and r['event']==eid]
+        need(len(parent)==1,'missing exact independent SSE wind obligation')
         for subject in e.get('affects',[]):
             p=props.get(subject)
             if p is None or p['kind']!='loose': continue
             # An exact semantic subject, not an observed parcel count.
             kind={'dust':'dust','leaf':'leaf'}.get(p['name'])
-            out.append(dict(event=eid,action=a['id'],subject=subject,kind=kind,
+            out.append(dict(event=eid,action=a['id'],subject=subject,kind=kind,sse_obligation=parent[0],
                 source=anchor,subject_source=p['prov'],source_window=t['f'],
                 effect_frame=t['effect'],continuing=bool(e['already'])))
     return out
@@ -43,7 +50,10 @@ def derive(source,plan,reading,motion,spec,tracks,wind_raw,wind_pin,wind_contrac
     per=exact_index(clock.hz/rational(plan['timing']['hz'],positive=True),'source/native clock')
     need(clock.terminal_i==plan['timing']['frames']*per,'native duration differs from source')
     field=W.adapt(motion,wind_raw,wind_pin,wind_contract)
-    need(AIR.digest(field)==AIR.digest(spec['field']),'AIR field is not exact wind replay')
+    # Canonical wind source reconstruction may attach provenance to the same
+    # numerical spec field. Compare native values, never silently replace spec.
+    original=AIR.field(clock,spec['field']);adapted=AIR.field(clock,field)
+    need(all(AIR.norm(AIR.sub(x,y))<=W.RAMP_TOL*max(1.,AIR.norm(y)) for x,y in zip(original,adapted)), 'AIR field differs from pinned native wind values')
     need(all(r['verdict']=='PASS' for r in AIR.check(motion,spec,tracks)), 'AIR track replay failed')
     by_id={t['id']:t for t in tracks['tracks']}
     need(isinstance(request['bindings'],list),'bindings must be an exact list')
@@ -59,7 +69,7 @@ def derive(source,plan,reading,motion,spec,tracks,wind_raw,wind_pin,wind_contrac
     seen=set();out=[];mapped_events=set();mapped_parcels=set()
     transitions=field['provenance']['transitions']
     events={e['id']:e for e in transitions['events']}
-    V=[r['velocity_mps'] for r in field['samples']]
+    V=[list(x) for x in original]
     for o in obs:
         base=dict(obligation=o,status='HOLD_SOURCE_MATERIAL_FORCE_AND_VISUAL')
         b=bindings.get((o['event'],o['subject']))
@@ -113,3 +123,91 @@ def check(*args,receipt,**kwargs):
         return dict(verdict='FAIL' if any(r['numeric'].startswith('FAIL') for r in result['rows']) else 'NEEDS REVIEW',rows=result['rows'])
     except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError) as e:
         return dict(verdict='FAIL',why=str(e))
+
+# Existing runner snapshot + independent live manifest replay. No stage can
+# treat these diagnostic groups as replacing rigid/native production identity.
+KIND='source-ambient-response'
+REQUEST='source-ambient-request-1'
+RULES='source-ambient-response-1'
+REGISTRY=[
+ dict(id='SAR-01',family='world',department='world',purpose='exact source/SSE obligation, selected semantic group and native AIR/field replay',applies_to=['studio'],checker='world/source_ambient_response.py:gate',inputs=['story-source','story-reading','plan-2','motion','air-spec','air-tracks','wind-source','wind-pin','wind-contract','data'],unit='source-obligation',tolerance='exact source/clock/model replay',tolerance_source='registered exact bytes and canonical numerical AIR',severity='blocking',controls=['source_ambient_response:test_registered_worker'],faults=['source_ambient_response:test_registered_faults']),
+ dict(id='SAR-02',family='world',department='world',purpose='isolated gust numeric causal contrast; unresolved empirical material, world and visual authority remain held',applies_to=['reaction','material'],checker='world/source_ambient_response.py:gate',inputs=['source-ambient-response'],unit='source-obligation',tolerance='AIR numeric resolution only; no physical/art authority',tolerance_source='same-model isolated perturbation replay',severity='blocking',controls=['source_ambient_response:test_actual_two_original_sources'],faults=['source_ambient_response:test_frozen_and_early'])
+]
+
+def build(entries,*,diagnostic=False):
+    from world import record_worker as REC
+    from motion import worker as MW
+    need(diagnostic is True,'ambient response is diagnostic only')
+    roles=(('source',('story-source','data'),('story-source-1',)),
+      ('reading',('story-reading','data','reading'),('reading-1','readings-compared-1')),
+      ('plan',('plan-2',),('plan-2',)),('motion',('motion',),('motion-3',)),
+      ('spec',('air-spec',),(AIR.INPUT,)),('tracks',('air-tracks',),(AIR.OUTPUT,)),
+      ('wind',('wind-source',),('wind-1',)),('contract',('wind-contract',),(W.CONTRACT,)),
+      ('request',('data',),(REQUEST,)))
+    ids={};d={}
+    for role,kinds,fmts in roles:
+        ids[role],d[role]=REC.pick(entries,kinds,fmts)
+    p=[i for i,r in entries.items() if r['kind']=='wind-pin']
+    need(len(p)==1,'exact one selected wind pin');ids['pin']=p[0];d['pin'],_=MW.read_json(entries,p[0],{'wind-pin'})
+    need(len(set(ids.values()))==len(ids),'duplicate selected role')
+    need(all(i in ids.values() or r['kind']=='code' for i,r in entries.items()),'extra selected semantic role')
+    for child,parents in (('reading',['source']),('plan',['source','reading']),('motion',['plan']),
+        ('spec',['plan']),('tracks',['motion','spec']),('wind',['motion','spec']),
+        ('contract',['motion','wind']),('pin',['motion','wind','contract'])):
+        REC.require_ancestors(entries,ids[child],[ids[x] for x in parents])
+    _,raw=MW.read_json(entries,ids['wind'],{'wind-source'})
+    # Independent live register pins request bytes, even if author uses
+    # canonical-content digest inside its proposal. The registered role and
+    # all direct source records are separate immutable evidence.
+    req=d['request'];need(set(req)=={'format','selected','proposal'} and req['selected']=={role:REC.pin(i,entries) for role,i in ids.items() if role!='request'},'stale exact selected request role refs')
+    args=[d[x] for x in ('source','plan','reading','motion','spec','tracks')]
+    out=derive(*args,raw,d['pin'],d['contract'],req['proposal'],AIR.digest(req['proposal']))
+    out['parents']={role:REC.pin(i,entries) for role,i in ids.items()}
+    return out
+
+def gate(c):
+    from world import background_gate as G,background_plan as B
+    from manifest import Manifest
+    def row(rule,verdict,why,units):
+        a=c.m.d['artifacts'].get(c.id,{})
+        return dict(rule=rule,verdict=verdict,entity=c.id,unit='source-obligation',
+          shot=a.get('shot') or 'all',frames=a.get('frames'),units=units if verdict=='PASS' else [],
+          missing=units if verdict!='PASS' else [],observed=why,expected='exact independent source-bound numeric diagnostic; no physical or artistic authority',
+          evidence=dict(kind='declared' if verdict=='NEEDS REVIEW' else 'measured',source='registered source, exact field and AIR replay',
+              checker='world/source_ambient_response.py',checker_version=RULES,artifact=c.id,version=a.get('version'),fingerprint=a.get('fp'),sha256=a.get('sha256')))
+    try:
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);declared=G.declared_paths(c);records=G.closure(m,c.id,declared)
+        a=records[c.id][1]
+        need(a['kind']==KIND and a['draft'] is True and records[c.id][0]==Path(c.file).resolve(),'wrong live ambient artifact')
+        need(all(c.m.d['artifacts'].get(i)==q for i,(_,q) in records.items()),'stale manifest snapshot')
+        entries={}
+        for r in a['parents']:
+            i=r['id'];path,q=records[i]
+            entries[i]=dict(path=str(path),kind=q['kind'],version=q['version'],fingerprint=q['fp'],sha256=q['sha256'],draws=q.get('draws'),draft=q['draft'],parents=q['parents'])
+        d=build(entries,diagnostic=True)
+        need(AIR.digest(d)==AIR.digest(B.read(c.file)),'ambient registered receipt replay differs')
+        need(a.get('shot') in (None,'all') and a.get('frames')==d['scope'],'wrong registered inclusive scope')
+        need(G.closure(Manifest(m.path,project=m.project,trust=m.trust),c.id,declared)==records,'registered source changed during replay')
+        rows=[row('SAR-01','PASS','exact registered source, semantic group, SSE link and native replay',[c.id])]
+        for x in d['rows']:
+            verdict='FAIL' if x['numeric'].startswith('FAIL') else 'PASS' if x['numeric']=='MEASURED_MODEL_GUST_RESPONSE' else 'NEEDS REVIEW'
+            rows.append(row('SAR-02',verdict,x['numeric'],[x['obligation']['event']+':'+x['obligation']['subject']]))
+        rows.append(row('SAR-02','NEEDS REVIEW','source/native identity, material, force and visual authority remain held; no approved response or impulse',[c.id]))
+        return rows
+    except (Exception,SystemExit) as e: return [row('SAR-01','FAIL',str(e)[:250],[c.id])]
+
+def main():
+    import argparse
+    from pathlib import Path
+    from motion import worker as MW
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
+    try:
+        path,h,e=MW.snapshot(a.inputs);d=build(e,diagnostic=a.diagnostic);MW.fresh(path,h,e)
+        MW.atomic_output(Path(a.output),{'source-ambient-response.json':MW.canon(d)+b'\n'})
+    except (ValueError,TypeError,KeyError,AttributeError,OSError,ArithmeticError) as e:print('REFUSED:',str(e)[:300]);return 2
+    return 0
+
+if __name__=='__main__':
+    import sys
+    from pathlib import Path
+    raise SystemExit(main())

@@ -167,6 +167,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('wind-contract','world','wind-contract',direct=('motion','air-spec','wind-source'),workers=('world/wind_worker.py',))
     r('wind-pin','world','wind-pin',direct=('motion','wind-source','wind-contract'),workers=('world/wind_worker.py',))
     r('wind-field','world','wind-field',direct=('motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin'),any_=('world-source-evidence',),workers=('world/wind_worker.py',))
+    r('ambient-response-request','world','data',mode='source',optional=True)
+    r('source-ambient-response','world','source-ambient-response',direct=('source-normalized','reading-comparison','plan','motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin','ambient-response-request'),mode='diagnostic',optional=True,workers=('world/source_ambient_response.py',))
     weather=('source-normalized','reading-comparison','plan','motion','wind-source','wind-contract','wind-pin','wind-field')
     r('precipitation-author-source','world','data',mode='source',optional=True)
     r('precipitation-authoring','world','precipitation-authoring',direct=('precipitation-author-source','source-normalized','reading-comparison','plan'),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
@@ -403,6 +405,7 @@ GATE_FLOOR={
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
  'source-continuity-requirements':{'source-obligations'},
  'source-continuity':{'source-continuity','native-proof'},'continuity-authoring':{'continuity-authoring','source-authority'},'continuity-world-compile':{'continuity-compile','native-visual-proof'},'native-continuity-proof':{'native-continuity-proof'},
+ 'source-ambient-response':{'ambient-response'},
  'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'prop-continuity-production':{'production'},'source-state-effects':{'source-state-effects','physical-execution'},
  'wind-source':{'wind-source'},'wind-contract':{'wind-contract'},'wind-pin':{'wind-pin'},'wind-field':{'wind','physical-wind','source-proof'},
  'audio-intent':{'audio-intent'},'narration':{'narration','narration-witness'},'narration-source-audio':{'source-audio'},'reviewed-narration-timing':{'reviewed-timing'},'shot-plan':{'shots'},'xsheet':{'xsheet'},'picture-plan':{'layerplan'},
