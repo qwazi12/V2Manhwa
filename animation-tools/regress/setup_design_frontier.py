@@ -65,8 +65,12 @@ def _roles(test,project,scope,added,graph,multi):
         sid, = bound[k]
         test.assertEqual(out[sid][0]['kind'],PTI.V.KIND)
         test.assertEqual(by[sid]['needs'],bound[k+'-input'])
+    from finish import art_execution as AE
+    from studio import art_executor_runtime as RT, provider_terminal_stage as PT
     readiness = set(RD.roles(TD.ROLE))
-    shared = {TD.ROLE,*(TD.PREFIX+k for k in PA.KINDS),*TD.POSITIONS,TD.PREFLIGHT,*readiness}
+    auth,started = 'scene-design-authorization','scene-design-started'
+    terminal = PT.roles(TD.ROLE)
+    shared = {TD.ROLE,*(TD.PREFIX+k for k in PA.KINDS),*TD.POSITIONS,TD.PREFLIGHT,*readiness,auth,started,*terminal}
     actual = [a for a in added if a['role'] in shared]
     test.assertCountEqual([a['role'] for a in actual],shared if multi else [])
     test.assertTrue(shared.isdisjoint(bound))
@@ -80,8 +84,18 @@ def _roles(test,project,scope,added,graph,multi):
         sid = a['stage']
         test.assertIn(sid,aux)
         test.assertFalse(TM.RUN.media_stage(by[sid]))
-        verify = RD.verify_declaration if a['role'] in readiness else TD.verify_declaration
-        test.assertTrue(verify(project,by[sid]))
+        key = a['role']
+        if key==auth:
+            test.assertEqual(by[sid]['makes'][0]['request_role'],TD.ROLE)
+            test.assertTrue(AE.validate_inputs(by[sid],by,graph[4][sid],TD._home(by)))
+        elif key==started:
+            test.assertTrue(RT.verify_declaration(project,by[sid]))
+        elif key in terminal:
+            test.assertTrue(PT.verify_declaration(project,by[sid]))
+            test.assertEqual(list(graph[5][sid]),[next(r['stage'] for r in actual if r['role']==started)])
+        else:
+            verify = RD.verify_declaration if key in readiness else TD.verify_declaration
+            test.assertTrue(verify(project,by[sid]))
     return sorted(a['role'] for a in actual)
 
 
