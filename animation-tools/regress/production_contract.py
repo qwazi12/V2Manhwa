@@ -21,7 +21,7 @@ class Tests(unittest.TestCase):
         def visit(i):
             if i in seen:return
             v=self.req[i]
-            for d in v.direct+v.ancestors+v.any_direct:visit(d)
+            for d in v.direct+v.ancestors+v.any_direct+v.any_ancestors:visit(d)
             seen.add(i);order.append(i)
         for role in self.req:visit(role)
         stages=[];bindings={};source=P.sha(b'synthetic text')
@@ -32,7 +32,7 @@ class Tests(unittest.TestCase):
                 k,n=v.kinds[0];self.assertEqual(n,1)
                 f=str(self.base/(i+'.json'));st.update(files=[f],kind=k,assets={f:{'sha256':source if role=='source' else 'a'*64,'is':'fixture metadata'}})
             else:
-                deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct]))
+                deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct+v.any_ancestors]))
                 cmd=v.workers[0] if v.workers else 'studio/run.py'
                 out=[]
                 for k,n in v.kinds:
@@ -59,11 +59,11 @@ class Tests(unittest.TestCase):
         self.assertEqual(set(req),{x['id'] for x in self.project['stages']})
         self.has(r,'EXACT_ARTIFACT_PARENT_SCOPE','film@24',held=True)
         self.has(r,'EXACT_ARTIFACT_PARENT_SCOPE','mux-intent@60',held=True)
-        self.has(r,'TYPED_RASTER_SOURCE_LINK','full-raster',held=True)
-        self.has(r,'REQUIRED_GATE_NOT_BUILT','cel-jobs',held=True)
+        self.has(r,'LIVE_EXECUTOR_UNPROVEN','art-authorization',held=True)
+        self.has(r,'REQUIRED_GATE_NOT_BUILT','art-authorization',held=True)
         self.assertTrue({'prop-continuity','background-observation','observed-render','film@48'}<=set(x['id'] for x in r['canonical_roles']))
     def test_missing_role_actor_rate_and_hidden_output(self):
-        for role in ('world-source-evidence','prop-continuity','cel-receipts','actor-visibility','sound-master','film@48','character-sheet@friend','reader-second','background-observation'):
+        for role in ('world-source-evidence','prop-continuity','art-settlement','actor-visibility','sound-master','film@48','character-sheet@friend','reader-second','background-observation'):
             self.project,self.scope=self.fixture();self.scope['auxiliary']+=self.scope['bindings'].pop(role)
             r=self.report();self.has(r,'MISSING_ROLE',role);self.assertIsNone(r['contract'])
     def test_missing_direct_dependency_and_rate(self):
@@ -108,7 +108,7 @@ class Tests(unittest.TestCase):
         for f in self.scope['rates']:
             for role in (f'mux-intent@{f}',f'film@{f}'):selected(self.st(role))
         r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults'])
-        self.assertFalse(any(x['code']=='EXACT_ARTIFACT_PARENT_SCOPE' for x in r['holds']))
+        self.assertFalse(any(x['code']=='EXACT_ARTIFACT_PARENT_SCOPE' and (x['role'].startswith('film@') or x['role'].startswith('mux-intent@')) for x in r['holds']))
         self.has(r,'INPUT_SELECTION_RUNNER_PROOF',held=True)
         mix=next(o for o in self.st('sound-worker')['makes'] if o['path'].endswith('/mix.wav'))
         effects=next(o for o in self.st('sound-worker')['makes'] if o['path'].endswith('/effects.wav'))
@@ -122,6 +122,21 @@ class Tests(unittest.TestCase):
         c['inputs']=[o['id'] for d in c['needs'] for z in self.project['stages'] if z['id']==d for o in z['makes'] if o['kind']!='motion']
         self.has(self.report(),'REQUIRED_ARTIFACT_SELECTION','camera')
         c['inputs'].remove('motion-receipt')
+        with self.assertRaises(P.ContractError):self.report()
+    def test_production_cels_no_diagnostic_kind_or_missing_settlement(self):
+        self.st('cel-jobs')['makes'][0]['kind']='cel-job-set';r=self.report();self.has(r,'WRONG_OUTPUT_KIND','cel-jobs');self.assertIsNone(r['contract'])
+        self.project,self.scope=self.fixture();self.st('cel-raw')['needs'].remove(self.st('art-settlement')['id']);r=self.report();self.has(r,'MISSING_DIRECT_SCOPED_INPUT','cel-raw');self.assertIsNone(r['contract'])
+    def test_optional_transparent_cels_and_effect_raster(self):
+        for nm in ('cel-transparent','transparent-raster','effect-raster'):
+            i=self.scope['bindings'].pop(nm)[0];self.project['stages']=[s for s in self.project['stages'] if s['id']!=i]
+            for x in self.project['stages']:
+                if i in x.get('needs',[]):x['needs'].remove(i)
+        r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults']);self.assertFalse(r['production_ready'])
+    def test_orphan_raw_branch_and_guard_only_identity(self):
+        st=copy.deepcopy(self.st('cel-raw'));st['id']='unconsumed-raw';st['makes'][0]['id']='orphan-raw';st['makes'][0]['path']='orphan/raw.png';self.project['stages'].insert(self.project['stages'].index(self.st('cel-delivery')),st);self.scope['bindings']['cel-raw'].append(st['id'])
+        r=self.report();self.has(r,'UNCONSUMED_PRODUCTION_EVIDENCE','cel-raw');self.assertIsNone(r['contract'])
+    def test_source_file_fake_dependency_is_refused(self):
+        first=self.st('reader-first');first['needs']=[self.st('source')['id']]
         with self.assertRaises(P.ContractError):self.report()
     def test_source_pin_department_output_and_auxiliary(self):
         self.scope['source_sha256']='0'*64;r=self.report();self.has(r,'SOURCE_PIN_MISMATCH','source')
