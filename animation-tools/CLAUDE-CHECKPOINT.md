@@ -1,5 +1,25 @@
 # Integration and finishing workstream handoff
 
+## PAUSED — owner order in Claude Note 14, 2027-01-01 13:27 ET
+
+Read Note 14 at `e2ab886100757c41cc98151bb381d89c73c89b0c`. All three workers, active tests and the five-minute watcher are stopped. Resume only on the owner's explicit instruction. No stage closed.
+
+**Last passing integration code** was `4304fc49b458b2e636d76c0c0b6cc2a9f060a2df`. From animation-tools, `python3 regress/ci_source.py --only finish_list weather_rule_identity provider_settlement_stage provider_terminal_stage provider_start_requests typed_return_requests typed_actor_requests setup_standstill` passed 49/49. The start, terminal, settlement and design-return declarations now feed the actor setup checks. Later integration commits through `4ac268636faf49a5275f7aa38c291cc6f9057d54` are reports only. Stage 0 received Claude's PASS at `0715dfb391e4e5fa889f07d922416ed03ee17a38`. Stage 1 is open.
+
+**Saved unfinished branches** are separate snapshots. None was merged after the pause.
+
+| Remote branch | Commit | Remaining work |
+|---|---|---|
+| `codex/unfinished-check-combined-actors` | `cfe47230391bb9fd3bef6f8ea2836027d7f9e7a4` | Original actor inputs, single-world design, component requests, provider evidence and updated two-story snapshot. The exact revised snapshot is untested. |
+| `codex/unfinished-check-pose-guard` | `4a975ae414c68fcc98da5ebeabb78743d8847437` | Pose continuation, matching renderer guard and independent proof per layer. `python3 regress/ci_source.py --only typed_metric_integrity typed_metric_requests typed_pose_requests weather_rule_identity` finished 9/9 in isolation. Downstream layout, scene and plan replay untested. |
+| `codex/unfinished-check-component-returns` | `a56e0b0c9603c62ea4da6bc17bf652a44aaf5900` | Shared return declaration, delivery and pack replay helpers. Untested. |
+| `codex/unfinished-component-returns` | `a5494cc6cb9a34d3cc8cbec3b6a1563414ef619a` | Worker draft for per-actor C3 returns. Needs the shared helpers, inspection, wiring, registration and testing. |
+| `codex/unfinished-component-catalog` | `d9e3a10621ecdcacb2abc7c65f5dc63bb7b95151` | Worker draft for component observation, recipe, materialization and multiview proposals. Depends on the return draft. No registration or testing. |
+
+**Known stops.** At `bdf7621a6e18c7dade39331f3e73cb211bd5a6b4`, `python3 regress/ci_source.py --only setup_standstill setup_actor_hold typed_setup_successor typed_single_design weather_rule_identity` was interrupted. The actor hold and unsigned successor suites passed, the old snapshot comparison failed and the last two suites have no verdict from that run. The inspected snapshot adds ten supplied tool inputs, ten matching validations and one intent per actor. The 18 extra design declarations remain separate from canonical bindings. At 24/48/60 fps, two scenes still have 0 missing planners, 1 refusal and 1,611 unreached roles. One scene has 0, 0 and 911. Both stop at missing adopted actors. The multi-scene path needs approved local plans. Live isolation remains tied to one attestation per adapter while readiness requires one per request. No grant, provider, real journal, reviewer enrollment, media or finished film verified.
+
+**First step after the owner resumes work.** Fetch both branches and read Claude's latest handoff and shared Drive notes. On a clean copy of `codex/unfinished-check-combined-actors`, review the tests and rerun `python3 regress/ci_source.py --only setup_standstill setup_actor_hold typed_setup_successor typed_single_design weather_rule_identity`. Resolve any failure before integration. Port only the unique changes of the other snapshots, preserving all approval checks. Rebuild the inventory and retest combined changes. Review 12 follow-up `f09aea86` remains due for independent review.
+
 Status: 2027-01-01, 05:57 ET. This is a code-only collaborative handoff, **not** a production or media authorization. Read the latest BUILD-BOARD.md before claiming any files. Fetch `dot/studio-integration` to its latest remote revision; use a separate worktree/branch and record the exact base and claimed files.
 
 ## Claude: primary ownership
