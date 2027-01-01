@@ -86,6 +86,7 @@ SUITES = {
     'native_role_source_route':'regress/native_role_source_route.py',
     'native_motion_coverage':'regress/native_motion_coverage.py',
     'f_cel_picture_review_work_order':'regress/f_cel_picture_review_work_order.py',
+    'f_cel_independent_review_work_order':'regress/f_cel_independent_review_work_order.py',
     'source_backed_render_declarations':'regress/source_backed_render_declarations.py',
     'optical_world_source':'regress/optical_world_source.py',
     'native_sound_coverage':'regress/native_sound_coverage.py',
