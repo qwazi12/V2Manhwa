@@ -6,7 +6,7 @@ same-byte foreign camera, shot sheet, picture plan or canonical rig. Existing
 global/legacy routes keep their separate exact source contract.
 """
 from finish import production_cels as PC,cel_on_record as CEL
-from assets import scene_ordinary_actor_binding as AB
+from assets import scene_ordinary_actor_binding as AB,chapter_scene_ordinary_actor_binding as CB
 from motion import worker as W
 need=PC.need
 
@@ -15,18 +15,21 @@ def exact(rec,i,kind,wanted):
     got=direct(rec,i,kind)
     need(len(got)==len(set(got)) and set(got)==set(wanted),'ordinary local '+rec[i][1]['kind']+' has foreign, missing, duplicate or guard-only '+kind+' identity')
 
-def is_local(rec,mid):
-    # Check each source role explicitly. A missing binding is not a legacy
-    # fallback even when the ordinary source plan or layout was registered
-    # under an ordinary artifact kind.
-    if direct(rec,mid,AB.KIND):return True
-    for k,prior in (('plan-2',AB.RT.PLAN),('metric-layout',AB.G.LM.RETURN),('stage',AB.RT.STAGE)):
-        if any(direct(rec,i,prior) for i in direct(rec,mid,k)):return True
-    return False
-
+def origin(rec,mid):
+    from motion import chapter_scene_local_metric as CLM
+    origins=set()
+    for n,B in enumerate((AB,CB)):
+        if direct(rec,mid,B.KIND):origins.add(n)
+        lm=AB.G.LM.RETURN if n==0 else CLM.RETURN
+        for k,prior in (('plan-2',B.RT.PLAN),('metric-layout',lm),('stage',B.RT.STAGE)):
+            if any(direct(rec,i,prior) for i in direct(rec,mid,k)):origins.add(n)
+    need(len(origins)<=1,'mixed ordinary original/chapter source visual origins')
+    return next(iter(origins)) if origins else None
+def is_local(rec,mid):return origin(rec,mid) is not None
+def binding_module(rec,mid):return CB if origin(rec,mid)==1 else AB
 def exposure_scope(rec,mid,xi):
     if not is_local(rec,mid):return None
-    pi=AB.only(rec,PC.selected(rec[mid][1]),'plan-2');si=AB.only(rec,PC.selected(rec[mid][1]),'stage');bi=AB.only(rec,PC.selected(rec[mid][1]),AB.KIND)
+    B=binding_module(rec,mid);pi=B.only(rec,PC.selected(rec[mid][1]),'plan-2');si=B.only(rec,PC.selected(rec[mid][1]),'stage');bi=B.only(rec,PC.selected(rec[mid][1]),B.KIND)
     need(not any(rec[i][1].get('draft') is not False for i in (mid,pi,si,bi,xi)),'draft ordinary source-local exposure ancestor')
     exact(rec,xi,'motion',[mid]);exact(rec,xi,'plan-2',[pi])
     shots=direct(rec,xi,'shot-plan');need(len(shots)==1,'exact typed local shot plan required for source-local exposure')
@@ -39,7 +42,7 @@ def geometry_scope(rec,mid,ci,xi,pp):
     if source is None:return None
     pi,si,bi=(source[k] for k in ('plan','stage','binding'));rigs=direct(rec,mid,'skeleton')
     need(rigs and len(rigs)==len(set(rigs)) and all(rec[i][1].get('draft') is False for i in (ci,pp,*rigs)),'draft/duplicate local camera/picture/rig')
-    for kind,ids in (('plan-2',[pi]),('stage',[si]),('motion',[mid]),(AB.KIND,[bi]),('skeleton',rigs)):
+    for kind,ids in (('plan-2',[pi]),('stage',[si]),('motion',[mid]),(binding_module(rec,mid).KIND,[bi]),('skeleton',rigs)):
         exact(rec,ci,kind,ids)
     for kind,ids in (('motion',[mid]),('camera',[ci]),('xsheet',[xi]),('skeleton',rigs)):
         exact(rec,pp,kind,ids)
@@ -51,7 +54,7 @@ def verify(c,m,rec,mid,ci,xi,pp,M,identity=None):
     need(m is not None,'registered source-local visual scope required')
     # Actor binding is current independently approved source asset metadata;
     # no motion or art approval is inferred from it.
-    by=AB.consumer_scope(c,m,rec,mid,M)
+    by=binding_module(rec,mid).consumer_scope(c,m,rec,mid,M)
     if identity is not None:need(by==identity,'visual actor identity differs from exact ordinary motion source')
     need({x['rig']['id'] for x in by.values()}==set(q['rigs']),'picture and camera rig selection differs from source actor binding')
     PC.approved(c,m,[mid,ci,xi,pp,q['shots']])

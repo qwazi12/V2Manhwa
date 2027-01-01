@@ -158,7 +158,7 @@ def motion(m,c,rec,selected,guards):
     rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];sheets=[i for i in ids if rec[i][1]['kind']=='character-sheet'];arts=[i for i in ids if rec[i][1]['kind']=='articulation']
     model=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0].resolve()==W.MODEL.resolve()]
     from motion import scene_ordinary_motion as SOM
-    local=SOM.local_plan(rec,p);actor=[i for i in ids if rec[i][1]['kind']==SOM.ACTOR]
+    local=SOM.local_plan(rec,p);kind=SOM.actor_kind(rec,p);actor=[i for i in ids if rec[i][1]['kind']==kind] if local else []
     need(len(actor)==int(local),'exact source-local actor binding required only for local ordinary motion')
     need(rig and len(sheets)==len(arts)==len(rig) and len(model)==1 and set(ids)=={p,l,s,*rig,*sheets,*arts,*model,*actor},'exact current plan/layout/stage and direct character sheet/rig/articulation/model only')
     if local:
@@ -223,7 +223,7 @@ def camera(m,c,rec,selected,guards):
     AAG.approved_inputs(m,c,rec,selected,guards)
     ids,r=roles(rec,selected,('plan-2','stage','motion'));p,s,mid=(r[k] for k in ('plan-2','stage','motion'))
     from motion import scene_ordinary_motion as SOM
-    local=SOM.local_plan(rec,p);actor=[i for i in ids if rec[i][1]['kind']==SOM.ACTOR]
+    local=SOM.local_plan(rec,p);kind=SOM.actor_kind(rec,p);actor=[i for i in ids if rec[i][1]['kind']==kind] if local else []
     need(len(actor)==int(local),'exact source-local actor binding required only for local ordinary camera')
     if local:SOM.MA.active(SOM.CAMERA)
     rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];need(rig and set(ids)=={p,s,mid,*rig,*actor},'exact camera plan/stage/motion/selected rig only')
@@ -263,7 +263,7 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     # Older ordinary modes cannot hash/read local approved source-private
     # ancestry; separately scoped local native coordinator only.
     A=m.d['artifacts']
-    need(not any(A[i]['kind']=='plan-2' and any(A[q['id']]['kind']=='approved-typed-scene-runtime-plan' for q in A[i]['parents']) for i in selected),'source-local approved plan requires separately authorized ordinary local native mode')
+    need(not any(A[i]['kind']=='plan-2' and any(A[q['id']]['kind'] in ('approved-typed-scene-runtime-plan','approved-chapter-scene-runtime-plan') for q in A[i]['parents']) for i in selected),'source-local approved plan requires separately authorized ordinary local native mode')
 
     need(RO.matches(declared,declaration(mode,declared['id'])),'wrong exact native output')
     hits=[s for s in project['stages'] if s.get('makes')==[declared] and s.get('run')==['{py}',WORKER,mode]]
@@ -293,8 +293,8 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
 def is_adaptive(c):
     m=c.m;A=m.d['artifacts'];a=A[c.id]
     return not a.get('draft') and any(
-        (A[q['id']]['kind']=='metric-layout' and any(A[x['id']]['kind'] in (AAG.CONSTRAINT,'approved-typed-scene-local-metric-return') for x in A[q['id']]['parents'])) or
-        (A[q['id']]['kind']=='plan-2' and any(A[x['id']]['kind']=='approved-typed-scene-runtime-plan' for x in A[q['id']]['parents']))
+        (A[q['id']]['kind']=='metric-layout' and any(A[x['id']]['kind'] in (AAG.CONSTRAINT,'approved-typed-scene-local-metric-return','approved-chapter-scene-local-metric-return') for x in A[q['id']]['parents'])) or
+        (A[q['id']]['kind']=='plan-2' and any(A[x['id']]['kind'] in ('approved-typed-scene-runtime-plan','approved-chapter-scene-runtime-plan') for x in A[q['id']]['parents']))
         for q in a['parents'])
 def rederive(c,mode):
     from motion import scene_ordinary_motion as SOM

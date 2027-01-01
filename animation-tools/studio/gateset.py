@@ -921,6 +921,14 @@ _gmux_code=list(dict.fromkeys(_tsgva_code+_tsgvm_code+ROUTES[TSGVR.KIND]['global
 ROUTES[GMUX.ADMISSION]={'global-av-mux-admission':(GMUX.gate,_gmux_code)}
 ROUTES[GMUX.OUTPUT]={'global-av-mux-output':(GMUX.gate,_gmux_code)}
 ROUTES[GMUX.DECODED]={'global-av-mux-decoded':(GMUX.gate,_gmux_code)}
+from assets import chapter_scene_ordinary_actor_binding as CSOA
+_csoa_code=list(dict.fromkeys(_csrt_code+_tsoa_code+[CSOA.WORKER,'assets/chapter_scene_actor_intrinsic.py','studio/chapter_scene_ordinary.py','studio/scene_runtime_receipts.py']))
+ROUTES[CSOA.KIND]={'chapter-ordinary-local-actor-binding':(CSOA.gate,_csoa_code)}
+for _routes in ROUTES.values():
+    for _name,(_fn,_files) in list(_routes.items()):
+        if any(p in _files for p in ('motion/approved_native.py','motion/scene_ordinary_motion.py','finish/cel_on_record.py','finish/scene_ordinary_visual_scope.py')) and CSOA.WORKER not in _files:
+            _routes[_name]=(_fn,list(dict.fromkeys(_files+_csoa_code)))
+
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

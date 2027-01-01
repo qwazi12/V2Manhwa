@@ -14,7 +14,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
 WORKER='motion/scene_ordinary_motion.py'
 MOTION='approved-scene-ordinary-motion';CAMERA='approved-scene-ordinary-camera';MODES=(MOTION,CAMERA)
-ACTOR='approved-scene-ordinary-actor-binding'
+ACTOR='approved-scene-ordinary-actor-binding';CHAPTER_ACTOR='approved-chapter-scene-ordinary-actor-binding'
 need=PC.need
 
 def rules(mode):return mode+'-1'
@@ -23,10 +23,12 @@ def declaration(mode,i):
     return dict(id=i,kind='motion' if mode==MOTION else 'camera',path=RO.scoped(i,'motion.json' if mode==MOTION else 'camera.json'))
 def roles(mode,kinds):
     q=Counter(kinds);r=q.pop('skeleton',0)
+    actor=q.pop(ACTOR,0);chapter=q.pop(CHAPTER_ACTOR,0)
+    if actor+chapter!=1:return False
     if mode==MOTION:
         h=q.pop('character-sheet',0);a=q.pop('articulation',0)
-        return r>=1 and h==a==r and q==Counter({'plan-2':1,'metric-layout':1,'stage':1,'data':1,ACTOR:1})
-    return mode==CAMERA and r>=1 and q==Counter({'plan-2':1,'stage':1,'motion':1,ACTOR:1})
+        return r>=1 and h==a==r and q==Counter({'plan-2':1,'metric-layout':1,'stage':1,'data':1})
+    return mode==CAMERA and r>=1 and q==Counter({'plan-2':1,'stage':1,'motion':1})
 def guard_roles(mode,kinds,rigs=None):
     q=Counter(kinds)
     if mode==MOTION:return set(q)<= {'data'}
@@ -36,42 +38,57 @@ def guard_roles(mode,kinds,rigs=None):
     return mode==CAMERA and set(q)<= {'articulation',GTRF.KIND} and (rigs is None or rigs>=1 and q['articulation']==rigs) and q[GTRF.KIND]<=1
 def read(rec,i):return G.read(rec,i)
 def pin(rec,i):return G.pin(rec,i)
-def local_plan(rec,p):
-    return any(rec[i][1]['kind']==G.RT.PLAN for i in PC.selected(rec[p][1]))
+def origin(rec,p):
+    from motion import chapter_scene_runtime as CRT
+    a=rec[p][1];hits=[i for i in PC.selected(a) if rec[i][1]['kind'] in (G.RT.PLAN,CRT.PLAN)]
+    need(len(hits)<=1,'mixed chapter/original source-local runtime plan')
+    if not hits:return None
+    # A local source plan has exactly one direct semantic runtime parent.
+    need({i for i in PC.selected(a) if rec[i][1]['kind']!='code'}==set(hits),'foreign semantic role in source local plan')
+    return 'chapter' if rec[hits[0]][1]['kind']==CRT.PLAN else 'original'
+def local_plan(rec,p):return origin(rec,p) is not None
+def actor_kind(rec,p):
+    q=origin(rec,p)
+    return CHAPTER_ACTOR if q=='chapter' else ACTOR if q=='original' else None
+def local_modules(rec,p):
+    q=origin(rec,p);need(q is not None,'exact current source-local runtime origin required')
+    if q=='chapter':
+        from studio import chapter_scene_ordinary as C
+        from assets import chapter_scene_ordinary_actor_binding as AB
+        return C,C.RT,C.LM,C.PLAN,AB
+    from assets import scene_ordinary_actor_binding as AB
+    return G,G.RT,G.LM,G.OP.MODE,AB
 def local_layout(m,c,rec,p,l):
     MA.active(*MODES)
-    need(local_plan(rec,p),'ordinary local geometry requires exact local plan')
-    ids=[i for i in PC.selected(rec[l][1]) if rec[i][1]['kind']!='code'];mi=[i for i in ids if rec[i][1]['kind']==G.LM.RETURN]
-    need(len(mi)==1 and set(ids)=={p,mi[0]},'exact same local plan and metric return')
-    G.prior(c,m,rec,l,G.LAYOUT);MA.active(*MODES)
-    rp=[i for i in PC.selected(rec[p][1]) if rec[i][1]['kind']==G.RT.PLAN];need(len(rp)==1,'exact original runtime plan')
+    F,RT,LM,_,AB=local_modules(rec,p)
+    ids=[i for i in PC.selected(rec[l][1]) if rec[i][1]['kind']!='code'];mi=[i for i in ids if rec[i][1]['kind']==LM.RETURN]
+    need(len(mi)==1 and set(ids)=={p,mi[0]},'exact same local origin plan and metric return')
+    F.prior(c,m,rec,l,F.LAYOUT);MA.active(*MODES)
+    rp=[i for i in PC.selected(rec[p][1]) if rec[i][1]['kind']==RT.PLAN];need(len(rp)==1,'exact source runtime plan')
     d=read(rec,rp[0]);need(d['scope']['metric_return']==pin(rec,mi[0]),'foreign local metric return')
     return read(rec,l),read(rec,mi[0])['proof']['constraints'],d,read(rec,mi[0])
 def local_stage(m,c,rec,p,l,s):
-    MA.active(*MODES)
-    ids=[i for i in PC.selected(rec[s][1]) if rec[i][1]['kind']!='code'];rs=[i for i in ids if rec[i][1]['kind']==G.RT.STAGE]
+    MA.active(*MODES);F,RT,LM,_,AB=local_modules(rec,p)
+    ids=[i for i in PC.selected(rec[s][1]) if rec[i][1]['kind']!='code'];rs=[i for i in ids if rec[i][1]['kind']==RT.STAGE]
     need(len(rs)==1 and set(ids)=={p,l,rs[0]},'exact same current ordinary local stage source role')
-    G.prior(c,m,rec,s,G.STAGE);MA.active(*MODES)
+    F.prior(c,m,rec,s,F.STAGE);MA.active(*MODES)
     return read(rec,s)
 def actor_scope(m,c,rec,p,l,s,selected,rigs,sheets=None,arts=None):
-    MA.active(*MODES)
-    hit=[i for i in selected if rec[i][1]['kind']==ACTOR]
-    need(len(hit)==1,'exact selected local source actor asset binding required')
+    MA.active(*MODES);F,RT,LM,_,AB=local_modules(rec,p);kind=actor_kind(rec,p)
+    hit=[i for i in selected if rec[i][1]['kind']==kind]
+    need(len(hit)==1 and not any(rec[i][1]['kind'] in (ACTOR,CHAPTER_ACTOR) and rec[i][1]['kind']!=kind for i in selected),'exact selected origin-matched local source actor binding required')
     i=hit[0];a=rec[i][1];need(not a['draft'],'draft actor source binding refused')
-    # Current independent machine witness and full ancestry approval required
-    # by AAG.approved_inputs already. Re-derive the exact row/role association
-    # against the actual reviewed source-local metric and source intrinsic.
-    L,C,runtime,metric=local_layout(m,c,rec,p,l)
-    work=read(rec,runtime['scope']['work']['id']);need(pin(rec,work['intrinsic']['id'])==work['intrinsic'],'foreign current source intrinsic')
-    j=next(q for q in work['scenes'] if q['scene']==runtime['scope']['scene']);inf=read(rec,work['intrinsic']['id'])
+    L,C,runtime,metric=local_layout(m,c,rec,p,l);r=runtime['scope']
+    work=read(rec,r['work']['id']);key='actor_binding' if kind==CHAPTER_ACTOR else 'intrinsic'
+    need(pin(rec,work[key]['id'])==work[key],'foreign current source intrinsic')
+    j=next(q for q in work['scenes'] if q['scene']==r['scene']);inf=read(rec,work[key]['id'])
     want={q['source_entity']:q for q in j['actor_intrinsics']};current={q['source_entity']:q for q in inf['actors'] if q['source_entity'] in want}
+    if kind==CHAPTER_ACTOR:
+        _,current=AB.local_actor_scope(work,pin(rec,r['work']['id']),inf,pin(rec,work[key]['id']),r)
     need(set(L['layout']['people'])==set(want)==set(current)==set(C['actors']),'wrong actual source-local actor roster')
     need(set(rigs)=={q['rig']['id'] for q in want.values()} and all(pin(rec,q['rig']['id'])==q['rig']==current[x]['rig'] for x,q in want.items()),'foreign current local selected skeleton')
     if sheets is not None:need(set(sheets)=={q['sheet']['id'] for q in current.values()} and all(pin(rec,q['sheet']['id'])==q['sheet'] for q in current.values()),'foreign exact current local selected character sheet')
     if arts is not None:need(set(arts)=={q['articulation']['id'] for q in current.values()} and all(pin(rec,q['articulation']['id'])==q['articulation'] for q in current.values()),'foreign exact current local selected articulation')
-    # Import once actual actor-binding worker is enrolled. The approved
-    # result is independently rederived by its own scoped gate before use.
-    from assets import scene_ordinary_actor_binding as AB
     with MA.stage_scope(m,c.project,AB.MODE,AB.declaration(i)):
         by=AB.motion_scope(c,m,rec,i,p,l,s,rigs,sheets,arts) if sheets is not None else AB.current_binding(c,m,rec,i,p,l,s)
     MA.active(*MODES)
@@ -89,6 +106,7 @@ def derive(m,c,rec,s,g,mode):
     MA.active(mode)
     ids=[i for i in s if rec[i][1]['kind']!='code'];p=[i for i in ids if rec[i][1]['kind']=='plan-2']
     need(mode in MODES and roles(mode,(rec[i][1]['kind'] for i in ids)) and guard_roles(mode,(rec[i][1]['kind'] for i in g if rec[i][1]['kind']!='code'),rigs=sum(rec[i][1]['kind']=='skeleton' for i in ids)) and all(a.get('draft') is False for _,a in rec.values()) and len(p)==1 and local_plan(rec,p[0]),'exact current selected source-local ordinary role and physical/rig guard scope required')
+    need(sum(rec[i][1]['kind']==actor_kind(rec,p[0]) for i in ids)==1,'foreign source-origin ordinary actor binding')
     return AN.derive(m,c,rec,s,g,AN.MOTION if mode==MOTION else AN.CAMERA)
 
 def refresh_authority(n,ct,re,selected,guards,mode,d,result_id):
@@ -123,7 +141,8 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,approve
 def applies(c,mode):
     return any(s.get('run')==['{py}',WORKER,mode] and any(o.get('id')==c.id for o in s.get('makes',[])) for s in getattr(c,'project',{}).get('stages',[]))
 def local_context(c):
-    A=c.m.d['artifacts'];return any(A[q['id']]['kind']=='plan-2' and any(A[x['id']]['kind']==G.RT.PLAN for x in A[q['id']]['parents']) for q in A[c.id]['parents'])
+    from motion import chapter_scene_runtime as CRT
+    A=c.m.d['artifacts'];return any(A[q['id']]['kind']=='plan-2' and any(A[x['id']]['kind'] in (G.RT.PLAN,CRT.PLAN) for x in A[q['id']]['parents']) for q in A[c.id]['parents'])
 def rederive(c,mode):
     a=c.m.d['artifacts'][c.id];need(a['draft'] is False and applies(c,mode),'wrong exact ordinary source-local native producer')
     MA.active(mode);MA.require(c.m,c.project,mode,declaration(mode,c.id))

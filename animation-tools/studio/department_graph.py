@@ -167,6 +167,10 @@ def declaration(mode,sid,params):
         from assets import scene_actor_intrinsic as A
         need(set(params)=={"output_id"},"exact actor intrinsic binding identity")
         return A.WORKER,"character-design",[A.declaration(params["output_id"])]
+    if mode==RUN.CHAPTER_ORDINARY_ACTOR_MODE:
+        from assets import chapter_scene_ordinary_actor_binding as A
+        need(set(params)=={'output_id'},'exact chapter ordinary actor identity')
+        return A.WORKER,'character-design',[A.declaration(params['output_id'])]
     if mode==RUN.SCENE_ORDINARY_ACTOR_MODE:
         from assets import scene_ordinary_actor_binding as A
         need(set(params)=={'output_id'},'exact local ordinary actor identity')
@@ -1098,14 +1102,25 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from assets import scene_actor_intrinsic as A
             kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,"exact current source actor roles and independent approved design/rig/pose evidence required")
+        if mode==RUN.CHAPTER_ORDINARY_ACTOR_MODE:
+            from assets import chapter_scene_ordinary_actor_binding as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact chapter ordinary local actor package')
+            fake=dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected)
+            need(RUN.chapter_ordinary_actor_inputs(fake,list(by.values()),selected),'exact current chapter ordinary actor source producers')
         if mode==RUN.SCENE_ORDINARY_ACTOR_MODE:
             need(RUN.scene_ordinary_actor_inputs(q,list(by.values()),selected) and set(selected)==available,'exact current ordinary local actor producer')
         if mode in RUN.SCENE_ORDINARY_MOTION_MODES:
             from motion import scene_ordinary_motion as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             producers={o['id']:by[n] for n in q['needs'] for o in out[n]}
-            want={'plan-2':A.G.OP.MODE,'metric-layout':A.G.LAYOUT,'stage':A.G.STAGE,'motion':A.MOTION,A.ACTOR:A.ACTOR}
+            if A.CHAPTER_ACTOR in (kinds[i] for i in selected):
+                from studio import chapter_scene_ordinary as O
+                want={'plan-2':O.PLAN,'metric-layout':O.LAYOUT,'stage':O.STAGE,'motion':A.MOTION,A.CHAPTER_ACTOR:A.CHAPTER_ACTOR}
+            else:want={'plan-2':A.G.OP.MODE,'metric-layout':A.G.LAYOUT,'stage':A.G.STAGE,'motion':A.MOTION,A.ACTOR:A.ACTOR}
             need(A.roles(mode,(kinds[i] for i in selected)) and A.guard_roles(mode,(kinds[i] for i in available-set(selected)),rigs=sum(kinds[i]=='skeleton' for i in selected)) and all(not producers[i].get('diagnostic') and (kinds[i] not in want or RUN.coordinator_mode(producers[i])==want[kinds[i]]) for i in selected),'exact selected non-draft same-source local native and current actor/guard roles required')
+            fake=dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected,guard_inputs=sorted(available-set(selected)))
+            need(RUN.chapter_ordinary_motion_inputs(fake,list(by.values()),selected,home),'exact chapter-origin ordinary native producer')
         if mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
             from motion import scene_ordinary_geometry as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

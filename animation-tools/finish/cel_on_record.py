@@ -108,19 +108,23 @@ def actor_scope(c,m,rec,mid,motion):
     # Current approved ordinary source-local geometry has a separate
     # canonical actor successor, not an AAG global constraint. It must
     # never fall back to the legacy plan-name == stable-design-name path.
-    from motion import scene_runtime as RT,scene_local_metric as LM
-    from assets import scene_ordinary_actor_binding as OA
-    parents=PC.selected(rec[mid][1]);local=False
+    from motion import scene_runtime as RT,scene_local_metric as LM,chapter_scene_runtime as CRT,chapter_scene_local_metric as CLM
+    from assets import scene_ordinary_actor_binding as OA,chapter_scene_ordinary_actor_binding as CA
+    parents=PC.selected(rec[mid][1]);origins=set()
+    expected={'plan-2':(RT.PLAN,CRT.PLAN),'metric-layout':(LM.RETURN,CLM.RETURN),'stage':(RT.STAGE,CRT.STAGE)}
     for i in parents:
         k=rec[i][1]['kind']
-        if k not in ('plan-2','metric-layout','stage'):continue
+        if k not in expected:continue
         prior={rec[p['id']][1]['kind'] for p in rec[i][1].get('parents',[]) if p['id'] in rec}
-        if (k=='plan-2' and RT.PLAN in prior) or (k=='metric-layout' and LM.RETURN in prior) or (k=='stage' and RT.STAGE in prior):local=True
-    source_bindings=[i for i in parents if rec[i][1]['kind']==OA.KIND]
-    if local or source_bindings:
-        need(local and len(source_bindings)==1,'ordinary local motion lacks exact selected source actor binding; no legacy identity fallback')
+        for n,r in enumerate(expected[k]):
+            if r in prior:origins.add(n)
+    source_bindings=[i for i in parents if rec[i][1]['kind'] in (OA.KIND,CA.KIND)]
+    if origins or source_bindings:
+        need(len(origins)==1 and len(source_bindings)==1,'ordinary local motion lacks exact origin-matched selected source actor binding; no legacy identity fallback')
+        B=CA if 1 in origins else OA
+        need(rec[source_bindings[0]][1]['kind']==B.KIND,'ordinary local actor binding has foreign source origin')
         need(not any(rec[i][1]['kind']==AAG.REVIEW for i in m._upstream(mid) if i in rec),'mixed global adaptive and source-local actor review')
-        return OA.consumer_scope(c,m,rec,mid,motion)
+        return B.consumer_scope(c,m,rec,mid,motion)
     reviews=[i for i in m._upstream(mid) if i in rec and rec[i][1]['kind']==AAG.REVIEW]
     if not reviews:
         # A canonical studio layout cannot silently fall back to name match.

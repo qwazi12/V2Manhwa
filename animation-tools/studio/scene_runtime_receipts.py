@@ -27,6 +27,7 @@ REVIEW='typed-scene-runtime-plan-review'
 PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
+ 'approved-chapter-scene-ordinary-actor-binding':('assets/chapter_scene_ordinary_actor_binding.py',False,()),
  'chapter-scene-runtime-plan-review':('motion/chapter_scene_runtime.py',False,()),
  'approved-chapter-scene-runtime-plan':('motion/chapter_scene_runtime.py',False,()),
  'approved-chapter-scene-runtime-stage':('motion/chapter_scene_runtime.py',False,()),
