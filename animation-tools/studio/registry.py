@@ -159,6 +159,7 @@ def chapter_ordinary_delegate(pair,fn,files):
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
+    'provider_position':'regress/provider_position.py',
     'typed_narration_requests':'regress/typed_narration_requests.py',
     'provider_quote_input':'regress/provider_quote_input.py',
     'provider_spending_envelope':'regress/provider_spending_envelope.py',
