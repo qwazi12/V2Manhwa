@@ -1,4 +1,7 @@
 # Studio build board: Dot takeover
+
+**Current status (2027-01-01 02:25 ET):** see the dated integration checkpoint at the top of [BUILD-BOARD.md](BUILD-BOARD.md) for current department evidence, latest open gates and release blockers. The table below is preserved as the historical takeover baseline, not current acceptance.
+
 Updated 2026-12-31 17:49 ET. Predecessor: BUILD-BOARD.md at Claude's 17:27 handoff. This addendum supersedes its status column, not FOUNDATION.md or the owner's acceptance criteria. Source checkout and old sample unchanged. All branches/commits below are local development work; **not an approved production release**.
 
 Legend: **Built** = implemented + targeted tests; **Routed draft** = exercised through the actual studio on synthetic fixtures, no approved art; **Open** = integrated verification, semantics or implementation incomplete. Counts refer to pinned synthetic regression suites, not independent end-to-end episode acceptance.

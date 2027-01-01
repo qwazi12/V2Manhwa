@@ -1,6 +1,6 @@
 # Build board
 
-## Current integration checkpoint — 2027-01-01 02:18 ET
+## Current integration checkpoint — 2027-01-01 02:25 ET
 
 This supersedes the historical December 31 table below as a status report for `dot/studio-integration`. The original board is preserved for traceability. **Studio code is in development; production is not approved.** No new sample, private media, provider usage, release, deploy or main-branch merge is authorized.
 
@@ -17,6 +17,8 @@ This supersedes the historical December 31 table below as a status report for `d
 | Scheduling / repair / accounting | Exact durable per-stage attempts, fresh current evidence/cache, bounded retries, assignment takeover without duplicate claims, known vs unknown timing/cost. | Actual operational throughput/accepted-art cost benchmark; 24–32-hour chapter delivery target not established. |
 
 Recent independently rerun evidence: Claude QC7 17/17 on its exact pinned revision, one metric candidate omission found and fixed in the current source worker/gate/preflight; current 15/15 targeted and 3/3 route controls. Frozen 52/52 native motion, world and scheduler/desk tests; 23/23 frozen swept solids/world authority/profile tests; actual ordinary multi-location source→scene assembly→work roster→editorial join ran and was independently rechecked via the shared runner. These counts are separate runs, not a claim that every registered check passed. No actual media witness, real source calibration, live owner key or final artistic approval has been produced.
+
+Additional integrated commits: `860db020` independently wraps swept world clearance with exact current source calibration; `577eecd0` exposes recorded whole-playback defects to the existing retake desk without automatic claims or reruns; `0dadebb3` and `78e30379` optimize static read/registry traversal (measured metadata-only source graph 75.57s → 28.96s, exact 2,376 finding records unchanged in independent frozen comparison). `f534ebd1` adds advisory source-native renderer profile selection logic; ordinary producer route remains to be wired. Grounded turn force diagnostics show current model infeasibility at 150 and 39 ticks across two independent test morphologies, so the force gate remains held. No inferred source calibration is treated as measured authority.
 
 The policy registry distinguishes wired machine routes, human decisions, and explicitly not-built routes. A routed checker is not a passed check. A numeric fixture is not a production scene. A signed diagnostic is not a source/art/release grant. A full chapter runtime is not extrapolated from tiny fixture times.
 
