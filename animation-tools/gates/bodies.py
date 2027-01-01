@@ -137,7 +137,45 @@ def articulation(c):
 
 
 PRE_ARTICULATION={'articulation-observer-acquisition':'articulation-observer-acquisition','articulation-pose-visible-mask':'articulation-pose-visible-mask','articulation-observer-response-source':'articulation-observer-response-source','design-art-jobs':'design-art-job-set','component-catalog-recipe':'component-catalog-recipe','component-materialized':'component-materialized','multiview-component-catalog':'multiview-component-catalog','approved-multiview-asset-pack':'approved-multiview-asset-pack','canonical-asset-catalog':'asset-catalog','canonical-asset-pack':'asset-pack','articulation-work-orders':'articulation-work-orders','articulation-assembly-jobs':'articulation-assembly-jobs','articulation-pose-evidence':'articulation-pose-evidence','articulation-component-calibration':'articulation-component-calibration','articulation-pose-raster-plan':'articulation-pose-raster-plan','articulation-pose-layer':'articulation-pose-layer','articulation-pose-picture':'articulation-pose-picture','articulation-renderer-mask':'articulation-renderer-mask','articulation-observer-job':'articulation-observer-job','articulation-observer-return':'articulation-observer-return','articulation-amodal-proof':'articulation-amodal-proof','articulation-pose-observation':'articulation-pose-observation'}
-def not_ready(m, ins, makes, found, *, trusted_construction=None):
+# Guard-only articulation is permitted solely for closed downstream rig
+# consumers that do not create motion, character art or a release. The runner
+# validates the exact worker command and output roster independently.
+GUARDED_RIG_OUTPUTS={
+    'layout':{'metric-layout','report'},'camera':{'camera','report'},
+    'visibility':{'actor-visibility'},'picture':{'picture-plan'},
+    'guides':{'native-guides'},'sound-plan':{'sound-plan'},
+    'sound-stems':{'sound-worker-pcm','sound-worker-report','soundtrack'},
+}
+def guarded_articulation(m,rig,guards,found):
+    """Exact current non-draft art2 guard, never an aliased rig or stored PASS."""
+    from manifest import dependency_refs,record_fingerprint
+    import policy as PL
+    A=m.d['artifacts'];r=A.get(rig) or {}; candidates=[]
+    try:
+        if r.get('kind')!='skeleton' or r.get('draft'):return False
+        rp=m.file(rig)
+        if rp.is_symlink() or not rp.is_file() or sha(rp)!=r['sha256'] or record_fingerprint(r)!=r['fp']:return False
+        for j in guards:
+            a=A.get(j) or {}
+            if a.get('kind')!='articulation':continue
+            dependency_refs(a)
+            direct=[p for p in a['parents'] if p['id']==rig]
+            if not direct:continue
+            # Reject two guards purporting to approve the same rig, even if
+            # their bytes agree. The current exact identity must be unique.
+            candidates.append((j,a,direct))
+        if len(candidates)!=1:return False
+        j,a,p=candidates[0];ref=p[0]
+        if len(p)!=1 or any(ref[k]!=r[k] for k in ('sha256','version','fp')) or a.get('draft'):return False
+        path=m.file(j)
+        if path.is_symlink() or not path.is_file() or sha(path)!=a['sha256'] or record_fingerprint(a)!=a['fp']:return False
+        d=json.loads(path.read_bytes());want={k:r[k] for k in ('id','kind','version','fp','sha256')}
+        if d.get('format')!='articulation-2' or d.get('skeleton')!=want:return False
+        if m.own(j,PL.POLICY):return False
+        return found(j,'articulation')=='PASS' and sha(path)==a['sha256'] and sha(rp)==r['sha256']
+    except (ValueError,TypeError,KeyError,AttributeError,OSError):return False
+
+def not_ready(m, ins, makes, found, *, trusted_construction=None, guards=(), guarded_worker=None):
     """for studio/run.py, before a stage runs: a stage that takes a skeleton to animate or draw it also takes that skeleton's articulation, and it has passed.
     found(artifact, gate) is what this process found itself. -> problems in the form of Manifest.problems"""
     A = m.d['artifacts']; out = []
@@ -145,6 +183,8 @@ def not_ready(m, ins, makes, found, *, trusted_construction=None):
     if all(k in ('skeleton', 'articulation', 'character-sheet') for k in makes): return out
     for i in [i for i in ins if A[i]['kind'] == 'skeleton']:
         mine = [j for j in ins if A[j]['kind'] == 'articulation' and any(p['id'] == i for p in A[j]['parents'])]; say = lambda text: out.append(dict(code='NOT READY', artifact=i, gate='articulation', detail=text))
+        allowed=GUARDED_RIG_OUTPUTS.get(guarded_worker)
+        if not mine and allowed and set(makes)==allowed and guarded_articulation(m,i,guards,found):continue
         if not mine: say('this stage uses the skeleton and is not given its articulation: no character is animated or drawn before its poses and views have been put together and approved')
         elif not any(found(j, 'articulation') == 'PASS' for j in mine): say(f'the articulation {mine[0]} did not pass')
     return out

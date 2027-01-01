@@ -130,6 +130,31 @@ def stage_artifact_ids(st,home):
     if 'makes' in st:return [o['id'] for o in st['makes']]
     kind=st.get('kind','code')
     return [f'{kind}:{(R/f).stem}' if kind in PL.POLICY.get('given',[]) else 'src:'+(os.path.relpath((R/f).resolve(),R) if inside(R/f,(R,)) else os.path.relpath((R/f).resolve(),home)) for f in st.get('files',[])]
+def articulation_guard_worker(st):
+    """Closed rig-consumer commands only. This enables separating exact
+    guarded articulation from selected geometry; no general command privilege."""
+    cmd=st.get('run') or [];kinds=[o.get('kind') for o in st.get('makes',[])];
+    if len(cmd)<3 or cmd[0]!='{py}' or st.get('cwd','.')!='.' or 'inputs' not in st or 'guard_inputs' not in st:return None
+    worker=cmd[1];args=cmd[2:];mode=None
+    def opt(flag):
+        if args.count(flag)!=1:return None
+        vals=args[args.index(flag)+1:args.index(flag)+2];return vals[0] if vals else None
+    def outdir():
+        v=opt('--output');return v=='{stage}' or bool(v and v.startswith('{stage}/') and all(str(o.get('path','')).startswith(v[len('{stage}/'):].rstrip('/')+'/') for o in st['makes']))
+    def fileout(index):return len(args)>index and args[index]=='{stage}/'+str(st['makes'][0].get('path',''))
+    snapshot=opt('--inputs')=='{inputs}' and outdir()
+    if worker=='motion/worker.py' and args.count('--mode')==1 and args[args.index('--mode')+1:args.index('--mode')+2]==['camera'] and snapshot:mode='camera'
+    elif worker=='motion/layout.py' and snapshot and '--diagnostic' in args and st.get('diagnostic') is True:mode='layout'
+    elif worker=='world/visibility_worker.py' and snapshot:mode='visibility'
+    elif worker=='finish/layerplan.py' and args[:1]==['build'] and fileout(4):mode='picture'
+    elif worker=='finish/native_guides.py' and snapshot and '--diagnostic' in args and st.get('diagnostic') is True:mode='guides'
+    elif worker=='finish/soundplan.py' and args[:1]==['build'] and fileout(3):mode='sound-plan'
+    elif worker==SOUND_WORKER and args==['sound-stems'] and coordinator_mode(st)=='sound-stems':mode='sound-stems'
+    # Exactly one typed principal output; expected report companions only.
+    counts={'layout':2,'camera':2,'visibility':1,'picture':1,'guides':1,'sound-plan':1,'sound-stems':5}
+    if mode and len(kinds)==counts[mode] and set(kinds)==bodies.GUARDED_RIG_OUTPUTS[mode]:return mode
+    return None
+
 def selected_inputs(st,made):
     """Only declared direct dependency artifacts, never an arbitrary ID.
     Absent inputs preserves the original all-sibling behavior."""
@@ -144,7 +169,7 @@ def selected_inputs(st,made):
     if not set(chosen)<=set(available):raise ValueError('inputs must select only direct declared needs')
     if 'guard_inputs' in st:
         guards=st['guard_inputs']
-        if coordinator_mode(st) is None or not isinstance(guards,list) or any(not isinstance(i,str) for i in guards) or len(guards)!=len(set(guards)) or set(guards)!=set(available)-set(chosen):
+        if (coordinator_mode(st) is None and articulation_guard_worker(st) is None) or not isinstance(guards,list) or any(not isinstance(i,str) for i in guards) or len(guards)!=len(set(guards)) or set(guards)!=set(available)-set(chosen):
             raise ValueError('trusted coordinator guard_inputs must exactly cover every omitted declared dependency artifact')
     elif any(not (set(g)&set(chosen)) for g in groups):
         raise ValueError('inputs must include one artifact from each dependency unless exact guard_inputs declared')
@@ -567,7 +592,7 @@ def load(project,out,expected_project_sha=None):
         try:
             if 'run' in st and ('inputs' in st or 'guard_inputs' in st):
                 selected_inputs(st,roster)
-                if not st.get('diagnostic') and coordinator_mode(st) is None:bad.append(f'{sid}: selected direct inputs are diagnostic only except exact trusted isolated coordinator; other production selection still held')
+                if not st.get('diagnostic') and coordinator_mode(st) is None and articulation_guard_worker(st) is None:bad.append(f'{sid}: selected direct inputs are diagnostic only except exact trusted isolated coordinator; other production selection still held')
             roster[sid]=stage_artifact_ids(st,home)
         except (KeyError,TypeError,ValueError,AttributeError) as e:bad.append(f'{sid}: invalid explicit inputs or artifact roster ({e})')
         seen.add(sid)
@@ -747,9 +772,9 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         v=m.verdict(i,g,POL['gates'][m.d['artifacts'][i]['kind']][g]); r=whole_result(); owed={o['rule'].rsplit('/',1)[-1] for o in r['obligations'] if o['rule'] and not o['entity'].startswith('none:')} if r else None
         return owed is not None and not owed&{e['rule'] for e in v['evidence']}
     m.confirms=confirms
-    def blockers(ins,makes,guards=(),trusted_construction=None):
+    def blockers(ins,makes,guards=(),trusted_construction=None,guarded_worker=None):
         """what keeps a stage from running: problems of its inputs, and whatever is still owed on ANY file they come from, however many stages back"""
-        far=above(list(dict.fromkeys([*ins,*guards]))); selected=data_above(ins); kinds={m.d['artifacts'][i]['kind'] for i in selected}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found,trusted_construction=trusted_construction)
+        far=above(list(dict.fromkeys([*ins,*guards]))); selected=data_above(ins); kinds={m.d['artifacts'][i]['kind'] for i in selected}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found,trusted_construction=trusted_construction,guards=guards,guarded_worker=guarded_worker)
         if set(makes)&set(POL['picture']) and not kinds&{'bake','motion'}: more.append(dict(code='NO MOVEMENT',artifact='project',gate=None,detail='this stage makes pictures of a film and no movement is on record among what it is made from'))
         if 'motion' in kinds|set(makes) and kinds&set(POL['left_handed']): more.append(dict(code='MIXED HANDS',artifact='project',gate=None,detail='older left-handed data ('+', '.join(i for i in selected if m.d['artifacts'][i]['kind'] in POL['left_handed'])+') and motion-3, which is right-handed, meet in this stage: a character could be mirrored without anybody noticing. There is no accepted record of a conversion yet, so this is always refused'))
         if not a_film(makes): return m.problems(far,POL)+m.unwitnessed(far,POL,gateset.witness(m))+more
@@ -800,7 +825,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             # All declared dependency artifacts are checked even if the command
             # needs only selected siblings as actual direct parents.
             guard_ids=list(dict.fromkeys(dependency_ids+ins+code_guards)); omitted=[i for i in guard_ids if i not in ins]
-            probs=blockers(ins,[o['kind'] for o in st['makes']],omitted,trusted_construction=coordinator_mode(st))+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
+            probs=blockers(ins,[o['kind'] for o in st['makes']],omitted,trusted_construction=coordinator_mode(st),guarded_worker=articulation_guard_worker(st))+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
             if probs and not diag:
                 row.update(state='BLOCKED',why=sorted({f"{p['code']} {p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '') for p in probs})); log('WARN','blocked by its inputs',stage=sid,state='BLOCKED'); continue
             snap=sorted((i,m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version']) for i in ins)
