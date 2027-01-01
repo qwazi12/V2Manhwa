@@ -102,7 +102,7 @@ def pre_art_scope(m,project,policy,owned,far,construction,inputs,witness):
         except (ValueError,TypeError,KeyError,AttributeError):continue
     return matches[0] if len(matches)==1 else None
 
-def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construction=None,witness=None):
+def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construction=None,witness=None,direct_inputs=None,direct_guards=None):
     """Return exact policy-owned metadata projection, unmodified remaining
     scene findings, original policy evidence, and any current policy hold.
     All legacy semantic/art obligations stay in result except false art
@@ -180,7 +180,7 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
     if plan is None and narration_kinds:plan=NNC.pre_art_scope(m,project,policy,pack,owned,far,construction,inputs,witness)
     from studio import native_chapter_coverage as NC
     chapter_scope=None
-    try:chapter_scope=NC.scope(m,project,root,policy,cleaned,owned,far,construction,inputs,witness)
+    try:chapter_scope=NC.scope(m,project,root,policy,cleaned,owned,far,construction,inputs,witness,direct_inputs=direct_inputs,direct_guards=direct_guards)
     except (Exception,SystemExit) as e:issues.append(dict(code='CHAPTER COVERAGE HOLD',artifact='project',gate='coverage',detail=str(e)[:240]))
     unique={}
     for p in issues:unique[(p['code'],p.get('artifact'),p.get('gate'),p.get('detail'))]=p

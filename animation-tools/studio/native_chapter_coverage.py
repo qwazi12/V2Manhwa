@@ -127,17 +127,32 @@ def aliases(m,pack,proof):
     need(all(long(k)==v['panel'] and v['reader_units'] and v['shots'] for k,v in crosswalk.items()),'incomplete or ambiguous canonical panel identity crosswalk')
     return crosswalk
 
-def scope(m,project,root,policy,pack,owned,far,construction,inputs,witness):
+def exact_constructor_marker(pack,st,construction,plan,direct,guards,timed):
+    r=pack.get('native_role_selection',{})
+    marker=r.get('pre_retime' if timed else 'pre_chapter')
+    authority='PRE_RETIME_CONSTRUCTION_ONLY_NOT_FINAL' if timed else 'PRE_CHAPTER_COVERAGE_CONSTRUCTION_ONLY_NOT_FINAL'
+    fields=dict(authority=authority,mode=construction,stage_id=st['id'],output=st['makes'][0]['id'],original_plan=plan,inputs=sorted(direct),guards=sorted(guards))
+    return r.get('applicable') is True and marker==fields and r.get('roles',{}).get('plan')==plan
+
+def scope(m,project,root,policy,pack,owned,far,construction,inputs,witness,*,direct_inputs=None,direct_guards=None):
     from series import approved_chapter_coverage as A
     from studio import run as RUN
     from finish import production_cels as PC
     from motion import worker as W
     from gateset import Ctx
     if inputs is None or construction not in CHAPTER_MODES:return None
+    # The runner's exact direct selections, not a stage declaration inferred
+    # from a transitive ancestor set. No local deferral for an approximate
+    # scope or a caller who cannot provide the original direct/guard roles.
+    if direct_inputs is None or direct_guards is None:return None
+    need(isinstance(direct_inputs,(list,tuple,set)) and isinstance(direct_guards,(list,tuple,set)) and len(direct_inputs)==len(set(direct_inputs)) and len(direct_guards)==len(set(direct_guards)) and not (set(direct_inputs)&set(direct_guards)),'duplicate or ambiguous actual chapter constructor roles')
+    def semantic(ids):
+        return {i for i in ids if m.d['artifacts'][i]['kind']!='code'}
+    actual_direct=semantic(direct_inputs);actual_guards=semantic(direct_guards)
     hits=[]
     for st in project.get('stages',[]):
         try:
-            if RUN.coordinator_mode(st)==construction and st.get('diagnostic') is not True and set(st['inputs'])|set(st.get('guard_inputs',[]))<=far:hits.append(st)
+            if RUN.coordinator_mode(st)==construction and st.get('diagnostic') is not True and set(st['inputs'])==actual_direct and set(st.get('guard_inputs',[]))==actual_guards and actual_direct|actual_guards<=far:hits.append(st)
         except (ValueError,KeyError,TypeError):continue
     if len(hits)!=1:return None
     st=hits[0];ids=st['inputs'];guards=st.get('guard_inputs',[]);ps=[i for i in ids if i in owned and owned[i]['kind']=='plan-2']
@@ -150,6 +165,12 @@ def scope(m,project,root,policy,pack,owned,far,construction,inputs,witness):
         if len(ps)!=1 or not is_chapter(m,ps[0]):return None
         plan=ps[0]
     need(not m.problems([*ids,*guards],policy) and not m.unwitnessed([*ids,*guards],policy,witness),'chapter constructor exact current inputs are not independently approved')
+    # The actual multi-plan selector separately pins the pre-retime original.
+    # Require the exact matching marker on spoken construction, not any
+    # arbitrary plan/artifact with the same source span or stage name.
+    spoken=any(q.get('run')==['{py}','narration/reviewed_coordinator.py','reviewed-narration-plan'] and not q.get('diagnostic') for q in project['stages'])
+    if timed or (construction==A.KIND and spoken):
+        need(exact_constructor_marker(pack,st,construction,plan,actual_direct,actual_guards,timed),'actual original chapter/narration constructor selector marker missing or differs')
     if construction==A.KIND:
         need(len(st['makes'])==1 and st['makes'][0]==A.declaration(st['makes'][0]['id']) and not guards,'exact closed chapter coverage bootstrap declaration required')
         need(all(i in owned for i in ids if m.d['artifacts'][i]['kind'] in ('chapter-source-record','series-research','series-research-continuity','plan-2')),'exact current chapter source/history/plan declaration required')
