@@ -252,7 +252,7 @@ def run(inputs,plan_id,layout_id,mapping,model_id,output,*,diagnostic=False,widt
     files={'motion.json':S.text(motion).encode()}
     if mode=='bundle':
         import camera as C
-        camera=C.solve_camera(stage,motion,width=width,height=height,sensor_width_mm=sensor_width_mm);files['camera.json']=S.text(camera).encode()
+        camera=C.solve_camera(stage,motion,width=width,height=height,sensor_width_mm=sensor_width_mm,rig_bytes={p['id']:skels[p['skeleton']][2] for p in stage['people']});files['camera.json']=S.text(camera).encode()
     fresh(snap_path,snap_sha,entries)
     source=dict(plan_id=plan_id,plan_sha256=entries[plan_id]['sha256'],plan_semantic_sha256=plan['plan_sha256'],layout_id=layout_id,layout_sha256=entries[layout_id]['sha256'],layout_source=l['source'],model_id=model_id,model_sha256=model['sha256'],skeletons={k:dict(id=v[0],sha256=entries[v[0]]['sha256'],sheet_sha256=(v[1].get('sheet') or {}).get('sha256')) for k,v in skels.items()})
     if stage_id is not None:source.update(stage_id=stage_id,stage_artifact_sha256=entries[stage_id]['sha256'])
@@ -267,7 +267,13 @@ def run_camera(inputs,stage_id,motion_id,output,*,diagnostic=False,width=1280,he
     require(stage.get('format')=='stage-1','camera needs registered stage-1');parent(entries,motion_id,stage_id)
     if not diagnostic:require(not entries[stage_id]['draft'] and not entries[motion_id]['draft'],'draft motion/stage cannot authorize non-diagnostic camera')
     import camera as C
-    camera=C.solve_camera(stage,motion,width=width,height=height,sensor_width_mm=sensor_width_mm);clock=MotionClock.from_motion(motion)
+    rig_bytes={}
+    for who,ref in motion.get('skeletons',{}).items():
+        hits=[i for i,r in entries.items() if r['kind']=='skeleton' and r['sha256']==ref['sha256']]
+        if len(hits)==1:
+            h,raw=regular(entries[hits[0]]['path'],'camera exact rig',capture=True);require(h==ref['sha256'],'camera rig bytes changed');rig_bytes[who]=raw
+        elif hits or not diagnostic:raise Refused('camera requires exact selected registered rig for '+who)
+    camera=C.solve_camera(stage,motion,width=width,height=height,sensor_width_mm=sensor_width_mm,rig_bytes=rig_bytes);clock=MotionClock.from_motion(motion)
     fresh(snap_path,snap_sha,entries)
     files={'camera.json':canon(camera)+b'\n'};source=dict(stage_id=stage_id,stage_artifact_sha256=entries[stage_id]['sha256'],motion_id=motion_id,motion_artifact_sha256=entries[motion_id]['sha256'])
     receipt=common_receipt('camera',diagnostic,snap_sha,entries,clock,stage,files,source)

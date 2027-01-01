@@ -16,7 +16,7 @@ from actions import Refused,ease,heading
 from motion3_clock import MotionClock,ClockError
 from motion3_coordinates import _projection_from_rh
 
-VERSION='camera-motion-3'
+VERSION='camera-motion-4'
 # Requested size interpreted as engineering target fraction of the frame height.
 SIZE=dict(**{'extreme close-up':.80,'close-up':.78,'medium':.78,'over-shoulder':.78,'full':.76,'wide':.5,'extreme wide':.3,'insert':.75})
 ROI={'extreme close-up':('head','head_top'),'close-up':('neck','head','head_top','Lshoulder','Rshoulder'),'medium':('pelvis','spine1','spine2','chest','neck','head','head_top','Lshoulder','Rshoulder','Lelbow','Relbow','Lwrist','Rwrist'),'over-shoulder':('pelvis','chest','neck','head','head_top','Lshoulder','Rshoulder')}
@@ -47,6 +47,45 @@ def geometry(motion,subject,k,size,insert=None):
     r=obj['transforms'][0 if obj['static'] else k];p=np.array(r['p'],float);R=quat(r['q']);points=[np.array(q,float) for s in motion['surfaces'] if s['object']==subject for q in s['local']]
     if not points:raise Refused(None,'camera subject has no registered geometry',actor=subject,sample=k)
     return np.array(points)@R.T+p
+
+def camera_capsules(motion,subject,k,size,insert,rigs):
+    """Producer uses exact observed rig dimensions to plan generous framing.
+    Independent MCAM still rebuilds every capsule from registered parents.
+    """
+    if not rigs or subject not in rigs or subject not in motion['samples'][k]['actors']:return None
+    sk=rigs[subject];row=motion['samples'][k]['actors'][subject];J=row['joints']
+    if sk.get('format')!='skeleton-1' or not sk.get('parts'):raise ValueError('invalid camera rig geometry')
+    allowed={'head'} if size=='extreme close-up' else {'head','neck'} if size=='close-up' else {'head','neck','torso','pelvis','Lupperarm','Rupperarm','Lforearm','Rforearm'} if size=='medium' else {'head','neck','torso','pelvis'} if size=='over-shoulder' else set(sk['parts'])
+    if size=='insert':
+        if not insert or insert.get('actor')!=subject:raise ValueError('exact hand insert required for capsule bounds')
+        allowed={x for side in insert['sides'] for x in (side+'hand',*(side+f+str(n) for f in ('thumb','index','middle','ring','little') for n in (1,2,3)))}
+    if not allowed<=set(sk['parts']):raise ValueError('camera rig lacks required capsule parts')
+    orientations={'pelvis':quat(row['root']['q'])}
+    for j in sk['joints'][1:]:
+        n,par=j['name'],j['parent'];q=row.get('local',{}).get(n)
+        orientations[n]=orientations[par]@quat(q) if q is not None else orientations[par]
+    pts=[];r=[]
+    for name in sorted(allowed):
+        x=sk['parts'][name];frame=x['frame'];radius=x['radius']
+        if frame not in J or frame not in orientations or not ST.number(radius) or radius<=0:raise ValueError('invalid camera rig capsule')
+        for end in ('a','b'):pts.append(np.asarray(J[frame],float)+orientations[frame]@np.asarray(x[end],float));r.append(radius)
+    return np.asarray(pts,float),np.asarray(r,float)
+
+def capsule_fits(M,pts,rad,w,h):
+    # Independent solver-side conservative containment of each actual sphere
+    # endpoint. The gate separately rebuilds all registered body geometry.
+    X=np.column_stack([pts,np.ones(len(pts))])
+    planes=np.array([M[0],w*M[2]-M[0],M[1],h*M[2]-M[1],M[2]])
+    margin=X@planes.T/np.linalg.norm(planes[:,:3],axis=1)
+    return bool((margin>rad[:,None]+.001).all())
+
+def verified_rigs(motion,rig_bytes):
+    out={}
+    for who,raw in (rig_bytes or {}).items():
+        ref=motion['skeletons'].get(who)
+        if not ref or not isinstance(raw,bytes) or hashlib.sha256(raw).hexdigest()!=ref['sha256']:raise ValueError('camera skeleton bytes differ from native motion pin')
+        out[who]=json.loads(raw)
+    return out
 
 def axis_center(stage,motion,w,k,size):
     # Axis anchors are persistent actors, not necessarily framed subjects.
@@ -83,12 +122,13 @@ def shot_partition(clock,shots):
             if shot['i'][0]%step or shot['i'][1]%step:raise ValueError(f'shot {shot["id"]} does not align to requested {rate} FPS')
     if want!=clock.terminal_i:raise ValueError('shots do not end at native terminal')
 
-def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
+def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.,rig_bytes=None):
     """-> camera-1, raises Refused/ValueError on unsupported/impossible staging."""
     clock=MotionClock.from_motion(motion)
     if clock!=ST.clock(stage) or motion.get('basis')!='rh-yup-m':raise ValueError('camera motion and stage clocks/basis disagree')
     if motion.get('parents',{}).get('stage')!=sha(stage):raise ValueError('camera must use the exact solved stage binding')
     if type(width) is not int or type(height) is not int or min(width,height)<=0 or not ST.number(sensor_width_mm) or sensor_width_mm<=0:raise ValueError('camera output policy invalid')
+    rigs=verified_rigs(motion,rig_bytes)
     shots=stage['shots'];shot_partition(clock,shots);out={};reports=[];axis_history={}
     for shot in shots:
         sid=shot['id'];a,b=shot['i'];size=shot['size'];move=shot['move'];lens=float(shot['lens'])
@@ -96,6 +136,10 @@ def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
         if size=='over-shoulder':raise Refused(sid,'over-shoulder camera needs explicit occluder/subject depth staging (not built)')
         pts=[np.concatenate([geometry(motion,w,k,size,shot.get('insert')) for w in shot['subject']]) for k in range(a,b)]
         if not all(np.isfinite(P).all() for P in pts):raise Refused(sid,'camera subject geometry has nonfinite values')
+        envelopes=[]
+        for k in range(a,b):
+            e=[v for w in shot['subject'] if (v:=camera_capsules(motion,w,k,size,shot.get('insert'),rigs)) is not None]
+            envelopes.append((np.concatenate([v[0] for v in e]),np.concatenate([v[1] for v in e])) if e else None)
         whole=np.concatenate(pts);lo,hi=whole.min(0),whole.max(0);mid=(lo+hi)/2;extent=max(.05,float(np.linalg.norm(hi-lo)))
         first=shot['subject'][0];row=motion['samples'][a]['actors'].get(first)
         front=quat(row['root']['q'])@np.array([0.,0.,1.]) if row else np.array([0.,0.,1.]);front=unit(front*[1,0,1]);axis=shot.get('axis')
@@ -135,6 +179,8 @@ def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
             for j,P in enumerate(pts):
                 M,eye,target,fv=camera_at(j,distance);px=pixels(M,P)
                 if px is None or np.max(np.abs((px-[width/2,height/2])/[width/2,height/2]))>(.80 if size=='insert' and shot.get('insert') else .94):ok=False;break
+                env=envelopes[j]
+                if env is not None and not capsule_fits(M,*env,width,height):ok=False;break
                 maximum=max(maximum,float(np.ptp(px[:,1])/height))
                 if axis:
                     aa=axis_center(stage,motion,axis['left'],a+j,size);bb=axis_center(stage,motion,axis['right'],a+j,size)

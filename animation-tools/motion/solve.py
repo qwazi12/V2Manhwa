@@ -1256,6 +1256,7 @@ def solve_bundle(stage,skeletons,**camera_settings):
     if M is None:return None,None,refused
     try:
         from camera import solve_camera
+        if 'rig_bytes' not in camera_settings:camera_settings['rig_bytes']={p['id']:Path(skeletons[p['skeleton']]).read_bytes() for p in stage['people']}
         return M,solve_camera(stage,M,**camera_settings),refused
     except Refused as e:return None,None,[e.record]
     except (ValueError,TypeError,KeyError,ArithmeticError,IndexError) as e:return None,None,[dict(request=None,why=f'camera refused: {type(e).__name__}: {e}')]

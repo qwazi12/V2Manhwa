@@ -15,7 +15,7 @@ class Tests(unittest.TestCase):
                     self.assertTrue(inserts)
                     self.assertTrue(all(q.get('insert',{}).get('sides')==[w['hand'][0]] for q in inserts),inserts)
                     m,why=F.S.solve(s,{s['people'][0]['skeleton']:rig});self.assertIsNotNone(m,why)
-                    c=F.C.solve_camera(s,m,width=160,height=120)
+                    c=F.C.solve_camera(s,m,width=160,height=120,rig_bytes={w['actor']:Path(rig).read_bytes()})
                     rows=G.check(c,s,m,p,base=Path(d))
                     failures=[(x['rule'],x['observed']) for x in rows if x['verdict']=='FAIL']
                     self.assertFalse(failures,failures)
