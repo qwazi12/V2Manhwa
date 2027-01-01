@@ -727,6 +727,12 @@ def collect(root=R):
                 for f in ('controls','faults'):
                     row[f]=[x.replace('fall:','fall:narration: ',1) if x.startswith('fall:') else x for x in row[f]]
 
+            # The historical F5 script self-checks all of its own test IDs.
+            # Additional independent suites belong in the studio-wide
+            # inventory, not that historical test's local registry.
+            if rel=='plan/schema.py' and row['id'] in ('PLN-02','PLN-21') and (root/'regress/f5_passive_placement.py').is_file():
+                row['controls']=[*row['controls'],'f5_passive_placement:test_two_unrelated_source_contexts_and_sequence']
+                row['faults']=[*row['faults'],'f5_passive_placement:test_ambiguity_negative_temporal_or_wrong_support_hold']
             rules.append(canonical_scope(row))
     # Enrollment-bound real authority cannot have a positive live regression
     # in code-only mode; retain that explicit missing proof rather than
