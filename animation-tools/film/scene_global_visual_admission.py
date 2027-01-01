@@ -149,7 +149,7 @@ def _assemble(source,reading,sourcepin,readingpin,metric,mp,locals,A,jobs,join,c
                 if n0 in (0,count-1):first_last.append(dict(local_frame=n0,global_frame=start+n0,global_native_i=lo+i,shot=shot,picture_sha256=z['image_sha256'],pixels_sha256=pix))
             rate_rows[r]=dict(clip=cp,source_frames=[0,count],destination_frames=[start,stop],native_step=st,source_native_range=[0,n],global_native_range=[lo,hi],frame_count=count,ordered_bgr_sha256=hashes,frame_roster_sha256=hashrows(hashes),boundary_frames=first_last)
         need(len(ids)==len(set(ids)) and not used&set(ids),'duplicate or same-byte cross-scene artifact identity substitution');used.update(ids)
-        out.append(dict(**({'source_panels':ms['source_panels'],'source_panel_roles':ms['source_panel_roles'],'source_occurrences':ms['source_occurrences']} if chapter else {}),scene=sid,location=j['location'],source_units=j['source_units'],source_events=j['source_events'],global_frames=a['global_frames'],global_native_range=[lo,hi],global_samples=[lo*200,hi*200],roles=p,candidate=L['candidate_pin'],request=L['request_pin'],rates=rate_rows))
+        out.append(dict(**({'source_panels':ms['source_panels'],'source_panel_roles':ms['source_panel_roles'],'source_occurrences':ms['source_occurrences'],'source_shots':ms['source_shots'],'source_action_map':ms['source_action_map']} if chapter else {}),scene=sid,location=j['location'],source_units=j['source_units'],source_events=j['source_events'],global_frames=a['global_frames'],global_native_range=[lo,hi],global_samples=[lo*200,hi*200],roles=p,candidate=L['candidate_pin'],request=L['request_pin'],rates=rate_rows))
     need(end==native_end,'whole-source scene coverage incomplete')
     rates={}
     for r in RATES:
@@ -162,6 +162,35 @@ def _assemble(source,reading,sourcepin,readingpin,metric,mp,locals,A,jobs,join,c
     for c in join['recurrences']:
         l,r=by[c['from_scene']],by[c['to_scene']];reviews.append(dict(id='return:'+c['entity']+':'+c['from_scene']+':'+c['to_scene'],kind='source-recurrence',source=c,per_rate={str(r0):[l['rates'][str(r0)]['boundary_frames'][-1],r['rates'][str(r0)]['boundary_frames'][0]] for r0 in RATES},actual_cross_cut_reviewed=False,required='INDEPENDENT_RETURN_IDENTITY_COSTUME_PROP_STATE_AND_GAP_REVIEW'))
     return dict(**({'origin':'canonical-chapter-panels','normalized':metric['normalized'],'chapter_record':metric['chapter_record'],'metric_work':metric['source_work'],'chapter_scope_sha256':metric['scope_sha256'],'canonical_panels':metric['canonical_panels'],'credit_only_panels':metric['credit_only_panels']} if chapter else {}),format=RULES,authority='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY',source_work=mp,source=sourcepin,reading=readingpin,source_event=metric['source_event'],join_sha256=join['join_sha256'],assembly_sha256=A['assembly_sha256'],clock=clock,canvas=canvas,global_native_range=[0,native_end],global_samples=[0,native_end*200],scenes=out,rates=rates,cut_review=reviews,assembly_method='EXACT_LOSSLESS_ORDERED_FRAMES_NO_RESIZE_FADE_DROP_DUPLICATE_OR_RETIME',actual_video_written=False,whole_video_decoded=False,whole_visual_reviewed=False,audio_verified=False,production_release=False)
+
+def chapter_semantic_roster(visual,rate):
+    """Exact source panel, shot and source event review duties for chapter
+    origin, addressing actual global delivery-grid frames. No source panel
+    access, no authored timing changes and no physical/visual approval."""
+    need(visual.get('origin')=='canonical-chapter-panels' and visual['format']==RULES and type(rate) is int and rate in RATES,'wrong exact canonical chapter visual review source')
+    rows=[];panels=[];events=[];total=visual['rates'][str(rate)]['frames'];need(total>0,'empty canonical chapter visual roster')
+    def add(id0,kind,frames,src):
+        lo,hi=frames;need(type(lo) is type(hi) is int and 0<=lo<hi<=total,'foreign exact chapter source review frame interval')
+        rows.append(dict(id=id0,kind=kind,frames=frames,source=src))
+    for x in visual['scenes']:
+        ss=x['source_shots'];evmap=x['source_action_map'];sid=x['scene'];a,b=x['rates'][str(rate)]['destination_frames']
+        for sh in ss:
+            lo,hi=sh['new_global_frames'];need(lo*rate%24==hi*rate%24==0,'chapter shot not on exact delivery-grid boundary');f=[lo*rate//24,hi*rate//24];need(a<=f[0]<f[1]<=b and all(p in x['source_panels'] for p in sh['panels']),'foreign chapter panel/source shot review scope')
+            add('chapter-shot/'+sid+'/'+sh['local_shot'],'chapter-shot-source-panel',[*f],dict(scene=sid,shot=sh,source_panel_roles=x['source_panel_roles'],source_occurrences=x['source_occurrences'],chapter_record=visual['chapter_record']))
+        for panel in x['source_panels']:
+            need(panel not in panels,'duplicate canonical panel in final review');panels.append(panel)
+            rr=[q for q in ss if panel in q['panels']];need(rr,'canonical story panel omitted from all mapped source shots')
+            fs=[[q['new_global_frames'][0]*rate//24,q['new_global_frames'][1]*rate//24] for q in rr]
+            # Panel may carry across shots. Each exact owed shot reviewed;
+            # separate intervals never claim unobserved intervening animation.
+            for j,(f,sh) in enumerate(zip(fs,rr)):add('chapter-panel/'+panel+'/'+str(j),'chapter-canonical-panel',f,dict(panel=panel,scene=sid,shot=sh,chapter_record=visual['chapter_record'],source_panel_roles=x['source_panel_roles']))
+        for e in evmap:
+            k=e['event'];need(k in x['source_events'] and k not in events,'foreign/duplicate canonical chapter source event');events.append(k);lo,hi=e['local_timing']['f'];lo+=x['global_frames'][0];hi+=x['global_frames'][0]
+            need(lo*rate%24==hi*rate%24==0,'source event omits exact delivery-grid timing')
+            add('chapter-event/'+k,'chapter-source-event',[lo*rate//24,hi*rate//24],dict(scene=sid,event=e,source_units=x['source_units'],source_panels=x['source_panels'],source_occurrences=x['source_occurrences']))
+    need(panels==visual['canonical_panels'] and not set(panels)&set(visual['credit_only_panels']) and Counter(events)==Counter(e for q in visual['scenes'] for e in q['source_events']) and len({r['id'] for r in rows})==len(rows),'incomplete canonical chapter source panel/event review duties')
+    return rows
+
 
 def verify_decoded_rows(intent,rate,rows):
     """Future isolated global decoder must supply its actual framehash list.

@@ -4,7 +4,7 @@ import copy,sys,tempfile,unittest
 from pathlib import Path
 from fractions import Fraction
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'regress')]
-from film import scene_global_visual_admission as V
+from film import scene_global_visual_admission as V,scene_global_visual_review as VR,scene_global_visual_master as VM
 from regress.chapter_global_source_scope import numeric,G
 from regress.scene_global_visual_admission import docpin,pin
 
@@ -36,7 +36,13 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
                 h=Path(t).resolve()/label;h.mkdir();v=fixture(h,label,who,places,props);o=V.chapter_scope(*v);self.assertEqual(o['origin'],'canonical-chapter-panels');self.assertEqual(o['chapter_scope_sha256'],v[0]['scope_sha256']);self.assertEqual(o['source_work'],v[1]);self.assertFalse(o['whole_visual_reviewed']);self.assertFalse(o['actual_video_written']);self.assertEqual(o['canonical_panels'],v[0]['canonical_panels'])
-                for r in (24,48,60):self.assertEqual(o['rates'][str(r)]['frames'],v[0]['exports'][str(r)])
+                for r in (24,48,60):
+                    self.assertEqual(o['rates'][str(r)]['frames'],v[0]['exports'][str(r)])
+                    z=V.chapter_semantic_roster(o,r);self.assertEqual({q['source']['panel'] for q in z if q['kind']=='chapter-canonical-panel'},set(o['canonical_panels']));self.assertEqual({q['source']['event']['event'] for q in z if q['kind']=='chapter-source-event'},set(v[0]['source_events']))
+                    bad=copy.deepcopy(o);bad['canonical_panels']=[];self.assertRaises(ValueError,V.chapter_semantic_roster,bad,r)
+                    ap=docpin('visual-admission',V.KIND,o);cp=pin('visual-clip'+str(r),VM.CLIP);descriptor=VM.descriptor(o,ap,cp,r,dict(sha256=cp['sha256'],bytes=100),{},'a'*64);mp=docpin('visual-master'+str(r),VM.MASTER,descriptor)
+                    u=VR.units(o,descriptor,ap,mp,cp);self.assertTrue(all(q['id'] in {x['id'] for x in u} for q in z));self.assertFalse(descriptor['visual_reviewed']);self.assertEqual(descriptor['chapter_record'],o['chapter_record'])
+                    self.assertEqual([f for q in u if q['scope']['kind']=='whole-visual-scene' for f in q['scope']['frame_ids']],list(range(o['rates'][str(r)]['frames'])))
                 for f in ('wrong-origin','wrong-panel','wrong-clock','missing','wrong-local-plan','foreign-runtime','wrong-side-identity','pixel-cross-rate','foreign-shot','foreign-grant'):
                     z=copy.deepcopy(v);cg,sp,local=z
                     if f=='wrong-origin':cg['origin']='original-typed-story'

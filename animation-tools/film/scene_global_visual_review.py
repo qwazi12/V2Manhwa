@@ -45,6 +45,9 @@ def units(a,master,ap,mp,cp):
         lo,hi=s['rates'][str(r)]['destination_frames']
         for i in range(lo,hi,2*r):
             j=min(i+2*r,hi);add(f"{s['scene']}/visual/{i}-{j}",'whole-visual-scene',list(range(i,j)),{k:s[k] for k in ('scene','location','source_units','source_events','roles','global_native_range',*(['source_panels','source_panel_roles','source_occurrences'] if a.get('origin')=='canonical-chapter-panels' else []))},'Inspect all actual frames for correct source events, identity, appearance, anatomy/joined limbs, contact/prop ownership, world/effects, intended light/color, camera, occlusion, unwanted cuts or holds. Not a rendered self-report.')
+    if a.get('origin')=='canonical-chapter-panels':
+        for q in V.chapter_semantic_roster(a,r):
+            lo,hi=q['frames'];add(q['id'],q['kind'],list(range(lo,hi)),q['source'],'Review the actual animation against exact canonical chapter panel, source action and shot; confirm visual storytelling, character identity and required source events without inventing unshown source state, timing, voice or physical transfer.')
     for cut in a['cut_review']:
         q=cut['per_rate'][str(r)];need(len(q)==2 and all(type(x.get('global_frame')) is int and 0<=x['global_frame']<n and rows[x['global_frame']]['decoded_bgr_sha256']==x['pixels_sha256'] for x in q),'foreign exact source-cut actual decoded boundary identity')
         add(cut['id'],cut['kind'],[x['global_frame'] for x in q],cut['source'],'Review both actual source-mapped boundary frames and context: same character and relevant costume, injury, props, ownership, light/environment and editorial order where source asserts it. Acknowledge unknown off-screen elapsed or transport; do not infer a physical transfer, time or state from the cut.')
