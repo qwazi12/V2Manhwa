@@ -26,8 +26,8 @@ Everything here is rules and whole-number arithmetic; the same input gives the s
 import copy, json, math, re, sys
 from fractions import Fraction
 from pathlib import Path
-try: from . import schema as X, story, readings
-except ImportError: import schema as X, story, readings
+try: from . import schema as X, story, readings, approach
+except ImportError: import schema as X, story, readings, approach
 ACTIONS, LIB, LEX, CAM, FPS = X.ACTIONS, X.LIB, X.LEX, X.CAM, X.FPS
 KEEP = ('target', 'recipient', 'target_part', 'arrives', 'mutual', 'manner', 'words', 'expression', 'affects')
 CLOSE = ('close-up', 'extreme close-up', 'insert')
@@ -183,7 +183,7 @@ def opening(reading, people, props, places,ownership=None,issues=None):
 class Builder:
     """walks the told events in order, with the state machine beside it"""
     def __init__(self, reading, start):
-        self.ev = reading['events']; self.explicit_causes={}
+        self.reading=reading;self.ev = reading['events']; self.explicit_causes={};self.current=None;self.held_units=set()
         for r in reading.get('relations',[]):
             if r['type']=='cause':self.explicit_causes.setdefault(r['effect'],[]).append(r['cause'])
         self.names = {e['id']: e['name'] for e in reading['entities']}; self.sim = X.Sim(start)
@@ -202,22 +202,38 @@ class Builder:
         if p is None: return []
         busy = p['actor'] == actor != 'world' and ACTIONS[p['verb']]['channel'] == ACTIONS[verb]['channel'] and not X.is_elastic(p); listening = p['words'] and p['actor'] != actor
         return [dict(type='after' if busy or listening else 'once', to=p['id'])]
-    def between(self, verb, actor, why, role='connecting', depth=0, **k):
+    def between(self, verb, actor, why, role='connecting', depth=0, source_refs=(), **k):
         """an action the source does not tell, put in because what it tells cannot happen without it"""
-        self.ready(dict(k, verb=verb, actor=actor), depth + 1); before = self.prev and self.prev['id']
-        a = self.add(verb, actor, role, inferred(why, *[x for x in (before, actor) if x]), self.follow(actor, verb), **k); self.joins.append([a, before, why]); self.prev = a; return a
+        if self.ready(dict(k, verb=verb, actor=actor), depth + 1) is False:return None
+        before = self.prev and self.prev['id']
+        a = self.add(verb, actor, role, inferred(why, *dict.fromkeys(x for x in (before, actor, *source_refs) if x)), self.follow(actor, verb), **k); self.joins.append([a, before, why]); self.prev = a; return a
+    def hold_path(self,why):
+        e=self.current
+        if e is not None:
+            row=dict(unit=e['unit'],words=e['prov']['quote'],why='Connecting approach held: '+why,kind='unread',reason='unsupported')
+            if row not in self.reading['unresolved']:self.reading['unresolved'].append(row)
+            self.held_units.add(e['unit'])
     def ready(self, a, depth=0):
         """make the preconditions of a true, by the remedies in actions.json. What no remedy can mend is left for PLN-08 to report"""
         if a['actor'] not in self.sim.people or depth > 3: return
         who, t, verb = a['actor'], a.get('target'), a['verb']; c = self.sim.people[who]; n = self.names.get(t, t)
+        # Decide whether the actual source supplies an approach before any
+        # invented recovery, rise, release or lead-in for this action.
+        proof=None
+        if 'near_target' in self.sim.lacks(a) and t in self.names:
+            proof,why=approach.evidence(self.reading,self.A,who,t,self.unit)
+            if proof is None:
+                self.hold_path(why);return False
         for p in ('conscious', 'ground_under', 'steady', 'upright', 'hand_free', 'near_target', 'holds_target'):
             if p not in self.sim.lacks(a): continue
             fix = LIB['remedies'][p]
             if fix == 'recover' and c['balance'] == 'off': self.between('recover', who, f'nobody can {verb} before they have their balance', depth=depth)
             elif fix == 'rise' and c['balance'] == 'steady': self.between('rise', who, f'nobody can {verb} before standing up', depth=depth)
             elif fix == 'come_near' and t in self.names and c['balance'] in ('steady', 'off'):
+                if proof is None:
+                    self.hold_path('no established source approach');return False
                 if c['balance'] == 'off': self.between('recover', who, f'nobody can go to {n} before they have their balance', depth=depth)
-                self.between('walk', who, f'nobody can {verb} {n} from a distance', depth=depth, target=t, arrives=True)
+                self.between('walk', who, f"continues the source approach {proof['source_action']} toward {n} on source support {proof['support']}; metric route and reach remain unproven", depth=depth, source_refs=(proof['source_action'],proof['support']), target=t, arrives=True)
             elif fix == 'grip_or_lift' and t: self.between('lift' if t in self.sim.things else 'grip', who, f'nobody can {verb} {n} before holding it', depth=depth, target=t)
             elif fix == 'release':
                 held = next((x for x in c['hands'].values() if x and x != t), None)
@@ -233,7 +249,8 @@ class Builder:
         return None
 
     def build(self):
-        for n, e in enumerate(self.ev): self.unit = e['unit']; self.told(n, e)
+        for n, e in enumerate(self.ev): self.current=e;self.unit = e['unit']; self.told(n, e)
+        if self.held_units:return self.A
         for who, c in self.sim.people.items():
             if c['balance'] == 'off': self.between('recover', who, 'nobody is left off balance when the story ends', role='consequence')
         self.let_go()
@@ -243,10 +260,10 @@ class Builder:
         if verb == 'lunge' and k['target'] is None: k['target'] = c['attention'] if c['attention'] in self.names else None
         if c and not e['already']:
             if not c['present'] and verb != 'enter': self.between('enter', who, 'they were not in the scene before: they come in')
-            self.ready(dict(k, verb=verb, actor=who)); to = self.sim.people.get(k['recipient'])
-            if verb == 'give' and to and self.sim.free_hand(k['recipient']) is None:          # nobody can be handed a thing with both hands full
+            ready=self.ready(dict(k, verb=verb, actor=who)) is not False; to = self.sim.people.get(k['recipient'])
+            if ready and verb == 'give' and to and self.sim.free_hand(k['recipient']) is None:          # nobody can be handed a thing with both hands full
                 full = to['hands'][X.HANDS[0]]; self.between('put_down' if full in self.sim.things else 'release', k['recipient'], 'a hand has to be free to be given something', target=full)
-            self.lead_in(verb, who, k['target'])
+            if ready:self.lead_in(verb, who, k['target'])
         fall = (self.catches[e['id']] or self.tip_over(e)) if e['id'] in self.catches else None
         r = self.add(verb, who, 'told', e['prov'], self.join(e), event=e['id'], read_as=e['read_as'], **k); self.own[e['id']] = r
         parents=self.explicit_causes.get(e['id'],[])
@@ -256,8 +273,8 @@ class Builder:
         if fall: fall['relations'].append(dict(type='before', to=r['id'], at='effect'))
         caught = verb == 'fall' and c and self.catcher(n, who)          # the help is already on its way while they fall
         if not caught and (not e['already'] or self.prev is None): self.prev = r
-        if c: self.after(n, e, r)
-        elif verb == 'fall': self.land(who)
+        if c and self.unit not in self.held_units: self.after(n, e, r)
+        elif not c and verb == 'fall': self.land(who)
     def join(self, e):
         """the told relation to an earlier event, or simply after it"""
         to = self.own.get(e['join']['to'])
@@ -372,6 +389,7 @@ def react(base, A, seconds, grid=1, exact_length=False):
     tried = set(); ids = len(A)
     while True:
         T, N = fit(A, seconds, grid, exact_length); V = view(base, A, T, N)
+        if any(x.get('kind')=='unread' for x in base.get('unresolved',[])):return A,T,N
         gap = next(((a, who, verbs) for a, who, _, verbs, can in owes(V) if can and (a['id'], who) not in tried and not answer(V, a, who, verbs)), None)
         if gap is None: return A, T, N
         a, who, verbs = gap; tried.add((a['id'], who)); at = A.index(a) + 1; kind = V.kinds.get(a['actor'])
@@ -584,7 +602,7 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
     for b in bs: b['state'] = V.beat_state[b['id']]
     P['reactions'] = []
     for a, who, role, verbs, can in owes(V):
-        b = answer(V, a, who, verbs); none = None if b else 'no answer fits in the time left' if can else 'off their feet at that moment and unable to answer'
+        b = answer(V, a, who, verbs); none = None if b else ('source understanding incomplete; reaction not invented' if any(x.get('kind')=='unread' for x in P.get('unresolved',[])) else 'no answer fits in the time left') if can else 'off their feet at that moment and unable to answer'
         P['reactions'].append(dict(id=f"r{len(P['reactions']) + 1:02d}", to=a['id'], actor=who, role=role, by=b and b['id'], none_because=none, prov=b['prov'] if b else inferred('their state at that moment', a['id'], who)))
     partition=shared_cuts(A,T,N,grid) if exact_length else None
     P.update(contacts=contacts(V), sounds=sounds(V), holds=holds(V), shots=shots(V, order, axis, light, partition=partition), presence=presence(V))
@@ -596,7 +614,7 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
         # native-looking grid that lost source content or sped up movement.
         rules={'PLN-02','PLN-06','PLN-07','PLN-08','PLN-09','PLN-10','PLN-11','PLN-12','PLN-13','PLN-14'}
         faults=[f for f in X.check(P) if f['rule'] in rules and f['verdict']=='FAIL']
-        if faults: raise PlanError(faults[0]['rule'],'normal source, temporal and camera gates after shared-clock planning',str(faults[0]['observed']))
+        if faults and P['status']!='BLOCKED': raise PlanError(faults[0]['rule'],'normal source, temporal and camera gates after shared-clock planning',str(faults[0]['observed']))
         return P
     return X.seal(json.loads(X.canon(P)))
 
@@ -748,5 +766,5 @@ def main(argv):
     try: P = make(source, seconds=None if argv[-2] == 'natural' else Fraction(argv[-2]) if rates!=(24,) else float(argv[-2]), reading=reading, delivery_rates=rates)
     except Exception as x: text = readable(source, reading, error=f'NO PLAN. {x}' if isinstance(x, PlanError) else f'NO PLAN. The planner itself failed: {type(x).__name__}: {x}') + more; note.write_text(text, encoding='utf-8'); print(text); return 1
     dump(out, P); F = X.check(P); text = readable(source, reading, P, F) + more; note.write_text(text, encoding='utf-8'); print(text); print(f"{len(P['shots'])} shots, {P['seconds']:g} s: {out} and {note}")
-    return dict(PASS=0, FAIL=1).get(X.verdict(F), 3)
+    return 3 if P['status']=='BLOCKED' else dict(PASS=0, FAIL=1).get(X.verdict(F), 3)
 if __name__ == '__main__': sys.exit(main(sys.argv[1:]))

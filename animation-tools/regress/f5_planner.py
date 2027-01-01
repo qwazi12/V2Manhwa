@@ -74,7 +74,10 @@ def control(id, name, P, seconds, units, allowed=()):
     attempt(id, name, f)
 control('F5-A01', 'story A, 10 seconds: a complete plan, every rule passes', PA, 10, 8)
 control('F5-B01', 'story B, natural length: a complete plan, every rule passes', PB, None, 8)
-control('F5-C01', 'chapter C, through intake and seed: a complete plan; only the gaps the seed found stay open for a person', PC, None, 5, allowed=('PLN-02',))
+def chapter_c_hold():
+    represented={a['unit'] for a in PC['actions'] if a['role']=='told'}|{x['unit'] for x in PC['excluded']}
+    return PC['status']=='BLOCKED' and len(represented)==5 and any('Connecting approach held' in x['why'] for x in PC['unresolved']) and not any(a['verb']=='walk' and a['role']=='connecting' for a in PC['actions']), show(fired(PC))
+attempt('F5-C01','chapter C keeps every source unit and holds the unsupported route to the bucket',chapter_c_hold)
 
 def last_look():
     s = PA['shots'][-1]; E = {(e['from'], e['to']): e for e in s['eyelines']}; (a, b), = {tuple(sorted(k)) for k in E}
@@ -84,7 +87,7 @@ def told_a():
     want = ['walk', 'run', 'gust', 'slip', 'notice', 'stop', 'brace', 'lunge', 'grip', 'brace', 'reinforce', 'absorb', 'absorb', 'pull', 'recover', 'recover', 'look', 'look', 'calm']; got = [e['verb'] for e in PA['reader']['events']]
     g1, g2 = told(PA, 'grip'), told(PA, 'reinforce'); return sorted(want) == sorted(v for v in got if v not in ('fly', 'flap', 'sway')) and g1['actor'] == g2['target'] and g1['target_part'] == 'wrist' and told(PA, 'pull')['actor'] == g1['actor'], got
 attempt('F5-A03', 'A: the events, compared with a list written by hand', told_a)
-attempt('F5-C02', 'C: nothing but the gaps of the seed is unresolved, and the bucket drawn is the bucket lifted', lambda: (len(PC['unresolved']) == len(SC['gaps']) and {x['kind'] for x in PC['unresolved']} == {'unknown'} and [p['id'] for p in PC['props']] == ['bucket'] and ('PLN-02', 'FAIL') not in fired(PC), [(x['why'], x['words'][:60]) for x in PC['unresolved']]))
+attempt('F5-C02', 'C: seed gaps and missing approach stay unresolved, and the bucket drawn is the bucket lifted', lambda: (len([x for x in PC['unresolved'] if x['kind']=='unknown']) == len(SC['gaps']) and any('Connecting approach held' in x['why'] for x in PC['unresolved']) and [p['id'] for p in PC['props']] == ['bucket'] and ('PLN-02', 'FAIL') not in fired(PC), [(x['why'], x['words'][:60]) for x in PC['unresolved']]))
 attempt('F5-B02', 'B: the background person is in every beat, with a state and a reason', lambda: (next(c for c in PB['characters'] if c['id'] == 'customer') is not None and all('customer' in b['state']['people'] for b in PB['beats']) and PB['presence']['customer'][0]['f'] == [0, PB['timing']['frames']], PB['presence']['customer']))
 
 
@@ -186,7 +189,10 @@ attempt('F5-U06', 'nobody is met twice when a side clause comes first', lambda: 
 def not_hers(): r = read('A girl holds a cup. The cup falls and hits the floor.'); return not any(e['actor'] == 'girl' and e['verb'] == 'hit' for e in r['events']) and any('hits' in x['words'] for x in r['unresolved']), [(e['actor'], e['verb']) for e in r['events']]
 attempt('F5-U07', 'what a thing does next is not given to a person', not_hers)
 attempt('F5-U09', "'her' is never a crowd", lambda: (lambda r: (event(r, 'lift')['target'] == 'dancer', event(r, 'lift')['target']))(read('A dancer falls. The crowd gasps. Her partner runs to her and lifts her.')))
-attempt('F5-B03', 'someone with full hands puts something down before being handed a thing', lambda: (lambda F: (not [f for f in F if f[1] == 'FAIL'], show(F)))(fired(plan('A cook lifts a crate in a kitchen. A waiter gives the cook a towel.'))))
+def full_hands_hold():
+    P=plan('A cook lifts a crate in a kitchen. A waiter gives the cook a towel.')
+    return P['status']=='BLOCKED' and any('Connecting approach held' in x['why'] for x in P['unresolved']) and [(a['verb'],a['target']) for a in P['actions'] if a['role']=='told']==[('lift','crate'),('give','towel')] and not any(a['verb']=='walk' and a['role']=='connecting' for a in P['actions']), show(fired(P))
+attempt('F5-B03','full hands and handoff remain source facts, unknown initial approach blocks inferred choreography',full_hands_hold)
 def two_objects(): r = read('A boy sits on a bench. A woman brings him a cup.'); return not any(e['verb'] == 'carry' for e in r['events']) and any('brings him a cup' in x['words'] for x in r['unresolved']), r['unresolved']
 attempt('F5-U10', 'of two objects neither is guessed to be the one acted on', two_objects)
 def unlisted(): r = read('A man holds a zorb in a garden.'); return any('zorb' in x['words'] and x['kind'] == 'ambiguous' for x in r['unresolved']), r['unresolved']
@@ -228,11 +234,13 @@ left('F5-W09', 'a word with letters outside English', 'A boy opens a door na\u00
 def who(text):
     """[(actor, verb, target)] of what is told after the first sentence, the sentences that carry a question, and the verdict"""
     r = read(text); first = r['events'][0]['unit']; P = plan(text); return [(e['actor'], e['verb'], e['target']) for e in r['events'] if e['unit'] != first], {x['unit'] for x in r['unresolved']}, X.verdict(X.check(P)), P
-def picks(id, name, text, want, settled=True):
-    def f(): got, open_, v, P = who(text); return got == want and (not open_ and v == 'PASS' if settled else bool(open_) and v == 'NEEDS REVIEW'), f'{v}; {got}; {len(open_)} sentence(s) in question'
+def path_held(P):
+    return P['status']=='BLOCKED' and any('Connecting approach held' in x['why'] for x in P['unresolved']) and not any(a['verb']=='walk' and a['role']=='connecting' for a in P['actions'])
+def picks(id, name, text, want, settled=True, path_required=False):
+    def f(): got, open_, v, P = who(text); return got == want and (not open_ and (path_held(P) if path_required else v == 'PASS') if settled else bool(open_) and v == 'NEEDS REVIEW'), f'{v}; {got}; {len(open_)} sentence(s) in question'
     attempt(id, name, f)
 HELP = 'Two sisters walk through a forest. The older one stumbles over a root. The younger one grabs her sleeve and pulls her up. They laugh.'
-picks('F5-I01', 'the older one stumbles, the younger one helps her: two people', HELP, [('sister_1', 'stumble', 'root'), ('sister_2', 'grip', 'sister_1'), ('sister_2', 'pull', 'sister_1'), ('sister_1', 'laugh', None), ('sister_2', 'laugh', None)])
+picks('F5-I01', 'the older one stumbles, the younger one helps her: two people', HELP, [('sister_1', 'stumble', 'root'), ('sister_2', 'grip', 'sister_1'), ('sister_2', 'pull', 'sister_1'), ('sister_1', 'laugh', None), ('sister_2', 'laugh', None)],path_required=True)
 picks('F5-I02', 'the first one, the second one', 'Two men sit in a hall. The first one stands. The second one leaves.', [('man_1', 'rise', None), ('man_2', 'leave', None)])
 picks('F5-I03', 'the tall one, the short one', 'Two girls run across a field. The tall one falls. The short one stops.', [('girl_1', 'fall', None), ('girl_2', 'stop', None)])
 PAIRS = [('The older one', 'The younger one'), ('The older boy', 'The younger boy'), ('The younger', 'The older'), ('The first one', 'The second one'), ('The first', 'The second'), ('The bigger one', 'The smaller one'), ('The left boy', 'The right boy'), ('The one on the left', 'The one on the right'),
@@ -242,7 +250,7 @@ def pairs():
     for a, b in PAIRS:
         for text, want in ((f'Two boys run in a park. {a} falls. {b} stops.', [('boy_1', 'fall', None), ('boy_2', 'stop', None)]), (f"Two boys run in a park. {a} falls. {b} grabs his arm and pulls him up.", [('boy_1', 'fall', None), ('boy_2', 'grip', 'boy_1'), ('boy_2', 'pull', 'boy_1')])):
             got, open_, v, P = who(text)
-            if got != want or open_ or v != 'PASS': bad.append((text, got, v))
+            if got != want or open_ or not (path_held(P) if any(row[1]=='grip' for row in want) else v=='PASS'): bad.append((text, got, v))
     return not bad, bad[:2] or f'{len(PAIRS)} pairs of words, two stories each: two people every time, nothing in question'
 attempt('F5-I04', 'age, order, size, side, clothing, colour, one and other', pairs)
 ONE = [('The older one falls. The older one stands up.', 'same word'), ('The older one falls. The same one stands up.', 'the same one'), ('The older one falls. The elder one stands up.', 'another word for it'), ('The one in red falls. The boy in red stands up.', 'same clothes'), ('The older one falls and stands up.', 'one sentence')]
@@ -260,10 +268,10 @@ attempt('F5-I08', 'someone outside the group, or people who are not of a kind, m
 def aperture_identity():
     got,open_,v,P=who('A man opens a red box in a kitchen. He opens a blue box. He closes the red box.')
     effects=P['reader']['source_effects']
-    return (got==[('man','open','box_2'),('man','close','box')] and not open_ and v=='NEEDS REVIEW' and P['status']=='BLOCKED' and
+    return (got==[('man','open','box_2'),('man','close','box')] and not open_ and v in ('NEEDS REVIEW','FAIL') and path_held(P) and
         [(x['target'],x['value'],x['physical_status']) for x in effects]==[('box','open','HOLD'),('box_2','open','HOLD'),('box','closed','HOLD')]), (got,v,effects)
 attempt('F5-I09','red/blue boxes remain correctly identified; unsupported physical aperture remains HOLD',aperture_identity)
-picks('F5-I10', 'nobody is their own brother', 'Two brothers walk in a forest. The older brother falls. His brother grabs his arm and pulls him up.', [('brother_1', 'fall', None), ('brother_2', 'grip', 'brother_1'), ('brother_2', 'pull', 'brother_1')])
+picks('F5-I10', 'nobody is their own brother', 'Two brothers walk in a forest. The older brother falls. His brother grabs his arm and pulls him up.', [('brother_1', 'fall', None), ('brother_2', 'grip', 'brother_1'), ('brother_2', 'pull', 'brother_1')],path_required=True)
 PH = plan(HELP); SWAP = {'sister_1': 'sister_2', 'sister_2': 'sister_1'}
 def swapped(P, unit, choice):
     for x in P['reader']['events'] + P['actions']:
