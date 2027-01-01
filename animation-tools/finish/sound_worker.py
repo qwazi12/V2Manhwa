@@ -14,8 +14,8 @@ from studio import media_authority as MA
 from finish import narrator_inputs as NI
 import soundplan as SP, soundtrack as ST, align as AL
 from rendered import steady
-RATE=48000; VERSION='sound-worker-2'; RULES='sound-worker-3'; MAX_SAMPLES=RATE*900; MAX_CUES=5000
-PCM_RULES='sound-worker-pcm-3'
+RATE=48000; VERSION='sound-worker-2'; RULES='sound-worker-4'; MAX_SAMPLES=RATE*900; MAX_CUES=5000
+PCM_RULES='sound-worker-pcm-4'
 class Refused(ValueError):pass
 
 def need(ok,why):
@@ -98,10 +98,14 @@ def compute(plan,motion,shots,motion_sha,wind=None,skeletons=None,intent=None,vo
     need(np.array_equal(Y[protected],V[protected]),'protected voice changed')
     return dict(effects=E,voice=V,mix=Y),dict(format='sound-worker-report-1',version=VERSION,samples_per_channel=N,sample_rate=RATE,channels=2,rates=plan['rates'],motion_sha256=motion_sha,plan_sha256=sha(enc(plan)),voice_slots=slots,cues=rows,unheard=plan['unheard'],unresolved=unresolved,authority='DRAFT_PROCEDURAL_EFFECTS_NO_MUSIC_NO_SPEECH_GENERATION_NO_RELEASE',status='NEEDS REVIEW',peaks={k:int(np.max(np.abs(x.astype(np.int32)))) for k,x in [('effects',E),('voice',V),('mix',Y)]})
 
-def from_inputs(snapshot):
+def from_inputs(snapshot,*,production=False):
     """Reverify exact runner input snapshots, their internal lineage, source voice.
     No scanning, no hidden defaults, no downloading missing files."""
     need(isinstance(snapshot,dict) and snapshot,'missing runner input snapshot'); B={}; D={}
+    source_proof=None;source_ids=set()
+    if production:
+        from finish import procedural_sound_source as PS
+        source_proof=PS.preflight(snapshot);source_ids=set(source_proof['parents'])
     for i,v in snapshot.items():
         p=Path(v['path']);need(p.is_file() and not p.is_symlink() and p.stat().st_size<=MAX_SAMPLES*4+64*1024*1024,'unavailable or oversized exact input')
         b=steady(p);need(sha(b)==v['sha256'],'changed input '+i);B[i]=b
@@ -136,9 +140,10 @@ def from_inputs(snapshot):
     # The ordinary runner also supplies its static code closure. Code is hash-
     # verified above, never interpreted as source/audio data or a cue.
     codes={i for i,z in snapshot.items() if z['kind']=='code' and Path(z['path']).suffix=='.py'}
-    recognized={p,a,m,s}|set(by_parent)|codes|({v}|set(refs.values()) if v else set());need(recognized==set(snapshot),'unexpected direct input: '+','.join(sorted(set(snapshot)-recognized)))
+    recognized={p,a,m,s}|set(by_parent)|codes|source_ids|({v}|set(refs.values()) if v else set());need(recognized==set(snapshot),'unexpected direct input: '+','.join(sorted(set(snapshot)-recognized)))
     stems,report=compute(D[p],D[m],D[s],snapshot[m]['sha256'],wind,sk,D[a],voice)
     report.update(input_sha256={i:z['sha256'] for i,z in snapshot.items()},source_voice=voice_ref)
+    if production:report['source_cause_preflight']=source_proof
     return stems,report,D[p],D[m]
 
 def prepare_local_mix(m,bindings_id,reviews):
@@ -157,7 +162,7 @@ def compute_local(c,m,plan_id,*,approved_media=False):
 def write(snapshot,out):
     MA.active('sound-stems') # signed current trusted stage; before any input or output I/O
     out=Path(out);need(out.is_dir() and not any(out.iterdir()),'runner must supply empty attempt folder')
-    stems,R,P,M=from_inputs(snapshot);refs={}
+    stems,R,P,M=from_inputs(snapshot,production=True);refs={}
     for k,x in stems.items():
         b=wav_bytes(x);name=k+'.wav';(out/name).write_bytes(b);refs[k]=dict(path=name,sha256=sha(b),pcm_sha256=sha(x.astype('<i2').tobytes()))
     bundle=dict(format='soundtrack-1',mix={k:v for k,v in refs['mix'].items() if k!='pcm_sha256'},files=[dict(rate=r,path='mix.wav',sha256=refs['mix']['sha256']) for r in P['rates']])
@@ -180,17 +185,17 @@ def _snapshot(c):
             need(i in guards and guards[i]==p and A[i]['kind']=='code','missing exact guarded sound plan code '+i)
             parents.append(p)
     for p in parents:
-        i=p['id'];a=A[i];need(all(a[k]==p[k] for k in ('sha256','version','fp')),'stale registered parent '+i);D[i]=dict(path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind=a['kind'],parents=a['parents'],guard_parents=a.get('guard_parents',[]),draft=a.get('draft',False))
+        i=p['id'];a=A[i];need(all(a[k]==p[k] for k in ('sha256','version','fp')),'stale registered parent '+i);D[i]=dict(path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind=a['kind'],parents=a['parents'],guard_parents=a.get('guard_parents',[]),draft=a.get('draft',False),draws=a.get('draws'))
     return D
 
 def _f(rule,v,o):return dict(rule=rule,verdict=v,shot='all',frames=None,observed=o,expected='exact current source-event plan and deterministic actual PCM, draft only')
 def pcm_gate(c):
     try:
-        S,R,_,_=from_inputs(_snapshot(c));k=Path(c.file).stem;need(k in S,'unknown sound worker stem');b=steady(c.file);need(b==wav_bytes(S[k]),'PCM differs from deterministic exact source/event replay');return [_f('SWP-01','PASS',f'{k}: {R["samples_per_channel"]} exact 48k stereo samples, {sha(b)}; technical intermediate only')]
+        S,R,_,_=from_inputs(_snapshot(c),production=True);k=Path(c.file).stem;need(k in S,'unknown sound worker stem');b=steady(c.file);need(b==wav_bytes(S[k]),'PCM differs from deterministic exact source/event replay');return [_f('SWP-01','PASS',f'{k}: {R["samples_per_channel"]} exact 48k stereo samples, {sha(b)}; technical intermediate only')]
     except Exception as x:return [_f('SWP-01','FAIL',str(x)[:500])]
 def gate(c):
     try:
-        snap=_snapshot(c);S,R,P,M=from_inputs(snap);base=Path(c.file).resolve().parent;got=json.loads(steady(c.file));refs={}
+        snap=_snapshot(c);S,R,P,M=from_inputs(snap,production=True);base=Path(c.file).resolve().parent;got=json.loads(steady(c.file));refs={}
         for k,x in S.items():
             b=steady(base/(k+'.wav'));need(b==wav_bytes(x),'changed/mismatched actual '+k+' PCM');refs[k]=dict(path=k+'.wav',sha256=sha(b),pcm_sha256=sha(x.astype('<i2').tobytes()))
         bundle=dict(format='soundtrack-1',mix={k:v for k,v in refs['mix'].items() if k!='pcm_sha256'},files=[dict(rate=r,path='mix.wav',sha256=refs['mix']['sha256']) for r in P['rates']]);need(steady(base/'soundtrack.json')==enc(bundle),'stale soundtrack bundle');R['stems']=refs;R['soundtrack_sha256']=sha(enc(bundle));F=ST.check(bundle,P,M,base,R['motion_sha256']);R['soundtrack_findings']=[dict(rule=f['rule'],verdict=f['verdict'],entity=f.get('entity'),observed=f['observed']) for f in F];R['status']='FAIL' if any(f['verdict']=='FAIL' for f in F) else 'NEEDS REVIEW';need(enc(R)==enc(got),'report differs from independent source/PCM replay')
@@ -203,7 +208,7 @@ def _registry(id,purpose,unit,tolerance,checker,controls,faults,severity='blocki
     return dict(id=id,family='sound-worker',purpose=purpose,applies_to=['studio','sound-cue'],inputs=['sound-plan-2','motion-3','shots-1','audio-intent-1','sound-worker-report-1','soundtrack-1','PCM'],unit=unit,tolerance=tolerance,tolerance_source='exact worker/source/event replay; separate independent listening',department='sound',severity=severity,checker='finish/sound_worker.py:'+checker,controls=controls,faults=faults)
 REGISTRY=[
     _registry('SWP-01','exact registered intermediate PCM stem independently rederived from source/event inputs','stem','byte equality','pcm_gate',['sound_worker_registry:test_pcm_callback_match'],['sound_worker_registry:test_pcm_callback_mismatch']),
-    _registry('SW-01','exact source/event worker report, three stems and soundtrack bundle independently replayed','report','byte and metadata equality','gate',['sound_worker_registry:test_report_callback_match','narration_cut_sound:test_worker_exact_aligned_cut_entry'],['narration_cut_sound:test_worker_refuses_shifted_or_cross_cut_before_audio','sound_worker_registry:test_report_callback_mismatch','f8_sound_worker:test_forged_cue','f8_sound_worker:test_stale_plan','f8_sound_worker:test_standalone_build_retired']),
+    _registry('SW-01','exact source/event worker report, three stems and soundtrack bundle independently replayed','report','byte and metadata equality','gate',['sound_worker_registry:test_report_callback_match','narration_cut_sound:test_worker_exact_aligned_cut_entry','procedural_sound_source:test_actual_two_source_controls'],['procedural_sound_source:test_explicit_unknown_and_missing_foreign_refused_before_compute','narration_cut_sound:test_worker_refuses_shifted_or_cross_cut_before_audio','sound_worker_registry:test_report_callback_mismatch','f8_sound_worker:test_forged_cue','f8_sound_worker:test_stale_plan','f8_sound_worker:test_standalone_build_retired']),
     _registry('SW-02','propagate every nonpassing independent soundtrack finding without downgrading FAIL','soundtrack finding','exact verdict retention','gate',['sound_worker_registry:test_soundtrack_review_preserved'],['sound_worker_registry:test_soundtrack_fail_preserved']),
     _registry('SW-03','every unresolved effect/voice input explicitly requires review','unresolved input','no unresolved disposition is PASS','gate',['sound_worker_registry:test_unresolved_report_review'],['sound_worker_registry:test_unresolved_report_review','f8_sound_worker:test_missing_voice']),
     _registry('SW-04','procedural effects and supplied voice require independent listening and picture review','listening requirement','always REVIEW on exact worker replay','gate',['sound_worker_registry:test_report_callback_match'],['sound_worker_registry:test_unresolved_report_review'],severity='review'),

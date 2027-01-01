@@ -19,7 +19,7 @@ from motion3_clock import MotionClock
 from manifest import Manifest,gates_for,record_fingerprint,dependency_refs,_stable_source_sha
 import align as AL
 from finish import narrator_inputs as NI
-FORMAT='sound-master-1'; RULES=VERSION='sound-master-6'; LISTEN_RULES='sound-master-listening-6'; RATE=48000; MAX_N=RATE*900
+FORMAT='sound-master-1'; RULES=VERSION='sound-master-7'; LISTEN_RULES='sound-master-listening-7'; RATE=48000; MAX_N=RATE*900
 BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','report':'sound-worker-report','effects':'sound-worker-pcm','voice':'sound-worker-pcm','mix':'sound-worker-pcm','soundtrack':'soundtrack','audio_intent':'audio-intent'}
 NARR={'narration':'narration'}|{'narration_'+k:v for k,v in NI.KINDS.items()}
 class Refused(ValueError):pass
@@ -182,7 +182,7 @@ def from_snapshot(snapshot,ids):
     # closure may be direct runner input, but can never serve as voice or SFX.
     need(all(snapshot[i]['kind']=='code' for i in set(snapshot)-set(ids.values())),'unexpected non-code input')
     for i in set(snapshot)-set(ids.values()):read(snapshot[i]['path'],snapshot[i]['sha256'])
-    R=D['report'];p=snapshot[ids['report']]['parents'];parents={x['id']:x for x in p};need(len(parents)==len(p) and R['input_sha256']=={i:x['sha256'] for i,x in parents.items()},'report source snapshots differ')
+    R=D['report'];p=snapshot[ids['report']]['parents'];parents={x['id']:x for x in p};need(len(parents)==len(p),'duplicate report source parents');direct_hashes={i:x['sha256'] for i,x in parents.items()};guard_refs={x['id']:x for x in snapshot[ids['report']].get('guard_parents',[])};omitted={x['id']:x for x in snapshot[ids['sound_plan']]['parents'] if x['id'] not in direct_hashes};need(all(guard_refs.get(i)==v for i,v in omitted.items()) and R['input_sha256']==(direct_hashes|{i:v['sha256'] for i,v in omitted.items()}),'report source snapshots differ')
     for k in ('motion','shots','sound_plan','audio_intent'):
         i=ids[k];need(i in parents and all(parents[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'report source parent stale '+k)
     for k in ('effects','voice','mix','soundtrack'):
@@ -216,6 +216,12 @@ def _listening_ids(m,report_id):
     par={x['id']:x for x in a['parents']}
     for i,p in par.items():
         v=A[i];need(all(v[x]==p[x] for x in ('sha256','fp','version')),'stale report source snapshot');read(m.file(i),v['sha256'])
+    # Reverify exact source/cue completeness independently at the current
+    # registered report boundary, before listening or master PCM readback.
+    from finish import procedural_sound_source as PS,sound_worker as SW
+    from types import SimpleNamespace
+    snap_full=SW._snapshot(SimpleNamespace(m=m,id=report_id))
+    PS.verify_worker_report(snap_full,R)
     fmt={'motion':'motion-3','shots':'shots-1','sound_plan':'sound-plan-2','audio_intent':'audio-intent-1','narration':'narration-set-1'}
     for k,f in fmt.items():
         got=[]
@@ -251,6 +257,7 @@ def master_findings(m,policy,id):
         # owner approval or a report string claiming someone listened.
         q=m.d['artifacts'][ids['report']];need(gates_for(policy,q['kind'])[0].get('listening')==LISTEN_RULES,'exact independent listening gate missing/stale')
         for r in dependency_refs(a):need(not m.problems([r['id']],policy),'blocked/unapproved sound master selected or guard input '+r['id'])
+        actual,_=_listening_ids(m,ids['report']);need(actual==ids,'master does not name exact independently rederived source report roles')
         D=from_snapshot({i:_snap(m,i) for i in par},ids);need(enc(D)==enc(G),'sound master not exact current source/PCM replay');need(security_closure(m,[id])==before and m.source_ok(),'sound master sources/guards or source approval changed during replay');need(not m.problems([r['id'] for r in dependency_refs(a)],policy),'sound master selected/guard approval changed during replay');return [_f('SM-01','PASS',f"{D['clock']['samples_per_channel']} exact approved samples/channel at 48k, {len(D['cue_scope'])} causal cues and exact original voice/master lineage; internal only",D)]
     except Exception as e:return [_f('SM-01','FAIL',str(e)[:500])]
 

@@ -315,7 +315,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('sound-worker','sound',{'local-sfx-stem-pcm':3,'local-sfx-stem-report':1},direct=('local-sfx-mix-plan',),workers=('finish/local_sfx_package.py',))
         r('sound-master','sound','local-sfx-master',direct=('sound-worker','local-sfx-mix-plan'),workers=('finish/local_sfx_package.py',))
     else:
-        r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=('sound-plan','motion','shots','audio-intent',*rigs,'wind-source','wind-contract','wind-pin','wind-field',*narr),guards=tuple(arts) if native else (),workers=('finish/sound_coordinator.py',))
+        r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=(*native_sound,*narr),guards=tuple(arts) if native else (),workers=('finish/sound_coordinator.py',))
         r('sound-master','sound','sound-master',direct=('sound-worker','sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_coordinator.py',))
     # Current render request schema has motion/camera/xsheet/picture/design
     # roles. Actual source cel/background ancestry is REQUIRED, but the typed

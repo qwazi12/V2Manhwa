@@ -1,7 +1,7 @@
 """Data-only metadata and mock sound boundary tests. No WAV/audio/codec,
 sound synthesis, provider or process invocation (except disposable test keys).
 """
-import copy,os,sys,tempfile,unittest,runpy,time,subprocess
+import copy,os,sys,tempfile,unittest,time,subprocess,json
 from contextlib import nullcontext
 from types import SimpleNamespace
 from pathlib import Path
@@ -11,24 +11,35 @@ from finish import sound_coordinator as C
 from manifest import Manifest
 import keys
 from world import wind_adapter as W
-F=runpy.run_path(str(R/'regress'/'f8_sound_worker.py'))['fixture']
 class Fixture:
     def __init__(self,b):
         self.base=b;self.out=b/'out';self.out.mkdir();trust,people=keys.make(b/'test-keys',{'owner-test':'owner'});self.m=Manifest(self.out/'manifest.json',project='sound metadata fixture',trust=trust)
-        M,S,wind,C0,pin0,_,_,A=F(events=False)
-        def put(i,k,o,parents=(),guards=()):
-            f=self.out/(i+'.json');f.write_bytes(C.SW.enc(o));return self.m.register(i,k,f.name,parents=parents,guard_parents=guards)
+        # Previously this fixture supplied an anonymous native motion with
+        # no source or reader. The current production boundary rejects that.
+        # Use the original native guard-walk source, preserving independent
+        # exact selected/guard checks (test-only signing as before).
+        from f6_motion import fixture,numeric_skeleton,S as Solver
+        from plan import story
+        from finish import sound_editorial as E
+        P0,_,stage=fixture(0);path=numeric_skeleton(b,'tall')
+        M,why=Solver.solve(stage,{'tall':path});assert M is not None,why
+        A=dict(format='audio-intent-1',narration='wordless',effects=True,reason='original numeric fixture')
+        S=E.SH.derive(P0,stage,M,A)
+        wind=dict(format='wind-1',spans=[dict(id='calm',i=[0,M['samples_n']-1],speed=0.,direction=[1,0,0])])
+        def put(i,k,o,parents=(),guards=(),raw=None):
+            f=self.out/(i+'.json');f.write_bytes(C.SW.enc(o) if raw is None else raw);return self.m.register(i,k,f.name,parents=parents,guard_parents=guards)
         self.put=put
-        sk=put('skeleton','skeleton',dict(format='skeleton-1',fixture=True,character='actor'));M['skeletons']['actor']['sha256']=sk['sha256']
-        mm=put('motion','motion',M);put('shots','shot-plan',S);put('audio-intent','audio-intent',A)
-        w=put('wind-source','wind-source',wind);C0=copy.deepcopy(C0);C0['source']=dict(id='wind-source',version=str(w['version']),commit='a'*40,sha256=w['sha256']);C0['motion_sha256']=W.digest(M)
-        put('wind-contract','wind-contract',C0,['wind-source','motion']);pin=dict(format='wind-adapter-pin-1',pin=dict(source=C0['source'],contract_sha256=W.digest(C0)));put('wind-pin','wind-pin',pin,['wind-contract','wind-source','motion'])
+        put('source','story-source',P0['source']);put('reading','story-reading',story.OfflineReader().read(P0['source']),['source']);put('plan','plan-2',P0,['source','reading']);put('stage','stage',stage,['plan'])
+        sk=put('skeleton','skeleton',None,raw=Path(path).read_bytes());mm=put('motion','motion',M,['stage','skeleton']);put('audio-intent','audio-intent',A);put('shots','shot-plan',S,['plan','stage','motion','audio-intent'])
+        w=put('wind-source','wind-source',wind,['motion']);source=dict(id='wind-source',version=str(w['version']),commit='a'*40,sha256=w['sha256'])
+        C0=dict(format=W.CONTRACT,source=source,motion_sha256=W.digest(M),units='m/s',basis='rh-yup-m',hz=M['hz'],samples_n=M['samples_n'],span_convention='inclusive-native-partition',between_samples='linear-native-explicit',events=[],gusts=[],ramps=[])
+        put('wind-contract','wind-contract',C0,['wind-source','motion']);pin=dict(format='wind-adapter-pin-1',pin=dict(source=source,contract_sha256=W.digest(C0)));put('wind-pin','wind-pin',pin,['wind-contract','wind-source','motion'])
         field=W.adapt(M,C.SW.enc(wind),pin['pin'],C0);put('wind-field','wind-field',field,['wind-source','wind-contract','wind-pin','motion'])
         inputs=['motion','shots','wind-source','wind-contract','wind-pin','wind-field','skeleton']
-        P=C.SW.SP.build(M,S,dict(raw=C.SW.enc(wind),pin=pin['pin'],contract=C0),{},mm['sha256'])
+        P=C.SW.SP.build(M,S,dict(raw=C.SW.enc(wind),pin=pin['pin'],contract=C0),{P0['characters'][0]['id']:json.loads(Path(path).read_bytes())},mm['sha256'])
         self.P=P;self.M=M
-        self.noncode=[*inputs,'sound-plan','audio-intent'];self.code=[]
-        for p in (C.COMMAND,'finish/sound_worker.py','finish/sound_master.py','finish/narrator_inputs.py','gates/soundtrack.py'):
+        self.noncode=[*inputs,'sound-plan','audio-intent','source','reading','plan','stage'];self.code=[]
+        for p in (C.COMMAND,'finish/sound_worker.py','finish/sound_master.py','finish/narrator_inputs.py','gates/soundtrack.py','finish/procedural_sound_source.py','finish/sound_editorial.py'):
             i='src:'+p;self.m.register(i,'code',str((R/p).resolve()));self.code.append(i)
         put('sound-plan','sound-plan',P,[*inputs,self.code[1]])
         put('guard','data',{'fixture':'original guard'},['motion']);self.guards=['guard'];self.sel=self.noncode+self.code
@@ -49,7 +60,7 @@ class Fixture:
         for i,k,name in [('report','sound-worker-report','sound-worker-report.json'),('soundtrack','soundtrack','soundtrack.json'),('effects','sound-worker-pcm','effects.wav'),('voice','sound-worker-pcm','voice.wav'),('mix','sound-worker-pcm','mix.wav')]:
             rec[i]=(base/name,dict(id=i,kind=k,version=1,fp='a'*64,sha256='b'*64,parents=parents,guard_parents=guard))
         ids={**{r:i for r,i in [('motion','motion'),('shots','shots'),('sound_plan','sound-plan'),('audio_intent','audio-intent'),('report','report'),('soundtrack','soundtrack'),('effects','effects'),('voice','voice'),('mix','mix')]}}
-        d=dict(format=C.SM.FORMAT,version=C.SM.VERSION,authority='EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE',roles={k:C.SM.pin(i,rec[i][1]) for k,i in ids.items()},clock=dict(samples_per_channel=96000))
+        d=dict(format=C.SM.FORMAT,version=C.SM.VERSION,authority='EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE',roles={k:C.SM.pin(i,rec[i][1]) for k,i in ids.items()},clock=dict(samples_per_channel=C.SM.at(C.SM.MotionClock.from_motion(self.M).duration)))
         sel=list(ids.values())+self.code
         return rec,ids,d,sel
 class Tests(unittest.TestCase):

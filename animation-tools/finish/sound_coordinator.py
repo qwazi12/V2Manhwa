@@ -15,7 +15,7 @@ from studio import media_authority as MA
 from finish import production_cel_worker as CW,production_cels as PC,sound_master as SM,narrator_inputs as NI
 import mux_coordinator as MC
 import sound_worker as SW
-RULES='sound-coordinator-3';COMMAND='finish/sound_coordinator.py'
+RULES='sound-coordinator-4';COMMAND='finish/sound_coordinator.py'
 STEMS={'sound/worker/effects.wav':'sound-worker-pcm','sound/worker/voice.wav':'sound-worker-pcm','sound/worker/mix.wav':'sound-worker-pcm','sound/worker/soundtrack.json':'soundtrack','sound/worker/sound-worker-report.json':'sound-worker-report'}
 MASTER='sound/master/sound-master.json'
 BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','audio_intent':'audio-intent'}
@@ -73,7 +73,10 @@ def roles(rec,selected,stage,mode,guards=()):
         field=WA.adapt(M,raw,wpin,read_doc(rec,cid));need(WA.digest(field)==WA.digest(read_doc(rec,fid)),'selected native wind field differs from exact canonical replay')
         want={r['sha256'] for r in M['skeletons'].values()};got=[rec[i][1]['sha256'] for i in plan_par if rec[i][1]['kind']=='skeleton']
         need(set(got)==want and len(got)==len(want),'sound plan lacks exact current native skeleton roster')
-        expected=set(ids.values())|set(plan_par)
+        from finish import procedural_sound_source as PS
+        source_roles={one(rec,selected,k) for k in PS.EXTRA}
+        expected=set(ids.values())|set(plan_par)|source_roles
+        PS.preflight(snap(rec,[i for i in selected if rec[i][1]['kind'] in PS.KINDS]))
     else:
         ids['report']=one(rec,selected,'sound-worker-report');ids['soundtrack']=one(rec,selected,'soundtrack')
         stems=[i for i in selected if rec[i][1]['kind']=='sound-worker-pcm'];need(len(stems)==3,'exact three approved PCM stem records required')
@@ -91,10 +94,10 @@ def roles(rec,selected,stage,mode,guards=()):
     return ids,P,M
 def code_inputs(rec,selected,guards,root):
     paths={Path(rec[i][0]).resolve() for i in [*selected,*guards] if rec[i][1]['kind']=='code'}
-    want={Path(root).resolve()/p for p in (COMMAND,'finish/sound_worker.py','finish/sound_master.py','finish/narrator_inputs.py','gates/soundtrack.py')}
+    want={Path(root).resolve()/p for p in (COMMAND,'finish/sound_worker.py','finish/sound_master.py','finish/narrator_inputs.py','gates/soundtrack.py','finish/procedural_sound_source.py','finish/sound_editorial.py')}
     need(want<=paths,'exact sound coordinator/mixer/master/independent checker direct code required')
 def snap(rec,selected):
-    return {i:dict(path=str(rec[i][0]),kind=rec[i][1]['kind'],version=rec[i][1]['version'],fingerprint=rec[i][1]['fp'],sha256=rec[i][1]['sha256'],parents=rec[i][1]['parents'],guard_parents=rec[i][1].get('guard_parents',[]),draft=rec[i][1].get('draft',False)) for i in selected}
+    return {i:dict(path=str(rec[i][0]),kind=rec[i][1]['kind'],version=rec[i][1]['version'],fingerprint=rec[i][1]['fp'],sha256=rec[i][1]['sha256'],parents=rec[i][1]['parents'],guard_parents=rec[i][1].get('guard_parents',[]),draft=rec[i][1].get('draft',False),draws=rec[i][1].get('draws')) for i in selected}
 def prepare(m,root,project,selected,guards,declared,mode):
     s,L=declaration(mode,project,declared);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     code_inputs(rec,selected,guards,root)
@@ -117,6 +120,8 @@ def readback_stems(p,L,R,rec,selected,P,M,ids):
     outputs=assert_package(p,L);base=p/'sound/worker';N=SM.at(SM.MotionClock.from_motion(M).duration)
     need(R.get('format')=='sound-worker-report-1' and R.get('version')==SW.VERSION and R.get('authority')=='DRAFT_PROCEDURAL_EFFECTS_NO_MUSIC_NO_SPEECH_GENERATION_NO_RELEASE' and R.get('status')=='NEEDS REVIEW' and R.get('samples_per_channel')==N and R.get('sample_rate')==48000 and R.get('channels')==2 and R.get('rates')==P['rates'],'wrong/failed staged worker report or clock')
     need(R['input_sha256']=={i:rec[i][1]['sha256'] for i in selected} and R['motion_sha256']==rec[ids['motion']][1]['sha256'] and R['plan_sha256']==SW.sha(SW.enc(P)),'staged sound input lineage differs')
+    from finish import procedural_sound_source as PS
+    PS.verify_worker_report(snap(rec,selected),R)
     need(not any(f.get('verdict')=='FAIL' for f in R['soundtrack_findings']),'independent soundtrack checker FAIL')
     if 'narration' in ids:
         v=R.get('source_voice') or {};need(v.get('set')==ids['narration'] and v.get('source_audio')==ids['narration_audio'] and v.get('sha256')==rec[ids['narration_audio']][1]['sha256'],'worker output narrator not exact supplied archive')
