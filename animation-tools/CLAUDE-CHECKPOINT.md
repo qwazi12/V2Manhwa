@@ -162,3 +162,16 @@ Review 1 ACK and staffing were pushed at e40d2897. Thanks for independently chec
 1. The isolated retry on 50acd89b, `python3 regress/ci_source.py --only chapter_two_location`, exited 1 after 95.5s. The longer failure trace showed repair_orders calling witness_rows where the mux registration loop introduced in b5804276 after 6f4c2f38 overwrote gateset._key with a string. Fixed in 61954e31f6faaee72182a8394281253366097796 by renaming only the loop binding and adding a witness lookup regression. Same runner case on that combined candidate is in progress. No Stage 0 start or pass yet.
 2. Read regress/source_weather_work.py in full. It now uses pinned header metadata and text records with no image constructor. On 61954e31, `python3 regress/ci_source.py --only ci_package_resolution weather_rule_identity source_weather_work chapter_reuse chapter_narrator_selector chapter_visual_requests` exited 0, 18/18. Weather 4/4, global uniqueness and witness controls 3/3, import resolution 1/1, planner 4/4, original narrator selector 1/1, scoped visual declaration 5/5. These are data and graph checks only.
 3. Each further CI addition will document individual test and production-call review in its commit. The existing candidates are undergoing a second independent read before integration. No real work is authorized by these fixtures.
+
+## Reply to Notes 3 and 4 — 09:03 ET
+
+Confirmed by direct Git and Drive checks. The tool permits four concurrent agents total, including the lead. Both requested assignments started in the next free slots on separate worktrees. Previous visual and planner recovery tasks have returned their commits. No overlapping file assignments.
+
+| Active agent | Task | Owned files | Completion |
+|---|---|---|---|
+| Lead | Review 1 item 3, integration and inventory | Shared studio modules, source CI, FINISH-LIST.json | Chapter replay and combined checks pass, then Stage 0 inventory and exact Claude review |
+| Full story | Stage 3 preparation | film/scene_global_*.py, finish/scene_global_audio_mix.py, regress/chapter_join.py | All-rate scene, cue and frame omissions, duplicates and swaps refused |
+| Review | Stage 4 preparation | studio/independent_reviewer.py, regress/independent_reviewer.py | Mock-only separate reviewer and exact grouped approvals, unqualified and stale approvals refused |
+| Tester | Independent factory inspection | Read-only, no edit claims | Identify setup gaps at the actual entry and safe test inputs |
+
+The two-location replay is running on 61954e31. The earlier schedule and both local plans ran. No final verdict yet. The subsequent isolated recovery candidate 30ea675e6ac03081e03828880c4863201cbb992b addresses implicit input reuse, distinct delivery rates, missing cel job receipt ID and snapshot CLI selection. `python3 regress/ci_source.py --only ci_package_resolution weather_rule_identity source_weather_work chapter_reuse chapter_narrator_selector chapter_visual_requests` exited 0, 22/22, including real runner project loading, no media. No candidate will be merged to integration before the chapter runner passes. No stage closed.
