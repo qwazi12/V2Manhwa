@@ -25,7 +25,10 @@ class Tests(unittest.TestCase):
         scene='first'
         light=dict(status='CURRENT_REGISTERED_LIGHT',signed_request={'private':'fixture'},production_release=False)
         prop=dict(status='DECLARED_NOT_APPROVED',roles={'work':'next-work'},declaration_count=1,reused=0,production_release=False)
-        out=dict(project=self.next,requests=[{'id':'next'}],holds=[],production_release=False,can_execute=False,
+        env=dict(status='DECLARED_NOT_APPROVED',production_release=False,declaration_count=5,reused=1,
+                 roles=dict(environment_observations=['obs'],background_plates=['plate'],environment_props=['isolated'],
+                            background_catalog='catalog',background_requests='requests',background_observation='seen'))
+        out=dict(environment_return_setup={scene:env},project=self.next,requests=[{'id':'next'}],holds=[],production_release=False,can_execute=False,
                  scenes=[dict(scene=scene)],lighting={scene:light},prop_render_setup={scene:prop})
         def callback(*args,**kwargs):
             self.assertTrue(kwargs['chapter_continuation'])
@@ -43,6 +46,11 @@ class Tests(unittest.TestCase):
             rep=invoke()
             self.assertEqual(rep['lighting'][scene]['status'],light['status'])
             self.assertEqual(rep['prop_render_setup'][scene]['declaration_count'],1)
+            self.assertEqual(rep['environment_return_setup'][scene]['environment_props'],1)
+            self.assertNotIn('roles',rep['environment_return_setup'][scene])
+            bad=copy.deepcopy(out)
+            bad['environment_return_setup'][scene]['roles']['background_plates']=['isolated']
+            self.assertRaises(ValueError,A.setup_status,bad)
             self.assertFalse(rep['release_authorized'] or rep['executed_next_graph'])
             out.update(project=self.P,requests=[],holds=[dict(scope=scene,reason='unverified')])
             prop.update(status='HELD',reason='retake')

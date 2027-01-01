@@ -395,6 +395,7 @@ def registered(m,project,continuation,home,pins,envelope,unique_source):
             doc = batch.finish()
             pending.extend(batch.pending)
             report['declaration_count'] = len(batch.pending)
+            report['reused'] = len(batch.used) - len(batch.pending)
             if roles:
                 z.update(roles)
                 report.update(status='DECLARED_NOT_APPROVED',roles=roles)
