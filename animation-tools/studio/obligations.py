@@ -1084,7 +1084,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
         if not isinstance(f, dict) or str(f.get('verdict')) not in (*VERDICTS, 'NOT APPLICABLE') or not isinstance(f.get('rule'), str) or not isinstance(f.get('entity') or '', str):
             problems.append(problem('UNREADABLE FINDING', str(f)[:60], 'it is not a record with one rule, one entity, and a verdict of PASS, FAIL or NEEDS REVIEW'))
             continue
-        original=consumed.get(f.get('key')) if isinstance(consumed,dict) else None
+        original=consumed.get(f['key']) if isinstance(consumed,dict) and isinstance(f.get('key'),str) else None
         if original is not None and f.get('gate')==('listening' if f['rule'].startswith('SML-') else 'soundtrack') and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
             used_consumed.add(f['key']);continue
         said, who, label = f['verdict'], f.get('entity'), f"{f.get('rule')} on {f.get('entity')}"
