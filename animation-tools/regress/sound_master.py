@@ -102,6 +102,42 @@ class Cases(unittest.TestCase):
     def test_listening_unresolved_fail(self):
         with patch.object(SM,'_listening_ids',return_value=({},{})),patch.object(SM,'from_snapshot',side_effect=SM.Refused('unresolved causal cue')):
             F=SM.listening_gate(type('Ctx',(),{'m':None,'id':'report'})());self.assertEqual(F[0]['verdict'],'FAIL');self.assertIn('unresolved',F[0]['observed'])
+    def _handoff(self,kind='footstep',fault=None):
+        # Only metadata on disk (JSON). Current independent PCM replay is
+        # injected; this control does not represent actual sound or review.
+        from finish import sound_master as M
+        import soundtrack as ST
+        from types import SimpleNamespace
+        import gateset as GS
+        _,P,_,_,*_=fixture();P['cues'][0]['kind']=kind;P['seconds']=1
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);p=root/'soundtrack.json';p.write_text('{}')
+            plan=root/'plan.json';plan.write_bytes(M.enc(P));report=root/'sound-worker-report.json';report.write_text('{}')
+            files={'desc':p,'plan':plan,'report':report}
+            A={n:dict(kind=k,sha256=M.sha(files[n].read_bytes()),fp='fp-'+n,version=1,parents=[],guard_parents=[]) for n,k in [('desc','soundtrack'),('plan','sound-plan'),('report','sound-worker-report')]}
+            m=SimpleNamespace(d={'artifacts':A},file=lambda n:files[n]);c=SimpleNamespace(m=m,id='desc',file=p)
+            ids=dict(soundtrack='desc',sound_plan='plan',report='report')
+            D=dict(roles={k:M.pin(v,A[v]) for k,v in ids.items()},clock=dict(samples_per_channel=48000),pcm=dict(pcm_sha256={'mix':'a'*64,'voice':'b'*64,'effects':'c'*64}),cue_scope=[dict(id='step',cause=P['cues'][0]['cause'],samples=[12000,16800],asset_pcm_sha256='d'*64)],voice_slots=[])
+            F=[ST.finding(q,'PASS','metadata fixture',rate=r,units=['step'] if q=='SND-04' else [r]) for q in ('SND-01','SND-02','SND-04','SND-07','SND-09') for r in (24,48,60)]
+            F+=[ST.finding('SND-03','PASS','metadata fixture',units=['step']),ST.finding('SND-10','NEEDS REVIEW','not listened',entity=kind,required=['step'],evidence='declared')]
+            if fault=='timing':F[2]['verdict']='NEEDS REVIEW'
+            if fault=='cue':D['cue_scope'][0]['id']='other'
+            if fault=='onset':D['cue_scope'][0]['samples'][0]+=1
+            if fault=='pcm':D['pcm']['pcm_sha256'].pop('voice')
+            if fault=='scope':D['clock']['samples_per_channel']-=1
+            if fault=='foreign':D['roles']['soundtrack']['sha256']='f'*64
+            if fault=='no-report':A.pop('report')
+            if fault=='route':route=patch.object(GS,'routed',return_value=None)
+            else:route=patch.object(GS,'routed',wraps=GS.routed)
+            with route,patch.object(M,'listening_scope',side_effect=M.Refused('incomplete readback') if fault=='readback' else None,return_value=(ids,D)):
+                return ST.handoff_listening(c,P,F)[-1],M._f('SML-02','NEEDS REVIEW','still required',D)
+    def test_registered_listening_successor(self):
+        for k in ('footstep','slide'):
+            f,h=self._handoff(k);self.assertEqual(f['verdict'],'NOT APPLICABLE');self.assertEqual(f['reason']['type'],'exact-independent-listening-successor');self.assertEqual(f['listening_successor']['cue_scope_sha256'],h['cue_scope_sha256']);self.assertEqual(h['verdict'],'NEEDS REVIEW')
+    def test_listening_successor_refuses_incomplete(self):
+        for fault in ('timing','cue','onset','pcm','scope','foreign','no-report','route','readback'):
+            with self.subTest(fault=fault):self.assertEqual(self._handoff(fault=fault)[0]['verdict'],'NEEDS REVIEW')
+        self.assertEqual(self._handoff('unknown')[0]['verdict'],'NEEDS REVIEW')
     def test_unapproved_gate_no_pass(self):
         class M:d={'artifacts':{'master':{'kind':'other'}}}
         F=SM.gate(type('Ctx',(),{'m':M(),'id':'master'})());self.assertEqual(F[0]['verdict'],'FAIL')

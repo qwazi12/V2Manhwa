@@ -242,13 +242,18 @@ def _listening_ids(m,report_id):
         roles=NI.select(Q,parents,A,par,need=need);ids.update({'narration_'+k:i for k,i in roles.items()})
     security_closure(m,ids.values());snap={i:_snap(m,i) for i in ids.values()};return ids,snap
 
+def listening_scope(m,report_id):
+    """Re-derive exact current report/PCM scope, without a listening judgment."""
+    ids,snap=_listening_ids(m,report_id);D=from_snapshot(snap,ids)
+    if ids:security_closure(m,ids.values())
+    return ids,D
+
 def listening_gate(c):
     """Exact scoped independent listening obligation. No claimed audition.
     An enrolled reviewer can resolve this finding only for these exact bytes.
     Missing/failed/unresolved cue cannot become a listening waiver."""
     try:
-        ids,snap=_listening_ids(c.m,c.id);D=from_snapshot(snap,ids);
-        if ids:security_closure(c.m,ids.values())
+        ids,D=listening_scope(c.m,c.id)
         N=D['clock']['samples_per_channel'];return [_f('SML-01','PASS',f"Exact current registered sound sources and three PCM stems, {N} samples/channel, digest {D['pcm']['pcm_sha256']['mix']}",D),_f('SML-02','NEEDS REVIEW',f"Review full exact half-open stereo samples [0,{N}) at 48k; {len(D['cue_scope'])} exact cue dispositions {sha(enc(D['cue_scope']))}, voice slots {sha(enc(D['voice_slots']))}; mix/effects/voice identities {D['pcm']['pcm_sha256']}; independent listening and semantic synchronization, not automatic approval",D)]
     except Exception as e:return [_f('SML-01','FAIL',str(e)[:500])]
 

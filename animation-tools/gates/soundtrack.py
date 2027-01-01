@@ -30,7 +30,7 @@ if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 if str(HERE.parent) not in sys.path:sys.path.insert(0,str(HERE.parent))
 from rendered import finding as _finding,stamp_all,sha,digest,on_record,parent,rate_of,Bad
 
-VERSION=RULES='snd-2.4'
+VERSION=RULES='snd-2.5'
 def finding(rule,verdict,observed,expected='',*,entity='film',units=(),required=None,unit='files',evidence='measured',rate='plan',fault='',times=None):
     """one line of evidence. units: exactly what was judged (cue ids, 5 ms readings, pieces of the mix, files); required: what had to be"""
     at=':'.join([str(rate)]+[f'{t:g}' for t in times or []])
@@ -274,11 +274,74 @@ def check(bundle,plan,motion,base,movement_sha=None,artifact=None):
         if mix is not None: F.append(same_mix(mix[1],x,r,t) if mix[2]==r else finding('SND-09','FAIL',f'its sample rate is not the one of the mix [{t}]',WHAT['SND-09'],fault='other-mix',rate=t))
     for k in sorted({c.get('kind') for c in plan.get('cues',[])},key=str): F.append(finding('SND-10','NEEDS REVIEW',f"whether {', '.join(c['id'] for c in plan['cues'] if c.get('kind')==k)} sounds like {k} is for a person to hear",WHAT['SND-10'],entity=str(k),evidence='declared',required=[c['id'] for c in plan['cues'] if c.get('kind')==k],unit='cues listened to',fault='listen'))
     return stamp_all(F,artifact)
+def handoff_listening(c,plan,findings):
+    """Move only the duplicate subjective obligation to its exact mandatory
+    independently judged sibling. Never assert that audio was listened to.
+    The standalone checker retains SND-10 REVIEW. Any absent, ambiguous,
+    unsupported or incomplete registered successor retains the same hold.
+    """
+    try:
+        import gateset as GS,policy as PL
+        from manifest import gates_for
+        from finish import sound_master as SM
+        if gates_for(PL.POLICY,'sound-worker-report')[0].get('listening')!=SM.LISTEN_RULES:return findings
+        route=GS.routed('sound-worker-report','listening')
+        if not route or route[0] is not SM.listening_gate:return findings
+        if gates_for(PL.POLICY,'sound-master')[0].get('sound-master')!=SM.RULES:return findings
+        master=GS.routed('sound-master','sound-master')
+        if not master or master[0] is not SM.gate:return findings
+        cues=plan['cues'];ids={x['id'] for x in cues}
+        if not cues or len(ids)!=len(cues) or any(x['kind'] not in ('footstep','slide') for x in cues):return findings
+        if any(f['verdict']=='FAIL' for f in findings):return findings
+        # A missing or ambiguous measured onset must not be delegated as
+        # merely subjective. All delivered rates must cover every exact cue.
+        for r in (24,48,60):
+            for rule in ('SND-01','SND-02','SND-04','SND-07','SND-09'):
+                rows=[f for f in findings if f['rule']==rule and f.get('rate')==str(r)]
+                if not rows or any(f['verdict']!='PASS' for f in rows):return findings
+                if rule=='SND-04' and {u for f in rows for u in f['units']}!=ids:return findings
+        if not any(f['rule']=='SND-03' and f['verdict']=='PASS' for f in findings):return findings
+        A=c.m.d['artifacts'];a=A[c.id];base=Path(c.file).resolve().parent
+        reports=[i for i,v in A.items() if v['kind']=='sound-worker-report' and
+                 Path(c.m.file(i)).resolve()==base/'sound-worker-report.json' and
+                 v['parents']==a['parents'] and v.get('guard_parents',[])==a.get('guard_parents',[])]
+        if len(reports)!=1:return findings
+        rid=reports[0];roles,D=SM.listening_scope(c.m,rid)
+        if roles.get('soundtrack')!=c.id or roles.get('report')!=rid:return findings
+        if D['roles']['soundtrack']!=SM.pin(c.id,a) or D['roles']['report']!=SM.pin(rid,A[rid]):return findings
+        # The scope was independently re-derived from current original source,
+        # registered plan, descriptor and PCM. Confirm that it is this plan,
+        # exact cue/cause/sample roster, not any other sibling package.
+        if D['roles']['sound_plan']['id']!=roles['sound_plan'] or SM.sha(SM.enc(plan))!=SM.sha(SM.enc(json.loads(SM.read(c.m.file(roles['sound_plan']),A[roles['sound_plan']]['sha256'])))):return findings
+        scope=D['cue_scope']
+        if len(scope)!=len(cues) or [(x['id'],x['cause']) for x in scope]!=[(x['id'],x['cause']) for x in cues]:return findings
+        from fractions import Fraction
+        N=Fraction(*plan['seconds_exact'])*48000
+        if N.denominator!=1 or D['clock']['samples_per_channel']!=N:return findings
+        for q,x in zip(cues,scope):
+            a0=Fraction(*q['t_exact'])*48000
+            if a0.denominator!=1 or x['samples'][0]!=a0 or not 0<=a0<x['samples'][1]<=N:return findings
+        listening=SM._f('SML-02','NEEDS REVIEW','Independent exact listening still required',D)
+        pins={k:listening[k] for k in ('sample_scope','sample_rate','channels','pcm_sha256','cue_scope_sha256','voice_slots_sha256','source_roles_sha256')}
+        if pins['sample_rate']!=48000 or pins['channels']!=2 or set(pins['pcm_sha256'])!={'effects','voice','mix'}:return findings
+        out=[]
+        for f in findings:
+            if f['rule']!='SND-10':out.append(f);continue
+            k=f['entity'];required={x['id'] for x in cues if x['kind']==k}
+            if not required or set(f['missing_units'])!=required:return findings
+            q=finding('SND-10','NOT APPLICABLE','Duplicate hearing judgment belongs to the exact mandatory independent SML-02 successor; listening remains unresolved until independently reviewed',WHAT['SND-10'],entity=k,units=required,unit='cue IDs delegated, not heard',fault='listening-successor')
+            q.update(reason={'type':'exact-independent-listening-successor','text':'Separate registered SML-02 judgment remains mandatory for sound master and delivery, not waived'},listening_successor={'report':SM.pin(rid,A[rid]),'gate':'listening','rule':'SML-02','rule_version':SM.LISTEN_RULES,**pins})
+            out.append(q)
+        return stamp_all(out,on_record(c.m,c.id,c.file))
+    except Exception:
+        return findings
+
 def gate(c):
     """for studio/gateset.py: judge the soundtrack-1 file c.file against the sound plan and the movement ON RECORD as its inputs"""
     try: (_,plan),(mf,motion)=parent(c,'sound-plan-2'),parent(c,'motion-3')
     except Bad as x: return [finding('SND-03','FAIL',str(x),'the sound plan and the movement are inputs on record',fault='input')]
-    return check(json.loads(Path(c.file).read_text()),plan,motion,Path(c.file).resolve().parent,sha(mf),on_record(c.m,c.id,c.file))
+    F=check(json.loads(Path(c.file).read_text()),plan,motion,Path(c.file).resolve().parent,sha(mf),on_record(c.m,c.id,c.file))
+    return handoff_listening(c,plan,F)
 
 def _r(id,purpose,tol,unit,controls,faults,causes={}): return dict(id=id,family='sound',purpose=purpose,applies_to=['export'] if id in('SND-01','SND-02','SND-07','SND-08','SND-09') else ['sound-cue'],inputs=['soundtrack-1','sound-plan-2','motion-3'],unit=unit,tolerance={k:TOL[k] for k in tol} or 'exact; limits are given in the sound plan where there are any',tolerance_source='engineering choice, needs review',department='sound',severity='block',controls=controls,faults=faults,causes=causes,checker='gates/soundtrack.py')
 _c=lambda cause,department='sound':dict(cause=cause,department=department)
@@ -293,9 +356,9 @@ REGISTRY=[
  _r('SND-07','no clipping',['clip','clip_run'],'samples',OK,['f4:SND-CLIP'],{'clipping':_c('the mix is over full scale')}),
  _r('SND-08','loudness is what the plan asks for',[],'files',OK,['f4:SND-LOUD'],{'loudness':_c('the mix was not brought to the loudness of the plan')}),
  _r('SND-09','every file carries the intended mix',['mix_lag','mix_like','mix_db','mix_block'],'pieces',OK,['f4:SND-OTHER-MIX','f4:SND-SILENT'],{'other-mix':_c('a file was put together with another mix','assembly')}),
- _r('SND-10','it sounds like what it should be',[],'listening',OK,['f4:SND-NOT-LISTENED'],{}),
+ _r('SND-10','it sounds like what it should be',[],'listening',OK+['sound_master:test_registered_listening_successor'],['f4:SND-NOT-LISTENED','sound_master:test_listening_successor_refuses_incomplete'],{}),
 ]
-REGISTRY[-1].update(severity='review',human='reviewer')        # only a person can answer it: this rule never passes and never fails by itself
+REGISTRY[-1].update(severity='review',human='reviewer')        # only a person can answer it; exact registered delegation is not a hearing verdict
 next(r for r in REGISTRY if r['id']=='SND-05')['vanish']=['double-cue']      # cured by being gone (studio/repair.py)
 WHAT={r['id']:r['purpose'] for r in REGISTRY}
 if __name__=='__main__':
