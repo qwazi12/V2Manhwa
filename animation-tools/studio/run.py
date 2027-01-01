@@ -3065,7 +3065,7 @@ def load(project,out,expected_project_sha=None):
     if not fps_ or any(type(x) is not int or x not in bodies.timeline.RATES for x in fps_): bad.append(f"fps is one or more of {', '.join(map(str,sorted(bodies.timeline.RATES)))}")
     def draws(d,kind):
         if kind in ('depth-ranked-raster','environment-depth-ranked-raster'):return isinstance(d,dict) and set(d)=={'rate','n','i','rank'} and d['rate'] in ('24','48','60') and all(type(d[k]) is int and d[k]>=0 for k in ('n','i','rank'))
-        if kind in DESIGN_MEDIA+NATIVE_RENDER_MEDIA+('production-optical-observed-mask',):return design_draws(d)
+        if kind in DESIGN_MEDIA+NATIVE_RENDER_MEDIA+('production-optical-observed-mask','articulation-renderer-mask','articulation-pose-layer'):return design_draws(d)
         expected={'actor','side','part','item'} if kind in ('cel-candidate','production-cel','production-art-raw') else {'actor','side','part'}
         return (isinstance(d,dict) and set(d)==expected and tok(d['actor']) and tok(d['part']) and d['side'] in ('L','R','C')
                 and ('item' not in expected or isinstance(d['item'],str) and re.fullmatch('[a-f0-9]{64}',d['item']) is not None))
