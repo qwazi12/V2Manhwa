@@ -5,7 +5,7 @@
 closed data-stage worker set. No arbitrary project commands or media output.
 `status`: report actual saved runner outcome, never 'production ready' based on
 metadata. Live animation/provider/render/release remains a separate explicit
-approved workflow; the current app cannot initiate it.
+approved workflow; run-production is explicit and independently signed.
 """
 import argparse,datetime,hashlib,json,sys
 from pathlib import Path
@@ -129,6 +129,9 @@ def main(argv=None):
     if argv[:1]==['retake']:
         from studio import retake_report
         return retake_report.main(argv[1:])
+    if argv[:1]==['run-production']:
+        from studio import production_launch
+        return production_launch.main(argv[1:])
     if argv[:1]==['prepare-media']:
         from studio import media_preflight
         return media_preflight.main(argv[1:])
