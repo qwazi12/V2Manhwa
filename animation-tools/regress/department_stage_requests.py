@@ -37,6 +37,18 @@ class Tests(unittest.TestCase):
         self.assertEqual(setup['bundle']['requests'],[])
         return home,project,orders,pin,setup
 
+    def test_resealed_report_cannot_add_executable_requests(self):
+        home=self.home()
+        spec,_=F.fixture(home,F.B)
+        f=spec['factory']
+        profile=F.load(f['typed_scene_design_profile'])
+        f['typed_scene_design_profile']=F.ref(home,'choices-profile.json',dict(profile,production=PROFILE))
+        report,args=self.prepare(home,spec)
+        report['department_stage_setup']['execution_authorized']=True
+        ref=F.ref(home,'altered.json',report)
+        with self.assertRaisesRegex(ValueError,'department stage setup differs'):
+            APP.prepared(*args[:2],ref['path'],ref['sha256'])
+
     def test_ordinary_front_door_and_local_change(self):
         prior = []
         for story in (F.A,F.B,[F.A[0],('workshop','Mara')]):

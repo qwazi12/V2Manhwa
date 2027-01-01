@@ -338,6 +338,8 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         if 'department-orders.json' in out:
             need(freport['department_orders_sha256']==out['department-orders.json']['sha256'],'department orders changed in factory')
             report['department_orders_sha256']=freport['department_orders_sha256']
+            from studio import department_stage_requests as DS
+            report['department_stage_setup']=DS.prepare(P,home,orders,freport['department_orders_sha256'])
         if character_setup is not None:report['character_setup']=character_setup
         write('entry-report.json',report);return report
     except BaseException:
