@@ -44,7 +44,7 @@ def source_fixture(home, label, actor, locations, props):
     work = dict(
         source=record('canonical-package', 'data', {'request': q}),
         chapter_record=record('chapter-record', 'chapter-source-record', {}, ['canonical-package'],
-                              'series/chapter_source_record.py', 'chapter-current-source-replay'),
+                              RUN.CHAPTER_SCENE_WORKER, 'chapter-current-source-replay'),
         normalized=record('normalized', 'story-source', source, ['canonical-package', 'chapter-record'],
                           'studio/source_normalization.py', 'normalize-source'),
         reading=record('reading', 'story-reading', reading, ['normalized', 'canonical-package'],
