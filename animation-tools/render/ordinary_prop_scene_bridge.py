@@ -17,7 +17,7 @@ import rendered as RD
 WORKER='render/ordinary_prop_scene_bridge.py';RULES='ordinary-prop-scene-bridge-1'
 ACQ='ordinary-prop-scene-frame-acquisition';FRAME='ordinary-prop-scene-frame-proof';RENDERED='ordinary-prop-rendered'
 VISIBLE='ordinary-prop-scene-visible-mask';AMODAL='ordinary-prop-scene-amodal-mask';PLATE='ordinary-prop-scene-empty-plate'
-MODES=(ACQ,FRAME,RENDERED);MASKS={VISIBLE:'observer-delivery',AMODAL:'independent-amodal',PLATE:'plate-replay'}
+MODES=(ACQ,FRAME,RENDERED);AMODAL_JOB='ordinary-prop-scene-amodal-job';READ_MODES=(*MODES,VISIBLE,AMODAL,AMODAL_JOB,PLATE);MASKS={VISIBLE:'observer-delivery',AMODAL:'independent-amodal',PLATE:'plate-replay'}
 COMMON={'renderrequest','motion','camera','picture-plan',LED.KIND,PR.KIND,PP.CANDIDATE,OPA.ALL}
 need=PC.need;wait=PC.wait;same=PC.same
 
@@ -44,7 +44,7 @@ def live_gate(m,rec,i,key,rule,required=None):
     return rows
 
 def native_context(c,m,rec,selected,guards,mode):
-    MA.active(mode);by=groups(rec,selected,mode);PC.approved(c,m,[*selected,*guards])
+    MA.active(*READ_MODES);by=groups(rec,selected,mode);PC.approved(c,m,[*selected,*guards])
     ids={k:by[k][0] for k in COMMON};qi,mi,ci,pi,li,ri,ai,oi=(ids[k] for k in ('renderrequest','motion','camera','picture-plan',LED.KIND,PR.KIND,PP.CANDIDATE,OPA.ALL))
     # The actual independent prop visual/force coverage must be current and
     # complete, not a historical receipt or a legacy actor-only candidate.
@@ -163,6 +163,12 @@ def acquire_frame(c,m,rec,selected,guards,o,*,old=None):
     if old is not None:need(same(d,old),'edited/stale actual full scene acquisition')
     return d
 
+def read_current(c,m,rec,id):
+    MA.active(*READ_MODES);a=rec[id][1];need(a['kind']==ACQ and not a['draft'],'exact current prop full-frame acquisition')
+    HA.require_read_scope(m,c.project,id,WORKER,ACQ);o=output_decl(c,id,ACQ)
+    selected=[i for i in PC.selected(a) if rec[i][1]['kind']!='code']
+    d=RPV.jd(rec,id);return acquire_frame(c,m,rec,selected,PC.guarded(a),o,old=d)
+
 # Acquisition is not amodal proof. Until independent actor-amodal and
 # empty-scene plate producer enrollment is implemented, frame and aggregate
 # routes are explicitly held. No legacy renderer masks can discharge them.
@@ -208,9 +214,13 @@ def require_final(m,candidate_id,rendered_id,request_id):
 def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
     need(approved_media is True,'explicit signed private whole prop scene media scope required');MA.active(mode);MA.require(m,project,mode,declared)
     need(mode in MODES,'unsupported prop scene mode')
-    if mode!=ACQ:raise PC.Hold('independent complete actor/scene proof requires separately qualified amodal, mask, empty-plate and semantic review')
+    if mode==RENDERED:raise PC.Hold('whole final actor/face/hand/lip and temporal semantic verification not available for actual prop candidate')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
-    d=acquire_frame(c,live,rec,selected,guards,declared);CW.snapshot_same(live,c,rec,selected,guards)
+    if mode==ACQ:d=acquire_frame(c,live,rec,selected,guards,declared)
+    else:
+        from render.ordinary_prop_scene_media import frame_record
+        d=frame_record(c,live,rec,selected,guards,declared)
+    CW.snapshot_same(live,c,rec,selected,guards)
     raw=W.canon(d)+b'\n';need(len(raw)<=64*1024*1024,'bound private observer packet');W.atomic_output(p,{declared['path']:raw})
     CW.snapshot_same(live,c,rec,selected,guards);return dict(format=RULES,mode=mode,output={**declared,'sha256':W.sha(raw)},production_release=False)
 
@@ -218,10 +228,14 @@ def gate(c):
     a=c.m.d['artifacts'][c.id];mode=a['kind'];rule={ACQ:'OPS-01',FRAME:'OPS-02',RENDERED:'OPS-03'}[mode]
     try:
         MA.active(mode);HA.require_read_scope(c.m,c.project,c.id,WORKER,mode);o=output_decl(c,c.id,mode)
-        if mode!=ACQ:raise PC.Hold('independent actor/scene full proof and empty-plate/semantic observer not enrolled; prop-only evidence cannot substitute')
+        if mode==RENDERED:raise PC.Hold('independent full-scene body/face/hand/lip and temporal semantic review not wired; prop-only evidence cannot substitute')
         rec=PC.exact(c.m,c,c.id);d=RPV.jd(rec,c.id);selected=[i for i in PC.selected(a) if rec[i][1]['kind']!='code'];guards=PC.guarded(a)
-        acquire_frame(c,c.m,rec,selected,guards,o,old=d)
-        return [finding(c,rule,'PASS','actual independently acquired full flattened scene; no amodal or semantic approval')]
+        if mode==ACQ:
+            acquire_frame(c,c.m,rec,selected,guards,o,old=d)
+            return [finding(c,rule,'PASS','actual independently acquired full flattened scene; no amodal or semantic approval')]
+        from render.ordinary_prop_scene_media import frame_record
+        need(same(d,frame_record(c,c.m,rec,selected,guards,o)),'actual full-scene mask evidence frame changed')
+        return [finding(c,rule,'PASS','current independent all-part visible/amodal and source empty plate; final actor/scene/face/hand/lip temporal semantic review remains separate')]
     except Exception as e:return [finding(c,rule,'NEEDS REVIEW' if isinstance(e,PC.Hold) or 'authorized' in str(e) else 'FAIL',str(e))]
 
 def finding(c,rule,v,msg):

@@ -203,8 +203,8 @@ def plate_inputs(c,m,rec,selected,guards,o):
     catalog,_=RPV.plate_catalog(m,rec,ci,RPV.Context(c,POLICY));plate=catalog[pi]
     need(plate['guide_shot']==scope['shot'] and plate['guide_i']==scope['i'] and plate['role']=='background-only' and plate['actor_placeholders'] is False and plate['size']==[scope['candidate_image']['width'],scope['candidate_image']['height']],'approved exact camera/tick actor-free plate absent')
     return ids,scope,pi
-def plate_pixels(rec,pi,scope):
-    MA.active(NA.PLATE)
+def plate_pixels(rec,pi,scope,*,mode=NA.PLATE):
+    need(mode in (NA.PLATE,'ordinary-prop-scene-empty-plate'),'foreign exact plate mode');MA.active(mode)
     import cv2,numpy as np
     import rendered as RD
     raw=RPV.stable(rec,pi,P.MAX_PNG);x=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_UNCHANGED)
@@ -222,9 +222,9 @@ def plate_pixels(rec,pi,scope):
     wait(RD.space(encoded)==dst_space,'encoded actor-free plate color/profile differs; no fallback')
     return encoded
 
-def actual_alpha_runs(rec,i,canvas):
+def actual_alpha_runs(rec,i,canvas,*,mode=NA.AMODAL):
     # Post-acquisition comparison only: never a source supplied to evaluator.
-    MA.active(NA.AMODAL)
+    need(mode in (NA.AMODAL,'ordinary-prop-scene-amodal-mask'),'foreign exact amodal mode');MA.active(mode)
     import cv2,numpy as np
     raw=RPV.stable(rec,i,P.MAX_PNG);x=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_UNCHANGED);w,h=canvas
     need(x is not None and x.dtype==np.uint8 and x.shape==(h,w,4),'actual registered layer RGBA missing for copied-mask ambiguity check')
