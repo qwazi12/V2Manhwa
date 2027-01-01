@@ -70,7 +70,9 @@ def _roles(test,project,scope,added,graph,multi):
     readiness = set(RD.roles(TD.ROLE))
     auth,started = 'scene-design-authorization','scene-design-started'
     terminal = PT.roles(TD.ROLE)
-    shared = {TD.ROLE,*(TD.PREFIX+k for k in PA.KINDS),*TD.POSITIONS,TD.PREFLIGHT,*readiness,auth,started,*terminal}
+    from studio import provider_settlement_stage as PBS
+    billing = PBS.roles(TD.ROLE)
+    shared = {TD.ROLE,*(TD.PREFIX+k for k in PA.KINDS),*TD.POSITIONS,TD.PREFLIGHT,*readiness,auth,started,*terminal,*billing}
     actual = [a for a in added if a['role'] in shared]
     test.assertCountEqual([a['role'] for a in actual],shared if multi else [])
     test.assertTrue(shared.isdisjoint(bound))
@@ -90,6 +92,10 @@ def _roles(test,project,scope,added,graph,multi):
             test.assertTrue(AE.validate_inputs(by[sid],by,graph[4][sid],TD._home(by)))
         elif key==started:
             test.assertTrue(RT.verify_declaration(project,by[sid]))
+        elif key in billing:
+            test.assertTrue(PBS.verify_declaration(project,by[sid]))
+            bill_guard = [next(r['stage'] for r in actual if r['role']==terminal[1])] if key==billing[0] else []
+            test.assertEqual(list(graph[5][sid]),bill_guard)
         elif key in terminal:
             test.assertTrue(PT.verify_declaration(project,by[sid]))
             test.assertEqual(list(graph[5][sid]),[next(r['stage'] for r in actual if r['role']==started)])
