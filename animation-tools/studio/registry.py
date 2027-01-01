@@ -45,6 +45,7 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # checker file/function, but a finding of one role cannot qualify another.
 # Rule coverage still requires genuine current regression receipt evidence.
 SCENE_SOURCE_EMITTERS={
+    'chapter-scene-local-metric-work-orders/chapter-intrinsic-metric-work':('plan/chapter_scene_intrinsic_metric_work.py',('CILM-01',)),
     'film/continuity':('film/finished_review.py',('FIN-CONT',)),
     'film/audiovisual-review':('film/finished_review.py',('FIN-AV',)),
     'typed-scene-global-audio-assembly/scene-global-audio-assembly':('finish/scene_global_audio_assembly.py',('TSGAA-01','TSGAA-02')),
@@ -261,6 +262,7 @@ SUITES = {
     'chapter_scene_actor_intrinsic':'regress/chapter_scene_actor_intrinsic.py',
     'chapter_scene_design_dispatch':'regress/chapter_scene_design_dispatch.py',
     'chapter_scene_asset_source':'regress/chapter_scene_asset_source.py',
+    'chapter_scene_intrinsic_metric_work':'regress/chapter_scene_intrinsic_metric_work.py',
     'chapter_environment_intrinsic':'regress/chapter_environment_intrinsic.py',
     'chapter_environment_native_material':'regress/chapter_environment_native_material.py',
     'chapter_scene_prop_intrinsic':'regress/chapter_scene_prop_intrinsic.py',

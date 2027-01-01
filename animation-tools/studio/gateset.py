@@ -880,6 +880,9 @@ for _routes in ROUTES.values():
 for _routes in ROUTES.values():
     for _name,(_fn,_files) in list(_routes.items()):
         if any(p in _files for p in ('finish/cel_on_record.py','finish/native_guides.py','motion/preview_technical.py','finish/xsheet.py','finish/layerplan.py')) and 'finish/scene_ordinary_visual_scope.py' not in _files:_routes[_name]=(_fn,[*_files,'finish/scene_ordinary_visual_scope.py'])
+from plan import chapter_scene_intrinsic_metric_work as CILM
+_cilm_code=list(dict.fromkeys(ROUTES[CSAS.WORK]['chapter-scene-design-work'][1]+ROUTES[CSAI.BIND]['chapter-actor-intrinsic-binding'][1]+ROUTES[CSPI.BIND]['chapter-prop-intrinsic-binding'][1]+ROUTES['approved-chapter-environment-documentary-binding']['chapter-env-documentary-binding'][1]+[CILM.WORKER,'plan/chapter_scene_metric_scope.py','plan/chapter_scene_native.py','plan/chapter_scene_assembly.py','series/chapter_coverage_record.py','motion/layout_requirements.py','studio/scene_runtime_receipts.py','studio/media_authority.py','world/precipitation_coordinator.py']))
+ROUTES[CILM.KIND]={'chapter-intrinsic-metric-work':(CILM.gate,_cilm_code)}
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

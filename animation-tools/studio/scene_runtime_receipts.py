@@ -27,6 +27,7 @@ REVIEW='typed-scene-runtime-plan-review'
 PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
+ 'chapter-scene-local-metric-work-orders':('plan/chapter_scene_intrinsic_metric_work.py',False,()),
  'approved-scene-ordinary-actor-binding':('assets/scene_ordinary_actor_binding.py',False,()),
  'approved-scene-ordinary-motion':(SCENE_ORDINARY_MOTION,False,()),
  'approved-scene-ordinary-camera':(SCENE_ORDINARY_MOTION,False,()),

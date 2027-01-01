@@ -71,4 +71,23 @@ class Tests(unittest.TestCase):
         with patch.object(M,'derive',side_effect=AssertionError('private source read before authority')) as read:
             c=NS(m=NS(d={'artifacts':{'x':dict(kind=M.KIND,draft=False,version=1,fp='a'*64,sha256='b'*64)}}),id='x');self.assertEqual(M.gate(c)[0]['verdict'],'NEEDS REVIEW');self.assertRaises(ValueError,M.stage_metadata,None,None,None,[],[],None,{},approved_media=True);read.assert_not_called()
         self.assertTrue(M.roles([C.WORK,A.BIND,E.BIND]));self.assertTrue(M.roles([C.WORK,A.BIND,P.BIND,E.BIND]));self.assertFalse(M.roles([C.WORK,'chapter-local-metric-scope',E.BIND]))
+    def test_exact_registered_private_procurement_graph(self):
+        from studio import run as RUN,department_graph as DG,policy as POL,scene_runtime_receipts as REC
+        import gateset as GS
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve()
+            preds=[dict(id='work',run=['{py}',C.WORKER,C.WORK],inputs=['auth'],makes=[C.declaration(C.WORK,'work')])]
+            for mod,id in ((A,'actor'),(P,'prop'),(E,'environment')):preds.append(dict(id=id,run=['{py}',mod.WORKER,mod.BIND],inputs=['review'],makes=[mod.declaration(mod.BIND,id)]))
+            st=dict(id='metric-work',needs=[x['id'] for x in preds],inputs=[x['id'] for x in preds],run=['{py}',M.WORKER,M.MODE],makes=[M.declaration('metric-work')])
+            self.assertEqual(RUN.coordinator_mode(st),M.MODE);self.assertTrue(RUN.chapter_intrinsic_metric_inputs(st,preds,st['inputs']));self.assertTrue(RUN.chapter_intrinsic_metric_inputs(dict(st,needs=['work','actor','environment'],inputs=['work','actor','environment']),[x for x in preds if x['id']!='prop'],['work','actor','environment']))
+            for i in range(len(preds)):
+                bad=copy.deepcopy(preds);bad[i]['diagnostic']=True;self.assertRaises(ValueError,RUN.chapter_intrinsic_metric_inputs,st,bad,st['inputs'])
+            self.assertRaises(ValueError,RUN.coordinator_mode,dict(st,diagnostic=True));self.assertRaises(ValueError,RUN.coordinator_mode,dict(st,guard_inputs=['other']))
+            self.assertEqual(DG.declaration(M.MODE,'metric-work',{'output_id':'metric-work'}),(M.WORKER,'planning',st['makes']))
+            self.assertIn(M.MODE,RUN.MEDIA_MODES);self.assertIn(M.MODE,RUN.PRIVATE_GATE_READ_MODES);self.assertEqual(POL.POLICY['gates'][M.KIND]['chapter-intrinsic-metric-work'],M.RULES);self.assertIs(GS.routed(M.KIND,'chapter-intrinsic-metric-work')[0],M.gate)
+            p=h/'project.json';p.write_bytes(W.canon(dict(name='private-chapter-metric',stages=[st])))
+            with patch.object(RUN,'load',side_effect=AssertionError('private source read before authorization')) as read:
+                for approved in (False,True):
+                    r,code=RUN.run(p,h/'out',approved_media=approved);self.assertEqual(code,3);self.assertEqual(r['release']['problems'][0]['code'],'MEDIA_AUTHORITY_BLOCKED')
+                read.assert_not_called()
 if __name__=='__main__':unittest.main(verbosity=2)
