@@ -80,6 +80,11 @@ def current_recipe(m,c,rec,selected,obs,*,review_required=False):
     need(len(match)==1,'approved C2 directional design set not exact registered ancestor')
     D=read(rec,match[0]);need(DA.SH.approval_state(S,D,m.trust)[0]=='approved','actual owner-approved C2 source sheet required')
     pins={k:PC.pin(rec[i][1]) for k,i in dict(jobs=ji,pack=ci,sheet=si,skeleton=ki).items()}
+    if 'measurement_intake' in obs:
+        from assets import generated_design_observation as GO
+        need(review_required,'typed generated observation only after independent current intake')
+        bare,packet,bind,_=GO.signed_packet(m,rec,[i for i in selected if i!=oi],GO.C3)
+        need(obs=={**bare,'measurement_intake':bind},'generated reviewer packet changed since observation');obs=bare
     d=recipe(jobs,pack,obs,S,K,D,pins)
     # Independently decode existing raw candidate and prove observed anchor on
     # strong visible artwork. No fixture, image generation or provider.
@@ -159,6 +164,14 @@ def observation_gate(c):
         try:historical=HCO.prehash(c,m,HCO.C3_MODE)
         except HCO.Hold as e:
             rows=row(c,'CCO-01','NEEDS REVIEW',str(e)[:200],OBS_RULE);rows[0]['evidence']['kind']='declared';return rows
+        from assets import generated_design_observation as GO
+        if not historical:
+            try:generated=GO.prehash(c,m,GO.C3)
+            except GO.Hold as e:
+                rows=row(c,'CCO-01','NEEDS REVIEW',str(e)[:200],OBS_RULE);rows[0]['evidence']['kind']='declared';return rows
+            if generated:
+                GO.replay(c,m,GO.C3)
+                return row(c,'CCO-01','PASS','exact current independently submitted component measurements; separate reviewer sign-off required',OBS_RULE)
         m,rec,s,g,a=_ctx(c);need(a['kind']==OBS_KIND and not a['draft'],'wrong component observation kind')
         obs=W.exact_json(c.file.read_bytes(),'component observation')
         if obs.get('pack',{}).get('kind')=='historical-character-readoption-jobs':
@@ -177,6 +190,11 @@ def recipe_gate(c):
         try:historical=HCO.prehash(c,m,HCO.C3_RECIPE_MODE,recipe=True)
         except HCO.Hold as e:
             rows=row(c,'CCR-01','NEEDS REVIEW',str(e)[:200],RECIPE);rows[0]['evidence']['kind']='declared';return rows
+        from assets import generated_design_observation as GO
+        if not historical:
+            try:GO.prehash(c,m,GO.C3,recipe=True)
+            except GO.Hold as e:
+                rows=row(c,'CCR-01','NEEDS REVIEW',str(e)[:200],RECIPE);rows[0]['evidence']['kind']='declared';return rows
         m,rec,s,g,a=_ctx(c);need(a['kind']==RECIPE_KIND,'wrong component recipe kind');oi=selected_kind(rec,s,OBS_KIND)
         obs=read(rec,oi)
         if obs.get('pack',{}).get('kind')=='historical-character-readoption-jobs':
@@ -248,6 +266,10 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
         need(output is None,'code-only cannot stage')
         return dict(format=RECIPE,authority='CODE_ONLY_NO_CATALOG_ARTIFACT',art_approved=False,production_release=False)
     kind,name=map_[mode];need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and RO.matches(declared,dict(id=declared['id'],kind=kind,path=name)) and DA.plain(declared['id']),'wrong exact component metadata declaration')
+    if mode=='component-catalog-recipe':
+        from assets import generated_design_observation as GO
+        from studio import media_authority as MA
+        if any(GO.generated_ancestry(m,i) for i in selected):MA.active(mode)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);s=[i for i in selected if rec[i][1]['kind']!='code'];PC.approved(c,live,[*selected,*guards])
     if mode=='component-catalog-recipe':
         oi=selected_kind(rec,s,OBS_KIND);d=current_recipe(live,c,rec,s,read(rec,oi),review_required=True)

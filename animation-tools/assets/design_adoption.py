@@ -152,7 +152,7 @@ def actual_sources(m,rec,source_id,obs):
         need([int(v) for v in a[y,x,:3][::-1]]==s['rgb'],'observed palette sample differs from actual source RGB')
     return True
 
-def actual_candidate(m,rec,obs,pack,jobs):
+def actual_candidate(m,rec,obs,pack,jobs,*,palette=True,supplemental=None):
     """Actual decoded original candidate, not original source artwork."""
     import cv2,numpy as np
     J={j['id']:j for j in jobs['jobs']};I={x['job']:x for x in pack['items']};pixels={}
@@ -161,13 +161,17 @@ def actual_candidate(m,rec,obs,pack,jobs):
         measure,b=DR.measure_png(rec[i][0],J[z['job']]);need(measure==I[z['job']]['measurement'],'candidate raw decode differs from registered delivery')
         a=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED);pixels[z['role']]=a
         mask=a[:,:,3]>=128 if a.shape[2]==4 else PV.measure(a)[0]['mask']
-        for p in [*z.get('view_landmarks',{}).values(),*z.get('landmarks',{}).values()]:
+        design=z.get('design_landmarks',{})
+        for v in design.values():
+            if type(v) in (int,float):
+                y=int(round(v));need(0<=y<a.shape[0] and np.any(mask[max(y-3,0):y+4,:]),'measured candidate height missing visible artwork')
+        for p in [*(v for v in design.values() if type(v) is list),*z.get('view_landmarks',{}).values(),*z.get('landmarks',{}).values(),*((supplemental or {}).get(z['role'],{}).values())]:
             x,y=map(lambda v:int(round(v)),p);need(0<=x<a.shape[1] and 0<=y<a.shape[0] and np.any(mask[max(y-3,0):y+4,max(x-3,0):x+4]),'measured candidate landmark not on its actual visible artwork')
-    for z in obs['palette_samples']:
+    for z in obs['palette_samples'] if palette else []:
         a=pixels[z['role']];x,y=z['xy'];need((a.shape[2]==3 or int(a[y,x,3])==255) and [int(v) for v in a[y,x,:3][::-1]]==z['rgb'],'candidate RGB does not match exact authored palette sample')
     return True
 
-def derive_observation(m,c,rec,selected,obs,*,review_required=False):
+def derive_observation(m,c,rec,selected,obs,*,review_required=False,supplemental=None):
     original=None
     if any(rec[i][1]['kind']=='original-story-source-record' for i in selected):
         ci=_role(rec,selected,DR.PACK_KIND);ji=_role(rec,selected,DD.JOB_KIND);si=_role(rec,selected,'original-story-source-record');ai=_role(rec,selected,OA.KIND)
@@ -184,9 +188,14 @@ def derive_observation(m,c,rec,selected,obs,*,review_required=False):
         signed(m,rec[oi][1],'design-observation-review','design-observation-review-1','reviewer')
         need(approved_live(m,oi,'design-observation-data'),'current independent observation structural witness missing')
     need(set(selected)==needed and all(not z['draft'] for _,z in rec.values()),'extra or draft source observation roles')
+    if 'measurement_intake' in obs:
+        from assets import generated_design_observation as GO
+        need(review_required,'typed generated observation only after independent current intake')
+        rest=[i for i in selected if i!=oi];bare,packet,bind,_=GO.signed_packet(m,rec,rest,GO.C2)
+        need(obs=={**bare,'measurement_intake':bind},'generated reviewer packet changed since observation');obs=bare;supplemental=packet['supplemental_landmarks']
     result=recipe(obs,pack,jobs,asof,original=original)
     if original is None:actual_sources(m,rec,si,obs)
-    else:actual_candidate(m,rec,obs,pack,jobs)
+    actual_candidate(m,rec,obs,pack,jobs,palette=original is not None,supplemental=supplemental)
     return result
 
 def scoped_observation(c,obs,*,review_required=False):
@@ -206,6 +215,14 @@ def observation_gate(c):
         try:historical=HCO.prehash(c,m,HCO.C2_MODE)
         except HCO.Hold as e:
             rows=finding(c,'CDO-01','NEEDS REVIEW',str(e)[:200],OBS_RULES);rows[0]['evidence']['kind']='declared';return rows
+        from assets import generated_design_observation as GO
+        if not historical:
+            try:generated=GO.prehash(c,m,GO.C2)
+            except GO.Hold as e:
+                rows=finding(c,'CDO-01','NEEDS REVIEW',str(e)[:200],OBS_RULES);rows[0]['evidence']['kind']='declared';return rows
+            if generated:
+                GO.replay(c,m,GO.C2)
+                return finding(c,'CDO-01','PASS','exact current independently submitted candidate measurements; separate reviewer sign-off required',OBS_RULES)
         obs=W.exact_json(c.file.read_bytes(),'independent design observation')
         if obs.get('job_set',{}).get('kind')=='historical-character-readoption-jobs':
             need(historical,'historical observation lacks exact current signed producer');full=PC.exact(m,c,c.id)
@@ -222,6 +239,11 @@ def recipe_gate(c):
         try:historical=HCO.prehash(c,m,HCO.C2_RECIPE_MODE,recipe=True)
         except HCO.Hold as e:
             rows=finding(c,'CDR-01','NEEDS REVIEW',str(e)[:200],RECIPE_RULES);rows[0]['evidence']['kind']='declared';return rows
+        from assets import generated_design_observation as GO
+        if not historical:
+            try:GO.prehash(c,m,GO.C2,recipe=True)
+            except GO.Hold as e:
+                rows=finding(c,'CDR-01','NEEDS REVIEW',str(e)[:200],RECIPE_RULES);rows[0]['evidence']['kind']='declared';return rows
         rec=PC.exact(m,c,c.id);a=rec[c.id][1];need(a['kind']==RECIPE_KIND,'wrong recipe artifact kind')
         oi=_role(rec,[r['id'] for r in a['parents']],OBS_KIND);obs=_read(rec,oi)
         if obs.get('job_set',{}).get('kind')=='historical-character-readoption-jobs':
@@ -294,6 +316,10 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
         return dict(format=RECIPE,authority='CODE_ONLY_NO_DESIGN_ARTIFACT',art_approved=False,production_release=False)
     kind,name=(RECIPE_KIND,'character-sheet-recipe.json') if mode=='character-sheet-recipe' else (ADOPT_KIND,'candidate-design-adoption.json')
     need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and RO.matches(declared,dict(id=declared['id'],kind=kind,path=name)) and plain(declared['id']),'wrong exact design metadata declaration')
+    if kind==RECIPE_KIND:
+        from assets import generated_design_observation as GO
+        from studio import media_authority as MA
+        if any(GO.generated_ancestry(m,i) for i in selected):MA.active(mode)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     PC.approved(c,live,[*selected,*guards])
     data_ids=[i for i in selected if rec[i][1]['kind']!='code']
