@@ -155,15 +155,21 @@ DESIGN_JOB_WORKER='assets/design_job_worker.py'
 DESIGN_ART_WORKER='assets/design_dispatch.py'
 CANDIDATE_WORKER='render/candidate_coordinator.py'
 MUX_WORKER='film/mux_coordinator.py'
-CODE_GUARD_MODES=('design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
-MEDIA_MODES=('raster','ledger','candidate','master')
+SOUND_WORKER='finish/sound_coordinator.py'
+CODE_GUARD_MODES=('sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+MEDIA_MODES=('sound-stems','raster','ledger','candidate','master')
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
     mode=cmd[2];makes=st.get('makes')
+    if mode in ('sound-stems','sound-master'):
+        from finish import sound_coordinator as worker
+        worker.declaration(mode,{'stages':[st]},makes)
+        if not st.get('inputs'):raise ValueError('sound coordinator requires explicit selected source roles')
+        return mode
     if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict):raise ValueError('coordinator requires exact non-diagnostic single typed output')
     o=makes[0];kind=o.get('kind');name=o.get('path');id=o.get('id')
     if mode in ('jobs','returns'):
@@ -182,7 +188,7 @@ def coordinator_mode(st):
     return mode
 
 def coordinator_execution(mode):
-    return {'raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
+    return {'sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
 def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
     if mode=='design-art-jobs':
@@ -195,6 +201,10 @@ def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appro
         from finish import production_cel_worker as worker
         return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False)
     if mode in MEDIA_MODES and approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
+    if mode in ('sound-stems','sound-master'):
+        from finish import sound_coordinator as worker
+        if mode=='sound-stems':return worker.run_stems(m,R,project,selected,guards,output,declared=declared,approved_media=True,tools=mux_tools,timeout=timeout)
+        return worker.run_master(m,R,project,selected,guards,output,declared=declared,code_only=False)
     if mode in ('raster','ledger'):
         from render import native_raster_worker as worker
         return (worker.staged_recipe if mode=='raster' else worker.staged_ledger)(m,R,project,selected,guards,output,declared,code_only=False)
@@ -518,7 +528,7 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
                         try:
                             mode=coordinator_mode(st)
                             if mode:
-                                r=coordinator_call(mode,m,P,ins,omitted,sd,declared=st['makes'][0],approved_media=approved_media,mux_tools=mux_tools,timeout=st.get('timeout',1800));worker_proof=r;lf.write('trusted in-process worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
+                                r=coordinator_call(mode,m,P,ins,omitted,sd,declared=st['makes'] if mode=='sound-stems' else st['makes'][0],approved_media=approved_media,mux_tools=mux_tools,timeout=st.get('timeout',1800));worker_proof=r;lf.write('trusted in-process worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
                             else:rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
                         except subprocess.TimeoutExpired: rc=-1; lf.write('timed out\n')
                         except (ValueError,OSError,KeyError,TypeError,SystemExit) as e:

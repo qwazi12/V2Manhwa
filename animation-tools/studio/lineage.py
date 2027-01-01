@@ -163,14 +163,28 @@ def checks_of(st):
             r=GS.routed(k,g)
             if r: out[f'{k}:{g}']={f:OB.code_of(R/f) for f in r[1]}
     return out
+def sound_proof_matches(st,w,files):
+    """Sound receipts bind all staged outputs and roles, not only the first stem."""
+    try:
+        from finish import sound_coordinator as SC
+        if w['format']!=SC.RULES or w['mode']!=st['run'][2] or w['provider_authorized'] is not False or w['release'] is not False:return False
+        out=w['outputs']
+        if set(out)!={o['id'] for o in st['makes']}:return False
+        for o in st['makes']:
+            r=out[o['id']];f=files[o['path']]
+            if (r['kind'],r['path'],r['sha256'],r['bytes'])!=(o['kind'],o['path'],f['sha256'],f['bytes']):return False
+        return True
+    except (KeyError,ValueError,TypeError,AttributeError):return False
+
 def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess',worker_proof=None):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
-    if execution not in ('subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux'):raise ValueError('unknown execution receipt')
+    if execution not in ('subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound'):raise ValueError('unknown execution receipt')
     A=m.d['artifacts']; o=dict(format='receipt-1',execution=execution,project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
         inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     if worker_proof is not None:o['worker_proof']=worker_proof
     if execution=='in-process-raster' and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',worker_proof['recipe_hash'])):raise ValueError('exact native raster recipe receipt missing')
     if execution in ('in-process-render','in-process-mux') and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('execution_receipt'),dict) or not isinstance(worker_proof.get('output'),dict)):raise ValueError('exact isolated media execution receipt missing')
+    if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
     f=Path(folder)/RECEIPT; f.write_text(json.dumps(o,indent=1,sort_keys=True)); os.chmod(f,0o444); return sha(f)
 NOTE=re.compile(r'^stage (.+?); (?:receipt ([0-9a-f]{64}); )?key ([0-9a-f]{16})$')
@@ -195,6 +209,7 @@ def broken(m,i,st):
     if expected in ('in-process-render','in-process-mux'):
         w=r.get('worker_proof');o=w.get('output') if isinstance(w,dict) else None
         if not isinstance(w,dict) or not isinstance(w.get('execution_receipt'),dict) or not isinstance(o,dict) or o.get('id')!=i or o.get('sha256')!=a['sha256']:return 'broken','isolated media execution evidence or exact output pin missing'
+    if expected=='in-process-sound' and not sound_proof_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact sound package receipt missing or wrong'
     if any(p.is_symlink() or (p.is_file() and p.stat().st_nlink>1) for p in D.rglob('*')): return 'broken','symbolic or hardlink aliases in the published version'
     if files_in(D)!=r.get('files'): return 'broken','the files of its version are not the ones the run left: something was changed, added or taken away'
     if r['files'].get(os.path.join(*g[3:]),{}).get('sha256')!=a['sha256']: return 'broken','the file on record is not one the run left'
