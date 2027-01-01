@@ -1,7 +1,8 @@
 """Ordinary Bloodshot fixed-order auxiliary layer provenance.
 This is NOT the depth-ranked optical successor. Only explicitly supported
-finite same-view set pixels, hard directional capsule shadow design, and
-strictly foreground finite free dust are eligible. Every actual raster
+finite same-view set pixels and strictly foreground finite free dust are
+eligible only with current independent source ownership and actor depth.
+Present-actor capsule shadow is diagnostic geometry and cannot qualify. Every actual raster
 requires distinct independent signed art review of its exact current pixels.
 No diagnostic artifact can supply production authority.
 """
@@ -9,14 +10,14 @@ import math,re,sys
 from pathlib import Path
 import numpy as np
 from finish import production_cels as PC,production_cel_worker as CW,native_effect_work as NW,native_effect_geometry as NEG,layerplan as LP,planar_shadow as PS
-from render import proof_on_record as P,raster_provenance as RPV,request as RQ,native_optical_recipe as OPT,actor_shadow as ASG
+from render import proof_on_record as P,raster_provenance as RPV,request as RQ,native_optical_recipe as OPT,actor_shadow as ASG,native_occlusion_record as N,environment_visual as EV,environment_recipe as ER
 from gates import motion_camera as CAM
 from world import background_plan as BG
 from studio import media_authority as MA,role_output as RO
 from film import mux_coordinator as MC
 import rendered as RD
 DESIGN='ordinary-auxiliary-design';RECIPE='ordinary-auxiliary-recipe';PAINT='ordinary-auxiliary-paint';MODES=(RECIPE,PAINT)
-DESIGN_RULE=DESIGN+'-1';RECIPE_RULE=RECIPE+'-1';PAINT_RULE=PAINT+'-1'
+DESIGN_RULE=DESIGN+'-1';RECIPE_RULE=RECIPE+'-2';PAINT_RULE=PAINT+'-2'
 OWNER='ordinary-auxiliary-authority';OWNER_RULE=OWNER+'-1';REVIEW='ordinary-auxiliary-design-review';REVIEW_RULE=REVIEW+'-1'
 ART='ordinary-auxiliary-art-review';ART_RULE=ART+'-1'
 WORKER='render/ordinary_auxiliary.py';EPS=1e-6
@@ -39,7 +40,10 @@ def design_shape(d):
         need(set(s)=={'mode','particles'} and type(s['particles']) is list and len(s['particles'])<=1024,'finite authored dust styles only')
         seen=set()
         for x in s['particles']:
-            need(type(x) is dict and set(x)=={'id','material_source','radius_m','rgba_u8'} and type(x['id']) is str and x['id'] not in seen and type(x['material_source']) is str and x['material_source'] and type(x['radius_m']) in (float,int) and math.isfinite(x['radius_m']) and EPS<x['radius_m']<=.5 and rgba(x['rgba_u8']),'invalid authored finite dust source/size/color');seen.add(x['id'])
+            need(type(x) is dict and set(x) in ({'id','material_source','radius_m','rgba_u8'},{'id','material_source','radius_m','rgba_u8','visual_source','appearance_basis'}) and type(x['id']) is str and x['id'] not in seen and type(x['material_source']) is str and x['material_source'] and type(x['radius_m']) in (float,int) and math.isfinite(x['radius_m']) and EPS<x['radius_m']<=.5 and rgba(x['rgba_u8']),'invalid authored finite dust source/size/color');seen.add(x['id'])
+            if 'visual_source' in x:
+                from render import optical_metric_proof as MP
+                MP.exact_pin(x['visual_source']);need(x['appearance_basis']=='AUTHOR_OPTICAL_STYLE_NOT_MEASURED_PARTICLE','unsupported authored dust appearance authority')
     elif mode=='hard-directional-shadow':
         need(set(s)=={'mode','receiver','toward_world','rgba_u8','baseline_excludes_actor_shadow','static_casters'} and type(s['receiver']) is str and s['baseline_excludes_actor_shadow'] is True and rgba(s['rgba_u8']) and s['rgba_u8'][:3]==[0,0,0] and isinstance(s['static_casters'],dict) and all(x in ('opaque','nonblocking') for x in s['static_casters'].values()),'exact source-authored hard shadow light/receiver, no implicit lighting')
         v=np.asarray(s['toward_world'],float);need(v.shape==(3,) and np.isfinite(v).all() and abs(np.linalg.norm(v)-1)<EPS,'invalid unit directional light')
@@ -48,11 +52,105 @@ def design_shape(d):
     return d
 def declaration(mode,o):
     need(mode in MODES and RO.matches(o,dict(id=o.get('id'),kind=mode,path='ordinary-auxiliary-recipe.json' if mode==RECIPE else 'ordinary-auxiliary-paint.png')),'exact ordinary auxiliary stage output');return o
-def group(rec,ids,mode):
-    by={rec[i][1]['kind']:i for i in ids};need(len(by)==len(ids),'duplicate selected auxiliary source')
+def role_set(kinds,mode):
+    need(mode in MODES,'wrong auxiliary mode')
+    core=[k for k in kinds if k!=N.KIND];n=len(kinds)-len(core)
     want=set(COMMON) if mode==RECIPE else {'renderrequest',RECIPE}
-    need(set(by) in (want,want|{'plate','background-plate-catalog'}) if mode==RECIPE else set(by)==want,'wrong exact selected auxiliary source role set')
+    need(len(core)==len(set(core)) and (set(core) in (want,want|{'plate','background-plate-catalog'}) and n<=3 if mode==RECIPE else set(core)==want and n==0),'wrong exact selected auxiliary source role set')
+def group(rec,ids,mode):
+    kinds=[rec[i][1]['kind'] for i in ids];role_set(kinds,mode)
+    by={k:i for k,i in zip(kinds,ids) if k!=N.KIND}
+    evidence=[i for k,i in zip(kinds,ids) if k==N.KIND]
+    if evidence:by[N.KIND]=evidence
     return by
+
+def surface_mask(runs,n,surface):
+    """Exact independent source ownership RLE; no actor or color inference."""
+    need(isinstance(runs,list) and n>0,'invalid source ownership roster')
+    out=np.zeros(n,bool);i=0
+    for row in runs:
+        need(isinstance(row,list) and len(row)==2 and type(row[0]) is int and row[0]>0 and i+row[0]<=n and isinstance(row[1],str) and bool(row[1]),'unobserved/foreign source surface or invalid RLE')
+        if row[1]==surface:out[i:i+row[0]]=True
+        i+=row[0]
+    need(i==n,'source ownership mask incomplete');return out
+
+def measured_order(set_mask,set_depth,actors):
+    """Ordinary painter puts set BELOW actors. Do not assume a set piece
+    is always behind the actor; hidden and crossing source support holds."""
+    for support,near,far in actors:
+        need(support.shape==near.shape==far.shape==set_mask.shape and support.dtype==bool,'actor metric support canvas differs')
+        hit=set_mask&support
+        wait(np.all(np.isfinite(near[hit])&np.isfinite(far[hit])&np.isfinite(set_depth[hit])),'unknown actor/set overlap depth')
+        wait(np.all((near[hit]>EPS)&(far[hit]>=near[hit])&(far[hit]<set_depth[hit]-EPS)),'set in front of actor or tied depth; ordinary fixed order invalid')
+
+def measured_foreground(primitives,cam,surfaces,actors):
+    """Global conservative nearest depth from approved observed actor
+    support/metric evidence, not capsules. Finite world bounds remain exact."""
+    z=[]
+    for pts in surfaces.values():z.extend((np.column_stack([pts,np.ones(len(pts))])@cam['M'].T)[:,2])
+    for support,near,far in actors:
+        wait(np.all(np.isfinite(near[support])&np.isfinite(far[support])),'unknown actor optical support/depth')
+        need(np.all(near[support]>EPS) and np.all(far[support]>=near[support]),'invalid independent actor interval')
+        z.extend(near[support])
+    wait(z and min(z)>EPS,'finite scene crosses near plane or receiver unknown')
+    for p in primitives:
+        a=float(cam['M'][2]@np.r_[p['center'],1.]);wait(a-p['radius']>EPS and a+p['radius']<min(z)-EPS,'dust not completely before measured actor/receiver depth; use qualified optical depth ordering')
+
+def exact_ref(rec,p,kind,parents):
+    i=p.get('id');need(i in parents and i in rec and p==pin(rec[i][1]) and rec[i][1]['kind']==kind and not rec[i][1]['draft'],'foreign/stale or non-selected independent source role')
+    return i
+
+def source_measurements(c,m,rec,by,q,F,uses,mode,plate=None,surface=None):
+    """Read only exact independently approved current observation metadata.
+    No renderer alpha/depth output can substitute a selected NOC proof.
+    Approval replays are upstream, under their own scopes; this consumer
+    does not start a new image observer or decode source pixels."""
+    from render import native_raster_worker as NRW
+    ids=by.get(N.KIND,[]);want={u['rate']:u for u in uses};wait(len(ids)==len(want),'one current independent NOC proof per used native export rate required')
+    entries=NRW.native(q,F);size=q['size'];shape=(size[1],size[0]);count=shape[0]*shape[1]
+    qpin=pin(rec[by['renderrequest']][1]);seen=set();frames=[]
+    for aid in ids:
+        a=rec[aid][1];PC.approved(c,m,[aid])
+        d=RPV.jd(rec,aid);PC.keys(d,'format request package environment_observation rate shot i actors authority','independent NOC')
+        r=d['rate'];need(r in want and r not in seen,'foreign/repeated native rate observation');seen.add(r);u=want[r]
+        need(d['format']==N.FORMAT and d['authority']=='INDEPENDENT_OCCLUSION_MEASUREMENT_ONLY' and d['request']==qpin and (d['shot'],d['i'])==(u['shot'],u['i']) and a.get('frames')==[u['i'],u['i']] and a.get('shot')==u['shot'],'foreign current NOC frame/role')
+        par=PC.selected(a);need(qpin['id'] in par,'NOC request not selected')
+        pi=exact_ref(rec,d['package'],ER.KIND,par);ei=exact_ref(rec,d['environment_observation'],EV.KIND,par)
+        ed=RPV.jd(rec,ei);need(ed['request']==qpin and ed['package']==d['package'] and (ed['rate'],ed['shot'],ed['i'])==(r,u['shot'],u['i']) and ed['authority']=='INDEPENDENT_MEASUREMENT_ONLY','foreign native receiver observation')
+        ep=PC.selected(rec[ei][1]);need({qpin['id'],pi}<=set(ep),'receiver package/request not exact selected')
+        bg=[x for x in ed['layers'] if x['surface']==EV.BACKGROUND];need(len(bg)==1,'independent background layer observation missing')
+        bx=bg[0];bi=exact_ref(rec,bx['measurement'],EV.OBS_KIND,ep);br=exact_ref(rec,bx['raster'],EV.RAW_KIND,ep);bd=RPV.jd(rec,bi)
+        need(bd['raster']==bx['raster'] and bd['request']==qpin and bd['package']==d['package'] and (bd['surface'],bd['rate'],bd['shot'],bd['i'])==(EV.BACKGROUND,r,u['shot'],u['i']),'foreign background source measurement')
+        wantparts={k[2]:v for k,v in entries.items() if k[:2]==(r,u['n']) and v['layer']['kind']=='part'};rows={x['layer']:x for x in d['actors']};need(set(rows)==set(wantparts) and len(rows)==len(d['actors']),'omitted/duplicate exact native actor part observation')
+        actor=[]
+        for k,x in rows.items():
+            e=wantparts[k];ri=exact_ref(rec,x['raster'],'bloodshot-raster',par);ci=exact_ref(rec,x['coverage'],N.COVER,par);di=exact_ref(rec,x['depth'],N.DEPTH,par)
+            cd,dd=RPV.jd(rec,ci),RPV.jd(rec,di)
+            for z in (cd,dd):need(z['request']==qpin and z['raster']==x['raster'] and (z['rate'],z['shot'],z['i'],z['layer'])==(r,u['shot'],u['i'],k),'foreign observed actor part/held frame')
+            need(dd['coverage']==x['coverage'] and cd['expected_part_sha256']==BG.digest(e['part']),'actor support from another held drawing')
+            support=N.binary(cd['support_runs'],shape).ravel();near=N.depth(dd['near_runs'],shape).ravel();far=N.depth(dd['far_runs'],shape).ravel()
+            wait(not np.any(support&~N.binary(dd['observed_alpha_known_runs'],shape).ravel()),'actor source alpha ownership unknown')
+            # Actual approved metric witness is mandatory on painted support;
+            # raw independently observed current NOC gate is not a renderer label.
+            if support.any():
+                w=cd.get('independent_coverage_witness');v=dd.get('metric_depth_witness');wait(w is not None and v is not None,'actor calibrated metric witness missing')
+                need(w['reference']==v['reference'],'actor support and depth use different physical reference')
+                ex=exact_ref(rec,v['reference'],'optical-actor-metric-surface-reference',PC.selected(rec[di][1]));need(ex in PC.selected(rec[ci][1]),'actor physical reference not selected by both observations')
+                PC.approved(c,m,[ex])
+            actor.append((support,near,far))
+        need(all(x['raster']['id'] in par for x in rows.values()),'foreign actor raster source')
+        if mode=='same-view-set':
+            pd=RPV.jd(rec,pi);need(pd['inputs']['background-plate-catalog']==plate['catalog'],'foreign approved source plate catalog')
+            matches=[x for x in pd['observations'] if x['asset']==plate['plate']]
+            need(len(matches)==1 and (matches[0]['shot'],matches[0]['i'])==(u['shot'],u['i']) and surface in matches[0]['surface_ids'],'source plate is not exact observed same-view material')
+            x=matches[0];mask=surface_mask(x['runs'],count,surface);target=surface_mask(bd['geometry']['surface_runs'],count,surface)
+            need(np.array_equal(mask,target),'independent source plate set mask differs from exact target ownership')
+            depth=EV.unpack_depth(bd['geometry']['depth_runs'],count)
+            measured_order(mask,depth,actor)
+            frames.append(dict(rate=r,observation=pin(a),environment=d['environment_observation'],package=d['package'],actor_rasters={k:x['raster'] for k,x in rows.items()},mask_sha256=P.sha(mask.tobytes()),metric_depth_sha256=P.sha(EV.V.canonical_depth(depth).tobytes())))
+        else:frames.append(dict(rate=r,observation=pin(a),environment=d['environment_observation'],package=d['package'],actor_rasters={k:x['raster'] for k,x in rows.items()},actors=actor))
+    return frames
+
 def use_scope(q,F,design):
     from render import native_raster_worker as NW0
     entries=NW0.native(q,F);uses=[]
@@ -106,12 +204,33 @@ def dust_primitives(design,tracks,entities,i,cam,size):
         need(isinstance(b,dict),'finite effect projection missing')
         out.append(p)
     return out
+def material_scope(c,m,rec,world_id,world,styles,i):
+    """Join the already approved WSP exact asset-hash claim, not a free
+    material name or arbitrary style source. Shape/color remain explicitly
+    authored optical art and require separate owner and reviewer gates."""
+    from world import source_proof as WSP
+    ids=[j for j in PC.selected(rec[world_id][1]) if rec[j][1]['kind']==WSP.KIND]
+    wait(len(ids)==1,'current independent world material ledger missing')
+    j=ids[0];PC.approved(c,m,[j]);doc=RPV.jd(rec,j);scope=world['air']['scope'];by={x['id']:(k,x) for k,x in enumerate(scope)}
+    need(len(by)==len(scope),'duplicate source material scope')
+    claims={x['path']:x for x in doc['claims']};need(len(claims)==len(doc['claims']),'duplicate material claims')
+    proof={}
+    for s in styles:
+        wait('visual_source' in s and s.get('appearance_basis')=='AUTHOR_OPTICAL_STYLE_NOT_MEASURED_PARTICLE','nonempty dust requires independently registered visual/material evidence, not source note or capsule proxy')
+        need(s['id'] in by,'foreign native effect source');k,x=by[s['id']]
+        path=f'/air/scope/{k}/source_sha256';claim=claims.get(path);wait(claim is not None,'current effect asset material hash claim missing')
+        e=claim['evidence'];pin0=e['artifact']
+        need(claim['relation']=='artifact-hash' and claim['value_sha256']==WSP.digest(x['source_sha256']) and claim['scope'][0]<=i<claim['scope'][1] and pin0==s['visual_source'] and pin0['sha256']==x['source_sha256'],'stale or foreign exact registered effect source material/visual basis')
+        exact_ref(rec,pin0,pin0['kind'],PC.selected(rec[j][1]))
+        proof[s['id']]=dict(ledger=pin(rec[j][1]),claim=path,source=pin0,appearance_basis=s['appearance_basis'])
+    return proof
+
 def exact_inputs(c,m,rec,ids,d):
     MA.active(*READ_MODES)
     from render import native_raster_worker as NRW
     by=group(rec,ids,RECIPE);qid,q,F=NRW.request_scope(m,c,rec,ids)
     M=F['movement'];Pic=F['layerplan'];C=F['camera']
-    refs={k:pin(rec[i][1]) for k,i in by.items()}
+    refs={k:([pin(rec[x][1]) for x in i] if k==N.KIND else pin(rec[i][1])) for k,i in by.items()}
     plan,stage,world,ro,air,tr,wind=[RPV.jd(rec,by[k]) for k in COMMON[1:-1]]
     need(by['plan-2'] in m._upstream(by['stage']) and by['stage'] in m._upstream(q['inputs']['movement']['id']) and by['world-directives'] in m._upstream(by['air-roster']) and by['air-roster'] in m._upstream(by['air-spec']) and {by['air-spec'],by['air-roster'],q['inputs']['movement']['id']}<=set(PC.selected(rec[by['air-tracks']][1])) and by['air-tracks'] in m._upstream(by['wind-field']),'world/air/plan lineage differs from approved current motion')
     wait(not any(x.get('physical_status')=='HOLD' for x in plan.get('reader',{}).get('source_effects',[])),'source effects remain physically unresolved')
@@ -119,28 +238,29 @@ def exact_inputs(c,m,rec,ids,d):
     entities={x['id']:x for x in air['entities']};need(set(entities)==set(tracks)=={x['id'] for x in ro['entities']},'incomplete independent AIR roster')
     design=design_shape(RPV.jd(rec,by[DESIGN]));l,uses=use_scope(q,F,design);i=design['i'];style=design['style'];mode=style['mode']
     rows=[x for x in C['samples'][design['shot']] if x['i']==i];need(len(rows)==1,'exact native camera missing');cam=CAM.read_projection(rows[0],*q['size'])
-    body=body_capsules(Pic,M,i)
+    if mode=='hard-directional-shadow':raise Hold('present actor shadow requires full calibrated posed costume/occlusion and independent physical light/receiver proof; body capsule or sample-only light cannot qualify')
     if mode=='actor-absent':
-        need(not body[l['actor']],'present actor shadow cannot be omitted');geometry=dict(actor=l['actor']);source=None
+        absent=any(x['state']=='absent' and x['i'][0]<=i<=x['i'][1] for x in M.get('presence',{}).get(l['actor'],[]))
+        need(absent and N.KIND not in by,'present actor shadow cannot be omitted or foreign source supplied');geometry=dict(actor=l['actor']);source=None
     else:
         surf=static_geometry(M)
         if mode=='finite-foreground-dust':
-            particles=dust_primitives(design,tracks,entities,i,cam,q['size']);foreground(particles,cam,surf,body)
-            geometry=dict(primitives=particles,surfaces=surf,body=body);source=None
+            particles=dust_primitives(design,tracks,entities,i,cam,q['size']);proof=[];materials={}
+            if particles:
+                materials=material_scope(c,m,rec,by['world-directives'],world,style['particles'],i)
+                for row in source_measurements(c,m,rec,by,q,F,uses,mode):
+                    measured_foreground(particles,cam,surf,row['actors']);proof.append({k:v for k,v in row.items() if k!='actors'})
+            else:need(N.KIND not in by,'unused independent effect depth source')
+            geometry=dict(primitives=particles,surfaces=surf,independent_depth=proof,material_sources=materials);source=None
         else:
             need('plate' in by and 'background-plate-catalog' in by,'exact same-view authored plate and catalog required')
             from policy import POLICY
             pi,cat=by['plate'],by['background-plate-catalog'];catalog,inputs=RPV.plate_catalog(m,rec,cat,RPV.Context(c,POLICY))
             need(pi in catalog and (catalog[pi]['guide_shot'],catalog[pi]['guide_i'])==(design['shot'],i) and catalog[pi]['size']==q['size'] and catalog[pi]['role']=='background-only' and catalog[pi]['actor_placeholders'] is False and all(inputs[k]==q['inputs'][v]['id'] for k,v in [('motion','movement'),('camera','camera'),('plan','layerplan')]),'plate not exact approved actor-free same-view source')
             source=dict(plate=refs['plate'],catalog=refs['background-plate-catalog'])
-            if mode=='same-view-set':
-                need(style['surface']==l['id'] and style['surface'] in surf,'foreign static set source');geometry=dict(surface=style['surface'],surfaces=surf)
-            else:
-                need(body[l['actor']] and style['receiver'] in surf and set(style['static_casters'])==set(surf),'present shadow missing complete finite receiver/light/caster geometry')
-                for u in uses:
-                    z=next(x for x in Pic['expected'][u['rate']][u['n']]['parts'] if x['actor']==l['actor'])
-                    drawn=z['drawn_i'];wait(all(M['samples'][drawn]['actors'][l['actor']]['joints'][k]==v for k,v in M['samples'][i]['actors'][l['actor']]['joints'].items()),'held actor drawing differs from physical shadow pose')
-                geometry=dict(actor=l['actor'],receiver=style['receiver'],surfaces=surf,body=body)
+            need(style['surface']==l['id'] and style['surface'] in surf,'foreign static set source')
+            proof=source_measurements(c,m,rec,by,q,F,uses,mode,source,style['surface'])
+            geometry=dict(surface=style['surface'],surfaces=surf,independent_depth=proof)
     need((source is not None)==('plate' in by),'unused/foreign selected plate source')
     return dict(format=RECIPE_RULE,authority='FINITE_SAME_VIEW_NUMERIC_AUXILIARY_DESIGN_NOT_ART_APPROVAL',input=refs,request=refs['renderrequest'],size=q['size'],layer=l,clock=dict(shot=design['shot'],i=i),uses=uses,style=style,geometry=geometry,camera=rows[0],source=source,production_release=False)
 
@@ -186,6 +306,8 @@ def paint_pixels(doc,plate=None):
     """Future actual renderer; no pixel buffers created in build tests."""
     MA.active(*PIXEL_MODES)
     w,h=doc['size'];cam=CAM.read_projection(doc['camera'],w,h);style=doc['style'];geometry=doc['geometry'];mode=style['mode']
+    wait(mode!='hard-directional-shadow','unqualified capsule shadow cannot become production paint')
+    need(mode=='actor-absent' or mode=='finite-foreground-dust' and (not geometry['primitives'] or geometry.get('independent_depth') and geometry.get('material_sources')) or mode=='same-view-set' and geometry.get('independent_depth'),'missing exact independent ordinary source depth commitments')
     out=np.zeros((h,w,4),np.uint8)
     if mode=='actor-absent':return out
     rays,_=OPT.ray_grid(cam,[w,h]);eye=cam['eye'];flat=out.reshape(-1,4)
@@ -202,12 +324,31 @@ def paint_pixels(doc,plate=None):
         need(isinstance(plate,np.ndarray) and plate.shape==(h,w,4) and np.all(plate[:,:,3]==255),'actual opaque same-view source plate required')
         keys,_,own,unknown=ray_surfaces(eye,rays,geometry['surfaces'])
         sel=own==keys.index(geometry['surface']);wait(not np.any(sel&unknown),'actual finite set pixel depth/edge ties unknown')
+        need(all(P.sha(sel.tobytes())==x['mask_sha256'] for x in geometry['independent_depth']),'set projection differs from independent source ownership')
         flat[sel]=plate.reshape(-1,4)[sel]
     else:
         need(isinstance(plate,np.ndarray) and plate.shape==(h,w,4),'current independently approved same-view shadow receiver plate')
         sel=shadow_mask(eye,rays,geometry,style);c=style['rgba_u8'];flat[sel]=[c[2],c[1],c[0],c[3]]
     return out
 
+def ledger_scope(doc,e,by,rec,parts):
+    """Consumer must use the exact observed returned actor rasters and
+    receiver source, not merely another valid raster at the same frame."""
+    mode=doc['style']['mode']
+    if mode=='actor-absent' or mode=='finite-foreground-dust' and not doc['geometry']['primitives']:return
+    rows=[x for x in doc['geometry'].get('independent_depth',[]) if x['rate']==e['rate']]
+    need(len(rows)==1,'missing independent ordinary layer proof for ledger rate')
+    x=rows[0];actors={l['id']:pin(rec[by[l['id']]['raster']['id']][1]) for l in parts if l['kind']=='part'}
+    need(x['actor_rasters']==actors,'actual ledger uses actor raster not independently measured for auxiliary order')
+    bg=[l['id'] for l in parts if l['kind']=='background'];need(len(bg)==1,'exact native background role')
+    ba=rec[by[bg[0]]['raster']['id']][1];parents=PC.selected(ba)
+    plate=[i for i in parents if rec[i][1]['kind']=='plate'];catalog=[i for i in parents if rec[i][1]['kind']=='background-plate-catalog']
+    need(len(plate)==len(catalog)==1,'actual ledger background source pair missing')
+    pi=exact_ref(rec,x['package'],ER.KIND,[x['package']['id']]);pd=RPV.jd(rec,pi)
+    need(pd['inputs']['background-plate-catalog']==pin(rec[catalog[0]][1]),'actual ledger background catalog differs from observed receiver')
+    matches=[z for z in pd['observations'] if z['asset']==pin(rec[plate[0]][1]) and (z['shot'],z['i'])==(e['shot'],e['i'])]
+    need(len(matches)==1,'actual ledger background plate not exact independently observed same-view source')
+    if mode=='same-view-set':need(doc['source']==dict(plate=pin(rec[plate[0]][1]),catalog=pin(rec[catalog[0]][1])),'actual set source differs from independently observed background')
 def reviewer_scope(a,doc,role,actual=None):
     return dict(artifact=pin(a),recipe_sha256=sha(doc),inputs=doc['input'],layer=doc['layer'],clock=doc['clock'],uses=doc['uses'],style=doc['style'],geometry_sha256=sha(doc['geometry']),source=doc['source'],actual=actual,authority=role)
 def require_review(m,id,gate,rv,role,scope):
@@ -280,5 +421,5 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     with q.open('xb') as f:f.write(raw)
     MC.assert_only(p,q)
     return dict(format=RECIPE_RULE if mode==RECIPE else PAINT_RULE,mode=mode,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=P.sha(raw),bytes=len(raw)))
-REGISTRY=[dict(id=i,family='ordinary-auxiliary',purpose=v,applies_to=['studio'],inputs=['exact current auxiliary source'],unit='record',tolerance='exact native frame/finite geometry and reviewed source pixel equality',tolerance_source='native geometry and independent exact signed source scope',department='compositing',severity='blocking',checker=WORKER+':'+fn,controls=['ordinary_auxiliary:test_design_and_foreground','ordinary_auxiliary:test_ordinary_runner_given_design'] if i=='OAR-01' else [],no_control_reason='actual reviewed media and independent approval pending owner authorization',faults=['ordinary_auxiliary:test_foreground_hold','ordinary_auxiliary:test_no_authority']) for i,v,fn in [('OAR-01','authored supported finite auxiliary design only','design_gate'),('OAR-02','actual approved source native auxiliary geometry and reviewed intent','recipe_gate'),('OAR-03','actual independent source raster pixel replay and art review','paint_gate')]]
+REGISTRY=[dict(id=i,family='ordinary-auxiliary',purpose=v,applies_to=['studio'],inputs=['exact current auxiliary source'],unit='record',tolerance='exact native frame/finite geometry and reviewed source pixel equality',tolerance_source='native geometry and independent exact signed source scope',department='compositing',severity='blocking',checker=WORKER+':'+fn,controls=['ordinary_auxiliary:test_design_and_foreground','ordinary_auxiliary:test_ordinary_runner_given_design'] if i=='OAR-01' else [],no_control_reason='actual reviewed media and independent approval pending owner authorization',faults=['ordinary_auxiliary:test_foreground_hold','ordinary_auxiliary:test_no_authority','ordinary_auxiliary:test_independent_metric_foreground_and_set_order','ordinary_auxiliary:test_ledger_exact_source_swap']) for i,v,fn in [('OAR-01','authored supported finite auxiliary design only','design_gate'),('OAR-02','actual approved source native auxiliary geometry and reviewed intent','recipe_gate'),('OAR-03','actual independent source raster pixel replay and art review','paint_gate')]]
 if __name__=='__main__':raise SystemExit('trusted signed ordinary runner only')

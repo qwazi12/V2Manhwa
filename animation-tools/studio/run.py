@@ -486,7 +486,7 @@ def coordinator_mode(st):
     if mode in ORDINARY_AUX_MODES:
         from render import ordinary_auxiliary as OA
         ins=st.get('inputs')
-        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins)!=len(set(ins)) or not all(isinstance(x,str) for x in ins) or not isinstance(makes,list) or len(makes)!=1 or (len(ins) not in (len(OA.COMMON),len(OA.COMMON)+2) if mode==OA.RECIPE else len(ins)!=2):raise ValueError('exact signed ordinary auxiliary roles')
+        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins)!=len(set(ins)) or not all(isinstance(x,str) for x in ins) or not isinstance(makes,list) or len(makes)!=1 or (not len(OA.COMMON)<=len(ins)<=len(OA.COMMON)+5 if mode==OA.RECIPE else len(ins)!=2):raise ValueError('exact signed ordinary auxiliary roles')
         OA.declaration(mode,makes[0]);return mode
     if mode in MOUTH_MODES:
         from finish import mouth_frame_proof as MP,mouth_coverage as MC

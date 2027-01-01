@@ -361,7 +361,9 @@ def visual_finish_matches(st,w,files):
         from render import observed_render as OR
         from render import native_render_acquisition as NRA
         from render import ordinary_auxiliary as OA
-        if mode in OA.MODES:OA.declaration(mode,o)
+        if mode in OA.MODES:
+            OA.declaration(mode,o);OA.role_set([p["kind"] for p in w["selected"]],mode)
+            if w["format"]!=(OA.RECIPE_RULE if mode==OA.RECIPE else OA.PAINT_RULE) or [p["id"] for p in w["selected"]]!=st["inputs"]:return False
         elif mode in NRA.MODES:NRA.declaration(mode,o)
         else:(VV if mode=='visual-video' else OR).declaration(o)
         return w['mode']==mode and w['release'] is False and w['provider_authorized'] is False and w['output']['id']==o['id'] and w['output']['kind']==o['kind'] and w['output']['path']==o['path'] and w['output']['sha256']==files[o['path']]['sha256'] and set(files)=={o['path']}

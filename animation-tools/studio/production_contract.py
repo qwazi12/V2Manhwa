@@ -303,6 +303,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # is an exact mandatory guard, not a source raster/selected candidate role.
     if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode)
     else:
+        OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native)
         r('renderer-executable','render','bloodshot-executable',mode='supplied')
         r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1})
         r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),guards=('renderer-backend',),workers=('render/candidate_coordinator.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1})
@@ -482,7 +483,7 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role in ('source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
-    if render_mode=='optical' and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
+    if (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
     if character_mode!='supplied':
         from studio import native_environment_contract as NEC
         if role in NEC.MODES:return NEC.MODES[role]
@@ -589,7 +590,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                     if x['kind'] in NC.ART_DRAW_KINDS and (x.get('draws') or {}).get('actor')!=actor:
                         issue('FOREIGN_CHARACTER_SCOPE',role,'declared actor-specific raster does not name the exact pinned cast identity',i)
 
-            if render_mode=='optical' and role.startswith('optical-') and v.mode=='supplied':
+            if (render_mode=='optical' and role.startswith('optical-') or role in OPT.SHARED_METRIC_ROLES) and v.mode=='supplied':
                 if 'files' not in st:issue('OPTICAL_INPUT_NOT_GIVEN',role,'independent typed supplied input cannot be self-produced by consuming stage',i)
                 elif any(Path(x['path']).suffix.lower()!=('.png' if x['kind'] in (OPT.OP.DELIVERY,OPT.O.DELIVERY,OPT.CA.DELIVERY) else '.json') for x in o):issue('OPTICAL_INPUT_FORMAT',role,'exact supplied optical source role path format required',i)
             if v.mode=='source' and 'files' not in st:issue('SOURCE_NOT_GIVEN',role,'exact source must be declared file input',i)
@@ -599,7 +600,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             if v.rate is not None:
                 for x in o:
                     if x['kind'] in expected and x['kind'] not in RAW and x['fps']!=v.rate:issue('RATE_SCOPE_MISMATCH',role,f'exact declared output fps {v.rate} required',i)
-            elif render_mode=='optical' and any(x['kind'] in OPT.SCOPED for x in o):
+            elif (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and any(x['kind'] in OPT.SCOPED for x in o):
                 for x in st.get('makes',[]):
                     if x['kind'] in OPT.SCOPED and (x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][0]!=x['frames'][1] or not x.get('shot')):
                         issue('OPTICAL_NATIVE_SCOPE',role,'exact declared rate, shot and inclusive native tick required',i)
@@ -669,7 +670,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 actual=Counter(x['kind'] for x in direct_outputs if x['kind']!='code')
                 want=dict(v.exact_parent_kinds)
                 if actual!=want:issue('EXACT_ARTIFACT_PARENT_SCOPE',role,f'selected/legacy stage-wide parents {dict(actual)} != exact typed gate parents {want}; select exact artifact IDs without omitting required guards',i,hold=True)
-            if render_mode=='optical':
+            if role in ('ordinary-auxiliary-recipe','ordinary-auxiliary-paint'):
+                from render import ordinary_auxiliary as OA
+                try:OA.role_set([x['kind'] for _,x in selected[i].values() if x['kind']!='code'],role)
+                except (ValueError,TypeError,KeyError):issue('ORDINARY_AUXILIARY_SOURCE_ROLES',role,'exact ordinary source and optional current independent depth proof roles required',i)
+            if render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES:
                 typed=[x['kind'] for _,x in selected[i].values() if x['kind']!='code']
                 # Exact declared optical stages must match the shipped role order.
                 try:ok=OPT.exact_roles(role,typed,native=character_mode!='supplied')

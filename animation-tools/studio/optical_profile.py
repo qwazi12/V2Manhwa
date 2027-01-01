@@ -24,7 +24,8 @@ SCOPED={L.KIND}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.R
 # evidence and current owner approval remain unproved.
 UNBUILT={L.KIND,ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
 NONOPTICAL={'bloodshot-render-candidate','bloodshot-backend','native-render-frame-observation','native-render-visible-acquisition','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','rendered','video','final-mux-intent'}
-OPTICAL=(set(WORKERS)-{OM.MASTER}-set(M.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT,M.INTENT,*CA.GIVEN,L.INTENT}
+OPTICAL=(set(WORKERS)-{OM.MASTER}-set(M.MODES)-set(CA.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT,L.INTENT}
+SHARED_METRIC_ROLES={'optical-environment-props','optical-environment-package-intent','optical-environment-measurement-intent','optical-camera-intent','optical-calibrated-view-delivery','optical-calibrated-view-intent','optical-calibrated-reference-intent','optical-calibrated-view-job','optical-calibrated-pose-view','optical-actor-reference','optical-actor-coverage-intent','optical-actor-depth-intent','optical-environment-package','optical-environment-layer','optical-environment-measurement','optical-environment-observation','optical-actor-coverage','optical-actor-depth','optical-occlusion'}
 
 def profile_issues(project):
     """Optional explicit project marker is a guard, not authority. Old
@@ -44,11 +45,15 @@ def profile_issues(project):
             if mode=='bloodshot' and cmd==['{py}','film/optical_master.py',OM.MASTER]:bad.append(str(stage.get('id'))+': optical master in ordinary profile')
     return bad
 
-def add(r,rates,sound_mode,*,native=False,source_mode='typed-text'):
-    p='render-request';b='layer-ledger'
+def add_metric_roles(r,*,native=False,source_mode='typed-text',optional=False,package_role='optical-environment-package',include_package=True):
+    original=r
+    def r(*args,**kwargs):
+        if optional:kwargs['optional']=True
+        return original(*args,**kwargs)
+    p='render-request'
     # Distinct independently supplied intents bind exact source/depth
     # observations, never derived from candidate alpha or a proxy pose.
-    if not native:
+    if not native and include_package:
         r('optical-environment-props','background',ER.PROP_KIND,direct=('background-layout',),many=True,optional=True)
         r('optical-environment-package-intent','quality',M.INTENT,mode='supplied')
     r('optical-environment-measurement-intent','quality',M.INTENT,mode='supplied',many=True)
@@ -59,13 +64,13 @@ def add(r,rates,sound_mode,*,native=False,source_mode='typed-text'):
     r('optical-calibrated-view-delivery','quality',CA.DELIVERY,mode='supplied',many=True,optional=True)
     r('optical-calibrated-view-intent','quality',CA.VIEW_INTENT,mode='supplied',many=True,optional=True)
     r('optical-calibrated-reference-intent','quality',CA.REF_INTENT,mode='supplied',many=True,optional=True)
-    r('optical-calibrated-view-job','visual-qc',CA.JOB,direct=(p,'optical-environment-package','picture','camera','background-layout'),any_=('actor-raster','cel-painted','optical-camera-intent'),many=True,optional=True,workers=(CA.WORKER,))
+    r('optical-calibrated-view-job','visual-qc',CA.JOB,direct=(p,package_role,'picture','camera','background-layout'),any_=('actor-raster','cel-painted','optical-camera-intent'),many=True,optional=True,workers=(CA.WORKER,))
     r('optical-calibrated-pose-view','visual-qc',CA.VIEW,any_=('optical-calibrated-view-job','optical-calibrated-view-delivery','optical-calibrated-view-intent'),many=True,optional=True,workers=(CA.WORKER,),exact_parents=dict.fromkeys((CA.JOB,CA.DELIVERY,CA.VIEW_INTENT),1))
-    r('optical-actor-reference','visual-qc',CA.REF,direct=(p,'optical-environment-package','picture','camera'),any_=('actor-raster','cel-painted','optical-calibrated-pose-view','optical-calibrated-reference-intent'),many=True,optional=True,workers=(CA.WORKER,))
+    r('optical-actor-reference','visual-qc',CA.REF,direct=(p,package_role,'picture','camera'),any_=('actor-raster','cel-painted','optical-calibrated-pose-view','optical-calibrated-reference-intent'),many=True,optional=True,workers=(CA.WORKER,))
 
     r('optical-actor-coverage-intent','quality',M.INTENT,mode='supplied',many=True)
     r('optical-actor-depth-intent','quality',M.INTENT,mode='supplied',many=True)
-    if native:
+    if include_package and native:
         # Current exact owner-approved typed source art (not a raw imported
         # package or late detached intent). Native package validates all
         # source refs against selected layout and source-asset ancestry.
@@ -74,15 +79,20 @@ def add(r,rates,sound_mode,*,native=False,source_mode='typed-text'):
         from render import native_environment_package as NEP
         raw=('source','source-normalized') if source_mode=='typed-text' else ()
         scoped=('chapter-panels','chapter-source-archives') if source_mode=='chapter-package' else ()
-        r('optical-environment-package','background',ER.KIND,direct=(p,'background-layout','background-catalog',*raw),any_=(*scoped,'environment-props'),workers=(NEP.WORKER,))
-    else:
-        r('optical-environment-package','background',ER.KIND,direct=(p,'background-layout','background-catalog','optical-environment-package-intent'),any_=('source','optical-environment-props'),workers=(M.WORKER,))
-    r('optical-environment-layer','background',EV.RAW_KIND,direct=(p,'optical-environment-package'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1})
-    r('optical-environment-measurement','visual-qc',EV.OBS_KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-layer','optical-environment-measurement-intent'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1,EV.RAW_KIND:1,M.INTENT:1})
-    r('optical-environment-observation','visual-qc',EV.KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-layer','optical-environment-measurement'),many=True,workers=(M.WORKER,))
-    r('optical-actor-coverage','visual-qc',N.COVER,direct=(p,'picture','optical-environment-package'),any_=('optical-actor-coverage-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
-    r('optical-actor-depth','visual-qc',N.DEPTH,direct=(p,'optical-environment-package'),any_=('optical-actor-coverage','optical-actor-depth-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
-    r('optical-occlusion','visual-qc',N.KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-observation',),many=True,workers=(M.WORKER,))
+        r(package_role,'background',ER.KIND,direct=(p,'background-layout','background-catalog',*raw),any_=(*scoped,'environment-props'),workers=(NEP.WORKER,))
+    elif include_package:
+        r(package_role,'background',ER.KIND,direct=(p,'background-layout','background-catalog','optical-environment-package-intent'),any_=('source','optical-environment-props'),workers=(M.WORKER,))
+    r('optical-environment-layer','background',EV.RAW_KIND,direct=(p,package_role),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1})
+    r('optical-environment-measurement','visual-qc',EV.OBS_KIND,direct=(p,package_role),any_=('optical-environment-layer','optical-environment-measurement-intent'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1,EV.RAW_KIND:1,M.INTENT:1})
+    r('optical-environment-observation','visual-qc',EV.KIND,direct=(p,package_role),any_=('optical-environment-layer','optical-environment-measurement'),many=True,workers=(M.WORKER,))
+    r('optical-actor-coverage','visual-qc',N.COVER,direct=(p,'picture',package_role),any_=('optical-actor-coverage-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
+    r('optical-actor-depth','visual-qc',N.DEPTH,direct=(p,package_role),any_=('optical-actor-coverage','optical-actor-depth-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
+    r('optical-occlusion','visual-qc',N.KIND,direct=(p,package_role),any_=('optical-environment-observation',),many=True,workers=(M.WORKER,))
+
+
+def add(r,rates,sound_mode,*,native=False,source_mode='typed-text'):
+    p='render-request';b='layer-ledger'
+    add_metric_roles(r,native=native,source_mode=source_mode)
     r('optical-light-design-intent','quality',L.E.INTENT,mode='supplied')
     r('optical-light-design','lighting',L.E.LIGHT,direct=('background-layout','optical-light-design-intent','world-source-evidence'),workers=('render/environment_frame_plan.py',))
     r('optical-physical-light-intent','quality',L.INTENT,mode='supplied',many=True)

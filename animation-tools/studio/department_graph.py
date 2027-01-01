@@ -442,6 +442,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode in RUN.OPTICAL_REVIEW_MODES:
             from render import optical_review as OR
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==(OR.ROLES if mode==OR.REVIEW else OR.ADMISSION_ROLES),'exact approved-only optical review/admission roles')
+        if mode in RUN.ORDINARY_AUX_MODES:
+            from render import ordinary_auxiliary as OA
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};OA.role_set([kinds[i] for i in selected],mode)
         if mode in RUN.OPTICAL_PRODUCTION_MODES:
             from render import optical_production as OP
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]

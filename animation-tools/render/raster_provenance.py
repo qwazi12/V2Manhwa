@@ -215,6 +215,7 @@ def inspect(c,policy,*,reload=True,decoder=None,return_verifier=None,catalog_ver
                         doc,measure,src=OA.paint_proof(c,m,rec,pi)
                         use=dict(rate=e['rate'],n=e['n'],i=e['i'],shot=e['shot'],layer=layer['id'],drawn_i=None)
                         need(doc['request']==pin(A[qid]) and doc['layer']==layer and use in doc['uses'],'actual typed auxiliary source belongs to another request/layer/tick')
+                        OA.ledger_scope(doc,e,by,rec,parts)
                         need(np.array_equal(src,actual),'actual auxiliary raster differs from independently approved source paint')
                         h=measure['decoded_bgra_sha256']
                     out.append((key,h))

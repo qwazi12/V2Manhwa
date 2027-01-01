@@ -73,4 +73,54 @@ class Tests(unittest.TestCase):
             st=dict(run=['{py}',A.WORKER,mode],inputs=[str(i) for i in range(n)],makes=[dict(id='a',kind=mode,path=path)])
             self.assertEqual(RUN.coordinator_mode(st),mode);self.assertIn(mode,RUN.PRIVATE_GATE_READ_MODES)
             with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=True))
+    def test_independent_metric_foreground_and_set_order(self):
+        cam,surf,body,d=self.fixture()
+        support=np.array([True,False]);near=np.array([2.,np.nan]);far=np.array([2.5,np.nan]);actors=[(support,near,far)]
+        # The old capsule is at z=4, but calibrated source extends to z=2.
+        p=[dict(center=[0,0,3],radius=.05)]
+        A.foreground(p,cam,surf,body)
+        with self.assertRaises(A.Hold):A.measured_foreground(p,cam,surf,actors)
+        A.measured_foreground([dict(center=[0,0,1],radius=.05)],cam,surf,actors)
+        sm=A.surface_mask([[1,'wall'],[1,'floor']],2,'wall')
+        A.measured_order(sm,np.array([3.,4.]),actors)
+        with self.assertRaises(A.Hold):A.measured_order(sm,np.array([1.,4.]),actors)
+        with self.assertRaises(A.Hold):A.measured_order(sm,np.array([2.5,4.]),actors)
+        with self.assertRaises(A.Hold):A.measured_order(sm,np.array([np.nan,4.]),actors)
+        with self.assertRaises(ValueError):A.surface_mask([[1,'wall'],[1,None]],2,'wall')
+    def test_exact_consumer_requires_all_rates(self):
+        from studio import optical_profile as OPT
+        A.role_set(list(A.COMMON)+[A.N.KIND]*3,A.RECIPE)
+        with self.assertRaises(ValueError):A.role_set(list(A.COMMON)+['actor-shadow-geometry'],A.RECIPE)
+        with self.assertRaises(A.Hold):A.source_measurements(None,None,{}, {},{}, {},[dict(rate='24',shot='s',i=0),dict(rate='48',shot='s',i=0)],'finite-foreground-dust')
+        # Calibrated acquisition is a shared source role; optical finishing
+        # output still cannot enter explicit ordinary renderer profile.
+        project=dict(render_mode='bloodshot',stages=[dict(id='metric',makes=[dict(kind=OPT.CA.REF)])])
+        self.assertFalse(OPT.profile_issues(project))
+        project['stages'][0]['makes'][0]['kind']=OPT.Q.EXECUTION
+        self.assertTrue(OPT.profile_issues(project))
+    def test_ledger_exact_source_swap(self):
+        pin=lambda i,k:dict(id=i,kind=k,version=1,fp='a'*64,sha256='b'*64,draft=False)
+        def rec(i,k,parents=()):return (None,dict(pin(i,k),parents=[dict(id=j) for j in parents],guard_parents=[]))
+        R={i:rec(i,k,p) for i,k,p in [('ar','bloodshot-raster',[]),('other','bloodshot-raster',[]),('bg','bloodshot-raster',['p','c']),('p','plate',[]),('c','background-plate-catalog',[]),('pkg',A.ER.KIND,[])]}
+        P=lambda i:A.pin(R[i][1])
+        doc=dict(style=dict(mode='same-view-set'),source=dict(plate=P('p'),catalog=P('c')),geometry=dict(independent_depth=[dict(rate='24',actor_rasters={'head':P('ar')},package=P('pkg'))]))
+        e=dict(rate='24',shot='S',i=0);by={'head':dict(raster=P('ar')),'bg':dict(raster=P('bg'))};parts=[dict(id='head',kind='part'),dict(id='bg',kind='background')]
+        pkg=dict(inputs={'background-plate-catalog':P('c')},observations=[dict(asset=P('p'),shot='S',i=0)])
+        with patch.object(A.RPV,'jd',return_value=pkg):
+            A.ledger_scope(doc,e,by,R,parts)
+            by['head']['raster']=P('other')
+            with self.assertRaises(ValueError):A.ledger_scope(doc,e,by,R,parts)
+    def test_material_exact_source_claim(self):
+        from world import source_proof as W
+        def art(i,k,parents=()):return (None,dict(id=i,kind=k,version=1,fp='a'*64,sha256='b'*64,draft=False,parents=[dict(id=j) for j in parents],guard_parents=[]))
+        rec={'w':art('w','world-directives',['l']),'l':art('l',W.KIND,['visual']),'visual':art('visual','data')}
+        src=A.pin(rec['visual'][1]);world={'air':{'scope':[dict(id='dust',source_sha256=src['sha256'])]}}
+        claim=dict(path='/air/scope/0/source_sha256',relation='artifact-hash',scope=[0,4],value_sha256=W.digest(src['sha256']),evidence=dict(artifact=src))
+        style=dict(id='dust',visual_source=src,appearance_basis='AUTHOR_OPTICAL_STYLE_NOT_MEASURED_PARTICLE')
+        with patch.object(A.PC,'approved'),patch.object(A.RPV,'jd',return_value=dict(claims=[claim])):
+            self.assertEqual(A.material_scope(None,None,rec,'w',world,[style],2)['dust']['source'],src)
+            with self.assertRaises(A.Hold):A.material_scope(None,None,rec,'w',world,[dict(id='dust')],2)
+            with self.assertRaises(ValueError):A.material_scope(None,None,rec,'w',world,[style],5)
+            wrong=dict(style,visual_source=dict(src,sha256='c'*64))
+            with self.assertRaises(ValueError):A.material_scope(None,None,rec,'w',world,[wrong],2)
 if __name__=='__main__':unittest.main()
