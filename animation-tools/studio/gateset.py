@@ -128,6 +128,7 @@ from plan import chapter_scene_metric_scope as CLMS
 from world import chapter_environment_scope as CLEW
 from world import chapter_environment_intrinsic as CEI
 from world import scene_prop_intrinsic as TSPI,chapter_scene_prop_intrinsic as CSPI
+from assets import scene_ordinary_actor_binding as TSOA
 from assets import scene_actor_intrinsic as TSAI, scene_performance_work as TSPA, performance_reference_assets as PRA
 from plan import scene_intrinsic_binding as TSIB, scene_metric_work as TSLM
 from finish import scene_local_audio_intent as TSLAI
@@ -862,6 +863,12 @@ ROUTES[CSPI.BIND]={'chapter-prop-intrinsic-binding':(CSPI.gate,_cspi_code)}
 _cei_code=list(dict.fromkeys(ROUTES[CLEW.KIND][CLEW.KIND][1]+[CEI.WORKER,'world/background_plan.py','motion/layout.py','motion/layout_author.py','studio/art_terminal_verifier.py','studio/reader_attestation.py']))
 ROUTES[CEI.REVIEW]={'chapter-env-documentary-review':(CEI.gate,_cei_code)}
 ROUTES[CEI.BIND]={'chapter-env-documentary-binding':(CEI.gate,_cei_code)}
+_tsoa_code=list(dict.fromkeys(ROUTES[TSAI.KIND]['actor-intrinsic-binding'][1]+ROUTES['stage']['stage'][1]+ROUTES['metric-layout']['layout'][1]+ROUTES['plan-2']['plan'][1]+ROUTES['approved-typed-scene-intrinsic-asset-binding']['intrinsic-asset-binding'][1]+[TSOA.WORKER,'assets/scene_actor_drawing_work.py','assets/scene_performance_work.py','studio/scene_runtime_receipts.py','render/request.py','finish/cel_on_record.py']))
+ROUTES[TSOA.KIND]={'ordinary-local-actor-binding':(TSOA.gate,_tsoa_code)}
+# Common CEL/identity consumers must stale when the new exact source-local helper changes.
+for _routes in ROUTES.values():
+    for _name,(_fn,_files) in list(_routes.items()):
+        if 'finish/cel_on_record.py' in _files and TSOA.WORKER not in _files:_routes[_name]=(_fn,list(dict.fromkeys(_files+_tsoa_code)))
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

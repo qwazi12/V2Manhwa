@@ -66,6 +66,33 @@ class Tests(unittest.TestCase):
                     elif fault=='wrong-pin':a['pins']['pack']=dict(a['pins']['pack'],id='foreign')
                     else:a['docs']['sheet']['character']='foreign'
                     with self.subTest(fault=fault):self.assertRaises(ValueError,B.scope,*q)
+    def test_registered_private_route_and_source_consumer(self):
+        from studio import run as RUN,department_graph as DG,scene_runtime_receipts as RR,policy as PL,studio_app as APP
+        import gateset as GS
+        o=B.declaration('binding');ids=['in'+str(i) for i in range(9)];st=dict(id='actor',run=['{py}',B.WORKER,B.MODE],makes=[o],inputs=ids)
+        self.assertEqual(RUN.coordinator_mode(st),B.MODE);self.assertTrue(RUN.media_stage(st));self.assertEqual(RUN.coordinator_execution(B.MODE),RR.EXECUTION)
+        for modes in (RUN.CODE_GUARD_MODES,RUN.MEDIA_MODES,RUN.PRIVATE_GATE_READ_MODES):self.assertIn(B.MODE,modes)
+        self.assertEqual(DG.declaration(B.MODE,'actor',{'output_id':'binding'})[2],[o]);self.assertIs(GS.ROUTES[B.KIND]['ordinary-local-actor-binding'][0],B.gate);self.assertEqual(PL.POLICY['gates'][B.KIND]['ordinary-local-actor-binding'],B.RULES)
+        self.assertEqual(B.MA.roster({'stages':[st]},['actor'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],B.MODE)
+        self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[st]})
+        for wrong in (dict(st,diagnostic=True),dict(st,guard_inputs=['rig']),dict(st,inputs=ids[:-1]),dict(st,inputs=[ids[0]]*9)):
+            self.assertRaises(ValueError,RUN.coordinator_mode,wrong)
+        with tempfile.TemporaryDirectory() as t:
+            for n in (0,1):
+                h=Path(t)/str(n);h.mkdir();v=case(n,h);d=B.scope(*v)
+                by={r['plan_actor']:r for r in d['actors']};direct=[v[k] for k in (1,3,5,15)]+[r[k] for r in d['actors'] for k in B.ROLES]
+                a={p['id']:dict(p,fp=p['fp'],draft=False,parents=[]) for p in direct}
+                bpin=pin('binding',B.KIND);a['binding']=dict(bpin,fp=bpin['fp'],draft=False,parents=[{'id':p['id']} for p in direct])
+                motion_parents=[v[k]['id'] for k in (1,3,5)]+['binding']+[r[k]['id'] for r in d['actors'] for k in ('rig','sheet','articulation')]
+                a['motion']=dict(kind='motion',parents=[{'id':p} for p in motion_parents]);rec={i:(None,x) for i,x in a.items()};m=NS(d={'source':{'event':d['source_event']}})
+                motion={'skeletons':{i:{'sha256':r['rig']['sha256'],'character':r['asset_actor']} for i,r in by.items()}}
+                with patch.object(B.DA,'approved_live',return_value=True),patch.object(B.PC,'approved'),patch.object(B,'read',return_value=d):
+                    self.assertEqual(B.consumer_scope(None,m,rec,'motion',motion),by)
+                    wrong=copy.deepcopy(motion);wrong['skeletons'][next(iter(by))]['character']='foreign'
+                    self.assertRaises(ValueError,B.consumer_scope,None,m,rec,'motion',wrong)
+                    for k in ('rig','pack'):
+                        row=next(iter(d['actors']));old=row[k];row[k]=dict(old,id='same-bytes-foreign');self.assertRaises(ValueError,B.consumer_scope,None,m,rec,'motion',motion);row[k]=old
+                    m.d['source']['event']='foreign';self.assertRaises(ValueError,B.consumer_scope,None,m,rec,'motion',motion)
     def test_no_private_source_or_generic_identity_fallback(self):
         c=NS(m=NS(d={'artifacts':{'x':dict(kind=B.KIND,draft=False,version=1,fp='a'*64,sha256='b'*64)}}),id='x')
         with patch.object(B.MA,'active',side_effect=B.MA.Refused('no current source scope')),patch.object(B.PC,'exact') as read,patch.object(B.TREE,'selected_tree') as tree:

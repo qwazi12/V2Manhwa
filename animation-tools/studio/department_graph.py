@@ -167,6 +167,10 @@ def declaration(mode,sid,params):
         from assets import scene_actor_intrinsic as A
         need(set(params)=={"output_id"},"exact actor intrinsic binding identity")
         return A.WORKER,"character-design",[A.declaration(params["output_id"])]
+    if mode==RUN.SCENE_ORDINARY_ACTOR_MODE:
+        from assets import scene_ordinary_actor_binding as A
+        need(set(params)=={'output_id'},'exact local ordinary actor identity')
+        return A.WORKER,'character-design',[A.declaration(params['output_id'])]
     if mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
         from motion import scene_ordinary_geometry as A
         need(set(params)=={'output_id'},'exact local ordinary geometry identity')
@@ -1034,6 +1038,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from assets import scene_actor_intrinsic as A
             kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,"exact current source actor roles and independent approved design/rig/pose evidence required")
+        if mode==RUN.SCENE_ORDINARY_ACTOR_MODE:
+            need(RUN.scene_ordinary_actor_inputs(q,list(by.values()),selected) and set(selected)==available,'exact current ordinary local actor producer')
         if mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
             from motion import scene_ordinary_geometry as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

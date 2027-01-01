@@ -14,7 +14,7 @@ from studio import scene_ordinary_plan as OP,role_output as RO,media_authority a
 from plan import scene_intrinsic_binding as I
 from assets import scene_actor_intrinsic as A,scene_actor_drawing_work as D,design_adoption as DA
 from assets.scene_performance_work import source_scene
-from finish import production_cels as PC,production_cel_worker as CW,performance_exposure as PE
+from finish import production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
 WORKER='assets/scene_ordinary_actor_binding.py'
 KIND=MODE='approved-scene-ordinary-actor-binding';RULES=KIND+'-1'
@@ -36,6 +36,7 @@ def uniq(rows,key):
 
 def scope(P,pp,L,lp,S,sp,runtime,rp,metric,mp,rtstage,rsp,work,wp,intrinsic,ip,assets):
     """Independent exact numeric/source scope, not actual owner approval."""
+    from finish import performance_exposure as PE
     raw=W.canon(P);need(pp['kind']=='plan-2' and pp['sha256']==W.sha(raw) and lp['kind']=='metric-layout' and lp['sha256']==W.sha(W.canon(L)+b'\n') and sp['kind']=='stage' and sp['sha256']==W.sha(W.canon(S)+b'\n'),'wrong ordinary plan/layout/stage exact artifact pins')
     need(rsp['kind']==RT.STAGE and rsp['sha256']==W.sha(W.canon(rtstage)+b'\n') and G.stage_scope(raw,runtime,rp,metric,mp,L,rtstage)==S,'ordinary local stage differs from reviewed source/metric/runtime geometry')
     r=runtime['scope'];need(r['work']==wp and r['source_event']==work['source_event']==intrinsic['source_event'] and r['source']==work['source'] and r['reading']==work['reading'] and r['metric_return']==mp,'foreign current source-local metric or intrinsic work')

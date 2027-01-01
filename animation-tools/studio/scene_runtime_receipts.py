@@ -26,6 +26,7 @@ REVIEW='typed-scene-runtime-plan-review'
 PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
+ 'approved-scene-ordinary-actor-binding':('assets/scene_ordinary_actor_binding.py',False,()),
  'approved-scene-ordinary-layout':(SCENE_ORDINARY_GEOMETRY,False,()),
  'approved-scene-ordinary-stage':(SCENE_ORDINARY_GEOMETRY,False,()),
  'approved-scene-local-audio-intent':('finish/scene_local_audio_intent.py',False,()),

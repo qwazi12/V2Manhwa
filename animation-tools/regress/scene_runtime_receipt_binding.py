@@ -17,6 +17,7 @@ import gateset as GS
 def h(s):return hashlib.sha256(s.encode()).hexdigest()
 def kinds(mode,n):
     return {
+        'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-scene-ordinary-plan':[R.PLAN],
         'approved-scene-local-audio-intent':[R.PLAN,'audio-intent'],
         'approved-scene-ordinary-layout':['plan-2',LM.RETURN],
