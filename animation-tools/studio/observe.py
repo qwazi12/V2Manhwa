@@ -6,7 +6,10 @@ whether one is believed is studio/observer.py's, and only there.
   confirm(m, records, folder)                              in a later process, before the gate: every record that carries a receipt of an enrolled observer is looked at
                                                            again, so that studio/observer.py can hold the record against a run of this process. The record is not touched
 
-Nobody is enrolled, so today look() refuses and confirm() does nothing: every picture waits for a person. No project file, option or variable can change that."""
+This historical launcher is kept only for the explicitly lent regression
+observer protocol. Real independent source/visual observation uses the current
+media-authorized native acquisition workers. A real enrollment cannot enable
+this old direct image-read path; it must remain held."""
 import hashlib, json, os, subprocess, sys, tempfile
 from pathlib import Path
 import cv2
@@ -16,7 +19,19 @@ import observer as OB
 TIMEOUT = 600
 
 
+def _fixture_observer(name):
+    """No current real production role may invoke the historical launcher.
+
+    The original D4 protocol fixture still explicitly lends its own observer
+    in a regression program. No real production enrollment, caller-supplied
+    project data or approved-looking receipt reactivates this pathway.
+    """
+    entry=OB.enrollment(name)
+    return entry['entry'] is not None and entry['origin']=='test' and OB._testing()
+
+
 def look(m, name, picture, folder, clock, bound_to, units, *, record_receipt=True,registered_masks=None):
+    if not _fixture_observer(name):raise OB.Refused("historical observer launcher is test-only; use the current independently authorized native observation worker")
     job = OB.begin(name); picture = Path(picture); raw=picture.read_bytes(); pixels = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if pixels is None: raise ValueError('the picture cannot be decoded')
     with tempfile.TemporaryDirectory() as d:
@@ -43,7 +58,7 @@ def settle(m, record, folder, artifact=None, *, bound=None, units=None, clock=No
     if not isinstance(units,(list,tuple,set)) or not units or not all(isinstance(u,str) and u for u in units) or len(units)!=len(set(units)):return record,False
     try:
         seen=record.get('observed');slip=seen.get('receipt') if isinstance(seen,dict) else None
-        if not isinstance(slip,dict) or seen.get('source')!='observer' or OB.enrolled(slip.get('observer'))[0] is None:return record,False
+        if not isinstance(slip,dict) or seen.get('source')!='observer' or not _fixture_observer(slip.get('observer')):return record,False
         image=record['image'];rel=Path(image['path']);root=Path(folder).resolve();p=root/rel
         if rel.is_absolute() or '..' in rel.parts or not p.resolve().is_relative_to(root):return record,False
         t=root
