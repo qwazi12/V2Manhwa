@@ -723,6 +723,10 @@ for _gate_map in ROUTES.values():
     for _callback,_files in _gate_map.values():
         if _design_identity_dependencies.intersection(_files) and 'assets/design_review_identity.py' not in _files:
             _files.append('assets/design_review_identity.py')
+        # Layout and final visible ownership now share one conservative
+        # continuous capsule proof; include the actual helper in each digest.
+        if 'finish/layerplan.py' in _files and 'gates/rendered.py' not in _files:
+            _files.append('gates/rendered.py')
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken
