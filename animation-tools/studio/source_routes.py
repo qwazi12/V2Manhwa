@@ -18,6 +18,7 @@ CDO_RULE='character-design-observation-2'
 CDR_RULE='character-sheet-recipe-2'
 CDA_RULE='candidate-design-adoption-4'
 C2P_RULE='c2-unsigned-package-1'
+NCR_RULE='native-character-reuse-1'
 NAV_RULE='navigation-proposal-record-1'
 AWO_RULE='articulation-work-orders-1'
 AAJ_RULE='articulation-assembly-jobs-1'
@@ -191,3 +192,8 @@ def articulation_observer_gate(c):
     from assets import articulation_observer as AO
     need(AO.JOB_RULE==AOJ_RULE and AO.RETURN_RULE==AOR_RULE and AO.AMODAL_RULE==AAP_RULE and AO.OBS_RULE==AOB_RULE,'independent pose observation rule drift')
     return AO.gate(c)
+
+def native_character_reuse_gate(c):
+    from assets import native_character_reuse as NCR
+    need(NCR.RULES==NCR_RULE,'native character reuse rule drift')
+    return NCR.gate(c)

@@ -107,17 +107,18 @@ def stage_jobs(m,root,project,selected,guards=(),output=None,*,declared=None,cod
     if code_only:
         need(output is None,'code-only cannot stage')
         return dict(format=RULES,authority='CODE_ONLY_NO_DESIGN_CANDIDATE_JOB_ARTIFACT',provider_authorized=False,production_release=False)
-    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==JOB_KIND and declared['path']=='design-art-jobs.json' and AD.ident(declared['id']),'exact design candidate work-order staging declaration')
+    from studio import role_output as RO
+    need(type(declared) is dict and AD.ident(declared.get('id')) and RO.matches(declared,dict(id=declared['id'],kind=JOB_KIND,path='design-art-jobs.json')),'exact design candidate work-order staging declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     d=derive_selected(live,c,rec,selected,guards);CW.snapshot_same(live,c,rec,selected,guards)
-    raw=W.canon(d)+b'\n';W.atomic_output(p,{'design-art-jobs.json':raw});f=p/'design-art-jobs.json'
+    raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:
         CW.snapshot_same(live,c,rec,selected,guards)
         need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'staged candidate work order changed')
     except Exception:
         if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
         raise
-    return dict(format=RULES,mode='design-art-jobs',output=dict(id=declared['id'],kind=JOB_KIND,path=f.name,sha256=W.sha(raw),items=len(d['jobs'])),
+    return dict(format=RULES,mode='design-art-jobs',output=dict(id=declared['id'],kind=JOB_KIND,path=declared['path'],sha256=W.sha(raw),items=len(d['jobs'])),
                 selected=[PC.pin(rec[i][1]) for i in selected],guards=[PC.pin(rec[i][1]) for i in guards],provider_authorized=False,production_release=False,authority='CANDIDATE_WORK_ORDER_ONLY')
 
 def gate(c):

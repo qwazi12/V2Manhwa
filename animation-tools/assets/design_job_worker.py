@@ -57,16 +57,17 @@ def run_jobs(m,root,project,selected,guards=(),output=None,*,declared=None,code_
     if code_only:
         need(output is None,'code-only preview must not stage files')
         return dict(format=RULES,mode=MODE,authority='CODE_ONLY_NO_WORK_ORDER_ARTIFACT',provider_authorized=False,production_eligible=False)
-    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==D.KIND and declared['path']==FILE and type(declared['id']) is str and declared['id'],'exact design job output declaration required')
+    from studio import role_output as RO
+    need(type(declared) is dict and type(declared.get('id')) is str and declared['id'] and RO.matches(declared,dict(id=declared['id'],kind=D.KIND,path=FILE)),'exact design job output declaration required')
     p=CW.attempt_folder(m,output);live,c,rec,doc=prepare(m,root,project,selected,guards)
-    CW.attempt_folder(live,p);raw=W.canon(doc)+b'\n';W.atomic_output(p,{FILE:raw})
-    f=p/FILE
+    CW.attempt_folder(live,p);raw=W.canon(doc)+b'\n';W.atomic_output(p,{declared['path']:raw})
+    f=p/declared['path']
     try:
         CW.snapshot_same(live,c,rec,selected,guards)
-        need(p.is_dir() and not p.is_symlink() and [x.name for x in p.iterdir()]==[FILE] and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'staged job metadata changed')
+        need(p.is_dir() and not p.is_symlink() and [x.relative_to(p).as_posix() for x in p.rglob('*') if x.is_file()]==[declared['path']] and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'staged job metadata changed')
     except Exception:
         if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
         raise
-    return dict(format=RULES,mode=MODE,output=dict(id=declared['id'],kind=D.KIND,path=FILE,sha256=W.sha(raw),items=len(doc['jobs'])),
+    return dict(format=RULES,mode=MODE,output=dict(id=declared['id'],kind=D.KIND,path=declared['path'],sha256=W.sha(raw),items=len(doc['jobs'])),
                 selected=[PC.pin(rec[i][1]) for i in selected],guards=[PC.pin(rec[i][1]) for i in guards],
                 provider_authorized=False,production_release=False,authority='NEW_PREPRODUCTION_METADATA_ONLY_NO_ART_APPROVAL')

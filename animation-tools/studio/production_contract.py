@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 FORMAT='canonical-production-scope-1'
 CONTRACT='production-readiness-contract-1'
 REPORT='production-contract-report-1'
-RULES='production-contract-3'
+RULES='production-contract-4'
 RATES=(24,48,60)
 RAW={'code','data','report','panel'}
 class ContractError(ValueError):pass
@@ -62,7 +62,10 @@ class Role:
     any_ancestors:tuple[str,...]=()
     guard_direct:tuple[str,...]=() # exact mandatory guard-only dependency roles
 
-def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural'):
+def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',character_mode='supplied'):
+    need(character_mode in ('supplied','native-generated','native-reuse'),'explicit supported character source mode required')
+    native=character_mode!='supplied'
+    from studio import native_character_contract as NC
     need(sound_mode in ('procedural','local-sfx'),'explicit supported sound execution mode required')
     need(source_mode in ('typed-text','chapter-package') and audio_mode in ('spoken','wordless'),'explicit source/audio mode required')
     need(isinstance(cast,list) and cast and all(ident(x) for x in cast) and len(set(cast))==len(cast),'exact nonempty actor roster required')
@@ -77,37 +80,44 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural'):
         r('chapter-panels','intake','panel',mode='source',many=True)
         r('series-research','intake','data',anc=('chapter-panels','source'),workers=())
     sr=('source','chapter-panels','series-research') if source_mode=='chapter-package' else ('source',)
+    if native:NC.add_source(r,source_mode)
     r('source-normalized','intake','story-source',direct=sr,workers=('studio/source_normalization.py',))
     # Independent reader outputs are separately supplied/derived; the plan
     # must directly bind both and register, not a shared single reading.
     for i in ('reader-first','reader-second','reader-register'):
         r(i,'intake','data',mode='supplied')
-    r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register'),workers=('studio/source_normalization.py',))
-    source_plan_roles=(*sr,'reader-first','reader-second','reader-register','source-normalized','reading-comparison')
+    reader_extra=(r('reader-review','intake','data',mode='supplied'),) if native else ()
+    r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register',*reader_extra),workers=('studio/source_normalization.py',))
+    source_plan_roles=(*sr,'reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context',) if native and source_mode=='chapter-package' else ()))
     if audio_mode=='spoken':
         r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py','plan/planner.py'))
         r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',))
     else:r('plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py','plan/planner.py'))
     if source_mode=='chapter-package':
         r('coverage','planning','coverage',anc=('plan','chapter-panels'))
-    sheets=[];rigs=[];arts=[];packs=[]
-    for a in cast:
-        sh=r('character-sheet@'+a,'character-design','character-sheet',mode='supplied');sheets.append(sh)
-        sk=r('skeleton@'+a,'character-design','skeleton',direct=(sh,),workers=('studio/project_factory.py','character/skeleton.py'));rigs.append(sk)
-        ar=r('articulation@'+a,'character-design','articulation',direct=(sh,sk),workers=('studio/project_factory.py','character/articulation.py'));arts.append(ar)
-        cat=r('asset-catalog@'+a,'character-design','asset-catalog',direct=(sh,sk),workers=('assets/pack_gate.py','studio/project_factory.py'))
-        packs.append(r('asset-pack@'+a,'character-design','asset-pack',direct=(sh,sk,cat),workers=('assets/pack.py','assets/pack_gate.py')))
-    r('layout','layout','metric-layout',direct=('plan',*rigs),anc=tuple(arts),workers=('motion/layout.py','studio/project_factory.py'))
+    if character_mode=='native-generated':sheets,rigs,arts,packs=NC.build(r,source_mode,cast)
+    elif character_mode=='native-reuse':sheets,rigs,arts,packs=NC.build_reuse(r,source_mode,cast)
+    else:
+        sheets=[];rigs=[];arts=[];packs=[]
+        for a in cast:
+            sh=r('character-sheet@'+a,'character-design','character-sheet',mode='supplied');sheets.append(sh)
+            sk=r('skeleton@'+a,'character-design','skeleton',direct=(sh,),workers=('studio/project_factory.py','character/skeleton.py'));rigs.append(sk)
+            ar=r('articulation@'+a,'character-design','articulation',direct=(sh,sk),workers=('studio/project_factory.py','character/articulation.py'));arts.append(ar)
+            cat=r('asset-catalog@'+a,'character-design','asset-catalog',direct=(sh,sk),workers=('assets/pack_gate.py','studio/project_factory.py'))
+            packs.append(r('asset-pack@'+a,'character-design','asset-pack',direct=(sh,sk,cat),workers=('assets/pack.py','assets/pack_gate.py')))
+    native_rig_roles=(*sheets,*arts) if native else ()
+    reuse_anc=tuple('character-reuse-proof@'+a for a in cast) if character_mode=='native-reuse' else ()
+    r('layout','layout','metric-layout',direct=('plan',*rigs),guards=tuple(arts) if native else (),anc=(*arts,*reuse_anc),workers=('motion/layout.py','studio/project_factory.py'))
     r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))
-    r('motion','motion','motion',direct=('plan','layout','stage',*rigs),anc=tuple(arts),workers=('motion/worker.py',))
-    r('camera','camera','camera',direct=('plan','stage','motion'),workers=('motion/worker.py',))
+    r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles),anc=(*arts,*reuse_anc),workers=('motion/worker.py',))
+    r('camera','camera','camera',direct=('plan','stage','motion',*(rigs if native else ())),guards=tuple(arts) if native else (),workers=('motion/worker.py',))
     # Source proof ledgers are many: world, wind, background, materials. Each
     # actual typed source gate verifies its own exact ledger, not this count.
     r('world-source-evidence','world','world-source-evidence',anc=('plan','stage'),many=True)
     r('world-directives','world','world-directives',direct=('plan','stage'),any_=('world-source-evidence',),workers=('studio/project_factory.py','world/plan_world.py'))
     r('world-compile','world','world-compile',direct=('plan','stage','motion','world-directives'),workers=('world/plan_world.py',))
     r('actor-plan','world','actor-state-plan',direct=('plan','stage','world-directives'),workers=('world/plan_world.py','studio/project_factory.py'))
-    r('actor-visibility','world','actor-visibility',direct=('motion','camera',*rigs),workers=('world/visibility_worker.py',))
+    r('actor-visibility','world','actor-visibility',direct=('motion','camera',*rigs),guards=tuple(arts) if native else (),workers=('world/visibility_worker.py',))
     r('actor-tracks','world','actor-state-tracks',direct=('plan','stage','motion','actor-plan','actor-visibility'),workers=('world/track_worker.py',))
     r('air-roster','world','air-roster',direct=('plan','stage','world-directives'),workers=('world/plan_world.py','studio/project_factory.py'))
     r('air-spec','world','air-spec',direct=('plan','stage','world-directives','air-roster'),workers=('world/plan_world.py','studio/project_factory.py'))
@@ -128,8 +138,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural'):
         narr=('narration',*narr)
     r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),workers=('finish/shot_plan.py',))
     r('exposure','animation','xsheet',direct=('motion','shots'),workers=('finish/xsheet.py',))
-    r('picture','compositing','picture-plan',direct=('motion','camera','exposure',*rigs),workers=('finish/layerplan.py',))
-    r('guides','layout','native-guides',direct=('stage','motion','camera','exposure','picture',*rigs),workers=('finish/native_guides.py',))
+    r('picture','compositing','picture-plan',direct=('motion','camera','exposure',*rigs),guards=tuple(arts) if native else (),workers=('finish/layerplan.py',))
+    r('guides','layout','native-guides',direct=('stage','motion','camera','exposure','picture',*rigs),guards=tuple(arts) if native else (),workers=('finish/native_guides.py',))
     # Diagnostic side branch: must not become an upstream production input.
     for f in rates:
         p=r(f'preview-plan@{f}','layout','native-preview-plan',direct=('guides',),mode='diagnostic',rate=f,workers=('motion/blender_preview_worker.py',))
@@ -184,7 +194,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural'):
     r('background-requests','background','background-requests',direct=('background-layout','background-catalog','motion','camera','picture'),workers=('world/background_gate.py','world/background_plan.py'))
     r('background-observation','visual-qc','background-observation',direct=('background-requests',),anc=('background-plates','background-layout'),workers=('finish/background_observation.py',))
     r('background-projection','background','background-projection-preflight',direct=('background-requests','background-observation'),mode='diagnostic',workers=('finish/background_projection_preflight.py',))
-    r('sound-plan','sound','sound-plan',direct=('motion','shots',*rigs,'wind-source','wind-contract','wind-pin','wind-field'),workers=('finish/soundplan.py',))
+    r('sound-plan','sound','sound-plan',direct=('motion','shots',*rigs,'wind-source','wind-contract','wind-pin','wind-field'),guards=tuple(arts) if native else (),workers=('finish/soundplan.py',))
     if sound_mode=='local-sfx':
         r('local-sfx-sources','sound','local-sfx-source',mode='supplied',many=True,optional=True)
         r('local-sfx-request-review','sound','data',mode='source',many=True)
@@ -194,7 +204,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural'):
         r('sound-worker','sound',{'local-sfx-stem-pcm':3,'local-sfx-stem-report':1},direct=('local-sfx-mix-plan',),workers=('finish/local_sfx_package.py',))
         r('sound-master','sound','local-sfx-master',direct=('sound-worker','local-sfx-mix-plan'),workers=('finish/local_sfx_package.py',))
     else:
-        r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=('sound-plan','motion','shots','audio-intent',*rigs,'wind-source','wind-contract','wind-pin','wind-field',*narr),workers=('finish/sound_coordinator.py',))
+        r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=('sound-plan','motion','shots','audio-intent',*rigs,'wind-source','wind-contract','wind-pin','wind-field',*narr),guards=tuple(arts) if native else (),workers=('finish/sound_coordinator.py',))
         r('sound-master','sound','sound-master',direct=('sound-worker','sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_coordinator.py',))
     # Current render request schema has motion/camera/xsheet/picture/design
     # roles. Actual source cel/background ancestry is REQUIRED, but the typed
@@ -274,8 +284,10 @@ GATE_FLOOR={
  'video':{'delivered'},'rendered':{'rendered'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
  'coverage':{'coverage-file'},
 }
-OWNER_FLOOR={'source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR={'narration-witness','source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
+from studio import native_character_contract as NC
+GATE_FLOOR.update(NC.GATES)
+OWNER_FLOOR=NC.OWNERS|{'source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR=NC.REVIEWERS|{'narration-witness','source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -292,7 +304,8 @@ def finishing_gate_versions():
 def scope_data(raw,pin,project_raw,project):
     need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
     s=strict(raw);required=set('format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary'.split())
-    need(type(s) is dict and set(s) in (required,required|{'sound_mode'}),'wrong production scope fields')
+    need(type(s) is dict and required<=set(s)<=required|{'sound_mode','character_mode'},'wrong production scope fields')
+    need(s.get('character_mode','supplied') in ('supplied','native-generated','native-reuse'),'unknown character mode')
     need(s.get('sound_mode','procedural') in ('procedural','local-sfx'),'unknown sound mode')
     need(s['format']==FORMAT and s['project']==project['name'] and s['project_sha256']==sha(project_raw) and hash_ok(s['source_sha256']),'scope not bound to exact project/source')
     need(s['rates']==rates_of(project),'independent scope rate differs from project rates')
@@ -304,7 +317,7 @@ def source_outputs(st,home,policy,root):
     # Same runner/preflight ID convention, no source registration or read.
     out=[]
     if 'files' not in st:
-        for o in st['makes']:out.append(dict(id=o['id'],kind=o['kind'],path=o['path'],fps=o.get('fps')))
+        for o in st['makes']:out.append(dict(id=o['id'],kind=o['kind'],path=o['path'],fps=o.get('fps'),**({'draws':o['draws']} if 'draws' in o else {})))
         return out
     k=st.get('kind','code')
     for f in st['files']:
@@ -355,7 +368,13 @@ def project_structure(p,policy,root,home):
         guards[i]={x:v for x,v in available.items() if x not in selected[i]}
     return by,out,edges,closure(by,edges),selected,guards
 
-def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless'):
+def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text'):
+    if character_mode=='native-reuse' and role=='design-work-orders':return 'design-jobs'
+    if character_mode=='native-reuse' and role.startswith('character-reuse-proof@'):return 'native-character-reuse-proof'
+    if character_mode=='native-generated':
+        name=role.split('@',1)[0]
+        if name=='character-source-context' and source_mode=='chapter-package':return None
+        if name in NC.MODES:return NC.MODES[name]
     if role=='narration':return 'narration-set'
     if role=='reviewed-narration-timing':return role
     if role=='plan' and audio_mode=='spoken':return 'reviewed-narration-plan'
@@ -377,7 +396,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     rules/command lineage before running. Returns candidate preflight contract
     only for complete canonical stage mapping, with all known holds separate."""
     root=Path(root).resolve();home=Path(home or root).resolve();p=strict(project_raw);s=scope_data(scope_raw,scope_sha,project_raw,p)
-    sound_mode=s.get('sound_mode','procedural');req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],sound_mode)
+    sound_mode=s.get('sound_mode','procedural');character_mode=s.get('character_mode','supplied');req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],sound_mode,character_mode)
     pcm_kind='local-sfx-stem-pcm' if sound_mode=='local-sfx' else 'sound-worker-pcm';report_kind='local-sfx-stem-report' if sound_mode=='local-sfx' else 'sound-worker-report'
     by,outs,edges,anc,selected,guards=project_structure(p,policy,root,home)
     faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions()
@@ -420,6 +439,12 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 if ks[k]<n:issue('WRONG_OUTPUT_KIND',role,f'needs at least {n} {k}, found {ks[k]}',i)
                 elif not v.many and ks[k]>n:issue('EXCESS_TYPED_OUTPUT',role,f'expected exactly {n} {k}, found {ks[k]}',i)
             for k in set(ks)-set(expected)-RAW:issue('FOREIGN_TYPED_OUTPUT',role,'undeclared typed output '+k,i)
+            if character_mode=='native-generated' and '@' in role:
+                actor=NC.actor_of(role)
+                for x in o:
+                    if x['kind'] in NC.ART_DRAW_KINDS and (x.get('draws') or {}).get('actor')!=actor:
+                        issue('FOREIGN_CHARACTER_SCOPE',role,'declared actor-specific raster does not name the exact pinned cast identity',i)
+
             if v.mode=='source' and 'files' not in st:issue('SOURCE_NOT_GIVEN',role,'exact source must be declared file input',i)
             if v.mode in ('production','diagnostic') and 'run' not in st:issue('NO_EXECUTABLE_STAGE',role,'required generated evidence cannot be hand-registered source',i)
             if v.mode=='production' and st.get('diagnostic'):issue('DRAFT_ONLY_STAGE',role,'declared diagnostic output cannot enter production',i,hold=True)
@@ -487,11 +512,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 if not worker.is_file() or worker.suffix!='.py' or not (worker==root or root in worker.parents or worker==home or home in worker.parents):
                     issue('WORKER_PATH_UNRESOLVED',role,'no actual existing declared Python stage entrypoint',i,hold=True)
                 coordinator=None
-                if expected_coordinator(role,sound_mode,s['audio_mode']) is not None:
+                if expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode']) is not None:
                     from studio import run as RUN
                     try:coordinator=RUN.coordinator_mode(st)
                     except ValueError as e:issue('COORDINATOR_MODE_INVALID',role,str(e),i)
-                    want=expected_coordinator(role,sound_mode,s['audio_mode'])
+                    want=expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode'])
                     if coordinator!=want:issue('COORDINATOR_WORKER_REQUIRED',role,'exact in-process coordinator mode '+want+' required; subprocess cannot reconstruct witnesses',i)
                 if worker.is_file() and worker.suffix=='.py' and coordinator is None:
                     try:
@@ -531,6 +556,20 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         ('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted'),('renderer-executable','renderer-backend'),('renderer-backend','render-candidate')):
         for j in ids(upstream):
             if not any(j in anc[i] for i in ids(downstream)):issue('UNCONSUMED_PRODUCTION_EVIDENCE',upstream,'declared production artifact branch never reaches '+downstream,j)
+    if character_mode=='native-generated':
+        for a in s['cast']:
+            for lane in ('design','component'):
+                for x,y in (('provider-request','authorization'),('executor','started'),('started','terminal'),('terminal-content','settlement'),('terminal','charge'),('billing-record','billing-source'),('billing-source','charge'),('charge','settlement'),('settlement','return-bytes'),('return-bytes','raw'),('raw','batch'),('batch','pack')):
+                    u=f'{lane}-{x}@{a}';v=f'{lane}-{y}@{a}'
+                    for j in ids(u):
+                        if not any(j in anc[i] for i in ids(v)):issue('UNCONSUMED_CHARACTER_EVIDENCE',u,'actual typed character attempt never reaches '+v,j)
+            for role,detail in ((f'design-observation@{a}','Actual independent candidate shape, source fidelity and measured owner-approved design not yet proven.'),(f'pose-calibration@{a}','Actual current component landmark calibration and all supported viewpoints require independent proof.'),(f'articulation@{a}','All 45 exact pose jobs need distinct actual assembled pixels, independent visible/amodal observations and exact readiness witness; no numerical fixture or provider record substitutes.')):
+                issue('NATIVE_CHARACTER_ACTUAL_PROOF_REQUIRED',role,detail,hold=True)
+        issue('NATIVE_DOWNSTREAM_ART_SCOPE_UNPROVEN','motion','Strict non-motion worker inputs require current articulation guarded separately; runtime readiness must independently resolve that exact rig-linked current guard before these stages execute.',hold=True)
+        issue('NATIVE_CHARACTER_TRANSPORT_UNPROVEN','design-work-orders','Actual isolated provider authorization, candidate return bytes, independent observations, signed view/component/pose reviews and current source scope all remain mandatory; static inventory cannot grant them.',hold=True)
+    if character_mode=='native-reuse':
+        for a in s['cast']:
+            issue('CROSS_CHAPTER_CHARACTER_IMPORT_UNPROVEN','historical-character-archive@'+a,'Current source-authorized catalog/state and exact previously approved C2/C3/45-pose lineage must be imported and independently re-witnessed; a legacy given sheet or geometry cache cannot substitute. No new pose render is required when exact evidence stands.',hold=True)
     if ids('cel-transparent') and not ids('transparent-raster'):issue('MISSING_TRANSPARENT_RASTER','transparent-raster','declared transparent native cel requires actual raster provenance')
     if ids('transparent-raster') and not ids('cel-transparent'):issue('MISSING_TRANSPARENT_CEL','cel-transparent','transparent raster lacks exact transparent cel role')
     # Known architectural seams must not vanish when someone wires only a
@@ -560,7 +599,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         contract=dict(format=CONTRACT,project=p['name'],project_sha256=sha(project_raw),
                       required_stages=[dict(id=i,department=by[i]['department'],outputs={o['id']:o['kind'] for o in outs[i]},needs=by[i].get('needs',[])) for i in by])
     return dict(format=REPORT,version=RULES,authority='STRUCTURAL_REQUIRED_INVENTORY_ONLY_NOT_GATE_PASS_OR_RELEASE',scope_sha256=scope_sha,project_sha256=sha(project_raw),
-                canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
+                character_mode=character_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode=='native-generated' else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
                 bound_rows=rows,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
                 static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
 

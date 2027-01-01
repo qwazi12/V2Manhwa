@@ -188,6 +188,8 @@ POSE_RASTER_MEDIA=('articulation-pose-layer','articulation-pose-picture','articu
 POSE_RASTER_MODES=POSE_RASTER_META+POSE_RASTER_MEDIA
 ARTICULATION_WORKER='assets/articulation_pipeline.py'
 ARTICULATION_MODES=('articulation-assembly-jobs','articulation-pose-evidence','articulation-adopt')
+CHAR_REUSE_WORKER='assets/native_character_reuse.py'
+CHAR_REUSE_MODE='native-character-reuse-proof'
 RIG_SUCCESSOR_WORKER='assets/rig_successors.py'
 RIG_SUCCESSOR_MODES=('canonical-skeleton','articulation-work-orders','canonical-asset-catalog','canonical-asset-pack')
 C2_METADATA_WORKER='assets/c2_metadata.py'
@@ -200,7 +202,7 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders')
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+ENV_RANK_MEDIA+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+CODE_GUARD_MODES=(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+ENV_RANK_MEDIA+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
 MEDIA_MODES=ENV_RANK_MEDIA+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
@@ -208,7 +210,7 @@ def design_draws(d):
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
@@ -305,6 +307,10 @@ def coordinator_mode(st):
             from assets import articulation_pipeline as AP
             from studio import role_output as RO
             if not RO.matches(o,AP.declaration(mode,id)):raise ValueError('wrong exact articulation successor declaration')
+        if mode==CHAR_REUSE_MODE:
+            from assets import native_character_reuse as NCR
+            from studio import role_output as RO
+            if not RO.matches(o,NCR.declaration(id)):raise ValueError('wrong exact character reuse proof declaration')
         if mode in RIG_SUCCESSOR_MODES:
             from assets import rig_successors as RS
             from studio import role_output as RO
@@ -325,8 +331,10 @@ def coordinator_mode(st):
         if mode in DESIGN_ADOPTION:
             from studio import role_output as RO
             if not RO.matches(o,dict(id=id,kind=mode,path=mode+'.json')):raise ValueError('wrong exact scoped metadata declaration')
-        if mode=='design-jobs' and ((kind,name)!=('design-job-set','design-jobs.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design-work-order declaration')
-        if mode=='design-art-jobs' and ((kind,name)!=('design-art-job-set','design-art-jobs.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design-art-work-order declaration')
+        if mode in ('design-jobs','design-art-jobs'):
+            from studio import role_output as RO
+            k='design-job-set' if mode=='design-jobs' else 'design-art-job-set'
+            if not RO.matches(o,dict(id=id,kind=k,path=mode+'.json')):raise ValueError('wrong exact scoped design work-order declaration')
         if mode=='raster' and (kind!='bloodshot-raster' or not isinstance(id,str) or re.fullmatch(r'native-raster-[a-f0-9]{64}',id) is None or name!='rasters/'+id+'.png'):raise ValueError('wrong exact native raster declaration')
         if mode=='ledger' and (kind,name)!=('bloodshotlayers','native-layer-ledger.json'):raise ValueError('wrong exact native ledger declaration')
         if mode=='candidate' and (kind,name)!=('bloodshot-render-candidate','candidate/render-candidate.json'):raise ValueError('wrong exact Bloodshot candidate declaration')
@@ -405,6 +413,9 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
     if mode in ARTICULATION_MODES:
         from assets import articulation_pipeline as worker
         return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
+    if mode==CHAR_REUSE_MODE:
+        from assets import native_character_reuse as worker
+        return worker.stage(m,R,project,selected,guards,output,declared,code_only=False)
     if mode in RIG_SUCCESSOR_MODES:
         from assets import rig_successors as worker
         return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
