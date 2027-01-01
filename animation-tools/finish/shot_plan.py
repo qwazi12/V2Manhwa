@@ -99,7 +99,7 @@ def compile_entries(E,ids,narration=None):
         i=ids[k]
         if k=='intent':
             from finish import local_audio_scope as LA
-            if E[i]['kind']==LA.KIND:kind,fmt=LA.KIND,LA.FORMAT
+            if E[i]['kind'] in LA.KINDS:kind,fmt=E[i]['kind'],LA.intent_format(E[i]['kind'])
         d,raw=W.read_json(E,i,{kind});need(d.get('format')==fmt,'wrong '+k+' format');docs[k]=d;refs[k]=dict(id=i,version=E[i]['version'],fingerprint=E[i]['fingerprint'],sha256=E[i]['sha256'])
     aligned=None;source=None
     if narration is not None:
@@ -124,7 +124,7 @@ def picks(E):
         kinds={kind}
         if name=='intent':
             from finish import local_audio_scope as LA
-            kinds.add(LA.KIND)
+            kinds.update(LA.KINDS)
         hit=[i for i,a in E.items() if a['kind'] in kinds];need(len(hit)==1,'exactly one direct '+kind+' required');ids[name]=hit[0]
     ns=[i for i,a in E.items() if a['kind']=='narration'];need(len(ns)<=1,'ambiguous registered narration')
     return ids,ns[0] if ns else None
@@ -132,16 +132,10 @@ def gate(c):
     def row(v,msg,kind='measured'):return finding('NATIVE-SHOTS',v,msg,'exact registered plan/stage/motion, native cuts, explicit audio intent and narration source',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind=kind,source='independent shot replay',checker=('finish/shot_plan.py',RULES),artifact=on_record(c.m,c.id,c.file),fault='input' if v=='FAIL' else '')
     try:
         from finish import local_audio_scope as LA
-        parents=[q['id'] for q in c.m.d['artifacts'][c.id]['parents']];A=c.m.d['artifacts'];local=[i for i in parents if A[i]['kind']==LA.KIND]
+        parents=[q['id'] for q in c.m.d['artifacts'][c.id]['parents']];A=c.m.d['artifacts'];local=[i for i in parents if A[i]['kind'] in LA.KINDS]
         if local:
-            from studio import media_authority as MA
-            from finish import production_cels as PC,scene_local_audio_intent as LI
-            from gateset import Ctx
             pids=[i for i in parents if A[i]['kind']=='plan-2'];need(len(local)==len(pids)==1,'missing exact local source shot roles')
-            LA.registered_bind(c.m,c.project,pids[0],local[0])
-            with MA.stage_scope(c.m,c.project,LI.MODE,LI.declaration(local[0])):
-                PC.approved(c,c.m,[local[0],pids[0]])
-                rows=LI.gate(Ctx(c.root,c.project,c.m.file(local[0]),m=c.m,id=local[0]));need([(x['rule'],x['verdict']) for x in rows]==[('TSLAI-01','PASS')],'independently approved scene-local audio scope held')
+            LA.current_scope(c.m,c.root,c.project,local[0],pids[0])
         E=registered(c);ids,n=picks(E)
         from motion import grounded_turn_force_authority as GTRF
         a=c.m.d['artifacts'][c.id]

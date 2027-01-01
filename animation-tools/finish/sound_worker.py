@@ -118,8 +118,8 @@ def from_inputs(snapshot,*,production=False):
     def pick(fmt,optional=False):
         ids=[i for i,v in D.items() if isinstance(v,dict) and v.get('format')==fmt];need(len(ids)==1 or optional and not ids,'expected one '+fmt);return ids[0] if ids else None
     from finish import local_audio_scope as LA
-    p,m,s=(pick(f) for f in ('sound-plan-2','motion-3','shots-1'));orig=pick('audio-intent-1',True);loc=pick(LA.FORMAT,True);need(bool(orig)!=bool(loc),'exact original OR scene-local audio intent required');a=orig or loc
-    need(snapshot[p]['kind'] in ('sound-plan','soundplan') and snapshot[m]['kind']=='motion' and snapshot[a]['kind']==(LA.KIND if loc else 'audio-intent'),'wrong input kinds')
+    p,m,s=(pick(f) for f in ('sound-plan-2','motion-3','shots-1'));orig=pick('audio-intent-1',True);local_ids=[i for i,v in D.items() if LA.local(v)];need(len(local_ids)<=1,'ambiguous local audio scope');loc=local_ids[0] if local_ids else None;need(bool(orig)!=bool(loc),'exact original OR scene-local audio intent required');a=orig or loc
+    need(snapshot[p]['kind'] in ('sound-plan','soundplan') and snapshot[m]['kind']=='motion' and snapshot[a]['kind']==(LA.kind_for(D[a]) if loc else 'audio-intent'),'wrong input kinds')
     if loc:need(not snapshot[a].get('draft') and D[s].get('local_audio_scope')==LA.marker(D[a]) and D[s]['registered']['roles']['intent']['id']==a and D[s]['registered']['roles']['intent']['sha256']==snapshot[a]['sha256'],'foreign local effects-only scope in native shots')
     by_parent={x['id']:x for x in snapshot[p]['parents']}
     for i in by_parent:

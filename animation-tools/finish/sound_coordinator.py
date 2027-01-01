@@ -54,7 +54,7 @@ def narration_roles(rec,selected,intent):
 def roles(rec,selected,stage,mode,guards=()):
     from finish import local_audio_scope as LA
     from motion import scene_runtime as RT
-    local=one(rec,selected,LA.KIND,True);orig=one(rec,selected,'audio-intent',True);need(bool(local)!=bool(orig),'exact original OR local effects-only intent required')
+    local_ids=[i for i in selected if rec[i][1]['kind'] in LA.KINDS];need(len(local_ids)<=1,'ambiguous local effects intent');local=local_ids[0] if local_ids else None;orig=one(rec,selected,'audio-intent',True);need(bool(local)!=bool(orig),'exact original OR local effects-only intent required')
     ids={r:one(rec,selected,k) for r,k in BASE.items() if r!='audio_intent'};ids['audio_intent']=local or orig;narr=narration_roles(rec,selected,ids['audio_intent']);ids.update(narr)
     P=read_doc(rec,ids['sound_plan']);M=read_doc(rec,ids['motion']);S=read_doc(rec,ids['shots'])
     need(P.get('format')=='sound-plan-2' and M.get('format')=='motion-3' and S.get('format')=='shots-1','wrong native source/plan roles')
@@ -78,9 +78,10 @@ def roles(rec,selected,stage,mode,guards=()):
         want={r['sha256'] for r in M['skeletons'].values()};got=[rec[i][1]['sha256'] for i in plan_par if rec[i][1]['kind']=='skeleton']
         need(set(got)==want and len(got)==len(want),'sound plan lacks exact current native skeleton roster')
         from finish import procedural_sound_source as PS
-        source_roles={one(rec,selected,k) for k in PS.EXTRA|({RT.PLAN} if local else set())}
+        runtime=LA.runtime_kind(rec[local][1]['kind']) if local else None
+        source_roles={one(rec,selected,k) for k in PS.EXTRA|({runtime} if local else set())}
         expected=set(ids.values())|set(plan_par)|source_roles
-        PS.preflight(snap(rec,[i for i in selected if rec[i][1]['kind'] in PS.KINDS|({LA.KIND,RT.PLAN} if local else set())]))
+        PS.preflight(snap(rec,[i for i in selected if rec[i][1]['kind'] in PS.KINDS|({rec[local][1]['kind'],runtime} if local else set())]))
     else:
         ids['report']=one(rec,selected,'sound-worker-report');ids['soundtrack']=one(rec,selected,'soundtrack')
         stems=[i for i in selected if rec[i][1]['kind']=='sound-worker-pcm'];need(len(stems)==3,'exact three approved PCM stem records required')
@@ -105,7 +106,7 @@ def snap(rec,selected):
 def prepare(m,root,project,selected,guards,declared,mode):
     s,L=declaration(mode,project,declared)
     from finish import local_audio_scope as LA
-    A=m.d['artifacts'];loc=[i for i in selected if A[i]['kind']==LA.KIND]
+    A=m.d['artifacts'];loc=[i for i in selected if A[i]['kind'] in LA.KINDS]
     if loc:
         need(mode=='sound-stems','scene-local effects master requires distinct signed scoped metadata mode, never existing global sound-master')
         need(len(loc)==1,'duplicate local audio scope')

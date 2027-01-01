@@ -185,7 +185,7 @@ def from_snapshot(snapshot,ids):
     for k,i in ids.items():
         a=snapshot.get(i) or {};kind=(BASE|NARR)[k]
         from finish import local_audio_scope as LA
-        need(kind is None or a.get('kind')==kind or (k=='audio_intent' and a.get('kind')==LA.KIND and not a.get('draft')),'wrong typed role '+k);need(a.get('kind') is not None,'missing source role '+k)
+        need(kind is None or a.get('kind')==kind or (k=='audio_intent' and a.get('kind') in LA.KINDS and not a.get('draft')),'wrong typed role '+k);need(a.get('kind') is not None,'missing source role '+k)
         paths[k]=a['path'];refs[k]=pin(i,a);B[k]=read(a['path'],a['sha256']);
         if k not in ('effects','voice','mix','narration_text','narration_audio'):D[k]=json.loads(B[k])
     # Exact role and independently registered same-generation siblings. Code
@@ -204,8 +204,8 @@ def from_snapshot(snapshot,ids):
             i=ids[k];need(i in parents and all(parents[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'report narrator source stale '+k)
             if k!='narration':need(all(Q[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'narrator archive parent stale '+k)
     from finish import local_audio_scope as LA
-    if snapshot[ids['audio_intent']]['kind']==LA.KIND:
-        need(LA.local(D['audio_intent']) and 'narration' not in ids and D['shots'].get('local_audio_scope')==LA.marker(D['audio_intent']) and D['shots']['registered']['roles']['intent']==refs['audio_intent'],'exact local effects-only master source scope differs')
+    if snapshot[ids['audio_intent']]['kind'] in LA.KINDS:
+        need(LA.kind_for(D['audio_intent'])==snapshot[ids['audio_intent']]['kind'] and 'narration' not in ids and D['shots'].get('local_audio_scope')==LA.marker(D['audio_intent']) and D['shots']['registered']['roles']['intent']==refs['audio_intent'],'exact local effects-only master source scope differs')
     else:need(not LA.local(D['audio_intent']),'local audio scope cannot alias ordinary audio intent')
     return assemble(D,B,refs,paths)
 
@@ -244,7 +244,7 @@ def _listening_ids(m,report_id):
             if m.file(i).suffix=='.json':
                 d=json.loads(read(m.file(i),v['sha256']));
                 from finish import local_audio_scope as LA
-                if isinstance(d,dict) and (d.get('format')==f or (k=='audio_intent' and v['kind']==LA.KIND and LA.local(d))):got.append(i)
+                if isinstance(d,dict) and (d.get('format')==f or (k=='audio_intent' and v['kind'] in LA.KINDS and LA.kind_for(d)==v['kind'])):got.append(i)
         need(len(got)==1 or k=='narration' and not got,'missing/ambiguous report source '+k)
         if got:ids[k]=got[0]
     if 'narration' in ids:
@@ -317,7 +317,7 @@ def master_findings(m,policy,id):
     rederive package, PCM and source voice. Internal master, never final film."""
     try:
         from finish import local_audio_scope as LA
-        A=m.d['artifacts'];need(not any(A[r['id']]['kind']==LA.KIND for r in A[id]['parents']),'scene-local effects-only package requires distinct signed master role, not global sound-master')
+        A=m.d['artifacts'];need(not any(A[r['id']]['kind'] in LA.KINDS for r in A[id]['parents']),'scene-local effects-only package requires distinct signed master role, not global sound-master')
         need(m.source_ok(),'source permission missing');before=security_closure(m,[id]);a=A[id];need(a['kind']=='sound-master','wrong sound master kind');G=json.loads(read(m.file(id),a['sha256']));ids={k:v['id'] for k,v in G['roles'].items()};par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par),'missing exact direct registered roles');need(all(m.d['artifacts'][i]['kind']=='code' for i in set(par)-set(ids.values())),'foreign non-code parent')
         for i,p in par.items():need(all(m.d['artifacts'][i][x]==p[x] for x in ('sha256','fp','version')),'stale sound master parent')
         # Explicit actual listening gate must be wired and current, not a generic

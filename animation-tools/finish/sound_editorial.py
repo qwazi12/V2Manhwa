@@ -278,9 +278,9 @@ OPTIONAL_ROLES={'reading',*WIND_ROLES}
 def selected(entries):
     from finish import local_audio_scope as LA
     from motion import scene_runtime as RT
-    schema=dict(ROLES);local=any(a['kind']==LA.KIND for a in entries.values())
+    schema=dict(ROLES);ks=[a['kind'] for a in entries.values() if a['kind'] in LA.KINDS];need(len(ks)<=1,'ambiguous local source intent');local=bool(ks)
     if local:
-        schema['intent']=((LA.KIND,),(LA.FORMAT,));schema['runtime_plan']=((RT.PLAN,),(RT.rules(RT.PLAN),))
+        schema['intent']=((ks[0],),(LA.intent_format(ks[0]),));schema['runtime_plan']=((LA.runtime_kind(ks[0]),),(LA.runtime_format(ks[0]),))
     pairs={r:REC.pick(entries,k,f,optional=r in OPTIONAL_ROLES) for r,(k,f) in schema.items()}
     ids={r:i for r,(i,_) in pairs.items() if i}; docs={r:d for r,(i,d) in pairs.items() if i}
     used=set(ids.values());need(len(used)==len(ids),'aliased role')
@@ -291,11 +291,19 @@ def selected(entries):
     def anc(child,*parents):REC.require_ancestors(entries,ids[child],[ids[p] for p in parents])
     if local:
         need('reading' in ids and not any(q['kind']=='audio-intent' for q in entries.values()),'local effects-only source requires one scoped original intent, no alias')
-        anc('plan','runtime_plan');anc('intent','runtime_plan');anc('runtime_plan','source','reading')
-        from studio import scene_ordinary_plan as OP
-        q=docs['runtime_plan'];rp={**REC.pin(ids['runtime_plan'],entries),'kind':RT.PLAN}
-        need(docs['intent']['plan']==rp and docs['intent']['source_event']==q['scope']['source_event'],'foreign local audio source plan/event')
-        need(docs['plan']==OP.scope(q,rp,docs['source'],docs['reading'],q['scope']['source_event']),'local source projection differs from canonical original source')
+        anc('plan','runtime_plan');anc('intent','runtime_plan')
+        q=docs['runtime_plan'];rp=REC.pin(ids['runtime_plan'],entries);intent=docs['intent']
+        need(intent['plan']==rp and intent['source_event']==q['scope']['source_event'],'foreign local audio source plan/event')
+        if ks[0]==LA.CHAPTER_KIND:
+            # Exact source pins from the independently approved chapter runtime
+            # and canonical selected local plan. Intermediate metric package
+            # need not be a duplicate semantic direct sound input.
+            r=q['scope'];need(q['origin']=='canonical-chapter-panels' if 'origin' in q else r['origin']=='canonical-chapter-panels','foreign runtime origin')
+            need(intent['ordinary_plan']==REC.pin(ids['plan'],entries) and intent['normalized']==r['normalized']==REC.pin(ids['source'],entries) and intent['reading']==r['reading']==REC.pin(ids['reading'],entries) and intent['source']==r['source'] and docs['plan']==r['plan'] and intent['source_panels']==r['source_panels'],'foreign canonical chapter local source projection')
+        else:
+            anc('runtime_plan','source','reading')
+            from studio import scene_ordinary_plan as OP
+            need(docs['plan']==OP.scope(q,rp,docs['source'],docs['reading'],q['scope']['source_event']),'local source projection differs from canonical original source')
         docs['source']=q['scope']['projection_source'];docs['reading']=q['scope']['projected_reader']
     else:anc('plan','source',*(['reading'] if 'reading' in ids else []))
     anc('stage','plan');anc('motion','stage');anc('shots','plan','stage','motion','intent');anc('sound','motion','shots',*winds)

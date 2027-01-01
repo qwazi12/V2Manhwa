@@ -20,7 +20,7 @@ def require_focused_contact(q,source_events):
 def preflight(snapshot):
     from finish import local_audio_scope as LA
     from motion import scene_runtime as RT
-    local=any(r['kind']==LA.KIND for r in snapshot.values());kinds=KINDS-{'audio-intent'}|{LA.KIND,RT.PLAN} if local else KINDS
+    local_kinds=[r['kind'] for r in snapshot.values() if r['kind'] in LA.KINDS];need(len(local_kinds)<=1,'ambiguous local source audio intent');local=bool(local_kinds);kinds=KINDS-{'audio-intent'}|{local_kinds[0],LA.runtime_kind(local_kinds[0])} if local else KINDS
     need(not local or not any(r['kind']=='audio-intent' for r in snapshot.values()),'local effects-only scope cannot alias original intent')
     entries={i:r for i,r in snapshot.items() if r['kind'] in kinds}
     for kind in kinds-{'skeleton'}:
