@@ -80,7 +80,8 @@ def derive(c,m,ids,guards=()):
     return dict(format=RULES,inputs={k:SR.pin(m,i) for k,i in sorted(role.items())},review_sha256=W.sha(W.canon(proof)),requirements=z,provider_authorized=False,art_approved=False,production_release=False)
 
 def declaration(o):
-    need(o==dict(id=o.get('id'),kind=KIND,path=KIND+'.json'),'exact global mouth source requirements output');return o
+    from studio import role_output as RO
+    need(RO.matches(o,dict(id=o.get('id'),kind=KIND,path=KIND+'.json')),'exact fixed legacy or artifact-scoped mouth source requirements output');return o
 
 def gate(c):
     from finish import performance_record as PR
