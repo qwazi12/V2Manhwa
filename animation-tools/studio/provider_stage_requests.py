@@ -277,6 +277,20 @@ def _requests(item,project,scope,req,graph,home,manifest):
     del item['blocker']
 
 
+def _positions(item,project,scope,req,graph,home,manifest):
+    from studio import provider_position as PP, department_graph as DG
+    key,bound,by=item['role'],scope['bindings'],graph[0]
+    batch=PP.planned(key,req,bound,by)
+    DG.extend(project,batch,home or PC.ROOT,render_mode=scope.get('render_mode'))
+    if manifest is not None:
+        for q in batch:
+            PP.available(q,manifest,project)
+    item.update(status='DECLARATION_SET_READY_NOT_APPROVED',proposals=batch,
+                binding_stage_ids=[q['id'] for q in batch],
+                detail='Signed job budget and the same live ledger position required.')
+    del item['blocker']
+
+
 def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     """Plan validation only. All execution and lifecycle authority remains separate."""
     from studio import department_graph as DG,run as RUN
@@ -286,14 +300,16 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     tools = V.ROLES.keys() & req.keys()
     for key,why in tool_faults(req,bound,by,out,selected,home):
         raise PC.ContractError(why)
-    for key,why in request_faults(req,bound,graph,home):
+    from studio import typed_design_requests as TD
+    checked_req,checked_bound=TD.context(project,scope,req,graph,home)
+    for key,why in request_faults(checked_req,checked_bound,graph,home):
         raise PC.ContractError(why)
     requests={key for key,kind in kinds.items() if kind==REQUEST}
-    for key,why in attestation_faults(req,bound,graph,home):
+    for key,why in attestation_faults(checked_req,checked_bound,graph,home):
         raise PC.ContractError(why)
     observations={key for key,kind in kinds.items() if kind in PDR.EVIDENCE[:3]}
     from studio import provider_position as PP
-    for key,why in PP.faults(req,bound,graph,home):
+    for key,why in PP.faults(checked_req,checked_bound,graph,home):
         raise PC.ContractError(why)
     positions={key for key,kind in kinds.items() if kind in PP.KINDS}
     supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions)
@@ -330,15 +346,7 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
             item['blocker'],item['detail'] = HOLDS[kind]
             if key in positions and not missing:
                 try:
-                    batch=PP.planned(key,req,bound,by)
-                    DG.extend(project,batch,home or PC.ROOT,render_mode=scope.get('render_mode'))
-                    if manifest is not None:
-                        for q in batch:
-                            PP.available(q,manifest,project)
-                    item.update(status='DECLARATION_SET_READY_NOT_APPROVED',proposals=batch,
-                                binding_stage_ids=[q['id'] for q in batch],
-                                detail='Signed job budget and the same live ledger position required.')
-                    del item['blocker']
+                    _positions(item,project,scope,req,graph,home,manifest)
                 except (ValueError,KeyError,IndexError,TypeError,AttributeError,OSError,RUN.Invalid):
                     item.update(blocker='CURRENT_PROVIDER_POSITION_REQUIRED',
                                 detail='Current quote, approved request and original ledger required.')
@@ -355,4 +363,4 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
                     item.update(blocker='PROVIDER_REQUEST_SCOPE_REQUIRED',
                                 detail='Current exact approved job, ordered parents and independently verified tools required.')
         result.append(item)
-    return result
+    return result+TD.offers(project,scope,checked_req,checked_bound,graph,home,manifest=manifest)

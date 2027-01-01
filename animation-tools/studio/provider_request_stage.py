@@ -32,6 +32,8 @@ def profile(role):
     from studio.production_contract import ident
     from assets import design_dispatch as DD
     from finish import production_cels as CEL
+    from studio import typed_design_requests as TD
+    if role==TD.ROLE:return TD.profile()
     art = tuple('art-'+k for k in TOOLS)
     if role=='art-provider-request':
         return Profile('drawing','cel-jobs',CEL.JOB_KIND,art)
@@ -169,6 +171,8 @@ def _inspect(st,stages,chosen,home,*,signed=None):
                 need(proofs[x['role']]==x['id'],'duplicate validation producer for role')
             if x['kind']==KIND and job in other.get('inputs',[]):
                 need(x.get('role')!=role,'duplicate provider request for this job and role')
+    from studio import typed_design_requests as TD
+    TD.validate_request(st,by,owner,proofs)
     return {proofs[k]:i for k,i in zip(p.tools,tools)}
 
 
@@ -227,6 +231,8 @@ def _subject(role,project,doc,jobs):
         return  # I.verified already validates CEL.dispatch_scope and the paint subset.
     rows = [j for j in doc['jobs'] if j['id'] in jobs]
     need(rows and sorted(j['id'] for j in rows)==jobs,'foreign selected jobs')
+    from studio import typed_design_requests as TD
+    if role==TD.ROLE:return TD.subject(project,doc,jobs)
     if role=='environment-provider-request':
         need(doc['authority']=='ENVIRONMENT_CANDIDATE_WORK_ORDER_ONLY'
              and all(j.get('environment_art') is True for j in rows),'foreign environment jobs')
@@ -337,6 +343,8 @@ def _snapshot(m,project,selected,guards,o,*,published):
     if o['role']!='art-provider-request':
         doc = G.parse(live.file(job).read_bytes(),a['sha256'],'approved job')
         _subject(o['role'],project,doc,body['jobs'])
+        from studio import typed_design_requests as TD
+        if o['role']==TD.ROLE:TD.require_multiscene(live,project)
     raw = G.canon(body['request'])
     need(0<len(raw)<=PSR.MAX_BILLING_BYTES,'request exceeds structural record limit')
     from studio import provider_quote_input as Q

@@ -24,7 +24,7 @@ FIELDS = ('format project source_event source_scope_sha256 request_role request 
           'attempt_id provider issued_ns expires_ns observations')
 
 
-LANES = {'design-tool-':'design-provider-request', 'component-tool-':'component-provider-request',
+LANES = {'scene-design-tool-':'scene-design-provider-request','design-tool-':'design-provider-request', 'component-tool-':'component-provider-request',
          'art-':'art-provider-request','environment-':'environment-provider-request'}
 ROLE_KEYS = {prefix+k:lane for prefix,lane in LANES.items() for k in KINDS}
 

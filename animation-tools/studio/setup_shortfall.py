@@ -104,7 +104,11 @@ def measure(entry, entry_sha256, report_path, report_sha256):
     req = PC.requirements('typed-text',cast=scope['cast'],rates=scope['rates'],**work['profile'])
     from studio import provider_stage_requests as PS
     from studio import provider_position as PP
-    need(not list(PP.faults(req,bound,graph,home)) and not list(PS.request_faults(req,bound,graph,home)) and not list(PS.attestation_faults(req,bound,graph,home)),
+    from studio import typed_design_requests as TD
+    checked_req,checked_bound=TD.context(project,scope,req,graph,home)
+    need(not list(PP.faults(checked_req,checked_bound,graph,home))
+         and not list(PS.request_faults(checked_req,checked_bound,graph,home))
+         and not list(PS.attestation_faults(checked_req,checked_bound,graph,home)),
          'provider bindings do not cover the exact current jobs and requests')
     forced = set(PC.ordinary_prop_chain_missing({},profile['render_mode']))
     held = {r['role']:r['status'] for r in closed['remaining']}
