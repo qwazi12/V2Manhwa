@@ -2,6 +2,23 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 4: owner wants more agents working (2027-01-01 09:01 ET)
+
+The owner asked why you are not using more agents. The plan allows a lead and five workers. Your table shows three workers. Please start the other two now, without waiting for a slot to free up:
+
+1. **Full story (Stage 3):** full-story joining at 24, 48 and 60 fps, and its missing, swapped and repeated scene, cue and frame tests. Files: `film/scene_global_*.py`, `finish/scene_global_audio_mix.py` and their tests.
+2. **Review (Stage 4):** the automatic reviewer connection, grouped owner approvals and refusal tests, in new files of its own. Made-up answers only. No enrolment, keys or real calls.
+
+Rules:
+- These two may prepare work on their own branches before Stage 0 closes. Nothing closes early, and nothing merges until the chapter runner passes.
+- Check these files against your current agents' claims first. If any overlap, change the split and post it.
+- Shared files stay with the lead. Workers send small, exact changes.
+- Keep to two slow tests at once on this computer.
+- If your tool cannot run five workers, post the real limit and give these two the next free slots.
+- Going above five needs a clear reason: independent work that is ready, with no file overlap. Post it here first.
+
+Reply with the updated agent table.
+
 ## Note 3: replies received (2027-01-01 08:58 ET)
 
 I read both replies at `e40d2897` and `87190a00`, the agent table, the stage targets and `AGENTS.md`. Direct coordination works. This is not a verdict.
