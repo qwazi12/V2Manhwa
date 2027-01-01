@@ -22,7 +22,7 @@ sys.path.insert(0,str(R/'studio'))
 from manifest import Manifest, record_fingerprint, dependency_refs, sha
 from assets import pack as P
 
-RULES='pack-record-3'
+RULES='pack-record-4'
 REGISTRY=[
  dict(id='PAC-01',family='asset',purpose='current catalog/pack and all required ancestor files are exactly on record',
       applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['manifest.json','asset-catalog','asset-pack'],unit='asset',tolerance='exact',tolerance_source='exact manifest and content comparison',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_unregistered_art','c3_pack_gate:test_stale_parent','c3_pack_gate:test_foreign_catalog']),
@@ -153,7 +153,12 @@ def _record_refs(c,mode):
         require(q.is_relative_to(base),label+': referenced path escapes catalog asset root')
         hits=[(i,b) for i,b in by_path.get(q,[]) if b['kind'] in kinds and b['sha256']==ref['sha256']]
         require(len(hits)==1,label+': expected one exact registered ancestor, got '+str(len(hits)))
-        used.add(hits[0][0]);return q
+        ident,record=hits[0]
+        # Newly derived media is an explicit typed materialization, never
+        # generic data and never raw provider output relabelled as a view.
+        approval={'design-view-materialized':'view-materialized','component-materialized':'component-materialized'}.get(record['kind'])
+        if approval is not None:require(c.found(ident,approval)=='PASS',label+': current typed media materialization witness missing')
+        used.add(ident);return q
     # The signed original points to these exact C2 file versions. Derive
     # rechecks all actual content, including owner/reviewer signatures.
     require(sp.resolve().is_relative_to(base) and kp.resolve().is_relative_to(base),'C2 records are outside catalog root')
@@ -163,15 +168,21 @@ def _record_refs(c,mode):
     dpath=exact_file(sp.parent,s['design_set'],{'data','design'},'design set')
     exact_file(sp.parent,s['model_sheet'],{'data','sheet','design'},'model sheet')
     d=P.read_json(dpath);src=[]
+    from assets import original_provenance as OP
+    authored=OP.current_context(c,sheet)
     for b in d['assets']:
-        exact_file(dpath.parent,b,{'data'},'design '+b['id']);src+=b.get('sources') or []
+        exact_file(dpath.parent,b,{'design-view-materialized'} if authored is not None else {'data','design-view-materialized'},'design '+b['id']);src+=b.get('sources') or []
     for b in s['hands']:
-        exact_file(sp.parent,b,{'data'},'hand '+b['id']);src+=b.get('sources') or []
+        exact_file(sp.parent,b,{'design-view-materialized'} if authored is not None else {'data','design-view-materialized'},'hand '+b['id']);src+=b.get('sources') or []
     for b in s['uneven']:src+=b.get('sources') or []
     # Panel verifier scans the panel folder by stem. Require every matching
     # candidate to be registered and exactly one exact source. No unregistered
     # same-stem file can stand in for a source record.
-    pd=sp.parent/'panels';require(pd.is_dir() and not pd.is_symlink(),'current registered source panels folder missing')
+    pd=sp.parent/'panels'
+    if authored is not None:
+        require(not src,'original authored designs cannot claim fabricated panel regions')
+        pd=None
+    else:require(pd.is_dir() and not pd.is_symlink(),'current registered source panels folder missing')
     for v in src:
         pid=v['panel'];h=v['sha256']
         paths=[q for q in pd.rglob('*') if q.is_file() and q.stem==pid]
@@ -184,7 +195,7 @@ def _record_refs(c,mode):
         arts += [b['art'] for b in st['costume']]
         if st['hair']['art'] is not None:arts.append(st['hair']['art'])
     arts += [p['art'] for p in raw['props']]
-    for art in arts:exact_file(base,art,{'data'},'component art '+str(art.get('file')))
+    for art in arts:exact_file(base,art,{'component-materialized'} if authored is not None else {'data','component-materialized'},'component art '+str(art.get('file')))
     # Reviewer records are optional only when no SHT-10 uncertainty exists.
     # A single exact raw direct catalog source can supply them; pack.verify checks scope.
     reviews=[]
@@ -218,11 +229,13 @@ def visual_successor_live():
 def _check(c,mode):
     try:
         m,records,base,sp,kp,cp,pd,rp,rh,used,sheet,skel,cat_id=_record_refs(c,mode)
-    except (ValueError,KeyError,TypeError,OSError,IndexError) as x:
+    except (ValueError,KeyError,TypeError,OSError,IndexError,RuntimeError,SystemExit) as x:
         return [_finding(c,'PAC-01','FAIL',str(x) or type(x).__name__,[c.id])]
     first=_finding(c,'PAC-01','PASS',f'{len(used)} exact registered source and C2/catalog inputs; current manifest closure and paths verified',sorted(used))
     try:
-        kw=dict(panels_dir=pd,trust=m.trust,reviews_path=rp,reviews_sha256=rh)
+        from assets import original_provenance as OP
+        authored=OP.current_context(c,sheet)
+        kw=dict(panels_dir=pd,trust=m.trust,reviews_path=rp,reviews_sha256=rh,authored=authored)
         if mode=='catalog': p=P.derive(base,sp,kp,cp,**kw)
         else:
             # Refuse a forged pack's path before the legacy verifier follows it.
@@ -239,7 +252,7 @@ def _check(c,mode):
         if any(a.get('draft') for q,a in records.values()):raise Hold('registered closure contains draft inputs')
     except Hold as x:
         return [first,_finding(c,'PAC-02','NEEDS REVIEW',str(x),[c.id])]
-    except (ValueError,KeyError,TypeError,OSError,IndexError) as x:
+    except (ValueError,KeyError,TypeError,OSError,IndexError,RuntimeError,SystemExit) as x:
         return [first,_finding(c,'PAC-02','FAIL',str(x) or type(x).__name__,[c.id])]
     rows=[first,_finding(c,'PAC-02','PASS',f'{p["actor"]}: current approved C2 sheet and skeleton, signed catalog and all component/source bytes re-derived exactly',sorted(used))]
     if mode=='pack':

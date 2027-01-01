@@ -12,7 +12,7 @@ for p in (ROOT,ROOT/'studio',ROOT/'gates'):
     if str(p) not in sys.path:sys.path.insert(0,str(p))
 from assets import pack as P, pack_gate as PG
 from rendered import finding,on_record
-RULES=VERSION='pack-visual-review-1'
+RULES=VERSION='pack-visual-review-2'
 
 class Missing(ValueError):pass
 def need(ok,msg):
@@ -22,7 +22,7 @@ def have(ok,msg):
 def pin_identity(row):
     return {k:row[k] for k in ('id','version','fp','sha256','kind')}
 
-def scope(pack,sheet,skel,design,resolve,panel):
+def scope(pack,sheet,skel,design,resolve,panel,*,authored=None):
     """Build independent named comparison units; resolve(ref,folder_role)
     and panel(ref) must check live registered file bytes and return exact pins.
     Returns scopes and explicit unavailable scopes; no artistic inference.
@@ -38,8 +38,12 @@ def scope(pack,sheet,skel,design,resolve,panel):
                 z=index[k];owner='hand' if k.startswith('hand:') else 'design'
                 art=resolve(z,owner)
                 p=z.get('sources') or []
-                have(bool(p),'no original source region for '+k)
-                sources[k]=dict(role=z.get('role') or (z.get('side')+' '+z.get('face')),image=art,panels=[panel(v) for v in p],inferred=z.get('inferred') is True)
+                if authored is not None:
+                    have(not p and z.get('authored')==authored.get(z['id']) and z.get('authored') is not None,'missing exact approved original authored scope for '+k)
+                    sources[k]=dict(role=z.get('role') or (z.get('side')+' '+z.get('face')),image=art,authored=authored[z['id']],panels=[],inferred=False)
+                else:
+                    have(bool(p),'no original source region for '+k)
+                    sources[k]=dict(role=z.get('role') or (z.get('side')+' '+z.get('face')),image=art,panels=[panel(v) for v in p],inferred=z.get('inferred') is True)
             for ref,folder in refs:
                 arts.append(resolve(ref,folder))
                 if folder=='pack':
@@ -50,6 +54,7 @@ def scope(pack,sheet,skel,design,resolve,panel):
                 else:raise ValueError('untyped visual role')
             for s in extra_sources:source(s)
             have(bool(arts or sources),'no visual bytes for '+key);have(bool(sources),'no source comparison for '+key)
+            if authored is not None:question+='; compare against actual approved authored design views and explicit original text intent, not nonexistent source panel artwork'
             record=dict(key=key,actor=actor,question=question,art=arts,sources=[sources[k] for k in sorted(sources)],details=details or {})
             result.append(record)
         except Missing as e: missing.append(dict(key=key,actor=actor,reason=str(e),question=question))
@@ -135,24 +140,32 @@ def gate(c):
         have(c.found(c.id,'pack')=='PASS' and rows is not None and all(any(x['rule']==r and x['verdict']=='PASS' for x in rows) for r in ('PAC-01','PAC-02')),'current technical PAC-01/02 PASS witness not available')
         have(not any(b.get('draft') for p,b in records.values()),'draft source/package cannot enable review')
         pack=P.read_json(c.file);sheet=P.read_json(sp);skel=P.read_json(kp);dp=sp.parent/sheet['design_set']['file'];design=P.read_json(dp)
+        from assets import original_provenance as OP
+        authored=OP.current_context(c,sid)
         folders={'pack':base,'design':dp.parent,'hand':sp.parent}
         # Exact catalog ancestor subset (not unrelated pack-only parents).
         R=PG._closure(m,cid,PG._declared(c));by_path={}
-        for i,(p,b) in R.items():by_path.setdefault(p,[]).append(b)
-        def checked(path,hash_,kind):
-            hits=[b for b in by_path.get(path,[]) if b['kind']==kind and b['sha256']==hash_]
+        selected=m._upstream(cid)|{cid}
+        for i,(p,b) in R.items():
+            if i in selected:by_path.setdefault(p,[]).append(b)
+        def checked(path,hash_,kinds):
+            hits=[b for b in by_path.get(path,[]) if b['kind'] in kinds and b['sha256']==hash_]
             have(len(hits)==1,'missing/ambiguous exact registered visual '+str(path.name))
             need(P.sha(path.read_bytes())==hash_,'visual bytes changed')
-            return pin_identity(hits[0])
+            b=hits[0];g={'component-materialized':'component-materialized','design-view-materialized':'view-materialized'}.get(b['kind'])
+            if g:have(c.found(b['id'],g)=='PASS','current typed component/view materialization witness missing')
+            return pin_identity(b)
         def resolve(ref,role):
             path=P.safe_file(folders[role],ref['file'],'visual review')
-            r=checked(path,ref['sha256'],'data')
+            types={'component-materialized'} if role=='pack' else {'design-view-materialized'}
+            if authored is None:types.add('data')
+            r=checked(path,ref['sha256'],types)
             return dict(**r,path=path.relative_to(base).as_posix(),size=ref['size'])
         def panel(ref):
             pn=ref['panel'];hits=[p for p in by_path if p.is_relative_to(pd) and p.stem==pn and any(b['kind']=='panel' and b['sha256']==ref['sha256'] for b in by_path[p])]
             have(len(hits)==1,'missing/ambiguous source panel '+pn)
-            return dict(**checked(hits[0],ref['sha256'],'panel'),panel=pn,region=ref['region'])
-        result,missing=scope(pack,sheet,skel,design,resolve,panel)
+            return dict(**checked(hits[0],ref['sha256'],{'panel'}),panel=pn,region=ref['region'])
+        result,missing=scope(pack,sheet,skel,design,resolve,panel,authored=authored)
         need(PG._closure(type(m)(m.path,project=m.project,trust=m.trust),c.id,PG._declared(c))==records,'source changed while scoping review')
         out=[f('PAV-01','PASS',c.id,'exact technical witness and original-source comparison scope enumerated',[c.id])]
         for r in result:out.append(f('PAV-02','NEEDS REVIEW',r['key'],r['question'],[r['key']+':'+P.digest(r)],'proxy',record=r))

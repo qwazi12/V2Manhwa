@@ -49,6 +49,18 @@ class Tests(unittest.TestCase):
         self.data[3]['assets'][0]['sources']=[]
         result,missing=self.scopes();self.assertTrue(missing);self.assertFalse(any(x['key']=='turnaround:front' for x in result))
         self.assertFalse(reviewable(dict(verdict='NEEDS REVIEW',units=[],missing_units=['turnaround:front'],evidence={'kind':'declared'})))
+    def test_original_authored_scopes_no_panel_fiction(self):
+        p,s,k,d=self.data;authored={}
+        for v in [*s['hands'],*d['assets']]:
+            v['sources']=[];v['authored']={'observed-role':v['id'],'source_sha256':'2'*64};authored[v['id']]=v['authored']
+        def no_panel(_):raise AssertionError('original text has no source panel artwork')
+        result,missing=V.scope(*self.data,resolve,no_panel,authored=authored)
+        self.assertFalse(missing)
+        self.assertTrue(all(x['sources'] and all(z['panels']==[] and z.get('authored') for z in x['sources']) for x in result))
+        self.assertTrue(all('not nonexistent source panel artwork' in x['question'] for x in result))
+        bad=copy.deepcopy(authored);bad['front']={'wrong':True}
+        result,missing=V.scope(*self.data,resolve,no_panel,authored=bad)
+        self.assertTrue(missing);self.assertFalse(any(x['key']=='turnaround:front' for x in result))
     def test_wrong_role_and_missing_canon(self):
         p,s,k,d=self.data
         p['body'][0]['side']='wrong'
