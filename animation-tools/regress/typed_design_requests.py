@@ -132,6 +132,12 @@ class Tests(unittest.TestCase):
         self.assertTrue(list(PS.attestation_faults(req,b,graph,h)))
         self.assertEqual(s,before)
         self.assertNotIn(TD.ROLE,req)
+        from studio import character_stage_requests as CSR, next_metadata as NM
+        current=CSR._current(s,p['character_order_scope'])
+        rebuilt=NM.prepared_scope(PC.canon(p),current,h)
+        self.assertEqual(rebuilt['bindings'],b)
+        self.assertCountEqual(rebuilt['auxiliary'],s['auxiliary'])
+        self.assertEqual(self.compose(h,p,rebuilt,128)['added'],[])
         self.assertEqual(self.compose(h,p,s,128)['added'],[])
 
     def test_missing_original_or_reader_and_single_world(self):

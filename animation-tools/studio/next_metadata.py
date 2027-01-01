@@ -68,6 +68,23 @@ def prepared_scope(project_raw, work, home):
     bindings.update(PTI.bindings(project,by,out,home,roles))
     from studio import typed_preview_requests as TPV
     bindings.update(TPV.bindings(project,by,out,home,roles))
+    # A signed continuation can already contain automatically issued tool
+    # validations. Restore their exact bindings without inferring any approval.
+    from studio import provider_stage_requests as PS
+    for sid,st in by.items():
+        if not any(o['kind']==PTI.V.KIND for o in out[sid]):
+            continue
+        proof, = st['makes']
+        key=proof['role']
+        need(key in roles and key in PTI.V.ROLES and key not in bindings
+             and key+'-input' in bindings and not guards[sid],
+             'unbound, duplicate or guarded provider validation')
+        q=PS._proof(key,bindings[key+'-input'],out)
+        need(sid==q['id'] and st['makes']==PTI.V.dg_declaration(q['mode'],sid,q['params'])[2]
+             and st['needs']==q['needs'] and list(selected[sid])==q['inputs']
+             and PTI.V.validate_inputs(st,by,selected[sid],home),
+             'changed original provider validation during resume')
+        bindings[key]=[sid]
     assigned={s for row in bindings.values() for s in row}
     scope=dict(format=PC.FORMAT,project=project['name'],project_sha256=PC.sha(project_raw),
                source_mode='typed-text',source_sha256=out['src-story'][0]['hash'],cast=cast,

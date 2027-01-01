@@ -54,6 +54,7 @@ def machine(m,a,gate,version,rule,fn):
     return v
 
 def roles(m,rec,selected,mode):
+    from studio import typed_actor_requests as TA
     data=[i for i in selected if rec[i][1]['kind']!='code'];ci=DA._role(rec,data,DR.PACK_KIND);ji=DA._role(rec,data,DD.JOB_KIND)
     pack=RI.metadata(m,rec[ci][1]);jobs=RI.metadata(m,rec[ji][1])
     need(pack['format']==DR.PACK_FORMAT and pack['job_set']==PC.pin(rec[ji][1]) and pack['art_approved'] is False and pack['production_release'] is False and jobs['format']==DD.FORMAT,'actual distinct current returned generated candidate work order/pack required')
@@ -68,6 +69,8 @@ def roles(m,rec,selected,mode):
         need(len(match)==1,'exact selected current C2 design metadata missing')
         D=RI.metadata(m,rec[match[0]][1]);need(SH.approval_state(S,D,m.trust)[0]=='approved','current actual signed C2 source sheet required')
         other=(S,K,D)
+    elif TA.shared(data,mode):
+        other=TA.original(m,rec,data)
     elif any(rec[i][1]['kind']=='original-story-source-record' for i in data):
         si=DA._role(rec,data,'original-story-source-record');ai=DA._role(rec,data,OA.KIND);src=RI.metadata(m,rec[si][1]);intent=RI.metadata(m,rec[ai][1]);pi=src['source']['id']
         need(set(data)=={ci,ji,si,ai,pi} and src['source']=={k:DJ.pin(m,pi)[0][k] for k in src['source']} and src['source_artwork'] is False and intent['source']==src['source'] and intent['source_record']==DJ.pin(m,si)[0],'wrong actual original source/intent references')
@@ -104,6 +107,7 @@ def check_packet(m,rec,x,mode,packet):
     return dict(holds=[],metadata_recipe_sha256=W.sha(W.canon(recipe)))
 
 def request(m,project_path,project_sha,i,phase):
+    from studio import typed_actor_requests as TA
     need(phase in ('packet','observation'),'explicit packet or observed-review phase required')
     p,raw,P,mode,st,e,required=target(m,project_path,project_sha,i);rec,s,g=current_scope(m,required,e);x=roles(m,rec,s,mode)
     pack=rec[x['pack_id']][1];kind,machine_gate,rv,rule,review_gate,review_rule=OBS[mode]
@@ -121,9 +125,10 @@ def request(m,project_path,project_sha,i,phase):
         need(not m.problems(s+g,PL.POLICY),'current exact independently signed packet/source lineage remains held')
         fn=GS.CSR.design_observation_gate if mode==GO.C2 else GS.CSR.component_observation_gate
         v=machine(m,a,machine_gate,rv,rule,fn)
-        bare,packet,bind,_=GO.signed_packet(m,rec,s,mode);d=RI.metadata(m,a)
+        bare,packet,bind,_=GO.signed_packet(m,rec,s,mode,output_id=i);d=RI.metadata(m,a)
         need(d=={**bare,'measurement_intake':bind},'actual measured observation differs from currently signed candidate packet')
-        packet_info=dict(observation=d,packet=packet,validated_metadata=check_packet(m,rec,x,mode,packet))
+        validation=TA.check(m,rec,s,packet,i) if TA.shared(s,mode) else check_packet(m,rec,x,mode,packet)
+        packet_info=dict(observation=d,packet=packet,validated_metadata=validation)
         artifact=a;gate,version=review_gate,review_rule
     need(p.read_bytes()==raw and m.source_ok() and Manifest(m.path,m.project,trust=m.trust).d==m.d,'source/project/current manifest changed during independent request')
     requirements=(
@@ -131,6 +136,12 @@ def request(m,project_path,project_sha,i,phase):
          'required_per_role':{u['role']:(['ankle','heel','toe'] if u['role'].startswith('foot:') else ['left_eye','right_eye','mouth_center'] if u['role'].startswith('expression:') else []) for u in x['units']} if mode==GO.C2 else {},
          'observation_format':DA.OBS if mode==GO.C2 else CC.OBS,'instructions':'Supply actual independently observed measurements and source roles, not guessed values or generated approvals; ordinary source/pixel verification follows.'}
         if phase=='packet' else {'submission_fields':['note'],'instructions':'Independently review the actual measured output and exact source packet. State concrete review observations; do not mark missing evidence approved.'})
+    if TA.shared(s,mode):
+        actors=TA.requirements(x['jobs'])
+        need(i in {row['output_id'] for row in actors},'unknown shared measurement output')
+        if phase=='packet':
+            requirements=dict(format=TA.FORMAT,ordered_actors=actors,
+                              entry_fields=['output_id','packet'],packet_requirements=requirements)
     return dict(format=RULES,authority='UNSIGNED_MANUAL_INDEPENDENT_MEASUREMENT_OR_REVIEW_ONLY',phase=phase,mode=mode,project=m.project,project_sha256=project_sha,
         artifact=PC.pin(artifact),future_observation=i,stage_sha256=SG.digest(st),source_event=m.d['source']['event'],source_scope_sha256=SG.digest(m.source_scope()),
         selected=[PC.pin(rec[j][1]) for j in s],guards=[PC.pin(rec[j][1]) for j in g],technical_evidence_sha256=SG.digest(v),gate=gate,rule_version=version,
@@ -143,19 +154,27 @@ def submit(m,project_path,project_sha,i,phase,expected,submission,decision,revie
     need(isinstance(reviewer,SG.Signer),'explicit existing enrolled independent reviewer signer required')
     req=request(m,project_path,project_sha,i,phase);need(req==expected and decision==decision_for(req,submission),'stale/foreign or missing exact independent reviewer decision')
     p,raw,P,mode,st,e,required=target(m,project_path,project_sha,i);rec,s,g=current_scope(m,required,e);x=roles(m,rec,s,mode)
+    from studio import typed_actor_requests as TA
     who=dict(by=reviewer.principal,key_id=reviewer.id);DI.independent_generated(m,who,rec,s,x['jobs_id'],sheet_id=x['sheet_id'])
     if phase=='packet':
-        validated=check_packet(m,rec,x,mode,submission);ev=GO.evidence(submission)
+        validated=TA.bundle(m,rec,s,submission) if TA.shared(s,mode) else check_packet(m,rec,x,mode,submission)
+        ev=GO.evidence(submission)
     else:
         need(type(submission) is dict and set(submission)=={'note'},'explicit independent observation review note required')
+        if TA.shared(s,mode):TA.independent(m,rec,who)
         validated=req['packet_info']['validated_metadata'];ev=GO.observation_review_evidence(req['packet_info']['observation'],submission['note'])
     a=m.d['artifacts'][req['artifact']['id']];snap=copy.deepcopy(m.d)
     with m._tx():
         need(m.d==snap and p.read_bytes()==raw and m.source_ok(),'current exact project/manifest/source changed before independent signature')
         m._record(a['id'],req['gate'],'PASS',ev,req['rule_version'],'manual-native-independent-design-review',reviewer)
         v=signed(m,a,req['gate'],req['rule_version'],'reviewer');DI.independent_generated(m,v,rec,s,x['jobs_id'],sheet_id=x['sheet_id'])
-        if phase=='packet':need(GO.signed_packet(m,rec,s,mode)[1]==submission,'current signed measurement packet refused')
-        else:GO.reviewed_observation(req['packet_info']['observation'],v)
+        if phase=='packet':
+            observed=GO.signed_packet(m,rec,s,mode,output_id=i)[1]
+            expected=TA.packet(m,rec,s,submission,i) if TA.shared(s,mode) else submission
+            need(observed==expected and v['evidence']==GO.evidence(submission),'current signed measurement packet refused')
+        else:
+            if TA.shared(s,mode):TA.independent(m,rec,v)
+            GO.reviewed_observation(req['packet_info']['observation'],v)
     return dict(format=RULES,status='SIGNED_INDEPENDENT_MEASUREMENT_OR_REVIEW_RECORDED_NATIVE_PIXEL_AND_GATE_REPLAY_REQUIRED',phase=phase,artifact=PC.pin(a),event=v['event'],
                 validated_metadata=validated,provider_invoked=False,art_approved=False,release_authorized=False)
 

@@ -216,7 +216,7 @@ def derive_observation(m,c,rec,selected,obs,*,review_required=False,supplemental
     if 'measurement_intake' in obs:
         from assets import generated_design_observation as GO
         need(review_required,'typed generated observation only after independent current intake')
-        rest=[i for i in selected if i!=oi];bare,packet,bind,_=GO.signed_packet(m,rec,rest,GO.C2)
+        rest=[i for i in selected if i!=oi];bare,packet,bind,_=GO.signed_packet(m,rec,rest,GO.C2,output_id=oi,review=v)
         need(obs=={**bare,'measurement_intake':bind},'generated reviewer packet changed since observation');obs=bare;supplemental=packet['supplemental_landmarks']
     result=recipe(obs,pack,jobs,asof,original=original)
     if original is None:actual_sources(m,rec,si,obs)

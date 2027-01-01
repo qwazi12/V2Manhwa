@@ -46,7 +46,7 @@ def evidence(packet):
     """Reviewer signing template only. No signature creation."""
     need(len(W.canon(packet))<=4*1024*1024,'measurement packet exceeds bounded metadata')
     return [dict(rule=GATE,verdict='PASS',observed='Independent reviewer supplied exact candidate-role measurements; not art approval',packet=packet)]
-def signed_packet(m,rec,selected,mode):
+def signed_packet(m,rec,selected,mode,*,output_id=None,review=None):
     from studio.art_terminal_verifier import signed
     s=[i for i in selected if rec[i][1]['kind']!='code']
     ci=DA._role(rec,s,DR.PACK_KIND);a=rec[ci][1]
@@ -55,7 +55,11 @@ def signed_packet(m,rec,selected,mode):
     ji=DA._role(rec,s,DD.JOB_KIND);si=DA._role(rec,s,'character-sheet') if mode==C3 else None
     independent_generated(m,v,rec,s,ji,sheet_id=si)
     e=v['evidence'];need(type(e) is list and len(e)==1 and type(e[0]) is dict and 'packet' in e[0] and e==evidence(e[0]['packet']),'exact independent signed measurement packet required')
-    packet=e[0]['packet'];obs=submission_shape(packet,[PC.pin(rec[j][1]) for j in s],mode)
+    packet=e[0]['packet']
+    from studio import typed_actor_requests as TA
+    if TA.shared(s,mode):
+        packet=TA.packet(m,rec,s,packet,output_id,review=review)
+    obs=submission_shape(packet,[PC.pin(rec[j][1]) for j in s],mode)
     bind=dict(pack=PC.pin(a),event=v['event'],packet_sha256=W.sha(W.canon(packet)))
     return obs,packet,bind,s
 def observation_review_evidence(observation,note):
@@ -71,29 +75,29 @@ def reviewed_observation(observation,verdict):
     need(type(E) is list and len(E)==1 and type(E[0]) is dict and E==observation_review_evidence(observation,E[0].get('observed')),'generic reviewer verdict does not bind actual current generated observation and signed packet')
     return verdict
 
-def selected_submission(m,c,rec,selected,guards,mode):
+def selected_submission(m,c,rec,selected,guards,mode,*,output_id=None):
     PC.approved(c,m,[*selected,*guards])
-    obs,packet,bind,s=signed_packet(m,rec,selected,mode)
+    obs,packet,bind,s=signed_packet(m,rec,selected,mode,output_id=output_id)
     if mode==C2:DA.derive_observation(m,c,rec,s,obs,supplemental=packet['supplemental_landmarks'])
     else:CC.current_recipe(m,c,rec,s,obs)
     return {**obs,'measurement_intake':bind},bind
 def replay(c,m,mode):
     require_scope(m,c.project,c.id,mode)
     full=PC.exact(m,c,c.id);a=full[c.id][1];rec={i:r for i,r in full.items() if i!=c.id}
-    d,_=selected_submission(m,c,rec,PC.selected(a),PC.guarded(a),mode)
+    d,_=selected_submission(m,c,rec,PC.selected(a),PC.guarded(a),mode,output_id=c.id)
     need(d==W.exact_json(c.file.read_bytes(),'current generated observation'),'published observation differs from exact independent submission')
     again=Manifest(m.path,project=m.project,trust=m.trust)
-    need(full==PC.exact(again,c,c.id) and signed_packet(again,rec,PC.selected(a),mode)[2]==d['measurement_intake'],'generated observation source or signed reviewer packet changed during replay')
+    need(full==PC.exact(again,c,c.id) and signed_packet(again,rec,PC.selected(a),mode,output_id=c.id)[2]==d['measurement_intake'],'generated observation source or signed reviewer packet changed during replay')
     return d
 def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
     need(approved_media is True,'generated observation requires exact signed private read scope')
     need(mode in MODES and RO.matches(declared,declaration(mode,declared['id'])),'exact generated observation declaration')
     MA.active(mode)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
-    d,_=selected_submission(live,c,rec,selected,guards,mode)
+    d,_=selected_submission(live,c,rec,selected,guards,mode,output_id=declared['id'])
     CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:
-        CW.snapshot_same(live,c,rec,selected,guards);again=Manifest(live.path,project=live.project,trust=live.trust);need(signed_packet(again,rec,selected,mode)[2]==d['measurement_intake'] and W.sha(f.read_bytes())==W.sha(raw),'staged observation or signed measurement changed')
+        CW.snapshot_same(live,c,rec,selected,guards);again=Manifest(live.path,project=live.project,trust=live.trust);need(signed_packet(again,rec,selected,mode,output_id=declared['id'])[2]==d['measurement_intake'] and W.sha(f.read_bytes())==W.sha(raw),'staged observation or signed measurement changed')
     except Exception:
         if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
         raise

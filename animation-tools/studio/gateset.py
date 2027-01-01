@@ -976,9 +976,28 @@ _cgsa_code=list(dict.fromkeys([CGSA.WORKER,'world/chapter_recurrence_review.py',
 ROUTES[CGSA.KIND]={'chapter-global-state-admission':(CGSA.gate,_cgsa_code)}
 for _kind,_mux_gate in ((GMUX.ADMISSION,'global-av-mux-admission'),(GMUX.OUTPUT,'global-av-mux-output'),(GMUX.DECODED,'global-av-mux-decoded')):
     _fn,_files=ROUTES[_kind][_mux_gate];ROUTES[_kind][_mux_gate]=(_fn,list(dict.fromkeys(_files+_cgsa_code)))
+# A source-first actor now selects its own packet from the shared design pack.
+# Changes in either the bundle or omitted-return checks invalidate old witnesses.
+for _group in ROUTES.values():
+    for _tag,(_fn,_deps) in list(_group.items()):
+        if 'assets/generated_design_observation.py' in _deps or 'assets/design_adoption.py' in _deps:
+            _group[_tag]=(_fn,list(dict.fromkeys([*_deps,'studio/typed_actor_requests.py',
+                'studio/typed_return_requests.py','studio/typed_design_requests.py'])))
 from studio import provider_readiness_stage as PRD
 for _ready_kind in PRD.KINDS:
     ROUTES.setdefault(_ready_kind,{})[PRD.GATE]=(PRD.gate,list(dict.fromkeys(PRD.CODE+PDRCODE)))
+
+from studio import art_executor_runtime as RT
+for _start_kind in ['provider-process-start-attestation']:
+    ROUTES.setdefault(_start_kind,{})[RT.GATE]=(RT.gate,list(dict.fromkeys(RT.CODE+PRD.CODE+PDRCODE)))
+
+from studio import provider_terminal_stage as PT
+for _terminal_kind in ['provider-terminal-delivery-evidence','provider-terminal-attestation']:
+    ROUTES.setdefault(_terminal_kind,{})[PT.GATE]=(PT.gate,list(dict.fromkeys(PT.CODE+PROVIDERLIVE)))
+
+from studio import provider_settlement_stage as PBS
+for _settlement_kind in ['provider-billing-record','provider-charge-source','provider-charge-attestation','provider-settlement-attestation']:
+    ROUTES.setdefault(_settlement_kind,{})[PBS.GATE]=(PBS.gate,list(dict.fromkeys(PBS.CODE+PROVIDERLIVE)))
 
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):

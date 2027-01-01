@@ -37,6 +37,16 @@ def _bound(rule, req, bound, graph, profile):
             need(all(k in bound for k in mandatory),'missing predecessor for '+rule.id)
             expected = {o['id'] for k in mandatory for dep in bound[k] for o in out[dep]}
             alternatives = {o['id'] for k in choices for dep in bound.get(k,[]) for o in out[dep]}
+            if actual is guards[sid] and st['run'][1]=='studio/provider_terminal_stage.py':
+                from studio import provider_terminal_stage as PT
+                need(PT.validate_stage(st)==PT.MODE and len(rule.any_ancestors)==1
+                     and st['needs'][-1] in bound[rule.any_ancestors[0]],'wrong process guard')
+                expected.add(st['needs'][-1])
+            if actual is guards[sid] and rule.kinds==(('provider-billing-record',1),):
+                from studio import provider_settlement_stage as PBS
+                need(PBS.validate_stage(st)==PBS.MODE and len(rule.any_ancestors)==1
+                     and st['needs'][-1] in bound[rule.any_ancestors[0]],'wrong terminal guard for billing')
+                expected.add(st['needs'][-1])
             if actual is selected[sid] and rule.kinds==(('provider-request',1),):
                 job=next(iter(actual))
                 job_sid=actual[job][0]
@@ -109,7 +119,13 @@ def measure(entry, entry_sha256, report_path, report_sha256):
     from studio import provider_preflight_stage as PF
     from studio import provider_readiness_stage as RD
     from finish import art_execution as AE
+    from studio import art_executor_runtime as RT
+    from studio import provider_terminal_stage as PT
+    from studio import provider_settlement_stage as PBS
     need(not list(AE.faults(checked_req,checked_bound,graph,home,scope=scope))
+         and not list(PBS.faults(checked_req,checked_bound,graph,home,scope=scope))
+         and not list(PT.faults(checked_req,checked_bound,graph,home,scope=scope))
+         and not list(RT.faults(checked_req,checked_bound,graph,home,scope=scope))
          and not list(PP.faults(checked_req,checked_bound,graph,home))
          and not list(RD.faults(checked_req,checked_bound,graph,home,scope=scope))
          and not list(PF.faults(checked_req,checked_bound,graph,home))

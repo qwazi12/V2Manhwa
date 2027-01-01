@@ -8,156 +8,12 @@
     {
      "downstream": 1613,
      "role": "plan"
-    },
-    {
-     "downstream": 1550,
-     "role": "design-billing-record@aactor1"
-    },
-    {
-     "downstream": 1550,
-     "role": "design-billing-record@aactor2"
-    },
-    {
-     "downstream": 1550,
-     "role": "design-terminal-content@aactor1"
-    },
-    {
-     "downstream": 1550,
-     "role": "design-terminal-content@aactor2"
-    },
-    {
-     "downstream": 1549,
-     "role": "design-billing-source@aactor1"
-    },
-    {
-     "downstream": 1549,
-     "role": "design-billing-source@aactor2"
-    },
-    {
-     "downstream": 1549,
-     "role": "design-terminal@aactor1"
-    },
-    {
-     "downstream": 1549,
-     "role": "design-terminal@aactor2"
-    },
-    {
-     "downstream": 1548,
-     "role": "design-charge@aactor1"
-    },
-    {
-     "downstream": 1548,
-     "role": "design-charge@aactor2"
-    },
-    {
-     "downstream": 1547,
-     "role": "design-settlement@aactor1"
-    },
-    {
-     "downstream": 1547,
-     "role": "design-settlement@aactor2"
-    },
-    {
-     "downstream": 861,
-     "role": "component-billing-record@aactor1"
-    },
-    {
-     "downstream": 861,
-     "role": "component-billing-record@aactor2"
-    },
-    {
-     "downstream": 861,
-     "role": "component-terminal-content@aactor1"
-    },
-    {
-     "downstream": 861,
-     "role": "component-terminal-content@aactor2"
-    },
-    {
-     "downstream": 860,
-     "role": "component-billing-source@aactor1"
-    },
-    {
-     "downstream": 860,
-     "role": "component-billing-source@aactor2"
-    },
-    {
-     "downstream": 860,
-     "role": "component-terminal@aactor1"
-    },
-    {
-     "downstream": 860,
-     "role": "component-terminal@aactor2"
-    },
-    {
-     "downstream": 859,
-     "role": "component-charge@aactor1"
-    },
-    {
-     "downstream": 859,
-     "role": "component-charge@aactor2"
-    },
-    {
-     "downstream": 858,
-     "role": "component-settlement@aactor1"
-    },
-    {
-     "downstream": 858,
-     "role": "component-settlement@aactor2"
-    },
-    {
-     "downstream": 61,
-     "role": "environment-billing-record"
-    },
-    {
-     "downstream": 61,
-     "role": "environment-terminal-content"
-    },
-    {
-     "downstream": 60,
-     "role": "environment-billing-source"
-    },
-    {
-     "downstream": 60,
-     "role": "environment-terminal"
-    },
-    {
-     "downstream": 59,
-     "role": "environment-charge"
-    },
-    {
-     "downstream": 58,
-     "role": "environment-settlement"
-    },
-    {
-     "downstream": 57,
-     "role": "art-billing-record"
-    },
-    {
-     "downstream": 57,
-     "role": "art-terminal-content"
-    },
-    {
-     "downstream": 56,
-     "role": "art-billing-source"
-    },
-    {
-     "downstream": 56,
-     "role": "art-terminal"
-    },
-    {
-     "downstream": 55,
-     "role": "art-charge"
-    },
-    {
-     "downstream": 54,
-     "role": "art-settlement"
     }
    ],
    "counts": {
     "held_by_policy": 129,
-    "no_planner": 36,
-    "not_reached": 1585,
+    "no_planner": 0,
+    "not_reached": 1621,
     "outside_stage_1": 2,
     "planner_refused": 1
    },
@@ -319,37 +175,7 @@
       "environment-billing-source",
       "environment-charge"
      ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "SETTLEMENT_EVIDENCE_REQUIRED",
-     "roles": [
-      "art-settlement",
-      "component-settlement@aactor1",
-      "component-settlement@aactor2",
-      "design-settlement@aactor1",
-      "design-settlement@aactor2",
-      "environment-settlement"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "TERMINAL_EVIDENCE_REQUIRED",
-     "roles": [
-      "art-terminal",
-      "art-terminal-content",
-      "component-terminal-content@aactor1",
-      "component-terminal-content@aactor2",
-      "component-terminal@aactor1",
-      "component-terminal@aactor2",
-      "design-terminal-content@aactor1",
-      "design-terminal-content@aactor2",
-      "design-terminal@aactor1",
-      "design-terminal@aactor2",
-      "environment-terminal",
-      "environment-terminal-content"
-     ],
-     "state": "no_planner"
+     "state": "not_reached"
     },
     {
      "reason": "EXACT_WORK_ORDER_OR_MANUAL_SCOPE_REQUIRED",
@@ -647,6 +473,36 @@
       "design-provider-request@aactor1",
       "design-provider-request@aactor2",
       "environment-provider-request"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "SETTLEMENT_EVIDENCE_REQUIRED",
+     "roles": [
+      "art-settlement",
+      "component-settlement@aactor1",
+      "component-settlement@aactor2",
+      "design-settlement@aactor1",
+      "design-settlement@aactor2",
+      "environment-settlement"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "TERMINAL_EVIDENCE_REQUIRED",
+     "roles": [
+      "art-terminal",
+      "art-terminal-content",
+      "component-terminal-content@aactor1",
+      "component-terminal-content@aactor2",
+      "component-terminal@aactor1",
+      "component-terminal@aactor2",
+      "design-terminal-content@aactor1",
+      "design-terminal-content@aactor2",
+      "design-terminal@aactor1",
+      "design-terminal@aactor2",
+      "environment-terminal",
+      "environment-terminal-content"
      ],
      "state": "not_reached"
     },
@@ -2090,108 +1946,11 @@
    "story": "two"
   },
   {
-   "blocking_order": [
-    {
-     "downstream": 896,
-     "role": "design-billing-record@aactor1"
-    },
-    {
-     "downstream": 896,
-     "role": "design-terminal-content@aactor1"
-    },
-    {
-     "downstream": 895,
-     "role": "design-billing-source@aactor1"
-    },
-    {
-     "downstream": 895,
-     "role": "design-terminal@aactor1"
-    },
-    {
-     "downstream": 894,
-     "role": "design-charge@aactor1"
-    },
-    {
-     "downstream": 893,
-     "role": "design-settlement@aactor1"
-    },
-    {
-     "downstream": 861,
-     "role": "component-billing-record@aactor1"
-    },
-    {
-     "downstream": 861,
-     "role": "component-terminal-content@aactor1"
-    },
-    {
-     "downstream": 860,
-     "role": "component-billing-source@aactor1"
-    },
-    {
-     "downstream": 860,
-     "role": "component-terminal@aactor1"
-    },
-    {
-     "downstream": 859,
-     "role": "component-charge@aactor1"
-    },
-    {
-     "downstream": 858,
-     "role": "component-settlement@aactor1"
-    },
-    {
-     "downstream": 61,
-     "role": "environment-billing-record"
-    },
-    {
-     "downstream": 61,
-     "role": "environment-terminal-content"
-    },
-    {
-     "downstream": 60,
-     "role": "environment-billing-source"
-    },
-    {
-     "downstream": 60,
-     "role": "environment-terminal"
-    },
-    {
-     "downstream": 59,
-     "role": "environment-charge"
-    },
-    {
-     "downstream": 58,
-     "role": "environment-settlement"
-    },
-    {
-     "downstream": 57,
-     "role": "art-billing-record"
-    },
-    {
-     "downstream": 57,
-     "role": "art-terminal-content"
-    },
-    {
-     "downstream": 56,
-     "role": "art-billing-source"
-    },
-    {
-     "downstream": 56,
-     "role": "art-terminal"
-    },
-    {
-     "downstream": 55,
-     "role": "art-charge"
-    },
-    {
-     "downstream": 54,
-     "role": "art-settlement"
-    }
-   ],
+   "blocking_order": [],
    "counts": {
     "held_by_policy": 80,
-    "no_planner": 24,
-    "not_reached": 897,
+    "no_planner": 0,
+    "not_reached": 921,
     "outside_stage_1": 2,
     "planner_refused": 0
    },
@@ -2298,31 +2057,7 @@
       "environment-billing-source",
       "environment-charge"
      ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "SETTLEMENT_EVIDENCE_REQUIRED",
-     "roles": [
-      "art-settlement",
-      "component-settlement@aactor1",
-      "design-settlement@aactor1",
-      "environment-settlement"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "TERMINAL_EVIDENCE_REQUIRED",
-     "roles": [
-      "art-terminal",
-      "art-terminal-content",
-      "component-terminal-content@aactor1",
-      "component-terminal@aactor1",
-      "design-terminal-content@aactor1",
-      "design-terminal@aactor1",
-      "environment-terminal",
-      "environment-terminal-content"
-     ],
-     "state": "no_planner"
+     "state": "not_reached"
     },
     {
      "reason": "EXACT_WORK_ORDER_OR_MANUAL_SCOPE_REQUIRED",
@@ -2601,6 +2336,30 @@
       "component-provider-request@aactor1",
       "design-provider-request@aactor1",
       "environment-provider-request"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "SETTLEMENT_EVIDENCE_REQUIRED",
+     "roles": [
+      "art-settlement",
+      "component-settlement@aactor1",
+      "design-settlement@aactor1",
+      "environment-settlement"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "TERMINAL_EVIDENCE_REQUIRED",
+     "roles": [
+      "art-terminal",
+      "art-terminal-content",
+      "component-terminal-content@aactor1",
+      "component-terminal@aactor1",
+      "design-terminal-content@aactor1",
+      "design-terminal@aactor1",
+      "environment-terminal",
+      "environment-terminal-content"
      ],
      "state": "not_reached"
     },

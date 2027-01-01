@@ -82,6 +82,21 @@ def verify_data_graph(project):
             try:need(TD.verify_declaration(project,st),'invalid shared design metadata')
             except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as exc:
                 raise Held('current shared source design declaration required') from exc
+        elif mode==RUN.PROVIDER_START_MODE:
+            from studio import art_executor_runtime as RT
+            try:need(RT.verify_declaration(project,st),'invalid shared design start')
+            except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as exc:
+                raise Held('current shared design start declaration required') from exc
+        elif mode==RUN.PROVIDER_TERMINAL_MODE:
+            from studio import provider_terminal_stage as PT
+            try:need(PT.verify_declaration(project,st),'invalid shared design terminal')
+            except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as exc:
+                raise Held('current shared design terminal declaration required') from exc
+        elif mode==RUN.PROVIDER_SETTLEMENT_MODE:
+            from studio import provider_settlement_stage as PBS
+            try:need(PBS.verify_declaration(project,st),'invalid shared design settlement')
+            except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as exc:
+                raise Held('current shared design settlement declaration required') from exc
         elif mode==RUN.PROVIDER_ELIGIBILITY_MODE:
             from finish import art_execution as AE
             from studio import typed_design_requests as TD

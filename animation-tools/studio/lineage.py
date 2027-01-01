@@ -932,6 +932,21 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
         if (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]
                 or not V.receipt_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):
             raise ValueError('wrong provider-eligibility receipt')
+    if mode==RUN.PROVIDER_START_MODE:
+        from studio import art_executor_runtime as V
+        if (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]
+                or not V.receipt_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):
+            raise ValueError('wrong provider-start receipt')
+    if mode==RUN.PROVIDER_TERMINAL_MODE:
+        from studio import provider_terminal_stage as V
+        if (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]
+                or not V.receipt_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):
+            raise ValueError('wrong provider-terminal-stage receipt')
+    if mode==RUN.PROVIDER_SETTLEMENT_MODE:
+        from studio import provider_settlement_stage as V
+        if (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]
+                or not V.receipt_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):
+            raise ValueError('wrong provider-settlement-stage receipt')
     if mode==RUN.PROVIDER_ATTEST_MODE:
         from studio import provider_attestation as V
         if (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]
@@ -1012,6 +1027,18 @@ def broken(m,i,st):
         from finish import art_execution as V
         if a.get('draft') or not V.receipt_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):
             return 'broken','wrong provider-eligibility receipt'
+    if mode==RUN.PROVIDER_START_MODE:
+        from studio import art_executor_runtime as V
+        if a.get('draft') or not V.receipt_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):
+            return 'broken','wrong provider-start receipt'
+    if mode==RUN.PROVIDER_TERMINAL_MODE:
+        from studio import provider_terminal_stage as V
+        if a.get('draft') or not V.receipt_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):
+            return 'broken','wrong provider-terminal-stage receipt'
+    if mode==RUN.PROVIDER_SETTLEMENT_MODE:
+        from studio import provider_settlement_stage as V
+        if a.get('draft') or not V.receipt_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):
+            return 'broken','wrong provider-settlement-stage receipt'
     if mode==RUN.PROVIDER_ATTEST_MODE:
         from studio import provider_attestation as V
         if a.get('draft') or not V.receipt_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):

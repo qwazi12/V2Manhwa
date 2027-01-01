@@ -1694,7 +1694,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -1712,7 +1714,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -1750,7 +1754,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -2080,7 +2086,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -2138,7 +2146,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         }
       ]
     },
@@ -2156,7 +2166,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         }
       ]
     },
@@ -3152,7 +3164,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -3170,7 +3184,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -3208,7 +3224,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -3490,7 +3508,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -3548,7 +3568,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         }
       ]
     },
@@ -3566,7 +3588,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         }
       ]
     },
@@ -3876,7 +3900,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -3894,7 +3920,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -3932,7 +3960,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -4212,7 +4242,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -4270,7 +4302,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         }
       ]
     },
@@ -4288,7 +4322,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         }
       ]
     },
@@ -4854,7 +4890,9 @@
           "optional": false,
           "profiles": "p09",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         },
         {
           "department": "background",
@@ -4865,7 +4903,9 @@
           "optional": true,
           "profiles": "p12",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -4883,7 +4923,9 @@
           "optional": false,
           "profiles": "p09",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         },
         {
           "department": "background",
@@ -4894,7 +4936,9 @@
           "optional": true,
           "profiles": "p12",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -4945,7 +4989,9 @@
           "optional": false,
           "profiles": "p09",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         },
         {
           "department": "background",
@@ -4956,7 +5002,9 @@
           "optional": true,
           "profiles": "p12",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -5370,7 +5418,9 @@
           "optional": false,
           "profiles": "p09",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         },
         {
           "department": "background",
@@ -5381,7 +5431,9 @@
           "optional": true,
           "profiles": "p12",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_settlement_stage.py"
+          ]
         }
       ]
     },
@@ -5465,7 +5517,9 @@
           "optional": false,
           "profiles": "p09",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         },
         {
           "department": "background",
@@ -5476,7 +5530,9 @@
           "optional": true,
           "profiles": "p12",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         }
       ]
     },
@@ -5494,7 +5550,9 @@
           "optional": false,
           "profiles": "p09",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         },
         {
           "department": "background",
@@ -5505,7 +5563,9 @@
           "optional": true,
           "profiles": "p12",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_terminal_stage.py"
+          ]
         }
       ]
     },
@@ -28651,6 +28711,14 @@
       "stage": 4,
       "state": "open"
     },
+    "signoff/provider-billing-input": {
+      "kinds": [],
+      "owner": "Review",
+      "required_role": "reviewer",
+      "role": "reviewer",
+      "stage": 4,
+      "state": "open"
+    },
     "signoff/provider-charge-source": {
       "kinds": [
         "provider-charge-source"
@@ -28708,6 +28776,22 @@
       "owner": "Review",
       "required_role": "owner",
       "role": "owner",
+      "stage": 4,
+      "state": "open"
+    },
+    "signoff/provider-start-input": {
+      "kinds": [],
+      "owner": "Review",
+      "required_role": "reviewer",
+      "role": "reviewer",
+      "stage": 4,
+      "state": "open"
+    },
+    "signoff/provider-terminal-input": {
+      "kinds": [],
+      "owner": "Review",
+      "required_role": "reviewer",
+      "role": "reviewer",
       "stage": 4,
       "state": "open"
     },
