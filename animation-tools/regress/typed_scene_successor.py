@@ -100,7 +100,7 @@ class Tests(unittest.TestCase):
                 S.rebuild(doc,h,graph_for(doc,h),data,roster,proposal,local)
         root, = graph[1]['src-department-profile']
         path = Path(root['path'])
-        path.write_bytes(path.read_bytes()+b' ')
+        path.write_text(path.read_text(encoding='utf8')+' ',encoding='utf8')
         with self.assertRaises(ValueError):
             S.rebuild(p,h,graph,packet,pins,current,rows)
 
