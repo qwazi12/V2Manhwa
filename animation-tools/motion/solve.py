@@ -420,12 +420,14 @@ class Solver:
     def feet(self, P):
         B = P.B; n, hz = self.n, self.hz; M = P.M; P.ankle, P.fyaw, P.w, P.sup = {}, {}, {}, {}; P.fpitch={};P.rollmask={};P.roll_exact={};P.roll_toes={}; r0=max(2,round((.4*math.sqrt(M['leg']/G) if B.flights else RAMP)*hz))
         for s in 'LR':
-            pos = np.zeros((n, 3)); yaw = np.zeros(n); w = np.zeros(n); pitch=np.zeros(n);rolling=np.zeros(n,bool);roll_exact=np.zeros(n,bool);toe_pts=np.zeros((n,4,3));roll_weight=np.zeros(n); S = B.stances[s]
+            pos = np.zeros((n, 3)); yaw = np.zeros(n); w = np.zeros(n); pitch=np.zeros(n);rolling=np.zeros(n,bool);roll_exact=np.zeros(n,bool);toe_pts=None;roll_weight=None; S = B.stances[s]
             for i, st in enumerate(S):
                 k = np.arange(st['a'], st['b'] + 1); pos[k] = st['p'] if st.get('path') is None else st['path'][:len(k)]; yaw[k] = st['yaw']; r = max(1, min(r0, (st['b'] - st['a']) // 2))
                 w[k] = (ease((k - st['a']) / r) if st['a'] > 0 and not (i and S[i - 1]['b'] + 1 == st['a']) else 1.) * (ease((st['b'] - k) / r) if st['b'] < n - 1 and not (i + 1 < len(S) and S[i + 1]['a'] == st['b'] + 1) else 1.)
                 if st.get('heel_roll'):
                     from motion.foot_roll import pivot_transform
+                    if toe_pts is None:
+                        toe_pts=np.zeros((n,4,3));roll_weight=np.zeros(n)
                     h=st['heel_roll'];a0,b0=h['start_i'],h['end_i']
                     if not(st['a']<=a0<b0==st['b'] and P.sk.patches[s+'ball'].get('bearing_calibration_evidence') and all(P.sk.parts[s+v].get('material_envelope_evidence') for v in ('foot','toes'))):raise Refused(None,'heel-off requires exact posterior ball and rolling material calibration',actor=B.id)
                     rr=np.arange(a0,b0+1);u=ease((rr-a0)/(b0-a0));flat=st['p']+UP*M['ankle_h'];R0=SK.root_matrix(st['yaw'])
@@ -467,7 +469,8 @@ class Solver:
                 elif i + 1 == len(S) and st['b'] < n - 1: pos[st['b'] + 1:] = pos[st['b']]; yaw[st['b'] + 1:] = st['yaw']
             P.ankle[s] = pos + UP * M['ankle_h']; P.fyaw[s] = yaw; P.w[s] = w; P.sup[s] = pos + np.stack([np.sin(np.radians(yaw)), 0 * yaw, np.cos(np.radians(yaw))], 1) * M['sole_fwd']
             P.fpitch[s]=pitch;P.rollmask[s]=rolling;P.roll_exact[s]=roll_exact;P.roll_toes[s]=toe_pts
-            P.sup[s][rolling]=P.sup[s][rolling]*(1-roll_weight[rolling,None])+toe_pts[rolling].mean(axis=1)*roll_weight[rolling,None]
+            if toe_pts is not None:
+                P.sup[s][rolling]=P.sup[s][rolling]*(1-roll_weight[rolling,None])+toe_pts[rolling].mean(axis=1)*roll_weight[rolling,None]
         W = P.w['L'] + P.w['R']; P.cop = (P.w['L'][:, None] * P.sup['L'] + P.w['R'][:, None] * P.sup['R']) / np.maximum(W, 1e-9)[:, None]
         air = W < 1e-9; allowed = np.zeros(n, bool)
         for a, b in B.flights: allowed[a:b + 1] = True
@@ -1485,8 +1488,12 @@ def solve(stage, skeletons):
                         dest=root/P.path.name;raw=P.path.read_bytes()
                         if dest.exists() and dest.read_bytes()!=raw:raise Refused(None,'skeleton basename collision at native physical validation')
                         dest.write_bytes(raw)
-                    from motion import foot_roll as FR
-                    FR.attach_transitions(M,stage,root)
+                    # The auxiliary contact pass has no output without an
+                    # actual typed raised-heel request. Do not traverse all
+                    # request/contact geometry for unrelated hard actions.
+                    if any(r.get("verb")=="elevated_step" and ((r.get("params") or {}).get("elevated_step") or {}).get("format")=="elevated-step-3" for r in stage["requests"]):
+                        from motion import foot_roll as FR
+                        FR.attach_transitions(M,stage,root)
                     findings=[]
                     for checker in (temporal,support,grasp):
                         findings.extend(checker.check(M,base=root))
