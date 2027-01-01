@@ -104,6 +104,7 @@ class Tests(unittest.TestCase):
                     elif mode=='ordinary-auxiliary-paint':o['path']='ordinary-auxiliary-paint.png'
                     elif mode=='visual-video':o['path']=f'visual-{v.rate}.mov'
                     elif mode=='observed-render':o['path']='observed-render.json'
+                    elif mode=='semantic-review-job-set':o['path']=f'semantic-review-{v.rate}.json'
                     elif mode=='intent':o['path']=f'mux-intents/{v.rate}/final-mux-intent.json'
                     elif mode=='master':o['path']=f'masters/{v.rate}/master.mov'
                     if mode not in ('jobs','returns'):

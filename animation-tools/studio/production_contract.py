@@ -292,6 +292,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             k.update({'local-sfx-stem-report':1,'local-sfx-master':1,'local-sfx-stem-pcm':1} if sound_mode=='local-sfx' else {'sound-worker-report':1,'sound-master':1,'sound-worker-pcm':1})
             mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,rate=f,workers=('film/mux_coordinator.py',),exact_parents=k)
             r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_coordinator.py',),exact_parents={**k,'final-mux-intent':1})
+            r(f'semantic-review-jobs@{f}','visual-qc','semantic-review-job-set',direct=(f'film@{f}',),rate=f,mode='diagnostic',optional=True,workers=('film/semantic_jobs_record.py',),exact_parents={'film':1})
     # No invented release stage. Actual last film gates and existing
     # studio/run.py --release are the only release boundary.
     # Check the canonical dependency graph itself for omissions/cycles.
@@ -336,7 +337,7 @@ GATE_FLOOR={
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
  'ordinary-auxiliary-design':{'ordinary-auxiliary-design'},'ordinary-auxiliary-recipe':{'ordinary-auxiliary-recipe','ordinary-auxiliary-authority','ordinary-auxiliary-design-review'},'ordinary-auxiliary-paint':{'ordinary-auxiliary-paint','ordinary-auxiliary-art-review'},
  'video':{'delivered'},'rendered':{'rendered'},'native-render-observer-capability':{'native-render-capability','native-render-capability-review'},'native-render-visible-acquisition':{'native-visible-acquisition'},'native-render-frame-observation':{'independent-observation'},'native-render-visible-mask':{'observer-delivery'},'native-render-amodal-job':{'amodal-work-order','native-amodal-packet-review'},'native-render-amodal-mask':{'independent-amodal'},'native-render-empty-plate':{'plate-replay'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
- 'coverage':{'coverage-file'},'chapter-coverage':{'chapter-coverage-replay'},
+ 'semantic-review-job-set':{'semantic-jobs','semantic-review-queue-ack','dispatch'},'coverage':{'coverage-file'},'chapter-coverage':{'chapter-coverage-replay'},
 }
 from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
@@ -445,6 +446,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='native-visible-acquisition':return 'native-render-visible-acquisition'
     if role=='native-frame-observation':return 'native-render-frame-observation'
     if role.startswith('visual-video@'):return 'visual-video'
+    if role.startswith('semantic-review-jobs@'):return 'semantic-review-job-set'
     if role=='observed-render':return 'observed-render'
     if role=='narration':return 'narration-set'
     if role=='reviewed-narration-timing':return role

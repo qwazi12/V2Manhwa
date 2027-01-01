@@ -292,7 +292,7 @@ ROUTES={
  IB.EXE_KIND:{'source-record':(IB.executable_gate,BSCODE)},
  IB.KIND:{'backend':(IB.backend_gate,BSCODE)},
  'capability-preflight':{'inventory':(CAP.gate,['studio/capability_record.py','studio/capability_preflight.py','studio/project_factory.py','motion/stage.py','motion/actions.py','world/source_state_effects.py'])},
- 'semantic-review-job-set':{'semantic-jobs':(SJR.gate,['film/semantic_jobs_record.py','film/semantic_review_jobs.py','film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','studio/manifest.py'])},
+ 'semantic-review-job-set':{'semantic-jobs':(SJR.gate,['film/semantic_jobs_record.py','film/semantic_review_jobs.py','film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','studio/manifest.py']),'dispatch':(SJR.dispatch,['film/semantic_jobs_record.py','film/semantic_review_jobs.py','film/semantic_on_record.py','studio/semantic_witness.py','studio/art_terminal_verifier.py','studio/media_authority.py','studio/manifest.py'])},
  'narration-source-audio':{'source-audio':(NTR.audio_gate,['narration/timing_record.py','narration/align.py','world/state_gate.py','studio/manifest.py'])},
  NRW.KIND:{'reviewed-timing':(NRW.gate,['narration/source_review.py','finish/speech_performance.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py','world/source_state_effects.py','finish/sound_master.py','studio/manifest.py','plan/planner.py','world/state_gate.py'])},
  'narration-plan-timing':{'timing':(NTR.timing_gate,['narration/timing_record.py','narration/align.py','narration/plan_timing.py','plan/planner.py','world/state_gate.py','studio/manifest.py'])},

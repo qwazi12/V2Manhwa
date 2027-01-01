@@ -84,6 +84,10 @@ def declaration(mode,sid,params):
         else:
             need(set(params)=={'output_id'},'exact optical part observation output');o=dict(id=params['output_id'],kind=mode,path=OPART.PATH);OPART.declaration(o)
         return RUN.OPTICAL_PARTS_WORKER,'quality',[o]
+    if mode==RUN.SEMANTIC_REVIEW_MODE:
+        from film import semantic_jobs_record as SJR
+        need(set(params)=={'output_id','fps'},'exact semantic review roster request')
+        return RUN.SEMANTIC_REVIEW_WORKER,'visual-qc',[SJR.declaration(params['output_id'],params['fps'])]
     if mode in RUN.ENV_ART_JOBS_MODES+RUN.ENV_ART_RETURN_MODES:
         from world import environment_art_jobs as EJ,environment_art_returns as ER
         if mode in RUN.ENV_ART_JOBS_MODES:
@@ -440,6 +444,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode in ('reviewed-sfx-binding',RUN.NARRATOR_BODY_MODE) else 'candidate' if mode==RUN.NARRATOR_BODY_CANDIDATE else mode],makes=makes,retries=0)
+        if mode==RUN.SEMANTIC_REVIEW_MODE:
+            need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
         if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
