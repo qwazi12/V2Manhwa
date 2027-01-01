@@ -462,6 +462,8 @@ def create(spec_bytes,spec_sha256,home):
             PTI.attach(s,project,setup,home,source_stage)
             DWI.attach(s,project,setup,home,source_stage)
             TLI.attach(s,project,home,source_stage,raws,scene_prediction,predicted_jobs if scene_prediction else None)
+            from studio import typed_scene_discovery as TSD
+            TSD.attach_model(s,source_stage)
             return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,department_orders_sha256=order_hash,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None,source_asset_requirements=asset_requirements,source_asset_binding_stage=AB.KIND if given_assets is not None else None,source_design_work_stage=SAS.WORK if source_authority else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
     need((s.get('typed_scene_source_authority') is None or s.get('typed_scene_source_authority') is False) and s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'typed scene source authority only for exact source-local original story scene route')
     need(s.get('typed_scene_assets') is None,'typed scene assets only supported for independently compared original source scene route')

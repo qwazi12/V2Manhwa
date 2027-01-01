@@ -85,7 +85,7 @@ def _roster(graph,sids,rows,grant):
     need(all(row in grant['stages'] for row in required), 'private producer outside current owner scope')
 
 
-def _records(graph,sids,fields,records,source):
+def _records(graph,sids,fields,records,source,*,extra=()):
     """Compare actual selected/guard ancestry and every immutable source pin."""
     from studio.chapter_registered_continuation import visual_lineage
     by,out,_,_,selected,guards = graph
@@ -106,7 +106,7 @@ def _records(graph,sids,fields,records,source):
             path = Path(a['path']).parts
             need(path[:2]==('.store',sid) and '..' not in path
                  and path[3:]==Path(o['path']).parts, 'different registered worker output')
-    ids = [fields['metric_work'],*fields['metric_documents']]
+    ids = [fields['metric_work'],*fields['metric_documents'],*extra]
     products = visual_lineage(ids,records,pins,owners,by,selected,guards)
     need(set(products)=={i for i,(_,o) in owners.items() if not o.get('source')},
          'missing producer in current local metric ancestry')
@@ -199,7 +199,8 @@ def after_run(m,project,home,project_path,base_sha,stages):
             CEL.approved(None,m,[fields['metric_work'],*fields['metric_documents']])
             MA.active(SP.M.MODE)
             if not plan['requests']:
-                return CA.held('local layout stages already declared; independent reviews and returns required')
+                from studio import typed_scene_discovery as TSD
+                return TSD.after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs,plan)
             phase = 'current graph changed or exact append-only layout proposal could not be stored'
             successor = CA.store_next(project_path,plan['project'],base_sha)
             return dict(format=CA.FORMAT,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',
