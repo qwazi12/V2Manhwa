@@ -306,3 +306,5 @@ REGISTRY=[dict(id=i,family='swept-body',purpose=p,applies_to=['studio'],inputs=[
 
 # Exact source authority is independently replayed, not a test-suite waiver.
 REGISTRY[1].update(checker='world/swept_body_authority.py:authority_gate',controls=['swept_body_authority:test_two_actual_native_synthetic_outer_clearance_controls','swept_body_authority:test_local_joint_material_union_never_waives_distal_or_entire_pair'],faults=['swept_body_authority:test_missing_foreign_and_stale_source_bounds_and_fixture_refused','swept_body_authority:test_disposable_signature_scope_and_separate_roles','swept_body_authority:test_guard_only_roster_and_source_root','swept_body_authority:test_actual_wrapper_keeps_missing_and_synthetic_source_held'])
+
+REGISTRY[1]['faults'].append('swept_contact_route:test_exact_source_root_grant_circularity_two_native_sources')
