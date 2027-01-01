@@ -614,8 +614,12 @@ def add_things(E, plan, pack):
         E.add(r.get('id'), 'terrain', source='movement')
         if r.get('material'):
             E.add(f"{r.get('id')}/{r['material']}", 'material', source='movement')
+    # Native physical static is a transform classification, not a source
+    # narrative entity kind. A fixed/at-rest clock is still its same prop.
+    native_props={r['id'] for r in rows_of(plan.get('entities')) if r.get('kind')=='prop'} if plan.get('format')=='plan-2' and (pack.get('movement') or {}).get('format')=='motion-3' else set()
+    native_things=set((pack.get('movement') or {}).get('things',{})) if native_props else set()
     for r in E.M.objects:
-        E.add(r.get('id'), 'environment' if r.get('static') else 'prop', source='movement')
+        E.add(r.get('id'), 'prop' if r.get('id') in native_props & native_things else 'environment' if r.get('static') else 'prop', source='movement')
     world = pack.get('world') or {}
     for part, default in (('places', 'environment'), ('entities', None), ('lights', 'light')):
         for r in rows_of(world.get(part)):
@@ -1057,10 +1061,11 @@ def not_current(f, o, rule, files):
     return ''
 
 
-def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_sound=None):
+def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_sound=None, native_motion=None):
     """OBL-02: hold findings to the obligations of generate(). Every obligation comes back with a state, its units and the reasons"""
     registry = registry or REG.Registry()
-    answers,consumed,cue_ids=native_sound or ({},{},set());used_consumed=set()
+    answers,consumed,cue_ids=native_sound or ({},{},set());motion_answers,motion_consumed=native_motion or ({},{});used_consumed=set()
+    consumed={**(consumed if isinstance(consumed,dict) else {}),**motion_consumed}
     excused, accepted, refused = apply_waivers(plan, trust, ledger)
     problems = [problem('REGISTRY FAULT', f['entity'], f"{f['code']}: {f['observed']}") for f in registry.faults] + list(plan['problems']) + refused
     ids = {e['id'] for e in plan['entities']}
@@ -1085,7 +1090,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
             problems.append(problem('UNREADABLE FINDING', str(f)[:60], 'it is not a record with one rule, one entity, and a verdict of PASS, FAIL or NEEDS REVIEW'))
             continue
         original=consumed.get(f['key']) if isinstance(consumed,dict) and isinstance(f.get('key'),str) else None
-        if original is not None and f.get('gate')==('listening' if f['rule'].startswith('SML-') else 'soundtrack') and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
+        if original is not None and f.get('gate')==({'SML':'listening','TMP':'temporal','SUP':'support','GRP':'grasp'}.get(f['rule'].split('-')[0],'soundtrack')) and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
             used_consumed.add(f['key']);continue
         said, who, label = f['verdict'], f.get('entity'), f"{f.get('rule')} on {f.get('entity')}"
         rule = registry.qualify(f.get('rule'), f.get('gate'))
@@ -1125,6 +1130,13 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
     rows=[]
     for o in plan['obligations']:
         key=(o['rule'],o['entity']);ordinary=given.get(key,[])
+        if o.get('native_motion_scope'):
+            a=motion_answers.get(key)
+            if a and not ordinary and set(a['original_keys'])<=used_consumed:
+                rows.append(dict(o,state=REVIEW if o['gaps'] else MET,judged=len(o['units']),reviewed=0,excused=0,missing=[],extra=[],duplicate=[],why=list(o['gaps']) or ['exact current native independent physical checker scope'],original_keys=a['original_keys']));continue
+            q=settle(o,ordinary,set(),registry.by_id.get(o['rule']),plan['files'],plan['seen'])
+            if q['state']==MET:q=dict(q,state=REVIEW,why=q['why']+['native aggregate evidence lacks an exact named scoped measurement'])
+            rows.append(q);continue
         if o['entity'] in cue_ids and ((o['kind']=='sound-cue' and o['rule'] in _NATIVE_CUE_RULES) or (o['kind']=='export' and o['rule'] in _NATIVE_EXPORT_RULES)):
             # Native scope is one independently judged cue, preserving its
             # original expected movement timing separately. A generic waiver
@@ -1758,7 +1770,10 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         pack = projection['pack']
         plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
         plan['problems'] += pack['found']
-        result = reconcile(plan, optical_coverage_findings(pack, projection['findings']), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy))
+        from studio import native_motion_coverage as NM
+        plan,ma,mc,mn=NM.current(m,project,pack,plan,registry,policy,projection['findings'])
+        result = reconcile(plan, optical_coverage_findings(pack, projection['findings']), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy),native_motion=(ma,mc))
+        result['native_physical_absent_scopes']=mn
         if 'native_role_selection' in pack:result['native_role_selection']=pack['native_role_selection']
         result['native_policy_evidence'] = projection['policy_rows']
         result['native_policy_blockers'] = projection['policy_blockers']
