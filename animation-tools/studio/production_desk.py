@@ -268,8 +268,8 @@ class Desk:
             rec=[dict(r,stage=st,requires_new_project_scope_config=True,execution_authorized=False) for r,st in zip(z['proposed'],added)]
             # Proposed records already carry execution_authorized: False; avoid
             # duplicate keyword expansion in Python and never upgrade authority.
-            out=dict(**base,state='RECOMMENDATIONS_ONLY' if rec else 'CURRENT_INPUTS_HELD_OR_MISSING',artifact=artifact,roster=z['roster'],scenes=z['scenes'],recommendations=rec,
-                     candidate_project_sha256=PC.sha(PC.canon(z['project'])) if rec else None,holds=z['holds'])
+            out=dict(**base,state='RECOMMENDATIONS_ONLY' if rec or z.get('project_scope_alignment') else 'CURRENT_INPUTS_HELD_OR_MISSING',artifact=artifact,roster=z['roster'],scenes=z['scenes'],global_scene_source_work=z.get('global_scene_source_work',[]),project_scope_alignment=z.get('project_scope_alignment'),recommendations=rec,
+                     candidate_project_sha256=PC.sha(PC.canon(z['project'])) if rec or z.get('project_scope_alignment') else None,holds=z['holds'])
         q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'department recommendation source or Manager changed; refresh')
         return out
 

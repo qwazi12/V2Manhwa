@@ -319,7 +319,7 @@ POLICY=dict(
   'finite-world-occlusion-candidate':{'finite-occlusion':'finite-world-occlusion-candidate-3'},
   'ordinary-prop-scene-frame-acquisition':{'scene-acquisition':'ordinary-prop-scene-bridge-3'},
   'ordinary-prop-scene-frame-proof':{'scene-frame':'ordinary-prop-scene-bridge-3'},
-  'department-work-roster':{'department-roster':'department-work-roster-record-4'},
+  'department-work-roster':{'department-roster':'department-work-roster-record-5'},
   'ordinary-prop-playback-jobs':{'playback-jobs':'ordinary-prop-playback-2','ordinary-prop-audiovisual-review':'ordinary-prop-audiovisual-review-2'},
   'ordinary-prop-playback-review':{'playback-review':'ordinary-prop-playback-2'},
   'ordinary-prop-owner-review-work-order':{'owner-review-preparation':'ordinary-prop-playback-2'},

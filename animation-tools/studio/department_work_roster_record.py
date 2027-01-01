@@ -8,7 +8,7 @@ from studio import source_normalization as SN,role_output as RO
 from motion import worker as W
 from finish import production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
-WORKER='studio/department_work_roster_record.py';KIND='department-work-roster';MODE=KIND;RULES='department-work-roster-record-4'
+WORKER='studio/department_work_roster_record.py';KIND='department-work-roster';MODE=KIND;RULES='department-work-roster-record-5'
 need=PC.need
 def declaration(i):
     need(PC.AD.ident(i),'invalid department work roster id');return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))

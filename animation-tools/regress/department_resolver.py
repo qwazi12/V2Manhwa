@@ -111,10 +111,19 @@ class Tests(unittest.TestCase):
         bad=copy.deepcopy(self.p);bad['stages'].append(copy.deepcopy(bad['stages'][0]));c=Ctx(ROOT,bad,m.file(DR.KIND),m=m,id=DR.KIND);self.assertRaises(ValueError,D.resolve,c,self.home)
         m.file(s).write_bytes(text.encode()+b' ');self.assertRaises(ValueError,D.resolve,self.ctx(DR.KIND),self.home)
     def test_multiscene_has_no_global_role_adoption(self):
-        from regress.typed_story_scene_assembly import B,pair
+        from regress.typed_story_scene_assembly import B
+        self.multiscene(B,False)
+    def test_multiscene_source_first_operator(self):
+        from regress.typed_story_scene_assembly import A,B
+        for text in (A,B):self.multiscene(text,True)
+    def multiscene(self,text,authority):
+        from regress.typed_story_scene_assembly import pair
         from plan import story_scene_assembly as SA,story_scene_jobs as SJ,story_scene_join as SC,story_scene_record as TA,story_scene_jobs_record as TJ,story_scene_join_record as TC
-        self.setup();m=self.m;S,R,C,files,reg=pair(B);P=PP.make(S,reading=R,delivery_rates=(24,48,60));review=RD.review(P,self.people['reader'],'exact independent disposable source review')
-        s=self.source('source',B.encode());self.raw_stage('source',[s]);ai=[self.source('reader-'+str(i),v) for i,v in enumerate(files)];self.raw_stage('reader-first',[ai[0]]);self.raw_stage('reader-second',[ai[1]])
+        from series import scene_asset_source as SAS,original_source_record as OS
+        self.setup();m=self.m
+        if authority:self.p['source']['origin']=OS.ORIGIN
+        S,R,C,files,reg=pair(text);P=PP.make(S,reading=R,delivery_rates=(24,48,60));review=RD.review(P,self.people['reader'],'exact independent disposable source review')
+        s=self.source('source',text.encode());self.raw_stage('source',[s]);ai=[self.source('reader-'+str(i),v) for i,v in enumerate(files)];self.raw_stage('reader-first',[ai[0]]);self.raw_stage('reader-second',[ai[1]])
         rg=self.source('register',reg);self.raw_stage('register',[rg]);rr=self.source('review',review);self.raw_stage('review',[rr]);att=RA.create(m,s,rg,ai,rr,[self.people['reader-a'],self.people['reader-b']],self.people['reader']);at=self.source('attestation',att);self.raw_stage('attestation',[at]);self.grant()
         n=self.artifact('story-source','story-source',SN.derive_source(SN._rows(m,[s]),s),[s],'normalize-source','studio/source_normalization.py','intake');ids=[s,n,*ai,rg,rr,at]
         normalized=SN.derive_reading(SN._rows(m,ids),s,n,ai,rg,rr);r=self.artifact('story-reading','story-reading',normalized,ids,'normalize-reading','studio/source_normalization.py','planning')
@@ -123,5 +132,40 @@ class Tests(unittest.TestCase):
         for module,selected in [(TA,[n,r]),(TJ,[TA.KIND]),(TC,[TJ.KIND]),(DR,[TC.KIND,pr])]:
             made=module.declaration(module.KIND);self.p['stages'].append(dict(id=module.KIND,department='planning',needs=[self.owner[i] for i in selected],inputs=selected,diagnostic=True,run=['{py}',module.WORKER,module.MODE],makes=[made]));folder=self.out/'.staging'/('fixture-'+str(os.getpid()))/(module.KIND+'-1');folder.mkdir(parents=True)
             module.stage_metadata(m,ROOT,self.p,selected,[],folder,made,code_only=False);f=self.out/made['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((folder/made['path']).read_bytes());m.register(module.KIND,module.KIND,made['path'],parents=selected,draft=True);self.owner[module.KIND]=module.KIND
-        z=D.resolve(self.ctx(DR.KIND),self.home);self.assertEqual(len(z['scenes']),2);self.assertFalse(z['proposed']);self.assertTrue(all(r['state']=='SCENE_LOCAL_ADOPTION_REQUIRED' and not r['bindings'] for s in z['scenes'] for r in s['roles']))
+        self.witness(n);self.witness(r)
+        before=copy.deepcopy(m.d);z=D.resolve(self.ctx(DR.KIND),self.home);self.assertEqual(len(z['scenes']),2);self.assertTrue(all(r['state']=='SCENE_LOCAL_ADOPTION_REQUIRED' and not r['bindings'] for s in z['scenes'] for r in s['roles']))
+        self.assertEqual(before,m.d);global_rows={q['role']:q for q in z['global_scene_source_work']}
+        if not authority:
+            self.assertFalse(z['proposed']);self.assertTrue(all(x['state']=='EXACT_ORIGINAL_SOURCE_RIGHTS_REQUIRED' for x in global_rows.values()));return
+        self.assertEqual(global_rows[SAS.SOURCE]['state'],'METADATA_DECLARATION_ONLY');self.assertEqual(global_rows[SAS.WORK]['state'],'WAIT_CURRENT_SOURCE_AUTHORITY')
+        # An already signed exact original source grant can support a proposed
+        # project-origin alignment; does not edit project or source grant.
+        stale_project=copy.deepcopy(self.p);stale_project['source']['origin']='old generic project source label'
+        aligned=D.resolve(Ctx(ROOT,stale_project,m.file(DR.KIND),m=m,id=DR.KIND),self.home)
+        self.assertEqual(aligned['project_scope_alignment']['to_origin'],OS.ORIGIN)
+        self.assertEqual(aligned['project']['source']['origin'],OS.ORIGIN)
+        self.assertEqual([x['role'] for x in aligned['proposed']],[SAS.SOURCE])
+        self.assertFalse(aligned['project_scope_alignment']['source_grant_changed']);self.assertEqual(before,m.d)
+        self.assertEqual(stale_project['source']['origin'],'old generic project source label')
+
+        self.assertEqual([x['role'] for x in z['proposed']],[SAS.SOURCE]);self.assertFalse(z['execution_authorized']);self.assertNotIn(SAS.SOURCE,m.d['artifacts'])
+        from unittest.mock import patch
+        with patch.object(GS,'witness',lambda _m:lambda *_:None):
+            held=D.resolve(self.ctx(DR.KIND),self.home)
+        self.assertFalse(held['proposed']);self.assertEqual(held['global_scene_source_work'][0]['state'],'BOUND_NEEDS_REVIEW')
+        # Explicitly adopt the proposed metadata graph in the fixture only;
+        # actual source work stage remains independent current gate replay.
+        for mode in SAS.MODES:
+            self.p=z['project'];st=self.p['stages'][-1];self.assertEqual(st['id'],mode);made=st['makes'][0]
+            folder=self.out/'.staging'/('fixture-'+str(os.getpid()))/(mode+'-1');folder.mkdir(parents=True)
+            SAS.stage_metadata(m,ROOT,self.p,st['inputs'],[],folder,made,mode=mode,code_only=False)
+            f=self.out/made['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((folder/made['path']).read_bytes());m.register(mode,mode,made['path'],parents=st['inputs'],draft=False);self.owner[mode]=mode;self.witness(mode)
+            z=D.resolve(self.ctx(DR.KIND),self.home);self.assertEqual(z['global_scene_source_work'][0]['state'],'CURRENT_COMPATIBLE')
+            if mode==SAS.SOURCE:self.assertEqual([x['role'] for x in z['proposed']],[SAS.WORK])
+            else:
+                self.assertFalse(z['proposed']);self.assertEqual(z['global_scene_source_work'][1]['state'],'CURRENT_COMPATIBLE')
+                self.assertTrue(all(x['state']=='SCENE_LOCAL_ADOPTION_REQUIRED' for s in z['scenes'] for x in s['roles']))
+        # Current non-draft source/work artifacts do not establish any
+        # approved actor adoption, rig calibration or physical scene state.
+        self.assertFalse(z['execution_authorized']);self.assertTrue(z['production_blocking'])
 if __name__=='__main__':unittest.main(verbosity=2)

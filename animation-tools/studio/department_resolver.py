@@ -77,6 +77,68 @@ def known_scope(m,base):
     known={k:v for k,v in known.items() if v}
     return known
 
+def resolve_scene_source_work(c,m,roster,graph,home,by,outs,selected,guards):
+    """Global source-only work may be proposed from current original rights.
+    All scene-local production role adoption remains separately held.
+    """
+    from series import scene_asset_source as SAS,original_source_record as OS
+    from studio import source_normalization as SN,department_graph as DG,production_desk as DESK,policy as PL,run as RUN
+    import gateset as GS
+    known=roster['known_context'];si=known['source-normalized']['id'];ri=known['reading-comparison']['id']
+    need(pin(m,si)==known['source-normalized'] and pin(m,ri)==known['reading-comparison'],'current multi-scene source context changed')
+    raw=SN._direct(m,si);need(len(raw)==1 and raw[0] in SN._direct(m,ri) and si in SN._direct(m,ri),'exact selected original source/read scope absent')
+    root=raw[0];need(m.d['artifacts'][root]['kind']=='data','original raw source not declared data')
+    owner={o['id']:i for i,rows in outs.items() for o in rows}
+    expected={SAS.SOURCE:[root,si,ri]};rows=[];proposed=[];current=None;alignment=None
+    if m.d['source'].get('origin')==OS.ORIGIN and graph.get('source',{}).get('origin')!=OS.ORIGIN:
+        old=copy.deepcopy(graph.get('source',{}));graph=copy.deepcopy(graph);graph['source']={**old,'origin':OS.ORIGIN}
+        alignment=dict(from_origin=old.get('origin'),to_origin=OS.ORIGIN,source_event=m.d['source']['event'],requires_new_project_scope_config=True,execution_authorized=False,source_grant_changed=False)
+    def blockers(ids):
+        b=m.problems(ids,PL.POLICY)+m.unwitnessed(ids,PL.POLICY,GS.witness(m))
+        return [x['code']+' '+x['artifact']+'/'+str(x.get('gate')) for x in b]
+    for mode in SAS.MODES:
+        found=[o['id'] for st in by.values() for o in st.get('makes',[]) if o.get('kind')==mode]
+        row=dict(role=mode,state='HOLD',bindings=[],request=None,blockers=[],execution_authorized=False)
+        rows.append(row)
+        if m.d['source'].get('origin')!=OS.ORIGIN:
+            row['state']='EXACT_ORIGINAL_SOURCE_RIGHTS_REQUIRED';row['blockers']=['explicit current owner original-typed-story source grant and project scope required; no source permission is inferred'];continue
+        if len(found)>1:
+            row['state']='AMBIGUOUS_SOURCE_WORK_DECLARATION';row['blockers']=['multiple declared source work outputs; independently select one exact current source role'];continue
+        if mode==SAS.WORK and current is None:
+            row['state']='WAIT_CURRENT_SOURCE_AUTHORITY';row['blockers']=['source-only authority must first be independently witnessed on the exact current source'];continue
+        want=expected[mode] if mode==SAS.SOURCE else [current]
+        b=blockers(want)
+        if b:
+            row['state']='BOUND_NEEDS_REVIEW';row['blockers']=b;continue
+        if found:
+            i=found[0];sid=owner[i];row['bindings']=[sid]
+            if set(selected[sid])!=set(want) or guards[sid]:
+                row['state']='BOUND_BUT_BLOCKED';row['blockers']=['foreign or guard-only source work role selection'];continue
+            if i not in m.d['artifacts']:
+                row['state']='DECLARED_WAITING_CURRENT_OUTPUT';continue
+            a=m.d['artifacts'][i]
+            if a['kind']!=mode or a['draft'] or set(direct(m,i))!=set(want) or any(m.d['artifacts'][p['id']]['kind']!='code' for p in a.get('guard_parents',[])):
+                row['state']='BOUND_BUT_BLOCKED';row['blockers']=['current registered source work lineage differs from declared selected source'];continue
+            b=blockers([i])
+            if not b:
+                q=SAS.gate(GS.Ctx(c.root,c.project,m.file(i),m=m,id=i))
+                if [x['verdict'] for x in q]!=['PASS']:b=['exact current source work replay refused']
+            if b:row['state']='BOUND_NEEDS_REVIEW';row['blockers']=b;continue
+            row['state']='CURRENT_COMPATIBLE';row['authority']='SOURCE_ONLY_NO_ART_OR_WORKER_APPROVAL'
+            if mode==SAS.SOURCE:current=i
+            continue
+        if mode in by or mode in m.d['artifacts']:
+            row['state']='SOURCE_WORK_ID_COLLISION';row['blockers']=['exact source work identity already occupied'];continue
+        need(all(i in owner for i in want),'source work selected root is not declared in this project')
+        request=dict(id=mode,mode=mode,needs=list(dict.fromkeys(owner[i] for i in want)),inputs=want,params={'output_id':mode})
+        try:
+            z=DG.extend(graph,[request],home)['project'];st=z['stages'][-1];need(not RUN.media_stage(st) and all(DESK.safe_metadata(o) for o in st['makes']),'source design work declaration is not safe metadata')
+        except (ValueError,KeyError,TypeError) as e:
+            row['state']='BOUND_BUT_BLOCKED';row['blockers']=[str(e)[:240]];continue
+        graph=z;row['state']='METADATA_DECLARATION_ONLY';row['request']=request
+        proposed.append(dict(role=mode,scene='global-source',request=request,execution_authorized=False))
+    return graph,rows,proposed,alignment
+
 def resolve(c,home):
     from studio import department_work_roster_record as DR,department_work_roster as DW,production_contract as PC,department_graph as DG,production_desk as DESK,policy as PL,run as RUN
     import gateset as GS
@@ -90,6 +152,9 @@ def resolve(c,home):
     # Exact current project bytes can only differ via returned graph, never
     # mutate the provided project/manifest or register a hypothetical output.
     known=known_scope(m,roster['known_context']) if any(s['scene']=='single-world' for s in roster['scenes']) else {};scenes=[];proposed=[];graph=copy.deepcopy(project)
+    global_source_work=[];scope_alignment=None
+    if roster.get('cross_scene') is not None:
+        graph,global_source_work,extra,scope_alignment=resolve_scene_source_work(c,m,roster,graph,home,by,outs,selected,guards);proposed.extend(extra)
     for scene in roster['scenes']:
         rolemap={r['role']:r for r in scene['roles']};local=scene['scene'];res={};binding={};used={}
         def shape(role,i):
@@ -322,6 +387,6 @@ def resolve(c,home):
             graph=new;z['request']=request;z['state']='METADATA_DECLARATION_ONLY';proposed.append(dict(role=role,scene=local,request=request,execution_authorized=False))
         scenes.append(dict(scene=local,turn_force_scope=turn,seat_force_scope=seat,roles=list(res.values())))
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d and m.source_ok(),'current manifest changed during role resolution')
-    return dict(format=FORMAT,roster=pin(m,c.id),source_event=m.d['source']['event'],project_sha256=W.sha(W.canon(project)),manifest_revision=m.d['rev'],scenes=scenes,proposed=proposed,project=graph,production_blocking=True,execution_authorized=False,
+    return dict(format=FORMAT,roster=pin(m,c.id),source_event=m.d['source']['event'],project_sha256=W.sha(W.canon(project)),manifest_revision=m.d['rev'],scenes=scenes,global_scene_source_work=global_source_work,project_scope_alignment=scope_alignment,proposed=proposed,project=graph,production_blocking=True,execution_authorized=False,
         authority='DECLARATIONS_ONLY_EXISTING_INPUT_WITNESSES_NO_LEASE_OR_WORKER_EXECUTION',
         holds=['new coordinator code closure must be registered and exact owner source scope refreshed before any later run','all actual worker/gate checks and independent review remain mandatory'])
