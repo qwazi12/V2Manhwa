@@ -144,6 +144,9 @@ def main(argv=None):
     if argv[:1]==['sound-reuse-desk']:
         from studio import sound_reuse_desk
         return sound_reuse_desk.main(argv[1:])
+    if argv[:1]==['design-independent-review']:
+        from studio import design_independent_review_work_order
+        return design_independent_review_work_order.main(argv[1:])
     if argv[:1]==['design-owner-review']:
         from studio import design_owner_work_order
         return design_owner_work_order.main(argv[1:])

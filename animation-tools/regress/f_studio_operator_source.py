@@ -35,4 +35,14 @@ class Tests(unittest.TestCase):
             if mode=='submit':args+=['--decision','decision.json','--decision-sha256','d'*64,'--owner-principal','test-only','--owner-key','/nonexistent']
             with patch.object(DOW,'main',return_value=3) as handler:
                 self.assertEqual(APP.main(['design-owner-review',*args]),3);handler.assert_called_once_with(args)
+    def test_manual_independent_design_cli_exact_forward(self):
+        from studio import design_independent_review_work_order as DIW
+        base=['--project','fixture.json','--project-sha256','a'*64,'--manifest','manifest.json','--manifest-sha256','b'*64,'--artifact','design','--media-authorization','scope.json','--media-authorization-sha256','c'*64]
+        for phase in ('packet','observation'):
+            for mode in ('request','decision-template','submit'):
+                args=[mode,'--phase',phase,*base]
+                if mode!='request':args+=['--request','request.json','--request-sha256','d'*64,'--submission','submission.json','--submission-sha256','e'*64]
+                if mode=='submit':args+=['--decision','decision.json','--decision-sha256','f'*64,'--reviewer-principal','test-only','--reviewer-key','/nonexistent']
+                with patch.object(DIW,'main',return_value=3) as handler:
+                    self.assertEqual(APP.main(['design-independent-review',*args]),3);handler.assert_called_once_with(args)
 if __name__=='__main__':unittest.main(verbosity=2)
