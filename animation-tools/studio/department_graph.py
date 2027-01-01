@@ -18,6 +18,7 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'local-sfx-plan':(RUN.LOCAL_SFX_WORKER,'sound','local-sfx-mix-plan','sound/local-mix-plan/local-sfx-mix-plan.json'),
  'original-source':(RUN.ORIGINAL_SOURCE_WORKER,'intake','original-story-source-record','original-source-record.json'),
  'design-jobs':(RUN.DESIGN_JOB_WORKER,'character-design','design-job-set','design-jobs.json'),
  'design-art-jobs':(RUN.DESIGN_ART_WORKER,'character-design','design-art-job-set','design-art-jobs.json'),
@@ -74,7 +75,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         if mode in ('intent','master'):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
-        st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,mode],makes=makes,retries=0)
+        st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else mode],makes=makes,retries=0)
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
