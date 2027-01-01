@@ -214,11 +214,9 @@ Draw the character once in every used cell, replacing the mannequin: the same po
 
 
 def codex(work, guide_sheet_file, refs, prompt, size):
-    """the real drawer: one Codex call with the image tool; returns the picture's path or raises"""
-    from common import ask
-    out = Path(work) / 'drawn.png'; out.unlink(missing_ok=True); ask(work, 'draw', None, prompt, [guide_sheet_file] + list(refs), draw=True)
-    if not out.is_file(): raise RuntimeError('no picture came back')
-    return out
+    """Retired direct drawer; registered production transport is mandatory."""
+    from common import LEGACY_PROVIDER_BLOCK
+    raise RuntimeError(LEGACY_PROVIDER_BLOCK)
 
 
 def do_sheet(S, out, drawer, drawer_name, cache, tries, dry, anchor=None):
@@ -290,7 +288,10 @@ def do_sheet(S, out, drawer, drawer_name, cache, tries, dry, anchor=None):
 
 def run(jobs, out, drawer=None, drawer_name='codex', cache=None, workers=1, tries=2, limit=None, dry=False):
     """all the sheets of the selected jobs. Returns the report (also written to OUT/worker-report.json and cels.json)"""
-    out = Path(out); out.mkdir(parents=True, exist_ok=True); drawer = drawer or codex; t0 = time.perf_counter(); SS = sheets(jobs); left = SS[limit:] if limit else []; SS = SS[:limit] if limit else SS; _hash.clear()
+    if drawer is None or drawer is codex:
+        from common import LEGACY_PROVIDER_BLOCK
+        raise RuntimeError(LEGACY_PROVIDER_BLOCK)
+    out = Path(out); out.mkdir(parents=True, exist_ok=True); t0 = time.perf_counter(); SS = sheets(jobs); left = SS[limit:] if limit else []; SS = SS[:limit] if limit else SS; _hash.clear()
     G = {}
     for S in SS: G.setdefault((S['shot'], S['actor']), []).append(S)
     def lead(L):

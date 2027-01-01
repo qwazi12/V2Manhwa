@@ -1,10 +1,11 @@
-"""THE ONLY WAY TO REQUEST A CHARACTER IMAGE.  draw.py JOB.json
+"""RETIRED HISTORICAL DRAWER (disabled).  draw.py JOB.json
 JOB: {"frame","brief","refs":[max 4 images],"sheet","before","after","out","log","previous_plan"}   ("sheet","before","after","previous_plan" may be missing)
 "facts": design facts file for the gate. "start": repair this existing picture instead of drawing a new one, "start_box" its crop, "fix": faults a person confirmed [{"box","body_part","defect","correction"}].
 1 plan the bodies -> 2 plan gate (code) -> 3 draw -> 4 image gate -> 5 repair only the faulty area -> 6 gate again. Stops with nothing approved if it cannot pass."""
 import sys,json,subprocess,shutil,cv2,numpy as np
 from pathlib import Path
 from common import *
+raise SystemExit(LEGACY_PROVIDER_BLOCK)
 from plan_gate import PLAN,check
 J=json.loads(Path(sys.argv[1]).read_text()); fr=J['frame']; k=fr.replace(' ','_'); L=Path(J['log']).resolve(); W=L/'work'/k; W.mkdir(parents=True,exist_ok=True); out=Path(J['out']).resolve(); prev=json.loads(Path(J['previous_plan']).read_text()) if J.get('previous_plan') else None
 refs=[J[x] for x in('sheet','before') if J.get(x)]+J['refs']; refs=refs[:5]; errs=[]; start=J.get('start')

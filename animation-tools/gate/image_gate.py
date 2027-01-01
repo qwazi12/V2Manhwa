@@ -1,9 +1,10 @@
-"""GATE 2, after drawing. image_gate.py IMAGE FRAME_ID LOG_DIR [--box x0,y0,x1,y1] [--sheet MODEL_SHEET] [--before IMG] [--after IMG] [--plan PLAN.json]
+"""RETIRED HISTORICAL IMAGE GATE (disabled). image_gate.py IMAGE FRAME_ID LOG_DIR [--box x0,y0,x1,y1] [--sheet MODEL_SHEET] [--before IMG] [--after IMG] [--plan PLAN.json]
 AI eyes describe, code decides. Hands are cut out and enlarged, counted without telling the reader which hand to expect, and left or right is worked out from thumb and finger directions.
 PASS only if nothing is wrong AND nothing is unexplained. FAIL = redraw. REVIEW = a person must look. Only PASS is written to approved.json, tied to the exact file."""
 import sys,json,math,csv,cv2,argparse,time
 from pathlib import Path
 from common import *
+raise SystemExit(LEGACY_PROVIDER_BLOCK)
 q=argparse.ArgumentParser(); q.add_argument('image'); q.add_argument('frame'); q.add_argument('log'); [q.add_argument('--'+x) for x in('box','sheet','before','after','plan','facts')]; z=q.parse_args()
 L=Path(z.log).resolve(); W=L/'work'/z.frame.replace(' ','_'); W.mkdir(parents=True,exist_ok=True); m=cv2.imread(z.image); assert m is not None,'no image'
 if z.box: b=[float(v) for v in z.box.split(',')]; h,w=m.shape[:2]; m=m[int(b[1]*h):int(b[3]*h),int(b[0]*w):int(b[2]*w)]

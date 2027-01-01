@@ -151,13 +151,14 @@ def selected_inputs(st,made):
     return list(chosen)
 RASTER_WORKER='render/native_raster_worker.py'
 CEL_WORKER='finish/production_cel_worker.py'
+DESIGN_JOB_WORKER='assets/design_job_worker.py'
 CANDIDATE_WORKER='render/candidate_coordinator.py'
 MUX_WORKER='film/mux_coordinator.py'
-CODE_GUARD_MODES=('raster','ledger','candidate','intent','master')
+CODE_GUARD_MODES=('design-jobs','raster','ledger','candidate','intent','master')
 MEDIA_MODES=('raster','ledger','candidate','master')
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
@@ -169,6 +170,7 @@ def coordinator_mode(st):
         if (kind,name)!=expected:raise ValueError('wrong exact cel coordinator output')
     else:
         if not isinstance(st.get('inputs'),list) or not st['inputs']:raise ValueError('coordinator needs explicit selected source roles')
+        if mode=='design-jobs' and ((kind,name)!=('design-job-set','design-jobs.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design-work-order declaration')
         if mode=='raster' and (kind!='bloodshot-raster' or not isinstance(id,str) or re.fullmatch(r'native-raster-[a-f0-9]{64}',id) is None or name!='rasters/'+id+'.png'):raise ValueError('wrong exact native raster declaration')
         if mode=='ledger' and (kind,name)!=('bloodshotlayers','native-layer-ledger.json'):raise ValueError('wrong exact native ledger declaration')
         if mode=='candidate' and (kind,name)!=('bloodshot-render-candidate','candidate/render-candidate.json'):raise ValueError('wrong exact Bloodshot candidate declaration')
@@ -181,6 +183,9 @@ def coordinator_execution(mode):
     return {'raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
 def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
+    if mode=='design-jobs':
+        from assets import design_job_worker as worker
+        return worker.run_jobs(m,R,project,selected,guards,output,declared=declared,code_only=False)
     if mode in ('jobs','returns'):
         from finish import production_cel_worker as worker
         return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False)
