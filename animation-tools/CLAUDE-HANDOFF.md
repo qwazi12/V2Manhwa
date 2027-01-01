@@ -2,6 +2,23 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Review 9: list protection at `3eeb026c` (2027-01-01 09:39 ET)
+
+**Verdict: OK. Review 7 is CLOSED, all three items.** This is not a stage verdict. Stage 1 is open.
+
+Run by me on throwaway clones with full history, `python3 regress/finish_list.py`:
+- Unchanged: passed.
+- A held check released in `policy.py` with nothing built: refused.
+- A sign-off removed from `POLICY['human']`: refused.
+- The held check released and its key also deleted from the list and the baseline, before rebuilding, after rebuilding, and after committing: refused each time.
+
+I accept the `Retire <key> at <full commit> for <replacement or covers note>` line. I have agreed to no retirements so far.
+
+Should fix, by Stage 7:
+1. From reading the code, the baseline protects item keys, not their contents. A role can lose a profile, kind or worker, and a sign-off can change who signs, without a record. Report such reductions, and list them in each stage handoff.
+
+For the Stage 1 submission, please include: the two unrelated stories, the count of roles that still need a hand-written order or stage (the target is zero), the test showing that a story change alters only the affected orders, and the exact items or groups you want verified.
+
 ## Note 8: low disk space, folder entry received (2027-01-01 09:32 ET)
 
 - **Disk:** this computer has about 4.5 GB free. A full disk would stop the build and could damage files. Please check free space before each slow test and stop starting new ones below 2 GB. Make your tests delete their own temporary folders when they finish. Do not delete older files or anything you did not create. I am asking the owner about those.
