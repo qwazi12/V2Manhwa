@@ -11,7 +11,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding'}
+    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
@@ -19,7 +19,7 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_asset_binding as AB,story_scene_native_candidate as N
     from series import scene_asset_source as SAS
     from world import scene_prop_intrinsic as SPI
-    from plan import scene_intrinsic_binding as CB
+    from plan import scene_intrinsic_binding as CB,scene_metric_work as MW
     from assets import scene_actor_intrinsic as A
     from motion import worker as W
     from studio import production_contract as PC,run as RUN,policy as PL
@@ -72,6 +72,14 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     currents=set()
     for i,s in stages.items():
         os_=outputs[i];kinds={o['kind'] for o in os_}
+        if MW.KIND in kinds or s.get('run')==['{py}',MW.WORKER,MW.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==MW.KIND and s.get('run')==['{py}',MW.WORKER,MW.MODE] and s.get('makes')==[MW.declaration(os_[0]['id'])] and not s.get('diagnostic'),'exact local metric source work producer required')
+            rs=typed_inputs(i);need(not guards[i] and MW.roles(o['kind'] for o in rs.values()),'exact selected same-source normalized source/reader and approved combined intrinsic binding required')
+            bi=next(j for j,o in rs.items() if o['kind']==CB.KIND);bs=owners[bi][0];b=typed_inputs(bs)
+            need(stages[bs].get('run')==['{py}',CB.WORKER,CB.MODE] and CB.roles(o['kind'] for o in b.values()),'exact combined intrinsic producer required')
+            wi=next(j for j,o in b.items() if o['kind']==SAS.WORK);source_authority_scope(wi,SAS.WORK)
+            so=next(iter(typed_inputs(owners[wi][0])));sr=typed_inputs(owners[so][0])
+            need({j for j,o in rs.items() if o['kind'] in ('story-source','story-reading')}=={j for j,o in sr.items() if o['kind'] in ('story-source','story-reading')},'foreign source/reading in scene-local metric work')
         if CB.KIND in kinds or s.get('run')==['{py}',CB.WORKER,CB.MODE]:
             need(len(os_)==1 and os_[0]['kind']==CB.KIND and s.get('run')==['{py}',CB.WORKER,CB.MODE] and s.get('makes')==[CB.declaration(os_[0]['id'])] and not s.get('diagnostic'),'exact combined intrinsic source producer required')
             roles=typed_inputs(i);need(not guards[i] and CB.roles(o['kind'] for o in roles.values()),'exact selected source work and actual intrinsic actor/prop roles required')

@@ -122,7 +122,7 @@ from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_
 from series import scene_asset_source as TSAS
 from world import scene_prop_intrinsic as TSPI
 from assets import scene_actor_intrinsic as TSAI
-from plan import scene_intrinsic_binding as TSIB
+from plan import scene_intrinsic_binding as TSIB, scene_metric_work as TSLM
 from world import finite_fracture as FFR
 from studio import renderer_profile_advice as RPA
 from gates import swept_body as SWB,swept_world_support as SWW,swept_world_solids as SWO
@@ -419,6 +419,7 @@ ROUTES={
  'hand-point-proof':{'hand-point':(POINT.gate,list(POINT.CODE))},
  'passive-support-proof':{'passive-support':(PASSIVE.gate,list(PASSIVE.CODE))},
  'typed-story-native-candidate':{'typed-story-native-candidate':(TSN.gate,NATIVE+['plan/story_scene_native_candidate.py','plan/story_scene_asset_binding.py','world/anatomical_segment_model_v1.json','plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','plan/source_location_state.py','world/source_state_effects.py','motion/layout_requirements.py','motion/layout_approved.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
+ 'typed-scene-local-metric-work-orders':{'local-metric-work':(TSLM.gate,NATIVE+['plan/scene_metric_work.py','plan/story_scene_assembly.py','plan/story_scene_jobs.py','motion/layout_requirements.py','studio/source_normalization.py','plan/scene_intrinsic_binding.py','assets/scene_actor_intrinsic.py','world/scene_prop_intrinsic.py','series/scene_asset_source.py','studio/media_authority.py','assets/design_adoption.py','assets/component_catalog.py','assets/articulation_pipeline.py','studio/signer.py'])},
  'approved-typed-scene-intrinsic-asset-binding':{'intrinsic-asset-binding':(TSIB.gate,NATIVE+['plan/scene_intrinsic_binding.py','assets/scene_actor_intrinsic.py','world/scene_prop_intrinsic.py','series/scene_asset_source.py','studio/media_authority.py','assets/design_adoption.py','assets/component_catalog.py','assets/articulation_pipeline.py','studio/signer.py'])},
  'typed-scene-prop-geometry-review':{'intrinsic-source-data':(TSPI.gate,SNCODE+['world/scene_prop_intrinsic.py','series/scene_asset_source.py','plan/story_scene_asset_binding.py','motion/layout_requirements.py','motion/layout.py','motion/stage.py','studio/art_terminal_verifier.py','studio/signer.py'])},
  TSAI.KIND:{'actor-intrinsic-binding':(TSAI.gate,SNCODE+[TSAI.WORKER,'series/scene_asset_source.py','assets/original_authoring.py','assets/design_adoption.py','assets/design_dispatch.py','assets/component_catalog.py','assets/articulation_pipeline.py','assets/historical_character_archive.py','character/skeleton.py','finish/production_cels.py','finish/production_cel_worker.py','finish/cel_review_identity.py','motion/worker.py','studio/native_character_contract.py','studio/role_output.py','studio/media_authority.py','world/precipitation_coordinator.py','studio/manifest.py','studio/signer.py'])},
