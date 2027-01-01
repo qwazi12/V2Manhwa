@@ -284,6 +284,8 @@ SUITES = {
     'sound_contact_lifecycle':'regress/sound_contact_lifecycle.py',
     'sound_contact_owner':'regress/sound_contact_owner.py',
     'f5_passive_placement':'regress/f5_passive_placement.py',
+    'f5_reaction_source':'regress/f5_reaction_source.py',
+    'f_scene_design_adoption':'regress/f_scene_design_adoption.py',
     'sound_weather_fact':'regress/sound_weather_fact.py',
     'sound_weather_residual':'regress/sound_weather_residual.py',
     'f_legacy_background_projection_work_order':'regress/f_legacy_background_projection_work_order.py',
