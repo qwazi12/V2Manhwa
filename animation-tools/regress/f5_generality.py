@@ -25,7 +25,7 @@ HOLDS=[
     ('In a workshop, a painter carries a box. The painter puts down the box.','put_down'),
     ('In a garden, a gardener waits. A gust blows. The gardener looks at a tree.','gust'),
     ('In a room, a worker holds a cup. The worker drops the cup.','prop holding'),
-    ('In a kitchen, a cook takes a cup.','locomotion needs'),
+    ('In a kitchen, a cook takes a cup.','Connecting approach held'),
 ]
 def authored(text):
     p=planner.make(story.text_source(text),delivery_rates=(24,48,60))
@@ -71,7 +71,10 @@ class Tests(unittest.TestCase):
     def test_unsupported_cases_are_explicit_holds(self):
         for text,want in HOLDS:
             with self.subTest(source=text):
-                p=authored(text);st=ST.from_plan(p,direct_layout(p))
+                p=planner.make(story.text_source(text),delivery_rates=(24,48,60))
+                if p['unresolved']:
+                    self.assertEqual(p['status'],'BLOCKED');self.assertTrue(any(want in str(x) for x in p['unresolved']),p['unresolved']);self.assertFalse(any(a['verb']=='walk' and a['role']=='connecting' for a in p['actions']));continue
+                st=ST.from_plan(p,direct_layout(p))
                 self.assertTrue(any(want in str(x) for x in st['unresolved']),st['unresolved'])
                 self.assertTrue(ST.problems(st))
                 m,why=S.solve(st,{})
