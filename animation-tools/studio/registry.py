@@ -288,6 +288,7 @@ SUITES = {
     'unseen_reader_routes':'regress/unseen_reader_routes.py',
     'sound_loose_material':'regress/sound_loose_material.py',
     'source_performance':'regress/source_performance.py',
+    'source_performance_local_origin':'regress/source_performance_local_origin.py',
     'sound_relative_slide':'regress/sound_relative_slide.py',
     'f6_gait_terminal_candidate':'regress/f6_gait_terminal_candidate.py',
     'native_obligation_intent':'regress/native_obligation_intent.py',

@@ -16,7 +16,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from studio import role_output as RO
 from grey3d.motion3_clock import MotionClock
 
-KIND=MODE='source-reaction-scope';RULES=KIND+'-4';WORKER='world/source_reaction_scope.py'
+KIND=MODE='source-reaction-scope';RULES=KIND+'-5';WORKER='world/source_reaction_scope.py'
 ROLES=SP.BASE|{SP.KIND,'stage','motion','actor-state-plan','actor-state-tracks','actor-visibility'}
 need=PC.need;wait=PC.wait
 
@@ -275,8 +275,18 @@ def selected(m,c,rec,ids,guards):
     need(set(rigs)=={i for i in PC.selected(rec[mo][1]) if rec[i][1]['kind']=='skeleton'}=={i for i in PC.selected(rec[vis][1]) if rec[i][1]['kind']=='skeleton'},'actor reaction exact current rig roles differ')
     raw={rec[i][1]['sha256']:rec[i][0].read_bytes() for i in rigs};need(len(raw)==len(rigs),'ambiguous exact reaction rig bytes')
     def d(k):return SP.data(rec,R[k])
-    z=derive_numeric(d('story-source'),d('story-reading'),d('audio-intent'),d('plan-2'),want['obligations'],d('stage'),d('motion'),d('actor-state-plan'),d('actor-state-tracks'),d('actor-visibility'),raw)
-    return dict(z,roles={k:PC.pin(rec[i][1]) for k,i in R.items()},rigs=sorted([PC.pin(rec[i][1]) for i in rigs],key=lambda q:q['id']),source_event=m.d['source']['event'])
+    P=d('plan-2');local=want.get('local_source_scope')
+    if local is None:source,reading=d('story-source'),d('story-reading')
+    else:
+        # selected_requirements above has just independently replayed the
+        # exact signed runtime source, and the live SP witness is current.
+        # Revalidate its immutable projection bytes, not the expensive
+        # upstream gate a second time.
+        rp=local['runtime'];need(rp==PC.pin(rec[rp['id']][1]),'foreign exact current reaction runtime source pin')
+        source,reading,scope=SP.projection_identity(P,SP.data(rec,rp['id']),rp,PC.pin(rec[R['story-source']][1]),PC.pin(rec[R['story-reading']][1]),m.d['source']['event'])
+        need(scope==local,'foreign exact current reaction source-local projection')
+    z=derive_numeric(source,reading,d('audio-intent'),P,want['obligations'],d('stage'),d('motion'),d('actor-state-plan'),d('actor-state-tracks'),d('actor-visibility'),raw)
+    return dict(z,**({'local_source_scope':local} if local is not None else {}),roles={k:PC.pin(rec[i][1]) for k,i in R.items()},rigs=sorted([PC.pin(rec[i][1]) for i in rigs],key=lambda q:q['id']),source_event=m.d['source']['event'])
 
 def exact_stage(m,project,declared,ids,guards):
     hits=[q for q in project['stages'] if q.get('run')==['{py}',WORKER,MODE] and q.get('makes')==[declared]]

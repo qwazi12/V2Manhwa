@@ -15,7 +15,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from studio import role_output as RO,source_normalization as SN
 from world import state_gate as WG
 from grey3d.motion3_clock import MotionClock
-WORKER='motion/source_performance.py';KIND='source-performance-requirements';RULES=KIND+'-1';TREAT='source-performance-treatment';T_RULES=TREAT+'-1'
+WORKER='motion/source_performance.py';KIND='source-performance-requirements';RULES=KIND+'-2';TREAT='source-performance-treatment';T_RULES=TREAT+'-2'
 MODES=(KIND,TREAT)
 SPEECH={'speak','shout'}
 NONVERBAL={'listen','look','notice','nod','shake_head','bow','point','smile','laugh','cry','close_eyes','breathe','hug','refuse'}
@@ -181,15 +181,53 @@ def roles(rec,ids,allowed):
         need(k in allowed and k not in by,'foreign/duplicate exact source performance role '+k);by[k]=i
     return by
 BASE={'plan-2',SN.SOURCE,SN.READING,'audio-intent'}
+def projection_identity(P,d,rp,source_pin,reading_pin,source_event):
+    """Compare the exact source-local runtime projection, not an independent
+    raw local reader. Caller independently replays the original source gate
+    and signed runtime/source-local plan before using these projected bytes."""
+    from motion import scene_runtime as RT,chapter_scene_runtime as CT
+    r=d['scope'];chapter=rp['kind']==CT.PLAN
+    mod=CT if chapter else RT
+    need(rp['kind']==mod.PLAN and rp['sha256']==W.sha(W.canon(d)+b'\n') and d['format']==mod.rules(mod.PLAN) and d['authority']==('CURRENT_SIGNED_CHAPTER_LOCAL_RUNTIME_PLAN_ONLY' if chapter else 'CURRENT_SIGNED_SOURCE_LOCAL_RUNTIME_PLAN_ONLY') and d['production_release'] is d['physical_state_verified'] is False,'foreign exact approved source-local runtime plan')
+    need(r['source_event']==source_event and r['reading']==reading_pin and r['normalized' if chapter else 'source']==source_pin and r['plan']==P and P['source']==r['projection_source'] and P['reader']['recorded_as']=='fixture' and P['reader']['review'] is None and r['projected_reader']['recorded_as']=='fixture' and r['projected_reader']['review'] is None and P['reader']['source_sha256']==r['projected_reader']['source_sha256'],'foreign exact global source or local derived read/plan')
+    sr,rr=r['projection_source'],r['projected_reader']
+    need({u['id'] for u in sr['units']}==set(r['source_units']) and {e['id'] for e in rr['events']}==set(r['source_events']) and len(rr['events'])==len(set(r['source_events'])) and not story.check_reading(rr,sr),'local source event/actor projection missing or foreign')
+    lo,hi=r['global_frames'];need(type(lo) is type(hi) is int and 0<=lo<hi and hi-lo==P['timing']['frames'],'foreign local source frame scope')
+    scope=dict(origin='canonical-chapter-panels' if chapter else 'original-typed-story-local-projection',runtime=rp,source=source_pin,reading=reading_pin,source_event=source_event,scene=r['scene'],global_frames=r['global_frames'],local_frames=[0,hi-lo],source_units=r['source_units'],source_events=r['source_events'],projected_reader_sha256=sha(rr),projected_source_sha256=sha(sr),reader_authority='EXACT_INDEPENDENTLY_APPROVED_SOURCE_RUNTIME_PROJECTION_NOT_NEW_BLIND_READ',production_release=False)
+    if chapter:
+        need(r['origin']=='canonical-chapter-panels' and r['source_panels'] and r['chapter_record']['kind']=='chapter-source-record','missing exact canonical chapter source panel scope')
+        scope.update(raw_source=r['source'],chapter_record=r['chapter_record'],source_panels=r['source_panels'],source_panel_roles=r['source_panel_roles'],source_action_map=r['source_action_map'])
+    return sr,rr,scope
+
+def source_inputs(m,c,rec,R):
+    from motion import scene_runtime as RT,chapter_scene_runtime as CT
+    from studio import scene_ordinary_plan as OP,chapter_scene_ordinary as COP,media_authority as MA
+    pi,si,ri=(R[k] for k in ('plan-2',SN.SOURCE,SN.READING));pids=PC.noncode(rec[pi][1],rec);local=[i for i in pids if rec[i][1]['kind'] in (RT.PLAN,CT.PLAN)]
+    P=data(rec,pi)
+    if not local:
+        need({si,ri}<=set(PC.selected(rec[pi][1])) and si in PC.selected(rec[ri][1]),'source/reading is foreign or guard-only on selected current plan')
+        return P,data(rec,si),data(rec,ri),None
+    need(len(local)==len(pids)==1 and si in PC.selected(rec[ri][1]),'ordinary local performance requires exact selected approved runtime and original independent source reader')
+    i=local[0];chapter=rec[i][1]['kind']==CT.PLAN;mod=CT if chapter else RT;worker=COP.WORKER if chapter else OP.WORKER;mode=COP.PLAN if chapter else OP.MODE
+    hs=[st for st in c.project['stages'] if st.get('run')==['{py}',worker,mode] and len(st.get('makes',[]))==1 and st['makes'][0]['id']==pi and not st.get('diagnostic')]
+    need(len(hs)==1 and set(hs[0]['inputs'])=={i} and not hs[0].get('guard_inputs') and {si,ri}<=set(m._upstream(i)),'foreign or guard-only actual ordinary local source/plan producer')
+    # The exact registered runtime gate is independently replayed inside its
+    # separately signed stage read scope before private chapter source reads.
+    mod.prior_gate(c,m,rec,i,mod,mod.PLAN)
+    d=data(rec,i);sp,rp=PC.pin(rec[si][1]),PC.pin(rec[ri][1]);sr,rr,scope=projection_identity(P,d,PC.pin(rec[i][1]),sp,rp,m.d['source']['event'])
+    if chapter:COP.prior(c,m,rec,pi,COP.PLAN)
+    else:need(OP.scope(d,PC.pin(rec[i][1]),data(rec,si),data(rec,ri),m.d['source']['event'])==P,'foreign independently rederived original local ordinary source plan')
+    return P,sr,rr,scope
+
+
 def selected_requirements(m,c,rec,ids,guards):
     R=roles(rec,ids,BASE);need(set(R)==BASE and not [i for i in guards if rec[i][1]['kind']!='code'],'exact selected source, reading, plan, audio intent only')
     need(all(rec[i][1]['draft'] is False for i in R.values()),'draft cannot establish approved source performance obligations')
-    need(set((R[SN.SOURCE],R[SN.READING]))<=set(PC.selected(rec[R['plan-2']][1])) and R[SN.SOURCE] in PC.selected(rec[R[SN.READING]][1]),'source/reading is foreign or guard-only on selected current plan')
     PC.wait(m.source_ok(),'current signed original source permission required')
     PC.approved(c,m,[*ids,*guards])
-    P,source,reading,intent=[data(rec,R[k]) for k in ('plan-2',SN.SOURCE,SN.READING,'audio-intent')]
+    P,source,reading,local=source_inputs(m,c,rec,R);intent=data(rec,R['audio-intent'])
     d=obligations(P,source,reading,intent)
-    return dict(format=RULES,inputs={k:PC.pin(rec[i][1]) for k,i in R.items()},obligations=d,authority='EXACT_SOURCE_PERFORMANCE_REQUIREMENTS_ONLY',production_release=False)
+    return dict(**({'local_source_scope':local} if local is not None else {}),format=RULES,inputs={k:PC.pin(rec[i][1]) for k,i in R.items()},obligations=d,authority='EXACT_SOURCE_PERFORMANCE_REQUIREMENTS_ONLY',production_release=False)
 def current_narrator(m,rec,nd_id,R):
     """Reuse exact current independent source/body machine witness. No PCM
     decoding or provider; both independent signed facts are rechecked from
@@ -228,7 +266,7 @@ def selected_treatment(m,c,rec,ids,guards):
     import gateset as GS
     witness=GS.witness_rows(m,req,a['version'],a['fp'],'source-performance',RULES)
     PC.wait(witness and any(x['rule']=='SPREQ-01' and x['verdict']=='PASS' for x in witness) and all(x['verdict']=='PASS' for x in witness),'current source performance requirements gate witness missing')
-    P=data(rec,R['plan-2']);d=want['obligations'];nd=current_narrator(m,rec,R[ND.KIND],R) if ND.KIND in R else None
+    P=data(rec,R['plan-2']);d=want['obligations'];PC.wait(not (want.get('local_source_scope') and ND.KIND in R),'local source narrator/body disposition needs exact independently reviewed local timing and performance authority; do not substitute whole-source narrator');nd=current_narrator(m,rec,R[ND.KIND],R) if ND.KIND in R else None
     rows=apply_treatment(d,P,nd)
     if 'stage' in R:
         s,mo=R['stage'],R['motion'];need(R['plan-2'] in PC.selected(rec[s][1]) and s in PC.selected(rec[mo][1]),'native performance stage/motion lacks selected actual source lineage')
@@ -239,7 +277,7 @@ def selected_treatment(m,c,rec,ids,guards):
         # audio mix, source meaning omission or native rendering permission.
         if nd is not None and row.get('narrator_body_mode'):
             row.update(source_treatment='REVIEWED_NARRATOR_RECOUNT_NO_DIEGETIC_LIP_KEEP_SOURCE_BODY_AND_REACTION',narration_review_source='CURRENT_EXACT_INDEPENDENT_WORD_AND_BODY_WITNESSES',no_diegetic_lip_authorized=True)
-    return dict(format=T_RULES,inputs={k:PC.pin(rec[i][1]) for k,i in R.items()},source_requirements=PC.pin(a),events=rows,native_scope_replayed='stage' in R,source_only_no_lip_policy=bool(nd),physical_motion_approved=False,art_approved=False,audio_approved=False,production_release=False)
+    return dict(**({'local_source_scope':want['local_source_scope']} if 'local_source_scope' in want else {}),format=T_RULES,inputs={k:PC.pin(rec[i][1]) for k,i in R.items()},source_requirements=PC.pin(a),events=rows,native_scope_replayed='stage' in R,source_only_no_lip_policy=bool(nd),physical_motion_approved=False,art_approved=False,audio_approved=False,production_release=False)
 def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
     need(mode in MODES and type(code_only) is bool,'exact source performance mode')
     if code_only:need(output is None,'code-only metadata declaration has no output');return dict(authority='CODE_ONLY_NO_OUTPUT',production_release=False)
@@ -274,4 +312,4 @@ def gate(c):
         return out
     except PC.Hold as exc:return [row(rule,'NEEDS REVIEW',str(exc),[],[c.id],kind='declared')]
     except (Exception,SystemExit) as exc:return [row(rule,'FAIL',str(exc),[],[c.id])]
-REGISTRY=[dict(id=r,family='source-performance',purpose=p,applies_to=['studio'],inputs=[KIND,TREAT,'plan-2','story-source','story-reading','audio-intent','narrator-disposition','stage','motion'],unit='item',tolerance='exact current independently read source events, recipients, body/response native timing and source narrator reviewer scope',tolerance_source='actual independent normalized source/reader replay, current exact narration/body witnesses when present, physical/audio/visual proof separate',department='planning',severity='blocking',checker=WORKER+':gate',controls=['source_performance:test_two_unrelated_source_roles_and_modes','source_performance:test_actual_native_narrator_scope_and_faults','source_performance:test_current_signed_narrator_source_witness_not_owner_or_stale','source_performance:test_actual_signed_source_requirement_stage'],faults=['source_performance:test_source_recipient_and_reaction_reseal_refused','source_performance:test_actual_native_narrator_scope_and_faults']) for r,p in [('SPREQ-01','exact source speech, recipient and nonverbal reaction obligations'),('SPT-01','exact current source and optional independent narrator-only native treatment'),('SPT-02','nonwaivable actual physical/perception/audio/visual performance still owed')]]
+REGISTRY=[dict(id=r,family='source-performance',purpose=p,applies_to=['studio'],inputs=[KIND,TREAT,'plan-2','story-source','story-reading','audio-intent','narrator-disposition','stage','motion'],unit='item',tolerance='exact current independently read source events, recipients, body/response native timing and source narrator reviewer scope',tolerance_source='actual independent normalized source/reader replay, current exact narration/body witnesses when present, physical/audio/visual proof separate',department='planning',severity='blocking',checker=WORKER+':gate',controls=['source_performance:test_two_unrelated_source_roles_and_modes','source_performance:test_actual_native_narrator_scope_and_faults','source_performance:test_current_signed_narrator_source_witness_not_owner_or_stale','source_performance:test_actual_signed_source_requirement_stage'],faults=['source_performance:test_source_recipient_and_reaction_reseal_refused','source_performance:test_actual_native_narrator_scope_and_faults','source_performance_local_origin:test_actual_chapter_projected_performer_and_source_scope']) for r,p in [('SPREQ-01','exact source speech, recipient and nonverbal reaction obligations'),('SPT-01','exact current source and optional independent narrator-only native treatment'),('SPT-02','nonwaivable actual physical/perception/audio/visual performance still owed')]]
