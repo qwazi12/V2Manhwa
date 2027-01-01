@@ -21,6 +21,7 @@ WORKER='render/optical_calibrated_acquisition.py';RULES='optical-calibrated-acqu
 JOB='optical-calibrated-view-job';VIEW='optical-calibrated-pose-view';REF=MP.REFERENCE
 CAMERA_REQUEST='optical-calibrated-camera-request'
 VIEW_REQUEST='optical-calibrated-view-request'
+REF_REQUEST='optical-calibrated-reference-request'
 CAMERA_INTENT='optical-calibrated-camera-intent';DELIVERY='optical-calibrated-view-delivery';VIEW_INTENT='optical-calibrated-view-intent';REF_INTENT='optical-calibrated-reference-intent'
 MODES=(JOB,VIEW,REF);GIVEN=(CAMERA_INTENT,DELIVERY,VIEW_INTENT,REF_INTENT)
 CAPABILITIES=MappingProxyType({});AUTH='INDEPENDENT_CALIBRATED_MULTIVIEW_SOURCE_ONLY'
@@ -40,7 +41,7 @@ def declaration(mode,o):
 def roles(mode,kinds):
     if mode==JOB:need(kinds[:6]==BASE and kinds[6:] in ([k,'background-layout',j] for k in ('asset-pack','approved-multiview-asset-pack') for j in (CAMERA_INTENT,CAMERA_REQUEST)),'exact current native actor pack and world controls required')
     elif mode==VIEW:need(kinds in ([JOB,DELIVERY,VIEW_INTENT],[JOB,DELIVERY,VIEW_REQUEST]),'exact approved calibrated job/delivery/observed pose intent')
-    elif mode==REF:need(kinds[:6]==BASE and 2<=len(kinds[6:-1])<=16 and all(k==VIEW for k in kinds[6:-1]) and kinds[-1]==REF_INTENT,'exact current native part and 2–16 calibrated independent source views')
+    elif mode==REF:need(kinds[:6]==BASE and 2<=len(kinds[6:-1])<=16 and all(k==VIEW for k in kinds[6:-1]) and kinds[-1] in (REF_INTENT,REF_REQUEST),'exact current native part and 2–16 calibrated independent source views')
     else:raise ValueError('unsupported calibrated source mode')
 
 def clock(o,n):return dict(shot=o['shot'],frame=n,i=o['frames'][0],fps=o['fps'])
@@ -370,8 +371,17 @@ def declared(c,i,mode):
     need(len(rows)==1 and rows[0][0].get('run')==['{py}',WORKER,mode] and not rows[0][0].get('diagnostic'),'foreign calibrated source producer')
     return declaration(mode,rows[0][1])
 def reference_doc(m,c,rec,ids,o):
+    ri=ids[-1]
+    from render import native_environment_package as NEP
+    if NEP.source_scope(m,c,ids[1]):
+        from render import optical_calibrated_reference_request as RR
+        need(rec[ri][1]['kind']==REF_REQUEST,'native calibrated reference requires exact derived reference request')
+        payload=RR.response(m,c,rec,ids,o)
+    else:
+        need(rec[ri][1]['kind']==REF_INTENT,'legacy calibrated reference requires separate supplied intent')
+        d=read(rec,ri);payload=intent_shape(d,REF_INTENT,o,[ref(rec,i) for i in ids[:-1]]);OP.signatures(m,d,signatures)
+    # Actual source/receiver replay remains separate and mandatory.
     base,cl,j,target,q,F=base_scope(m,c,rec,ids,o)
-    ri=ids[-1];d=read(rec,ri);payload=intent_shape(d,REF_INTENT,o,[ref(rec,i) for i in ids[:-1]]);OP.signatures(m,d,signatures)
     PC.keys(payload,'topology reference_owner reference_reviewer','independent observed topology/reference signatures')
     views={};reports={};seen_bytes=set()
     for vi in ids[6:-1]:
