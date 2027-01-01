@@ -608,13 +608,15 @@ def framing(purpose, focus, part, crowd, busy, moving, past,detail=None):
             elif o['size'] in ('close-up','extreme close-up'):detail_penalty=20
         return 4 * jump + 4 * third + 2 * (crowd and o['size'] in CLOSE and purpose != 'detail') + 3 * X.hides(o['size'], busy) + ('legs' in busy and o['size'] == 'medium') + (o['move'] == 'tracking' and not (moving or detail and detail['moving']))+detail_penalty
     return min(O, key=lambda o: (fault(o), O.index(o)))
-def shots(V, order, axis, light, partition=None):
+def shots(V, order, axis, light, partition=None, chapter_guidance=None):
     P = V.P; T = V.T; span = P['timing']['beats']; out = []
     for n, (a, b, main) in enumerate(partition if partition is not None else cuts(P['actions'], T, V.N)):
         begins = [x for x in P['actions'] if a <= T[x['id']]['f'][0] < b]; first, last = V.state_at(a)['people'], V.state_at(b - 1)['people']; there = [i for i in order if first[i]['present'] or last[i]['present']]
         focus, part, purpose = subject(main); purpose = 'establish' if n == 0 else 'detail' if focus in V.props and purpose not in ('impact', 'work') else purpose
         seen = {main['target']} | {x for y in begins if y['role'] == 'told' for x in (y['actor'], y['target'], y['recipient'])}
         if focus in first: seen |= {*first[focus]['held_by'], *first[focus]['hands'].values()}          # who holds or is held is in the same picture
+        guidance=(chapter_guidance or {}).get((a,b))
+        if guidance:seen.update(guidance['actors'])  # exact canonical observed actors, still subject to actual presence and framing
         extra = [i for i in there if i != focus and (i in seen or purpose == 'establish')]; on = [i for i in order if i in [focus] + extra]
         detail=detail_hand_policy(V,focus,part,a,b,extra) if purpose=='detail' else None
         o = framing(purpose, focus, part, bool(extra), {ACTIONS[y['verb']]['channel'] for y in begins if y['role'] == 'told' and y['actor'] in on}, bool(first.get(focus, {}).get('moving')), out,detail=detail); eyes = []
@@ -623,11 +625,15 @@ def shots(V, order, axis, light, partition=None):
             e = {'from': y['actor'], 'to': y['target'], 'screen': 'right' if order.index(y['target']) > order.index(y['actor']) else 'left', 'eyes': V.after[y['id']]['people'][y['actor']]['eyes']}
             if e not in eyes: eyes.append(e)
         mine = [B for B in P['beats'] if span[B['id']][0] < b and span[B['id']][1] > a]; units = list(dict.fromkeys([u for B in mine for u in B['units']] + [y['unit'] for y in begins]))
+        source_events={y['event'] for y in begins if y['role']=='told'}
+        # Exact sealed chapter source contexts carry into their existing
+        # canonical panel event shot. No fake show/idle/repeated action.
+        units=list(dict.fromkeys(units+[r['unit'] for r in P['reader'].get('relations',[]) if r.get('type')=='chapter-context' and r.get('event') in source_events]))
         doing = lambda i: next((V.A[j]['verb'] for j in V.order[::-1] if V.A[j]['actor'] == i and T[j]['f'][0] < b), 'wait')
         place = 'from left to right: ' + ', '.join(on) if len(on) > 1 else f'{on[0]} off centre, with room on the side they face or move to' if on else 'the place, with room for what moves in it'
         out.append(dict(id=f'{n + 1:02d}', beats=[B['id'] for B in mine], units=units, f=[a, b], start_i=a, purpose=purpose, size=o['size'], angle=o['angle'], move=o['move'], lens=CAM['lens'][o['size']], axis=axis, focus=focus, part=part, extra=extra,
                         actions=[y['id'] for y in begins], eyelines=eyes, off_camera=[dict(who=i, doing=doing(i)) for i in there if i not in on], compose=place, light=light, beat='; '.join(B['summary'] for B in mine), feel=CAM['feel'][ACTIONS[main['verb']]['purpose']],
-                        why=f"{describe(main)}: {o['why']}"+(f"; {detail['why']}" if detail else ''), entry=[y['actor'] for y in begins if y['verb'] == 'enter'], exit=[y['actor'] for y in begins if y['verb'] == 'leave'], transition='cut' if n else 'opening image', prov=designed(f'framing for {purpose}, by plan/camera.json')))
+                        why=f"{describe(main)}: {o['why']}"+(f"; {detail['why']}" if detail else '')+(f"; canonical panel visible actor intent {', '.join(guidance['panels'])}" if guidance else ''), entry=[y['actor'] for y in begins if y['verb'] == 'enter'], exit=[y['actor'] for y in begins if y['verb'] == 'leave'], transition='cut' if n else 'opening image', prov=designed(f'framing for {purpose}, by plan/camera.json'+(f"; exact chapter context {guidance['context_sha256']}" if guidance else ''))))
     return out
 def presence(V):
     """who exists in the scene, for every frame. What the camera sees of them is another matter, measured later"""
@@ -679,8 +685,20 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
     base = dict(format=X.FORMAT, rules=X.RULES, status='BLOCKED' if any(x['kind'] == 'unread' for x in reading['unresolved']) else 'COMPLETE', source=source, library=X.library_sha(), fps=[FPS, 1],
                 reader=dict(worker=reading['worker'], recorded_as=reading['recorded_as'], source_sha256=source['sha256'], cast=[dict(id=e['id'], kind=e['kind'], traits=e['traits'], owner=e['owner'], marks=e['marks']) for e in reading['entities']], account=reading['account'], choices=reading['choices'], noted=reading['noted'], readers=reading.get('readers', []), relations=reading.get('relations', []), text_sha256=reading.get('text_sha256'), review=reading.get('review'), events=story.ledger(reading), source_effects=effect_rows, initial_ownership=ownership),
                 world=dict(facts=facts), stage=dict(order=order, axis=axis), characters=people, props=props, places=places, opening=start, excluded=source['excluded'], unresolved=reading['unresolved'] + gaps)
+    chapter_credits=[dict(unit=r['unit'],reason='exact canonical chapter credit-only record; not a story event') for r in base['reader'].get('relations',[]) if r.get('type')=='chapter-credit']
+    if chapter_credits:base['excluded']=base['excluded']+chapter_credits
     A, T, N = react(base, A, seconds, grid, exact_length); links, T = renumber(A, B.joins, T); links += [dict(action=a['id'], joins=[a['relations'][0]['to']], why=a['prov']['why']) for a in A if a['verb'] == 'show' and a['role'] == 'connecting']
-    bs, span = beats(source, A, T, N); why = 'the length the caller asked for' if seconds is not None else 'the natural lengths in plan/actions.json, added up'
+    bs, span = beats(source, A, T, N)
+    # Canonical panel context is in the same exact source event's beat and
+    # shot, preserving the whole chapter downstream inventory. It never
+    # becomes a second told action just to satisfy coverage.
+    for r in base['reader'].get('relations',[]):
+        if r.get('type')!='chapter-context':continue
+        a=next((a for a in A if a['role']=='told' and a['event']==r['event']),None)
+        if a:
+            b=next(b for b in bs if b['id']==a['beat'])
+            if r['unit'] not in b['units']:b['units'].append(r['unit'])
+    why = 'the length the caller asked for' if seconds is not None else 'the natural lengths in plan/actions.json, added up'
     if exact_length:
         rates=', '.join(map(str,sorted(delivery_rates)))
         if seconds is None:
@@ -747,7 +765,9 @@ def rows(P):
         S.append(dict(id=s['id'], t=(sec(s['f'][0]), sec(s['f'][1])), panel=fresh[0] if fresh else None, size=s['size'], angle=s['angle'], move=s['move'], focus=focus, part=FOCUS.get(s['part'], 'chest'), extra=s['extra'], contact=[(c['a']['actor'], c['a']['part']) for c in P['contacts'] if c['mode'] == 'grip' and c['action'] in s['actions'] and c['a']['actor'] in [s['focus']] + s['extra']],
                       beat=s['beat'], feel=s['feel'], why=s['why'], compose=s['compose'], light=s['light'], cam=None, on=[x for x in [focus] + s['extra'] if x]))
         lines.append(dict(id=s['id'], panel=fresh[0] if fresh else None, sec=sec(s['f'][1] - s['f'][0]), what=s['why'], sec_authored=False))
-        for u in fresh[1:]: carried[u] = dict(shot=s['id'], as_='action', line=told_in[u], why=f"its action is seen inside shot {s['id']}, which begins with {fresh[0]}")
+        for u in fresh[1:]:
+            context=next((r for r in P['reader'].get('relations',[]) if r.get('type')=='chapter-context' and r['unit']==u),None)
+            carried[u]=dict(shot=s['id'],as_='context',line=context['quote'],why=f"canonical panel source context carried by exact event {context['event']}, no second action") if context else dict(shot=s['id'],as_='action',line=told_in[u],why=f"its action is seen inside shot {s['id']}, which begins with {fresh[0]}")
     changes = sorted({0, *(V.T[i]['effect'] for i in V.order), *(f for h in P['holds'] for f in h['f'])} - {V.N})
     for who in sorted(V.people):
         spans = []

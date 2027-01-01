@@ -119,7 +119,8 @@ def chapter(spec,F,trust,checked_at):
 def chapter_plan_checks(P,q,context):
     c=context['catalog'];n=context['n'];at=context['at'];kw={k:context[k] for k in ('resolver','verify','manifests')}
     mapping=q['chapter_context']['reader_unit_map']
-    findings=CAT.coverage(c,n,CAT.downstream(mapping,plan=P),at,**kw)
+    coverage=CAT.coverage(c,n,CAT.downstream(mapping,plan=P,chapter_request=q),at,**kw)
+    findings=list(coverage['findings'])
     # Concatenated reader offsets are NOT offsets inside a raw panel (often
     # an image). Do not invent a catalog span mapping or a semantic match.
     # Actual catalog event obligations must be mapped independently before
@@ -127,7 +128,7 @@ def chapter_plan_checks(P,q,context):
     current_events=[x for x in context['asof']['facts']+context['asof']['superseded'] if x['kind']=='event' and any(s['chapter']==n for s in x['spans'])]
     if current_events:
         findings+=CAT.semantics(c,n,CAT.plan_events(P,mapping),at,**kw)
-    return findings
+    return dict(format='chapter-plan-checks-1',coverage=coverage,findings=findings)
 
 def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     """Writes exclusively named local artifacts and a runner-loadable project.
@@ -199,9 +200,18 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                     if plan['status']!='COMPLETE' or plan['unresolved'] or any(x['verdict']=='FAIL' for x in findings):
                         hold('plan','candidate has unresolved or failed native plan gates');plan=None
                     elif package:
+                        from plan import chapter_intent as CI
+                        try:adapted,visual=CI.adapt(plan,q)
+                        except CI.Refused as e:
+                            adapted=None;visual=dict(format=CI.FORMAT,status='BLOCKED',holds=[dict(code='CANONICAL_CHAPTER_INTENT_REFUSED',why=str(e))],production_blocking=True)
+                        write('chapter-shot-intent.json',visual)
+                        if adapted is None:
+                            hold('plan','canonical source panel/scene or camera intent requires independent resolution; no single metric scene invented');plan=None
+                        else:plan=adapted;findings=X.check(plan)
+                    if plan and package:
                         cover=chapter_plan_checks(plan,q,context)
                         write('chapter-plan-checks.json',cover)
-                        if any(x['verdict'] not in ('PASS','NOT APPLICABLE') for x in cover):
+                        if any(x['verdict'] not in ('PASS','NOT APPLICABLE') for x in cover['findings']):
                             hold('plan','chapter panel or catalog-event source coverage unresolved; no plan promoted');plan=None
                 if plan:
                     plan_ref=write('plan-candidate.json',plan);who,why=X.reviewed(plan)

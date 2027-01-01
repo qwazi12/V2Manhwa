@@ -33,7 +33,7 @@ SIZES = CAM['size_order']; ANGLES = tuple(CAM['angles'])
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 RELATIONS = ('after', 'once', 'during', 'with', 'before', 'answers')
 PLAIN = ('a', 'an', 'the', 'and', 'but', 'then')          # the only words of a source that may be left without a place in the reading: they carry no event, person, number, time or place
-HOW = set('plain unresolved fact named trait owner count picked verb join manner actor target recipient back_onto affects target_part own_hand expression words record'.split())
+HOW = set('plain unresolved fact named trait owner count picked verb join manner actor target recipient back_onto affects target_part own_hand expression words record corroboration'.split())
 WHY_UNREAD = ('unread', 'ambiguous', 'unknown'); REASON = dict(unread='unsupported', ambiguous='ambiguous', unknown='ambiguous')
 PRESENCE = ('present', 'absent')          # existence only; what is seen is worked out from the camera, later
 ROLES = ('told', 'connecting', 'consequence', 'reaction', 'closing')
@@ -447,11 +447,21 @@ def coverage(V, J):
     P = V.P; out = {x['unit'] for x in P['excluded']}; unread = {}
     for x in P['unresolved']: unread.setdefault(x['unit'], []).append(x)
     shown = {u for s in P['shots'] for u in s['units']}; told = {a['unit'] for a in P['actions'] if a['role'] == 'told'}
+    carries={}
+    for r in P['reader'].get('relations',[]):
+        if r.get('type')!='chapter-context':continue
+        acts=[a for a in P['actions'] if a['role']=='told' and a['event']==r.get('event')]
+        U=V.units.get(r.get('unit'))
+        ok=(len(acts)==1 and U is not None and r.get('quote')==U['text'] and r.get('span')==[0,len(U['text'])]
+            and any(b['id']==acts[0]['beat'] and r['unit'] in b['units'] for b in P['beats'])
+            and any(acts[0]['id'] in s['actions'] and r['unit'] in s['units'] for s in P['shots']))
+        J.one(ok and r.get('unit') not in carries,r.get('unit','chapter context'),'exact source context carried in its canonical panel event shot without new action',r)
+        if ok:carries[r['unit']]=acts[0]['id']
     for x in P['excluded']: J.one(x['unit'] in V.units and len(x['reason']) >= 8 and x['unit'] not in told, x['unit'], 'an exclusion names a unit no action comes from, and gives its reason', x['reason'])
     for u, U in V.units.items():
         if u in out: continue
         if u not in told and u in unread: J.one(False, u, 'the unit is understood', 'not read: ' + '; '.join(f"{x['words']} ({x['why']})" for x in unread[u]), review=True); continue
-        J.one(u in told and u in shown, u, 'an action told from this unit, in a shot that names the unit', f"{'an action' if u in told else 'no action'}, {'a shot' if u in shown else 'no shot'}: {U['text'][:70]}")
+        J.one((u in told or u in carries) and u in shown, u, 'a told action or exact canonical chapter context carried in its event shot', f"{'an action' if u in told else 'no action'}, {'a shot' if u in shown else 'no shot'}: {U['text'][:70]}")
         claimed = [a['prov']['span'] for a in P['actions'] if a['unit'] == u and a['prov']['kind'] == 'source'] + [x['span'] for x in P['reader']['noted'] if x['unit'] == u]
         for m in re.finditer(r"[A-Za-z']+", U['text']):
             w = m[0].lower()
@@ -611,6 +621,10 @@ def every_word(V, J):
         for r in rows.get(u, []):
             a, b = r['span']; word = U['text'][a:b]
             if r['how'] == 'record': bad = None if U['kind'] != 'sentence' and not any(f['text_at'] <= a < f['text_at'] + len(f['text']) for f in U.get('figures', ())) else 'only the fields of a panel record are held as the record'
+            elif r['how']=='corroboration':
+                e=E.get(r['event']);matches=[q for q in R.get('relations',[]) if q.get('type')=='corroboration' and q.get('unit')==u and q.get('event')==r['event'] and q.get('actor')==r['entity'] and q['span'][0]<=a<b<=q['span'][1]]
+                told=next((a for a in P['actions'] if a['role']=='told' and a['event']==r['event']),None)
+                bad=None if e and told and len(matches)==1 and e['actor']==r['entity'] and matches[0]['verb'] in VERB_FORMS.get(word.lower(),()) and matches[0]['verb'] in (e['verb'],told.get('read_as')) else 'no exact reviewed source corroboration event/span'
             else: bad = _entry(r, word, E, C, P['world']['facts'], un.get(u, []), R['choices']) if r['how'] in HOW else f"unknown kind {r['how']!r}"
             J.one(bad is None, u, f'"{word}" is held where the account says', bad)
         for m in re.finditer(r'\w+', U['text']): J.one(any(r['span'][0] <= m.start() and m.end() <= r['span'][1] for r in rows.get(u, [])), u, 'every word has a place in the reading or is said to be unread', f'"{m[0]}" at {m.start()} is in neither')

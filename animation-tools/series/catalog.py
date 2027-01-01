@@ -457,7 +457,7 @@ def check_as_of(c,n,at,answer,*,resolver=None,verify=None,manifests=()):
 
 # ---------------------------------------------------------------- coverage of a chapter by the stages after it
 
-def downstream(reader_unit_map=None, plan=None, seed=None, omitted=(), deciders=None, units_are_panels=False):
+def downstream(reader_unit_map=None, plan=None, seed=None, omitted=(), deciders=None, units_are_panels=False,chapter_request=None):
     """The neutral record coverage() reads, from what the existing stages write:
       reader_unit_map   chapter_context['reader_unit_map'] of series/reader_bridge.py: [{unit, panel, ...}]
       plan              a plan-2 of plan/planner.py: beats (through its actions), shots, excluded
@@ -468,13 +468,27 @@ def downstream(reader_unit_map=None, plan=None, seed=None, omitted=(), deciders=
     if reader_unit_map is not None: D['reader_units'] = [dict(id=u['unit'], panel=u['panel']) for u in reader_unit_map]
     if plan is not None:
         key = 'panels' if units_are_panels else 'units'; fix = (lambda u: long(u) or u) if units_are_panels else (lambda u: u); D['beats'] = []
+        carries={};credited={}
+        if chapter_request is not None:
+            from plan import chapter_intent as CI
+            ctx=CI.verify_plan_context(plan,chapter_request)
+            need(reader_unit_map==ctx['reader_unit_map'] and not units_are_panels,'chapter carry requires exact canonical reader unit map')
+            A={a['event']:a for a in plan['actions'] if a['role']=='told'}
+            for q in plan['reader'].get('relations',[]):
+                if q['type']=='chapter-credit':credited[q['unit']]='tool:canonical-chapter-credit'
+                if q['type']!='chapter-context':continue
+                a=A[q['event']]
+                need(any(b['id']==a['beat'] and q['unit'] in b['units'] for b in plan['beats']) and any(a['id'] in s['actions'] and q['unit'] in s['units'] for s in plan['shots']),'exact chapter context not carried by real event beat and shot')
+                carries.setdefault(a['beat'],[]).append(q['unit'])
         for b in plan['beats']:
             U = []
             for a in plan['actions']:
                 if a.get('beat') == b['id'] and fix(a['unit']) not in U: U.append(fix(a['unit']))
+            for u in carries.get(b['id'],[]):
+                if fix(u) not in U:U.append(fix(u))
             D['beats'].append({'id': b['id'], key: U})
         D['shots'] = [dict(id=s['id'], beats=list(s['beats'])) for s in plan['shots']]
-        D['omitted'] += [dict(kind='panel' if units_are_panels else 'unit', id=fix(x['unit']), reason=x.get('reason'), by=(deciders or {}).get(x['unit'])) for x in plan.get('excluded') or []]
+        D['omitted'] += [dict(kind='panel' if units_are_panels else 'unit', id=fix(x['unit']), reason=x.get('reason'), by=(deciders or {}).get(x['unit']) or credited.get(x['unit'])) for x in plan.get('excluded') or []]
     elif seed is not None:
         D['shots'] = [dict(id=s['id'], panels=[long(p) or p for p in s['source_panels']] + [long(k['panel']) or k['panel'] for k in s.get('carried') or []]) for s in seed['shots']]
         D['omitted'] += [dict(kind='panel', id=long(x['panel']) or x['panel'], reason=x.get('reason'), by=(deciders or {}).get(x['panel'], 'tool:series/shotseed.py')) for x in seed.get('excluded') or []]

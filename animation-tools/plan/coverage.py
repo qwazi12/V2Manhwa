@@ -9,10 +9,10 @@ COV-07  a shot has room for the words it carries (its own quoted line plus carri
 A panel is accounted for in exactly one of three ways: a shot is staged from it (rows), a shot carries its line or action (carried),
 or it holds no story (excluded). Leaving a story panel out to make the gate pass is not one of them.
 coverage(panels, script_panels, rows, excluded, carried) -> records. rows: [{'id','panel','sec','what'}], panel is 'NEW' or ids separated by commas.
-carried: {panel: dict(shot='2S', as_='dialogue|thought|caption|reaction|action|sound', line='the words or the action', why='the reason')}
+carried: {panel: dict(shot='2S', as_='dialogue|thought|caption|reaction|action|sound|context', line='the words or the action', why='the reason')}
 python3 plan/coverage.py     (chapter 34: needs MANHWA_PROJECT; reads plan/chapter34.py and its EXCLUDED table)"""
 import re
-RULES='cov-2'; KINDS=('dialogue','thought','caption','reaction','action','sound'); WPS=3.0
+RULES='cov-2'; KINDS=('dialogue','thought','caption','reaction','action','sound','context'); WPS=3.0
 def words(t): return len(re.findall(r"[A-Za-z0-9']+",t))
 def rec(rule,verdict,shot,exp,obs): return dict(rule=rule,verdict=verdict,shot=shot,frames=None,expected=exp,observed=obs)
 def used(rows): return {p.strip() for r in rows for p in str(r['panel']).split(',') if re.fullmatch(r'\d{3}_\d{3}',p.strip())}

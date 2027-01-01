@@ -62,6 +62,7 @@ FIELDS = dict(
     entity=dict(what=('person', 'thing', 'place', 'surface'), name=TEXT, traits=WORDS, owner=ID, pronoun=('he', 'she', 'they')),
     reference=dict(means=IDS, among=IDS),
     event=dict(verb=tuple(X.ACTIONS), actor=ID, target=ID, giver=ID, receiver=ID, part=TEXT, hand=('left', 'right', 'free', 'any', 'both'), how=WORDS, places=PLACES, says=TEXT, face=TEXT, both=FLAG, already=FLAG, moves=IDS),
+    corroboration=dict(event=ID,actor=ID,verb=tuple(X.ACTIONS),target=ID),
     order=dict(first=ID, second=ID, relation=('before', 'during', 'together')),
     cause=dict(cause=ID, effect=ID),
     negation=dict(verb=tuple(X.ACTIONS), actor=ID),
@@ -69,7 +70,7 @@ FIELDS = dict(
     offscreen=dict(of=ID, value=TEXT, when=TEXT),
     fact=dict(about=('time of day', 'weather', 'place'), value=TEXT),
     unresolved=dict(reason=('ambiguous', 'unsupported'), why=TEXT))
-NEEDED = dict(entity=['what', 'name'], reference=['means'], event=['verb', 'actor'], order=['first', 'second', 'relation'], cause=['cause', 'effect'], negation=['verb'], state=['of', 'about', 'value', 'when'], offscreen=['of', 'value', 'when'], fact=['about', 'value'], unresolved=['reason', 'why'])
+NEEDED = dict(entity=['what', 'name'], reference=['means'], event=['verb', 'actor'], corroboration=['event','actor','verb'], order=['first', 'second', 'relation'], cause=['cause', 'effect'], negation=['verb'], state=['of', 'about', 'value', 'when'], offscreen=['of', 'value', 'when'], fact=['about', 'value'], unresolved=['reason', 'why'])
 EMPTY = {IDS: [], WORDS: [], PLACES: [], FLAG: False}
 KIND = dict(person='character', thing='prop', place='place', surface='surface')
 NEGATIVE = set(X.LEX['negations']) | set(X.LEX['not_done']); LINK = {'while', 'as', 'when', 'whilst', 'before', 'after', 'until', 'because', 'since'}
@@ -170,6 +171,12 @@ def chapter_response(E,records,req,text):
             raise ReadingsError('duplicate, foreign, stale or invalid coverage row')
         seen[k]=r['status']
     if set(seen)!=set(expected):raise ReadingsError('omitted chapter evidence coverage')
+    try:
+        try:from . import chapter_intent as CI
+        except ImportError:import chapter_intent as CI
+        CI.verify_corroborations(records,req,text)
+    except (CI.Refused,KeyError,TypeError,AttributeError) as exc:
+        raise ReadingsError('canonical panel corroboration: '+str(exc)) from exc
     units=story.text_source(text)['units']
     for p in ctx['panels']:
         pid=p['panel'];states=[]
@@ -210,10 +217,11 @@ def load(raw, text, chapter_request=None):
     if not records: F.append('no records')
     out = [r for r in (one_record(r, units, F) for r in records) if r]; ids = [r['id'] for r in out]; F += [f'the id {i} is used twice' for i in sorted({i for i in ids if ids.count(i) > 1})]
     kinds = {r['id']: r['type'] for r in out}
+    if chapter_request is None and any(r['type']=='corroboration' for r in out):F.append('corroboration requires exact canonical chapter context, not a typed-story shortcut')
     for r in out:
         for k, t in FIELDS[r['type']].items():
             named = [r[k]] if t == ID and r[k] else r[k] if t == IDS else [i for w, i in r[k]] if t == PLACES else [r[k]] if k == 'when' and r[k] != 'start' else []
-            want = 'event' if r['type'] in ('order', 'cause') or k == 'when' else 'entity'
+            want = 'event' if r['type'] in ('order', 'cause') or k == 'when' or (r['type']=='corroboration' and k=='event') else 'entity'
             F += [f"{r['id']}: {k} {i!r} is no {want} of this reading" for i in named if kinds.get(i) != want and not (k == 'actor' and i == 'world')]
     if F: raise ReadingsError('; '.join(F[:10]))
     if chapter_request is not None:chapter_response(E,out,chapter_request,text)
@@ -314,7 +322,7 @@ def independent(files):
 
 # ------------------------------------------------------------------ does the text bear the reading out: each reading alone
 def inside(token, unit, records): return any(r['unit'] == unit and r['span'][0] <= token.s and token.e <= r['span'][1] for r in records)
-def ground(records, text):
+def ground(records, text,chapter_request=None):
     """what a reading says that the text does not bear out, or what it passes over -> [{unit, span, words, relation, why, reason}]. A second reader who agrees does not settle these"""
     out = []; E = {r['id']: r for r in of(records, 'entity')}; events, refs = of(records, 'event'), of(records, 'reference'); units = {u['id']: u['text'] for u in story.text_source(text)['units']}
     def bad(r, relation, why, reason='unsupported', bind=False): out.append(dict(unit=r['unit'], span=r['span'], words=r['quote'], relation=relation, why=why, reason=reason, **(dict(record_id=r['id']) if bind else {})))
@@ -401,7 +409,12 @@ def ground(records, text):
             if t.l in NEGATIVE and not inside(t, u, held('negation')): word(u, t, 'negation', 'the reading passes over a word that says something does not happen')
             if t.l in LINK and not inside(t, u, held('order', 'cause')): word(u, t, 'time order', 'the reading passes over a word that sets a time or a cause')
             if t.l in X.VERB_FORMS and not inside(t, u, held(*(k for k in FIELDS))): word(u, t, 'event', 'the reading passes over a word that can be an action')
-    out.extend(GG.evaluate(records, text))
+    corroborations=set()
+    if chapter_request is not None:
+        try:from . import chapter_intent as CI
+        except ImportError:import chapter_intent as CI
+        CI.verify_corroborations(records,chapter_request,text);corroborations={r['id'] for r in records if r['type']=='corroboration'}
+    out.extend(GG.evaluate(records, text,verified_corroborations=corroborations))
     return [x for n, x in enumerate(out) if x not in out[:n]]
 
 
@@ -491,11 +504,11 @@ def against(A, B, a_name, b_name):
     events = pair_up(of(A, 'event'), of(B, 'event'), lambda a, b: likeness(a, b, ids)); ids.update({b: a for a, b in events.items()})
     for r in of(B, 'event'):
         if r['id'] not in events.values(): ids[r['id']] = f"{r['id']} (only {b_name})"
-    for kind in ('entity', 'reference', 'event', 'negation', 'fact', 'cause', 'state', 'offscreen'):
+    for kind in ('entity', 'reference', 'event', 'corroboration', 'negation', 'fact', 'cause', 'state', 'offscreen'):
         a, b = of(A, kind), of(B, kind); by = {x['id']: x for x in b}; label = {'offscreen': 'off-screen', 'negation': 'negation', 'fact': 'fact'}.get(kind, kind)
         if kind == 'entity': pairs = {v: k for k, v in ids.items() if v in known and k in by}
         elif kind == 'event': pairs = events
-        elif kind in ('reference', 'negation'): pairs = pair_up(a, b, lambda x, y: sum(said(x, {})[k] == said(y, ids)[k] for k in FIELDS[kind]))
+        elif kind in ('reference', 'negation','corroboration'): pairs = pair_up(a, b, lambda x, y: sum(said(x, {})[k] == said(y, ids)[k] for k in FIELDS[kind]))
         else:          # a relation has no fixed words of its own: it is matched by what it relates
             key = dict(fact=('about', 'value'), cause=('cause', 'effect'), state=('of', 'about', 'when'), offscreen=('of', 'when'))[kind]; pairs = {}
             for x in a:
@@ -530,7 +543,7 @@ def compare(text, files, reg, review=None,chapter_request=None):
     F = blind(reg, R)
     if F: raise ReadingsError('not blind: ' + '; '.join(F))
     R.sort(key=lambda E: (X.name_of(E['reader']), E['file_sha256'])); first = R[0]; rows = [r for E in R[1:] for r in against(first['records'], E['records'], first['reader'], E['reader'])]
-    loose = [dict(x, reader=E['reader']) for E in R for x in ground(E['records'], text)]
+    loose = [dict(x, reader=E['reader']) for E in R for x in ground(E['records'], text,chapter_request)]
     source = story.text_source(text, 'typed story'); un = []
     def open_(unit, words, why, reason): x = dict(unit=unit, words=words, why=why, kind='unread', reason=reason); un.append(x) if x not in un else None
     candidate_differences=[r for r in rows if r['relation']=='reference candidates']
@@ -568,15 +581,19 @@ def compare(text, files, reg, review=None,chapter_request=None):
             matches=[x for x in ctx['reader_unit_map'] if r['id']==x['panel'] or r['id'].startswith(x['panel']+':')]
             u=next((u for u in source['units'] if matches and u['id']==matches[0]['unit']),source['units'][0])
             open_(u['id'],u['text'],f"Chapter context obligation {r['kind']} {r['id']} unresolved by {r['reader']}; quote is a navigation anchor only",'unsupported')
-    reading = to_reading(source, keep, un)
+    reading = to_reading(source, keep, un,chapter_context=chapter_contract(chapter_request,text) if chapter_request is not None else None)
     readers = [dict(name=E['reader'], kind=E['kind'], recorded_as=E['recorded_as'], made_at=E['made_at'], file_sha256=E['file_sha256']) for E in R]
-    reading.update(worker=WORKER, recorded_as='fixture' if any(E['recorded_as'] == 'fixture' for E in R) else 'live', readers=readers, review=review, text_sha256=first['source_sha256'],
-                   relations=[dict(type=r['type'], unit=r['unit'], quote=r['quote'], span=r['span'], **{k: r[k] for k in FIELDS[r['type']]}) for r in keep if r['type'] in ('reference', 'order', 'cause', 'state', 'negation', 'offscreen')])
+    relations=[dict(type=r['type'], unit=r['unit'], quote=r['quote'], span=r['span'], **{k: r[k] for k in FIELDS[r['type']]}) for r in keep if r['type'] in ('reference', 'order', 'cause', 'state', 'negation', 'offscreen','corroboration')]
+    if chapter_request is not None:
+        try:from . import chapter_intent as CI
+        except ImportError:import chapter_intent as CI
+        carries,holds=CI.context_carries(source,reading,chapter_request);relations+=carries;reading['unresolved']+=holds
+    reading.update(worker=WORKER, recorded_as='fixture' if any(E['recorded_as'] == 'fixture' for E in R) else 'live', readers=readers, review=review, text_sha256=first['source_sha256'],relations=relations)
     return dict(format='readings-compared-1', source_sha256=first['source_sha256'], readers=readers, **(dict(**chapter_seals(chapter_request,text),chapter_context_findings=chapter_findings) if chapter_request is not None else {}), disagreements=[{k: v for k, v in r.items() if k != 'record'} for r in rows], candidate_differences=[{k:v for k,v in r.items() if k!='record'} for r in candidate_advisory], ungrounded=loose, reading=reading)
 
 
 # ------------------------------------------------------------------ what was agreed, in the planner's own terms
-def to_reading(source, records, un):
+def to_reading(source, records, un,*,chapter_context=None):
     """agreed records -> the reading the planner takes, with the account of every word. un: what is open already; what the planner has no field for is added to it"""
     E = {}; units = {u['id']: u['text'] for u in source['units']}; start = {r['of']: r['value'] for r in of(records, 'state') if r['about'] == 'posture' and r['when'] == 'start'}; un = list(un)
     prov = lambda r: dict(kind='source', unit=r['unit'], span=r['span'], quote=r['quote'])
@@ -607,12 +624,12 @@ def to_reading(source, records, un):
     for r in of(records, 'negation'): open_(r, 'agreed not to happen; the planner has no field that keeps it from happening')
     for r in of(records, 'offscreen'): open_(r, f"agreed: {r['of']} is out of the picture ({r['value']}); the planner cannot be told that yet")
     facts = [dict(id=f'fact{n + 1}', what=r['about'], value=r['value'], prov=prov(r)) for n, r in enumerate(of(records, 'fact'))]
-    A = Account(source, records, E, events, un); A.fill(facts); un = A.un; ranks = story.OfflineReader(); ranks.E = E; ranks.ev = events; ranks.levels(source)
+    A = Account(source, records, E, events, un,chapter_context=chapter_context); A.fill(facts); un = A.un; ranks = story.OfflineReader(); ranks.E = E; ranks.ev = events; ranks.levels(source)
     return dict(format=story.READING, source_sha256=source['sha256'], entities=list(E.values()), events=events, facts=facts, noted=A.noted, unresolved=[x for n, x in enumerate(un) if x not in un[:n]], account=A.rows, choices=A.choices)
 
 class Account:
     """for every word of the story, the field of the agreed reading that holds it. A word no field holds is unresolved: agreement on the rest does not cover it"""
-    def __init__(self, source, records, E, events, un): self.units, self.records, self.E, self.events, self.un = source['units'], records, E, events, un; self.rows, self.choices, self.noted, self.held = [], [], [], set()
+    def __init__(self, source, records, E, events, un,*,chapter_context=None): self.chapter_context=chapter_context; self.units, self.records, self.E, self.events, self.un = source['units'], records, E, events, un; self.rows, self.choices, self.noted, self.held = [], [], [], set()
     def put(self, u, t, how, event=None, entity=None, of=None): self.held.add((u, t.s)); r = dict(unit=u, span=[t.s, t.e], how=how, event=event, entity=entity, of=of); self.rows.append(r) if r not in self.rows else None
     def uses(self, u, i):
         """[(event, field)] in which an entity takes part in what this sentence tells"""
@@ -624,6 +641,11 @@ class Account:
             for e, k in self.uses(u, i): self.put(u, t, k, e, i)
             if not self.uses(u, i):
                 for e in self.ways(u, i): self.put(u, t, 'manner', e, i)
+                if self.chapter_context is not None and (u,t.s) not in self.held:
+                    try:from . import chapter_intent as CI
+                    except ImportError:import chapter_intent as CI
+                    if CI.context_name(self.chapter_context,u,self.E[i]['name'],self.E[i]['kind'],t.l):
+                        self.put(u,t,'named',entity=i)
     def fill(self, facts):
         T = {u['id']: story.tokens(u['text']) for u in self.units}; within = lambda r: [t for t in T[r['unit']] if r['span'][0] <= t.s and t.e <= r['span'][1]]; E = self.E
         for e in of(self.records, 'event'):
@@ -640,6 +662,10 @@ class Account:
             for w, i in e['places']:
                 noun = min((r['span'][0] for r in of(self.records, 'entity', 'reference') if r['unit'] == e['unit'] and i in ([r['id']] if r['type'] == 'entity' else r['means'])), default=None); before = [t for t in T[e['unit']] if noun is not None and t.e <= noun and t.l in w.lower().split()]
                 for t in before[-len(w.split()):]: self.put(e['unit'], t, 'manner', e['id'], i)
+        for r in of(self.records,'corroboration'):
+            for t in within(r):
+                if t.k=='w' and r['verb'] in X.VERB_FORMS.get(t.l,()):self.put(r['unit'],t,'corroboration',r['event'],r['actor'])
+            self.noted.append(dict(unit=r['unit'],span=r['span'],why='different exact visual description of same canonical panel/source event; no second action'))
         for r in of(self.records, 'entity'):
             W = [t for t in within(r) if t.k == 'w']; i = r['id']
             for t in W:
@@ -678,7 +704,7 @@ class Account:
                 if t.k == 'w' and t.l not in X.PLAIN: self.put(r['unit'], t, 'fact', entity=f['value'], of=f['what'])
         for r in list(self.rows):          # a word that can be an action and is held as something else: said openly
             w = next(u['text'] for u in self.units if u['id'] == r['unit'])[slice(*r['span'])].lower(); n = dict(unit=r['unit'], span=r['span'], why='a name or a description here, not an action')
-            if r['how'] != 'verb' and w in X.VERB_FORMS and n not in self.noted: self.noted.append(n)
+            if r['how'] not in ('verb','corroboration') and w in X.VERB_FORMS and n not in self.noted: self.noted.append(n)
         for u in self.units:
             run = []
             for t in T[u['id']] + [story.Tok('.', 0, 'p')]:

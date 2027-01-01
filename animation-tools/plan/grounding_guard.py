@@ -80,7 +80,7 @@ def coordinated_predicates(line,unit,events,mentions):
         if noun_declared and not explicit:continue
         yield q,possible,(X.stem(q.l) in story.NOUNS and not explicit)
 
-def evaluate(records, text):
+def evaluate(records, text, *, verified_corroborations=()):
     """Find explicit contradictions and unsupported claimed relations. Pure."""
     units = {u['id']: u['text'] for u in story.text_source(text)['units']}
     entities = {r['id']:r for r in records if r['type']=='entity'}
@@ -215,7 +215,7 @@ def evaluate(records, text):
     for unit,line in units.items():
         for q,possible,ambiguous in coordinated_predicates(line,unit,events,mentions):
             accounted=any(r['unit']==unit and r['span'][0]<=q.s and q.e<=r['span'][1] and
-                (r['type']=='event' and lexical_action(q,r) or r['type'] in ('negation','unresolved')) for r in records)
+                (r['type']=='event' and lexical_action(q,r) or r['type']=='corroboration' and r['id'] in verified_corroborations and lexical_action(q,r) or r['type'] in ('negation','unresolved')) for r in records)
             if not accounted:
                 findings.append(dict(unit=unit,span=[q.s,q.e],words=q.w,relation='event',
                     why='explicit coordinated predicate has no matching event or explicit unresolved relation; broad quotes/manner cannot cover an additional action',
