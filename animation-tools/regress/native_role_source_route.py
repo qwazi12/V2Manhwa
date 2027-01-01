@@ -9,7 +9,8 @@ from studio import run as RUN,source_normalization as SN,obligations as O
 from plan import story,readings as RD,planner as PP
 from motion import worker as W
 from manifest import Manifest
-import manifest as MF
+import manifest as MF,gateset as GS
+from policy import POLICY
 class Tests(unittest.TestCase):
     def test_actual_two_text_source_routes(self):
         for place,actor in [('station','clerk'),('garden','gardener')]:
@@ -31,4 +32,22 @@ class Tests(unittest.TestCase):
                 pack=O.pack_from_run(m,P,ROOT);self.assertEqual(pack['artifacts'].get('plan'),'plan',pack['found']);self.assertEqual(pack['plan']['places'][0]['name'],place);self.assertNotIn('film',pack['artifacts']);self.assertNotIn('native_role_selection',pack)
                 from studio import native_role_selection as S
                 selected=S.select(m,dict(P,render_mode='bloodshot'),O.files_now(m));self.assertEqual(selected['roles'].get('plan'),'plan',selected);self.assertIsNone(selected['projection_rate'])
+                if place=='station':
+                    # Real repeat RUN.run in the same Python process: original
+                    # current plan witness visibly exists at invocation, then
+                    # exact run-scoped reset removes it before any stage
+                    # blocker. Current output must get a fresh live witness.
+                    a=m.d['artifacts']['plan'];rv=POLICY['gates']['plan-2']['plan'];before=GS.witness_rows(m,'plan',a['version'],a['fp'],'plan',rv);self.assertTrue(before)
+                    reset=GS.reset_witness;observed=[]
+                    def observe(target):
+                        if target.path.resolve()==m.path.resolve():
+                            self.assertEqual(GS.witness_rows(target,'plan',a['version'],a['fp'],'plan',rv),before)
+                            reset(target);self.assertIsNone(GS.witness_rows(target,'plan',a['version'],a['fp'],'plan',rv));observed.append('exact run reset')
+                        else:reset(target)
+                    with patch.object(GS,'reset_witness',side_effect=observe),patch.object(MF.SG,'TRUST',Path(f.trust)):
+                        again,_=RUN.run(p,out,quiet=True)
+                    self.assertEqual(observed,['exact run reset']);self.assertEqual(next(x for x in again['stages'] if x['stage']=='plan')['state'],'CURRENT')
+                    fresh=Manifest(out/'manifest.json',project=P['name'],trust=f.trust);b=fresh.d['artifacts']['plan'];self.assertEqual((b['version'],b['fp']),(a['version'],a['fp']));self.assertEqual(GS.witness_rows(fresh,'plan',b['version'],b['fp'],'plan',rv),before)
+                    self.assertTrue(again['release']['blocked'])
+
 if __name__=='__main__':unittest.main(verbosity=2)
