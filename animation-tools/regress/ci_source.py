@@ -21,8 +21,7 @@
              they are counted and named in the summary every time.
 
 A suite that passes here has passed its own made-up cases on this source. That is not acceptance of the studio."""
-import ast, json, os, re, signal, stat, subprocess, sys, tempfile, time
-from functools import lru_cache
+import ast, hashlib, io, json, os, re, signal, stat, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -55,7 +54,6 @@ def index():
     return by
 
 
-@lru_cache(maxsize=2048)
 def parse(p):
     try: return ast.parse(p.read_text())
     except (SyntaxError, UnicodeDecodeError, OSError): return None
@@ -92,12 +90,12 @@ def local(names, by):
     return {p for n in names for p in by.get(n, [])}
 
 
-def direct(p, tree):
+def direct(p, tree, *, names=None, values=None):
     """reasons found in this one file"""
     why = []
-    libs = sorted(imported(tree) & CODECS)
+    libs = sorted((imported(tree) if names is None else names) & CODECS)
     if libs: why.append(f"{p.name} imports {', '.join(libs)}")
-    C = constants(tree)
+    C = constants(tree) if values is None else values
     tools = sorted({m.group(1).lower() for c in C if isinstance(c, str) for m in TOOL_RE.finditer(c)} | {m.group(1).lower() for c in C if isinstance(c, bytes) for m in TOOL_RE.finditer(c.decode('latin1'))})
     if tools: why.append(f"{p.name} names {', '.join(tools)}")
     magic = sorted({k.decode('latin1').strip('\x89') for c in C for k in MAGIC if (k in c if isinstance(c, bytes) else k.decode('latin1') in c)})
@@ -143,50 +141,143 @@ def commands(tree):
     return out
 
 
+class AnalysisChanged(ValueError):
+    """The source tree changed while it was being classified. Refresh."""
+
+
+def _inventory(by):
+    return {k:tuple(sorted(map(str,v))) for k,v in by.items()}
+
+
+def _stamp(p):
+    try:
+        s=p.stat()
+        return (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns,s.st_mode)
+    except OSError:return None
+
+
+class FrozenAnalysis:
+    """One read-only analysis run. ASTs/metadata/graph edges are memoized
+    only under its exact source-byte digest and path inventory. No persistent
+    cache, timestamp-only cache hit, or stale result across invocations.
+    """
+    def __init__(self,by):
+        self.by={k:tuple(v) for k,v in by.items()}
+        self.inventory=_inventory(by)
+        if self.inventory!=_inventory(index()):raise AnalysisChanged('source index changed; refresh before classification')
+        self.sources={};self.metadata={};self.adjacency={};self.families={};self.reaches={};self.probes={};self.resolved={}
+    def source(self,p):
+        if p in self.sources:return self.sources[p]
+        before=_stamp(p)
+        try:raw=p.read_bytes()
+        except OSError:raw=None
+        after=_stamp(p)
+        if before!=after:raise AnalysisChanged(f'{p}: source changed during static read')
+        digest=hashlib.sha256(raw).hexdigest() if raw is not None else None
+        try:
+            # Match Path.read_text() default encoding/universal newline behavior.
+            text=io.TextIOWrapper(io.BytesIO(raw)).read() if raw is not None else None
+            tree=ast.parse(text) if text is not None else None
+        except (SyntaxError,UnicodeDecodeError,OSError):text=None;tree=None
+        row=(before,digest,tree)
+        self.sources[p]=row
+        return row
+    def tree(self,p):return self.source(p)[2]
+    def info(self,p):
+        row=self.source(p);key=(p,row[1])
+        if key not in self.metadata:
+            t=row[2];self.metadata[key]={'imports':frozenset(imported(t)) if t is not None else frozenset()}
+        return self.metadata[key]
+    def children(self,p):
+        if p not in self.adjacency:self.adjacency[p]=frozenset(local(self.info(p)['imports'],self.by))
+        return self.adjacency[p]
+    def detail(self,p):
+        d=self.info(p)
+        if 'details' not in d:
+            t=self.tree(p);C=constants(t)
+            d['details']=dict(reasons=tuple(direct(p,t,names=d['imports'],values=C)),
+                extensions=frozenset(m.group(1).lower() for c in C if isinstance(c,str) for m in MEDIA_EXT.finditer(c)),
+                binary=binary_writes(t),commands=tuple(commands(t)))
+        return d['details']
+    def resolve(self,p):
+        if p not in self.resolved:self.resolved[p]=p.resolve()
+        return self.resolved[p]
+    def named(self,p):
+        d=self.detail(p)
+        if 'named' not in d:
+            names=set()
+            for c in d['commands']:
+                for w in re.findall(r'[A-Za-z0-9_./-]+\.py\b',c):
+                    probe=ROOT/w
+                    if probe not in self.probes:self.probes[probe]=probe.is_file()
+                    cands=[probe] if self.probes[probe] else self.by.get(Path(w).stem,())
+                    names.update(self.resolve(x) for x in cands)
+            d['named']=frozenset(names)
+        return d['named']
+    def family(self,p,files):
+        if p not in self.families:
+            found=set();todo=[p]
+            while todo:
+                q=todo.pop()
+                if q in found or q not in files or self.tree(q) is None:continue
+                found.add(q);todo.extend(x for x in self.children(q) if x.parent==HERE and x in files)
+            self.families[p]=frozenset(found)
+        return self.families[p]
+    def reach_codecs(self,p):
+        if p not in self.reaches:
+            seen=set();todo=[p];libs=set()
+            while todo:
+                q=todo.pop()
+                if q in seen:continue
+                seen.add(q);libs.update(self.info(q)['imports']&CODECS);todo.extend(self.children(q)-seen)
+            self.reaches[p]=frozenset(libs)
+        return self.reaches[p]
+    def verify_unchanged(self):
+        # Re-read exact bytes, not merely mtime. Rename, change-and-restore,
+        # absent/transient files, or changed command existence all fail closed.
+        if self.inventory!=_inventory(index()):raise AnalysisChanged('source index changed during classification')
+        for p,(stamp,digest,_) in self.sources.items():
+            if _stamp(p)!=stamp:raise AnalysisChanged(f'{p}: source identity changed during classification')
+            try:raw=p.read_bytes()
+            except OSError:raw=None
+            now=hashlib.sha256(raw).hexdigest() if raw is not None else None
+            if now!=digest or _stamp(p)!=stamp:raise AnalysisChanged(f'{p}: source bytes changed during classification')
+        if any(p.is_file()!=yes for p,yes in self.probes.items()) or any(p.resolve()!=r for p,r in self.resolved.items()):raise AnalysisChanged('command source path changed during classification')
+        if self.inventory!=_inventory(index()):raise AnalysisChanged('source index changed at end of classification')
+
+
 def classify(by):
-    """{name: dict(kind='SUITE'|'HELPER', defer=[reasons])}"""
-    files = sorted(p for p in HERE.glob('*.py') if p.resolve() != Path(__file__).resolve())
-    trees = {p: parse(p) for p in files}; out = {}
-    helpers = {p for p, t in trees.items() if t is not None and is_helper(t, p.read_text())}
-    suites = [p for p in files if p not in helpers]
-    def family(p, seen):
-        """this file and the regress modules it imports, all the way down"""
-        if p in seen or trees.get(p) is None: return seen
-        seen.add(p)
-        for q in local(imported(trees[p]), by):
-            if q.parent == HERE and q in trees: family(q, seen)
-        return seen
+    """One frozen exact source analysis; no reuse across calls."""
+    A=FrozenAnalysis(by)
+    files=sorted(p for p in HERE.glob('*.py') if p.resolve()!=Path(__file__).resolve())
+    trees={p:A.tree(p) for p in files};out={}
+    helpers={p for p,t in trees.items() if t is not None and is_helper(t,'')}
     for p in files:
-        if p in helpers: out[p.name] = dict(kind='HELPER', defer=[]); continue
-        t = trees[p]
-        if t is None: out[p.name] = dict(kind='SUITE', defer=['it cannot be parsed, so it cannot be read before it is run']); continue
-        why = []; fam = family(p, set()); named = set()
+        if p in helpers:out[p.name]=dict(kind='HELPER',defer=[]);continue
+        if trees[p] is None:out[p.name]=dict(kind='SUITE',defer=['it cannot be parsed, so it cannot be read before it is run']);continue
+        why=[];fam=A.family(p,trees);resolved={A.resolve(f) for f in fam};named=set()
         for q in sorted(fam):
-            why += direct(q, trees[q])
-            for c in commands(trees[q]):
-                if True:
-                    for w in re.findall(r'[A-Za-z0-9_./-]+\.py\b', c):
-                        cands = [ROOT / w] if (ROOT / w).is_file() else by.get(Path(w).stem, [])
-                        named |= {x.resolve() for x in cands if x.resolve() not in {f.resolve() for f in fam}}
+            why.extend(A.detail(q)['reasons']);named.update(A.named(q)-resolved)
         for q in sorted(named):
-            tq = parse(q)
-            if tq is None: continue
-            why += [f'its commands name {q.relative_to(ROOT)}: {w}' for w in direct(q, tq)]
-            if q.parent == HERE:
-                for r in sorted(family(q, set()) - {q}) if q in trees else []:
-                    why += [f'its commands name {q.name}, which imports: {w}' for w in direct(r, trees[r])]
-        ext = sorted({m.group(1).lower() for q in fam for c in constants(trees[q]) if isinstance(c, str) for m in MEDIA_EXT.finditer(c)})
-        if ext and any(binary_writes(trees[q]) for q in fam):
-            libs = sorted({lib for q in reach(p, by, set()) for lib in ((imported(parse(q)) & CODECS) if parse(q) is not None else ())})
-            if libs: why.append(f"it names media files (.{', .'.join(ext)}), writes binary files and reaches {', '.join(libs)} through its imports")
-        out[p.name] = dict(kind='SUITE', defer=list(dict.fromkeys(why)), runs=sorted(q.name for q in named if q.parent == HERE and q not in helpers and q.name != p.name))
-    changed = True
-    while changed:                                              # a suite that runs deferred suites is deferred with them
-        changed = False
-        for n, c in out.items():
-            if c['kind'] == 'SUITE' and not c['defer']:
-                d = [r for r in c.get('runs', []) if out.get(r, {}).get('defer')]
-                if d: c['defer'] = [f"it runs {', '.join(d)}, which is deferred"]; changed = True
+            tq=A.tree(q)
+            if tq is None:continue
+            why.extend(f'its commands name {q.relative_to(ROOT)}: {w}' for w in A.detail(q)['reasons'])
+            if q.parent==HERE:
+                for r in sorted(A.family(q,trees)-{q}) if q in trees else []:
+                    why.extend(f'its commands name {q.name}, which imports: {w}' for w in A.detail(r)['reasons'])
+        ext=sorted({m for q in fam for m in A.detail(q)['extensions']})
+        if ext and any(A.detail(q)['binary'] for q in fam):
+            libs=sorted(A.reach_codecs(p))
+            if libs:why.append(f"it names media files (.{', .'.join(ext)}), writes binary files and reaches {', '.join(libs)} through its imports")
+        out[p.name]=dict(kind='SUITE',defer=list(dict.fromkeys(why)),runs=sorted(q.name for q in named if q.parent==HERE and q not in helpers and q.name!=p.name))
+    changed=True
+    while changed:
+        changed=False
+        for n,c in out.items():
+            if c['kind']=='SUITE' and not c['defer']:
+                d=[r for r in c.get('runs',[]) if out.get(r,{}).get('defer')]
+                if d:c['defer']=[f"it runs {', '.join(d)}, which is deferred"];changed=True
+    A.verify_unchanged()
     return out
 
 
@@ -258,7 +349,10 @@ def main(argv):
     if unknown:
         print('UNKNOWN SUITES (not run): '+', '.join(unknown),file=sys.stderr)
         return 2
-    C = classify(index()); rows = []
+    try:C = classify(index())
+    except AnalysisChanged as e:
+        print('SOURCE ANALYSIS CHANGED (not run): '+str(e),file=sys.stderr);return 2
+    rows = []
     for name, c in C.items():
         if only and name not in only: continue
         if c['kind'] == 'HELPER': rows.append(dict(suite=name, state='HELPER', why=['defines things for suites; nothing to run'])); continue
