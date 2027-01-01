@@ -90,6 +90,15 @@ class Tests(unittest.TestCase):
                     elif mode=='series-research':
                         from series import research_record as SR
                         o['path']=SR.PATH
+                        if role=='prior-series-research':o.update(id='prior-series-research',path='prior-series-research.json')
+                    elif mode=='chapter-current-source-replay': o.update(id='prior-chapter-source-record' if role=='prior-chapter-source-context' else o['id'],path='prior-chapter-source-record.json' if role=='prior-chapter-source-context' else 'chapter-source-record.json')
+                    elif mode in ('chapter-source-integrity','series-research-continuity'):o['path']=mode+'.json'
+                    elif mode in ('historical-environment-source-proof','historical-environment-candidate','historical-environment-readoption'):
+                        from assets import environment_reuse_catalog as ER
+                        st['makes']=[ER.declaration(mode,o['id'])]
+                    elif mode=='approved-chapter-coverage':
+                        from series import approved_chapter_coverage as AC
+                        st['makes']=[AC.declaration(o['id'])]
                     elif mode in ('normalize-source','normalize-reading','compile-plan'):
                         from studio import source_normalization as SN
                         o['path']=SN.MODES[mode][1]
