@@ -47,6 +47,9 @@ class Tests(unittest.TestCase):
         # Actual registry uses the wrapper's named route rather than a
         # borrowed-use gate that happens to reach AP elsewhere.
         r=REG.Registry();self.assertEqual(r.qualify('APC-01','plan'),'APC-01');self.assertIsNone(r.qualify('APC-01','unrelated-gate'))
+        from plan import schema as X
+        for key,d in X.RULE.items():
+            self.assertEqual(r.by_id[key]['checker'],'plan/schema.py:'+d['fn'].__name__);self.assertEqual(r.qualify(key,'plan'),key)
     def test_actual_approved_original_story(self):
         f=SourceFixture();f.setUp();self.addCleanup(f.doCleanups);p,ids=f.source_fixture();P=json.loads(p.read_bytes());P['stages'].append(dict(id='plan',department='planning',needs=['source','first','second','register','review','source-normalization','reading-normalization'],inputs=[ids['source'],SN.SOURCE,SN.READING,*[ids[i] for i in ('first','second','register','review')]],run=['{py}','studio/source_normalization.py','compile-plan'],makes=[dict(id='plan',kind='plan-2',path='plan.json')]));p.write_bytes(W.canon(P))
         m=self.actual(p,f.home/'out',f.trust,f.people);d=json.loads(m.file('plan').read_bytes());self.assertEqual(d['status'],'COMPLETE');self.assertTrue(d['shots'] and d['actions'] and d['beats']);self.assertEqual(d['source'],story.text_source('A guard waits.','typed story'));self.assertEqual(self.last_plan_verdict,'NEEDS REVIEW');self.assertEqual([(x[0],x[1]) for x in self.last_plan_reviews],[('PLN-03','places:place')]);self.assertIn('source names no place',str(self.last_plan_reviews))

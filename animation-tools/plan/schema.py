@@ -373,7 +373,7 @@ RULE = {}
 def rule(id, purpose, unit, applies_to, tolerance, source, faults, severity='blocking'):
     def wrap(f):
         RULE[id] = dict(fn=f, reg=dict(id=id, family='plan', purpose=purpose, applies_to=applies_to, inputs=['plan-2'], unit=unit, tolerance=tolerance, tolerance_source=source, department='planning',
-                                       severity=severity, controls=['F5-A01', 'F5-B01', 'F5-C01'], faults=faults)); return f
+                                       severity=severity, checker='plan/schema.py:'+f.__name__, gate='plan', controls=['F5-A01', 'F5-B01', 'F5-C01'], faults=faults)); return f
     return wrap
 class Judge:
     """collects what one rule found, and counts what was judged"""
