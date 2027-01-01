@@ -60,7 +60,7 @@ def g_coverage(c):
     d=json.loads(c.file.read_text()); odd=sorted(set(d)-set(OB.EXTRA)) if isinstance(d,dict) else ['it is not an object']; ok=not odd
     return [dict(rec('COV-FILE','PASS' if ok else 'FAIL','only parts it may hold' if ok else f"it holds what it may not: {', '.join(odd)[:160]}",'assets, layers, exposures, sound, export and waivers, and nothing else'),entity=c.id,unit='item',units=[c.id] if ok else [],missing=[] if ok else [c.id],evidence=dict(kind='measured',source='the file itself'))]
 CHAR=['gates/bodies.py','studio/observe.py','studio/observer.py','character/common.py','character/skeleton.py']
-ORIG=['assets/original_provenance.py','assets/original_authoring.py','series/original_source_record.py','assets/design_adoption.py','assets/design_returns.py']
+ORIG=['assets/original_provenance.py','assets/original_authoring.py','series/original_source_record.py','assets/design_adoption.py','assets/design_returns.py','assets/design_view_materialization.py']
 def ident(files): h=hashlib.sha256(); [h.update((R/f).read_bytes()) for f in files]; return h.hexdigest()[:12]
 def g_source(c):
     import tempfile
@@ -170,6 +170,7 @@ ROUTES={
  'original-story-source-record':{'source-context':(CSR.original_source_gate,['series/original_source_record.py','assets/design_jobs.py','studio/source_routes.py','studio/project_factory.py','studio/signer.py','studio/manifest.py']+SNCODE)},
  'character-design-observation':{'design-observation-data':(CSR.design_observation_gate,['assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'character-sheet-recipe':{'design-recipe':(CSR.design_recipe_gate,['assets/design_adoption.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
+ 'design-view-materialized':{'view-materialized':(CSR.design_view_materialized_gate,['assets/design_view_materialization.py','assets/design_adoption.py','assets/design_returns.py','studio/media_authority.py','studio/source_routes.py']+PRODUCTIONCEL+ORIG+CSRCODE)},
  'candidate-design-adoption':{'design-adoption':(CSR.design_adoption_gate,['assets/design_adoption.py','assets/component_catalog.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'chapter-source-record':{'source-context':(CSR.csr_gate,CSRCODE)},
  'design-job-set':{'design-jobs':(CSR.design_gate,['assets/design_jobs.py','assets/original_authoring.py','series/original_source_record.py','assets/design_job_worker.py','finish/performance_exposure.py','studio/source_routes.py','assets/pack_gate.py','character/sheet.py','character/skeleton.py']+CSRCODE)},

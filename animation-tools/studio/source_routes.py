@@ -16,7 +16,8 @@ ODI_OWNER='original-design-authority'
 ODI_OWNER_RULE='owner-original-design-intent-1'
 CDO_RULE='character-design-observation-2'
 CDR_RULE='character-sheet-recipe-2'
-CDA_RULE='candidate-design-adoption-2'
+CDA_RULE='candidate-design-adoption-3'
+DVM_RULE='design-view-materialized-1'
 CCO_RULE='component-art-observation-1'
 CCR_RULE='component-catalog-recipe-1'
 CCM_RULE='component-materialized-1'
@@ -88,6 +89,10 @@ def design_recipe_gate(c):
     from assets import design_adoption as DA
     need(DA.RECIPE_RULES==CDR_RULE,'design recipe rule drift')
     return DA.recipe_gate(c)
+def design_view_materialized_gate(c):
+    from assets import design_view_materialization as DVM
+    need(DVM.RULES==DVM_RULE,'materialized design view rule drift')
+    return DVM.gate(c)
 def design_adoption_gate(c):
     from assets import design_adoption as DA
     need(DA.ADOPT_RULES==CDA_RULE,'design adoption rule drift')

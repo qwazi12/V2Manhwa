@@ -43,7 +43,7 @@ def verify_data_graph(project):
         else:
             need(st.get('diagnostic') is True and cmd[1] in DATA_WORKERS,'stage is not a known diagnostic data-only worker: '+st['id'])
         for o in st['makes']:
-            need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in ('film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm','design-art-raw','design-art-return-bytes','environment-prop-rgba','environment-layer-rgba','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','component-materialized'),'data graph contains a media/production output')
+            need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in ('film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm','design-art-raw','design-art-return-bytes','environment-prop-rgba','environment-layer-rgba','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','component-materialized','design-view-materialized'),'data graph contains a media/production output')
     return True
 
 def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
