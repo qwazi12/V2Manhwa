@@ -59,6 +59,9 @@ SINGLE={
  'approved-air-roster':(RUN.APPROVED_WORLD_WORKER,'world','air-roster','air-roster.json'),
  'approved-air-spec':(RUN.APPROVED_WORLD_WORKER,'world','air-spec','air-spec.json'),
  'approved-world-compile':(RUN.APPROVED_WORLD_WORKER,'world','world-compile','world-compile.json'),
+ 'approved-wind-source':(RUN.APPROVED_WIND_WORKER,'world','wind-source','wind.json'),
+ 'approved-wind-contract':(RUN.APPROVED_WIND_WORKER,'world','wind-contract','wind-contract.json'),
+ 'approved-wind-pin':(RUN.APPROVED_WIND_WORKER,'world','wind-pin','wind-pin.json'),
  'source-continuity':(RUN.CONTINUITY_WORKER,'world','source-continuity','source-continuity.json'),
  'native-continuity-proof':(RUN.CONTINUITY_WORKER,'world','native-continuity-proof','native-continuity-proof.json'),
  'continuity-compile':(RUN.CONTINUITY_WORKER,'world','continuity-world-compile','continuity-world-compile.json'),
@@ -467,6 +470,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode in RUN.APPROVED_WIND_MODES:
+            from world import approved_wind as AW
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
+            need(cnt==Counter(AW.role_set(AW.KINDS[mode]).values()) and set(selected)==available,'exact approved wind source/transition evidence and predecessor selection required')
         if mode in RUN.APPROVED_WORLD_MODES:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)

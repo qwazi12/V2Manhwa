@@ -155,7 +155,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('actor-tracks','world','actor-state-tracks',direct=('plan','stage','motion','actor-plan','actor-visibility'),workers=('world/track_worker.py',))
     r('air-roster','world','air-roster',direct=('plan','stage','motion','world-directives') if native else ('plan','stage','world-directives'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py','studio/project_factory.py'))
     r('air-spec','world','air-spec',direct=('plan','stage','motion','world-directives','air-roster') if native else ('plan','stage','world-directives','air-roster'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py','studio/project_factory.py'))
-    r('air-tracks','world','air-tracks',direct=('motion','air-spec','air-roster'),workers=('world/track_worker.py',))
+    r('air-tracks','world','air-tracks',direct=('motion','stage','air-spec','air-roster'),workers=('world/track_worker.py',))
     r('prop-continuity','world','prop-continuity',direct=('plan','stage','motion','camera','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',optional=True,workers=('world/record_worker.py',))
     r('prop-production-review','world','data',mode='source')
     r('prop-production-measurements','world','data',mode='source',many=True,optional=True)
@@ -172,10 +172,20 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('continuity-authoring','world','continuity-authoring',direct=('plan','stage','source-continuity','continuity-author-source'),guards=('continuity-author-review',),mode='diagnostic',workers=('world/continuity_record.py',))
         r('continuity-compile','world','continuity-world-compile',direct=('plan','stage','motion','source-continuity','continuity-authoring'),mode='diagnostic',workers=('world/continuity_record.py',))
         r('native-continuity-proof','world','native-continuity-proof',direct=('plan','stage','motion','camera','source-continuity','continuity-authoring','continuity-compile','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','source-state-effects','prop-continuity',*rigs),guards=tuple(arts),mode='diagnostic',workers=('world/continuity_record.py',))
-    r('wind-source','world','wind-source',direct=('motion','air-spec'),workers=('world/wind_worker.py',))
-    r('wind-contract','world','wind-contract',direct=('motion','air-spec','wind-source'),workers=('world/wind_worker.py',))
-    r('wind-pin','world','wind-pin',direct=('motion','wind-source','wind-contract'),workers=('world/wind_worker.py',))
-    r('wind-field','world','wind-field',direct=('motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin'),any_=('world-source-evidence',),workers=('world/wind_worker.py',))
+    r('wind-authoring-source','world','data',mode='source')
+    if native:
+        r('wind-transition-evidence','world','world-source-evidence',direct=('source-normalized','plan','stage','motion','wind-authoring-source'),workers=('world/source_proof.py','studio/project_factory.py'))
+        wind_inputs=('motion','air-spec','wind-authoring-source','wind-transition-evidence')
+        r('wind-source','world','wind-source',direct=wind_inputs,workers=('world/approved_wind.py',))
+        r('wind-contract','world','wind-contract',direct=(*wind_inputs,'wind-source'),workers=('world/approved_wind.py',))
+        r('wind-pin','world','wind-pin',direct=(*wind_inputs,'wind-source','wind-contract'),workers=('world/approved_wind.py',))
+        r('wind-field','world','wind-field',direct=(*wind_inputs,'air-tracks','wind-source','wind-contract','wind-pin'),workers=('world/wind_worker.py',))
+    else:
+        wind_inputs=('motion','air-spec','wind-authoring-source')
+        r('wind-source','world','wind-source',direct=wind_inputs,workers=('world/wind_worker.py',))
+        r('wind-contract','world','wind-contract',direct=(*wind_inputs,'wind-source'),workers=('world/wind_worker.py',))
+        r('wind-pin','world','wind-pin',direct=(*wind_inputs,'wind-source','wind-contract'),workers=('world/wind_worker.py',))
+        r('wind-field','world','wind-field',direct=(*wind_inputs,'air-tracks','wind-source','wind-contract','wind-pin'),any_=('world-source-evidence',),workers=('world/wind_worker.py',))
     r('ambient-response-request','world','data',mode='source',optional=True)
     r('source-ambient-response','world','source-ambient-response',direct=('source-normalized','reading-comparison','plan','motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin','ambient-response-request'),mode='diagnostic',optional=True,workers=('world/source_ambient_response.py',))
     weather=('source-normalized','reading-comparison','plan','motion','wind-source','wind-contract','wind-pin','wind-field')
@@ -533,6 +543,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
+    if character_mode!='supplied' and role in ('wind-source','wind-contract','wind-pin'):return 'approved-'+role
     if character_mode!='supplied' and role in ('actor-plan','air-roster','air-spec','world-compile'):return 'approved-actor-state-plan' if role=='actor-plan' else 'approved-'+role
     if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role

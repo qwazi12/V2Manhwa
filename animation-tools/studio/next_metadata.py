@@ -9,7 +9,7 @@ from pathlib import Path
 from studio import production_contract as PC,department_graph as DG,policy as PL,run as RUN
 ROOT=Path(__file__).resolve().parents[1]
 RULES='next-studio-metadata-1'
-FIXED={'normalize-source','normalize-reading','compile-plan','series-research','approved-adaptive-constraints','approved-adaptive-layout','adaptive-geometry-review','approved-native-stage','approved-native-motion','approved-native-camera','source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','approved-air-roster','approved-air-spec','approved-actor-state-plan','approved-world-compile','source-continuity','continuity-authoring','continuity-compile','native-guide-numerical-record','approved-render-request','native-background-requests','native-environment-surface-package','mouth-source-requirements'}
+FIXED={'normalize-source','normalize-reading','compile-plan','series-research','approved-adaptive-constraints','approved-adaptive-layout','adaptive-geometry-review','approved-native-stage','approved-native-motion','approved-native-camera','source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','approved-air-roster','approved-air-spec','approved-actor-state-plan','approved-world-compile','approved-wind-source','approved-wind-contract','approved-wind-pin','source-continuity','continuity-authoring','continuity-compile','native-guide-numerical-record','approved-render-request','native-background-requests','native-environment-surface-package','mouth-source-requirements'}
 def need(ok,why):
     if not ok:raise ValueError(why)
 def propose(project_raw,scope_raw,scope_sha,home):

@@ -130,8 +130,8 @@ from render import backend_qualification as BQ
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','motion/native_turn_record.py','motion/native_turn_worker.py','motion/native_loaded_turn.py','motion/loaded_turn_author.py','plan/loaded_turn_source.py','world/body_parcels.py','world/rigid_angular.py','plan/chapter_intent.py','series/source_text.py','gates/rendered.py','motion/narrator_disposition.py','finish/speech_performance.py','narration/source_review.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
-WINDCODE=['world/wind_worker.py','world/wind_adapter.py','world/motion3_air.py','motion/worker.py','grey3d/motion3_clock.py','gates/rendered.py']
-WSPCODE=['world/approved_world_compile.py','world/source_proof.py','assets/pack_gate.py','world/plan_world.py','motion/solve.py','world/wind_adapter.py','finish/cel_on_record.py']
+WINDCODE=['world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/wind_worker.py','world/wind_adapter.py','world/motion3_air.py','motion/worker.py','grey3d/motion3_clock.py','gates/rendered.py']
+WSPCODE=['world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','assets/pack_gate.py','world/plan_world.py','motion/solve.py','world/wind_adapter.py','finish/cel_on_record.py']
 WORLDPLAN=NATIVE+['world/approved_world_compile.py','world/source_proof.py','world/source_fixed_support.py','motion/elevated_step.py','world/plan_world.py','world/actor_state.py','world/motion3_air.py','motion/stage.py','motion/solve.py','grey3d/motion3_clock.py']
 ARTPOSE=['assets/articulation_amodal_intake.py','assets/articulation_acquisition.py','studio/media_authority.py','assets/articulation_observer.py','assets/articulation_raster.py','assets/articulation_pipeline.py','assets/rig_successors.py','character/articulation.py','character/assembly.py','character/parts.py','character/skeleton.py','character/sheet.py','character/common.py','assets/design_paths.py','studio/observer.py','studio/observe.py','studio/source_routes.py','finish/production_cels.py','studio/manifest.py','studio/signer.py']
 PACK=['assets/historical_character_observation.py','assets/historical_character_readoption.py','assets/historical_character_archive.py','assets/component_jobs.py','finish/mouth_source_requirements.py','studio/media_authority.py','assets/pack_gate.py','assets/rig_successors.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py','assets/component_catalog.py']+ORIG
@@ -398,7 +398,7 @@ ROUTES={
  'wind-source':{'wind-source':(WW.gate,WINDCODE)},
  'wind-contract':{'wind-contract':(WW.gate,WINDCODE)},
  'wind-pin':{'wind-pin':(WW.gate,WINDCODE)},
- 'wind-field':{'wind':(NG.wind,NATIVE+['world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-wind':(WPH.gate,['world/wind_physical.py','world/wind_adapter.py','world/motion3_air.py','studio/native_gates.py','grey3d/motion3_clock.py']),'source-proof':(WSP.gate,WSPCODE)},
+ 'wind-field':{'wind':(NG.wind,NATIVE+['world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-wind':(WPH.gate,['world/wind_physical.py','world/wind_adapter.py','world/motion3_air.py','studio/native_gates.py','grey3d/motion3_clock.py']),'source-proof':(WSP.gate,WSPCODE)},
  'actor-state-plan':{'plan':(NG.world_compile,WORLDPLAN),'source-proof':(WSP.gate,WSPCODE)},
  'air-spec':{'spec':(NG.world_compile,WORLDPLAN),'material-proof':(WSP.gate,WSPCODE)},
  'air-roster':{'roster':(NG.world_compile,WORLDPLAN),'material-proof':(WSP.gate,WSPCODE)},
