@@ -28619,6 +28619,14 @@
       "stage": 4,
       "state": "open"
     },
+    "signoff/provider-spending-envelope": {
+      "kinds": [],
+      "owner": "Review",
+      "required_role": "owner",
+      "role": "owner",
+      "stage": 4,
+      "state": "open"
+    },
     "signoff/render": {
       "kinds": [
         "renderrequest"

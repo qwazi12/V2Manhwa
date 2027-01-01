@@ -1558,6 +1558,7 @@
     "signoff/provider-charge-source",
     "signoff/provider-quota-attestation-review",
     "signoff/provider-request-input",
+    "signoff/provider-spending-envelope",
     "signoff/render",
     "signoff/review",
     "signoff/scene-local-metric-owner",

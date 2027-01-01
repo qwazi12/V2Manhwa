@@ -166,9 +166,12 @@ class Store:
                 # operations necessarily have a different journal position.
                 from studio import provider_request_input as PRI
                 selected=[r['id'] for r in q['scope']['source_refs']+q['scope']['execution_refs']]
-                PRI.verify_guard(m,project,a['job_set']['id'],selected,head,guard['request'],guard['ledger'],b)
+                body=PRI.verify_guard(m,project,a['job_set']['id'],selected,head,guard['request'],guard['ledger'],b)
                 from studio import provider_attestation as PA
-                PA.check_preflight(m,project,docs['preflight'],guard['pins']['request'])
+                from studio import provider_spending_envelope as E, provider_request_stage as PS
+                request_id=PA.check_preflight(m,project,docs['preflight'],guard['pins']['request'])
+                need(G.canon(PS.verified(m,project,request_id))==G.canon(body),'published request differs at reservation')
+                dec[E.STAMP]=E.at_reservation(m,project,d,s,head,a,guard,body)
             lm=live_manifest(m);need(M.read_tree(lm,ids)==refs and lm.d['rev']==m.d['rev'],'manifest changed before durable reservation');r=dict(issued_dec['reservation'],ordinal=q['ordinal'],status='reserved',started_ns=t,charged_micro=None,charge_basis='pending',charge_evidence=None);new=dict(cur,rows=copy.deepcopy(cur['rows'])+[r]);return self._append(d,s,'RESERVE',dict(authorization=a,provider_ledger=new,budget_key=k,provider_decision=dec,issued_decision=issued_dec,guard_pins=guard['pins']),t)
     def _runtime_row(self,s,attempt_id):
         need(attempt_id in s['attempts'],'unknown runtime reservation');a=s['attempts'][attempt_id];l=s['ledgers'][a['key']];r=next(x for x in l['rows'] if x['attempt_id']==attempt_id);return a,l,r
@@ -188,6 +191,9 @@ class Store:
                 from finish import art_execution as AE
                 need(root is not None and Path(root).resolve()==Path(__file__).resolve().parents[1] and type(project) is dict,'exact project context required');n=int(attempt_id.rsplit('-',1)[-1]);check=AE.prepare_live(m,auth['job_set']['id'],auth['jobs'],root=Path(root),project=project,adapter=auth['adapter'],attempt=n,guard=guard,now_ns=auth['issued_ns'],code_only=False);need(check.get('status')=='ELIGIBLE_TO_RESERVE' and check.get('authorization')==auth,'current live source/owner/authorization changed')
             call=G.evaluate_fixture if self.mode=='fixture' else G.evaluate;kw={'test_trust':test_trust} if self.mode=='fixture' else {};dec=call(*(guard[k] for k in keys),guard['pins'],current,now_ns=now,code_only=False,**kw);need(dec['status']==('FIXTURE_ELIGIBLE' if self.mode=='fixture' else 'ELIGIBLE_TO_RESERVE'),'current provider guard refused begin: '+str(dec.get('code')))
+            if self.mode=='live':
+                from studio import provider_spending_envelope as E
+                E.at_begin(m,project,d,s,head,auth)
             x=RT.begin_scope(auth,backend,a['reserve_event'],r,now,lease_sha256);lm=live_manifest(m);need(M.read_tree(lm,ids)==refs and lm.d['rev']==m.d['rev'],'guard ancestry changed before begin');return self._append(d,s,'BEGIN',dict(attempt_id=attempt_id,evidence=x,provider_ledger=l,budget_key=a['key']),now)
     def record_started(self,head,attempt_id,evidence,*,fixture_backend=None):
         need(self.mode in ('live','fixture') and G.hash_ok(head),'not a runtime store')
