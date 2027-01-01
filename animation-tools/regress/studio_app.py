@@ -23,6 +23,9 @@ class Tests(unittest.TestCase):
         self.assertTrue(A.verify_data_graph(stage('performance-exposure','performance-exposure','finish/performance_record.py',path='performance-exposure.json',diagnostic=True)))
         self.assertTrue(A.verify_data_graph(stage('performance-work-orders','performance-native-work-orders','finish/performance_record.py',path='performance-work-orders.json',diagnostic=True)))
         self.assertTrue(A.verify_data_graph(stage('local-master','local-sfx-master','finish/local_sfx_package.py',path='sound/local-master/local-sfx-master.json')))
+        for mode,kind,path in (('narration-set','narration','narration-set.json'),('reviewed-narration-timing','reviewed-narration-timing','reviewed-narration-timing.json'),('reviewed-narration-plan','plan-2','reviewed-narration-plan.json')):
+            self.assertTrue(A.verify_data_graph(stage(mode,kind,'narration/reviewed_coordinator.py',path=path)))
+            with self.assertRaises(A.Held):A.verify_data_graph(stage(mode,kind,'narration/reviewed_coordinator.py',path=path,diagnostic=True))
         for d in (stage('sound-stems','sound-worker-pcm'),stage('performance-exposure','performance-exposure','finish/performance_record.py',path='performance-exposure.json'),stage('local-stems','local-sfx-stem-pcm','finish/local_sfx_package.py'),stage('sound-master','sound-worker-pcm'),stage('design-art-jobs','design-art-raw','assets/design_dispatch.py'),stage('original-source','original-story-source-record','series/original_source_record.py',diagnostic=True),stage('design-jobs','design-job-set','assets/design_job_worker.py',path='wrong.json')):
             with self.assertRaises(A.Held):A.verify_data_graph(d)
     def composed(self,mode='design-jobs'):
