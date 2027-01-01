@@ -183,7 +183,11 @@ def camera(m,c,rec,selected,guards):
     AAG.approved_inputs(m,c,rec,selected,guards)
     ids,r=roles(rec,selected,('plan-2','stage','motion'));p,s,mid=(r[k] for k in ('plan-2','stage','motion'))
     rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];need(rig and set(ids)=={p,s,mid,*rig},'exact camera plan/stage/motion/selected rig only')
-    AAG.rig_guard(m,c,rec,rig,guards)
+    from motion import grounded_turn_force_authority as GTRF
+    qualified=GTRF.verified_qualification_guards(m,selected,guards) if any(rec[i][1]['kind']==GTRF.KIND for i in guards) else ()
+    # Full guards were approved above; only exact separately verified
+    # qualification is removed from the articulation-specific role roster.
+    AAG.rig_guard(m,c,rec,rig,[i for i in guards if i not in qualified])
     ma=rec[mid][1];need({p,s,*rig}<=set(PC.selected(ma)) and not ma['draft'],'camera lacks exact current selected native motion lineage')
     L=[i for i in PC.selected(ma) if rec[i][1]['kind']=='metric-layout'];need(len(L)==1,'camera requires source-reviewed adaptive native motion')
     S=stage_context(m,c,rec,p,L[0],s);M=data(rec,mid)

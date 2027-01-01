@@ -441,13 +441,20 @@ def packet_input(rec,ids):
     need(len(hits)==1,'exact one selected independently signed native WSP packet')
     return hits[0]
 
+def exact_wsp_guards(m,rec,selected,guards):
+    from motion import grounded_turn_force_authority as GTRF
+    qualified=GTRF.verified_qualification_guards(m,selected,guards) if any(rec[i][1]['kind']==GTRF.KIND for i in guards) else ()
+    need(not [i for i in guards if rec[i][1]['kind']!='code' and i not in qualified],'foreign non-code source ledger guard')
+    return qualified
+
 def ledger_inspect(c):
     from studio import source_normalization as SN
     from finish import production_cels as PC
     m,rec,a,p=assert_live(c,KIND);d=CEL.read(p);packet=None
     if d.get('format')==NATIVE_FORMAT:
         st=stage_declared(c,a);s=PC.selected(a)
-        need(set(st['inputs'])=={i for i in s if rec[i][1]['kind']!='code'} and not [i for i in PC.guarded(a) if rec[i][1]['kind']!='code'],'native WSP direct scope/guard mismatch')
+        need(set(st['inputs'])=={i for i in s if rec[i][1]['kind']!='code'} ,'native WSP direct scope/guard mismatch')
+        exact_wsp_guards(m,rec,s,PC.guarded(a))
         packet=packet_input(rec,s)
         need(Path(rec[packet][0]).read_bytes()==p.read_bytes(),'typed native WSP ledger is not byte-identical signed packet adoption')
     out=inspect_ledger(c,m,rec,a,d,packet)
@@ -468,7 +475,8 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
         need(output is None,'code-only cannot write source ledger');return dict(mode=mode,production_release=False)
     need(RO.matches(declared,declaration(mode,declared['id'])),'wrong native WSP output declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
-    st=stage_declared(c,declared);need(set(st['inputs'])=={i for i in selected_ids if rec[i][1]['kind']!='code'} and not [i for i in guards if rec[i][1]['kind']!='code'],'wrong exact native WSP selected roles')
+    st=stage_declared(c,declared);need(set(st['inputs'])=={i for i in selected_ids if rec[i][1]['kind']!='code'} ,'wrong exact native WSP selected roles')
+    exact_wsp_guards(live,rec,selected_ids,guards)
     PC.approved(c,live,[*selected_ids,*guards]);packet=packet_input(rec,selected_ids);raw=Path(rec[packet][0]).read_bytes();d=CEL.read(rec[packet][0])
     a=dict(id=declared['id'],draft=False,parents=[{'id':i} for i in selected_ids])
     proof=inspect_ledger(c,live,rec,a,d,packet);wait_native(not proof['missing'],'independent native WSP claims/signature incomplete')

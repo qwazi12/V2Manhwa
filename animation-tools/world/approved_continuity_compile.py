@@ -43,7 +43,9 @@ def compile_approved(raw,pins):
 def derive(m,root,project,ids,guards=()):
     live,c,rec=CW.selected_tree(m,root,project,ids,guards)
     r=CR.roles(live,ids,ROLES)
-    need(not [i for i in guards if rec[i][1]['kind']!='code'],'noncode guard cannot replace exact continuity input')
+    from motion import grounded_turn_force_authority as GTRF
+    qualified=GTRF.verified_qualification_guards(live,ids,guards) if any(rec[i][1]['kind']==GTRF.KIND for i in guards) else ()
+    need(not [i for i in guards if rec[i][1]['kind']!='code' and i not in qualified],'noncode guard cannot replace exact continuity input')
     need(all(a.get('draft') is False for _,a in rec.values()),'draft lineage cannot supply approved continuity')
     PC.wait(live.source_ok(),'approved current source scope required')
     source_event=live.d['source'].get('event');source_scope_sha256=W.sha(PW.canon(live.source_scope()))

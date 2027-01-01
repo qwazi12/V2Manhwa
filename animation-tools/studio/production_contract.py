@@ -188,11 +188,20 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('grounded-jump-force-source','motion','data',mode='source',many=True,optional=True)
         r('grounded-jump-force-calibration-review','motion','grounded-jump-force-calibration-review',direct=('grounded-jump-force-work-order','grounded-jump-force-source'),optional=True,workers=('motion/grounded_jump_force.py',))
         r('grounded-turn-proof','motion','grounded-turn-proof',direct=('plan','layout','stage','motion','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/grounded_turn_record.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
+        # A calibrated turn is conditional on an actual selected native turn,
+        # never a prerequisite of the stage or motion producer itself.
+        from motion import grounded_turn_force_authority as GTRF
+        r(GTRF.WORK,'motion',GTRF.WORK,direct=('plan','layout','stage','motion','native-segment-model',*rigs),guards=tuple(arts),optional=True,workers=(GTRF.WORKER,),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
+        r('grounded-turn-force-source-documents','motion','data',mode='source',many=True,optional=True)
+        r(GTRF.REVIEW,'motion',GTRF.REVIEW,direct=(GTRF.WORK,'grounded-turn-force-source-documents'),optional=True,workers=(GTRF.WORKER,))
+        r(GTRF.KIND,'motion',GTRF.KIND,direct=('motion',GTRF.WORK,GTRF.REVIEW),optional=True,workers=(GTRF.WORKER,),exact_parents={'motion':1,GTRF.WORK:1,GTRF.REVIEW:1})
+        r(GTRF.DIAG_WORK,'motion',GTRF.DIAG_WORK,direct=('plan','layout','stage','motion','native-segment-model','grounded-turn-proof',*rigs),mode='diagnostic',optional=True,workers=(GTRF.WORKER,),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'grounded-turn-proof':1,'skeleton':len(rigs)})
+
         r('grounded-jump-force-diagnosis','motion','grounded-jump-force-diagnosis',direct=('motion','grounded-jump-force-work-order','grounded-jump-force-calibration-review','grounded-jump-force-model-proof'),mode='diagnostic',optional=True,workers=('motion/grounded_jump_force_diagnostics.py',))
         r('grounded-jump-force-model-proof','motion','grounded-jump-force-model-proof',direct=('motion','grounded-jump-force-work-order','grounded-jump-force-calibration-review'),mode='diagnostic',optional=True,workers=('motion/grounded_jump_force.py',))
         r('stage','layout','stage',direct=('plan','layout','grounded-jump-source-authority'),workers=('motion/approved_native.py',))
         r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),guards=('prop-force-calibration-inputs','swept-body-source-documents','swept-world-source-documents','swept-bearing-source-documents'),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
-        r('camera','camera','camera',direct=('plan','stage','motion',*rigs),guards=tuple(arts),workers=('motion/approved_native.py',))
+        r('camera','camera','camera',direct=('plan','stage','motion',*rigs),guards=(*arts,GTRF.KIND),workers=('motion/approved_native.py',))
     else:
         r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))
         r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles),anc=(*arts,*reuse_anc),workers=('motion/worker.py',))
@@ -205,7 +214,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('world-directive-source','world','data',mode='source')
         r('world-directive-review-packet','world','data',mode='source')
         r('world-directive-support','world','data',mode='source',many=True,optional=True)
-        r('world-directive-evidence','world','world-source-evidence',direct=('source-normalized','reading-comparison','plan','stage','motion','world-directive-source','world-directive-review-packet','world-directive-support'),workers=('world/source_proof.py',))
+        r('world-directive-evidence','world','world-source-evidence',direct=('source-normalized','reading-comparison','plan','stage','motion','world-directive-source','world-directive-review-packet','world-directive-support'),guards=(GTRF.KIND,),workers=('world/source_proof.py',))
         r('world-directives','world','world-directives',direct=('plan','stage','motion','world-directive-source','world-directive-evidence'),guards=('approved-continuity-compile',),workers=('world/approved_world_directives.py',))
     else:
         r('world-source-evidence','world','world-source-evidence',anc=('plan','stage'),many=True)
@@ -229,7 +238,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('continuity-author-source','world','data',mode='source')
         r('continuity-author-review','world','data',mode='source')
         r('approved-continuity-authoring','world','approved-continuity-authoring',direct=('plan','stage','approved-source-continuity','continuity-author-source'),guards=('continuity-author-review',),workers=('world/continuity_record.py',))
-        r('approved-continuity-compile','world','approved-continuity-compile',direct=('plan','stage','motion','approved-source-continuity','approved-continuity-authoring'),workers=('world/approved_continuity_compile.py',))
+        r('approved-continuity-compile','world','approved-continuity-compile',direct=('plan','stage','motion','approved-source-continuity','approved-continuity-authoring'),guards=(GTRF.KIND,),workers=('world/approved_continuity_compile.py',))
         r('continuity-authoring','world','continuity-authoring',direct=('plan','stage','source-continuity','continuity-author-source'),guards=('continuity-author-review',),mode='diagnostic',optional=True,workers=('world/continuity_record.py',))
         r('continuity-compile','world','continuity-world-compile',direct=('plan','stage','motion','source-continuity','continuity-authoring'),mode='diagnostic',optional=True,workers=('world/continuity_record.py',))
         r('native-continuity-proof','world','native-continuity-proof',direct=('plan','stage','motion','camera','source-continuity','continuity-authoring','continuity-compile','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','source-state-effects','prop-continuity',*rigs),guards=tuple(arts),mode='diagnostic',optional=True,workers=('world/continuity_record.py',))
@@ -238,7 +247,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if native:
         r('wind-transition-review-packet','world','data',mode='source')
         r('wind-transition-support','world','data',mode='source',many=True,optional=True)
-        r('wind-transition-evidence','world','world-source-evidence',direct=('source-normalized','reading-comparison','plan','stage','motion','wind-authoring-source','wind-transition-review-packet','wind-transition-support'),workers=('world/source_proof.py',))
+        r('wind-transition-evidence','world','world-source-evidence',direct=('source-normalized','reading-comparison','plan','stage','motion','wind-authoring-source','wind-transition-review-packet','wind-transition-support'),guards=(GTRF.KIND,),workers=('world/source_proof.py',))
         wind_inputs=('motion','air-spec','wind-authoring-source','wind-transition-evidence')
         r('wind-source','world','wind-source',direct=wind_inputs,workers=('world/approved_wind.py',))
         r('wind-contract','world','wind-contract',direct=(*wind_inputs,'wind-source'),workers=('world/approved_wind.py',))
@@ -298,7 +307,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('narration','sound','narration',direct=narr,workers=('narration/reviewed_coordinator.py',),exact_parents={'narration-source-audio':1,'data':4})
         r('reviewed-narration-timing','planning','reviewed-narration-timing',direct=('narration','original-plan','source-normalized','reading-comparison',*narr),workers=('narration/reviewed_coordinator.py',),exact_parents={'narration':1,'plan-2':1,'story-source':1,'story-reading':1,'narration-source-audio':1,'data':4})
         narr=('narration',*narr)
-    r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),workers=('finish/shot_plan.py',))
+    r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),guards=(GTRF.KIND,) if native else (),workers=('finish/shot_plan.py',))
     r('exposure','animation','xsheet',direct=('motion','shots','plan') if native else ('motion','shots'),workers=('finish/xsheet.py',))
     r('picture','compositing','picture-plan',direct=('motion','camera','exposure',*rigs),guards=tuple(arts) if native else (),workers=('finish/layerplan.py',))
     if native:
@@ -594,6 +603,11 @@ GATE_FLOOR={
  'renderer-profile-recommendation':{'renderer-advice'},
  'department-work-roster':{'department-roster'},
  'grounded-turn-proof':{'grounded-turn'},
+ 'grounded-turn-force-work-order':{'grounded-turn-force-work'},
+ 'grounded-turn-force-source-review':{'grounded-turn-force-review','grounded-turn-force-reviewer','grounded-turn-force-owner'},
+ 'grounded-turn-force-authority':{'grounded-turn-force-authority'},
+ 'grounded-turn-force-diagnostic-work-order':{'grounded-turn-force-diagnostic-work'},
+
  'typed-story-scene-jobs':{'typed-story-scene-jobs'},'typed-story-scene-join':{'typed-story-scene-join','typed-scene-editorial-review'},'terminal-route-proposal':{'terminal-proposal'},'terminal-route-proof':{'terminal-proof'},'finite-fracture-candidate':{'finite-fracture'},
  'world-geometry-role-candidate':{'geometry-role'},
  'finite-world-occlusion-candidate':{'finite-occlusion'},
@@ -655,8 +669,8 @@ from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
-OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'ordinary-prop-master-owner','historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'grounded-turn-force-owner','ordinary-prop-master-owner','historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'grounded-turn-force-reviewer','ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -666,7 +680,8 @@ def finishing_gate_versions():
     import final_on_record as FIN
     import bodies,rendered,timeline
     from render import backend_qualification as BQ,raster_source_evidence as NRS
-    return {**{k:{g:PB.RULES,**({PB.HUMAN:PB.HUMAN_RULE} if k==PB.JOB else {})} for k,g in PB.GATES.items()},PM.INTENT:{PM.INTENT_GATE:PM.RULES,PM.OWNER:PM.OWNER_RULE},PM.MASTER:{PM.MASTER_GATE:PM.RULES},PM.DECODED:{PM.DECODE_GATE:PM.RULES},'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
+    from motion import grounded_turn_force_authority as TF
+    return {TF.WORK:{TF.WG:TF.WORK_RULES},TF.REVIEW:{TF.QG:TF.REVIEW_RULES,TF.RG:TF.RR,TF.OG:TF.OR},TF.KIND:{TF.SG:TF.RULES},TF.DIAG_WORK:{TF.DG:TF.DIAG_RULES},**{k:{g:PB.RULES,**({PB.HUMAN:PB.HUMAN_RULE} if k==PB.JOB else {})} for k,g in PB.GATES.items()},PM.INTENT:{PM.INTENT_GATE:PM.RULES,PM.OWNER:PM.OWNER_RULE},PM.MASTER:{PM.MASTER_GATE:PM.RULES},PM.DECODED:{PM.DECODE_GATE:PM.RULES},'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
         'bloodshot-backend':{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},
         'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES,'raster-source-evidence':NRS.RULES},
         'bloodshotlayers':{'bloodshot-pixels':BL.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
@@ -782,6 +797,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if role in NEC.MODES:return NEC.MODES[role]
         if role=='native-environment-surface-package':return role
         if role in ('background-requests','background-observation'):return 'native-'+role
+    if role in ('grounded-turn-force-work-order','grounded-turn-force-source-review','grounded-turn-force-authority','grounded-turn-force-diagnostic-work-order'):return role
     if role=='renderer-profile-recommendation':return role
     if role in ('department-work-roster','typed-scene-department-roster'):return 'department-work-roster'
     if role in ('typed-story-scene-assembly','typed-story-scene-jobs','typed-story-scene-join','finite-fracture-candidate'):return role
@@ -877,6 +893,10 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             mapped[i]=role;bound[role].append(i)
     for role in req:
         if not bound.get(role) and not req[role].optional:issue('MISSING_ROLE',role,'canonical required role has no actual stage')
+    force=('grounded-turn-force-work-order','grounded-turn-force-source-documents','grounded-turn-force-source-review','grounded-turn-force-authority')
+    if any(bound.get(k) for k in force):
+        for k in force:
+            if not bound.get(k):issue('MISSING_TURN_FORCE_ROLE',k,'conditional measured turn authority chain is incomplete; native turn remains held',hold=True)
     for role in ordinary_prop_chain_missing(bound,render_mode):issue('MISSING_REQUIRED_PROP_EVIDENCE',role,'prop-aware production branch declared; full independent amodal/contact/force chain must exist')
     auxiliary=set(s['auxiliary'])
     for i in auxiliary:
@@ -996,6 +1016,41 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                         if have[k]!=n or wrong:issue('EXACT_GUARD_ROLE_REQUIRED',role,f'{j}: exact independently approved {k} must be guard-only; cannot omit or select as source',i)
             if role=='render-candidate' and len([o for _,o in guards[i].values() if o['kind']=='bloodshot-backend'])!=1:
                 issue('EXACT_GUARD_ROLE_REQUIRED',role,'exactly one selected-scope isolated backend guard required',i)
+            # Qualification is not a new body/source input role. It is an
+            # independent, exact scoped non-semantic guard; only frontier
+            # consumers declare it directly. Farther descendants inherit its
+            # immutable dependency without changing their selected-role APIs.
+            forcekind='grounded-turn-force-authority'
+            if any(o['kind']==forcekind for _,o in selected[i].values()):
+                issue('TURN_FORCE_SEMANTIC_SUBSTITUTION',role,'specific measured authority cannot supply selected body, source or motion evidence',i)
+            if any(o['kind']==forcekind for _,o in guards[i].values()) and forcekind not in v.guard_direct:
+                issue('TURN_FORCE_FOREIGN_GUARD',role,'direct measured turn authority guard only on exact canonical consumer frontier',i)
+            if role in ('grounded-turn-force-work-order','grounded-turn-force-diagnostic-work-order'):
+                # Inline F3 needs every current scene rig. Calibration/trace
+                # fields are owed only for actual turning actions; the live
+                # GTRF worker independently derives that strict subset.
+                from motion import grounded_turn_force_authority as TF
+                direct_rows=[(dep,o) for dep,o in selected[i].values() if o['kind']!='code']
+                actual=Counter(o['kind'] for _,o in direct_rows)
+                count=actual.pop('skeleton',0)
+                expected_force=Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1})
+                if role==TF.DIAG_WORK:expected_force['grounded-turn-proof']=1
+                actor_rigs={mapped.get(dep,'') for dep,o in direct_rows if o['kind']=='skeleton'}
+                actors={q.split('@',1)[1] for q in actor_rigs if q.startswith('skeleton@')}
+                actual_guard=[(dep,o) for dep,o in guards[i].values() if o['kind']!='code']
+                expected_arts={'articulation@'+a for a in actors} if role==TF.WORK else set()
+                if (actual!=expected_force or not count or count!=len(actors) or actors!=set(s['cast'])
+                       or len(actual_guard)!=len(expected_arts)
+                       or {mapped.get(dep,'') for dep,o in actual_guard}!=expected_arts
+                       or any(o['kind']!='articulation' for _,o in actual_guard)):
+                    issue('TURN_FORCE_EXACT_RIG_SCOPE',role,'requires exact full-scene rig roster for F3 and matching articulation guards, no foreign roles',i)
+            if role=='grounded-turn-force-source-review':
+                direct_rows=[(dep,o) for dep,o in selected[i].values() if o['kind']!='code']
+                if (len([o for _,o in direct_rows if o['kind']=='grounded-turn-force-work-order'])!=1
+                        or not any(o['kind']=='data' for _,o in direct_rows)
+                        or any(o['kind'] not in ('grounded-turn-force-work-order','data') or (o['kind']=='data' and dep not in ids('grounded-turn-force-source-documents')) for dep,o in direct_rows)
+                        or any(o['kind']!='code' for _,o in guards[i].values())):
+                    issue('TURN_FORCE_EXACT_MEASUREMENT_SCOPE',role,'exact current work and original source-only measurement documents required',i)
             if role=='layer-ledger':
                 cnt=Counter(o['kind'] for _,o in selected[i].values() if o['kind']!='code')
                 if cnt['renderrequest']!=1 or not cnt['bloodshot-raster'] or set(cnt)!={'renderrequest','bloodshot-raster'}:
