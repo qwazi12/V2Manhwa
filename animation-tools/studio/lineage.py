@@ -161,7 +161,7 @@ def checks_of(st):
     for k in sorted({o['kind'] for o in st['makes']}):
         for g in PL.POLICY['gates'].get(k) or {}:
             r=GS.routed(k,g)
-            if r: out[f'{k}:{g}']={f:OB.code_of(R/f) for f in r[1]}
+            if r: out[f'{k}:{g}']={f:OB.dependency_fingerprint(R/f,root=R) for f in r[1]}
     return out
 def sound_proof_matches(st,w,files):
     """Sound receipts bind all staged outputs and roles, not only the first stem."""

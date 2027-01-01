@@ -79,6 +79,43 @@ def code_of(path):
     if k not in _code: _code[k]=code_digest(k)
     return _code[k]
 
+def dependency_fingerprint(path,*,root=R):
+    """Fingerprint an explicitly declared checker dependency.
+
+    Python retains the existing recursively enrolled code digest. Static JSON
+    is separately typed, strictly decoded and hashed from exact current bytes,
+    never parsed as executable code nor cached. Unknown formats and paths are
+    refused instead of dropping a dependency from the receipt.
+    """
+    root=Path(root).resolve();p=Path(path)
+    if not p.is_absolute():p=root/p
+    try:rel=p.relative_to(root)
+    except ValueError:raise Refused('checker dependency outside studio root')
+    if not rel.parts or any(x in ('..','.') for x in rel.parts):raise Refused('invalid checker dependency path')
+    q=root
+    for part in rel.parts:
+        q=q/part
+        if q.is_symlink():raise Refused('symbolic checker dependency path')
+    if not q.is_file() or q.resolve()!=q:raise Refused('missing or invalid checker dependency '+str(rel))
+    if q.suffix=='.py':return code_of(q)
+    if q.suffix!='.json':raise Refused('unsupported static checker dependency format '+str(rel))
+    def pairs(rows):
+        d={}
+        for name,value in rows:
+            if name in d:raise Refused('duplicate static JSON checker dependency field')
+            d[name]=value
+        return d
+    def bad(c):raise Refused('nonfinite static JSON checker dependency')
+    # Ensure the exact bytes read, their hash and declared schema metadata
+    # agree. No observed byte count or path label substitutes for the hash.
+    try:
+        raw=q.read_bytes();obj=json.loads(raw.decode('utf-8'),object_pairs_hook=pairs,parse_constant=bad)
+    except (OSError,UnicodeError,ValueError) as e:raise Refused('invalid static JSON checker dependency '+str(rel)) from e
+    if not isinstance(obj,dict) or not isinstance(obj.get('format'),str) or not obj['format'].strip():raise Refused('static checker JSON requires explicit format')
+    version=obj.get('version')
+    if version is not None and (type(version) not in (str,int) or version==''):raise Refused('invalid static checker JSON version')
+    return dict(kind='static-json',sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw),format=obj['format'],version=version)
+
 # ---------------------------------------------------------------- who is enrolled
 def _testing(): f=getattr(sys.modules.get('__main__'),'__file__',None); return bool(f) and Path(f).resolve().parent==R/'regress'
 @contextmanager
