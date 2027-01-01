@@ -35,6 +35,7 @@ MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|web
 DATA_ONLY_REVIEWED = frozenset({
     'typed_stage_requests.py',
     'local_plan_scope.py',
+    'character_raster_scope.py',
     'chapter_light_requests.py',
     'automatic_stage_audit.py',
     'character_batch_requests.py',

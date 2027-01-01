@@ -1128,6 +1128,10 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         for a in ids('reader-first'):
             for b in ids('reader-second'):
                 if a in anc[b] or b in anc[a]:issue('READER_NOT_INDEPENDENT','plan','first and second reader depend on one another')
+    from studio import character_raster_scope as CRS
+    for fault in CRS.issues(p,s,by,outs,selected,guards,bound,
+                            root=root,current_manifest=current_manifest):
+        issue(**fault)
     for role,v in req.items():
         for i in bound.get(role,[]):
             st=by[i];o=outs[i];ks=Counter(x['kind'] for x in o);expected=dict(v.kinds)
@@ -1136,12 +1140,6 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                 if ks[k]<n:issue('WRONG_OUTPUT_KIND',role,f'needs at least {n} {k}, found {ks[k]}',i)
                 elif not v.many and ks[k]>n:issue('EXCESS_TYPED_OUTPUT',role,f'expected exactly {n} {k}, found {ks[k]}',i)
             for k in set(ks)-set(expected)-RAW:issue('FOREIGN_TYPED_OUTPUT',role,'undeclared typed output '+k,i)
-            if character_mode in ('native-generated','native-reuse') and '@' in role:
-                actor=NC.actor_of(role)
-                for x in o:
-                    if x['kind'] in NC.ART_DRAW_KINDS and (x.get('draws') or {}).get('actor')!=actor:
-                        issue('FOREIGN_CHARACTER_SCOPE',role,'declared actor-specific raster does not name the exact pinned cast identity',i)
-
             if (render_mode=='optical' and role.startswith('optical-') or role in OPT.SHARED_METRIC_ROLES) and v.mode=='supplied':
                 if 'files' not in st:issue('OPTICAL_INPUT_NOT_GIVEN',role,'independent typed supplied input cannot be self-produced by consuming stage',i)
                 elif any(Path(x['path']).suffix.lower()!=('.png' if x['kind'] in (OPT.OP.DELIVERY,OPT.O.DELIVERY,OPT.CA.DELIVERY) else '.json') for x in o):issue('OPTICAL_INPUT_FORMAT',role,'exact supplied optical source role path format required',i)
