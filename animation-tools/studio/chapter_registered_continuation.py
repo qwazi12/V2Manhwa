@@ -32,6 +32,151 @@ def documents(roots,kind):
     """
     return ((i,d) for i,d in roots.items() if d.get('format')==kind)
 
+def visual_sources(pins,owners,roots,json_roots):
+    """Identify immutable tool roots by signed role and model schema only."""
+    from studio import chapter_visual_requests as VR
+    tools={}
+    for key in sorted(VR.SOURCE_ROLES):
+        kind=VR.INPUT_ROLES[key]
+        ids=[i for i,p in pins.items() if p['kind']==kind and i in roots and owners[i][1].get('source')]
+        if key=='painter_model':
+            ids=[i for i in ids if json_roots.get(i,{}).get('format')==CEL.CEL.MODEL]
+            for i in ids:
+                d=json_roots[i]
+                need(set(d)=={'format','provider','model','version','adapter'} and
+                     all(type(v) is str and v.strip() for v in d.values()),'invalid explicit painter model')
+        need(len(ids)<=1,'ambiguous current chapter visual source '+key)
+        if ids:
+            i=ids[0]
+            need(owners[i][1].get('hash')==pins[i]['sha256'] and
+                 all(roots[i].get(k)==v for k,v in pins[i].items()),'stale current visual source '+key)
+            tools[key]=i
+    return tools
+
+
+def visual_selection(local,by,owners,selected,pins):
+    """Resolve local IDs from selected data edges. No receipt or grant here."""
+    from functools import lru_cache
+    from studio import chapter_visual_requests as VR
+    def parents(i):
+        return [p for p,(_,o) in selected[owners[i][0]].items() if o['kind']!='code']
+    plan,stage,motion,camera=(local[k] for k in ('plan','stage','motion','camera'))
+    need(plan in parents(stage) and {plan,stage}<=set(parents(motion)) and
+         {plan,stage,motion}<=set(parents(camera)),'foreign current chapter scene geometry')
+    shots=[]
+    for i,p in pins.items():
+        if p['kind']!='shot-plan' or motion not in parents(i):continue
+        ids=parents(i);sid,_=owners[i];st=by[sid]
+        need(len(ids)==4 and ids[:3]==[plan,stage,motion] and owners[ids[3]][1]['kind']==CP.LAI.KIND
+             and plan in parents(ids[3]) and RUN.coordinator_mode(by[owners[ids[3]][0]])==CP.LAI.MODE,
+             'foreign selected chapter shot plan or local audio intent')
+        worker,_,makes=CP.DG.declaration('shot-plan',sid,dict(output_id=i,scoped=True))
+        need(st['run']==['{py}',worker,'--inputs','{inputs}','--output','{stage}','--output-id',i]
+             and st['makes']==makes and not st.get('diagnostic'),'wrong current chapter shot producer')
+        shots.append(i)
+    need(len(shots)<=1,'ambiguous current chapter shot plan')
+    if not shots:return None,{}
+    shot=shots[0]
+    # Do not cross the shared chapter scope into all other scenes' plans.
+    stop={'motion','camera','shot-plan','plan-2','stage',CP.CG.KIND}
+    @lru_cache(None)
+    def anchors(i):
+        result=set()
+        for p in parents(i):
+            kind=owners[p][1]['kind']
+            if kind not in stop:result.update(anchors(p))
+            elif kind!=CP.CG.KIND:result.add(p)
+        return result
+    kinds={kind:key for key,kind in VR.INPUT_ROLES.items() if key not in VR.SOURCE_ROLES}
+    found={}
+    for i,p in pins.items():
+        kind=p['kind']
+        if kind not in kinds:continue
+        actual=anchors(i)
+        if not actual.intersection((motion,camera,shot)):continue
+        sid,o=owners[i];st=by[sid]
+        key='video_'+str(o.get('fps')) if kind=='video' else kinds[kind]
+        need(key in VR.INPUT_ROLES and len(st.get('makes',()))==1 and not st.get('diagnostic'),
+             'foreign visual delivery rate, draft or producer')
+        expected={motion,shot} if key in ('xsheet','sound_plan') else {motion,camera,shot}
+        need(expected<=actual<={plan,stage,motion,camera,shot},'foreign or missing selected scene, camera or shot '+key)
+        if key in ('xsheet','picture'):
+            mode=VR.NP.MODES[0 if key=='xsheet' else 1]
+            need(st['run']==['{py}',VR.NP.WORKER,'--mode',mode,'--inputs','{inputs}',
+                             '--output','{stage}','--output-id',i] and
+                 st['makes']==[VR.NP.declaration(mode,i,True)],'foreign chapter exposure/picture producer')
+        elif key=='sound_plan':
+            need(RUN.articulation_guard_worker(st)=='sound-plan','foreign chapter sound plan')
+        else:
+            need(RUN.coordinator_mode(st) in VR.PRODUCERS.get(key,(kind,)),'wrong visual producer '+key)
+        if key in VR.MANY_ROLES:found.setdefault(key,[]).append(i)
+        else:
+            need(key not in found,'ambiguous current chapter visual '+key)
+            found[key]=i
+    if 'preview_accepts' in found:
+        need('guide' in found,'current numerical guide missing before drawing previews')
+        VR.preview_sources(found['preview_accepts'],found['guide'],owners,parents)
+    return shot,found
+
+
+def visual_lineage(ids,records,pins,owners,by,selected,guards):
+    """Check input identity and classification independently of receipt hashes.
+
+    The runner appends implementation code automatically. A code dependency
+    is still checked for freshness but cannot fill a selected data role.
+    """
+    pending=list(ids);seen=set();derived=[]
+    while pending:
+        i=pending.pop()
+        if i in seen:continue
+        seen.add(i)
+        a=records[i]
+        need(a['id']==i and a.get('draft') is False and record_fingerprint(a)==a['fp'],
+             'stale or draft visual dependency '+i)
+        for ref in dependency_refs(a):
+            need(all(records[ref['id']].get(k)==v for k,v in ref.items()),'stale visual dependency pin '+i)
+            pending.append(ref['id'])
+        if a['kind']=='code':continue
+        need(i in pins and pins[i]==CEL.pin(a),'missing or stale registered visual pin '+i)
+        sid,o=owners[i];st=by[sid]
+        need(o['kind']==a['kind'] and not st.get('diagnostic'),'wrong or diagnostic visual dependency '+i)
+        if o.get('source'):
+            need(not dependency_refs(a),'derived record cannot supply a visual root')
+            continue
+        want=[k for k,(_,v) in selected[sid].items() if v['kind']!='code']
+        guard_ids={k for k,(_,v) in guards[sid].items() if v['kind']!='code'}
+        need([r['id'] for r in a['parents'] if records[r['id']]['kind']!='code']==want and
+             {r['id'] for r in a.get('guard_parents',[]) if records[r['id']]['kind']!='code'}==guard_ids,
+             'registered selected or guard inputs differ from visual project '+i)
+        derived.append(i)
+    return derived
+
+
+def registered_visual(m,project,local,pins,by,owners,selected,guards,roots,json_roots):
+    """Only discover by role. Receipt replay can hash private version files."""
+    MA.active(C.WORK)
+    shot,found=visual_selection(local,by,owners,selected,pins)
+    if not shot:return {}
+    found.update(visual_sources(pins,owners,roots,json_roots))
+    ids=[shot,*local.values()]
+    for value in found.values():ids.extend(value if type(value) is list else [value])
+    products=visual_lineage(ids,m.d['artifacts'],pins,owners,by,selected,guards)
+    # Require the exact signed scope for every private producer before
+    # lineage or witness replay can hash any private version files.
+    private=sorted(sid for sid in {owners[i][0] for i in products}
+                   if RUN.coordinator_mode(by[sid]) in RUN.MEDIA_MODES)
+    if private:
+        st=by[private[0]]
+        signed=MA.require(m,project,RUN.coordinator_mode(st),st['makes'])
+        covered={row['id']:row for row in signed['stages']}
+        required=MA.roster(project,private,RUN.coordinator_mode,RUN.MEDIA_MODES)
+        need(all(covered.get(row['id'])==row for row in required),'private visual stage outside exact owner scope')
+    for i in products:
+        need(LN.proven(m,i,by[owners[i][0]]),'current visual producer receipt missing or wrong '+i)
+    CEL.approved(None,m,ids)
+    return {k:([pins[i] for i in v] if type(v) is list else pins[v]) for k,v in found.items()}
+
+
 def discover(m,project,home,*,root=CP.ROOT):
     """Resolve exact current metadata and source roles inside existing
     independently signed private graph scope; no automatic permission.
@@ -178,7 +323,7 @@ def discover(m,project,home,*,root=CP.ROOT):
                 from studio import chapter_scene_ordinary as CRO
                 from motion import chapter_scene_runtime as RT,scene_ordinary_motion as SOM
                 from world import source_proof as WSP,continuity_authority as CA,prop_production as PPP,air_model_qualification as AIR
-                we={};ee={}
+                we={};ee={};ve={}
                 def exact_ref(p):
                     need(type(p) is dict and p.get('id') in pins and p==pins[p['id']],'current evidence packet contains stale/foreign role ref')
                     return p
@@ -211,6 +356,12 @@ def discover(m,project,home,*,root=CP.ROOT):
                         cam=choose_stage('camera',SOM.CAMERA,plan['id'])
                         if st is None or mov is None or cam is None:continue
                         state={};environment={}
+                        try:
+                            local=dict(plan=plan['id'],stage=st['id'],motion=mov['id'],camera=cam['id'])
+                            evidence=registered_visual(m,project,local,pins,by,owners,selected,guards,roots,json_roots)
+                            if evidence:ve[scene]=evidence
+                        except (ValueError,TypeError,KeyError,AttributeError,OSError) as ex:
+                            holds.append('current visual evidence held '+scene+': '+str(ex)[:160])
                         # Distinct continuity author/reviewer packet directly
                         # binds current plan/stage and immutable raw authoring.
                         ca=unique_packet([(i,d) for i,d in json_roots.items() if isinstance(d.get('subject'),dict) and d['subject'].get('format')==CA.APPROVED_FORMAT and d['subject'].get('source_event')==work['source_event'] and d['subject'].get('roles',{}).get('plan')==plan and d['subject']['roles'].get('stage')==st],scene,'continuity author')
@@ -263,7 +414,8 @@ def discover(m,project,home,*,root=CP.ROOT):
                             i,mm,aa=packet;state.update(prop_review_packet=pins[i],prop_measurements=mm,prop_art=aa)
                         # Existing approved local downstream role pins. Exact
                         # same-scene plan/stage/motion/camera ancestry required.
-                        for kind in ('picture-plan','world-directives','actor-state-tracks'):
+                        # The picture is supplied only by the checked visual route.
+                        for kind in ('world-directives','actor-state-tracks'):
                             xs=[i for i in descendants(kind,plan['id']) if st['id'] in m._upstream(i) and mov['id'] in m._upstream(i) and (kind=='world-directives' or cam['id'] in m._upstream(i))]
                             if len(xs)==1:
                                 CEL.approved(None,m,xs);environment[kind]=pins[xs[0]]
@@ -271,7 +423,7 @@ def discover(m,project,home,*,root=CP.ROOT):
                         if state:we[scene]=state
                         if environment:ee[scene]=environment
                     except (ValueError,TypeError,KeyError,AttributeError,OSError) as ex:holds.append('local exact state/environment review held '+scene+': '+str(ex)[:120])
-                inputs.update(world_evidence=we,environment_evidence=ee)
+                inputs.update(world_evidence=we,environment_evidence=ee,visual_evidence=ve)
 
             need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d and m.source_ok(),'registered chapter source changed during discovery')
     except (ValueError,OSError,TypeError,KeyError,AttributeError) as e:return held(e)
