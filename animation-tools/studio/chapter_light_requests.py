@@ -105,28 +105,24 @@ def native_receipt(st,w,files,inputs=None,guards=None):
     roles qualify. Preserve the separate legacy intent branch in lineage.
     """
     try:
-        from studio import receipt_binding as RB
+        from studio import lineage as LN, receipt_binding as RB
         o = st['makes'][0]
         expected = dict(id=o['id'],kind=E.LIGHT,path=RO.scoped(o['id'],E.LIGHT_PATH))
         if (RUN.coordinator_mode(st)!=E.LIGHT or st.get('guard_inputs') or o!=expected
-                or set(files)!={o['path']} or not W.ishex(files[o['path']]['sha256'])):
+                or set(files)!={o['path']}):
             return False
+        record = LN.exact_file_evidence(files,o['path'])
         selected = w['selected']
         ids = [p['id'] for p in selected]
         if not (len(ids)==len(set(ids))==4 and ids==st['inputs'] and ids[2:]==sorted(ids[2:])
                 and [p['kind'] for p in selected[:2]]==['background-layout',NL.REQUEST]
                 and {p['kind'] for p in selected[2:]}=={'story-source',WSP.KIND}):
             return False
-        if inputs is None or guards is None:
-            return False
-        for p in [*selected,*w['guards'],*inputs,*guards]:
-            SP.pin_shape(p)
-        if (RB.roster(selected)!=RB.roster(inputs) or RB.roster(w['guards'])!=RB.roster(guards)
-                or set(ids)&set(RB.roster(guards))
-                or any(p['kind']!='code' for p in guards)):
+        _,guard_pins = LN.exact_receipt_inputs(st,w,inputs,guards)
+        if any(p['kind']!='code' for p in guard_pins.values()):
             return False
         return (type(w['states']) is int and w['states']>0 and RB.same(w,dict(
-            format=E.RULES, mode=E.LIGHT, output=dict(o,sha256=files[o['path']]['sha256']),
+            format=E.RULES, mode=E.LIGHT, output=dict(o,sha256=record['sha256']),
             selected=selected, guards=w['guards'], states=w['states'], source_intent=selected[1],
             physical_light_approved=False, production_eligible=False,
             authority='SIGNED_AUTHOR_LIGHT_DESIGN_ONLY')))
@@ -184,7 +180,10 @@ def _signed_packet(m, request, pin):
          and reviewer['key_id']!=owner['key_id']
          and principal_identity(reviewer['by'])!=principal_identity(owner['by']),
          'wrong light response, source owner or independent reviewer')
-    return packet
+    def observed(v):
+        return dict(signer=v['by'],key_id=v['key_id'],event=v['event'],
+                    evidence_sha256=W.sha(W.canon(v['evidence'])))
+    return packet, observed(owner), observed(reviewer)
 
 
 def registered(m, project, continuation, work, pins, envelope):
@@ -219,7 +218,7 @@ def registered(m, project, continuation, work, pins, envelope):
             request_scope(z,work,pins,req,NLA.grant(m))
             need(req['source_projection']['work']==pins[continuation['global_roles']['metric_work']],
                  'lighting came from another chapter work order')
-            packet = _signed_packet(m,req,pin)
+            packet,owner,reviewer = _signed_packet(m,req,pin)
             report['signed_request'] = pin
             if light_id not in pins:
                 raise SP.Missing('current registered light design and physical measurement required')
@@ -228,7 +227,7 @@ def registered(m, project, continuation, work, pins, envelope):
             need(light['id']==light_id and doc==d and d['format']==NL.LOCAL_FORMAT
                  and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE'
                  and d['source_request']==pin and d['states']==packet['states']
-                 and d['physical']==packet['physical']
+                 and d['physical']==packet['physical'] and d['owner']==owner and d['reviewer']==reviewer
                  and all(d[k]==req[k] for k in ('layout','sources','source_projection',
                                                 'source_claims_sha256','source_claim_count')),
                  'wrong chapter design, state roster or signed light packet')
