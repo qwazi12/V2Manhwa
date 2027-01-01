@@ -85,6 +85,7 @@ SUITES = {
     'native_semantic_coverage':'regress/native_semantic_coverage.py',
     'native_final_coverage':'regress/native_final_coverage.py',
     'f_owner_playback':'regress/f_owner_playback.py',
+    'f_mux_prepare_native':'regress/f_mux_prepare_native.py',
     'native_narration_coverage':'regress/native_narration_coverage.py',
     'f5_chapter_narration':'regress/f5_chapter_narration.py',
     'f_cel_review_identity':'regress/f_cel_review_identity.py',
