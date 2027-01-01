@@ -1,0 +1,68 @@
+"""Bounded automatic chapter continuation from a current ordinary runner.
+
+Existing, signed source-stage scope is mandatory. This module never signs,
+executes the newly composed graph, renders, or publishes. The next exact
+project is written beside the old one so its local source paths stay intact;
+a new graph requires its own exact owner authorization before execution.
+"""
+import hashlib,json,os,tempfile
+from pathlib import Path
+from motion import worker as W
+from studio import media_authority as MA
+
+FORMAT='chapter-advance-1'
+
+def held(reason):
+    return dict(format=FORMAT,status='HELD',holds=[dict(scope='chapter-advance',reason=str(reason)[:350])],next_project=None,production_ready=False,release_authorized=False,executed_next_graph=False)
+
+def digest(b):return hashlib.sha256(b).hexdigest()
+
+def store_next(path,project,base_sha):
+    path=Path(path).resolve(strict=True);original=path.read_bytes()
+    if digest(original)!=base_sha:raise ValueError('current declared project changed')
+    base=W.exact_json(original,'current declared project')
+    if type(project) is not dict or type(project.get('stages')) is not list or not isinstance(base.get('stages'),list):
+        raise ValueError('invalid automatic chapter proposal')
+    # A continuation is append-only. It cannot silently change source,
+    # command, render profile, prior stage, authorization or output.
+    if {k:v for k,v in project.items() if k!='stages'}!={k:v for k,v in base.items() if k!='stages'} or project['stages'][:len(base['stages'])]!=base['stages']:
+        raise ValueError('automatic chapter continuation attempted to replace an existing declaration')
+    raw=W.canon(project)+b'\n';sha=digest(raw);target=path.with_name(path.stem+'.next-'+sha[:20]+'.json')
+    if target.is_symlink():raise ValueError('next project path is a symlink')
+    if target.exists():
+        if not target.is_file() or target.read_bytes()!=raw:raise ValueError('next project digest path already has different bytes')
+    else:
+        tmp=None
+        try:
+            with tempfile.NamedTemporaryFile(dir=path.parent,prefix='.chapter-next-',delete=False) as f:
+                tmp=Path(f.name);f.write(raw);f.flush();os.fsync(f.fileno())
+            os.link(tmp,target)  # exclusive exact destination; no overwrite
+        except FileExistsError:
+            if target.is_symlink() or not target.is_file() or target.read_bytes()!=raw:raise ValueError('next project appeared with different bytes')
+        finally:
+            if tmp is not None:tmp.unlink(missing_ok=True)
+    if path.read_bytes()!=original:raise ValueError('current project changed during continuation')
+    return dict(path=str(target),sha256=sha,requires_fresh_exact_scope=True)
+
+def after_run(m,P,home,project_path,base_sha,stages):
+    """Called only inside RUN's current signed MA scope and live witnesses."""
+    from series import chapter_scene_asset_source as C
+    work=[(s,o) for s in P['stages'] for o in s.get('makes',[]) if o.get('kind')==C.WORK and s.get('run')==['{py}',C.WORKER,C.WORK]]
+    if len(work)!=1:return held('exactly one canonical chapter source work stage required')
+    s,o=work[0]
+    row=[r for r in stages if r['stage']==s['id']]
+    if len(row)!=1 or row[0]['state'] not in ('RAN','CURRENT') or o['id'] not in row[0]['makes']:return held('current canonical chapter source work has not passed its ordinary stage')
+    if not m.source_ok():return held('current independently signed source is required')
+    try:
+        # The planner itself additionally requires actual fresh per-role
+        # receipts/gates. No live private metadata is read outside this scope.
+        with MA.stage_scope(m,P,C.WORK,o):
+            from studio.chapter_registered_continuation import continuation_registered
+            out=continuation_registered(m,P,home)
+        if type(out) is not dict or out.get('production_release') is not False or out.get('can_execute') is not False:return held('invalid non-authorizing continuation result')
+        q=out.get('requests',[]);hs=out.get('holds',[])
+        if type(q) is not list or type(hs) is not list:return held('invalid continuation work-order roster')
+        if not q:return dict(format=FORMAT,status='HELD' if hs else 'NO_NEW_DECLARATIONS',holds=hs,next_project=None,production_ready=False,release_authorized=False,executed_next_graph=False)
+        next_project=store_next(project_path,out['project'],base_sha)
+        return dict(format=FORMAT,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',holds=hs,request_count=len(q),next_project=next_project,production_ready=False,release_authorized=False,executed_next_graph=False)
+    except (MA.Refused,ValueError,TypeError,KeyError,OSError,ImportError) as e:return held(e)

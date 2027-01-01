@@ -232,6 +232,9 @@ def main(argv=None):
     if argv[:1]==['next-metadata']:
         from studio import next_metadata
         return next_metadata.main(argv[1:])
+    if argv[:1]==['advance-chapter']:
+        from studio import chapter_advance_entry
+        return chapter_advance_entry.main(argv[1:])
     if argv[:1]==['run-production']:
         from studio import production_launch
         return production_launch.main(argv[1:])

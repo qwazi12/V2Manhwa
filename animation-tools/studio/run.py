@@ -3222,7 +3222,7 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
-def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None):
+def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None,chapter_continuation=False):
     """Scope ALL downstream witness/replay calls to the same exact codec policy.
     Default code-only runs never launch a codec through the soundtrack gate.
     An authorized media run with pins has one bounded 30-minute codec scope;
@@ -3234,6 +3234,8 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
     from studio import signer as SG
     authctx=nullcontext();blank_frontier=None
     try:
+        if chapter_continuation and (approved_media is not True or not expected_project_sha or release is not None or dag is not None or _blank_inventory_scope is not None):
+            raise MA.Refused('chapter advance requires exact signed current project, no publication, DAG or blank replay')
         # Private global narration review must not let routine raw given
         # source intake hash/parse audio before exact owner media authority.
         # Inspect project JSON only; no change to legacy single-plan NRW.
@@ -3279,13 +3281,13 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
             authctx=MA.scope(media_authorization,raw,mux_tools,coordinator_mode,MEDIA_MODES,Path(project).resolve())
         context=SW.ST.no_codec_scope() if approved_media is not True or mux_tools is None else SW.ST.codec_scope(mux_tools,time.monotonic()+1800)
         with authctx,context:
-            return _run(project,out,quiet,release,dag,approved_media,mux_tools,expected_project_sha,**({'blank_frontier':blank_frontier} if blank_frontier is not None else {}))
+            return _run(project,out,quiet,release,dag,approved_media,mux_tools,expected_project_sha,**({'blank_frontier':blank_frontier} if blank_frontier is not None else {}),**({'chapter_continuation':True} if chapter_continuation else {}))
     except (SW.ST.Bad,MA.Refused) as e:
         return dict(project=str(Path(project).name),stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='MEDIA_AUTHORITY_BLOCKED',artifact='project',gate=None,detail=str(e))])),3
     except Invalid as e:
         return dict(project=str(Path(project).name),invalid=e.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
 
-def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,expected_project_sha=None,*,blank_frontier=None):
+def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,expected_project_sha=None,*,blank_frontier=None,chapter_continuation=False):
     try: P,home,out=load(project,out,expected_project_sha)
     except Invalid as x:
         if not quiet: [print('INVALID',b) for b in x.args[0]]
@@ -3686,6 +3688,12 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
     if any(f['verdict']=='FAIL' for f in LN): bad.append(dict(stage='(lineage)'))
     probs=probs+[dict(code='LINEAGE '+f['verdict'],artifact=str(f.get('entity','project')),gate=f['rule'],detail=str(f['observed'])) for f in LN]
     rep=dict(project=P['name'],runId=rid,time=now(),manifest_rev=m.d.get('rev'),stages=S,release=dict(blocked=bool(probs) or not auth or bool(bad),source_authorised=auth,problems=probs),unlinked=unlinked,files={i:dict(kind=a['kind'],version=a['version'],sha256=a['sha256'],draft=a['draft'],path=a['path']) for i,a in m.d['artifacts'].items() if not i.startswith('src:')})
+    if chapter_continuation:
+        from studio import chapter_advance as advance
+        rep['chapter_continuation']=advance.after_run(m,P,home,project,expected_project_sha,S)
+        # The next proposal and any remaining approval are not a release.
+        rep['release']['blocked']=True
+        rep['release']['problems'].append(dict(code='CHAPTER_ADVANCE_NOT_RELEASE',artifact='project',gate=None,detail='automatic continuation is a work declaration only; independent current review and separate publication remain required'))
     (out/'gate-report.json').write_text(json.dumps(rep,indent=1)); orders=repair_orders(project,out,P,m,S,LN,rid)
     L=[f"# Gate report: {P['name']}",'',P.get('about',''),'',f"Run {rid}, {rep['time']}. Manifest revision {rep['manifest_rev']}.",'','## Stages','| Stage | State | Tries | Made | Why |','|---|---|---|---|---|']
     L+=[f"| {r['stage']} | {r['state']}{' (DRAFT)' if r['draft'] and r['state'] in('RAN','CURRENT') else ''} | {r['attempts'] or ''} | {', '.join(i for i in r['makes'] if not i.startswith('src:')) or (str(len(r['makes']))+' source files' if r['makes'] else '')} | {'; '.join(r['why'][:6])} |" for r in S]
