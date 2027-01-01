@@ -112,6 +112,9 @@ def declaration(mode,sid,params):
         from film import ordinary_prop_master as PM
         need(set(params)=={'output_id','fps'},'exact distinct prop master output and delivery rate')
         return RUN.PROP_MASTER_WORKER,'final',[PM.declaration(mode,params['output_id'],params['fps'])]
+    if mode=='grounded-turn-proof':
+        need(set(params)=={'output_id'},'exact grounded turn diagnostic identity');i=params['output_id']
+        return 'motion/grounded_turn_record.py','motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
     if mode in ('terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof'):
         need(set(params)=={'output_id'},'exact terminal diagnostic identity');i=params['output_id']
         if mode=='terminal-diagnostic-stage':return 'motion/worker.py','layout',[dict(id=i,kind='stage',path=i+'/stage.json'),dict(id=i+'-report',kind='report',path=i+'/receipt.json')]
@@ -635,6 +638,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             extra=available-set(selected)
             snd=[n for n in q['needs'] if z['report'] in {o['id'] for o in out[n]} and z['mix'] in {o['id'] for o in out[n]}]
             need(not extra or (len(snd)==1 and extra=={o['id'] for o in out[snd[0]]}-{z['report'],z['mix']} and {Path(kinds[i]['path']).name for i in extra} in ({'effects.wav','voice.wav'},{'effects.wav','voice.wav','soundtrack.json'})),'only exact same-stage sound siblings may be guards')
+        if mode=='grounded-turn-proof':
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
+            rig=counts.pop('skeleton',0);need(rig>0 and counts==Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1}) and all(kinds[i]=='report' for i in available-set(selected)),'exact current ground turn source and actual native motion')
         if mode in ('terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof'):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected);extra=available-set(selected)
@@ -943,6 +950,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 st['run']=['{py}',worker,'--inputs','{inputs}','--mode','stage','--plan',plan,'--layout',layout,'--output',directory,'--diagnostic']
             else:st['run']=['{py}',worker,'--mode','proposal' if mode=='terminal-route-proposal' else 'proof','--inputs','{inputs}','--output',directory,'--diagnostic']
             st['diagnostic']=True
+        if mode=='grounded-turn-proof':
+            st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}/'+q['params']['output_id'],'--diagnostic'];st['diagnostic']=True
         if mode=='precipitation-contact-budget':
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
             need(roles.count('skeleton')>=1 and sorted(x for x in roles if x!='skeleton')==sorted(['story-source','story-reading','plan-2','motion','wind-source','wind-contract','wind-pin','wind-field','precipitation-spec','precipitation-tracks','precipitation-exposure','stage']),'exact selected source/native collector geometry roles')

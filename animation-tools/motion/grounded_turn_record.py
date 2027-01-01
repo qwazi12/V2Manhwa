@@ -36,7 +36,7 @@ def build(E,*,diagnostic=False):
     need(diagnostic is True,'grounded turn proof diagnostic only')
     W.registered_code(E,ROOT/'motion/grounded_turn_record.py',ROOT/'motion/grounded_turn.py',ROOT/'motion/stage.py',ROOT/'motion/solve.py',ROOT/'gates/support.py',ROOT/'gates/temporal.py',ROOT/'gates/grasp.py',ROOT/'gates/foot_clearance.py')
     pi,p,_=one(E,'plan-2','plan-2');li,L,_=one(E,'metric-layout',W.LAYOUT);si,st,sraw=one(E,'stage','stage-1');mi,m,mraw=one(E,'motion','motion-3')
-    _,_,layout=W.plan_and_layout(E,pi,li,True);need(E[si]['draft'] is True and E[mi]['draft'] is True and not p.get('unresolved'),'grounded source turn stage/motion remain exact draft')
+    _,_,layout=W.plan_and_layout(E,pi,li,True);need(type(E[si]['draft']) is bool and type(E[mi]['draft']) is bool and not p.get('unresolved'),'grounded source turn needs exact registered stage/motion and resolved source; proof itself stays draft')
     exact=ST.from_plan(p,layout);need(not ST.problems(exact) and W.canon(exact)==W.canon(st),'actual ordinary stage differs from exact source/metric stage')
     need(m['parents']['stage']==SOL.stage_sha(st),'actual native motion wrong source stage')
     requests=[r for r in st['requests'] if GT.PARAM in (r.get('params') or {})];need(bool(requests),'no source grounded target turn')

@@ -180,6 +180,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('grounded-jump-force-work-order','motion','grounded-jump-force-work-order',direct=('plan','layout','stage','grounded-jump-source-authority',*rigs),guards=tuple(arts),optional=True,workers=('motion/grounded_jump_force.py',))
         r('grounded-jump-force-source','motion','data',mode='source',many=True,optional=True)
         r('grounded-jump-force-calibration-review','motion','grounded-jump-force-calibration-review',direct=('grounded-jump-force-work-order','grounded-jump-force-source'),optional=True,workers=('motion/grounded_jump_force.py',))
+        r('grounded-turn-proof','motion','grounded-turn-proof',direct=('plan','layout','stage','motion','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/grounded_turn_record.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
         r('grounded-jump-force-diagnosis','motion','grounded-jump-force-diagnosis',direct=('motion','grounded-jump-force-work-order','grounded-jump-force-calibration-review','grounded-jump-force-model-proof'),mode='diagnostic',optional=True,workers=('motion/grounded_jump_force_diagnostics.py',))
         r('grounded-jump-force-model-proof','motion','grounded-jump-force-model-proof',direct=('motion','grounded-jump-force-work-order','grounded-jump-force-calibration-review'),mode='diagnostic',optional=True,workers=('motion/grounded_jump_force.py',))
         r('stage','layout','stage',direct=('plan','layout','grounded-jump-source-authority'),workers=('motion/approved_native.py',))
@@ -576,6 +577,7 @@ GATE_FLOOR={
  'ordinary-prop-actor-frame-semantics':{'actor-frame-semantics'},'ordinary-prop-actor-sequence-semantics':{'actor-sequence-semantics'},
  'actor-perception-envelope':{'perception-envelope'},
  'historical-environment-source-proof':{'historical-environment','historical-env-prior-owner','historical-env-prior-reviewer'},'historical-environment-candidate':{'historical-environment','historical-env-current-owner','historical-env-current-reviewer'},'historical-environment-readoption':{'historical-environment'},
+ 'grounded-turn-proof':{'grounded-turn'},
  'typed-story-scene-jobs':{'typed-story-scene-jobs'},'typed-story-scene-join':{'typed-story-scene-join','typed-scene-editorial-review'},'terminal-route-proposal':{'terminal-proposal'},'terminal-route-proof':{'terminal-proof'},'finite-fracture-candidate':{'finite-fracture'},
  'world-geometry-role-candidate':{'geometry-role'},
  'finite-world-occlusion-candidate':{'finite-occlusion'},

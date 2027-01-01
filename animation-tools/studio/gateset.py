@@ -111,7 +111,7 @@ from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_
 from world import finite_fracture as FFR
 from gates import swept_body as SWB,swept_world_support as SWW
 from world import swept_body_authority as SBA
-from motion import terminal_route as TR
+from motion import terminal_route as TR,grounded_turn_record as GTR
 from world import native_continuity_proof as NCP
 from finish import sound_delivery_credit as SDC
 from world import source_ambient_response as SAR, precipitation_contact as PCB
@@ -388,6 +388,7 @@ ROUTES={
  'typed-story-scene-jobs':{'typed-story-scene-jobs':(TSJ.gate,['plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','motion/layout_requirements.py','motion/stage.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
  'typed-story-scene-join':{'typed-story-scene-join':(TSC.gate,['plan/story_scene_join_record.py','plan/story_scene_join.py','plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','narration/align.py','studio/manifest.py','studio/signer.py'])},
  'finite-fracture-candidate':{'finite-fracture':(FFR.gate,['world/finite_fracture.py','world/source_state_effects.py','world/source_proof.py','world/background_plan.py','gates/articulated_collision.py','studio/manifest.py','studio/signer.py'])},
+ 'grounded-turn-proof':{'grounded-turn':(GTR.gate,['motion/grounded_turn_record.py','motion/grounded_turn.py','motion/stage.py','motion/solve.py','motion/worker.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},
  'terminal-route-proposal':{'terminal-proposal':(TR.proposal_gate,['motion/terminal_route.py','motion/terminal_proposal.py','motion/terminal_phase.py','motion/terminal_footfall.py','motion/terminal_balance.py','motion/worker.py','motion/solve.py','motion/stage.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},
  'terminal-route-proof':{'terminal-proof':(TR.proof_gate,['motion/terminal_route.py','motion/terminal_proposal.py','motion/terminal_phase.py','motion/terminal_footfall.py','motion/terminal_balance.py','motion/worker.py','motion/solve.py','motion/stage.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},
  'typed-story-scene-assembly':{'typed-story-scenes':(TSA.gate,['plan/story_scene_record.py','plan/story_scene_assembly.py','plan/planner.py','plan/readings.py','plan/schema.py','studio/source_normalization.py','studio/plan_compilation.py','studio/manifest.py','studio/signer.py'])},

@@ -1949,6 +1949,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         more+=SCYCLE.production_hold(m,selected,makes)
         from motion import native_turn_authority as NTSA
         more+=NTSA.production_hold(m,selected,makes)
+        from motion import grounded_turn_record as GTR
+        more+=GTR.production_hold(m,selected,makes)
         if set(makes)&set(POL['picture']) and not kinds&{'bake','motion'}: more.append(dict(code='NO MOVEMENT',artifact='project',gate=None,detail='this stage makes pictures of a film and no movement is on record among what it is made from'))
         if 'motion' in kinds|set(makes) and kinds&set(POL['left_handed']): more.append(dict(code='MIXED HANDS',artifact='project',gate=None,detail='older left-handed data ('+', '.join(i for i in selected if m.d['artifacts'][i]['kind'] in POL['left_handed'])+') and motion-3, which is right-handed, meet in this stage: a character could be mirrored without anybody noticing. There is no accepted record of a conversion yet, so this is always refused'))
         if not a_film(makes): return m.problems(far,POL)+m.unwitnessed(far,POL,gateset.witness(m))+more

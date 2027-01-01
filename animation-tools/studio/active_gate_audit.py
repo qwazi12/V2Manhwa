@@ -17,6 +17,7 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'grounded-turn-proof/grounded-turn':('motion/grounded_turn_record.py','GTRN-01'),
     'typed-story-scene-jobs/typed-story-scene-jobs':('plan/story_scene_jobs_record.py',('TSJ-01','TSJ-02')),
     'typed-story-scene-join/typed-story-scene-join':('plan/story_scene_join_record.py',('TSC-01','TSC-02')),
     'environment-light-design/physical-light':('render/environment_light_calibration.py','ELC-01'),
