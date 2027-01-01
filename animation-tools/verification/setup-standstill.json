@@ -10,30 +10,6 @@
      "role": "plan"
     },
     {
-     "downstream": 1557,
-     "role": "design-executor@aactor1"
-    },
-    {
-     "downstream": 1557,
-     "role": "design-executor@aactor2"
-    },
-    {
-     "downstream": 1556,
-     "role": "design-studio-readiness@aactor1"
-    },
-    {
-     "downstream": 1556,
-     "role": "design-studio-readiness@aactor2"
-    },
-    {
-     "downstream": 1555,
-     "role": "design-readiness@aactor1"
-    },
-    {
-     "downstream": 1555,
-     "role": "design-readiness@aactor2"
-    },
-    {
      "downstream": 1550,
      "role": "design-billing-record@aactor1"
     },
@@ -82,30 +58,6 @@
      "role": "design-settlement@aactor2"
     },
     {
-     "downstream": 868,
-     "role": "component-executor@aactor1"
-    },
-    {
-     "downstream": 868,
-     "role": "component-executor@aactor2"
-    },
-    {
-     "downstream": 867,
-     "role": "component-studio-readiness@aactor1"
-    },
-    {
-     "downstream": 867,
-     "role": "component-studio-readiness@aactor2"
-    },
-    {
-     "downstream": 866,
-     "role": "component-readiness@aactor1"
-    },
-    {
-     "downstream": 866,
-     "role": "component-readiness@aactor2"
-    },
-    {
      "downstream": 861,
      "role": "component-billing-record@aactor1"
     },
@@ -152,30 +104,6 @@
     {
      "downstream": 858,
      "role": "component-settlement@aactor2"
-    },
-    {
-     "downstream": 68,
-     "role": "environment-executor"
-    },
-    {
-     "downstream": 67,
-     "role": "environment-studio-readiness"
-    },
-    {
-     "downstream": 66,
-     "role": "environment-readiness"
-    },
-    {
-     "downstream": 64,
-     "role": "art-executor-attestation"
-    },
-    {
-     "downstream": 63,
-     "role": "art-studio-readiness"
-    },
-    {
-     "downstream": 62,
-     "role": "art-readiness"
     },
     {
      "downstream": 61,
@@ -228,8 +156,8 @@
    ],
    "counts": {
     "held_by_policy": 129,
-    "no_planner": 54,
-    "not_reached": 1567,
+    "no_planner": 36,
+    "not_reached": 1585,
     "outside_stage_1": 2,
     "planner_refused": 1
    },
@@ -390,42 +318,6 @@
       "environment-billing-record",
       "environment-billing-source",
       "environment-charge"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "EXECUTOR_EVIDENCE_REQUIRED",
-     "roles": [
-      "art-executor-attestation",
-      "component-executor@aactor1",
-      "component-executor@aactor2",
-      "design-executor@aactor1",
-      "design-executor@aactor2",
-      "environment-executor"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "INDEPENDENT_READINESS_REQUIRED",
-     "roles": [
-      "art-studio-readiness",
-      "component-studio-readiness@aactor1",
-      "component-studio-readiness@aactor2",
-      "design-studio-readiness@aactor1",
-      "design-studio-readiness@aactor2",
-      "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_READINESS_REQUIRED",
-     "roles": [
-      "art-readiness",
-      "component-readiness@aactor1",
-      "component-readiness@aactor2",
-      "design-readiness@aactor1",
-      "design-readiness@aactor2",
-      "environment-readiness"
      ],
      "state": "no_planner"
     },
@@ -617,6 +509,30 @@
      "state": "not_reached"
     },
     {
+     "reason": "EXECUTOR_EVIDENCE_REQUIRED",
+     "roles": [
+      "art-executor-attestation",
+      "component-executor@aactor1",
+      "component-executor@aactor2",
+      "design-executor@aactor1",
+      "design-executor@aactor2",
+      "environment-executor"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "INDEPENDENT_READINESS_REQUIRED",
+     "roles": [
+      "art-studio-readiness",
+      "component-studio-readiness@aactor1",
+      "component-studio-readiness@aactor2",
+      "design-studio-readiness@aactor1",
+      "design-studio-readiness@aactor2",
+      "environment-studio-readiness"
+     ],
+     "state": "not_reached"
+    },
+    {
      "reason": "NO_EXECUTABLE_STAGE",
      "roles": [
       "art-provider-command",
@@ -707,6 +623,18 @@
       "design-preflight@aactor1",
       "design-preflight@aactor2",
       "environment-preflight"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_READINESS_REQUIRED",
+     "roles": [
+      "art-readiness",
+      "component-readiness@aactor1",
+      "component-readiness@aactor2",
+      "design-readiness@aactor1",
+      "design-readiness@aactor2",
+      "environment-readiness"
      ],
      "state": "not_reached"
     },
@@ -2164,18 +2092,6 @@
   {
    "blocking_order": [
     {
-     "downstream": 903,
-     "role": "design-executor@aactor1"
-    },
-    {
-     "downstream": 902,
-     "role": "design-studio-readiness@aactor1"
-    },
-    {
-     "downstream": 901,
-     "role": "design-readiness@aactor1"
-    },
-    {
      "downstream": 896,
      "role": "design-billing-record@aactor1"
     },
@@ -2200,18 +2116,6 @@
      "role": "design-settlement@aactor1"
     },
     {
-     "downstream": 868,
-     "role": "component-executor@aactor1"
-    },
-    {
-     "downstream": 867,
-     "role": "component-studio-readiness@aactor1"
-    },
-    {
-     "downstream": 866,
-     "role": "component-readiness@aactor1"
-    },
-    {
      "downstream": 861,
      "role": "component-billing-record@aactor1"
     },
@@ -2234,30 +2138,6 @@
     {
      "downstream": 858,
      "role": "component-settlement@aactor1"
-    },
-    {
-     "downstream": 68,
-     "role": "environment-executor"
-    },
-    {
-     "downstream": 67,
-     "role": "environment-studio-readiness"
-    },
-    {
-     "downstream": 66,
-     "role": "environment-readiness"
-    },
-    {
-     "downstream": 64,
-     "role": "art-executor-attestation"
-    },
-    {
-     "downstream": 63,
-     "role": "art-studio-readiness"
-    },
-    {
-     "downstream": 62,
-     "role": "art-readiness"
     },
     {
      "downstream": 61,
@@ -2310,8 +2190,8 @@
    ],
    "counts": {
     "held_by_policy": 80,
-    "no_planner": 36,
-    "not_reached": 885,
+    "no_planner": 24,
+    "not_reached": 897,
     "outside_stage_1": 2,
     "planner_refused": 0
    },
@@ -2417,36 +2297,6 @@
       "environment-billing-record",
       "environment-billing-source",
       "environment-charge"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "EXECUTOR_EVIDENCE_REQUIRED",
-     "roles": [
-      "art-executor-attestation",
-      "component-executor@aactor1",
-      "design-executor@aactor1",
-      "environment-executor"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "INDEPENDENT_READINESS_REQUIRED",
-     "roles": [
-      "art-studio-readiness",
-      "component-studio-readiness@aactor1",
-      "design-studio-readiness@aactor1",
-      "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_READINESS_REQUIRED",
-     "roles": [
-      "art-readiness",
-      "component-readiness@aactor1",
-      "design-readiness@aactor1",
-      "environment-readiness"
      ],
      "state": "no_planner"
     },
@@ -2631,6 +2481,26 @@
      "state": "not_reached"
     },
     {
+     "reason": "EXECUTOR_EVIDENCE_REQUIRED",
+     "roles": [
+      "art-executor-attestation",
+      "component-executor@aactor1",
+      "design-executor@aactor1",
+      "environment-executor"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "INDEPENDENT_READINESS_REQUIRED",
+     "roles": [
+      "art-studio-readiness",
+      "component-studio-readiness@aactor1",
+      "design-studio-readiness@aactor1",
+      "environment-studio-readiness"
+     ],
+     "state": "not_reached"
+    },
+    {
      "reason": "NO_EXECUTABLE_STAGE",
      "roles": [
       "art-provider-command",
@@ -2711,6 +2581,16 @@
       "component-preflight@aactor1",
       "design-preflight@aactor1",
       "environment-preflight"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_READINESS_REQUIRED",
+     "roles": [
+      "art-readiness",
+      "component-readiness@aactor1",
+      "design-readiness@aactor1",
+      "environment-readiness"
      ],
      "state": "not_reached"
     },
