@@ -543,5 +543,8 @@ def pull(B, W, rq):
     ramp(B.lean, *ph['load'], -4.); ramp(B.lean, *ph['settle'], 4.); B.state(rq, 'pulls', dict(person=who)); O.states.append(dict(i=list(rq['i']), action='pulled', request=rq['id'], purpose='is pulled back', attention=dict(person=B.id)))
 
 
-VERBS = dict(prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, crouch=crouch, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
+def sit_down(B,W,rq):
+    raise Refused(rq['id'],'seat acquisition requires independently calibrated supported posture solver',actor=B.id)
+
+VERBS = dict(prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, crouch=crouch, sit_down=sit_down, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
              support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)

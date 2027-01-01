@@ -270,6 +270,7 @@ def phase_frames(a, start, length):
     return out
 def is_elastic(a):
     """goes on until the same body does something else. A walk TO someone ends there; a walk across a place goes on"""
+    if a['verb']=='sit' and a.get('role')=='told' and a.get('prov',{}).get('kind')=='source' and 'down' in (a.get('manner') or []) and a.get('target') is not None:return False # explicit named seat acquisition, not ongoing seated stillness
     return ACTIONS[a['verb']]['elastic'] and not a.get('arrives')
 
 

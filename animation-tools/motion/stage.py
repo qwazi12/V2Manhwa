@@ -28,7 +28,7 @@ POSTURES = ('standing', 'crouching','sitting')
 SIZES = ('extreme close-up', 'insert', 'close-up', 'medium', 'over-shoulder', 'full', 'wide', 'extreme wide'); ANGLES = ('eye', 'high', 'low')
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 # plan-2 verb -> the action of this engine. General body verbs only; a verb with no entry is listed as unresolved, never guessed.
-VERB = dict(walk='walk', run='run', stop='stop', step='plant', brace='brace', crouch='crouch', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
+VERB = dict(walk='walk', run='run', stop='stop', step='plant', brace='brace', crouch='crouch', sit='sit_down', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
             pull='pull', release='release', carry='carry', look='look', notice='look', nod='nod', turn='turn', wait='idle', breathe='idle', give='give', offer='give', take='grab', drop='release')
 
 
@@ -429,6 +429,10 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
                 if set(params)!={'grounded_crouch'} or extra.get('target') is not None or part is not None or engine_phases:raise ValueError('crouch permits only the exact source-bound metric depth, no hidden target/phase overrides')
                 f=GC.source(plan,a,params['grounded_crouch']);engine_phases={k:[at(v[0]),at(v[1])] for k,v in f.items()}
             except (ValueError,KeyError,TypeError,StopIteration) as e:un.append(dict(field=f"requests.{a['id']}.grounded_crouch",why=str(e)))
+        if engine=='sit_down':
+            if params or engine_phases or part is not None or L.get('seat_support',{}).get('format')!='seat-support-binding-2':
+                un.append(dict(field=f"requests.{a['id']}.sit_down",why='exact named seat acquisition requires source-calibrated finite seat support; no hidden pose or phase overrides'))
+            else:params=dict(seat_contact_i=at(T['effect']))
         if engine=='stand_up' and any(q['actor']==a['actor'] and q['verb']=='crouch' and plan['timing']['actions'][q['id']]['f'][1]<=T['f'][0] for q in plan['actions']):
             if engine_phases or params or target is not None or part is not None or not T['f'][0]<T['effect']<T['f'][1]:
                 un.append(dict(field=f"requests.{a['id']}.rise",why='grounded crouch rise requires exact source effect and no hidden posture/target overrides'))

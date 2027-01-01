@@ -76,7 +76,7 @@ def piecewise(vals):
 
 # Exact action mapping to actor-state vocabulary; never map unknown to idle.
 VERB={k:k for k in ACT.ACTIONS}
-VERB.update(nod='gesture',wait='idle',breathe='rest',step='walk',rise='recover',notice='look',take='grip',give='release',drop='release',hold='grip')
+VERB.update(sit='sit_down',nod='gesture',wait='idle',breathe='rest',step='walk',rise='recover',notice='look',take='grip',give='release',drop='release',hold='grip')
 EVENT={'gust':'wind','calm':'wind','thunder':'sound','rain':'environment','snow':'environment','darken':'environment',
        'speak':'dialogue','say':'dialogue','shout':'dialogue','fall':'fall','jump':'jump','land':'impact','turn':'turn',
        'enter':'enter','leave':'leave'}
@@ -175,11 +175,16 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
                 if c.get('mode')!='rest':continue
                 for a,b in ((c['a'],c['b']),(c['b'],c['a'])):
                     if a.get('actor')==who and a.get('patch')=='seat_bottom' and b.get('surface')==spec['seat_surface']:spans.append(c['i']['hold'])
-            need(len(spans)==1 and spans[0][0]==0,'exact initial native seat contact absent')
-            last=spans[0][1]
-            stop=spec['phases'].get('rise_end_i',end+1)
-            need(last==end if spec['mode']=='seated_idle' else spec['phases']['lean_end_i']<=last<stop,'native chair release contradicts exact source rise phase')
-            seated[who]=(last,stop)
+            need(len(spans)==1,'exact native seat contact absent')
+            first,last=spans[0]
+            if spec['mode']=='stand_to_sit':
+                start=spec['phases']['stand_end_i'];stop=spec['phases']['seat_touch_i'];need(start<first<=stop and last==end,'native chair acquisition contradicts exact source seat-down phase')
+                evidence=M.get('solver',{}).get('supported_posture_report',{});need(evidence.get('seat_bearing_start_i')==stop,'actual strict seat bearing at source effect not measured')
+                seated[who]=('down',stop,last,start,stop)
+            else:
+                need(first==0,'exact initial native seat contact absent');stop=spec['phases'].get('rise_end_i',end+1)
+                need(last==end if spec['mode']=='seated_idle' else spec['phases']['lean_end_i']<=last<stop,'native chair release contradicts exact source rise phase')
+                seated[who]=('up',first,last,0,stop)
     action_at={w:[[] for _ in range(end+1)] for w in C}
     for a in acts.values():
         lo,hi=[f(v) for v in tim[a['id']]['f']]
@@ -255,7 +260,9 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             verb=VERB.get(a['verb']) if a else 'idle'
             posture='seated' if row['posture']=='sitting' else row['posture']
             if w in seated:
-                last,stop=seated[w];posture='seated' if k<=last else 'moving' if k<stop else 'standing'
+                mode,first,last,start,stop=seated[w]
+                if mode=='down':posture='standing' if k<start else 'moving' if k<first else 'seated'
+                else:posture='seated' if k<=last else 'moving' if k<stop else 'standing'
             elif posture=='seated':un('actor',w,'seated source posture needs actual native calibrated seat support');states.append(None);continue
             if verb is None or posture not in ACT.POSTURES:un('actor',w,'unsupported action/posture');states.append(None);continue
             att=d['attention']

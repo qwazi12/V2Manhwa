@@ -1341,7 +1341,7 @@ def solve(stage, skeletons):
             M['unknown']=[dict(field='chair_volume_and_human_angular_dynamics',why='finite bearing/floor only; source chair volume and independently calibrated forces/visual proof remain owed')]
             M['passed']={k:stage[k] for k in ('wind','tracks') if stage.get(k) is not None}
             M['things']={stage['things'][0]['id']:dict(events=[],mass_kg=stage['things'][0]['mass']['value'])}
-            M['state']={p['id']:[dict(request=r['id'],i=r['i'],state='seated' if r['verb']=='idle' else 'sit-to-stand') for r in stage['requests']]}
+            M['state']={p['id']:[dict(request=r['id'],i=r['i'],state=('standing' if spec['mode']=='stand_to_sit' else 'seated') if r['verb']=='idle' else ('stand-to-sit' if r['verb']=='sit_down' else 'sit-to-stand')) for r in stage['requests']]}
             M['solver'].update(shots=stage['shots'],independent_native_checks=dict(failed=0,review=report['strict_f3_reviews'],diagnostic_only=True),supported_posture_report=report)
             return M,[]
         except (ValueError,TypeError,KeyError,StopIteration,ArithmeticError) as e:return None,[dict(request=None,why='source supported posture refused: '+str(e)[:1200])]

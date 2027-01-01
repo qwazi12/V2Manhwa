@@ -60,7 +60,7 @@ MAX_ROOT_SPEED=16.; MAX_RELATIVE_JOINT_SPEED=17.; COPY_SECONDS=.25; COPY_TOL=1e-
 RESPONSE_MOVE=.02; RESPONSE_SPEED=.20; RESPONSE_TURN=20.; ATTACH_TOL=.01
 CONDITIONS={'healthy','injured','exhausted','unconscious','dead'}
 POSTURES={'standing','kneeling','crouching','lying','moving','carried','thrown','floating','seated'}
-ACTIONS={'idle','watch','rest','walk','run','brace','reach','grip','pull','release','fall','recover','look','flinch','carry','carried','stop','turn','gesture','speak','react','sleep'}
+ACTIONS={'sit_down','idle','watch','rest','walk','run','brace','reach','grip','pull','release','fall','recover','look','flinch','carry','carried','stop','turn','gesture','speak','react','sleep'}
 MOVEMENT_CAUSES={'force','carry','impact','blast','wind','fall'}
 LIFE_EVENTS={'enter','leave'}; CONDITION_EVENTS={'injury','death','recover','unconscious','exhaustion','wake'}
 PROP_EVENTS={'transfer','release','acquire','drop','attach','detach'}
