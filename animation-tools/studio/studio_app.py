@@ -127,6 +127,13 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
         CS.verify_prepared(spec,r,home)
     from studio import chapter_department_orders as DO
     DO.verify_prepared(spec,r,home,current)
+    if 'character_order_scope' in project:
+        from studio import next_metadata as NM
+        scope=NM.prepared_scope(praw,r['character_setup']['character_work'],home)
+        need(ref(r['outputs']['production-scope.json'],home)==FACTORY.canon(scope),
+             'prepared scope differs from current source and work orders')
+    else:
+        need('production-scope.json' not in r['outputs'],'unexpected prepared production scope')
     return r,project,current
 
 def run_data(entry_spec_path,entry_spec_sha,report_path,report_sha,out):
