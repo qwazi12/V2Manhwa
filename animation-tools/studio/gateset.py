@@ -209,7 +209,7 @@ from render import source_shadow_proof as SSV
 OSPCODE=list(dict.fromkeys(['render/optical_successor.py','render/ranked_candidate.py','render/bloodshot_scene.py','studio/lineage.py','studio/observer.py']+NCRCODE))
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
 RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
-LSPCODE=['finish/sound_review_handoff.py','finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
+LSPCODE=['finish/sound_review_handoff.py','finish/local_sfx_package.py','finish/sound_waveform_qc.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
 CCCODE=['assets/component_catalog.py','assets/generated_design_observation.py','assets/component_jobs.py','finish/mouth_source_requirements.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 from world import continuity_authority as CAUTH
 from world import approved_continuity_compile as ACC

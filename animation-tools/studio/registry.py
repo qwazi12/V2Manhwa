@@ -65,6 +65,8 @@ SUITES = {
     'f_ordinary_prop_consumer':'regress/f_ordinary_prop_consumer.py',
     'f_prop_raster_requests':'regress/f_prop_raster_requests.py',
     'aperture_stance':'regress/aperture_stance.py',
+    'sound_acoustic_perspective_desk':'regress/sound_acoustic_perspective_desk.py',
+    'sound_waveform_qc':'regress/sound_waveform_qc.py',
     'sound_acoustic_perspective':'regress/sound_acoustic_perspective.py',
     'coupled_aperture':'regress/coupled_aperture.py',
     'sound_background_context':'regress/sound_background_context.py',
