@@ -286,7 +286,9 @@ def context(project,scope,req,graph,home):
                  'unbound or duplicate shared design declaration')
             mapped[key] = [sid]
     from studio import typed_component_transport as TCT
-    return checks,TCT.context(project,scope,checks,graph,home,mapped)
+    from studio import typed_component_evidence as TCE
+    mapped = TCT.context(project,scope,checks,graph,home,mapped)
+    return checks,TCE.context(scope,checks,graph,mapped)
 
 
 def offers(project,scope,req,bound,graph,home,*,manifest=None):

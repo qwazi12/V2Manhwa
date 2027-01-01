@@ -390,4 +390,6 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     result=AE.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
     result=RT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
     result=PT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
-    return PBS.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
+    result = PBS.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
+    from studio import typed_component_evidence as TCE
+    return TCE.hold_rows(scope,checked_req,checked_bound,result)
