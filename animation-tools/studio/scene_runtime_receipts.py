@@ -55,6 +55,7 @@ SPECS={
  'approved-chapter-local-audio-intent':('finish/chapter_local_audio_intent.py',False,()),
  'chapter-local-audio-work':('finish/chapter_local_audio_work.py',True,()),
  'chapter-global-audio-work':('finish/chapter_global_audio_work.py',True,()),
+ 'approved-chapter-scene-completion':('studio/chapter_scene_completion.py',False,()),
  'approved-chapter-global-state-admission':('world/chapter_global_state_admission.py',False,()),
  'approved-chapter-global-source-scope':('studio/chapter_global_source_scope.py',False,()),
  'approved-scene-global-state-admission':('world/scene_global_state_admission.py',False,()),

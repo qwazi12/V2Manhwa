@@ -264,6 +264,10 @@ def declaration(mode,sid,params):
         from finish import chapter_global_audio_work as A
         need(set(params)=={'output_id'},'exact canonical chapter audio work identity')
         return A.WORKER,'sound',[A.declaration(params['output_id'])]
+    if mode==RUN.CHAPTER_SCENE_COMPLETION_MODE:
+        from studio import chapter_scene_completion as CSCO
+        need(set(params)=={'output_id'},'exact chapter scene record identity required')
+        return CSCO.WORKER,'planning',[CSCO.declaration(params['output_id'])]
     if mode==RUN.CHAPTER_GLOBAL_STATE_MODE:
         from world import chapter_global_state_admission as A
         need(set(params)=={'output_id'},'exact global canonical chapter state artifact identity')
@@ -1237,6 +1241,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(RUN.chapter_local_audio_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected,diagnostic=True),list(by.values()),selected,home) and set(selected)==available,'exact current chapter-local plan/source and original given audio intent/optional independently approved narrator')
         if mode==RUN.CHAPTER_GLOBAL_AUDIO_WORK_MODE:
             need(RUN.chapter_global_audio_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected,diagnostic=True),list(by.values()),selected,home) and set(selected)==available,'exact current canonical chapter source and original given audio intent')
+        if mode==RUN.CHAPTER_SCENE_COMPLETION_MODE:
+            from studio import chapter_scene_completion as CSCO
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(set(selected)==available and CSCO.roles(kinds[i] for i in selected),
+                 'exact chapter scene departments and all distinct review inputs required')
+            RUN.chapter_scene_completion_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],
+                                                makes=makes,inputs=selected),list(by.values()),selected,home)
         if mode==RUN.CHAPTER_GLOBAL_STATE_MODE:
             need(RUN.chapter_global_state_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected),list(by.values()),selected) and set(selected)==available,'exact canonical chapter whole-source and all current local state joins required')
         if mode==RUN.CHAPTER_GLOBAL_SOURCE_MODE:

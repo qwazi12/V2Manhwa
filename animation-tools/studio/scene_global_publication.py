@@ -96,7 +96,22 @@ def current_scope(m,project,witness,policy):
                              CHAPTER_STATE if d.get('origin')=='canonical-chapter-panels' else 'approved-scene-global-state-admission')
     need(a[state['id']]['kind']==state['kind'],'registered global state origin differs from final playback')
     for k,j in g['common_roles'].items():need(d['common_roles'][k]==pin(j),'foreign actual global selected common input '+k)
+    records=None
     for rate,r in g['rates'].items():
+        if state['kind']==CHAPTER_STATE:
+            from studio import chapter_scene_completion as CSCO
+            from motion import worker as W
+            j=r['admission']
+            with MA.stage_scope(m,project,MUX[0],RO.declared_output(project,j,MUX[0])):
+                MA.active(MUX[0])
+                raw=m.file(j).read_bytes()
+                need(W.sha(raw)==a[j]['sha256'],'changed admission bytes')
+                admission=W.exact_json(raw,'current global admission')
+                current=CSCO.current_delivery(m,project,admission)
+                need(current==admission['scene_records'] and (records is None or records==current),
+                     'changed scene completion or inconsistent review across rates')
+                records=current
+            MA.active(COMPLETE)
         q=d['rates'][str(rate)];need(q['rate']==[rate,1] and all(q[k]==pin(j) for k,j in r.items()),'foreign actual final mixed review rate pins')
     return g
 

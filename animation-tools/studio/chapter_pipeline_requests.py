@@ -24,7 +24,7 @@ from studio import chapter_scene_ordinary as CRO,chapter_global_source_scope as 
 from world import chapter_global_state_admission as GST
 from finish import chapter_global_audio_work as GAW,chapter_local_audio_intent as LAI
 FORMAT='chapter-pipeline-continuation-1'
-FIELDS={'department_profile','source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection','world_evidence','environment_evidence','visual_evidence'}
+FIELDS={'scene_records','department_profile','source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection','world_evidence','environment_evidence','visual_evidence'}
 need=SP.need
 
 def _reuse_lookup(project,home,root,selected,guards):
@@ -268,7 +268,9 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         if len(bindings)==len(metric['scenes']):
             cg=add('global','source-scope',CG.MODE,[mwi,*[i for x in bindings for i in (x['runtime_plan'],x['plan'])]]);global_roles['source_scope']=cg
             if not spoken:global_roles['audio_work']=add('global','audio-work',GAW.MODE,[cg,ai])
-            from studio import chapter_visual_requests as VR
+            from studio import chapter_visual_requests as VR, chapter_scene_completion as CSCO
+            records=inputs.get('scene_records',{})
+            need(type(records) is dict and set(records)<=set(scene_ids),'foreign chapter completion roster')
             for z in bindings:
                 scene=z['scene']
                 z['audio_intent']=add(z['scene'],'audio-intent',LAI.MODE,[cg,z['plan'],ai,*([nid] if nid else [])])
@@ -296,6 +298,26 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
                 e=ER.extend_local_requests(add,scene,work['normalized']['id'],work['source_authority']['id'],z,env_roles)
                 z.update(e['roles'])
                 for msg in e['holds']:hold(scene,msg)
+                # continue_scene already checked these pins and their visual lineage.
+                if 'background_observation' in supplied:
+                    z['background_observation']=role(supplied['background_observation'],CSCO.ROLES['background_observation'])
+                if 'preview_accepts' in supplied:
+                    z['preview_accepts']=[role(p,CSCO.MANY['preview_accepts']) for p in supplied['preview_accepts']]
+                completion=CSCO.extend_local_requests(add,z,owners,selected,guards)
+                z.update(completion['roles'])
+                for msg in completion['holds']:hold(scene,msg)
+                if scene in records:
+                    pin,record=SP.document(records[scene],CSCO.KIND,current_pins)
+                    producer(role(pin,CSCO.KIND),CSCO.MODE)
+                    need(pin['id']==z.get('scene_completion') and record['format']==CSCO.RULES and
+                         record['scene']==scene and record['source_event']==work['source_event'] and
+                         record['chapter_scope']==current_pins[cg] and record['production_release'] is False,
+                         'foreign scene completion source, scene or review')
+                    for name in CSCO.ROLES:
+                        need(record['roles'][name]==current_pins[z[name]],'changed scene record '+name)
+                    for name in CSCO.MANY:
+                        need(record['roles'][name]==[current_pins[i] for i in sorted(z[name])],
+                             'changed scene record roster '+name)
             whole=VR.extend_global_requests(add,cg,bindings,scene_ids)
             global_roles.update(whole['roles'])
             for msg in whole['holds']:hold('global-visual',msg)
@@ -307,9 +329,15 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
             if all('state_join' in z for z in bindings):global_roles['state_admission']=add('global','state-admission',GST.MODE,[cg,*[z['state_join'] for z in bindings]])
             else:hold('global-state','every local independent world/state/prop/AIR result must be complete before chapter state admission')
             from studio import chapter_final_requests as FR
-            final=FR.extend_global_requests(add,global_roles,by,owners,requests)
-            global_roles.update(final['roles'])
-            for message in final['holds']:hold('global-final',message)
+            if set(records)==set(scene_ids):
+                final=FR.extend_global_requests(add,global_roles,by,owners,requests)
+                global_roles.update(final['roles'])
+                for message in final['holds']:hold('global-final',message)
+            else:
+                _,missing=FR.inputs(global_roles,by,owners,requests)
+                for message in missing:hold('global-final',message)
+                hold('global-final','current reviewed scene records required for '+', '.join(
+                    scene for scene in scene_ids if scene not in records))
 
         else:hold('global','every canonical scene requires its distinct current local metric/runtime/plan; no partial whole chapter aggregate')
         hold('world/visual/audio/final','actual independent local source/world/physical/art/observer/acoustic return evidence and whole-source review/mix/mux/playback remain mandatory; no arbitrary source-specific defaults')

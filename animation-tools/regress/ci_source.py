@@ -35,6 +35,8 @@ MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|web
 DATA_ONLY_REVIEWED = frozenset({
     'department_stage_requests.py',
     'stage_one_coverage.py',
+    'chapter_scene_record_checks.py',
+    'chapter_scene_completion.py',
     'chapter_visual_discovery.py',
     'character_stage_requests.py',
     'chapter_department_orders.py',

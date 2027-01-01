@@ -71,6 +71,11 @@
       "stage": 1,
       "state": "open"
     },
+    "continuation/scene_records": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open"
+    },
     "continuation/segment_model": {
       "owner": "Setup",
       "stage": 1,
@@ -126,6 +131,12 @@
       "stage": 1,
       "state": "open",
       "worker": "assets/chapter_scene_actor_intrinsic.py"
+    },
+    "coordinator/approved-chapter-scene-completion": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "worker": "studio/chapter_scene_completion.py"
     },
     "coordinator/approved-chapter-scene-local-metric-return": {
       "owner": "Scenes",
