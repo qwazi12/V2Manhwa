@@ -168,7 +168,9 @@ def coupled_event(sk,rows,leaf_transforms,d,scope,handle,life,seed,*,bridge=None
             if i in (ap,wd):
                 q=base;J,F=V.exact_row(sk,q)
             elif bridge is not None and (i<=cl or i>=op):
-                if i<=cl:q,J,F=bridge.pose(sk,base,side,endpoint_rows[cl],ease((i-ap)/(cl-ap)))
+                if hasattr(bridge,'phase_pose'):
+                    q,J,F=bridge.phase_pose(sk,base,side,endpoint_rows[cl if i<=cl else op],i,life)
+                elif i<=cl:q,J,F=bridge.pose(sk,base,side,endpoint_rows[cl],ease((i-ap)/(cl-ap)))
                 else:q,J,F=bridge.pose(sk,base,side,endpoint_rows[op],1-ease((i-op)/(wd-op)))
             else:q,J,F=pose_target(sk,base,side,goal,R,bend,HT.blend(side,shape,alpha))
             # Preserve acquired anatomical elbow branch.

@@ -142,7 +142,7 @@ def author_scope(prior,priorpin,ready_author,bridge):
     need(priorpin['kind']==READY.KIND and priorpin['sha256']==W.sha(W.canon(prior)+b'\n') and prior['status']=='HOLD_ACTUAL_COUPLED_PATH' and prior['chosen_offset'] in ready_author['joint_offsets_deg'],'actual prior safe-ready candidate and coupled failure required')
     wait(isinstance(bridge['source_ref'],str) and len(bridge['source_ref'].strip())>=12,'explicit free-reach numerical path source reference missing')
     return Bridge(bridge)
-def run(src,reading,plan,layout,scope,state,statepin,handle_author,stance,prior_stance,stancepin,ready_author,prior_ready,readypin,author,paths):
+def run(src,reading,plan,layout,scope,state,statepin,handle_author,stance,prior_stance,stancepin,ready_author,prior_ready,readypin,author,paths,*,waypoint_option=None):
     policy=author_scope(prior_ready,readypin,ready_author,author);READY.author_scope(src,reading,plan,prior_stance,stancepin,stance,handle_author['handles'][0],ready_author)
     L,q,st,sp,h=S.prospective(plan,layout,scope,state,handle_author,stance,prior_stance['chosen'])
     original,partial,_=A.body_stage(plan,L,st,sp);actor=ready_author['actor'];side=ready_author['side'];key=partial['people'][0]['skeleton']
@@ -160,7 +160,11 @@ def run(src,reading,plan,layout,scope,state,statepin,handle_author,stance,prior_
     for event in life:
         a,b=event['approach_i'],event['close_i'];c,d=event['open_i'],event['withdraw_i']
         need(all(trans[i]==trans[a] for i in range(a,b+1)) and all(trans[i]==trans[c] for i in range(c,d+1)),'free reach bridge leaf not stationary outside exact source contact')
-        try:tracks.append(C.coupled_event(sk,ready,trans,hd,r,handle,event,seed,bridge=Bridge(author)))
+        bridge=Bridge(author)
+        if waypoint_option is not None:
+            from motion.aperture_waypoint import Waypoint
+            bridge=Waypoint(author,waypoint_option)
+        try:tracks.append(C.coupled_event(sk,ready,trans,hd,r,handle,event,seed,bridge=bridge))
         except (C.Held,PC.Hold) as e:return dict(result,status='HOLD_ACTUAL_BRIDGE_PATH',event_tracks=[],faults=[dict(event=getattr(e,'event',event['event']),i=getattr(e,'i',None),why=str(e),evidence=getattr(e,'evidence',None))])
     return dict(result,status='NUMERIC_COUPLED_BRIDGE_CANDIDATE',event_tracks=tracks,faults=[])
 
