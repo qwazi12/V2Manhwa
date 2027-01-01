@@ -49,7 +49,7 @@ def chapter(spec,F,trust,checked_at):
         need(old['chapter']==number and old['series_id']==m['series_id'],'foreign prior manifest identity')
         seen.add(number);manifests.append(old)
     need(seen=={z['chapter'] for z in c.get('chapters',[]) if z['chapter']<=n},'current/prior chapter inventory incomplete')
-    resolver=CAT.LocalResolver(loc,F.roots)
+    resolver=CAT.LocalResolver(loc,F.roots,files=F)
     grants={}
     need(type(spec['permission_records']) is dict,'permission record roster required')
     for i,rec in spec['permission_records'].items():
@@ -70,7 +70,7 @@ def chapter(spec,F,trust,checked_at):
     asof=CAT.as_of(c,n,spec['at'],resolver=resolver,verify=verify,manifests=manifests)
     findings=CAT.check_as_of(c,n,spec['at'],asof,resolver=resolver,verify=verify,manifests=manifests)
     need(not any(x['verdict']=='FAIL' for x in findings),'as-of source evidence failed independent check')
-    base=RB.build(raw['manifest'],raw['registry'],raw['scope'],{k:digest(raw[k]) for k in ('manifest','registry','scope')},F.roots)
+    base=RB.build(raw['manifest'],raw['registry'],raw['scope'],{k:digest(raw[k]) for k in ('manifest','registry','scope')},F.roots,files=F)
     # The existing chapter protocol includes a sealed world-reference context
     # row. Preserve the original registry world and embed independently
     # authorized as-of series context under that row; its new hash is owed by

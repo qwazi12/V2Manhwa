@@ -63,6 +63,13 @@ class Files:
         if ref.get('bytes') is not None:need(type(ref['bytes']) is int and ref['bytes']==len(raw),f'{label}: byte count differs')
         if q in self.cache:need(self.cache[q]==sha(raw),f'{label}: input changed')
         self.cache[q]=sha(raw);return raw
+    def read_locator(self,path):
+        # Catalog locators are independently compared to the catalog item SHA.
+        # Capture the actual exact bytes so later registration can pin them.
+        q=Path(path).resolve();need(Path(path)==q and any(q.is_relative_to(r) for r in self.roots) and q.is_file(),'locator outside authorized roots')
+        raw=q.read_bytes();h=sha(raw)
+        if q in self.cache:need(self.cache[q]==h,'locator changed during package construction')
+        self.cache[q]=h;return raw
     def verify(self):
         for p,h in self.cache.items():exact(p.read_bytes(),h,'pinned input changed during package construction')
 
@@ -195,11 +202,11 @@ def narration(M,art,unresolved):
                 segments_sha256=(M['artifacts'].get('segments.json') or {}).get('sha256'),panels_without_script=sorted(set(order)-seen,key=order.get),
                 authority='editorial recap reference only, not verified visual events or measured animation timing')
 
-def build(manifest_bytes,registry_bytes,scope_bytes,expected_hashes,authorized_roots):
+def build(manifest_bytes,registry_bytes,scope_bytes,expected_hashes,authorized_roots,*,files=None):
     need(type(expected_hashes) is dict and set(expected_hashes)=={'manifest','registry','scope'},'exact independently trusted input pins required')
     for k,b in zip(('manifest','registry','scope'),(manifest_bytes,registry_bytes,scope_bytes)):exact(b,expected_hashes[k],k)
     M,R,S=(parse(b,k) for k,b in zip(('manifest','registry','scope'),(manifest_bytes,registry_bytes,scope_bytes)))
-    manifest(M,'current');F=Files(authorized_roots);scope(S,M,R,F)
+    manifest(M,'current');F=Files(authorized_roots) if files is None else files;need(F.roots==tuple(Path(p).resolve() for p in authorized_roots),'source reader roots differ');scope(S,M,R,F)
     unresolved=[];entries=registry_context(R,M,F,unresolved);descs,art=descriptions(M,F);narr=narration(M,art,unresolved)
     bindings={}
     for b in seq(S['cast_bindings'],'cast bindings'):

@@ -207,7 +207,8 @@ def add_asset(c, id, entity, sha256, spans, locator, state=None, kind='model-she
 class LocalResolver:
     """Caller-owned private map; only canonical regular files under declared roots.
     No path appears in the catalog or an error. No downloading."""
-    def __init__(self,private,roots):
+    def __init__(self,private,roots,*,files=None):
+        self.files=files
         need(isinstance(private,dict) and all(isinstance(k,str) and LOCATOR.fullmatch(k) for k in private),'opaque locator map required')
         self.private=copy.deepcopy(private);self.roots=tuple(Path(p).resolve() for p in roots)
         need(self.roots and all(x.is_dir() for x in self.roots),'authorized local roots required')
@@ -217,7 +218,7 @@ class LocalResolver:
         try:
             q=p.resolve()
             need(p.is_absolute() and p==q and any(q.is_relative_to(x) for x in self.roots) and q.is_file() and not any(x.is_symlink() for x in (p,*p.parents)),'noncanonical or outside authorized locator path')
-            a=q.stat();raw=q.read_bytes();b=q.stat()
+            a=q.stat();raw=q.read_bytes() if self.files is None else self.files.read_locator(q);b=q.stat()
             need((a.st_dev,a.st_ino,a.st_size,a.st_mtime_ns)==(b.st_dev,b.st_ino,b.st_size,b.st_mtime_ns) and len(raw)==a.st_size and len(raw)>0,'unavailable or unstable locator bytes')
             return raw
         except (OSError,ValueError):return None
