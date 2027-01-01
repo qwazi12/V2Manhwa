@@ -169,6 +169,9 @@ def status(report_path,report_sha):
 
 def main(argv=None):
     argv=sys.argv[1:] if argv is None else argv
+    if argv[:1]==['chapter-folder']:
+        from studio import chapter_folder
+        return chapter_folder.main(argv[1:])
     if argv[:1]==['desk']:
         from studio import production_desk
         return production_desk.main(argv[1:])
