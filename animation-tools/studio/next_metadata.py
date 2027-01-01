@@ -66,6 +66,8 @@ def propose(project_raw,scope_raw,scope_sha,home):
                         row.update(status='DECLARATION_READY_NOT_APPROVED',proposal=proposal)
                     except (ValueError,KeyError,TypeError,OSError,RUN.Invalid) as e:row.update(status='EXACT_DECLARATION_HELD',detail=str(e)[:180])
         rows.append(row)
+    from studio import character_stage_requests as CSR
+    rows=CSR.enrich(p,s,home,rows)
     return dict(format=RULES,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,roles=rows,authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
 
 def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32):
@@ -90,7 +92,10 @@ def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32):
         role=ready['role'];q=ready['proposal']
         need(role not in scope['bindings'] and q['id'] not in {s['id'] for s in project['stages']},'unexpected role or stage collision')
         project=DG.extend(project,[q],home,render_mode=scope.get('render_mode','bloodshot'))['project']
-        scope['bindings'][role]=[q['id']]
+        if ready.get('auxiliary'):
+            scope['auxiliary'].append(q['id'])
+        else:
+            scope['bindings'][role]=[q['id']]
         project_raw=PC.canon(project);scope['project_sha256']=PC.sha(project_raw)
         scope_raw=PC.canon(scope);scope_sha=PC.sha(scope_raw)
         added.append(dict(role=role,stage=q['id'],mode=q['mode']))
