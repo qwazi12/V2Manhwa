@@ -219,6 +219,9 @@ def duck_intent_gate(c):
 def chapter_source_integrity_gate(c):
     from series import source_integrity as SI
     return SI.gate(c)
+def aperture_work_gate(c):
+    from world import aperture_work as APW
+    return APW.gate(c)
 def precipitation_retention_gate(c):
     from world import precipitation_retention as PRM
     return PRM.gate(c)
@@ -274,6 +277,7 @@ ROUTES={
  'approved-source-continuity':{'approved-source-continuity':(CR.source,CONT_CODE+['studio/plan_compilation.py','finish/production_cels.py','finish/production_cel_worker.py'])},
  'approved-continuity-authoring':{'approved-continuity-authoring':(CR.author,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py']),'source-authority':(CAUTH.gate,CONT_CODE+['studio/signer.py','finish/production_cels.py','world/actor_state.py'])},
  ACC.KIND:{'approved-continuity-compile':(ACC.gate,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py'])},
+ 'aperture-work':{'aperture-work':(aperture_work_gate,['world/aperture_work.py','motion/stage.py','motion/layout_approved.py','world/source_state_effects.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
  'precipitation-retention-model':{'precipitation-retention-model':(precipitation_retention_gate,['world/precipitation_retention.py','world/precipitation_model_qualification.py','finish/qualified_precipitation_work.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py'])},
  'qualified-precipitation-work':{'qualified-precipitation-work':(qualified_precipitation_work_gate,['finish/qualified_precipitation_work.py','world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','finish/native_guides.py','finish/native_guide_worker.py','finish/layerplan.py','grey3d/motion3_clock.py','studio/manifest.py'])},
  'precipitation-model-request':{'precipitation-model-request':(precipitation_model_gate,['world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','world/source_proof.py','studio/source_normalization.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py'])},

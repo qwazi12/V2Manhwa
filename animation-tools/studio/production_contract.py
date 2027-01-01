@@ -223,6 +223,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('wind-contract','world','wind-contract',direct=(*wind_inputs,'wind-source'),workers=('world/wind_worker.py',))
         r('wind-pin','world','wind-pin',direct=(*wind_inputs,'wind-source','wind-contract'),workers=('world/wind_worker.py',))
         r('wind-field','world','wind-field',direct=(*wind_inputs,'air-tracks','wind-source','wind-contract','wind-pin'),any_=('world-source-evidence',),workers=('world/wind_worker.py',))
+    if native:
+        r('aperture-authoring-source','world','data',mode='source',optional=True)
+        r('aperture-work','world','aperture-work',direct=('source-normalized','reading-comparison','plan','layout','aperture-authoring-source'),mode='diagnostic',optional=True,workers=('world/aperture_work.py',))
     r('ambient-response-request','world','data',mode='source',optional=True)
     r('source-ambient-response','world','source-ambient-response',direct=('source-normalized','reading-comparison','plan','motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin','ambient-response-request'),mode='diagnostic',optional=True,workers=('world/source_ambient_response.py',))
     weather=('source-normalized','reading-comparison','plan','motion','wind-source','wind-contract','wind-pin','wind-field')
@@ -470,6 +473,7 @@ GATE_FLOOR={
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
+ 'aperture-work':{'aperture-work'},
  'precipitation-retention-model':{'precipitation-retention-model'},
  'chapter-source-integrity':{'source-integrity'},
  'qualified-precipitation-work':{'qualified-precipitation-work'},
@@ -622,7 +626,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
-    if role in ('precipitation-retention-model','qualified-precipitation-work','precipitation-model-request','precipitation-model-qualification'):return role
+    if role in ('aperture-work','precipitation-retention-model','qualified-precipitation-work','precipitation-model-request','precipitation-model-qualification'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
     if (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
     if character_mode!='supplied':
