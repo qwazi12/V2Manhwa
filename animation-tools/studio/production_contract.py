@@ -311,6 +311,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode)
     else:
         OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native)
+        OPT.add_light_roles(r,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package')
         r('renderer-executable','render','bloodshot-executable',mode='supplied')
         r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1})
         r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),guards=('renderer-backend',),workers=('render/candidate_coordinator.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1})
@@ -629,6 +630,12 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                         issue('NATIVE_ENVIRONMENT_SOURCE_SCOPE',role,'exact per-use native source view/tick/rate required',i)
             elif any(x['fps'] is not None and x['kind'] in expected and x['kind'] not in RAW for x in o):
                 issue('GLOBAL_ROLE_RATE_NARROWED',role,'shared all-rate artifact must not be declared one rate only; actual gates verify entire rate set',i)
+            if role==OPT.SSV.KIND:
+                own=st.get('makes',[{}])[0];scope=lambda x:(x.get('fps'),x.get('shot'),x.get('frames'))
+                for _,x in selected[i].values():
+                    if x['kind'] in (OPT.N.KIND,OPT.L.KIND):
+                        dep=by.get(_,{});decls=[z for z in dep.get('makes',[]) if z.get('id')==x['id']]
+                        if len(decls)!=1 or scope(decls[0])!=scope(own):issue('SHADOW_NATIVE_SCOPE',role,'physical light/depth from another native frame',i)
             # Exact predecessor requirements and anti-cycle/dependency ancestry.
             missing=required_inputs(v.direct+v.guard_direct)-edges[i]
             if missing:issue('MISSING_DIRECT_INPUT',role,'missing direct required stages: '+', '.join(sorted(missing)),i)

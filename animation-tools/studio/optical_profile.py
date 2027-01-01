@@ -7,7 +7,7 @@ Missing metric observation writers are explicit production role holds.
 from collections import Counter
 from render import optical_production as OP,optical_qualification as Q,optical_review as OR,optical_parts as O,optical_auxiliary as A,native_occlusion_record as N,environment_recipe as ER,environment_visual as EV
 from film import optical_master as OM
-from render import optical_physical_light as L
+from render import optical_physical_light as L,source_shadow_proof as SSV
 from render import optical_metric_worker as M,optical_metric_proof as MP,optical_calibrated_acquisition as CA
 
 MODES=('bloodshot','optical')
@@ -19,13 +19,14 @@ WORKERS={
 WORKERS.update({k:M.WORKER for k in M.MODES})
 WORKERS.update({k:CA.WORKER for k in CA.MODES})
 WORKERS[L.KIND]=L.WORKER
-SCOPED={L.KIND}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
+WORKERS[SSV.KIND]=SSV.WORKER
+SCOPED={L.KIND,SSV.KIND}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
 # Concrete writer routes now exist, but actual independent metric/visual
 # evidence and current owner approval remain unproved.
-UNBUILT={L.KIND,ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
+UNBUILT={L.KIND,SSV.KIND,ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
 NONOPTICAL={'bloodshot-render-candidate','bloodshot-backend','native-render-frame-observation','native-render-visible-acquisition','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','rendered','video','final-mux-intent'}
-OPTICAL=(set(WORKERS)-{OM.MASTER}-set(M.MODES)-set(CA.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT,L.INTENT}
-SHARED_METRIC_ROLES={'optical-environment-props','optical-environment-package-intent','optical-environment-measurement-intent','optical-camera-intent','optical-calibrated-view-delivery','optical-calibrated-view-intent','optical-calibrated-reference-intent','optical-calibrated-view-job','optical-calibrated-pose-view','optical-actor-reference','optical-actor-coverage-intent','optical-actor-depth-intent','optical-environment-package','optical-environment-layer','optical-environment-measurement','optical-environment-observation','optical-actor-coverage','optical-actor-depth','optical-occlusion'}
+OPTICAL=(set(WORKERS)-{OM.MASTER,L.KIND,SSV.KIND}-set(M.MODES)-set(CA.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT}
+SHARED_METRIC_ROLES={'optical-environment-props','optical-environment-package-intent','optical-environment-measurement-intent','optical-camera-intent','optical-calibrated-view-delivery','optical-calibrated-view-intent','optical-calibrated-reference-intent','optical-calibrated-view-job','optical-calibrated-pose-view','optical-actor-reference','optical-actor-coverage-intent','optical-actor-depth-intent','optical-environment-package','optical-environment-layer','optical-environment-measurement','optical-environment-observation','optical-actor-coverage','optical-actor-depth','optical-occlusion','optical-light-design','optical-light-design-intent','optical-physical-light-intent','optical-physical-light-proof',SSV.KIND,SSV.INTENT}
 
 def profile_issues(project):
     """Optional explicit project marker is a guard, not authority. Old
@@ -90,13 +91,23 @@ def add_metric_roles(r,*,native=False,source_mode='typed-text',optional=False,pa
     r('optical-occlusion','visual-qc',N.KIND,direct=(p,package_role),any_=('optical-environment-observation',),many=True,workers=(M.WORKER,))
 
 
-def add(r,rates,sound_mode,*,native=False,source_mode='typed-text'):
-    p='render-request';b='layer-ledger'
-    add_metric_roles(r,native=native,source_mode=source_mode)
+def add_light_roles(r,*,optional=False,package_role='optical-environment-package'):
+    original=r
+    def r(*args,**kwargs):
+        if optional:kwargs['optional']=True
+        return original(*args,**kwargs)
+    p='render-request'
     r('optical-light-design-intent','quality',L.E.INTENT,mode='supplied')
     r('optical-light-design','lighting',L.E.LIGHT,direct=('background-layout','optical-light-design-intent','world-source-evidence'),workers=('render/environment_frame_plan.py',))
     r('optical-physical-light-intent','quality',L.INTENT,mode='supplied',many=True)
-    r('optical-physical-light-proof','visual-qc',L.KIND,direct=(p,'optical-environment-package','camera','optical-light-design'),any_=('optical-environment-observation','optical-occlusion','optical-actor-reference','optical-physical-light-intent'),many=True,workers=(L.WORKER,))
+    r('optical-physical-light-proof','visual-qc',L.KIND,direct=(p,package_role,'camera','optical-light-design'),any_=('optical-environment-observation','optical-occlusion','optical-actor-reference','optical-physical-light-intent'),many=True,workers=(L.WORKER,))
+    r(SSV.INTENT,'quality',SSV.INTENT,mode='supplied',many=True,optional=True)
+    r(SSV.KIND,'visual-qc',SSV.KIND,direct=(p,),any_=('optical-occlusion','optical-physical-light-proof',SSV.INTENT),many=True,optional=True,workers=(SSV.WORKER,),exact_parents=dict.fromkeys(SSV.ROLES,1))
+
+def add(r,rates,sound_mode,*,native=False,source_mode='typed-text'):
+    p='render-request';b='layer-ledger'
+    add_metric_roles(r,native=native,source_mode=source_mode)
+    add_light_roles(r)
     r('optical-source-delivery','render',OP.DELIVERY,mode='supplied',many=True)
     r('optical-source-frame','render',OP.RAW,direct=(p,b),any_=('world-source-evidence','optical-occlusion','optical-source-delivery'),many=True,workers=(WORKERS[OP.RAW],),exact_parents={'renderrequest':1,'bloodshotlayers':1,N.KIND:1,'world-source-evidence':1,OP.DELIVERY:1})
     r('optical-frame-attestation','quality',OP.INTENT,mode='supplied',many=True)
@@ -126,7 +137,7 @@ def coordinator(role,*,native=False):
     if native and stem=='optical-environment-package':
         from render import native_environment_package as NEP
         return NEP.MODE
-    return {'optical-light-design':L.E.LIGHT,'optical-physical-light-proof':L.KIND,'optical-calibrated-view-job':CA.JOB,'optical-calibrated-pose-view':CA.VIEW,'optical-actor-reference':CA.REF,'optical-environment-package':ER.KIND,'optical-environment-layer':EV.RAW_KIND,'optical-environment-measurement':EV.OBS_KIND,'optical-environment-observation':EV.KIND,'optical-actor-coverage':N.COVER,'optical-actor-depth':N.DEPTH,'optical-occlusion':N.KIND,'optical-source-frame':OP.RAW,'optical-source-proof':Q.SOURCE,'optical-execution':Q.EXECUTION,'optical-review':Q.REVIEW,'optical-qualification':Q.KIND,'optical-mask':O.MASK,'optical-plate':O.PLATE,'optical-clip':O.VIDEO,'optical-parts':O.KIND,'optical-admission':OR.ADMISSION,'mux-intent':OM.INTENT,'film':OM.MASTER}.get(stem)
+    return {SSV.KIND:SSV.KIND,'optical-light-design':L.E.LIGHT,'optical-physical-light-proof':L.KIND,'optical-calibrated-view-job':CA.JOB,'optical-calibrated-pose-view':CA.VIEW,'optical-actor-reference':CA.REF,'optical-environment-package':ER.KIND,'optical-environment-layer':EV.RAW_KIND,'optical-environment-measurement':EV.OBS_KIND,'optical-environment-observation':EV.KIND,'optical-actor-coverage':N.COVER,'optical-actor-depth':N.DEPTH,'optical-occlusion':N.KIND,'optical-source-frame':OP.RAW,'optical-source-proof':Q.SOURCE,'optical-execution':Q.EXECUTION,'optical-review':Q.REVIEW,'optical-qualification':Q.KIND,'optical-mask':O.MASK,'optical-plate':O.PLATE,'optical-clip':O.VIDEO,'optical-parts':O.KIND,'optical-admission':OR.ADMISSION,'mux-intent':OM.INTENT,'film':OM.MASTER}.get(stem)
 
 def unexpected_guards(role,selected,guards,*,native=False):
     """Only native source-package selected-stage source siblings may remain
@@ -154,6 +165,7 @@ def exact_roles(role,kinds,*,native=False):
         return need_source and all(C[k]==1 for k in core) and set(C)<=core|set(NEP.SOURCE_KINDS)|{ER.PROP_KIND}
     if mode in M.MODES:M.roles(mode,kinds);return True
     if mode in CA.MODES:CA.roles(mode,kinds);return True
+    if mode==SSV.KIND:SSV.roles(kinds);return True
     if mode==L.KIND:L.roles(kinds);return True
     if mode==L.E.LIGHT:return kinds==["background-layout",L.E.INTENT,"world-source-evidence"]
     if mode==OP.RAW:return kinds==['renderrequest','bloodshotlayers',N.KIND,'world-source-evidence',OP.DELIVERY]
@@ -200,3 +212,6 @@ GATES[L.KIND]={"independent-physical-light":L.RULES}
 GATES[L.INTENT]={"physical-light-input":L.RULES}
 GATES[L.E.INTENT]={"light-intent":L.E.RULES}
 GATES[L.E.LIGHT]={"light-design":L.E.RULES,"physical-light":"not-built"}
+
+GATES[SSV.KIND]={"independent-shadow-visibility":SSV.RULES}
+GATES[SSV.INTENT]={"source-shadow-input":SSV.RULES}

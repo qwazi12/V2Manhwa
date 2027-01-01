@@ -63,6 +63,7 @@ SUITES = {
     'f_mouth_frame_proof': 'regress/f_mouth_frame_proof.py', 'f_mouth_coverage': 'regress/f_mouth_coverage.py',
     'approved_adaptive_layout': 'regress/approved_adaptive_layout.py',
     'precipitation_coordinator': 'regress/precipitation_coordinator.py',
+    'source_shadow_proof':'regress/source_shadow_proof.py',
     'optical_physical_light':'regress/optical_physical_light.py',
     'optical_calibrated_acquisition': 'regress/optical_calibrated_acquisition.py',
     'source_weather_evidence': 'regress/source_weather_evidence.py', 'precipitation_lineage': 'regress/precipitation_lineage.py',

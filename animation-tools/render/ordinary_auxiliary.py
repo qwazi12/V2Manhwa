@@ -10,7 +10,7 @@ import math,re,sys
 from pathlib import Path
 import numpy as np
 from finish import production_cels as PC,production_cel_worker as CW,native_effect_work as NW,native_effect_geometry as NEG,layerplan as LP,planar_shadow as PS
-from render import proof_on_record as P,raster_provenance as RPV,request as RQ,native_optical_recipe as OPT,actor_shadow as ASG,native_occlusion_record as N,environment_visual as EV,environment_recipe as ER
+from render import proof_on_record as P,raster_provenance as RPV,request as RQ,native_optical_recipe as OPT,actor_shadow as ASG,native_occlusion_record as N,environment_visual as EV,environment_recipe as ER,source_shadow_proof as SSV
 from gates import motion_camera as CAM
 from world import background_plan as BG
 from studio import media_authority as MA,role_output as RO
@@ -54,14 +54,15 @@ def declaration(mode,o):
     need(mode in MODES and RO.matches(o,dict(id=o.get('id'),kind=mode,path='ordinary-auxiliary-recipe.json' if mode==RECIPE else 'ordinary-auxiliary-paint.png')),'exact ordinary auxiliary stage output');return o
 def role_set(kinds,mode):
     need(mode in MODES,'wrong auxiliary mode')
-    core=[k for k in kinds if k!=N.KIND];n=len(kinds)-len(core)
+    core=[k for k in kinds if k not in (N.KIND,SSV.KIND)];n=kinds.count(N.KIND);shadow=kinds.count(SSV.KIND)
     want=set(COMMON) if mode==RECIPE else {'renderrequest',RECIPE}
-    need(len(core)==len(set(core)) and (set(core) in (want,want|{'plate','background-plate-catalog'}) and n<=3 if mode==RECIPE else set(core)==want and n==0),'wrong exact selected auxiliary source role set')
+    need(len(core)==len(set(core)) and (set(core) in (want,want|{'plate','background-plate-catalog'}) and n<=3 and shadow<=3 if mode==RECIPE else set(core)==want and n==shadow==0),'wrong exact selected auxiliary source role set')
 def group(rec,ids,mode):
     kinds=[rec[i][1]['kind'] for i in ids];role_set(kinds,mode)
-    by={k:i for k,i in zip(kinds,ids) if k!=N.KIND}
-    evidence=[i for k,i in zip(kinds,ids) if k==N.KIND]
-    if evidence:by[N.KIND]=evidence
+    by={k:i for k,i in zip(kinds,ids) if k not in (N.KIND,SSV.KIND)}
+    for role in (N.KIND,SSV.KIND):
+        evidence=[i for k,i in zip(kinds,ids) if k==role]
+        if evidence:by[role]=evidence
     return by
 
 def surface_mask(runs,n,surface):
@@ -225,12 +226,27 @@ def material_scope(c,m,rec,world_id,world,styles,i):
         proof[s['id']]=dict(ledger=pin(rec[j][1]),claim=path,source=pin0,appearance_basis=s['appearance_basis'])
     return proof
 
+def require_shadow_sources(c,m,rec,by,uses):
+    want={u['rate']:u for u in uses};n=by.get(N.KIND,[]);s=by.get(SSV.KIND,[])
+    wait(len(n)==len(s)==len(want),'present actor shadow needs one exact independently calibrated full source-shadow visibility and NOC proof per native export rate')
+    rq=pin(rec[by['renderrequest']][1]);no={}
+    for j in n:
+        d=RPV.jd(rec,j);r=d['rate'];need(r in want and r not in no and (d['shot'],d['i'])==(want[r]['shot'],want[r]['i']) and d['request']==rq,'foreign independent actor/receiver shadow depth')
+        no[r]=pin(rec[j][1])
+    seen=set()
+    for j in s:
+        o=SSV.declared(c,j);r=str(o['fps']);need(r in no and r not in seen,'foreign/repeated independent source shadow rate');seen.add(r)
+        u=want[r];SSV.require_frame(m,c,rec,j,rq,no[r],dict(rate=r,shot=u['shot'],i=u['i']))
+    # Full geometry/visibility would still not prove encoded opacity, linear
+    # radiometry, held source palette or a genuine approved ordinary raster.
+    raise Hold('actual source-shadow visibility/light qualified paint consumer unavailable; no capsule-based shadow or invented opacity')
+
 def exact_inputs(c,m,rec,ids,d):
     MA.active(*READ_MODES)
     from render import native_raster_worker as NRW
     by=group(rec,ids,RECIPE);qid,q,F=NRW.request_scope(m,c,rec,ids)
     M=F['movement'];Pic=F['layerplan'];C=F['camera']
-    refs={k:([pin(rec[x][1]) for x in i] if k==N.KIND else pin(rec[i][1])) for k,i in by.items()}
+    refs={k:([pin(rec[x][1]) for x in i] if k in (N.KIND,SSV.KIND) else pin(rec[i][1])) for k,i in by.items()}
     plan,stage,world,ro,air,tr,wind=[RPV.jd(rec,by[k]) for k in COMMON[1:-1]]
     need(by['plan-2'] in m._upstream(by['stage']) and by['stage'] in m._upstream(q['inputs']['movement']['id']) and by['world-directives'] in m._upstream(by['air-roster']) and by['air-roster'] in m._upstream(by['air-spec']) and {by['air-spec'],by['air-roster'],q['inputs']['movement']['id']}<=set(PC.selected(rec[by['air-tracks']][1])) and by['air-tracks'] in m._upstream(by['wind-field']),'world/air/plan lineage differs from approved current motion')
     wait(not any(x.get('physical_status')=='HOLD' for x in plan.get('reader',{}).get('source_effects',[])),'source effects remain physically unresolved')
@@ -238,7 +254,8 @@ def exact_inputs(c,m,rec,ids,d):
     entities={x['id']:x for x in air['entities']};need(set(entities)==set(tracks)=={x['id'] for x in ro['entities']},'incomplete independent AIR roster')
     design=design_shape(RPV.jd(rec,by[DESIGN]));l,uses=use_scope(q,F,design);i=design['i'];style=design['style'];mode=style['mode']
     rows=[x for x in C['samples'][design['shot']] if x['i']==i];need(len(rows)==1,'exact native camera missing');cam=CAM.read_projection(rows[0],*q['size'])
-    if mode=='hard-directional-shadow':raise Hold('present actor shadow requires full calibrated posed costume/occlusion and independent physical light/receiver proof; body capsule or sample-only light cannot qualify')
+    if mode=='hard-directional-shadow':require_shadow_sources(c,m,rec,by,uses)
+    need(SSV.KIND not in by,'unused independent source-shadow proof in non-shadow recipe')
     if mode=='actor-absent':
         absent=any(x['state']=='absent' and x['i'][0]<=i<=x['i'][1] for x in M.get('presence',{}).get(l['actor'],[]))
         need(absent and N.KIND not in by,'present actor shadow cannot be omitted or foreign source supplied');geometry=dict(actor=l['actor']);source=None
