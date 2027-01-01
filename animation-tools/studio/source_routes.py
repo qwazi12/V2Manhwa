@@ -4,7 +4,7 @@ from world import state_gate as WG
 from motion import worker as W
 CSR_RULE='chapter-source-record-1'
 DJ_RULE='design-job-set-5'
-DAJ_RULE='design-art-jobs-1'
+DAJ_RULE='design-art-jobs-2'
 DAC_RULE='design-art-candidate-set-2'
 DRS_RULE='design-return-source-1'
 DAR_RULE='design-raw-provenance-1'
