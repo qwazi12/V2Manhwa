@@ -139,6 +139,29 @@ def safe_path(base,relative):
         p=p/part;need(not p.is_symlink(),'frame path traverses symlink')
     real=p.resolve();need(base.resolve() in real.parents and p.is_file(),'frame path missing/escapes receipt');return p
 
+def observation_base(root,candidate_path,observed_path,candidate,visual):
+    """Resolve the current native root-scoped descriptor without accepting
+    legacy paths as a fallback. Every native observation names the original
+    registered candidate PNG, rather than a copied image or other generation.
+    This checks metadata only; independent current witnesses and exact bytes
+    are still required by preflight and the actual decoder."""
+    scope=visual.get('path_scope')
+    if scope is None:
+        need('path_scope' not in visual,'explicit null observation path scope refused')
+        return Path(observed_path).resolve().parent
+    from render.native_render_assets import SCOPE
+    need(scope==SCOPE,'unknown observation path scope')
+    root=Path(root).resolve();cand=Path(candidate_path).resolve().parent
+    need(root in cand.parents,'native candidate generation is outside project root')
+    rel=cand.relative_to(root)
+    need(set(visual.get('rates',{}))==set(candidate.get('rates',{}))=={'24','48','60'},'native observation rate roster differs')
+    for r,rows in candidate['rates'].items():
+        frames=visual['rates'][r]['frames'];need(len(frames)==len(rows),'native observation frame roster differs')
+        for n,(c,v) in enumerate(zip(rows,frames)):
+            path=f'{r}/f{n}.png'
+            need(c.get('path')==path and (v.get('image') or {}).get('path')==(rel/path).as_posix(),'native observation is not the exact registered candidate frame path')
+    return root
+
 def preflight(m,policy,intent_id,owner=True):
     """No machine result is promoted. Validate exact registered source/parent
     graph and actual PNG/PCM bytes (read only). Missing art/voice stays blocked."""
@@ -162,7 +185,7 @@ def preflight(m,policy,intent_id,owner=True):
     for k,v in master['roles'].items():need(v['id'] in A and v==name(m,v['id']),'stale/foreign sound-master direct role '+k)
     rows,N,pcm_sha=expected_rows(I,motion,D['shots'],q,candidate,D['rendered'],P,report,master,A[ids['mix']]['sha256'])
     live_master(m,policy,ids['sound_master'],ids['sound_report'])
-    base=Path(m.file(ids['render_candidate'])).resolve().parent;visbase=Path(m.file(ids['rendered'])).resolve().parent; W,H=I['size'];r=str(I['rate'][0]);need({p.name for p in (base/r).iterdir()}=={f'f{x["n"]}.png' for x in rows},'extra/missing source frame files')
+    base=Path(m.file(ids['render_candidate'])).resolve().parent;visbase=observation_base(m.root,m.file(ids['render_candidate']),m.file(ids['rendered']),candidate,D['rendered']); W,H=I['size'];r=str(I['rate'][0]);need({p.name for p in (base/r).iterdir()}=={f'f{x["n"]}.png' for x in rows},'extra/missing source frame files')
     for row in rows:
         p=safe_path(base,row['candidate_path']);v=safe_path(visbase,row['reviewed_image_path']);b=steady(p);need(sha(b)==row['image_sha256'] and sha(steady(v))==row['image_sha256'],'source frame bytes changed');im=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED);need(im is not None and im.dtype==np.uint8 and im.shape==(H,W,3) and sha(im.tobytes())==row['decoded_bgr_sha256'],'source decoded frame changed')
     b=read(m,ids['mix']);need(AL.wav_duration(b)==Fraction(N,48000),'actual PCM duration differs')
@@ -215,7 +238,7 @@ def _verify_actual(m,I,D,staged):
     self-reported mux metadata. Actual new MOV is not yet on record."""
     import final_on_record as FIN
     ids={k:x['id'] for k,x in D['parents'].items()};x={k:json.loads(read(m,i)) for k,i in ids.items() if k!='mix'}
-    F=FIN.check(staged,I['rate'][0],x['motion'],x['shots'],x['render_request'],x['render_candidate'],x['rendered'],x['sound_plan'],x['sound_report'],m.file(ids['mix']),candidate_base=Path(m.file(ids['render_candidate'])).resolve().parent,observed_base=Path(m.file(ids['rendered'])).resolve().parent,registered=False,local_voice_proof=LS.protected_voice(m,x['sound_report']) if LS.local(I) else None)
+    F=FIN.check(staged,I['rate'][0],x['motion'],x['shots'],x['render_request'],x['render_candidate'],x['rendered'],x['sound_plan'],x['sound_report'],m.file(ids['mix']),candidate_base=Path(m.file(ids['render_candidate'])).resolve().parent,observed_base=observation_base(m.root,m.file(ids['render_candidate']),m.file(ids['rendered']),x['render_candidate'],x['rendered']),registered=False,local_voice_proof=LS.protected_voice(m,x['sound_report']) if LS.local(I) else None)
     return [dict(rule=f['rule'],verdict=f['verdict'],observed=f['observed']) for f in F]
 
 def _verify_child(m,intent_id,staged,pins,timeout,env,private):

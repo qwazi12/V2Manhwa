@@ -275,7 +275,7 @@ def gate(c):
         MUX.master_binding(intent,sp,sr,docs['sound_master'],pcm.numerator,roles['mix']['sha256'],docs['motion'])
         MUX.live_master(m,POLICY,refs['sound_master'],refs['sound_report'])
         problems=m.problems([r['id'] for r in dependency_refs(a)],POLICY)
-        F=check(file,rate,docs['motion'],docs['shots'],request,candidate,docs['rendered'],sp,sr,paths['mix'],candidate_base=paths['render_candidate'].parent,observed_base=paths['rendered'].parent,artifact=me,registered=True,**({'local_voice_proof':LS.protected_voice(m,sr)} if LS.local(intent) else {}))
+        F=check(file,rate,docs['motion'],docs['shots'],request,candidate,docs['rendered'],sp,sr,paths['mix'],candidate_base=paths['render_candidate'].parent,observed_base=MUX.observation_base(m.root,paths['render_candidate'],paths['rendered'],candidate,docs['rendered']),artifact=me,registered=True,**({'local_voice_proof':LS.protected_voice(m,sr)} if LS.local(intent) else {}))
         need(security()==before,'final selected/guard closure changed during independent review')
         problems=m.problems([r['id'] for r in dependency_refs(a)],POLICY)
         if problems:

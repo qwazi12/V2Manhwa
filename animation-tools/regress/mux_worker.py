@@ -23,6 +23,24 @@ class Cases(unittest.TestCase):
         # placeholder; it is never called, and no files/media are created.
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'master.mov';exe=Path('/usr/bin/false');cmd=MW.command(A[0],'/not/rendered/60','/not/rendered/mix.wav',p,exe,MW.sha(exe.read_bytes()));self.assertIn('libx264rgb',cmd);self.assertIn('pcm_s16le',cmd);self.assertNotIn('-shortest',cmd);self.assertNotIn('-r',cmd);self.assertNotIn('-ar',cmd);self.assertNotIn('-ac',cmd);self.assertFalse(p.exists())
+    def test_native_scope_preserves_exact_candidate_location(self):
+        A=list(fixture());C,V=A[4:6]
+        root=Path('/tmp/studio-root').resolve();candidate=root/'candidate'/'candidate.json';observed=root/'observations'/'observed.json'
+        self.assertEqual(MW.observation_base(root,candidate,observed,C,V),observed.parent)
+        from render.native_render_assets import SCOPE
+        V['path_scope']=SCOPE
+        for r,rows in V['rates'].items():
+            for n,f in enumerate(rows['frames']):f['image']['path']=f'candidate/{r}/f{n}.png'
+        self.assertEqual(MW.observation_base(root,candidate,observed,C,V),root)
+        for r in ('24','48','60'):
+            old=V['rates'][r]['frames'][0]['image']['path']
+            for wrong in (f'other/{r}/f0.png',f'candidate/{r}/f1.png','../escape.png'):
+                V['rates'][r]['frames'][0]['image']['path']=wrong
+                self.assertRaises(MW.Refused,MW.observation_base,root,candidate,observed,C,V)
+            V['rates'][r]['frames'][0]['image']['path']=old
+        self.assertRaises(MW.Refused,MW.observation_base,root,Path('/tmp/foreign/candidate.json'),observed,C,V)
+        for bad in ('legacy-copy',None):
+            V['path_scope']=bad;self.assertRaises(MW.Refused,MW.observation_base,root,candidate,observed,C,V)
     def test_faults(self):
         changes=[lambda A:A[0].update(rate=[25,1]),lambda A:A[2]['shots'][0].update(i=[1,20]),lambda A:A[4]['rates']['24'][1].update(t_ns=0),lambda A:A[5]['rates']['24']['frames'][0]['image'].update(sha256='0'*64),lambda A:A[5]['rates']['24'].pop('video'),lambda A:A[7]['unresolved'].append({'id':'missing footstep'}),lambda A:A[7].update(samples_per_channel=3999),lambda A:A[7]['stems']['mix'].update(sha256='f'*64),lambda A:A[4].update(complete_three_rates=False),lambda A:A[6].update(sample_rate=44100)]
         for change in changes:
