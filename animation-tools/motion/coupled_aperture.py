@@ -119,7 +119,7 @@ def arm_floor_and_self(sk,side,J,F,floor_y):
             if m1 or set(p['bone'])&set(q['bone']):continue
             if N.separates(np.minimum(a,b)-r,np.maximum(a,b)+r,np.minimum(x,y)-z,np.maximum(x,y)+z):continue
             distance=float(segment_segment(a,b,x,y));wait(distance>=r+z-.001,'possible actual arm/body capsule overlap '+n+'/'+m0+f' (capsule overlap {r+z-distance:.6f} m)')
-def coupled_event(sk,rows,leaf_transforms,d,scope,handle,life,seed):
+def coupled_event(sk,rows,leaf_transforms,d,scope,handle,life,seed,*,bridge=None):
     """Actual finite hand pose trajectory. Raised Held carries exact event/tick.
     No output on any geometric refusal; no fabricated state or force."""
     side=life['side'];faces,H,p=handle
@@ -140,12 +140,13 @@ def coupled_event(sk,rows,leaf_transforms,d,scope,handle,life,seed):
     # material wrist poses at approach/hold/release boundaries. Infeasible
     # endpoints are a genuine source-layout/rig blocker; no interpolation
     # trick, clamp or changed handle can make them valid.
-    endpoints=[]
+    endpoints=[];endpoint_rows={}
     for tick,phase,alpha,away in ((cl,'pregrip',0.,1.),(aq,'acquire',1.,0.),(rel,'release',1.,0.),(op,'open',0.,1.)):
         l=leaf_transforms[tick];LR=CAM.rot(l['q']);L0=np.asarray(l['p']);M=LR@H;c=L0+LR@p
         R=M@Rf.T;goal=c-R@offset+M@nf*d['approach_clearance_m']*away
         try:
             row,J,F=pose_target(sk,rows[tick],side,goal,R,bend,HT.blend(side,shape,alpha))
+            endpoint_rows[tick]=row
             endpoints.append(dict(i=tick,phase=phase,wrist_m=goal.tolist(),status='NUMERIC_IK_ENDPOINT'))
         except (ValueError,PC.Hold) as e:
             raise Held('exact '+phase+' endpoint infeasible: '+str(e),event=life['event'],i=tick,evidence=dict(finite_handle_grip_fit=fit,prior_endpoints=endpoints,requested_wrist_m=goal.tolist(),requested_wrist_frame=R.tolist()))
@@ -166,18 +167,27 @@ def coupled_event(sk,rows,leaf_transforms,d,scope,handle,life,seed):
                 alpha=0.;u=ease((i-op)/(wd-op));goal=(target+out)*(1-u)+bw*u;R=rotation_mix(wanted_R,br,u)
             if i in (ap,wd):
                 q=base;J,F=V.exact_row(sk,q)
+            elif bridge is not None and (i<=cl or i>=op):
+                if i<=cl:q,J,F=bridge.pose(sk,base,side,endpoint_rows[cl],ease((i-ap)/(cl-ap)))
+                else:q,J,F=bridge.pose(sk,base,side,endpoint_rows[op],1-ease((i-op)/(wd-op)))
             else:q,J,F=pose_target(sk,base,side,goal,R,bend,HT.blend(side,shape,alpha))
             # Preserve acquired anatomical elbow branch.
             ax=J[side+'wrist']-J[side+'shoulder'];bn=J[side+'elbow']-J[side+'shoulder'];bn-=ax*(bn@ax)/(ax@ax)
             wait(float(bn@bend)>0,'elbow changes anatomical bend side')
-            hs=solid(faces,M,c);ls=solid(leaf_faces,LR,L0);collision(sk,J,F,[*fixed,('leaf',ls),('handle',hs)]);arm_floor_and_self(sk,side,J,F,scope['world_root_m'][1])
+            hs=solid(faces,M,c);ls=solid(leaf_faces,LR,L0);solids=[*fixed,('leaf',ls),('handle',hs)]
+            collision(sk,J,F,solids);arm_floor_and_self(sk,side,J,F,scope['world_root_m'][1])
+            if bridge is not None and last is not None:
+                bridge.verify_pair(sk,side,last[0],q,last[1],solids,scope['world_root_m'][1],i-1,i)
+            last=(q,solids)
             contact=contacts(sk,side,J,F,hs,fit) if aq<=i<=rel else None
             if aq<=i<=rel:need(np.linalg.norm(J[side+'wrist']-target)<=2e-5 and np.linalg.norm(F[side+'wrist']-wanted_R)<=1e-4,'wrist lost exact leaf-local grasp')
+            if i in (cl,op):need(np.linalg.norm(J[side+'wrist']-(target+out))<=2e-5 and np.linalg.norm(F[side+'wrist']-wanted_R)<=1e-4,'wrist lost independently solved pregrip/open endpoint')
             result.append(dict(i=i,row=q,closed_fraction=alpha,contact=contact));wrist.append(J[side+'wrist'])
-        except (ValueError,PC.Hold) as e:raise Held(str(e),event=life['event'],i=i)
+        except (ValueError,PC.Hold) as e:raise Held(str(e),event=life['event'],i=i,evidence=bridge.evidence() if bridge is not None else None)
     w=np.asarray(wrist);hz=float(ST_HZ());speed=float(np.linalg.norm(np.diff(w,axis=0),axis=1).max()*hz);acc=float(np.linalg.norm(np.diff(w,n=2,axis=0),axis=1).max()*hz**2)
     if speed>d['max_wrist_speed_mps']+EPS or acc>d['max_wrist_accel_mps2']+EPS:raise Held('actual wrist speed/acceleration exceeds authored envelope',event=life['event'])
-    return dict(event=life['event'],actor=life['actor'],side=side,lifecycle=life,rows=result,fit=fit,peak_wrist_speed_mps=speed,peak_wrist_accel_mps2=acc,physical_force_approved=False,visual_verified=False)
+    extra=bridge.rates(sk,side,result) if bridge is not None else {}
+    return dict(event=life['event'],actor=life['actor'],side=side,lifecycle=life,rows=result,fit=fit,peak_wrist_speed_mps=speed,peak_wrist_accel_mps2=acc,physical_force_approved=False,visual_verified=False,**extra)
 
 def run(src,reading,plan,layout,scope,state,statepin,author,paths):
     """Full coupled numerical diagnostic attempt. Returns exact HOLD reason
