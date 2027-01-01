@@ -5,7 +5,7 @@ scoped obligation. No final pixel, source truth or hidden geometry is assumed.
 import hashlib,json
 from world import state_gate as WG,actor_state as ACT
 from grey3d.motion3_clock import MotionClock
-RULES='actor-performance-1'
+RULES='actor-performance-2'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def digest(x):return hashlib.sha256(WG.canonical(x).encode()).hexdigest()
@@ -61,6 +61,8 @@ def gate(c):
         T=WG.read(c.file);V=vis[1] if vis else None;sc=scope(P,M,T,V,story);C=MotionClock.from_motion(M)
         live=witness_rows(m,c.id,a['version'],a['fp'],'actors',POLICY['gates']['actor-state-tracks']['actors'])
         need(not any(x['verdict']=='FAIL' for x in live or []),'actual native state checker failed')
+        from world import actor_review_handoff as AH
+        AH.validate_handoff(c,m,S,a,mi,ti,pi,vis[0] if vis else None,M,story,P,T,V,live or [])
         state_ok=all(ready_witness(live,'WREC-ACT',w,[[0,C.samples_n]]) for w in WG.rows(P,'cast'))
         if not state_ok:return [finding(c,'ACT-ART01','NEEDS REVIEW','exact current complete actor-state numerical evidence missing',c.id,c.id,kind='declared')]
         source=S[pi][0];sp=witness_rows(m,pi,source['version'],source['fp'],'source-proof',POLICY['gates']['actor-state-plan']['source-proof'])

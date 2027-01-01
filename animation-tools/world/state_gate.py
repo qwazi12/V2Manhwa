@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
 from grey3d.motion3_clock import MotionClock, exact_index, rational
-VERSION=RULES='world-record-7'
+VERSION=RULES='world-record-8'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
 ACT_RULE_IDS=frozenset(('ACT-00','ACT-02','ACT-03','ACT-04','ACT-05','ACT-06','ACT-PROP','ACT-VIS'))
 AIR_RULE_IDS=frozenset(('AIR3-00','AIR3-01','AIR3-03','AIR3-04','AIR3-05','AIR3-06'))
@@ -163,6 +163,16 @@ def actors(c):
                     why='independent source presence every native tick including terminal; exact state track bound' if e in source_people else 'independent story/stage roster and complete native state track bound'
                     F.append(record(c,'WREC-ACT','PASS',e,why,[[0,n]],native_range_encoding='half-open'))
             F.append(record(c,'WREC-ACTV','NEEDS REVIEW',c.id,'current bound actor state and geometry require independent story/performance review; approving this stage does not approve finished image pixels',[[0,n]],kind='proxy',native_range_encoding='half-open'))
+        # Duplicate pre-art judgment can move to the exact mandatory
+        # same-artifact actor-art successor only after current source,
+        # visibility and actor geometry scope are independently complete.
+        # No other finding changes; absence of this evidence stays REVIEW.
+        if bound and vis:
+            from world import actor_review_handoff as AH
+            try:
+                offer=AH.scope_offer(c,m,S,a,motion_id,story_id,plan_id,vis[0],M,story,P,read(c.file),vis[1],F)
+                F=AH.replace(F,offer)
+            except (ValueError,TypeError,KeyError,AttributeError,OSError):pass
         need(snapshot(c)[1]==S,'world inputs changed while actor gate ran')
         return F
     except (Refused,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,OSError) as x:

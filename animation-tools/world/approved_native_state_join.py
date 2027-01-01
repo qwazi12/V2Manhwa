@@ -10,7 +10,7 @@ from world import approved_continuity_compile as AC,approved_world_compile as AW
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
 from manifest import Manifest
-KIND='approved-native-state-join';RULES=KIND+'-1';PATH=KIND+'.json';WORKER='world/approved_native_state_join.py'
+KIND='approved-native-state-join';RULES=KIND+'-2';PATH=KIND+'.json';WORKER='world/approved_native_state_join.py'
 ROLES={'source':'story-source','reading':'story-reading','plan':'plan-2','stage':'stage','motion':'motion','camera':'camera','ledger':'approved-source-continuity','continuity':AC.KIND,'world':'world-compile','directives':'world-directives','actor-plan':'actor-state-plan','actor-tracks':'actor-state-tracks','visibility':'actor-visibility','air-roster':'air-roster','air-spec':'air-spec','air-tracks':'air-tracks','air-calibration':AQ.KIND,'prop-proof':PP.KIND}
 need=PC.need;wait=PC.wait
 def declaration(i):
@@ -74,6 +74,11 @@ def derive(m,root,project,s,g):
     f=PP.gate(w('prop-proof'));wait(f and any(q['verdict']=='PASS' for q in f) and all(q['verdict'] in ('PASS','NOT APPLICABLE') for q in f),'independent approved prop physical proof not clear')
     for k in ('motion','camera'):
         need(d('prop-proof')['roles'][k]==PC.pin(rec[r[k]][1]),'foreign approved prop proof '+k)
+    # Actual current independent actor review cannot be satisfied by a
+    # generic owner-as-reviewer resolution or a copied source scope.
+    from world import actor_review_handoff as AH
+    try:AH.reviewed(live,r['actor-tracks'])
+    except ValueError as e:wait(False,'independent actor-art review unresolved: '+str(e))
     visrig={q['id'] for q in rec[r['visibility']][1]['parents'] if rec[q['id']][1]['kind']=='skeleton'}
     need(visrig==set(rigs),'visibility does not select exact same rig identities')
     rb={rec[i][1]['sha256']:Path(rec[i][0]).read_bytes() for i in rigs};need(len(rb)==len(rigs),'duplicate exact rig bytes')
