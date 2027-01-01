@@ -14,7 +14,7 @@ from finish import cel_on_record as CEL,cel_geometry_qc as CQ,cel_join_qc as CJ
 from assets import pack_gate as PG
 from manifest import Manifest
 
-RULES='cel-visual-review-4'
+RULES='cel-visual-review-5'
 PART_CHECKS=('actor-identity','side-orientation','anatomy-shape','joint-seam',
              'design-material-colour','pose-registration','occlusion-silhouette')
 HAND_EXTRA=('finger-count-and-side','thumb-opposition','grip-contact')
@@ -63,6 +63,13 @@ def unit_scope(j,a,measure):
         else:checks.extend(('source-side-specific-hand-pose','source-hand-target-contact'))
     descriptor={k:j[k] for k in ('id','actor','side','part','shot','i','drawn_i','drawing','state','geometry','camera','expected','design','part_art','material','source_views_sha256','uses')}
     if perf is not None:descriptor['source_performance']=perf
+    appearance=j.get('source_appearance')
+    if appearance is not None:
+        from finish import cel_appearance as AP
+        need(appearance.get('format')==AP.FORMAT and appearance.get('actor')==j['actor'] and appearance.get('pack')==j['design'] and appearance.get('part',{}).get('id')==j['part'] and appearance['part']['side']==j['side'] and appearance['part']['art']==j['part_art'] and appearance['part']['material']['palette_key']==j['material'],'foreign native appearance review scope')
+        descriptor['source_appearance']=appearance
+        checks.append('active-costume-and-source-palette-fidelity')
+        if j['part'] in ('head','neck'):checks.append('active-hair-presence-and-source-attachment')
     descriptor.update(candidate={'id':a['id'],'version':a['version'],'fp':a['fp'],'sha256':a['sha256']},
                       decoded=measure)
     return [dict(unit=f"{j['id']}/{check}",check=check,scope_sha256=CEL.digest(dict(check=check,scope=descriptor)),

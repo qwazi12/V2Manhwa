@@ -66,13 +66,14 @@ class Tests(unittest.TestCase):
             e=dict(i=10,n=1,shot='s',parts=[dict(layer=a+'.head',state='visible',drawn_i=0)])
             put('xsheet','xsheet',dict(rates={'24':{'frames':[dict(show={a:'draw'})]}}),['motion','shots','source'])
             put('picture','picture-plan',dict(size=[64,64],layers=[dict(kind='part',actor=a,part='head',side='C',id=a+'.head')],expected={'24':[e]}),['motion','camera','xsheet','rig'])
-            pack['body']=[dict(part='head',side='C',actor=pack['actor'],art={},material='head')];put('pack','asset-pack',pack,['rig'])
+            from regress.f_cel_appearance import populate
+            pack,identity=populate(pack,rig.data,identity,a,'head',False);put('pack','asset-pack',pack,['rig'])
             record=dict(parents=[{'id':x} for x in ('motion','camera','xsheet','picture','shots','model','pack')]);proj=NS(shot=lambda _:None,camera=lambda *a:np.eye(3,4),geometry=lambda *a:{'w':4})
             with patch.object(CEL,'read',side_effect=docs.__getitem__),patch.object(CEL,'actor_scope',return_value=identity),patch.object(CEL,'available_packs',return_value={a:('pack',pack,'rig')}),patch.object(CEL.XS,'check',return_value=[{'verdict':'PASS'}]),patch.object(CEL.LP,'check',return_value=[{'verdict':'PASS'}]),patch.object(CEL.RD,'Plan',return_value=proj),patch.object(B,'source_grid',return_value=grid):
                 if changed:
                     with self.assertRaisesRegex(PC.Hold,'source performance changed'):CEL.derive(None,None,rec,record)
                 else:
-                    result=CEL.derive(None,None,rec,record);self.assertEqual(len(result['jobs']),1);p=result['jobs'][0]['source_performance'];self.assertEqual(p['source_plan']['id'],'source');self.assertEqual(p['asset_actor'],identity[a]['asset_actor']);self.assertEqual(result['jobs'][0]['actor'],a);self.assertEqual(result['shots']['kind'],'shot-plan')
+                    result=CEL.derive(None,None,rec,record);self.assertEqual(len(result['jobs']),1);p=result['jobs'][0]['source_performance'];self.assertEqual(p['source_plan']['id'],'source');self.assertEqual(p['asset_actor'],identity[a]['asset_actor']);self.assertEqual(result['jobs'][0]['actor'],a);self.assertEqual(result['shots']['kind'],'shot-plan');appearance=result['jobs'][0]['source_appearance'];self.assertEqual(appearance['actor'],a);self.assertEqual(appearance['state'],identity[a]['state']);self.assertEqual(appearance['costume'][0]['anchor'],'neck');self.assertEqual(appearance['hair']['status'],'absent')
                     rec['shots'][1]['kind']='data'
                     with self.assertRaisesRegex(PC.Hold,'exact current typed shot-plan'):CEL.derive(None,None,rec,record)
     def test_exact_production_job_checksum_includes_semantic(self):

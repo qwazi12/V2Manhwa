@@ -15,7 +15,7 @@ from manifest import Manifest
 from assets import pack_gate as PG,pack as PK
 import xsheet as XS,layerplan as LP,rendered as RD
 
-RULES='cel-record-4'
+RULES='cel-record-5'
 JOBS='native-cel-jobs-1'
 RETURNS='native-cel-returns-1'
 MODEL='painter-model-1'
@@ -193,7 +193,12 @@ def derive(c,m,rec,a):
     proj=RD.Plan(P,M,C)
     body={actor:{p['part']:p for p in d['body']} for actor,(_,d,_) in packs.items()}
     layers=[v for v in P['layers'] if v['kind']=='part']
-    result={};performance_cache={}
+    result={};performance_cache={};appearance={}
+    if identity:
+        from finish import cel_appearance as AP
+        for actor,(packid,pack,_) in packs.items():
+            context=AP.actor_packet(actor,identity,pack,pin(rec[packid][1]),S[actor])
+            appearance[actor]={part:AP.part_packet(context,pack,S[actor],pb) for part,pb in body[actor].items()}
     for rate,E in sorted(P['expected'].items()):
         rows=X['rates'][rate]['frames']
         for e,x in zip(E,rows):
@@ -213,6 +218,8 @@ def derive(c,m,rec,a):
                     state=state,expected=q,geometry=geo,camera=cam.tolist(),canvas=[W,H],
                     design=pin(rec[packs[actor][0]][1]),part_art=pb['art'],material=pb['material'],source_views_sha256=digest(packs[actor][1]['source_views']),
                     painter_model=pin(rec[mid][1]),disposition='TRANSPARENT_ONLY' if state in ('absent','out') else 'PAINT_CANDIDATE')
+                if identity and job_body['disposition']!='TRANSPARENT_ONLY':
+                    job_body['source_appearance']=appearance[actor][part]
                 if semantic is not None and CB.roles(part) is not None and job_body['disposition']!='TRANSPARENT_ONLY':
                     key=(actor,CB.roles(part),shot,i,drawn,job_body['drawing'])
                     if key not in performance_cache:performance_cache[key]=CB.attach(semantic,source_pin,job_body,packs[actor][1],semantic_rigs[actor],M,camera_rows[(shot,i)],identity)
@@ -310,6 +317,7 @@ def inspect_returns(c):
             h=measured['decoded_bgra_sha256']
             scope={k:j[k] for k in ('actor','side','part','shot','drawn_i','drawing','state','geometry','camera','expected','design')}
             if 'source_performance' in j:scope['source_performance']={k:v for k,v in j['source_performance'].items() if k!='source_grid_i'}
+            if 'source_appearance' in j:scope['source_appearance']=j['source_appearance']
             need(h not in pixel_uses or same(pixel_uses[h],scope),'same nonempty pixels reused for another actor/part/drawing/projection')
             pixel_uses[h]=scope
         rows.append(dict(job=j['id'],cel=pin(b),measurements=measured))
