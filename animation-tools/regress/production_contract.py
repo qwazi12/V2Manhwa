@@ -51,10 +51,17 @@ class Tests(unittest.TestCase):
                         o['id']='native-raster-'+P.sha(role.encode());o['path']='rasters/'+o['id']+'.png'
                     elif mode=='ledger':o['path']='native-layer-ledger.json'
                     elif mode=='candidate':o['path']='candidate/render-candidate.json'
+                    elif mode=='sound-stems':
+                        from finish import sound_coordinator as SC
+                        names=iter(('effects.wav','voice.wav','mix.wav'))
+                        for a in st['makes']:
+                            name=next(names) if a['kind']=='sound-worker-pcm' else 'soundtrack.json' if a['kind']=='soundtrack' else 'sound-worker-report.json'
+                            a['path']='sound/worker/'+name
+                    elif mode=='sound-master':o['path']='sound/master/sound-master.json'
                     elif mode=='intent':o['path']=f'mux-intents/{v.rate}/final-mux-intent.json'
                     elif mode=='master':o['path']=f'masters/{v.rate}/master.mov'
                     if mode not in ('jobs','returns'):
-                        allout=[o for d in deps for z in stages if z['id']==d for o in z.get('makes',[])]
+                        allout=[o for d in deps for z in stages if z['id']==d for o in P.source_outputs(z,self.base,self.policy,ROOT)]
                         guardstage={ids[x] for x in v.guard_direct}
                         guardids={o['id'] for z in stages if z['id'] in guardstage for o in z.get('makes',[])}
                         if mode in ('intent','master'):

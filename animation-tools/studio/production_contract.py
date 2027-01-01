@@ -76,13 +76,13 @@ def requirements(source_mode,audio_mode,cast,rates):
         r('chapter-panels','intake','panel',mode='source',many=True)
         r('series-research','intake','data',anc=('chapter-panels','source'),workers=())
     sr=('source','chapter-panels','series-research') if source_mode=='chapter-package' else ('source',)
-    r('source-normalized','intake','data',direct=sr,workers=('plan/story.py','series/adapters.py','studio/project_factory.py'))
+    r('source-normalized','intake','story-source',direct=sr,workers=('studio/source_normalization.py',))
     # Independent reader outputs are separately supplied/derived; the plan
     # must directly bind both and register, not a shared single reading.
     for i in ('reader-first','reader-second','reader-register'):
         r(i,'intake','data',mode='supplied')
-    r('reading-comparison','intake','data',direct=('source-normalized','reader-first','reader-second','reader-register'),workers=('plan/readings.py','series/reader_bridge.py'))
-    r('plan','planning','plan-2',direct=(*sr,'reader-first','reader-second','reader-register'),anc=('reading-comparison',),workers=('studio/project_factory.py','plan/planner.py'))
+    r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register'),workers=('studio/source_normalization.py',))
+    r('plan','planning','plan-2',direct=(*sr,'reader-first','reader-second','reader-register','source-normalized','reading-comparison'),workers=('studio/project_factory.py','plan/planner.py'))
     if source_mode=='chapter-package':
         r('coverage','planning','coverage',anc=('plan','chapter-panels'))
     sheets=[];rigs=[];arts=[];packs=[]
@@ -179,8 +179,8 @@ def requirements(source_mode,audio_mode,cast,rates):
     r('background-observation','visual-qc','background-observation',direct=('background-requests',),anc=('background-plates','background-layout'),workers=('finish/background_observation.py',))
     r('background-projection','background','background-projection-preflight',direct=('background-requests','background-observation'),mode='diagnostic',workers=('finish/background_projection_preflight.py',))
     r('sound-plan','sound','sound-plan',direct=('motion','shots',*rigs,'wind-source','wind-contract','wind-pin','wind-field'),workers=('finish/soundplan.py',))
-    r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=('sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_worker.py',))
-    r('sound-master','sound','sound-master',direct=('sound-worker','sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_master.py',))
+    r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=('sound-plan','motion','shots','audio-intent',*rigs,'wind-source','wind-contract','wind-pin','wind-field',*narr),workers=('finish/sound_coordinator.py',))
+    r('sound-master','sound','sound-master',direct=('sound-worker','sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_coordinator.py',))
     # Current render request schema has motion/camera/xsheet/picture/design
     # roles. Actual source cel/background ancestry is REQUIRED, but the typed
     # binding gap is reported separately below. Never pretend ancestry proves
@@ -251,6 +251,7 @@ GATE_FLOOR={
  'provider-executor-attestation':{'executor-isolation'},'provider-process-start-attestation':{'executor-started'},'provider-terminal-delivery-evidence':{'executor-delivery-content','live-provider-content'},'provider-terminal-attestation':{'executor-terminal','live-executor-attestation'},'provider-charge-source':{'provider-charge-source'},'provider-charge-attestation':{'provider-art-charge','live-provider-charge'},'provider-settlement-attestation':{'executor-settlement'},
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
  'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
+ 'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
  'video':{'delivered'},'rendered':{'rendered'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
@@ -336,6 +337,8 @@ def project_structure(p,policy,root,home):
     return by,out,edges,closure(by,edges),selected,guards
 
 def expected_coordinator(role):
+    if role=='sound-worker':return 'sound-stems'
+    if role=='sound-master':return 'sound-master'
     if role=='cel-jobs':return 'jobs'
     if role=='cel-returns':return 'returns'
     if role in ('actor-raster','background-raster','transparent-raster'):return 'raster'
