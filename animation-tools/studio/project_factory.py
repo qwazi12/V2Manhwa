@@ -430,10 +430,12 @@ def create(spec_bytes,spec_sha256,home):
             # global layout/audio retime to local plans. References are not
             # consumed or registered as scene inputs; caller must provide exact
             # local-scoped successors after independent scene planning.
+            from studio import typed_narration_requests as TNR
             applied=TAI.attach(s,home,source_stage,typed,stages,department,sr)
             unapplied={}
             for key in ('plan','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm'):
                 if applied and key=='audio_intent':continue
+                if key=='narration' and TNR.requested(s):continue
                 if key in s and s[key] is not None:
                     reason=('global supplied plan cannot replace independent local scene plans' if key=='plan' else 'exact scene-local metric/world or editorial narration successor required; supplied single-world input not consumed')
                     unapplied[key]=dict(value=copy.deepcopy(s[key]),reason=reason);hold('typed-scene-'+key,reason)
@@ -464,6 +466,7 @@ def create(spec_bytes,spec_sha256,home):
             TLI.attach(s,project,home,source_stage,raws,scene_prediction,predicted_jobs if scene_prediction else None)
             from studio import typed_scene_discovery as TSD
             TSD.attach_model(s,source_stage)
+            TNR.attach(s,project,home,source_stage,inputs,hold,text,R)
             return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,department_orders_sha256=order_hash,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None,source_asset_requirements=asset_requirements,source_asset_binding_stage=AB.KIND if given_assets is not None else None,source_design_work_stage=SAS.WORK if source_authority else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
     need((s.get('typed_scene_source_authority') is None or s.get('typed_scene_source_authority') is False) and s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'typed scene source authority only for exact source-local original story scene route')
     need(s.get('typed_scene_assets') is None,'typed scene assets only supported for independently compared original source scene route')
