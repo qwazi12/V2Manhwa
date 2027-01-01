@@ -343,6 +343,8 @@ def build(receipt_source=REG.RECEIPTS):
                     owners.add('finish/cel_picture_observation.py') # actual independent cel observation subgate emits CELV-07
                 if pair=='world-directives/source-proof' and own=='world/continuity_record.py' and f.__name__=='world_directives_source_proof' and 'world/continuity_adoption.py' in files:
                     owners.add('world/continuity_adoption.py') # exact conditional diagnostic adoption + existing WSP
+                if pair in ('metric-layout/layout','stage/stage') and own=='studio/native_gates.py' and 'motion/scene_ordinary_geometry.py' in files:
+                    owners.add('motion/scene_ordinary_geometry.py') # exact local ordinary route branch
                 if pair=='plan-2/plan' and own=='studio/source_routes.py' and f.__name__=='plan_gate' and 'narration/timing_record.py' in files:
                     owners.add('narration/timing_record.py')  # explicit independent retiming adoption callback in the plan gate chain
                     if 'studio/scene_ordinary_plan.py' in files:owners.add('studio/scene_ordinary_plan.py') # exact separately reviewed source-local ordinary projection branch

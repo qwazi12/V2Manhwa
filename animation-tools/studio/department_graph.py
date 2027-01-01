@@ -167,6 +167,10 @@ def declaration(mode,sid,params):
         from assets import scene_actor_intrinsic as A
         need(set(params)=={"output_id"},"exact actor intrinsic binding identity")
         return A.WORKER,"character-design",[A.declaration(params["output_id"])]
+    if mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
+        from motion import scene_ordinary_geometry as A
+        need(set(params)=={'output_id'},'exact local ordinary geometry identity')
+        return A.WORKER,'layout',[A.declaration(mode,params['output_id'])]
     if mode==RUN.SCENE_ORDINARY_PLAN_MODE:
         from studio import scene_ordinary_plan as A
         need(set(params)=={'output_id'},'exact local ordinary plan identity')
@@ -1022,6 +1026,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from assets import scene_actor_intrinsic as A
             kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,"exact current source actor roles and independent approved design/rig/pose evidence required")
+        if mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
+            from motion import scene_ordinary_geometry as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            producers={o['id']:by[n] for n in q['needs'] for o in out[n]}
+            want={'plan-2':A.OP.MODE,A.LM.RETURN:A.LM.RETURN,'metric-layout':A.LAYOUT,A.RT.STAGE:A.RT.STAGE}
+            need(A.roles(mode,(kinds[i] for i in selected)) and set(selected)==available and all(not producers[i].get('diagnostic') and RUN.coordinator_mode(producers[i])==want[kinds[i]] for i in selected),'exact selected non-draft same-source ordinary local geometry roles required')
         if mode==RUN.SCENE_ORDINARY_PLAN_MODE:
             from studio import scene_ordinary_plan as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

@@ -54,6 +54,20 @@ class Tests(unittest.TestCase):
                 h=Path(tmp)/str(n);h.mkdir();d=docs(case(text,h))
                 self.assertEqual(G.layout_scope(*d[:5]),d[5])
                 self.assertRaisesRegex(G.PC.Hold,'source action/phase authority held',G.stage_scope,*d)
+    def test_actual_route_contract(self):
+        from studio import run as RUN,department_graph as DG,scene_runtime_receipts as R,policy as PL
+        import gateset as GS, native_gates as NG
+        for mode,n,key in ((G.LAYOUT,2,'layout'),(G.STAGE,3,'stage')):
+            o=G.declaration(mode,'x');st=dict(run=['{py}',G.WORKER,mode],makes=[o],inputs=['x'+str(i) for i in range(n)])
+            self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st));self.assertEqual(RUN.coordinator_execution(mode),R.EXECUTION)
+            for modes in (RUN.CODE_GUARD_MODES,RUN.MEDIA_MODES,RUN.PRIVATE_GATE_READ_MODES):self.assertIn(mode,modes)
+            self.assertEqual(DG.declaration(mode,'stage',{'output_id':'x'})[2],[o]);self.assertIs(GS.ROUTES[o['kind']][key][0],getattr(NG,key));self.assertIn(G.WORKER,GS.ROUTES[o['kind']][key][1]);self.assertIn(G.rules(mode),PL.POLICY['gates'][o['kind']][key])
+            for fault in (dict(st,diagnostic=True),dict(st,guard_inputs=['runtime']),dict(st,inputs=[])):
+                self.assertRaises(ValueError,RUN.coordinator_mode,fault)
+            # Same ordinary artifact kind cannot be adopted via generic
+            # authored layout/stage when direct plan is source-local.
+            parent={'kind':'plan-2','parents':[{'id':'runtime'}]};c=NS(id='x',project={'stages':[]},m=NS(d={'artifacts':{'x':{'kind':o['kind'],'draft':False,'parents':[{'id':'ordinary-plan'}]},'ordinary-plan':parent,'runtime':{'kind':G.RT.PLAN}}}))
+            with patch.object(NG,'row',return_value={'verdict':'FAIL'}) as r:self.assertEqual(getattr(NG,key)(c),[{'verdict':'FAIL'}]);self.assertIn('exact corresponding local',r.call_args.args[-1])
     def test_private_scope_refusal(self):
         for mode in G.MODES:
             o=G.declaration(mode,'x');st=dict(run=['{py}',G.WORKER,mode],makes=[o])

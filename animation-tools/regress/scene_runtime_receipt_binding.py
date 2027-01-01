@@ -18,6 +18,8 @@ def h(s):return hashlib.sha256(s.encode()).hexdigest()
 def kinds(mode,n):
     return {
         'approved-scene-ordinary-plan':[R.PLAN],
+        'approved-scene-ordinary-layout':['plan-2',LM.RETURN],
+        'approved-scene-ordinary-stage':['plan-2','metric-layout',R.STAGE],
         'chapter-scene-prop-geometry-review':['chapter-scene-design-work-orders']+['data']*(1+2*n),
         'approved-chapter-scene-prop-intrinsic-binding':['chapter-scene-prop-geometry-review'],
         'typed-scene-local-finishing-work':['typed-scene-global-department-join','typed-scene-runtime-department-join'],
@@ -109,6 +111,9 @@ class Tests(unittest.TestCase):
             if c.mode=='approved-scene-ordinary-plan':
                 from studio import source_routes as SR
                 self.assertIs(route[0],SR.plan_gate);self.assertIn(c.u.WORKER,route[1])
+            elif c.mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
+                import native_gates as NG
+                self.assertIs(route[0],NG.layout if c.mode==RUN.SCENE_ORDINARY_GEOMETRY_MODES[0] else NG.stage);self.assertIn(c.u.WORKER,route[1])
             elif c.mode!='chapter-scene-design-art-jobs':self.assertIs(route[0],c.u.gate)
             self.assertIn('studio/scene_runtime_receipts.py',route[1])
             i=c.registered(c.publish());self.assertEqual(L.broken(c.m,i,c.st)[0],'',L.broken(c.m,i,c.st))

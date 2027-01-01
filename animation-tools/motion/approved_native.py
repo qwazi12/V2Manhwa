@@ -258,7 +258,10 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
 
 def is_adaptive(c):
     m=c.m;A=m.d['artifacts'];a=A[c.id]
-    return not a.get('draft') and any(A[q['id']]['kind']=='metric-layout' and any(A[x['id']]['kind']==AAG.CONSTRAINT for x in A[q['id']]['parents']) for q in a['parents'])
+    return not a.get('draft') and any(
+        (A[q['id']]['kind']=='metric-layout' and any(A[x['id']]['kind'] in (AAG.CONSTRAINT,'approved-typed-scene-local-metric-return') for x in A[q['id']]['parents'])) or
+        (A[q['id']]['kind']=='plan-2' and any(A[x['id']]['kind']=='approved-typed-scene-runtime-plan' for x in A[q['id']]['parents']))
+        for q in a['parents'])
 def rederive(c,mode):
     a=c.m.d['artifacts'][c.id];m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id)
     need(a==rec[c.id][1] and not a['draft'],'wrong current native record')
