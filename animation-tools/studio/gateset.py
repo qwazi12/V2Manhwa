@@ -101,7 +101,7 @@ def g_rig(c):
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG, pack_visual_review as PAV
-from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE, continuity_record as CR
+from world import precipitation_exposure as PPE, precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE, continuity_record as CR
 from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM, local_sfx_package as LSP, reviewed_sound as RSB
 from finish import acoustic_review as ACR
 import motion_camera as MCAM
@@ -180,7 +180,7 @@ DRCCODE=['render/depth_rank_consumer.py','render/bloodshot_layers.py','render/re
 ERLCODE=['render/environment_rank_layers.py','render/environment_frame_plan.py','render/environment_recipe.py','render/environment_visual.py','render/environment_raster.py','finish/planar_shadow.py','finish/background_projection_preflight.py']+DRCCODE
 EFPCODE=['render/environment_frame_plan.py','render/environment_recipe.py','render/environment_visual.py','render/environment_raster.py','finish/planar_shadow.py','finish/background_projection_preflight.py','world/background_contracts.py','studio/signer.py']+NOCCODE
 ASGCODE=list(dict.fromkeys(['render/actor_shadow.py','finish/production_cel_worker.py']+list(ASG.NG.GUIDE_CODE_FILES)+ERLCODE))
-NEWCODE=list(dict.fromkeys(['finish/native_effect_work.py','world/wind_worker.py','world/wind_adapter.py','world/source_state_effects.py','world/precipitation.py','world/precipitation_record.py','world/motion3_air.py','world/record_worker.py']+ASGCODE))
+NEWCODE=list(dict.fromkeys(['world/precipitation_exposure.py','finish/native_effect_work.py','world/wind_worker.py','world/wind_adapter.py','world/source_state_effects.py','world/precipitation.py','world/precipitation_record.py','world/motion3_air.py','world/record_worker.py']+ASGCODE))
 NEGCODE=list(dict.fromkeys(['finish/native_effect_geometry.py','studio/signer.py']+NEWCODE))
 NORCODE=list(dict.fromkeys(['render/native_optical_recipe.py','studio/media_authority.py']+NEGCODE+ERLCODE))
 NOPCODE=list(dict.fromkeys(['render/native_optical_proof.py','render/native_optical_consumer.py','studio/observer.py','studio/signer.py']+NORCODE))
@@ -350,6 +350,7 @@ ROUTES={
  'air-roster':{'roster':(NG.world_compile,WORLDPLAN),'material-proof':(WSP.gate,WSPCODE)},
  'world-compile':{'compile':(NG.world_compile,WORLDPLAN),'source-proof':(WSP.gate,WSPCODE)},
  'actor-visibility':{'visibility':(VIS.gate,['world/visibility_worker.py','world/state_gate.py','world/actor_state.py','gates/motion_camera.py','motion/worker.py','grey3d/motion3_clock.py'])},
+ PPE.KIND:{'exposure':(PPE.gate,['world/precipitation_exposure.py','world/precipitation_record.py','world/precipitation.py','world/record_worker.py','world/state_gate.py','world/visibility_worker.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','plan/planner.py','motion/stage.py','character/skeleton.py'])},
  'precipitation-spec':{'spec':(PREC.spec_gate,['world/precipitation_record.py','world/precipitation.py','world/record_worker.py','world/state_gate.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','plan/planner.py'])},
  'precipitation-tracks':{'transport':(PREC.tracks_gate,['world/precipitation_record.py','world/precipitation.py','world/record_worker.py','world/state_gate.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','plan/planner.py'])},
  'source-state-effects':{'source-state-effects':(SSE.gate,['world/source_state_effects.py','world/record_worker.py','plan/planner.py','plan/schema.py','plan/story.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py'])},

@@ -16,6 +16,8 @@ from plan import planner as P
 
 VERSION='precipitation-transport-1'
 KINDS={'source':'data','reading':'data','plan':'plan-2','motion':'motion','wind-source':'wind-source','wind-contract':'wind-contract','wind-pin':'wind-pin','wind-field':'wind-field','spec':'precipitation-spec'}
+KIND_OPTIONS={k:{v} for k,v in KINDS.items()}
+KIND_OPTIONS['source'].add('story-source');KIND_OPTIONS['reading'].add('story-reading')
 MAX_TICKS=20000;MAX_PARCELS=20000;MAX_ACTIVE_ROWS=250000
 class Refused(ValueError):pass
 def need(ok,msg):
@@ -30,7 +32,7 @@ def pinread(raw,pins):
     out={};ids=set()
     for k,kind in KINDS.items():
         p=pins[k]
-        need(set(p)=={'id','kind','version','fp','sha256'} and p['kind']==kind and type(p['id']) is str and p['id'] and p['id'] not in ids and type(p['version']) is int and p['version']>0,'invalid/duplicate selected role '+k)
+        need(set(p)=={'id','kind','version','fp','sha256'} and p['kind'] in KIND_OPTIONS[k] and type(p['id']) is str and p['id'] and p['id'] not in ids and type(p['version']) is int and p['version']>0,'invalid/duplicate selected role '+k)
         need(all(type(p[t]) is str and len(p[t])==64 and all(c in '0123456789abcdef' for c in p[t]) for t in ('fp','sha256')),'malformed exact source pin')
         need(type(raw[k]) is bytes and sha(raw[k])==p['sha256'],'stale exact '+k+' bytes')
         out[k]=WA.raw_json(raw[k]);ids.add(p['id'])

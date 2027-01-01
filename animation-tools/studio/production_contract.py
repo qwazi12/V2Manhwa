@@ -133,6 +133,11 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('wind-contract','world','wind-contract',direct=('motion','air-spec','wind-source'),workers=('world/wind_worker.py',))
     r('wind-pin','world','wind-pin',direct=('motion','wind-source','wind-contract'),workers=('world/wind_worker.py',))
     r('wind-field','world','wind-field',direct=('motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin'),any_=('world-source-evidence',),workers=('world/wind_worker.py',))
+    weather=('source-normalized','reading-comparison','plan','motion','wind-source','wind-contract','wind-pin','wind-field')
+    r('precipitation-authoring','world','data',mode='source',optional=True)
+    r('precipitation-spec','world','precipitation-spec',direct=(*weather,'precipitation-authoring'),mode='diagnostic',optional=True,workers=('world/precipitation_record.py',))
+    r('precipitation-tracks','world','precipitation-tracks',direct=(*weather,'precipitation-spec'),mode='diagnostic',optional=True,workers=('world/precipitation_record.py',))
+    r('precipitation-exposure','world','precipitation-exposure',direct=(*weather,'precipitation-spec','precipitation-tracks','stage',*rigs),guards=tuple(arts) if native else (),mode='diagnostic',optional=True,workers=('world/precipitation_exposure.py',))
     r('audio-intent','sound','audio-intent',workers=('studio/project_factory.py',))
     narr=()
     if audio_mode=='spoken':
@@ -327,6 +332,7 @@ GATE_FLOOR={
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
+ 'precipitation-spec':{'spec','source-authority'},'precipitation-tracks':{'transport','physical-execution'},'precipitation-exposure':{'exposure','physical-execution'},
  'background-projection-preflight':{'background-projection-preflight','actual-raster'},'native-raster-plan':{'native-raster-plan','materialization'},
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
  'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},

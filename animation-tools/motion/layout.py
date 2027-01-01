@@ -208,6 +208,9 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
         if ST.visual_only(plan,act):
             require(not extra,aid+' no geometry may be attached to visual-only connecting time')
             continue
+        if ST.weather_obligation(plan,act) is not None:
+            require(not extra,aid+' world weather cannot carry body metric override')
+            continue
         if aid in speech and verb in ('speak','shout'):
             require(not extra,aid+' source narrator performance metadata cannot override actual metric body actions')
             continue

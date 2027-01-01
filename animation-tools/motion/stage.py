@@ -116,7 +116,9 @@ def problems(stage, verbs=()):
     for s in stage['shots']:
         if not span(s.get('i'), last) or s['i'][0]!=next_i or s['i'][1]<=next_i or any(s['i'][0]%clock(stage).export_step(fps) or s['i'][1]%clock(stage).export_step(fps) for fps in EXPORTS) or s.get('size') not in SIZES or s.get('angle') not in ANGLES or s.get('move') not in MOVES or not number(s.get('lens')): P.append(f"shot {s['id']}: i, size, angle, move and lens are needed")
         if span(s.get('i'),last): next_i=s['i'][1]
-        if not (isinstance(s.get('subject'), list) and s['subject'] and len(s['subject'])==len(set(s['subject'])) and all(x in people | things for x in s['subject'])): P.append(f"shot {s['id']}: its subject is not on the stage")
+        held_weather=any(q.get('field')==f"shots.{s['id']}.weather_obligation" and q.get('value',{}).get('i')==s.get('i') and q.get('value',{}).get('physical_status')=='HOLD' for q in stage.get('declared',[]))
+        subjects=people|things|({'world'} if held_weather else set())
+        if not (isinstance(s.get('subject'), list) and s['subject'] and len(s['subject'])==len(set(s['subject'])) and all(x in subjects for x in s['subject'])): P.append(f"shot {s['id']}: its subject is not on the stage")
     if next_i!=last: P.append('shot ranges must partition the native timeline ending at its terminal')
     return P
 
@@ -206,6 +208,19 @@ def initial_source_side(plan,prop,who,hand):
         exact=hand_evidence(plan['source'],dict(events=records,account=plan['reader']['account']),evt)
     except (KeyError,StopIteration,TypeError):return False
     return bool(m and m[1].lower()==want and m[2].lower()=='hand' and exact==h)
+
+def weather_obligation(plan,a):
+    """Separate exact source weather from the body solver, never make it idle.
+    Native stage can model cast geometry while source world physics stays held.
+    """
+    if a.get('actor')!='world' or a.get('verb') not in ('rain','rain_stop','runoff','snow'):
+        return None
+    if a.get('role')!='told' or a.get('target') is not None:return None
+    e=[x for x in plan['reader']['events'] if x['id']==a.get('event')]
+    x=[x for x in plan['reader'].get('source_effects',[]) if x.get('event')==a.get('event') and x.get('field') in ('precipitation','residual_water')]
+    if len(e)!=1 or len(x)!=1 or (e[0].get('actor'),e[0].get('verb'))!=('world',a['verb']) or x[0].get('physical_status')!='HOLD':return None
+    if plan.get('status')!='BLOCKED':return None
+    return dict(event=a['event'],verb=a['verb'],source=x[0]['source'],physical_status='HOLD')
 
 def from_plan(plan, layout=None, *, narrator_disposition=None):
     """A plan says who does what and when. It gives no metres, kilograms or polygons, so everything of that kind comes from `layout`
@@ -345,6 +360,11 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         if visual_only(plan,a):
             dec.append(dict(field=f'requests.{a["id"]}.visual_hold',value=dict(i=[at(T['f'][0]),at(T['f'][1])],unit=a['unit'],source_actions=a['prov']['from']),reason='source-plan connecting show is visual time only, not a physical world action; shot coverage remains mandatory'))
             continue
+        weather=weather_obligation(plan,a)
+        if weather is not None:
+            if extra:un.append(dict(field=f'requests.{a["id"]}.weather',why='weather has separate explicit source physics; body metric override refused'))
+            else:dec.append(dict(field=f'requests.{a["id"]}.weather_obligation',value=dict(**weather,i=[at(T['f'][0]),at(T['f'][1])]),reason='source weather physical transport/material/visual proof remains mandatory; this is cast geometry only'))
+            continue
         if a['verb'] in ('speak','shout','listen'):
             try:
                 try:from . import performance as PERF
@@ -452,6 +472,10 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
     shots = [dict(id=s['id'], i=[at(s['f'][0]), at(s['f'][1])], size=s['size'], angle=s['angle'], move=s['move'], lens=s['lens'], subject=[s['focus']] + [x for x in s.get('extra') or [] if x != s['focus']],
                   axis=dict(left=s['axis'].get('left'), right=s['axis'].get('right')) if isinstance(s.get('axis'), dict) and s['axis'].get('left') and s['axis'].get('left')!=s['axis'].get('right') else None) for s in plan['shots']]
     for native,authored in zip(shots,plan['shots']):
+        if 'world' in native['subject']:
+            weather=[weather_obligation(plan,a) for a in plan['actions'] if a['id'] in authored['actions'] and a.get('actor')=='world']
+            if weather and all(x is not None for x in weather):
+                dec.append(dict(field=f"shots.{native['id']}.weather_obligation",value=dict(i=native['i'],physical_status='HOLD',events=weather),reason='preserve source world framing; actual environment camera/geometry not solved by this cast-only stage'))
         if native['size']=='insert' and authored['focus'] in {x['id'] for x in plan['characters']}:
             scope=hand_insert_contract(plan,authored)
             if scope is not None:native['insert']=scope

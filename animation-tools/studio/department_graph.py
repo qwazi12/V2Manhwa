@@ -442,7 +442,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'effect geometry/style rate outside project')
         if mode==RUN.EFFECT_WORK_MODE:
             from finish import native_effect_work as NEW
-            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected] in (NEW.ROLES,NEW.ROLES+[NEW.PR.TRACK]),'exact native effect source role order required')
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected] in NEW.ROLE_SETS,'exact native effect source role order required')
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'effect work rate outside project')
         if mode==RUN.ACTOR_SHADOW_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

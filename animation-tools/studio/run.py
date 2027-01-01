@@ -542,7 +542,7 @@ def coordinator_mode(st):
         NEG.declaration(mode,makes[0]);return mode
     if mode==EFFECT_WORK_MODE:
         from finish import native_effect_work as NEW
-        if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs']) not in (6,7) or not all(isinstance(i,str) for i in st['inputs']) or len(set(st['inputs']))!=len(st['inputs']) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact diagnostic native effect source roster required')
+        if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs']) not in (6,7,8) or not all(isinstance(i,str) for i in st['inputs']) or len(set(st['inputs']))!=len(st['inputs']) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact diagnostic native effect source roster required')
         NEW.declaration(makes[0]);return mode
     if mode==ACTOR_SHADOW_MODE:
         from render import actor_shadow as ASG

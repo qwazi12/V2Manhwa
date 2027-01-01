@@ -8,17 +8,18 @@ from pathlib import Path
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
 from finish import native_guides as NG, production_cels as PC,production_cel_worker as CW
-from world import motion3_air as AIR,wind_worker as WW,source_state_effects as SSE,precipitation_record as PR,precipitation as PREC,background_plan as B,background_gate as G
+from world import motion3_air as AIR,wind_worker as WW,source_state_effects as SSE,precipitation_record as PR,precipitation as PREC,precipitation_exposure as PPE,background_plan as B,background_gate as G
 from gates import motion_camera as CAM
 from render import raster_provenance as RPV,native_raster_worker as W,proof_on_record as P
 from motion import worker as MW
-RULES='native-effect-work-1';KIND='native-effect-work'
+RULES='native-effect-work-2';KIND='native-effect-work'
 RULE='NEW-01';HOLD='NEW-02'
 PATH='native-effect-work/'
 need=PC.need
 MAX_ROWS=200000
 EPS=1e-7
 ROLES=[NG.KIND,'picture-plan','air-spec','air-tracks','wind-field',SSE.KIND]
+ROLE_SETS=(ROLES,ROLES+[PR.TRACK],ROLES+[PR.TRACK,PPE.KIND])
 
 def checked_air(M,A,T,wind):
     fs=AIR.check(M,A,T)
@@ -61,7 +62,13 @@ def project_point(cam,point,polys,caps,size):
     off=xy[0]<0 or xy[1]<0 or xy[0]>=size[0] or xy[1]>=size[1]
     return dict(status='CENTER_OUTSIDE_VIEW' if off else 'CENTER_PROJECTED_OCCLUSION_REVIEW',pixel=xy.tolist(),depth_m=depth,finite_surface_hits=sorted(fh,key=lambda r:(r['ray_m'],r['surface'])),body_capsule_hits=sorted(bh,key=lambda r:(r['ray_m'],r['part'])))
 
-def frame_work(frame,M,A,T,wind,source,picture,cam,size,*,precip=None):
+def weather_exposure(precip,exposure,i):
+    if exposure is None:return dict(status='HOLD',reason='no exact native actor/prop/receiver precipitation exposure proof')
+    need(exposure['format']==PPE.FORMAT and exposure['production_eligible'] is False and exposure['transport_sha256']==AIR.digest(precip) and exposure['scope']==[0,len(precip['rows'])] and exposure['parents']==precip['parents'],'foreign precipitation exposure record')
+    need(type(i) is int and 0<=i<len(precip['rows']),'foreign native weather exposure tick')
+    return dict(status='HOLD_DIAGNOSTIC_EXPOSURE',possible_interceptions=[q for q in exposure['possible_interceptions'] if q['i']==i],receiver_contacts=[q for q in exposure['receiver_contacts'] if q['i']==i],holds=exposure['holds'])
+
+def frame_work(frame,M,A,T,wind,source,picture,cam,size,*,precip=None,precip_exposure=None):
     i=frame['i'];need(0<=i<M['samples_n']-1 and size==picture['size'],'wrong current effect frame/canvas')
     polys,caps=scene(frame);tracks={t['id']:t for t in T['tracks']};ents={x['id']:x for x in A['entities']}
     need(len(tracks)==len(T['tracks']) and len(ents)==len(A['entities']) and set(tracks)==set(ents),'missing/foreign AIR entity')
@@ -103,7 +110,7 @@ def frame_work(frame,M,A,T,wind,source,picture,cam,size,*,precip=None):
             need(p['id'] in births and births[p['id']]['born_i']<=i and p['mass_kg']==births[p['id']]['mass_kg'],'foreign or invented weighted precipitation parcel')
             particles.append(dict(p,source_event=births[p['id']]['source_event'],born_i=births[p['id']]['born_i'],projected_center=project_point(cam,p['position_m'],polys,caps,size)))
         weather=dict(state={k:v for k,v in z.items() if k!='particles'},weighted_parcels=particles,collector_surface=precip['receiver_surface'],outlet_m=precip['outlet_m'],source_event_schedule=precip['event_schedule'],
-            arrivals=[v for v in precip['collector_arrivals'] if v['step_i']==i],discharge=[v for v in precip['outlet_discharge'] if v['i'][0]==i],holds=precip['holds'])
+            arrivals=[v for v in precip['collector_arrivals'] if v['step_i']==i],discharge=[v for v in precip['outlet_discharge'] if v['i'][0]==i],holds=precip['holds'],exposure=weather_exposure(precip,precip_exposure,i))
     elif any(r['field'] in ('precipitation','residual_water') for r in relevant):holds.append('source precipitation/residual water obligation without exact native transparent transport source')
     need(len(orders)+(len(weather['weighted_parcels']) if weather else 0)<=MAX_ROWS,'effect work-order resource cap')
     if not effects and (any(r['status']!='RIGID_NOT_EFFECT' for r in orders) or weather):holds.append('native picture plan has no effect layer; no layer auto-added')
@@ -114,7 +121,7 @@ def frame_work(frame,M,A,T,wind,source,picture,cam,size,*,precip=None):
 def derive(m,root,project,selected,guards,rate,shot,i):
     from gateset import Ctx
     live,c,rec=CW.selected_tree(m,root,project,selected,guards);need(all(rec[x][1]['kind']=='code' for x in guards),'implementation guards only')
-    roles=[rec[x][1]['kind'] for x in selected];need(roles in (ROLES,ROLES+[PR.TRACK]),'exact selected native guide/picture/AIR/wind/source-state roles')
+    roles=[rec[x][1]['kind'] for x in selected];need(roles in ROLE_SETS,'exact selected native guide/picture/AIR/wind/source-state roles')
     gi,pi,ai,ti,wi,si=selected[:6]
     child=lambda id:Ctx(root,project,rec[id][0],m=live,id=id)
     guide=NG.make(child(gi));need(PC.same(guide,RPV.jd(rec,gi)) and guide['inputs']['plan']==PC.pin(rec[pi][1]),'foreign/stale native guide picture plan')
@@ -127,11 +134,17 @@ def derive(m,root,project,selected,guards,rate,shot,i):
     source=SSE.derive(child(si));need(PC.same(source,RPV.jd(rec,si)) and all(source['parents'].get(id)==PC.pin(rec[id][1]) for id in (mi,ai,ti)),'foreign/stale source-state-effects')
     matches=[f for f in guide['frames'] if f['shot']==shot and f['i']==i and any(u['rate']==rate for u in f['uses'])];need(len(matches)==1,'missing exact guide native tick/rate')
     frames=[f for f in camera['samples'][shot] if f['i']==i];need(len(frames)==1,'missing exact native camera tick')
-    cam=CAM.read_projection(frames[0],*guide['canvas']);precip=None
-    if len(selected)==7:
-        wid=selected[-1];_,_,raw,pins=PR.context(child(wid),PR.TRACK);precip=RPV.jd(rec,wid)
+    cam=CAM.read_projection(frames[0],*guide['canvas']);precip=None;exposure=None
+    if len(selected)>=7:
+        wid=selected[6];_,_,raw,pins=PR.context(child(wid),PR.TRACK);precip=RPV.jd(rec,wid)
         need(pins['motion']==PC.pin(rec[mi][1]) and pins['wind-field']==PC.pin(rec[wi][1]) and all(pins[r]==source['parents'].get(pins[r]['id']) for r in ('source','reading','plan')) and PREC.verify(raw,pins,precip)=='NEEDS REVIEW','foreign precipitation source/clock')
-    d=frame_work(matches[0],M,A,T,wind,source,picture,cam,guide['canvas'],precip=precip)
+    if len(selected)==8:
+        from gateset import witness_rows
+        eid=selected[7];er=rec[eid][1];exposure=RPV.jd(rec,eid)
+        need({wid,mi}<={p['id'] for p in er['parents']} and er.get('draft') is True and exposure['selected'].get(wid)==PC.pin(rec[wid][1]) and exposure['selected'].get(mi)==PC.pin(rec[mi][1]),'foreign exact native precipitation exposure')
+        witness=witness_rows(live,eid,er['version'],er['fp'],'exposure',PPE.RULES)
+        need(witness and any(x['rule']=='PPE-01' and x['verdict']=='PASS' for x in witness) and any(x['rule']=='PPE-02' and x['verdict']=='NEEDS REVIEW' for x in witness) and not any(x['verdict']=='FAIL' for x in witness),'missing current exact precipitation exposure replay')
+    d=frame_work(matches[0],M,A,T,wind,source,picture,cam,guide['canvas'],precip=precip,precip_exposure=exposure)
     _,_,now=CW.selected_tree(live,root,project,selected,guards);need(now==rec,'native effect work source changed')
     return dict(d,rate=rate,frame=next(u['frame'] for u in matches[0]['uses'] if u['rate']==rate),selected=[PC.pin(rec[x][1]) for x in selected],native_motion=PC.pin(rec[mi][1]),native_camera=PC.pin(rec[ci][1]))
 
@@ -171,5 +184,5 @@ def gate(c):
     except PC.Hold as e:return [finding(c,HOLD,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [finding(c,RULE,'FAIL',str(e)[:300])]
 REGISTRY=[
- dict(id=RULE,token='RULE',family='world',department='effects',purpose='exact native effect secondary motion work orders and source phase',applies_to=['environment','frame','character'],checker='finish/native_effect_work.py:gate',inputs=[KIND,*ROLES,PR.TRACK],unit='environment-frame',tolerance='exact native air/wind, source state, projection and persistent identities',tolerance_source='native guide and independent AIR/precipitation source replay',severity='blocking',controls=['native_effect_work:test_two_stories'],faults=['native_effect_work:test_wrong_track','native_effect_work:test_wrong_attachment','native_effect_work:test_registered_missing']),
+ dict(id=RULE,token='RULE',family='world',department='effects',purpose='exact native effect secondary motion work orders and source phase',applies_to=['environment','frame','character'],checker='finish/native_effect_work.py:gate',inputs=[KIND,*ROLES,PR.TRACK,PPE.KIND],unit='environment-frame',tolerance='exact native air/wind, source state, projection and persistent identities',tolerance_source='native guide and independent AIR/precipitation source replay',severity='blocking',controls=['native_effect_work:test_two_stories'],faults=['native_effect_work:test_wrong_track','native_effect_work:test_wrong_attachment','native_effect_work:test_registered_missing']),
  dict(id=HOLD,token='HOLD',family='world',department='effects',purpose='separate unresolved precipitation, materials, complete visual geometry and optical depth',applies_to=['environment','frame'],checker='finish/native_effect_work.py:gate',inputs=[KIND],unit='environment-frame',tolerance='no invented optical style/particle geometry or physical approval',tolerance_source='source-state and native exact point/segment constraints',severity='blocking',controls=['native_effect_work:test_two_stories'],faults=['native_effect_work:test_missing_precipitation','native_effect_work:test_registered_missing'])]

@@ -129,6 +129,7 @@ def stage(c):
         else:F.append(row(c,'NAT-STAGE','PASS','stage replay and native geometry checks match the registered source'))
         if c.m.d['artifacts'][pi]['kind']!='plan-2' or c.m.d['artifacts'][li]['kind']!='metric-layout':F.append(row(c,'NAT-STAGE','NEEDS REVIEW','stage must use typed plan-2 and metric-layout, not raw stand-ins',kind='declared'))
         if d.get('declared'):F.append(row(c,'NAT-STAGE','NEEDS REVIEW','layout/motion has declared staging choices: independent review required',kind='proxy'))
+        if any(q.get('field','').endswith('.weather_obligation') for q in d.get('declared',[])):F.append(row(c,'NAT-STAGE','NEEDS REVIEW','native cast geometry only: exact source weather physical execution remains unproved',kind='declared'))
         return F
     return wrap(c,'NAT-STAGE',go)
 
