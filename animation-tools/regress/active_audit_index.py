@@ -17,4 +17,11 @@ class Tests(unittest.TestCase):
             r=Path(t);p=r/'suite.py';p.write_text('def test_control():pass\n');i=AuditTestIndex(r,{'f':'suite.py','f-missing':'none.py'})
             self.assertEqual(i.one('f:test_control'),'');self.assertNotEqual(i.one('f:wrong'),'');i.one('f-missing:test_missing');p.write_text('def test_changed():pass\n');(r/'none.py').write_text('def test_missing():pass\n')
             self.assertEqual(set(i.changed()),{'suite.py','none.py'})
+    def test_dependency_content_and_new_name_invalidates_whole_audit(self):
+        with tempfile.TemporaryDirectory() as t:
+            r=Path(t).resolve();p=r/'code.py';a=r/'aaaa.py';b=r/'bbbb.py'
+            p.write_text('import aaaa\nimport bbbb\n');a.write_text('x=1')
+            snap=REG.Digests(r);old=snap['code.py'];self.assertEqual(snap.changed(),[])
+            a.write_text('x=2');b.write_text('x=3');self.assertEqual(set(snap.changed()),{'aaaa.py','bbbb.py'})
+            fresh=REG.Digests(r);self.assertNotEqual(old,fresh['code.py']);self.assertEqual(fresh.changed(),[])
 if __name__=='__main__':unittest.main()

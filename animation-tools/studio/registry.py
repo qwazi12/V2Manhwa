@@ -809,16 +809,23 @@ class Digests(dict):
     """
     def __init__(self,root=R):
         self.root=Path(root).resolve();self.folders=tool_folders(self.root)
-        self.nodes={}
+        self.nodes={};self.absent=set();self.lookup={}
     def node(self,path):
         if path not in self.nodes:
             raw=path.read_bytes();wanted=dependency_tokens(raw) if path.suffix=='.py' else set()
-            found={(d/w).resolve() for d in [path.parent,self.root,*self.folders] for w in wanted if (d/w).is_file()}
+            base={path.parent,self.root,*self.folders}
+            found=set()
+            for d in base:
+                for w in wanted:
+                    candidate=d/w
+                    if candidate not in self.lookup:self.lookup[candidate]=candidate.resolve() if candidate.is_file() else None
+                    hit=self.lookup[candidate]
+                    if hit is not None:found.add(hit)
             self.nodes[path]=(hashlib.sha256(raw).hexdigest(),{f for f in found if f.is_relative_to(self.root) and f!=path})
         return self.nodes[path]
     def __missing__(self,file):
         first=(self.root/file).resolve()
-        if not first.is_file():self[file]='';return ''
+        if not first.is_file():self.absent.add(first);self[file]='';return ''
         if not first.is_relative_to(self.root):raise ValueError('digest path outside tool root')
         seen=set();todo=[first]
         while todo:
@@ -828,6 +835,22 @@ class Digests(dict):
         lines=[f'{f.relative_to(self.root).as_posix()} {self.node(f)[0]}' for f in sorted(seen)]
         self[file]=hashlib.sha256('\n'.join(lines).encode()).hexdigest()
         return self[file]
+    def changed(self):
+        """Re-read every used code byte and exact dependency candidate name.
+        This detects both edited content and new/replaced dependency resolution
+        within the same audit. It does not treat timestamps as evidence."""
+        bad=set()
+        for p,(want,_) in self.nodes.items():
+            try:actual=hashlib.sha256(p.read_bytes()).hexdigest()
+            except OSError:actual=None
+            if actual!=want:bad.add(p)
+        for p in self.absent:
+            if p.is_file():bad.add(p)
+        for p,want in self.lookup.items():
+            now=p.resolve() if p.is_file() else None
+            if now!=want:bad.add(p)
+        if tool_folders(self.root)!=self.folders:bad.add(self.root)
+        return sorted(str(p.relative_to(self.root)) if p.is_relative_to(self.root) else str(p) for p in bad)
 
 
 ENDED = {'ok': 'ok', 'pass': 'ok', 'caught': 'ok', 'caught:': 'ok', 'fail': 'FAIL', 'bad': 'FAIL', 'missed': 'FAIL', 'error': 'FAIL', 'skip': 'SKIP', 'skipped': 'SKIP'}

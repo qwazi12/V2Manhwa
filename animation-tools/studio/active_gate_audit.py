@@ -293,13 +293,15 @@ def build(receipt_source=REG.RECEIPTS):
                             if pair not in localized and not delegate:continue
                             mapping='verified-lazy-delegate' if delegate else 'reachable-rule-token'
                         else:mapping='module-declared-unlocalized'
-                    key=rule['id']
+                    key=(rule['id'],rule.get('module'),rule.get('checker'))
                     if key not in meta:meta[key]=rule_meta(rule,receipts,now,approved,ci,index)
                     r['rules'].append(dict(meta[key],mapping=mapping))
                 r['rules'].sort(key=lambda q:q['rule'])
                 r['historical_compatibility']=own=='studio/legacy_on_record.py'
             r['status']=pair_status(r);out.append(r)
     changed=index.changed()
+    code_changed=now.changed()
+    if code_changed:errors=[*errors,dict(error='checker/dependency bytes changed during audit',files=code_changed)]
     if changed:errors=[*errors,dict(error='test inventory bytes changed during audit',files=changed)]
     extra=[f'{k}/{g}' for k,gs in GS.ROUTES.items() for g in gs if g not in pairs.get(k,{})]
     return dict(format='active-gate-audit-1',status='BLOCKED' if errors or extra or any(x['status'] not in ('CURRENT_REGRESSION_RECEIPTS','SIGNER_REQUIRED') for x in out) else 'ROUTED_REGRESSIONS_CURRENT',
