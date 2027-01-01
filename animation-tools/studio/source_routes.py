@@ -3,13 +3,17 @@ from pathlib import Path
 from world import state_gate as WG
 from motion import worker as W
 CSR_RULE='chapter-source-record-1'
-DJ_RULE='design-job-set-4'
+DJ_RULE='design-job-set-5'
 DAJ_RULE='design-art-jobs-1'
 DAC_RULE='design-art-candidate-set-2'
 DRS_RULE='design-return-source-1'
 DAR_RULE='design-raw-provenance-1'
 DCP_RULE='design-art-candidate-pack-1'
 PLAN_RULE='chapter-plan-source-record-1'
+OSR_RULE='original-story-source-record-1'
+CDO_RULE='character-design-observation-1'
+CDR_RULE='character-sheet-recipe-1'
+CDA_RULE='candidate-design-adoption-1'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def csr_gate(c):
@@ -40,6 +44,22 @@ def design_candidate_pack_gate(c):
     from assets import design_returns as DR
     need(DR.PACK_FORMAT==DCP_RULE,'design pack rule drift')
     return DR.pack_gate(c)
+def original_source_gate(c):
+    from series import original_source_record as OS
+    need(OS.RULES==OSR_RULE,'original source rule drift')
+    return OS.gate(c)
+def design_observation_gate(c):
+    from assets import design_adoption as DA
+    need(DA.OBS_RULES==CDO_RULE,'design observation rule drift')
+    return DA.observation_gate(c)
+def design_recipe_gate(c):
+    from assets import design_adoption as DA
+    need(DA.RECIPE_RULES==CDR_RULE,'design recipe rule drift')
+    return DA.recipe_gate(c)
+def design_adoption_gate(c):
+    from assets import design_adoption as DA
+    need(DA.ADOPT_RULES==CDA_RULE,'design adoption rule drift')
+    return DA.adoption_gate(c)
 def chapter_plan(c):
     def row(v,msg,kind='measured'):
         a=c.m.d['artifacts'][c.id];return dict(rule='CPS-01',verdict=v,entity=c.id,shot='all',frames=None,unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact selected chapter package + current signed original source replay record; no detached historical permission',evidence=dict(kind=kind,source='actual current registered source/package/plan ancestry and independent chapter permission replay',checker='studio/source_routes.py',checker_version=PLAN_RULE,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))

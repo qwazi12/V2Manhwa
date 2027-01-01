@@ -31,10 +31,10 @@ def verify_data_graph(project):
     need(type(project) is dict and isinstance(project.get('stages'),list) and project['stages'],'missing actual project graph')
     for st in project['stages']:
         if 'run' not in st:continue
-        cmd=st['run'];meta=(cmd in [['{py}','finish/sound_coordinator.py','sound-master'],['{py}','assets/design_job_worker.py','design-jobs'],['{py}','assets/design_dispatch.py','design-art-jobs'],['{py}','assets/design_returns.py','design-candidate-batch'],['{py}','assets/design_returns.py','design-candidate-pack']])
+        cmd=st['run'];meta=(cmd in [['{py}','finish/sound_coordinator.py','sound-master'],['{py}','assets/design_job_worker.py','design-jobs'],['{py}','assets/design_dispatch.py','design-art-jobs'],['{py}','assets/design_returns.py','design-candidate-batch'],['{py}','assets/design_returns.py','design-candidate-pack'],['{py}','assets/design_adoption.py','character-sheet-recipe'],['{py}','assets/design_adoption.py','candidate-design-adoption']])
         need(st.get('diagnostic') is True and isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}' and (cmd[1] in DATA_WORKERS or meta),'stage is not a known data-only factory worker: '+st['id'])
         if meta:
-            target={'sound-master':'sound-master','design-jobs':'design-job-set','design-art-jobs':'design-art-job-set','design-candidate-batch':'design-art-candidate-set','design-candidate-pack':'design-art-candidate-pack'}[cmd[2]]
+            target={'sound-master':'sound-master','design-jobs':'design-job-set','design-art-jobs':'design-art-job-set','design-candidate-batch':'design-art-candidate-set','design-candidate-pack':'design-art-candidate-pack','character-sheet-recipe':'character-sheet-recipe','candidate-design-adoption':'candidate-design-adoption'}[cmd[2]]
             need(len(st['makes'])==1 and st['makes'][0]['kind']==target,'trusted metadata coordinator output mismatch')
         for o in st['makes']:
             need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in ('film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm','design-art-raw','design-art-return-bytes','environment-prop-rgba','environment-layer-rgba'),'data graph contains a media/production output')
