@@ -341,6 +341,20 @@ class DagFixture:
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
 def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None):
+    """Scope ALL downstream witness/replay calls to the same exact codec policy.
+    Default code-only runs never launch a codec through the soundtrack gate.
+    An authorized media run with pins has one bounded 30-minute codec scope;
+    nested sound stages may tighten, never extend, that deadline.
+    """
+    from finish import sound_worker as SW
+    context=SW.ST.no_codec_scope() if approved_media is not True or mux_tools is None else SW.ST.codec_scope(mux_tools,time.monotonic()+1800)
+    try:
+        with context:
+            return _run(project,out,quiet,release,dag,approved_media,mux_tools)
+    except SW.ST.Bad as e:
+        return dict(project=str(Path(project).name),stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='CODEC_SCOPE_BLOCKED',artifact='project',gate=None,detail=str(e))])),3
+
+def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None):
     try: P,home,out=load(project,out)
     except Invalid as x:
         if not quiet: [print('INVALID',b) for b in x.args[0]]

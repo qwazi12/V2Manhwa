@@ -57,6 +57,7 @@ db=lambda x:20*np.log10(np.maximum(x,1e-9))
 # parallel independent projects cannot change each other's codec route.
 _CODEC=ContextVar('soundtrack_codec_scope',default=None)
 LEGACY_TIMEOUT=120.0
+_NO_CODEC=object()
 
 def _pin(name,pin):
     if type(pin) is not dict or set(pin)!={'path','sha256'} or type(pin['path']) is not str or type(pin['sha256']) is not str or not re.fullmatch('[a-f0-9]{64}',pin['sha256']):raise Bad('invalid trusted '+name+' pin')
@@ -74,6 +75,7 @@ def codec_scope(tools,deadline):
     for k,v in tools.items():_pin(k,v)
     pins={k:dict(v) for k,v in tools.items()}
     prior=_CODEC.get()
+    if prior is _NO_CODEC:raise Bad('code-only studio cannot enable a codec')
     if prior is not None:
         if prior[0]!=pins:raise Bad('nested codec identity differs')
         deadline=min(deadline,prior[1])
@@ -81,9 +83,16 @@ def codec_scope(tools,deadline):
     try:yield
     finally:_CODEC.reset(token)
 
+@contextmanager
+def no_codec_scope():
+    token=_CODEC.set(_NO_CODEC)
+    try:yield
+    finally:_CODEC.reset(token)
+
 def _codec(name,args,*,text=False):
     if name not in ('ffmpeg','ffprobe'):raise Bad('unsupported codec command')
     ctx=_CODEC.get();exe=name;timeout=LEGACY_TIMEOUT
+    if ctx is _NO_CODEC:raise Bad('code-only studio cannot invoke a codec')
     if ctx is not None:
         pins,deadline=ctx;exe=_pin(name,pins[name]);timeout=deadline-time.monotonic()
         if timeout<=0:raise Bad('trusted codec deadline expired')

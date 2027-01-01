@@ -29,6 +29,18 @@ class Tests(unittest.TestCase):
             with patch.object(S,'run_stems',side_effect=AssertionError('forbidden')) as w,self.assertRaisesRegex(ValueError,'code-only'):
                 R.coordinator_call('sound-stems',None,{},[],[],None,declared=s['makes'],approved_media=auth)
             w.assert_not_called()
+    def test_full_runner_default_replay_scope(self):
+        from finish import sound_worker as SW
+        def run_probe(*a,**kw):
+            with self.assertRaisesRegex(SW.ST.Bad,'code-only'):
+                SW.ST._codec('ffprobe',['forbidden'],text=True)
+            with patch.object(SW.ST,'_pin',return_value='/fake'):
+                with self.assertRaisesRegex(SW.ST.Bad,'code-only'):
+                    with SW.ST.codec_scope({'ffmpeg':{},'ffprobe':{}},SW.ST.time.monotonic()+1):pass
+            return 'safe',0
+        with patch.object(R,'_run',side_effect=run_probe),patch.object(SW.ST.subprocess,'run') as proc:
+            self.assertEqual(R.run('fixture.json'),('safe',0))
+            proc.assert_not_called()
     def test_exact_all_output_receipt(self):
         for mode in ('sound-stems','sound-master'):
             s=self.stage(mode)
