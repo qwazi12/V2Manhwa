@@ -15,6 +15,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
 from regress import stage_one_coverage as S, design_work_inputs as D, typed_stage_requests as T
 from regress.setup_standin_refusal import assert_refused
+from regress.setup_reader_inputs import signed_inputs
 from studio import production_contract as PC, setup_shortfall as M, run as RUN
 from studio import provider_stage_requests as PS
 
@@ -122,8 +123,27 @@ def partition(audit,req,rows,setup,profile):
     counts=Counter(r['state'] for r in result.values())
     by_impact=sorted((k for k,r in result.items() if r['state'] in ('no_planner','planner_refused')),
                      key=lambda k:(-result[k]['downstream'],k))
+    groups=defaultdict(list)
+    for role,r in result.items():
+        groups[(r['state'],r['reason'])].append(role)
+    ordered=[dict(role=k,downstream=result[k]['downstream']) for k in by_impact]
+    details=[dict(state=state,reason=why,roles=names)
+             for (state,why),names in sorted(groups.items())]
     return dict(counts={k:counts[k] for k in ('no_planner','planner_refused','held_by_policy',
-                'outside_stage_1','not_reached')},blocking_order=by_impact,missing=result)
+                'outside_stage_1','not_reached')},blocking_order=ordered,groups=details)
+
+
+def relocate(home, value):
+    if isinstance(value,list):return [relocate(home,x) for x in value]
+    if type(value) is not dict:return value
+    if set(value)=={'path','sha256'}:
+        src=Path(value['path'])
+        raw=src.read_bytes()
+        target=home/src.name
+        PC.need(PC.sha(raw)==value['sha256'] and (not target.exists() or target.read_bytes()==raw),
+                'changed or aliased reader source')
+        return F.ref(home,src.name,raw)
+    return {k:relocate(home,v) for k,v in value.items()}
 
 
 class Tests(unittest.TestCase):
@@ -135,11 +155,17 @@ class Tests(unittest.TestCase):
         spec,profile=D.entry(home,given=spec)
         report,args=F.Tests.prepare(self,home,spec)
         _,project,_=F.APP.prepared(*args)
+        signed=signed_inputs(self,home,spec,project)
+        home=F.Tests.home(self)
+        spec=relocate(home,signed)
+        report,args=F.Tests.prepare(self,home,spec)
+        _,project,_=F.APP.prepared(*args)
         scope=F.load(report['outputs']['production-scope.json'])
         self.assertEqual(scope['rates'],[24,48,60])
         self.assertIn('reading-comparison',scope['bindings'])
         audit=M.measure(*args)
         self.assertEqual(audit['distinct']['missing_orders'],0)
+        self.assertTrue(all(not r['missing_order_scenes'] for r in audit['roles'].values()))
         products=records(project,scope,home,{})
         rounds=[]
         for _ in range(len(audit['roles'])+1):
@@ -160,7 +186,6 @@ class Tests(unittest.TestCase):
         self.assertEqual(result['project_sha256'],audit['project_sha256'])
         self.assertEqual(result['scope_sha256'],audit['scope_sha256'])
         self.assertFalse(any(x.get('proposal') or x.get('proposals') for x in result['remaining']))
-        self.assertTrue(all(not x['missing_order_scenes'] for x in audit['roles'].values()))
         source,=[v for v in products.values() if v.get('role')=='source-normalized']
         assert_refused(self,home,project,scope,source)
         req=PC.requirements('typed-text',cast=scope['cast'],rates=scope['rates'],**profile['production'])
@@ -169,7 +194,10 @@ class Tests(unittest.TestCase):
         decision=partition(audit,req,rows,report['department_stage_setup']['scenes'],profile['production'])
         self.assertEqual(sum(decision['counts'].values()),audit['distinct']['missing_stages']+
                          audit['distinct']['missing_inputs'])
-        bound=sorted(set(audit['roles'])-set(decision['missing']))
+        unbound=[k for g in decision['groups'] for k in g['roles']]
+        self.assertEqual(len(unbound),len(set(unbound)))
+        bound=sorted(set(audit['roles'])-set(unbound))
+        self.assertEqual(set(bound),{k for k,r in audit['roles'].items() if r['stage_ids']})
         for rate in scope['rates']:
             self.assertTrue(any(req[k].rate==rate for k in audit['roles']))
         self.assertTrue({'reader-work-orders','reading-comparison','source-normalized'}<=set(bound))
@@ -177,7 +205,9 @@ class Tests(unittest.TestCase):
             self.assertEqual(rows['plan']['status'],'WAIT_LOCAL_PLAN')
         else:
             self.assertIn('design-work-orders',bound)
-        summary=dict(story=story,rates=scope['rates'],rounds=rounds,offered=bound,**decision)
+        summary=dict(story=story,rates=scope['rates'],rounds=rounds,offered=bound,
+                     inputs=[k for k in bound if req[k].mode in M.INPUT],
+                     missing_orders=audit['distinct']['missing_orders'],**decision)
         c=decision['counts']
         SUMMARY.append(story+' rates=24,48,60 rounds='+str(len(rounds))+' offered='+str(len(bound))+
                        ' '+' '.join(k+'='+str(v) for k,v in c.items()))
@@ -187,13 +217,13 @@ class Tests(unittest.TestCase):
         data=[self.story('two',F.A),self.story('one',F.B)]
         report=dict(format='setup-standstill-1',measurement='metadata declarations only',
                     tests_only=True,manual_count_after_all_dependencies=None,stories=data)
-        if SNAPSHOT.exists():
-            self.assertEqual(json.loads(SNAPSHOT.read_text(encoding='utf-8')),report)
-        else:
+        if not SNAPSHOT.exists() or json.loads(SNAPSHOT.read_text(encoding='utf-8'))!=report:
             with tempfile.NamedTemporaryFile(mode='w',suffix='.json',prefix='setup-standstill-',delete=False) as f:
                 json.dump(report,f,sort_keys=True,indent=1)
                 f.write('\n')
                 SUMMARY.append(f.name)
+            if SNAPSHOT.exists():
+                self.fail('setup evidence changed. Review the new role partitions in '+f.name)
 
 
 if __name__=='__main__':
