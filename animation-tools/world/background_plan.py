@@ -268,8 +268,25 @@ def approved_plates(c,parents,L,registry,root,trust,*,verified_native=None):
         out[pid]=p
     return out,issues
 
+def same_dynamic_set(cur,old):
+    """Source art may be reprojected from a different camera, but not
+    from a changed set pose. A moving set piece changes receiver exposure,
+    including on unchanged surrounding surfaces. No new lighting model or
+    texture is inferred here. Independently tracked actor/prop art separate.
+    """
+    a={k:v for k,v in cur.items() if v['role']=='set-dynamic'}
+    b={k:v for k,v in old.items() if v['role']=='set-dynamic'}
+    if set(a)!=set(b):return False
+    return all(x['object']==b[k]['object'] and all(np.array_equal(x[f],b[k][f]) for f in ('R','p','world','normal')) for k,x in a.items())
+
 def guide_pixel(p,L,sid,q,cur,curdir,cache):
     cam,geo=cache[p['id']]
+    if not same_dynamic_set(cur,geo):return None
+    return _guide_pixel(L,sid,q,cur,curdir,cam,geo)
+
+def _guide_pixel(L,sid,q,cur,curdir,cam,geo):
+    # Caller has already established exact source eligibility for this
+    # target set configuration. Keep finite-ray math separate from policy.
     if sid in geo:
         a=cur[sid];b=geo[sid];local=a['R'].T@(q-a['p']);point=b['R']@local+b['p'];proj=project(cam,point)
         # A plane's opposite face is not the same painted surface. No invention
@@ -315,7 +332,7 @@ def run(request,registry,root,trust):
         loc=L.shotloc[shot]['location'];sky=L.locations[loc]['sky']
         for i in range(r['i'][0],r['i'][1],step):
             cam=L.cams[shot][i];cur=L.geometry(loc,i);state=L.state(loc,i)
-            plates=[p for p in approved.values() if p['location']==loc and p['state']==state['id']]
+            plates=[p for p in approved.values() if p['location']==loc and p['state']==state['id'] and same_dynamic_set(cur,cache[p['id']][1])]
             rows=[];counts={};missing={};depth_ties=0
             for y in range(gy):
                 for x in range(gx):
@@ -327,7 +344,7 @@ def run(request,registry,root,trust):
                     if sid is not None and not tie:
                         for a in plates:
                             if sid not in a['surfaces']:continue
-                            uv=guide_pixel(a,L,sid,hit[2] if hit else None,cur,ray(cam,u,v),cache)
+                            uv=_guide_pixel(L,sid,hit[2] if hit else None,cur,ray(cam,u,v),*cache[a['id']])
                             if uv is not None:plate=a['id'];source=uv;break
                     name=sid if sid is not None else 'unregistered-space'
                     counts[name]=counts.get(name,0)+1

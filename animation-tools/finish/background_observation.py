@@ -156,7 +156,7 @@ def derive(c,outid):
         # guide, checking both side and finite nearest surface at that exact UV.
         for aid,(gg,masks,valid) in obs.items():
             plate=plates[aid]
-            if not valid or plate['location']!=f['location'] or plate['state']!=f['state']['id']:continue
+            if not valid or plate['location']!=f['location'] or plate['state']!=f['state']['id'] or not B.same_dynamic_set(g['geometry'],gg['geometry']):continue
             for sid in plate['surfaces']:
                 if sid not in g['ids'] or sid not in gg['ids']:continue
                 sel=(labels==g['ids'].index(sid))& ~g['tie'] & ~covered

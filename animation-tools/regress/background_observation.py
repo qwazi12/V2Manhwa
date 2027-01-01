@@ -84,7 +84,7 @@ class Tests(unittest.TestCase):
         self.assertIn('RGB digest',V.gate(self.ctx())[0]['observed'])
     def test_same_owner_not_independent(self):
         self.add('p1',person='owner');self.reserve()
-        self.assertIn('non-independent',V.gate(self.ctx())[0]['observed'])
+        self.assertIn('independent source reviewer must be enrolled reviewer, not owner',V.gate(self.ctx())[0]['observed'])
     def test_unsigned_unknown(self):
         self.add('p1',person=None);d,rows=self.build()
         self.assertTrue(all(x['known']==0 for x in d['frames']))

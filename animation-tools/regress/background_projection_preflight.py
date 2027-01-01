@@ -69,6 +69,39 @@ class Tests(unittest.TestCase):
         L=Layout();L.cur['back']['object']='foreign'
         f,p,o=case(L,'b',1)
         with self.assertRaisesRegex(ValueError,'receiver identity'):P.registration(L,f,p,o)
+    def test_changed_dynamic_set_forbids_stale_plate_reuse(self):
+        # Two unrelated finite numeric layouts; no pixel buffers/art/codec.
+        # Old plate has same named room/light state and the same material/
+        # face IDs. The moved set can change lighting on even the stable wall.
+        for w,h,name,z,x0,x1 in [(16,12,'sliding-partition',3.,-.3,1.25),(23,15,'moving-shutter',4.,.7,-1.1)]:
+            L=Layout(w=w,h=h);L.old[name]=plane(name,z,x0,.6,'set-dynamic')
+            L.cur[name]=plane(name,z,x1,.6,'set-dynamic')
+            f,p,o=case(L,'b',1);p['one']['surfaces']=['back',name]
+            self.assertFalse(B.same_dynamic_set(L.cur,L.old))
+            stale=P.registration(L,f,p,o);self.assertTrue((stale['which']<0).all())
+            self.assertEqual(P.summary(L,f,p,o)['unknown'],w*h)
+            # Independent scalar E3 guide ray: even an unchanged background
+            # receiver must not receive a previous set-pose plate.
+            cam=L.cams['b'][1];rays=[]
+            for y,x in np.ndindex((h,w)):
+                u,v=x+.5,y+.5;hits=B.hits(cam,u,v,L.cur,background_only=True)
+                if hits and not B.depth_tie(hits) and hits[0][1]=='back':
+                    rays.append((u,v,hits[0][2]))
+            self.assertTrue(rays)
+            u,v,pt=rays[0];self.assertIsNone(B.guide_pixel(p['one']|{'id':'one'},L,'back',pt,L.cur,B.ray(cam,u,v),{'one':(L.cams['a'][0],L.old)}))
+            # A newly observed exact current pose, not re-used stale artwork,
+            # can satisfy the geometric map. All metadata is numerical.
+            g=V.rays(L,'b',1);p['two']=dict(location='loc',state='clear',surfaces=['back',name]);o['two']=(g,np.where(g['tie'],-1,g['labels']),True)
+            q=P.registration(L,f,p,o);self.assertTrue((q['which']==1).all());self.assertTrue(np.array_equal(q['texel'],np.arange(w*h).reshape(h,w)))
+            # With the exact same set pose, camera movement alone is not a
+            # stale material claim. Independent source ray coverage still
+            # determines unknowns; the prop remains a distinct source role.
+            L.cur[name]=copy.deepcopy(L.old[name]);self.assertTrue(B.same_dynamic_set(L.cur,L.old))
+            f,p,o=case(L,'b',1);p['one']['surfaces']=['back',name]
+            self.assertGreater(P.summary(L,f,p,o)['known'],0)
+            L.cur['independent-prop']=plane('independent-prop',2.5,1,.2,'prop')
+            self.assertTrue(B.same_dynamic_set(L.cur,L.old))
+
     def test_scalar_independent(self):
         for L in [Layout(),Layout(True,21,13)]:
             f,p,o=case(L,'b',1);r=P.registration(L,f,p,o)

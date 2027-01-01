@@ -20,7 +20,7 @@ REGISTRY=[dict(id='BPP-01',family='world',department='background',
  checker='finish/background_projection_preflight.py:gate',inputs=['background-requests','background-observation','background-plate-catalog','plate'],
  unit='background-frame',tolerance='integer source texel ownership; metric reprojection <1e-6m',
  tolerance_source='native projection finite same-side ray and registered source texel',
- severity='blocking',controls=['background_projection_preflight:test_identity'],faults=['background_projection_preflight:test_occluded'])]
+ severity='blocking',controls=['background_projection_preflight:test_identity'],faults=['background_projection_preflight:test_occluded','background_projection_preflight:test_changed_dynamic_set_forbids_stale_plate_reuse'])]
 need=G.need
 MAX_TOTAL=100_000_000
 
@@ -57,7 +57,7 @@ def registration(L,f,plates,observed):
         p=plates[pid]
         if pid not in observed or p['location']!=f['location'] or p['state']!=f['state']['id']:continue
         old,mask,valid=observed[pid]
-        if not valid:continue
+        if not valid or not B.same_dynamic_set(g['geometry'],old['geometry']):continue
         for sid in p['surfaces']:
             if sid not in g['ids'] or sid not in old['ids']:continue
             idx=np.flatnonzero((labels==g['ids'].index(sid))&~tie&(which<0))
