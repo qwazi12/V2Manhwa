@@ -167,6 +167,72 @@ class Tests(unittest.TestCase):
         self.assertEqual(G.motion_semantics('tracking',cams,eye)[0],'PASS')
         straight=[dict(c,eye=np.array([e[0],1.,0.])) for c,e in zip(cams,eye)]
         self.assertEqual(G.motion_semantics('truck',straight,eye)[0],'PASS')
+    def test_fixed_axis_perspective_two_source_plans(self):
+        from f5_generality import contract
+        from f6_continuity_directives import CASES
+        from motion import layout as L
+        # Original native two-shot source plans have an exact fixed-side rule.
+        # A raised, oblique view of actors of different height can maintain
+        # projected x order across the physical line (not a true same-side cut).
+        for k,case in enumerate(CASES):
+            source=F.story.text_source(case['text']);p=F.planner.make(source,delivery_rates=(24,48,60))
+            raw,ct,ss=contract(p,case,self.paths);s=F.ST.from_plan(p,L.generate(raw,ct,ss)['layout'])
+            m,c,why=F.S.solve_bundle(s,self.paths);self.assertIsNotNone(m,why)
+            for fault in (False,True):
+                with self.subTest(source=case['text'],fault=fault),tempfile.TemporaryDirectory() as t:
+                    P,S,M,C=copy.deepcopy((p,s,m,c));q=S['shots'][-1];Q=P['shots'][-1];i=q['i'][0]
+                    self.assertEqual(Q['axis']['rule'],G.FIXED_AXIS_RULE)
+                    if fault:
+                        geom=G.Geometry(M,self.root);ids=[q['axis']['left'],q['axis']['right']];focus=q['subject'][0];fov=35. if k==0 else 32.
+                        Q.update(size='full',angle='high',move='static',lens=36/(2*math.tan(math.radians(fov/2))),extra=[])
+                        q.update(size=Q['size'],angle=Q['angle'],move=Q['move'],lens=Q['lens'],subject=[focus])
+                        a,b=[np.array(list(M['samples'][i]['actors'][w]['joints'].values())).mean(0) for w in ids]
+                        u=(b-a)*[1,0,1];u/=np.linalg.norm(u);normal=np.cross(u,[0,1.,0]);mid=(a+b)/2
+                        pts,_,_,_=geom.get(focus,i,'full',None);centre=(pts.min(0)+pts.max(0))/2
+                        eye=mid-normal*.2+u*(2.5 if k==0 else -2.5)+[0,3.,0];target=centre-normal*.4
+                        for row in C['samples'][q['id']]:put_camera(row,eye,target,fov,C['width'],C['height'])
+                        bind(P,S,M,C)
+                    # Independent per-native-tick signed physical line and screen gap.
+                    signed=[];screen=[]
+                    for sq in S['shots']:
+                        signs=[];gaps=[]
+                        for row in C['samples'][sq['id']]:
+                            i=row['i'];actors=[M['samples'][i]['actors'][sq['axis'][v]] for v in ('left','right')]
+                            a,b=[np.array(r['root']['p']) for r in actors];flat=(b-a)*[1,0,1];normal=np.cross(flat,[0,1.,0]);normal/=np.linalg.norm(normal)
+                            signs.append(float((np.array(row['eye_m'])-a)@normal))
+                            names=G.ROI.get(sq['size'],tuple(actors[0]['joints']))
+                            coords=[np.array([r['joints'][n] for n in names]).mean(0) for r in actors]
+                            uv=np.column_stack([coords,np.ones(2)])@np.array(row['matrix']).T
+                            gaps.append(float(uv[1,0]/uv[1,2]-uv[0,0]/uv[0,2]))
+                        signed.append(signs);screen.append(gaps)
+                    self.assertGreater(min(signed[0]),1.)
+                    self.assertGreater(min(screen[-1]),10.)
+                    if fault:self.assertLess(max(signed[-1]),-.1)
+                    else:self.assertGreater(min(signed[-1]),1.)
+                    root=Path(t);manifest=Manifest(root/'manifest.json','synthetic-axis-perspective');rigids=[]
+                    for rid in sorted({Path(v['path']).stem for v in M['skeletons'].values()}):
+                        name=rid+'.json';shutil.copyfile(self.root/name,root/name);ident='rig-'+rid
+                        manifest.register(ident,'skeleton',name,draft=True);rigids.append(ident)
+                    for ident,obj,kind,parents in [('plan',P,'plan',[]),('stage',S,'stage',['plan']),('motion',M,'motion',['stage',*rigids]),('camera',C,'camera',['plan','stage','motion',*rigids])]:
+                        path=root/(ident+'.json');path.write_bytes(G.canon(obj));manifest.register(ident,kind,path.name,parents=parents,draft=True)
+                    got=G.gate(SimpleNamespace(id='camera',m=manifest,file=root/'camera.json'))
+                    axis=next(r for r in got if r['rule']=='MCAM-08' and r['shot']==q['id'])
+                    self.assertEqual(axis['verdict'],'FAIL' if fault else 'PASS',axis)
+                    self.assertTrue(any(r['rule']=='MCAM-01' and r['verdict']=='PASS' for r in got))
+                    self.assertFalse(any(r['verdict']=='FAIL' for r in got if r is not axis),got)
+                    art=next(r for r in got if r['rule']=='MCAM-09' and r['shot']==q['id'])
+                    self.assertEqual(reviewable(art),not fault)
+                    if fault:
+                        self.assertEqual(axis['fault_samples'],list(range(*q['i'])))
+                        self.assertIn('0 sample(s) violate measured left/right order',axis['observed'])
+    def test_physical_axis_rederived_from_moving_roots_and_degenerate(self):
+        # No static first-frame axis assumption. Rotating/moving baseline
+        # can change side for a stationary camera even with valid root data.
+        eye=np.array([1.,2.,1.]);a=np.array([0.,0.,0.]);b=np.array([2.,0.,0.])
+        self.assertGreater(G.physical_axis_side(eye,a,b),0)
+        self.assertLess(G.physical_axis_side(eye,a,np.array([0.,0.,2.])),0)
+        self.assertAlmostEqual(G.physical_axis_side(eye,a,np.array([1.,0.,1.])),0.)
+        with self.assertRaises(ValueError):G.physical_axis_side(eye,a,np.array([0.,2.,0.]))
     def test_axis_declared_pair_order(self):
         who=self.S['shots'][0]['subject'][0];other='other-subject'
         self.M['skeletons'][other]=copy.deepcopy(self.M['skeletons'][who])

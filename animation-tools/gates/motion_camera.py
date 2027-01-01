@@ -17,7 +17,7 @@ for d in (ROOT/'gates',ROOT):
 from grey3d.motion3_clock import MotionClock, ClockError, integer, rational, exact_index
 import rendered as R
 
-RULES=VERSION='mcam-5'
+RULES=VERSION='mcam-6'
 CHECKER=('gates/motion_camera.py',RULES)
 RATES=(24,48,60)
 NEAR=.05                     # m engineering clipping policy, independent of solver
@@ -115,6 +115,18 @@ def read_projection(row,w,h):
     right=unit(np.cross(d,UP));roll=angle(right,r)
     need(roll<=DEG_TOL,'unrequested camera roll or inverted camera')
     return dict(M=m,eye=eye,d=d,r=r,down=down,k=k,fov=fov,elevation=math.degrees(math.asin(np.clip(-d[1],-1,1))))
+
+FIXED_AXIS_RULE='the camera stays on one side of the line from left to right'
+AXIS_SIDE_TOL=1e-6 # metric numerical degeneracy, not a cinematic margin
+
+def physical_axis_side(eye,left,right):
+    # Actual horizontal world line through persistent actor root anchors.
+    # Using projected ROI centres would allow height/perspective to hide
+    # a physical line crossing, and changing shot size would move the line.
+    flat=(right-left)*[1,0,1]
+    need(np.linalg.norm(flat)>AXIS_SIDE_TOL,'physical actor roots have no horizontal line')
+    n=unit(np.cross(flat,UP))
+    return float((eye-left)@n)
 
 def projected(cam,points):
     q=np.column_stack([points,np.ones(len(points))])@cam['M'].T
@@ -355,7 +367,7 @@ def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=Non
         need(isinstance(C.get('samples'),dict) and set(C['samples'])==set(shots),'camera has extra/missing shot')
         for sid,s in shots.items():ticks(C['samples'][sid],*s['i'])
     except Exception as ex:return R.stamp_all(F+[result(k,'FAIL' if k=='MCAM-02' else 'NEEDS REVIEW',str(ex) if k=='MCAM-02' else 'not judged: native grid unusable',me) for k in list(RULES_INFO)[1:]],me)
-    axis_history={}
+    axis_history={};axis_side_history={}
     for sid,s in shots.items():
         a,b=s['i'];need_ids=list(range(a,b));span=[a,b-1];rows=C['samples'][sid];q=p[sid]
         def emit(rule,v,text,done=need_ids,**more):F.append(result(rule,v,text,me,shot=sid,entity='camera|'+sid,units=done,required=need_ids,frames=span,clock=clock,**more))
@@ -380,6 +392,8 @@ def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=Non
             emit('MCAM-09','NEEDS REVIEW','camera-stage composition unsupported; no proxy review on missing geometry',[],kind='declared')
             continue
         clipped=[];size_bad=[];angle_bad=[];axis_bad=[];unknown=[];measure=[];axis_done=[];centres=[];geom_ok=True
+        fixed_side=bool(s['axis'] and (q.get('axis') or {}).get('rule')==FIXED_AXIS_RULE)
+        side_samples={};side_uncertain=[]
         low,high=SIZE[s['size']];lens_bad=[]
         sensor=float(C['sensor_width_mm']);settings_known=(w,h)==DEFAULT_SIZE and abs(sensor-DEFAULT_SENSOR)<1e-6
         expected_k=w*float(s['lens'])/sensor
@@ -407,17 +421,25 @@ def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=Non
                     try:
                         L,Rp=ax['left'],ax['right'];pair={L,Rp};world={r['id'] for r in S['people']}
                         need(L!=Rp and bool(pair&set(s['subject'])) and pair<=world and pair<=set(M['skeletons']),'invalid distinct world axis roster')
-                        axis_pts=[]
+                        axis_pts=[];root_pts=[]
                         for v in (L,Rp):
                             life=[r for r in M.get('presence',{}).get(v,[]) if r['i'][0]<=i<=r['i'][1]]
                             need(len(life)==1 and life[0]['state']=='present' and v in M['samples'][i]['actors'],'axis actor absent or unverified at sample')
-                            J=M['samples'][i]['actors'][v]['joints'];names=ROI.get(s['size'],tuple(J))
+                            actor=M['samples'][i]['actors'][v]
+                            J=actor['joints'];names=ROI.get(s['size'],tuple(J))
+                            if fixed_side:root_pts.append(arr(actor.get('root',{}).get('p'),(3,),f'{v} axis root'))
                             axis_pts.append(np.array([arr(J.get(j),(3,),f'{v} axis {j}') for j in names]).mean(0))
                         need(np.linalg.norm((axis_pts[1]-axis_pts[0])*[1,0,1])>1e-6,'axis actors coincident')
                         ac,z_=projected(cam,np.array(axis_pts))
                         need(z_.min()>NEAR and abs(ac[0,0]-ac[1,0])>1e-6,'axis projection unresolved')
                         axis_done.append(i)
                         if ac[0,0]>=ac[1,0]:axis_bad.append(i)
+                        if fixed_side:
+                            try:side=physical_axis_side(cam['eye'],*root_pts)
+                            except (ValueError,TypeError,ArithmeticError):side_uncertain.append(i)
+                            else:
+                                if abs(side)<=AXIS_SIDE_TOL:side_uncertain.append(i)
+                                else:side_samples[i]=side
                     except (ValueError,TypeError,KeyError,IndexError,ArithmeticError):axis_bad.append(i)
 
             except Exception as ex:
@@ -439,12 +461,29 @@ def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=Non
         # A later cut without a real line of action remains unknown.
         no_pair_open=(a==0 and cut_ok and ax is None and len(s['subject'])==1 and not q.get('extra')
                       and plan_axis.get('left')==plan_axis.get('right')==s['subject'][0])
+        side_bad=[];axis_scope_incomplete=False
         if ax:
             pair=(ax['left'],ax['right']);key=frozenset(pair)
             axis_flip=key in axis_history and axis_history[key]!=pair
+            # Source-specific fixed-side requirement. Intentional crossing is
+            # not a supported typed rule in this schema; unknown axis rules
+            # retain their projected order checks but need independent review.
+            if fixed_side:
+                prior=axis_side_history.get(key)
+                sign=prior if prior is not None else next((1 if v>0 else -1 for v in side_samples.values()),None)
+                side_bad=[i for i,v in side_samples.items() if (1 if v>0 else -1)!=sign]
+                axis_scope_incomplete=bool(side_uncertain or len(side_samples)!=len(need_ids))
+                if not axis_bad and not axis_flip and not side_bad and not axis_scope_incomplete:axis_side_history[key]=sign
+            else:axis_scope_incomplete=True
             if len(axis_done)==len(need_ids) and not axis_bad and not axis_flip:axis_history[key]=pair
-        axis_v='FAIL' if axis_bad or axis_flip else 'NEEDS REVIEW' if not cut_ok or (not no_pair_open and (ax is None or len(axis_done)!=len(need_ids))) else 'PASS'
-        emit('MCAM-08',axis_v,f'transition {cut!r}; {len(axis_bad)} sample(s) violate measured left/right order; '+('pair reversed after a cut or intervening shot' if axis_flip else 'exact planned single-subject opening; no inter-subject axis or prior cut applies' if no_pair_open else 'required axis not established' if ax is None else 'axis order checked from exact persistent actor anchors, framed or off-camera'),need_ids if no_pair_open else axis_done if ax else [],axis_not_applicable=no_pair_open,kind='declared' if axis_v=='NEEDS REVIEW' and len(axis_done)!=len(need_ids) else 'measured')
+        axis_v='FAIL' if axis_bad or axis_flip or side_bad else 'NEEDS REVIEW' if not cut_ok or (not no_pair_open and (ax is None or len(axis_done)!=len(need_ids) or axis_scope_incomplete)) else 'PASS'
+        description=('pair reversed after a cut or intervening shot' if axis_flip else 'exact planned single-subject opening; no inter-subject axis or prior cut applies' if no_pair_open else 'required axis not established' if ax is None else 'axis order checked from exact persistent actor anchors, framed or off-camera')
+        if fixed_side:
+            description+=f'; {len(side_bad)} sample(s) cross required physical root line; {len(side_uncertain)} unresolved physical side sample(s)'
+            if side_samples:description+=f'; signed camera side range {min(side_samples.values()):.4f}–{max(side_samples.values()):.4f} m'
+        elif ax:description+='; fixed-side semantics not explicitly supported by source rule'
+        covered=need_ids if no_pair_open else [i for i in axis_done if not fixed_side or i in side_samples] if ax else []
+        emit('MCAM-08',axis_v,f'transition {cut!r}; {len(axis_bad)} sample(s) violate measured left/right order; '+description,covered,axis_not_applicable=no_pair_open,fault_samples=sorted(set(axis_bad+side_bad)),kind='declared' if axis_v=='NEEDS REVIEW' else 'measured')
         intent=all(isinstance(q.get(k),str) and q[k].strip() for k in ('compose','why','purpose')) and isinstance(q.get('eyelines'),list)
         # Cinematic choice is reviewable only after complete numerical evidence.
         # This is a shot-scoped proxy judgment; no signature is made here and
@@ -518,6 +557,6 @@ FAULTS={
     'MCAM-05':['test_wrong_requested_angle_or_motion_type'],
     'MCAM-06':['test_static_pose_manipulated_coherently_but_jitter','test_wrong_requested_angle_or_motion_type','test_full_native_path_rejects_returning_orthogonal_excursion','test_truck_full_path_and_curved_tracking_distinct'],
     'MCAM-07':['test_static_pose_manipulated_coherently_but_jitter'],
-    'MCAM-08':['test_axis_declared_pair_order','test_reviewability_complete_vs_missing'],
+    'MCAM-08':['test_axis_declared_pair_order','test_reviewability_complete_vs_missing','test_fixed_axis_perspective_two_source_plans','test_physical_axis_rederived_from_moving_roots_and_degenerate'],
     'MCAM-09':['test_reviewability_complete_vs_missing']}
 REGISTRY=[_reg(k,v) for k,v in RULES_INFO.items()]
