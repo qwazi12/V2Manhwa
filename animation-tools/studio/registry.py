@@ -161,6 +161,7 @@ SUITES = {
     'finite_fracture':'regress/finite_fracture.py',
     'terminal_scene_diagnostic_routes':'regress/terminal_scene_diagnostic_routes.py',
     'typed_story_scene_factory':'regress/typed_story_scene_factory.py',
+    'typed_scene_asset_source':'regress/typed_scene_asset_source.py',
     'typed_story_scene_assembly':'regress/typed_story_scene_assembly.py',
     'typed_story_scene_record':'regress/typed_story_scene_record.py',
     'environment_reuse_catalog':'regress/environment_reuse_catalog.py','f_environment_state_compatibility':'regress/f_environment_state_compatibility.py',

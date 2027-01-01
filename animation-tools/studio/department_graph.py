@@ -153,6 +153,10 @@ def declaration(mode,sid,params):
         from world import environment_layout_seed as ES
         need(set(params)=={'output_id'},'exact source environment layout seed identity')
         return ES.WORKER,'background',[ES.declaration(params['output_id'])]
+    if mode in RUN.TYPED_SCENE_SOURCE_MODES:
+        from series import scene_asset_source as A
+        need(set(params)=={'output_id'},'exact original source scene design identity')
+        return A.WORKER,'planning',[A.declaration(mode,params['output_id'])]
     if mode==RUN.TYPED_STORY_ASSET_MODE:
         from plan import story_scene_asset_binding as A
         need(set(params)=={'output_id'},'exact typed global scene asset identity')
@@ -819,6 +823,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode==RUN.BACKGROUND_SEED_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(len(selected)==1 and kinds[selected[0]]=='background-layout-authoring-request' and set(selected)==available,'exact current native layout authoring request only')
+        if mode in RUN.TYPED_SCENE_SOURCE_MODES:
+            from series import scene_asset_source as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(mode,(kinds[i] for i in selected)) and set(selected)==available,'exact current approved original source or source authority only')
         if mode==RUN.TYPED_STORY_ASSET_MODE:
             from plan import story_scene_asset_binding as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

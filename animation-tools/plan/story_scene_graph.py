@@ -11,12 +11,13 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate'}
+    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     if not applies(project):return
     from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_asset_binding as AB,story_scene_native_candidate as N
+    from series import scene_asset_source as SAS
     from motion import worker as W
     from studio import production_contract as PC,run as RUN,policy as PL
     stages={s['id']:s for s in project['stages']}
@@ -45,9 +46,25 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
         ji=next(i for i,o in roles.items() if o['kind']==JR.KIND);job_chain(ji)
         pi=next(i for i,o in roles.items() if o['kind']=='data');need(roles[pi].get('source') is True,'global intrinsic prop geometry must be directly selected source-root data')
         return ji,{i for i,o in roles.items() if o['kind']=='skeleton'}
+    def source_authority_scope(a,mode):
+        need(a in owners,'source authority role not declared in this project')
+        sid,out=owners[a];s=stages[sid];need(out['kind']==mode and s.get('run')==['{py}',SAS.WORKER,mode] and s.get('makes')==[SAS.declaration(mode,a)] and not s.get('diagnostic'),'source authority requires exact trusted non-draft producer')
+        roles=typed_inputs(sid);need(not guards[sid] and SAS.roles(mode,(o['kind'] for o in roles.values())),'exact selected non-draft source authority roles required')
+        if mode==SAS.SOURCE:
+            raw=next(i for i,o in roles.items() if o['kind']=='data');need(roles[raw].get('source') is True,'exact selected original typed source root required')
+            for kind,worker_mode in (('story-source','normalize-source'),('story-reading','normalize-reading')):
+                i=next(i for i,o in roles.items() if o['kind']==kind);st=stages[owners[i][0]]
+                need(st.get('run')==['{py}','studio/source_normalization.py',worker_mode] and not st.get('diagnostic'),'exact current non-draft source normalization/reader producer required')
+                upstream=typed_inputs(owners[i][0]);need(raw in upstream,'source normalization selects foreign raw source')
+                if kind=='story-reading':need(any(o['kind']=='story-source' and k in roles for k,o in upstream.items()),'independent reading selects foreign normalized source')
+        else:source_authority_scope(next(iter(roles)),SAS.SOURCE)
     currents=set()
     for i,s in stages.items():
         os_=outputs[i];kinds={o['kind'] for o in os_}
+        for mode in SAS.MODES:
+            if mode in kinds or s.get('run')==['{py}',SAS.WORKER,mode]:
+                need(len(os_)==1 and os_[0]['kind']==mode,'exact single source authorization/design work output required')
+                source_authority_scope(os_[0]['id'],mode)
         if AB.KIND in kinds or s.get('run')==['{py}',AB.WORKER,AB.MODE]:
             need(len(os_)==1 and os_[0]['kind']==AB.KIND,'exact standalone typed source asset binding output required')
             asset_scope(os_[0]['id'])
