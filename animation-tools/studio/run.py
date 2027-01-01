@@ -68,6 +68,12 @@ def media_signature(p):
     # ISO BMFF / QuickTime boxes, including an extensionless or renamed MP4/MOV.
     return movie_signature(p)
 
+def modern_render_profile_required(P):
+    # Old code-only historical projects may still be inspected, but any
+    # actual modern raster/render/optical/master authorization is a distinct
+    # explicit profile; removing the marker cannot downgrade its gates.
+    modern={'renderrequest','bloodshot-raster','bloodshotlayers','bloodshot-backend','bloodshot-render-candidate','production-optical-source-proof','production-optical-render-execution','production-optical-mux-admission','final-mux-intent'}
+    return any(not st.get('diagnostic') and any(o.get('kind') in modern for o in st.get('makes',[]) if isinstance(o,dict)) for st in P.get('stages',[]) if isinstance(st,dict))
 def release_target(P,release,POL):
     """Reject undeclared, intermediate or diagnostic destinations before stages run."""
     i,dest=release
@@ -75,6 +81,7 @@ def release_target(P,release,POL):
     def issue(detail):return dict(code='NOT FINAL FILM',artifact=i,gate='playback',detail=detail)
     if len(matches)!=1:return issue('release target is not a unique declared stage output')
     st,o=matches[0]
+    if modern_render_profile_required(P) and P.get('render_mode') not in ('bloodshot','optical'):return issue('modern final release requires explicit guarded render profile')
     if o['kind']!='film':return issue('only a declared final film can be released, never raw data or another intermediate kind')
     if st.get('diagnostic') or st.get('draft') or o.get('draft'):
         return issue('diagnostic or draft output is not a final film')
@@ -1297,6 +1304,7 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
         if approved_media is True:
             if media_authorization is None:raise MA.Refused('media run requested without separate signed owner authorization')
             P,home,target=load(project,out,expected_project_sha)
+            if modern_render_profile_required(P) and P.get('render_mode') not in ('bloodshot','optical'):raise MA.Refused('actual modern rendering requires explicit guarded render profile')
             mp=target/'manifest.json'
             if not mp.is_file():raise MA.Refused('prepare and sign the exact current project source before requesting media')
             raw=Path(project).read_bytes()

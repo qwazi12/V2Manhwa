@@ -70,7 +70,7 @@ def claim_scope(story,kit,binding,props,claims,calibrations):
     return [found[k] for k in sorted(found)]
 
 def approved_inputs(m,c,rec,selected,guards):
-    need(all(not a.get('draft') for _,a in rec.values()),'draft ancestor cannot supply production metric geometry')
+    need(all(a.get('draft') is False for _,a in rec.values()),'draft ancestor cannot supply production metric geometry')
     PC.wait(m.source_ok(),'current exact owner source scope required')
     PC.approved(c,m,[*selected,*guards])
 def rig_guard(m,c,rec,rigs,guards):

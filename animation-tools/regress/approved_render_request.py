@@ -43,6 +43,21 @@ class Tests(unittest.TestCase):
         with patch.object(A.RQ,'gate',return_value=[{'verdict':'PASS'}]):
             self.assertEqual(A.gate(c)[-1]['verdict'],'FAIL')
             p.pop('render_mode');self.assertEqual(A.gate(c),[{'verdict':'PASS'}])
+    def test_unmarked_modern_actual_media_and_release_refused(self):
+        from studio import run as R
+        P={'name':'modern','stages':[{'id':'legacy','makes':[{'id':'rq','kind':'renderrequest'}]},{'id':'final','makes':[{'id':'film','kind':'film','path':'master.mov'}]}]}
+        with tempfile.TemporaryDirectory() as d:
+            f=Path(d)/'project.json';f.write_text(json.dumps(P))
+            with patch.object(R,'load',return_value=(P,Path(d),Path(d)/'out')),patch.object(R,'_run',side_effect=AssertionError('execution')):
+                rep,code=R.run(f,Path(d)/'out',approved_media=True,media_authorization={})
+            self.assertEqual(code,3);self.assertIn('explicit guarded render profile',rep['release']['problems'][0]['detail'])
+            self.assertIn('explicit guarded render profile',R.release_target(P,('film','master.mov'),R.PL.POLICY)['detail'])
+    def test_legacy_draft_cannot_enter_approved_layout(self):
+        from motion import layout_approved as LA
+        from finish import production_cels as PC
+        for a in ({'draft':True},{}):
+            with patch.object(PC,'approved',side_effect=AssertionError('upstream authority')),self.assertRaisesRegex(ValueError,'draft ancestor'):
+                LA.approved_inputs(None,None,{'plan':(None,a)},['plan'],[])
     def test_exact_coordinator_no_render(self):
         s=dict(id='request',department='render',run=['{py}',A.WORKER,A.MODE],inputs=['m','c','x','p','d'],guard_inputs=['w'],makes=[dict(id='rq',kind=A.KIND,path=A.PATH)])
         self.assertEqual(run.coordinator_mode(s),A.MODE);self.assertFalse(run.media_stage(s))

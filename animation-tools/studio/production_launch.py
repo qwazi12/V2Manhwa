@@ -31,6 +31,7 @@ def preflight(project,project_sha,scope,scope_sha,out,authorization,authorizatio
     target=Path(out).absolute()
     need(target.is_dir() and not target.is_symlink() and target.resolve(strict=True)==target and target.is_relative_to(home) and target!=home,'existing dedicated local project output required')
     P,actual_home,actual_target=R.load(p,target,project_sha)
+    need(P.get('render_mode') in ('bloodshot','optical') and PC.strict(sraw).get('render_mode')==P['render_mode'],'explicit exact production render profile is mandatory before launch')
     need(P==PC.strict(raw) and actual_home==home and actual_target==target,'project identity changed during validation')
     contract=PC.examine(raw,sraw,scope_sha,policy=PL.POLICY,routes=GS.ROUTES,root=R.R,home=home)
     need(contract['shape_complete'] and contract['contract'] is not None,'incomplete canonical production inventory; inspect production contract first')
