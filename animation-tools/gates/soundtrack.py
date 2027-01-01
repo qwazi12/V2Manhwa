@@ -30,7 +30,7 @@ if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 if str(HERE.parent) not in sys.path:sys.path.insert(0,str(HERE.parent))
 from rendered import finding as _finding,stamp_all,sha,digest,on_record,parent,rate_of,Bad
 
-VERSION=RULES='snd-2.5'
+VERSION=RULES='snd-2.6'
 def finding(rule,verdict,observed,expected='',*,entity='film',units=(),required=None,unit='files',evidence='measured',rate='plan',fault='',times=None):
     """one line of evidence. units: exactly what was judged (cue ids, 5 ms readings, pieces of the mix, files); required: what had to be"""
     at=':'.join([str(rate)]+[f'{t:g}' for t in times or []])
@@ -158,9 +158,32 @@ def plan_faults(P,motion):
         elif n in have and at[n].get('t') is not None and not e['t'][0]-TOL['tolerance_max']<=at[n]['t']<=e['t'][1]+TOL['tolerance_max']: f('FAIL',f"the cue {at[n]['id']} is at {at[n]['t']} s and its event is at {e['t'][0]} to {e['t'][1]} s",n,'no-cue')
     if not F: f('PASS',f'{len(E)} noisy events and {len(C)} cues: each event has a cue or a reason',units=['plan']+[str(e.get('id')) for e in E],unit='events and the plan')
     return F
-def heard(P,x,r,tag):
+def protected_split(P,motion,stems,x,r):
+    """Exact arithmetic over independently supplied/replayed PCM stems.
+    Never derive SFX by detecting, subtracting or masking guessed speech.
+    Caller must establish actual source PCM identity; this validates clock,
+    exact mix transfer and zero effect/voice leakage across protected slots."""
+    from fractions import Fraction
+    from grey3d.motion3_clock import MotionClock
+    C=MotionClock.from_motion(motion);N=C.duration*48000
+    if N.denominator!=1 or r!=48000 or set(stems)!={'effects','voice','mix'}:raise Bad('invalid exact protected voice stem clock')
+    N=N.numerator
+    E,V,Y=(stems[k] for k in ('effects','voice','mix'))
+    if any(not isinstance(z,np.ndarray) or z.dtype!=np.dtype('<i2') or z.shape!=(N,2) for z in (E,V,Y)) or not np.array_equal(x,Y.astype(np.float32)/32768):raise Bad('decoded mix differs from exact protected PCM')
+    if not np.array_equal(E.astype(np.int32)+V.astype(np.int32),Y.astype(np.int32)):raise Bad('exact protected stem sum differs')
+    protected=np.zeros(N,bool)
+    for s in P['slots']:
+        if s['kind']!='narration' or s.get('speaker'):raise Bad('foreign diegetic voice slot')
+        a,b=(C.time(i)*48000 for i in s['i'])
+        if a.denominator!=1 or b.denominator!=1 or not 0<=a<b<=N or protected[a.numerator:b.numerator].any():raise Bad('invalid protected narration sample scope')
+        protected[a.numerator:b.numerator]=True
+    if not protected.any() or np.any(E[protected]) or np.any(V[~protected]):raise Bad('effect or voice leaks across exact protected narration scope')
+    if np.any(np.abs(Y.astype(np.int32))>=32767):raise Bad('exact protected PCM clips')
+    return E.astype(np.float32)/32768,protected
+
+def heard(P,x,r,tag,*,protected=None,effects=None):
     """SND-04 to SND-07 for one file"""
-    F=[]; C=P.get('cues',[]); L=levels(x,r); O=onsets(L); free=set(range(len(O))); hop=TOL['hop']; T=P['seconds']
+    F=[]; C=P.get('cues',[]); L=levels(x,r); Lfx=levels(effects,r) if effects is not None else L; O=onsets(Lfx); free=set(range(len(O))); hop=TOL['hop']; T=P['seconds']
     f=lambda rule,v,o,ent='film',fault='',t=None,**k:F.append(finding(rule,v,f'{o} [{tag}]',WHAT[rule],entity=ent,fault=fault,times=t,rate=tag,**k)); every=range(len(L))
     hits=[c for c in C if not c.get('bed')]; got={}; bad4=len(F)
     for d,k,j in sorted((abs(O[j][0]-c['t']),k,j) for k,c in enumerate(hits) for j in range(len(O))):            # the nearest start goes to each cue, one each
@@ -177,12 +200,14 @@ def heard(P,x,r,tag):
         else: free.discard(near); q=O[near][0]-c['t']; f('SND-04','FAIL',f"it is heard at {O[near][0]:.3f} s, {abs(q)*1000:.0f} ms {'late' if q>0 else 'early'}; {c.get('tolerance',TOL['tolerance'])*1000:.0f} ms is allowed",c['id'],'late-cue',[c['t'],round(O[near][0],3)])
     for c in C:
         if c.get('bed'):
-            a,b=c['bed']; Z=L[int(a/hop):int(b/hop)]; low=(Z<c.get('min_db',TOL['floor'])).mean() if len(Z) else 1.
+            a,b=c['bed']; Z=Lfx[int(a/hop):int(b/hop)]; low=(Z<c.get('min_db',TOL['floor'])).mean() if len(Z) else 1.
             if low>.1: f('SND-04','FAIL',f'the lasting sound is not there for {low:.0%} of {a} to {b} s',c['id'],'missing-cue',[a,b])
     if C and not any(x_['rule']=='SND-04' for x_ in F): f('SND-04','PASS',f'all {len(C)} cues are heard in time',units=[c['id'] for c in C],unit='cues')
-    if not C: f('SND-04','PASS' if P.get('silences') else 'NEEDS REVIEW','the plan asks for no sound at all, with a reason' if P.get('silences') else 'the plan lists no cue and authors no silence',units=['plan'],unit='plan')
+    if not C:
+        if effects is not None and not np.any(effects):f('SND-04','PASS','no effect cues required, exact verified narrator and zero effects stem',units=['plan'],unit='plan')
+        else:f('SND-04','PASS' if P.get('silences') else 'NEEDS REVIEW','the plan asks for no sound at all, with a reason' if P.get('silences') else 'the plan lists no cue and authors no silence',units=['plan'],unit='plan')
     for j in sorted(free):
-        t=O[j][0]; twin=max(((like(x,r,O[q][0],t),hits[k]['id']) for k,q in got.items()),default=(0,''))
+        t=O[j][0]; twin=max(((like(effects if effects is not None else x,r,O[q][0],t),hits[k]['id']) for k,q in got.items()),default=(0,''))
         if twin[0]>=TOL['double']: f('SND-05','FAIL',f'{twin[1]} is heard again at {t:.3f} s',twin[1],'double-cue',[round(t,3)]*2)
         else: f('SND-05','NEEDS REVIEW',f'a sharp sound at {t:.3f} s that the plan does not list','film','extra-sound',[round(t,3)]*2)
     if not free: f('SND-05','PASS',f'{len(O)} sharp sounds, each one a cue',units=every,unit='5 ms readings')
@@ -192,12 +217,15 @@ def heard(P,x,r,tag):
         z=(at>=q['t'][0]-1e-9)&(at<q['t'][1]-1e-9); A|=z; loud=z&(L>TOL['floor'])
         if loud.any(): f('SND-06','FAIL',f"the authored silence from {q['t'][0]} to {q['t'][1]} s ({q.get('reason')}) is not silent: {L[loud].max():.0f} dB at {at[loud][0]:.2f} s",fault='noise-in-silence',t=q['t'])
     q=(L<=TOL['floor'])&~A; k=0
+    if protected is not None:
+        h=max(1,int(round(hop*r))); n=len(protected)//h
+        if n==len(q):q &= ~protected[:n*h].reshape(n,h).all(axis=1) # preserved original source voice pauses, not authored silence
     while k<len(q):
         e=k
         while e<len(q) and q[e]: e+=1
         if (e-k)*hop>TOL['gap']+1e-9: f('SND-06','FAIL',f'nothing is heard from {k*hop:.2f} to {e*hop:.2f} s and the plan gives no reason',fault='silence',t=[round(k*hop,3),round(e*hop,3)])
         k=max(e,k+1)
-    if not any(x_['rule']=='SND-06' for x_ in F): f('SND-06','PASS','every silence longer than the limit is an authored one',units=every,unit='5 ms readings')
+    if not any(x_['rule']=='SND-06' for x_ in F): f('SND-06','PASS','every unexplained silence outside exact protected source voice is within the limit' if protected is not None else 'every silence longer than the limit is an authored one',units=every,unit='5 ms readings')
     worst=0; when=0
     for c in range(x.shape[1]):
         h=np.concatenate([[0],(np.abs(x[:,c])>=TOL['clip']).astype(np.int8),[0]]); a,b=np.nonzero(np.diff(h)==1)[0],np.nonzero(np.diff(h)==-1)[0]
@@ -232,7 +260,7 @@ def measured_loudness_decision(plan,value):
     far=abs(value-target)>tolerance
     return 'FAIL' if far else 'PASS',f'{value:.1f} LUFS; the plan asks for {target} within {tolerance}','measured'
 
-def check(bundle,plan,motion,base,movement_sha=None,artifact=None):
+def check(bundle,plan,motion,base,movement_sha=None,artifact=None,*,verified_stems=None):
     artifact=artifact or ('soundtrack',digest(bundle))
     if not isinstance(bundle,dict) or bundle.get('format')!='soundtrack-1': return [finding('SND-01','FAIL','the file is not in the format soundtrack-1',fault='input')]
     if not isinstance(plan,dict) or plan.get('format')!='sound-plan-2' or not plan.get('seconds'): return [finding('SND-03','FAIL','the sound plan is not in the format sound-plan-2',fault='input')]
@@ -262,7 +290,12 @@ def check(bundle,plan,motion,base,movement_sha=None,artifact=None):
         if r!=plan.get('sample_rate'): bad.append(f"{r} samples a second; the plan says {plan.get('sample_rate')}")
         if abs(len(x)/r-plan['seconds'])>TOL['length']: bad.append(f"{len(x)/r:.3f} s of sound for {plan['seconds']} s of film")
         say('SND-02','FAIL' if bad else 'PASS','; '.join(bad) or f'{len(x)/r:.3f} s at {r} Hz',t,units=[t],unit='files',fault='length' if bad else '')
-        F+=heard(plan,x,r,t); W=plan.get('loudness')
+        if verified_stems is not None and plan.get('slots'):
+            try:effects,voice_mask=protected_split(plan,motion,verified_stems,x,r)
+            except (Bad,ValueError,TypeError,KeyError) as e:say('SND-04','FAIL',str(e),t,fault='protected-voice');continue
+            F+=heard(plan,x,r,t,protected=voice_mask,effects=effects)
+        else:F+=heard(plan,x,r,t)
+        W=plan.get('loudness')
         from finish import mix_requirements as MIX
         authored=MIX.whole_authored_silence(plan)
         if authored: say('SND-08','PASS' if np.abs(x).max()<1e-3 else 'FAIL','the whole track is an authored silence',t,units=[t],unit='files')
@@ -340,7 +373,20 @@ def gate(c):
     """for studio/gateset.py: judge the soundtrack-1 file c.file against the sound plan and the movement ON RECORD as its inputs"""
     try: (_,plan),(mf,motion)=parent(c,'sound-plan-2'),parent(c,'motion-3')
     except Bad as x: return [finding('SND-03','FAIL',str(x),'the sound plan and the movement are inputs on record',fault='input')]
-    F=check(json.loads(Path(c.file).read_text()),plan,motion,Path(c.file).resolve().parent,sha(mf),on_record(c.m,c.id,c.file))
+    stems=None;missing=None
+    if plan.get('slots'):
+        try:
+            from finish import sound_master as SM
+            A=c.m.d['artifacts'];a=A[c.id];base=Path(c.file).resolve().parent
+            reports=[i for i,v in A.items() if v['kind']=='sound-worker-report' and Path(c.m.file(i)).resolve()==base/'sound-worker-report.json' and v['parents']==a['parents'] and v.get('guard_parents',[])==a.get('guard_parents',[])]
+            if len(reports)!=1:raise Bad('no exact registered narrator/effects/mix proof')
+            ids,D=SM.listening_scope(c.m,reports[0])
+            if ids.get('soundtrack')!=c.id:raise Bad('foreign exact registered soundtrack proof')
+            N=D['clock']['samples_per_channel'];stems={k:SM.pcm(SM.read(c.m.file(ids[k]),A[ids[k]]['sha256']),N) for k in ('effects','voice','mix')}
+            if {k:SM.pcm_hash(v) for k,v in stems.items()}!=D['pcm']['pcm_sha256']:raise Bad('registered protected stem samples changed')
+        except (Exception,SystemExit) as e:stems=None;missing=finding('SND-04','NEEDS REVIEW','exact independently rederived narrator and separate effects source PCM proof missing: '+str(e),evidence='declared',fault='protected-voice')
+    F=check(json.loads(Path(c.file).read_text()),plan,motion,Path(c.file).resolve().parent,sha(mf),on_record(c.m,c.id,c.file),verified_stems=stems)
+    if missing is not None:F.append(missing)
     return handoff_listening(c,plan,F)
 
 def _r(id,purpose,tol,unit,controls,faults,causes={}): return dict(id=id,family='sound',purpose=purpose,applies_to=['export'] if id in('SND-01','SND-02','SND-07','SND-08','SND-09') else ['sound-cue'],inputs=['soundtrack-1','sound-plan-2','motion-3'],unit=unit,tolerance={k:TOL[k] for k in tol} or 'exact; limits are given in the sound plan where there are any',tolerance_source='engineering choice, needs review',department='sound',severity='block',controls=controls,faults=faults,causes=causes,checker='gates/soundtrack.py')
@@ -350,8 +396,8 @@ REGISTRY=[
  _r('SND-01','every delivered file has a sound track that decodes',['start'],'files',OK,['f4:SND-NO-TRACK','f4:SND-ORIGIN'],{'file':_c('the video was put together without its sound, or was not delivered','assembly')}),
  _r('SND-02','length and sample rate are the plan\'s',['length'],'files',OK,['f4:SND-SHORT'],{'length':_c('the mix was cut or exported with other settings')}),
  _r('SND-03','every noisy event has a cue or a reason to be unheard',['tolerance_max'],'events',OK,['f4:SND-EVENT'],{'no-cue':_c('the sound plan leaves an event out','planning')}),
- _r('SND-04','every cue is heard at its time',['hop','rise','cue_db','tolerance','late','apart'],'cues',OK,['f4:SND-MISSING','f4:SND-LATE'],{'missing-cue':_c('the cue was not put in the mix'),'late-cue':_c('the cue was placed at the wrong time in the mix'),'faint':_c('the cue is too low in the mix')}),
- _r('SND-05','no cue is heard twice and nothing else is',['double'],'5 ms readings',OK,['f4:SND-DOUBLE'],{'double-cue':_c('the cue was put in the mix twice')}),
+ _r('SND-04','every cue is heard at its time',['hop','rise','cue_db','tolerance','late','apart'],'cues',OK+['sound_worker_registry:test_exact_protected_voice_onset_separation'],['f4:SND-MISSING','f4:SND-LATE','sound_worker_registry:test_exact_protected_voice_onset_separation'],{'missing-cue':_c('the cue was not put in the mix'),'late-cue':_c('the cue was placed at the wrong time in the mix'),'faint':_c('the cue is too low in the mix')}),
+ _r('SND-05','no cue is heard twice and nothing else is',['double'],'5 ms readings',OK+['sound_worker_registry:test_exact_protected_voice_onset_separation'],['f4:SND-DOUBLE','sound_worker_registry:test_exact_protected_voice_onset_separation'],{'double-cue':_c('the cue was put in the mix twice')}),
  _r('SND-06','no silence but the authored ones',['floor','gap'],'5 ms readings',OK,['f4:SND-SILENT','f4:SND-NOISE'],{'noise-in-silence':_c('something plays through an authored silence')}),
  _r('SND-07','no clipping',['clip','clip_run'],'samples',OK,['f4:SND-CLIP'],{'clipping':_c('the mix is over full scale')}),
  _r('SND-08','loudness is what the plan asks for',[],'files',OK,['f4:SND-LOUD'],{'loudness':_c('the mix was not brought to the loudness of the plan')}),

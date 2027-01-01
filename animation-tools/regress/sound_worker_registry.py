@@ -60,4 +60,26 @@ class Cases(unittest.TestCase):
                         out=W.worker_findings(c,r,{},f);self.assertEqual(out[-1]['verdict'],'NEEDS REVIEW')
                         if fault=='failure':self.assertTrue(any(x['verdict']=='FAIL' for x in out))
                 other=W.worker_findings(c,R,{},F+[dict(rule='SND-05',verdict='NEEDS REVIEW',observed='unknown onset')]);self.assertTrue(any(x['rule']=='SW-02' and x['verdict']=='NEEDS REVIEW' for x in other))
+    def test_exact_protected_voice_onset_separation(self):
+        # Numerical mock decoded data, not actual audio or synthesis.
+        import soundtrack as ST
+        M=dict(format='motion-3',hz=240,samples_n=241,samples=[dict(i=i) for i in range(241)])
+        for with_effect in (False,True):
+            N=48000;V=np.zeros((N,2),dtype='<i2');E=np.zeros_like(V)
+            if with_effect:V[:24000]=500;V[6000:8400]=12000;E[30000:34000]=12000
+            else:V[6000:8400]=12000
+            P=dict(seconds=1,slots=[dict(kind='narration',i=[0,120 if with_effect else 240])],cues=[dict(id='step',kind='footstep',t=.625,min_db=-45)] if with_effect else [],silences=[])
+            Y=(V.astype(np.int32)+E.astype(np.int32)).astype('<i2');x=Y.astype(np.float32)/32768;stems=dict(effects=E,voice=V,mix=Y)
+            fx,mask=ST.protected_split(P,M,stems,x,48000);f=ST.heard(P,x,48000,'24',protected=mask,effects=fx)
+            self.assertFalse(any(q['rule']=='SND-05' and q['verdict']!='PASS' for q in f))
+            self.assertTrue(any(q['rule']=='SND-04' and q['verdict']=='PASS' for q in f),f)
+            self.assertTrue(any(q['rule']=='SND-06' and q['verdict']=='PASS' for q in f),f)
+            plain=ST.heard(P,x,48000,'24');self.assertTrue(any(q['rule']=='SND-05' and q['verdict']!='PASS' for q in plain))
+            bad=copy.deepcopy(stems);bad['effects'][6000]+=1
+            with self.assertRaises(ST.Bad):ST.protected_split(P,M,bad,x,48000)
+            bad=copy.deepcopy(stems);bad['effects'][6000]=1;bad['voice'][6000]-=1
+            with self.assertRaises(ST.Bad):ST.protected_split(P,M,bad,x,48000)
+            if with_effect:
+                no=V.copy();holes=dict(effects=np.zeros_like(E),voice=V,mix=no);y=no.astype(np.float32)/32768
+                fx,mask=ST.protected_split(P,M,holes,y,48000);f=ST.heard(P,y,48000,'24',protected=mask,effects=fx);self.assertTrue(any(q['rule']=='SND-04' and q['verdict']=='FAIL' for q in f))
 if __name__=='__main__':unittest.main()
