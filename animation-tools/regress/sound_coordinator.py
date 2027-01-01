@@ -1,0 +1,128 @@
+"""Data-only metadata and mock sound boundary tests. No WAV/audio/codec,
+sound synthesis, provider or process invocation (except disposable test keys).
+"""
+import copy,os,sys,tempfile,unittest,runpy
+from pathlib import Path
+from unittest.mock import patch
+R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R/'studio'),str(R)]
+from finish import sound_coordinator as C
+from manifest import Manifest
+import keys
+from world import wind_adapter as W
+F=runpy.run_path(str(R/'regress'/'f8_sound_worker.py'))['fixture']
+class Fixture:
+    def __init__(self,b):
+        self.base=b;self.out=b/'out';self.out.mkdir();trust,people=keys.make(b/'test-keys',{'owner-test':'owner'});self.m=Manifest(self.out/'manifest.json',project='sound metadata fixture',trust=trust)
+        M,S,wind,C0,pin0,_,_,A=F(events=False)
+        def put(i,k,o,parents=(),guards=()):
+            f=self.out/(i+'.json');f.write_bytes(C.SW.enc(o));return self.m.register(i,k,f.name,parents=parents,guard_parents=guards)
+        self.put=put
+        sk=put('skeleton','skeleton',dict(format='skeleton-1',fixture=True,character='actor'));M['skeletons']['actor']['sha256']=sk['sha256']
+        mm=put('motion','motion',M);put('shots','shot-plan',S);put('audio-intent','audio-intent',A)
+        w=put('wind-source','wind-source',wind);C0=copy.deepcopy(C0);C0['source']=dict(id='wind-source',version=str(w['version']),commit='a'*40,sha256=w['sha256']);C0['motion_sha256']=W.digest(M)
+        put('wind-contract','wind-contract',C0,['wind-source','motion']);pin=dict(format='wind-adapter-pin-1',pin=dict(source=C0['source'],contract_sha256=W.digest(C0)));put('wind-pin','wind-pin',pin,['wind-contract','wind-source','motion'])
+        field=W.adapt(M,C.SW.enc(wind),pin['pin'],C0);put('wind-field','wind-field',field,['wind-source','wind-contract','wind-pin','motion'])
+        inputs=['motion','shots','wind-source','wind-contract','wind-pin','wind-field','skeleton']
+        P=C.SW.SP.build(M,S,dict(raw=C.SW.enc(wind),pin=pin['pin'],contract=C0),{},mm['sha256'])
+        put('sound-plan','sound-plan',P,inputs);self.P=P;self.M=M
+        self.noncode=[*inputs,'sound-plan','audio-intent'];self.code=[]
+        for p in (C.COMMAND,'finish/sound_worker.py','finish/sound_master.py','gates/soundtrack.py'):
+            i='src:'+p;self.m.register(i,'code',str((R/p).resolve()));self.code.append(i)
+        put('guard','data',{'fixture':'original guard'},['motion']);self.guards=['guard'];self.sel=self.noncode+self.code
+        self.m.source('fixture only independent source scope',True,by=people['owner-test'])
+        self.worker_decl=[dict(id='out-'+Path(p).stem,kind=k,path=p) for p,k in C.STEMS.items()]
+        self.master_decl=dict(id='sound-master-output',kind='sound-master',path=C.MASTER)
+        def stage(mode,decl,ins):return dict(id=mode,run=['{py}',C.COMMAND,mode],inputs=ins,makes=decl,cwd='.')
+        self.project=dict(name=self.m.project,stages=[stage('sound-stems',self.worker_decl,self.noncode),stage('sound-master',[self.master_decl],['motion','shots','sound-plan','audio-intent','report','soundtrack','effects','voice','mix'])])
+    def attempt(self,name):
+        p=self.out/'.staging'/('synthetic-'+str(os.getpid()))/(name+'-1');p.mkdir(parents=True);return p
+    def master_mock(self):
+        # Mock existing *approved* media identities; no actual WAV file even
+        # an inert fake is written. Pure metadata descriptor callback only.
+        rec={i:(self.m.file(i),a) for i,a in self.m.d['artifacts'].items()}
+        parents=[dict(id=i,version=rec[i][1]['version'],fp=rec[i][1]['fp'],sha256=rec[i][1]['sha256']) for i in self.sel]
+        guard=[dict(id='guard',version=rec['guard'][1]['version'],fp=rec['guard'][1]['fp'],sha256=rec['guard'][1]['sha256'])]
+        base=self.out/'not-real-archive'
+        for i,k,name in [('report','sound-worker-report','sound-worker-report.json'),('soundtrack','soundtrack','soundtrack.json'),('effects','sound-worker-pcm','effects.wav'),('voice','sound-worker-pcm','voice.wav'),('mix','sound-worker-pcm','mix.wav')]:
+            rec[i]=(base/name,dict(id=i,kind=k,version=1,fp='a'*64,sha256='b'*64,parents=parents,guard_parents=guard))
+        ids={**{r:i for r,i in [('motion','motion'),('shots','shots'),('sound_plan','sound-plan'),('audio_intent','audio-intent'),('report','report'),('soundtrack','soundtrack'),('effects','effects'),('voice','voice'),('mix','mix')]}}
+        d=dict(format=C.SM.FORMAT,version=C.SM.VERSION,authority='EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE',roles={k:C.SM.pin(i,rec[i][1]) for k,i in ids.items()},clock=dict(samples_per_channel=96000))
+        sel=list(ids.values())+self.code
+        return rec,ids,d,sel
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.x=Fixture(Path(self.tmp.name).resolve())
+    def test_stems_hold_before_access_and_master_preview(self):
+        x=self.x
+        with patch.object(C,'prepare') as p,patch.object(C.SW,'write') as w:
+            for flag in (False,None,1,'yes'):
+                with self.assertRaises(C.Refused):C.run_stems(x.m,R,x.project,x.sel,approved_media=flag)
+            p.assert_not_called();w.assert_not_called()
+        self.assertFalse(C.run_master(x.m,R,x.project,[])['release'])
+    def test_actual_selected_native_sound_metadata(self):
+        x=self.x
+        with patch.object(C.PC,'approved'):
+            live,ctx,rec,ids,P,M,L,s=C.prepare(x.m,R,x.project,x.sel,x.guards,x.worker_decl,'sound-stems')
+        self.assertEqual(set(ids),set(C.BASE));self.assertEqual(P,x.P);self.assertEqual(M,x.M);self.assertEqual(len(L),5)
+    def test_unapproved_source_plan_and_no_tools_refuse_before_synthesis(self):
+        x=self.x;p=x.attempt('stems')
+        with patch.object(C.SW,'write') as w:
+            with self.assertRaises(ValueError):C.run_stems(x.m,R,x.project,x.sel,x.guards,p,declared=x.worker_decl,approved_media=True,tools=None)
+            w.assert_not_called()
+        with patch.object(C.PC,'approved'),patch.object(C.SW,'write') as w:
+            with self.assertRaises(ValueError):C.run_stems(x.m,R,x.project,x.sel,x.guards,p,declared=x.worker_decl,approved_media=True,tools=None)
+            w.assert_not_called()
+        self.assertFalse(list(p.iterdir()))
+    def test_guard_only_wind_or_missing_exact_decoder_refused(self):
+        x=self.x;p=x.attempt('wrong')
+        with patch.object(C.PC,'approved') as a:
+            with self.assertRaises(C.Refused):C.prepare(x.m,R,x.project,[i for i in x.sel if i!='wind-field'],[*x.guards,'wind-field'],x.worker_decl,'sound-stems')
+            with self.assertRaises(C.Refused):C.prepare(x.m,R,x.project,[i for i in x.sel if i!='src:gates/soundtrack.py'],x.guards,x.worker_decl,'sound-stems')
+            a.assert_not_called()
+        self.assertFalse(list(p.iterdir()))
+    def test_no_fake_stems_receipt_without_actual_files(self):
+        x=self.x;p=x.attempt('mock-stems');tools={}
+        with patch.object(C.PC,'approved'),patch.object(C.MC,'tool_pins',return_value=tools),patch.object(C.SW,'write',return_value={'status':'NEEDS REVIEW'}) as w:
+            with self.assertRaisesRegex(C.Refused,'staged sound package'):C.run_stems(x.m,R,x.project,x.sel,x.guards,p,declared=x.worker_decl,approved_media=True,tools=tools)
+            w.assert_called_once()
+        self.assertFalse(any(p.rglob('*.wav')))
+    def test_mock_existing_master_metadata_only(self):
+        x=self.x;p=x.attempt('master');rec,ids,d,sel=x.master_mock()
+        with patch.object(C.CW,'selected_tree',return_value=(x.m,None,rec)),patch.object(C.PC,'approved'),patch.object(C.CW,'snapshot_same'),patch.object(C.SM,'_listening_ids',return_value=(ids,{})),patch.object(C.SM,'from_snapshot',return_value=d),patch.object(C.SW,'write') as w:
+            got=C.run_master(x.m,R,x.project,sel,x.guards,p,declared=x.master_decl,code_only=False);w.assert_not_called()
+        q=p/C.MASTER;self.assertTrue(q.is_file());self.assertEqual(q.read_bytes(),C.SM.enc(d));self.assertFalse(got['production_approved']);self.assertFalse(got['release']);self.assertFalse(any(p.rglob('*.wav')))
+    def test_master_foreign_same_generation_or_listener_refused(self):
+        x=self.x;p=x.attempt('bad-master');rec,ids,d,sel=x.master_mock();rec['voice'][1]['guard_parents']=[]
+        with patch.object(C.CW,'selected_tree',return_value=(x.m,None,rec)),patch.object(C.PC,'approved'),patch.object(C.SM,'from_snapshot') as a:
+            with self.assertRaisesRegex(C.Refused,'same exact registered generation'):C.run_master(x.m,R,x.project,sel,x.guards,p,declared=x.master_decl,code_only=False)
+            a.assert_not_called()
+        rec,ids,d,sel=x.master_mock();wrong=dict(ids,mix='foreign')
+        with patch.object(C.CW,'selected_tree',return_value=(x.m,None,rec)),patch.object(C.PC,'approved'),patch.object(C.SM,'_listening_ids',return_value=(wrong,{})),patch.object(C.SM,'from_snapshot') as a:
+            with self.assertRaisesRegex(C.Refused,'listening scope'):C.run_master(x.m,R,x.project,sel,x.guards,p,declared=x.master_decl,code_only=False)
+            a.assert_not_called()
+        self.assertFalse(list(p.iterdir()))
+    def test_exact_spoken_archive_roles_without_audio_synthesis(self):
+        x=self.x;rec={}
+        for k in C.NARR_KEYS:
+            p=x.out/('archive-'+k+'.txt');p.write_text('original inert '+k+' fixture metadata');rec[k]=(p,x.m.register(k,'data',p.name))
+        n=x.out/'narration.json';n.write_bytes(C.SM.enc(dict(format='narration-set-1',**{k:a['sha256'] for k,(_,a) in rec.items()})))
+        rec['narration']=(n,x.m.register('narration','narration',n.name,parents=list(rec)))
+        a=x.out/'spoken-intent.json';a.write_bytes(C.SM.enc(dict(format='audio-intent-1',narration='spoken')));rec['intent']=(a,x.m.register('intent','audio-intent',a.name))
+        selected=list(rec)
+        ids=C.narration_roles(rec,selected,'intent');self.assertEqual(len(ids),6);self.assertEqual(ids['narration_audio'],'audio')
+        with self.assertRaisesRegex(C.Refused,'archive audio'):C.narration_roles(rec,[i for i in selected if i!='audio'],'intent')
+    def test_stale_guard_version_refuses_actual_source_prepare(self):
+        x=self.x;m=Manifest(x.m.path,project=x.m.project,trust=x.m.trust);p=m.file('guard');orig=p.read_bytes()
+        p.write_text('changed metadata');m.register('guard','data',p.name,parents=['motion'])
+        p.write_bytes(orig);m.register('guard','data',p.name,parents=['motion'])
+        self.assertTrue(m.source_ok())
+        with patch.object(C.PC,'approved') as a:
+            with self.assertRaises(ValueError):C.prepare(x.m,R,x.project,x.sel,x.guards,x.worker_decl,'sound-stems')
+            a.assert_not_called()
+    def test_spoken_without_exact_archive_and_scope_path(self):
+        x=self.x;rec={i:(x.m.file(i),a) for i,a in x.m.d['artifacts'].items()}
+        with patch.object(C,'read_doc',return_value={'format':'audio-intent-1','narration':'spoken'}):
+            with self.assertRaisesRegex(C.Refused,'requires exact approved original narrator'):C.narration_roles(rec,x.sel,'audio-intent')
+        wrong=copy.deepcopy(x.worker_decl);wrong[0]['path']='elsewhere.wav'
+        with self.assertRaises(C.Refused):C.declaration('sound-stems',x.project,wrong)
+if __name__=='__main__':unittest.main()
