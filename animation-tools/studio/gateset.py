@@ -104,7 +104,7 @@ from assets import pack_gate as PG, pack_visual_review as PAV
 from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE, continuity_record as CR
 from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM, local_sfx_package as LSP, reviewed_sound as RSB
 import motion_camera as MCAM
-from narration import timing_record as NTR
+from narration import timing_record as NTR,source_review as NRW
 from film import semantic_jobs_record as SJR
 from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
@@ -186,6 +186,7 @@ ROUTES={
  'capability-preflight':{'inventory':(CAP.gate,['studio/capability_record.py','studio/capability_preflight.py','studio/project_factory.py','motion/stage.py','motion/actions.py','world/source_state_effects.py'])},
  'semantic-review-job-set':{'semantic-jobs':(SJR.gate,['film/semantic_jobs_record.py','film/semantic_review_jobs.py','film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','studio/manifest.py'])},
  'narration-source-audio':{'source-audio':(NTR.audio_gate,['narration/timing_record.py','narration/align.py','world/state_gate.py','studio/manifest.py'])},
+ NRW.KIND:{'reviewed-timing':(NRW.gate,['narration/source_review.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py','world/source_state_effects.py','finish/sound_master.py','studio/manifest.py','plan/planner.py','world/state_gate.py'])},
  'narration-plan-timing':{'timing':(NTR.timing_gate,['narration/timing_record.py','narration/align.py','narration/plan_timing.py','plan/planner.py','world/state_gate.py','studio/manifest.py'])},
  'adaptive-constraints':{'author':(LAR.gate,['motion/layout_author_record.py','motion/layout_author.py','motion/layout.py','motion/worker.py','world/state_gate.py','world/record_worker.py','studio/manifest.py'])},
  'native-raster-plan':{'native-raster-plan':(NRP.gate,['render/native_raster_plan.py','render/raster_provenance.py','render/proof_on_record.py','finish/production_cels.py','finish/background_projection_preflight.py','render/request.py','gates/rendered.py'])},
@@ -198,7 +199,7 @@ ROUTES={
  'cel':{'cel':(LEG.artifact,LEGCODE)},
  'plate':{'plate':(LEG.artifact,LEGCODE)},
  'sound':{'sound':(LEG.artifact,LEGCODE)},
- 'plan-2':{'plan':(CSR.plan_gate,NATIVE+['plan/schema.py','plan/story.py','plan/continuity_obligations.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py']+CSRCODE+SNCODE)},
+ 'plan-2':{'plan':(CSR.plan_gate,NATIVE+['plan/schema.py','plan/story.py','plan/continuity_obligations.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py','narration/source_review.py','world/source_state_effects.py','finish/sound_master.py']+CSRCODE+SNCODE)},
  'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py','motion/layout.py','motion/worker.py','character/skeleton.py'])},
  'stage':{'stage':(NG.stage,NATIVE+['motion/stage.py','motion/actions.py','grey3d/motion3_clock.py'])},
  'camera':{'camera':(MCAM.gate,['gates/motion_camera.py','gates/rendered.py','grey3d/motion3_clock.py','studio/manifest.py','motion/camera.py','motion/stage.py','grey3d/motion3_coordinates.py','motion/actions.py','plan/continuity_obligations.py'])},
@@ -281,7 +282,7 @@ ROUTES={
  'film':{'timeline':(bodies.delivered,['gates/timeline.py','gates/bodies.py']), 'final-decoded':(FIN.gate,['film/final_on_record.py','film/mux_worker.py','film/local_sound_mux.py','finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/sound_master.py','gates/rendered.py','gates/timeline.py','grey3d/motion3_clock.py','studio/manifest.py','studio/policy.py']), 'sequence':(SEM.sequence,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py']), 'shot':(SEM.shot,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py'])},
  'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},
  'audio-intent':{'audio-intent':(voice.intent,['gates/voice.py'])},
- 'narration':{'narration':(voice.timing,['gates/voice.py','narration/align.py','grey3d/motion3_clock.py'])},
+ 'narration':{'narration':(voice.timing,['gates/voice.py','narration/align.py','narration/source_review.py','world/source_state_effects.py','finish/sound_master.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'conversion':{'conversion':(conversion.gate,['gates/conversion.py','grey3d/motion3_conversion.py','grey3d/motion3_coordinates.py'])},
  'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','gates/rendered.py','studio/observer.py'])},
 }

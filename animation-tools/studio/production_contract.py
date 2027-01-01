@@ -83,7 +83,11 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural'):
     for i in ('reader-first','reader-second','reader-register'):
         r(i,'intake','data',mode='supplied')
     r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register'),workers=('studio/source_normalization.py',))
-    r('plan','planning','plan-2',direct=(*sr,'reader-first','reader-second','reader-register','source-normalized','reading-comparison'),workers=('studio/project_factory.py','plan/planner.py'))
+    source_plan_roles=(*sr,'reader-first','reader-second','reader-register','source-normalized','reading-comparison')
+    if audio_mode=='spoken':
+        r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py','plan/planner.py'))
+        r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',))
+    else:r('plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py','plan/planner.py'))
     if source_mode=='chapter-package':
         r('coverage','planning','coverage',anc=('plan','chapter-panels'))
     sheets=[];rigs=[];arts=[];packs=[]
@@ -117,9 +121,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural'):
     r('audio-intent','sound','audio-intent',workers=('studio/project_factory.py',))
     narr=()
     if audio_mode=='spoken':
-        for i in ('narration-text','narration-audio','narration-words','narration-scope','narration-plan'):r(i,'sound','data',mode='source')
+        for i in ('narration-text','narration-audio','narration-words','narration-scope','narration-plan'):r(i,'sound','narration-source-audio' if i=='narration-audio' else 'data',mode='source')
         narr=('narration-text','narration-audio','narration-words','narration-scope','narration-plan')
-        r('narration','sound','narration',direct=narr,workers=('studio/project_factory.py','finish/narration.py'))
+        r('narration','sound','narration',direct=narr,workers=('narration/reviewed_coordinator.py',),exact_parents={'narration-source-audio':1,'data':4})
+        r('reviewed-narration-timing','planning','reviewed-narration-timing',direct=('narration','original-plan','source-normalized','reading-comparison',*narr),workers=('narration/reviewed_coordinator.py',),exact_parents={'narration':1,'plan-2':1,'story-source':1,'story-reading':1,'narration-source-audio':1,'data':4})
         narr=('narration',*narr)
     r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),workers=('finish/shot_plan.py',))
     r('exposure','animation','xsheet',direct=('motion','shots'),workers=('finish/xsheet.py',))
@@ -256,7 +261,7 @@ GATE_FLOOR={
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
  'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'source-state-effects':{'source-state-effects','physical-execution'},
  'wind-source':{'wind-source'},'wind-contract':{'wind-contract'},'wind-pin':{'wind-pin'},'wind-field':{'wind','physical-wind','source-proof'},
- 'audio-intent':{'audio-intent'},'narration':{'narration'},'shot-plan':{'shots'},'xsheet':{'xsheet'},'picture-plan':{'layerplan'},
+ 'audio-intent':{'audio-intent'},'narration':{'narration','narration-witness'},'narration-source-audio':{'source-audio'},'reviewed-narration-timing':{'reviewed-timing'},'shot-plan':{'shots'},'xsheet':{'xsheet'},'picture-plan':{'layerplan'},
  'native-guides':{'native-guides','renderer'},'native-preview-plan':{'preview-plan','preview-render','visual'},'native-preview-frame':{'identity'},'native-preview-proof':{'proof'},
  'production-cel-job-set':{'cel-jobs','art-dispatch'},'art-execution-authorization':{'live-authority'},'provider-request':{'source-record'},'provider-billing-record':{'source-record'},
  'provider-executor-attestation':{'executor-isolation'},'provider-process-start-attestation':{'executor-started'},'provider-terminal-delivery-evidence':{'executor-delivery-content','live-provider-content'},'provider-terminal-attestation':{'executor-terminal','live-executor-attestation'},'provider-charge-source':{'provider-charge-source'},'provider-charge-attestation':{'provider-art-charge','live-provider-charge'},'provider-settlement-attestation':{'executor-settlement'},
@@ -270,7 +275,7 @@ GATE_FLOOR={
  'coverage':{'coverage-file'},
 }
 OWNER_FLOOR={'source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR={'source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
+REVIEWER_FLOOR={'narration-witness','source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -350,7 +355,10 @@ def project_structure(p,policy,root,home):
         guards[i]={x:v for x,v in available.items() if x not in selected[i]}
     return by,out,edges,closure(by,edges),selected,guards
 
-def expected_coordinator(role,sound_mode='procedural'):
+def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless'):
+    if role=='narration':return 'narration-set'
+    if role=='reviewed-narration-timing':return role
+    if role=='plan' and audio_mode=='spoken':return 'reviewed-narration-plan'
     if role=='reviewed-sfx-binding':return 'reviewed-sfx-binding'
     if role=='local-sfx-mix-plan':return 'local-sfx-plan'
     if role=='sound-worker':return 'local-stems' if sound_mode=='local-sfx' else 'sound-stems'
@@ -479,11 +487,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 if not worker.is_file() or worker.suffix!='.py' or not (worker==root or root in worker.parents or worker==home or home in worker.parents):
                     issue('WORKER_PATH_UNRESOLVED',role,'no actual existing declared Python stage entrypoint',i,hold=True)
                 coordinator=None
-                if expected_coordinator(role,sound_mode) is not None:
+                if expected_coordinator(role,sound_mode,s['audio_mode']) is not None:
                     from studio import run as RUN
                     try:coordinator=RUN.coordinator_mode(st)
                     except ValueError as e:issue('COORDINATOR_MODE_INVALID',role,str(e),i)
-                    want=expected_coordinator(role,sound_mode)
+                    want=expected_coordinator(role,sound_mode,s['audio_mode'])
                     if coordinator!=want:issue('COORDINATOR_WORKER_REQUIRED',role,'exact in-process coordinator mode '+want+' required; subprocess cannot reconstruct witnesses',i)
                 if worker.is_file() and worker.suffix=='.py' and coordinator is None:
                     try:

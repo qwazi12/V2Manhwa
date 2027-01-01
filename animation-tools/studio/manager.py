@@ -259,7 +259,8 @@ class Manager:
             except Exception as e:return 'STALE',[str(e)]
             p=self.issues(m,[x.id for x in r.outputs])
             if not p and not r.blocked:return 'COMPLETE',['current receipt; live runner gate witness still required before release']
-            return 'REVIEW' if p and all(x['code'] in ('NEEDS REVIEW','NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT') for x in p) else 'BLOCKED',[f"{x['code']} {x['artifact']} {x.get('gate') or ''}" for x in p] or ['receipt gate-blocked/draft']
+            if not p and r.blocked:return 'REVIEWED_PENDING_REWITNESS',['historical blocked receipt remains immutable; actual ordinary runner re-witness required before dependent claim']
+            return 'REVIEW' if p and all(x['code'] in ('NEEDS REVIEW','NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT') for x in p) else 'BLOCKED',[f"{x['code']} {x['artifact']} {x.get('gate') or ''}" for x in p] or ['historical blocked/draft receipt still requires ordinary runner re-witness; a human signature does not refresh it']
         if q['ordinals'].get(sid,0)>=s.max_attempts:return 'FAILED',['bounded attempt budget exhausted; new plan/review required']
         if now>=q['created']+q['plan']['budget']['wall_ns']:return 'BLOCKED',['project wall-time budget exhausted']
         if row['quote_micro']>0:return 'BLOCKED',['paid quote requires separate owner authorization; manager does not authorize spend']
@@ -278,7 +279,7 @@ class Manager:
                 state,reasons=self.readiness(m,q,sid);latest=q['claims'].get(q['latest'].get(sid))
                 rows[sid]=dict(state=state,department=row['department'],needs=list(s.needs),outputs=[o.id for o in s.outputs],reasons=reasons,attempts=q['ordinals'].get(sid,0),max_attempts=s.max_attempts,worker=latest['worker'] if latest else None,last_outcome=latest['status'] if latest else None)
                 allids.update(row['inputs']);allids.update(o.id for o in s.outputs if o.id in m.d['artifacts'])
-            P=self.issues(m,sorted(allids));owner=[]
+            P=self.issues(m,sorted(allids));owner=[];reviewer=[]
             H=self.policy.get('human',{})
             for x in P:
                 if H.get(x.get('gate'))=='owner' and x['code'] in ('NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT','NEEDS REVIEW'):
@@ -286,9 +287,45 @@ class Manager:
                     except (ManagerError,OSError):continue
                     other=[y for y in self.issues(m,[x['artifact']]) if H.get(y.get('gate'))!='owner' or y['code']=='FAIL']
                     owner.append(dict(problem=x,artifact=asdict(r),actionable=not other))
+                if H.get(x.get('gate'))=='reviewer' and x['code'] in ('NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT','NEEDS REVIEW'):
+                    try:
+                        r=fresh_ref(m,x['artifact']);a=m.d['artifacts'][r.id]
+                        scope=dict(artifact=asdict(r),gate=x['gate'],rule_version=self.policy['gates'][a['kind']][x['gate']])
+                        other=[y for y in self.issues(m,[r.id]) if y.get('artifact')!=r.id or y.get('gate')!=x['gate']]
+                        if x['gate']=='narration-witness':
+                            # Exact original plan/reader/source lives outside the
+                            # five-parent narration set; never infer it from files.
+                            # Only report a scope when the current manager has
+                            # exactly one original plan with both direct roles.
+                            A=m.d['artifacts'];candidate=[]
+                            for sid,(stage,job) in q['jobs'].items():
+                                if list(job['output_kinds'].values())!=['reviewed-narration-timing']:continue
+                                dep_ids=set(job['inputs'])|{o.id for dep in stage.needs for o in q['jobs'][dep][0].outputs}
+                                if r.id not in dep_ids:continue
+                                for i in sorted(dep_ids):
+                                    b=A.get(i,{})
+                                    if b.get('kind')!='plan-2' or b.get('draft'):continue
+                                    par=[z['id'] for z in b['parents']]
+                                    sources=[j for j in par if A[j]['kind']=='story-source'];readers=[j for j in par if A[j]['kind']=='story-reading']
+                                    if len(sources)==len(readers)==1 and set(sources+readers)<=dep_ids and not any(A[j]['kind']=='reviewed-narration-timing' for j in par):candidate.append((sid,i,sources[0],readers[0]))
+                            if len(candidate)==1:
+                                sid,plan,source,reader=candidate[0];scope['target_stage']=sid;scope['source_roles']={k:asdict(fresh_ref(m,i)) for k,i in [('original_plan',plan),('source',source),('reader',reader)]}
+                                scope['narration_inputs']=[asdict(fresh_ref(m,z['id'])) for z in a['parents']]
+                                other+=self.issues(m,[plan,source,reader])
+                                if not m.source_ok():other.append(dict(code='SOURCE PERMISSION',artifact=r.id))
+                                # NAR-03 itself is waiting for this same signed
+                                # reviewer evidence. Neither a generic waiver nor
+                                # a machine FAIL qualifies as an actionable task.
+                                rv=self.policy['gates'][a['kind']]['narration'];v=m.verdict(r.id,'narration',rv)
+                                rows=v['evidence'] if v else []
+                                if {e['rule'] for e in rows if e['verdict']=='PASS'}>={'NAR-02','CUT-01'} and all(e['verdict']=='PASS' or (e['rule']=='NAR-03' and e['verdict']=='NEEDS REVIEW') for e in rows):
+                                    other=[y for y in other if not (y.get('artifact')==r.id and y.get('gate')=='narration' and y['code']=='NEEDS REVIEW')]
+                            else:other.append(dict(code='EXACT SOURCE REVIEW SCOPE MISSING',artifact=r.id))
+                        reviewer.append(dict(problem=x,scope=scope,actionable=not other and not a.get('draft') and m.source_ok(),remaining=other,authority='INDEPENDENT REVIEW REQUEST ONLY; no approval or signature'))
+                    except (ManagerError,OSError,KeyError,ValueError,TypeError):continue
             if q['plan']['release_requested'] and not m.source_ok():owner.append(dict(problem={'code':'SOURCE PERMISSION','artifact':'source'},artifact=None,actionable=all(r['state']=='COMPLETE' for r in rows.values())))
             doctor=self.doctor_plan(q,routes)
-            return dict(project=q['plan']['project'],head=q['head'],jobs=rows,counts={v:sum(r['state']==v for r in rows.values()) for v in sorted({r['state'] for r in rows.values()})},budget=self.totals(q,m),owner_decisions=owner,doctor=doctor,authority='COORDINATION ONLY; runner witnesses and owner release unchanged')
+            return dict(project=q['plan']['project'],head=q['head'],jobs=rows,counts={v:sum(r['state']==v for r in rows.values()) for v in sorted({r['state'] for r in rows.values()})},budget=self.totals(q,m),owner_decisions=owner,reviewer_decisions=reviewer,doctor=doctor,authority='COORDINATION ONLY; runner witnesses and owner release unchanged')
     def doctor_plan(self,q,routes):
         p=q['plan'];missing=sorted(set(p['required_stages'])-set(q['jobs']));caps=[];gaps=[]
         for sid,(s,row) in q['jobs'].items():

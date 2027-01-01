@@ -44,10 +44,13 @@ class Tests(unittest.TestCase):
                         if v.rate is not None and k not in P.RAW:o['fps']=v.rate
                         out.append(o)
                 st.update(needs=deps,run=['{py}',cmd,'{inputs}','{stage}'],makes=out,diagnostic=v.mode=='diagnostic')
-                mode=P.expected_coordinator(role,sound_mode)
+                mode=P.expected_coordinator(role,sound_mode,'spoken')
                 if mode is not None:
                     st['run']=['{py}',cmd,'plan' if mode=='local-sfx-plan' else 'build' if mode=='reviewed-sfx-binding' else mode];o=st['makes'][0]
-                    if mode in ('jobs','returns'):o['path']='production-cel-'+mode+'.json'
+                    if mode in ('narration-set','reviewed-narration-timing','reviewed-narration-plan'):
+                        from narration import reviewed_coordinator as NRC
+                        o['path']=NRC.MODES[mode][1]
+                    elif mode in ('jobs','returns'):o['path']='production-cel-'+mode+'.json'
                     elif mode=='raster':
                         o['id']='native-raster-'+P.sha(role.encode());o['path']='rasters/'+o['id']+'.png'
                     elif mode=='ledger':o['path']='native-layer-ledger.json'
@@ -146,7 +149,7 @@ class Tests(unittest.TestCase):
         self.has(self.report(),'COORDINATOR_WORKER_REQUIRED','cel-returns')
     def test_all_fixed_finishing_coordinators(self):
         r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults'])
-        roles={k for k in self.req if P.expected_coordinator(k)}
+        roles={k for k in self.req if P.expected_coordinator(k,audio_mode='spoken')}
         self.assertFalse(any(x['role'] in roles and x['code']=='WORKER_ENTRY_NOT_PROVEN' for x in r['holds']))
         self.assertFalse(any(x['role'] in roles and x['code'].startswith('COORDINATOR_') for x in r['structural_faults']))
     def test_backend_guard_only_and_exact_complement(self):
@@ -190,9 +193,10 @@ class Tests(unittest.TestCase):
     def test_reversed_dependency_and_reader_independence(self):
         # Given reader outputs cannot declare dependencies. A generated first
         # reader can be maliciously wired to second; static contract catches.
-        a=self.st('reader-first');b=self.st('reader-second');self.project['stages'].remove(a)
+        a=self.st('reader-first');b=self.st('reader-second');old_reader=P.source_outputs(a,self.base,self.policy,ROOT)[0]['id'];self.project['stages'].remove(a)
         idx=self.project['stages'].index(b)+1;self.project['stages'].insert(idx,a)
         a.pop('files');a.pop('assets');a.pop('kind');a.update(run=['{py}','plan/planner.py','{inputs}'],makes=[dict(id='reader-first-return',kind='data',path='read-a.json')],needs=[b['id']])
+        self.st('plan')['inputs']=['reader-first-return' if x==old_reader else x for x in self.st('plan')['inputs']]
         r=self.report();self.has(r,'READER_NOT_INDEPENDENT','plan')
         self.project,self.scope=self.fixture()
         # Upstream jobs depending on downstream actual returns either forms a
