@@ -66,7 +66,9 @@ class Controls(unittest.TestCase):
         pins={}
         for x in p['readbacks']:
             h='3'*64;files[directory+'/'+x['file']]=dict(sha256=h,bytes=1);pins[x['kind']]=dict(id=x['id'],kind=x['kind'],sha256=h)
-        d=dict(format=E.RULES,execution_id=o['id'],supervision=dict(exit_code=0,reaped=True),child_receipt_sha256='2'*64,outputs=[dict(n=0,readbacks=pins)])
-        w=dict(format=E.RULES,mode=E.MODE,output=dict(o,sha256='1'*64),execution_receipt=d,sidecar_directory=directory,production_release=False)
-        self.assertTrue(LIN.preview_media_matches(st,w,files));q=copy.deepcopy(files);q[next(k for k in q if k.endswith('.png'))]['sha256']='4'*64;self.assertFalse(LIN.preview_media_matches(st,w,q));self.assertFalse(LIN.preview_media_matches(st,w,dict(files,foreign={})))
+        I=[p['plan_pin'],p['plan']['backend']];G=[]
+        d=dict(format=E.RULES,execution_id=o['id'],plan=I[0],backend=I[1],media_authorization=p['authorization']['document'],owner_decision_sha256='a'*64,isolation_scope_sha256='b'*64,supervision=dict(exit_code=0,reaped=True),child_receipt_sha256='2'*64,outputs=[dict(n=0,i=0,shot='wide',geometry_sha256='c'*64,readbacks=pins)],measurement_meta=[dict(n=0,roles={k:dict(sha256=x['sha256']) for k,x in pins.items()})],authority='ACTUAL_ISOLATED_BLENDER_GEOMETRY_AND_RGBA_ONLY',production_release=False)
+        raw=BP.canon(d);files[o['path']]=dict(sha256=MA.sha(raw),bytes=len(raw));w=dict(format=E.RULES,mode=E.MODE,output=dict(o,**files[o['path']]),selected=I,guards=G,provider_authorized=False,execution_receipt=d,sidecar_directory=directory,production_release=False)
+        self.assertTrue(LIN.preview_media_matches(st,w,files,I,G));q=copy.deepcopy(files);q[next(k for k in q if k.endswith('.png'))]['sha256']='4'*64;self.assertFalse(LIN.preview_media_matches(st,w,q,I,G));self.assertFalse(LIN.preview_media_matches(st,w,dict(files,foreign={}),I,G))
+
 if __name__=='__main__':unittest.main(verbosity=2)

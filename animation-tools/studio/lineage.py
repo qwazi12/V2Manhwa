@@ -388,22 +388,57 @@ def environment_matches(st,w,files):
         return mode==E.LIGHT and not st.get('diagnostic') and w['physical_light_approved'] is False and w['authority']=='SIGNED_AUTHOR_LIGHT_DESIGN_ONLY' and len(w['selected'])>=3 and [p['kind'] for p in w['selected'][:2]]==['background-layout','environment-light-intent'] and all(p['kind'] in ('panel','data','world-source-evidence') for p in w['selected'][2:]) and w['source_intent']==w['selected'][1] and type(w['states']) is int and w['states']>0
     except (KeyError,TypeError,ValueError,AttributeError,IndexError):return False
 
-def preview_media_matches(st,w,files):
+def exact_receipt_inputs(st,w,inputs,guards):
+    """Receipt binding only, not a live witness or approval."""
+    S,G=RB.roster(inputs),RB.roster(guards)
+    if set(S)&set(G) or {i for i,r in S.items() if r['kind']!='code'}!=set(st['inputs']):raise ValueError('receipt has foreign selected/guard roles')
+    if not RB.same(RB.roster(w['selected']),S) or not RB.same(RB.roster(w['guards']),G):raise ValueError('receipt selected/guard pins differ from actual run')
+    for r in [*S.values(),*G.values()]:
+        if type(r['version']) is not int or r['version']<1 or not all(isinstance(r[k],str) and re.fullmatch('[a-f0-9]{64}',r[k]) for k in ('fp','sha256')):raise ValueError('invalid exact receipt pin')
+    return S,G
+
+def exact_file_evidence(files,p):
+    f=files[p]
+    if type(f) is not dict or set(f)!={'sha256','bytes'} or type(f['bytes']) is not int or f['bytes']<=0 or not isinstance(f['sha256'],str) or not re.fullmatch('[a-f0-9]{64}',f['sha256']):raise ValueError('invalid receipt file evidence')
+    return f
+
+def preview_media_matches(st,w,files,inputs=None,guards=None):
     try:
         from motion import preview_execution as PX
-        mode=st['run'][2];o=st['makes'][0];PX.declaration(mode,o);f=files[o['path']]
-        if w['mode']!=mode or w['output']!=dict(o,sha256=f['sha256']) or w['production_release'] is not False:return False
-        if mode!=PX.MODE:return w['format']==PX.READ_RULE and w['source_sha256']==f['sha256'] and len(files)==1
+        mode=RUN.coordinator_mode(st)
+        if mode not in PX.MODES or RUN.coordinator_execution(mode)!='in-process-preview-media' or len(st['makes'])!=1:return False
+        o=st['makes'][0];PX.declaration(mode,o);f=exact_file_evidence(files,o['path'])
+        S,G=exact_receipt_inputs(st,w,inputs,guards)
+        common={'format','mode','output','selected','guards','provider_authorized','production_release'}
+        if not RB.same(w['output'],dict(o,**f)) or w['mode']!=mode or w['production_release'] is not False or w['provider_authorized'] is not False:return False
+        by={r['kind']:r for r in S.values() if r['kind']!='code'}
+        if len(by)!=2 or len([r for r in S.values() if r['kind']!='code'])!=2:return False
+        if mode!=PX.MODE:
+            return set(w)==common|{'source_sha256'} and set(by)=={PX.T.KIND,PX.MODE} and w['format']==PX.READ_RULE and w['source_sha256']==f['sha256'] and set(files)=={o['path']}
+        if set(w)!=common|{'execution_receipt','sidecar_directory'} or set(by)!={PX.T.KIND,PX.T.BACKEND}:return False
         d=w['execution_receipt'];directory=(Path(o['path']).parent/'readback').as_posix()
-        if w['format']!=PX.RULES or d['format']!=PX.RULES or d['execution_id']!=o['id'] or w['sidecar_directory']!=directory or d['supervision']['exit_code']!=0 or d['supervision']['reaped'] is not True:return False
+        if set(d)!={'format','execution_id','media_authorization','plan','backend','owner_decision_sha256','isolation_scope_sha256','supervision','child_receipt_sha256','outputs','measurement_meta','authority','production_release'}:return False
+        if w['format']!=PX.RULES or d['format']!=PX.RULES or d['execution_id']!=o['id'] or w['sidecar_directory']!=directory or d['authority']!='ACTUAL_ISOLATED_BLENDER_GEOMETRY_AND_RGBA_ONLY' or d['production_release'] is not False:return False
+        if not RB.same(d['plan'],by[PX.T.KIND]) or not RB.same(d['backend'],by[PX.T.BACKEND]):return False
+        raw=PX.BP.canon(d)
+        if hashlib.sha256(raw).hexdigest()!=f['sha256'] or len(raw)!=f['bytes']:return False
+        sup=d['supervision']
+        if type(sup['exit_code']) is not int or sup['exit_code']!=0 or sup['reaped'] is not True:return False
         expect={o['path'],directory+'/child-receipt.json'}
-        if files[directory+'/child-receipt.json']['sha256']!=d['child_receipt_sha256']:return False
-        for row in d['outputs']:
+        if exact_file_evidence(files,directory+'/child-receipt.json')['sha256']!=d['child_receipt_sha256']:return False
+        rows=d['outputs'];metas=d['measurement_meta'];seen=set();seen_ids=set();ns=[]
+        if not isinstance(rows,list) or not rows or not isinstance(metas,list) or len(metas)!=len(rows):return False
+        for row,meta in zip(rows,metas):
+            n=row['n']
+            if set(row)!={'n','i','shot','geometry_sha256','readbacks'} or type(n) is not int or n<0 or n in seen or type(row['i']) is not int or row['i']<0 or row['i']!=n*(240//o['fps']) or not isinstance(row['shot'],str) or not row['shot'] or not PX.C.hx(row['geometry_sha256']):return False
+            if set(row['readbacks'])!=set(PX.C.KINDS) or set(meta)!={'n','roles'} or meta['n']!=n or set(meta['roles'])!=set(PX.C.KINDS):return False
+            seen.add(n);ns.append(n)
             for k,x in row['readbacks'].items():
-                pp=directory+'/'+PX.C.file_name(row['n'],k);expect.add(pp)
-                if files[pp]['sha256']!=x['sha256']:return False
-        return set(files)==expect
-    except (KeyError,TypeError,ValueError,AttributeError):return False
+                if set(x)!={'id','kind','sha256'} or x['kind']!=k or not isinstance(x['id'],str) or not x['id'] or x['id'] in seen_ids or not PX.C.hx(x['sha256']):return False
+                seen_ids.add(x['id']);pp=directory+'/'+PX.C.file_name(n,k);expect.add(pp)
+                if exact_file_evidence(files,pp)['sha256']!=x['sha256'] or meta['roles'][k]['sha256']!=x['sha256']:return False
+        return ns==sorted(ns) and set(files)==expect
+    except (KeyError,TypeError,ValueError,AttributeError,IndexError):return False
 
 def preview_visual_matches(st,w,files):
     try:
@@ -413,20 +448,29 @@ def preview_visual_matches(st,w,files):
         return mode!=PV.OBS or PV.hx(w.get('observer_receipt_sha256')) and PV.hx(w.get('supervision_sha256'))
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
-def visual_finish_matches(st,w,files):
+def visual_finish_matches(st,w,files,inputs=None,guards=None):
     try:
-        o=st['makes'][0];mode=st['run'][2]
-        from film import visual_video as VV
-        from render import observed_render as OR
-        from render import native_render_acquisition as NRA
-        from render import ordinary_auxiliary as OA
+        from film import visual_video as VV,mux_coordinator as MC
+        from render import observed_render as OR,native_render_acquisition as NRA,ordinary_auxiliary as OA
+        mode=RUN.coordinator_mode(st)
+        if mode not in (VV.MODE,OR.MODE,*NRA.MODES,*OA.MODES) or RUN.coordinator_execution(mode)!='in-process-visual-finish' or len(st['makes'])!=1:return False
+        o=st['makes'][0];f=exact_file_evidence(files,o['path']);S,G=exact_receipt_inputs(st,w,inputs,guards)
+        common={'format','mode','release','provider_authorized','selected','guards','output'}
+        records={i:(None,r) for i,r in S.items()};ids=[i for i,r in S.items() if r['kind']!='code']
         if mode in OA.MODES:
-            OA.declaration(mode,o);OA.role_set([p["kind"] for p in w["selected"]],mode)
-            if w["format"]!=(OA.RECIPE_RULE if mode==OA.RECIPE else OA.PAINT_RULE) or [p["id"] for p in w["selected"]]!=sorted(st["inputs"]):return False
-        elif mode in NRA.MODES:NRA.declaration(mode,o)
-        else:(VV if mode=='visual-video' else OR).declaration(o)
-        return w['mode']==mode and w['release'] is False and w['provider_authorized'] is False and w['output']['id']==o['id'] and w['output']['kind']==o['kind'] and w['output']['path']==o['path'] and w['output']['sha256']==files[o['path']]['sha256'] and set(files)=={o['path']}
-    except (KeyError,TypeError,ValueError):return False
+            OA.declaration(mode,o);OA.role_set([S[i]['kind'] for i in ids],mode);rv=OA.RECIPE_RULE if mode==OA.RECIPE else OA.PAINT_RULE
+        elif mode in NRA.MODES:
+            NRA.declaration(mode,o);roles=NRA.roles(records,ids,mode);rv=NRA.ACQ_RULE if mode==NRA.ACQ else NRA.FRAME_RULE
+            if mode==NRA.FRAME and len(roles.get(NRA.NA.PLATE,[]))!=1:return False
+        elif mode==OR.MODE:
+            OR.declaration(o);roles=OR.group(records,ids);rv=OR.RULES
+            if not roles.get(OR.NA.PLATE):return False
+        else:
+            VV.declaration(o);VV.roles(records,ids);rv=MC.RULES
+            if w.get('authority')!='STAGED_CANDIDATE_ONLY_EXISTING_RUNNER_MUST_REGISTER_AND_GATE':return False
+            common|={'authority'}
+        return set(w)==common and w['format']==rv and w['mode']==mode and w['release'] is False and w['provider_authorized'] is False and RB.same(w['output'],dict(o,**f)) and set(files)=={o['path']}
+    except (KeyError,TypeError,ValueError,AttributeError,IndexError):return False
 
 def precipitation_matches(st,w,files,inputs,guards):
     try:
@@ -790,10 +834,12 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     A=m.d['artifacts']; o=dict(format='receipt-1',execution=execution,project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
         inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     if worker_proof is not None:o['worker_proof']=worker_proof
-    exact=RB.owns(RUN.coordinator_mode(st))
-    if execution=='in-process-visual-finish' and not exact and not visual_finish_matches(st,worker_proof,o['files']):raise ValueError('exact visual finish receipt missing or wrong')
+    mode=RUN.coordinator_mode(st);exact=RB.owns(mode)
+    if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
+    if RUN.coordinator_execution(mode) in ('in-process-preview-media','in-process-visual-finish') and (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]):raise ValueError('exact private preview/visual worker execution mismatch')
+    if execution=='in-process-visual-finish' and not exact and not visual_finish_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact visual finish receipt missing or wrong')
     if execution=='in-process-preview-visual' and not preview_visual_matches(st,worker_proof,o['files']):raise ValueError('exact independent preview visual receipt missing or wrong')
-    if execution=='in-process-preview-media' and not preview_media_matches(st,worker_proof,o['files']):raise ValueError('exact private preview media receipt missing or wrong')
+    if execution=='in-process-preview-media' and not preview_media_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact private preview media receipt missing or wrong')
     if execution=='in-process-raster' and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',worker_proof['recipe_hash'])):raise ValueError('exact native raster recipe receipt missing')
     if execution in ('in-process-render','in-process-mux') and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('execution_receipt'),dict) or not isinstance(worker_proof.get('output'),dict)):raise ValueError('exact isolated media execution receipt missing')
     if execution=='in-process-mux' and RUN.coordinator_mode(st)=='optical-master' and not optical_master_matches(st,worker_proof,o['files']):raise ValueError('exact optical master execution receipt missing/wrong')
@@ -805,7 +851,6 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-component-materialization' and not component_materialization_matches(st,worker_proof,o['files']):raise ValueError('exact materialized component receipt missing or wrong')
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files']):raise ValueError('exact derived design-return receipt missing or wrong')
     if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
-    if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
     if execution=='in-process-metadata' and not RB.floor(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('metadata receipt does not speak of this run')
     if exact and (execution!=RUN.coordinator_execution(RUN.coordinator_mode(st)) or not RB.matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact worker receipt missing or wrong')
     mode=RUN.coordinator_mode(st)
@@ -881,9 +926,15 @@ def broken(m,i,st):
     exact=RB.owns(mode)
     if expected=='in-process-metadata' and not RB.floor(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):return 'broken','metadata receipt does not speak of the run that made this'
     if exact and (a.get('draft') or not RB.matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact worker receipt missing or wrong'
-    if expected=='in-process-visual-finish' and not exact and not visual_finish_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact visual finish receipt missing or wrong'
+    if expected in ('in-process-preview-media','in-process-visual-finish') and not exact:
+        try:
+            current=lambda rows:[{k:m.d['artifacts'][p['id']][k] for k in RB.PIN} for p in rows]
+            I=current(a['parents']);G=current(a.get('guard_parents',[]))
+            if a.get('draft') is not False or not RB.same(RB.roster(I),RB.roster(r['inputs'])) or not RB.same(RB.roster(G),RB.roster(r.get('guards',[]))):return 'broken','current preview/visual receipt input kind/version/guard differs'
+        except (KeyError,TypeError,ValueError):return 'broken','current preview/visual receipt source unavailable'
+    if expected=='in-process-visual-finish' and not exact and not visual_finish_matches(st,r.get('worker_proof'),r.get('files',{}),I,G):return 'broken','exact visual finish receipt missing or wrong'
     if expected=='in-process-preview-visual' and not preview_visual_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact independent preview visual receipt missing or wrong'
-    if expected=='in-process-preview-media' and not preview_media_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact private preview media receipt missing or wrong'
+    if expected=='in-process-preview-media' and not preview_media_matches(st,r.get('worker_proof'),r.get('files',{}),I,G):return 'broken','exact private preview media receipt missing or wrong'
     if expected=='in-process-raster' and (not isinstance(r.get('worker_proof'),dict) or not isinstance(r['worker_proof'].get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',r['worker_proof']['recipe_hash'])):return 'broken','native raster recipe receipt missing'
     if expected in ('in-process-render','in-process-mux'):
         w=r.get('worker_proof');o=w.get('output') if isinstance(w,dict) else None

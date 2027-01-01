@@ -11,7 +11,7 @@ from motion import preview_technical as T,preview_child as C,blender_preview_wor
 from finish import production_cel_worker as CW,production_cels as PC,native_guides as NG,native_guide_worker as GW
 from studio import media_authority as MA,signer as SG,role_output as RO
 ROOT=Path(__file__).resolve().parents[1];COMMAND='motion/preview_execution.py';MODE=T.RENDER;MODES=(MODE,*C.KINDS)
-RULES='native-preview-render-execution-1';READ_RULE='native-preview-readback-1';PATH='native-preview-render-execution.json'
+RULES='native-preview-render-execution-2';READ_RULE='native-preview-readback-2';PATH='native-preview-render-execution.json'
 SANDBOX=Path('/usr/bin/sandbox-exec');SSH=Path('/usr/bin/ssh-keygen');MAX_TIME=3600;MAX_OUTPUT=2_000_000_000;MAX_LOG=8*1024*1024;MAX_APP=4_000_000_000
 CHECKS=('exact_binary','exact_readonly_application_tree','readonly_job','signed_scope_verified','network_denied','outside_write_denied','only_blender_and_openssh_exec','bounded_process_group','actual_renderer_geometry_readback')
 SEEN={} # same-process actual supervised receipt; restart is explicit HOLD
@@ -189,7 +189,7 @@ def stage_render(m,root,project,selected,guards,output,declared,*,approved_media
     new=CW.snapshot_same(live,c,rec,selected,guards);MA.active(MODE);s2,v2=isolation_verified(new,bid);need(s2==scope and v2==review and new.verdict(pid,T.OWNER,T.OWNER_RULE)==owner,'backend isolation/owner changed during execution')
     raw=W.canon(document)+b'\n';BP.write_atomic(dest,document);need(BP.sha(dest)==W.sha(BP.canon(document)),'actual execution record changed')
     SEEN[witness_key(new,document)]=W.sha(BP.canon(document))
-    return dict(format=RULES,mode=MODE,output=dict(declared,sha256=BP.sha(dest)),execution_receipt=document,sidecar_directory=str(folder.relative_to(p)),provider_authorized=False,production_release=False)
+    return dict(format=RULES,mode=MODE,output=dict(declared,sha256=BP.sha(dest),bytes=dest.stat().st_size),selected=[PC.pin(rec[i][1]) for i in sorted(selected)],guards=[PC.pin(rec[i][1]) for i in sorted(guards)],execution_receipt=document,sidecar_directory=str(folder.relative_to(p)),provider_authorized=False,production_release=False)
 
 def source_current(c,m,rec,a):
     pid=NG.CEL.one(a,rec,T.KIND);bid=NG.CEL.one(a,rec,T.BACKEND);need(set(PC.selected(a))=={pid,bid} and not a.get('draft'),'wrong exact execution parent scope')
@@ -233,7 +233,7 @@ def stage_readback(m,root,project,selected,guards,output,declared,*,approved_med
     mode=declared['kind'];need(mode in C.KINDS and approved_media is True,'actual typed media copy requires signed stage');MA.active(mode);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     a=dict(parents=[dict(id=i) for i in selected],guard_parents=[dict(id=i) for i in guards]);src,r=material_source(c,live,rec,a,declared);raw=src.read_bytes();need(W.sha(raw)==r['sha256'],'source readback changed');CW.snapshot_same(live,c,rec,selected,guards);MA.active(mode);CW.attempt_folder(live,p);W.atomic_output(p,{declared['path']:raw});dest=p/declared['path']
     need(bytes_hash(dest,MAX_OUTPUT)==r['sha256'],'readback copy changed');CW.snapshot_same(live,c,rec,selected,guards);MA.active(mode)
-    return dict(format=READ_RULE,mode=mode,output=dict(declared,sha256=r['sha256']),source_sha256=r['sha256'],provider_authorized=False,production_release=False)
+    return dict(format=READ_RULE,mode=mode,output=dict(declared,sha256=r['sha256'],bytes=len(raw)),selected=[PC.pin(rec[i][1]) for i in sorted(selected)],guards=[PC.pin(rec[i][1]) for i in sorted(guards)],source_sha256=r['sha256'],provider_authorized=False,production_release=False)
 
 def readback_gate(c):
     try:
@@ -248,4 +248,4 @@ def readback_gate(c):
         return row(c,'PVX-02','PASS','exact typed immutable actual isolated readback bytes, same current plan/execution, no observed art claim',units=[str(a['frames'][0])],version=READ_RULE)
     except (Exception,SystemExit) as e:return row(c,'PVX-02','FAIL',str(e),version=READ_RULE)
 
-REGISTRY=[dict(id=i,family='preview-execution',purpose=p,applies_to=['studio'],inputs=[T.KIND,T.BACKEND,MODE,*C.KINDS],unit='item',tolerance='exact signed owner and independent actual backend scope, immutable bytes and current process proof',tolerance_source='isolated Blender child/readback and ordinary registered receipt',department='layout',severity='blocking',checker='motion/preview_execution.py:'+fn,controls=[],faults=['preview_execution:test_closed_scope_no_media','preview_execution:test_roster_and_backend_faults'],note='Actual Blender launch and independent isolation enrollment intentionally not tested; no media under owner build hold') for i,p,fn in [('PVX-01','current actual isolated Blender execution and exact frame scope','execution_gate'),('PVX-02','current actual isolated typed readback identity','readback_gate')]]
+REGISTRY=[dict(id=i,family='preview-execution',purpose=p,applies_to=['studio'],inputs=[T.KIND,T.BACKEND,MODE,*C.KINDS],unit='item',tolerance='exact signed owner and independent actual backend scope, immutable bytes and current process proof',tolerance_source='isolated Blender child/readback and ordinary registered receipt',department='layout',severity='blocking',checker='motion/preview_execution.py:'+fn,controls=[],faults=['preview_execution:test_closed_scope_no_media','preview_execution:test_roster_and_backend_faults','preview_visual_receipt_scope:test_exact_private_readback_and_visual_receipt_classes'],note='Actual Blender launch and independent isolation enrollment intentionally not tested; no media under owner build hold') for i,p,fn in [('PVX-01','current actual isolated Blender execution and exact frame scope','execution_gate'),('PVX-02','current actual isolated typed readback identity','readback_gate')]]

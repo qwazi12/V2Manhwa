@@ -208,8 +208,8 @@ class Order(unittest.TestCase):
         S=[dict(id=i,kind=k,version=1,fp=h(i),sha256=h(k)) for i,k in zip(ids,K)];F={o['path']:dict(sha256=h('out'),bytes=3)}
         w=dict(format=OA.RECIPE_RULE,mode=OA.RECIPE,release=False,provider_authorized=False,selected=S,guards=[],output=dict(o,sha256=h('out'),bytes=3))
         st=lambda x:dict(id='s',run=['{py}','render/ordinary_auxiliary.py',OA.RECIPE],inputs=x,makes=[o])
-        self.assertTrue(L.visual_finish_matches(st(ids),w,F));self.assertTrue(L.visual_finish_matches(st(ids[::-1]),w,F))
-        self.assertFalse(L.visual_finish_matches(st(ids[:-1]+['stranger']),w,F));self.assertFalse(L.visual_finish_matches(st(ids[:-1]),w,F))
+        self.assertTrue(L.visual_finish_matches(st(ids),w,F,S,[]));self.assertTrue(L.visual_finish_matches(st(ids[::-1]),w,F,S,[]))
+        self.assertFalse(L.visual_finish_matches(st(ids[:-1]+['stranger']),w,F,S,[]));self.assertFalse(L.visual_finish_matches(st(ids[:-1]),w,F,S,[]))
 
 class Floor(unittest.TestCase):
     """187 metadata steps had a completion record nobody read: an empty one, or one naming another step's file, was published and passed on every later read.
