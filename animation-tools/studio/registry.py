@@ -83,6 +83,7 @@ SUITES = {
     'f_cel_review_identity':'regress/f_cel_review_identity.py',
     'native_asset_coverage':'regress/native_asset_coverage.py',
     'native_role_selection':'regress/native_role_selection.py',
+    'native_role_source_route':'regress/native_role_source_route.py',
     'native_motion_coverage':'regress/native_motion_coverage.py',
     'f_cel_picture_review_work_order':'regress/f_cel_picture_review_work_order.py',
     'source_backed_render_declarations':'regress/source_backed_render_declarations.py',
