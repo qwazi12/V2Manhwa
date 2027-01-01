@@ -30,7 +30,7 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path: sys.path.insert(0,str(HERE.parent))
 if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
-from studio import run as RUN, policy as PL
+from studio import run as RUN, policy as PL, receipt_binding as RB
 from manifest import Manifest,sha,gates_for,fingerprint,record_fingerprint,dependency_refs
 sys.path.append(str(HERE.parent/'gates'))
 from rendered import finding as _finding,stamp_all
@@ -413,7 +413,7 @@ def visual_finish_matches(st,w,files):
         from render import ordinary_auxiliary as OA
         if mode in OA.MODES:
             OA.declaration(mode,o);OA.role_set([p["kind"] for p in w["selected"]],mode)
-            if w["format"]!=(OA.RECIPE_RULE if mode==OA.RECIPE else OA.PAINT_RULE) or [p["id"] for p in w["selected"]]!=st["inputs"]:return False
+            if w["format"]!=(OA.RECIPE_RULE if mode==OA.RECIPE else OA.PAINT_RULE) or [p["id"] for p in w["selected"]]!=sorted(st["inputs"]):return False
         elif mode in NRA.MODES:NRA.declaration(mode,o)
         else:(VV if mode=='visual-video' else OR).declaration(o)
         return w['mode']==mode and w['release'] is False and w['provider_authorized'] is False and w['output']['id']==o['id'] and w['output']['kind']==o['kind'] and w['output']['path']==o['path'] and w['output']['sha256']==files[o['path']]['sha256'] and set(files)=={o['path']}
@@ -673,11 +673,12 @@ def optical_reference_request_matches(st,w,files,inputs,guards):
 
 def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess',worker_proof=None):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
-    if execution not in ('in-process-visual-finish','in-process-preview-visual','in-process-preview-media','subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound','in-process-design-return','in-process-component-materialization','in-process-design-view','in-process-depth-rank','in-process-environment-metadata'):raise ValueError('unknown execution receipt')
+    if execution not in ('in-process-visual-finish','in-process-preview-visual','in-process-preview-media','subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound','in-process-design-return','in-process-component-materialization','in-process-design-view','in-process-depth-rank','in-process-environment-metadata',*RB.PRIVATE):raise ValueError('unknown execution receipt')
     A=m.d['artifacts']; o=dict(format='receipt-1',execution=execution,project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
         inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     if worker_proof is not None:o['worker_proof']=worker_proof
-    if execution=='in-process-visual-finish' and not visual_finish_matches(st,worker_proof,o['files']):raise ValueError('exact visual finish receipt missing or wrong')
+    exact=RB.owns(RUN.coordinator_mode(st))
+    if execution=='in-process-visual-finish' and not exact and not visual_finish_matches(st,worker_proof,o['files']):raise ValueError('exact visual finish receipt missing or wrong')
     if execution=='in-process-preview-visual' and not preview_visual_matches(st,worker_proof,o['files']):raise ValueError('exact independent preview visual receipt missing or wrong')
     if execution=='in-process-preview-media' and not preview_media_matches(st,worker_proof,o['files']):raise ValueError('exact private preview media receipt missing or wrong')
     if execution=='in-process-raster' and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',worker_proof['recipe_hash'])):raise ValueError('exact native raster recipe receipt missing')
@@ -692,6 +693,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files']):raise ValueError('exact derived design-return receipt missing or wrong')
     if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
+    if exact and (execution!=RUN.coordinator_execution(RUN.coordinator_mode(st)) or not RB.matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact worker receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_FRAME_PROOF and (execution!='in-process-metadata' or not supplied_frame_proof_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied frame proof receipt missing or wrong')
     if RUN.coordinator_mode(st) in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (execution!='in-process-metadata' or not supplied_projection_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied projection receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (execution!='in-process-metadata' or not supplied_background_plate_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied plate materialization receipt missing or wrong')
@@ -745,7 +747,9 @@ def broken(m,i,st):
     if mode==RUN.OPTICAL_VIEW_REQUEST_MODE and (a.get('draft') or not optical_view_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'
     if mode==RUN.OPTICAL_REFERENCE_REQUEST_MODE and (a.get('draft') or not optical_reference_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'
     if mode in RUN.PRECIP_MODES and (not a.get('draft') or not precipitation_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact diagnostic precipitation receipt/selected/guard scope missing or wrong'
-    if expected=='in-process-visual-finish' and not visual_finish_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact visual finish receipt missing or wrong'
+    exact=RB.owns(mode)
+    if exact and (a.get('draft') or not RB.matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact worker receipt missing or wrong'
+    if expected=='in-process-visual-finish' and not exact and not visual_finish_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact visual finish receipt missing or wrong'
     if expected=='in-process-preview-visual' and not preview_visual_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact independent preview visual receipt missing or wrong'
     if expected=='in-process-preview-media' and not preview_media_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact private preview media receipt missing or wrong'
     if expected=='in-process-raster' and (not isinstance(r.get('worker_proof'),dict) or not isinstance(r['worker_proof'].get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',r['worker_proof']['recipe_hash'])):return 'broken','native raster recipe receipt missing'
