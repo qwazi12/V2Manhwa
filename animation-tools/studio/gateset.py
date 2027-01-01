@@ -136,7 +136,7 @@ WORLDPLAN=NATIVE+['world/approved_world_compile.py','world/source_proof.py','wor
 ARTPOSE=['assets/articulation_amodal_intake.py','assets/articulation_acquisition.py','studio/media_authority.py','assets/articulation_observer.py','assets/articulation_raster.py','assets/articulation_pipeline.py','assets/rig_successors.py','character/articulation.py','character/assembly.py','character/parts.py','character/skeleton.py','character/sheet.py','character/common.py','assets/design_paths.py','studio/observer.py','studio/observe.py','studio/source_routes.py','finish/production_cels.py','studio/manifest.py','studio/signer.py']
 PACK=['assets/historical_character_observation.py','assets/historical_character_readoption.py','assets/historical_character_archive.py','assets/component_jobs.py','finish/mouth_source_requirements.py','studio/media_authority.py','assets/pack_gate.py','assets/rig_successors.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py','assets/component_catalog.py']+ORIG
 PREVIEW=['motion/preview_proof.py','motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','studio/manager.py','grey3d/motion3_clock.py','gates/rendered.py','studio/manifest.py','studio/signer.py']
-CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
+CELCODE=['finish/cel_performance_binding.py','finish/performance_exposure.py','finish/mouth_frame_proof.py','finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
 def cel_independent_observer_gate(c):
     from finish import cel_independent_observer as CIO
     return CIO.gate(c)

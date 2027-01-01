@@ -15,7 +15,7 @@ from manifest import Manifest
 from assets import pack_gate as PG,pack as PK
 import xsheet as XS,layerplan as LP,rendered as RD
 
-RULES='cel-record-2'
+RULES='cel-record-3'
 JOBS='native-cel-jobs-1'
 RETURNS='native-cel-returns-1'
 MODEL='painter-model-1'
@@ -157,7 +157,10 @@ def derive(c,m,rec,a):
     ids={r:one(a,rec,k) for r,k in ROLES.items()}
     data={r:read(rec[i][0]) for r,i in ids.items()}
     M,C,X,P=(data[k] for k in ('motion','camera','xsheet','plan'))
-    sid,shots=data_format(a,rec,'shots-1')
+    typed_shots=direct(a,rec,'shot-plan');need(len(typed_shots)<=1,'ambiguous exact typed shot plan')
+    if typed_shots:
+        sid=typed_shots[0];shots=read(rec[sid][0]);need(shots.get('format')=='shots-1','wrong typed native shot plan format')
+    else:sid,shots=data_format(a,rec,'shots-1')
     mid,model=data_format(a,rec,MODEL)
     need(set(model)=={'format','provider','model','version','adapter'} and
          all(isinstance(model[k],str) and model[k].strip() for k in ('provider','model','version','adapter')),
@@ -168,6 +171,15 @@ def derive(c,m,rec,a):
     require_parent(rec[ids['plan']][1],[ids[k] for k in ('motion','camera','xsheet')],'layer plan')
     identity=actor_scope(c,m,rec,ids["motion"],M)
     packs=available_packs(c,m,a,rec,M,identity)
+    semantic=None;source_pin=None;semantic_rigs={};camera_rows={}
+    if identity:
+        from finish import cel_performance_binding as CB
+        CB.hold(bool(typed_shots),'canonical native paint work requires exact current typed shot-plan; raw diagnostic shots cannot substitute')
+        from character import skeleton as SK
+        pi=direct(rec[ids['motion']][1],rec,'plan-2');need(len(pi)==1,'exact current selected source plan required for native paint semantics')
+        source_pin=pin(rec[pi[0]][1]);semantic=CB.source_grid(read(rec[pi[0]][0]),M,X,shots)
+        semantic_rigs={actor:SK.Skeleton(read(rec[v[2]][0])) for actor,v in packs.items()}
+        camera_rows={(shot,r['i']):r for shot,rows in C['samples'].items() for r in rows}
     S={actor:read(rec[kid][0]) for actor,(_,_,kid) in packs.items()}
     hs={actor:rec[kid][1]['sha256'] for actor,(_,_,kid) in packs.items()}
     require_parent(rec[ids['motion']][1],[v[2] for v in packs.values()],'motion')
@@ -181,7 +193,7 @@ def derive(c,m,rec,a):
     proj=RD.Plan(P,M,C)
     body={actor:{p['part']:p for p in d['body']} for actor,(_,d,_) in packs.items()}
     layers=[v for v in P['layers'] if v['kind']=='part']
-    result={}
+    result={};performance_cache={}
     for rate,E in sorted(P['expected'].items()):
         rows=X['rates'][rate]['frames']
         for e,x in zip(E,rows):
@@ -201,6 +213,10 @@ def derive(c,m,rec,a):
                     state=state,expected=q,geometry=geo,camera=cam.tolist(),canvas=[W,H],
                     design=pin(rec[packs[actor][0]][1]),part_art=pb['art'],material=pb['material'],source_views_sha256=digest(packs[actor][1]['source_views']),
                     painter_model=pin(rec[mid][1]),disposition='TRANSPARENT_ONLY' if state in ('absent','out') else 'PAINT_CANDIDATE')
+                if semantic is not None and CB.roles(part) is not None and job_body['disposition']!='TRANSPARENT_ONLY':
+                    key=(actor,CB.roles(part),shot,i,drawn,job_body['drawing'])
+                    if key not in performance_cache:performance_cache[key]=CB.attach(semantic,source_pin,job_body,packs[actor][1],semantic_rigs[actor],M,camera_rows[(shot,i)],identity)
+                    job_body['source_performance']=performance_cache[key]
                 ident=digest(job_body)
                 if ident not in result:
                     need(len(result)<MAX_JOBS,'job budget exceeded')
@@ -293,6 +309,7 @@ def inspect_returns(c):
         if measured['visible_pixels']:
             h=measured['decoded_bgra_sha256']
             scope={k:j[k] for k in ('actor','side','part','shot','drawn_i','drawing','state','geometry','camera','expected','design')}
+            if 'source_performance' in j:scope['source_performance']={k:v for k,v in j['source_performance'].items() if k!='source_grid_i'}
             need(h not in pixel_uses or same(pixel_uses[h],scope),'same nonempty pixels reused for another actor/part/drawing/projection')
             pixel_uses[h]=scope
         rows.append(dict(job=j['id'],cel=pin(b),measurements=measured))
@@ -306,8 +323,10 @@ def finding(c,rule,v,msg,units,kind='measured'):
                 expected='exact registered draft cel preparation; independent artistic review and provider authority separate',
                 evidence=dict(kind=kind,source='live registered input and deterministic replay',artifact=c.id,sha256=a.get('sha256'),version=a.get('version'),fingerprint=a.get('fp'),checker='finish/cel_on_record.py',checker_version=RULES))
 def jobs_gate(c):
+    from finish.production_cels import Hold
     try:
         q=make_jobs(c);need(same(read(c.file),q),'job file differs from exact re-derivation')
+    except Hold as e:return [finding(c,'CELR-01','NEEDS REVIEW',str(e)[:300],[c.id],'declared')]
     except (Exception,SystemExit) as e:return [finding(c,'CELR-01','FAIL',str(e)[:300],[c.id])]
     return [finding(c,'CELR-01','PASS',f"{len(q['jobs'])} exact native sample/part work orders",[j['id'] for j in q['jobs']]),
             finding(c,'CELR-03','NEEDS REVIEW','numeric guides and signed design inputs do not authorize drawing, prove source likeness or approve production art',[c.id],'declared')]
@@ -320,6 +339,6 @@ def returns_gate(c):
     return out
 
 REGISTRY=[
-    dict(id='CELR-01',family='cel-record',purpose='exact current signed design and native sample job derivation',applies_to=['studio'],inputs=['cel-job-set','motion','camera','xsheet','picture-plan','asset-pack'],unit='job',tolerance='exact',tolerance_source='native layerplan and exposure replay',department='drawing',severity='blocking',controls=['cel_on_record:test_control','adopted_cel_identity:test_two_exact_same_shape_roles'],faults=['cel_on_record:test_forged_job','adopted_cel_identity:test_swapped_same_shape_identity','adopted_cel_identity:test_selected_chain_not_guard_or_detached','adopted_cel_identity:test_swapped_pack_and_state'],checker='finish/cel_on_record.py:jobs_gate'),
+    dict(id='CELR-01',family='cel-record',purpose='exact current signed design and native sample job derivation',applies_to=['studio'],inputs=['cel-job-set','motion','camera','xsheet','picture-plan','asset-pack'],unit='job',tolerance='exact',tolerance_source='native layerplan and exposure replay',department='drawing',severity='blocking',controls=['cel_on_record:test_control','adopted_cel_identity:test_two_exact_same_shape_roles'],faults=['cel_on_record:test_forged_job','f_cel_performance_binding:test_actual_cel_derive_prepaint_binding','f_cel_performance_binding:test_exact_native_semantic_head_and_high_rate_hold','adopted_cel_identity:test_swapped_same_shape_identity','adopted_cel_identity:test_selected_chain_not_guard_or_detached','adopted_cel_identity:test_swapped_pack_and_state'],checker='finish/cel_on_record.py:jobs_gate'),
     dict(id='CELR-02',family='cel-record',purpose='current scoped raster alpha and declared exact painter receipt',applies_to=['studio'],inputs=['cel-return-set','cel-job-set','cel-candidate','painter-cel-receipt-1'],unit='job',tolerance='exact identity and no detached paint',tolerance_source='registered hashes and numeric capsule guide',department='drawing',severity='blocking',controls=['cel_on_record:test_control'],faults=['cel_on_record:test_wrong_actor','cel_on_record:test_wrong_model'],checker='finish/cel_on_record.py:returns_gate'),
     dict(id='CELR-03',family='cel-record',purpose='production visual/fidelity and execution authority remain unproved',applies_to=['asset','body-part','frame'],inputs=['cel-job-set','cel-return-set'],unit='job',tolerance='not measured',tolerance_source='independent observations necessary',department='drawing',severity='blocking',controls=['cel_on_record:test_control'],faults=['cel_on_record:test_control'],checker='finish/cel_on_record.py:returns_gate')]

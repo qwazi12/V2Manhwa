@@ -16,7 +16,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
 from manifest import Manifest,dependency_refs,guard,Blocked
 from assets import pack_gate as PG
 from finish import cel_on_record as CEL,cel_visual_review as CVR,cel_join_qc as CJ,art_dispatch as AD
-RULES='production-cels-5'
+RULES='production-cels-6'
 JOB_KIND='production-cel-job-set';JOB_FORMAT='production-cel-jobs-1'
 DELIVERY_KIND='production-cel-delivery';DELIVERY_FORMAT='production-cel-delivery-1'
 RAW_KIND='production-art-raw';CEL_KIND='production-cel';RETURN_KIND='production-cel-return-set';RETURN_FORMAT='production-cel-returns-1'
@@ -398,6 +398,7 @@ def inspect_returns(c):
         approved(c,m,[i])
         if measure['visible_pixels']:
             h=measure['decoded_bgra_sha256'];scope={k:j[k] for k in ('actor','side','part','shot','drawn_i','drawing','state','geometry','camera','expected','design')}
+            if 'source_performance' in j:scope['source_performance']={k:v for k,v in j['source_performance'].items() if k!='source_grid_i'}
             need(h not in pix or same(pix[h],scope),'same nonempty pixels reused across actor/part/pose/camera')
             pix[h]=scope
         rows[j['id']]=(j,b,measure,p)
