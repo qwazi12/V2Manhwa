@@ -61,8 +61,8 @@ POLICY=dict(
  gates={
   'mouth-source-requirements':{'mouth-source-requirements':'mouth-source-requirements-1'},
   'optical-mouth-coverage':{'optical-mouth-coverage':'optical-mouth-coverage-2'},
-  'optical-face-hand-coverage':{'optical-face-hand-coverage':'optical-face-hand-coverage-2'},
-  'face-hand-frame-proof':{'face-hand-frame-proof':'face-hand-frame-proof-4'},
+  'optical-face-hand-coverage':{'optical-face-hand-coverage':'optical-face-hand-coverage-3'},
+  'face-hand-frame-proof':{'face-hand-frame-proof':'face-hand-frame-proof-5'},
   'face-hand-coverage':{'face-hand-coverage':'face-hand-coverage-1'},
   'speech-mouth-frame-proof':{'mouth-frame-proof':'speech-mouth-frame-proof-3'},
   'speech-mouth-coverage':{'mouth-coverage':'speech-mouth-coverage-1'},

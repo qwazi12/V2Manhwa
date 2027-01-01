@@ -734,6 +734,8 @@ for _gate_map in ROUTES.values():
         if 'finish/mouth_frame_proof.py' in _files:
             for _dep in ('render/native_layer_provenance.py','render/raster_provenance.py','finish/semantic_raster_binding.py','render/proof_on_record.py','render/request.py','render/native_render_assets.py','render/bloodshot_layers.py'):
                 if _dep not in _files:_files.append(_dep)
+        if any(x in _files for x in ('finish/face_hand_proof.py','finish/optical_face_hand.py','render/ordinary_prop_actor_semantics.py')) and 'finish/final_attachment_evidence.py' not in _files:
+            _files.append('finish/final_attachment_evidence.py')
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken
