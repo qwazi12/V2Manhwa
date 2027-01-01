@@ -1852,6 +1852,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         result['native_physical_absent_scopes']=mn
         if scene:
             result['native_scene_out_of_lane_findings']=out_of_lane
+            result['native_scene_unbound_findings']=[f for f in raw_findings if SRS.current_finding_artifact(m,f) is None]
             result['native_scene_global_composition_verified']=False # local coverage cannot prove whole-source delivery
 
         if 'native_final_nonobligations' in plan:result['native_final_nonobligations']=plan['native_final_nonobligations']

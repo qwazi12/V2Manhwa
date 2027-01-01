@@ -179,7 +179,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
     if not plan_decls:return out
     out['applicable']=True
     def issue(about,why,role='plan',code='NOT ON RECORD'):
-        out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role=role))
+        out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role={'layout':'plan','stage':'movement','actor-binding':'asset','native-obligation-intent':'film'}.get(role,role)))
     try:
         need(m.source_ok(),'current exact owner source grant required for source-local lane selection')
         need(all(p[1]==OP.declaration(i) and not p[0].get('diagnostic') for i,p in plan_decls.items()),'foreign ordinary local plan output declaration')
@@ -297,15 +297,18 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         out.update(scope=None,roles={},source_roles={},projection_rate=None);out.pop('file_ids',None);out.pop('local_story',None)
         issue('scene-production',e);return out
 
+def current_finding_artifact(m,f):
+    e=f.get('evidence',{}) if isinstance(f,dict) else {};i=e.get('artifact') if isinstance(e,dict) else None;a=m.d['artifacts'].get(i)
+    return i if a is not None and (e.get('version'),e.get('fingerprint'),e.get('sha256'))==(a['version'],a['fp'],a['sha256']) else None
+
 def split_findings(m,selection,findings):
     """Separate only exact current named artifact findings of other lanes.
     Unknown, unbound, malformed, stale and shared-source rows stay visible.
     Global/invalid scopes always retain all raw findings.
     """
     if selection.get('scope') not in ('local-construction','pre-local-construction'):return list(findings),[]
-    scope=set(selection['file_ids']);A=m.d['artifacts'];local=[];other=[]
+    scope=set(selection['file_ids']);local=[];other=[]
     for f in findings:
-        e=f.get('evidence',{}) if isinstance(f,dict) else {};i=e.get('artifact') if isinstance(e,dict) else None;a=A.get(i)
-        current=a is not None and (e.get('version'),e.get('fingerprint'),e.get('sha256'))==(a['version'],a['fp'],a['sha256'])
-        (other if current and i not in scope else local).append(f)
+        i=current_finding_artifact(m,f)
+        (other if i is not None and i not in scope else local).append(f)
     return local,other

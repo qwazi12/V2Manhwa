@@ -34,6 +34,22 @@ OWNERS={
  'adaptive-geometry-review':(('adaptive-geometry-review',),'adaptive-geometry-review-1',('geometry-review','adaptive-metric-owner','adaptive-metric-source-review')),
  'design-job-set':(('design-jobs',),'design-job-set-1',('design-jobs',)),
 }
+# Exact source-local documentary records only. Ordinary body/rig/
+# art/picture/exposure, metric-layout, stage and motion are NOT in this
+# metadata table. A local ordinary plan is an explicit signed original
+# source projection, not an independently authored live local reader.
+LOCAL_OWNERS={
+ 'typed-scene-asset-source-authority':(('typed-scene-asset-source-authority',),'typed-scene-asset-source-authority-1',('source-context',)),
+ 'typed-scene-design-work-orders':(('typed-scene-design-work-orders',),'typed-scene-design-work-orders-1',('source-design-work',)),
+ 'typed-scene-local-metric-work-orders':(('typed-scene-local-metric-work-orders',),'typed-scene-local-metric-work-orders-1',('local-metric-work',)),
+ 'typed-scene-local-metric-review':(('typed-scene-local-metric-review',),'typed-scene-local-metric-review-1',('local-metric-review-data','scene-local-metric-owner','scene-local-metric-reviewer')),
+ 'approved-typed-scene-local-metric-return':(('approved-typed-scene-local-metric-return',),'approved-typed-scene-local-metric-return-1',('local-metric-return',)),
+ 'typed-scene-runtime-plan-review':(('typed-scene-runtime-plan-review',),'typed-scene-runtime-plan-review-1',('runtime-plan-review-data','scene-runtime-source-owner','scene-runtime-source-reviewer')),
+ 'approved-typed-scene-runtime-plan':(('approved-typed-scene-runtime-plan',),'approved-typed-scene-runtime-plan-1',('runtime-plan',)),
+ 'approved-typed-scene-runtime-stage':(('approved-typed-scene-runtime-stage',),'approved-typed-scene-runtime-stage-1',('runtime-stage',)),
+ 'approved-scene-local-audio-intent':(('approved-scene-local-audio-intent',),'approved-scene-local-audio-intent-1',('scene-local-audio-intent',)),
+ 'plan-2':(('approved-scene-ordinary-plan',),'plan-2',('plan',)),
+}
 # Exact source-only constructors; no physical layout, art, motion or final.
 SOURCE_ONLY={
  'source-continuity-requirements':('plan-2',),
@@ -48,13 +64,14 @@ PRE_ART_RULES={'timeline/TL-03','timeline/TL-05','coverage/COV-04','CAT-COV-02',
 def need(ok,why):
     if not ok:raise ValueError(why)
 
-def declared(m,project,files,policy,i):
+def declared(m,project,files,policy,i,*,local_scope=None,witness=None):
     from studio import run as RUN
     from motion import worker as W
     import gateset as GS
     a=m.d['artifacts'][i];kind=a['kind']
     if kind in NNC.GIVEN:return NNC.declared_given(m,project,RUN.R,files,policy,i)
-    modes,fmt,gates=(NNC.GENERATED if kind in NNC.GENERATED else OWNERS)[kind]
+    local=bool(local_scope and local_scope.get('scope') in ('local-construction','pre-local-construction') and i in local_scope.get('file_ids',[]) and kind in LOCAL_OWNERS)
+    modes,fmt,gates=(LOCAL_OWNERS if local else NNC.GENERATED if kind in NNC.GENERATED else OWNERS)[kind]
     need(i in files and not files[i]['stale'] and a['draft'] is False and files[i]['kind']==kind,'typed metadata is draft, missing or stale')
     hits=[(st,o) for st in project.get('stages',[]) for o in st.get('makes',[]) if o.get('id')==i]
     need(len(hits)==1,'typed metadata has no unique exact closed declaration');st,out=hits[0]
@@ -74,10 +91,36 @@ def declared(m,project,files,policy,i):
         # requires live provenance for every ordinary stage output.
         need((m.root/out['path']).resolve()==p.resolve(),'typed metadata not current declared output')
     need(p.is_file(),'typed metadata missing current output')
-    d=W.exact_json(m.file(i).read_bytes(),'exact typed native coverage metadata')
+    if local:
+        # Every local private metadata exemption requires actual current
+        # ordinary provenance, all policy verdicts and the separately signed
+        # source role including exact independent current machine witness.
+        from studio import media_authority as MA,lineage
+        need(lineage.proven(m,i,st) and m.source_ok() and not m.own(i,policy) and not m.unwitnessed([i],policy,witness or GS.witness(m)),'source-local metadata receipt or live policy/human witness missing')
+        from contextlib import nullcontext
+        # The original source-only authority/work stages are not private
+        # media read modes. All other local documentary roles require the
+        # separately signed exact private scope; no generic nonmedia bypass.
+        need(mode in RUN.MEDIA_MODES or mode in ('typed-scene-asset-source-authority','typed-scene-design-work-orders'),'unrecognized local documentary source mode')
+        with (MA.stage_scope(m,project,mode,out) if mode in RUN.MEDIA_MODES else nullcontext()):
+            d=W.exact_json(m.file(i).read_bytes(),'exact source-local documentary metadata')
+            if kind=='typed-scene-local-metric-review':
+                from motion import scene_local_metric as L
+                L.verify_reviews(m,a,d)
+            elif kind=='typed-scene-runtime-plan-review':
+                from motion import scene_runtime as T
+                T.verified(m,a,d)
+            elif kind=='plan-2':
+                from studio import scene_ordinary_plan as OP
+                need(mode==OP.MODE and local_scope.get('scope')=='local-construction' and local_scope['roles'].get('plan')==i and W.sha(W.canon(d))==a['sha256'] and d['reader']['recorded_as']=='fixture' and d['reader']['review'] is None and d['source']==local_scope['local_story'][0] and d['reader']['source_sha256']==local_scope['local_story'][1]['source_sha256'],'foreign local ordinary projected source or review')
+            else:
+                event=d.get('source_event')
+                if kind=='approved-typed-scene-runtime-plan':event=d['scope']['source_event']
+                need(event==m.d['source']['event'],'foreign exact current source-local documentary grant')
+    else:d=W.exact_json(m.file(i).read_bytes(),'exact typed native coverage metadata')
     need(isinstance(d,dict) and d.get('format')==fmt,'wrong canonical metadata format')
     if kind in ('reader-commitment-set','reader-reveal-set'):need(d.get('kind')==kind,'wrong typed reader protocol phase')
-    if kind=='plan-2':need(d.get('reader',{}).get('recorded_as')=='live' and not d.get('unresolved'),'unapproved/unresolved plan not native source coverage')
+    if kind=='plan-2':need((local or d.get('reader',{}).get('recorded_as')=='live') and not d.get('unresolved'),'unapproved/unresolved plan not native source coverage')
     # Missing/invented policy gate cannot become a metadata exemption.
     q=policy['gates'].get(kind,{})
     need(set(q)==set(gates) and all(type(v) is str and v and not v.startswith('not-') for v in q.values()),'wrong exact native metadata policy gate roster')
@@ -120,10 +163,14 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
     for st in project.get('stages',[]):
         try:modes.add(RUN.coordinator_mode(st))
         except (ValueError,TypeError,KeyError):pass
-    if not {'normalize-source','compile-plan'}<=modes:
+    from studio import scene_production_roles as SRS
+    scope=pack.get('native_role_selection',{})
+    local=scope.get('format')==SRS.RULES and scope.get('scope') in ('local-construction','pre-local-construction') and {'normalize-source','approved-scene-ordinary-plan'}<=modes
+    if not local and not {'normalize-source','compile-plan'}<=modes:
         return dict(pack=pack,findings=list(findings),policy_rows=[],owned={},policy_blockers=[],pre_art_plan=None)
+
     narration_kinds=set(NNC.GENERATED)|set(NNC.GIVEN) if NNC.scope(project) else set()
-    active={i:r for i,r in m.d['artifacts'].items() if r['kind'] in OWNERS or r['kind'] in narration_kinds}
+    active={i:r for i,r in m.d['artifacts'].items() if (not local or i in pack['files']) and (r['kind'] in OWNERS or r['kind'] in narration_kinds or local and r['kind'] in LOCAL_OWNERS)}
     owned={};issues=[];source_grant=False
     try:source_grant=m.source_ok()
     except (Exception,SystemExit):pass
@@ -132,7 +179,7 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
         # not validated do not silently drop a single legacy asset finding.
         try:
             need(source_grant,'current owner-authorized source scope required')
-            owned[i]=declared(m,project,pack['files'],policy,i)
+            owned[i]=declared(m,project,pack['files'],policy,i,local_scope=scope if local else None,witness=witness)
         except (ValueError,KeyError,TypeError,OSError,AttributeError) as e:
             if i in far and a['draft'] is False:issues.append(dict(code='NATIVE RECORD SCOPE HOLD',artifact=i,gate='coverage',detail=str(e)[:240]))
     # Retain any explicitly declared coverage-file asset semantics; only the
