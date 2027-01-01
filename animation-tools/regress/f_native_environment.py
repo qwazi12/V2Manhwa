@@ -60,7 +60,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(RUN.coordinator_mode(st),mode)
             self.assertIn(mode,RUN.MEDIA_MODES);self.assertIn(mode,RUN.PRIVATE_GATE_READ_MODES)
             with self.assertRaises(APP.Held):APP.verify_data_graph({'stages':[st]})
-            st['inputs']=[] 
+            st['inputs']=[]
             with self.assertRaises(ValueError):RUN.coordinator_mode(st)
     def test_no_read_without_media_scope(self):
         with patch.object(S.CW,'selected_tree') as selected,patch.object(S.MA,'active') as active:
