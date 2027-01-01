@@ -29,7 +29,7 @@ class Tests(unittest.TestCase):
     def test_exact_gate_and_independent_art_hold(self):
         for k,g in ((PR.CAL,'calibration-data'),(PR.PLAN,'pose-raster-plan'),(AP.LAYER,'pose-layer'),(AP.PICTURE,'pose-picture'),(PR.RENDER_MASK,'renderer-mask')):
             r=GS.routed(k,g);self.assertIn('assets/articulation_raster.py',r[1]);self.assertIn(('assets/articulation_raster.py','gate'),REG.reach([r[0]],r[1]))
-        for k in (AP.MASK,AP.OBS):self.assertEqual(PL.POLICY['gates'][k],{'production':'not-built'});self.assertIsNone(GS.routed(k,'production'))
+        for k in (AP.MASK,):self.assertEqual(PL.POLICY['gates'][k],{'production':'not-built'});self.assertIsNone(GS.routed(k,'production'))
         self.assertNotEqual(PR.RENDER_MASK,AP.MASK)
     def test_actual_signed_reviewer_source_calibration_no_source_root(self):
         with tempfile.TemporaryDirectory() as t:

@@ -67,6 +67,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i','fps'},'exact actor shadow rate and native tick required')
         o=dict(id=params['output_id'],kind=ASG.KIND,path=ASG.path_for(params['output_id'],str(params['fps']),params['i']),shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
         ASG.declaration(o);return RUN.ACTOR_SHADOW_WORKER,'lighting',[o]
+    if mode in RUN.POSE_OBSERVER_MODES:
+        from assets import articulation_observer as AO
+        need(set(params)=={'output_id','job'},'exact independent observer pose/group job required')
+        return RUN.POSE_OBSERVER_WORKER,'character-design',[AO.declaration(mode,params['output_id'],params['job'])]
     if mode==RUN.ENV_RANK_MODE:
         from render import environment_rank_layers as ERL
         need(set(params)=={'output_id','shot','i'},'exact native environment rank tick required')

@@ -21,7 +21,13 @@ C2P_RULE='c2-unsigned-package-1'
 NAV_RULE='navigation-proposal-record-1'
 AWO_RULE='articulation-work-orders-1'
 AAJ_RULE='articulation-assembly-jobs-1'
-APE_RULE='articulation-pose-evidence-1'
+APE_RULE='articulation-pose-evidence-2'
+AOJ_RULE='articulation-observer-job-1'
+AOR_RULE='articulation-observer-return-1'
+AAP_RULE='articulation-amodal-proof-1'
+AOB_RULE='articulation-pose-observation-1'
+AMODAL_REVIEW='independent-amodal-review'
+AMODAL_REVIEW_RULE='independent-amodal-review-1'
 PCL_RULE='articulation-component-calibration-2'
 PRP_RULE='articulation-pose-raster-plan-1'
 PRR_RULE='articulation-pose-raster-1'
@@ -179,3 +185,9 @@ def articulation_raster_gate(c):
     from assets import articulation_raster as PR
     need(PR.CAL_RULE==PCL_RULE and PR.PLAN_RULE==PRP_RULE and PR.RULES==PRR_RULE,'pose raster rule drift')
     return PR.gate(c)
+
+
+def articulation_observer_gate(c):
+    from assets import articulation_observer as AO
+    need(AO.JOB_RULE==AOJ_RULE and AO.RETURN_RULE==AOR_RULE and AO.AMODAL_RULE==AAP_RULE and AO.OBS_RULE==AOB_RULE,'independent pose observation rule drift')
+    return AO.gate(c)

@@ -998,6 +998,14 @@ def _held(F):
     return [f if f['verdict'] != 'PASS' else finding(f['rule'], 'NEEDS REVIEW', f['entity'], f['expected'], f"{f['observed']} [by an untrusted observation]", [], f['units'], f['unit'], 'proxy') for f in F]
 
 
+def independent_amodal_map(evidence,provided,owed):
+    """Separate caller-verified amodal refs; raw observed receipt untouched."""
+    if 'amodal_witnesses' not in evidence:
+        if provided is not None:raise ValueError('unexpected separately supplied amodal map on legacy evidence')
+        return None
+    if not owed or not isinstance(provided,dict) or not _exact(provided,evidence['amodal_witnesses']) or set(provided)!=set(owed):raise ValueError('separate independent amodal witness mapping missing, foreign or stale')
+    return provided
+
 def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, bound=None, reviews=(), trust=None, when=None, observation_mapping=None, amodal_mapping=None):
     """evidence: parts-2 data. base: folder its paths start from. joints: the posed skeleton in the world. projection: this frame's camera.
     sheet: character-sheet-1 data. facing: the way the pelvis faces. bound: {motion, skeleton, camera, plan, sheet: sha256, layers: the canonical
@@ -1012,12 +1020,9 @@ def judge(evidence, base, skel, joints, projection, sheet, actor, facing=None, b
     else:
         c = Case(ev, base, skel, joints, projection, sheet, actor); run = lambda rule, fn, *a: guarded(rule, actor, WANT[rule], fn, c, *a); c.twice, c.strange = [], []
         c.bound=bound; c.map_ok=False; c.map_bad=False; c.amodal_mapping=None
-        if 'amodal_witnesses' in ev:
-            try:owed=set(_owed(c))
-            except (ValueError,KeyError,TypeError):owed=set()
-            if owed and isinstance(amodal_mapping,dict) and _exact(amodal_mapping,ev['amodal_witnesses']) and set(amodal_mapping)==owed:
-                c.amodal_mapping=amodal_mapping
-            else:c.amodal_scope_bad=True
+        if 'amodal_witnesses' in ev or amodal_mapping is not None:
+            try:c.amodal_mapping=independent_amodal_map(ev,amodal_mapping,set(_owed(c)))
+            except (ValueError,KeyError,TypeError):c.amodal_scope_bad=True
         if observation_mapping is not None:
             try: c.map_ok=_exact(observation_mapping,globals()['observation_mapping'](ev,bound,when,_owed(c)))
             except (ValueError,TypeError,KeyError): c.map_ok=False

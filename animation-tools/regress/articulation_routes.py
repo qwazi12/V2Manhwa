@@ -16,7 +16,7 @@ class Tests(unittest.TestCase):
             for x in ({'diagnostic':True},{'makes':[dict(o,path='fake.json')]},{'makes':[dict(o,extra='fake')]},{'inputs':[]}):
                 with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,**x))
     def test_future_media_and_observer_types_stay_held(self):
-        for k in (AP.MASK,AP.OBS):
+        for k in (AP.MASK,):
             self.assertEqual(PL.POLICY['gates'][k],{'production':'not-built'});self.assertIsNone(GS.routed(k,'production'))
             if k in AP.MEDIA:self.assertIn(k,RUN.MATERIAL_MEDIA_KINDS)
         for k,g in ((AP.LAYER,'pose-layer'),(AP.PICTURE,'pose-picture')):self.assertIn(g,PL.POLICY['gates'][k]);self.assertIsNotNone(GS.routed(k,g))
