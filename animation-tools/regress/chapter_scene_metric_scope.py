@@ -101,7 +101,14 @@ class Tests(unittest.TestCase):
             P['stages'].extend([dict(id='chapter-source-art',department='character-design',needs=[source_stage,'chapter-source','series-research','source-normalization','reading-normalization'],inputs=[source,'chapter-source-record','series-research','story-source','story-reading'],run=['{py}',C.WORKER,C.SOURCE],makes=[C.declaration(C.SOURCE,'chapter-source-art')]),dict(id='chapter-design-work',department='character-design',needs=['chapter-source-art'],inputs=['chapter-source-art'],run=['{py}',C.WORKER,C.WORK],makes=[C.declaration(C.WORK,'chapter-design-work')]),dict(id='chapter-metric-scope',department='planning',needs=['chapter-design-work',NR.SCHEDULE,CC.KIND],inputs=['chapter-design-work',NR.SCHEDULE,CC.KIND],run=['{py}',B.WORKER,B.MODE],diagnostic=True,makes=[B.declaration('chapter-metric-scope')])])
             raw=W.canon(P);p.write_bytes(raw);now=datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0);issued=now.strftime('%Y-%m-%dT%H:%M:%SZ');expiry=(now+datetime.timedelta(minutes=30)).strftime('%Y-%m-%dT%H:%M:%SZ')
             ids=['chapter-source-art','chapter-design-work','chapter-metric-scope'];payload=MA.payload(m,P,raw,ids,None,issued,expiry,RUN.coordinator_mode,RUN.MEDIA_MODES);person=f.people['owner'];doc=dict(payload=payload,by=person.principal,key_id=person.id,event=uuid.uuid4().hex,time=issued);doc['sig']=person.sign(SG.canon(MA.facts(payload,doc)))
-            r,code=RUN.run(p,out,quiet=True,approved_media=True,media_authorization=doc)
+            from studio import native_chapter_scene_source_scope as CLS
+            actual_scope=CLS.scope
+            def trace(*args,**kwargs):
+                ans=actual_scope(*args,**kwargs)
+                if ans:print('actual source alias scope',ans.get('construction'),ans.get('authority'),ans.get('reason',''),len(ans.get('panel_aliases',{})),flush=True)
+                return ans
+            with patch.object(CLS,'scope',side_effect=trace):
+                r,code=RUN.run(p,out,quiet=True,approved_media=True,media_authorization=doc)
             print('actual chapter private status',code,[(x['stage'],x['state'],x.get('why')) for x in r.get('stages',[]) if x['state'] not in ('RAN','CURRENT','REGISTERED') or x['stage'] in ids],flush=True)
             m=Manifest(out/'manifest.json',project=P['name'],trust=f.trust);states={x['stage']:x for x in r['stages']}
             for k in ids:self.assertIn(states[k]['state'],('RAN','CURRENT'),states[k])

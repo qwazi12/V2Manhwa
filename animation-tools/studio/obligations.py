@@ -1858,8 +1858,10 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     result['native_chapter_local_registry_holds']=chapter_deferred
     chapter_deferred_ids={d['id'] for d in chapter_deferred}
     owing = [o for o in result['obligations'] if o['id'] not in chapter_deferred_ids and o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not N.defer(o,projection) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset')) and not pre_retime_missing_timing(o,pre)]
-    from studio import native_chapter_coverage as NC
-    out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not NC.defer_problem(p,projection) and not N.defer_future_problem(p,projection) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
+    from studio import native_chapter_coverage as NC,native_chapter_scene_source_scope as CLS
+    local=CLS.scope(m,project,root,pack,result['problems'],construction,inputs,direct_inputs,direct_guards,far)
+    result['native_chapter_scene_source_alias']=local
+    out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not (local and local.get('authority')=='CURRENT_SOURCE_LOCAL_CHAPTER_ALIAS_ONLY_NOT_FILM_COVERAGE' and local.get('raw_problem')==p) and not NC.defer_problem(p,projection) and not N.defer_future_problem(p,projection) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
     out += [row(p['code'],p.get('artifact','project'),p.get('detail',''),p.get('gate','coverage')) for p in projection['policy_blockers']]
     groups = {}
     for o in owing:
