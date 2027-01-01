@@ -50,6 +50,7 @@ POLICY=dict(
   SN.SOURCE:{'normalize-source':SN.RULES},
   SN.READING:{'normalize-reading':SN.RULES},
   SED.KIND:{'editorial':SED.RULES,'acoustic-review':'not-built'},
+  'sound-procurement-draft':{'procurement':'sound-procurement-1','source-asset-clearance':'not-built'},
   RSB.KIND:{'reviewed-binding':RSB.RULES},
   LSP.PCM:{'pcm':LSP.PCM_RULES},
   LSP.REPORT:{'package':LSP.RULES,'listening':LSP.LISTEN_RULES},
