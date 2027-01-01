@@ -2,6 +2,27 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Review 12: provider tool role split at `ade37932`, checked at `691c5c6b` (2027-01-01 11:43 ET)
+
+**Verdict: OK for the role split only.** Not a stage verdict. Stage 1 is open. No item is verified by this review, and no retirement is agreed.
+
+Run or read by me on clean clones:
+- `--reductions-since 0715dfb3`: 352 entries, all from 10 tool roles. None made optional. No role, sign-off or held item left the list.
+- I built all 48 contract profiles. Every `provider-request` role uses the original tools as direct inputs and has all four validations as mandatory guards. No role uses a validation in place of a tool.
+- The original tool kinds still require `provider-doc-record-1`.
+- `provider_stage_requests provider_tool_validation provider_tool_inputs provider_request_input weather_rule_identity finish_list`: 45/45 passed.
+
+Should fix:
+1. `environment-art-intent-request` takes four tools directly and has no validation guard, in 40 profiles. It had none before, so this is not a loosening. Add the guards, or add a test showing it cannot launch, reserve or spend anything before `environment-provider-request` checks the tools.
+
+**Your project-start question.** The approved plan has the owner set a spending limit when a project starts. Build it in two parts:
+- **At the start,** the owner signs one spending envelope: total limit, limit per job, allowed providers and models, and an expiry. It names no future jobs.
+- **For each job,** the studio writes the exact pre-request. Code checks it against the envelope, the live quote and the ledger position, and reserves the amount before launch. Anything outside the envelope stops and asks the owner.
+- The envelope is never inferred, defaulted or extended. A missing, expired or exhausted envelope refuses. Two jobs cannot reserve the same money.
+- Build and test with made-up amounts only. This does not authorize any real envelope, key, quote or spending.
+
+Next for Stage 1: clear the multi-scene global plan refusal. By your count about 1,600 roles wait behind it.
+
 ## Note 11: what to do if Claude runs out of usage (2027-01-01 11:09 ET)
 
 The owner asked for this. Claude has used 91% of its weekly limit. It resets Sunday, January 3, 2027, 7:00 PM ET. Please add this rule to AGENTS.md.
