@@ -74,6 +74,8 @@ class Tests(unittest.TestCase):
                 m,p,put,stage,rigs,sheets,arts=self.fixture(case)
                 ctx=stage(N,N.STAGE,'stage',['plan','layout'],[]);self.assertEqual(NG.stage(ctx)[0]['verdict'],'PASS',NG.stage(ctx))
                 self.assertEqual(A.CEL.read(ctx.file)['declared'],A.CEL.read(m.file('layout'))['layout']['declared'])
+                with self.assertRaisesRegex(Exception,'unrecognized non-code native motion guard'):
+                    stage(N,N.MOTION,'motion-wrong-guard',['plan','layout','stage',*rigs,*sheets,*arts,'segment-model'],['calibration'])
                 # Existing solver genuinely runs and discovers unproved
                 # moving respiration; no publication or camera promotion.
                 with self.assertRaisesRegex(Exception,'idle_weight_breathing'):stage(N,N.MOTION,'motion',['plan','layout','stage',*rigs,*sheets,*arts,'segment-model'],[])

@@ -77,7 +77,10 @@ def motion(m,c,rec,selected,guards):
     rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];sheets=[i for i in ids if rec[i][1]['kind']=='character-sheet'];arts=[i for i in ids if rec[i][1]['kind']=='articulation']
     model=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0].resolve()==W.MODEL.resolve()]
     need(rig and len(sheets)==len(arts)==len(rig) and len(model)==1 and set(ids)=={p,l,s,*rig,*sheets,*arts,*model},'exact current plan/layout/stage and direct character sheet/rig/articulation/model only')
-    need(not [i for i in guards if rec[i][1]['kind']!='code'],'motion requires exact direct art readiness, never guard aliases')
+    from world import prop_calibration as PCAL
+    # Optional exact source-only calibration, never selected art/rig or
+    # a producer assertion. If absent, normal physical holds remain.
+    PCAL.review_scope(m,rec,selected,guards,result_id=c.id,strict=True)
     S=stage_context(m,c,rec,p,l,s);L=data(rec,l)['layout'];by={rec[i][1]['sha256']:i for i in rig}
     need(len(by)==len(rig),'ambiguous motion rig identities')
     ci=next(i for i in PC.selected(rec[l][1]) if rec[i][1]['kind']==AAG.CONSTRAINT)
@@ -137,9 +140,14 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     hits=[s for s in project['stages'] if s.get('makes')==[declared] and s.get('run')==['{py}',WORKER,mode]]
     need(len(hits)==1 and not hits[0].get('diagnostic') and set(hits[0]['inputs'])==set(selected),'wrong exact non-diagnostic native stage')
     p=CW.attempt_folder(m,output);live,c,rec=TREE.selected_tree(m,root,project,selected,guards)
+    if mode==MOTION:c.id=declared['id'] # reject calibration ancestry on an earlier version of this same result
     d=derive(live,c,rec,selected,guards,mode);raw=W.canon(d)+b'\n'
     def fresh():
         _,_,now=TREE.selected_tree(live,root,project,selected,guards);need(now==rec,'native source changed');AAG.approved_inputs(live,c,rec,selected,guards)
+        if mode==MOTION:
+            from world import prop_calibration as PCAL
+            authority=PCAL.review_scope(live,rec,selected,guards,result_id=declared['id'],strict=True)
+            if authority is not None:live.keep_events() # exact verified detached signature event ledger, no approval creation
     fresh();W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:fresh();need(f.read_bytes()==raw,'staged native output changed')
     except Exception:

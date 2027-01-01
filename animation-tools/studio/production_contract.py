@@ -133,8 +133,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     else:r('layout','layout','metric-layout',direct=('plan',*rigs),anc=(*arts,*reuse_anc),workers=('motion/layout.py','studio/project_factory.py'))
     if native:
         r('native-segment-model','motion','data',mode='supplied')
+        r('prop-force-calibration-inputs','world','data',mode='source',many=True,optional=True)
+        r('prop-force-work-order','world','report',direct=('plan','stage',*rigs),mode='diagnostic',optional=True,workers=('world/prop_calibration.py',))
         r('stage','layout','stage',direct=('plan','layout'),workers=('motion/approved_native.py',))
-        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
+        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),guards=('prop-force-calibration-inputs',),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
         r('camera','camera','camera',direct=('plan','stage','motion',*rigs),guards=tuple(arts),workers=('motion/approved_native.py',))
     else:
         r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))

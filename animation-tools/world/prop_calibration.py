@@ -264,26 +264,29 @@ def verify_signers(doc,project,stage,trust,ledger):
     return True
 
 
-def live_review(c):
-    """Find explicitly selected guard-only pre-motion independent calibration.
-    No final rendered artifact, generated provider or post-motion evidence
-    can create authority. A missing packet leaves historical SUP11 unchanged."""
-    from manifest import Manifest,guard,Blocked
-    from world import background_gate as G
-    from studio import signer as SG
-    from character.common import signature_problem
-    m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);a=m.d['artifacts'][c.id]
-    guards={x['id'] for x in a.get('guard_parents',[])};direct={x['id'] for x in a['parents']}
-    if not any(m.d['artifacts'].get(i,{}).get('kind')=='data' for i in guards):return None
-    rec=G.closure(m,c.id,G.declared_paths(c))
-    need(all(c.m.d['artifacts'].get(i)==r for i,(_,r) in rec.items()),'stale exact motion context')
+def review_scope(m,rec,direct,guards,*,result_id=None,strict=False):
+    """Exact pre-motion independent force packet, shared with live SUP11.
+    Strict native coordinator requires every non-code guard be the exact
+    v2 signed packet/calibration/measurement roster. It establishes source
+    authority only, never actual motion/load feasibility or SUP11 clearance.
+    Caller must supply the independently verified actual manifest closure.
+    """
+    from manifest import guard,Blocked
+    direct=set(direct);guards=set(guards)
+    need(not direct&guards and all(i in rec for i in direct|guards),'ambiguous or missing direct/guard calibration scope')
+    noncode={i for i in guards if rec[i][1]['kind']!='code'}
+    if strict:
+        need(all(rec[i][1]['kind']=='data' and not rec[i][1]['draft'] for i in noncode),'unrecognized/draft native force calibration guard')
+        need(all(not a.get('draft') for _,a in rec.values()),'draft ancestor cannot supply native force calibration')
     packets=[]
     for i in guards:
         p,b=rec[i]
         if b['kind']=='data' and p.suffix=='.json':
             x=CEL.read(p)
             if isinstance(x,dict) and x.get('format') in (REVIEW,'straight-prop-force-source-review-1'):packets.append((i,x))
-    if not packets:return None
+    if not packets:
+        need(not strict or not noncode,'unrecognized non-code native motion guard: exact independent force review packet required')
+        return None
     need(len(packets)==1,'ambiguous independent straight calibration review')
     i,d=packets[0]
     need(d.get('format')==REVIEW and set(d)=={'format','project_identity','plan','stage','rig','calibration','observations','author','author_statement','approval'} and same(d['project_identity'],m.source_scope()['identity']),'wrong exact source calibration project scope')
@@ -303,10 +306,17 @@ def live_review(c):
     records={}
     obsids=[]
     for k,v in d['observations'].items():
-        ep,er=pick(v,'data',guards);need(er['id'] not in (i,b['id']) and c.id not in m._all_upstream(er['id']),'observation derives from result or aliases another role')
+        ep,er=pick(v,'data',guards);need(er['id'] not in (i,b['id']) and (result_id is None or result_id not in m._all_upstream(er['id'])),'observation derives from result or aliases another role')
         records[k]=CEL.read(ep);obsids.append(er['id'])
     need(len(obsids)==len(set(obsids)),'duplicate calibration observation')
+    if strict:
+        need(i!=b['id'] and noncode=={i,b['id'],*obsids},'foreign, omitted or extra native pre-motion calibration guard role')
+        need(all(result_id is None or result_id not in m._all_upstream(j) for j in noncode),'calibration proof derives from the motion it purports to authorize')
     source_observations(cal,records,d['observations'],work['contacts'][0])
+    if strict:
+        from character import skeleton as SK
+        validate(cal,work['contacts'][0],SK.load(selected['rig'][0]))
+        wait(m.source_ok(),'current owner-signed exact source scope required')
     need(isinstance(d['author'],str) and d['author'].strip(),'unknown calibration author')
     verify_signers(d,m.d['project'],selected['stage'][1],m.trust,m.ledger())
     from policy import POLICY
@@ -314,6 +324,20 @@ def live_review(c):
     try:guard(m,[*[b['id'] for _,b in selected.values()],i,b['id'],*obsids],POLICY,'release',witness(m))
     except Blocked as e:raise Hold('current approved source/rig/calibration authority missing: '+str(e)[:120])
     return dict(plan=P,stage=S,rig_sha=rigsha,calibration=cal,review_sha256=rec[i][1]['sha256'],record_scope=rec,manifest=m)
+
+def live_review(c):
+    """Find independently signed guard-only pre-motion calibration on the
+    actual current motion. Absence leaves historical SUP11 unchanged."""
+    from manifest import Manifest
+    from world import background_gate as G
+    m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);a=m.d['artifacts'][c.id]
+    guards={x['id'] for x in a.get('guard_parents',[])};direct={x['id'] for x in a['parents']}
+    if not any(m.d['artifacts'].get(i,{}).get('kind')=='data' for i in guards):return None
+    rec=G.closure(m,c.id,G.declared_paths(c))
+    need(all(c.m.d['artifacts'].get(i)==r for i,(_,r) in rec.items()),'stale exact motion context')
+    # Closed approved-native path rechecks the same strict guard set.
+    strict=any(rec[i][1]['kind']=='metric-layout' and any(rec[j['id']][1]['kind']=='approved-adaptive-constraints' for j in rec[i][1]['parents']) for i in direct)
+    return review_scope(m,rec,direct,guards,result_id=c.id,strict=strict)
 
 def adjudicate(c,data,base,rows,authority):
     """Only fresh actual numeric measurements may answer old missing scoped
