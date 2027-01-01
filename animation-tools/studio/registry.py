@@ -13,6 +13,7 @@ name. Change any of those files and the receipt no longer holds. A rule whose co
     python3 studio/registry.py                    the gaps, counted and listed (exit 1 while there are any)
     python3 studio/registry.py --json             the whole registry
     python3 studio/registry.py --run [NAME ...]   run these suites (all of SUITES by default) and write their receipts to out/receipts
+    python3 studio/registry.py --keep-logs --run [NAME ...]   also retain exact captured stdout + newline + stderr locally
 
 What this does not prove: that a test which ran really exercises its rule (a person still reads the tests), or that a receipt was not typed by hand:
 receipts are plain files, and whoever can write into out/receipts can forge one. In a real project the runner's own record of the gates it ran
@@ -1024,14 +1025,22 @@ def checker_file(row):
     return str(row.get('checker') or '').partition(':')[0]
 
 
-def run_suites(names=None, folder=RECEIPTS, suites=None, checkers=None, root=R, timeout=1800):
-    """run the suites one after another and write a receipt for each. Returns {name: how it went}. A suite during which any file changed gets none"""
+def run_suites(names=None, folder=RECEIPTS, suites=None, checkers=None, root=R, timeout=1800, *, keep_logs=False):
+    """Run suites sequentially. Optional local .log is exactly the UTF-8
+    captured text hashed by the receipt (stdout + newline + stderr, including
+    failed runs). No receipt or log survives a changed-code or timed-out run.
+    No provenance or publication authority is implied.
+    """
     suites, folder = SUITES if suites is None else suites, Path(folder)
     checkers = {checker_file(r) for r in collect()[0]} - {''} if checkers is None else set(checkers)
     folder.mkdir(parents=True, exist_ok=True)
     out = {}
     for name in names or suites:
         keep = folder / f'{name}.json'
+        log_path = folder / f'{name}.log'
+        # Clear previous log even without opt-in: never pair old log with a
+        # new receipt or leave it after a failed/changed run.
+        log_path.unlink(missing_ok=True)
         keep.unlink(missing_ok=True)                        # what an earlier run said does not outlive the start of this one
         path = Path(root) / suites.get(name, '')
         if name not in suites or not path.is_file():
@@ -1049,7 +1058,15 @@ def run_suites(names=None, folder=RECEIPTS, suites=None, checkers=None, root=R, 
         if any(before[k] != after[k] for k in ('suite_digest', 'checkers')):
             out[name] = 'files changed while it ran: no receipt'
             continue
-        keep.write_text(json.dumps(after, indent=1))
+        try:
+            # Write log before receipt so a missing receipt cannot look like
+            # a complete pair. Binary write avoids any newline conversion.
+            if keep_logs:log_path.write_bytes(text.encode('utf-8'))
+            keep.write_text(json.dumps(after, indent=1))
+        except OSError:
+            keep.unlink(missing_ok=True);log_path.unlink(missing_ok=True)
+            out[name]='receipt/log write failed: no receipt'
+            continue
         out[name] = f"exit {p.returncode}; {sum(t['state'] == 'ok' for t in after['ran'])} of {len(after['ran'])} tests ok"
     return out
 
@@ -1364,7 +1381,9 @@ class Registry:
 
 def main():
     if '--run' in sys.argv:
-        went = run_suites(sys.argv[sys.argv.index('--run') + 1:] or None)
+        run_index=sys.argv.index('--run')
+        if '--keep-logs' in sys.argv[run_index+1:]:sys.exit('--keep-logs belongs before --run')
+        went = run_suites(sys.argv[run_index + 1:] or None,keep_logs='--keep-logs' in sys.argv[1:run_index])
         for name, how in went.items():
             print(f'{name:14} {how}')
         sys.exit(0 if went and all(h.startswith('exit 0') for h in went.values()) else 1)
