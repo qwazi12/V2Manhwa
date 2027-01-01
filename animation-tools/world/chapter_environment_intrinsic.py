@@ -112,7 +112,7 @@ def check_kit(binding,scene,local_plan,kit):
     need(kit['format']==LA.FORMAT and {k:kit[k] for k in ('objects','surfaces','anchors')}==r['set_geometry'] and sha(r['set_geometry'])==r['geometry_sha256'],'metric set kit differs from exact approved documentary environment geometry')
     need(geometry(r['set_geometry'],local_plan)==r['set_geometry'] and set(r['surface_materials'])==set(kit['surfaces']),'metric finite surface identity differs from exact environment material binding')
     PC.wait(not r['unresolved_metric_scope'],'unresolved independent source metric/environment geometry obligations remain')
-    return dict(scene=scene,geometry_sha256=r['geometry_sha256'],surface_materials=r['surface_materials'],palette=r['palette'],actual_background_layout_approved=False,physical_verified=False)
+    return dict(scene=scene,canonical_location=r['anchor']['canonical_location'],location_source_entity=r['anchor']['location_source_entity'],anchor_sha256=sha(r['anchor']),local_plan_sha256=r['anchor']['local_plan_sha256'],geometry_sha256=r['geometry_sha256'],appearance_sha256=r['appearance_sha256'],geometry_document=r['geometry_document'],appearance_document=r['appearance_document'],surface_materials=r['surface_materials'],palette=r['palette'],panel_states=r['panel_states'],source_environment_sha256=r['source_environment_sha256'],actual_background_layout_approved=False,physical_verified=False)
 
 def producer(c,rec,i,mode,module):
     ds=[o for st in c.project['stages'] if st.get('run')==['{py}',module.WORKER,mode] for o in st.get('makes',[]) if o['id']==i]
@@ -130,7 +130,7 @@ def live_check_kit(m,c,rec,i,workpin,scene,local_plan,kit):
         PC.wait([x['verdict'] for x in gate(Ctx(c.root,c.project,rec[i][0],m=m,id=i))]==['PASS'],'current exact chapter environment documentary gate refused')
         d=W.exact_json(rec[i][0].read_bytes(),'exact current environment documentary binding')
         need(d['source_work']==workpin and d['source_event']==m.d['source']['event'],'foreign exact current chapter source work or permission')
-        return check_kit(d,scene,local_plan,kit)
+        return dict(check_kit(d,scene,local_plan,kit),binding=PC.pin(rec[i][1]),source_work=workpin,source_event=d['source_event'])
 
 def review(m,c,rec,s,g):
     from gateset import Ctx
