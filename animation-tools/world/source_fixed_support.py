@@ -23,6 +23,13 @@ def derive(P,S):
         r=dict(id=pid,role='FIXED_SOURCE_SUPPORT_WORLD_OBJECT',surface=sid,source_relation=w,relation_kind=kind,metric_source_approval=False)
         need(pid not in fixed or same(fixed[pid],r),'ambiguous source fixed support '+pid)
         fixed[pid]=r
+    from motion import passive_support as PP
+    passive=PP.scope(P,S.get(PP.PARAM,{}))
+    if passive:
+        PP.stage_record(S)
+        for pid,z in passive.items():
+            w=dict(format='passive-support-source-1',claim=z['claim'],target=z['claim']['target'],support=pid)
+            role(pid,z['top']['id'],w,'passive-opening')
     for r in req.values():
         sc=r.get('params',{}).get('supported_contact')
         if sc is None:continue
@@ -61,6 +68,9 @@ def verify_native_supports(S,M,roles):
         a=objects[pid];b=native.get(pid);sid=r['surface']
         need(b is not None and b.get('static') is True and b.get('transforms')==[dict(p=a['p'],q=a['q'])],'native fixed source support transform changed '+pid)
         need(sid in ns and same(ns[sid],surfaces[sid]),'native fixed source support surface changed '+pid)
+    if S.get('passive_supports'):
+        from motion import passive_support as PP
+        PP.native_geometry(S,M)
     return True
 
 def owner_conflicts(P,M,roles,states,clock):
@@ -69,7 +79,7 @@ def owner_conflicts(P,M,roles,states,clock):
     from world import actor_state as ACT
     findings=[]
     for pid in roles['movable']:
-        fixed={k:v['surface'] for k,v in roles['fixed'].items() if v['source_relation']['target']==pid and v['source_relation']['format']=='supported-lift-source-1'}
+        fixed={k:v['surface'] for k,v in roles['fixed'].items() if v['source_relation']['target']==pid and v['source_relation']['format'] in ('supported-lift-source-1','passive-support-source-1')}
         src=M.get('things',{}).get(pid,{}).get('grip_state')
         if src is None:continue # no native grip-state proof, not invented
         rows=ACT.partition(clock,src,pid+' native grip/support state')

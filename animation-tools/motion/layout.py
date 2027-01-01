@@ -85,6 +85,11 @@ def world(contract,plan):
         z=keys(z,('id','object','local','friction','source'),(),'supported plane '+pid)
         require(z['object']==pid and z['id'] not in combined,'fixed support alias or duplicate surface')
         combined[z['id']]={k:v for k,v in z.items() if k!='id'}
+    from motion import passive_support as PP
+    for pid,q in obj(contract.get(PP.PARAM,{}),'passive fixed source supports').items():
+        q=PP.record(q);z=q['top']
+        require(z['object']==pid and z['id'] not in combined,'passive source support alias or duplicate surface')
+        combined[z['id']]={k:v for k,v in z.items() if k!='id'}
     out={}
     for sid,s in combined.items():
         s=keys(s,('object','local','friction','source'),(),'surface '+sid);text(s['source'],sid+' surface source');require(s['object'] in objects,sid+' unknown world object')
@@ -163,18 +168,19 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
     """-> metric-layout-1 JSON, or structured refusal/review. No actual motion."""
     require(type(plan_raw) is bytes,'layout generator requires exact plan bytes');plan=W.exact_json(plan_raw,'plan');require(isinstance(plan,dict) and plan.get('format')=='plan-2','layout requires plan-2')
     seal=W.sha(W.canon({k:v for k,v in plan.items() if k!='plan_sha256'},ascii=False));require(plan.get('plan_sha256')==seal,'plan semantic seal stale')
-    c=keys(contract,('format','basis','unit','units','plan_sha256','plan_semantic_sha256','source','placement_policy','clearance_m','objects','surfaces','anchors','actors','props','relations','routes','action_constraints'),('supported_surfaces',), 'metric scene contract')
+    c=keys(contract,('format','basis','unit','units','plan_sha256','plan_semantic_sha256','source','placement_policy','clearance_m','objects','surfaces','anchors','actors','props','relations','routes','action_constraints'),('supported_surfaces','passive_supports'), 'metric scene contract')
     if c['format']!=CONTRACT or c['basis']!='rh-yup-m' or c['unit']!='m' or c['units']!=W.UNITS:raise ReviewRequired('unknown metric scene schema/units/basis')
     require(c['plan_sha256']==W.sha(plan_raw) and c['plan_semantic_sha256']==seal,'metric scene belongs to another plan artifact');text(c['source'],'metric scene source')
     if c['placement_policy']!='nearest-region-centroid':raise ReviewRequired('unsupported metric placement policy')
     gap=num(c['clearance_m'],'scene clearance');require(gap>=0,'negative scene clearance')
     if plan.get('unresolved'):raise ReviewRequired('frozen plan unresolved; no layout from incomplete story')
-    from plan import passive_placement as PS
-    passive,invalid=PS.collect(plan['source'],plan['reader'].get('relations',[]),plan['props'],plan['reader']['events'])
-    if invalid or PS.missing_named_clause(plan['source'],plan['props'],passive):raise ReviewRequired('invalid or missing passive source support assertion; no metric fallback')
-    if passive:raise ReviewRequired('PASSIVE_SOURCE_SUPPORT_GEOMETRY_HOLD: exact authored finite support and placement/occlusion proof required for '+', '.join(c['target']+' on '+c['support'] for c in passive))
+    from motion import passive_support as PP
+    try:passive=PP.scope(plan,c.get(PP.PARAM,{}))
+    except ValueError as e:raise ReviewRequired(str(e)) from e
     from motion import adaptive_support as AS
-    supported=c.get('supported_surfaces',{});witness=AS.scope(plan,supported);fixed=set(supported)
+    supported=c.get('supported_surfaces',{});require(not passive or not supported,'mixed passive and dynamic support geometry needs separate coupled proof')
+    witness=AS.scope(plan,supported);fixed=set(supported)|set(passive)
+    passive_targets={q['claim']['target']:q['top']['id'] for q in passive.values()}
     surfaces,anchors=world(c,plan)
     for aid,a in anchors.items():a['id']=aid
     cast={a['id']:a for a in plan['characters']};props={p['id']:p for p in plan['props']};require(not set(cast)&set(props),'character/prop ID collision')
@@ -190,7 +196,7 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
     for pid,t in things.items():
         if pid in fixed:
             t=keys(t,('fixed_support','source'),(),'fixed source support '+pid);text(t['source'],pid+' fixed support source')
-            require(t['fixed_support']==supported[pid]['id'] and any(q['id']==pid and q['static'] is True for q in c['objects']),'exact source support role lacks finite static object')
+            require(t['fixed_support']==(passive[pid]['top']['id'] if pid in passive else supported[pid]['id']) and any(q['id']==pid and q['static'] is True for q in c['objects']),'exact source support role lacks finite static object')
             continue
         t=keys(t,('shape','mass','anchor','source'),('material',),'metric prop '+pid);text(t['source'],pid+' source');r,h=prop_size(t['shape'],pid);mass=keys(t['mass'],('value','source'),(),pid+' mass');text(mass['source'],pid+' mass source');require(num(mass['value'],pid+' mass')>0,pid+' missing positive mass')
         try:
@@ -202,8 +208,9 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
         if pid in held:require(t['anchor'] is None,pid+' initially held prop must not also occupy a floor region')
         else:
             require(t['anchor'] in anchors,pid+' no explicit prop placement region')
-            if witness is not None and pid==witness['target']:require(anchors[t['anchor']]['surface']==supported[witness['source_support']]['id'],'source movable prop not placed on exact original fixed support')
-            else:require(anchors[t['anchor']]['surface'] not in {q['id'] for q in supported.values()},'unrelated prop on independently scoped source support')
+            if pid in passive_targets:require(anchors[t['anchor']]['surface']==passive_targets[pid],'exact passive source target placement must be on the named top, not a floor')
+            elif witness is not None and pid==witness['target']:require(anchors[t['anchor']]['surface']==supported[witness['source_support']]['id'],'source movable prop not placed on exact original fixed support')
+            else:require(anchors[t['anchor']]['surface'] not in {q['id'] for q in supported.values()}|set(passive_targets.values()),'unrelated prop on independently scoped source support')
             items[pid]=dict(anchor=t['anchor'],radius=r,height=h)
     relations=c['relations'];require(isinstance(relations,list),'metric relations must be list')
     for rel in relations:
@@ -339,10 +346,11 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
         req[aid]=q
     layout=dict(people=people,surfaces={sid:{k:v for k,v in s.items() if k!='source'} for sid,s in c['surfaces'].items()},objects=c['objects'],things=layout_things,requests=req,declared=declared)
     if supported:layout['supported_surfaces']=supported
+    if passive:layout[PP.PARAM]=passive
     # Independent stage shape check before returning. No production approval.
     if narrator_disposition is not None:layout['narrator_disposition_sha256']=W.sha(narrator_disposition)
     stage=ST.from_plan(plan,layout,narrator_disposition=narrator_disposition);bad=ST.problems(stage)
-    if witness and not bad:
+    if (witness or passive) and not bad:
         from world import source_fixed_support as FS
         result=FS.derive(plan,stage);require(set(result['fixed'])==fixed,'actual source fixed role independently rederived differs')
     require(not bad,'generated metric layout refuses stage validation: '+'; '.join(bad[:12]))

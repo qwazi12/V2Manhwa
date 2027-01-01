@@ -103,6 +103,10 @@ def problems(stage, verbs=()):
             key=(at['held_by'],at['hand'])
             if key in initial_hands:P.append(f"thing {t['id']}: initial hand {key} already holds {initial_hands[key]}; no multiple-object grip solver")
             initial_hands[key]=t['id']
+    if 'passive_supports' in stage:
+        from motion import passive_support as PP
+        try:PP.stage_record(stage)
+        except (ValueError,KeyError,TypeError,StopIteration) as e:P.append('passive support: '+str(e))
     for k in ('wind', 'tracks'):
         if stage.get(k) is not None and not isinstance(stage[k], (dict, list)): P.append(f'{k}: a record of another tool, or nothing')
     for r in stage['requests']:
@@ -335,14 +339,11 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
     # but must never manufacture an action or silently hide that decision.
     for issue in plan.get('unresolved', []):
         un.append(dict(field='plan.unresolved.'+str(issue.get('unit','unknown')),why='unresolved source '+str(issue.get('kind','unknown'))+': '+str(issue.get('words',''))+'; '+str(issue.get('why','independent reading required'))))
-    from plan import passive_placement as PS
-    passive,invalid=PS.collect(plan.get('source',{'units':[]}),plan.get('reader',{}).get('relations',[]),plan.get('props',[]),plan.get('reader',{}).get('events',[]))
-    for c in passive:
-        un.append(dict(field='things.'+c['target']+'.source_support',why='PASSIVE_SOURCE_SUPPORT_GEOMETRY_HOLD: actual finite '+c['support']+' support/placement and occlusion require independent authored geometry; no floor fallback'))
-    for c in invalid:
-        un.append(dict(field='plan.passive_support.'+c['unit'],why=c['why']))
-    for u in PS.missing_named_clause(plan.get('source',{'units':[]}),plan.get('props',[]),passive):
-        un.append(dict(field='plan.passive_support.'+u,why='exact named passive placement source relation missing; no floor fallback'))
+    from motion import passive_support as PP
+    try:passive=PP.scope(plan,L.get(PP.PARAM,{}))
+    except (ValueError,KeyError,TypeError,StopIteration) as e:
+        passive={};un.append(dict(field='plan.passive_support',why=str(e).replace('invalid or missing passive source support assertion','exact passive placement source relation missing; no floor fallback')))
+    if passive and L.get('supported_surfaces'):un.append(dict(field='passive_supports',why='mixed passive/dynamic supported placement needs independent coupled geometry'))
     hz = rational(HZ); plan_hz = rational((plan.get('timing') or {}).get('hz')); per = exact_index(hz / plan_hz, 'native samples per plan frame')
     def at(f): return integer(f,'plan frame index') * per
     def take(section, id, field, why):
@@ -404,7 +405,7 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
     # Exact supported reach source relation from the planner plus separately
     # authored metric support polygon. A fixed support is an object, not a
     # movable prop that the renderer may later attach to a hand.
-    supported={};transport_actions={};fixed=set();surface_records=[]
+    supported={};transport_actions={};fixed=set(passive);surface_records=[dict(id=q['top']['id'],object=pid,local=q['top']['local'],friction=q['top']['friction'],material=q['material']['id']) for pid,q in passive.items()]
     supplied=L.get('supported_surfaces') or {}
     if not isinstance(supplied,dict):
         un.append(dict(field='supported_surfaces',why='exact source support mapping must be an object'));supplied={}
@@ -455,7 +456,7 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
                 fixed.add(support);surface_records.append(dict(id=metric['id'],object=support,local=metric['local'],friction=metric['friction'],material='not stated'))
                 dec.append(dict(field=f"requests.{witness['grip']}.supported_contact",value=dict(witness=witness,metric_source=metric['source'],surface=metric['id']),reason='exact source placement relation plus authored finite support; mechanical feasibility remains independent'))
             except (ValueError,KeyError,TypeError) as exc:un.append(dict(field=f"requests.{a['id']}.supported_contact",why=str(exc)))
-        if set(supplied)!=fixed:un.append(dict(field='supported_surfaces',why='metric support has no exact source-bound fixed support relation'))
+        if set(supplied)!=fixed-set(passive):un.append(dict(field='supported_surfaces',why='metric support has no exact source-bound fixed support relation'))
     things = []
     for p in plan['props']:
         if p['id'] in fixed:continue
@@ -676,6 +677,11 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
     if wind is None and any(a['verb'] == 'gust' for a in plan['actions']): un.append(dict(field='wind', why='the plan has wind but no speed or direction'))
     result=dict(format=FORMAT, hz=HZ, samples_n=n, people=people, things=things, objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'), dict) else L.get('objects') or [], surfaces=surfaces, wind=wind, requests=requests, shots=shots,
                 declared=dec + list(L.get('declared') or []), unresolved=un, source=dict(format=plan.get('format'), plan_sha256=plan.get('plan_sha256')))
+    if passive:
+        result[PP.PARAM]=passive
+        try:PP.stage_record(result)
+        except (ValueError,KeyError,TypeError,StopIteration) as e:un.append(dict(field='passive_supports',why=str(e)))
+        result['declared'].append(dict(field='passive_supports',value=sorted(passive),reason='exact source opening passive placement and independent draft closed support geometry; structural capacity/material and visual occlusion authority remain held'))
     if L.get('native_loaded_turn') is not None:
         result['native_loaded_turn']=dict(plan=plan,layout={k:v for k,v in L.items() if k!='native_loaded_turn'},contract=L['native_loaded_turn'])
     if speech:

@@ -26,9 +26,12 @@ def compile(plan_raw,kit_raw,*,pins,skeletons,rig_bindings,prop_assets):
     exact(pins,'plan kit','source pins');need(W.sha(plan_raw)==pins['plan'] and W.sha(kit_raw)==pins['kit'],'stale source/layout kit bytes')
     P=W.exact_json(plan_raw,'plan');K=W.exact_json(kit_raw,'kit');need(P['format']=='plan-2' and P['plan_sha256']==X.sha({k:v for k,v in P.items() if k!='plan_sha256'}),'unsealed plan')
     need(P['status']=='COMPLETE' and not P['unresolved'],'unresolved source plan cannot be metric-authored')
-    need(type(K) is dict and set(K) in (set('format source clearance_m objects surfaces anchors routes default_facing action_bindings'.split()),set('format source clearance_m objects surfaces anchors routes default_facing action_bindings supported_surfaces'.split())),'bad reusable set kit schema')
+    required=set('format source clearance_m objects surfaces anchors routes default_facing action_bindings'.split())
+    need(type(K) is dict and required<=set(K)<=required|{'supported_surfaces','passive_supports'},'bad reusable set kit schema')
     from motion import adaptive_support as AS
-    supported=K.get('supported_surfaces',{});witness=AS.scope(P,supported);fixed=set(supported)
+    from motion import passive_support as PP
+    passive=PP.scope(P,K.get(PP.PARAM,{}));supported=K.get('supported_surfaces',{});need(not passive or not supported,'mixed passive and supported transport needs independent coupled geometry')
+    witness=AS.scope(P,supported);fixed=set(supported)|set(passive);passive_targets={q['claim']['target']:q['top']['id'] for q in passive.values()}
     need(K['format']==FORMAT and isinstance(K['source'],str) and K['source'].strip(),'missing independent set-kit origin')
     cast={r['id'] for r in P['characters']};props={r['id'] for r in P['props']};need(cast==set(rig_bindings) and props==set(prop_assets),'source cast/prop roster differs from geometry assets')
     need(set(skeletons)==set(rig_bindings.values()),'foreign or missing exact rig bytes');A=K['anchors'];need(type(A) is dict and A,'set has no finite placement regions')
@@ -44,11 +47,11 @@ def compile(plan_raw,kit_raw,*,pins,skeletons,rig_bindings,prop_assets):
         need(r,'no approved named spawn region for '+who);pools[who]=sorted(r)
     for p in sorted(props):
         if p in fixed:
-            row=prop_assets[p];need(type(row) is dict and set(row)=={'fixed_support','source'} and row['fixed_support']==supported[p]['id'] and isinstance(row['source'],str) and row['source'].strip(),'fixed source support lacks explicit metric surface role '+p)
+            row=prop_assets[p];need(type(row) is dict and set(row)=={'fixed_support','source'} and row['fixed_support']==(passive[p]['top']['id'] if p in passive else supported[p]['id']) and isinstance(row['source'],str) and row['source'].strip(),'fixed source support lacks explicit metric surface role '+p)
             continue
         if p in held:continue
-        source_top=supported[witness['source_support']]['id'] if witness is not None and witness['target']==p else None
-        tops={x['id'] for x in supported.values()}
+        source_top=passive_targets.get(p) or (supported[witness['source_support']]['id'] if witness is not None and witness['target']==p else None)
+        tops={x['id'] for x in supported.values()}|set(passive_targets.values())
         r=[i for i,a in A.items() if a['role']=='prop placement' and (a['surface']==source_top if source_top else a['surface'] not in tops)]
         need(r,'missing source-bound reusable prop placement region for '+p);pools[p]=sorted(r)
     count=0;recent=[]
@@ -85,6 +88,7 @@ def compile(plan_raw,kit_raw,*,pins,skeletons,rig_bindings,prop_assets):
             things[pid]=dict(copy.deepcopy(x),anchor=None if pid in held else chosen[pid])
         c=dict(format=ML.CONTRACT,basis='rh-yup-m',unit='m',units=W.UNITS,plan_sha256=pins['plan'],plan_semantic_sha256=P['plan_sha256'],source=K['source']+'; '+RULE+'; exact kit '+pins['kit'],placement_policy='nearest-region-centroid',clearance_m=K['clearance_m'],objects=K['objects'],surfaces=K['surfaces'],anchors=A,actors=actors,props=things,relations=[],routes=K['routes'],action_constraints=K['action_bindings'])
         if supported:c['supported_surfaces']=copy.deepcopy(supported)
+        if passive:c[PP.PARAM]=copy.deepcopy(passive)
         try:layout=ML.generate(plan_raw,c,skeletons)
         except (ValueError,KeyError,TypeError) as e:recent.append(str(e)[:180]);continue
         receipt=dict(format=RULE,plan_sha256=pins['plan'],kit_sha256=pins['kit'],rig_sha256={k:W.sha(v) for k,v in sorted(skeletons.items())},prop_geometry_sha256=W.sha(W.canon(prop_assets)),selected_regions=chosen,candidates_checked=count,constraints_sha256=W.sha(W.canon(c)),layout_sha256=W.sha(W.canon(layout)),status='DRAFT_LAYOUT',production_eligible=False,source_geometry_approved=False)

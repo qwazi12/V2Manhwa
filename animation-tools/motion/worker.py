@@ -123,13 +123,17 @@ def plan_and_layout(entries,plan_id,layout_id,diagnostic):
     require(l['basis']=='rh-yup-m' and l['unit']=='m' and l['units']==UNITS,'metric layout has unsupported/unknown units or basis')
     require(isinstance(l['source'],str) and l['source'].strip(),'metric layout lacks source provenance')
     require(l['plan_sha256']==entries[plan_id]['sha256'] and l['plan_semantic_sha256']==seal,'metric layout bound to another plan artifact')
-    x=l['layout'];require(isinstance(x,dict) and set(x)<={'people','surfaces','objects','things','requests','wind','tracks','declared','seat_support','supported_surfaces','narrator_disposition_sha256'},'unsupported layout data')
+    x=l['layout'];require(isinstance(x,dict) and set(x)<={'people','surfaces','objects','things','requests','wind','tracks','declared','seat_support','supported_surfaces','passive_supports','narrator_disposition_sha256'},'unsupported layout data')
     actors={r['id'] for r in plan['characters']};props={r['id'] for r in plan['props']};surfaces={s['id'] for p in plan['places'] for s in p['surfaces']};actions={a['id'] for a in plan['actions']}
     supported=x.get('supported_surfaces',{});witness=None
     if supported and 'adaptive-layout-author' in l['source']:
         from motion import adaptive_support as AS
         witness=AS.scope(plan,supported)
-    fixed=set(supported) if witness else set()
+    from motion import passive_support as PP
+    passive=PP.scope(plan,x.get(PP.PARAM,{}))
+    require(not passive or diagnostic,'actual passive source support is draft only; independent structural/material/visual authority held')
+    require(not passive or not supported,'mixed passive and dynamic source support needs coupled geometry')
+    fixed=(set(supported) if witness else set())|set(passive)
     for k,need in (('people',actors),('things',props-fixed if fixed else props),('surfaces',surfaces)):
         have=x.get(k,{})
         require(isinstance(have,dict) and set(have)==need,'metric layout '+k+' inventory differs; no inferred/missing geometry')

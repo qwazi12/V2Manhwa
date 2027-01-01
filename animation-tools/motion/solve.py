@@ -1375,6 +1375,9 @@ class Solver:
         from motion import elevated_step as ES
         for req in self.stage['requests']:
             if req['verb']=='elevated_step':surfaces.extend(ES.prism(self.stage,req['params']['elevated_step']))
+        if self.stage.get('passive_supports'):
+            from motion import passive_support as PP
+            surfaces.extend(PP.extra_faces(self.stage))
         M = dict(format='motion-3', version=1, hz=self.stage['hz'], samples_n=n, basis='rh-yup-m', skeletons={i: dict(path=P.path.name, sha256=P.sha, species='human') for i, P in self.people.items()}, surfaces=surfaces, objects=objects,
                  presence={i: [dict(i=[0, n - 1], state='present', reason='on the stage the whole time, seen or not')] for i in self.people}, samples=rows, contacts=contacts, events=events)
         M['parents'] = dict(stage=self.stage_sha); M['state'] = {i: P.B.states for i, P in self.people.items()}; M['declared'] = W.declared; M['unknown'] = W.unknowns
@@ -1472,6 +1475,10 @@ class Solver:
                                 contacts.append(dict(id=f"{g['id']}_{name}_{face.id}_edge_{a}",a=dict(x),b=dict(object=obj,surface=face.id,patch=None),mode='touch',contact_kind='edge_brush',i=dict(approach=None,acquire=int(a),hold=[int(a),int(b)],release=None if b==n-1 else int(b)),load=dict(claim=None,unit='N'),reason='actual shallow adjacent edge subpatch only; supports no load and earns no grip credit'))
         M['solver'] = dict(version=VERSION, diagnostic_only=True, passthrough_unvalidated=True, measures=self.measures, loads=loads, hand_fit_m={g['id']: round(g.get('fit', 0.), 5) for g in W.grips},
                            shots=self.stage.get('shots') or [], material_grasp_fit={g['id']:g['material_fit'] for g in W.grips if 'material_fit' in g})
+        if self.stage.get('passive_supports'):
+            from motion import passive_support as PP
+            for pid,q in PP.stage_record(self.stage).items():
+                t=q['claim']['target'];M['things'][t]['grip_state']=[dict(i=[0,n-1],holder=None,hand=None,support=q['top']['id'])]
         return M
 
 
@@ -1524,7 +1531,7 @@ def solve(stage, skeletons):
                     if MR.requests_for(stage,a):M['skeletons'][a]['character']=P.sk.character
                 M['solver']['moving_respiration_witness']=MR.measure(stage,M,{a:P.path.read_bytes() for a,P in S.people.items()})
             hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step','grounded_jump','wave','bow','point'}
-            if moving or any(r['verb'] in hard or r['verb']=='hold_prop' or 'grounded_target_turn' in (r.get('params') or {}) for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
+            if moving or stage.get('passive_supports') or any(r['verb'] in hard or r['verb']=='hold_prop' or 'grounded_target_turn' in (r.get('params') or {}) for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
                 if gate_dir not in sys.path:sys.path.insert(0,gate_dir)
@@ -1590,6 +1597,10 @@ def solve(stage, skeletons):
                         from motion import grounded_turn as GT
                         try:M['solver']['grounded_target_turn_witness']=GT.measure(M,stage,root,findings)
                         except (ValueError,KeyError,TypeError,StopIteration) as e:raise Refused(None,'actual grounded source turn refused: '+str(e))
+                    if stage.get('passive_supports'):
+                        from motion import passive_support as PP
+                        try:M['solver']['passive_support_witness']=PP.measure(stage,M,root)
+                        except (ValueError,KeyError,TypeError,ArithmeticError,StopIteration) as e:raise Refused(None,'actual passive support refused: '+str(e))
                     if any(r['verb']=='point' for r in stage['requests']):
                         from motion import hand_point as HP
                         try:M['solver']['hand_point_witness']=HP.measure(M,stage,root)
