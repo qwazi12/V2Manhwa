@@ -22,6 +22,8 @@ class Tests(unittest.TestCase):
             self.assertEqual([x['verdict'] for x in PR.work(c)],['PASS','NEEDS REVIEW'])
     def test_registered_diagnostic_worker(self):
         m,r,perf,g,*_=Numeric.Tests.controls[0]
+        from manifest import Manifest # same actual class used by shipped runner
+        m=Manifest(m.path,project=m.project,trust=m.trust)
         ids=[r[k] for k in ('source','plan','stage','motion','camera','shots','xsheet')]
         self.assertEqual(PR.derive_selected(m,R,{'name':m.project},ids,'performance-exposure'),perf)
         args=dict(mode='performance-exposure',code_only=True)
