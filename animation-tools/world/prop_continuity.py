@@ -8,7 +8,7 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
 from world import actor_state as ACT, motion3_air as AIR, background_plan as B, background_gate as G
-from motion import stage as ST
+from motion import stage as ST, rectangular_props as RP
 from manifest import Manifest
 from character import skeleton as SK
 from plan import schema as PS
@@ -38,11 +38,17 @@ def transform(o,k):
 def hull_shape(t,faces):
     """Validate actual local closed prism geometry against stage shape, not ID suffix."""
     sh=t['shape'];m=4 if sh['kind']=='box' else sh['sides']
-    if sh['kind']=='box':
-        w,h,d=sh['size'];need(abs(w-d)<EPS,'unsupported nonsquare box geometry')
-        r=math.hypot(w,d)/2
-    else:r,h=sh['radius'],sh['height']
-    verts=np.array([[r*math.cos(2*math.pi*(j+.5)/m),y,r*math.sin(2*math.pi*(j+.5)/m)] for y in (0,h) for j in range(m)])
+    rect=RP.rectangular(sh)
+    if rect:
+        # Reconstruct from authored width/depth, independently of renderer /
+        # solver surface generation. No circular radius or scalar apothem.
+        w,h,d=sh['size'];corners=((w/2,d/2),(-w/2,d/2),(-w/2,-d/2),(w/2,-d/2))
+        verts=np.array([[x,y,z] for y in (0,h) for x,z in corners])
+    else:
+        if sh['kind']=='box':
+            w,h,d=sh['size'];r=math.hypot(w,d)/2
+        else:r,h=sh['radius'],sh['height']
+        verts=np.array([[r*math.cos(2*math.pi*(j+.5)/m),y,r*math.sin(2*math.pi*(j+.5)/m)] for y in (0,h) for j in range(m)])
     expected={frozenset(range(m)),frozenset(range(m,2*m))}
     expected|={frozenset((j,(j+1)%m,j+m,(j+1)%m+m)) for j in range(m)}
     got=set();polys=[]
@@ -52,6 +58,7 @@ def hull_shape(t,faces):
             matches=np.flatnonzero(np.linalg.norm(verts-q,axis=1)<=EPS)
             need(len(matches)==1,'prop vertex differs from metric stage shape '+t['id']);inds.append(int(matches[0]))
         face=frozenset(inds);need(len(face)==len(inds) and face not in got,'duplicate/degenerate prop face')
+        if rect:need(np.dot(v.mean(axis=0)-verts.mean(axis=0),n)>EPS,'rectangle face normal must point outward '+t['id'])
         got.add(face);polys.append((v,n))
     need(got==expected,'prop shell has missing/invented faces '+t['id'])
     return verts,polys
@@ -165,12 +172,21 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
         fixed[f['id']]=(poly@R.T+p,R@norm)
     need(set(surfs)==set(fixed)|{k for k,v in surfs.items() if v['object'] in props},'extra world surface')
     need(set(M.get('things',{}))==set(props),'motion things mass roster mismatch')
-    shapes={}
+    shapes={};rectangles=set()
     for pid,t in props.items():
         mass=t['mass']['value'];need(M['things'][pid]['mass_kg']==mass,'prop mass differs from stage')
         faces=[v for v in surfs.values() if v['object']==pid]
         need(all(x.get('material')==t.get('material','not stated') for x in faces),'prop material changed')
         shapes[pid]=hull_shape(t,faces)
+        if RP.rectangular(t['shape']):
+            RP.plan_passive(P,pid,t['shape'],held=tuple(x for x,q in P['opening']['things'].items() if q.get('held_by')),visual_only=ST.visual_only)
+            RP.passive(S,t)
+            obj=objs[pid];R,p=transform(obj,0)
+            need(obj['static'] is True and len(obj['transforms'])==1 and np.max(abs(R-np.eye(3)))<=EPS,'passive rectangle changed static orientation/track '+pid)
+            need(not M['things'][pid].get('events'),'passive rectangle has native handling events '+pid)
+            for c in M.get('contacts',[]):
+                need(not any(e.get('object')==pid for e in (c.get('a',{}),c.get('b',{}))),'passive rectangle has native contact '+pid)
+            rectangles.add(pid)
     cr=contact_roster(M,objs,surfs,props,clock)
     # Opening inventory must agree with stage pose before any camera/cut.
     for pid,t in props.items():
@@ -201,6 +217,9 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
             grips=cr[pid][k];sides=[(x,y) for x,y,_ in grips]
             need(len(sides)==len(set(sides)),'duplicate active hand grip '+pid)
             measured_support,penetrates=support(vertices,fixed)
+            if pid in rectangles:
+                need(mode=='rest' and owner is None and not grips,'passive rectangle has semantic/native handling '+pid)
+                need(t['at']['surface'] in measured_support and not penetrates,'passive rectangle lacks complete finite named support '+pid)
             scope.observe(pid,k,s,grips,measured_support,penetrates)
             if mode=='attached':
                 j=s['attachment']['joint'];need(j in ('Lwrist','Rwrist','Lhand','Rhand'),'unsupported semantic grip joint')
