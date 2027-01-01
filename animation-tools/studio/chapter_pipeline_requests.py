@@ -57,16 +57,22 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         params=dict(params or {},output_id=sid);worker,dept,makes=DG.declaration(mode,sid,params)
         need(len(makes)==1 and makes[0]['id']==sid,'unexpected chapter coordinator output')
         q=dict(id=sid,mode=mode,needs=deps,inputs=list(ids),params=params)
-        if sid in by:
-            s=by[sid]
-            # Reconstruct the exact legacy/scoped CLI as well as coordinator
-            # modes using the actual DG declaration for this stage prefix.
-            ix=next(i for i,v in enumerate(project['stages']) if v['id']==sid)
-            prefix=dict(project,stages=project['stages'][:ix]);expected=DG.extend(prefix,[q],home,root=root)['project']['stages'][-1]
-            need(s==expected,'existing chapter stage differs; no overwrite')
-        else:
-            need(sid not in owners,'chapter continuation output collision')
-            requests.append(q);out[sid]=makes;owners[sid]=(sid,makes[0])
+        # Reuse a uniquely exact existing declaration even if it has an
+        # older operator-chosen artifact ID. Never repeat the same source
+        # job or accept another same-kind output on unrelated inputs.
+        def mode_of(st):
+            try:return RUN.coordinator_mode(st)
+            except (ValueError,TypeError,KeyError):return None
+        hits=[s for s in by.values() if 'run' in s and (mode_of(s)==mode or (mode_of(s) is None and s['run'][1]==worker and [o['kind'] for o in s.get('makes',[])]==[o['kind'] for o in makes])) and s.get('inputs')==list(ids) and set(s.get('needs',[]))==set(deps) and set(s.get('guard_inputs',[]))==set(guard_ids) and len(s.get('makes',[]))==1]
+        need(len(hits)<=1,'ambiguous repeated chapter continuation source job')
+        if hits:
+            st=hits[0];existing=st['makes'][0]['id'];eid=st['id'];ix=next(i for i,v in enumerate(project['stages']) if v['id']==eid)
+            source_q=dict(q,id=eid,needs=st['needs'],params=dict(params,output_id=existing))
+            prefix=dict(project,stages=project['stages'][:ix]);expected=DG.extend(prefix,[source_q],home,root=root)['project']['stages'][-1]
+            need(st==expected,'existing chapter stage differs; no overwrite')
+            return existing
+        need(sid not in by and sid not in owners,'chapter continuation ID collision; no overwrite')
+        requests.append(q);out[sid]=makes;owners[sid]=(sid,makes[0])
         return sid
     def result():
         p=DG.extend(project,requests,home,root=root)['project'] if requests else copy.deepcopy(project)

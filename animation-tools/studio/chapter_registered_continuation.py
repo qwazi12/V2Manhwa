@@ -131,7 +131,7 @@ def discover(m,project,home,*,root=CP.ROOT):
                 try:
                     current(i,'data');raw=f.read_bytes();need(W.sha(raw)==p['sha256'],'source metadata root changed')
                     d=W.exact_json(raw,'authorized chapter documentary metadata')
-                    if type(d) is dict and d.get('format') in (E.GEOMETRY,E.APPEARANCE,LM.PACKET):json_roots[i]=d
+                    if type(d) is dict:json_roots[i]=d
                 except (ValueError,OSError,TypeError,KeyError):continue
             if env is None:
                 ds=[]
@@ -160,6 +160,108 @@ def discover(m,project,home,*,root=CP.ROOT):
                 inputs.update(metric_returns=returns,metric_documents=docs)
                 model=[p for i,p in pins.items() if p['kind']=='data' and i in roots and owners[i][1].get('source') and Path(owners[i][1]['path']).resolve()==W.MODEL.resolve()]
                 if len(model)==1:inputs['segment_model']=model[0]
+                # Automatically group exact independently supplied world review
+                # packets by their current canonical local role pins, not by
+                # string/filename guesses. Missing review remains a named hold.
+                from studio import chapter_scene_ordinary as CRO
+                from motion import chapter_scene_runtime as RT,scene_ordinary_motion as SOM
+                from world import source_proof as WSP,continuity_authority as CA,prop_production as PPP,air_model_qualification as AIR
+                we={};ee={}
+                def exact_ref(p):
+                    need(type(p) is dict and p.get('id') in pins and p==pins[p['id']],'current evidence packet contains stale/foreign role ref')
+                    return p
+                def raw_ref(p):
+                    p=exact_ref(p);current(p['id'],'data');need(p['id'] in json_roots,'exact current authorized raw JSON source role required');return p
+                def choose_stage(kind,mode,ancestor):
+                    xs=[i for i in descendants(kind,ancestor) if RUN.coordinator_mode(by[owners[i][0]])==mode and LN.proven(m,i,by[owners[i][0]])]
+                    need(len(xs)<=1,'ambiguous exact current '+mode+' artifact')
+                    if xs:
+                        CEL.approved(None,m,xs);return pins[xs[0]]
+                    return None
+                def unique_packet(rows,scene,label):
+                    if len(rows)>1:holds.append('ambiguous '+label+' packet '+scene);return None
+                    return rows[0] if rows else None
+                for j in metric['scenes']:
+                    scene=j['scene'];rt=[]
+                    for i in descendants(RT.PLAN,mp['id']):
+                        try:
+                            e,d=envelope(i,RT.PLAN,RT.PLAN)
+                            if d['scope']['scene']==scene:rt.append(e['pin'])
+                        except (ValueError,OSError,TypeError,KeyError):continue
+                    if len(rt)!=1:
+                        holds.append('current approved local runtime plan pending '+scene)
+                        continue
+                    try:
+                        plan=choose_stage('plan-2',CRO.PLAN,rt[0]['id'])
+                        if plan is None:continue
+                        st=choose_stage('stage',CRO.STAGE,plan['id'])
+                        mov=choose_stage('motion',SOM.MOTION,plan['id'])
+                        cam=choose_stage('camera',SOM.CAMERA,plan['id'])
+                        if st is None or mov is None or cam is None:continue
+                        state={};environment={}
+                        # Distinct continuity author/reviewer packet directly
+                        # binds current plan/stage and immutable raw authoring.
+                        ca=unique_packet([(i,d) for i,d in json_roots.items() if isinstance(d.get('subject'),dict) and d['subject'].get('format')==CA.APPROVED_FORMAT and d['subject'].get('source_event')==work['source_event'] and d['subject'].get('roles',{}).get('plan')==plan and d['subject']['roles'].get('stage')==st],scene,'continuity author')
+                        if ca:
+                            i,d=ca;raw=raw_ref(d['subject']['roles']['raw']);state.update(continuity_author_source=raw,continuity_author_review=pins[i])
+                        # WSP current signed source claim packets contain exact
+                        # selected support evidence refs, not inferred materials.
+                        for rawformat,key in (('world-directives-1','world_directive'),('wind-authoring-1','wind')):
+                            hits=[]
+                            for i,d in json_roots.items():
+                                if d.get('format')!=WSP.NATIVE_FORMAT or d.get('context',{}).get('plan')!=plan or d['context'].get('stage')!=st or d['context'].get('motion')!=mov or d['context'].get('story')!=work['normalized'] or d.get('reading')!=work['reading']:continue
+                                raw=raw_ref(d['raw'])
+                                if json_roots[raw['id']].get('format')!=rawformat:continue
+                                support={}
+                                for c in d['claims']:
+                                    p=exact_ref(c['evidence']['artifact'])
+                                    if p==work['normalized']:continue
+                                    if p['kind']=='data':raw_ref(p)
+                                    else:need(p['kind'] in ('character-sheet','asset-catalog'),'foreign design source evidence kind');CEL.approved(None,m,[p['id']])
+                                    support[p['id']]=p
+                                hits.append((i,raw,[support[k] for k in sorted(support)]))
+                            selected_packet=unique_packet(hits,scene,key)
+                            if selected_packet:
+                                i,raw,support=selected_packet
+                                state.update({key+'_authoring_source' if key=='wind' else key+'_source':raw,key+'_review':pins[i],key+'_support':support})
+                        airs=[]
+                        for i,d in json_roots.items():
+                            if d.get('format')!=AIR.PACKET:continue
+                            p=d.get('request')
+                            if not isinstance(p,dict) or p.get('id') not in pins or mov['id'] not in m._upstream(p['id']):continue
+                            exact_ref(p);refs=[raw_ref(x) for x in d['references']];field=[v for v in refs if json_roots[v['id']].get('format')==AIR.FIELD];materials=[v for v in refs if json_roots[v['id']].get('format')==AIR.REFERENCE]
+                            need(len(field)==1 and len(field)+len(materials)==len(refs),'foreign AIR field/material source review')
+                            airs.append((i,field[0],materials))
+                        packet=unique_packet(airs,scene,'AIR')
+                        if packet:
+                            i,field,materials=packet;state.update(air_review_packet=pins[i],air_field_reference=field,air_material_references=materials)
+                        props=[]
+                        for i,d in json_roots.items():
+                            if d.get('format')!=PPP.FORMAT or d.get('roles',{}).get('plan')!=plan or d['roles'].get('stage')!=st or d['roles'].get('motion')!=mov or d['roles'].get('camera')!=cam:continue
+                            mm={};aa={}
+                            for p in d['measurements'].values():
+                                p=raw_ref(p);mm[p['id']]=p
+                                for o in json_roots[p['id']]['source_observations']:
+                                    o=raw_ref(o);mm[o['id']]=o
+                            for Art in d['art'].values():
+                                for p in Art:
+                                    p=exact_ref(p);need(p['kind'] in ('asset-pack','environment-prop-rgba'),'foreign prop visual source');CEL.approved(None,m,[p['id']]);aa[p['id']]=p
+                            props.append((i,[mm[k] for k in sorted(mm)],[aa[k] for k in sorted(aa)]))
+                        packet=unique_packet(props,scene,'prop continuity')
+                        if packet:
+                            i,mm,aa=packet;state.update(prop_review_packet=pins[i],prop_measurements=mm,prop_art=aa)
+                        # Existing approved local downstream role pins. Exact
+                        # same-scene plan/stage/motion/camera ancestry required.
+                        for kind in ('picture-plan','world-directives','actor-state-tracks'):
+                            xs=[i for i in descendants(kind,plan['id']) if st['id'] in m._upstream(i) and mov['id'] in m._upstream(i) and (kind=='world-directives' or cam['id'] in m._upstream(i))]
+                            if len(xs)==1:
+                                CEL.approved(None,m,xs);environment[kind]=pins[xs[0]]
+                            elif len(xs)>1:holds.append('ambiguous exact same-scene '+kind+' '+scene)
+                        if state:we[scene]=state
+                        if environment:ee[scene]=environment
+                    except (ValueError,TypeError,KeyError,AttributeError,OSError) as ex:holds.append('local exact state/environment review held '+scene+': '+str(ex)[:120])
+                inputs.update(world_evidence=we,environment_evidence=ee)
+
             need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d and m.source_ok(),'registered chapter source changed during discovery')
     except (ValueError,OSError,TypeError,KeyError,AttributeError) as e:return held(e)
     plan=CP.continuation(project,home,inputs,pins,root=root)
