@@ -151,7 +151,14 @@ def declared_scope(project,mode,o,s,g,rec):
     need(RO.matches(o,declaration(mode,o['id'])),'wrong exact global audio execution declaration')
     ids=[i for i in s if rec[i][1]['kind']!='code']
     hits=[st for st in project['stages'] if st.get('run')==['{py}',WORKER,mode] and st.get('makes')==[o]]
-    need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0]['inputs']==ids and not hits[0].get('guard_inputs') and not any(rec[i][1]['kind']!='code' for i in g) and roles(mode,[rec[i][1]['kind'] for i in ids]),'exact signed whole-source audio execution selected scope required')
+    from studio import chapter_sound_requests as sound
+    extra = [i for i in g if rec[i][1]['kind']!='code']
+    need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0]['inputs']==ids
+         and hits[0].get('guard_inputs',[])==sorted(extra) and roles(mode,[rec[i][1]['kind'] for i in ids]),
+         'exact signed whole-source audio execution selected scope required')
+    if extra:
+        need(mode==PCM and sound.pcm_guard_shape(hits[0]) and sound.pcm_siblings(project['stages'],ids,extra),
+             'only exact effects package siblings may guard the whole chapter mix')
     return hits[0]
 def preflight(m,root,project,mode,declared,selected):
     MA.active(mode);MA.require(m,project,mode,declared)
@@ -168,7 +175,7 @@ def preflight(m,root,project,mode,declared,selected):
 def derive(m,c,rec,s,g,mode,declared):
     aid,q,t=preflight(m,c.root,c.project,mode,declared,s);declared_scope(c.project,mode,declared,s,g,rec)
     ids=[i for i in s if rec[i][1]['kind']!='code'];need(all(not a['draft'] for _,a in rec.values()),'diagnostic ancestry cannot enter global audio execution')
-    PC.approved(c,m,ids)
+    PC.approved(c,m,ids+[i for i in g if rec[i][1]['kind']!='code'])
     from gateset import Ctx
     with MA.stage_scope(m,c.project,A.MODE,A.declaration(aid)):
         F=A.gate(Ctx(c.root,c.project,rec[aid][0],m=m,id=aid));PC.wait([(x['rule'],x['verdict']) for x in F]==[('GAA-01','PASS')],'current independently approved whole-source admission held')

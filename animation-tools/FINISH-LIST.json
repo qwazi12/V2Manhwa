@@ -28465,11 +28465,6 @@
       "stage": 7,
       "state": "open"
     },
-    "unregistered/regress/chapter_state_requests.py": {
-      "owner": "Tester",
-      "stage": 7,
-      "state": "open"
-    },
     "unregistered/regress/code_only_media_fence.py": {
       "owner": "Tester",
       "stage": 7,

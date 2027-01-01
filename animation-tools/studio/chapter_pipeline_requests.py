@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 if str(ROOT/'studio') not in sys.path:sys.path.insert(0,str(ROOT/'studio'))
 from studio import department_graph as DG,production_contract as PC,policy as PL,run as RUN
-from studio import scene_pipeline_requests as SP
+from studio import scene_pipeline_requests as SP,chapter_sound_requests as sound
 from series import chapter_scene_asset_source as C
 from assets import chapter_scene_actor_intrinsic as A,chapter_scene_ordinary_actor_binding as CAB,chapter_scene_design_dispatch as DD
 from world import chapter_scene_prop_intrinsic as P,chapter_environment_intrinsic as E
@@ -83,6 +83,9 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         deps=list(dict.fromkeys(owners[i][0] for i in allids))
         available={o['id'] for n in deps for o in out[n]}
         need(set(allids)==available,'current dependency exposes undeclared sibling/guard')
+        if mode=='sound-stems':
+            return sound.register_stems(sid,ids,guard_ids,params,deps,project,home,root,
+                                        requests,owners,out,selected,guards)
         params=dict(params or {},output_id=sid);worker,dept,makes=DG.declaration(mode,sid,params)
         need(len(makes)==1 and makes[0]['id']==sid,'unexpected chapter coordinator output')
         q=dict(id=sid,mode=mode,needs=deps,inputs=list(ids),params=params)
@@ -253,6 +256,14 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
                     turn=world_evidence.get(z['scene'],{}).get('grounded_turn_authority')
                     z['shot_plan']=add(z['scene'],'shot-plan','shot-plan',[z['plan'],z['stage'],z['motion'],z['audio_intent']],[role(turn,'grounded-turn-force-authority')] if turn else [],dict(scoped=True))
                 else:hold(z['scene'],'native motion and canonical audio intent required for shot plan')
+                local=sound.extend_local_requests(add,z['scene'],work['normalized']['id'],work['reading']['id'],z)
+                z.update(local['roles'])
+                for message in local['holds']:hold(z['scene'],message)
+            mix=sound.extend_global_requests(add,cg,ai,bindings,
+                                            expected_scenes=[j['scene'] for j in metric['scenes']],
+                                            spoken=spoken,narrator=nid,narration_audio=ni if spoken else None)
+            global_roles.update(mix['roles'])
+            for message in mix['holds']:hold('global-audio',message)
             if all('state_join' in z for z in bindings):global_roles['state_admission']=add('global','state-admission',GST.MODE,[cg,*[z['state_join'] for z in bindings]])
             else:hold('global-state','every local independent world/state/prop/AIR result must be complete before chapter state admission')
 

@@ -13,7 +13,7 @@ from motion import worker as W
 def fixture(n,props=True):
     stages=[];out={};pins={};requests=[];holds=[];lanes={}
     def add_source(i,k,source=False):
-        stages.append(dict(id=i,department='world',needs=[],run=['{py}','fixture.py'],makes=[dict(id=i,kind=k,path=i+'.json')]))
+        stages.append(dict(id=i,department='world',needs=[],run=['{py}','unavailable_state_input.py'],makes=[dict(id=i,kind=k,path=i+'.json')]))
         out[i]=stages[-1]['makes'];p=dict(id=i,kind=k,version=1,fp='a'*64,sha256=W.sha(i.encode()))
         pins[i]=(copy.deepcopy(p),source);return p
     add_source('normalized','story-source');add_source('reading','story-reading')

@@ -114,6 +114,9 @@ def declaration(mode,sid,params):
     if mode in NP.MODES:
         need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact native exposure/picture output scope')
         return NP.WORKER,'animation' if mode==NP.MODES[0] else 'compositing',[NP.declaration(mode,params['output_id'],params.get('scoped',False))]
+    if mode=='sound-plan':
+        from studio import chapter_sound_requests as sound
+        return sound.sound_plan_declaration(params)
     if mode=='shot-plan':
         from studio import role_output as RO
         need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact native shot plan output identity or deterministic scope required')
@@ -1253,7 +1256,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             ks=[kinds[i] for i in selected]
             ok=(N.roles(mode,ks) and (mode!=N.NARRATOR or ks==[N.REQUEST,N.AUDIO])) if mode in N.MODES else M.roles(mode,ks) if mode in M.MODES else A.roles(ks)
-            need(ok and set(selected)==available,'exact current approved source-global audio/narrator roles only')
+            from studio import chapter_sound_requests as sound
+            extra = available - set(selected)
+            need(ok and (not extra or mode == M.PCM and sound.pcm_siblings(by.values(), selected, extra)),
+                 'exact current approved source-global audio/narrator roles only')
             if mode==RUN.GLOBAL_AUDIO_ADMISSION_MODE:need(RUN.global_audio_admission_inputs(dict(id=sid,needs=q['needs']),list(by.values()),selected,home),'exact canonical chapter audio producers')
         if mode in RUN.GLOBAL_VISUAL_MODES:
             need(RUN.global_visual_successor_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected),list(by.values()),selected) and set(selected)==available,'exact current whole-source visual per-rate source producers required')
@@ -1804,6 +1810,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};g=[kinds[i] for i in available-set(selected)]
             need(NP.roles(mode,[kinds[i] for i in selected]) and (not g if mode==NP.MODES[0] else bool(g) and set(g)=={'articulation'} and len(g)==sum(kinds[i]=='skeleton' for i in selected)),'exact native exposure or picture/skeleton selected and articulation guard scope')
             st['run']=['{py}',worker,'--mode',mode,'--inputs','{inputs}','--output','{stage}']+(['--output-id',makes[0]['id']] if q['params'].get('scoped') else [])
+        if mode=='sound-plan':
+            from studio import chapter_sound_requests as sound
+            st['run']=sound.sound_plan_command(st,out)
         if mode=='shot-plan':
             from collections import Counter
             from finish import local_audio_scope as LA
@@ -1843,13 +1852,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
         if mode in (RUN.SOURCE_WEATHER_WORK_MODE,RUN.CHAPTER_LOCAL_AUDIO_WORK_MODE,RUN.CHAPTER_GLOBAL_AUDIO_WORK_MODE,RUN.CHAPTER_COVERAGE_MODE,RUN.CHAPTER_ENVIRONMENT_MODE,RUN.CHAPTER_LOCAL_SCOPE_MODE,RUN.SCENE_FINISHING_WORK_MODE,RUN.SCENE_GLOBAL_DEPARTMENT_JOIN_MODE,RUN.SCENE_ENVIRONMENT_ROSTER_MODE,RUN.SCENE_GLOBAL_PHYSICAL_WORK_MODE,RUN.SCENE_GLOBAL_ACTOR_WORK_MODE,RUN.SCENE_RUNTIME_CALIBRATION_MODE,RUN.SCENE_RUNTIME_ACOUSTIC_WORK_MODE,RUN.SCENE_DEPARTMENT_JOIN_MODE,RUN.SCENE_ACTOR_VIEW_WORK_MODE,RUN.SCENE_RUNTIME_PHYSICAL_MODE,RUN.SCENE_ACTOR_DRAWING_WORK_MODE,RUN.SCENE_ENVIRONMENT_VIEW_MODE,RUN.SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE,RUN.SCENE_RUNTIME_SOUND_ROSTER_MODE,RUN.SCENE_RUNTIME_SOUND_MODE,RUN.SCENE_ENVIRONMENT_MODE,RUN.SCENE_RUNTIME_CAMERA_MODE,RUN.SCENE_RUNTIME_MOTION_MODE,RUN.POPULATION_MODE,RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.SCENE_NARRATION_REVIEW_MODE,RUN.SCENE_LOCAL_NARRATION_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
-        legacy=mode in (*NP.MODES,'shot-plan','prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','hand-point-proof','passive-support-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
+        legacy=mode in (*NP.MODES,'sound-plan','shot-plan','prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','hand-point-proof','passive-support-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
         if mode in (NP.MODES[0], 'shot-plan', 'actor-state-tracks', 'air-tracks',
                     'prop-continuity-production') and set(selected)==available:
             # Only whole-roster CLIs without omitted siblings can rely
             # on the runner's default all-input selection.
             st.pop('inputs')
-        if legacy and mode!=NP.MODES[1]:
+        if legacy and mode not in (NP.MODES[1],'sound-plan'):
             # These exact CLI workers use selected inputs plus naturally
             # checked omitted siblings; explicit coordinator guard declarations
             # are not a privilege of legacy commands.

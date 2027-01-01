@@ -53,7 +53,8 @@ def global_mode(st):
     q=mode(st)
     if q not in GLOBAL_SOURCE_MODES and q not in GLOBAL_WHOLE_MODES:return None
     worker=(GLOBAL_SOURCE_MODES|GLOBAL_WHOLE_MODES)[q]
-    need((st.get('diagnostic') is True if q in GLOBAL_DIAGNOSTIC_MODES else not st.get('diagnostic')) and st.get('run')==['{py}',worker,q] and len(st.get('makes',[]))==1 and st['makes'][0]['kind']==q and not st.get('guard_inputs'),'foreign explicit whole-source constructor declaration')
+    from studio import chapter_sound_requests as sound
+    need((st.get('diagnostic') is True if q in GLOBAL_DIAGNOSTIC_MODES else not st.get('diagnostic')) and st.get('run')==['{py}',worker,q] and len(st.get('makes',[]))==1 and st['makes'][0]['kind']==q and (not st.get('guard_inputs') or sound.pcm_guard_shape(st)),'foreign explicit whole-source constructor declaration')
     u=global_module(q);o=st['makes'][0]
     if worker in ('film/scene_global_visual_master.py','film/scene_global_mux.py','film/scene_global_final_review.py'):want=u.declaration(q,o['id'],o.get('fps'))
     elif worker=='film/scene_global_visual_review.py':want=u.declaration(o['id'],o.get('fps'))
@@ -404,7 +405,15 @@ def chapter_whole_delivery(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit
     from narration import chapter_scene_narration_record as N
     from studio import chapter_global_source_scope as C
     from film import scene_global_mux as M,scene_global_final_review as F
-    q=global_mode(st);need(q in (G.KIND,*AM.MODES,*M.MODES,*F.MODES) and not gi,'exact canonical chapter whole-source delivery constructor required')
+    from studio import chapter_sound_requests as sound
+    q=global_mode(st)
+    need(q in (G.KIND,*AM.MODES,*M.MODES,*F.MODES) and set(st.get('guard_inputs',[]))==gi,
+         'exact canonical chapter whole-source delivery constructor required')
+    if gi:
+        need(q==AM.PCM and sound.pcm_siblings(project['stages'],st['inputs'],gi),
+             'exact guarded chapter effects siblings required')
+        for i in gi:
+            exact_current(m,files,D,i,wit,require_lineage=require_lineage)
     global_roles(q,m,si)
     A=m.d['artifacts'];full=set(si)
     for i in si:full|=actual_ancestors(m,i)
@@ -454,6 +463,8 @@ def chapter_whole_delivery(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit
             need(ii in semantic(m,mi),'foreign or guard-only local effects intent')
     elif q==AM.PCM:
         a=shared_docs[G.KIND];expected=AM.selected_pcm(a)
+        need([i for i in st['inputs'] if A[i]['kind']!=G.KIND]==[p['id'] for p in expected],
+             'wrong current chapter effects order')
         want={p['id'] for p in expected};need(want==si-{x['id'] for x in shared if x['kind']==G.KIND} and all(pin(m,p['id'])==p for p in expected),'foreign, missing or stale chapter local effects or original PCM role')
         need([r['scene'] for r in a['scenes']]==ordered,'foreign chapter audio scene roster')
         for s,r in zip(ordered,a['scenes']):need(local[s]==[r['effects']],'foreign exact canonical source scene effect PCM')
@@ -476,7 +487,7 @@ def chapter_whole_delivery(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit
             need(all(all(d[k]==ds[0][k] for k in fields) and all(d['roles'][k]==ds[0]['roles'][k] for k in common) and d['actual_full_mixed_playback_reviewed'] is True and d['actual_final_aggregate_review'] is True and d['owner_release_required'] is True for d in ds),'foreign/mixed independently reviewed chapter final source or common AV scope')
     rows=[dict(r,direct_selected=local[r['scene']]) for r in base['scenes']]
     source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
-    return dict(mode=q,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=shared,global_composition_verified=False,production_release=False)
+    return dict(mode=q,constructor=st['id'],source=source,selected=sorted(si),guards=sorted(gi),scenes=rows,shared=shared,global_composition_verified=False,production_release=False)
 
 def lane_ancestors(m,roots,*,chapter_guard=None,chapter_audio=None,guards=True):
     """Walk local ancestry, preserving selected edges. Only a verified
