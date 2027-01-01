@@ -290,16 +290,17 @@ def staged_ledger(m,root,project,selected,guards,output,declared,*,code_only=Tru
     from studio import media_authority as MA
     MA.active('ledger');MA.require(m,project,'ledger',declared)
     p=CW.attempt_folder(m,output)
-    need(isinstance(declared,dict) and declared.get('kind')=='bloodshotlayers' and declared.get('path')==LEDGER_FILE and isinstance(declared.get('id'),str) and declared['id'],'wrong exact ledger stage declaration')
+    from studio import role_output as RO
+    need(isinstance(declared,dict) and PC.AD.ident(declared.get('id')) and RO.matches(declared,dict(id=declared['id'],kind='bloodshotlayers',path=LEDGER_FILE)),'wrong exact ledger stage declaration')
     doc,sources,live,c,rec,qid=prepare_ledger(m,root,project,selected,guards)
     raw=MW.canon(doc)+b'\n'
-    again=CW.snapshot_same(live,c,rec,selected,guards);M.require_execution(False,again,c,qid);f=atomic_stage(again,p,LEDGER_FILE,raw)
+    again=CW.snapshot_same(live,c,rec,selected,guards);M.require_execution(False,again,c,qid);f=atomic_stage(again,p,declared['path'],raw)
     try:
         again=CW.snapshot_same(again,c,rec,selected,guards);M.require_execution(False,again,c,qid)
         need(f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw),'staged ledger bytes changed')
     except Exception:
         if f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw):f.unlink()
         raise
-    return dict(format=RULES,mode='ledger',output=dict(id=declared['id'],kind=declared['kind'],path=LEDGER_FILE,sha256=P.sha(raw)),
+    return dict(format=RULES,mode='ledger',output=dict(id=declared['id'],kind=declared['kind'],path=declared['path'],sha256=P.sha(raw)),
         source_recipes=sources,recipe_hash=M.digest(sources),selected=[pin(rec[i][1]) for i in selected],guards=[pin(rec[i][1]) for i in guards],
         authority='ACTUAL_METADATA_ONLY_RPV_VISUAL_GATES_REQUIRED',production_eligible=False)
