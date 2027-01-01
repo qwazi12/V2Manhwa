@@ -122,29 +122,18 @@ class Tests(unittest.TestCase):
             self.assertEqual({pins[i]['sha256'] for i in refs},T.CB._components(recipes[who],None))
             self.assertNotIn('design-adoption@'+who,roles)
         doc = result['project']
-        # Older inert predecessors have deliberately absent billing workers.
-        # Composition must preserve those refusals until the base is complete.
+        # Both the parent and the assembled component graph must load.
         a = entry.ref(h,'actors.json',p)
         b = entry.ref(h,'components.json',dict(format=TA.DG.RULES,requests=result['requests']))
-        def refusals(item):
-            try:
-                T.RUN.load(item['path'],None,expected_project_sha=item['sha256'])
-            except T.RUN.Invalid as e:
-                return e.args[0]
-            return []
-        faults = refusals(a)
-        self.assertEqual(refusals(entry.ref(h,'component-graph.json',doc)),faults)
-        target = h/'successor.json'
+        for ref,expected in ((a,p),(entry.ref(h,'component-graph.json',doc),doc)):
+            loaded,_,_ = T.RUN.load(ref['path'],None,expected_project_sha=ref['sha256'])
+            self.assertEqual(loaded,expected)
+        target = h/'component-successor.json'
         with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()) as err:
             rc = entry.APP.main(['compose','--project',a['path'],'--project-sha256',a['sha256'],
                                  '--requests',b['path'],'--requests-sha256',b['sha256'],'--output',str(target)])
-        if faults:
-            self.assertTrue(all('billing' in r or 'charge' in r or 'settled' in r for r in faults),faults)
-            self.assertEqual(rc,2,err.getvalue())
-            self.assertFalse(target.exists())
-        else:
-            self.assertEqual(rc,0,err.getvalue())
-            self.assertEqual(PC.strict(target.read_bytes()),doc)
+        self.assertEqual(rc,0,err.getvalue())
+        self.assertEqual(PC.strict(target.read_bytes()),doc)
         replay = T.continuation(doc,h,TA.runtime_scope(doc,h),jobs,pack,pins,recipes)
         self.assertEqual((replay['requests'],replay['project']),([],doc))
         with self.assertRaises(ValueError):

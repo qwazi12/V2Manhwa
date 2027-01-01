@@ -134,7 +134,12 @@ def bindings(project,by,out,home,roles):
 
 def verify_scope(project,scope,home,by,out,roles):
     """Reject swapped current actor bindings before automatic composition."""
+    if (scope.get('source_mode')!='typed-text' or scope.get('character_mode')!='native-generated'
+            or 'character_order_scope' not in project):
+        need(not any(i.startswith('src-'+PREFIX) for i in by),'unexpected component intent')
+        return
     if not any(i.startswith('src-'+PREFIX) for i in by):
+        need(not any(k.startswith(ROLE) for k in scope['bindings']),'component role without a source')
         return
     expected = bindings(project,by,out,home,roles)
     need(scope['source_mode']=='typed-text' and scope['character_mode']=='native-generated'
@@ -155,7 +160,8 @@ def _actor(target,work,actors,recipe,pins,graph,intent):
          'different component contract, actor or source order')
     rp = SP.pin_shape(pins[ri],TA.DA.RECIPE_KIND)
     need(rp['id']==ri and rp['sha256']==TA.W.sha(TA.W.canon(recipe)+b'\n')
-         and recipe['pack']==pins[TR.PACK] and recipe['job_set']==pins[TD.JOB]
+         and SP.exact_pin(pins,recipe['pack'])==TR.PACK
+         and SP.exact_pin(pins,recipe['job_set'])==TD.JOB
          and recipe['canonical_entity']==target['canonical_entity']
          and not recipe['holds'] and not any(asset['role'].startswith('prop:')
                                             for asset in recipe['design_set']['assets']),
@@ -163,7 +169,8 @@ def _actor(target,work,actors,recipe,pins,graph,intent):
     expected = {TR.raw_id(j):pins[TR.raw_id(j)] for j in target['jobs'].values()}
     members = CB._members(recipe,False,target['actor'],target['state'],expected)
     need(len(members)==len(expected) and all(
-        TR.raw_id(target['jobs'][b['role']])==i and b['job']==target['jobs'][b['role']]
+        TR.raw_id(target['jobs'][b['role']])==i==SP.exact_pin(expected,b['raw'])
+        and b['job']==target['jobs'][b['role']]
         for b,(i,_) in zip(recipe['bindings'],members)), 'missing or exchanged actor job')
     views = actors['design-view@'+who]
     need(len(views)==len(members),'missing original C2 reference')
