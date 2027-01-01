@@ -157,6 +157,7 @@ NOPCODE=list(dict.fromkeys(['render/native_optical_proof.py','render/native_opti
 NCRCODE=list(dict.fromkeys(['render/native_optical_consumer.py']+NOPCODE+NORCODE))
 from render import optical_candidate as OC,optical_qualification as OQ,optical_production as OP,optical_review as OR,optical_parts as OPART
 from film import optical_master as OM
+from render import optical_auxiliary as AUX
 OSPCODE=list(dict.fromkeys(['render/optical_successor.py','render/ranked_candidate.py','render/bloodshot_scene.py','studio/lineage.py','studio/observer.py']+NCRCODE))
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
 RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
@@ -225,6 +226,9 @@ ROUTES={
  OPART.INTENT:{'optical-part-input':(OPART.input_gate,['render/optical_parts.py']+OSPCODE)},
  OPART.DELIVERY:{'optical-part-input':(OPART.input_gate,['render/optical_parts.py']+OSPCODE)},
  OPART.MASK:{'optical-mask-copy':(OPART.mask_gate,['render/optical_parts.py']+OSPCODE)},
+ AUX.INTENT:{'optical-empty-plate-input':(AUX.input_gate,['render/optical_auxiliary.py']+OSPCODE)},
+ OPART.PLATE:{'optical-empty-plate-proof':(AUX.gate,['render/optical_auxiliary.py','render/optical_parts.py','film/visual_video.py']+OSPCODE)},
+ OPART.VIDEO:{'optical-visual-video':(AUX.gate,['render/optical_auxiliary.py','film/visual_video.py']+OSPCODE)},
  OPART.KIND:{'optical-part-scope':(OPART.scope_gate,['render/optical_parts.py','render/optical_review.py','render/native_layer_provenance.py','gates/rendered.py']+OSPCODE),'optical-rnd':(OPART.rnd_gate,['render/optical_parts.py','gates/rendered.py','gates/bodies.py','render/native_layer_provenance.py','studio/observer.py']+OSPCODE)},
  OR.INTENT:{'optical-review-intent':(OR.intent_gate,['render/optical_review.py']+OSPCODE)},
  OR.REVIEW:{'independent-optical-production-review':(OR.review_gate,['render/optical_review.py','render/optical_qualification.py','render/optical_production.py']+OSPCODE)},

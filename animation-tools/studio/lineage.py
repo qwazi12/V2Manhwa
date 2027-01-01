@@ -258,6 +258,10 @@ def environment_matches(st,w,files):
             from film import optical_master as OM
             OM.declaration(mode,o);OM.typed_roles([p['kind'] for p in w['selected']],mode)
             return not st.get('diagnostic') and w['format']==OM.RULES and w['mode']==mode and w['production_eligible'] is False and w['authority']=='EXACT_APPROVED_OPTICAL_MASTER_INPUT_ONLY' and [p['id'] for p in w['selected']]==st['inputs'] and w['output']==o|{'sha256':f['sha256']}
+        if mode in ('production-optical-empty-plate','production-optical-visual-video'):
+            from render import optical_auxiliary as AUX
+            AUX.declaration(mode,o)
+            return not st.get('diagnostic') and w['format']==AUX.RULES and w['mode']==mode and w['production_eligible'] is False and w['authority']=='EXACT_OPTICAL_AUXILIARY_ONLY' and [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==AUX.roles(mode) and w['output']==o|{'sha256':f['sha256']}
         if mode in ('production-optical-observed-mask','production-optical-part-observation'):
             from render import optical_parts as OPART
             roles=[p['kind'] for p in w['selected']]

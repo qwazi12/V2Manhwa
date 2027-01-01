@@ -65,8 +65,9 @@ def parse_framehash(raw):
     need(tb is not None,'no decoded clock');return out
 def command(exe,folder,rate,out):
     return [exe,'-nostdin','-v','error','-n','-protocol_whitelist','file,pipe','-framerate',str(rate),'-start_number','0','-i',str(folder/'f%d.png'),'-map','0:v:0','-an','-sn','-dn','-map_metadata','-1','-map_chapters','-1','-c:v','libx264rgb','-crf','0','-pix_fmt','rgb24','-fps_mode','passthrough','-video_track_timescale','24000','-f','mov',str(out)]
-def isolated(argv,root,tools,deadline):
-    MA.active(MODE,'observed-render')
+def isolated(argv,root,tools,deadline,*,mode=MODE):
+    need(mode in (MODE,'production-optical-visual-video'),'unsupported isolated visual-only mode')
+    MA.active(mode,'observed-render') if mode==MODE else MA.active(mode)
     need(platform.system()=='Darwin' and SANDBOX.is_file(),'isolated local codec backend unavailable')
     MC.tool_pins(tools);need(argv[0] in [x['path'] for x in tools.values()],'unapproved codec executable')
     # No path to project/source, only anonymous staged bytes and exact trusted codec.
@@ -84,18 +85,18 @@ def isolated(argv,root,tools,deadline):
             p.wait();raise
         need(p.returncode==0,'isolated codec failed')
         need(stdout.tell()<=32*1024*1024,'codec evidence too large');stdout.seek(0);raw=stdout.read()
-    MC.tool_pins(tools);MA.active(MODE,'observed-render');return raw
-def readback(private,movie,tools,rate,size,rows,deadline):
+    MC.tool_pins(tools);MA.active(mode,'observed-render') if mode==MODE else MA.active(mode);return raw
+def readback(private,movie,tools,rate,size,rows,deadline,*,mode=MODE):
     before=MC.MW._file_identity(movie)
-    probe=isolated([tools['ffprobe']['path'],'-v','error','-protocol_whitelist','file,pipe','-show_streams','-show_frames','-show_entries','stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,start_pts,time_base,duration_ts:frame=media_type,pts,best_effort_timestamp,duration','-of','json',str(movie)],private,tools,deadline)
-    hashes=isolated([tools['ffmpeg']['path'],'-nostdin','-v','error','-copyts','-noautorotate','-protocol_whitelist','file,pipe','-i',str(movie),'-map','0:v:0','-an','-sn','-dn','-fps_mode','passthrough','-c:v','rawvideo','-pix_fmt','bgr24','-threads','1','-f','framehash','-hash','sha256','-'],private,tools,deadline)
+    probe=isolated([tools['ffprobe']['path'],'-v','error','-protocol_whitelist','file,pipe','-show_streams','-show_frames','-show_entries','stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,start_pts,time_base,duration_ts:frame=media_type,pts,best_effort_timestamp,duration','-of','json',str(movie)],private,tools,deadline,mode=mode)
+    hashes=isolated([tools['ffmpeg']['path'],'-nostdin','-v','error','-copyts','-noautorotate','-protocol_whitelist','file,pipe','-i',str(movie),'-map','0:v:0','-an','-sn','-dn','-fps_mode','passthrough','-c:v','rawvideo','-pix_fmt','bgr24','-threads','1','-f','framehash','-hash','sha256','-'],private,tools,deadline,mode=mode)
     d=RPO.json_bytes(probe);verify_records(d['streams'],parse_framehash(hashes),size,rate,rows)
     verify_pts(d['frames'],rate,len(rows))
     need(MC.MW._file_identity(movie)==before,'clip changed during independent decode')
     return before
-def active_tools():
+def active_tools(mode=MODE):
     # same exact signed tool roster (no PATH-only fallback)
-    ctx=MA.isolated_child_scope(MODE)
+    ctx=MA.isolated_child_scope(mode)
     return MC.tool_pins(ctx['tools'])
 def stage(m,root,project,selected,guards,output,declared,*,approved_media=False,timeout=1800):
     MA.active(MODE);need(approved_media is True,'code-only hold')

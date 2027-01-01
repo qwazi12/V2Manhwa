@@ -208,7 +208,7 @@ def prepare(m,root,project,ids,guards,o):
     need(intent['format']==INTENT+'-1' and [intent[k] for k in ('request','baseline','source','execution','review')]==refs and intent['authority']=='INDEPENDENT_ACTUAL_OPTICAL_PART_OBSERVATION_ONLY','foreign optical part intent')
     OP.signatures(live,intent,facts)
     q,F,scopes=source_scopes(live,c,rec,qi,li,ei);raw_rates=intent['rates'];need(set(raw_rates)==set(q['rates']),'missing optical observation rate')
-    paths={};visible={};used=set();verified_videos=set();frames={}
+    paths={};visible={};used=set();verified_videos=set();frames={};plates={}
     # Exact current source assets; no registered path outside source ancestry.
     def asset(ref,kind):
         path=live.root/Path(ref['path']);need(path.resolve()==path and path.is_relative_to(live.root.resolve()) and path.is_file() and not path.is_symlink(),'optical evidence path escape')
@@ -228,25 +228,31 @@ def prepare(m,root,project,ids,guards,o):
                     j=asset(ref,MASK);mask_scope(rec[j][1],scope,p['id'],role,refs[3]);need(PC.selected(rec[j][1])[:3]==[qi,li,ei],'observed mask from other actual optical execution')
                     if role=='visible':vm[p['id']]=ref
             if d['plate'] is not None:
-                # Dedicated actor-free optical proof still not built; never
-                # treat baseline plate as final optical underpaint.
                 p=d['plate'];j=asset({k:p[k] for k in ('path','sha256')},PLATE)
-                need(set((qi,si,ei))<=set(PC.selected(rec[j][1])) and rec[j][1]['shot']==scope['clock']['shot'] and rec[j][1]['frames']==[scope['clock']['i'],scope['clock']['i']],'foreign optical empty plate')
+                from render import optical_auxiliary as AUX
+                a=rec[j][1];need(PC.selected(a)[:4]==[qi,li,si,ei] and a['shot']==scope['clock']['shot'] and a['frames']==[scope['clock']['i'],scope['clock']['i']],'foreign optical empty plate')
+                desc=AUX.plate_reference(c,live,rec,j)
+                need(PC.same(desc,p) and desc['made_from']['clock']==scope['clock'],'foreign optical plate exact evidence/camera')
+                plates[rate,n]=(j,desc)
             witnessed_frame(live,d,scope,path,paths);visible[rate,n]=vm;frames[rate,n]=z
         if data['video'] is not None:
             j=asset(data['video'],VIDEO);need(PC.selected(rec[j][1])==[qi,ei],'foreign optical visual-only video')
-            # Requires actual independent video witness in approved PC guard;
-            # currently explicit not-built. Never infer from filename/hash.
+            # Require exact rate and actual independent video witness.
             from studio import gateset as GS,policy as PL
+            from render import optical_auxiliary as AUX
+            need(AUX.declared(c,j)['fps']==int(rate),'foreign optical clip rate')
             gate='optical-visual-video';rv=PL.POLICY['gates'][VIDEO][gate];a=rec[j][1]
             rr=GS.witness_rows(live,j,a['version'],a['fp'],gate,rv);PC.wait(rr and all(x['verdict']=='PASS' for x in rr),'independent optical visual-only video not witnessed')
             verified_videos.add((rate,data['video']['path'],data['video']['sha256']))
     need(used==set(ids[6:]),'unused/foreign selected optical evidence')
     auth(live,project,o);CW.snapshot_same(live,c,rec,ids,guards)
     doc=dict(format=KIND+'-1',request=refs[0],baseline=refs[1],source=refs[2],execution=refs[3],review=refs[4],rates=raw_rates,authority='INDEPENDENT_ACTUAL_OPTICAL_PART_OBSERVATION_ONLY')
-    return live,rec,doc,q,F,frames,dict(paths=paths,visible=visible,verified_videos=verified_videos)
+    return live,rec,doc,q,F,frames,dict(paths=paths,visible=visible,verified_videos=verified_videos,plates=plates)
 
 def stage(m,root,project,ids,guards,output,o,*,approved_media=False,mode=KIND):
+    if mode in (PLATE,VIDEO):
+        from render import optical_auxiliary as AUX
+        return AUX.stage(m,root,project,ids,guards,output,o,mode=mode,approved_media=approved_media)
     if mode==MASK:return stage_mask(m,root,project,ids,guards,output,o,approved_media=approved_media)
     need(mode==KIND and approved_media is True,'no exact owner-approved optical part source access')
     live,rec,d,*_=prepare(m,root,project,ids,guards,o)

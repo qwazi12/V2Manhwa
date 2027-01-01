@@ -60,6 +60,6 @@ class T(unittest.TestCase):
             with patch.object(O.CW,'selected_tree') as tree:
                 with self.assertRaises(MA.Refused):R.coordinator_call(mode,None,{'stages':[s]},s['inputs'],[],None,declared=os[0],approved_media=True)
                 tree.assert_not_called()
-        self.assertIn('optical-rnd',P.POLICY['gates'][O.KIND]);self.assertEqual(P.POLICY['gates'][O.PLATE]['optical-empty-plate-proof'],'not-built')
+        self.assertIn('optical-rnd',P.POLICY['gates'][O.KIND]);self.assertEqual(P.POLICY['gates'][O.PLATE]['optical-empty-plate-proof'],'optical-auxiliary-1');from render import optical_auxiliary as A;self.assertFalse(A.CAPABILITIES)
         for r in O.REGISTRY:self.assertFalse(REG.checker_problem(r))
 if __name__=='__main__':unittest.main()

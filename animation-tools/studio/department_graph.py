@@ -73,7 +73,13 @@ SINGLE={
 def declaration(mode,sid,params):
     if mode in RUN.OPTICAL_PARTS_MODES:
         from render import optical_parts as OPART
-        if mode==OPART.MASK:
+        if mode in (OPART.PLATE,OPART.VIDEO):
+            from render import optical_auxiliary as AUX
+            need(set(params)==({'output_id','fps'} if mode==OPART.VIDEO else {'output_id','fps','shot','i','frame'}),'exact optical auxiliary scope')
+            r=params['fps'];o=dict(id=params['output_id'],kind=mode,fps=r,path=f'optical-visual-{r}.mov' if mode==OPART.VIDEO else f'optical-empty-{r}-{params["frame"]}.png')
+            if mode==OPART.PLATE:o.update(shot=params['shot'],frames=[params['i'],params['i']],frame=params['frame'])
+            AUX.declaration(mode,o)
+        elif mode==OPART.MASK:
             need(set(params)=={'output_id','fps','shot','i','draws'},'exact optical observed mask scope');o=dict(id=params['output_id'],kind=mode,path=f'optical-observer-masks/{params["output_id"]}-{params["fps"]}-{params["i"]}.png',shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'],draws=params['draws']);OPART.mask_decl(o)
         else:
             need(set(params)=={'output_id'},'exact optical part observation output');o=dict(id=params['output_id'],kind=mode,path=OPART.PATH);OPART.declaration(o)
@@ -339,7 +345,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         if mode in RUN.OPTICAL_PARTS_MODES:
             from render import optical_parts as OPART
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
-            if mode==OPART.MASK:need(roles==['renderrequest','bloodshotlayers',OPART.Q.EXECUTION,OPART.DELIVERY],'exact optical mask delivery roles required')
+            if mode in (OPART.PLATE,OPART.VIDEO):
+                from render import optical_auxiliary as AUX
+                need(roles==AUX.roles(mode),'exact optical auxiliary selected roles')
+            elif mode==OPART.MASK:need(roles==['renderrequest','bloodshotlayers',OPART.Q.EXECUTION,OPART.DELIVERY],'exact optical mask delivery roles required')
             else:OPART.part_roles(roles)
         if mode in RUN.OPTICAL_REVIEW_MODES:
             from render import optical_review as OR
