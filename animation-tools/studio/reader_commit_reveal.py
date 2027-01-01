@@ -75,6 +75,28 @@ def protocol_slot(C,phase,job=None):
 def freeze_slot(seen,C,phase,value,job=None):
     k=protocol_slot(C,phase,job);need(seen.get(k,value)==value,'first exact reader protocol '+phase+' slot is immutable; changed decision requires a new addressed work order');seen[k]=value
 
+def time_prefix(C,phase):return protocol_slot(C,'accepted-time:'+phase)+':'
+def recover_time(ledger,C,phase):
+    """Recover original trusted coordinator timestamp from durable slots.
+    The ISO value lives in a namespaced key; all ledger values stay SHA-256.
+    A partial, conflicting or malformed journal cannot silently choose now()."""
+    prefix=time_prefix(C,phase);matches=[k for k in ledger if isinstance(k,str) and k.startswith(prefix)];pair=protocol_slot(C,phase)
+    need(len(matches)<=1 and bool(matches)==(pair in ledger),'reader protocol acceptance journal is partial or ambiguous')
+    if not matches:return None
+    key=matches[0];t=key[len(prefix):];moment(t);need(ledger[key]==SG.digest(dict(scope=C['scope'],work_order=C['work_order'],phase=phase,accepted_at=t)),'reader protocol acceptance timestamp journal was changed');return t
+
+def freeze_time(seen,C,phase,accepted_at):
+    old=recover_time(seen,C,phase);need(old is None or old==accepted_at,'first exact accepted reader protocol timestamp is immutable')
+    seen[time_prefix(C,phase)+accepted_at]=SG.digest(dict(scope=C['scope'],work_order=C['work_order'],phase=phase,accepted_at=accepted_at))
+
+def stage_acceptance_time(c,m,mode,ids):
+    if mode==COMMIT_SET:
+        C,_=current(c,m,ids[0]);phase='pair'
+    elif mode==REVEAL_SET:
+        _,C=commit_selected(c,m,ids[0],checked_at=now(),ledger=dict(m.ledger()));phase='reveal-pair'
+    else:return now() # separate deterministic outputs do not use new time
+    t=recover_time(m.ledger(),C,phase);return t if t is not None else now()
+
 def commitment_set(c,m,order_id,commit_ids,*,accepted_at,checked_at,ledger):
     """Phase 1 verifies only hash commitment documents, not response bytes."""
     C,d=current(c,m,order_id);at=moment(accepted_at);need(at<=moment(checked_at),'commit-set acceptance clock is in future');order_at=moment(m.d['artifacts'][order_id]['registered']);need(order_at<=at,'acceptance predates registered addressed work order')
@@ -85,7 +107,7 @@ def commitment_set(c,m,order_id,commit_ids,*,accepted_at,checked_at,ledger):
         who=RA.principal_identity(z['by']);need(who not in names and z['key_id'] not in keys and b['response_sha256'] not in responses,'same/aliased reader, reused signing key or copied raw response commitment')
         freeze_slot(seen,C,'commitment',SG.digest(doc),b['job_id']);keys.add(z['key_id']);names.add(who);responses.add(b['response_sha256']);rows.append(dict(document=p,commitment=doc))
     need({r['commitment']['job_id'] for r in rows}==set(by),'incomplete addressed job commitment roster');rows.sort(key=lambda r:r['commitment']['job_id'])
-    result=dict(format=RULES,kind=COMMIT_SET,**C,accepted_at=accepted_at,commitments=rows,authority='TWO_CURRENT_SIGNED_RESPONSE_HASHES_ONLY_NO_RAW_REVEAL',blind_timing_proved=False,semantic_approved=False,provider_authorized=False,production_release=False);result['pair_sha256']=SG.digest(result);freeze_slot(seen,C,'pair',result['pair_sha256']);merge_events(ledger,seen);return result
+    result=dict(format=RULES,kind=COMMIT_SET,**C,accepted_at=accepted_at,commitments=rows,authority='TWO_CURRENT_SIGNED_RESPONSE_HASHES_ONLY_NO_RAW_REVEAL',blind_timing_proved=False,semantic_approved=False,provider_authorized=False,production_release=False);result['pair_sha256']=SG.digest(result);freeze_time(seen,C,'pair',accepted_at);freeze_slot(seen,C,'pair',result['pair_sha256']);merge_events(ledger,seen);return result
 
 def commit_selected(c,m,record_id,*,checked_at,ledger):
     """Current registered phase-one artifact, independently replayed before phase two."""
@@ -130,7 +152,7 @@ def revealed_pair(c,m,commit_id,reveal_ids,response_ids,*,accepted_at,checked_at
     for raw in raws:RD.opened(reg,W.sha(raw),'studio-commit-reveal-comparator',accepted_at)
     comp=RD.compare(text,raws,reg,review=None,chapter_request=chapter)
     receipt=dict(format=RULES,kind=REVEAL_SET,scope=d['scope'],work_order=d['work_order'],commitment_set=p,pair_sha256=d['pair_sha256'],accepted_at=accepted_at,reveals=rows,responses=pin_by,register_sha256=W.sha(W.canon(reg,ascii=False)+b'\n'),comparison_sha256=W.sha(W.canon(comp,ascii=False)+b'\n'),authority='EXACT_BOTH_SIGNED_REVEALS_AND_RAW_PAIR_COMPARED_NO_SEMANTIC_APPROVAL',blind_timing_proved=False,semantic_approved=False,provider_authorized=False,production_release=False)
-    freeze_slot(seen,d,'reveal-pair',SG.digest(receipt));merge_events(ledger,seen);return receipt,reg,comp
+    freeze_time(seen,d,'reveal-pair',accepted_at);freeze_slot(seen,d,'reveal-pair',SG.digest(receipt));merge_events(ledger,seen);return receipt,reg,comp
 
 REGISTER_KIND='reader-reveal-register';COMPARISON_KIND='reader-reveal-comparison';MODES=(*MODES,REGISTER_KIND,COMPARISON_KIND)
 PATHS.update({REGISTER_KIND:'reader-reveal-register.json',COMPARISON_KIND:'reader-reveal-comparison.json'})
@@ -157,7 +179,7 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,diagnostic=False
     from finish import production_cel_worker as CW,production_cels as PC
     need(diagnostic is False,'accountable commit/reveal protocol requires non-draft current source roles');declaration(mode,declared)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);need(all(rec[i][1]['kind']=='code' for i in guards),'reader protocol guard inputs may be implementation code only');ids=[i for i in selected if rec[i][1]['kind']!='code'];hits=[s for s in project['stages'] if s.get('makes')==[declared] and s.get('run')==['{py}','studio/reader_commit_reveal.py',mode]];need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('inputs')==ids and not hits[0].get('guard_inputs'),'exact selected reader protocol stage declaration required');PC.approved(c,live,[*selected,*guards])
-    accepted_at=now();ledger=dict(m.ledger());d=derive_selected(c,live,mode,ids,accepted_at=accepted_at,checked_at=now(),ledger=ledger);raw=raw_document(d)
+    accepted_at=stage_acceptance_time(c,live,mode,ids);ledger=dict(m.ledger());d=derive_selected(c,live,mode,ids,accepted_at=accepted_at,checked_at=now(),ledger=ledger);raw=raw_document(d)
     def fresh():
         m1,c1,r1=CW.selected_tree(live,root,project,selected,guards);need(r1==rec,'current reader protocol selected ancestry changed');PC.approved(c1,m1,[*selected,*guards]);need(derive_selected(c1,m1,mode,ids,accepted_at=accepted_at,checked_at=now(),ledger=ledger)==d,'exact current reader protocol replay changed')
     fresh();W.atomic_output(p,{PATHS[mode]:raw});f=p/PATHS[mode]
