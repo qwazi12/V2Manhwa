@@ -72,7 +72,7 @@ def intervals(aligned):
         need(a==t,'word/silence partition gap or overlap');t=b
     need(t==C.duration,'incomplete speech/silence coverage')
     return C,N,rows
-def _compile_plan(plan_raw,alignment_raw,pins):
+def _compile_plan(plan_raw,alignment_raw,pins,*,projection_review=None):
     """Return exact typed plan + non-authorizing timing receipt; no media."""
     need(type(pins) is dict and set(pins)=={'plan','alignment','source'},'exact external input pins required')
     p=exact(plan_raw,pins['plan'],'source plan');al=exact(alignment_raw,pins['alignment'],'alignment')
@@ -168,9 +168,10 @@ def _compile_plan(plan_raw,alignment_raw,pins):
         q=X.seal(json.loads(X.canon(q)))
         findings=X.check(q)
         # Never hide a new temporal, reaction, camera or contact finding.
-        last=[(f['rule'],f['observed']) for f in findings if f['verdict'] in ('FAIL','NEEDS REVIEW')]
+        last=[(f['rule'],f['observed']) for f in findings if f['verdict'] in ('FAIL','NEEDS REVIEW') and not (projection_review is not None and all(f.get(k)==projection_review.get(k) for k in ('rule','verdict','shot','frames','entity','expected','observed')))]
         if last:continue
         receipt=dict(format='narration-plan-timing-1',version=1,status='NEEDS REVIEW',production_blocking=True,input_sha256=dict(pins),output_sha256=sha(X.canon(q).encode()),alignment_input_sha256=al['input_sha256'],plan_sha256=q['plan_sha256'],mode='exact-ordered-source-cohort-per-beat-and-shot' if chapter or any(len(b['units'])>1 for b in q['beats']) else 'one-source-unit-per-beat-and-shot',timing_witness=al['timing_witness'],silence_obligations=al['silence_obligations'],semantic_scope_witness='Pending independent source-to-narration interpretation; equal source IDs alone do not prove meaning.',windows=[dict(shot=sh['id'],source_ids=sh['source_ids'],frames=[a,z]) for sh,a,z,b in S])
+        if projection_review is not None:receipt['retained_source_projection_review']=dict(predecessor=projection_review,successor=[f for f in findings if f['rule']=='PLN-18' and f['verdict']=='NEEDS REVIEW'])
         return q,receipt
     raise Refused('no verified feasible action/shot schedule for exact narration windows; revise narration or plan, do not speed blindly: '+str(last[:4]))
 def compile_plan(plan_raw,alignment_raw,pins):
@@ -178,6 +179,21 @@ def compile_plan(plan_raw,alignment_raw,pins):
     except Refused:raise
     except (KeyError,TypeError,ValueError,IndexError,ZeroDivisionError,OverflowError) as exc:
         raise Refused('malformed or unplannable input: '+str(exc)) from exc
+def compile_chapter_projection(q,S,R,scene,alignment_raw):
+    """Diagnostic local fit from independently replayed chapter source projection.
+    No new local independent reader is fabricated. The exact pre-existing
+    nonproduction PLN-18 finding is retained in the timing receipt.
+    """
+    from plan import chapter_scene_native as CN,planner as PP
+    N=CN.propose_schedule(PP.make(S,reading=R,delivery_rates=(24,48,60)),R,q)
+    rows=[n for n in N['scenes'] if n['scene']==scene]
+    need(not N['unresolved'] and len(rows)==1,'cannot replay exact canonical source projection')
+    p=rows[0]['plan']
+    findings=[f for f in X.check(p) if f['verdict'] in ('FAIL','NEEDS REVIEW')]
+    need(len(findings)==1 and findings[0]['rule']=='PLN-18' and findings[0]['verdict']=='NEEDS REVIEW' and p['reader']['recorded_as']=='fixture','not the exact unapproved canonical chapter local projection')
+    raw=canon(p);pins=dict(plan=sha(raw),alignment=sha(alignment_raw),source=p['source']['sha256'])
+    return _compile_plan(raw,alignment_raw,pins,projection_review=findings[0])
+
 def verify(plan_raw,alignment_raw,pins,output_raw,receipt_raw):
     expected,record=compile_plan(plan_raw,alignment_raw,pins)
     need(output_raw==X.canon(expected).encode() and receipt_raw==canon(record),'retimed plan or timing receipt differs from independent replay')
