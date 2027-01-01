@@ -12,7 +12,7 @@ from regress.native_raster_plan import pin
 from manifest import Manifest
 from gateset import Ctx
 from unittest.mock import patch
-def layout(other=False):
+def layout(other=False,receiver_material=None):
     x=Fixtures('/tmp',None) # no build(), no media or files
     if other:
         x.l['scene']='warehouse'
@@ -25,10 +25,14 @@ def layout(other=False):
         # Distinct environment arrangement, camera projection and source pose.
         x.m['objects'][1]['transforms'][0]['p']=[-1.,0,0]
         x.m['objects'][2]['transforms']=[dict(p=[.3+i*.05,.1,0],q=[1,0,0,0]) for i in range(len(x.m['samples']))]
+    if receiver_material is not None:
+        x.l['locations'][0]['palette'][receiver_material]=[100,100,100] # explicit numeric fixture, not material inference
+        next(r for r in x.m['surfaces'] if r['id']=='wallface')['material']=receiver_material
+        x.l['surface_materials']['wallface']=receiver_material
     L=B.Layout(x.m,x.l,x.p,x.c,B.MotionClock.from_motion(x.m),B.export_rate(24),32,20)
     return L,x
-def work(other=False,tick=0,lit=True):
-    L,x=layout(other);shot='first' if tick<20 else 'second';f=ER.frame_record(L,shot,tick)
+def work(other=False,tick=0,lit=True,receiver_material=None):
+    L,x=layout(other,receiver_material);shot='first' if tick<20 else 'second';f=ER.frame_record(L,shot,tick)
     sf=ER.frame_record(L,'first',0);g=V.rays(L,'first',0)
     plate={'base':dict(location=sf['location'],state=sf['state']['id'],surfaces=['wallface','postface'])}
     obs={'base':(g,np.where(g['tie'],-1,g['labels']),True)}
@@ -74,6 +78,35 @@ class Test(unittest.TestCase):
             with self.assertRaisesRegex(PC.Invalid,'state absent'):R.light_shape(bad,lref,src,L)
             bad=copy.deepcopy(d);bad['states'][0]['toward_world']=[1,1,1]
             with self.assertRaisesRegex(PC.Invalid,'unit vector'):R.light_shape(bad,lref,src,L)
+    def test_nonopaque_receiver_is_not_hard_shadow_surface(self):
+        # Two distinct actual numerical layout fixtures. Material names
+        # alone do not establish optics: explicit authored opaque/nonblocking/
+        # unknown declares only a candidate; no real BRDF or device evidence.
+        from render import actor_shadow as AS,ordinary_auxiliary as OA
+        for other,material,opacity in [(False,'fixture-glass','nonblocking'),(True,'fixture-water','unknown')]:
+            L,f,_,light,mp,env=work(other,receiver_material=material)
+            light['receivers']=['wallface']
+            g=V.rays(L,f['shot'],f['i']);known=env['background_known'];j=g['ids'].index('wallface')
+            valid=(g['labels']==j)&known&~g['tie']&np.isfinite(g['depth']);self.assertTrue(valid.any())
+            toward=light['toward_world'];casters={sid:r['opacity'] for sid,r in light['casters'].items()}
+            good=R.S.shadow_geometry(g,known,toward,light['receivers'],casters)
+            self.assertTrue(((good['lit']|good['shadow'])&valid).any())
+            y,x=np.argwhere(valid)[len(np.argwhere(valid))//2];point=g['cam'][1]+g['dirs'][y,x]*g['depth'][y,x];a=point+np.array(toward)*.7
+            body={'person.torso':('person',a,a+np.array([0,.25,0]),.2)}
+            ag,_=AS.geometry(g,known,light,body);self.assertTrue(ag['body_hit'][y,x])
+            light['casters']['wallface']['opacity']=opacity;casters['wallface']=opacity
+            lref=pin('layout','background-layout');src=[pin('s','panel')]
+            d=dict(format=R.LIGHT+'-1',layout=lref,sources=src,states=[light],authority='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE',owner=None,reviewer=None)
+            self.assertIn((f['location'],f['state']['id']),R.light_shape(d,lref,src,L))
+            held=R.S.shadow_geometry(g,known,toward,light['receivers'],casters)
+            self.assertTrue(held['unknown'][valid].all());self.assertFalse((held['lit']|held['shadow']).any());self.assertFalse(R.S.illustrative_matte(held,80).any())
+            actor,_=AS.geometry(g,known,light,body)
+            self.assertTrue(actor['geometry_unknown'][valid].all());self.assertFalse(actor['body_hit'].any());self.assertFalse(actor['visible_proxy_candidate'].any())
+            p=R.surface_work(L,f,env,{'format':'NUMERIC_FIXTURE'},mp,[dict(id='bg',kind='background')],[],light)
+            self.assertEqual(p['shadow']['shadow_pixels'],0);self.assertGreater(p['shadow']['unknown_pixels'],0)
+            self.assertTrue(any('nonopaque/unknown receiver material' in h for h in p['holds']))
+            with self.assertRaisesRegex(OA.Hold,'nonopaque/unknown receiver material'):
+                OA.shadow_mask(None,None,{'receiver':'wallface'},{'static_casters':casters})
     def test_native_scope_not_omission(self):
         q,F,_,_=controls(True);keys={(e['entry']['rate'],e['entry']['n'],e['entry']['shot'],e['entry']['i']) for e in R.W.native(q,F).values()}
         self.assertEqual(R.scoped_keys(q,keys),keys)

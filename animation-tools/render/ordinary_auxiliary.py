@@ -296,6 +296,7 @@ def ray_surfaces(eye,rays,surfaces):
     return keys,best,own,unknown
 
 def shadow_mask(eye,rays,geometry,style):
+    wait(style['static_casters'].get(geometry['receiver'])=='opaque','nonopaque/unknown receiver material cannot qualify opaque directional shadow')
     keys,depth,own,unknown=ray_surfaces(eye,rays,geometry['surfaces']);receiver=keys.index(geometry['receiver'])
     ii=np.flatnonzero(own==receiver);mask=np.zeros(len(rays),bool)
     if not len(ii):return mask

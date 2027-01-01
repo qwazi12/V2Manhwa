@@ -82,7 +82,7 @@ def geometry(g,known,light,body):
         s=g['geometry'][sid];need(s['role']!='prop','background receiver not prop')
         j=g['ids'].index(sid);sel=g['labels']==j;out['receiver']|=sel
         valid=sel&known&~g['tie']&np.isfinite(g['depth']);out['source_unknown']|=sel&~(known&~g['tie']&np.isfinite(g['depth']))
-        if float(s['normal']@v)<=EPS:out['geometry_unknown']|=valid;continue
+        if casters[sid]!='opaque' or float(s['normal']@v)<=EPS:out['geometry_unknown']|=valid;continue
         idx=np.flatnonzero(valid.ravel());n=len(idx)
         if not n:continue
         points=g['cam'][1]+g['dirs'].reshape(-1,3)[idx]*g['depth'].ravel()[idx,None]

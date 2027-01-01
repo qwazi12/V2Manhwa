@@ -228,6 +228,9 @@ def surface_work(L,f,environment,source_receipt,plate_map,plan_layers,actor_ids,
         rays=V.rays(L,f['shot'],f['i'])
         sh=S.shadow_geometry(rays,environment['background_known'],np.asarray(light['toward_world'],float),light['receivers'],{sid:v['opacity'] for sid,v in light['casters'].items()},actor_ids)
         matte=S.illustrative_matte(sh,light['opacity_u8'])
+        unsupported_receivers=[sid for sid in light['receivers'] if light['casters'][sid]['opacity']!='opaque']
+        if unsupported_receivers:
+            holds.append('nonopaque/unknown receiver material cannot qualify opaque directional shadow: '+','.join(sorted(unsupported_receivers)))
         shadow=dict(status='HARD_DIRECTIONAL_AUTHOR_CANDIDATE_ONLY',light_state_sha256=B.digest(light),shadow_pixels=int(sh['shadow'].sum()),
             unknown_pixels=int(sh['unknown'].sum()),shadow_sha256=V.digest(sh['shadow']),unknown_sha256=V.digest(sh['unknown']),
             matte_sha256=V.digest(matte),unsupported_actors=actor_ids,distinct_light_not_baked=True)
@@ -352,7 +355,7 @@ REGISTRY=[
  dict(id=HOLD,token='HOLD',family='world',department='background',purpose='unknown light/actor shadow/independent set and effect art not credited',
       applies_to=['environment','frame'],checker='render/environment_frame_plan.py:gate',inputs=[KIND,LIGHT],unit='environment-frame',
       tolerance='independent source and physical/visual evidence required',tolerance_source='exact current world/actor and source design evidence',severity='blocking',
-      controls=['environment_frame_plan:test_two_layouts_source_and_occluder'],faults=['environment_frame_plan:test_missing_light']),
+      controls=['environment_frame_plan:test_two_layouts_source_and_occluder'],faults=['environment_frame_plan:test_missing_light','environment_frame_plan:test_nonopaque_receiver_is_not_hard_shadow_surface']),
  dict(id=LIGHT_RULE,token='LIGHT_RULE',family='world',department='lighting',purpose='independent signed authored directional state and material opacity, no physical light inference',
       applies_to=['environment','material'],checker='render/environment_frame_plan.py:light_gate',inputs=[LIGHT,'background-layout','world-source-evidence'],unit='environment-frame',
       tolerance='exact source refs, native state/material and signed author declaration',tolerance_source='independent owner/reviewer scope of authored light and source material',severity='blocking',

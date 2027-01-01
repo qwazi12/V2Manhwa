@@ -101,7 +101,10 @@ def shadow_geometry(g,known,toward,receivers,casters,unsupported_actors=()):
         # light is in scope. Unobserved/ambiguous paint does not receive art.
         good=sel&known&~g['tie']&np.isfinite(g['depth'])
         unknown|=sel&~good
-        if float(geometry[sid]['normal']@direction)<=EPS:
+        # Opaque painted source pixels identify ownership, not transmission
+        # or BRDF. A receiver declared nonblocking/unknown has no supported
+        # opaque material model, even if the candidate paint is opaque.
+        if casters[sid]!='opaque' or float(geometry[sid]['normal']@direction)<=EPS:
             unknown|=good;continue
         visible|=good&(g['front']==j)
         idx=np.flatnonzero(good.ravel());n=len(idx)
