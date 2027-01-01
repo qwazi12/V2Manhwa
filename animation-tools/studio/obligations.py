@@ -1781,7 +1781,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
             registry = _REGISTRY[0]
         pack = pack_from_run(m, project, root, direct_inputs=direct_inputs, direct_guards=direct_guards, construction=construction)
         from studio import native_asset_coverage as N
-        projection = N.project(m,project,root,policy,pack,findings_from_run(m,policy,witness),registry,inputs=inputs,construction=construction,witness=witness)
+        projection = N.project(m,project,root,policy,pack,findings_from_run(m,policy,witness),registry,inputs=inputs,construction=construction,witness=witness,direct_inputs=direct_inputs,direct_guards=direct_guards)
         pack = projection['pack']
         plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
         plan['problems'] += pack['found']
