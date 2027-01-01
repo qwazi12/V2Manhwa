@@ -6,12 +6,15 @@ vertical prism whose calibrated bottom is in the lower support plane.
 """
 import math
 import numpy as np
-FORMAT='elevated-step-1'
+FORMAT='elevated-step-1';FORMAT2='elevated-step-2'
+SEQUENCE_KEYS={'previous_action','other_surface','base_surface'}
 KEYS={'format','plan_sha256','rig_sha256','action','actor','source_surface','destination_surface','foot','sole_center_m','base_local_y','normal_capacity_N','min_upper_load_bw','evidence'}
 def need(x,msg):
     if not x:raise ValueError(msg)
 def validate(r):
-    need(type(r) is dict and set(r)==KEYS and r['format']==FORMAT,'exact elevated step metric record required')
+    need(type(r) is dict and r.get('format') in (FORMAT,FORMAT2) and set(r)==KEYS|(SEQUENCE_KEYS if r['format']==FORMAT2 else set()),'exact elevated step metric record required')
+    if r['format']==FORMAT2:
+        need((r['previous_action'] is None or isinstance(r['previous_action'],str) and r['previous_action']) and all(isinstance(r[k],str) and r[k] for k in ('other_surface','base_surface')),'exact previous step and both support identities required')
     need(all(isinstance(r[k],str) and r[k] for k in ('action','actor','source_surface','destination_surface')) and r['source_surface']!=r['destination_surface'] and r['foot'] in ('L','R'),'exact source/destination and authored single foot required')
     need(all(isinstance(r[k],str) and len(r[k])==64 and all(c in '0123456789abcdef' for c in r[k]) for k in ('plan_sha256','rig_sha256')),'invalid exact source plan/rig seal')
     p=r['sole_center_m'];need(type(p) is list and len(p)==3 and all(type(x) in (int,float) and math.isfinite(x) for x in p) and type(r['base_local_y']) in (int,float) and math.isfinite(r['base_local_y']),'exact finite metric sole center and solid base required')
@@ -20,14 +23,20 @@ def validate(r):
     e=r['evidence'];need(type(e) is dict and set(e)=={'kind','sha256','description'} and e['kind'] in ('synthetic-fixture','metric-draft') and isinstance(e['sha256'],str) and len(e['sha256'])==64 and all(c in '0123456789abcdef' for c in e['sha256']) and isinstance(e['description'],str) and e['description'].strip(),'explicit draft geometry/foot calibration provenance required')
 def source(plan,a,r):
     validate(r);op=plan['opening']['people'][a['actor']];surfaces={s['id']:s for p in plan['places'] for s in p['surfaces']}
-    need(r['plan_sha256']==plan['plan_sha256'] and r['actor']==a['actor'] and r['action']==a['id'] and r['source_surface']==op['support'] and r['destination_surface']==a['target'],'stale or foreign source/actor/support step')
+    need(r['plan_sha256']==plan['plan_sha256'] and r['actor']==a['actor'] and r['action']==a['id'] and r.get('base_surface',r['source_surface'])==op['support'] and r['destination_surface']==a['target'],'stale or foreign source/actor/support step')
     need(a['verb']=='step' and a['role']=='told' and a['prov']['kind']=='source' and 'up' in a['manner'] and 'onto '+a['target'] in a['manner'] and a['target'] in surfaces and surfaces[a['target']]['prov']['kind']=='source','only exact told source step up onto named surface')
+    if r['format']==FORMAT2:
+        prior=[x for x in plan['actions'] if x['actor']==a['actor'] and x['verb']=='step' and x['role']=='told' and x['prov']['kind']=='source' and plan['timing']['actions'][x['id']]['f'][1]<=plan['timing']['actions'][a['id']]['f'][0]]
+        prev=max(prior,key=lambda x:plan['timing']['actions'][x['id']]['f'][1]) if prior else None
+        need(r['previous_action']==(prev['id'] if prev else None),'exact preceding source step differs')
+        if prev:need(prev['target']==r['other_surface'],'opposite support differs from preceding source destination')
+        else:need(r['source_surface']==r['other_surface']==r['base_surface'],'first sequence step starts with both feet on exact base')
     ev=next(e for e in plan['reader']['events'] if e['id']==a['event']);need(ev['already'] is False and ev['target']==a['target'],'source step is not a new target contact')
     T=plan['timing']['actions'][a['id']];u,v=T['f'];lift=T['phases']['action'][0];land=T['effect']
     need(u<lift<land<v and T['phases']['action'][1]==land,'exact source step anticipation/swing/contact timing needed')
     return dict(anticipate=[u,lift],swing=[lift,land],hold=[land,v])
 def prism(stage,r):
-    validate(r);s=next(s for s in stage['surfaces'] if s['id']==r['destination_surface']);g=next(s for s in stage['surfaces'] if s['id']==r['source_surface'])
+    validate(r);s=next(s for s in stage['surfaces'] if s['id']==r['destination_surface']);g=next(s for s in stage['surfaces'] if s['id']==r.get('base_surface',r['source_surface']))
     need(s['object']!=g['object'],'upper and lower finite supports need distinct closed material object')
     P=np.asarray(s['local'],float);bottom=P.copy();bottom[:,1]=r['base_local_y']
     need(np.ptp(P[:,1])<1e-8 and P[0,1]-bottom[0,1]>0,'upper prism top/base must be level and upward')
@@ -41,6 +50,37 @@ def prism(stage,r):
         j=(i+1)%len(P);out.append(row(s['id']+'_wall_'+str(i),[P[j],P[i],bottom[i],bottom[j]]))
     existing={x['id'] for x in stage['surfaces']};need(not existing&{x['id'] for x in out},'duplicate explicit step solid face')
     return out
+def sequence(stage):
+    """Exact ordered v2 material support ledger, independently of solver."""
+    who={p['id']:p for p in stage['people']};rows={}
+    for rq in sorted(stage['requests'],key=lambda v:(v['i'][0],v['id'])):
+        if rq['verb']!='elevated_step':continue
+        r=rq['params']['elevated_step'];validate(r)
+        if r['format']==FORMAT:continue
+        a=r['actor'];side=r['foot'];other='R' if side=='L' else 'L';initial=who[a]['surface']
+        q=rows.setdefault(a,dict(support={'L':initial,'R':initial},previous=None,foot=None,used={initial},last=-1))
+        need(r['base_surface']==initial and r['previous_action']==q['previous'] and rq['i'][0]>=q['last'] and side!=q['foot'],'exact alternating ordered source sequence required')
+        need(r['source_surface']==q['support'][side] and r['other_surface']==q['support'][other] and r['destination_surface'] not in q['used'],'step support ledger changed, repeated or foreign surface')
+        q['support'][side]=r['destination_surface'];q['previous']=rq['id'];q['foot']=side;q['used'].add(r['destination_surface']);q['last']=rq['i'][1]
+    for a,q in rows.items():
+        need(len(q['used'])>=3 and all(x['params']['elevated_step']['format']==FORMAT2 for x in stage['requests'] if x['verb']=='elevated_step' and x['actor']==a),'v2 requires at least two distinct actual source steps')
+    # All raised treads share a root base plane, hence their closed
+    # vertical solids cannot overlap in positive horizontal area.
+    by={x['id']:x for x in stage['surfaces']};objs={x['id']:x for x in stage['objects']}
+    from motion.posture_stage import rotation
+    def poly(sid):
+        z=by[sid];o=objs[z['object']];return (np.asarray(z['local'])@rotation(o['q']).T+o['p'])[:,[0,2]]
+    def overlap(p,q):
+        for a in (p,q):
+            for e in np.roll(a,-1,axis=0)-a:
+                n=np.array([-e[1],e[0]]);m=np.linalg.norm(n);need(m>1e-8,'degenerate tread edge');n/=m;x,y=p@n,q@n
+                if min(float(x.max()),float(y.max()))-max(float(x.min()),float(y.min()))<=1e-8:return False
+        return True
+    for a,q in rows.items():
+        named=sorted(q['used']-{who[a]['surface']});pairs=[(x,y) for i,x in enumerate(named) for y in named[i+1:]]
+        need(all(not overlap(poly(x),poly(y)) for x,y in pairs),'closed source raised treads intersect in positive area')
+    return rows
+
 def native(B,W,rq):
     r=rq['params']['elevated_step'];validate(r);need(r['actor']==B.id and r['action']==rq['id'],'foreign step actor/action')
     a,b=rq['i'];lift,land=rq['phases']['swing'];s=r['foot'];o='R' if s=='L' else 'L';M=B.M
@@ -48,10 +88,10 @@ def native(B,W,rq):
     need(getattr(B,'skeleton_sha256',None)==r['rig_sha256'],'material step geometry/capacity not bound to actual exact rig bytes')
     need(not B.grips and not B.holds_me and not B.spans and B.loose_from is None,'only an unloaded supported one-foot step solved')
     for side in 'LR':
-        st=B.stance(side,a);need(st is not None and st['b']>=b and st['surface']==r['source_surface'] and st['mode']=='plant' and st.get('path') is None,'both old feet must be initially planted on exact source floor')
-    src=W.surfaces[r['source_surface']];dst=W.surfaces[r['destination_surface']];delta=dst['y']-src['y']
-    need(src['mu'] is not None and dst['mu'] is not None,'material friction absent')
-    need(.015<=delta<=.22*M['leg'],'raised step outside bounded body-specific range')
+        st=B.stance(side,a);need(st is not None and st['b']>=b and st['surface']==(r['source_surface'] if side==s else r.get('other_surface',r['source_surface'])) and st['mode']=='plant' and st.get('path') is None,'both old feet must be initially planted on exact source floor')
+    src=W.surfaces[r['source_surface']];opp=W.surfaces[r.get('other_surface',r['source_surface'])];dst=W.surfaces[r['destination_surface']];delta=dst['y']-src['y']
+    need(src['mu'] is not None and opp['mu'] is not None and dst['mu'] is not None,'material friction absent')
+    need(.015<=delta<=.22*M['leg'] and dst['y']>opp['y']+.014,'raised step outside bounded body-specific range or not upward relative to opposite foot')
     target=np.asarray(r['sole_center_m'],float);need(abs(target[1]-dst['y'])<1e-8,'target sole center not on exact destination plane')
     yaw=B.facing(a);from motion import actions as A
     p=target-A.heading(yaw)*M['sole_fwd'];far=np.linalg.norm((p-B.ground(o))*[1,0,1]);need(.04<=far<=.5*M['leg'],'step target too far from grounded opposite foot')
@@ -84,7 +124,8 @@ def force(m,stage,base):
             for i in range(c['i']['hold'][0],c['i']['hold'][1]+1):
                 need((i,side) not in plant,'ambiguous simultaneous same-foot support')
                 plant[i,side]=b['surface']
-        for i in range(M.n):
+        start,end=(req['i'] if r['format']==FORMAT2 else (0,M.n-1))
+        for i in range(start,end+1):
             supports=[]
             for side in 'LR':
                 if (i,side) not in plant:continue
@@ -102,6 +143,6 @@ def force(m,stage,base):
             v=ans.get('existential_witness',{});need(v.get('feasible') is True,f'actual split-elevation support wrench impossible at tick {i}: {ans.get("mathematical_status")}')
             loads={p['feature']:p['normal_N'] for p in v['contact_witnesses']}
             rows.append(dict(i=i,L_N=loads.get('Lsole',0.),R_N=loads.get('Rsole',0.),upper_N=loads.get(r['foot']+'sole',0.) if plant.get((i,r['foot']))==dst else 0.,force_residual_N=v['force_residual_N'],moment_residual_Nm=v['moment_residual_Nm']))
-        need(all(v['upper_N']==0 for v in rows[:land]) and rows[-1]['upper_N']>0,'actual staged upper load transfer absent')
+        need(all(v['upper_N']==0 for v in rows if v['i']<land) and rows[-1]['upper_N']>0,'actual staged upper load transfer absent')
         out[req['id']]=dict(status='PROVISIONAL_NUMERIC_WRENCH',production_eligible=False,landing_i=land,loads=rows,solid=upper.object,calibration=r['evidence'])
     return out

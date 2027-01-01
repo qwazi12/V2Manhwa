@@ -132,6 +132,10 @@ def problems(stage, verbs=()):
                 if q['format']!=GC.FORMAT or q['plan_sha256']!=stage['source']['plan_sha256'] or q['action']!=r['id'] or q['actor']!=r['actor'] or q['surface'] not in surfaces:
                     P.append(f"request {r['id']}: stale/foreign source-bound grounded crouch contract")
             except (KeyError,TypeError):P.append(f"request {r['id']}: missing exact source-bound grounded crouch contract")
+    try:
+        from motion import elevated_step as ES
+        ES.sequence(stage)
+    except (ValueError,KeyError,TypeError,IndexError) as e:P.append('elevated source sequence: '+str(e))
     from motion import narrator_disposition as ND
     if any(r.get('verb')=='narrator_recount' for r in stage['requests']) or 'source_performance' in stage:
         try:

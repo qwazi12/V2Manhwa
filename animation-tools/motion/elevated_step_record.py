@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from motion import elevated_step as ES,worker as W,stage as ST,solve as SOL
 from world import state_gate as WG
 from gates import temporal as T,support as S,grasp as G
-KIND='elevated-step-proof';FORMAT='elevated-step-proof-1';RULES='elevated-step-record-1'
+KIND='elevated-step-proof';FORMAT='elevated-step-proof-1';RULES='elevated-step-record-2'
 def need(x,msg):
     if not x:raise ValueError(msg)
 def pin(i,E):
@@ -40,11 +40,11 @@ def build(E,*,diagnostic=False):
     used={pi,li,si,mi,model,*keys.values()};need(all(i in used or e['kind'] in ('code','report') for i,e in E.items()),'foreign selected data role in proof')
     surfaces={s['id']:s for s in m['surfaces']};objects={o['id']:o for o in m['objects']};expected={s['id']:s for s in stage['surfaces']};static={o['id']:o for o in stage['objects']}
     for r in requests:
-        c=r['params']['elevated_step'];extra=ES.prism(stage,c);top=expected[c['destination_surface']];old=expected[c['source_surface']]
-        expectedfaces=[top,old,*extra]
+        c=r['params']['elevated_step'];extra=ES.prism(stage,c);top=expected[c['destination_surface']];old=expected[c['source_surface']];opp=expected[c.get('other_surface',c['source_surface'])];base=expected[c.get('base_surface',c['source_surface'])]
+        expectedfaces=[top,old,opp,base,*extra]
         for q in expectedfaces:need(surfaces.get(q['id'])==q,'published step solid or finite source support differs: '+q['id'])
         need({s['id'] for s in surfaces.values() if s['object']==top['object']}=={s['id'] for s in [top,*extra]},'extra/missing physical upper solid boundary')
-        for q in (top,old):
+        for q in (top,old,opp,base):
             o=static[q['object']];need(objects.get(o['id'])==dict(id=o['id'],static=True,transforms=[dict(p=o['p'],q=o['q'])]),'published support transform differs')
     with tempfile.TemporaryDirectory(prefix='native-elevated-record-') as td:
         root=Path(td)
@@ -57,12 +57,15 @@ def build(E,*,diagnostic=False):
             r=req['params']['elevated_step'];who=r['actor'];side=r['foot'];other='R' if side=='L' else 'L';land=req['phases']['swing'][1]
             need(m['skeletons'][who]['sha256']==r['rig_sha256'],'source step calibration not tied to actual rig')
             u=next(x for x in K.good if x.id==r['destination_surface']);need(u.object in K.solids,'actual finite solid boundary not validated')
-            for hand,sid,first in ((side,r['destination_surface'],land),(other,r['source_surface'],req['i'][0])):
+            for hand,sid,first in ((side,r['destination_surface'],land),(other,r.get('other_surface',r['source_surface']),req['i'][0])):
                 matches=[c for c,a,b in S.ground_claims(obs) if a.get('actor')==who and a.get('patch')==hand+'sole' and c.get('mode')=='plant' and b.get('surface')==sid and c['i']['hold'][0]<=first and c['i']['hold'][1]>=req['i'][1]]
                 need(len(matches)==1,'actual required upper/lower planted contact absent')
                 if hand==side:need(matches[0]['i']['hold'][0]==land,'upper contact does not begin on exact source land')
                 pts=obs.place(who,obs.patch(who,hand+'sole'),obs.patch(who,hand+'sole')['points'])
                 sl=pts[first:req['i'][1]+1];need(float(npmax(linalg.norm(sl-sl[0],axis=2)))<=S.DRIFT[0],'actual planted material sole drifts')
+            if r['format']==ES.FORMAT2:
+                lift=req['phases']['swing'][0];old=[c for c,a,b in S.ground_claims(obs) if a.get('actor')==who and a.get('patch')==side+'sole' and b.get('surface')==r['source_surface'] and c.get('mode')=='plant' and c['i']['hold'][0]<=req['i'][0] and c['i']['hold'][1]==lift]
+                need(len(old)==1,'actual pre-swing source foot contact absent or cut')
             pp=obs.patch(who,side+'sole');center=obs.place(who,pp,[mean(pp['points'],axis=0)])[land,0]
             need(linalg.norm(center-asarray(r['sole_center_m']))<=T.FK_TOL if hasattr(T,'FK_TOL') else linalg.norm(center-asarray(r['sole_center_m']))<=.001,'actual landing center differs from source metric')
             rows[req['id']]=dict(actor=who,landing=land,sole_center_m=center.tolist(),solid=u.object)
@@ -102,7 +105,7 @@ def production_hold(m,selected,makes):
         exact=len(proof)==1 and m.verdict(proof[0],'elevated-step',RULES) and m.verdict(proof[0],'elevated-step',RULES)['verdict']=='PASS'
         out.append(dict(code='ELEVATED SUPPORT HOLD',artifact=i,gate='elevated-step',detail='current independently replayed diagnostic proof exists, actual owner material/rig calibration and production source authorization still missing' if exact else 'source elevated step has no current exact selected independent calibrated support proof'))
     return out
-REGISTRY=[dict(id='ESTEP-01',family='elevated-step-record',purpose='exact registered source and actual native elevated solid contact and force remeasurement',applies_to=['studio'],inputs=['plan-2','metric-layout-1','stage-1','motion-3','skeleton-1'],unit='item',tolerance='exact published geometry, source timing and existing F3 plus calibrated support wrench',tolerance_source='independently declared source geometry and numeric capacity; diagnostic only',department='movement',severity='blocking',checker='motion/elevated_step_record.py:gate',controls=['f6_elevated_step_record:test_actual_registered_elevated_proof'],faults=['f6_elevated_step_record:test_missing_current_proof_and_guard_only_refuse'])]
+REGISTRY=[dict(id='ESTEP-01',family='elevated-step-record',purpose='exact registered source and actual native elevated solid contact and force remeasurement',applies_to=['studio'],inputs=['plan-2','metric-layout-1','stage-1','motion-3','skeleton-1'],unit='item',tolerance='exact published geometry, source timing and existing F3 plus calibrated support wrench',tolerance_source='independently declared source geometry and numeric capacity; diagnostic only',department='movement',severity='blocking',checker='motion/elevated_step_record.py:gate',controls=['f6_elevated_step_record:test_actual_registered_elevated_proof','f6_elevated_sequence_record:test_actual_registered_sequence_proof'],faults=['f6_elevated_step_record:test_missing_current_proof_and_guard_only_refuse','f6_elevated_sequence_record:test_guard_only_sequence_proof_refused'])]
 def main():
     p=argparse.ArgumentParser();p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
     try:

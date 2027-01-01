@@ -467,7 +467,8 @@ class Solver:
     def height(self, P):
         B = P.B; n, hz = self.n, self.hz; M = P.M; base_y=P.cop[:,1].copy()
         for tr in B.elevated_steps:
-            a,b=tr['a'],tr['b'];k=np.arange(a,b+1);base_y[k]=tr['old_y']+(tr['new_y']-tr['old_y'])*.5*ease((k-a)/(b-a))
+            a,b=tr['a'],tr['b'];k=np.arange(a,b+1);lo,hi=(tr['lift'],tr['land']) if tr.get('sequence') else (a,b)
+            base_y[k]=(tr['old_y']+tr.get('other_y',tr['old_y']))*.5+(tr['new_y']-tr['old_y'])*.5*ease((k-lo)/(hi-lo))
         Y = base_y + M['com_h'] - B.crouch; S = round(.67 * math.sqrt(M['leg'] / G) * hz); dt = 1 / hz; F = sorted(B.flights); ends = []; baseline=Y.copy()
         for i, (a, b) in enumerate(F):
             T = (b - a) * dt; v0 = (Y[b] - Y[a] + G * T * T / 2) / T; t = np.arange(b - a + 1) * dt; ya = Y[a]; ends.append((a, b, v0, v0 - G * T, ya, Y[b])); Y[a:b + 1] = ya + v0 * t - G * t * t / 2

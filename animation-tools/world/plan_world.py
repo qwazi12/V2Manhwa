@@ -157,8 +157,10 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
     for k,r in elevated.items():
         need(M is not None,'actual native elevated support contact unavailable');q=r['params']['elevated_step'];who=q['actor'];side=q['foot'];other='L' if side=='R' else 'R';land=r['phases']['swing'][1]
         exact=[c for c in M.get('contacts',[]) if c.get('mode')=='plant' and c.get('a',{}).get('actor')==who and c['a'].get('patch')==side+'sole' and c.get('b',{}).get('surface')==q['destination_surface'] and c['i']['hold'][0]==land]
-        held=[c for c in M.get('contacts',[]) if c.get('mode')=='plant' and c.get('a',{}).get('actor')==who and c['a'].get('patch')==other+'sole' and c.get('b',{}).get('surface')==q['source_surface'] and c['i']['hold'][0]<=r['i'][0] and c['i']['hold'][1]>=r['i'][1]]
+        held=[c for c in M.get('contacts',[]) if c.get('mode')=='plant' and c.get('a',{}).get('actor')==who and c['a'].get('patch')==other+'sole' and c.get('b',{}).get('surface')==q.get('other_surface',q['source_surface']) and c['i']['hold'][0]<=r['i'][0] and c['i']['hold'][1]>=r['i'][1]]
         need(len(exact)==len(held)==1,'actual one-foot elevation contact and opposite support lifecycle differ')
+        if q.get('format')=='elevated-step-2':
+            lift=r['phases']['swing'][0];old=[c for c in M.get('contacts',[]) if c.get('mode')=='plant' and c.get('a',{}).get('actor')==who and c['a'].get('patch')==side+'sole' and c.get('b',{}).get('surface')==q['source_surface'] and c['i']['hold'][0]<=r['i'][0] and c['i']['hold'][1]==lift];need(len(old)==1,'actual pre-step source foot contact not continuous')
         w=M.get('solver',{}).get('elevated_step_witness',{}).get(k,{})
         need(w.get('status')=='PROVISIONAL_NUMERIC_WRENCH' and w.get('production_eligible') is False and w.get('landing_i')==land,'native elevated material/load witness absent')
     for k,r in jumps.items():

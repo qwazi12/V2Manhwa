@@ -249,7 +249,7 @@ def elevated_step(B,W,rq):
     from motion import elevated_step as ES
     try:r,p,yaw,delta=ES.native(B,W,rq)
     except (ValueError,TypeError,KeyError,ArithmeticError) as e:raise Refused(rq['id'],str(e),actor=B.id)
-    lift,land=rq['phases']['swing'];st=B.step(rq,r['foot'],lift,land,p,yaw,surface=r['destination_surface']);st['elevated_swing']=True;B.elevated_steps.append(dict(a=rq['i'][0],b=rq['i'][1],old_y=W.surfaces[r['source_surface']]['y'],new_y=W.surfaces[r['destination_surface']]['y']))
+    lift,land=rq['phases']['swing'];st=B.step(rq,r['foot'],lift,land,p,yaw,surface=r['destination_surface']);st['elevated_swing']=True;B.elevated_steps.append(dict(a=rq['i'][0],b=rq['i'][1],old_y=W.surfaces[r['source_surface']]['y'],new_y=W.surfaces[r['destination_surface']]['y'],other_y=W.surfaces[r.get('other_surface',r['source_surface'])]['y'],sequence=r['format']==ES.FORMAT2,lift=lift,land=land))
     B.state(rq,'steps onto elevated support',dict(surface=r['destination_surface'],foot=r['foot']))
     W.declare(f"requests.{rq['id']}.elevated_step",dict(foot=r['foot'],upper_height_m=delta,surface=r['destination_surface']),'exact one-foot metric transfer and finite solid; no second step or approved source skill')
 
