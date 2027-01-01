@@ -279,4 +279,3 @@ REGISTRY=[
       applies_to=['character','frame'],checker='render/native_occlusion_record.py:depth_gate',inputs=[DEPTH,COVER,'bloodshot-raster','renderrequest'],unit='native-occlusion-frame',
       tolerance='current independent metric-depth and alpha evidence mandatory',tolerance_source='exact source raster and independent observer enrollment',
       severity='blocking',controls=['native_occlusion_record:test_declared_numeric'],faults=['native_occlusion_record:test_depth_gate_missing','native_occlusion_record:test_fake_depth_witness'])]
-

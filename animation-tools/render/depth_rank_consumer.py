@@ -295,4 +295,3 @@ REGISTRY=[
       applies_to=['frame'],checker='render/depth_rank_consumer.py:rank_gate',inputs=[RASTER,N.KIND],unit='native-rank-frame',
       tolerance='no independent source/depth/backend proof omitted',tolerance_source='registered source and renderer capability',severity='blocking',
       controls=['depth_rank_consumer:test_independent_rank_replay'],faults=['depth_rank_consumer:test_wrong_production_kind','depth_rank_consumer:test_rank_gate_missing'])]
-
