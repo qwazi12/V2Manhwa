@@ -5,7 +5,7 @@ active. A route without mapped controls is a real gap, not a guessed pass.
 This never runs tests, invokes media/providers, changes policy or approves
 artifacts. Evidence is current existing regression receipt data only.
 """
-import argparse,ast,hashlib,importlib.util,inspect,json,sys,textwrap
+import argparse,ast,hashlib,importlib.util,inspect,json,re,sys,textwrap
 from pathlib import Path
 from collections import Counter
 ROOT=Path(__file__).resolve().parents[1]
@@ -151,14 +151,43 @@ def read_ci():
 def refs_of(r,field):
     x=r.get(field) or []
     return [x] if isinstance(x,str) else list(x)
-def check_ref(ref,r,receipts,now,approved,ci):
+class AuditTestIndex:
+    """One byte-pinned test inventory for this read-only audit, never reused
+    between audits. Identical name match semantics to registry.test_exists.
+    At return, check every indexed byte again; changed source invalidates the
+    audit instead of allowing stale test metadata."""
+    def __init__(self,root=ROOT,suites=None):
+        self.root=Path(root);self.suites=REG.SUITES if suites is None else suites;self.files={};self.matches={}
+    def one(self,ref):
+        suite,_,name=str(ref).partition('#')[0].partition(':')
+        if suite not in self.suites:return f'{ref}: no such suite'
+        path=self.root/self.suites[suite]
+        if path not in self.files:
+            if not path.is_file():self.files[path]=(None,None)
+            else:
+                raw=path.read_bytes();tree=list(ast.walk(ast.parse(raw.decode())))
+                texts=[n.value.lower() for n in tree if isinstance(n,ast.Constant) and isinstance(n.value,str)]+[n.name.lower() for n in tree if isinstance(n,ast.FunctionDef)]
+                self.files[path]=(hashlib.sha256(raw).hexdigest(),texts)
+        digest,texts=self.files[path]
+        if digest is None:return f'{ref}: {self.suites[suite]} does not exist'
+        key=(path,name.lower())
+        if key not in self.matches:
+            wants={name.lower(),name.lower().replace('_',' ')};patterns=[re.compile(re.escape(w)+r'(?![\w-])') for w in wants]
+            self.matches[key]=bool(name and any(x in wants or any(p.match(x) for p in patterns) for x in texts))
+        return '' if self.matches[key] else f'{ref}: no such test in {self.suites[suite]}'
+    def paths(self,name):
+        return [p for k,p in self.suites.items() if k.startswith('f') and self.one(k+':'+name)=='']
+    def changed(self):
+        return [str(p.relative_to(self.root)) for p,(h,_) in self.files.items() if (hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None)!=h]
+
+def check_ref(ref,r,receipts,now,approved,ci,index):
     ref=str(ref);suite,colon,name=ref.partition(':')
     if colon:
-        missing=REG.test_exists(ref)
+        missing=index.one(ref)
         paths=[REG.SUITES[suite]] if suite in REG.SUITES else []
     else:
-        missing=REG.own_test(r,ref)
-        paths=[p for k,p in REG.SUITES.items() if k.startswith('f') and REG.test_exists(k+':'+ref)=='']
+        paths=index.paths(ref)
+        missing='' if paths else f'{ref}: no regress/f*.py suite contains it'
     if missing:return dict(ref=ref,status='MISSING_TEST',why=missing)
     why=REG.not_run(ref,r,receipts,now)
     if not why:return dict(ref=ref,status='CURRENT_RECEIPT',paths=paths)
@@ -166,11 +195,11 @@ def check_ref(ref,r,receipts,now,approved,ci):
     safe=[x for x in review if x in approved and not ci.get(x,{}).get('defer') and ci.get(x,{}).get('kind')=='SUITE']
     return dict(ref=ref,status='DEFERRED_CURRENT_RECEIPT' if safe else 'DEFERRED_CODE_ONLY_REVIEW',
                 paths=paths,why=why,defer_reasons={x:ci.get(x,{}).get('defer',[]) for x in review if x not in safe})
-def rule_meta(r,receipts,now,approved,ci):
+def rule_meta(r,receipts,now,approved,ci,index):
     tests={}
     for field in ('controls','faults'):
         refs=refs_of(r,field)
-        tests[field]=[check_ref(x,r,receipts,now,approved,ci) for x in refs] if refs else [dict(ref='',status='MISSING_TEST',why='no '+field+' named')]
+        tests[field]=[check_ref(x,r,receipts,now,approved,ci,index) for x in refs] if refs else [dict(ref='',status='MISSING_TEST',why='no '+field+' named')]
     checker=REG.checker_file(r)
     return dict(rule=r['id'],checker=r.get('checker'),checker_problem=REG.checker_problem(r),
                 checker_closure_sha256=now[checker] if checker else '',legacy=bool(r.get('legacy')),
@@ -191,7 +220,8 @@ def build(receipt_source=REG.RECEIPTS):
     rules,errors=REG.collect();wires=REG.wiring();now=REG.Digests()
     receipts=REG.read_receipts(receipt_source);approved,ci=read_ci()
     superseded=REG.active_rule_successors({r['id']:r for r in rules})
-    meta={};out=[];functions={}
+    meta={};out=[];functions={};index=AuditTestIndex();by_checker={}
+    for position,rule in enumerate(rules):by_checker.setdefault(REG.checker_file(rule),[]).append((position,rule))
     pairs=PL.POLICY['gates'];human=PL.POLICY['human']
     for kind,gates in pairs.items():
         for gate,rv in gates.items():
@@ -228,7 +258,7 @@ def build(receipt_source=REG.RECEIPTS):
                 # all dependency rules (e.g. source proof inspecting C2).
                 # Function-level metadata is precise; file-level declarations
                 # map to token-bearing reachable functions when possible.
-                for rule in rules:
+                for _,rule in sorted([q for owner in owners for q in by_checker.get(owner,[])],key=lambda x:x[0]):
                     ck=REG.checker_file(rule)
                     if rule['id'] in superseded or ck not in owners:continue
                     if explicit and (ck!=explicit[0] or rule['id'] not in ((explicit[1],) if isinstance(explicit[1],str) else explicit[1])) and not (pair=='renderrequest/request' and ck=='render/request.py' and rule['id']=='RQ-01'):continue
@@ -250,11 +280,13 @@ def build(receipt_source=REG.RECEIPTS):
                             mapping='verified-lazy-delegate' if delegate else 'reachable-rule-token'
                         else:mapping='module-declared-unlocalized'
                     key=rule['id']
-                    if key not in meta:meta[key]=rule_meta(rule,receipts,now,approved,ci)
+                    if key not in meta:meta[key]=rule_meta(rule,receipts,now,approved,ci,index)
                     r['rules'].append(dict(meta[key],mapping=mapping))
                 r['rules'].sort(key=lambda q:q['rule'])
                 r['historical_compatibility']=own=='studio/legacy_on_record.py'
             r['status']=pair_status(r);out.append(r)
+    changed=index.changed()
+    if changed:errors=[*errors,dict(error='test inventory bytes changed during audit',files=changed)]
     extra=[f'{k}/{g}' for k,gs in GS.ROUTES.items() for g in gs if g not in pairs.get(k,{})]
     return dict(format='active-gate-audit-1',status='BLOCKED' if errors or extra or any(x['status'] not in ('CURRENT_REGRESSION_RECEIPTS','SIGNER_REQUIRED') for x in out) else 'ROUTED_REGRESSIONS_CURRENT',
                 no_media_or_provider_invoked=True,policy_sha256=sha(PL.POLICY),scope='current policy/callback routes; historical unreachable registry rules excluded',
