@@ -27,8 +27,12 @@ pin=PC.pin
 
 def light_shape(d,lref,sref,layout):
     """Explicit source-backed author design, never infer light from RGB/weather."""
-    keys(d,'format layout sources states authority owner reviewer','environment light design')
-    need(d['format']==LIGHT+'-1' and d['layout']==lref and d['sources']==sref and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE','foreign light design or authority')
+    if d.get('format')==LIGHT+'-2':
+        from render import environment_light_calibration as C
+        keys(d,'format layout sources states authority owner reviewer physical','environment light design')
+        C.packet_shape(d['physical'])
+    else:keys(d,'format layout sources states authority owner reviewer','environment light design')
+    need(d['format'] in (LIGHT+'-1',LIGHT+'-2') and d['layout']==lref and d['sources']==sref and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE','foreign light design or authority')
     states=d['states'];need(isinstance(states,list) and 0<len(states)<=10000,'invalid directional state roster')
     result={}
     for row in states:
@@ -61,8 +65,12 @@ def light_facts(project,d,layout,role):
 def intent_shape(d):
     """Standalone given signed declaration structure only; cannot certify
     signature, source or physical light before exact layout/source join."""
-    keys(d,'format layout sources states authority owner reviewer','environment light intent')
-    need(d['format']==LIGHT+'-1' and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE','unsupported light intent authority')
+    if d.get('format')==LIGHT+'-2':
+        from render import environment_light_calibration as C
+        keys(d,'format layout sources states authority owner reviewer physical','environment light intent')
+        C.packet_shape(d['physical'])
+    else:keys(d,'format layout sources states authority owner reviewer','environment light intent')
+    need(d['format'] in (LIGHT+'-1',LIGHT+'-2') and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE','unsupported light intent authority')
     def ref(x):
         return isinstance(x,dict) and set(x)=={'id','kind','version','fp','sha256'} and isinstance(x['id'],str) and x['id'] and type(x['version']) is int and x['version']>0 and PC.hx(x['fp']) and PC.hx(x['sha256'])
     need(ref(d['layout']) and d['layout']['kind']=='background-layout','light intent exact layout pin missing')
@@ -81,8 +89,8 @@ def verify_light_signatures(m,d,layout):
         want=light_facts(m.project,d,layout,role)
         need(isinstance(sig,dict) and set(sig)==set(SG.FORM)|{'sig'} and all(sig.get(k)==v for k,v in want.items() if k not in ('signer','key_id','event','time')),'light design signature from different source/state')
         need(not SG.counts({k:sig[k] for k in SG.FORM},sig['sig'],m.trust,role,m.ledger()),'untrusted current light design review')
-        signers.append(sig['key_id'])
-    need(signers[0]!=signers[1],'light owner/design review must be independent')
+        signers.append((sig['key_id'],sig['signer']))
+    need(signers[0][0]!=signers[1][0] and signers[0][1]!=signers[1][1],'light owner/design review must be independent')
 
 def selected_light(c,m,rec,selected,layout):
     by={k:[i for i in selected if rec[i][1]['kind']==k] for k in ('background-layout',INTENT,'panel','data','world-source-evidence')}
@@ -120,11 +128,11 @@ def stage_light(m,root,project,selected,guards,output,declared,*,code_only=True)
         again,_,now=CW.selected_tree(live,root,project,selected,guards)
         need(now==rec,'signed light import source changed')
         check,_,_,_=selected_light(c,again,now,selected,L)
-        need(PC.same(check,d) and f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw),'signed light content changed')
+        need(PC.same(check,d) and f.resolve()==f and f.is_file() and not f.is_symlink() and B.sha(f.read_bytes())==B.sha(raw),'signed light content changed')
     except Exception:
-        if f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw):f.unlink()
+        if f.resolve()==f and f.is_file() and not f.is_symlink() and B.sha(f.read_bytes())==B.sha(raw):f.unlink()
         raise
-    return dict(format=RULES,mode=LIGHT,output=dict(id=declared['id'],kind=LIGHT,path=LIGHT_PATH,sha256=P.sha(raw)),
+    return dict(format=RULES,mode=LIGHT,output=dict(id=declared['id'],kind=LIGHT,path=LIGHT_PATH,sha256=B.sha(raw)),
         selected=[pin(rec[i][1]) for i in selected],guards=[pin(rec[i][1]) for i in guards],
         states=len(states),source_intent=pin(rec[iid][1]),physical_light_approved=False,production_eligible=False,authority='SIGNED_AUTHOR_LIGHT_DESIGN_ONLY')
 
@@ -272,11 +280,11 @@ def stage(m,root,project,selected,guards,output,declared,*,code_only=True):
     raw=MW.canon(d)+b'\n';f=W.atomic_stage(m,p,PATH,raw)
     try:
         again=derive(m,root,project,selected,guards,shot=declared.get('shot'),frames_scope=declared.get('frames'))
-        need(PC.same(d,again) and f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw),'environment metadata/source changed')
+        need(PC.same(d,again) and f.resolve()==f and f.is_file() and not f.is_symlink() and B.sha(f.read_bytes())==B.sha(raw),'environment metadata/source changed')
     except Exception:
-        if f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw):f.unlink()
+        if f.resolve()==f and f.is_file() and not f.is_symlink() and B.sha(f.read_bytes())==B.sha(raw):f.unlink()
         raise
-    return dict(format=RULES,mode='environment-frame-plan',output=dict(id=declared['id'],kind=KIND,path=PATH,sha256=P.sha(raw)),frames=len(d['frames']),
+    return dict(format=RULES,mode='environment-frame-plan',output=dict(id=declared['id'],kind=KIND,path=PATH,sha256=B.sha(raw)),frames=len(d['frames']),
         scope=d['scope'],selected=[pin(m.d['artifacts'][i]) for i in selected],guards=[pin(m.d['artifacts'][i]) for i in guards],
         must_register_draft=True,production_eligible=False,authority='PRIVATE_ENVIRONMENT_WORK_METADATA_ONLY')
 
