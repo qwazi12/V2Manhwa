@@ -115,7 +115,7 @@ from world import chapter_scene_world_record as CWR
 from series import chapter_coverage_record as CHC
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from series import research_record as SERSEARCH
-from motion import narrator_disposition as ND,native_turn_record as NTURN,elevated_step_record as ESTEP
+from motion import narrator_disposition as ND,native_turn_record as NTURN,elevated_step_record as ESTEP,native_turn_authority as NTSA
 from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW,mouth_frame_proof as MFP,mouth_coverage as MCV
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
@@ -219,6 +219,7 @@ ROUTES={
  SERSEARCH.KIND:{'series-research':(SERSEARCH.gate,['series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py']+CSRCODE)},
  NTURN.AUTHOR:{'turn-author':(NTURN.author,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
  NTURN.PROOF:{'turn-proof':(NTURN.replay,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
+ NTSA.KIND:{NTSA.SG:(NTSA.gate,NATIVE+['motion/native_turn_authority.py','motion/native_turn_record.py','motion/native_turn_worker.py','world/state_gate.py','studio/manifest.py','studio/signer.py'])},
  ESTEP.KIND:{'elevated-step':(ESTEP.gate,NATIVE+['motion/elevated_step_record.py','motion/elevated_step.py','motion/worker.py','motion/stage.py','motion/solve.py','character/skeleton.py','world/contact_wrench.py','world/state_gate.py','gates/support.py','gates/temporal.py','gates/grasp.py'])},
  SPQ.KIND:{'procurement':(SPQ.gate,['finish/sound_procurement.py','finish/sound_editorial.py','finish/sound_assets.py','finish/reviewed_sound.py','finish/sound_world_events.py','finish/sound_master.py','finish/narrator_inputs.py','studio/manifest.py','world/state_gate.py']),'source-asset-clearance':(SPQ.clearance_gate,['finish/sound_procurement.py','finish/sound_editorial.py','finish/reviewed_sound.py','finish/sound_assets.py','studio/manifest.py','studio/signer.py','world/state_gate.py'])},
  RSB.KIND:{'reviewed-binding':(RSB.gate,['finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/local_sfx_mix.py','studio/manifest.py','studio/signer.py'])},
