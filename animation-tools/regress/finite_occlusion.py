@@ -138,6 +138,92 @@ class Tests(unittest.TestCase):
                     # the old exact selected dependency edges.
                     mutated=copy.deepcopy(f.m);mutated['objects'][0]['transforms'][0]['p'][0]+=.1
                     put('motion','motion',mutated,['stage']);self.assertNotEqual(F.gate(cc)[0]['verdict'],'PASS')
+    def test_documentary_unknown_occluder_partition(self):
+        c=B.projection(mat(),32,20)
+        back=F.project_face(c,[[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]],32,20)
+        front=F.project_face(c,[[-.25,-.25,2],[.25,-.25,2],[.25,.25,2],[-.25,.25,2]],32,20)
+        # A source-unknown nearer face cannot certify an opaque block.
+        front['opaque_blocker']=False
+        parts=F.partition(back,[front]);self.assertEqual(set(s for s,_ in parts),{'visible','ambiguous'})
+        self.assertAlmostEqual(sum(F.area(q) for s,q in parts if s=='ambiguous'),F.area(front['poly']))
+        self.assertTrue(all(s=='ambiguous' for s,_ in F.partition(front,[])))
+        front['opaque_blocker']=True
+        parts=F.partition(back,[front]);self.assertEqual(set(s for s,_ in parts),{'visible','occluded'})
+    def test_registered_material_roles(self):
+        from regress.world_geometry_roles import fixture as role_fixture
+        import tempfile,os,keys
+        from unittest.mock import patch
+        from manifest import Manifest
+        from gateset import Ctx
+        for k in (0,1):
+            S,M,L,a,_=role_fixture(k)
+            with tempfile.TemporaryDirectory() as t:
+                base=Path(t).resolve();h=base/'project';h.mkdir();trust,sign=keys.make(base/'keys',{'fixture-owner':'owner'})
+                m=Manifest(h/'manifest.json',project='original-material-world',trust=trust)
+                project=dict(name=m.project,stages=[])
+                def put(id,kind,d,parents=(),draft=False):
+                    q=h/(id+'.json');q.write_bytes(d if isinstance(d,bytes) else J.W.canon(d)+b'\n');m.register(id,kind,q.name,parents,draft=draft)
+                    return Ctx(ROOT,project,q,m=m,id=id)
+                put('original','data',dict(text='Original typed material role and geometry scope',case=k))
+                put('source','story-source',dict(units=[dict(id='u',kind='text')]),['original'])
+                put('stage','stage',S,['source']);put('motion','motion',M,['stage'])
+                C=dict(format='camera-1',samples={s['id']:[dict(i=i,matrix=mat(1.0 if j==0 else .6)) for i in range(*s['i'])] for j,s in enumerate(S['shots'])})
+                P=dict(format='picture-plan-2',size=[32,20],fps=[24,48,60],shots=[dict(id=s['id'],i=s['i']) for s in S['shots']])
+                put('camera','camera',C,['stage','motion']);put('picture','picture-plan',P,['motion','camera'])
+                L['parents']={role:J.BC.G.pin(m.d['artifacts'][id]) for role,id in (('motion','motion'),('camera','camera'),('plan','picture'))}
+                L['locations'][0].update(sky=None,states=[dict(i=i,id='day',weather='calm',lighting='day') for i in range(41)])
+                L['anchors']=[];L['shots']=[dict(id=s['id'],location='place') for s in P['shots']]
+                ledger=dict(format='world-source-evidence-1',context={'story':F.PC.pin(m.d['artifacts']['source']),'stage':F.PC.pin(m.d['artifacts']['stage'])},fixture_case=k)
+                put('ledger','world-source-evidence',ledger,['source','stage','motion','camera','picture'])
+                put('layout','background-layout',L,['motion','camera','picture','ledger'])
+                a['inputs']={role:F.PC.pin(m.d['artifacts'][id]) for role,id in zip(F.GR.ROLES[:3],['stage','motion','layout'])}
+                put('author','data',a)
+                tracks=dict(hz=M['hz'],samples_n=M['samples_n'],inputs=dict(motion_sha256=J.W.sha(J.W.canon(M))),props=[dict(id=q['id'],samples=[dict(i=i,state=dict(mode='free',owner=None,attachment=None,source='story')) for i in range(41)]) for q in S['things']])
+                put('tracks','actor-state-tracks',tracks,['motion','stage'])
+                m.source('DISPOSABLE numeric source material fixture',True,sign['fixture-owner'])
+                bounds={s['id']:[s['i'][0],s['i'][1] if s['i'][1]==40 else s['i'][1]-1] for s in P['shots']}
+                vals,_=J.SP.slots(L,40,bounds)
+                proof=dict(ledger=ledger,missing=[],claims={p:dict(v,relation='engineering-assumption',evidence=dict(artifact=F.PC.pin(m.d['artifacts']['original']),unit='u')) for p,v in vals.items()})
+                work_ids=['layout','motion','camera','picture','ledger','stage','tracks']
+                # Independently verified source documentary standing is
+                # simulated; all actual manifest, grant, GR/FO rederive run.
+                def standing(c,mm,ids):
+                    self.assertTrue(all(not mm.d['artifacts'][i]['draft'] for i in ids),'draft accidentally treated as approved')
+                with patch.object(F.PC,'approved',side_effect=standing),patch.object(F.SP,'authored',return_value=proof):
+                    live,c,rec=F.CW.selected_tree(m,ROOT,project,work_ids,[])
+                    put('work',J.KIND,J.derive(live,c,rec,work_ids,[]),work_ids)
+                    rid=['stage','motion','layout','author'];ro=F.GR.declaration('roles')
+                    project['stages'].append(dict(id='roles-stage',diagnostic=True,run=['{py}',F.GR.WORKER,F.GR.KIND],inputs=rid,guard_inputs=[],makes=[ro]))
+                    path=h/'.staging'/('fixture-'+str(os.getpid()))/'roles-1';path.mkdir(parents=True)
+                    F.GR.stage_metadata(m,ROOT,project,rid,[],path,ro,code_only=False)
+                    rr=put('roles',F.GR.KIND,(path/ro['path']).read_bytes(),rid,draft=True)
+                    ids=['layout','motion','camera','picture','work','roles'];o=F.declaration('visibility')
+                    project['stages'].append(dict(id='visibility-stage',diagnostic=True,run=['{py}',F.WORKER,F.KIND],inputs=ids,guard_inputs=[],makes=[o]))
+                    path=h/'.staging'/('fixture-'+str(os.getpid()))/'visibility-1';path.mkdir()
+                    F.stage_metadata(m,ROOT,project,ids,[],path,o,code_only=False)
+                    raw=(path/o['path']).read_bytes();cc=put('visibility',F.KIND,raw,ids,draft=True)
+                    self.assertEqual([q['verdict'] for q in F.gate(cc)],['PASS','NEEDS REVIEW'])
+                    d=F.NG.CEL.read(cc.file);self.assertEqual(d['authority'],'DOCUMENTARY_MATERIAL_ROLE_CONDITIONAL_FINITE_GEOMETRY_ONLY')
+                    screen=[r for f0 in d['frames'] for r in f0['surfaces'] if 'screen' in r['id'] and r['clipped_polygon_px'] is not None]
+                    self.assertTrue(screen);self.assertTrue(all(r['material_role']['conditional_opaque_blocker'] is False and r['area_px2']['visible']==0 for r in screen))
+                    self.assertTrue(any(r['area_px2']['ambiguous']>0 for r in screen))
+                    self.assertTrue(all(r['material_role']['optical_model']==('TRANSMISSIVE_MODEL' if k else 'OPAQUE_MODEL') for r in screen))
+                    # Explicit location/face/pose source role tamper with
+                    # recomputed self-pin still fails exact native scope.
+                    for fault in ('location','face','pose','motion'):
+                        bad=F.NG.CEL.read(rr.file);pins=copy.deepcopy(d['inputs'])
+                        if fault=='location':bad['objects'][0]['location']='other'
+                        elif fault=='face':bad['objects'][0]['faces'].pop()
+                        elif fault=='pose':bad['objects'][0]['native_transforms_sha256']='0'*64
+                        else:bad['inputs']['motion']['version']+=1
+                        pins[F.GR.KIND]['sha256']=J.W.sha(J.W.canon(bad)+b'\n')
+                        with self.subTest(fault=fault),self.assertRaises(ValueError):F.material_scope(M,L,pins,bad)
+                    # Rehashed role misinformation is refused even when
+                    # registered as the new current candidate and reparented.
+                    bad=F.NG.CEL.read(rr.file);row=next(r for ob in bad['objects'] for r in ob['faces'] if 'screen' in r['id'])
+                    row['author_role']='CONTACT_BOUNDARY';row['optical_model']='OPAQUE_MODEL';row['opaque_visibility_candidate']=True
+                    put('roles',F.GR.KIND,bad,rid,draft=True);cc=put('visibility',F.KIND,raw,ids,draft=True)
+                    self.assertEqual(F.gate(cc)[0]['verdict'],'FAIL')
     def test_code_only_scope(self):
         self.assertFalse(F.stage_metadata(None,None,None,[],[],None,None)['production_release'])
         with self.assertRaises(ValueError):F.stage_metadata(None,None,None,[],[],Path('/invalid'),None)
