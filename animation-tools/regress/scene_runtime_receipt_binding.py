@@ -30,6 +30,7 @@ def kinds(mode,n):
         'approved-chapter-global-source-scope':['chapter-scene-local-metric-work-orders']+['approved-chapter-scene-runtime-plan']*n+['plan-2']*n,
         'chapter-global-audio-work':['approved-chapter-global-source-scope','audio-intent'],
         'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
+        'approved-chapter-global-state-admission':['approved-chapter-global-source-scope']+['approved-native-state-join']*n,
         'approved-scene-global-state-admission':['typed-scene-local-metric-work-orders']+['approved-native-state-join']*n,
         'approved-scene-global-final-playback-review':['approved-scene-global-mux-admission','approved-scene-global-mux-output','approved-scene-global-mux-decoded'],
         'approved-scene-global-final-playback-complete':['approved-scene-global-final-playback-review']*3,

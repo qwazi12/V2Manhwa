@@ -239,6 +239,10 @@ def declaration(mode,sid,params):
         from finish import chapter_global_audio_work as A
         need(set(params)=={'output_id'},'exact canonical chapter audio work identity')
         return A.WORKER,'sound',[A.declaration(params['output_id'])]
+    if mode==RUN.CHAPTER_GLOBAL_STATE_MODE:
+        from world import chapter_global_state_admission as A
+        need(set(params)=={'output_id'},'exact global canonical chapter state artifact identity')
+        return A.WORKER,'world',[A.declaration(params['output_id'])]
     if mode==RUN.CHAPTER_GLOBAL_SOURCE_MODE:
         from studio import chapter_global_source_scope as A
         need(set(params)=={'output_id'},'exact global canonical chapter source identity')
@@ -1199,6 +1203,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact all ordered runtime sound work roles required')
         if mode==RUN.CHAPTER_GLOBAL_AUDIO_WORK_MODE:
             need(RUN.chapter_global_audio_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected,diagnostic=True),list(by.values()),selected,home) and set(selected)==available,'exact current canonical chapter source and original given audio intent')
+        if mode==RUN.CHAPTER_GLOBAL_STATE_MODE:
+            need(RUN.chapter_global_state_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected),list(by.values()),selected) and set(selected)==available,'exact canonical chapter whole-source and all current local state joins required')
         if mode==RUN.CHAPTER_GLOBAL_SOURCE_MODE:
             need(RUN.chapter_global_source_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected),list(by.values()),selected) and set(selected)==available,'exact current canonical chapter source work and all ordinary plan/runtime pairs required')
         if mode==RUN.GLOBAL_STATE_ADMISSION_MODE:
