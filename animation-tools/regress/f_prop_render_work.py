@@ -16,7 +16,7 @@ def fixture(pid,shape):
     faces=[dict(id=k,object=pid,material=material,local=v) for k,v in m.surfaces()]
     def transform(p):return dict(p=p,q=[1,0,0,0])
     wall=dict(id='wallface',object='wall',material=material,local=[[-2,-2,8],[2,-2,8],[2,2,8],[-2,2,8]])
-    M=dict(format='motion-3',basis='rh-yup-m',hz=[240,1],samples_n=n,parents={'stage':P.MC.digest(stage)},skeletons={a:{}},samples=[dict(i=i,actors={a:{'joints':{'a':[0,0,6],'b':[0,.2,6]}}}) for i in range(n)],objects=[dict(id=pid,static=False,transforms=[transform([i*.006,0,3]) for i in range(n)]),dict(id='wall',static=True,transforms=[transform([0,0,0])])],surfaces=faces+[wall])
+    M=dict(format='motion-3',basis='rh-yup-m',hz=[240,1],samples_n=n,parents={'stage':P.MC.digest(stage)},skeletons={a:{}},samples=[dict(i=i,actors={a:{'joints':{'a':[0,0,6],'b':[0,.2,6]}}}) for i in range(n)],objects=[dict(id=pid,static=False,transforms=[transform([i*.006,0,3]) for i in range(n)]),dict(id='wall',static=True,transforms=[transform([0,0,0])])],surfaces=faces+[wall],things={pid:{'events':[],'geometry':'closed-convex'}})
     f=60.;cam=dict(matrix=[[-f,0,size[0]/2,0],[0,-f,size[1]/2,0],[0,0,1,0]],eye_m=[0,0,0],target_m=[0,0,1],horizontal_fov_deg=math.degrees(2*math.atan(size[0]/(2*f))))
     shots=[dict(id=sid,i=[0,n-1])]
     C=dict(format='camera-1',parents={'stage_sha256':P.MC.digest(stage),'motion_sha256':P.MC.digest(M)},samples_n=n,hz=M['hz'],shots=shots,samples={sid:[dict(i=i,**cam) for i in range(n-1)]})
@@ -75,6 +75,55 @@ class Tests(unittest.TestCase):
         F[2]['parents']['motion_sha256']=P.MC.digest(F[1]);F[5]['inputs']['motion_sha256']=P.W.sha(P.W.canon(F[1]))
         out=P.plan(*F);self.assertFalse(out['all_numeric_orders_known']);self.assertEqual(len(out['rows']),11)
         self.assertTrue(any('UNKNOWN_OVERLAPPING_DEPTH' in h for r in out['rows'] for h in r['holds']))
+    @staticmethod
+    def rehash(F):
+        F[1]['parents']['stage']=P.MC.digest(F[0]);F[2]['parents']=dict(stage_sha256=P.MC.digest(F[0]),motion_sha256=P.MC.digest(F[1]));F[5]['inputs']['motion_sha256']=P.W.sha(P.W.canon(F[1]))
+    def test_native_role_omission_cannot_claim_empty(self):
+        for name,shape in SHAPES:
+            for fault in ('strip-stage-tracks','strip-native','strip-layout-role','invent-layout-role','missing-native-roster','missing-rate'):
+                F=fixture(name,shape);F[7]=[]
+                if fault=='strip-stage-tracks':F[0]['things']=[];F[5]['props']=[]
+                elif fault=='strip-native':F[1]['things']={}
+                elif fault=='strip-layout-role':F[6]['objects'][0]['role']='set-static'
+                elif fault=='invent-layout-role':F[6]['objects'][-1]['role']='prop'
+                elif fault=='missing-native-roster':del F[1]['things']
+                else:F[3]['rates'].pop('60')
+                self.rehash(F)
+                with self.subTest(name=name,fault=fault),self.assertRaises(ValueError):P.plan(*F)
+    def test_known_empty_offscreen_and_missing_source_prop_art(self):
+        for name,shape in SHAPES:
+            # An actual current shot-local prop needs independently approved
+            # isolated same-view artwork at every exact native export use.
+            F=fixture(name,shape);F[7]=[];d=P.plan(*F);self.assertFalse(d['all_numeric_orders_known']);self.assertEqual(d['prop_role_roster'],[dict(id=name,location='room',uses=11,disposition='SEPARATE_PROP_ART_WORK_REQUIRED')]);self.assertTrue(all(r['source'] is None and any('missing independently approved' in h for h in r['holds']) for r in d['rows']))
+            # Exact coverage cannot be faked by providing one art view.
+            F=fixture(name,shape);F[7]=F[7][:1];d=P.plan(*F);self.assertEqual(len(d['holds']),10)
+            # Genuine empty scene: all independent identity rosters and
+            # finite object/surface bindings consistently have no prop.
+            F=fixture(name,shape);F[0]['things']=[];F[1]['things']={};F[1]['objects']=[v for v in F[1]['objects'] if v['id']!=name];removed={v['id'] for v in F[1]['surfaces'] if v['object']==name};F[1]['surfaces']=[v for v in F[1]['surfaces'] if v['object']!=name];F[5]['props']=[];F[6]['objects']=[v for v in F[6]['objects'] if v['id']!=name];F[6]['surface_materials']={k:v for k,v in F[6]['surface_materials'].items() if k not in removed};F[7]=[];self.rehash(F);d=P.plan(*F);self.assertEqual(d['rows'],[]);self.assertEqual(d['prop_role_roster'],[]);self.assertTrue(d['all_numeric_orders_known']);self.assertFalse(d['production_release'])
+            # Known outside all shot locations: still source-tracked but
+            # no painting approval inferred. Not equivalent to no props.
+            F=fixture(name,shape);F[7]=[];off=copy.deepcopy(F[6]['locations'][0]);off['id']='other';F[6]['locations'].append(off);F[6]['objects'][0]['location']='other';d=P.plan(*F);self.assertTrue(d['all_numeric_orders_known']);self.assertEqual(d['rows'],[]);self.assertEqual(d['prop_role_roster'],[dict(id=name,location='other',uses=0,disposition='OUTSIDE_ALL_CURRENT_SHOT_LOCATIONS_NO_PAINT_APPROVAL')]);self.assertFalse(d['production_release'])
+    def test_missing_independent_prop_owner_and_reviewer_remain_blocked(self):
+        # Opaque metadata-only artifact registrations. Actual image bytes,
+        # private source, upstream review geometry, and signatures are NOT
+        # simulated as approved. Exercise the real negative signed verifier.
+        import tempfile
+        from manifest import Manifest
+        for name,shape in SHAPES:
+            with tempfile.TemporaryDirectory() as d:
+                h=Path(d);m=Manifest(h/'manifest.json',project='inert-prop-'+name)
+                def reg(i,k):
+                    f=h/(i+'.json');f.write_bytes(P.W.canon({'inert-fixture-only':name}));m.register(i,k,f.name,draft=False)
+                    return P.PC.pin(m.d['artifacts'][i])
+                ap=reg('art',P.EAR.PROP_KIND);cp=reg('pack','design-candidate-pack');op=reg('observation',P.EAR.OBS)
+                rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()}
+                # The actual current reviewer signature is missing; no
+                # observation, packet, or approved art is manufactured.
+                with self.assertRaisesRegex(ValueError,'missing current independent reviewer signature'):P.EAR.current_review(m,rec,dict(candidate_pack=cp))
+                # Isolate only prior geometry extraction to reach actual
+                # missing owner signature verifier. No signed() mock.
+                with patch.object(P.EAR,'prop_unsigned',return_value=(dict(asset=ap),op,{})):
+                    with self.assertRaisesRegex(ValueError,'missing current independent owner signature'):P.EAR.native_prop_row(rec,'art',None,m)
     def test_code_only_refusal(self):
         with patch.object(P.CW,'selected_tree') as t,patch.object(P.MA,'active') as a:
             with self.assertRaises(ValueError):P.stage(None,None,None,[],[],None,{},approved_media=False)

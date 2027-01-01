@@ -16,7 +16,7 @@ from studio import media_authority as MA
 from assets import historical_character_archive as HA
 from render import raster_provenance as RPV,request as RQ
 KIND=MODE='prop-render-work'
-RULES='prop-render-work-1'
+RULES='prop-render-work-2'
 WORKER='render/prop_render_work.py'
 EPS=1e-6
 MAX_USES=150000
@@ -100,7 +100,12 @@ def plan(S,M,C,X,P,T,L,art_rows,parents,refs):
     need(C['parents']==dict(stage_sha256=MC.digest(S),motion_sha256=MC.digest(M)) and M['parents']['stage']==MC.digest(S),'foreign native stage/motion/camera identity')
     need(C['samples_n']==M['samples_n']==T['samples_n'] and C['hz']==M['hz']==T['hz'],'native prop/actor/camera clock mismatch')
     need(T['inputs']['motion_sha256']==W.sha(W.canon(M)),'stale native prop owner/attachment tracks')
-    props=mesh(S,M);need(set(props)==set(rows_by(T['props'],'id','prop ownership tracks')),'foreign/missing prop ownership tracks')
+    # Independently exact source stage, native solver, persistent ownership
+    # and layout roles. A pair of mutually omitted stage/track rows cannot
+    # silently turn an actual source prop into a no-props picture answer.
+    source_props=EJ.prop_role_roster(M,L,S,T,require_native=True)
+    props=mesh(S,M);need(set(props)==set(source_props),'foreign/missing source prop geometry roster')
+    rates=P.get('fps');need(type(rates) is list and rates and all(type(r) is int for r in rates) and len(rates)==len(set(rates)) and set(X['rates'])=={str(r) for r in rates},'missing exact requested native prop artwork rate roster')
     need(P['shots']==X['shots'] and [dict(id=v['id'],i=v['i']) for v in C['shots']]==X['shots'],'foreign native camera/held drawing shot partition')
     art_index={}
     for art in art_rows:
@@ -149,7 +154,22 @@ def plan(S,M,C,X,P,T,L,art_rows,parents,refs):
                 r['job']=PC.digest(r);result.append(r)
                 if reasons:holds.append(dict(clock=key,reasons=reasons))
     need(spent==set(art_index),'unused/foreign prop source-art view')
-    return dict(format=RULES,inputs=refs,rows=result,holds=holds,all_numeric_orders_known=not holds,production_release=False,authority='SOURCE_BOUND_NUMERIC_PROP_WORK_NO_RASTER')
+    # Preserve even known offscreen persistent props. No art is owed here
+    # for locations outside ALL current shot locations, but their existence
+    # must not be mistaken for a source with no props at all.
+    loc={v['id']:v['location'] for v in L['objects']};shot_locations={v['location'] for v in L['shots']}
+    from collections import Counter
+    uses=Counter(r['clock']['prop'] for r in result)
+    expected=Counter()
+    for rate in rates:
+        step=clock.export_step(rate)
+        for shot in P['shots']:
+            at=next(v['location'] for v in L['shots'] if v['id']==shot['id'])
+            for pid in source_props:
+                if loc[pid]==at:expected[pid]+=len(range(*shot['i'],step))
+    need(uses==expected and all(uses[pid]>0 if loc[pid] in shot_locations else uses[pid]==0 for pid in source_props),'missing or foreign exact native source prop render use roster')
+    roster=[dict(id=pid,location=loc[pid],uses=uses[pid],disposition='SEPARATE_PROP_ART_WORK_REQUIRED' if uses[pid] else 'OUTSIDE_ALL_CURRENT_SHOT_LOCATIONS_NO_PAINT_APPROVAL') for pid in source_props]
+    return dict(format=RULES,inputs=refs,rows=result,holds=holds,prop_role_roster=roster,all_numeric_orders_known=not holds,production_release=False,authority='SOURCE_BOUND_NUMERIC_PROP_WORK_NO_RASTER')
 
 def declaration(id):
     need(PC.AD.ident(id),'invalid prop render work ID')
@@ -209,7 +229,7 @@ def gate(c):
         m,ctx,rec=CW.selected_tree(c.m,c.root,c.project,PC.selected(a),PC.guarded(a))
         want=derive(m,ctx,rec,PC.selected(a),PC.guarded(a));need(Path(c.file).resolve()==m.file(c.id).resolve() and W.sha(Path(c.file).read_bytes())==a['sha256'] and same(want,CEL.read(c.file)),'edited/stale exact numeric prop work roster')
         CW.snapshot_same(m,ctx,rec,PC.selected(a),PC.guarded(a))
-        units=[r['job'] for r in want['rows']] or ['no-props']
+        units=[r['job'] for r in want['rows']]+['out-of-shot:'+r['id'] for r in want['prop_role_roster'] if r['uses']==0] or ['no-props']
         out=[line('PRW-01','PASS',str(len(want['rows']))+' native prop render work uses exactly replayed; no pixels approved',units)]
         if want['holds']:out.append(line('PRW-02','NEEDS REVIEW','unresolved actual layer/depth/art/clip proof; no inferred painter order',[PC.digest(r['clock']) for r in want['holds']]))
         else:out.append(line('PRW-02','PASS','all numerical pair orders or projected disjointness established; actual art/raster/compositor proof still required',units))
@@ -217,4 +237,4 @@ def gate(c):
     except (PC.Hold,MA.Refused,HA.Hold,EAR.Hold,EJ.Hold) as e:return [line('PRW-01','NEEDS REVIEW',str(e)[:250],[c.id])]
     except (Exception,SystemExit) as e:return [line('PRW-01','FAIL',str(e)[:250],[c.id])]
 
-REGISTRY=[dict(id=r,family='prop-render',department='render',purpose=p,applies_to=['prop','frame'],checker=WORKER+':gate',inputs=[PPP.KIND,'renderrequest','background-layout','stage','actor-state-tracks',EAR.PROP_KIND],unit='native-prop-use',tolerance='exact native source, finite conservative projected depth extents; unknown holds',tolerance_source='current independently approved world/source geometry and art view',severity='blocking',controls=['f_prop_render_work:test_two_shapes_native_rates'],faults=['f_prop_render_work:test_mutated_geometry_and_source','f_prop_render_work:test_unknown_overlap_and_hold','f_prop_render_work:test_code_only_refusal']) for r,p in [('PRW-01','complete exact native prop source work'),('PRW-02','conservative nonoverlapping or ordered composition proof; ambiguous holds')]]
+REGISTRY=[dict(id=r,family='prop-render',department='render',purpose=p,applies_to=['prop','frame'],checker=WORKER+':gate',inputs=[PPP.KIND,'renderrequest','background-layout','stage','actor-state-tracks',EAR.PROP_KIND],unit='native-prop-use',tolerance='exact native source, finite conservative projected depth extents; unknown holds',tolerance_source='current independently approved world/source geometry and art view',severity='blocking',controls=['f_prop_render_work:test_two_shapes_native_rates','f_prop_render_work:test_known_empty_offscreen_and_missing_source_prop_art'],faults=['f_prop_render_work:test_mutated_geometry_and_source','f_prop_render_work:test_unknown_overlap_and_hold','f_prop_render_work:test_native_role_omission_cannot_claim_empty','f_prop_render_work:test_missing_independent_prop_owner_and_reviewer_remain_blocked','f_prop_render_work:test_code_only_refusal']) for r,p in [('PRW-01','complete exact native prop source work'),('PRW-02','conservative nonoverlapping or ordered composition proof; ambiguous holds')]]

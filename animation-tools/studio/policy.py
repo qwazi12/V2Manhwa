@@ -298,7 +298,7 @@ POLICY=dict(
   'approved-source-continuity':{'approved-source-continuity':'approved-continuity-symbolic-1'},
   'approved-continuity-authoring':{'approved-continuity-authoring':'approved-continuity-symbolic-1','source-authority':'continuity-authority-2'},
   'approved-continuity-compile':{'approved-continuity-compile':'approved-continuity-compile-3'},
-  'prop-render-work':{'prop-render-work':'prop-render-work-1'},
+  'prop-render-work':{'prop-render-work':'prop-render-work-2'},
   'prop-layer-scope':{'prop-layer-scope':'prop-layer-scope-1'},
   'approved-native-state-join':{'native-state-join':'approved-native-state-join-2'},
   'prop-layer-rgba':{'prop-raster-source':'ordinary-prop-raster-1'},
