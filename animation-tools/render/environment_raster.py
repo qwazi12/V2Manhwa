@@ -11,7 +11,7 @@ from finish import background_raster as R, background_observation as V
 from finish import background_projection_preflight as P, planar_shadow as S
 from world import background_plan as B
 
-RULES='environment-raster-memory-1'
+RULES='environment-raster-memory-2'
 need=R.need
 
 def sky_binding(L,f):
@@ -106,9 +106,13 @@ def project_face(L,f,source_f,sid,rgba,mask,receipt):
     a=cur['geometry'].get(sid);b=old['geometry'][sid]
     if a is None:return texels
     need(a['object']==b['object'] and a['role']==b['role']=='prop','face identity changed')
-    if (f['location']!=source_f['location'] or f['state']!=source_f['state']
+    # Actual native Layout.state carries the verified native row index.
+    # Scope() already checks the complete state at its own tick. Compare only
+    # semantic payload across ticks, never only a possibly reused state label.
+    state=lambda x:{k:v for k,v in x['state'].items() if k!='i'}
+    if (f['location']!=source_f['location'] or state(f)!=state(source_f)
         or f['palette']!=source_f['palette'] or f['surface_materials'][sid]!=source_f['surface_materials'][sid]
-        or not rigid(a,b)):return texels
+        or not rigid(a,b) or not B.same_dynamic_set(cur['geometry'],old['geometry'])):return texels
     idx=np.flatnonzero((cur['front']==cur['ids'].index(sid))&~cur['tie'])
     d=cur['dirs'].reshape(h*w,3)[idx]
     point=cur['cam'][1]+d*cur['front_depth'].ravel()[idx,None]
@@ -135,12 +139,16 @@ def frame(L,f,plates,background_obs,bg_sources,bg_digests,faces,*,light=None,uns
     q=P.registration(L,f,plates,background_obs)
     expected=P.summary(L,f,plates,background_obs)
     base=R.compose_pixels(q,expected,bg_sources,bg_digests)
-    rasters={};maps={};choices={};conflicts={};seen=set()
+    rasters={};maps={};choices={};conflicts={};seen=set();source_holds=[]
     for d in sorted(faces,key=lambda v:B.digest(v['receipt'])):
         need(set(d)=={'source_frame','surface','rgba','mask','receipt'},'unknown face fields')
         sid=d['surface'];identity=B.digest(d['receipt']);need(identity not in seen,'duplicate source observation');seen.add(identity)
         idx=project_face(L,f,d['source_frame'],sid,d['rgba'],d['mask'],d['receipt'])
         if sid not in base['visible_prop_receivers']:continue
+        sf=d['source_frame']
+        if not B.same_dynamic_set(g['geometry'],L.geometry(sf['location'],sf['i'])):
+            source_holds.append(dict(surface=sid,source_observation_sha256=identity,reason='changed dynamic set; current independent prop illumination/source art required'))
+
         a=rasters.setdefault(sid,np.zeros_like(base['rgba']))
         mapped=maps.setdefault(sid,np.full(idx.shape,-1,np.int64))
         chosen=choices.setdefault(sid,np.full(idx.shape,-1,np.int32))
@@ -157,7 +165,7 @@ def frame(L,f,plates,background_obs,bg_sources,bg_digests,faces,*,light=None,uns
     out.update(background_known=base['background_known'],ambiguous=base['ambiguous'],
                front_labels=g['front'],front_depth=g['front_depth'],surface_ids=g['ids'],
                prop_rgba=rasters,prop_texels=maps,prop_source_choice=choices,
-               source_observations=sorted(seen),prop_source_conflicts=conflicts,
+               source_observations=sorted(seen),prop_source_conflicts=conflicts,prop_source_holds=source_holds,
                no_surface_objects=f['no_surface_objects'],unsupported_actors=list(unsupported_actors),
                target=pin,production_eligible=False)
     if light is not None:

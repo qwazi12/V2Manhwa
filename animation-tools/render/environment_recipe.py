@@ -10,7 +10,7 @@ import signer as SG
 from finish import background_observation as V,production_cels as PC,background_projection_preflight as BP,background_raster as BR
 from world import background_plan as B,background_gate as G,background_contracts as BC
 from render import environment_raster as E,native_raster_worker as W,raster_provenance as RPV,proof_on_record as P,request as RQ
-RULES='environment-surface-recipe-3'
+RULES='environment-surface-recipe-4'
 KIND='environment-surface-package'
 PROP_KIND='environment-prop-rgba'
 FORMAT='environment-surface-package-1'
@@ -169,7 +169,7 @@ def receipt(a,q,uses,out,rows):
         foreground_missing_sha256=V.digest(missing),ambiguity_sha256=V.digest(tie),
         prop_rgba_sha256={k:V.digest(v) for k,v in out['prop_rgba'].items()},background_rgba_sha256=V.digest(out['background_rgba']),projected_rgba_sha256=V.digest(out['rgba']),
         unknown_background=int((~known).sum()),unknown_foreground=int(missing.sum()),ambiguous=int(tie.sum()),no_surface_objects=out['no_surface_objects'],
-        holds=['projection source pair not admitted by NRW/RPV','actor/prop depth overlap and native set layer proof unresolved'],
+        holds=['projection source pair not admitted by NRW/RPV','actor/prop depth overlap and native set layer proof unresolved']+[x['surface']+': '+x['reason'] for x in out.get('prop_source_holds',[]) if x['surface'] in out['prop_rgba'] and np.any(missing & (out['front_labels']==out['surface_ids'].index(x['surface']))) ],
         production_eligible=False,provider_authorized=False,authority='MEMORY_RECIPE_HANDOFF_ONLY')
 
 def materialize(c,rate,shot,i):
