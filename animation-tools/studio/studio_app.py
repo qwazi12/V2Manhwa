@@ -84,6 +84,9 @@ def main(argv=None):
     if argv[:1]==['retake']:
         from studio import retake_report
         return retake_report.main(argv[1:])
+    if argv[:1]==['prepare-media']:
+        from studio import media_preflight
+        return media_preflight.main(argv[1:])
     p=argparse.ArgumentParser(description=__doc__+'\nUse desk for the production job desk; compose for exact pinned department declarations without execution.');sub=p.add_subparsers(dest='action',required=True)
     a=sub.add_parser('prepare');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True)
     a=sub.add_parser('run-data');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True);a.add_argument('--report',required=True,type=Path);a.add_argument('--report-sha256',required=True);a.add_argument('--out',required=True,type=Path)
