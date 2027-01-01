@@ -15,6 +15,7 @@ from motion import scene_runtime as RT,worker as W
 from world import precipitation_coordinator as TREE
 WORKER='finish/scene_global_audio_mix.py';PCM='approved-scene-global-audio-pcm';MASTER='approved-scene-global-audio-master';MODES=(PCM,MASTER)
 LISTEN='global-audio-independent-listening';LISTEN_RULES=LISTEN+'-1'
+VERSION='global-scene-audio-mix-module-1'
 need=PC.need
 def rules(mode):
     need(mode in MODES,'unknown whole-source audio mode')

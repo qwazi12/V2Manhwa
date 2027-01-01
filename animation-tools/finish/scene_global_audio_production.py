@@ -18,6 +18,7 @@ from motion import scene_runtime as RT,worker as W
 from world import precipitation_coordinator as TREE
 WORKER='finish/scene_global_audio_production.py';ADMISSION='approved-scene-global-audio-admission'
 MODE=KIND=ADMISSION;RULES=ADMISSION+'-1';REVIEW='global-audio-transition-independent-review';REVIEW_RULES=REVIEW+'-1'
+VERSION='global-scene-audio-admission-module-1'
 need=PC.need
 def declaration(i):
     need(PC.AD.ident(i),'invalid whole-source audio admission identity')

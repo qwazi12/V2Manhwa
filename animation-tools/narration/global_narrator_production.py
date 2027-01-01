@@ -19,6 +19,7 @@ from world import precipitation_coordinator as TREE
 WORKER='narration/global_narrator_production.py'
 REQUEST='approved-global-narrator-request';NARRATOR='approved-global-original-narrator';MODES=(REQUEST,NARRATOR)
 REVIEW='approved-global-narrator-independent-review';REVIEW_RULES=REVIEW+'-1';AUDIO=G.AUDIO
+VERSION='global-original-narrator-module-1'
 need=PC.need
 def rules(mode):
     need(mode in MODES,'unknown global original narrator mode')
