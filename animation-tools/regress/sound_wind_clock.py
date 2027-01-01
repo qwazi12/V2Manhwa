@@ -93,6 +93,33 @@ class Cases(unittest.TestCase):
             N=W.sample(W.MotionClock.from_motion(D['motion']),D['motion']['samples_n']-1)
             protected=W.protect_candidate_window([a,b],[dict(id='narrator',kind='narration',samples=[a,b])],N)
             self.assertEqual(protected['outside_declared_voice_slots'],[]);self.assertFalse(protected['quiet_verified'])
+    def test_weather_model_clock_not_source_effect(self):
+        import runpy
+        F=runpy.run_path(str(ROOT/'regress/precipitation.py'))
+        for k in (0,1):
+            D,p=F['fixture'](k);raw=F['raw'](D)
+            old=W.weather_candidate(raw,p,W.PR.simulate(raw,p))
+            self.assertTrue(all(r['source_effect_aligned'] and r['model_event_sample']==r['source_sample'] for r in old))
+            # Each model timing remains a valid authored diagnostic within
+            # its source action; it must not masquerade as the source effect.
+            offsets=(1,-1,2)
+            for q,shift in zip(D['spec']['schedule'],offsets):q['i']+=shift
+            F['repin'](D,p,'spec');raw=F['raw'](D);track=W.PR.simulate(raw,p)
+            rows=W.weather_candidate(raw,p,track)
+            for a,b,shift in zip(old,rows,offsets):
+                self.assertEqual(a['source_sample'],b['source_sample'])
+                self.assertEqual(a['source_effect_i'],b['source_effect_i'])
+                self.assertEqual(b['model_event_sample']-b['source_sample'],shift*200)
+                self.assertEqual(b['model_event_i'],b['native_i'])
+                self.assertEqual(b['model_minus_source_samples'],shift*200)
+                self.assertFalse(b['source_effect_aligned'])
+                self.assertEqual(b['status'],'HOLD_WEATHER_MODEL_CLOCK_DIFFERS_FROM_SOURCE')
+                if b['possible_receiver_activity']:
+                    self.assertGreaterEqual(b['possible_receiver_activity'][0],b['model_event_sample'])
+            # No shifted schedule is repaired, and a forged track fails.
+            self.assertEqual([q['i'] for q in track['event_schedule']],[r['model_event_i'] for r in rows])
+            bad=copy.deepcopy(track);bad['event_schedule'][1]['i']+=1
+            with self.assertRaises(ValueError):W.weather_candidate(raw,p,bad)
     def test_calm_does_not_mean_silence(self):
         src=story.text_source('A guard waits in a yard. The wind calms.');r=story.OfflineReader().read(src);p=planner.make(src,seconds=6)
         _,es,ac,_=SSE.event_map(src,p,r);e=next(x for x in es.values() if x['verb']=='calm');a=p['timing']['actions'][ac[e['id']]['id']]['effect']*5

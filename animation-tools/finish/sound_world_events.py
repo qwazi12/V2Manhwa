@@ -12,7 +12,7 @@ from grey3d.motion3_clock import MotionClock
 from world import prop_transport as PT,precipitation as PR,source_state_effects as SSE,motion3_air as AIR
 from plan import approach
 from motion import actions as MotionActions
-RATE=48000;RULES='sound-world-events-4'
+RATE=48000;RULES='sound-world-events-5'
 def need(ok,why):
     if not ok:raise ValueError(why)
 def sample(C,i):
@@ -125,6 +125,14 @@ def weather_candidate(raw,pins,tracks):
     need(PR.verify(raw,pins,tracks)=='NEEDS REVIEW','wrong actual precipitation candidate')
     D=PR.pinread(raw,pins);M=D['motion'];spec=D['spec'];C=MotionClock.from_motion(M);N=sample(C,C.terminal_i);rows=tracks['rows'];out=[]
     schedule=tracks['event_schedule'];births=by(tracks['births']);hits=tracks['collector_arrivals'];drain=tracks['outlet_discharge']
+    # The diagnostic transport intentionally admits independently authored
+    # event times within the source action window. They are not the exact
+    # source plan effect. Preserve both clocks; never retime either.
+    from grey3d.motion3_clock import exact_index,rational
+    plan=D['plan'];scale=exact_index(C.hz/rational(plan['timing']['hz'],positive=True),'source weather effect clock')
+    actions={a['event']:a for a in plan['actions'] if a['role']=='told'}
+    need(C.terminal_i==plan['timing']['frames']*scale,'source weather/native duration differs')
+
     # Existing solver owns analytic crossing times. Ceil to first PCM sample
     # not before the potential physical crossing; no acoustic propagation assumed.
     def arrival(x):
@@ -132,16 +140,29 @@ def weather_candidate(raw,pins,tracks):
         return min(N,math.ceil(a*RATE))
     for idx,e in enumerate(schedule):
         i=e['i'];kind=e['verb'];material=spec['receiver_material']['name']
+        a=actions[e['event']];T=plan['timing']['actions'][a['id']]
+        lo,hi=[x*scale for x in T['f']];effect=T['effect']*scale
+        need(0<=lo<=effect<=hi<=C.terminal_i and lo<=i<hi,'source weather action/effect outside exact native clock')
+        aligned=i==effect
+        base=dict(event=e['event'],kind=kind,source=e['source'],native_i=i,
+                  source_effect_i=effect,source_sample=sample(C,effect),
+                  source_window_samples=[sample(C,lo),sample(C,hi)],
+                  model_event_i=i,model_event_sample=sample(C,i),
+                  model_minus_source_samples=sample(C,i)-sample(C,effect),
+                  source_effect_aligned=aligned,
+                  status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS' if aligned else 'HOLD_WEATHER_MODEL_CLOCK_DIFFERS_FROM_SOURCE')
+        suffix='' if aligned else '; authored model event differs from exact source-plan effect; no source timing adoption'
+
         if kind=='rain':
             hit=[arrival(x) for x in hits if births[x['id']]['source_event']==e['event']]
             windows=[min(hit),min(N,max(hit)+1)] if hit and min(hit)<N else None
-            out.append(dict(event=e['event'],kind='rain',source=e['source'],native_i=i,source_sample=sample(C,i),possible_receiver_activity=windows,material=material,receiver=tracks['receiver_surface'],status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='weighted liquid parcel arrivals, candidate bed only; no individual drops, true source field or acoustic onset measured'))
+            out.append(dict(base,possible_receiver_activity=windows,material=material,receiver=tracks['receiver_surface'],reason='weighted liquid parcel arrivals, candidate bed only; no individual drops, true source field or acoustic onset measured'+suffix))
         elif kind=='rain_stop':
             previous=next((z for z in reversed(schedule[:idx]) if z['verb']=='rain'),None);need(previous is not None,'rain stop lacks exact previous source rain');post=[arrival(x) for x in hits if x['step_i']>=i and births[x['id']]['source_event']==previous['event']];need(not any(x['born_i']>=i for x in tracks['births'] if not any(z['verb']=='rain' and z['i']>i and z['i']<=x['born_i'] for z in schedule)),'rain emission persists after source stop')
-            out.append(dict(event=e['event'],kind='rain_stop',source=e['source'],native_i=i,source_sample=sample(C,i),poststop_receiver_arrival_count=len(post),last_possible_receiver_sample=max(post) if post else None,possible_receiver_activity=[min(post),min(N,max(post)+1)] if post and min(post)<N else None,material=material,status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='emission stops, airborne water still arrives; no instantaneous sound cutoff inferred'))
+            out.append(dict(base,poststop_receiver_arrival_count=len(post),last_possible_receiver_sample=max(post) if post else None,possible_receiver_activity=[min(post),min(N,max(post)+1)] if post and min(post)<N else None,material=material,reason='emission stops, airborne water still arrives; no instantaneous sound cutoff inferred'+suffix))
         elif kind=='runoff':
             spans=[x['i'] for x in drain if x['source_event']==e['event'] and x['mass_kg']>0];window=[sample(C,min(x[0] for x in spans)),sample(C,max(x[1] for x in spans))] if spans else None
-            out.append(dict(event=e['event'],kind='runoff',source=e['source'],native_i=i,source_sample=sample(C,i),possible_receiver_activity=window,material=material,receiver=tracks['receiver_surface'],status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='positive candidate outlet discharge only; no actual downstream material/acoustic proof'))
+            out.append(dict(base,possible_receiver_activity=window,material=material,receiver=tracks['receiver_surface'],reason='positive candidate outlet discharge only; no actual downstream material/acoustic proof'+suffix))
         else:raise ValueError('unsupported precipitation event')
     return out
 
