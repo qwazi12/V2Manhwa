@@ -163,6 +163,10 @@ def declaration(mode,sid,params):
         from assets import scene_actor_intrinsic as A
         need(set(params)=={"output_id"},"exact actor intrinsic binding identity")
         return A.WORKER,"character-design",[A.declaration(params["output_id"])]
+    if mode in RUN.SCENE_RUNTIME_MODES:
+        from motion import scene_runtime as A
+        need(set(params)=={'output_id'},'exact local runtime plan/stage identity')
+        return A.WORKER,'planning',[A.declaration(mode,params['output_id'])]
     if mode in RUN.SCENE_LOCAL_METRIC_MODES:
         from motion import scene_local_metric as A
         need(set(params)=={'output_id'},'exact scene-local metric review/return identity')
@@ -915,6 +919,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from assets import scene_actor_intrinsic as A
             kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,"exact current source actor roles and independent approved design/rig/pose evidence required")
+        if mode in RUN.SCENE_RUNTIME_MODES:
+            from motion import scene_runtime as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(mode,(kinds[i] for i in selected)) and set(selected)==available,'exact current source-local metric return and approved runtime plan scope required')
         if mode in RUN.SCENE_LOCAL_METRIC_MODES:
             from motion import scene_local_metric as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
