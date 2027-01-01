@@ -108,7 +108,9 @@ def measure(entry, entry_sha256, report_path, report_sha256):
     checked_req,checked_bound=TD.context(project,scope,req,graph,home)
     from studio import provider_preflight_stage as PF
     from studio import provider_readiness_stage as RD
-    need(not list(PP.faults(checked_req,checked_bound,graph,home))
+    from finish import art_execution as AE
+    need(not list(AE.faults(checked_req,checked_bound,graph,home,scope=scope))
+         and not list(PP.faults(checked_req,checked_bound,graph,home))
          and not list(RD.faults(checked_req,checked_bound,graph,home,scope=scope))
          and not list(PF.faults(checked_req,checked_bound,graph,home))
          and not list(PS.request_faults(checked_req,checked_bound,graph,home))

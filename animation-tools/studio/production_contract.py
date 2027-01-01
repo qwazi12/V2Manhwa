@@ -914,6 +914,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if PF.applies(role):return PF.MODE
     from studio import provider_readiness_stage as RD
     if RD.matches(role):return RD.MODE
+    from finish import art_execution as AE
+    if AE.lane(role):return AE.MODE
     from studio import provider_position as PP
     if PP.role(role):return PP.MODE
     if role in ('art-provider-request','environment-provider-request') or role.startswith(('design-provider-request@','component-provider-request@')):
@@ -1226,6 +1228,9 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     from studio import provider_readiness_stage as RD
     for role,why in RD.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
         issue('PROVIDER_READINESS_SCOPE',role,why)
+    from finish import art_execution as AE
+    for role,why in AE.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+        issue('PROVIDER_ELIGIBILITY_SCOPE',role,why)
     from studio import provider_position as PP
     for role,why in PP.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
         issue('PROVIDER_POSITION_SCOPE',role,why)
