@@ -194,6 +194,30 @@ def verify_metric(by,st):
          'metric work requires the same source, original plan and exact authority')
 
 
+def verify_performance(project,stage):
+    """Keep the wordless source chain exact on independently re-pinned projects."""
+    from studio import typed_audio_intent as TAI
+    from motion import source_performance as SF
+    by={s['id']:s for s in project['stages']}
+    ids=stage['needs']
+    need(len(by)==len(project['stages']) and len(ids)==len(set(ids))==4 and ids[-1]==TAI.ROOTS[0],
+         'exact typed performance source roster required')
+    TAI.exact_stage(project)
+    plan,source,reading=[by[i] for i in ids[:3]]
+    need(all(len(st.get('makes',[]))==1 and not st.get('diagnostic') and not st.get('guard_inputs')
+             for st in (plan,source,reading)) and
+         [RUN.coordinator_mode(st) for st in (plan,source,reading)]==['compile-plan','normalize-source','normalize-reading'],
+         'current typed plan, normalized story and independent comparison required')
+    p,s,r=[st['makes'][0] for st in (plan,source,reading)]
+    need([p['kind'],s['kind'],r['kind']]==['plan-2','story-source','story-reading']
+         and {s['id'],r['id']}<=set(plan['inputs']) and s['id'] in reading['inputs']
+         and TAI.ROOTS[2] in source['needs'] and stage['inputs']==[p['id'],s['id'],r['id'],TAI._roots(project)[0][0]]
+         and stage['run']==['{py}',SF.WORKER,SF.KIND] and stage['department']=='planning'
+         and not (stage.get('diagnostic') or stage.get('guard_inputs') or RUN.media_stage(stage))
+         and stage['makes']==[SF.declaration(SF.KIND,stage['id'])],
+         'performance requirements need the current plan, source, reading and original intent')
+
+
 def enrich(project, scope, home, rows, requirements, *, manifest=None):
     """Extend only the factory's native typed-story scope, once per story."""
     if (scope['source_mode'] != 'typed-text' or scope.get('character_mode') != 'native-generated'
@@ -202,6 +226,9 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
     bound = scope['bindings']
     base = 'original-plan' if scope['audio_mode']=='spoken' else 'plan'
     phases = {base:'compile-plan', CONTEXT:'original-source'}
+    performance=RUN.SOURCE_PERFORMANCE_MODES[0]
+    if base=='plan' and performance in requirements:
+        phases[performance]=performance
     home = Path(home).resolve()
     graph = PC.project_structure(project, RUN.PL.POLICY, PC.ROOT, home)
     by = graph[0]
@@ -227,7 +254,7 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
                    production_release=False)
         if local or missing:
             need(role not in bound, 'whole plan or source context cannot bypass local or missing inputs')
-            if local:
+            if local and role!=performance:
                 row.update(status='WAIT_LOCAL_PLAN', detail='Separate physical scenes require current local plans.')
             else:
                 row.update(status='WAIT_DEPENDENCIES', detail='Exact typed source and reading inputs required.')
@@ -236,7 +263,8 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
         request = _request(rule, mode, bound, graph)
         if role in bound:
             _check(by[bound[role][0]], rule, request)
-            if manifest is not None and role == CONTEXT:
+            if role==performance:verify_performance(project,by[bound[role][0]])
+            if manifest is not None and role in (CONTEXT,performance):
                 _current(manifest, project, graph, [request['id']])
             continue
         if mode == 'compile-plan':
@@ -249,6 +277,7 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
             _current(manifest, project, graph, request['inputs'])
         stage = DG.extend(project, [request], home, render_mode=scope['render_mode'])['project']['stages'][-1]
         _check(stage, rule, request)
+        if role==performance:verify_performance(project,stage)
         row.update(status=READY, proposal=request, detail='Current source, reader and plan approvals remain required.')
         updates[role] = row
     if base=='plan' and not local:
