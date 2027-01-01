@@ -148,7 +148,7 @@ OSPCODE=list(dict.fromkeys(['render/optical_successor.py','render/ranked_candida
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
 RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
 LSPCODE=['finish/sound_review_handoff.py','finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
-CCCODE=['assets/component_catalog.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
+CCCODE=['assets/component_catalog.py','assets/generated_design_observation.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 CONT_CODE=['world/continuity_record.py','world/continuity_adoption.py','world/continuity_directives.py','world/continuity_channels.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']
 from motion import preview_technical as PVT,preview_execution as PVX
 PREVIEWTECH=['motion/preview_execution.py','motion/preview_child.py','motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
@@ -216,8 +216,8 @@ ROUTES={
  EV.KIND:{'environment-visual':(EV.gate,['render/environment_visual.py','render/environment_recipe.py','render/request.py','studio/observer.py','studio/manifest.py','gates/rendered.py'])},
  'original-design-intent':{'original-intent-data':(CSR.original_design_intent_gate,['assets/original_authoring.py','series/original_source_record.py','studio/source_routes.py','assets/design_jobs.py','studio/manifest.py','studio/signer.py']+PRODUCTIONCEL+SNCODE)},
  'original-story-source-record':{'source-context':(CSR.original_source_gate,['series/original_source_record.py','assets/design_jobs.py','studio/source_routes.py','studio/project_factory.py','studio/signer.py','studio/manifest.py']+SNCODE)},
- 'character-design-observation':{'design-observation-data':(CSR.design_observation_gate,['assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
- 'character-sheet-recipe':{'design-recipe':(CSR.design_recipe_gate,['assets/design_adoption.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
+ 'character-design-observation':{'design-observation-data':(CSR.design_observation_gate,['assets/design_adoption.py','assets/generated_design_observation.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
+ 'character-sheet-recipe':{'design-recipe':(CSR.design_recipe_gate,['assets/design_adoption.py','assets/generated_design_observation.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'articulation-work-orders':{'articulation-work-orders':(CSR.articulation_orders_gate,['assets/rig_successors.py','studio/source_routes.py','character/articulation.py','character/skeleton.py']+PACK+CSRCODE)},
  'articulation-assembly-jobs':{'assembly-jobs':(CSR.articulation_assembly_jobs_gate,ARTPOSE+PACK+CSRCODE)},
  'articulation-pose-evidence':{'pose-evidence':(CSR.articulation_pose_evidence_gate,ARTPOSE+PACK+CSRCODE)},

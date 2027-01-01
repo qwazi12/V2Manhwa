@@ -23,6 +23,7 @@ MODES={
  'design-return-bytes':'design-art-return-bytes','component-return-bytes':'design-art-return-bytes',
  'design-raw':'design-art-raw','component-raw':'design-art-raw',
  'design-batch':'design-candidate-batch','component-batch':'design-candidate-batch','design-pack':'design-candidate-pack','component-pack':'design-candidate-pack',
+ 'design-observation':'generated-character-design-observation','component-observation':'generated-component-art-observation',
  'design-recipe':'character-sheet-recipe','design-view':'design-view-materialized','c2-package':'c2-unsigned-package','c2-design-draft':'c2-design-draft',
  'c2-design-set':'c2-design-set','c2-model-sheet':'c2-model-sheet','c2-sheet-unsigned':'c2-sheet-unsigned','c2-sheet-signature':'c2-sheet-signature',
  'character-sheet':'c2-sheet-approved','skeleton':'canonical-skeleton','component-recipe':'component-catalog-recipe','component-materialized':'component-materialized',
@@ -37,7 +38,7 @@ GATES={
  'original-story-source-record':{'source-context'},'chapter-source-record':{'source-context'},
  'original-design-intent':{'original-intent-data','original-design-authority'},'design-job-set':{'design-jobs'},
  'design-art-job-set':{'design-art-jobs','art-dispatch'},'design-art-return-bytes':{'design-return-source'},'design-art-raw':{'raw-provenance'},
- 'design-art-candidate-set':{'design-candidate'},'design-art-candidate-pack':{'design-candidate-pack'},
+ 'design-art-candidate-set':{'design-candidate'},'design-art-candidate-pack':{'design-candidate-pack','design-measurement-intake'},
  'character-design-observation':{'design-observation-data','design-observation-review'},'character-sheet-recipe':{'design-recipe'},
  'design-view-materialized':{'view-materialized'},'c2-unsigned-package':{'c2-package'},
  'c2-design-draft':{'c2-metadata','c2-design-owner'},'c2-design-set':{'c2-metadata'},'c2-model-sheet':{'c2-metadata'},
@@ -52,7 +53,7 @@ GATES={
  'articulation-observer-acquisition':{'acquisition'},'articulation-observer-response-source':{'response-acquisition'},'articulation-pose-visible-mask':{'visible-acquisition'},'articulation-amodal-review-packet':{'independent-amodal-packet-review'},'articulation-pose-amodal-mask':{'amodal-intake-mask'},'articulation-independent-amodal-source':{'amodal-intake-source'},'articulation-pose-evidence':{'pose-evidence'}
 }
 OWNERS={'original-design-authority','c2-design-owner','c2-sheet-owner','multiview-component-owner'}
-REVIEWERS={'design-observation-review','component-observation-review','independent-amodal-packet-review'}
+REVIEWERS={'design-measurement-intake','design-observation-review','component-observation-review','independent-amodal-packet-review'}
 ART_DRAW_KINDS={'design-art-return-bytes','design-art-raw','articulation-pose-layer','articulation-renderer-mask'}
 
 def kind_counts(*k):
@@ -122,7 +123,7 @@ def build(r,source_mode,cast):
         di=v('design-dispatch-intent','data',mode='source')
         dj=v('design-art-jobs','design-art-job-set',direct=('design-work-orders',di,*(('source','original-design-intent') if original else ())),any_=(('chapter-panels',) if not original else ()),workers=('assets/design_dispatch.py',))
         raw,dp=transport('design',a,dj)
-        obs=v('design-observation','character-design-observation',direct=(dj,dp,*context),workers=(),exact_parents=kind_counts('design-art-job-set','design-art-candidate-pack',*ctxk))
+        obs=v('design-observation','character-design-observation',direct=(dj,dp,*context),workers=('assets/generated_design_observation.py',),exact_parents=kind_counts('design-art-job-set','design-art-candidate-pack',*ctxk))
         recipe=v('design-recipe','character-sheet-recipe',direct=(dj,dp,*context,obs),workers=('assets/design_adoption.py',),exact_parents=kind_counts('design-art-job-set','design-art-candidate-pack','character-design-observation',*ctxk))
         view=v('design-view','design-view-materialized',direct=(recipe,),any_=(raw,),many=True,workers=('assets/design_view_materialization.py',),exact_parents=kind_counts('character-sheet-recipe','design-art-raw'))
         pkg=v('c2-package','c2-unsigned-package',direct=(recipe,view),workers=('assets/c2_package.py',))
@@ -136,7 +137,7 @@ def build(r,source_mode,cast):
         ci=v('component-dispatch-intent','data',mode='source')
         cj=v('component-art-jobs','design-art-job-set',direct=(sh,sk,recipe,ci,*context),any_=(view,),workers=('assets/design_dispatch.py',))
         cr,cp=transport('component',a,cj)
-        co=v('component-observation','component-art-observation',direct=(cj,cp,sh,sk),workers=(),exact_parents=kind_counts('design-art-job-set','design-art-candidate-pack','character-sheet','skeleton'))
+        co=v('component-observation','component-art-observation',direct=(cj,cp,sh,sk),workers=('assets/generated_design_observation.py',),exact_parents=kind_counts('design-art-job-set','design-art-candidate-pack','character-sheet','skeleton'))
         cre=v('component-recipe','component-catalog-recipe',direct=(cj,cp,sh,sk,co),workers=('assets/component_catalog.py',),exact_parents=kind_counts('design-art-job-set','design-art-candidate-pack','character-sheet','skeleton','component-art-observation'))
         cm=v('component-materialized','component-materialized',direct=(cre,),any_=(cr,),many=True,workers=('assets/component_catalog.py',),exact_parents=kind_counts('component-catalog-recipe','design-art-raw'))
         multi=v('multiview','multiview-component-catalog',direct=(cre,cm),workers=('assets/component_catalog.py',))

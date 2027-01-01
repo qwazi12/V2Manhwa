@@ -241,6 +241,9 @@ PREVIEW_TECH_MODES=('native-preview-technical-plan','native-preview-alignment','
 PREVIEW_TECH_MEDIA=('native-preview-alignment',)
 NATIVE_GUIDE_WORKER='finish/native_guide_worker.py'
 NATIVE_GUIDE_MODE='native-guide-record'
+GENERATED_OBSERVATION_WORKER='assets/generated_design_observation.py'
+GENERATED_OBSERVATION_MODES=('generated-character-design-observation','generated-component-art-observation')
+GENERATED_PRIVATE_MODES=GENERATED_OBSERVATION_MODES+('character-sheet-recipe','component-catalog-recipe')
 HISTORICAL_OBSERVATION_WORKER='assets/historical_character_observation.py'
 HISTORICAL_OBSERVATION_MODES=('historical-current-component-geometry','historical-character-asset-observation','historical-character-c2-observation','historical-character-c3-observation','historical-character-c2-recipe','historical-character-c3-recipe')
 HISTORICAL_READOPT_WORKER='assets/historical_character_readoption.py'
@@ -263,20 +266,26 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders','speech-perf
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=PREVIEW_EXEC_MODES+HISTORICAL_OBSERVATION_MODES+PREVIEW_TECH_MODES+NATIVE_GUIDE_MODES+(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+(NARRATOR_BODY_MODE,NARRATOR_BODY_CANDIDATE)+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+PRIVATE_SOURCE_READ_MODES+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','sound-procurement','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
-MEDIA_MODES=PREVIEW_EXEC_MODES+HISTORICAL_OBSERVATION_MODES+PREVIEW_TECH_MEDIA+(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+PRIVATE_SOURCE_READ_MODES+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
-PRIVATE_GATE_READ_MODES=PREVIEW_EXEC_MODES+PRIVATE_SOURCE_READ_MODES+PREVIEW_TECH_MEDIA+HISTORICAL_OBSERVATION_MODES+HISTORICAL_CHAR_MODES+(HISTORICAL_READOPT_MODE,)
+CODE_GUARD_MODES=GENERATED_OBSERVATION_MODES+PREVIEW_EXEC_MODES+HISTORICAL_OBSERVATION_MODES+PREVIEW_TECH_MODES+NATIVE_GUIDE_MODES+(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+(NARRATOR_BODY_MODE,NARRATOR_BODY_CANDIDATE)+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+PRIVATE_SOURCE_READ_MODES+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','sound-procurement','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+MEDIA_MODES=GENERATED_PRIVATE_MODES+PREVIEW_EXEC_MODES+HISTORICAL_OBSERVATION_MODES+PREVIEW_TECH_MEDIA+(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+PRIVATE_SOURCE_READ_MODES+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
+PRIVATE_GATE_READ_MODES=GENERATED_PRIVATE_MODES+PREVIEW_EXEC_MODES+PRIVATE_SOURCE_READ_MODES+PREVIEW_TECH_MEDIA+HISTORICAL_OBSERVATION_MODES+HISTORICAL_CHAR_MODES+(HISTORICAL_READOPT_MODE,)
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
     return isinstance(d,dict) and set(d)=={'actor','side','part','item'} and role(d['actor']) and role(d['part']) and d['side'] in ('L','R','C') and isinstance(d['item'],str) and re.fullmatch(r'[a-f0-9]{64}',d['item']) is not None
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={OPTICAL_CANDIDATE_WORKER:('optical-candidate',),PREVIEW_EXEC_WORKER:PREVIEW_EXEC_MODES,OPTICAL_SUCCESSOR_WORKER:tuple(x for x in OPTICAL_SUCCESSOR_MODES if x!='optical-candidate'),HISTORICAL_OBSERVATION_WORKER:HISTORICAL_OBSERVATION_MODES,OPTICAL_RASTER_WORKER:(OPTICAL_RASTER_MODE,),OPTICAL_PROOF_WORKER:OPTICAL_PROOF_MODES,PREVIEW_TECH_WORKER:PREVIEW_TECH_MODES,HISTORICAL_READOPT_WORKER:(HISTORICAL_READOPT_MODE,),HISTORICAL_CHAR_WORKER:HISTORICAL_CHAR_MODES,OPTICAL_RECIPE_WORKER:(OPTICAL_RECIPE_MODE,),NARRATOR_BODY_WORKER:('build','candidate'),NATIVE_GUIDE_WORKER:NATIVE_GUIDE_MODES,AMODAL_INTAKE_WORKER:AMODAL_INTAKE_MODES,EFFECT_GEOMETRY_WORKER:EFFECT_GEOMETRY_MODES,POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master','sound-procurement'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={GENERATED_OBSERVATION_WORKER:GENERATED_OBSERVATION_MODES,OPTICAL_CANDIDATE_WORKER:('optical-candidate',),PREVIEW_EXEC_WORKER:PREVIEW_EXEC_MODES,OPTICAL_SUCCESSOR_WORKER:tuple(x for x in OPTICAL_SUCCESSOR_MODES if x!='optical-candidate'),HISTORICAL_OBSERVATION_WORKER:HISTORICAL_OBSERVATION_MODES,OPTICAL_RASTER_WORKER:(OPTICAL_RASTER_MODE,),OPTICAL_PROOF_WORKER:OPTICAL_PROOF_MODES,PREVIEW_TECH_WORKER:PREVIEW_TECH_MODES,HISTORICAL_READOPT_WORKER:(HISTORICAL_READOPT_MODE,),HISTORICAL_CHAR_WORKER:HISTORICAL_CHAR_MODES,OPTICAL_RECIPE_WORKER:(OPTICAL_RECIPE_MODE,),NARRATOR_BODY_WORKER:('build','candidate'),NATIVE_GUIDE_WORKER:NATIVE_GUIDE_MODES,AMODAL_INTAKE_WORKER:AMODAL_INTAKE_MODES,EFFECT_GEOMETRY_WORKER:EFFECT_GEOMETRY_MODES,POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master','sound-procurement'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
     mode='local-sfx-plan' if path==LOCAL_SFX_WORKER else 'reviewed-sfx-binding' if path==REVIEWED_SOUND_WORKER else (NARRATOR_BODY_MODE if cmd[2]=='build' else NARRATOR_BODY_CANDIDATE) if path==NARRATOR_BODY_WORKER else cmd[2];makes=st.get('makes')
+    if mode in GENERATED_OBSERVATION_MODES:
+        from assets import generated_design_observation as GO
+        from studio import role_output as RO
+        ins=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
+        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in ((4,5) if mode==GO.C2 else (4,)) or len(set(ins))!=len(ins) or not isinstance(o,dict) or not RO.matches(o,GO.declaration(mode,o['id'])):raise ValueError('exact generated observation roles and declaration required')
+        return mode
     if mode in HISTORICAL_OBSERVATION_MODES:
         from assets import historical_character_observation as HCO
         from studio import role_output as RO
@@ -512,6 +521,7 @@ def media_stage(st):
     return coordinator_mode(st) in MEDIA_MODES or any(o.get('kind') in MATERIAL_MEDIA_KINDS or Path(o['path']).suffix.lower() in MEDIA for o in st.get('makes',[]))
 
 def coordinator_execution(mode):
+    if mode in GENERATED_PRIVATE_MODES:return 'in-process-private-generated-observation'
     if mode in PREVIEW_EXEC_MODES:return 'in-process-preview-media'
     if mode in HISTORICAL_CHAR_MODES+HISTORICAL_OBSERVATION_MODES or mode==HISTORICAL_READOPT_MODE:return 'in-process-private-historical-source'
     if mode in POSE_ACQUISITION_MODES+AMODAL_INTAKE_MODES:return 'in-process-private-observer-media'
@@ -587,6 +597,9 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
         from render import depth_rank_worker as worker
         if mode=='depth-rank-raster':return worker.stage_raster(m,R,project,selected,guards,output,declared,approved_media=True)
         return worker.stage_ledger(m,R,project,selected,guards,output,declared,code_only=False)
+    if mode in GENERATED_OBSERVATION_MODES:
+        from assets import generated_design_observation as worker
+        return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,approved_media=approved_media)
     if mode in HISTORICAL_OBSERVATION_MODES:
         from assets import historical_character_observation as worker
         return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,approved_media=approved_media)

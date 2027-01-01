@@ -126,6 +126,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i','fps'},'exact actor shadow rate and native tick required')
         o=dict(id=params['output_id'],kind=ASG.KIND,path=ASG.path_for(params['output_id'],str(params['fps']),params['i']),shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
         ASG.declaration(o);return RUN.ACTOR_SHADOW_WORKER,'lighting',[o]
+    if mode in RUN.GENERATED_OBSERVATION_MODES:
+        from assets import generated_design_observation as GO
+        need(set(params)=={'output_id'},'exact generated observation mode output role required')
+        return RUN.GENERATED_OBSERVATION_WORKER,'character-design',[GO.declaration(mode,params['output_id'])]
     if mode in RUN.HISTORICAL_OBSERVATION_MODES:
         from assets import historical_character_observation as HCO
         need(set(params)==({'output_id','job'} if mode==HCO.IND else {'output_id'}),'exact historical observation mode output role required')
