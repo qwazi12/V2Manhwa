@@ -16,7 +16,7 @@ SCENE=LED.SCENE_MODE
 CANDIDATE='ordinary-prop-render-candidate'
 PROOF='ordinary-prop-render-readback'
 WORKER='render/ordinary_prop_proof.py'
-RULES='ordinary-prop-proof-3'
+RULES='ordinary-prop-proof-4'
 need=PC.need;wait=PC.wait;same=PC.same
 
 def declaration(kind,id):
@@ -56,7 +56,7 @@ def frame_readback(q,ledger,requests,receipt,read_source,read_final):
     need(receipt['format']==RULES and receipt['kind']==CANDIDATE and receipt['size']==q['size'] and receipt['request']==ledger['request'] and receipt['prop_requests']==ledger['prop_requests'],'foreign candidate receipt')
     expected=native_roster(q);need(set(receipt['rates'])==set(expected),'missing candidate export rates')
     req={(x['clock']['rate'],x['clock']['n']):x for x in requests['frames']};need(len(req)==len(requests['frames']),'duplicate current request frame')
-    rows=[];same_native={}
+    rows=[];same_native={};same_actors={}
     for r,rr in expected.items():
         need(len(receipt['rates'][r])==len(rr)==len(ledger['rates'][r]),'incomplete final prop frame roster')
         for e,got,f in zip(rr,receipt['rates'][r],ledger['rates'][r]):
@@ -74,6 +74,19 @@ def frame_readback(q,ledger,requests,receipt,read_source,read_final):
             raw,actual=read_final(got)
             need(raw==got['image_sha256'] and actual.dtype==np.uint8 and actual.shape==dst.shape and W.sha(np.ascontiguousarray(actual).tobytes())==got['decoded_bgr_sha256'],'actual candidate output bytes/pixels mismatch')
             delta=np.abs(actual.astype(np.int16)-dst.astype(np.int16));need(not np.any(delta[exact]) and not np.any(delta[~exact]>1),'actual final ordered prop composite differs')
+            # The prop-aware branch bypasses legacy RPO.compare. Require
+            # exact source actor-layer identity and actual visible geometry
+            # on common native ticks here too. No visibility/pose comparison
+            # between different native timestamps or inferred BRDF.
+            blocked=np.zeros(actual.shape[:2],bool);actor_scope={}
+            for z,a in reversed(list(zip(f['layers'],arrays))):
+                if z['kind']=='part':
+                    vis=(a[:,:,3]>0)&~blocked
+                    actor_scope[z['id']]=dict(drawn_i=z.get('drawn_i'),source_pixels=W.sha(np.ascontiguousarray(a).tobytes()),visible_mask=W.sha(np.ascontiguousarray(vis).tobytes()),visible_composite=W.sha(np.ascontiguousarray(actual[vis]).tobytes()))
+                blocked|=a[:,:,3]==255
+            identity=dict(shot=e['shot'],show=f['show'],parts=actor_scope)
+            wait(e['i'] not in same_actors or same(same_actors[e['i']],identity),'same native tick actor source layer or visible composite changes with export rate')
+            same_actors[e['i']]=identity
             for k,u in sorted(needs.items()):
                 i=f['order'].index(k);alpha=arrays[i][:,:,3];need(np.any(alpha==255) and np.all((alpha==0)|(alpha==255)),'whole isolated prop alpha unresolved')
                 # Independently derived expected visible support after known
@@ -140,4 +153,4 @@ def gate(c):
         from render.native_render_acquisition import Hold as ObserverHold
         return [row('OPPS-01' if kind==SCENE else 'OPL-02','NEEDS REVIEW' if isinstance(e,ObserverHold) else 'FAIL',e)]
 
-REGISTRY=[dict(id=r,family='ordinary-prop-proof',department='render',purpose=p,applies_to=['prop','frame','layer'],checker=WORKER+':gate',inputs=['renderrequest',PR.KIND,LED.KIND,SCENE,CANDIDATE],unit='prop-frame-proof',tolerance='exact native current scope and independent actual decoded frame, no unknown semantic pass',tolerance_source='registered current source and independent blind visible capture',severity='blocking',controls=['f_ordinary_prop_proof:test_scene_scope'] if r=='OPPS-01' else ['f_ordinary_prop_proof:test_blind_visible_and_contact_boundary'] if r=='OPPV-01' else [],faults=['f_ordinary_prop_proof:test_wrong_actual_final_even_self_consistent_hash','f_ordinary_prop_proof:test_wrong_source_clock_omission','f_ordinary_prop_proof:test_same_native_tick_prop_source_continuity','f_ordinary_prop_proof:test_no_live_candidate']) for r,p in [('OPPS-01','actual native exact prop scene metadata'),('OPPV-01','actual independently captured visible prop region only')]]
+REGISTRY=[dict(id=r,family='ordinary-prop-proof',department='render',purpose=p,applies_to=['prop','frame','layer'],checker=WORKER+':gate',inputs=['renderrequest',PR.KIND,LED.KIND,SCENE,CANDIDATE],unit='prop-frame-proof',tolerance='exact native current scope and independent actual decoded frame, no unknown semantic pass',tolerance_source='registered current source and independent blind visible capture',severity='blocking',controls=['f_ordinary_prop_proof:test_scene_scope'] if r=='OPPS-01' else ['f_ordinary_prop_proof:test_blind_visible_and_contact_boundary'] if r=='OPPV-01' else [],faults=['f_ordinary_prop_proof:test_wrong_actual_final_even_self_consistent_hash','f_ordinary_prop_proof:test_wrong_source_clock_omission','f_ordinary_prop_proof:test_same_native_tick_prop_source_continuity','f_ordinary_prop_proof:test_same_native_tick_actor_source_continuity','f_ordinary_prop_proof:test_no_live_candidate']) for r,p in [('OPPS-01','actual native exact prop scene metadata'),('OPPV-01','actual independently captured visible prop region only')]]

@@ -31,7 +31,7 @@ import bloodshot_layers as BL
 import layerplan as LP
 import xsheet as XS
 
-RULES=VERSION='rpo-1.0'
+RULES=VERSION='rpo-1.1'
 FORMAT='bloodshot-render-candidate-1'
 CANDIDATE_VERSION='bloodshot-render-worker-1'
 CA='CANDIDATE_ONLY_NO_ART_OBSERVER_OR_RELEASE'
@@ -45,7 +45,7 @@ WHAT={
  'RPO-02':'exact native frame, exposure and independently derived full-canvas depth/order',
  'RPO-03':'actual output bytes, dimensions and decoded pixel identity',
  'RPO-04':'actual opaque source pixels agree exactly with the independently composited raster layers',
- 'RPO-05':'same native tick has the same visible picture across export rates; distinct cels may have identical pixels',
+ 'RPO-05':'same native tick has the same visible picture and actual per-actor layer geometry across export rates; distinct raster IDs may have identical pixels',
  'RPO-06':'typed approved returned art/plate lineage, semantic observation and calibrated renderer execution remain unproven'
 }
 class Refused(ValueError):
@@ -199,7 +199,7 @@ def compare(q,F,L,d,pin,read_raster,read_output,*,decoder=decode_png,artifact=('
     (rate,n), never a path supplied by candidate. This does not itself grant
     live authority; on_record() supplies and rechecks it."""
     findings=[];byid={};cache=OrderedDict();mem=0;total=0;out_total=0
-    labels=[];binary_bad=[];blend_bad=[];shared_bad=[];shared_review=[];shared=[];exact_count=0;hidden_equal=0;identities={}
+    labels=[];binary_bad=[];blend_bad=[];shared_bad=[];shared_part_bad=[];shared_review=[];shared=[];exact_count=0;hidden_equal=0;identities={}
     try:
         W,H=q['size'];need(type(W) is int and type(H) is int and 16<=W<=3840 and W*9==H*16,'RPO-02','bounded exact 16:9 canvas required')
         fields(L,('format','request','inputs','mode','rates'),'RPO-02','ledger')
@@ -224,14 +224,22 @@ def compare(q,F,L,d,pin,read_raster,read_output,*,decoder=decode_png,artifact=('
             for w in rows:
                 r,n=w['rate'],w['n'];label=f'{r}:{n}';labels.append(label)
                 order,expected,blank=expected_order(q,X,P,w);by={x['id']:x for x in w['a']['layers']}
-                part_ids={l['id'] for l in P['layers'] if l['kind']=='part'}
+                part_actors={l['id']:l['actor'] for l in P['layers'] if l['kind']=='part'}
+                part_pixels={}
                 def sources():
                     for i in order:
                         v=by[i];ar=raster(v['raster'])
-                        if i in part_ids:
+                        if i in part_actors:
                             p=expected.get(i);need(exact(v.get('drawn_i'),p['drawn_i'] if p else None),'RPO-02','wrong native held drawing sample')
                             live=bool(np.any(ar[:,:,3]))
                             need(not live if i in blank else (live or p['state']=='occluded'),'RPO-02','raster visibility conflicts with native part')
+                            # An opaque foreground can conceal a changed
+                            # body layer entirely. Compare actual independent
+                            # decoded actor layer bytes and source exposure
+                            # at the same native tick even when not visible.
+                            # Distinct raster artifact identities are okay.
+                            actor=part_actors[i]
+                            part_pixels[i]=(w['s']['show'][actor],v.get('drawn_i'),p['state'] if p else None,sha(np.ascontiguousarray(ar).tobytes()))
                         yield ar
                 exp,known=composite(sources())
                 x=d['rates'][r][n];raw=read_output(r,n)
@@ -246,9 +254,11 @@ def compare(q,F,L,d,pin,read_raster,read_output,*,decoder=decode_png,artifact=('
                 pixkey=sha(exp.tobytes());celkey=sha(canonical([[i,by[i]['raster']['id'],by[i]['raster']['sha256']] for i in order]))
                 seen=identities.setdefault(pixkey,celkey)
                 if seen!=celkey and not bad and not soft:hidden_equal+=1
-                if reference is None:reference=(label,exp,known,got)
+                if reference is None:reference=(label,exp,known,got,part_pixels)
                 else:
-                    old,e0,k0,g0=reference;pair=f'{old}/{label}@{tick}';shared.append(pair)
+                    old,e0,k0,g0,parts0=reference;pair=f'{old}/{label}@{tick}';shared.append(pair)
+                    changed=[k for k in sorted(set(parts0)|set(part_pixels)) if parts0.get(k)!=part_pixels.get(k)]
+                    if changed:shared_part_bad.append(f"{pair}:{','.join(changed)}")
                     e_diff=np.any(e0!=exp,axis=2);g_diff=np.any(g0!=got,axis=2);strict=k0&known
                     if bool(np.any((e_diff|g_diff)&strict)):shared_bad.append(pair)
                     elif bool(np.any(e_diff|g_diff)):shared_review.append(pair)
@@ -256,8 +266,8 @@ def compare(q,F,L,d,pin,read_raster,read_output,*,decoder=decode_png,artifact=('
         findings.append(stamp('RPO-03','PASS',f'{len(labels)} actual local output files decoded independently; all hashes, dimensions, clock claim rows checked',artifact,labels))
         findings.append(stamp('RPO-04','FAIL' if binary_bad else 'NEEDS REVIEW' if blend_bad else 'PASS',
                               f'{exact_count}/{len(labels)} exact straight-alpha reference matches; binary mismatch: {binary_bad[:6]}; uncalibrated blend mismatch: {blend_bad[:6]}',artifact,labels))
-        findings.append(stamp('RPO-05','FAIL' if shared_bad else 'NEEDS REVIEW' if shared_review or not shared else 'PASS',
-                              f'{len(shared)} shared native cross-rate comparisons; binary mismatch {shared_bad[:5]}; blend review {shared_review[:5]}; {hidden_equal} legitimate identical reference pictures with different cel identities',artifact,shared,shared))
+        findings.append(stamp('RPO-05','FAIL' if shared_bad or shared_part_bad else 'NEEDS REVIEW' if shared_review or not shared else 'PASS',
+                              f'{len(shared)} shared native cross-rate comparisons; binary mismatch {shared_bad[:5]}; body layer mismatch {shared_part_bad[:5]}; blend review {shared_review[:5]}; {hidden_equal} legitimate identical reference pictures with different cel identities',artifact,shared,shared))
     except Refused as e:findings.append(stamp(e.rule,'FAIL',str(e),artifact))
     except (ValueError,KeyError,TypeError,ArithmeticError,IndexError,AttributeError,OSError) as e:findings.append(stamp('RPO-02','FAIL',f'malformed or unsafe source/receipt: {type(e).__name__}: {str(e)[:200]}',artifact))
     findings.append(stamp('RPO-06','NEEDS REVIEW','HOLD: raster sole renderrequest parent is not approved returned cel/plate provenance. No calibrated blend semantics, independent semantic observation or proof executable ran. This is not a production render result.',artifact,[] ,['typed art/plate lineage','semantic observer','execution and blend calibration']))
@@ -410,5 +420,5 @@ REGISTRY=[
  _reg('RPO-02',['test_exact_native_opaque','test_hidden_and_different_cels_same_pixels'],['test_wrong_depth_order','test_wrong_native_tick','test_wrong_drawing','test_raster_hash_fault'],'record'),
  _reg('RPO-03',['test_exact_native_opaque'],['test_output_hash_fault','test_wrong_decoded_hash','test_wrong_batch_clock','test_candidate_path_fault']),
  _reg('RPO-04',['test_exact_native_opaque','test_soft_blend_review'],['test_visible_layer_swapped','test_repeated_wrong_frame','test_soft_under_opaque_exact']),
- _reg('RPO-05',['test_hidden_and_different_cels_same_pixels','test_exact_native_opaque'],['test_shared_tick_wrong_visible_source']),
+ _reg('RPO-05',['test_hidden_and_different_cels_same_pixels','test_exact_native_opaque'],['test_shared_tick_wrong_visible_source','test_shared_tick_hidden_body_layer_changed']),
  _reg('RPO-06',['test_pure_no_authority','test_mock_live_boundary'],['test_production_never_approved'],'record')]

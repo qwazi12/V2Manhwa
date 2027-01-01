@@ -84,6 +84,17 @@ class Test(unittest.TestCase):
         w=Fixture(True);a=w.image('24',0);a[4,4]=[1,2,3];w.setoutput('24',0,a);self.verdict('RPO-04','FAIL',w)
     def test_shared_tick_wrong_visible_source(self):
         w=self.w;a=w.arr[w.raw['near-0']].copy();a[4:10,4:10]=[2,3,4,255];w.row('48',0,'near')['raster']=w.raster('alternate',a);b=w.image('48',0);b[4:10,4:10]=[2,3,4];w.setoutput('48',0,b);F=self.verdict('RPO-05','FAIL');self.assertEqual([x['verdict'] for x in F if x['rule']=='RPO-04'],['PASS'])
+    def test_shared_tick_hidden_body_layer_changed(self):
+        for offset in (0,10):
+            w=Fixture();n=offset//5
+            # Entire changed source patch is behind nearer opaque body.
+            a=w.arr[w.raw[f'far-{offset}']].copy();a[5:7,5:7]=[7,8,9,255]
+            w.row('48',n,'far')['raster']=w.raster('alternate-hidden',a)
+            # Old exact composite and actual output match unchanged.
+            F=self.verdict('RPO-05','FAIL',w)
+            self.assertEqual([x['verdict'] for x in F if x['rule']=='RPO-04'],['PASS'])
+        w=Fixture();a=w.arr[w.raw['far-0']].copy();w.row('48',0,'far')['raster']=w.raster('distinct-identical',a)
+        self.verdict('RPO-05','PASS',w)
     def test_path_scope(self):
         with tempfile.TemporaryDirectory() as t:
             d=Path(t).resolve();root=d/'project';root.mkdir();other=d/'outside';other.write_bytes(b'x');path=root/'symlink';path.symlink_to(other)

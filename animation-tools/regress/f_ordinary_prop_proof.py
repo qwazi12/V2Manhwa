@@ -68,6 +68,14 @@ class T(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'same native tick prop source'):proof(x)
                 else:
                     self.assertEqual(len(proof(x)),11) # different native tick, no assumed light calibration
+    def test_same_native_tick_actor_source_continuity(self):
+        for name,shape in SHAPES:
+            q,l,req,d,src,final=x=sample(name,shape)
+            frame=l['rates']['60'][0];layer=next(z for z in frame['layers'] if z['kind']=='part')
+            old=layer['raster']['id'];rid=old+'-different-rate';arr=src[old].copy();arr[2,2]=[200,90,50,255]
+            src[rid]=arr;layer['raster']=dict(layer['raster'],id=rid);layer['measurement']=L.measurement(arr)
+            a,_=RP.composite([src[z['raster']['id']] for z in frame['layers']]);got=d['rates']['60'][0];h=P.W.sha(a.tobytes());got.update(image_sha256=h,decoded_bgr_sha256=h);final[got['path']]=(h,a)
+            with self.assertRaisesRegex(ValueError,'same native tick actor source'):proof(x)
     def test_no_live_candidate(self):
         with patch.object(P.CW,'selected_tree') as c:
             for mode in (P.SCENE,P.CANDIDATE,P.PROOF):
