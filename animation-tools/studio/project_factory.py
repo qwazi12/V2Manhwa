@@ -123,7 +123,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','scene_plan','reader_pair','reading_review','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','scene_plan','chapter_coverage','reader_pair','reading_review','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -151,7 +151,9 @@ def create(spec_bytes,spec_sha256,home):
     if type(src) is not dict or set(src)!={'format','ref'}:raise FactoryError('exact source mode and supplied source file required')
     sr=source_stage('story',src['ref']);text,q=source_text(raws[sr['id']],src['format'])
     if q and (q.get('chapter_context') or {}).get('unresolved'):hold('source','chapter context contains unresolved source evidence')
-    source_replay=None
+    source_replay=None;chapter_cov=s.get('chapter_coverage',False)
+    need(type(chapter_cov) is bool,'chapter coverage flag must be explicit boolean')
+    if chapter_cov:need(q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and (s.get('plan') is not None or s.get('scene_plan') is not None) and s.get('retime_narration') is not True,'chapter coverage requires exact current chapter, independent reading, unretimed source plan')
     need(not (s.get('scene_plan') is not None and s.get('plan') is not None),'scene-only candidate cannot also be ordinary plan-2')
     if s.get('chapter_source') is not None:
         need(src['format']=='chapter-package','chapter replay supplied for non-chapter source')
@@ -161,10 +163,12 @@ def create(spec_bytes,spec_sha256,home):
         for i,r in enumerate(cs['original_refs']):
             kind='panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'
             raws_refs.append(source_stage('chapter-original-'+str(i),r,kind))
-        if s.get('scene_plan') is not None:
+        if s.get('scene_plan') is not None or chapter_cov:
             stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['plan/chapter_scene_record.py','chapter-current-source-replay'],[output('chapter-source-record','chapter-source-record','chapter-source-record.json')]);stages[-1]['inputs']=[sr['id'],csref['id'],*[r['id'] for r in raws_refs]]
         else:stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['series/chapter_source_record.py','--inputs','{inputs}','--spec',csref['id'],'--package',sr['id'],'--output','{stage}/chapter-source'],[output('chapter-source-record','chapter-source-record','chapter-source/chapter-source-record.json')])
         source_replay='chapter-source'
+        if chapter_cov:
+            stage('series-research','intake',[sr['stage'],source_replay],['series/research_record.py','series-research'],[output('series-research','series-research','series-research.json')]);stages[-1]['inputs']=[sr['id'],'chapter-source-record']
     elif src['format']=='chapter-package':hold('chapter-source','no independently registered current source replay spec and original bytes')
     sdeps=[sr['stage']]+([source_replay] if source_replay else [])
     stage('source-normalization','intake',sdeps,['studio/source_normalization.py','--inputs','{inputs}','--source',sr['id'],'--output','{stage}/source-normalization','--diagnostic'],[output('story-source','story-source','source-normalization/source.json')])
@@ -189,6 +193,7 @@ def create(spec_bytes,spec_sha256,home):
         need(q is not None and source_replay and pair is not None and not comparison['disagreements'] and not comparison['ungrounded'] and not comparison['reading']['unresolved'],'multi-location scene plan requires current source replay and independent reader agreement')
         sc=source_stage('scene-plan',s['scene_plan']);P=W.exact_json(raws[sc['id']],'scene source candidate');CSR.validated_plan(P,q,comparison['reading'],STORY.text_source(text,'typed story'))
         stage(CSR.SOURCE,'planning',[sr['stage'],sc['stage'],source_replay,'source-normalization','reading-normalization'],['plan/chapter_scene_record.py',CSR.SOURCE],[output(CSR.SOURCE,CSR.SOURCE,'chapter-scene-source-plan.json')]);stages[-1]['inputs']=[sr['id'],sc['id'],'chapter-source-record','story-source','story-reading']
+        if chapter_cov:stages[-1]['needs'].append('series-research');stages[-1]['guard_inputs']=['series-research']
         stage(CSR.KIND,'planning',[sr['stage'],source_replay,CSR.SOURCE],['plan/chapter_scene_record.py',CSR.KIND],[output(CSR.KIND,CSR.KIND,'chapter-scene-assembly.json')]);stages[-1]['inputs']=[sr['id'],'chapter-source-record',CSR.SOURCE]
         hold('scene-assembly','independent metric layouts, cross-location state/transport and measured narration still required; assembly is diagnostic only')
     if s.get('plan') is None:hold('plan','no sealed single-world plan-2; native metric chain remains held')
@@ -197,8 +202,13 @@ def create(spec_bytes,spec_sha256,home):
         flags=['--story',sr['id'],'--source-mode',src['format']]
         for r in pairrefs:flags+=['--reader',r['id']]
         if reviewref:flags+=['--reading-review',reviewref['id']]
-        plan_path=typed('original-plan' if s.get('retime_narration') is True else 'plan','planning','plan-2',pr,bound=[sr,*pairrefs]+([reviewref] if reviewref else []),flags=flags,extra=['source-normalization']+(['reading-normalization'] if pair else [])+([source_replay] if source_replay else []))
+        plan_path=typed('original-plan' if s.get('retime_narration') is True else 'plan','planning','plan-2',pr,bound=[sr,*pairrefs]+([reviewref] if reviewref else []),flags=flags,extra=['source-normalization']+(['reading-normalization'] if pair else [])+([source_replay] if source_replay else [])+(['series-research'] if chapter_cov else []))
         if plan.get('unresolved'):hold('plan','frozen plan contains unresolved semantic obligations')
+    if chapter_cov:
+        from series import chapter_coverage_record as COV
+        multi=s.get('scene_plan') is not None;deps=[sr['stage'],source_replay,'series-research']+(['chapter-scene-source-plan','chapter-scene-assembly'] if multi else ['plan'])
+        stage(COV.KIND,'planning',deps,['series/chapter_coverage_record.py',COV.KIND],[output(COV.KIND,COV.KIND,COV.PATH)]);stages[-1]['inputs']=[sr['id'],'chapter-source-record','series-research']+(['chapter-scene-source-plan','chapter-scene-assembly'] if multi else ['plan'])
+        hold('chapter-coverage','exact catalog coverage is diagnostic; source visual and narration checks still required')
     # Existing narration bytes are staged before motion only when explicitly
     # requested. No synthesis, alignment inference or stale metric rebinding.
     intent=None; narration_ready=False; rr=[];nr=None

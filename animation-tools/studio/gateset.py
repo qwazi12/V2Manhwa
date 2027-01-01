@@ -108,6 +108,7 @@ from narration import timing_record as NTR,source_review as NRW
 from film import semantic_jobs_record as SJR
 from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
 from plan import chapter_scene_record as CHSC
+from series import chapter_coverage_record as CHC
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from series import research_record as SERSEARCH
 from motion import narrator_disposition as ND,native_turn_record as NTURN
@@ -207,6 +208,7 @@ ROUTES={
  SN.READING:{'normalize-reading':(SN.reading_gate,SNCODE)},
  CHSC.SOURCE:{'scene-source-replay':(CHSC.source_gate,CHSCCODE)},
  CHSC.KIND:{'scene-assembly-replay':(CHSC.assembly_gate,CHSCCODE)},
+ CHC.KIND:{'chapter-coverage-replay':(CHC.gate,list(dict.fromkeys(['series/chapter_coverage_record.py','series/research_record.py','series/catalog.py','plan/coverage.py']+CHSCCODE)))},
  'design-art-job-set':{'design-art-jobs':(CSR.design_art_gate,['assets/design_dispatch.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_jobs.py','assets/original_authoring.py','series/original_source_record.py','assets/design_job_worker.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-candidate-set':{'design-candidate':(CSR.design_candidate_gate,['assets/design_dispatch.py','assets/design_returns.py','assets/component_jobs.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-return-bytes':{'design-return-source':(CSR.design_return_source_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
