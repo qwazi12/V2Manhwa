@@ -111,7 +111,7 @@ from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NG
 from finish import performance_record as PERFREC
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC
+from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
@@ -130,6 +130,7 @@ SNCODE=['studio/source_normalization.py','series/source_text.py','plan/story.py'
 PERFCODE=['finish/performance_record.py','finish/performance_exposure.py','finish/performance_work_orders.py','finish/native_guides.py','assets/design_jobs.py','studio/project_factory.py']+CELCODE+PACK+SNCODE
 NOCCODE=['render/native_occlusion_record.py','render/native_occlusion.py','render/environment_recipe.py','render/environment_visual.py','render/native_raster_worker.py','render/native_raster_materialize.py','render/raster_provenance.py','render/proof_on_record.py','studio/observer.py','studio/signer.py','finish/background_observation.py','studio/manifest.py']+PRODUCTIONCEL
 DRCCODE=['render/depth_rank_consumer.py','render/bloodshot_layers.py','render/request.py']+NOCCODE
+RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
 LSPCODE=['finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
 CCCODE=['assets/component_catalog.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 CONT_CODE=['world/continuity_record.py','world/continuity_adoption.py','world/continuity_directives.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']
@@ -143,6 +144,8 @@ ROUTES={
  'component-materialized':{'component-materialized':(CSR.component_materialized_gate,CCCODE)},
  'multiview-component-catalog':{'multiview-component-data':(CSR.component_multiview_gate,CCCODE)},
  'approved-multiview-asset-pack':{'approved-multiview-link':(CSR.component_link_gate,CCCODE)},
+ RC.PROVIDER:{'rank-provider':(RC.provider_gate,RCCODE)},
+ RC.CANDIDATE:{'rank-candidate-pixels':(RC.candidate_gate,RCCODE)},
  DRC.KIND:{'rank-ledger':(DRC.gate,DRCCODE)},
  DRC.RASTER:{'rank-raster':(DRC.rank_gate,DRCCODE)},
  LSP.PCM:{'pcm':(LSP.pcm_gate,LSPCODE)},

@@ -204,8 +204,15 @@ def design_view_matches(st,w,files):
 
 def depth_rank_matches(st,w,files):
     try:
-        from render import depth_rank_worker as D
+        from render import depth_rank_worker as D,ranked_candidate as RC
         o=st['makes'][0];f=files[o['path']]
+        mode=st['run'][2]
+        if mode=='rank-provider':
+            return (st.get('diagnostic') is True and w['format']==RC.RULES and w['mode']==mode and
+                    w['must_register_draft'] is True and w['production_eligible'] is False and
+                    w['authority']=='RANKED_PROVIDER_PLAN_ONLY_NO_EXECUTION' and isinstance(w['holds'],list) and bool(w['holds']) and
+                    [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==['renderrequest','depth-ranked-layer-ledger','bloodshot-executable'] and
+                    w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']})
         return (st.get('diagnostic') is True and w['format']==D.RULES and w['mode']==st['run'][2] and w['must_register_draft'] is True and w['production_eligible'] is False and
                 w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']})
     except (KeyError,TypeError,ValueError,AttributeError):return False

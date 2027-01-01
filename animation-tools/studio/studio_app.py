@@ -36,14 +36,14 @@ def verify_data_graph(project):
         metadata=set(RUN.C2_METADATA_MODES)|{'c2-unsigned-package','reviewed-sfx-binding','component-catalog-recipe','multiview-component-catalog','approved-multiview-asset-pack','local-master','local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
-        if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives','depth-rank-ledger'):
+        if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives','depth-rank-ledger','rank-provider'):
             need(st.get('diagnostic') is True,'performance/world continuity/rank coordinator is diagnostic metadata only')
         elif mode is not None:
             need(mode in metadata and not st.get('diagnostic'),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
         else:
             need(st.get('diagnostic') is True and cmd[1] in DATA_WORKERS,'stage is not a known diagnostic data-only worker: '+st['id'])
         for o in st['makes']:
-            need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in ('film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm','design-art-raw','design-art-return-bytes','environment-prop-rgba','environment-layer-rgba','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','component-materialized','design-view-materialized'),'data graph contains a media/production output')
+            need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in ('film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm','design-art-raw','design-art-return-bytes','environment-prop-rgba','environment-layer-rgba','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','depth-ranked-render-candidate','component-materialized','design-view-materialized'),'data graph contains a media/production output')
     return True
 
 def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
