@@ -231,6 +231,9 @@ def approved_native_state_join_gate(c):
 def native_aperture_gate(c):
     from world import native_aperture as NAP
     return NAP.gate(c)
+def coupled_aperture_gate(c):
+    from motion import coupled_aperture as CAP
+    return CAP.gate(c)
 def aperture_adapter_gate(c):
     from motion import aperture_adapter as AP
     return AP.gate(c)
@@ -313,6 +316,7 @@ ROUTES={
  'aperture-kinematic-review':{'aperture-kinematic':(native_aperture_gate,['world/native_aperture.py','world/aperture_work.py','studio/source_normalization.py','studio/native_gates.py','motion/stage.py','studio/signer.py','studio/manifest.py'])},
  'aperture-source-authority':{'aperture-source-authority':(native_aperture_gate,['world/native_aperture.py','world/aperture_work.py','studio/art_terminal_verifier.py','studio/signer.py','studio/manifest.py'])},
  'native-aperture-state':{'native-aperture-state':(native_aperture_gate,['world/native_aperture.py','world/aperture_work.py','motion/stage.py','studio/signer.py','studio/manifest.py'])},
+ 'coupled-aperture-candidate':{'coupled-aperture':(coupled_aperture_gate,['motion/coupled_aperture.py','motion/aperture_adapter.py','world/native_aperture.py','motion/solve.py','motion/stage.py','studio/native_gates.py','studio/manifest.py','studio/signer.py'])},
  'aperture-motion-candidate':{'aperture-motion-candidate':(aperture_adapter_gate,['motion/aperture_adapter.py','world/native_aperture.py','world/aperture_work.py','motion/stage.py','motion/solve.py','motion/layout_approved.py','studio/native_gates.py','studio/manifest.py'])},
  'aperture-work':{'aperture-work':(aperture_work_gate,['world/aperture_work.py','motion/stage.py','motion/layout_approved.py','world/source_state_effects.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
  'precipitation-retention-model':{'precipitation-retention-model':(precipitation_retention_gate,['world/precipitation_retention.py','world/precipitation_model_qualification.py','finish/qualified_precipitation_work.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py'])},
