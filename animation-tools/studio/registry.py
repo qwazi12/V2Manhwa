@@ -77,6 +77,7 @@ SUITES = {
     'f_ordinary_prop_scene_media':'regress/f_ordinary_prop_scene_media.py',
     'sound_cause_completeness':'regress/sound_cause_completeness.py',
     'actor_perception':'regress/actor_perception.py',
+    'native_sound_coverage':'regress/native_sound_coverage.py',
     'native_light_authoring':'regress/native_light_authoring.py',
     'render_request_pack_authority':'regress/render_request_pack_authority.py',
     'pack_gate_routing':'regress/pack_gate_routing.py',

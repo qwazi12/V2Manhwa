@@ -130,7 +130,7 @@ REGISTRY = [dict(id=id, family='obligations', purpose=purpose, applies_to=['stud
                  tolerance_source='FOUNDATION.md, Findings', department='studio', severity='block', controls=controls.split(), faults=faults.split(), checker='studio/obligations.py:' + func)
             for id, purpose, func, controls, faults in [
     ('OBL-01', 'everything in the project is known, timed and of a known kind', 'generate', 'f1:GEN-P1 f1:GEN-P2', 'f1:GEN-N1 f1:GEN-N2 f1:GEN-N3 f1:GEN-N4 f1:GEN-N5'),
-    ('OBL-02', 'every obligation is met by fresh, measured, complete evidence', 'reconcile', 'f1:COV-P1 f1:COV-P2', 'f1:COV-N1 f1:COV-N2 f1:COV-N3 f1:COV-N4 f1:COV-N5 f1:COV-N6 f1:COV-N7 f1:COV-N8'),
+    ('OBL-02', 'every obligation is met by fresh, measured, complete evidence', 'reconcile', 'f1:COV-P1 f1:COV-P2 native_sound_coverage:test_exact_registered_procedural_native_intent_and_foreign_guard', 'f1:COV-N1 f1:COV-N2 f1:COV-N3 f1:COV-N4 f1:COV-N5 f1:COV-N6 f1:COV-N7 f1:COV-N8 native_sound_coverage:test_incomplete_or_foreign_scope_never_settles native_sound_coverage:test_independent_exact_scope_never_rewrites_signed_rows'),
     ('OBL-03', 'an excuse is typed, specific and tied to one entity, rule, range and file version', 'judge_waiver', 'f1:WVR-P1 f1:WVR-P2', 'f1:WVR-N1 f1:WVR-N2 f1:WVR-N3 f1:WVR-N4'),
 ]]
 
