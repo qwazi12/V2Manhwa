@@ -17,7 +17,7 @@ import rendered as RD
 WORKER='render/ordinary_prop_scene_bridge.py';RULES='ordinary-prop-scene-bridge-1'
 ACQ='ordinary-prop-scene-frame-acquisition';FRAME='ordinary-prop-scene-frame-proof';RENDERED='ordinary-prop-rendered'
 VISIBLE='ordinary-prop-scene-visible-mask';AMODAL='ordinary-prop-scene-amodal-mask';PLATE='ordinary-prop-scene-empty-plate'
-MODES=(ACQ,FRAME,RENDERED);AMODAL_JOB='ordinary-prop-scene-amodal-job';READ_MODES=(*MODES,VISIBLE,AMODAL,AMODAL_JOB,PLATE,'ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics');MASKS={VISIBLE:'observer-delivery',AMODAL:'independent-amodal',PLATE:'plate-replay'}
+MODES=(ACQ,FRAME,RENDERED);AMODAL_JOB='ordinary-prop-scene-amodal-job';READ_MODES=(*MODES,VISIBLE,AMODAL,AMODAL_JOB,PLATE,'ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics','ordinary-prop-visual-story-jobs','ordinary-prop-visual-story-review');MASKS={VISIBLE:'observer-delivery',AMODAL:'independent-amodal',PLATE:'plate-replay'}
 COMMON={'renderrequest','motion','camera','picture-plan',LED.KIND,PR.KIND,PP.CANDIDATE,OPA.ALL}
 need=PC.need;wait=PC.wait;same=PC.same
 
@@ -210,14 +210,14 @@ def sequence_guard(m,a):
     wait(rows and {x['rule'] for x in rows if x['verdict']=='PASS'}=={'OPAS-02'} and all(x['verdict']=='PASS' for x in rows),'current independent actual actor sequence gate witness unavailable')
     return r['id']
 
-def rendered_sources(c,m,rec,selected,guards,o):
+def complete_sources(c,m,rec,selected,guards):
     """Future read-only aggregate boundary. Verify complete exact sequence
     guard AND same-candidate source frames/visual clips before explicitly
     holding the remaining whole-film scene/semantic review."""
     from render import ordinary_prop_actor_semantics as AS
     from film import ordinary_prop_visual_video as VV
     from types import SimpleNamespace
-    MA.active(RENDERED);need(o==declaration(RENDERED,o['id']),'foreign exact final scene output')
+    MA.active(RENDERED,'ordinary-prop-visual-story-jobs','ordinary-prop-visual-story-review')
     # Before stage output registration use exact current declared selected +
     # guard pin roster, never claim a witness for this not-yet-created output.
     proposed=dict(parents=[dict(id=i) for i in selected],guard_parents=[{k:rec[i][1][k] for k in ('id','version','fp','sha256')} for i in guards])
@@ -245,6 +245,13 @@ def rendered_sources(c,m,rec,selected,guards,o):
     wait(set(videos)=={24,48,60},'missing exact independently decoded visual-only clip at delivery rate')
     return dict(actor_sequence=PC.pin(q),frames=rows,visuals=videos,production_release=False)
 
+def rendered_sources(c,m,rec,selected,guards,o):
+    MA.active(RENDERED);need(o==declaration(RENDERED,o['id']),'foreign exact final scene output')
+    source=complete_sources(c,m,rec,selected,guards)
+    from render import ordinary_prop_visual_story_review as SR
+    source['story_review']=SR.require_guard(c,m,rec,selected,guards,source)
+    return source
+
 def require_final(m,candidate_id,rendered_id,request_id):
     """Strict future mux/final admission; currently no whole-picture PASS
     producer exists. Called before any media processing, even when metadata
@@ -252,6 +259,8 @@ def require_final(m,candidate_id,rendered_id,request_id):
     A=m.d['artifacts'];a=A[rendered_id];need(a['kind']==RENDERED and A[candidate_id]['kind']==PP.CANDIDATE and A[request_id]['kind']=='renderrequest','foreign explicit prop final roles')
     direct=set(PC.selected(a));need({candidate_id,request_id}<=direct,'prop final roles lack exact selected lineage')
     ids=[i for i in direct if A[i]['kind']==OPA.ALL];need(len(ids)==1,'exact complete prop evidence required');sequence_guard(m,a)
+    from render import ordinary_prop_visual_story_review as SR
+    SR.guard_id(m,a)
     from gateset import witness_rows
     need(not a.get('draft'),'draft prop scene proof')
     rows=witness_rows(m,rendered_id,a['version'],a['fp'],'scene-rendered',RULES)
@@ -266,7 +275,7 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     if mode==RENDERED:
         rendered_sources(c,live,rec,selected,guards,declared)
-        raise PC.Hold('all source actor/frame/visual scope bound, whole-film independent source/story/scene/decoded picture semantic proof still required')
+        raise PC.Hold('all current independent visual/story/camera/composite and actor scopes verified; distinct final assembled decoded master/audio/release integration still held')
     if mode==ACQ:d=acquire_frame(c,live,rec,selected,guards,declared)
     else:
         from render.ordinary_prop_scene_media import frame_record
@@ -282,7 +291,7 @@ def gate(c):
         rec=PC.exact(c.m,c,c.id);d=RPV.jd(rec,c.id);selected=[i for i in PC.selected(a) if rec[i][1]['kind']!='code'];guards=PC.guarded(a)
         if mode==RENDERED:
             rendered_sources(c,c.m,rec,selected,guards,o)
-            raise PC.Hold('current actor/frame/visual scope verified; separate actual whole-film source/story/scene/decoded picture semantic proof not wired')
+            raise PC.Hold('current independent visual/story/camera/composite and actor scopes verified; distinct final decoded master/audio/release integration still held')
         if mode==ACQ:
             acquire_frame(c,c.m,rec,selected,guards,o,old=d)
             return [finding(c,rule,'PASS','actual independently acquired full flattened scene; no amodal or semantic approval')]
