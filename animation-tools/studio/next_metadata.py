@@ -52,6 +52,9 @@ def prepared_scope(project_raw, work, home):
              and Counter(o['kind'] for o in out[sid])==Counter(dict(rule.kinds)),
              'foreign reader or source role '+key)
         bindings[key]=[sid]
+    if 'reader-commitment-set' in roles:
+        from studio import reader_stage_requests as RS
+        bindings.update(RS.prepared_bindings(project,home))
     assigned={s for row in bindings.values() for s in row}
     scope=dict(format=PC.FORMAT,project=project['name'],project_sha256=PC.sha(project_raw),
                source_mode='typed-text',source_sha256=out['src-story'][0]['hash'],cast=cast,
@@ -78,12 +81,21 @@ def propose(project_raw,scope_raw,scope_sha,home):
     q=Path(src[0]['path']);declared=Path(by[bound['source'][0]]['files'][0]);declared=declared if declared.is_absolute() else ROOT/declared
     need(q.is_file() and (q.is_relative_to(home) or q.is_relative_to(ROOT)) and declared.absolute()==q and not declared.is_symlink(),'raw source must be an exact local declared regular file')
     need(PC.sha(q.read_bytes())==s['source_sha256'],'current source bytes differ')
+    native_reader='character_order_scope' in p and 'reader-commitment-set' in req
+    if native_reader:
+        from studio import reader_stage_requests as RS, reader_commit_reveal as CR
+        exact=RS.prepared_bindings(p,home)
+        protected={*CR.MODES,*RS.GROUPS.values(),'reading-comparison'}
+        need({k:v for k,v in bound.items() if k in protected}==exact,
+             'changed current reader protocol scope')
     rows=[]
     for role,r in req.items():
         if role in bound or r.optional:continue
         mode=PC.expected_coordinator(role,ctx[4],ctx[1],ctx[5],ctx[0],ctx[6])
         row=dict(role=role,department=r.department,missing=[],status='',proposal=None)
-        if r.mode in ('source','supplied'):
+        if native_reader and role in protected:
+            row.update(status='SOURCE_OR_REVIEW_REQUIRED',detail='Current independent reader evidence required')
+        elif r.mode in ('source','supplied'):
             row['status']='SOURCE_OR_REVIEW_REQUIRED'
         elif r.many or r.rate is not None or mode not in FIXED:
             row['status']='EXACT_WORK_ORDER_OR_MANUAL_SCOPE_REQUIRED'
