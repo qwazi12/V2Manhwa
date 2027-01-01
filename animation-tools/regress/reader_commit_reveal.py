@@ -40,6 +40,9 @@ class Tests(unittest.TestCase):
         def loader(i):reads.append(i);return self.m.file(i).read_bytes()
         d,reg,comp=self.accept(loader);self.assertEqual(reads,['response-a','response-b']);self.assertEqual([r['did'] for r in reg['entries']],['registered','registered','opened','opened']);self.assertEqual(len({r['file_sha256'] for r in reg['entries'][:2]}),2);self.assertEqual(comp['disagreements'],[]);self.assertFalse(d['semantic_approved']);self.assertFalse(d['blind_timing_proved']);self.assertFalse(d['production_release'])
         self.write('revealed',RC.REVEAL_SET,d,['pair','reveal-a','reveal-b','response-a','response-b']);self.assertEqual(RC.gate(self.ctx('revealed'))[0]['verdict'],'PASS');self.m.keep_events();self.write('register',RC.REGISTER_KIND,reg,['revealed']);self.write('comparison',RC.COMPARISON_KIND,comp,['revealed']);self.assertEqual(RC.gate(self.ctx('register'))[0]['verdict'],'PASS');self.assertEqual(RC.gate(self.ctx('comparison'))[0]['verdict'],'PASS')
+        from studio import obligations as O
+        pack=O.pack_from_run(self.m,self.P,ROOT);self.assertFalse({'pair','revealed','register','comparison'}&{x['id'] for x in pack['assets']});self.assertFalse(any(x.get('format') in (RC.RULES,RD.REGISTER,'readings-compared-1') for x in pack['story']))
+        self.write('wrong-source-kind',RC.COMMIT_SET,dict(d,kind=RC.REVEAL_SET),['order','commit-a','commit-b']);pack=O.pack_from_run(self.m,self.P,ROOT);self.assertTrue(any(x['code']=='WRONG KIND' and x['about']=='wrong-source-kind' for x in pack['found']))
     def test_actual_accountable_protocol_reading_and_plan(self):
         from studio import reader_attestation as RA,plan_compilation as AP
         from plan import planner as PP,story

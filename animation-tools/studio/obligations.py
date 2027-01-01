@@ -1254,7 +1254,7 @@ def pack_from_run(m, project, root):
     files = files_now(m)
     pack = dict(name=project.get('name'), artifacts={}, files=files, assets=[], parts=[], story=[], found=[])
     miss = lambda about, detail: pack['found'].append(problem('NOT ON RECORD', about, detail, 'plan'))
-    roles = {};source_meta={'chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','series-research-continuity':'series-research-continuity-1','reader-work-orders':'reader-work-orders-1'}
+    roles = {};source_meta={'chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','series-research-continuity':'series-research-continuity-1','reader-work-orders':'reader-work-orders-1','chapter-source-integrity':'chapter-source-integrity-1','reader-commitment-set':'reader-commit-reveal-1','reader-reveal-set':'reader-commit-reveal-1','reader-reveal-register':'reading-register-1','reader-reveal-comparison':'readings-compared-1'}
     for i in files:
         roles.setdefault(one_role(m, i), []).append(i)
         # The exact typed normalization outputs are story evidence, not a
@@ -1264,7 +1264,7 @@ def pack_from_run(m, project, root):
             pack['assets'].append(dict(id=i))
         if files[i]['kind'] in source_meta:
             d=json.loads(m.file(i).read_text())
-            if not isinstance(d,dict) or d.get('format')!=source_meta[files[i]['kind']]:pack['found'].append(problem('WRONG KIND',i,'typed chapter source/research has wrong canonical metadata format','story'))
+            if not isinstance(d,dict) or d.get('format')!=source_meta[files[i]['kind']] or files[i]['kind'] in ('reader-commitment-set','reader-reveal-set') and d.get('kind')!=files[i]['kind']:pack['found'].append(problem('WRONG KIND',i,'typed source/research/reader protocol has wrong canonical metadata format or kind','story'))
     roles.pop(None, None)
     held = pack['artifacts']
     for role, found in roles.items():
