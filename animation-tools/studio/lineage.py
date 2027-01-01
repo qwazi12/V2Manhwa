@@ -187,14 +187,22 @@ def design_return_matches(st,w,files):
                 w['provider_authorized'] is False and w['art_approved'] is False and w['production_release'] is False)
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def component_materialization_matches(st,w,files):
+    try:
+        from assets import component_catalog as C
+        o=st['makes'][0];f=files[o['path']]
+        return w['format']==C.MAT_RULE and w['mode']=='component-materialized' and w['output']==dict(o,sha256=f['sha256']) and w['provider_authorized'] is False and w['art_approved'] is False and w['production_release'] is False
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess',worker_proof=None):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
-    if execution not in ('subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound','in-process-design-return'):raise ValueError('unknown execution receipt')
+    if execution not in ('subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound','in-process-design-return','in-process-component-materialization'):raise ValueError('unknown execution receipt')
     A=m.d['artifacts']; o=dict(format='receipt-1',execution=execution,project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
         inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     if worker_proof is not None:o['worker_proof']=worker_proof
     if execution=='in-process-raster' and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',worker_proof['recipe_hash'])):raise ValueError('exact native raster recipe receipt missing')
     if execution in ('in-process-render','in-process-mux') and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('execution_receipt'),dict) or not isinstance(worker_proof.get('output'),dict)):raise ValueError('exact isolated media execution receipt missing')
+    if execution=='in-process-component-materialization' and not component_materialization_matches(st,worker_proof,o['files']):raise ValueError('exact materialized component receipt missing or wrong')
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files']):raise ValueError('exact derived design-return receipt missing or wrong')
     if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
@@ -221,6 +229,7 @@ def broken(m,i,st):
     if expected in ('in-process-render','in-process-mux'):
         w=r.get('worker_proof');o=w.get('output') if isinstance(w,dict) else None
         if not isinstance(w,dict) or not isinstance(w.get('execution_receipt'),dict) or not isinstance(o,dict) or o.get('id')!=i or o.get('sha256')!=a['sha256']:return 'broken','isolated media execution evidence or exact output pin missing'
+    if expected=='in-process-component-materialization' and not component_materialization_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact materialized component receipt missing or wrong'
     if expected=='in-process-design-return' and not design_return_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact derived design-return receipt missing or wrong'
     if expected=='in-process-sound' and not sound_proof_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact sound package receipt missing or wrong'
     if any(p.is_symlink() or (p.is_file() and p.stat().st_nlink>1) for p in D.rglob('*')): return 'broken','symbolic or hardlink aliases in the published version'

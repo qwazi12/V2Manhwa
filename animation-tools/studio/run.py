@@ -155,6 +155,8 @@ DESIGN_JOB_WORKER='assets/design_job_worker.py'
 DESIGN_ART_WORKER='assets/design_dispatch.py'
 DESIGN_RETURN_WORKER='assets/design_returns.py'
 DESIGN_ADOPTION_WORKER='assets/design_adoption.py'
+COMPONENT_WORKER='assets/component_catalog.py'
+COMPONENT_META=('component-catalog-recipe','multiview-component-catalog','approved-multiview-asset-pack')
 ORIGINAL_SOURCE_WORKER='series/original_source_record.py'
 CANDIDATE_WORKER='render/candidate_coordinator.py'
 MUX_WORKER='film/mux_coordinator.py'
@@ -166,15 +168,15 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders')
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+('local-stems','local-master')+('original-source','local-sfx-plan','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
-MEDIA_MODES=DESIGN_MEDIA+('local-stems','sound-stems','raster','ledger','candidate','master')
+CODE_GUARD_MODES=DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+COMPONENT_META+('component-materialized',)+('local-stems','local-master')+('original-source','local-sfx-plan','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+MEDIA_MODES=DESIGN_MEDIA+('component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
     return isinstance(d,dict) and set(d)=={'actor','side','part','item'} and role(d['actor']) and role(d['part']) and d['side'] in ('L','R','C') and isinstance(d['item'],str) and re.fullmatch(r'[a-f0-9]{64}',d['item']) is not None
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
@@ -208,6 +210,8 @@ def coordinator_mode(st):
         if mode in DESIGN_METADATA:
             pair=('design-art-candidate-set','design-candidate-batch.json') if mode=='design-candidate-batch' else ('design-art-candidate-pack','design-candidate-pack.json')
             if (kind,name)!=pair or set(o)!={'id','kind','path'}:raise ValueError('wrong exact design candidate metadata declaration')
+        if mode=='component-materialized' and (kind!=mode or set(o)!={'id','kind','path'} or not isinstance(name,str) or not re.fullmatch(r'component-[a-f0-9]{64}\.png',name)):raise ValueError('wrong exact materialized component declaration')
+        if mode in COMPONENT_META and ((kind,name)!=(mode,mode+'.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact component metadata declaration')
         if mode=='local-sfx-plan' and ((kind,name)!=('local-sfx-mix-plan','sound/local-mix-plan/local-sfx-mix-plan.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact local SFX metadata declaration')
         if mode=='original-source' and ((kind,name)!=('original-story-source-record','original-source-record.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact original-story source declaration')
         if mode in DESIGN_ADOPTION and ((kind,name)!=(mode,mode+'.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design adoption metadata declaration')
@@ -221,13 +225,13 @@ def coordinator_mode(st):
             if type(rate) is not int or rate not in (24,48,60) or (kind,name)!=expected or set(o)!={'id','kind','path','fps'}:raise ValueError('wrong exact multirate mux declaration')
     return mode
 
-MATERIAL_MEDIA_KINDS={'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','environment-prop-rgba','environment-layer-rgba',*DESIGN_MEDIA}
+MATERIAL_MEDIA_KINDS={'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','component-materialized','environment-prop-rgba','environment-layer-rgba',*DESIGN_MEDIA}
 def media_stage(st):
     """Any declared media materialization, even a legacy/direct command."""
     return coordinator_mode(st) in MEDIA_MODES or any(o.get('kind') in MATERIAL_MEDIA_KINDS or Path(o['path']).suffix.lower() in MEDIA for o in st.get('makes',[]))
 
 def coordinator_execution(mode):
-    return {'local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
+    return {'component-materialized':'in-process-component-materialization','local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
 def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
     if mode=='design-art-jobs':
@@ -240,6 +244,10 @@ def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appro
         from finish import production_cel_worker as worker
         return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False)
     if mode in MEDIA_MODES and approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
+    if mode=='component-materialized' or mode in COMPONENT_META:
+        from assets import component_catalog as worker
+        if mode=='component-materialized':return worker.stage_materialized(m,R,project,selected,guards,output,declared,approved_media=True)
+        return worker.stage_metadata(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
     if mode in PERFORMANCE_MODES:
         from finish import performance_record as worker
         return worker.stage_metadata(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)

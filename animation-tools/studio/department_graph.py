@@ -18,6 +18,7 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ **{x:(RUN.COMPONENT_WORKER,'character-design',x,x+'.json') for x in RUN.COMPONENT_META},
  'performance-exposure':(RUN.PERFORMANCE_WORKER,'animation','performance-exposure','performance-exposure.json'),
  'performance-work-orders':(RUN.PERFORMANCE_WORKER,'drawing','performance-native-work-orders','performance-work-orders.json'),
  'local-master':(RUN.LOCAL_PACKAGE_WORKER,'sound','local-sfx-master','sound/local-master/local-sfx-master.json'),
@@ -39,6 +40,9 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id'},'exact metadata output identity required')
         worker,dept,kind,path=SINGLE[mode]
         return worker,dept,[dict(id=params['output_id'],kind=kind,path=path)]
+    if mode=='component-materialized':
+        need(set(params)=={'output_id','job'} and isinstance(params['job'],str) and re.fullmatch('[a-f0-9]{64}',params['job']),'exact derived component job required')
+        return RUN.COMPONENT_WORKER,'character-design',[dict(id=params['output_id'],kind=mode,path='component-'+params['job']+'.png')]
     if mode=='local-stems':
         from finish import local_sfx_package as LP
         need(set(params)=={'output_ids'} and type(params['output_ids']) is dict and set(params['output_ids'])==set(LP.FILES),'exact individual local sound output roster required')
