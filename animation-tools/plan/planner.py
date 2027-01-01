@@ -295,9 +295,9 @@ def ends(p, a):
     """does action a, later in the list, put an end to the same body's p"""
     P = ACTIONS[p['verb']]; stops = P['ends_with'] if X.is_elastic(p) else []
     return p['actor'] == a['actor'] != 'world' and ACTIONS[a['verb']]['channel'] in {P['channel'], *stops}
-def solve(A, k):
+def solve(A, k, starts=None):
     """the earliest whole-frame times that keep every relation, with lengths k times natural -> (starts, lengths, last frame of content)"""
-    low = {a['id']: 0 for a in A}; size = {a['id']: X.natural(a, k) for a in A}; by = {a['id']: a for a in A}; prior = {a['id']: [p for p in A[:n] if ends(p, a)] for n, a in enumerate(A)}; s = {}
+    low = {a['id']: (starts or {}).get(a['id'], 0) for a in A}; size = {a['id']: X.natural(a, k) for a in A}; by = {a['id']: a for a in A}; prior = {a['id']: [p for p in A[:n] if ends(p, a)] for n, a in enumerate(A)}; s = {}
     def least_end(a): return s[a['id']] + (X.least(a) if X.is_elastic(a) else size[a['id']])
     def effect(a): return s[a['id']] + X.effect_offset(a, size[a['id']])
     for _ in range(40 + 8 * len(A)):
@@ -460,9 +460,9 @@ def framing(purpose, focus, part, crowd, busy, moving, past):
         third = len(past) > 1 and all((p['size'], p['angle'], p['move']) == (o['size'], o['angle'], o['move']) for p in past[-2:])
         return 4 * jump + 4 * third + 2 * (crowd and o['size'] in CLOSE and purpose != 'detail') + 3 * X.hides(o['size'], busy) + ('legs' in busy and o['size'] == 'medium') + (o['move'] == 'tracking' and not moving)
     return min(O, key=lambda o: (fault(o), O.index(o)))
-def shots(V, order, axis, light):
+def shots(V, order, axis, light, partition=None):
     P = V.P; T = V.T; span = P['timing']['beats']; out = []
-    for n, (a, b, main) in enumerate(cuts(P['actions'], T, V.N)):
+    for n, (a, b, main) in enumerate(partition if partition is not None else cuts(P['actions'], T, V.N)):
         begins = [x for x in P['actions'] if a <= T[x['id']]['f'][0] < b]; first, last = V.state_at(a)['people'], V.state_at(b - 1)['people']; there = [i for i in order if first[i]['present'] or last[i]['present']]
         focus, part, purpose = subject(main); purpose = 'establish' if n == 0 else 'detail' if focus in V.props and purpose not in ('impact', 'work') else purpose
         seen = {main['target']} | {x for y in begins if y['role'] == 'told' for x in (y['actor'], y['target'], y['recipient'])}
