@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
 from regress.typed_story_scene_assembly import pair,A,B
 from regress.layout_requirements import fixture
-from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_native_candidate as N,story_scene_assembly as SA,story_scene_jobs as J,planner as PP,readings as RD
+from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_native_candidate as N,story_scene_asset_binding as AB,story_scene_assembly as SA,story_scene_jobs as J,planner as PP,readings as RD
 from studio import source_normalization as SN,reader_attestation as RA,run as RUN,department_graph as DG,policy as PL
 from motion import worker as W
 from manifest import Manifest
@@ -24,22 +24,27 @@ class Tests(unittest.TestCase):
             att=RA.create(m,'source','register',['reader-a','reader-b'],'review',[people['reader-a'],people['reader-b']],people['reviewer']);put('accountability','data',att)
             ss=SN.derive_source(SN._rows(m,['source']),'source');c=put('story','story-source',ss,['source'])
             ins=['source','story','reader-a','reader-b','register','review','accountability'];rr=SN.derive_reading(SN._rows(m,ins),'source','story',['reader-a','reader-b'],'register','review');put('reading','story-reading',rr,ins)
-            assembly=SA.compile(ss,rr);roster=J.compile(ss,rr,assembly);s=assembly['scenes'][n];job=roster['scenes'][n];work=h/'fixtures';work.mkdir();kit,binding,props,rigs=fixture(s['plan'],work);rig_ids={k:'local-'+k for k in rigs}
-            # One exact global intrinsic asset packet binds every source
-            # actor and prop, including those absent from this local scene.
-            global_asset=dict(format=J.ASSET_BINDING,jobs_sha256=roster['roster_sha256'],asset_roster_sha256=roster['source_assets']['asset_roster_sha256'],actors={},props={})
+            assembly=SA.compile(ss,rr);roster=J.compile(ss,rr,assembly);s=assembly['scenes'][n];job=roster['scenes'][n];work=h/'fixtures';work.mkdir();kit,binding,props,rigs=fixture(s['plan'],work)
+            global_rigs={};global_props={}
             for ix,other in enumerate(assembly['scenes']):
                 fdir=h/('global-fixtures-'+str(ix));fdir.mkdir();_,bb,pp,ss=fixture(other['plan'],fdir)
-                for actor,k in bb['bindings'].items():global_asset['actors'][actor]=W.sha(ss[k])
-                for entity,row in pp['props'].items():global_asset['props'][entity]=W.sha(W.canon(row))
-            put('global-assets','data',global_asset);put('alias-global-assets','data',global_asset)
-            for k,v in rigs.items():put(rig_ids[k],'skeleton',v,draft=True)
+                for actor,k in bb['bindings'].items():
+                    q=W.exact_json(ss[k],'source rig');q['character']=actor;global_rigs.setdefault(actor,W.canon(q))
+                global_props.update(pp['props'])
+            rig_ids={k:'source-rig-'+i for i,k in binding['bindings'].items()}
+            for actor,k in binding['bindings'].items():
+                rigs[k]=global_rigs[actor];binding['rig_sha256'][k]=W.sha(rigs[k])
+            global_ids=[]
+            for actor,v in global_rigs.items():
+                rid='source-rig-'+actor;put(rid,'skeleton',v,draft=True);global_ids.append(rid)
+            put('global-props','data',dict(format='metric-prop-geometry-1',props=global_props))
+            put('old-hash-root','data',AB.pure_binding(roster,global_rigs,dict(format='metric-prop-geometry-1',props=global_props)))
             data=dict(format=N.INPUT,jobs_sha256=roster['roster_sha256'],scene=s['id'],job_sha256=job['job_sha256'],kit=kit,binding=binding,props=props,rigs=rig_ids,canvas=[160,120]);put('local-input','data',data);put('wrong-input','data',dict(data,scene=roster['scenes'][1-n]['scene']))
             put('foreign-model','data',W.MODEL.read_bytes());m.register('model','data',str(W.MODEL.resolve()),draft=False);project['stages'].append(dict(id='segment-model',department='intake',kind='data',files=[str(W.MODEL.resolve())]))
             # Both packet and rig roots exist before fixture grant. No actual
             # owner credentials or source permission are used in these tests.
             m.source(project['source']['origin'],True,people['owner'])
-            for i,mod,parents in [('assembly',SR,['story','reading']),('jobs',JR,['assembly']),('native',N,['jobs','local-input','model','global-assets',*rig_ids.values()])]:
+            for i,mod,parents in [('assembly',SR,['story','reading']),('jobs',JR,['assembly']),('global-assets',AB,['jobs','global-props',*global_ids]),('alias-global-assets',AB,['jobs','global-props',*global_ids]),('native',N,['jobs','local-input','model','global-assets',*rig_ids.values()])]:
                 made=mod.declaration(i);stage=dict(id=i+'-stage',department='motion' if mod==N else 'planning',run=['{py}',mod.WORKER,mod.MODE],diagnostic=True,inputs=parents,guard_inputs=[],makes=[made]);project['stages'].append(stage)
                 self.assertEqual(RUN.coordinator_mode(stage),mod.MODE);self.assertFalse(RUN.media_stage(stage))
                 out=d/'.staging'/('fixture-'+str(os.getpid()))/(i+'-1');out.mkdir(parents=True)
@@ -83,7 +88,7 @@ class Tests(unittest.TestCase):
             # native output must be refused rather than silently adopting it.
             c=put('native',N.KIND,good,parents,draft=True);self.assertEqual(N.gate(c)[0]['verdict'],'FAIL')
         self.assertFalse(N.roles([JR.KIND,'data','skeleton']))
-        self.assertFalse(N.roles([JR.KIND,'data','data','skeleton']))
+        self.assertFalse(N.roles([JR.KIND,'data','data','skeleton']));self.assertFalse(N.roles([JR.KIND,'data','data','data','skeleton']))
     def test_repeated_source_asset_cannot_change_at_scene_cut(self):
         from regress.typed_story_scene_join import inventory_pair
         from motion import solve as SOL

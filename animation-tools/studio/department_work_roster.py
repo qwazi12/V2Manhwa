@@ -9,10 +9,10 @@ import dataclasses
 from fractions import Fraction
 from collections import Counter
 from studio import production_contract as PC,department_graph as DG,production_desk as DESK
-from plan import schema as X,story_scene_assembly as SA,story_scene_jobs as SJ,story_scene_join as SC
+from plan import schema as X,story_scene_assembly as SA,story_scene_jobs as SJ,story_scene_join as SC,story_scene_asset_binding as AB
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
-FORMAT='department-work-roster-1';PROFILE='department-work-profile-1'
+FORMAT='department-work-roster-2';PROFILE='department-work-profile-1'
 need=PC.need
 
 TURN_AUTHORITY='grounded-turn-force-authority'
@@ -206,7 +206,9 @@ def compile(source,reading,P,pr,known,*,assembly=None,jobs=None,join=None,resear
         pr=profile(pr,source,reading,join['join_sha256']);need(pr['source_mode']=='typed-text','original typed scene context only')
         scenes=[local(s['plan'],pr,s['id'],{},offset=s['global_frames'][0],projected=True) for s in assembly['scenes']]
         need([u for s in scenes for u in s['source_units']]==[u['id'] for u in source['units']],'missing or reordered scene source work')
-        cross=dict(join_sha256=join['join_sha256'],cuts=join['cuts'],recurrences=join['recurrences'],narration=join['narration'],holds=['GLOBAL_MULTISCENE_NARRATION_AND_MASTER_EDITORIAL_ASSEMBLY_NOT_AUTHORIZED'])
+        cross=dict(join_sha256=join['join_sha256'],cuts=join['cuts'],recurrences=join['recurrences'],narration=join['narration'],source_asset_requirements=AB.requirements(jobs),
+            source_asset_binding_action=dict(mode=AB.MODE,worker=AB.WORKER,selected_roles=[AB.JR.KIND,'all-current-source-rigs','all-source-intrinsic-prop-geometry'],status='HOLD_EXACT_CURRENT_SELECTED_INPUTS_AND_BINDING_REPLAY_REQUIRED'),
+            holds=['GLOBAL_SOURCE_ASSET_BINDING_AND_INDEPENDENT_DESIGN_CALIBRATION_REQUIRED','GLOBAL_MULTISCENE_NARRATION_AND_MASTER_EDITORIAL_ASSEMBLY_NOT_AUTHORIZED'])
     need(len({r['id'] for s in scenes for r in s['roles']})==sum(len(s['roles']) for s in scenes),'duplicate scene department work item')
     return SA.seal(dict(format=FORMAT,profile=pr,known_context=known,scenes=scenes,cross_scene=cross,status='NEEDS REVIEW',production_blocking=True,authority='CANONICAL_SOURCE_SCOPED_WORK_ORDERS_ONLY_NO_COMMAND_OUTPUT_LEASE_COST_OR_RELEASE_AUTHORITY'),'roster_sha256')
 

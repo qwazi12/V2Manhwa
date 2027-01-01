@@ -3,7 +3,7 @@ import copy,os,sys,tempfile,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
 from regress.typed_story_scene_assembly import pair,A,B
-from plan import story_scene_record as TA,story_scene_jobs_record as TJ,story_scene_join_record as TC,planner as PP,readings as RD
+from plan import story_scene_record as TA,story_scene_jobs_record as TJ,story_scene_join_record as TC,story_scene_asset_binding as AB,story_scene_assembly as SA,planner as PP,readings as RD
 from studio import project_factory as PF,source_normalization as SN,reader_attestation as RA
 from motion import worker as W
 from manifest import Manifest
@@ -11,6 +11,12 @@ from gateset import Ctx
 import keys
 class Tests(unittest.TestCase):
     def test_two_actual_factory_typed_separate_scopes(self):
+        self.factory_cases(False)
+    def test_two_actual_factory_scene_asset_binding(self):
+        self.factory_cases(True)
+    def factory_cases(self,assets):
+        from regress.layout_requirements import fixture
+        from studio import studio_app
         for n,text in enumerate((A,B)):
             tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);h=Path(tmp.name).resolve();d=h/'project';d.mkdir();out=d/'output';out.mkdir()
             trust,people=keys.make(h/'keys',{'owner':'owner','reader-a':'reader','reader-b':'reader','reviewer':'reviewer'})
@@ -24,12 +30,36 @@ class Tests(unittest.TestCase):
             draft=PF.create(W.canon(spec),W.sha(W.canon(spec)),d);self.assertTrue(draft['project']['stages'][-3]['diagnostic']);self.assertTrue(next(st for st in draft['project']['stages'] if st['id']=='reading-normalization')['diagnostic'])
             att=RA.create(m,'src:source.txt','src:register.json',['src:first.json','src:second.json'],'src:review.json',[people['reader-a'],people['reader-b']],people['reviewer'])
             spec['reader_attestations']=ref('attest.json',att)
+            if assets:
+                assembly=SA.compile(S,R);rigs={};props={}
+                for ix,scene in enumerate(assembly['scenes']):
+                    folder=d/('numeric-fixture-'+str(ix));folder.mkdir();_,binding,pr,ss=fixture(scene['plan'],folder)
+                    for i,k in binding['bindings'].items():
+                        rig=W.exact_json(ss[k],'numeric exact source fixture');rig['character']=i
+                        rigs.setdefault(i,W.canon(rig))
+                    props.update(pr['props'])
+                spec['typed_scene_assets']=dict(rigs={i:ref('rig-'+i+'.json',b) for i,b in rigs.items()},props=ref('intrinsic-props.json',dict(format='metric-prop-geometry-1',props=props)))
+                # Missing/foreign source identity is refused at actual
+                # factory, instead of a partial or hand-authored hash root.
+                bad=copy.deepcopy(spec);bad['typed_scene_assets']['rigs'].pop(next(iter(rigs)))
+                with self.assertRaisesRegex(ValueError,'source-identity keyed'):PF.create(W.canon(bad),W.sha(W.canon(bad)),d)
+
             # Foreign global layout/retime inputs are reported exactly and
             # never opened or treated as scene-local input. No media fixture.
             spec['metric_layout']=dict(path='/not-consumed/foreign.json',sha256='1'*64);spec['retime_narration']=True;spec['narration']=dict(opaque='not bound')
             raw=W.canon(spec);report=PF.create(raw,W.sha(raw),d);project=report['project'];stages={s['id']:s for s in project['stages']}
             self.assertEqual(report['capability']['scene_count'],2);self.assertEqual(set(report['unapplied_inputs']),{'metric_layout','narration','retime_narration'});self.assertEqual(report['unapplied_inputs']['metric_layout']['value'],spec['metric_layout'])
-            self.assertFalse({'plan','original-plan','layout','stage','motion','camera'}&set(stages));self.assertEqual(list(stages)[-3:],[TA.KIND,TJ.KIND,TC.KIND])
+            self.assertFalse({'plan','original-plan','layout','stage','motion','camera'}&set(stages));self.assertEqual([k for k in stages if k in (TA.KIND,TJ.KIND,TC.KIND)],[TA.KIND,TJ.KIND,TC.KIND])
+            requirements=report['capability']['source_asset_requirements']
+            self.assertEqual({x['entity'] for x in requirements['actors']},{e['id'] for e in R['entities'] if e['kind']=='character'})
+            self.assertEqual({x['entity'] for x in requirements['props']},{e['id'] for e in R['entities'] if e['kind']=='prop'})
+            self.assertTrue(requirements['production_blocking'])
+            if assets:
+                self.assertEqual(report['capability']['source_asset_binding_stage'],AB.KIND);self.assertIn(AB.KIND,stages);self.assertTrue(stages[AB.KIND]['diagnostic'])
+                studio_app.verify_data_graph(project)
+            else:
+                self.assertIsNone(report['capability']['source_asset_binding_stage']);self.assertNotIn(AB.KIND,stages)
+
             self.assertFalse(stages['source-normalization']['diagnostic']);self.assertFalse(stages['reading-normalization']['diagnostic'])
             self.assertTrue(all(stages[k]['diagnostic'] for k in (TA.KIND,TJ.KIND,TC.KIND)))
             supplied=copy.deepcopy(spec);supplied['derive_plan']=False;supplied['plan']=dict(path='/not-consumed/foreign-plan.json',sha256='2'*64)
@@ -51,7 +81,32 @@ class Tests(unittest.TestCase):
                     import gateset as GS,policy as PL
                     findings=GS.run_gates(m,made['id'],PL.POLICY,c)
                     self.assertTrue(findings and all(v=='PASS' for v in findings.values()),findings)
-            m.file('src:source.txt').write_text(text+' ');self.assertEqual(TC.gate(c)[0]['verdict'],'FAIL')
+            if assets:
+                # Actual registered numeric source adoption, then trusted
+                # ordinary AB coordinator. No additional source root/regrant.
+                original_grant=copy.deepcopy(m.d['source'])
+                for i in rigs:
+                    rid='scene-rig-'+i;st=stages[rid];made=st['makes'][0];rawid='src:rig-'+i+'.json';raw=m.d['artifacts'][rawid]
+                    snap=d/('adopt-'+i+'.json');snap.write_bytes(W.canon({rawid:dict(version=raw['version'],fingerprint=raw['fp'],sha256=raw['sha256'],path=str(m.file(rawid).resolve()),kind=raw['kind'],draft=raw['draft'],draws=raw.get('draws'),parents=raw['parents'])}))
+                    folder=out/'.staging'/('fixture-'+str(os.getpid()))/(rid+'-1');folder.mkdir(parents=True)
+                    PF.adopt(snap,rawid,raw['sha256'],'skeleton',folder)
+                    f=out/made['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((folder/PF.NAMES['skeleton']).read_bytes())
+                    m.register(rid,'skeleton',str(f.relative_to(out)),parents=[rawid],draft=True)
+                self.assertEqual(m.d['source'],original_grant);self.assertTrue(m.source_ok())
+                st=stages[AB.KIND];made=st['makes'][0];folder=out/'.staging'/('fixture-'+str(os.getpid()))/'global-assets-1';folder.mkdir(parents=True)
+                got=PF.RUN.coordinator_call(AB.MODE,m,project,st['inputs'],[],folder,declared=made);self.assertFalse(got['production_release'])
+                raw=(folder/made['path']).read_bytes();f=out/made['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(raw);m.register(made['id'],AB.KIND,str(f.relative_to(out)),parents=st['inputs'],draft=True)
+                c=Ctx(ROOT,project,f,m=m,id=made['id']);q=AB.gate(c);self.assertEqual([x['verdict'] for x in q],['PASS','NEEDS REVIEW'],q)
+                a=W.exact_json(raw,'global binding');self.assertEqual(a['binding']['actors'],{i:W.sha(b) for i,b in rigs.items()})
+                self.assertEqual(a['binding']['props'],{i:W.sha(W.canon(b)) for i,b in props.items()})
+                self.assertEqual(m.d['source'],original_grant);self.assertTrue(a['production_blocking'])
+                # Same source-root rig bytes, but forged binding hash must fail.
+                bad=copy.deepcopy(a);bad['binding']['actors'][next(iter(rigs))]='1'*64;f.write_bytes(W.canon(bad)+b'\n');m.register(made['id'],AB.KIND,str(f.relative_to(out)),parents=st['inputs'],draft=True)
+                self.assertEqual(AB.gate(c)[0]['verdict'],'FAIL')
+                f.write_bytes(raw);m.register(made['id'],AB.KIND,str(f.relative_to(out)),parents=st['inputs'],draft=True)
+                m.file('src:intrinsic-props.json').write_text('{}');self.assertEqual(AB.gate(c)[0]['verdict'],'FAIL')
+            else:
+                m.file('src:source.txt').write_text(text+' ');self.assertEqual(TC.gate(c)[0]['verdict'],'FAIL')
     def test_single_world_factory_unchanged(self):
         from source_profile_routes import Tests as Fixture
         f=Fixture();f.setUp();self.addCleanup(f.doCleanups);path,ids=f.source_fixture()

@@ -33,6 +33,13 @@ class Tests(unittest.TestCase):
         S,R,*_=multipair(B);a=SA.compile(S,R);j=SJ.compile(S,R,a);c=SC.compile(S,R,a,j);pr=profile(S,R,c['join_sha256'],True)
         z=D.compile(S,R,None,pr,{},assembly=a,jobs=j,join=c);self.assertEqual(len(z['scenes']),2);self.assertTrue(z['cross_scene']['holds'])
         self.assertNotEqual(z['scenes'][0]['roles'][0]['id'],z['scenes'][1]['roles'][0]['id']);self.assertEqual(z['scenes'][0]['shots'][-1]['editorial_native_range'][1],z['scenes'][1]['shots'][0]['editorial_native_range'][0]);self.assertTrue(all(r['known_input'] is None for s in z['scenes'] for r in s['roles']))
+        from plan import story_scene_asset_binding as AB
+        from regress.typed_story_scene_assembly import A
+        for text in (A,B):
+            s0,r0,*_=multipair(text);aa=SA.compile(s0,r0);jj=SJ.compile(s0,r0,aa);cc=SC.compile(s0,r0,aa,jj);pp=profile(s0,r0,cc['join_sha256'],True)
+            rr=D.compile(s0,r0,None,pp,{},assembly=aa,jobs=jj,join=cc)['cross_scene']
+            self.assertEqual(rr['source_asset_requirements'],AB.requirements(jj));self.assertEqual(rr['source_asset_binding_action']['mode'],AB.MODE)
+            self.assertTrue(rr['source_asset_requirements']['production_blocking'])
         bad=copy.deepcopy(c);bad['cuts'][0]['elapsed']=[1,1];self.assertRaises(ValueError,D.compile,S,R,None,pr,{},assembly=a,jobs=j,join=bad)
     def test_registered_source_plan_roster(self):
         for prop in (False,True):

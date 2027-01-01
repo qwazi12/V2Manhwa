@@ -7,14 +7,14 @@ invented. No concatenation, media, actual source calibration or release.
 import tempfile
 from pathlib import Path
 from manifest import Manifest
-from plan import story_scene_jobs as J,story_scene_jobs_record as JR
+from plan import story_scene_jobs as J,story_scene_jobs_record as JR,story_scene_asset_binding as AB
 from studio import role_output as RO
 from motion import worker as W,solve as SOL,stage as ST
 from finish import production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
 from grey3d.motion3_clock import MotionClock
 from collections import Counter
-KIND=MODE='typed-story-native-candidate';WORKER='plan/story_scene_native_candidate.py';RULES='typed-story-native-candidate-3';INPUT='typed-story-native-inputs-2'
+KIND=MODE='typed-story-native-candidate';WORKER='plan/story_scene_native_candidate.py';RULES='typed-story-native-candidate-4';INPUT='typed-story-native-inputs-3'
 need=PC.need
 
 def declaration(i):
@@ -22,13 +22,13 @@ def declaration(i):
 
 def roles(kinds):
     q=Counter(kinds);n=q.pop('skeleton',0)
-    return n>0 and q==Counter({JR.KIND:1,'data':3})
+    return n>0 and q==Counter({JR.KIND:1,AB.KIND:1,'data':2})
 
 def derive(m,c,rec,s,g):
     from gateset import Ctx
     need(m.source_ok(),'current owner source authorization required')
     ids=[i for i in s if rec[i][1]['kind']!='code'];need(not [i for i in g if rec[i][1]['kind']!='code'] and roles(rec[i][1]['kind'] for i in ids),'exact draft source jobs/input/rig roster required')
-    ji=next(i for i in ids if rec[i][1]['kind']==JR.KIND);model_ids=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0]==W.MODEL.resolve()];need(len(model_ids)==1,'exact shipped segment model selected data required');mi=model_ids[0];packets={i:W.exact_json(rec[i][0].read_bytes(),'exact scene data input') for i in ids if rec[i][1]['kind']=='data' and i!=mi};local=[i for i,b in packets.items() if b.get('format')==INPUT];global_=[i for i,b in packets.items() if b.get('format')==J.ASSET_BINDING];need(len(local)==len(global_)==1,'exact local packet and one global source asset binding required');di=local[0];ai=global_[0]
+    ji=next(i for i in ids if rec[i][1]['kind']==JR.KIND);model_ids=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0]==W.MODEL.resolve()];need(len(model_ids)==1,'exact shipped segment model selected data required');mi=model_ids[0];packets={i:W.exact_json(rec[i][0].read_bytes(),'exact scene data input') for i in ids if rec[i][1]['kind']=='data' and i!=mi};local=[i for i,b in packets.items() if b.get('format')==INPUT];need(len(local)==1,'exact local packet required');di=local[0];ai=next(i for i in ids if rec[i][1]['kind']==AB.KIND)
     model_raw=rec[mi][0].read_bytes();need(W.sha(model_raw)==rec[mi][1]['sha256'] and W.exact_json(model_raw,'shipped anatomical model')['types']==SOL._types,'solver loaded model differs from selected current typed data')
     rows=JR.gate(Ctx(c.root,c.project,rec[ji][0],m=m,id=ji));need([(x['rule'],x['verdict']) for x in rows]==[('TSJ-01','PASS'),('TSJ-02','NEEDS REVIEW')],'exact source scene roster refused or holds lost')
     j=W.exact_json(rec[ji][0].read_bytes(),'source scene jobs');a=W.exact_json(rec[j['assembly']['id']][0].read_bytes(),'scene assembly');si=j['source']['id'];ri=j['reading']['id']
@@ -38,7 +38,8 @@ def derive(m,c,rec,s,g):
     # global packet is not interchangeable.
     declared=[x for x in c.project.get('stages',[]) if x.get('run')==['{py}',WORKER,MODE]]
     need(declared and all(ji in x.get('inputs',[]) and ai in x.get('inputs',[]) and ai not in x.get('guard_inputs',[]) for x in declared),'all scenes must select one shared global source asset binding')
-    need(not rec[ai][1]['parents'] and not PC.guarded(rec[ai][1]),'global source asset binding must be exact source-root data')
+    ag=AB.gate(Ctx(c.root,c.project,rec[ai][0],m=m,id=ai));need([(q['rule'],q['verdict']) for q in ag]==[('TSAB-01','PASS'),('TSAB-02','NEEDS REVIEW')],'current typed global source asset binding replay refused')
+    ab=W.exact_json(rec[ai][0].read_bytes(),'current source asset binding');need(ab['jobs']==PC.pin(rec[ji][1]),'global asset binding uses foreign current source jobs')
     # A later project declaration must not silently switch global asset
     # roots while retaining already registered current native scene results.
     current_job=rec[ji][1]
@@ -53,7 +54,8 @@ def derive(m,c,rec,s,g):
     rig_ids=[i for i in ids if rec[i][1]['kind']=='skeleton'];need(set(sk.values())==set(rig_ids) and len(sk)==len(rig_ids),'foreign/omitted/duplicated native rig')
     raw={k:rec[v][0].read_bytes() for k,v in sk.items()}
     need(all(W.sha(raw[k])==rec[v][1]['sha256'] for k,v in sk.items()),'current scene rig bytes changed')
-    binding_scope=J.verify_scene_asset_binding(j['roster'],d['scene'],packets[ai],d['binding'],d['props'],raw)
+    binding_scope=J.verify_scene_asset_binding(j['roster'],d['scene'],ab['binding'],d['binding'],d['props'],raw)
+    need(all(PC.pin(rec[sk[k]][1])==ab['rigs'][i] for i,k in d['binding']['bindings'].items()),'local selected rig record differs from global source identity')
     canvas=d['canvas'];need(type(canvas) is list and len(canvas)==2 and all(type(x) is int and 16<=x<=4096 for x in canvas),'explicit bounded local camera canvas required')
     candidate=J.stage_candidate(source,reading,a['assembly'],j['roster'],d['scene'],W.canon(d['kit']),W.canon(d['binding']),W.canon(d['props']),raw)
     stage=candidate['stage'];need(not ST.problems(stage),'invalid scene stage')

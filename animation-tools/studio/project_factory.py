@@ -127,7 +127,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -274,6 +274,24 @@ def create(spec_bytes,spec_sha256,home):
             else:hold(TA.KIND,'independent source disagreement or unresolved meaning; no single-world fallback')
             for m,deps,selected in [(TA,['source-normalization','reading-normalization'],['story-source','story-reading']),(TJ,[TA.KIND],[TA.KIND]),(TC,[TJ.KIND],[TJ.KIND])]:
                 stage(m.KIND,'planning',deps,[m.WORKER,m.MODE],[m.declaration(m.KIND)]);stages[-1]['inputs']=selected
+            from plan import story_scene_jobs as SJ,story_scene_asset_binding as AB
+            asset_requirements=None
+            if scene_prediction is not None:
+                predicted_jobs=SJ.compile(STORY.text_source(text,'typed story'),R,scene_prediction)
+                asset_requirements=AB.requirements(predicted_jobs)
+            given_assets=s.get('typed_scene_assets')
+            if given_assets is not None:
+                need(accountable and asset_requirements is not None,'exact current independently compared scene source required before asset binding')
+                need(type(given_assets) is dict and set(given_assets)=={'rigs','props'} and type(given_assets['rigs']) is dict and set(given_assets['rigs'])=={a['entity'] for a in asset_requirements['actors']},'exact global source-identity keyed scene rig references required')
+                refs={};rig_outputs=[]
+                for i,r in sorted(given_assets['rigs'].items()):
+                    need(ID.fullmatch(i),'unsafe source actor identity');rr=source_stage('scene-rig-'+i,r);b=raws[rr['id']];d=rig(b)
+                    need(d.get('fixture') is True and d.get('character')==i,'exact source-character numeric fixture rig required; actual source design/calibration separately held')
+                    refs[i]=b;rid='scene-rig-'+i;typed(rid,'character-design','skeleton',rr);rig_outputs.append(rid)
+                pp=source_stage('scene-intrinsic-props',given_assets['props'])
+                AB.pure_binding(predicted_jobs,refs,W.exact_json(raws[pp['id']],'exact all-source intrinsic prop geometry'))
+                stage(AB.KIND,'planning',[TJ.KIND,pp['stage'],*rig_outputs],[AB.WORKER,AB.MODE],[AB.declaration(AB.KIND)]);stages[-1]['inputs']=[TJ.KIND,pp['id'],*rig_outputs]
+            else:hold('scene-global-assets','exact all-source identity rig and intrinsic prop geometry inputs required; see source asset procurement requirements')
             # Preserve caller intent explicitly without binding a foreign
             # global layout/audio retime to local plans. References are not
             # consumed or registered as scene inputs; caller must provide exact
@@ -285,7 +303,8 @@ def create(spec_bytes,spec_sha256,home):
                     unapplied[key]=dict(value=copy.deepcopy(s[key]),reason=reason);hold('typed-scene-'+key,reason)
             for lane,why in [('scene-metrics','independent exact per-location source metric regions, rig and asset calibration'),('scene-native','local source-matched native stage/action/physics/camera/world inputs'),('scene-continuity','exact cross-cut elapsed, transport, lifecycle and actor/prop state evidence'),('scene-narration','independent measured words, silence and source meaning on shared editorial clock; no global retime'),('design','approved source-based character/prop/background art and animation assets'),('visual-qc','actual independently observed animation/film frames'),('render','authorized exact layers and renderer'),('audio-master','authorized audio and listening review'),('final','all actual film, source, owner review and release obligations')]:hold(lane,why)
             project=dict(name=s['name'],fps=fps,source=dict(origin='caller-pinned factory source '+sr['sha256'],note='typed separate-source-scenes diagnostic; no release permission granted'),stages=stages)
-            return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
+            return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None,source_asset_requirements=asset_requirements,source_asset_binding_stage=AB.KIND if given_assets is not None else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
+    need(s.get('typed_scene_assets') is None,'typed scene assets only supported for independently compared multiple-location original story')
     plan=None;pr=None;plan_path=None
     if s.get('scene_plan') is not None:
         from plan import chapter_scene_record as CSR
