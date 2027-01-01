@@ -60,7 +60,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):CO.evidence(rows,x)
     def test_modes_closed(self):
         _,_,_,o,*_=FX.data();j=o['jobs'][0]
-        for mode,n in ((CD.RAW,6),(CD.DELIVERY,7),(CD.PAINT,2),(CD.TRANSPARENT,1)):
+        for mode,n in ((CD.RAW,6),(CD.DELIVERY,7),(CD.PAINT,3),(CD.TRANSPARENT,1)):
             d=CD.declaration(mode,'result',None if mode==CD.DELIVERY else j);s=dict(run=['{py}',CD.WORKER,mode],inputs=[str(i) for i in range(n)],makes=[d])
             self.assertEqual(RUN.coordinator_mode(s),mode);self.assertTrue(RUN.media_stage(s))
             with self.assertRaises(ValueError):RUN.coordinator_mode({**s,'inputs':[]})

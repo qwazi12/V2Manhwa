@@ -149,6 +149,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i','fps'},'exact actor shadow rate and native tick required')
         o=dict(id=params['output_id'],kind=ASG.KIND,path=ASG.path_for(params['output_id'],str(params['fps']),params['i']),shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
         ASG.declaration(o);return RUN.ACTOR_SHADOW_WORKER,'lighting',[o]
+    if mode in RUN.CEL_OBSERVER_MODES:
+        from finish import cel_independent_observer as IO
+        need(set(params)==({'output_id','job'} if mode==IO.OBS else {'output_id'}),'exact independent colored observer declaration')
+        return RUN.CEL_OBSERVER_WORKER,'drawing',[IO.declaration(mode,params['output_id'],params.get('job'))]
     if mode in RUN.CEL_DELIVERY_MODES:
         from finish import production_cel_delivery as CD
         need(set(params)==({'output_id'} if mode==CD.DELIVERY else {'output_id','job'}),'exact native cel return declaration')

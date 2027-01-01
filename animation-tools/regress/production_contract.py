@@ -51,6 +51,9 @@ class Tests(unittest.TestCase):
                         from narration import reviewed_coordinator as NRC
                         o['path']=NRC.MODES[mode][1]
                     elif mode in ('jobs','returns'):o['path']='production-cel-'+mode+'.json'
+                    elif mode in ('native-cel-picture-observation','native-cel-sequence-observation'):
+                        from finish import cel_independent_observer as IO
+                        st['makes']=[IO.declaration(mode,o['id'],P.sha(b'fixture-paint') if mode==IO.OBS else None)]
                     elif mode in ('production-cel-raw','production-cel-delivery','production-cel-painted','production-cel-transparent'):
                         from finish import production_cel_delivery as CD
                         job=None if mode==CD.DELIVERY else dict(id=P.sha(('fixture-transparent' if mode==CD.TRANSPARENT else 'fixture-paint').encode()),actor='hero',side='L',part='hand',shot='S',i=0)

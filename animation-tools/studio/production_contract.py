@@ -204,11 +204,14 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     raw_kinds={'production-cel-job-set':1,'art-execution-authorization':1,'provider-terminal-delivery-evidence':1,'provider-terminal-attestation':1,'provider-charge-attestation':1,'provider-settlement-attestation':1}
     r('cel-raw','drawing','production-art-raw',direct=('cel-jobs',),any_=raw_direct,many=True,exact_parents=raw_kinds,workers=('finish/production_cel_delivery.py',))
     r('cel-delivery','drawing','production-cel-delivery',direct=('cel-jobs',),any_=(*raw_direct,'cel-raw'),many=True,workers=('finish/production_cel_delivery.py',))
-    r('cel-painted','drawing','production-cel',direct=('cel-jobs',),any_=('cel-delivery',),many=True,exact_parents={'production-cel-job-set':1,'production-cel-delivery':1},workers=('finish/production_cel_delivery.py',))
+    r('cel-observer-capability','drawing','native-cel-observer-capability',mode='supplied')
+    r('cel-observed','drawing','native-cel-picture-observation',direct=('cel-jobs','cel-observer-capability'),any_=('cel-delivery','cel-raw'),many=True,exact_parents={'production-cel-job-set':1,'production-cel-delivery':1,'production-art-raw':1,'native-cel-observer-capability':1},workers=('finish/cel_independent_observer.py',))
+    r('cel-painted','drawing','production-cel',direct=('cel-jobs',),any_=('cel-delivery','cel-observed'),many=True,exact_parents={'production-cel-job-set':1,'production-cel-delivery':1,'native-cel-picture-observation':1},workers=('finish/production_cel_delivery.py',))
     # Not every story requires a transparent sentinel. If there are any,
     # actual production return gate demands exact complete derived job roster.
     r('cel-transparent','drawing','production-cel',direct=('cel-jobs',),many=True,optional=True,exact_parents={'production-cel-job-set':1},workers=('finish/production_cel_delivery.py',))
-    r('cel-returns','drawing','production-cel-return-set',direct=('cel-jobs','cel-painted','cel-transparent'),workers=('finish/production_cel_worker.py',))
+    r('cel-sequence','drawing','native-cel-sequence-observation',direct=('cel-jobs','cel-painted','cel-transparent','cel-observed'),workers=('finish/cel_independent_observer.py',))
+    r('cel-returns','drawing','production-cel-return-set',direct=('cel-jobs','cel-painted','cel-transparent','cel-sequence'),workers=('finish/production_cel_worker.py',))
     r('background-layout','background','background-layout',direct=('motion','camera','picture'),any_=('world-source-evidence',),anc=('world-directives',),workers=('world/background_contracts.py','studio/project_factory.py'))
     # Actual plate catalog includes typed exact approved plate asset parents.
     # Current migration gates on legacy plate artifacts therefore remain held.
@@ -305,6 +308,7 @@ GATE_FLOOR={
  'native-guides':{'native-guides','renderer'},'native-preview-plan':{'preview-plan','preview-render','visual'},'native-preview-frame':{'identity'},'native-preview-proof':{'proof'},
  'production-cel-job-set':{'cel-jobs','art-dispatch'},'art-execution-authorization':{'live-authority'},'provider-request':{'source-record'},'provider-billing-record':{'source-record'},
  'provider-executor-attestation':{'executor-isolation'},'provider-process-start-attestation':{'executor-started'},'provider-terminal-delivery-evidence':{'executor-delivery-content','live-provider-content'},'provider-terminal-attestation':{'executor-terminal','live-executor-attestation'},'provider-charge-source':{'provider-charge-source'},'provider-charge-attestation':{'provider-art-charge','live-provider-charge'},'provider-settlement-attestation':{'executor-settlement'},
+ 'native-cel-observer-capability':{'cel-observer-capability','cel-observer-capability-review'},'native-cel-picture-observation':{'cel-picture-observation'},'native-cel-sequence-observation':{'cel-sequence-observation','cel-sequence-review'},
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
  'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
  'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
@@ -317,7 +321,7 @@ GATE_FLOOR={
 from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
 OWNER_FLOOR=NC.OWNERS|{'preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|{'preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
+REVIEWER_FLOOR=NC.REVIEWERS|{'preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -422,6 +426,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='sound-master':return 'local-master' if sound_mode=='local-sfx' else 'sound-master'
     if role=='cel-jobs':return 'jobs'
     if role=='cel-returns':return 'returns'
+    if role=='cel-observed':return 'native-cel-picture-observation'
+    if role=='cel-sequence':return 'native-cel-sequence-observation'
     if role in ('cel-raw','cel-delivery','cel-painted','cel-transparent'):return 'production-'+role
     if role in ('actor-raster','background-raster','transparent-raster'):return 'raster'
     if role=='layer-ledger':return 'ledger'

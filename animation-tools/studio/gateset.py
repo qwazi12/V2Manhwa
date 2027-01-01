@@ -128,7 +128,11 @@ ARTPOSE=['assets/articulation_amodal_intake.py','assets/articulation_acquisition
 PACK=['assets/historical_character_observation.py','assets/historical_character_readoption.py','assets/historical_character_archive.py','assets/component_jobs.py','studio/media_authority.py','assets/pack_gate.py','assets/rig_successors.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py','assets/component_catalog.py']+ORIG
 PREVIEW=['motion/preview_proof.py','motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','studio/manager.py','grey3d/motion3_clock.py','gates/rendered.py','studio/manifest.py','studio/signer.py']
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
-PRODUCTIONCEL=['motion/preview_technical.py','finish/production_cel_delivery.py','finish/cel_picture_observation.py','motion/preview_alignment.py','finish/production_cels.py','finish/art_authority_shape.py','assets/design_dispatch.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
+def cel_independent_observer_gate(c):
+    from finish import cel_independent_observer as CIO
+    return CIO.gate(c)
+CEL_OBSERVER_CODE=['finish/cel_independent_observer.py','motion/preview_visual.py','studio/observer.py','observer/cel_rgba_topology.py','studio/media_authority.py']
+PRODUCTIONCEL=['motion/preview_technical.py',*CEL_OBSERVER_CODE,'finish/production_cel_delivery.py','finish/cel_picture_observation.py','motion/preview_alignment.py','finish/production_cels.py','finish/art_authority_shape.py','assets/design_dispatch.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 CSRCODE=['series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/legacy_catalog_adapter.py','studio/chapter_project_entry.py','studio/signer.py','studio/source_routes.py','studio/manifest.py']
@@ -312,6 +316,9 @@ ROUTES={
  'provider-request':{'source-record':(PSR.request_gate,['studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','assets/pack_gate.py','finish/art_dispatch.py'])},
  'provider-billing-record':{'source-record':(PSR.billing_gate,['studio/provider_source_record.py','finish/production_cels.py','studio/provider_guard.py','studio/manifest.py','assets/pack_gate.py','studio/run.py'])},
  'production-cel-job-set':{'cel-jobs':(PCR.jobs_gate,PRODUCTIONCEL)},
+ 'native-cel-observer-capability':{'cel-observer-capability':(cel_independent_observer_gate,CEL_OBSERVER_CODE)},
+ 'native-cel-picture-observation':{'cel-picture-observation':(cel_independent_observer_gate,CEL_OBSERVER_CODE+PRODUCTIONCEL)},
+ 'native-cel-sequence-observation':{'cel-sequence-observation':(cel_independent_observer_gate,CEL_OBSERVER_CODE+PRODUCTIONCEL)},
  'production-art-raw':{'raw-delivery':(PCR.raw_gate,PRODUCTIONCEL)},
  'production-cel-delivery':{'delivery':(PCR.delivery_gate,PRODUCTIONCEL)},
  'production-cel':{'visual-art':(PCR.candidate_gate,PRODUCTIONCEL)},
