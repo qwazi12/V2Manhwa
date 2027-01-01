@@ -170,7 +170,12 @@ class Desk:
         return dict(format=REPORT,project=self.P['name'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,head=q['head'],head_independently_pinned=self.manager.trusted_head is not None,queue=rows,budget=st['budget'],stage_accounting=st['stage_accounting'],owner_decisions=st['owner_decisions'],reviewer_decisions=st['reviewer_decisions'],sound_decisions=st.get('sound_decisions',[]),canonical_inventory=dict(status=self.contract['status'],faults=self.contract['structural_faults'],holds=self.contract['holds']),doctor=st['doctor'],release_ready=False,authority='COORDINATION_ONLY_NO_MEDIA_PROVIDER_OR_WORKER_EXECUTION')
     def claim(self,worker,lease_ns,*,stage=None,head,retry_claim=None,repair_reason=None,execution_task_id=None,retake_artifact=None,retake_task_id=None):
         st=self.status();need(st['head']==head,'stale desk journal head; refresh')
-        rows=[r for r in st['queue'] if (stage is None or r['stage']==stage) and worker in r['eligible_workers'] and (r['state']=='READY_CODE_ONLY' or r['state']=='REPAIR_REQUIRED' and retry_claim==r['last_claim'] and isinstance(repair_reason,str) and repair_reason.strip())]
+        # A scoped recovery request is not a request for the next arbitrary
+        # ready job. Filter by exact prior claim before applying queue priority.
+        retry_requested=any(v is not None for v in (retry_claim,repair_reason,execution_task_id,retake_artifact,retake_task_id))
+        if retry_requested:
+            need(isinstance(retry_claim,str) and retry_claim and isinstance(repair_reason,str) and repair_reason.strip(),'repair requires explicit prior claim and reason')
+        rows=[r for r in st['queue'] if (stage is None or r['stage']==stage) and worker in r['eligible_workers'] and ((r['state']=='REPAIR_REQUIRED' and retry_claim==r['last_claim']) if retry_requested else r['state']=='READY_CODE_ONLY')]
         need(rows,'no exact eligible code-only claim (repair requires explicit prior claim and reason)')
         row=rows[0];need(type(lease_ns) is int and lease_ns>=row['estimated_wall_ns'],'claim lease shorter than declared work estimate')
         q,m=self._record();need(q['head']==head,'manager changed before claim')
@@ -178,16 +183,17 @@ class Desk:
         if row['state']=='REPAIR_REQUIRED':
             prior=q['claims'][row['last_claim']]
             if prior['status'] in ('FAILED','PAUSED'):
+                need(retake_artifact is None and retake_task_id is None,'execution retry cannot include unrelated artifact retake scope')
                 report=self.retake_status(stage=row['stage']);need(report['head']==head,'stale execution retake head')
                 hits=[t for t in report['execution_tasks'] if t['prior_claim']==retry_claim and t['actionable']]
                 need(len(hits)==1 and (execution_task_id is None or hits[0]['id']==execution_task_id),'exact current scoped execution retake unavailable')
                 execution_scope=hits[0]
             else:
-                need(retake_artifact and retake_task_id,'stale completed artifact requires exact scoped retake task')
+                need(execution_task_id is None and retake_artifact and retake_task_id,'stale completed artifact requires exact scoped retake task only')
                 report=self.retake_status(artifact=retake_artifact);need(report['head']==head,'stale artifact retake head')
                 hits=[t for t in report['tasks'] if t['id']==retake_task_id and t['target_stage']==row['stage'] and t['prior_claim']==retry_claim and t['actionable'] and t['category'] in ('STALE_ARTIFACT_RECOMPUTE_REQUIRED','CODE_ONLY_RETAKE_REQUIRED')]
                 need(len(hits)==1,'exact current artifact retake unavailable')
-        else:need(retry_claim is None and repair_reason is None and execution_task_id is None and retake_task_id is None,'retry scope cannot reserve an unrelated first claim')
+        else:need(not retry_requested,'retry scope cannot reserve an unrelated first claim')
 
         snap=self.manager.snapshot_for(row['stage']);ids=[r.id for r in snap.refs]
         need(not self.path_problems(m,ids) and not self.manager.issues(m,ids) and not self.witness_problems(m,ids),'current independent closure changed or missing witness')
