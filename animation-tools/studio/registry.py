@@ -1094,6 +1094,11 @@ def not_run(ref, row, receipts, now, suites=SUITES):
         if r is None:
             why = why or f'{path} has no receipt'
             continue
+        # A named test may have printed an ok row before another test,
+        # teardown or process failed. The suite's exact exit must succeed.
+        if type(r.get('exit')) is not int or r['exit']!=0:
+            why = f'{path} has nonzero or invalid suite exit {r.get("exit")!r}'
+            continue
         hits = [t for t in r['ran'] if re.match(re.escape(want) + r'(?![\w-])', str(t.get('test')).lower().replace('_', ' '))]
         if not hits:
             why = why or f'the receipt of {path} has no such test'
