@@ -11,7 +11,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
+    kinds={'typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
@@ -20,7 +20,7 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     from series import scene_asset_source as SAS
     from world import scene_prop_intrinsic as SPI
     from plan import scene_intrinsic_binding as CB,scene_metric_work as MW
-    from motion import scene_local_metric as MR,scene_runtime as RT,scene_runtime_motion as NM,scene_runtime_camera as CW
+    from motion import scene_local_metric as MR,scene_runtime as RT,scene_runtime_motion as NM,scene_runtime_camera as CW,scene_runtime_physical_work as FP
     from finish import scene_runtime_sound as RS
     from narration import scene_local_timing as L
     from assets import scene_actor_intrinsic as A
@@ -75,6 +75,10 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     currents=set()
     for i,s in stages.items():
         os_=outputs[i];kinds={o['kind'] for o in os_}
+        if FP.KIND in kinds or s.get('run')==['{py}',FP.WORKER,FP.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==FP.KIND and s.get('run')==['{py}',FP.WORKER,FP.MODE] and s.get('makes')==[FP.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic local physical work producer required')
+            rr=typed_inputs(i);need(not guards[i] and FP.roles(o['kind'] for o in rr.values()),'exact sole current local native motion candidate required for physical work')
+            ni=next(iter(rr));ns=exact_producer(ni,NM);need(NM.roles(o['kind'] for o in typed_inputs(ns).values()),'foreign local native candidate parent scope')
         if CW.KIND in kinds or s.get('run')==['{py}',CW.WORKER,CW.MODE]:
             need(len(os_)==1 and os_[0]['kind']==CW.KIND and s.get('run')==['{py}',CW.WORKER,CW.MODE] and s.get('makes')==[CW.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic local camera/world producer required')
             rr=typed_inputs(i);need(not guards[i] and CW.roles(o['kind'] for o in rr.values()),'exact selected local native camera/world roles required')

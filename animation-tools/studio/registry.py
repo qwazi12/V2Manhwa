@@ -186,6 +186,7 @@ SUITES = {
     'scene_runtime_camera':'regress/scene_runtime_camera.py',
     'scene_runtime_sound':'regress/scene_runtime_sound.py',
     'scene_actor_drawing_work':'regress/scene_actor_drawing_work.py',
+    'scene_runtime_physical_work':'regress/scene_runtime_physical_work.py',
     'scene_runtime_motion':'regress/scene_runtime_motion.py',
     'scene_runtime':'regress/scene_runtime.py',
     'scene_local_metric':'regress/scene_local_metric.py',

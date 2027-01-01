@@ -3,6 +3,7 @@ import copy,sys,tempfile,unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import patch
+from contextlib import nullcontext
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'regress')]
 from regress.scene_runtime_motion import source_case,A,B,pin
 from motion import scene_runtime_motion as N,scene_runtime_physical_work as Q,worker as W
@@ -38,4 +39,25 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):Q.stage_metadata(None,None,None,[],[],None,{},approved_media=True)
             read.assert_not_called();tree.assert_not_called()
         self.assertTrue(Q.roles([N.KIND]));self.assertFalse(Q.roles([N.KIND,N.KIND]));self.assertFalse(Q.roles(['motion']))
+        from studio import run as RUN,department_graph as DG,studio_app as APP,media_authority as MA,policy as POL
+        import gateset as GS
+        st=dict(id='physical',run=['{py}',Q.WORKER,Q.MODE],inputs=['native'],makes=[Q.declaration('o')],diagnostic=True)
+        self.assertEqual(RUN.coordinator_mode(st),Q.MODE);self.assertTrue(RUN.media_stage(st));self.assertIn(Q.MODE,RUN.PRIVATE_GATE_READ_MODES)
+        self.assertEqual(DG.declaration(Q.MODE,'stage',{'output_id':'o'})[2],st['makes']);self.assertEqual(POL.POLICY['gates'][Q.KIND]['runtime-physical-work'],Q.RULES);self.assertIs(GS.ROUTES[Q.KIND]['runtime-physical-work'][0],Q.gate)
+        self.assertEqual(MA.roster({'stages':[st]},['physical'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],Q.MODE)
+        with self.assertRaisesRegex(ValueError,'exact signed private source read scope'):APP.verify_data_graph({'stages':[st]})
+        for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['extra']),dict(st,inputs=[]),dict(st,inputs=['native','foreign'])):
+            self.assertRaises(ValueError,RUN.coordinator_mode,bad)
+            self.assertRaises(ValueError,MA.roster,{'stages':[bad]},['physical'],RUN.coordinator_mode,RUN.MEDIA_MODES)
+        # Wrong kind cannot replace sole exact candidate in DG extension.
+        with tempfile.TemporaryDirectory() as td:
+            home=Path(td);p={'name':'wrong-kind','fps':[24,48,60],'stages':[dict(id='raw',department='animation',files=[str(home/'x.json')],kind='data')]};q=dict(id='physical',mode=Q.MODE,needs=['raw'],inputs=['src:x.json'],params={'output_id':'o'})
+            with self.assertRaises(ValueError):DG.extend(p,[q],home)
+        # No fake candidate PASS: exact live prior gate must preserve its
+        # theoretical physical HOLD. Inert mock verifies only refusal.
+        native=N.declaration('native');pr={'stages':[dict(id='n',run=['{py}',N.WORKER,N.MODE],makes=[native])]};c=NS(root=R,project=pr);m=NS(source_ok=lambda:True);rec={'native':(R/'not-read.json',dict(kind=N.KIND,draft=True))}
+        for rows in ([dict(rule='TSRM-01',verdict='PASS')],[dict(rule='TSRM-01',verdict='PASS'),dict(rule='TSRM-02',verdict='PASS')],[dict(rule='TSRM-01',verdict='FAIL'),dict(rule='TSRM-02',verdict='NEEDS REVIEW')]):
+            with patch.object(Q.MA,'active'),patch.object(Q.MA,'stage_scope',return_value=nullcontext()),patch.object(N,'gate',return_value=rows),patch.object(Q,'read') as read:
+                with self.assertRaises(ValueError):Q.derive(m,c,rec,['native'],[])
+                read.assert_not_called()
 if __name__=='__main__':unittest.main(verbosity=2)
