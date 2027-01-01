@@ -15,7 +15,7 @@ from studio import signer as SG,source_review_identity as SRI
 from finish import production_cels as PC
 from motion import worker as W
 
-PACKET='swept-bearing-contact-source-1';RULES='swept-bearing-contact-1';WORKER='world/swept_contact_authority.py'
+PACKET='swept-bearing-contact-source-2';PARCEL_SOURCE='bearing-body-parcel-source-1';RULES='swept-bearing-contact-2';WORKER='world/swept_contact_authority.py'
 need=PC.need;wait=PC.wait
 def sha(x):return W.sha(W.canon(x))
 def num(x):return type(x) in (float,int) and math.isfinite(x) and x>=0
@@ -142,14 +142,41 @@ def verify_signers(d,m,stage):
     a,r=d['author_statement'],d['approval'];need(d['author']==a['signer'] and a['signer']!=r['signer'] and a['event']!=r['event'],'self-reviewed bearing source')
     SRI.apart(r['key_id'],a['key_id'],m.d['source']['key_id'])
 
+def parcel_source(raw,*,capture,actor,rig_sha,sk,plan,stage,motion):
+    """Reconstruct the legacy numerical mass-parcel model only from exact
+    independently retained original observation bytes. The numerical
+    evidence label is a legacy schema marker, NOT source standing.
+    No caller-supplied hash, embedded calibration or self-referential
+    evidence field is accepted. Live review additionally verifies the
+    immutable source root, owner grant and exact dual signed packet.
+    """
+    from world import body_parcels as BP
+    d=W.exact_json(raw,'independent body parcel measurement')
+    keys(d,'format capture_class actor rig_sha256 plan_sha256 stage_sha256 motion_commitment mass_kg parcels instrument source_reference method','body parcel observation')
+    need(d['format']==PARCEL_SOURCE and d['capture_class']==capture and d['actor']==actor and d['rig_sha256']==rig_sha and d['plan_sha256']==plan['plan_sha256'] and d['stage_sha256']==sha(stage) and d['motion_commitment']==motion,'foreign exact source parcel identity/source clock')
+    wait(capture in ('SYNTHETIC_NUMERIC','INDEPENDENT_MEASURED') and all(isinstance(d[k],str) and d[k].strip() for k in ('instrument','source_reference','method')),'missing independent mass parcel measurement context')
+    if capture=='INDEPENDENT_MEASURED':
+        wait(d['method']=='INDEPENDENT_MEASURED_ARTICULATED_MASS_PARCELS' and sk.data.get('fixture') is not True,'synthetic fixture or unsupported mass parcel measurement method')
+    # BP's schema deliberately calls measured candidates unverified until a
+    # separate source authority proves their raw bytes. We supply that exact
+    # byte hash, not the caller's calibration evidence field.
+    cal=dict(format=BP.FORMAT,actor=actor,rig_sha256=rig_sha,mass_kg=d['mass_kg'],parcels=d['parcels'],evidence=dict(kind='unverified-calibration' if capture=='INDEPENDENT_MEASURED' else 'synthetic-fixture',sha256=W.sha(raw)))
+    BP.validate(cal,sk,rig_sha,actor)
+    return cal
+
 def guard_roster(rec,guards):
     hit=[i for i in guards if rec[i][1]['kind']=='data' and rec[i][0].suffix=='.json' and isinstance(SBA.data(rec,i),dict) and SBA.data(rec,i).get('format')==PACKET]
-    need(len(hit)<=1,'duplicate independent bearing scope');return set(hit)
+    need(len(hit)<=1,'duplicate independent bearing scope')
+    if not hit:return set()
+    d=SBA.data(rec,hit[0]);need(type(d.get('body_parcels')) is dict,'malformed source parcel pin map')
+    pins=[p['id'] for p in d['body_parcels'].values()]
+    ids=[*hit,*pins];need(len(ids)==len(set(ids)) and set(ids)<=set(guards),'missing/aliased source body parcel guard role')
+    return set(ids)
 def review_scope(m,c,rec,direct,guards,world,*,body=None,result_id=None,check_body=False):
     roster=guard_roster(rec,guards)
     if not roster:return None
     need(world is not None and not set(direct)&set(guards),'missing independently documented world/contact role scope')
-    j=next(iter(roster));d=SBA.data(rec,j)
+    packet=[i for i in roster if SBA.data(rec,i).get('format')==PACKET];need(len(packet)==1,'ambiguous exact bearing packet');j=packet[0];d=SBA.data(rec,j)
     keys(d,'format capture_class project_identity plan stage motion_commitment world_review_sha256 body_review_sha256 instrument method contacts body_parcels author author_statement approval','independent bearing source')
     wait(d['capture_class']=='INDEPENDENT_MEASURED' and d['method']=='INDEPENDENT_CONTINUOUS_CONTACT_FORCE_PRESSURE_INTERVAL_BOUNDS' and m.trust.resolve()==SG.PINNED.resolve() and m.source_ok(),'actual independent current bearing source not authorized')
     need(SWA.same(d['project_identity'],m.source_scope()['identity']) and d['motion_commitment']==world['expected_motion'] and d['world_review_sha256']==world['packet_sha256'] and isinstance(d['instrument'],str) and bool(d['instrument'].strip()),'foreign independent bearing measurement context')
@@ -161,9 +188,26 @@ def review_scope(m,c,rec,direct,guards,world,*,body=None,result_id=None,check_bo
         need(PC.hx(d['body_review_sha256']),'missing exact independently calibrated body material source')
         if check_body:need(body is not None and d['body_review_sha256']==body['packet_sha256'] and body['expected_motion']==world['expected_motion'],'foreign independently calibrated source body contact path')
     else:need(d['body_review_sha256'] is None and not d['body_parcels'],'unexpected body material in world-only bearing packet')
-    SBA.approved_source_root(m,rec,j);need(result_id is None or result_id not in m._all_upstream(j),'cyclic self-certified contact proof')
-    verify_signers(d,m,rec[s][1]);PC.approved(c,m,[j,p,s])
-    return dict(doc=d,packet_sha256=rec[j][1]['sha256'],record_scope=rec)
+    # Independently bind and validate every raw mass measurement, even
+    # mixed packets when the world-only consumer selects its static rows.
+    # Actual body role identity is checked by the body wrapper/pre-motion
+    # source gate before this calibration can be used in a sole proof.
+    parcel_calibrations={}
+    for who,pin in d['body_parcels'].items():
+        i=SBA.current_id(rec,pin,'data',roster)
+        raw=rec[i][0].read_bytes();need(W.sha(raw)==pin['sha256'],'stale source parcel observation bytes')
+        source=W.exact_json(raw,'bearing parcel source');rig_sha=source['rig_sha256']
+        hits=[r for r in direct if rec[r][1]['kind']=='skeleton' and rec[r][1]['sha256']==rig_sha and not rec[r][1]['draft']]
+        need(len(hits)==1,'missing, aliased or guard-only exact current parcel skeleton')
+        rig_raw=rec[hits[0]][0].read_bytes();need(W.sha(rig_raw)==rig_sha,'stale parcel skeleton bytes')
+        from character import skeleton as SK
+        sk=SK.Skeleton(W.exact_json(rig_raw,'actual parcel skeleton'))
+        if check_body:need(body['rigs'].get(who)==rig_sha,'foreign body calibration actor/rig identity')
+        parcel_calibrations[who]=parcel_source(raw,capture=d['capture_class'],actor=who,rig_sha=rig_sha,sk=sk,plan=world['plan'],stage=world['stage'],motion=world['expected_motion'])
+    for i in roster:
+        SBA.approved_source_root(m,rec,i);need(result_id is None or result_id not in m._all_upstream(i),'cyclic self-certified contact proof')
+    verify_signers(d,m,rec[s][1]);PC.approved(c,m,[p,s,*sorted(roster)])
+    return dict(doc=d,packet_sha256=rec[j][1]['sha256'],record_scope=rec,parcel_calibrations=parcel_calibrations)
 
 def live_review(c,world):
     from manifest import Manifest
@@ -174,7 +218,7 @@ def live_review(c,world):
         current=c.m.ledger();accepted=m.ledger();need(all(k not in current or current[k]==v for k,v in accepted.items()),'bearing source signature event replay changed');current.update(accepted)
     return result
 
-def prove(data,base,bounds,world,body,doc,support_rows=()):
+def prove(data,base,bounds,world,body,doc,support_rows=(),*,parcel_calibrations=None):
     """Pure exact numerical replay. Source capture authority is supplied
     solely by current live_review; this function never grants trust.
     Existing model collision or source contact contradiction must have
@@ -199,12 +243,13 @@ def prove(data,base,bounds,world,body,doc,support_rows=()):
     # at each endpoint; a declared aggregate load or feasible LP alone
     # cannot validate the supplied observed load distribution.
     balances={}
+    parcel_calibrations={} if parcel_calibrations is None else parcel_calibrations
     if body is not None and force_scope_complete:
         from motion.grounded_jump_force import force_traces
         for who in actors:
             rows={cid:v for cid,v in doc['contacts'].items() if v['kind']=='sole' and v['actor']==who}
             primary={cid:ct for cid,ct in claims.items() if any(ct[k].get('actor')==who and ct[k].get('patch') in ('Lsole','Rsole') for k in ('a','b')) and ct['mode']=='plant'}
-            if not rows or set(rows)!=set(primary) or who not in doc['body_parcels']:continue
+            if not rows or set(rows)!=set(primary) or who not in doc['body_parcels'] or who not in parcel_calibrations:continue
             # Only primary soles and exact redundant auxiliary ground
             # touch may occur. Any hand/body/external force holds.
             unrelated=[]
@@ -216,8 +261,9 @@ def prove(data,base,bounds,world,body,doc,support_rows=()):
                 r=[p for p in rows.values() if p['patch'][0]==a['patch'][0] and p['receiver']==b['surface'] and p['scope'][0]<=ct['i']['hold'][0] and p['scope'][1]>=ct['i']['hold'][1]]
                 if len(r)!=1:unrelated.append(cid)
             if unrelated:continue
-            cals=doc['body_parcels'][who]
-            if doc['capture_class']=='INDEPENDENT_MEASURED' and cals['evidence']['kind']!='unverified-calibration':continue
+            cals=parcel_calibrations[who];pin=doc['body_parcels'][who]
+            need(cals['evidence']['sha256']==pin['sha256'] and cals['rig_sha256']==data['skeletons'][who]['sha256'],'foreign exact independently rederived parcel source or rig')
+            need(cals['evidence']['kind']==('unverified-calibration' if doc['capture_class']=='INDEPENDENT_MEASURED' else 'synthetic-fixture'),'incorrect numerical parcel capture marker')
             C,A,H,E,*_=force_traces(M,cals,who);F=cals['mass_kg']*(A+np.asarray([0.,9.81,0.]))
             measured={}
             for cid,r in rows.items():
@@ -286,20 +332,34 @@ def prove(data,base,bounds,world,body,doc,support_rows=()):
         out.append(dict(**identity,source_contact=name,clear_intervals=[list(r) for r in T.runs(clear)],held_intervals=[list(r) for r in T.runs(~clear)],full_contact_scope_clear=bool(clear[lo:hi].all())))
     return dict(format=RULES,motion_commitment=bounds.motion_commitment,scope=out,physical_release=False,visual_approved=False)
 
+def lane_scope(authority,body_world):
+    """Filter a DERIVED numeric view, never the original signed packet.
+    Whole mixed roster and raw parcel roots are already revalidated by
+    live_review. A world-only consumer neither borrows nor needs an actor
+    material verdict; a body-only consumer cannot use static prop contact.
+    """
+    d=copy.deepcopy(authority['doc']);kind='sole' if body_world else 'static-prop-base'
+    d['contacts']={k:v for k,v in d['contacts'].items() if v['kind']==kind}
+    if not body_world:
+        d['body_parcels']={};d['body_review_sha256']=None;cal={}
+    else:
+        actors={v['actor'] for v in d['contacts'].values()}
+        d['body_parcels']={k:v for k,v in d['body_parcels'].items() if k in actors}
+        cal={k:v for k,v in authority['parcel_calibrations'].items() if k in actors}
+        need(set(cal)==set(d['body_parcels'])==actors,'incomplete verified exact mixed packet body parcel roster')
+    return d,cal
+
 def apply(c,data,base,result,bounds,world,body):
     authority=live_review(c,world)
     if authority is None:return result
-    # World-only wrapper must not act on body contact proofs. If a packet
-    # includes both, body rows need the independently verified body scope.
-    d=copy.deepcopy(authority['doc']);kind='sole' if body is not None else 'static-prop-base'
-    d['contacts']={k:v for k,v in d['contacts'].items() if v['kind']==kind}
+    d,cal=lane_scope(authority,body is not None)
     if not d['contacts']:return result
     if body is not None:
         import bodies
         rows=bodies.g_support(c)
     else:rows=[]
-    proof=prove(data,base,bounds,world,body,d,rows)
-    latest=live_review(c,world);need(latest is not None and latest['packet_sha256']==authority['packet_sha256'] and latest['record_scope']==authority['record_scope'],'bearing source changed during contact proof')
+    proof=prove(data,base,bounds,world,body,d,rows,parcel_calibrations=cal)
+    latest=live_review(c,world);need(latest is not None and latest['packet_sha256']==authority['packet_sha256'] and latest['record_scope']==authority['record_scope'] and latest.get('parcel_calibrations',{})==authority.get('parcel_calibrations',{}),'bearing source changed during contact proof')
     for s in proof['scope']:
         by=[]
         for p in result['pairs']:

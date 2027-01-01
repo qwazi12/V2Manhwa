@@ -15,7 +15,7 @@ from motion import worker as W
 from finish import production_cels as PC
 
 WORKER='world/swept_clearance_authority.py'
-BODY_RULES='swept-world-support-3';WORLD_RULES='swept-world-solids-3'
+BODY_RULES='swept-world-support-4';WORLD_RULES='swept-world-solids-4'
 RULES='swept-calibrated-clearance-1'
 need=PC.need;wait=PC.wait
 
@@ -158,6 +158,6 @@ for module,rule in ((SWW,'SWW-02'),(SWO,'SWO-02')):
     row=copy.deepcopy(next(r for r in module.REGISTRY if r['id']==rule))
     row.update(purpose='independent continuous calibrated outer clearance and strictly scoped finite bearing proof only; unresolved contact/force/path held',
         checker=WORKER+':authority_gate',
-        controls=['swept_clearance_authority:test_two_actual_native_source_calibrated_numeric_scopes','swept_clearance_authority:test_exact_disjoint_positive_and_contact_negative','swept_contact_authority:test_actual_native_source_static_prop_bearing_replay','swept_contact_authority:test_finite_sole_bearing_geometry_and_pressure_faults'],
-        faults=['swept_clearance_authority:test_calibration_expansion_cannot_create_clearance','swept_clearance_authority:test_actual_registered_no_source_and_model_fail_never_waived','swept_clearance_authority:test_exact_disjoint_positive_and_contact_negative','swept_contact_authority:test_exact_static_closed_base_not_wrong_face_or_penetration','swept_contact_authority:test_disposable_signature_scope_and_synthetic_guard_denied'])
+        controls=['swept_clearance_authority:test_two_actual_native_source_calibrated_numeric_scopes','swept_clearance_authority:test_exact_disjoint_positive_and_contact_negative','swept_contact_authority:test_actual_native_source_static_prop_bearing_replay','swept_contact_authority:test_finite_sole_bearing_geometry_and_pressure_faults','swept_contact_authority:test_parcel_source_exact_raw_bytes_and_mixed_lane_scoping'],
+        faults=['swept_clearance_authority:test_calibration_expansion_cannot_create_clearance','swept_clearance_authority:test_actual_registered_no_source_and_model_fail_never_waived','swept_clearance_authority:test_exact_disjoint_positive_and_contact_negative','swept_contact_authority:test_exact_static_closed_base_not_wrong_face_or_penetration','swept_contact_authority:test_disposable_signature_scope_and_synthetic_guard_denied','swept_contact_authority:test_parcel_source_exact_raw_bytes_and_mixed_lane_scoping'])
     SOURCE_RULES.append(row)

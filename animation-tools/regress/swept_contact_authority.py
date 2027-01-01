@@ -87,13 +87,39 @@ class Tests(unittest.TestCase):
             # packet callback, not actual current enrolled source standing.
             from world import swept_clearance_authority as SC
             from unittest.mock import patch
-            x=SC.derive(M,base,bounds);a=dict(doc=d,packet_sha256='a'*64,record_scope={})
+            x=SC.derive(M,base,bounds);a=dict(doc=dict(d,body_parcels={},body_review_sha256=None),packet_sha256='a'*64,record_scope={},parcel_calibrations={})
             with patch.object(C,'live_review',return_value=a):
                 x=C.apply(None,M,base,x,bounds,world,None)
             self.assertTrue(x['full_clear']);self.assertEqual(x['categories']['CALIBRATED_BEARING_CONTACT'],1440);self.assertFalse(x['production_release'])
             name=next(iter(docs0));d['contacts'][name]['traces'][0]['whole_material_negative_extent_upper_m']=.002
             b=C.prove(M,base,bounds,world,None,d)
             self.assertIn([0,0],next(z for z in b['scope'] if z['source_contact']==name)['held_intervals'])
+    def test_parcel_source_exact_raw_bytes_and_mixed_lane_scoping(self):
+        from f6_motion import fixture,numeric_skeleton,SK
+        from f6_native_loaded_turn import body_model
+        from motion import worker as W
+        with tempfile.TemporaryDirectory() as t:
+            base=Path(t).resolve();P,L,stage=fixture(1);rig=numeric_skeleton(base,'small');sk=SK.load(rig);who=stage['people'][0]['id'];h=W.sha(Path(rig).read_bytes())
+            model=body_model(sk,who,rig);d=dict(format=C.PARCEL_SOURCE,capture_class='SYNTHETIC_NUMERIC',actor=who,rig_sha256=h,plan_sha256=P['plan_sha256'],stage_sha256=C.sha(stage),motion_commitment='a'*64,mass_kg=model['mass_kg'],parcels=model['parcels'],instrument='test fixture',source_reference='fixture-only',method='artificial numeric model')
+            raw=W.canon(d)
+            def verify(v):return C.parcel_source(v,capture='SYNTHETIC_NUMERIC',actor=who,rig_sha=h,sk=sk,plan=P,stage=stage,motion='a'*64)
+            cal=verify(raw);self.assertEqual(cal['evidence'],dict(kind='synthetic-fixture',sha256=W.sha(raw)))
+            for field,val in [('rig_sha256','b'*64),('motion_commitment','b'*64),('mass_kg',model['mass_kg']+1),('evidence',{'kind':'unverified-calibration','sha256':'a'*64})]:
+                x=dict(d,**{field:val})
+                with self.subTest(field=field),self.assertRaises(ValueError):verify(W.canon(x))
+            planted=dict(d,capture_class='INDEPENDENT_MEASURED',method='INDEPENDENT_MEASURED_ARTICULATED_MASS_PARCELS')
+            with self.assertRaises(ValueError):C.parcel_source(W.canon(planted),capture='INDEPENDENT_MEASURED',actor=who,rig_sha=h,sk=sk,plan=P,stage=stage,motion='a'*64)
+            # Actual raw documentary pin and exact dual-lane packet schema
+            # cannot be replaced with arbitrary embedded parcel bytes.
+            ref=dict(id='parcel',sha256=W.sha(raw))
+            a=dict(doc=dict(contacts={'sole':dict(kind='sole',actor=who),'base':dict(kind='static-prop-base')},body_parcels={who:ref},body_review_sha256='b'*64),parcel_calibrations={who:cal})
+            before=copy.deepcopy(a);v,n=C.lane_scope(a,False);self.assertEqual(set(v['contacts']),{'base'});self.assertFalse(n);self.assertEqual(v['body_parcels'],{})
+            v,n=C.lane_scope(a,True);self.assertEqual(set(v['contacts']),{'sole'});self.assertEqual(n,{who:cal});self.assertEqual(a,before)
+            with self.assertRaises(ValueError):C.lane_scope(dict(a,parcel_calibrations={}),True)
+            p=base/'packet.json';p.write_bytes(W.canon(dict(format=C.PACKET,body_parcels={who:ref})));f=base/'parcel.json';f.write_bytes(raw)
+            rec={'packet':(p,dict(kind='data')),'parcel':(f,dict(kind='data'))}
+            self.assertEqual(C.guard_roster(rec,['packet','parcel']),{'packet','parcel'})
+            with self.assertRaises(ValueError):C.guard_roster(rec,['packet'])
     def test_disposable_signature_scope_and_synthetic_guard_denied(self):
         from manifest import Manifest
         from gateset import Ctx
