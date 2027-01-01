@@ -94,6 +94,14 @@ class Tests(unittest.TestCase):
                     self.assertTrue(RR.matches(st,r,files,r['selected'],r['guards'],{i:v[1] for i,v in rec.items()}))
                     wrong=copy.deepcopy(project);next(x for x in wrong['stages'] if x['id']==cg)['inputs'].remove(p)
                     self.assertRaises(ValueError,DG.extend,wrong,[q('foreign',p)],h)
+                from finish import chapter_local_audio_intent as CI
+                # Same graph with distinct source-only approved successor;
+                # no selection of the diagnostic work or fabricated review.
+                approved=DG.extend(project,[dict(q('approved-audio'+str(j),p),mode=CI.MODE) for j,p in enumerate(locals)],h)['project']
+                _,_,_,_,S0,H0=PC.project_structure(approved,PL.POLICY,ROOT,h)
+                for q0 in approved['stages'][-count:]:
+                    self.assertEqual(RUN.coordinator_mode(q0),CI.MODE);self.assertFalse(q0.get('diagnostic',False));self.assertTrue(CI.roles(v[1]['kind'] for v in S0[q0['id']].values()));self.assertFalse(H0[q0['id']]);self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[q0]})
+                    self.assertRaises(ValueError,RUN.coordinator_mode,dict(q0,diagnostic=True))
                 self.assertRaises(APP.Held,APP.verify_data_graph,d);self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[st]})
                 for current in (st,dict(st,run=['{py}','foreign.py'])):
                     f=h/'graph.json';f.write_bytes(W.canon(dict(name='inert',stages=[current])))

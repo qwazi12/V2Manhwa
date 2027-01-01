@@ -923,6 +923,14 @@ from finish import chapter_global_audio_work as CGAW
 ROUTES[CGAW.KIND]={'chapter-global-audio-work':(CGAW.gate,list(dict.fromkeys(_cgss_code+[CGAW.WORKER,'finish/speech_performance.py','gates/voice.py'])))}
 from finish import chapter_local_audio_work as CLAW
 ROUTES[CLAW.KIND]={'chapter-local-audio-work':(CLAW.gate,list(dict.fromkeys(ROUTES[CGAW.KIND]['chapter-global-audio-work'][1]+[CLAW.WORKER,'narration/chapter_scene_narration_record.py','narration/chapter_scene_timing.py','narration/scene_narration_record.py','narration/scene_narration_review.py','narration/source_review.py'])))}
+from finish import chapter_local_audio_intent as CLAI
+_clai_code=list(dict.fromkeys(ROUTES[CLAW.KIND]['chapter-local-audio-work'][1]+[CLAI.WORKER,'finish/local_audio_scope.py']))
+ROUTES[CLAI.KIND]={'chapter-local-audio-intent':(CLAI.gate,_clai_code)}
+# The existing chapter-local effects chain independently replays exactly
+# this source-only scope; legacy typed and global inputs remain distinct.
+for _k,_g in (('shot-plan','shots'),('sound-master','sound-master'),('approved-scene-local-effects-master','scene-local-effects-master'),('sound-worker-pcm','sound-worker-pcm'),('sound-worker-report','sound-worker-report'),('soundtrack','soundtrack')):
+    if _k in ROUTES and _g in ROUTES[_k]:
+        _fn,_files=ROUTES[_k][_g];ROUTES[_k][_g]=(_fn,list(dict.fromkeys(_files+_clai_code)))
 _tsgva_code=list(dict.fromkeys(_tsgva_code+_cgss_code+['assets/chapter_scene_ordinary_actor_binding.py']))
 ROUTES[TSGVA.KIND]={'global-visual-admission':(TSGVA.gate,_tsgva_code)}
 for _kind,_gate_key in (('plan-2','plan'),('metric-layout','layout'),('stage','stage')):

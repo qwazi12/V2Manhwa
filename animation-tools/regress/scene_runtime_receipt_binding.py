@@ -29,6 +29,8 @@ def kinds(mode,n):
         'chapter-scene-local-metric-work-orders':['chapter-scene-design-work-orders','approved-chapter-scene-actor-intrinsic-binding','approved-chapter-environment-documentary-binding']+(['approved-chapter-scene-prop-intrinsic-binding','approved-chapter-scene-narration-timing'] if n>1 else []),
         'approved-chapter-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-chapter-scene-actor-intrinsic-binding']+list(R.module('assets/chapter_scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-chapter-global-source-scope':['chapter-scene-local-metric-work-orders']+['approved-chapter-scene-runtime-plan']*n+['plan-2']*n,
+        'chapter-local-audio-work':['approved-chapter-global-source-scope','plan-2','audio-intent']+(['approved-chapter-scene-narration-timing'] if n>1 else []),
+        'approved-chapter-local-audio-intent':['approved-chapter-global-source-scope','plan-2','audio-intent']+(['approved-chapter-scene-narration-timing'] if n>1 else []),
         'chapter-global-audio-work':['approved-chapter-global-source-scope','audio-intent'],
         'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-chapter-global-state-admission':['approved-chapter-global-source-scope']+['approved-native-state-join']*n,
@@ -120,7 +122,7 @@ class Case:
             elif mode=='chapter-local-metric-scope':q.enter_context(patch.object(self.u,'registered',return_value=fixture))
             else:q.enter_context(patch.object(self.u,'derive',return_value=fixture))
             if mode in RUN.SCENE_ORDINARY_MOTION_MODES:q.enter_context(patch.object(self.u,'refresh_authority')) # inert receipt fixture only, actual source/physical authority deliberately absent
-            if mode in ('chapter-scene-narration-timing-request','approved-chapter-scene-narration-timing','approved-global-narrator-request','approved-global-original-narrator','approved-scene-global-audio-master'):
+            if mode in ('chapter-local-audio-work','approved-chapter-local-audio-intent','chapter-scene-narration-timing-request','approved-chapter-scene-narration-timing','approved-global-narrator-request','approved-global-original-narrator','approved-scene-global-audio-master'):
                 q.enter_context(patch.object(self.u,'preflight'))
             if mode=='approved-scene-global-audio-master':
                 q.enter_context(patch.object(self.u,'derive',return_value=self.u.W.canon(fixture)+b'\n'))

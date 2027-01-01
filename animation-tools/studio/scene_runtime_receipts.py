@@ -52,6 +52,7 @@ SPECS={
  'approved-chapter-scene-narration-timing':('narration/chapter_scene_narration_record.py',False,()),
  'approved-global-narrator-request':('narration/global_narrator_production.py',False,()),
  'approved-global-original-narrator':('narration/global_narrator_production.py',False,()),
+ 'approved-chapter-local-audio-intent':('finish/chapter_local_audio_intent.py',False,()),
  'chapter-local-audio-work':('finish/chapter_local_audio_work.py',True,()),
  'chapter-global-audio-work':('finish/chapter_global_audio_work.py',True,()),
  'approved-chapter-global-state-admission':('world/chapter_global_state_admission.py',False,()),

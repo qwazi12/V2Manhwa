@@ -235,6 +235,10 @@ def declaration(mode,sid,params):
         from finish import scene_runtime_sound_roster as A
         need(set(params)=={'output_id'},'exact runtime sound roster identity')
         return A.WORKER,'sound',[A.declaration(params['output_id'])]
+    if mode==RUN.CHAPTER_LOCAL_AUDIO_INTENT_MODE:
+        from finish import chapter_local_audio_intent as A
+        need(set(params)=={'output_id'},'exact approved chapter-local audio intent identity')
+        return A.WORKER,'sound',[A.declaration(params['output_id'])]
     if mode==RUN.CHAPTER_LOCAL_AUDIO_WORK_MODE:
         from finish import chapter_local_audio_work as A
         need(set(params)=={'output_id'},'exact canonical chapter-local audio work identity')
@@ -1209,7 +1213,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from finish import scene_runtime_sound_roster as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact all ordered runtime sound work roles required')
-        if mode==RUN.CHAPTER_LOCAL_AUDIO_WORK_MODE:
+        if mode in (RUN.CHAPTER_LOCAL_AUDIO_INTENT_MODE,RUN.CHAPTER_LOCAL_AUDIO_WORK_MODE):
             need(RUN.chapter_local_audio_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected,diagnostic=True),list(by.values()),selected,home) and set(selected)==available,'exact current chapter-local plan/source and original given audio intent/optional independently approved narrator')
         if mode==RUN.CHAPTER_GLOBAL_AUDIO_WORK_MODE:
             need(RUN.chapter_global_audio_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected,diagnostic=True),list(by.values()),selected,home) and set(selected)==available,'exact current canonical chapter source and original given audio intent')
