@@ -40,7 +40,7 @@ class Tests(unittest.TestCase):
         self.reg('stage','stage',stage);self.reg('motion','motion',M,['stage']);self.reg('roster','air-roster',roster,['stage']);self.reg('spec','air-spec',P,['roster']);self.reg('tracks',G.AIR_KIND,o,parents,True)
         return self.run_gate(G.AIR_KIND,G.air)
     def test_actor_control(self):
-        g,v=self.actor();self.assertEqual(v['verdict'],'NEEDS REVIEW',v);self.assertTrue(any(f['rule']=='WREC-ACT' and f['verdict']=='PASS' and f['entity']=='back' for f in v['evidence']));self.assertIn('NOT RUN',g['visual'])
+        g,v=self.actor();self.assertEqual(v['verdict'],'NEEDS REVIEW',v);self.assertTrue(any(f['rule']=='WREC-ACT' and f['verdict']=='NEEDS REVIEW' and f['entity']=='back' for f in v['evidence']));self.assertIn('NOT RUN',g['visual'])
     def test_other_cast(self):
         _,v=self.actor(lambda M,P,st,S,o,pp:S['characters'].pop());self.assertEqual(v['verdict'],'FAIL');self.assertIn('cast differs',v['evidence'][0]['observed'])
     def test_missing_plan_parent(self):

@@ -9,8 +9,8 @@ import hashlib,json,math,sys
 ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
-from grey3d.motion3_clock import MotionClock
-VERSION=RULES='world-record-5'
+from grey3d.motion3_clock import MotionClock, exact_index, rational
+VERSION=RULES='world-record-6'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
 ACT_RULE_IDS=frozenset(('ACT-00','ACT-02','ACT-03','ACT-04','ACT-05','ACT-06','ACT-PROP','ACT-VIS'))
 AIR_RULE_IDS=frozenset(('AIR3-00','AIR3-01','AIR3-03','AIR3-04','AIR3-05','AIR3-06'))
@@ -79,6 +79,52 @@ def lines(c,L,clock,expected):
         F.append(record(c,x['rule'],v,x['entity'],x['observed'],scope or [c.id],kind='measured' if scope else 'declared',unit='sample' if scope else 'item'))
     need(bool(F),'kernel returned no evidence')
     return F
+def source_actor_presence(m,S,artifact,story_id,story,stage,M,P,clock):
+    """Independently replay exact source clock, never assign existence by view.
+
+    A complete plan-2 carries the independently replayable symbolic state.
+    When a selected continuity ledger is supplied, it must be the exact
+    current plan's ledger too; a matching producer ledger is not enough.
+    Legacy roster-only diagnostics lack this source proof.
+    """
+    from plan import continuity_obligations as CO,schema as X
+    from world import continuity_record as CR
+    upstream=m._upstream(artifact)
+    ledgers=[(i,a,p) for i,(a,p) in S.items() if i in upstream and a['kind'] in (CR.LEDGER,CR.APPROVED_LEDGER,CR.SOURCE_REQUIREMENTS)]
+    if not any(k in story for k in ('plan_sha256','source','timing','presence','opening')):
+        need(not ledgers and S[artifact][0]['draft'],'source presence ledger/production track lacks exact sealed source plan')
+        return False
+    L=CO.derive(story)
+    for i,a,p in ledgers:
+        need(story_id in {r['id'] for r in a['parents']},'foreign selected actor source-continuity ledger '+i)
+        d=read(p)
+        if a['kind']==CR.SOURCE_REQUIREMENTS:
+            from finish import production_cels as PC
+            need(d==dict(format=CR.SOURCE_RULES,plan=PC.pin(S[story_id][0]),obligations=L,authority='SOURCE_WORLD_OBLIGATIONS_ONLY',production_release=False),'foreign/resealed selected source requirements '+i)
+        else:
+            need(CO.canon(d)==CO.canon(L),'selected actor source-continuity ledger differs from exact source plan '+i)
+    per=exact_index(clock.hz/rational(story['timing']['hz'],'source hz',positive=True),'native ticks per source frame')
+    need(per>0 and L['frames']*per==clock.terminal_i,'source/native actor presence clock mismatch')
+    need(MotionClock(stage['hz'],stage['samples_n'])==clock and stage['source']['plan_sha256']==story['plan_sha256'] and M['parents']['stage']==ACT.digest(stage),'source actor presence stage or motion differs from current plan/clock')
+    need([(q['id'],q['i']) for q in stage['shots']]==[(q['id'],[f*per for f in q['f']]) for q in story['shots']],'source actor presence shot clock differs')
+    clock.require_ticks(M['samples'])
+    cast=ACT.ids(P['cast'],'actor plan cast')
+    need(set(cast)==set(L['actors'])==set(M['presence']),'source actor presence identity roster differs')
+    terminal=X.View(story).state_at(L['frames'])['people']
+    for who,intervals in L['actors'].items():
+        expected=[];cursor=0
+        for r in intervals:
+            lo,hi=[x*per for x in r['f']]
+            need(lo==cursor and lo<hi<=clock.terminal_i and type(r['present']) is bool,'malformed actor source partition '+who)
+            expected.extend([r['present']]*(hi-lo));cursor=hi
+        need(cursor==clock.terminal_i and type(terminal[who]['present']) is bool,'source actor terminal presence missing '+who)
+        expected.append(terminal[who]['present'])
+        authored=ACT.partition(clock,cast[who]['lifecycle'],who+' source-bound actor lifecycle')
+        actual=ACT.partition(clock,M['presence'][who],who+' source-bound motion presence')
+        for k,want in enumerate(expected):
+            need(type(authored[k]['present']) is bool and authored[k]['present']==want and actual[k]['state']==('present' if want else 'absent') and (who in M['samples'][k]['actors'])==want,'source actor presence contradiction '+who+' native tick '+str(k))
+    return True
+
 def actors(c):
     try:
         m,S=snapshot(c);a=S[c.id][0];need(a['kind']==ACT_KIND,'wrong track kind')
@@ -103,11 +149,16 @@ def actors(c):
         need(story_id in m._upstream(plan_id) and stage_id in m._upstream(plan_id),'actor-state plan lacks story/stage lineage')
         need(stage_id in m._upstream(motion_id),'movement lacks exact stage lineage')
         clock=MotionClock(M['hz'],M['samples_n']);exact_scope(a,clock)
+        bound=source_actor_presence(m,S,c.id,story_id,story,stage,M,P,clock)
         F=lines(c,ACT.check(M,P,read(c.file),vis[1] if vis else None),clock,ACT_RULE_IDS)
         if not any(f['verdict']=='FAIL' for f in F) and any(f['rule']=='ACT-00' and f['verdict']=='PASS' for f in F):
             n=clock.samples_n
             for e in sorted(source_people|source_props|set(P['world_object_ids'])):
-                F.append(record(c,'WREC-ACT','PASS',e,'independent story/stage roster and complete native state track bound',[[0,n]]))
+                if e in source_people and not bound:
+                    F.append(record(c,'WREC-ACT','NEEDS REVIEW',e,'legacy roster-only diagnostic lacks exact source presence clock',[[0,n]],kind='proxy'))
+                else:
+                    why='independent source presence every native tick including terminal; exact state track bound' if e in source_people else 'independent story/stage roster and complete native state track bound'
+                    F.append(record(c,'WREC-ACT','PASS',e,why,[[0,n]]))
             F.append(record(c,'WREC-ACTV','NEEDS REVIEW',c.id,'current bound actor state and geometry require independent story/performance review; approving this stage does not approve finished image pixels',[[0,n]],kind='proxy'))
         need(snapshot(c)[1]==S,'world inputs changed while actor gate ran')
         return F
