@@ -107,7 +107,7 @@ class Tests(unittest.TestCase):
             for key in PTI.ROOTS:
                 path=g.h/(key+'.txt')
                 raw=('inert declaration '+key).encode()
-                path.write_bytes(raw)
+                path.write_text(raw.decode("utf-8"),encoding="utf-8")
                 tools[key]=dict(path=str(path),sha256=W.sha(raw))
             def source(label,ref,kind,*,given,department):
                 self.assertTrue(given)
