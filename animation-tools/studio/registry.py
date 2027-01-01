@@ -279,6 +279,7 @@ SUITES = {
     'sound_receiver_material':'regress/sound_receiver_material.py',
     'sound_contact_lifecycle':'regress/sound_contact_lifecycle.py',
     'sound_contact_owner':'regress/sound_contact_owner.py',
+    'sound_weather_fact':'regress/sound_weather_fact.py',
     'f_legacy_background_projection_work_order':'regress/f_legacy_background_projection_work_order.py',
     'f_environment_prop_set_state':'regress/f_environment_prop_set_state.py',
     'source_weather_evidence': 'regress/source_weather_evidence.py', 'precipitation_lineage': 'regress/precipitation_lineage.py',
