@@ -38,13 +38,39 @@ def _pinned_inputs(project,project_sha,scope,scope_sha,out,authorization,authori
 def preflight(project,project_sha,scope,scope_sha,out,authorization,authorization_sha,tools=None,tools_sha=None):
     p,raw,sraw,doc,pins,target,P,home=_pinned_inputs(project,project_sha,scope,scope_sha,out,authorization,authorization_sha,tools,tools_sha)
     contract=PC.examine(raw,sraw,scope_sha,policy=PL.POLICY,routes=GS.ROUTES,root=R.R,home=home)
-    need(contract['shape_complete'] and contract['contract'] is not None,'incomplete canonical production inventory; inspect production contract first')
+    from studio import character_raster_scope as CRS
+    replay=CRS.needs_replay(contract)
+    if replay:
+        CRS._roster(P,PC.scope_data(sraw,scope_sha,raw,P),contract)
+    else:
+        need(contract['shape_complete'] and contract['contract'] is not None,'incomplete canonical production inventory; inspect production contract first')
     # A full inventory identifies the work, not permission to start it.
     # The normal runner verifies every signed stage and rechecks every gate.
     mp=target/'manifest.json'
     need(mp.is_file() and not mp.is_symlink() and mp.resolve()==mp,'prepare and independently sign this exact source root first')
     m=Manifest(mp,project=P['name'],trust=SG.PINNED)
     grant=MA.verify(m,P,raw,doc,pins,R.coordinator_mode,R.MEDIA_MODES)
+    if replay:
+        expected=CRS.frontier(raw,sraw,scope_sha,P,R.R,home,PL.POLICY,GS.ROUTES,grant)
+        initial=(SG.digest(m.source_scope()),m.d['source']['event'])
+        proof,code=R.run(p,target,quiet=True,release=None,dag=None,approved_media=True,mux_tools=pins,
+                         media_authorization=doc,expected_project_sha=project_sha,
+                         _character_inventory_scope=(sraw,scope_sha))
+        CRS.require_replayed(proof,code,expected)
+        live=Manifest(mp,project=P['name'],trust=SG.PINNED)
+        need(initial==(SG.digest(live.source_scope()),live.d['source']['event']) and live.source_ok()
+             and grant==MA.verify(live,P,raw,doc,pins,R.coordinator_mode,R.MEDIA_MODES),
+             'changed registered source or grant during character inventory replay')
+        with MA.scope(doc,raw,pins,R.coordinator_mode,R.MEDIA_MODES,p):
+            contract=PC.examine(raw,sraw,scope_sha,policy=PL.POLICY,routes=GS.ROUTES,root=R.R,
+                                home=home,current_manifest=live)
+        need(contract['shape_complete'] and contract['contract'] is not None and not CRS.needs_replay(contract),
+             'current actor inventory, receipts and gates required before launch')
+        last=Manifest(mp,project=P['name'],trust=SG.PINNED)
+        need(initial==(SG.digest(last.source_scope()),last.d['source']['event']) and last.source_ok()
+             and last.d==live.d and pinned(scope,scope_sha,home)[1]==sraw
+             and PC.strict(pinned(authorization,authorization_sha,home)[1])==doc,
+             'character source or launch scope changed during proof')
     need(p.read_bytes()==raw,'project changed during launch preparation')
     return p,target,doc,pins,contract,grant
 

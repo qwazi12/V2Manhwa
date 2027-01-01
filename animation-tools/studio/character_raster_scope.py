@@ -252,9 +252,7 @@ def issues(project,scope,by,outs,selected,guards,bound,*,root=PC.ROOT,current_ma
         proof = None
         if current_manifest is not None:
             proof = _Evidence(current_manifest,project,scope,work,root,by,outs,selected,guards,bound,targets)
-        elif work['source_mode']!='typed-text':
-            return [fault(k,i,'Current signed chapter identity and reviewed design orders required.')
-                    for k,i,_ in targets]
+
     except (Exception,SystemExit):
         return [fault(k,i,'Current source, exact actor orders or registered raster evidence unavailable.')
                 for k,i,_ in targets]
@@ -269,6 +267,9 @@ def issues(project,scope,by,outs,selected,guards,bound,*,root=PC.ROOT,current_ma
         return _edges(rule,sid,rules,bound,owners,outs,selected,guards)
 
     faults,seen = [],set()
+    # Keep the chapter evidence fault alongside any static input faults.
+    if proof is None and work['source_mode']!='typed-text':
+        faults.extend(fault(k,i,CHAPTER_REQUIRED) for k,i,_ in targets)
     for key,sid,o in targets:
         try:
             rule = rules[key]
@@ -308,3 +309,81 @@ def issues(project,scope,by,outs,selected,guards,bound,*,root=PC.ROOT,current_ma
                            detail='Typed actor derivation only. Current job and receipt gates still required.',
                            hold=True))
     return faults
+
+# The ordinary runner can refresh earlier registered inputs under the same
+# exact signed graph. Static metadata cannot grant access to those records.
+CHAPTER_REQUIRED = 'Current signed chapter identity and reviewed design orders required.'
+
+
+def needs_replay(report):
+    """Recognize only the specific unresolved identity check. Nothing else."""
+    return any(r['code']=='LIVE_CHARACTER_RASTER_UNPROVEN' for r in report['holds']) or any(
+        r['code']=='FOREIGN_CHARACTER_SCOPE' and r['detail']==CHAPTER_REQUIRED
+        for r in report['structural_faults'])
+
+
+def _roster(project,scope,report):
+    """Select only canonical parent stages. Other static faults stop before any replay."""
+    pending = report['structural_faults']
+    need(needs_replay(report) and scope['character_mode']=='native-generated' and
+         all(r['code']=='FOREIGN_CHARACTER_SCOPE' and r['detail']==CHAPTER_REQUIRED for r in pending),
+         'only current native character evidence can be replayed')
+    by = {s['id']:s for s in project['stages']}
+    binding = scope['bindings']
+    targets = {(key,sid) for key,stages in binding.items() if '@' in key
+               for sid in stages if any(o['kind'] in NC.ART_DRAW_KINDS for o in by[sid].get('makes',[]))}
+    need(targets and len(by)==len(project['stages']) and len(targets)==len({s for _,s in targets}),
+         'empty, missing or duplicated character raster stage')
+    if scope['source_mode']=='chapter-package':
+        need(len(pending)==len(targets) and {(r['role'],r['stage']) for r in pending}==targets,
+             'different chapter identity proof required')
+    else:
+        need(scope['source_mode']=='typed-text' and not pending and report['shape_complete'] is True
+             and report['contract'] is not None,'incomplete typed character contract')
+    expected = {s for _,s in targets}
+    need(expected=={sid for sid,st in by.items() if any(o['kind'] in NC.ART_DRAW_KINDS
+                                                       for o in st.get('makes',[]))},
+         'unbound character raster declaration')
+    return expected
+
+
+def frontier(raw,sraw,scope_sha,project,root,home,policy,routes,grant):
+    """Compute the actor-only replay from pinned declarations, never a caller stage list."""
+    from studio import media_authority as MA
+    need(PC.strict(raw)==project and grant['project_sha256']==PC.sha(raw),
+         'stale character replay project')
+    scope = PC.scope_data(sraw,scope_sha,raw,project)
+    report = PC.examine(raw,sraw,scope_sha,policy=policy,routes=routes,root=root,home=home)
+    targets = _roster(project,scope,report)
+    by,out,_,anc,selected,guards = PC.project_structure(project,policy,root,home)
+    # Include all the actual registered design deliveries, layers and masks.
+    # They must already exist. No producer is allowed to repair a stale stage here.
+    visited = targets | set().union(*(anc[i] for i in targets))
+    need(all(len(scope['bindings'].get(k,[]))==1 and scope['bindings'][k][0] in visited
+             for k in (*B.BASE,'source-normalized','reading-comparison')),
+         'raster ancestry missing source, plan or design work')
+    from studio import character_code_guards as CG
+    for i in visited:
+        st = by[i]
+        need(not st.get('diagnostic'),'draft character replay is forbidden')
+        if 'run' in st:
+            CG._worker(st)
+    covered = {s['id']:s for s in grant['stages']}
+    private = [i for i in visited if 'run' in by[i] and RUN.media_stage(by[i])]
+    want = MA.roster(project,private,RUN.coordinator_mode,RUN.MEDIA_MODES)
+    need(len(covered)==len(grant['stages']) and all(covered.get(s['id'])==s for s in want),
+         'private actor proof outside current authorized stages')
+    return frozenset(visited)
+
+
+def require_replayed(report,code,expected):
+    """A replay deliberately stops with release blocked. Require exact terminal rows."""
+    rows = report['stages']
+    need(code==3 and report.get('character_inventory_replay') is True
+         and report.get('blank_inventory_replay') is False and report.get('frontier_complete') is True
+         and report.get('producer_invoked') is False and 'released' in report and report['released'] is None
+         and report['release']['blocked'] is True and report['release']['source_authorised'] is True
+         and report['release']['problems']==[] and expected and len(rows)==len(expected)
+         and {r['stage'] for r in rows}==set(expected)
+         and all(r['state'] in ('CURRENT','REGISTERED') and not r['draft'] and r['attempts']==0
+                 and not r['why'] for r in rows),'incomplete or stale current character evidence replay')
