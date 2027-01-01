@@ -100,6 +100,7 @@ class Tests(unittest.TestCase):
             def put(i,k,d,parents=()):
                 f=h/(i+'.json');f.write_bytes(A.W.canon(d)+b'\n');m.register(i,k,f.name,parents=parents);return A.PC.pin(m.d['artifacts'][i])
             p=put('plan','plan-2',P);s=put('stage','stage',S,['plan'])
+            p=A.SI.target('plan','plan-2',p['version'],P);s=A.SI.target('stage','stage',s['version'],S)
             refs={oid:put('mat-'+str(n),'data',doc) for n,(oid,doc) in enumerate(materials.items())};pp=put('path','data',path)
             d=dict(format=A.PACKET,capture_class='SYNTHETIC_NUMERIC',project_identity=m.source_scope()['identity'],plan=p,stage=s,materials=refs,path=pp,motion_commitment=A.SBA.commitment(M),author='author',author_statement=None,approval=None)
             def sign(f,who):return signed(f,people[who],'2026-12-31T00:00:00Z',uuid.uuid4().hex)
@@ -126,6 +127,78 @@ class Tests(unittest.TestCase):
             rec['packet']=(m.file('packet'),m.d['artifacts']['packet'])
             with self.assertRaisesRegex(A.PC.Hold,'disposable fixture trust'):A.review_scope(m,c,rec,['plan','stage'],guards)
             self.assertFalse(m.source_ok())
+    def test_registered_stable_world_source_intent_two_native_scenes(self):
+        from unittest.mock import patch
+        from regress import approved_native as NativeFixture
+        from motion import approved_native as N,layout_approved as L,layout_requirements_record as MR
+        from studio import native_gates as NG
+        from character.common import signed
+        import signer as SG
+        cases=(dict(text='A courier walks along a path.',actors={'courier':('tall',0,0,0)},props={},route=('path',0,.4)),
+               dict(text='In a hallway, a clerk waits.',actors={'clerk':('small',0,0,0)},props={}))
+        for case in cases:
+            # Simulated upstream art standing ONLY. Actual current adaptive
+            # source/plan/stage replay and disposable signed roots are real.
+            with patch.object(L.PC,'approved'),patch.object(L,'rig_guard'),patch.object(L,'current_actor_bindings',return_value=[]):
+                m,project,put,stage,rigs,sheets,arts=NativeFixture.Tests.fixture(self,case,wait=True)
+                old=stage(N,N.STAGE,'stage',['plan','layout'],[])
+                self.assertEqual(NG.stage(old)[0]['verdict'],'PASS',NG.stage(old))
+                prev=A.PC.pin(m.d['artifacts']['stage']);raw=old.file.read_bytes();old_event=m.d['source']['event']
+                P=L.CEL.read(m.file('plan'));S0=L.CEL.read(old.file)
+                owner=SG.Signer(m.root.parent/'keys-temp'/'keys'/'fixture-owner','fixture-owner')
+                reviewer=SG.Signer(m.root.parent/'keys-temp'/'keys'/'fixture-reviewer','fixture-reviewer')
+                wanted=copy.deepcopy(A.PC.selected(m.d['artifacts']['review']))
+                refs={}
+                for n,obj in enumerate(S0['objects']):
+                    i='world-source-material-'+str(n);put(i,'data',dict(format=A.MATERIAL,capture_class='SYNTHETIC_NUMERIC',object=obj['id'],fixture_note='structural intent only; NO measurement or material authority'));refs[obj['id']]=A.PC.pin(m.d['artifacts'][i])
+                put('world-source-path','data',dict(format=A.PATH_SOURCE,capture_class='SYNTHETIC_NUMERIC',fixture_note='structural intent only; no continuous measurement'))
+                d=dict(format=A.PACKET,capture_class='SYNTHETIC_NUMERIC',project_identity=m.source_scope()['identity'],
+                       plan=A.SI.target('plan','plan-2',m.d['artifacts']['plan']['version'],P),
+                       stage=A.SI.target('stage','stage',prev['version']+1,S0),materials=refs,
+                       path=A.PC.pin(m.d['artifacts']['world-source-path']),motion_commitment='a'*64,
+                       author='fixture-owner',author_statement=None,approval=None)
+                def sign(f,person):return signed(f,person,'2026-12-31T00:00:00Z',uuid.uuid4().hex)
+                d['author_statement']=sign(A.author_facts(d,m.project,d['stage']),owner)
+                d['approval']=sign(A.reviewer_facts(d,m.project,d['stage']),reviewer)
+                put('world-source-packet','data',d)
+                self.assertFalse(m.source_ok())
+                m.source('disposable source renewal for world semantic intent controls only',True,owner)
+                self.assertTrue(m.source_ok());self.assertNotEqual(old_event,m.d['source']['event'])
+                self.assertEqual(NG.stage(old)[0]['verdict'],'FAIL')
+                stage(MR,MR.REQUEST,'metric-work',['story','plan','src-record'],[])
+                stage(MR,MR.CANDIDATE,'metric-candidate',['metric-work',*wanted],arts)
+                rev=stage(L,L.REVIEW,'review',wanted,arts);rd=L.CEL.read(rev.file)
+                for gate,rule,who in [(L.OWNER,L.OWNER_RULE,owner),(L.REVIEWER,L.SRC_RULE,reviewer)]:m.record('review',gate,'PASS',L.decision(gate,rd),rule,by=who)
+                stage(L,L.CONSTRAINT,'constraints',['review','plan',*rigs],arts)
+                stage(L,L.LAYOUT,'layout',['constraints','plan',*rigs],[*arts,'metric-candidate'])
+                now=stage(N,N.STAGE,'stage',['plan','layout'],[])
+                self.assertEqual(NG.stage(now)[0]['verdict'],'PASS',NG.stage(now))
+                current=A.PC.pin(m.d['artifacts']['stage'])
+                self.assertEqual(raw,now.file.read_bytes());self.assertNotEqual(prev['fp'],current['fp'])
+                self.assertEqual(current['version'],d['stage']['version'])
+                direct=['plan','layout','stage',*rigs,*sheets,*arts,'segment-model']
+                guards=['world-source-packet','world-source-path',*[q['id'] for q in refs.values()]]
+                live,c,rec=N.TREE.selected_tree(m,ROOT,project,direct,guards)
+                self.assertEqual(A.guard_roster(rec,guards),set(guards))
+                for i in guards:A.SBA.approved_source_root(live,rec,i)
+                bind=A.current_intent_binding(live,c,rec,direct,guards,'world-source-packet')
+                self.assertEqual(bind['actual_stage'],current);self.assertEqual(bind['actual_plan'],A.PC.pin(m.d['artifacts']['plan']))
+                self.assertEqual(bind['actual_layout'],A.PC.pin(m.d['artifacts']['layout']))
+                self.assertEqual(bind['source_event'],m.d['source']['event'])
+                self.assertNotEqual(A.SI.signing_target(d['stage'])['fp'],current['fp'])
+                self.assertTrue(A.verify_signers(d,m.project,d['stage'],m.trust,{},m.d['source']['key_id']))
+                # Structural binding and fixture signatures must not confer
+                # real material or measurement authorization.
+                with self.assertRaisesRegex(A.PC.Hold,'synthetic'):A.review_scope(live,c,rec,direct,guards)
+                for old_pin in (prev,current):
+                    with self.assertRaises(ValueError):A.verify_signers(d,m.project,old_pin,m.trust,{},m.d['source']['key_id'])
+                put('foreign-stage','stage',now.file.read_bytes(),['plan','layout'])
+                foreign=['foreign-stage' if i=='stage' else i for i in direct]
+                ll,cc,rr=N.TREE.selected_tree(m,ROOT,project,foreign,guards)
+                with self.assertRaisesRegex(ValueError,'not exact direct selected'):A.current_intent_binding(ll,cc,rr,foreign,guards,'world-source-packet')
+                put('old-world-packet','data',dict(d,format=A.LEGACY_PACKET,stage=prev));oldrec={'old-world-packet':(m.file('old-world-packet'),m.d['artifacts']['old-world-packet'])}
+                with self.assertRaisesRegex(ValueError,'obsolete'):A.guard_roster(oldrec,['old-world-packet'])
+                print('WORLD SOURCE STABLE',case['text'],prev['version'],current['version'],prev['sha256']==current['sha256'],prev['fp']!=current['fp'],flush=True)
     def test_exact_material_and_path_negative_controls(self):
         P,S,M,mat,path=self.controls[1];expected=A.SBA.commitment(M);oid=next(iter(mat));face=mat[oid]['faces'][0]['surface']['id']
         for fault in ('missing-object','missing-face','wrong-material','geometry','support','path-gap','path-clock','path-origin','commitment','unknown','fake-measured'):

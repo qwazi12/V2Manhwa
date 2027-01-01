@@ -1,7 +1,8 @@
 """Independent source documentary finite world/material/path calibration.
 
-Pre-motion guard binds exact stage/source plan and independently anticipated
-native motion commitment, eliminating motion→approval cycles. After actual
+Pre-motion guard binds stable intended plan/stage semantic content and independently
+anticipated native motion, eliminating source-grant/graph-fingerprint cycles.
+The live verifier independently replays and binds the current full manifest pins. After actual
 motion, reconstruct all finite world geometry and exact continuous rigid
 model bounds. Measured source outer/path errors are explicit; a numeric
 clearance candidate is NOT proof of contact, actual actor material or force.
@@ -9,7 +10,7 @@ No material, friction, load, opacity or instrument facts are fabricated.
 """
 import math
 import numpy as np
-from world import swept_body_authority as SBA,background_plan as B,prop_continuity as PCW,geometry_roles as GR
+from world import swept_body_authority as SBA,background_plan as B,prop_continuity as PCW,geometry_roles as GR,swept_source_intent as SI
 from gates import swept_world_support as SWW
 from finish import production_cels as PC
 from motion import worker as W
@@ -17,8 +18,8 @@ from plan import schema as PS
 from grey3d.motion3_clock import MotionClock,exact_index,rational
 from studio import signer as SG,source_review_identity as SRI
 
-PACKET='swept-world-source-review-1';MATERIAL='swept-world-material-source-1';PATH_SOURCE='swept-world-path-source-1'
-RULES='swept-world-calibration-1';NUMERIC='swept-world-calibrated-geometry-1';WORKER='world/swept_world_authority.py'
+PACKET='swept-world-source-review-2';LEGACY_PACKET='swept-world-source-review-1';MATERIAL='swept-world-material-source-1';PATH_SOURCE='swept-world-path-source-1'
+RULES='swept-world-calibration-2';NUMERIC='swept-world-calibrated-geometry-1';WORKER='world/swept_world_authority.py'
 INTERPOLANT='SHORTEST_RIGID_OBJECT_QUATERNION_LINEAR_ORIGIN_DEFINED_MODEL_ONLY'
 need=PC.need;wait=PC.wait
 def digest(x):return W.sha(W.canon(x))
@@ -171,11 +172,17 @@ def numeric(P,S,M,materials,path,*,capture):
         capture_class=capture,numeric_geometry_outer_bound_contract_verified=True,numeric_path_bound_contract_verified=True,real_measurement_authority=False,
         actual_body_world_clearance=False,actual_contact_material_approved=False,actual_friction_load_opacity_approved=False,production_release=False)
 
+def signing_subject(d,stage):
+    need(d.get('format')==PACKET and same(d.get('stage'),stage),'world source signature requires current stable semantic stage intent, not old artifact pin')
+    return SI.signing_target(stage)
+
 def author_facts(d,project,stage):
-    return SG.facts(action='author-swept-world-finite-material-and-path-calibration',project=project,artifact=stage['id'],version=stage['version'],fingerprint=stage['fp'],sha256=stage['sha256'],gate='swept-world-support',rule_version=RULES,unit='object',units=sorted(d['materials']),decision='authored-exact-independent-finite-material-and-rigid-path-reference-roster',evidence=digest({k:v for k,v in d.items() if k not in ('author_statement','approval')}))
+    subject=signing_subject(d,stage)
+    return SG.facts(action='author-swept-world-finite-material-and-path-semantic-intent',project=project,artifact=subject['id'],version=subject['version'],fingerprint=subject['fp'],sha256=subject['sha256'],gate='swept-world-support',rule_version=RULES,unit='object',units=sorted(d['materials']),decision='authored-independent-finite-material-and-rigid-path-reference-roster-on-stable-intended-stage-semantics',evidence=digest({k:v for k,v in d.items() if k not in ('author_statement','approval')}))
 
 def reviewer_facts(d,project,stage):
-    return SG.facts(action='review-swept-world-finite-material-and-path-calibration',project=project,artifact=stage['id'],version=stage['version'],fingerprint=stage['fp'],sha256=stage['sha256'],gate='swept-world-support',rule_version=RULES,unit='object',units=sorted(d['materials']),decision='independently-reviewed-exact-finite-material-and-rigid-path-reference-roster',evidence=digest({k:v for k,v in d.items() if k!='approval'}))
+    subject=signing_subject(d,stage)
+    return SG.facts(action='review-swept-world-finite-material-and-path-semantic-intent',project=project,artifact=subject['id'],version=subject['version'],fingerprint=subject['fp'],sha256=subject['sha256'],gate='swept-world-support',rule_version=RULES,unit='object',units=sorted(d['materials']),decision='independently-reviewed-finite-material-and-rigid-path-reference-roster-on-stable-intended-stage-semantics',evidence=digest({k:v for k,v in d.items() if k!='approval'}))
 
 def verify_signers(d,project,stage,trust,ledger,source_owner_key):
     from character.common import signature_problem
@@ -194,12 +201,21 @@ def guard_roster(rec,guards):
     for i in guards:
         if rec[i][1]['kind']=='data' and rec[i][0].suffix=='.json':
             d=SBA.data(rec,i)
-            if isinstance(d,dict) and d.get('format')==PACKET:packets.append((i,d))
+            if isinstance(d,dict):
+                need(d.get('format')!=LEGACY_PACKET,'obsolete artifact-fingerprint signed world packet; fresh semantic-intent review required')
+                if d.get('format')==PACKET:packets.append((i,d))
     if not packets:return set()
     need(len(packets)==1,'duplicate swept world source review packet')
     i,d=packets[0];ids=[i,d['path']['id'],*[r['id'] for r in d['materials'].values()]]
     need(len(ids)==len(set(ids)) and set(ids)<=set(guards),'missing/aliased/selected-not-guard-only finite world documentary source')
     return set(ids)
+
+def current_intent_binding(m,c,rec,direct,guards,packet_id,*,result_id=None):
+    """Structural source semantic binding (not source material/reviewer approval).
+    Shared helper verifies current owner root plus current independent adaptive
+    stage replay. No old signature/manifest fingerprint is reused.
+    """
+    return SI.bind(m,c,rec,direct,guards,packet_id,expected_format=PACKET,result_id=result_id)
 
 def review_scope(m,c,rec,direct,guards,*,result_id=None):
     """Exact source-only guard for an actual native solve. No packet means
@@ -216,9 +232,10 @@ def review_scope(m,c,rec,direct,guards,*,result_id=None):
     wait(m.trust.resolve()==SG.PINNED.resolve(),'disposable fixture trust cannot authorize actual finite world source calibration')
     wait(m.source_ok(),'current owner source scope required')
     need(same(d['project_identity'],m.source_scope()['identity']),'foreign exact source world project')
-    p=SBA.current_id(rec,d['plan'],'plan-2',direct);s=SBA.current_id(rec,d['stage'],'stage',direct)
-    P,S=SBA.data(rec,p),SBA.data(rec,s);stage=rec[s][1]
-    need(p in PC.selected(stage),'exact current selected source plan/stage missing')
+    binding=current_intent_binding(m,c,rec,direct,guards,i,result_id=result_id)
+    p=binding['actual_plan']['id'];s=binding['actual_stage']['id']
+    P,S=SBA.data(rec,p),SBA.data(rec,s)
+    need(binding['actual_plan']==PC.pin(rec[p][1]) and binding['actual_stage']==PC.pin(rec[s][1]),'current exact plan/stage runtime pins differ')
     for j in roster:
         SBA.approved_source_root(m,rec,j)
         need(result_id is None or result_id not in m._all_upstream(j),'cyclic world material/path source self-proof')
@@ -236,9 +253,9 @@ def review_scope(m,c,rec,direct,guards,*,result_id=None):
         hits=[j for j in ancestry if j in rec and rec[j][1]['sha256']==h and rec[j][1]['kind']=='data' and not rec[j][1]['draft']]
         wait(len(hits)==1,'native prop material source bytes absent/ambiguous in exact selected ancestry '+prop['id'])
         source_materials+=hits
-    verify_signers(d,m.project,stage,m.trust,m.ledger(),m.d['source']['key_id'])
+    verify_signers(d,m.project,d['stage'],m.trust,m.ledger(),m.d['source']['key_id'])
     PC.approved(c,m,list(dict.fromkeys([p,s,*sorted(roster),*source_materials])))
-    return dict(plan=P,stage=S,materials=materials,path=path,expected_motion=d['motion_commitment'],packet_sha256=rec[i][1]['sha256'],guard_ids=sorted(roster),record_scope=rec)
+    return dict(plan=P,stage=S,materials=materials,path=path,expected_motion=d['motion_commitment'],packet_sha256=rec[i][1]['sha256'],guard_ids=sorted(roster),record_scope=rec,actual_target=binding)
 
 def live_review(c):
     from manifest import Manifest
@@ -258,12 +275,12 @@ def actual_scope(c,M,authority):
     a later independent calibrated pair clearance checker must consume the
     per-shape exact outer Hausdorff error bounds and preserve prior failures.
     """
-    now=live_review(c);wait(now is not None and now['packet_sha256']==authority['packet_sha256'] and now['record_scope']==authority['record_scope'],'current independent world authority absent/changed')
+    now=live_review(c);wait(now is not None and now['packet_sha256']==authority['packet_sha256'] and now['record_scope']==authority['record_scope'] and now['actual_target']==authority['actual_target'],'current independent world authority absent/changed')
     need(SBA.commitment(M)==now['expected_motion'],'actual native motion differs from independently anticipated rigid path')
     need(same(M,SBA.data(now['record_scope'],c.id)),'actual world motion not current registered bytes')
     numeric_result=numeric(now['plan'],now['stage'],M,now['materials'],now['path'],capture='INDEPENDENT_MEASURED')
-    latest=live_review(c);need(latest is not None and latest['packet_sha256']==now['packet_sha256'] and latest['record_scope']==now['record_scope'],'world source changed during exact numeric calibration')
-    return dict(numeric_result,source_review_sha256=now['packet_sha256'],documentary_authority_verified=True)
+    latest=live_review(c);need(latest is not None and latest['packet_sha256']==now['packet_sha256'] and latest['record_scope']==now['record_scope'] and latest['actual_target']==now['actual_target'],'world source changed during exact numeric calibration')
+    return dict(numeric_result,source_review_sha256=now['packet_sha256'],documentary_authority_verified=True,actual_target=now['actual_target'])
 
 class WorldBounds:
     """Exact canonical numerical per-interval bounds for both SWW and SWO.
