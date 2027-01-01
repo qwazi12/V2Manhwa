@@ -1850,9 +1850,29 @@
         {
           "department": "drawing",
           "kinds": {
-            "provider-command": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p24",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/art-provider-command-input": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "variants": [
+        {
+          "department": "drawing",
+          "kinds": {
+            "provider-command": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p24",
           "rate": null,
@@ -1868,9 +1888,29 @@
         {
           "department": "drawing",
           "kinds": {
-            "provider-config": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p24",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/art-provider-config-input": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "variants": [
+        {
+          "department": "drawing",
+          "kinds": {
+            "provider-config": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p24",
           "rate": null,
@@ -1886,9 +1926,29 @@
         {
           "department": "drawing",
           "kinds": {
-            "provider-executable": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p24",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/art-provider-executable-input": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "variants": [
+        {
+          "department": "drawing",
+          "kinds": {
+            "provider-executable": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p24",
           "rate": null,
@@ -1904,9 +1964,29 @@
         {
           "department": "drawing",
           "kinds": {
-            "provider-model": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p24",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/art-provider-model-input": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "variants": [
+        {
+          "department": "drawing",
+          "kinds": {
+            "provider-model": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p24",
           "rate": null,
@@ -4148,9 +4228,29 @@
         {
           "department": "character-design",
           "kinds": {
-            "provider-command": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p02",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/design-tool-provider-command-input": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open",
+      "variants": [
+        {
+          "department": "character-design",
+          "kinds": {
+            "provider-command": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p02",
           "rate": null,
@@ -4166,9 +4266,29 @@
         {
           "department": "character-design",
           "kinds": {
-            "provider-config": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p02",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/design-tool-provider-config-input": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open",
+      "variants": [
+        {
+          "department": "character-design",
+          "kinds": {
+            "provider-config": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p02",
           "rate": null,
@@ -4184,9 +4304,29 @@
         {
           "department": "character-design",
           "kinds": {
-            "provider-executable": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p02",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/design-tool-provider-executable-input": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open",
+      "variants": [
+        {
+          "department": "character-design",
+          "kinds": {
+            "provider-executable": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p02",
           "rate": null,
@@ -4202,9 +4342,29 @@
         {
           "department": "character-design",
           "kinds": {
-            "provider-model": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p02",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/design-tool-provider-model-input": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open",
+      "variants": [
+        {
+          "department": "character-design",
+          "kinds": {
+            "provider-model": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p02",
           "rate": null,
@@ -5116,9 +5276,42 @@
         {
           "department": "background",
           "kinds": {
-            "provider-command": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p09",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        },
+        {
+          "department": "background",
+          "kinds": {
+            "provider-tool-validation": 1
+          },
+          "mode": "production",
+          "optional": true,
+          "profiles": "p12",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/environment-tool-provider-command-input": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "variants": [
+        {
+          "department": "background",
+          "kinds": {
+            "provider-command": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p09",
           "rate": null,
@@ -5129,7 +5322,7 @@
           "kinds": {
             "provider-command": 1
           },
-          "mode": "production",
+          "mode": "source",
           "optional": true,
           "profiles": "p12",
           "rate": null,
@@ -5145,9 +5338,42 @@
         {
           "department": "background",
           "kinds": {
-            "provider-model": 1
+            "provider-tool-validation": 1
           },
           "mode": "production",
+          "optional": false,
+          "profiles": "p09",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        },
+        {
+          "department": "background",
+          "kinds": {
+            "provider-tool-validation": 1
+          },
+          "mode": "production",
+          "optional": true,
+          "profiles": "p12",
+          "rate": null,
+          "workers": [
+            "studio/provider_tool_validation.py"
+          ]
+        }
+      ]
+    },
+    "role/environment-tool-provider-model-input": {
+      "owner": "Scenes",
+      "stage": 2,
+      "state": "open",
+      "variants": [
+        {
+          "department": "background",
+          "kinds": {
+            "provider-model": 1
+          },
+          "mode": "source",
           "optional": false,
           "profiles": "p09",
           "rate": null,
@@ -5158,7 +5384,7 @@
           "kinds": {
             "provider-model": 1
           },
-          "mode": "production",
+          "mode": "source",
           "optional": true,
           "profiles": "p12",
           "rate": null,

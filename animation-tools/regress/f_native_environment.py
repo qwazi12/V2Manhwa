@@ -45,8 +45,11 @@ class Tests(unittest.TestCase):
             self.assertEqual(P.expected_coordinator('background-catalog',character_mode=mode),'environment-plate-catalog')
             self.assertEqual(P.expected_coordinator('background-observation',character_mode=mode),'native-background-observation')
             self.assertIn('environment-art-work-orders',q['background-observation'].direct)
-            self.assertIn('environment-tool-provider-model',q['environment-provider-request'].direct)
-            self.assertIn('environment-tool-provider-command',q['environment-provider-request'].direct)
+            for k in ('environment-tool-provider-model','environment-tool-provider-command'):
+                self.assertIn(k+'-input',q['environment-provider-request'].direct)
+                self.assertIn(k,q['environment-provider-request'].guard_direct)
+                self.assertEqual(q[k].direct,(k+'-input',))
+            self.assertNotIn('art-provider-command-input',q['environment-provider-request'].direct)
             self.assertNotIn('art-provider-command',q['environment-provider-request'].direct)
             self.assertIn('environment-art-work-orders',q['environment-provider-request'].direct)
             self.assertTrue(q['environment-art-jobs'].many)

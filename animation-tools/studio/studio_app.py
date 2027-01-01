@@ -72,7 +72,11 @@ def verify_data_graph(project):
         need(mode not in RUN.GENERATED_PRIVATE_MODES,'actual generated source observations and recipe pixel checks require signed media stage')
         need(mode not in RUN.POSE_ACQUISITION_MODES+RUN.AMODAL_INTAKE_MODES+RUN.HISTORICAL_CHAR_MODES+RUN.HISTORICAL_OBSERVATION_MODES+RUN.GENERATED_PRIVATE_MODES+RUN.CEL_PRIVATE_MODES+RUN.NATIVE_RENDER_EVIDENCE_MODES+(RUN.HISTORICAL_READOPT_MODE,),'pose acquisition including private embedded media JSON requires signed media run only')
         need(mode not in RUN.PRIVATE_SOURCE_READ_MODES+RUN.PREVIEW_TECH_MEDIA,'environment rank stage reads or writes actual raster bytes; signed media run only')
-        if mode==RUN.METRIC_SOURCE_MODES[0]:
+        if mode==RUN.PROVIDER_TOOL_MODE:
+            from studio import provider_tool_validation as V
+            try:V.validate_inputs(st,project['stages'],st['inputs'],None)
+            except (ValueError,KeyError,TypeError) as error:raise Held('invalid tool proof: '+str(error)) from error
+        elif mode==RUN.METRIC_SOURCE_MODES[0]:
             from studio import typed_stage_requests as TS
             by={s['id']:s for s in project['stages']}
             need(len(by)==len(project['stages']),'repeated typed stage')

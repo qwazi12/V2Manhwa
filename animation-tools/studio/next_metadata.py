@@ -150,7 +150,7 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     from studio import design_work_inputs as DWI
     DWI.verify(p,s,home,by,out,manifest=manifest)
     from studio import provider_stage_requests as PS
-    rows=PS.enrich(p,s,req,graph,rows,manifest=manifest)
+    rows=PS.enrich(p,s,req,graph,rows,manifest=manifest,home=home)
     return dict(format=RULES,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,roles=rows,authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
 
 def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32,manifest=None):
