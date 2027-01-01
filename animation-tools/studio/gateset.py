@@ -120,7 +120,8 @@ from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW,mouth_frame_proof as MFP,mouth_coverage as MCV,mouth_source_requirements as MSR
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from finish import native_effect_work as NEW, native_effect_geometry as NEG
+from finish import native_effect_work as NEW
+from finish import native_effect_material as NEM, native_effect_geometry as NEG
 from render import native_optical_recipe as NOR, native_optical_proof as NOP, native_optical_consumer as NCR, optical_successor as OSP
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC, environment_frame_plan as EFP, environment_rank_layers as ERL, environment_rank_consumer as ERC, actor_shadow as ASG
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
@@ -302,7 +303,7 @@ ROUTES={
  NOP.RECEIVER:{'independent-optical-receiver':(NOP.receiver_gate,NOPCODE)},
  NOR.KIND:{'native-optical-recipe':(NOR.gate,NORCODE)},
  NEG.KIND:{'effect-geometry':(NEG.gate,NEGCODE)},
- NEW.KIND:{'native-effect-work':(NEW.gate,NEWCODE)},
+ NEW.KIND:{'native-effect-work':(NEW.gate,NEWCODE),'source-material':(NEM.gate,NEWCODE+WSPCODE+[NEM.WORKER])},
  ASG.KIND:{'actor-shadow-geometry':(ASG.gate,ASGCODE)},
  ERC.RASTER:{'environment-rank-raster':(ERC.raster_gate,ERCCODE)},
  ERC.LEDGER:{'environment-rank-ledger':(ERC.gate,ERCCODE)},

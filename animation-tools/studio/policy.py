@@ -25,6 +25,7 @@ from motion import narrator_disposition as ND,native_turn_record as NTURN,elevat
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
+from finish import native_effect_material as NEM
 from finish import native_effect_work as NEW, native_effect_geometry as NEG
 from render import native_optical_recipe as NOR, native_optical_proof as NOP, native_optical_consumer as NCR, optical_successor as OSP
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC, environment_frame_plan as EFP, environment_rank_layers as ERL, environment_rank_consumer as ERC, actor_shadow as ASG
@@ -170,7 +171,7 @@ POLICY=dict(
   NOP.RECEIVER:{'independent-optical-receiver':NOP.RULES},
   NOR.KIND:{'native-optical-recipe':NOR.RULES,'effect-visual':'not-built','rank-consumer':'not-built'},
   NEG.KIND:{'effect-geometry':NEG.RULES,'effect-visual':'not-built','rank-consumer':'not-built'},
-  NEW.KIND:{'native-effect-work':NEW.RULES,'effect-visual':'not-built','source-material':'not-built'},
+  NEW.KIND:{'native-effect-work':NEW.RULES,'effect-visual':'not-built','source-material':NEM.RULES},
   ASG.KIND:{'actor-shadow-geometry':ASG.RULES,'physical-light':'not-built','costume-shadow':'not-built'},
   ERC.RASTER:{'environment-rank-raster':ERC.RULES,'production-depth':'not-built'},
   ERC.LEDGER:{'environment-rank-ledger':ERC.RULES,'production-depth':'not-built'},
