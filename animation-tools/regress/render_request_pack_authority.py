@@ -81,6 +81,34 @@ class Tests(unittest.TestCase):
         for x in rows:x.pop('finding',None)
         self.m.record('a-pack','visual-art','NEEDS REVIEW',rows,rule_version=rv,tool='test-only changed exact upstream visual scope')
         with self.assertRaises(Q.Refused):Q.build(self.m,self.policy,self.roles)
+    def review_with(self,reviewer):
+        # Change finding identity so the original fixture reviewer resolution
+        # no longer applies, then issue a genuine disposable signed review.
+        rv=PAV.RULES;v=self.m.verdict('a-pack','visual-art',rv);rows=copy.deepcopy(v['evidence'])
+        next(x for x in rows if x['rule']=='PAV-02')['units']=['new-visual-review-unit']
+        for x in rows:x.pop('finding',None)
+        self.m.record('a-pack','visual-art','NEEDS REVIEW',rows,rule_version=rv,tool='test-only changed exact upstream visual scope')
+        q=next(x for x in self.m.verdict('a-pack','visual-art',rv)['evidence'] if x['rule']=='PAV-02');self.m.resolve('a-pack','visual-art',q['finding'],reviewer,'disposable fixture metadata review','test only; no actual art',rv)
+        self.assertFalse(self.m.findings('a-pack','visual-art',rule_version=rv))
+        return q
+    def test_owner_self_review_refused_despite_generic_resolution(self):
+        self.review_with(self.people['fixture-owner'])
+        with self.assertRaisesRegex(Q.Refused,'distinct independently enrolled reviewer'):Q.build(self.m,self.policy,self.roles)
+    def enroll_fixture_alias(self,name,person):
+        import json,signer as SG
+        role=self.m.trust/'roles.json';roles=json.loads(role.read_text());roles[name]='reviewer';role.write_text(json.dumps(roles))
+        pub=Path(str(person.key)+'.pub').read_text().split()[:2]
+        with (self.m.trust/'allowed_signers').open('a') as f:f.write(f'{name} namespaces="{SG.NS}" {pub[0]} {pub[1]}\n')
+        return SG.Signer(person.key,name)
+    def test_different_reviewer_name_same_owner_key_refused(self):
+        alias=self.enroll_fixture_alias('not-owner-but-same-key',self.people['fixture-owner']);self.review_with(alias)
+        with self.assertRaisesRegex(Q.Refused,'distinct independently enrolled reviewer'):Q.build(self.m,self.policy,self.roles)
+    def test_normalized_owner_alias_with_distinct_key_refused(self):
+        alias=self.enroll_fixture_alias('fixture.owner',self.people['fixture-reviewer']);self.review_with(alias)
+        with self.assertRaisesRegex(Q.Refused,'distinct independently enrolled reviewer'):Q.build(self.m,self.policy,self.roles)
+    def test_independent_reviewer_can_resolve_after_owner_self_review(self):
+        q=self.review_with(self.people['fixture-owner']);self.m.resolve('a-pack','visual-art',q['finding'],self.people['fixture-reviewer'],'separate actual fixture reviewer','disposable metadata only',PAV.RULES)
+        self.assertFalse(Q._approved(self.m,self.policy,'design','a-pack',owner=True));self.assertEqual(len(Q.build(self.m,self.policy,self.roles)['inputs']['designs']),2)
     def test_wrong_owner_not_laundered_by_mock_machine(self):
         self.make_actor('a',foreign=True);self.make_motion();self.m.source('data-only new exact synthetic source decision',True,self.people['fixture-owner']);self.with_scope()
         with self.assertRaisesRegex(Q.Refused,'owner-signed character sheet'):Q.build(self.m,self.policy,self.roles)

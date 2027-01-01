@@ -27,12 +27,39 @@ for _d in('studio','gates','grey3d','finish'):
 from manifest import Manifest,gates_for,sha
 from rendered import finding as _finding,digest,stamp_all,on_record
 
-VERSION='rq-1.0'; RULES='rq-1.1'; FORMAT='render-1'
+VERSION='rq-1.0'; RULES='rq-1.2'; FORMAT='render-1'
 ROLES=dict(movement='motion-3',xsheet='xsheet-2',layerplan='picture-plan-2',camera='camera-1')      # role -> the format its file must have; `designs` is a list of approved design packs
 MAY=['draw']; MAY_NOT=['movement','timing','camera']
 class Refused(Exception):
     """the request is not made. reasons: every exact reason, one line each"""
     def __init__(s,reasons): s.reasons=list(reasons); super().__init__('render request refused:\n'+'\n'.join('  '+r for r in s.reasons))
+
+def independent_pack_review(m,i,rows,rv,owners):
+    """Each *actual* proxy visual finding needs a current independent
+    reviewer signature. Generic Manifest resolution permits owners for other
+    kinds of review; that rule is not sufficient for independent art proof.
+    An alias principal or reused key never establishes independence.
+    """
+    from studio.reader_attestation import principal_identity
+    from manifest import reviewable
+    def need(ok,msg):
+        if not ok:raise ValueError(msg)
+    names={principal_identity(n) for n,k in owners};keys={k for n,k in owners}
+    need(all(n and k for n,k in owners) and '' not in names,'exact source/sheet/catalog approving principal and key roster absent')
+    roles=json.loads((m.trust/'roles.json').read_text());need(isinstance(roles,dict),'independent reviewer enrollment unavailable')
+    a=m.d['artifacts'][i];v=m.verdict(i,'visual-art',rv)
+    need(v and v['version']==a['version'] and v['fp']==a['fp'] and v['sha256']==a['sha256'] and v['evidence']==rows,'current exact PAV witness differs from registered verdict')
+    owed=[e for e in rows if e['rule']=='PAV-02']
+    need(owed and all(reviewable(e) and e.get('finding') for e in owed) and len({e['finding'] for e in owed})==len(owed),'exact distinct reviewable PAV-02 units missing')
+    for e in owed:
+        matches=[r for r in m.d['resolutions'] if r['artifact']==i and r['gate']=='visual-art' and r['version']==a['version'] and r['fp']==a['fp'] and r['rule_version']==rv and r['finding']==e['finding']]
+        valid=False
+        for r in matches:
+            by,key=r.get('by'),r.get('key_id');who=principal_identity(by) if isinstance(by,str) else ''
+            if roles.get(by)!='reviewer' or not who or who in names or not isinstance(key,str) or not key or key in keys:continue
+            if m._signed(r,'reviewer',action='resolve',i=i,gate='visual-art',rule_version=rv,finding=e['finding'],decision='resolved',evidence=dict(reason=r.get('reason'),evidence=r.get('evidence')))=='':
+                valid=True;break
+        need(valid,'current PAV-02 unit lacks distinct independently enrolled reviewer signature: '+e['finding'])
 
 def pack_authority(m,policy,i):
     """C3 is a deterministic derivative, not a second owner decision.
@@ -83,6 +110,7 @@ def pack_authority(m,policy,i):
         # problems() verifies every exact finding resolution signature and all
         # ancestors. A PAV NEEDS REVIEW is not waived wholesale.
         need(not m.findings(i,'visual-art',rule_version=PAV.RULES),'unresolved current pack visual findings')
+        independent_pack_review(m,i,q,PAV.RULES,[(m.d['source']['by'],m.d['source']['key_id']),*( (z['signer'],z['key_id']) for z in (S['approval'],C['approval']) )])
         need(not m.unwitnessed([i],policy,GS.witness(m)),'pack ancestor has no current independent witness')
         return []
     except (Exception,SystemExit) as e:return ['design: '+i+': '+str(e)]
