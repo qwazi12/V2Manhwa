@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'studio'))
 import manager as M, dag_scheduler as D, accounting as AC
 from manifest import Manifest
-import f4_accounting as A
+from regress import f4_accounting as A
 
 class Clock:
     def __init__(self):self.n=1700000000000000000

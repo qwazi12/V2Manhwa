@@ -130,6 +130,10 @@ def declaration(mode,sid,params):
         from world import finite_occlusion as FO
         need(set(params)=={'output_id'},'exact finite visibility diagnostic output identity')
         return RUN.FINITE_OCCLUSION_WORKER,'world',[FO.declaration(params['output_id'])]
+    if mode in RUN.PROP_VISUAL_STORY_MODES:
+        from render import ordinary_prop_visual_story_review as VS
+        need(set(params)=={'output_id'},'exact independent visual story output')
+        return RUN.PROP_VISUAL_STORY_WORKER,'visual-qc',[VS.declaration(mode,params['output_id'])]
     if mode in RUN.PROP_SCENE_MODES:
         from render import ordinary_prop_scene_bridge as SB
         need(set(params)==({'output_id'} if mode==SB.RENDERED else {'output_id','clock'}),'exact private whole prop scene output')
@@ -603,10 +607,17 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected);base=Counter({SB.ACQ:1,'ordinary-prop-render-candidate':1})
             ok=(c==base if mode in (PM.VISIBLE,PM.JOB) else c in (base+Counter({PM.JOB:1}),base+Counter({'ordinary-prop-amodal-proof':1})) if mode==PM.AMODAL else c==base+Counter({'plate':1,'background-plate-catalog':1}))
             need(ok and set(selected)==available,'exact current independent materialization sources')
+        if mode in RUN.PROP_VISUAL_STORY_MODES:
+            from collections import Counter
+            from render import ordinary_prop_visual_story_review as VS
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};extra=available-set(selected)
+            if mode==VS.JOB:
+                VS.job_roles({i:(None,{'kind':k}) for i,k in kinds.items()},selected);need(Counter(kinds[i] for i in extra)==Counter({'ordinary-prop-actor-sequence-semantics':1}),'exact independent actor sequence guard')
+            else:need(Counter(kinds[i] for i in selected)==Counter({VS.JOB:1,'ordinary-prop-render-candidate':1}) and not extra,'exact current independent reviewed candidate')
         if mode in RUN.PROP_SCENE_MODES:
             from render import ordinary_prop_scene_bridge as SB
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};rec={i:(None,{'kind':k}) for i,k in kinds.items()}
-            SB.groups(rec,selected,mode);extra=available-set(selected);need((len(extra)==1 and all(kinds[i]=='ordinary-prop-actor-sequence-semantics' for i in extra)) if mode==SB.RENDERED else not extra,'exact distinct prop scene proof selection and sequence guard')
+            SB.groups(rec,selected,mode);extra=available-set(selected);need((len(extra)==2 and {kinds[i] for i in extra}=={'ordinary-prop-actor-sequence-semantics','ordinary-prop-visual-story-review'}) if mode==SB.RENDERED else not extra,'exact distinct prop scene proof selection and sequence guard')
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             if mode!=SB.RENDERED:need(makes[0]['fps'] in rates,'native prop scene rate outside project')
         if mode==RUN.PROP_VISUAL_MODE:

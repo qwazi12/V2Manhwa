@@ -17,6 +17,8 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'ordinary-prop-visual-story-jobs/visual-story-jobs':('render/ordinary_prop_visual_story_review.py','OVS-01'),
+    'ordinary-prop-visual-story-review/visual-story-review':('render/ordinary_prop_visual_story_review.py','OVS-02'),
     'ordinary-prop-actor-frame-semantics/actor-frame-semantics':('render/ordinary_prop_actor_semantics.py','OPAS-01'),
     'ordinary-prop-actor-sequence-semantics/actor-sequence-semantics':('render/ordinary_prop_actor_semantics.py','OPAS-02'),
     'actor-perception-envelope/perception-envelope':('world/actor_perception.py',('APE-SRC-01','APE-SRC-02')),
@@ -74,6 +76,7 @@ LOCALIZED={
     'reader-reveal-register/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-03'),
     'reader-reveal-comparison/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-04'),
     'renderrequest/request':('render/request_production.py', 'ARQ-01'),
+    'motion/swept-body':('gates/swept_body.py',('SWB-01','SWB-02')),
     'motion/support':('gates/support.py', ('SUP-01', 'SUP-02', 'SUP-03', 'SUP-04', 'SUP-05', 'SUP-06', 'SUP-07', 'SUP-08', 'SUP-09', 'SUP-10', 'SUP-11', 'SUP-12')),
 
     'articulation-assembly-jobs/assembly-jobs':('assets/articulation_pipeline.py','AAJ-01'),
