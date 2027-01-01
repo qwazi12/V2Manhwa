@@ -7,7 +7,10 @@ chooses compatible declared regions and uses the real metric solver. It never
 invents metre scale, unseen geometry or grip targets. Output is draft planning
 only; source/material and artistic approval are separate.
 """
-import itertools,copy,hashlib
+import itertools,copy,hashlib,sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from motion import layout as ML,worker as W,stage as ST
 from plan import schema as X
 FORMAT='set-layout-kit-1';RULE='adaptive-layout-author-1';MAX_CANDIDATES=256
@@ -70,3 +73,31 @@ def compile(plan_raw,kit_raw,*,pins,skeletons,rig_bindings,prop_assets):
         receipt=dict(format=RULE,plan_sha256=pins['plan'],kit_sha256=pins['kit'],rig_sha256={k:W.sha(v) for k,v in sorted(skeletons.items())},prop_geometry_sha256=W.sha(W.canon(prop_assets)),selected_regions=chosen,candidates_checked=count,constraints_sha256=W.sha(W.canon(c)),layout_sha256=W.sha(W.canon(layout)),status='DRAFT_LAYOUT',production_eligible=False,source_geometry_approved=False)
         return c,layout,receipt
     raise Hold('no exact reusable metric layout for source roles; '+('; '.join(recent[-3:]) or 'insufficient distinct region capacity'))
+
+def run(inputs,plan_id,kit_id,rigs,prop_id,output,*,diagnostic=True):
+    """Actual registered data worker. Never writes art/film or authorizes a set."""
+    from pathlib import Path
+    need(diagnostic is True,'adaptive layout is draft until independent set/source approval')
+    root=Path(__file__).resolve().parent.parent;snap,h,entries=W.snapshot(inputs)
+    W.registered_code(entries,root/'motion/layout_author.py',root/'motion/layout.py',root/'motion/worker.py',root/'motion/stage.py',root/'character/skeleton.py')
+    _,pr=W.read_json(entries,plan_id,{'data','plan-2'});_,kr=W.read_json(entries,kit_id,{'data','world'});prop,_=W.read_json(entries,prop_id,{'data'})
+    exact(prop,'format props','prop asset roster');need(prop['format']=='metric-prop-geometry-1','wrong prop asset roster')
+    skeletons={};mapping={}
+    for who,aid in sorted(rigs.items()):
+        d,b=W.read_json(entries,aid,{'data','skeleton'});need(entries[aid]['kind']=='skeleton' or d.get('fixture') is True,'raw skeleton only for numeric fixture');skeletons[aid]=b;mapping[who]=aid
+    c,l,r=compile(pr,kr,pins={'plan':entries[plan_id]['sha256'],'kit':entries[kit_id]['sha256']},skeletons=skeletons,rig_bindings=mapping,prop_assets=prop['props'])
+    W.fresh(snap,h,entries);cr=W.canon(c)+b'\n';lr=W.canon(l)+b'\n';r.update(snapshot_sha256=h,registered_inputs=W.refs(entries),outputs={'constraints.json':W.sha(cr),'layout.json':W.sha(lr)})
+    W.atomic_output(Path(output),{'constraints.json':cr,'layout.json':lr,'receipt.json':W.canon(r)+b'\n'});return r
+
+def main():
+    import argparse,json,sys
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--plan',required=True);p.add_argument('--kit',required=True);p.add_argument('--props',required=True);p.add_argument('--rig',action='append',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
+    try:
+        mapping={}
+        for x in a.rig:
+            k,i=x.split('=',1);need(k not in mapping,'duplicate actor rig');mapping[k]=i
+        r=run(a.inputs,a.plan,a.kit,mapping,a.props,a.output,diagnostic=a.diagnostic);print(json.dumps({'status':'WRITTEN-DRAFT','outputs':r['outputs'],'production_eligible':False}));return 0
+    except (ValueError,KeyError,TypeError,AttributeError,OSError,ArithmeticError) as e:print(json.dumps({'status':'BLOCKED','reason':str(e)[:300]}),file=sys.stderr);return 2
+if __name__=='__main__':
+    import sys
+    sys.exit(main())

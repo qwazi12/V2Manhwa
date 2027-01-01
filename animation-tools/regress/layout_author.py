@@ -4,7 +4,7 @@ from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'motion'),str(R/'regress')]
 from motion import layout_author as A,worker as W
 from f6_metric_layout import contract_fixture
-from f6_motion import ST
+from f6_motion import ST,S as Solver,MotionClock
 class Tests(unittest.TestCase):
     def setUp(self):self.t=tempfile.TemporaryDirectory();self.addCleanup(self.t.cleanup);self.root=Path(self.t.name)
     def fixture(self,k):
@@ -18,6 +18,14 @@ class Tests(unittest.TestCase):
         for k in range(2):
             p,r,K,S,rigs,props=self.fixture(k);c,l,q=self.build(r,K,S,rigs,props)
             self.assertFalse(q['production_eligible']);self.assertFalse(ST.from_plan(p,l['layout'])['unresolved']);self.assertEqual(set(l['layout']['people']),set(rigs));self.assertEqual(set(l['layout']['things']),set(props));self.assertEqual((c,l,q),self.build(r,K,S,rigs,props))
+    def test_actual_native_camera_with_adaptive_layout(self):
+        for k in range(2):
+            p,r,K,S,rigs,props=self.fixture(k);c,l,q=self.build(r,K,S,rigs,props);paths={}
+            for name,b in S.items():
+                file=self.root/(name+'-adaptive.json');file.write_bytes(b);paths[name]=str(file)
+            motion,camera,report=Solver.solve_bundle(ST.from_plan(p,l['layout']),paths)
+            self.assertIsNotNone(motion,report);self.assertIsNotNone(camera,report)
+            for rate in (24,48,60):self.assertTrue(MotionClock.from_motion(motion).full_export(rate))
     def test_source_roles_are_not_fixed_coordinates(self):
         p,r,K,S,rigs,props=self.fixture(0);_,l,_=self.build(r,K,S,rigs,props)
         for a in K['anchors'].values():a['polygon_xz']=[[x+1,z+1] for x,z in a['polygon_xz']]
