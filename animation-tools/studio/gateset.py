@@ -701,7 +701,7 @@ ROUTES={
  'audio-intent':{'audio-intent':(voice.intent,['gates/voice.py','finish/mix_requirements.py'])},
  'narration':{'narration':(voice.timing,['gates/voice.py','narration/align.py','narration/source_review.py','finish/speech_performance.py','world/source_state_effects.py','finish/sound_master.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'conversion':{'conversion':(conversion.gate,['gates/conversion.py','grey3d/motion3_conversion.py','grey3d/motion3_coordinates.py'])},
- 'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','finish/mix_requirements.py','gates/rendered.py','studio/observer.py'])},
+ 'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','finish/mix_requirements.py','finish/sound_master.py','gates/rendered.py','studio/observer.py'])},
 }
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
