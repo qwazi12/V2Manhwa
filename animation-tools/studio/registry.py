@@ -82,6 +82,7 @@ SUITES = {
     'native_preart_routes':'regress/native_preart_routes.py',
     'native_chapter_coverage':'regress/native_chapter_coverage.py',
     'native_chapter_selection':'regress/native_chapter_selection.py',
+    'native_future_narration_scope':'regress/native_future_narration_scope.py',
     'native_semantic_coverage':'regress/native_semantic_coverage.py',
     'native_final_coverage':'regress/native_final_coverage.py',
     'f_owner_playback':'regress/f_owner_playback.py',
