@@ -14,7 +14,7 @@ from studio import media_authority as MA
 from finish import narrator_inputs as NI
 import soundplan as SP, soundtrack as ST, align as AL
 from rendered import steady
-RATE=48000; VERSION='sound-worker-2'; RULES='sound-worker-6'; MAX_SAMPLES=RATE*900; MAX_CUES=5000
+RATE=48000; VERSION='sound-worker-2'; RULES='sound-worker-7'; MAX_SAMPLES=RATE*900; MAX_CUES=5000
 PCM_RULES='sound-worker-pcm-4'
 class Refused(ValueError):pass
 
@@ -170,7 +170,7 @@ def write(snapshot,out):
     # Existing gate is independently called on actual decoded WAV. Its findings
     # (including missing sound/intent, voice onset, silence and listening review)
     # are not rewritten or downgraded to PASS by this worker.
-    F=ST.check(bundle,P,M,out,R['motion_sha256'],verified_stems=stems);R['soundtrack_findings']=[dict(rule=f['rule'],verdict=f['verdict'],entity=f.get('entity'),observed=f['observed']) for f in F];R['status']='FAIL' if any(f['verdict']=='FAIL' for f in F) else 'NEEDS REVIEW'
+    F=ST.check(bundle,P,M,out,R['motion_sha256'],verified_stems=stems,native_exact=True);R['soundtrack_findings']=[dict(rule=f['rule'],verdict=f['verdict'],entity=f.get('entity'),observed=f['observed']) for f in F];R['status']='FAIL' if any(f['verdict']=='FAIL' for f in F) else 'NEEDS REVIEW'
     (out/'sound-worker-report.json').write_bytes(enc(R));return R
 
 def _snapshot(c):
@@ -242,7 +242,7 @@ def gate(c):
         snap=_snapshot(c);S,R,P,M=from_inputs(snap,production=True);base=Path(c.file).resolve().parent;got=json.loads(steady(c.file));refs={}
         for k,x in S.items():
             b=steady(base/(k+'.wav'));need(b==wav_bytes(x),'changed/mismatched actual '+k+' PCM');refs[k]=dict(path=k+'.wav',sha256=sha(b),pcm_sha256=sha(x.astype('<i2').tobytes()))
-        bundle=dict(format='soundtrack-1',mix={k:v for k,v in refs['mix'].items() if k!='pcm_sha256'},files=[dict(rate=r,path='mix.wav',sha256=refs['mix']['sha256']) for r in P['rates']]);need(steady(base/'soundtrack.json')==enc(bundle),'stale soundtrack bundle');R['stems']=refs;R['soundtrack_sha256']=sha(enc(bundle));F=ST.check(bundle,P,M,base,R['motion_sha256'],verified_stems=S);R['soundtrack_findings']=[dict(rule=f['rule'],verdict=f['verdict'],entity=f.get('entity'),observed=f['observed']) for f in F];R['status']='FAIL' if any(f['verdict']=='FAIL' for f in F) else 'NEEDS REVIEW';need(enc(R)==enc(got),'report differs from independent source/PCM replay')
+        bundle=dict(format='soundtrack-1',mix={k:v for k,v in refs['mix'].items() if k!='pcm_sha256'},files=[dict(rate=r,path='mix.wav',sha256=refs['mix']['sha256']) for r in P['rates']]);need(steady(base/'soundtrack.json')==enc(bundle),'stale soundtrack bundle');R['stems']=refs;R['soundtrack_sha256']=sha(enc(bundle));F=ST.check(bundle,P,M,base,R['motion_sha256'],verified_stems=S,native_exact=True);R['soundtrack_findings']=[dict(rule=f['rule'],verdict=f['verdict'],entity=f.get('entity'),observed=f['observed']) for f in F];R['status']='FAIL' if any(f['verdict']=='FAIL' for f in F) else 'NEEDS REVIEW';need(enc(R)==enc(got),'report differs from independent source/PCM replay')
         return worker_findings(c,R,P,F)
     except Exception as x:return [_f('SW-01','FAIL',str(x)[:500])]
 # Rule registry mirrors actual callbacks. Technical PCM/replay equality does

@@ -82,4 +82,33 @@ class Cases(unittest.TestCase):
             if with_effect:
                 no=V.copy();holes=dict(effects=np.zeros_like(E),voice=V,mix=no);y=no.astype(np.float32)/32768
                 fx,mask=ST.protected_split(P,M,holes,y,48000);f=ST.heard(P,y,48000,'24',protected=mask,effects=fx);self.assertTrue(any(q['rule']=='SND-04' and q['verdict']=='FAIL' for q in f))
+    def test_exact_native_mix_all_rates_short_and_long(self):
+        import soundtrack as ST
+        from fractions import Fraction
+        # Legal exact common-rate clocks, independently supplied numerical
+        # mock decoded arrays only. No WAV, codec, output or synthesis.
+        for hz,ticks in ((240,20),(480,480)):
+            M=dict(format='motion-3',hz=hz,samples_n=ticks+1,samples=[dict(i=i) for i in range(ticks+1)],events=[])
+            T=Fraction(ticks,hz);N=int(T*48000)
+            P=dict(format='sound-plan-2',sample_rate=48000,rates=[24,48,60],seconds_exact=[T.numerator,T.denominator],seconds=float(T),motion={'sha256':'a'*64},cues=[],slots=[],silences=[],loudness={'lufs':-18,'tolerance':1})
+            ref=dict(path='mix.wav',sha256='a'*64);B=dict(format='soundtrack-1',mix=ref,files=[dict(rate=r,**ref) for r in (24,48,60)])
+            x=np.full((N,2),.125,dtype=np.float32)
+            self.assertEqual(ST.exact_native_mix_roster(B,P,M),N)
+            if ticks==20:self.assertEqual(ST.same_mix(x,x,48000,'24')['verdict'],'FAIL')
+            with patch.object(Path,'is_file',return_value=True),patch.object(ST,'sha',return_value=ref['sha256']),patch.object(ST,'decode',return_value=(x,48000)),patch.object(ST,'lufs',return_value=-18.0):
+                F=ST.check(B,P,M,Path('/inert'),P['motion']['sha256'],native_exact=True)
+            q=[f for f in F if f['rule']=='SND-09'];self.assertEqual([(f['rate'],f['verdict'],f['units']) for f in q],[(str(r),'PASS',[str(r)]) for r in (24,48,60)])
+            for r in (24,48,60):
+                for fault,y,rate in [('changed',x.copy(),48000),('truncated',x[:-1],48000),('mono',x[:,:1],48000),('rate',x,44100)]:
+                    if fault=='changed':y[-1,1]=.25
+                    with self.subTest(hz=hz,rate=r,fault=fault):self.assertEqual(ST.exact_native_mix(x,y,48000,rate,str(r),N)['verdict'],'FAIL')
+            for fault in ('path','hash','missing','duplicate','foreign-rate','clock'):
+                b=copy.deepcopy(B);p=copy.deepcopy(P)
+                if fault=='path':b['files'][1]['path']='other.wav'
+                if fault=='hash':b['files'][1]['sha256']='b'*64
+                if fault=='missing':b['files'].pop()
+                if fault=='duplicate':b['files'][1]=b['files'][0]
+                if fault=='foreign-rate':b['files'][1]['rate']=30
+                if fault=='clock':p['seconds_exact']=[1,3]
+                with self.subTest(fault=fault),self.assertRaises(ST.Bad):ST.exact_native_mix_roster(b,p,M)
 if __name__=='__main__':unittest.main()

@@ -30,7 +30,7 @@ if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 if str(HERE.parent) not in sys.path:sys.path.insert(0,str(HERE.parent))
 from rendered import finding as _finding,stamp_all,sha,digest,on_record,parent,rate_of,Bad
 
-VERSION=RULES='snd-2.6'
+VERSION=RULES='snd-2.7'
 def finding(rule,verdict,observed,expected='',*,entity='film',units=(),required=None,unit='files',evidence='measured',rate='plan',fault='',times=None):
     """one line of evidence. units: exactly what was judged (cue ids, 5 ms readings, pieces of the mix, files); required: what had to be"""
     at=':'.join([str(rate)]+[f'{t:g}' for t in times or []])
@@ -250,6 +250,30 @@ def same_mix(ref,x,r,tag):
     if worst: return f('FAIL',f'from {worst[1]:.2f} s it is not the intended mix: likeness {worst[2]:.2f}, {worst[3]:.1f} dB apart',fault='other-mix',times=[round(worst[1],3),round(worst[1]+TOL['mix_block'],3)])
     return f('PASS',f'the intended mix, {lag/r*1000:+.1f} ms',units=range(0,z,h),unit='first samples of the pieces')
 
+def exact_native_mix_roster(bundle,plan,motion):
+    """Current lossless source-worker package: one exact PCM source shared by
+    the complete 24/48/60 delivery roster, never a compressed approximation."""
+    from fractions import Fraction
+    from grey3d.motion3_clock import MotionClock
+    C=MotionClock.from_motion(motion);N=C.duration*48000
+    if N.denominator!=1 or N<=0 or plan['seconds_exact']!=[C.duration.numerator,C.duration.denominator] or plan['sample_rate']!=48000 or plan['rates']!=[24,48,60]:raise Bad('invalid exact native three-rate PCM clock')
+    # Ensure actual delivery sampling is supported at every rate, not just
+    # the rate being decoded.
+    for rate in (24,48,60):C.export_step(rate);C.full_export(rate)
+    ref=bundle.get('mix')
+    if type(ref) is not dict or set(ref)!={'path','sha256'} or ref['path']!='mix.wav' or not isinstance(ref['sha256'],str) or not re.fullmatch('[a-f0-9]{64}',ref['sha256']):raise Bad('invalid exact registered common mix source')
+    if bundle.get('files')!=[dict(rate=r,**ref) for r in (24,48,60)]:raise Bad('native delivery rates do not reference one exact common mix path/hash')
+    return N.numerator
+
+def exact_native_mix(ref,x,ref_rate,r,tag,N):
+    """Exact sample identity, valid even below the legacy correlation window.
+    This measures the source mix only, never subjective quality/listening."""
+    ok=(ref_rate==r==48000 and isinstance(ref,np.ndarray) and isinstance(x,np.ndarray) and ref.shape==x.shape==(N,2) and ref.dtype==x.dtype==np.float32 and np.all(np.isfinite(ref)) and np.array_equal(ref,x))
+    # The manifest already hashes the exact registered PCM16 WAV. Refuse a
+    # decoder result not on the PCM16 grid, even when both floats agree.
+    if ok:ok=bool(np.all(np.abs(ref)<=1) and np.all(ref*32768==np.rint(ref*32768)) and np.max(ref)<1)
+    return finding('SND-09','PASS' if ok else 'FAIL',f'{N} exact common stereo PCM16 samples/channel at 48k [{tag}]' if ok else f'exact common mix PCM shape/rate/sample identity differs [{tag}]',WHAT['SND-09'],rate=tag,units=[tag] if ok else [],required=[tag],unit='files',fault='' if ok else 'other-mix')
+
 def measured_loudness_decision(plan,value):
     """Judge an already measured integrated LUFS value, not a target/gain solver."""
     W=plan.get('loudness')
@@ -260,11 +284,15 @@ def measured_loudness_decision(plan,value):
     far=abs(value-target)>tolerance
     return 'FAIL' if far else 'PASS',f'{value:.1f} LUFS; the plan asks for {target} within {tolerance}','measured'
 
-def check(bundle,plan,motion,base,movement_sha=None,artifact=None,*,verified_stems=None):
+def check(bundle,plan,motion,base,movement_sha=None,artifact=None,*,verified_stems=None,native_exact=False):
     artifact=artifact or ('soundtrack',digest(bundle))
     if not isinstance(bundle,dict) or bundle.get('format')!='soundtrack-1': return [finding('SND-01','FAIL','the file is not in the format soundtrack-1',fault='input')]
     if not isinstance(plan,dict) or plan.get('format')!='sound-plan-2' or not plan.get('seconds'): return [finding('SND-03','FAIL','the sound plan is not in the format sound-plan-2',fault='input')]
     if isinstance(plan['seconds'],list): plan=dict(plan,seconds=float(rate_of(plan['seconds'])))
+    N=None
+    if native_exact:
+        try:N=exact_native_mix_roster(bundle,plan,motion)
+        except (Bad,ValueError,TypeError,KeyError,ArithmeticError) as e:return [finding('SND-09','FAIL',str(e),fault='native-common-mix')]
     base=Path(base); m=(plan.get('motion') or {}).get('sha256'); F=plan_faults(plan,motion); say=lambda rule,v,o,tag,**k:F.append(finding(rule,v,f'{o} [{tag}]',WHAT[rule],rate=tag,**k))
     if motion is not None and movement_sha and m!=movement_sha: F.append(finding('SND-03','FAIL' if m else 'NEEDS REVIEW','the sound plan was made for another movement file' if m else 'the sound plan does not say which movement it was made for',fault='binding'))
     files={}; mix=None
@@ -288,7 +316,8 @@ def check(bundle,plan,motion,base,movement_sha=None,artifact=None,*,verified_ste
         except (Bad,KeyError) as e: say('SND-01','FAIL',str(e),t,fault='file'); continue
         say('SND-01','PASS',f'{x.shape[1]} channels, {len(x)/r:.3f} s at {r} Hz',t,units=[t],unit='files'); bad=[]
         if r!=plan.get('sample_rate'): bad.append(f"{r} samples a second; the plan says {plan.get('sample_rate')}")
-        if abs(len(x)/r-plan['seconds'])>TOL['length']: bad.append(f"{len(x)/r:.3f} s of sound for {plan['seconds']} s of film")
+        if N is not None and x.shape!=(N,2):bad.append(f'{x.shape} decoded samples/channels; exact native {(N,2)} required')
+        if N is None and abs(len(x)/r-plan['seconds'])>TOL['length']: bad.append(f"{len(x)/r:.3f} s of sound for {plan['seconds']} s of film")
         say('SND-02','FAIL' if bad else 'PASS','; '.join(bad) or f'{len(x)/r:.3f} s at {r} Hz',t,units=[t],unit='files',fault='length' if bad else '')
         if verified_stems is not None and plan.get('slots'):
             try:effects,voice_mask=protected_split(plan,motion,verified_stems,x,r)
@@ -304,7 +333,8 @@ def check(bundle,plan,motion,base,movement_sha=None,artifact=None,*,verified_ste
             except Bad as e:say('SND-08','FAIL',str(e),t,fault='loudness');continue
             verdict,msg,evidence=measured_loudness_decision(plan,v)
             say('SND-08',verdict,msg,t,evidence=evidence,units=[t] if verdict=='PASS' else [],unit='files',fault='' if verdict=='PASS' else 'loudness')
-        if mix is not None: F.append(same_mix(mix[1],x,r,t) if mix[2]==r else finding('SND-09','FAIL',f'its sample rate is not the one of the mix [{t}]',WHAT['SND-09'],fault='other-mix',rate=t))
+        if mix is not None and N is not None:F.append(exact_native_mix(mix[1],x,mix[2],r,t,N))
+        elif mix is not None: F.append(same_mix(mix[1],x,r,t) if mix[2]==r else finding('SND-09','FAIL',f'its sample rate is not the one of the mix [{t}]',WHAT['SND-09'],fault='other-mix',rate=t))
     for k in sorted({c.get('kind') for c in plan.get('cues',[])},key=str): F.append(finding('SND-10','NEEDS REVIEW',f"whether {', '.join(c['id'] for c in plan['cues'] if c.get('kind')==k)} sounds like {k} is for a person to hear",WHAT['SND-10'],entity=str(k),evidence='declared',required=[c['id'] for c in plan['cues'] if c.get('kind')==k],unit='cues listened to',fault='listen'))
     return stamp_all(F,artifact)
 def handoff_listening(c,plan,findings):
@@ -373,19 +403,18 @@ def gate(c):
     """for studio/gateset.py: judge the soundtrack-1 file c.file against the sound plan and the movement ON RECORD as its inputs"""
     try: (_,plan),(mf,motion)=parent(c,'sound-plan-2'),parent(c,'motion-3')
     except Bad as x: return [finding('SND-03','FAIL',str(x),'the sound plan and the movement are inputs on record',fault='input')]
-    stems=None;missing=None
+    stems=None;missing=None;A=c.m.d['artifacts'];a=A[c.id];base=Path(c.file).resolve().parent
+    reports=[i for i,v in A.items() if v['kind']=='sound-worker-report' and Path(c.m.file(i)).resolve()==base/'sound-worker-report.json' and v['parents']==a['parents'] and v.get('guard_parents',[])==a.get('guard_parents',[])]
     if plan.get('slots'):
         try:
             from finish import sound_master as SM
-            A=c.m.d['artifacts'];a=A[c.id];base=Path(c.file).resolve().parent
-            reports=[i for i,v in A.items() if v['kind']=='sound-worker-report' and Path(c.m.file(i)).resolve()==base/'sound-worker-report.json' and v['parents']==a['parents'] and v.get('guard_parents',[])==a.get('guard_parents',[])]
             if len(reports)!=1:raise Bad('no exact registered narrator/effects/mix proof')
             ids,D=SM.listening_scope(c.m,reports[0])
             if ids.get('soundtrack')!=c.id:raise Bad('foreign exact registered soundtrack proof')
             N=D['clock']['samples_per_channel'];stems={k:SM.pcm(SM.read(c.m.file(ids[k]),A[ids[k]]['sha256']),N) for k in ('effects','voice','mix')}
             if {k:SM.pcm_hash(v) for k,v in stems.items()}!=D['pcm']['pcm_sha256']:raise Bad('registered protected stem samples changed')
         except (Exception,SystemExit) as e:stems=None;missing=finding('SND-04','NEEDS REVIEW','exact independently rederived narrator and separate effects source PCM proof missing: '+str(e),evidence='declared',fault='protected-voice')
-    F=check(json.loads(Path(c.file).read_text()),plan,motion,Path(c.file).resolve().parent,sha(mf),on_record(c.m,c.id,c.file),verified_stems=stems)
+    F=check(json.loads(Path(c.file).read_text()),plan,motion,Path(c.file).resolve().parent,sha(mf),on_record(c.m,c.id,c.file),verified_stems=stems,native_exact=bool(reports))
     if missing is not None:F.append(missing)
     return handoff_listening(c,plan,F)
 
@@ -401,7 +430,7 @@ REGISTRY=[
  _r('SND-06','no silence but the authored ones',['floor','gap'],'5 ms readings',OK,['f4:SND-SILENT','f4:SND-NOISE'],{'noise-in-silence':_c('something plays through an authored silence')}),
  _r('SND-07','no clipping',['clip','clip_run'],'samples',OK,['f4:SND-CLIP'],{'clipping':_c('the mix is over full scale')}),
  _r('SND-08','loudness is what the plan asks for',[],'files',OK,['f4:SND-LOUD'],{'loudness':_c('the mix was not brought to the loudness of the plan')}),
- _r('SND-09','every file carries the intended mix',['mix_lag','mix_like','mix_db','mix_block'],'pieces',OK,['f4:SND-OTHER-MIX','f4:SND-SILENT'],{'other-mix':_c('a file was put together with another mix','assembly')}),
+ _r('SND-09','every file carries the intended mix',['mix_lag','mix_like','mix_db','mix_block'],'pieces',OK+['sound_worker_registry:test_exact_native_mix_all_rates_short_and_long'],['f4:SND-OTHER-MIX','f4:SND-SILENT','sound_worker_registry:test_exact_native_mix_all_rates_short_and_long'],{'other-mix':_c('a file was put together with another mix','assembly')}),
  _r('SND-10','it sounds like what it should be',[],'listening',OK+['sound_master:test_registered_listening_successor'],['f4:SND-NOT-LISTENED','sound_master:test_listening_successor_refuses_incomplete'],{}),
 ]
 REGISTRY[-1].update(severity='review',human='reviewer')        # only a person can answer it; exact registered delegation is not a hearing verdict
