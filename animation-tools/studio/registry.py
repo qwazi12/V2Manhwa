@@ -787,6 +787,20 @@ def references(fn):
             if Path(loaded.__file__).resolve()==(R/'narration/timing_record.py').resolve():found.add(loaded.plan_gate)
         except (Exception,SystemExit):pass
 
+    # Exact lazy approved-chapter wrapper and its actual nested catalog
+    # measures. No generic file-level gate claim: this traces the real
+    # called functions for regression coverage/wiring.
+    if Path(fn.__code__.co_filename).resolve()==(R/'studio/gateset.py').resolve() and fn.__name__=='approved_chapter_coverage_gate':
+        try:
+            loaded=importlib.import_module('series.approved_chapter_coverage')
+            if Path(loaded.__file__).resolve()==(R/'series/approved_chapter_coverage.py').resolve():found.add(loaded.gate)
+        except (Exception,SystemExit):pass
+    if Path(fn.__code__.co_filename).resolve()==(R/'series/chapter_coverage_record.py').resolve() and fn.__name__=='selected':
+        try:
+            loaded=importlib.import_module('series.catalog')
+            if Path(loaded.__file__).resolve()==(R/'series/catalog.py').resolve():found.update((loaded.coverage,loaded.semantics,loaded.plan_events))
+        except (Exception,SystemExit):pass
+
     if Path(fn.__code__.co_filename).resolve()==(R/'gates/bodies.py').resolve() and fn.__name__=='articulation':
         try:
             loaded=importlib.import_module('assets.articulation_pipeline')

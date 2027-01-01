@@ -13,4 +13,11 @@ class Tests(unittest.TestCase):
             self.assertEqual(r.qualify(n,g),n)
             for foreign in {'source-audio','timing','plan','reviewed-timing','film'}-{g}:self.assertIsNone(r.qualify(n,foreign))
         self.assertFalse(any(x.startswith('NOT WIRED') for x in r.gaps.get('NTR-04',[])))
+    def test_catalog_nested_scope_actual_route(self):
+        from series import approved_chapter_coverage as A,chapter_coverage_record as C,catalog as CAT
+        r=REG.Registry();route='approved-chapter-coverage/approved-chapter-coverage'
+        self.assertIn(A.gate,REG.references(GS.approved_chapter_coverage_gate)[0])
+        self.assertIn(CAT.coverage,REG.references(C.selected)[0])
+        for fn in ('coverage','_agree'):self.assertIn(route,r.wires[('series/catalog.py',fn)])
+        for n in range(1,8):self.assertFalse(any(x.startswith('NOT WIRED') for x in r.gaps.get(f'CAT-COV-{n:02d}',[])))
 if __name__=='__main__':unittest.main()
