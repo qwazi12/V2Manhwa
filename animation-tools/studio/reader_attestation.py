@@ -13,6 +13,9 @@ HEX=re.compile(r'[0-9a-f]{32}\Z');PRINCIPAL=re.compile(r'[A-Za-z0-9][A-Za-z0-9._
 def need(ok,why):
     if not ok:raise ValueError(why)
 def scope(m):
+    # Deliberate anti-clone binding. A copied/moved/restored project is not
+    # a continuation of the original accountable signatures. A new manifest
+    # root/file identity requires new current reader/reviewer signatures.
     root=m.root.resolve();st=root.stat();nonce=m.d.get('scope_id');need(isinstance(nonce,str) and HEX.fullmatch(nonce) and m.d['project']==m.project,'current exact project scope identity required')
     return dict(project=m.project,scope_id=nonce,manifest=str(m.path.resolve()),root=str(root),root_dev=st.st_dev,root_ino=st.st_ino)
 def pin(m,i):

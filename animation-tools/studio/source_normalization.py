@@ -33,15 +33,17 @@ def derive_reading(E,source,norm,readers,register,review=None):
     reg=W.exact_json(read(E,register),'reader register');r=W.exact_json(read(E,review),'review') if review else None
     comp=RD.compare(text,[read(E,i) for i in readers],reg,review=r,chapter_request=chapter);return comp['reading']
 def entries(c):
-    m,S=WG.snapshot(c);a=S[c.id][0]
-    E={i:dict(path=p,kind=b['kind'],version=b['version'],fingerprint=b['fp'],sha256=b['sha256'],parents=b['parents'],draft=bool(b.get('draft')),draws=b.get('draws')) for q in a['parents'] for i in [q['id']] for b,p in [S[i]]}
+    m,S=WG.snapshot(c);a=S[c.id][0];need(all(type(b.get('draft')) is bool for b,p in S.values()),'exact literal boolean draft state required for all registered source ancestry')
+    E={i:dict(path=p,kind=b['kind'],version=b['version'],fingerprint=b['fp'],sha256=b['sha256'],parents=b['parents'],draft=b['draft'],draws=b.get('draws')) for q in a['parents'] for i in [q['id']] for b,p in [S[i]]}
     return m,S,a,E
 def row(c,rule,v,msg,kind='measured'):
     a=c.m.d['artifacts'][c.id]
     return dict(rule=rule,verdict=v,entity=c.id,shot='all',frames=None,unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact selected source/independent raw reading normalization, no permission or semantic approval',evidence=dict(kind=kind,source='actual immutable selected story, independent reader pair and register replay',checker='studio/source_normalization.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
 def _rows(m,ids):
-    A=m.d['artifacts'];return {i:dict(path=str(m.file(i).resolve()),kind=A[i]['kind'],version=A[i]['version'],fingerprint=A[i]['fp'],sha256=A[i]['sha256'],parents=A[i]['parents'],draft=bool(A[i].get('draft')),draws=A[i].get('draws')) for i in ids}
+    A=m.d['artifacts'];need(all(type(A[i].get('draft')) is bool for i in ids),'exact literal boolean draft state required for current source roles');return {i:dict(path=str(m.file(i).resolve()),kind=A[i]['kind'],version=A[i]['version'],fingerprint=A[i]['fp'],sha256=A[i]['sha256'],parents=A[i]['parents'],draft=A[i]['draft'],draws=A[i].get('draws')) for i in ids}
 def _direct(m,i):return [x['id'] for x in m.d['artifacts'][i]['parents'] if m.d['artifacts'][x['id']]['kind']!='code']
+def _merge_ledger(c,m):
+    ledger=c.m.ledger();current=m.ledger();need(all(ledger.get(e,h)==h for e,h in current.items()),'current signed event replay ledger conflicts with caller snapshot');ledger.update(current)
 def _source_proof(c,m,E,*,diagnostic):
     from series import chapter_source_record as CSR
     from gateset import Ctx
@@ -91,7 +93,7 @@ def _reading_proof(c,m,E,*,diagnostic):
     R=derive_reading(E,rid,norm,readers,reg[0],review[0] if review else None)
     if not diagnostic:
         need(len(review)==len(attest)==1,'production independent reader accountability signatures and review required')
-        ledger=dict(c.m.ledger());_review(m,src,R,ledger)
+        ledger=dict(c.m.ledger());current=m.ledger();need(all(ledger.get(e,h)==h for e,h in current.items()),'current signed event replay ledger conflicts with caller snapshot');ledger.update(current);_review(m,src,R,ledger)
         RA.verify(m,W.exact_json(read(E,attest[0]),'reader accountability'),rid,reg[0],readers,review[0],ledger=ledger)
         c.m.ledger().update(ledger)
     return src,R
@@ -100,7 +102,7 @@ def source_gate(c):
     try:
         m,S,a,E=entries(c);need(a['kind']==SOURCE,'wrong source record');_,want=_source_proof(c,m,E,diagnostic=a['draft'])
         d=W.exact_json(c.file.read_bytes(),'source record');need(d==want,'normalized source differs from raw input')
-        need(WG.snapshot(c)[1]==S,'scope changed during replay')
+        need(WG.snapshot(c)[1]==S,'scope changed during replay');_merge_ledger(c,m)
         return [row(c,'SN-01','PASS','exact normalized source and original selected raw bytes/current chapter authority matched')]
     except (Exception,SystemExit) as e:return [row(c,'SN-01','FAIL',e)]
 def reading_gate(c):

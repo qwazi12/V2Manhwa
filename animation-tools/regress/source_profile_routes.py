@@ -2,7 +2,7 @@
 Every signer, raw reader and source in this suite is disposable test data;
 no live provider, user signature or production publication.
 """
-import copy,json,os,sys,tempfile,unittest
+import copy,json,os,subprocess,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
@@ -63,6 +63,20 @@ class Tests(unittest.TestCase):
         # shrink the visual roster or become canonical story evidence.
         wrong=out/'wrong-story.json';wrong.write_text('{"format":"reading-1"}');m.register('wrong-story',SN.SOURCE,wrong.name,parents=[ids['source']],draft=True)
         self.assertTrue(any(x['code']=='WRONG KIND' and x['about']=='wrong-story' for x in O.pack_from_run(m,json.loads(p.read_bytes()),ROOT)['found']));self.assertEqual(SN.source_gate(GS.Ctx(ROOT,{},wrong,m=m,id='wrong-story'))[0]['verdict'],'FAIL')
+        # Simulate an old standalone verification record whose verdict was
+        # persisted but newly accepted signed events were not. This is only a
+        # disposable test manifest. An identical re-witness now must persist
+        # the exact events before publishing its current gate witness.
+        from policy import POLICY
+        events=[x['signed']['event'] for x in [*bundle['readers'],bundle['reviewer']]];prior_record=m.verdict(SN.READING,'normalize-reading',POLICY['gates'][SN.READING]['normalize-reading']);disk=json.loads(m.path.read_bytes())
+        for e in events:disk['events'].pop(e)
+        m.path.write_bytes(W.canon(disk));m=Manifest(out/'manifest.json',project='source-profile-test',trust=self.trust)
+        result=GS.run_gates(m,SN.READING,POLICY,GS.Ctx(ROOT,json.loads(p.read_bytes()),m.file(SN.READING),m=m,id=SN.READING));self.assertEqual(result['normalize-reading'],'PASS');self.assertEqual(m.verdict(SN.READING,'normalize-reading',POLICY['gates'][SN.READING]['normalize-reading']),prior_record)
+        fresh=Manifest(m.path,project=m.project,trust=self.trust);self.assertTrue(all(e in fresh.d['events'] for e in events));event=bundle['readers'][0]['signed']['event'];who=bundle['readers'][0]['signed']['by'];signer=self.people[who]
+        # Independent fresh process attempts a real different signed decision
+        # reusing the exact consumed reader event id. No test key escapes temp.
+        code='''import sys;sys.path.insert(0,sys.argv[1]);import signer as SG;from manifest import Manifest; m=Manifest(sys.argv[2],project="source-profile-test",trust=sys.argv[3]);s=SG.Signer(sys.argv[4],sys.argv[5]);F=SG.facts("reader-accountability-reading",project=m.project,artifact="different",signer=s.principal,key_id=s.id,event=sys.argv[6],time="2026-12-31T00:00:00Z",decision="attest-exact-source-reading-scope",evidence="different-facts");why=SG.counts(F,s.sign(SG.canon(F)),m.trust,"reader",m.ledger());print(why);raise SystemExit(0 if "replay" in why else 2)'''
+        proc=subprocess.run([sys.executable,'-c',code,str(ROOT/'studio'),str(m.path),str(self.trust),str(signer.key),who,event],capture_output=True,text=True,timeout=30);self.assertEqual(proc.returncode,0,proc.stdout+proc.stderr);self.assertIn('replay',proc.stdout)
         # A copied compiled comparison is not accountable without the exact
         # selected attestation; putting signatures on a guard-only edge does
         # not satisfy the current raw reader evidence role.
@@ -71,7 +85,7 @@ class Tests(unittest.TestCase):
             q=out/(label+'.json');q.write_bytes(m.file(SN.READING).read_bytes());m.register(label,SN.READING,q.name,parents=[i for i in parents if i!=att],guard_parents=g,draft=False);self.assertTrue(any(x['verdict']=='FAIL' for x in SN.reading_gate(GS.Ctx(ROOT,{},q,m=m,id=label))))
         # Same signed event reused for different facts in the persistent project
         # ledger must fail even though source bytes and registered refs match.
-        event=bundle['readers'][0]['signed']['event'];prior=m.d['events'][event];m.d['events'][event]='0'*64;m.save();self.assertTrue(any(x['verdict']=='FAIL' for x in SN.reading_gate(GS.Ctx(ROOT,{},m.file(SN.READING),m=m,id=SN.READING))));m.d['events'][event]=prior;m.save();self.assertTrue(all(x['verdict']=='PASS' for x in SN.reading_gate(GS.Ctx(ROOT,{},m.file(SN.READING),m=m,id=SN.READING))))
+        event=bundle['readers'][0]['signed']['event'];disk=m.path.read_bytes();bad_disk=json.loads(disk);bad_disk['events'][event]='0'*64;m.path.write_bytes(W.canon(bad_disk));bad_m=Manifest(m.path,project=m.project,trust=self.trust);self.assertTrue(any(x['verdict']=='FAIL' for x in SN.reading_gate(GS.Ctx(ROOT,{},bad_m.file(SN.READING),m=bad_m,id=SN.READING))));m.path.write_bytes(disk);m=Manifest(m.path,project=m.project,trust=self.trust);self.assertTrue(all(x['verdict']=='PASS' for x in SN.reading_gate(GS.Ctx(ROOT,{},m.file(SN.READING),m=m,id=SN.READING))))
         # Current reviewer revocation independently invalidates exact original
         # reading even though all artifact bytes still match.
         (Path(self.trust)/'revoked').write_text(Path(str(self.people['reviewer'].key)+'.pub').read_text());self.assertTrue(any(x['verdict']=='FAIL' for x in SN.reading_gate(GS.Ctx(ROOT,{},m.file(SN.READING),m=m,id=SN.READING))))

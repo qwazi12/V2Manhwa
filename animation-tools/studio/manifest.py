@@ -183,11 +183,25 @@ class Manifest:
     def ledger(s):
         """{event id: digest of the decision it was used for} of this project: the one on disk, and what this object has accepted since.
         Reviews and excuses that live in other files (coverage waivers, a character's reviews) are held to it too: see keep_events"""
-        s._events.update({e:h for e,h in s.d.get('events',{}).items()}); return s._events
+        stored=s.d.get('events',{})
+        if not isinstance(stored,dict) or any(e in s._events and s._events[e]!=h for e,h in stored.items()):raise ValueError('signed event replay ledger conflicts with an already accepted decision')
+        s._events.update(stored);return s._events
     def keep_events(s):
-        """write down the events accepted since the last time, so that no later call can use one of them for something else"""
-        if set(s._events)-set(s.d.get('events',{})):
-            with s._tx(): pass
+        """Durably persist accepted signed events before exposing a witness.
+        Same exact event/facts are idempotent; a changed event or stale live
+        manifest cannot be silently overwritten by a later verifier process.
+        """
+        if not s._events:return
+        if s._held:s.ledger();return  # outer transaction writes atomically
+        with s._lock():
+            disk=json.loads(s.path.read_text()) if s.path.exists() else None
+            if not isinstance(disk,dict) or (disk.get('rev'),disk.get('scope_id'),disk.get('project'))!=(s.d.get('rev'),s.d.get('scope_id'),s.d.get('project')):raise ValueError('manifest changed before signed event replay ledger was durably committed; recheck current scope')
+            if disk.get('events',{})!=s.d.get('events',{}):raise ValueError('signed event replay ledger changed outside the current manifest revision')
+            s._held=True
+            try:
+                s._load();before=dict(s.d.get('events',{}));merged=s.ledger()
+                if merged!=before:s._write()
+            finally:s._held=False
     def source_scope(s):
         """An owner approves this exact immutable source roster in this local
         project, not a human-readable label. Register all inputs first. Roots
@@ -247,7 +261,7 @@ class Manifest:
         s.d=json.loads(s.path.read_text()) if s.path.exists() else dict(schema=SCHEMA,rev=0,project=s.project,scope_id=uuid.uuid4().hex,source=dict(origin='',authorised=False,by='',date='',note='not recorded'),artifacts={},verdicts=[],resolutions=[],releases=[])
         if s.d.get('schema')!=SCHEMA: raise SystemExit(f"{s.path} is manifest schema {s.d.get('schema')}; this tool writes schema {SCHEMA}. Old approvals are not carried over: move the old file aside and register again.")
     def _write(s):
-        if s._events: s.d['events']={**s._events,**s.d.get('events',{})}
+        if s._events:s.d['events']=dict(s.ledger())
         s.d['rev']=s.d.get('rev',0)+1; t=s.path.with_name(f'{s.path.name}.{os.getpid()}.tmp')
         try:
             with open(t,'w') as f: f.write(json.dumps(s.d,indent=1,ensure_ascii=False)); f.flush(); os.fsync(f.fileno())

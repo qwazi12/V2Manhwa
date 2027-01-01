@@ -505,10 +505,15 @@ ROUTES={
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken
-    on trust. If what is on record is exactly what the check finds now (same verdict, same evidence, same checker code) nothing is written.
+    on trust. Identical findings do not rewrite verdicts, but newly observed signed event bindings are always durably committed.
     If it differs, the check's own result replaces it and the difference is reported. Returns {gate: verdict or why it was not run}."""
     from manifest import gates_for, finding_id
-    a=m.d['artifacts'][i]; gates,bad=gates_for(policy,a['kind']); out={}; signer.USED=m.ledger()      # a review a checker reads for itself is held to this project's ledger of events too
+    a=m.d['artifacts'][i]; gates,bad=gates_for(policy,a['kind']); out={}
+    # Invalidate prior in-process evidence before *any* live ledger read or
+    # checker can refuse. No stale witness survives a fresh failed recheck.
+    for gate,version in gates.items():
+        key=_key(m,i,a['version'],a['fp'],gate,version);SEEN.pop(key,None);SEEN_ROWS.pop(key,None);SEEN_TOOLS.pop(key,None)
+    signer.USED=m.ledger()      # any signed review read by a checker uses this project's exact event ledger
     file=dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
     for g,rv in gates.items():
         r=routed(a['kind'],g)
@@ -526,7 +531,15 @@ def run_gates(m,i,policy,ctx):
         for e in E:
             if e['verdict'] in ('FAIL','NEEDS REVIEW'): e['finding']=finding_id(e)
         v=CK.agg(E); k=_key(m,i,a['version'],a['fp'],g,rv); keep=E; tool=f'{g}@{ident(files)}'; was=m.verdict(i,g,rv); K=_canon
-        SEEN[k]=v; SEEN_ROWS[k]=K(keep); SEEN_TOOLS[k]=tool
-        if was and was['verdict']==v and was.get('tool')==tool and K(was['evidence'])==K(keep): out[g]=v; continue
-        m.record(i,g,v,keep,rule_version=rv,tool=tool); out[g]=v if not was or was['verdict']==v else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
+        # A re-witness can have identical findings yet newly consume a signed
+        # event. Persist it under the current manifest lock BEFORE exposing the
+        # in-process witness, including scoped verification and DAG paths.
+        SEEN.pop(k,None);SEEN_ROWS.pop(k,None);SEEN_TOOLS.pop(k,None)
+        same=bool(was and was['verdict']==v and was.get('tool')==tool and K(was['evidence'])==K(keep))
+        if m._held:raise ValueError('cannot expose a gate witness from an uncommitted manifest transaction')
+        m.keep_events()
+        if m.d['artifacts'].get(i)!=a:raise ValueError('registered gate input changed while persisting signed event ledger')
+        if not same:m.record(i,g,v,keep,rule_version=rv,tool=tool)
+        SEEN[k]=v;SEEN_ROWS[k]=K(keep);SEEN_TOOLS[k]=tool
+        out[g]=v if not was or was['verdict']==v else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
     return out

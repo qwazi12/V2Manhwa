@@ -69,7 +69,7 @@ def gate(c):
             # Existing diagnostic candidate adoption is explicitly non-production.
             # Only the new exact coordinator declaration owes whole replay.
             hit=[s for s in c.project.get('stages',[]) if s.get('run')==['{py}','studio/source_normalization.py',MODE] and any(o.get('id')==c.id for o in s.get('makes',[]))]
-            if not hit:return []
+            if not hit:return [row(c,'NEEDS REVIEW','legacy diagnostic plan is not an approved independently compiled production plan')]
             want=derive(c,m,E,diagnostic=True);need(W.exact_json(c.file.read_bytes(),'draft compiled plan')==want,'draft compiled plan differs from exact deterministic source replay');return [row(c,'PASS','exact diagnostic whole-plan replay; source review and production authority remain separate')]
         need(typed,'non-draft native plan requires normalized source and independent reviewed readers')
         if timing:
@@ -83,9 +83,9 @@ def gate(c):
         else:want=derive(c,m,E,diagnostic=False)
         need(W.exact_json(c.file.read_bytes(),'plan')==want,'plan differs from independently recompiled exact source semantic/timing/camera/shot/state plan')
         from world import state_gate as WG
-        need(WG.snapshot(c)[1]==S,'plan source lineage changed during replay')
+        need(WG.snapshot(c)[1]==S,'plan source lineage changed during replay');SN._merge_ledger(c,m)
         return [row(c,'PASS','exact independent whole-plan source/camera/timing/shot/state replay; physical and visual proof separate')]
     except (Exception,SystemExit) as e:return [row(c,'FAIL',e)]
 def row(c,v,why):
-    a=c.m.d['artifacts'][c.id];return dict(rule='APC-01',verdict=v,entity=c.id,shot='all',frames=None,unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(why)[:300],expected='exact full source/review plan replay, not arbitrary resealed candidate',evidence=dict(kind='measured',source='actual selected source, raw independent readers, live review, exact natural or independently reviewed narration timing',checker='studio/plan_compilation.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+    a=c.m.d['artifacts'][c.id];return dict(rule='APC-01',verdict=v,entity=c.id,shot='all',frames=None,unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(why)[:300],expected='exact full source/review plan replay, not arbitrary resealed candidate',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='actual selected source, raw independent readers, live review, exact natural or independently reviewed narration timing',checker='studio/plan_compilation.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
 REGISTRY=[dict(id='APC-01',family='approved-plan-compilation',purpose='source-bound independent complete semantic camera shot timing and world-state plan replay',applies_to=['studio'],inputs=['plan-2','story-source-1','reading-1'],unit='item',tolerance='exact deterministic natural plan or exact independently approved retimed successor',tolerance_source='current independently reviewed source and actual planner',department='planning',severity='blocking',checker='studio/plan_compilation.py:gate',controls=['approved_plan_routes:test_actual_approved_original_story'],faults=['approved_plan_routes:test_actual_approved_original_story'])]
