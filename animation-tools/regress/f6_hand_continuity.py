@@ -8,10 +8,17 @@ import hand_transition as H
 import vertical_pose as V
 from motion3_clock import MotionClock
 
-def stage_for(k,legacy=False):
+def stage_for(k,legacy=False,retain_stale_living=False):
     _,_,s=F.fixture(k);who=s['people'][0]['id'];side='R' if k==0 else 'L'
     s['samples_n']=241;s['shots']=[dict(s['shots'][0],i=[0,240],subject=[who],size='full',angle='eye',move='static',axis=None)]
     s['requests']=[request('idle',who,'idle',0,240)]
+    # This manually shortened idle pose is a synthetic metric calibration,
+    # not the original 3-second source plan or a living-performance claim.
+    # Retain the old mismatched record solely for the negative control.
+    if not retain_stale_living:
+        original=s.get('source',{}).get('plan_sha256')
+        for person in s['people']:person.pop('source_living',None)
+        s['source']=dict(format='synthetic-reference-pose-1',original_plan_sha256=original,authority='NUMERIC_REFERENCE_ONLY_NO_SOURCE_OR_ART_APPROVAL')
     s['things']=[dict(id='cup' if k==0 else 'tool',shape=(dict(kind='box',size=[.1,.1,.1]) if legacy else dict(kind='prism',sides=6,radius=.038,height=.16)) if k==0 else dict(kind='prism',sides=8,radius=.025,height=.15),mass=dict(value=.2,source='synthetic metric fixture'),at=dict(held_by=who,hand=side))]
     return s,who,side
 
@@ -28,6 +35,13 @@ class Tests(unittest.TestCase):
             c.controls.append((s,w,side,rig,solver,m))
     @classmethod
     def tearDownClass(c):c.tmp.cleanup()
+    def test_stale_source_living_reference_negative(self):
+        for k in (0,1):
+            old,_,_=stage_for(k,retain_stale_living=True)
+            self.assertTrue(any('malformed source living continuity scope' in r for r in F.ST.problems(old)))
+            fixed,_,_=stage_for(k)
+            self.assertFalse(F.ST.problems(fixed));self.assertEqual(fixed['source']['format'],'synthetic-reference-pose-1')
+            self.assertTrue(all('source_living' not in q for q in fixed['people']))
     def test_real_initial_grip_no_native_jump(self):
         for s,w,side,rig,solver,m in self.controls:
             g=next(x for x in m['contacts'] if x['mode']=='grip');self.assertEqual(g['i']['hold'],[0,240]);self.assertIsNone(g['i']['approach'])
