@@ -1029,7 +1029,7 @@ def coordinator_mode(st):
     if mode in (NATIVE_WSP_MODE,APPROVED_DIRECTIVES_MODE):
         if mode==NATIVE_WSP_MODE:
             from world import source_proof as ws
-            n=st.get('inputs');bad=not isinstance(n,list) or len(n)<6 or bool(st.get('guard_inputs'))
+            n=st.get('inputs');bad=not isinstance(n,list) or len(n)<6 or len(st.get('guard_inputs') or [])>1
         else:
             from world import approved_world_directives as ws
             n=st.get('inputs');bad=not isinstance(n,list) or len(n)!=5 or len(st.get('guard_inputs') or [])!=1
@@ -1106,7 +1106,7 @@ def coordinator_mode(st):
     if mode in PERFORMANCE_MODES+CONTINUITY_MODES:
         if mode==APPROVED_CONTINUITY_COMPILE_MODE:
             from world import approved_continuity_compile as ac
-            if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs'])!=5 or st.get('guard_inputs') or not isinstance(makes,list) or len(makes)!=1 or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(ac.KIND,ac.PATH):raise ValueError('exact approved source/native continuity compile roles')
+            if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs'])!=5 or len(st.get('guard_inputs') or [])>1 or not isinstance(makes,list) or len(makes)!=1 or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(ac.KIND,ac.PATH):raise ValueError('exact approved source/native continuity compile roles')
             return mode
         if mode in CONTINUITY_MODES:
             from world import continuity_record as worker

@@ -776,7 +776,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
             if mode==RUN.NATIVE_WSP_MODE:
-                need(all(cnt[k]==1 for k in ('story-source','story-reading','plan-2','stage')) and cnt['motion']<=1 and cnt['data']>=2 and not guard,'exact typed source/reading/plan/stage, raw target and signed packet plus claim evidence selected')
+                need(all(cnt[k]==1 for k in ('story-source','story-reading','plan-2','stage')) and cnt['motion']<=1 and cnt['data']>=2 and (not guard or (cnt['motion']==1 and guard==Counter({'grounded-turn-force-authority':1}))),'exact typed source/reading/plan/stage, raw target and signed packet plus claim evidence selected; optional current turn authority only for motion')
             else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'data':1,'world-source-evidence':1}) and guard==Counter({'approved-continuity-compile':1}),'exact reviewed raw directive and continuity guard roles')
         if mode==RUN.STATE_JOIN_MODE:
             from world import approved_native_state_join as NJ
@@ -832,7 +832,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
             if mode=='approved-source-continuity':need(cnt==Counter({'plan-2':1,'source-continuity-requirements':1}) and not guard,'exact current plan and approved symbolic requirements directly selected')
             elif mode=='approved-continuity-authoring':need(cnt==Counter({'plan-2':1,'stage':1,'approved-source-continuity':1,'data':1}) and guard==Counter(data=1),'exact current source author and one independent signed review guard')
-            else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'approved-source-continuity':1,'approved-continuity-authoring':1}) and not guard,'exact current approved symbolic source, author and native plan/stage/motion')
+            else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'approved-source-continuity':1,'approved-continuity-authoring':1}) and guard in (Counter(),Counter({'grounded-turn-force-authority':1})),'exact current approved symbolic source, author and native plan/stage/motion; optional exact turn authority')
         if mode in RUN.NORMALIZATION_MODES:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
