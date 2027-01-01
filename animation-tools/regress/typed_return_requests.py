@@ -1,0 +1,198 @@
+"""Unsigned declaration and receipt-shape tests. Only temporary text and JSON.
+
+No registered returns, signing, media files, journal access or worker calls.
+Absent terminal producers are structural test doubles, never approved inputs.
+"""
+from copy import deepcopy
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT),str(ROOT/'studio')]
+from regress import typed_design_requests as F, production_cels as C
+from studio import typed_return_requests as T
+
+TD,PC,DD,DR,RUN = T.TD,T.PC,T.DD,T.DR,T.RUN
+
+
+def _base(test):
+    home,p,s = F.Tests.prepared(test)
+    result = test.compose(home,p,s,128)
+    p,s = result['project'],result['scope']
+    jobs = F.design_document(p,home,s)
+    added = {d['role']:d['stage'] for d in result['added']}
+    request = added[TD.ROLE]
+    budget,ledger = (added[k] for k in TD.POSITIONS)
+    preflight = added[TD.PREFLIGHT]
+
+    def metadata(i,kind,parents,worker='absent-terminal-projection.py'):
+        # No stage is run. These approved-shape edges supply no file, authority
+        # or witness and can never be consumed through the live entry point.
+        p['stages'].append(dict(id=i,department=TD.DEPT,needs=parents,inputs=list(parents),
+                                run=['{py}',worker],makes=[dict(id=i,kind=kind,path=i+'.json')]))
+        s['auxiliary'].append(i)
+        return i
+
+    executor = metadata('executor','provider-executor-attestation',[request])
+    studio = metadata('studio-ready','studio-readiness',[executor])
+    ready = metadata('ready','provider-readiness',[request,studio])
+    auth = metadata('attempt','art-execution-authorization',
+                    [TD.JOB,request,budget,preflight,ready,ledger],'finish/art_execution.py')
+    metadata('started','provider-process-start-attestation',[auth,executor],
+             'studio/art_executor_runtime.py')
+    content = metadata('delivery',DR.EVIDENCE['terminal_evidence'],[auth,TD.JOB])
+    terminal = metadata('terminal',DR.EVIDENCE['terminal_attestation'],[auth,content])
+    record = metadata('billing-record','provider-billing-record',[auth])
+    bill = metadata('billing','provider-charge-source',[auth,request,record])
+    charge = metadata('charge',DR.EVIDENCE['charge_evidence'],[auth,terminal,bill])
+    metadata('settled',DR.EVIDENCE['settlement_attestation'],[auth,terminal,charge,content])
+    s['project_sha256'] = PC.digest(p)
+    return home,p,s,jobs
+
+
+def fixture(test):
+    """A full declaration graph only, usable by later observation planner controls."""
+    home,p,s,jobs = _base(test)
+    ids,owners,_ = T._selection(p,T._graph(p,home))
+    groups = T._groups(p,jobs,ids,owners)
+    for name,batch in groups.items():
+        test.assertEqual(T._next(T._graph(p,home),groups),(name,batch))
+        p = T._extend(p,home,batch)
+        s['auxiliary'].extend(q['id'] for q in batch)
+    s['project_sha256'] = PC.digest(p)
+    T.validate(p,home,jobs)
+    return home,p,s,jobs
+
+
+def receipts(p,jobs):
+    """No signature, actual authorization, returned bytes or live journal."""
+    _,_,_,_,a,_,terminal,charge = C.data()
+    a.update(project=p['name'],job_set=C.pin(TD.JOB,DD.JOB_KIND),jobs=[j['id'] for j in jobs['jobs']])
+    a['authorization_sha256'] = DD.AD.digest({k:v for k,v in a.items() if k!='authorization_sha256'})
+    for d in (terminal,charge):
+        d.update(project=p['name'],authorization_sha256=a['authorization_sha256'])
+    terminal['files'] = [dict(job=j['id'],canvas=j['canvas'],bytes=20,sha256=PC.digest(j['id']))
+                         for j in jobs['jobs']]
+    return a,terminal,charge
+
+
+class Tests(unittest.TestCase):
+    home = F.Tests.home
+    prepare = F.Tests.prepare
+    next_metadata = F.Tests.next_metadata
+    compose = F.Tests.compose
+    prepared = F.Tests.prepared
+
+    def test_ordinary_setup_holds(self):
+        h,p,s = self.prepared()
+        result = self.compose(h,p,s,128)
+        hold, = [r for r in result['remaining'] if r['role']==T.SOURCE]
+        self.assertEqual(hold['blocker'],'CURRENT_SETTLED_DESIGN_REQUIRED')
+        self.assertFalse(hold['proposal'] or hold.get('proposals') or hold['execution_authorized']
+                         or hold['provider_authorized'] or hold['media_authorized'])
+        self.assertFalse(T.applies(result['project']))
+        self.assertFalse(T._declared(T._graph(result['project'],h)))
+        h,p,s,jobs = _base(self)
+        self.assertTrue(T.applies(p))
+        held = T.after_run(None,p,h,None,s['project_sha256'],[])
+        self.assertEqual(held['status'],'HELD')
+        self.assertIsNone(held['next_project'])
+        with self.assertRaises(ValueError):
+            T.validate(p,h,jobs)
+
+    def test_exact_cast_and_return_modes(self):
+        h,p,s,jobs = fixture(self)
+        graph = T._graph(p,h)
+        by,_,_,_,selected,guards = graph
+        self.assertEqual(len(s['cast']),2)
+        self.assertFalse(T.applies(p))
+        self.assertNotIn(T.PACK,s['bindings'])
+        self.assertEqual(len(T._declared(graph)),2*len(jobs['jobs'])+2)
+        self.assertEqual(list(selected[T.PACK]),[TD.JOB,T.BATCH])
+        self.assertFalse(RUN.media_stage(by[T.BATCH]) or RUN.media_stage(by[T.PACK]))
+        ids,owners,_ = T._selection(p,graph)
+        # No trusted terminal-content producer in this projection. Refuse
+        # independent start records without that real guard at live replay.
+        with self.assertRaises(ValueError):
+            T._start_guard(graph,ids,owners)
+        direct = [ids[k] for k in DR.EVIDENCE]
+        raw = [T.raw_id(j['id']) for j in jobs['jobs']]
+        self.assertEqual(list(selected[T.BATCH]),direct+raw)
+        for j,i in zip(jobs['jobs'],raw):
+            src = by[i]['inputs'][-1]
+            self.assertEqual(by[src]['makes'],[DR.original_declaration(j,src)])
+            self.assertEqual(by[i]['makes'],[DR.declaration(j,i)])
+            self.assertTrue(RUN.media_stage(by[src]) and RUN.media_stage(by[i]))
+            self.assertEqual(list(selected[src]),direct)
+            self.assertEqual(list(selected[i]),direct+[src])
+            self.assertFalse(guards[src] or guards[i])
+        for consumer in (T.checked,T.for_observation):
+            with self.assertRaises(ValueError):
+                consumer(None,p,h)
+
+    def test_reject_substitution(self):
+        h,p,_,jobs = fixture(self)
+        first,second = [T.raw_id(j['id']) for j in jobs['jobs'][:2]]
+        for change in ('source','side','missing','renamed','swapped','diagnostic','settlement','guard',
+                       'missing-start','missing-billing'):
+            other = deepcopy(p)
+            by = {st['id']:st for st in other['stages']}
+            if change=='source':
+                by[first]['inputs'][-1] = by[first]['needs'][-1] = by[second]['inputs'][-1]
+            if change=='side':
+                d = by[first]['makes'][0]['draws']
+                d['side'] = 'R' if d['side']=='L' else 'L'
+            if change=='missing':
+                by[T.BATCH]['inputs'].pop()
+                by[T.BATCH]['needs'].pop()
+            if change=='renamed':
+                by[T.PACK]['makes'][0]['path'] = 'foreign.json'
+            if change=='swapped':
+                by[T.PACK]['inputs'].reverse()
+            if change=='diagnostic':
+                by['attempt']['diagnostic'] = True
+            if change=='settlement':
+                by['settled']['inputs'].remove('charge')
+                by['settled']['needs'].remove('charge')
+            if change=='guard':
+                by[first]['inputs'].remove('terminal')
+                by[first]['guard_inputs'] = ['terminal']
+            if change=='missing-start':
+                other['stages'].remove(by['started'])
+            if change=='missing-billing':
+                by['billing']['inputs'].remove('billing-record')
+                by['billing']['needs'].remove('billing-record')
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                T.validate(other,h,jobs)
+
+    def test_reject_incomplete_or_wrong_receipts(self):
+        _,p,_,jobs = _base(self)
+        evidence = receipts(p,jobs)
+        self.assertEqual(list(T._receipts(p,jobs,*evidence)),[j['id'] for j in jobs['jobs']])
+        for change in ('missing','duplicate','reordered','wrong-job','wrong-attempt','canvas','size',
+                       'over-limit','incomplete','foreign-charge','hash','foreign-source','reused-bytes'):
+            a,t,c = deepcopy(evidence)
+            doc = deepcopy(jobs)
+            rows = t['files']
+            if change=='missing':rows.pop()
+            if change=='duplicate':rows.append(rows[0])
+            if change=='reordered':rows.reverse()
+            if change=='wrong-job':rows[0]['job']=PC.digest('foreign')
+            if change=='wrong-attempt':t['attempt_id']='other'
+            if change=='canvas':rows[0]['canvas']=[1,1]
+            if change=='size':rows[0]['bytes']=True
+            if change=='over-limit':c['charged_micro']=a['reservation']['reserved_micro']+1
+            if change=='incomplete':t['status']='failed'
+            if change=='foreign-charge':c['provider_request_sha256']=PC.digest('other')
+            if change=='hash':rows[0]['sha256']='missing'
+            if change=='reused-bytes':rows[0]['sha256']=rows[1]['sha256']
+            if change=='foreign-source':
+                next(r for r in doc['references'] if r['kind']=='data')['sha256']=PC.digest('other')
+                doc['jobs_sha256']=PC.digest({k:v for k,v in doc.items() if k!='jobs_sha256'})
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                T._receipts(p,doc,a,t,c)
+
+
+if __name__=='__main__':
+    unittest.main()
