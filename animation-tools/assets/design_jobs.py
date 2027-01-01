@@ -18,7 +18,7 @@ from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
 
-FORMAT='design-job-set-1';RULES='design-job-set-6';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
+FORMAT='design-job-set-1';RULES='design-job-set-7';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
 KIND='design-job-set'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -97,13 +97,50 @@ def _requirements(kind,row,P,entity,statefacts):
     return dict(views=['establishing','reverse','side','detail'],surfaces=[dict(id=x['id'],material=x['material'],edge=x['edge'],provenance=x['prov']['kind']) for x in row['surfaces']],
                 geometry='finite world anchors, depth/parallax, continuity and hidden-view review',palette='source-linked environment material and light palette',source_state_facts=_refs(statefacts))
 
+def source_palette_constraints(asof,entity,state):
+    """Only exact current canon facts, not inferred RGB or lighting.
+    An explicit palette fact without a material/lighting/state scope is unresolved.
+    An absent fact is not evidence against independently approved sampled art.
+    """
+    if any(x.get('subject')==entity and x.get('field')=='palette' for x in asof.get('conflicts',[])):
+        raise Invalid('conflicting current canonical palette')
+    facts=[f for f in asof.get('facts',[]) if f.get('kind')=='fact' and f.get('subject')==entity and f.get('field')=='palette']
+    out={}
+    for f in facts:
+        v=f.get('value')
+        need(type(v) is dict and set(v)=={'state','rgb_by_light'} and v['state']==state and type(v['rgb_by_light']) is dict and v['rgb_by_light'] and f.get('spans'),'current palette has no exact state/material/light source scope')
+        for light,materials in v['rgb_by_light'].items():
+            need(type(light) is str and light.strip() and type(materials) is dict and materials,'unknown palette lighting or material scope')
+            for mat,rgb in materials.items():
+                need(type(mat) is str and mat.strip() and type(rgb) is list and len(rgb)==3 and all(type(x) is int and 0<=x<=255 for x in rgb),'invalid canonical source material RGB')
+                key=(light,mat);need(key not in out or out[key]==rgb,'conflicting canonical material palette');out[key]=rgb
+    return out
+
+def palette_matches(asof,entity,state,by_light):
+    """Compare exact known source constraints; never extrapolate neutral RGB
+    into a different light or infer a missing material from a similar name."""
+    owed=source_palette_constraints(asof,entity,state)
+    return all(type(by_light) is dict and type(by_light.get(light)) is dict and by_light[light].get(material)==rgb for (light,material),rgb in owed.items())
+
+def pack_palette(pack):
+    """Convert the already-approved C3 materials to the C2 palette layout."""
+    out={}
+    for name,mat in pack.get('materials',{}).items():
+        need(type(mat) is dict and mat.get('palette_key')==name and type(mat.get('rgb_by_light')) is dict,'invalid exact registered pack material')
+        for light,rgb in mat['rgb_by_light'].items():
+            need(SH._colour(rgb),'invalid registered material RGB');out.setdefault(light,{})[name]=rgb
+    return out
+
 def _reusable(m,ids,entity,statefacts,asof,req):
     # C3 pack state is exact creative state ID; no old geometry-only cache
     # HIT can stand in for art. No inferred neutral state.
     states={x['value'] for x in statefacts if x['field'] in ('state','costume') and type(x['value']) is str}
     assets=[x for x in asof.get('assets',[]) if x.get('entity')==entity and x.get('kind')=='asset-pack' and x.get('state') in states]
     if len(states)!=1 or not assets:return None,'STATE_OR_AUTHORIZED_PACK_UNKNOWN'
-    matches=[]
+    state=next(iter(states))
+    try:source_palette_constraints(asof,entity,state)
+    except Invalid:return None,'CURRENT_SOURCE_PALETTE_SCOPE_UNRESOLVED'
+    matches=[];palette_conflict=False
     for i in ids:
         p,raw=pin(m,i)
         if p['kind']!='asset-pack':continue
@@ -113,12 +150,15 @@ def _reusable(m,ids,entity,statefacts,asof,req):
         if d.get('format')!=PACK.PACK or d.get('actor') not in ({entity} if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}',entity or '') else set())|{'actor-'+W.sha(entity.encode())[:40]} or d.get('active_state') not in states:continue
         source=d.get('source_views') or {}
         if not set(req['expressions'])<=set(source.get('expressions') or {}):continue
+        try:matches_palette=palette_matches(asof,entity,state,pack_palette(d))
+        except (Invalid,TypeError,AttributeError):matches_palette=False
+        if not matches_palette:palette_conflict=True;continue
         import gateset as GS,policy as PL
         from assets.design_adoption import approved_live
         if m.d['artifacts'][i]['draft'] or not approved_live(m,i,'pack') or not approved_live(m,i,'visual-art'):continue
         if m.problems([i],PL.POLICY) or m.unwitnessed([i],PL.POLICY,GS.witness(m)):continue
         matches.append(p)
-    return (matches[0],None) if len(matches)==1 else (None,'NO_UNIQUE_CURRENT_APPROVED_PACK')
+    return (matches[0],None) if len(matches)==1 else (None,'CURRENT_SOURCE_MATERIAL_PALETTE_CHANGED_OR_MISSING' if palette_conflict else 'NO_UNIQUE_CURRENT_APPROVED_PACK')
 
 def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),candidate_ids=(),intent_id=None,selection_id=None,guard_ids=(),original_intent_id=None):
     from studio.manifest import Manifest
@@ -240,4 +280,4 @@ def gate(c):
             PC.approved(c,m,[*ids,*guards])
         return row('PASS','exact complete design work-order inventory; held/unsolved jobs remain explicitly blocked and no dispatch authorized')
     except (Exception,SystemExit):return row('FAIL','design work-order source/identity/eligibility replay failed')
-REGISTRY=[dict(id='DJ-01',family='design-jobs',purpose='exact preproduction design work scope derived from current source and plan',applies_to=['studio'],inputs=['plan-2','chapter-source-record','design-authoring-intent-1','design-job-selection-1'],unit='item',tolerance='exact inventory and scope',tolerance_source='source-bound plan and current asset gate replay',department='assets',severity='blocking',checker='assets/design_jobs.py:gate',controls=['f_design_jobs:test_two_sources'],faults=['f_design_jobs:test_stale_and_foreign','f_design_jobs:test_missing_subject_refused'])]
+REGISTRY=[dict(id='DJ-01',family='design-jobs',purpose='exact preproduction design work scope derived from current source and plan',applies_to=['studio'],inputs=['plan-2','chapter-source-record','design-authoring-intent-1','design-job-selection-1'],unit='item',tolerance='exact inventory and scope',tolerance_source='source-bound plan and current asset gate replay',department='assets',severity='blocking',checker='assets/design_jobs.py:gate',controls=['f_design_jobs:test_two_sources'],faults=['f_design_jobs:test_stale_and_foreign','f_design_jobs:test_missing_subject_refused','f_source_palette:test_native_reuse_current_wardrobe_palette_change'])]

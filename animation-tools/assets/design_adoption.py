@@ -14,8 +14,8 @@ from motion import worker as W
 from studio import role_output as RO
 from finish import production_cels as PC
 from manifest import Manifest
-OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-3'
-RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-3'
+OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-4'
+RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-4'
 ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-4'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -50,6 +50,22 @@ def regions(obs,j):
     for s in src:
         need(type(s) is dict and set(s)=={'panel','sha256','region'} and (s['panel'],s['sha256']) in evidence and type(s['region']) is list and len(s['region'])==4 and all(type(x) is int for x in s['region']) and min(s['region'][:2])>=0 and min(s['region'][2:])>0,'region outside exact source role evidence')
     return src
+def palette_region(sample,roles):
+    """Source-panel coordinates must fall inside a current independently
+    observed role region, not any pixel anywhere on the same panel.
+    The reviewer still owns the semantic material label; no automatic
+    segmentation or RGB inference is claimed by bounding-box inclusion.
+    """
+    x,y=sample['xy'];mat=sample['material']
+    for z in roles:
+        role=z['role'];eligible=role.startswith('turnaround:') or (mat=='hand' and role.startswith('hand:')) or (mat=='foot' and role.startswith('foot:')) or (mat in ('head','neck') and role.startswith('expression:'))
+        if not eligible:continue
+        for src in z['sources']:
+            if (src['panel'],src['sha256'])!=(sample['panel'],sample['sha256']):continue
+            l,t,w,h=src['region']
+            if l<=x<l+w and t<=y<t+h:return True
+    return False
+
 def metric_height(observation,asof):
     c=observation['calibration'];need(type(c) is dict and set(c)=={'fact','height_m'} and type(c['height_m']) in (float,int) and math.isfinite(c['height_m']) and c['height_m']>0,'explicit source metric height required; no guessed scale')
     found=[f for f in asof.get('facts',[]) if f.get('id')==c['fact'] and f.get('kind')=='fact' and f.get('subject')==observation['canonical_entity'] and f.get('field') in ('height-m','height_m') and f.get('value')==c['height_m']]
@@ -106,6 +122,8 @@ def recipe(obs,pack,jobs,asof,*,approved_design_set=None,original=None):
             need(set(x)=={'material','role','raw','xy','rgb'} and x['role'] in O and x['raw']==O[x['role']]['raw'] and x['rgb']==c and SH._colour(c) and point(x['xy'],*rows[x['role']][1]['measurement']['canvas']) and all(type(q) is int for q in x['xy']),'original palette sample must be exact candidate role pixel and authored RGB')
             continue
         need(set(x)=={'material','panel','sha256','xy','rgb'} and (x['panel'],x['sha256']) in allowed and x['rgb']==c and SH._colour(c) and type(x['xy']) is list and len(x['xy'])==2 and all(type(y) is int and y>=0 for y in x['xy']),'palette not bound to source sample')
+        need(palette_region(x,O.values()),'palette sample outside independently observed source material-role region')
+    if original is None:need(DJ.palette_matches(asof,obs['canonical_entity'],obs['state'],palette),'observed material palette differs from explicit current canonical state/light source')
     D=dict(format=PV.FORMAT,id=actor+'-design',version=obs['version'],subject=actor,kind='character',level=obs['level'],fixture=False,scale=height,assets=A)
     need(approved_design_set is None,'candidate recipe must never carry approval metadata; use actual signed adoption gate')
     M=dict(format=RC.SHEET,id=actor+'-model',version=obs['version'],character=actor,skeleton='humanoid',unit='m',scale=1.0,tol=RC.DEF['tol'],
@@ -133,7 +151,7 @@ def _source_context(m,rec,selected,obs):
 def actual_sources(m,rec,source_id,obs):
     """Independent actual source crop pixel readback; no generated art."""
     import cv2,numpy as np
-    roots=m._all_upstream(source_id);by={}
+    roots=m._upstream(source_id);by={}
     for i in roots:
         if i in rec and rec[i][1]['kind'] in ('panel','data'):
             by.setdefault(rec[i][1]['sha256'],[]).append(rec[i][0])
@@ -146,6 +164,7 @@ def actual_sources(m,rec,source_id,obs):
             x,y,w,ht=v['region'];need(x+w<=width and y+ht<=height,'observed source region outside actual source crop')
             known[(v['panel'],h)]=(raw,width,height)
     for s in obs['palette_samples']:
+        need(palette_region(s,obs['roles']),'palette sample outside actual independently observed source material-role region')
         raw,w,h=known[(s['panel'],s['sha256'])];x,y=s['xy'];need(0<=x<w and 0<=y<h,'palette sample outside actual source pixels')
         a=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_UNCHANGED);need(a is not None and a.dtype==np.uint8 and a.shape[:2]==(h,w) and a.ndim==3 and a.shape[2] in (3,4),'source palette cannot be independently decoded')
         if a.shape[2]==4:need(a[y,x,3]==255,'transparent source palette sample')
@@ -300,7 +319,7 @@ def adoption_gate(c):
         return finding(c,'CDA-01','PASS','exact already independently approved C2 and C3 linked to observed candidate source; no new approval or release',ADOPT_RULES)
     except (Exception,SystemExit):return finding(c,'CDA-01','FAIL','actual owner sheet or C3 visual/component/source proof unresolved',ADOPT_RULES)
 
-REGISTRY=[dict(id=i,family='design-adoption',purpose=p,applies_to=['studio'],inputs=ins,unit='item',tolerance='exact role/bytes/signature',tolerance_source='independent candidate observation and existing C2/C3 gates',department='assets',severity='blocking',checker='assets/design_adoption.py:'+fn,controls=['f_design_adoption:test_exact_draft_recipe'],faults=['f_design_adoption:test_wrong_or_missing_geometry']) for i,p,ins,fn in (
+REGISTRY=[dict(id=i,family='design-adoption',purpose=p,applies_to=['studio'],inputs=ins,unit='item',tolerance='exact role/bytes/signature',tolerance_source='independent candidate observation and existing C2/C3 gates',department='assets',severity='blocking',checker='assets/design_adoption.py:'+fn,controls=['f_design_adoption:test_exact_draft_recipe'],faults=['f_design_adoption:test_wrong_or_missing_geometry']+(['f_source_palette:test_exact_material_source_region','f_source_palette:test_current_source_palette_neutral_and_light','f_source_palette:test_guard_only_source_refused_before_actual_read'] if i in ('CDO-01','CDR-01') else [])) for i,p,ins,fn in (
  ('CDO-01','independent observed candidate roles, metric/source palette',[DR.PACK_KIND,OBS_KIND],'observation_gate'),
  ('CDR-01','unsigned canonical sheet metadata from independent observation',[OBS_KIND,RECIPE_KIND],'recipe_gate'),
  ('CDA-01','link exact currently approved C2/C3 to candidate lineage',[RECIPE_KIND,'character-sheet','skeleton','asset-pack'],'adoption_gate'))]

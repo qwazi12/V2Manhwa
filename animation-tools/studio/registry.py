@@ -68,6 +68,7 @@ SUITES = {
     'approved_native': 'regress/approved_native.py',
     'f6_native_turn_effects':'regress/f6_native_turn_effects.py',
     'production_launch':'regress/production_launch.py',
+    'f_source_palette':'regress/f_source_palette.py',
     'adaptive_supported_surfaces':'regress/adaptive_supported_surfaces.py',
     'f_body_topology':'regress/f_body_topology.py',
     'data_worker_review':'regress/data_worker_review.py',
