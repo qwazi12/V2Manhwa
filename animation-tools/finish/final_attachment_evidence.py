@@ -6,7 +6,7 @@ picture reviewer must measure visible attachment sites; actual independently
 identified body mask is the support, never a renderer layer or predicted mark.
 Unobservable anchors remain explicit, not complete visual/material proof.
 """
-import math
+import math,hashlib,json
 import numpy as np
 from character import parts as PT
 from finish import production_cels as PC
@@ -61,7 +61,7 @@ def scope(actor,rig,pack,J,M,frame,mask):
             row('costume:'+side+':'+x['name']+'/'+owner,'costume',x['art']['sha256'],x['anchor'],owner)
     h=active['hair'];need(h['status'] in ('present','absent') and h['anchor']=='head','unknown current source hair')
     row('hair/head','hair',h['art']['sha256'] if h['status']=='present' else None,'head','head',absent=h['status']=='absent')
-    return dict(state=active['id'],owed=all_visible,items=sorted(out,key=lambda x:x['id']),authority='CURRENT_APPROVED_SOURCE_ATTACHMENT_OWNER_AND_LOCAL_OBSERVATION_ONLY_NO_CLOTH_OR_HAIR_SIMULATION')
+    return dict(state=active['id'],owed=all_visible,projection_sha256=hashlib.sha256(json.dumps(M.tolist(),separators=(',',':'),allow_nan=False).encode()).hexdigest(),items=sorted(out,key=lambda x:x['id']),authority='CURRENT_APPROVED_SOURCE_ATTACHMENT_OWNER_AND_LOCAL_OBSERVATION_ONLY_NO_CLOTH_OR_HAIR_SIMULATION')
 
 def verify(appearance,observations,mask):
     """No automatic approval: signed picture-only human findings still owed.
@@ -85,3 +85,64 @@ def verify(appearance,observations,mask):
         else:need(z['point'] is None,'unobservable/absent attachment cannot certify an actual visible mark')
     hold(seen==set(items),'incomplete exact independently reviewed active wardrobe/hair attachment roster')
     return True
+
+
+def measurements(actor,observation):
+    """Called only after the actual signed raw packet passed verify/mask
+    checks. Preserve the actual marks, not reconstructed expected geometry."""
+    ap=actor['appearance'];need(ap['owed'] and type(actor['drawn_i']) is int and actor['drawn_i']>=0,'missing exact held source attachment scope')
+    items={x['id']:x for x in ap['items']};z=observation['appearance'];need(set(items)=={x['id'] for x in z} and len(items)==len(z),'actual attachment measurement roster differs')
+    visible=[]
+    for x in z:
+        e=items[x['id']]
+        if x['state']=='attached-visible':
+            need(x['owner']==e['owner'] and x['source_sha256']==e['source_sha256'] and e['required']=='attached-visible','foreign exact actual attachment unit')
+            visible.append({**{k:x[k] for k in ('id','owner','source_sha256','point')},'kind':e['kind'],'anchor_px':e['anchor_px']})
+    return dict(actor=actor['actor'],drawn_i=actor['drawn_i'],pose_sha256=actor['pose_sha256'],state=ap['state'],projection_sha256=ap['projection_sha256'],visible=sorted(visible,key=lambda z:z['id']))
+
+
+def temporal(frames):
+    """Only exact comparable held art: adjacent actual frames, same source
+    draw/pose/state and camera. No inferred 3D hair/garment anchor, no
+    comparison of legitimate new source drawings or arbitrary view angles.
+    Cross-view held appearance cannot establish persistence sans calibrated
+    source attachment geometry. Raw independent observations remain signed.
+    """
+    previous={};baseline={};common={};seen=set();checked=0;cross_rate=0;unobserved=0;new=0;cross_view_joint=0
+    def delta(a,b):return float(np.linalg.norm(np.asarray(a,float)-np.asarray(b,float)))
+    for f in sorted(frames,key=lambda z:(z['clock']['fps'][0],z['clock']['frame'])):
+        q=f['clock'];r=q['fps'][0];n=q['frame'];i=q['i'];shot=q['shot'];actors=f['actors'];need(type(n) is int and type(i) is int and len({a['actor'] for a in actors})==len(actors),'duplicate attachment frame actor/clock')
+        need((r,n) not in seen and q['fps']==[r,1] and r in (24,48,60),'duplicate or unsupported actual attachment frame rate/clock');seen.add((r,n));old=previous.get(r);now={};nextbase={}
+        for a in actors:
+            who=a['actor'];old_a=old[1].get(who) if old and old[0]+1==n and old[2]==shot else None
+            key=(a['drawn_i'],a['pose_sha256'],a['state']);need(type(key[0]) is int and 0<=key[0]<=i and all(isinstance(v,str) and v for v in (a['pose_sha256'],a['state'],a['projection_sha256'])),'invalid exact attachment held pose/source scope')
+            same=old_a is not None and key==(old_a['drawn_i'],old_a['pose_sha256'],old_a['state'])
+            if old_a is not None and old_a['drawn_i']==a['drawn_i']:need(same,'same actual held drawing changes source pose or approved wardrobe state')
+            B={z['id']:z for z in a['visible']};need(len(B)==len(a['visible']) and all(set(z)=={'id','owner','source_sha256','point','kind','anchor_px'} and np.shape(z['point'])==(2,) and np.isfinite(z['point']).all() for z in B.values()),'duplicate/malformed actual visible attachment measurement')
+            C={z['id']:z for z in old_a['visible']} if old_a else {};both=set(B)&set(C)
+            if same:
+                same_view=a['projection_sha256']==old_a['projection_sha256']
+                for k in sorted(both):
+                    x,y=B[k],C[k];need((x['owner'],x['source_sha256'])==(y['owner'],y['source_sha256']),'actual held source attachment changes owner/art identity')
+                    if not same_view:
+                        # An exact costume joint itself is an independently
+                        # projected physical point under either camera. Only
+                        # actual marks on that joint can transport without
+                        # a calibrated component-local anchor offset. Hair
+                        # roots are not calibrated and cannot do this.
+                        hold(x['kind']==y['kind']=='costume' and x['anchor_px'] is not None and y['anchor_px'] is not None and delta(x['point'],x['anchor_px'])<=1. and delta(y['point'],y['anchor_px'])<=1.,'actual held hair/costume attachment across a changed camera requires independently calibrated directional/local root geometry; no inferred strand or garment persistence')
+                        cross_view_joint+=1;continue
+                    oldbase=baseline.get((r,who,k),y['point']);hold(delta(x['point'],y['point'])<=2. and delta(x['point'],oldbase)<=3.,'independently observed actual held attachment point jumps/drifts across unchanged source/camera: '+who+'/'+k)
+                    nextbase[r,who,k]=oldbase;checked+=1
+                unobserved+=len(set(B)^set(C))
+            elif old_a is not None:new+=1
+            for k,x in B.items():
+                nextbase.setdefault((r,who,k),x['point'])
+                # Exact same native tick/image/source pose across independent
+                # rates must not acquire incompatible actual attachment marks.
+                ck=(i,shot,f['image_sha256'],who,key,a['projection_sha256'],k,x['owner'],x['source_sha256']);z=common.get(ck)
+                if z is not None:hold(delta(x['point'],z)<=2.,'incompatible independent actual attachment marks on same native image across delivery rates');cross_rate+=1
+                else:common[ck]=x['point']
+            now[who]=a
+        baseline={k:v for k,v in baseline.items() if k[0]!=r};baseline.update(nextbase);previous[r]=(n,now,shot)
+    return dict(comparable_held_transitions=checked,cross_view_exact_source_joint_transitions=cross_view_joint,same_image_cross_rate_comparisons=cross_rate,visibility_changes_not_compared=unobserved,new_source_drawings_not_compared=new,authority='EXACT_COMPARABLE_ACTUAL_ATTACHMENT_PERSISTENCE_ONLY_NO_MATERIAL_HAIR_STRAND_OR_CLOTH_SIMULATION')

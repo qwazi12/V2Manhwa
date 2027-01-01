@@ -16,7 +16,7 @@ from gates import body_topology as BT,rendered as RD
 from plan import schema as PS
 from grey3d.motion3_clock import MotionClock
 FRAME='ordinary-prop-actor-frame-semantics';SEQUENCE='ordinary-prop-actor-sequence-semantics'
-RULES='ordinary-prop-actor-semantics-1';WORKER='render/ordinary_prop_actor_semantics.py'
+RULES='ordinary-prop-actor-semantics-2';WORKER='render/ordinary_prop_actor_semantics.py'
 REVIEW='ordinary-prop-body-raw-observation';REVIEW_RULE=REVIEW+'-1'
 MODES=(FRAME,SEQUENCE)
 need=PC.need;wait=PC.wait
@@ -226,7 +226,7 @@ def review_frame(m,fi,doc,mask,frame,acq):
         wait(set(rows)==set(owed),'current visible actor whole-body review incomplete')
     # FHP reuses actual source groups and same actor's independently observed
     # head/hand landmarks; partial visibility does not infer five digits.
-    FH.raw_review(m,fi,doc,mask)
+    doc['attachment_measurements']=FH.raw_review(m,fi,doc,mask,capture=True)
     if doc['mouths']:
         try:v=signed(m,m.d['artifacts'][fi],MF.REVIEW,MF.REVIEW_RULE,'reviewer')
         except Exception as e:raise PC.Hold('independent actual visible mouth measurement missing') from e
@@ -234,7 +234,7 @@ def review_frame(m,fi,doc,mask,frame,acq):
             scope=z['scope'];MF.evidence(scope,MF.raw_review(scope,v),mask(scope['head'],'visible'))
     return True
 
-def sequence_data(motion,candidate,candidate_pin,prop_pin,rows,speech):
+def sequence_data(motion,candidate,candidate_pin,prop_pin,rows,speech,*,attachments=False):
     """Pure exact all-rate coverage and seam residual temporal continuity.
     Inert fixture calls never convey production approval."""
     C=MotionClock.from_motion(motion);C.require_ticks(motion['samples']);need(set(candidate['rates'])=={'24','48','60'},'all three exact candidate rates required')
@@ -271,17 +271,21 @@ def sequence_data(motion,candidate,candidate_pin,prop_pin,rows,speech):
         need(not speech['tracks'] and not mouths,'silent source cannot claim audible/visible-speaking mouth proof')
         m=dict(mode='silent_source',required=0,covered=0,proofs=[],holds=[],authority='EXPLICIT_SILENT_SOURCE_NO_LIP_OR_AUDIO_CLAIMS_NOT_STORY_OR_SOUND_APPROVAL')
     else:m=MC.coverage(speech,motion,candidate,mouths,rates=[24,48,60])
-    return dict(frames=[seen[k][0] for k in sorted(seen)],required=len(actual),comparable_socket_transitions=checked,speech=m,authority='EXACT_CURRENT_ACTOR_BODY_FACE_HAND_AND_SOURCE_MOUTH_SEQUENCE_SCOPE_ONLY_NO_WHOLE_FILM_RELEASE')
+    result=dict(frames=[seen[k][0] for k in sorted(seen)],required=len(actual),comparable_socket_transitions=checked,speech=m,authority='EXACT_CURRENT_ACTOR_BODY_FACE_HAND_AND_SOURCE_MOUTH_SEQUENCE_SCOPE_ONLY_NO_WHOLE_FILM_RELEASE')
+    if attachments:
+        from finish import final_attachment_evidence as FA
+        result['attachments']=FA.temporal([d['attachment_measurements'] for _,d in seen.values()])
+    return result
 
 def derive_sequence(c,m,rec,selected,guards):
     MA.active(SEQUENCE);g=grouped(rec,selected,SEQUENCE);PC.approved(c,m,[*selected,*guards]);ids={k:g[k][0] for k in COMMON|({OPTIONAL} if OPTIONAL in g else set())};assert_no_guard_narration(rec,guards,ids);rows=[]
     for i in g[FRAME]:
         a=rec[i][1];HA.require_read_scope(m,c.project,i,WORKER,FRAME);B.live_gate(m,rec,i,'actor-frame-semantics',RULES,['OPAS-01'])
         d=RPV.jd(rec,i);need(set(d['inputs'])==set(ids)|{B.FRAME} and all(d['inputs'][k]==PC.pin(rec[j][1]) for k,j in ids.items()),'foreign current sequence source or narration role')
-        rows.append((PC.pin(a),d))
+        FH.check_attachment_packet(m,d['inputs'][B.FRAME]['id'],d);rows.append((PC.pin(a),d))
     candidate,motion,plan,intent=[RPV.jd(rec,ids[k]) for k in (PP.CANDIDATE,'motion','plan-2','audio-intent')]
     s=speech_source(m,ids,plan,intent)
-    z=sequence_data(motion,candidate,PC.pin(rec[ids[PP.CANDIDATE]][1]),PC.pin(rec[ids[OPA.ALL]][1]),rows,s)
+    z=sequence_data(motion,candidate,PC.pin(rec[ids[PP.CANDIDATE]][1]),PC.pin(rec[ids[OPA.ALL]][1]),rows,s,attachments=True)
     return dict(format=RULES,kind=SEQUENCE,inputs={k:PC.pin(rec[v][1]) for k,v in ids.items()},coverage=z,production_release=False)
 
 def declared_for(c,m,i,mode):
@@ -290,7 +294,8 @@ def declared_for(c,m,i,mode):
 def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
     need(approved_media is True and mode in MODES,'explicit signed actual frame semantic media read scope required');MA.active(mode);MA.require(m,project,mode,declared)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
-    if mode==FRAME:doc,*_=scope_frame(c,live,rec,selected,guards,declared)
+    if mode==FRAME:
+        doc,mask,*_=scope_frame(c,live,rec,selected,guards,declared);doc['attachment_measurements']=FH.raw_review(live,doc['inputs'][B.FRAME]['id'],doc,mask,capture=True)
     else:need(declared==declaration(mode,declared['id']),'wrong exact sequence output');doc=derive_sequence(c,live,rec,selected,guards)
     CW.snapshot_same(live,c,rec,selected,guards);MA.active(mode);raw=W.canon(doc)+b'\n';W.atomic_output(p,{declared['path']:raw})
     CW.snapshot_same(live,c,rec,selected,guards);need(W.sha((p/declared['path']).read_bytes())==W.sha(raw),'actor semantic output changed')

@@ -101,12 +101,12 @@ class T(unittest.TestCase):
         from types import SimpleNamespace
         keys=A.COMMON|{A.B.FRAME};rec={k:(None,dict(kind=k)) for k in keys}
         self.assertEqual(set(A.grouped(rec,list(rec),A.FRAME)),keys)
-        d=dict(body=dict(findings=[]),actors=[],mouths=[]);f=dict(expected=dict(parts=[]));a=dict(associated={})
+        d=dict(clock=dict(i=0,frame=0,fps=[24,1],shot="s"),image=dict(sha256="a"*64),body=dict(findings=[]),actors=[],mouths=[]);f=dict(expected=dict(parts=[]));a=dict(associated={})
         with patch('studio.art_terminal_verifier.signed',side_effect=AssertionError('orphan reviewer called')):
             self.assertTrue(A.review_frame(SimpleNamespace(),'frame',d,None,f,a))
     def test_expected_visible_actor_not_erased_by_missing_association(self):
         from types import SimpleNamespace
-        d=dict(body=dict(findings=[]),actors=[dict(actor='visitor',face={'visible':False},hands=[])],mouths=[])
+        d=dict(clock=dict(i=0,frame=0,fps=[24,1],shot='s'),image=dict(sha256='a'*64),body=dict(findings=[]),actors=[dict(actor='visitor',face={'visible':False},hands=[])],mouths=[])
         f=dict(expected=dict(parts=[dict(id='visitor.Lhand',actor='visitor',state='visible')]))
         with patch('studio.art_terminal_verifier.signed',side_effect=AssertionError('missing association must hold first')):
             with self.assertRaisesRegex(A.PC.Hold,'missing independent association'):A.review_frame(SimpleNamespace(),'frame',d,None,f,dict(associated={}))

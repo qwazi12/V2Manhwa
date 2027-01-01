@@ -14,7 +14,7 @@ from character import skeleton as SK,sheet as SH
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-frame-proof';RULES=KIND+'-5';WORKER='finish/face_hand_proof.py'
+KIND='face-hand-frame-proof';RULES=KIND+'-6';WORKER='finish/face_hand_proof.py'
 REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-2'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','native-render-frame-observation':'frame'}
 need=MF.need;hold=MF.hold
@@ -322,10 +322,10 @@ def derive(c,m,rec,ids,guards):
     out=dict(format=RULES,authority='ACTUAL_FRAME_FACE_HAND_GROUP_SCOPE_ONLY',inputs={k:SR.pin(m,j) for k,j in sorted(role.items())},candidate=SR.pin(m,ci),clock={k:frame[k] for k in ('shot','frame','i','fps')},image=frame['image'],actors=actors,production_release=False)
     return out,mask
 
-def raw_review(m,frame_id,d,mask):
+def raw_review(m,frame_id,d,mask,*,capture=False):
     from studio.art_terminal_verifier import signed
     owed={z['actor']:z for z in d['actors'] if owed_actor(z)}
-    if not owed:return []
+    if not owed:return dict(clock=d['clock'],image_sha256=d['image']['sha256'],review_sha256=None,actors=[]) if capture else []
     try:v=signed(m,m.d['artifacts'][frame_id],REVIEW,REVIEW_RULE,'reviewer')
     except Exception as e:raise PC.Hold('current independent actual whole face/hand observation missing') from e
     rows={}
@@ -335,7 +335,23 @@ def raw_review(m,frame_id,d,mask):
         rows[z['actor']]={k:z[k] for k in fields-{'image_sha256','clock','method'}}
     hold(set(rows)==set(owed),'incomplete/foreign actual visible actor face-hand reviewer scope')
     for a,z in rows.items():raw_actor(owed[a],z,mask)
+    if capture:
+        from finish import final_attachment_evidence as FA
+        return dict(clock=d['clock'],image_sha256=d['image']['sha256'],review_sha256=W.sha(W.canon(v)),actors=[FA.measurements(owed[a],z) for a,z in sorted(rows.items()) if 'appearance' in owed[a] and owed[a]['appearance']['owed']])
     return sorted(rows)
+
+def check_attachment_packet(m,frame_id,d):
+    """Metadata-only current signature readback before aggregate; frame gate
+    already witnessed actual masks. Never accept stale signed raw evidence."""
+    from studio.art_terminal_verifier import signed
+    x=d['attachment_measurements'];need(x['clock']==d['clock'] and x['image_sha256']==d['image']['sha256'],'foreign actual attachment measurement frame')
+    owed=[a for a in d['actors'] if owed_actor(a)]
+    if not owed:need(x['review_sha256'] is None and not x['actors'],'unowed actor attachment fabricated');return x
+    try:v=signed(m,m.d['artifacts'][frame_id],REVIEW,REVIEW_RULE,'reviewer')
+    except Exception as e:raise PC.Hold('current signed actual attachment reviewer packet missing') from e
+    need(x['review_sha256']==W.sha(W.canon(v)),'current signed actual attachment reviewer packet changed after frame gate')
+    need({a['actor'] for a in x['actors']}=={a['actor'] for a in owed if a.get('appearance',{}).get('owed')},'complete current actual attachment actor measurement roster missing')
+    return x
 
 def declaration(o):
     from studio import role_output as RO
@@ -353,11 +369,11 @@ def gate(c):
         a=c.m.d['artifacts'][c.id];need(a['kind']==KIND and not a['draft'],'exact current face-hand frame record required')
         ids=PC.selected(a);roles,_,_=direct(c.m,ids);decl=declaration(authorized(c,roles))
         rec=PC.exact(c.m,c,c.id);d,mask=derive(c,c.m,rec,ids,PC.guarded(a));check_scope(d,decl)
-        need(W.exact_json(SM.read(c.file,a['sha256']),'current face-hand record')==d,'actual face-hand source scope differs')
-        reviewed=raw_review(c.m,roles['frame'],d,mask)
+        reviewed=raw_review(c.m,roles['frame'],d,mask,capture=True);d['attachment_measurements']=reviewed
+        need(W.exact_json(SM.read(c.file,a['sha256']),'current face-hand record')==d,'actual face-hand source scope or independent attachment evidence differs')
         from studio.manifest import Manifest
         fresh=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);need(fresh.d==c.m.d and PC.exact(fresh,c,c.id)==rec,'face-hand source/reviewer changed')
-        return [row('PASS','exact approved current source rig, visible joints and separate independent actual face/whole-hand reviewer groups '+str(reviewed)+'; hidden not claimed as measured')]
+        return [row('PASS','exact approved current source rig, visible joints and separate independent actual face/whole-hand reviewer groups '+str(len(reviewed['actors']))+' visible-appearance actors; exact current raw review '+str(reviewed['review_sha256'])+'; hidden not claimed as measured')]
     except PC.Hold as e:return [row('NEEDS REVIEW',e,'declared')]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
 
@@ -370,7 +386,7 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     need(mode==KIND and approved_media is True,'code-only hold');MA.active(KIND)
     d=declaration(declared);role,_,_=direct(m,selected);authorized(SimpleNamespace(m=m,project=project),role,d)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
-    doc,mask=derive(c,live,rec,selected,guards);check_scope(doc,d)
+    doc,mask=derive(c,live,rec,selected,guards);check_scope(doc,d);doc['attachment_measurements']=raw_review(live,role['frame'],doc,mask,capture=True)
     CW.snapshot_same(live,c,rec,selected,guards);MA.active(KIND)
     q=MC.target(p,d);raw=RP.canonical(doc);MC.create_parent(p,q)
     with q.open('xb') as f:f.write(raw)

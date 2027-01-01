@@ -12,7 +12,7 @@ from character import skeleton as SK
 from motion import worker as W
 from grey3d.motion3_clock import MotionClock
 from narration import source_review as SR
-KIND='optical-face-hand-coverage';RULES=KIND+'-3';WORKER='finish/optical_face_hand.py'
+KIND='optical-face-hand-coverage';RULES=KIND+'-4';WORKER='finish/optical_face_hand.py'
 REVIEW='optical-face-hand-raw-observation';REVIEW_RULE=REVIEW+'-2'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','production-optical-part-observation':'parts'}
 need=F.need;hold=F.hold
@@ -130,13 +130,13 @@ def derive(c,m,rec,ids,guards):
     # Do not retain decoded per-frame mask arrays across a whole film.
     return d,lambda k:current_masks(m,rec,role['parts'],parts['execution'],scoped[k][0],frames[k])
 
-def review_rows(doc,rows,masks):
+def review_rows(doc,rows,masks,*,capture=False):
     owed={}
     for f in doc['frames']:
         q=f['clock'];r=q['fps'][0];n=q['frame']
         for a in f['actors']:
             if F.owed_actor(a):owed[(r,n,a['actor'])]=(f,a)
-    seen=set();last=None;mask=None
+    seen=set();last=None;mask=None;measured={}
     for row in rows:
         need(type(row) is dict and set(row)=={'rule','verdict','observed','measurement'} and row['rule']==REVIEW and row['verdict']=='PASS','invalid independent actual optical raw face-hand observation')
         x=row['measurement'];q=x['clock'];k=(q['fps'][0],q['frame'],x['actor']);fields={'image_sha256','clock','actor','face','hands','observed','method'}|({'appearance'} if k in owed and 'appearance' in owed[k][1] else set());need(set(x)==fields and x['method']=='INDEPENDENT_ACTUAL_OPTICAL_GROUP_MEASUREMENT_NO_RENDERER_LABELS_OR_PROJECTED_MARKS','raw observation cannot be projected or ordinary candidate proxy')
@@ -144,8 +144,15 @@ def review_rows(doc,rows,masks):
         f,a=owed[k];need(PC.same(q,f['clock']) and x['image_sha256']==f['image']['sha256'],'wrong actual optical frame identity')
         fk=(str(k[0]),k[1])
         if fk!=last:mask=masks(fk);last=fk
-        F.raw_actor(a,{v:x[v] for v in fields-{'image_sha256','clock','method'}},mask);seen.add(k)
+        raw={v:x[v] for v in fields-{'image_sha256','clock','method'}};F.raw_actor(a,raw,mask);seen.add(k)
+        if capture and a.get('appearance',{}).get('owed'):
+            from finish import final_attachment_evidence as FA
+            measured.setdefault((k[0],k[1]),[]).append(FA.measurements(a,raw))
     hold(seen==set(owed),'actual all-rate optical face-hand reviewer coverage incomplete: missing '+str(len(set(owed)-seen)))
+    if capture:
+        from finish import final_attachment_evidence as FA
+        frames=[dict(clock=f['clock'],image_sha256=f['image']['sha256'],actors=measured.get((f['clock']['fps'][0],f['clock']['frame']),[])) for f in doc['frames']]
+        return len(seen),FA.temporal(frames)
     return len(seen)
 
 def compact(doc):
@@ -159,6 +166,15 @@ def compact(doc):
 def declaration(o):
     need(o==dict(id=o.get('id'),kind=KIND,path=KIND+'.json'),'exact optical face-hand coverage output');return o
 
+def actual_review(m,parts_id,d,masks):
+    from studio.art_terminal_verifier import signed
+    owed=any(F.owed_actor(a) for f in d['frames'] for a in f['actors']);v=None
+    if owed:
+        try:v=signed(m,m.d['artifacts'][parts_id],REVIEW,REVIEW_RULE,'reviewer')
+        except Exception as e:raise PC.Hold('independent actual all-rate optical face-hand reviewer absent') from e
+    n,temporal=review_rows(d,v['evidence'] if v else [],masks,capture=True)
+    return dict(reviewed_actors=n,review_sha256=W.sha(W.canon(v)) if v else None,attachments=temporal)
+
 def gate(c):
     from finish import performance_record as PR
     from studio.art_terminal_verifier import signed
@@ -167,13 +183,7 @@ def gate(c):
     try:
         a=c.m.d['artifacts'][c.id];need(a['kind']==KIND and not a['draft'],'exact actual optical face-hand coverage')
         ids=PC.selected(a);role,_,_=direct(c.m,ids);declaration(authorized(c,role));rec=PC.exact(c.m,c,c.id)
-        d,masks=derive(c,c.m,rec,ids,PC.guarded(a));need(W.exact_json(SM.read(c.file,a['sha256']),'optical face hand')==compact(d),'stored optical face-hand scope differs')
-        owed=any(F.owed_actor(a) for f in d['frames'] for a in f['actors'])
-        rows=[]
-        if owed:
-            try:rows=signed(c.m,c.m.d['artifacts'][role['parts']],REVIEW,REVIEW_RULE,'reviewer')['evidence']
-            except Exception as e:raise PC.Hold('independent actual all-rate optical face-hand reviewer absent') from e
-        n=review_rows(d,rows,masks)
+        d,masks=derive(c,c.m,rec,ids,PC.guarded(a));d['actual_review']=actual_review(c.m,role['parts'],d,masks);n=d['actual_review']['reviewed_actors'];need(W.exact_json(SM.read(c.file,a['sha256']),'optical face hand')==compact(d),'stored optical face-hand scope or actual signed attachment continuity differs')
         from studio.manifest import Manifest
         fresh=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);need(fresh.d==c.m.d and PC.exact(fresh,c,c.id)==rec,'optical actual source/reviewer changed')
         return [row('PASS','exact all-rate actual optical face-hand independent visible scope: '+str(n)+' reviewed actor frames; no hidden/gaze claims')]
@@ -189,7 +199,7 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     need(mode==KIND and approved_media is True,'code-only hold');MA.active(KIND)
     d=declaration(declared);role,_,_=direct(m,selected);authorized(SimpleNamespace(m=m,project=project),role,d)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
-    doc,_=derive(c,live,rec,selected,guards);CW.snapshot_same(live,c,rec,selected,guards);MA.active(KIND)
+    doc,masks=derive(c,live,rec,selected,guards);doc['actual_review']=actual_review(live,role['parts'],doc,masks);CW.snapshot_same(live,c,rec,selected,guards);MA.active(KIND)
     q=MC.target(p,d);raw=RP.canonical(compact(doc));MC.create_parent(p,q)
     with q.open('xb') as f:f.write(raw)
     MC.assert_only(p,q)

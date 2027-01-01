@@ -58,4 +58,49 @@ class Tests(unittest.TestCase):
                 pack['states'][0]['hair']={'status':'absent','anchor':'head','art':None};t=FA.scope(actor,K,pack,J,M,frame,mask);z=copy.deepcopy(rows);hair=next(x for x in z if x['id']=='hair/head');hair.update(state='source-absence-visible-owner',source_sha256=None,point=None)
                 self.assertTrue(FA.verify(t,z,mask));hair['point']=[1,1]
                 with self.assertRaises(ValueError):FA.verify(t,z,mask)
+    def test_temporal_independent_held_marks_two_source_contexts(self):
+        for shape,actor,side in [('tall','station-clerk','L'),('small','harbor-sailor','R')]:
+            K,J,M,frame,pack,mask,masks=self.fixture(shape,actor,side);ap=FA.scope(actor,K,pack,J,M,frame,mask);scope=dict(actor=actor,appearance=ap,drawn_i=0,pose_sha256='a'*64)
+            rows=[]
+            for x in ap['items']:
+                rows.append(dict(id=x['id'],source_sha256=x['source_sha256'],state=x['required'],owner=x['owner'],point=x['anchor_px'],observed='Independent actual attachment mark numeric test.'))
+            FA.verify(ap,rows,mask);a=FA.measurements(scope,dict(appearance=rows));hair=next(x for x in rows if x['id']=='hair/head');p=np.asarray(hair['point']);larger=None
+            from unittest.mock import patch
+            from types import SimpleNamespace
+            scope.update(face={'visible':False,'visibility':'out'},hands=[dict(side=x,visible=False) for x in 'LR']);clk=dict(shot='s',fps=[24,1],frame=0,i=0);doc=dict(clock=clk,image={'sha256':'c'*64},actors=[scope]);m=SimpleNamespace(d={'artifacts':{'frame':{}}})
+            raw=dict(image_sha256='c'*64,clock=clk,actor=actor,face={'state':'out'},hands=[dict(side=x,state='not-visible') for x in 'LR'],appearance=rows,observed='Independent actual attachment fixture.',method='INDEPENDENT_ACTUAL_GROUP_MEASUREMENT_NO_RENDERER_LABELS_OR_PROJECTED_MARKS')
+            v=dict(event='review-1',evidence=[dict(rule=F.REVIEW,verdict='PASS',observed=raw['observed'],measurement=raw)])
+            with patch('studio.art_terminal_verifier.signed',return_value=v):
+                doc['attachment_measurements']=F.raw_review(m,'frame',doc,mask,capture=True);self.assertEqual(doc['attachment_measurements']['actors'],[a]);self.assertEqual(F.check_attachment_packet(m,'frame',doc),doc['attachment_measurements'])
+                v['event']='review-2'
+                with self.assertRaisesRegex(ValueError,'changed after frame gate'):F.check_attachment_packet(m,'frame',doc)
+            # Both independent marks are within the actual head mask, so
+            # old per-frame attachment verifier accepts them separately.
+            for d in ([4,0],[-4,0],[0,4],[0,-4]):
+                q=p+np.asarray(d)
+                if FA.local(mask(hair['owner'],'visible'),q):larger=q.tolist();break
+            self.assertIsNotNone(larger);other=copy.deepcopy(rows);next(x for x in other if x['id']=='hair/head')['point']=larger;FA.verify(ap,other,mask);b=FA.measurements(scope,dict(appearance=other))
+            def f(r,n,m,*,image=None):return dict(clock={'fps':[r,1],'frame':n,'i':n*(240//r),'shot':'s'},image_sha256=image or f'{r*100+n:064x}',actors=[m])
+            for r in (24,48,60):
+                good=[f(r,0,a),f(r,1,a)];self.assertEqual(FA.temporal(good)['comparable_held_transitions'],2)
+                with self.assertRaisesRegex(PC.Hold,'jumps/drifts'):FA.temporal([f(r,0,a),f(r,1,b)])
+                changed=copy.deepcopy(a);changed['projection_sha256']='b'*64
+                with self.assertRaisesRegex(PC.Hold,'changed camera'):FA.temporal([f(r,0,a),f(r,1,changed)])
+                # The exact known costume joint itself can be transported
+                # under a new camera, unlike an uncalibrated hair root.
+                oldj=copy.deepcopy(a);oldj['visible']=[z for z in oldj['visible'] if z['kind']=='costume'];newj=copy.deepcopy(oldj);newj['projection_sha256']='b'*64
+                for z in newj['visible']:
+                    z['point']=(np.asarray(z['point'])+[4.,0.]).tolist();z['anchor_px']=(np.asarray(z['anchor_px'])+[4.,0.]).tolist()
+                self.assertEqual(FA.temporal([f(r,0,oldj),f(r,1,newj)])['cross_view_exact_source_joint_transitions'],1)
+                # Four independently valid one-pixel local changes are a
+                # cumulative held-drawing drift, not four technical passes.
+                drift=[]
+                for n in range(5):
+                    z=copy.deepcopy(rows);h=next(x for x in z if x['id']=='hair/head');h['point']=(p+(np.asarray(larger)-p)*n/4).tolist();FA.verify(ap,z,mask);drift.append(f(r,n,FA.measurements(scope,dict(appearance=z))))
+                with self.assertRaisesRegex(PC.Hold,'jumps/drifts'):FA.temporal(drift)
+                changed=copy.deepcopy(b);changed['drawn_i']=240//r;changed['pose_sha256']='b'*64
+                self.assertEqual(FA.temporal([f(r,0,a),f(r,1,changed)])['new_source_drawings_not_compared'],1)
+                hidden=copy.deepcopy(a);hidden['visible']=[];self.assertEqual(FA.temporal([f(r,0,a),f(r,1,hidden)])['visibility_changes_not_compared'],2)
+            self.assertEqual(FA.temporal([f(24,0,a,image='c'*64),f(48,0,a,image='c'*64),f(60,0,a,image='c'*64)])['same_image_cross_rate_comparisons'],4)
+            with self.assertRaisesRegex(PC.Hold,'same native image'):FA.temporal([f(24,0,a,image='c'*64),f(60,0,b,image='c'*64)])
 if __name__=='__main__':unittest.main(verbosity=2)

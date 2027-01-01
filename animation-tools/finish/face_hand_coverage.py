@@ -3,7 +3,7 @@ from finish import face_hand_proof as F,production_cels as PC,sound_master as SM
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-coverage';RULES=KIND+'-1';WORKER='finish/face_hand_coverage.py'
+KIND='face-hand-coverage';RULES=KIND+'-2';WORKER='finish/face_hand_coverage.py'
 need=F.need;hold=F.hold
 
 def direct(m,ids):
@@ -45,6 +45,12 @@ def derive(c,m,rec,ids,guards):
     mi,ci,ps=direct(m,ids);need(mi in m._upstream(ci),'foreign candidate/native pose coverage');PC.approved(c,m,[*ids,*guards]);docs=[RPV.jd(rec,i) for i in ps]
     for d in docs:need(d['format']==F.RULES and d['authority']=='ACTUAL_FRAME_FACE_HAND_GROUP_SCOPE_ONLY' and d['candidate']==SR.pin(m,ci) and d['inputs']['motion']==SR.pin(m,mi) and not d['production_release'],'foreign face-hand actual current proof')
     z=coverage(RPV.jd(rec,mi),RPV.jd(rec,ci),[dict(doc=d,pin=SR.pin(m,i)) for i,d in zip(ps,docs)])
+    from finish import final_attachment_evidence as FA
+    rows=[]
+    for d in docs:
+        x=F.check_attachment_packet(m,d['inputs']['frame']['id'],d)
+        rows.append(x)
+    z['attachments']=FA.temporal(rows)
     return dict(format=RULES,candidate=SR.pin(m,ci),motion=SR.pin(m,mi),coverage=z,production_release=False)
 
 def declaration(o):
