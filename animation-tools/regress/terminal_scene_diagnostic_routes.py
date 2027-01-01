@@ -1,5 +1,5 @@
 """Closed diagnostic route metadata; no files of production media."""
-import sys,unittest
+import sys,unittest,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
@@ -34,4 +34,16 @@ class Tests(unittest.TestCase):
             self.assertIn('terminal-diagnostic-stage',q[TR.PROPOSAL].direct)
             self.assertEqual(FF.KIND in q,True)
             self.assertEqual(TSC.KIND in q,source=='typed-text')
+    def test_actual_graph_extension_closed_diagnostic_commands(self):
+        with tempfile.TemporaryDirectory() as t:
+            home=Path(t).resolve();p={'name':'metadata-only-native','fps':[24,48,60],'stages':[]}
+            for i,k in [('plan','plan-2'),('layout','metric-layout'),('stage','stage'),('motion','motion'),('rig','skeleton')]:
+                p['stages'].append(dict(id=i,department='motion',needs=[],run=['{py}','motion/worker.py','{inputs}','{stage}'],makes=[dict(id=i,kind=k,path=i+'.json')],diagnostic=True))
+            p['stages'].append(dict(id='model',department='motion',files=[str(home/'model.json')],kind='data'))
+            q=dict(id='proof',mode='grounded-turn-proof',needs=['plan','layout','stage','motion','rig','model'],inputs=['plan','layout','stage','motion','rig','src:model.json'],params={'output_id':'proof'})
+            terminal=dict(id='terminal-stage',mode='terminal-diagnostic-stage',needs=['plan','layout'],inputs=['plan','layout'],params={'output_id':'metric'})
+            z=DG.extend(p,[q,terminal],home)['project'];a,b=z['stages'][-2:]
+            self.assertEqual(a['run'],['{py}','motion/grounded_turn_record.py','--inputs','{inputs}','--output','{stage}/proof','--diagnostic']);self.assertTrue(a['diagnostic'])
+            self.assertIsNone(RUN.coordinator_mode(a));self.assertTrue(b['diagnostic']);self.assertEqual([x['kind'] for x in b['makes']],['stage','report'])
+            with self.assertRaises(ValueError):DG.extend(p,[dict(q,inputs=['plan','layout','stage','motion','src:model.json'])],home)
 if __name__=='__main__':unittest.main()
