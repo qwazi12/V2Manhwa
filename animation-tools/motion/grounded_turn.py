@@ -20,7 +20,7 @@ def source(plan,action,m,target,layout):
     need(m['plan_sha256']==plan['plan_sha256'] and m['actor']==actor and m['action']==action['id'] and m['target']==obj and m['surface']==opening['support'],'stale/foreign target turn source or role')
     need(action['verb']=='turn' and action['role']=='told' and action['prov']['kind']=='source' and action.get('recipient') is None and action.get('target_part') is None and obj in plan['opening']['things'],'only explicit unloaded body turn toward a named stationary prop')
     ev=next(e for e in plan['reader']['events'] if e['id']==action['event'])
-    need(ev['actor']==actor and ev['verb']=='turn' and ev['target']==obj and ev['already'] is False,'source target turn event differs')
+    need(ev['actor']==actor and ev['verb']=='turn' and ev['target']==obj and ev['already'] is False and ev['quote']==action['prov']['quote'] and ev['quote'].casefold() in ('turn','turns','turned','turning'),'source ordinary target turn event differs or requests unsupported spin/whirl')
     need('toward '+obj in action['manner'],'exact told toward-target relation required; ambiguous angle or spin remains held')
     need(target=={'thing':obj},'metric target must be exact named source prop, not a coordinate/facing override')
     state=plan['opening']['things'][obj]

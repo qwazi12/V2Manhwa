@@ -52,6 +52,9 @@ class Tests(unittest.TestCase):
             s=ST.from_plan(p,Q);M,F_=S.solve(s,rigs);self.assertIsNone(M,(fault,F_));self.assertTrue(F_)
         q=copy.deepcopy(st);r=next(v for v in q['requests'] if v['id']==a['id']);r['source_phases']['action'][1]-=10
         M,F_=S.solve(q,rigs);self.assertIsNone(M);self.assertTrue(F_)
+        q=F.planner.make(F.story.text_source('In a shop, a clerk waits near a clock. The clerk spins toward the clock.'),seconds=5,delivery_rates=(24,48,60))
+        ca=next(x for x in q['actions'] if x['verb']=='turn');bad=copy.deepcopy(L);bad['requests'][ca['id']]['params'][GT.PARAM]['plan_sha256']=q['plan_sha256']
+        M,F_=S.solve(ST.from_plan(q,bad),rigs);self.assertIsNone(M);self.assertTrue(F_)
     def test_actual_native_target_forgery_not_source_proof(self):
         h,p,L,st,rigs,a,m=self.controls[0]
         b=copy.deepcopy(m);t=next(q for q in b['objects'] if q['id']==a['target']);t['transforms'][0]['p'][0]+=.2
