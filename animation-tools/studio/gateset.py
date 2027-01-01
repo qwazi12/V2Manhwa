@@ -154,7 +154,7 @@ ROUTES={
  SN.SOURCE:{'normalize-source':(SN.source_gate,SNCODE)},
  SN.READING:{'normalize-reading':(SN.reading_gate,SNCODE)},
  'design-art-job-set':{'design-art-jobs':(CSR.design_art_gate,['assets/design_dispatch.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_jobs.py','assets/original_authoring.py','series/original_source_record.py','assets/design_job_worker.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
- 'design-art-candidate-set':{'design-candidate':(CSR.design_candidate_gate,['assets/design_returns.py','assets/component_jobs.py','assets/design_dispatch.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
+ 'design-art-candidate-set':{'design-candidate':(CSR.design_candidate_gate,['assets/design_dispatch.py','assets/design_returns.py','assets/component_jobs.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-return-bytes':{'design-return-source':(CSR.design_return_source_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-raw':{'raw-provenance':(CSR.design_raw_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-candidate-pack':{'design-candidate-pack':(CSR.design_candidate_pack_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
