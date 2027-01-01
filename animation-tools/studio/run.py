@@ -95,6 +95,8 @@ def release_target(P,release,POL):
     def issue(detail):return dict(code='NOT FINAL FILM',artifact=i,gate='playback',detail=detail)
     if len(matches)!=1:return issue('release target is not a unique declared stage output')
     st,o=matches[0]
+    from studio import scene_global_publication as GP
+    if why:=GP.decision(P):return issue(why)
     if P.get('render_mode')=='ordinary-prop':return issue('distinct prop-aware final decoded master needs separate owner release authority; generic film release is held')
     if modern_render_profile_required(P) and P.get('render_mode') not in ('bloodshot','optical'):return issue('modern final release requires explicit guarded render profile')
     if o['kind']!='film':return issue('only a declared final film can be released, never raw data or another intermediate kind')
@@ -114,6 +116,8 @@ def release_registered(m,i,POL,dest):
     a=m.d['artifacts'].get(i,{})
     def issue(detail):return dict(code='NOT FINAL FILM',artifact=i,gate='playback',detail=detail)
     if a.get('kind')!='film' or a.get('draft'):return issue('registered output is not a non-draft final film')
+    from studio import scene_global_publication as GP
+    if why:=GP.manifest_decision(m,i):return issue(why)
     p=m.file(i)
     if p.suffix.lower() not in FINAL_SUFFIXES or p.suffix.lower()!=Path(dest).suffix.lower():
         return issue('registered film container suffix differs from the requested release container')
@@ -3454,6 +3458,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
     probs=m.problems(checked,POL)+m.unwitnessed(checked,POL,gateset.witness(m)) if checked else []
     if a_film(): probs+=obligations.run_problems(m,P,R,POL)[0]; probs+=not_true(m,whole_result(),POL)
     probs=probs+on_the_side()+voice.owed(m,P,True)
+    from studio import scene_global_publication as GP
+    if why:=GP.decision(P):probs.append(dict(code='WHOLE SOURCE RELEASE HELD',artifact='whole-source',gate='playback',detail=why))
     if dag is not None:probs.append(dict(code='DAG FIXTURE ONLY',artifact='project',gate=None,detail='diagnostic backend is not a production capability or release authorisation'))
     if dag_uncertain:probs.append(dict(code='DAG UNCERTAIN',artifact='project',gate=None,detail='child/commit state not proven terminal; staging retained'))
     m.keep_events(); auth=m.source_ok()

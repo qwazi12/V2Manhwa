@@ -543,6 +543,8 @@ def promote(m,i,policy,dest,witness=None):
     with m._tx():
         a=m.d['artifacts'].get(i)
         if a is None:raise Blocked([dict(code='UNREGISTERED',artifact=i,gate=None,detail='release target is not registered')])
+        from studio import scene_global_publication as GP
+        if why:=GP.manifest_decision(m,i):raise Blocked([dict(code='NOT DELIVERY',artifact=i,gate=None,detail=why)])
         if not delivery_kind(a['kind'],policy):raise Blocked([dict(code='NOT DELIVERY',artifact=i,gate=None,detail='only the explicit final film kind with complete final gates and owner playback can be promoted')])
         if not delivery_container(m.file(i),dest):raise Blocked([dict(code='NOT DELIVERY',artifact=i,gate=None,detail='final registered source and destination need matching MOV/MP4 suffix and plausible container header; actual final-decoded gate remains mandatory')])
         guard(m,[i],policy,'release',witness)
