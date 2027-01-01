@@ -48,6 +48,17 @@ class Tests(unittest.TestCase):
         # No user-intended generic diagnostic can claim the special rank scope.
         q=copy.deepcopy(self.project);q['stages'][0]['diagnostic']=True
         with self.assertRaises(ValueError):A.roster(q,['finish'],R.coordinator_mode,R.MEDIA_MODES)
+    def test_performance_native_read_scoped_private_only(self):
+        from studio import department_graph as DG
+        for mode in R.PERFORMANCE_MODES:
+            worker,dept,makes=DG.declaration(mode,'perf',{'output_id':'perf'})
+            st=dict(id='perf',department=dept,run=['{py}',worker,mode],inputs=['source'],makes=makes,diagnostic=True)
+            P=dict(name='fixture',stages=[st])
+            self.assertTrue(R.media_stage(st));self.assertIn(mode,R.PRIVATE_GATE_READ_MODES)
+            self.assertEqual(A.roster(P,['perf'],R.coordinator_mode,R.MEDIA_MODES)[0]['mode'],mode)
+            st.pop('diagnostic')
+            with self.assertRaises(ValueError):A.roster(P,['perf'],R.coordinator_mode,R.MEDIA_MODES)
+            with self.assertRaises(A.Refused):A.active(mode)
     def test_reviewer_tampering_stage_and_expiry_refused(self):
         d=self.grant('reviewer')
         with self.assertRaises(A.Refused):A.verify(self.m,self.project,self.raw,d,None,R.coordinator_mode,R.MEDIA_MODES,now=self.now)
