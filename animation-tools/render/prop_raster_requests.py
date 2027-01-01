@@ -176,7 +176,7 @@ def review_scope(doc,request,raw,frame_receipt,readback):
 
 def declaration(id):
     need(PC.AD.ident(id),'invalid prop raster request set ID');return dict(id=id,kind=KIND,path=id+'/prop-raster-requests.json')
-def project_plan(project,work,scope,q,F,refs):
+def request_profile(project):
     """Choose the request schema without changing the authorized project profile.
 
     The distinct ordinary-prop compositor consumes the ordinary layer packet.
@@ -186,7 +186,10 @@ def project_plan(project,work,scope,q,F,refs):
     profile=project.get('render_mode')
     need(profile in OP.MODES and not OP.profile_issues(project),'mixed or missing project render profile')
     packet={'ordinary-prop':'bloodshot','bloodshot':'bloodshot','optical':'optical'}[profile]
-    return plan(work,scope,q,F,refs,packet)
+    return packet
+
+def project_plan(project,work,scope,q,F,refs):
+    return plan(work,scope,q,F,refs,request_profile(project))
 
 def derive(m,c,rec,selected,guards):
     MA.active(MODE);ids=[i for i in selected if rec[i][1]['kind']!='code'];by={rec[i][1]['kind']:i for i in ids}
