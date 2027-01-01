@@ -68,7 +68,7 @@ def work(c):
 REGISTRY=[dict(id=i,family='performance-record',purpose=p,applies_to=['studio'],inputs=['performance-exposure-1','performance-native-work-orders-1'],unit='item',tolerance='exact selected immutable role and deterministic replay',tolerance_source='source, native movement, guide and current registered pack',department='finishing',severity='blocking',checker='finish/performance_record.py:'+fn,controls=['performance_record:test_actual_numeric_replay'],faults=['performance_record:test_guard_and_tamper']) for i,p,fn in [('PER-REC-01','exact independent source-performance obligation replay','exposure'),('PER-REC-02','exact independent work-order destination replay','work'),('PER-REC-03','actual performance paint is missing; metadata is not approval','exposure')]]
 
 COMMAND='finish/performance_record.py'
-MODES={'speech-performance':('speech-performance-draft','speech-performance.json'),'performance-exposure':(EXPOSURE,'performance-exposure.json'),'performance-work-orders':(WORK,'performance-work-orders.json')}
+MODES={'speech-mouth-work':('speech-mouth-work-draft','speech-mouth-work.json'),'speech-performance':('speech-performance-draft','speech-performance.json'),'performance-exposure':(EXPOSURE,'performance-exposure.json'),'performance-work-orders':(WORK,'performance-work-orders.json')}
 def derive_selected(m,root,project,ids,mode):
     """Derive from unique registered typed roles and actual pack actor IDs.
     No caller-supplied mapping, provider, or artistic approval.
@@ -79,6 +79,9 @@ def derive_selected(m,root,project,ids,mode):
     def one(types,optional=False):
         q=[i for i in inputs if A[i]['kind'] in types]
         need(len(q)==1 or optional and not q,'missing/ambiguous selected '+str(types));return q[0] if q else None
+    if mode=='speech-mouth-work':
+        from finish import speech_mouth_work as MW
+        return MW.selected(m,root,project,inputs)
     if mode=='speech-performance':
         from finish import speech_performance as SP
         return SP.derive_registered(m,inputs)

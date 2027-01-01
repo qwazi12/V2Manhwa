@@ -108,7 +108,7 @@ from narration import timing_record as NTR,source_review as NRW
 from film import semantic_jobs_record as SJR
 from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
-from finish import performance_record as PERFREC,speech_performance as SPE
+from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
 from finish import native_effect_work as NEW, native_effect_geometry as NEG
@@ -166,6 +166,8 @@ ROUTES={
  SED.KIND:{'editorial':(SED.gate,['finish/sound_editorial.py','finish/sound_world_events.py','finish/soundplan.py','finish/sound_worker.py','world/wind_adapter.py','studio/source_normalization.py','grey3d/motion3_clock.py','studio/manifest.py'])},
  SAS.KIND:{'bindings':(SAS.gate,['finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'local-sfx-source':{'source':(SAS.source_gate,['finish/sound_assets.py','studio/manifest.py','world/state_gate.py']),'rights-listening':(SAS.source_review_gate,['finish/sound_assets.py','studio/manifest.py','studio/signer.py','world/state_gate.py'])},
+ MCL.KIND:{'mouth-calibration':(MCL.gate,['finish/mouth_calibration.py','studio/art_terminal_verifier.py','finish/sound_master.py']+CCCODE)},
+ SMW.KIND:{'mouth-work':(SMW.gate,['finish/speech_mouth_work.py','finish/mouth_calibration.py','narration/source_review.py','finish/sound_master.py']+PERFCODE+CCCODE)},
  SPE.KIND:{'speech-performance':(SPE.gate,['finish/speech_performance.py','narration/source_review.py','narration/align.py','narration/timing_record.py','narration/plan_timing.py','plan/schema.py','studio/manifest.py','world/state_gate.py','finish/sound_master.py'])},
  PERFREC.EXPOSURE:{'performance-exposure':(PERFREC.exposure,PERFCODE)},
  PERFREC.WORK:{'performance-work-orders':(PERFREC.work,PERFCODE)},
