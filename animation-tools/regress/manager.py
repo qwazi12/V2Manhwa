@@ -32,7 +32,11 @@ class Tests(unittest.TestCase):
         self.j.unlink();self.manager=self.make_manager();self.manager.initialize(p)
     def claim(self,sid='a',worker='worker1',**kwargs):
         z=self.manager.snapshot_for(sid);return self.manager.claim(sid,worker,z,5*S,**kwargs)
-    def publication(self,c,kind='data',blocked=False):
+    def begin(self,c,attempt=None):
+        sid=c['stage'];s=M.stage_from(next(x['stage'] for x in self.plan['jobs'] if x['stage']['id']==sid));rs=D.Snapshot(tuple(D.Ref.from_dict(r) for r in c['snapshot']['refs']),c['snapshot']['policy_key'])
+        return self.manager.begin(c['claim_id'],c['worker'],attempt or 'attempt-'+c['claim_id'],rs,s.definition_sha256,5*S)
+    def publication(self,c,kind='data',blocked=False,begin=True):
+        if begin:self.begin(c)
         sid=c['stage'];s=M.stage_from(next(x['stage'] for x in self.plan['jobs'] if x['stage']['id']==sid))
         rs=D.Snapshot(tuple(D.Ref.from_dict(r) for r in c['snapshot']['refs']),c['snapshot']['policy_key'])
         out=self.write(sid+'.out',kind,('output '+sid).encode(),[r.id for r in rs.refs],draft=blocked)
@@ -43,7 +47,7 @@ class Tests(unittest.TestCase):
     def test_guard_only_claim_receipt_and_reverted_bytes(self):
         self.write('sibling','data',b'guard')
         self.m.register('source','data','source.json',guard_parents=['sibling'])
-        c=self.claim();self.assertIn('sibling',{r['id'] for r in c['snapshot']['refs']})
+        c=self.claim();self.begin(c);self.assertIn('sibling',{r['id'] for r in c['snapshot']['refs']})
         rs=D.Snapshot(tuple(D.Ref.from_dict(r) for r in c['snapshot']['refs']),c['snapshot']['policy_key'])
         p=self.root/'a.json';p.write_bytes(b'output a')
         self.m.register('a.out','data',p.name,parents=['source'],guard_parents=['sibling'])
@@ -54,6 +58,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.manager.status()['jobs']['a']['state'],'STALE')
         self.assertEqual(self.manager.scheduler_receipts(),[])
         with self.assertRaisesRegex(M.ManagerError,'stale parent'):M.read_tree(self.m,['a.out'])
+    def test_success_requires_begin_in_live_finish_and_replay(self):
+        c=self.claim();r=self.publication(c,begin=False)
+        head=self.manager.status()['head']
+        with self.assertRaisesRegex(M.ManagerError,'exact consuming attempt'):self.finish(c,r)
+        self.assertEqual(self.manager.status()['head'],head)
+        # Even a structurally hash-chained, otherwise valid FINISH cannot
+        # replay as COMPLETE without a preceding exact BEGIN.
+        d,_=self.manager.load();cost=dict(exact_micro=None,measured_micro=None,refs=None,pins=None)
+        e=dict(seq=len(d['events']),time_ns=self.clock(),type='FINISH',body=dict(claim_id=c['claim_id'],stage=c['stage'],outcome='COMPLETE',receipt=r.record(),error='',cost=cost,terminal_evidence=None),prev=d['head']);e['sha256']=M.event_hash(e);d['events'].append(e);d['head']=e['sha256']
+        with self.assertRaisesRegex(M.ManagerError,'exact consuming attempt'):M.replay(d)
+        self.begin(c)
+        other=self.make_manager()
+        with self.assertRaises(M.ManagerError):other.begin(c['claim_id'],c['worker'],'foreign',r.snapshot,self.plan['jobs'][0]['stage']['definition_sha256'],S)
+        wrong=D.Receipt(r.stage,r.key,'different-attempt',r.number,r.snapshot,r.outputs,False)
+        with self.assertRaisesRegex(M.ManagerError,'exact consuming attempt'):self.finish(c,wrong)
+        self.finish(c,r);self.assertEqual(other.status()['jobs']['a']['state'],'COMPLETE')
     def test_ready_claim_dependencies_restart(self):
         st=self.manager.status();self.assertEqual({i:r['state'] for i,r in st['jobs'].items()},{'a':'READY','b':'BLOCKED','c':'READY'})
         a=self.claim();other=self.make_manager();self.assertEqual(other.status()['jobs']['a']['state'],'CLAIMED')
@@ -92,11 +112,11 @@ class Tests(unittest.TestCase):
         c2=self.claim(retry_stale=True);self.assertEqual(c2['ordinal'],2)
         self.assertEqual(self.manager.status()['jobs']['b']['state'],'BLOCKED')
     def test_wrong_output_lineage_and_kind(self):
-        c=self.claim();rs=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key'])
+        c=self.claim();self.begin(c,'fake');rs=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key'])
         out=self.write('a.out','data',b'fake unrelated output')
         r=D.Receipt('a',c['key'],'fake',1,rs,(out,),False)
         with self.assertRaises(M.ManagerError):self.finish(c,r)
-        self.tearDown();self.setUp();c=self.claim();rs=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key'])
+        self.tearDown();self.setUp();c=self.claim();self.begin(c,'fake');rs=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key'])
         out=self.write('a.out','report',b'wrong kind',['source']);r=D.Receipt('a',c['key'],'fake',1,rs,(out,),False)
         with self.assertRaises(M.ManagerError):self.finish(c,r)
     def test_failure_attempt_bounds_and_unknown_spend(self):

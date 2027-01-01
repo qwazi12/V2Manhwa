@@ -50,7 +50,7 @@ class Tests(unittest.TestCase):
         patch.object(voice.AL,'wav_duration',return_value=Fraction(6)).start()
         for i in direct:
             if m.d['artifacts'][i]['kind']==SR.T.AUDIO:GS.run_gates(m,i,PL.POLICY,GS.Ctx(ROOT,P,m.file(i),m=m,id=i))
-        snap=self.mgr.snapshot_for('narration');cl=self.mgr.claim('narration','worker',snap,60*10**9)
+        snap=self.mgr.snapshot_for('narration');cl=self.mgr.claim('narration','worker',snap,60*10**9);self.mgr.begin(cl['claim_id'],'worker','fixture-1',snap,a.definition_sha256,60*10**9)
         converted=C.document(m,'narration-set',sorted(direct))
         ref=lambda ids:[dict(id=i,fp=m.d['artifacts'][i]['fp'],version=m.d['artifacts'][i]['version'],sha256=m.d['artifacts'][i]['sha256']) for i in ids]
         key=LN.key_of(z,dict(draft=False,parents=ref(direct),guard_parents=ref(guards)));gen=home/'.store'/'narration'/(key+'-fixture01-1');gen.mkdir(parents=True);(gen/'narration-set.json').write_bytes(SR.W.canon(converted)+b'\n')

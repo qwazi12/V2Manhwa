@@ -60,7 +60,7 @@ class Tests(unittest.TestCase):
                 return dict(stage=s.record(),department='planning',inputs=['source'],output_kinds={i+'.out':kind},capabilities=['python'],quote_micro=0)
             p=dict(format=MG.PLAN,project='reviewfixture',policy_sha256=MG.digest(policy),budget=dict(cap_micro=0,wall_ns=100*10**9),quotas=dict(workers=1,cpu=1),departments={'planning':1},workers={'worker':dict(departments=['planning'],capabilities=['python'],slots=1,no_paid=True)},required_stages=['a','b'],release_requested=False,jobs=[job('a',[],'review-data'),job('b',['a'],'data')])
             mgr=MG.Manager(root/'manager.json',m.path,policy,manifest_factory=lambda path,project:Manifest(path,project,trust=trust));mgr.initialize(p)
-            snap=mgr.snapshot_for('a');claim=mgr.claim('a','worker',snap,10**9)
+            snap=mgr.snapshot_for('a');claim=mgr.claim('a','worker',snap,10**9);mgr.begin(claim['claim_id'],'worker','attempt-1',snap,p['jobs'][0]['stage']['definition_sha256'],10**9)
             (root/'a.json').write_text('reviewable original metadata');m.register('a.out','review-data','a.json',parents=['source'])
             ref=MG.fresh_ref(m,'a.out')
             rec=D.Receipt('a',claim['key'],'attempt-1',1,snap,(ref,),True)

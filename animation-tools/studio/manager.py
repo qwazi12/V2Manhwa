@@ -156,7 +156,7 @@ def replay(d):
                 exact_fields(b,'claim_id stage outcome receipt error cost '+('reap_evidence' if typ=='RECOVER' else 'terminal_evidence'),'settlement')
                 need((typ=='RECOVER' and b['outcome']=='PAUSED' and b['receipt'] is None) or (typ=='FINISH' and b['outcome'] in ('COMPLETE','FAILED') and (b['receipt'] is not None)==(b['outcome']=='COMPLETE') and e['time_ns']<claim['expires_ns']),'settlement state invalid')
                 if b['receipt'] is not None:
-                    rr=D.Receipt.from_dict(b['receipt']);need(rr.stage==sid and rr.key==claim['key'] and rr.snapshot.record()==claim['snapshot'] and {x.id for x in rr.outputs}==set(claim['target_ids']) and ('begin' not in claim or rr.attempt==claim['begin']['attempt'] and e['time_ns']<claim['begin']['deadline_ns']),'settlement receipt differs from claim or exact consuming attempt')
+                    rr=D.Receipt.from_dict(b['receipt']);need(rr.stage==sid and rr.key==claim['key'] and rr.snapshot.record()==claim['snapshot'] and {x.id for x in rr.outputs}==set(claim['target_ids']) and ('begin' in claim and rr.attempt==claim['begin']['attempt'] and e['time_ns']<claim['begin']['deadline_ns']),'settlement receipt differs from claim or exact consuming attempt')
                 if typ=='RECOVER' or b['outcome']=='FAILED':
                     D.Ref.from_dict(b['reap_evidence'] if typ=='RECOVER' else b['terminal_evidence'])
                 cst=b['cost'];need(isinstance(cst,dict) and all(k in cst for k in ('exact_micro','measured_micro','refs','pins')) and all(cst[k] is None or int_ge(cst[k]) for k in ('exact_micro','measured_micro')),'malformed settlement accounting')
@@ -501,7 +501,9 @@ class Manager:
         return dict(exact_micro=report['cost']['exact_total_micro'],measured_micro=report['cost']['measured_subtotal_micro'],report_sha256=digest(report),refs={k:asdict(v) for k,v in bundle.items()},pins=pins,reason='independent pinned accounting structural report',run_id=log['run_id'],attempts=[dict(id=r['id'],status=r['status'],outputs=r['outputs']) for r in log['attempts']],findings=report['findings'])
     def finish(self,claim_id,worker,*,receipt=None,error='',verify_receipt=None,terminal_evidence=None,verify_terminal=None,bundle=None,pins=None,verify_accounting=None):
         """Only runner adapter calls success. Exact closure is revalidated; an
-        arbitrary signed name/hash or local claim never replaces runner gates."""
+        arbitrary signed name/hash or local claim never replaces runner gates.
+        Every successful settlement requires a durable BEGIN; pre-BEGIN
+        historical complete journals fail closed, never silently upgraded."""
         with self.lock():
             d,q=self.load();c=q['claims'][claim_id];sid=c['stage'];s,row=q['jobs'][sid];m=self.manifest(q['plan']['project'])
             need(c['status']=='CLAIMED' and c['worker']==worker and self.clock()<c['expires_ns'],'foreign/expired claim must be recovered, not finished')
@@ -509,7 +511,7 @@ class Manager:
             cost=self.accounting(m,c,bundle,pins,verify_accounting)
             rec=None
             if receipt is not None:
-                need(isinstance(receipt,D.Receipt) and receipt.stage==sid and receipt.key==c['key'] and receipt.snapshot.record()==c['snapshot'] and ('begin' not in c or receipt.attempt==c['begin']['attempt'] and self.clock()<c['begin']['deadline_ns']),'receipt is not this claimed stage/exact consuming attempt/inputs')
+                need(isinstance(receipt,D.Receipt) and receipt.stage==sid and receipt.key==c['key'] and receipt.snapshot.record()==c['snapshot'] and ('begin' in c and receipt.attempt==c['begin']['attempt'] and self.clock()<c['begin']['deadline_ns']),'receipt is not this claimed stage/exact consuming attempt/inputs')
                 need(self.current_receipt(m,s,receipt),'receipt stale against current manifest')
                 need(callable(verify_receipt) and verify_receipt(m,s,receipt) is True,'runner must independently reverify actual publication and gate evidence')
                 current_snapshot=self.stage_snapshot(m,q,sid,extra_refs=[x['id'] for x in c['snapshot']['refs']]);need(current_snapshot==receipt.snapshot,'inputs changed after claim')

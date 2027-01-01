@@ -36,7 +36,7 @@ class Tests(unittest.TestCase):
     def status(self,manager,stage):
         d=manager.status();return d['jobs'][stage],next(z for z in d['sound_decisions'] if z['stage']==stage)
     def finish(self,manager,m,claim,kind,doc,parents,gate,rv):
-        sid=claim['stage'];i=claim['target_ids'][0];p=m.root/(sid+'.json');p.write_bytes(W.canon(doc));m.register(i,kind,p.name,parents=parents,guard_parents=['inventory'] if kind==RS.KIND else []);c=Ctx(R,{},p,m=m,id=i);rows=gate(c);self.assertTrue(all(x['verdict']=='PASS' for x in rows),rows);m.record(i,'reviewed-binding' if kind==RS.KIND else 'mix-intent','PASS',rows,rule_version=rv)
+        sid=claim['stage'];snap=D.Snapshot(tuple(D.Ref.from_dict(r) for r in claim['snapshot']['refs']),claim['snapshot']['policy_key']);definition=manager.load()[1]['jobs'][sid][0].definition_sha256;manager.begin(claim['claim_id'],claim['worker'],'actual-metadata-fixture',snap,definition,60*10**9);i=claim['target_ids'][0];p=m.root/(sid+'.json');p.write_bytes(W.canon(doc));m.register(i,kind,p.name,parents=parents,guard_parents=['inventory'] if kind==RS.KIND else []);c=Ctx(R,{},p,m=m,id=i);rows=gate(c);self.assertTrue(all(x['verdict']=='PASS' for x in rows),rows);m.record(i,'reviewed-binding' if kind==RS.KIND else 'mix-intent','PASS',rows,rule_version=rv)
         snap=D.Snapshot(tuple(D.Ref.from_dict(r) for r in claim['snapshot']['refs']),claim['snapshot']['policy_key']);receipt=D.Receipt(sid,claim['key'],'actual-metadata-fixture',1,snap,(MG.fresh_ref(m,i),),False)
         def verify(live,s,r):return r==receipt and all(x['verdict']=='PASS' for x in gate(Ctx(R,{},live.file(i),m=live,id=i)))
         manager.finish(claim['claim_id'],claim['worker'],receipt=receipt,verify_receipt=verify)

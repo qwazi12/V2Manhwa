@@ -41,7 +41,7 @@ class Tests(unittest.TestCase):
             if m.d['artifacts'][i]['kind']==NTR.AUDIO:
                 GS.run_gates(m,i,PL.POLICY,GS.Ctx(ROOT,p,m.file(i),m=m,id=i))
         desk.manager.initialize(desk.plan)
-        snap=desk.manager.snapshot_for('narration');cl=desk.manager.claim('narration','worker',snap,60*10**9)
+        snap=desk.manager.snapshot_for('narration');cl=desk.manager.claim('narration','worker',snap,60*10**9);desk.manager.begin(cl['claim_id'],'worker','fixture-cached-1',snap,desk.plan['jobs'][0]['stage']['definition_sha256'],60*10**9)
         orig=D.Receipt('narration',cl['key'],'fixture-cached-1',1,snap,(MG.fresh_ref(m,'nset'),),True)
         desk.manager.finish(cl['claim_id'],'worker',receipt=orig,verify_receipt=lambda mm,s,r:LN.proven(mm,'nset',f.stage))
         _,q=desk.manager.load();head=q['head'];old_claims=q['claims'];old_cost=q['costs']
