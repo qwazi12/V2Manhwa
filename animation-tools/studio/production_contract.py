@@ -615,7 +615,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         if not used:continue
         need(not tools.intersection(rule.any_direct+rule.guard_direct),'ambiguous tool scope')
         direct = tuple(k+'-input' if k in tools else k for k in rule.direct)
-        proof = used if rule.kinds==(('provider-request',1),) else ()
+        proof = used if rule.kinds in ((('provider-request',1),),(('environment-art-intent-request',1),)) else ()
         Q[key] = replace(rule,direct=direct,guard_direct=rule.guard_direct+proof)
     for key in sorted(tools):
         dept,kind=V.ROLES[key]

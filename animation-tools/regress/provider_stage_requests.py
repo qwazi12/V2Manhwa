@@ -185,7 +185,7 @@ class ProviderMetadata(unittest.TestCase):
                 self.assertEqual(req[role+'-input'].mode,'source')
                 self.assertEqual(req[role].optional,req[role+'-input'].optional)
             for role,r in req.items():
-                if r.kinds!=((PS.REQUEST,1),):continue
+                if r.kinds not in (((PS.REQUEST,1),),(('environment-art-intent-request',1),)):continue
                 proofs={k for k in r.guard_direct if k in PS.V.ROLES}
                 self.assertEqual(len(proofs),4)
                 self.assertEqual({k+'-input' for k in proofs},{k for k in r.direct if k.endswith('-input')})
