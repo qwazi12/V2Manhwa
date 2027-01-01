@@ -16,7 +16,7 @@ from gates import body_topology as BT,rendered as RD
 from plan import schema as PS
 from grey3d.motion3_clock import MotionClock
 FRAME='ordinary-prop-actor-frame-semantics';SEQUENCE='ordinary-prop-actor-sequence-semantics'
-RULES='ordinary-prop-actor-semantics-6';WORKER='render/ordinary_prop_actor_semantics.py'
+RULES='ordinary-prop-actor-semantics-7';WORKER='render/ordinary_prop_actor_semantics.py'
 REVIEW='ordinary-prop-body-raw-observation';REVIEW_RULE=REVIEW+'-2'
 MODES=(FRAME,SEQUENCE)
 need=PC.need;wait=PC.wait
@@ -175,6 +175,8 @@ def scope_frame(c,m,rec,selected,guards,o):
         z=FH.actor_scope(actor,sk,pack,motion['samples'][draw]['actors'][actor],cams[0],states[actor],frame,mask,identity=identity)
         z.update(drawn_i=draw,pack=PC.pin(rec[pj][1]),skeleton=PC.pin(rec[sj][1]));actors.append(z)
     FH.distinct_actor_fingertips(actors)
+    from assets import attached_prop_binding as APB
+    local,bindings=APB.current(c,m,rec,packs,identity,plan,ids['plan-2'],fi);prop_bindings=APB.check_frame(local,bindings,motion,i,states,{a:sk for a,(_,sk) in skels.items()})
     p=m.root/d['image']['path'];raw=RP.safe_bytes(p,RP.MAX_PNG);px=RP.decode_png(raw,d['canvas'],'frame');need(W.sha(raw)==d['image']['sha256'] and W.sha(px.tobytes())==d['pixels_sha256'],'actual final composed source changed')
     pi=d['plate']['id'];need(pi in PC.selected(a) and d['plate']==PC.pin(rec[pi][1]),'foreign actual independent empty plate')
     plate=RP.decode_png(RPV.stable(rec,pi,RP.MAX_PNG),d['canvas'],'frame')
@@ -198,7 +200,7 @@ def scope_frame(c,m,rec,selected,guards,o):
             z=MF.expected(plan,motion,camera,skels[actor][1],cal,speech,frame,drawn_i=sc['drawn'][actor],actor=actor,identity=identity)
             mouths.append(dict(calibration=PC.pin(rec[k][1]),scope=z))
         need(used==set(g.get(CAL.KIND,[])),'unused/foreign actual mouth calibration')
-    doc=dict(format=RULES,kind=FRAME,inputs={k:PC.pin(rec[v][1]) for k,v in ids.items()},clock=d['clock'],image=d['image'],candidate=d['candidate'],prop_complete=d['prop_complete'],actors=actors,body=top,mouths=mouths,speech_mode=mode,authority='ACTUAL_CURRENT_ACTOR_SEMANTIC_REVIEW_SCOPE_NOT_RELEASE',production_release=False)
+    doc=dict(format=RULES,kind=FRAME,inputs={k:PC.pin(rec[v][1]) for k,v in ids.items()},clock=d['clock'],image=d['image'],candidate=d['candidate'],prop_complete=d['prop_complete'],actors=actors,attached_prop_bindings=prop_bindings,body=top,mouths=mouths,speech_mode=mode,authority='ACTUAL_CURRENT_ACTOR_SEMANTIC_REVIEW_SCOPE_NOT_RELEASE',production_release=False)
     return doc,mask,frame,acq
 
 def review_frame(m,fi,doc,mask,frame,acq):
