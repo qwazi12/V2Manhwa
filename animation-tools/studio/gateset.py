@@ -727,6 +727,9 @@ for _gate_map in ROUTES.values():
         # continuous capsule proof; include the actual helper in each digest.
         if 'finish/layerplan.py' in _files and 'gates/rendered.py' not in _files:
             _files.append('gates/rendered.py')
+        if 'studio/obligations.py' in _files:
+            for _dep in ('studio/native_chapter_final_coverage.py','studio/native_chapter_coverage.py','studio/native_role_selection.py','series/approved_chapter_coverage.py'):
+                if _dep not in _files:_files.append(_dep)
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

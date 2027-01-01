@@ -1061,14 +1061,16 @@ def not_current(f, o, rule, files):
     return ''
 
 
-def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_sound=None, native_motion=None, native_semantic=None, native_final=None):
+def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_sound=None, native_motion=None, native_semantic=None, native_final=None, native_chapter=None):
     """OBL-02: hold findings to the obligations of generate(). Every obligation comes back with a state, its units and the reasons"""
     registry = registry or REG.Registry()
     answers,consumed,cue_ids=native_sound or ({},{},set());motion_answers,motion_consumed=native_motion or ({},{});used_consumed=set()
     semantic_answers,semantic_consumed=native_semantic or ({},{})
     final_answers,final_consumed=native_final or ({},{})
-    consumed={**(consumed if isinstance(consumed,dict) else {}),**motion_consumed,**semantic_consumed,**final_consumed}
+    chapter_answers,chapter_consumed=native_chapter or ({},{})
+    consumed={**(consumed if isinstance(consumed,dict) else {}),**motion_consumed,**semantic_consumed,**final_consumed,**chapter_consumed}
     final_gates={key:a['gate'] for a in final_answers.values() for key in a['original_keys']}
+    chapter_gates={key:a['gate'] for a in chapter_answers.values() for key in a['original_keys']}
     excused, accepted, refused = apply_waivers(plan, trust, ledger)
     problems = [problem('REGISTRY FAULT', f['entity'], f"{f['code']}: {f['observed']}") for f in registry.faults] + list(plan['problems']) + refused
     ids = {e['id'] for e in plan['entities']}
@@ -1093,7 +1095,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
             problems.append(problem('UNREADABLE FINDING', str(f)[:60], 'it is not a record with one rule, one entity, and a verdict of PASS, FAIL or NEEDS REVIEW'))
             continue
         original=consumed.get(f['key']) if isinstance(consumed,dict) and isinstance(f.get('key'),str) else None
-        if original is not None and f.get('gate')==(final_gates[f['key']] if f['key'] in final_gates else 'actor-art' if f['rule'].startswith('ACT-ART') else {'SEM-SEQ':'sequence','SEM-SHOT':'shot'}.get(f['rule']) if f['rule'] in ('SEM-SEQ','SEM-SHOT') else {'SML':'listening','TMP':'temporal','SUP':'support','GRP':'grasp','ACT':'actors','WREC':'actors'}.get(f['rule'].split('-')[0],'soundtrack')) and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
+        if original is not None and f.get('gate')==(chapter_gates[f['key']] if f['key'] in chapter_gates else final_gates[f['key']] if f['key'] in final_gates else 'actor-art' if f['rule'].startswith('ACT-ART') else {'SEM-SEQ':'sequence','SEM-SHOT':'shot'}.get(f['rule']) if f['rule'] in ('SEM-SEQ','SEM-SHOT') else {'SML':'listening','TMP':'temporal','SUP':'support','GRP':'grasp','ACT':'actors','WREC':'actors'}.get(f['rule'].split('-')[0],'soundtrack')) and not f.get('not_run') and f['verdict']!='FAIL' and (f['key'] not in chapter_gates or f['verdict']=='PASS') and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
             used_consumed.add(f['key']);continue
         said, who, label = f['verdict'], f.get('entity'), f"{f.get('rule')} on {f.get('entity')}"
         rule = registry.qualify(f.get('rule'), f.get('gate'))
@@ -1133,6 +1135,12 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
     rows=[]
     for o in plan['obligations']:
         key=(o['rule'],o['entity']);ordinary=given.get(key,[])
+        if o.get('native_chapter_scope'):
+            a=chapter_answers.get(key)
+            if a and not ordinary and set(a['original_keys'])<=used_consumed:
+                met=not o['gaps'] and bool(o['units'])
+                rows.append(dict(o,state=MET if met else REVIEW,judged=len(o['units']) if met else 0,reviewed=0,excused=0,missing=[] if met else packed(o['units']),extra=[],duplicate=[],why=list(o['gaps']) or [a['why']],original_keys=a['original_keys']));continue
+            rows.append(dict(o,state=FAILED if any(f['verdict']=='FAIL' for f in ordinary) else REVIEW if ordinary else MISSING,judged=0,reviewed=0,excused=0,missing=packed(o['units']),extra=[],duplicate=[],why=list(o['gaps']) or ['exact current independently replayed source coverage absent']));continue
         if o.get('native_final_scope'):
             a=final_answers.get(key)
             if a and not ordinary and set(a['original_keys'])<=used_consumed:
@@ -1789,7 +1797,8 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
             registry = _REGISTRY[0]
         pack = pack_from_run(m, project, root, direct_inputs=direct_inputs, direct_guards=direct_guards, construction=construction)
         from studio import native_asset_coverage as N
-        projection = N.project(m,project,root,policy,pack,findings_from_run(m,policy,witness),registry,inputs=inputs,construction=construction,witness=witness,direct_inputs=direct_inputs,direct_guards=direct_guards)
+        raw_findings = findings_from_run(m,policy,witness)
+        projection = N.project(m,project,root,policy,pack,raw_findings,registry,inputs=inputs,construction=construction,witness=witness,direct_inputs=direct_inputs,direct_guards=direct_guards)
         pack = projection['pack']
         plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
         plan['problems'] += pack['found']
@@ -1801,9 +1810,19 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         plan,sa,sc=NSC.current(m,project,root,pack,plan,registry,policy,projection['findings'])
         from studio import native_final_coverage as NFC
         plan,fa,fc=NFC.current(m,project,root,pack,plan,registry,policy,projection['findings'])
-        result = reconcile(plan, optical_coverage_findings(pack, projection['findings']), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy),native_motion=(ma,mc),native_semantic=(sa,sc),native_final=(fa,fc))
+        from studio import native_chapter_final_coverage as NCF
+        plan,ca,cc=NCF.current(m,project,root,pack,plan,registry,policy,raw_findings,projection,inputs)
+        # An exact independently replayed source wrapper was preserved by the
+        # policy filter. Make that same raw row visible to reconciliation once,
+        # never a forged per-panel witness; all raw policy rows stay in audit.
+        reconcile_rows=list(projection['findings'])
+        for f in projection['policy_rows']:
+            if f.get('key') in cc and f not in reconcile_rows:
+                reconcile_rows.append(f)
+        result = reconcile(plan, optical_coverage_findings(pack,reconcile_rows), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy),native_motion=(ma,mc),native_semantic=(sa,sc),native_final=(fa,fc),native_chapter=(ca,cc))
         result['native_physical_absent_scopes']=mn
         if 'native_final_nonobligations' in plan:result['native_final_nonobligations']=plan['native_final_nonobligations']
+        if 'native_chapter_source_projection' in plan:result['native_chapter_source_projection']=plan['native_chapter_source_projection']
         if 'native_role_selection' in pack:result['native_role_selection']=pack['native_role_selection']
         result['native_policy_evidence'] = projection['policy_rows']
         result['native_policy_blockers'] = projection['policy_blockers']

@@ -38,6 +38,31 @@ class Tests(unittest.TestCase):
                 if o.get('native_chapter_scope'):self.assertFalse(o['picture']);self.assertEqual(o['role'],'plan')
             self.assertEqual(len(P['obligations']),5);self.assertEqual(P['problems'],[raw,foreign])
             with self.assertRaises(ValueError):C.project(P,self.reg,'plan','approved',proof,aliases,wrap,[wrap,dict(rule='CAT-COV-02',verdict='FAIL')])
+    def test_reconcile_uses_wrapper_once_and_preserves_gap(self):
+        for k in ('orchard','harbor'):
+            proof=self.data(k);aliases={'001_001':dict(panel=P1),'001_002':dict(panel=P2)}
+            # This is deliberately a pure mocked wrapper consumer control;
+            # C.live in the next test separately rechecks actual provenance.
+            raw=dict(key='disposable-pure-wrapper',rule=C.WRAPPER,entity='approved',verdict='PASS',evidence={})
+            row=dict(raw,gate='approved-chapter-coverage')
+            P=dict(name=k,entities=[],problems=[],obligations=[],files={},seen={},waivers=[])
+            Q,a,c=C.project(P,self.reg,'plan','approved',proof,aliases,raw,[row])
+            r=O.reconcile(Q,[row],self.reg,native_chapter=(a,c))
+            self.assertEqual(len(a),6)
+            for x in r['obligations']:
+                if (x['rule'],x['entity']) not in a:
+                    # Registry gaps for the nominal zero-omission row may
+                    # remain. Exact data must not erase that obligation.
+                    self.assertEqual(x['rule'],'CAT-COV-04');self.assertTrue(x['gaps']);self.assertEqual(x['state'],O.MISSING);continue
+                self.assertEqual(x['state'],O.REVIEW if x['gaps'] else O.MET)
+                self.assertEqual(x['original_keys'],[raw['key']])
+            for bad in ([],[dict(row,gate='foreign-gate')],[dict(row,not_run='stale')],[dict(row,verdict='FAIL')]):
+                q=O.reconcile(Q,bad,self.reg,native_chapter=(a,c))
+                self.assertTrue(all(x['state']==O.MISSING for x in q['obligations']))
+                self.assertNotEqual(q['verdict'],'PASS')
+            q=O.reconcile(Q,[row,row],self.reg,native_chapter=(a,c))
+            self.assertNotEqual(q['verdict'],'PASS')
+            self.assertTrue(any(x['code'] in ('UNREGISTERED ENTITY','DUPLICATE KEY') for x in q['problems']))
     def test_foreign_duplicate_missing_and_unresolved_catalog_rows(self):
         p=self.data('orchard')
         for mut in (lambda d:d['coverage']['coverage']['findings'].pop(),lambda d:d['coverage']['coverage']['findings'].append(d['coverage']['coverage']['findings'][0]),lambda d:d['coverage']['coverage']['findings'][1]['units'].pop(),lambda d:d['coverage']['downstream']['reader_units'].reverse(),lambda d:d['coverage']['coverage']['findings'][1].update(verdict='FAIL'),lambda d:d['coverage']['coverage']['findings'][3].update(reason={'type':'unknown'})):
@@ -72,4 +97,10 @@ class Tests(unittest.TestCase):
             self.assertTrue(all(q in a['obligations'] for q in plan['obligations'] if q['rule'] not in C.RULES))
             b,_,c=C.current(m,P,ROOT,projection['pack'],plan,self.reg,POLICY,fs+fs,projection)
             self.assertEqual(b,plan);self.assertFalse(c)
+            problems,result=O.run_problems(m,P,ROOT,POLICY,registry=self.reg)
+            self.assertTrue(result is not None,problems)
+            self.assertEqual(result['native_chapter_source_projection']['raw_wrapper'],a['native_chapter_source_projection']['raw_wrapper'])
+            self.assertTrue(any(q.get('native_chapter_scope') and q['state'] in (O.MET,O.REVIEW) for q in result['obligations']))
+            self.assertTrue(result['native_chapter_source_projection']['raw_wrapper'] in [{k:v for k,v in f.items() if k not in ('gate','not_run')} for f in result['native_policy_evidence']])
+            self.assertNotEqual(result['verdict'],'PASS')
 if __name__=='__main__':unittest.main(verbosity=2)
