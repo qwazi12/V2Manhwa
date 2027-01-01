@@ -6,6 +6,7 @@ and independently pinned provider budget, availability and billing before a
 durable live reservation may even be considered. It cannot create art.
 """
 import json,sys
+from types import MappingProxyType
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
@@ -16,7 +17,7 @@ RULES='art-execution-authorization-1'
 OPERATION='generate-image'
 # An eligible budget is not a live provider or a transport. No enrolled
 # executor is asserted until a separate approved and isolated adapter exists.
-EXECUTOR_ENROLLED={}
+EXECUTOR_ENROLLED=MappingProxyType({})
 
 def blocked(code,detail):
     return dict(format='art-execution-result-1',status='BLOCKED',code=code,detail=str(detail)[:300],authorization=None,
@@ -102,12 +103,18 @@ def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_n
     except AD.Refused as e:return blocked(e.code,e)
     except (ValueError,KeyError,TypeError,AttributeError,OSError,SystemExit) as e:return blocked('INVALID',e)
 
-def launch(authorization,*args,**kwargs):
-    """Do not confuse eligible reservation with executable authorization.
-    No provider is enrolled in this build; until actual approved isolation and
-    durable attempt lease exist it is unsafe to dispatch any job.
+def launch(authorization,*,m=None,head=None,attempt_id=None,guard=None,root=None,project=None,code_only=True):
+    """Invoke only the shipped enrolled fixed supervisor on an already durable
+    exact reservation; default code-only never calls any provider. The registry
+    is intentionally empty until the owner approves a real isolated executor.
     """
-    return blocked('EXECUTOR_NOT_ENROLLED','no approved isolated live art executor is enrolled; no provider call occurred')
+    adapter=authorization.get('adapter') if isinstance(authorization,dict) else None
+    if adapter not in EXECUTOR_ENROLLED:return blocked('EXECUTOR_NOT_ENROLLED','no approved isolated live art executor is enrolled; no provider call occurred')
+    if code_only is not False:return blocked('CODE_ONLY','owner has not authorized live drawing or a provider call')
+    if m is None or not GUARD.hash_ok(head) or not AD.ident(attempt_id) or type(guard) is not dict or root is None or type(project) is not dict:
+        return blocked('RESERVATION_REQUIRED','exact persisted manifest, head, attempt, guard and project required')
+    from studio.art_transport import dispatch
+    return dispatch(m,head,attempt_id,authorization,guard,root=root,project=project,code_only=False)
 
 # Independent actual signed/durable runtime evidence, not an executor. Calls
 # remain fail-closed until a real isolated backend is explicitly enrolled.
