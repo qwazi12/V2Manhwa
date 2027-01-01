@@ -42,6 +42,7 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
+    'registry_byte_digests':'regress/registry_byte_digests.py',
     'profile_gate_inventory':'regress/profile_gate_inventory.py',
     'repair_batch':'regress/repair_batch.py',
     'f_native_environment_intent':'regress/f_native_environment_intent.py',
@@ -670,51 +671,55 @@ def tool_folders(root):
     return sorted(d for d in Path(root).iterdir() if d.is_dir() and d.name not in SKIP - {'regress'} and not d.name.startswith('.'))
 
 
-def rests_on(path, root, _cache={}):
-    """files of the tools this one imports, or names in a string that is a path of a script or data file"""
-    path, root = Path(path).resolve(), Path(root).resolve()
-    if path.suffix != '.py':
-        return set()
-    stat = path.stat()
-    key = (path, root, stat.st_mtime_ns, stat.st_size)
-    if key not in _cache:
-        try:
-            nodes = list(ast.walk(ast.parse(path.read_text())))
-        except SyntaxError:
-            nodes = []
-        wanted = {a.name for n in nodes if isinstance(n, ast.Import) for a in n.names} | {n.module for n in nodes if isinstance(n, ast.ImportFrom) and n.module}
-        wanted |= {f'{n.module}.{a.name}' if n.module else a.name for n in nodes if isinstance(n, ast.ImportFrom) for a in n.names}
-        wanted = {w.replace('.', '/') + '.py' for w in wanted} | {w.replace('.', '/') + '/__init__.py' for w in wanted}
-        wanted |= {n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r'[\w./-]{1,120}\.(py|json)', n.value) and not n.value.startswith('/')}
-        found = {(d / w).resolve() for d in [path.parent, root, *tool_folders(root)] for w in wanted if (d / w).is_file()}
-        _cache[key] = {f for f in found if f.is_relative_to(root) and f != path}
-    return _cache[key]
+def dependency_tokens(raw):
+    """Parse actual script bytes, not a timestamp/size cache."""
+    try:nodes=list(ast.walk(ast.parse(raw)))
+    except SyntaxError:nodes=[]
+    wanted={a.name for n in nodes if isinstance(n,ast.Import) for a in n.names}|{n.module for n in nodes if isinstance(n,ast.ImportFrom) and n.module}
+    wanted|={f'{n.module}.{a.name}' if n.module else a.name for n in nodes if isinstance(n,ast.ImportFrom) for a in n.names}
+    wanted={w.replace('.','/')+'.py' for w in wanted}|{w.replace('.','/')+'/__init__.py' for w in wanted}
+    wanted|={n.value for n in nodes if isinstance(n,ast.Constant) and isinstance(n.value,str) and re.fullmatch(r'[\w./-]{1,120}\.(py|json)',n.value) and not n.value.startswith('/')}
+    return wanted
 
+def rests_on(path,root):
+    """Fresh independent single-script dependency enumeration."""
+    path,root=Path(path).resolve(),Path(root).resolve()
+    if path.suffix!='.py':return set()
+    wanted=dependency_tokens(path.read_bytes())
+    found={(d/w).resolve() for d in [path.parent,root,*tool_folders(root)] for w in wanted if (d/w).is_file()}
+    return {f for f in found if f.is_relative_to(root) and f!=path}
 
-def digest(file, root=R):
-    """one SHA-256 over a file and everything it rests on, all the way down. '' when the file is not there"""
-    root = Path(root).resolve()
-    first = (root / file).resolve()
-    if not first.is_file():
-        return ''
-    seen, todo = set(), [first]
-    while todo:
-        f = todo.pop()
-        if f not in seen:
-            seen.add(f)
-            todo += rests_on(f, root)
-    lines = [f'{f.relative_to(root).as_posix()} {hashlib.sha256(f.read_bytes()).hexdigest()}' for f in sorted(seen)]
-    return hashlib.sha256('\n'.join(lines).encode()).hexdigest()
-
+def digest(file,root=R):
+    """Current code closure; no persistent stat-only dependency cache."""
+    return Digests(root)[file]
 
 class Digests(dict):
-    """digest() of each file asked for, worked out once"""
+    """One read-only byte snapshot of distinct reachable files and edges.
 
-    def __init__(self, root=R):
-        self.root = root
-
-    def __missing__(self, file):
-        self[file] = digest(file, self.root)
+    Reuse only within one audit/receipt side; a new instance for the next
+    audit or post-test receipt reads actual bytes and resolves new paths.
+    No cached metadata or digest persists across a test or project run.
+    """
+    def __init__(self,root=R):
+        self.root=Path(root).resolve();self.folders=tool_folders(self.root)
+        self.nodes={}
+    def node(self,path):
+        if path not in self.nodes:
+            raw=path.read_bytes();wanted=dependency_tokens(raw) if path.suffix=='.py' else set()
+            found={(d/w).resolve() for d in [path.parent,self.root,*self.folders] for w in wanted if (d/w).is_file()}
+            self.nodes[path]=(hashlib.sha256(raw).hexdigest(),{f for f in found if f.is_relative_to(self.root) and f!=path})
+        return self.nodes[path]
+    def __missing__(self,file):
+        first=(self.root/file).resolve()
+        if not first.is_file():self[file]='';return ''
+        if not first.is_relative_to(self.root):raise ValueError('digest path outside tool root')
+        seen=set();todo=[first]
+        while todo:
+            f=todo.pop()
+            if f not in seen:
+                seen.add(f);todo.extend(self.node(f)[1]-seen)
+        lines=[f'{f.relative_to(self.root).as_posix()} {self.node(f)[0]}' for f in sorted(seen)]
+        self[file]=hashlib.sha256('\n'.join(lines).encode()).hexdigest()
         return self[file]
 
 
@@ -738,7 +743,8 @@ def tests_that_ran(text):
 
 def receipt(suite, ran, checkers, exit=0, log='', root=R):
     """the record of one suite that ran just now. suite and checkers are paths under the tools"""
-    return dict(format='receipt-1', suite=suite, suite_digest=digest(suite, root), checkers={c: digest(c, root) for c in sorted(set(checkers))}, python=platform.python_version(), exit=exit,
+    now=Digests(root)
+    return dict(format='receipt-1', suite=suite, suite_digest=now[suite], checkers={c: now[c] for c in sorted(set(checkers))}, python=platform.python_version(), exit=exit,
                 ran=ran, log_sha256=hashlib.sha256(log.encode()).hexdigest())
 
 
