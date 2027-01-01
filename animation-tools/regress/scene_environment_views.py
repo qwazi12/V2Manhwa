@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import patch
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'regress')]
-from world import scene_environment_input as E,scene_environment_views as V
+from world import scene_environment_input as E,scene_environment_views as V,scene_environment_requirements as Q
 from motion import scene_runtime_motion as N,scene_runtime_camera as C,worker as W
 from regress.scene_runtime_motion import source_case
 from regress.scene_environment_input import inputs as environment_inputs
@@ -33,6 +33,24 @@ class Tests(unittest.TestCase):
                 self.assertTrue(all(x['local_native_i'] in jobs[x['job']]['native_use_ticks'] and x['scene']==e['scene'] for x in d['uses']))
                 for j in jobs.values():
                     q=j['geometry'];self.assertEqual(q['scene'],e['scene']);self.assertEqual(q['location'],e['location']);self.assertEqual(q['source_effects_elapsed'],[]);self.assertIsNone(q['appearance_state']);self.assertEqual([v['id'] for v in q['set_faces']],[v['id'] for v in e['surfaces']]);self.assertTrue(all(not f['optical_material_verified'] for f in q['set_faces']+q['prop_faces']))
+                # Exact evidence requests derived from real current draft geometry;
+                # no new queue/approval, no environment state invented.
+                plan=Q.requirements(d,pin('view-'+str(k),V.KIND),e,args[1]);self.assertTrue(plan['all_dependencies_held']);self.assertFalse(plan['production_release']);self.assertFalse(plan['provider_authorized'])
+                self.assertEqual(plan['counts']['finite-source-face-material'],len(e['surfaces']));self.assertEqual(plan['counts']['source-view-clean-background-and-layer-proof'],len(d['geometry_jobs']));self.assertEqual(plan['counts'].get('distinct-source-prop-art-and-material',0),len(e['props']));self.assertEqual(plan['counts'].get('distinct-source-prop-material',0),len(e['props']));self.assertEqual(plan['counts']['unobserved-environment-effect-scope'],1)
+                work={u['id']:u for u in plan['work']};self.assertEqual(len(work),len(plan['work']));self.assertTrue(all(set(w['prerequisites'])<=set(work) and w['status']=='HOLD_INDEPENDENT_EVIDENCE_OWED' for w in work.values()))
+                light=next(w for w in work.values() if w['role']=='source-light-material-field');materials={w['id'] for w in work.values() if w['role'] in ('finite-source-face-material','distinct-source-prop-material')};self.assertTrue(materials<=set(light['prerequisites']));self.assertTrue(all(light['id'] not in work[i]['prerequisites'] for i in materials))
+                for j in d['geometry_jobs']:
+                    w=next(x for x in plan['work'] if x['target']==j['id']);self.assertEqual(w['scope']['local_native_ticks'],j['native_use_ticks']);self.assertEqual(w['scope']['delivery_uses_n'],sum(u['job']==j['id'] for u in d['uses']))
+                for fault in ('scene','source','invented-effect','missing-use','wrong-frame','approved','foreign-geometry'):
+                    q=copy.deepcopy(d)
+                    if fault=='scene':q['location']='foreign'
+                    elif fault=='source':q['source_event']='foreign'
+                    elif fault=='invented-effect':q['source_environment_events']=[{'event':'invented'}]
+                    elif fault=='missing-use':q['uses'].pop()
+                    elif fault=='wrong-frame':q['uses'][0]['global_frame']+=1
+                    elif fault=='approved':q['physical_verified']=True
+                    elif fault=='foreign-geometry':q['geometry_jobs'][0]['geometry']['appearance_state']='invented'
+                    with self.subTest(source=k,work_fault=fault):self.assertRaises(ValueError,Q.requirements,q,pin('view-'+str(k),V.KIND),e,args[1])
                 self.assertTrue(any(f['projection'] is not None for j in jobs.values() for f in j['geometry']['set_faces']));self.assertEqual(V.prepare(*args),d)
                 sid=next(iter(c['camera']['samples']))
                 for fault in ('scene','location','source','camera-parent','matrix','sample','stage-geometry','set-face','native-geometry','runtime-clock','source-unit','source-weather','rate','authority','missing-camera-shot'):
