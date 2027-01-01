@@ -49,6 +49,7 @@ SPECS={
  'approved-scene-ordinary-stage':(SCENE_ORDINARY_GEOMETRY,False,()),
  'approved-global-narrator-request':('narration/global_narrator_production.py',False,()),
  'approved-global-original-narrator':('narration/global_narrator_production.py',False,()),
+ 'chapter-global-audio-work':('finish/chapter_global_audio_work.py',True,()),
  'approved-chapter-global-source-scope':('studio/chapter_global_source_scope.py',False,()),
  'approved-scene-global-state-admission':('world/scene_global_state_admission.py',False,()),
  'approved-scene-global-audio-admission':('finish/scene_global_audio_production.py',False,()),

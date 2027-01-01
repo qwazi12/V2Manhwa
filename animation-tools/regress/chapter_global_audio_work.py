@@ -60,6 +60,43 @@ class Tests(unittest.TestCase):
                     elif f=='missing-word':v['scenes'][0]['fragments'].pop()
                     else:w0['global_narration']='wordless'
                     self.assertRaises(ValueError,A.measured_timing_compatibility,s,sp,w0,q,S,R,text,alignment,v)
+    def test_registered_diagnostic_route_and_raw_guard_table(self):
+        from studio import run as RUN,department_graph as DG,production_contract as PC,policy as PL,scene_runtime_receipts as RR,studio_app as APP
+        import gateset as GS
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve()
+            for n in (1,2):
+                # Original audio intent *metadata* is given; no audio source
+                # file, source media, fake permission or decoder in this graph.
+                f=h/f'audio-intent-{n}.json';f.write_bytes(W.canon(dict(format='audio-intent-1',narration='wordless',reason='inert route fixture',effects=True)))
+                raw=dict(id='original-intent',department='sound',kind='audio-intent',files=[str(f)])
+                i=RUN.stage_artifact_ids(raw,h)[0]
+                x=[dict(id='seed-'+str(j),kind='data',path=f'inert/{j}.json') for j in range(2*n+1)]
+                seed=dict(id='seed',department='source',run=['{py}','regress/chapter_global_audio_work.py','fixture'],makes=x)
+                g=dict(id='global-source',department='source',run=['{py}',G.WORKER,G.MODE],makes=[G.declaration('chapter-scope')],inputs=[z['id'] for z in x],needs=['seed'])
+                project=dict(name='inert-chapter-'+str(n),stages=[raw,seed,g])
+                req=dict(id='audio-work',mode=A.MODE,needs=[raw['id'],g['id']],inputs=[i,'chapter-scope'],params={'output_id':'audio-work'})
+                d=DG.extend(project,[req],h)['project'];st=d['stages'][-1];o=st['makes'][0]
+                self.assertEqual(RUN.coordinator_mode(st),A.MODE);self.assertTrue(st['diagnostic']);self.assertIn(A.MODE,RUN.CODE_GUARD_MODES);self.assertIn(A.MODE,RUN.PRIVATE_GATE_READ_MODES)
+                self.assertEqual(PL.POLICY['gates'][A.KIND],{'chapter-global-audio-work':A.RULES});self.assertIs(GS.routed(A.KIND,'chapter-global-audio-work')[0],A.gate)
+                _,_,_,_,S,H=PC.project_structure(d,PL.POLICY,ROOT,h);self.assertEqual({v[1]['kind'] for v in S[st['id']].values()},{'audio-intent',G.KIND});self.assertFalse(H[st['id']])
+                self.assertEqual(A.MA.roster(d,[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],A.MODE)
+                for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['foreign']),dict(st,inputs=st['inputs'][:1]),dict(st,makes=[dict(o,path='foreign.json')])):
+                    self.assertRaises(ValueError,RUN.coordinator_mode,bad)
+                wrong=copy.deepcopy(project);wrong['stages'][-1]['diagnostic']=True;self.assertRaises(ValueError,DG.extend,wrong,[req],h)
+                wrong=copy.deepcopy(project);wrong['stages'][0]['kind']='data';self.assertRaises(ValueError,DG.extend,wrong,[req],h)
+                guards=['src:'+A.WORKER,'src:studio/scene_runtime_receipts.py'];pins=[pin(j,k) for j,k in zip(st['inputs']+guards,['audio-intent',G.KIND,'code','code'])]
+                rec={z['id']:(h/z['id'],dict(z,draft=False)) for z in pins};rawbytes=b'inert source-only receipt';r=RR.build(A.MODE,True,o,rawbytes,rec,st['inputs'],guards);files={o['path']:dict(sha256=W.sha(rawbytes),bytes=len(rawbytes))}
+                self.assertTrue(RR.matches(st,r,files,r['selected'],r['guards'],{j:v[1] for j,v in rec.items()}))
+                self.assertFalse(RR.matches(st,dict(r,diagnostic=False),files,r['selected'],r['guards'],{j:v[1] for j,v in rec.items()}))
+                self.assertRaises(APP.Held,APP.verify_data_graph,d)
+                # Early actual RUN fence on both exact worker and a forged
+                # typed output with another worker, before source load.
+                for current in (st,dict(st,run=['{py}','foreign.py'])):
+                    p=h/'graph.json';p.write_bytes(W.canon(dict(name='inert',stages=[current])))
+                    with patch.object(RUN,'load',side_effect=AssertionError('private source read')) as read,patch.object(RUN,'_run',side_effect=AssertionError('private worker read')):
+                        for kwargs in ({},{'approved_media':True},{'approved_media':True,'media_authorization':{}}):
+                            result,status=RUN.run(p,quiet=True,**kwargs);self.assertEqual(status,3);read.assert_not_called()
     def test_no_scope(self):
         c=NS(m=NS(d={'artifacts':{'x':dict(kind=A.KIND,draft=True,version=1,sha256='a'*64,fp='b'*64)}}),id='x')
         with patch.object(A.MA,'active',side_effect=A.MA.Refused('no separate current private scope')),patch.object(A.PC,'exact') as read,patch.object(A.TREE,'selected_tree') as tree:
