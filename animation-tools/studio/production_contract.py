@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 FORMAT='canonical-production-scope-1'
 CONTRACT='production-readiness-contract-1'
 REPORT='production-contract-report-1'
-RULES='production-contract-10'
+RULES='production-contract-11'
 RATES=(24,48,60)
 RAW={'code','data','report','panel'}
 class ContractError(ValueError):pass
@@ -667,9 +667,9 @@ GATE_FLOOR={
  'native-preview-observer-capability':{'preview-observer-capability','preview-observer-capability-review'},'native-preview-visual-job':{'preview-visual-job'},'native-preview-visual-observation':{'preview-visual-observation'},'native-preview-visual-judgement':{'preview-visual-judgement'},
  'native-guide-numerical-record':{'native-guides'},'native-preview-backend':{'backend-record','preview-backend-isolation'},'native-preview-technical-plan':{'preview-technical-plan','preview-technical-owner'},'native-preview-render-execution':{'actual-renderer-execution'},'native-preview-rgba':{'actual-readback'},'native-preview-label-map':{'actual-readback'},'native-preview-depth-map':{'actual-readback'},'native-preview-joint-readback':{'actual-readback'},'native-preview-alignment':{'preview-alignment'},'native-preview-acceptance':{'preview-acceptance','preview-scene-review'},
  'native-guides':{'native-guides','renderer'},'native-preview-plan':{'preview-plan','preview-render','visual'},'native-preview-frame':{'identity'},'native-preview-proof':{'proof'},
- 'production-cel-job-set':{'cel-jobs','art-dispatch'},'art-execution-authorization':{'live-authority'},'provider-request':{'source-record'},'provider-billing-record':{'source-record'},
+ 'production-cel-job-set':{'cel-jobs'},'art-execution-authorization':{'live-authority'},'provider-request':{'source-record'},'provider-billing-record':{'source-record'},
  'provider-executor-attestation':{'executor-isolation'},'provider-process-start-attestation':{'executor-started'},'provider-terminal-delivery-evidence':{'executor-delivery-content','live-provider-content'},'provider-terminal-attestation':{'executor-terminal','live-executor-attestation'},'provider-charge-source':{'provider-charge-source'},'provider-charge-attestation':{'provider-art-charge','live-provider-charge'},'provider-settlement-attestation':{'executor-settlement'},
- 'native-cel-observer-capability':{'cel-observer-capability','cel-observer-capability-review'},'native-cel-picture-observation':{'cel-picture-observation'},'native-cel-sequence-observation':{'cel-sequence-observation','cel-sequence-review'},
+ 'native-cel-observer-capability':{'cel-observer-capability','cel-observer-capability-review'},'native-cel-picture-observation':{'cel-picture-observation'},'native-cel-sequence-observation':{'cel-sequence-observation'},
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
  'plate':{'plate','migration','environment-art-owner'},'environment-surface-package':{'environment-source','production-visual'},'background-layout-authoring-request':{'layout-authoring-request','layout-authoring-owner','layout-source-review'},'background-layout-authoring-result':{'layout-authoring-result'},'environment-art-intent-request':{'environment-intent-request','environment-intent-owner','environment-intent-review'},'environment-art-dispatch-intent':{'environment-intent-result'},'environment-art-work-orders':{'environment-art-jobs'},'environment-art-observation':{'environment-art-observation'},'environment-prop-rgba':{'source-art','environment-art-owner'},'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
  'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
@@ -939,7 +939,7 @@ def native_metric_request_links(by,selected,bound):
                 issue('NATIVE_METRIC_REQUEST_CONSUMER',downstream,'exact corresponding canonical native metric request selected, not legacy or guard-only',j)
     return faults
 
-def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None):
+def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,current_manifest=None):
     """Pure static assertion. Actual project loader should also validate path
     rules/command lineage before running. Returns candidate preflight contract
     only for complete canonical stage mapping, with all known holds separate."""
@@ -965,6 +965,21 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             if i not in by:issue('MISSING_STAGE',role,'bound stage absent',i);continue
             if i in mapped:issue('STAGE_REUSED',role,'already bound as '+mapped[i],i);continue
             mapped[i]=role;bound[role].append(i)
+    from studio import blank_cel_contract as BC
+    from finish import production_cels as CPC,cel_independent_observer as CIO
+    # Conditional human signatures moved inside the exact current machine
+    # gates. Structural policy parity still requires both signer roles.
+    if not CPC.dispatch_policy(policy):issue('CONDITIONAL_DISPATCH_POLICY','cel-jobs','current exact machine gate and owner authorization mapping required')
+    sg=policy.get('gates',{}).get(CIO.SEQ,{})
+    if sg.get('cel-sequence-observation')!=CIO.SEQ_RULE or CIO.SEQ_REVIEW in sg or policy.get('human',{}).get(CIO.SEQ_REVIEW)!='reviewer':
+        issue('CONDITIONAL_SEQUENCE_POLICY','cel-sequence','current exact machine gate and independent reviewer mapping required')
+    blank=None
+    if current_manifest is not None and any(not bound.get(k) for k in BC.PAINT_ONLY):
+        try:
+            checked=BC.proof(current_manifest,p,s,by,outs,root,policy)
+            req=BC.adjusted(req);blank=checked
+        except (Exception,SystemExit) as e:
+            issue('LIVE_BLANK_SCOPE_UNPROVEN','cel-jobs','No current exact witnessed blank-only scope: '+str(e)[:220],hold=True)
     for role in req:
         if not bound.get(role) and not req[role].optional:issue('MISSING_ROLE',role,'canonical required role has no actual stage')
     force=('grounded-turn-force-work-order','grounded-turn-force-source-documents','grounded-turn-force-source-review','grounded-turn-force-authority')
@@ -1360,7 +1375,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     # establish a real isolated process, immutable settlement or delivered art.
     from finish import art_execution as AE
     enrolled=len(AE.EXECUTOR_ENROLLED)
-    issue('LIVE_EXECUTOR_UNPROVEN','art-authorization',f'{enrolled} enrolled executor registry entries; structural contract cannot prove actual isolated launch/terminal/charge/settlement, current signed provider evidence or live source authority.',hold=True)
+    if blank is None or character_mode=='native-generated':issue('LIVE_EXECUTOR_UNPROVEN','art-authorization',f'{enrolled} enrolled executor registry entries; structural contract cannot prove actual isolated launch/terminal/charge/settlement, current signed provider evidence or live source authority.',hold=True)
     issue('NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan','Fixed individual raster/ledger coordinator exists, but no actual authorized output readback/source-pixel/RPV/visual execution; all missing shadow/set/FX roles remain blocked.',hold=True)
     if render_mode!='optical':issue('INDEPENDENT_LOCAL_RUNTIME_UNPROVEN','renderer-runtime-observation','Actual pinned independently observed local runtime verifier not enrolled; signed checked booleans are not a measured isolation witness.',hold=True)
     issue('ISOLATED_RENDER_EXECUTION_UNPROVEN','optical-execution' if render_mode=='optical' else 'ordinary-prop-render-candidate' if render_mode=='ordinary-prop' else 'render-candidate','Fixed candidate coordinator/Seatbelt backend contract is code only; no actual independently verified host isolation, current signed backend/owner scope, supervised output or semantic visual proof.',hold=True)
@@ -1393,7 +1408,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                       required_stages=[dict(id=i,department=by[i]['department'],outputs={o['id']:o['kind'] for o in outs[i]},needs=by[i].get('needs',[])) for i in by])
     return dict(format=REPORT,version=RULES,authority='STRUCTURAL_REQUIRED_INVENTORY_ONLY_NOT_GATE_PASS_OR_RELEASE',scope_sha256=scope_sha,project_sha256=sha(project_raw),
                 character_mode=character_mode,render_mode=render_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode in ('native-generated','native-reuse') else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
-                bound_rows=rows,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
+                bound_rows=rows,current_blank_cel_scope=blank,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
                 static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['distinct ordinary-prop internal master/decoded only; generic release unavailable'] if render_mode=='ordinary-prop' else ['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
 
 def main(argv=None):

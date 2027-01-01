@@ -654,7 +654,7 @@ def coordinator_mode(st):
         if mode==IO.OBS:
             match=re.fullmatch(r'cel-observation-([a-f0-9]{64})\.json',o.get('path',''))
             if len(ins)!=4 or not match or o!=IO.declaration(mode,o['id'],match.group(1)):raise ValueError('exact colored observation four selected role declaration')
-        elif len(ins)<3 or not RO.matches(o,IO.declaration(mode,o['id'])):raise ValueError('exact colored sequence role declaration')
+        elif len(ins)<2 or not RO.matches(o,IO.declaration(mode,o['id'])):raise ValueError('exact colored sequence role declaration')
         return mode
     if mode in CEL_DELIVERY_MODES:
         from finish import production_cel_delivery as CD
