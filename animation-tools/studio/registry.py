@@ -162,6 +162,7 @@ SUITES = {
     'typed_cast_integrity':'regress/typed_cast_integrity.py',
     'provider_settlement_stage':'regress/provider_settlement_stage.py',
     'typed_component_requests':'regress/typed_component_requests.py',
+    'typed_setup_successor':'regress/typed_setup_successor.py',
     'provider_terminal_stage':'regress/provider_terminal_stage.py',
     'provider_start_requests':'regress/provider_start_requests.py',
     'typed_actor_requests':'regress/typed_actor_requests.py',

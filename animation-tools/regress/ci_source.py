@@ -36,6 +36,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_cast_integrity.py',
     'provider_settlement_stage.py',
     'typed_component_requests.py',
+    'typed_setup_successor.py',
     'provider_terminal_stage.py',
     'provider_start_requests.py',
     'typed_actor_requests.py',
