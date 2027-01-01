@@ -118,3 +118,30 @@ def validate_review(output,text,review):
     """Review vocabulary validation only; no independent signature/PCM proof."""
     need(output.get('format')==FORMAT and output.get('timing_sha256')==X.sha({k:v for k,v in output.items() if k!='timing_sha256'}),'invalid timing record')
     return NP.review_scope(output['independent_review_scope'],text,review)
+
+MEASURED='INDEPENDENT_ORIGINAL_NARRATOR_EDITORIAL_CLOCK_NOT_DIEGETIC_TIME'
+def schedule_from_reviewed(q,S,R,record):
+    """Exact source schedule successor, pure and non-authorizing.
+
+    Registered caller must separately replay current CNTR review/PCM gate.
+    Do not accept a local re-sealed timing proposal or a naked 'verified' flag.
+    """
+    need(record.get('format')=='approved-chapter-scene-narration-timing-1' and record.get('reviewed_global_original_clock') is True and record.get('actual_pcm_identity_replayed') is True and record.get('metric_geometry_reapproval_required') is True and record.get('production_release') is False,'current independently reviewed original chapter narrator clock required')
+    md=record['source_metadata'];d=Tverify(q,S,R,md,record['timing'])
+    need(record['original_pcm']['raw_sha256']==d['original_input_sha256']['audio'] and record['original_pcm']['samples_per_channel']==d['global_pcm_samples'][1] and record['original_pcm']['rate']==48000,'foreign original independently measured sample clock')
+    N,_=request(q,S,R);out=copy.deepcopy(N);out.pop('schedule_sha256')
+    out.update(new_frames=d['global_native_range'][1]//10,native_range=d['global_native_range'],exports=d['exports'],authority=MEASURED,narration_timing_sha256=d['timing_sha256'])
+    for scene,timed in zip(out['scenes'],d['scenes']):
+        need(scene['scene']==timed['scene'] and scene['local_sha256']==timed['natural_local_sha256'],'foreign timing scene predecessor')
+        scene.pop('local_sha256');scene.update(plan=timed['retimed_plan'],new_global_frames=timed['global_frames'],authority=MEASURED,narration_timing_sha256=d['timing_sha256'])
+        scene['action_map']=[dict(x,local_timing=x['measured_local_timing']) for x in timed['source_action_map']]
+        scene['shots']=[dict(local_shot=x['local_shot'],panels=x['panels'],units=x['units'],local_frames=x['local_frames']) for x in timed['shots']]
+        scene.update(local_sha256=X.sha(scene))
+    for i,e in enumerate(out['edits']):
+        e['at_frame']=d['scenes'][i]['global_frames'][1]
+        need(e['diegetic_elapsed'] is None and e['transport'] is None,'editorial time cannot prove travel')
+    return CN.sealed(out,'schedule_sha256')
+
+def Tverify(q,S,R,md,out):
+    need(type(md) is dict and set(md)=={'format','text','alignment'} and md['format']=='scene-narration-alignment-metadata-1','exact original chapter narrator metadata required')
+    return verify(q,S,R,md['text'],md['alignment'],out)

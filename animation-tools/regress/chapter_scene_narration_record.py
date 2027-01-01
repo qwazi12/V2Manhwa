@@ -18,7 +18,7 @@ class Tests(unittest.TestCase):
                 q,S,R=fixture(Path(td).resolve(),*args);text,a=aligned(q,S,R);sc=C.source_scope(q,S,R);wp=pin('work',C.WORK)
                 work=dict(scene_scope=sc,jobs=C.jobs(sc),source_event='disposable',source=pin('source','data'),reading=pin('reading','story-reading'))
                 nat,_=T.request(q,S,R)
-                req=N.source_scope(q,S,R,work,wp,dict(format='audio-intent-1',narration='spoken',effects=True),dict(text=text,alignment=a),pin('intent','audio-intent'),pin('metadata',N.R.SOURCE),'disposable','d'*64,dict(source_plan_sha256=nat['source_plan_sha256']))
+                req=N.source_scope(q,S,R,work,wp,dict(format='audio-intent-1',narration='spoken',effects=True),dict(format=N.R.SOURCE+'-1',text=text,alignment=a),pin('intent','audio-intent'),pin('metadata',N.R.SOURCE),'disposable','d'*64,dict(source_plan_sha256=nat['source_plan_sha256']))
                 Q=req['review_scope'];n=Q['total_samples'];dt=Fraction(n,48000)
                 pcm=dict(raw_sha256=a['input_sha256']['audio'],pcm_sha256='e'*64,channels=1,rate=48000,width=2,samples_per_channel=n,duration=T.rat(dt))
                 rv=dict(word_observations=[dict(scope=x,decision='WORDS_AND_TIME_CONFIRMED',observed='Synthetic metadata assertion only') for x in Q['words']],gap_observations=[dict(scope=x,decision='NO_UNTRANSCRIBED_SPEECH',observed='Synthetic metadata assertion only') for x in Q['gaps']],claims=[],source_dispositions=[])
@@ -30,6 +30,16 @@ class Tests(unittest.TestCase):
                 row=N.reviewer_row(req,rp,ap,text,pcm,rv,speaker)
                 self.assertEqual(row['witness']['timing_sha256'],req['timing']['timing_sha256'])
                 self.assertFalse(req['actual_pcm_verified']);self.assertFalse(req['independent_review_verified'])
+                # Pure expected signed-result shape only, not live independent authority.
+                identity=dict(event='inert-fixture',by='metadata fixture',key_id='dummy',evidence_sha256=W.sha(W.canon(row)))
+                out=N.proof(req,rp,ap,text,pcm,rv,speaker,identity)
+                z=T.schedule_from_reviewed(q,S,R,out)
+                self.assertEqual(z['authority'],T.MEASURED);self.assertEqual(z['new_frames']*2000,n)
+                self.assertTrue(all(e['diegetic_elapsed'] is None for e in z['edits']))
+                bad=copy.deepcopy(out);bad['actual_pcm_identity_replayed']=False
+                with self.assertRaises(ValueError):T.schedule_from_reviewed(q,S,R,bad)
+                bad=copy.deepcopy(out);bad['source_metadata']['alignment']['words'][0]['text']='foreign'
+                with self.assertRaises(ValueError):T.schedule_from_reviewed(q,S,R,bad)
                 for fix in [lambda v:v['word_observations'][0]['scope']['word'].update(text='wrong'),lambda v:v['source_dispositions'].pop(),lambda v:v['claims'][0].update(text='wrong')]:
                     bad=copy.deepcopy(rv);fix(bad)
                     with self.assertRaises(ValueError):N.reviewer_row(req,rp,ap,text,pcm,bad,speaker)

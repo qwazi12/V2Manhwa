@@ -44,10 +44,16 @@ def local_scope(q,source,reading,work,scene):
     hits=[j for j in work['scenes'] if j['scene']==scene];need(len(hits)==1,'unknown or duplicate current local scene');j=hits[0]
     need(j['scene_work_sha256']==X.sha({k:v for k,v in j.items() if k!='scene_work_sha256'}),'stale source-local procurement row')
     p=PP.make(source,reading=reading,delivery_rates=(24,48,60));sc=CN.propose_schedule(p,reading,q)
+    timing=work.get('narration_record')
+    if timing is not None:
+        from narration import chapter_scene_timing as NT
+        pin=work['narration_timing'];need(pin['kind']=='approved-chapter-scene-narration-timing' and pin['sha256']==W.sha(W.canon(timing)+b'\n') and timing['work']==work['source_work'] and timing['source_event']==work['source_event'],'foreign exact timed source metric ancestor')
+        sc=NT.schedule_from_reviewed(q,source,reading,timing)
+    else:need('narration_timing' not in work,'missing exact timed source record')
     need(sc['schedule_sha256']==work['schedule_sha256'] and p['plan_sha256']==work['source_plan_sha256'] and q['request_sha256']==work['request_sha256'],'foreign canonical chapter plan/schedule/source')
     locals=[l for l in sc['scenes'] if l['scene']==scene];need(len(locals)==1,'foreign source scene')
     l=locals[0];from series import chapter_scene_asset_source as C
-    scope=C.source_scope(q,source,reading);z=CLMS.compile_scope(q,source,reading,scope,C.jobs(scope),sc)
+    scope=C.source_scope(q,source,reading);z=CLMS.compile_scope(q,source,reading,scope,C.jobs(scope),sc,narration_record=timing)
     ls=next(s for s in z['scenes'] if s['scene']==scene)
     need(z['scope_sha256']==work['source_scene_scope_sha256'] and j['local_source_scope_sha256']==ls['scene_scope_sha256'] and j['local_record_sha256']==l['local_sha256'] and j['local_plan_sha256']==l['plan']['plan_sha256'],'foreign exact canonical chapter panel/local source plan')
     need(j['source_panels']==ls['panels'] and j['source_units']==ls['source_units'] and j['source_action_map']==ls['source_action_map'] and j['source_events']==ls['source_events'] and j['canonical_location']==ls['canonical_location'] and j['global_frames']==ls['new_global_frames'] and j['original_global_frames']==ls['original_global_frames'] and j['local_native_range']==ls['local_native_range'],'canonical panel/action/scene/clock mapping differs')

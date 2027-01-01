@@ -18,12 +18,14 @@ class Refused(ValueError):pass
 def need(ok,why):
     if not ok:raise Refused(why)
 
-def compile_scope(request,source,reading,scene_scope,design_jobs,schedule):
+def compile_scope(request,source,reading,scene_scope,design_jobs,schedule,*,narration_record=None):
     """Exact deterministic source-to-local scope; no independent authority claim."""
     need(scene_scope==C.source_scope(request,source,reading) and design_jobs==C.jobs(scene_scope),'foreign or stale chapter source/design work')
     P=PP.make(source,reading=reading,delivery_rates=(24,48,60));assembly=CS.compile(P,request)
     need(scene_scope['scene_assembly_sha256']==assembly['assembly_sha256'],'chapter source asset assembly differs')
-    need(schedule==CN.propose_schedule(P,reading,request) and schedule['status']=='NEEDS REVIEW' and not schedule['unresolved'] and schedule['production_blocking'] is True,'current exact local natural schedule required')
+    from narration import chapter_scene_timing as NT
+    expected=CN.propose_schedule(P,reading,request) if narration_record is None else NT.schedule_from_reviewed(request,source,reading,narration_record)
+    need(schedule==expected and schedule['status']=='NEEDS REVIEW' and not schedule['unresolved'] and schedule['production_blocking'] is True,'current exact local natural schedule required')
     need(len(assembly['scenes'])==len(schedule['scenes'])==len(scene_scope['scenes']),'missing chapter scene occurrence')
     by={x['subject']['canonical_entity']:x for x in design_jobs}
     need(len(by)==len(design_jobs),'duplicate chapter entity work')
@@ -57,7 +59,7 @@ def compile_scope(request,source,reading,scene_scope,design_jobs,schedule):
         seen+=sc['panel_ids'];acts+=ids
         rows.append(CN.sealed(dict(scene=sid,canonical_location=sc['source_location'],source_units=sc['source_units'],panels=sc['panel_ids'],source_events=events,source_action_map=local['action_map'],source_plan_sha256=P['plan_sha256'],local_plan_sha256=local['plan']['plan_sha256'],local_record_sha256=local['local_sha256'],original_global_frames=sc['global_frames'],new_global_frames=[a,b],local_native_range=[0,(b-a)*10],native_samples=C0.samples_n,shots=shots,entities=refs,source_panel_roles=sc['panel_roles'],physical_transfer=None,required=['CURRENT_CHAPTER_ORIGIN_INTRINSIC_REVIEW','EXACT_LOCAL_METRIC_LAYOUT_AUTHORING_AND_REVIEW','INDEPENDENT_NARRATION_CLOCK_AND_CROSS_SCENE_STATE','NATIVE_MOTION_CAMERA_WORLD_AND_PHYSICAL_GATES'],metric_approved=False,production_ready=False),'scene_scope_sha256'))
     need(seen==[p for p in request['chapter_context']['ordered_panels'] if p not in scene_scope['excluded_panels']] and acts==[x['id'] for x in P['actions']] and cursor==schedule['new_frames'],'missing source panel/action/editorial terminal')
-    return CN.sealed(dict(format=FORMAT,origin='canonical-chapter-panels',series_id=scene_scope['series_id'],chapter=scene_scope['chapter'],request_sha256=request['request_sha256'],context_sha256=scene_scope['context_sha256'],assembly_sha256=assembly['assembly_sha256'],schedule_sha256=schedule['schedule_sha256'],design_scope_sha256=X.sha(scene_scope),design_jobs_sha256=X.sha(design_jobs),source_plan_sha256=P['plan_sha256'],reading_sha256=X.sha(reading),original_plan_frames=P['timing']['frames'],new_plan_frames=cursor,clock_authority='EXPLICIT_NEW_NATURAL_LOCAL_PROPOSAL_NOT_MEASURED_NARRATION',scenes=rows,excluded_credits=scene_scope['excluded_panels'],edits=schedule['edits'],exports=schedule['exports'],provider_authorized=False,intrinsic_approved=False,metric_approved=False,physical_verified=False,production_blocking=True,production_release=False),'scope_sha256')
+    return CN.sealed(dict(format=FORMAT,origin='canonical-chapter-panels',series_id=scene_scope['series_id'],chapter=scene_scope['chapter'],request_sha256=request['request_sha256'],context_sha256=scene_scope['context_sha256'],assembly_sha256=assembly['assembly_sha256'],schedule_sha256=schedule['schedule_sha256'],design_scope_sha256=X.sha(scene_scope),design_jobs_sha256=X.sha(design_jobs),source_plan_sha256=P['plan_sha256'],reading_sha256=X.sha(reading),original_plan_frames=P['timing']['frames'],new_plan_frames=cursor,clock_authority='EXPLICIT_NEW_NATURAL_LOCAL_PROPOSAL_NOT_MEASURED_NARRATION' if narration_record is None else NT.MEASURED,scenes=rows,excluded_credits=scene_scope['excluded_panels'],edits=schedule['edits'],exports=schedule['exports'],provider_authorized=False,intrinsic_approved=False,metric_approved=False,physical_verified=False,production_blocking=True,production_release=False),'scope_sha256')
 
 def registered(m,root,project,ids):
     """Replay actual selected source work + schedule + chapter coverage.

@@ -28,11 +28,14 @@ def declaration(mode,i):
 def roles(mode,kinds):
     c=Counter(kinds)
     if mode==BIND:return c==Counter({REVIEW:1})
-    n=c.pop('data',0);return mode==REVIEW and n>=2 and n%2==0 and c==Counter({C.WORK:1})
+    n=c.pop('data',0);base=Counter({C.WORK:1});return mode==REVIEW and n>=2 and n%2==0 and c in (base,base+Counter({'approved-chapter-scene-narration-timing':1}))
 def sha(x):return W.sha(W.canon(x))
-def source_roster(q,S,R,scope,jobs):
+def source_roster(q,S,R,scope,jobs,*,narration_record=None):
     need(scope==C.source_scope(q,S,R) and jobs==C.jobs(scope),'foreign or stale exact chapter source design work')
     env=E.scope(q,q['request_sha256'],S,R,scope);P=PP.make(S,reading=R,delivery_rates=(24,48,60));schedule=CN.propose_schedule(P,R,q)
+    if narration_record is not None:
+        from narration import chapter_scene_timing as NT
+        schedule=NT.schedule_from_reviewed(q,S,R,narration_record)
     need(schedule['status']=='NEEDS REVIEW' and not schedule['unresolved'] and len(schedule['scenes'])==len(env['scenes']),'current exact source-local plan needed for finite surface identities')
     out={}
     for s,l in zip(env['scenes'],schedule['scenes']):
@@ -40,6 +43,7 @@ def source_roster(q,S,R,scope,jobs):
         job=[j for j in jobs if j['subject']['kind']=='location' and j['subject']['canonical_entity']==s['canonical_location']];need(len(job)==1 and any(x['scene']==s['scene'] for x in job[0]['scene_uses']),'foreign canonical source location design work')
         plan=l['plan'];need(len(plan['places'])==1 and next(x['entity'] for x in l['identity'] if x['canonical_id']==s['canonical_location'])==plan['places'][0]['id'],'wrong local source location entity')
         anchor=dict(series=scope['series_id'],chapter=scope['chapter'],edition=scope['edition'],variant=scope['variant'],request_sha256=scope['request_sha256'],context_sha256=scope['context_sha256'],as_of_sha256=scope['as_of_sha256'],reading_sha256=scope['reading_sha256'],scene=s['scene'],canonical_location=s['canonical_location'],location_source_entity=plan['places'][0]['id'],location_design_job=job[0]['job_id'],location_registry_sha256=s['location_registry_sha256'],canonical_scene_sha256=s['canonical_scene_sha256'],local_plan_sha256=plan['plan_sha256'],source_panels=[{k:p[k] for k in ('panel','crop_sha256','analysis_sha256','description_record_sha256','panel_sha256','units')} for p in s['panels']])
+        if narration_record is not None:anchor['narration_timing_sha256']=narration_record['timing']['timing_sha256']
         doc=Q.request(W.canon(l['source']),W.canon(plan));out[s['scene']]=dict(anchor=anchor,environment=s,plan=plan,metric_requirements=doc)
     return out
 
@@ -78,8 +82,8 @@ def appearance(d,env,P,G):
         result.append(dict(**r,unknown_fields=holds,actual_state_verified=False,physical_field_verified=False))
     return dict(surface_materials=mats,palette=pal,panel_states=result)
 
-def scope(q,S,R,source_scope,jobs,documents):
-    roster=source_roster(q,S,R,source_scope,jobs);need(type(documents) is dict and len(documents)==2*len(roster) and len({W.sha(b) for b in documents.values()})==len(documents),'exact distinct geometry and appearance source document per chapter scene occurrence')
+def scope(q,S,R,source_scope,jobs,documents,*,narration_record=None):
+    roster=source_roster(q,S,R,source_scope,jobs,narration_record=narration_record);need(type(documents) is dict and len(documents)==2*len(roster) and len({W.sha(b) for b in documents.values()})==len(documents),'exact distinct geometry and appearance source document per chapter scene occurrence')
     found={}
     for i,raw in documents.items():
         d=W.exact_json(raw,'exact independent chapter environment document');PC.keys(d,'format anchor basis units method origin measurements','chapter environment calibration document')
@@ -145,12 +149,20 @@ def review(m,c,rec,s,g):
     work=read(wi);need(work['format']==C.WORK_RULE and work['source_event']==m.d['source']['event'],'foreign current exact canonical chapter work grant')
     pins={k:work[k] for k in ('source','normalized','reading','chapter_record','research')}
     for k,p in pins.items():need(p['id'] in rec and p['id'] in m._upstream(wi) and pin(p['id'])==p,'foreign chapter source role '+k)
-    _,q=source_text.source_text(rec[pins['source']['id']][0].read_bytes(),'chapter-package');roots={};grants={v['id']:v for v in m.source_scope()['inputs']}
+    _,q=source_text.source_text(rec[pins['source']['id']][0].read_bytes(),'chapter-package');roots={}
+    from narration import chapter_scene_narration_record as NT
+    ti=next((i for i in ids if rec[i][1]['kind']==NT.NARRATOR),None);timing=None
+    if ti:
+        timing,_=NT.live_schedule(m,c,rec,ti,pin(wi),q,read(pins['normalized']['id']),read(pins['reading']['id']))
+        MA.active(REVIEW)
+    grants={v['id']:v for v in m.source_scope()['inputs']}
     for i in ids:
-        if i==wi:continue
+        if i in (wi,ti):continue
         a=rec[i][1];need(not a['parents'] and not PC.guarded(a) and i in grants and all(pin(i)[k]==grants[i][k] for k in ('id','kind','version','fp','sha256')),'environment calibration must be exact current authorized independent source-root bytes');roots[i]=rec[i][0].read_bytes();need(W.sha(roots[i])==a['sha256'],'environment document bytes changed')
-    rows=scope(q,read(pins['normalized']['id']),read(pins['reading']['id']),work['scene_scope'],work['jobs'],roots)
-    return dict(format=rules(REVIEW),source_work=pin(wi),source_authority=work['source_authority'],source=work['source'],chapter_record=work['chapter_record'],source_event=work['source_event'],series=work['scene_scope']['series_id'],chapter=work['scene_scope']['chapter'],calibration_documents=[pin(i) for i in sorted(roots)],scenes=rows,authority='CURRENT_CANONICAL_CHAPTER_ENVIRONMENT_DOCUMENTARY_REVIEW_REQUEST_ONLY',documentary_approved=False,art_approved=False,physical_support_verified=False,metric_placement=False,actual_visibility_verified=False,production_release=False)
+    rows=scope(q,read(pins['normalized']['id']),read(pins['reading']['id']),work['scene_scope'],work['jobs'],roots,narration_record=timing)
+    out=dict(format=rules(REVIEW),source_work=pin(wi),source_authority=work['source_authority'],source=work['source'],chapter_record=work['chapter_record'],source_event=work['source_event'],series=work['scene_scope']['series_id'],chapter=work['scene_scope']['chapter'],calibration_documents=[pin(i) for i in sorted(roots)],scenes=rows,authority='CURRENT_CANONICAL_CHAPTER_ENVIRONMENT_DOCUMENTARY_REVIEW_REQUEST_ONLY',documentary_approved=False,art_approved=False,physical_support_verified=False,metric_placement=False,actual_visibility_verified=False,production_release=False)
+    if ti:out['narration_timing']=pin(ti)
+    return out
 
 def decision(role,d):
     need(role in (OWNER,REVIEWER) and d['format']==rules(REVIEW),'wrong chapter environment documentary reviewer role')
@@ -171,7 +183,9 @@ def binding(m,c,rec,s,g):
         PC.wait([x['verdict'] for x in gate(Ctx(c.root,c.project,rec[i][0],m=m,id=i))]==['PASS'],'current chapter environment documentary review replay refused')
         d=review(m,c,rec,PC.selected(a),PC.guarded(a));need(rec[i][0].read_bytes()==W.canon(d)+b'\n','current environment review differs from exact source replay')
     MA.active(BIND);reviews=verify_reviews(m,a,d)
-    return dict(format=rules(BIND),review=PC.pin(a),source_work=d['source_work'],source_authority=d['source_authority'],source=d['source'],chapter_record=d['chapter_record'],source_event=d['source_event'],series=d['series'],chapter=d['chapter'],calibration_documents=d['calibration_documents'],scenes=d['scenes'],reviews=reviews,authority='CURRENT_SIGNED_CANONICAL_CHAPTER_ENVIRONMENT_DOCUMENTARY_SCOPE_ONLY',documentary_approved=True,art_approved=False,physical_support_verified=False,metric_placement=False,actual_visibility_verified=False,production_release=False)
+    out=dict(format=rules(BIND),review=PC.pin(a),source_work=d['source_work'],source_authority=d['source_authority'],source=d['source'],chapter_record=d['chapter_record'],source_event=d['source_event'],series=d['series'],chapter=d['chapter'],calibration_documents=d['calibration_documents'],scenes=d['scenes'],reviews=reviews,authority='CURRENT_SIGNED_CANONICAL_CHAPTER_ENVIRONMENT_DOCUMENTARY_SCOPE_ONLY',documentary_approved=True,art_approved=False,physical_support_verified=False,metric_placement=False,actual_visibility_verified=False,production_release=False)
+    if 'narration_timing' in d:out['narration_timing']=d['narration_timing']
+    return out
 
 def declared_scope(project,o,s,g,rec,mode):
     hits=[st for st in project['stages'] if st.get('run')==['{py}',WORKER,mode] and st.get('makes')==[o]]

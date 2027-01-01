@@ -21,7 +21,7 @@ need=PC.need
 def declaration(i):
     need(PC.AD.ident(i),'invalid chapter local metric work identity');return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
 def roles(kinds):
-    c=Counter(kinds);base=Counter((C.WORK,A.BIND,E.BIND));return c==base or c==base+Counter((P.BIND,))
+    c=Counter(kinds);base=Counter((C.WORK,A.BIND,E.BIND));return c in (base,base+Counter((P.BIND,)),base+Counter(('approved-chapter-scene-narration-timing',)),base+Counter((P.BIND,'approved-chapter-scene-narration-timing')))
 def sha(d):return W.sha(W.canon(d))
 def bind_scope(work,workpin,d,kind):
     need(d['format']==kind+'-1' and d['source_work']==workpin and d['source_authority']==work['source_authority'] and d['source']==work['source'] and d['chapter_record']==work['chapter_record'] and d['source_event']==work['source_event'] and d['series']==work['scene_scope']['series_id'] and d['chapter']==work['scene_scope']['chapter'],'foreign exact current canonical chapter intrinsic/source work scope')
@@ -30,7 +30,7 @@ def bind_scope(work,workpin,d,kind):
 def actor_occurrences(j):
     return [dict(scene=u['scene'],panel=p['panel'],crop_sha256=p['crop_sha256'],entity=p['entity'],index=p['index'],global_frames=u['global_frames']) for u in j['scene_uses'] for p in u['panels']]
 
-def compile_scope(q,S,R,work,workpin,actors,actorpin,props,proppin,propgeometry,env,envpin):
+def compile_scope(q,S,R,work,workpin,actors,actorpin,props,proppin,propgeometry,env,envpin,*,narration_record=None,narrationpin=None):
     """Pure source/role mapping, not signature or approval verification."""
     scope=C.source_scope(q,S,R);jobs=C.jobs(scope);need(work['scene_scope']==scope and work['jobs']==jobs and work['format']==C.WORK_RULE and work['production_release'] is False,'foreign current independently reviewed canonical chapter work')
     for d,pin,k in ((actors,actorpin,A.BIND),(env,envpin,E.BIND)):
@@ -54,8 +54,14 @@ def compile_scope(q,S,R,work,workpin,actors,actorpin,props,proppin,propgeometry,
             j=by[i];need(r['source_work_job']==j['job_id'] and r['canonical_entity']==j['subject']['canonical_entity'] and r['source_anchor_sha256']==P.sha(P.source_anchor(scope,j)) and r['source_panels']==j['source_panels'] and r['scene_occurrences']==[u['scene'] for u in j['scene_uses']] and r['intrinsic_sha256']==sha(propgeometry['props'][i]),'foreign current approved prop identity/calibration or source panel occurrences')
     else:
         need(props is None and proppin is None and propgeometry is None,'foreign prop binding on chapter with no prop roster');pp={}
-    original=PP.make(S,reading=R,delivery_rates=(24,48,60));schedule=CN.propose_schedule(original,R,q);local=CLMS.compile_scope(q,S,R,scope,jobs,schedule)
-    environmental=E.source_roster(q,S,R,scope,jobs)
+    original=PP.make(S,reading=R,delivery_rates=(24,48,60));schedule=CN.propose_schedule(original,R,q)
+    from narration import chapter_scene_timing as NT
+    if narration_record is not None:
+        need(narrationpin is not None and narrationpin['kind']=='approved-chapter-scene-narration-timing' and narrationpin['sha256']==W.sha(W.canon(narration_record)+b'\n') and env.get('narration_timing')==narrationpin and narration_record['work']==workpin and narration_record['source_event']==work['source_event'],'current approved narrator clock and newly reviewed exact timed environment documents required')
+        schedule=NT.schedule_from_reviewed(q,S,R,narration_record)
+    else:need(narrationpin is None and 'narration_timing' not in env,'timed environment cannot enter natural source plan')
+    local=CLMS.compile_scope(q,S,R,scope,jobs,schedule,narration_record=narration_record)
+    environmental=E.source_roster(q,S,R,scope,jobs,narration_record=narration_record)
     ev={r['anchor']['scene']:r for r in env['scenes']};need(len(ev)==len(env['scenes']) and set(ev)==set(environmental)=={s['scene'] for s in local['scenes']},'missing/duplicate/foreign exact scene environment documentary binding')
     rows=[]
     for s,l in zip(local['scenes'],schedule['scenes']):
@@ -72,7 +78,9 @@ def compile_scope(q,S,R,work,workpin,actors,actorpin,props,proppin,propgeometry,
                 p=pp[i];prows.append({k:p[k] for k in ('source_entity','canonical_entity','source_work_job','source_anchor_sha256','source_panels','scene_occurrences','intrinsic_sha256','geometry','material')})
         need({x['source_entity'] for x in arows}=={x['id'] for x in l['plan']['characters']} and {x['source_entity'] for x in prows}=={x['id'] for x in l['plan']['props']},'local character/prop intrinsic roster differs')
         rows.append(CN.sealed(dict(scene=scene,source_location=s['canonical_location'],canonical_location=s['canonical_location'],location_source_entity=ex['location_source_entity'],source_units=s['source_units'],source_panels=s['panels'],source_events=s['source_events'],source_action_map=s['source_action_map'],local_source_scope_sha256=s['scene_scope_sha256'],local_record_sha256=l['local_sha256'],local_plan_sha256=l['plan']['plan_sha256'],original_global_frames=s['original_global_frames'],global_frames=s['new_global_frames'],local_native_range=s['local_native_range'],source_panel_roles=s['source_panel_roles'],shots=s['shots'],actor_intrinsics=arows,prop_intrinsics=prows,environment_intrinsic=dict(ex,binding=envpin),metric_request=qreq,opening_coordinates=None,metric_placement=False,physical_transfer=None,physical_verified=False,production_ready=False),'scene_work_sha256'))
-    return CN.sealed(dict(format=RULES,origin='canonical-chapter-panels',source_work=workpin,actor_binding=actorpin,prop_binding=proppin,environment_binding=envpin,source=work['source'],normalized=work['normalized'],reading=work['reading'],chapter_record=work['chapter_record'],source_event=work['source_event'],series=scope['series_id'],chapter=scope['chapter'],request_sha256=q['request_sha256'],source_plan_sha256=original['plan_sha256'],source_scene_scope_sha256=local['scope_sha256'],schedule_sha256=schedule['schedule_sha256'],clock=dict(plan_fps=24,native_hz=[240,1],new_plan_frames=schedule['new_frames'],exports=schedule['exports'],authority='NEW_NATURAL_LOCAL_PROPOSAL_NOT_MEASURED_NARRATION'),scenes=rows,edits=schedule['edits'],authority='CURRENT_CHAPTER_INTRINSIC_TO_LOCAL_METRIC_PROCUREMENT_ONLY',actual_source_coverage_verified=False,metric_placement=False,physical_verified=False,provider_authorized=False,production_release=False),'scope_sha256')
+    d=dict(format=RULES,origin='canonical-chapter-panels',source_work=workpin,actor_binding=actorpin,prop_binding=proppin,environment_binding=envpin,source=work['source'],normalized=work['normalized'],reading=work['reading'],chapter_record=work['chapter_record'],source_event=work['source_event'],series=scope['series_id'],chapter=scope['chapter'],request_sha256=q['request_sha256'],source_plan_sha256=original['plan_sha256'],source_scene_scope_sha256=local['scope_sha256'],schedule_sha256=schedule['schedule_sha256'],clock=dict(plan_fps=24,native_hz=[240,1],new_plan_frames=schedule['new_frames'],exports=schedule['exports'],authority='NEW_NATURAL_LOCAL_PROPOSAL_NOT_MEASURED_NARRATION' if narration_record is None else NT.MEASURED),scenes=rows,edits=schedule['edits'],authority='CURRENT_CHAPTER_INTRINSIC_TO_LOCAL_METRIC_PROCUREMENT_ONLY',actual_source_coverage_verified=False,metric_placement=False,physical_verified=False,provider_authorized=False,production_release=False)
+    if narration_record is not None:d.update(narration_timing=narrationpin,narration_record=narration_record)
+    return CN.sealed(d,'scope_sha256')
 
 def coverage(q,ctx,S,R):
     """Actual independent authorized chapter panel mapping, no visual witness."""
@@ -97,7 +105,8 @@ def derive(m,c,rec,s,g):
     MA.active(MODE);ids=[i for i in s if rec[i][1]['kind']!='code']
     need(roles(rec[i][1]['kind'] for i in ids) and not [i for i in g if rec[i][1]['kind']!='code'] and all(a['draft'] is False for _,a in rec.values()) and m.source_ok(),'exact approved chapter intrinsic source roles, no draft ancestor or foreign guard')
     PC.approved(c,m,ids);by={rec[i][1]['kind']:i for i in ids}
-    wi,ai,ei=(by[k] for k in (C.WORK,A.BIND,E.BIND));pi=by.get(P.BIND)
+    wi,ai,ei=(by[k] for k in (C.WORK,A.BIND,E.BIND));pi=by.get(P.BIND);from narration import chapter_scene_narration_record as NT
+    ti=by.get(NT.NARRATOR)
     def pin(i):return PC.pin(rec[i][1])
     def read(i):return W.exact_json(rec[i][0].read_bytes(),'exact current registered chapter intrinsic source')
     modules=[(wi,C.WORK,C),(ai,A.BIND,A),(ei,E.BIND,E)]+([(pi,P.BIND,P)] if pi else [])
@@ -108,7 +117,10 @@ def derive(m,c,rec,s,g):
     need(work['source_event']==m.d['source']['event'],'foreign current source grant')
     for k in ('source','normalized','reading','chapter_record','research'):
         q=work[k];need(q['id'] in m._upstream(wi) and q['id'] in rec and pin(q['id'])==q,'foreign exact current source cohort '+k)
-    q,ctx=CV.registered_context(m,c.root,c.project,work['chapter_record']['id'],work['source']['id']);S=read(work['normalized']['id']);R=read(work['reading']['id'])
+    q,ctx=CV.registered_context(m,c.root,c.project,work['chapter_record']['id'],work['source']['id']);S=read(work['normalized']['id']);R=read(work['reading']['id']);timing=None
+    if ti:
+        timing,_=NT.live_schedule(m,c,rec,ti,pin(wi),q,S,R)
+        MA.active(MODE)
     # Actual independent rig and prop geometry bytes are the provenance of
     # each intrinsic pin, not a shape copied or resized into a local scene.
     for a in actor['actors']:
@@ -123,7 +135,7 @@ def derive(m,c,rec,s,g):
     for e in env['scenes']:
         for k in ('geometry_document','appearance_document'):
             p=e[k];need(p['id'] in m._upstream(ei) and p['id'] in rec and p['id'] in docpins and pin(p['id'])==docpins[p['id']] and p['sha256']==docpins[p['id']]['sha256'] and rec[p['id']][1]['kind']=='data','wrong current source environment documentary ancestor')
-    d=compile_scope(q,S,R,work,pin(wi),actor,pin(ai),prop,pin(pi) if pi else None,geometry,env,pin(ei))
+    d=compile_scope(q,S,R,work,pin(wi),actor,pin(ai),prop,pin(pi) if pi else None,geometry,env,pin(ei),narration_record=timing,narrationpin=pin(ti) if ti else None)
     proof=coverage(q,ctx,S,R);need(proof['source_plan_sha256']==d['source_plan_sha256'],'foreign canonical chapter panel coverage plan')
     o={k:v for k,v in d.items() if k!='scope_sha256'};o.update(source_panel_crosswalk=proof,actual_source_coverage_verified=True,source_coverage_authority='CURRENT_CANONICAL_PANEL_MAPPING_ONLY_NO_VISUAL_AUDIO_OR_FILM_AUTHORITY')
     return CN.sealed(o,'scope_sha256')

@@ -44,7 +44,7 @@ def source_scope(q,S,RD,work,wp,intent,md,ip,mp,event,source_scope_sha,crosswalk
     need(not any(e.get('verb')=='speak' for e in RD['events']),'chapter source character speech needs separate exact quote/speaker disposition')
     d=T.fit(q,S,RD,md['text'],md['alignment'])
     need(crosswalk['source_plan_sha256']==T.request(q,S,RD)[0]['source_plan_sha256'],'foreign canonical chapter source coverage plan')
-    return dict(format=rules(REQUEST),authority='CANONICAL_CHAPTER_TIMING_REQUEST_NO_AUDIO_OR_READER_APPROVAL',work=wp,source=work['source'],reading=work['reading'],global_audio_intent=ip,original_metadata=mp,source_event=event,source_scope_sha256=source_scope_sha,source_panel_crosswalk_sha256=W.sha(W.canon(crosswalk)),timing=d,review_scope=d['independent_review_scope'],actual_pcm_verified=False,independent_review_verified=False,production_release=False)
+    return dict(format=rules(REQUEST),authority='CANONICAL_CHAPTER_TIMING_REQUEST_NO_AUDIO_OR_READER_APPROVAL',work=wp,source=work['source'],reading=work['reading'],global_audio_intent=ip,original_metadata=mp,source_event=event,source_scope_sha256=source_scope_sha,source_panel_crosswalk_sha256=W.sha(W.canon(crosswalk)),timing=d,source_metadata=md,review_scope=d['independent_review_scope'],actual_pcm_verified=False,independent_review_verified=False,production_release=False)
 
 def reviewer_row(req,reqpin,audiopin,text,pcm,review,speaker):
     pin_shape(reqpin,REQUEST);pin_shape(audiopin,AUDIO)
@@ -71,7 +71,7 @@ def independent(m,i,expected):
 def proof(req,reqpin,audiopin,text,pcm,review,speaker,identity):
     expected=reviewer_row(req,reqpin,audiopin,text,pcm,review,speaker)
     need(type(identity) is dict and set(identity)=={'event','by','key_id','evidence_sha256'} and identity['evidence_sha256']==W.sha(W.canon(expected)) and all(type(v) is str and v for v in identity.values()),'foreign independent chapter timing evidence')
-    return dict(format=rules(NARRATOR),authority='CURRENT_CHAPTER_ORIGINAL_NARRATOR_CLOCK_ONLY_NO_METRIC_OR_RELEASE',request=reqpin,original_audio=audiopin,work=req['work'],source=req['source'],reading=req['reading'],source_event=req['source_event'],source_scope_sha256=req['source_scope_sha256'],original_metadata=req['original_metadata'],global_audio_intent=req['global_audio_intent'],source_panel_crosswalk_sha256=req['source_panel_crosswalk_sha256'],timing=req['timing'],original_pcm=pcm,independent_review=identity,reviewed_global_original_clock=True,actual_pcm_identity_replayed=True,visual_carry=[x for x in review['source_dispositions'] if x['decision']=='VISUAL_CARRY_REQUIRED'],metric_geometry_reapproval_required=True,actual_mix_verified=False,production_release=False)
+    return dict(format=rules(NARRATOR),authority='CURRENT_CHAPTER_ORIGINAL_NARRATOR_CLOCK_ONLY_NO_METRIC_OR_RELEASE',request=reqpin,original_audio=audiopin,work=req['work'],source=req['source'],reading=req['reading'],source_event=req['source_event'],source_scope_sha256=req['source_scope_sha256'],original_metadata=req['original_metadata'],global_audio_intent=req['global_audio_intent'],source_panel_crosswalk_sha256=req['source_panel_crosswalk_sha256'],timing=req['timing'],source_metadata=req['source_metadata'],original_pcm=pcm,independent_review=identity,reviewed_global_original_clock=True,actual_pcm_identity_replayed=True,visual_carry=[x for x in review['source_dispositions'] if x['decision']=='VISUAL_CARRY_REQUIRED'],metric_geometry_reapproval_required=True,actual_mix_verified=False,production_release=False)
 
 def declared_scope(project,mode,o,s,g,rec):
     need(RO.matches(o,declaration(mode,o['id'])),'wrong exact original narrator production declaration')
@@ -164,3 +164,14 @@ def gate(c):
 REGISTRY=[dict(id=i,family='scene-narration',department='sound',purpose=p,applies_to=['studio'],inputs=[REQUEST,AUDIO,'story-source','story-reading','audio-intent',R.SOURCE],unit='artifact',tolerance='exact canonical source, same current grant and complete word/gap source identity',tolerance_source='independent source reader, actual original PCM and separately enrolled independent narrator reviewer',severity='blocking',checker=WORKER+':gate',token='rule',controls=[],no_control_reason='live source/PCM and enrolled independent reviewer unavailable; pure metadata/control checks only',faults=['global_narrator_production:test_two_source_requests','global_narrator_production:test_no_scope']) for i,p in [('GNR-01','current original source-scope narrator request'),('GNR-02','exact independently approved original narrator identity only')]]
 
 REGISTRY=[dict(id=i,family='chapter-scene-narration',department='sound',purpose=purpose,applies_to=['studio'],inputs=kinds,unit='artifact',tolerance='exact current canonical chapter source, independently aligned original narrator and scene-local clock; no physical or mix authority',tolerance_source='current canonical source gate, independent original PCM/source review and actual word-gap measured clock',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual authorized original PCM and enrolled independent listening reviewer not available; inert metadata controls do not prove actual audio',faults=['chapter_scene_narration_record:test_no_private_scope','chapter_scene_narration_record:test_exact_review_scope_rejects_foreign_word_or_audio']) for i,purpose,kinds in [('CNTR-01','canonical chapter local timing candidate before metric staging',[C.WORK,'audio-intent',R.SOURCE,REQUEST]),('CNTR-02','exact independent original narrator review and PCM clock only',[REQUEST,AUDIO,NARRATOR])]]
+
+def live_schedule(m,c,rec,i,workpin,q,S,RD):
+    """Current exact registered timing admission. Replays original audio only
+    under its separately authorized private stage scope."""
+    from gateset import Ctx
+    need(i in rec and rec[i][1]['kind']==NARRATOR and rec[i][1]['draft'] is False,'exact nondraft approved chapter timing only')
+    with MA.stage_scope(m,c.project,NARRATOR,declaration(NARRATOR,i)):
+        PC.wait([(x['rule'],x['verdict']) for x in gate(Ctx(c.root,c.project,rec[i][0],m=m,id=i))]==[('CNTR-02','PASS')],'current independently reviewed original measured chapter narrator gate refused')
+        d=W.exact_json(rec[i][0].read_bytes(),'current approved chapter timing')
+        need(d['work']==workpin and d['source_event']==m.d['source']['event'] and PC.pin(rec[i][1])['sha256']==W.sha(rec[i][0].read_bytes()),'foreign approved chapter timing scope')
+        return d,T.schedule_from_reviewed(q,S,RD,d)

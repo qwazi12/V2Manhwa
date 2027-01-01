@@ -998,3 +998,10 @@ from narration import chapter_scene_narration_record as CNTR
 _cntr_code=list(dict.fromkeys([CNTR.WORKER,"narration/chapter_scene_timing.py","narration/plan_timing.py","plan/chapter_scene_native.py","plan/chapter_scene_intrinsic_metric_work.py"]+_cilm_code+ROUTES["chapter-scene-design-work-orders"]["chapter-scene-design-work"][1]+ROUTES["approved-global-narrator-request"]["global-narrator-request"][1]))
 ROUTES[CNTR.REQUEST]={"chapter-narration-timing-request":(CNTR.gate,_cntr_code)}
 ROUTES[CNTR.NARRATOR]={"chapter-narration-timing":(CNTR.gate,_cntr_code)}
+
+# Timed source/metric replay is a real transitive dependency wherever the
+# corresponding chapter environment/metric worker is already required.
+for _kind,_route in ROUTES.items():
+    for _gate,(_fn,_deps) in list(_route.items()):
+        if isinstance(_deps,list) and any(d in _deps for d in (CEI.WORKER,CILM.WORKER)):
+            _route[_gate]=(_fn,list(dict.fromkeys(_deps+_cntr_code)))

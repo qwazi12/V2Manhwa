@@ -290,7 +290,7 @@ def chapter_scene_asset_inputs(st,stages,chosen,home):
 def chapter_environment_intrinsic_inputs(st,stages,chosen,home):
     from world import chapter_environment_intrinsic as A
     mode=coordinator_mode(st);by={q['id']:q for q in stages if isinstance(q,dict) and 'id' in q};roles=[]
-    expected=A.C.WORK if mode==A.REVIEW else A.REVIEW
+    expected=(A.C.WORK,'approved-chapter-scene-narration-timing') if mode==A.REVIEW else (A.REVIEW,)
     for sid in st.get('needs',[]):
         q=by[sid]
         if q.get('diagnostic'):raise ValueError('chapter environment intrinsic cannot use draft source')
@@ -299,17 +299,17 @@ def chapter_environment_intrinsic_inputs(st,stages,chosen,home):
             if mode!=A.REVIEW or q.get('kind')!='data' or not ids or not set(ids)<=set(chosen):raise ValueError('chapter environment calibration must be exact independent given raw data')
             roles.extend(['data']*len(ids));continue
         mk=q.get('makes',[])
-        if len(mk)!=1 or mk[0]['id'] not in chosen or mk[0]['kind']!=expected or coordinator_mode(q)!=expected:raise ValueError('chapter environment intrinsic rejects foreign, generic, or guard-only producer')
-        roles.append(expected)
+        if len(mk)!=1 or mk[0]['id'] not in chosen or mk[0]['kind'] not in expected or coordinator_mode(q)!=mk[0]['kind']:raise ValueError('chapter environment intrinsic rejects foreign, generic, or guard-only producer')
+        roles.append(mk[0]['kind'])
     if len(roles)!=len(chosen) or not A.roles(mode,roles):raise ValueError('exact complete current chapter environment intrinsic calibration roles required')
     return True
 def chapter_intrinsic_metric_inputs(st,stages,chosen):
     from plan import chapter_scene_intrinsic_metric_work as A
     by={q['id']:q for q in stages if isinstance(q,dict) and 'id' in q};kinds=[]
-    if len(st.get('needs',[]))!=len(chosen) or len(chosen) not in (3,4):raise ValueError('exact direct current chapter intrinsic metric procurement roles required')
+    if len(st.get('needs',[]))!=len(chosen) or len(chosen) not in (3,4,5):raise ValueError('exact direct current chapter intrinsic metric procurement roles required')
     for sid in st['needs']:
         q=by[sid];mk=q.get('makes',[])
-        if q.get('diagnostic') or len(mk)!=1 or mk[0]['id'] not in chosen or mk[0]['kind'] not in (A.C.WORK,A.A.BIND,A.P.BIND,A.E.BIND) or coordinator_mode(q)!=mk[0]['kind']:raise ValueError('chapter intrinsic metric procurement rejects wrong/draft/guard-only source role')
+        if q.get('diagnostic') or len(mk)!=1 or mk[0]['id'] not in chosen or mk[0]['kind'] not in (A.C.WORK,A.A.BIND,A.P.BIND,A.E.BIND,'approved-chapter-scene-narration-timing') or coordinator_mode(q)!=mk[0]['kind']:raise ValueError('chapter intrinsic metric procurement rejects wrong/draft/guard-only source role')
         kinds.append(mk[0]['kind'])
     if not A.roles(kinds):raise ValueError('chapter intrinsic metric work exact current source/actor/environment and conditional prop roster required')
     return True
@@ -1763,12 +1763,12 @@ def coordinator_mode(st):
     if mode==CHAPTER_INTRINSIC_METRIC_MODE:
         from plan import chapter_scene_intrinsic_metric_work as A
         n=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
-        if st.get('diagnostic') or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n) not in (3,4) or len(set(n))!=len(n) or not isinstance(o,dict) or o!=A.declaration(o.get('id')):raise ValueError('exact current non-draft chapter intrinsic metric work source required')
+        if st.get('diagnostic') or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n) not in (3,4,5) or len(set(n))!=len(n) or not isinstance(o,dict) or o!=A.declaration(o.get('id')):raise ValueError('exact current non-draft chapter intrinsic metric work source required')
         return mode
     if mode in CHAPTER_ENV_INTRINSIC_MODES:
         from world import chapter_environment_intrinsic as A
         n=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
-        if st.get('diagnostic') or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or (len(n)!=1 if mode==A.BIND else len(n)<3 or len(n)%2!=1) or len(set(n))!=len(n) or not isinstance(o,dict) or o!=A.declaration(mode,o.get('id')):raise ValueError('exact current non-draft chapter environment documentary documentary scope required')
+        if st.get('diagnostic') or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or (len(n)!=1 if mode==A.BIND else len(n)<3) or len(set(n))!=len(n) or not isinstance(o,dict) or o!=A.declaration(mode,o.get('id')):raise ValueError('exact current non-draft chapter environment documentary documentary scope required')
         return mode
     if mode in CHAPTER_PROP_INTRINSIC_MODES:
         from world import chapter_scene_prop_intrinsic as A
