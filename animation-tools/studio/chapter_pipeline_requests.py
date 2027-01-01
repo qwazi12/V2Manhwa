@@ -18,7 +18,8 @@ from assets import chapter_scene_actor_intrinsic as A,chapter_scene_ordinary_act
 from world import chapter_scene_prop_intrinsic as P,chapter_environment_intrinsic as E
 from plan import chapter_scene_intrinsic_metric_work as M,schema as X
 from narration import chapter_scene_narration_record as N,chapter_scene_timing as NT
-from motion import chapter_scene_local_metric as LM,chapter_scene_runtime as RT,scene_ordinary_motion as SOM,worker as W
+from motion import chapter_scene_local_metric as LM,chapter_scene_runtime as RT,scene_ordinary_motion as SOM,worker as W,source_performance as PERF
+from world import source_reaction_scope as REACT
 from studio import chapter_scene_ordinary as CRO,chapter_global_source_scope as CG
 from world import chapter_global_state_admission as GST
 from finish import chapter_global_audio_work as GAW,chapter_local_audio_intent as LAI
@@ -192,11 +193,15 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
             review=add(scene,'runtime-review',RT.REVIEW,[li]);rt=add(scene,'runtime-plan',RT.PLAN,[review]);rs=add(scene,'runtime-stage',RT.STAGE,[rt,li])
             p=add(scene,'ordinary-plan',CRO.PLAN,[rt]);layout=add(scene,'ordinary-layout',CRO.LAYOUT,[p,li]);stage=add(scene,'ordinary-stage',CRO.STAGE,[p,layout,rs])
             ab=add(scene,'ordinary-actors',CAB.MODE,[p,layout,stage,aci,*all_actor])
-            z=dict(scene=scene,local_metric=li,runtime_plan=rt,plan=p,layout=layout,stage=stage,actor_binding=ab)
+            z=dict(scene=scene,local_metric=li,runtime_plan=rt,plan=p,layout=layout,stage=stage,actor_binding=ab,rigs=rig,articulations=art,packs=[role(cast[a['source_entity']]['pack'],'asset-pack') for a in j['actor_intrinsics']],prop_count=len(j['prop_intrinsics']))
             if modelid:
                 mov=add(scene,'motion',SOM.MOTION,[p,layout,stage,ab,*rig,*sheets,*art,modelid]);cam=add(scene,'camera',SOM.CAMERA,[p,stage,mov,ab,*rig],art);z.update(motion=mov,camera=cam)
+            z['source_performance']=add(scene,'source-performance',PERF.KIND,[p,work['normalized']['id'],work['reading']['id'],ai])
             from studio import chapter_state_requests as SR
             z=SR.continue_state(add,z,scene,work['normalized']['id'],work['reading']['id'],rig,art,world_evidence.get(scene,{}),j['local_native_range'][1],hold,role,prop_count=len(j['prop_intrinsics']))
+            if all(k in z for k in ('motion','actor_plan','actor_tracks','actor_visibility')):
+                z['source_reaction']=add(scene,'source-reaction',REACT.MODE,[z['plan'],work['normalized']['id'],work['reading']['id'],ai,z['source_performance'],z['stage'],z['motion'],z['actor_plan'],z['actor_tracks'],z['actor_visibility'],*rig])
+            else:hold(scene,'actual source-local actor state/visibility and movement required for directed reaction scope')
             # Current same-scene evidence must descend from the exact
             # *declared* local scope; arbitrary same-kind artifact IDs never
             # satisfy the picture/world/actor role. Unknown remains a hold.
