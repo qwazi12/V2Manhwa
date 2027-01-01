@@ -144,3 +144,46 @@ def check(items, suites, writing=False):
     history = evidence.History()
     floor = history_floor(history)
     return reconcile(parse(BASE.read_bytes()), set(items), suites, floor, history, writing)
+
+
+def reductions(previous, current):
+    """List lost responsibilities even when a role or signoff key survives."""
+    def coverage(doc, key):
+        variants = {}
+        for variant in doc['items'].get(key, {}).get('variants', []):
+            for name in doc['profile_groups'][variant['profiles']]:
+                need(name not in variants, 'ambiguous profile '+name+' for '+key)
+                variants[name] = variant
+        return variants
+
+    changes = []
+    for key, old in previous['items'].items():
+        now = current['items'].get(key, {})
+        if key.startswith('role/'):
+            before, after = coverage(previous,key), coverage(current,key)
+            for profile, row in before.items():
+                if profile not in after:
+                    changes.append(dict(item=key,profile=profile,removed='profile'))
+                    continue
+                nxt = after[profile]
+                lost = sorted(set(row['workers']) - set(nxt['workers']))
+                kinds = {k:n-nxt['kinds'].get(k,0) for k,n in row['kinds'].items()
+                         if n > nxt['kinds'].get(k,0)}
+                if lost or kinds or (not row['optional'] and nxt['optional']):
+                    changes.append(dict(item=key,profile=profile,workers=lost,kinds=kinds,
+                                        made_optional=not row['optional'] and nxt['optional']))
+        elif key.startswith('signoff/'):
+            removed = sorted(set(old['kinds'])-set(now.get('kinds',[])))
+            changed = {field:[old[field],now.get(field)] for field in ('role','required_role')
+                       if old[field]!=now.get(field)}
+            if removed or changed:
+                changes.append(dict(item=key,removed_kinds=removed,signers=changed))
+    return changes
+
+
+def since(commit, current):
+    history = evidence.History()
+    history.require_ancestor(commit)
+    result = history.git('show',commit+':animation-tools/FINISH-LIST.json')
+    need(result.returncode==0,'missing inventory for stage comparison')
+    return reductions(json.loads(result.stdout,object_pairs_hook=evidence.unique),current)

@@ -159,6 +159,34 @@ class Evidence(unittest.TestCase):
 
 
 class Baseline(unittest.TestCase):
+    def test_handoff_reports_reductions_after_regrouping(self):
+        old_variant=dict(workers=['first','second'],kinds={'data':2},profiles='a',optional=False)
+        old_sign=dict(role='reviewer',required_role='reviewer',kinds=['first','second'])
+        old=dict(items={'role/item':dict(variants=[old_variant]),'signoff/item':old_sign},
+                 profile_groups={'a':['one','two']})
+        new=dict(items={'role/item':dict(variants=[dict(old_variant,profiles='b')]),'signoff/item':old_sign},
+                 profile_groups={'b':['two','one']})
+        self.assertEqual(baseline.reductions(old,new),[])
+        new['profile_groups']['b']=['one']
+        new['items']['role/item']['variants'][0].update(workers=['second'],kinds={'data':1},optional=True)
+        new['items']['signoff/item']=dict(old_sign,role='owner',kinds=['second'])
+        self.assertEqual(baseline.reductions(old,new),[
+            dict(item='role/item',profile='one',workers=['first'],kinds={'data':1},made_optional=True),
+            dict(item='role/item',profile='two',removed='profile'),
+            dict(item='signoff/item',removed_kinds=['first'],signers={'role':['reviewer','owner']})])
+        self.assertEqual(baseline.reductions(old,old),[])
+
+    def test_evidence_group_preserves_each_workers_identity(self):
+        h=evidence.History()
+        rows={'role/a':dict(worker='studio/integration_audit.py'),
+              'role/b':dict(worker='studio/registry.py')}
+        same={k:Evidence.built for k in rows}
+        with patch.object(h,'current',side_effect=lambda sha,paths:'studio/registry.py' not in paths):
+            self.assertEqual(evidence.states(rows,same,h),{'role/a':'built','role/b':'open'})
+        bad=dict(Evidence.built,result=dict(exit=0,passed=1,total=2))
+        with self.assertRaises(ValueError):
+            evidence.states(rows,{'role/a':Evidence.built,'role/b':bad},h)
+
     def test_all_committed_keys_and_records_survive(self):
         items = json.loads(inventory.OUTPUT.read_bytes())['items']
         suites = audit._mods()['REG'].SUITES
