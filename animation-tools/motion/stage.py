@@ -146,6 +146,15 @@ def hand_insert_contract(plan,shot):
         h=event_side(plan,x)
         if h and h.get('hand') in ('left','right'):
             rows.append(dict(action=x['id'],side='L' if h['hand']=='left' else 'R'))
+        elif x.get('verb')=='release':
+            from plan import approach
+            witnesses=[]
+            for a0 in plan['actions']:
+                if a0.get('verb')!='reach' or a0.get('actor')!=who:continue
+                q,_=approach.supported_reach(plan,a0['id'])
+                if q and q.get('release')==x['id'] and q.get('hand') in ('Lhand','Rhand'):witnesses.append(q)
+            if len(witnesses)==1:
+                q=witnesses[0];rows.append(dict(action=x['id'],side=q['hand'][0],continued_from=q['grip'],exact_source=q['source']))
     if not rows:return None
     return dict(format='hand-insert-1',actor=who,sides=sorted({x['side'] for x in rows}),actions=rows)
 
