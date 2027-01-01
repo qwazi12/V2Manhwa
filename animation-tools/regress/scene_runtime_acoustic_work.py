@@ -42,6 +42,23 @@ class Tests(unittest.TestCase):
                 for a in W.lexical_anchors(units,u):
                     self.assertEqual(a['unit'],u);self.assertEqual(x['text'][a['span'][0]:a['span'][1]],a['quote']);found.append(a['quote'])
             self.assertTrue(found);print(found)
+    def test_actual_route_before_private_read(self):
+        from studio import run as RUN,department_graph as DG,media_authority as MA,studio_app as APP,lineage as LIN
+        st=dict(id='acoustic',run=['{py}',W.WORKER,W.MODE],inputs=['roster'],makes=[W.declaration('o')],diagnostic=True)
+        self.assertEqual(RUN.coordinator_mode(st),W.MODE);self.assertTrue(RUN.media_stage(st));self.assertIn(W.MODE,RUN.PRIVATE_GATE_READ_MODES)
+        self.assertEqual(DG.declaration(W.MODE,st['id'],{'output_id':'o'})[2],st['makes'])
+        graph=dict(name='source-acoustic',stages=[st]);self.assertEqual(MA.roster(graph,[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],W.MODE)
+        with self.assertRaises(MA.Refused):MA.narrator_graph_before_read(graph,W.W.canon(graph),None,None,RUN.coordinator_mode,RUN.MEDIA_MODES)
+        with self.assertRaises(APP.Held):APP.verify_data_graph(graph)
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/'project.json';path.write_bytes(W.W.canon(graph))
+            with patch.object(RUN,'load',side_effect=AssertionError('source accessed')),patch.object(RUN,'_run',side_effect=AssertionError('unauthorized acoustic work')):
+                for q in ({},{'approved_media':True},{'approved_media':True,'media_authorization':{}}):
+                    report,status=RUN.run(path,quiet=True,**q);self.assertEqual(status,3);self.assertTrue(report['release']['blocked'])
+        o=st['makes'][0];pins=[pin('roster',W.R.KIND)];files={o['path']:dict(sha256='e'*64,bytes=10)}
+        r=W.receipt(o,'e'*64,pins,[]);self.assertTrue(LIN.scene_runtime_acoustic_work_matches(st,r,files,pins,[]))
+        bad=copy.deepcopy(r);bad['selected'][0]['version']+=1;self.assertFalse(LIN.scene_runtime_acoustic_work_matches(st,bad,files,pins,[]))
+        for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['foreign']),dict(st,inputs=['r','x'])):self.assertRaises(ValueError,RUN.coordinator_mode,bad)
     def test_no_scope(self):
         with patch.object(W.MA,'active',side_effect=W.MA.Refused('no owner scope')),patch.object(W.PC,'exact') as read,patch.object(W.TREE,'selected_tree') as tree:
             c=NS(m=NS(d={'artifacts':{'x':dict(kind=W.KIND,draft=True,version=1,sha256='a'*64,fp='b'*64)}}),id='x')

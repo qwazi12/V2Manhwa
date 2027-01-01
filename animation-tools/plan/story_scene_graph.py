@@ -11,7 +11,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
+    kinds={'typed-scene-runtime-acoustic-work','typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
@@ -21,7 +21,7 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     from world import scene_prop_intrinsic as SPI,scene_environment_input as EI,scene_environment_views as EV
     from plan import scene_intrinsic_binding as CB,scene_metric_work as MW
     from motion import scene_local_metric as MR,scene_runtime as RT,scene_runtime_motion as NM,scene_runtime_camera as CW,scene_runtime_physical_work as FP
-    from finish import scene_runtime_sound as RS,scene_runtime_sound_roster as RSR
+    from finish import scene_runtime_sound as RS,scene_runtime_sound_roster as RSR,scene_runtime_acoustic_work as RAW
     from narration import scene_local_timing as L
     from assets import scene_actor_intrinsic as A
     from motion import worker as W
@@ -105,6 +105,10 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
             rr=typed_inputs(i);need(not guards[i] and CW.roles(o['kind'] for o in rr.values()),'exact selected local native camera/world roles required')
             ni=next(j for j,o in rr.items() if o['kind']==NM.KIND);ns=owners[ni][0];nr=typed_inputs(ns)
             need(stages[ns].get('run')==['{py}',NM.WORKER,NM.MODE] and NM.roles(o['kind'] for o in nr.values()) and set(rr)-{ni}=={j for j,o in nr.items() if o['kind']!='data'},'foreign local motion/rig/articulation prior scope')
+        if RAW.KIND in kinds or s.get('run')==['{py}',RAW.WORKER,RAW.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==RAW.KIND and s.get('run')==['{py}',RAW.WORKER,RAW.MODE] and s.get('makes')==[RAW.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted source acoustic work producer required')
+            rr=typed_inputs(i);need(not guards[i] and RAW.roles(o['kind'] for o in rr.values()),'exact current global source sound roster required')
+            exact_producer(next(iter(rr)),RSR)
         if RSR.KIND in kinds or s.get('run')==['{py}',RSR.WORKER,RSR.MODE]:
             need(len(os_)==1 and os_[0]['kind']==RSR.KIND and s.get('run')==['{py}',RSR.WORKER,RSR.MODE] and s.get('makes')==[RSR.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic global runtime sound roster required')
             rr=typed_inputs(i);need(not guards[i] and RSR.roles(o['kind'] for o in rr.values()),'exact ordered current source scene sound roles required')
