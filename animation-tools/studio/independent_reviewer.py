@@ -5,6 +5,8 @@ A group describes the exact decisions to collect. It cannot write verdicts,
 waive gates, authorize a provider, or release a film. The studio's existing
 signature and live gate checks still apply to every item.
 """
+from types import MappingProxyType
+
 from studio import policy, signer as SG
 from studio.manifest import gates_for
 from studio.reader_attestation import principal_identity, signed
@@ -138,6 +140,7 @@ def owner_request(m, action, conditional=()):
 
 def _check_stamp(m, phase, body, stamp, role, ledger):
     """Verify one detached statement against the studio's existing trust and replay rules."""
+    require(m.trust == SG.PINNED.resolve(), 'reviewer trust must be studio-pinned')
     signed(stamp)
     require(moment(stamp['time']) <= moment(now()), 'future signature')
     facts = SG.facts('independent-review-' + phase, project=m.project, gate=phase,
@@ -159,3 +162,206 @@ def check_owner_group(m, action, expected, stamp, conditional=()):
     _check_stamp(m, 'owner-group', request, stamp, 'owner', dict(m.ledger()))
     return dict(action=action, request_sha256=SG.digest(request), items=request['items'],
                 individual_gate_replay_required=True, approved=False, release=False, provider_authorized=False)
+
+
+# Future owner enrollment pins (examiner principal, examiner key fingerprint,
+# digest of the complete pre-run commitment) by reviewer principal + key.
+# Neither a project nor a reviewer can supply or override this registry.
+QUALIFICATIONS = MappingProxyType({})
+
+
+def _identity(identity):
+    _exact(identity, 'principal key_id family model_sha256 session')
+    for k in ('principal', 'key_id', 'family', 'session'):
+        v = identity[k]
+        require(type(v) is str and v.isascii() and principal_identity(v), 'missing model/session identity')
+    _digest(identity['model_sha256'])
+    return identity['principal'], identity['key_id']
+
+
+def _separate(a, b):
+    require(all(principal_identity(a[k]) != principal_identity(b[k])
+                for k in ('principal', 'family', 'session'))
+            and a['key_id'] != b['key_id'] and a['model_sha256'] != b['model_sha256'],
+            'reviewer must differ from every maker in principal, key, family, model and session')
+
+
+def _attested(m, phase, packet, who, ledger):
+    _exact(packet, 'body signed')
+    stamp = signed(packet['signed'])
+    require((stamp['by'], stamp['key_id']) == who, 'unexpected signer for ' + phase)
+    _check_stamp(m, phase, packet['body'], stamp, 'reviewer', ledger)
+    return moment(stamp['time'])
+
+
+def _qualification(m, reviewer, exam, ledger):
+    """Only the examiner sees the planted mistakes and clean examples.
+
+    Verify the signed advance commitment and a separately signed score. No
+    answer key, case data or threshold chosen by the maker crosses this API.
+    """
+    _exact(exam, 'commitment result')
+    registered = QUALIFICATIONS.get(_identity(reviewer))
+    require(registered is not None, 'no independently pinned reviewer qualification')
+    examiner = registered[:2]
+    require(principal_identity(examiner[0]) != principal_identity(reviewer['principal'])
+            and examiner[1] != reviewer['key_id'], 'self-certified reviewer')
+    commitment, result = exam['commitment'], exam['result']
+    require(SG.digest(commitment) == registered[2], 'qualification commitment or pass mark changed')
+    pre = _attested(m, 'exam-commitment', commitment, examiner, ledger)
+    end = _attested(m, 'exam-result', result, examiner, ledger)
+    terms, score = commitment['body'], result['body']
+    _exact(terms, 'reviewer hidden_set_sha256 planted clean minimum_correct')
+    _exact(score, 'commitment_sha256 started planted_correct clean_correct')
+    _digest(terms['hidden_set_sha256'])
+    require(terms['reviewer'] == {k: v for k, v in reviewer.items() if k != 'session'}
+            and score['commitment_sha256'] == registered[2] and pre < moment(score['started']) < end,
+            'foreign model or pass mark not fixed before the exam')
+    for category in ('planted', 'clean'):
+        count, correct = terms[category], score[category + '_correct']
+        require(type(count) is int and type(correct) is int and 0 <= correct <= count and count > 0,
+                'missing or invalid hidden qualification category')
+    minimum = terms['minimum_correct']
+    require(type(minimum) is int and 0 < minimum <= score['planted_correct'] + score['clean_correct'],
+            'reviewer failed the precommitted qualification')
+    return examiner, end
+
+
+def _route(req):
+    from film import scene_global_final_review as final, scene_global_visual_review as visual
+    if req['format'] == visual.HUMAN_RULE:
+        return visual, 'clip', 'master', 'global-visual-master'
+    require(req['format'] == final.HUMAN_RULE, 'unsupported independent review work order')
+    return final, 'mixed_output', 'decoded', 'global-av-mux-decoded'
+
+
+def _witness(m, pin, gate):
+    from studio import gateset
+    version = policy.POLICY['gates'][pin['kind']][gate]
+    return gateset.witness_rows(m, pin['id'], pin['version'], pin['fp'], gate, version)
+
+
+def _current(m, req):
+    worker, work, target, gate = _route(req)
+    require(routes().get(worker.HUMAN) == REVIEW and req['approved'] is False and req['release'] is False
+            and req['project'] == m.project and req['source_event'] == m.d['source']['event']
+            and req['source_scope_sha256'] == SG.digest(m.d['source']['scope']), 'wrong current review scope')
+    for field in (work, target, 'source_work'):
+        p = _pin(req[field])
+        a = m.d['artifacts'].get(p['id'])
+        require(a and a['draft'] is False and SEM.pin(a) == p, 'stale review input ' + field)
+    require(worker.prior_defect(m, a=m.d['artifacts'][req[target]['id']], req=req) is None,
+            'prior signed defect requires a changed retake')
+    rows = _witness(m, req[target], gate)
+    require(type(rows) is list and len(rows) == 1 and rows[0]['verdict'] == 'PASS'
+            and rows[0]['evidence']['kind'] == 'measured' and SG.digest(rows) == req['decoded_witness_sha256'],
+            'missing, conflicting or stale independent decoder measurement')
+
+
+def _payload(req):
+    """Positive allowlist only. No maker notes, verdicts or qualifications."""
+    _, work, _, _ = _route(req)
+    rate, units = req['rate'], []
+    require(type(rate) is int and rate in (24, 48, 60) and type(req['frames_n']) is int,
+            'wrong review clock')
+    for q in req['units']:
+        s = q['scope']
+        ids = s['frame_ids']
+        require(type(ids) is list and ids and all(type(i) is int and 0 <= i < req['frames_n'] for i in ids)
+                and ids == sorted(set(ids)) and SG.digest(ids) == q['frame_ids_sha256']
+                and SEM.sha(s) == q['scope_sha256'] and q['id'] == s['id']
+                and q['rate'] == s['rate'] == rate and s['frames'] == q['frames'] == [ids[0], ids[-1] + 1],
+                'missing, stale or malformed review unit')
+        # Questions originate in the existing approved work-order compiler.
+        unit = dict(id=q['id'], question=q['question'], frames=list(q['frames']), frame_ids=list(ids),
+                    frame_ids_sha256=q['frame_ids_sha256'], scope_sha256=q['scope_sha256'])
+        if 'samples' in s:
+            unit['samples'] = list(s['samples'])
+        units.append(unit)
+    require(units and len(units) == len({u['id'] for u in units}), 'empty or duplicate review roster')
+    return dict(format=RULES, work=_pin(req[work]), approved_plan=_pin(req['source_work']),
+                rate=rate, units=units)
+
+
+def _prepare(m, req, proof, ledger):
+    _exact(proof, 'qualification assignment')
+    assignment = proof['assignment']
+    body = assignment['body']
+    _exact(body, 'reviewer makers qualification_sha256 request_sha256 scope_id expires')
+    reviewer = body['reviewer']
+    examiner, passed = _qualification(m, reviewer, proof['qualification'], ledger)
+    issued = _attested(m, 'assignment', assignment, examiner, ledger)
+    require(passed < issued <= moment(now()) < moment(body['expires'])
+            and body['scope_id'] == m.d['scope_id'] and body['request_sha256'] == SG.digest(req)
+            and body['qualification_sha256'] == SG.digest(proof['qualification']),
+            'stale or foreign assignment')
+    require(type(body['makers']) is list and body['makers'], 'missing attested maker roster')
+    for maker in body['makers']:
+        _identity(maker)
+        _separate(reviewer, maker)
+        require(principal_identity(examiner[0]) != principal_identity(maker['principal'])
+                and examiner[1] != maker['key_id'], 'maker cannot certify its reviewer')
+    SEM.reviewer_allowed(m, req, *_identity(reviewer))
+    _current(m, req)
+    return _payload(req)
+
+
+def review_request(m, req, proof):
+    """Pass the current live global review worker's request as req.
+
+    Caller retains proof and the canonical request privately. Only this
+    projection goes to the independent session. No provider runs here.
+    """
+    return _prepare(m, req, proof, dict(m.ledger()))
+
+
+def check_answer(m, req, proof, reply):
+    """Revalidate all pins, signed answers and live evidence before handoff.
+
+    No signature or verdict is manufactured. The ordinary review gate must
+    still consume the same evidence, and any signed defect requires retake.
+    """
+    ledger = dict(m.ledger())
+    payload = _prepare(m, req, proof, ledger)
+    assignment = proof['assignment']
+    reviewer = assignment['body']['reviewer']
+    at = _attested(m, 'observations', reply, _identity(reviewer), ledger)
+    body = reply['body']
+    _exact(body, 'assignment_sha256 payload_sha256 answers')
+    require(moment(assignment['signed']['time']) < at < moment(assignment['body']['expires'])
+            and body['assignment_sha256'] == SG.digest(assignment)
+            and body['payload_sha256'] == SG.digest(payload), 'old review or foreign evidence')
+    answers = body['answers']
+    require(type(answers) is list and len(answers) == len(req['units']), 'incomplete review answers')
+    rows = []
+    for q, answer in zip(req['units'], answers):
+        _exact(answer, 'frame observation')
+        frame, row = answer['frame'], answer['observation']
+        require(type(frame) is int and frame in q['scope']['frame_ids'] and row['id'] == q['id'],
+                'answer outside exact owed frame or order')
+        require(type(row['rate']) is int and type(row['frames']) is list
+                and all(type(v) is int for v in row['frames']), 'invalid frame/rate type')
+        require(row['verdict'] in ('PASS', 'FAIL'), 'uncertain observation blocks')
+        rows.append(row)
+    evidence = SEM.validate_observations(req, rows)
+    _current(m, req)
+    return dict(format=RULES, gate=_route(req)[0].HUMAN, request_sha256=SG.digest(req),
+                reply_sha256=SG.digest(reply), evidence_sha256=SG.digest(evidence),
+                status='RETAKE_REQUIRED' if any(x['verdict'] == 'FAIL' for x in rows) else 'GATE_REPLAY_REQUIRED',
+                approved=False, release=False, provider_authorized=False)
+
+
+def stage_review(c, m, rec, selected, guards, declared, proof, reply=None):
+    """Enter from an already authorized global visual or mixed review stage.
+
+    Rebuild the roster from the existing live worker on both issuance and
+    return. Never accept a reviewer-supplied roster or recorded-only replay.
+    """
+    require(QUALIFICATIONS, 'no independently pinned reviewer qualification')
+    from film import scene_global_final_review as final, scene_global_visual_review as visual
+    worker = {visual.KIND: visual, final.REVIEW: final}.get(declared['kind'])
+    require(worker is not None, 'unsupported global review stage')
+    req = worker.request(c, m, rec, selected, guards, declared, recorded=False)
+    if reply is None:
+        return review_request(m, req, proof)
+    return check_answer(m, req, proof, reply)
