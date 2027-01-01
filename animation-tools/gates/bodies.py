@@ -25,7 +25,7 @@ for d in ('studio', 'gates', 'character'):
 import temporal, support, grasp, timeline, observe, rendered as RD
 from manifest import sha
 
-VERSION = RULES = 'bnd-6'
+VERSION = RULES = 'bnd-7'
 WANT = {'BND-01': 'made from the character sheet on record', 'BND-02': 'stands on a skeleton on record as an input of this movement', 'BND-03': 'the articulation of this skeleton passed in this run',
         'BND-04': 'motion-3, right-handed, y up, metres', 'BND-05': 'every actor of the movement is drawn, or shown to be hidden, on every drawn frame',
         'BND-06': 'the layer on record for this actor, side and part, in the version now in force'}
@@ -141,6 +141,7 @@ PRE_ARTICULATION={'historical-current-component-geometry':'historical-current-co
 # consumers that do not create motion, character art or a release. The runner
 # validates the exact worker command and output roster independently.
 GUARDED_RIG_OUTPUTS={
+    'approved-native-camera':{'camera'},
     'adaptive-geometry-review':{'adaptive-geometry-review'},'approved-adaptive-constraints':{'approved-adaptive-constraints'},'approved-adaptive-layout':{'metric-layout'},
     'layout':{'metric-layout','report'},'camera':{'camera','report'},
     'visibility':{'actor-visibility'},'picture':{'picture-plan'},
@@ -273,6 +274,11 @@ def bound(c):
         for f in F[-2:]:
             done = f['verdict'] == 'PASS'; f.update(unit='sample', units=all_ if done else [], missing=[] if done else all_)
             if not done and f['rule']=='BND-03':f['evidence']['kind']='declared'
+    from motion import approved_native as AN
+    if AN.is_adaptive(c):
+        r=AN.motion_bound(c)
+        if r['rule']!='ANM-01':raise ValueError('wrong approved source motion proof rule')
+        F.append(r)
     return F
 
 

@@ -1,0 +1,158 @@
+"""Closed source-reviewed native stage, movement and camera metadata path.
+
+Numerical candidate only. Every source-reviewed geometry declaration is
+preserved, not excused by a boolean. Unknown physiology, action, physical
+load or an unreviewed solver assumption blocks the next non-draft stage.
+"""
+import tempfile
+from pathlib import Path
+from motion import layout_approved as AAG,worker as W,stage as ST,actions as AC
+from world import precipitation_coordinator as TREE
+from finish import production_cels as PC,production_cel_worker as CW,cel_on_record as CEL
+from grey3d.motion3_clock import MotionClock
+from studio import role_output as RO
+from manifest import Manifest
+WORKER='motion/approved_native.py';STAGE='approved-native-stage';MOTION='approved-native-motion';CAMERA='approved-native-camera';MODES=(STAGE,MOTION,CAMERA);RULES='approved-native-geometry-1'
+need=PC.need
+def declaration(mode,i):
+    need(mode in MODES and PC.AD.ident(i),'exact native metadata stage')
+    return dict(id=i,kind={STAGE:'stage',MOTION:'motion',CAMERA:'camera'}[mode],path=RO.scoped(i,{STAGE:'stage.json',MOTION:'motion.json',CAMERA:'camera.json'}[mode]))
+def data(rec,i):return CEL.read(rec[i][0])
+def roles(rec,selected,kinds):
+    ids=[i for i in selected if rec[i][1]['kind']!='code'];r={k:AAG.one(rec,ids,k) for k in kinds};return ids,r
+def selected_layout(m,c,rec,p,l):
+    a=rec[l][1];need(a['kind']=='metric-layout' and not a['draft'],'approved typed metric-layout required')
+    exact=[q['id'] for q in a['parents'] if rec[q['id']][1]['kind']==AAG.CONSTRAINT]
+    need(len(exact)==1 and p in PC.selected(a),'actual exact approved adaptive constraints and current plan required')
+    L=AAG.layout(m,c,rec,PC.selected(a),PC.guarded(a))
+    need(W.canon(L)==W.canon(data(rec,l)),'current approved layout differs from exact source geometry')
+    return L
+
+def stage_scope(P,L):
+    S=ST.from_plan(P,L['layout']);bad=ST.problems(S,AC.VERBS)
+    need(not bad and not S.get('unresolved'),'actual native stage unresolved: '+str(bad[:4]))
+    # Only exact declarations already replayed/independently signed as part
+    # of the approved layout are admitted. Eye proxy, inferred source holds,
+    # generic phase defaults, weather, speech and held-object are not.
+    need(W.canon(S.get('declared',[]))==W.canon(L['layout'].get('declared',[])),'stage has new source action/default/physical declaration beyond reviewed geometry')
+    A={a['id']:a for a in P['actions']}
+    # The current solver's flat walk ignores the supplied phase boundaries,
+    # and instead uses an analytically fixed speed profile. Check authored
+    # motion phases against the *actual* native acceleration profile rather
+    # than credit generic literary anticipation/contact phases.
+    for r in S['requests']:
+        need(r['id'] in A and A[r['id']]['role']=='told','unreviewed inferred native action')
+        a=A[r['id']];v=r['verb'];need(v in ('walk','idle'),'source action outside exact reviewed walk/idle native route')
+        need(r.get('phases'),'native explicit phase roster is missing')
+        phases=AC.phases(r);i,j=r['i'];h=float(ST.clock(S).hz)
+        if v=='walk':
+            need(r.get('part') in ('L','R') and not r.get('params') and not a.get('arrives'),'walk requires explicit reviewed leading foot, no unknown arrival/params')
+            ta=min(1.,.35*(j-i)/h)*h
+            need(abs(ta-round(ta))<1e-8,'walk acceleration boundaries off native clock')
+            ta=round(ta)
+            need(phases=={'start':[i,i+ta],'cycle':[i+ta,j-ta],'settle':[j-ta,j]},'explicit native walk phases differ from real acceleration/settle profile')
+        else:need(phases=={'breathe':[i,j]},'idle phase differs from exact source interval')
+    return S
+
+def stage(m,c,rec,selected,guards):
+    AAG.approved_inputs(m,c,rec,selected,guards)
+    ids,r=roles(rec,selected,('plan-2','metric-layout'));need(set(ids)==set(r.values()),'exact stage plan and approved layout only')
+    need(not [i for i in guards if rec[i][1]['kind']!='code'],'stage cannot use guard-only source roles')
+    return stage_scope(data(rec,r['plan-2']),selected_layout(m,c,rec,r['plan-2'],r['metric-layout']))
+
+def stage_context(m,c,rec,p,l,s):
+    a=rec[s][1];need(a['kind']=='stage' and not a['draft'],'non-draft exact native stage required')
+    need({p,l}=={i for i in PC.selected(a) if rec[i][1]['kind']!='code'},'stage source differs from exact selected plan and layout')
+    S=stage(m,c,rec,PC.selected(a),PC.guarded(a));need(W.canon(S)==W.canon(data(rec,s)),'registered stage differs from exact approved source replay');return S
+
+def worker_entries(rec,ids):
+    return {i:dict(path=str(rec[i][0]),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],parents=a['parents'],draft=bool(a['draft']),draws=a.get('draws')) for i in ids for a in [rec[i][1]]}
+
+def motion(m,c,rec,selected,guards):
+    AAG.approved_inputs(m,c,rec,selected,guards)
+    ids,r=roles(rec,selected,('plan-2','metric-layout','stage'));p,l,s=(r[k] for k in ('plan-2','metric-layout','stage'))
+    rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];sheets=[i for i in ids if rec[i][1]['kind']=='character-sheet'];arts=[i for i in ids if rec[i][1]['kind']=='articulation']
+    model=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0].resolve()==W.MODEL.resolve()]
+    need(rig and len(sheets)==len(arts)==len(rig) and len(model)==1 and set(ids)=={p,l,s,*rig,*sheets,*arts,*model},'exact current plan/layout/stage and direct character sheet/rig/articulation/model only')
+    need(not [i for i in guards if rec[i][1]['kind']!='code'],'motion requires exact direct art readiness, never guard aliases')
+    S=stage_context(m,c,rec,p,l,s);L=data(rec,l)['layout'];by={rec[i][1]['sha256']:i for i in rig}
+    need(len(by)==len(rig),'ambiguous motion rig identities')
+    ci=next(i for i in PC.selected(rec[l][1]) if rec[i][1]['kind']==AAG.CONSTRAINT)
+    mapping={v['skeleton']:by[v['skeleton_sha256']] for v in data(rec,ci)['actors'].values()}
+    need(set(mapping.values())==set(rig),'foreign selected skeleton')
+    E=worker_entries(rec,[*selected,*guards]);sk=W.skeleton_inputs(E,mapping,L,False)
+    from motion import solve as SOLVE
+    need(W.MODEL.resolve()==rec[model[0]][0].resolve(),'exact shipped anatomical segment model required')
+    with tempfile.TemporaryDirectory(prefix='approved-native-pinned-rig-') as t:
+        base=Path(t);paths={}
+        for k,(_,_,raw) in sk.items():
+            f=base/(k+'.json');f.write_bytes(raw);paths[k]=str(f)
+        M,errors=SOLVE.solve(S,paths);need(M is not None and not errors,'actual native solve refused: '+str(errors)[:200])
+        need((MotionClock.from_motion(M).hz,MotionClock.from_motion(M).samples_n)==(ST.clock(S).hz,ST.clock(S).samples_n),'native motion clock differs')
+        for actor,z in L['people'].items():
+            ai=sk[z['skeleton']][0];ref=M['skeletons'][actor];need(ref['sha256']==rec[ai][1]['sha256'],'actual native rig bytes differ')
+            ref['character']=sk[z['skeleton']][1]['character']
+        for actor,z in L['people'].items():M['skeletons'][actor]['path']=Path(paths[z['skeleton']]).name
+        need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'solver has unknown/default/independently unreviewed performance declaration: '+str((M.get('unknown'),[x for x in M.get('declared',[]) if x not in S.get('declared',[])]))[:400])
+        # Actual F3 verification on original pinned rig bytes. Gate layer
+        # independently repeats current registered temporal/support/grasp.
+        from gates import temporal,support,grasp
+        for fn in (temporal.check,support.check,grasp.check):
+            f=fn(M,base)
+            need(not any(x['verdict']=='FAIL' for x in f),'actual native F3 failure '+str([(x.get('rule'),x.get('observed')) for x in f if x['verdict']=='FAIL'])[:350])
+        for actor,z in L['people'].items():M['skeletons'][actor]['path']=Path(rec[sk[z['skeleton']][0]][0]).name
+    need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'solver has unknown/default/independently unreviewed performance declaration: '+str((M.get('unknown'),[x for x in M.get('declared',[]) if x not in S.get('declared',[])]))[:400])
+    # Solver diagnostic_only flags intentionally remain intact: only real
+    # current independent machine/reviewer gates can authorize use.
+    return M
+
+def camera(m,c,rec,selected,guards):
+    AAG.approved_inputs(m,c,rec,selected,guards)
+    ids,r=roles(rec,selected,('plan-2','stage','motion'));p,s,mid=(r[k] for k in ('plan-2','stage','motion'))
+    rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];need(rig and set(ids)=={p,s,mid,*rig},'exact camera plan/stage/motion/selected rig only')
+    AAG.rig_guard(m,c,rec,rig,guards)
+    ma=rec[mid][1];need({p,s,*rig}<=set(PC.selected(ma)) and not ma['draft'],'camera lacks exact current selected native motion lineage')
+    L=[i for i in PC.selected(ma) if rec[i][1]['kind']=='metric-layout'];need(len(L)==1,'camera requires source-reviewed adaptive native motion')
+    S=stage_context(m,c,rec,p,L[0],s);M=data(rec,mid);need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'unreviewed motion declarations cannot reach native camera')
+    by={rec[i][1]['sha256']:rec[i][0].read_bytes() for i in rig};need(len(by)==len(rig) and set(by)=={x['sha256'] for x in M['skeletons'].values()},'camera exact current selected rig identities')
+    from motion import camera as CAM
+    # Fixed canonical size, no arbitrary per-call camera dimensions.
+    size=c.project.get('size',[1280,720]);need(type(size) is list and len(size)==2 and all(type(x) is int and 1<=x<=16384 for x in size),'invalid current project camera size')
+    return CAM.solve_camera(S,M,width=size[0],height=size[1],sensor_width_mm=36.,rig_bytes={a:by[x['sha256']] for a,x in M['skeletons'].items()})
+
+def derive(m,c,rec,selected,guards,mode):
+    return {STAGE:stage,MOTION:motion,CAMERA:camera}[mode](m,c,rec,selected,guards)
+
+def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
+    need(mode in MODES and type(code_only) is bool,'invalid approved native mode')
+    if code_only:need(output is None,'code-only no output');return dict(mode=mode,authority='CODE_ONLY_NO_OUTPUT')
+    need(RO.matches(declared,declaration(mode,declared['id'])),'wrong exact native output')
+    hits=[s for s in project['stages'] if s.get('makes')==[declared] and s.get('run')==['{py}',WORKER,mode]]
+    need(len(hits)==1 and not hits[0].get('diagnostic') and set(hits[0]['inputs'])==set(selected),'wrong exact non-diagnostic native stage')
+    p=CW.attempt_folder(m,output);live,c,rec=TREE.selected_tree(m,root,project,selected,guards)
+    d=derive(live,c,rec,selected,guards,mode);raw=W.canon(d)+b'\n'
+    def fresh():
+        _,_,now=TREE.selected_tree(live,root,project,selected,guards);need(now==rec,'native source changed');AAG.approved_inputs(live,c,rec,selected,guards)
+    fresh();W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
+    try:fresh();need(f.read_bytes()==raw,'staged native output changed')
+    except Exception:
+        if f.is_file() and not f.is_symlink() and f.read_bytes()==raw:f.unlink()
+        raise
+    return dict(mode=mode,output={**declared,'sha256':W.sha(raw)},production_release=False)
+
+def is_adaptive(c):
+    m=c.m;A=m.d['artifacts'];a=A[c.id]
+    return not a.get('draft') and any(A[q['id']]['kind']=='metric-layout' and any(A[x['id']]['kind']==AAG.CONSTRAINT for x in A[q['id']]['parents']) for q in a['parents'])
+def rederive(c,mode):
+    a=c.m.d['artifacts'][c.id];m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id)
+    need(a==rec[c.id][1] and not a['draft'],'wrong current native record')
+    d=derive(m,c,rec,PC.selected(a),PC.guarded(a),mode);need(W.canon(d)==W.canon(CEL.read(c.file)),'actual approved native output differs from independent replay')
+    need(rec==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id),'current native source changed')
+    return d
+
+def motion_bound(c):
+    from gates import rendered as RD
+    try:rederive(c,MOTION);v='PASS';why='exact approved layout/stage, solver and source-reviewed geometry rederived; no added unknown/default'
+    except (Exception,SystemExit) as e:v='FAIL';why=str(e)
+    return RD.finding('ANM-01',v,why,'exact approved native source movement and no new declaration',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind='measured',source='actual independent closed native movement replay',checker=(WORKER,RULES),artifact=RD.on_record(c.m,c.id,c.file))
+REGISTRY=[dict(id='ANM-01',family='approved-native',purpose='exact source-reviewed native solver and declaration replay',applies_to=['studio'],inputs=['plan-2','metric-layout','stage','motion','skeleton'],unit='artifact',tolerance='exact independent native source, no unknown/new declaration',tolerance_source='actual current approved adaptive geometry and native numerical solver',department='motion',severity='blocking',checker=WORKER+':motion_bound',controls=[],no_control_reason='actual non-draft continuous-moving physiology remains unknown; no positive physical or source-motion approval can be claimed',faults=['approved_native:test_actual_walk_stage_motion_hold','approved_native:test_unreviewed_phase_and_idle_hold'])]

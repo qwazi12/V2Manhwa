@@ -13,7 +13,7 @@ from motion import stage as ST, layout as ML
 import schema as PLAN, story
 import wind_adapter as WIND
 from world import plan_world as PW
-RULES='native-parents-4'; LAYOUT='metric-layout-1';
+RULES='native-parents-5'; LAYOUT='metric-layout-1';
 class Refused(ValueError): pass
 class Missing(Refused): pass
 
@@ -124,6 +124,10 @@ def layout(c):
 
 def stage(c):
     def go():
+        from motion import approved_native as AN
+        if AN.is_adaptive(c):
+            AN.rederive(c,AN.STAGE)
+            return [row(c,'NAT-STAGE','PASS','exact reviewed source placement declarations preserved and native phases independently rederived; no added/default unknown')]
         pi,p,P=one(c,'plan-2');li,l,L=one(c,LAYOUT);d=json.loads(c.file.read_text());layout=layout_data(c,L,P,p);speech=narrator_input(c,P,p,layout)
         from motion import native_turn_record as NTR
         ex=NTR.stage_from_context(c,pi,li) if any(c.m.d['artifacts'][q['id']]['kind']==NTR.AUTHOR for q in c.m.d['artifacts'][c.id]['parents']) else None

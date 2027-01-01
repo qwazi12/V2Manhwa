@@ -21,11 +21,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(PL.POLICY['gates']['production-cel-job-set']['art-dispatch'],AD.AUTH_RULES);self.assertEqual(PL.POLICY['human']['art-dispatch'],'owner')
         self.assertEqual(PL.POLICY['gates']['cel-job-set']['dispatch'],'not-built')
         for kind in ('production-cel-delivery','production-art-raw'):
-            self.assertEqual(PL.POLICY['gates'][kind]['live-delivery'],'not-built')
-        self.assertEqual(PL.POLICY['gates']['art-execution-authorization']['live-authority'],'art-live-authority-1')
+            from studio import provider_live_gates as PLG
+            self.assertEqual(PL.POLICY['gates'][kind]['live-delivery'],PLG.RULES);self.assertIs(GS.ROUTES[kind]['live-delivery'][0],GS.provider_cel_live_gate)
+        from finish import art_execution as AE
+        self.assertEqual(PL.POLICY['gates']['art-execution-authorization']['live-authority'],AE.LIVE_RULE)
+        with tempfile.TemporaryDirectory() as td:
+            h=Path(td).resolve();m=Manifest(h/'manifest.json','provider-unenrolled-fixture')
+            for i,k in enumerate(('production-cel-delivery','production-art-raw')):
+                f=h/(str(i)+'.json');f.write_text('{}');m.register(str(i),k,f.name)
+                z=GS.provider_cel_live_gate(GS.Ctx(R,{},f,m=m,id=str(i)))
+                self.assertEqual(z[0]['verdict'],'NEEDS REVIEW');self.assertEqual(z[0]['evidence']['kind'],'declared')
         expected={'provider-executor-attestation':'executor-isolation','provider-process-start-attestation':'executor-started','provider-terminal-attestation':'executor-terminal','provider-charge-attestation':'provider-art-charge','provider-charge-source':'provider-charge-source','provider-terminal-delivery-evidence':'executor-delivery-content','provider-settlement-attestation':'executor-settlement'}
         for kind,gate in expected.items():
-            self.assertEqual(PL.POLICY['gates'][kind],{gate:gate+'-1'});self.assertEqual(PL.POLICY['human'][gate],'reviewer');self.assertNotIn(kind,PL.POLICY['raw']);self.assertIn(kind,PL.POLICY['internal'])
+            live={'provider-terminal-delivery-evidence':'live-provider-content','provider-terminal-attestation':'live-executor-attestation','provider-charge-attestation':'live-provider-charge'}.get(kind)
+            want={gate:gate+'-1'}
+            if live:want[live]=PLG.RULES;self.assertIs(GS.ROUTES[kind][live][0],GS.provider_live_gate)
+            self.assertEqual(PL.POLICY['gates'][kind],want);self.assertEqual(PL.POLICY['human'][gate],'reviewer');self.assertNotIn(kind,PL.POLICY['raw']);self.assertIn(kind,PL.POLICY['internal'])
     def test_exact_coverage_file_schema(self):
         with tempfile.TemporaryDirectory() as t:
             h=Path(t).resolve();m=Manifest(h/'manifest.json','coverage-schema');p=h/'c.json';p.write_text('{}');m.register('coverage','coverage',p.name)

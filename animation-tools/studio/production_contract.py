@@ -132,9 +132,15 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('approved-adaptive-constraints','layout','approved-adaptive-constraints',direct=('adaptive-geometry-review','plan',*rigs),guards=tuple(arts),workers=('motion/layout_approved.py',))
         r('layout','layout','metric-layout',direct=('approved-adaptive-constraints','plan',*rigs),guards=tuple(arts),anc=(*arts,*reuse_anc),workers=('motion/layout_approved.py',))
     else:r('layout','layout','metric-layout',direct=('plan',*rigs),anc=(*arts,*reuse_anc),workers=('motion/layout.py','studio/project_factory.py'))
-    r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))
-    r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles),anc=(*arts,*reuse_anc),workers=('motion/worker.py',))
-    r('camera','camera','camera',direct=('plan','stage','motion',*(rigs if native else ())),guards=tuple(arts) if native else (),workers=('motion/worker.py',))
+    if native:
+        r('native-segment-model','motion','data',mode='supplied')
+        r('stage','layout','stage',direct=('plan','layout'),workers=('motion/approved_native.py',))
+        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
+        r('camera','camera','camera',direct=('plan','stage','motion',*rigs),guards=tuple(arts),workers=('motion/approved_native.py',))
+    else:
+        r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))
+        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles),anc=(*arts,*reuse_anc),workers=('motion/worker.py',))
+        r('camera','camera','camera',direct=('plan','stage','motion'),workers=('motion/worker.py',))
     # Source proof ledgers are many: world, wind, background, materials. Each
     # actual typed source gate verifies its own exact ledger, not this count.
     r('world-source-evidence','world','world-source-evidence',anc=('plan','stage'),many=True)
@@ -498,6 +504,7 @@ def project_structure(p,policy,root,home):
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='render-request':return 'approved-render-request'
+    if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role

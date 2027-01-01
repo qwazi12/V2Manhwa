@@ -13,7 +13,7 @@ from studio import role_output as RO
 from studio.art_terminal_verifier import signed
 from manifest import Manifest
 WORKER='motion/layout_approved.py'; REVIEW='adaptive-geometry-review'; CONSTRAINT='approved-adaptive-constraints'; LAYOUT='approved-adaptive-layout'
-MODES=(REVIEW,CONSTRAINT,LAYOUT); RULES='approved-adaptive-metric-1'; SRC_RULE='adaptive-metric-source-review-1'; OWNER_RULE='adaptive-metric-owner-1'
+MODES=(REVIEW,CONSTRAINT,LAYOUT); RULES='approved-adaptive-metric-2'; SRC_RULE='adaptive-metric-source-review-1'; OWNER_RULE='adaptive-metric-owner-1'
 OWNER='adaptive-metric-owner'; REVIEWER='adaptive-metric-source-review'; CLAIMS='adaptive-geometry-claims-1'; CAL='metric-geometry-calibration-1'
 SOURCE_KINDS=('original-story-source-record','chapter-source-record')
 need=PC.need
@@ -63,7 +63,7 @@ def claim_scope(story,kit,binding,props,claims,calibrations):
         C=calibrations[ic];v=targets[key];need(W.canon(C['values'][k])==W.canon(v),'calibrated metric/source field contradicts exact authored field')
         # Geometry dimensions, mass, friction, coordinates, clearance, and
         # region polygons require actual calibrated documentary values.
-        if type(v) in (int,float) and not (x['role']=='kit' and x['path'].startswith('/default_facing/')):
+        if type(v) in (int,float) and not (x['role']=='kit' and (x['path'].startswith('/default_facing/') or (x['path'].startswith('/action_bindings/') and len(x['path'].split('/'))>=5 and x['path'].split('/')[3]=='motion_phases'))):
             need(C['method'] in ('surveyed-metric','calibrated-reference'),'numeric metric geometry cannot be a source-design assumption')
         found[key]=dict(role=x['role'],path=x['path'],value_sha256=sha(v),calibration=ic,measurement=k,method=C['method']);used.add(ic)
     need(set(found)==set(targets) and used==set(calibrations),'omitted geometry field or unconsumed calibration evidence')

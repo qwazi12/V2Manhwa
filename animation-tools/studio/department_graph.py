@@ -81,6 +81,10 @@ def declaration(mode,sid,params):
         from world import native_environment_intent as NEI
         need(set(params)==({'output_id'} if mode==NEI.REQUEST else {'output_id','partition'}),'exact typed environment intent declaration')
         return RUN.NATIVE_ENV_INTENT_WORKER,'background',[NEI.declaration(mode,params['output_id'],params.get('partition'))]
+    if mode in RUN.APPROVED_NATIVE_MODES:
+        from motion import approved_native as AN
+        need(set(params)=={'output_id'},'exact approved native geometry role')
+        return RUN.APPROVED_NATIVE_WORKER,{'approved-native-stage':'layout','approved-native-motion':'motion','approved-native-camera':'camera'}[mode],[AN.declaration(mode,params['output_id'])]
     if mode in RUN.APPROVED_LAYOUT_MODES:
         from motion import layout_approved as AAG
         need(set(params)=={'output_id'},'exact approved adaptive geometry role')
