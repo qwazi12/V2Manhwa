@@ -62,4 +62,54 @@ class Test(unittest.TestCase):
     def test_foreign_material(self):
         L,f,p,light,mp,env=work();g=V.rays(L,f['shot'],f['i']);light['casters'].pop('cartface')
         with self.assertRaises(PC.Invalid):A.geometry(g,env['background_known'],light,{})
+        L,f,p,light,mp,env=work();g=V.rays(L,f['shot'],f['i']);light['receivers']=['cartface']
+        with self.assertRaises(PC.Invalid):A.geometry(g,env['background_known'],light,{})
+    def route(self):
+        from studio import run as RUN
+        return dict(id='shadow',diagnostic=True,department='lighting',inputs=['request','env','guide'],run=['{py}',RUN.ACTOR_SHADOW_WORKER,A.KIND],makes=[dict(id='shadow',kind=A.KIND,path=A.path_for('shadow','24',0),shot='s',frames=[0,0],fps=24)])
+    def test_route_and_receipt(self):
+        from studio import run as RUN,studio_app as APP,lineage as L
+        s=self.route();self.assertEqual(RUN.coordinator_mode(s),A.KIND);self.assertFalse(RUN.media_stage(s));self.assertTrue(APP.verify_data_graph({'stages':[s]}))
+        o=s['makes'][0];files={o['path']:{'sha256':'a'*64}}
+        w=dict(format=A.RULES,mode=A.KIND,must_register_draft=True,production_eligible=False,authority='PRIVATE_ACTOR_SHADOW_GEOMETRY_METADATA_ONLY',scope=dict(rate='24',shot='s',frames=[0,0]),selected=[dict(id=i,kind=k) for i,k in zip(s['inputs'],['renderrequest','environment-frame-plan','native-guides'])],output={k:o[k] for k in ('id','kind','path')}|{'sha256':'a'*64})
+        self.assertTrue(L.environment_matches(s,w,files));self.assertFalse(L.environment_matches(s,dict(w,scope=dict(rate='48',shot='s',frames=[0,0])),files))
+        with self.assertRaises(ValueError):RUN.coordinator_mode(dict(s,diagnostic=False))
+        with self.assertRaises(PC.Invalid):A.declaration(dict(o,frames=[0,1]))
+        with self.assertRaises(PC.Invalid):A.declaration(dict(o,fps=48))
+    def test_department_scope_source(self):
+        from studio import department_graph as D
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p=dict(name='original numeric shadow',fps=[24,48],stages=[dict(id=i,department='planning',diagnostic=True,run=['{py}','motion/worker.py'],makes=[dict(id=i,kind=k,path=i+'.json')]) for i,k in [('request','renderrequest'),('env','environment-frame-plan'),('guide','native-guides')]])
+            r=dict(id='shadow',mode=A.KIND,needs=['request','env','guide'],inputs=['request','env','guide'],params=dict(output_id='shadow',shot='s',i=0,fps=24))
+            a=D.extend(p,[r],Path(tmp))['project']
+            b=D.extend(a,[dict(r,id='shadow2',params=dict(output_id='shadow2',shot='s',i=0,fps=48))],Path(tmp))['project']
+            self.assertNotEqual(a['stages'][-1]['makes'][0]['path'],b['stages'][-1]['makes'][0]['path'])
+            with self.assertRaises(ValueError):D.extend(p,[dict(r,inputs=['request','guide','env'])],Path(tmp))
+            with self.assertRaises(ValueError):D.extend(p,[dict(r,params=dict(output_id='shadow',shot='s',i=0,fps=60))],Path(tmp))
+    def test_registered_missing_source(self):
+        from manifest import Manifest
+        from gateset import Ctx
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);(p/'shadow.json').write_text('{}')
+            m=Manifest(p/'manifest.json',project='original');m.register('shadow',A.KIND,'shadow.json',shot='s',frames=[0,0],draft=True)
+            c=Ctx(ROOT,dict(name='original',stages=[self.route()]),p/'shadow.json',m=m,id='shadow')
+            self.assertEqual(A.gate(c)[0]['verdict'],'FAIL')
+            from studio import gateset as G,policy as P
+            result=G.run_gates(m,'shadow',P.POLICY,c)
+            self.assertEqual(result['actor-shadow-geometry'],'FAIL')
+            self.assertEqual(m.verdict('shadow','actor-shadow-geometry',A.RULES)['verdict'],'FAIL')
+    def test_policy_and_no_media_dispatch(self):
+        from studio import run as RUN,policy as P,gateset as G,registry as REG
+        from unittest.mock import patch
+        s=self.route()
+        self.assertEqual(G.ROUTES[A.KIND]['actor-shadow-geometry'][0],A.gate)
+        self.assertEqual(P.POLICY['gates'][A.KIND]['physical-light'],'not-built')
+        self.assertEqual(P.POLICY['gates'][A.KIND]['costume-shadow'],'not-built')
+        self.assertNotIn(A.KIND,P.POLICY['given'])
+        for r in A.REGISTRY:self.assertFalse(REG.checker_problem(r))
+        with patch.object(A,'stage',return_value={'must_register_draft':True}) as worker:
+            self.assertTrue(RUN.coordinator_call(A.KIND,None,{},s['inputs'],[],None,declared=s['makes'][0])['must_register_draft'])
+            self.assertFalse(worker.call_args.kwargs['code_only'])
 if __name__=='__main__':unittest.main()

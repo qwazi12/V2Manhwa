@@ -37,7 +37,7 @@ def verify_data_graph(project):
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
         need(mode not in RUN.ENV_RANK_MEDIA,'environment rank stage reads or writes actual raster bytes; signed media run only')
-        if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives','depth-rank-ledger','rank-provider','environment-frame-plan','environment-rank-layer-plan'):
+        if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives','depth-rank-ledger','rank-provider','environment-frame-plan','environment-rank-layer-plan','actor-shadow-geometry'):
             need(st.get('diagnostic') is True,'performance/world continuity/rank coordinator is diagnostic metadata only')
         elif mode is not None:
             need(mode in metadata and not st.get('diagnostic'),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])

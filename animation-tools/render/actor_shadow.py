@@ -155,3 +155,53 @@ def derive(m,root,project,selected,guards,rate,shot,i):
     d=record(g,env['background_known'],light,frames[0],F['movement'])
     again,_,now=CW.selected_tree(live,root,project,selected,guards);need(now==rec,'actor shadow source changed')
     return dict(d,request=PC.pin(rec[qid][1]),environment=PC.pin(ea),guide=PC.pin(rec[gid][1]),rate=rate,frame=erows[0]['n'],source_recipe_sha256=B.digest(receipt),receiver_source_sha256=V.digest(env['background_known']))
+
+RULE='ASG-01';HOLD='ASG-02'
+PATH='actor-shadow-plans/'
+
+def path_for(id,rate,i):
+    import re
+    need(isinstance(id,str) and re.fullmatch('[A-Za-z0-9][A-Za-z0-9._ -]{0,63}',id) is not None and rate in ('24','48','60') and type(i) is int and i>=0,'invalid actor shadow identity/rate/tick')
+    return f'{PATH}{id}-{rate}-{i}.json'
+
+def declaration(o):
+    need(isinstance(o,dict) and set(o)=={'id','kind','path','shot','frames','fps'} and o['kind']==KIND and type(o['fps']) is int and o['fps'] in (24,48,60) and isinstance(o['frames'],list) and len(o['frames'])==2 and type(o['frames'][0]) is int and o['frames'][0]==o['frames'][1] and isinstance(o['shot'],str) and o['shot'] and o['shot']!='all','exact actor shadow one-native-tick/rate required')
+    need(o['path']==path_for(o['id'],str(o['fps']),o['frames'][0]),'wrong actor shadow path')
+    return o
+
+def stage(m,root,project,selected,guards,output,declared,*,code_only=True):
+    from render import native_raster_worker as W,proof_on_record as P
+    from motion import worker as MW
+    need(code_only is False,'code-only preview cannot write actor shadow metadata')
+    o=declaration(declared);p=CW.attempt_folder(m,output)
+    d=derive(m,root,project,selected,guards,str(o['fps']),o['shot'],o['frames'][0])
+    raw=MW.canon(d)+b'\n';f=W.atomic_stage(m,p,o['path'],raw)
+    try:
+        again=derive(m,root,project,selected,guards,str(o['fps']),o['shot'],o['frames'][0])
+        need(PC.same(d,again) and f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw),'actor shadow metadata changed')
+    except Exception:
+        if f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw):f.unlink()
+        raise
+    return dict(format=RULES,mode=KIND,output=dict(id=o['id'],kind=KIND,path=o['path'],sha256=P.sha(raw)),scope=dict(rate=str(o['fps']),shot=o['shot'],frames=o['frames']),selected=[PC.pin(m.d['artifacts'][i]) for i in selected],guards=[PC.pin(m.d['artifacts'][i]) for i in guards],must_register_draft=True,production_eligible=False,authority='PRIVATE_ACTOR_SHADOW_GEOMETRY_METADATA_ONLY')
+
+def finding(c,rule,v,msg):
+    a=c.m.d['artifacts'][c.id]
+    return dict(rule=rule,verdict=v,entity=c.id,unit='environment-frame',shot=a.get('shot') or 'all',frames=a.get('frames'),units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='exact native body capsule, signed directional light and finite receiver source only; no painted shadow',evidence=dict(kind='measured' if v!='NEEDS REVIEW' else 'declared',source='independently registered native guide, EFP and numeric body projection',artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/actor_shadow.py',checker_version=RULES))
+
+def gate(c):
+    try:
+        m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
+        need(a['kind']==KIND and a.get('draft') is True and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==z for i,(_,z) in rec.items()),'stale/non-diagnostic actor shadow source')
+        # fps is an original exact stage declaration, not caller JSON metadata.
+        hits=[o for s in c.project['stages'] if s.get('diagnostic') is True for o in s.get('makes',[]) if o['id']==c.id]
+        need(len(hits)==1,'exact original actor shadow stage missing');o=declaration(hits[0])
+        need(a.get('shot')==o['shot'] and a.get('frames')==o['frames'],'registered actor shadow scope differs')
+        d=derive(m,c.root,c.project,PC.selected(a),PC.guarded(a),str(o['fps']),o['shot'],o['frames'][0])
+        need(PC.same(d,RPV.jd(rec,c.id)) and G.closure(G.Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==rec,'actor shadow differs from current independent replay')
+        return [finding(c,RULE,'PASS','exact finite native capsule/receiver and directional proxy occlusion geometry'),finding(c,HOLD,'NEEDS REVIEW','; '.join(d['holds'])[:500])]
+    except PC.Hold as e:return [finding(c,HOLD,'NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [finding(c,RULE,'FAIL',str(e)[:300])]
+
+REGISTRY=[
+ dict(id=RULE,token='RULE',family='world',department='lighting',purpose='exact native body capsule finite receiver directional shadow geometry',applies_to=['environment','frame','character'],checker='render/actor_shadow.py:gate',inputs=[KIND,'renderrequest',E.KIND,NG.KIND],unit='environment-frame',tolerance='exact native movement, camera, receiver and ray-segment intersection',tolerance_source='verified native guide and declared directional source light',severity='blocking',controls=['actor_shadow:test_two_layouts','actor_shadow:test_independent_scalar_capsule_rays'],faults=['actor_shadow:test_pose_and_presence','actor_shadow:test_foreign_material','actor_shadow:test_registered_missing_source']),
+ dict(id=HOLD,token='HOLD',family='world',department='lighting',purpose='costume/alpha, actual incident light and hidden source remain unknown',applies_to=['environment','frame'],checker='render/actor_shadow.py:gate',inputs=[KIND],unit='environment-frame',tolerance='no inferred physical or painted shadow approval',tolerance_source='independent actor costume/receiver and source light evidence missing',severity='blocking',controls=['actor_shadow:test_two_layouts'],faults=['actor_shadow:test_contact_uncertainty','actor_shadow:test_registered_missing_source'])]

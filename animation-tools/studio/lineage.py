@@ -225,8 +225,11 @@ def depth_rank_matches(st,w,files):
 
 def environment_matches(st,w,files):
     try:
-        from render import environment_frame_plan as E,environment_rank_layers as ERL
+        from render import environment_frame_plan as E,environment_rank_layers as ERL,actor_shadow as ASG
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        if mode==ASG.KIND:
+            ASG.declaration(o)
+            return st.get('diagnostic') is True and w['format']==ASG.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']=='PRIVATE_ACTOR_SHADOW_GEOMETRY_METADATA_ONLY' and w['scope']==dict(rate=str(o['fps']),shot=o['shot'],frames=o['frames']) and [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==['renderrequest','environment-frame-plan','native-guides'] and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}
         if mode==ERL.KIND:
             return (st.get('diagnostic') is True and w['format']==ERL.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']=='PRIVATE_ENVIRONMENT_RANK_METADATA_ONLY' and
                 w['scope']==dict(shot=o['shot'],frames=o['frames']) and [p['id'] for p in w['selected']]==st['inputs'] and
