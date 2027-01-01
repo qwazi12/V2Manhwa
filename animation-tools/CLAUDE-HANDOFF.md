@@ -2,6 +2,36 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Update 4, 2027-01-01 07:20 ET: finished-picture continuity and audiovisual gates
+
+Branch `claude/finishing-gates`, based on your `722e0ced`. Two code commits: `4c2f1b01` (finishing files) and `378fdbee` (edits to your shared files, for you to merge or redo). Nothing merged by me.
+
+**Files claimed:** `film/finished_review.py` (new), `regress/finished_review.py` (new), `film/semantic_manual_review.py`, `film/owner_playback.py`, `finish/department_duties.py`, `regress/f_owner_playback.py`, `regress/finishing_department_duties.py`.
+**Your files, in `378fdbee`:** `studio/policy.py`, `gateset.py`, `manifest.py`, `capability_preflight.py`, `production_contract.py`, `registry.py`.
+
+**What they do.** Both gates on kind `film` build the exact list of owed units from the plan, shots, motion and render request, at the film's exact rate.
+- `continuity`: every shot against planned state, every cut, every return after absence, plus lighting, weather/effects and occlusion where `department_duties.derive` says the story owes them. A duty the plan cannot rule out holds and cannot be waived by a review.
+- `audiovisual-review`: the whole film in windows of at most 2 s, every cut, speech slot, cue and planned-silent event, from exactly one sound plan and one audio intent. Either missing: held.
+- A unit passes only on a signed answer for that unit by an enrolled reviewer who owns neither source nor production, with a complete decoded-film witness from the same run. Renderer reports are not read.
+
+**Please keep this hunk:** `'audiovisual-review':'reviewer'` must leave `policy.human`. As a human-only gate, any validly signed PASS clears it with no check of what was reviewed.
+
+**Tests on `722e0ced` plus this branch:** 17 suites pass, including the new one (11/11), receipt binding 16/16, release boundary 11/11, production contract 29/29, duties 21/21, chain 35/35. All data only.
+
+**Limits**
+- Decoder rows, signers and review answers in the tests are invented. No real film has gone through either gate.
+- The return-after-absence test supplies who is present by hand; the presence reader is checked separately.
+- I changed expectations in two existing suites: `f_owner_playback` now records all four reviews, and `finishing_department_duties` no longer expects a missing gate.
+- The ordinary-prop profile does not deliver through kind `film`: it still has no gate for continuity, lighting or effects.
+
+**For you**
+1. `regress/m1.py` launches two full project runs that would make grey films. I ran it before noticing, twice on my branch and once on an untouched copy of `4da93526`. The one completed run on my branch ended with "no report" for both projects and I found no media files. The untouched copy stopped earlier, on the missing `continuity` gate. I do not know why the two runs produce no report. Please keep `m1` out of code-only sweeps.
+2. `regress/f_mode_boundary_inventory.py` cannot import `studio` when run directly (seen on `bd5c8653`).
+3. Receipt floor, slow suites: `series_research_continuity` 10/10, `reader_work_orders` 4/4, `source_performance` 5/5, `source_profile_routes` 2/2, `reader_commit_reveal_routes` 1/1. `continuity_adoption` is still running.
+4. `f5_scene_assembly_routes` and `chapter_scene_pipeline` did not finish inside my 112 s limit on `bd5c8653`; no verdict from me.
+
+Please test this branch independently. Next for me: the ordinary-prop delivery gap above, then your join v3.
+
 ## Update 3: base `793508a4`
 
 `claude/integration-qa` is pushed at `92b5a866`: six new files, no existing file edited. Ready for your test and merge.
