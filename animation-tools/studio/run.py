@@ -216,6 +216,30 @@ def global_physical_work_inputs(st,stages,chosen):
     if not A.roles(kinds):raise ValueError('global physical work requires one source metric and complete direct local work roster')
     return True
 
+def native_layout_source_inputs(st,stages,chosen,home):
+    from world import native_layout_authoring as NLA
+    from series import scene_asset_source as SA
+    from studio import scene_ordinary_plan as OP
+    from collections import Counter
+    by={q['id']:q for q in stages if isinstance(q,dict) and 'id' in q};out={}
+    for sid in st.get('needs',[]):
+        q=by[sid]
+        for o in q.get('makes',[]):
+            if o['id'] in chosen:out[o['id']]=(o['kind'],q)
+    # Existing legacy layout request is separately gated by exact role
+    # identities; only the new source-local authority branch is constrained
+    # to exact local ordinary provenance here (no generic producer alias).
+    if not any(k==SA.SOURCE or k=='plan-2' and coordinator_mode(q)==OP.MODE for k,q in out.values()):return True
+    need_roles=Counter(NLA.CONTEXT_KINDS+(SA.SOURCE,))
+    if len(out)!=len(chosen) or Counter(k for k,q in out.values())!=need_roles or st.get('guard_inputs'):raise ValueError('exact selected ordinary local NLA source/geometry roles')
+    if any(q.get('diagnostic') for k,q in out.values()):raise ValueError('draft cannot supply source-local native layout')
+    for k,mode in ((SA.SOURCE,SA.SOURCE),('plan-2',OP.MODE),('stage',SCENE_ORDINARY_GEOMETRY_MODES[1])):
+        q=next(q for kk,q in out.values() if kk==k)
+        if coordinator_mode(q)!=mode:raise ValueError('foreign current source-local native layout producer '+k)
+    plan=next(i for i,(k,q) in out.items() if k=='plan-2');stage=next(q for k,q in out.values() if k=='stage')
+    if plan not in stage.get('inputs',[]):raise ValueError('ordinary native layout stage belongs to another local plan')
+    return True
+
 def chapter_environment_inputs(st,stages,chosen):
     from world import chapter_environment_scope as A
     by={q['id']:q for q in stages if isinstance(q,dict) and 'id' in q};kinds=[];work=None;metric=None
@@ -2674,6 +2698,7 @@ def load(project,out,expected_project_sha=None):
                     from series import chapter_coverage_record as CC
                     CC.graph_scope(st,S,home,R)
                 if coordinator_mode(st)==SCENE_ACTOR_VIEW_WORK_MODE:actor_view_inputs(st,S,chosen)
+                if coordinator_mode(st)==NATIVE_LAYOUT_AUTHOR_MODES[0]:native_layout_source_inputs(st,S,chosen,home)
                 if coordinator_mode(st)==CHAPTER_ENVIRONMENT_MODE:chapter_environment_inputs(st,S,chosen)
                 if coordinator_mode(st)==CHAPTER_LOCAL_SCOPE_MODE:chapter_local_scope_inputs(st,S,chosen)
                 if coordinator_mode(st) in CHAPTER_SCENE_ASSET_MODES:chapter_scene_asset_inputs(st,S,chosen,home)

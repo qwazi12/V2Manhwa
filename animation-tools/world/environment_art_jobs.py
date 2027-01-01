@@ -9,9 +9,9 @@ from pathlib import Path
 from world import background_plan as B,background_contracts as BC,source_proof as SP,set_landmark_continuity as SLC
 from finish import production_cels as PC,production_cel_worker as CW,cel_on_record as CEL
 from motion import worker as W
-from studio import role_output as RO
+from studio import role_output as RO,media_authority as MA
 from manifest import Manifest
-LAYOUT_MODE='background-layout-adopt';KIND='environment-art-work-orders';FORMAT=KIND+'-2';RULES='environment-art-work-orders-4'
+LAYOUT_MODE='background-layout-adopt';KIND='environment-art-work-orders';FORMAT=KIND+'-2';RULES='environment-art-work-orders-5'
 WORKER='world/environment_art_jobs.py';MODES=(LAYOUT_MODE,KIND);MAX_JOBS=20000;MAX_USES=150000
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -26,7 +26,7 @@ def declaration(mode,id):
     kind,name=('background-layout','background-layout.json') if mode==LAYOUT_MODE else (KIND,KIND+'.json')
     return dict(id=id,kind=kind,path=RO.scoped(id,name))
 def layout_adopt(m,c,rec,selected,guards):
-    s=[i for i in selected if rec[i][1]['kind']!='code']
+    SP.require_local_scope(m,c.project,selected);s=[i for i in selected if rec[i][1]['kind']!='code']
     from world import native_layout_authoring as NLA
     if any(rec[i][1]['kind']==NLA.RESULT for i in s):
         ids={k:one(rec,s,k) for k in ('motion','camera','picture-plan',NLA.REQUEST,NLA.RESULT)}
@@ -179,8 +179,15 @@ def recipe(M,C,P,L,proof,pins,*,stage=None,tracks=None):
     roster=[dict(id=i,location=loc[i],uses=prop_uses[i],disposition='SEPARATE_PROP_ART_WORK_REQUIRED' if prop_uses[i] else 'OUTSIDE_ALL_CURRENT_SHOT_LOCATIONS_NO_PAINT_APPROVAL') for i in props]
     d=dict(format=FORMAT,version=RULES,inputs=pins,rates=[str(r) for r in rates],jobs=rows,uses_n=uses_n,prop_role_roster=roster,authority='SOURCE_GEOMETRY_ART_WORK_ONLY_NO_ART_OR_PROVIDER_APPROVAL',production_release=False)
     d['jobs_sha256']=W.sha(W.canon(d));return d
+def local_original_art_reference(m,rec,li,proof,rq,ctx,src,unit):
+    """Return only the actual current authorized global original text root;
+    no projected/normalized source bytes as substitute art source."""
+    projection=proof['ledger'].get('source_projection');need(projection and projection==data(rec,rq).get('source_projection') and src['source_event']==projection['source_event']==m.d['source']['event'] and ctx==PC.pin(rec[ctx['id']][1]) and src['normalized']==projection['source']==proof['ledger']['context']['story'] and src['reading']==projection['reading'] and unit in projection['source_units'],'foreign original source-local art claim projection')
+    raw=src['source'];rid=raw['id'];need(rid in rec and raw==PC.pin(rec[rid][1]) and raw['kind']=='data' and rid in m._upstream(li) and rid in m._upstream(ctx['id']),'foreign exact current original typed text authority')
+    return [raw]
+
 def derive(m,c,rec,selected,guards):
-    s=[i for i in selected if rec[i][1]['kind']!='code'];from world import native_layout_authoring as NLA
+    SP.require_local_scope(m,c.project,selected);s=[i for i in selected if rec[i][1]['kind']!='code'];from world import native_layout_authoring as NLA
     source_kind=NLA.RESULT if any(rec[i][1]['kind']==NLA.RESULT for i in s) else 'world-source-evidence'
     ids={k:one(rec,s,k) for k in ('background-layout','motion','camera','picture-plan',source_kind)}
     extras=set(s)-set(ids.values());props={}
@@ -212,6 +219,8 @@ def derive(m,c,rec,selected,guards):
                 if rec[ctx['id']][1]['kind']=='original-story-source-record':
                     raw=src['source'];rid=raw['id'];actual=PC.pin(rec[rid][1]);need(raw=={('fingerprint' if k=='fp' else k):v for k,v in actual.items()} and rec[rid][1]['kind']=='data' and rid in m._upstream(li) and rid in m._upstream(ctx['id']),'foreign actual original typed source text')
                     art_source_units[unit]=[actual]
+                elif rec[ctx['id']][1]['kind']=='typed-scene-asset-source-authority':
+                    art_source_units[unit]=local_original_art_reference(m,rec,li,proof,rq,ctx,src,unit)
                 else:raise Hold('current chapter text unit lacks independently mapped actual panel source')
             continue
         hits=[i for i in m._upstream(li) if i in rec and rec[i][1]['kind']=='data' and rec[i][1]['sha256']==u.get('record_sha256')];wait(len(hits)==1,'current exact chapter analysis record for environment source art missing')
@@ -237,7 +246,7 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
     need(mode in MODES and type(code_only) is bool,'exact environment metadata mode')
     if code_only:need(output is None,'code-only cannot write scoped environment work');return dict(mode=mode,authority='CODE_ONLY_NO_ENVIRONMENT_ART')
     need(RO.matches(declared,declaration(mode,declared['id'])),'wrong exact environment output')
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    SP.require_local_scope(m,project,selected);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     raw=layout_adopt(live,c,rec,selected,guards) if mode==LAYOUT_MODE else W.canon(derive(live,c,rec,selected,guards))+b'\n'
     CW.snapshot_same(live,c,rec,selected,guards);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(W.sha(f.read_bytes())==W.sha(raw),'staged source/work order changed')
@@ -249,9 +258,9 @@ def gate(c):
     a=c.m.d['artifacts'][c.id]
     def row(v,why):return [dict(rule='EAJ-01',verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=why,expected='current exact source geometry material/owner scoped art work order only',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='independently verified world fields and native frame scope',checker=WORKER,checker_version=RULES,artifact=c.id,sha256=a['sha256'],version=a['version'],fingerprint=a['fp']))]
     try:
-        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);d=derive(m,c,rec,PC.selected(a),PC.guarded(a));need(d==CEL.read(c.file),'wrong exact environment job roster')
+        SP.require_local_scope(c.m,c.project,[c.id]);m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);d=derive(m,c,rec,PC.selected(a),PC.guarded(a));need(d==CEL.read(c.file),'wrong exact environment job roster')
         return row('PASS','complete exact source-approved art work scope and native use roster; no artwork approval')
-    except (Hold,PC.Hold,SP.Hold) as e:return row('NEEDS REVIEW',str(e)[:250])
+    except (Hold,PC.Hold,SP.Hold,MA.Refused) as e:return row('NEEDS REVIEW',str(e)[:250])
     except (Exception,SystemExit) as e:return row('FAIL',str(e)[:250])
 
 # Only actual data-level controls named here. No actual live/visual positive receipt exists yet.

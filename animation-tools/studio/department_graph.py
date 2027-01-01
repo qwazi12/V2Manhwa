@@ -1047,6 +1047,16 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 rig=counts.pop('skeleton',0);want=Counter({'plan-2':1,'metric-layout':1,'stage':1,'data':4})
                 if mode=='terminal-route-proof':want['terminal-route-proposal']=1
                 need(rig>0 and counts==want and all(kinds[i]=='report' for i in extra),'exact source/rig/model/phase/anchor/selection and optional stage report guard')
+        if mode==RUN.NATIVE_LAYOUT_AUTHOR_MODES[0]:
+            from world import native_layout_authoring as NLA
+            from series import scene_asset_source as SA
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
+            from studio import scene_ordinary_plan as OP
+            if SA.SOURCE in counts or any(kinds[i]=='plan-2' and RUN.coordinator_mode(by[n])==OP.MODE for n in q['needs'] for i in selected if any(o['id']==i for o in out[n])):
+                need(counts==Counter(NLA.CONTEXT_KINDS+(SA.SOURCE,)) and set(selected)==available,'exact direct ordinary local NLA context roles')
+                fake=dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected)
+                need(RUN.native_layout_source_inputs(fake,list(by.values()),selected,home),'ordinary local NLA producer mismatch')
         if mode==RUN.BACKGROUND_SEED_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(len(selected)==1 and kinds[selected[0]]=='background-layout-authoring-request' and set(selected)==available,'exact current native layout authoring request only')

@@ -1,0 +1,95 @@
+"""Original local scene source provenance; actual numeric stages only.
+Private signed-gate standing is explicitly mocked for isolated integration
+control, never a real owner/reviewer or production media authorization.
+"""
+import copy,sys,tempfile,unittest
+from pathlib import Path
+from contextlib import nullcontext
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'regress')]
+from world import source_proof as SP,native_layout_authoring as NLA,environment_art_jobs as EJ
+from motion import scene_runtime as RT,scene_runtime_motion as N,scene_runtime_camera as CAM,scene_ordinary_geometry as OG,worker as W
+from studio import scene_ordinary_plan as OP,source_normalization as SN
+from series import scene_asset_source as SA
+from regress.scene_ordinary_geometry import docs
+from regress.scene_local_metric import case
+from regress.scene_pipeline_requests import source
+from regress.scene_intrinsic_binding import pin
+
+class Tests(unittest.TestCase):
+    def test_two_actual_local_numeric_source_contexts(self):
+        with tempfile.TemporaryDirectory() as t:
+            for n in (0,1):
+                h=Path(t).resolve()/str(n);h.mkdir();text,src,reading=source(n);args=case(text,h,scene_index=n,source_pair=(src,reading));raw,rp0,rpin,metric,mp,L,st=docs(args,explicit=True)
+                # Exact actual source-local ordinary stage, no live authority.
+                rec={};modes=[]
+                def put(i,k,d,parents=()):
+                    b=W.canon(d)+(b'' if k=='plan-2' else b'\n');f=h/(i+'.json');f.write_bytes(b);a=dict(pin(i,k,W.sha(b)),draft=False,parents=[{'id':j} for j in parents]);rec[i]=(f,a);return SP.pin(a)
+                raw_source=h/'original.txt';raw_source.write_text(text);rec['raw']=(raw_source,dict(pin('raw','data',W.sha(raw_source.read_bytes())),draft=False,parents=[]))
+                si=put('story','story-source',src,['raw']);ri=put('reading','story-reading',reading,['raw','story']);r=rp0['scope'];r['source']=si;r['reading']=ri
+                au=put('authority',SA.SOURCE,dict(format=SA.SOURCE_RULE,source=SP.pin(rec['raw'][1]),normalized=si,reading=ri,source_event=r['source_event']),['raw','story','reading'])
+                runtime=put('runtime',RT.PLAN,rp0,['authority','story','reading']);P=OP.scope(rp0,runtime,src,reading,r['source_event']);pi=put('plan','plan-2',P,['runtime']);st=RT.numeric_stage(rp0,runtime,metric,mp);S=st['stage'];sp=put('stage','stage',S,['plan'])
+                # Use actual numerical local solver and camera; these inputs
+                # remain fixture candidates, not actual independently signed.
+                native=N.scope(rp0,runtime,st,sp,metric,mp,args[7],W.MODEL.read_bytes());self.assertEqual(native['status'],'NUMERIC_CANDIDATE',native.get('refusals'));M=native['motion'];mi=put('motion','motion',M,['stage']);rigs={x['id']:args[7][x['skeleton']] for x in S['people']};cd=CAM.scope(rp0,runtime,st,sp,native,mi,rigs,[160,120]);camera=cd['camera'];ci=put('camera','camera',camera,['motion','stage']);pic=dict(format='picture-plan-2',size=[160,120],fps=[24,48,60],shots=[dict(id=x['id'],i=x['i']) for x in camera['shots']]);pp=put('picture','picture-plan',pic,['motion','camera']);put('directives','world-directives',dict(format='world-directives-1',fixture='numeric control only'),['plan','stage','motion'])
+                stages=[dict(id='ordinary-plan',run=['{py}',OP.WORKER,OP.MODE],makes=[OP.declaration('plan')],inputs=['runtime']),dict(id='ordinary-stage',run=['{py}',OG.WORKER,OG.STAGE],makes=[OG.declaration(OG.STAGE,'stage')],inputs=['plan','layout','runtime-stage']),dict(id='original-authority',run=['{py}',SA.WORKER,SA.SOURCE],makes=[SA.declaration(SA.SOURCE,'authority')],inputs=['raw','story','reading'])]
+                project={'stages':stages};A={i:a for i,(_,a) in rec.items()}
+                def up(i):
+                    out=set()
+                    for p in A[i]['parents']:out.add(p['id']);out.update(up(p['id']))
+                    return out
+                m=NS(d=dict(artifacts=A,source=dict(event=r['source_event'],scope={},origin='original-typed-story')),source_ok=lambda:True,source_scope=lambda:{'identity':'inert-control'},_upstream=up);c=NS(root=ROOT,project=project,m=m);selected=['story','plan','stage','motion','camera','picture','directives','authority']
+                # Explicit isolated permissions mock. OP numeric replay is
+                # independently executed above; signature claims are NOT made.
+                with patch.object(SP.MA,'stage_scope',side_effect=lambda *a,**k:nullcontext()),patch.object(SP.MA,'active'),patch.object(OP,'gate',return_value=[{'verdict':'PASS'}]),patch.object(SA,'gate',return_value=[{'verdict':'PASS'}]),patch.object(NLA.PC,'approved'):
+                    req=NLA.request(m,c,rec,selected,[]);ctx,C,values,clock,units,first,shots,_,_,_,by=NLA.numeric_context(m,c,rec,selected,[])
+                    self.assertEqual(req['context']['story'],si);self.assertEqual(req['source_projection']['runtime'],runtime);self.assertEqual(req['source_projection']['global_native_range'],r['local_native_range']);self.assertEqual(set(units),set(r['source_units']));self.assertEqual(values['story'],P['source']);self.assertEqual(clock.terminal_i,r['local_native_range'][1]-r['local_native_range'][0]);self.assertFalse(req['production_release']);self.assertFalse(by)
+                    self.assertNotEqual(values['story'],src);self.assertEqual({u['id'] for u in req['obligations']['units']},set(first))
+                    # Legacy direct global source path cannot replace exact local ancestry.
+                    refs={'parents':[dict(id=i) for i in selected]}
+                    self.assertRaises(ValueError,SP.context,{'context':C},rec,refs,native_story=True)
+                    foreign=next(u['id'] for u in src['units'] if u['id'] not in units);self.assertNotIn(foreign,first)
+                    # Actual source-ledger context path, independent upstream
+                    # gate standing mocked explicitly. Global evidence stays
+                    # selected while exact native local clock is rederived.
+                    packet=dict(context=C,reading=ri,project_identity='inert-control');ledger={'parents':[dict(id=i) for i in selected+['reading']]}
+                    with patch.object(SN,'source_gate',return_value=[{'verdict':'PASS'}]),patch.object(SN,'reading_gate',return_value=[{'verdict':'PASS'}]):
+                        rid,projection=SP.native_context(c,m,rec,ledger,packet);self.assertEqual(rid,'reading');self.assertEqual(projection['story'],P['source']);self.assertRaises(ValueError,SP.native_context,c,m,rec,{'parents':ledger['parents'][:-1]},packet)
+                    # Actual art source reference helper used by derive;
+                    # exact original authorized raw root not projection bytes.
+                    rqpin=put('request','background-layout-authoring-request',req,selected);A['request']=rec['request'][1];put('layout','background-layout',{'format':'background-layout-1'},['request']);A['layout']=rec['layout'][1]
+                    proof={'ledger':{'source_projection':req['source_projection'],'context':req['context']}};unit=r['source_units'][0];actual=EJ.local_original_art_reference(m,rec,'layout',proof,'request',au,NLA.data(rec,'authority'),unit);self.assertEqual(actual,[SP.pin(rec['raw'][1])]);self.assertRaises(ValueError,EJ.local_original_art_reference,m,rec,'layout',proof,'request',au,NLA.data(rec,'authority'),foreign)
+                    alias=NLA.data(rec,'authority');alias['source']=si;self.assertRaises(ValueError,EJ.local_original_art_reference,m,rec,'layout',proof,'request',au,alias,unit)
+                    for fault in ('source','scene-clock','unit','runtime','authority','draft','producer'):
+                        bad=copy.deepcopy(req['source_projection']);bad['story']=P['source'];old=copy.deepcopy(rec['authority'][1]);oldp=stages[0]['run'][:]
+                        if fault=='source':bad['source']['sha256']='f'*64
+                        elif fault=='scene-clock':bad['global_native_range'][1]+=1
+                        elif fault=='unit':bad['source_units'].append(foreign)
+                        elif fault=='runtime':bad['runtime']['fp']='e'*64
+                        if fault in ('source','scene-clock','unit','runtime'):
+                            with self.subTest(fault=fault):self.assertRaises(ValueError,SP.local_context,{'context':C},rec,refs,bad)
+                        elif fault=='producer':
+                            stages[0]['run']=['{py}','fake.py','fake'];self.assertRaises(ValueError,NLA.request,m,c,rec,selected,[]);stages[0]['run']=oldp
+                        elif fault=='draft':
+                            rec['authority'][1]['draft']=True;self.assertRaises(ValueError,NLA.request,m,c,rec,selected,[]);rec['authority'][1]['draft']=False
+                        else:
+                            rec['authority'][1]['kind']='original-story-source-record';self.assertRaises(ValueError,NLA.request,m,c,rec,selected,[]);rec['authority'][1]['kind']=old['kind']
+    def test_exact_static_local_layout_roles(self):
+        from studio import run as RUN
+        stages=[dict(id='authority',run=['{py}',SA.WORKER,SA.SOURCE],inputs=['raw','story','reading'],makes=[SA.declaration(SA.SOURCE,'authority')]),dict(id='plan',run=['{py}',OP.WORKER,OP.MODE],inputs=['runtime'],makes=[OP.declaration('plan')]),dict(id='stage',run=['{py}',OG.WORKER,OG.STAGE],inputs=['plan','layout','runtime-stage'],makes=[OG.declaration(OG.STAGE,'stage')])]
+        for k,i in [('story-source','story'),('motion','motion'),('camera','camera'),('picture-plan','picture'),('world-directives','directives')]:stages.append(dict(id=i,makes=[dict(id=i,kind=k,path=i+'.json')]))
+        ids=[o['id'] for st in stages for o in st['makes']];st=dict(id='nla',run=['{py}',NLA.WORKER,NLA.REQUEST],needs=[x['id'] for x in stages],inputs=ids,makes=[NLA.declaration(NLA.REQUEST,'nla')]);self.assertTrue(RUN.native_layout_source_inputs(st,stages,ids,ROOT))
+        for fault in ('plan','stage','authority','origin','draft'):
+            bad=copy.deepcopy(stages)
+            if fault=='plan':bad[1]['run']=['{py}','other.py','other']
+            elif fault=='stage':bad[2]['inputs'][0]='foreign-plan'
+            elif fault=='authority':bad[0]['run']=['{py}','other.py','other']
+            elif fault=='origin':bad[0]['makes'][0]['kind']='original-story-source-record'
+            else:bad[1]['diagnostic']=True
+            self.assertRaises(ValueError,RUN.native_layout_source_inputs,st,bad,ids,ROOT)
+    def test_no_local_scope_before_tree(self):
+        op=dict(id='ordinary-plan',run=['{py}',OP.WORKER,OP.MODE],makes=[OP.declaration('plan')]);m=NS(d={'artifacts':{'plan':{}}},_upstream=lambda i:set())
+        with patch.object(SP.MA,'stage_scope',side_effect=SP.MA.Refused('no private scope')),patch.object(NLA.CW,'selected_tree',side_effect=AssertionError('unexpected private read')) as read:
+            self.assertRaises(ValueError,NLA.stage,m,ROOT,{'stages':[op]},['plan'],[],None,NLA.declaration(NLA.REQUEST,'x'),mode=NLA.REQUEST,code_only=False);read.assert_not_called()
+if __name__=='__main__':unittest.main(verbosity=2)

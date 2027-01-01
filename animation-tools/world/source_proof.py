@@ -14,13 +14,14 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'world')]
 from manifest import Manifest
+from studio import media_authority as MA
 from assets import pack_gate as PG
 from finish import cel_on_record as CEL
 from plan import schema as PLAN
 from world import plan_world as PW,wind_adapter as WIND
 from grey3d.motion3_clock import MotionClock,export_rate
 
-RULES='world-source-6'
+RULES='world-source-7'
 FORMAT='world-source-evidence-1';NATIVE_FORMAT='world-source-evidence-2'
 MODE='world-source-evidence-adopt';WORKER='world/source_proof.py';PATH='world-source-evidence.json'
 KIND='world-source-evidence'
@@ -96,26 +97,28 @@ def data_format(a,rec,fmt,kinds=None):
     need(len(found)==1,'exact one direct '+fmt+' data input required')
     return found[0]
 
-def context(ledger,rec,a,*,native_story=False):
+def context_values_inputs(ledger,rec,a,*,native_story=False):
     C=ledger['context'];need(set(C) in ({'story','plan','stage'},{'story','plan','stage','motion'}),'bad source context fields')
     values={}
     for role,kinds in (('story',{'story-source'} if native_story else {'data'}),('plan',{'plan-2'}),('stage',{'stage'}),('motion',{'motion'})):
         if role not in C:continue
         p,b=selected(rec,C[role],kinds,role);require_direct(a,[b['id']],'ledger context');values[role]=CEL.read(p)
+    return C,values
+
+def numeric_context_values(values):
+    """Shared source/native clock math. Actual registered ancestry is
+    established by context or local_context, never by this numeric helper."""
     story,P,S=values['story'],values['plan'],values['stage']
     need(story.get('format')=='story-source-1' and story.get('sha256')==PLAN.sha(story['units']),'story source semantic seal invalid')
     need(P.get('format')=='plan-2' and P.get('plan_sha256')==PLAN.sha({k:v for k,v in P.items() if k!='plan_sha256'})
          and same(P.get('source'),story),'plan is not exact current registered story source')
     need(S.get('format')=='stage-1' and (S.get('source') or {}).get('plan_sha256')==P['plan_sha256'],'stage differs from source plan')
-    require_direct(rec[C['plan']['id']][1],[C['story']['id']],'plan story')
-    require_direct(rec[C['stage']['id']][1],[C['plan']['id']],'stage plan')
     clock=MotionClock(S['hz'],S['samples_n']);rate=export_rate(P['timing']['hz']);step=clock.hz/rate
     need(step.denominator==1 and P['timing']['frames']*step==clock.terminal_i,'source/native clock mismatch')
     step=int(step)
     if 'motion' in values:
         M=values['motion'];need(M.get('format')=='motion-3' and M.get('basis')=='rh-yup-m' and MotionClock.from_motion(M)==clock,'native context motion clock differs')
         need((M.get('parents') or {}).get('stage')==hashlib.sha256(json.dumps(S,sort_keys=True,separators=(',',':')).encode()).hexdigest(),'native context motion stage differs')
-        require_direct(rec[C['motion']['id']][1],[C['stage']['id']],'motion stage')
     units=story['units'];by={u['id']:u for u in units}
     need(len(by)==len(units) and all(isinstance(u.get('text'),str) for u in units),'invalid story source unit roster')
     omitted={r['unit'] for r in P.get('excluded',[]) if 'unit' in r}|{r['unit'] for r in story.get('excluded',[]) if 'unit' in r}
@@ -139,6 +142,71 @@ def context(ledger,rec,a,*,native_story=False):
     for u,v in onset.items():first[u]=max(first[u],v)
     need([(q['id'],q['i']) for q in S['shots']]==[(q['id'],[v*step for v in q['f']]) for q in P['shots']],'stage shot scope differs from source plan')
     return values,clock,by,first,shots
+
+
+def native_dependencies(C,rec):
+    require_direct(rec[C['stage']['id']][1],[C['plan']['id']],'stage plan')
+    if 'motion' in C:require_direct(rec[C['motion']['id']][1],[C['stage']['id']],'motion stage')
+
+def context(ledger,rec,a,*,native_story=False):
+    C,values=context_values_inputs(ledger,rec,a,native_story=native_story)
+    require_direct(rec[C['plan']['id']][1],[C['story']['id']],'plan story')
+    native_dependencies(C,rec)
+    return numeric_context_values(values)
+
+def local_plan_record(rec,pi):
+    from motion import scene_runtime as RT
+    from finish import production_cels as PC
+    ids=[i for i in PC.selected(rec[pi][1]) if rec[i][1]['kind']!='code']
+    return len(ids)==1 and rec[ids[0]][1]['kind']==RT.PLAN
+
+def require_local_scope(m,project,ids):
+    """A local projection's private source gate must be in the actual signed
+    project scope before a downstream selected tree is opened. No media
+    authority is added to legacy single-source paths."""
+    from studio import scene_ordinary_plan as OP,media_authority as MA
+    producers=[o['id'] for st in project.get('stages',[]) if st.get('run')==['{py}',OP.WORKER,OP.MODE] for o in st.get('makes',[])]
+    if not producers:return
+    selected_ids=set(ids)
+    for i in ids:
+        if i in m.d['artifacts']:selected_ids.update(m._upstream(i))
+    local=[i for i in producers if i in selected_ids]
+    if local:
+        need(len(local)==1,'ambiguous source-local ordinary plan ancestry')
+        with MA.stage_scope(m,project,OP.MODE,OP.declaration(local[0])):MA.active(OP.MODE)
+
+def local_projection(c,m,rec,pi,si,ri=None):
+    """Actual exact approved ordinary original source-local plan. The
+    projected local story is never registered as a separate live source.
+    Return exact runtime pins and local source only after current gate replay.
+    """
+    from motion import scene_runtime as RT
+    from studio import scene_ordinary_plan as OP,media_authority as MA
+    from finish import production_cels as PC
+    from gateset import Ctx
+    need(local_plan_record(rec,pi) and rec[pi][1]['draft'] is False,'current exact ordinary source-local plan required')
+    a=rec[pi][1];rid=next(i for i in PC.selected(a) if rec[i][1]['kind']==RT.PLAN)
+    hits=[st for st in c.project.get('stages',[]) if st.get('run')==['{py}',OP.WORKER,OP.MODE] and st.get('makes')==[OP.declaration(pi)]]
+    need(len(hits)==1 and not hits[0].get('diagnostic'),'generic or foreign source-local plan producer refused')
+    with MA.stage_scope(m,c.project,OP.MODE,OP.declaration(pi)):
+        F=OP.gate(Ctx(c.root,c.project,rec[pi][0],m=m,id=pi));wait_native(bool(F) and not any(x['verdict'] in ('FAIL','NEEDS REVIEW') for x in F),'current exact source-local plan replay held')
+        d=RT.read(rec,rid);r=d['scope'];r0=r['reading']['id'];need(si==r['source']['id'] and (ri is None or ri==r0) and r['source']==PC.pin(rec[si][1]) and r['reading']==PC.pin(rec[r0][1]) and r['source_event']==m.d['source']['event'],'foreign actual original source/reader or grant in local projection')
+        P=CEL.read(rec[pi][0]);original=CEL.read(rec[si][0]);local=r['projection_source'];need(P==r['plan'] and P['source']==local,'current local projected source or plan differs')
+        ensure_subset(original,local,r['source_units'])
+        return dict(runtime=PC.pin(rec[rid][1]),source=PC.pin(rec[si][1]),reading=PC.pin(rec[r0][1]),source_event=r['source_event'],scene=r['scene'],global_frames=r['global_frames'],global_native_range=r['local_native_range'],source_units=r['source_units'],story=local)
+
+def ensure_subset(original,local,units):
+    # Original unit IDs, bytes/offset/span metadata, and order retained. No
+    # foreign source unit or edited textual alias can justify a local claim.
+    need(original.get('format')==local.get('format')=='story-source-1' and original['sha256']==PLAN.sha(original['units']) and local['sha256']==PLAN.sha(local['units']),'stale source or projected source seal')
+    U={u['id']:u for u in original['units']};need(len(U)==len(original['units']) and units==[u['id'] for u in local['units']] and len(set(units))==len(units) and [u for u in U if u in set(units)]==units and local['units']==[U[u] for u in units],'foreign/reordered/altered exact original source unit projection')
+
+def local_context(ledger,rec,a,projection):
+    C,values=context_values_inputs(ledger,rec,a,native_story=True)
+    need(C['story']==projection['source'] and projection['runtime']['id'] in rec and pin(rec[projection['runtime']['id']][1])==projection['runtime'] and direct(rec[C['plan']['id']][1],projection['runtime']['id']), 'wrong exact selected source-local runtime projection')
+    need(values['plan']['source']==projection['story'],'foreign projected local plan source')
+    ensure_subset(values['story'],projection['story'],projection['source_units']);values['story']=projection['story'];native_dependencies(C,rec)
+    out=numeric_context_values(values);clock=out[1];lo,hi=projection['global_native_range'];need(hi-lo==clock.terminal_i,'local native clock differs from exact original scene interval');return out
 
 def scoped(v,span,end):
     if isinstance(v,dict) and 'i' in v:
@@ -290,12 +358,15 @@ def native_context(c,m,rec,a,d):
     from finish import production_cels as PC
     from gateset import Ctx
     C=d['context'];p=C['plan']['id'];st=C['story']['id']
-    need(all(z.get('draft') is False for _,z in rec.values()),'draft lineage cannot supply native source proof')
+    require_local_scope(m,c.project,[p]);need(all(z.get('draft') is False for _,z in rec.values()),'draft lineage cannot supply native source proof')
     wait_native(m.source_ok(),'current signed owner source grant required')
     need(d['project_identity']==m.source_scope()['identity'],'native source ledger from foreign physical project scope')
     _,r=selected(rec,d['reading'],{SN.READING},'canonical independent reading')
-    ri=r['id'];need(direct(a,ri) and direct(rec[p][1],ri) and direct(r,st),'native source ledger reading not exact selected plan/normalized source ancestor')
-    need([i for i in PC.selected(rec[p][1]) if rec[i][1]['kind']==SN.SOURCE]==[st] and [i for i in PC.selected(rec[p][1]) if rec[i][1]['kind']==SN.READING]==[ri],'native plan has foreign or ambiguous selected source/reading')
+    ri=r['id'];need(direct(a,ri) and direct(r,st),'native source ledger reading not exact selected normalized source ancestor')
+    projection=local_projection(c,m,rec,p,st,ri) if local_plan_record(rec,p) else None
+    if projection is None:
+        need(direct(rec[p][1],ri),'native source ledger reading not exact selected plan ancestor')
+        need([i for i in PC.selected(rec[p][1]) if rec[i][1]['kind']==SN.SOURCE]==[st] and [i for i in PC.selected(rec[p][1]) if rec[i][1]['kind']==SN.READING]==[ri],'native plan has foreign or ambiguous selected source/reading')
     # Raw and independent reader accountability are rederived by existing
     # actual normalizer gates; current whole plan/stage/motion witnesses remain
     # mandatory. A byte-identical raw data alias is not a story-source.
@@ -304,7 +375,7 @@ def native_context(c,m,rec,a,d):
     for i,fn in ((st,SN.source_gate),(ri,SN.reading_gate)):
         f=fn(Ctx(c.root,c.project,rec[i][0],m=m,id=i))
         need(f and all(q['verdict']=='PASS' for q in f),'actual independent normalized source/reading replay failed '+i)
-    return ri
+    return ri,projection
 
 def wait_native(ok,msg):
     if not ok:raise Hold(msg)
@@ -316,17 +387,17 @@ def inspect_ledger(c,m,rec,a,d,packet=None):
     # Never select legacy raw-alias path for a canonical typed plan, even if
     # a data file contains byte-identical normalized story JSON.
     pi=d['context']['plan']['id'];planrec=rec[pi][1]
-    is_native=any(rec[j['id']][1]['kind'] in ('story-source','story-reading') for j in planrec['parents'])
+    is_native=local_plan_record(rec,pi) or any(rec[j['id']][1]['kind'] in ('story-source','story-reading') for j in planrec['parents'])
     need(native==is_native,'canonical typed plan requires native source ledger and exact normalized story/reading, legacy data alias refused')
-    reading=None
+    reading=None;projection=None
     if native:
         need(packet is not None and a.get('draft') is False,'native source proof requires distinct ordinary signed packet adoption')
         _,pr=selected(rec,pin(rec[packet][1]),{'data'},'independent signed packet')
         need(direct(a,packet) and CEL.read(rec[packet][0])==d,'native source proof packet differs')
-        reading=native_context(c,m,rec,a,d)
+        reading,projection=native_context(c,m,rec,a,d)
     rawpath,rawa=selected(rec,d['raw'],{'data','wind-source','wind-contract','wind-authoring'},'raw authored target')
     require_direct(a,[rawa['id']],'raw authored candidate')
-    payload=CEL.read(rawpath);values,clock,by,first,shots=context(d,rec,a,native_story=native);P=values['plan'];S=values['stage']
+    payload=CEL.read(rawpath);values,clock,by,first,shots=(local_context(d,rec,a,projection) if projection is not None else context(d,rec,a,native_story=native));P=values['plan'];S=values['stage']
     need(payload.get('format') in ROOTFIELDS,'unsupported source ledger target')
     if payload['format']=='world-directives-1':
         need(payload.get('plan_sha256')==d['context']['plan']['sha256'] and payload.get('stage_sha256')==d['context']['stage']['sha256'],'authored directive plan/stage hash differs')
@@ -457,7 +528,7 @@ def exact_wsp_guards(m,rec,selected,guards):
 def ledger_inspect(c):
     from studio import source_normalization as SN
     from finish import production_cels as PC
-    m,rec,a,p=assert_live(c,KIND);d=CEL.read(p);packet=None
+    require_local_scope(c.m,c.project,[c.id]);m,rec,a,p=assert_live(c,KIND);d=CEL.read(p);packet=None
     if d.get('format')==NATIVE_FORMAT:
         st=stage_declared(c,a);s=PC.selected(a)
         need(set(st['inputs'])=={i for i in s if rec[i][1]['kind']!='code'} ,'native WSP direct scope/guard mismatch')
@@ -481,7 +552,7 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
     if code_only:
         need(output is None,'code-only cannot write source ledger');return dict(mode=mode,production_release=False)
     need(RO.matches(declared,declaration(mode,declared['id'])),'wrong native WSP output declaration')
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
+    require_local_scope(m,project,selected_ids);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
     st=stage_declared(c,declared);need(set(st['inputs'])=={i for i in selected_ids if rec[i][1]['kind']!='code'} ,'wrong exact native WSP selected roles')
     exact_wsp_guards(live,rec,selected_ids,guards)
     PC.approved(c,live,[*selected_ids,*guards]);packet=packet_input(rec,selected_ids);raw=Path(rec[packet][0]).read_bytes();d=CEL.read(rec[packet][0])
@@ -589,7 +660,7 @@ def row(c,r,v,msg,units,kind='measured'):
 def result(c,mode):
     from finish import production_cels as PC
     try:
-        qualified=False;wind_qualified=False
+        require_local_scope(c.m,c.project,[c.id]);qualified=False;wind_qualified=False
         if mode=='ledger':out=ledger_inspect(c)
         else:
             m,rec,a,p=assert_live(c)
@@ -617,7 +688,7 @@ def result(c,mode):
         if mode!='ledger' and c.m.d['artifacts'][c.id]['kind'] in (set(DERIVED)|{'wind-field'}) and not (qualified or wind_qualified):
             rows.append(row(c,'WSP-02','NEEDS REVIEW','derived diagnostic compiler/field: source provenance is not measured physical or visual approval',[c.id],'declared'))
         return rows
-    except (Hold,PC.Hold) as e:return [row(c,'WSP-01','NEEDS REVIEW',str(e),[c.id],'declared')]
+    except (Hold,PC.Hold,MA.Refused) as e:return [row(c,'WSP-01','NEEDS REVIEW',str(e),[c.id],'declared')]
     except (Exception,SystemExit) as e:return [row(c,'WSP-01','FAIL',str(e),[c.id])]
 def ledger_gate(c):return result(c,'ledger')
 def gate(c):return result(c,'target')
