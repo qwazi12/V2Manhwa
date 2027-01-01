@@ -9,7 +9,7 @@ from finish import sound_editorial as E,reviewed_sound as RS,sound_event_reuse a
 from world import record_worker as REC
 from narration import align as AL,source_review as SR
 from studio.manifest import Manifest
-RULES='source-acoustic-coverage-3'
+RULES='source-acoustic-coverage-4'
 # Additional source-language evidence, not an automatic sound classifier.
 # E already preserves familiar explicit acoustic vocabulary; preserve omitted
 # material/ambient words without duplicating exact spans or asserting sound.

@@ -8,7 +8,7 @@ from finish import sound_editorial as E,reviewed_sound as RS,sound_master as SM
 from world import record_worker as REC
 from studio.manifest import Manifest
 from fractions import Fraction
-RULES='novel-acoustic-work-1'
+RULES='novel-acoustic-work-2'
 OWNER='novel-acoustic-intent';REVIEW='novel-acoustic-review'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -30,6 +30,10 @@ def wind_candidate(ed,sp,e):
     hit=w['cue_links'][0];i=hit['cue'];qs=[q for q in ed['cues'] if q['id']==i];native=[q for q in sp['cues'] if q['id']==i]
     if len(qs)!=1 or len(native)!=1:return None
     q=qs[0];n=native[0];scope=hit['scope']
+    beds=[b for b in ed['wind_timing'].get('bed_coverage',[]) if b['cue']==i]
+    if len(beds)!=1:return None
+    bed=beds[0];parts=bed['fragments']
+    if not bed['fully_source_bound'] or bed['samples']!=q['samples'] or len(parts)!=1 or parts[0]['samples']!=q['samples'] or parts[0]['source_event_ids']!=[e['id']] or parts[0]['status']!='EXACT_MODEL_SOURCE_FRAGMENT_NOT_ACOUSTIC':return None
     others=[x for x in ed['wind_timing']['source_links'] if any(h['cue']==i for h in x['cue_links'])]
     # A wider persistent bed with merely an overlapping gust is not a source
     # scoped cue. No overlapping speech or new mask/envelope here.

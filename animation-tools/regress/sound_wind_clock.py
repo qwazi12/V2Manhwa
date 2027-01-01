@@ -38,7 +38,40 @@ class Cases(unittest.TestCase):
             self.assertEqual(len(s['outside_declared_voice_slots']),2)
             self.assertFalse(s['quiet_verified']);self.assertFalse(q['production_eligible'])
             self.assertGreater(s['candidate_sample_window'][0],a[-2][0]['samples'][0])
-            self.assertEqual(q['unbound_bed_cues'],[])
+            self.assertEqual(q['unbound_bed_cues'],[a[-2][0]['id']])
+            self.assertEqual(q['wholly_unbound_bed_cues'],[])
+            b=q['bed_coverage'][0]
+            self.assertFalse(b['fully_source_bound']);lo,hi=s['candidate_sample_window'];start,end=b['samples']
+            self.assertEqual([x['samples'] for x in b['fragments']],[[start,lo],[lo,hi],[hi,end]])
+            self.assertEqual([x['source_event_ids'] for x in b['fragments']],[[],[r['source_event']],[]])
+            self.assertTrue(all(not x['scheduled'] and x['continuous_bed_no_restart'] for x in b['fragments']))
+    def test_multiple_source_gusts_single_persistent_bed(self):
+        for text in ('A guard waits in a yard. The wind blows. The wind gusts.',
+                     'A sailor waits on a deck. The wind gusts. The wind blows.'):
+            src=story.text_source(text);reading=story.OfflineReader().read(src);p=planner.make(src,seconds=6)
+            _,events,actions,_=SSE.event_map(src,p,reading);M,_=fixture(120,6,wind=False,moving=False)
+            gusts=[e for e in events.values() if e['verb']=='gust'];self.assertEqual(len(gusts),2)
+            spans=[];ev=[];changes=[];cursor=0;scopes=[]
+            for j,e in enumerate(gusts):
+                T=p['timing']['actions'][actions[e['id']]['id']];a=T['effect']*5;b=a+4
+                self.assertLess(cursor,a);self.assertLessEqual(b,T['f'][1]*5)
+                spans.extend([span('prior'+str(j),cursor,a,1),span('rise'+str(j),a+1,b-1,4)])
+                eid='gust'+str(j);ev.append(dict(id=eid,kind='gust',i=[a,b],source=e['quote'],reason='numeric author candidate'))
+                changes.extend([dict(at_i=a+1,event_id=eid,source='rise'),dict(at_i=b,event_id=eid,source='settle')]);cursor=b;scopes.append([a,b])
+            spans.append(span('tail',cursor,M['samples_n']-1,1))
+            raw,wp,c=pin(M,dict(format='wind-1',spans=spans),metadata=dict(events=ev,gusts=changes));field=WA.adapt(M,raw,wp,c)
+            C=W.MotionClock.from_motion(M);cues=[dict(id='wind:'+r['id'],kind='wind',cause=dict(type='wind',id=r['id']),samples=[W.sample(C,i) for i in r['i']]) for r in E.SP.wind_beds(field)]
+            self.assertEqual(len(cues),1);out=W.wind_source_links(p,M,events,actions,field,cues,[])
+            row=out['bed_coverage'][0];parts=row['fragments'];self.assertEqual(len(parts),5)
+            self.assertEqual([x['source_event_ids'] for x in parts],[[],[gusts[0]['id']],[],[gusts[1]['id']],[]])
+            self.assertEqual(out['unbound_bed_cues'],[cues[0]['id']]);self.assertFalse(row['fully_source_bound'])
+            self.assertTrue(all(parts[j]['samples'][1]==parts[j+1]['samples'][0] for j in range(len(parts)-1)))
+            # Wrong quote leaves the second occurrence and the tail held,
+            # not silently owned by first gust merely sharing the bed ID.
+            bad=copy.deepcopy(ev);bad[1]['source']='unrelated source transition'
+            raw,wp,ct=pin(M,dict(format='wind-1',spans=spans),metadata=dict(events=bad,gusts=changes));wrong=W.wind_source_links(p,M,events,actions,WA.adapt(M,raw,wp,ct),cues,[])
+            self.assertEqual([x['source_event_ids'] for x in wrong['bed_coverage'][0]['fragments']],[[],[gusts[0]['id']],[]])
+            self.assertEqual(wrong['unbound_bed_cues'],[cues[0]['id']])
     def test_overlapping_wrong_source_clock_does_not_link(self):
         for fault in ('quote','early','late','repeat'):
             q=W.wind_source_links(*control(wrong=fault));self.assertTrue(all(not r['cue_links'] for r in q['source_links']),fault)

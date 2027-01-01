@@ -10,7 +10,7 @@ import source_acoustic_coverage as AC
 class Cases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        B.Tests.setUpClass();cls.rows=[]
+        B.Tests.setUpClass();cls.rows=[];cls.wind_inputs=[]
         for p,st,m,sh,ed in B.Tests.rows:
             I=dict(format='audio-intent-1',narration='wordless',effects=True,reason='original numerical diagnostic')
             raw=E.W.canon(dict(format='wind-1',spans=[dict(id='calm',i=[0,m['samples_n']-1],speed=0.,direction=[1,0,0])]))
@@ -29,7 +29,9 @@ class Cases(unittest.TestCase):
             wc=copy.deepcopy(contract);wc.update(source=wp,events=[dict(id='authored-bed',kind='wind',i=[0,m['samples_n']-1],source='unrelated author model field',reason='numeric only')])
             w2=dict(raw=wr,pin=dict(source=wp,contract_sha256=WA.digest(wc)),contract=wc)
             sp2=E.SP.build(m,sh,w2,sk,E.W.sha(E.W.canon(m)));ed2=E.build_ledger(source,p,None,st,m,sh,I,sp2,E.W.sha(E.W.canon(m)),w2,sk)
-            cls.rows[-1]=(*cls.rows[-1],A.coverage(ed2,dict(docs,sound=sp2),source,units,events,actions,O))
+            wd=dict(docs,sound=sp2);coverage=A.coverage(ed2,wd,source,units,events,actions,O)
+            cls.wind_inputs.append((ed2,wd,coverage))
+            cls.rows[-1]=(*cls.rows[-1],coverage)
     @classmethod
     def tearDownClass(cls):B.Tests.tearDownClass()
     def test_two_actual_actor_scene_sweeps(self):
@@ -42,7 +44,23 @@ class Cases(unittest.TestCase):
             bd=wind['scene_sound_coverage'];bed=next(q for q in bd['cue_context'] if q['span_type']=='PERSISTENT_BED')
             self.assertEqual(len(bed['fragments']),len(bd['shots']));self.assertEqual(bed['fragments'][0]['role'],'ONSET_FRAGMENT');self.assertTrue(all(f['role']=='CONTINUING_BED_NO_RESTART' for f in bed['fragments'][1:]))
             self.assertIn('HOLD_UNBOUND_SOURCE_EVENT',bed['flags']);self.assertIn('REVIEW_PERSISTENT_BED_CROSS_SHOT_NO_RESTART',bed['flags']);self.assertFalse(bed['scheduled'])
+            self.assertIn('HOLD_UNBOUND_WIND_BED_FRAGMENT',bed['flags'])
+            for f in bed['fragments']:
+                self.assertEqual(f['wind_source_fragments'],[dict(samples=f['samples'],source_event_ids=[],status='HOLD_UNBOUND_SOURCE_WIND_FRAGMENT',no_new_cue=True)])
+                self.assertEqual(f['source_units_present'],[])
             print('actual scene shots',len(d['shots']),'cues',len(d['cue_context']),'cross-shot',[(c['cue'],c['fragments']) for c in d['cue_context'] if len(c['fragments'])>1])
+    def test_wind_fragment_exact_source_clock(self):
+        for ed,docs,D in self.wind_inputs:
+            args=(D['existing_acoustic_tasks'],D['context_obligations'],D['declared_narration_words'],D['declared_narration_gap_fragments'],[])
+            for fault in ('gap','phantom-owner','voice','split'):
+                e=copy.deepcopy(ed);f=e['wind_timing']['bed_coverage'][0]['fragments'][0]
+                if fault=='gap':f['samples'][0]+=1
+                elif fault=='phantom-owner':f['source_event_ids']=['foreign']
+                elif fault=='voice':f['voice_protection']['quiet_verified']=True
+                else:
+                    parts=e['wind_timing']['bed_coverage'][0]['fragments'];f['samples'][1]-=1
+                    parts.append(dict(copy.deepcopy(f),samples=[f['samples'][1],f['samples'][1]+1]))
+                with self.subTest(fault=fault),self.assertRaises(ValueError):SC.derive(e,docs,*args)
     def test_missing_cue_cut_voice_and_tail_mutations(self):
         ed,docs,D,_=self.rows[0]
         args=(D['existing_acoustic_tasks'],D['context_obligations'],D['declared_narration_words'],D['declared_narration_gap_fragments'],[])

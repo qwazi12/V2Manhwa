@@ -6,7 +6,7 @@ from fractions import Fraction
 import math
 from grey3d.motion3_clock import MotionClock,exact_index,rational
 from motion import worker as W
-RULES='sound-scene-coverage-work-4'
+RULES='sound-scene-coverage-work-5'
 RATE=48000
 
 def need(ok,msg):
@@ -37,6 +37,7 @@ def derive(ed,docs,task_rows,context_rows,word_rows,gap_rows,silence_source_rows
         need(len(e['candidate_cues'])==len(set(e['candidate_cues'])) and set(e['candidate_cues'])<=set(cues),'duplicate/phantom source event cue')
     for sid,s in slots.items():
         z=native_slots[sid];need(s['kind']==z['kind'] and s.get('speaker')==z.get('speaker') and s['samples']==list(map(sample,z['i'])) and 0<=s['samples'][0]<s['samples'][1]<=N,'missing/shifted original voice slot')
+    beds=unique(ed['wind_timing']['bed_coverage'],'cue');need(set(beds)=={k for k,c in cues.items() if c['kind']=='wind'},'missing exact wind bed source partition')
     contacts=unique(M.get('contacts',[]));surfaces=unique(M.get('surfaces',[]));placements=unique(ed['controlled_placements']);all_cues=[];causes=set()
     for k,c in cues.items():
         n=native[k];cause=n['cause'];a=sample(n['i']);b=sample(n['bed_i'][1]) if n.get('bed_i') else a+math.ceil(Fraction(str(n['source']['seconds_min']))*RATE)
@@ -52,12 +53,36 @@ def derive(ed,docs,task_rows,context_rows,word_rows,gap_rows,silence_source_rows
             sf=surfaces.get(ct['b'].get('surface'));receiver=dict(contact=ct['id'],actor=ct['a'].get('actor'),part=ct['a'].get('part'),patch=ct['a'].get('patch'),object=ct['b'].get('object'),surface=ct['b'].get('surface'),material=sf.get('material') if sf else None)
             need((sf.get('material') if sf else None)==material,'wrong exact native receiver material')
             force=dict(record=ct.get('load'),contact_kind=ct.get('contact_kind'),actual_acoustic_force=None,authority='NATIVE_LOAD_CLAIM_NOT_MEASURED_ACOUSTIC_FORCE')
+        bed=beds.get(k)
+        if bed:
+            need(bed['samples']==[a,b] and bed['fragments'],'foreign exact wind bed source scope')
+            claims=[(r['source_event'],h['scope']['candidate_sample_window']) for r in ed['wind_timing']['source_links'] for h in r['cue_links'] if h['cue']==k]
+            need(set(i for i,_ in claims)==related and all(a<=w[0]<w[1]<=b for _,w in claims),'foreign exact wind source claim')
+            boundaries=sorted({a,b,*[v for _,w in claims for v in w]})
+            need([f['samples'] for f in bed['fragments']]==[list(w) for w in zip(boundaries,boundaries[1:])],'wind source partition differs from exact claim boundaries')
+            cursor=a
+            for f in bed['fragments']:
+                lo,hi=f['samples'];need(lo==cursor<hi<=b and set(f['source_event_ids'])<=related and f['scheduled'] is False and f['continuous_bed_no_restart'] is True,'invalid exact wind source partition')
+                need(f['source_event_ids']==sorted({i for i,w in claims if w[0]<=lo<hi<=w[1]}),'wind source fragment owner differs from exact source link')
+                from finish.sound_world_events import protect_candidate_window
+                need(f['voice_protection']==protect_candidate_window([lo,hi],list(slots.values()),N),'wind fragment voice protection differs')
+                expected='EXACT_MODEL_SOURCE_FRAGMENT_NOT_ACOUSTIC' if len(f['source_event_ids'])==1 else 'HOLD_SHARED_SOURCE_WIND_FRAGMENT' if f['source_event_ids'] else 'HOLD_UNBOUND_SOURCE_WIND_FRAGMENT'
+                need(f['status']==expected and len(f['source_event_ids'])==len(set(f['source_event_ids'])),'foreign wind source partition claim')
+                cursor=hi
+            need(cursor==b and bed['fully_source_bound']==all(len(f['source_event_ids'])==1 for f in bed['fragments']),'incomplete wind bed sample partition')
         parts=[]
         for s in sh:
             x=intersect([a,b],s['samples'])
             if x:
                 role='WORLD_OR_UNKNOWN' if c.get('actor') is None else 'FOCUS' if s['focus']==c['actor'] else 'BACKGROUND_EXTRA' if c['actor'] in s['extras'] else 'OFF_CAMERA' if c['actor'] in s['off_camera'] else 'UNSPECIFIED'
-                parts.append(dict(shot=s['id'],samples=x,role='ONSET_FRAGMENT' if x[0]==a else 'CONTINUING_BED_NO_RESTART' if n.get('bed_i') else 'CONTINUING_TAIL_NOT_NEW_EVENT',planned_actor_role=role,source_units_present=[z['source']['unit'] for z in linked if z['source']['unit'] in s['source_units']]))
+                row=dict(shot=s['id'],samples=x,role='ONSET_FRAGMENT' if x[0]==a else 'CONTINUING_BED_NO_RESTART' if n.get('bed_i') else 'CONTINUING_TAIL_NOT_NEW_EVENT',planned_actor_role=role,source_units_present=[z['source']['unit'] for z in linked if z['source']['unit'] in s['source_units']])
+                if bed:
+                    f=[dict(samples=w,source_event_ids=z['source_event_ids'],status=z['status'],no_new_cue=True) for z in bed['fragments'] if (w:=intersect(x,z['samples']))]
+                    need(sum(y['samples'][1]-y['samples'][0] for y in f)==x[1]-x[0],'wind source fragment missing at cut')
+                    row['wind_source_fragments']=f
+                    ids={i for y in f for i in y['source_event_ids']}
+                    row['source_units_present']=[z['source']['unit'] for z in linked if z['id'] in ids and z['source']['unit'] in s['source_units']]
+                parts.append(row)
         inside=sum(p['samples'][1]-p['samples'][0] for p in parts);out=max(0,b-N)
         need(0<=a<=N and inside+out==b-a,'missing exact cue tail coverage')
         flags=[]
@@ -66,6 +91,8 @@ def derive(ed,docs,task_rows,context_rows,word_rows,gap_rows,silence_source_rows
         if not linked:flags.append('HOLD_UNBOUND_SOURCE_EVENT')
         elif len(linked)>1:flags.append('HOLD_SHARED_SOURCE_EVENT')
         elif b>linked[0]['sample_window'][1]:flags.append('REVIEW_PERSISTENT_BED_OUTSIDE_SOURCE_WINDOW' if n.get('bed_i') else 'REVIEW_TAIL_AFTER_SOURCE_ACTION_NO_NEW_CAUSE')
+        if bed and any(not f['source_event_ids'] for f in bed['fragments']):flags.append('HOLD_UNBOUND_WIND_BED_FRAGMENT')
+        if bed and any(len(f['source_event_ids'])>1 for f in bed['fragments']):flags.append('HOLD_SHARED_WIND_BED_FRAGMENT')
         if material in (None,'not stated','unknown','unknown material'):flags.append('HOLD_UNKNOWN_OR_UNBOUND_MATERIAL')
         if force is None or force['record'] is None or force['record'].get('claim') is None:flags.append('HOLD_NO_NATIVE_LOAD_CLAIM')
         if c['status']!='CANDIDATE_EXACT_CAUSE':flags.append('HOLD_EXISTING_EDITORIAL_CAUSE')

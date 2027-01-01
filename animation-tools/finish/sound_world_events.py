@@ -12,7 +12,7 @@ from grey3d.motion3_clock import MotionClock
 from world import prop_transport as PT,precipitation as PR,source_state_effects as SSE,motion3_air as AIR
 from plan import approach
 from motion import actions as MotionActions
-RATE=48000;RULES='sound-world-events-5'
+RATE=48000;RULES='sound-world-events-6'
 def need(ok,why):
     if not ok:raise ValueError(why)
 def sample(C,i):
@@ -192,7 +192,7 @@ def wind_source_links(plan,motion,events,actions,field,cues,slots):
     scale=exact_index(C.hz/rational(plan['timing']['hz'],positive=True),'source wind action clock')
     need(C.terminal_i==plan['timing']['frames']*scale,'source wind/native duration differs')
     F=field['provenance']['transitions'] if field is not None else dict(events=[],gusts=[],ramps=[])
-    rows=[];linked=set()
+    rows=[]
     for eid,e in events.items():
         if e['actor']!='world' or e['verb'] not in ('gust','calm'):continue
         a=actions[eid];T=plan['timing']['actions'][a['id']];effect=T['effect']*scale;lo,hi=[x*scale for x in T['f']]
@@ -237,10 +237,34 @@ def wind_source_links(plan,motion,events,actions,field,cues,slots):
                 x,y=max(sample(C,start),q['samples'][0]),min(sample(C,end),q['samples'][1])
                 if x<y:
                     selected.append(dict(cue=q['id'],scope=protect_candidate_window([x,y],slots,N)))
-                    linked.add(q['id'])
         rows.append(dict(base,field_event=ev['id'],field_scope=[start,end],cue_links=selected,
             status='HOLD_EXACT_MODEL_TRANSITION_NOT_ACOUSTIC',reason='exact authored field transition only; continuous bed not exact audible onset, no silence/rights/listening approval'))
-    return dict(source_links=rows,unbound_bed_cues=[q['id'] for q in cues if q['kind']=='wind' and q['id'] not in linked],quiet_verified=False,production_eligible=False)
+    # Whole cue ID overlap is not whole continuous-bed source ownership.
+    # Partition the existing single bed in sample space. Do not schedule any
+    # new sound, restart the bed at a cut, or invent attribution for the
+    # pre/post gust tail. Shared claims remain ambiguous rather than additive.
+    bed_coverage=[]
+    for q in cues:
+        if q['kind']!='wind':continue
+        a,b=q['samples'];need(type(a) is int and type(b) is int and 0<=a<b<=N,'invalid exact wind bed sample scope')
+        claims=[(r['source_event'],h['scope']['candidate_sample_window']) for r in rows for h in r['cue_links'] if h['cue']==q['id']]
+        need(all(a<=w[0]<w[1]<=b for _,w in claims),'wind source fragment outside existing bed')
+        boundaries=sorted({a,b,*[v for _,w in claims for v in w]})
+        fragments=[]
+        for x,y in zip(boundaries,boundaries[1:]):
+            owners=sorted({event for event,w in claims if w[0]<=x<y<=w[1]})
+            fragments.append(dict(samples=[x,y],source_event_ids=owners,
+              status='EXACT_MODEL_SOURCE_FRAGMENT_NOT_ACOUSTIC' if len(owners)==1 else 'HOLD_SHARED_SOURCE_WIND_FRAGMENT' if owners else 'HOLD_UNBOUND_SOURCE_WIND_FRAGMENT',
+              voice_protection=protect_candidate_window([x,y],slots,N),continuous_bed_no_restart=True,scheduled=False))
+        need(sum(z['samples'][1]-z['samples'][0] for z in fragments)==b-a,'incomplete exact continuous wind bed source partition')
+        bed_coverage.append(dict(cue=q['id'],samples=[a,b],fragments=fragments,
+             fully_source_bound=all(len(z['source_event_ids'])==1 for z in fragments),
+             quiet_verified=False,production_eligible=False))
+    return dict(source_links=rows,bed_coverage=bed_coverage,
+         unbound_bed_cues=[x['cue'] for x in bed_coverage if any(not z['source_event_ids'] for z in x['fragments'])],
+         wholly_unbound_bed_cues=[x['cue'] for x in bed_coverage if all(not z['source_event_ids'] for z in x['fragments'])],
+         ambiguous_bed_cues=[x['cue'] for x in bed_coverage if any(len(z['source_event_ids'])>1 for z in x['fragments'])],
+         quiet_verified=False,production_eligible=False)
 
 def grounded_landings(plan,stage,motion,events,actions,skeletons):
     """Exact bounded stationary two-foot model; no actual acoustic event.
