@@ -103,6 +103,37 @@ class FrozenClosure:
             todo.extend(reversed(children))
         self.verify()
         return seen
+    def walk_many(self,paths,*,hashes=False,ignore_syntax=False):
+        """One fresh multi-entry analysis, same per-entry traversal order.
+        Memoize first-read immutable child lists only within this invocation;
+        verify every recorded source/probe/stamp before exposing any result.
+        Existing walk() calls keep their own independent verification.
+        """
+        if self.sources or self.probes or self.resolved:
+            raise ValueError('multi-entry traversal requires a fresh closure')
+        children={};out=[]
+        for path in paths:
+            seen={};todo=[Path(path)]
+            while todo:
+                p=self.resolve(todo.pop())
+                if p in seen:continue
+                if p not in children:
+                    # Input files were selected by the caller; missing root or
+                    # resolved candidates are never silently skipped here.
+                    if not p.is_file() or p.suffix!='.py':
+                        raise ClosureChanged(f'{p}: selected script disappeared during multi-entry closure')
+                    before=_stamp(p);raw=p.read_bytes();h=hashlib.sha256(raw).hexdigest()
+                    if _stamp(p)!=before:raise ClosureChanged(f'{p}: script changed during closure read')
+                    self.sources[p]=(before,h)
+                    try:children[p]=self.children(p,raw)
+                    except SyntaxError:
+                        if not ignore_syntax:raise
+                        children[p]=[]
+                seen[p]=self.sources[p][1] if hashes else 1
+                todo.extend(reversed(children[p]))
+            out.append(seen)
+        self.verify()
+        return out
     def verify(self):
         if _dirs(self.root,self.skip)!=self.dirs:raise ClosureChanged('import search directories changed during closure')
         for p,q in self.probes.items():

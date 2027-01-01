@@ -32,7 +32,7 @@ def actual_paths(project,home):
     """Same static code closure and source ID convention as the real runner.
     No registration or commands; absent code/source remains an explicit hold.
     """
-    sources={};codes={};expected={};issues={}
+    sources={};codes={};expected={};issues={};entries=[]
     def add(i,p,k,h):
         old=expected.get(i)
         need(old is None or old[:2]==(p,k) and (old[2] is None or h is None or old[2]==h),'colliding source/code artifact identity '+i)
@@ -43,19 +43,24 @@ def actual_paths(project,home):
             rows=PC.source_outputs(s,home,PL.POLICY,RUN.R);sources[sid]=[r['id'] for r in rows]
             for r in rows:add(r['id'],Path(r['path']).resolve(),r['kind'],r.get('hash'))
         else:
-            cwd=RUN.R/s.get('cwd','.');ids=[];entries=[]
+            cwd=RUN.R/s.get('cwd','.');code_entries=[]
             for x in s['run'][1:]:
                 if any(k in x for k in ('{stage}','{out}','{inputs}')):continue
                 p=Path(x.replace('{root}',str(RUN.R)).replace('{py}',sys.executable));p=p if p.is_absolute() else cwd/p
                 if p.suffix!='.py':continue
                 if not RUN.inside(p,(RUN.R,home)) or not p.is_file():
                     issues.setdefault(sid,[]).append('unavailable or outside exact Python entry/closure');continue
-                paths=RUN.closure(p,{})
-                entries.append(str(p.resolve()))
-                for c in paths:
-                    i=srcid(c,home);add(i,c.resolve(),'code',None);ids.append(i)
-            if not entries:issues.setdefault(sid,[]).append('no actual registered Python code closure; arbitrary command not claimable')
-            codes[sid]=list(dict.fromkeys(ids))
+                code_entries.append(p);entries.append((sid,p))
+            if not code_entries:issues.setdefault(sid,[]).append('no actual registered Python code closure; arbitrary command not claimable')
+            codes[sid]=[]
+    # One immutable multi-root closure per actual_paths call, never across
+    # freshness checks. First-read stamps/digests and positive/negative
+    # import paths are verified before any per-stage result is returned.
+    from studio.code_closure import FrozenClosure
+    for (sid,_),paths in zip(entries,FrozenClosure(RUN.R,RUN.SKIP).walk_many([p for _,p in entries],ignore_syntax=True)):
+        for c in paths:
+            i=srcid(c,home);add(i,c.resolve(),'code',None);codes[sid].append(i)
+    codes={sid:list(dict.fromkeys(ids)) for sid,ids in codes.items()}
     return sources,codes,expected,issues
 
 def configuration(p,scope_sha,project_raw,conf):
