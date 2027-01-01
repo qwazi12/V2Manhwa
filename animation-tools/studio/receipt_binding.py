@@ -95,3 +95,35 @@ def matches(st,w,files,inputs,guards):
             module(worker).direct(SimpleNamespace(d=dict(artifacts={i:dict(q,draft=False) for i,q in S.items()})),list(st['inputs']))
         return True
     except (KeyError,TypeError,ValueError,AttributeError,IndexError):return False
+
+
+# ---------------------------------------------------------------- the floor under every other metadata step
+# These statements may be absent, but a step that makes one may only say no: no metadata step releases, clears for production or spends.
+NEVER=('release','production_release','production_eligible','provider_authorized')
+
+def floor(st,w,files,inputs,guards):
+    """-> does the receipt of an in-process metadata step at least speak of this run? It has to name exactly the files the step made, by their real hashes, the
+    mode that ran and, where it lists them, the records it read. It says nothing about whether the content is right: that is the gate of each kind."""
+    try:
+        from studio import run as RUN
+        mode=RUN.coordinator_mode(st);makes={o['id']:o for o in st['makes']}
+        if mode is None or RUN.coordinator_execution(mode)!='in-process-metadata' or type(w) is not dict or len(makes)!=len(st['makes']) or set(files)!={o['path'] for o in st['makes']}:return False
+        if any(k in w and w[k] is not False for k in NEVER) or ('mode' in w and w['mode'] not in (mode,st['run'][2])):return False
+        if 'output' in w and 'outputs' in w:return False
+        if 'output' in w:rows=[w['output']]
+        elif 'outputs' in w:
+            if type(w['outputs']) is not dict or any(type(r) is not dict or r.get('id',i)!=i for i,r in w['outputs'].items()):return False
+            rows=[dict(r,id=i) for i,r in w['outputs'].items()]
+        else:rows=[dict(st['makes'][0],sha256=w.get('sha256'))] if len(makes)==1 else []
+        if len(rows)!=len(makes) or any(type(r) is not dict for r in rows) or {r.get('id') for r in rows}!=set(makes):return False
+        for r in rows:
+            o=makes[r['id']];have=files[o['path']]
+            if not {'id','kind','path','sha256'}<=set(r) or any(k in r and not same(r[k],o[k]) for k in o) or r['sha256']!=have['sha256'] or ('bytes' in r and not same(r['bytes'],have['bytes'])):return False
+        for k,given in (('selected',inputs),('guards',guards)):
+            if k in w and (type(w[k]) is not list or key(w[k])!=key(given)):return False
+        return True
+    except Exception:return False
+
+def key(rows):
+    """the records of a list whatever order a worker keeps them in, each with its version and its bytes"""
+    return sorted((r['id'],r['kind'],r['version'],r['sha256']) for r in rows)

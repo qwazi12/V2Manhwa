@@ -806,6 +806,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files']):raise ValueError('exact derived design-return receipt missing or wrong')
     if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
+    if execution=='in-process-metadata' and not RB.floor(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('metadata receipt does not speak of this run')
     if exact and (execution!=RUN.coordinator_execution(RUN.coordinator_mode(st)) or not RB.matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact worker receipt missing or wrong')
     mode=RUN.coordinator_mode(st)
     if RTREC.owns(mode) and (execution!=RTREC.EXECUTION or o['ran']!=['in-process',st['run'][1],mode] or not RTREC.matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]),A)):raise ValueError('exact private scene-runtime metadata receipt missing or wrong')
@@ -878,6 +879,7 @@ def broken(m,i,st):
     if mode==RUN.OPTICAL_REFERENCE_REQUEST_MODE and (a.get('draft') or not optical_reference_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'
     if mode in RUN.PRECIP_MODES and (not a.get('draft') or not precipitation_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact diagnostic precipitation receipt/selected/guard scope missing or wrong'
     exact=RB.owns(mode)
+    if expected=='in-process-metadata' and not RB.floor(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):return 'broken','metadata receipt does not speak of the run that made this'
     if exact and (a.get('draft') or not RB.matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact worker receipt missing or wrong'
     if expected=='in-process-visual-finish' and not exact and not visual_finish_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact visual finish receipt missing or wrong'
     if expected=='in-process-preview-visual' and not preview_visual_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact independent preview visual receipt missing or wrong'
