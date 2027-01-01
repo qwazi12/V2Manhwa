@@ -19,6 +19,7 @@ REVIEW='typed-scene-runtime-plan-review'
 PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
+ 'typed-scene-global-department-join':('studio/scene_global_department_join.py',True,('typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-runtime-acoustic-work','typed-scene-global-actor-work-roster','typed-scene-local-environment-roster')),
  REVIEW:(RT,False,()),PLAN:(RT,False,()),STAGE:(RT,False,()),
  MOTION:('motion/scene_runtime_motion.py',True,()),
  CAMERA:('motion/scene_runtime_camera.py',True,(MOTION,)),
