@@ -17,7 +17,7 @@ CHAPTER_ENV='world/chapter_environment_intrinsic.py'
 CHAPTER_PROP='world/chapter_scene_prop_intrinsic.py'
 SCENE_ORDINARY_GEOMETRY='motion/scene_ordinary_geometry.py'
 SCENE_ORDINARY_MOTION='motion/scene_ordinary_motion.py'
-MULTI_MODE_WORKERS=('film/scene_global_final_review.py','motion/chapter_scene_runtime.py','studio/chapter_scene_ordinary.py','motion/chapter_scene_local_metric.py','narration/global_narrator_production.py','finish/scene_global_audio_mix.py',SCENE_ORDINARY_MOTION,SCENE_ORDINARY_GEOMETRY,RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC,CHAPTER_PROP,CHAPTER_ENV)
+MULTI_MODE_WORKERS=('narration/chapter_scene_narration_record.py','film/scene_global_final_review.py','motion/chapter_scene_runtime.py','studio/chapter_scene_ordinary.py','motion/chapter_scene_local_metric.py','narration/global_narrator_production.py','finish/scene_global_audio_mix.py',SCENE_ORDINARY_MOTION,SCENE_ORDINARY_GEOMETRY,RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC,CHAPTER_PROP,CHAPTER_ENV)
 MOTION='typed-scene-runtime-motion-candidate'
 CAMERA='typed-scene-runtime-camera-world-candidate'
 ENV='typed-scene-local-environment-input'
@@ -47,6 +47,8 @@ SPECS={
  'approved-scene-ordinary-camera':(SCENE_ORDINARY_MOTION,False,()),
  'approved-scene-ordinary-layout':(SCENE_ORDINARY_GEOMETRY,False,()),
  'approved-scene-ordinary-stage':(SCENE_ORDINARY_GEOMETRY,False,()),
+ 'chapter-scene-narration-timing-request':('narration/chapter_scene_narration_record.py',False,()),
+ 'approved-chapter-scene-narration-timing':('narration/chapter_scene_narration_record.py',False,()),
  'approved-global-narrator-request':('narration/global_narrator_production.py',False,()),
  'approved-global-original-narrator':('narration/global_narrator_production.py',False,()),
  'chapter-global-audio-work':('finish/chapter_global_audio_work.py',True,()),

@@ -23,6 +23,8 @@ need=NRS.need
 # selected roles are independently checked below. A future/unknown mode
 # cannot opt itself into whole-source scope by choosing a label.
 GLOBAL_SOURCE_MODES={
+ 'chapter-scene-narration-timing-request':'narration/chapter_scene_narration_record.py',
+ 'approved-chapter-scene-narration-timing':'narration/chapter_scene_narration_record.py',
  'approved-global-narrator-request':'narration/global_narrator_production.py',
  'approved-global-original-narrator':'narration/global_narrator_production.py',
 }

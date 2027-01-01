@@ -1,6 +1,8 @@
 """Pure canonical chapter narrator review controls; no real PCM or signatures."""
 import copy,tempfile,unittest,sys
 from pathlib import Path
+from unittest.mock import patch
+from types import SimpleNamespace as NS
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
 from regress.chapter_scene_timing import fixture,aligned
 from narration import chapter_scene_narration_record as N,chapter_scene_timing as T
@@ -33,5 +35,24 @@ class Tests(unittest.TestCase):
                     with self.assertRaises(ValueError):N.reviewer_row(req,rp,ap,text,pcm,bad,speaker)
                 with self.assertRaises(ValueError):N.reviewer_row(req,rp,dict(ap,sha256='f'*64),text,pcm,rv,speaker)
     def test_no_private_scope(self):
-        with self.assertRaises(Exception):N.stage_metadata(None,None,None,[],[],None,N.declaration(N.NARRATOR,'narrator'),mode=N.NARRATOR,approved_media=False)
+        for mode in N.MODES:
+            with patch.object(N.TREE,'selected_tree',side_effect=AssertionError('private source access')) as tree,patch.object(N.PC,'exact',side_effect=AssertionError('private source access')) as exact,patch.object(N.SM,'read',side_effect=AssertionError('private media read')) as media:
+                c=NS(m=NS(d={'artifacts':{'x':dict(kind=mode,draft=False,version=1,sha256='a'*64,fp='b'*64,parents=[],guard_parents=[])}}),id='x',project={})
+                self.assertEqual(N.gate(c)[0]['verdict'],'NEEDS REVIEW')
+                self.assertRaises(ValueError,N.stage_metadata,c.m,None,{},[],[],None,N.declaration(mode,'x'),mode=mode,approved_media=True)
+                tree.assert_not_called();exact.assert_not_called();media.assert_not_called()
+    def test_exact_private_route_and_wrong_role(self):
+        from studio import run as RUN,department_graph as DG,media_authority as MA
+        from studio import gateset as GS
+        for mode,n in ((N.REQUEST,3),(N.NARRATOR,2)):
+            worker,dept,makes=DG.declaration(mode,'s',{'output_id':'out'})
+            self.assertEqual(worker,N.WORKER);self.assertEqual(dept,'sound')
+            st=dict(id='s',run=['{py}',worker,mode],makes=makes,inputs=['i'+str(i) for i in range(n)])
+            self.assertEqual(RUN.coordinator_mode(st),mode);self.assertIn(mode,RUN.MEDIA_MODES);self.assertIn(mode,RUN.PRIVATE_GATE_READ_MODES)
+            self.assertEqual(len(GS.ROUTES[mode]),1)
+            for changes in (dict(diagnostic=True),dict(inputs=['x']),dict(guard_inputs=['foreign'])):
+                with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,**changes))
+            with self.assertRaises(ValueError):MA.narrator_graph_before_read(dict(name='x',stages=[st]),b'{}',None,None,RUN.coordinator_mode,RUN.MEDIA_MODES)
+        self.assertFalse(N.roles(N.NARRATOR,[N.REQUEST,'data']))
+
 if __name__=='__main__':unittest.main()

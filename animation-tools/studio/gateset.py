@@ -986,3 +986,8 @@ def run_gates(m,i,policy,ctx):
 _tsgf_code=list(dict.fromkeys(ROUTES[GMUX.DECODED]['global-av-mux-decoded'][1]+[TSGF.WORKER,'film/semantic_manual_review.py','film/finished_review.py','studio/scene_runtime_receipts.py']))
 ROUTES[TSGF.REVIEW]={'global-final-playback-review':(TSGF.gate,_tsgf_code)}
 ROUTES[TSGF.COMPLETE]={'global-final-playback-complete':(TSGF.gate,_tsgf_code)}
+
+from narration import chapter_scene_narration_record as CNTR
+_cntr_code=list(dict.fromkeys([CNTR.WORKER,"narration/chapter_scene_timing.py","narration/plan_timing.py","plan/chapter_scene_native.py","plan/chapter_scene_intrinsic_metric_work.py"]+_cilm_code+ROUTES["chapter-scene-design-work-orders"]["chapter-scene-design-work"][1]+ROUTES["approved-global-narrator-request"]["global-narrator-request"][1]))
+ROUTES[CNTR.REQUEST]={"chapter-narration-timing-request":(CNTR.gate,_cntr_code)}
+ROUTES[CNTR.NARRATOR]={"chapter-narration-timing":(CNTR.gate,_cntr_code)}

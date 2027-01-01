@@ -247,6 +247,10 @@ def declaration(mode,sid,params):
         from world import scene_global_state_admission as A
         need(set(params)=={'output_id'},'exact global approved source state identity')
         return A.WORKER,'world',[A.declaration(params['output_id'])]
+    if mode in RUN.CHAPTER_NARRATOR_MODES:
+        from narration import chapter_scene_narration_record as N
+        need(set(params)=={'output_id'},'exact chapter narrator timing identity')
+        return N.WORKER,'sound',[N.declaration(mode,params['output_id'])]
     if mode in RUN.GLOBAL_NARRATOR_MODES+RUN.GLOBAL_AUDIO_MIX_MODES+(RUN.GLOBAL_AUDIO_ADMISSION_MODE,):
         from narration import global_narrator_production as N
         from finish import scene_global_audio_production as A,scene_global_audio_mix as M
@@ -1201,6 +1205,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from world import scene_global_state_admission as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact original metric work and all current ordinary state join roles required')
+        if mode in RUN.CHAPTER_NARRATOR_MODES:
+            from narration import chapter_scene_narration_record as N
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            ks=[kinds[i] for i in selected]
+            need(N.roles(mode,ks) and (mode!=N.NARRATOR or ks==[N.REQUEST,N.AUDIO]) and set(selected)==available,'exact current canonical chapter narrator roles only')
         if mode in RUN.GLOBAL_NARRATOR_MODES+RUN.GLOBAL_AUDIO_MIX_MODES+(RUN.GLOBAL_AUDIO_ADMISSION_MODE,):
             from narration import global_narrator_production as N
             from finish import scene_global_audio_production as A,scene_global_audio_mix as M

@@ -37,6 +37,9 @@ def kinds(mode,n):
         'approved-scene-global-visual-review':['approved-scene-global-visual-admission','scene-global-visual-clip','approved-scene-global-visual-master'],
         'approved-scene-global-visual-admission':['typed-scene-local-metric-work-orders']+['plan-2','motion','camera','shot-plan','native-obligation-intent','rendered','video','video','video']*n,
         'approved-scene-ordinary-plan':[R.PLAN],
+        'approved-chapter-global-source-scope':['chapter-scene-local-metric-work-orders']+['approved-chapter-scene-runtime-plan']*n+['plan-2']*n,
+        'chapter-scene-narration-timing-request':['chapter-scene-design-work-orders','audio-intent','scene-narration-alignment-metadata'],
+        'approved-chapter-scene-narration-timing':['chapter-scene-narration-timing-request','narration-source-audio'],
         'approved-global-narrator-request':['story-source','story-reading','audio-intent','scene-narration-alignment-metadata'],
         'approved-global-original-narrator':['approved-global-narrator-request','narration-source-audio'],
         'approved-scene-global-audio-admission':['story-source','story-reading','audio-intent']+['approved-scene-local-audio-intent','approved-scene-local-effects-master']*n,
@@ -116,7 +119,7 @@ class Case:
             elif mode=='chapter-local-metric-scope':q.enter_context(patch.object(self.u,'registered',return_value=fixture))
             else:q.enter_context(patch.object(self.u,'derive',return_value=fixture))
             if mode in RUN.SCENE_ORDINARY_MOTION_MODES:q.enter_context(patch.object(self.u,'refresh_authority')) # inert receipt fixture only, actual source/physical authority deliberately absent
-            if mode in ('approved-global-narrator-request','approved-global-original-narrator','approved-scene-global-audio-master'):
+            if mode in ('chapter-scene-narration-timing-request','approved-chapter-scene-narration-timing','approved-global-narrator-request','approved-global-original-narrator','approved-scene-global-audio-master'):
                 q.enter_context(patch.object(self.u,'preflight'))
             if mode=='approved-scene-global-audio-master':
                 q.enter_context(patch.object(self.u,'derive',return_value=self.u.W.canon(fixture)+b'\n'))
