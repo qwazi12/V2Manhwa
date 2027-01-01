@@ -341,7 +341,10 @@ def _scene(project, home, scene, profile, graph, bound, fixed, shared, *, local)
         if rule.mode in ('source','supplied'):
             record.update(status='EVIDENCE_REQUIRED',missing=[k],reason='exact supplied '+k+' required')
             continue
-        missing = [d for v in deps.values() for d in v if d not in bound]
+        # The factory holds the original dictionary in memory. Replay
+        # sees canonical JSON with sorted keys. Preserve semantic edge order.
+        missing = [d for key in ('inputs','guards','ancestors','any_direct','any_ancestors')
+                   for d in deps[key] if d not in bound]
         detail = _shape(row,rule,scene)
         if k in FRAMES:
             # Keep a compact deterministic roster, not thousands of paths in
