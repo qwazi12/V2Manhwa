@@ -351,7 +351,7 @@ def depth_rank_matches(st,w,files,inputs=None,guards=None):
         return kinds and kinds[0]=='renderrequest' and kinds.count('renderrequest')==1 and kinds.count(D.N.KIND)>0 and kinds.count(D.D.RASTER)>0 and set(kinds)=={'renderrequest',D.N.KIND,D.D.RASTER} and set(w)==common|{'proofs_sha256','mapping_sha256','frames'} and w['authority']=='PRIVATE_DIAGNOSTIC_RANK_LEDGER_METADATA' and type(w['frames']) is int and w['frames']>0 and all(D.MW.ishex(w[k]) for k in ('proofs_sha256','mapping_sha256'))
     except (KeyError,TypeError,ValueError,AttributeError,IndexError):return False
 
-def environment_matches(st,w,files):
+def environment_matches(st,w,files,inputs=None,guards=None):
     try:
         from render import environment_frame_plan as E,environment_rank_layers as ERL,actor_shadow as ASG
         from finish import native_effect_work as NEW,native_effect_geometry as NEG
@@ -435,6 +435,9 @@ def environment_matches(st,w,files):
         if w['format']!=E.RULES or w['mode']!=mode or w['production_eligible'] is not False or w['output']!={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']} or [p['id'] for p in w['selected']]!=st['inputs']:return False
         if mode=='environment-frame-plan':
             return st.get('diagnostic') is True and w['must_register_draft'] is True and w['authority']=='PRIVATE_ENVIRONMENT_WORK_METADATA_ONLY' and [p['kind'] for p in w['selected']] in (['renderrequest','environment-surface-package'],['renderrequest','environment-surface-package','environment-light-design']) and w['scope']=={'shot':o.get('shot'),'frames':o.get('frames'),'full':o.get('shot') in (None,'all')}
+        if mode==E.LIGHT and len(w['selected'])>=2 and w['selected'][1]['kind']=='environment-light-authoring-request':
+            from studio import chapter_light_requests as LR
+            return not st.get('diagnostic') and LR.native_receipt(st,w,files,inputs,guards)
         return mode==E.LIGHT and not st.get('diagnostic') and w['physical_light_approved'] is False and w['authority']=='SIGNED_AUTHOR_LIGHT_DESIGN_ONLY' and len(w['selected'])>=3 and [p['kind'] for p in w['selected'][:2]]==['background-layout','environment-light-intent'] and all(p['kind'] in ('panel','data','world-source-evidence') for p in w['selected'][2:]) and w['source_intent']==w['selected'][1] and type(w['states']) is int and w['states']>0
     except (KeyError,TypeError,ValueError,AttributeError,IndexError):return False
 
@@ -899,7 +902,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-render' and RUN.coordinator_mode(st)=='production-optical-render-execution' and not optical_production_execution_matches(st,worker_proof,o['files']):raise ValueError('exact production optical execution receipt missing/wrong')
     if execution=='in-process-render' and RUN.coordinator_mode(st)=='optical-candidate' and not optical_candidate_matches(st,worker_proof,o['files']):raise ValueError('exact private optical execution receipt missing or wrong')
     if execution=='in-process-depth-rank' and not depth_rank_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact private rank draft receipt missing or wrong')
-    if execution=='in-process-environment-metadata' and not environment_matches(st,worker_proof,o['files']):raise ValueError('exact environment metadata receipt missing or wrong')
+    if execution=='in-process-environment-metadata' and not environment_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact environment metadata receipt missing or wrong')
     if execution=='in-process-design-view' and not design_view_matches(st,worker_proof,o['files']):raise ValueError('exact materialized design view receipt missing or wrong')
     if execution=='in-process-component-materialization' and not component_materialization_matches(st,worker_proof,o['files']):raise ValueError('exact materialized component receipt missing or wrong')
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact derived design-return receipt missing or wrong')
@@ -1002,7 +1005,7 @@ def broken(m,i,st):
     if mode=='production-optical-render-execution' and (a.get('draft') or not optical_production_execution_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact production optical execution receipt missing/wrong'
     if mode=='optical-candidate' and (not a.get('draft') or not optical_candidate_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact private optical execution receipt missing or wrong'
     if expected=='in-process-depth-rank' and (not a.get('draft') or not depth_rank_matches(st,r.get('worker_proof'),r.get('files',{}),I,G)):return 'broken','exact private rank draft receipt missing or wrong'
-    if expected=='in-process-environment-metadata' and (bool(a.get('draft'))!=bool(st.get('diagnostic')) or not environment_matches(st,r.get('worker_proof'),r.get('files',{}))):return 'broken','exact environment metadata receipt missing or wrong'
+    if expected=='in-process-environment-metadata' and (bool(a.get('draft'))!=bool(st.get('diagnostic')) or not environment_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact environment metadata receipt missing or wrong'
     if expected=='in-process-design-view' and not design_view_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact materialized design view receipt missing or wrong'
     if expected=='in-process-component-materialization' and not component_materialization_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact materialized component receipt missing or wrong'
     if expected=='in-process-design-return' and not design_return_matches(st,r.get('worker_proof'),r.get('files',{}),I,G):return 'broken','exact derived design-return receipt missing or wrong'
