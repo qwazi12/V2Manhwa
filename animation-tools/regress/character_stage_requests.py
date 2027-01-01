@@ -40,10 +40,24 @@ class Tests(unittest.TestCase):
         return home, project, work, spec['source']['ref']['sha256']
 
     def scope(self, project, work, source):
+        bindings = {'source':['src-story']}
+        if work['source_mode']=='typed-text':
+            # The prepared project includes both preview poses at each rate.
+            # Keep these canonical bindings even when removing design stages.
+            for rate in work['rates']:
+                for pose in ('drawing','physical'):
+                    name = 'preview-request@'+str(rate)+':'+pose
+                    sid = 'src-preview-request-'+str(len(bindings)-1)
+                    stage, = [s for s in project['stages'] if s['id']==sid]
+                    self.assertEqual(stage['department'],'layout')
+                    doc = json.loads(Path(stage['files'][0]).read_bytes())
+                    self.assertEqual((doc['rate'],doc['pose']),(rate,pose))
+                    bindings[name] = [sid]
+        assigned = {sid for ids in bindings.values() for sid in ids}
         return dict(format=PC.FORMAT, project=project['name'], project_sha256=PC.digest(project),
                     source_mode=work['source_mode'], source_sha256=source, rates=work['rates'],
-                    cast=sorted(work['actors']), bindings={'source':['src-story']},
-                    auxiliary=[s['id'] for s in project['stages'] if s['id']!='src-story'], **work['profile'])
+                    cast=sorted(work['actors']), bindings=bindings,
+                    auxiliary=[s['id'] for s in project['stages'] if s['id'] not in assigned], **work['profile'])
 
     def propose(self, home, project, work, source, *, bad=False, compose=False):
         scope = self.scope(project, work, source)
