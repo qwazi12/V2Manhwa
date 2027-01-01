@@ -54,6 +54,7 @@ SUITES = {
     'production_profile_graph':'regress/production_profile_graph.py',
     'exact_syntax_cache':'regress/exact_syntax_cache.py',
     'f_prop_render_work':'regress/f_prop_render_work.py',
+    'f_prop_layer_scope':'regress/f_prop_layer_scope.py',
     'adopted_cel_identity':'regress/adopted_cel_identity.py',
     'dag_worker_runtime':'regress/dag_worker_runtime.py',
     'static_route_inventory':'regress/static_route_inventory.py',

@@ -90,6 +90,9 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.PROP_LAYER_MODE:
+        from render import prop_layer_scope as PLS
+        need(set(params)=={'output_id'},'exact prop layer scope ID required');return RUN.PROP_LAYER_WORKER,'render',[PLS.declaration(params['output_id'])]
     if mode==RUN.PROP_RENDER_MODE:
         from render import prop_render_work as PRW
         need(set(params)=={'output_id'},'exact prop render work ID required');return RUN.PROP_RENDER_WORKER,'render',[PRW.declaration(params['output_id'])]
@@ -475,6 +478,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode==RUN.PROP_LAYER_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(Counter(kinds[i] for i in selected)==Counter({'renderrequest':1,'prop-render-work':1}),'exact current prop render work and native request required')
         if mode==RUN.PROP_RENDER_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)

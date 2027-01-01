@@ -93,7 +93,7 @@ def add_metric_roles(r,*,native=False,source_mode='typed-text',optional=False,pa
     r('optical-environment-observation','visual-qc',EV.KIND,direct=(p,package_role),any_=('optical-environment-layer','optical-environment-measurement'),many=True,workers=(M.WORKER,))
     r('optical-actor-coverage','visual-qc',N.COVER,direct=(p,'picture',package_role),any_=('optical-actor-coverage-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
     r('optical-actor-depth','visual-qc',N.DEPTH,direct=(p,package_role),any_=('optical-actor-coverage','optical-actor-depth-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
-    r('optical-occlusion','visual-qc',N.KIND,direct=(p,package_role),any_=('optical-environment-observation',),many=True,workers=(M.WORKER,))
+    r('optical-occlusion','visual-qc',N.KIND,direct=(p,package_role,'prop-layer-scope') if native else (p,package_role),any_=('optical-environment-observation',),many=True,workers=(M.WORKER,))
 
 
 def add_light_roles(r,*,optional=False,package_role='optical-environment-package'):
