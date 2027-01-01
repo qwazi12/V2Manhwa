@@ -172,7 +172,7 @@ ROUTES={
  'character-sheet-recipe':{'design-recipe':(CSR.design_recipe_gate,['assets/design_adoption.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  **{kind:{'c2-metadata':(CSR.c2_metadata_gate,['assets/c2_metadata.py','studio/source_routes.py']+PACK+CSRCODE)} for kind in ('c2-design-draft','c2-design-set','c2-model-sheet','c2-sheet-unsigned')},
  'c2-sheet-signature':{'c2-sheet-signature':(CSR.c2_metadata_gate,['assets/c2_metadata.py','studio/source_routes.py']+PACK+CSRCODE)},
- 'c2-unsigned-package':{'c2-package':(CSR.c2_package_gate,['studio/source_routes.py']+PACK+CSRCODE)},
+ 'c2-unsigned-package':{'c2-package':(CSR.c2_package_gate,['assets/c2_package.py','studio/source_routes.py']+PACK+CSRCODE)},
  'design-view-materialized':{'view-materialized':(CSR.design_view_materialized_gate,['assets/design_view_materialization.py','assets/design_adoption.py','assets/design_returns.py','studio/media_authority.py','studio/source_routes.py']+PRODUCTIONCEL+ORIG+CSRCODE)},
  'candidate-design-adoption':{'design-adoption':(CSR.design_adoption_gate,['assets/design_adoption.py','assets/component_catalog.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'chapter-source-record':{'source-context':(CSR.csr_gate,CSRCODE)},
