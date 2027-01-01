@@ -1,8 +1,10 @@
 # Build board
 
-## Current integration checkpoint — 2027-01-01 06:15 ET
+## Current integration checkpoint — 2027-01-01 06:20 ET
 
 This supersedes the historical December 31 table below as a status report for `dot/studio-integration`. The original board is preserved for traceability. **Studio code is in development; production is not approved.** No new sample, private media, provider usage, release, deploy or main-branch merge is authorized.
+
+**06:20 ET update (code only):** Integrated source-specific supplemental actor expression/mouth-reference acquisition, current owner and independent raw-review intake CLI, and scene-local runtime plan/stage (not movement or visual proof). Root supplemental body/mouth/review contract 18/18 + manual intake combined 8/8 and local runtime 7/7 passed. Root focused weather/rain 16/16 and exact narrator dialogue-ownership 16/16 independently frozen pass. Rain/wind/finite prop-contact gates enforce exact source transition/geometry, projected source scope and time; source clearance and actual physical calibration remain separate. Broad fixture suites still being independently rerun; existing pre-source native-weather setup has baseline failures and cannot be called green. Claude's claimed two branches remain unverified remotely and the GitHub claim ACK is live. No actual media, owner approval, spend, main change or release.
 
 **06:15 ET update (code-only WIP):** Source-panel continuity draft work now uses the real registered chapter integrity runner (author 2/2, independent frozen rerun in progress). A separately reviewed metadata-only source dialogue test found two identical cross-location utterances could each claim both quotes; extended existing PN/L requirements to preserve exact raw quote ownership and mark repeated ambiguity HOLD (author 12/12, independent frozen tests pending). The broader regression run detected mid-test source edits via the exact closure change checker; rerunning untouched frozen code, not waiving that failure. Current last structural audit: 675 policy pairs, 808 mapped distinct rule IDs, 136 test metadata gaps, 372 deferred evidence, 115 signer requirements, 52 missing/excluded routes. Zero module/unused/unknown/unmapped rule errors; still BLOCKED, not any kind of final production clearance.
 
