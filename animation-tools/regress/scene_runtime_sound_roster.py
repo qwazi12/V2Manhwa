@@ -29,7 +29,7 @@ def single_source(k):
     from regress.f5_source_plan_effects import entity,event,ref
     name,place,obj=('Nia','gallery','painting') if k==0 else ('Ivo','station','clock')
     text=f'In a {place}, {name} waits. {name} looks at a {obj}.'
-    rows=lambda p:[entity(p+'room',1,'a '+place,'place',place),entity(p+'person',1,name,'person',name),event(p+'wait',1,'waits','wait',p+'person',places=[['in',p+'room']]),ref(p+'person-ref',2,name,p+'person'),entity(p+'prop',2,'a '+obj,'thing',obj),event(p+'look',2,'looks','look',p+'person',places=[['at',p+'prop']],target=p+'prop')]
+    rows=lambda p:[entity(p+'room',1,'a '+place,'place',place),entity(p+'person',1,name,'person',name),event(p+'wait',1,'waits','wait',p+'person',places=[['in',p+'room']]),dict(ref(p+'personref',2,name,p+'person'),among=[p+'person']),entity(p+'prop',2,'a '+obj,'thing',obj),event(p+'look',2,'looks','look',p+'person',places=[['at',p+'prop']],target=p+'prop')]
     t='2027-01-01T06:00:00Z';reg=RD.new_register(text)
     raw=[W.canon(dict(format=RD.FORMAT,reader='fixture-'+p,kind='person',recorded_as='live',made_at=t,source_sha256=W.sha(text.encode()),records=rows(p))) for p in ('a','b')]
     for x in raw:RD.register(reg,x,text,t)
