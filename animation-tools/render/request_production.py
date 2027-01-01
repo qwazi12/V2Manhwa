@@ -5,7 +5,7 @@ from motion import worker as W
 from studio import role_output as RO
 from render import request as RQ
 from manifest import Manifest
-MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-7'
+MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-8'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
@@ -21,7 +21,10 @@ def roles(rec,selected,guards):
     intent=[i for i in g if rec[i][1]['kind']=='native-obligation-intent']
     perf=[i for i in g if rec[i][1]['kind']=='source-performance-requirements']
     reaction=[i for i in g if rec[i][1]['kind']=='source-reaction-scope']
-    need(len(reaction)<=1 and len(proof)==1 and len(joined)<=1 and len(chapter)<=1 and len(intent)<=1 and len(perf)<=1 and len(g)==1+len(joined)+len(chapter)+len(intent)+len(perf)+len(reaction) and all(rec[i][1].get('draft') is False for i in proof+joined+chapter+intent+perf+reaction),'exact current non-draft prop/native/chapters proof must be guard-only')
+    bg=[i for i in g if rec[i][1]['kind']=='background-observation']
+    cel=[i for i in g if rec[i][1]['kind']==PC.RETURN_KIND]
+    need(len(bg)==len(cel) and len(bg)<=1,'exact pair of current independent background and cel return guards')
+    need(len(reaction)<=1 and len(proof)==1 and len(joined)<=1 and len(chapter)<=1 and len(intent)<=1 and len(perf)<=1 and len(g)==1+len(joined)+len(chapter)+len(intent)+len(perf)+len(reaction)+len(bg)+len(cel) and all(rec[i][1].get('draft') is False for i in proof+joined+chapter+intent+perf+reaction+bg+cel),'exact current non-draft prop/native/chapters proof must be guard-only')
     need(not (set(chosen)&set(g)),'selected/guard overlap')
     return dict(movement=by['motion'][0],camera=by['camera'][0],xsheet=by['xsheet'][0],layerplan=by['picture-plan'][0],designs=by['asset-pack']),proof[0]
 def proof_identity(packet,rec,r):
@@ -40,6 +43,49 @@ def reaction_identity(packet,rec,r,join,perf):
     need(all(k in rr and v in j['roles'] and rr[k]==j['roles'][v] for k,v in [('plan-2','plan'),('story-source','source'),('story-reading','reading'),('stage','stage'),('motion','motion'),('actor-state-plan','actor-plan'),('actor-state-tracks','actor-tracks'),('actor-visibility','visibility')]),'source reaction lies outside exact world-join scope')
     need(all(k in rr and k in p['inputs'] and rr[k]==p['inputs'][k] for k in ('plan-2','story-source','story-reading','audio-intent')),'source reaction lies outside exact source performance scope')
     need(packet.get('actual_perception_approved') is False and packet.get('actual_visual_audio_approved') is False,'reaction diagnostic cannot assert sensory or visual/audio authority')
+def source_art_guards(m,c,rec,r,background,returns):
+    """Artifact-addressed current machine witnesses are mandatory. Read
+    metadata only here: the actual source pixel/assembly gate ran separately
+    under its own authorized scope. No second media decoding or visual claim.
+    """
+    from world import native_background_coverage as NBC,environment_art_jobs as EJ
+    from policy import POLICY
+    from gateset import witness_rows
+    def ref(i):return PC.pin(rec[i][1])
+    def read(i):return W.exact_json(rec[i][0].read_bytes(),'current exact source art guard metadata')
+    def one(i,kind):
+        z=[j for j in PC.selected(rec[i][1]) if rec[j][1]['kind']==kind]
+        need(len(z)==1,'exact selected source art guard ancestor '+kind);return z[0]
+    def measured(i,gate,version,rule):
+        a=rec[i][1];need(POLICY['gates'][a['kind']].get(gate)==version,'actual source art gate version not current')
+        q=witness_rows(m,i,a['version'],a['fp'],gate,version)
+        PC.wait(q and any(x['rule']==rule and x['verdict']=='PASS' for x in q) and not any(x['verdict']=='FAIL' for x in q),'actual current independent source art gate replay missing or failed')
+    need(background!=returns and all(not rec[i][1]['draft'] for i in (background,returns)),'exact non-draft source art guards')
+    # The independent all-rate background check binds exact current geometry
+    # and reviewed source art, not metadata declaring a visually good image.
+    b=read(background);pi=one(background,'background-requests');p=read(pi)
+    need(b['format']==NBC.OBS+'-2' and b['authority']=='EXACT_BACKGROUND_SOURCE_ART_PIXELS_ONLY_NOT_FINAL_COMPOSITE' and b['production_release'] is False and b['plan']==ref(pi),'foreign native background coverage scope')
+    need(p['format']==NBC.PLAN+'-1' and p['authority']=='EXACT_CURRENT_SOURCE_VIEW_ROSTER_NO_FINAL_FILM_AUTHORITY' and p['inputs']==b['inputs'] and p['rates']==b['rates'] and p['rows'] and b['frames'],'missing exact native background plan/observation coverage')
+    for role,kind in [('movement','motion'),('camera','camera'),('layerplan','picture-plan')]:
+        i=r[role];need(i==one(background,kind)==one(pi,kind) and b['inputs'][kind]==ref(i),'foreign current background '+kind)
+    for kind in ('background-layout','background-plate-catalog',EJ.KIND):
+        i=one(background,kind);need(i==one(pi,kind) and b['inputs'][kind]==ref(i),'foreign current background source '+kind)
+    measured(background,'production-visual',NBC.RULES,'NBC-02')
+    # Cel return coverage must belong to these exact selected rigs/designs
+    # and same geometry/exposure. Independent joins already measured by PCR.
+    d=read(returns);ji=one(returns,PC.JOB_KIND);j=read(ji)
+    need(d['format']==PC.RETURN_FORMAT and d['version']==PC.RULES and d['job_set']==ref(ji) and d['art_approved'] is False and d['production_release'] is False,'foreign current production cel return set')
+    need(j['format']==PC.JOB_FORMAT and j['version']==PC.RULES and j['authority']=='APPROVED_INPUT_WORK_ORDER_ONLY','foreign production cel job set')
+    PC.numeric_view(j)
+    for role,key,kind in [('movement','motion','motion'),('camera','camera','camera'),('xsheet','xsheet','xsheet'),('layerplan','plan','picture-plan')]:
+        i=r[role];need(i==one(ji,kind) and j['inputs'][key]==ref(i),'foreign production cel '+kind)
+    packs=[i for i in PC.selected(rec[ji][1]) if rec[i][1]['kind']=='asset-pack']
+    need(set(packs)==set(r['designs']) and {x['id'] for x in j['packs'].values()}==set(packs) and all(x==ref(x['id']) for x in j['packs'].values()),'foreign current production cel design pack')
+    jobs={x['id'] for x in j['jobs']};rr=d['returns']
+    need(jobs and len(jobs)==len(j['jobs'])==len(rr) and {x['job'] for x in rr}==jobs and len({x['cel']['id'] for x in rr})==len(rr),'incomplete exact native production cel return roster')
+    need(all(x['cel']['id'] in PC.selected(rec[returns][1]) and rec[x['cel']['id']][1]['kind']==PC.CEL_KIND and x['cel']==ref(x['cel']['id']) for x in rr),'foreign current production cel return role')
+    measured(returns,'visual-art',PC.RULES,'PCR-04')
+
 def derive(m,c,rec,selected,guards):
     from policy import POLICY
     r,proof=roles(rec,selected,guards);PC.approved(c,m,[*selected,*guards])
@@ -51,6 +97,9 @@ def derive(m,c,rec,selected,guards):
     proof_identity(W.exact_json(m.file(proof).read_bytes(),'prop proof'),rec,r)
     join=[i for i in guards if rec[i][1]['kind']=='approved-native-state-join']
     native=any(st.get('run',[None,None])[:2]==['{py}','motion/approved_native.py'] for st in c.project.get('stages',[]))
+    bg=[i for i in guards if rec[i][1]['kind']=='background-observation'];cel=[i for i in guards if rec[i][1]['kind']==PC.RETURN_KIND]
+    need(not native or len(bg)==len(cel)==1,'native request requires exact background observation and complete production cel return guards')
+    if bg:source_art_guards(m,c,rec,r,bg[0],cel[0])
     need(not native or len(join)==1,'native request requires exact current approved native state join guard')
     ni=[i for i in guards if rec[i][1]['kind']=='native-obligation-intent']
     need(not native or len(ni)==1,'native request requires exact native expected obligation intent guard')
@@ -104,7 +153,7 @@ def gate(c):
     if not current and 'render_mode' not in c.project:return F
     a=c.m.d['artifacts'][c.id]
     def row(v,why):
-        return dict(rule='ARQ-01',verdict=v,shot='all',entity=c.id,unit='request',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(why)[:300],expected='current exact selected source roles and independent prop guard',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='registered current guarded request replay',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+        return dict(rule='ARQ-01',verdict=v,shot='all',entity=c.id,unit='request',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(why)[:300],expected='current exact selected source roles and independent prop/background/cel guards',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='registered current guarded request replay',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
     try:
         need(current,'explicit production render profile requires the approved render-request worker; legacy request is not authority')
         need(a.get('draft') is False,'draft cannot be current approved request')
@@ -113,4 +162,4 @@ def gate(c):
         need(rec==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id),'request ancestry changed')
         return F+[row('PASS','exact independent prop guard and current source/design/native source request replay')]
     except Exception as e:return F+[row('FAIL',e)]
-REGISTRY=[dict(id='ARQ-01',family='render',purpose='exact approved request must bind the independently approved prop proof as a separate guard',applies_to=['studio'],inputs=[KIND,'prop-continuity-production'],unit='request',tolerance='exact registered current approved roles and guard',tolerance_source='native prop source and render request scope',department='render',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved source/material art not enrolled',faults=['approved_render_request:test_guard_only_roles','approved_render_request:test_native_source_reaction_guard_scope'])]
+REGISTRY=[dict(id='ARQ-01',family='render',purpose='exact approved request must bind the independently approved prop proof as a separate guard',applies_to=['studio'],inputs=[KIND,'prop-continuity-production'],unit='request',tolerance='exact registered current approved roles and guard',tolerance_source='native prop source and render request scope',department='render',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved source/material art not enrolled',faults=['approved_render_request:test_guard_only_roles','approved_render_request:test_native_source_reaction_guard_scope','render_request_art_guards:test_two_registered_source_art_guards'])]
