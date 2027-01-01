@@ -277,6 +277,7 @@ SUITES = {
     'native_layout_weather':'regress/native_layout_weather.py',
     'sound_receiver_material':'regress/sound_receiver_material.py',
     'sound_contact_lifecycle':'regress/sound_contact_lifecycle.py',
+    'sound_contact_owner':'regress/sound_contact_owner.py',
     'source_weather_evidence': 'regress/source_weather_evidence.py', 'precipitation_lineage': 'regress/precipitation_lineage.py',
     'source_profile_routes': 'regress/source_profile_routes.py',
     'f6_turn_authority': 'regress/f6_turn_authority.py',
