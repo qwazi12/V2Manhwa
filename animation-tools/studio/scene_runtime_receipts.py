@@ -1,0 +1,95 @@
+"""Closed private source-local runtime metadata receipt contract.
+
+Unlike the previous generic in-process-metadata receipt, each exact worker
+states its selected and guard roster, and the lineage writer and reader
+independently verify it against the registered parent records, declaration,
+actual files and diagnostic status. Receipts are provenance, not proof of
+source, physical, visual or owner approval. Legacy short receipts refuse.
+"""
+import hashlib,importlib,re
+FORMAT='scene-runtime-metadata-receipt-1'
+EXECUTION='in-process-metadata'
+RT='motion/scene_runtime.py'
+MOTION='typed-scene-runtime-motion-candidate'
+CAMERA='typed-scene-runtime-camera-world-candidate'
+ENV='typed-scene-local-environment-input'
+VIEW='typed-scene-local-environment-view-work'
+PHYSICAL='typed-scene-runtime-physical-work-order'
+REVIEW='typed-scene-runtime-plan-review'
+PLAN='approved-typed-scene-runtime-plan'
+STAGE='approved-typed-scene-runtime-stage'
+SPECS={
+ REVIEW:(RT,False,()),PLAN:(RT,False,()),STAGE:(RT,False,()),
+ MOTION:('motion/scene_runtime_motion.py',True,()),
+ CAMERA:('motion/scene_runtime_camera.py',True,(MOTION,)),
+ ENV:('world/scene_environment_input.py',True,()),
+ VIEW:('world/scene_environment_views.py',True,(ENV,CAMERA)),
+ PHYSICAL:('motion/scene_runtime_physical_work.py',True,(MOTION,)),
+}
+PIN=('id','kind','version','fp','sha256')
+HEX=re.compile(r'[a-f0-9]{64}\Z')
+def need(ok,why):
+    if not ok:raise ValueError(why)
+def same(a,b):
+    if type(a) is not type(b):return False
+    if type(a) is dict:return set(a)==set(b) and all(same(a[k],b[k]) for k in a)
+    if type(a) is list:return len(a)==len(b) and all(same(x,y) for x,y in zip(a,b))
+    return a==b
+def owns(mode):return mode in SPECS
+def module(worker):return importlib.import_module(worker[:-3].replace('/','.'))
+def pin(a):
+    d={k:a[k] for k in PIN}
+    need(type(d['id']) is str and d['id'] and type(d['kind']) is str and d['kind'] and type(d['version']) is int and d['version']>=1 and all(type(d[k]) is str and HEX.fullmatch(d[k]) for k in ('fp','sha256')),'malformed exact runtime parent pin')
+    return d
+def roster(rows):
+    need(type(rows) is list,'exact runtime receipt roster required')
+    ids=[]
+    for r in rows:
+        need(type(r) is dict and set(r)==set(PIN) and same(r,pin(r)),'malformed exact runtime receipt parent')
+        ids.append(r['id'])
+    need(ids==sorted(set(ids)),'runtime receipt parent roster not unique and canonical')
+    return rows
+def rules(mode,u):
+    return u.rules(mode) if SPECS[mode][0]==RT else u.RULES
+def roles(mode,kinds,u):
+    return u.roles(mode,kinds) if SPECS[mode][0]==RT else u.roles(kinds)
+def declaration(mode,o,u):
+    return u.declaration(mode,o['id']) if SPECS[mode][0]==RT else u.declaration(o['id'])
+def inputs_ok(mode,S,G,A,*,st=None):
+    worker,draft,draft_roles=SPECS[mode];u=module(worker)
+    roster(S);roster(G);si={x['id'] for x in S};gi={x['id'] for x in G}
+    need(not si&gi and all(x['kind']!='code' for x in S) and all(x['kind']=='code' for x in G),'runtime semantic source/implementation guards overlap or wrong kind')
+    need({'src:'+worker,'src:studio/scene_runtime_receipts.py'}<=gi,'exact worker and receipt implementation guards missing')
+    need(roles(mode,[x['kind'] for x in S],u),'wrong exact runtime selected role kinds/count')
+    if st is not None:need(type(st.get('inputs')) is list and len(st['inputs'])==len(si) and set(st['inputs'])==si and not st.get('guard_inputs'),'runtime receipt selected role declaration differs')
+    for r in S+G:
+        a=A[r['id']]
+        need(same(pin(a),r),'runtime receipt parent differs from actual registered current pin')
+        need(type(a.get('draft')) is bool and a['draft']==(r['kind'] in draft_roles),'runtime receipt parent draft authority differs')
+    return u
+def build(mode,diagnostic,declared,raw,rec,selected,guards):
+    """Called by actual worker after source/geometry/clock checks and fresh
+    output verification. No worker-specific assumptions or approvals added."""
+    worker,draft,_=SPECS[mode];need(type(diagnostic) is bool and diagnostic==draft and type(raw) is bytes and bool(raw),'runtime receipt output mode/draft/bytes differ')
+    all_ids=[*selected,*guards];need(len(all_ids)==len(set(all_ids)),'duplicate runtime selected or guard ID')
+    A={i:rec[i][1] for i in all_ids};S=[pin(A[i]) for i in sorted(selected)];G=[pin(A[i]) for i in sorted(guards)]
+    u=inputs_ok(mode,S,G,A);need(same(declared,declaration(mode,declared,u)),'wrong runtime receipt output declaration')
+    return dict(format=FORMAT,mode=mode,worker=worker,rules=rules(mode,u),diagnostic=draft,output=dict(declared,sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw)),selected=S,guards=G,production_release=False)
+def matches(st,w,files,inputs,guards,artifacts,*,output_artifact=None):
+    """Same actual validator used before publication and on independent
+    readback. Compare against live record kinds/draft too: receipt parent
+    tuples alone did not include kind and a resealed kind substitution
+    could otherwise be interpreted as a different source role."""
+    try:
+        from studio import run as RUN
+        mode=RUN.coordinator_mode(st);need(owns(mode),'foreign runtime mode')
+        worker,draft,_=SPECS[mode];need(st.get('diagnostic',False) is draft and st['run']==['{py}',worker,mode] and len(st['makes'])==1,'wrong exact runtime staging scope')
+        u=inputs_ok(mode,inputs,guards,artifacts,st=st);o=st['makes'][0]
+        need(same(o,declaration(mode,o,u)) and type(files) is dict and set(files)=={o['path']},'wrong exact runtime declared output roster')
+        f=files[o['path']];need(type(f) is dict and set(f)=={'sha256','bytes'} and type(f['sha256']) is str and HEX.fullmatch(f['sha256']) and type(f['bytes']) is int and f['bytes']>0,'wrong runtime output file evidence')
+        expected=dict(format=FORMAT,mode=mode,worker=worker,rules=rules(mode,u),diagnostic=draft,output=dict(o,**f),selected=inputs,guards=guards,production_release=False)
+        need(same(w,expected),'runtime work receipt differs from exact worker statement')
+        if output_artifact is not None:
+            a=output_artifact;need(a['id']==o['id'] and a['kind']==o['kind'] and a['draft'] is draft and a['sha256']==f['sha256'],'runtime published artifact role/draft/hash differs')
+        return True
+    except (KeyError,TypeError,ValueError,AttributeError,IndexError):return False

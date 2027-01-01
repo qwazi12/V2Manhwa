@@ -106,7 +106,8 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,approve
     except Exception:
         if f.is_file() and not f.is_symlink() and f.read_bytes()==b:f.unlink()
         raise
-    return dict(mode=mode,diagnostic=False,output={**declared,'sha256':W.sha(b)},production_release=False)
+    from studio import scene_runtime_receipts as RECEIPT
+    return RECEIPT.build(mode,False,declared,b,rec,selected,guards)
 
 def gate(c):
     a=c.m.d['artifacts'][c.id];mode=a['kind'];rule={'typed-scene-runtime-plan-review':'TSRT-01','approved-typed-scene-runtime-plan':'TSRT-02','approved-typed-scene-runtime-stage':'TSRT-03'}[mode];version=rules(mode)

@@ -45,6 +45,7 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
     'receipt_binding':'regress/receipt_binding.py',
+    'scene_runtime_receipt_binding':'regress/scene_runtime_receipt_binding.py',
     'finishing_department_chain':'regress/finishing_department_chain.py',
     'finishing_department_light_field':'regress/finishing_department_light_field.py',
     'next_metadata':'regress/next_metadata.py',
@@ -782,6 +783,9 @@ def collect(root=R):
             # The historical F5 script self-checks all of its own test IDs.
             # Additional independent suites belong in the studio-wide
             # inventory, not that historical test's local registry.
+            if rel=='studio/lineage.py' and row['id']=='LIN-06' and (root/'regress/scene_runtime_receipt_binding.py').is_file():
+                row['controls']=[*row['controls'],'scene_runtime_receipt_binding:test_actual_worker_receipt_writer_readback']
+                row['faults']=[*row['faults'],'scene_runtime_receipt_binding:test_exact_receipt_faults_rejected']
             if rel=='plan/schema.py' and row['id'] in ('PLN-02','PLN-21') and (root/'regress/f5_passive_placement.py').is_file():
                 row['controls']=[*row['controls'],'f5_passive_placement:test_two_unrelated_source_contexts_and_sequence']
                 row['faults']=[*row['faults'],'f5_passive_placement:test_ambiguity_negative_temporal_or_wrong_support_hold']
