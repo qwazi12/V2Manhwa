@@ -900,10 +900,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             want=Counter({'plan-2':1,'stage':1,'motion':1,'world-directives':1})
             if mode=='approved-air-spec':want['air-roster']=1
             need(cnt==want and set(selected)==available,'exact selected approved world, current native motion and current material roster roles')
-        if mode in ('approved-source-continuity','approved-continuity-authoring','approved-continuity-compile'):
+        if mode in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile'):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
-            if mode=='approved-source-continuity':need(cnt==Counter({'plan-2':1,'source-continuity-requirements':1}) and not guard,'exact current plan and approved symbolic requirements directly selected')
+            if mode=='source-continuity-requirements':need(cnt==Counter({'plan-2':1}) and guard in (Counter(),Counter({'approved-chapter-coverage':1})),'exact current plan and chapter-only current approved panel coverage guard')
+            elif mode=='approved-source-continuity':need(cnt==Counter({'plan-2':1,'source-continuity-requirements':1}) and not guard,'exact current plan and approved symbolic requirements directly selected')
             elif mode=='approved-continuity-authoring':need(cnt==Counter({'plan-2':1,'stage':1,'approved-source-continuity':1,'data':1}) and guard==Counter(data=1),'exact current source author and one independent signed review guard')
             else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'approved-source-continuity':1,'approved-continuity-authoring':1}) and guard in (Counter(),Counter({'grounded-turn-force-authority':1})),'exact current approved symbolic source, author and native plan/stage/motion; optional exact turn authority')
         if mode in RUN.NORMALIZATION_MODES:

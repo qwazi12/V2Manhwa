@@ -243,7 +243,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('prop-continuity-production','world','prop-continuity-production',direct=('plan','stage','motion','camera','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','world-directives','prop-production-review'),workers=('world/prop_production.py',))
     r('source-state-effects','world','source-state-effects',direct=('source-normalized','reading-comparison','plan','stage','motion','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',workers=('world/source_state_effects.py',))
     if native:
-        r('source-continuity-requirements','world','source-continuity-requirements',direct=('plan',),workers=('world/continuity_record.py',))
+        r('source-continuity-requirements','world','source-continuity-requirements',direct=('plan',),guards=('approved-chapter-coverage',) if chapter else (),workers=('world/continuity_record.py',))
         r('approved-source-continuity','world','approved-source-continuity',direct=('plan','source-continuity-requirements'),workers=('world/continuity_record.py',))
         r('source-continuity','world','source-continuity',direct=('plan',),guards=('source-continuity-requirements',),mode='diagnostic',optional=True,workers=('world/continuity_record.py',))
         r('continuity-author-source','world','data',mode='source')
