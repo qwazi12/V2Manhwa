@@ -18,7 +18,7 @@ import motion_camera as MC,layerplan as LP,xsheet as XS,rendered as RD
 from assets import pack_gate as PG
 from grey3d.motion3_clock import MotionClock
 
-RULES='native-guides-6'
+RULES='native-guides-7'
 FORMAT='native-guide-scene-1'
 KIND='native-guides'
 NUMERICAL_KIND='native-guide-numerical-record'
@@ -213,17 +213,18 @@ def derive(c,m,rec,a,documents=None):
     CEL.require_parent(rec[ids['camera']][1],[ids['stage'],ids['motion']],'camera')
     CEL.require_parent(rec[ids['xsheet']][1],[ids['motion']],'xsheet')
     CEL.require_parent(rec[ids['plan']][1],[ids[k] for k in ('motion','camera','xsheet')],'plan')
+    identity=CEL.actor_scope(c,m,rec,ids["motion"],M)
     skels={};skids={}
     for j in CEL.direct(a,rec,'skeleton'):
         d=read_input(j);matches=[w for w,x in M['skeletons'].items() if x['sha256']==rec[j][1]['sha256']]
         need(len(matches)==1 and matches[0] not in skels,'foreign/duplicate skeleton')
-        w=matches[0];need(d.get('format')=='skeleton-1' and d.get('basis')=='rh-yup-m' and d.get('species')=='human' and d.get('character')==w,'unsupported/wrong skeleton')
+        w=matches[0];need(d.get('format')=='skeleton-1' and d.get('basis')=='rh-yup-m' and d.get('species')=='human' and d.get('character')==CEL.asset_actor(w,identity),'unsupported/wrong skeleton')
         skels[w]=d;skids[w]=j
     need(set(skels)==set(people),'missing exact skeleton')
     CEL.require_parent(rec[ids['motion']][1],skids.values(),'motion skeleton')
     CEL.require_parent(rec[ids['plan']][1],skids.values(),'plan skeleton')
     pids=CEL.direct(a,rec,'asset-pack')
-    packs=CEL.available_packs(c,m,a,rec,M) if pids else {}
+    packs=CEL.available_packs(c,m,a,rec,M,identity) if pids else {}
     hashes={k:rec[ids[k]][1]['sha256'] for k in ids};hashes['skeletons']={w:rec[j][1]['sha256'] for w,j in skids.items()}
     need(C.get('format')=='camera-1' and C.get('basis')=='rh-yup-m' and C.get('parents')==dict(stage_sha256=MC.digest(S),motion_sha256=MC.digest(M)),'camera semantic parent binding differs')
     W,H=P['size'];need(type(W) is int and type(H) is int and 16<=W<=3840 and 16<=H<=2160 and [C.get('width'),C.get('height')]==[W,H],'camera/canvas mismatch')

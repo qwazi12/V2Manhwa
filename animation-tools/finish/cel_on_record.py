@@ -15,7 +15,7 @@ from manifest import Manifest
 from assets import pack_gate as PG,pack as PK
 import xsheet as XS,layerplan as LP,rendered as RD
 
-RULES='cel-record-1'
+RULES='cel-record-2'
 JOBS='native-cel-jobs-1'
 RETURNS='native-cel-returns-1'
 MODEL='painter-model-1'
@@ -68,12 +68,77 @@ def unchanged(c,m,records):
     need(PG._closure(n,c.id,PG._declared(c))==records,'inputs changed during verification')
 def require_parent(a,ids,label):
     need(set(ids)<={v['id'] for v in a['parents']},label+' lacks exact direct parent lineage')
-def available_packs(c,m,a,rec,motion):
+def binding_rows(review,layout,motion,records,read_doc):
+    """Exact reviewed identity bridge, never inferred from equal shape/hash.
+    The caller proves this review is a current approved selected ancestor.
+    Original stable rig/pack bytes and actor identity are retained.
+    """
+    from assets.design_adoption import stable_actor,ADOPT_KIND,ADOPT
+    rows=review.get('actor_bindings')
+    need(type(rows) is list and rows,'missing reviewed canonical actor mapping')
+    by={r['plan_actor']:r for r in rows}
+    need(len(by)==len(rows) and set(by)==set(motion['skeletons'])==set(layout['people']),'omitted/duplicate/foreign reviewed plan actor')
+    def pinned(r,kind):
+        need(type(r) is dict and r.get('id') in records and r==pin(records[r['id']][1]) and r['kind']==kind,'stale/foreign reviewed actor artifact pin')
+        return read_doc(r['id'])
+    seen=set()
+    for actor,r in by.items():
+        need(set(r)=={'plan_actor','canonical_entity','asset_actor','state','work_job','rig_key','rig','adoption','recipe','source_job'},'invalid exact AAG adopted actor mapping')
+        asset=r['asset_actor'];need(asset==stable_actor(r['canonical_entity']) and asset not in seen,'duplicate or contradictory stable adopted actor');seen.add(asset)
+        rig=pinned(r['rig'],'skeleton');ad=pinned(r['adoption'],ADOPT_KIND)
+        from assets import design_adoption as DA
+        recipe=pinned(r['recipe'],DA.RECIPE_KIND)
+        need(r['source_job']['kind'] in ('design-art-job-set','historical-character-readoption-jobs'),'foreign adopted source-job kind')
+        pinned(r['source_job'],r['source_job']['kind'])
+        need(recipe['job_set']==r['source_job'] and recipe['canonical_entity']==r['canonical_entity'] and recipe['actor']==asset and recipe['state']==r['state'],'exact current adopted source work/recipe identity differs')
+        need(ad.get('format')==ADOPT and ad['canonical_entity']==r['canonical_entity'] and ad['actor']==asset and ad['state']==r['state'] and ad['skeleton']==r['rig'] and ad['recipe']==r['recipe'],'reviewed adoption identity/rig/state differs')
+        need(rig.get('character')==asset and motion['skeletons'][actor]['sha256']==r['rig']['sha256'] and motion['skeletons'][actor].get('character')==asset,'native motion rig differs from reviewed stable actor')
+        role=layout['people'][actor]
+        need(role.get('character_id')==asset and role.get('skeleton')==r['rig_key'] ,'metric layout role differs from reviewed actor')
+    return by
+
+def actor_scope(c,m,rec,mid,motion):
+    """Resolve only the actual selected native layout/constraint/review chain.
+    No mapping from caller text, guard-only source, or matching rig geometry.
+    Legacy unadopted direct source roles retain exact identity equality.
+    """
+    from motion import layout_approved as AAG
+    from finish import production_cels as PC
+    lids=direct(rec[mid][1],rec,'metric-layout')
+    reviews=[i for i in m._upstream(mid) if i in rec and rec[i][1]['kind']==AAG.REVIEW]
+    if not reviews:
+        # A canonical studio layout cannot silently fall back to name match.
+        need(not any(rec[j][1]['kind']==AAG.CONSTRAINT for l in lids for j in PC.selected(rec[l][1])),'approved layout lacks selected canonical actor review')
+        return {}
+    need(len(lids)==len(reviews)==1,'ambiguous selected native actor review/layout')
+    l=lids[0];ri=reviews[0];cs=direct(rec[l][1],rec,AAG.CONSTRAINT)
+    need(len(cs)==1 and direct(rec[cs[0]][1],rec,AAG.REVIEW)==[ri],'actor review not exact selected constraint ancestor')
+    PC.approved(c,m,[ri,l,mid])
+    d=read(rec[ri][0]);layout=read(rec[l][0])['layout']
+    need(d.get('source_event')==m.d['source']['event'],'stale source authority in actor review')
+    selected=set(m._upstream(ri))
+    rows=binding_rows(d,layout,motion,rec,lambda i:read(rec[i][0]))
+    constraints=read(rec[cs[0]][0])['actors']
+    need(set(constraints)==set(rows) and all(constraints[a]['skeleton_sha256']==r['rig']['sha256'] and constraints[a]['character_id']==r['asset_actor'] and constraints[a]['skeleton']==r['rig_key'] for a,r in rows.items()),'reviewed actor mapping differs from exact approved metric constraints')
+    for r in rows.values():
+        need(all(r[k]['id'] in selected for k in ('rig','adoption','recipe','source_job')),'reviewed actor mapping has detached or guard-only source lineage')
+    return rows
+
+def asset_actor(actor,identity):
+    return identity[actor]['asset_actor'] if identity else actor
+
+def match_adopted_pack(actor,identity,pack,pack_pin,rig_pin,adoption):
+    r=identity[actor]
+    need(adoption['asset_pack']==pack_pin and r['rig']==rig_pin and pack.get('active_state')==r['state'] and pack.get('actor')==r['asset_actor'],'pack differs from exact reviewed stable adopted asset/state/rig')
+def available_packs(c,m,a,rec,motion,identity=None):
     from gateset import Ctx
+    identity=identity or {}
     by={}
     for i in direct(a,rec,'asset-pack'):
-        p,b=rec[i]; d=read(p); actor=d.get('actor')
-        need(d.get('format')==PK.PACK and actor in motion['skeletons'] and actor not in by,'foreign/duplicate actor pack')
+        p,b=rec[i]; d=read(p); stable=d.get('actor')
+        matches=[actor for actor in motion['skeletons'] if asset_actor(actor,identity)==stable]
+        need(d.get('format')==PK.PACK and len(matches)==1 and matches[0] not in by,'foreign/duplicate actor pack')
+        actor=matches[0]
         # Actual normal C2/C3 verification; visual approval remains deliberately absent.
         F=PG.gate(Ctx(c.root,c.project,p,m=m,id=i))
         need({r['rule']:r['verdict'] for r in F}.get('PAC-01')=='PASS' and
@@ -81,6 +146,9 @@ def available_packs(c,m,a,rec,motion):
              'asset pack not bound to current approved design and witnessed catalog: '+actor)
         need(d['skeleton']['sha256']==motion['skeletons'][actor]['sha256'],'pack skeleton differs from native motion')
         kid=one(b,rec,'skeleton');need(rec[kid][1]['sha256']==d['skeleton']['sha256'],'pack skeleton parent differs')
+        if identity:
+            r=identity[actor];ad=read(rec[r['adoption']['id']][0])
+            match_adopted_pack(actor,identity,d,pin(b),pin(rec[kid][1]),ad)
         by[actor]=(i,d,kid)
     need(set(by)==set(motion['skeletons']),'missing approved source pack for native actor')
     return by
@@ -98,7 +166,8 @@ def derive(c,m,rec,a):
     need(M.get('format')=='motion-3' and M.get('basis')=='rh-yup-m' and C.get('format')=='camera-1','native motion/camera required')
     require_parent(rec[ids['xsheet']][1],[ids['motion'],sid],'xsheet')
     require_parent(rec[ids['plan']][1],[ids[k] for k in ('motion','camera','xsheet')],'layer plan')
-    packs=available_packs(c,m,a,rec,M)
+    identity=actor_scope(c,m,rec,ids["motion"],M)
+    packs=available_packs(c,m,a,rec,M,identity)
     S={actor:read(rec[kid][0]) for actor,(_,_,kid) in packs.items()}
     hs={actor:rec[kid][1]['sha256'] for actor,(_,_,kid) in packs.items()}
     require_parent(rec[ids['motion']][1],[v[2] for v in packs.values()],'motion')
@@ -120,7 +189,7 @@ def derive(c,m,rec,a):
             expected={p['layer']:p for p in e['parts']}
             for layer in layers:
                 actor=layer['actor'];part=layer['part'];side=layer['side'];pb=body[actor].get(part)
-                need(pb is not None and pb['side']==side and pb['actor']==actor,'wrong actor/side/part in design pack')
+                need(pb is not None and pb['side']==side and pb['actor']==asset_actor(actor,identity),'wrong actor/side/part in design pack')
                 q=expected.get(layer['id'])
                 # Absent layers remain explicit transparent jobs for the eventual ledger.
                 state=q['state'] if q else 'absent';drawn=q['drawn_i'] if q else None
@@ -251,6 +320,6 @@ def returns_gate(c):
     return out
 
 REGISTRY=[
-    dict(id='CELR-01',family='cel-record',purpose='exact current signed design and native sample job derivation',applies_to=['studio'],inputs=['cel-job-set','motion','camera','xsheet','picture-plan','asset-pack'],unit='job',tolerance='exact',tolerance_source='native layerplan and exposure replay',department='drawing',severity='blocking',controls=['cel_on_record:test_control'],faults=['cel_on_record:test_forged_job'],checker='finish/cel_on_record.py:jobs_gate'),
+    dict(id='CELR-01',family='cel-record',purpose='exact current signed design and native sample job derivation',applies_to=['studio'],inputs=['cel-job-set','motion','camera','xsheet','picture-plan','asset-pack'],unit='job',tolerance='exact',tolerance_source='native layerplan and exposure replay',department='drawing',severity='blocking',controls=['cel_on_record:test_control','adopted_cel_identity:test_two_exact_same_shape_roles'],faults=['cel_on_record:test_forged_job','adopted_cel_identity:test_swapped_same_shape_identity','adopted_cel_identity:test_selected_chain_not_guard_or_detached','adopted_cel_identity:test_swapped_pack_and_state'],checker='finish/cel_on_record.py:jobs_gate'),
     dict(id='CELR-02',family='cel-record',purpose='current scoped raster alpha and declared exact painter receipt',applies_to=['studio'],inputs=['cel-return-set','cel-job-set','cel-candidate','painter-cel-receipt-1'],unit='job',tolerance='exact identity and no detached paint',tolerance_source='registered hashes and numeric capsule guide',department='drawing',severity='blocking',controls=['cel_on_record:test_control'],faults=['cel_on_record:test_wrong_actor','cel_on_record:test_wrong_model'],checker='finish/cel_on_record.py:returns_gate'),
     dict(id='CELR-03',family='cel-record',purpose='production visual/fidelity and execution authority remain unproved',applies_to=['asset','body-part','frame'],inputs=['cel-job-set','cel-return-set'],unit='job',tolerance='not measured',tolerance_source='independent observations necessary',department='drawing',severity='blocking',controls=['cel_on_record:test_control'],faults=['cel_on_record:test_control'],checker='finish/cel_on_record.py:returns_gate')]
