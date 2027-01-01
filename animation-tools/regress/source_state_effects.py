@@ -49,13 +49,15 @@ class Tests(unittest.TestCase):
         next(x for x in p['actions'] if x['event']==r['events'][0]['id'])['target']='clerk';P.seal(p)
         with self.assertRaisesRegex(ValueError,'identity/target differs'):S.compile_obligations(src,p,r)
     def test_wrong_holding(self):
-        # Actual unmodified offline plan already loses the source initial
-        # holding state (its opening ledger has no cup owner).
+        # Source initial ownership is now exact. A forged resealed plan must
+        # not erase it or rely on the old initial empty-hand bug.
         src,p,r=build('A guard holds a cup. The guard drops the cup.')
         o=S.compile_obligations(src,p,r)
         x=next(q for q in o['obligations'] if q['value']=='guard')
         self.assertEqual(x['phase'],'continuing');self.assertEqual(x['starts_at'],0)
-        self.assertEqual(S.native_check(src,p,o)[0]['status'],'FAIL')
+        self.assertEqual(p['opening']['things']['cup']['held_by'],'guard')
+        p['opening']['things']['cup'].update(held_by=None);P.seal(p)
+        with self.assertRaisesRegex(ValueError,'initial replay state differs'):S.compile_obligations(src,p,r)
     def test_cause_and_state_relation(self):
         rel=[dict(type='state',unit='000_001',quote='holds a cup',of='guard',about='holding',value='cup',when='start'),
              dict(type='cause',unit='000_002',quote='drops',cause='e01',effect='e02')]
@@ -71,9 +73,8 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'foreign state entity'):S.compile_obligations(src,p,r)
     def native(self,bad=False):
         src,p,r=build('A guard holds a cup. A clerk waits.',seconds=4)
-        # Original numeric fixture, separate deliberately authored opening
-        # correction for this test only. No physical graph/pose approval.
-        p['opening']['people']['guard']['hands']['Rhand']='cup';p['opening']['things']['cup'].update(held_by='guard',at='guard');P.seal(p)
+        # Actual new source-derived ownership; no post-hoc manual repair.
+        self.assertEqual(p['opening']['things']['cup']['held_by'],'guard')
         M,AP=fixture(hz=120,sec=4);n=M['samples_n']
         names={'hero':'guard','back':'clerk'}
         M['presence']={names[k]:v for k,v in M['presence'].items()}
@@ -88,6 +89,21 @@ class Tests(unittest.TestCase):
         AS=dict(format=AIR.INPUT,gravity_mps2=[0,-9.81,0],field=dict(source='synthetic calm',samples=[dict(i=i,velocity_mps=[0,0,0]) for i in range(n)]),entities=[dict(id='rigid',kind='rigid',mode='rigid',position_m=[2,0,0],material_source='original synthetic material')])
         AA=AIR.simulate(M,AS);o=S.compile_obligations(src,p,r)
         return S.native_check(src,p,o,stage,M,AP,AT,AR,AS,AA)
+    def test_typed_weather_force_and_span_hold(self):
+        from f5_source_plan_effects import make,weather,gripping
+        for recipe,fields in [(weather,{'precipitation','residual_water'}),(gripping,{'prop_owner','forced_grip_loss','explicit_cause'})]:
+            r,p=make(*recipe());o=S.compile_obligations(p['source'],p,r)
+            self.assertTrue(fields<={x['field'] for x in o['obligations']},o)
+            for x in o['obligations']:
+                if x['field'] in ('precipitation','residual_water','forced_grip_loss','explicit_cause'):
+                    self.assertTrue(x['compiler_hold'],x)
+            self.assertFalse(any(x['field']=='wind_state' and x['value']=='calm' for x in o['obligations']))
+            self.assertTrue(all(x['status']!='MEASURED' for x in S.native_check(p['source'],p,o)))
+        r,p=make(*weather());o=S.compile_obligations(p['source'],p,r)
+        self.assertTrue(any(x['field']=='precipitation' and x['value']=='off' and x['event']=='cessation' for x in o['obligations']))
+        self.assertEqual(sum(x['field']=='residual_water' for x in o['obligations']),1)
+        q=copy.deepcopy(p);q['reader']['source_effects'].clear();P.seal(q)
+        with self.assertRaisesRegex(ValueError,'typed source effects missing'):S.compile_obligations(q['source'],q,r)
     def test_native_grip(self):
         f=self.native();self.assertEqual(f[0]['status'],'MEASURED',f)
     def test_wrong_native_owner(self):

@@ -22,8 +22,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(PL.POLICY['gates']['cel-job-set']['dispatch'],'not-built')
         for kind in ('production-cel-delivery','production-art-raw'):
             self.assertEqual(PL.POLICY['gates'][kind]['live-delivery'],'not-built')
-        for kind in ('art-execution-authorization','provider-terminal-delivery-evidence','provider-terminal-attestation','provider-charge-attestation'):
-            self.assertTrue(all(v=='not-built' for v in PL.POLICY['gates'][kind].values()))
+        self.assertEqual(PL.POLICY['gates']['art-execution-authorization']['live-authority'],'not-built')
+        expected={'provider-executor-attestation':'executor-isolation','provider-process-start-attestation':'executor-started','provider-terminal-attestation':'executor-terminal','provider-charge-attestation':'provider-art-charge','provider-charge-source':'provider-charge-source','provider-terminal-delivery-evidence':'executor-delivery-content','provider-settlement-attestation':'executor-settlement'}
+        for kind,gate in expected.items():
+            self.assertEqual(PL.POLICY['gates'][kind],{gate:gate+'-1'});self.assertEqual(PL.POLICY['human'][gate],'reviewer');self.assertNotIn(kind,PL.POLICY['raw']);self.assertIn(kind,PL.POLICY['internal'])
     def test_exact_coverage_file_schema(self):
         with tempfile.TemporaryDirectory() as t:
             h=Path(t).resolve();m=Manifest(h/'manifest.json','coverage-schema');p=h/'c.json';p.write_text('{}');m.register('coverage','coverage',p.name)
@@ -127,7 +129,9 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             h=Path(tmp);trust,people=keys.make(h/'keys',{'owner':'owner'});root=h/'project';root.mkdir();m=Manifest(root/'manifest.json',project='internal',trust=trust);p=root/'item';p.write_text('fixture');m.register('item','data',p.name);m.source('synthetic',True,people['owner']);pol=dict(raw=['data'],gates={},human={},internal=['data'])
             with self.assertRaises(Blocked) as e:promote(m,'item',pol,h/'out')
-            self.assertIn('INTERNAL ONLY',{x['code'] for x in e.exception.problems});self.assertFalse((h/'out').exists())
+            self.assertIn('NOT DELIVERY',{x['code'] for x in e.exception.problems});self.assertFalse((h/'out').exists())
+            with self.assertRaises(Blocked) as e:promote(m,'item',dict(raw=['data'],gates={},human={},internal=[]),h/'out')
+            self.assertIn('NOT DELIVERY',{x['code'] for x in e.exception.problems});self.assertFalse((h/'out').exists())
     def actual(self,tamper=False):
         with tempfile.TemporaryDirectory() as tmp:
             h=Path(tmp);p=h/'project.json';out=h/'out';o=lambda i,k,path:dict(id=i,kind=k,path=path)

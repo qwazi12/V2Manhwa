@@ -13,7 +13,7 @@ from plan import schema as P,story
 from world import actor_state as ACT,motion3_air as AIR,background_gate as G,background_plan as B
 from grey3d.motion3_clock import MotionClock,rational,exact_index
 from manifest import Manifest
-RULES='source-state-effects-1';KIND='source-state-effects';FORMAT=KIND+'-1'
+RULES='source-state-effects-2';KIND='source-state-effects';FORMAT=KIND+'-1'
 REGISTRY=[dict(id='SSE-0'+str(i),family='world',department='world',purpose=p,applies_to=a,checker='world/source_state_effects.py:gate',
         inputs=['story-source-1','plan-2','reading-1','motion','actor-state-tracks','air-tracks'],unit='source-obligation',
         tolerance='exact source spans, identities and native ticks; no inferred physical facts',tolerance_source='source reading and current registered native replay',severity='blocking',controls=[c],faults=[f])
@@ -70,6 +70,10 @@ def event_map(src,plan,reading):
         prov=a['prov'];need(prov['kind']=='source' and prov['unit']==r['unit'] and prov['quote']==r['quote'],'told action lost exact source quote')
         source_anchor(units,prov['unit'],prov['quote'],prov['span']);told[e]=a
     need(set(events)==set(told),'independent source event missing a told action')
+    if independent:
+        from plan import planner
+        problems=planner.validate_source_effects(plan,reading)
+        need(not problems,'independent typed source state/ownership/effects differ: '+str(problems)[:300])
     return units,events,told,independent
 
 def compile_obligations(src,plan,reading=None):
@@ -106,6 +110,16 @@ def compile_obligations(src,plan,reading=None):
                 why='slip does not identify support loss' if verb=='slip' else 'landing surface unconfirmed' if verb=='land' and target not in surfaces else None)
         if verb in ('rain','snow') and actor=='world':
             add('precipitation','world',verb,anchor,eid,phase,why='native precipitation state/flux model absent')
+        if verb=='rain_stop' and actor=='world':
+            add('precipitation','world','off',anchor,eid,phase,target=target,
+                why='exact source rain cessation, but native precipitation state/flux and onset proof not built; no wind-calm substitute')
+        if verb=='runoff' and actor=='world':
+            add('residual_water','world','continuing',anchor,eid,phase,target=target,
+                why='exact source water movement, but residual fluid/material/support/flow model not built; no precipitation or wind substitute')
+        if verb=='forced_release' and actor in actors:
+            need(target in props,'typed forced-release source lacks exact registered prop target')
+            add('forced_grip_loss',actor,'detachment',anchor,eid,phase,target=target,
+                why='source forced grip loss requires independent holder/object/force/cause and native release response; not voluntary release')
         if verb=='calm' and actor=='world':
             # “Rain stopped” may have been classified as wind easing. Do not
             # accept the calm label as a source statement of wind.
@@ -119,12 +133,16 @@ def compile_obligations(src,plan,reading=None):
     # Independent source-agreement state/cause relations, not planner metadata.
     for r in plan['reader'].get('relations',[]):
         typ=r.get('type')
-        if typ not in ('state','cause','negation','offscreen'):continue
-        an=source_anchor(units,r['unit'],r['quote'])
+        if typ not in ('state','cause','order','negation','offscreen'):continue
+        an=source_anchor(units,r['unit'],r['quote'],r.get('span'))
         ambiguous='source quote repeats; exact relation span unresolved' if an['ambiguous'] else None
         if typ=='cause':
             c,e=r['cause'],r['effect'];need(c in events and e in events and c!=e,'foreign/cyclic source cause')
             add('explicit_cause',events[e]['actor'],'caused',an,e,target=events[e].get('target'),cause={'event':c,'action':actions[c]['id'],'authority':'SOURCE_EXPLICIT'},why=ambiguous or 'physical cause/force witness required; chronology alone is not causation')
+            continue
+        if typ=='order':
+            first,second=r['first'],r['second'];need(first in events and second in events and first!=second,'source order names foreign/identical event')
+            add('explicit_order',events[second]['actor'],r['relation'],an,second,target=events[second].get('target'),cause={'first':first,'second':second,'authority':'SOURCE_EXPLICIT'},why=ambiguous or 'exact source order retained; independent native ordering and action coverage required')
             continue
         if typ=='negation':
             who=r.get('actor') or 'world';need(who in all_ids,'foreign negation subject')
@@ -177,7 +195,12 @@ def compile_obligations(src,plan,reading=None):
         if GRIP.search(t):
             for match in FORCED.finditer(t):lex.append(('forced_grip_loss',uid,match,'co-occurring force/grip words require exact holder/object and physical causal evidence'))
     for field,uid,m,why in lex:
-        add(field,'world','unclassified',source_anchor(units,uid,m.group(),list(m.span())),phase='unresolved',why=why)
+        # Exact typed source obligation takes precedence only if its own
+        # source quote span covers this exact lexical hit. Related words
+        # elsewhere remain unresolved, not silently treated as one assertion.
+        covered=any((q['field']==field or field=='precipitation_cessation' and q['field']=='precipitation' and q['value']=='off') and q['event'] is not None and q['source']['unit']==uid and not q['source']['ambiguous'] and
+                    q['source']['span'][0]<=m.start() and m.end()<=q['source']['span'][1] for q in rows)
+        if not covered:add(field,'world','unclassified',source_anchor(units,uid,m.group(),list(m.span())),phase='unresolved',why=why)
     # A state is carried only to next known same property, not proof of the
     # entire physical duration. Initial assertions are judged at the first tick.
     view=P.View(plan)
@@ -320,7 +343,7 @@ def gate(c):
         d=derive(c);need(same(d,B.read(c.file)),'source effect ledger differs from exact replay')
     except (Exception,SystemExit) as e:return [row(c,'SSE-01','FAIL',str(e)[:250],[c.id])]
     ids=[r['id'] for r in d['compiled']['obligations']]
-    rows=[row(c,'SSE-01','PASS' if d['compiled']['source_reading_bound'] else 'NEEDS REVIEW','exact source events/state/cause relations and scope; missing independent reader withheld',ids or [c.id])]
+    rows=[row(c,'SSE-01','PASS' if d['compiled']['source_reading_bound'] else 'NEEDS REVIEW','exact current source event/state/cause relation replay; source authority separate' if d['compiled']['source_reading_bound'] else 'missing independently replayed source reader; exact meaning remains withheld',ids or [c.id])]
     conflicts={q['id'] for q in d['compiled']['obligations'] if q.get('plan_conflict') and not q['source']['ambiguous']}
     if ids and not conflicts:
         rows.append(row(c,'SSE-02','PASS','typed source state identity/onset and plan metadata comparison complete; physical proof separate',ids))
