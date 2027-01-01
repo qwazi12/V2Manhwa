@@ -62,6 +62,9 @@ SINGLE={
  'approved-wind-source':(RUN.APPROVED_WIND_WORKER,'world','wind-source','wind.json'),
  'approved-wind-contract':(RUN.APPROVED_WIND_WORKER,'world','wind-contract','wind-contract.json'),
  'approved-wind-pin':(RUN.APPROVED_WIND_WORKER,'world','wind-pin','wind-pin.json'),
+ 'approved-wind-field':(RUN.APPROVED_WIND_WORKER,'world','wind-field','wind-field.json'),
+ 'air-model-calibration-request':(RUN.AIR_MODEL_WORKER,'world','air-model-calibration-request','air-model-calibration-request.json'),
+ 'air-model-calibration':(RUN.AIR_MODEL_WORKER,'world','air-model-calibration','air-model-calibration.json'),
  'world-source-evidence-adopt':(RUN.NATIVE_WSP_WORKER,'world','world-source-evidence','world-source-evidence.json'),
  'approved-world-directives':(RUN.APPROVED_DIRECTIVES_WORKER,'world','world-directives','world-directives.json'),
  'source-continuity':(RUN.CONTINUITY_WORKER,'world','source-continuity','source-continuity.json'),
@@ -491,6 +494,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             if mode==RUN.NATIVE_WSP_MODE:
                 need(all(cnt[k]==1 for k in ('story-source','story-reading','plan-2','stage')) and cnt['motion']<=1 and cnt['data']>=2 and not guard,'exact typed source/reading/plan/stage, raw target and signed packet plus claim evidence selected')
             else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'data':1,'world-source-evidence':1}) and guard==Counter({'approved-continuity-compile':1}),'exact reviewed raw directive and continuity guard roles')
+        if mode in RUN.AIR_MODEL_MODES:
+            from world import air_model_qualification as AQ
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
+            if mode==AQ.REQUEST:need(cnt==Counter(AQ.ROLES.values()) and set(selected)==available,'exact current motion/material/field model request role roster')
+            else:need(cnt[AQ.REQUEST]==1 and cnt['data']>=2 and set(cnt)=={AQ.REQUEST,'data'} and set(selected)==available,'exact model request plus independent raw signed calibration and reference docs')
         if mode in RUN.APPROVED_WIND_MODES:
             from world import approved_wind as AW
             from collections import Counter

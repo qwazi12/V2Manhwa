@@ -167,7 +167,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('actor-tracks','world','actor-state-tracks',direct=('plan','stage','motion','actor-plan','actor-visibility'),workers=('world/track_worker.py',))
     r('air-roster','world','air-roster',direct=('plan','stage','motion','world-directives') if native else ('plan','stage','world-directives'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py','studio/project_factory.py'))
     r('air-spec','world','air-spec',direct=('plan','stage','motion','world-directives','air-roster') if native else ('plan','stage','world-directives','air-roster'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py','studio/project_factory.py'))
-    r('air-tracks','world','air-tracks',direct=('motion','stage','air-spec','air-roster'),workers=('world/track_worker.py',))
+    r('air-tracks','world','air-tracks',direct=('motion','stage','air-spec','air-roster','air-model-calibration') if native else ('motion','stage','air-spec','air-roster'),workers=('world/track_worker.py',))
     r('prop-continuity','world','prop-continuity',direct=('plan','stage','motion','camera','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',optional=True,workers=('world/record_worker.py',))
     r('prop-production-review','world','data',mode='source')
     r('prop-production-measurements','world','data',mode='source',many=True,optional=True)
@@ -193,7 +193,12 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('wind-source','world','wind-source',direct=wind_inputs,workers=('world/approved_wind.py',))
         r('wind-contract','world','wind-contract',direct=(*wind_inputs,'wind-source'),workers=('world/approved_wind.py',))
         r('wind-pin','world','wind-pin',direct=(*wind_inputs,'wind-source','wind-contract'),workers=('world/approved_wind.py',))
-        r('wind-field','world','wind-field',direct=(*wind_inputs,'air-tracks','wind-source','wind-contract','wind-pin'),workers=('world/wind_worker.py',))
+        r('air-model-calibration-request','world','air-model-calibration-request',direct=('motion','stage','air-spec','air-roster','wind-source','wind-contract','wind-pin'),workers=('world/air_model_qualification.py',))
+        r('air-model-review-packet','world','data',mode='source')
+        r('air-model-material-reference','world','data',mode='source',many=True,optional=True)
+        r('air-model-field-reference','world','data',mode='source')
+        r('air-model-calibration','world','air-model-calibration',direct=('air-model-calibration-request','air-model-review-packet','air-model-material-reference','air-model-field-reference'),workers=('world/air_model_qualification.py',))
+        r('wind-field','world','wind-field',direct=(*wind_inputs,'air-tracks','wind-source','wind-contract','wind-pin'),workers=('world/approved_wind.py',))
     else:
         wind_inputs=('motion','air-spec','wind-authoring-source')
         r('wind-source','world','wind-source',direct=wind_inputs,workers=('world/wind_worker.py',))
@@ -446,7 +451,7 @@ GATE_FLOOR={
  'source-continuity-requirements':{'source-obligations'},'approved-source-continuity':{'approved-source-continuity'},'approved-continuity-authoring':{'approved-continuity-authoring','source-authority'},'approved-continuity-compile':{'approved-continuity-compile'},
  'source-continuity':{'source-continuity','native-proof'},'continuity-authoring':{'continuity-authoring','source-authority'},'continuity-world-compile':{'continuity-compile','native-visual-proof'},'native-continuity-proof':{'native-continuity-proof'},
  'source-ambient-response':{'ambient-response'},
- 'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'prop-continuity-production':{'production'},'prop-render-work':{'prop-render-work'},'prop-layer-scope':{'prop-layer-scope'},'source-state-effects':{'source-state-effects','physical-execution'},
+ 'air-model-calibration-request':{'air-model-request'},'air-model-calibration':{'air-model-qualification'},'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'prop-continuity-production':{'production'},'prop-render-work':{'prop-render-work'},'prop-layer-scope':{'prop-layer-scope'},'source-state-effects':{'source-state-effects','physical-execution'},
  'wind-source':{'wind-source'},'wind-contract':{'wind-contract'},'wind-pin':{'wind-pin'},'wind-field':{'wind','physical-wind','source-proof'},
  'audio-intent':{'audio-intent'},'narration':{'narration','narration-witness'},'narration-source-audio':{'source-audio'},'reviewed-narration-timing':{'reviewed-timing'},'shot-plan':{'shots'},'xsheet':{'xsheet'},'picture-plan':{'layerplan'},
  'native-preview-observer-capability':{'preview-observer-capability','preview-observer-capability-review'},'native-preview-visual-job':{'preview-visual-job'},'native-preview-visual-observation':{'preview-visual-observation'},'native-preview-visual-judgement':{'preview-visual-judgement'},
@@ -563,7 +568,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
     if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'
-    if character_mode!='supplied' and role in ('wind-source','wind-contract','wind-pin'):return 'approved-'+role
+    if character_mode!='supplied' and role in ('wind-source','wind-contract','wind-pin','wind-field'):return 'approved-'+role
+    if character_mode!='supplied' and role in ('air-model-calibration-request','air-model-calibration'):return role
     if character_mode!='supplied' and role in ('actor-plan','air-roster','air-spec','world-compile'):return 'approved-actor-state-plan' if role=='actor-plan' else 'approved-'+role
     if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
