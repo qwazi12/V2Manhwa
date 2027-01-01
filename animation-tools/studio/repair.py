@@ -46,18 +46,23 @@ class Project:
     def __init__(s,project,out=None):
         s.file=Path(project); s.P,s.home,s.out,s.need,_=LN.required(project,out); s.stages={st['id']:st for st in s.P['stages']}
         s.made={sid:[i for i,q in s.need.items() if q['stage']==sid] for sid in s.stages}
+        # Guard-only code/source/approval evidence is still a dependency.
+        # Build the reverse graph once from this exact loaded project.
+        s.kids={}
+        for i,q in s.need.items():
+            for u in q['inputs']|q.get('guards',set()):s.kids.setdefault(u,set()).add(i)
     def above(s,i):
         out=set(); todo=[i]
         while todo:
-            for p in s.need.get(todo.pop(),{}).get('inputs',()):
+            q=s.need.get(todo.pop(),{}); edges=set(q.get('inputs',()))|set(q.get('guards',()))
+            for p in edges:
                 if p not in out: out.add(p); todo.append(p)
         return out
     def below(s,ids):
-        out=set(ids)
-        while True:
-            more={i for i,q in s.need.items() if q['inputs']&out}-out
-            if not more: return out-set(ids)
-            out|=more
+        out=set(ids);todo=list(out)
+        while todo:
+            for i in s.kids.get(todo.pop(),set())-out:out.add(i);todo.append(i)
+        return out-set(ids)
     def smallest(s,artifact,department):
         """the stage of this department, at or above the artifact, that throws away least. None if there is none."""
         near={artifact}|s.above(artifact); C=[(len(s.below(s.made[sid])),k,sid) for k,(sid,st) in enumerate(s.stages.items()) if st.get('department')==department and set(s.made[sid])&near]
@@ -65,26 +70,46 @@ class Project:
     def record(s):
         f=s.out/'manifest.json'; return Manifest(f,project=s.P['name']) if f.is_file() else None
 
-def make_order(f,G,registry):
+def make_order(f,G,registry,_batch=None):
     rule=next((r for r in registry if r['id']==f['rule']),{}); c=(rule.get('causes') or {}).get(f.get('fault')) or {}; dep=c.get('department') or rule.get('department')
     o=dict(id=hashlib.sha256(key(f).encode()).hexdigest()[:12],key=key(f),**{k:f.get(k) for k in('rule','fault','entity','shot','rate','frames','observed','artifact','version')},source=[],cause=c.get('cause','unknown'),department=dep,stage=None,invalidates=[],voids=[],gates=[],attempts=0,status='OPEN',why='',broke=[],units=sorted(units_of(f),key=str),unit=f.get('unit'),was={})
-    m=G.record(); a=m.d['artifacts'].get(f.get('artifact')) if m else None
+    m=_batch['manifest'] if _batch is not None else G.record(); a=m.d['artifacts'].get(f.get('artifact')) if m else None
     o['was']=dict(run=f.get('run'),**({k:a[k] for k in('version','fp','sha256')} if a else {}))
     if not rule: o.update(status='ESCALATED',why='the rule is not registered, so nothing says who repairs it'); return o
     if a and f.get('version') not in(None,a['version']): o.update(status='ESCALATED',why=f"the finding is about version {f['version']} and the file is now version {a['version']}: check it again first"); return o
-    o['stage']=G.smallest(f.get('artifact'),dep)
+    k=(f.get('artifact'),dep)
+    if _batch is None:o['stage']=G.smallest(*k)
+    else:
+        if k not in _batch['stage']: _batch['stage'][k]=G.smallest(*k)
+        o['stage']=_batch['stage'][k]
     if not o['stage']: o.update(status='ESCALATED',why=f"no stage that {f.get('artifact')} is made by or from belongs to the department {dep}"); return o
-    o['source']=G.made[o['stage']]; o['invalidates']=sorted(G.below(o['source'])|{i for i in o['source'] if G.need[i]['inputs']})
-    fall=set(o['invalidates'])|set(o['source']); o['gates']=sorted(f'{i}:{g}' for i in fall for g in (PL.POLICY['gates'].get(G.need[i]['kind']) or {}))
-    if m: o['voids']=sorted({f'{i}:{g}' for i,g,_,_ in LN.approvals(m) if i in fall})      # approvals that fall with this repair
+    o['source']=G.made[o['stage']]
+    if _batch is None or o['stage'] not in _batch['falls']:
+        invalidates=sorted(G.below(o['source'])|{i for i in o['source'] if G.need[i]['inputs'] or G.need[i].get('guards')})
+        fall=set(invalidates)|set(o['source']);gates=sorted(f'{i}:{g}' for i in fall for g in (PL.POLICY['gates'].get(G.need[i]['kind']) or {}))
+        if m and _batch is not None:
+            if _batch['approvals'] is None:_batch['approvals']=LN.approvals(m)
+            approvals=_batch['approvals']
+        else:approvals=LN.approvals(m) if m else []
+        voids=sorted({f'{i}:{g}' for i,g,_,_ in approvals if i in fall})
+        if _batch is not None:_batch['falls'][o['stage']]=(invalidates,gates,voids)
+    else:invalidates,gates,voids=_batch['falls'][o['stage']]
+    o['invalidates']=list(invalidates);o['gates']=list(gates);o['voids']=list(voids)
     return o
 def orders(F,G,registry):
     """one order for every kind of failure of one entity in one shot at one rate, over the whole range of frames it covers"""
-    out={}
-    for f in failing(F):
-        if key(f) not in out: out[key(f)]=make_order(f,G,registry); continue
+    out={}; failures=failing(F)
+    if not failures:return []
+    # Each batch is read-only, never reused across repairs or approvals. A
+    # concurrent manifest/project change invalidates the entire planning batch.
+    project_bytes=G.file.read_bytes();m=G.record();batch=dict(manifest=m,stage={},falls={},approvals=None)
+    for f in failures:
+        if key(f) not in out: out[key(f)]=make_order(f,G,registry,_batch=batch); continue
         w=out[key(f)]; w['units']=sorted(set(w['units'])|units_of(f),key=str)
         if f.get('frames') and w['frames']: w['frames']=[min(w['frames'][0],f['frames'][0]),max(w['frames'][1],f['frames'][1])]
+    current=G.record()
+    if G.file.read_bytes()!=project_bytes or (m is None)!=(current is None) or (m is not None and m.d!=current.d):
+        for o in out.values():o.update(status='ESCALATED',why='project or manifest changed during repair planning; rerun the current studio before repair')
     return list(out.values())
 def units_of(f): return OB.spread_out(f.get('units'))|OB.spread_out(f.get('missing_units') or f.get('missing'))
 def waiting(F):

@@ -1133,8 +1133,10 @@ def repair_orders(project,out,P,m,S,LN,rid):
     if F:
         try: rules=(obligations._REGISTRY or [obligations.REG.Registry()])[0].rules; O=RP.orders(F,RP.Project(project,out),rules)
         except Exception as x: O=[dict(id='none',rule='REPAIR',entity='project',status='ESCALATED',observed='',why=f'the orders could not be worked out ({type(x).__name__}: {str(x)[:140]})',cause='unknown',department=None,artifact=None)]
+    grouped={}
+    for f in F:grouped.setdefault(RP.key(f),[]).append(f)
     for o in O:
-        mine=[f for f in F if RP.key(f)==o.get('key')]; o.update(unit=next((f.get('unit') for f in mine),None),units=[u for f in mine for u in (f.get('missing') or f.get('missing_units') or [])][:200],findings=[f.get('key') for f in mine][:50])
+        mine=grouped.get(o.get('key'),[]); o.update(unit=next((f.get('unit') for f in mine),None),units=[u for f in mine for u in (f.get('missing') or f.get('missing_units') or [])][:200],findings=[f.get('key') for f in mine][:50])
         if o['status']=='OPEN': o['status']='PLANNED'
     dep={st['id']:st.get('department') for st in P['stages']}
     O+=[dict(id=hashlib.sha256(f"{r['stage']}/run".encode()).hexdigest()[:12],key=f"stage/{r['stage']}",rule='RUN',entity=r['stage'],unit='stage',units=[r['stage']],artifact=None,stage=r['stage'],observed='; '.join(r['why'])[:400],cause='the command failed; see its log',department=dep.get(r['stage']),status='PLANNED' if dep.get(r['stage']) else 'ESCALATED',why='' if dep.get(r['stage']) else 'the stage names no department') for r in S if r['state']=='FAILED']
