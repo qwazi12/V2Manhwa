@@ -105,7 +105,7 @@ def reading_gate(c):
         return F
     except (Exception,SystemExit) as e:return [row(c,'SN-02','FAIL',e)]
 
-MODES={'normalize-source':(SOURCE,'story-source.json'),'normalize-reading':(READING,'story-reading.json')}
+MODES={'normalize-source':(SOURCE,'story-source.json'),'normalize-reading':(READING,'story-reading.json'),'compile-plan':('plan-2','plan.json')}
 def declaration(mode,o):
     need(mode in MODES and type(o) is dict and set(o)=={'id','kind','path'} and (o['kind'],o['path'])==MODES[mode],'exact trusted normalized source/reading declaration required')
 def stage(m,root,project,selected,guards,output,declared,*,mode,diagnostic=True):
@@ -116,6 +116,9 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,diagnostic=True)
     if not diagnostic:PC.approved(c,live,[*selected,*guards])
     def derive(current):
         E=_rows(current,ids)
+        if mode=='compile-plan':
+            from studio import plan_compilation as AP
+            return AP.derive(c,current,E,diagnostic=diagnostic)
         return _source_proof(c,current,E,diagnostic=diagnostic)[1] if mode=='normalize-source' else _reading_proof(c,current,E,diagnostic=diagnostic)[1]
     d=derive(live);raw=W.canon(d,ascii=False)+b'\n';out=declared['path']
     def fresh():

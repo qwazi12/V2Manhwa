@@ -77,7 +77,7 @@ class Tests(unittest.TestCase):
                     elif mode=='series-research':
                         from series import research_record as SR
                         o['path']=SR.PATH
-                    elif mode in ('normalize-source','normalize-reading'):
+                    elif mode in ('normalize-source','normalize-reading','compile-plan'):
                         from studio import source_normalization as SN
                         o['path']=SN.MODES[mode][1]
                     elif mode in ('narration-set','reviewed-narration-timing','reviewed-narration-plan'):

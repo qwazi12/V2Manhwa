@@ -159,7 +159,8 @@ def chapter_plan(c):
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
 def plan_gate(c):
     from narration import timing_record as NTR
-    return NTR.plan_gate(c)+chapter_plan(c)
+    from studio import plan_compilation as AP
+    return NTR.plan_gate(c)+chapter_plan(c)+AP.gate(c)
 REGISTRY=[dict(id='CPS-01',family='chapter-plan-source-record',purpose='require exact direct chapter source and current source replay for native plan',applies_to=['studio'],inputs=['plan-2','chapter-reader-package-1','chapter-source-record-1'],unit='item',tolerance='exact selected source package version fingerprint hash plus live source permit',tolerance_source='current signed authority source replay',department='intake',severity='blocking',checker='studio/source_routes.py:chapter_plan',controls=['source_routes:test_current_signed_record_exact_plan'],faults=['source_routes:test_missing_or_foreign_record']) ]
 
 def c2_package_gate(c):

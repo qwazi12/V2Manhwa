@@ -99,15 +99,18 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
     need(mode in MODES,'unknown scene coordinator mode');k,name=MODES[mode]
     if code_only:need(output is None,'code-only preview cannot write');return dict(format=RULES,production_eligible=False)
     need(type(declared) is dict and set(declared)=={'id','kind','path'} and (declared['kind'],declared['path'])==(k,name),'wrong exact scene output')
-    hits=[s for s in project['stages'] if declared in s.get('makes',[])];need(len(hits)==1 and hits[0].get('diagnostic') is True and hits[0].get('run')==['{py}','plan/chapter_scene_record.py',mode] and hits[0]['makes']==[declared],'scene coordinator must remain exact draft')
+    hits=[s for s in project['stages'] if declared in s.get('makes',[])];need(len(hits)==1 and (mode==REPLAY or hits[0].get('diagnostic') is True) and hits[0].get('run')==['{py}','plan/chapter_scene_record.py',mode] and hits[0]['makes']==[declared],'scene coordinator must remain exact draft except approved source replay')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards);ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(ids==hits[0]['inputs'],'selected scene input order/scope differs')
+    diagnostic=hits[0].get('diagnostic') is True
+    if not diagnostic:PC.approved(c,live,[*selected_ids,*guards])
     # This is identical current source checker DERIVE, using real runner trust
     # instead of a caller-declared fixture registry. No signature acceptance.
     d=replay_selected(live,ids) if mode==REPLAY else (source_selected if mode==SOURCE else assembly_selected)(live,root,project,ids)
     raw=canon(d)
     def fresh():
-        _,_,now=CW.selected_tree(live,root,project,selected_ids,guards);need(now==rec,'scene selected/guard ancestry changed')
-        again=replay_selected(live,ids) if mode==REPLAY else (source_selected if mode==SOURCE else assembly_selected)(live,root,project,ids);need(canon(again)==raw,'source permission/scene replay changed')
+        fresh_m,fresh_c,now=CW.selected_tree(live,root,project,selected_ids,guards);need(now==rec,'scene selected/guard ancestry changed')
+        if not diagnostic:PC.approved(fresh_c,fresh_m,[*selected_ids,*guards])
+        again=replay_selected(fresh_m,ids) if mode==REPLAY else (source_selected if mode==SOURCE else assembly_selected)(live,root,project,ids);need(canon(again)==raw,'source permission/scene replay changed')
     fresh();W.atomic_output(p,{name:raw});f=p/name
     try:fresh();need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'staged scene record changed')
     except Exception:

@@ -229,7 +229,7 @@ SOUND_WORKER='finish/sound_coordinator.py'
 LOCAL_SFX_WORKER='finish/local_sfx_mix.py'
 REVIEWED_SOUND_WORKER='finish/reviewed_sound.py'
 NORMALIZATION_WORKER='studio/source_normalization.py'
-NORMALIZATION_MODES=('normalize-source','normalize-reading')
+NORMALIZATION_MODES=('normalize-source','normalize-reading','compile-plan')
 SERIES_RESEARCH_WORKER='series/research_record.py'
 SERIES_RESEARCH_MODE='series-research'
 NATIVE_TURN_AUTHORITY_WORKER='motion/native_turn_authority.py'
@@ -670,7 +670,7 @@ def coordinator_mode(st):
     if mode in NORMALIZATION_MODES:
         from studio import source_normalization as SN
         ins=st.get('inputs')
-        if st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in ((1,2) if mode=='normalize-source' else (5,6)) or len(ins)!=len(set(ins)) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact trusted normalization selected roles required')
+        if st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in {'normalize-source':(1,2),'normalize-reading':(5,6),'compile-plan':(6,7,8,9)}[mode] or len(ins)!=len(set(ins)) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact trusted normalization selected roles required')
         SN.declaration(mode,makes[0]);return mode
     if mode==SERIES_RESEARCH_MODE:
         from series import research_record as SR
@@ -708,7 +708,7 @@ def coordinator_mode(st):
     if mode in CHAPTER_SCENE_MODES:
         from plan import chapter_scene_record as worker
         k,p=worker.MODES[mode]
-        if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not st['inputs'] or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(k,p):raise ValueError('chapter scene coordinator must remain exact diagnostic metadata')
+        if (mode!=worker.REPLAY and st.get('diagnostic') is not True) or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not st['inputs'] or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(k,p):raise ValueError('chapter scene coordinator must remain exact diagnostic metadata except approved current source replay')
         return mode
     if mode in PERFORMANCE_MODES+CONTINUITY_MODES:
         if mode in CONTINUITY_MODES:

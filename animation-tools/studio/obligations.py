@@ -1254,14 +1254,17 @@ def pack_from_run(m, project, root):
     files = files_now(m)
     pack = dict(name=project.get('name'), artifacts={}, files=files, assets=[], parts=[], story=[], found=[])
     miss = lambda about, detail: pack['found'].append(problem('NOT ON RECORD', about, detail, 'plan'))
-    roles = {}
+    roles = {};source_meta={'chapter-source-record':'chapter-source-record-1','series-research':'series-research-1'}
     for i in files:
         roles.setdefault(one_role(m, i), []).append(i)
         # The exact typed normalization outputs are story evidence, not a
         # rendered/design asset. Their own source/reading gates are mandatory.
         # Never apply this exemption to arbitrary derived metadata or visuals.
-        if not i.startswith('src:') and files[i]['kind'] not in ('story-source','story-reading'):
+        if not i.startswith('src:') and files[i]['kind'] not in ('story-source','story-reading',*source_meta):
             pack['assets'].append(dict(id=i))
+        if files[i]['kind'] in source_meta:
+            d=json.loads(m.file(i).read_text())
+            if not isinstance(d,dict) or d.get('format')!=source_meta[files[i]['kind']]:pack['found'].append(problem('WRONG KIND',i,'typed chapter source/research has wrong canonical metadata format','story'))
     roles.pop(None, None)
     held = pack['artifacts']
     for role, found in roles.items():

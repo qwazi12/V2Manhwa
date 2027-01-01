@@ -1,0 +1,50 @@
+"""Actual ordinary trusted approved-plan data-only source replay controls.
+All reader envelopes/signers/source are disposable fixture data, no live provider.
+"""
+import copy,json,sys,unittest
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
+from source_profile_routes import Tests as SourceFixture,T
+from studio import run as RUN,source_normalization as SN,plan_compilation as AP,project_factory as PF
+from plan import story,readings as RD,schema as X,planner as PP
+from motion import worker as W
+from manifest import Manifest
+import manifest as MF,gateset as GS
+class Tests(unittest.TestCase):
+    def actual(self,p,out,trust,owner):
+        P=json.loads(p.read_bytes());origin=P['source']['origin']
+        with patch.object(MF.SG,'TRUST',Path(trust)):
+            r,_=RUN.run(p,out,quiet=True);self.assertTrue(r['release']['blocked']);m=Manifest(out/'manifest.json',project=P['name'],trust=trust);self.assertNotIn('plan',m.d['artifacts']);m.source(origin,True,by=owner)
+            r,_=RUN.run(p,out,quiet=True)
+        m=Manifest(out/'manifest.json',project=P['name'],trust=trust);states={s['stage']:s for s in r['stages']}
+        for stage in ('chapter-source','series-research','source-normalization','reading-normalization','plan'):
+            if stage not in states:continue
+            log=out/'logs'/f'{stage}.log';self.assertIn(states[stage]['state'],('RAN','CURRENT'),(states[stage],log.read_text()[-3000:] if log.is_file() else 'no log'))
+        self.assertFalse(m.d['artifacts']['plan']['draft']);self.assertTrue(r['release']['blocked']);self.assertEqual(AP.gate(GS.Ctx(ROOT,P,m.file('plan'),m=m,id='plan'))[0]['verdict'],'PASS')
+        # Same exact source IDs, but mutate one camera intent or source stage
+        # rationale; re-sealing is not authority and must fail whole replay.
+        raw=json.loads(m.file('plan').read_bytes());mut=copy.deepcopy(raw);mut['shots'][0]['prov']['why']+=' producer arbitrary override';mut=X.seal(mut);bad=out/'mutated-plan.json';bad.write_text(X.canon(mut));parents=[q['id'] for q in m.d['artifacts']['plan']['parents']];guards=[q['id'] for q in m.d['artifacts']['plan'].get('guard_parents',[])]
+        m.register('mutated-plan','plan-2',bad.name,parents=parents,guard_parents=guards,draft=False);self.assertEqual(AP.gate(GS.Ctx(ROOT,P,bad,m=m,id='mutated-plan'))[0]['verdict'],'FAIL')
+        # Wrong extra raw plan candidate is not consumed by compiler, even when
+        # canonical output bytes are otherwise unchanged.
+        extra=out/'extra-candidate.json';extra.write_bytes(m.file('plan').read_bytes());m.register('extra-candidate','data',extra.name,parents=parents,draft=False);same=out/'copied-plan.json';same.write_bytes(extra.read_bytes());m.register('copied-plan','plan-2',same.name,parents=parents+['extra-candidate'],guard_parents=guards,draft=False);self.assertEqual(AP.gate(GS.Ctx(ROOT,P,same,m=m,id='copied-plan'))[0]['verdict'],'FAIL')
+        return m
+    def test_actual_approved_original_story(self):
+        f=SourceFixture();f.setUp();self.addCleanup(f.doCleanups);p,ids=f.source_fixture();P=json.loads(p.read_bytes());P['stages'].append(dict(id='plan',department='planning',needs=['source','first','second','register','review','source-normalization','reading-normalization'],inputs=[ids['source'],SN.SOURCE,SN.READING,*[ids[i] for i in ('first','second','register','review')]],run=['{py}','studio/source_normalization.py','compile-plan'],makes=[dict(id='plan',kind='plan-2',path='plan.json')]));p.write_bytes(W.canon(P))
+        m=self.actual(p,f.home/'out',f.trust,f.people['owner']);d=json.loads(m.file('plan').read_bytes());self.assertEqual(d['status'],'COMPLETE');self.assertTrue(d['shots'] and d['actions'] and d['beats']);self.assertEqual(d['source'],story.text_source('A guard waits.','typed story'))
+    def test_actual_approved_chapter(self):
+        import f5_scene_assembly_routes as F
+        f=F.Tests();f.setUp();self.addCleanup(f.doCleanups);h,r=f.entry('cedar','Mira','walks',['garden','garden'],['cup','crate'])
+        # Original independently authorized fixture chapter package is unchanged.
+        # Re-seal two disposable reader envelopes as live only in this throwaway
+        # test, and sign comparison with a third temporary enrolled reviewer.
+        fs=json.loads(Path(r['outputs']['factory-spec.json']['path']).read_bytes());q=json.loads(Path(fs['source']['ref']['path']).read_bytes())['request'];reg=RD.new_register(q['text'],q);responses=[]
+        def save(name,b):p=h/name;p.write_bytes(b);return dict(path=str(p),sha256=W.sha(b))
+        for k in ('first','second'):
+            d=json.loads(Path(fs['reader_pair'][k]['path']).read_bytes());d['recorded_as']='live';raw=W.canon(d,ascii=False);RD.register(reg,raw,q['text'],T,chapter_request=q);responses.append(raw);fs['reader_pair'][k]=save('approved-'+k+'.json',raw)
+        fs['reader_pair']['register']=save('approved-register.json',W.canon(reg));comp=RD.compare(q['text'],responses,reg,chapter_request=q);P=PP.make(story.text_source(q['text'],'typed story'),reading=comp['reading'],delivery_rates=(24,48,60));review=RD.review(P,f.people['reviewer'],'disposable exact chapter independent comprehension review');fs['reading_review']=save('approved-review.json',W.canon(review));fs.pop('plan',None);fs['derive_plan']=True
+        raw=PF.canon(fs);factory=PF.create(raw,W.sha(raw),h);P=factory['project'];P['stages']=P['stages'][:next(i for i,s in enumerate(P['stages']) if s['id']=='plan')+1]
+        for stage in P['stages']:stage.pop('diagnostic',None)
+        p=h/'approved-derived-plan-project.json';p.write_bytes(W.canon(P));m=self.actual(p,h/'approved-run',f.trust,f.people['owner']);d=json.loads(m.file('plan').read_bytes());self.assertEqual(d['status'],'COMPLETE');self.assertTrue(d['shots'] and d['actions']);self.assertFalse(m.d['artifacts']['chapter-source-record']['draft']);self.assertFalse(m.d['artifacts']['series-research']['draft'])
+if __name__=='__main__':unittest.main(verbosity=2)

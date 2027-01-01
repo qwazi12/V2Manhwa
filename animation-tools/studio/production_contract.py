@@ -96,15 +96,14 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r(i,'intake','data',mode='supplied')
     reader_extra=('reader-review',)
     r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register',*reader_extra),workers=('studio/source_normalization.py',),exact_parents={'data':5,'story-source':1})
-    # The actual typed adoption worker takes a separately registered sealed
-    # candidate; the independent reading is replayed against it, not trusted.
-    r('plan-candidate','intake','data',mode='source')
-    source_plan_roles=('source','plan-candidate','reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()))
-    plan_kinds={'data':6,'story-source':1,'story-reading':1,**({'chapter-source-record':1,'series-research':1} if chapter else {})}
+    # Actual approved plan is compiled directly from source/reader evidence.
+    # Producer-authored plan candidates remain diagnostic only.
+    source_plan_roles=('source','reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()))
+    plan_kinds={'data':5,'story-source':1,'story-reading':1,**({'chapter-source-record':1,'series-research':1} if chapter else {})}
     if audio_mode=='spoken':
-        r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py',),exact_parents=plan_kinds)
+        r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/source_normalization.py',),exact_parents=plan_kinds)
         r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',),exact_parents={**plan_kinds,'reviewed-narration-timing':1})
-    else:r('plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py',),exact_parents=plan_kinds)
+    else:r('plan','planning','plan-2',direct=source_plan_roles,workers=('studio/source_normalization.py',),exact_parents=plan_kinds)
     if chapter:
         r('coverage','planning','coverage',anc=('plan','chapter-panels'))
         if native:r('chapter-coverage','planning','chapter-coverage',direct=('source','character-source-context','series-research','original-plan' if audio_mode=='spoken' else 'plan'),mode='diagnostic',workers=('series/chapter_coverage_record.py',),exact_parents={'data':1,'chapter-source-record':1,'series-research':1,'plan-2':1})
@@ -523,6 +522,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if role in ('background-requests','background-observation'):return 'native-'+role
     if role=='source-normalized':return 'normalize-source'
     if role=='reading-comparison':return 'normalize-reading'
+    if role=='original-plan' or role=='plan' and audio_mode=='wordless':return 'compile-plan'
     if role=='series-research' or character_mode!='supplied' and role=='chapter-coverage':return role
     if character_mode!='supplied' and role=='guides':return 'native-guide-numerical-record'
     if character_mode!='supplied':
