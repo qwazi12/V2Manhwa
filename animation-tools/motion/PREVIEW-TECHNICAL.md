@@ -88,3 +88,51 @@ No actual Blender process, picture or codec was invoked during implementation.
 The signed fixture tests use disposable keys only; actual isolated host behavior,
 resource compatibility, enrollment and performance remain unverified until the
 owner permits a separate media run.
+
+### Independent visual preview observation (separate from renderer)
+
+The independent visual branch has a distinct `native-preview-observer-capability`
+registry and separate actual production OB enrollment. Its immutable preview
+capability registry is intentionally empty until independent test records
+cover every claimed capability (anonymous region proposals, instance silhouette, named joint visibility and occlusion order) with
+controls and planted faults under the exact code/model/threshold version.
+A real independent reviewer (not owner substituted for the reviewer) signs
+that exact descriptor, supervisor code, host and sandbox identity. The
+included `observer/preview_regions.py` computes **anonymous image-region
+proposals** from the flattened RGB image and explicitly returns unknown actor
+identity, joint visibility and occlusion. It is not a complete or enrolled
+semantic observer; a future separately enrolled partial anonymous observer remains held for the three required visual capabilities. No provider, hidden label transfer or self-approval exists.
+
+`native-preview-visual-job` is a signed existing-media read stage selecting only
+qualified numerical guide, exact technical plan, exact flattened RGBA and
+capability. `native-preview-visual-observation` selects job, that same RGBA and
+capability; an actual observer process receives only an anonymous RGB image
+re-encoded from decoded registered pixels, an output-answer path and approved
+model arguments/resources. It never receives the numerical guide, expected
+identities, any renderer label/depth/joint readback, or geometric alignment
+result. Exact local script/code closure, interpreter and model bytes are pinned;
+Seatbelt permits only that executable and image/answer read/write scope, no
+network, project/renderer sidecar reads or arbitrary process fork. Current
+same-process actual independent OB receipt and separately recorded isolated
+process witness both bind exact pixel bytes/clock/expected-unit roster and
+unchanged blind answer. Detached or test-list receipts are not evidence.
+
+`native-preview-visual-judgement` then separately derives expected geometry
+from the qualified guide (not the actual renderer ID/depth output), associates
+anonymous observed visible regions only by unique overlap and semantic class,
+checks independently visible named joint coordinates/occlusion states and
+pairwise observed occlusion relation, and retains every unknown/ambiguous or
+fully hidden instance as declared review. The scalar interval tests do not
+fabricate an image or actual image-model result. The observer's anonymous
+region colors never become a trusted actor identity simply because the
+renderer used a palette. Model answers must use the separately calibrated
+visible-mask IoU, association margin and landmark pixel tolerances.
+
+Every native private preview acceptance must include **both** the independent
+geometric renderer alignment and the independent visual judgement for each
+same exact flattened RGBA, guide, frame and pose. The signed current independent
+scene review binds both full frame rosters. The actual production cel runtime
+already requires that exact current per-rate physical and held-drawing
+acceptance; old alignment-only receipts cannot substitute. Actual enrolled
+observer capability and real scoped visual acquisition remain held, and this
+private grey preview never approves final art or final release.

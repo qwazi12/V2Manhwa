@@ -151,7 +151,9 @@ LSPCODE=['finish/sound_review_handoff.py','finish/local_sfx_package.py','finish/
 CCCODE=['assets/component_catalog.py','assets/generated_design_observation.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 CONT_CODE=['world/continuity_record.py','world/continuity_adoption.py','world/continuity_directives.py','world/continuity_channels.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']
 from motion import preview_technical as PVT,preview_execution as PVX
-PREVIEWTECH=['motion/preview_execution.py','motion/preview_child.py','motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
+PREVIEWTECH=['motion/preview_visual.py','motion/preview_execution.py','motion/preview_child.py','motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
+from motion import preview_visual as PVO
+PREVIEWVISUAL=['motion/preview_visual.py','motion/preview_alignment.py','observer/preview_regions.py','studio/observer.py','studio/media_authority.py','studio/signer.py','studio/manifest.py','motion/preview_technical.py','finish/production_cels.py','finish/production_cel_worker.py','finish/native_guides.py']
 ROUTES={
  NTURN.AUTHOR:{'turn-author':(NTURN.author,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
  NTURN.PROOF:{'turn-proof':(NTURN.replay,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
@@ -304,6 +306,7 @@ ROUTES={
  'native-preview-proof':{'proof':(PRV.gate,PREVIEW)},
  PVT.RENDER:{'actual-renderer-execution':(PVX.execution_gate,PREVIEWTECH)},
  PVT.RGBA:{'actual-readback':(PVX.readback_gate,PREVIEWTECH)},PVT.LABEL:{'actual-readback':(PVX.readback_gate,PREVIEWTECH)},PVT.DEPTH:{'actual-readback':(PVX.readback_gate,PREVIEWTECH)},PVT.JOINTS:{'actual-readback':(PVX.readback_gate,PREVIEWTECH)},
+ PVO.CAP:{'preview-observer-capability':(PVO.capability_gate,PREVIEWVISUAL)},PVO.JOB:{'preview-visual-job':(PVO.gate,PREVIEWVISUAL)},PVO.OBS:{'preview-visual-observation':(PVO.gate,PREVIEWVISUAL)},PVO.JUDGE:{'preview-visual-judgement':(PVO.gate,PREVIEWVISUAL)},
  PVT.BACKEND:{'backend-record':(PVT.backend_gate,PREVIEWTECH)},
  PVT.KIND:{'preview-technical-plan':(PVT.gate,PREVIEWTECH)},
  PVT.ALIGN:{'preview-alignment':(PVT.alignment_gate,PREVIEWTECH)},

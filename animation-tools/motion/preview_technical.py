@@ -15,7 +15,7 @@ COMMAND='motion/preview_technical.py';PATH='native-preview-technical-plan.json'
 FORMAT='native-preview-technical-plan-1';BACKEND='native-preview-backend';BACKEND_RULE='native-preview-backend-1'
 OWNER='preview-technical-owner';OWNER_RULE='preview-technical-owner-1'
 ISOLATION='preview-backend-isolation';ISOLATION_RULE='preview-backend-isolation-2'
-ACCEPT='native-preview-acceptance';ACCEPT_RULE='native-preview-acceptance-1'
+ACCEPT='native-preview-acceptance';ACCEPT_RULE='native-preview-acceptance-2'
 
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -179,20 +179,27 @@ def output_declaration(mode,d):
     return d
 
 def acceptance(c,m,rec,a):
-    pid=NG.CEL.one(a,rec,KIND);d=NG.CEL.read(rec[pid][0]);st=evidence_stage(c,a,rec,ACCEPT);need(st['makes'][0]['fps']==d['scene']['rate'],'acceptance stage rate differs from exact plan');align=NG.CEL.direct(a,rec,ALIGN)
-    need(len(align)==len(d['alignment_scope']) and len(set(align))==len(align) and set(PC.selected(a))=={pid,*align},'missing or extra preview acceptance frame alignment')
+    from motion import preview_visual as PV
+    pid=NG.CEL.one(a,rec,KIND);d=NG.CEL.read(rec[pid][0]);st=evidence_stage(c,a,rec,ACCEPT);need(st['makes'][0]['fps']==d['scene']['rate'],'acceptance stage rate differs from exact plan');align=NG.CEL.direct(a,rec,ALIGN);visual=NG.CEL.direct(a,rec,PV.JUDGE)
+    need(len(align)==len(visual)==len(d['alignment_scope']) and len(set(align+visual))==len(align+visual) and set(PC.selected(a))=={pid,*align,*visual},'missing or extra exact geometric and independent visual preview frame proof')
     PC.approved(c,m,[*PC.selected(a),*PC.guarded(a)])
-    expected={q['n']:q for q in d['alignment_scope']};got={}
+    expected={q['n']:q for q in d['alignment_scope']};got={};pictures={}
     for i in align:
         r=NG.CEL.read(rec[i][0]);n=r.get('scope',{}).get('n');need(n in expected and n not in got and r.get('format')=='native-preview-alignment-1' and r.get('plan')==PC.pin(rec[pid][1]) and r.get('measurement',{}).get('verdict')=='PASS' and r.get('scope')=={k:expected[n][k] for k in ('n','i','shot','geometry_sha256')},'foreign or incomplete independent alignment record')
-        need(pid in {p['id'] for p in rec[i][1]['parents']},'alignment not directly bound to exact plan');got[n]=PC.pin(rec[i][1])
+        need(pid in {p['id'] for p in rec[i][1]['parents']},'alignment not directly bound to exact plan');got[n]=PC.pin(rec[i][1]);pictures[n]=r['inputs'][RGBA]
     need(set(got)==set(expected),'incomplete actual frame scope')
-    return dict(format='native-preview-acceptance-1',plan=PC.pin(rec[pid][1]),guide=d['scene']['guide'],rate=d['scene']['rate'],pose=d['scene']['pose'],alignments=[dict(n=n,artifact=got[n]) for n in sorted(got)],
+    seen={}
+    for i in visual:
+        q=NG.CEL.read(rec[i][0]);clock=q.get('scope',{});n=clock.get('frame')
+        need(n in expected and n not in seen and q.get('format')==PV.JUDGE_RULE and q.get('authority')=='INDEPENDENT_VISUAL_PREVIEW_ONLY' and q.get('plan')==PC.pin(rec[pid][1]) and q.get('guide')==d['scene']['guide'] and q.get('picture')==pictures[n] and q.get('measurement',{}).get('verdict')=='PASS' and clock==dict(shot=expected[n]['shot'],frame=n,i=expected[n]['i'],fps=d['scene']['rate']),'foreign or incomplete independent visual frame proof')
+        need(pid in {p['id'] for p in rec[i][1]['parents']},'visual proof not directly bound to exact plan');seen[n]=PC.pin(rec[i][1])
+    need(set(seen)==set(expected),'independent visual scope incomplete')
+    return dict(format='native-preview-acceptance-1',plan=PC.pin(rec[pid][1]),guide=d['scene']['guide'],rate=d['scene']['rate'],pose=d['scene']['pose'],alignments=[dict(n=n,artifact=got[n]) for n in sorted(got)],visuals=[dict(n=n,artifact=seen[n]) for n in sorted(seen)],
                 authority='PRIVATE_MEASURED_PREVIEW_ALIGNMENT_ONLY',production_release=False)
 
 def acceptance_review_scope(c):
     m,rec,a=NG.CEL.parent_scope(c,ACCEPT);d=acceptance(c,m,rec,a);need(NG.same(d,NG.CEL.read(c.file)),'acceptance differs from exact replay')
-    return dict(artifact=PC.pin(a),plan=d['plan'],guide=d['guide'],rate=d['rate'],pose=d['pose'],alignment_scope_sha256=BP.digest(d['alignments']),frames=[x['n'] for x in d['alignments']],authority=d['authority'],production_release=False)
+    return dict(artifact=PC.pin(a),plan=d['plan'],guide=d['guide'],rate=d['rate'],pose=d['pose'],alignment_scope_sha256=BP.digest(d['alignments']),visual_scope_sha256=BP.digest(d['visuals']),frames=[x['n'] for x in d['alignments']],authority=d['authority'],production_release=False)
 
 def acceptance_gate(c):
     try:
@@ -202,6 +209,9 @@ def acceptance_gate(c):
         if not v:return F+rows(c,'PVT-ACCEPT-02','NEEDS REVIEW','independent complete-scene preview reviewer evidence missing',version=ACCEPT_RULE,kind='declared')
         scope=acceptance_review_scope(c)
         need(v['verdict']=='PASS' and not m._signed(v,'reviewer',action='verdict',i=c.id,gate=REVIEW,rule_version=REVIEW_RULE,finding='',decision='PASS',evidence=v['evidence']) and v['evidence']==[dict(rule='PVT-REVIEW',verdict='PASS',observed='exact private technical scene alignment reviewed',scope=scope)],'wrong or stale independent complete-scene review')
+        from studio import signer as SG
+        signed=m._facts(action='verdict',i=c.id,gate=REVIEW,rule_version=REVIEW_RULE,finding='',decision='PASS',evidence=v['evidence'],who=v['by'],key=v['key_id'],event=v['event'],time=v['time'])
+        need(SG.verify(signed,v['sig'],m.trust,'reviewer')=='reviewer','owner cannot substitute independent actual scene reviewer')
         return F+rows(c,'PVT-ACCEPT-02','PASS','actual current exact independent complete-scene review; no art/release approval',units=[str(x['n']) for x in d['alignments']],version=ACCEPT_RULE)
     except (Exception,SystemExit) as e:return rows(c,'PVT-ACCEPT-01','FAIL',str(e),version=ACCEPT_RULE)
 
@@ -248,5 +258,5 @@ def require_drawing_guard(c,m,rec,a):
     for i in candidates:
         d=NG.CEL.read(rec[i][0]);k=(d.get('rate'),d.get('pose'))
         need(d.get('format')=='native-preview-acceptance-1' and d.get('guide')==PC.pin(rec[gid][1]) and k in expected and k not in got,'foreign/duplicate private preview acceptance guard')
-        need(gid in m._all_upstream(i) and d.get('authority')=='PRIVATE_MEASURED_PREVIEW_ALIGNMENT_ONLY','preview acceptance lacks independent qualified guide scope');got.add(k)
+        need(gid in m._all_upstream(i) and d.get('authority')=='PRIVATE_MEASURED_PREVIEW_ALIGNMENT_ONLY' and isinstance(d.get('visuals'),list) and d['visuals'] and [v['n'] for v in d['visuals']]==[v['n'] for v in d.get('alignments',[])],'preview acceptance lacks independent qualified guide and actual visual scope');got.add(k)
     need(got==expected,'every actual export rate and physical/held-drawing preview acceptance is required')

@@ -146,6 +146,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     preview_accepts=[]
     if native:
         backend=r('preview-backend','layout','native-preview-backend',mode='source')
+        ocap=r('preview-observer-capability','visual-qc','native-preview-observer-capability',mode='source')
         for f in rates:
             for pose in ('physical','drawing'):
                 t=f'@{f}:{pose}';req=r('preview-request'+t,'layout','data',mode='source')
@@ -155,7 +156,11 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
                 for name,kind in (('rgba','native-preview-rgba'),('labels','native-preview-label-map'),('depth','native-preview-depth-map'),('joints','native-preview-joint-readback')):
                     rb.append(r('preview-'+name+t,'layout',kind,direct=(p,er),rate=f,many=True,workers=('motion/preview_execution.py',)))
                 al=r('preview-alignment'+t,'visual-qc','native-preview-alignment',direct=(p,er),any_=tuple(rb),many=True,rate=f,workers=('motion/preview_technical.py',),exact_parents={'native-preview-technical-plan':1,'native-preview-render-execution':1,**{kind:1 for kind in ('native-preview-rgba','native-preview-label-map','native-preview-depth-map','native-preview-joint-readback')}})
-                preview_accepts.append(r('preview-acceptance'+t,'visual-qc','native-preview-acceptance',direct=(p,al),rate=f,workers=('motion/preview_technical.py',)))
+                # The image-only visual branch must never select Blender label, depth, joint or alignment roles.
+                vj=r('preview-visual-job'+t,'visual-qc','native-preview-visual-job',direct=('guides',p,ocap),any_=(rb[0],),many=True,rate=f,workers=('motion/preview_visual.py',),exact_parents={'native-guide-numerical-record':1,'native-preview-technical-plan':1,'native-preview-rgba':1,'native-preview-observer-capability':1})
+                vo=r('preview-visual-observation'+t,'visual-qc','native-preview-visual-observation',direct=(ocap,),any_=(vj,rb[0]),many=True,rate=f,workers=('motion/preview_visual.py',),exact_parents={'native-preview-visual-job':1,'native-preview-rgba':1,'native-preview-observer-capability':1})
+                vv=r('preview-visual-judgement'+t,'visual-qc','native-preview-visual-judgement',direct=('guides',p,ocap),any_=(vj,vo,rb[0]),many=True,rate=f,workers=('motion/preview_visual.py',),exact_parents={'native-preview-visual-job':1,'native-preview-visual-observation':1,'native-guide-numerical-record':1,'native-preview-technical-plan':1,'native-preview-rgba':1,'native-preview-observer-capability':1})
+                preview_accepts.append(r('preview-acceptance'+t,'visual-qc','native-preview-acceptance',direct=(p,al,vv),rate=f,workers=('motion/preview_technical.py',)))
     else:
         # Diagnostic side branch: must not become an upstream production input.
         for f in rates:
@@ -294,6 +299,7 @@ GATE_FLOOR={
  'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'source-state-effects':{'source-state-effects','physical-execution'},
  'wind-source':{'wind-source'},'wind-contract':{'wind-contract'},'wind-pin':{'wind-pin'},'wind-field':{'wind','physical-wind','source-proof'},
  'audio-intent':{'audio-intent'},'narration':{'narration','narration-witness'},'narration-source-audio':{'source-audio'},'reviewed-narration-timing':{'reviewed-timing'},'shot-plan':{'shots'},'xsheet':{'xsheet'},'picture-plan':{'layerplan'},
+ 'native-preview-observer-capability':{'preview-observer-capability','preview-observer-capability-review'},'native-preview-visual-job':{'preview-visual-job'},'native-preview-visual-observation':{'preview-visual-observation'},'native-preview-visual-judgement':{'preview-visual-judgement'},
  'native-guide-numerical-record':{'native-guides'},'native-preview-backend':{'backend-record','preview-backend-isolation'},'native-preview-technical-plan':{'preview-technical-plan','preview-technical-owner'},'native-preview-render-execution':{'actual-renderer-execution'},'native-preview-rgba':{'actual-readback'},'native-preview-label-map':{'actual-readback'},'native-preview-depth-map':{'actual-readback'},'native-preview-joint-readback':{'actual-readback'},'native-preview-alignment':{'preview-alignment'},'native-preview-acceptance':{'preview-acceptance','preview-scene-review'},
  'native-guides':{'native-guides','renderer'},'native-preview-plan':{'preview-plan','preview-render','visual'},'native-preview-frame':{'identity'},'native-preview-proof':{'proof'},
  'production-cel-job-set':{'cel-jobs','art-dispatch'},'art-execution-authorization':{'live-authority'},'provider-request':{'source-record'},'provider-billing-record':{'source-record'},
@@ -310,7 +316,7 @@ GATE_FLOOR={
 from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
 OWNER_FLOOR=NC.OWNERS|{'preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|{'preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
+REVIEWER_FLOOR=NC.REVIEWERS|{'preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -394,7 +400,7 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text'):
     if character_mode!='supplied' and role=='guides':return 'native-guide-numerical-record'
     if character_mode!='supplied':
-        for mode in ('preview-technical-plan','preview-alignment','preview-acceptance','preview-render-execution','preview-rgba','preview-labels','preview-depth','preview-joints'):
+        for mode in ('preview-technical-plan','preview-alignment','preview-acceptance','preview-render-execution','preview-rgba','preview-labels','preview-depth','preview-joints','preview-visual-job','preview-visual-observation','preview-visual-judgement'):
             if role.startswith(mode+'@'):return {'preview-labels':'native-preview-label-map','preview-depth':'native-preview-depth-map','preview-joints':'native-preview-joint-readback'}.get(mode,'native-'+mode)
     if character_mode=='native-reuse':
         name=role.split('@',1)[0]

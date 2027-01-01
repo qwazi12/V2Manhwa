@@ -77,6 +77,11 @@ def declaration(mode,sid,params):
         from render import optical_candidate as OC
         need(set(params)=={'output_id'},'exact optical candidate output ID');o=dict(id=params['output_id'],kind=OC.KIND,path=OC.PATH);OC.declaration(o)
         return RUN.OPTICAL_CANDIDATE_WORKER,'render',[o]
+    if mode in RUN.PREVIEW_VISUAL_MODES:
+        from motion import preview_visual as PV
+        from studio import role_output as RO
+        need(set(params)=={'output_id','fps','shot','frame'},'exact independent image-only preview frame and rate required')
+        o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],PV.PATHS[mode]),fps=params['fps'],shot=params['shot'],frames=[params['frame'],params['frame']]);PV.declaration(mode,o);return RUN.PREVIEW_VISUAL_WORKER,'visual-qc',[o]
     if mode in RUN.OPTICAL_SUCCESSOR_MODES:
         from render import optical_successor as OSP
         if mode==OSP.REVIEW:
