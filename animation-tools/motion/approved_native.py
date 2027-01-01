@@ -86,8 +86,11 @@ def validate_action_request(P,S,a,r,w=None,jump_authority=None):
     else:need(phases=={'breathe':[i,j]},'idle phase differs from exact source interval')
     return family
 
-def stage_scope(P,L,jump_authority=None):
-    S=ST.from_plan(P,L['layout']);bad=ST.problems(S,AC.VERBS)
+def stage_scope(P,L,jump_authority=None,*,environment_surface_materials=None):
+    # Only a separate exact private chapter-origin coordinator supplies a
+    # live reviewed material map. Generic ordinary worker never reads a raw
+    # layout override or adds material by source label.
+    S=ST.from_plan(P,L['layout'],environment_surface_materials=environment_surface_materials);bad=ST.problems(S,AC.VERBS)
     need(not bad and not S.get('unresolved'),'actual native stage unresolved: '+str(bad[:4]))
     # Only exact reviewed geometry and independently rederived source
     # support/effect declarations may be retained. No generic phase, gait,
