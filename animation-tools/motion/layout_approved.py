@@ -179,12 +179,44 @@ def layout(m,c,rec,selected,guards):
     a=rec[ci][1];prior=PC.selected(a)
     need({p,*rigs}=={i for i in prior if rec[i][1]['kind'] in ('plan-2','skeleton')},'layout selection differs from exact approved constraint role')
     C,L=constraints(m,c,rec,prior,PC.guarded(a));need(C==data(rec,ci),'selected approved constraints differ from exact source replay')
-    rig_guard(m,c,rec,rigs,guards);need({i for i in guards if rec[i][1]['kind']!='code'}=={i for i in PC.guarded(a) if rec[i][1]['kind']!='code'},'layout current articulation scope differs')
+    # The native production profile adds the procurement candidate as a
+    # guard-only dependency on the final layout. It must not masquerade as
+    # articulation or become a dependency of its own upstream A.request.
+    # Standalone historical/supplied profiles keep the old optional path;
+    # the native structural contract requires the candidate separately.
+    from motion import layout_requirements_record as MR
+    candidates=[i for i in guards if rec[i][1]['kind']==MR.CANDIDATE]
+    need(len(candidates)<=1,'exact one distinct source metric candidate guard')
+    art_guards=[i for i in guards if i not in candidates]
+    rig_guard(m,c,rec,rigs,art_guards);need({i for i in art_guards if rec[i][1]['kind']!='code'}=={i for i in PC.guarded(a) if rec[i][1]['kind']!='code'},'layout current articulation scope differs')
     # Separate existing normal metric-layout generation from candidate
     # receipt: exact original plan, selected canonical ML.CONTRACT and rig.
     by={rec[i][1]['sha256']:rec[i][0].read_bytes() for i in rigs};raw={v['skeleton']:by[v['skeleton_sha256']] for v in C['actors'].values()}
     exact=ML.generate(rec[p][0].read_bytes(),C,raw);need(W.canon(exact)==W.canon(L),'independent ML generate differs')
+    if candidates:
+        metric_candidate(m,c,rec,candidates[0],one(rec,prior,REVIEW),C,exact,art_guards)
     return exact
+
+def metric_candidate(m,c,rec,i,review,C,L,art_guards):
+    # Candidate replay independent of the current downstream layout. Exact
+    # same numeric output alone is insufficient: the documentary source/rig/
+    # calibration and review-request scope must be the very same registered
+    # selected role roster and current owner source event.
+    from motion import layout_requirements_record as MR
+    from gateset import Ctx
+    a=rec[i][1];ra=rec[review][1]
+    need(a['kind']==MR.CANDIDATE and a['draft'] is False and ra['kind']==REVIEW and ra['draft'] is False,'non-draft source metric candidate and approved review request required')
+    q=MR.gate(Ctx(c.root,c.project,rec[i][0],m=m,id=i))
+    need(q and all(x['verdict']=='PASS' for x in q),'current exact independent source metric candidate failed: '+str(q[:1])[:230])
+    d=data(rec,i);r=data(rec,review)
+    need(d['format']==MR.CANDIDATE+'-record-1' and d['diagnostic'] is False and d['source_event']==r['source_event']==m.d['source']['event'],'source metric candidate current authority scope differs')
+    j=d['work_order']['id']
+    want={x for x in PC.selected(ra) if rec[x][1]['kind']!='code'}
+    got={x for x in PC.selected(a) if rec[x][1]['kind']!='code'}
+    need(j not in want and got==want|{j} and rec[j][1]['kind']==MR.REQUEST and not rec[j][1]['draft'] and d['work_order']==pin(rec,j),'metric candidate does not bind the exact approved review selected source/rig/calibration roles')
+    need({x for x in PC.guarded(a) if rec[x][1]['kind']!='code'}=={x for x in PC.guarded(ra) if rec[x][1]['kind']!='code'}=={x for x in art_guards if rec[x][1]['kind']!='code'},'metric candidate exact articulation guards differ from current reviewed source')
+    need(d['adaptive_review_request_sha256']==sha(r) and d['numerical']['constraints_sha256']==sha(C) and d['numerical']['layout_sha256']==sha(L),'metric candidate exact documentary or numerical layout scope differs')
+    return d
 
 def derive(m,c,rec,selected,guards,mode):
     if mode==REVIEW:return request(m,c,rec,selected,guards)[0]
