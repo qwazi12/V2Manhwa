@@ -30,11 +30,19 @@ def exact(m,i,d):need(m.file(i).read_bytes()==canon(d),'registered '+i+' differs
 def source_selected(m,root,project,ids):
     from studio import source_normalization as SN
     from series import research_record as RR
-    ids=visible(m,ids);r=SR.classify(m,ids);need(set(r)=={'package','candidate','chapter-source-record','story-source','story-reading','series-research'},'native schedule needs exact canonical source, candidate, independent normalized reading and typed research')
+    from series import chapter_coverage_record as COV
+    ids=visible(m,ids);r=SR.classify(m,ids);base={'package','chapter-source-record','story-source','story-reading','series-research'};need(set(r) in (base|{'candidate'},base|{SR.SOURCE,COV.KIND}),'native schedule needs exact canonical source, independent normalized reading and typed research, plus legacy candidate or current source/coverage replay')
     q=SR.package(m,root,project,r);src=r['story-source'];read_id=r['story-reading'];rr=r['series-research']
     need({r['package'],r['chapter-source-record']}==set(direct(m,rr)),'research scope does not match current native schedule source');SR.verified(m,root,project,rr,RR.gate)
     need({r['package'],r['chapter-source-record']}<=set(direct(m,src)) and {src,r['package']}<=set(direct(m,read_id)),'normalized source and independent reader ancestry mismatch');SR.verified(m,root,project,src,SN.source_gate);SR.verified(m,root,project,read_id,SN.reading_gate)
-    P=read(m,r['candidate']);R=read(m,read_id);S=read(m,src)
+    R=read(m,read_id);S=read(m,src)
+    if 'candidate' in r:P=read(m,r['candidate'])
+    else:
+        i=r[SR.SOURCE];cov=r[COV.KIND];A=m.d['artifacts'];need(A[i]['draft'] and A[cov]['draft'],'chapter source-local scope is draft only')
+        need(set(direct(m,i))=={r['package'],r['chapter-source-record'],src,read_id},'exact natural chapter semantic source parent set required')
+        source=SR.source_selected(m,root,project,direct(m,i));exact(m,i,source);P=source['plan']
+        covids=direct(m,cov);need({r['package'],r['chapter-source-record'],rr,i}<=set(covids) and len(covids)==5,'coverage not from exact chapter source-local scene scope')
+        covered=COV.selected(m,root,project,covids);exact(m,cov,covered);need(covered['source_plan_sha256']==P['plan_sha256'] and covered['request_sha256']==q['request_sha256'] and covered['assembly_sha256'] and not any(x['verdict']=='FAIL' for x in covered['coverage']['findings']+covered['semantic_findings']),'source-local chapter panel coverage failed or foreign')
     current={k:X.sha(W.exact_json((Path(X.HERE)/(k+'.json')).read_bytes(),'current '+k+' library')) for k in ('actions','camera','lexicon')};need(current==X.library_sha(),'planner library changed')
     need(S==story.text_source(q['text'],'typed story') and not R['unresolved'],'source not exact independently grounded chapter')
     need(PP.make(S,reading=R,delivery_rates=(24,48,60))==P,'natural source candidate differs from actual independent compared reading')

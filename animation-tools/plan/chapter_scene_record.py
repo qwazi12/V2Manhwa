@@ -56,11 +56,11 @@ def package(m,root,project,r):
 
 def source_selected(m,root,project,ids):
     from studio import source_normalization as SN
-    r=classify(m,ids);need(set(r)=={'package','candidate','chapter-source-record','story-source','story-reading'},'exact selected canonical package, candidate, normalized independent source/reading and live chapter source roles required')
+    r=classify(m,ids);base={'package','chapter-source-record','story-source','story-reading'};need(set(r) in (base,base|{'candidate'}),'exact selected canonical package, normalized independent source/reading and live chapter source roles required')
     q=package(m,root,project,r)
     src=r['story-source'];read=r['story-reading'];need(r['package'] in direct(m,src) and r['chapter-source-record'] in direct(m,src) and {src,r['package']}<=direct(m,read),'source or independent normalized reading has unrelated direct ancestry')
     verified(m,root,project,src,SN.source_gate);verified(m,root,project,read,SN.reading_gate)
-    P=W.exact_json(m.file(r['candidate']).read_bytes(),'source semantic candidate');R=W.exact_json(m.file(read).read_bytes(),'independent normalized reading');S=W.exact_json(m.file(src).read_bytes(),'normalized chapter source')
+    R=W.exact_json(m.file(read).read_bytes(),'independent normalized reading');S=W.exact_json(m.file(src).read_bytes(),'normalized chapter source');P=W.exact_json(m.file(r['candidate']).read_bytes(),'source semantic candidate') if 'candidate' in r else PP.make(S,reading=R,delivery_rates=(24,48,60))
     validated_plan(P,q,R,S)
     return dict(format='chapter-scene-source-plan-1',plan=P,request_sha256=q['request_sha256'],authority='EXACT_INDEPENDENT_SEMANTIC_PLAN_NO_METRIC_WORLD',production_blocking=True)
 

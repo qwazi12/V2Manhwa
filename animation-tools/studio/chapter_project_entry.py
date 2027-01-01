@@ -139,9 +139,9 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     fields={'format','name','mode','source','reader_pair','reading_review','reader_attestations','reader_roster','prior_chapter','seconds','factory'}
     need(type(spec) is dict and set(spec)<=fields and spec.get('format')==FORMAT and isinstance(spec.get('name'),str) and ID.fullmatch(spec['name']) and home.is_dir(),'invalid entry spec')
     need(spec.get('mode') in ('typed-text','chapter'),'mode must be typed-text or chapter')
-    f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','population_work_orders','panel_state_work_orders','recurring_state_work_orders','typed_scene_pipeline','typed_scene_source_authority'}
+    f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','population_work_orders','panel_state_work_orders','recurring_state_work_orders','typed_scene_pipeline','typed_scene_source_authority','chapter_scene_pipeline'}
     need(type(f) is dict and set(f)<=allowed and 'fps' in f,'explicit factory options required; source/plan/reader overrides refused')
-    seconds=spec.get('seconds');need(seconds=='natural' or type(seconds) in (int,float) and math.isfinite(seconds) and 0<seconds<36000,'explicit positive seconds or natural required')
+    seconds=spec.get('seconds');need(f.get('chapter_scene_pipeline') is not True or (spec['mode']=='chapter' and seconds=='natural'),'canonical chapter source-local schedule requires natural duration and chapter origin');need(seconds=='natural' or type(seconds) in (int,float) and math.isfinite(seconds) and 0<seconds<36000,'explicit positive seconds or natural required')
     # Real CLI time is observed locally, never supplied by the project file.
     # An injected clock is for disposable fixture tests only.
     need(checked_at is None or trust is not None,'an override clock requires explicit isolated test trust')
@@ -232,6 +232,8 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                         write('chapter-plan-checks.json',cover)
                         if any(x['verdict'] not in ('PASS','NOT APPLICABLE') for x in cover['findings']):
                             hold('plan','chapter panel or catalog-event source coverage unresolved; no plan promoted');plan=None
+                if f.get('chapter_scene_pipeline') is True:
+                    hold('plan','explicit canonical chapter source-local route selected; no raw or global metric candidate adopted');plan=None;scene_plan_ref=None;scene_native_ref=None
                 if plan and spec['mode']=='typed-text' and f.get('typed_scene_pipeline') is True:
                     hold('plan','explicit original source-local scene route selected; no ordinary global metric plan emitted')
                     plan=None
