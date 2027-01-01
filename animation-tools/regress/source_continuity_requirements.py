@@ -27,6 +27,22 @@ class Tests(unittest.TestCase):
             self.assertFalse(d['production_release']);self.assertFalse(d['obligations']['production_eligible']);self.assertFalse(d['obligations']['world_verified'])
             self.assertTrue(CO.verify(self.plan,CO.canon(d['obligations'])));self.assertEqual(d['plan'],PC.pin(self.rec['plan'][1]))
             approved.assert_called_once()
+    def test_registered_guarded_source_replay(self):
+        project=dict(name='fixture',stages=[dict(id='requirements',run=['{py}',run.CONTINUITY_WORKER,CR.SOURCE_REQUIREMENTS],makes=[dict(id='req',kind=CR.SOURCE_REQUIREMENTS,path=CR.SOURCE_REQUIREMENTS+'.json')])])
+        def put(i,kind,value,parents,guards=(),draft=False):
+            p=self.h/(i+'.json');p.write_bytes(PW.canon(value));self.m.register(i,kind,p.name,parents=parents,guard_parents=guards,draft=draft)
+            return Ctx(ROOT,project,p,m=self.m,id=i)
+        with patch.object(PC,'approved'):
+            doc=CR.approved_requirements(self.m,self.c,self.rec,['plan'],[])
+            c=put('req',CR.SOURCE_REQUIREMENTS,doc,['plan'])
+            self.assertEqual(CR.requirements_gate(c)[0]['verdict'],'PASS')
+            c=put('ledger',CR.LEDGER,doc['obligations'],['plan'],['req'],True)
+            self.assertEqual([f['verdict'] for f in CR.source(c)],['PASS','NEEDS REVIEW'])
+            c=put('bad-ledger',CR.LEDGER,doc['obligations'],['plan'],[],True)
+            self.assertEqual(CR.source(c)[0]['verdict'],'FAIL')
+            bad=copy.deepcopy(doc);bad['obligations']['world_verified']=True
+            c=put('forged',CR.SOURCE_REQUIREMENTS,bad,['plan'])
+            self.assertEqual(CR.requirements_gate(c)[0]['verdict'],'FAIL')
     def test_missing_approval_and_alias(self):
         with patch.object(PC,'approved',side_effect=PC.Hold('no independent plan witness')),self.assertRaises(PC.Hold):CR.approved_requirements(self.m,self.c,self.rec,['plan'],[])
         rec=copy.deepcopy(self.rec);rec['plan'][1]['draft']=True
