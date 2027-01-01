@@ -12,6 +12,8 @@ def need(ok,msg):
     if not ok:raise Refused(msg)
 def canon(d):return W.canon(d)+b'\n'
 def validated_plan(P,q,R,src):
+    fresh={k:X.sha(W.exact_json((Path(X.HERE)/(k+'.json')).read_bytes(),'current '+k+' library')) for k in ('actions','camera','lexicon')}
+    need(fresh==X.library_sha(),'planner action, camera or lexical library changed since process start')
     need(src==story.text_source(q['text'],'typed story'),'exact normalized chapter source mismatch')
     need(not R['unresolved'] and P['source']==src,'unresolved or foreign source plan')
     # Only natural or explicitly requested exact length. Deterministic replay
