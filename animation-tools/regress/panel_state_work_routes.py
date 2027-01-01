@@ -49,4 +49,10 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):PS.roles(z)
         r=REG.Registry();self.assertEqual(r.by_id[r.qualify('PANEL-STATE-WORK-01',PS.GATE)]['checker'],PS.WORKER+':gate')
         self.assertEqual(GS.ROUTES[PS.KIND][PS.GATE][0],GS.panel_state_work_gate)
+# Fixture inherits a separate module's TestCase solely for its source setup.
+# Its nine inherited baseline methods are exercised in chapter_source_integrity;
+# do not run them again against the deliberately modified, uninitialized helper.
+def load_tests(loader,tests,pattern):
+    return loader.loadTestsFromTestCase(Tests)
+
 if __name__=='__main__':unittest.main(verbosity=2)
