@@ -167,6 +167,9 @@ def main(argv=None):
     if argv[:1]==['design-owner-review']:
         from studio import design_owner_work_order
         return design_owner_work_order.main(argv[1:])
+    if argv[:1]==['background-projection-work-order']:
+        from finish import background_projection_work_order
+        return background_projection_work_order.main(argv[1:])
     if argv[:1]==['cel-join-work-orders']:
         from studio import cel_join_work_orders
         return cel_join_work_orders.main(argv[1:])

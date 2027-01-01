@@ -1,5 +1,5 @@
 """Two unrelated registered metadata-only work-order fixtures; no media."""
-import copy,json,tempfile,unittest
+import copy,contextlib,io,json,tempfile,unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -57,6 +57,27 @@ class Tests(unittest.TestCase):
                 # Fresh empty catalog no source art, not a false eligible hold.
                 put('cat','background-plate-catalog',{'format':W.B.PLATES,'plates':[]},['motion','camera','picture','layout'])
                 e=W.derive(m,ids,'bloodshot');self.assertTrue(all(x['disposition']=='NO_REGISTERED_NON_DRAFT_PLATE_CANDIDATE' for x in e['frames']))
+    def test_unified_app_metadata_only_and_wrong_project_hold(self):
+        from studio import studio_app as A
+        for k in (0,1):
+            with self.subTest(project=k),tempfile.TemporaryDirectory() as t:
+                root=Path(t).resolve();m,_,_,_,spans=self.fixture(root,k)
+                args=['background-projection-work-order',str(m.path),'--request','req','--layout','layout','--catalog','cat','--profile','optical' if k else 'bloodshot']
+                before=m.path.read_bytes()
+                read=Path.read_bytes
+                def no_plate(path):
+                    if path.name=='plate.json':raise AssertionError('plate read forbidden')
+                    return read(path)
+                with patch.object(Path,'read_bytes',no_plate),contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(A.main(args+['--project',m.project]),0)
+                proof=json.loads(out.getvalue())
+                self.assertEqual(proof['status'],'NEEDS REVIEW')
+                self.assertFalse(proof['production_eligible'])
+                self.assertEqual(len(proof['frames']),sum(map(len,spans.values())))
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(A.main(args+['--project','wrong-project']),1)
+                self.assertEqual(json.loads(out.getvalue())['status'],'HOLD')
+                self.assertEqual(m.path.read_bytes(),before)
     def test_foreign_stale_clock_catalog_and_draft_refused(self):
         for k in (0,1):
             with self.subTest(project=k),tempfile.TemporaryDirectory() as t:
