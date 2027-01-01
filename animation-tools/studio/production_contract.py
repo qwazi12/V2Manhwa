@@ -147,8 +147,17 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('camera','camera','camera',direct=('plan','stage','motion'),workers=('motion/worker.py',))
     # Source proof ledgers are many: world, wind, background, materials. Each
     # actual typed source gate verifies its own exact ledger, not this count.
-    r('world-source-evidence','world','world-source-evidence',anc=('plan','stage'),many=True)
-    r('world-directives','world','world-directives',direct=('plan','stage'),guards=('approved-continuity-compile',) if native else (),any_=('world-source-evidence',),workers=('studio/project_factory.py','world/plan_world.py'))
+    if native:
+        r('world-source-review-inputs','world','data',mode='source',many=True)
+        r('world-source-evidence','world','world-source-evidence',direct=('source-normalized','reading-comparison','plan','stage'),anc=('world-source-review-inputs',),many=True,workers=('world/source_proof.py',))
+        r('world-directive-source','world','data',mode='source')
+        r('world-directive-review-packet','world','data',mode='source')
+        r('world-directive-support','world','data',mode='source',many=True,optional=True)
+        r('world-directive-evidence','world','world-source-evidence',direct=('source-normalized','reading-comparison','plan','stage','motion','world-directive-source','world-directive-review-packet','world-directive-support'),workers=('world/source_proof.py',))
+        r('world-directives','world','world-directives',direct=('plan','stage','motion','world-directive-source','world-directive-evidence'),guards=('approved-continuity-compile',),workers=('world/approved_world_directives.py',))
+    else:
+        r('world-source-evidence','world','world-source-evidence',anc=('plan','stage'),many=True)
+        r('world-directives','world','world-directives',direct=('plan','stage'),any_=('world-source-evidence',),workers=('studio/project_factory.py','world/plan_world.py'))
     r('world-compile','world','world-compile',direct=('plan','stage','motion','world-directives'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py',))
     r('actor-plan','world','actor-state-plan',direct=('plan','stage','motion','world-directives') if native else ('plan','stage','world-directives'),workers=('world/approved_world_compile.py',) if native else ('world/plan_world.py','studio/project_factory.py'))
     r('actor-visibility','world','actor-visibility',direct=('motion','camera',*rigs),guards=tuple(arts) if native else (),workers=('world/visibility_worker.py',))
@@ -174,7 +183,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('native-continuity-proof','world','native-continuity-proof',direct=('plan','stage','motion','camera','source-continuity','continuity-authoring','continuity-compile','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','source-state-effects','prop-continuity',*rigs),guards=tuple(arts),mode='diagnostic',workers=('world/continuity_record.py',))
     r('wind-authoring-source','world','data',mode='source')
     if native:
-        r('wind-transition-evidence','world','world-source-evidence',direct=('source-normalized','plan','stage','motion','wind-authoring-source'),workers=('world/source_proof.py','studio/project_factory.py'))
+        r('wind-transition-review-packet','world','data',mode='source')
+        r('wind-transition-support','world','data',mode='source',many=True,optional=True)
+        r('wind-transition-evidence','world','world-source-evidence',direct=('source-normalized','reading-comparison','plan','stage','motion','wind-authoring-source','wind-transition-review-packet','wind-transition-support'),workers=('world/source_proof.py',))
         wind_inputs=('motion','air-spec','wind-authoring-source','wind-transition-evidence')
         r('wind-source','world','wind-source',direct=wind_inputs,workers=('world/approved_wind.py',))
         r('wind-contract','world','wind-contract',direct=(*wind_inputs,'wind-source'),workers=('world/approved_wind.py',))
@@ -543,6 +554,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
+    if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
+    if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'
     if character_mode!='supplied' and role in ('wind-source','wind-contract','wind-pin'):return 'approved-'+role
     if character_mode!='supplied' and role in ('actor-plan','air-roster','air-spec','world-compile'):return 'approved-actor-state-plan' if role=='actor-plan' else 'approved-'+role
     if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role

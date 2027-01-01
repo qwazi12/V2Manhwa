@@ -266,7 +266,7 @@ POLICY=dict(
   CR.LEDGER:{'source-continuity':CR.RULES,'native-proof':'not-built'},
   CR.AUTHOR:{'continuity-authoring':CR.RULES,'source-authority':'continuity-authority-1'},
   CR.COMPILE:{'continuity-compile':CR.RULES,'native-visual-proof':'not-built'},
-  'world-directives':{'source-proof':WSP.RULES+'+'+CR.ADOPT_RULE+'+approved-continuity-compile-2'},
+  'world-directives':{'source-proof':WSP.RULES+'+'+CR.ADOPT_RULE+'+approved-continuity-compile-2+approved-world-directives-1'},
   'world-source-evidence':{'source-evidence':WSP.RULES},
   'wind-source':{'wind-source':WW.RULES},
   'wind-contract':{'wind-contract':WW.RULES},
