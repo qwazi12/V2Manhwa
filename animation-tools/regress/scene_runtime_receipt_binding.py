@@ -16,6 +16,8 @@ import gateset as GS
 def h(s):return hashlib.sha256(s.encode()).hexdigest()
 def kinds(mode,n):
     return {
+        'chapter-scene-asset-source-authority':['data','chapter-source-record','series-research','story-source','story-reading'],
+        'chapter-scene-design-work-orders':['chapter-scene-asset-source-authority'],
         R.REVIEW:[LM.RETURN],R.PLAN:[R.REVIEW],R.STAGE:[R.PLAN,LM.RETURN],
         R.MOTION:[R.PLAN,R.STAGE,'data']+['skeleton','articulation']*n,
         R.CAMERA:[R.PLAN,R.STAGE,R.MOTION]+['skeleton','articulation']*n,
@@ -47,7 +49,7 @@ class Case:
             q.enter_context(patch.object(self.u.TREE,'selected_tree',return_value=(self.m,self.c,self.rec)))
             q.enter_context(patch.object(self.u.CW,'attempt_folder',return_value=self.dir))
             q.enter_context(patch.object(self.u,'derive',return_value=dict(format='inert-fixture-only',scene=story,count=n,diagnostic=True,release=False)))
-            kw={'mode':mode} if worker==R.RT else {}
+            kw={'mode':mode} if worker in R.MULTI_MODE_WORKERS else {}
             self.w=self.u.stage_metadata(self.m,ROOT,self.P,inputs,guards,self.dir,o,approved_media=True,**kw)
         self.files=L.files_in(self.dir)
     def ok(self,**kw):

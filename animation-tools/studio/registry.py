@@ -45,6 +45,8 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # checker file/function, but a finding of one role cannot qualify another.
 # Rule coverage still requires genuine current regression receipt evidence.
 SCENE_SOURCE_EMITTERS={
+    'chapter-scene-asset-source-authority/chapter-scene-source-context':('series/chapter_scene_asset_source.py',('CSAS-01',)),
+    'chapter-scene-design-work-orders/chapter-scene-design-work':('series/chapter_scene_asset_source.py',('CSAS-02',)),
     'typed-story-global-physical-work-roster/global-physical-work':('motion/scene_global_physical_work.py',('TSGP-01','TSGP-02')),
     'typed-scene-global-department-join/global-department-join':('studio/scene_global_department_join.py',('TSGD-01','TSGD-02')),
     'typed-scene-global-actor-work-roster/global-actor-work':('assets/scene_actor_global_work.py',('TSAG-01','TSAG-02')),
