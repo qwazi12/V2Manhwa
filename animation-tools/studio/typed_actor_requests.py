@@ -527,9 +527,10 @@ def after_run(m,project,home,project_path,base_sha,stages):
         scope = runtime_scope(project,home)
         result = checked(m,project,home,scope)
         if not result['requests']:
-            from studio import typed_component_requests as TC
+            from studio import typed_component_transport as TC
             phase = ('approved source-bound C2 rig, actor palette, component inputs and any spoken '
-                     'mouth requirements or attached prop measurements required before C3')
+                     'mouth requirements or attached prop measurements required before C3. '
+                     'Each request requires a signed full-actor decision and current tool proofs.')
             result = TC.checked(m,project,home,scope,stages,current())
         if not result['requests']:
             if not any(o['kind']==A.CC.MULTI_KIND for v in out.values() for o in v):

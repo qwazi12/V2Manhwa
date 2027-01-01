@@ -345,6 +345,10 @@ def _snapshot(m,project,selected,guards,o,*,published):
         _subject(o['role'],project,doc,body['jobs'])
         from studio import typed_design_requests as TD
         if o['role']==TD.ROLE:TD.require_source_cast(live,project)
+        if o['role'].startswith('component-provider-request@') and TD.SAS.SOURCE in selected:
+            from studio import typed_component_transport as TCT
+            TD.require_source_cast(live,project)
+            TCT.complete(o['role'],project,doc,body['jobs'],selected,{i:CEL.pin(records[i]) for i in selected})
     raw = G.canon(body['request'])
     need(0<len(raw)<=PSR.MAX_BILLING_BYTES,'request exceeds structural record limit')
     from studio import provider_quote_input as Q

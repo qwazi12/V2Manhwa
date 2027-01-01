@@ -98,11 +98,13 @@ def complete(role,project,doc,jobs,selected,pins):
          and [pins[i]['kind'] for i in selected[-len(TD.TOOLS):]]==list(PRQ.TOOLS)
          and doc['authority']=='C3_COMPONENT_CANDIDATE_WORK_ORDER_ONLY_NO_PACK_APPROVAL'
          and jobs==[j['id'] for j in doc['jobs']]==sorted(set(jobs)) and jobs
-         and basis['sheet']==pins[ids[0]] and basis['skeleton']==pins[ids[1]]
-         and basis['candidate_recipe']==doc['work_order']==pins[ids[2]]
-         and doc['intent']==pins[ids[3]] and basis['source_record']==pins[TC.SAS.SOURCE]
-         and basis['original_intent']==TA.A.auth(pins[TC.SI.MODE])
-         and doc['references']==[pins[i] for i in sorted(ids[7:])]
+         and TC.SP.exact_pin(pins,basis['sheet'])==ids[0]
+         and TC.SP.exact_pin(pins,basis['skeleton'])==ids[1]
+         and TC.SP.exact_pin(pins,basis['candidate_recipe'])==TC.SP.exact_pin(pins,doc['work_order'])==ids[2]
+         and TC.SP.exact_pin(pins,doc['intent'])==ids[3]
+         and TC.SP.exact_pin(pins,basis['source_record'])==TC.SAS.SOURCE
+         and PC.canon(basis['original_intent'])==PC.canon(TA.A.auth(pins[TC.SI.MODE]))
+         and [TC.SP.exact_pin(pins,p) for p in doc['references']]==sorted(ids[7:])
          and actor['subject']['canonical_entity']==TA.OA.entity(pins[ids[5]]['sha256'],who),
          'incomplete actor approval or substituted component job parents')
     PRQ._subject(role,project,doc,jobs)
@@ -182,7 +184,7 @@ def checked(m,project,home,scope,stages,grant):
         need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d and SG.stamp(m.trust)==stamp
              and m.source_ok() and not D.LN.unproven(m,outputs,project['stages']),
              'changed source, trust or missing provider receipt')
-        TD.require_multiscene(m,project)
+        TD.require_source_cast(m,project)
         TA.CEL.approved(None,m,outputs)
         for t,s in proofs.items():
             root, = out[TC.CB._one(scope['bindings'][t+'-input'])]

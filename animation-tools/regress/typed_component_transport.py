@@ -132,6 +132,15 @@ class Tests(unittest.TestCase):
         doc,units,current = inert_batch(p,h,q,pins,recipes[who]['state'])
         selected = q['inputs']
         T.complete(role,p,doc,units,selected,current)
+        # Fresh hashes cannot turn a boolean into an integer artifact version.
+        for group,k in (('component_basis','sheet'),('component_basis','original_intent'),('references',0)):
+            bad = deepcopy(doc)
+            bad[group][k]['version'] = True
+            bad['jobs_sha256'] = PC.digest({k:v for k,v in bad.items() if k!='jobs_sha256'})
+            now = deepcopy(current)
+            now[selected[0]]['sha256'] = PC.sha(TA.W.canon(bad)+b'\n')
+            with self.subTest(group=group,key=k),self.assertRaises(ValueError):
+                T.complete(role,p,bad,units,selected,now)
         for fault in ('missing','order','repeat','actor','source','intent','view','tool','job','missing-tool'):
             with self.subTest(fault=fault),self.assertRaises((ValueError,KeyError)):
                 ask = list(units)

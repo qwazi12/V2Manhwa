@@ -285,7 +285,8 @@ def context(project,scope,req,graph,home):
             need(key not in mapped and sid in scope['auxiliary'] and verify_declaration(project,st),
                  'unbound or duplicate shared design declaration')
             mapped[key] = [sid]
-    return checks,mapped
+    from studio import typed_component_transport as TCT
+    return checks,TCT.context(project,scope,checks,graph,home,mapped)
 
 
 def offers(project,scope,req,bound,graph,home,*,manifest=None):
