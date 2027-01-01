@@ -19,7 +19,7 @@ class Tests(unittest.TestCase):
             p=m.file(k);i=SR.T.AUDIO+':'+p.stem if k=='audio' else 'src:'+p.name
             src.append(dict(id='src-'+k,department='intake',kind=SR.T.AUDIO if k=='audio' else 'data',files=[str(p)],assets={str(p):{'sha256':m.d['artifacts'][k]['sha256'],'is':'inert source fixture'}}));roles.append(i)
         static=[]
-        for j,name in enumerate(('grey3d/run_table.json','plan/actions.json','plan/camera.json','plan/lexicon.json')):
+        for j,name in enumerate(('grey3d/run_table.json','plan/actions.json','plan/camera.json','plan/lexicon.json','world/anatomical_segment_model_v1.json')):
             p=ROOT/name;self.assertTrue(p.is_file(),p);i=LN.source_id(p,home)
             src.append(dict(id='static-'+str(j),department='intake',kind='data',files=[str(p)],assets={str(p):{'sha256':MG.AC.sha(p.read_bytes()),'is':'exact imported static source guard'}}));static.append(i)
         self.guard=home/'extra-guard.json';self.guard.write_text('{"test":1}');static.append(LN.source_id(self.guard,home.resolve()))
