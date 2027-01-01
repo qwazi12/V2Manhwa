@@ -73,6 +73,7 @@ class Launch:
     claim_id:str|None
     definition_sha256:str
     outputs:tuple[tuple[str,str],...]
+    guard_refs:tuple[D.Ref,...]=()
 
 @dataclass(frozen=True)
 class Exit:
@@ -223,7 +224,7 @@ class Adapter:
             p=self.prepare(t)
             if self.manager is not None:
                 ns=max(1,int((t.deadline-self.clock())*1e9));p.claim=self.manager.claim(t.stage.id,self.worker_for(t.stage),t.snapshot,ns,retry_stale=True)
-            launch=Launch(t.id,t.stage.id,p.command,p.cwd,p.output,p.input_file,p.view,p.input_hash,t.deadline,tuple(sorted(t.stage.demand().items())),p.claim['claim_id'] if p.claim else None,t.stage.definition_sha256,tuple((o.id,o.path) for o in t.stage.outputs))
+            launch=Launch(t.id,t.stage.id,p.command,p.cwd,p.output,p.input_file,p.view,p.input_hash,t.deadline,tuple(sorted(t.stage.demand().items())),p.claim['claim_id'] if p.claim else None,t.stage.definition_sha256,tuple((o.id,o.path) for o in t.stage.outputs),tuple(r for r in t.snapshot.refs if r.id in self._guard_ids(self.raw[t.stage.id],p.inputs)))
             need(self.clock()<t.deadline and not self.cancelled(),'attempt cancelled or timed out before backend start')
         except (Exception,SystemExit) as e:
             # No backend process has been invoked yet. Cleanup via scheduler

@@ -183,6 +183,9 @@ class ProcessWorker:
         need(cap['stage_id']==L.stage_id and cap['definition_sha256']==L.definition_sha256 and outputs==L.outputs,'capability not for exact stage definition or output declaration')
         from studio.data_worker_review import ReviewedCapability
         need(self.fixture or type(self.verify_capability) is ReviewedCapability,'actual review verifier cannot be substituted')
+        if not self.fixture:
+            review=self.verify_capability.reviews.get(L.stage_id)
+            need(review is not None and isinstance(L.guard_refs,tuple) and review in L.guard_refs and all(M.fresh_ref(m,r.id)==r for r in L.guard_refs),'independent review must be an exact current guard-only snapshot dependency')
         cap_digest=M.digest(cap);need(self.verify_capability(m,pin,cap) is True and M.digest(cap)==cap_digest,'capability has no independent unchanged reviewed authority')
         ancestry=M.read_tree(m,[pin.id]);need(ancestry.get(ref.id)==ref and {x['id'] for x in m.d['artifacts'][pin.id]['parents']}=={ref.id},'capability not directly descended from exact reviewed script')
         rec=m.d['artifacts'][ref.id];src=exact_path(m.file(ref.id).resolve());need(rec['kind']=='code' and src.suffix=='.py','capability script must be registered code')
@@ -190,6 +193,7 @@ class ProcessWorker:
         need(Path(L.cwd).resolve()==Path(cap['declared_cwd']).resolve(),'stage declared cwd differs from reviewed capability')
         need(len(L.command)>=2 and Path(L.command[0]).resolve()==PY and Path(L.command[1]).resolve()==src and tuple(L.command[2:])==args_of(cap,L),'command differs from exact registered capability')
         rows=M.strict(ip.read_bytes());need(isinstance(rows,dict) and ref.id in rows and pin.id in rows,'private snapshot omitted reviewed script or capability')
+        if not self.fixture:need(review.id not in rows,'review evidence is guard-only, not worker-visible input')
         actual=M.read_tree(m,rows);paths=[]
         for i,row in rows.items():
             r=actual[i];a=m.d['artifacts'][i];p=m.file(i).resolve()
@@ -230,7 +234,8 @@ class ProcessWorker:
                 need(isinstance(subprocess.Popen,Mock) and isinstance(os.waitid,Mock) and isinstance(os.killpg,Mock),'fixture reviewer cannot launch a real process')
             need(self.clock()<L.deadline,'deadline reached before sandboxed process')
             m=Manifest(self.manifest_path,project=self.project)
-            need(all(M.fresh_ref(m,r.id)==r for r in s.refs),'registered inputs changed before sandboxed launch')
+            need(all(M.fresh_ref(m,r.id)==r for r in (*s.refs,*L.guard_refs)),'registered selected or guard inputs changed before sandboxed launch')
+            if not self.fixture:need(self.verify_capability(m,s.capability,s.cap) is True,'independent worker review changed before launch')
             need(hash_file(s.profile)==s.profile_sha256 and hash_file(s.boot)==s.boot_sha256 and hash_file(s.script)==D.Ref.from_dict(s.cap['script']).sha256,'private execution policy or code changed before launch')
         except (WorkerError,M.ManagerError,D.ScheduleError,OSError,ValueError,subprocess.SubprocessError) as e:
             raise D.LaunchRejected(str(e)) from e
