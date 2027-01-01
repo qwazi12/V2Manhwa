@@ -1330,12 +1330,17 @@ def one_role(m, i):
     return FORMAT_OF.get(said) if isinstance(said, str) else None
 
 
-def pack_from_run(m, project, root, *, direct_inputs=None, direct_guards=None, construction=None, role_witness=None):
+def pack_from_run(m, project, root, *, direct_inputs=None, direct_guards=None, construction=None, role_witness=None, stage_id=None):
     """the evidence pack of a run: m is the runner's Manifest, project the project file as a dict, root the tools folder. Everything in it comes from
     files on record, of the right kind, as they are now; what the project names and the record does not hold is a problem (`found`), and is not read.
     project['coverage'] is a JSON file, registered like any other, with the parts no artifact holds: EXTRA"""
     from manifest import sha
     files = files_now(m)
+    from studio import native_role_selection as NRS,scene_production_roles as SRS
+    scene=SRS.select(m,project,files,inputs=direct_inputs,guards=direct_guards,construction=construction,witness=role_witness,stage_id=stage_id)
+    selection=scene if scene['applicable'] else NRS.select(m,project,files,inputs=direct_inputs,guards=direct_guards,construction=construction,witness=role_witness)
+    local=scene.get('scope') in ('local-construction','pre-local-construction')
+    if local:files={i:v for i,v in files.items() if i in set(scene['file_ids'])}
     pack = dict(name=project.get('name'), artifacts={}, files=files, assets=[], parts=[], story=[], found=[])
     miss = lambda about, detail: pack['found'].append(problem('NOT ON RECORD', about, detail, 'plan'))
     roles = {};source_meta={'recurring-source-state-work':'recurring-source-state-work-1','chapter-panel-state-work':'chapter-panel-state-work-1','source-population-work-order':'source-population-work-order-1','chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','series-research-continuity':'series-research-continuity-1','reader-work-orders':'reader-work-orders-1','chapter-source-integrity':'chapter-source-integrity-1','reader-commitment-set':'reader-commit-reveal-1','reader-reveal-set':'reader-commit-reveal-1','reader-reveal-register':'reading-register-1','reader-reveal-comparison':'readings-compared-1','native-obligation-intent':'native-obligation-intent-1','audio-intent':'audio-intent-1','source-performance-requirements':'source-performance-requirements-1','source-performance-treatment':'source-performance-treatment-1'}
@@ -1350,16 +1355,19 @@ def pack_from_run(m, project, root, *, direct_inputs=None, direct_guards=None, c
             d=json.loads(m.file(i).read_text())
             if not isinstance(d,dict) or d.get('format')!=source_meta[files[i]['kind']] or files[i]['kind'] in ('reader-commitment-set','reader-reveal-set') and d.get('kind')!=files[i]['kind']:pack['found'].append(problem('WRONG KIND',i,'typed source/research/reader protocol has wrong canonical metadata format or kind','story'))
     roles.pop(None, None)
-    from studio import native_role_selection as NRS
-    selection=NRS.select(m,project,files,inputs=direct_inputs,guards=direct_guards,construction=construction,witness=role_witness)
+
     if selection['applicable']:
         # Native declarations replace ambiguity only by exact current
         # independent evidence. Never permit legacy first/only-file fallback.
         pack['native_role_selection']=selection
-        for role in ('plan','film','soundtrack'):
+        # All legacy singleton roles are selected by the exact local scope.
+        # A whole-source or invalid local graph cannot fall back to a first
+        # plan, movement, export or sound/picture from another scene.
+        for role in (tuple(r for r in ROLE_KINDS if r!='story') if scene['applicable'] else ('plan','film','soundtrack')):
             roles.pop(role,None)
             if role in selection['roles']:roles[role]=[selection['roles'][role]]
         pack['found']+=selection['problems']
+        if scene.get('scope')=='local-construction':roles['story']=[scene['local_story_authority']['source']['id'],scene['local_story_authority']['reading']['id']]
         if direct_inputs is None and construction is None:
             # Aggregate/final reconciliation owes all declared rates, even
             # when the chosen legacy projection is already current.
@@ -1379,6 +1387,10 @@ def pack_from_run(m, project, root, *, direct_inputs=None, direct_guards=None, c
         if kind in typed_story and (not isinstance(d,dict) or d.get('format')!=typed_story[kind]):
             pack['found'].append(problem('WRONG KIND',i,'typed normalized story/reading has wrong canonical data format','story'))
         else:pack['story'].append(d)
+    # Actual original global source/reader artifacts remain the story
+    # ancestry. Only this independently verified local construction uses
+    # its exact immutable projected source units and reader ledger.
+    if scene.get('scope')=='local-construction':pack['story']=scene['local_story']
     pack.update({role: read(held[role]) for role in ('movement', 'world') if role in held})
     if 'pictures' in held:
         i=held['pictures'];kind=files[i]['kind']
@@ -1785,7 +1797,7 @@ def pre_retime_missing_timing(o,pre):
     non-timing source obligations or any downstream evaluated artifact."""
     return bool(pre and o.get('state')==MISSING and o.get('role')=='plan' and o.get('artifact')==pre.get('original_plan') and o.get('kind')=='shot' and o.get('unit')=='item' and o.get('rule') in {'TL-03','TL-05','COV-07','timeline/TL-03','timeline/TL-05','coverage/COV-07'} and not o.get('gaps'))
 
-def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None, construction=None, direct_inputs=None, direct_guards=None):
+def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None, construction=None, direct_inputs=None, direct_guards=None, stage_id=None):
     """for studio/run.py: (what is still owed, in the form Manifest.problems uses, and the whole result).
     With `inputs` (what a stage is about to use): what is owed on those files, on every file they were made from however far back, and on whatever should have
     been made before them. What can only be judged on something made later is left for later: the film as a whole cannot be complete while it is being made.
@@ -1795,9 +1807,12 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         if registry is None:
             _REGISTRY[:] = _REGISTRY or [REG.Registry()]
             registry = _REGISTRY[0]
-        pack = pack_from_run(m, project, root, direct_inputs=direct_inputs, direct_guards=direct_guards, construction=construction)
-        from studio import native_asset_coverage as N
-        raw_findings = findings_from_run(m,policy,witness)
+        pack = pack_from_run(m, project, root, direct_inputs=direct_inputs, direct_guards=direct_guards, construction=construction,stage_id=stage_id)
+        from studio import native_asset_coverage as N,scene_production_roles as SRS
+        scene=pack.get('native_role_selection',{})
+        scene=scene if scene.get('format')==SRS.RULES else {}
+        raw_global=findings_from_run(m,policy,witness)
+        raw_findings,out_of_lane=SRS.split_findings(m,scene,raw_global)
         projection = N.project(m,project,root,policy,pack,raw_findings,registry,inputs=inputs,construction=construction,witness=witness,direct_inputs=direct_inputs,direct_guards=direct_guards)
         pack = projection['pack']
         from studio import chapter_scene_source_metadata as CSM
@@ -1835,6 +1850,10 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         result['chapter_panel_state_work_metadata_identity']=panel_state_meta
         result['source_population_work_metadata_identity']=population_meta # raw evidence retained, no source obligations replaced
         result['native_physical_absent_scopes']=mn
+        if scene:
+            result['native_scene_out_of_lane_findings']=out_of_lane
+            result['native_scene_global_composition_verified']=False # local coverage cannot prove whole-source delivery
+
         if 'native_final_nonobligations' in plan:result['native_final_nonobligations']=plan['native_final_nonobligations']
         if 'native_chapter_source_projection' in plan:result['native_chapter_source_projection']=plan['native_chapter_source_projection']
         if 'native_role_selection' in pack:result['native_role_selection']=pack['native_role_selection']
@@ -1867,6 +1886,12 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     result['native_chapter_scene_source_alias']=local
     out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not (local and local.get('authority')=='CURRENT_SOURCE_LOCAL_CHAPTER_ALIAS_ONLY_NOT_FILM_COVERAGE' and local.get('raw_problem')==p) and not NC.defer_problem(p,projection) and not N.defer_future_problem(p,projection) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
     out += [row(p['code'],p.get('artifact','project'),p.get('detail',''),p.get('gate','coverage')) for p in projection['policy_blockers']]
+    if scene and scene.get('scope') is None:
+        out.extend(row('SCENE SCOPE HOLD',p['about'],p['detail']) for p in scene.get('problems',[]))
+    elif scene.get('scope')=='whole-source':
+        # Never certify the whole source by a local singleton plan/film.
+        out.append(row('WHOLE SOURCE HOLD','whole-source-delivery','exact all-scene independent final composition and every requested rate remain mandatory'))
+
     groups = {}
     for o in owing:
         groups.setdefault((o['state'], o['rule'] or 'no rule for ' + o['kind'], o['artifact'] or 'project'), []).append(o)

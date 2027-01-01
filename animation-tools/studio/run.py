@@ -2953,7 +2953,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         v=m.verdict(i,g,POL['gates'][m.d['artifacts'][i]['kind']][g]); r=whole_result(); owed={o['rule'].rsplit('/',1)[-1] for o in r['obligations'] if o['rule'] and not o['entity'].startswith('none:')} if r else None
         return owed is not None and not owed&{e['rule'] for e in v['evidence']}
     m.confirms=confirms
-    def blockers(ins,makes,guards=(),trusted_construction=None,guarded_worker=None,trusted_declared=None):
+    def blockers(ins,makes,guards=(),trusted_construction=None,guarded_worker=None,trusted_declared=None,stage_id=None):
         """what keeps a stage from running: problems of its inputs, and whatever is still owed on ANY file they come from, however many stages back"""
         far=above(list(dict.fromkeys([*ins,*guards]))); selected=data_above(ins); kinds={m.d['artifacts'][i]['kind'] for i in selected}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found,trusted_construction=trusted_construction,guards=guards,guarded_worker=guarded_worker)
         from motion import hand_wave_record as WAVE,standing_bow_record as BOW,hand_point_record as POINT,passive_support_record as PASSIVE
@@ -2977,7 +2977,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         if not a_film(makes): return m.problems(far,POL)+m.unwitnessed(far,POL,gateset.witness(m))+more
         more+=conversion.unconverted(m,ins,makes)
         if set(makes)&{'soundtrack','rendered','video','film'}: more+=voice.owed(m,P,True)
-        direct_inputs=list(ins); ins=far; probs=m.problems(ins,POL)+m.unwitnessed(ins,POL,gateset.witness(m))+obligations.run_problems(m,P,R,POL,inputs=ins,construction=trusted_construction,direct_inputs=direct_inputs,direct_guards=list(guards))[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
+        direct_inputs=list(ins); ins=far; probs=m.problems(ins,POL)+m.unwitnessed(ins,POL,gateset.witness(m))+obligations.run_problems(m,P,R,POL,inputs=ins,construction=trusted_construction,direct_inputs=direct_inputs,direct_guards=list(guards),stage_id=stage_id)[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
     for st in P['stages']:
         if blank_frontier is not None and st['id'] not in blank_frontier:continue
         if dag is not None and 'run' in st:continue
@@ -3039,7 +3039,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             # All declared dependency artifacts are checked even if the command
             # needs only selected siblings as actual direct parents.
             guard_ids=list(dict.fromkeys(dependency_ids+ins+code_guards)); omitted=[i for i in guard_ids if i not in ins]
-            probs=blockers(ins,[o['kind'] for o in st['makes']],omitted,trusted_construction=coordinator_mode(st),guarded_worker=articulation_guard_worker(st),trusted_declared=st['makes'][0] if len(st['makes'])==1 else None)+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
+            probs=blockers(ins,[o['kind'] for o in st['makes']],omitted,trusted_construction=coordinator_mode(st),guarded_worker=articulation_guard_worker(st),trusted_declared=st['makes'][0] if len(st['makes'])==1 else None,stage_id=st['id'])+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
             if probs and not diag:
                 row.update(state='BLOCKED',why=sorted({f"{p['code']} {p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '') for p in probs})); log('WARN','blocked by its inputs',stage=sid,state='BLOCKED'); continue
             snap=sorted((i,m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version']) for i in ins)

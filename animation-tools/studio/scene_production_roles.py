@@ -296,3 +296,16 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
     except Exception as e:
         out.update(scope=None,roles={},source_roles={},projection_rate=None);out.pop('file_ids',None);out.pop('local_story',None)
         issue('scene-production',e);return out
+
+def split_findings(m,selection,findings):
+    """Separate only exact current named artifact findings of other lanes.
+    Unknown, unbound, malformed, stale and shared-source rows stay visible.
+    Global/invalid scopes always retain all raw findings.
+    """
+    if selection.get('scope') not in ('local-construction','pre-local-construction'):return list(findings),[]
+    scope=set(selection['file_ids']);A=m.d['artifacts'];local=[];other=[]
+    for f in findings:
+        e=f.get('evidence',{}) if isinstance(f,dict) else {};i=e.get('artifact') if isinstance(e,dict) else None;a=A.get(i)
+        current=a is not None and (e.get('version'),e.get('fingerprint'),e.get('sha256'))==(a['version'],a['fp'],a['sha256'])
+        (other if current and i not in scope else local).append(f)
+    return local,other
