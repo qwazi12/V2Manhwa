@@ -18,16 +18,16 @@ def roles(part):
         if part==s+'hand' or part in {s+d+str(n) for d in SK.FINGERS for n in (1,2,3)}:return s+'hand'
     return None
 
-def source_grid(plan,motion,xsheet,shots):
+def semantic_grid(plan,motion,shots):
     PE._pin_plan(plan);hold(not plan['unresolved'],'source semantic reading unresolved before art work')
     C=MotionClock.from_motion(motion);C.require_ticks(motion['samples']);g=C.export_step(24);per=exact_index(C.hz/Fraction(*plan['fps']),'native samples per plan frame')
     cut=[dict(id=q['id'],i=[i*per for i in q['f']]) for q in plan['shots']]
     need(shots.get('parents',{}).get('plan')==plan['plan_sha256'] and shots['parents'].get('motion')==W.sha(W.canon(motion)),'foreign source plan/motion identity in exact typed shot plan')
-    need(cut==xsheet['shots']==shots['shots'] and cut[-1]['i'][1]==C.terminal_i,'source semantic plan/held exposure shot clock differs')
+    need(cut==shots['shots'] and cut[-1]['i'][1]==C.terminal_i,'source semantic plan/held exposure shot clock differs')
     speech=shots.get('source_speech') or {}
     hold(speech.get('mode') in (None,'narrator_only','no_source_speech') and not shots.get('dialogue'),'diegetic actor speech requires independently timed approved mouth/part exposure before art dispatch')
-    cast={a['id'] for a in plan['characters']};need(cast==set(motion['skeletons'])==set(xsheet['drawings']),'exact source semantic cast differs from exposure')
-    frames={};drawings={};V=PE.X.View(plan)
+    cast={a['id'] for a in plan['characters']};need(cast==set(motion['skeletons']),'exact source semantic cast differs from exposure')
+    frames={};V=PE.X.View(plan)
     for actor in sorted(cast):
         _,tx,pp=PE.transitions(plan,C,actor,V);need(pp==per,'semantic transition timebase differs')
         scene=plan['opening'];event=0
@@ -40,9 +40,15 @@ def source_grid(plan,motion,xsheet,shots):
                 need(st['present']==(actor in motion['samples'][i]['actors']),'source/native actor presence differs on exposure grid')
                 if st['present']:hold(st['expression_role'] is not None,'unknown source expression semantics; no neutral substitute')
                 frames[(actor,shot,i)]=st
+    return dict(frames=frames,grid=g,source_plan_sha256=plan['plan_sha256'],mouth_policy='NO_ACTOR_LIP_SYNC_NARRATOR_OR_WORDLESS')
+
+def source_grid(plan,motion,xsheet,shots):
+    out=semantic_grid(plan,motion,shots);frames=out['frames'];drawings={}
+    need(xsheet['shots']==shots['shots'] and set(xsheet['drawings'])==set(motion['skeletons']),'exact semantic exposure shot/cast differs')
+    for actor in xsheet['drawings']:
         for d in xsheet['drawings'][actor]:
             k=(actor,d['id']);need(k not in drawings and (actor,d['shot'],d['i']) in frames,'foreign/duplicate source drawing exposure');drawings[k]=d
-    return dict(frames=frames,drawings=drawings,grid=g,source_plan_sha256=plan['plan_sha256'],mouth_policy='NO_ACTOR_LIP_SYNC_NARRATOR_OR_WORDLESS')
+    return dict(out,drawings=drawings)
 
 def state_token(st,role):
     if role=='head':return {k:st[k] for k in ('expression_role','eyes','attention','transitions')}

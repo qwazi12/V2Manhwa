@@ -444,7 +444,7 @@ def create(spec_bytes,spec_sha256,home):
         deps=['plan','stage','motion','audio-intent']+(['narration'] if narration_ready else [])
         if narration_ready:deps += [r['stage'] for r in rr] # exact narration parents independently visible to shot worker
         stage('shots','planning',deps,['finish/shot_plan.py','--inputs','{inputs}','--output','{stage}/shot-plan'],[output('shots','shot-plan','shot-plan/shots.json')])
-        stage('exposure','animation',['motion','shots'],['finish/xsheet.py','build','{out}/motion/motion.json','{out}/shot-plan/shots.json','{stage}/xsheet.json'],[output('xsheet','xsheet','xsheet.json')])
+        stage('exposure','animation',['motion','shots','plan'],['finish/xsheet.py','build-native','{out}/motion/motion.json','{out}/shot-plan/shots.json',plan_path,'{stage}/xsheet.json'],[output('xsheet','xsheet','xsheet.json')]);stages[-1]['inputs']=['motion','shots','plan']
     else:hold('shots','motion or explicit exact narration/wordless intent missing')
     if camera_ready and 'exposure' in st_ids:
         stage('picture','compositing',['motion','camera','exposure',*rig_stages],['finish/layerplan.py','build','{out}/motion/motion.json','{out}/camera/camera.json','{out}/xsheet.json','{stage}/layerplan.json',str(width),str(height),*rig_paths],[output('layerplan','picture-plan','layerplan.json')])

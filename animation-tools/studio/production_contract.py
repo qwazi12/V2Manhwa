@@ -205,7 +205,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('reviewed-narration-timing','planning','reviewed-narration-timing',direct=('narration','original-plan','source-normalized','reading-comparison',*narr),workers=('narration/reviewed_coordinator.py',),exact_parents={'narration':1,'plan-2':1,'story-source':1,'story-reading':1,'narration-source-audio':1,'data':4})
         narr=('narration',*narr)
     r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),workers=('finish/shot_plan.py',))
-    r('exposure','animation','xsheet',direct=('motion','shots'),workers=('finish/xsheet.py',))
+    r('exposure','animation','xsheet',direct=('motion','shots','plan') if native else ('motion','shots'),workers=('finish/xsheet.py',))
     r('picture','compositing','picture-plan',direct=('motion','camera','exposure',*rigs),guards=tuple(arts) if native else (),workers=('finish/layerplan.py',))
     r('guides','layout','native-guide-numerical-record' if native else 'native-guides',direct=('stage','motion','camera','exposure','picture',*rigs),guards=tuple(arts) if native else (),workers=('finish/native_guide_worker.py',) if native else ('finish/native_guides.py',))
     # Distinct current numerical guide type cannot grant visual authority.

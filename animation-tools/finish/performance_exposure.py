@@ -116,7 +116,7 @@ def _derive(p,stage,m,cam,shots,x,packs,pins,verified=None,identity=None):
     need([dict(id=s['id'],i=[exact_index(Fraction(z)*C.hz/Fraction(*p['fps']),'native cut') for z in s['f']]) for s in p['shots']]==shots['shots']==[dict(id=s['id'],i=s['i']) for s in stage['shots']],'source/camera shot partition differs')
     need([dict(id=s['id'],i=s['i']) for s in cam['shots']]==shots['shots'],'camera cut roster differs')
     need(set(cam['samples'])=={s['id'] for s in shots['shots']},'missing/foreign camera shot')
-    M=XS.Motion(m);S=M.shots(shots,RATES);need(not any(f['verdict']=='FAIL' for f in XS.check(x,m,shots,motion_sha=pins['motion'])),'body exposure sheet fails exact native replay')
+    M=XS.Motion(m);S=M.shots(shots,RATES);need(not any(f['verdict']=='FAIL' for f in XS.check(x,m,shots,motion_sha=pins['motion'],source_plan=p if 'source_semantics' in x else None)),'body exposure sheet fails exact native replay')
     need(x['policy']==XS.POLICY,'unapproved body exposure cadence')
     actors={r['id'] for r in p['characters']};need(actors==set(m['skeletons'])==set(m['presence'])==set(x['drawings']),'actor lifecycle/motion/exposure roster mismatch')
     identity=identity or {};need(set(packs)<=actors and (not identity or set(identity)==actors),'foreign pack actor or incomplete current adopted actor mapping')

@@ -232,7 +232,12 @@ def derive(c,m,rec,a,documents=None):
     need(C.get('hz')==[clock.hz.numerator,clock.hz.denominator] and C.get('samples_n')==clock.samples_n,'camera native clock metadata differs')
     for sid,(lo,hi) in shots.items():
         for r in MC.ticks(C['samples'][sid],lo,hi):MC.read_projection(r,W,H)
-    F=XS.check(X,M,S,hashes['motion']);need(F and all(x['verdict']=='PASS' for x in F),'xsheet not exact native exposure')
+    xs_source=None;xs_shots=S
+    if 'source_semantics' in X:
+        xrec=rec[ids['xsheet']][1];plans=CEL.direct(xrec,rec,'plan-2');shs=CEL.direct(xrec,rec,'shot-plan')
+        need(len(plans)==len(shs)==1 and plans==CEL.direct(rec[ids['motion']][1],rec,'plan-2'),'exact selected semantic exposure source/shot lineage')
+        xs_source=read_input(plans[0]);xs_shots=read_input(shs[0])
+    F=XS.check(X,M,xs_shots,hashes['motion'],source_plan=xs_source);need(F and all(x['verdict']=='PASS' for x in F),'xsheet not exact native exposure')
     F=LP.check(P,M,C,X,skels,hashes);need(F and all(x['verdict']=='PASS' for x in F),'picture plan not exact native projection')
     parts={w:[dict(p,radius_exact=d['parts'][p['name']]['radius']) for p in LP.parts_of(w,d)] for w,d in skels.items()}
     required=set(ids.values())|set(skids.values())|set(pids)

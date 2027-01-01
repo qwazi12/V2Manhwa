@@ -38,12 +38,13 @@ from fractions import Fraction
 from pathlib import Path
 import numpy as np
 ROOT=Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 for _d in('gates','grey3d'):
     if str(ROOT/_d) not in sys.path: sys.path.insert(0,str(ROOT/_d))
 from rendered import finding as _finding,sha,Bad,stamp_all,parent,on_record
 from motion3_clock import MotionClock,ShotClock,ClockError,validate_partition,export_rate,rational
 
-VERSION=RULES='xs-2.2'; FORMAT='xsheet-2'; RATES=(24,48,60)
+VERSION=RULES='xs-2.3'; FORMAT='xsheet-2'; RATES=(24,48,60)
 POLICY=dict(
  base=24,                                  # drawings start only on this grid, a second
  steps=dict(quiet=3,ordinary=2,fast=1),    # grid steps a drawing may stay: threes, twos, ones
@@ -115,12 +116,31 @@ def _class(M,a,s,g,lo,hi,E,pol):
     return ('fast' if ev or v>=pol['fast_above'] else 'quiet' if v<pol['quiet_below'] else 'ordinary'),v,j,ev
 
 # ================================================================ build
-def build(motion,shots,policy=None,rates=RATES,motion_sha=None):
+def build(motion,shots,policy=None,rates=RATES,motion_sha=None,source_plan=None):
     """-> xsheet-2. Raises Bad with the reason when a sheet cannot be made exactly."""
-    try: return _build(motion,shots,dict(POLICY,**(policy or {})),rates,motion_sha)
+    try: return _build(motion,shots,dict(POLICY,**(policy or {})),rates,motion_sha,source_plan)
     except ClockError as x: raise Bad(f'the clock refuses: {x}')
-def _build(motion,shots,pol,rates,motion_sha):
+def semantic_boundaries(plan,motion,shots):
+    from finish import cel_performance_binding as CB
+    try:
+        grid=CB.semantic_grid(plan,motion,shots)
+        out=[]
+        previous={}
+        for (actor,shot,i),st in grid['frames'].items():
+            if not st['present']:
+                previous.pop((actor,shot),None);continue
+            tokens={r:CB.state_token(st,r) for r in ('head','Lhand','Rhand')}
+            k=(actor,shot);before=previous.get(k)
+            changes=[r for r in tokens if before is None or not CB.PC.same(tokens[r],before[r])]
+            if changes:out.append(dict(actor=actor,shot=shot,i=i,roles=changes,state=tokens))
+            previous[k]=tokens
+        return dict(source_plan_sha256=grid['source_plan_sha256'],grid=grid['grid'],mouth_policy=grid['mouth_policy'],boundaries=out)
+    except (ValueError,KeyError,TypeError,AttributeError,IndexError) as x:raise Bad(f'source semantics unavailable: {x}')
+
+def _build(motion,shots,pol,rates,motion_sha,source_plan=None):
     M=Motion(motion); g=M.clock.export_step(pol['base']); S=M.shots(shots,tuple(rates)+(pol['base'],)); tol=pol['pose_tolerance']
+    sem=semantic_boundaries(source_plan,motion,shots) if source_plan is not None else None
+    owed={(r['actor'],r['shot'],r['i']):r for r in sem['boundaries']} if sem else {}
     D={a:[] for a in M.actors}; holds=[]; off=[]; events=[]; count={}
     for a in M.actors:
         E=M.contact_events(a); seconds=Fraction(0)
@@ -141,6 +161,7 @@ def _build(motion,shots,pol,rates,motion_sha):
                 seconds+=Fraction(g)/M.hz; cls,v,j,ev=_class(M,a,s,g,lo,hi,E,pol); why=None
                 if cur is None: why='first drawing of the shot' if s==lo else 'enters'
                 elif ev: why='a contact '+' and '.join(f'{k}s ({c_})' for _,k,c_ in ev)
+                elif (a,sid,s) in owed: why='source semantic change: '+', '.join(owed[(a,sid,s)]['roles'])
                 else:
                     d,dj=M.drift(a,cur['i'],s); n=(s-cur['i'])//g; need=pol['steps'][cls]
                     if d<=tol: cur['_h']['still']|=n>=need; cur['_h']['why'].append(f'still: no joint has left the drawn pose by more than {tol} m')
@@ -155,6 +176,7 @@ def _build(motion,shots,pol,rates,motion_sha):
                     events.append(dict(id=f'{c_}:{k}:{a}',contact=c_,kind=k,actor=a,i=i,t=pair(M.clock.time(i)),drawing=d))
         count[a]=dict(drawings=len(D[a]),seconds=pair(seconds),per_second=round(len(D[a])/float(seconds),3) if seconds else 0.,by_class=dict(Counter(d['class'] for d in D[a])))
     X=dict(format=FORMAT,version=VERSION,motion=dict(sha256=motion_sha,hz=pair(M.hz),samples_n=M.n),shots=[dict(id=i,i=[c.start_i,c.end_i]) for i,c in S],policy=pol,drawings=D,holds=holds,off=off,events=events,rates={},count=count)
+    if sem is not None:X['source_semantics']=sem
     for r in rates: X['rates'][name(r)]=_rate(X,M,S,r)
     return X
 def shown(X,a,i,shot):
@@ -169,8 +191,8 @@ def _rate(X,M,S,fps):
 
 # ================================================================ check
 WHAT={'XS-01':'a readable sheet, bound to this movement and these shots','XS-02':'every output frame on its whole native sample, the end of a shot left out','XS-03':'a new drawing at the first step after every start and end of a contact',
-      'XS-04':'no drawing stays longer than the measured class allows unless the pose is still','XS-05':'every frame shows the drawing owed to it, drawn for a pose of this shot','XS-06':'every hold is declared with a reason','XS-07':'drawings a second counted as reported'}
-def check(sheet,motion,shots,motion_sha=None,artifact=None):
+      'XS-04':'no drawing stays longer than the measured class allows unless the pose is still','XS-05':'every frame shows the drawing owed to it, drawn for a pose of this shot','XS-06':'every hold is declared with a reason','XS-07':'drawings a second counted as reported','XS-08':'every source-semantic change requires fresh exact drawing at the common native 24-grid'}
+def check(sheet,motion,shots,motion_sha=None,artifact=None,source_plan=None):
     """findings (contract 2.1). The sheet is held to the movement and the shots given here, never to itself."""
     art=artifact or ('xsheet','')
     def f(rule,v,o,ent='film',units=(),unit='sheet',fault='',at='',**k): return _finding(rule,v,o,WHAT[rule],entity=ent,units=units or ['sheet'],unit=unit,source='the exposure sheet against the movement and the shots',checker=('finish/xsheet.py',VERSION),artifact=art,fault=fault,at=at or fault,**k)
@@ -271,6 +293,14 @@ def check(sheet,motion,shots,motion_sha=None,artifact=None):
                     else:expected_off.append(dict(actor=a,shot=sid,i=[i,i+g],reason=f'absent by the movement: {reason}'))
         if sheet.get('off')!=expected_off or any(h['actor'] not in M.actors for h in sheet['holds']):
             F.append(f('XS-05','FAIL','unaccounted native absence or foreign actor hold',fault='absence-roster'))
+        if source_plan is not None:
+            sem=semantic_boundaries(source_plan,motion,shots)
+            if sheet.get('source_semantics')!=sem:F.append(f('XS-08','FAIL','source semantic boundaries missing or stale against independently replayed current plan',fault='source-semantic-roster'))
+            starts={(a,d['shot'],d['i']) for a,v in sheet['drawings'].items() for d in v}
+            missing=[r for r in sem['boundaries'] if (r['actor'],r['shot'],r['i']) not in starts]
+            for r in missing:F.append(f('XS-08','FAIL',f"held stale drawing across source semantic change {r['roles']}",r['actor'],[r['i']],'samples','source-semantic-hold',f"{r['shot']}:{r['i']}"))
+            if not missing and sheet.get('source_semantics')==sem:F.append(f('XS-08','PASS','all current source semantic boundaries have new drawing exposures; no visual approval',units=[f"{r['actor']}:{r['shot']}:{r['i']}" for r in sem['boundaries']],unit='semantic-boundaries'))
+        elif 'source_semantics' in sheet:F.append(f('XS-08','NEEDS REVIEW','current exact source plan not provided for semantic replay',kind='declared',fault='source-plan-missing'))
         return stamp_all(F,art)
     except (Bad,ClockError,KeyError,TypeError,IndexError,AttributeError,ValueError,StopIteration) as x: return [f('XS-01','FAIL',f'the check could not be carried out: {type(x).__name__}: {x}',fault='input')]
 def verdict(F): return 'FAIL' if any(x['verdict']=='FAIL' for x in F) else 'PASS' if F and all(x['verdict']=='PASS' for x in F) else 'NEEDS REVIEW'
@@ -279,16 +309,29 @@ def gate(c):
     me=on_record(c.m,c.id,c.file)
     try: (mp,M),(_,S)=parent(c,'motion-3'),parent(c,'shots-1')
     except Bad as x: return [_finding('XS-01','FAIL',str(x),WHAT['XS-01'],entity='film',units=['sheet'],unit='sheet',artifact=me,checker=('finish/xsheet.py',VERSION),fault='input',at='input')]
-    return check(json.loads(Path(c.file).read_text()),M,S,sha(mp),me)
+    try:
+        A=c.m.d['artifacts'];direct=[p['id'] for p in A[c.id]['parents']];plans=[i for i in direct if A[i]['kind']=='plan-2']
+        mids=[i for i in direct if A[i]['kind']=='motion'];native_plans=[p['id'] for i in mids for p in A[i]['parents'] if A[p['id']]['kind']=='plan-2']
+        if (plans or any('character' in r for r in M['skeletons'].values())) and (len(native_plans)!=1 or plans!=native_plans):raise Bad('native exposure lacks exact selected current motion source plan')
+        if plans:
+            if len(plans)!=1:raise Bad('ambiguous source plan')
+            _,plan=parent(c,'plan-2')
+        else:plan=None
+    except Bad as x:return [_finding('XS-08','FAIL',str(x),WHAT['XS-08'],entity='film',units=['sheet'],unit='sheet',artifact=me,checker=('finish/xsheet.py',VERSION),fault='source-plan',at='input')]
+    return check(json.loads(Path(c.file).read_text()),M,S,sha(mp),me,source_plan=plan)
 
-def _r(id,purpose,tol,unit,controls,faults): return dict(id=id,family='exposure',purpose=purpose,applies_to=['exposure','frame','character'],inputs=['xsheet-2','motion-3','shots-1'],unit=unit,tolerance=tol,tolerance_source='finish/xsheet.py POLICY: engineering choices, to be reviewed by the owner',department='exposure',severity='blocking',controls=[(x if ':' in x else 'f8:'+x) for x in controls],faults=[(x if ':' in x else 'f8:'+x) for x in faults],checker='finish/xsheet.py')
+def _r(id,purpose,tol,unit,controls,faults): return dict(id=id,family='exposure',purpose=purpose,applies_to=['exposure','frame','character'],inputs=['xsheet-2','motion-3','shots-1']+(['plan-2'] if id=='XS-08' else []),unit=unit,tolerance=tol,tolerance_source='finish/xsheet.py POLICY: engineering choices, to be reviewed by the owner',department='exposure',severity='blocking',controls=[(x if ':' in x else 'f8:'+x) for x in controls],faults=[(x if ':' in x else 'f8:'+x) for x in faults],checker='finish/xsheet.py')
 REGISTRY=[_r('XS-01',WHAT['XS-01'],'exact','sheet',['XS-OK'],['XS-STALE']),_r('XS-02',WHAT['XS-02'],'exact','frames',['XS-OK','XS-RATES'],['XS-RATE-48','XS-RATE-60','XS-FRACTION','XS-ONE-MORE','XS-HZ']),_r('XS-03',WHAT['XS-03'],'exact','contact events',['XS-OK','terminal_contact:test_terminal_hold','terminal_contact:test_real_release'],['XS-HOLD-CONTACT','terminal_contact:test_null_release_ends_early','terminal_contact:test_missing_acquire']),
           _r('XS-04',WHAT['XS-04'],POLICY,'drawings',['XS-OK'],['XS-LONG']),_r('XS-05',WHAT['XS-05'],POLICY['pose_tolerance'],'frames',['XS-OK'],['XS-REUSE']),_r('XS-06',WHAT['XS-06'],'exact','drawings',['XS-OK'],['XS-UNDECLARED']),_r('XS-07',WHAT['XS-07'],1e-3,'drawings',['XS-OK'],['XS-COUNT'])]
+
+REGISTRY.append(_r('XS-08',WHAT['XS-08'],'exact','semantic-boundaries',['f_xsheet_semantic:test_two_source_stories'],['f_xsheet_semantic:test_stale_held_drawing_detected']))
 
 if __name__=='__main__':
     a=sys.argv[1:]; rd=lambda p:json.loads(Path(p).read_text())
     try:
-        if a[:1]==['build'] and len(a) in(4,5):
+        if a[:1]==['build-native'] and len(a)==5:
+            X=build(rd(a[1]),rd(a[2]),motion_sha=sha(a[1]),source_plan=rd(a[3]));Path(a[4]).write_text(json.dumps(X))
+        elif a[:1]==['build'] and len(a) in(4,5):
             X=build(rd(a[1]),rd(a[2]),rd(a[4]) if len(a)==5 else None,motion_sha=sha(a[1])); Path(a[3]).write_text(json.dumps(X))
             for k,c in X['count'].items(): print(f"{k}: {c['drawings']} drawings, {c['per_second']} a second, {c['by_class']}")
         elif a[:1]==['check'] and len(a)==4:

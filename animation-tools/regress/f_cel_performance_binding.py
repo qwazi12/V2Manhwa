@@ -64,7 +64,7 @@ class Tests(unittest.TestCase):
                 p=Path(id+'.json');docs[p]=d;rec[id]=(p,dict(id=id,kind=kind,version=1,fp=H,sha256=H,parents=[{'id':i} for i in parents]));return id
             put('source','plan-2',{});put('rig','skeleton',rig.data);put('motion','motion',M,['source','rig']);put('camera','camera',dict(format='camera-1',samples={'s':[cam]}));put('shots','shot-plan',dict(format='shots-1'));put('model','data',dict(format=CEL.MODEL,provider='future',model='model',version='1',adapter='future'))
             e=dict(i=10,n=1,shot='s',parts=[dict(layer=a+'.head',state='visible',drawn_i=0)])
-            put('xsheet','xsheet',dict(rates={'24':{'frames':[dict(show={a:'draw'})]}}),['motion','shots'])
+            put('xsheet','xsheet',dict(rates={'24':{'frames':[dict(show={a:'draw'})]}}),['motion','shots','source'])
             put('picture','picture-plan',dict(size=[64,64],layers=[dict(kind='part',actor=a,part='head',side='C',id=a+'.head')],expected={'24':[e]}),['motion','camera','xsheet','rig'])
             pack['body']=[dict(part='head',side='C',actor=pack['actor'],art={},material='head')];put('pack','asset-pack',pack,['rig'])
             record=dict(parents=[{'id':x} for x in ('motion','camera','xsheet','picture','shots','model','pack')]);proj=NS(shot=lambda _:None,camera=lambda *a:np.eye(3,4),geometry=lambda *a:{'w':4})

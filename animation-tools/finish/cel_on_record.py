@@ -171,20 +171,20 @@ def derive(c,m,rec,a):
     require_parent(rec[ids['plan']][1],[ids[k] for k in ('motion','camera','xsheet')],'layer plan')
     identity=actor_scope(c,m,rec,ids["motion"],M)
     packs=available_packs(c,m,a,rec,M,identity)
-    semantic=None;source_pin=None;semantic_rigs={};camera_rows={}
+    semantic=None;source_pin=None;source_plan=None;semantic_rigs={};camera_rows={}
     if identity:
         from finish import cel_performance_binding as CB
         CB.hold(bool(typed_shots),'canonical native paint work requires exact current typed shot-plan; raw diagnostic shots cannot substitute')
         from character import skeleton as SK
-        pi=direct(rec[ids['motion']][1],rec,'plan-2');need(len(pi)==1,'exact current selected source plan required for native paint semantics')
-        source_pin=pin(rec[pi[0]][1]);semantic=CB.source_grid(read(rec[pi[0]][0]),M,X,shots)
+        pi=direct(rec[ids['motion']][1],rec,'plan-2');need(len(pi)==1 and pi==direct(rec[ids['xsheet']][1],rec,'plan-2'),'exact current selected source plan required for native paint semantics and exposure')
+        source_pin=pin(rec[pi[0]][1]);source_plan=read(rec[pi[0]][0]);semantic=CB.source_grid(source_plan,M,X,shots)
         semantic_rigs={actor:SK.Skeleton(read(rec[v[2]][0])) for actor,v in packs.items()}
         camera_rows={(shot,r['i']):r for shot,rows in C['samples'].items() for r in rows}
     S={actor:read(rec[kid][0]) for actor,(_,_,kid) in packs.items()}
     hs={actor:rec[kid][1]['sha256'] for actor,(_,_,kid) in packs.items()}
     require_parent(rec[ids['motion']][1],[v[2] for v in packs.values()],'motion')
     require_parent(rec[ids['plan']][1],[v[2] for v in packs.values()],'layer plan')
-    x=XS.check(X,M,shots,h['motion'])
+    x=XS.check(X,M,shots,h['motion'],source_plan=source_plan)
     need(x and all(f['verdict']=='PASS' for f in x),'exposure sheet not exact current native clock/contact/cadence')
     l=LP.check(P,M,C,X,S,dict(motion=h['motion'],camera=h['camera'],xsheet=h['xsheet'],skeletons=hs))
     need(l and all(f['verdict']=='PASS' for f in l),'layer plan not exact current native camera/placement/occlusion')

@@ -362,7 +362,12 @@ def on_record(m,policy,candidate,*,project=None,repo=ROOT.parent,reload=True,dec
                 need(len(choices)==1,'RPO-02','exact registered skeleton parent required per actor');sid=choices[0]
                 skel[who]=json_bytes(registered(sid));skhash[who]=A[sid]['sha256']
             h=dict(motion=q['inputs']['movement']['sha256'],camera=q['inputs']['camera']['sha256'],xsheet=q['inputs']['xsheet']['sha256'],skeletons=skhash)
-            vx=XS.check(X,M,shots,h['motion']);vp=LP.check(P,M,C,X,skel,h)
+            source_plan=None
+            if 'source_semantics' in X:
+                planid=one('plan-2',A[xi],live)
+                need(planid==one('plan-2',A[q['inputs']['movement']['id']],live),'RPO-02','foreign source plan for native semantic exposure')
+                source_plan=json_bytes(registered(planid))
+            vx=XS.check(X,M,shots,h['motion'],source_plan=source_plan);vp=LP.check(P,M,C,X,skel,h)
             need(vx and vp and all(x['verdict']=='PASS' for x in vx+vp),'RPO-02','native geometry/exposure independent source rederivation did not fully pass')
         pin=dict(request_id=qid,ledger_id=lid,source_sha256=sha(canonical(live.d['source'])),request_sha256=A[qid]['sha256'],request_fp=A[qid]['fp'],ledger_sha256=la['sha256'],ledger_fp=la['fp'],input_sha256=sha(canonical(q['inputs'])))
         def rr(ref):
