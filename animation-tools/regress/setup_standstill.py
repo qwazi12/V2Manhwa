@@ -222,8 +222,7 @@ class Tests(unittest.TestCase):
                 json.dump(report,f,sort_keys=True,indent=1)
                 f.write('\n')
                 SUMMARY.append(f.name)
-            if SNAPSHOT.exists():
-                self.fail('setup evidence changed. Review the new role partitions in '+f.name)
+            self.fail('setup evidence changed. Review the new role partitions in '+f.name)
 
 
 if __name__=='__main__':
