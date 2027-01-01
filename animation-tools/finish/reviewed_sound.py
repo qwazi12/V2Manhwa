@@ -15,7 +15,7 @@ from finish import sound_assets as A,sound_editorial as E,sound_master as SM
 from world import state_gate as WG,record_worker as REC
 from manifest import Manifest
 import signer as SG
-RULES='reviewed-local-sfx-binding-6';FORMAT='reviewed-local-sfx-binding-1';KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
+RULES='reviewed-local-sfx-binding-7';FORMAT='reviewed-local-sfx-binding-1';KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
 COMMAND='finish/reviewed_sound.py';OUTPUT='sound/reviewed-bindings/reviewed-sfx-binding.json'
 ASSET_FIELDS='id blob rights class material supplied_by original_locator acquired_on duration_samples onset_sample'.split()
 def need(ok,why):
@@ -67,6 +67,13 @@ def obligations(ed,assets,rows):
         c=x['candidate_cues'];allowed=[]
         if x['status']=='NO_INTRINSIC_CUE':allowed=['NO_INTRINSIC_SOUND_REQUIRED']
         elif x['family']=='footsteps' and c and all(j in by and by[j]['status']=='CANDIDATE_LOCAL_BINDING' and cs[j]['status']=='CANDIDATE_EXACT_CAUSE' for j in c):allowed=['SOURCE_FOOTSTEPS_COVERED_BY_EXACT_CUES']
+        elif x['family']=='controlled_carry':
+            carry=x.get('carry');placement=placements.get(x.get('controlled_placement'))
+            if carry and placement and quiet(x) and placement.get('carry')==carry:
+                need(carry['source_event']==x['id'] and carry['request']==x['action'] and carry['scope']==x['native_window'] and carry['sample_scope']==x['sample_window'],'foreign carry source scope')
+                contacts={r['contact']:r for r in carry['steps']}
+                if c and len(c)==len(contacts)==len(set(c)) and all(j in by and cs[j]['kind']=='footstep' and cs[j]['cause']['type']=='contact' and cs[j]['cause']['id'] in contacts and cs[j]['actor']==x['actor'] and cs[j]['material']==carry['ground_material'] and cs[j]['native_i']==contacts[cs[j]['cause']['id']]['native_i'] and cs[j]['samples'][0]==contacts[cs[j]['cause']['id']]['sample'] and by[j]['status']=='CANDIDATE_LOCAL_BINDING' and cs[j]['status']=='CANDIDATE_EXACT_CAUSE' and not cs[j]['voice_overlap'] for j in c) and len({cs[j]['cause']['id'] for j in c})==len(contacts):
+                    allowed=['SOURCE_CONTROLLED_CARRY_WITH_EXACT_FOOTSTEP_BINDINGS']
         elif quiet(x) and x['id'] in placements[x['controlled_placement']]['source_events'] and all(j in by and quiet(cs[j]) and not by[j]['asset'] for j in c):allowed=['NO_ADDED_IMPACT_CONTROLLED_PROP_ACTION']
         # For source-mandated sounds not yet measured, no waiver. Existing
         # source-only environment/impact/voice/unknown rows remain blockers.

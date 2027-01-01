@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-6';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-7';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -117,6 +117,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         if reasons:holds.extend(dict(id=c['id'],reason=r) for r in reasons)
         cue_rows.append(dict(id=c['id'],kind=c['kind'],cause=cause,native_i=c['i'],samples=[lo,hi],asset_offset_samples=0,source_requirement=c['source'],actor=c.get('actor'),material=c.get('material'),voice_overlap=overlap,possible_duplicate_contacts=dup,**({'controlled_placement':cp['id']} if cp else {}),status='HOLD' if reasons else 'CANDIDATE_EXACT_CAUSE',reasons=reasons))
     wind_timing=SWORLD.wind_source_links(plan,motion,events,actions,SP.wind_field(motion,wind),cue_rows,slots)
+    carry_sources={x['carry']['source_event']:x['carry'] for x in controlled if 'carry' in x}
     wind_links={x['source_event']:{q['cue'] for q in x['cue_links']} for x in wind_timing['source_links']}
     # Map only exact same actor/native action request coverage; this is a
     # candidate relation, not automatic proof the source event caused sound.
@@ -124,19 +125,31 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     for eid,e in events.items():
         a=actions[eid];lo,hi=window(a);verb=e['verb'];family=FAMILIES.get(verb,'unclassified')
         if e.get('words'):family='voice'
+        carry=carry_sources.get(eid)
+        if carry:family='controlled_carry'
         candidates=[]
         for q in cue_rows:
             i=q['native_i'];iswind=q['id'] in wind_links.get(eid,set())
             types={'footsteps':('footstep','slide'),'takeoff_or_landing':('pushoff','footstep'),'landing':('footstep','bodyfall','impact'),'body_or_surface_contact':('bodyfall','impact'),'slip_or_surface_contact':('slide','impact'),'impact':('impact',),'handling':('grip','impact','slide'),'object_contact':('impact',),'object_landing':('impact',)}
             states=motion.get('state',{}).get(e['actor'],[])
             owned=any(z.get('request')==a['id'] and z['i'][0]<=i<=z['i'][1] for z in states)
+            if carry:
+                steps={r['contact']:r for r in carry['steps']}
+                step=steps.get(q['cause']['id']) if q['cause']['type']=='contact' else None
+                if step:
+                    need(q['kind']=='footstep' and q['actor']==e['actor'] and i==step['native_i'] and q['samples'][0]==step['sample'] and lo<=i<hi and owned and q['material']==carry['ground_material'],'wrong loaded gait cue timing or material')
+                    candidates.append(q['id']);linked.add(q['id'])
+                continue
             if iswind or (q['actor']==e['actor'] and lo<=i<hi and owned and q['kind'] in types.get(family,())):candidates.append(q['id']);linked.add(q['id'])
-        if family=='no_intrinsic_sound':reason='no automatic intrinsic sound; independent environment still needs review'
+        if carry:
+            need(len(candidates)==len(carry['steps']),'incomplete actual loaded gait sound cue roster')
+            reason='exact loaded gait contacts only; no prop impulse or audible onset inferred'
+        elif family=='no_intrinsic_sound':reason='no automatic intrinsic sound; independent environment still needs review'
         elif family=='voice':reason='source voice or vocal action needs exact separately supplied speaker/text/timing; narration cannot substitute'
         elif family in ('precipitation','precipitation_transition','residual_water','ambient_transition','mechanism','fracture','unclassified'):reason='source event requires separately verified material/environment acoustic event; no inferred sound'
         elif candidates:reason='candidate native action/time relation only; independent source/material/acoustic review required'
         else:reason='missing exact native causal event for source action; no guessed timing'
-        srcrows.append(dict(id=eid,action=a['id'],actor=e['actor'],verb=verb,target=e.get('target'),source=a['prov'],family=family,already=bool(e.get('already')),native_window=[lo,hi],sample_window=[sample(lo),sample(hi)],candidate_cues=candidates,**({'controlled_placement':bysource[eid]['id']} if eid in bysource else {}),status='NO_INTRINSIC_CUE' if family=='no_intrinsic_sound' else 'HOLD',reason=reason))
+        srcrows.append(dict(id=eid,action=a['id'],actor=e['actor'],verb=verb,target=e.get('target'),source=a['prov'],family=family,already=bool(e.get('already')),native_window=[lo,hi],sample_window=[sample(lo),sample(hi)],candidate_cues=candidates,**({'controlled_placement':bysource[eid]['id']} if eid in bysource else {}),**({'carry':carry} if carry else {}),status='NO_INTRINSIC_CUE' if family=='no_intrinsic_sound' else 'HOLD',reason=reason))
     # Native object collision events are not registered contact cues merely
     # because an actor was nearby. Explicit missing foley work order.
     props=[]

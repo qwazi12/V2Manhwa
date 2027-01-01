@@ -12,7 +12,7 @@ from grey3d.motion3_clock import MotionClock
 from world import prop_transport as PT,precipitation as PR,source_state_effects as SSE,motion3_air as AIR
 from plan import approach
 from motion import actions as MotionActions
-RATE=48000;RULES='sound-world-events-1'
+RATE=48000;RULES='sound-world-events-2'
 def need(ok,why):
     if not ok:raise ValueError(why)
 def sample(C,i):
@@ -38,12 +38,43 @@ def controlled_placements(plan,stage,motion,events,actions):
             q,_=approach.supported_lift(plan,actions[eid]['id'])
             if q and q['lift']==T['lift_request'] and q['put_down']==T['place_request']:matches.append(q)
         need(len(matches)==1,'native transport lacks exact source lift/place action sequence');q=matches[0]
-        src_actions={q[k] for k in ('reach','grip','lift','put_down','release') if k in q}
+        src_actions={q[k] for k in ('reach','grip','lift','carry','put_down','release') if q.get(k)}
         source=[eid for eid,a in actions.items() if a['id'] in src_actions]
-        need(len(source)==5 and all(events[e]['actor']==actor and events[e]['target']==obj for e in source),'source controlled prop actions incomplete')
+        need(len(source)==len(src_actions) and all(events[e]['actor']==actor and events[e]['target']==obj for e in source),'source controlled prop actions incomplete')
         need(T['lift_request'] in requests and T['place_request'] in requests,'missing actual staged lift/place request')
         lr=requests[T['lift_request']];pr=requests[T['place_request']];lp=lr.get('params',{});pp=pr.get('params',{})
         exact_ph={**MotionActions.phases(lr),**MotionActions.phases(pr)}
+        carry=None
+        if q['carry']:
+            from finish.xsheet import Motion
+            from grey3d.motion3_clock import rational,exact_index
+            cr=requests[q['carry']];route=cr['params']['carry_route']
+            scale=exact_index(C.hz/rational(plan['timing']['hz'],positive=True),'source carry clock')
+            a,b=cr['i'];source_e=next(e for e in source if actions[e]['id']==q['carry'])
+            need(cr['verb']=='prop_carry' and cr['actor']==actor and cr['part']==g['side'] and T.get('carry_request')==cr['id'] and T.get('route')==dict(route,request=cr['id']) and [a,b]==[x*scale for x in plan['timing']['actions'][q['carry']]['f']],'wrong exact source carry route/clock/hand')
+            exact_ph['carry']=[a,b]
+            ground=route['ground_surface'];need(ground in surfaces and ground in st_surf,'missing exact loaded gait ground');sg=surfaces[ground];ss=st_surf[ground]
+            need(sg['object']==ss['object'] and sg.get('material')==ss.get('material') and same(sg['local'],ss['local']),'wrong carry ground geometry/material')
+            floor=objects[sg['object']];st_floor=next((x for x in stage['objects'] if x['id']==sg['object']),None)
+            need(st_floor is not None and floor['static'] is True and st_floor['static'] is True and len(floor['transforms'])==1 and same(floor['transforms'][0]['p'],st_floor['p']) and same(floor['transforms'][0]['q'],st_floor['q']),'carry ground transform differs from stage')
+            AIR.finite_floor(dict(surfaces=[sg],objects=[floor]),ground)
+            states=[x for x in motion['state'][actor] if x.get('request')==cr['id']]
+            need(len(states)==1 and states[0]['action']=='prop_carry' and states[0]['i']==[a,b] and states[0]['attention']=={'thing':obj},'missing native carry state')
+            M=Motion(motion);coverage=np.zeros(b-a+1,dtype=bool);steps=[]
+            for cid,c in contacts.items():
+                side=c['a'];patch=side.get('patch')
+                if side.get('actor')!=actor or patch not in ('Lsole','Rsole'):continue
+                i,_,j=M.contact_span(c)
+                if max(a,i)>min(b,j):continue
+                need(side['part']==patch[0]+'foot' and c['mode']=='plant' and c['b']['surface']==ground and c['b']['object']==sg['object'],'unsupported loaded gait contact')
+                coverage[max(a,i)-a:min(b,j)-a+1]=True
+                if a<=i<b and i>0:steps.append(dict(contact=cid,native_i=i,sample=sample(C,i),side=patch[0]))
+            steps.sort(key=lambda x:x['native_i'])
+            travel=motion.get('solver',{}).get('measures',{}).get(actor,{}).get('travel')
+            need(travel and (travel['a'],travel['b'])==(a,b) and travel['flights']==0 and travel['steps']==len(steps) and coverage.all() and steps and len({x['native_i'] for x in steps})==len(steps),'missing or duplicate actual loaded gait support/acquisition')
+            need(steps[0]['side']==route['first_foot'] and all(x['side']!=y['side'] for x,y in zip(steps,steps[1:])),'loaded gait foot sequence differs from source route')
+            carry=dict(source_event=source_e,request=cr['id'],route=route,scope=[a,b],sample_scope=[sample(C,a),sample(C,b)],ground_surface=ground,ground_object=sg['object'],ground_material=sg.get('material'),steps=steps,authority='NATIVE_CONTACT_CANDIDATES_ONLY')
+        else:need(not any(k in T for k in ('route','carry_request')),'unexpected unbound native carry')
         need(T['phases']==exact_ph and T['calibration']==lp.get('load_calibration') and T['lift_height_m']==lp.get('lift_height_m') and T['destination_surface']==pp.get('destination_surface') and T['destination_m'][::2]==pp.get('destination_xz'),'native transport phases, source calibration or destination differ from exact staged action')
         dest=T['destination_surface'];orig=T['source_surface']
         need(dest in surfaces and dest in st_surf and orig in surfaces and orig in st_surf,'unknown source/destination support')
@@ -51,7 +82,7 @@ def controlled_placements(plan,stage,motion,events,actions):
         finite_data=json.loads(json.dumps(dict(surfaces=[surfaces[s] for s in {orig,dest}],objects=[objects[o] for o in {surfaces[s]['object'] for s in {orig,dest}}]),allow_nan=False));f0=AIR.finite_floor(finite_data,orig);f1=AIR.finite_floor(finite_data,dest);at=props[obj]['at'];need(at['surface']==orig and same(T['source_m'],[at['p'][0],f0[0],at['p'][1]]) and abs(T['destination_m'][1]-f1[0])<1e-6,'prop placement does not meet exact finite receiver plane')
         support=surfaces[dest];target=motion['things'][obj];mass=target['mass_kg'];need(type(mass) in (int,float) and mass>0,'unknown prop mass')
         obj_material=props[obj].get('material','not stated');measured_surfaces=[x for x in surfaces.values() if x.get('object')==obj];need(measured_surfaces and all(x.get('material','not stated')==obj_material for x in measured_surfaces),'object surface material differs from exact staged prop')
-        tr=PT.trajectory(C,T['source_m'],T['destination_m'],T['lift_height_m'],T['phases'],mass)
+        tr=PT.trajectory(C,T['source_m'],T['destination_m'],T['lift_height_m'],T['phases'],mass,route=T.get('route'))
         trans=objects[obj]['transforms'];need(len(trans)==C.samples_n and same([x['p'] for x in trans],tr['pos']),'actual object positions differ from exact continuous transport')
         track=target.get('transport_load_track');need(isinstance(track,list) and [x['i'] for x in track]==list(range(C.samples_n)),'complete actual native load track missing')
         need(same([x['hand_on_prop_N'] for x in track],tr['hand'],1e-8) and same([x['prop_on_hand_N'] for x in track],-tr['hand'],1e-8) and same([x['support_normal_N'] for x in track],tr['base'],1e-8) and same([x['prop_accel_mps2'] for x in track],tr['acc'],1e-8),'native object load/acceleration differs from exact continuous solve')
@@ -59,6 +90,10 @@ def controlled_placements(plan,stage,motion,events,actions):
         states=target['grip_state'];state=lambda k:[x for x in states if x['i'][0]<=k<=x['i'][1]]
         now,prior=state(i),state(i-1);need(len(now)==len(prior)==1 and now[0]['holder']==actor and now[0]['support']==dest and prior[0]['holder']==actor and prior[0]['support'] is None,'wrong exact destination support acquisition')
         expected={'prop_load_taken':(ph['take_load'][1],orig),'prop_lifted':(ph['raise'][0]+1,None),'prop_placed':(i,dest),'prop_load_released':(u,dest)}
+        if carry:
+            a,b=carry['scope']
+            need(all(len(state(k))==1 and state(k)[0]['holder']==actor and state(k)[0]['support'] is None for k in range(a,b+1)),'missing continuous held native carry state')
+            expected.update(prop_carry_started=(a,None),prop_carry_ended=(b,None))
         ev=[]
         for kind,(tick,surf) in expected.items():
             hits=[j for j,x in enumerate(target['events']) if x['kind']==kind];need(len(hits)==1,'missing or repeated exact prop load event '+kind);j=hits[0];x=target['events'][j]
@@ -81,7 +116,7 @@ def controlled_placements(plan,stage,motion,events,actions):
             pair=(patch in [side+'palm']+[side+x+'_pad' for x in ('thumb','index','middle','ring','little')] and s.get('object')==obj and c['mode']=='touch')
             bounded=type(ticks.get('acquire')) is int and g['hold'][0]<=ticks['acquire']<=g['hold'][1]
             if (c.get('contact_kind') in ('grasp_transition','edge_brush') and c.get('contact_parent') in (None,gid)) or (pair and bounded):ids.append(k)
-        result.append(dict(id='controlled-placement:'+gid,actor=actor,prop=obj,grip=gid,source_events=source,source_action_ids=sorted(src_actions),native_object_events=ev,nonbearing_contact_ids=ids,contact_i=i,contact_sample=sample(C,i),unload_samples=[sample(C,i),sample(C,u)],support=dest,support_material=material,object_material=obj_material,contact_velocity_mps=0.0,mass_kg=mass,support_normal_N_start=0.0,support_normal_N_end=mass*PT.G,explicit_sound_lexical_guard=bool(AUDIO.search(text)),status='NO_IMPULSE_IN_SUPPORTED_NUMERIC_MODEL',authority='PROPOSED_NO_ADDED_IMPACT_REVIEW_ONLY'))
+        result.append(dict(id='controlled-placement:'+gid,actor=actor,prop=obj,grip=gid,source_events=source,source_action_ids=sorted(src_actions),native_object_events=ev,nonbearing_contact_ids=ids,contact_i=i,contact_sample=sample(C,i),unload_samples=[sample(C,i),sample(C,u)],support=dest,support_material=material,object_material=obj_material,contact_velocity_mps=0.0,mass_kg=mass,support_normal_N_start=0.0,support_normal_N_end=mass*PT.G,explicit_sound_lexical_guard=bool(AUDIO.search(text)),status='NO_IMPULSE_IN_SUPPORTED_NUMERIC_MODEL',authority='PROPOSED_NO_ADDED_IMPACT_REVIEW_ONLY',**({'carry':carry} if carry else {})))
     return result
 
 def weather_candidate(raw,pins,tracks):
