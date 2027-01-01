@@ -143,7 +143,8 @@ class Tests(unittest.TestCase):
         sid,=graph['scope']['bindings'][role]
         doc=graph['project']
         st=R.stage(doc,sid)
-        self.assertEqual(st['inputs'],['auto-plan','story-source','story-reading','audio-intent:audio-intent'])
+        intent,=RUN.stage_artifact_ids(R.stage(doc,'src-audio-intent'),home)
+        self.assertEqual(st['inputs'],['auto-plan','story-source','story-reading',intent])
         self.assertEqual(st['run'],['{py}',RUN.SOURCE_PERFORMANCE_WORKER,role])
         self.assertFalse(st.get('diagnostic') or st.get('guard_inputs') or RUN.media_stage(st))
         self.assertNotIn(RUN.SOURCE_PERFORMANCE_MODES[1],graph['scope']['bindings'])

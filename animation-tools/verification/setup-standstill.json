@@ -792,7 +792,6 @@
       "sound-master",
       "sound-plan",
       "sound-worker",
-      "source-performance-requirements",
       "world-source-evidence"
      ],
      "state": "not_reached"
@@ -2186,6 +2185,7 @@
       "skeleton@aactor1",
       "skeleton@aactor2",
       "source-continuity-requirements",
+      "source-performance-requirements",
       "source-reaction-scope",
       "stage",
       "wind-contract",
@@ -2508,15 +2508,11 @@
     {
      "downstream": 54,
      "role": "art-settlement"
-    },
-    {
-     "downstream": 49,
-     "role": "source-performance-requirements"
     }
    ],
    "counts": {
     "held_by_policy": 80,
-    "no_planner": 59,
+    "no_planner": 58,
     "not_reached": 857,
     "outside_stage_1": 2,
     "planner_refused": 0
@@ -2623,13 +2619,6 @@
       "environment-billing-record",
       "environment-billing-source",
       "environment-charge"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "EXACT_WORK_ORDER_OR_MANUAL_SCOPE_REQUIRED",
-     "roles": [
-      "source-performance-requirements"
      ],
      "state": "no_planner"
     },
@@ -3689,6 +3678,7 @@
     "source",
     "source-continuity-requirements",
     "source-normalized",
+    "source-performance-requirements",
     "typed-audio-intent-check"
    ],
    "rates": [
@@ -3717,6 +3707,9 @@
     ],
     [
      "approved-source-continuity"
+    ],
+    [
+     "source-performance-requirements"
     ]
    ],
    "story": "one"
