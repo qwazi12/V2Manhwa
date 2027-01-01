@@ -77,7 +77,8 @@ def project(plan,registry,p,i,proof,cross,wrapper,findings):
     # sound, effect, unregistered actor or generic unknown obligation.
     old=[o for o in plan['obligations'] if o['rule'] in RULES and o['artifact']==p and o['role']=='plan' and not o['picture'] and o['entity'] in ids]
     out=dict(plan,entities=list(plan['entities']),obligations=[o for o in plan['obligations'] if o not in old],problems=list(plan['problems']))
-    audit=dict(authority='EXACT_INDEPENDENT_CANONICAL_SOURCE_EDIT_PLAN_ONLY',plan=p,coverage=i,rendered_visual_verified=False,narration_verified=False,production_release=False,crosswalk=cross,raw_catalog_findings=list(rows.values()),raw_wrapper=wrapper,replaced_legacy=[dict(o,units=sorted(o['units'])) for o in old],retired_alias_problems=[],nonobligations=[])
+    from motion import worker as W
+    audit=dict(authority='EXACT_INDEPENDENT_CANONICAL_SOURCE_EDIT_PLAN_ONLY',plan=p,coverage=i,coverage_sha256=W.sha(W.canon(proof)),rendered_visual_verified=False,narration_verified=False,production_release=False,crosswalk=cross,raw_catalog_findings=list(rows.values()),raw_wrapper=wrapper,replaced_legacy=[dict(o,units=sorted(o['units'])) for o in old],retired_alias_problems=[],nonobligations=[])
     # These exact legacy alias messages arise from differing source identity
     # notation, not a measured failure of an actual rendered source panel.
     # Keep their original copy in audit and all unrelated problems unchanged.
@@ -106,3 +107,34 @@ def current(m,project_record,root,pack,plan,registry,policy,findings,projection,
         return project(plan,registry,p,i,proof,cross,wrapper,findings)
     except (Exception,SystemExit):
         return plan,{},{}
+
+# Source only. Neither a render nor any physical, world, design or audio
+# output is authorized by this local constructor exemption. The genuine
+# catalog tests and wired registry still remain mandatory on whole-film.
+_SOURCE_MODES={'source-continuity-requirements','approved-source-continuity'}
+_SOURCE_KINDS={'data','code','panel','story-source','story-reading','plan-2','chapter-source-record','series-research','series-research-continuity','approved-chapter-coverage','reader-work-orders','reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison','narration','audio-intent','narration-source-audio','reviewed-narration-timing','source-continuity-requirements','approved-source-continuity'}
+def defer_source_registry(o,result,projection,registry,raw_findings,*,construction,inputs,far,kinds):
+    """Return a named audit row ONLY for an actual registry-only gap on a
+    freshly independently replayed source proof in an exact source
+    constructor. Never change the obligation's settlement or final verdict."""
+    try:
+        need(inputs is not None and construction in _SOURCE_MODES and set(kinds)<=_SOURCE_KINDS,'not current source-only symbolic construction')
+        s=projection.get('chapter_scope');a=result.get('native_chapter_source_projection')
+        need(s and a and s['authority']=='CURRENT_APPROVED_CHAPTER_COVERAGE_SELECTED_GUARD' and a['authority']=='EXACT_INDEPENDENT_CANONICAL_SOURCE_EDIT_PLAN_ONLY','actual current independent source coverage scopes absent')
+        p,i=a['plan'],a['coverage'];need((s['plan'],s['coverage'])==(p,i) and {p,i}<=set(far) and s['source_panel_crosswalk']==a['crosswalk'] and s['coverage_sha256']==a['coverage_sha256'],'foreign current source scope')
+        need(a['rendered_visual_verified'] is a['narration_verified'] is a['production_release'] is False,'foreign production scope')
+        r=o['rule'];f=[q for q in a['raw_catalog_findings'] if q['rule']==r]
+        need(sum(x.get('id')==o['id'] for x in result['obligations'])==1,'duplicate or missing projected obligation identity')
+        need(r in RULES and len(f)==1 and o.get('native_chapter_scope')==dict(plan=p,coverage=i,nested_key=f[0]['key'],unit=f[0]['unit']),'wrong exact projected catalog obligation')
+        f=f[0];g=list(registry.gaps.get(r,[]));need(g and o['gaps']==o['why']==g and o['role']=='plan' and o['artifact']==i and o['picture'] is False,'not exclusively registry-only gap')
+        need(o['units']==set(f['units']) and o['unit']==f['unit'] and o['required']==len(o['units']) and o['entity']==f'native-chapter-source/{i}/{r}','wrong exact projected catalog units')
+        w=a['raw_wrapper'];key=w['key'];rows=[q for q in raw_findings if q.get('rule')==WRAPPER or q.get('key')==key]
+        need(len(rows)==1 and rows[0].get('gate')=='approved-chapter-coverage' and not rows[0].get('not_run') and {k:v for k,v in rows[0].items() if k not in ('gate','not_run')}==w and w['verdict']=='PASS' and w['entity']==i and w['units']==[i] and w['evidence']['kind']=='measured' and result.get('native_chapter_consumed_keys')==[key],'not unique actual consumed current wrapper')
+        need(not any(q.get('rule') in RULES for q in raw_findings) and not any(q.get('verdict') in ('FAIL','NEEDS REVIEW') and q.get('evidence',{}).get('artifact')==i for q in raw_findings),'competing raw or actual failed/review evidence')
+        need(o['judged']==o['reviewed']==o['excused']==0 and not o['extra'] and not o['duplicate'],'not a pure registry hold')
+        if r=='CAT-COV-04':
+            need(o['state']=='MISSING' and not o['units'] and not o['missing'] and not o.get('original_keys') and f['verdict']=='NOT APPLICABLE' and f['reason']['type']=='no-omissions','missing exact zero-omission scope')
+        else:
+            need(o['state']=='NEEDS REVIEW' and o['units'] and f['verdict']=='PASS' and f['evidence']['kind']=='measured' and o.get('original_keys')==[key] and o['missing']==sorted(o['units']),'actual source measurement not exclusively held by registry')
+        return dict(id=o['id'],rule=r,state=o['state'],plan=p,coverage=i,nested_key=f['key'],wrapper_key=key,gaps=list(g),authority='LOCAL_SOURCE_ONLY_REGISTRY_GAP_DEFERRED_NOT_SETTLED')
+    except (ValueError,KeyError,TypeError,AttributeError):return None

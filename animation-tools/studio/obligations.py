@@ -1183,7 +1183,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
         problems.append(problem('NOTHING MEASURED', plan['name'] or 'project', 'not one obligation was met by a measurement'))
     clear = bool(rows) and not problems and counts[MET] + counts[EXCUSED] == len(rows)
     verdict = 'FAIL' if counts[FAILED] or faults else 'PASS' if clear else 'NEEDS REVIEW'
-    return dict(project=plan['name'], verdict=verdict, counts=counts, total=len(rows), problems=problems, waivers=accepted, obligations=rows)
+    return dict(project=plan['name'], verdict=verdict, counts=counts, total=len(rows), problems=problems, waivers=accepted, obligations=rows, **(dict(native_chapter_consumed_keys=sorted(set(chapter_consumed)&used_consumed)) if chapter_consumed else {}))
 
 
 def settle(o, findings, excused, rule, files, seen):
@@ -1844,7 +1844,10 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     pre=pack.get('native_role_selection',{}).get('pre_retime')
     source_only=native_source_only_construction(construction,inputs,ks)
     pre=pre if pre and inputs is not None and pre['mode']==construction and not ks&{'motion','bake','rendered','film','video','soundtrack'} else None
-    owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not N.defer(o,projection) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset')) and not pre_retime_missing_timing(o,pre)]
+    chapter_deferred=[d for o in result['obligations'] if (d:=NCF.defer_source_registry(o,result,projection,registry,raw_findings,construction=construction,inputs=inputs,far=far,kinds=ks))]
+    result['native_chapter_local_registry_holds']=chapter_deferred
+    chapter_deferred_ids={d['id'] for d in chapter_deferred}
+    owing = [o for o in result['obligations'] if o['id'] not in chapter_deferred_ids and o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not N.defer(o,projection) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset')) and not pre_retime_missing_timing(o,pre)]
     from studio import native_chapter_coverage as NC
     out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not NC.defer_problem(p,projection) and not N.defer_future_problem(p,projection) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
     out += [row(p['code'],p.get('artifact','project'),p.get('detail',''),p.get('gate','coverage')) for p in projection['policy_blockers']]
