@@ -103,6 +103,8 @@ def current_scope(m,c,rec,selected,guards,item):
 
 def stage_raw(m,root,project,selected,guards,output,declared,*,approved_media=False):
     need(approved_media is True,'no explicit approved existing media copy')
+    from studio import media_authority as MA
+    MA.active('design-art-raw')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     item=(declared.get('draws') or {}).get('item');j,ids,src,measure,raw=current_scope(live,c,rec,selected,guards,item)
     need(declared==declaration(j,declared['id']),'wrong exact design raster declaration')
@@ -150,6 +152,8 @@ def original_scope(m,c,rec,selected,guards,item):
 def stage_original(m,root,project,selected,guards,output,declared,*,approved_media=False):
     from studio.art_terminal_verifier import read_design_return_source
     need(approved_media is True,'no explicit approval to materialize existing returned media')
+    from studio import media_authority as MA
+    MA.active('design-art-return-bytes')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     j,ids,x,want=original_scope(live,c,rec,selected,guards,(declared.get('draws') or {}).get('item'))
     need(declared==original_declaration(j,declared['id']),'wrong exact derived design return declaration')

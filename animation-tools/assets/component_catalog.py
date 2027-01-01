@@ -185,6 +185,8 @@ def materialized_declaration(entry,id):
 def stage_materialized(m,root,project,selected,guards,output,declared,*,approved_media=False):
     from finish import production_cel_worker as CW
     need(approved_media is True,'existing component media copy not authorized')
+    from studio import media_authority as MA
+    MA.active('component-materialized')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);data=[i for i in selected if rec[i][1]['kind']!='code']
     ri=selected_kind(rec,data,RECIPE_KIND);d=read(rec,ri);hits=[x for x in d['multiview']['entries'] if x['art']['file']==declared.get('path')]
     need(len(hits)==1,'wrong exact component materialization path');item=hits[0]['job'];entry,i=materialized_inputs(live,c,rec,data,item)
