@@ -252,17 +252,19 @@ def same_mix(ref,x,r,tag):
 
 def exact_native_mix_roster(bundle,plan,motion):
     """Current lossless source-worker package: one exact PCM source shared by
-    the complete 24/48/60 delivery roster, never a compressed approximation."""
+    the exact requested 24/48/60 delivery roster (nonempty subset allowed), never a compressed approximation."""
     from fractions import Fraction
     from grey3d.motion3_clock import MotionClock
     C=MotionClock.from_motion(motion);N=C.duration*48000
-    if N.denominator!=1 or N<=0 or plan['seconds_exact']!=[C.duration.numerator,C.duration.denominator] or plan['sample_rate']!=48000 or plan['rates']!=[24,48,60]:raise Bad('invalid exact native three-rate PCM clock')
+    rates=plan['rates']
+    if type(rates) is not list or not rates or any(type(r) is not int or r not in (24,48,60) for r in rates) or len(set(rates))!=len(rates):raise Bad('invalid exact requested native rate roster')
+    if N.denominator!=1 or N<=0 or plan['seconds_exact']!=[C.duration.numerator,C.duration.denominator] or plan['sample_rate']!=48000:raise Bad('invalid exact native PCM clock')
     # Ensure actual delivery sampling is supported at every rate, not just
     # the rate being decoded.
-    for rate in (24,48,60):C.export_step(rate);C.full_export(rate)
+    for rate in rates:C.export_step(rate);C.full_export(rate)
     ref=bundle.get('mix')
     if type(ref) is not dict or set(ref)!={'path','sha256'} or ref['path']!='mix.wav' or not isinstance(ref['sha256'],str) or not re.fullmatch('[a-f0-9]{64}',ref['sha256']):raise Bad('invalid exact registered common mix source')
-    if bundle.get('files')!=[dict(rate=r,**ref) for r in (24,48,60)]:raise Bad('native delivery rates do not reference one exact common mix path/hash')
+    if bundle.get('files')!=[dict(rate=r,**ref) for r in rates]:raise Bad('native delivery rates do not reference one exact common mix path/hash')
     return N.numerator
 
 def exact_native_mix(ref,x,ref_rate,r,tag,N):
@@ -430,7 +432,7 @@ REGISTRY=[
  _r('SND-06','no silence but the authored ones',['floor','gap'],'5 ms readings',OK,['f4:SND-SILENT','f4:SND-NOISE'],{'noise-in-silence':_c('something plays through an authored silence')}),
  _r('SND-07','no clipping',['clip','clip_run'],'samples',OK,['f4:SND-CLIP'],{'clipping':_c('the mix is over full scale')}),
  _r('SND-08','loudness is what the plan asks for',[],'files',OK,['f4:SND-LOUD'],{'loudness':_c('the mix was not brought to the loudness of the plan')}),
- _r('SND-09','every file carries the intended mix',['mix_lag','mix_like','mix_db','mix_block'],'pieces',OK+['sound_worker_registry:test_exact_native_mix_all_rates_short_and_long'],['f4:SND-OTHER-MIX','f4:SND-SILENT','sound_worker_registry:test_exact_native_mix_all_rates_short_and_long'],{'other-mix':_c('a file was put together with another mix','assembly')}),
+ _r('SND-09','every file carries the intended mix',['mix_lag','mix_like','mix_db','mix_block'],'pieces',OK+['sound_worker_registry:test_exact_native_mix_all_rates_short_and_long','sound_worker_registry:test_exact_native_mix_requested_rate_subsets_and_order'],['f4:SND-OTHER-MIX','f4:SND-SILENT','sound_worker_registry:test_exact_native_mix_all_rates_short_and_long','sound_worker_registry:test_exact_native_mix_requested_rate_subsets_and_order'],{'other-mix':_c('a file was put together with another mix','assembly')}),
  _r('SND-10','it sounds like what it should be',[],'listening',OK+['sound_master:test_registered_listening_successor'],['f4:SND-NOT-LISTENED','sound_master:test_listening_successor_refuses_incomplete'],{}),
 ]
 REGISTRY[-1].update(severity='review',human='reviewer')        # only a person can answer it; exact registered delegation is not a hearing verdict

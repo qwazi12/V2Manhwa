@@ -111,4 +111,24 @@ class Cases(unittest.TestCase):
                 if fault=='foreign-rate':b['files'][1]['rate']=30
                 if fault=='clock':p['seconds_exact']=[1,3]
                 with self.subTest(fault=fault),self.assertRaises(ST.Bad):ST.exact_native_mix_roster(b,p,M)
+    def test_exact_native_mix_requested_rate_subsets_and_order(self):
+        import soundtrack as ST
+        # Native horizon legal for each respective requested delivery rate;
+        # 1/24 sec is not on the 60fps grid and must remain legal for 24-only.
+        for rates,ticks in [([24],10),([48,60],20),([60,48],20),([60],4)]:
+            from fractions import Fraction
+            T=Fraction(ticks,240);N=int(T*48000);M=dict(format='motion-3',hz=240,samples_n=ticks+1,samples=[dict(i=i) for i in range(ticks+1)],events=[])
+            P=dict(format='sound-plan-2',sample_rate=48000,rates=rates,seconds_exact=[T.numerator,T.denominator],seconds=float(T),motion={'sha256':'a'*64},cues=[],slots=[],silences=[],loudness={'lufs':-18,'tolerance':1})
+            ref=dict(path='mix.wav',sha256='a'*64);B=dict(format='soundtrack-1',mix=ref,files=[dict(rate=r,**ref) for r in rates]);x=np.full((N,2),.125,dtype=np.float32)
+            self.assertEqual(ST.exact_native_mix_roster(B,P,M),N)
+            with patch.object(Path,'is_file',return_value=True),patch.object(ST,'sha',return_value=ref['sha256']),patch.object(ST,'decode',return_value=(x,48000)),patch.object(ST,'lufs',return_value=-18.0):
+                F=ST.check(B,P,M,Path('/inert'),P['motion']['sha256'],native_exact=True)
+            self.assertEqual([(f['rate'],f['verdict']) for f in F if f['rule']=='SND-09'],[(str(r),'PASS') for r in rates])
+            for q in ([],[24,24],[24,30],[True],[24.0]):
+                with self.assertRaises(ST.Bad):ST.exact_native_mix_roster(B,dict(P,rates=q),M)
+            bad=copy.deepcopy(B);bad['files'].pop()
+            with self.assertRaises(ST.Bad):ST.exact_native_mix_roster(bad,P,M)
+            if len(rates)>1:
+                bad=copy.deepcopy(B);bad['files'].reverse()
+                with self.assertRaises(ST.Bad):ST.exact_native_mix_roster(bad,P,M)
 if __name__=='__main__':unittest.main()
