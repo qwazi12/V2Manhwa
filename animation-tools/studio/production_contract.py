@@ -92,14 +92,14 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # All production profiles use two distinct raw readers, their sealed
     # register and exact independent enrolled review. Diagnostic factory
     # graphs without a review stay useful but never shape a release.
-    for i in ('reader-first','reader-second','reader-register','reader-review'):
+    for i in ('reader-first','reader-second','reader-register','reader-review','reader-attestations'):
         r(i,'intake','data',mode='supplied')
-    reader_extra=('reader-review',)
-    r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register',*reader_extra),workers=('studio/source_normalization.py',),exact_parents={'data':5,'story-source':1})
+    reader_extra=('reader-review','reader-attestations')
+    r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register',*reader_extra),workers=('studio/source_normalization.py',),exact_parents={'data':6,'story-source':1})
     # Actual approved plan is compiled directly from source/reader evidence.
     # Producer-authored plan candidates remain diagnostic only.
     source_plan_roles=('source','reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()))
-    plan_kinds={'data':5,'story-source':1,'story-reading':1,**({'chapter-source-record':1,'series-research':1} if chapter else {})}
+    plan_kinds={'data':6,'story-source':1,'story-reading':1,**({'chapter-source-record':1,'series-research':1} if chapter else {})}
     if audio_mode=='spoken':
         r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/source_normalization.py',),exact_parents=plan_kinds)
         r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',),exact_parents={**plan_kinds,'reviewed-narration-timing':1})

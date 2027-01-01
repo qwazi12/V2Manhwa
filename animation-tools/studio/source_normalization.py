@@ -57,7 +57,7 @@ def _source_proof(c,m,E,*,diagnostic):
     # no chapter record; a chapter requires exactly one direct live replay.
     b=read(E,rid);mode=source_mode(b);need((mode=='chapter-package')==bool(records),'chapter package requires exact current selected chapter source record; typed text forbids unrelated chapter record')
     return rid,derive_source(E,rid)
-def _review(m,src,R):
+def _review(m,src,R,ledger=None):
     from plan import planner as PP,schema as X
     from studio import signer as SG
     need(R.get('recorded_as')=='live' and len(R.get('readers',[]))==2 and not R['unresolved'],'fixture, unresolved or missing independent reader results cannot become production')
@@ -66,7 +66,10 @@ def _review(m,src,R):
     P=PP.make(src,reading=R,delivery_rates=(24,48,60));review=P['reader'].get('review');stamp=review.get('signed') if isinstance(review,dict) else None
     need(not P['unresolved'] and isinstance(stamp,dict) and review.get('decision')=='accept' and isinstance(review.get('reason'),str) and len(review['reason'].strip())>=8,'exact independent enrolled reading review required')
     need(X.name_of(stamp.get('by')) not in {X.name_of(x['name']) for x in R['readers']},'reviewer is one of the readers')
-    SG.verify(X.review_facts(X.review_subject(P),review,stamp,SG.NS),stamp.get('sig'),m.trust,'reviewer')
+    facts=X.review_facts(X.review_subject(P),review,stamp,SG.NS)
+    need(SG.verify(facts,stamp.get('sig'),m.trust,'reviewer')=='reviewer','actual independently enrolled reviewer required; owner authority is not reader review')
+    if ledger is not None:
+        why=SG.counts(facts,stamp.get('sig'),m.trust,'reviewer',ledger);need(not why,why)
     return True
 def _reading_proof(c,m,E,*,diagnostic):
     n=[i for i,x in E.items() if x['kind']==SOURCE];need(len(n)==1,'exact one normalized source')
@@ -74,17 +77,23 @@ def _reading_proof(c,m,E,*,diagnostic):
     source_entries=_rows(m,_direct(m,norm));rid,src=_source_proof(c,m,source_entries,diagnostic=diagnostic)
     need(rid in E and E[rid]['kind']=='data','exact original raw source must be independently selected')
     need(W.exact_json(read(E,norm),'normalized source')==src,'normalized source not from exact current original source')
-    readers=[];reg=[];review=[]
+    from studio import reader_attestation as RA
+    readers=[];reg=[];review=[];attest=[]
     for i,x in E.items():
         if i in (norm,rid) or x['kind']=='code':continue
         need(x['kind']=='data','foreign reader role');v=W.exact_json(read(E,i),'reader or register/review');fmt=v.get('format') if isinstance(v,dict) else None
         if fmt==RD.FORMAT:readers.append(i)
         elif fmt==RD.REGISTER:reg.append(i)
         elif fmt=='reading-review-1':review.append(i)
+        elif fmt==RA.FORMAT:attest.append(i)
         else:raise ValueError('unknown or foreign raw reader role')
-    need(len(reg)==1 and len(readers)==2 and len(review)<=1,'missing or ambiguous independent reader/register/review roles')
+    need(len(reg)==1 and len(readers)==2 and len(review)<=1 and len(attest)<=1,'missing or ambiguous independent reader/register/review/accountability roles')
     R=derive_reading(E,rid,norm,readers,reg[0],review[0] if review else None)
-    if not diagnostic:_review(m,src,R)
+    if not diagnostic:
+        need(len(review)==len(attest)==1,'production independent reader accountability signatures and review required')
+        ledger=dict(c.m.ledger());_review(m,src,R,ledger)
+        RA.verify(m,W.exact_json(read(E,attest[0]),'reader accountability'),rid,reg[0],readers,review[0],ledger=ledger)
+        c.m.ledger().update(ledger)
     return src,R
 
 def source_gate(c):
@@ -100,8 +109,8 @@ def reading_gate(c):
         need(W.exact_json(c.file.read_bytes(),'reading record')==want,'normalized reading differs from independent raw comparison')
         need(WG.snapshot(c)[1]==S,'scope changed during comparison')
         F=[row(c,'SN-02','PASS','actual exact independently registered reader comparison and source provenance rederive')]
-        try:_review(m,src,want)
-        except (Exception,SystemExit) as e:F.append(row(c,'SN-03','NEEDS REVIEW' if a['draft'] else 'FAIL',str(e),'declared'))
+        if a['draft']:F.append(row(c,'SN-03','NEEDS REVIEW','diagnostic/historical reading is not production reader accountability; actual blind timing remains procedural','declared'))
+        else:F.append(row(c,'SN-03','PASS','two distinct enrolled accountable reading keys and distinct independently enrolled reviewer, exact registered source scope and replay verified; blind timing not mechanically proved'))
         return F
     except (Exception,SystemExit) as e:return [row(c,'SN-02','FAIL',e)]
 
@@ -142,5 +151,5 @@ def main():
         W.fresh(path,h,E);W.atomic_output(Path(a.output),{name:W.canon(d,ascii=False)+b'\n'})
     except (Exception,SystemExit) as e:print('REFUSED:',str(e)[:300]);return 2
     return 0
-REGISTRY=[dict(id=i,family='source-normalization',purpose=p,applies_to=['studio'],inputs=['story-source-1','reading-1','chapter-reader-package-1','story-reading-1'],unit='item',tolerance='exact registered raw bytes and normalization replay',tolerance_source='source and actual independent reader comparison',department='planning',severity='blocking',checker='studio/source_normalization.py:'+fn,controls=['source_normalization:test_actual_normalized_factory','source_profile_routes:test_approved_only_ordinary_normalization_and_independent_review','source_profile_routes:test_source_profile_scope_matches_actual_registered_chapter_route'],faults=['source_normalization:test_stale_or_guard_only_source','source_profile_routes:test_source_profile_scope_matches_actual_registered_chapter_route','source_profile_routes:test_approved_only_ordinary_normalization_and_independent_review']) for i,p,fn in [('SN-01','exact independently selected raw source normalization','source_gate'),('SN-02','exact independent raw reader comparison','reading_gate'),('SN-03','fixture/unresolved reading cannot become production agreement','reading_gate')]]
+REGISTRY=[dict(id=i,family='source-normalization',purpose=p,applies_to=['studio'],inputs=['story-source-1','reading-1','chapter-reader-package-1','story-reading-1'],unit='item',tolerance='exact registered raw bytes and normalization replay',tolerance_source='source and actual independent reader comparison',department='planning',severity='blocking',checker='studio/source_normalization.py:'+fn,controls=['source_normalization:test_actual_normalized_factory','source_profile_routes:test_approved_only_ordinary_normalization_and_independent_review','source_profile_routes:test_source_profile_scope_matches_actual_registered_chapter_route'],faults=['source_normalization:test_stale_or_guard_only_source','source_profile_routes:test_source_profile_scope_matches_actual_registered_chapter_route','source_profile_routes:test_approved_only_ordinary_normalization_and_independent_review','reader_attestation:test_current_exact_accountability_and_replay','reader_attestation:test_distinct_enrolled_key_not_free_text_alias_or_owner','reader_attestation:test_cross_project_scope_and_unenrolled_reader']) for i,p,fn in [('SN-01','exact independently selected raw source normalization','source_gate'),('SN-02','exact independent raw reader comparison','reading_gate'),('SN-03','fixture/unresolved reading cannot become production agreement','reading_gate')]]
 if __name__=='__main__':raise SystemExit(main())

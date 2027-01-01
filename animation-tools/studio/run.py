@@ -698,7 +698,7 @@ def coordinator_mode(st):
     if mode in NORMALIZATION_MODES:
         from studio import source_normalization as SN
         ins=st.get('inputs')
-        if st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in {'normalize-source':(1,2),'normalize-reading':(5,6),'compile-plan':(6,7,8,9)}[mode] or len(ins)!=len(set(ins)) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact trusted normalization selected roles required')
+        if st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in {'normalize-source':(1,2),'normalize-reading':(5,6,7),'compile-plan':(6,7,8,9,10)}[mode] or len(ins)!=len(set(ins)) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact trusted normalization selected roles required')
         SN.declaration(mode,makes[0]);return mode
     if mode==SERIES_RESEARCH_MODE:
         from series import research_record as SR

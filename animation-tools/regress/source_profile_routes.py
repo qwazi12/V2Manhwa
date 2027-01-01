@@ -2,7 +2,7 @@
 Every signer, raw reader and source in this suite is disposable test data;
 no live provider, user signature or production publication.
 """
-import copy,json,sys,tempfile,unittest
+import copy,json,os,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
@@ -12,9 +12,24 @@ from motion import worker as W
 from manifest import Manifest
 import manifest as MF,keys,gateset as GS
 T='2026-12-31T00:00:00Z'
+def attach_accountability(p,m,people):
+    # Raw source/reader/register/review artifacts have already been registered
+    # by the actual first ordinary runner. Create only disposable test signatures
+    # using separate reader keys and exact live artifact identity, then register
+    # the new source root before the fixture owner signs complete source scope.
+    from studio import reader_attestation as RA
+    P=json.loads(p.read_bytes());st=next(s for s in P['stages'] if s['id']=='reading-normalization');source=next(s for s in P['stages'] if s['id']=='source-normalization')['inputs'][0];by={}
+    for i in st['inputs']:
+        if m.d['artifacts'].get(i,{}).get('kind')!='data' or i==source:continue
+        doc=W.exact_json(m.file(i).read_bytes(),'fixture actual registered source');by.setdefault(doc['format'],[]).append(i)
+    d=RA.create(m,source,by[RD.REGISTER][0],by[RD.FORMAT],by['reading-review-1'][0],[people['reader-a'],people['reader-b']],people['reviewer']);path=p.parent/'reader-accountability.json';raw=W.canon(d);path.write_bytes(raw)
+    i='src:'+path.name;m.register(i,'data',os.path.relpath(path,m.root),draft=False,note='disposable independently signed reader accountability source');sid='reader-accountability';P['stages'].insert(P['stages'].index(st),dict(id=sid,department='intake',kind='data',files=[str(path)],assets={str(path):{'sha256':W.sha(raw),'is':'disposable signed independent reader accountability'}}))
+    for s in P['stages']:
+        if s.get('run',[])[-1:] in (['normalize-reading'],['compile-plan']):s['needs'].append(sid);s['inputs'].append(i)
+    p.write_bytes(W.canon(P));return d
 class Tests(unittest.TestCase):
     def setUp(self):
-        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.h=Path(t.name).resolve();self.trust,self.people=keys.make(self.h/'keys',{'owner':'owner','reviewer':'reviewer'})
+        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.h=Path(t.name).resolve();self.trust,self.people=keys.make(self.h/'keys',{'owner':'owner','reviewer':'reviewer','reader-a':'reader','reader-b':'reader'})
         self.home=self.h/'project';self.home.mkdir()
     def source_fixture(self):
         text='A guard waits.';home=self.home
@@ -36,11 +51,11 @@ class Tests(unittest.TestCase):
         # First real ordinary runner must refuse source without an exact owner
         # grant. All code/raw roots are then signed by a disposable owner.
         with patch.object(MF.SG,'TRUST',Path(self.trust)):
-            r,_=RUN.run(p,out,quiet=True);self.assertTrue(r['release']['blocked']);m=Manifest(out/'manifest.json',project='source-profile-test',trust=self.trust);self.assertNotIn(SN.SOURCE,m.d['artifacts']);m.source('disposable synthetic normalization source scope',True,by=self.people['owner'])
+            r,_=RUN.run(p,out,quiet=True);self.assertTrue(r['release']['blocked']);m=Manifest(out/'manifest.json',project='source-profile-test',trust=self.trust);self.assertNotIn(SN.SOURCE,m.d['artifacts']);bundle=attach_accountability(p,m,self.people);m.source('disposable synthetic normalization source scope',True,by=self.people['owner'])
             r,_=RUN.run(p,out,quiet=True)
         m=Manifest(out/'manifest.json',project='source-profile-test',trust=self.trust);states={x['stage']:x for x in r['stages']};self.assertTrue(r['release']['blocked'])
         for k in ('source-normalization','reading-normalization'):self.assertIn(states[k]['state'],('RAN','CURRENT'),(states[k], (out/'logs'/f'{k}.log').read_text() if (out/'logs'/f'{k}.log').is_file() else 'no log'))
-        self.assertFalse(m.d['artifacts'][SN.SOURCE]['draft']);self.assertFalse(m.d['artifacts'][SN.READING]['draft'])
+        self.assertFalse(m.d['artifacts'][SN.SOURCE]['draft']);self.assertFalse(m.d['artifacts'][SN.READING]['draft']);self.assertTrue(all(x['signed']['event'] in m.d.get('events',{}) for x in [*bundle['readers'],bundle['reviewer']]))
         for i,f in [(SN.SOURCE,SN.source_gate),(SN.READING,SN.reading_gate)]:self.assertTrue(all(x['verdict']=='PASS' for x in f(GS.Ctx(ROOT,{},m.file(i),m=m,id=i))))
         from studio import obligations as O
         pack=O.pack_from_run(m,json.loads(p.read_bytes()),ROOT);self.assertIn(SN.SOURCE,pack['artifacts']['story']);self.assertIn(SN.READING,pack['artifacts']['story']);self.assertFalse({SN.SOURCE,SN.READING}&{x['id'] for x in pack['assets']});self.assertFalse(any(x['code']=='WRONG KIND' for x in pack['found']))
@@ -48,6 +63,15 @@ class Tests(unittest.TestCase):
         # shrink the visual roster or become canonical story evidence.
         wrong=out/'wrong-story.json';wrong.write_text('{"format":"reading-1"}');m.register('wrong-story',SN.SOURCE,wrong.name,parents=[ids['source']],draft=True)
         self.assertTrue(any(x['code']=='WRONG KIND' and x['about']=='wrong-story' for x in O.pack_from_run(m,json.loads(p.read_bytes()),ROOT)['found']));self.assertEqual(SN.source_gate(GS.Ctx(ROOT,{},wrong,m=m,id='wrong-story'))[0]['verdict'],'FAIL')
+        # A copied compiled comparison is not accountable without the exact
+        # selected attestation; putting signatures on a guard-only edge does
+        # not satisfy the current raw reader evidence role.
+        a=m.d['artifacts'][SN.READING];parents=[x['id'] for x in a['parents']];guards=[x['id'] for x in a.get('guard_parents',[])];att='src:reader-accountability.json';self.assertIn(att,parents)
+        for label,g in [('missing-attestation',guards),('guard-only-attestation',guards+[att])]:
+            q=out/(label+'.json');q.write_bytes(m.file(SN.READING).read_bytes());m.register(label,SN.READING,q.name,parents=[i for i in parents if i!=att],guard_parents=g,draft=False);self.assertTrue(any(x['verdict']=='FAIL' for x in SN.reading_gate(GS.Ctx(ROOT,{},q,m=m,id=label))))
+        # Same signed event reused for different facts in the persistent project
+        # ledger must fail even though source bytes and registered refs match.
+        event=bundle['readers'][0]['signed']['event'];prior=m.d['events'][event];m.d['events'][event]='0'*64;m.save();self.assertTrue(any(x['verdict']=='FAIL' for x in SN.reading_gate(GS.Ctx(ROOT,{},m.file(SN.READING),m=m,id=SN.READING))));m.d['events'][event]=prior;m.save();self.assertTrue(all(x['verdict']=='PASS' for x in SN.reading_gate(GS.Ctx(ROOT,{},m.file(SN.READING),m=m,id=SN.READING))))
         # Current reviewer revocation independently invalidates exact original
         # reading even though all artifact bytes still match.
         (Path(self.trust)/'revoked').write_text(Path(str(self.people['reviewer'].key)+'.pub').read_text());self.assertTrue(any(x['verdict']=='FAIL' for x in SN.reading_gate(GS.Ctx(ROOT,{},m.file(SN.READING),m=m,id=SN.READING))))
@@ -57,8 +81,8 @@ class Tests(unittest.TestCase):
                 req=PC.requirements('chapter-package',audio,['hero'],[24],character_mode=character)
                 self.assertEqual(set(req['source-normalized'].direct),{'source','character-source-context'});self.assertEqual(dict(req['source-normalized'].exact_parent_kinds),{'data':1,'chapter-source-record':1})
                 self.assertIn('chapter-panels',req['character-source-context'].direct);self.assertEqual(req['series-research'].kinds,(('series-research',1),));self.assertEqual(set(req['series-research'].direct),{'source','character-source-context'})
-                r=req['original-plan' if audio=='spoken' else 'plan'];self.assertIn('series-research',r.direct);self.assertNotIn('plan-candidate',r.direct);self.assertNotIn('chapter-panels',r.direct);self.assertEqual(dict(r.exact_parent_kinds),{'data':5,'story-source':1,'story-reading':1,'chapter-source-record':1,'series-research':1})
-                self.assertIn('reader-review',req['reading-comparison'].direct);self.assertEqual(dict(req['reading-comparison'].exact_parent_kinds),{'data':5,'story-source':1})
+                r=req['original-plan' if audio=='spoken' else 'plan'];self.assertIn('series-research',r.direct);self.assertNotIn('plan-candidate',r.direct);self.assertNotIn('chapter-panels',r.direct);self.assertEqual(dict(r.exact_parent_kinds),{'data':6,'story-source':1,'story-reading':1,'chapter-source-record':1,'series-research':1})
+                self.assertIn('reader-review',req['reading-comparison'].direct);self.assertEqual(dict(req['reading-comparison'].exact_parent_kinds),{'data':6,'story-source':1})
                 if audio=='spoken':self.assertEqual(set(req['plan'].direct),set(r.direct)|{'reviewed-narration-timing'})
         # Actual ordinary authorized chapter input/source/reading/plan graph,
         # intentionally draft fixture: same exact direct profile roles except
