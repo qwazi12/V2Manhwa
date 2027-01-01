@@ -33,12 +33,12 @@ def inert_batch(project,h,request,pins,state):
     for role in ('component-a','component-b'):
         row = dict(subject=dict(kind='character',canonical_entity=subject['canonical_entity'],
                                 actor=subject['asset_actor']),role=role,side='C',state=state,
-                   independent_component_art=True,disposition='PAINT_CANDIDATE')
+                   independent_component_art=True,disposition=TC.CJ.DISPOSITION)
         rows.append(dict(row,id=T.DD.AD.digest(row)))
     job,*selected = request['inputs']
     ids = selected[:-len(TD.TOOLS)]
     doc = dict(format=T.DD.FORMAT,version=T.DD.RULES,provider_authorized=False,production_release=False,
-               authority='C3_COMPONENT_CANDIDATE_WORK_ORDER_ONLY_NO_PACK_APPROVAL',art_approved=False,
+               authority=TC.CJ.AUTHORITY,art_approved=False,
                jobs=sorted(rows,key=lambda j:j['id']),intent=pins[ids[3]],work_order=pins[ids[2]],
                references=[pins[i] for i in sorted(ids[7:])],
                component_basis=dict(state=state,sheet=pins[ids[0]],skeleton=pins[ids[1]],

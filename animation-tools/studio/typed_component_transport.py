@@ -96,7 +96,7 @@ def complete(role,project,doc,jobs,selected,pins):
              'foreign or changed component input or tool')
     need(selected[1:-len(TD.TOOLS)]==ids and pins[st['id']]['sha256']==PC.sha(TA.W.canon(doc)+b'\n')
          and [pins[i]['kind'] for i in selected[-len(TD.TOOLS):]]==list(PRQ.TOOLS)
-         and doc['authority']=='C3_COMPONENT_CANDIDATE_WORK_ORDER_ONLY_NO_PACK_APPROVAL'
+         and doc['authority']==TC.CJ.AUTHORITY
          and jobs==[j['id'] for j in doc['jobs']]==sorted(set(jobs)) and jobs
          and TC.SP.exact_pin(pins,basis['sheet'])==ids[0]
          and TC.SP.exact_pin(pins,basis['skeleton'])==ids[1]
