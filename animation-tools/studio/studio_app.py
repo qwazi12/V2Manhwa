@@ -122,6 +122,9 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
     elif spec['mode']=='typed-text':need(sha(ref(spec['source']['ref'],home))==r['source']['sha256'],'typed source changed')
     else:raise Held('unknown source mode')
     current=FACTORY.create(fs,sha(fs),home);need(current['production_blocking'] is True and current['project']==project,'prepared graph is not current factory output');verify_data_graph(project)
+    if spec['mode']=='typed-text' and spec['factory'].get('typed_scene_source_authority') is True:
+        from studio import character_setup as CS
+        CS.verify_prepared(spec,r,home)
     return r,project,current
 
 def run_data(entry_spec_path,entry_spec_sha,report_path,report_sha,out):

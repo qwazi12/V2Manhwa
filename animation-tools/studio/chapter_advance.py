@@ -66,6 +66,8 @@ def after_run(m,P,home,project_path,base_sha,stages):
         # evidence prevent adding stages. A declaration grants no authority.
         result=dict(format=FORMAT,holds=hs,design_work=design,provider_authorized=False,
                     production_ready=False,release_authorized=False,executed_next_graph=False)
+        from studio import character_orders as CO
+        result['character_work']=CO.chapter(design,out.get('production_profile'),P['fps'])
         if not q:return dict(result,status='HELD' if hs else 'NO_NEW_DECLARATIONS',next_project=None)
         next_project=store_next(project_path,out['project'],base_sha)
         return dict(result,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',request_count=len(q),next_project=next_project)

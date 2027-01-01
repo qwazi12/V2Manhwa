@@ -160,6 +160,7 @@ def chapter_ordinary_delegate(pair,fn,files):
 SUITES = {
     'chapter_state_requests':'regress/chapter_state_requests.py',
     'chapter_sound_requests':'regress/chapter_sound_requests.py',
+    'character_orders':'regress/character_orders.py',
     'finish_list':'regress/finish_list.py',
     'chapter_join':'regress/chapter_join.py',
     'character_setup':'regress/character_setup.py',

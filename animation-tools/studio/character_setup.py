@@ -8,9 +8,10 @@ from assets import scene_design_intent_worker as SI
 from motion import worker as W
 from plan import story
 from series import scene_asset_source as SAS
+from studio import character_orders as CO
 
 
-def typed(text, source_sha256, reading, choices=None, profile=None):
+def typed(text, source_sha256, reading, choices=None, profile=None, *, rates=None):
     source = story.text_source(text, 'typed story')
     scope = SAS.source_scope(source, reading, source_sha256)
     jobs = SAS.design_jobs(scope)
@@ -52,17 +53,71 @@ def typed(text, source_sha256, reading, choices=None, profile=None):
         orders[who] = dict(local, order_sha256=W.sha(W.canon(local)))
         bindings[who] = dict(canonical_job=job['job_id'], subject=subject, holds=job['holds'])
 
+    production = None
+    if profile is not None:
+        W.require(type(profile) is dict and set(profile) in
+                  ({'model','canvas'}, {'production'}, {'model','canvas','production'}),
+                  'design profile must supply only model and canvas or an explicit production profile')
+        if 'production' in profile:
+            production = profile['production']
+            W.require(type(production) is dict, 'explicit character production profile required')
+    work = CO.typed(bindings, orders, production, rates)
     dispatch = None
     if not orders:
         questions.append(dict(question='Which characters appear in this source?'))
-    elif profile is not None:
-        W.require(type(profile) is dict and set(profile) == {'model', 'canvas'},
-                  'design profile must supply only the model and canvas')
-        intent = DD.validate_intent(dict(format=DD.INTENT, **profile,
+    elif profile is not None and 'model' in profile:
+        intent = DD.validate_intent(dict(format=DD.INTENT, model=profile['model'], canvas=profile['canvas'],
                                         work_jobs=sorted(x['canonical_job'] for x in bindings.values())))
-        if authors and not questions:
+        # The previous model/canvas-only input still describes a candidate
+        # request. It does not select a production profile. Supplied or
+        # historical work cannot implicitly request a fresh candidate.
+        if authors and not questions and (production is None or production['character_mode']=='native-generated'):
             dispatch = intent
+    elif production and production['character_mode'] == 'native-generated':
+        questions.append(dict(question='Which pinned model, tool and canvas apply to the design candidates?'))
     result = dict(format='typed-character-setup-1', source_sha256=source_sha256,
-                  orders=orders, bindings=bindings, questions=questions,
+                  orders=orders, bindings=bindings, questions=questions, character_work=work,
                   provider_authorized=False, art_approved=False, production_release=False)
     return result, dispatch
+
+
+def verify_prepared(spec, report, home):
+    """Replay the typed roster from the original pinned entry before reuse."""
+    from plan import readings as RD
+    from series import reader_bridge as RB
+    from studio import chapter_project_entry as ENTRY
+    files = RB.Files([home])
+    f = spec['factory']
+    W.require(spec['mode']=='typed-text' and f.get('typed_scene_source_authority') is True,
+              'typed character setup requires the exact source authority route')
+
+    def raw(ref, label):
+        return ENTRY.pin(files, ref, label)
+
+    def doc(ref, label):
+        return RB.parse(raw(ref, label), label)
+
+    src = spec['source']['ref']
+    text = raw(src, 'typed story').decode('utf-8')
+    pair = spec['reader_pair']
+    comparison = RD.compare(text, [raw(pair[k], 'reader '+k) for k in ('first','second')],
+                            doc(pair['register'], 'reader register'),
+                            review=doc(spec['reading_review'], 'reading review'))
+    W.require(not (comparison['disagreements'] or comparison['ungrounded'] or comparison['reading']['unresolved']),
+              'character setup requires the current grounded reading')
+    inputs = [doc(f[k], k) if k in f else None for k in ('typed_scene_design_choices','typed_scene_design_profile')]
+    setup, dispatch = typed(text, src['sha256'], comparison['reading'], *inputs, rates=f['fps'])
+    outputs = report['outputs']
+    factory = doc(outputs['factory-spec.json'], 'character factory')
+    W.require(all(factory.get(k) == f.get(k) for k in
+                  ('typed_scene_source_authority','typed_scene_design_profile','typed_scene_design_choices','fps')),
+              'character work profile or choices differ from the entry')
+    W.require(W.canon(report.get('character_setup')) == W.canon(setup) and
+              raw(outputs['character-setup.json'], 'character setup') == ENTRY.PF.canon(setup),
+              'missing or changed character work orders')
+    name = 'character-dispatch.json'
+    W.require(factory.get('typed_scene_design_dispatch') == outputs.get(name) and
+              ((dispatch is None and name not in outputs) or
+               (dispatch is not None and raw(outputs[name], name) == ENTRY.PF.canon(dispatch))),
+              'missing or changed character dispatch')
+    files.verify()
