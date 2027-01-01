@@ -12,7 +12,7 @@ from motion import stage as ST, rectangular_props as RP
 from manifest import Manifest
 from character import skeleton as SK
 from plan import schema as PS
-RULES='prop-continuity-3'; KIND='prop-continuity'; FORMAT=KIND+'-1'
+RULES='prop-continuity-4'; KIND='prop-continuity'; FORMAT=KIND+'-1'
 # Numerical stage vertex rounding only, no universal physical tolerance.
 EPS=2e-6
 REGISTRY=[dict(id='PCW-0'+str(i),family='world',department='world',purpose=p,applies_to=a,
@@ -203,7 +203,7 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
     # metric mass, materials, an unseen attachment or physical contact.
     from world import prop_continuity_scope as PCS
     scope=PCS.Scope(P,S,M,AP,AT,props,objs,shapes,cr,clock,per,CAM,support_roles['fixed'])
-    stable={}
+    stable={};rest_anchors={}
     for k in range(n):
         boxes={}
         for pid,t in props.items():
@@ -221,6 +221,7 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
                 need(mode=='rest' and owner is None and not grips,'passive rectangle has semantic/native handling '+pid)
                 need(t['at']['surface'] in measured_support and not penetrates,'passive rectangle lacks complete finite named support '+pid)
             scope.observe(pid,k,s,grips,measured_support,penetrates)
+            if mode!='rest':rest_anchors.pop(pid,None)
             if mode=='attached':
                 j=s['attachment']['joint'];need(j in ('Lwrist','Rwrist','Lhand','Rhand'),'unsupported semantic grip joint')
                 need((owner,j[0]) in sides,'semantic owner/side lacks actual native grip '+pid+' tick '+str(k))
@@ -243,6 +244,12 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
                 need(not grips,'attached native grip while semantic prop is '+mode+' '+pid+' tick '+str(k));stable.pop(pid,None)
                 if mode=='rest':
                     need(owner is None,'rest prop has contradictory owner')
+                    # Exact metric support is static in this scoped model.
+                    # One source-consecutive rest anchor survives cuts and
+                    # state/provenance partition changes; no drift budget per tick.
+                    if pid not in rest_anchors:rest_anchors[pid]=(R.copy(),p.copy(),k)
+                    R0,p0,k0=rest_anchors[pid]
+                    need(np.linalg.norm(p-p0)<=EPS and np.max(abs(R-R0))<=EPS,'resting prop cumulative pose drift across continuous rest '+pid+' ticks '+str(k0)+'..'+str(k))
                     if k and state[pid]['samples'][k-1]['state']['mode']=='rest':
                         R0,p0=transform(objs[pid],k-1)
                         need(np.linalg.norm(p-p0)<=EPS and np.max(abs(R-R0))<=EPS,'resting prop jumps/rotates '+pid+' tick '+str(k))
@@ -307,3 +314,7 @@ def gate(c):
     if not o['scope']['camera_measured']:
         result.append(line(c,'PCW-07','NEEDS REVIEW','missing exact camera parent; native continuity is not visible continuity',span))
     return result
+
+for _r in REGISTRY:
+    if _r['id']=='PCW-03':
+        _r['controls'].append('prop_rest_anchor:test_actual_two_source_cut_rest_pose');_r['faults'].append('prop_rest_anchor:test_actual_two_source_cut_rest_pose')

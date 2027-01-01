@@ -49,7 +49,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from grey3d.motion3_clock import MotionClock, ClockError, integer
 
-VERSION='actor-state-1.5'
+VERSION='actor-state-1.6'
 INPUT='actor-state-plan-1'; OUTPUT='actor-state-tracks-1'; VIS='actor-visibility-1'
 # Existing WLD engineering thresholds, not universally calibrated anatomy.
 CALM=.06; CALM_SECONDS=3.; BREATH=.004;
@@ -274,6 +274,7 @@ def model(motion,plan,visibility=None):
         q=partition(clock,p.get('states'),pid+' prop state');prop_states[pid]=q
         vmax=number(p.get('max_speed_mps'),pid+' speed bound');need(vmax>0,pid+' speed bound <=0')
         o=objects[pid]; transforms=object_transforms(clock,o,pid); pos=[tuple(r['location_m']) for r in transforms];prop_locs[pid]=pos;prop_rotations[pid]=[r['rotation_wxyz'] for r in transforms]
+        rest_anchor=None;rest_reported=set()
         for k,r in enumerate(q):
             txt(r.get('source'),pid+' prop source');mode=r.get('mode');need(mode in ('attached','free','rest'),pid+' prop mode');need('owner' in r and 'attachment' in r,pid+' missing owner/attachment');owner=r['owner'];need(owner is None or owner in cast,pid+' unknown prop owner')
             if owner is not None:need(life[owner][k],pid+' owner absent at '+str(k))
@@ -281,7 +282,7 @@ def model(motion,plan,visibility=None):
                 a=obj(r['attachment'],pid+' attachment');need(owner is not None and a.get('actor')==owner,pid+' attachment and ownership disagree');j=txt(a.get('joint'),pid+' attachment joint');offset=vec(a.get('offset_world_m'),pid+' world offset')
                 actual=add(actor_joint(motion,k,owner,j),offset)
                 if norm(sub(pos[k],actual))>ATTACH_TOL:F.append(finding('ACT-PROP','FAIL',pid,'prop origin misses declared actor joint offset (proxy)',[k,k]))
-            else:need(r['attachment'] is None,pid+' detached mode has attachment')
+            else:need(r['attachment'] is None and owner is None,pid+' detached physical prop mode cannot claim an attached owner')
             if not k or q[k-1] is not r:
                 old=q[k-1] if k else r
                 change=(old['owner'],old['mode'],old['attachment'])!=(owner,mode,r['attachment'])
@@ -289,6 +290,17 @@ def model(motion,plan,visibility=None):
                     eid=r.get('transition_event');need(isinstance(eid,str) and eid in events,pid+' prop transition missing event');e=events[eid]
                     need(e['kind'] in PROP_EVENTS and e.get('prop')==pid and e['i'][0]<=k<=e['i'][1] and e['from_owner']==old['owner'] and e['to_owner']==owner,pid+' prop transition contradicts event')
                 else:need(r.get('transition_event') is None,pid+' prop event without an ownership or attachment change')
+            if mode=='rest':
+                if rest_anchor is None:rest_anchor=k;rest_reported=set()
+                # Compare the whole consecutive physical rest interval, not
+                # adjacent ticks or provenance/shot changes. No support
+                # motion is inferred by this generic state kernel.
+                if 'position' not in rest_reported and norm(sub(pos[k],pos[rest_anchor]))>.001:
+                    F.append(finding('ACT-PROP','NEEDS REVIEW',pid,'cumulative resting prop displacement needs independent support-motion evidence',[rest_anchor,k]));rest_reported.add('position')
+                qa,qb=prop_rotations[pid][rest_anchor],prop_rotations[pid][k]
+                if 'rotation' not in rest_reported and min(norm(sub(qa,qb)),norm(add(qa,qb)))>2e-6:
+                    F.append(finding('ACT-PROP','NEEDS REVIEW',pid,'cumulative resting prop rotation needs independent support-motion evidence',[rest_anchor,k]));rest_reported.add('rotation')
+            else:rest_anchor=None
             if k and q[k-1] is r and mode=='rest' and norm(sub(pos[k],pos[k-1]))>.001:F.append(finding('ACT-PROP','NEEDS REVIEW',pid,'moving resting prop needs support-motion evidence',[k-1,k]))
             if k and norm(sub(pos[k],pos[k-1]))*float(clock.hz)>vmax:F.append(finding('ACT-PROP','FAIL',pid,'prop position jump beyond declared speed bound',[k-1,k]))
     return dict(clock=clock,cast=cast,events=events,life=life,lifecycle_rows=lifecycle_rows,states=states,loc=loc,vis=vis,props=props,prop_states=prop_states,prop_locs=prop_locs,prop_rotations=prop_rotations,world_tracks=world_tracks,findings=F)
