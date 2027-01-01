@@ -566,7 +566,7 @@ def coordinator_mode(st):
     if mode in GROUND_TURN_FORCE_MODES:
         from motion import grounded_turn_force_authority as GTRF
         ins=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
-        if bool(st.get('diagnostic'))!=(mode==GTRF.DIAG_WORK) or st.get('cwd','.')!='.' or not isinstance(ins,list) or not ins or len(set(ins))!=len(ins) or not isinstance(o,dict) or o!=GTRF.declaration(mode,o.get('id')) or (mode!=GTRF.WORK and st.get('guard_inputs')):raise ValueError('exact source turn force metadata declaration; only closed work supports exact articulation guards')
+        if bool(st.get('diagnostic'))!=(mode==GTRF.DIAG_WORK) or st.get('cwd','.')!='.' or not isinstance(ins,list) or not ins or len(set(ins))!=len(ins) or not isinstance(o,dict) or o!=GTRF.declaration(mode,o.get('id')) or (mode not in (GTRF.WORK,GTRF.DIAG_WORK) and st.get('guard_inputs')):raise ValueError('exact source turn force metadata declaration; only closed work/diagnostics support exact typed nonsemantic guards')
         return mode
     if mode in GROUND_JUMP_FORCE_MODES:
         from motion import grounded_jump_force as GJF

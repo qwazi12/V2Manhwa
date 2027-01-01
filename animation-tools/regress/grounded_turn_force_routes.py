@@ -17,7 +17,7 @@ class Tests(unittest.TestCase):
         st=dict(run=['{py}',G.WORKER,G.WORK],inputs=['rig'],guard_inputs=['articulation'],makes=[G.declaration(G.WORK,'turn-work')])
         self.assertEqual(RUN.articulation_guard_worker(st),G.WORK);self.assertEqual(bodies.GUARDED_RIG_OUTPUTS[G.WORK],{G.WORK})
         self.assertEqual(policy.POLICY['human'][G.RG],'reviewer');self.assertEqual(policy.POLICY['human'][G.OG],'owner')
-        for mode in (G.DIAG_WORK,G.REVIEW,G.KIND):
+        for mode in (G.REVIEW,G.KIND):
             with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,run=['{py}',G.WORKER,mode],makes=[G.declaration(mode,'turn-work')],diagnostic=mode==G.DIAG_WORK))
     def test_low_level_release_guard_keeps_turn_force_held_without_evidence(self):
         """Guard-only metadata, no film, promotion, or real owner key."""
