@@ -43,4 +43,31 @@ class Tests(unittest.TestCase):
         for mut in (lambda d:d['coverage']['coverage']['findings'].pop(),lambda d:d['coverage']['coverage']['findings'].append(d['coverage']['coverage']['findings'][0]),lambda d:d['coverage']['coverage']['findings'][1]['units'].pop(),lambda d:d['coverage']['downstream']['reader_units'].reverse(),lambda d:d['coverage']['coverage']['findings'][1].update(verdict='FAIL'),lambda d:d['coverage']['coverage']['findings'][3].update(reason={'type':'unknown'})):
             q=copy.deepcopy(p);mut(q)
             with self.assertRaises(ValueError):C.units(q)
+    def test_live_registered_source_projection_retains_pending_film(self):
+        from regress import native_chapter_coverage as F
+        from studio import native_asset_coverage as N
+        from unittest.mock import patch
+        import manifest as MF
+        from policy import POLICY
+        f=F.Tests();self.addCleanup(f.doCleanups)
+        m,P,r=f.project(('cedar','Mira','walks',['garden','garden'],['cup','crate']),render_mode='bloodshot')
+        states={q['stage']:q['state'] for q in r['stages']}
+        self.assertIn(states.get(A.KIND),('RAN','CURRENT'),states)
+        self.assertTrue(r['release']['blocked'])
+        with patch.object(MF.SG,'TRUST',Path(m.trust)):
+            pack=O.pack_from_run(m,P,ROOT)
+            fs=O.findings_from_run(m,POLICY)
+            projection=N.project(m,P,ROOT,POLICY,pack,fs,self.reg)
+            plan=O.generate({k:v for k,v in projection['pack'].items() if k!='found'},self.reg)
+            plan['problems']+=projection['pack']['found']
+            a,ans,consumed=C.current(m,P,ROOT,projection['pack'],plan,self.reg,POLICY,fs,projection)
+            self.assertTrue(ans, (pack.get('native_role_selection'),projection.get('policy_blockers'),states))
+            self.assertTrue(consumed)
+            self.assertTrue(a['native_chapter_source_projection']['crosswalk'])
+            self.assertFalse(a['native_chapter_source_projection']['rendered_visual_verified'])
+            self.assertFalse(a['native_chapter_source_projection']['narration_verified'])
+            self.assertTrue(any(q.get('role')=='film' for q in a['problems']))
+            self.assertTrue(all(q in a['obligations'] for q in plan['obligations'] if q['rule'] not in C.RULES))
+            b,_,c=C.current(m,P,ROOT,projection['pack'],plan,self.reg,POLICY,fs+fs,projection)
+            self.assertEqual(b,plan);self.assertFalse(c)
 if __name__=='__main__':unittest.main(verbosity=2)

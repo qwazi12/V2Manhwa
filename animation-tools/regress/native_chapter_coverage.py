@@ -20,7 +20,7 @@ from gateset import Ctx
 from policy import POLICY
 
 class Tests(unittest.TestCase):
-    def project(self,args):
+    def project(self,args,render_mode=None):
         f=F.Tests();f.setUp();self.addCleanup(f.doCleanups)
         f.trust,f.people=keys.make(f.home/'accountability-keys',{'owner':'owner','reviewer':'reviewer','reader-a':'reader','reader-b':'reader'})
         h,r=f.entry(*args);fs=json.loads(Path(r['outputs']['factory-spec.json']['path']).read_bytes());q=json.loads(Path(fs['source']['ref']['path']).read_bytes())['request']
@@ -38,6 +38,7 @@ class Tests(unittest.TestCase):
         P['stages'].append(dict(id=A.KIND,department='planning',needs=[source_stage,'chapter-source','series-research','plan','series-research-continuity'],inputs=[source,'chapter-source-record','series-research','plan','series-research-continuity'],run=['{py}',A.WORKER,A.KIND],makes=[A.declaration(A.KIND)]))
         P['stages'].append(dict(id=CR.SOURCE_REQUIREMENTS,department='world',needs=['plan',A.KIND],inputs=['plan'],guard_inputs=[A.KIND],run=['{py}','world/continuity_record.py',CR.SOURCE_REQUIREMENTS],makes=[dict(id=CR.SOURCE_REQUIREMENTS,kind=CR.SOURCE_REQUIREMENTS,path=CR.SOURCE_REQUIREMENTS+'.json')]))
         P['stages'].append(dict(id=CR.APPROVED_LEDGER,department='world',needs=['plan',CR.SOURCE_REQUIREMENTS],inputs=['plan',CR.SOURCE_REQUIREMENTS],run=['{py}','world/continuity_record.py',CR.APPROVED_LEDGER],makes=[dict(id=CR.APPROVED_LEDGER,kind=CR.APPROVED_LEDGER,path=CR.APPROVED_LEDGER+'.json')]))
+        if render_mode is not None:P['render_mode']=render_mode
         p=h/'approved-derived-plan-project.json';p.write_bytes(W.canon(P));out=h/'approved-run'
         with patch.object(MF.SG,'TRUST',Path(f.trust)):
             r,_=RUN.run(p,out,quiet=True);self.assertNotIn('invalid',r,r)
