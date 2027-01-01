@@ -273,7 +273,10 @@ def from_plan(plan, layout=None):
                     raise ValueError('grip/prop layout is not bound to exact named support face')
                 if support in fixed or any(q['id']==metric['id'] for q in surface_records):raise ValueError('ambiguous repeated supported material acquisition or support polygon')
                 if lifting:
-                    if witness.get('carry') is not None:raise ValueError('loaded locomotion remains unsupported; not stationary pickup/place')
+                    if witness.get('carry') is not None:
+                        cp=((L.get('requests') or {}).get(witness['carry']) or {}).get('params') or {}
+                        if set(cp)!={'carry_route'} or not isinstance(cp['carry_route'],dict):raise ValueError('source carry needs exact independently authored metric route')
+                        transport_actions[witness['carry']]=('prop_carry',witness)
                     lp=((L.get('requests') or {}).get(witness['lift']) or {}).get('params') or {}
                     pp=((L.get('requests') or {}).get(witness['put_down']) or {}).get('params') or {}
                     target_support=witness['destination_support'];dm=supplied.get(target_support)
@@ -316,14 +319,14 @@ def from_plan(plan, layout=None):
             continue
         prop=a.get('target') in {q['id'] for q in plan['props']}
         engine=VERB.get(a['verb'])
-        if a['verb'] in ('lift','put_down') and prop:
+        if a['verb'] in ('lift','put_down','carry') and prop:
             tr=transport_actions.get(a['id'])
             if tr is None:un.append(dict(field=f"requests.{a['id']}.verb",why='source pickup/place lacks exact stationary material/load transfer binding'));continue
             engine=tr[0]
         if a['verb']=='give':
             un.append(dict(field=f'requests.{a["id"]}.verb',why='completed source give needs actual recipient acquisition, coupled ownership/load transfer and giver release; native offer alone cannot satisfy it'))
             continue
-        if a['verb']=='carry' and prop:
+        if a['verb']=='carry' and prop and a['id'] not in transport_actions:
             un.append(dict(field=f'requests.{a["id"]}.verb',why='source carry includes locomotion; native carry pose alone is not loaded travel; route and coupled locomotion required'))
             continue
         if a['verb']=='hold' and prop:

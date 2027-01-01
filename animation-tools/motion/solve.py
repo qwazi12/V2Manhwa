@@ -35,7 +35,7 @@ import prop_acquisition as PA
 import prop_transport as PT          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.8'
+VERSION = 'mot-1.9'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -680,6 +680,68 @@ class Solver:
                     else:return None,f'{j} {m} would be {v:.0f} degrees to turn the palm to it; possible {L.lo:g} to {L.hi:g}'
         return out, sum(abs(v) for a in out.values() for v in a.values())
 
+    def supported_approach(self,P,g,k,pose,w,wrist,Mh):
+        """Clear the exact finite support on real hand FK. Retain the
+        ordinary direct arm interpolation when physically clear; otherwise
+        choose a bounded C2 raised wrist path before touching material.
+        The actual full native F3 still checks every resulting joint."""
+        grip=g['grip'];s=g['side'];sk=P.sk;phase='withdraw' if grip['hold'][1] is not None and k>grip['hold'][1] else 'approach'
+        sid=grip.get('transport_record',{}).get('destination_surface',grip['supported_contact']['surface']) if phase=='withdraw' else grip['supported_contact']['surface']
+        surface=self.W.surfaces[sid];free_j,free_f=sk.fk(pose,frames=True);p0=free_j[s+'wrist'];R0=free_f[s+'wrist']
+        direct,why=self.arm_ik(P,s,pose,wrist,Mh)
+        if direct is None:return None,why,0.
+        def blend(sol,weight):
+            q=dict(pose)
+            for j,ang in sol.items():
+                a=pose.get(j,{});q[j]={m:a.get(m,0.)+weight*(ang.get(m,0.)-a.get(m,0.)) for m in set(a)|set(ang)}
+            return q
+        names=[s+'wrist',s+'hand']+[s+f+str(n) for f in SK.FINGERS for n in (1,2,3,4)]
+        def clear(q):
+            J=sk.fk(q)
+            return not any(J[j][1]<surface['y']-.001 and outside(J[j][[0,2]],surface['poly'])<-.002 for j in names)
+        def arc(u,h):
+            target=p0+(wrist-p0)*u+UP*(4*u*(1-u)*h);orient=R0@from_rotvec(rotvec(R0.T@Mh)*u)
+            sol,err=self.arm_ik(P,s,pose,target,orient)
+            weight=float(ease(u/.15))
+            return sol,err,weight
+        outward=self.W.things[grip['thing']].normal(grip['supported_contact']['face'])
+        def waypoint(h,d):
+            return self.arm_ik(P,s,pose,wrist+UP*h+outward*d,Mh)
+        def joint_path(u,mid):
+            if u<=.5:return mid,float(ease(2*u))
+            v=float(ease(2*u-1));out={}
+            for j in set(mid)|set(direct):
+                x,y=mid.get(j,{}),direct.get(j,{})
+                out[j]={m:x.get(m,0.)+(y.get(m,0.)-x.get(m,0.))*v for m in set(x)|set(y)}
+            return out,1.
+        modes=g.setdefault('supported_approach_modes',{})
+        if phase not in modes:
+            ticks=np.linspace(0.,1.,33)
+            if all(clear(blend(direct,float(u))) for u in ticks):modes[phase]=dict(kind='direct')
+            else:
+                extent=sk.length(s+'hand')+sum(sk.length(s+'middle'+str(n)) for n in (2,3,4))
+                for h in (.5*extent,.75*extent,extent,1.25*extent):
+                    answers=[arc(float(u),h) for u in ticks[1:]]
+                    if all(sol is not None and clear(blend(sol,weight)) for sol,err,weight in answers):
+                        modes[phase]=dict(kind='arc',height_m=h);break
+                if phase not in modes:
+                    # Real joint-space waypoint avoids impossible arbitrary
+                    # intermediate wrist orientations while retaining exact
+                    # source material orientation at the endpoint.
+                    for h in (.4*extent,.7*extent,extent):
+                        for d in (0.,.3*extent,.6*extent):
+                            mid,_=waypoint(h,d)
+                            if mid is not None and all(clear(blend(*joint_path(float(u),mid))) for u in ticks):
+                                modes[phase]=dict(kind='joint_waypoint',height_m=h,away_m=d);break
+                        if phase in modes:break
+                if phase not in modes:return None,'no anatomically reachable supported hand approach clears named finite support',0.
+        mode=modes[phase]
+        if mode['kind']=='direct':return direct,'',w
+        if mode['kind']=='arc':return arc(w,mode['height_m'])
+        mid,why=waypoint(mode['height_m'],mode['away_m'])
+        if mid is None:return None,why,0.
+        out,weight=joint_path(w,mid);return out,'',weight
+
     def pose(self, P, k, p):
         B, sk, M = P.B, P.sk, P.M; yaw = float(B.yaw[k]); lean = float(B.lean[k]) + HINGE * float(B.crouch[k]) / M['leg']; pose = dict(trunk(lean), root=dict(pos=[float(v) for v in p], yaw=yaw, pitch=.7 * lean))          # sitting lower, the hips go back and the trunk forward
         for s in 'LR':
@@ -753,6 +815,8 @@ class Solver:
                     sol,why=self.arm_ik(P,s,pose,wrist,wanted,transient=True)
 
                     path_weight=float(ease(w/.15))
+                elif grip and grip.get('transport',{}).get('route') and w<1.-1e-8:
+                    sol,why,path_weight=self.supported_approach(P,g,k,pose,w,wrist,Mh)
                 else:sol,why=self.arm_ik(P,s,pose,wrist,Mh)
                 if 'point' in g['target'] and sol is not None and not g.get('rel'):          # the middle of the palm, not the wrist, goes to a point
                     q = dict(pose); q.update(sol); Pq, Mq = sk.fk(q, frames=True); palm = sk.patch(s + 'palm', Pq, Mq)['center']; sol, why = self.arm_ik(P, s, pose, wrist+self.goal_point(P,g,pose,Pj)-palm, Mh)
@@ -929,11 +993,13 @@ class Solver:
                 dst=W.surfaces[spec['destination_surface']];end=[spec['destination_xz'][0],dst['y'],spec['destination_xz'][1]]
                 try:
                     cal=PT.calibration(spec['calibration'],T.mass,P.mass,P.sha,PT.geom_sha(T.surfaces()))
-                    ph={**spec['lift'],**spec['place']};trace=PT.trajectory(self.clock,T.start.tolist(),end,spec['height_m'],ph,T.mass)
+                    ph={**spec['lift'],**spec['place']}
+                    if 'carry' in spec:ph['carry']=spec['carry']
+                    trace=PT.trajectory(self.clock,T.start.tolist(),end,spec['height_m'],ph,T.mass,route=spec.get('route'))
                     if ph['take_load'][0]<g['hold'][0] or ph['unload'][1]>g['hold'][1]:raise ValueError('load transfer extends outside actual grip')
                     base=np.asarray(next(q for f,q in T.surfaces() if f.endswith('_base')))[:,[0,2]]+np.asarray(end)[[0,2]]
                     if area(clip_convex(base,dst['poly']))<.5*area(base):raise ValueError('destination lacks finite half-base support')
-                    g['transport_trace']=trace;g['transport_record']=dict(format=PT.FORMAT,phases=ph,source_surface=T.raw['at']['surface'],destination_surface=spec['destination_surface'],source_m=T.start.tolist(),destination_m=end,lift_height_m=spec['height_m'],calibration=cal,lift_request=spec['lift_request'],place_request=spec['place_request'])
+                    g['transport_trace']=trace;g['transport_record']=dict(format=PT.FORMAT,phases=ph,source_surface=T.raw['at']['surface'],destination_surface=spec['destination_surface'],source_m=T.start.tolist(),destination_m=end,lift_height_m=spec['height_m'],calibration=cal,lift_request=spec['lift_request'],place_request=spec['place_request'],**({'route':spec['route'],'carry_request':spec['carry_request']} if 'route' in spec else {}))
                     # Quasi-static weight countershift and actual horizontal
                     # acceleration reaction, preserving actual planted soles.
                     C=P.C.copy();object_com=trace['pos']+np.asarray(cal['object_com_m']);F=trace['hand']
@@ -987,13 +1053,14 @@ class Solver:
                 for st in P.B.stances[s]:
                     if st['mode'] == 'plant' and st['b'] > st['a']: q = J[st['a']:st['b'] + 1, a_] + np.einsum('nij,j->ni', P.F[st['a']:st['b'] + 1, a_], np.array(P.sk.patches[s + 'sole']['center'])); drift = max(drift, float(np.linalg.norm(q - q[0], axis=1).max()))
             if drift > .03: raise Refused(None,f'{i}: planted patch drift {drift:.3f} m exceeds 3 cm',actor=i)
-            deep = 0.
+            deep = 0.; deepest=None
             for S in self.W.surfaces.values():
                 if not S['level']: continue
                 low = S['y'] - J[:, :, 1]
                 for k, j in zip(*np.nonzero(low > .001)):
-                    if outside(J[k, j, [0, 2]], S['poly']) < -.002 and low[k, j] < .3: deep = max(deep, float(low[k, j]))
-            if deep > .001: raise Refused(None, f'{i}: a joint goes {deep * 1000:.1f} mm into a surface: landing on the ground, or moving through it, is not built', actor=i)
+                    if outside(J[k, j, [0, 2]], S['poly']) < -.002 and low[k, j] < .3 and low[k,j]>deep:
+                        deep=float(low[k,j]);deepest=(int(k),SK.JOINTS[int(j)],S['id'])
+            if deep > .001: raise Refused(None, f'{i}: {deepest[1]} goes {deep * 1000:.1f} mm into {deepest[2]} at sample {deepest[0]}: landing on the ground, or moving through it, is not built', actor=i,sample=deepest[0],joint=deepest[1],surface=deepest[2])
             hs = np.abs(np.diff(P.head[:, 0])).max() * hz if self.n > 1 else 0.
             hp = np.abs(np.diff(P.head[:,1])).max()*hz if self.n>1 else 0.
             if hp>A.TURN_RATE:raise Refused(None,f'{i}: head pitch rate {hp:.0f} degrees/s exceeds {A.TURN_RATE:g}',actor=i)
@@ -1147,6 +1214,8 @@ class Solver:
                     dict(kind='prop_lifted',i=ph['raise'][0]+1,actor=g['actor'],hand=g['side'],support=None),
                     dict(kind='prop_placed',i=ph['lower'][1],actor=g['actor'],hand=g['side'],support=rec['destination_surface']),
                     dict(kind='prop_load_released',i=ph['unload'][1],actor=g['actor'],hand=g['side'],support=rec['destination_surface'])]
+                if 'route' in rec:
+                    M['things'][g['thing']]['events'] += [dict(kind='prop_carry_started',i=ph['carry'][0],actor=g['actor'],hand=g['side'],support=None),dict(kind='prop_carry_ended',i=ph['carry'][1],actor=g['actor'],hand=g['side'],support=None)]
                 M['things'][g['thing']]['transport_load_track']=[
                     dict(i=i,hand_on_prop_N=tr['hand'][i].tolist(),prop_on_hand_N=(-tr['hand'][i]).tolist(),support_normal_N=float(tr['base'][i]),prop_accel_mps2=tr['acc'][i].tolist())
                     for i in range(n)]
@@ -1154,6 +1223,8 @@ class Solver:
             # ownership or a claimed load transfer.
             M['things'][g['thing']]['events'] += [dict(kind='grasp_acquired',i=a,actor=g['actor'],hand=g['side'],support=surf)]
             if b<n-1:M['things'][g['thing']]['events'].append(dict(kind='grasp_released',i=b+1,actor=g['actor'],hand=g['side'],support=g.get('transport_record',{}).get('destination_surface',surf)))
+            if g['goal'].get('supported_approach_modes'):
+                M['supported_grips'][g['id']]['approach_path_diagnostic']=g['goal']['supported_approach_modes']
         # The producer must explicitly name each independently measurable
         # digital contact, never infer it from the palm claim or duplicate
         # the object's weight. Unknown/deep/tiny/away-facing contacts remain

@@ -42,12 +42,12 @@ def calibration(c,mass,holder_mass,rig_sha,geometry_sha):
 def interval(v,last,name):
     need(isinstance(v,list) and len(v)==2 and all(type(x)is int for x in v) and 0<=v[0]<v[1]<=last,'bad '+name+' native interval')
     return v
-def trajectory(clock,source,destination,lift_height,ph,mass):
+def trajectory(clock,source,destination,lift_height,ph,mass,*,route=None):
     """C2 uptake, raise, lower and unload. Exact ticks and force balance.
-    Optional horizontal translation occurs only in lower motion; no unsupported
-    walking. Object remains upright and no impact/velocity discontinuity."""
+    Optional exact authored walking route moves the upright load; no inferred
+    route or rotation. Object remains upright and no impact/velocity discontinuity."""
     p0,p1=vector(source),vector(destination);need(num(lift_height,True) and lift_height<=1 and num(mass,True),'unsupported lift height or missing mass')
-    names=('take_load','raise','lower','unload');need(set(ph)==set(names),'complete native transport phases required')
+    names=('take_load','raise','lower','unload');need(set(ph)==set(names)|({'carry'} if route is not None else set()),'complete native transport phases required')
     a,b,c,d=[interval(ph[k],clock.terminal_i,k) for k in names]
     need(a[1]==b[0] and b[1]<=c[0] and c[1]==d[0],'overlapping/gapped load phases')
     hz=float(clock.hz);need(all((v[1]-v[0])/hz>=.1 for v in (a,b,c,d)),'transport phase too short')
@@ -61,7 +61,30 @@ def trajectory(clock,source,destination,lift_height,ph,mass):
         pos[j:k+1]=x+np.outer(t**3*(10-15*t+6*t*t),D)
         vel[j:k+1]=np.outer(30*t*t*(1-t)**2,D)/dt
         acc[j:k+1]=np.outer(60*t*(1-t)*(1-2*t),D)/dt**2
-    move(b,p0,peak);pos[b[1]:c[0]+1]=peak;move(c,peak,p1);pos[c[1]:]=p1
+    move(b,p0,peak)
+    if route is None:
+        pos[b[1]:c[0]+1]=peak;move(c,peak,p1)
+    else:
+        # Exact independently authored actor route. Same C2 speed profile
+        # as the native ground walking planner, integrated analytically.
+        need(isinstance(route,dict) and set(route)=={'origin_xz','goal_xz','ground_surface','first_foot','source','request'},'invalid authored carry route')
+        origin,goal=vector(route['origin_xz'],2),vector(route['goal_xz'],2)
+        delta=goal-origin;D=float(np.linalg.norm(delta));need(D>=.02,'carry route has no meaningful travel')
+        need(route['first_foot'] in ('L','R') and isinstance(route['source'],str) and route['source'].strip(),'exact authored carry route/foot absent')
+        e=interval(ph['carry'],clock.terminal_i,'carry');need(b[1]<=e[0]<e[1]<=c[0],'carry overlaps lift or placement')
+        duration=(e[1]-e[0])/hz;Ta=min(1.,.35*duration);Td=Ta;vc=D/(duration-Ta/2-Td/2)
+        tt=np.arange(e[1]-e[0]+1)/hz
+        def smooth(x):x=np.clip(x,0,1);return x**3*(10-15*x+6*x*x)
+        def area(x):x=np.clip(x,0,1);return x**4*(2.5-3*x+x*x)
+        def deriv(x):x=np.clip(x,0,1);return 30*x*x*(1-x)**2
+        dist=vc*(Ta*area(tt/Ta)+np.clip(tt-Ta,0,duration-Ta-Td)+np.clip(tt-(duration-Td),0,Td)-Td*area((tt-(duration-Td))/Td))
+        sp=vc*smooth(tt/Ta)*(1-smooth((tt-(duration-Td))/Td))
+        ac=vc*(deriv(tt/Ta)/Ta*(1-smooth((tt-(duration-Td))/Td))-smooth(tt/Ta)*deriv((tt-(duration-Td))/Td)/Td)
+        axis=np.array([delta[0]/D,0.,delta[1]/D]);end=peak+axis*D
+        pos[b[1]:e[0]+1]=peak;pos[e[0]:e[1]+1]=peak+np.outer(dist,axis);vel[e[0]:e[1]+1]=np.outer(sp,axis);acc[e[0]:e[1]+1]=np.outer(ac,axis)
+        need(np.linalg.norm(pos[e[1]]-end)<1e-8,'carry analytic path endpoint differs')
+        pos[e[1]:c[0]+1]=end;move(c,end,p1)
+    pos[c[1]:]=p1
     hand[b[0]:c[1]+1]=mass*(acc[b[0]:c[1]+1]+[0,G,0]);base[b[0]:c[1]+1]=0.
     hand[d[0]:d[1]+1,1]=mass*G*(1-ramp(d));base[d[0]:d[1]+1]=mass*G-hand[d[0]:d[1]+1,1]
     need(np.min(hand[:,1])>=0,'lift profile demands a downward grip force not supported')

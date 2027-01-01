@@ -9,12 +9,13 @@ import prop_transport as P
 
 def verify(M,K,grip,record,*,support):
     t=record['transport'];who=grip['a']['actor'];obj=grip['b']['object'];side=record['side'];solid=K.solids[obj];hold=grip['i']['hold']
-    P.need(set(t)=={'format','phases','source_surface','destination_surface','source_m','destination_m','lift_height_m','calibration','lift_request','place_request'} and t['format']==P.FORMAT,'invalid prop transport record')
+    keys={'format','phases','source_surface','destination_surface','source_m','destination_m','lift_height_m','calibration','lift_request','place_request'}
+    route=t.get('route');P.need(set(t)==keys|({'route','carry_request'} if route is not None else set()) and t['format']==P.FORMAT,'invalid prop transport record')
     by={s.id:s for s in K.good};src=by.get(t['source_surface']);dst=by.get(t['destination_surface']);P.need(src is not None and dst is not None and src.id==record['support']['surface'],'wrong finite transport support identity')
     for s in (src,dst):P.need(len(s.p)==1 and np.linalg.norm(s.up(M)[0]-[0,1,0])<1e-6,'transport requires static upward support')
     skeleton=M.skeleton[who];c=P.calibration(t['calibration'],M.data['things'][obj]['mass_kg'],skeleton.mass,M.data['skeletons'][who]['sha256'],P.geom_sha([(s.id,s.points) for s in solid.faces]))
     com_local=np.asarray(c['object_com_m']);P.need(np.max(com_local@solid.normals.T-solid.offsets)<.001,'calibrated COM outside actual prop volume')
-    clock=MotionClock.from_motion(M.data);tr=P.trajectory(clock,t['source_m'],t['destination_m'],t['lift_height_m'],t['phases'],c['object_mass_kg'])
+    clock=MotionClock.from_motion(M.data);tr=P.trajectory(clock,t['source_m'],t['destination_m'],t['lift_height_m'],t['phases'],c['object_mass_kg'],route=route)
     load=M.data['things'][obj].get('transport_load_track')
     P.need(isinstance(load,list) and len(load)==M.n,'native load ledger missing tick coverage')
     for i,q in enumerate(load):
@@ -35,6 +36,28 @@ def verify(M,K,grip,record,*,support):
     rel=record['support'].get('source_relation')
     if rel and rel.get('format')=='supported-lift-source-1':
         P.need(rel['lift']==t['lift_request'] and rel['put_down']==t['place_request'] and rel['source_support']==src.object and rel['destination_support']==dst.object,'source pickup/place relation mismatched')
+        if route is not None:P.need(rel.get('carry')==t['carry_request']==route['request'],'exact source carry route identity mismatched')
+    carry=None
+    if route is not None:
+        carry=ph['carry'];a,b=carry
+        P.need(any(v.get('request')==t['carry_request'] and v.get('action')=='prop_carry' and v.get('i')==carry for v in states),'native carry source action missing')
+        foot_ground=by.get(route['ground_surface'])
+        P.need(foot_ground is not None and len(foot_ground.p)==1 and np.linalg.norm(foot_ground.up(M)[0]-[0,1,0])<1e-6,'loaded route requires exact finite level ground')
+        delta=np.asarray(route['goal_xz'])-np.asarray(route['origin_xz'])
+        starts=np.mean([M.joint(who,s+'ankle')[a,[0,2]] for s in 'LR'],axis=0)
+        ends=np.mean([M.joint(who,s+'ankle')[b,[0,2]] for s in 'LR'],axis=0)
+        P.need(np.linalg.norm(ends-starts-delta)<.005,'actual holder foot route displacement differs from authored goal')
+        for kind,i in [('prop_carry_started',a),('prop_carry_ended',b)]:
+            P.need(dict(kind=kind,i=i,actor=who,hand=side,support=None) in events,'actual carry lifecycle event missing '+kind)
+        # Actual grip plus anatomical relative displacement of the load
+        # and holder, not just equal planned endpoints.
+        actual_com=support.mass_centre(lambda j:M.joint(who,j))[a:b+1]
+        relative=pos[a:b+1,[0,2]]-actual_com[:,[0,2]]
+        arm=np.linalg.norm(skeleton.offsets[side+'elbow'])+np.linalg.norm(skeleton.offsets[side+'wrist'])
+        P.need(np.max(np.linalg.norm(relative-relative[0],axis=1))<.5*arm,'load path detached from actual walking holder')
+        foot_states=[(q,x,y) for q,x,y in support.ground_claims(M) if x['actor']==who and q['mode']=='plant' and x.get('patch') in ('Lsole','Rsole') and q['i']['hold'][0]<=b and q['i']['hold'][1]>=a]
+        P.need(all(y['surface']==route['ground_surface'] for q,x,y in foot_states) and sum(q['i']['hold'][0]>a for q,x,y in foot_states)>=2,'actual loaded walking lacks measured plant sequence on authored ground')
+
     bases=[s for s in solid.faces if np.linalg.norm(s.n+[0,1,0])<1e-6];P.need(len(bases)==1,'actual object base missing');base=bases[0]
     for k,s in [(0,src),(M.n-1,dst)]:
         pts=base.points@R[k].T+pos[k];q=(pts-s.p[0])@s.R[0]
@@ -94,10 +117,11 @@ def verify(M,K,grip,record,*,support):
             if row is None or s is None or k not in row['outline'] or row['on'][k]<.5 or s.mu is None:continue
             leg=a['patch'][0];vertices=K.world(s,k,row['outline'][k])
             cap.append(dict(group=leg,vertices=vertices,normal=s.up(M)[k],mu=min(s.mu,support.AMAX/P.G),capacity_N=c['ground_normal_capacity_N'][leg]))
-        P.need(len({v['group'] for v in cap})==2,'both actual fixed feet required during bounded prop transport')
+        needed=1 if carry is not None and carry[0]<=k<=carry[1] else 2
+        P.need(len({v['group'] for v in cap})>=needed,'actual fixed foot support missing during prop transport')
         force=c['holder_mass_kg']*(acc[k]+[0,P.G,0])+F;moment=np.cross(com-C[k],F)
         hw=P.wrench(cap,force,moment,C[k])
         P.need(hw is not None,f'actual holder support cannot balance coupled prop load at {k}')
         max_control=max(max_control,sum(w.values()));max_ground=max(max_ground,sum(hw.values()));checks+=1
     P.need(checks>0,'no actual nonzero load transition proved')
-    return dict(ticks=checks,max_digit_normal_N=max_control,max_ground_normal_N=max_ground,max_hand_force_N=float(np.linalg.norm(hand_force,axis=1).max()))
+    return dict(ticks=checks,max_digit_normal_N=max_control,max_ground_normal_N=max_ground,max_hand_force_N=float(np.linalg.norm(hand_force,axis=1).max()),carry_route=route is not None)
