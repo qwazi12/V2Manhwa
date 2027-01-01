@@ -44,6 +44,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'stage_one_coverage.py',
     'chapter_scene_record_checks.py',
     'chapter_scene_completion.py',
+    'independent_reviewer.py',
     'chapter_visual_discovery.py',
     'character_stage_requests.py',
     'chapter_department_orders.py',

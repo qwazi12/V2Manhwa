@@ -170,6 +170,7 @@ SUITES = {
     'stage_one_coverage':'regress/stage_one_coverage.py',
     'chapter_scene_record_checks':'regress/chapter_scene_record_checks.py',
     'chapter_scene_completion':'regress/chapter_scene_completion.py',
+    'independent_reviewer':'regress/independent_reviewer.py',
     'chapter_visual_discovery':'regress/chapter_visual_discovery.py',
     'character_stage_requests':'regress/character_stage_requests.py',
     'chapter_department_orders':'regress/chapter_department_orders.py',
