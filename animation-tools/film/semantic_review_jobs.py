@@ -17,7 +17,7 @@ from grey3d.motion3_clock import MotionClock
 from world.state_gate import snapshot
 from studio import semantic_witness as SW
 TRUST=SW.TRUST;SEM=SW.SEM
-VERSION='semantic-review-jobs-1'
+VERSION='semantic-review-jobs-2'
 KINDS={'story':'plan-2','shots':'shot-plan','request':'renderrequest','motion':'motion','picture':'picture-plan','camera':'camera','candidate':'bloodshot-render-candidate'}
 MAX_FRAMES=60000
 class Refused(ValueError):pass

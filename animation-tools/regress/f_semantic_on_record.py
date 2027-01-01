@@ -19,6 +19,25 @@ class Tests(unittest.TestCase):
         for k in (0,1):
             for r in (24,48,60):
                 E=G.scope(*case(k,r));self.assertTrue(E);self.assertEqual(len(set(x['id'] for x in E)),len(E));self.assertTrue(all(x['rate']==r for x in E));self.assertTrue(any(x['kind']=='actor-continuity' for x in E))
+    def test_exact_persistent_state_and_reaction_intervals_all_rates(self):
+        from plan import continuity_obligations as CO
+        for k in (0,1):
+            for r in (24,48,60):
+                p,s,q,m,rate=case(k,r);E=G.scope(p,s,q,m,rate);L=CO.derive(p)
+                for kind,roster in [('actor-state-interval',L['actors']),('prop-state-interval',L['props'])]:
+                    for who,rows in roster.items():
+                        got=[x for x in E if x['kind']==kind and x['entity']==who]
+                        self.assertEqual([x['source_scope'] for x in got],rows)
+                        native=[i for x in got for i in range(*x['native'])]
+                        self.assertEqual(native,list(range(m['samples_n']-1)))
+                        for x in got:
+                            self.assertEqual(x['source_scope_sha256'],G.sha(x['source_scope']))
+                            self.assertTrue(all(x['native'][0]<=i<x['native'][1] for i in range(x['frames'][0]*(240//r),x['frames'][1]*(240//r),240//r)))
+                for x in [x for x in E if x['kind']=='source-reaction']:
+                    self.assertIn(x['source_scope'],L['reactions']);self.assertIn('no invented response',x['why'])
+                self.assertTrue(any(x['kind']=='actor-state-interval' for x in E))
+                e=next(x for x in E if x['kind']=='actor-state-interval');bad=copy.deepcopy(e);bad['source_scope']['present']=not bad['source_scope']['present']
+                with self.assertRaises(ValueError):G.observation_scope(E,[dict(id=e['id'],scope_sha256=G.sha(bad),verdict='PASS',observed='stale source interval',defects=[])])
     def test_missing_actor(self):
         p,s,r,m,f=case(0);m['skeletons']={}
         with self.assertRaises(ValueError):G.scope(p,s,r,m,f)

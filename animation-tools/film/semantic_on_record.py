@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world.state_gate import snapshot,read,need,Refused,rows
 from grey3d.motion3_clock import MotionClock
 from plan import schema as PLAN
-VERSION=RULES='film-semantics-3'
+VERSION=RULES='film-semantics-4'
 def canon(o):return json.dumps(o,sort_keys=True,separators=(',',':'),allow_nan=False)
 def sha(o):return hashlib.sha256(canon(o).encode()).hexdigest()
 def scope(plan,shots,request,motion,rate):
@@ -29,6 +29,25 @@ def scope(plan,shots,request,motion,rate):
     need(set(actors)==motion_people,'actor roster differs from actual native world')
     things=motion.get('things',{}); actual_props=set(things) if isinstance(things,dict) else set(rows(motion,'things'))
     need(set(props)==actual_props,'prop roster differs from actual native world')
+    # Persistent state obligations come from an independently replayed
+    # source plan. Shot-level labels cannot stand in for individual actor
+    # conditions, intentional stillness, offscreen continuity, prop owners or
+    # source-caused response intervals at exact native time.
+    from plan import continuity_obligations as CO
+    from grey3d.motion3_clock import rational,exact_index
+    L=CO.derive(plan);per=exact_index(C.hz/rational(plan['timing']['hz'],positive=True),'source semantic native clock')
+    need(L['frames']*per==N,'source continuity and native duration differ')
+    states={}
+    for kind,roster in (('actor-state-interval',L['actors']),('prop-state-interval',L['props'])):
+        for who,intervals in sorted(roster.items()):
+            for row in intervals:
+                states.setdefault(row['shot'],[]).append((kind,who,row))
+    view=PLAN.View(plan);reactions=[]
+    for row in L['reactions']:
+        t=view.T[row['action']]['f'];response=row['response']
+        if response is not None:
+            u=view.T[response]['f'];t=[min(t[0],u[0]),max(t[1],u[1])]
+        reactions.append((row,t))
     for sid,s in ss.items():
         a,b=s['i'];need(type(a) is int and type(b) is int and a==at and a<b<=N and a%step==b%step==0,'native shot clock gaps/overlaps')
         p=ps[sid]; frame_a,frame_b=a//step,b//step;at=b
@@ -48,6 +67,20 @@ def scope(plan,shots,request,motion,rate):
             new('actor-continuity',who,'check existence, reaction, intent, movement and posture throughout shot')
         for who in props:new('prop-continuity',who,'check identity, position, ownership/attachment and contact')
         for ev in sorted(own):new('action',ev,'story action, anticipation, timing, contact, reaction and consequence')
+        for kind,who,state in states.get(sid,[]):
+            lo,hi=[x*per for x in state['f']];need(a<=lo<hi<=b,'source state interval outside exact current shot')
+            fa,fb=(lo+step-1)//step,(hi+step-1)//step
+            need(frame_a<=fa<fb<=frame_b,'source interval has missing export samples')
+            key=f'{sid}/{kind}/{who}/{state["f"][0]}-{state["f"][1]}'
+            why='check source-scoped persistent individual state and native behavior, including off-camera continuity; symbolic intent is not visible/physical proof' if kind=='actor-state-interval' else 'check exact source-scoped prop identity, ownership and finite support/contact; symbolic location is not metric evidence'
+            owed.append(dict(id=key,kind=kind,entity=who,shot=sid,rate=rate,frames=[fa,fb],native=[lo,hi],why=why,source_scope=state,source_scope_sha256=sha(state)))
+        for reaction,span in reactions:
+            lo=max(a,span[0]*per);hi=min(b,span[1]*per)
+            if lo>=hi:continue
+            fa,fb=(lo+step-1)//step,(hi+step-1)//step
+            need(frame_a<=fa<fb<=frame_b,'source reaction interval has missing export samples')
+            key=f'{sid}/source-reaction/{reaction["entity"]}/{sha(reaction)[:24]}'
+            owed.append(dict(id=key,kind='source-reaction',entity=reaction['entity'],shot=sid,rate=rate,frames=[fa,fb],native=[lo,hi],why='independently establish source cause, actual perception and individual reaction, including unresolved or offscreen source state; no invented response',source_scope=reaction,source_scope_sha256=sha(reaction)))
         for beat in sorted(bt):new('beat',beat,'this shot communicates the source story beat and its intent')
         new('world-and-effects',sid,'background actors, props, lighting, wind, clothing, leaves, dust and environment remain coherent')
         new('camera',sid,'composition, scale, depth, movement, framing, eyeline and intentional shot')
@@ -128,7 +161,7 @@ def gate(c,family,rule):
         rate=next((o.get('fps') for st in c.project.get('stages',[]) for o in st.get('makes',[]) if o['id']==c.id),None)
         need(type(rate) is int,'film has no explicit exact rate in project')
         E=scope(by['plan-2'][0],by['shots-1'][0],by['render-1'][0],by['motion-3'][0],rate)
-        wanted={'sequence':{'actor-continuity','prop-continuity','action','cut-continuity'},'shot':{'anatomy-identity','beat','world-and-effects','camera','source-coverage'}}[family]
+        wanted={'sequence':{'actor-continuity','prop-continuity','action','cut-continuity','actor-state-interval','prop-state-interval','source-reaction'},'shot':{'anatomy-identity','beat','world-and-effects','camera','source-coverage'}}[family]
         E=[x for x in E if x['kind'] in wanted];need(E,'no semantic obligations derived')
         import gateset,policy
         rv=policy.POLICY['gates']['film']['final-decoded']

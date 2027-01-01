@@ -2,7 +2,7 @@
 from film import semantic_review_jobs as J
 from world import state_gate as WG
 from pathlib import Path
-RULES='semantic-jobs-record-1'
+RULES='semantic-jobs-record-2'
 KIND='semantic-review-job-set'
 def need(x,msg):
     if not x:raise ValueError(msg)
@@ -34,7 +34,7 @@ def gate(c):
             return [row('SJR-01','NEEDS REVIEW','expected scope only; exact current decoded film witness absent','declared')]
         return [row('SJR-01','PASS','current complete independent technical decoded film witness and question roster reproduced','measured'),row('SJR-02','NEEDS REVIEW','actual semantic visual response and reviewer authority separate; no provider dispatch','declared')]
     except (Exception,SystemExit) as e:return [row('SJR-01','FAIL',e,'measured')]
-REGISTRY=[dict(id=i,family='semantic-jobs-record',purpose=p,applies_to=['studio'],inputs=['film','semantic-review-jobs-1'],unit='item',tolerance='exact independent decoder witness and selected current film review scope',tolerance_source='current registered frame/part/cut and decoded identity',department='visual-qc',severity='blocking',checker='film/semantic_jobs_record.py:gate',controls=[],no_control_reason='actual decoded film and reviewer unavailable under code-only owner hold',faults=['semantic_jobs_record:test_no_film_or_guard_only','semantic_jobs_record:test_current_missing_witness_stays_hold']) for i,p in [('SJR-01','current exact technical decode scope only'),('SJR-02','actual semantic review still required')]]
+REGISTRY=[dict(id=i,family='semantic-jobs-record',purpose=p,applies_to=['studio'],inputs=['film','semantic-review-jobs-2'],unit='item',tolerance='exact independent decoder witness and selected current film review scope',tolerance_source='current registered frame/part/cut and decoded identity',department='visual-qc',severity='blocking',checker='film/semantic_jobs_record.py:gate',controls=[],no_control_reason='actual decoded film and reviewer unavailable under code-only owner hold',faults=['semantic_jobs_record:test_no_film_or_guard_only','semantic_jobs_record:test_current_missing_witness_stays_hold']) for i,p in [('SJR-01','current exact technical decode scope only'),('SJR-02','actual semantic review still required')]]
 
 # Queue acceptance is a separate current independent reviewer action, not a
 # visual PASS or an external/model dispatch. No source is sent by this module.
