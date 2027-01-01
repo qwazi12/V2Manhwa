@@ -153,6 +153,8 @@ SUITES = {
     'typed_story_native_candidate':'regress/typed_story_native_candidate.py',
     'typed_story_scene_jobs':'regress/typed_story_scene_jobs.py',
     'typed_story_scene_join':'regress/typed_story_scene_join.py',
+    'source_scene_sound_record':'regress/source_scene_sound_record.py',
+    'source_scene_sound_join':'regress/source_scene_sound_join.py',
     'department_seat_conditional':'regress/department_seat_conditional.py','department_turn_conditional':'regress/department_turn_conditional.py','department_work_roster':'regress/department_work_roster.py',
     'review_retake':'regress/review_retake.py',
     'ci_source_cache':'regress/ci_source_cache.py',

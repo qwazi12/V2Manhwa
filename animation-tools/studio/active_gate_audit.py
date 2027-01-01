@@ -43,6 +43,7 @@ LOCALIZED={
     'typed-story-native-candidate/typed-story-native-candidate':('plan/story_scene_native_candidate.py',('TSN-01','TSN-02')),
     'hand-point-proof/hand-point':('motion/hand_point_record.py','POINT-01'),
     'typed-story-scene-jobs/typed-story-scene-jobs':('plan/story_scene_jobs_record.py',('TSJ-01','TSJ-02')),
+    'typed-story-scene-sound-work/typed-story-scene-sound-work':('finish/source_scene_sound_record.py',('TSSW-01','TSSW-02')),
     'typed-story-scene-join/typed-story-scene-join':('plan/story_scene_join_record.py',('TSC-01','TSC-02')),
     'environment-light-design/physical-light':('render/environment_light_calibration.py','ELC-01'),
     'finite-fracture-candidate/finite-fracture':('world/finite_fracture.py',('FINITE-FRACTURE-01','FINITE-FRACTURE-02')),
