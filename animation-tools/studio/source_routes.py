@@ -3,7 +3,7 @@ from pathlib import Path
 from world import state_gate as WG
 from motion import worker as W
 CSR_RULE='chapter-source-record-1'
-DJ_RULE='design-job-set-5'
+DJ_RULE='design-job-set-6'
 DAJ_RULE='design-art-jobs-2'
 DAC_RULE='design-art-candidate-set-2'
 DRS_RULE='design-return-source-1'
@@ -11,6 +11,9 @@ DAR_RULE='design-raw-provenance-1'
 DCP_RULE='design-art-candidate-pack-1'
 PLAN_RULE='chapter-plan-source-record-1'
 OSR_RULE='original-story-source-record-1'
+ODI_RULE='original-design-intent-1'
+ODI_OWNER='original-design-authority'
+ODI_OWNER_RULE='owner-original-design-intent-1'
 CDO_RULE='character-design-observation-1'
 CDR_RULE='character-sheet-recipe-1'
 CDA_RULE='candidate-design-adoption-1'
@@ -44,6 +47,10 @@ def design_candidate_pack_gate(c):
     from assets import design_returns as DR
     need(DR.PACK_FORMAT==DCP_RULE,'design pack rule drift')
     return DR.pack_gate(c)
+def original_design_intent_gate(c):
+    from assets import original_authoring as OA
+    need((OA.RULES,OA.OWNER_GATE,OA.OWNER_RULE)==(ODI_RULE,ODI_OWNER,ODI_OWNER_RULE),'original authoring rule drift')
+    return OA.gate(c)
 def original_source_gate(c):
     from series import original_source_record as OS
     need(OS.RULES==OSR_RULE,'original source rule drift')
