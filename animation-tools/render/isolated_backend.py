@@ -140,6 +140,8 @@ class Supervisor:
         need(rec==self.records and d==self.d and d['request']['id']==request and d['ledger']['id']==ledger and p==safe_path(exe) and d['executable']['sha256']==exe_sha,'isolated exact backend/request/ledger changed')
         return again
     def invoke(self,argv,env,job,out,runtime,size,timeout):
+        from studio import media_authority as MA
+        MA.active('candidate')
         need(type(timeout) in (float,int) and 0<timeout<=1800,'isolated timeout invalid')
         m=Manifest(self.c.m.path,project=self.c.m.project,trust=self.c.m.trust)
         self.verify_current(m,self.d['request']['id'],self.d['ledger']['id'],self.exe,self.d['executable']['sha256'])
@@ -158,6 +160,7 @@ class Supervisor:
         # actual reaping. No host HOME/credentials/network fallback.
         stdout=runtime/'stdout';stderr=runtime/'stderr';beg=time.monotonic();killed=False
         with stdout.open('xb') as so,stderr.open('xb') as se:
+            MA.active('candidate')
             proc=subprocess.Popen(command,cwd=private,env=env2,stdin=subprocess.DEVNULL,stdout=so,stderr=se,shell=False,start_new_session=True,close_fds=True)
             try:
                 while proc.poll() is None:
@@ -175,6 +178,7 @@ class Supervisor:
                     proc.wait(timeout=5)
         need(not killed and proc.returncode is not None,'isolated process deadline/output cap; no publish')
         need(P.sha(pp.read_bytes())==P.sha(pol.encode()) and copied_tree(job)==before,'readonly job/profile changed')
+        MA.active('candidate')
         self.verify_current(Manifest(m.path,project=m.project,trust=m.trust),self.d['request']['id'],self.d['ledger']['id'],self.exe,self.d['executable']['sha256'])
         sb=P.safe_bytes(stdout,MAX_LOG);eb=P.safe_bytes(stderr,MAX_LOG)
         self.invocations.append(dict(policy_sha256=P.sha(pol.encode()),command_sha256=PC.digest(command),job_sha256=PC.digest(before),stdout_sha256=P.sha(sb),stderr_sha256=P.sha(eb),returncode=proc.returncode,group_reaped=True))
