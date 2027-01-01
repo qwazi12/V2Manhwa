@@ -57,6 +57,25 @@ class Tests(unittest.TestCase):
             elif fault=='missing-witness':x=[]
             else:q['stages'][0]['inputs'].remove('actor-plan');q['stages'][0]['guard_inputs']=['actor-plan']
             _,b,c=N.current(m,q,pack,g,self.reg,policy,x);self.assertEqual((b,c),({},{}))
+    def test_exact_read_source_event_scope_and_missing_native_link(self):
+        # Actual independently parsed source plan; the native state rows in
+        # this test are synthetic expectation controls, not measured response.
+        from plan import schema as X,planner as PP
+        _,_,P=source('In a garden, a sailor waits. The wind gusts. The sailor looks.');V=X.View(P);a,who,role,verbs,can=next(iter(PP.owes(V)));r=V.A[next(q['by'] for q in P['reactions'] if q['to']==a['id'] and q['actor']==who and q['role']==role)]
+        self.assertEqual(a['role'],'told');self.assertEqual(r['role'],'told');scale=10;n=V.N*scale+1;lo,hi=V.T[a['id']]['f'];window=[(lo+X.REACTION)*scale,min(V.N,hi+X.ANSWER)*scale];eid='event-'+a['id'];resp=dict(actor=who,window=window,action=PW.VERB[r['verb']],behavior=PW.BEHAVIOR[r['verb']]);event=dict(id=eid,i=[lo*scale,hi*scale],source='plan action '+a['id']+' '+X.sha(a),responses=[resp]);B={'events':[event]}
+        start=V.T[r['id']]['f'][0]*scale;stop=min(window[1]+1,V.T[r['id']]['f'][1]*scale);self.assertLess(start,stop)
+        model=dict(life={who:[True]*n},states={who:[dict(action=resp['action'] if start<=k<stop else 'idle',responds_to=[eid] if start<=k<stop else []) for k in range(n)]})
+        q=N.exact_response(P,B,model,n);self.assertEqual(q[eid,who]['units'],set(range(start,stop)))
+        self.assertEqual(q[eid,who]['scope']['event_id'],eid)
+        for fault in ('event','source','window','behavior','gap','onset'):
+            b,z=copy.deepcopy(B),copy.deepcopy(model)
+            if fault=='event':b['events'][0]['id']='foreign'
+            elif fault=='source':b['events'][0]['source']='unbound source event'
+            elif fault=='window':b['events'][0]['responses'][0]['window'][0]+=1
+            elif fault=='behavior':b['events'][0]['responses'][0]['behavior']='ignore'
+            elif fault=='gap':z['states'][who][(start+stop)//2]['responds_to']=[]
+            else:z['states'][who][start]['responds_to']=[]
+            self.assertEqual(N.exact_response(P,b,z,n),{},fault)
     def test_actual_numeric_reaction_metadata_not_inferred_from_words(self):
         from f6_actor_state import fixture,mark_event,run
         m,p=fixture();mark_event(m,p);f=next(q for q in run(m,p) if q['rule']=='ACT-03' and q['verdict']=='PASS');e=p['events'][0]
