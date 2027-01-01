@@ -16,7 +16,7 @@ import sound_worker as SW
 from manifest import Manifest
 from rendered import finding
 from world import state_gate as WG
-RULES='local-sfx-package-5';PCM_RULES='local-sfx-pcm-4';LISTEN_RULES='local-sfx-package-listening-5';MASTER_RULES='local-sfx-master-5'
+RULES='local-sfx-package-5';PCM_RULES='local-sfx-pcm-4';LISTEN_RULES='local-sfx-package-listening-6';MASTER_RULES='local-sfx-master-6'
 REPORT='local-sfx-stem-report';PCM='local-sfx-stem-pcm';MASTER='local-sfx-master'
 COMMAND='finish/local_sfx_package.py'
 BASE='sound/local-stems/'
@@ -166,22 +166,12 @@ def listening_gate(c):
 
 def independent_listening(m,rid,*,replayed_rows=None):
     from gateset import witness_rows
-    import signer as SG
     a=m.d['artifacts'][rid];v=m.verdict(rid,'listening',LISTEN_RULES)
     rows=witness_rows(m,rid,a['version'],a['fp'],'listening',LISTEN_RULES) if replayed_rows is None else replayed_rows
     # A separate final decoder can supply independently rederived canonical
     # rows only after exact comparison with the actual current gate record.
     if replayed_rows is not None:need(v is not None and same(replayed_rows,v['evidence']),'independent replay differs from current listening gate')
-    need(rows and v and any(x['rule']=='LSL-01' and x['verdict']=='PASS' for x in rows) and not any(x['verdict']=='FAIL' or x['rule']=='LSL-03' for x in rows),'current complete postmix machine/listening scope missing')
-    found=[x for x in rows if x['rule']=='LSL-02' and x['verdict']=='NEEDS REVIEW'];need(len(found)==1,'exact independent postmix listening finding missing')
-    e=found[0];roles=json.loads((m.trust/'roles.json').read_text())
-    ok=[]
-    for r in m.d['resolutions']:
-        if (r['artifact'],r['gate'],r['version'],r['fp'],r['rule_version'],r['finding'])!=(rid,'listening',a['version'],a['fp'],LISTEN_RULES,e['finding']):continue
-        if roles.get(r['by'])!='reviewer':continue
-        if m._signed(r,'reviewer',action='resolve',i=rid,gate='listening',rule_version=LISTEN_RULES,finding=e['finding'],decision='resolved',evidence=dict(reason=r.get('reason'),evidence=r.get('evidence')))=='':
-            ok.append(dict(signer=r['by'],event=r['event'],finding=r['finding'],key_id=r['key_id']))
-    need(len(ok)==1,'one actual independently enrolled reviewer postmix decision required');return ok[0]
+    return SM.independent_resolution(m,rid,LISTEN_RULES,rows,'LSL-01','LSL-02')
 def master_data(c,m,rid):
     live,P,R,st,pid=current_report(m,rid)
     need(not R['unresolved_editorial'],'unresolved source/editorial obligations cannot be waived by listening')
@@ -251,5 +241,5 @@ def run_master(m,root,project,selected,guards=(),output=None,*,declared=None,cod
     except Exception:
         MC.cleanup_exact(p,q,SM.sha(raw));raise
     return dict(format=RULES,mode='local-master',authority='STAGED_LOCAL_SOURCE_MASTER_ONLY',release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),outputs=outs,requires_gate=MASTER_RULES,production_approved=False)
-REGISTRY=[dict(id=i,family='local-sfx-package',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/local_sfx_package.py:'+g,inputs=['local-sfx-mix-plan-1','local-sfx-source',REPORT+'-1',PCM],unit='stereo sample range',tolerance='exact source PCM slices and sample clock; rights/listening independent',tolerance_source='source bytes and registered current local mix intent',severity='review' if i=='LSL-02' else 'blocking',controls=['local_sfx_package:test_exact_numeric'],faults=['local_sfx_package:test_wrong_numeric','local_sfx_package:test_cancelled_clipped_source_and_silent_cue','local_sfx_package:test_conflicting_reused_asset_identity']) for i,p,g in [('LSP-01','exact individual local PCM source replay','pcm_gate'),('LSR-01','exact local stem package and common mix','report_gate'),('LSL-01','exact current local mix listening scope','listening_gate'),('LSL-02','independent postmix listening exact PCM','listening_gate'),('LSL-03','unresolved source editorial conditions cannot be waived','listening_gate'),('LSM-01','current independently accepted local-source internal master','master_gate')]]
+REGISTRY=[dict(id=i,family='local-sfx-package',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/local_sfx_package.py:'+g,inputs=['local-sfx-mix-plan-1','local-sfx-source',REPORT+'-1',PCM],unit='stereo sample range',tolerance='exact source PCM slices and sample clock; rights/listening independent',tolerance_source='source bytes and registered current local mix intent',severity='review' if i=='LSL-02' else 'blocking',controls=['local_sfx_package:test_exact_numeric']+(['sound_master:test_independent_listening_signed_identity'] if i in ('LSL-02','LSM-01') else []),faults=(['sound_master:test_independent_listening_signed_identity'] if i in ('LSL-02','LSM-01') else [])+['local_sfx_package:test_wrong_numeric','local_sfx_package:test_cancelled_clipped_source_and_silent_cue','local_sfx_package:test_conflicting_reused_asset_identity']) for i,p,g in [('LSP-01','exact individual local PCM source replay','pcm_gate'),('LSR-01','exact local stem package and common mix','report_gate'),('LSL-01','exact current local mix listening scope','listening_gate'),('LSL-02','independent postmix listening exact PCM','listening_gate'),('LSL-03','unresolved source editorial conditions cannot be waived','listening_gate'),('LSM-01','current independently accepted local-source internal master','master_gate')]]
 if __name__=='__main__':raise SystemExit('trusted in-process local sound packaging only; no standalone media execution')

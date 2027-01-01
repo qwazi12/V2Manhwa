@@ -138,6 +138,48 @@ class Cases(unittest.TestCase):
         for fault in ('timing','cue','onset','pcm','scope','foreign','no-report','route','readback'):
             with self.subTest(fault=fault):self.assertEqual(self._handoff(fault=fault)[0]['verdict'],'NEEDS REVIEW')
         self.assertEqual(self._handoff('unknown')[0]['verdict'],'NEEDS REVIEW')
+    def test_independent_listening_signed_identity(self):
+        """Actual throwaway source and per-finding signatures; only inert
+        JSON and numerical scope metadata, never listening or audio."""
+        from finish import sound_master as M,local_sfx_package as L
+        import gateset as GS,signer as SG,keys
+        from manifest import Manifest
+        for local in (False,True):
+            for case in ('reviewer','owner','owner-key-alias','stale'):
+                with self.subTest(local=local,case=case),tempfile.TemporaryDirectory() as t:
+                    root=Path(t).resolve();proj=root/'project';proj.mkdir()
+                    trust,people=keys.make(root/'test',{'source-test':'owner','review-test':'reviewer'})
+                    owner=people['source-test'];review=people['review-test']
+                    if case=='owner-key-alias':
+                        lines=(trust/'allowed_signers').read_text().splitlines()
+                        (trust/'allowed_signers').write_text('\n'.join(lines+[lines[0].replace('source-test','alias-test',1)])+'\n')
+                        roles=__import__('json').loads((trust/'roles.json').read_text());roles['alias-test']='reviewer';(trust/'roles.json').write_text(__import__('json').dumps(roles))
+                        review=SG.Signer(owner.key,'alias-test')
+                    m=Manifest(proj/'manifest.json',project='inert listening fixture',trust=trust)
+                    (proj/'source.json').write_text('{}');m.register('src','data','source.json')
+                    m.source('original synthetic metadata',True,by=owner)
+                    (proj/'report.json').write_text('{}')
+                    kind=L.REPORT if local else 'sound-worker-report';rv=L.LISTEN_RULES if local else M.LISTEN_RULES
+                    m.register('report',kind,'report.json',parents=['src'])
+                    D=dict(clock=dict(samples_per_channel=48000),pcm=dict(pcm_sha256={'mix':'a'*64,'voice':'b'*64,'effects':'c'*64}),cue_scope=[dict(id='step')],voice_slots=[])
+                    if local:
+                        raw=[M._f('SML-01','PASS','inert scope',D),M._f('SML-02','NEEDS REVIEW','inert scope',D)]
+                        for f,no in zip(raw,('LSL-01','LSL-02')):
+                            f['rule']=no;f['evidence'].update(checker='finish/local_sfx_package.py',checker_version=rv,checker_sha256='')
+                    else:raw=M.listening_rows(D)
+                    rec=m.d['artifacts']['report'];files=GS.routed(kind,'listening')[1]
+                    rows=GS.shaped(raw,dict(artifact='report',version=rec['version'],fingerprint=rec['fp'],sha256=rec['sha256']),files[0],rv,allowed_checkers=files)
+                    m.record('report','listening','NEEDS REVIEW',rows,rv,tool='listening@'+GS.ident(files))
+                    v=m.verdict('report','listening',rv);rows=v['evidence']
+                    m.resolve('report','listening',rows[1]['finding'],owner if case=='owner' else review,'disposable metadata-only decision','synthetic scope only',rv)
+                    # Generic reviewer role intentionally allows owner.
+                    self.assertFalse(m.findings('report','listening',rule_version=rv))
+                    if case=='stale':
+                        (proj/'report.json').write_text('{"changed":true}');m.register('report',kind,'report.json',parents=['src'])
+                    call=(lambda:L.independent_listening(m,'report',replayed_rows=rows)) if local else (lambda:M.independent_listening(m,'report',D))
+                    if case=='reviewer':self.assertEqual(call()['signer'],'review-test')
+                    else:
+                        with self.assertRaises(ValueError):call()
     def test_unapproved_gate_no_pass(self):
         class M:d={'artifacts':{'master':{'kind':'other'}}}
         F=SM.gate(type('Ctx',(),{'m':M(),'id':'master'})());self.assertEqual(F[0]['verdict'],'FAIL')

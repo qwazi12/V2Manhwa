@@ -19,7 +19,7 @@ from motion3_clock import MotionClock
 from manifest import Manifest,gates_for,record_fingerprint,dependency_refs,_stable_source_sha
 import align as AL
 from finish import narrator_inputs as NI
-FORMAT='sound-master-1'; RULES=VERSION='sound-master-8'; LISTEN_RULES='sound-master-listening-8'; RATE=48000; MAX_N=RATE*900
+FORMAT='sound-master-1'; RULES=VERSION='sound-master-9'; LISTEN_RULES='sound-master-listening-9'; RATE=48000; MAX_N=RATE*900
 BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','report':'sound-worker-report','effects':'sound-worker-pcm','voice':'sound-worker-pcm','mix':'sound-worker-pcm','soundtrack':'soundtrack','audio_intent':'audio-intent'}
 NARR={'narration':'narration'}|{'narration_'+k:v for k,v in NI.KINDS.items()}
 class Refused(ValueError):pass
@@ -248,14 +248,57 @@ def listening_scope(m,report_id):
     if ids:security_closure(m,ids.values())
     return ids,D
 
+def listening_rows(D):
+    N=D['clock']['samples_per_channel'];return [_f('SML-01','PASS',f"Exact current registered sound sources and three PCM stems, {N} samples/channel, digest {D['pcm']['pcm_sha256']['mix']}",D),_f('SML-02','NEEDS REVIEW',f"Review full exact half-open stereo samples [0,{N}) at 48k; {len(D['cue_scope'])} exact cue dispositions {sha(enc(D['cue_scope']))}, voice slots {sha(enc(D['voice_slots']))}; mix/effects/voice identities {D['pcm']['pcm_sha256']}; independent listening and semantic synchronization, not automatic approval",D)]
+
 def listening_gate(c):
-    """Exact scoped independent listening obligation. No claimed audition.
-    An enrolled reviewer can resolve this finding only for these exact bytes.
-    Missing/failed/unresolved cue cannot become a listening waiver."""
+    """Exact scoped independent listening obligation; no claimed audition."""
     try:
-        ids,D=listening_scope(c.m,c.id)
-        N=D['clock']['samples_per_channel'];return [_f('SML-01','PASS',f"Exact current registered sound sources and three PCM stems, {N} samples/channel, digest {D['pcm']['pcm_sha256']['mix']}",D),_f('SML-02','NEEDS REVIEW',f"Review full exact half-open stereo samples [0,{N}) at 48k; {len(D['cue_scope'])} exact cue dispositions {sha(enc(D['cue_scope']))}, voice slots {sha(enc(D['voice_slots']))}; mix/effects/voice identities {D['pcm']['pcm_sha256']}; independent listening and semantic synchronization, not automatic approval",D)]
+        ids,D=listening_scope(c.m,c.id);return listening_rows(D)
     except Exception as e:return [_f('SML-01','FAIL',str(e)[:500])]
+
+def independent_resolution(m,rid,rv,rows,measurement_rule,review_rule):
+    """Require exact current canonical listening gate and one enrolled
+    reviewer distinct in both principal and signing key from source owner.
+    Generic reviewer-role resolution may include owners; it is insufficient.
+    Rows must come from a live independent replay/witness at the caller.
+    """
+    import signer as SG
+    from manifest import reviewable
+    stamp=SG.stamp(m.trust)
+    need(m.source_ok(),'current exact source owner approval required')
+    source=m.d['source'];owner=source.get('by');owner_key=source.get('key_id')
+    need(owner and owner_key,'missing exact source owner identity')
+    a=m.d['artifacts'][rid];v=m.verdict(rid,'listening',rv)
+    need(v and v['verdict']=='NEEDS REVIEW' and enc(rows)==enc(v['evidence']) and
+         [(x['rule'],x['verdict']) for x in rows]==[(measurement_rule,'PASS'),(review_rule,'NEEDS REVIEW')], 'current complete independent listening scope missing')
+    e=rows[1];need(reviewable(e) and not e.get('legacy'),'exact reviewable listening finding missing')
+    roles=json.loads((m.trust/'roles.json').read_text())
+    ok=[]
+    for r in m.d['resolutions']:
+        if (r['artifact'],r['gate'],r['version'],r['fp'],r['rule_version'],r['finding'])!=(rid,'listening',a['version'],a['fp'],rv,e['finding']):continue
+        if roles.get(r['by'])!='reviewer' or r['by']==owner or r['key_id']==owner_key:continue
+        if m._signed(r,'reviewer',action='resolve',i=rid,gate='listening',rule_version=rv,finding=e['finding'],decision='resolved',evidence=dict(reason=r.get('reason'),evidence=r.get('evidence')))=='':
+            ok.append(dict(signer=r['by'],event=r['event'],finding=r['finding'],key_id=r['key_id']))
+    need(len(ok)==1,'one actual independent reviewer distinct from source owner principal and key required')
+    current=Manifest(m.path,project=m.project,trust=m.trust)
+    need(current.d==m.d and current.source_ok() and SG.stamp(m.trust)==stamp,'source owner, review or trust changed during listening verification')
+    return ok[0]
+
+def independent_listening(m,rid,D):
+    """Canonical rederivation (not reliance on a recorded witness alone).
+    D has already been replayed from exact current report and PCM."""
+    import gateset as GS
+    from manifest import finding_id
+    a=m.d['artifacts'][rid];route=GS.routed(a['kind'],'listening')
+    need(route and route[0] is listening_gate,'current independent listening route missing')
+    files=route[1];need('finish/sound_master.py' in files,'listening route lacks exact checker')
+    rows=GS.shaped(listening_rows(D),dict(artifact=rid,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']),files[0],LISTEN_RULES,allowed_checkers=files,verified_transforms={})
+    for x in rows:
+        if x['verdict'] in ('FAIL','NEEDS REVIEW'):x['finding']=finding_id(x)
+    v=m.verdict(rid,'listening',LISTEN_RULES)
+    need(v and v.get('tool')==f'listening@{GS.ident(files)}','current exact listening checker missing/stale')
+    return independent_resolution(m,rid,LISTEN_RULES,rows,'SML-01','SML-02')
 
 def master_findings(m,policy,id):
     """Read current registered exact parents and approvals; independently
@@ -268,14 +311,14 @@ def master_findings(m,policy,id):
         q=m.d['artifacts'][ids['report']];need(gates_for(policy,q['kind'])[0].get('listening')==LISTEN_RULES,'exact independent listening gate missing/stale')
         for r in dependency_refs(a):need(not m.problems([r['id']],policy),'blocked/unapproved sound master selected or guard input '+r['id'])
         actual,_=_listening_ids(m,ids['report']);need(actual==ids,'master does not name exact independently rederived source report roles')
-        D=from_snapshot({i:_snap(m,i) for i in par},ids);need(enc(D)==enc(G),'sound master not exact current source/PCM replay');need(security_closure(m,[id])==before and m.source_ok(),'sound master sources/guards or source approval changed during replay');need(not m.problems([r['id'] for r in dependency_refs(a)],policy),'sound master selected/guard approval changed during replay');return [_f('SM-01','PASS',f"{D['clock']['samples_per_channel']} exact approved samples/channel at 48k, {len(D['cue_scope'])} causal cues and exact original voice/master lineage; internal only",D)]
+        D=from_snapshot({i:_snap(m,i) for i in par},ids);need(enc(D)==enc(G),'sound master not exact current source/PCM replay');independent_listening(m,ids['report'],D);need(security_closure(m,[id])==before and m.source_ok(),'sound master sources/guards or source approval changed during replay');need(not m.problems([r['id'] for r in dependency_refs(a)],policy),'sound master selected/guard approval changed during replay');return [_f('SM-01','PASS',f"{D['clock']['samples_per_channel']} exact approved samples/channel at 48k, {len(D['cue_scope'])} causal cues and exact original voice/master lineage; internal only",D)]
     except Exception as e:return [_f('SM-01','FAIL',str(e)[:500])]
 
 def gate(c):
     import policy as PL
     return master_findings(c.m,PL.POLICY,c.id)
 
-REGISTRY=[dict(id='SM-01',family='sound-master',purpose='exact registered existing PCM, source cues and original narration after independent approval',applies_to=['studio'],inputs=['sound-master-1','sound-plan-2','sound-worker-report-1','soundtrack-1','motion-3'],unit='master',tolerance='exact source clock and PCM identity',tolerance_source='internal lossless master contract',department='sound',severity='blocking',checker='finish/sound_master.py:master_findings',controls=['sound_master:test_wordless_exact_control','sound_master:test_mock_descriptor_identity','sound_master:test_exact_authored_mix_requirements_metadata'],faults=['sound_master:test_exact_authored_mix_requirements_metadata','sound_master:test_unresolved_and_clock_faults','sound_master:test_missing_phantom_and_clipping_buffers','sound_master:test_unapproved_gate_no_pass']),dict(id='SML-01',family='sound-master',purpose='exact current existing sound stems and complete cue scope before listening',applies_to=['studio'],inputs=['sound-worker-report-1','soundtrack-1','PCM'],unit='listening scope',tolerance='exact sample/byte identity',tolerance_source='internal sound master contract',department='sound',severity='blocking',checker='finish/sound_master.py:listening_gate',controls=['sound_master:test_original_voice_exact_control'],faults=['sound_master:test_wordless_and_speech_overlap','sound_master:test_unresolved_and_clock_faults']),dict(id='SML-02',family='sound-master',purpose='independent full listening evidence for exact source PCM and cue scope',applies_to=['studio'],inputs=['sound-worker-report-1','soundtrack-1','PCM'],unit='listening scope',tolerance='signed exact scope',tolerance_source='independent reviewer requirement',department='sound',severity='review',checker='finish/sound_master.py:listening_gate',controls=['sound_master:test_listening_review_only'],faults=['sound_master:test_listening_unresolved_fail'])]
+REGISTRY=[dict(id='SM-01',family='sound-master',purpose='exact registered existing PCM, source cues and original narration after independent approval',applies_to=['studio'],inputs=['sound-master-1','sound-plan-2','sound-worker-report-1','soundtrack-1','motion-3'],unit='master',tolerance='exact source clock and PCM identity',tolerance_source='internal lossless master contract',department='sound',severity='blocking',checker='finish/sound_master.py:master_findings',controls=['sound_master:test_wordless_exact_control','sound_master:test_mock_descriptor_identity','sound_master:test_exact_authored_mix_requirements_metadata'],faults=['sound_master:test_exact_authored_mix_requirements_metadata','sound_master:test_unresolved_and_clock_faults','sound_master:test_missing_phantom_and_clipping_buffers','sound_master:test_unapproved_gate_no_pass']),dict(id='SML-01',family='sound-master',purpose='exact current existing sound stems and complete cue scope before listening',applies_to=['studio'],inputs=['sound-worker-report-1','soundtrack-1','PCM'],unit='listening scope',tolerance='exact sample/byte identity',tolerance_source='internal sound master contract',department='sound',severity='blocking',checker='finish/sound_master.py:listening_gate',controls=['sound_master:test_original_voice_exact_control'],faults=['sound_master:test_wordless_and_speech_overlap','sound_master:test_unresolved_and_clock_faults']),dict(id='SML-02',family='sound-master',purpose='independent full listening evidence for exact source PCM and cue scope',applies_to=['studio'],inputs=['sound-worker-report-1','soundtrack-1','PCM'],unit='listening scope',tolerance='signed exact scope',tolerance_source='independent reviewer requirement',department='sound',severity='review',checker='finish/sound_master.py:listening_gate',controls=['sound_master:test_listening_review_only','sound_master:test_independent_listening_signed_identity'],faults=['sound_master:test_listening_unresolved_fail','sound_master:test_independent_listening_signed_identity'])]
 
 if __name__=='__main__':
     try:
