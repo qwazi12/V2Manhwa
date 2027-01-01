@@ -62,6 +62,12 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(C.Refused):C.run_stems(x.m,R,x.project,x.sel,approved_media=flag)
             p.assert_not_called();w.assert_not_called()
         self.assertFalse(C.run_master(x.m,R,x.project,[])['release'])
+    def test_true_boolean_cannot_enter_actual_stems_or_direct_write(self):
+        x=self.x
+        with patch.object(C,'prepare') as p,patch.object(C.CW,'attempt_folder') as folder,patch.object(C.SW,'from_inputs') as compute:
+            with self.assertRaisesRegex(ValueError,'independently authorized current stage'):C.run_stems(None,None,None,[],approved_media=True)
+            with self.assertRaisesRegex(ValueError,'independently authorized current stage'):C.SW.write(None,None)
+            p.assert_not_called();folder.assert_not_called();compute.assert_not_called()
     def test_actual_selected_native_sound_metadata(self):
         x=self.x
         with patch.object(C.PC,'approved'):
@@ -85,7 +91,7 @@ class Tests(unittest.TestCase):
         self.assertFalse(list(p.iterdir()))
     def test_no_fake_stems_receipt_without_actual_files(self):
         x=self.x;p=x.attempt('mock-stems');tools={}
-        with patch.object(C.PC,'approved'),patch.object(C.MC,'tool_pins',return_value=tools),patch.object(C.SW.ST,'codec_scope',return_value=nullcontext()),patch.object(C.SW,'write',return_value={'status':'NEEDS REVIEW'}) as w:
+        with patch.object(C.MA,'active'),patch.object(C.PC,'approved'),patch.object(C.MC,'tool_pins',return_value=tools),patch.object(C.SW.ST,'codec_scope',return_value=nullcontext()),patch.object(C.SW,'write',return_value={'status':'NEEDS REVIEW'}) as w:
             with self.assertRaisesRegex(C.Refused,'staged sound package'):C.run_stems(x.m,R,x.project,x.sel,x.guards,p,declared=x.worker_decl,approved_media=True,tools=tools)
             w.assert_called_once()
         self.assertFalse(any(p.rglob('*.wav')))
@@ -97,7 +103,7 @@ class Tests(unittest.TestCase):
         snap=C.SW._snapshot(SimpleNamespace(m=x.m,id='report'))
         self.assertEqual(set(snap),set(x.noncode)|{x.code[1]})
         p=x.attempt('guarded-code')
-        with patch.object(C.PC,'approved'),patch.object(C.MC,'tool_pins',return_value={}),patch.object(C.SW.ST,'codec_scope',return_value=nullcontext()),patch.object(C.SW,'write',return_value={}) as w:
+        with patch.object(C.MA,'active'),patch.object(C.PC,'approved'),patch.object(C.MC,'tool_pins',return_value={}),patch.object(C.SW.ST,'codec_scope',return_value=nullcontext()),patch.object(C.SW,'write',return_value={}) as w:
             with self.assertRaisesRegex(C.Refused,'staged sound package'):C.run_stems(x.m,R,x.project,x.noncode,guard,p,declared=x.worker_decl,approved_media=True,tools={})
             self.assertEqual(set(w.call_args.args[0]),set(snap))
     def test_pinned_codec_paths_deadline_and_timeout(self):

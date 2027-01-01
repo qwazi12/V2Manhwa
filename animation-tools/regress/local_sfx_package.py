@@ -41,5 +41,7 @@ class Tests(unittest.TestCase):
     def test_no_media_boundary(self):
         with patch.object(P,'prepare') as pre,patch.object(P.SW,'wav_bytes') as writer:
             with self.assertRaisesRegex(ValueError,'build-only'):P.run_stems(None,None,None,[],approved_media=False)
+            with self.assertRaisesRegex(ValueError,'independently authorized current stage'):P.run_stems(None,None,None,[],approved_media=True)
+            with self.assertRaisesRegex(ValueError,'independently authorized current stage'):L.execute_authorized(None,None,None,approved_media=True)
             self.assertFalse(P.run_master(None,None,None,[])['release']);pre.assert_not_called();writer.assert_not_called()
 if __name__=='__main__':unittest.main()

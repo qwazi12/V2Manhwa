@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 for d in (ROOT,ROOT/'studio',ROOT/'film',ROOT/'finish'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
+from studio import media_authority as MA
 from finish import production_cel_worker as CW,production_cels as PC,sound_master as SM
 import mux_coordinator as MC
 import sound_worker as SW
@@ -134,6 +135,7 @@ def readback_stems(p,L,R,rec,selected,P,M,ids):
     return outputs,N
 def run_stems(m,root,project,selected,guards=(),output=None,*,declared=None,approved_media=False,tools=None,timeout=1800):
     need(approved_media is True,'code-only hold: actual nonmusical sound generation not authorized')
+    MA.active('sound-stems')
     need(type(timeout) in (int,float) and math.isfinite(timeout) and 0<timeout<=1800,'invalid trusted sound timeout')
     p=CW.attempt_folder(m,output);live,c,rec,ids,P,M,L,s=prepare(m,root,project,selected,guards,declared,'sound-stems')
     limit=s.get('timeout',1800);need(type(limit) in (int,float) and math.isfinite(limit) and limit>0,'invalid stage sound time limit');deadline=time.monotonic()+min(timeout,limit)

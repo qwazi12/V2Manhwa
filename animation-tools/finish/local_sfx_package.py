@@ -9,6 +9,7 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 for d in (ROOT,ROOT/'finish',ROOT/'studio',ROOT/'film',ROOT/'gates'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
+from studio import media_authority as MA
 from finish import local_sfx_mix as L,sound_master as SM,production_cel_worker as CW,production_cels as PC,sound_coordinator as SC
 import mux_coordinator as MC
 import sound_worker as SW
@@ -179,6 +180,7 @@ def prepare(m,root,project,selected,guards,output,declared,mode):
 def run_stems(m,root,project,selected,guards=(),output=None,*,declared=None,approved_media=False):
     """Future owner-approved media route only. Not invoked by metadata tests."""
     need(approved_media is True,'build-only hold: no local sound stem materialization')
+    MA.active('local-stems')
     p,m,c,rec,s,L0=prepare(m,root,project,selected,guards,output,declared,'local-stems');roles=[i for i in selected if rec[i][1]['kind']!='code'];need(len(roles)==1 and rec[roles[0]][1]['kind']==L.KIND,'one exact direct local mix intent required');pid=roles[0]
     P,b,rev=exact_plan(m,pid);need(not P['unresolved_editorial'],'unresolved editorial work blocks actual local production')
     out=SW.compute_local(c,m,pid,approved_media=True)

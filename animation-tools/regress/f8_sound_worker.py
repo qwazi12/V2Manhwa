@@ -50,12 +50,17 @@ class Cases(unittest.TestCase):
         M,S,W,C,pin,wind,P,A=fixture();self.assertRaises(SW.Refused,SW.compute,P,M,S,'0'*64,wind,{},A)
     def test_no_implicit_calm(self):
         M,S,W,C,pin,wind,P,A=fixture();P=SW.SP.build(M,S,None,{},SW.sha(SW.enc(M)));self.assertRaises(SW.Refused,SW.compute,P,M,S,SW.sha(SW.enc(M)),None,{},A)
-    def test_runner_snapshot_and_gate(self):
+    def test_standalone_build_retired(self):
+        # Former standalone integration test produced WAVs directly. That
+        # entry path is retired; verify immediate refusal before reading the
+        # alleged snapshot or creating any output, even for old CLI shape.
+        import runpy
+        from unittest.mock import patch
         with tempfile.TemporaryDirectory() as d:
-            base=Path(d).resolve();m,D=snapshot(base);ip=base/'inputs.json';ip.write_bytes(SW.enc(D));out=base/'attempt';out.mkdir();p=subprocess.run([sys.executable,str(SW.HERE/'sound_worker.py'),'build',str(ip),str(out)],capture_output=True,text=True,timeout=60);self.assertEqual(p.returncode,0,p.stdout+p.stderr);r=json.loads((out/'sound-worker-report.json').read_text());self.assertEqual(r['samples_per_channel'],96000);self.assertIn('SND-01',{f['rule'] for f in r['soundtrack_findings']});self.assertNotEqual(r['status'],'PASS')
-            for kind,name in [('sound-worker-pcm','effects.wav'),('sound-worker-report','sound-worker-report.json')]:
-                id=name.split('.')[0];m.register(id,kind,str((out/name).relative_to(base)),parents=list(D));c=GS.Ctx(base,{},m.file(id),None,m,id);F=SW.pcm_gate(c) if kind.endswith('pcm') else SW.gate(c);self.assertEqual(F[0]['verdict'],'PASS',F)
-            b=out/'effects.wav';b.write_bytes(b.read_bytes()[:-1]);self.assertEqual(SW.gate(c)[0]['verdict'],'FAIL')
+            p=Path(d);never=p/'missing-snapshot.json';out=p/'never'
+            with patch.object(sys,'argv',[str(SW.HERE/'sound_worker.py'),'build',str(never),str(out)]),self.assertRaisesRegex(SystemExit,'Standalone sound build is retired'):
+                runpy.run_path(str(SW.HERE/'sound_worker.py'),run_name='__main__')
+            self.assertFalse(never.exists());self.assertFalse(out.exists())
     def test_real_runner_code_closure_input(self):
         with tempfile.TemporaryDirectory() as d:
             base=Path(d).resolve();m,D=snapshot(base);p=base/'worker.py';p.write_text('# synthetic closure input, not executed');a=m.register('code','code','worker.py');D['code']=dict(path=str(p),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind='code',parents=[]);self.assertEqual(SW.from_inputs(D)[1]['samples_per_channel'],96000)

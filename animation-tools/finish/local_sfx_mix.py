@@ -13,6 +13,7 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 for d in (ROOT,ROOT/'finish',ROOT/'studio'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
+from studio import media_authority as MA
 from finish import sound_assets as A,sound_master as SM,sound_editorial as E
 from world import state_gate as WG
 from manifest import Manifest
@@ -163,6 +164,7 @@ REGISTRY=[dict(id=i,family='local-sfx-mix',department='sound',purpose=p,applies_
 
 def execute_authorized(c,m,plan_id,*,approved_media=False):
     need(approved_media is True,'owner build-only hold; local mix execution not authorized')
+    MA.active('local-stems')
     # A metadata draft or unresolved review may never enter the actual worker.
     # Normal runner must provide its fresh independent production witnesses.
     from finish import production_cels as PC
