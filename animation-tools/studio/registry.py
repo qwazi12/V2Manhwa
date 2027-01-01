@@ -290,6 +290,7 @@ SUITES = {
     'sound_contact_owner':'regress/sound_contact_owner.py',
     'f5_passive_placement':'regress/f5_passive_placement.py',
     'f5_source_population':'regress/f5_source_population.py',
+    'f6_population_preflight':'regress/f6_population_preflight.py',
     'f_observer_legacy_scope':'regress/f_observer_legacy_scope.py',
     'f5_reaction_source':'regress/f5_reaction_source.py',
     'f_scene_design_adoption':'regress/f_scene_design_adoption.py',

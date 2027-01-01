@@ -771,6 +771,8 @@ for _gate_map in ROUTES.values():
             _files.append('plan/reaction_source.py')
         if any(x in _files for x in ('plan/story.py','plan/readings.py','plan/planner.py','plan/schema.py','plan/continuity_obligations.py','motion/source_performance.py','world/continuity_compile.py','motion/layout.py','motion/stage.py')) and 'plan/source_population.py' not in _files:
             _files.append('plan/source_population.py')
+        if any(x in _files for x in ('motion/layout.py','motion/stage.py','motion/worker.py')) and 'motion/population_preflight.py' not in _files:
+            _files.append('motion/population_preflight.py')
         if any(x in _files for x in ('assets/original_authoring.py','assets/design_dispatch.py','assets/design_adoption.py','assets/component_jobs.py','assets/scene_design_intent_worker.py')) and 'series/scene_asset_source.py' not in _files:
             _files.append('series/scene_asset_source.py')
         if any(x in _files for x in ('render/native_layer_provenance.py','render/native_render_acquisition.py','render/optical_parts.py','render/ordinary_prop_scene_bridge.py','gates/rendered.py')) and 'render/actor_material_palette.py' not in _files:
