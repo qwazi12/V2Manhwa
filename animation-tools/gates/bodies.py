@@ -251,7 +251,25 @@ def after_the_clock(check, registry):
         why = bad[0]['observed'] if bad else 'the clock was not judged'
         return [finding(r['id'], 'FAIL', c.id, f'not judged: the clock of this movement does not pass TMP-01 ({why})'[:240], [], ['every sample'], 'sample', expected=r['purpose']) for r in registry]
     return gate
-g_support, g_grasp = after_the_clock(support.check, support.REGISTRY), after_the_clock(grasp.check, grasp.REGISTRY)
+g_grasp = after_the_clock(grasp.check, grasp.REGISTRY)
+_plain_support = after_the_clock(support.check, support.REGISTRY)
+def g_support(c):
+    rows=_plain_support(c)
+    if any(f['verdict']=='FAIL' for f in rows):return rows
+    # Optional explicit exact pre-motion guard-only source calibration. No
+    # raw bool/producer claim or copied signature can authorize a replacement.
+    a=c.m.d['artifacts'].get(c.id,{}) if c.m is not None else {}
+    if not a.get('guard_parents'):return rows
+    from world import prop_calibration as PCAL
+    try:
+        authority=PCAL.live_review(c)
+        if authority is None:return rows
+        return checked_motion(c,lambda d,base:PCAL.adjudicate(c,d,base,rows,authority))
+    except PCAL.Hold as e:
+        return rows+[dict(finding('SUP-11','NEEDS REVIEW',c.id,str(e)[:200],[],['independent calibrated force scope'],'item'),evidence=dict(kind='declared',source='independent calibrated source work order'))]
+    except (Exception,SystemExit) as e:
+        return rows+[finding('SUP-11','FAIL',c.id,'invalid independent calibrated force proof: '+str(e)[:160],[],['independent calibrated force scope'],'item')]
+
 
 
 def bound(c):

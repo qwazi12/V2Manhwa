@@ -131,6 +131,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('approved-adaptive-constraints','layout','approved-adaptive-constraints',direct=('adaptive-geometry-review','plan',*rigs),guards=tuple(arts),workers=('motion/layout_approved.py',))
         r('layout','layout','metric-layout',direct=('approved-adaptive-constraints','plan',*rigs),guards=tuple(arts),anc=(*arts,*reuse_anc),workers=('motion/layout_approved.py',))
     else:r('layout','layout','metric-layout',direct=('plan',*rigs),anc=(*arts,*reuse_anc),workers=('motion/layout.py','studio/project_factory.py'))
+    # Independent pre-motion material/force source is optional; missing evidence stays held.
+    r('prop-force-calibration-inputs','world','data',mode='source',many=True,optional=True)
+    r('prop-force-work-order','world','report',direct=('plan','stage',*rigs),mode='diagnostic',optional=True,workers=('world/prop_calibration.py',))
     if native:
         r('native-segment-model','motion','data',mode='supplied')
         r('stage','layout','stage',direct=('plan','layout'),workers=('motion/approved_native.py',))
@@ -138,7 +141,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('camera','camera','camera',direct=('plan','stage','motion',*rigs),guards=tuple(arts),workers=('motion/approved_native.py',))
     else:
         r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))
-        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles),anc=(*arts,*reuse_anc),workers=('motion/worker.py',))
+        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles),anc=(*arts,*reuse_anc),guards=('prop-force-calibration-inputs',),workers=('motion/worker.py',))
         r('camera','camera','camera',direct=('plan','stage','motion'),workers=('motion/worker.py',))
     # Source proof ledgers are many: world, wind, background, materials. Each
     # actual typed source gate verifies its own exact ledger, not this count.

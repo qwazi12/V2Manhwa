@@ -35,7 +35,7 @@ import grasp, temporal as T
 from convex_solid import Solid
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-9'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-10'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -366,6 +366,7 @@ def solid_grips(M,K):
              grasp.only(M,i),grasp.only(M,i),at=(int(miss[0]),int(miss[-1])) if miss.size else None,about=n+' material grip'))
         R.append(finding(M,'SUP-11','NEEDS REVIEW',entity,'grip force, friction and pressure calibrated at the actual material contact',
              'rigid grip geometry cannot establish normal pressure, friction, tissue compliance or force capacity; exact independent calibration not supplied',None,grasp.only(M,i),about=n+' prop wrench',kind='proxy'))
+        R[-1].update(calibration_lane='rigid-prop-pressure',calibration_contact=n)
     return R
 
 
@@ -446,6 +447,7 @@ def supported_material_lifecycle(M,K):
                 result=PTG.verify(M,K,c,r,support=sys.modules[__name__])
                 R.append(say('PASS',f"coupled actual prop/holder native wrench feasible at {result['ticks']} ticks; hand max {result['max_hand_force_N']:.3f} N"))
                 R.append(finding(M,'SUP-11','NEEDS REVIEW',entity,'independent real material/hand and angular momentum calibration','numeric bounded wrench witness only; calibrated source authority and full articulated angular dynamics not independently established',None,need,about=n+' transport force authority',kind='proxy'))
+                R[-1].update(calibration_lane='straight-transport-angular',calibration_contact=n)
             else:R.append(say('PASS','static supported base, actual approach/close'+(' and opening/withdrawal' if open_ else '')+' measured from native joints; no force claimed'))
         except (ValueError,TypeError,KeyError,StopIteration,AttributeError) as exc:R.append(say('FAIL',str(exc)))
     return R
@@ -744,7 +746,14 @@ def loads(M, K, U):
         span_ = f"between {p['least']:.4g} and {p['most']:.4g} N measured on the body meanwhile"
         if p['wrong']: say('FAIL', p['wrong'], True)
         elif p['little']: say('FAIL', f"at sample {p['little'][0]} the stated loads of all contacts cannot carry the body in balance ({len(p['little'])} samples); {span_}", True)
-        elif p['why']: say('NEEDS REVIEW', p['why'], False)
+        elif p['why']:
+            say('NEEDS REVIEW', p['why'], False)
+            # Only actual primary sole ground load with an exact stated
+            # value can later be independently remeasured by calibrated
+            # distributed-contact/angular proof. Never mark generic unknown,
+            # sliding, reviewed geometry or failed load rows for substitution.
+            if p['c']['mode']=='plant' and p['patch'] in ('Lsole','Rsole') and number(p['value']) and p['value']>0:
+                R[-1].update(calibration_lane='sole-ground-load',calibration_contact=n)
         elif p['share'] < 1 - 1e-6 and p['doubt'] < 1 - 1e-6: say('NEEDS REVIEW' if short else 'FAIL', f"the contact, or it and the ones that begin and end with it, can reach {p['doubt'] / (1 + ROOM):.0%} of that at most; {span_}" if not short else f'more than was measured, but the contact is too short to measure its force', not short)
         elif p['thin'] or p['share'] < 1 - 1e-6: say('NEEDS REVIEW', f'the pressure point must lie more than {TILT[1] * 100:g} cm outside for this', True)
         else: say('PASS', span_, True)
@@ -840,7 +849,7 @@ REGISTRY = [
     _e('SUP-08', 'balance', 'actor or joined actors', 'samples', {'tilt_m': TILT, 'static_m': STATIC, 'moment_s': MOMENT, 'still_s': STILL}, 'contact_wrench.py; sizes engineering choice; BLK-06 is looser', _S, ['standing far outside the feet']),
     _e('SUP-09', 'friction', 'actor or joined actors', 'samples', {'friction': AMAX / G, 'weak': WEAK, 'missing': FALL}, 'blocking.py AMAX; weak push engineering choice', _S, ['stop on ice', 'thrown sideways with no weight on the ground']),
     _e('SUP-10', 'stopping distance', 'actor', 'samples', {'a': AMAX}, 'blocking.py BLK-01', _S, ['instant stop']),
-    _e('SUP-11', 'stated loads carry the body together', 'plant, slide or hold', 'contacts', {'room': ROOM, 'tilt_m': TILT, 'static_m': STATIC}, 'engineering choice', _S, ['load of half the real one', 'loads that are all 0', 'loads that are all one body weight', 'loads twice the weight in all', 'all the load on the toes', 'all the load on one foot of two', 'a hold said to carry three times the one who hangs']),
+    _e('SUP-11', 'stated loads carry the body together', 'plant, slide or hold', 'contacts', {'room': ROOM, 'tilt_m': TILT, 'static_m': STATIC}, 'engineering choice', _S+['prop_calibration:test_finite_distributed_pressure_and_friction','prop_calibration:test_actual_two_source_work_orders'], ['prop_calibration:test_opposed_hand_and_shared_capacity','prop_calibration:test_source_observation_and_signature_scopes','load of half the real one', 'loads that are all 0', 'loads that are all one body weight', 'loads twice the weight in all', 'all the load on the toes', 'all the load on one foot of two', 'a hold said to carry three times the one who hangs']),
 ]
 
 if __name__ == '__main__': T.main(check)
