@@ -109,7 +109,7 @@ SUITES = {
     'typed_story_scene_factory':'regress/typed_story_scene_factory.py',
     'typed_story_scene_assembly':'regress/typed_story_scene_assembly.py',
     'typed_story_scene_record':'regress/typed_story_scene_record.py',
-    'environment_reuse_catalog':'regress/environment_reuse_catalog.py',
+    'environment_reuse_catalog':'regress/environment_reuse_catalog.py','f_environment_state_compatibility':'regress/f_environment_state_compatibility.py',
     'world_geometry_routes':'regress/world_geometry_routes.py',
     'world_geometry_roles':'regress/world_geometry_roles.py',
     'finite_occlusion':'regress/finite_occlusion.py',
