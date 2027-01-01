@@ -22,7 +22,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(PL.POLICY['gates']['cel-job-set']['dispatch'],'not-built')
         for kind in ('production-cel-delivery','production-art-raw'):
             self.assertEqual(PL.POLICY['gates'][kind]['live-delivery'],'not-built')
-        self.assertEqual(PL.POLICY['gates']['art-execution-authorization']['live-authority'],'not-built')
+        self.assertEqual(PL.POLICY['gates']['art-execution-authorization']['live-authority'],'art-live-authority-1')
         expected={'provider-executor-attestation':'executor-isolation','provider-process-start-attestation':'executor-started','provider-terminal-attestation':'executor-terminal','provider-charge-attestation':'provider-art-charge','provider-charge-source':'provider-charge-source','provider-terminal-delivery-evidence':'executor-delivery-content','provider-settlement-attestation':'executor-settlement'}
         for kind,gate in expected.items():
             self.assertEqual(PL.POLICY['gates'][kind],{gate:gate+'-1'});self.assertEqual(PL.POLICY['human'][gate],'reviewer');self.assertNotIn(kind,PL.POLICY['raw']);self.assertIn(kind,PL.POLICY['internal'])

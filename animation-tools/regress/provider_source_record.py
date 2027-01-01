@@ -38,7 +38,7 @@ class Tests(unittest.TestCase):
     def test_billing_structure_only(self):
         self.make_billing();self.assertEqual(self.gate('bill','source-record'),'PASS')
         self.assertIn('independently verified',self.m.verdict('bill','source-record')['evidence'][0]['observed'])
-        self.assertEqual(PL.POLICY['gates']['art-execution-authorization']['live-authority'],'not-built')
+        self.assertEqual(PL.POLICY['gates']['art-execution-authorization']['live-authority'],'art-live-authority-1')
     def test_billing_media_or_guard_refused(self):
         self.make_billing()
         # Signature-only nonplayable stand-in, never a generated image.

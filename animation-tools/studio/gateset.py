@@ -100,10 +100,10 @@ def g_rig(c):
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG, pack_visual_review as PAV
-from world import state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE
+from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
-from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR
+from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI
 from studio import legacy_on_record as LEG,provider_source_record as PSR
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV
@@ -139,6 +139,8 @@ ROUTES={
  'air-roster':{'roster':(NG.world_compile,WORLDPLAN),'material-proof':(WSP.gate,WSPCODE)},
  'world-compile':{'compile':(NG.world_compile,WORLDPLAN),'source-proof':(WSP.gate,WSPCODE)},
  'actor-visibility':{'visibility':(VIS.gate,['world/visibility_worker.py','world/state_gate.py','world/actor_state.py','gates/motion_camera.py','motion/worker.py','grey3d/motion3_clock.py'])},
+ 'precipitation-spec':{'spec':(PREC.spec_gate,['world/precipitation_record.py','world/precipitation.py','world/record_worker.py','world/state_gate.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','plan/planner.py'])},
+ 'precipitation-tracks':{'transport':(PREC.tracks_gate,['world/precipitation_record.py','world/precipitation.py','world/record_worker.py','world/state_gate.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','plan/planner.py'])},
  'source-state-effects':{'source-state-effects':(SSE.gate,['world/source_state_effects.py','world/record_worker.py','plan/planner.py','plan/schema.py','plan/story.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py'])},
  'prop-continuity':{'prop-continuity':(PCW.gate,['world/prop_continuity.py','world/record_worker.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py','world/background_plan.py','motion/stage.py','plan/schema.py','character/skeleton.py'])},
  'actor-state-tracks':{'actors':(WG.actors,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','world/visibility_worker.py','grey3d/motion3_clock.py']),'actor-art':(APERF.gate,['world/actor_performance.py','world/state_gate.py','world/actor_state.py','world/visibility_worker.py','world/source_proof.py','grey3d/motion3_clock.py','plan/schema.py'])},
@@ -157,6 +159,7 @@ ROUTES={
  'cel-job-set':{'cel-jobs':(CEL.jobs_gate,CELCODE)},
  'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE),'visual-art':(CVR.return_set,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
  'cel-candidate':{'visual-art':(CVR.candidate,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
+ 'art-execution-authorization':{'live-authority':(AEX.authorization_gate,PRODUCTIONCEL)},
  'provider-request':{'source-record':(PSR.request_gate,['studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','assets/pack_gate.py','finish/art_dispatch.py'])},
  'provider-billing-record':{'source-record':(PSR.billing_gate,['studio/provider_source_record.py','finish/production_cels.py','studio/provider_guard.py','studio/manifest.py','assets/pack_gate.py','studio/run.py'])},
  'production-cel-job-set':{'cel-jobs':(PCR.jobs_gate,PRODUCTIONCEL)},
@@ -175,8 +178,8 @@ ROUTES={
  'renderrequest':{'request':(RQ.gate,['render/request.py','gates/rendered.py'])},
  'renderresult':{'backend':(RB.gate,['render/backends.py','render/request.py','gates/rendered.py'])},
  'bloodshot-raster':{'bloodshot-raster':(BS.raster_gate,BLOOD)},
- 'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD),'raster-provenance':(RPV.gate,['render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},
- 'bloodshot-render-candidate':{'bloodshot-render-worker':(RW.gate,BLOOD+['render/worker.py','grey3d/motion3_clock.py','studio/manifest.py']),'render-proof':(RPO.gate,['render/proof_on_record.py','render/request.py','render/bloodshot_layers.py','finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','studio/manifest.py','gates/rendered.py']),'render-raster-provenance':(RPV.candidate_gate,['render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},
+ 'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD),'raster-provenance':(RPV.gate,['render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','finish/production_cels.py','finish/art_execution.py','studio/art_terminal_verifier.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},
+ 'bloodshot-render-candidate':{'bloodshot-render-worker':(RW.gate,BLOOD+['render/worker.py','grey3d/motion3_clock.py','studio/manifest.py']),'render-proof':(RPO.gate,['render/proof_on_record.py','render/request.py','render/bloodshot_layers.py','finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','studio/manifest.py','gates/rendered.py']),'render-raster-provenance':(RPV.candidate_gate,['render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','finish/production_cels.py','finish/art_execution.py','studio/art_terminal_verifier.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'final-mux-intent':{'master-intent':(MUX.gate,['film/mux_worker.py','film/final_on_record.py','finish/sound_master.py','gates/timeline.py','gates/rendered.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'bake':{'source':(g_source,['grey3d/bake.py']),
          'joints':(lambda c:CK.tool('JNT',['joint_check.py',c.file],R/'grey3d'),['grey3d/joint_check.py']),
