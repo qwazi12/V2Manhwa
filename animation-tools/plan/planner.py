@@ -365,11 +365,12 @@ def ends(p, a):
     if p['actor']==a['actor'] and p['verb']=='carry' and a['verb']=='turn' and p['role']==a['role']=='told' and any(r.get('type')=='after' and r.get('to')==p['id'] for r in a['relations']):return True
     P = ACTIONS[p['verb']]; stops = P['ends_with'] if X.is_elastic(p) else []
     return p['actor'] == a['actor'] != 'world' and ACTIONS[a['verb']]['channel'] in {P['channel'], *stops}
-def solve(A, k, starts=None):
+def solve(A, k, starts=None, *, panel_events=(), grid=1):
     """the earliest whole-frame times that keep every relation, with lengths k times natural -> (starts, lengths, last frame of content)"""
     low = {a['id']: (starts or {}).get(a['id'], 0) for a in A}; size = {a['id']: X.natural(a, k) for a in A}; by = {a['id']: a for a in A}; prior = {a['id']: [p for p in A[:n] if ends(p, a)] for n, a in enumerate(A)}; s = {}
     def least_end(a): return s[a['id']] + (X.least(a) if X.is_elastic(a) and a['verb']!='carry' else size[a['id']])
     def effect(a): return s[a['id']] + X.effect_offset(a, size[a['id']])
+    panel_starts={a['event']:a['id'] for a in A if a.get('event') in panel_events}
     for _ in range(40 + 8 * len(A)):
         s.clear(); again = False
         for a in A:          # forwards: no earlier than everything it follows
@@ -377,6 +378,13 @@ def solve(A, k, starts=None):
             for r in a['relations']:
                 if r['type'] == 'before' or r['to'] not in s: continue
                 b = by[r['to']]; start = s[r['to']]; at = max(at, dict(after=least_end(b), once=max(effect(b), start + 1), during=start + 1, answers=start + X.REACTION).get(r['type'], start))
+            if a.get('event') in panel_events:
+                previous=panel_events[a['event']]
+                if previous is not None:
+                    prior_id=panel_starts.get(previous)
+                    if prior_id not in s:raise PlanError('PLN-09','chronologically ordered scene openings','unresolved source scene boundary')
+                    at=max(at,s[prior_id]+SHOT_MIN)
+                at=-(-at//grid)*grid
             s[a['id']] = at
         for a in A:          # then what has to move because something later cannot come sooner
             i = a['id']
@@ -403,11 +411,11 @@ def delivery_grid(delivery_rates):
         raise PlanError('PLN-10','unique supported delivery rates including the authoring rate 24',repr(delivery_rates))
     return math.lcm(*(Fraction(x,FPS).denominator for x in delivery_rates))
 
-def fit(A, seconds, grid=1, exact_length=False):
+def fit(A, seconds, grid=1, exact_length=False, panel_events=()):
     """times for the length asked for, or natural ones -> (times, frames)"""
     tail = round(X.LIMIT['closing_hold_s'] * FPS)
     if seconds is None:
-        s, size, end = solve(A, 1.0); N = -(-(end + tail) // grid) * grid
+        s, size, end = solve(A, 1.0,panel_events=panel_events,grid=grid); N = -(-(end + tail) // grid) * grid
         return close(A, s, size, N), N
     if exact_length:
         frame_count=Fraction(str(seconds))*FPS
@@ -415,13 +423,13 @@ def fit(A, seconds, grid=1, exact_length=False):
             raise PlanError('PLN-10',f'exact duration on shared delivery grid of {grid} authoring frames',f'{seconds} seconds is not a common terminal; choose an exact duration')
         N=frame_count.numerator
     else: N=round(seconds*FPS)
-    lo, hi = 0, round(64 * X.LIMIT['stretch']); end = solve(A, 0)[2]
+    lo, hi = 0, round(64 * X.LIMIT['stretch']); end = solve(A, 0,panel_events=panel_events,grid=grid)[2]
     if end > N: raise PlanError('PLN-10', f'at least {end / FPS:.2f} seconds for the actions told and what must come between them', f'{seconds} seconds asked for', end / FPS)
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        if solve(A, mid / 64)[2] + tail <= N: lo = mid
+        if solve(A, mid / 64,panel_events=panel_events,grid=grid)[2] + tail <= N: lo = mid
         else: hi = mid - 1
-    s, size, end = solve(A, lo / 64); return close(A, s, size, N), N
+    s, size, end = solve(A, lo / 64,panel_events=panel_events,grid=grid); return close(A, s, size, N), N
 
 
 # ------------------------------------------------------------------ answers owed
@@ -437,11 +445,11 @@ def answer(V, a, who, verbs):
     s, e = V.T[a['id']]['f']; causes=RS.cause_rows(V.P['source'],V.P['reader'].get('relations',[]),list(V.A.values()))
     hit = [b for b in V.A.values() if b['actor'] == who and b['verb'] in verbs and s + X.REACTION <= V.T[b['id']]['f'][0] <= e + X.ANSWER and RS.disposition(a,b,causes)!='UNRELATED']
     return min(hit, key=lambda b: (RS.disposition(a,b,causes)!='SOURCE_EXPLICIT_CAUSE',b['role'] != 'told', V.T[b['id']]['f'][0], b['id'])) if hit else None
-def react(base, A, seconds, grid=1, exact_length=False):
+def react(base, A, seconds, grid=1, exact_length=False, panel_events=()):
     """put in the answers the source leaves out, one at a time, solving again after each"""
     tried = set(); ids = len(A)
     while True:
-        T, N = fit(A, seconds, grid, exact_length); V = view(base, A, T, N)
+        T, N = fit(A, seconds, grid, exact_length, panel_events); V = view(base, A, T, N)
         if base.get('unresolved'):return A,T,N
         gap = next(((a, who, verbs) for a, who, _, verbs, can in owes(V) if can and (a['id'], who) not in tried and not answer(V, a, who, verbs)), None)
         if gap is None: return A, T, N
@@ -449,7 +457,7 @@ def react(base, A, seconds, grid=1, exact_length=False):
         for verb in [v for v in verbs if v in REFLEX]:
             ids += 1; prov = designed(f"candidate response to {a['actor']}'s {a['verb']} by {who}; actual reach/perception and response are unproved; independent review required")
             b = action(f'a{ids:02d}', a['unit'], who, verb, 'reaction', prov, [dict(type='answers', to=a['id'])], target=a['actor'] if kind in ACTIONS[verb]['target'] and kind != 'world' else None, because_of=a['id'])
-            try: B = A[:at] + [b] + A[at:]; T2, N2 = fit(B, seconds, grid, exact_length)
+            try: B = A[:at] + [b] + A[at:]; T2, N2 = fit(B, seconds, grid, exact_length, panel_events)
             except PlanError: continue
             V2 = view(base, B, T2, N2)
             if answer(V2, a, who, verbs) and not V2.lacks[b['id']]: A = B; break
@@ -686,6 +694,31 @@ def renumber(A, joins, T):
         a['id'] = R[a['id']]; a['because_of'] = R.get(a['because_of']); a['relations'] = [dict(r, to=R[r['to']]) for r in a['relations']]
         if a['prov']['kind'] == 'inferred': a['prov'] = dict(a['prov'], **{'from': [R.get(x, x) for x in a['prov']['from']]})
     return links, {R[i]: t for i, t in T.items()}
+def chapter_grid_events(reading):
+    """Natural scene openings supported by exact independent panel context.
+
+    Match a panel's context event to one explicitly read place identity.
+    Unresolved location requires independent chapter assembly to fail closed.
+    Constrain chronological location transitions in the timing solve itself,
+    including a readable minimum opening shot. Never retime measured audio.
+    """
+    rows=[r for r in reading.get('relations',[]) if r.get('type')=='chapter-context']
+    places={x['id'] for x in reading['entities'] if x['kind']=='place'}
+    order={e['id']:n for n,e in enumerate(reading['events'])}
+    by={}
+    for r in rows:
+        if r['event'] not in order:return {}
+        z=by.setdefault(r['panel'],{'events':set(),'places':set()});z['events'].add(r['event'])
+        z['places'].update(a['entity'] for a in reading.get('account',[]) if a['unit']==r['unit'] and a.get('entity') in places and a.get('how') in ('named','place','reference'))
+    # Only exact, complete and unique declared panel-location associations.
+    if len(by)<2 or any(len(x['events'])!=1 or len(x['places'])!=1 for x in by.values()):return {}
+    panels=sorted(((next(iter(x['events'])),next(iter(x['places']))) for x in by.values()),key=lambda x:order[x[0]])
+    if len({e for e,p in panels})!=len(panels):return {}
+    out={};last_place=None;previous=None
+    for event,location in panels:
+        if location!=last_place:out[event]=previous;previous=event;last_place=location
+    return out if len(out)>1 else {}
+
 def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
     """the plan. PlanError when none can be made; it carries the finding"""
     grid=delivery_grid(delivery_rates); exact_length=tuple(delivery_rates)!=(FPS,)
@@ -705,7 +738,8 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
                 world=dict(facts=facts), stage=dict(order=order, axis=axis), characters=people, props=props, places=places, opening=start, excluded=source['excluded'], unresolved=reading['unresolved'] + gaps)
     chapter_credits=[dict(unit=r['unit'],reason='exact canonical chapter credit-only record; not a story event') for r in base['reader'].get('relations',[]) if r.get('type')=='chapter-credit']
     if chapter_credits:base['excluded']=base['excluded']+chapter_credits
-    A, T, N = react(base, A, seconds, grid, exact_length); links, T = renumber(A, B.joins, T); links += [dict(action=a['id'], joins=[a['relations'][0]['to']], why=a['prov']['why']) for a in A if a['verb'] == 'show' and a['role'] == 'connecting']
+    panel_events=chapter_grid_events(reading) if exact_length else {}
+    A, T, N = react(base, A, seconds, grid, exact_length,panel_events); links, T = renumber(A, B.joins, T); links += [dict(action=a['id'], joins=[a['relations'][0]['to']], why=a['prov']['why']) for a in A if a['verb'] == 'show' and a['role'] == 'connecting']
     bs, span = beats(source, A, T, N)
     # Canonical panel context is in the same exact source event's beat and
     # shot, preserving the whole chapter downstream inventory. It never
@@ -724,9 +758,10 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
     if exact_length:
         rates=', '.join(map(str,sorted(delivery_rates)))
         if seconds is None:
-            natural=solve(A,1.0)[2]+round(X.LIMIT['closing_hold_s']*FPS)
+            natural=solve(A,1.0,panel_events=panel_events,grid=grid)[2]+round(X.LIMIT['closing_hold_s']*FPS)
             why=f'natural {natural} authoring frames, explicit terminal extension {N-natural} frame(s) for shared {rates} fps grid {grid}; finite actions are not rescaled, any ongoing elastic action may persist to the common end'
         else:why=f'exact requested duration, {N} authoring frames on shared {rates} fps grid {grid}; no duration rounding'
+        if panel_events:why+='; exact independently read canonical location opening events scheduled on common grid with minimum readable shot duration before action timing; source order and finite phase durations retained; no measured narration retiming'
     P = dict(base, seconds=N / FPS, seconds_prov=designed(why), actions=A, beats=bs, shots=[], connecting=links, timing=dict(hz=[FPS, 1], samples_n=N + 1, frames=N, actions=T, beats=span)); V = X.View(P)
     for b in bs: b['state'] = V.beat_state[b['id']]
     P['reactions'] = []

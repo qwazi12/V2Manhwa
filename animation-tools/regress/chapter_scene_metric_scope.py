@@ -32,6 +32,21 @@ class Tests(unittest.TestCase):
                     elif fault=='work':bad[4].pop()
                     else:bad[-1]['production_blocking']=False
                     with self.subTest(fault=fault):self.assertRaises(ValueError,B.compile_scope,*bad)
+    def test_natural_location_openings_solve_common_clock_and_readable_minimum(self):
+        from plan import chapter_scene_assembly as CS, schema as X
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve()
+            for series,actor,locations,props in [('larch','Niko',['orchard','station'],['basket','bench']),('maple','Tari',['library','garden','library'],['book','pail','lamp'])]:
+                with patch.object(F,'png',side_effect=header_only):q=F.fixture(h,series,actor,'waits',locations,props)
+                raw,reg=F.envelopes(q,actor,'waits',locations,props);R=RD.compare(q['text'],raw,reg,chapter_request=q)['reading'];S=story.text_source(q['text'],'typed story')
+                P=PP.make(S,reading=R,delivery_rates=(24,48,60));A=CS.compile(P,q)
+                self.assertEqual(len(A['scenes']),len(locations));self.assertFalse([x for x in X.check(P) if x['verdict']=='FAIL'])
+                self.assertTrue(all(s['window']['plan_frames'][0]%2==s['window']['plan_frames'][1]%2==0 and s['window']['plan_frames'][1]-s['window']['plan_frames'][0]>=PP.SHOT_MIN for s in A['scenes']))
+                self.assertIn('minimum readable shot duration',P['seconds_prov']['why'])
+                with patch.object(PP,'chapter_grid_events',return_value={}):old=PP.make(S,reading=R,delivery_rates=(24,48,60))
+                self.assertRaisesRegex(ValueError,'non-common scene/edit boundary',CS.compile,old,q)
+                self.assertEqual(P['actions'],old['actions'])
+                bad=copy.deepcopy(R);bad['account']=[a for a in bad['account'] if a['entity'] not in {x['id'] for x in bad['entities'] if x['kind']=='place'}];self.assertEqual(PP.chapter_grid_events(bad),{})
     def test_registered_private_boundary(self):
         from studio import run as RUN,department_graph as DG,studio_app as APP,scene_runtime_receipts as REC,media_authority as MA,policy as POL,gateset as GS
         from regress.scene_intrinsic_binding import pin
@@ -67,6 +82,10 @@ class Tests(unittest.TestCase):
             m=Manifest(h/'manifest.json',project='private-chapter');(h/'wrong.json').write_text('{}');m.register('wrong','data','wrong.json',draft=False)
             self.assertRaises(ValueError,B.registered,m,ROOT,{'name':'private-chapter'},['wrong'])
     def test_actual_disposable_chapter_source_private_scope(self):
+        self._actual_chapter_private(('ash','Mira','waits',['hall'],['clock']))
+    def test_actual_disposable_multiscene_chapter_source_private_scope(self):
+        self._actual_chapter_private(('larch','Niko','waits',['orchard','station'],['basket','bench']),negative=True)
+    def _actual_chapter_private(self,args,negative=False):
         """Actual ordinary source roles; no fake source gate or media execution."""
         import datetime,json,uuid
         import f5_scene_assembly_routes as Fr
@@ -79,7 +98,7 @@ class Tests(unittest.TestCase):
         import manifest as MF,keys
         f=Fr.Tests();f.setUp();self.addCleanup(f.doCleanups)
         f.trust,f.people=keys.make(f.home/'accountability-keys',{'owner':'owner','reviewer':'reviewer','reader-a':'reader','reader-b':'reader'})
-        with patch.object(sys.modules[Fr.fixture.__module__],'png',side_effect=header_only):h,r=f.entry('ash','Mira','waits',['hall'],['clock'],chapter_pipeline=True)
+        with patch.object(sys.modules[Fr.fixture.__module__],'png',side_effect=header_only):h,r=f.entry(*args,chapter_pipeline=True)
         fs=json.loads(Path(r['outputs']['factory-spec.json']['path']).read_bytes());q=json.loads(Path(fs['source']['ref']['path']).read_bytes())['request']
         reg=RD.new_register(q['text'],q);responses=[]
         def save(name,b):
@@ -88,7 +107,7 @@ class Tests(unittest.TestCase):
             d=json.loads(Path(fs['reader_pair'][k]['path']).read_bytes());d['recorded_as']='live';raw=W.canon(d,ascii=False);RD.register(reg,raw,q['text'],T,chapter_request=q);responses.append(raw);fs['reader_pair'][k]=save('approved-'+k+'.json',raw)
         fs['reader_pair']['register']=save('approved-register.json',W.canon(reg));comp=RD.compare(q['text'],responses,reg,chapter_request=q)
         P=PP.make(story.text_source(q['text'],'typed story'),reading=comp['reading'],delivery_rates=(24,48,60));fs['reading_review']=save('approved-review.json',W.canon(RD.review(P,f.people['reviewer'],'disposable exact canonical chapter source comprehension review')))
-        raw=PF.canon(fs);P=PF.create(raw,W.sha(raw),h)['project'];P['stages']=P['stages'][:next(i for i,s in enumerate(P['stages']) if s['id']==NR.out_id(NR.LOCAL,'scene-001'))+1]
+        raw=PF.canon(fs);P=PF.create(raw,W.sha(raw),h)['project'];P['stages']=P['stages'][:max(i for i,s in enumerate(P['stages']) if any(o['kind']==NR.LOCAL for o in s.get('makes',[])))+1]
         for st in P['stages']:
             if st['id'] in ('chapter-source','series-research','source-normalization','reading-normalization'):st.pop('diagnostic',None)
         p=h/'scope-project.json';p.write_bytes(W.canon(P));out=h/'scope-run'
@@ -119,6 +138,19 @@ class Tests(unittest.TestCase):
             m=Manifest(out/'manifest.json',project=P['name'],trust=f.trust);states={x['stage']:x for x in r['stages']}
             for k in ids:self.assertIn(states[k]['state'],('RAN','CURRENT'),states[k])
             self.assertFalse(m.d['artifacts']['chapter-design-work']['draft']);self.assertTrue(m.d['artifacts']['chapter-metric-scope']['draft']);d=W.exact_json(m.file('chapter-metric-scope').read_bytes(),'actual current draft chapter source metric procurement');self.assertTrue(d['production_blocking'])
-            self.assertEqual(d['scope']['origin'],'canonical-chapter-panels');self.assertEqual(d['scope']['scenes'][0]['panels'],q['chapter_context']['ordered_panels'])
+            self.assertEqual(d['scope']['origin'],'canonical-chapter-panels');self.assertEqual([p for s in d['scope']['scenes'] for p in s['panels']],q['chapter_context']['ordered_panels']);self.assertEqual([s['canonical_location'] for s in d['scope']['scenes']],[args[0]+':'+x for n,x in enumerate(args[-2]) if n==0 or x!=args[-2][n-1]])
             self.assertTrue(r['release']['blocked'])
+            if negative:
+                work=NR.read(m,'chapter-design-work');sch=NR.read(m,NR.SCHEDULE);src=NR.read(m,'story-source');read=NR.read(m,'story-reading')
+                bad=copy.deepcopy(sch);bad['scenes'][0]['location']='foreign:orchard'
+                self.assertRaises(ValueError,B.compile_scope,q,src,read,work['scene_scope'],work['jobs'],bad)
+                bad=copy.deepcopy(work['scene_scope']);bad['subjects'][0]['subject']['canonical_entity']='foreign:actor'
+                self.assertRaises(ValueError,B.compile_scope,q,src,read,bad,work['jobs'],sch)
+                from studio import obligations as O
+                from policy import POLICY
+                raw_rows=O.findings_from_run(m,POLICY);reg=O._REGISTRY[0];file_rows=O.files_now(m)
+                with MA.scope(doc,raw,None,RUN.coordinator_mode,RUN.MEDIA_MODES,p):
+                    good=CSM.witnesses(m,ROOT,P,POLICY,reg,raw_rows,file_rows);self.assertEqual({x['artifact'] for x in good},{'chapter-source-art','chapter-design-work'})
+                    stale=copy.deepcopy(raw_rows);row=next(x for x in stale if x.get('entity')=='chapter-source-art' and x.get('rule')=='CSAS-01');row['not_run']='stale witness'
+                    bad=CSM.witnesses(m,ROOT,P,POLICY,reg,stale,file_rows);self.assertNotIn('chapter-source-art',{x['artifact'] for x in bad})
 if __name__=='__main__':unittest.main(verbosity=2)
