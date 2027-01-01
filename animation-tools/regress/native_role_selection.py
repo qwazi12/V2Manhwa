@@ -122,6 +122,12 @@ class Tests(unittest.TestCase):
             q=O.pack_from_run(m,p,R);self.assertNotIn('plan',q['artifacts']);self.assertNotIn('film',q['artifacts'])
         rows={'rates':{'24':{'frames':[dict(format='parts-2',id='low')]},'48':{'frames':[dict(format='parts-2',id='target')]}}}
         self.assertEqual(O.picture_records(rows,48)[0]['id'],'target');self.assertEqual(O.picture_records(rows,60),[]);self.assertEqual(O.picture_records(rows)[0]['id'],'low')
+    def test_pre_retime_defers_only_missing_known_original_timing(self):
+        pre=dict(original_plan='base-plan');row=dict(state=O.MISSING,role='plan',artifact='base-plan',kind='shot',unit='item',rule='TL-03',gaps=[])
+        self.assertTrue(O.pre_retime_missing_timing(row,pre))
+        for change in (dict(state=O.REVIEW),dict(state=O.FAILED),dict(rule=None),dict(rule='UNKNOWN'),dict(rule='COV-01'),dict(gaps=['NO CHECKER']),dict(artifact='another-plan'),dict(role='asset'),dict(kind='beat'),dict(unit='sample')):
+            self.assertFalse(O.pre_retime_missing_timing(dict(row,**change),pre),change)
+        self.assertFalse(O.pre_retime_missing_timing(row,None))
     def test_current_actual_witness_required_not_mocked_by_default(self):
         m,p,live,_=self.fixture('bloodshot',False,24);q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles'])
 if __name__=='__main__':unittest.main(verbosity=2)

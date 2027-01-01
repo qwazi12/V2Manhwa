@@ -1736,6 +1736,12 @@ def bootstrap_reading_obligation(problem,pack,construction,inputs):
     if problem.get('code')!='STORY NOT READ' or problem.get('about')!='story' or problem.get('detail')!='no list of what happens (reading-1, made from this story) is on record, so actions the plan drops would not be missed':return False
     return not any(isinstance(d,dict) and d.get('format')=='reading-1' for d in pack.get('story',[]))
 
+def pre_retime_missing_timing(o,pre):
+    """Only legacy original-plan metadata timing work not yet measured.
+    Never suppress REVIEW, FAIL, no-checker/unknown-rule/entity problems,
+    non-timing source obligations or any downstream evaluated artifact."""
+    return bool(pre and o.get('state')==MISSING and o.get('role')=='plan' and o.get('artifact')==pre.get('original_plan') and o.get('kind')=='shot' and o.get('unit')=='item' and o.get('rule') in {'TL-03','TL-05','COV-07'} and not o.get('gaps'))
+
 def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None, construction=None, direct_inputs=None):
     """for studio/run.py: (what is still owed, in the form Manifest.problems uses, and the whole result).
     With `inputs` (what a stage is about to use): what is owed on those files, on every file they were made from however far back, and on whatever should have
@@ -1769,8 +1775,9 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     # and never defer on full-film, motion, picture or release work.
     ks={m.d['artifacts'][i]['kind'] for i in far if i in m.d['artifacts']}
     pre=pack.get('native_role_selection',{}).get('pre_retime')
-    source_only=native_source_only_construction(construction,inputs,ks) or bool(pre and inputs is not None and pre['mode']==construction and not ks&{'motion','bake','rendered','film','video','soundtrack'})
-    owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not N.defer(o,projection) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset'))]
+    source_only=native_source_only_construction(construction,inputs,ks)
+    pre=pre if pre and inputs is not None and pre['mode']==construction and not ks&{'motion','bake','rendered','film','video','soundtrack'} else None
+    owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not N.defer(o,projection) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset')) and not pre_retime_missing_timing(o,pre)]
     out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
     out += [row(p['code'],p.get('artifact','project'),p.get('detail',''),p.get('gate','coverage')) for p in projection['policy_blockers']]
     groups = {}
