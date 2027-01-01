@@ -203,6 +203,10 @@ def propose(home, name, at):
             spec[role] = pin
     if 'reader_attestations' in spec:
         spec['factory']['chapter_scene_source_authority'] = True
+        for field, filename in [('department_profile','department-profile.json'), ('audio_intent','audio-intent.json')]:
+            ref = files.pin(filename)
+            if ref:
+                spec['factory'][field] = ref
     report = dict(format='chapter-folder-1', status='BLOCKED', production_blocking=True,
                   source_verified=False, provider_authorized=False, can_execute=False, questions=questions,
                   work_orders=dict(authority='METADATA_CHECKLIST_ONLY', readers=['first','second'], panels=work,

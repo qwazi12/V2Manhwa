@@ -128,7 +128,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
     fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','chapter_scene_pipeline','chapter_scene_source_authority','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_pipeline','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
-    fields.update({'chapter_design_tools','typed_scene_design_profile'})
+    fields.update({'chapter_design_tools','typed_scene_design_profile','department_profile'})
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     need('typed_scene_design_profile' not in s or s.get('typed_scene_source_authority') is True,'typed design profile requires exact original source authority route')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
@@ -313,6 +313,17 @@ def create(spec_bytes,spec_sha256,home):
     # request the very same source-local scene chain for one named location.
     # Never fall back to an ordinary plan when that exact source is held.
     scene_opt=s.get('typed_scene_pipeline',False);need(type(scene_opt) is bool,'typed scene pipeline opt-in must be boolean')
+    department=None
+    order_hash=None
+    if 'department_profile' in s:
+        from studio import chapter_department_orders as DO
+        need(pair is not None and (scene_opt or chapter_authority),'department profile requires current source-local route')
+        department=source_stage('department-profile',s['department_profile'])
+        prepared_profile=W.exact_json(raws[department['id']],'current department profile')
+        prepared_orders=DO.prepare(text,comparison,prepared_profile,chapter=q)
+        need(prepared_orders['profile']==prepared_profile and prepared_profile['rates']==sorted(fps),
+             'department profile differs from current source or delivery')
+        order_hash=sha(canon(prepared_orders))
     need(not scene_opt or (q is None and src['format']=='typed-text' and pair is not None),'typed scene pipeline opt-in requires exact original typed source and independent reader pair')
     if q is None and src['format']=='typed-text' and pair is not None:
         from plan import story_scene_assembly as SA
@@ -399,7 +410,13 @@ def create(spec_bytes,spec_sha256,home):
                     unapplied[key]=dict(value=copy.deepcopy(s[key]),reason=reason);hold('typed-scene-'+key,reason)
             for lane,why in [('scene-metrics','independent exact per-location source metric regions, rig and asset calibration'),('scene-native','local source-matched native stage/action/physics/camera/world inputs'),('scene-continuity','exact cross-cut elapsed, transport, lifecycle and actor/prop state evidence' if scene_prediction is None or len(scene_prediction['scenes'])>1 else 'exact source-local lifecycle, actor/prop states and actual native world evidence'),('scene-narration','independent measured words, silence and source meaning on shared editorial clock; no global retime'),('design','approved source-based character/prop/background art and animation assets'),('visual-qc','actual independently observed animation/film frames'),('render','authorized exact layers and renderer'),('audio-master','authorized audio and listening review'),('final','all actual film, source, owner review and release obligations')]:hold(lane,why)
             project=dict(name=s['name'],fps=fps,source=dict(origin=OS.ORIGIN if source_authority else 'caller-pinned factory source '+sr['sha256'],note='typed separate-source-scenes; source design authority only if exact original source signed, no release permission granted'),stages=stages)
-            return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None,source_asset_requirements=asset_requirements,source_asset_binding_stage=AB.KIND if given_assets is not None else None,source_design_work_stage=SAS.WORK if source_authority else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
+            if department is not None:
+                from studio import department_graph as DG
+                request=DO.typed_roster_request(project,home,department['id'],raws[department['id']])
+                if request:
+                    project=DG.extend(project,[request],home)['project']
+                    stages=project['stages']
+            return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,department_orders_sha256=order_hash,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None,source_asset_requirements=asset_requirements,source_asset_binding_stage=AB.KIND if given_assets is not None else None,source_design_work_stage=SAS.WORK if source_authority else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
     need((s.get('typed_scene_source_authority') is None or s.get('typed_scene_source_authority') is False) and s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'typed scene source authority only for exact source-local original story scene route')
     need(s.get('typed_scene_assets') is None,'typed scene assets only supported for independently compared original source scene route')
     plan=None;pr=None;plan_path=None
@@ -774,7 +791,7 @@ def create(spec_bytes,spec_sha256,home):
     pair_sha=CP.sha(CP.canonical(dict(responses=[CP.sha(x) for x in pair['responses']],register=pair['register'],**({'review':pair['review']} if 'review' in pair else {})))) if pair else None
     cap=CP.probe(raws[sr['id']],sr['sha256'],src['format'],plan_raw=raws[pr['id']] if plan else None,plan_sha256=pr['sha256'] if plan else None,pair=pair,pair_sha256=pair_sha,stage_raw=W.canon(stage_doc)+b'\n' if stage_doc else None,stage_sha256=CP.sha(W.canon(stage_doc)+b'\n') if stage_doc else None)
     project=dict(name=s['name'],fps=fps,source=dict(origin='caller-pinned factory source '+sr['sha256'],note='diagnostic only; no release permission granted'),stages=stages)
-    return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=cap,holds=holds,inputs=inputs,stage_ids=[r['id'] for r in stages])
+    return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,department_orders_sha256=order_hash,capability=cap,holds=holds,inputs=inputs,stage_ids=[r['id'] for r in stages])
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)

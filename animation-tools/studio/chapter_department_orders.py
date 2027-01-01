@@ -221,3 +221,69 @@ def typed_roster_request(project, home, profile_id, profile_raw):
     need(stage.get('diagnostic') is True and stage['makes'] == [DR.declaration(DR.KIND)]
          and stage['run'] == ['{py}', DR.WORKER, DR.MODE], 'unexpected department roster worker')
     return request
+
+def choices(factory, mode, read):
+    """Use one current set of production choices across source and scene work."""
+    ref = factory.get('department_profile')
+    requested = read(ref, 'department profile') if ref is not None else None
+    if mode == 'typed-text' and 'typed_scene_design_profile' in factory:
+        design = read(factory['typed_scene_design_profile'], 'typed design profile')
+        production = design.get('production')
+        if production is not None:
+            selected = {k: production[k] for k in CHOICES - {'source_mode', 'rates'}}
+            selected.update(source_mode=mode, rates=sorted(factory['fps']))
+            need(production['environment_mode'] == PC.environment_profile(
+                selected['character_mode'], selected['render_mode']),
+                'independent supplied world requires a matching department contract')
+            need(requested is None or requested == selected, 'conflicting character and department choices')
+            requested = selected
+        else:
+            need(requested is None, 'typed character and department profiles must be bound together')
+    if ref is not None:
+        need(type(requested) is dict and set(requested) == CHOICES, 'explicit department choices required')
+    return requested
+
+
+def chapter_profile(profile, scope, project, intent):
+    pr = DW.pinned_profile(profile, scope['source_sha256'], scope['reading_sha256'],
+                           scope['semantic_plan_sha256'])
+    need(pr['source_mode'] == 'chapter-package' and pr['rates'] == PC.rates_of(project)
+         and project.get('render_mode', pr['render_mode']) == pr['render_mode']
+         and (intent is None or intent['narration'] == pr['audio_mode']),
+         'department profile differs from chapter project or audio intent')
+    result = {k: pr[k] for k in CHOICES - {'source_mode', 'rates'}}
+    result['environment_mode'] = PC.environment_profile(pr['character_mode'], pr['render_mode'])
+    return result
+
+
+def verify_prepared(spec, report, home, current):
+    from series import reader_bridge as RB
+    from studio import chapter_project_entry as entry
+    files = RB.Files([home])
+
+    def raw(ref, label):
+        return entry.pin(files, ref, label)
+
+    def read(ref, label):
+        return entry.parse(raw(ref, label), label)
+
+    f = spec['factory']
+    mode = 'typed-text' if spec['mode'] == 'typed-text' else 'chapter-package'
+    selected = choices(f, mode, read)
+    out = report['outputs']
+    fs = read(out['factory-spec.json'], 'prepared factory')
+    profile = fs.get('department_profile')
+    need(bool(profile) == (selected is not None) and profile == out.get('department-profile.json'),
+         'missing or substituted department profile')
+    if selected is not None:
+        actual = read(profile, 'pinned department profile')
+        need(all(actual.get(k) == v for k,v in selected.items())
+             and actual['rates'] == sorted(f['fps']), 'department choices differ from original entry')
+        orders = raw(out['department-orders.json'], 'prepared department orders')
+        need(entry.digest(orders) == current['department_orders_sha256']
+             and report['department_orders_sha256'] == entry.digest(orders),
+             'department work orders differ from the current factory')
+    else:
+        need('department-orders.json' not in out and 'department_orders_sha256' not in report,
+             'unbound department orders')
+    files.verify()

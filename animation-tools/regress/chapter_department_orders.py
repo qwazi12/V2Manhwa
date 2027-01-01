@@ -163,5 +163,53 @@ class Tests(unittest.TestCase):
             self.assertRaises(ValueError, proposal, project, profile + b' ')
 
 
+
+    def test_front_door_scene_orders_and_frozen_replay(self):
+        from regress import character_setup as CS
+        from studio import studio_app as APP
+        for scenes in (CS.A, CS.B):
+            home = CS.Tests.home(self)
+            spec, _ = CS.fixture(home, scenes)
+            f = spec['factory']
+            original = CS.load(f['typed_scene_design_profile'])
+            original['production'] = dict({k:v for k,v in TYPED.items() if k not in ('rates','source_mode')},
+                                          environment_mode='native-generated')
+            f['typed_scene_design_profile'] = CS.ref(home, 'design.json', original)
+            report, args = CS.Tests.prepare(self, home, spec)
+            _, project, current = APP.prepared(*args)
+            orders = CS.load(report['outputs']['department-orders.json'])
+            self.assertEqual(len(orders['scenes']), len(scenes))
+            self.assertEqual(current['department_orders_sha256'], report['department_orders_sha256'])
+            self.assertTrue(all(row['orders'] for row in orders['scenes']))
+            self.assertEqual([s['id'] for s in project['stages']].count('department-work-roster'), 1)
+            self.assertTrue(project['stages'][-1]['diagnostic'])
+            orders['scenes'][0]['orders'].pop()
+            report['outputs']['department-orders.json'] = CS.ref(home, 'substituted.json', orders)
+            report['department_orders_sha256'] = report['outputs']['department-orders.json']['sha256']
+            r = CS.ref(home, 'altered.json', report)
+            with self.assertRaisesRegex(ValueError, 'department work orders differ'):
+                APP.prepared(*args[:2], r['path'], r['sha256'])
+
+    def test_chapter_current_profile_only(self):
+        from regress import chapter_pipeline_requests as CP
+        from studio import character_orders as CO
+        with tempfile.TemporaryDirectory() as t:
+            g,data,inputs = CP.fixture(Path(t).resolve(), ('amber','Tari','waits',['hall'],['box']))
+            scope = data[3]['scene_scope']
+            profile = dict(CHAPTER, format=DW.PROFILE, source_sha256=scope['source_sha256'],
+                           reading_sha256=scope['reading_sha256'], plan_scope_sha256=scope['semantic_plan_sha256'])
+            root = g.raw('department-profile',digest=W.sha(PF.canon(profile)))
+            g.p['stages'][-1]['id'] = 'src-department-profile'
+            inputs['department_profile'] = g.doc(root,profile)
+            inputs['audio_intent'] = CP.intent(g,'wordless')
+            result = CP.B.continuation(g.p,g.h,inputs,g.pins)
+            self.assertTrue(result['production_profile'])
+            orders = CO.chapter(result['design_work'],result['production_profile'],RATES)
+            self.assertTrue(orders['roles'])
+            self.assertFalse(orders['can_execute'])
+            g.p['stages'][-2]['id'] = 'unrelated-source'
+            with self.assertRaisesRegex(ValueError, 'original factory source'):
+                CP.B.continuation(g.p,g.h,inputs,g.pins)
+
 if __name__ == '__main__':
     unittest.main()

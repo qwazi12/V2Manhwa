@@ -141,7 +141,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     need(spec.get('mode') in ('typed-text','chapter'),'mode must be typed-text or chapter')
     f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','population_work_orders','panel_state_work_orders','recurring_state_work_orders','typed_scene_pipeline','typed_scene_source_authority','chapter_scene_pipeline','chapter_scene_source_authority'}
     typed_inputs={'typed_scene_design_choices','typed_scene_design_profile'}
-    allowed.update(typed_inputs|{'chapter_design_tools'})
+    allowed.update(typed_inputs|{'chapter_design_tools','department_profile'})
     need(type(f) is dict and set(f)<=allowed and 'fps' in f,'explicit factory options required; source/plan/reader overrides refused')
     authority=f.get('typed_scene_source_authority') is True
     need(not authority or spec['mode']=='typed-text','typed source authority requires original text')
@@ -300,6 +300,21 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         if scene_plan_ref is not None:fs['scene_plan']=scene_plan_ref
         if scene_native_ref is not None:fs['scene_native_plan']=scene_native_ref
         if package is not None and (scene_plan_ref is not None or plan_ref is not None) and not (scene_plan_ref is not None and f.get('retime_narration')):fs['chapter_coverage']=True
+        from studio import chapter_department_orders as DO
+        requested=DO.choices(f,source_mode,lambda r,label:parse(pin(F,r,label),label))
+        if requested is not None:
+            need(seconds=='natural' and (authority or f.get('typed_scene_pipeline') is True or
+                 f.get('chapter_scene_source_authority') is True),'department setup requires current natural scene route')
+            if not comparison or comparison['disagreements'] or comparison['ungrounded'] or read['unresolved']:
+                hold('department-setup','resolve the independent readings before assigning department work')
+                fs.pop('department_profile',None)
+            else:
+                orders=DO.prepare(text,comparison,requested,chapter=q if package else None)
+                need(orders['profile']['rates']==sorted(f['fps']),'department delivery rates differ from entry')
+                write('department-orders.json',orders)
+                fs['department_profile']=write('department-profile.json',orders['profile'])
+        elif authority or f.get('chapter_scene_source_authority') is True:
+            hold('department-setup','exact production choices required for remaining department orders')
         fs_raw=PF.canon(fs);fs_ref=publish('factory-spec.json',fs_raw)
         freport=PF.create(fs_raw,fs_ref['sha256'],home);P=freport['project']
         pr=write('project.json',P)
@@ -316,6 +331,9 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
             need(current==package and current_status==source_status,'source/analysis/catalog or permission changed during entry')
         report=dict(format='chapter-project-entry-report-1',name=name,entry_spec_sha256=spec_sha,permissions_checked_at=checked_at,reading_review_sha256=(spec.get('reading_review') or {}).get('sha256'),status='NEEDS REVIEW' if plan else 'BLOCKED',source=source_status,
                     holds=holds,factory_holds=freport.get('holds',[]),candidate_plan=plan_ref,project=pr,outputs=dict(out),production_blocking=True)
+        if 'department-orders.json' in out:
+            need(freport['department_orders_sha256']==out['department-orders.json']['sha256'],'department orders changed in factory')
+            report['department_orders_sha256']=freport['department_orders_sha256']
         if character_setup is not None:report['character_setup']=character_setup
         write('entry-report.json',report);return report
     except BaseException:
