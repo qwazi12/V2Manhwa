@@ -37,6 +37,37 @@ class Tests(unittest.TestCase):
                         self.assertRaises(ValueError,A.scope,*z)
                     spoken=dict(intent,narration='spoken');sip=document_pin('intent','audio-intent',spoken);n=narrator_fixture(q,S,R,metric,sip);np=document_pin('reviewed',A.N.NARRATOR,n)
                     self.assertRaises(A.PC.Hold,A.scope,*x[:-2],spoken,sip,n,np)
+    def test_current_timed_source_shape_and_live_gate_hold(self):
+        # Actual planner/CILM/CRT/CGSS timed numerical chain, with disposable
+        # expected narrator metadata. The pure CGSS deliberately does not
+        # verify the actual independent narrator. No live approval here.
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();i=dict(format='audio-intent-1',narration='spoken',reason='Inert exact source scope',effects=True);ip=document_pin('intent','audio-intent',i)
+                original=A.N.source_scope
+                def source_scope(*args,**kw):
+                    x=list(args);x[7]=ip;return original(*x,**kw)
+                with patch.object(A.N,'source_scope',side_effect=source_scope):args=numeric(h,label,who,places,props,timed=True)
+                q,S,R,metric,mp,rows=args;s=G.scope(*args);sp=document_pin('global',G.KIND,s);n=metric['narration_record'];np=metric['narration_timing']
+                self.assertFalse(s['original_narrator_clock_verified'])
+                for row in rows:
+                    x=[s,sp,metric,mp,row['plan'],row['plan_pin'],row['runtime'],row['runtime_pin'],i,ip,n,np]
+                    self.assertRaises(A.PC.Hold,A.scope,*x)
+                    # Test only the post-independent-gate data shape; this
+                    # cannot register, sign, or pass the live source gate.
+                    live=copy.deepcopy(s);live['original_narrator_clock_verified']=True;live['scope_sha256']=G.X.sha({k:v for k,v in live.items() if k!='scope_sha256'})
+                    z=copy.deepcopy(x);z[0]=live;z[1]=document_pin('global',G.KIND,live);d=A.scope(*z)
+                    self.assertEqual(d['reviewed_original_narrator']['narrator'],np);self.assertFalse(d['local_voice_authorized']);self.assertFalse(d['actual_sound_approved'])
+                    for f in ('clock','binding','review','local-plan','natural','wordless'):
+                        b=copy.deepcopy(z)
+                        if f=='clock':b[0]['global_samples'][1]+=200
+                        elif f=='binding':b[0]['narration_clock_binding']['timing_sha256']='f'*64
+                        elif f=='review':b[0]['original_narrator_clock_verified']=False
+                        elif f=='local-plan':b[4]['timing']['frames']+=1
+                        elif f=='natural':b[0]['clock']['authority']='NEW_NATURAL_LOCAL_PROPOSAL_NOT_MEASURED_NARRATION'
+                        else:b[8]=dict(b[8],narration='wordless');b[9]=document_pin('intent','audio-intent',b[8])
+                        b[0]['scope_sha256']=G.X.sha({k:v for k,v in b[0].items() if k!='scope_sha256'});b[1]=document_pin('global',G.KIND,b[0])
+                        self.assertRaises((ValueError,A.PC.Hold),A.scope,*b)
     def test_no_scope(self):
         c=NS(m=NS(d={'artifacts':{'x':dict(kind=A.KIND,draft=False,version=1,sha256='a'*64,fp='b'*64)}}),id='x')
         with patch.object(A.MA,'active',side_effect=A.MA.Refused('no separate scope')),patch.object(A,'preflight',side_effect=AssertionError('private source read')) as pre,patch.object(A.TREE,'selected_tree',side_effect=AssertionError('private source read')) as tree:
