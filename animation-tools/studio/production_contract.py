@@ -983,6 +983,29 @@ def native_camera_request_links(by,selected,bound):
             issue('optical-calibrated-view-job',j,'exact current corresponding native camera request selected, not legacy or guard-only')
     return faults
 
+def native_view_request_links(by,selected,bound):
+    """Exact current independently supplied delivery and derived job scopes."""
+    faults=[];up=set(bound.get('optical-calibrated-view-intent',[]));down=set(bound.get('optical-calibrated-pose-view',[]))
+    jobs=set(bound.get('optical-calibrated-view-job',[]));deliveries=set(bound.get('optical-calibrated-view-delivery',[]))
+    def issue(role,stage,why):faults.append(dict(code='NATIVE_VIEW_REQUEST_SCOPE',role=role,stage=stage,detail=why))
+    for i in up:
+        own=by[i].get('makes',[{}])[0];aid=own.get('id');hits=[j for j in down if aid in selected[j]]
+        if len(hits)!=1:issue('optical-calibrated-view-intent',i,'each current derived view request must have exact one selected view consumer');continue
+        j=hits[0];target=by[j].get('makes',[{}])[0]
+        camera=[(dep,x) for dep,x in selected[i].values() if x['kind']==OPT.CA.JOB];delivery=[dep for dep,x in selected[i].values() if x['kind']==OPT.CA.DELIVERY]
+        if len(camera)!=1 or camera[0][0] not in jobs or len(delivery)!=1 or delivery[0] not in deliveries or 'files' not in by[delivery[0]] or selected[delivery[0]]:
+            issue('optical-calibrated-view-intent',i,'exact canonical view job and separately supplied original delivery root, not derived media')
+        else:
+            jo=next((o for o in by[camera[0][0]].get('makes',[]) if o['id']==camera[0][1]['id']),{})
+            if any(own.get(k)!=jo.get(k) for k in ('fps','shot','frames','logical','view')):issue('optical-calibrated-view-intent',i,'exact current camera pose/tick/view')
+        if target.get('kind')!=OPT.CA.VIEW or own.get('kind')!=OPT.VR.KIND or any(own.get(k)!=target.get(k) for k in ('fps','shot','frames','logical','view')) or list(selected[j])!=[*selected[i],aid]:
+            issue('optical-calibrated-pose-view',j,'exact current derived view request pose/frame/view and ordered selected job/delivery')
+    for j in down:
+        refs=[(dep,x) for dep,x in selected[j].values() if x['kind']==OPT.VR.KIND]
+        if len(refs)!=1 or refs[0][0] not in up:
+            issue('optical-calibrated-pose-view',j,'exact current corresponding native view request selected, not legacy or guard-only')
+    return faults
+
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,current_manifest=None):
     """Pure static assertion. Actual project loader should also validate path
     rules/command lineage before running. Returns candidate preflight contract
@@ -1371,6 +1394,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     if character_mode!='supplied':
         for q in native_metric_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
         for q in native_camera_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
+        for q in native_view_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
         if render_mode=='optical':
             for q in native_frame_attestation_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
     # Scoped attempts may be parallel and each exact return uses only its own

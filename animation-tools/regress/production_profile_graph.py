@@ -159,6 +159,40 @@ class Tests(unittest.TestCase):
             bad=copy.deepcopy(bound);bad['asset-pack@actor']=['foreign'];self.assertTrue(C.native_camera_request_links(by,selected,bad))
         self.assertEqual(PL.POLICY['gates'][CR.KIND],OPT.GATES[CR.KIND]);self.assertEqual(PL.POLICY['human'][CR.OWNER],'owner');self.assertEqual(PL.POLICY['human'][CR.REVIEW],'reviewer');self.assertEqual(GS.ROUTES[CR.KIND]['calibrated-camera-request'][0],CR.gate)
         for rule in CR.REGISTRY:self.assertFalse(REG.checker_problem(rule))
+    def test_native_calibrated_view_request_exact_delivery_and_shared_profiles(self):
+        import copy
+        from studio import optical_profile as OPT,department_graph as DG,run as RUN,policy as PL,gateset as GS,registry as REG
+        VR=OPT.VR;CA=OPT.CA
+        for src,mode in [('typed-text','native-generated'),('chapter-package','native-generated'),('chapter-package','native-reuse')]:
+            for profile in ('bloodshot','optical','ordinary-prop'):
+                roles=C.requirements(src,'wordless',['actor','other'],[24,48,60],character_mode=mode,render_mode=profile)
+                r=roles['optical-calibrated-view-intent'];self.assertEqual(dict(r.kinds),{VR.KIND:1});self.assertEqual(r.mode,'production');self.assertTrue(r.optional);self.assertEqual(dict(r.exact_parent_kinds),{CA.JOB:1,CA.DELIVERY:1})
+                v=roles['optical-calibrated-pose-view'];self.assertEqual(dict(v.exact_parent_kinds),{CA.JOB:1,CA.DELIVERY:1,VR.KIND:1})
+                anc=C.closure(roles,{i:set(v.direct+v.guard_direct+v.ancestors+v.any_direct+v.any_ancestors) for i,v in roles.items()})
+                self.assertIn('optical-calibrated-view-intent',anc['optical-calibrated-pose-view']);self.assertNotIn('optical-calibrated-pose-view',anc['optical-calibrated-view-intent'])
+                self.assertIn('optical-calibrated-view-job',anc['optical-calibrated-view-intent']);self.assertIn('optical-calibrated-view-delivery',anc['optical-calibrated-view-intent'])
+                self.assertEqual(C.expected_coordinator('optical-calibrated-view-intent',character_mode=mode,source_mode=src,render_mode=profile),VR.KIND)
+                self.assertIn(VR.KIND,OPT.SCOPED);self.assertNotIn(VR.KIND,OPT.forbidden(profile))
+                kinds=[CA.JOB,CA.DELIVERY]
+                self.assertTrue(OPT.exact_roles('optical-calibrated-view-intent',kinds,native=True))
+                self.assertTrue(OPT.exact_roles('optical-calibrated-pose-view',kinds+[VR.KIND],native=True));self.assertFalse(OPT.exact_roles('optical-calibrated-pose-view',kinds+[CA.VIEW_INTENT],native=True))
+                self.assertTrue(OPT.exact_roles('optical-calibrated-pose-view',kinds+[CA.VIEW_INTENT],native=False));self.assertFalse(OPT.exact_roles('optical-calibrated-pose-view',kinds+[VR.KIND],native=False))
+        old=C.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='supplied',render_mode='optical')['optical-calibrated-view-intent'];self.assertEqual(old.mode,'supplied');self.assertEqual(dict(old.kinds),{CA.VIEW_INTENT:1})
+        for rate,shot in ((24,'corridor'),(60,'station')):
+            scope=dict(fps=rate,shot=shot,i=0,logical='actor.head',view='oblique')
+            w,_,a=DG.declaration(VR.KIND,'request-stage',dict(output_id='request',**scope));v,_,b=DG.declaration(CA.VIEW,'view-stage',dict(output_id='view',**scope));_,_,jo=DG.declaration(CA.JOB,'job-stage',dict(output_id='job',**scope))
+            by={'request-stage':dict(id='request-stage',run=['{py}',w,VR.KIND],inputs=['job','delivery'],makes=a),'view-stage':dict(id='view-stage',run=['{py}',v,CA.VIEW],inputs=['job','delivery','request'],makes=b),'job-stage':dict(makes=jo),'delivery-stage':dict(files=['original-source.png'],kind=CA.DELIVERY)}
+            parents={'job':('job-stage',jo[0]),'delivery':('delivery-stage',dict(id='delivery',kind=CA.DELIVERY))}
+            selected={'request-stage':parents,'view-stage':{**parents,'request':('request-stage',a[0])},'delivery-stage':{},'job-stage':{}}
+            bound={'optical-calibrated-view-intent':['request-stage'],'optical-calibrated-pose-view':['view-stage'],'optical-calibrated-view-job':['job-stage'],'optical-calibrated-view-delivery':['delivery-stage']}
+            self.assertEqual(RUN.coordinator_mode(by['request-stage']),VR.KIND);self.assertFalse(RUN.media_stage(by['request-stage']));self.assertTrue(RUN.media_stage(by['view-stage']))
+            self.assertEqual(C.native_view_request_links(by,selected,bound),[])
+            bad=copy.deepcopy(by);bad['view-stage']['makes'][0]['view']='foreign';self.assertTrue(C.native_view_request_links(bad,selected,bound))
+            bad=copy.deepcopy(selected);bad['view-stage']['foreign']=bad['view-stage'].pop('delivery');self.assertTrue(C.native_view_request_links(by,bad,bound))
+            bad=copy.deepcopy(by);bad['delivery-stage']={'run':['{py}','foreign.py'],'makes':[dict(id='delivery',kind=CA.DELIVERY)]};self.assertTrue(C.native_view_request_links(bad,selected,bound))
+            bad=copy.deepcopy(selected);bad['view-stage'].pop('request');self.assertTrue(C.native_view_request_links(by,bad,bound))
+        self.assertEqual(PL.POLICY['gates'][VR.KIND],OPT.GATES[VR.KIND]);self.assertEqual(PL.POLICY['human'][VR.OWNER],'owner');self.assertEqual(PL.POLICY['human'][VR.REVIEW],'reviewer');self.assertEqual(GS.ROUTES[VR.KIND]['calibrated-view-request'][0],VR.gate)
+        for rule in VR.REGISTRY:self.assertFalse(REG.checker_problem(rule))
     def test_reuse_requires_real_chapter_profile(self):
         with self.assertRaises(ValueError):C.requirements('typed-text','spoken',['guard'],[24,48,60],character_mode='native-reuse')
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -443,6 +443,22 @@ def optical_camera_request_matches(st,w,files,inputs,guards):
         return [q['id'] for q in w['selected']]==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def optical_view_request_matches(st,w,files,inputs,guards):
+    """Exact non-media work-order receipt; not an observer/posed view proof."""
+    try:
+        from render import optical_calibrated_view_request as VR
+        o=st['makes'][0];VR.check(o)
+        if st.get('diagnostic') or st.get('run')!=['{py}',VR.WORKER,VR.KIND] or set(w)!={'format','mode','output','selected','guards','source_grant','production_release'} or w['format']!=VR.RULES or w['mode']!=VR.KIND or w['production_release'] is not False:return False
+        if w['output']!=dict(o,sha256=files[o['path']]['sha256']) or set(files)!={o['path']}:return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid exact receipt roster')
+            return {q['id']:q for q in rows}
+        g=w['source_grant']
+        if set(g)!={'event','scope_sha256','origin'} or not all(isinstance(g[k],str) and g[k] for k in g) or not re.fullmatch('[a-f0-9]{64}',g['scope_sha256']):return False
+        VR.source_roles([q['kind'] for q in w['selected']])
+        return [q['id'] for q in w['selected']]==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess',worker_proof=None):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
     if execution not in ('in-process-visual-finish','in-process-preview-visual','in-process-preview-media','subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound','in-process-design-return','in-process-component-materialization','in-process-design-view','in-process-depth-rank','in-process-environment-metadata'):raise ValueError('unknown execution receipt')
@@ -467,6 +483,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if RUN.coordinator_mode(st)==RUN.OPTICAL_METRIC_REQUEST_MODE and (execution!='in-process-metadata' or not optical_metric_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact native metric metadata request receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.OPTICAL_FRAME_REQUEST_MODE and (execution!='in-process-metadata' or not optical_frame_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact native metric metadata request receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.OPTICAL_CAMERA_REQUEST_MODE and (execution!='in-process-metadata' or not optical_camera_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact native metric metadata request receipt missing or wrong')
+    if RUN.coordinator_mode(st)==RUN.OPTICAL_VIEW_REQUEST_MODE and (execution!='in-process-metadata' or not optical_view_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact native metric metadata request receipt missing or wrong')
     if RUN.coordinator_mode(st) in RUN.PRECIP_MODES and (execution!='in-process-metadata' or not precipitation_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact diagnostic precipitation receipt/selected/guard scope missing or wrong')
     f=Path(folder)/RECEIPT; f.write_text(json.dumps(o,indent=1,sort_keys=True)); os.chmod(f,0o444); return sha(f)
 NOTE=re.compile(r'^stage (.+?); (?:receipt ([0-9a-f]{64}); )?key ([0-9a-f]{16})$')
@@ -490,6 +507,7 @@ def broken(m,i,st):
     if mode==RUN.OPTICAL_METRIC_REQUEST_MODE and (a.get('draft') or not optical_metric_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'
     if mode==RUN.OPTICAL_FRAME_REQUEST_MODE and (a.get('draft') or not optical_frame_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'
     if mode==RUN.OPTICAL_CAMERA_REQUEST_MODE and (a.get('draft') or not optical_camera_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'
+    if mode==RUN.OPTICAL_VIEW_REQUEST_MODE and (a.get('draft') or not optical_view_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'
     if mode in RUN.PRECIP_MODES and (not a.get('draft') or not precipitation_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact diagnostic precipitation receipt/selected/guard scope missing or wrong'
     if expected=='in-process-visual-finish' and not visual_finish_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact visual finish receipt missing or wrong'
     if expected=='in-process-preview-visual' and not preview_visual_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact independent preview visual receipt missing or wrong'

@@ -119,8 +119,16 @@ class Tests(unittest.TestCase):
                         return orig_bytes(path,cap)
                     with patch.object(CA.Q.D,'verified_request',return_value=(q,F)),patch.object(CA.P,'safe_bytes',side_effect=metadata_only),patch.object(CA.M,'expected_environment',side_effect=AssertionError('no pixel projection')),patch.object(CA.OR,'observer_process',side_effect=AssertionError('no observer invocation')):
                         grant0=copy.deepcopy(m.d['source']);ll,cc,rr=CW.selected_tree(m,ROOT,project,vparents,[]);req=R.context(ll,cc,rr,vparents,[],vr);self.assertFalse(req['independent_observer_verified'])
-                        output=home/'.staging'/('fixture-'+str(os.getpid()))/'view-request-1';output.mkdir(parents=True);result=R.stage_metadata(m,ROOT,project,vparents,[],output,vr,code_only=False);self.assertFalse(result['production_release'])
-                        f=home/vr['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((output/vr['path']).read_bytes());m.register(vr['id'],R.KIND,vr['path'],parents=vparents,shot=shot,frames=[0,0]);ctx=Ctx(ROOT,project,f,m=m,id=vr['id']);self.assertEqual(R.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(m.d['source'],grant0)
+                        output=home/'.staging'/('fixture-'+str(os.getpid()))/'view-request-1';output.mkdir(parents=True)
+                        from studio import run as RUN,department_graph as DG,lineage as LIN,studio_app as APP,policy as PL
+                        import gateset as GS
+                        actual=project['stages'][-2];worker,dept,declared=DG.declaration(R.KIND,actual['id'],dict(output_id=vr['id'],fps=24,shot=shot,i=0,logical=logical,view='oblique'))
+                        self.assertEqual((worker,declared),(R.WORKER,[vr]));self.assertEqual(RUN.coordinator_mode(actual),R.KIND);self.assertFalse(RUN.media_stage(actual));self.assertTrue(APP.verify_data_graph({'stages':[actual]}))
+                        with self.assertRaises(ValueError):RUN.coordinator_mode(dict(actual,diagnostic=True))
+                        result=RUN.coordinator_call(R.KIND,m,project,vparents,[],output,declared=vr);self.assertFalse(result['production_release'])
+                        files={vr['path']:dict(sha256=result['output']['sha256'])};self.assertTrue(LIN.optical_view_request_matches(actual,result,files,[pin(i) for i in vparents],[]))
+                        badreceipt=copy.deepcopy(result);badreceipt['selected'][1]['id']='foreign';self.assertFalse(LIN.optical_view_request_matches(actual,badreceipt,files,[pin(i) for i in vparents],[]))
+                        f=home/vr['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((output/vr['path']).read_bytes());m.register(vr['id'],R.KIND,vr['path'],parents=vparents,shot=shot,frames=[0,0]);ctx=Ctx(ROOT,project,f,m=m,id=vr['id']);self.assertEqual(R.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(GS.run_gates(m,vr['id'],PL.POLICY,ctx)['calibrated-view-request'],'PASS');self.assertEqual(m.d['source'],grant0)
                         def response():
                             ll,cc,rr=CW.selected_tree(m,ROOT,project,vparents+[vr['id']],[]);return R.response(ll,cc,rr,vparents+[vr['id']],vo)
                         with self.assertRaises(PC.Hold):response()
