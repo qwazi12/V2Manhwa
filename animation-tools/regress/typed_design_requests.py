@@ -103,6 +103,10 @@ class Tests(unittest.TestCase):
         graph = PC.project_structure(p,S.RUN.PL.POLICY,ROOT,h)
         req = PC.requirements('typed-text',s['audio_mode'],s['cast'],s['rates'],s['sound_mode'],
                               s['character_mode'],s['render_mode'],s['environment_mode'])
+        preflight = R.stage(p,added[TD.PREFLIGHT])
+        self.assertEqual(preflight['needs'],[st['id'],*(added[TD.PREFIX+k] for k in PA.KINDS)])
+        self.assertIn(preflight['id'],s['auxiliary'])
+        self.assertTrue(TD.verify_declaration(p,preflight))
         budget,ledger=[R.stage(p,added[k]) for k in TD.POSITIONS]
         self.assertEqual(budget['inputs'],[st['id']])
         self.assertEqual(ledger['inputs'],[st['id'],budget['id']])
@@ -114,6 +118,7 @@ class Tests(unittest.TestCase):
         self.assertFalse(list(PS.request_faults(rules,checked,graph,h)))
         self.assertFalse(list(PS.attestation_faults(rules,checked,graph,h)))
         self.assertFalse(list(TD.PP.faults(rules,checked,graph,h)))
+        self.assertFalse(list(TD.PF.faults(rules,checked,graph,h)))
         self.assertTrue(list(PS.request_faults(req,b,graph,h)))
         self.assertTrue(list(PS.attestation_faults(req,b,graph,h)))
         self.assertEqual(s,before)
@@ -138,7 +143,7 @@ class Tests(unittest.TestCase):
         result = self.compose(h,p,s,128)
         added = {d['role']:d['stage'] for d in result['added']}
         for case in ('wrong-parent','swapped-tools','removed-proof','substituted-proof',
-                     'substituted-source','wrong-observation','wrong-budget','wrong-ledger','duplicate','singleton','hidden'):
+                     'substituted-source','wrong-observation','wrong-budget','wrong-ledger','wrong-preflight','duplicate','singleton','hidden'):
             with self.subTest(case=case):
                 p,s = deepcopy((result['project'],result['scope']))
                 st = R.stage(p,added[TD.ROLE])
@@ -155,6 +160,8 @@ class Tests(unittest.TestCase):
                     R.stage(p,TD.JOB)['inputs'][2:] = reversed(st['inputs'][3:5])
                 elif case=='wrong-observation':
                     R.stage(p,added[TD.PREFIX+PA.AUTH])['makes'][0]['request_role'] = 'art-provider-request'
+                elif case=='wrong-preflight':
+                    R.stage(p,added[TD.PREFLIGHT])['inputs'].reverse()
                 elif case=='wrong-budget':
                     R.stage(p,added['scene-design-budget'])['makes'][0]['request_role']='art-provider-request'
                 elif case=='wrong-ledger':

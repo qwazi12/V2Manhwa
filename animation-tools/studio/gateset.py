@@ -166,7 +166,7 @@ from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW,mouth_frame_proof as MFP,mouth_coverage as MCV,mouth_source_requirements as MSR,face_hand_proof as FHP,face_hand_coverage as FHC,optical_face_hand as OFH,optical_mouth as OMC
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from studio import provider_attestation as PAT
+from studio import provider_attestation as PAT, provider_preflight_stage as PPF
 from studio import provider_tool_validation as PTV, provider_request_stage as PRQ, typed_audio_intent as TAI
 from finish import native_effect_work as NEW
 from finish import native_effect_material as NEM, native_effect_geometry as NEG
@@ -677,7 +677,10 @@ ROUTES={
  TAI.KIND:{TAI.KIND:(TAI.gate,TAI.CODE)},
  PTV.KIND:{PTV.GATE:(PTV.gate,[PTV.WORKER,'studio/character_code_guards.py','studio/code_closure.py','studio/role_output.py','studio/run.py','studio/lineage.py','studio/production_contract.py','finish/production_cels.py','finish/production_cel_worker.py',*PDRCODE])},
  **{k:{'source-record':(PDR.source,PDRCODE),**({PAT.GATE:(PAT.gate,[PAT.WORKER,PRQ.WORKER,PTV.WORKER,'studio/provider_request_input.py','studio/character_code_guards.py','studio/code_closure.py','studio/art_terminal_verifier.py','studio/role_output.py','studio/run.py','studio/lineage.py','studio/production_contract.py','finish/art_dispatch_store.py','finish/production_cels.py',*PDRCODE])} if k in PAT.KINDS else {})} for k in PDR.TOOL+PDR.EVIDENCE},
- **{k:{'document':(PDR.docs,PDRCODE)} for k in PDR.DOC},
+ **{k:{'document':(PDR.docs,PDRCODE),**({PPF.GATE:(PPF.gate,[PPF.WORKER,PAT.WORKER,PRQ.WORKER,PTV.WORKER,
+     'studio/provider_request_input.py','studio/character_code_guards.py','studio/code_closure.py',
+     'studio/role_output.py','studio/run.py','studio/lineage.py','studio/production_contract.py',
+     'finish/art_dispatch_store.py','finish/production_cels.py',*PDRCODE])} if k==PPF.KIND else {})} for k in PDR.DOC},
  'world-source-evidence':{'source-evidence':(WSP.ledger_gate,WSPCODE)},
  'world-directives':{'source-proof':(CR.world_directives_source_proof,WSPCODE+CONT_CODE)},
  'plan':{'coverage':(LEG.coverage,LEGCODE),'frames':(LEG.frames,LEGCODE)},

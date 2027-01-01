@@ -171,6 +171,8 @@ class Store:
                 from studio import provider_spending_envelope as E, provider_request_stage as PS
                 request_id=PA.check_preflight(m,project,docs['preflight'],guard['pins']['request'])
                 need(G.canon(PS.verified(m,project,request_id))==G.canon(body),'published request differs at reservation')
+                from studio import provider_preflight_stage as PF
+                PF.check_preflight(m,project,request_id,guard['preflight'])
                 from studio import provider_quote_input as Q
                 dec[E.STAMP]=E.at_reservation(m,project,d,s,head,a,guard,body,packet=Q.packet_for(m,body))
             lm=live_manifest(m);need(M.read_tree(lm,ids)==refs and lm.d['rev']==m.d['rev'],'manifest changed before durable reservation');r=dict(issued_dec['reservation'],ordinal=q['ordinal'],status='reserved',started_ns=t,charged_micro=None,charge_basis='pending',charge_evidence=None);new=dict(cur,rows=copy.deepcopy(cur['rows'])+[r]);return self._append(d,s,'RESERVE',dict(authorization=a,provider_ledger=new,budget_key=k,provider_decision=dec,issued_decision=issued_dec,guard_pins=guard['pins']),t)

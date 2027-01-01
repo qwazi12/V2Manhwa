@@ -23,7 +23,7 @@ need = PA.need
 
 
 def applies(key):
-    return isinstance(key,str) and (key in ('art-preflight','environment-preflight')
+    return isinstance(key,str) and (key in ('art-preflight','environment-preflight','scene-design-preflight')
                                     or key.startswith(('design-preflight@','component-preflight@')))
 
 

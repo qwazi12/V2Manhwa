@@ -11,7 +11,9 @@ from series import scene_asset_source as SAS
 from studio import production_contract as PC, provider_request_stage as PRQ
 from studio import provider_tool_inputs as PTI, reader_commit_reveal as CR
 
-from studio import provider_position as PP
+from studio import provider_position as PP, provider_preflight_stage as PF
+
+PREFLIGHT = 'scene-design-preflight'
 
 POSITIONS = {'scene-design-budget':PP.BUDGET,'scene-design-ledger':PP.LEDGER}
 JOB = 'scene-design-art-jobs'
@@ -206,6 +208,9 @@ def verify_declaration(project,st):
     if o['kind']==PRQ.KIND:
         need(o['role']==ROLE,'not a source-first design request')
         return PRQ.validate_inputs(st,by,st['inputs'],_home(by))
+    if o['kind']==PF.KIND:
+        need(o['request_role']==ROLE,'not a source-first preflight')
+        return PF.validate_inputs(st,by,st['inputs'],_home(by))
     if o['kind'] in PP.KINDS:
         need(o['request_role']==ROLE,'not a source-first budget or ledger')
         return PP.validate_inputs(st,by,st['inputs'],_home(by))
@@ -243,7 +248,7 @@ def context(project,scope,req,graph,home):
                 need(out[sid][0]['hash']==intent['model']['executable_sha256'],
                      'different executable and source design dispatch')
     checks,mapped = dict(req),dict(bound)
-    keys = [ROLE,*(PREFIX+k for k in PA.KINDS),*POSITIONS]
+    keys = [ROLE,*(PREFIX+k for k in PA.KINDS),*POSITIONS,PREFLIGHT]
     need(not {JOB,*keys}.intersection(req.keys() | bound.keys()),
          'scene design may not alias canonical roles')
     mapped[JOB] = [JOB]
@@ -253,6 +258,9 @@ def context(project,scope,req,graph,home):
         key = PREFIX+kind
         checks[key] = PC.Role(key,DEPT,((kind,1),),per_request=(ROLE,),workers=(PA.WORKER,),
                               exact_parent_kinds=((PRQ.KIND,1),))
+    checks[PREFLIGHT]=PC.Role(PREFLIGHT,DEPT,((PF.KIND,1),),per_request=(ROLE,),many=True,
+                              any_direct=(ROLE,*(PREFIX+k for k in PA.KINDS)),workers=(PF.WORKER,),
+                              exact_parent_kinds=tuple((k,1) for k in PF.KINDS))
     for key,kind in POSITIONS.items():
         prev = (ROLE,) if kind==PP.BUDGET else (ROLE,'scene-design-budget')
         checks[key]=PC.Role(key,DEPT,((kind,1),),any_direct=prev,many=True,workers=(PP.WORKER,))
@@ -262,6 +270,8 @@ def context(project,scope,req,graph,home):
                 key = ROLE
             elif o['kind'] in PA.KINDS and o.get('request_role')==ROLE:
                 key = PREFIX+o['kind']
+            elif o['kind']==PF.KIND and o.get('request_role')==ROLE:
+                key = PREFLIGHT
             elif o['kind'] in PP.KINDS and o.get('request_role')==ROLE:
                 key, = [k for k,v in POSITIONS.items() if v==o['kind']]
             else:
@@ -278,24 +288,37 @@ def offers(project,scope,req,bound,graph,home,*,manifest=None):
     if ROLE not in req:
         return []
     rows = []
-    for key in (ROLE,*(PREFIX+k for k in PA.KINDS),*POSITIONS):
+    for key in (ROLE,*(PREFIX+k for k in PA.KINDS),*POSITIONS,PREFLIGHT):
         if key in bound:
             continue
         rule = req[key]
-        missing = [k for k in rule.direct+rule.guard_direct+rule.per_request+rule.any_direct if k not in bound]
+        missing = [k for k in dict.fromkeys(rule.direct+rule.guard_direct+rule.per_request+rule.any_direct) if k not in bound]
         blocker,detail = PS.HOLDS[rule.kinds[0][0]]
         item = dict(role=key,department=DEPT,auxiliary=True,missing=missing,proposal=None,
                     status='WAIT_DEPENDENCIES' if missing else 'EXACT_DECLARATION_HELD',
                     blocker=blocker,detail=detail,execution_authorized=False,provider_authorized=False,
                     production_release=False,media_authorized=False)
         if not missing:
-            planner = PS._requests if key==ROLE else PS._positions if key in POSITIONS else PS._attestations
+            if key==ROLE:
+                planner = PS._requests
+            elif key in POSITIONS:
+                planner = PS._positions
+            elif key==PREFLIGHT:
+                planner = PF.enrich_item
+            else:
+                planner = PS._attestations
             try:
                 planner(item,project,dict(scope,bindings=bound),req,graph,home,manifest)
             except (ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,RUN.Invalid):
                 if manifest is None:
                     raise
-                item.update(blocker='CURRENT_APPROVED_DESIGN_REQUEST_REQUIRED' if key==ROLE else
-                            'CURRENT_OBSERVATIONS_REQUIRED')
+                if key==ROLE:
+                    item.update(blocker='CURRENT_APPROVED_DESIGN_REQUEST_REQUIRED')
+                elif key==PREFLIGHT:
+                    item.update(blocker='CURRENT_PREFLIGHT_REQUIRED')
+                elif key in POSITIONS:
+                    item.update(blocker='CURRENT_PROVIDER_POSITION_REQUIRED')
+                else:
+                    item.update(blocker='CURRENT_OBSERVATIONS_REQUIRED')
         rows.append(item)
     return rows

@@ -647,6 +647,14 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             need(not rule.workers and rule.many and rule.kinds==((kind,1),) and lane in rule.any_direct,
                  'unexpected provider document contract')
             Q[key]=replace(rule,workers=(PP.WORKER,))
+    from studio import provider_preflight_stage as PF
+    for key,rule in list(Q.items()):
+        if rule.kinds==((PF.KIND,1),):
+            lane=PF.request_role(key)
+            need(not rule.workers and rule.many and lane in rule.any_direct
+                 and dict(rule.exact_parent_kinds)==dict.fromkeys(PF.KINDS,1),
+                 'unexpected provider preflight contract')
+            Q[key]=replace(rule,workers=(PF.WORKER,),per_request=(lane,))
     # Check the canonical dependency graph itself for omissions/cycles.
     for v in Q.values():need(set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request)<=set(Q),'canonical role graph missing predecessor')
     closure(Q,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request) for i,v in Q.items()})
@@ -675,7 +683,8 @@ GATE_FLOOR={
  'speech-mouth-frame-proof':{'mouth-frame-proof'},'speech-mouth-coverage':{'mouth-coverage'},'mouth-component-calibration':{'mouth-calibration','mouth-component-review'},
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} | ({'provider-attestation'} if k!='studio-readiness' else set()) for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
- **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
+ **{k:{'document'} for k in ('provider-budget','provider-readiness','provider-ledger')},
+ 'provider-preflight':{'document','provider-preflight-stage'},
  'approved-native-state-join':{'native-state-join'},
  'ordinary-prop-scene-visible-mask':{'observer-delivery'},'ordinary-prop-scene-amodal-job':{'amodal-job','native-amodal-packet-review'},'ordinary-prop-scene-amodal-mask':{'independent-amodal'},'ordinary-prop-scene-empty-plate':{'plate-replay'},
  'ordinary-prop-actor-frame-semantics':{'actor-frame-semantics'},'ordinary-prop-actor-sequence-semantics':{'actor-sequence-semantics'},
@@ -757,7 +766,7 @@ GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
 OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'provider-spending-envelope','provider-request-input','supplied-background-source-owner','supplied-background-observed-owner','supplied-projection-model-owner','supplied-projection-target-owner','grounded-turn-force-owner','ordinary-prop-master-owner','historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'provider-quote-input','provider-attestation-input','supplied-background-source-review','supplied-projection-model-review','supplied-projection-target-review','grounded-turn-force-reviewer','ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'provider-quote-input','provider-attestation-input','provider-preflight-input','supplied-background-source-review','supplied-projection-model-review','supplied-projection-target-review','grounded-turn-force-reviewer','ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -898,6 +907,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role in V.ROLES:return V.MODE
     from studio import provider_attestation as PA
     if role in PA.ROLE_KEYS:return PA.MODE
+    from studio import provider_preflight_stage as PF
+    if PF.applies(role):return PF.MODE
     from studio import provider_position as PP
     if PP.role(role):return PP.MODE
     if role in ('art-provider-request','environment-provider-request') or role.startswith(('design-provider-request@','component-provider-request@')):
@@ -1204,6 +1215,9 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         issue('PROVIDER_TOOL_SCOPE',role,why)
     for role,why in PS.attestation_faults(req,bound,(by,outs,edges,anc,selected,guards),home):
         issue('PROVIDER_ATTESTATION_SCOPE',role,why)
+    from studio import provider_preflight_stage as PF
+    for role,why in PF.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+        issue('PROVIDER_PREFLIGHT_SCOPE',role,why)
     from studio import provider_position as PP
     for role,why in PP.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
         issue('PROVIDER_POSITION_SCOPE',role,why)
