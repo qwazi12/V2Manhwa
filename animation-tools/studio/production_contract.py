@@ -78,7 +78,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('source','intake','data',mode='source')
     if source_mode=='chapter-package':
         r('chapter-panels','intake','panel',mode='source',many=True)
-        r('series-research','intake','data',anc=('chapter-panels','source'),workers=())
+        if native:r('series-research','intake','series-research',direct=('source','character-source-context'),anc=('chapter-panels',),workers=('series/research_record.py',),exact_parents={'data':1,'chapter-source-record':1})
+        else:r('series-research','intake','data',anc=('chapter-panels','source'),workers=())
     sr=('source','chapter-panels','series-research') if source_mode=='chapter-package' else ('source',)
     if native:NC.add_source(r,source_mode)
     r('source-normalized','intake','story-source',direct=sr,workers=('studio/source_normalization.py',))
@@ -398,6 +399,7 @@ def project_structure(p,policy,root,home):
     return by,out,edges,closure(by,edges),selected,guards
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text'):
+    if character_mode!='supplied' and role=='series-research':return 'series-research'
     if character_mode!='supplied' and role=='guides':return 'native-guide-numerical-record'
     if character_mode!='supplied':
         for mode in ('preview-technical-plan','preview-alignment','preview-acceptance','preview-render-execution','preview-rgba','preview-labels','preview-depth','preview-joints','preview-visual-job','preview-visual-observation','preview-visual-judgement'):

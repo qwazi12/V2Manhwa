@@ -36,6 +36,7 @@ SINGLE={
  'c2-sheet-signature':(RUN.C2_METADATA_WORKER,'character-design','c2-sheet-signature','character-sheet-signature.json'),
  'c2-sheet-approved':(RUN.C2_METADATA_WORKER,'character-design','character-sheet','character-sheet.json'),
  'rank-provider':(RUN.CANDIDATE_WORKER,'render','depth-ranked-candidate-provider','ranked-provider.json'),
+ RUN.SERIES_RESEARCH_MODE:(RUN.SERIES_RESEARCH_WORKER,'intake','series-research','series-research.json'),
  RUN.NARRATOR_BODY_CANDIDATE:(RUN.NARRATOR_BODY_WORKER,'planning','narrator-body-review','narrator-body-review.json'),
  RUN.NARRATOR_BODY_MODE:(RUN.NARRATOR_BODY_WORKER,'planning','narrator-disposition','narrator-disposition.json'),
  'narration-set':(RUN.NARRATION_WORKER,'sound','narration','narration-set.json'),
@@ -282,6 +283,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         worker,dept,makes=declaration(mode,sid,q['params'])
         need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) or (mode=='environment-rank-raster' and re.fullmatch('environment-rank-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
         need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
+        if mode==RUN.SERIES_RESEARCH_MODE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==['chapter-source-record','data'],'exact series research chapter source and package')
         if mode==RUN.NARRATOR_BODY_CANDIDATE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing']),'exact narrator body candidate source roles required')
         if mode==RUN.NARRATOR_BODY_MODE:
