@@ -21,7 +21,7 @@ import cv2, numpy as np
 from common import Tally, guarded, look_at, point, register, reviewed, sha_data, sha_file, stamp, verdict
 import assembly as AS, notmodelled as NM, sheet as SH, skeleton as SK
 
-VERSION = 'art-2'
+VERSION = 'art-3'
 TURN = tuple(k * 22.5 if k <= 8 else k * 22.5 - 360 for k in range(16))          # 0 faces the viewer, 90 screen right, 180 away
 def two(**a): return {s + j: dict(m) for s in 'LR' for j, m in a.items()}
 def spine(flex, twist=0): return {j: dict(flex=flex / 3, twist=twist / 3) for j in SK.GROUPS['spine']}
@@ -185,9 +185,9 @@ def conclude(suite, skel, skeleton_sha, sheet, sheet_sha, sources, judged, sheet
     return dict(ready=v == 'PASS', verdict=v, construction=built, findings=every, items=judged, not_modelled=NM.NOT_MODELLED, blocking=[f for f in every if f['verdict'] in ('FAIL', 'NEEDS REVIEW')])
 
 
-def readiness(skeleton_path, sheet_path, sources, panels_dir=None, reviews=(), trust=None, size=(720, 900)):
+def readiness(skeleton_path, sheet_path, sources, panels_dir=None, reviews=(), trust=None, size=(720, 900), *, authored=None):
     """May this character be animated? Only when every rule passes: the sheet's, the skeleton's, every pose and view assembled, and the approval."""
-    skeleton_sha, sheet_sha = sha_file(skeleton_path), sha_file(sheet_path); skel = SK.load(skeleton_path); F, state = SH.state(sheet_path, panels_dir, trust, reviews); sheet = json.loads(Path(sheet_path).read_text())
+    skeleton_sha, sheet_sha = sha_file(skeleton_path), sha_file(sheet_path); skel = SK.load(skeleton_path); F, state = SH.state(sheet_path, panels_dir, trust, reviews, authored=authored); sheet = json.loads(Path(sheet_path).read_text())
     if any(f['rule'] == 'SHT-01' and f['verdict'] != 'PASS' for f in F): return dict(ready=False, verdict=verdict(F), construction=verdict(F), findings=F, items={}, not_modelled=NM.NOT_MODELLED, blocking=[f for f in F if f['verdict'] != 'PASS'])
     suite = items(skel, size); judged = judge_items(suite, skel, skeleton_sha, sheet, sheet_sha, sources)
     return conclude(suite, skel, skeleton_sha, sheet, sheet_sha, sources, judged, F, state, reviews, trust)

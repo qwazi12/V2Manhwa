@@ -60,6 +60,7 @@ def g_coverage(c):
     d=json.loads(c.file.read_text()); odd=sorted(set(d)-set(OB.EXTRA)) if isinstance(d,dict) else ['it is not an object']; ok=not odd
     return [dict(rec('COV-FILE','PASS' if ok else 'FAIL','only parts it may hold' if ok else f"it holds what it may not: {', '.join(odd)[:160]}",'assets, layers, exposures, sound, export and waivers, and nothing else'),entity=c.id,unit='item',units=[c.id] if ok else [],missing=[] if ok else [c.id],evidence=dict(kind='measured',source='the file itself'))]
 CHAR=['gates/bodies.py','studio/observe.py','studio/observer.py','character/common.py','character/skeleton.py']
+ORIG=['assets/original_provenance.py','assets/original_authoring.py','series/original_source_record.py','assets/design_adoption.py','assets/design_returns.py']
 def ident(files): h=hashlib.sha256(); [h.update((R/f).read_bytes()) for f in files]; return h.hexdigest()[:12]
 def g_source(c):
     import tempfile
@@ -253,9 +254,9 @@ ROUTES={
  'design':{'sheetdata':(g_sheetdata,['gates/rigcontract.py'])},
  'rig':{'rig':(g_rig,['gates/rigcontract.py'])},
  'rendered':{'rendered':(bodies.pictures,['gates/rendered.py','finish/exposure.py','gates/bodies.py','studio/observe.py','studio/observer.py'])},
- 'character-sheet':{'character-sheet':(bodies.character_sheet,['character/sheet.py']+CHAR)},
+ 'character-sheet':{'character-sheet':(bodies.character_sheet,['character/sheet.py']+CHAR+ORIG)},
  'skeleton':{'skeleton':(bodies.skeleton,CHAR)},
- 'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR)},
+ 'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR+ORIG)},
  'motion':{'temporal':(bodies.g_temporal,['gates/temporal.py','gates/bodies.py']),      # the clock first: while TMP-01 does not pass, support and grasp are not asked (gates/bodies.py)
            'support':(bodies.g_support,['gates/support.py','gates/temporal.py','gates/bodies.py']),
            'grasp':(bodies.g_grasp,['gates/grasp.py','gates/temporal.py','gates/bodies.py']),

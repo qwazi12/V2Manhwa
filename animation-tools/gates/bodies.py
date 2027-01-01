@@ -83,7 +83,12 @@ def upstream(c): A = c.m.d['artifacts']; return {i: A[i] for i in c.m._upstream(
 def panels(p): q = Path(p).parent / 'panels'; return q if q.is_dir() else None
 def character_sheet(c):
     import sheet as SH
-    return SH.state(c.file, panels(c.file), c.m.trust, RD.reviews_of(c))[0]
+    from assets import original_provenance as OP
+    try:
+        authored=OP.current_context(c,c.id)
+        return SH.state(c.file, panels(c.file), c.m.trust, RD.reviews_of(c),authored=authored)[0]
+    except (Exception,SystemExit) as e:
+        return [finding('SHT-02','FAIL',c.id,'current original/legacy sheet source scope refused: '+str(e)[:200],missing=[c.id])]
 
 
 def skeleton(c):
@@ -109,7 +114,12 @@ def articulation(c):
             binding=AR.binding(suite[k],sha(sk[0][1]),sha(sh[0][1]),layers)
             source['observation_mapping']=observed_mapping(c,v.get('evidence'),base,skel,sheet,sheet['character'],binding,AR.when(suite[k]))
         sources[k]=source
-    return AR.readiness(sk[0][1], sh[0][1], sources, panels(sh[0][1]), [*(d.get('reviews') or ()), *RD.reviews_of(c)], c.m.trust, size)['findings']
+    from assets import original_provenance as OP
+    try:
+        authored=OP.current_context(c,sh[0][0])
+        return AR.readiness(sk[0][1], sh[0][1], sources, panels(sh[0][1]), [*(d.get('reviews') or ()), *RD.reviews_of(c)], c.m.trust, size,authored=authored)['findings']
+    except (Exception,SystemExit) as e:
+        return [finding('ART-05','FAIL',c.id,'current original/legacy articulation source scope refused: '+str(e)[:200],missing=[c.id])]
 
 
 def not_ready(m, ins, makes, found):
