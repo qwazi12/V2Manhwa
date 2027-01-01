@@ -22,6 +22,7 @@ def setup(kind='dust',frozen=False,early=False,rigid=False):
     a=o['effect_frame']*5-int(early);z=a+20
     raw,p,c=pin(m,dict(format='wind-1',spans=[span('before',0,a,0),span('pulse',a+1,z-1,8,[0,1,0]),span('after',z,m['samples_n']-1,0)]),
       metadata=dict(events=[dict(id='gust',kind='gust',i=[a,z],source=o['source']['quote'],reason='explicit hypothetical wind candidate')],gusts=[dict(at_i=a+1,event_id='gust',source='hypothetical'),dict(at_i=z,event_id='gust',source='hypothetical')]))
+    p['source']['id']='wind';c['source']['id']='wind';p['contract_sha256']=W.digest(c)
     s['field']=W.adapt(m,raw,p,c);tracks=A.simulate(m,s)
     args=(src,plan,reading,m,s,tracks,raw,p,c)
     refs=dict(zip(('source','plan','reading','motion','spec','tracks'),map(A.digest,args[:6])))
@@ -70,7 +71,7 @@ class AmbientTests(unittest.TestCase):
             else:register(M,i,k,d,parents)
         reg('source','story-source',src);reg('reading','story-reading',reading,['source']);reg('plan','plan-2',plan,['source','reading'])
         reg('motion','motion',m,['plan']);reg('spec','air-spec',s,['plan']);reg('tracks','air-tracks',t,['motion','spec'])
-        reg('wind','wind-source',raw,['motion','spec']);reg('contract','wind-contract',c,['motion','wind']);reg('pin','wind-pin',p,['motion','wind','contract'])
+        reg('wind','wind-source',raw,['motion','spec']);reg('contract','wind-contract',c,['motion','wind']);reg('pin','wind-pin',dict(format='wind-adapter-pin-1',pin=p),['motion','wind','contract'])
         ids=list(M.d['artifacts']);E=entries(M,ids)
         from world import record_worker as REC
         r=dict(format=R.REQUEST,proposal=r,selected={i:REC.pin(i,E) for i in ids});reg('request','data',r);ids+=['request']

@@ -128,7 +128,7 @@ def check(*args,receipt,**kwargs):
 # treat these diagnostic groups as replacing rigid/native production identity.
 KIND='source-ambient-response'
 REQUEST='source-ambient-request-1'
-RULES='source-ambient-response-1'
+RULES='source-ambient-response-2'
 REGISTRY=[
  dict(id='SAR-01',family='world',department='world',purpose='exact source/SSE obligation, selected semantic group and native AIR/field replay',applies_to=['studio'],checker='world/source_ambient_response.py:gate',inputs=['story-source','story-reading','plan-2','motion','air-spec','air-tracks','wind-source','wind-pin','wind-contract','data'],unit='source-obligation',tolerance='exact source/clock/model replay',tolerance_source='registered exact bytes and canonical numerical AIR',severity='blocking',controls=['source_ambient_response:test_registered_worker'],faults=['source_ambient_response:test_registered_faults']),
  dict(id='SAR-02',family='world',department='world',purpose='isolated gust numeric causal contrast; unresolved empirical material, world and visual authority remain held',applies_to=['reaction','material'],checker='world/source_ambient_response.py:gate',inputs=['source-ambient-response'],unit='source-obligation',tolerance='AIR numeric resolution only; no physical/art authority',tolerance_source='same-model isolated perturbation replay',severity='blocking',controls=['source_ambient_response:test_actual_two_original_sources'],faults=['source_ambient_response:test_frozen_and_early'])
@@ -156,12 +156,15 @@ def build(entries,*,diagnostic=False):
         ('contract',['motion','wind']),('pin',['motion','wind','contract'])):
         REC.require_ancestors(entries,ids[child],[ids[x] for x in parents])
     _,raw=MW.read_json(entries,ids['wind'],{'wind-source'})
+    wp=d['pin'];need(set(wp)=={'format','pin'} and wp['format']=='wind-adapter-pin-1','exact canonical registered wind pin wrapper required')
+    wr=wp['pin']['source'];w=entries[ids['wind']]
+    need(wr['id']==ids['wind'] and wr['version']==str(w['version']) and wr['sha256']==w['sha256'],'wind pin source identity differs from registered wind bytes/version')
     # Independent live register pins request bytes, even if author uses
     # canonical-content digest inside its proposal. The registered role and
     # all direct source records are separate immutable evidence.
     req=d['request'];need(set(req)=={'format','selected','proposal'} and req['selected']=={role:REC.pin(i,entries) for role,i in ids.items() if role!='request'},'stale exact selected request role refs')
     args=[d[x] for x in ('source','plan','reading','motion','spec','tracks')]
-    out=derive(*args,raw,d['pin'],d['contract'],req['proposal'],AIR.digest(req['proposal']))
+    out=derive(*args,raw,wp['pin'],d['contract'],req['proposal'],AIR.digest(req['proposal']))
     out['parents']={role:REC.pin(i,entries) for role,i in ids.items()}
     return out
 
