@@ -130,13 +130,17 @@ def scope(source,reading,metric,mwp,inputs):
         cut.append(dict(from_scene=l['scene'],to_scene=r['scene'],global_editorial_tick=l['global_editorial_i'][1],physical_elapsed=None,physical_transport=None,shared_metric_world=None,authority='EXACT_EDITORIAL_ORDER_ONLY'))
     event_pos={v['event']:v['global_frames'] for v in asm['global_actions'] if v['role']=='told'}
     for q in asm['cross_scene_source_relations']:
-        need(q['kind'] in ('event-order','explicit-source-order') and q['authority']=='editorial order only' and event_pos[q['from_event']][0]<event_pos[q['to_event']][0],'invalid source global event ordering')
+        need(((q['kind'] in ('event-order','explicit-source-order') and q['authority']=='editorial order only') or (q['kind']=='explicit-source-causal-order' and q['relation']=='cause' and q['authority']=='explicit source causal statement only')) and event_pos[q['from_event']][0]<event_pos[q['to_event']][0],'invalid source global event ordering')
     need(rows[0]['global_editorial_i'][0]==0 and rows[-1]['global_editorial_i'][1]==asm['clock']['native_samples']-1,'wrong global exact editorial terminal')
     holds=[dict(scene=r['scene'],debt=x) for r in rows for x in r['local_review_debts']]
     holds.extend(dict(transition=x) for x in transitions+locations)
     d=dict(format=RULES,metric_work=mwp,source=metric['source'],reading=metric['reading'],source_event=metric['source_event'],assembly_sha256=asm['assembly_sha256'],jobs_sha256=jobs['roster_sha256'],global_native_range=[0,asm['clock']['native_samples']-1],scenes=rows,editorial_cuts=cut,source_cross_scene_event_order=asm['cross_scene_source_relations'],source_identity_transitions=transitions,recurring_location_transitions=locations,holds=holds,status='HOLD_EXACT_LOCAL_PHYSICAL_OR_SOURCE_TRANSITION_PROOF' if holds else 'CURRENT_LOCAL_PHYSICAL_AND_GLOBAL_EDITORIAL_SCOPE_ONLY',global_physical_world=None,actual_global_transport_verified=False,actual_diegetic_elapsed_verified=False,production_release=False)
 
-    d['transition_work']=RR.source_work(d,source,reading);return d
+    d['transition_work']=RR.source_work(d,source,reading)
+    for q in d['transition_work']['rows']:
+        if q['role']=='causal-event':d['holds'].append(dict(causal_event=q))
+    if d['holds']:d['status']='HOLD_EXACT_LOCAL_PHYSICAL_OR_SOURCE_TRANSITION_PROOF'
+    return d
 
 def physical_witnesses(m,i,rec):
     """Require current in-process actual independent machine evidence.
@@ -218,4 +222,4 @@ def gate(c):
         return [result,row('SGSA-02','PASS','exact independent local physical/world evidence and source editorial scope; no recurring transition obligation, global transfer or release')]
     except (PC.Hold,MA.Refused) as e:return [row('SGSA-01','NEEDS REVIEW',e)]
     except (Exception,SystemExit) as e:return [row('SGSA-01','FAIL',e)]
-REGISTRY=[dict(id=i,family=KIND,department='world',purpose=p,applies_to=['studio'],inputs=[MW.KIND,J.KIND],unit='artifact',tolerance='exact canonical all-source scene state, actual current local independent physical gate standing and source identity; no elapsed/transfer inference',tolerance_source='current original source/local world and physical proof',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent source-approved local state/motion and recurring transition measurement unavailable; actual numeric fixture scope is not approval',faults=['scene_global_state_admission:test_complete_source_local_state_and_cross_cut_hold','scene_global_state_admission:test_no_private_scope','source_recurrence_review:test_two_actual_source_native_recurrence_work','source_recurrence_review:test_exact_reader_order_refusal']) for i,p in [('SGSA-01','exact complete source-local current ordinary native state scope'),('SGSA-02','independent local physical/world and recurring state/transition obligations held until real evidence')]]
+REGISTRY=[dict(id=i,family=KIND,department='world',purpose=p,applies_to=['studio'],inputs=[MW.KIND,J.KIND],unit='artifact',tolerance='exact canonical all-source scene state, actual current local independent physical gate standing and source identity; no elapsed/transfer inference',tolerance_source='current original source/local world and physical proof',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent source-approved local state/motion and recurring transition measurement unavailable; actual numeric fixture scope is not approval',faults=['scene_global_state_admission:test_complete_source_local_state_and_cross_cut_hold','scene_global_state_admission:test_no_private_scope','source_recurrence_review:test_two_actual_source_native_recurrence_work','source_recurrence_review:test_exact_reader_order_refusal','source_causal_order:test_two_actual_native_source_causal_holds','source_causal_order:test_wrong_source_causes_do_not_compile']) for i,p in [('SGSA-01','exact complete source-local current ordinary native state scope'),('SGSA-02','independent local physical/world and recurring state/transition obligations held until real evidence')]]

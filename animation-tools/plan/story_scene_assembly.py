@@ -8,7 +8,7 @@ planner on its original units. It is not a new live reading or approval.
 """
 import copy
 from fractions import Fraction
-from plan import planner as PP,readings as RD,schema as X,story,source_location_state as LS,source_elapsed as EL
+from plan import planner as PP,readings as RD,schema as X,story,source_location_state as LS,source_elapsed as EL,source_causal_order as CL
 from grey3d.motion3_clock import MotionClock
 from plan.chapter_scene_assembly import bound
 FORMAT='typed-story-scene-assembly-1'; SCENE='typed-story-native-scene-1'; RATES=(24,48,60)
@@ -125,8 +125,12 @@ def partition(S,R):
         a,b=(r.get('first'),r.get('second')) if r['type']=='order' else (r.get('cause'),r.get('effect'))
         need(a in assigned and b in assigned,'foreign scene event relation')
         if assigned[a]!=assigned[b]:
-            need(r['type']=='order' and r['relation']=='before' and assigned[a]<assigned[b],'cross-scene simultaneous/causal relation requires explicit temporal and diegetic context')
-            cross.append(dict(kind='explicit-source-order',from_event=a,to_event=b,relation='before',source=copy.deepcopy(r),authority='editorial order only'))
+            if r['type']=='cause':
+                need(assigned[a]<assigned[b] and CL.valid(r,{i:v['text'] for i,v in U.items()},R['events'],R['relations']),'cross-scene causal relation lacks exact adjacent explicit original source event syntax')
+                cross.append(dict(kind='explicit-source-causal-order',from_event=a,to_event=b,relation='cause',source=copy.deepcopy(r),authority='explicit source causal statement only'))
+            else:
+                need(r['relation']=='before' and assigned[a]<assigned[b],'cross-scene simultaneous relation requires explicit temporal and diegetic context')
+                cross.append(dict(kind='explicit-source-order',from_event=a,to_event=b,relation='before',source=copy.deepcopy(r),authority='editorial order only'))
     return groups,cross,(U,E,T)
 
 def local_name(entity,E,account,units,U):
@@ -159,7 +163,7 @@ def project(S,R,g,all_data):
         need(not contains(e),'local event requires actor/prop outside source scene')
     # Only explicitly preserved forward editorial order may be removed
     # locally. Its exact source relation retains global assembly evidence.
-    local['relations']=[r for r in local['relations'] if not (r['type']=='order' and r.get('relation')=='before' and (r.get('first') in foreign or r.get('second') in foreign))]
+    local['relations']=[r for r in local['relations'] if not ((r['type']=='order' and r.get('relation')=='before' and (r.get('first') in foreign or r.get('second') in foreign)) or (r['type']=='cause' and (r.get('cause') in foreign or r.get('effect') in foreign) and CL.valid(r,{i:v['text'] for i,v in U.items()},R['events'],R['relations'])))]
     for key in ('account','choices','relations','facts'):
         need(not any(contains(x) for x in local[key]),'local source reference/relation crosses physical scenes')
     local['entities']=[];pins=[]

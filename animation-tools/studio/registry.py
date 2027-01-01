@@ -339,6 +339,7 @@ SUITES = {
     'scene_global_final_review':'regress/scene_global_final_review.py',
     'scene_global_mux':'regress/scene_global_mux.py',
     'source_recurrence_review':'regress/source_recurrence_review.py',
+    'source_causal_order':'regress/source_causal_order.py',
     'scene_global_audio_production':'regress/scene_global_audio_production.py',
     'scene_global_audio_mix':'regress/scene_global_audio_mix.py',
     'scene_global_audio_assembly':'regress/scene_global_audio_assembly.py',

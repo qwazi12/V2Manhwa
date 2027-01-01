@@ -4,7 +4,7 @@ A cut is not a movement. No source evidence means unknown elapsed, ownership,
 condition or location during the off-screen gap. Review can confirm an
 editorial discontinuity; it cannot sign an invented native transit trajectory.
 """
-from plan import story_scene_jobs as J,story_scene_assembly as SA,schema as X,source_elapsed as EL,story
+from plan import story_scene_jobs as J,story_scene_assembly as SA,schema as X,source_elapsed as EL,source_causal_order as CL,story
 from narration import align as AL
 from motion import worker as W
 from fractions import Fraction
@@ -75,6 +75,11 @@ def source_cross_scene_order(S,R,A,roster):
             else:
                 need(any(q['unit']==source['unit'] and q['span']==source['span'] and q['how']=='join' and q.get('event')==second for q in R['account']),'cross-scene explicit time word has no independent event account')
                 authority='EXACT_SOURCE_RELATIVE_ORDER_ONLY_NO_DURATION'
+        elif rel['kind']=='explicit-source-causal-order':
+            source=rel['source'];need(source in R.get('relations',[]) and source['cause']==first and source['effect']==second and CL.valid(source,{k:v['text'] for k,v in units.items()},R['events'],R['relations']),'foreign or ambiguous cross-scene explicit causal source relation')
+            u=units[source['unit']];lo,hi=source['span'];spans=[[t.s,t.e] for t in story.tokens(u['text']) if t.k!='p' and lo<=t.s<t.e<=hi]
+            need(spans and all(len([q for q in R['account'] if q['unit']==source['unit'] and q['span']==sp and q['how']=='join' and q.get('event')==second])==1 for sp in spans),'each exact source causal token requires independent destination event account')
+            authority='EXACT_SOURCE_EVENT_CAUSAL_STATEMENT_ONLY_NO_PHYSICAL_REALIZATION'
         else:need(rel['kind']=='event-order' and rel['relation']=='next','unsupported cross-scene relation')
         row=dict(kind=rel['kind'],relation=rel['relation'],from_event=first,to_event=second,source=copy.deepcopy(source),
             from_scene=a['scene'],to_scene=b['scene'],from_editorial_frames=a['global_frames'],to_editorial_frames=b['global_frames'],

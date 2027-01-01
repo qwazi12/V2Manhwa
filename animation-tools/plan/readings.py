@@ -54,8 +54,8 @@ to one person or one model, or reword a copy. The register shows only what was e
 like a new one unless its last hash was kept elsewhere. Two honest readers can make the same mistake. That is why a person still signs."""
 import datetime, hashlib, itertools, json, re, sys, uuid
 from pathlib import Path
-try: from . import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL
-except ImportError: import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL
+try: from . import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL, source_causal_order as CL
+except ImportError: import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL, source_causal_order as CL
 FORMAT = 'story-reading-1'; REGISTER = 'reading-register-1'; WORKER = 'compared-readings'; KINDS = ('person', 'model', 'offline')
 ID, IDS, WORDS, TEXT, FLAG, PLACES = 'id', 'ids', 'words', 'text', 'flag', 'places'
 FIELDS = dict(
@@ -436,6 +436,7 @@ def ground(records, text,chapter_request=None):
     if chapter_request is not None:
         for r in records:
             if EL.chapter_hold(r,chapter_request):bad(r,'elapsed source order','chapter panel/scene elapsed timing needs exact canonical chapter scope; typed-story elapsed is not chapter approval')
+            if CL.chapter_hold(r,chapter_request):bad(r,'explicit source cause','chapter causal event/cut needs exact canonical chapter context; typed-story causal relation is not chapter approval')
         try:from . import chapter_intent as CI
         except ImportError:import chapter_intent as CI
         CI.verify_corroborations(records,chapter_request,text);corroborations={r['id'] for r in records if r['type']=='corroboration'}
@@ -732,6 +733,10 @@ class Account:
                 e=next((e for e in self.events if e['id']==r['second']),None)
                 for t in within(r):
                     if e and t.l in ('before','after'):self.put(r['unit'],t,'join',e['id'])
+        for r in of(self.records,'cause'):
+            if CL.valid(r,{u['id']:u['text'] for u in self.units},self.events,self.records):
+                for t in within(r):
+                    if t.k!='p':self.put(r['unit'],t,'join',r['effect'])
         props=[dict(id=q['id'],name=q['name'],kind=q['sub'],prov=q['prov']) for q in E.values() if q['kind']=='prop']
         for r in of(self.records,'state'):
             if not PS.candidate(r):continue

@@ -848,7 +848,9 @@ for _gate_map in ROUTES.values():
             _files.append('finish/final_feature_temporal.py')
         if any(x in _files for x in ('finish/face_hand_proof.py','finish/optical_face_hand.py','render/ordinary_prop_actor_semantics.py')) and 'assets/attached_prop_binding.py' not in _files:
             _files.append('assets/attached_prop_binding.py')
-        if any(x in _files for x in ('plan/readings.py','plan/grounding_guard.py','plan/story_scene_assembly.py')) and 'plan/source_elapsed.py' not in _files:_files.append('plan/source_elapsed.py')
+        if any(x in _files for x in ('plan/readings.py','plan/grounding_guard.py','plan/story_scene_assembly.py')):
+            for _dep in ('plan/source_elapsed.py','plan/source_causal_order.py'):
+                if _dep not in _files:_files.append(_dep)
         if any(x in _files for x in ('plan/story.py','plan/readings.py','plan/planner.py','plan/schema.py','plan/continuity_obligations.py','motion/layout.py','motion/stage.py')) and 'plan/passive_placement.py' not in _files:
             _files.append('plan/passive_placement.py')
         if any(x in _files for x in ('plan/story.py','plan/readings.py','plan/planner.py','plan/schema.py','plan/continuity_obligations.py','motion/source_performance.py','world/continuity_compile.py')) and 'plan/reaction_source.py' not in _files:
@@ -901,7 +903,7 @@ _cilr_code=list(dict.fromkeys(_cilm_code+NATIVE+[CILR.WORKER,'world/chapter_envi
 ROUTES[CILR.REVIEW]={'chapter-local-metric-review-data':(CILR.gate,_cilr_code)}
 ROUTES[CILR.RETURN]={'chapter-local-metric-return':(CILR.gate,_cilr_code)}
 from world import scene_global_state_admission as SGSA
-_sgsa_code=list(dict.fromkeys([SGSA.WORKER,'world/source_recurrence_review.py','studio/source_review_identity.py','studio/reader_attestation.py','studio/signer.py','studio/scene_runtime_receipts.py','studio/media_authority.py','studio/role_output.py','world/precipitation_coordinator.py','motion/scene_ordinary_motion.py','motion/scene_ordinary_geometry.py','studio/scene_ordinary_plan.py']+ROUTES[SGSA.MW.KIND][next(iter(ROUTES[SGSA.MW.KIND]))][1]+ROUTES[SGSA.J.KIND]['native-state-join'][1]+[x for g in SGSA.PHYSICAL_GATES for x in ROUTES['motion'][g][1]]))
+_sgsa_code=list(dict.fromkeys([SGSA.WORKER,'plan/source_causal_order.py','world/source_recurrence_review.py','studio/source_review_identity.py','studio/reader_attestation.py','studio/signer.py','studio/scene_runtime_receipts.py','studio/media_authority.py','studio/role_output.py','world/precipitation_coordinator.py','motion/scene_ordinary_motion.py','motion/scene_ordinary_geometry.py','studio/scene_ordinary_plan.py']+ROUTES[SGSA.MW.KIND][next(iter(ROUTES[SGSA.MW.KIND]))][1]+ROUTES[SGSA.J.KIND]['native-state-join'][1]+[x for g in SGSA.PHYSICAL_GATES for x in ROUTES['motion'][g][1]]))
 ROUTES[SGSA.KIND]={'global-state-admission':(SGSA.gate,_sgsa_code)}
 from motion import chapter_scene_runtime as CSRT
 from studio import chapter_scene_ordinary as CSO

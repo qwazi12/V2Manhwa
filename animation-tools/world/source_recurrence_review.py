@@ -23,6 +23,7 @@ def digest(d):return W.sha(W.canon(d))
 # Deliberately narrow; "a while", "an hour or so", "before", two
 # possible anchors, ranges and approximate elapsed are not exact evidence.
 from plan.source_elapsed import duration,valid as elapsed_valid
+from plan import source_causal_order as CL
 
 def source_work(d,S,R):
     need(d['source']['kind']=='story-source' and d['reading']['kind']=='story-reading' and d['source']['sha256']==W.sha(W.canon(S,ascii=False)+b'\n') and d['reading']['sha256']==W.sha(W.canon(R,ascii=False)+b'\n'),'foreign original source/reader in recurrence work')
@@ -55,6 +56,13 @@ def source_work(d,S,R):
         # hard cut; this never measures unshown transport or elapsed physical
         # time between the last rendered and first rendered poses.
         work.append(dict(role='entity',transition=y,local_joins=[a['join'],b['join']],local_motion=[a['roles']['motion'],b['roles']['motion']],intrinsic_identity=a['rigs'][who] if x['role']=='people' else a['prop_intrinsics'][who],source_elapsed=elapsed,source_state_change_cause=None,actual_boundary_elapsed=None,actual_transport=None,coverage='SOURCE_EDITORIAL_IDENTITY_ONLY',hold_reasons=issues))
+    action={q['event']:q for q in asm['global_actions'] if q['role']=='told'}
+    for q in asm['cross_scene_source_relations']:
+        if q['kind']!='explicit-source-causal-order':continue
+        src=q['source'];need(CL.valid(src,{i:v['text'] for i,v in U.items()},R['events'],R['relations']),'foreign canonical explicit source event causal relation')
+        l,r=action[q['from_event']],action[q['to_event']];a,b=lookup[l['scene']],lookup[r['scene']]
+        need(l['event'] in a['source_events'] and r['event'] in b['source_events'] and order[b['scene']]==order[a['scene']]+1,'foreign source causal event scene endpoints')
+        work.append(dict(role='causal-event',source_relation=q,local_joins=[a['join'],b['join']],local_motion=[a['roles']['motion'],b['roles']['motion']],source_actions=[l,r],local_boundary_states=[a['closing'],b['opening']],source_state_change_cause=None,actual_physical_cause_verified=False,actual_boundary_elapsed=None,actual_transport=None,coverage='EXPLICIT_ORIGINAL_SOURCE_EVENT_CAUSE_ONLY',hold_reasons=['INDEPENDENT_CROSS_SCENE_CAUSAL_ACTION_FORCE_AND_STATE_PROOF_REQUIRED']))
     locs=d['recurring_location_transitions'];prior={};expected_locs=[]
     for r in rows:
         if r['location'] in prior:
