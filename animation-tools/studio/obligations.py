@@ -1125,14 +1125,14 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
     rows=[]
     for o in plan['obligations']:
         key=(o['rule'],o['entity']);ordinary=given.get(key,[])
-        if o['kind']=='sound-cue' and o['entity'] in cue_ids and o['rule'] in _NATIVE_CUE_RULES:
+        if o['entity'] in cue_ids and ((o['kind']=='sound-cue' and o['rule'] in _NATIVE_CUE_RULES) or (o['kind']=='export' and o['rule'] in _NATIVE_EXPORT_RULES)):
             # Native scope is one independently judged cue, preserving its
             # original expected movement timing separately. A generic waiver
             # cannot stand in for the actual native sound evidence.
             o=dict(o,native_source_samples=packed(o['units'],o['unit']),unit='item',units={o['entity']},required=1)
             a=answers.get(key)
             if a and not ordinary and not o['gaps'] and set(a['original_keys'])<=used_consumed:
-                measured=a['state']==MET;rows.append(dict(o,state=a['state'],judged=int(measured),reviewed=int(measured and o['rule']=='SND-10'),excused=0,missing=[] if measured else [o['entity']],extra=[],duplicate=[],why=[a['why']],original_keys=a['original_keys']));continue
+                measured=a['state']==MET;rows.append(dict(o,state=a['state'],judged=int(measured),reviewed=int(measured and o['rule']=='SND-10'),excused=0,missing=[] if measured else [o['entity']],extra=[],duplicate=[],why=[a['why']],original_keys=a['original_keys'],**({k:a[k] for k in ('delivery_rate','checked_rates') if k in a})));continue
             rows.append(settle(o,ordinary,set(),registry.by_id.get(o['rule']),plan['files'],plan['seen']));continue
         rows.append(settle(o,ordinary,excused.get(o['id'],set()),registry.by_id.get(o['rule']),plan['files'],plan['seen']))
     counts = {s: sum(1 for r in rows if r['state'] == s) for s in (MET, FAILED, REVIEW, MISSING, EXCUSED)}
@@ -1494,6 +1494,100 @@ def native_sound_answers(sound,motion,cues,rows,listen_rows,report_pin,listen_ve
     return out,consumed
 
 
+_NATIVE_EXPORT_RULES={'SND-01','SND-02','SND-07','SND-08','SND-09'}
+
+def native_export_voice_answers(sound,motion,rows,listen_rows,source,export,requested,resolved):
+    """Already witnessed actual measured report/stem/source metadata only.
+    Export claims are the exact requested delivery item, but every canonical
+    sound-plan rate is checked. Original narration slots use independently
+    verified PCM+source, not procedural cue onset or invented actor speech.
+    """
+    import hashlib
+    from finish import sound_master as SM
+    from gates import soundtrack as ST
+    out={};used={};rates={str(rate_of(r)) for r in sound['rates']};requested=set(map(str,requested))
+    if not requested or not requested<=rates or str(export['fps']) not in requested or not export.get('id') or not source:return out,used
+    N=Fraction(*sound['seconds_exact'])*48000
+    if N.denominator!=1 or N<=0:return out,used
+    N=int(N);ids=[f.get('key') for f in rows+listen_rows]
+    if None in ids or len(ids)!=len(set(ids)):return out,used
+    ls=[f for f in listen_rows if f['rule'] in ('SML-01','SML-02')]
+    if len(ls)!=2 or {f['rule'] for f in ls}!={'SML-01','SML-02'}:return out,used
+    l1,l2=sorted(ls,key=lambda f:f['rule']);unit='stereo samples per channel (inclusive range)';scope={k:l2.get(k) for k in _LISTEN_PINS}
+    def exact(f,v,unit,units,kind='measured'):
+        got,twice,bad=read_units(f.get('units'),unit)
+        return f['verdict']==v and f.get('unit')==unit and f['evidence'].get('kind')==kind and not f.get('missing_units') and not f.get('missing') and not twice and not bad and got==units
+    # Do not expand full PCM sample ranges into millions of Python ints.
+    if any(f.get('unit')!=unit or f.get('units')!=[[0,N-1]] or f.get('missing_units') or f.get('missing') or any(f.get(k)!=v for k,v in scope.items()) for f in ls):return out,used
+    if l1['verdict']!='PASS' or l1['evidence'].get('kind')!='measured' or l2['verdict']!='NEEDS REVIEW' or l2['evidence'].get('kind')!='proxy' or scope['sample_scope']!=[0,N] or scope['sample_rate']!=48000 or scope['channels']!=2 or scope['pcm_sha256']!=source.get('pcm_sha256'):return out,used
+    if not isinstance(scope['pcm_sha256'],dict) or set(scope['pcm_sha256'])!={'effects','voice','mix'} or any(not isinstance(h,str) or not re.fullmatch('[a-f0-9]{64}',h) for h in scope['pcm_sha256'].values()):return out,used
+    if source.get('rates')!=rates:return out,used
+    def by_rate(rule,check):
+        q=[f for f in rows if f['rule']==rule];return q if len(q)==len(rates) and {f.get('rate') for f in q}==rates and all(check(f) for f in q) else None
+    def files(f):return exact(f,'PASS','files',{f['rate']})
+    def levels(f):return exact(f,'PASS','5 ms readings',set(range(N//240)))
+    # Same exact registered single mix across all rates was independently
+    # verified by SML01. The raw decoded SND09 must also cover full blocks
+    # (or explicitly the silent file), never an arbitrary prefix.
+    def mix(f):return files(f) or exact(f,'PASS','first samples of the pieces',set(range(0,N,4800)))
+    groups={q:by_rate(q,files) for q in ('SND-01','SND-02','SND-08')};groups['SND-07']=by_rate('SND-07',levels);groups['SND-09']=by_rate('SND-09',mix)
+    def record(rule,who,fs,state=MET,why='exact current all-rate source/PCM checked'):
+        out[rule,who]=dict(state=state,why=why,original_keys=[f['key'] for f in fs],**({'delivery_rate':export['fps'],'checked_rates':sorted(rates,key=int)} if rule in _NATIVE_EXPORT_RULES else {}));used.update({f['key']:f for f in fs})
+    for rule,fs in groups.items():
+        if fs:record(rule,export['id'],[l1,*fs])
+    slots=source.get('voice_slots');wanted=sound.get('slots',[])
+    if not wanted:return out,used
+    if not isinstance(slots,list) or not source.get('original_voice_receipt') or len(wanted)!=len(slots):return out,used
+    hz=rate_of(motion.get('hz'));declared=[];end=0
+    if hz is None:return out,used
+    for s in wanted:
+        if s.get('kind')!='narration' or not isinstance(s.get('i'),list) or len(s['i'])!=2:return out,used
+        a,b=(Fraction(i,hz)*48000 for i in s['i'])
+        if a.denominator!=1 or b.denominator!=1 or not end<=a<b<=N:return out,used
+        declared.append(dict(id=s['id'],kind='narration',samples=[int(a),int(b)]));end=b
+    if len({s['id'] for s in declared})!=len(declared) or slots!=declared or scope['voice_slots_sha256']!=SM.sha(SM.enc(declared)):return out,used
+    plan=[f for f in rows if f['rule']=='SND-03'];events={'plan',*(str(e['id']) for e in motion.get('events',[]) if e.get('kind') in ST.LOUD)}
+    if len(plan)!=1 or not exact(plan[0],'PASS','events and the plan',events):plan=[]
+    duplicates=by_rate('SND-05',levels);silence=by_rate('SND-06',levels)
+    for s in declared:
+        who=s['id']
+        if plan:record('SND-03',who,[l1,*plan],why='exact original source speech slot and causal plan independently measured')
+        if duplicates:record('SND-05',who,[l1,*duplicates])
+        if silence:record('SND-06',who,[l1,*silence])
+        # Independent exact voice readback and subjective listening are
+        # distinct from effects onset SND04. No claimed heard/voice fidelity
+        # until the actual exact SML02 finding resolves.
+        ready=resolved and all(groups.values()) and bool(plan and duplicates and silence) and not any(f['verdict']=='FAIL' for f in rows+listen_rows)
+        for rule in ('SND-04','SND-10'):
+            record(rule,who,[l1,l2],MET if ready else REVIEW,'exact original narrator source PCM and independent signed SML-02' if ready else 'original voice scope measured; independent exact listening and all rate technical checks still owed')
+    return out,used
+
+
+def native_sound_receipt(m,F,sid,tid,rid,sound,ls):
+    """Metadata-only proof of current source and three-stem descriptor used
+    by a fresh independently verified listening gate. No additional media
+    read/decode. Exact typed original narrator archive required when spoken.
+    """
+    from finish import narrator_inputs as NI
+    A=m.d['artifacts'];a=A[rid];R=json.loads(m.file(rid).read_text());D=json.loads(m.file(tid).read_text());base=Path(m.file(tid)).resolve().parent
+    need=lambda ok,msg:None if ok else (_ for _ in ()).throw(ValueError(msg))
+    need(R['format']=='sound-worker-report-1' and D['format']=='soundtrack-1' and R['soundtrack_sha256']==A[tid]['sha256'] and R['unresolved']==[] and R['input_sha256'].get(sid)==A[sid]['sha256'],'wrong current report descriptor')
+    rates={str(rate_of(r)) for r in sound['rates']};need({str(rate_of(r)) for r in R['rates']}==rates,'wrong current report rates')
+    st=R['stems'];need(set(st)=={'effects','voice','mix'},'wrong stem roster');pcm={};refs={}
+    for k,b in st.items():
+        p=base/(k+'.wav');hit=[j for j,v in A.items() if v['kind']=='sound-worker-pcm' and not v.get('draft') and j in F and not F[j]['stale'] and v['sha256']==b['sha256'] and Path(m.file(j)).resolve()==p and v['parents']==a['parents'] and v.get('guard_parents',[])==a.get('guard_parents',[])]
+        need(len(hit)==1 and b['path']==k+'.wav','missing/foreign current sibling stem');pcm[k]=b['pcm_sha256'];refs[k]=hit[0]
+    want=dict(path='mix.wav',sha256=st['mix']['sha256']);need(D['mix']==want and len(D['files'])==len(rates) and {str(rate_of(x['rate'])) for x in D['files']}==rates and all({k:v for k,v in x.items() if k!='rate'}==want for x in D['files']),'wrong exact same mix all rates')
+    voice=R.get('source_voice');slots=R['voice_slots'];receipt=False
+    if sound.get('slots'):
+        # SML01 independently verifies the original audio/word/slot replay.
+        # Recheck exact current source refs here without reading audio bytes.
+        sel={x['id'] for x in a['parents']};ns=[j for j in sel if A[j]['kind']=='narration' and not A[j].get('draft') and j in F and not F[j]['stale']];need(len(ns)==1 and isinstance(voice,dict),'no exact original narration receipt');ni=ns[0];Q=json.loads(m.file(ni).read_text());roots=NI.select(Q,A[ni]['parents'],A,sel,need=need)
+        need(all(j in F and not F[j]['stale'] for j in roots.values()) and voice.get('set')==ni and voice.get('source_audio')==roots['audio'] and voice.get('sha256')==A[roots['audio']]['sha256'] and isinstance(voice.get('aligned_sha256'),str) and re.fullmatch('[0-9a-f]{64}',voice['aligned_sha256']),'foreign/missing original voice receipt');receipt=True
+    elif slots or voice is not None:raise ValueError('unexpected voice receipt in wordless source')
+    return dict(pcm_sha256=pcm,rates=rates,voice_slots=slots,original_voice_receipt=receipt)
+
+
 def native_sound_projection(m,pack,policy):
     """Only the real runner invokes this adapter, from freshly witnessed
     non-draft native obligation intent and exact selected sound source. A
@@ -1516,23 +1610,31 @@ def native_sound_projection(m,pack,policy):
         d=json.loads(m.file(i).read_text());scope=d['coverage']['sound'];s=d['roles']['sound'];sid=s['id'];mid=d['roles']['motion']['id']
         if d.get('authority')!='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' or pack.get('sound')!=scope or not current(sid,'sound-plan') or not current(mid,'motion') or mid!=held.get('movement') or sid not in {p['id'] for p in A[i]['parents']} or mid not in {p['id'] for p in A[i]['parents']}:return {},set(),set()
         if any(pin!={k:A[j][k] for k in ('id','kind','version','fp','sha256')} for j,pin in ((sid,s),(mid,d['roles']['motion']))):return {},set(),set()
-        sound=json.loads(m.file(sid).read_text());cues=sound['cues'];ids={x['id'] for x in cues};all_ids={x['id'] for x in scope}
-        if {str(rate_of(x)) for x in sound['rates']}!=set(d['rates']):return {},set(),set()
-        if sound.get('format')!='sound-plan-2' or not ids<=all_ids or len(all_ids)!=len(scope) or len(ids)!=len(cues):return {},set(),set()
+        sound=json.loads(m.file(sid).read_text());cues=sound['cues'];ids={x['id'] for x in [*cues,*sound.get('slots',[])]};all_ids={x['id'] for x in scope}
+        if not set(d['rates'])<={str(rate_of(x)) for x in sound['rates']}:return {},set(),set()
+        if sound.get('format')!='sound-plan-2' or ids!=all_ids or len(all_ids)!=len(scope) or len(ids)!=len(cues)+len(sound.get('slots',[])):return {},set(),set()
         # Keep exact source cue inventory even if measurement has not been
         # produced yet; no silent generic/legacy obligation deletion.
+        export=d['coverage'].get('export');export_ok=isinstance(export,dict) and export==pack.get('export') and str(export.get('fps')) in d['rates']
+        if export_ok:
+            if export['id'] in ids:return {},set(),set()
+            ids.add(export['id'])
         tid=held.get('soundtrack');fallback=({},set(),ids)
         if not current(tid,'soundtrack') or not {sid,mid}<={p['id'] for p in A[tid]['parents']} or gates_for(policy,'soundtrack')[0].get('soundtrack')!=ST.RULES:return fallback
         rows=witness(tid,'soundtrack',ST.RULES)
         if not rows:return fallback
-        hand=[f.get('listening_successor') for f in rows if f['rule']=='SND-10' and f['verdict']=='NOT APPLICABLE'];ls=[];pin=None;resolved=False
-        if hand and all(isinstance(h,dict) and h==hand[0] for h in hand):
-            pin=hand[0]['report'];rid=pin['id']
-            if current(rid,'sound-worker-report') and pin==SM.pin(rid,A[rid]) and A[rid]['parents']==A[tid]['parents'] and A[rid].get('guard_parents',[])==A[tid].get('guard_parents',[]) and Path(m.file(rid)).resolve()==Path(m.file(tid)).resolve().parent/'sound-worker-report.json' and gates_for(policy,'sound-worker-report')[0].get('listening')==SM.LISTEN_RULES:
-                ls=witness(rid,'listening',SM.LISTEN_RULES) or [];v=m.verdict(rid,'listening',SM.LISTEN_RULES)
-                relevant=[f for f in ls if f['rule']=='SML-02']
-                resolved=bool(len(relevant)==1 and v and m._resolved(rid,v,relevant[0]))
+        ls=[];pin=None;resolved=False;rid=None
+        siblings=[j for j in A if current(j,'sound-worker-report') and A[j]['parents']==A[tid]['parents'] and A[j].get('guard_parents',[])==A[tid].get('guard_parents',[]) and Path(m.file(j)).resolve()==Path(m.file(tid)).resolve().parent/'sound-worker-report.json']
+        if len(siblings)==1 and gates_for(policy,'sound-worker-report')[0].get('listening')==SM.LISTEN_RULES:
+            rid=siblings[0];pin=SM.pin(rid,A[rid]);ls=witness(rid,'listening',SM.LISTEN_RULES) or [];v=m.verdict(rid,'listening',SM.LISTEN_RULES)
+            relevant=[f for f in ls if f['rule']=='SML-02'];resolved=bool(len(relevant)==1 and v and m._resolved(rid,v,relevant[0]))
         out,used=native_sound_answers(sound,pack['movement'],cues,rows,ls,pin,SM.LISTEN_RULES,resolved)
+        if export_ok and rid and ls:
+            try:receipt=native_sound_receipt(m,F,sid,tid,rid,sound,ls)
+            except (ValueError,KeyError,TypeError,OSError):receipt=None
+            if receipt:
+                extra,consumed=native_export_voice_answers(sound,pack['movement'],rows,ls,receipt,export,d['rates'],resolved)
+                out.update(extra);used.update(consumed)
         fresh=Manifest(m.path,project=m.project,trust=m.trust)
         if fresh.d!=m.d or not fresh.source_ok():return fallback
         return out,used,ids
