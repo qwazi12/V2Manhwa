@@ -114,6 +114,14 @@ def declaration(mode,o):
     need(RO.matches(o,dict(id=o['id'],kind=kind,path=name)),'wrong exact scoped production cel metadata declaration')
     return o
 
+def receipt_output(mode,declared,kind,name,digest,count):
+    row=dict(kind=kind,path=name,sha256=digest,items=count)
+    # The metadata floor binds jobs by ID. Private returns use the
+    # strict return receipt contract, which binds by path and hash.
+    if mode=='jobs' and declared is not None:
+        row['id']=declaration(mode,declared)['id']
+    return row
+
 def worker(m,root,project,selected,guards,output,*,mode,code_only=True,declared=None):
     """Production metadata stage callback. code_only=True returns a *summary*
     only, never production document or new file. False is explicit generation
@@ -156,7 +164,7 @@ def worker(m,root,project,selected,guards,output,*,mode,code_only=True,declared=
         if f.resolve()==f and f.is_file() and MW.sha(f.read_bytes())==MW.sha(raw):
             f.unlink()
         raise
-    return dict(format=RULES,mode=mode,output=dict(kind=kind,path=name,sha256=MW.sha(raw),items=count),
+    return dict(format=RULES,mode=mode,output=receipt_output(mode,declared,kind,name,MW.sha(raw),count),
         selected=[PC.pin(rec[i][1]) for i in selected],guards=[PC.pin(rec[i][1]) for i in guards],
         provider_authorized=False,production_release=False,requires_existing_pc_gate=True,
         authority='NEW_METADATA_ONLY_UNAPPROVED')
