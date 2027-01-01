@@ -129,6 +129,9 @@ def main(argv=None):
     if argv[:1]==['retake']:
         from studio import retake_report
         return retake_report.main(argv[1:])
+    if argv[:1]==['film-semantic-review']:
+        from film import semantic_manual_review
+        return semantic_manual_review.main(argv[1:])
     if argv[:1]==['sound-listening-review']:
         from studio import sound_listening_work_order
         return sound_listening_work_order.main(argv[1:])

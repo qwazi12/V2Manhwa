@@ -90,6 +90,7 @@ SUITES = {
     'native_actor_coverage':'regress/native_actor_coverage.py',
     'actor_review_handoff':'regress/actor_review_handoff.py',
     'sound_listening_work_order':'regress/sound_listening_work_order.py',
+    'semantic_manual_review':'regress/f_semantic_manual_review.py',
     'f_cel_picture_review_work_order':'regress/f_cel_picture_review_work_order.py',
     'f_cel_independent_review_work_order':'regress/f_cel_independent_review_work_order.py',
     'f_cel_transparent_sequence':'regress/f_cel_transparent_sequence.py',
