@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studi
 from studio import scene_production_roles as Q,obligations as OB,run as RUN
 from finish import scene_global_audio_production as A,scene_local_audio_intent as LI,scene_local_effects_master as LM
 from narration import global_narrator_production as GN
-from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR,scene_global_mux as GM
+from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR,scene_global_mux as GM,scene_global_final_review as F
 from finish import scene_global_audio_mix as AM
 from world import scene_global_state_admission as ST,approved_native_state_join as J
 from series import scene_asset_source as SAS
@@ -172,6 +172,57 @@ class Tests(unittest.TestCase):
                 # actual film bytes are used in this structural fixture.
                 m.file(si).write_bytes(b'{"changed":true}')
                 z=select(m,P,st);self.assertIsNone(z['scope']);self.assertIn('not exact current',str(z['problems']))
+    def test_exact_final_review_complete_three_rates_no_local_feed(self):
+        from studio import signer as SG
+        with tempfile.TemporaryDirectory() as temp:
+            for n,single in ((0,False),(1,True)):
+                h=Path(temp)/str(n);h.mkdir();m,P,w=fixture_graph(h,n,single=single)
+                vi,_=visual_roles(m,P,w);local_audio(m,P,w,frontier=True)
+                ai='global-audio-admission';ap='global-audio-pcm';am='global-audio-master'
+                registration(m,P,ai,A.KIND,{},admission(w)['inputs'],A.WORKER,A.MODE,A.declaration(ai))
+                pcm=[];joins=[]
+                for j in range(len(w['scenes'])):
+                    x=f'pcm-{j}';q=f'joined-{j}';pcm.append(x);joins.append(q)
+                    registration(m,P,x,'sound-worker-pcm',{},[f'plan-{j}'],'fixture.py','fixture',dict(id=x,kind='sound-worker-pcm',path=x+'.json'))
+                    registration(m,P,q,J.KIND,{},[f'plan-{j}'],'world/approved_native_state_join.py',J.KIND,dict(id=q,kind=J.KIND,path=q+'.json'))
+                registration(m,P,ap,AM.PCM,{},[ai]+pcm,AM.WORKER,AM.PCM,AM.declaration(AM.PCM,ap));registration(m,P,am,AM.MASTER,{},[ai,ap],AM.WORKER,AM.MASTER,AM.declaration(AM.MASTER,am))
+                si='state-admission';registration(m,P,si,ST.KIND,{},['work']+joins,ST.WORKER,ST.MODE,ST.declaration(si))
+                reviews={};clock=w['clock'];N=clock['native_samples']-1
+                for rate in (24,48,60):
+                    vids=[f'visual-{j}-video-{rate}' for j in range(len(w['scenes']))]
+                    ci=f'global-clip-{rate}';mi=f'global-master-{rate}';vr=f'global-visual-review-{rate}'
+                    registration(m,P,ci,VM.CLIP,{},[vi]+vids,VM.WORKER,VM.CLIP,VM.declaration(VM.CLIP,ci,rate));registration(m,P,mi,VM.MASTER,{},[vi,ci],VM.WORKER,VM.MASTER,VM.declaration(VM.MASTER,mi,rate));registration(m,P,vr,VR.KIND,{},[vi,ci,mi],VR.WORKER,VR.MODE,VR.declaration(vr,rate))
+                    base=[vi,ci,mi,vr,ai,ap,am,si];ad=f'mux-admission-{rate}';ou=f'mux-output-{rate}';de=f'mux-decode-{rate}';rv=f'final-review-{rate}'
+                    registration(m,P,ad,GM.ADMISSION,{},base,GM.WORKER,GM.ADMISSION,GM.declaration(GM.ADMISSION,ad,rate))
+                    registration(m,P,ou,GM.OUTPUT,{},base+[ad],GM.WORKER,GM.OUTPUT,GM.declaration(GM.OUTPUT,ou,rate));registration(m,P,de,GM.DECODED,{},base+[ad,ou],GM.WORKER,GM.DECODED,GM.declaration(GM.DECODED,de,rate))
+                    st=dict(id='next-review',run=['{py}',F.WORKER,F.REVIEW],inputs=[ad,ou,de],makes=[F.declaration(F.REVIEW,'review-out',rate)],diagnostic=False);P['stages'].append(st);m.d['source']={'event':w['source_event']}
+                    z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertFalse(z['roles']);self.assertFalse(z['production_release'])
+                    P['stages'].pop();registration(m,P,rv,F.REVIEW,{},[ad,ou,de],F.WORKER,F.REVIEW,F.declaration(F.REVIEW,rv,rate))
+                    reviews[str(rate)]=dict(review=Q.pin(m,rv),rate=[rate,1],frames_n=clock['exports'][str(rate)])
+                ids=[v['review']['id'] for v in reviews.values()]
+                st=dict(id='complete-review',run=['{py}',F.WORKER,F.COMPLETE],inputs=ids,makes=[F.declaration(F.COMPLETE,'complete')],diagnostic=False);P['stages'].append(st);m.d['source']={'event':w['source_event']}
+                z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertFalse(any(r['direct_selected'] for r in z['global_constructor']['scenes']));self.assertFalse(z['roles'])
+                # A declaration or one reviewed rate never substitutes for
+                # a current complete independently reviewed all-rate record.
+                with patch.object(m,'source_ok',return_value=True):
+                    z=Q.select(m,P,OB.files_now(m),witness=lambda *x:True)
+                    self.assertIn(F.COMPLETE,z['pending_roles']);self.assertNotIn('film',z['roles']);self.assertFalse(z['global_composition_verified'])
+                o=next(x['makes'][0] for x in P['stages'] if x['makes'][0]['id']==ids[-1]);old=o['fps'];o['fps']=48
+                z=select(m,P,st);self.assertIsNone(z['scope']);self.assertIn('final delivery rates',str(z['problems']));o['fps']=old
+                # A rate-qualified mux predecessor or local video is never
+                # an independent final reviewed playback proof.
+                bad=dict(st,inputs=[ids[0],ids[1],'mux-decode-60']);P['stages'][-1]=bad
+                z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertTrue(z['problems'])
+                P['stages'][-1]=st
+                # Inert metadata control for the exact reducer only; no
+                # actual playback approval enrolled or source media read.
+                doc=dict(format=F.rules(F.COMPLETE),authority='CURRENT_ALL_RATE_INDEPENDENT_WHOLE_SOURCE_AV_PLAYBACK_REVIEW_ONLY_NO_RELEASE',source=w['source'],reading=w['reading'],source_event=w['source_event'],source_scope_sha256=SG.digest(m.source_scope()),source_work=Q.pin(m,'work'),global_native_range=[0,N],global_samples=[0,N*200],rates=reviews,all_rates_independently_reviewed=True,owner_release_required=True,production_release=False)
+                P['stages'].pop();registration(m,P,'complete',F.COMPLETE,doc,ids,F.WORKER,F.COMPLETE,F.declaration(F.COMPLETE,'complete'));m.d['source']={'event':w['source_event']}
+                with patch.object(m,'source_ok',return_value=True):
+                    z=Q.select(m,P,OB.files_now(m),witness=lambda *x:True);self.assertIn('global_final_playback',z,z['problems']);self.assertFalse(z['global_composition_verified']);self.assertFalse(z['production_release']);self.assertNotIn('film',z['roles'])
+                    held=Q.select(m,P,OB.files_now(m));self.assertNotIn('global_final_playback',held)
+                    m.file(ids[0]).write_bytes(b'{"changed":true}')
+                    held=Q.select(m,P,OB.files_now(m),witness=lambda *x:True);self.assertNotIn('global_final_playback',held);self.assertTrue(held['problems'])
     def test_exact_global_state_scope_requires_each_local_join(self):
         with tempfile.TemporaryDirectory() as temp:
             for n,single in ((0,False),(1,True)):

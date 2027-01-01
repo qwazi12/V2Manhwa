@@ -39,6 +39,8 @@ GLOBAL_ADMISSION_MODES={
  'approved-scene-global-mux-admission':'film/scene_global_mux.py',
  'approved-scene-global-mux-output':'film/scene_global_mux.py',
  'approved-scene-global-mux-decoded':'film/scene_global_mux.py',
+ 'approved-scene-global-final-playback-review':'film/scene_global_final_review.py',
+ 'approved-scene-global-final-playback-complete':'film/scene_global_final_review.py',
 }
 def mode(st):return RUN.coordinator_mode(st)
 def global_mode(st):
@@ -47,7 +49,7 @@ def global_mode(st):
     worker=(GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)[q]
     need(not st.get('diagnostic') and st.get('run')==['{py}',worker,q] and len(st.get('makes',[]))==1 and st['makes'][0]['kind']==q and not st.get('guard_inputs'),'foreign explicit whole-source constructor declaration')
     u=global_module(q);o=st['makes'][0]
-    if worker in ('film/scene_global_visual_master.py','film/scene_global_mux.py'):want=u.declaration(q,o['id'],o.get('fps'))
+    if worker in ('film/scene_global_visual_master.py','film/scene_global_mux.py','film/scene_global_final_review.py'):want=u.declaration(q,o['id'],o.get('fps'))
     elif worker=='film/scene_global_visual_review.py':want=u.declaration(o['id'],o.get('fps'))
     else:want=u.declaration(q,o['id']) if q in GLOBAL_SOURCE_MODES or worker=='finish/scene_global_audio_mix.py' else u.declaration(o['id'])
     need(o==want,'foreign exact whole-source output declaration')
@@ -57,7 +59,7 @@ def global_module(q):
     return importlib.import_module((GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)[q][:-3].replace('/','.'))
 def global_roles(q,m,si):
     u=global_module(q);ks=[m.d['artifacts'][i]['kind'] for i in si]
-    need((u.roles(q,ks) if q in GLOBAL_SOURCE_MODES or (GLOBAL_ADMISSION_MODES.get(q) in ('finish/scene_global_audio_mix.py','film/scene_global_visual_master.py','film/scene_global_mux.py')) else u.roles(ks)),'foreign exact whole-source constructor selected roles')
+    need((u.roles(q,ks) if q in GLOBAL_SOURCE_MODES or (GLOBAL_ADMISSION_MODES.get(q) in ('finish/scene_global_audio_mix.py','film/scene_global_visual_master.py','film/scene_global_mux.py','film/scene_global_final_review.py')) else u.roles(ks)),'foreign exact whole-source constructor selected roles')
 
 
 def semantic(m,i,guard=False):
@@ -216,6 +218,13 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
             o=D[x['id']][1]
             if x['kind'] in ('scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review',GM.ADMISSION,GM.OUTPUT):
                 need(o.get('fps')==rate,'foreign shared whole-source mux delivery rate')
+    elif q in ('approved-scene-global-final-playback-review','approved-scene-global-final-playback-complete'):
+        from film import scene_global_final_review as F
+        need(not any(selected_by_scene.values()),'whole-source final mixed review requires only exact shared global predecessor roles')
+        if q==F.REVIEW:
+            rate=st['makes'][0]['fps'];need(rate in (24,48,60) and all(D[x['id']][1].get('fps')==rate for x in shared),'foreign exact shared final mixed delivery rate')
+        else:
+            need({D[x['id']][1].get('fps') for x in shared}=={24,48,60} and len(shared)==3,'missing/duplicate exact independently reviewed final delivery rates')
     # Prior global admission/combined artifact may carry all lanes as
     # selected ancestry; keep it explicit shared rather than invent a
     # scene-local role. Every plan must exist in selected ancestry.
@@ -271,7 +280,8 @@ def current_delivery(m,files,D,lane,wit,require_lineage,rates,profile,plan_decls
     i=noiids[0]
     try:
         from studio import native_obligation_intent as NOI
-        need(D[i][1]==NOI.declaration(i),'foreign declared local expected intent path')
+        from studio import role_output as RO
+        need(RO.matches(D[i][1],NOI.declaration(i)),'foreign declared local expected intent path')
         ip=exact_current(m,files,D,i,wit,'native-obligations',require_lineage)
         exact_lane_ancestry(m,[i],lane)
         d=read(m,i);need(d['format']==NOI.RULES and d['authority']=='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' and d['production_release'] is False and set(d['roles'])==set(NOI.ROLES) and d['roles']['plan']==lane['plan'],'foreign exact local expected obligation proof')
@@ -464,7 +474,14 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
             for pi,why in failures.items():issue(pi,why)
             for sid in ordered:
                 if sid not in lanes:issue(sid,'canonical source scene has no current ordinary plan/runtime lane')
-            issue('whole-source-delivery','exact all-scene global composition and final independent delivery evidence mandatory; no singleton legacy projection','film')
+            if origin!='canonical-chapter-panels':
+                try:
+                    final=final_playback_current(m,project,files,D,lanes,work,assembly,wit,require_lineage,plan_decls)
+                    if final is not None:out['global_final_playback']=final
+                    else:out['pending_roles'].append('approved-scene-global-final-playback-complete')
+                except Exception as e:issue('approved-scene-global-final-playback-complete',e,'film')
+            else:out['pending_roles'].append('canonical-chapter-origin-complete-final-playback')
+            issue('whole-source-delivery','exact all-scene global composition and independent all-rate final delivery/owner release mandatory; no singleton legacy projection','film')
             return out
         pi=chosen_pi
         lane=one_exact([q for q in lanes.values() if q['plan_id']==pi],'current selected canonical source-local lane')
@@ -499,6 +516,26 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
     except Exception as e:
         out.update(scope=None,roles={},source_roles={},projection_rate=None);out.pop('file_ids',None);out.pop('local_story',None)
         issue('scene-production',e);return out
+
+def final_playback_current(m,project,files,D,lanes,work,assembly,wit,require_lineage,plan_decls):
+    from film import scene_global_final_review as F
+    from studio import media_authority as MA,signer as SG
+    from contextlib import nullcontext
+    hits=[i for i,(st,o) in D.items() if o['kind']==F.COMPLETE and st.get('run')==['{py}',F.WORKER,F.COMPLETE] and not st.get('diagnostic')]
+    need(len(hits)<=1,'ambiguous whole-source all-rate final playback complete declaration')
+    if not hits or hits[0] not in files:return None
+    i=hits[0];st,o=D[i];need(global_mode(st)==F.COMPLETE,'foreign all-rate final playback complete declaration')
+    with (MA.stage_scope(m,project,F.COMPLETE,o) if require_lineage else nullcontext()):
+        p=exact_current(m,files,D,i,wit,'global-final-playback-complete',require_lineage)
+        si=semantic(m,i);gi=semantic(m,i,True);pd={j for x in si for j in ({x}|actual_ancestors(m,x)) if j in plan_decls}
+        whole=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
+        doc=read(m,i);N=assembly['clock']['native_samples']-1
+        need(doc['format']==F.rules(F.COMPLETE) and doc['authority']=='CURRENT_ALL_RATE_INDEPENDENT_WHOLE_SOURCE_AV_PLAYBACK_REVIEW_ONLY_NO_RELEASE' and doc['all_rates_independently_reviewed'] is True and doc['owner_release_required'] is True and doc['production_release'] is False,'foreign final complete playback authority')
+        need(doc['source']==work['source'] and doc['reading']==work['reading'] and doc['source_event']==m.d['source']['event'] and doc['source_scope_sha256']==SG.digest(m.source_scope()) and doc['source_work']==next(iter(lanes.values()))['metric_work'] and doc['global_native_range']==[0,N] and doc['global_samples']==[0,N*200],'foreign canonical complete source or global clock')
+        need(set(doc['rates'])=={'24','48','60'} and {v['review']['id'] for v in doc['rates'].values()}==si,'foreign complete all-rate reviewed scope')
+        for k,v in doc['rates'].items():
+            j=v['review']['id'];need(v['review']==exact_current(m,files,D,j,wit,'global-final-playback-review',require_lineage) and D[j][1].get('fps')==int(k) and v['rate']==[int(k),1] and v['frames_n']==assembly['clock']['exports'][k],'stale/foreign independently reviewed exact final rate '+k)
+        return dict(complete=p,source=whole['source'],rates={k:v['review'] for k,v in doc['rates'].items()},all_rates_independently_reviewed=True,owner_release_required=True,production_release=False)
 
 def current_finding_artifact(m,f):
     e=f.get('evidence',{}) if isinstance(f,dict) else {};i=e.get('artifact') if isinstance(e,dict) else None;a=m.d['artifacts'].get(i)
