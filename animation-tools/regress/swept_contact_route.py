@@ -114,8 +114,36 @@ class Tests(unittest.TestCase):
                     x=dict(intent['stage'],**{fault:99 if fault=='version' else '0'*64})
                     with self.assertRaises(ValueError):SI.current_target(m,{'stage':(now.file,m.d['artifacts']['stage'])},['stage'],x,'stage')
                 print('source grant cycle',case['text'],prev['version'],curr['version'],prev['sha256']==curr['sha256'],prev['fp']!=curr['fp'],flush=True)
+    def test_actual_registered_routed_sweeps_no_source_cannot_pass(self):
+        import tempfile
+        from f6_motion import fixture,numeric_skeleton,S
+        from motion import worker as W
+        from gateset import Ctx
+        policy={'gates':{'motion':{g:PL.POLICY['gates']['motion'][g] for g in ('swept-world-support','swept-world-solids')}}}
+        for k in (0,1):
+            with tempfile.TemporaryDirectory() as t:
+                root=Path(t).resolve();paths={v:numeric_skeleton(root,v) for v in ('small','tall')}
+                P,L,stage=fixture(k);d,why=S.solve(stage,paths);self.assertIsNotNone(d,why)
+                m=Manifest(root/'manifest.json',project='diagnostic-bearing-route')
+                rig=next(iter(d['skeletons'].values()));m.register('rig','skeleton',Path(rig['path']).name,draft=True)
+                f=root/'motion.json';f.write_bytes(W.canon(d));m.register('motion','motion',f.name,parents=['rig'],draft=True)
+                r=GS.run_gates(m,'motion',policy,Ctx(ROOT,{},f,m=m,id='motion'))
+                self.assertEqual(set(r.values()),{'NEEDS REVIEW'},r)
+                a=m.d['artifacts']['motion']
+                for gate,prefix in [('swept-world-support','SWW'),('swept-world-solids','SWO')]:
+                    rv=policy['gates']['motion'][gate];rows=GS.witness_rows(m,'motion',a['version'],a['fp'],gate,rv)
+                    self.assertEqual({x['rule']:x['verdict'] for x in rows},{prefix+'-01':'PASS',prefix+'-02':'NEEDS REVIEW'})
+                    self.assertTrue(next(x for x in rows if x['rule']==prefix+'-02')['missing_units'])
+                    self.assertEqual(m.verdict('motion',gate,rv)['tool'],gate+'@'+GS.ident(GS.routed('motion',gate)[1]))
+                bad=root/'guard-only.json';bad.write_bytes(f.read_bytes());m.register('guard-only','motion',bad.name,guard_parents=['rig'],draft=True)
+                r=GS.run_gates(m,'guard-only',policy,Ctx(ROOT,{},bad,m=m,id='guard-only'))
+                self.assertEqual(set(r.values()),{'FAIL'},r)
+                GS.reset_witness(m)
     def test_current_rule_versions_and_unique_registry(self):
         rows,bad=REG.collect();self.assertFalse([q for q in bad if 'swept' in q['entity']])
+        required={'world/swept_source_intent.py','studio/source_review_identity.py','finish/production_cels.py','character/common.py','world/background_plan.py','world/geometry_roles.py','world/prop_continuity.py','world/rigid_angular.py','motion/supported_posture.py','world/anatomical_segment_model_v1.json','plan/schema.py','plan/actions.json'}
+        for kind,gate in [('motion','swept-world-support'),('motion','swept-world-solids'),('motion','bound'),('stage','stage')]:
+            self.assertFalse(required-set(GS.ROUTES[kind][gate][1]),(kind,gate,required-set(GS.ROUTES[kind][gate][1])))
         for gate,version,callback,rules in (
             ('swept-world-support',SC.BODY_RULES,SC.body_gate,('SWW-01','SWW-02')),
             ('swept-world-solids',SC.WORLD_RULES,SC.world_gate,('SWO-01','SWO-02'))):
