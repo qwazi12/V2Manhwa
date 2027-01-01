@@ -43,6 +43,7 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
+    'approved_render_request':'regress/approved_render_request.py',
     'registry_byte_digests':'regress/registry_byte_digests.py',
     'profile_gate_inventory':'regress/profile_gate_inventory.py',
     'repair_batch':'regress/repair_batch.py',

@@ -73,6 +73,7 @@ class Tests(unittest.TestCase):
                     elif mode in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):
                         from world import precipitation_coordinator as PP
                         st['makes']=[PP.declaration(mode,o['id'])]
+                    elif mode=='approved-render-request':o['path']='approved-render-request.json'
                     elif mode=='series-research':
                         from series import research_record as SR
                         o['path']=SR.PATH
@@ -127,6 +128,7 @@ class Tests(unittest.TestCase):
                     if mode not in ('jobs','returns'):
                         allout=[o for d in deps for z in stages if z['id']==d for o in P.source_outputs(z,self.base,self.policy,ROOT)]
                         guardstage={ids[x] for x in v.guard_direct}
+                        if mode=='approved-render-request':guardstage.update(ids[x] for x in v.ancestors if x not in v.direct)
                         guardids={o['id'] for z in stages if z['id'] in guardstage for o in z.get('makes',[])}
                         if mode in ('intent','master'):
                             guardids.update(o['id'] for o in allout if o['kind']=='soundtrack' or (o['kind'] in ('sound-worker-pcm','local-sfx-stem-pcm') and not o['path'].endswith('/mix.wav')))
@@ -260,7 +262,7 @@ class Tests(unittest.TestCase):
         x['inputs']=[i for i in allout if i!=source];x['guard_inputs']=[source]
         with self.assertRaises(P.ContractError):self.report()
     def test_missing_role_actor_rate_and_hidden_output(self):
-        for role in ('world-source-evidence','prop-continuity','art-settlement','actor-visibility','sound-master','film@48','character-sheet@friend','reader-second','background-observation'):
+        for role in ('world-source-evidence','prop-continuity-production','art-settlement','actor-visibility','sound-master','film@48','character-sheet@friend','reader-second','background-observation'):
             self.project,self.scope=self.fixture();self.scope['auxiliary']+=self.scope['bindings'].pop(role)
             r=self.report();self.has(r,'MISSING_ROLE',role);self.assertIsNone(r['contract'])
     def test_missing_direct_dependency_and_rate(self):

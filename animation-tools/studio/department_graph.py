@@ -18,6 +18,7 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'approved-render-request':(RUN.APPROVED_RENDER_REQUEST_WORKER,'render','renderrequest','approved-render-request.json'),
  'native-guide-numerical-record':(RUN.NATIVE_GUIDE_WORKER,'layout','native-guide-numerical-record','native-guides.json'),
  'native-guide-record':(RUN.NATIVE_GUIDE_WORKER,'layout','native-guides','native-guides.json'),
  'native-character-reuse-proof':(RUN.CHAR_REUSE_WORKER,'character-design','native-character-reuse-proof','native-character-reuse-proof.json'),

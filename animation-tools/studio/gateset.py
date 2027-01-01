@@ -216,6 +216,9 @@ from render import observed_render as OBR
 from render import native_render_acquisition as NRA
 from render import ordinary_auxiliary as OA
 PREVIEWVISUAL=['motion/preview_visual.py','motion/preview_alignment.py','observer/preview_regions.py','studio/observer.py','studio/media_authority.py','studio/signer.py','studio/manifest.py','motion/preview_technical.py','finish/production_cels.py','finish/production_cel_worker.py','finish/native_guides.py']
+def approved_render_request_gate(c):
+    from render import request_production as ARQ
+    return ARQ.gate(c)
 ROUTES={
  SERSEARCH.KIND:{'series-research':(SERSEARCH.gate,['series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py']+CSRCODE)},
  NTURN.AUTHOR:{'turn-author':(NTURN.author,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
@@ -439,7 +442,7 @@ ROUTES={
  'xsheet':{'xsheet':(XS.gate,['finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'picture-plan':{'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'sound-plan':{'soundplan':(SP.gate,['finish/soundplan.py','finish/xsheet.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','gates/rendered.py'])},
- 'renderrequest':{'request':(RQ.gate,['render/request.py','gates/rendered.py'])},
+ 'renderrequest':{'request':(approved_render_request_gate,['render/request.py','render/request_production.py','world/prop_production.py','studio/manifest.py','studio/signer.py','gates/rendered.py'])},
  'renderresult':{'backend':(RB.gate,['render/backends.py','render/request.py','gates/rendered.py'])},
  'bloodshot-raster':{'bloodshot-raster':(BS.raster_gate,BLOOD)},
  'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD),'raster-provenance':(RPV.gate,['render/ordinary_auxiliary.py','render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','finish/production_cels.py','finish/art_execution.py','studio/art_terminal_verifier.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},

@@ -1,0 +1,54 @@
+"""Closed exact current metadata render-request stage; no rendering."""
+from pathlib import Path
+from finish import production_cels as PC,production_cel_worker as CW
+from motion import worker as W
+from studio import role_output as RO
+from render import request as RQ
+from manifest import Manifest
+MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-1'
+def need(ok,msg):
+    if not ok:raise ValueError(msg)
+def declaration(o):
+    need(RO.matches(o,dict(id=o['id'],kind=KIND,path=PATH)),'exact approved request output declaration')
+def roles(rec,selected,guards):
+    chosen=[i for i in selected if rec[i][1]['kind']!='code'];g=[i for i in guards if rec[i][1]['kind']!='code']
+    by={k:[i for i in chosen if rec[i][1]['kind']==k] for k in ('motion','camera','xsheet','picture-plan','asset-pack')}
+    need(all(len(by[k])==1 for k in ('motion','camera','xsheet','picture-plan')) and by['asset-pack'] and sum(map(len,by.values()))==len(chosen),'exact selected movement/camera/exposure/picture/design pack roles required')
+    proof=[i for i in g if rec[i][1]['kind']=='prop-continuity-production']
+    need(len(proof)==1 and not rec[proof[0]][1].get('draft'),'exact one current non-draft independent prop proof must be guard-only')
+    need(not (set(chosen)&set(g)),'selected/guard overlap')
+    return dict(movement=by['motion'][0],camera=by['camera'][0],xsheet=by['xsheet'][0],layerplan=by['picture-plan'][0],designs=by['asset-pack']),proof[0]
+def derive(m,c,rec,selected,guards):
+    from policy import POLICY
+    r,proof=roles(rec,selected,guards);PC.approved(c,m,[*selected,*guards])
+    # Read back the exact independent guard, not just its declared kind.
+    from world import prop_production as PPP
+    from gateset import Ctx
+    findings=PPP.gate(Ctx(c.root,c.project,m.file(proof),m=m,id=proof))
+    need(findings and all(f['verdict'] in ('PASS','NOT APPLICABLE') for f in findings) and any(f['verdict']=='PASS' for f in findings),'independent current prop native proof not clear')
+    return RQ.build(m,POLICY,r)
+def stage(m,root,project,selected,guards,output,declared):
+    declaration(declared);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    d=derive(live,c,rec,selected,guards);CW.snapshot_same(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
+    try:CW.snapshot_same(live,c,rec,selected,guards);need(W.sha(f.read_bytes())==W.sha(raw),'request output changed')
+    except Exception:
+        if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    return dict(format=RULES,mode=MODE,output={**declared,'sha256':W.sha(raw)},provider_authorized=False,production_release=False)
+def gate(c):
+    # Historical requests still run their legacy structural gate; the actual
+    # current production contract only admits the new exact guarded worker.
+    F=RQ.gate(c)
+    st=[s for s in c.project.get('stages',[]) if any(o.get('id')==c.id for o in s.get('makes',[]))]
+    if len(st)!=1 or st[0].get('run')!=['{py}',WORKER,MODE]:return F
+    a=c.m.d['artifacts'][c.id]
+    def row(v,why):
+        return dict(rule='ARQ-01',verdict=v,shot='all',entity=c.id,unit='request',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(why)[:300],expected='current exact selected source roles and independent prop guard',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='registered current guarded request replay',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+    try:
+        need(not a['draft'],'draft cannot be current approved request')
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);d=derive(m,c,rec,PC.selected(a),PC.guarded(a));got=W.exact_json(c.file.read_bytes(),'request')
+        need({k:v for k,v in d.items() if k!='manifest_rev'}=={k:v for k,v in got.items() if k!='manifest_rev'},'current exact guarded request changed')
+        need(rec==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id),'request ancestry changed')
+        return F+[row('PASS','exact independent prop guard and current source/design/native source request replay')]
+    except Exception as e:return F+[row('FAIL',e)]
+REGISTRY=[dict(id='ARQ-01',family='render',purpose='exact approved request must bind the independently approved prop proof as a separate guard',applies_to=['studio'],inputs=[KIND,'prop-continuity-production'],unit='request',tolerance='exact registered current approved roles and guard',tolerance_source='native prop source and render request scope',department='render',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved source/material art not enrolled',faults=['approved_render_request:test_guard_only_roles'])]
