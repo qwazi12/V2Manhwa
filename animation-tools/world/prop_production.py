@@ -276,9 +276,13 @@ def build(entries):
 def main():
     import argparse
     from motion import worker as W
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--inputs',required=True);ap.add_argument('--output',required=True);args=ap.parse_args()
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--inputs',required=True);ap.add_argument('--output',required=True);ap.add_argument('--output-id');args=ap.parse_args()
     try:
-        path,h,E=W.snapshot(args.inputs);out=build(E);W.fresh(path,h,E);W.atomic_output(Path(args.output),out)
+        path,h,E=W.snapshot(args.inputs);out=build(E);W.fresh(path,h,E)
+        if args.output_id is not None:
+            from studio import role_output as RO
+            out={RO.scoped(args.output_id,k):v for k,v in out.items()}
+        W.atomic_output(Path(args.output),out)
     except (ValueError,TypeError,KeyError,AttributeError,OSError,ArithmeticError) as e:print('REFUSED:',str(e)[:300]);return 2
     return 0
 if __name__=='__main__':raise SystemExit(main())

@@ -39,16 +39,59 @@ class Tests(unittest.TestCase):
                     bad=copy.deepcopy(q);bad[j]['inputs'].pop()
                     with self.assertRaises(ValueError):DG.extend(p,bad,h)
                 self.assertFalse(DG.extend(p,q,h)['release_authorized'])
+    def test_scoped_prop_proof_stage_and_signed_evidence_roster(self):
+        from world import prop_production as PP
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve();p,q=graph(2)
+            for j,terminal in (('0',720),('1',960)):
+                roles=[]
+                for k,kind in PP.ROLES.items():
+                    i=kind+'-'+j
+                    if kind=='actor-visibility' or kind=='actor-state-tracks' or kind=='air-tracks':pass
+                    else:
+                        i='prop-role-'+k+'-'+j
+                        p['stages'].append(dict(id=i,department='world',needs=[],run=['{py}','fixture.py'],makes=[dict(id=i,kind=kind,path=i+'.json')]))
+                    roles.append(i)
+                i='review-packet-'+j;p['stages'].append(dict(id=i,department='world',needs=[],run=['{py}','fixture.py'],makes=[dict(id=i,kind='data',path=i+'.json')]))
+                i='prop-proof-'+j;q.append(dict(id=i,mode=PP.KIND,needs=roles+['review-packet-'+j],inputs=roles+['review-packet-'+j],params={'output_id':i,'terminal_i':terminal,'scoped':True}))
+            d=DG.extend(p,q,h)['project'];a,b=d['stages'][-2:]
+            self.assertNotEqual(a['makes'][0]['path'],b['makes'][0]['path'])
+            for st,terminal in ((a,720),(b,960)):
+                o=st['makes'][0];self.assertEqual(o['frames'],[0,terminal]);self.assertEqual(o['path'],RO.scoped(o['id'],PP.KIND+'.json'));self.assertEqual(st['run'][-2:],['--output-id',o['id']])
+            z=copy.deepcopy(q);z[-1]['inputs'].remove('review-packet-1')
+            with self.assertRaises(ValueError):DG.extend(p,z,h)
+    def test_actual_visibility_scoped_snapshot_and_stale_refusal(self):
+        from regress.visibility_worker import fixture
+        from world import visibility_worker as V
+        from manifest import Manifest
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        import io
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve();m=Manifest(h/'manifest.json',project='actual-visibility-numeric')
+            M,C,rigs=fixture(True);rb=next(iter(rigs.values()))
+            for i,k,data,parents in [('rig','skeleton',rb,[]),('motion','motion',W.canon(M),['rig']),('camera','camera',W.canon(C),['motion'])]:
+                f=h/(i+'.json');f.write_bytes(data);m.register(i,k,f.name,parents=parents)
+            E={i:dict(path=str(m.file(i).resolve()),version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],kind=a['kind'],draft=a['draft'],draws=a.get('draws'),parents=a['parents']) for i,a in m.d['artifacts'].items()}
+            snap=h/'snapshot.json';snap.write_bytes(W.canon(E));expected=V.build(E)['actor-visibility.json']
+            for i in ('first-lane','second-lane'):
+                out=h/i;out.mkdir();argv=['worker','--inputs',str(snap),'--output',str(out),'--output-id',i]
+                with patch.object(sys,'argv',argv):self.assertEqual(V.main(),0)
+                self.assertEqual((out/RO.scoped(i,'actor-visibility.json')).read_bytes(),expected)
+            (h/'camera.json').write_bytes(W.canon(dict(C,width=C['width']+1)));out=h/'stale';out.mkdir()
+            with patch.object(sys,'argv',['worker','--inputs',str(snap),'--output',str(out),'--output-id','stale']),redirect_stdout(io.StringIO()):
+                self.assertEqual(V.main(),2)
+            self.assertFalse(list(out.iterdir()))
     def test_scoped_worker_output_uses_exact_atomic_paths(self):
         # Actual CLI entrypoint publication from precomputed inert numerical
         # output (no native solve or production proof fabricated here).
-        from world import visibility_worker as VIS,track_worker as T
+        from world import visibility_worker as VIS,track_worker as T,prop_production as PP
         from unittest.mock import patch
         from contextlib import redirect_stdout
         import io
         with tempfile.TemporaryDirectory() as d:
             home=Path(d).resolve()
-            for module,mode,args in ((VIS,'actor-visibility',[]),(T,'actor-state-tracks',['--mode','actors']),(T,'air-tracks',['--mode','air'])):
+            for module,mode,args in ((VIS,'actor-visibility',[]),(T,'actor-state-tracks',['--mode','actors']),(T,'air-tracks',['--mode','air']),(PP,PP.KIND,[])):
                 for j in ('first','second'):
                     out=home/(mode+'-'+j);out.mkdir();name=mode+'.json';raw=b'{"inert":true}\n'
                     argv=['worker','--inputs','inert','--output',str(out),'--output-id',mode+'-'+j]+args

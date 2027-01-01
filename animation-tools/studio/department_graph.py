@@ -528,8 +528,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','terminal_i'} and type(params['terminal_i']) is int and params['terminal_i']>0,'exact full native ambient scope required')
         return 'world/source_ambient_response.py','world',[dict(id=params['output_id'],kind=mode,path='source-ambient-response.json',frames=[0,params['terminal_i']])]
     if mode=='prop-continuity-production':
-        need(set(params)=={'output_id','terminal_i'} and type(params['terminal_i']) is int and params['terminal_i']>0,'exact full native prop proof scope required')
-        return 'world/prop_production.py','world',[dict(id=params['output_id'],kind=mode,path='prop-continuity-production.json',frames=[0,params['terminal_i']])]
+        from studio import role_output as RO
+        need((set(params)=={'output_id','terminal_i'} or set(params)=={'output_id','terminal_i','scoped'} and params['scoped'] is True) and type(params['terminal_i']) is int and params['terminal_i']>0,'exact full native prop proof scope required')
+        i=params['output_id'];name='prop-continuity-production.json'
+        return 'world/prop_production.py','world',[dict(id=i,kind=mode,path=RO.scoped(i,name) if params.get('scoped') else name,frames=[0,params['terminal_i']])]
 
     if mode in RUN.NATIVE_ENV_INTENT_MODES:
         from world import native_environment_intent as NEI
@@ -1806,8 +1808,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from world import prop_production as PPP
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
-            need(all(counts.pop(kind,0)==1 for kind in PPP.ROLES.values()) and counts.get('data',0)>=1 and set(counts)<={'data','asset-pack','environment-prop-rgba'},'exact selected native roles and supplied review/calibration/art required')
-            st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}']
+            need(all(counts.pop(kind,0)==1 for kind in PPP.ROLES.values()) and counts.get('data',0)>=1 and set(counts)<={'data','asset-pack','environment-prop-rgba'} and set(selected)==available,'exact selected native roles and supplied review/calibration/art required')
+            st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}']+(['--output-id',makes[0]['id']] if q['params'].get('scoped') else [])
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
