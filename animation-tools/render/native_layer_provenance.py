@@ -19,12 +19,23 @@ def pin(a):return {k:a[k if k!='fingerprint' else 'fp'] for k in ('id','version'
 def selected(a):return [r['id'] for r in a['parents']]
 def exact(a,b):return P.exact(a,b)
 
-def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None):
+def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None,*,prop_ledger=False):
     """Pure native ledger roster. job_lookup must independently supply the
     exact current selected production return/job record for a source part.
     Without live gate witnesses this return is only a structural candidate.
     """
-    a=artifacts[ledger_id];need(a['kind']=='bloodshotlayers','wrong ledger artifact kind')
+    a=artifacts[ledger_id];need(a['kind']==('ordinary-prop-ledger' if prop_ledger else 'bloodshotlayers'),'wrong ledger artifact kind')
+    prop_frames={};prop_direct=set()
+    if prop_ledger:
+        from render import ordinary_prop_ledger as OPL,prop_raster_requests as PR
+        need(L['format']==OPL.FORMAT and L['version']==OPL.RULES and L['request']['id']==request_id and set(L['rates'])==set(q['rates']),'foreign typed ordinary prop ledger')
+        pr=L['prop_requests'];pi=pr['id'];need(pi in selected(a) and artifacts[pi]['kind']==PR.KIND and all(pr[k]==artifacts[pi][k] for k in ('sha256','fp','version')),'foreign exact prop request parent')
+        prop_direct.add(pi)
+        for r,ff in L['rates'].items():
+            for row in ff:
+                key=(r,row['clock']['n']);need(key not in prop_frames,'duplicate prop native frame')
+                prop_frames[key]=row
+        L=L['base']
     direct=selected(a);need(request_id in direct and len(direct)==len(set(direct)),'request not unique selected ledger parent')
     need(L.get('format')==BL.FORMAT and L.get('request')==q['id'] and exact(L.get('inputs'),q['inputs']),'stale/foreign native ledger request')
     from finish.semantic_raster_binding import Exposure
@@ -65,8 +76,23 @@ def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None):
                 need(lid not in logical and rid not in {x['id'] for x in refs},'ambiguous/reused raster identity across distinct logical layers of one frame')
                 logical[lid]=info;refs.append(info['raster']);seen.add(rid)
             need(set(logical)==set(q['layers']),'incomplete logical frame layer roster')
-            out[k]=dict(rate=e['rate'],n=e['n'],i=e['i'],shot=e['shot'],logical=logical,layers=refs,drawn=drawn)
-    need(set(direct)==seen|{request_id},'unused/foreign selected ledger parent')
+            row=dict(rate=e['rate'],n=e['n'],i=e['i'],shot=e['shot'],logical=logical,layers=refs,drawn=drawn)
+            if prop_ledger:
+                f=prop_frames.pop(k,None);need(f is not None and f['clock']==dict(rate=e['rate'],n=e['n'],i=e['i'],shot=e['shot']) and f['show']==e['s']['show'] and f['order']==[v['id'] for v in f['layers']],'foreign exact native prop frame/held exposure')
+                base=[v for v in f['layers'] if v['kind']!='prop'];need(set(logical)=={v['id'] for v in base} and all(v['raster']==dict(id=logical[v['id']]['raster']['id'],sha256=logical[v['id']]['raster']['sha256']) for v in base),'prop ledger substituted base actor/set source')
+                ps={}
+                for v in f['layers']:
+                    if v['kind']!='prop':continue
+                    rid=v['raster']['id'];need(v['id'].startswith('prop.') and v['id'] not in logical and v['id'] not in ps and rid in direct and rid not in seen and rid not in prop_direct,'foreign/aliased native whole-prop raster')
+                    ra=artifacts[rid];need(ra['kind']==PR.ORDINARY_RAW and not ra.get('draft') and ra['sha256']==v['raster']['sha256'] and {request_id,pi}<=set(selected(ra)) and P.validhex(v['scope_sha256']),'wrong exact prop raster role/provenance')
+                    src=[i for i in selected(ra) if artifacts[i]['kind']=='environment-prop-rgba'];need(len(src)==1 and set(selected(ra))=={request_id,pi,*src},'wrong independent whole-prop source role')
+                    need(artifacts[src[0]]['sha256']==ra['sha256'],'prop source copy changed')
+                    ps[v['id']]=dict(kind='prop',raster=pin(ra),source=pin(artifacts[src[0]]),scope_sha256=v['scope_sha256'],actor='set',side='C',part=v['id'])
+                    prop_direct.add(rid)
+                all_layers={**logical,**ps};need(set(f['order'])==set(all_layers) and len(f['order'])==len(all_layers),'prop ordered full source roster differs')
+                row.update(logical=all_layers,layers=[all_layers[v]['raster'] for v in f['order']],prop_units=ps,actual_order=f['order'])
+            out[k]=row
+    need(not prop_frames and set(direct)==seen|{request_id}|prop_direct,'unused/foreign selected ledger parent')
     return out
 
 def live(c,plan_path,motion_path,camera_path):

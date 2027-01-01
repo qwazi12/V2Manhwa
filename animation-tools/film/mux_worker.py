@@ -42,7 +42,30 @@ def mode_from_kinds(kinds):
     if kinds==base:return dict(format=FORMAT)
     need(kinds==LS.KINDS,'mixed or foreign procedural/local sound roles')
     return dict(format=LS.FORMAT,sound_mode=LS.MODE)
-def kind_options(role):return {ROLES[role],LS.KINDS.get(role,ROLES[role])}
+PROP_VISUAL={'render_candidate':'ordinary-prop-render-candidate','rendered':'ordinary-prop-rendered'}
+def kind_options(role):
+    return {ROLES[role],LS.KINDS.get(role,ROLES[role]),PROP_VISUAL.get(role,ROLES[role])}
+def visual_profile_from_kinds(kinds):
+    base={k:ROLES[k] for k in PROP_VISUAL}
+    if kinds==base:return 'ordinary'
+    need(kinds==PROP_VISUAL,'mixed ordinary/whole-prop candidate and scene proof roles')
+    return 'ordinary-prop'
+def reject_unqualified_prop_sources(m,parents):
+    # Prehash refusal: not even a signed legacy mux request may read private
+    # prop-candidate bytes as a legacy rendered record.
+    A=m.d['artifacts'];found={}
+    for p in parents:
+        i=p['id'];a=A[i]
+        for k in PROP_VISUAL:
+            if a['kind'] in kind_options(k):
+                need(k not in found,'duplicate ordinary/prop visual source role');found[k]=i
+    if not any(A[i]['kind'] in PROP_VISUAL.values() for i in found.values()):return
+    need(set(found)==set(PROP_VISUAL),'missing exact distinct prop visual role')
+    need(visual_profile_from_kinds({k:A[i]['kind'] for k,i in found.items()})=='ordinary-prop','foreign prop visual profile')
+    q=[p['id'] for p in parents if A[p['id']]['kind']=='renderrequest'];need(len(q)==1,'exact current prop master render request')
+    from render import ordinary_prop_scene_bridge as B
+    B.require_final(m,found['render_candidate'],found['rendered'],q[0])
+
 def expected_rows(intent,motion,shots,request,candidate,visual,sound_plan,sound_report,sound_master,mix_sha):
     """Pure typed cross-contract rederivation. Does not claim media exists.
     Independently verified bytes and approvals are required at plan_on_record."""
@@ -165,7 +188,7 @@ def observation_base(root,candidate_path,observed_path,candidate,visual):
 def preflight(m,policy,intent_id,owner=True):
     """No machine result is promoted. Validate exact registered source/parent
     graph and actual PNG/PCM bytes (read only). Missing art/voice stays blocked."""
-    need(m.source_ok(),'source permission missing');closure=security(m,[intent_id]);a=m.d['artifacts'].get(intent_id) or {};need(a.get('kind')=='final-mux-intent','wrong intent kind');I=json.loads(read(m,intent_id));need(format_ok(I),'old or foreign mux intent schema refused');refs=I.get('roles') or {};need(set(refs)==set(ROLES),'missing/extra mux roles');A=m.d['artifacts'];ids={r:v['id'] for r,v in refs.items()};need(len(set(ids.values()))==len(ids),'role alias');par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par) and all(A[i]['kind']=='code' for i in set(par)-set(ids.values())),'intent lacks exact role inputs or has foreign non-code input')
+    need(m.source_ok(),'source permission missing');reject_unqualified_prop_sources(m,m.d['artifacts'].get(intent_id,{}).get('parents',[]));closure=security(m,[intent_id]);a=m.d['artifacts'].get(intent_id) or {};need(a.get('kind')=='final-mux-intent','wrong intent kind');I=json.loads(read(m,intent_id));need(format_ok(I),'old or foreign mux intent schema refused');refs=I.get('roles') or {};need(set(refs)==set(ROLES),'missing/extra mux roles');A=m.d['artifacts'];ids={r:v['id'] for r,v in refs.items()};need(len(set(ids.values()))==len(ids),'role alias');par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par) and all(A[i]['kind']=='code' for i in set(par)-set(ids.values())),'intent lacks exact role inputs or has foreign non-code input')
     need(all(all(A[i][k]==p[k] for k in ('sha256','version','fp')) for i,p in par.items()),'stale intent parent snapshot')
     for r,i in ids.items():
         need(A[i]['kind']==role_types(I)[r] and refs[r]==name(m,i) and all(A[i][k]==par[i][k] for k in ('sha256','version','fp')),'stale/foreign mux role '+r)
@@ -316,7 +339,7 @@ def intent_from_snapshot(snapshot,ids,rate):
     need(type(rate) is int and rate in (24,48,60) and set(ids)==set(ROLES) and len(set(ids.values()))==len(ROLES),'exact nine unique role ids and play rate required')
     try:SM.snapshot_guard_refs(snapshot)
     except (ValueError,TypeError,KeyError) as e:raise Refused(str(e)) from e
-    mode=mode_from_kinds({r:(snapshot.get(ids[r]) or {}).get('kind') for r in LS.KINDS});kinds=role_types(mode)
+    profile=visual_profile_from_kinds({r:(snapshot.get(ids[r]) or {}).get('kind') for r in PROP_VISUAL});need(profile!='ordinary-prop','whole-prop candidate requires separately approved full actor/scene/frame/semantic proof; not a legacy mux input');mode=mode_from_kinds({r:(snapshot.get(ids[r]) or {}).get('kind') for r in LS.KINDS});kinds=role_types(mode)
     refs={}
     for role,i in ids.items():
         a=snapshot.get(i) or {};need(a.get('kind')==kinds[role],'wrong snapshot role '+role);p=Path(a['path']);need(p.is_file() and not p.is_symlink(),'missing local role '+role);need(sha(steady(p))==a['sha256'],'changed role '+role);refs[role]=dict(id=i,version=a['version'],fingerprint=a['fingerprint'],sha256=a['sha256'])

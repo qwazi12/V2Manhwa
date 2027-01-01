@@ -12,7 +12,7 @@ H='a'*64
 def fixture(pid,shape):
     n=21;size=[96,64];sid='shot';a='actor';material='wood'
     stage=dict(things=[dict(id=pid,shape=shape,material=material,material_source={'sha256':H})])
-    m=Thing.__new__(Thing);m.id=pid;m.m=shape.get('sides',4);m.rc=shape['radius'] if shape['kind']=='prism' else math.hypot(shape['size'][0],shape['size'][2])/2;m.h=shape['height'] if shape['kind']=='prism' else shape['size'][1]
+    m=Thing.__new__(Thing);m.id=pid;m.raw={'shape':shape};m.rectangular=shape['kind']=='box' and abs(shape['size'][0]-shape['size'][2])>1e-9;m.m=shape.get('sides',4);m.rc=shape['radius'] if shape['kind']=='prism' else math.hypot(shape['size'][0],shape['size'][2])/2;m.h=shape['height'] if shape['kind']=='prism' else shape['size'][1]
     faces=[dict(id=k,object=pid,material=material,local=v) for k,v in m.surfaces()]
     def transform(p):return dict(p=p,q=[1,0,0,0])
     wall=dict(id='wallface',object='wall',material=material,local=[[-2,-2,8],[2,-2,8],[2,2,8],[-2,2,8]])

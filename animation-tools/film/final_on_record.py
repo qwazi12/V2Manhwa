@@ -193,6 +193,7 @@ def gate(c):
         import mux_worker as MUX
         import local_sound_mux as LS
         A=c.m.d['artifacts'];m=c.m;a=A[c.id]
+        MUX.reject_unqualified_prop_sources(m,a['parents'])
         def facts(i,direct=False):
             q=A[i];p=m.file(i)
             # Runner src: code can live in the actual tools checkout rather than

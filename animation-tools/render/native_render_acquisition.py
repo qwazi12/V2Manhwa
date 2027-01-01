@@ -187,7 +187,7 @@ def actual_samples(ans,px):
             if z['state']=='visible':
                 x,y=map(round,z['pixel']);need(0<=x<w and 0<=y<px.shape[0] and PV.contains(r['runs'],y*w+x),'visible landmark outside its observed region')
 def acquire(cap,j,picture,*,media_mode=ACQ):
-    need(media_mode in (ACQ,'ordinary-prop-render-readback'),'foreign independent observer operation');MA.active(media_mode);entry=capability(cap)
+    need(media_mode in (ACQ,'ordinary-prop-render-readback','ordinary-prop-scene-frame-acquisition'),'foreign independent observer operation');MA.active(media_mode);entry=capability(cap)
     raw=RP.safe_bytes(picture,RP.MAX_PNG);px=RP.decode_png(raw,j['canvas'],'frame');need(RP.sha(raw)==j['image']['sha256'] and RP.sha(px.tobytes())==j['pixels_sha256'],'actual candidate image/pixel identity differs')
     ident=OB.begin(cap['name']);need(ident['version']==cap['version'] and ident['code']==cap['code'],'observer identity changed')
     import cv2

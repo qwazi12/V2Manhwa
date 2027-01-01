@@ -45,6 +45,7 @@ def direct_roles(rec,selected,stage,mode):
         typed[choices[0]]=i
     need(set(typed)==set(want) and len(set(typed.values()))==len(want) and set(stage['inputs'])==set(typed.values()),'exact selected mux role roster differs from declaration; guard-only cannot substitute')
     MW.mode_from_kinds({r:rec[typed[r]][1]['kind'] for r in MW.LS.KINDS})
+    need(MW.visual_profile_from_kinds({r:rec[typed[r]][1]['kind'] for r in MW.PROP_VISUAL})!='ordinary-prop','whole-prop final mux blocked pending independently approved full-scene proof')
     return typed
 def code_inputs(rec,selected,guards,root):
     # The live runner registers static code closure; require the actual
