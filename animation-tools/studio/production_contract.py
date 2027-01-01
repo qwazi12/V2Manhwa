@@ -713,7 +713,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             if len(views)<2 or len({v.get('view') for v in views})!=len(views) or any(any(v.get(k)!=own.get(k) for k in ('fps','shot','frames','logical')) for v in views):
                 issue('OPTICAL_CALIBRATED_VIEW_SCOPE','optical-actor-reference','reference requires distinct actual calibrated views of the exact same held pose/time and logical part',i)
         for role,kinds in (
-            ('optical-source-frame',(OPT.N.KIND,)),('optical-environment-measurement',(OPT.EV.RAW_KIND,)),
+            ('optical-source-frame',(OPT.N.KIND,)),('optical-physical-light-proof',(OPT.N.KIND,OPT.EV.KIND,OPT.CA.REF)),('optical-environment-measurement',(OPT.EV.RAW_KIND,)),
             ('optical-environment-observation',(OPT.EV.RAW_KIND,OPT.EV.OBS_KIND)),
             ('optical-actor-depth',(OPT.N.COVER,)),('optical-occlusion',(OPT.EV.KIND,OPT.N.COVER,OPT.N.DEPTH))):
             for i in ids(role):
@@ -721,12 +721,12 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 if own is None or any(x!=own for k in kinds for x in scoped_selected(i,k)):
                     issue('OPTICAL_FRAME_PARENT_SCOPE',role,'selected optical source/measurement belongs to another exact rate/shot/native tick',i)
         for i in ids('optical-source-proof'):
-            raw=scoped_selected(i,OPT.OP.RAW);noc=scoped_selected(i,OPT.N.KIND)
-            if None in raw or raw!=noc or len({(x[0],x[2]) for x in raw if x})!=len(raw) or {x[0] for x in raw if x}!=set(s['rates']) or raw!=sorted(raw,key=lambda x:(x[0],x[2])):
+            raw=scoped_selected(i,OPT.OP.RAW);noc=scoped_selected(i,OPT.N.KIND);light=scoped_selected(i,OPT.L.KIND)
+            if None in raw or raw!=noc or raw!=light or len({(x[0],x[2]) for x in raw if x})!=len(raw) or {x[0] for x in raw if x}!=set(s['rates']) or raw!=sorted(raw,key=lambda x:(x[0],x[2])):
                 issue('OPTICAL_FRAME_ROSTER_SCOPE','optical-source-proof','one ordered occlusion per unique declared native frame, every requested rate',i)
             # Every declared raw/source and NOC must actually be selected,
             # not only present as an omitted sibling or another attempt.
-            for k in ('optical-source-frame','optical-occlusion'):
+            for k in ('optical-source-frame','optical-occlusion','optical-physical-light-proof'):
                 owed={x['id'] for j in ids(k) for x in outs[j] if x['kind'] in dict(req[k].kinds)}
                 if not owed<=set(selected[i]):issue('OPTICAL_FRAME_ROSTER_SCOPE','optical-source-proof','unselected declared per-frame source evidence',i)
         for i in ids('optical-parts'):
@@ -798,6 +798,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         # not fabricate views or mark the absent branch as complete proof.
         for role in ('optical-camera-intent','optical-calibrated-view-job','optical-calibrated-view-delivery','optical-calibrated-view-intent','optical-calibrated-pose-view','optical-calibrated-reference-intent','optical-actor-reference'):
             if not ids(role):issue('OPTICAL_CALIBRATED_SOURCE_REQUIRED',role,'actual independently calibrated posed source/view/reference acquisition remains required wherever actor metric depth is owed',hold=True)
+        issue('OPTICAL_PHYSICAL_LIGHT_HELD','optical-physical-light-proof','No actual independent calibrated incident-light/material instrument or full-frame shadow observer enrolled. Author declaration and body proxies cannot qualify physical lighting.',hold=True)
         issue('OPTICAL_PRODUCTION_LAYERPLAN_HELD','optical-source-proof','Current optical path consumes the exact approved native request and fixed baseline ledger. No independently approved optical-only effect/hidden receiver/metric geometry writer or calibrated observation currently exists; unsupported native layer obligations cannot be stripped or deferred into flattened source input.',hold=True)
         issue('OPTICAL_INDEPENDENT_WITNESS_HELD','optical-review','Real independent source, actual isolated executor, all-frame/sequence/part/empty-plate observers, per-rate video decode and mux permission still unproved. No static role mapping grants authority.',hold=True)
     if not routes.get('bloodshotlayers',{}).get('raster-provenance') or (render_mode=='bloodshot' and not routes.get('bloodshot-render-candidate',{}).get('render-raster-provenance')):

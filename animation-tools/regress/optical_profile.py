@@ -18,7 +18,7 @@ class T(Base):
         import re
         by_role={v[0]:k for k,v in self.scope['bindings'].items()}
         repl={};new=[];artifact={}
-        scoped_supplied={'optical-source-delivery','optical-frame-attestation','optical-mask-delivery','optical-plate-intent','optical-environment-measurement-intent','optical-actor-coverage-intent','optical-actor-depth-intent'}
+        scoped_supplied={'optical-source-delivery','optical-frame-attestation','optical-mask-delivery','optical-plate-intent','optical-environment-measurement-intent','optical-actor-coverage-intent','optical-actor-depth-intent','optical-physical-light-intent'}
         for st0 in self.project['stages']:
             role=by_role[st0['id']]
             split=role in scoped_supplied or any(o['kind'] in OPT.SCOPED for o in st0.get('makes',[]))
@@ -59,6 +59,7 @@ class T(Base):
             self.assertNotIn('render-candidate',self.req);self.assertIn('optical-parts',self.req);self.assertIn('layer-ledger',self.req)
             self.has(r,'OPTICAL_PRODUCTION_LAYERPLAN_HELD','optical-source-proof',held=True)
             self.has(r,'OPTICAL_MEASUREMENT_PROOF_HELD','optical-occlusion',held=True)
+            self.has(r,'OPTICAL_PHYSICAL_LIGHT_HELD','optical-physical-light-proof',held=True)
             self.assertFalse(any(x['code']=='STALE_GATE_VERSION' and x['role'].startswith('optical-') and 'not-built' not in x['detail'] for x in r['holds']),r['holds'])
     def test_gate_removal_and_scope(self):
         with self.assertRaises(P.ContractError):P.requirements('typed-text','wordless',['clerk'],[24],render_mode='optical')
@@ -96,4 +97,6 @@ class T(Base):
         self.has(self.report(),'OPTICAL_NATIVE_SCOPE','optical-plate')
         self.fixture_profile();self.st('optical-occlusion')['makes'][0]['frames']=[5,5]
         self.has(self.report(),'OPTICAL_FRAME_PARENT_SCOPE','optical-source-frame')
+        self.fixture_profile();self.st('optical-physical-light-proof')['makes'][0]['frames']=[5,5]
+        self.has(self.report(),'OPTICAL_FRAME_PARENT_SCOPE','optical-physical-light-proof')
 if __name__=='__main__':raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(T(x) for x in ['test_two_graphs','test_gate_removal_and_scope','test_mixed_and_order','test_missing_evidence','test_actual_loader_profile_fence','test_exact_project_graph_extension'])).wasSuccessful())

@@ -43,7 +43,7 @@ def verify_data_graph(project):
         need(mode not in RUN.PREVIEW_VISUAL_MODES,'independent image-only preview observation requires exact signed media stage')
         need(mode not in RUN.PREVIEW_EXEC_MODES,'actual isolated preview media requires signed media stage')
         need(all(o.get('kind') not in ('optical-calibrated-pose-view','optical-actor-metric-surface-reference') for o in st.get('makes',[])),'actual calibrated pose/reference acquisition requires signed media scope; no code-only source')
-        need(mode not in RUN.OPTICAL_CALIBRATION_MODES,'calibrated source acquisition requires actual signed independent source media scope')
+        need(mode!=RUN.OPTICAL_LIGHT_MODE and mode not in RUN.OPTICAL_CALIBRATION_MODES,'calibrated source acquisition requires actual signed independent source media scope')
         need(mode not in RUN.OPTICAL_METRIC_MODES,'approved optical metric source bytes require independent signed media scope')
         need(mode not in RUN.OPTICAL_PRODUCTION_MODES+(RUN.OPTICAL_QUALIFICATION_MODE,),'actual production optical source/execution requires signed media stage')
         need(mode not in RUN.GENERATED_PRIVATE_MODES,'actual generated source observations and recipe pixel checks require signed media stage')

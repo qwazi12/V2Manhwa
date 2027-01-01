@@ -198,6 +198,7 @@ from render import optical_auxiliary as AUX
 from render import optical_metric_worker as OMW
 from render import optical_metric_proof as OMP
 from render import optical_calibrated_acquisition as OCA
+from render import optical_physical_light as OPL
 OSPCODE=list(dict.fromkeys(['render/optical_successor.py','render/ranked_candidate.py','render/bloodshot_scene.py','studio/lineage.py','studio/observer.py']+NCRCODE))
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
 RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
@@ -301,6 +302,8 @@ ROUTES={
  EFP.KIND:{'environment-frame-plan':(EFP.gate,EFPCODE)},
  EV.RAW_KIND:{'source-art':(OMP.raw_visual,[OMP.WORKER,OMW.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
  EV.OBS_KIND:{'independent-depth':(OMP.environment_depth,[OMP.WORKER,OMW.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
+ OPL.INTENT:{'physical-light-input':(OPL.input_gate,[OPL.WORKER])},
+ OPL.KIND:{'independent-physical-light':(OPL.gate,[OPL.WORKER,OCA.WORKER,OMP.WORKER,'render/environment_frame_plan.py'])},
  OCA.JOB:{'calibrated-view-job':(OCA.gate,[OCA.WORKER,OMP.WORKER,'render/environment_recipe.py','studio/observer.py'])},
  OCA.VIEW:{'calibrated-source-acquisition':(OCA.gate,[OCA.WORKER,OMP.WORKER,'render/optical_review.py','studio/observer.py'])},
  OCA.REF:{'calibrated-surface-proof':(OCA.gate,[OCA.WORKER,OMP.WORKER,'studio/observer.py'])},

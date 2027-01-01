@@ -63,4 +63,22 @@ class T(unittest.TestCase):
         with patch.object(L.RPV,'jd',return_value=d),patch.object(L.OP,'signatures'),patch.object(L,'exact_frame_sources',side_effect=AssertionError('no source access before independent enrollment')):
             with self.assertRaises(L.PC.Hold):L.qualify(None,None,rec,ids,o)
         with self.assertRaises(ValueError):L.intent_shape(dict(d,inputs=d['inputs'][::-1]),o,d['inputs'])
+    def test_exact_route_and_legacy_refusal(self):
+        from studio import run as RUN,department_graph as DG,policy as PL,gateset as GS,registry as REG,lineage as LIN
+        _,_,oo=DG.declaration(L.KIND,'light',dict(output_id='proof',fps=24,shot='s',i=0))
+        st=dict(id='light',run=['{py}',L.WORKER,L.KIND],inputs=[str(i) for i in range(7)],makes=oo)
+        self.assertEqual(RUN.coordinator_mode(st),L.KIND);self.assertTrue(RUN.media_stage(st))
+        self.assertIn(L.KIND,RUN.PRIVATE_GATE_READ_MODES)
+        self.assertEqual(PL.POLICY['gates'][L.KIND]['independent-physical-light'],L.RULES)
+        self.assertEqual(GS.ROUTES[L.KIND]['independent-physical-light'][0],L.gate)
+        self.assertFalse(LIN.environment_matches(st,{}, {oo[0]['path']:{'sha256':'a'*64}}))
+        with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=True))
+        for row in L.REGISTRY:self.assertFalse(REG.checker_problem(row))
+        pre=['renderrequest','bloodshotlayers','plan-2','shot-plan','world-source-evidence']
+        self.assertEqual(L.OP.source_roles(pre+[L.N.KIND,L.KIND,L.OP.RAW,L.OP.INTENT]),1)
+        with self.assertRaises(ValueError):L.OP.source_roles(pre+[L.N.KIND,L.OP.RAW,L.OP.INTENT])
+        with self.assertRaises(ValueError):L.OP.source_roles(pre+[L.N.KIND,'actor-shadow-geometry',L.OP.RAW,L.OP.INTENT])
+        # Old proxy and illustrative shadow/receiver holds are preserved.
+        from render import actor_shadow as A,environment_rank_layers as ERL
+        for k in (L.E.LIGHT,A.KIND,ERL.RECEIVER):self.assertEqual(PL.POLICY['gates'][k]['physical-light'],'not-built')
 if __name__=='__main__':unittest.main()

@@ -254,6 +254,8 @@ def environment_matches(st,w,files):
         from finish import native_effect_work as NEW,native_effect_geometry as NEG
         from render import native_optical_recipe as NOR,native_optical_proof as NOP,optical_successor as OSP
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        from render import optical_physical_light as OPL
+        if mode==OPL.KIND:return False # No enrolled instrument or authentic executable receipt exists.
         from render import optical_calibrated_acquisition as OCA
         if mode in OCA.MODES:
             OCA.declaration(mode,o);OCA.roles(mode,[p['kind'] for p in w['selected']])

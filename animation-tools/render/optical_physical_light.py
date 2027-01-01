@@ -210,6 +210,19 @@ def qualify(m,c,rec,ids,o):
     # real capability. A numerical match never confers physical approval.
     raise PC.Hold('actual independently verified calibrated instrument readback not implemented')
 
+def require_frame(m,c,rec,aid,qpin,npin,clock):
+    """A production source cannot use a merely declared/signed light
+    input or another shot's approved proof. Until actual instrument
+    enrollment/readback exists, this consumer is an unwaivable HOLD."""
+    a=rec[aid][1];need(a['kind']==KIND and not a['draft'] and a.get('shot')==clock['shot'] and a.get('frames')==[clock['i'],clock['i']],'foreign physical-light proof frame')
+    rows=[(s,o) for s in c.project['stages'] for o in s.get('makes',[]) if o['id']==aid]
+    need(len(rows)==1 and rows[0][0].get('run')==['{py}',WORKER,KIND] and not rows[0][0].get('diagnostic'),'foreign physical-light proof producer')
+    o=declaration(rows[0][1]);need(o['fps']==int(clock['rate']) and o['shot']==clock['shot'] and o['frames']==[clock['i'],clock['i']],'physical-light rate/tick mismatch')
+    ids=PC.selected(a);roles([rec[i][1]['kind'] for i in ids]);need(PC.pin(rec[ids[0]][1])==qpin and PC.pin(rec[ids[3]][1])==npin,'physical-light request/independent depth lineage differs')
+    PC.approved(c,m,[aid])
+    PC.wait(bool(CAPABILITIES),'calibrated physical light instrument unavailable')
+    raise PC.Hold('actual independent radiometric proof unavailable')
+
 def prepare(m,root,project,ids,guards,o):
     MA.active(KIND);MA.require(m,project,KIND,o);declaration(o)
     st=[s for s in project['stages'] if s.get('makes')==[o] and s.get('run')==['{py}',WORKER,KIND] and not s.get('diagnostic')]

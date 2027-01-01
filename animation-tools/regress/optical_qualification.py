@@ -20,7 +20,7 @@ def fixture(k):
     exe=dict(format=Q.EXECUTION+'-1',request=refs[0],source=refs[4],frames=[],runtime_sha256='d'*64,authority='ACTUAL_APPROVED_INPUT_OPTICAL_EXECUTION_ONLY')
     rev=dict(format=Q.REVIEW+'-1',request=refs[0],source=refs[4],execution=refs[5],frame_observations=[],sequence_observations=observations({x['id']:dict(scope=x,execution=refs[5],source=refs[4]) for x in sem}),authority='INDEPENDENT_ACTUAL_PRODUCTION_OPTICAL_REVIEW_ONLY')
     for (r,n),w in rows.items():
-        c={p:w[p] for p in ('rate','n','i','shot','time','t_ns')};s=dict(clock=c,baseline_frame_sha256='b'*64,approved_frame_sha256='e'*64,frame_scope_sha256=w['frame_scope_sha256'],raw=pin(f'raw-{n}','production-optical-source-frame'),attestation=pin(f'att-{n}','production-optical-frame-attestation'),occlusion=pin(f'noc-{n}','native-occlusion-observation'))
+        c={p:w[p] for p in ('rate','n','i','shot','time','t_ns')};s=dict(clock=c,baseline_frame_sha256='b'*64,approved_frame_sha256='e'*64,frame_scope_sha256=w['frame_scope_sha256'],raw=pin(f'raw-{n}','production-optical-source-frame'),attestation=pin(f'att-{n}','production-optical-frame-attestation'),occlusion=pin(f'noc-{n}','native-occlusion-observation'),physical_light=pin(f'light-{n}','optical-physical-light-proof'))
         s['source_evidence']=observations({i:dict(clock=c,requirement=i,frame_scope_sha256=w['frame_scope_sha256'],baseline_frame_sha256=s['baseline_frame_sha256'],approved_frame_sha256=s['approved_frame_sha256']) for i in Q.SOURCE_UNITS})
         src['frames'].append(s);e=dict(clock=c,image_sha256='f'*64,decoded_rgba_sha256='e'*64,decoded_bgr_sha256='d'*64,path=f'{r}/f{n}.png',bytes=100,width=16,height=9,source_frame_sha256=Q.B.digest(s));exe['frames'].append(e)
         rev['frame_observations'].append(dict(clock=c,execution_frame_sha256=Q.B.digest(e),observations=observations({i:dict(clock=c,unit=i,execution_frame_sha256=Q.B.digest(e),frame_scope_sha256=w['frame_scope_sha256']) for i in ['full-frame-optical-pixel-and-semantic',*w['owed_part_units']]})))
@@ -33,7 +33,7 @@ class T(unittest.TestCase):
     def test_bad_join(self):
         for k in (0,1):
             f=fixture(k)
-            for change in (lambda x:x[5]['frames'].pop(),lambda x:x[6]['frames'][0].update(decoded_rgba_sha256='1'*64),lambda x:x[7]['frame_observations'][0]['observations'].pop(),lambda x:x[7]['sequence_observations'].pop(),lambda x:x[6]['frames'][0]['clock'].update(i=999)):
+            for change in (lambda x:x[5]['frames'].pop(),lambda x:x[6]['frames'][0].update(decoded_rgba_sha256='1'*64),lambda x:x[7]['frame_observations'][0]['observations'].pop(),lambda x:x[7]['sequence_observations'].pop(),lambda x:x[6]['frames'][0]['clock'].update(i=999),lambda x:x[5]['frames'][0].pop('physical_light'),lambda x:x[5]['frames'][0]['physical_light'].update(kind='actor-shadow-geometry')):
                 x=copy.deepcopy(f);change(x)
                 with self.assertRaises(PC.Invalid):Q.join(*x)
             x=copy.deepcopy(f);x[7]['frame_observations'][0]['observations'][0]['verdict']='NEEDS REVIEW'

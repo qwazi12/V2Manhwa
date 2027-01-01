@@ -7,6 +7,7 @@ Missing metric observation writers are explicit production role holds.
 from collections import Counter
 from render import optical_production as OP,optical_qualification as Q,optical_review as OR,optical_parts as O,optical_auxiliary as A,native_occlusion_record as N,environment_recipe as ER,environment_visual as EV
 from film import optical_master as OM
+from render import optical_physical_light as L
 from render import optical_metric_worker as M,optical_metric_proof as MP,optical_calibrated_acquisition as CA
 
 MODES=('bloodshot','optical')
@@ -17,12 +18,13 @@ WORKERS={
  OM.INTENT:'film/optical_master.py',OM.MASTER:'film/optical_master.py'}
 WORKERS.update({k:M.WORKER for k in M.MODES})
 WORKERS.update({k:CA.WORKER for k in CA.MODES})
-SCOPED=set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
+WORKERS[L.KIND]=L.WORKER
+SCOPED={L.KIND}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
 # Concrete writer routes now exist, but actual independent metric/visual
 # evidence and current owner approval remain unproved.
-UNBUILT={ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
+UNBUILT={L.KIND,ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
 NONOPTICAL={'bloodshot-render-candidate','bloodshot-backend','native-render-frame-observation','native-render-visible-acquisition','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','rendered','video','final-mux-intent'}
-OPTICAL=(set(WORKERS)-{OM.MASTER}-set(M.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT,M.INTENT,*CA.GIVEN}
+OPTICAL=(set(WORKERS)-{OM.MASTER}-set(M.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT,M.INTENT,*CA.GIVEN,L.INTENT}
 
 def profile_issues(project):
     """Optional explicit project marker is a guard, not authority. Old
@@ -81,10 +83,14 @@ def add(r,rates,sound_mode,*,native=False,source_mode='typed-text'):
     r('optical-actor-coverage','visual-qc',N.COVER,direct=(p,'picture','optical-environment-package'),any_=('optical-actor-coverage-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
     r('optical-actor-depth','visual-qc',N.DEPTH,direct=(p,'optical-environment-package'),any_=('optical-actor-coverage','optical-actor-depth-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
     r('optical-occlusion','visual-qc',N.KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-observation',),many=True,workers=(M.WORKER,))
+    r('optical-light-design-intent','quality',L.E.INTENT,mode='supplied')
+    r('optical-light-design','lighting',L.E.LIGHT,direct=('background-layout','optical-light-design-intent','world-source-evidence'),workers=('render/environment_frame_plan.py',))
+    r('optical-physical-light-intent','quality',L.INTENT,mode='supplied',many=True)
+    r('optical-physical-light-proof','visual-qc',L.KIND,direct=(p,'optical-environment-package','camera','optical-light-design'),any_=('optical-environment-observation','optical-occlusion','optical-actor-reference','optical-physical-light-intent'),many=True,workers=(L.WORKER,))
     r('optical-source-delivery','render',OP.DELIVERY,mode='supplied',many=True)
     r('optical-source-frame','render',OP.RAW,direct=(p,b),any_=('world-source-evidence','optical-occlusion','optical-source-delivery'),many=True,workers=(WORKERS[OP.RAW],),exact_parents={'renderrequest':1,'bloodshotlayers':1,N.KIND:1,'world-source-evidence':1,OP.DELIVERY:1})
     r('optical-frame-attestation','quality',OP.INTENT,mode='supplied',many=True)
-    r('optical-source-proof','render',Q.SOURCE,direct=(p,b,'plan','shots','optical-occlusion','optical-source-frame','optical-frame-attestation'),any_=('world-source-evidence',),workers=(WORKERS[Q.SOURCE],))
+    r('optical-source-proof','render',Q.SOURCE,direct=(p,b,'plan','shots','optical-occlusion','optical-physical-light-proof','optical-source-frame','optical-frame-attestation'),any_=('world-source-evidence',),workers=(WORKERS[Q.SOURCE],))
     r('renderer-executable','render','bloodshot-executable',mode='supplied')
     r('optical-backend','render',OP.BACKEND,mode='supplied')
     r('optical-execution','render',Q.EXECUTION,direct=(p,'optical-source-proof','renderer-executable','optical-backend'),workers=(WORKERS[Q.EXECUTION],),exact_parents=dict.fromkeys(('renderrequest',Q.SOURCE,'bloodshot-executable',OP.BACKEND),1))
@@ -110,7 +116,7 @@ def coordinator(role,*,native=False):
     if native and stem=='optical-environment-package':
         from render import native_environment_package as NEP
         return NEP.MODE
-    return {'optical-calibrated-view-job':CA.JOB,'optical-calibrated-pose-view':CA.VIEW,'optical-actor-reference':CA.REF,'optical-environment-package':ER.KIND,'optical-environment-layer':EV.RAW_KIND,'optical-environment-measurement':EV.OBS_KIND,'optical-environment-observation':EV.KIND,'optical-actor-coverage':N.COVER,'optical-actor-depth':N.DEPTH,'optical-occlusion':N.KIND,'optical-source-frame':OP.RAW,'optical-source-proof':Q.SOURCE,'optical-execution':Q.EXECUTION,'optical-review':Q.REVIEW,'optical-qualification':Q.KIND,'optical-mask':O.MASK,'optical-plate':O.PLATE,'optical-clip':O.VIDEO,'optical-parts':O.KIND,'optical-admission':OR.ADMISSION,'mux-intent':OM.INTENT,'film':OM.MASTER}.get(stem)
+    return {'optical-light-design':L.E.LIGHT,'optical-physical-light-proof':L.KIND,'optical-calibrated-view-job':CA.JOB,'optical-calibrated-pose-view':CA.VIEW,'optical-actor-reference':CA.REF,'optical-environment-package':ER.KIND,'optical-environment-layer':EV.RAW_KIND,'optical-environment-measurement':EV.OBS_KIND,'optical-environment-observation':EV.KIND,'optical-actor-coverage':N.COVER,'optical-actor-depth':N.DEPTH,'optical-occlusion':N.KIND,'optical-source-frame':OP.RAW,'optical-source-proof':Q.SOURCE,'optical-execution':Q.EXECUTION,'optical-review':Q.REVIEW,'optical-qualification':Q.KIND,'optical-mask':O.MASK,'optical-plate':O.PLATE,'optical-clip':O.VIDEO,'optical-parts':O.KIND,'optical-admission':OR.ADMISSION,'mux-intent':OM.INTENT,'film':OM.MASTER}.get(stem)
 
 def unexpected_guards(role,selected,guards,*,native=False):
     """Only native source-package selected-stage source siblings may remain
@@ -138,6 +144,8 @@ def exact_roles(role,kinds,*,native=False):
         return need_source and all(C[k]==1 for k in core) and set(C)<=core|set(NEP.SOURCE_KINDS)|{ER.PROP_KIND}
     if mode in M.MODES:M.roles(mode,kinds);return True
     if mode in CA.MODES:CA.roles(mode,kinds);return True
+    if mode==L.KIND:L.roles(kinds);return True
+    if mode==L.E.LIGHT:return kinds==["background-layout",L.E.INTENT,"world-source-evidence"]
     if mode==OP.RAW:return kinds==['renderrequest','bloodshotlayers',N.KIND,'world-source-evidence',OP.DELIVERY]
     if mode==Q.SOURCE:OP.source_roles(kinds);return True
     if mode==Q.EXECUTION:return kinds==['renderrequest',Q.SOURCE,'bloodshot-executable',OP.BACKEND]
@@ -177,3 +185,8 @@ GATES[CA.VIEW]={'calibrated-source-acquisition':CA.RULES}
 GATES[CA.JOB]={'calibrated-view-job':CA.RULES}
 for k in CA.GIVEN:GATES[k]={'calibrated-source-input':CA.RULES}
 GATES[CA.DELIVERY]['calibrated-view-delivery-owner']='owner-1';OWNERS.add('calibrated-view-delivery-owner')
+
+GATES[L.KIND]={"independent-physical-light":L.RULES}
+GATES[L.INTENT]={"physical-light-input":L.RULES}
+GATES[L.E.INTENT]={"light-intent":L.E.RULES}
+GATES[L.E.LIGHT]={"light-design":L.E.RULES,"physical-light":"not-built"}

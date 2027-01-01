@@ -43,7 +43,7 @@ def selected(m,root,project,mode,ids,guards,o):
 def source_roles(kinds):
     pre=['renderrequest','bloodshotlayers','plan-2','shot-plan','world-source-evidence']
     n=kinds.count(RAW)
-    need(n>0 and kinds==pre+[N.KIND]*n+[RAW]*n+[INTENT]*n,'exact approved request/baseline/story/world, one occlusion/raw/attestation per native frame')
+    need(n>0 and kinds==pre+[N.KIND]*n+['optical-physical-light-proof']*n+[RAW]*n+[INTENT]*n,'exact approved request/baseline/story/world, one occlusion/independent physical light/raw/attestation per native frame')
     return n
 
 def observation_facts(m,d,role):
@@ -89,8 +89,10 @@ def prepare_source(m,root,project,ids,guards,o):
     need(len(rows)==n and qi in PC.selected(rec[bi][1]),'incomplete production optical scope or foreign approved baseline')
     world=refs[4];need(wi in live._all_upstream(qi) or wi in live._all_upstream(bi),'world source is not approved native request ancestry')
     out=[]
-    for ((rate,frame),w),ni,ri,ii in zip(rows.items(),ids[5:5+n],ids[5+n:5+2*n],ids[5+2*n:]):
+    for ((rate,frame),w),ni,li,ri,ii in zip(rows.items(),ids[5:5+n],ids[5+n:5+2*n],ids[5+2*n:5+3*n],ids[5+3*n:]):
         clock={k:w[k] for k in ('rate','n','i','shot','time','t_ns')};oa=rec[ni][1];ra=rec[ri][1];att=RPV.jd(rec,ii);npin,rpin=PC.pin(oa),PC.pin(ra)
+        from render import optical_physical_light as OPL
+        OPL.require_frame(live,c,rec,li,refs[0],npin,clock)
         nd=RPV.jd(rec,ni)
         need(nd['request']==refs[0] and (nd['rate'],nd['shot'],nd['i'])==(rate,w['shot'],w['i']) and oa.get('shot')==w['shot'] and oa.get('frames')==[w['i'],w['i']],'foreign independently approved receiver/actor metric depth')
         # Exact same approved actor rasters and background catalog, not just
@@ -114,7 +116,7 @@ def prepare_source(m,root,project,ids,guards,o):
         from finish import background_observation as V
         need(V.digest(result['rgba'])==att['baseline_frame_sha256'],'attestation baseline differs from independently composed native receiver')
         b,im=RW.read_png(rec[ri][0],*q['size']);need(RW.sha(b)==rpin['sha256'] and rgba_digest(im,SOURCE)==att['approved_frame_sha256'],'approved optical source actual decoded pixels differ')
-        out.append(dict(clock=clock,baseline_frame_sha256=att['baseline_frame_sha256'],approved_frame_sha256=att['approved_frame_sha256'],frame_scope_sha256=w['frame_scope_sha256'],source_evidence=att['source_evidence'],raw=rpin,attestation=PC.pin(rec[ii][1]),occlusion=npin))
+        out.append(dict(clock=clock,baseline_frame_sha256=att['baseline_frame_sha256'],approved_frame_sha256=att['approved_frame_sha256'],frame_scope_sha256=w['frame_scope_sha256'],source_evidence=att['source_evidence'],raw=rpin,attestation=PC.pin(rec[ii][1]),occlusion=npin,physical_light=PC.pin(rec[li][1])))
     auth(live,project,SOURCE,o);CW.snapshot_same(live,c,rec,ids,guards)
     return live,rec,dict(format=SOURCE+'-1',request=refs[0],baseline=refs[1],plan=refs[2],shots=refs[3],frames=out,authority='INDEPENDENT_APPROVED_NATIVE_OPTICAL_SOURCE_ONLY')
 

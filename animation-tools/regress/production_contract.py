@@ -64,6 +64,7 @@ class Tests(unittest.TestCase):
                             if mode==OPT.O.PLATE:params['frame']=0
                             if mode in OPT.M.MODES:params['logical']='all' if mode in (OPT.EV.KIND,OPT.N.KIND) else 'part' if mode in (OPT.N.COVER,OPT.N.DEPTH) else '__background__'
                         worker,dept,st['makes']=DG.declaration(mode,i,params)
+                    elif mode=='environment-light-design':o['path']='environment-light-design.json'
                     elif mode in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):
                         from world import precipitation_coordinator as PP
                         st['makes']=[PP.declaration(mode,o['id'])]
@@ -119,7 +120,8 @@ class Tests(unittest.TestCase):
                         if mode in ('intent','master'):
                             guardids.update(o['id'] for o in allout if o['kind']=='soundtrack' or (o['kind'] in ('sound-worker-pcm','local-sfx-stem-pcm') and not o['path'].endswith('/mix.wav')))
                         if render_mode=='optical' and mode in OPT.WORKERS:
-                            orders={OPT.OP.RAW:['renderrequest','bloodshotlayers',OPT.N.KIND,'world-source-evidence',OPT.OP.DELIVERY],OPT.Q.SOURCE:['renderrequest','bloodshotlayers','plan-2','shot-plan','world-source-evidence',OPT.N.KIND,OPT.OP.RAW,OPT.OP.INTENT],OPT.Q.EXECUTION:['renderrequest',OPT.Q.SOURCE,'bloodshot-executable',OPT.OP.BACKEND],OPT.Q.REVIEW:OPT.OR.ROLES,OPT.Q.KIND:OPT.Q.ROLES,OPT.OR.ADMISSION:OPT.OR.ADMISSION_ROLES,OPT.O.KIND:OPT.O.BASE_ROLES+[OPT.O.MASK,OPT.O.PLATE,OPT.O.VIDEO],OPT.O.MASK:['renderrequest','bloodshotlayers',OPT.Q.EXECUTION,OPT.O.DELIVERY],OPT.O.PLATE:OPT.A.roles(OPT.O.PLATE),OPT.O.VIDEO:OPT.A.roles(OPT.O.VIDEO),OPT.OM.INTENT:[OPT.OR.ADMISSION, 'local-sfx-master' if sound_mode=='local-sfx' else 'sound-master'],OPT.OM.MASTER:[OPT.OM.INTENT,OPT.OR.ADMISSION,'local-sfx-master' if sound_mode=='local-sfx' else 'sound-master']}
+                            orders={OPT.OP.RAW:['renderrequest','bloodshotlayers',OPT.N.KIND,'world-source-evidence',OPT.OP.DELIVERY],OPT.Q.SOURCE:['renderrequest','bloodshotlayers','plan-2','shot-plan','world-source-evidence',OPT.N.KIND,OPT.L.KIND,OPT.OP.RAW,OPT.OP.INTENT],OPT.Q.EXECUTION:['renderrequest',OPT.Q.SOURCE,'bloodshot-executable',OPT.OP.BACKEND],OPT.Q.REVIEW:OPT.OR.ROLES,OPT.Q.KIND:OPT.Q.ROLES,OPT.OR.ADMISSION:OPT.OR.ADMISSION_ROLES,OPT.O.KIND:OPT.O.BASE_ROLES+[OPT.O.MASK,OPT.O.PLATE,OPT.O.VIDEO],OPT.O.MASK:['renderrequest','bloodshotlayers',OPT.Q.EXECUTION,OPT.O.DELIVERY],OPT.O.PLATE:OPT.A.roles(OPT.O.PLATE),OPT.O.VIDEO:OPT.A.roles(OPT.O.VIDEO),OPT.OM.INTENT:[OPT.OR.ADMISSION, 'local-sfx-master' if sound_mode=='local-sfx' else 'sound-master'],OPT.OM.MASTER:[OPT.OM.INTENT,OPT.OR.ADMISSION,'local-sfx-master' if sound_mode=='local-sfx' else 'sound-master']}
+                            if mode==OPT.L.KIND:orders[mode]=OPT.L.BASE+[OPT.CA.REF,OPT.L.INTENT]
                             if mode in OPT.M.MODES:
                                 if mode==OPT.ER.KIND:
                                     base=['renderrequest','background-layout','background-plate-catalog','data','panel',OPT.ER.PROP_KIND,OPT.M.INTENT]
