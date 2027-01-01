@@ -349,6 +349,10 @@ def folded(rule, who, rows):
 
 
 def _r(id, applies, unit, department, controls, faults): return dict(id=id, family='record', purpose=WANT[id], applies_to=applies, inputs=['manifest.json'] + (['parts-2'] if unit == 'frame' else []), unit=unit, tolerance='exact', tolerance_source='exact comparison', department=department, severity='blocking',
-                                                                    controls=['fall:' + x for x in controls], faults=['fall:' + x for x in faults], checker='gates/bodies.py')
-REGISTRY = [_r('BND-01', ['character'], 'item', 'character', ['VALID'], ['OTHER-SHEET']), _r('BND-02', ['character'], 'sample', 'animation', ['VALID'], ['OTHER-SKELETON']), _r('BND-03', ['character'], 'sample', 'character', [], ['NOT-READY']),
-            _r('BND-04', ['studio'], 'item', 'animation', ['VALID'], ['LEFT-HANDED']), _r('BND-05', ['character'], 'frame', 'drawing', ['DRAWN'], ['OMITTED-ACTOR']), _r('BND-06', ['layer'], 'frame', 'compositing', ['DRAWN'], ['OTHER-LAYER'])]
+                                                                    controls=['bnd_binding:' + x for x in controls], faults=['bnd_binding:' + x for x in faults], checker='gates/bodies.py')
+REGISTRY = [_r('BND-01', ['character'], 'item', 'character', ['test_sheet_exact_registered'], ['test_sheet_foreign_or_guard_only']),
+            _r('BND-02', ['character'], 'sample', 'animation', ['test_native_motion_exact_rig_and_basis'], ['test_foreign_guard_rig_and_left_handed']),
+            _r('BND-03', ['character'], 'sample', 'character', [], ['test_native_motion_exact_rig_and_basis']),
+            _r('BND-04', ['studio'], 'item', 'animation', ['test_native_motion_exact_rig_and_basis'], ['test_foreign_guard_rig_and_left_handed']),
+            _r('BND-05', ['character'], 'frame', 'drawing', [], ['test_missing_actual_drawings_unwaivable']),
+            _r('BND-06', ['layer'], 'frame', 'compositing', ['test_exact_layer_metadata_and_foreign_layer_scope'], ['test_exact_layer_metadata_and_foreign_layer_scope'])]

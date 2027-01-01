@@ -1,0 +1,62 @@
+"""Actual manifest provenance checks, only numeric and JSON metadata.
+No generated art, observer enrollment, or production signatures.
+"""
+import json,sys,tempfile,unittest,copy
+from pathlib import Path
+R=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(R/'regress'),str(R/'studio'),str(R)]
+import gateset as GS
+from manifest import Manifest,sha
+import bodies as B
+from f6_motion import numeric_skeleton,fixture,S
+import skeleton as SK
+from character import fixture as F
+
+class Controls(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.p=Path(self.tmp.name).resolve();self.m=Manifest(self.p/'manifest.json',project='numeric-binding')
+    def put(self,i,k,d,parents=(),**kw):
+        p=self.p/(i+'.json');p.write_text(json.dumps(d,sort_keys=True));self.m.register(i,k,p.name,parents=parents,draft=True,**kw);return p
+    def ctx(self,i):return GS.Ctx(self.p,{},self.m.file(i),m=self.m,id=i)
+    def assert_rule(self,F,r,v):
+        self.assertTrue(any(x['rule']==r and x['verdict']==v for x in F),F)
+    def test_sheet_exact_registered(self):
+        b=F.BODIES['tall'];s=dict(character='fixture-tall',id='fixture-sheet',version=1,fixture=True,height=b['height'],offsets=F.offsets(b),widths=F.widths(b))
+        p=self.put('sheet','character-sheet',s)
+        rig=SK.build(s,sha(p));self.put('rig','skeleton',rig,['sheet'])
+        self.assert_rule(B.skeleton(self.ctx('rig')),'BND-01','PASS')
+    def test_sheet_foreign_or_guard_only(self):
+        b=F.BODIES['tall'];s=dict(character='fixture-tall',id='fixture-sheet',version=1,fixture=True,height=b['height'],offsets=F.offsets(b),widths=F.widths(b))
+        p=self.put('sheet','character-sheet',s);rig=SK.build(s,sha(p))
+        self.put('other','character-sheet',dict(s,version=2))
+        self.put('rig','skeleton',rig,['other'],guard_parents=['sheet'])
+        self.assert_rule(B.skeleton(self.ctx('rig')),'BND-01','FAIL')
+    def motion(self):
+        rig=Path(numeric_skeleton(self.p,'tall'));self.m.register('rig','skeleton',rig.name,draft=True)
+        _,_,stage=fixture(0);motion,report=S.solve(stage,{'tall':str(rig)});self.assertIsNotNone(motion,report);return motion
+    def test_native_motion_exact_rig_and_basis(self):
+        m=self.motion();self.put('motion','motion',m,['rig']);f=B.bound(self.ctx('motion'))
+        self.assert_rule(f,'BND-02','PASS');self.assert_rule(f,'BND-04','PASS')
+        self.assert_rule(f,'BND-03','NEEDS REVIEW') # no actual approved articulation
+    def test_foreign_guard_rig_and_left_handed(self):
+        m=self.motion();m['basis']='lh-yup-m';self.put('motion','motion',m,guard_parents=['rig']);f=B.bound(self.ctx('motion'))
+        self.assert_rule(f,'BND-02','FAIL');self.assert_rule(f,'BND-04','FAIL')
+    def test_missing_actual_drawings_unwaivable(self):
+        self.put('draw','drawings',dict(format='drawings-1',frames=[]))
+        f=B.drawings(self.ctx('draw'));self.assert_rule(f,'BND-05','FAIL')
+        self.assertTrue(f[0]['missing'])
+    def test_exact_layer_metadata_and_foreign_layer_scope(self):
+        # JSON sentinels test only layer identity, never art approval/pixels.
+        self.put('left','cel',{},draws=dict(actor='ada',side='L',part='hand'))
+        self.put('right','cel',{},draws=dict(actor='ada',side='R',part='hand'))
+        self.put('pictures','rendered',{},['left','right'])
+        a=self.m.d['artifacts']['left'];pin=dict(id='left',version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
+        ev=dict(shot='s',frame=0,bound_to=dict(layers=[pin]),expected=dict(parts=[dict(id='hand',actor='ada',side='L',name='hand')]),observed=dict(parts=[dict(id='hand',layer='left')]))
+        self.assert_rule(B.layer_lines(self.ctx('pictures'),[ev]),'BND-06','PASS')
+        bad=copy.deepcopy(ev);bad['observed']['parts'][0]['layer']='right'
+        self.assert_rule(B.layer_lines(self.ctx('pictures'),[bad]),'BND-06','FAIL')
+        bad=copy.deepcopy(ev);bad['bound_to']['layers'][0]['version']+=1
+        self.assert_rule(B.layer_lines(self.ctx('pictures'),[bad]),'BND-06','FAIL')
+
+if __name__=='__main__':unittest.main(verbosity=2)
