@@ -497,7 +497,8 @@ def registered(project, home, continuation):
     They must never be rebound as global production roles.
     """
     from motion import scene_ordinary_motion as SOM
-    from studio import chapter_scene_ordinary as CRO
+    from studio import chapter_scene_ordinary as CRO, chapter_scene_completion as CSCO
+    from finish import chapter_local_audio_intent as local_audio
     scope = continuation['department_orders']
     need(continuation['can_execute'] is False and continuation['production_release'] is False and
          scope and continuation['production_profile'], 'current registered scene orders required')
@@ -524,8 +525,31 @@ def registered(project, home, continuation):
         z = local[key]
         need(key==scene['scene'],'foreign local department scene')
         req = contract(scene,profile)
+        need(all(z.get(k) in owner for k in ('plan','layout','stage','runtime_plan','local_metric','actor_binding')),
+             'missing registered chapter planning stage')
         plan = owner[z['plan']]
-        need(owner[z['local_metric']] in anc[plan], 'chapter plan lacks current scene metric')
+        need(owner[z['local_metric']] in anc[plan] and list(selected[plan])==[z['runtime_plan']],
+             'chapter plan lacks current scene metric or exact runtime')
+        for role,kind in [('rigs','skeleton'),('articulations','articulation')]:
+            ids=z.get(role)
+            need(type(ids) is list and len(ids)==len(scene['actors'])>0 and len(ids)==len(set(ids))
+                 and all(i in owner and not by[owner[i]].get('diagnostic') for i in ids)
+                 and [i for i,(_,o) in selected[owner[z['actor_binding']]].items() if o['kind']==kind]==ids,
+                 'wrong registered actor '+role)
+        # Match every available local producer edge before counting a stage.
+        # The global audio intent and the chapter-local effects scope are distinct.
+        if 'audio_intent' in z:
+            need(z['audio_intent'] in owner and RUN.coordinator_mode(by[owner[z['audio_intent']]])==local_audio.MODE,
+                 'foreign chapter audio intent')
+        for target,required in {**CSCO.EDGES,'actor_visibility':('motion','camera','rigs')}.items():
+            if target not in z:continue
+            need(z[target] in owner,'undeclared chapter output '+target)
+            edges=selected[owner[z[target]]]
+            for role in required:
+                kind=(CSCO.ROLES | CSCO.MANY)[role]
+                exact=z.get(role) if role in CSCO.MANY else [z.get(role)]
+                need(exact and [i for i,(_,o) in edges.items() if o['kind']==kind]==exact,
+                     'wrong local '+role+' for '+target)
         current, unresolved = {}, {}
         for row in scene['orders']:
             name = row['role']
@@ -533,7 +557,7 @@ def registered(project, home, continuation):
                 continue
             rule = req[name]
             value = z.get(alias.get(name,name.replace('-','_')))
-            if not isinstance(value,str) or value not in owner or rule.mode in ('source','supplied'):
+            if name=='audio-intent' or not isinstance(value,str) or value not in owner or rule.mode in ('source','supplied'):
                 unresolved[name] = dict(reason=row['next_action'],dependencies=row['dependencies'])
                 continue
             sid = owner[value]
@@ -551,7 +575,7 @@ def registered(project, home, continuation):
                 need(z['plan'] in selected[sid],'wrong local plan for '+name)
             if name in ('camera','actor-visibility','picture','guides','sound-plan'):
                 need(set(z['articulations'])==set(guards[sid]) and
-                     set(z['rigs'])<=set(selected[sid]),'wrong current rig or articulation guard for '+name)
+                     [i for i,(_,o) in selected[sid].items() if o['kind']=='skeleton']==z['rigs'],'wrong current rig or articulation guard for '+name)
             if rule.rate is not None:
                 need(all(o.get('fps')==rule.rate for o in out[sid]), 'wrong chapter delivery rate')
             used.add(sid)
@@ -559,5 +583,8 @@ def registered(project, home, continuation):
                                selected=list(selected[sid]),guards=list(guards[sid]))
         reports[key]=dict(source_plan_sha256=scene['source_plan_sha256'],declarations=current,
                           outstanding=unresolved,frame_scopes=list(frame_scopes(scene)))
-    return dict(format=FORMAT,scenes=reports,holds=continuation['holds'],execution_authorized=False,
+    held=list(continuation['holds'])
+    held.extend(dict(scope=key,reason='current local metric return required before department setup')
+                for key in local if key not in scope)
+    return dict(format=FORMAT,scenes=reports,holds=held,execution_authorized=False,
                 media_authorized=False,production_ready=False,production_release=False)
