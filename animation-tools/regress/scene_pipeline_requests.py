@@ -96,7 +96,7 @@ class Tests(unittest.TestCase):
             for k in (0,1):
                 h=(Path(td)/str(k)).resolve();h.mkdir();p,a,current=base(h,k);before=copy.deepcopy(p);d=X.continuation(p,h,a,current);self.assertEqual(p,before)
                 self.assertEqual(d['status'],'STATIC_CONTINUATION_REQUESTED_NO_EXECUTION');self.assertEqual(len(d['scene_bindings']),2)
-                self.assertFalse(d['can_execute']);self.assertFalse(d['production_release']);self.assertEqual(len(d['requests']),28+sum(k in d['global_rosters'] for k in ('physical','department_join')))
+                self.assertFalse(d['can_execute']);self.assertFalse(d['production_release']);self.assertEqual(len(d['requests']),30+sum(k in d['global_rosters'] for k in ('physical','department_join')))
                 st={x['id']:x for x in d['project']['stages']}
                 for j in d['scene_bindings']:
                     self.assertEqual(st[j['stage']]['inputs'],[j['plan'],j['metric_return']]);self.assertEqual(st[j['actor_view']]['inputs'],[j['actor_drawing'],j['camera']])
@@ -107,6 +107,9 @@ class Tests(unittest.TestCase):
                     self.assertTrue(ph['diagnostic'])
                 if 'department_join' in d['global_rosters']:
                     gj=st[d['global_rosters']['department_join']];self.assertIn(d['global_rosters']['physical'],gj['inputs'])
+                    for row in d['scene_bindings']:
+                        fw=st[row['finishing_work']];self.assertEqual(fw['inputs'],[d['global_rosters']['department_join'],row['department_join']]);self.assertIs(fw['diagnostic'],True)
+                        self.assertEqual(RUN.coordinator_mode(fw),'typed-scene-local-finishing-work')
                 else:self.assertTrue(any('GLOBAL_DEPARTMENT_JOIN' in x or 'FINAL_DEPARTMENT_JOIN' in x for x in d['holds']))
                 for mode in (X.AG.MODE,X.ER.MODE,X.SR.MODE,X.AC.MODE):self.assertEqual(sum(RUN.coordinator_mode(x)==mode for x in d['project']['stages'] if 'run' in x),1)
                 # Idempotent exact matching graph continuation; no duplicate work.
@@ -145,7 +148,7 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             h=Path(td).resolve();p,a,current=base(h,0,single=True)
             d=X.continuation(p,h,a,current);self.assertEqual(len(d['scene_bindings']),1)
-            self.assertEqual(len(d['requests']),16+sum(k in d['global_rosters'] for k in ('physical','department_join')))
+            self.assertEqual(len(d['requests']),17+sum(k in d['global_rosters'] for k in ('physical','department_join')))
             self.assertFalse(d['can_execute'])
             st=next(x for x in d['project']['stages'] if x['id']==d['global_rosters']['sound'])
             self.assertEqual(st['inputs'],[d['scene_bindings'][0]['sound']])
@@ -180,7 +183,7 @@ class Tests(unittest.TestCase):
             with patch.object(Path,'read_bytes',guarded),patch.object(RUN,'_run',side_effect=AssertionError('worker executed')):
                 with contextlib.redirect_stdout(io.StringIO()) as log:
                     code=X.main(['--project',str(f),'--project-sha256',fp,'--request',str(r),'--request-sha256',rp,'--output',str(o)])
-                self.assertEqual(code,0,log.getvalue());v=W.exact_json(log.getvalue().encode(),'CLI output');self.assertEqual(v['requests'],30);self.assertFalse(v['media_authorized'])
+                self.assertEqual(code,0,log.getvalue());v=W.exact_json(log.getvalue().encode(),'CLI output');self.assertEqual(v['requests'],32);self.assertFalse(v['media_authorized'])
                 self.assertEqual(W.sha(o.read_bytes()),v['project_sha256']);self.assertEqual(RUN.load(o,None)[0],W.exact_json(o.read_bytes(),'new immutable graph'))
                 before=o.read_bytes()
                 self.assertRaises(ValueError,X.write_project,f,fp,r,rp,o)

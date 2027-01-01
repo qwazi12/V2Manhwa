@@ -184,6 +184,13 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         if final:
             gj=add('all','join',G.MODE,[wi,*[x['department_join'] for x in bindings],sr,ac,ag,er,ph])
             global_rosters['department_join']=gj
+            # Every canonical source scene has its own ordinary numerical
+            # finishing candidate, pinned to the complete global proof and
+            # its exact local department join. No media or worker runs here.
+            from finish import scene_finishing_work as FW
+            need(FW.roles([G.KIND,J.KIND]),'exact source-local finishing roles unavailable')
+            for idx,b in enumerate(bindings,1):
+                b['finishing_work']=add(f's{idx:03d}','finishing',FW.MODE,[gj,b['department_join']])
         else:downstream.append('HOLD_CURRENT_MANDATORY_PHYSICAL_GLOBAL_DEPARTMENT_JOIN_ROUTE_REQUIRED')
     else:downstream.append('HOLD_GLOBAL_PHYSICAL_ROSTER_AND_FINAL_DEPARTMENT_JOIN_CURRENT_ROUTES_REQUIRED')
     try:
