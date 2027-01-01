@@ -15,8 +15,8 @@ from grey3d.motion3_clock import MotionClock
 from studio import media_authority as MA,signer as SG
 from assets import historical_character_archive as HA
 JOB='ordinary-prop-playback-jobs';REVIEW='ordinary-prop-playback-review';OWNER_JOB='ordinary-prop-owner-review-work-order'
-MODES=(JOB,REVIEW,OWNER_JOB);RULES='ordinary-prop-playback-1';WORKER='film/ordinary_prop_playback.py'
-HUMAN='ordinary-prop-audiovisual-review';HUMAN_RULE=HUMAN+'-1'
+MODES=(JOB,REVIEW,OWNER_JOB);RULES='ordinary-prop-playback-2';WORKER='film/ordinary_prop_playback.py'
+HUMAN='ordinary-prop-audiovisual-review';HUMAN_RULE=HUMAN+'-2'
 GATES={JOB:'playback-jobs',REVIEW:'playback-review',OWNER_JOB:'owner-review-preparation'}
 RULE={JOB:'OPAV-01',REVIEW:'OPAV-02',OWNER_JOB:'OPAV-03'}
 METHOD='ACTUAL_COMPLETE_MIXED_MASTER_AUDIOVISUAL_PLAYBACK_AGAINST_APPROVED_SOURCE'
@@ -50,7 +50,55 @@ def roles(rec,selected,mode):
 
 def sample_at(C,i):
     x=C.time(i)*48000;need(x.denominator==1,'nonintegral native PCM clock');return int(x)
-def compile_scope(rate,motion,shots,sound,audio,narration):
+def approved_cue_dispositions(sound,master,binding=None):
+    """Exact actual approved master cue roster. Local omissions are retained
+    as reviewable no-added-cue obligations, never called audible effects or
+    removed from source coverage. Caller replays master and reviewed binding."""
+    plan={c['id']:c for c in sound['cues']};need(len(plan)==len(sound['cues']),'duplicate source plan cue')
+    if binding is None:
+        active=master['cue_scope'];by={x['id']:x for x in active}
+        need(len(active)==len(by) and set(by)==set(plan),'procedural master cue roster differs from exact source plan')
+        return [dict(id=i,cause=x['cause'],samples=x['samples'],decision='USE_EXACT_PROCEDURAL_CUE',proof_sha256=PC.digest(x)) for i,x in by.items()]
+    need(binding.get('unresolved')==[] and binding.get('authority')=='REVIEWED_LOCAL_SOURCE_EDITORIAL_BINDING_ONLY','unresolved exact local source dispositions')
+    full=binding['full_editorial']['cues'];by={x['id']:x for x in full};need(len(by)==len(full) and set(by)==set(plan),'local editorial cue roster differs from exact source plan')
+    decisions={x['id'][4:]:x for x in binding['dispositions'] if x['id'].startswith('cue:')}
+    need(len(decisions)==sum(x['id'].startswith('cue:') for x in binding['dispositions']) and set(decisions)==set(plan),'missing/duplicate exact local cue disposition')
+    active=master['pcm']['cue_scope'];actual={x['id']:x for x in active};use={i for i,d in decisions.items() if d['decision']=='USE_EXACT_LOCAL_CUE'}
+    need(len(actual)==len(active) and set(actual)==use and {x['id'] for x in binding['editorial']['cues']}==use,'actual local master cue roster differs from independently approved active binding')
+    out=[]
+    for i,c in by.items():
+        d=decisions[i];decision=d['decision']
+        need(decision in ('USE_EXACT_LOCAL_CUE','OMIT_REDUNDANT_AUXILIARY_CONTACT','NO_ADDED_IMPACT_CONTROLLED_CONTACT'),'unknown/incomplete local acoustic disposition')
+        need(c['cause']==plan[i]['cause'],'foreign local source cue cause')
+        if i in actual:
+            a=actual[i];need(a['cause']==c['cause'] and a['film_samples']==c['samples'],'local actual cue time/cause differs')
+            proof=dict(decision=d,cue=c,actual=a)
+        else:
+            need(i not in use,'missing actual approved cue');proof=dict(decision=d,cue=c)
+        out.append(dict(id=i,cause=c['cause'],samples=c['samples'],decision=decision,proof_sha256=PC.digest(proof)))
+    return out
+
+def actual_sound_review(m,rec,d,mid,sound):
+    """Use exact independently rederived current sound-master, report and
+    listener, including per-finding resolutions not whole reviewer verdicts."""
+    from film import mux_worker as MW
+    from finish import sound_master as SM,local_sfx_package as LP,local_sfx_mix as L
+    from studio.policy import POLICY
+    master=RPV.jd(rec,mid);local=rec[mid][1]['kind']==PM.LOCAL['sound_master']
+    rid=d['roles']['report']['id'];mix=d['roles']['mix']['id']
+    for k,i in [('report',rid),('mix',mix)]:
+        need(d['roles'][k]==PC.pin(rec[i][1]) and master['roles'][k]==SM.pin(i,rec[i][1]),'foreign actual current master '+k)
+    need(d['roles']['sound_master']==PC.pin(rec[mid][1]),'foreign actual current sound master')
+    _,rows=MW.live_master(m,POLICY,mid,rid)
+    if local:
+        reviewer=LP.independent_listening(m,rid,replayed_rows=rows)
+        need(master['listening']==reviewer,'local master exact prior reviewer differs')
+        _,bid,_=LP.exact_plan(m,master['roles']['plan']['id']);binding,_,_=L.live_catalog(m,bid)
+    else:
+        reviewer=SM.independent_resolution(m,rid,SM.LISTEN_RULES,rows,'SML-01','SML-02');binding=None
+    return dict(listener=reviewer,report=d['roles']['report'],mix=d['roles']['mix'],master=d['roles']['sound_master'],cues=approved_cue_dispositions(sound,master,binding))
+
+def compile_scope(rate,motion,shots,sound,audio,narration,actual_cues):
     """Complete frame/audio clock batches, plus explicit cue and speech units.
     Source slots/cues are not inferred from renderer timing or user silence.
     """
@@ -81,24 +129,36 @@ def compile_scope(rate,motion,shots,sound,audio,narration):
         a,b=(sample_at(C,i) for i in s['i']);need(s['kind'] in ('narration','dialogue') and a>=last and b>a,'overlapping/unsupported speech slot');last=b
         if s['kind']=='dialogue':wait(audio.get('source_speech')=='diegetic_dialogue','no source diegetic speech authority')
         add('speech',s['id'],a,b,('narration-speech-sync','source-story-camera-exposure','audibility-quality-levels'),s)
+    actual={x['id']:x for x in actual_cues};need(len(actual)==len(actual_cues) and set(actual)=={c['id'] for c in sound['cues']},'missing/foreign exact approved cue dispositions')
     for c in sound['cues']:
         i=c['i'];a=sample_at(C,i);need(c['cause']['i']==i and c['event']==c['cause']['id'] and c['t_exact']==[C.time(i).numerator,C.time(i).denominator],'foreign actual cue onset/source')
         if c.get('bed_i'):b=sample_at(C,c['bed_i'][1])
         else:
             z=Fraction(str(c['source']['seconds_min']))*48000;b=a+(z.numerator+z.denominator-1)//z.denominator
-        add('cue',c['id'],a,b,('causal-effects-sync','prop-world-continuity','audibility-quality-levels'),c)
+        x=actual[c['id']];need(x['cause']==c['cause'] and x['samples']==[a,b] and PC.hx(x['proof_sha256']),'foreign exact approved cue scope')
+        if x['decision'] in ('USE_EXACT_PROCEDURAL_CUE','USE_EXACT_LOCAL_CUE'):
+            add('cue',c['id'],a,b,('causal-effects-sync','prop-world-continuity','audibility-quality-levels'),dict(plan_cue=c,approved=x))
+        else:
+            need(x['decision'] in ('OMIT_REDUNDANT_AUXILIARY_CONTACT','NO_ADDED_IMPACT_CONTROLLED_CONTACT'),'unsupported local no-added-effect decision')
+            # A deliberately omitted candidate has no played duration. Retain
+            # its source interval and inspect the actual in-film intersection
+            # for no duplicate/added impulse; never call the interval silence.
+            add('no-added-cue',c['id'],a,min(b,N),('causal-effects-sync','prop-world-continuity','unintended-silence-or-music'),dict(plan_cue=c,approved=x))
     return dict(rate=[rate,1],seconds_exact=[C.duration.numerator,C.duration.denominator],frames=len(frames),samples_per_channel=N,units=out,narration_mode=audio['narration'],source_unheard_sha256=PC.digest(sound['unheard']))
 
-def build_job(rate,refs,d,intent,visual,review,plan,motion,shots,sound,audio,narration,grant,excluded):
+def build_job(rate,refs,d,intent,visual,review,plan,motion,shots,sound,audio,narration,grant,excluded,actual_sound):
     need(d['format']==PM.RULES and d['kind']==PM.DECODED and d['authority']=='ACTUAL_INDEPENDENT_DECODED_PROP_MIXED_MASTER_TECHNICAL_ONLY' and d['production_release'] is d['owner_release'] is False,'actual OPM03 scope required')
     need(d['master']==refs['master'] and d['intent']==refs['intent'] and d['roles']==intent['roles'],'foreign exact mixed-master decoded lineage')
     for a,b in [('visual','visual'),('sound_master','sound_master'),('sound_plan','plan'),('motion','motion'),('shots','shots')]:need(refs[a]==d['roles'][b],'foreign approved mixed-master source '+a)
     need(visual['story_review']==refs['visual_review'] and visual['source_grant_sha256']==review['source_grant_sha256']==grant and visual['visual_only'] is True and review['audio_verified'] is False,'foreign current whole-visual and source review')
     need(plan.get('format')=='plan-2' and PC.hx(plan.get('plan_sha256','')),'current original source plan seal required')
-    scope=compile_scope(rate,motion,shots,sound,audio,narration);q=d['measurement']
+    need(actual_sound['master']==refs['sound_master'] and actual_sound['report']==d['roles']['report'] and actual_sound['mix']==d['roles']['mix'],'foreign exact actual audio review source')
+    listener=actual_sound['listener'];need({'principal':listener['signer'],'key_id':listener['key_id']} in excluded,'prior actual independent sound listener not excluded')
+    choices={x['decision'] for x in actual_sound['cues']};need(choices<=({'USE_EXACT_PROCEDURAL_CUE'} if refs['sound_master']['kind']==PM.PROCEDURAL['sound_master'] else {'USE_EXACT_LOCAL_CUE','OMIT_REDUNDANT_AUXILIARY_CONTACT','NO_ADDED_IMPACT_CONTROLLED_CONTACT'}),'mixed/foreign actual sound cue disposition profile')
+    scope=compile_scope(rate,motion,shots,sound,audio,narration,actual_sound['cues']);q=d['measurement']
     need(q['rate']==scope['rate']==intent['rate'] and q['seconds_exact']==scope['seconds_exact']==intent['seconds_exact'] and q['frames']==scope['frames']==intent['frames_n'] and q['samples_per_channel']==scope['samples_per_channel']==intent['samples_per_channel'] and q['pcm_sha256']==intent['pcm_sha256'] and q['exact_sync'] is True and q['master_identity']['sha256']==refs['master']['sha256'],'wrong current mixed-master bytes/sample/frame/rate')
     need(PC.hx(q['video_pts_sha256']) and PC.hx(q['audio_pts_sha256']) and PC.hx(q['frame_hashes_sha256']),'actual independently decoded evidence missing')
-    return dict(format=RULES,kind=JOB,inputs=refs,source_grant_sha256=grant,source_seal=plan['plan_sha256'],scope=scope,excluded_reviewers=excluded,decode_sha256=PC.digest(q),authority='CURRENT_EXACT_ACTUAL_AV_PLAYBACK_WORK_ORDER_ONLY',production_release=False,owner_release=False)
+    return dict(format=RULES,kind=JOB,inputs=refs,source_grant_sha256=grant,source_seal=plan['plan_sha256'],scope=scope,excluded_reviewers=excluded,actual_sound_review_sha256=PC.digest(actual_sound),decode_sha256=PC.digest(q),authority='CURRENT_EXACT_ACTUAL_AV_PLAYBACK_WORK_ORDER_ONLY',production_release=False,owner_release=False)
 
 def observations(job,rows):
     E={u['id']:u for u in job['scope']['units']};seen={};fails=[];holds=[]
@@ -153,16 +213,11 @@ def derive_job(c,m,rec,selected,guards,o):
     need(m.source_ok(),'current exact owner source authority missing')
     source=m.d['source'];excluded=[dict(principal=source['by'],key_id=source['key_id']),dict(principal=vr['coverage']['reviewer'],key_id=vr['coverage']['key_id'])]
     # Independent playback cannot be its own original listening reviewer.
-    rid=d['roles']['report']['id'];kind=rec[rid][1]['kind']
-    from studio.policy import POLICY
-    for artifact in (rid,g['sound_master']):
-        for key,version in POLICY['gates'].get(rec[artifact][1]['kind'],{}).items():
-            if POLICY.get('human',{}).get(key)!='reviewer':continue
-            q=m.verdict(artifact,key,version)
-            if q and q.get('by') and q.get('key_id'):excluded.append(dict(principal=q['by'],key_id=q['key_id']))
+    actual_sound=actual_sound_review(m,rec,d,g['sound_master'],sound)
+    listener=actual_sound['listener'];excluded.append(dict(principal=listener['signer'],key_id=listener['key_id']))
     ex=[dict(principal=p,key_id=k) for p,k in sorted({(x['principal'],x['key_id']) for x in excluded})]
     refs={k:PC.pin(rec[i][1]) for k,i in g.items()}
-    return build_job(o['fps'],refs,d,inte,v,vr,plan,motion,shots,sound,audio,nar,PC.digest(source),ex)
+    return build_job(o['fps'],refs,d,inte,v,vr,plan,motion,shots,sound,audio,nar,PC.digest(source),ex,actual_sound)
 
 def derive(c,m,rec,selected,guards,o,mode):
     MA.active(mode)
@@ -196,4 +251,4 @@ def gate(c):
         return f('PASS','exact work order only' if mode==JOB else 'independent actual complete audiovisual playback review only' if mode==REVIEW else 'exact owner review preparation only, no signature or release')
     except (PC.Hold,HA.Hold,MA.Refused) as e:return f('NEEDS REVIEW',e)
     except (Exception,SystemExit) as e:return f('FAIL',e)
-REGISTRY=[dict(token='RULE',id=RULE[k],family='ordinary-prop-playback',department='final',purpose='exact current distinct internal mixed-master audiovisual playback and owner review preparation',applies_to=['studio'],inputs=list(BASE.values())+list(MODES),unit='actual-audiovisual-playback',tolerance='every native frame and PCM sample exact, source cues and independent reviewer scope; no generic release',tolerance_source='actual OPM03 independent decoded source, current approved visual/material/audio source, enrolled human playback reviewer',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent mixed-master reviewer and private authorized OPM03 media unavailable',faults=['f_ordinary_prop_playback:test_wrong_roles','f_ordinary_prop_playback:test_coverage_and_fault','f_ordinary_prop_playback:test_no_scope']) for k in MODES]
+REGISTRY=[dict(token='RULE',id=RULE[k],family='ordinary-prop-playback',department='final',purpose='exact current distinct internal mixed-master audiovisual playback and owner review preparation',applies_to=['studio'],inputs=list(BASE.values())+list(MODES),unit='actual-audiovisual-playback',tolerance='every native frame and PCM sample exact, source cues and independent reviewer scope; no generic release',tolerance_source='actual OPM03 independent decoded source, current approved visual/material/audio source, enrolled human playback reviewer',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent mixed-master reviewer and private authorized OPM03 media unavailable',faults=['f_ordinary_prop_playback:test_wrong_roles','f_ordinary_prop_playback:test_coverage_and_fault','f_ordinary_prop_playback:test_no_scope','f_ordinary_prop_playback:test_exact_prior_sound_listener_and_approved_cues','f_ordinary_prop_playback:test_current_signed_listener_resolution_not_generic_owner']) for k in MODES]

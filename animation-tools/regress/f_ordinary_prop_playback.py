@@ -16,12 +16,14 @@ def fixture(rate=24,spoken=False,local=False):
     refs={k:pin(v,k) for k,v in P.BASE.items()};refs['sound_master']=pin(PM.LOCAL['sound_master'] if local else PM.PROCEDURAL['sound_master'],'sound-master')
     if narration:refs['narration']=pin('narration','narration')
     grant='b'*64;rol={k:refs[v] for k,v in [('visual','visual'),('sound_master','sound_master'),('plan','sound_plan'),('motion','motion'),('shots','shots')]}
+    rol.update(report=pin(PM.LOCAL['report'] if local else PM.PROCEDURAL['report'],'report'),mix=pin(PM.LOCAL['mix'] if local else PM.PROCEDURAL['mix'],'mix'))
     intent=dict(roles=rol,rate=[rate,1],frames_n=seconds*rate,samples_per_channel=seconds*48000,seconds_exact=[seconds,1],pcm_sha256='c'*64)
     d=dict(format=PM.RULES,kind=PM.DECODED,authority='ACTUAL_INDEPENDENT_DECODED_PROP_MIXED_MASTER_TECHNICAL_ONLY',production_release=False,owner_release=False,master=refs['master'],intent=refs['intent'],roles=rol,measurement=dict(rate=[rate,1],frames=seconds*rate,samples_per_channel=seconds*48000,seconds_exact=[seconds,1],pcm_sha256='c'*64,exact_sync=True,master_identity={'sha256':refs['master']['sha256']},video_pts_sha256='d'*64,audio_pts_sha256='e'*64,frame_hashes_sha256='f'*64))
     visual=dict(story_review=refs['visual_review'],source_grant_sha256=grant,visual_only=True)
     review=dict(source_grant_sha256=grant,audio_verified=False)
     plan=dict(format='plan-2',plan_sha256='a'*64)
-    return rate,refs,d,intent,visual,review,plan,motion,shots,sound,audio,narration,grant,[dict(principal='prior',key_id='key')]
+    prior=dict(principal='prior',key_id='key');actual=dict(listener=dict(signer='prior',key_id='key',event='e',finding='f'),report=rol['report'],mix=rol['mix'],master=refs['sound_master'],cues=[dict(id='foot',cause=sound['cues'][0]['cause'],samples=[60000,69600],decision='USE_EXACT_LOCAL_CUE' if local else 'USE_EXACT_PROCEDURAL_CUE',proof_sha256='d'*64)])
+    return rate,refs,d,intent,visual,review,plan,motion,shots,sound,audio,narration,grant,[prior],actual
 def answers(job):
     return [dict(id=u['id'],scope_sha256=u['scope_sha256'],master=job['inputs']['master'],decoded=job['inputs']['decoded'],method=P.METHOD,rate=u['rate'],frames=u['frames'],samples=u['samples'],examined=True,verdict='PASS',observations={k:'Synthetic test observation shape only; not actual playback.' for k in u['checks']},defects=[]) for u in job['scope']['units']]
 class T(unittest.TestCase):
@@ -66,6 +68,67 @@ class T(unittest.TestCase):
             with self.assertRaises(PC.Invalid,msg=k):P.observations(j,b)
         a[0]['verdict']='FAIL';a[0]['defects']=[dict(frame=0,sample=0,category=P.CHECKS[0],observed='Detached limb')]
         self.assertTrue(P.observations(j,a)['failures'])
+    def test_exact_prior_sound_listener_and_approved_cues(self):
+        from finish import sound_master as SM,local_sfx_package as LP,local_sfx_mix as L
+        from film import mux_worker as MW
+        for local in (False,True):
+            z=list(fixture(local=local));d=z[2];sound=z[9];c=sound['cues'][0]
+            mid=z[1]['sound_master']['id'];rid=d['roles']['report']['id'];mix=d['roles']['mix']['id']
+            rec={p['id']:(None,p) for p in [z[1]['sound_master'],d['roles']['report'],d['roles']['mix']]}
+            actual=dict(signer='real-prior-listener',key_id='prior-key',event='signed-resolution',finding='actual-current-finding')
+            master=dict(roles={k:SM.pin(i,rec[i][1]) for k,i in [('report',rid),('mix',mix)]})
+            raw=dict(id='foot',cause=c['cause'],samples=[60000,69600])
+            binding=None
+            if local:
+                master.update(listening=actual,pcm=dict(cue_scope=[]));master['roles']['plan']={'id':'exact-plan'}
+                binding=dict(unresolved=[],authority='REVIEWED_LOCAL_SOURCE_EDITORIAL_BINDING_ONLY',full_editorial={'cues':[raw]},editorial={'cues':[]},dispositions=[dict(id='cue:foot',decision='OMIT_REDUNDANT_AUXILIARY_CONTACT',scope_sha256='b'*64)])
+            else:master['cue_scope']=[raw]
+            # Only current exact media/readback boundary mocked, no audio or
+            # source payloads on disk. Actual helper must use per-finding
+            # independent_resolution, not a whole human verdict map.
+            with patch.object(P.RPV,'jd',return_value=master),patch.object(MW,'live_master',return_value=([],['exact current listening rows'])),patch.object(SM,'independent_resolution',return_value=actual) as proc,patch.object(LP,'independent_listening',return_value=actual) as loc,patch.object(LP,'exact_plan',return_value=({},'binding',{})),patch.object(L,'live_catalog',return_value=(binding,{},'binding')):
+                a=P.actual_sound_review(None,rec,d,mid,sound);self.assertEqual(a['listener'],actual);self.assertEqual((proc.call_count,loc.call_count),(0,1) if local else (1,0))
+                z[-1]=a
+                with self.assertRaises(PC.Invalid):P.build_job(*z)
+                z[-2].append(dict(principal=actual['signer'],key_id=actual['key_id']))
+                q=P.build_job(*z);u=[x for x in q['scope']['units'] if x['kind'] in ('cue','no-added-cue')];self.assertEqual(len(u),1);self.assertEqual(u[0]['kind'],'no-added-cue' if local else 'cue')
+                self.assertEqual(u[0]['samples'],[60000,69600])
+                changed=copy.deepcopy(z);changed[-1]['cues'][0]['samples'][0]+=1
+                with self.assertRaises(PC.Invalid):P.build_job(*changed)
+                changed=copy.deepcopy(z);changed[-1]['cues']=[]
+                with self.assertRaises(PC.Invalid):P.build_job(*changed)
+                bad=copy.deepcopy(master);bad['roles']['mix']['sha256']='f'*64
+                with patch.object(P.RPV,'jd',return_value=bad),self.assertRaises(PC.Invalid):P.actual_sound_review(None,rec,d,mid,sound)
+    def test_current_signed_listener_resolution_not_generic_owner(self):
+        import tempfile
+        from regress.sound_listening_work_order import Cases as Intake
+        from finish import sound_master as SM, local_sfx_package as LP,local_sfx_mix as L
+        from film import mux_worker as MW
+        for local in (False,True):
+            with tempfile.TemporaryDirectory() as t:
+                m,project,people=Intake().fixture(Path(t),local);z=list(fixture(local=local));sound=z[9]
+                # Add only inert derived master metadata. Current recorded
+                # natural listening gate has an exact typed per-finding scope.
+                row=m.verdict('report','listening',LP.LISTEN_RULES if local else SM.LISTEN_RULES);rv=row['rule_version'];f=row['evidence'][1]
+                m.resolve('report','listening',f['finding'],people['source-test'],'metadata owner fixture','inert exact test scope',rv)
+                kind=LP.MASTER if local else 'sound-master';p=m.root/'master.json';p.write_text('{}');m.register('sound-master',kind,p.name,parents=['report','mix'])
+                rec={i:(m.file(i),m.d['artifacts'][i]) for i in ('sound-master','report','mix')}
+                d={'roles':{k:PC.pin(rec[i][1]) for k,i in [('sound_master','sound-master'),('report','report'),('mix','mix')]}}
+                cue=dict(id='foot',cause=sound['cues'][0]['cause'],samples=[60000,69600])
+                master=dict(roles={k:SM.pin(i,rec[i][1]) for k,i in [('report','report'),('mix','mix')]},cue_scope=[cue])
+                binding=None
+                if local:
+                    master.update(pcm={'cue_scope':[dict(id='foot',cause=cue['cause'],film_samples=cue['samples'])]},roles=master['roles']|{'plan':{'id':'binding-plan'}})
+                    binding=dict(unresolved=[],authority='REVIEWED_LOCAL_SOURCE_EDITORIAL_BINDING_ONLY',full_editorial={'cues':[cue]},editorial={'cues':[cue]},dispositions=[dict(id='cue:foot',decision='USE_EXACT_LOCAL_CUE')])
+                with patch.object(P.RPV,'jd',return_value=master),patch.object(MW,'live_master',return_value=([],row['evidence'])),patch.object(LP,'exact_plan',return_value=({},'binding',{})),patch.object(L,'live_catalog',return_value=(binding,{},'binding')):
+                    # Although generic Manifest reviewer is now resolved by
+                    # owner, actual independent prior listener is still absent.
+                    self.assertFalse(m.findings('report','listening',rule_version=rv))
+                    with self.assertRaises(ValueError):P.actual_sound_review(m,rec,d,'sound-master',sound)
+                    m.resolve('report','listening',f['finding'],people['review-test'],'metadata independent fixture','inert exact test scope',rv)
+                    r=m.d['resolutions'][-1];expected=dict(signer=r['by'],key_id=r['key_id'],event=r['event'],finding=r['finding'])
+                    if local:master['listening']=expected
+                    result=P.actual_sound_review(m,rec,d,'sound-master',sound);self.assertEqual(result['listener'],expected)
     def test_no_scope(self):
         self.assertFalse(P.REVIEWERS)
         for mode in P.MODES:
