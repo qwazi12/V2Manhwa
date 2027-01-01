@@ -130,6 +130,38 @@ class Tests(unittest.TestCase):
         r,c=R.run(self.project,self.out,quiet=True)
         self.assertEqual(r['stages'][1]['state'],'BLOCKED')
         self.assertFalse((self.out/'joined.json').exists())
+    def test_two_independent_workers_share_exact_data_without_cross_view(self):
+        # Actual ordinary runner/manifest publication and concurrent scheduler
+        # bookkeeping with a simulated no-process data backend, not live DAG.
+        class Parallel(Backend):
+            def __init__(self,clock):super().__init__(clock);self.peak=0
+            def start(self,l):
+                h=super().start(l);self.peak=max(self.peak,len(self.live));return h
+            def poll(self,h):
+                l=self.live.pop(h)
+                if l.stage_id in ('a','b'):
+                    assert not any(l.view.iterdir()),'independent stage saw another branch'
+                    (l.output/(l.stage_id+'.json')).write_text(json.dumps({'value':1 if l.stage_id=='a' else 2}))
+                    if l.stage_id=='a':(l.output/'hidden.json').write_text(json.dumps({'value':9}))
+                else:
+                    assert set(json.loads(l.input_file.read_text()))=={'a','b'}
+                    assert (l.view/'a.json').is_file() and (l.view/'b.json').is_file() and not (l.view/'hidden.json').exists()
+                    (l.output/'joined.json').write_text((l.view/'a.json').read_text())
+                return A.Exit(0,True)
+        def st(id,value):
+            return dict(id=id,diagnostic=True,retries=0,timeout=5,run=['{py}','-c',
+                'import pathlib,sys; pathlib.Path(sys.argv[1]).write_text(sys.argv[2])','{stage}/'+id+'.json',json.dumps({'value':value})],makes=[dict(id=id,kind='data',path=id+'.json')])
+        self.p['stages']=[st('a',1),st('b',2),dict(id='join',diagnostic=True,retries=0,timeout=5,needs=['a','b'],inputs=['a','b'],run=['{py}','-c','import pathlib,sys; pathlib.Path(sys.argv[2]).write_text(pathlib.Path(sys.argv[1]).read_text())','{out}/a.json','{stage}/joined.json'],makes=[dict(id='joined',path='joined.json',kind='data')])]
+        self.p['stages'][0]['makes'].append(dict(id='hidden',kind='data',path='hidden.json'))
+        self.write();c=Clock();b=Parallel(c)
+        rep,code=R.run(self.project,self.out,quiet=True,dag=R.DagFixture(b,c,c.sleep,60,workers=2))
+        self.assertEqual([r['state'] for r in rep['stages']],['RAN','RAN','RAN'],rep);self.assertEqual(b.peak,2)
+        m=Manifest(self.out/'manifest.json','fixture');self.assertEqual(m.file('joined').read_text(),json.dumps({'value':1}))
+        self.assertEqual([r['id'] for r in m.d['artifacts']['joined']['parents']],['a','b']);self.assertEqual([r['id'] for r in m.d['artifacts']['joined']['guard_parents']],['hidden'])
+        self.assertTrue(rep['release']['blocked']);self.assertTrue(all(m.d['artifacts'][i]['draft'] for i in ('a','b','hidden','joined')))
+        self.assertFalse(any(x['verdict']=='FAIL' for x in L.check(self.project,self.out)))
+        c=Clock();b=Parallel(c);r,_=R.run(self.project,self.d/'too-many',quiet=True,dag=R.DagFixture(b,c,c.sleep,60,workers=7))
+        self.assertTrue(r['release']['blocked']);self.assertFalse(b.calls)
     def test_real_dag_unavailable_and_fixture_release_refused_before_dispatch(self):
         r,c=R.run(self.project,self.out,quiet=True,dag=True)
         self.assertEqual(c,3);self.assertFalse(self.out.exists())

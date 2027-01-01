@@ -1333,8 +1333,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         if not isinstance(dag,DagFixture):
             return blocked('parallel backend is not enrolled and verified available; no unsandboxed fallback')
         if release:return blocked('diagnostic DAG fixture cannot release anything')
-        if type(dag.workers) is not int or dag.workers!=1:
-            return blocked('diagnostic integration proof permits exactly one fixture worker')
+        if type(dag.workers) is not int or not 1<=dag.workers<=6:
+            return blocked('diagnostic integration proof permits one to six fixture workers, never live production')
         if any((not st.get('diagnostic') or any(o['kind'] not in ('data','report') or Path(o['path']).suffix.lower() not in ('.json','.txt','.csv','.md') for o in st['makes'])) if 'run' in st else st.get('kind','code') not in ('code','data','report') for st in P['stages']):
             return blocked('fixture DAG accepts only explicit diagnostic command stages with data/report outputs and raw data/code inputs')
     if release:
