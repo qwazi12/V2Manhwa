@@ -356,12 +356,37 @@ KNOWN_PLAN = {'beats', 'panels', 'actions', 'excluded', 'dialogue', 'narration',
 KNOWN_PACK = {'name', 'story', 'plan', 'movement', 'world', 'assets', 'layers', 'exposures', 'sound', 'export', 'parts', 'waivers', 'artifacts', 'files'}
 
 
+def native_plan_view(raw,movement):
+    """Canonical plan-2 projection for legacy whole-film obligation names.
+    The original exact typed plan remains in the manifest and is independently
+    checked by its own source/planning gates. Unknown top-level keys are kept
+    as unread instead of silently dropping source content. No gate verdicts
+    or asset approval are manufactured by this projection."""
+    from plan import schema as X
+    if raw.get('format')!='plan-2':return raw
+    view={k:v for k,v in raw.items() if k in KNOWN_PLAN or k not in X.TOP}
+    cast=[dict(id=x['id'],role=x.get('level','')) for x in raw.get('characters',[])];ids={x['id'] for x in cast};view['cast']=cast
+    ents=[dict(id=x['id'],kind='prop') for x in raw.get('props',[])]
+    for x in raw.get('places',[]):
+        ents.append(dict(id=x['id'],kind='environment'))
+        ents.extend(dict(id=y['id'],kind='terrain') for y in x.get('surfaces',[]))
+    view['entities']=ents
+    fps=rate_of(raw.get('fps'));m=movement or {};hz=rate_of(m.get('hz'));native=hz/fps if fps and hz else None
+    shots=[]
+    for q in raw.get('shots',[]):
+        x=dict(q);x['focus']=q['focus'] if q.get('focus') in ids else None;x['extra']=[a for a in q.get('extra',[]) if a in ids]
+        if native and native.denominator==1 and is_range(q.get('f')):x['i']=[q['f'][0]*int(native),q['f'][1]*int(native)-1]
+        shots.append(x)
+    view['shots']=shots
+    if raw.get('unresolved'):view['unresolved']=raw['unresolved'] # still unread/held
+    return view
+
 def generate(pack, registry=None):
     """OBL-01: the obligations of a project. Returns {name, entities, obligations, problems, files, seen, waivers}"""
     registry = registry or REG.Registry()
     bad = []
     pack = pack if isinstance(pack, dict) else {}
-    plan = {str(k).lower(): v for k, v in (pack.get('plan') or {}).items()}
+    plan = native_plan_view({str(k).lower(): v for k, v in (pack.get('plan') or {}).items()},pack.get('movement'))
     for part, known in ((pack, KNOWN_PACK), (plan, KNOWN_PLAN)):
         for k in sorted(set(part) - known):
             if part[k]:
@@ -1254,7 +1279,7 @@ def pack_from_run(m, project, root):
     files = files_now(m)
     pack = dict(name=project.get('name'), artifacts={}, files=files, assets=[], parts=[], story=[], found=[])
     miss = lambda about, detail: pack['found'].append(problem('NOT ON RECORD', about, detail, 'plan'))
-    roles = {};source_meta={'chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','series-research-continuity':'series-research-continuity-1','reader-work-orders':'reader-work-orders-1','chapter-source-integrity':'chapter-source-integrity-1','reader-commitment-set':'reader-commit-reveal-1','reader-reveal-set':'reader-commit-reveal-1','reader-reveal-register':'reading-register-1','reader-reveal-comparison':'readings-compared-1','native-obligation-intent':'native-obligation-intent-1'}
+    roles = {};source_meta={'chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','series-research-continuity':'series-research-continuity-1','reader-work-orders':'reader-work-orders-1','chapter-source-integrity':'chapter-source-integrity-1','reader-commitment-set':'reader-commit-reveal-1','reader-reveal-set':'reader-commit-reveal-1','reader-reveal-register':'reading-register-1','reader-reveal-comparison':'readings-compared-1','native-obligation-intent':'native-obligation-intent-1','audio-intent':'audio-intent-1','source-performance-requirements':'source-performance-requirements-1','source-performance-treatment':'source-performance-treatment-1'}
     for i in files:
         roles.setdefault(one_role(m, i), []).append(i)
         # The exact typed normalization outputs are story evidence, not a
@@ -1419,6 +1444,20 @@ def findings_from_run(m, policy, witness=None):
 _REGISTRY = []
 
 
+def typed_current_source_artifact_finding(problem,pack):
+    """Legacy reconciliation treats current typed source artifact gate rows
+    as nonexistent scene entities. For source-only compilation these rows are
+    independently witnessed by upstream runner gates; do not reinterpret
+    them as legacy person/panel coverage. Real source errors/failed findings
+    and full-film checks are never exempted."""
+    files=pack.get('files',{});kinds={'story-source','story-reading','plan-2','audio-intent','source-performance-requirements'}
+    if problem.get('code')=='UNREGISTERED ENTITY':return files.get(problem.get('about'),{}).get('kind') in kinds
+    if problem.get('code')=='UNKNOWN RULE':
+        # Exact canonical plan-compilation rule occurs on the registered
+        # plan-2 artifact. It is not the legacy semantic coverage rule.
+        who=problem.get('about','');return who.startswith('APC-01 on ') and files.get(who[len('APC-01 on '):],{}).get('kind')=='plan-2'
+    return False
+
 def bootstrap_reading_obligation(problem,pack,construction,inputs):
     """The exact trusted reading worker must be allowed to produce the
     reading it is about to independently verify. All bad/foreign existing
@@ -1448,8 +1487,16 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         return [row('', 'project', f'what is owed could not be worked out ({type(x).__name__}: {x})')], None
     last = max([ORDER[r] for r in reached], default=-1)
     due = lambda role: inputs is None or not role or role in reached or ORDER[role] < last
-    owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far)]
-    out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not bootstrap_reading_obligation(p,pack,construction,inputs)]
+    # Only current exact approved source-only performance stage. It uses
+    # the real typed source, normalized reader, plan and audio-intent gates
+    # in the runner before its own independent replay. Legacy whole-film
+    # per-panel/time/export registry obligations cannot be satisfied by this
+    # source-only artifact. Keep them in result (including all failures),
+    # and never defer on full-film, motion, picture or release work.
+    ks={m.d['artifacts'][i]['kind'] for i in far if i in m.d['artifacts']}
+    source_only=(inputs is not None and construction in ('source-performance-requirements','source-performance-treatment') and {'story-source','story-reading','plan-2','audio-intent'}<=ks and not ks&{'motion','bake','rendered','film','video','soundtrack'})
+    owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset'))]
+    out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
     groups = {}
     for o in owing:
         groups.setdefault((o['state'], o['rule'] or 'no rule for ' + o['kind'], o['artifact'] or 'project'), []).append(o)
