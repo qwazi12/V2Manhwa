@@ -4,7 +4,7 @@ A cut is not a movement. No source evidence means unknown elapsed, ownership,
 condition or location during the off-screen gap. Review can confirm an
 editorial discontinuity; it cannot sign an invented native transit trajectory.
 """
-from plan import story_scene_jobs as J,story_scene_assembly as SA,schema as X
+from plan import story_scene_jobs as J,story_scene_assembly as SA,schema as X,source_elapsed as EL,story
 from narration import align as AL
 from motion import worker as W
 from fractions import Fraction
@@ -62,17 +62,25 @@ def source_cross_scene_order(S,R,A,roster):
         first,second=rel['from_event'],rel['to_event'];need(first in actions and second in actions,'foreign cross-scene source relation')
         a,b=actions[first],actions[second];i,j=order[a['scene']],order[b['scene']]
         need(i<j and a['global_frames'][1]<=b['global_frames'][0],'cross-scene editorial order contradicts source relation')
-        source=None;authority='READER_SEQUENCE_ONLY_NO_EXPLICIT_TIME_CUE'
+        source=None;elapsed=None;authority='READER_SEQUENCE_ONLY_NO_EXPLICIT_TIME_CUE'
         if rel['kind']=='explicit-source-order':
             source=rel['source'];need(source in R.get('relations',[]) and source['type']=='order' and source['first']==first and source['second']==second and source['relation']=='before','cross-scene source time relation differs')
             u=units[source['unit']];lo,hi=source['span'];need(type(lo) is int and type(hi) is int and 0<=lo<hi<=len(u['text']) and u['text'][lo:hi]==source['quote'],'cross-scene source time word differs')
-            need(any(q['unit']==source['unit'] and q['span']==source['span'] and q['how']=='join' and q.get('event')==second for q in R['account']),'cross-scene explicit time word has no independent event account')
-            authority='EXACT_SOURCE_RELATIVE_ORDER_ONLY_NO_DURATION'
+            elapsed=EL.duration(source['quote'])
+            if elapsed is not None:
+                need(EL.valid(source,{k:v['text'] for k,v in units.items()},R['events'],R['relations']),'ambiguous exact original source elapsed anchor')
+                spans=[[t.s,t.e] for t in story.tokens(u['text']) if t.k!='p' and lo<=t.s<t.e<=hi]
+                need(spans and all(len([q for q in R['account'] if q['unit']==source['unit'] and q['span']==sp and q['how']=='join' and q.get('event')==second])==1 for sp in spans),'every original source-time token must hold exact independent destination event account')
+                authority='EXACT_SOURCE_EVENT_ELAPSED_ONLY_NOT_PHYSICAL_CUT_DURATION'
+            else:
+                need(any(q['unit']==source['unit'] and q['span']==source['span'] and q['how']=='join' and q.get('event')==second for q in R['account']),'cross-scene explicit time word has no independent event account')
+                authority='EXACT_SOURCE_RELATIVE_ORDER_ONLY_NO_DURATION'
         else:need(rel['kind']=='event-order' and rel['relation']=='next','unsupported cross-scene relation')
         row=dict(kind=rel['kind'],relation=rel['relation'],from_event=first,to_event=second,source=copy.deepcopy(source),
             from_scene=a['scene'],to_scene=b['scene'],from_editorial_frames=a['global_frames'],to_editorial_frames=b['global_frames'],
             crossed_cuts=[x['scene']+':'+y['scene'] for x,y in zip(roster['scenes'][i:j],roster['scenes'][i+1:j+1])],
             authority=authority,diegetic_elapsed=None,transport=None)
+        if elapsed is not None:row['source_event_elapsed_seconds']=elapsed
         rows.append(SA.seal(row,'relation_sha256'))
     need(len({x['relation_sha256'] for x in rows})==len(rows),'duplicate cross-scene source time relation')
     return rows

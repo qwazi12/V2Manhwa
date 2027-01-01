@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'regress')]
 from regress.scene_global_state_admission import G,RD,W,story,entity,event,ref,fixture,docpin
 from world import source_recurrence_review as Q
-from plan import story_scene_assembly as SA,source_elapsed as EL
+from plan import story_scene_assembly as SA,source_elapsed as EL,story_scene_jobs as SJ,story_scene_join as JOIN
 
 def source(i,*,elapsed=None,fault=None,same=False,unlocated=False):
     who,old,new,phrase=(('Nia','gallery','workshop','5 minutes later'),('Sol','station','courtyard','2 hours later'))[i]
@@ -32,6 +32,10 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             for i,seconds in enumerate((300,7200)):
                 h=Path(t)/str(i);h.mkdir();text,s,r=source(i);self.assertFalse(r['unresolved'],r['unresolved'])
+                asm=SA.compile(s,r);jobs=SJ.compile(s,r,asm);join=JOIN.compile(s,r,asm,jobs)
+                timed=[x for x in join['cross_scene_source_order'] if x['kind']=='explicit-source-order'];self.assertEqual(len(timed),1);self.assertEqual(timed[0]['source_event_elapsed_seconds'],[seconds,1]);self.assertEqual(timed[0]['authority'],'EXACT_SOURCE_EVENT_ELAPSED_ONLY_NOT_PHYSICAL_CUT_DURATION');self.assertIsNone(timed[0]['diegetic_elapsed']);self.assertIsNone(timed[0]['transport'])
+                bad=copy.deepcopy(r);q=timed[0]['source'];bad['account']=[x for x in bad['account'] if not(x['unit']==q['unit'] and x['span'][0]==q['span'][0] and x['how']=='join')]
+                self.assertRaises(ValueError,JOIN.source_cross_scene_order,s,bad,asm,jobs)
                 a=fixture(h,text,s,r);d=G.scope(*a);w=d['transition_work'];self.assertEqual(len(w['rows']),1);q=w['rows'][0]
                 self.assertEqual(q['source_elapsed']['seconds'],[seconds,1]);self.assertFalse(q['hold_reasons']);self.assertIsNone(q['actual_boundary_elapsed']);self.assertIsNone(q['actual_transport']);self.assertIsNone(q['source_state_change_cause']);self.assertTrue(w['local_debts']);self.assertFalse(d['actual_global_transport_verified']);self.assertNotEqual(d['global_native_range'][1],seconds*240)
                 review=dict(rows=[dict(scope=q,decision='INDEPENDENT_SOURCE_ELAPSED_HARD_CUT_IDENTITY_ONLY',observed='Disposable synthetic schema observation only; no real approval.')],observed='Disposable exact source-time text control.')
@@ -72,6 +76,7 @@ class Tests(unittest.TestCase):
         for i in (0,1):
             _,s,r=source(i,same=True);self.assertFalse(r['unresolved'],r['unresolved']);self.assertTrue(SA.requires_scene_assembly(r));a=SA.compile(s,r)
             self.assertEqual(len(a['scenes']),2);self.assertEqual(a['scenes'][0]['location'],a['scenes'][1]['location']);self.assertTrue(a['transitions']);self.assertEqual(a['transitions'][0]['authority'],'SOURCE_IDENTITY_ONLY_NO_TRANSPORT_OR_METRIC_STATE_TRANSFER')
+            j=JOIN.compile(s,r,a,SJ.compile(s,r,a));self.assertEqual(len(j['cuts']),1);self.assertTrue(j['recurrences']);self.assertTrue(any('source_event_elapsed_seconds' in x for x in j['cross_scene_source_order']))
             _,s,r=source(i,unlocated=True);self.assertRaises(ValueError,SA.compile,s,r)
         self.assertEqual(EL.duration('1 second later'),[1,1]);self.assertEqual(EL.duration('3 days later'),[259200,1]);self.assertIsNone(EL.duration('1 seconds later'))
 if __name__=='__main__':unittest.main(verbosity=2)
