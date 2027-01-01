@@ -47,6 +47,7 @@ LOCALIZED={
     'standing-bow-proof/standing-bow':('motion/standing_bow_record.py','BOW-01'),
     'typed-scene-runtime-camera-world-candidate/runtime-camera-world-candidate':('motion/scene_runtime_camera.py','TSCW-01'),
     'typed-scene-runtime-sound-work/runtime-sound-work':('finish/scene_runtime_sound.py','TSRS-01'),
+    'typed-scene-runtime-actor-drawing-work/actor-drawing-work':('assets/scene_actor_drawing_work.py',('TSAW-01','TSAW-02')),
     'typed-scene-runtime-motion-candidate/runtime-motion-candidate':('motion/scene_runtime_motion.py','TSRM-01'),
     'typed-scene-runtime-plan-review/runtime-plan-review-data':('motion/scene_runtime.py','TSRT-01'),
     'approved-typed-scene-runtime-plan/runtime-plan':('motion/scene_runtime.py','TSRT-02'),

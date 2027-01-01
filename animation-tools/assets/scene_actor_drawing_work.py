@@ -11,7 +11,7 @@ from motion import scene_runtime as RT,scene_runtime_motion as N,worker as W,sou
 from plan import scene_metric_work as LM,scene_intrinsic_binding as I
 from assets import design_adoption as DA,pack as PK
 from grey3d.motion3_clock import MotionClock,exact_index,rational
-from finish import production_cels as PC,production_cel_worker as CW,performance_exposure as PE
+from finish import production_cels as PC,production_cel_worker as CW
 from studio import media_authority as MA,role_output as RO
 from world import precipitation_coordinator as TREE
 WORKER='assets/scene_actor_drawing_work.py'
@@ -69,6 +69,7 @@ def prepare(P,pp,S,sp,C,cp,work,wp,intrinsic,ip,assets):
     need(p['global_frames']==S['global_frames']==C['global_frames'] and p['local_native_range']==S['local_native_range']==C['native_range'],'foreign scene clock')
     W0=unique(work['scenes'],'scene')[scene];need(W0['source_plan_sha256']==p['plan']['plan_sha256'] and W0['source_events']==p['source_events'] and W0['global_frames']==p['global_frames'],'wrong current local source work')
     from assets.scene_performance_work import source_scene
+    from finish import performance_exposure as PE
     source_scene(intrinsic,work,ip,p['plan'],p['plan']);pl=p['plan'];st=S['stage'];m=C['motion'];transition=TR.scope(pl,st,m);need(transition==C['source_transition'],'stale exact native source transitions')
     clk=MotionClock.from_motion(m);base=rational(pl['timing']['hz']);per=exact_index(clk.hz/base,'scene native ratio')
     need(C['native_range']==[f*per for f in p['global_frames']] and C['native_range'][1]-C['native_range'][0]==clk.terminal_i,'scene export/local native clock mismatch')

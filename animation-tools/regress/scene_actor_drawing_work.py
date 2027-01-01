@@ -93,6 +93,47 @@ class Tests(unittest.TestCase):
                     elif fault=='approval':b[4]['production_ready']=True
                     elif fault=='source':b[8]['source_event']='foreign'
                     with self.subTest(fault=fault):self.assertRaises(ValueError,D.prepare,*b)
+    def test_ordinary_scoped_route_and_receipt(self):
+        from studio import run as RUN,department_graph as DG,studio_app as APP,gateset as GS,policy as POL,lineage as LN
+        from studio import active_gate_audit as AUD,registry as REG
+        self.assertEqual(RUN.SCENE_ACTOR_DRAWING_WORK_MODE,D.MODE)
+        self.assertEqual(POL.POLICY['gates'][D.KIND],{'actor-drawing-work':D.RULES})
+        fn,code=GS.routed(D.KIND,'actor-drawing-work');self.assertIs(fn,D.gate);self.assertIn(D.WORKER,code);self.assertTrue(all((ROOT/f).is_file() for f in code))
+        self.assertEqual(REG.SUITES['scene_actor_drawing_work'],'regress/scene_actor_drawing_work.py')
+        for n in (1,2):
+            o=D.declaration('actor-work-'+str(n));kinds=[RT.PLAN,RT.STAGE,N.KIND,I.KIND]+['asset-pack','skeleton']*n;ids=['input-'+str(i) for i in range(len(kinds))]
+            st=dict(id='actor-work-'+str(n),run=['{py}',D.WORKER,D.MODE],inputs=ids,makes=[o],diagnostic=True)
+            self.assertEqual(DG.declaration(D.MODE,st['id'],dict(output_id=o['id'])),(D.WORKER,'character-design',[o]))
+            self.assertEqual(RUN.coordinator_mode(st),D.MODE);self.assertEqual(RUN.coordinator_execution(D.MODE),'in-process-metadata')
+            self.assertTrue(RUN.media_stage(st));self.assertIn(D.MODE,RUN.CODE_GUARD_MODES);self.assertIn(D.MODE,RUN.PRIVATE_GATE_READ_MODES)
+            self.assertEqual(D.MA.roster({'stages':[st]},[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],D.MODE)
+            for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['extra']),dict(st,inputs=ids[:-1]),dict(st,inputs=ids[:-1]+ids[:1])):
+                with self.assertRaises(ValueError):RUN.coordinator_mode(bad)
+            bad=dict(st,run=['{py}','other.py','anything']);self.assertTrue(RUN.media_stage(bad))
+            with tempfile.TemporaryDirectory() as t:
+                p=Path(t)/'project.json';forged=dict(bad,inputs=[],needs=[])
+                p.write_bytes(W.canon(dict(name='forged-actor-work',stages=[forged])))
+                with self.assertRaisesRegex(RUN.Invalid,'exact private diagnostic source-local actor drawing worker required'):RUN.load(p,Path(t)/'out')
+
+            with patch.object(D.TREE,'selected_tree',side_effect=AssertionError('unexpected private read')) as read:
+                with self.assertRaisesRegex(ValueError,'code-only'):RUN.coordinator_call(D.MODE,None,{'stages':[st]},ids,[],None,declared=o)
+                with self.assertRaises(ValueError):RUN.coordinator_call(D.MODE,None,{'stages':[st]},ids,[],None,declared=o,approved_media=True)
+                with self.assertRaisesRegex(ValueError,'actor drawing ancestry'):APP.verify_data_graph({'stages':[st]})
+                read.assert_not_called()
+            rows=[pin(i,k) for i,k in zip(ids,kinds)];guards=[pin('code:worker','code')];files={o['path']:dict(sha256='a'*64,bytes=20)}
+            proof=dict(format=D.RULES,mode=D.MODE,diagnostic=True,output=dict(o,sha256='a'*64),selected=rows,guards=guards,provider_authorized=False,production_release=False)
+            self.assertTrue(LN.scene_actor_drawing_work_matches(st,proof,files,rows,guards))
+            for fault in ('draft','source','guard','provider','release','mode','path','foreign'):
+                bad=copy.deepcopy(proof);q=copy.deepcopy(st)
+                if fault=='draft':bad['diagnostic']=False
+                elif fault=='source':bad['selected'][0]['sha256']='e'*64
+                elif fault=='guard':bad['guards']=[]
+                elif fault=='provider':bad['provider_authorized']=True
+                elif fault=='release':bad['production_release']=True
+                elif fault=='mode':q['diagnostic']=False
+                elif fault=='path':bad['output']['path']='foreign.json'
+                elif fault=='foreign':bad['selected'][2]['kind']='motion'
+                self.assertFalse(LN.scene_actor_drawing_work_matches(q,bad,files,rows,guards))
     def test_private_read_refused(self):
         self.assertTrue(D.roles([RT.PLAN,RT.STAGE,N.KIND,I.KIND,'asset-pack','skeleton']))
         self.assertFalse(D.roles([RT.PLAN,RT.STAGE,N.KIND,I.KIND,'asset-pack']))

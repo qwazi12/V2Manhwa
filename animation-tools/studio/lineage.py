@@ -558,6 +558,20 @@ def performance_reference_matches(st,w,files,inputs,guards):
         return A.roles(mode,(q['kind'] for q in out)) and [q['id'] for q in out]==st['inputs'] and set(q['id'] for q in g)==set(st.get('guard_inputs',[])) and (not g or mode==A.JOBS and all(q['kind']==A.DD.JOB_KIND for q in g)) and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and not set(roster(w['selected']))&set(roster(w['guards']))
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def scene_actor_drawing_work_matches(st,w,files,inputs,guards):
+    """Exact private source performance work receipt; no approval or media."""
+    try:
+        from assets import scene_actor_drawing_work as A
+        o=st['makes'][0]
+        if st.get('diagnostic') is not True or st.get('guard_inputs') or st.get('run')!=['{py}',A.WORKER,A.MODE] or o!=A.declaration(o['id']):return False
+        if set(w)!={'format','mode','diagnostic','output','selected','guards','provider_authorized','production_release'} or w['diagnostic'] is not True or w['format']!=A.RULES or w['mode']!=A.MODE or w['provider_authorized'] is not False or w['production_release'] is not False:return False
+        if set(files)!={o['path']} or w['output']!=dict(o,sha256=files[o['path']]['sha256']):return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid exact receipt roster')
+            return {q['id']:q for q in rows}
+        return A.roles(q['kind'] for q in w['selected'] if q['kind']!='code') and [q['id'] for q in w['selected'] if q['kind']!='code']==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards']) and not set(roster(w['selected']))&set(roster(w['guards']))
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def scene_performance_work_matches(st,w,files,inputs,guards):
     """Exact private source performance work receipt; no approval or media."""
     try:
@@ -726,6 +740,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if RUN.coordinator_mode(st)==RUN.SCENE_NARRATION_REVIEW_MODE and (execution!='in-process-metadata' or not scene_narration_review_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact private reviewed narrator metadata receipt missing or wrong')
     if RUN.coordinator_mode(st)=='mouth-source-requirements' and (execution!='in-process-metadata' or not mouth_source_work_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact mouth source metadata receipt missing or wrong')
     if RUN.coordinator_mode(st) in RUN.PERFORMANCE_REFERENCE_MODES and (execution!='in-process-metadata' or not performance_reference_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplemental performance reference receipt missing or wrong')
+    if RUN.coordinator_mode(st)==RUN.SCENE_ACTOR_DRAWING_WORK_MODE and (execution!='in-process-metadata' or not scene_actor_drawing_work_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact private diagnostic source-local actor drawing receipt missing')
     if RUN.coordinator_mode(st)==RUN.SCENE_PERFORMANCE_WORK_MODE and (execution!='in-process-metadata' or not scene_performance_work_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact scene performance work receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SCENE_ACTOR_INTRINSIC_MODE and (execution!='in-process-metadata' or not scene_actor_intrinsic_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact actor intrinsic metadata receipt missing or wrong')
     if RUN.coordinator_mode(st) in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (execution!='in-process-metadata' or not supplied_background_media_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied background actual observation/adoption receipt missing or wrong')
@@ -763,6 +778,7 @@ def broken(m,i,st):
     if mode==RUN.SCENE_NARRATION_REVIEW_MODE and (not a.get('draft') or not scene_narration_review_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact private diagnostic reviewed narrator metadata receipt missing or wrong'
     if mode=='mouth-source-requirements' and (a.get('draft') or not mouth_source_work_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact mouth source metadata receipt missing or wrong'
     if mode in RUN.PERFORMANCE_REFERENCE_MODES and (a.get('draft') or not performance_reference_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplemental performance reference receipt missing or wrong'
+    if mode==RUN.SCENE_ACTOR_DRAWING_WORK_MODE and (not a.get('draft') or not scene_actor_drawing_work_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact private draft scene actor drawing receipt missing'
     if mode==RUN.SCENE_PERFORMANCE_WORK_MODE and (a.get('draft') or not scene_performance_work_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact scene performance work receipt missing or wrong'
     if mode==RUN.SCENE_ACTOR_INTRINSIC_MODE and (a.get('draft') or not scene_actor_intrinsic_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact actor intrinsic metadata receipt missing or wrong'
     if mode in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (a.get('draft') or not supplied_background_media_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied background actual observation/adoption receipt missing or wrong'
