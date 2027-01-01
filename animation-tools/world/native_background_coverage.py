@@ -52,8 +52,8 @@ def build(m,c,rec,selected,guards,mode):
     PC.approved(c,m,[*selected,*guards]);work=A.data(rec,common[J.KIND]);geo=tuple(common[k] for k in ('background-layout','motion','camera','picture-plan'))
     need(all(work['inputs'][k]==PC.pin(rec[i][1]) for k,i in zip(('background-layout','motion','camera','picture-plan'),geo)),'changed exact source work geometry')
     cat,ids=RPV.plate_catalog(m,rec,common['background-plate-catalog'],RPV.Context(c,POLICY))
-    from world import supplied_background_adoption as SBA
-    need(all(v['approval']['format'] in (A.NATIVE_OWNER,SBA.PLATE_OWNER) for v in cat.values()),'not current native source art')
+    from world import supplied_background_adoption as SBA,supplied_background_projection as SBP
+    need(all(v['approval']['format'] in (A.NATIVE_OWNER,SBA.PLATE_OWNER,SBP.PLATE_OWNER) for v in cat.values()),'not current native source art')
     plates=[];source_evidence={}
     for i,v in cat.items():
         base,op,D,u=A.plate_evidence(rec,i,c,m);source_evidence[i]=D

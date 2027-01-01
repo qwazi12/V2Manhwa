@@ -253,7 +253,7 @@ def approved_plates(c,parents,L,registry,root,trust,*,verified_native=None):
         allowed={s for s in ids if L.roles[L.surfaces[s]['object']]['role']!='prop'}|({sky['id']} if sky else set())
         need(isinstance(p['surfaces'],list) and len(set(p['surfaces']))==len(p['surfaces']) and set(p['surfaces'])<=allowed,'plate claims invented surface or separate prop')
         a=p['approval'];facts=plate_facts(p)
-        if isinstance(a,dict) and a.get('format') in ('environment-native-owner-plate-1','environment-supplied-owner-plate-1'):
+        if isinstance(a,dict) and a.get('format') in ('environment-native-owner-plate-1','environment-supplied-owner-plate-1','environment-projected-owner-plate-1'):
             # Standalone planning cannot verify Manifest owner decisions.
             # Only actual current studio catalog adapter supplies exact rows;
             # no caller-supplied approval count or fabricated detached signature.

@@ -27,7 +27,7 @@ def plate_owner(m,asset,plate):
     from world import background_plan as B
     a=plate['approval']
     need(type(a) is dict,'missing exact approved plate owner identity')
-    if a.get('format') in ('environment-native-owner-plate-1','environment-supplied-owner-plate-1'):
+    if a.get('format') in ('environment-native-owner-plate-1','environment-supplied-owner-plate-1','environment-projected-owner-plate-1'):
         from world import environment_art_returns as EAR
         from studio.art_terminal_verifier import signed
         from motion import worker as W

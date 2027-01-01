@@ -138,8 +138,9 @@ def producer(c,mode):
 def native_asset(c):
     a=c.m.d['artifacts'][c.id];return any(c.m.d['artifacts'][p['id']]['kind']==OBS for p in a['parents'])
 def gate(c):
-    from world import supplied_background_adoption as SBA
+    from world import supplied_background_adoption as SBA,supplied_background_projection as SBP
     a=c.m.d['artifacts'][c.id]
+    if SBP.projected_plate(a,c.m.d['artifacts']):return SBP.plate_gate(c)
     if SBA.supplied_plate(a,c.m.d['artifacts']):return SBA.plate_gate(c)
     kind=a['kind'];mode={OBS:OBS,'plate':PLATE,PROP_KIND:PROP}[kind];rule='EAR-01' if mode==OBS else 'EAR-02'
     def row(v,why):return [dict(rule=rule,verdict=v,entity=c.id,shot=a.get('shot') or 'all',frames=a.get('frames'),unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=why,expected='actual source-bound independently reviewed environment raster, separate exact owner approval',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='current actual returned bytes and independent visual/source geometry observation',checker=WORKER,checker_version=RULES,artifact=c.id,sha256=a['sha256'],version=a['version'],fingerprint=a['fp']))]
@@ -153,7 +154,8 @@ def gate(c):
     except (Hold,PC.Hold,MA.Refused) as e:return row('NEEDS REVIEW',str(e)[:250])
     except (Exception,SystemExit) as e:return row('FAIL',str(e)[:250])
 def plate_gate(c):
-    from world import supplied_background_adoption as SBA
+    from world import supplied_background_adoption as SBA,supplied_background_projection as SBP
+    if SBP.projected_plate(c.m.d['artifacts'][c.id],c.m.d['artifacts']):return SBP.plate_gate(c)
     if SBA.supplied_plate(c.m.d['artifacts'][c.id],c.m.d['artifacts']):return SBA.plate_gate(c)
     if native_asset(c):return gate(c)
     from studio import legacy_on_record as LEG
@@ -177,13 +179,15 @@ def plate_unsigned(rec,i,c,m):
     return row,PC.pin(rec[oi][1]),D
 def native_plate_row(rec,i,c,m):
     """Current exact signed owner manifest record, not invented detached B signatures."""
-    from world import supplied_background_adoption as SBA
+    from world import supplied_background_adoption as SBA,supplied_background_projection as SBP
+    if SBP.projected_plate(rec[i][1],m.d['artifacts']):return SBP.plate_row(rec,i,c,m)
     if SBA.supplied_plate(rec[i][1],m.d['artifacts']):return SBA.plate_row(rec,i,c,m)
     row,op,D=plate_unsigned(rec,i,c,m);a=rec[i][1];v=signed(m,a,OWNER,OWNER_RULE,'owner');need(v['evidence']==owner_evidence(row,op) and v['key_id']!=D['review']['reviewer_key_id'],'current exact owner scope or reviewer independence differs')
     return {**row,'approval':dict(format=NATIVE_OWNER,artifact=PC.pin(a),owner_event=v['event'],reviewer_observation=op,evidence_sha256=W.sha(W.canon(v['evidence'])))}
 def plate_evidence(rec,i,c,m):
     """Distinct supplied vs provider-return source evidence, unchanged use."""
-    from world import supplied_background_adoption as SBA
+    from world import supplied_background_adoption as SBA,supplied_background_projection as SBP
+    if SBP.projected_plate(rec[i][1],m.d['artifacts']):return SBP.plate_unsigned(rec,i,c,m)
     if SBA.supplied_plate(rec[i][1],m.d['artifacts']):return SBA.plate_unsigned(rec,i,c,m)
     base,op,D=plate_unsigned(rec,i,c,m);o=HA.require_read_scope(m,c.project,i,WORKER,PLATE)
     return base,op,D,o['use']
@@ -234,8 +238,8 @@ def catalog_visual_gate(c):
     def row(v,msg):return [dict(rule='EAR-03',verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=msg,expected='complete independently reviewed exact same-view environment art, separate signed current owner approval',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='registered exact current independent visual/owner plate roster',checker=WORKER,checker_version=CATALOG_RULE,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
         # Legacy catalog is not silently promoted by this route.
-        from world import supplied_background_adoption as SBA
-        if not any(c.m.d['artifacts'][p['id']]['kind']=='plate' and any(c.m.d['artifacts'][r['id']]['kind'] in (OBS,SBA.ADOPT) for r in c.m.d['artifacts'][p['id']]['parents']) for p in a['parents']):raise Hold('legacy catalog has no current typed independent source artwork')
+        from world import supplied_background_adoption as SBA,supplied_background_projection as SBP
+        if not any(c.m.d['artifacts'][p['id']]['kind']=='plate' and any(c.m.d['artifacts'][r['id']]['kind'] in (OBS,SBA.ADOPT,SBP.OBS) for r in c.m.d['artifacts'][p['id']]['parents']) for p in a['parents']):raise Hold('legacy catalog has no current typed independent source artwork')
         HA.require_read_scope(c.m,c.project,c.id,WORKER,CATALOG);MA.active(CATALOG)
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);catalog_native(c,m,rec,rec[c.id][1])
         return row('PASS','current exact independent source/visual reviews and distinct owner-approved same-view plate roster; no final shot quality claim')

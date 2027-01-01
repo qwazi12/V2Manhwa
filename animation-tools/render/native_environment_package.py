@@ -16,7 +16,7 @@ need=PC.need
 def declaration(id):return dict(id=id,kind=E.KIND,path=RO.scoped(id,'environment-surface-package.json'))
 def source_scope(m,c,asset):
     a=m.d['artifacts'][asset]
-    return any(m.d['artifacts'][p['id']]['kind']=='background-plate-catalog' and any(m.d['artifacts'][v['id']]['kind']=='plate' and any(m.d['artifacts'][k['id']]['kind'] in (A.OBS,'supplied-background-adoption') for k in m.d['artifacts'][v['id']]['parents']) for v in m.d['artifacts'][p['id']]['parents']) for p in a['parents'])
+    return any(m.d['artifacts'][p['id']]['kind']=='background-plate-catalog' and any(m.d['artifacts'][v['id']]['kind']=='plate' and any(m.d['artifacts'][k['id']]['kind'] in (A.OBS,'supplied-background-adoption','supplied-background-projection-observation') for k in m.d['artifacts'][v['id']]['parents']) for v in m.d['artifacts'][p['id']]['parents']) for p in a['parents'])
 def require(c,m,asset):
     return HA.require_read_scope(m,c.project,asset,WORKER,MODE)
 def row(c,m,rec,i,catalog,L,rate):
@@ -46,8 +46,8 @@ def derive(m,c,rec,selected,guards):
     PC.approved(c,m,[*selected,*guards]);qid,lid,cid=(common[k] for k in ('renderrequest','background-layout','background-plate-catalog'))
     from policy import POLICY
     q=RPV.jd(rec,qid);cat,geo=RPV.plate_catalog(m,rec,cid,RPV.Context(c,POLICY))
-    from world import supplied_background_adoption as SBA
-    need(set(cat) and all(v['approval']['format'] in (A.NATIVE_OWNER,SBA.PLATE_OWNER) for v in cat.values()),'native package cannot promote legacy plate row')
+    from world import supplied_background_adoption as SBA,supplied_background_projection as SBP
+    need(set(cat) and all(v['approval']['format'] in (A.NATIVE_OWNER,SBA.PLATE_OWNER,SBP.PLATE_OWNER) for v in cat.values()),'native package cannot promote legacy plate row')
     need(lid in PC.selected(rec[cid][1]) and all(geo[k]==q['inputs'][v]['id'] for k,v in [('motion','movement'),('camera','camera'),('plan','layerplan')]),'foreign native request/catalog')
     data={k:RPV.jd(rec,i) for k,i in geo.items()};layout=RPV.jd(rec,lid);M,C,P=(data[k] for k in ('motion','camera','plan'))
     inputs={k:PC.pin(rec[i][1]) for k,i in common.items()};props=[i for i in ids if rec[i][1]['kind']==A.PROP_KIND]

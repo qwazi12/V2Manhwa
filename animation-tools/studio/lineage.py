@@ -433,6 +433,21 @@ def precipitation_matches(st,w,files,inputs,guards):
         return [q['id'] for q in w['selected']]==st['inputs'] and PP.roles(mode,[q['kind'] for q in w['selected']]) and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind'] in ('code','report') for q in w['guards'])
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def supplied_projection_matches(st,w,files,inputs,guards):
+    try:
+        from world import supplied_background_projection as SBP
+        mode=st['run'][2];o=st['makes'][0]
+        if st.get('diagnostic') or st.get('run')!=['{py}',SBP.WORKER,mode] or mode not in (*SBP.MODES,SBP.PLATE) or o!=(SBP.plate_declaration(o['id'],o['job'],o['use']) if mode==SBP.PLATE else SBP.declaration(mode,o['id'],o.get('job'),o.get('use'))):return False
+        authorities={SBP.REQUEST:'CONDITIONAL_SOURCE_PROJECTION_WORK_ONLY',SBP.CANDIDATE:'CONDITIONAL_DETERMINISTIC_SOURCE_MAPPING_ONLY',SBP.OBS:'INDEPENDENT_PROJECTED_TARGET_SOURCE_OBSERVATION_ONLY',SBP.PLATE:'EXACT_INDEPENDENT_PROJECTED_TARGET_SOURCE_BYTES_ONLY'}
+        if set(w)!={'format','mode','output','selected','guards','authority','ordered_renderer_layer_verified','production_release'} or w['format']!=SBP.RULES or w['mode']!=mode or w['authority']!=authorities[mode] or w['ordered_renderer_layer_verified'] is not False or w['production_release'] is not False:return False
+        if set(files)!={o['path']} or w['output']!=dict(o,sha256=files[o['path']]['sha256']):return False
+        if mode==SBP.PLATE and w['output']['sha256']!=w['selected'][1]['sha256']:return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid receipt roster')
+            return {q['id']:q for q in rows}
+        return [q['kind'] for q in w['selected']]==(SBP.PLATE_ROLES if mode==SBP.PLATE else SBP.ROLES[mode]) and [q['id'] for q in w['selected']]==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def supplied_background_plate_matches(st,w,files,inputs,guards):
     try:
         from world import supplied_background_adoption as SBA
@@ -576,6 +591,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files']):raise ValueError('exact derived design-return receipt missing or wrong')
     if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
+    if RUN.coordinator_mode(st) in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (execution!='in-process-metadata' or not supplied_projection_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied projection receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (execution!='in-process-metadata' or not supplied_background_plate_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied plate materialization receipt missing or wrong')
     if RUN.coordinator_mode(st) in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (execution!='in-process-metadata' or not supplied_background_media_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied background actual observation/adoption receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE and (execution!='in-process-metadata' or not supplied_background_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied background metadata receipt missing or wrong')
@@ -604,6 +620,7 @@ def broken(m,i,st):
     mode=RUN.coordinator_mode(st);expected=RUN.coordinator_execution(mode)
     if r.get('execution','subprocess')!=expected:return 'broken','receipt execution mode differs from declared worker'
     if mode and r.get('ran')!=['in-process',st['run'][1],mode]:return 'broken','internal worker identity differs'
+    if mode in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (a.get('draft') or not supplied_projection_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied projection receipt missing or wrong'
     if mode==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (a.get('draft') or not supplied_background_plate_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied plate materialization receipt missing or wrong'
     if mode in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (a.get('draft') or not supplied_background_media_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied background actual observation/adoption receipt missing or wrong'
     if mode==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE and (a.get('draft') or not supplied_background_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied background metadata receipt missing or wrong'

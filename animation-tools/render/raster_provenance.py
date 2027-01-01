@@ -129,7 +129,7 @@ def plate_catalog(m,rec,cid,context):
     for row in jd(rec,cid)['plates']:
         pid=row['asset']['id'];need(pid in ids(a) and row['asset']==BGC.G.pin(rec[pid][1]),'foreign or stale registered plate')
         sig=row['approval'];facts=BP.plate_facts(row)
-        if isinstance(sig,dict) and sig.get('format') in ('environment-native-owner-plate-1','environment-supplied-owner-plate-1'):
+        if isinstance(sig,dict) and sig.get('format') in ('environment-native-owner-plate-1','environment-supplied-owner-plate-1','environment-projected-owner-plate-1'):
             from world import environment_art_returns as ER
             need(row==ER.native_plate_row(rec,pid,context,m),'native plate owner Manifest observation changed')
         else:

@@ -114,7 +114,7 @@ from world import geometry_roles as WGR
 from assets import environment_reuse_catalog as HERC
 from render import ordinary_prop_visual_story_review as OVS
 from film import ordinary_prop_master as OPM,ordinary_prop_playback as OPAV
-from world import environment_layout_seed as ESEED,source_reaction_scope as REACT,supplied_background_adoption as SBGA
+from world import environment_layout_seed as ESEED,source_reaction_scope as REACT,supplied_background_adoption as SBGA,supplied_background_projection as SBGP
 from motion import head_action_record as HEAD,hand_wave_record as WAVE,standing_bow_record as BOW,hand_point_record as POINT
 from finish import source_scene_sound_record as TSSW
 from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_scene_join_record as TSC,story_scene_native_candidate as TSN,story_scene_asset_binding as TSAB
@@ -203,7 +203,7 @@ def native_layout_author_gate(c):
 def native_environment_intent_gate(c):
     from world import native_environment_intent as NEI
     return NEI.gate(c)
-ENVART=['world/supplied_background_adoption.py','world/set_landmark_continuity.py','studio/source_review_identity.py','world/native_environment_intent.py','world/native_layout_authoring.py','world/environment_art_partition.py','world/native_background_coverage.py','render/native_environment_package.py','render/environment_recipe.py','render/environment_raster.py','render/raster_provenance.py','finish/semantic_raster_binding.py','world/environment_art_jobs.py','world/environment_art_dispatch.py','world/environment_art_returns.py','world/source_proof.py','world/background_plan.py','world/background_contracts.py','finish/background_observation.py','studio/art_terminal_verifier.py','studio/media_authority.py']
+ENVART=['world/supplied_background_projection.py','world/supplied_background_adoption.py','world/set_landmark_continuity.py','studio/source_review_identity.py','world/native_environment_intent.py','world/native_layout_authoring.py','world/environment_art_partition.py','world/native_background_coverage.py','render/native_environment_package.py','render/environment_recipe.py','render/environment_raster.py','render/raster_provenance.py','finish/semantic_raster_binding.py','world/environment_art_jobs.py','world/environment_art_dispatch.py','world/environment_art_returns.py','world/source_proof.py','world/background_plan.py','world/background_contracts.py','finish/background_observation.py','studio/art_terminal_verifier.py','studio/media_authority.py']
 PRODUCTIONCEL=ENVART+['motion/preview_technical.py',*CEL_OBSERVER_CODE,'finish/production_cel_delivery.py','finish/cel_picture_observation.py','motion/preview_alignment.py','finish/production_cels.py','render/request.py','finish/art_authority_shape.py','assets/design_dispatch.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py']
 BLOOD=['studio/source_review_identity.py','render/ordinary_auxiliary.py','render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
@@ -597,6 +597,9 @@ ROUTES={
  'sheet':{'sheet':(LEG.artifact,LEGCODE)},
  'cel':{'cel':(LEG.artifact,LEGCODE)},
  'plate':{'plate':(environment_plate_gate,LEGCODE+ENVART+PRODUCTIONCEL),'migration':(environment_return_gate,ENVART+PRODUCTIONCEL)},
+ 'supplied-background-projection-request':{'supplied-projection-request':(SBGP.gate,ENVART+PRODUCTIONCEL+['world/supplied_background_projection.py'])},
+ 'supplied-background-projection-candidate':{'supplied-projection-candidate':(SBGP.gate,ENVART+PRODUCTIONCEL+['world/supplied_background_projection.py','finish/background_projection_preflight.py','finish/background_raster.py'])},
+ 'supplied-background-projection-observation':{'supplied-projection-observation':(SBGP.gate,ENVART+PRODUCTIONCEL+['world/supplied_background_projection.py','finish/background_projection_preflight.py','finish/background_raster.py'])},
  'supplied-background-source-observation':{'supplied-background-observation':(SBGA.media_gate,ENVART+PRODUCTIONCEL+['world/supplied_background_adoption.py'])},
  'supplied-background-adoption':{'supplied-background-adoption':(SBGA.media_gate,ENVART+PRODUCTIONCEL+['world/supplied_background_adoption.py'])},
  'supplied-background-source':{'supplied-background-source':(SBGA.source_gate,['world/supplied_background_adoption.py','studio/manifest.py'])},
