@@ -35,8 +35,8 @@ def roles(mode,kinds):
         need(kinds[:3]==['renderrequest','background-layout','background-plate-catalog'] and kinds[-1:]==[INTENT] and set(kinds[3:-1])<={'panel','data',ER.PROP_KIND} and c['panel']+c['data']>0,'exact selected environment package source and independent intent')
     elif mode==EV.RAW_KIND:need(kinds==['renderrequest',ER.KIND],'exact finite environment projection inputs')
     elif mode==EV.OBS_KIND:need(kinds==['renderrequest',ER.KIND,EV.RAW_KIND,INTENT],'exact environment observation inputs')
-    elif mode==N.COVER:need(kinds==['renderrequest','bloodshot-raster','picture-plan',ER.KIND,INTENT],'exact independent actor support inputs')
-    elif mode==N.DEPTH:need(kinds==['renderrequest','bloodshot-raster',N.COVER,ER.KIND,INTENT],'exact independent actor metric inputs')
+    elif mode==N.COVER:need(kinds in (['renderrequest','bloodshot-raster','picture-plan',ER.KIND,INTENT],['renderrequest','bloodshot-raster','picture-plan',ER.KIND,'optical-actor-metric-surface-reference',INTENT]),'exact independent actor support inputs')
+    elif mode==N.DEPTH:need(kinds in (['renderrequest','bloodshot-raster',N.COVER,ER.KIND,INTENT],['renderrequest','bloodshot-raster',N.COVER,ER.KIND,'optical-actor-metric-surface-reference',INTENT]),'exact independent actor metric inputs')
     elif mode==EV.KIND:need(c['renderrequest']==c[ER.KIND]==1 and c[EV.RAW_KIND]==c[EV.OBS_KIND]>0 and set(c)=={'renderrequest',ER.KIND,EV.RAW_KIND,EV.OBS_KIND},'exact environment layer/measurement pairs')
     elif mode==N.KIND:need(c['renderrequest']==c[ER.KIND]==c[EV.KIND]==1 and c['bloodshot-raster']==c[N.COVER]==c[N.DEPTH] and set(c)<={'renderrequest',ER.KIND,EV.KIND,'bloodshot-raster',N.COVER,N.DEPTH},'exact actor raster/coverage/depth and environment observation pairs')
     else:raise ValueError('unsupported optical metric route')
@@ -89,7 +89,11 @@ def actor_import(m,c,rec,ids,q,F,o,d):
         import numpy as np
         finite=np.isfinite(near)&np.isfinite(far);unknown=np.isnan(near)&np.isnan(far)
         need(np.all(finite|unknown) and np.all(near[finite]<=far[finite]) and not np.any(finite&~support) and np.all(known|support),'invalid actor metric support/interval')
-        need(d['metric_depth_witness'] is None,'current actual metric depth capability unbuilt; cannot self-certify')
+        N.witness_shape(d['metric_depth_witness'])
+    witness=d.get('independent_coverage_witness') if mode==N.COVER else d.get('metric_depth_witness')
+    N.witness_shape(witness)
+    refs_=[i for i in ids if rec[i][1]['kind']=='optical-actor-metric-surface-reference']
+    need((witness is None and not refs_) or (witness is not None and len(refs_)==1 and witness['reference']==pin(rec,refs_[0])),'foreign or missing calibrated reference selected parent')
     return d
 
 def aggregates(mode,qref,pref,o,expected,rows):
@@ -164,7 +168,9 @@ def derive(m,c,rec,ids,guards,o):
         need(doc['format']==EV.MEAS and doc['raster']==pin(rec,ri) and doc['package']==pref and doc['request']==qref and doc['surface']==name and name in layers and doc['expected_scope']==B.digest(receipt),'foreign exact independently supplied layer observation')
         # Current optical geometry is not independently measured physical
         # depth; the existing EV gate still holds even exact numeric rows.
-        need(doc['depth_observation'] is None,'metric depth capability not currently enrolled')
+        if doc['depth_observation'] is not None:
+            PC.keys(doc['depth_observation'],'format method capability scope clock observer','independent finite environment depth observation')
+            need(doc['depth_observation']['method']=='finite-source-camera-rays' and doc['observer']==doc['depth_observation']['observer'],'conflicting independent environment depth/observer evidence')
         import numpy as np
         e=layers[name];w,h=q['size'];labels=EV.V.unpack(doc['geometry']['surface_runs'],w*h,g['ids']).reshape(h,w);z=EV.unpack_depth(doc['geometry']['depth_runs'],w*h).reshape(h,w);known=e['known'];valid=known&np.isfinite(e['depth'])
         need(np.array_equal(labels>=0,known) and np.array_equal(labels[known],e['labels'][known]) and np.array_equal(np.isfinite(z),valid) and np.allclose(z[valid],e['depth'][valid],atol=EV.EPS,rtol=0),'provided geometry differs from independent finite rays')

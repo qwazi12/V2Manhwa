@@ -7,7 +7,7 @@ Missing metric observation writers are explicit production role holds.
 from collections import Counter
 from render import optical_production as OP,optical_qualification as Q,optical_review as OR,optical_parts as O,optical_auxiliary as A,native_occlusion_record as N,environment_recipe as ER,environment_visual as EV
 from film import optical_master as OM
-from render import optical_metric_worker as M
+from render import optical_metric_worker as M,optical_metric_proof as MP
 
 MODES=('bloodshot','optical')
 WORKERS={
@@ -48,14 +48,16 @@ def add(r,rates,sound_mode):
     r('optical-environment-props','background',ER.PROP_KIND,direct=('background-layout',),many=True,optional=True)
     r('optical-environment-package-intent','quality',M.INTENT,mode='supplied')
     r('optical-environment-measurement-intent','quality',M.INTENT,mode='supplied',many=True)
+    r('optical-calibrated-pose-view','visual-qc','optical-calibrated-pose-view',many=True,optional=True)
+    r('optical-actor-reference','visual-qc',MP.REFERENCE,any_=('optical-calibrated-pose-view',),many=True,optional=True)
     r('optical-actor-coverage-intent','quality',M.INTENT,mode='supplied',many=True)
     r('optical-actor-depth-intent','quality',M.INTENT,mode='supplied',many=True)
     r('optical-environment-package','background',ER.KIND,direct=(p,'background-layout','background-catalog','optical-environment-package-intent'),any_=('source','optical-environment-props'),workers=(M.WORKER,))
     r('optical-environment-layer','background',EV.RAW_KIND,direct=(p,'optical-environment-package'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1})
     r('optical-environment-measurement','visual-qc',EV.OBS_KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-layer','optical-environment-measurement-intent'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1,EV.RAW_KIND:1,M.INTENT:1})
     r('optical-environment-observation','visual-qc',EV.KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-layer','optical-environment-measurement'),many=True,workers=(M.WORKER,))
-    r('optical-actor-coverage','visual-qc',N.COVER,direct=(p,'picture','optical-environment-package'),any_=('optical-actor-coverage-intent',),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,'picture-plan':1,'bloodshot-raster':1,ER.KIND:1,M.INTENT:1})
-    r('optical-actor-depth','visual-qc',N.DEPTH,direct=(p,'optical-environment-package'),any_=('optical-actor-coverage','optical-actor-depth-intent'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,'bloodshot-raster':1,N.COVER:1,ER.KIND:1,M.INTENT:1})
+    r('optical-actor-coverage','visual-qc',N.COVER,direct=(p,'picture','optical-environment-package'),any_=('optical-actor-coverage-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
+    r('optical-actor-depth','visual-qc',N.DEPTH,direct=(p,'optical-environment-package'),any_=('optical-actor-coverage','optical-actor-depth-intent','optical-actor-reference'),many=True,workers=(M.WORKER,))
     r('optical-occlusion','visual-qc',N.KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-observation',),many=True,workers=(M.WORKER,))
     r('optical-source-delivery','render',OP.DELIVERY,mode='supplied',many=True)
     r('optical-source-frame','render',OP.RAW,direct=(p,b),any_=('world-source-evidence','optical-occlusion','optical-source-delivery'),many=True,workers=(WORKERS[OP.RAW],),exact_parents={'renderrequest':1,'bloodshotlayers':1,N.KIND:1,'world-source-evidence':1,OP.DELIVERY:1})
@@ -122,3 +124,7 @@ REVIEWERS={g for d in GATES.values() for g,v in d.items() if v=='review-1'}
 
 GATES[M.INTENT]={'optical-metric-input':M.RULES}
 for k in M.MODES:GATES[k]['optical-metric-writer']=M.RULES
+
+for k,g in [(ER.KIND,'production-visual'),(N.KIND,'production-depth'),(N.COVER,'independent-observer'),(N.DEPTH,'independent-observer'),(EV.KIND,'production-visual'),(EV.RAW_KIND,'source-art'),(EV.OBS_KIND,'independent-depth')]:GATES[k][g]=MP.RULES
+GATES[MP.REFERENCE]={'calibrated-surface-proof':MP.RULES}
+GATES['optical-calibrated-pose-view']={'calibrated-source-acquisition':'not-built'}

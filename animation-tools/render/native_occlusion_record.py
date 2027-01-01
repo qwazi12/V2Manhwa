@@ -47,8 +47,13 @@ def checked_review(m,d,a):
     need(isinstance(sig,dict) and set(sig)==set(SG.FORM)|{'sig'} and all(sig.get(k)==v for k,v in want.items() if k not in ('signer','key_id','event','time')),'independent actor coverage signature scope differs')
     need(not SG.counts({k:sig[k] for k in SG.FORM},sig['sig'],m.trust,'reviewer',m.ledger()),'coverage reviewer not current trusted')
 
+def witness_shape(w):
+    if w is None:return
+    need(isinstance(w,dict) and set(w)=={'reference','observation'} and isinstance(w['reference'],dict) and w['reference'].get('kind')=='optical-actor-metric-surface-reference' and isinstance(w['observation'],dict),'metric depth capability not enrolled; cannot self-certify arbitrary witness')
+
 def coverage(d,expected,shape):
-    keys(d,'format request plan raster cel rate shot i layer expected_part_sha256 scope_sha256 support_runs source_basis reviewer','actor coverage')
+    keys(d,'format request plan raster cel rate shot i layer expected_part_sha256 scope_sha256 support_runs source_basis reviewer'+(' independent_coverage_witness' if 'independent_coverage_witness' in d else ''),'actor coverage')
+    witness_shape(d.get('independent_coverage_witness'))
     need(d['format']==COVER+'-1' and all(PC.same(d[k],v) for k,v in expected.items()),'coverage source/role/camera/frame scope differs')
     need(d['source_basis']=='INDEPENDENT_EXPECTED_SUPPORT','candidate alpha cannot establish expected support')
     return binary(d['support_runs'],shape)
@@ -62,7 +67,7 @@ def actor_measure(d,expected,support,actual,source,scope):
     # Strict shape, mask support, source and finite-depth contract. No source
     # pixels modifying the independently supplied expected support.
     receipt=O.actor_pin(d['layer'],source,scope,layer)
-    need(d['metric_depth_witness'] is None,'metric depth capability not enrolled; cannot self-certify')
+    witness_shape(d['metric_depth_witness'])
     return dict(layer=layer,receipt=receipt)
 
 def inputs(c):
@@ -112,7 +117,7 @@ def inputs(c):
         actual=actual[:,:,[2,1,0,3]].copy()
         plan_id=q['inputs']['layerplan']['id']
         def base(a):
-            p=set(PC.noncode(a,rec));intent={j for j in p if rec[j][1]['kind']=='optical-metric-observation-intent'};pkg={j for j in p if rec[j][1]['kind']==ER.KIND};need(len(intent)<=1 and (not intent and not pkg or len(intent)==1 and pkg=={pid}),'duplicate/foreign metric intent receiver');return p-intent-pkg
+            p=set(PC.noncode(a,rec));intent={j for j in p if rec[j][1]['kind']=='optical-metric-observation-intent'};pkg={j for j in p if rec[j][1]['kind']==ER.KIND};physical={j for j in p if rec[j][1]['kind']=='optical-actor-metric-surface-reference'};need(len(intent)<=1 and len(physical)<=1 and (not intent and not pkg and not physical or len(intent)==1 and pkg=={pid}),'duplicate/foreign metric intent receiver');return p-intent-pkg-physical
         need(base(ca)=={qid,ri,plan_id} and base(da)=={qid,ri,ci},'actor observation lacks exact selected native scope and separate coverage')
         need(all(b.get('shot')==d['shot'] and b.get('frames')==a['frames'] for b in (ca,da)),'actor evidence artifact scope differs')
         common=dict(request=d['request'],raster=row['raster'],cel=source,rate=d['rate'],shot=d['shot'],i=d['i'],layer=k,scope_sha256=B.digest(scope))
@@ -122,10 +127,20 @@ def inputs(c):
         dd=RPV.jd(rec,di)
         observations[k]=actor_measure(dd,dict(common,coverage=row['coverage']),supports[k],actual,source,scope)
         ob_clock=dict(shot=d['shot'],frame=e['entry']['n'],i=d['i'],fps=int(d['rate']))
-        units=[k+'/'+x for x in ('visible-alpha','actor-part-identity','expected-support')]
-        ok,why=OB.trusted(dd['observer'],ra['sha256'],ob_clock,dict(common,coverage=row['coverage']),units)
-        if not ok:holds.append(k+': independent alpha observation unavailable ('+why+')')
-        holds.append(k+': independent metric actor depth and expected support capability not enrolled')
+        from render import optical_metric_proof as MP
+        from studio import media_authority as MA
+        try:
+            # Exact selected calibrated physical reference for both
+            # independent expected support and observed metrics.
+            for z,w in ((ca,cd.get('independent_coverage_witness')),(da,dd.get('metric_depth_witness'))):
+                PC.wait(w is not None,'independent calibrated actor observation unavailable')
+                need(w['reference']['id'] in PC.selected(z),'calibrated physical reference not exact selected input')
+            need(cd['independent_coverage_witness']['reference']==dd['metric_depth_witness']['reference'],'coverage and depth refer to different calibrated posed surfaces')
+            cm=dict(common,package=d['package'],plan=pin(rec[plan_id][1]),camera=pin(rec[q['inputs']['camera']['id']][1]))
+            proof_camera=[x['matrix'] for x in F['camera']['samples'][d['shot']] if x['i']==d['i']];need(len(proof_camera)==1,'exact native camera missing')
+            MP.actor_observation(m,c,rec,cd,dd,cm,scope,actual,shape,proof_camera[0],ob_clock,coverage_only=True)
+            MP.actor_observation(m,c,rec,cd,dd,cm,scope,actual,shape,proof_camera[0],ob_clock)
+        except (PC.Hold,MA.Refused) as ex:holds.append(k+': '+str(ex))
         specs.append(ss);source_refs[k]=dict(raster=row['raster'],coverage=row['coverage'],depth=row['depth'],recipe=ss['recipe_id'])
     need(all(seen[k]==set(by[k]) for k in seen),'unused selected actor evidence')
     required=O.native_required(d['request'],q,F,d['rate'],d['shot'],d['i'],specs,supports)
@@ -200,9 +215,9 @@ def gate(c):
             evidence=dict(kind='measured' if v!='NEEDS REVIEW' else 'declared',source='actual approved source raster and independent finite geometry',
                 artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/native_occlusion_record.py',checker_version=RULES))
     try:
-        d,_,_=recipe(c)
-        out=[f(RULE,'PASS','exact native source and depth-rank numeric replay, not independent observed depth')]
-        if d['holds']:out.append(f(HOLD,'NEEDS REVIEW','; '.join(d['holds'])[:500]))
+        r,ls,holds,_=inputs(c);depth_passes(ls,r)
+        out=[f(RULE,'PASS','exact native source and depth-rank numeric replay; production depth separate')]
+        if holds:out.append(f(HOLD,'NEEDS REVIEW','; '.join(holds)[:500]))
         return out
     except PC.Hold as e:return [f(HOLD,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [f(RULE,'FAIL',str(e)[:300])]
@@ -214,15 +229,15 @@ def support_gate(c,rule,expected_kind):
     def f(v,msg):
         a=c.m.d['artifacts'][c.id]
         return dict(rule=rule,verdict=v,entity=c.id,unit='native-occlusion-frame',shot=a.get('shot') or 'all',frames=a.get('frames'),
-            units=[],missing=[c.id],observed=msg,
+            units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,
             expected='exact native measurement input plus independent enrolled observer',
             evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='actual selected native actor measurement inputs',
                 artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/native_occlusion_record.py',checker_version=RULES))
     try:
         m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id];kind=a['kind']
         need(kind==expected_kind and kind in (COVER,DEPTH) and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()),'wrong/stale actor observation')
-        selected=PC.noncode(a,rec);intent=[i for i in selected if rec[i][1]['kind']=='optical-metric-observation-intent'];pkg=[i for i in selected if rec[i][1]['kind']==ER.KIND];need(len(selected)==len(PC.selected(a)) and len(intent)==len(pkg)<=1 and len(selected)-len(intent)-len(pkg)==3,'exact selected actor measurement parents required')
-        by={rec[i][1]['kind']:i for i in selected if i not in intent+pkg}
+        selected=PC.noncode(a,rec);intent=[i for i in selected if rec[i][1]['kind']=='optical-metric-observation-intent'];pkg=[i for i in selected if rec[i][1]['kind']==ER.KIND];physical=[i for i in selected if rec[i][1]['kind']=='optical-actor-metric-surface-reference'];need(len(selected)==len(PC.selected(a)) and len(intent)==len(pkg)<=1 and len(physical)<=len(intent) and len(selected)-len(intent)-len(pkg)-len(physical)==3,'exact selected actor measurement parents required')
+        by={rec[i][1]['kind']:i for i in selected if i not in intent+pkg+physical}
         need(set(by)=={'renderrequest','bloodshot-raster','picture-plan' if kind==COVER else COVER},'foreign selected actor measurement role')
         qid,ri=by['renderrequest'],by['bloodshot-raster'];ra=rec[ri][1]
         PC.approved(c,m,[qid,ri]);q=RPV.jd(rec,qid);F={k:RPV.jd(rec,q['inputs'][k]['id']) for k in RQ.ROLES}
@@ -248,10 +263,12 @@ def support_gate(c,rule,expected_kind):
             k=binary(d['observed_alpha_known_runs'],shape)
             PC.wait(not np.any(actual[~k]),'unobserved painted actor alpha')
             O.arrays(dict(rgba=actual[:,:,[2,1,0,3]],support=support,alpha_known=k,near=depth(d['near_runs'],shape),far=depth(d['far_runs'],shape)),shape)
-            need(d['metric_depth_witness'] is None,'unregistered metric depth capability cannot self-certify')
+            witness_shape(d['metric_depth_witness'])
         now=G.Manifest(m.path,project=m.project,trust=m.trust);need(G.closure(now,c.id,G.declared_paths(c))==rec,'actor observation changed')
         PC.approved(c,now,[qid,ri])
-        return [f('NEEDS REVIEW','actual source/measurement scope present; independent actor support/alpha/metric-depth capability not enrolled and aggregate world scope required')]
+        # This is numeric input identity only. Separate independent-observer
+        # gate and aggregate physical source gate are mandatory.
+        return [f('PASS','exact actor numeric input scope; independent physical proof is separate')]
     except PC.Hold as e:return [f('NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [f('FAIL',str(e)[:300])]
 

@@ -219,8 +219,7 @@ def gate(c):
             artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/environment_recipe.py',checker_version=RULES))
     try:
         load(c)
-        return [f(RULE,'PASS','exact signed source and decoded surface package'),
-                f(HOLD,'NEEDS REVIEW','production projection consumer, actor/prop occlusion and visual execution not admitted')]
+        return [f(RULE,'PASS','exact signed source and decoded surface package; separate visual source gate mandatory')]
     except PC.Hold as e:return [f(HOLD,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [f(RULE,'FAIL',str(e)[:300])]
 

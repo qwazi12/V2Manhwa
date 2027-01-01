@@ -26,8 +26,9 @@ class Tests(unittest.TestCase):
             for d in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+extra.get(i,()):visit(d)
             seen.add(i);order.append(i)
         for role in self.req:visit(role)
-        stages=[];bindings={};source=P.sha(b'synthetic text')
+        stages=[];bindings={};source=P.sha(b'synthetic text');skip={'optical-calibrated-pose-view','optical-actor-reference'} if render_mode=='optical' else set()
         for role in order:
+            if role in skip:continue
             v=self.req[role];i=ids[role];bindings[role]=[i]
             st=dict(id=i,department=v.department)
             if v.mode=='source' or (v.mode=='supplied' and v.kinds[0][0] in set(self.policy['raw'])|set(self.policy.get('given',[]))):
@@ -35,7 +36,7 @@ class Tests(unittest.TestCase):
                 suffix='.png' if render_mode=='optical' and role in ('optical-source-delivery','optical-mask-delivery') else '.json'
                 f=str(self.base/(i+suffix));st.update(files=[f],kind=k,assets={f:{'sha256':source if role=='source' else 'a'*64,'is':'fixture metadata'}})
             else:
-                deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+extra.get(role,())]))
+                deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+extra.get(role,()) if x not in skip]))
                 if role=='art-authorization':deps.remove(ids['art-executor-attestation']) # independent attestation is readiness ancestor, not selected seventh role
                 cmd=v.workers[0] if v.workers else 'studio/run.py'
                 out=[]

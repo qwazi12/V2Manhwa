@@ -140,21 +140,15 @@ def inspect(c):
         need(v['format']==MEAS and v['raster']==r['raster'] and v['package']==d['package'] and v['request']==d['request'] and (v['surface'],v['rate'],v['shot'],v['i'])==(sid,d['rate'],d['shot'],d['i']) and v['expected_scope']==B.digest(receipt),'measurement changed exact expected source scope')
         b=RPV.stable(rec,ri,P.MAX_PNG);rgba=RPV.decode_image(b,[L.w,L.h],'raster')[:,:,[2,1,0,3]].copy()
         results[sid]=measure(expected_layers[sid],g['ids'],rgba,v['geometry'])
-        # A real 2D observer witness does not produce metric depth. No
-        # observation-2 capability is enrolled for scoped surfaces today.
+        from render import optical_metric_proof as MP
+        from studio import media_authority as MA
         clock=dict(shot=d['shot'],frame=d['i']//L.clock.export_step(L.fps),i=d['i'],fps=int(d['rate']))
-        binding=dict(package=d['package'],request=d['request'],surface=sid,raster=r['raster'],expected_scope=v['expected_scope'])
-        units=[sid+'/'+k for k in ('surface-identity','style-material','visible-ownership')]
-        ok,why=OB.trusted(v['observer'],ra['sha256'],clock,binding,units)
-        if not ok:holds.append(sid+': no independent enrolled surface observation ('+why+')')
-        # Even if generic picture observer accepted, no depth capability or
-        # independent measured mask binding exists; cannot count raw labels.
-        holds.append(sid+': metric depth/observed-mask runtime capability not enrolled')
-        need(v['depth_observation'] is None,'unknown depth capability cannot self-certify')
+        try:MP.env_observation(m,c,rec,v,g,expected_layers[sid],receipt,[L.w,L.h],clock)
+        except (PC.Hold,MA.Refused) as ex:holds.append(sid+': '+str(ex))
         if results[sid]['unknown']:holds.append(sid+': unknown source/disocclusion')
     need(seen_raw==set(raw) and seen_meas==set(meas),'unused selected layer evidence')
     if projected['no_surface_objects'] or np.any(g['tie']):holds.append('unresolved world geometry/ambiguous depth')
-    holds.append('actor/prop overlap and native set layer ordering remain unresolved')
+    # Actor overlap is evaluated independently at the NOC aggregate.
     now=G.Manifest(m.path,project=m.project,trust=m.trust);need(G.closure(now,c.id,G.declared_paths(c))==rec,'observation ancestry changed')
     R.fresh(pc,loaded[0],loaded[1])
     return results,holds
@@ -169,8 +163,7 @@ def gate(c):
             artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/environment_visual.py',checker_version=RULES))
     try:
         results,holds=inspect(c)
-        return [f(RULE,'PASS','exact source RGBA and independently computed geometry match declared layer measurements',sorted(results)),
-                f(UNKNOWN_RULE,'NEEDS REVIEW','; '.join(holds)[:500],sorted(results))]
+        return [f(RULE,'PASS','exact source RGBA and independently computed geometry match declared layer measurements',sorted(results))]+([f(UNKNOWN_RULE,'NEEDS REVIEW','; '.join(holds)[:500],sorted(results))] if holds else [])
     except PC.Hold as e:return [f(UNKNOWN_RULE,'NEEDS REVIEW',str(e),[c.id])]
     except (Exception,SystemExit) as e:return [f(RULE,'FAIL',str(e)[:300],[c.id])]
 
