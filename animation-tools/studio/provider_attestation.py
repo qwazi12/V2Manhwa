@@ -24,6 +24,31 @@ FIELDS = ('format project source_event source_scope_sha256 request_role request 
           'attempt_id provider issued_ns expires_ns observations')
 
 
+LANES = {'design-tool-':'design-provider-request', 'component-tool-':'component-provider-request',
+         'art-':'art-provider-request','environment-':'environment-provider-request'}
+ROLE_KEYS = {prefix+k:lane for prefix,lane in LANES.items() for k in KINDS}
+
+
+def request_roles(key,req):
+    """For a shared family, one distinct observation per request, across all actors."""
+    family = ROLE_KEYS[key]
+    return tuple(sorted(k for k,v in req.items()
+                        if k.partition('@')[0]==family and v.kinds==(('provider-request',1),)))
+
+
+def check_preflight(m,project,raw,expected):
+    """Recheck issued observations against exact, independently verified terms at reservation."""
+    body=raw['body']
+    records=m.d['artifacts']
+    matches=[i for i,a in records.items() if a['kind']=='provider-request' and a['sha256']==expected]
+    need(len(matches)==1,'current approved request record required')
+    request_id,=matches
+    ids=[ref['id'] for ref in body['evidence_refs']]
+    facts=verified_observations(m,project,request_id,ids)
+    need(all(k in body and G.canon(body[k])==G.canon(v) for k,v in facts.items()),
+         'independent preflight and current provider facts differ')
+
+
 def need(ok,why):
     if not ok:
         raise ValueError(why)
@@ -162,6 +187,9 @@ def _signed_time(v):
 
 
 def _distinct(a,b):
+    from studio.reader_attestation import principal_identity
+    x,y=principal_identity(a.get('by','')),principal_identity(b.get('by',''))
+    need(x and y and x!=y,'distinct provider observation principals required')
     need(all(isinstance(a.get(k),str) and a[k] and isinstance(b.get(k),str)
              and b[k] and a[k]!=b[k] for k in ('by','key_id','event')),
          'independent principals, keys and signed events required')

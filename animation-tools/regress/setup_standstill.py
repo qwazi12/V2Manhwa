@@ -25,7 +25,7 @@ SNAPSHOT=ROOT/'verification'/'setup-standstill.json'
 
 
 def parents(r,required):
-    return sorted(set(r.direct+r.guard_direct+r.ancestors+r.any_direct+r.any_ancestors) & required)
+    return sorted(set(r.direct+r.guard_direct+r.ancestors+r.any_direct+r.any_ancestors+r.per_request) & required)
 
 
 def records(project,scope,home,previous):

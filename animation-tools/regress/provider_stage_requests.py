@@ -203,7 +203,7 @@ class ProviderMetadata(unittest.TestCase):
                               'environment-provider-request','art-provider-request'})
             self.assertEqual(set(kinds.values()),set(PS.PDR.TOOL)|set(PS.HOLDS))
             self.assertEqual(sum(k in PS.PDR.TOOL for k in kinds.values()),10)
-            self.assertEqual(sum(k in PS.PDR.EVIDENCE[:3] for k in kinds.values()),6)
+            self.assertEqual(sum(k in PS.PDR.EVIDENCE[:3] for k in kinds.values()),12)
             rows = PS.enrich(self.p,self.s,req,self.graph(),[dict(role=k) for k in kinds])
             for row in rows:
                 self.assert_held(row)

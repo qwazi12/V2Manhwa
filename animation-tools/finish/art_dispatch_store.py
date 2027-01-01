@@ -167,6 +167,8 @@ class Store:
                 from studio import provider_request_input as PRI
                 selected=[r['id'] for r in q['scope']['source_refs']+q['scope']['execution_refs']]
                 PRI.verify_guard(m,project,a['job_set']['id'],selected,head,guard['request'],guard['ledger'],b)
+                from studio import provider_attestation as PA
+                PA.check_preflight(m,project,docs['preflight'],guard['pins']['request'])
             lm=live_manifest(m);need(M.read_tree(lm,ids)==refs and lm.d['rev']==m.d['rev'],'manifest changed before durable reservation');r=dict(issued_dec['reservation'],ordinal=q['ordinal'],status='reserved',started_ns=t,charged_micro=None,charge_basis='pending',charge_evidence=None);new=dict(cur,rows=copy.deepcopy(cur['rows'])+[r]);return self._append(d,s,'RESERVE',dict(authorization=a,provider_ledger=new,budget_key=k,provider_decision=dec,issued_decision=issued_dec,guard_pins=guard['pins']),t)
     def _runtime_row(self,s,attempt_id):
         need(attempt_id in s['attempts'],'unknown runtime reservation');a=s['attempts'][attempt_id];l=s['ledgers'][a['key']];r=next(x for x in l['rows'] if x['attempt_id']==attempt_id);return a,l,r

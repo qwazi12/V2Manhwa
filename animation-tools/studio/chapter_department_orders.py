@@ -63,6 +63,7 @@ def _scene(scene, plan, profile, panel_roles=()):
                     ancestors=refs(contract['ancestors']),
                     any_direct=refs(contract['any_direct']),
                     any_ancestors=refs(contract['any_ancestors']))
+        if contract['per_request']:deps['per_request']=refs(contract['per_request'])
         choice = {'source_mode': profile['source_mode']}
         if dept in ('sound', 'quality', 'compositing', 'planning', 'final'):
             choice.update(audio_mode=profile['audio_mode'], sound_mode=profile['sound_mode'])
