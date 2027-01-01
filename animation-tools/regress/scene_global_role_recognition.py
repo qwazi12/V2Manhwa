@@ -10,6 +10,7 @@ from studio import scene_production_roles as Q,obligations as OB,run as RUN
 from finish import scene_global_audio_production as A,scene_local_audio_intent as LI,scene_local_effects_master as LM
 from narration import global_narrator_production as GN
 from film import scene_global_visual_admission as V
+from world import scene_global_state_admission as ST,approved_native_state_join as J
 from series import scene_asset_source as SAS
 from regress.scene_production_roles import fixture_graph
 from motion import worker as W
@@ -74,6 +75,27 @@ class Tests(unittest.TestCase):
                 d=next(s['makes'][0] for s in P['stages'] if s['makes'][0]['id']=='visual-0-video-60')
                 d['fps']=48
                 z=select(m,P,st);self.assertIsNone(z['scope']);self.assertIn('delivery rate',str(z['problems']))
+    def test_exact_global_state_scope_requires_each_local_join(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for n,single in ((0,False),(1,True)):
+                h=Path(temp)/str(n);h.mkdir();m,P,w=fixture_graph(h,n,single=single)
+                ids=['work']
+                for j in range(len(w['scenes'])):
+                    i=f'joined-{j}';o=dict(id=i,kind=J.KIND,path=i+'.json')
+                    registration(m,P,i,J.KIND,{},[f'plan-{j}'], 'world/approved_native_state_join.py',J.KIND,o);ids.append(i)
+                m.d['source']={'event':w['source_event']}
+                def decl(ids):
+                    return dict(id='global-state',run=['{py}',ST.WORKER,ST.MODE],makes=[ST.declaration('state-admission')],inputs=ids,diagnostic=False)
+                st=decl(ids);P['stages'].append(st)
+                self.assertEqual(RUN.coordinator_mode(st),ST.MODE)
+                z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems'])
+                self.assertEqual([[r['kind'] for r in v['direct_selected']] for v in z['global_constructor']['scenes']],[[J.KIND]]*len(w['scenes']))
+                self.assertFalse(z['roles']);self.assertFalse(z['global_composition_verified'])
+                bad=decl(ids[:-1]);P['stages'][-1]=bad
+                if single:
+                    with self.assertRaisesRegex(ValueError,'whole-source state'):select(m,P,bad)
+                else:
+                    z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertTrue(z['problems'])
     def test_single_canonical_source_and_original_narrator_separate(self):
         with tempfile.TemporaryDirectory() as temp:
             m,P,w=fixture_graph(Path(temp),0,single=True);local_audio(m,P,w)

@@ -29,6 +29,7 @@ GLOBAL_ADMISSION_MODES={
  'approved-scene-global-audio-pcm':'finish/scene_global_audio_mix.py',
  'approved-scene-global-audio-master':'finish/scene_global_audio_mix.py',
  'approved-scene-global-visual-admission':'film/scene_global_visual_admission.py',
+ 'approved-scene-global-state-admission':'world/scene_global_state_admission.py',
 }
 def mode(st):return RUN.coordinator_mode(st)
 def global_mode(st):
@@ -159,6 +160,10 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
         for s in ordered:need(Counter(x['kind'] for x in selected_by_scene[s])==Counter({'approved-scene-local-audio-intent':1,'approved-scene-local-effects-master':1}),'missing/mixed exact same-scene local approved audio role pair '+s)
     elif q=='approved-scene-global-audio-pcm':
         for s in ordered:need(Counter(x['kind'] for x in selected_by_scene[s])==Counter({'sound-worker-pcm':1}),'missing/mixed exact local effects PCM source '+s)
+    elif q=='approved-scene-global-state-admission':
+        from world import approved_native_state_join as J
+        for s in ordered:need(Counter(x['kind'] for x in selected_by_scene[s])==Counter({J.KIND:1}),'missing/mixed exact source-local approved state join '+s)
+        need(Counter(x['kind'] for x in shared)==Counter({MW.KIND:1}),'foreign whole-source state metric work role')
     elif q=='approved-scene-global-visual-admission':
         for s in ordered:
             local=selected_by_scene[s];want=Counter({'plan-2':1,'motion':1,'camera':1,'shot-plan':1,'native-obligation-intent':1,'rendered':1,'video':3})
