@@ -18,7 +18,7 @@ TURN_RATE = 720.              # degrees/s: gates/temporal.py TURN plain, review 
 REACTION = .2                 # s before anyone answers something seen: plan/actions.json limits.reaction_s (a rounded textbook value)
 BREATH = 4.                   # s for one breath at rest                                                         [engineering choice]
 STEP_MAX, STANCE_RUN = .4, .4 # share of the leg a flat-footed step, and the hip's travel over a planted running foot, may cover: more needs the heel to lift, which is not built
-PHASES = dict(wave=('prepare','raise','swing_out','swing_back','lower'),grounded_jump=('prepare','takeoff','flight','absorb','settle'),prop_route_leg=('action',), prop_carry=('start','cycle','settle'), prop_lift=('take_load','raise'), prop_place=('lower','unload'), nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
+PHASES = dict(bow=('prepare','bend','hold','return'),wave=('prepare','raise','swing_out','swing_back','lower'),grounded_jump=('prepare','takeoff','flight','absorb','settle'),prop_route_leg=('action',), prop_carry=('start','cycle','settle'), prop_lift=('take_load','raise'), prop_place=('lower','unload'), nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
               elevated_step=('anticipate','swing','hold'), crouch=('anticipate','lower','hold'), plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
               reach=('extend', 'hover'), grab=('approach', 'close', 'hold'), carry=('lift', 'hold'), give=('offer', 'hold'), support=('take_load', 'hold'), pull=('load', 'draw', 'settle'),
               release=('open', 'withdraw'), hold_prop=('hold',), recover=('step', 'settle'))
@@ -591,5 +591,10 @@ def wave(B,W,rq):
     try:HW.apply(B,W,rq)
     except (ValueError,TypeError,KeyError,ArithmeticError,StopIteration) as e:raise Refused(rq['id'],str(e),actor=B.id)
 
-VERBS = dict(wave=wave,grounded_jump=grounded_jump,prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, elevated_step=elevated_step, brace=brace, crouch=crouch, sit_down=sit_down, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
+def bow(B,W,rq):
+    from motion import standing_bow as SB
+    try:SB.native(B,W,rq)
+    except (ValueError,TypeError,KeyError,ArithmeticError,StopIteration) as e:raise Refused(rq['id'],str(e),actor=B.id)
+
+VERBS = dict(bow=bow,wave=wave,grounded_jump=grounded_jump,prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, elevated_step=elevated_step, brace=brace, crouch=crouch, sit_down=sit_down, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
              support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)

@@ -1518,7 +1518,7 @@ def solve(stage, skeletons):
                 for a,P in S.people.items():
                     if MR.requests_for(stage,a):M['skeletons'][a]['character']=P.sk.character
                 M['solver']['moving_respiration_witness']=MR.measure(stage,M,{a:P.path.read_bytes() for a,P in S.people.items()})
-            hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step','grounded_jump','wave'}
+            hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step','grounded_jump','wave','bow'}
             if moving or any(r['verb'] in hard or r['verb']=='hold_prop' or 'grounded_target_turn' in (r.get('params') or {}) for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
@@ -1585,6 +1585,10 @@ def solve(stage, skeletons):
                         from motion import grounded_turn as GT
                         try:M['solver']['grounded_target_turn_witness']=GT.measure(M,stage,root,findings)
                         except (ValueError,KeyError,TypeError,StopIteration) as e:raise Refused(None,'actual grounded source turn refused: '+str(e))
+                    if any(r['verb']=='bow' for r in stage['requests']):
+                        from motion import standing_bow as SB
+                        try:M['solver']['standing_bow_witness']=SB.measure(M,stage,root)
+                        except (ValueError,KeyError,TypeError,ArithmeticError,StopIteration) as e:raise Refused(None,'actual standing bow refused: '+str(e))
                     if any(r['verb']=='wave' for r in stage['requests']):
                         from motion import hand_wave as HW
                         try:M['solver']['hand_wave_witness']=HW.measure(M,stage,root)
