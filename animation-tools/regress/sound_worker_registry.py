@@ -34,4 +34,30 @@ class Cases(unittest.TestCase):
         R=self.run_mock(findings=[dict(rule='SND-X',verdict='FAIL',observed='mock failure')]);self.assertEqual(next(r for r in R if r['rule']=='SW-02')['verdict'],'FAIL')
     def test_unresolved_report_review(self):
         R=self.run_mock(unresolved=[dict(id='missing',reason='mock unsupported')]);self.assertEqual(next(r for r in R if r['rule']=='SW-03')['verdict'],'NEEDS REVIEW');self.assertEqual(next(r for r in R if r['rule']=='SW-04')['verdict'],'NEEDS REVIEW')
+    def test_exact_registered_successor_handoff(self):
+        from finish import sound_master as SM,sound_worker as W
+        import gateset as GS
+        # Two metadata scopes: a measured step, and no intrinsic cue with
+        # exact original narrator timing; neither represents audible output.
+        for spoken in (False,True):
+            N=48000;R=dict(samples_per_channel=N,unresolved=[],voice_slots=[dict(id='voice',kind='narration',samples=[0,N])] if spoken else [],cues=[] if spoken else [dict(id='step',cause={'id':'contact'},samples=[100,200],asset_pcm_sha256='d'*64)],stems={k:dict(pcm_sha256=x*64) for k,x in [('effects','a'),('voice','b'),('mix','c')]})
+            a=dict(version=1,fp='f'*64,sha256='e'*64);m=SimpleNamespace(d={'artifacts':{'report':a}},file=lambda i:Path('/unused/soundtrack.json'));c=SimpleNamespace(m=m,id='report')
+            D=dict(roles={'report':SM.pin('report',a)},clock=dict(samples_per_channel=N),pcm=dict(pcm_sha256={k:x['pcm_sha256'] for k,x in R['stems'].items()}),cue_scope=R['cues'],voice_slots=R['voice_slots'])
+            F=[] if spoken else [dict(rule='SND-10',verdict='NEEDS REVIEW',observed='independent hearing needed')]
+            delegated=[] if spoken else [dict(rule='SND-10',verdict='NOT APPLICABLE',listening_successor={'report':D['roles']['report']})]
+            # Use actual route and exact report metadata. Only hypothetical
+            # source/PCM replay and soundtrack delegated result are mocked.
+            with patch.object(SM,'listening_scope',return_value=({'report':'report','soundtrack':'desc'},D)),patch.object(W.ST,'handoff_listening',return_value=delegated):
+                q=W.worker_findings(c,R,{},F);self.assertEqual([x['verdict'] for x in q],['PASS','PASS']);self.assertEqual(q[-1]['listening_successor']['rule'],'SML-02');self.assertEqual(SM.listening_rows(D)[1]['verdict'],'NEEDS REVIEW')
+                for fault in ('pcm','clock','cue','unresolved','failure','route'):
+                    r=copy.deepcopy(R);d=copy.deepcopy(D);f=copy.deepcopy(F)
+                    if fault=='pcm':d['pcm']['pcm_sha256']['mix']='x'*64
+                    if fault=='clock':d['clock']['samples_per_channel']-=1
+                    if fault=='cue':d['cue_scope']=[dict(id='foreign')]
+                    if fault=='unresolved':r['unresolved']=[dict(id='miss',reason='missing')]
+                    if fault=='failure':f.append(dict(rule='SND-04',verdict='FAIL',observed='missing cue'))
+                    with patch.object(SM,'listening_scope',return_value=({'report':'report','soundtrack':'desc'},d)),patch.object(GS,'routed',return_value=None) if fault=='route' else patch.object(GS,'routed',wraps=GS.routed):
+                        out=W.worker_findings(c,r,{},f);self.assertEqual(out[-1]['verdict'],'NEEDS REVIEW')
+                        if fault=='failure':self.assertTrue(any(x['verdict']=='FAIL' for x in out))
+                other=W.worker_findings(c,R,{},F+[dict(rule='SND-05',verdict='NEEDS REVIEW',observed='unknown onset')]);self.assertTrue(any(x['rule']=='SW-02' and x['verdict']=='NEEDS REVIEW' for x in other))
 if __name__=='__main__':unittest.main()
