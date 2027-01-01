@@ -20,15 +20,9 @@ class Tests(unittest.TestCase):
         self.trust,self.people=keys.make(self.home/'keys',{'owner':'owner','reviewer':'reviewer'})
         self.project_home=self.home/'source';self.project_home.mkdir()
     def entry(self,name,who,verb,places,props,*,chapter_pipeline=False):
-        h=self.project_home/name;h.mkdir();q,m,r,scope=fixture(h,name,who,verb,places,props,raw_source=True)
-        doc=b'isolated signed synthetic chapter grant';cat=CAT.new(name);CAT.permit(cat,'grant','owner',T,RB.sha(doc));loc=CAT.from_manifest(cat,m,'fixture',T,'grant',b'isolated fixture scope')
-        sig=CAT.permission_facts(cat,cat['permissions'][0]);own=self.people['owner'];sig.update(signer=own.principal,key_id=own.id,event=uuid.uuid4().hex,time=T);sig=dict(sig,sig=own.sign(SG.canon(sig)))
-        def ref(n,v):
-            p=h/n;raw=v if type(v) is bytes else RB.canon(v);p.write_bytes(raw);return dict(path=str(p),sha256=RB.sha(raw))
-        src=dict(catalog=ref('catalog.json',cat),manifest=ref('manifest.json',m),registry=ref('registry.json',r),scope=ref('scope.json',scope),locator_map=ref('locators.json',loc),permission_records={'grant':dict(document=ref('permission.txt',doc),signature=ref('sig.json',sig))},at=T)
-        package,_,_=E.chapter(src,RB.Files([h]),self.trust,T);q=package['request'];f,reg=envelopes(q,who,verb,places,props)
-        spec=dict(format=E.FORMAT,name=name,mode='chapter',source=src,seconds='natural',factory=dict(fps=[24,48,60],**({'chapter_scene_pipeline':True} if chapter_pipeline else {})),reader_pair=dict(first=ref('first.json',f[0]),second=ref('second.json',f[1]),register=ref('register.json',reg)))
-        raw=RB.canon(spec);report=E.entry(raw,RB.sha(raw),h,trust=self.trust,checked_at=T);return h,report
+        from regress.chapter_metadata_fixture import entry
+        return entry(self.project_home, self.trust, self.people, name, who, verb,
+                     places, props, chapter_pipeline=chapter_pipeline, build=fixture)
     def run_entry(self,h,r):
         # Test-only existing manifest trust injection; registry is not a caller
         # project field and never inside the output directory. No keys enrolled.
