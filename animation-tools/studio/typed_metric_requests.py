@@ -18,7 +18,7 @@ MODES = (A.MODE, SP.I.MODE, SP.M.MODE)
 need = SP.need
 
 
-def _pose_roster(poses, actor, assembly, rig, component, owners, guards, pinned, child):
+def _pose_roster(poses, actor, assembly, rig, component, views, owners, guards, pinned, child):
     """Match native pose declarations only. Independent measurement is still required."""
     from studio.character_pose_requests import AP, PR, AO, ACQ, AMI, _unit
     def output(i):
@@ -39,6 +39,10 @@ def _pose_roster(poses, actor, assembly, rig, component, owners, guards, pinned,
     def group(ids,k):
         return [i for i in ids if kind(i)==k]
 
+    available = inputs(views)
+    materials = group(available,'component-materialized')
+    observation = child(inputs(component),'component-art-observation')
+    need(materials and available==[component,*materials],'changed directional component roster')
     seen, roster = set(), None
     for i in poses:
         masks = list(guards[owners[i][0]])
@@ -57,8 +61,9 @@ def _pose_roster(poses, actor, assembly, rig, component, owners, guards, pinned,
         for calibration in calibrations:
             refs = inputs(calibration)
             art = child(refs,'component-materialized')
-            need(refs==[assembly,child(refs,'component-art-observation'),art]
-                 and component in inputs(art) and art not in calibrated,'foreign or repeated calibrated component')
+            need(refs==[assembly,observation,art] and art in materials
+                 and inputs(art)==[component,child(inputs(art),'design-art-raw')]
+                 and art not in calibrated,'foreign or repeated calibrated component')
             calibrated.add(art)
         job = output(plan)['path'].removeprefix('pose-plan-').removesuffix('.json')
         check(plan,PR.declaration(PR.PLAN_MODE,plan,job))
@@ -237,7 +242,7 @@ def continuation(project, home, inputs, current_pins, *, root=SP.ROOT):
              'foreign articulation job set')
         poses = set(roster) - {sheet,rig,assembly}
         need(len(poses)==len(pose_slots()), 'missing or repeated pose evidence')
-        _pose_roster(poses,doc['actor'],assembly,rig,component,owners,guards,pinned,child)
+        _pose_roster(poses,doc['actor'],assembly,rig,component,views,owners,guards,pinned,child)
         packages[who] = [sheet,rig,pack,adoption,art]
 
     flags = dict(can_execute=False, production_release=False, actual_source_grant_verified=False,

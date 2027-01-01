@@ -535,8 +535,10 @@ def after_run(m,project,home,project_path,base_sha,stages):
         if not result['requests']:
             if not any(o['kind']==A.CC.MULTI_KIND for v in out.values() for o in v):
                 return D.CA.held('approved C2 sheets, exact component intent and independent directional returns required')
-            phase = 'current C2 rig and independently approved C3 multiview evidence required for every actor'
-            result = adoption(m,project,home,scope,stages,current())
+            from studio import typed_pose_requests as TP
+            phase = ('approved C3 adoption and assembly, exact pose groups, renderer guards '
+                     'and independent observation packets required')
+            result = TP.checked(m,project,home,scope,stages,current())
             if not result['requests']:
                 return None
         phase = 'source or declaration changed while preparing typed actor requests'

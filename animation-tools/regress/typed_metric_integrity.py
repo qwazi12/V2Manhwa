@@ -145,7 +145,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(current), len(T.pose_slots()))
         ev, prior, other = current[-1], current[0], old[0]
         first, second = find(ev, AP.LAYER)
-        mask, sibling = find(ev, PR.RENDER_MASK, guarded=True)
+        pair = find(ev, PR.RENDER_MASK, guarded=True)
+        self.assertEqual(len(pair), 2)
+        mask, sibling = sorted(pair, key=lambda i: one(i, AP.LAYER) != first)
         assembly, foreign = one(ev, AP.JOBS), one(other, AP.JOBS)
         picture, observation = one(ev, AP.PICTURE), one(ev, AP.OBS)
         raster = one(picture, PR.PLAN)
