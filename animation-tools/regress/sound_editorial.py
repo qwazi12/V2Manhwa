@@ -1,0 +1,78 @@
+"""Actual native-data only tests; no sound worker compute, codec or media."""
+import copy,json,sys,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R/'studio'),str(R)]
+from f6_motion import fixture,numeric_skeleton,S
+from finish import sound_editorial as E
+from manifest import Manifest
+from types import SimpleNamespace
+import gateset as GS
+from world import wind_adapter as WA
+class Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp=tempfile.TemporaryDirectory();cls.h=Path(cls.tmp.name);cls.fixtures=[]
+        for k in (0,1):
+            P,L,st=fixture(k);name='tall' if k==0 else 'small';path=numeric_skeleton(cls.h,name);M,why=S.solve(st,{name:path});assert M is not None,why
+            sk={P['characters'][0]['id']:json.loads(Path(path).read_bytes())};A=dict(format='audio-intent-1',narration='wordless',effects=True,reason='original diagnostic')
+            shots=E.SH.derive(P,st,M,A);raw=E.W.canon(dict(format='wind-1',spans=[dict(id='calm',i=[0,M['samples_n']-1],speed=0.,direction=[1,0,0])]))
+            source=dict(id='wind-source',version='1',commit='a'*40,sha256=E.W.sha(raw));contract=dict(format=WA.CONTRACT,source=source,motion_sha256=WA.digest(M),units='m/s',basis='rh-yup-m',hz=M['hz'],samples_n=M['samples_n'],span_convention='inclusive-native-partition',between_samples='linear-native-explicit',events=[],gusts=[],ramps=[])
+            wind=dict(raw=raw,pin=dict(source=source,contract_sha256=WA.digest(contract)),contract=contract)
+            ms=E.W.sha(E.W.canon(M));sp=E.SP.build(M,shots,wind,sk,ms)
+            cls.fixtures.append(dict(source=P['source'],plan=P,reading=None,stage=st,motion=M,shots=shots,intent=A,sound=sp,motion_sha=ms,wind=wind,skeletons=sk))
+    @classmethod
+    def tearDownClass(cls):cls.tmp.cleanup()
+    def test_two_native(self):
+        for k,F in enumerate(self.fixtures):
+            D=E.build_ledger(**F)
+            self.assertEqual(D['samples_per_channel'],144000);self.assertEqual(D['status'],'NEEDS REVIEW');self.assertFalse(D['production_eligible'])
+            self.assertEqual(len(D['source_events']),len(F['plan']['reader']['events']))
+            self.assertEqual(len(D['cues']),len(F['sound']['cues']))
+            print('fixture',k,'source',[(r['verb'],r['candidate_cues']) for r in D['source_events']],'cue',[(r['kind'],r['status'],r['possible_duplicate_contacts']) for r in D['cues']])
+            if k==0:self.assertTrue(any(q['kind']=='footstep' for q in D['cues']))
+            else:self.assertTrue(all(q['family']=='no_intrinsic_sound' for q in D['source_events']))
+    def test_tamper(self):
+        for field in ('source','sound','shots'):
+            F=copy.deepcopy(self.fixtures[0])
+            if field=='source':F[field]['units'][0]['text']+='changed'
+            elif field=='sound':F[field]['cues'].pop()
+            else:F[field]['shots'][0]['i'][0]+=1
+            with self.assertRaises(ValueError):E.build_ledger(**F)
+    def test_voice_overlap_and_no_audio(self):
+        F=copy.deepcopy(self.fixtures[0]);F['intent']['narration']='spoken';F['shots']['parents']['intent']=E.W.sha(E.W.canon(F['intent']));F['shots']['narration']=[dict(id='source-slot',text='original source narration',i=[0,720])]
+        F['sound']=E.SP.build(F['motion'],F['shots'],F['wind'],F['skeletons'],F['motion_sha'])
+        with patch.object(E.SW,'compute',side_effect=AssertionError('no compute')),patch.object(E.SW,'noise',side_effect=AssertionError('no noise')):
+            D=E.build_ledger(**F)
+        self.assertEqual(D['voice_status'],'HOLD_EXACT_SOURCE_VOICE_REQUIRED');self.assertTrue(all('source-slot' in q['voice_overlap'] for q in D['cues']))
+        self.assertTrue(all(q['status']=='HOLD' for q in D['cues']))
+    def test_registered_metadata_replay_and_guard_only_refusal(self):
+        F=self.fixtures[0]
+        with tempfile.TemporaryDirectory() as d:
+            h=Path(d).resolve();m=Manifest(h/'manifest.json','original sound fixture');ids=[]
+            def put(i,k,o,parents=(),raw=None,guards=()):
+                p=h/(i+'.json');p.write_bytes(E.W.canon(o) if raw is None else raw);m.register(i,k,p.name,parents=parents,guard_parents=guards);ids.append(i)
+            put('source','data',F['source']);put('plan','plan-2',F['plan'],['source'])
+            owner=F['plan']['characters'][0]['id'];sk=self.h/'tall.json'
+            put('rig','skeleton',None,raw=sk.read_bytes());put('stage','stage',F['stage'],['plan']);put('motion','motion',F['motion'],['stage','rig']);put('intent','audio-intent',F['intent'])
+            put('shots','shot-plan',F['shots'],['plan','stage','motion','intent'])
+            wind=F['wind'];put('wind-source','wind-source',None,['motion'],raw=wind['raw']);put('wind-contract','wind-contract',wind['contract'],['motion','wind-source']);put('wind-pin','wind-pin',dict(format='wind-adapter-pin-1',pin=wind['pin']),['wind-source','wind-contract']);put('wind-field','wind-field',E.SP.wind_field(F['motion'],wind),['wind-source','wind-contract','wind-pin','motion'])
+            put('sound','sound-plan',F['sound'],['motion','shots','rig','wind-source','wind-contract','wind-pin','wind-field'])
+            E0={i:dict(path=str(m.file(i)),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],parents=a['parents'],draws=a.get('draws'),draft=bool(a.get('draft'))) for i,a in m.d['artifacts'].items()}
+            D=E.selected(E0);out=h/E.FILENAME;out.write_bytes(E.W.canon(D));m.register('editorial',E.KIND,out.name,parents=ids,draft=True)
+            c=GS.Ctx(R,{},out,m=m,id='editorial');self.assertEqual([f['verdict'] for f in E.gate(c)],['PASS','NEEDS REVIEW'])
+            q=copy.deepcopy(D);q['cues'].pop();out.write_bytes(E.W.canon(q));m.register('editorial',E.KIND,out.name,parents=ids,draft=True);self.assertEqual(E.gate(c)[0]['verdict'],'FAIL')
+            # Omitted raw source is never filled from the guard closure.
+            m.register('editorial',E.KIND,out.name,parents=[i for i in ids if i!='source'],guard_parents=['source'],draft=True);self.assertEqual(E.gate(c)[0]['verdict'],'FAIL')
+    def test_possible_same_stance_duplicate_no_auto_deletion(self):
+        F=copy.deepcopy(self.fixtures[0]);q=next(c for c in F['motion']['contacts'] if c['id']==F['sound']['cues'][0]['cause']['id'])
+        c=copy.deepcopy(q);c['id']='planted-auxiliary';c['a']['patch']=c['a']['part'][0]+'heel';F['motion']['contacts'].append(c)
+        F['motion_sha']=E.W.sha(E.W.canon(F['motion']));F['wind']['contract']['motion_sha256']=WA.digest(F['motion']);F['wind']['pin']['contract_sha256']=WA.digest(F['wind']['contract']);F['shots']['parents']['motion']=F['motion_sha']
+        F['sound']=E.SP.build(F['motion'],F['shots'],F['wind'],F['skeletons'],F['motion_sha'])
+        D=E.build_ledger(**F);dup=next(q for q in D['cues'] if q['cause']['id']=='planted-auxiliary');self.assertEqual(dup['status'],'HOLD');self.assertEqual(dup['possible_duplicate_contacts'],[q['id']])
+        self.assertEqual(len(D['cues']),len(F['sound']['cues']))
+    def test_unknown_source_event_no_guess(self):
+        # No false material/acoustic attribution is allowed for a source-only
+        # mechanism (native implementation is explicitly absent).
+        F=copy.deepcopy(self.fixtures[1]);D=E.build_ledger(**F);self.assertEqual(D['voice_slots'],[]);self.assertTrue(any(q['field']=='place_acoustics' for q in D['environment']));self.assertFalse(any(q['kind']=='wind' for q in D['cues']))
+if __name__=='__main__':unittest.main()
