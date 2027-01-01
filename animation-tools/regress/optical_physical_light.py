@@ -80,5 +80,8 @@ class T(unittest.TestCase):
         with self.assertRaises(ValueError):L.OP.source_roles(pre+[L.N.KIND,'actor-shadow-geometry',L.OP.RAW,L.OP.INTENT])
         # Old proxy and illustrative shadow/receiver holds are preserved.
         from render import actor_shadow as A,environment_rank_layers as ERL
-        for k in (L.E.LIGHT,A.KIND,ERL.RECEIVER):self.assertEqual(PL.POLICY['gates'][k]['physical-light'],'not-built')
+        from render import environment_light_calibration as LC
+        self.assertEqual(PL.POLICY['gates'][L.E.LIGHT]['physical-light'],LC.RULES)
+        self.assertFalse(LC.ENROLLED)
+        for k in (A.KIND,ERL.RECEIVER):self.assertEqual(PL.POLICY['gates'][k]['physical-light'],'not-built')
 if __name__=='__main__':unittest.main()
