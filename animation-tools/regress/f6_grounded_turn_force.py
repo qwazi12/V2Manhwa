@@ -138,6 +138,26 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):F.semantic_proof(q)
         q=copy.deepcopy(second);q['parents']['layout']['version']=True
         with self.assertRaises(ValueError):F.semantic_proof(q)
+    def test_diagnostic_force_worker_exact_native_receipts_only(self):
+        import gateset as GS,policy as PL
+        src,_,_,_,_,_,_,_,_=self.results[0]
+        h=self.root/'turn-receipt-sibling';h.mkdir();m=Manifest(h/'manifest.json',project='turn-report-disposable')
+        for i,k,p in (('plan','plan-2',()),('layout','metric-layout',('plan',)),('rig','skeleton',()),('model','data',())):m.register(i,k,str(src.file(i)),parents=list(p),draft=True)
+        for i,kind,parents in (('stage','stage',['plan','layout']),('motion','motion',['plan','layout','stage','rig','model'])):
+            d=h/'.store'/i/'version1'/i;d.mkdir(parents=True);f=d/(i+'.json');f.write_bytes(src.file(i).read_bytes());r=write(d/'receipt.json',dict(fixture=i))
+            m.register(i,kind,str(f.relative_to(h)),parents=parents,draft=True);m.register(i+'-report','report',str(r.relative_to(h)),parents=parents,draft=True)
+        reports=['stage-report','motion-report'];sem=['plan','layout','stage','rig','model','motion'];code=list(A.required_code(A.DIAG_WORK));cids=['src:'+x for x in code];m.register_source_batch([(i,'code',str(R/v)) for i,v in zip(cids,code)])
+        q=G.build(A.entries(m,sem+cids,[]),diagnostic=True);f=write(h/'proof.json',q);m.register('proof',G.KIND,str(f),parents=sem+cids,guard_parents=reports,draft=True)
+        ids=sem+['proof'];guards=cids+reports;live=GS.run_gates(m,'proof',PL.POLICY,ctx(m,'proof'));self.assertEqual(live['grounded-turn'],'PASS',live)
+        work=A.diagnostic_work_payload(m,ids,guards);self.assertEqual(set(work['scope']['nonsemantic_report_siblings']['selected']),set(reports));self.assertEqual(set(work['scope']['nonsemantic_report_siblings']['proof']),set(reports));self.assertFalse(work['production_eligible'])
+        decl=A.declaration(A.DIAG_WORK,'diag-work');out=h/'work';A.stage_metadata(m,R,{},ids,guards,out,decl,mode=A.DIAG_WORK)
+        m.register('diag-work',A.DIAG_WORK,str(out/decl['path']),parents=ids,guard_parents=guards,draft=True)
+        self.assertEqual(A.diagnostic_work_gate(ctx(m,'diag-work'))[0]['verdict'],'PASS')
+        bad=write(h/'foreign.json',{});m.register('foreign','report',str(bad),parents=['plan'],draft=True)
+        with self.assertRaisesRegex(ValueError,'sibling report'):A.diagnostic_work_payload(m,ids,guards+['foreign'])
+        for mode in (A.WORK,A.REVIEW,A.KIND):
+            with self.assertRaises(ValueError):A.articulation_guards(m,ids,reports,mode)
+        with self.assertRaises(ValueError):A.diagnostic_work_payload(m,[i for i in ids if i!='rig'],guards+['rig'])
 class MixedCastControls(unittest.TestCase):
     def test_real_mixed_cast_recheck_all_rigs_calibrate_turn_only(self):
         from regress.f6_grounded_turn import fixture
@@ -182,26 +202,6 @@ class MixedCastControls(unittest.TestCase):
             m.register('motion','motion',str(mp),parents=[i for i in sem[:-1] if i!='guard-rig'],guard_parents=['guard-rig'],draft=False)
             with self.assertRaisesRegex(ValueError,'direct native motion input'):A.replay_non_draft_source_roles(m,ids)
             print('mixed cast full native F3',M['solver']['independent_native_checks']['failed'],'actors',sorted(scope['scene_rigs']),'calibration actions',list(numeric['turns']),'held numeric ticks',len(numeric['failures']),flush=True)
-    def test_diagnostic_force_worker_exact_native_receipts_only(self):
-        import gateset as GS,policy as PL
-        src,_,_,_,_,_,_,_,_=self.results[0]
-        h=self.root/'turn-receipt-sibling';h.mkdir();m=Manifest(h/'manifest.json',project='turn-report-disposable')
-        for i,k,p in (('plan','plan-2',()),('layout','metric-layout',('plan',)),('rig','skeleton',()),('model','data',())):m.register(i,k,str(src.file(i)),parents=list(p),draft=True)
-        for i,kind,parents in (('stage','stage',['plan','layout']),('motion','motion',['plan','layout','stage','rig','model'])):
-            d=h/'.store'/i/'version1'/i;d.mkdir(parents=True);f=d/(i+'.json');f.write_bytes(src.file(i).read_bytes());r=write(d/'receipt.json',dict(fixture=i))
-            m.register(i,kind,str(f.relative_to(h)),parents=parents,draft=True);m.register(i+'-report','report',str(r.relative_to(h)),parents=parents,draft=True)
-        reports=['stage-report','motion-report'];sem=['plan','layout','stage','rig','model','motion'];code=list(A.required_code(A.DIAG_WORK));cids=['src:'+x for x in code];m.register_source_batch([(i,'code',str(R/v)) for i,v in zip(cids,code)])
-        q=G.build(A.entries(m,sem+cids,[]),diagnostic=True);f=write(h/'proof.json',q);m.register('proof',G.KIND,str(f),parents=sem+cids,guard_parents=reports,draft=True)
-        ids=sem+['proof'];guards=cids+reports;live=GS.run_gates(m,'proof',PL.POLICY,ctx(m,'proof'));self.assertEqual(live['grounded-turn'],'PASS',live)
-        work=A.diagnostic_work_payload(m,ids,guards);self.assertEqual(set(work['scope']['nonsemantic_report_siblings']['selected']),set(reports));self.assertEqual(set(work['scope']['nonsemantic_report_siblings']['proof']),set(reports));self.assertFalse(work['production_eligible'])
-        decl=A.declaration(A.DIAG_WORK,'diag-work');out=h/'work';A.stage_metadata(m,R,{},ids,guards,out,decl,mode=A.DIAG_WORK)
-        m.register('diag-work',A.DIAG_WORK,str(out/decl['path']),parents=ids,guard_parents=guards,draft=True)
-        self.assertEqual(A.diagnostic_work_gate(ctx(m,'diag-work'))[0]['verdict'],'PASS')
-        bad=write(h/'foreign.json',{});m.register('foreign','report',str(bad),parents=['plan'],draft=True)
-        with self.assertRaisesRegex(ValueError,'sibling report'):A.diagnostic_work_payload(m,ids,guards+['foreign'])
-        for mode in (A.WORK,A.REVIEW,A.KIND):
-            with self.assertRaises(ValueError):A.articulation_guards(m,ids,reports,mode)
-        with self.assertRaises(ValueError):A.diagnostic_work_payload(m,[i for i in ids if i!='rig'],guards+['rig'])
 class GuardControls(unittest.TestCase):
     def test_explicit_guard_scope_and_work_articulation_roster(self):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup);h=Path(temp.name)
