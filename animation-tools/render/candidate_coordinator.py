@@ -72,6 +72,12 @@ def execution_receipt(candidate_sha,backend_pin,request_pin,ledger_pin,frames,in
 
 def key(m,d):return str(Path(m.path).resolve()),d['candidate_sha256'],PC.digest(d)
 
+def declaration(d):
+    from studio import role_output as RO
+    need(isinstance(d,dict) and set(d)=={'id','kind','path'} and PC.AD.ident(d['id']) and d['kind']=='bloodshot-render-candidate' and
+         (d['path']==CANDIDATE or d['path']==RO.scoped(d['id'],Path(CANDIDATE).name)),'exact declared current candidate output or artifact-scoped path required')
+    return d
+
 def staged_candidate(m,root,project,selected,guards,output,declared,*,approved_media=False,timeout=RW.MAX_TIME):
     """Future renderer coordinator. This function is not called in code-only
     work or tests. Private output stays in current staging attempt until
@@ -80,15 +86,18 @@ def staged_candidate(m,root,project,selected,guards,output,declared,*,approved_m
     from studio import media_authority as MA
     MA.active('candidate');MA.require(m,project,'candidate',declared)
     p=CW.attempt_folder(m,output)
-    need(isinstance(declared,dict) and declared.get('kind')=='bloodshot-render-candidate' and declared.get('path')==CANDIDATE and isinstance(declared.get('id'),str) and declared['id'],'exact declared candidate output required')
+    declaration(declared)
     need(type(timeout) is int and 0<timeout<=RW.MAX_TIME,'bounded explicit render timeout')
     live,c,rec,qid,lid,bc,q,F,L,groups,backend,exe=planned(m,root,project,selected,guards)
     from policy import POLICY
     supervisor=IB.Supervisor(bc,approved_media=True)
     request_binding=RW.fresh(live,POLICY,qid,lid)[2]
     # Actual fixed shipped supervisor; RW.render no direct unisolated fallback.
-    receipt=RW.render(live,POLICY,qid,lid,p/'candidate',exe,backend['executable']['sha256'],timeout=timeout,supervisor=supervisor,approved_media=True)
-    f=p/CANDIDATE;raw=P.safe_bytes(f,P.MAX_JSON);need(exact(P.json_bytes(raw),receipt),'candidate receipt changed')
+    target=p/declared['path']
+    if target.parent.parent!=p:target.parent.parent.mkdir()
+    need(target.resolve()==target,'candidate staging path changed')
+    receipt=RW.render(live,POLICY,qid,lid,target.parent,exe,backend['executable']['sha256'],timeout=timeout,supervisor=supervisor,approved_media=True)
+    f=target;raw=P.safe_bytes(f,P.MAX_JSON);need(exact(P.json_bytes(raw),receipt),'candidate receipt changed')
     frames=frame_receipt(receipt,q,F,L,groups,request_binding)
     need(len(supervisor.invocations)==len(receipt['lints'])+len(receipt['batches']),'isolated invocation receipt coverage differs')
     # Independent actual readback every file, no codec generation here.
@@ -99,15 +108,15 @@ def staged_candidate(m,root,project,selected,guards,output,declared,*,approved_m
     d=execution_receipt(P.sha(raw),pin(rec[bc.id][1]),pin(rec[qid][1]),pin(rec[lid][1]),frames,supervisor.invocations)
     # All frames and the existing candidate JSON must remain intact. Sidecar
     # is explicitly private execution evidence, not a new release artifact.
-    side=p/EXECUTION
+    side=f.parent/'isolated-execution.json'
     with side.open('xb') as s:s.write(MW.canon(d)+b'\n');s.flush();os.fsync(s.fileno())
     new=CW.snapshot_same(live,c,rec,selected,guards)
     supervisor.verify_current(new,qid,lid,exe,backend['executable']['sha256'])
     need(P.sha(P.safe_bytes(f,P.MAX_JSON))==d['candidate_sha256'] and P.json_bytes(P.safe_bytes(side,P.MAX_JSON))==d,'candidate or execution sidecar changed')
     # Same-process actual proof never derived from receipt claims.
     SEEN_EXEC[key(new,d)]=PC.digest(d)
-    return dict(format=RULES,mode='candidate',output=dict(id=declared['id'],kind=declared['kind'],path=CANDIDATE,sha256=d['candidate_sha256']),
-        execution_path=EXECUTION,execution_sha256=P.sha(P.safe_bytes(side,P.MAX_JSON)),frame_count=len(frames),execution_receipt=d,
+    return dict(format=RULES,mode='candidate',output=dict(id=declared['id'],kind=declared['kind'],path=declared['path'],sha256=d['candidate_sha256']),
+        execution_path=side.relative_to(p).as_posix(),execution_sha256=P.sha(P.safe_bytes(side,P.MAX_JSON)),frame_count=len(frames),execution_receipt=d,
         selected=[pin(rec[i][1]) for i in selected],guards=[pin(rec[i][1]) for i in guards],production_eligible=False,
         authority='ACTUAL_ISOLATED_CANDIDATE_ONLY_EXISTING_PIXEL_SEMANTIC_GATES_REQUIRED')
 
