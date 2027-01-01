@@ -84,7 +84,7 @@ def build(r,source_mode,cast,*,mouth_source=()):
     ctxk=('original-story-source-record','data','original-design-intent') if original else ('chapter-source-record','data')
     r('design-selection','character-design','data',mode='source')
     r('design-work-intent','character-design','data',mode='source')
-    r('design-work-orders','character-design','design-job-set',direct=('plan',*context,'reader-first','reader-second','reader-register','reader-review','design-selection','design-work-intent'),workers=('assets/design_job_worker.py',),exact_parents=kind_counts('plan-2',*ctxk,*(['data']*6)))
+    r('design-work-orders','character-design','design-job-set',direct=('plan',*context,'reader-first','reader-second','reader-reveal-register','reader-review','design-selection','design-work-intent'),workers=('assets/design_job_worker.py',),exact_parents=kind_counts('plan-2',*ctxk,'reader-reveal-register',*(['data']*5)))
     tools=tuple(r('design-tool-'+k,'character-design',k) for k in ('provider-executable','provider-config','provider-command','provider-model'))
     for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'):
         r('design-tool-'+k,'character-design',k,many=True)
@@ -185,7 +185,7 @@ def build_reuse(r,source_mode,cast,*,mouth_source=()):
     """
     if source_mode!='chapter-package':raise ValueError('native-reuse requires current authorized chapter package/catalog as-of scope')
     r('design-selection','character-design','data',mode='source');r('design-work-intent','character-design','data',mode='source')
-    r('design-work-orders','character-design','design-job-set',direct=('plan','character-source-context','source','reader-first','reader-second','reader-register','reader-review','design-selection','design-work-intent'),workers=('assets/design_job_worker.py',),exact_parents=kind_counts('plan-2','chapter-source-record',*(['data']*7)))
+    r('design-work-orders','character-design','design-job-set',direct=('plan','character-source-context','source','reader-first','reader-second','reader-reveal-register','reader-review','design-selection','design-work-intent'),workers=('assets/design_job_worker.py',),exact_parents=kind_counts('plan-2','chapter-source-record','reader-reveal-register',*(['data']*6)))
     # One shared source root registration per prior manifest/project, even
     # when several actors use it; each archive selects exact one of each.
     hm=r('historical-prior-manifests','character-design','data',mode='source',many=True)

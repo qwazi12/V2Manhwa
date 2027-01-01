@@ -22,6 +22,12 @@ class Tests(unittest.TestCase):
                     self.assertEqual(done,set(r))
                     if mode!='supplied':
                         self.assertIn('reader-work-orders',r)
+                        for role in ('reader-commitment-documents','reader-reveal-documents','reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison'):
+                            self.assertFalse(r[role].optional)
+                        self.assertNotIn('reader-register',r)
+                        self.assertEqual(dict(r['reader-commitment-documents'].kinds),{'data':2})
+                        self.assertEqual(dict(r['reading-comparison'].exact_parent_kinds),{'data':5,'story-source':1,'reader-work-orders':1,'reader-reveal-set':1,'reader-reveal-register':1,'reader-reveal-comparison':1})
+                        self.assertIn('reader-reveal-register',r['design-work-orders'].direct)
                         self.assertIn('approved-continuity-compile',r['world-directives'].guard_direct)
                         self.assertIn('wind-transition-evidence',r['wind-field'].direct)
                         self.assertIn('prop-render-work',r)

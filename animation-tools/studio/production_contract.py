@@ -106,23 +106,22 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('reader-roster','intake','data',mode='supplied')
         r('reader-work-orders','intake','reader-work-orders',direct=('source','source-normalized','reader-roster',*(('character-source-context',) if chapter else ())),workers=('studio/source_normalization.py',),exact_parents={'data':2,'story-source':1,**({'chapter-source-record':1} if chapter else {})},guards=('series-research-continuity',) if chapter else ())
     if native:
-        r('reader-commitment-documents','intake','data',mode='source',many=True,optional=True)
-        r('reader-reveal-documents','intake','data',mode='source',many=True,optional=True)
-        r('reader-commitment-set','intake','reader-commitment-set',direct=('reader-work-orders','reader-commitment-documents'),optional=True,workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-work-orders':1,'data':2})
-        r('reader-reveal-set','intake','reader-reveal-set',direct=('reader-commitment-set','reader-reveal-documents','reader-first','reader-second'),optional=True,workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-commitment-set':1,'data':4})
-        r('reader-reveal-register','intake','reader-reveal-register',direct=('reader-reveal-set',),optional=True,workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-reveal-set':1})
-        r('reader-reveal-comparison','intake','reader-reveal-comparison',direct=('reader-reveal-set',),optional=True,workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-reveal-set':1})
-    # All production profiles use two distinct raw readers, their sealed
-    # register and exact independent enrolled review. Diagnostic factory
-    # graphs without a review stay useful but never shape a release.
-    for i in ('reader-first','reader-second','reader-register','reader-review','reader-attestations'):
+        r('reader-commitment-documents','intake',{'data':2},mode='source',many=True)
+        r('reader-reveal-documents','intake',{'data':2},mode='source',many=True)
+        r('reader-commitment-set','intake','reader-commitment-set',direct=('reader-work-orders','reader-commitment-documents'),workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-work-orders':1,'data':2})
+        r('reader-reveal-set','intake','reader-reveal-set',direct=('reader-commitment-set','reader-reveal-documents','reader-first','reader-second'),workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-commitment-set':1,'data':4})
+        r('reader-reveal-register','intake','reader-reveal-register',direct=('reader-reveal-set',),workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-reveal-set':1})
+        r('reader-reveal-comparison','intake','reader-reveal-comparison',direct=('reader-reveal-set',),workers=('studio/reader_commit_reveal.py',),exact_parents={'reader-reveal-set':1})
+    # Native profiles require the real independent durable two-phase ceremony;
+    # the supplied legacy profile retains its separate sealed raw register.
+    for i in ('reader-first','reader-second','reader-review','reader-attestations',*(('reader-register',) if not native else ())):
         r(i,'intake','data',mode='supplied')
-    reader_extra=('reader-review','reader-attestations',*(('reader-work-orders',) if native else ()))
-    r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register',*reader_extra),workers=('studio/source_normalization.py',),exact_parents={'data':6,'story-source':1,**({'reader-work-orders':1} if native else {})})
+    reader_extra=('reader-review','reader-attestations',*(('reader-work-orders','reader-reveal-set','reader-reveal-register','reader-reveal-comparison') if native else ('reader-register',)))
+    reader_kinds={'data':5 if native else 6,'story-source':1,**({'reader-work-orders':1,'reader-reveal-set':1,'reader-reveal-register':1,'reader-reveal-comparison':1} if native else {})}
+    r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second',*reader_extra),workers=('studio/source_normalization.py',),exact_parents=reader_kinds)
     # Actual approved plan is compiled directly from source/reader evidence.
-    # Producer-authored plan candidates remain diagnostic only.
-    source_plan_roles=('source','reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()),*(('series-research-continuity',) if chapter else ()))
-    plan_kinds={'data':6,'story-source':1,'story-reading':1,**({'reader-work-orders':1} if native else {}),**({'chapter-source-record':1,'series-research':1} if chapter else {}),**({'series-research-continuity':1} if chapter else {})}
+    source_plan_roles=('source','reader-first','reader-second',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()),*(('series-research-continuity',) if chapter else ()))
+    plan_kinds={**reader_kinds,'story-reading':1,**({'chapter-source-record':1,'series-research':1,'series-research-continuity':1} if chapter else {})}
     if audio_mode=='spoken':
         r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/source_normalization.py',),exact_parents=plan_kinds)
         r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',),exact_parents={**plan_kinds,'reviewed-narration-timing':1})
