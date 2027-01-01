@@ -45,9 +45,10 @@ def request(m,project_path,project_sha,i):
         for r in dependency_refs(b):need(all(r[x]==A[r['id']][x] for x in ('id','version','fp','sha256')),'stale exact current review ancestor')
     d=RI.metadata(m,a)
     machine,version,rule,gate,human=(('cel-observer-capability',IO.CAP_RULE,'CCO-03',IO.REVIEW,IO.REVIEW_RULE) if cap else ('cel-sequence-observation',IO.SEQ_RULE,'CCO-05',IO.SEQ_REVIEW,IO.SEQ_REVIEW_RULE))
-    need(PL.POLICY['gates'][mode].get(machine)==version and PL.POLICY['gates'][mode].get(gate)==human and PL.POLICY['human'][gate]=='reviewer','current exact mandatory review policy is absent')
+    need(PL.POLICY['gates'][mode].get(machine)==version and (PL.POLICY['gates'][mode].get(gate)==human if cap else gate not in PL.POLICY['gates'][mode]) and PL.POLICY['human'][gate]=='reviewer','current exact conditional review policy is absent')
     v=m.verdict(i,machine,version);route=GS.routed(mode,machine)
-    need(v and route and route[0] is GS.cel_independent_observer_gate and v['verdict']=='PASS' and v['tool']==machine+'@'+GS.ident(route[1]) and v['sha256']==a['sha256'] and all(r['verdict']=='PASS' for r in v['evidence']) and any(r['rule']==rule and r.get('evidence',{}).get('kind')=='measured' and all(r['evidence'].get(k)==a[vk] for k,vk in [('artifact','id'),('sha256','sha256'),('version','version'),('fingerprint','fp')]) for r in v['evidence']),'current exact recorded machine qualification evidence absent or held; reviewer cannot supply it')
+    need(v and route and route[0] is GS.cel_independent_observer_gate and v['verdict'] in (('PASS',) if cap else ('PASS','NEEDS REVIEW')) and v['tool']==machine+'@'+GS.ident(route[1]) and v['sha256']==a['sha256'] and all(r['verdict']=='PASS' or (not cap and r['rule']=='CCO-06' and r['verdict']=='NEEDS REVIEW' and r['evidence']['kind']=='declared') for r in v['evidence']) and any(r['rule']==rule and r.get('evidence',{}).get('kind')=='measured' and all(r['evidence'].get(k)==a[vk] for k,vk in [('artifact','id'),('sha256','sha256'),('version','version'),('fingerprint','fp')]) for r in v['evidence']),'current exact recorded machine qualification evidence absent or held; reviewer cannot supply it')
+    if not cap:need(len([r for r in v['evidence'] if r['rule']=='CCO-06'])==1,'exact current conditional sequence review gate row missing')
     if cap:
         entry=IO.capability(d);units=IO.capability_review_units(d,entry);owners=[owner]
     else:
@@ -56,10 +57,14 @@ def request(m,project_path,project_sha,i):
         for z in rec.values():
             if z[1]['kind'] in (PC.JOB_KIND,IO.OBS):RI.metadata(m,z[1]) # validate exact current JSON before numeric metadata replay
         need(IO.sequence_content(m,rec,PC.selected(a))==d,'stored sequence differs from exact current colored observations and job/native clock roster')
-        need(d['comparison']['complete'] and not d['comparison']['faults'] and d['review_scope'],'missing determinate sequence review groups; no fabricated all-transparent approval')
-        units=d['review_scope'];owners=RI.owners(m,a,job_set=d['job_set'])
-    need(units and len({u['unit'] for u in units})==len(units),'exact review work units required')
-    if m.verdict(i,gate,human):
+        need(d['comparison']['complete'] and not d['comparison']['faults'],'missing determinate sequence review groups')
+        units=d['review_scope']
+        if units:owners=RI.owners(m,a,job_set=d['job_set'])
+        else:
+            bs=IO.all_blank(d);need(v['verdict']=='PASS' and any(q['rule']=='CCO-06' and q['verdict']=='PASS' and q['evidence']['kind']=='measured' and q['units']==[b['job'] for b in bs] for q in v['evidence']),'no recorded independently witnessed all-blank zero RGBA sequence coverage');owners=[]
+    need(len({u['unit'] for u in units})==len(units),'exact review work units required')
+    if not cap and not units:status='NOT_OWED_TRANSPARENT_SEQUENCE_RUNNER_REPLAY_REQUIRED'
+    elif m.verdict(i,gate,human):
         try:
             if cap:IO.cap_scope(m,{i:(m.file(i),a)},i)
             else:IO.sequence_review(m,a,d)

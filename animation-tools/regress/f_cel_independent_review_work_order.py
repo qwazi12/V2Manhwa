@@ -15,11 +15,12 @@ from motion import worker as W
 
 class Tests(unittest.TestCase):
     def setUp(self):
-        self.fx=Fixture.Tests();self.fx.setUp();self.m=self.fx.m;self.root=self.fx.root;self.people=self.fx.people;self.project=self.root/'project.json';self.policy=copy.deepcopy(Q.PL.POLICY);self.policy['gates'][IO.CAP][IO.REVIEW]=IO.REVIEW_RULE
+        self.fx=Fixture.Tests();self.fx.setUp();self.m=self.fx.m;self.root=self.fx.root;self.people=self.fx.people;self.project=self.root/'project.json';self.policy=copy.deepcopy(Q.PL.POLICY);self.policy['gates'][IO.CAP][IO.REVIEW]=IO.REVIEW_RULE;self.policy['gates'][IO.SEQ]={ 'cel-sequence-observation':IO.SEQ_RULE };self.policy['gates'][PC.JOB_KIND]={'cel-jobs':PC.RULES}
     def tearDown(self):self.fx.tearDown()
     def set_machine(self,i,machine,rule,version):
         a=self.m.d['artifacts'][i];r=Q.GS.routed(a['kind'],machine);rows=IO.row(NS(m=self.m,id=i),rule,'PASS','explicit synthetic metadata gate stand-in; no actual media or enrollment',version)
-        self.m.record(i,machine,'PASS',rows,rule_version=version,tool=machine+'@'+Q.GS.ident(r[1]))
+        if i==getattr(self,'i',None) and a['kind']==IO.SEQ:rows+=IO.row(NS(m=self.m,id=i),'CCO-06','NEEDS REVIEW','current exact independent painted review required',version)
+        self.m.record(i,machine,'NEEDS REVIEW' if a['kind']==IO.SEQ else 'PASS',rows,rule_version=version,tool=machine+'@'+Q.GS.ident(r[1]))
     def capability(self):
         tests={'code':'1'*64,'visible-region':{'controls':[{'id':'control-a','picture':'2'*64,'answer':'3'*64,'right':True},{'id':'control-b','picture':'4'*64,'answer':'5'*64,'right':True}],'faults':[{'id':'fault-a','picture':'6'*64,'answer':'7'*64,'right':True},{'id':'fault-b','picture':'8'*64,'answer':'9'*64,'right':True}]}}
         self.entry={'cel_tested':tests};self.cap=dict(format=IO.CAP_RULE,name='test-no-observer',version='1',code='1'*64,capabilities=['visible-region'],tested_sha256=W.sha(W.canon(tests)),protocol=IO.ANSWER,interpreter={'fixture':'metadata-only'},resources=[],sandbox_sha256='2'*64,host={'fixture':'metadata-only'})
@@ -34,7 +35,9 @@ class Tests(unittest.TestCase):
         oids=[];cids=[]
         for ix,j in enumerate(jobs):
             ci='cel-'+str(ix);oi='observation-'+str(ix);dummy={'fixture':'nonplayable metadata only','job':j['id']};h=W.sha(W.canon(dummy)+b'\n');d=F.doc(j,F.a(j));d['bound']['inputs']={PC.RAW_KIND:{'sha256':h}};self.fx.put(oi,IO.OBS,d,['jobs']);f=self.root/(ci+'.json');f.write_bytes(W.canon(dummy)+b'\n');m.register(ci,PC.CEL_KIND,f.name,parents=['jobs',oi],draws=dict(actor=j['actor'],side=j['side'],part=j['part'],item=j['id']),shot=j['shot'],frames=[j['i'],j['i']+1]);oids.append(oi);cids.append(ci)
-        inputs=['jobs',*oids,*cids];rec={i:(m.file(i),m.d['artifacts'][i]) for i in inputs};self.seq=IO.sequence_content(m,rec,inputs);o=IO.declaration(IO.SEQ,self.i);f=self.root/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(self.seq)+b'\n');self.s=dict(id='sequence-stage',run=['{py}',IO.WORKER,IO.SEQ],inputs=inputs,needs=inputs,makes=[o]);m.register(self.i,IO.SEQ,o['path'],parents=inputs);a=m.d['artifacts'][self.i];m.register(self.i,IO.SEQ,o['path'],parents=inputs,note='fixture key '+Q.LN.key_of(self.s,a));self.P=dict(name=m.project,stages=[self.s]);self.project.write_bytes(W.canon(self.P));self.sha=W.sha(self.project.read_bytes());self.expected={self.i:dict(kind=IO.SEQ,st=self.s,inputs=set(inputs),guards=set())};m.source('disposable exact source fixture',True,self.people['source-owner']);self.set_machine(self.i,'cel-sequence-observation','CCO-05',IO.SEQ_RULE)
+        inputs=['jobs',*oids,*cids];rec={i:(m.file(i),m.d['artifacts'][i]) for i in inputs};self.seq=IO.sequence_content(m,rec,inputs);o=IO.declaration(IO.SEQ,self.i);f=self.root/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(self.seq)+b'\n');self.s=dict(id='sequence-stage',run=['{py}',IO.WORKER,IO.SEQ],inputs=inputs,needs=inputs,makes=[o]);m.register(self.i,IO.SEQ,o['path'],parents=inputs);a=m.d['artifacts'][self.i]
+        with patch.object(Q.PL,'POLICY',self.policy):key=Q.LN.key_of(self.s,a)
+        m.register(self.i,IO.SEQ,o['path'],parents=inputs,note='fixture key '+key);self.P=dict(name=m.project,stages=[self.s]);self.project.write_bytes(W.canon(self.P));self.sha=W.sha(self.project.read_bytes());self.expected={self.i:dict(kind=IO.SEQ,st=self.s,inputs=set(inputs),guards=set())};m.source('disposable exact source fixture',True,self.people['source-owner']);self.set_machine(self.i,'cel-sequence-observation','CCO-05',IO.SEQ_RULE)
     def call(self,fn,*args,qualified=True):
         caps=patch.object(IO,'capability',return_value=getattr(self,'entry',{})) if qualified else patch.object(IO,'capability',side_effect=IO.Hold('no real enrollment'))
         # Actual numeric sequence_content replay, exact metadata/signature

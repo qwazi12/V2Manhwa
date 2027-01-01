@@ -36,7 +36,7 @@ from rendered import finding as _finding,sha,Bad,stamp_all,parent,on_record,dige
 from motion3_clock import ClockError
 import xsheet as XS
 
-VERSION=RULES='lp-2.1'; FORMAT='picture-plan-2'
+VERSION=RULES='lp-2.2'; FORMAT='picture-plan-2'
 TOL=dict(visible=.25,hidden=.90,out=.10,     # shares of a part, as in gates/rendered.py TOL (visible_claim, hidden, out)
          names=.02,                          # an occluder is named when it covers at least this share
          side=480,                           # the depth picture is worked out at most this many pixels wide or high
@@ -89,6 +89,25 @@ def _polygon(M,points,w,h,k):
     P=np.array([[q[0]*k,q[1]*k] for q in Q]); m=np.zeros((h,w),np.uint8); cv2.fillPoly(m,[np.round(P*16).astype(np.int32)],1,cv2.LINE_8,4); m=m>0
     c,*_=np.linalg.lstsq(np.column_stack([P,np.ones(len(P))]),np.array([1/q[2] for q in Q]),rcond=None); yy,xx=np.mgrid[0:h,0:w]+.5      # 1 / depth is a plane on the picture
     z=np.where(m,1/np.maximum(c[0]*xx+c[1]*yy+c[2],1e-6),np.inf); return m,z,float(cv2.contourArea(np.float32(P))),(min(q[2] for q in Q),max(q[2] for q in Q))
+def proven_camera_outside(M,a,b,width,W,H):
+    """Conservative continuous projected capsule bound, not a rounded share.
+    Bound every point in the finite segment swept by its metric radius via
+    independent numerator/depth intervals. If even this superset intersects
+    the canvas/near plane, a transparent cel cannot be inferred.
+    """
+    M=np.asarray(M,float);A=np.asarray(a,float);B=np.asarray(b,float);r=float(width)/2
+    if M.shape!=(3,4) or A.shape!=(3,) or B.shape!=(3,) or not np.isfinite(M).all() or not np.isfinite([*A,*B,r]).all() or r<=0:return None
+    q=np.stack([M@np.r_[A,1.],M@np.r_[B,1.]]);delta=r*np.linalg.norm(M[:,:3],axis=1)
+    lo=q.min(0)-delta;hi=q.max(0)+delta
+    if hi[2]<.05:return dict(method='finite-capsule-behind-near-plane-1',depth_m=[float(lo[2]),float(hi[2])],near_m=.05)
+    if lo[2]<=.05:return None
+    box=[]
+    for n in (0,1):
+        v=[float(x/z) for x in (lo[n],hi[n]) for z in (lo[2],hi[2])];box.append([min(v),max(v)])
+    if box[0][1]<0 or box[0][0]>W or box[1][1]<0 or box[1][0]>H:
+        return dict(method='finite-capsule-projection-bound-1',depth_m=[float(lo[2]),float(hi[2])],bounds_px=box,canvas=[W,H])
+    return None
+
 def frame_parts(P,M,cam,J,drawn,surf):
     """the expected parts of one frame. J: {actor: {joint: xyz}} of the people present, each at the sample their drawing was drawn for"""
     W,H=P['size']; k=min(1.,TOL['side']/max(W,H)); w,h=max(1,round(W*k)),max(1,round(H*k)); G={}; rows=[]
@@ -104,11 +123,16 @@ def frame_parts(P,M,cam,J,drawn,surf):
     for i,(a,p,g) in G.items():
         if a=='set': continue
         row=dict(id=i,actor=a,name=p['name'],side=p['side'],layer=i,drawn_i=drawn[a])
-        if g is None: rows.append(dict(row,state='out',depth=None,order=None,inside=0.,covered=0.,occluded_by=[])); continue
+        outside=proven_camera_outside(cam,J[a][p['bone'][0]],J[a][p['bone'][1]],p['width'],W,H)
+        if g is None:
+            if outside is None:raise Bad('part intersects or approaches the unimplemented near-plane clipping scope: '+i)
+            rows.append(dict(row,state='out',depth=None,order=None,inside=0.,covered=0.,occluded_by=[],out_geometry=outside)); continue
         m,z,full,depth=g; n=int(m.sum()); inside=min(1.,n/max(full,1e-9)); seen=m&(top==ids.index(i)); cov=1-seen.sum()/n if n else 0.
         by=sorted(((ids[j],float(c)/n) for j,c in zip(*np.unique(top[m&~seen],return_counts=True))),key=lambda x:-x[1]) if n else []
-        state='out' if inside<=TOL['out'] else 'occluded' if cov>=TOL['hidden'] else 'partial' if cov>TOL['visible'] or 1-inside>TOL['visible'] else 'visible'
-        rows.append(dict(row,state=state,depth=[round(depth[0],4),round(depth[1],4)],order=order[i],inside=round(inside,3),covered=round(float(cov),3),occluded_by=[dict(id=o,share=round(s,3)) for o,s in by if s>=TOL['names']]))
+        state='out' if outside is not None and n==0 else 'occluded' if cov>=TOL['hidden'] else 'partial' if cov>TOL['visible'] or 1-inside>TOL['visible'] else 'visible'
+        # Even a subpixel/rounded-zero sliver is a conservative paint scope
+        # unless its entire continuous finite capsule was proved outside.
+        rows.append(dict(row,state=state,depth=[round(depth[0],4),round(depth[1],4)],order=order[i],inside=round(inside,3),covered=round(float(cov),3),occluded_by=[dict(id=o,share=round(s,3)) for o,s in by if s>=TOL['names']],**({'out_geometry':outside} if state=='out' else {})))
     return rows
 
 # ================================================================ build

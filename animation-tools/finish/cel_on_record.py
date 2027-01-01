@@ -15,7 +15,7 @@ from manifest import Manifest
 from assets import pack_gate as PG,pack as PK
 import xsheet as XS,layerplan as LP,rendered as RD
 
-RULES='cel-record-5'
+RULES='cel-record-6'
 JOBS='native-cel-jobs-1'
 RETURNS='native-cel-returns-1'
 MODEL='painter-model-1'
@@ -210,6 +210,8 @@ def derive(c,m,rec,a):
                 q=expected.get(layer['id'])
                 # Absent layers remain explicit transparent jobs for the eventual ledger.
                 state=q['state'] if q else 'absent';drawn=q['drawn_i'] if q else None
+                if state=='out':need(q['inside']==0 and q.get('out_geometry'),'transparent outside requires exact finite camera coverage exclusion, never a small visible share')
+                if state=='absent':need(q is None and x['show'][actor] is None,'absent layer cannot omit a present drawing')
                 geo=None
                 if q is not None:
                     J=M['samples'][drawn]['actors'][actor]['joints'];g=proj.geometry(layer['id'],cam,J)

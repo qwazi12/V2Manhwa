@@ -67,8 +67,12 @@ def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_n
         # No silent bypass of future/unknown job-set gates. Only the explicit
         # owner authorization and technical work-order checks may govern this
         # pre-art stage; artistic return checks belong to downstream artifacts.
-        check(POLICY['gates'][a['kind']].get(AD.AUTH_GATE)==AD.AUTH_RULES and
-              POLICY['human'].get(AD.AUTH_GATE)=='owner','ART_GATE_MISSING','exact owner work-order authorization policy is not connected')
+        if is_design:
+            check(POLICY['gates'][a['kind']].get(AD.AUTH_GATE)==AD.AUTH_RULES and POLICY['human'].get(AD.AUTH_GATE)=='owner','ART_GATE_MISSING','exact design owner authorization policy is not connected')
+        else:
+            check(PC.dispatch_policy(POLICY) and F['jobs'] and all(j['disposition']=='PAINT_CANDIDATE' for j in F['jobs']) and any(f['rule']=='PCR-06' and f['verdict']=='PASS' and f.get('evidence',{}).get('kind')=='measured' for f in live),'ART_GATE_MISSING','exact current conditional paint-owner dispatch proof required; no transparent-only provider action')
+            owner=PC.dispatch_scope(m,a,PC.CEL.read(m.file(job_set_id)))
+            check(owner is not None and owner['event']==F['auth']['event'],'ART_SCOPE','current signed paint owner dispatch decision changed')
         check(not m.problems([job_set_id],POLICY),'WORK_ORDER_BLOCKED','job set still has unresolved or diagnostic-only gates')
         direct=sorted([F['job_set']['id']]+[p['id'] for p in F['inputs']])
         check(sorted(r['id'] for r in s['source_refs'])==direct,'PROVIDER_SCOPE','provider may see only exact approved selected job/source scope')

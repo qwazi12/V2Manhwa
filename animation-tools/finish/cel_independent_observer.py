@@ -16,7 +16,7 @@ from manifest import Manifest
 import observer as OB
 ROOT=Path(__file__).resolve().parents[1];WORKER='finish/cel_independent_observer.py'
 CAP='native-cel-observer-capability';OBS='native-cel-picture-observation';SEQ='native-cel-sequence-observation';MODES=(OBS,SEQ)
-CAP_RULE=CAP+'-1';OBS_RULE=OBS+'-1';SEQ_RULE=SEQ+'-1';REVIEW='cel-observer-capability-review';REVIEW_RULE=REVIEW+'-3';SEQ_REVIEW='cel-sequence-review';SEQ_REVIEW_RULE=SEQ_REVIEW+'-2'
+CAP_RULE=CAP+'-1';OBS_RULE=OBS+'-1';SEQ_RULE=SEQ+'-2';REVIEW='cel-observer-capability-review';REVIEW_RULE=REVIEW+'-3';SEQ_REVIEW='cel-sequence-review';SEQ_REVIEW_RULE=SEQ_REVIEW+'-2'
 ANSWER='cel-blind-answer-1';ENROLLED=MappingProxyType({});LIVE=set()
 UNKNOWN=('identity','anatomy','side','landmarks','hand','face','contact','occlusion','palette-material')
 CAPS=('visible-region','part-class','side','landmark','palette-sample')
@@ -235,18 +235,49 @@ def sequence_numeric(jobs,observed):
 def sequence_roles(rec,selected):
     s=[i for i in selected if rec[i][1]['kind']!='code'];ji=[i for i in s if rec[i][1]['kind']==PC.JOB_KIND];oi=[i for i in s if rec[i][1]['kind']==OBS];ci=[i for i in s if rec[i][1]['kind']==PC.CEL_KIND]
     need(len(ji)==1 and len(s)==len(set(s)) and set(s)=={*ji,*oi,*ci},'exact complete colored sequence role roster');return ji,oi,ci
+def blank_scope(j):
+    """Exact independently derived job disposition only; not a pixel pass."""
+    need(j['disposition']=='TRANSPARENT_ONLY' and j['state'] in ('absent','out'),'visible/partial/occluded exposure may not skip picture review')
+    uses=j['uses'];need(isinstance(uses,list) and uses and len({(r['rate'],r['frame']) for r in uses})==len(uses) and all(r['i']==j['i'] and r['shot']==j['shot'] for r in uses),'incomplete/foreign transparent native clock scope')
+    if j['state']=='absent':
+        need(j['expected'] is None and j['drawn_i'] is None and j['drawing'] is None and j['geometry'] is None,'absent blank has actual drawing or geometry')
+        why='EXACT_SOURCE_ACTOR_ABSENCE'
+    else:
+        q=j['expected'];v=q.get('out_geometry') if isinstance(q,dict) else None
+        need(q and q['state']=='out' and q['inside']==0 and q['layer']==j['layer'] and q['drawn_i']==j['drawn_i'] and j['drawing'] is not None and isinstance(v,dict) and v.get('method') in ('finite-capsule-behind-near-plane-1','finite-capsule-projection-bound-1'),'not proven entirely outside camera; visible/uncertain sliver requires paint review')
+        why='EXACT_FINITE_SOURCE_GEOMETRY_OUTSIDE_CAMERA'
+    return dict(job=j['id'],actor=j['actor'],side=j['side'],part=j['part'],shot=j['shot'],i=j['i'],uses=uses,reason=why,source_job_sha256=W.sha(W.canon(j)),review_status='NOT_OWED_IF_ZERO_RGBA_INDEPENDENTLY_WITNESSED')
+
+def witnessed_blank(m,a,j):
+    import gateset as GS
+    from policy import POLICY
+    blank_scope(j);rv=POLICY['gates'].get(PC.CEL_KIND,{}).get('visual-art');route=GS.routed(PC.CEL_KIND,'visual-art')
+    need(rv==PC.RULES and route and route[0] is PC.candidate_gate,'exact current transparent technical/actual zero RGBA gate absent')
+    R=GS.witness_rows(m,a['id'],a['version'],a['fp'],'visual-art',rv)
+    need(R and all(r['verdict']=='PASS' for r in R),'current independently witnessed all-channel transparent RGBA result missing')
+    for rule,unit in (('CELV-01',j['id']),('CELV-02',j['id']+'/transparent')):
+        need(any(r['rule']==rule and r.get('unit_id')==unit and r['evidence']['kind']=='measured' and all(r['evidence'].get(k)==a[v] for k,v in [('artifact','id'),('version','version'),('fingerprint','fp'),('sha256','sha256')]) for r in R),'missing exact zero-RGBA technical witness for blank job '+j['id'])
+
+def all_blank(d):
+    q=d.get('comparison',{});bs=d.get('transparent_review_scope')
+    need(q.get('complete') is True and q.get('faults')==[] and q.get('paint_observations_n')==0 and not d.get('review_scope') and not d.get('observations') and isinstance(bs,list) and bs and len(bs)==q.get('jobs_n')==len(d.get('cels',[])) and len({r['job'] for r in bs})==len(bs) and {W.sha(W.canon(r['cel'])) for r in bs}=={W.sha(W.canon(r)) for r in d['cels']},'no exact fully transparent sequence scope')
+    return bs
+
 def sequence_content(m,rec,selected):
     """Metadata replay only; caller requires actual live gates before authority."""
     ji,oi,ci=sequence_roles(rec,selected)
-    jset=CEL.read(rec[ji[0]][0]);observed={};cels={}
+    jset=CEL.read(rec[ji[0]][0]);observed={};cels={};transparent=[]
     for i in oi:
         d=CEL.read(rec[i][0]);j=d['bound']['job'];need(j not in observed,'duplicated independent sequence job');observed[j]=d
     for i in ci:
         a=rec[i][1];j=CD.exact_job(a,jset);need(j['id'] not in cels,'duplicate final cel job');cels[j['id']]=a
         if j['disposition']=='PAINT_CANDIDATE':
             d=observed[j['id']];need(a['sha256']==d['bound']['inputs'][PC.RAW_KIND]['sha256'] and any(rec[p['id']][1]['kind']==OBS and CEL.read(rec[p['id']][0])==d for p in a['parents']),'final colored cel not exact observed original')
+        else:
+            need({p['id'] for p in a['parents'] if rec[p['id']][1]['kind']!='code'}=={ji[0]},'transparent cel has foreign paint/observation parent')
+            transparent.append(dict(blank_scope(j),cel=PC.pin(a)))
     need(set(cels)=={j['id'] for j in jset['jobs']},'missing final colored cel/native tick roster')
-    q=sequence_numeric(jset['jobs'],observed);need(not q['faults'],'independent observed temporal consistency fault')
+    q=sequence_numeric(jset['jobs'],observed);need(not q['faults'],'independent observed temporal consistency fault');need(len(transparent)+q['paint_observations_n']==q['jobs_n'] and q['jobs_n']>0,'incomplete actual paint/transparent native roster')
     groups={}
     for j in jset['jobs']:
         if j['disposition']!='PAINT_CANDIDATE':continue
@@ -255,10 +286,13 @@ def sequence_content(m,rec,selected):
     roster=[]
     for k,v in sorted(groups.items()):
         scope=dict(actor=k[0],side=k[1],part=k[2],shot=k[3],samples=sorted(v,key=lambda x:x['i']));roster.append(dict(unit=W.sha(W.canon(list(k))),scope_sha256=W.sha(W.canon(scope)),scope=scope))
-    return dict(format=SEQ_RULE,job_set=PC.pin(rec[ji[0]][1]),observations=sorted([PC.pin(rec[i][1]) for i in oi],key=lambda x:x['id']),cels=sorted([PC.pin(rec[i][1]) for i in ci],key=lambda x:x['id']),comparison=q,review_scope=roster,production_release=False)
+    return dict(format=SEQ_RULE,job_set=PC.pin(rec[ji[0]][1]),observations=sorted([PC.pin(rec[i][1]) for i in oi],key=lambda x:x['id']),cels=sorted([PC.pin(rec[i][1]) for i in ci],key=lambda x:x['id']),comparison=q,review_scope=roster,transparent_review_scope=sorted(transparent,key=lambda r:r['job']),production_release=False)
 def sequence(m,c,rec,selected,guards):
     sequence_roles(rec,selected)
-    PC.approved(c,m,[*selected,*guards]);return sequence_content(m,rec,selected)
+    PC.approved(c,m,[*selected,*guards]);d=sequence_content(m,rec,selected)
+    D=CEL.read(rec[d['job_set']['id']][0]);by={j['id']:j for j in D['jobs']}
+    for b in d['transparent_review_scope']:witnessed_blank(m,rec[b['cel']['id']][1],by[b['job']])
+    return d
 def sequence_review_evidence(d,observations):
     wanted=[dict(unit=r['unit'],scope_sha256=r['scope_sha256']) for r in d['review_scope']]
     need(type(observations) is list and len(observations)==len(wanted) and wanted,'complete actual observed native colored sequence scope required')
@@ -273,6 +307,14 @@ def sequence_review(m,a,d):
     need(a.get('kind')==SEQ,'wrong current native colored sequence review artifact')
     from finish import cel_review_identity as RI
     need(RI.metadata(m,a)==d,'foreign or changed exact registered sequence review scope')
+    if not d['review_scope']:
+        # Actual consumer receives an already approved machine gate; a blank
+        # disposition on disk alone is never authority. No human review exists
+        # for an independently proved complete absence/zero RGBA scope.
+        bs=all_blank(d);import gateset as GS
+        R=GS.witness_rows(m,a['id'],a['version'],a['fp'],'cel-sequence-observation',SEQ_RULE)
+        need(R and all(r['verdict']=='PASS' for r in R) and any(r['rule']=='CCO-05' and r['evidence']['kind']=='measured' for r in R) and any(r['rule']=='CCO-06' and r['evidence']['kind']=='measured' and r['units']==[b['job'] for b in bs] for r in R),'exact current machine NOT OWED zero RGBA sequence witness absent')
+        return True
     v=RI.review(m,a,SEQ_REVIEW,SEQ_REVIEW_RULE,job_set=d['job_set'])
     supplied=[{k:e[k] for k in ('unit','scope_sha256','verdict','observed')} for e in v['evidence']]
     need(v['evidence']==sequence_review_evidence(d,supplied),'current independently observed temporal scope review absent')
@@ -312,8 +354,18 @@ def gate(c):
             need(d==observation(m,c,rec,s,g,job,d['observed']),'changed actual observation envelope')
         else:need(d==sequence(m,c,rec,s,g),'changed exact independent temporal record')
         need(full==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id),'independent source changed during replay')
-        return row(c,rule,'PASS','exact current independent capability or observed evidence; hidden semantic fields not approved',version)
+        R=row(c,rule,'PASS','exact current independent capability or observed evidence; hidden semantic fields not approved',version)
+        if mode==SEQ:
+            if not d['review_scope']:
+                bs=all_blank(d);q=row(c,'CCO-06','PASS','NOT OWED: complete current exact source absence/outside and independently witnessed all-channel zero RGBA; no painted sequence review',version)[0];q['units']=[b['job'] for b in bs];q['missing_units']=[];R.append(q)
+            else:
+                try:sequence_review(m,a,d)
+                except (Exception,SystemExit):R+=row(c,'CCO-06','NEEDS REVIEW','current exact independent painted sequence review required; generic waiver is not sufficient',version)
+                else:R+=row(c,'CCO-06','PASS','complete current exact independent painted sequence review; blank scopes separately zero-RGBA witnessed',version)
+        return R
     except (Hold,PC.Hold) as e:return row(c,rule,'NEEDS REVIEW',str(e)[:250],version)
     except (Exception,SystemExit) as e:return row(c,rule,'FAIL',str(e)[:250],version)
 
 REGISTRY=[dict(id=id,family='independent-colored-cel-observation',purpose=purpose,applies_to=['studio'],inputs=[CAP,OBS,SEQ],unit='item',tolerance='current isolated process witness and exact native source/clock',tolerance_source='actual anonymous RGBA and independently read current guide/approved source scope',department='drawing',severity='blocking',checker=WORKER+':gate',controls=[],faults=['f_cel_independent_observer:test_no_enrollment_and_modes' if id=='CCO-03' else 'f_cel_independent_observer:test_unapproved_no_private_read' if id=='CCO-04' else 'f_cel_independent_observer:test_temporal_scope_and_fault'],note='No production-enrolled observer or live positive media control; data-only schema tests are not actual observation proof') for id,purpose in [('CCO-03','independent colored observer capability'),('CCO-04','actual independent anonymous colored cel acquisition'),('CCO-05','complete observed native cel temporal coverage')]]
+
+REGISTRY.append(dict(id='CCO-06',family='independent-colored-cel-observation',purpose='mandatory exact visual sequence review if painted; only complete independently witnessed zero RGBA source absence/outside owes no picture review',applies_to=['studio'],inputs=[SEQ,PC.CEL_KIND,PC.JOB_KIND],unit='job',tolerance='exact all native paint/blank scopes and current machine plus separate independent reviewer evidence',tolerance_source='actual production zero RGBA and source motion/camera scopes',department='drawing',severity='blocking',checker=WORKER+':gate',controls=['f_cel_transparent_sequence:test_actual_mixed_and_empty_numeric_scope'],faults=['f_cel_transparent_sequence:test_blank_witness_required_and_visible_sliver_not_blank']))

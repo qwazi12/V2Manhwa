@@ -16,7 +16,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
 from manifest import Manifest,dependency_refs,guard,Blocked
 from assets import pack_gate as PG
 from finish import cel_on_record as CEL,cel_visual_review as CVR,cel_join_qc as CJ,art_dispatch as AD
-RULES='production-cels-9'
+RULES='production-cels-10'
 JOB_KIND='production-cel-job-set';JOB_FORMAT='production-cel-jobs-1'
 DELIVERY_KIND='production-cel-delivery';DELIVERY_FORMAT='production-cel-delivery-1'
 RAW_KIND='production-art-raw';CEL_KIND='production-cel';RETURN_KIND='production-cel-return-set';RETURN_FORMAT='production-cel-returns-1'
@@ -128,6 +128,27 @@ def make_jobs(c):
     out=_derive(c,m,rec,a);CEL.unchanged(c,m,rec)
     return out
 
+def dispatch_policy(policy):
+    """Conditional owner signing is enforced inside the real job-set gate.
+    Legacy/design-art dispatch keeps its existing independent static gate."""
+    return policy['gates'].get(JOB_KIND,{}).get('cel-jobs')==RULES and AD.AUTH_GATE not in policy['gates'].get(JOB_KIND,{}) and policy['human'].get(AD.AUTH_GATE)=='owner'
+
+def dispatch_scope(m,a,d):
+    from finish import cel_independent_observer as IO
+    from studio.art_terminal_verifier import signed
+    jobs=d['jobs'];need(jobs and len({j['id'] for j in jobs})==len(jobs),'complete exact current paint/blank job roster required')
+    paint={j['id'] for j in jobs if j['disposition']=='PAINT_CANDIDATE'}
+    for j in jobs:
+        if j['id'] not in paint:IO.blank_scope(j)
+    if not paint:return None # no provider dispatch can be signed or reserved
+    v=signed(m,a,AD.AUTH_GATE,AD.AUTH_RULES,'owner')
+    E=v['evidence'];s=E[0].get('scope') if len(E)==1 else None
+    need(type(s) is dict and set(s)==set(AD.AUTH_SCOPE),'exact owner art dispatch scope missing')
+    need(E==AD.authorization_evidence(**s),'signed owner art dispatch not canonical')
+    need(set(s['jobs'])<=paint,'signed scope contains unknown or transparent jobs')
+    model=CEL.read(m.file(d['painter_model']['id']));need((model['provider'],model['model'],model['version'],model['adapter'])==(s['provider'],s['model'],s['provider_version'],s['adapter']),'signed owner provider/model/adapter differs from exact paint job model')
+    return v
+
 def standing(m,job_set_id,root,project,job_ids,want=None):
     """Compatible exact production-only standing facts for the live executor."""
     from gateset import Ctx,witness_rows
@@ -150,9 +171,10 @@ def standing(m,job_set_id,root,project,job_ids,want=None):
         rv=POLICY['gates'].get(JOB_KIND,{}).get('cel-jobs')
         rows=witness_rows(m,job_set_id,a['version'],a['fp'],'cel-jobs',rv) if rv else None
         wait(rows and not any(x['verdict']=='FAIL' for x in rows) and any(x['rule']=='CELR-01' and x['verdict']=='PASS' and x.get('evidence',{}).get('kind')=='measured' for x in rows),'fresh production work-order witness missing')
-        need(POLICY['gates'].get(JOB_KIND,{}).get(AD.AUTH_GATE)==AD.AUTH_RULES and POLICY['human'].get(AD.AUTH_GATE)=='owner','owner dispatch policy absent')
+        need(dispatch_policy(POLICY),'exact conditional owner dispatch policy absent')
         approved(c,m,[job_set_id])
-        v=m.verdict(job_set_id,AD.AUTH_GATE,AD.AUTH_RULES);need(v and v['verdict']=='PASS' and len(v['evidence'])==1,'owner art dispatch scope missing')
+        v=dispatch_scope(m,a,d);need(v is not None,'no paint work exists; provider execution is not owed or authorized')
+        wait(any(x['rule']=='PCR-06' and x['verdict']=='PASS' and x['evidence']['kind']=='measured' for x in rows),'current exact conditional owner dispatch witness missing')
         s=v['evidence'][0].get('scope');need(isinstance(s,dict) and set(s)==set(AD.AUTH_SCOPE),'owner scope invalid')
         # Canonical validation of all signed scope fields; exact selected units
         # must be drawable jobs, not transparent or other actors/frames.
@@ -454,7 +476,18 @@ def safe(c,rule,fn):
 def jobs_gate(c):
     def go():
         d=make_jobs(c);need(same(d,CEL.read(c.file)),'production job file differs from exact derivation')
-        return [finding(c,'PCR-01','PASS','all current approved selected/guard ancestry and new job derivation exact',[j['id'] for j in d['jobs']]),finding(c,'CELR-01','PASS','independent approved-input native production work order, no provider invoked',[j['id'] for j in d['jobs']])]
+        from policy import POLICY
+        need(dispatch_policy(POLICY),'exact conditional owner dispatch policy absent')
+        R=[finding(c,'PCR-01','PASS','all current approved selected/guard ancestry and new job derivation exact',[j['id'] for j in d['jobs']]),finding(c,'CELR-01','PASS','independent approved-input native production work order, no provider invoked',[j['id'] for j in d['jobs']])]
+        paint=[j['id'] for j in d['jobs'] if j['disposition']=='PAINT_CANDIDATE']
+        try:v=dispatch_scope(c.m,c.m.d['artifacts'][c.id],d)
+        except (Exception,SystemExit) as e:
+            if not paint:raise # missing/false blank geometry is not waiverable
+            R.append(finding(c,'PCR-06','NEEDS REVIEW','exact current paint-owner dispatch signature required: '+str(e)[:180],paint))
+        else:
+            if paint:R.append(finding(c,'PCR-06','PASS','current exact independent owner-signed scope for actual paint dispatch (each requested unit still checked)',v['evidence'][0]['scope']['jobs']))
+            else:R.append(finding(c,'PCR-06','PASS','NOT OWED: all exact native jobs are source-absent or conservatively outside camera; no provider dispatch or approval inferred',[j['id'] for j in d['jobs']]))
+        return R
     return safe(c,'PCR-01',go)
 def raw_gate(c):
     def go():
@@ -490,3 +523,5 @@ REGISTRY=[dict(id=id,family='cel-production',department='drawing',purpose=p,appl
 
 # Rule emitted by candidate_gate after exact independent signed picture intake.
 REGISTRY.append(dict(id='CELV-07',family='cel-production',purpose='require exact current independent cel picture observations',applies_to=['asset','body-part'],inputs=['production-cel'],unit='job',tolerance='complete exact current scope and independent reviewer signed verdict',tolerance_source='actual decoded cel/source/pose and independent observed units',department='drawing',severity='blocking',checker='finish/cel_picture_observation.py:apply',controls=['f_cel_delivery:test_picture_scope'],faults=['f_cel_delivery:test_picture_missing_or_foreign']))
+
+REGISTRY.append(dict(id='PCR-06',family='cel-production',purpose='mandatory exact owner-signed provider dispatch for paint; source/geometry-proven all-transparent jobsets owe no provider call',applies_to=['studio'],inputs=[JOB_KIND],unit='job',tolerance='exact current source/job/provider and owner signature; no invented blank waiver',tolerance_source='independently replayed native job and camera coverage',department='drawing',severity='blocking',checker='finish/production_cels.py:jobs_gate',controls=['f_cel_transparent_sequence:test_conditional_owner_dispatch'],faults=['f_cel_transparent_sequence:test_conditional_owner_dispatch']))
