@@ -63,6 +63,17 @@ class Tests(unittest.TestCase):
             self.assertEqual(rows[k]['state'],'CURRENT_COMPATIBLE',rows[k])
         self.assertEqual(rows['source-continuity-requirements']['state'],'METADATA_DECLARATION_ONLY',rows['source-continuity-requirements'])
         self.assertTrue(any(x['role']=='source-continuity-requirements' for x in z['proposed']));self.assertFalse(z['execution_authorized']);self.assertNotIn('source-continuity-requirements',m.d['artifacts'])
+        self.assertEqual(z['scenes'][0]['turn_force_scope']['status'],DW.TURN_NO)
+        self.assertTrue(all(rows[k]['state']==DW.TURN_NO and not rows[k]['missing'] and rows[k]['request'] is None for k in DW.TURN_ROLES))
+        self.assertNotIn(DW.TURN_AUTHORITY,rows['camera']['missing'])
+        # A declared authority is not proof and must not be silently dropped
+        # on a no-turn source. This invalid declaration is never executed.
+        from motion import grounded_turn_force_authority as TF
+        bad=copy.deepcopy(self.p);bad['stages'].append(dict(id='foreign-turn-authority',department='motion',needs=[self.owner[p]],inputs=[p],run=['{py}',TF.WORKER,TF.KIND],makes=[TF.declaration(TF.KIND,'foreign-turn-authority')]))
+        held=D.resolve(Ctx(ROOT,bad,m.file(DR.KIND),m=m,id=DR.KIND),self.home)
+        self.assertEqual(held['scenes'][0]['turn_force_scope']['status'],DW.TURN_FOREIGN)
+        force=next(x for x in held['scenes'][0]['roles'] if x['role']==TF.KIND)
+        self.assertEqual(force['state'],DW.TURN_FOREIGN);self.assertFalse(force['bindings']);self.assertIsNone(force['request'])
         self.assertEqual(rows['adaptive-kit']['state'],'MISSING_SOURCE_INPUT');self.assertIsNone(rows['adaptive-kit']['request'])
         # A recorded PASS is not a fresh-process witness; no ready
         # declaration with an unwitnessed approval, even if bytes still match.

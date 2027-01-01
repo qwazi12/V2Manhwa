@@ -15,6 +15,41 @@ from motion import worker as W
 FORMAT='department-work-roster-1';PROFILE='department-work-profile-1'
 need=PC.need
 
+TURN_AUTHORITY='grounded-turn-force-authority'
+TURN_ROLES={'grounded-turn-force-work-order','grounded-turn-force-source-documents','grounded-turn-force-source-review',TURN_AUTHORITY,'grounded-turn-force-diagnostic-work-order','grounded-turn-proof'}
+TURN_NO='NOT_APPLICABLE_SOURCE_NO_TURN'
+TURN_ALT='NOT_APPLICABLE_CURRENT_NON_GROUNDED_TURN_STAGE'
+TURN_PENDING='HOLD_POSSIBLE_TURN_NEEDS_EXACT_NATIVE_STAGE'
+TURN_REQUIRED='REQUIRED_CURRENT_GROUNDED_TARGET_TURN'
+TURN_FOREIGN='HOLD_FOREIGN_OR_UNRESOLVED_DECLARED_TURN_AUTHORITY'
+
+def turn_force_scope(P,stage=None):
+    """Pure source/stage classification; caller must prove current actual
+    stage independently before passing it. Never infer a force measurement."""
+    need(P['plan_sha256']==X.sha({k:v for k,v in P.items() if k!='plan_sha256'}),'stale turn source plan')
+    turns=[a['id'] for a in P['actions'] if a.get('verb')=='turn']
+    # Unsupported/ambiguous source is never silently classified no-turn.
+    unresolved=bool(P.get('unresolved'))
+    selected=[]
+    if stage is None:
+        status=TURN_PENDING if turns or unresolved else TURN_NO
+    else:
+        from motion import stage as ST,grounded_turn as GT
+        need(stage.get('format')=='stage-1' and stage.get('source',{}).get('plan_sha256')==P['plan_sha256'] and not ST.problems(stage),'foreign/invalid exact native turn stage')
+        requests=stage['requests'];ids=[q['id'] for q in requests]
+        need(len(ids)==len(set(ids)) and set(turns)<=set(ids),'native stage omitted or duplicated source turn')
+        selected=[r for r in requests if GT.PARAM in (r.get('params') or {})]
+        need({r['id'] for r in selected}<=set(turns),'native stage contains turn authority request not owed by source')
+        for r in selected:GT.stage_record(stage,r)
+        status=TURN_REQUIRED if selected else TURN_PENDING if unresolved else TURN_ALT if turns else TURN_NO
+    return dict(status=status,source_plan_sha256=P['plan_sha256'],source_turn_actions=turns,native_target_actions=[r['id'] for r in selected],measurement_authorized=False)
+
+def turn_owed(scope):
+    return scope['status'] not in (TURN_NO,TURN_ALT)
+
+def active_guards(contract,scope):
+    return [k for k in contract['guard_direct'] if k!=TURN_AUTHORITY or turn_owed(scope)]
+
 def plain(v):return W.exact_json(W.canon(v),'canonical work order')
 def profile(v,source,reading,plan_scope):
     need(type(v) is dict and set(v)=={'format','source_sha256','reading_sha256','plan_scope_sha256','source_mode','audio_mode','character_mode','render_mode','sound_mode','rates'} and v['format']==PROFILE,'explicit independently supplied work profile required')
@@ -39,7 +74,7 @@ def local(P,pr,scope,known,*,offset=0,projected=False):
     cast=[x['id'] for x in P['characters']];props=[x['id'] for x in P['props']];places=[x['id'] for x in P['places']]
     need(len(cast)==len(set(cast)) and len(props)==len(set(props)) and len(places)==len(set(places)) and not(set(cast)&set(props) or set(cast+props)&set(places)),'source actor/prop/location identity collision')
     rates=pr['rates'];req=PC.requirements(pr['source_mode'],pr['audio_mode'],cast,rates,pr['sound_mode'],pr['character_mode'],pr['render_mode'])
-    shots=shot_scope(P,rates,offset)
+    shots=shot_scope(P,rates,offset);turn=turn_force_scope(P)
     known={k:v for k,v in known.items() if k in req};rows=[]
     for i,q in req.items():
         d=plain(dataclasses.asdict(q));mode=PC.expected_coordinator(i,pr['sound_mode'],pr['audio_mode'],pr['character_mode'],pr['source_mode'],pr['render_mode'])
@@ -48,24 +83,25 @@ def local(P,pr,scope,known,*,offset=0,projected=False):
         actor=[a for a in cast if '@' in i and (i.endswith('@'+a) or i.split('@',1)[1].startswith(a+':'))]
         need(len(actor)<=1,'ambiguous canonical actor role')
         fixed=DG.SINGLE.get(mode)
-        known_context=known.get(i);unknown=[r for r in (*q.direct,*q.guard_direct,*q.ancestors) if r not in known]
+        known_context=known.get(i);guards=active_guards(d,turn);applicable=i not in TURN_ROLES or turn_owed(turn);unknown=[r for r in (*q.direct,*guards,*q.ancestors) if r not in known] if applicable else []
         candidate=bool(fixed and fixed[0] in q.workers and dict(q.kinds).get(fixed[2])==1)
         # Never fabricate output declarations, provider parameters or desk
         # quotes. A fixed coordinator is only metadata, even when all source
         # prerequisites have appeared.
         rows.append(dict(id=scope+':'+i,role=i,scene=scope,contract=d,actor=actor[0] if actor else None,rate=q.rate,source_plan_sha256=P['plan_sha256'],known_input=known_context,
-            known_prerequisites={r:known[r] for r in (*q.direct,*q.guard_direct,*q.ancestors) if r in known},unknown_prerequisites=sorted(set(unknown)),
+            known_prerequisites={r:known[r] for r in (*q.direct,*guards,*q.ancestors) if r in known} if applicable else {},unknown_prerequisites=sorted(set(unknown)),
             any_direct_choices=list(q.any_direct),any_ancestor_choices=list(q.any_ancestors),
             coordinator=mode,fixed_declaration_known=candidate,output=None,command=None,params=None,
-            next_action='VERIFY_EXISTING_SCOPE_AND_REUSE' if known_context else 'PROCURE_EXACT_SOURCE_OR_REVIEW' if q.mode in ('source','supplied') else 'AUTHOR_EXACT_DEPENDENCIES_AND_DEPARTMENT_PARAMETERS',
-            state='KNOWN_CONTEXT_NOT_ROLE_APPROVAL' if known_context else 'HELD_OPTIONAL_UNTIL_REQUIRED' if q.optional else 'HELD_REQUIRED_INPUTS',
+            next_action='NO_TURN_WORK_ORDER' if not applicable else 'VERIFY_EXISTING_SCOPE_AND_REUSE' if known_context else 'PROCURE_EXACT_SOURCE_OR_REVIEW' if q.mode in ('source','supplied') else 'AUTHOR_EXACT_DEPENDENCIES_AND_DEPARTMENT_PARAMETERS',
+            state=turn['status'] if not applicable else 'KNOWN_CONTEXT_NOT_ROLE_APPROVAL' if known_context else 'HELD_OPTIONAL_UNTIL_REQUIRED' if q.optional else 'HELD_REQUIRED_INPUTS',
             desk=dict(state='NOT_CLAIMABLE',stage_binding=None,quote_micro=None,credits_units=None,estimated_wall_ns=None,reason='Production Desk requires actual validated stage, exact typed input witnesses and explicit resources/budget/worker configuration'),
-            production_blocking=True))
+            production_blocking=applicable))
     need({row['role'] for row in rows}==set(req),'missing or duplicated canonical department role')
     holds=['EXACT_CURRENT_DESIGN_RIG_METRIC_AND_WORLD_AUTHORING','INDEPENDENT_ACTUAL_ART_VISUAL_AUDIO_AND_OWNER_REVIEW','ACTUAL_DEPARTMENT_STAGE_PARAMETERS_AND_DESK_BUDGET']
+    if TURN_AUTHORITY in req and turn_owed(turn):holds.append(turn['status'])
     if props and pr['render_mode']!='ordinary-prop':holds.append('SOURCE_PROPS_REQUIRE_EXPLICIT_PROP_AWARE_PROFILE_OR_INDEPENDENT_RENDER_SCOPE_REVIEW')
     if projected:holds+=['PROJECTED_SCENE_PLAN_IS_NOT_NEW_INDEPENDENT_SOURCE_APPROVAL','NO_CANONICAL_GLOBAL_MULTISCENE_MASTER']
-    return dict(scene=scope,source_plan_sha256=P['plan_sha256'],source_units=[u['id'] for u in P['source']['units']],actors=cast,props=props,locations=places,source_actions=[dict(id=x['id'],event=x.get('event'),actor=x['actor'],target=x.get('target'),role=x['role'],verb=x['verb']) for x in P['actions']],shots=shots,clock=dict(native_samples=10*P['timing']['frames']+1,editorial_offset_native=offset*10,rates=rates),
+    return dict(scene=scope,source_plan_sha256=P['plan_sha256'],source_units=[u['id'] for u in P['source']['units']],turn_force_scope=turn,actors=cast,props=props,locations=places,source_actions=[dict(id=x['id'],event=x.get('event'),actor=x['actor'],target=x.get('target'),role=x['role'],verb=x['verb']) for x in P['actions']],shots=shots,clock=dict(native_samples=10*P['timing']['frames']+1,editorial_offset_native=offset*10,rates=rates),
         roles=rows,departments=dict(sorted(Counter(x['contract']['department'] for x in rows).items())),holds=holds,production_blocking=True)
 
 def reference_candidates(research,history):
@@ -148,11 +184,12 @@ def extend_declared(project,home,scene,role_id,request,role_stages):
     items={x['role']:x for x in scene['roles']};need(len(items)==len(scene['roles']) and role_id in items,'exact canonical local department role required');work_order=items[role_id]
     role=work_order['contract'];mode=work_order['coordinator']
     need(work_order['production_blocking'] and mode and request['mode']==mode,'fixed coordinator must match canonical role')
-    need(set(role_stages)==set(role['direct'])|set(role['guard_direct']) and all(type(v) is list and v for v in role_stages.values()),'exact declared direct/guard role stage bindings required')
+    allowed_guards=active_guards(role,scene['turn_force_scope'])
+    need(set(role_stages)==set(role['direct'])|set(allowed_guards) and all(type(v) is list and v for v in role_stages.values()),'exact declared direct/guard role stage bindings required')
     need(not role['any_direct'],'alternative direct roles need independently resolved exact scope before graph extension')
     from studio import policy as PL
     by,out,*_=PC.project_structure(project,PL.POLICY,DG.ROOT,home)
-    direct=[i for k in role['direct'] for i in role_stages[k]];guards=[i for k in role['guard_direct'] for i in role_stages[k]]
+    direct=[i for k in role['direct'] for i in role_stages[k]];guards=[i for k in allowed_guards for i in role_stages[k]]
     need(len(set(direct+guards))==len(direct+guards) and all(i in by for i in direct+guards) and set(request['needs'])==set(direct+guards),'foreign declared stage dependency')
     for k,stages in role_stages.items():
         need(k in items,'foreign role binding');r=items[k];contract=r['contract'];outputs=[o for n in stages for o in out[n]]

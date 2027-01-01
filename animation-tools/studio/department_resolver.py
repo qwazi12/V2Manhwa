@@ -177,11 +177,40 @@ def resolve(c,home):
             if not expected:res[role]=dict(role=role,state='KNOWN_CONTEXT_NOT_CANONICAL_STAGE',bindings=[],missing=[],blockers=['known exact source role is not declared with the canonical stage/identity'],request=None);continue
             binding[role]=stages
             for i in stages:used[i]=role
-        def dependency_roles(q):return (*q['direct'],*q['guard_direct'],*q['ancestors'])
+        # Resolve the optional turn proof only from exact current independently
+        # sealed source and (if available) live native-stage witness. An
+        # unverified/stale stage cannot cancel a possible turn. A declared
+        # authority is never silently discarded even on a no-turn source.
+        turn=copy.deepcopy(scene['turn_force_scope']);plan_ids=known.get('plan',[])
+        if DW.TURN_AUTHORITY in rolemap and len(plan_ids)==1:
+            pi=plan_ids[0]
+            P=W.exact_json(m.file(pi).read_bytes(),'current source turn plan')
+            turn=DW.turn_force_scope(P)
+            candidates=[]
+            for si in by:
+                if not shape('stage',si) or check_registered(si):continue
+                for o in outs[si]:
+                    k=o['id']
+                    if A[k]['kind']!='stage' or pi not in direct(m,k) or A[k]['draft']:continue
+                    try:
+                        if m.problems([k],PL.POLICY) or m.unwitnessed([k],PL.POLICY,GS.witness(m)):continue
+                        rv=PL.POLICY['gates']['stage']['stage'];a=A[k];rows=GS.witness_rows(m,k,a['version'],a['fp'],'stage',rv)
+                        if not rows or any(x['verdict']!='PASS' for x in rows):continue
+                        S=W.exact_json(m.file(k).read_bytes(),'current approved native turn stage')
+                        candidates.append((k,DW.turn_force_scope(P,S)))
+                    except (ValueError,KeyError,TypeError,OSError):continue
+            if len(candidates)==1:
+                k,turn=candidates[0];turn['native_stage']=pin(m,k)
+            declared=[o['id'] for oo in outs.values() for o in oo if o['kind']==DW.TURN_AUTHORITY]
+            if declared and not DW.turn_owed(turn):
+                turn['status']=DW.TURN_FOREIGN;turn['declared_authority']=declared
+        def applicable(role):return role not in DW.TURN_ROLES or DW.turn_owed(turn)
+        def effective_guards(q):return DW.active_guards(q,turn)
+        def dependency_roles(q):return (*q['direct'],*effective_guards(q),*q['ancestors'])
         def aligned(role,i):
             r=rolemap[role];q=r['contract']
             if any(k not in binding for k in dependency_roles(q)):return False
-            d={j for k in q['direct'] for j in binding[k]};g={j for k in q['guard_direct'] for j in binding[k]};a={j for k in q['ancestors'] for j in binding[k]}
+            d={j for k in q['direct'] for j in binding[k]};g={j for k in effective_guards(q) for j in binding[k]};a={j for k in q['ancestors'] for j in binding[k]}
             if not d|g<=edges[i] or not a<=anc[i]:return False
             if not (d<={v[0] for v in selected[i].values()} and g<={v[0] for v in guards[i].values()}):return False
             if q['any_direct'] and not any(k in binding and set(binding[k])&{v[0] for v in selected[i].values()} for k in q['any_direct']):return False
@@ -197,15 +226,18 @@ def resolve(c,home):
             changed=False
             for role,r in rolemap.items():
                 q=r['contract']
-                if role in binding or role in res or q['mode'] in ('source','supplied') or q['many']:continue
+                if not applicable(role) or role in binding or role in res or q['mode'] in ('source','supplied') or q['many']:continue
                 hits=[i for i in by if i not in used and shape(role,i) and aligned(role,i)]
                 if len(hits)==1:
                     i=hits[0]
                     # Must not be equally plausible for another unbound role.
-                    others=[k for k,v in rolemap.items() if k!=role and k not in binding and k not in res and v['contract']['mode'] not in ('source','supplied') and not v['contract']['many'] and shape(k,i) and aligned(k,i)]
+                    others=[k for k,v in rolemap.items() if k!=role and applicable(k) and k not in binding and k not in res and v['contract']['mode'] not in ('source','supplied') and not v['contract']['many'] and shape(k,i) and aligned(k,i)]
                     if not others:binding[role]=[i];used[i]=role;changed=True
         for role,r in rolemap.items():
             if role in res:continue
+            if not applicable(role):
+                res[role]=dict(role=role,state=turn['status'],bindings=[],missing=[],blockers=[],request=None)
+                continue
             q=r['contract'];missing=[k for k in dependency_roles(q) if k not in binding];b=binding.get(role,[])
             blockers=[];state=None
             if b:
@@ -228,24 +260,29 @@ def resolve(c,home):
                 hits=[i for i in by if i not in used and shape(role,i)]
                 state='AMBIGUOUS_OR_UNRESOLVED_EXISTING_STAGE' if hits else 'MISSING_SOURCE_INPUT' if q['mode'] in ('source','supplied') else 'MISSING_DEPARTMENT_STAGE'
                 if hits:blockers+=['unbound declared stage: '+i for i in hits]
+            if role in DW.TURN_ROLES and DW.turn_owed(turn):
+                if turn['status'] in (DW.TURN_PENDING,DW.TURN_FOREIGN):
+                    blockers.append(turn['status'])
+                    if not b:state=turn['status']
+                elif not b:blockers.append('REQUIRED_CURRENT_GROUNDED_TARGET_TURN_FORCE_EVIDENCE')
             res[role]=dict(role=role,state=state,bindings=b,missing=missing,blockers=sorted(set(blockers)),request=None)
         # At most one ready metadata declaration per current role, all inputs
         # already registered + witnessed. Newly proposed outputs are never
         # themselves inputs in this same pass.
         for role,r in rolemap.items():
             q=r['contract'];z=res[role];mode=r['coordinator']
-            if z['state']!='MISSING_DEPARTMENT_STAGE' or mode not in SAFE or q['optional'] or q['mode']!='production' or q['many'] or r['actor'] or r['rate'] or q['any_direct'] or q['any_ancestors'] or q['guard_direct']:continue
+            if z['state']!='MISSING_DEPARTMENT_STAGE' or mode not in SAFE or q['optional'] or q['mode']!='production' or q['many'] or r['actor'] or r['rate'] or q['any_direct'] or q['any_ancestors'] or effective_guards(q):continue
             if not q['direct'] or any(res[k]['state']!='CURRENT_COMPATIBLE' for k in dependency_roles(q)):continue
             if role in by or role in A:continue
             needs=[i for k in q['direct'] for i in binding[k]];ins=[o['id'] for i in needs for o in outs[i]]
             request=dict(id=role,mode=mode,needs=needs,inputs=ins,params={'output_id':role})
             try:
-                new=DW.extend_declared(graph,home,scene,role,request,{k:binding[k] for k in q['direct']})
+                new=DW.extend_declared(graph,home,dict(scene,turn_force_scope=turn),role,request,{k:binding[k] for k in q['direct']})
                 st=new['stages'][-1]
                 need(not RUN.media_stage(st) and all(DESK.safe_metadata(o) for o in st['makes']),'actual declaration is not safe metadata')
             except (ValueError,KeyError,TypeError) as e:z['blockers'].append('fixed worker declaration still requires exact inputs/params: '+str(e)[:200]);continue
             graph=new;z['request']=request;z['state']='METADATA_DECLARATION_ONLY';proposed.append(dict(role=role,scene=local,request=request,execution_authorized=False))
-        scenes.append(dict(scene=local,roles=list(res.values())))
+        scenes.append(dict(scene=local,turn_force_scope=turn,roles=list(res.values())))
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d and m.source_ok(),'current manifest changed during role resolution')
     return dict(format=FORMAT,roster=pin(m,c.id),source_event=m.d['source']['event'],project_sha256=W.sha(W.canon(project)),manifest_revision=m.d['rev'],scenes=scenes,proposed=proposed,project=graph,production_blocking=True,execution_authorized=False,
         authority='DECLARATIONS_ONLY_EXISTING_INPUT_WITNESSES_NO_LEASE_OR_WORKER_EXECUTION',
