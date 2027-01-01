@@ -103,6 +103,7 @@ SUITES = {
     'f_cel_transparent_sequence':'regress/f_cel_transparent_sequence.py',
     'f_blank_cel_contract':'regress/f_blank_cel_contract.py',
     'f_blank_inventory_route':'regress/f_blank_inventory_route.py',
+    'f_cel_dispatch_work_order':'regress/f_cel_dispatch_work_order.py',
     'source_backed_render_declarations':'regress/source_backed_render_declarations.py',
     'optical_world_source':'regress/optical_world_source.py',
     'native_sound_coverage':'regress/native_sound_coverage.py',

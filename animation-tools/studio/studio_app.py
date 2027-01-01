@@ -150,6 +150,9 @@ def main(argv=None):
     if argv[:1]==['cel-return-work-orders']:
         from studio import cel_return_work_orders
         return cel_return_work_orders.main(argv[1:])
+    if argv[:1]==['cel-dispatch-review']:
+        from studio import cel_dispatch_work_order
+        return cel_dispatch_work_order.main(argv[1:])
     if argv[:1]==['cel-independent-review']:
         from studio import cel_independent_review_work_order
         return cel_independent_review_work_order.main(argv[1:])
