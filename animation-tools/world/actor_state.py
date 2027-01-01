@@ -499,6 +499,24 @@ def clones(M,speeds,J):
 
 def transitions_check(M):
     F=[];states=M['states'];life=M['life'];E=M['events']; props=M['prop_states']
+    # Identity persists through explicit scene absence. An enter/leave
+    # witness authorizes a presence change, never a medical-condition reset.
+    # No interpolated/guessed offscreen condition is created. A different
+    # condition on return needs a separately supported transition outside
+    # this contiguous native observation; this is a missing numeric scope,
+    # not the ordinary independent medical review of an unchanged condition.
+    for w,track in states.items():
+        last=None
+        for k,row in enumerate(track):
+            if row is None:continue
+            if last is not None and k>last+1:
+                old,new=track[last]['condition'],row['condition']
+                if old!=new:
+                    if old=='dead':
+                        F.append(finding('ACT-05','FAIL',w,'same actor cannot recover from death in this model across an absence',[last,k]))
+                    else:
+                        F.append(finding('ACT-05','NEEDS REVIEW',w,'condition changed across absence without native transition evidence: '+old+' -> '+new,[last,k]))
+            last=k
     for eid,e in E.items():
         a,b=e['i'];kind=e['kind']
         if kind in LIFE_EVENTS:
