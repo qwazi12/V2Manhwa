@@ -18,6 +18,7 @@ CDO_RULE='character-design-observation-2'
 CDR_RULE='character-sheet-recipe-2'
 CDA_RULE='candidate-design-adoption-4'
 C2P_RULE='c2-unsigned-package-1'
+NAV_RULE='navigation-proposal-record-1'
 AWO_RULE='articulation-work-orders-1'
 AAJ_RULE='articulation-assembly-jobs-1'
 APE_RULE='articulation-pose-evidence-1'
@@ -164,3 +165,8 @@ def articulation_pose_evidence_gate(c):
     from assets import articulation_pipeline as AP
     need(AP.EV_RULES==APE_RULE,'articulation pose evidence rule drift')
     return AP.pose_gate(c)
+
+def navigation_proposal_gate(c):
+    from motion import navigation_record as NAV
+    need(NAV.RULES==NAV_RULE,'navigation proposal rule drift')
+    return NAV.gate(c)

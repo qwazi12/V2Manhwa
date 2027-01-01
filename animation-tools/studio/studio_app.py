@@ -17,7 +17,7 @@ from series import reader_bridge as RB
 RULES='studio-app-1'
 # Explicit implemented data-only stage entrypoints. Unknown additions are held,
 # not silently executed simply because an output has a JSON extension.
-DATA_WORKERS=frozenset(('studio/project_factory.py','studio/source_normalization.py','series/chapter_source_record.py','studio/capability_record.py','motion/layout_author.py','motion/layout_author_record.py','motion/layout.py','motion/worker.py','motion/camera_intent_worker.py','world/plan_world.py','world/track_worker.py','world/visibility_worker.py','world/record_worker.py','world/wind_worker.py','world/precipitation_record.py','finish/shot_plan.py','finish/xsheet.py','finish/layerplan.py','finish/soundplan.py','finish/native_guides.py','finish/sound_editorial.py','finish/sound_assets.py','narration/plan_timing_record.py','narration/timing_record.py'))
+DATA_WORKERS=frozenset(('motion/navigation_worker.py','studio/project_factory.py','studio/source_normalization.py','series/chapter_source_record.py','studio/capability_record.py','motion/layout_author.py','motion/layout_author_record.py','motion/layout.py','motion/worker.py','motion/camera_intent_worker.py','world/plan_world.py','world/track_worker.py','world/visibility_worker.py','world/record_worker.py','world/wind_worker.py','world/precipitation_record.py','finish/shot_plan.py','finish/xsheet.py','finish/layerplan.py','finish/soundplan.py','finish/native_guides.py','finish/sound_editorial.py','finish/sound_assets.py','narration/plan_timing_record.py','narration/timing_record.py'))
 class Held(ValueError):pass
 def need(ok,why):
     if not ok:raise Held(why)
