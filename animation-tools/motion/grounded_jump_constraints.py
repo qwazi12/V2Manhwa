@@ -29,7 +29,7 @@ def merge(*args):
         for k,v in a.items():d[k]=d.get(k,0.)+v
     return d
 def scale(d,v):return {k:x*v for k,x in d.items()}
-def model(C,A,H,patches,i,j,hz,mass,length):
+def model(C,A,H,patches,i,j,hz,mass,length,*,reachable=None):
     """Exact profile over inclusive ticks [i,j], with unchanged adjacent COM.
     Unknown inverse FK is not solved; the profile can falsify a candidate
     necessary boundary or furnish a local continuous constrained target.
@@ -77,18 +77,70 @@ def model(C,A,H,patches,i,j,hz,mass,length):
     bounds=[(0,None)]*z0+[(None,None)]*(t-z0)+[(0,None),(0,None)]
     for k in (i-1,i,j,j+1):
         for a in range(3):bounds[z(k,a)]=(0.,0.)
-    c=np.zeros(n);c[t]=1.
-    res=linprog(c,A_ub=ub.matrix(),b_ub=ub.b,A_eq=eq.matrix(),b_eq=eq.b,bounds=bounds,method='highs')
+    reach=None;trace=[];planes=0;max_rounds=6
+    if reachable is not None:
+        center,radius,serialization=reachable;center=np.asarray(center,float)
+        need(center.shape==C.shape and np.isfinite(center).all() and np.isfinite([radius,serialization]).all() and radius>0 and serialization>=0,'invalid exact source reachable COM sphere')
+        # Existing measured positional serialization uncertainty is already
+        # included in the conservative sphere; no added physical tolerance.
+        reach=(center,float(radius+serialization))
+        need(np.max(np.linalg.norm(C-center,axis=1))<=reach[1],'original measured source COM outside conservative reach sphere')
+    def halfspace(k,d):
+        nonlocal planes
+        d=np.asarray(d,float);need(d.shape==(3,) and abs(np.linalg.norm(d)-1.)<=1e-12,'invalid exact outer tangent normal')
+        ub.add({z(k,a):float(d[a]) for a in range(3)},factor*(reach[1]+float(d@(reach[0][k]-C[k]))));planes+=1
+    if reach is not None:
+        # Every seeded plane is a mathematically necessary sphere support
+        # halfspace. This is an outer relaxation, never a guessed joint bound.
+        axis=np.eye(3);corners=np.array([[a,b,c] for a in (-1,1) for b in (-1,1) for c in (-1,1)],float)/np.sqrt(3.)
+        for k in range(i,j+1):
+            for d in np.vstack((axis,-axis,corners)):halfspace(k,d)
+    def solve_objective(c,bounds,phase):
+        # The reachable target search returns HOLD on numerical/budget
+        # nonconvergence, never a false infeasibility or softened sphere.
+        for step in range(max_rounds if reach is not None else 1):
+            options={'time_limit':90.} if reach is not None else None
+            res=linprog(c,A_ub=ub.matrix(),b_ub=ub.b,A_eq=eq.matrix(),b_eq=eq.b,bounds=bounds,method='highs',options=options)
+            if reach is None:return res,True
+            row=dict(phase=phase,round=step,outer_planes=planes,solver_status=int(res.status))
+            if not res.success:trace.append(row);return res,False
+            Z=res.x[z0:t].reshape(-1,3);cc=C[i-1:j+2]+Z/factor;v=cc[1:-1]-reach[0][i:j+1];d=np.linalg.norm(v,axis=1)
+            # Numerical residual of solved floating point witness only,
+            # explicitly reported, not permitted extra source displacement.
+            bad=np.flatnonzero(d>reach[1]+1e-9);row.update(max_outside_m=float(max(0.,max(d)-reach[1])),violated_ticks=len(bad));trace.append(row)
+            if not len(bad):return res,True
+            for k in bad:halfspace(i+int(k),v[k]/d[k])
+        return res,False
+    c=np.zeros(n);c[u if reach is not None else t]=1.
+    res,within=solve_objective(c,bounds,'minimum_COM' if reach is not None else 'minimum_wrench')
     common=dict(format=FORMAT,native_i=[i,j],native_hz=hz,mass_kg=mass,world_moment_origin_m=origin.tolist(),n_native_ticks=j-i+1,pressure_cap_relaxed=False,friction_relaxed=False,normal_capacity_relaxed=False,source_retimed=False,articulated_pose_realized=False,physical_force_approved=False,production_release=False,limitations=['necessary discretized whole-body force/angular impulse target, no inverse articulated-body solution','contact force/pressure distribution existential only; actual per-contact claimed peak still requires verification','no human tissue or independent source physical/visual measurement'])
-    if not res.success:return dict(**common,status='HOLD_NECESSARY_DYNAMIC_TARGET_INFEASIBLE' if res.status==2 else 'HOLD_NUMERICAL_OPTIMIZER_UNRESOLVED',solver_status=int(res.status),reason=res.message,rows=[])
+    if reach is not None:
+        common.update(fixed_lower_body_reachable_outer_sphere=True,source_COM_radius_m=float(radius),source_serialization_m=float(serialization),envelope_numerical_residual_m=1e-9,reach_search_trace=trace)
+        common['limitations'].append('sphere is necessary for fixed pelvis/lower body with unrestricted upper rotations; no actual joint or torque solution')
+        if not res.success or not within:
+            status='HOLD_FIXED_LOWER_BODY_OUTER_RELAXATION_NUMERICALLY_INFEASIBLE' if res.status==2 else 'HOLD_REACHABLE_OPTIMIZER_UNRESOLVED'
+            return dict(**common,status=status,solver_status=int(res.status),reason=res.message,outer_planes=planes,rows=[],required_solver_DOFs=['real pelvis/leg/whole-body constrained inverse kinematics with unchanged source anchors and calibrated force model'] if res.status==2 else ['continue exact sphere-constrained optimization; unresolved is not infeasible'])
+    elif not res.success:return dict(**common,status='HOLD_NECESSARY_DYNAMIC_TARGET_INFEASIBLE' if res.status==2 else 'HOLD_NUMERICAL_OPTIMIZER_UNRESOLVED',solver_status=int(res.status),reason=res.message,rows=[])
     # Many equal minimax solutions have arbitrary large COM excursions.
     # Keep the primary optimum fixed to numerical objective precision only
     # (NOT a physical threshold), then independently minimize L-inf COM
     # displacement. All physical constraints remain identically unchanged.
-    optimum=float(res.fun);bounds[t]=(0.,optimum+1e-8);c[:]=0.;c[u]=1.
-    second=linprog(c,A_ub=ub.matrix(),b_ub=ub.b,A_eq=eq.matrix(),b_eq=eq.b,bounds=bounds,method='highs')
-    if not second.success:return dict(**common,status='HOLD_NUMERICAL_COM_TIEBREAK_UNRESOLVED',solver_status=int(second.status),reason=second.message,rows=[])
-    x=second.x;need(np.max(np.abs(eq.matrix()@x-eq.b))<=1e-5 and np.max(ub.matrix()@x-ub.b)<=1e-5,'necessary profile LP witness escaped exact constraints')
+    optimum=float(res.fun)
+    if reach is not None:
+        # A physically reachable target is necessary; prefer smallest COM
+        # displacement, then minimize wrench change if the bounded secondary
+        # search also satisfies the complete exact sphere. Primary remains a
+        # valid target when secondary optimization has only numerical holds.
+        bounds[u]=(0.,optimum+1e-8);c[:]=0.;c[t]=1.
+        second,again=solve_objective(c,bounds,'minimum_wrench_tiebreak')
+        x=second.x if second.success and again else res.x
+        common.update(outer_planes=planes,minimum_normalized_COM_linf=optimum,wrench_tiebreak_succeeded=bool(second.success and again))
+    else:
+        bounds[t]=(0.,optimum+1e-8);c[:]=0.;c[u]=1.
+        second,again=solve_objective(c,bounds,'minimum_COM_tiebreak')
+        if not second.success:return dict(**common,status='HOLD_NUMERICAL_COM_TIEBREAK_UNRESOLVED',solver_status=int(second.status),reason=second.message,rows=[])
+        x=second.x
+    need(np.max(np.abs(eq.matrix()@x-eq.b))<=1e-5 and np.max(ub.matrix()@x-ub.b)<=1e-5,'necessary profile LP witness escaped exact constraints')
     Z=x[z0:t].reshape(-1,3);cc=C[i-1:j+2]+Z/factor;rows=[];Mworld=[]
     need(np.array_equal(Z[[0,1,-2,-1]],np.zeros((4,3))),'native boundary COM/velocity changed')
     for k in range(i,j+1):
@@ -102,11 +154,13 @@ def model(C,A,H,patches,i,j,hz,mass,length):
         mw=moment+np.cross(cc[idx]-origin,gravity);Mworld.append(mw)
         if k not in cones:need(np.max(np.abs(torque))<=1e-9 and np.max(np.abs(acc+[0,PT.G,0]))<=1e-5,'candidate free-flight contains fictitious force/moment')
         rows.append(dict(i=k,COM_m=cc[idx].tolist(),force_N=force.tolist(),moment_about_COM_Nm=torque.tolist(),delta_COM_m=(cc[idx]-C[k]).tolist(),delta_force_N=(force-F[k]).tolist(),delta_moment_about_COM_Nm=(torque-H[k]).tolist(),max_model_pressure_cap_fraction=pressure_utilization,max_model_group_normal_cap_fraction=capacity_utilization,support='FINITE_CALIBRATED_BILATERAL' if k in cones else 'SOURCE_EXACT_FREE_FLIGHT'))
+    if reach is not None:
+        outside=float(max(0.,np.linalg.norm(cc[1:-1]-reach[0][i:j+1],axis=1).max()-reach[1]));need(outside<=1e-9,'candidate is outside independently verified complete actual reach sphere');common.update(max_reach_sphere_numerical_residual_m=outside,required_solver_DOFs=['actual inverse upper-body joint trajectory with fixed pelvis/legs and unchanged source anchors; full calibrated angular/pressure and F3 replay'])
     residual=np.sum(np.array(Mworld)-T[i:j+1],axis=0)*dt
     need(np.max(np.abs(residual))<=1e-5,'whole-jump source boundary angular impulse differs')
-    return dict(**common,status='NECESSARY_DYNAMIC_TARGET_FEASIBLE_IK_AND_PHYSICS_HELD',objective_normalized_linf=optimum,minimum_normalized_COM_linf_among_primary_optima=float(x[u]),endpoint_COM_position_and_velocity_preserved=True,angular_impulse_residual_Nms=residual.tolist(),peak_COM_correction_m=float(np.linalg.norm(Z/factor,axis=1).max()),peak_force_correction_N=float(max(np.linalg.norm(r['delta_force_N']) for r in rows)),peak_moment_correction_Nm=float(max(np.linalg.norm(r['delta_moment_about_COM_Nm']) for r in rows)),rows=rows)
+    return dict(**common,status='NECESSARY_DYNAMIC_TARGET_FEASIBLE_IK_AND_PHYSICS_HELD',objective_normalized_linf=float(x[t]) if reach is not None else optimum,minimum_normalized_COM_linf_among_primary_optima=float(x[u]),endpoint_COM_position_and_velocity_preserved=True,angular_impulse_residual_Nms=residual.tolist(),peak_COM_correction_m=float(np.linalg.norm(Z/factor,axis=1).max()),peak_force_correction_N=float(max(np.linalg.norm(r['delta_force_N']) for r in rows)),peak_moment_correction_Nm=float(max(np.linalg.norm(r['delta_moment_about_COM_Nm']) for r in rows)),rows=rows)
 
-def propose(S,M,order,cals,base):
+def propose(S,M,order,cals,base,*,upper_only=False):
     from gates import temporal as T,support as F
     # Original full GJF exact native/source scope independently replayed.
     baseline=GJF.numeric(S,M,order,cals,base);N=T.Motion(M,base);K=F.Contacts(N);surfs={x.id:x for x in K.good};results={}
@@ -135,5 +189,10 @@ def propose(S,M,order,cals,base):
         # Use actual source skeleton length scale only for a dimensionless
         # optimization objective, never a physical acceptance threshold.
         length=float(np.linalg.norm(N.joint(who,'pelvis')[i]-N.joint(who,'Lankle')[i]))
-        results[aid]=model(C,A,H,patches,i,j,N.hz,mass,length)
-    return dict(format=FORMAT+'-bundle',source_model_sha256=GD.sha(baseline),motion_semantic_sha256=baseline['motion_semantic_sha256'],source_recipe_sha256=baseline['recipe_sha256'],jumps=results,physical_force_approved=False,production_release=False)
+        reach=None
+        if upper_only:
+            from motion import grounded_jump_inverse_bounds as IB
+            center,radius,*_=IB.envelope(N,cal['body_parcels'],who);serialization=2*np.sqrt(3)*float(N.q)
+            reach=(center,radius,serialization)
+        results[aid]=model(C,A,H,patches,i,j,N.hz,mass,length,reachable=reach)
+    return dict(format=FORMAT+'-bundle',source_model_sha256=GD.sha(baseline),motion_semantic_sha256=baseline['motion_semantic_sha256'],source_recipe_sha256=baseline['recipe_sha256'],upper_only=upper_only,jumps=results,physical_force_approved=False,production_release=False)
