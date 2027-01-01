@@ -76,11 +76,11 @@ def piecewise(vals):
 
 # Exact action mapping to actor-state vocabulary; never map unknown to idle.
 VERB={k:k for k in ACT.ACTIONS}
-VERB.update(sit='sit_down',nod='gesture',wait='idle',breathe='rest',step='walk',rise='recover',notice='look',take='grip',give='release',drop='release',hold='grip')
+VERB.update(jump='grounded_jump',sit='sit_down',nod='gesture',wait='idle',breathe='rest',step='walk',rise='recover',notice='look',take='grip',give='release',drop='release',hold='grip')
 EVENT={'gust':'wind','calm':'wind','thunder':'sound','rain':'environment','snow':'environment','darken':'environment',
        'speak':'dialogue','say':'dialogue','shout':'dialogue','fall':'fall','jump':'jump','land':'impact','turn':'turn',
        'enter':'enter','leave':'leave'}
-BEHAVIOR={'walk':'move','run':'move','step':'move','recover':'move','reach':'move','fall':'fall','turn':'turn','look':'turn','notice':'turn','stop':'stop'}
+BEHAVIOR={'jump':'move','walk':'move','run':'move','step':'move','recover':'move','reach':'move','fall':'fall','turn':'turn','look':'turn','notice':'turn','stop':'stop'}
 
 def static_prop_point(stage,motion,clock,target,native_states):
     """Use the exact same base/support and height interpretation as the
@@ -139,12 +139,15 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
     # transport request aliases; no generic lift/place or locomotion guess.
     want_requests={aid for aid,a in acts.items() if a['actor'] in C and (a['verb'] in ST.VERB or aid in support_roles['transport'])}
     need(set(rq)==want_requests,'stage motion request inventory differs from supported plan actions')
-    elevated={}
+    elevated={};jumps={}
     for k,r in rq.items():
         wanted=support_roles['transport'].get(k,ST.VERB.get(acts[k]['verb']))
         if r['verb']=='elevated_step':
             from motion import elevated_step as ES
             phases=ES.source(P,acts[k],r['params']['elevated_step']);need(r['phases']=={n:[f(v) for v in span] for n,span in phases.items()},'elevated step source timing differs');wanted='elevated_step';elevated[k]=r
+        if r['verb']=='grounded_jump':
+            from motion import grounded_jump as GJ
+            phases=GJ.source(P,acts[k],r['params']['grounded_jump']);need(r['phases']=={n:[f(v) for v in span] for n,span in phases.items()},'stationary jump exact source timing differs');jumps[k]=r
         need(k in acts and r['actor']==acts[k]['actor'] and r['verb']==wanted and r['i']==[f(v) for v in tim[k]['f']],'stage request not exact plan action window')
     if M is not None:
         need(MotionClock.from_motion(M)==clock and M.get('basis')=='rh-yup-m','motion clock/basis differs')
@@ -158,6 +161,12 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
         need(len(exact)==len(held)==1,'actual one-foot elevation contact and opposite support lifecycle differ')
         w=M.get('solver',{}).get('elevated_step_witness',{}).get(k,{})
         need(w.get('status')=='PROVISIONAL_NUMERIC_WRENCH' and w.get('production_eligible') is False and w.get('landing_i')==land,'native elevated material/load witness absent')
+    for k,r in jumps.items():
+        need(M is not None,'actual native stationary jump unavailable');q=r['params']['grounded_jump'];take,land=r['phases']['flight'];w=M.get('solver',{}).get('grounded_jump_witness',{}).get(k,{})
+        need(w.get('status')=='PROVISIONAL_NUMERIC_JUMP' and w.get('production_eligible') is False and w.get('takeoff_i')==take and w.get('landing_i')==land,'native grounded jump witness absent or differs')
+        for side in 'LR':
+            rows=[c for c in M.get('contacts',[]) if c.get('mode')=='plant' and c.get('a',{}).get('actor')==q['actor'] and c['a'].get('patch')==side+'sole' and c.get('b',{}).get('surface')==q['surface']]
+            need(any(c['i']['hold'][1]==take for c in rows) and any(c['i']['hold'][0]==land for c in rows),'actual two-foot jump contact lifecycle differs')
     unresolved=[];events=[];obligations=[]
     def un(lane,who,why,i=None):
         r=dict(lane=lane,entity=who,why=why,i=i)
@@ -316,6 +325,8 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             elif posture=='seated':un('actor',w,'seated source posture needs actual native calibrated seat support');states.append(None);continue
             if a and a['id'] in elevated:
                 step=elevated[a['id']];lift,land=step['phases']['swing'];posture='moving' if lift<=k<land else 'standing'
+            if a and a['id'] in jumps:
+                j=jumps[a['id']];posture='moving' if j['i'][0]<=k<j['i'][1] else 'standing'
             if verb is None or posture not in ACT.POSTURES:un('actor',w,'unsupported action/posture');states.append(None);continue
             att=d['attention']
             target=row.get('attention')

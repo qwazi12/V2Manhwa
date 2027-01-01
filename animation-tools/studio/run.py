@@ -1413,6 +1413,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         far=above(list(dict.fromkeys([*ins,*guards]))); selected=data_above(ins); kinds={m.d['artifacts'][i]['kind'] for i in selected}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found,trusted_construction=trusted_construction,guards=guards,guarded_worker=guarded_worker)
         from motion import elevated_step_record as ESTEP
         more+=ESTEP.production_hold(m,selected,makes)
+        from motion import grounded_jump_record as GJUMP
+        more+=GJUMP.production_hold(m,selected,makes)
         from motion import native_turn_authority as NTSA
         more+=NTSA.production_hold(m,selected,makes)
         if set(makes)&set(POL['picture']) and not kinds&{'bake','motion'}: more.append(dict(code='NO MOVEMENT',artifact='project',gate=None,detail='this stage makes pictures of a film and no movement is on record among what it is made from'))

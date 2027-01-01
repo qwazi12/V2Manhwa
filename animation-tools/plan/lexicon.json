@@ -1841,6 +1841,9 @@
    "down",
    "again"
   ],
+  "jump": [
+   "up"
+  ],
   "crouch": [
    "on",
    "down",

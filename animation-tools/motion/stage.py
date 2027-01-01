@@ -28,7 +28,7 @@ POSTURES = ('standing', 'crouching','sitting')
 SIZES = ('extreme close-up', 'insert', 'close-up', 'medium', 'over-shoulder', 'full', 'wide', 'extreme wide'); ANGLES = ('eye', 'high', 'low')
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 # plan-2 verb -> the action of this engine. General body verbs only; a verb with no entry is listed as unresolved, never guessed.
-VERB = dict(walk='walk', run='run', stop='stop', step='plant', brace='brace', crouch='crouch', sit='sit_down', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
+VERB = dict(jump='grounded_jump',walk='walk', run='run', stop='stop', step='plant', brace='brace', crouch='crouch', sit='sit_down', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
             pull='pull', release='release', carry='carry', look='look', notice='look', nod='nod', turn='turn', wait='idle', breathe='idle', give='give', offer='give', take='grab', drop='release')
 
 
@@ -119,6 +119,12 @@ def problems(stage, verbs=()):
                 q=r['params']['elevated_step'];ES.validate(q);ES.prism(stage,q)
                 if q['plan_sha256']!=stage['source']['plan_sha256'] or q['action']!=r['id'] or q['actor']!=r['actor']:P.append(f"request {r['id']}: stale/foreign elevated step source")
             except (ValueError,KeyError,TypeError,StopIteration,ArithmeticError):P.append(f"request {r['id']}: missing exact calibrated elevated step geometry")
+        if r.get('verb')=='grounded_jump':
+            from motion import grounded_jump as GJ
+            try:
+                q=r['params']['grounded_jump'];GJ.validate(q)
+                if q['plan_sha256']!=stage['source']['plan_sha256'] or q['action']!=r['id'] or q['actor']!=r['actor'] or q['surface'] not in surfaces:P.append(f"request {r['id']}: stale/foreign stationary jump")
+            except (ValueError,KeyError,TypeError):P.append(f"request {r['id']}: missing exact stationary jump calibration")
         if r.get('verb')=='crouch':
             from motion import grounded_crouch as GC
             try:
@@ -537,6 +543,12 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
                 if set(params)!={'elevated_step'} or extra.get('target') is not None or part is not None or engine_phases:raise ValueError('elevated step permits only calibrated source-bound foot and target support geometry')
                 f=ES.source(plan,a,params['elevated_step']);engine_phases={k:[at(v[0]),at(v[1])] for k,v in f.items()}
             except (ValueError,KeyError,TypeError,StopIteration) as e:un.append(dict(field=f"requests.{a['id']}.elevated_step",why=str(e)))
+        if engine=='grounded_jump':
+            try:
+                from motion import grounded_jump as GJ
+                if set(params)!={'grounded_jump'} or extra.get('target') is not None or part is not None or engine_phases:raise ValueError('jump permits exact stationary calibration only')
+                f=GJ.source(plan,a,params['grounded_jump']);engine_phases={k:[at(v[0]),at(v[1])] for k,v in f.items()}
+            except (ValueError,KeyError,TypeError,StopIteration) as exc:un.append(dict(field=f"requests.{a['id']}.grounded_jump",why=str(exc)))
         if engine=='crouch':
             try:
                 from motion import grounded_crouch as GC

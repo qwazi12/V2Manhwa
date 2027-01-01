@@ -438,6 +438,11 @@ class Solver:
                         # discarding the high-clearance mid-flight trajectory.
                         eps=.035; profile*=q*(1-q)/((q+eps)*(1-q+eps))*((.5+eps)/.5)**2
                     pos[k] += UP*lift*profile[:,None]
+                    if nx.get('jump_swing'):
+                        # Vertical, same-place foot path; bounded smooth knee
+                        # flexion. Actual COM ballistic and support are judged
+                        # independently after physical FK.
+                        T=(nx['a']-st['b'])/hz;peak=G*T*T/8+.025*M['leg'];pos[k]=p0+UP*peak*profile[:,None]
                     if nx.get('elevated_swing'):
                         # Lift clear before traversing the independently
                         # calibrated solid edge; then lower at the target.
@@ -504,11 +509,12 @@ class Solver:
             return v,push
         for i,(a,b,v0,v1,ya,yb) in enumerate(ends):
             prev=ends[i-1] if i else None
-            wa=prev[1] if prev and a-prev[1]<=2*S else max(0,a-S)
+            S0=getattr(B,'jump_transition',{}).get((a,b),S)
+            wa=prev[1] if prev and a-prev[1]<=2*S else max(0,a-S0)
             bv,bp=(prev[3],0.) if prev and wa==prev[1] else base_boundary(wa)
             bridge(wa,a,bv,v0,float(Y[wa]),ya,bp,0.)
             if i+1==len(ends) or ends[i+1][0]-b>2*S:
-                wb=min(n-1,b+S)
+                wb=min(n-1,b+S0)
                 bv,bp=base_boundary(wb)
                 bridge(b,wb,v1,bv,yb,float(Y[wb]),0.,bp)
         acc = np.zeros(n); acc[1:-1] = (Y[2:] - 2 * Y[1:-1] + Y[:-2]) * hz * hz; push = G + acc
@@ -1392,7 +1398,7 @@ def solve(stage, skeletons):
                 for a,P in S.people.items():
                     if MR.requests_for(stage,a):M['skeletons'][a]['character']=P.sk.character
                 M['solver']['moving_respiration_witness']=MR.measure(stage,M,{a:P.path.read_bytes() for a,P in S.people.items()})
-            hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step'}
+            hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step','grounded_jump'}
             if moving or any(r['verb'] in hard or r['verb']=='hold_prop' for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
@@ -1432,6 +1438,10 @@ def solve(stage, skeletons):
                                 actual.append(dict(planned=[a,b],measured=[x,y],vertical_mps2=float(vy),side_mps2=float(side),gate_uncertainty_mps2=float(uncertainty)))
                             witnesses[who]=actual
                         M['solver']['airborne_run_witness']=witnesses
+                    if any(r['verb']=='grounded_jump' for r in stage['requests']):
+                        from motion import grounded_jump as GJ
+                        try:M['solver']['grounded_jump_witness']=GJ.measure(M,stage,root)
+                        except ValueError as e:raise Refused(None,'actual stationary jump refused: '+str(e))
                     if any(r['verb']=='elevated_step' for r in stage['requests']):
                         from motion import elevated_step as ES
                         try:M['solver']['elevated_step_witness']=ES.force(M,stage,root)
