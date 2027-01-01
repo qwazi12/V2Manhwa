@@ -108,6 +108,9 @@ class Tests(unittest.TestCase):
         af=f.home/'audio-intent.json';af.write_bytes(W.canon(intent()));aid='audio-intent:audio-intent'
         P['stages'].append(dict(id='intent',department='planning',kind='audio-intent',files=[str(af)],assets={str(af):{'sha256':W.sha(af.read_bytes()),'is':'disposable source treatment choice metadata only'}}))
         P['stages'].append(dict(id='plan',department='planning',needs=['source','first','second','register','review','source-normalization','reading-normalization'],inputs=[ids['source'],SN.SOURCE,SN.READING,*[ids[i] for i in ('first','second','register','review')]],run=['{py}','studio/source_normalization.py','compile-plan'],makes=[dict(id='plan',kind='plan-2',path='plan.json')]))
+        selected=['plan',SN.SOURCE,SN.READING,aid];o=SP.declaration(SP.KIND,'performance');t=SP.declaration(SP.TREAT,'treatment')
+        P['stages'].append(dict(id='performance-stage',department='planning',needs=['plan','source-normalization','reading-normalization','intent'],run=['{py}',SP.WORKER,SP.KIND],inputs=selected,makes=[o],diagnostic=False))
+        P['stages'].append(dict(id='treatment-stage',department='motion',needs=['plan','source-normalization','reading-normalization','intent','performance-stage'],run=['{py}',SP.WORKER,SP.TREAT],inputs=[*selected,'performance'],makes=[t],diagnostic=True))
         p.write_bytes(W.canon(P));out=f.home/'out'
         with patch.object(MF.SG,'TRUST',Path(f.trust)):
             RUN.run(p,out,quiet=True);m=Manifest(out/'manifest.json',project=P['name'],trust=f.trust);self.assertNotIn('plan',m.d['artifacts']);attach_accountability(p,m,f.people);P=json.loads(p.read_bytes());m.source(P['source']['origin'],True,by=f.people['owner']);r,_=RUN.run(p,out,quiet=True)
@@ -118,13 +121,15 @@ class Tests(unittest.TestCase):
         reviews=[(x['rule'],x['entity'],x.get('observed')) for x in v['evidence'] if x['verdict']=='NEEDS REVIEW']
         print('actual source performance plan',v['verdict'],reviews,flush=True);self.assertEqual(v['verdict'],'PASS',reviews)
         self.assertFalse(m.d['artifacts']['plan']['draft'])
-        selected=['plan',SN.SOURCE,SN.READING,aid];o=SP.declaration(SP.KIND,'performance')
-        P['stages'].append(dict(id='performance-stage',run=['{py}',SP.WORKER,SP.KIND],inputs=selected,makes=[o],diagnostic=False))
-        folder=m.root/'.staging'/('fixture-'+str(os.getpid()))/'performance-1';folder.mkdir(parents=True)
-        SP.stage_metadata(m,ROOT,P,selected,[],folder,o,mode=SP.KIND,code_only=False)
-        raw=(folder/o['path']).read_bytes();path=m.root/'performance.json';path.write_bytes(raw);m.register('performance',SP.KIND,path.name,parents=selected,draft=False)
-        findings=SP.gate(GS.Ctx(ROOT,P,path,m=m,id='performance'));self.assertEqual([v['verdict'] for v in findings],['PASS'],findings)
-        d=json.loads(raw);self.assertEqual(d['obligations']['events'][0]['source_addressees'],['aother']);self.assertEqual(d['obligations']['events'][0]['reactions'][0]['response_verb'],'nod')
+        print('actual composed performance stages',[(k, states[k]) for k in ('performance-stage','treatment-stage')],flush=True)
+        for k in ('performance-stage','treatment-stage'):
+            self.assertIn(states[k]['state'],('RAN','CURRENT'),states[k])
+        raw=m.file('performance').read_bytes();d=json.loads(raw);self.assertEqual(d['obligations']['events'][0]['source_addressees'],['aother']);self.assertEqual(d['obligations']['events'][0]['reactions'][0]['response_verb'],'nod')
+        rows=m.verdict('treatment','source-treatment',SP.T_RULES)['evidence'];self.assertEqual({r['rule']:r['verdict'] for r in rows},{'SPT-01':'PASS','SPT-02':'NEEDS REVIEW'},rows)
+        self.assertTrue(m.d['artifacts']['treatment']['draft']);self.assertFalse(json.loads(m.file('treatment').read_bytes())['source_only_no_lip_policy'])
+        for label,pa,guards in [('omit-source',[i for i in selected if i!=SN.SOURCE]+['performance'],[]),('guard-source',[i for i in selected if i!=SN.SOURCE]+['performance'],[SN.SOURCE])]:
+            q=out/(label+'.json');q.write_bytes(m.file('treatment').read_bytes());m.register(label,SP.TREAT,q.name,parents=pa,guard_parents=guards,draft=True)
+            self.assertEqual(GS.run_gates(m,label,POLICY,GS.Ctx(ROOT,P,q,m=m,id=label))['source-treatment'],'FAIL')
         # Guard-only source reading cannot provide the independent exact role.
         bad=m.root/'wrong-performance.json';bad.write_bytes(raw);m.register('wrong-performance',SP.KIND,bad.name,parents=[i for i in selected if i!=SN.READING],guard_parents=[SN.READING],draft=False)
         self.assertEqual(SP.gate(GS.Ctx(ROOT,P,bad,m=m,id='wrong-performance'))[0]['verdict'],'FAIL')
