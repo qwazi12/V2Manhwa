@@ -15,6 +15,7 @@ from finish import production_cel_worker as CW
 class Controls(unittest.TestCase):
     def test_exact_paired_native_generated_roles_and_45_slots(self):
         q=P.requirements('typed-text','wordless',['hero','friend'],[24,48,60],character_mode='native-generated')
+        self.assertEqual(q['reader-work-orders'].direct,('source','source-normalized','reader-roster'));self.assertIn('reader-work-orders',q['reading-comparison'].direct);self.assertIn('reader-work-orders',q['plan'].direct);self.assertEqual(dict(q['reading-comparison'].exact_parent_kinds)['reader-work-orders'],1)
         self.assertEqual(len(NC.pose_slots()),45)
         self.assertEqual(len([i for i in q if i.startswith('pose-evidence@')]),90)
         self.assertEqual(q['character-sheet@hero'].mode,'production')

@@ -174,11 +174,12 @@ def create(spec_bytes,spec_sha256,home):
     elif src['format']=='chapter-package':hold('chapter-source','no independently registered current source replay spec and original bytes')
     sdeps=[sr['stage']]+([source_replay] if source_replay else [])
     stage('source-normalization','intake',sdeps,['studio/source_normalization.py','normalize-source'],[output('story-source','story-source','story-source.json')]);stages[-1]['inputs']=[sr['id']]+(['chapter-source-record'] if source_replay else [])
+    work_order_stage=None
     if s.get('reader_roster') is not None:
         from studio import reader_work_orders as RO
         rr=source_stage('reader-roster',s['reader_roster']);RO.roster(W.exact_json(raws[rr['id']],'explicit reader roster'));need(q is None or source_replay,'chapter work orders require current exact original source replay')
         deps=[sr['stage'],'source-normalization',rr['stage']]+([source_replay] if q is not None else [])
-        stage(RO.KIND,'intake',deps,['studio/source_normalization.py',RO.KIND],[output(RO.KIND,RO.KIND,RO.PATH)]);stages[-1]['inputs']=[sr['id'],'story-source',rr['id']]+(['chapter-source-record'] if q is not None else [])
+        stage(RO.KIND,'intake',deps,['studio/source_normalization.py',RO.KIND],[output(RO.KIND,RO.KIND,RO.PATH)]);work_order_stage=RO.KIND;stages[-1]['inputs']=[sr['id'],'story-source',rr['id']]+(['chapter-source-record'] if q is not None else [])
         hold('reader-work-orders','current signed source scope and separately accountable reader dispatch/returns/review required; no provider invoked')
     pair=None;pairrefs=[];reviewref=None;attestref=None
     if s.get('reader_pair') is not None:
@@ -194,7 +195,7 @@ def create(spec_bytes,spec_sha256,home):
         comparison=RD.compare(text,pair['responses'],pair['register'],review=pair.get('review'),chapter_request=q)
         flags=['studio/source_normalization.py','--inputs','{inputs}','--source',sr['id'],'--normalize','story-source','--reader',pairrefs[0]['id'],'--reader',pairrefs[1]['id'],'--register',pairrefs[2]['id'],'--output','{stage}/reading-normalization','--diagnostic']
         if reviewref:flags+=['--review',reviewref['id']]
-        stage('reading-normalization','planning',[sr['stage'],'source-normalization',*[r['stage'] for r in pairrefs]]+([reviewref['stage']] if reviewref else [])+([attestref['stage']] if attestref else []),['studio/source_normalization.py','normalize-reading'],[output('story-reading','story-reading','story-reading.json')]);stages[-1]['inputs']=[sr['id'],'story-source',*[r['id'] for r in pairrefs]]+([reviewref['id']] if reviewref else [])+([attestref['id']] if attestref else [])
+        stage('reading-normalization','planning',[sr['stage'],'source-normalization',*[r['stage'] for r in pairrefs]]+([reviewref['stage']] if reviewref else [])+([attestref['stage']] if attestref else [])+([work_order_stage] if work_order_stage else []),['studio/source_normalization.py','normalize-reading'],[output('story-reading','story-reading','story-reading.json')]);stages[-1]['inputs']=[sr['id'],'story-source',*[r['id'] for r in pairrefs]]+([reviewref['id']] if reviewref else [])+([attestref['id']] if attestref else [])+([work_order_stage] if work_order_stage else [])
         if not attestref:hold('reader-accountability','production requires two separate enrolled reader signatures and independent reviewer over exact registered project/source scope')
         if comparison['reading']['unresolved'] or comparison['disagreements'] or comparison['ungrounded']:hold('reading','independent reading remains unresolved')
     else:
@@ -218,8 +219,8 @@ def create(spec_bytes,spec_sha256,home):
         # Never register this prediction as a supplied plan candidate.
         raw=W.canon(plan,ascii=False)+b'\n';pr=dict(id='compiled-plan-prediction',sha256=sha(raw));raws[pr['id']]=raw
         pstage='original-plan' if s.get('retime_narration') is True else 'plan';plan_path='{out}/plan.json'
-        deps=[sr['stage'],'source-normalization','reading-normalization',*[r['stage'] for r in pairrefs]]+([reviewref['stage']] if reviewref else [])+([attestref['stage']] if attestref else [])+([source_replay,'series-research'] if q is not None else [])
-        selected=[sr['id'],'story-source','story-reading',*[r['id'] for r in pairrefs]]+([reviewref['id']] if reviewref else [])+([attestref['id']] if attestref else [])+(['chapter-source-record','series-research'] if q is not None else [])
+        deps=[sr['stage'],'source-normalization','reading-normalization',*[r['stage'] for r in pairrefs]]+([reviewref['stage']] if reviewref else [])+([attestref['stage']] if attestref else [])+([work_order_stage] if work_order_stage else [])+([source_replay,'series-research'] if q is not None else [])
+        selected=[sr['id'],'story-source','story-reading',*[r['id'] for r in pairrefs]]+([reviewref['id']] if reviewref else [])+([attestref['id']] if attestref else [])+([work_order_stage] if work_order_stage else [])+(['chapter-source-record','series-research'] if q is not None else [])
         stage(pstage,'planning',deps,['studio/source_normalization.py','compile-plan'],[output(pstage,'plan-2','plan.json')]);stages[-1]['inputs']=selected
         hold('plan-review','compiled source plan remains diagnostic; independent source approval and physical/visual checks separate')
     elif s.get('plan') is None:hold('plan','no sealed single-world plan-2; native metric chain remains held')

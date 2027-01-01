@@ -27,7 +27,7 @@ def pin(m,i):
     a=m.d['artifacts'].get(i);need(a and a['kind']=='data' and not a['draft'] and not dependency_refs(a),'raw non-draft independently supplied root data required: '+str(i))
     p=m.file(i);need(p.is_file() and not p.is_symlink() and W.sha(p.read_bytes())==a['sha256'] and record_fingerprint(a)==a['fp'],'changed registered raw evidence '+i)
     return dict(id=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
-def context(m,source,register,readers,review):
+def context(m,source,register,readers,review,work_order=None):
     ids=[source,register,*readers,review];need(len(readers)==2 and len(set(ids))==5,'exact distinct raw source, register, reader pair and review')
     r=[]
     for i in readers:
@@ -36,7 +36,21 @@ def context(m,source,register,readers,review):
         r.append(dict(input=p,name=name))
     need(len({principal_identity(x['name']) for x in r})==2,'reader names are aliases, not distinct')
     doc=W.exact_json(m.file(review).read_bytes(),'exact semantic review');s=doc.get('signed');need(doc.get('format')=='reading-review-1' and isinstance(s,dict) and PRINCIPAL.fullmatch(str(s.get('by',''))),'exact signed semantic reviewer required')
-    return dict(scope=scope(m),source=pin(m,source),register=pin(m,register),review=pin(m,review)),sorted(r,key=lambda a:a['input']['id']),s
+    C=dict(scope=scope(m),source=pin(m,source),register=pin(m,register),review=pin(m,review))
+    if work_order is not None:
+        from manifest import record_fingerprint
+        from studio import reader_work_orders as RO
+        a=m.d['artifacts'].get(work_order);need(a and a['kind']==RO.KIND and a.get('draft') is False,'exact current non-draft registered reader work order required')
+        p=m.file(work_order);need(p.is_file() and not p.is_symlink() and W.sha(p.read_bytes())==a['sha256'] and record_fingerprint(a)==a['fp'],'changed exact registered work order')
+        d=W.exact_json(p.read_bytes(),'current work orders');need(d.get('scope')==C['scope'] and d.get('source')==dict(**C['source'],kind='data') and d.get('format')==RO.RULES and d.get('provider_authorized') is False and d.get('blind_timing_proved') is False and d.get('accountability_recorded') is False,'foreign or improperly approved work order source scope')
+        q=d['request'];chapter=q if d['source_mode']=='chapter-package' else None
+        from series.source_text import source_text
+        text,expected=source_text(m.file(source).read_bytes(),d['source_mode']);need(q==(expected if expected is not None else RD.request(text)),'work order request differs from exact registered original source')
+        jobs=d['jobs'];need(type(jobs) is list and len(jobs)==2 and {j['reader'] for j in jobs}=={x['name'] for x in r},'work order reader identity differs from returned raw pair')
+        for row in r:
+            j=next(j for j in jobs if j['reader']==row['name']);doc=RD.load(m.file(row['input']['id']).read_bytes(),text,chapter_request=chapter);need(doc['reader']==j['reader'] and doc['kind']==j['kind'] and doc['recorded_as']=='live' and W.sha(RO.payload(d,j['id']))==d['request_sha256'],'raw result differs from exact addressed reader work order');row.update(job_id=j['id'],request_sha256=d['request_sha256'])
+        C['work_order']=dict(id=work_order,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
+    return C,sorted(r,key=lambda a:a['input']['id']),s
 
 def facts(C,row,stamp,review_rows=None):
     # Bind an accountable receipt to its exact project and exact registered
@@ -49,12 +63,12 @@ def facts(C,row,stamp,review_rows=None):
 def stamp(signer,make):
     z=dict(by=signer.principal,key_id=signer.id,event=uuid.uuid4().hex,time=datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00','Z'))
     return dict(z,sig=signer.sign(SG.canon(make(z))))
-def create(m,source,register,readers,review,reader_signers,review_signer):
+def create(m,source,register,readers,review,reader_signers,review_signer,*,work_order=None):
     """Explicit signing helper with separately supplied authorized signers.
     It never creates keys, enrolls roles, signs source permission, or invokes
     any provider. Actual worker only uses verify, not this helper.
     """
-    C,rows,semantic=context(m,source,register,readers,review);need(len(reader_signers)==2,'two separate accountable signers required');sign={s.principal:s for s in reader_signers}
+    C,rows,semantic=context(m,source,register,readers,review,work_order);need(len(reader_signers)==2,'two separate accountable signers required');sign={s.principal:s for s in reader_signers}
     need(set(sign)=={x['name'] for x in rows},'signer principal must exactly match raw reading identity')
     RR=[dict(**r,signed=stamp(sign[r['name']],lambda z:facts(C,r,z))) for r in rows];q=dict(name=semantic['by']);need(review_signer.principal==q['name'] and review_signer.id==semantic['key_id'],'accountable reviewer must be exact same owner of semantic review key')
     return dict(format=FORMAT,**C,readers=RR,reviewer=dict(**q,signed=stamp(review_signer,lambda z:facts(C,q,z,RR))))
@@ -64,8 +78,8 @@ def signed(s):
     except (ValueError,OverflowError):raise ValueError('malformed accountable timestamp')
     return s
 
-def verify(m,bundle,source,register,readers,review,*,ledger):
-    C,rows,sem=context(m,source,register,readers,review)
+def verify(m,bundle,source,register,readers,review,*,ledger,work_order=None):
+    C,rows,sem=context(m,source,register,readers,review,work_order)
     need(type(bundle) is dict and set(bundle)=={'format',*C,'readers','reviewer'} and bundle['format']==FORMAT and all(bundle[k]==v for k,v in C.items()),'foreign, stale or malformed reading accountability scope')
     RR=bundle['readers'];need(type(RR) is list and len(RR)==2,'exact two reader attestations required')
     seen={};events=set();keys=set();names=set()
@@ -77,7 +91,7 @@ def verify(m,bundle,source,register,readers,review,*,ledger):
         why=SG.counts(F,z['sig'],m.trust,role,seen);need(not why,why)
         events.add(z['event']);keys.add(z['key_id']);names.add(principal_identity(z['by']))
     for r,want in zip(RR,rows):
-        need(type(r) is dict and set(r)=={'input','name','signed'} and {k:r[k] for k in want}==want,'reader attestation raw artifact identity/version/hash changed')
+        need(type(r) is dict and set(r)==set(want)|{'signed'} and {k:r[k] for k in want}==want,'reader attestation raw artifact identity/version/hash changed')
         z=signed(r['signed']);need(z['by']==r['name'],'reader signature principal differs from response name')
         check(facts(C,want,z),z,'reader')
     q=bundle['reviewer'];want=dict(name=sem['by']);need(type(q) is dict and set(q)=={'name','signed'} and q['name']==want['name'],'reviewer identity changed')

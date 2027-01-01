@@ -73,16 +73,31 @@ def _review(m,src,R,ledger=None):
     if ledger is not None:
         why=SG.counts(facts,stamp.get('sig'),m.trust,'reviewer',ledger);need(not why,why)
     return True
+def selected_work_orders(project,artifacts,E,norm):
+    from studio import reader_work_orders as RO
+    orders=[i for i,x in E.items() if x['kind']==RO.KIND]
+    # A selected work-order route is not optional once an exact current set
+    # exists for this version of the normalized source. Old work-order records
+    # for another source/version do not silently force unrelated jobs.
+    want=dict(id=norm,version=E[norm]['version'],fp=E[norm]['fingerprint'],sha256=E[norm]['sha256'])
+    declared=[o['id'] for st in project.get('stages',[]) if st.get('run')==['{py}','studio/source_normalization.py',RO.KIND] and norm in st.get('inputs',[]) for o in st.get('makes',[]) if o.get('kind')==RO.KIND]
+    matching=[i for i,a in artifacts.items() if a['kind']==RO.KIND and want in a['parents']]
+    need(len(orders)<=1 and (not (matching or declared) or len(orders)==1) and (not orders or orders[0] in matching) and (not declared or len(declared)==1 and orders==declared),'exact declared reader work order must be directly selected; omitted, guard-only, ambiguous or foreign job scope')
+    return orders
 def _reading_proof(c,m,E,*,diagnostic):
     n=[i for i,x in E.items() if x['kind']==SOURCE];need(len(n)==1,'exact one normalized source')
     norm=n[0];need(diagnostic or not E[norm]['draft'],'production reading cannot use draft normalized source')
     source_entries=_rows(m,_direct(m,norm));rid,src=_source_proof(c,m,source_entries,diagnostic=diagnostic)
     need(rid in E and E[rid]['kind']=='data','exact original raw source must be independently selected')
     need(W.exact_json(read(E,norm),'normalized source')==src,'normalized source not from exact current original source')
-    from studio import reader_attestation as RA
+    from studio import reader_attestation as RA,reader_work_orders as RO
+    orders=selected_work_orders(c.project,m.d['artifacts'],E,norm)
+    if orders:
+        from gateset import Ctx
+        F=RO.gate(Ctx(c.root,c.project,m.file(orders[0]),m=m,id=orders[0]));need(F and all(f['verdict']=='PASS' for f in F),'selected exact current reader work order failed replay');need(diagnostic or not E[orders[0]]['draft'],'production reading cannot use diagnostic work order')
     readers=[];reg=[];review=[];attest=[]
     for i,x in E.items():
-        if i in (norm,rid) or x['kind']=='code':continue
+        if i in (norm,rid,*orders) or x['kind']=='code':continue
         need(x['kind']=='data','foreign reader role');v=W.exact_json(read(E,i),'reader or register/review');fmt=v.get('format') if isinstance(v,dict) else None
         if fmt==RD.FORMAT:readers.append(i)
         elif fmt==RD.REGISTER:reg.append(i)
@@ -94,7 +109,7 @@ def _reading_proof(c,m,E,*,diagnostic):
     if not diagnostic:
         need(len(review)==len(attest)==1,'production independent reader accountability signatures and review required')
         ledger=dict(c.m.ledger());current=m.ledger();need(all(ledger.get(e,h)==h for e,h in current.items()),'current signed event replay ledger conflicts with caller snapshot');ledger.update(current);_review(m,src,R,ledger)
-        RA.verify(m,W.exact_json(read(E,attest[0]),'reader accountability'),rid,reg[0],readers,review[0],ledger=ledger)
+        RA.verify(m,W.exact_json(read(E,attest[0]),'reader accountability'),rid,reg[0],readers,review[0],ledger=ledger,work_order=orders[0] if orders else None)
         c.m.ledger().update(ledger)
     return src,R
 
