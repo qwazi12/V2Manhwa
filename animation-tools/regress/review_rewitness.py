@@ -22,8 +22,7 @@ class Tests(unittest.TestCase):
         for j,name in enumerate(('grey3d/run_table.json','plan/actions.json','plan/camera.json','plan/lexicon.json','world/anatomical_segment_model_v1.json')):
             p=ROOT/name;self.assertTrue(p.is_file(),p);i=LN.source_id(p,home)
             src.append(dict(id='static-'+str(j),department='intake',kind='data',files=[str(p)],assets={str(p):{'sha256':MG.AC.sha(p.read_bytes()),'is':'exact imported static source guard'}}));static.append(i)
-        self.guard=home/'extra-guard.json';self.guard.write_text('{"test":1}');static.append(LN.source_id(self.guard,home.resolve()))
-        src.append(dict(id='static-extra',department='intake',kind='data',files=[str(self.guard)],assets={str(self.guard):{'sha256':MG.AC.sha(self.guard.read_bytes()),'is':'fixture exact guard'}}))
+        self.guard=m.file('words');self.guard_original=self.guard.read_bytes()
         z=dict(id='narration',department='sound',needs=[s['id'] for s in src],inputs=roles,guard_inputs=static,run=['{py}',C.COMMAND,'narration-set'],makes=[dict(id='nset',kind='narration',path='narration-set.json')],retries=0)
         b=dict(id='dependent',department='planning',needs=['narration'],run=['{py}','studio/run.py','unused'],makes=[dict(id='dependent.out',kind='data',path='dependent.json')],retries=0)
         P=dict(name=m.project,fps=[24,48,60],stages=[*src,z,b]);self.project.write_bytes(MG.canonical(P));self.pin=MG.AC.sha(self.project.read_bytes())
@@ -74,7 +73,7 @@ class Tests(unittest.TestCase):
         RW._LIVE.clear();GS.reset_witness(self.m)
         self.assertEqual(self.mgr.status()['jobs']['narration']['state'],'REVIEWED_PENDING_REWITNESS');self.assertEqual(self.mgr.status()['jobs']['dependent']['state'],'BLOCKED')
         self.assertEqual(self.mgr.rewitness('narration',self.project,self.pin)['state'],'CURRENT_REWITNESS')
-        c=self.mgr.claim('dependent','worker',self.mgr.snapshot_for('dependent'),10**9);self.assertEqual(c['ordinal'],1)
+        c=self.mgr.claim('dependent','worker',self.mgr.snapshot_for('dependent'),60*10**9);self.assertEqual(c['ordinal'],1)
     def test_foreign_reviewer_and_changed_source(self):
         self.sign('owner')
         with self.assertRaises((ValueError,SystemExit)):self.mgr.rewitness('narration',self.project,self.pin)
@@ -82,9 +81,9 @@ class Tests(unittest.TestCase):
         original=self.project.read_bytes();self.project.write_bytes(original+b' ')
         with self.assertRaises((ValueError,SystemExit)):self.mgr.rewitness('narration',self.project,self.pin)
         self.project.write_bytes(original)
-        self.guard.write_text('{"test":2}')
+        self.guard.write_bytes(self.guard_original+b' ')
         with self.assertRaises((ValueError,SystemExit)):self.mgr.rewitness('narration',self.project,self.pin)
-        self.guard.write_text('{"test":1}')
+        self.guard.write_bytes(self.guard_original)
         # Exact static data is not a selected narration role and is not
         # silently covered by an arbitrary command or undeclared read.
         import json
@@ -92,7 +91,9 @@ class Tests(unittest.TestCase):
         omit=st['guard_inputs'][0];st['guard_inputs'].remove(omit);st['needs'].remove('static-0')
         self.project.write_bytes(MG.canonical(p));_,_,_,_,loose=LN.required(self.project,self.m.root)
         self.assertTrue(any(x[0]=='narration' and 'run_table.json' in x[2] for x in loose))
-        st['run']=['{py}','studio/run.py','narration-set']
+        st['guard_inputs'].append('src:unrelated.json')
+        with self.assertRaises(ValueError):RUN.coordinator_mode(st)
+        st['guard_inputs'].pop();st['run']=['{py}','studio/run.py','narration-set']
         self.project.write_bytes(MG.canonical(p))
         with self.assertRaises(RUN.Invalid):RUN.load(self.project,self.m.root)
 if __name__=='__main__':unittest.main(verbosity=2)

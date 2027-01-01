@@ -1169,7 +1169,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode in RUN.NARRATION_MODES:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};guard=Counter(kinds[i] for i in available-set(selected))
-            need(guard in ((Counter(),) if mode=='narration-set' else (Counter(),Counter({'approved-chapter-coverage':1}))),'exact chapter-only approved original coverage guard required')
+            if mode=='narration-set':
+                from narration import reviewed_coordinator as NR
+                need(all(i in NR.STATIC_TOOL_GUARDS and kinds[i]=='data' for i in available-set(selected)),'only exact immutable source tool table guards permitted; not semantic guard')
+            else:need(guard in (Counter(),Counter({'approved-chapter-coverage':1})),'exact chapter-only approved original coverage guard required')
         if mode in RUN.NORMALIZATION_MODES:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)

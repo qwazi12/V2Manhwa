@@ -1491,7 +1491,10 @@ def coordinator_mode(st):
         if mode in NARRATION_MODES:
             from narration import reviewed_coordinator as NR
             NR.declaration(mode,o)
-            if len(st.get('guard_inputs') or [])>(0 if mode=='narration-set' else 1):raise ValueError('exact chapter-only approved original coverage guard required')
+            gs=st.get('guard_inputs') or []
+            if mode=='narration-set':
+                if any(g not in NR.STATIC_TOOL_GUARDS for g in gs):raise ValueError('only exact immutable source tool table guards permitted; not semantic guard')
+            elif len(gs)>1:raise ValueError('exact chapter-only approved original coverage guard required')
         if mode=='reviewed-sfx-binding' and ((kind,name)!=('reviewed-sfx-binding','sound/reviewed-bindings/reviewed-sfx-binding.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact reviewed sound successor declaration')
         if mode=='local-sfx-plan' and ((kind,name)!=('local-sfx-mix-plan','sound/local-mix-plan/local-sfx-mix-plan.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact local SFX metadata declaration')
         if mode=='original-source' and ((kind,name)!=('original-story-source-record','original-source-record.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact original-story source declaration')

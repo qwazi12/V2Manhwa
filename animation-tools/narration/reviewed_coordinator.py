@@ -7,6 +7,11 @@ from plan import schema as X
 
 COMMAND='narration/reviewed_coordinator.py'
 MODES={'narration-set':('narration','narration-set.json'),'reviewed-narration-timing':(SR.KIND,'reviewed-narration-timing.json'),'reviewed-narration-plan':('plan-2','reviewed-narration-plan.json')}
+# Source-narration formation has no semantic guard. The five immutable
+# tool tables are literal reads in its import closure and may be explicit
+# source-only dependencies, never substitute for narrative or chapter proof.
+STATIC_TOOL_GUARDS=frozenset('src:'+x for x in ('grey3d/run_table.json','plan/actions.json','plan/camera.json','plan/lexicon.json','world/anatomical_segment_model_v1.json'))
+
 need=SR.need
 def declaration(mode,o):
     need(mode in MODES and type(o) is dict and set(o)=={'id','kind','path'} and (o['kind'],o['path'])==MODES[mode],'wrong exact narration metadata output')
@@ -52,6 +57,11 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
     direct=[i for i in selected if rec[i][1]['kind']!='code'];need(set(direct)==set(s['inputs']),'selected source roles differ')
     paths={Path(rec[i][0]).resolve() for i in [*selected,*guards] if rec[i][1]['kind']=='code'}
     need({Path(root).resolve()/z for z in (COMMAND,'narration/source_review.py','narration/timing_record.py','narration/plan_timing.py','narration/align.py')}<=paths,'missing exact narration coordinator/checker code')
+    if mode=='narration-set':
+        for i in guards:
+            path,a=rec[i]
+            if a['kind']=='code':continue
+            need(i in STATIC_TOOL_GUARDS and a['kind']=='data' and Path(path).resolve()==(Path(root)/i[4:]).resolve() and not a.get('parents') and not a.get('guard_parents'),'only exact immutable source tool table guards permitted')
     PC.approved(c,live,[*selected,*guards]);D=document(live,mode,direct)
     if mode in ('reviewed-narration-timing','reviewed-narration-plan'):
         from studio import native_chapter_coverage as NC

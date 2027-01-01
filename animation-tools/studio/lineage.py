@@ -142,6 +142,15 @@ def files_named(scripts,cwd,*,literals=None):
     for f in scripts:
         # Current exact bytes each call and fresh candidate path lookup.
         for w in named_literals(f.read_bytes()) if literals is None else literals[f]:
+            # The historical fence declares a deny-list, not a source read.
+            # Suppress only the exact literal if it occurs exclusively inside
+            # that deny-list assignment in the actual bound checker file. Any
+            # future second occurrence or direct project reference remains owed.
+            if f.resolve()==(R/'studio/legacy_fence.py').resolve():
+                tree=ast.parse(f.read_bytes());deny=[n for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='LEGACY' for t in n.targets)]
+                if len(deny)==1:
+                    excluded={id(n) for n in ast.walk(deny[0])};occ=[n for n in ast.walk(tree) if isinstance(n,ast.Constant) and n.value==w]
+                    if occ and all(id(n) in excluded for n in occ):continue
             p=next((c for c in (cwd/w,f.parent/w,R/w) if c.is_file()),None)
             if p: out.append((f'{f.name} names the file {w}',p))
     return out
