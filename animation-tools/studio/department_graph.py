@@ -70,6 +70,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode=='optical-candidate':
+        from render import optical_candidate as OC
+        need(set(params)=={'output_id'},'exact optical candidate output ID');o=dict(id=params['output_id'],kind=OC.KIND,path=OC.PATH);OC.declaration(o)
+        return RUN.OPTICAL_CANDIDATE_WORKER,'render',[o]
     if mode in RUN.OPTICAL_SUCCESSOR_MODES:
         from render import optical_successor as OSP
         if mode==OSP.REVIEW:
@@ -262,7 +266,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         if mode in RUN.OPTICAL_SUCCESSOR_MODES:
             from render import optical_successor as OSP
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
-            if mode==OSP.REVIEW:
+            if mode=='optical-candidate':
+                need(roles==['renderrequest',OSP.ERC.LEDGER,OSP.IB.EXE_KIND,OSP.KIND],'exact optical candidate request/base/executable/provider required')
+            elif mode==OSP.REVIEW:
                 need(roles==[OSP.C.KIND,OSP.C.R.KIND,OSP.C.STYLE_PROOF,OSP.C.RECEIVER_PROOF,OSP.INTENT],'exact candidate, recipe, independent source proofs and pixel review intent required')
                 rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical pixel review rate outside project')
             else:
