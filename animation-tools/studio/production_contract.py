@@ -316,7 +316,21 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('native-amodal-job','visual-qc','native-render-amodal-job',direct=('render-candidate','motion','camera','picture','layer-ledger'),any_=('native-visible-acquisition',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'motion':1,'camera':1,'picture-plan':1,'bloodshotlayers':1,'native-render-visible-acquisition':1})
         r('native-amodal-mask','visual-qc','native-render-amodal-mask',direct=('render-candidate',),any_=('native-amodal-job',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'native-render-amodal-job':1})
         r('native-observed-empty-plate','visual-qc','native-render-empty-plate',direct=('render-candidate','layer-ledger','motion','camera','picture','background-catalog'),any_=('background-plates',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'bloodshotlayers':1,'motion':1,'camera':1,'picture-plan':1,'background-plate-catalog':1,'plate':1})
-        r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger','native-frame-observation','native-observed-mask','native-amodal-mask','native-observed-empty-plate',*videos),workers=('render/observed_render.py',))
+        # Actual final mouth evidence is downstream of rendered frame observation.
+        # Never promote speech/performance draft prerequisites or require future
+        # final pictures before producing them. Narrator-only has zero diegetic
+        # mouth obligations; the coverage gate still checks authentic source mode.
+        mouth_guards=()
+        if native and audio_mode=='spoken':
+            from finish import mouth_frame_proof as MF,mouth_coverage as MC,mouth_calibration as CL
+            # Genuine C2/C3 acquisition remains explicitly held; no fabricated
+            # generic mouth/nearest view or automatic candidate owner approval.
+            r('mouth-calibration','visual-qc',CL.KIND,many=True,optional=True,
+                exact_parents={'asset-pack':1,'approved-multiview-asset-pack':1,'multiview-component-catalog':1,'component-materialized':1})
+            r('mouth-frame-proof','visual-qc',MF.KIND,direct=('plan','stage','motion','audio-intent','narration','camera'),any_=('native-frame-observation','mouth-calibration'),many=True,optional=True,workers=(MF.WORKER,),exact_parents={k:1 for k in MF.ROLE})
+            r('mouth-coverage','visual-qc',MC.KIND,direct=('plan','stage','motion','audio-intent','narration','render-candidate'),any_=('mouth-frame-proof',),workers=(MC.WORKER,))
+            mouth_guards=('mouth-coverage',)
+        r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger','native-frame-observation','native-observed-mask','native-amodal-mask','native-observed-empty-plate',*videos),guards=mouth_guards,workers=('render/observed_render.py',))
         for f in rates:
             parents=('motion','shots','render-request','render-candidate','observed-render','sound-plan','sound-worker','sound-master')
             # Need 9 exact roles. sound-worker contributes report+mix only, NOT
@@ -347,6 +361,7 @@ def closure(nodes,edges):
 # Non-negotiable minimum gate inventory, independent of the policy a caller
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
+ 'speech-mouth-frame-proof':{'mouth-frame-proof'},'speech-mouth-coverage':{'mouth-coverage'},'mouth-component-calibration':{'mouth-calibration','mouth-component-review'},
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
@@ -489,6 +504,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if name=='character-source-context' and source_mode=='chapter-package':return None
         if name in NC.MODES:return NC.MODES[name]
     if role=='native-visible-acquisition':return 'native-render-visible-acquisition'
+    if role in ('mouth-frame-proof','mouth-coverage'):return 'speech-'+role
     if role=='native-frame-observation':return 'native-render-frame-observation'
     if role.startswith('visual-video@'):return 'visual-video'
     if role.startswith('semantic-review-jobs@'):return 'semantic-review-job-set'
@@ -587,7 +603,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 for x in st.get('makes',[]):
                     if x['kind'] in OPT.SCOPED and (x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][0]!=x['frames'][1] or not x.get('shot')):
                         issue('OPTICAL_NATIVE_SCOPE',role,'exact declared rate, shot and inclusive native tick required',i)
-            elif role in ('native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
+            elif role in ('mouth-frame-proof','native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
                 for x in st.get('makes',[]):
                     if x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][1]!=x['frames'][0]+1 or not x.get('shot'):
                         issue('NATIVE_OBSERVATION_SCOPE',role,'exact per-native-tick shot and delivery rate required',i)

@@ -9,7 +9,7 @@ No automatic drawing, lip interpolation, or inferred hidden-mouth approval.
 from fractions import Fraction
 import math
 import numpy as np
-from finish import speech_performance as SP, mouth_calibration as MC, performance_exposure as PE, production_cels as PC
+from finish import speech_performance as SP, mouth_calibration as MC, production_cels as PC
 from character import skeleton as SK
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
@@ -58,6 +58,7 @@ def phone(speech,actor,shot,interval):
 
 
 def expected(plan,motion,camera,sk,cal,speech,frame):
+    from finish import performance_exposure as PE
     C,interval=clock(motion,frame);i=frame['i'];actor=cal['actor']
     event,p=phone(speech,actor,frame['shot'],interval)
     rows=[r for r in speech['tracks'][event['event']] if r['i']==i]
@@ -193,7 +194,7 @@ def gate(c):
     try:
         a=c.m.d['artifacts'][c.id];need(a['kind']==KIND and not a['draft'],'exact current mouth frame record required')
         ids=PC.selected(a);role=direct(c.m,ids);decl=declaration(authorized(c,role))
-        m,S=WG.snapshot(c);want=registered(c,m,ids);need(WG.read(c.file)==want,'actual mouth frame source scope differs')
+        m,S=WG.snapshot(c);PC.approved(c,m,[*ids,*PC.guarded(a)]);want=registered(c,m,ids);need(WG.read(c.file)==want,'actual mouth frame source scope differs')
         hold(a.get('shot')==want['scope']['shot'] and a.get('frames')==[want['scope']['i'],want['scope']['i']+1] and decl['fps']==want['scope']['fps'][0],'wrong actual native frame artifact scope')
         out=[row('MOUTH-FRAME-01','PASS','exact independently derived source phone, calibrated projected mouth and actual rendered frame scope')]
         try:v=signed(m,m.d['artifacts'][role['frame']],REVIEW,REVIEW_RULE,'reviewer')
@@ -222,7 +223,7 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     from types import SimpleNamespace
     authorized(SimpleNamespace(m=m,project=project,id=d['id']),role,declared=d)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
-    doc=registered(c,live,selected);z=doc['scope'];need(d['shot']==z['shot'] and d['frames']==[z['i'],z['i']+1] and d['fps']==z['fps'][0],'scope output declaration differs from actual picture')
+    PC.approved(c,live,[*selected,*guards]);doc=registered(c,live,selected);z=doc['scope'];need(d['shot']==z['shot'] and d['frames']==[z['i'],z['i']+1] and d['fps']==z['fps'][0],'scope output declaration differs from actual picture')
     CW.snapshot_same(live,c,rec,selected,guards);MA.active(KIND)
     q=NRA.MC.target(p,d);raw=RP.canonical(doc);NRA.MC.create_parent(p,q)
     with q.open('xb') as f:f.write(raw)
@@ -230,6 +231,6 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=NRA.MC.selected_pins(rec,selected),guards=NRA.MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
 
 REGISTRY=[
- dict(id='MOUTH-FRAME-01',family='mouth-work',department='finishing',purpose='exact current actual frame and independent calibrated source phone/native pose scope',applies_to=['studio'],checker=WORKER+':gate',inputs=list(ROLE),unit='item',tolerance='exact source and native sample identity, projection, conservative view and visibility',tolerance_source='source-aligned phones, calibrated geometry and actual independent rendered frame; engineering bounds',severity='blocking',controls=[],faults=['f_mouth_frame_proof:test_phone_exact_interval_only','f_mouth_frame_proof:test_selected_current_no_draft','f_mouth_frame_proof:test_no_scope_before_original_or_byte_read']),
- dict(id='MOUTH-FRAME-02',family='mouth-work',department='quality',purpose='exact actual independent per-frame mouth landmark and viseme observation',applies_to=['studio'],checker=WORKER+':gate',inputs=[KIND],unit='item',tolerance='2 px engineering landmark tolerance with visible independent head mask',tolerance_source='engineering threshold not a validated artistic accuracy guarantee',severity='blocking',controls=[],faults=['f_mouth_frame_proof:test_wrong_phone_actor_frame_and_marks','f_mouth_frame_proof:test_independent_raw_packet_excludes_expected_fields'])
+ dict(id='MOUTH-FRAME-01',family='mouth-work',department='finishing',purpose='exact current actual frame and independent calibrated source phone/native pose scope',applies_to=['studio'],checker=WORKER+':gate',inputs=list(ROLE),unit='item',tolerance='exact source and native sample identity, projection, conservative view and visibility',tolerance_source='source-aligned phones, calibrated geometry and actual independent rendered frame; engineering bounds',severity='blocking',controls=[],no_control_reason='actual independent rendered mouth/art media not acquired',faults=['f_mouth_frame_proof:test_phone_exact_interval_only','f_mouth_frame_proof:test_selected_current_no_draft','f_mouth_frame_proof:test_no_scope_before_original_or_byte_read']),
+ dict(id='MOUTH-FRAME-02',family='mouth-work',department='quality',purpose='exact actual independent per-frame mouth landmark and viseme observation',applies_to=['studio'],checker=WORKER+':gate',inputs=[KIND],unit='item',tolerance='2 px engineering landmark tolerance with visible independent head mask',tolerance_source='engineering threshold not a validated artistic accuracy guarantee',severity='blocking',controls=[],no_control_reason='actual independent rendered mouth/art media not acquired',faults=['f_mouth_frame_proof:test_wrong_phone_actor_frame_and_marks','f_mouth_frame_proof:test_independent_raw_packet_excludes_expected_fields'])
 ]

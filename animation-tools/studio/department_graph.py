@@ -168,6 +168,14 @@ def declaration(mode,sid,params):
         from studio import role_output as RO
         need(set(params)=={'output_id'},'exact ordinary auxiliary output')
         o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],'ordinary-auxiliary-recipe.json' if mode==OA.RECIPE else 'ordinary-auxiliary-paint.png'));OA.declaration(mode,o);return RUN.ORDINARY_AUX_WORKER,'compositing',[o]
+    if mode in RUN.MOUTH_MODES:
+        from finish import mouth_frame_proof as MP,mouth_coverage as MC
+        from studio import role_output as RO
+        if mode==MP.KIND:
+            need(set(params)=={'output_id','fps','shot','i'},'exact mouth proof rate/shot/native tick')
+            o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],mode+'.json'),fps=params['fps'],shot=params['shot'],frames=[params['i'],params['i']+1]);MP.declaration(o);return RUN.MOUTH_FRAME_WORKER,'visual-qc',[o]
+        need(set(params)=={'output_id'},'exact mouth coverage output')
+        o=dict(id=params['output_id'],kind=mode,path=mode+'.json');MC.declaration(o);return RUN.MOUTH_COVER_WORKER,'visual-qc',[o]
     if mode in RUN.NATIVE_OBS_MODES:
         from render import native_render_acquisition as NRA
         from studio import role_output as RO

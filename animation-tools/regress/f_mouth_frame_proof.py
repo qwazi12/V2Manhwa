@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
-from finish import mouth_frame_proof as P,production_cels as PC
+from finish import mouth_frame_proof as P,production_cels as PC,performance_exposure as PE
 from studio import media_authority as MA
 from assets import historical_character_archive as HA
 from motion import worker as W
@@ -55,7 +55,7 @@ class Tests(unittest.TestCase):
         sk=SimpleNamespace(character='a',fk_local=lambda *_,**kw:({'head':np.array([0.,0.,2.])},{'head':np.eye(3)}))
         camera={'samples':{'s':[dict(i=0,matrix=M,eye_m=[0,0,4])]}}
         frame=dict(i=0,frame=0,fps=[24,1],shot='s',projection={'matrix':M},image={'width':100,'height':100,'sha256':'a'*64},expected={'parts':[dict(actor='a',name='head',side='C',id='head.a',state='visible')]},observed={'parts':[dict(id='head.a',visible={'path':'dummy','sha256':'b'*64})]})
-        with patch.object(P,'clock',return_value=(object(),[0,2000])),patch.object(P.PE,'transitions',return_value=(SimpleNamespace(order=[]),[],1)),patch.object(P.PE,'_sample_state',return_value={'present':True,'expression_role':'neutral','transitions':[]}):
+        with patch.object(P,'clock',return_value=(object(),[0,2000])),patch.object(PE,'transitions',return_value=(SimpleNamespace(order=[]),[],1)),patch.object(PE,'_sample_state',return_value={'present':True,'expression_role':'neutral','transitions':[]}):
             want=P.expected({'opening':{'people':{'a':{}}}},{'samples':[dict(i=0,actors={'a':pose})]},camera,sk,cal,speech,frame)
             self.assertEqual(want['expected_marks']['left_corner'],[45.,50.])
             with self.assertRaises(PC.Hold):P.expected({'opening':{'people':{'a':{}}}},{'samples':[dict(i=0,actors={'a':pose})]},camera,sk,{**cal,'view_yaw':90},speech,frame)
