@@ -262,7 +262,10 @@ def _verified(m,project,job_id,selected):
     need(live.d==m.d and job_id in live.d['artifacts'],'changed or missing job record')
     records = live.d['artifacts']
     a = records[job_id]
-    pre = live.verdict(job_id,GATE)
+    from studio import provider_quote_input as Q
+    pre = Q.prior(live,job_id)
+    if pre['gate']==Q.GATE:
+        return Q.verified(live,project,job_id,selected)
     body = _decision(pre,time.time_ns())
     need(body['project']==live.project and body['id']==job_id and a['id']==job_id
          and AD.pin(a)==body['job_set'] and type(selected) is list and job_id in selected,

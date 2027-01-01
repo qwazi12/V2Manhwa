@@ -356,7 +356,8 @@ def at_reservation(m,project,doc,snapshot,head,authorization,guard,body,*,packet
          and a['reservation']['deadline_ns']<=envelope['expires_ns']
          and decision['time']<=_stamp(body['issued_ns']),'different spending scope or reservation')
     if m.verdict(body['id'],I.GATE) is None:
-        _replay(packet,body,envelope,docs)
+        from studio import provider_quote_input as Q
+        Q.replay(m,project,packet,body,envelope,docs)
     else:
         need(packet is None,'cannot override an original signed pre-request')
     I.check_guard_binding(body,head,guard['request'],guard['ledger'],budget)

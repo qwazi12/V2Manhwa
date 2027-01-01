@@ -211,8 +211,8 @@ def _issued(m,request,role,pre):
     body = row['input']
     now = time.time_ns()
     _check(body,CEL.pin(request),role,pre,source,now)
-    from studio import provider_request_input as PRI
-    prior = m.verdict(pre['job_set']['id'],PRI.GATE)
+    from studio import provider_quote_input as Q
+    prior = Q.prior(m,pre['job_set']['id'])
     need(_signed_time(prior)<=G.iso(body['issued_ns'])[:19]+'Z'<=_signed_time(v)<=G.iso(now)[:19]+'Z',
          'out-of-window observation signature')
     return body,v
