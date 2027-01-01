@@ -94,6 +94,50 @@ class Tests(unittest.TestCase):
         # A draft dependency is not admissible even if its raw bytes match.
         m.register('rig','skeleton',str(src.file('rig')),draft=True)
         with self.assertRaisesRegex(ValueError,'draft'):A.replay_non_draft_source_roles(m,selected)
+    def test_measurement_recipe_stable_only_for_identical_rebuilt_content(self):
+        # Model real source renewal and regenerated layout review metadata
+        # without any actual source authority (fixture keys/rig only).
+        src,_,_,w,cal,S,M,_,_=self.results[0]
+        h=self.root/'reapproval-fixture';h.mkdir()
+        trust,keys=make(self.root/'reapproval-disposable-keys',{'fixture-owner':'owner'})
+        m=Manifest(h/'manifest.json',project='reapproval-disposable',trust=trust)
+        for i,kind,parents in (('plan','plan-2',()),('rig','skeleton',()),('model','data',())):
+            m.register(i,kind,str(src.file(i)),parents=list(parents),draft=False)
+        code=list(A.required_code(A.WORK));cids=['src:'+x for x in code];m.register_source_batch([(i,'code',str(R/v)) for i,v in zip(cids,code)])
+        def regenerate():
+            # Existing live approved layout route embeds source event in
+            # documentary review receipt, while numeric layout bytes stay.
+            r=write(h/'review.json',{'source_event':m.d['source']['event'],'fixture':True})
+            m.register('layout-review','report',str(r),parents=['plan'],draft=False)
+            for i,kind,parents in (('layout','metric-layout',('plan','layout-review')),('stage','stage',('plan','layout')),('motion','motion',('plan','layout','stage','rig','model'))):
+                m.register(i,kind,str(src.file(i)),parents=list(parents),draft=False)
+            ids=['plan','layout','stage','rig','model','motion',*cids]
+            q=G.build(A.entries(m,ids,[]),diagnostic=True)
+            p=json.loads(m.file('plan').read_bytes());order=F.recipe(p,S,M,q)
+            return q,order
+        m.source('DISPOSABLE original story and metric roots only',True,keys['fixture-owner']);self.assertTrue(m.source_ok())
+        first_scope=F.sha(m.d['source']);first,old=regenerate()
+        raw=write(h/'measured-root.json',{'format':'disposable-measurement-binding','recipe_sha256':F.sha(old)})
+        m.register('measurement','data',str(raw));self.assertFalse(m.source_ok())
+        m.source('DISPOSABLE renewed source includes independently obtained root',True,keys['fixture-owner']);self.assertTrue(m.source_ok())
+        self.assertNotEqual(F.sha(m.d['source']),first_scope)
+        second,new=regenerate()
+        self.assertNotEqual(first['parents']['layout'],second['parents']['layout'])
+        self.assertNotEqual(first['parents']['motion'],second['parents']['motion'])
+        self.assertEqual(old,new)
+        self.assertEqual(F.sha(old),json.loads(m.file('measurement').read_bytes())['recipe_sha256'])
+        # Current metadata, exact pin identities remain distinct; stable
+        # physical measurement commitment must never transplant an approval.
+        with self.assertRaisesRegex(ValueError,'fixture'):A.work_payload(m,['plan','layout','stage','rig','model','motion',*cids])
+        for role in ('layout','rig','model'):
+            q=copy.deepcopy(second);q['parents'][role]['sha256']='a'*64
+            self.assertNotEqual(F.sha(F.semantic_proof(q)),F.sha(F.semantic_proof(first)))
+        q=copy.deepcopy(second);q['targets'][next(iter(q['targets']))]['position_m'][0]+=.001
+        self.assertNotEqual(F.sha(F.semantic_proof(q)),F.sha(F.semantic_proof(first)))
+        q=copy.deepcopy(second);q['parents']['motion']['sha256']='b'*64
+        with self.assertRaises(ValueError):F.semantic_proof(q)
+        q=copy.deepcopy(second);q['parents']['layout']['version']=True
+        with self.assertRaises(ValueError):F.semantic_proof(q)
 class GuardControls(unittest.TestCase):
     def test_explicit_guard_scope_and_work_articulation_roster(self):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup);h=Path(temp.name)

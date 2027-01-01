@@ -76,3 +76,25 @@ Every candidate reruns actual FK, original F3, independently measured
 source target and contact state, and the original unsmoothed per-tick
 pressure/wrench model. No threshold is relaxed. This is not a measured
 source or production adoption route; unsuccessful attempts remain held.
+
+## Late measurement roots and source renewal
+
+The measurement commitment is `grounded-turn-force-recipe-2`. Adding a
+new original measured root necessarily invalidates the current global
+owner source permission. Renew that permission, regenerate and review any
+source-event-bound upstream metadata, then generate a **fresh** non-draft
+force work order against the newly current exact graph. The previous work,
+review, gate witnesses and authority signatures do not carry over.
+
+A measurement may retain its recipe commitment across that process only
+if the independently rederived proof's complete observed target/support
+and heading data and its entire direct input **kind+content digest
+multiset** are unchanged, as are the plan, stage, native motion, clock,
+rig/material and source action. The content commitment deliberately
+excludes registration IDs, versions and dependent graph fingerprints.
+It is not a signature, does not identify a project by itself, and cannot
+replace the fresh full exact graph pins, current owner-signed source
+roots, approved live rig/plan and independent work/review/authority gates.
+Any changed measurement content, timing, geometry, model or actual motion
+requires a new exact measurement recipe. Recipe-1 records are not silently
+migrated or accepted as recipe-2.

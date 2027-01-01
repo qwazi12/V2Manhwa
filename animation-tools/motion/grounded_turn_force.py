@@ -5,13 +5,13 @@ No actual force/pressure or source approval is inferred from feasible LPs.
 A future measured authority must additionally prove an exact observed dynamic
 trace at every native tick, on the actual registered actor/rig/material.
 """
-import math
+import math,re
 from pathlib import Path
 import numpy as np
 from motion import grounded_turn as GT,grounded_turn_record as GR,grounded_jump_force as JF,worker as W
 from world import body_parcels as BP,prop_calibration as PC,prop_transport as PT
 from gates import temporal as T,support as SUP,grasp as G
-FORMAT='grounded-turn-force-calibration-1';RECIPE='grounded-turn-force-recipe-1';OBS='grounded-turn-measured-dynamics-1';RESULT='grounded-turn-force-numeric-1'
+FORMAT='grounded-turn-force-calibration-1';RECIPE='grounded-turn-force-recipe-2';OBS='grounded-turn-measured-dynamics-1';RESULT='grounded-turn-force-numeric-1'
 MAX_TICKS=14401
 FIELDS={'body_parcels':'m,kg','sole_pressure_Pa':'Pa','normal_capacity_N':'N','ground_friction':'dimensionless','sole_contact_m':'m','ground_material':'source-material-geometry'}
 need=GT.need
@@ -20,6 +20,33 @@ def exact(d,fields,msg):need(type(d) is dict and set(d)==set(fields.split()),msg
 def fields(c):return {k:(u,{a:b for a,b in c[k].items() if a!='evidence'} if k=='body_parcels' else c[k]) for k,u in FIELDS.items()}
 def material(s,o):
     return dict(surface=s['id'],object=o['id'],shape_sha256=sha(s['local']),transform_sha256=sha(dict(p=o['p'],q=o['q'])),material=s.get('material'),friction=s['friction'])
+def semantic_proof(proof):
+    """Stable measurement commitment, not an authority receipt.
+
+    Source permission is renewed when independently measured raw roots arrive.
+    That may require regenerating layout approvals and exact graph pins even
+    where the approved numerical plan, geometry, rig and native motion remain
+    byte-identical. Retain every measured proof datum and every direct input
+    content digest; exclude only registration metadata (id/version/fp).
+    The current independently rederived proof and full registered parent pins
+    remain separately mandatory in the actual WORK and review gates.
+    """
+    exact(proof,'format status source_authority production_eligible force_authority stage_sha256 motion_sha256 targets witness parents','unexpected target-turn proof recipe fields')
+    need(proof['format']==GR.FORMAT and proof['status']=='REPRODUCED_NATIVE_DIAGNOSTIC' and proof['source_authority']=='UNVERIFIED' and proof['production_eligible'] is False and proof['force_authority']=='HOLD_ACTUAL_ARTICULATED_TORQUE_AND_PRESSURE','not exact independent numeric proof scope')
+    parents=proof['parents'];need(type(parents) is dict and parents,'missing direct proof content roster')
+    roles=[]
+    for i,p in parents.items():
+        exact(p,'id kind version fp sha256','malformed registered proof pin')
+        need(type(i) is str and i and p['id']==i and type(p['version']) is int and p['version']>0 and all(type(p[k]) is str and re.fullmatch(r'[a-f0-9]{64}',p[k]) for k in ('fp','sha256')) and p['kind'] in ('plan-2','metric-layout','stage','motion','data','skeleton'),'wrong exact proof pin identity or kind')
+        roles.append((p['kind'],p['sha256']))
+    for kind in ('plan-2','metric-layout','stage','motion','data'):
+        need(sum(k==kind for k,h in roles)==1,'missing or ambiguous exact proof content role '+kind)
+    need(any(k=='skeleton' for k,h in roles),'missing exact rig content role')
+    need(dict(roles)['stage']==proof['stage_sha256'] and dict(roles)['motion']==proof['motion_sha256'],'proof actual byte commitment differs from source roster')
+    # The role multiset preserves count (including equal rig digests), not a
+    # lossy set. Role content plus exact world/pose witness cannot be retimed.
+    return dict(format='grounded-turn-proof-measurement-content-1',proof={k:v for k,v in proof.items() if k!='parents'},content_roles=[dict(kind=k,sha256=h) for k,h in sorted(roles)])
+
 def recipe(p,stage,motion,proof):
     need(stage['source']['plan_sha256']==p['plan_sha256'] and motion['parents']['stage']==sha(stage) and proof['format']==GR.FORMAT and proof['status']=='REPRODUCED_NATIVE_DIAGNOSTIC' and proof['production_eligible'] is False,'wrong exact source/native turn diagnostic')
     need(motion['hz']==stage['hz'] and motion['samples_n']==stage['samples_n'] and 8<=motion['samples_n']<=MAX_TICKS,'wrong or oversized exact native force scope')
@@ -32,7 +59,7 @@ def recipe(p,stage,motion,proof):
         rows[aid]=dict(action=aid,actor=actor,target=c['target'],rig_sha256=rig,surface=s,object=o,ground_material=material(s,o),native_i=[0,motion['samples_n']-1],source_turn_i=[start,effect],source_effect_i=effect,source_contract_sha256=sha(c),owed_fields=FIELDS)
     need(rows and set(rows)==set(w) and len({q['actor'] for q in rows.values()})==len(rows),'incomplete or unproved overlapping target-turn source scope')
     # Stable semantic recipe: no circular own measurement or approval hash.
-    return dict(format=RECIPE,plan_semantic_sha256=p['plan_sha256'],stage_semantic_sha256=sha(stage),motion_semantic_sha256=sha(motion),proof_semantic_sha256=sha(proof),native_hz=stage['hz'],samples_n=stage['samples_n'],turns=rows,required_observations=['independent calibrated local body mass parcels','actual bilateral sole pressure/force capacity and contact compliance','exact ground material and friction lower bound','independently measured per-native-tick side force, moment and peak pressure traces on current actor/rig/material'],production_eligible=False)
+    return dict(format=RECIPE,plan_semantic_sha256=p['plan_sha256'],stage_semantic_sha256=sha(stage),motion_semantic_sha256=sha(motion),proof_semantic_sha256=sha(semantic_proof(proof)),native_hz=stage['hz'],samples_n=stage['samples_n'],turns=rows,required_observations=['independent calibrated local body mass parcels','actual bilateral sole pressure/force capacity and contact compliance','exact ground material and friction lower bound','independently measured per-native-tick side force, moment and peak pressure traces on current actor/rig/material'],production_eligible=False)
 def validate(cal,order,sk,*,measured=False):
     exact(cal,'format source_kind recipe_sha256 actor action rig_sha256 body_parcels sole_pressure_Pa normal_capacity_N ground_friction sole_contact_m ground_material','exact grounded turn force calibration')
     aid=cal['action'];need(cal['format']==FORMAT and cal['source_kind'] in ('SYNTHETIC_NUMERIC','INDEPENDENT_MEASURED') and cal['recipe_sha256']==sha(order) and aid in order['turns'],'wrong exact current grounded turn calibration recipe')
