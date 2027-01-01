@@ -135,6 +135,37 @@ def plan_and_layout(entries,plan_id,layout_id,diagnostic):
         require(not plan.get('unresolved'),'plan has unresolved items')
     return plan,l,x
 
+def native_articulation_inputs(art,entry,sheet_id,skeleton_id,entries,skeleton):
+    """Structural rebind only. The shipped runner requires a fresh, real AFA
+    articulation gate PASS before this worker can consume an articulation-2.
+    Never import visual evidence from worker labels or synthesize approval.
+    """
+    require(set(art)=={'format','authority','sheet','skeleton','jobs','size','poses','production_release'} and art['format']=='articulation-2' and art['authority']=='EXACT_REGISTERED_POSE_EVIDENCE_FOR_ARTICULATION_GATE_NO_SELF_APPROVAL' and art['production_release'] is False,'wrong exact articulation-2 metadata')
+    parents={r['id']:r for r in entry['parents']};require(len(parents)==len(entry['parents']),'duplicate articulation parents')
+    def pin(p,kind,aid=None,direct=True):
+        require(type(p) is dict and set(p)=={'id','kind','version','fp','sha256'} and p['kind']==kind,'wrong typed articulation proof pin')
+        ref={k:p[k] for k in ('id','version','fp','sha256')};parent_ref(ref,'articulation-2')
+        if aid is not None:require(p['id']==aid and ref_matches(ref,aid,entries),'foreign or stale exact articulation input')
+        if direct:require(parents.get(ref['id'])==ref,'articulation proof missing as exact selected parent')
+        return ref['id']
+    pin(art['sheet'],'character-sheet',sheet_id);pin(art['skeleton'],'skeleton',skeleton_id)
+    jobs=pin(art['jobs'],'articulation-assembly-jobs')
+    size=art['size'];require(type(size) is list and len(size)==2 and all(type(v) is int and 1<=v<=16384 for v in size),'invalid articulation pose canvas')
+    from character import articulation as AR,skeleton as SK
+    wanted={x['key'] for x in AR.items(SK.Skeleton(skeleton),tuple(size))}
+    require(type(art['poses']) is list and len(art['poses'])==len(wanted),'incomplete canonical articulation pose roster')
+    evidence=set();pics=set();keys=set();jobs_seen=set()
+    for row in art['poses']:
+        require(type(row) is dict and set(row)=={'job','item','picture','evidence'} and ishex(row['job']) and row['job'] not in jobs_seen and row['item'] in wanted and row['item'] not in keys,'foreign, duplicate or invalid canonical pose')
+        ei=pin(row['evidence'],'articulation-pose-evidence');pi=pin(row['picture'],'articulation-pose-picture',direct=False)
+        require(ei not in evidence and pi not in pics,'aliased canonical pose evidence/picture')
+        keys.add(row['item']);jobs_seen.add(row['job']);evidence.add(ei);pics.add(pi)
+    require(keys==wanted and {sheet_id,skeleton_id,jobs,*evidence}<=set(parents),'incomplete exact articulation selected set')
+    # Any additional typed source role is rejected by the real AFA gate,
+    # even if not present in this direct worker snapshot. Worker does not
+    # independently certify picture contents or observer evidence.
+    return True
+
 def skeleton_inputs(entries,mapping,layout,diagnostic):
     require(isinstance(mapping,dict) and mapping,'skeleton mapping required')
     keys={p.get('skeleton') for p in layout['people'].values()};require(None not in keys and keys==set(mapping),'skeleton keys are not exactly metric cast requirements')
@@ -152,8 +183,11 @@ def skeleton_inputs(entries,mapping,layout,diagnostic):
             require(any(ref_matches(q,sid,entries) for q in r['parents']),aid+' not built from exact registered character sheet')
             arts=[i for i,t in entries.items() if t['kind']=='articulation' and not t['draft'] and t['draws'] is None and any(ref_matches(q,aid,entries) for q in t['parents']) and any(ref_matches(q,sid,entries) for q in t['parents'])]
             require(len(arts)==1,aid+' exact typed articulation input missing/ambiguous')
-            art,_=read_json(entries,arts[0],{'articulation'});require(art.get('format')=='articulation-1',arts[0]+' wrong articulation schema')
+            art,_=read_json(entries,arts[0],{'articulation'})
+            if art.get('format')=='articulation-2':native_articulation_inputs(art,entries[arts[0]],sid,aid,entries,d)
+            else:require(art.get('format')=='articulation-1',arts[0]+' wrong articulation schema')
             sheet,_=read_json(entries,sid,{'character-sheet'});require(sheet.get('format')=='character-sheet-1' and sheet.get('character')==d.get('character'),sid+' character identity mismatch')
+            if sheet.get('path_scope')=='registered-project-root':require(art.get('format')=='articulation-2','native generated character sheet cannot substitute legacy articulation')
             for actor,p in layout['people'].items():
                 if p['skeleton']==key:require(p.get('character_id')==d.get('character'),actor+' metric actor identity not bound to this approved skeleton')
         out[key]=(aid,d,raw)
