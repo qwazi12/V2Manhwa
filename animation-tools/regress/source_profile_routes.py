@@ -30,7 +30,7 @@ class Tests(unittest.TestCase):
         ids={s['id']:'src:'+Path(s['files'][0]).name for s in st}
         st.append(dict(id='source-normalization',department='intake',needs=['source'],inputs=[ids['source']],run=['{py}','studio/source_normalization.py','normalize-source'],makes=[dict(id=SN.SOURCE,kind=SN.SOURCE,path='story-source.json')]))
         st.append(dict(id='reading-normalization',department='planning',needs=['source','source-normalization','first','second','register','review'],inputs=[ids['source'],SN.SOURCE,*[ids[i] for i in ('first','second','register','review')]],run=['{py}','studio/source_normalization.py','normalize-reading'],makes=[dict(id=SN.READING,kind=SN.READING,path='story-reading.json')]))
-        P=dict(name='source-profile-test',fps=[24],stages=st);p=home/'project.json';p.write_bytes(W.canon(P));return p,ids
+        P=dict(name='source-profile-test',source=dict(origin='disposable synthetic normalization source scope'),fps=[24],stages=st);p=home/'project.json';p.write_bytes(W.canon(P));return p,ids
     def test_approved_only_ordinary_normalization_and_independent_review(self):
         p,ids=self.source_fixture();out=self.home/'out'
         # First real ordinary runner must refuse source without an exact owner
@@ -39,9 +39,15 @@ class Tests(unittest.TestCase):
             r,_=RUN.run(p,out,quiet=True);self.assertTrue(r['release']['blocked']);m=Manifest(out/'manifest.json',project='source-profile-test',trust=self.trust);self.assertNotIn(SN.SOURCE,m.d['artifacts']);m.source('disposable synthetic normalization source scope',True,by=self.people['owner'])
             r,_=RUN.run(p,out,quiet=True)
         m=Manifest(out/'manifest.json',project='source-profile-test',trust=self.trust);states={x['stage']:x for x in r['stages']};self.assertTrue(r['release']['blocked'])
-        for k in ('source-normalization','reading-normalization'):self.assertIn(states[k]['state'],('RAN','CURRENT'),states[k])
+        for k in ('source-normalization','reading-normalization'):self.assertIn(states[k]['state'],('RAN','CURRENT'),(states[k], (out/'logs'/f'{k}.log').read_text() if (out/'logs'/f'{k}.log').is_file() else 'no log'))
         self.assertFalse(m.d['artifacts'][SN.SOURCE]['draft']);self.assertFalse(m.d['artifacts'][SN.READING]['draft'])
         for i,f in [(SN.SOURCE,SN.source_gate),(SN.READING,SN.reading_gate)]:self.assertTrue(all(x['verdict']=='PASS' for x in f(GS.Ctx(ROOT,{},m.file(i),m=m,id=i))))
+        from studio import obligations as O
+        pack=O.pack_from_run(m,json.loads(p.read_bytes()),ROOT);self.assertIn(SN.SOURCE,pack['artifacts']['story']);self.assertIn(SN.READING,pack['artifacts']['story']);self.assertFalse({SN.SOURCE,SN.READING}&{x['id'] for x in pack['assets']});self.assertFalse(any(x['code']=='WRONG KIND' for x in pack['found']))
+        # Wrong-format typed story, even with same selected raw source, cannot
+        # shrink the visual roster or become canonical story evidence.
+        wrong=out/'wrong-story.json';wrong.write_text('{"format":"reading-1"}');m.register('wrong-story',SN.SOURCE,wrong.name,parents=[ids['source']],draft=True)
+        self.assertTrue(any(x['code']=='WRONG KIND' and x['about']=='wrong-story' for x in O.pack_from_run(m,json.loads(p.read_bytes()),ROOT)['found']));self.assertEqual(SN.source_gate(GS.Ctx(ROOT,{},wrong,m=m,id='wrong-story'))[0]['verdict'],'FAIL')
         # Current reviewer revocation independently invalidates exact original
         # reading even though all artifact bytes still match.
         (Path(self.trust)/'revoked').write_text(Path(str(self.people['reviewer'].key)+'.pub').read_text());self.assertTrue(any(x['verdict']=='FAIL' for x in SN.reading_gate(GS.Ctx(ROOT,{},m.file(SN.READING),m=m,id=SN.READING))))

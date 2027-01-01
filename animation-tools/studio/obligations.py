@@ -72,7 +72,7 @@ ONCE = {'beat', 'panel', 'action', 'material', 'asset', 'cut', 'transition', 'sh
 PICTURE = {'image', 'frame', 'layer', 'film', 'parts-2', 'picture', 'mask', 'render', 'landmarks', 'exposure sheet'}   # a rule with one of these inputs judges pictures
 
 # The files a film is made of, in the order they are made. A role is what a file is for; kinds are what the policy may call it.
-ROLE_KINDS = {'story': ('data',), 'plan': ('plan', 'plan-2'), 'world': ('world',), 'movement': ('bake', 'motion'), 'camera': ('camera', 'data'), 'pictures': ('rendered', 'production-optical-part-observation'), 'soundtrack': ('soundtrack',), 'film': ('film', 'video')}
+ROLE_KINDS = {'story': ('data', 'story-source', 'story-reading'), 'plan': ('plan', 'plan-2'), 'world': ('world',), 'movement': ('bake', 'motion'), 'camera': ('camera', 'data'), 'pictures': ('rendered', 'production-optical-part-observation'), 'soundtrack': ('soundtrack',), 'film': ('film', 'video')}
 ORDER = {'story': 0, 'plan': 1, 'world': 1, 'movement': 2, 'camera': 2, 'pictures': 3, 'soundtrack': 3, 'asset': 3, 'film': 4}
 MADE_FROM = {'plan': ('story',), 'movement': ('plan',), 'camera': ('plan',), 'pictures': ('plan', 'movement', 'camera'), 'film': ('plan', 'movement', 'pictures')}
 # a rule's inputs -> the file it judges. The first that fits: the last thing made is what is judged, the rest is what it is compared with
@@ -1257,7 +1257,10 @@ def pack_from_run(m, project, root):
     roles = {}
     for i in files:
         roles.setdefault(one_role(m, i), []).append(i)
-        if not i.startswith('src:'):
+        # The exact typed normalization outputs are story evidence, not a
+        # rendered/design asset. Their own source/reading gates are mandatory.
+        # Never apply this exemption to arbitrary derived metadata or visuals.
+        if not i.startswith('src:') and files[i]['kind'] not in ('story-source','story-reading'):
             pack['assets'].append(dict(id=i))
     roles.pop(None, None)
     held = pack['artifacts']
@@ -1267,7 +1270,12 @@ def pack_from_run(m, project, root):
         else:
             held[role] = found if role == 'story' else found[0]
     read = lambda i: json.loads(m.file(i).read_text())
-    pack['story'] = [read(i) for i in held.get('story', [])]
+    typed_story={'story-source':'story-source-1','story-reading':'reading-1'}
+    for i in held.get('story', []):
+        d=read(i);kind=files[i]['kind']
+        if kind in typed_story and (not isinstance(d,dict) or d.get('format')!=typed_story[kind]):
+            pack['found'].append(problem('WRONG KIND',i,'typed normalized story/reading has wrong canonical data format','story'))
+        else:pack['story'].append(d)
     pack.update({role: read(held[role]) for role in ('movement', 'world') if role in held})
     if 'pictures' in held:
         i=held['pictures'];kind=files[i]['kind']
