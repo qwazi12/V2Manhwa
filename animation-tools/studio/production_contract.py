@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 FORMAT='canonical-production-scope-1'
 CONTRACT='production-readiness-contract-1'
 REPORT='production-contract-report-1'
-RULES='production-contract-7'
+RULES='production-contract-8'
 RATES=(24,48,60)
 RAW={'code','data','report','panel'}
 class ContractError(ValueError):pass
@@ -172,6 +172,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('native-segment-model','motion','data',mode='supplied')
         r('swept-world-source-documents','world','data',mode='source',many=True,optional=True)
         r('swept-body-source-documents','world','data',mode='source',many=True,optional=True)
+        r('swept-bearing-source-documents','world','data',mode='source',many=True,optional=True)
         r('terminal-phase-author','motion','data',mode='source',optional=True)
         r('terminal-anchor-author','motion','data',mode='source',optional=True)
         r('terminal-role-selection','motion','data',mode='source',optional=True)
@@ -190,7 +191,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('grounded-jump-force-diagnosis','motion','grounded-jump-force-diagnosis',direct=('motion','grounded-jump-force-work-order','grounded-jump-force-calibration-review','grounded-jump-force-model-proof'),mode='diagnostic',optional=True,workers=('motion/grounded_jump_force_diagnostics.py',))
         r('grounded-jump-force-model-proof','motion','grounded-jump-force-model-proof',direct=('motion','grounded-jump-force-work-order','grounded-jump-force-calibration-review'),mode='diagnostic',optional=True,workers=('motion/grounded_jump_force.py',))
         r('stage','layout','stage',direct=('plan','layout','grounded-jump-source-authority'),workers=('motion/approved_native.py',))
-        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),guards=('prop-force-calibration-inputs','swept-body-source-documents','swept-world-source-documents'),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
+        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),guards=('prop-force-calibration-inputs','swept-body-source-documents','swept-world-source-documents','swept-bearing-source-documents'),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
         r('camera','camera','camera',direct=('plan','stage','motion',*rigs),guards=tuple(arts),workers=('motion/approved_native.py',))
     else:
         r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))

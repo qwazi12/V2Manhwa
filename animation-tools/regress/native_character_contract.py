@@ -38,7 +38,7 @@ class Controls(unittest.TestCase):
                 self.assertIn('skeleton@'+actor,q[name].direct)
                 self.assertIn('articulation@'+actor,q[name].guard_direct)
                 self.assertNotIn('articulation@'+actor,q[name].direct)
-        self.assertEqual(q['motion'].guard_direct,('prop-force-calibration-inputs','swept-body-source-documents','swept-world-source-documents'));self.assertTrue(q['prop-force-calibration-inputs'].optional)
+        self.assertEqual(q['motion'].guard_direct,('prop-force-calibration-inputs','swept-body-source-documents','swept-world-source-documents','swept-bearing-source-documents'));self.assertTrue(q['prop-force-calibration-inputs'].optional)
         for actor in ('hero','friend'):
             suf=f'@{actor}:00';packet='pose-amodal-packet'+suf
             self.assertEqual(q[packet].mode,'source')
