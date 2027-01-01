@@ -42,6 +42,14 @@ class Tests(unittest.TestCase):
             return original()
         with patch.object(self.G,'record',side_effect=record):
             self.assertTrue(all(x['status']=='ESCALATED' and 'changed during repair planning' in x['why'] for x in RP.orders(self.F,self.G,self.reg)))
+    def test_project_change_before_planning_and_worker_refuses(self):
+        order=RP.make_order(self.F[0],self.G,self.reg)
+        self.f.write_bytes(self.f.read_bytes()+b' ')
+        self.assertEqual(RP.make_order(self.F[0],self.G,self.reg)['status'],'ESCALATED')
+        self.assertTrue(all(x['status']=='ESCALATED' for x in RP.orders(self.F,self.G,self.reg)))
+        called=[]
+        RP.work(order,self.F,lambda _:called.append('judge'),lambda _:called.append('worker'),self.reg,None,3,self.G)
+        self.assertEqual(called,[]);self.assertEqual(order['status'],'ESCALATED')
     def test_duplicate_findings_merge_units_no_regression(self):
         f=copy.deepcopy(self.F[0]);f.update(frames=[2,3],units=[2,3]);o=RP.orders([self.F[0],f],self.G,self.reg)
         self.assertEqual(len(o),1);self.assertEqual(o[0]['frames'],[0,3]);self.assertEqual(o[0]['units'],[0,2,3])

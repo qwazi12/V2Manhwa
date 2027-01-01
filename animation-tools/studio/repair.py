@@ -44,13 +44,17 @@ def rules_print(registry):
 class Project:
     """what can be redone in a project, and what falls when it is"""
     def __init__(s,project,out=None):
-        s.file=Path(project); s.P,s.home,s.out,s.need,_=LN.required(project,out); s.stages={st['id']:st for st in s.P['stages']}
+        s.file=Path(project); s.project_bytes=s.file.read_bytes(); s.P,s.home,s.out,s.need,_=LN.required(project,out); s.stages={st['id']:st for st in s.P['stages']}
+        if not s.graph_current():raise ValueError('project changed while reading repair graph')
         s.made={sid:[i for i,q in s.need.items() if q['stage']==sid] for sid in s.stages}
         # Guard-only code/source/approval evidence is still a dependency.
         # Build the reverse graph once from this exact loaded project.
         s.kids={}
         for i,q in s.need.items():
             for u in q['inputs']|q.get('guards',set()):s.kids.setdefault(u,set()).add(i)
+    def graph_current(s):
+        try:return s.file.read_bytes()==s.project_bytes
+        except OSError:return False
     def above(s,i):
         out=set(); todo=[i]
         while todo:
@@ -75,6 +79,7 @@ def make_order(f,G,registry,_batch=None):
     o=dict(id=hashlib.sha256(key(f).encode()).hexdigest()[:12],key=key(f),**{k:f.get(k) for k in('rule','fault','entity','shot','rate','frames','observed','artifact','version')},source=[],cause=c.get('cause','unknown'),department=dep,stage=None,invalidates=[],voids=[],gates=[],attempts=0,status='OPEN',why='',broke=[],units=sorted(units_of(f),key=str),unit=f.get('unit'),was={})
     m=_batch['manifest'] if _batch is not None else G.record(); a=m.d['artifacts'].get(f.get('artifact')) if m else None
     o['was']=dict(run=f.get('run'),**({k:a[k] for k in('version','fp','sha256')} if a else {}))
+    if not G.graph_current(): o.update(status='ESCALATED',why='project changed since repair graph was loaded; rerun the current studio before repair'); return o
     if not rule: o.update(status='ESCALATED',why='the rule is not registered, so nothing says who repairs it'); return o
     if a and f.get('version') not in(None,a['version']): o.update(status='ESCALATED',why=f"the finding is about version {f['version']} and the file is now version {a['version']}: check it again first"); return o
     k=(f.get('artifact'),dep)
@@ -108,7 +113,7 @@ def orders(F,G,registry):
         w=out[key(f)]; w['units']=sorted(set(w['units'])|units_of(f),key=str)
         if f.get('frames') and w['frames']: w['frames']=[min(w['frames'][0],f['frames'][0]),max(w['frames'][1],f['frames'][1])]
     current=G.record()
-    if G.file.read_bytes()!=project_bytes or (m is None)!=(current is None) or (m is not None and m.d!=current.d):
+    if not G.graph_current() or G.file.read_bytes()!=project_bytes or (m is None)!=(current is None) or (m is not None and m.d!=current.d):
         for o in out.values():o.update(status='ESCALATED',why='project or manifest changed during repair planning; rerun the current studio before repair')
     return list(out.values())
 def units_of(f): return OB.spread_out(f.get('units'))|OB.spread_out(f.get('missing_units') or f.get('missing'))
@@ -162,11 +167,14 @@ def work(o,F,judge,worker,registry,book,max_attempts,G):
     """try one order until it is repaired or given up. Returns the findings of the last check."""
     start=bulk(F); best=start.get(o['key'],0); stuck=0
     while o['status']=='OPEN':
+        if not G.graph_current():o.update(status='ESCALATED',why='project changed before repair worker; rerun the studio');break
         if o['attempts']>=max_attempts: o.update(status='ESCALATED',why=f"{o['attempts']} tries did not repair it. "+o['why']); break
         mark=rules_print(registry); o['attempts']+=1; book.keep(o); stopped=''
         try: worker(copy.deepcopy(o))
         except Exception as x: stopped=f'the worker stopped: {type(x).__name__}: {x}'[:200]
+        if not G.graph_current():o.update(status='ESCALATED',why='project graph changed during repair; result does not count');break
         if rules_print(registry)==mark: F=judge(o)
+        if not G.graph_current():o.update(status='ESCALATED',why='project graph changed during recheck; result does not count');break
         if rules_print(registry)!=mark: o.update(status='ESCALATED',why='the rules, limits, policy or checkers were changed during the repair; its result does not count'); break
         now=bulk(F); left=now.get(o['key'],0); o['broke']=sorted(k for k,n in now.items() if k!=o['key'] and n>start.get(k,0))
         open_=unproved(o,F,registry,G)
