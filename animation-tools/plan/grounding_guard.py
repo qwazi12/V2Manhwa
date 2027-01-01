@@ -8,9 +8,9 @@ reasoning. Unsupported constructions require independent semantic review.
 """
 import re
 try:
-    from . import schema as X, story
+    from . import schema as X, story, source_elapsed as EL
 except ImportError:
-    import schema as X, story
+    import schema as X, story, source_elapsed as EL
 
 KIND = {'person': 'character', 'thing': 'prop', 'surface': 'surface', 'place': 'place'}
 # Explicit lexical synonyms not yet in the compact action library. These
@@ -219,7 +219,10 @@ def evaluate(records, text, *, verified_corroborations=()):
                 # subjects and non-locative prepositions rather than infer.
                 own=[x for x in events.values() if x['unit']==e['unit']]
                 subject=[s for s,ids in mentions[e['unit']] if set(ids)=={e['actor']} and lo<=s[0] and s[1]<=v and re.fullmatch(r'\s*',line[lo:s[0]]) and re.fullmatch(r'\s*',line[s[1]:v])]
-                locs=[s for s,ids in mentions[e['unit']] if set(ids)=={ident} and s[1]<lo and re.fullmatch(r'\s*'+re.escape(prep)+r'\s+(?:(?:the|a|an)\s+)?',line[:s[0]],re.I) and re.fullmatch(r'\s*,\s*',line[s[1]:lo])]
+                base=0
+                elapsed=[r for r in records if r.get('unit')==e['unit'] and EL.valid(r,units,list(events.values()),records)]
+                if len(elapsed)==1:base=elapsed[0]['span'][1]+re.match(r',\s+',line[elapsed[0]['span'][1]:]).end()
+                locs=[s for s,ids in mentions[e['unit']] if set(ids)=={ident} and s[1]<lo and re.fullmatch(r'\s*'+re.escape(prep)+r'\s+(?:(?:the|a|an)\s+)?',line[base:s[0]],re.I) and re.fullmatch(r'\s*,\s*',line[s[1]:lo])]
                 attached=(prep in {'in','at','on','under','beside','near'} and entities[ident]['what'] in ('place','surface') and kind!='world' and len(own)==1 and len({tuple(s) for s in subject})==len({tuple(s) for s in locs})==1 and matched and sum(t.k=='w' and t.l in X.VERB_FORMS for t in story.tokens(line))==1)
             if not attached:
                 hold(e,'place',f'no clause-local or exact single-event fronted locative "{prep}" predicate attached to {ident}')
@@ -231,7 +234,13 @@ def evaluate(records, text, *, verified_corroborations=()):
                 findings.append(dict(unit=unit,span=[q.s,q.e],words=q.w,relation='event',
                     why='explicit coordinated predicate has no matching event or explicit unresolved relation; broad quotes/manner cannot cover an additional action',
                     reason='ambiguous' if ambiguous else 'unsupported'))
+    for u,line in units.items():
+        elapsed=EL.prefix(line)
+        if elapsed and not any(EL.valid(r,units,list(events.values()),records) for r in records):
+            findings.append(dict(unit=u,span=list(elapsed.span()),words=elapsed.group(),relation='elapsed source order',why='exact adjacent single source event elapsed order is missing or ambiguous',reason='unsupported'))
     for r in records:
+        if r['type']=='order' and EL.duration(r.get('quote')) is not None and not EL.valid(r,units,list(events.values()),records):
+            hold(r,'elapsed source order','numeric elapsed must be explicitly linked to the immediately prior and next single source events')
         if r['type']=='state':
             ev=events.get(r['when']); value=' '.join(words(r['value']))
             line=units[r['unit']]; a,b=r['span']; lo,hi=clause_at(line,a,b)

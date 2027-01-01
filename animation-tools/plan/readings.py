@@ -54,8 +54,8 @@ to one person or one model, or reword a copy. The register shows only what was e
 like a new one unless its last hash was kept elsewhere. Two honest readers can make the same mistake. That is why a person still signs."""
 import datetime, hashlib, itertools, json, re, sys, uuid
 from pathlib import Path
-try: from . import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP
-except ImportError: import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP
+try: from . import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL
+except ImportError: import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL
 FORMAT = 'story-reading-1'; REGISTER = 'reading-register-1'; WORKER = 'compared-readings'; KINDS = ('person', 'model', 'offline')
 ID, IDS, WORDS, TEXT, FLAG, PLACES = 'id', 'ids', 'words', 'text', 'flag', 'places'
 FIELDS = dict(
@@ -723,6 +723,9 @@ class Account:
             # A compared explicit sequential relation does not use a
             # simultaneous event.join field. Account for its exact cue,
             # without substituting a temporal relation or false event.
+            if EL.valid(r,{u['id']:u['text'] for u in self.units},self.events,self.records):
+                for t in within(r):
+                    if t.k!='p':self.put(r['unit'],t,'join',r['second'])
             if r['relation']=='before' and r['quote'].strip().lower() in ('before','after') and any(e['id']==r['first'] for e in self.events):
                 e=next((e for e in self.events if e['id']==r['second']),None)
                 for t in within(r):

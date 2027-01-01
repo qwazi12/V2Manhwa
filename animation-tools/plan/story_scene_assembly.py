@@ -8,7 +8,7 @@ planner on its original units. It is not a new live reading or approval.
 """
 import copy
 from fractions import Fraction
-from plan import planner as PP,readings as RD,schema as X,story,source_location_state as LS
+from plan import planner as PP,readings as RD,schema as X,story,source_location_state as LS,source_elapsed as EL
 from grey3d.motion3_clock import MotionClock
 from plan.chapter_scene_assembly import bound
 FORMAT='typed-story-scene-assembly-1'; SCENE='typed-story-native-scene-1'; RATES=(24,48,60)
@@ -21,7 +21,7 @@ def requires_scene_assembly(reading):
     named locations require separate scene/physical relationship review even
     if source never states how they connect. Chapter route is separate."""
     E=reading.get('entities',[])
-    return len({e['id'] for e in E if e.get('kind')=='place'})>1
+    return len({e['id'] for e in E if e.get('kind')=='place'})>1 or any(r.get('type')=='order' and EL.duration(r.get('quote')) is not None for r in reading.get('relations',[]))
 
 def classify_source(S,R):
     need(S.get('format')=='story-source-1' and S.get('kind')=='text' and S.get('sha256')==X.sha(S['units']) and not S.get('gaps') and not S.get('excluded'),'exact original typed source units required')
@@ -63,6 +63,8 @@ def partition(S,R):
     for uid,u in U.items():
         events=[e for e in R['events'] if e['unit']==uid];need(events,'source unit lacks independently read scene action; cannot silently discard')
         cues=location_cues(events,R['account'],u,E);places={x['entity'] for x in cues}
+        elapsed_cut=any(r.get('unit')==uid and EL.valid(r,{i:v['text'] for i,v in U.items()},R['events'],R.get('relations',[])) for r in R.get('relations',[]))
+        need(not elapsed_cut or places,'explicit elapsed source boundary needs exact local source location; no inherited physical placement')
         need(len(places)<=1,'conflicting independent location cues inside one source unit; explicit split required')
         named={e['id'] for e in E.values() if e['prov']['unit']==uid}
         refs=set().union(*(participants(e,E) for e in events))|named
@@ -72,11 +74,11 @@ def partition(S,R):
         other={i for i in refs if E[i]['kind']=='place'}
         if places:
             loc=next(iter(places));need(other<=places,'another named place in this source unit needs explicit travel/edit relationship')
-            prior_here=cur['entities'] if cur is not None and cur['location']==loc else set()
+            prior_here=cur['entities'] if cur is not None and cur['location']==loc and not elapsed_cut else set()
             cued_actors={T[x['event']]['actor'] for x in cues}
             new_uncued={e['actor'] for e in events if e['actor']!='world' and e['actor'] not in prior_here and e['actor'] not in cued_actors}
             need(not new_uncued,'uncued new actor in a separate source predicate cannot inherit another actor locative')
-            if cur is None or cur['location']!=loc:
+            if cur is None or cur['location']!=loc or elapsed_cut:
                 cur=dict(location=loc,units=[],events=[],entities=set(),location_evidence=[],unit_scope=[])
                 groups.append(cur)
             basis='explicit-source-locative'
