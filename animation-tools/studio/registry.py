@@ -780,6 +780,10 @@ def where(fn):
 def reach(roots, files=(), refs_cache=None, where_cache=None):
     """every (file, function) reached from these functions; a script the code names counts whole when the route lists it in `files`"""
     seen, todo, got = set(), list(roots), set()
+    # Route-declared scripts are selected by basename, including multiple
+    # files sharing a basename. Index that fixed route once, not per node.
+    file_index={};mentioned=set()
+    for f in files:file_index.setdefault(Path(f).name,set()).add(f)
     refs_cache={} if refs_cache is None else refs_cache;where_cache={} if where_cache is None else where_cache
     while todo:
         item = todo.pop()
@@ -797,7 +801,8 @@ def reach(roots, files=(), refs_cache=None, where_cache=None):
         if item not in refs_cache:refs_cache[item]=references(item)
         more,scripts=refs_cache[item]
         todo += more
-        got |= {(f, '*') for f in files if Path(f).name in scripts}
+        mentioned.update(scripts)
+    got.update((f,'*') for name in mentioned for f in file_index.get(name,()))
     return got
 
 

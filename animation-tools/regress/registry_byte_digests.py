@@ -67,4 +67,17 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):fresh.verify()
         latest=REG.StaticTestIndex(self.r,{'f':'pkg/a.py','f2':'pkg/new.py'})
         self.assertEqual(latest.one('f2:test_control'),'');latest.verify()
+    def test_route_script_index_retains_exact_declared_duplicate_basenames(self):
+        a=lambda:None
+        b=lambda:None
+        def refs(fn):
+            return ({b},{'x.py','ignored.py'}) if fn is a else ({a},{'x.py','y.py'})
+        def where(fn):
+            return ('fixture.py','a' if fn is a else 'b')
+        with patch.object(REG,'where',side_effect=where),patch.object(REG,'references',side_effect=refs):
+            shared={};positions={}
+            first=REG.reach([a],['alpha/x.py','beta/x.py','alpha/y.py','unreferenced.py'],shared,positions)
+            self.assertEqual(first,{('fixture.py','a'),('fixture.py','b'),('alpha/x.py','*'),('beta/x.py','*'),('alpha/y.py','*')})
+            second=REG.reach([a],['gamma/ignored.py'],shared,positions)
+            self.assertEqual(second,{('fixture.py','a'),('fixture.py','b'),('gamma/ignored.py','*')})
 if __name__=='__main__':unittest.main(verbosity=2)
