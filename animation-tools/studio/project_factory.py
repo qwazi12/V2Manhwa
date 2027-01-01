@@ -51,11 +51,9 @@ def ref_bytes(r,home,label):
     return b
 
 def source_text(raw,mode):
-    if mode=='typed-text':return raw.decode('utf-8'),None
-    need(mode=='chapter-package','unknown source format')
-    doc=W.exact_json(raw,'chapter reader package');need(doc.get('format')=='chapter-reader-package-1','expected independently built chapter package')
-    q=doc['request'];RD.chapter_contract(q,q['text']);need(doc.get('request_sha256')==q['request_sha256'] and doc.get('source_sha256')==q['source_sha256'],'chapter package source/request seal differs')
-    return q['text'],q
+    from series.source_text import source_text as exact
+    try:return exact(raw,mode)
+    except (ValueError,TypeError,KeyError) as e:raise FactoryError(str(e)) from e
 
 def validate_plan(raw,source_raw,source_mode,pair=None):
     p=W.exact_json(raw,'plan');need(p.get('format')=='plan-2' and p.get('plan_sha256')==X.sha({k:v for k,v in p.items() if k!='plan_sha256'}),'sealed plan-2 required')

@@ -124,7 +124,7 @@ BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 CSRCODE=['series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/legacy_catalog_adapter.py','studio/chapter_project_entry.py','studio/signer.py','studio/source_routes.py','studio/manifest.py']
 BSCODE=['render/isolated_backend.py','render/candidate_coordinator.py','render/worker.py','render/raster_provenance.py','render/proof_on_record.py','render/request.py','finish/production_cels.py','studio/manifest.py']
-SNCODE=['studio/source_normalization.py','studio/project_factory.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','world/state_gate.py']
+SNCODE=['studio/source_normalization.py','series/source_text.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','world/state_gate.py']
 ROUTES={
  SN.SOURCE:{'normalize-source':(SN.source_gate,SNCODE)},
  SN.READING:{'normalize-reading':(SN.reading_gate,SNCODE)},

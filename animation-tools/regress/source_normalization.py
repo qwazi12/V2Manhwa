@@ -15,7 +15,7 @@ class Tests(unittest.TestCase):
         project=json.loads(Path(out['project']['path']).read_text());stages=project['stages'];cut=next(i for i,x in enumerate(stages) if x['id']=='plan');project['stages']=stages[:cut+1]
         from f6_motion_worker import runner,row
         p=f.d/'normalized-project.json';p.write_bytes(W.canon(project));_,r,m=runner(p,f.d/'out')
-        self.assertEqual(row(r,'source-normalization')['gates']['story-source']['normalize-source'],'PASS')
+        self.assertIn(row(r,'source-normalization')['state'],('RAN','CURRENT'),(row(r,'source-normalization'),(f.d/'out'/'logs'/'source-normalization.log').read_text()[-4500:] if (f.d/'out'/'logs'/'source-normalization.log').is_file() else 'no worker log'));self.assertEqual(row(r,'source-normalization')['gates']['story-source']['normalize-source'],'PASS')
         self.assertEqual(row(r,'reading-normalization')['gates']['story-reading']['normalize-reading'],'NEEDS REVIEW') # synthetic reader pair, no false live review
         self.assertIn(row(r,'plan')['state'],('RAN','CURRENT'))
         self.assertTrue(r['release']['blocked'])

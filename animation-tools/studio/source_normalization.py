@@ -15,8 +15,8 @@ def need(ok,msg):
 def read(E,i):
     need(i in E,'missing selected source role');a=E[i];h,b=W.regular(a['path'],i,capture=True);need(h==a['sha256'],'selected bytes changed');return b
 def source_text(raw,mode):
-    from studio import project_factory as PF
-    return PF.source_text(raw,mode)
+    from series.source_text import source_text as exact
+    return exact(raw,mode)
 def source_mode(raw):
     try:d=W.exact_json(raw,'source')
     except (ValueError,TypeError,UnicodeError):return 'typed-text'
