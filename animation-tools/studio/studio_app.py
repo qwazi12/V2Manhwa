@@ -129,6 +129,9 @@ def main(argv=None):
     if argv[:1]==['retake']:
         from studio import retake_report
         return retake_report.main(argv[1:])
+    if argv[:1]==['cel-join-work-orders']:
+        from studio import cel_join_work_orders
+        return cel_join_work_orders.main(argv[1:])
     if argv[:1]==['cel-return-work-orders']:
         from studio import cel_return_work_orders
         return cel_return_work_orders.main(argv[1:])
