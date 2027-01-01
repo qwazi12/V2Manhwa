@@ -107,7 +107,8 @@ def measure(M,K,hull):
             suspicious=different&(~geometry_known|(gap < -tol))
             unresolved=unknown|suspicious
             if unresolved.any():out.append(T.finding(M,RULE,'NEEDS REVIEW',w,exp,'incomplete material support scope or possible material overlap on different support planes; exact relationship not established',unresolved&known,unresolved,source='actual support and pinned material geometry'))
-            else:out.append(T.finding(M,RULE,'NOT APPLICABLE',w,exp,'no simultaneous left/right measured contact on the same surface',same,same,source='actual finite support geometry'))
+            else:
+                f=T.finding(M,RULE,'NOT APPLICABLE',w,exp,'no simultaneous left/right measured contact on the same surface',same,same,source='actual finite support geometry');f['reason']=dict(type='nothing of this kind',text='no simultaneous left/right measured contact on the same finite support surface');out.append(f)
             continue
         if calibrated:
             ready=same&known&geometry_known;bad=ready&(gap < -tol);border=ready&~bad&((gap < tol)|(depth>0));ok=ready&~bad&~border
