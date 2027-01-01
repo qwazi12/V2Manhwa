@@ -127,7 +127,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -164,17 +164,27 @@ def create(spec_bytes,spec_sha256,home):
         deps=[sr['stage']]+([norm] if norm else [])+([chapter_stage] if chapter_stage else []);o=PW.declaration(PW.KIND)
         stage(PW.KIND,'intake',deps,[PW.WORKER,PW.MODE],[o]);stages[-1]['inputs']=[sr['id']]+(['story-source'] if norm else [])+([chapter_kind] if chapter_kind else [])
         hold(PW.KIND,'current source-only crowd work; exact count/member/action evidence and independent review remain owed; no provider or source approval')
+    from series import panel_state_scope as PSS
+    from studio import panel_state_work_record as PS
+    want_state=s.get('panel_state_work_orders',False);need(type(want_state) is bool,'panel state work-order flag must be boolean')
+    need(not want_state or q is not None and s.get('chapter_source') is not None,'panel state work requires exact chapter package and source replay')
+    if q is not None and s.get('chapter_source') is not None:
+        preview_state=PSS.scope(PQ.canon(q));want_state=want_state or any(r['panel_claims'] or r['other_scope_references'] for r in preview_state['occurrences'])
+    def state_work(chapter_stage,chapter_kind):
+        stage(PS.KIND,'intake',[sr['stage'],chapter_stage],[PS.WORKER,PS.MODE],[PS.declaration(PS.KIND)]);stages[-1]['inputs']=[sr['id'],chapter_kind]
+        hold(PS.KIND,'current source-only panel state work; exact identity/state and independent visual continuity review remain owed; no state reuse or source approval')
     integrity=s.get('source_integrity_only',False);need(type(integrity) is bool,'explicit source integrity only flag')
     if integrity:
         from series import source_integrity as SI
         need(q is not None and src['format']=='chapter-package' and s.get('chapter_source') is not None,'source-integrity-only needs exact chapter package/replay evidence')
-        allowed={'format','name','source','fps','chapter_source','source_integrity_only','reader_roster','population_work_orders'}
+        allowed={'format','name','source','fps','chapter_source','source_integrity_only','reader_roster','population_work_orders','panel_state_work_orders'}
         need(set(s)<=allowed,'source integrity only cannot include plan/production/art/narration/retime roles')
         cs=s['chapter_source'];need(type(cs) is dict and set(cs)=={'spec','original_refs'} and type(cs['original_refs']) is list and cs['original_refs'],'exact original chapter replay scope')
         sp=source_stage('chapter-replay-spec',cs['spec']);rr=[]
         for i,r in enumerate(cs['original_refs']):rr.append(source_stage('chapter-original-'+str(i),r,'panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'))
         stage(SI.KIND,'intake',[sr['stage'],sp['stage'],*[r['stage'] for r in rr]],[RUN.SOURCE_INTEGRITY_WORKER,SI.MODE],[output(SI.KIND,SI.KIND,SI.PATH)]);stages[-1]['inputs']=[sr['id'],sp['id'],*[r['id'] for r in rr]]
         if want_population:population_stage(None,SI.KIND,SI.KIND)
+        if want_state:state_work(SI.KIND,SI.KIND)
         stage('source-normalization','intake',[sr['stage'],SI.KIND],['studio/source_normalization.py','normalize-source'],[output('story-source','story-source','story-source.json')]);stages[-1]['inputs']=[sr['id'],SI.KIND]
         if s.get('reader_roster') is not None:
             from studio import reader_work_orders as RO
@@ -198,17 +208,19 @@ def create(spec_bytes,spec_sha256,home):
         for i,r in enumerate(cs['original_refs']):
             kind='panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'
             raws_refs.append(source_stage('chapter-original-'+str(i),r,kind))
-        if want_population and q['chapter_context']['unresolved']:
+        if (want_population or want_state) and q['chapter_context']['unresolved']:
             # Exact original integrity can publish an evidence work list even
             # when full source semantics/normalization remain held. This is
             # a separate diagnostic branch, not replacement chapter authority.
             from series import source_integrity as SI
             stage(SI.KIND,'intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],[RUN.SOURCE_INTEGRITY_WORKER,SI.MODE],[output(SI.KIND,SI.KIND,SI.PATH)]);stages[-1]['inputs']=[sr['id'],csref['id'],*[r['id'] for r in raws_refs]]
-            population_stage(None,SI.KIND,SI.KIND)
+            if want_population:population_stage(None,SI.KIND,SI.KIND)
+            if want_state:state_work(SI.KIND,SI.KIND)
         if s.get('scene_plan') is not None or chapter_cov or scene_native or derive_plan or s.get('reader_roster') is not None or s.get('prior_chapter') is not None:
             stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['plan/chapter_scene_record.py','chapter-current-source-replay'],[output('chapter-source-record','chapter-source-record','chapter-source-record.json')]);stages[-1]['inputs']=[sr['id'],csref['id'],*[r['id'] for r in raws_refs]]
         else:stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['series/chapter_source_record.py','--inputs','{inputs}','--spec',csref['id'],'--package',sr['id'],'--output','{stage}/chapter-source'],[output('chapter-source-record','chapter-source-record','chapter-source/chapter-source-record.json')])
         source_replay='chapter-source'
+        if want_state and PS.KIND not in st_ids:state_work(source_replay,'chapter-source-record')
         if chapter_cov or scene_native or derive_plan or s.get('prior_chapter') is not None or s.get('reader_roster') is not None:
             stage('series-research','intake',[sr['stage'],source_replay],['series/research_record.py','series-research'],[output('series-research','series-research','series-research.json')]);stages[-1]['inputs']=[sr['id'],'chapter-source-record']
     elif src['format']=='chapter-package':hold('chapter-source','no independently registered current source replay spec and original bytes')

@@ -120,6 +120,9 @@ def declaration(mode,sid,params):
         from studio import renderer_profile_advice as A
         need(set(params)=={'output_id'},'exact renderer advisory identity')
         return A.WORKER,'render',[A.declaration(params['output_id'])]
+    if mode==RUN.PANEL_STATE_MODE:
+        from studio import panel_state_work_record as PS
+        need(set(params)=={'output_id'},'exact panel-state work identity');return PS.WORKER,'intake',[PS.declaration(params['output_id'])]
     if mode==RUN.POPULATION_MODE:
         from studio import population_work_record as PW
         need(set(params)=={'output_id'},'exact population work order identity');return PW.WORKER,'intake',[PW.declaration(params['output_id'])]
@@ -846,6 +849,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from studio import renderer_profile_advice as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(tuple(kinds[i] for i in selected) in (A.ROLES,(*A.ROLES,A.PROP_WORK_KIND)) and set(selected)==available,'exact ordered source renderer advisory roles and optional current prop-render work')
+        if mode==RUN.PANEL_STATE_MODE:
+            from studio import panel_state_work_record as PS
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(set(selected)==available,'panel-state work may not use guard-only source roles');PS.roles([kinds[i] for i in selected])
         if mode==RUN.POPULATION_MODE:
             from studio import population_work_record as PW
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(set(selected)==available,'population work may not use guard-only source roles');PW.roles([kinds[i] for i in selected])

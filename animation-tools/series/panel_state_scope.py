@@ -42,7 +42,7 @@ def scope(request_raw):
             need(type(ev['chapter']) is int and 0<ev['chapter']<=ch and ev['kind'] in ('crop','record') and sha(ev['sha256']),'future/malformed registry state evidence')
             if ev['chapter']==ch:verify_panel_hash(ev,ev['kind'])
         if e['kind']=='costume':
-            need(e.get('owner') in entries and entries[e['owner']]['kind']=='character' and meaningful(e.get('state')),'costume identity lacks exact character owner/state')
+            need(e.get('owner') in entries and entries[e['owner']]['kind'] in ('character','prop') and meaningful(e.get('state')),'costume identity lacks exact character or prop owner/state')
     facts=[];world=ctx.get('world_reference')
     if isinstance(world,dict) and world.get('format')=='authorized-series-context-1':
         a=world['catalog_as_of']
@@ -96,7 +96,7 @@ def scope(request_raw):
                         else:history.append(entry)
                     for c in entries.values():
                         if c['kind']!='costume' or c['owner']!=ident:continue
-                        state=dict(field='costume_registry_state',value=c['state'],origin='REGISTRY_COSTUME',source=dict(entity=c['id'],registry_sha256=c['sha256'],status=c['status'],evidence=c['evidence']))
+                        state=dict(field='costume_registry_state' if kind=='character' else 'prop_registry_state',value=c['state'],origin='REGISTRY_COSTUME',source=dict(entity=c['id'],registry_sha256=c['sha256'],status=c['status'],evidence=c['evidence']))
                         if c['status']=='source-confirmed' and any(z['chapter']==ch and z['panel']==pid for z in c['evidence']):local.append(state)
                         else:history.append(state)
                     # Unscoped descriptors/state values, even on a current
