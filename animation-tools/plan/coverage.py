@@ -10,7 +10,7 @@ A panel is accounted for in exactly one of three ways: a shot is staged from it 
 or it holds no story (excluded). Leaving a story panel out to make the gate pass is not one of them.
 coverage(panels, script_panels, rows, excluded, carried) -> records. rows: [{'id','panel','sec','what'}], panel is 'NEW' or ids separated by commas.
 carried: {panel: dict(shot='2S', as_='dialogue|thought|caption|reaction|action|sound|context', line='the words or the action', why='the reason')}
-python3 plan/coverage.py     (chapter 34: needs MANHWA_PROJECT; reads plan/chapter34.py and its EXCLUDED table)"""
+python3 plan/coverage.py INPUT.json (explicit panel IDs, script panels, rows, exclusions and carried records)"""
 import re
 RULES='cov-2'; KINDS=('dialogue','thought','caption','reaction','action','sound','context'); WPS=3.0
 def words(t): return len(re.findall(r"[A-Za-z0-9']+",t))
@@ -51,11 +51,16 @@ def coverage(panels,script_panels,rows,excluded,carried=None):
     R.append(rec('COV-01','FAIL' if miss else 'PASS','all','every panel the narration relies on is in a shot or excluded with a reason',('not accounted for: '+', '.join(miss)) if miss else f'{len(set(script_panels)&panels)} narration panels accounted for'))
     R.append(rec('COV-02','FAIL' if other else 'PASS','all','every other panel is in a shot or excluded with a reason',('not accounted for: '+', '.join(other)) if other else f'{len(panels)} panels: {len(U&panels)} staged by shots, {len(good)} carried by a shot, {len(ok)-len(good)} excluded with a reason'))
     return R
+def main(argv=None):
+    import argparse,json
+    from pathlib import Path
+    parser=argparse.ArgumentParser(description='Check explicit chapter coverage metadata; no sample defaults or media reads.')
+    parser.add_argument('input',type=Path);a=parser.parse_args(argv)
+    q=json.loads(a.input.read_text())
+    if type(q) is not dict or set(q)!={'panels','script_panels','rows','excluded','carried'}:
+        parser.error('exact coverage input fields required')
+    R=coverage(q['panels'],q['script_panels'],q['rows'],q['excluded'],q['carried'])
+    print(json.dumps(R,indent=2))
+    return 1 if any(r['verdict']=='FAIL' for r in R) else 0
 if __name__=='__main__':
-    import os,sys,json,glob,importlib.util; from pathlib import Path
-    P=os.environ['MANHWA_PROJECT']; pid=lambda f:(lambda m:f'{m.group(1)}_{m.group(2)}')(re.search(r'(\d{3})\D*(\d{3})\.png$',os.path.basename(f)))
-    panels={pid(f) for f in glob.glob(P+'/crops/*.png')}; script={pid(p+'.png') for b in json.load(open(P+'/script.json')) for p in b['panel_ids']}
-    sp=importlib.util.spec_from_file_location('plan',Path(__file__).parent/'chapter34.py'); M=importlib.util.module_from_spec(sp); sp.loader.exec_module(M)
-    R=coverage(panels,script,M.rows(),getattr(M,'EXCLUDED',{}),getattr(M,'CARRIED',{}))
-    for r in R: print(r['rule'],r['verdict'],r['shot'],'|',r['observed'])
-    sys.exit(1 if any(r['verdict']=='FAIL' for r in R) else 0)
+    raise SystemExit(main())

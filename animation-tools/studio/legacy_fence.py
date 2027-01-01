@@ -6,7 +6,8 @@ proof of a specific historical script invocation.
 """
 from pathlib import Path
 LEGACY=frozenset(('studio/check.py','grey3d/scene34.py','grey3d/scene34_v1.py','grey3d/shots34.py','plan/chapter34.py','film/chapter.py','film/sheets.py','film/comp.py','film/plates.py','film/story_sheet.py','grey3d/storyboard.py',
-    'world/world_ch34.py','world/ch34-courtyard.json','film/jobs.py','film/plan_sheet.py','film/sound.py','finish/fixture_art.py'))
+    'world/world_ch34.py','world/ch34-courtyard.json','film/jobs.py','film/plan_sheet.py','film/sound.py','finish/fixture_art.py',
+    'grey3d/render.py','grey3d/fix2.py','grey3d/fix3.py','grey3d/fix4.py','grey3d/fix5.py','film/fix.py','world/world_storm_street.py','world/test_world.py','world/storm-street.json'))
 def is_legacy(value,root,cwd=None):
     if not isinstance(value,str) or '{' in value or '}' in value:return False
     p=Path(value);p=(p if p.is_absolute() else (Path(cwd or root)/p)).resolve();root=Path(root).resolve()

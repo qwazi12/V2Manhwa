@@ -42,6 +42,15 @@ class Tests(unittest.TestCase):
             else:
                 with self.subTest(args=args),self.assertRaises(R.Invalid):self.load(p)
         self.assertFalse(self.out.exists())
+    def test_coverage_cli_uses_only_explicit_unrelated_source_records(self):
+        for i in ('807_010','011_028'):
+            q=dict(panels=[i],script_panels=[i],rows=[dict(id='shot-1',panel=i,sec=1,what='walk')],excluded={},carried={})
+            f=self.p/'coverage.json';f.write_text(json.dumps(q))
+            cmd=[sys.executable,str(ROOT/'plan/coverage.py'),str(f)]
+            r=subprocess.run(cmd,capture_output=True,text=True,check=True)
+            self.assertTrue(all(x['verdict']=='PASS' for x in json.loads(r.stdout)))
+            q['rows']=[];f.write_text(json.dumps(q));r=subprocess.run(cmd,capture_output=True,text=True)
+            self.assertEqual(r.returncode,1);self.assertTrue(any(x['rule']=='COV-01' and x['verdict']=='FAIL' for x in json.loads(r.stdout)))
     def test_direct_old_checker_without_flag_does_not_touch_sample(self):
         r=subprocess.run([sys.executable,str(ROOT/'studio/check.py'),'status'],capture_output=True,text=True)
         self.assertEqual(r.returncode,2);self.assertIn('LEGACY ONLY',r.stderr)

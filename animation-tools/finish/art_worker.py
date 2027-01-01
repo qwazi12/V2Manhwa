@@ -1,5 +1,5 @@
 """THE DRAWING WORKER (work-1): drawing jobs in, registered cels out.
-  python3 finish/art_worker.py JOBS.jsonl OUT_DIR [--shots Q,S] [--actors younghoon] [--ids ID,ID] [--cache DIR] [--workers N]
+  python3 finish/art_worker.py JOBS.jsonl OUT_DIR [--shots Q,S] [--actors actor-id] [--ids ID,ID] [--cache DIR] [--workers N]
                                [--tries 2] [--limit SHEETS] [--dry] [--drawer codex]
 
 A job is one cel of one actor for one exposure, as the job contract writes it (id, shot, actor, exposure, guide {file, sha256,
