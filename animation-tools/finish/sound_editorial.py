@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD,sound_spatial_context as SSC
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-17';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-18';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -84,6 +84,14 @@ def staged_receiver_material(stage,motion,cues):
         else:
             obj=props.get(sf.get('object'))
             need(obj is not None and obj.get('material','not stated')==sf.get('material'),'sound receiver identity/material differs from exact staged prop')
+
+def contact_source_target_matches(event,family,contact):
+    # Locomotion target may be a place, not a struck object. For source
+    # handling/impact of a named entity the actual receiver must match it;
+    # an unrelated same-actor, same-time contact is not that source action.
+    target=event.get('target')
+    if target is None or family not in ('handling','impact','object_contact','object_landing'):return True
+    b=contact['b'];return target in (b.get('object'),b.get('actor'))
 
 def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,wind,skeletons,weather=None,ambient=None):
     bound,source_binding=equivalent_source(source,plan)
@@ -188,7 +196,9 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
                     need(q['kind']=='footstep' and q['actor']==e['actor'] and i==step['native_i'] and q['samples'][0]==step['sample'] and lo<=i<hi and owned and q['material']==carry['ground_material'],'wrong loaded gait cue timing or material')
                     candidates.append(q['id']);linked.add(q['id'])
                 continue
-            if iswind or (q['actor']==e['actor'] and lo<=i<hi and owned and q['kind'] in types.get(family,())):candidates.append(q['id']);linked.add(q['id'])
+            if iswind or (q['actor']==e['actor'] and lo<=i<hi and owned and q['kind'] in types.get(family,())):
+                if q['cause']['type']=='contact' and not contact_source_target_matches(e,family,Ck[q['cause']['id']]):continue
+                candidates.append(q['id']);linked.add(q['id'])
         if carry:
             need(len(candidates)==len(carry['steps']),'incomplete actual loaded gait sound cue roster')
             reason='exact loaded gait contacts only; no prop impulse or audible onset inferred'
@@ -207,6 +217,19 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         if ctx['reasons']:
             q['status']='HOLD';q['reasons'].extend(ctx['reasons'])
             holds.extend(dict(id=q['id'],reason=r) for r in ctx['reasons'])
+    # All contact candidates, not only feet, must have a unique exact source
+    # action owner before either local binding or procedural source review.
+    # Keep unmatched model events in the roster, never delete them or infer
+    # silence. Supported no-added-impact model dispositions remain separate.
+    for q in cue_rows:
+        if q['cause']['type']!='contact':continue
+        owners=[e['id'] for e in srcrows if q['id'] in e['candidate_cues']]
+        q['source_contact_owner_ids']=owners
+        if len(owners)!=1:
+            reason='no unique exact source action owner for contact cue'
+            q['status']='HOLD'
+            if reason not in q['reasons']:
+                q['reasons'].append(reason);holds.append(dict(id=q['id'],reason=reason))
     # Native object collision events are not registered contact cues merely
     # because an actor was nearby. Explicit missing foley work order.
     props=[]
@@ -296,7 +319,7 @@ def gate(c):
         need(WG.snapshot(c)[1]==S,'parent changed during independent replay')
         return [row('SE-01','PASS',f"{len(D['source_events'])} exact source-event work orders and {len(D['cues'])} exact native candidate cues"),row('SE-02','NEEDS REVIEW',f"{len(D['holds'])} cue holds; {len(D['environment'])} environment and {len(D['object_events'])} object-event reviews; source, material, listening, voice and production acceptance separate")]
     except (Exception,SystemExit) as e:return [row('SE-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing','sound_wind_clock:test_two_original_source_persistent_beds','sound_wind_clock:test_exact_voice_protection_and_no_quiet_claim','sound_acoustic_source:test_two_real_native_source_units','sound_editorial:test_two_actual_registered_no_wind_diagnostic'],faults=['sound_editorial:test_tamper','sound_contact_lifecycle:test_two_native_source_reappearance','sound_receiver_material:test_two_exact_source_receivers','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load','sound_wind_clock:test_overlapping_wrong_source_clock_does_not_link','sound_wind_clock:test_foreign_transition_cannot_supply_source_gust_or_settle','sound_wind_clock:test_weather_model_clock_not_source_effect','sound_acoustic_source:test_no_waiver_or_fabricated_timing','sound_editorial:test_two_actual_registered_no_wind_diagnostic']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
+REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing','sound_wind_clock:test_two_original_source_persistent_beds','sound_wind_clock:test_exact_voice_protection_and_no_quiet_claim','sound_acoustic_source:test_two_real_native_source_units','sound_editorial:test_two_actual_registered_no_wind_diagnostic'],faults=['sound_editorial:test_tamper','sound_contact_owner:test_two_actual_unlinked_impact_candidates','sound_contact_owner:test_named_contact_receiver_scope','sound_contact_lifecycle:test_two_native_source_reappearance','sound_receiver_material:test_two_exact_source_receivers','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load','sound_wind_clock:test_overlapping_wrong_source_clock_does_not_link','sound_wind_clock:test_foreign_transition_cannot_supply_source_gust_or_settle','sound_wind_clock:test_weather_model_clock_not_source_effect','sound_acoustic_source:test_no_waiver_or_fabricated_timing','sound_editorial:test_two_actual_registered_no_wind_diagnostic']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
     try:
