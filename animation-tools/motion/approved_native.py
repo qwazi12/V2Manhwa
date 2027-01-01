@@ -126,10 +126,12 @@ def motion(m,c,rec,selected,guards):
     rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];sheets=[i for i in ids if rec[i][1]['kind']=='character-sheet'];arts=[i for i in ids if rec[i][1]['kind']=='articulation']
     model=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0].resolve()==W.MODEL.resolve()]
     need(rig and len(sheets)==len(arts)==len(rig) and len(model)==1 and set(ids)=={p,l,s,*rig,*sheets,*arts,*model},'exact current plan/layout/stage and direct character sheet/rig/articulation/model only')
-    from world import prop_calibration as PCAL
+    from world import prop_calibration as PCAL,swept_body_authority as SBA
+    swept_roster=SBA.guard_roster(rec,guards)
+    source_sweep=SBA.review_scope(m,c,rec,selected,guards,result_id=c.id)
     # Optional exact source-only calibration, never selected art/rig or
     # a producer assertion. If absent, normal physical holds remain.
-    PCAL.review_scope(m,rec,selected,guards,result_id=c.id,strict=True)
+    PCAL.review_scope(m,rec,selected,[i for i in guards if i not in swept_roster],result_id=c.id,strict=True)
     S=stage_context(m,c,rec,p,l,s);L=data(rec,l)['layout'];by={rec[i][1]['sha256']:i for i in rig}
     from motion import grounded_jump_motion as GJP
     jump=GJP.source_context(m,c,rec,p,l,s,S)
@@ -168,6 +170,7 @@ def motion(m,c,rec,selected,guards):
             refs={actor:PC.pin(rec[sk[z['skeleton']][0]][1]) for actor,z in L['people'].items()}
             M['solver'][GJP.RECEIPT]=GJP.receipt(S,M,jump,base,refs,PC.pin(rec[model[0]][1]),checks)
     if jump is None:need(not M.get('unknown') and W.canon(M.get('declared',[]))==W.canon(S.get('declared',[])),'solver has unknown/default/independently unreviewed performance declaration: '+str((M.get('unknown'),[x for x in M.get('declared',[]) if x not in S.get('declared',[])]))[:400])
+    if source_sweep is not None:need(SBA.commitment(M)==source_sweep['expected_motion'],'actual native movement differs from exact independently reviewed continuous source path')
     # Solver diagnostic_only flags intentionally remain intact: only real
     # current independent machine/reviewer gates can authorize use.
     return M
@@ -204,9 +207,12 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     def fresh():
         _,_,now=TREE.selected_tree(live,root,project,selected,guards);need(now==rec,'native source changed');AAG.approved_inputs(live,c,rec,selected,guards)
         if mode==MOTION:
-            from world import prop_calibration as PCAL
-            authority=PCAL.review_scope(live,rec,selected,guards,result_id=declared['id'],strict=True)
-            if authority is not None:live.keep_events() # exact verified detached signature event ledger, no approval creation
+            from world import prop_calibration as PCAL,swept_body_authority as SBA
+            roster=SBA.guard_roster(rec,guards)
+            authority=PCAL.review_scope(live,rec,selected,[i for i in guards if i not in roster],result_id=declared['id'],strict=True)
+            source_sweep=SBA.review_scope(live,c,rec,selected,guards,result_id=declared['id'])
+            if source_sweep is not None:need(SBA.commitment(d)==source_sweep['expected_motion'],'exact reviewed movement changed during production')
+            if authority is not None or source_sweep is not None:live.keep_events() # exact verified detached signature event ledger, no approval creation
     fresh();W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:fresh();need(f.read_bytes()==raw,'staged native output changed')
     except Exception:

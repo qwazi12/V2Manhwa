@@ -337,7 +337,8 @@ def live_review(c):
     need(all(c.m.d['artifacts'].get(i)==r for i,(_,r) in rec.items()),'stale exact motion context')
     # Closed approved-native path rechecks the same strict guard set.
     strict=any(rec[i][1]['kind']=='metric-layout' and any(rec[j['id']][1]['kind']=='approved-adaptive-constraints' for j in rec[i][1]['parents']) for i in direct)
-    return review_scope(m,rec,direct,guards,result_id=c.id,strict=strict)
+    from world import swept_body_authority as SBA
+    return review_scope(m,rec,direct,guards-SBA.guard_roster(rec,guards),result_id=c.id,strict=strict)
 
 def adjudicate(c,data,base,rows,authority):
     """Only fresh actual numeric measurements may answer old missing scoped
