@@ -1968,6 +1968,10 @@ def load(project,out,expected_project_sha=None):
         seen.add(sid)
     out=Path(out or R/'out'/P['name']).resolve()
     if out==R or out in R.parents or (inside(out,(R,)) and not inside(out,(R/'out',))): bad.append('the output folder may not be inside the tools (only under their out/ folder) or contain them')
+    if not bad:
+        from plan import story_scene_graph as TSG
+        try:TSG.validate(P,home,R)
+        except (ValueError,TypeError,KeyError,AttributeError) as e:bad.append('typed scene graph: '+str(e))
     if bad: raise Invalid(bad)
     return P,home,out
 def not_true(m,result,POL):

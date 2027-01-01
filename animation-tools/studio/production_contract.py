@@ -788,6 +788,9 @@ def project_structure(p,policy,root,home):
         if mode in RUN.CODE_GUARD_MODES:chosen=[x for x in chosen if available[x][1]['kind']!='code']
         selected[i]={x:available[x] for x in chosen}
         guards[i]={x:v for x,v in available.items() if x not in selected[i]}
+    from plan import story_scene_graph as TSG
+    try:TSG.validate(p,home,root,outputs=out,selected=selected,guards=guards)
+    except (ValueError,TypeError,KeyError,AttributeError) as e:raise ContractError('typed scene graph: '+str(e)) from e
     return by,out,edges,closure(by,edges),selected,guards
 
 SEAT_DIAGNOSTIC_ROLES=('seat-diagnostic-stage','seat-diagnostic-motion','seat-cycle-proof','seat-cycle-force-work-order')

@@ -1,0 +1,63 @@
+"""Closed static typed-scene scheduler prerequisite checks.
+
+No source bytes, signatures, gates, work claims or execution. Static roles
+must be correct before a diagnostic reservation; actual registered AB/N
+gates still independently rederive their current source and numeric data.
+"""
+from pathlib import Path
+from collections import Counter
+
+def need(ok,msg):
+    if not ok:raise ValueError(msg)
+
+def applies(project):
+    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate'}
+    return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
+
+def validate(project,home,root,*,outputs=None,selected=None,guards=None):
+    if not applies(project):return
+    from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_asset_binding as AB,story_scene_native_candidate as N
+    from motion import worker as W
+    from studio import production_contract as PC,run as RUN,policy as PL
+    stages={s['id']:s for s in project['stages']}
+    if outputs is None:outputs={i:PC.source_outputs(s,home,PL.POLICY,root) for i,s in stages.items()}
+    owners={o['id']:(i,o) for i,os_ in outputs.items() for o in os_}
+    if selected is None:
+        roster={i:[o['id'] for o in os_] for i,os_ in outputs.items()};selected={};guards={}
+        for i,s in stages.items():
+            available={o['id']:(p,o) for p in s.get('needs',[]) for o in outputs[p]}
+            chosen=RUN.selected_inputs(s,roster);selected[i]={j:available[j] for j in chosen};guards[i]={j:v for j,v in available.items() if j not in selected[i]}
+    def exact_producer(a,module):
+        need(a in owners,'typed scene role not declared in this project')
+        sid,out=owners[a];s=stages[sid]
+        need(out['kind']==module.KIND and s.get('run')==['{py}',module.WORKER,module.MODE] and s.get('makes')==[module.declaration(a)] and s.get('diagnostic') is True,'typed scene role requires exact trusted diagnostic producer '+a)
+        need(not guards[sid] and type(s.get('inputs')) is list,'typed scene selected role cannot be guard-only '+a)
+        return sid
+    def typed_inputs(sid):return {i:o for i,(_,o) in selected[sid].items()}
+    def job_chain(ji):
+        sj=exact_producer(ji,JR);roles=typed_inputs(sj)
+        need(len(roles)==1 and next(iter(roles.values()))['kind']==SR.KIND,'exact source scene assembly must be selected for scene jobs')
+        si=exact_producer(next(iter(roles)),SR);roles=typed_inputs(si)
+        need(Counter(o['kind'] for o in roles.values())==Counter({'story-source':1,'story-reading':1}),'exact normalized source and independent reading must be selected')
+    def asset_scope(ai):
+        sid=exact_producer(ai,AB);roles=typed_inputs(sid)
+        need(AB.roles(o['kind'] for o in roles.values()),'exact selected scene jobs, intrinsic prop source and numerical rigs required for asset binding')
+        ji=next(i for i,o in roles.items() if o['kind']==JR.KIND);job_chain(ji)
+        pi=next(i for i,o in roles.items() if o['kind']=='data');need(roles[pi].get('source') is True,'global intrinsic prop geometry must be directly selected source-root data')
+        return ji,{i for i,o in roles.items() if o['kind']=='skeleton'}
+    currents=set()
+    for i,s in stages.items():
+        os_=outputs[i];kinds={o['kind'] for o in os_}
+        if AB.KIND in kinds or s.get('run')==['{py}',AB.WORKER,AB.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==AB.KIND,'exact standalone typed source asset binding output required')
+            asset_scope(os_[0]['id'])
+        if N.KIND in kinds or s.get('run')==['{py}',N.WORKER,N.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==N.KIND,'exact standalone typed source native scene candidate required')
+            sid=exact_producer(os_[0]['id'],N);roles=typed_inputs(sid)
+            need(N.roles(o['kind'] for o in roles.values()),'exact selected native scene jobs, shared typed asset binding, local metric data, segment model and rig roles required')
+            ji=next(j for j,o in roles.items() if o['kind']==JR.KIND);ai=next(j for j,o in roles.items() if o['kind']==AB.KIND)
+            want,rigs=asset_scope(ai);need(ji==want,'native scene and global asset binding select different source jobs')
+            local={j for j,o in roles.items() if o['kind']=='skeleton'};need(local<=rigs,'native scene selected a foreign rig outside shared intrinsic asset binding')
+            datas=[o for o in roles.values() if o['kind']=='data'];need(all(o.get('source') is True for o in datas) and sum(Path(o['path']).resolve()==W.MODEL.resolve() for o in datas)==1,'exact directly selected shipped segment model and local source packet required')
+            currents.add((ji,ai))
+    need(len(currents)<=1,'all native scenes must select the same source jobs and one shared typed global asset binding')

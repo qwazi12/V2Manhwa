@@ -82,6 +82,11 @@ class Tests(unittest.TestCase):
                 stages=[dict(id=k,department='intake',needs=[],run=['{py}','fixture.py'],makes=[dict(id=k,kind=t,path=k+'.json')]) for k,t in zip(ids,kinds)]
                 doc=dict(name='fixture',fps=[24,48,60],stages=stages)
                 q=dict(id='work',mode=mode,needs=ids,inputs=ids,params={'output_id':'work'})
+                if mode in ('typed-story-native-candidate','typed-story-scene-asset-binding'):
+                    # These routes now require actual declared source/job
+                    # producers, rather than a kind-shaped mock graph.
+                    with self.assertRaisesRegex(ValueError,'typed scene role requires exact trusted'):D.extend(doc,[q],self.home)
+                    continue
                 z=D.extend(doc,[q],self.home);st=z['project']['stages'][-1]
                 self.assertEqual(bool(st.get('diagnostic')),draft);self.assertFalse(R.media_stage(st));self.assertFalse(z['release_authorized'])
                 self.assertEqual(R.coordinator_mode(st),None if mode=='head-action-proof' else mode)

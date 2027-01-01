@@ -57,6 +57,43 @@ class Tests(unittest.TestCase):
             if assets:
                 self.assertEqual(report['capability']['source_asset_binding_stage'],AB.KIND);self.assertIn(AB.KIND,stages);self.assertTrue(stages[AB.KIND]['diagnostic'])
                 studio_app.verify_data_graph(project)
+                # Actual typed factory graph + DG local native declaration.
+                # Static scope, not current registered metric/art authority.
+                from plan import story_scene_native_candidate as NN,story_scene_jobs as SJ
+                from studio import department_graph as DG,production_contract as PC
+                local=assembly['scenes'][0];j=SJ.compile(S,R,assembly)['scenes'][0];K,B0,P0,ss=fixture(local['plan'],d/'numeric-fixture-0')
+                local_rig_ids={k:'scene-rig-'+i for i,k in B0['bindings'].items()}
+                for i,k in B0['bindings'].items():B0['rig_sha256'][k]=W.sha(rigs[i])
+                packet=d/'local-scene-input.json';packet.write_bytes(W.canon(dict(format=NN.INPUT,jobs_sha256=report['capability']['source_asset_requirements']['jobs_sha256'],scene=j['scene'],job_sha256=j['job_sha256'],kit=K,binding=B0,props=P0,rigs=local_rig_ids,canvas=[160,120])))
+                model=str(W.MODEL.resolve());local_src=dict(id='local-scene-data',department='intake',kind='data',files=[str(packet)],assets={str(packet):{'sha256':W.sha(packet.read_bytes()),'is':'diagnostic source fixture local scene packet'}})
+                model_src=dict(id='scene-segment-model',department='intake',kind='data',files=[model],assets={model:{'sha256':W.sha(W.MODEL.read_bytes()),'is':'exact shipped model'}})
+                base=copy.deepcopy(project);base['stages'] += [local_src,model_src]
+                model_id=PF.RUN.stage_artifact_ids(model_src,d)[0];local_id=PF.RUN.stage_artifact_ids(local_src,d)[0]
+                needs=[TJ.KIND,AB.KIND,local_src['id'],model_src['id'],*local_rig_ids.values()]
+                selected=[TJ.KIND,AB.KIND,local_id,model_id,*local_rig_ids.values()]
+                request=dict(id='local-native-stage',mode=NN.MODE,needs=needs,inputs=selected,params={'output_id':'native-scene-local'})
+                declared=DG.extend(base,[request],d)['project'];pfile=d/'declared-native-project.json';pfile.write_bytes(W.canon(declared));PF.RUN.load(pfile,out)
+                studio_app.verify_data_graph(declared)
+                # Even an exact second AB producer with the same intrinsic
+                # bytes cannot become a separate per-scene global source.
+                alt=copy.deepcopy(stages[AB.KIND]);alt['id']='alias-assets-stage';alt['makes']=[AB.declaration('alias-assets')]
+                tampered=copy.deepcopy(declared);tampered['stages'].append(alt)
+                altreq=copy.deepcopy(request);altreq['id']='second-native-stage';altreq['needs']=[alt['id'] if x==AB.KIND else x for x in needs];altreq['inputs']=['alias-assets' if x==AB.KIND else x for x in selected];altreq['params']={'output_id':'second-native-scene'}
+                with self.assertRaisesRegex(ValueError,'same source jobs and one shared'):DG.extend(tampered,[altreq],d)
+                # Same kind but foreign source jobs, independently declared,
+                # cannot satisfy the selected AB/current scene relationship.
+                altjob=copy.deepcopy(stages[TJ.KIND]);altjob['id']='foreign-jobs-stage';altjob['makes']=[TJ.declaration('foreign-jobs')]
+                wrong=copy.deepcopy(base);wrong['stages'].append(altjob)
+                q=copy.deepcopy(request);q['needs']=['foreign-jobs-stage' if x==TJ.KIND else x for x in needs];q['inputs']=['foreign-jobs' if x==TJ.KIND else x for x in selected]
+                with self.assertRaisesRegex(ValueError,'different source jobs'):DG.extend(wrong,[q],d)
+                # Same source rig bytes under another generated artifact ID
+                # are not the exact global selected intrinsic asset.
+                rig_id=next(iter(local_rig_ids.values()));aliases=copy.deepcopy(stages[rig_id]);aliases['id']='foreign-rig-stage';aliases['makes']=[dict(id='foreign-rig',kind='skeleton',path='foreign-rig/skeleton.json')]
+                wrong=copy.deepcopy(base);wrong['stages'].append(aliases)
+                q=copy.deepcopy(request);q['needs']=['foreign-rig-stage' if x==rig_id else x for x in needs];q['inputs']=['foreign-rig' if x==rig_id else x for x in selected]
+                with self.assertRaisesRegex(ValueError,'foreign rig outside shared'):DG.extend(wrong,[q],d)
+
+
             else:
                 self.assertIsNone(report['capability']['source_asset_binding_stage']);self.assertNotIn(AB.KIND,stages)
 
