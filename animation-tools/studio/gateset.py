@@ -213,7 +213,10 @@ LSPCODE=['finish/sound_review_handoff.py','finish/local_sfx_package.py','finish/
 CCCODE=['assets/component_catalog.py','assets/generated_design_observation.py','assets/component_jobs.py','finish/mouth_source_requirements.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 from world import continuity_authority as CAUTH
 from world import approved_continuity_compile as ACC
-from render import prop_render_work as PRW
+def prop_render_work_gate(c):
+    # Deferred import keeps source/design module initialization acyclic.
+    from render import prop_render_work as PRW
+    return PRW.gate(c)
 CONT_CODE=['world/approved_continuity_compile.py','world/continuity_record.py','world/continuity_authority.py','world/continuity_adoption.py','world/continuity_directives.py','world/continuity_channels.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']
 from motion import preview_technical as PVT,preview_execution as PVX
 PREVIEWTECH=['motion/preview_visual.py','motion/preview_execution.py','motion/preview_child.py','motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
@@ -244,7 +247,7 @@ ROUTES={
  'approved-source-continuity':{'approved-source-continuity':(CR.source,CONT_CODE+['studio/plan_compilation.py','finish/production_cels.py','finish/production_cel_worker.py'])},
  'approved-continuity-authoring':{'approved-continuity-authoring':(CR.author,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py']),'source-authority':(CAUTH.gate,CONT_CODE+['studio/signer.py','finish/production_cels.py','world/actor_state.py'])},
  ACC.KIND:{'approved-continuity-compile':(ACC.gate,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py'])},
- PRW.KIND:{'prop-render-work':(PRW.gate,['render/prop_render_work.py','world/prop_production.py','world/environment_art_returns.py','world/environment_art_jobs.py','render/raster_provenance.py','render/request.py','finish/production_cels.py','finish/production_cel_worker.py','assets/historical_character_archive.py','studio/media_authority.py','motion/stage.py','motion/solve.py','gates/motion_camera.py','finish/xsheet.py'])},
+ 'prop-render-work':{'prop-render-work':(prop_render_work_gate,['render/prop_render_work.py','world/prop_production.py','world/environment_art_returns.py','world/environment_art_jobs.py','render/raster_provenance.py','render/request.py','finish/production_cels.py','finish/production_cel_worker.py','assets/historical_character_archive.py','studio/media_authority.py','motion/stage.py','motion/solve.py','gates/motion_camera.py','finish/xsheet.py'])},
  CR.LEDGER:{'source-continuity':(CR.source,CONT_CODE)},
  CR.AUTHOR:{'continuity-authoring':(CR.author,CONT_CODE),'source-authority':(CAUTH.gate,CONT_CODE+['studio/signer.py','finish/production_cels.py','world/actor_state.py'])},
  CR.COMPILE:{'continuity-compile':(CR.compile_gate,CONT_CODE)},
