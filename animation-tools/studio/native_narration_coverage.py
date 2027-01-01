@@ -63,7 +63,10 @@ def human_envelope(m,files,policy,owned,f,witness,root):
         need(not any(m.own(j,policy) for j in (ids['original_plan'],ids['source'],ids['reader'],ids['audio'])) and not m.unwitnessed([i,ids['original_plan'],ids['source'],ids['reader']],policy,witness),'signed original source machine gates not current')
         need({ids['source'],ids['reader']}<=NRS.parents(m,ids['original_plan']) and sc['source_scope_sha256']==W.sha(W.canon(m.source_scope())),'foreign signed original plan/source grant')
         v=m.verdict(i,'narration-witness',r['gate_versions']['narration-witness']);need(v and v['verdict']=='PASS' and v['evidence']==[raw],'not exact signed current human envelope')
-        source=m.d['source'];need(v['by']!=source['by'] and v['key_id']!=source['key_id'],'source owner cannot substitute for independent narration reviewer')
+        from studio.reader_attestation import principal_identity
+        from studio.source_review_identity import apart
+        source=m.d['source'];need(principal_identity(v['by']) and principal_identity(source['by']) and principal_identity(v['by'])!=principal_identity(source['by']),'source owner principal alias cannot substitute for independent narration reviewer')
+        apart(v['key_id'],source['key_id'])
         args=dict(action='verdict',i=i,gate='narration-witness',rule_version=v['rule_version'],finding='',decision='PASS',evidence=v['evidence'])
         facts=m._facts(who=v['by'],key=v['key_id'],event=v['event'],time=v['time'],**args);need(not m._signed(v,'reviewer',**args) and SG.verify(facts,v['sig'],m.trust,'reviewer')=='reviewer','not independently enrolled signed reviewer')
         rv=r['gate_versions']['narration'];rows=GS.witness_rows(m,i,r['version'],r['fingerprint'],'narration',rv) or [];need(witness(i,r['version'],r['fingerprint'],'narration',rv)=='PASS' and rows and all(x.get('verdict') in ('PASS','NOT APPLICABLE') for x in rows),'current actual narrative machine witness missing')

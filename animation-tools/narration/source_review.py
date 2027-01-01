@@ -107,6 +107,10 @@ def verify(m,nset):
     need(W.canon(expected)==W.canon(e),'source/word/meaning witness differs from live exact evidence')
     need(json.loads((m.trust/'roles.json').read_text()).get(r['by'])=='reviewer','independent reviewer required; owner cannot substitute')
     need(m._signed(r,'reviewer',action='verdict',i=nset,gate=GATE,rule_version=RULES,finding='',decision='PASS',evidence=r['evidence'])=='','invalid/stale independent narration witness signature')
+    from studio.reader_attestation import principal_identity
+    from studio.source_review_identity import apart
+    owner=m.d['source'];need(principal_identity(r['by']) and principal_identity(owner['by']) and principal_identity(r['by'])!=principal_identity(owner['by']),'source owner principal alias is not an independent narration reviewer')
+    apart(r['key_id'],owner['key_id'])
     from manifest import Manifest
     fresh=Manifest(m.path,project=m.project,trust=m.trust)
     need(fresh.d==m.d and fresh.source_ok(),'narration source/review changed during verification')

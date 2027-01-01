@@ -2,7 +2,7 @@
 PCM primitive explicitly mocked on inert marker bytes; no audio/WAV creation,
 decode, listening, real source approval or release. All keys disposable.
 """
-import copy,sys,unittest
+import copy,sys,unittest,json
 from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
@@ -95,6 +95,17 @@ class Tests(unittest.TestCase):
                         final_doc=C.document(m,'reviewed-narration-plan',final);self.assertEqual(final_doc,out['plan']);self.immutable(f,'retimed-plan',X.canon(final_doc).encode());f.witness('retimed-plan')
                         allscope=O.run_problems(m,f.p,ROOT,PL.POLICY,registry=self.reg)[0];self.assertTrue(allscope,'metadata fixture must never settle whole-film obligations')
                         bad=copy.deepcopy(p['pack']);bad['native_role_selection']['pre_retime']['inputs'].pop();self.assertIsNone(NC.pre_art_scope(m,f.p,PL.POLICY,bad,p['owned'],set(nine),'reviewed-narration-timing',nine,GS.witness(m)))
+                        # A separately enrolled reviewer key does not make a
+                        # normalized owner-principal alias independent.
+                        from keys import make
+                        alias='o-w.n_er';at,people=make(f.home.parent/'alias-keys',{alias:'reviewer'})
+                        allowed=m.trust/'allowed_signers';allowed.write_text(allowed.read_text()+(at/'allowed_signers').read_text())
+                        roles=m.trust/'roles.json';rr=json.loads(roles.read_text());rr.update(json.loads((at/'roles.json').read_text()));roles.write_text(json.dumps(rr))
+                        self.assertNotEqual(people[alias].id,f.people['owner'].id);self.assertTrue(m.source_ok())
+                        m.record('nset',SR.GATE,'PASS',[signed],rule_version=SR.RULES,by=people[alias])
+                        self.assertIsNone(m._signed(m.verdict('nset',SR.GATE,SR.RULES),'reviewer',action='verdict',i='nset',gate=SR.GATE,rule_version=SR.RULES,finding='',decision='PASS',evidence=[signed]) or None)
+                        self.assertFalse(NC.human_envelope(m,O.files_now(m),PL.POLICY,p['owned'],dict(signed,gate='narration-witness',not_run=''),GS.witness(m),ROOT))
+                        with self.assertRaisesRegex(ValueError,'source owner principal alias'):SR.verify(m,'nset')
                         m.record('nset',SR.GATE,'PASS',[signed],rule_version=SR.RULES,by=f.people['owner'])
                         self.assertFalse(NC.human_envelope(m,O.files_now(m),PL.POLICY,p['owned'],dict(signed,gate='narration-witness',not_run=''),GS.witness(m),ROOT))
                         badsigned=copy.deepcopy(signed);badsigned['witness']['scope']['inputs']['audio']['sha256']='f'*64;m.record('nset',SR.GATE,'PASS',[badsigned],rule_version=SR.RULES,by=f.people['reader'])
