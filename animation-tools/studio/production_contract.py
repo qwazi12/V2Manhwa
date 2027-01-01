@@ -88,7 +88,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         NC.add_source(r,source_mode)
         r('chapter-source-integrity','intake','chapter-source-integrity',direct=('source','chapter-source-spec','chapter-source-archives','chapter-panels'),mode='diagnostic',optional=True,workers=('series/source_integrity.py',))
         r('series-research','intake','series-research',direct=('source','character-source-context'),anc=('chapter-panels',),workers=('series/research_record.py',),exact_parents={'data':1,'chapter-source-record':1})
-    if native and chapter:
+    if chapter:
         # Optional predecessor source roles are needed only after chapter one;
         # the actual history gate judges the exact chapter horizon and refuses
         # any missing immediate predecessor. Shared current historical roots can
@@ -114,8 +114,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register',*reader_extra),workers=('studio/source_normalization.py',),exact_parents={'data':6,'story-source':1,**({'reader-work-orders':1} if native else {})})
     # Actual approved plan is compiled directly from source/reader evidence.
     # Producer-authored plan candidates remain diagnostic only.
-    source_plan_roles=('source','reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()),*(('series-research-continuity',) if chapter and native else ()))
-    plan_kinds={'data':6,'story-source':1,'story-reading':1,**({'reader-work-orders':1} if native else {}),**({'chapter-source-record':1,'series-research':1} if chapter else {}),**({'series-research-continuity':1} if chapter and native else {})}
+    source_plan_roles=('source','reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()),*(('series-research-continuity',) if chapter else ()))
+    plan_kinds={'data':6,'story-source':1,'story-reading':1,**({'reader-work-orders':1} if native else {}),**({'chapter-source-record':1,'series-research':1} if chapter else {}),**({'series-research-continuity':1} if chapter else {})}
     if audio_mode=='spoken':
         r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/source_normalization.py',),exact_parents=plan_kinds)
         r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',),exact_parents={**plan_kinds,'reviewed-narration-timing':1})

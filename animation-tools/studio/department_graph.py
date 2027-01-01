@@ -569,7 +569,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 need(cnt in (base,base+Counter({'reader-work-orders':1})) and not guards,'exact independently accountable reader roles and current native work order')
             else:
                 base=Counter({'data':6,'story-source':1,'story-reading':1});native=base+Counter({'reader-work-orders':1});chapter=Counter({'chapter-source-record':1,'series-research':1})
-                need(cnt in (base,base+chapter,native,native+chapter+Counter({'series-research-continuity':1})) and not guards,'exact normalized source/reader, native work order, and current chapter history selected')
+                need(cnt in (base,base+chapter+Counter({'series-research-continuity':1}),native,native+chapter+Counter({'series-research-continuity':1})) and not guards,'exact normalized source/reader, native work order, and current chapter history selected')
         if mode==RUN.SOURCE_INTEGRITY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
             need(len(roles)>=3 and roles[:2]==['data','data'] and all(k in ('panel','data') for k in roles[2:]) and set(selected)==available,'exact raw chapter package/replay spec/original evidence only')
