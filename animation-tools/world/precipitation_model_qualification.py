@@ -12,7 +12,7 @@ from finish import production_cels as PC, production_cel_worker as CW
 from motion import worker as W
 from studio import role_output as RO, source_review_identity as SRI, signer as SG
 WORKER='world/precipitation_model_qualification.py'
-RULES='precipitation-model-qualification-1'
+RULES='precipitation-model-qualification-2'
 REQUEST='precipitation-model-request'; KIND='precipitation-model-qualification'; MODES=(REQUEST,KIND)
 REFERENCE='precipitation-model-reference-1'; PACKET='precipitation-model-review-1'
 BASE={**{x:next(iter(P.KIND_OPTIONS[x])) for x in P.KINDS if x!='spec'},'source':'story-source','reading':'story-reading','stage':'stage','air':'air-tracks','calibration':A.KIND,'intent':'data'}
@@ -21,11 +21,11 @@ digest=A.digest;doc=A.doc
 def declaration(mode,i):
     need(mode in MODES and PC.AD.ident(i),'exact precipitation model output')
     return dict(id=i,kind=mode,path=mode+'.json')
-def numeric(raw,pins,stage,rigs):
+def numeric(raw,pins,stage,rigs,*,source_projection=None):
     # A prospective inline model pin is only an internal solver key, never
     # a registered artifact or independently accepted transport record.
-    C,dt,wind,events,spec,f,g,cells,area,stride,vel,mass,drag,initial,k,outlet=P.prepare(raw,pins)
-    t=P.simulate(raw,pins); e=PPE.derive(raw,pins,t,stage,rigs); b=PCB.derive(raw,pins,t,stage=stage,rigs=rigs,exposure=e)
+    C,dt,wind,events,spec,f,g,cells,area,stride,vel,mass,drag,initial,k,outlet=P.prepare(raw,pins,source_projection=source_projection)
+    t=P.simulate(raw,pins,source_projection=source_projection); e=PPE.derive(raw,pins,t,stage,rigs,source_projection=source_projection); b=PCB.derive(raw,pins,t,stage=stage,rigs=rigs,exposure=e,source_projection=source_projection)
     need(len(t['rows'])==C.samples_n and t['scope']==b['scope']==[0,C.terminal_i],'incomplete numerical native clock')
     # Independently sum the full authored flux integral, weighted cell births,
     # receiver arrival, exits, and retained/discharged/live terminal mass.
@@ -50,7 +50,7 @@ def numeric(raw,pins,stage,rigs):
     wait(surface.get('material')==material['name'],'native receiver material not explicitly established')
     params=dict(representative_mass_kg=dict(unit='kg',value=mass),drag_kg_s=dict(unit='kg/s',value=drag),max_flux_kg_m2_s=dict(unit='kg/m2/s',value=max(x['flux_kg_m2_s'] for x in t['rows'])),outlet_rate_s_inv=dict(unit='1/s',value=k))
     env=dict(max_wind_mps=max(P.AIR.norm(v) for v in wind),max_incident_mps=max([P.AIR.norm(q['incident_velocity_mps']) for q in b['contacts']]+[0.]),max_weighted_incident_energy_J=max([q['incident_kinetic_energy_J'] for q in b['contacts']]+[0.]))
-    return dict(native_scope=t['scope'],hz=t['hz'],events=t['event_schedule'],receiver=surface['id'],receiver_geometry_sha256=digest(surface),receiver_material=material['name'],drop_material=spec['drop']['material'],emitter=spec['emitter'],drain=spec['drain'],gravity_mps2=list(g),params=params,envelope=env,flux_integral_kg=flux,birth_mass_kg=births,arrived_mass_kg=arrived,escaped_mass_kg=exits,drained_mass_kg=drained,terminal_airborne_kg=end['airborne_kg'],terminal_retained_kg=end['retained_kg'],weighted_contacts=len(b['contacts']),possible_interception_samples=e['possible_interception_samples'],model_transport_sha256=digest(t),model_exposure_sha256=digest(e),model_contact_sha256=digest(b),geometry_holds=e['holds'],actual_wetness_verified=False,actual_collision_verified=False,actual_force_verified=False,visual_verified=False)
+    return dict(native_scope=t['scope'],**({'source_projection':source_projection} if source_projection is not None else {}),hz=t['hz'],events=t['event_schedule'],receiver=surface['id'],receiver_geometry_sha256=digest(surface),receiver_material=material['name'],drop_material=spec['drop']['material'],emitter=spec['emitter'],drain=spec['drain'],gravity_mps2=list(g),params=params,envelope=env,flux_integral_kg=flux,birth_mass_kg=births,arrived_mass_kg=arrived,escaped_mass_kg=exits,drained_mass_kg=drained,terminal_airborne_kg=end['airborne_kg'],terminal_retained_kg=end['retained_kg'],weighted_contacts=len(b['contacts']),possible_interception_samples=e['possible_interception_samples'],model_transport_sha256=digest(t),model_exposure_sha256=digest(e),model_contact_sha256=digest(b),geometry_holds=e['holds'],actual_wetness_verified=False,actual_collision_verified=False,actual_force_verified=False,visual_verified=False)
 def request(m,c,rec,selected,guards):
     from gateset import Ctx
     s=[i for i in selected if rec[i][1]['kind']!='code']
@@ -70,7 +70,12 @@ def request(m,c,rec,selected,guards):
             for j in PC.selected(rec[stack.pop()][1]):
                 if j not in seen:seen.add(j);stack.append(j)
         return seen
-    need({r['source'],r['reading']}<=set(PC.selected(rec[r['plan']][1])) and r['plan'] in PC.selected(rec[r['stage']][1]) and {r['stage'],*rigs}<=selected_up(r['motion']),'foreign or guard-only normalized source/stage/rig lineage')
+    projection=None
+    if SP.local_plan_record(rec,r['plan']):
+        _,_,projection=SP.continuity_projection(c,m,rec,r['plan'],r['source'],r['reading'])
+    else:
+        need({r['source'],r['reading']}<=set(PC.selected(rec[r['plan']][1])),'foreign/guard-only normalized source lineage')
+    need(r['plan'] in PC.selected(rec[r['stage']][1]) and {r['stage'],*rigs}<=selected_up(r['motion']),'foreign or guard-only stage/rig lineage')
     from studio import source_normalization as SN
     for i,fn,rule in ((r['source'],SN.source_gate,'SN-01'),(r['reading'],SN.reading_gate,'SN-02')):
         rows=fn(Ctx(c.root,c.project,rec[i][0],m=m,id=i))
@@ -81,13 +86,16 @@ def request(m,c,rec,selected,guards):
     effects=doc(rec,r['plan'])['reader']['source_effects']
     wait(any(x['field']=='precipitation' for x in effects) and all(x['verb'] in ('rain','rain_stop','runoff') for x in effects if x['field'] in ('precipitation','residual_water')),'snow/unknown phase requires distinct model; not liquid rain')
     raw['spec']=W.canon(dict(author['spec'],parents=pins))+b'\n';pins['spec']=dict(id='INLINE_MODEL_SPEC_NOT_REGISTERED',kind=P.KINDS['spec'],version=1,fp=W.sha(raw['spec']),sha256=W.sha(raw['spec']))
-    result=numeric(raw,pins,doc(rec,r['stage']),{rec[i][1]['sha256']:Path(rec[i][0]).read_bytes() for i in rigs})
+    result=numeric(raw,pins,doc(rec,r['stage']),{rec[i][1]['sha256']:Path(rec[i][0]).read_bytes() for i in rigs},source_projection=projection)
     need(len(set(rec[i][1]['sha256'] for i in rigs))==len(rigs),'duplicate rig bytes')
     need(result['gravity_mps2']==q['scope']['field']['gravity_mps2'] and P.rational(result['hz'])==P.rational(q['scope']['clock']['hz']),'precipitation model gravity/clock differs from qualified AIR world')
     return dict(format=REQUEST+'-1',project_identity=m.source_scope()['identity'],roles={k:PC.pin(rec[i][1]) for k,i in r.items()},rigs=sorted([PC.pin(rec[i][1]) for i in rigs],key=lambda x:x['id']),scope=result,inline_spec_sha256=pins['spec']['sha256'],independent_calibration_required=True,physical_verified=False,visual_verified=False,production_release=False)
 def reference_scope(req,ref):
     s=req['scope']
-    need(type(ref) is dict and set(ref)=={'format','method','source_roles','receiver','receiver_geometry_sha256','receiver_material','drop_material','events','emitter','drain','gravity_mps2','reference_locator','coefficients','fit','domain'} and ref['format']==REFERENCE and ref['method']==A.METHOD,'missing independent documentary precipitation calibration')
+    keys={'format','method','source_roles','receiver','receiver_geometry_sha256','receiver_material','drop_material','events','emitter','drain','gravity_mps2','reference_locator','coefficients','fit','domain'}
+    if 'source_projection' in s:keys.add('source_projection')
+    need(type(ref) is dict and set(ref)==keys and ref['format']==REFERENCE and ref['method']==A.METHOD,'missing independent documentary precipitation calibration')
+    need(ref.get('source_projection')==s.get('source_projection'),'foreign exact local source/clock in documentary reference')
     need(ref['source_roles']==req['roles'] and all(ref[k]==s[k] for k in ('receiver','receiver_geometry_sha256','receiver_material','drop_material','events','emitter','drain','gravity_mps2')),'foreign current material, source timing or collector geometry')
     wait(isinstance(ref['reference_locator'],str) and len(ref['reference_locator'].strip())>=12,'independent documentary reference locator absent')
     coeff=ref['coefficients'];need(set(coeff)==set(s['params']),'incomplete model coefficient references')
@@ -113,7 +121,7 @@ def verify_review(m,packet):
     return key,sig['event']
 def declared(c,a,mode):
     h=[s for s in c.project.get('stages',[]) if a['id'] in [o['id'] for o in s.get('makes',[])]]
-    need(len(h)==1 and h[0].get('diagnostic',False) is False and h[0].get('run')==['{py}',WORKER,mode] and h[0].get('makes')==[declaration(mode,a['id'])],'exact trusted precipitation model stage')
+    need(len(h)==1 and h[0].get('diagnostic',False) is False and h[0].get('run')==['{py}',WORKER,mode] and len(h[0].get('makes',[]))==1 and RO.matches(h[0]['makes'][0],declaration(mode,a['id'])),'exact trusted precipitation model stage')
     return h[0]
 def selected(c,a,rec):
     st=declared(c,a,a['kind']);s=PC.selected(a);g=PC.guarded(a)
@@ -144,7 +152,7 @@ def gate(c):
         a=c.m.d['artifacts'][c.id];rule='PRECIP-MODEL-REQUEST' if a['kind']==REQUEST else 'PRECIP-MODEL-QUALIFICATION'
         return [dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='documentary model only; actual materials, collision, wetting, snow and visual proof separate',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='independent native precipitation model and exact documentary reference',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
-        m,rec,a,p=SP.assert_live(c);replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
+        SP.require_local_scope(c.m,c.project,[c.id]);m,rec,a,p=SP.assert_live(c);replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
         from studio import source_normalization as SN
         SN._merge_ledger(c,m)
         return line('PASS','exact finite numeric model scope; no empirical/physical or visual approval')
@@ -155,7 +163,7 @@ def stage_metadata(m,root,project,s,g,output,declared_output,*,mode,code_only=Tr
     if code_only:
         need(output is None,'code-only cannot write precipitation model');return dict(format=RULES,mode=mode,production_release=False)
     need(RO.matches(declared_output,declaration(mode,declared_output['id'])),'wrong precipitation output declaration')
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,s,g)
+    SP.require_local_scope(m,project,[*s,*g]);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,s,g)
     st=declared(c,declared_output,mode);need(set(st['inputs'])=={i for i in s if rec[i][1]['kind']!='code'},'wrong exact selected declaration')
     d=derive(live,c,rec,s,g,mode);raw=W.canon(d)+b'\n';CW.snapshot_same(live,c,rec,s,g);W.atomic_output(p,{declared_output['path']:raw});f=p/declared_output['path']
     try:
@@ -165,4 +173,4 @@ def stage_metadata(m,root,project,s,g,output,declared_output,*,mode,code_only=Tr
         if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
         raise
     return dict(format=RULES,mode=mode,output={**declared_output,'sha256':W.sha(raw)},physical_verified=False,visual_verified=False,production_release=False)
-REGISTRY=[dict(id=i,family='world',purpose=p,applies_to=['studio'],inputs=[REQUEST,KIND,'wind-field','air-tracks','motion','stage'],unit='artifact',tolerance='exact source timing, receiver, weighted mass and independently documented model reference',tolerance_source='native model and independent SI documentary reference',department='world',severity='blocking',checker=WORKER+':gate',controls=['precipitation_model_qualification:test_two_native_models'],faults=['precipitation_model_qualification:test_foreign_reference_and_domain','precipitation_model_qualification:test_missing_geometry_and_bad_mode']) for i,p in [('PRECIP-MODEL-REQUEST','exact finite numeric precipitation model request only'),('PRECIP-MODEL-QUALIFICATION','current independently reviewed documentary finite rain model only')]]
+REGISTRY=[dict(id=i,family='world',purpose=p,applies_to=['studio'],inputs=[REQUEST,KIND,'wind-field','air-tracks','motion','stage'],unit='artifact',tolerance='exact source timing, receiver, weighted mass and independently documented model reference',tolerance_source='native model and independent SI documentary reference',department='world',severity='blocking',checker=WORKER+':gate',controls=['precipitation_model_qualification:test_two_native_models'],faults=['precipitation_model_qualification:test_foreign_reference_and_domain','precipitation_model_qualification:test_missing_geometry_and_bad_mode','precipitation_model_qualification:test_unlocated_source_weather_cannot_be_promoted_to_local_scene']) for i,p in [('PRECIP-MODEL-REQUEST','exact finite numeric precipitation model request only'),('PRECIP-MODEL-QUALIFICATION','current independently reviewed documentary finite rain model only')]]

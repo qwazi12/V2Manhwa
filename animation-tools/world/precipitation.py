@@ -76,8 +76,26 @@ def source_schedule(plan,spec,hz):
     sid=spec['receiver_surface'];need(sid in source_surfaces,'receiver not an exact source-plan surface identity')
     return rows,sid,draining
 
-def prepare(raw,pins):
-    D=pinread(raw,pins);src,reading,plan,m=(D[k] for k in ('source','reading','plan','motion'))
+def projected_source(D,pins,projection):
+    """Independent canonical source-local numerical rederive, not a live
+    authorization. Raw bytes/pins remain global; no projected aliases.
+    Registered callers separately replay actual current OP source authority."""
+    src,reading,plan,m=(D[k] for k in ('source','reading','plan','motion'))
+    if projection is None:return src,reading
+    need(type(projection) is dict and set(projection)=={'runtime','source','reading','source_event','scene','global_frames','global_native_range','source_units'},'wrong exact local precipitation source projection')
+    need(projection['source']==pins['source'] and projection['reading']==pins['reading'],'foreign exact original source/reader pins in precipitation projection')
+    need(pins['source']['kind']=='story-source' and pins['reading']['kind']=='story-reading' and isinstance(projection['source_event'],str) and projection['source_event'],'exact typed original source and source grant identity required')
+    rp=projection['runtime'];need(type(rp) is dict and set(rp)=={'id','kind','version','fp','sha256'} and rp['kind']=='approved-typed-scene-runtime-plan' and type(rp['id']) is str and bool(rp['id']) and type(rp['version']) is int and rp['version']>0 and all(type(rp[k]) is str and len(rp[k])==64 and all(c in '0123456789abcdef' for c in rp[k]) for k in ('fp','sha256')),'exact runtime plan pin required')
+    from plan import story_scene_assembly as SA
+    a=SA.compile(src,reading);z=[s for s in a['scenes'] if s['id']==projection['scene']]
+    need(len(z)==1,'foreign or missing canonical precipitation source scene')
+    z=z[0]
+    need(z['plan']==plan and z['source_units']==projection['source_units'] and z['global_frames']==projection['global_frames'] and z['window']['native_range']==projection['global_native_range'],'foreign local weather plan/source units or global clock')
+    lo,hi=projection['global_native_range'];need(hi-lo==MotionClock.from_motion(m).terminal_i,'local model native interval differs from source scene')
+    return z['source'],z['reading']
+
+def prepare(raw,pins,*,source_projection=None):
+    D=pinread(raw,pins);src,reading=projected_source(D,pins,source_projection);plan,m=D['plan'],D['motion']
     need(src.get('format')=='story-source-1' and exact(src,plan['source']) and src['sha256']==P.X.sha(src['units']),'exact current original source not bound')
     seal=sha(json.dumps({k:v for k,v in plan.items() if k!='plan_sha256'},sort_keys=True,ensure_ascii=False,separators=(',',':')).encode())
     need(plan['format']=='plan-2' and plan['plan_sha256']==seal,'stale source plan seal')
@@ -120,8 +138,8 @@ def prepare(raw,pins):
         k=number(drain['rate_s_inv'],'outlet rate',1e-5,10)
     return clock,dt,wind,rows,spec,f,g,cells,area,stride,vel,mass,drag,initial,k,outlet
 
-def simulate(raw,pins):
-    clock,dt,wind,events,spec,f,g,cells,area,stride,vel,dropmass,drag,initial,k,outlet=prepare(raw,pins)
+def simulate(raw,pins,*,source_projection=None):
+    clock,dt,wind,events,spec,f,g,cells,area,stride,vel,dropmass,drag,initial,k,outlet=prepare(raw,pins,source_projection=source_projection)
     # Lumped mass packets: exact authored flux over each emission interval,
     # born at its left endpoint. No claim of individual real droplet counts.
     # Resident mass is integrated analytically between actual arrivals.
@@ -173,8 +191,8 @@ def simulate(raw,pins):
     holds=['author-inferred flux, cell footprint, drop mass/drag, outlet and event clock; not source-measured physics','single collector only; roof/wall/actor impacts, wetting, splash, runoff paths, actual precipitation art and acoustic events unproved','original source physical HOLD unchanged; no production approval']
     for i,e in events.items():
         if e['verb']=='runoff' and rows[-1]['drained_kg']<=rows[i]['drained_kg']:holds.append('source runoff event has no positive simulated discharge: '+e['event'])
-    return dict(format=VERSION,authority='NUMERIC_AUTHOR_CANDIDATE',diagnostic_only=True,release=False,parents=pins,hz=[clock.hz.numerator,clock.hz.denominator],scope=[0,clock.terminal_i],clock='native-inclusive-state; half-open-emission-intervals',event_schedule=list(events.values()),receiver_surface=spec['receiver_surface'],outlet_m=list(outlet) if outlet else None,parcel_model='weighted linear-drag water parcels; not individual drop counts',births=births,collector_arrivals=settled,open_boundary_exits=escaped,outlet_discharge=discharge,rows=rows,holds=holds,verdict='NEEDS REVIEW')
+    return dict(format=VERSION,authority='NUMERIC_AUTHOR_CANDIDATE',diagnostic_only=True,release=False,parents=pins,**({'source_projection':source_projection} if source_projection is not None else {}),hz=[clock.hz.numerator,clock.hz.denominator],scope=[0,clock.terminal_i],clock='native-inclusive-state; half-open-emission-intervals',event_schedule=list(events.values()),receiver_surface=spec['receiver_surface'],outlet_m=list(outlet) if outlet else None,parcel_model='weighted linear-drag water parcels; not individual drop counts',births=births,collector_arrivals=settled,open_boundary_exits=escaped,outlet_discharge=discharge,rows=rows,holds=holds,verdict='NEEDS REVIEW')
 
-def verify(raw,pins,candidate):
-    need(exact(simulate(raw,pins),candidate),'precipitation receipt differs from exact source/clock/material/geometry replay')
+def verify(raw,pins,candidate,*,source_projection=None):
+    need(exact(simulate(raw,pins,source_projection=source_projection),candidate),'precipitation receipt differs from exact source/clock/material/geometry replay')
     return 'NEEDS REVIEW'

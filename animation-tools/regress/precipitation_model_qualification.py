@@ -70,4 +70,29 @@ class Cases(unittest.TestCase):
             with self.assertRaises(ValueError):Q.verify_review(m,changed)
         with patch.object(Q.SRI,'role',return_value='SHA256:owner'):
             with self.assertRaises(ValueError):Q.verify_review(m,packet)
+class ProjectionTests(unittest.TestCase):
+    def test_exact_scoped_weather_roles(self):
+        from studio import run as RUN,department_graph as DG,role_output as RO
+        for mode,n,diag in ((Q.REQUEST,len(Q.BASE)+1,False),(Q.KIND,3,False),(RUN.QUAL_PRECIP_MODE,3,True),(RUN.PRECIP_RETENTION_MODE,3,True)):
+            for i in ('a','b'):
+                worker,dept,makes=DG.declaration(mode,i,{'output_id':i,'scoped':True})
+                st=dict(id=i,run=['{py}',worker,mode],inputs=['role-'+str(x) for x in range(n)],diagnostic=diag,makes=makes)
+                self.assertEqual(RUN.coordinator_mode(st),mode)
+                st['makes'][0]['path']=RO.scoped('foreign',DG.SINGLE[mode][3]);self.assertRaises(ValueError,RUN.coordinator_mode,st)
+    def test_unlocated_source_weather_cannot_be_promoted_to_local_scene(self):
+        from regress.precipitation import fixture,raw,repin
+        from finish import qualified_precipitation_work as QW
+        for k in (0,1):
+            D,pins=fixture(k);pins['source']['kind']='story-source';pins['reading']['kind']='story-reading';repin(D,pins,'source');repin(D,pins,'reading');b=raw(D);p=D['plan'];self.assertTrue(p['reader']['source_effects'])
+            old=P.simulate(b,pins);self.assertEqual(P.verify(b,pins,old),'NEEDS REVIEW');self.assertTrue(old['births'])
+            q=dict(runtime=dict(id='runtime',kind='approved-typed-scene-runtime-plan',version=1,sha256='1'*64,fp='2'*64),source=pins['source'],reading=pins['reading'],source_event='fixture-inert-grant',scene='typed-scene-001',global_frames=[0,p['timing']['frames']],global_native_range=[0,D['motion']['samples_n']-1],source_units=[u['id'] for u in D['source']['units']])
+            self.assertRaises(ValueError,Q.numeric,b,pins,{}, {},source_projection=q)
+            from plan import story_scene_assembly as SA
+            self.assertRaises(ValueError,SA.compile,D['source'],D['reading'])
+            self.assertRaises(ValueError,QW.rebuild,b,pins,{}, {},dict(source_projection=q))
+            self.assertRaises(ValueError,P.verify,b,pins,old,source_projection=q)
+            self.assertRaises(ValueError,P.verify,b,pins,dict(old,source_projection=q))
+            from world import precipitation_exposure as PPE,precipitation_contact as PCB
+            self.assertRaises(ValueError,PPE.derive,b,pins,old,{}, {},source_projection=q)
+            self.assertRaises(ValueError,PCB.derive,b,pins,old,source_projection=q)
 if __name__=='__main__':unittest.main(verbosity=2)

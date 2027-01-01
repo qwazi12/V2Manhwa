@@ -52,6 +52,17 @@ class Tests(unittest.TestCase):
                     from plan import continuity_obligations as CO
                     ss,rr,sc=SP.continuity_projection(c,m,rec,'plan','story','reading')
                     self.assertEqual(ss,P['source']);self.assertEqual(sc['source'],si);self.assertEqual(sc['reading'],ri)
+                    from world import precipitation as PREC
+                    source_docs=dict(source=src,reading=reading,plan=P,motion=M);source_pins=dict(source=si,reading=ri)
+                    weather_src,weather_reader=PREC.projected_source(source_docs,source_pins,sc)
+                    self.assertEqual(weather_src,ss);self.assertEqual(weather_reader,rr)
+                    # The true quiet local source has no rain, so the current
+                    # source schedule remains explicitly refused (not implied rain).
+                    self.assertRaises(ValueError,PREC.source_schedule,P,{},M['hz'])
+                    for k in ('source','reading','scene','global_native_range','source_units'):
+                        z=copy.deepcopy(sc);z[k]=None
+                        self.assertRaises(ValueError,PREC.projected_source,source_docs,source_pins,z)
+
                     self.assertTrue(SSE.compile_obligations(ss,P,rr)['source_reading_bound'])
                     self.assertRaises(ValueError,SSE.compile_obligations,src,P,reading)
                     self.assertRaises(ValueError,SP.continuity_projection,c,m,rec,'plan','story','authority')

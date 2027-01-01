@@ -12,7 +12,7 @@ from world import precipitation_model_qualification as Q,precipitation as P,moti
 from finish import qualified_precipitation_work as QW,production_cels as PC,production_cel_worker as CW
 from motion import worker as W
 from studio import role_output as RO,source_review_identity as SRI,signer as SG
-KIND='precipitation-retention-model';RULES=KIND+'-1';WORKER='world/precipitation_retention.py';PATH=KIND+'.json'
+KIND='precipitation-retention-model';RULES=KIND+'-2';WORKER='world/precipitation_retention.py';PATH=KIND+'.json'
 REFERENCE='precipitation-receiver-material-reference-1';PACKET='precipitation-retention-review-1'
 need=PC.need;wait=PC.wait
 MAX_ROWS=20001
@@ -116,7 +116,7 @@ def verify_review(m,p):
     return key,sig['event']
 def derive(m,root,project,s,g):
     from gateset import Ctx
-    live,c,rec=CW.selected_tree(m,root,project,s,g)
+    SP.require_local_scope(m,project,[*s,*g]);live,c,rec=CW.selected_tree(m,root,project,s,g)
     need([rec[i][1]['kind'] for i in s]==[Q.KIND,'data','data'] and all(rec[i][1].get('draft') is False for i in s) and all(rec[i][1]['kind']=='code' for i in g),'exact qualified model and raw independent reference/review selected scope')
     wait(live.source_ok(),'current exact source grant required');PC.approved(c,live,[*s,*g])
     qi,fi,pi=s;cc=Ctx(root,project,rec[qi][0],m=live,id=qi);q=Q.replay(cc,live,PC.exact(live,cc,qi),rec[qi][1],rec[qi][0]);req=Q.doc(rec,q['request']['id'])
@@ -130,7 +130,7 @@ def derive(m,root,project,s,g):
     return dict(d,selected=[PC.pin(rec[i][1]) for i in s],reviewer_key_id=key,reviewer_event=event)
 def stage_declared(c,a):
     h=[s for s in c.project.get('stages',[]) if a['id'] in [o['id'] for o in s.get('makes',[])]]
-    need(len(h)==1 and h[0].get('diagnostic') is True and h[0].get('run')==['{py}',WORKER,KIND] and h[0].get('makes')==[declaration(a['id'])],'exact diagnostic retention model declaration')
+    need(len(h)==1 and h[0].get('diagnostic') is True and h[0].get('run')==['{py}',WORKER,KIND] and len(h[0].get('makes',[]))==1 and RO.matches(h[0]['makes'][0],declaration(a['id'])),'exact diagnostic retention model declaration')
     return h[0]
 def stage_metadata(m,root,project,s,g,output,declared,*,mode=KIND,code_only=True):
     need(mode==KIND and type(code_only) is bool,'wrong retention model mode')
@@ -139,7 +139,7 @@ def stage_metadata(m,root,project,s,g,output,declared,*,mode=KIND,code_only=True
     need(RO.matches(declared,declaration(declared['id'])),'wrong model declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,s,g)
     st=stage_declared(c,declared);need(st['inputs']==s,'wrong exact selected model source')
-    d=derive(live,root,project,s,g);raw=W.canon(d)+b'\n';CW.snapshot_same(live,c,rec,s,g);W.atomic_output(p,{PATH:raw});f=p/PATH
+    d=derive(live,root,project,s,g);raw=W.canon(d)+b'\n';CW.snapshot_same(live,c,rec,s,g);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:
         now=CW.snapshot_same(live,c,rec,s,g);need(now.d['source']==live.d['source'] and W.sha(f.read_bytes())==W.sha(raw),'receiver model source changed');live.keep_events()
     except Exception:
@@ -150,7 +150,7 @@ def gate(c):
     def line(rule,v,msg):
         a=c.m.d['artifacts'][c.id];return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='independent documentary finite material model; not actual contact/wetness/physics or visual',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='exact qualified receiver incidence and independent material review',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
     try:
-        m,rec,a,p=SP.assert_live(c);need(a['kind']==KIND and a.get('draft') is True,'only diagnostic alternative receiver model')
+        SP.require_local_scope(c.m,c.project,[c.id]);m,rec,a,p=SP.assert_live(c);need(a['kind']==KIND and a.get('draft') is True,'only diagnostic alternative receiver model')
         st=stage_declared(c,a);s=PC.selected(a);g=PC.guarded(a);need(st['inputs']==s,'wrong selected source')
         d=derive(m,c.root,c.project,s,g);need(PC.same(d,Q.doc(rec,c.id)),'alternative model differs from exact independent replay');SP.unchanged(c,m,rec)
         from studio import source_normalization as SN

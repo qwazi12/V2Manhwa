@@ -9,7 +9,7 @@ from finish import native_guides as NG,native_effect_work as NEW,production_cels
 from gates import motion_camera as CAM
 from motion import worker as W
 from studio import role_output as RO
-KIND='qualified-precipitation-work';RULES=KIND+'-1';WORKER='finish/qualified_precipitation_work.py'
+KIND='qualified-precipitation-work';RULES=KIND+'-2';WORKER='finish/qualified_precipitation_work.py'
 PATH=KIND+'.json';ROLES=[Q.KIND,NG.NUMERICAL_KIND,'picture-plan']
 need=PC.need;wait=PC.wait
 MAX_ROWS=200000;MAX_BYTES=48*1024*1024
@@ -28,7 +28,7 @@ def model_input(rec,req):
     need(PC.pin(rec[r['stage']['id']][1])==r['stage'] and all(PC.pin(rec[p['id']][1])==p for p in req['rigs']),'foreign exact stage or rig')
     return raw,pins,stage,rigs
 def rebuild(raw,pins,stage,rigs,scope):
-    t=P.simulate(raw,pins);e=PPE.derive(raw,pins,t,stage,rigs);b=PCB.derive(raw,pins,t,stage=stage,rigs=rigs,exposure=e)
+    projection=scope.get('source_projection');t=P.simulate(raw,pins,source_projection=projection);e=PPE.derive(raw,pins,t,stage,rigs,source_projection=projection);b=PCB.derive(raw,pins,t,stage=stage,rigs=rigs,exposure=e,source_projection=projection)
     need(all(Q.digest(x)==scope[k] for x,k in [(t,'model_transport_sha256'),(e,'model_exposure_sha256'),(b,'model_contact_sha256')]),'qualified transport, exposure or contact witness stale')
     need(t['scope']==scope['native_scope'] and t['event_schedule']==scope['events'] and t['receiver_surface']==scope['receiver'],'foreign qualified model source clock/receiver')
     return t,e,b
@@ -106,7 +106,7 @@ def guide_identity(guide,req,picture_pin):
     need(all(guide['inputs'][k]==req['roles'][k] for k in ('motion','stage')) and sorted(guide['skeletons'].values(),key=lambda x:x['id'])==req['rigs'],'foreign guide native source and rigs')
 def derive(m,root,project,s,g):
     from gateset import Ctx
-    live,c,rec=CW.selected_tree(m,root,project,s,g)
+    SP.require_local_scope(m,project,[*s,*g]);live,c,rec=CW.selected_tree(m,root,project,s,g)
     need([rec[i][1]['kind'] for i in s]==ROLES and all(rec[i][1].get('draft') is False for i in s) and all(rec[i][1]['kind']=='code' for i in g),'exact qualified source/current guide/picture selected parents')
     qi,gi,pi=s;child=lambda i:Ctx(root,project,rec[i][0],m=live,id=i)
     wait(live.source_ok(),'current source permission missing');PC.approved(c,live,[qi,pi,*g])
@@ -121,7 +121,7 @@ def derive(m,root,project,s,g):
     return dict(d,selected=[PC.pin(rec[x][1]) for x in s],native_motion=PC.pin(rec[mi][1]),native_camera=PC.pin(rec[ci][1]),qualified_model_scope_sha256=Q.digest(qualified['scope']))
 def stage_declared(c,a):
     hits=[s for s in c.project.get('stages',[]) if a['id'] in [o['id'] for o in s.get('makes',[])]]
-    need(len(hits)==1 and hits[0].get('diagnostic') is True and hits[0].get('run')==['{py}',WORKER,KIND] and hits[0].get('makes')==[declaration(a['id'])],'exact diagnostic qualified weather work-order declaration')
+    need(len(hits)==1 and hits[0].get('diagnostic') is True and hits[0].get('run')==['{py}',WORKER,KIND] and len(hits[0].get('makes',[]))==1 and RO.matches(hits[0]['makes'][0],declaration(a['id'])),'exact diagnostic qualified weather work-order declaration')
     return hits[0]
 def stage_metadata(m,root,project,s,g,output,declared,*,mode=KIND,code_only=True):
     need(mode==KIND and type(code_only) is bool,'wrong weather work mode')
@@ -131,7 +131,7 @@ def stage_metadata(m,root,project,s,g,output,declared,*,mode=KIND,code_only=True
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,s,g)
     st=stage_declared(c,declared);need(st['inputs']==s,'wrong exact declared work-order parents')
     d=derive(live,root,project,s,g);raw=W.canon(d)+b'\n'
-    CW.snapshot_same(live,c,rec,s,g);W.atomic_output(p,{PATH:raw});f=p/PATH
+    CW.snapshot_same(live,c,rec,s,g);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:
         now=CW.snapshot_same(live,c,rec,s,g);need(now.d['source']==live.d['source'] and W.sha(f.read_bytes())==W.sha(raw),'weather work source changed')
     except Exception:
@@ -142,7 +142,7 @@ def gate(c):
     def line(rule,v,msg):
         a=c.m.d['artifacts'][c.id];return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='current exact source-qualified native model work order, not actual physical or visual effect',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='current independent model, native numerical guide and picture scope',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
     try:
-        m,rec,a,p=SP.assert_live(c);need(a['kind']==KIND and a.get('draft') is True,'only diagnostic qualified effect work')
+        SP.require_local_scope(c.m,c.project,[c.id]);m,rec,a,p=SP.assert_live(c);need(a['kind']==KIND and a.get('draft') is True,'only diagnostic qualified effect work')
         st=stage_declared(c,a);s=PC.selected(a);g=PC.guarded(a);need(st['inputs']==s,'wrong selected source scope')
         d=derive(m,c.root,c.project,s,g);need(PC.same(d,Q.doc(rec,c.id)),'qualified work differs from independent replay');SP.unchanged(c,m,rec)
         return [line('QPW-01','PASS','exact qualified native work-order trajectories and clock'),line('QPW-02','NEEDS REVIEW','actual precipitation optical shape/alpha/depth, possible interception and material response remain unproved')]

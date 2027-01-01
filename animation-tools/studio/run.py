@@ -1811,17 +1811,17 @@ def coordinator_mode(st):
     if mode==PRECIP_RETENTION_MODE:
         from world import precipitation_retention as PRM
         n=st.get("inputs")
-        if st.get("diagnostic") is not True or st.get("guard_inputs") or st.get("cwd",".")!="." or not isinstance(n,list) or len(n)!=3 or len(set(n))!=3 or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or makes[0]!=PRM.declaration(makes[0].get("id")):raise ValueError("exact diagnostic conditional retention model role scope required")
+        if st.get("diagnostic") is not True or st.get("guard_inputs") or st.get("cwd",".")!="." or not isinstance(n,list) or len(n)!=3 or len(set(n))!=3 or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or not RO.matches(makes[0],PRM.declaration(makes[0].get("id"))):raise ValueError("exact diagnostic conditional retention model role scope required")
         return mode
     if mode==QUAL_PRECIP_MODE:
         from finish import qualified_precipitation_work as QPW
         n=st.get("inputs")
-        if st.get("diagnostic") is not True or st.get("guard_inputs") or st.get("cwd",".")!="." or not isinstance(n,list) or len(n)!=3 or len(set(n))!=3 or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or makes[0]!=QPW.declaration(makes[0].get("id")):raise ValueError("exact diagnostic qualified precipitation work scope required")
+        if st.get("diagnostic") is not True or st.get("guard_inputs") or st.get("cwd",".")!="." or not isinstance(n,list) or len(n)!=3 or len(set(n))!=3 or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or not RO.matches(makes[0],QPW.declaration(makes[0].get("id"))):raise ValueError("exact diagnostic qualified precipitation work scope required")
         return mode
     if mode in PRECIP_MODEL_MODES:
         from world import precipitation_model_qualification as PM
         n=st.get("inputs");bad=not isinstance(n,list) or len(n)!=len(set(n)) or (len(n)<=len(PM.BASE) if mode==PM.REQUEST else len(n)!=3)
-        if bad or st.get("guard_inputs") or st.get("diagnostic") or st.get("cwd",".")!="." or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or makes[0]!=PM.declaration(mode,makes[0].get("id")):raise ValueError("exact non-draft precipitation documentary model role scope required")
+        if bad or st.get("guard_inputs") or st.get("diagnostic") or st.get("cwd",".")!="." or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or not RO.matches(makes[0],PM.declaration(mode,makes[0].get("id"))):raise ValueError("exact non-draft precipitation documentary model role scope required")
         return mode
     if mode in AIR_MODEL_MODES:
         from world import air_model_qualification as AQ

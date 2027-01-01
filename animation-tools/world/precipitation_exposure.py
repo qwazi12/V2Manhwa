@@ -27,8 +27,8 @@ def merged(a,b):return np.stack((np.minimum(a[0],b[0]),np.maximum(a[1],b[1])))
 def pin_ids(rows):
     ids={r['id']:r for r in rows};need(len(ids)==len(rows),'duplicate geometry identity');return ids
 
-def derive(raw,pins,transport,stage,rigs):
-    need(P.verify(raw,pins,transport)=='NEEDS REVIEW','current transport exact replay required')
+def derive(raw,pins,transport,stage,rigs,*,source_projection=None):
+    need(P.verify(raw,pins,transport,source_projection=source_projection)=='NEEDS REVIEW','current transport exact replay required')
     plan=W.exact_json(raw['plan'],'source plan');m=W.exact_json(raw['motion'],'motion');spec=W.exact_json(raw['spec'],'weather specification');clock=MotionClock.from_motion(m)
     need(stage.get('format')=='stage-1' and stage['source']['plan_sha256']==plan['plan_sha256'] and m['parents']['stage']==ACT.digest(stage) and stage['samples_n']==clock.samples_n and stage['hz']==m['hz'],'exact stage/source/native motion scope differs')
     cast=pin_ids(stage['people']);props=pin_ids(stage['things']);objects=pin_ids(m['objects']);surfaces=pin_ids(m['surfaces']);ss=pin_ids(stage['surfaces'])

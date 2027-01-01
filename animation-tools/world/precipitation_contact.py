@@ -18,12 +18,12 @@ FORMAT='precipitation-contact-budget-1'
 need=P.need
 EPS=1e-9
 
-def derive(raw,pins,transport,*,stage=None,rigs=None,exposure=None):
-    need(P.verify(raw,pins,transport)=='NEEDS REVIEW','exact numeric collector transport replay required')
-    clock,dt,wind,events,spec,f,g,cells,area,stride,vel,dropmass,drag,initial,k,outlet=P.prepare(raw,pins)
+def derive(raw,pins,transport,*,stage=None,rigs=None,exposure=None,source_projection=None):
+    need(P.verify(raw,pins,transport,source_projection=source_projection)=='NEEDS REVIEW','exact numeric collector transport replay required')
+    clock,dt,wind,events,spec,f,g,cells,area,stride,vel,dropmass,drag,initial,k,outlet=P.prepare(raw,pins,source_projection=source_projection)
     need((stage is None and rigs is None and exposure is None) or (stage is not None and rigs is not None and exposure is not None),'partial exposure evidence')
     if exposure is not None:
-        replay=PPE.derive(raw,pins,transport,stage,rigs)
+        replay=PPE.derive(raw,pins,transport,stage,rigs,source_projection=source_projection)
         need(P.exact(replay,exposure),'foreign or stale native exposure replay')
         blocked={x['parcel'] for x in replay['possible_interceptions']}
         geometry_unknown=any('unknown unmodelled object geometry' in h for h in replay['holds'])
