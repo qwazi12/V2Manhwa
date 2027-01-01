@@ -35,7 +35,9 @@ class Case:
         ks=kinds(mode,n);inputs=[f'{story}-in-{i:02}' for i in reversed(range(len(ks)))];guards=['src:'+worker,'src:studio/scene_runtime_receipts.py','src:other-code.py']
         self.st=dict(id='stage-'+story,run=['{py}',worker,mode],inputs=inputs,makes=[o],diagnostic=draft);self.P={'name':story,'stages':[self.st]}
         self.A={i:dict(id=i,kind=k,version=1,fp=h(story+i+'fp'),sha256=h(story+i+'data'),draft=k in draft_roles) for i,k in [*zip(inputs,ks),*[(i,'code') for i in guards]]}
-        self.m=NS(project=story,root=self.root,d=dict(artifacts=self.A,source=dict(event='synthetic-'+story)))
+        # Inert source snapshot only: actual source-scope and signing checks are
+        # intentionally not simulated outside this worker-receipt fixture.
+        self.m=NS(project=story,root=self.root,d=dict(artifacts=self.A,source=dict(event='synthetic-'+story)),source_ok=lambda:True)
         self.c=NS(root=ROOT,project=self.P,m=self.m,id=None)
         self.rec={i:(self.root/'inert-not-read',a) for i,a in self.A.items()}
         self.dir=self.root/'.store'/self.st['id']/'0123456789abcdef-run1-1';self.dir.mkdir(parents=True)
