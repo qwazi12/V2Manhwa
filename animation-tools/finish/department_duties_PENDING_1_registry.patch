@@ -1,0 +1,11 @@
+--- a/animation-tools/studio/registry.py
++++ b/animation-tools/studio/registry.py
+@@ -47,6 +47,8 @@
+     'receipt_binding':'regress/receipt_binding.py',
+     'finishing_department_chain':'regress/finishing_department_chain.py',
+     'finishing_department_light_field':'regress/finishing_department_light_field.py',
++    'finishing_department_duties':'regress/finishing_department_duties.py',
++    'finishing_department_duties_coverage':'regress/finishing_department_duties_coverage.py',
+     'next_metadata':'regress/next_metadata.py',
+     'action_specialization':'regress/action_specialization.py','run_source':'regress/run_source.py','source_location_state':'regress/source_location_state.py',
+     'world_identity':'regress/world_identity.py',

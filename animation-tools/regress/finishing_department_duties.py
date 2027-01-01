@@ -56,6 +56,40 @@ class Records:
         return dict(duty=duty,artifact=i,gate=g['gate'],judged=j or i,fixture=False)
     def report(s,P,ev,**k):return DD.assess(P,s.profile,ev,s.A,s.V,s.producer,'plan',**k)
 
+def terminals(R):
+    ends=set(R.D['delivery_roles']);return sorted(t for t in ends if not any(t in R.C[u] for u in ends if u!=t))
+def rated(R,duty):
+    """Is this duty's gate on a role made once per rate (so one rate can be missing)?"""
+    return all(R.Q[g['role']].rate is not None for g in R.D['gates'][duty])
+def offers(R,duty,rates=None,shots=(None,),frames=None):
+    """Evidence rows for a duty on every gate role the profile declares for it
+    (one per rate where the role is per rate), optionally only for some rates,
+    and optionally as one shot-scoped record per shot."""
+    out=[];seen=set();ends=set(R.D['delivery_roles'])
+    for g in R.D['gates'][duty]:
+        role=g['role']
+        if role in seen or (rates is not None and R.Q[role].rate is not None and R.Q[role].rate not in rates):continue
+        seen.add(role)
+        up=(sorted(R.C[role]&ends,key=lambda j:(-R.dp[j],j)) if g['signer'] else []) if role in ends else list(DC.deps(R.Q[role]))[:1]
+        for sh in shots:
+            tag='' if sh is None else '#'+sh
+            def rec(r,parents,scoped):
+                i='r:'+r+(tag if scoped else '')
+                if i not in R.A:
+                    R.add(i,R.Q[r].kinds[0][0],r,parents)
+                    if scoped and sh is not None:
+                        R.A[i].update(shot=sh,frames=frames);seal(R.A[i]);[v.update(fp=R.A[i]['fp']) for v in R.V if v['artifact']==i]
+                return i
+            j=rec(up[0],['plan'],False) if up else None;i=rec(role,[j] if j else ['plan'],True)
+            out.append(dict(duty=duty,artifact=i,gate=g['gate'],judged=j or i,fixture=False))
+    return out
+def deliver(R,skip=()):
+    """The last delivery record of each rate, made from every record on hand
+    whose role the real contract puts upstream of it."""
+    for t in terminals(R):
+        if R.Q[t].rate in skip or any(p==t for p in R.producer.values()):continue
+        R.add('r:'+t,R.Q[t].kinds[0][0],t,sorted({'plan'}|{i for i,p in R.producer.items() if p in R.C[t]}))
+
 class Derive(unittest.TestCase):
     @classmethod
     def setUpClass(c):
@@ -128,11 +162,11 @@ class Evidence:
     def test_accept_then_refuse_each_way(s):
         for duty in [d for d in DD.ALWAYS if s.R.D['gates'][d]]:
             with s.subTest(duty=duty):
-                R=s.fresh();e=R.offer(duty);r=R.report(s.P,[e]);row=state(r,duty)
+                R=s.fresh();rows=offers(R,duty);e,rest=rows[0],rows[1:];deliver(R);r=R.report(s.P,rows);row=state(r,duty)   # every rate, and the delivered records
                 s.assertEqual(row['evidence'][0]['refused'],[]);s.assertEqual(row['state'],DD.ON_RECORD)          # accepted, and still
                 s.assertEqual(r['delivery'],'HELD');s.assertIs(r['production_ready'],False);s.assertIs(r['signatures_verified'],False)   # not approved
-                def refused(change,word,ev=None):
-                    Q=copy.deepcopy(R);x=dict(e);change(Q,x);out=state(Q.report(s.P,[x] if ev is None else ev(x)),duty)
+                def refused(change,word):
+                    Q=copy.deepcopy(R);x=dict(e);change(Q,x);out=state(Q.report(s.P,[x]+rest),duty)
                     s.assertEqual(out['state'],DD.HELD,word);s.assertTrue(any(w.startswith(words(word)) for y in out['evidence'] for w in y['refused']),(word,out['evidence']))
                 i=e['artifact'];j=e['judged'];words=lambda w:(w,) if isinstance(w,str) else w
                 def redo(Q,i,**k):Q.A[i].update(k);seal(Q.A[i]);[v.update(fp=Q.A[i]['fp']) for v in Q.V if v['artifact']==i]
@@ -156,7 +190,7 @@ class Evidence:
                 else:                                             # the gate's own checker must not be the renderer's or the producer's code
                     k=R.A[i]['kind'];g=e['gate'];fn,files=GS.ROUTES[k][g][0],list(GS.ROUTES[k][g][1]);Q=DC.roles(s.PROFILE)
                     for word,w in (('RENDERER',next(w for v in Q.values() if v.department=='render' for w in v.workers)),('SAME PRODUCER',Q[R.producer[i]].workers[0])):
-                        routes={**GS.ROUTES,k:{**GS.ROUTES[k],g:(fn,files+[w])}};out=state(R.report(s.P,[e],routes=routes),duty)
+                        routes={**GS.ROUTES,k:{**GS.ROUTES[k],g:(fn,files+[w])}};out=state(R.report(s.P,rows,routes=routes),duty)
                         s.assertEqual(out['state'],DD.HELD);s.assertTrue(any(x.startswith(word) for x in out['evidence'][0]['refused']),word)
     def test_owner_gates_stay_outstanding_with_everything_on_record(s):
         R=s.fresh();ev=[R.offer(d) for d in DD.ALWAYS if R.D['gates'][d]];r=R.report(s.P,ev)
@@ -187,14 +221,14 @@ class LegacyAndDefaultProfiles(unittest.TestCase):
     def test_positive_contract_policy_and_routes_are_untouched(s):
         before=s.digest();P=plan('A cook waits.')
         for prof in (KITCHEN,MOUNTAIN,OPTICAL):
-            R=Records('x',prof);DD.declared(prof);R.report(P,[R.offer(d) for d in DD.ALWAYS if R.D['gates'][d]])
+            R=Records('x',prof);DD.declared(prof);ev=[e for d in DD.ALWAYS if R.D['gates'][d] for e in offers(R,d)];deliver(R);R.report(P,ev)
         s.assertEqual(s.digest(),before)
         s.assertEqual(PC.requirements('typed-text','wordless',['cook'],[24]).keys(),DC.roles(KITCHEN).keys())   # the defaults are the default profile
     def test_negative_default_profile_gaps_are_held_not_passed(s):
         P=plan('A cook waits.')
         for prof in (KITCHEN,MOUNTAIN,OPTICAL):
             with s.subTest(render=prof['render_mode']):
-                R=Records('x',prof);r=R.report(P,[R.offer(d) for d in DD.ALWAYS if R.D['gates'][d]])
+                R=Records('x',prof);ev=[e for d in DD.ALWAYS if R.D['gates'][d] for e in offers(R,d)];deliver(R);r=R.report(P,ev)
                 s.assertEqual(r['held_duties'],[d for d in DD.ALWAYS if not R.D['gates'][d]]);s.assertTrue(r['held_duties'],'every profile lacks at least one always-owed gate today')
                 s.assertEqual(r['delivery'],'HELD');s.assertIs(r['production_ready'],False)
         s.assertEqual(DD.declared(KITCHEN)['no_gate_declared'],[d for d in DD.DUTIES if d!='shot-sequence'])

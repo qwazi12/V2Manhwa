@@ -5,6 +5,12 @@ files and change nothing else. The diffs below touch files owned by another lane
 None is applied. Each needs that owner's decision. Diffs 2 and 3 change what
 releases today and must not be applied as a routine registration.
 
+The blocks below are excerpts for reading. The exact patches are the files
+`finish/department_duties_PENDING_1_registry.patch`, `_2_policy.patch` and
+`_3_run.patch` beside this one. Each passed `git apply --check` from the
+repository root on the tree this commit sits on, separately and together.
+None was applied.
+
 ## 1. Register the test (no behaviour change)
 
 ```diff
@@ -14,12 +20,13 @@ releases today and must not be applied as a routine registration.
      'finishing_department_chain':'regress/finishing_department_chain.py',
      'finishing_department_light_field':'regress/finishing_department_light_field.py',
 +    'finishing_department_duties':'regress/finishing_department_duties.py',
++    'finishing_department_duties_coverage':'regress/finishing_department_duties_coverage.py',
      'next_metadata':'regress/next_metadata.py',
 ```
 
-The suite imports only `finish/department_duties.py`, `finish/department_chain.py`,
+The suites import only `finish/department_duties.py`, `finish/department_chain.py`,
 `plan/story.py`, `plan/planner.py`, `plan/schema.py` and the studio contract, policy,
-gate routes and manifest. It writes no file and runs no checker.
+gate routes and manifest. They write no file and run no checker.
 
 ## 2. Declare the two always-owed gates that do not exist (holds every film)
 
@@ -40,7 +47,8 @@ the same way other unbuilt gates do, until a real checker and review exist.
              'playback':'owner-playback-2'},                # the owner watches the whole film at speed; only a person can record this
 ```
 
-and, in the `human=` table of the same file, `'audiovisual-review':'reviewer'`.
+and, in the `human=` table of the same file, `'audiovisual-review':'reviewer'`
+(in the patch file; the line is too long to show here).
 
 Effect: every `film`, in the default profile too, gains two gates that cannot
 pass. This is a change to today's behaviour and is the owner's call, not a
