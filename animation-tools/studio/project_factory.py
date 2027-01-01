@@ -470,6 +470,18 @@ def create(spec_bytes,spec_sha256,home):
                     stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
                     hold('head-action-proof','diagnostic numerical head geometry only; actual eye/perception/physiology and visual source remain independent')
 
+            if any(a.get('verb')=='wave' for a in plan.get('actions',[])):
+                from motion import hand_wave as HW
+                try:
+                    requests=[r for r in stage_doc['requests'] if r['verb']=='wave']
+                    need({r['id'] for r in requests}=={a['id'] for a in plan['actions'] if a['verb']=='wave'},'exact source wave roster required')
+                    for r in requests:HW.stage_record(stage_doc,r)
+                except (ValueError,KeyError,TypeError,StopIteration) as e:hold('hand-wave-proof','source hand wave unresolved: '+str(e)[:190])
+                else:
+                    stage('hand-wave-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/hand_wave_record.py','--inputs','{inputs}','--output','{stage}/hand-wave','--diagnostic'],[output('hand-wave-proof','hand-wave-proof','hand-wave/proof.json')])
+                    stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
+                    hold('hand-wave-proof','exact diagnostic hand wave geometry only; independently calibrated force/material and source visual performance remain held')
+
             if any(r.get('verb')=='elevated_step' for r in stage_doc['requests']):
                 stage('elevated-step-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/elevated_step_record.py','--inputs','{inputs}','--output','{stage}/elevated-step','--diagnostic'],[output('elevated-step-proof','elevated-step-proof','elevated-step/proof.json')])
                 elevated_steps=['elevated-step-proof'];hold('elevated-step-proof','independent exact native solid/contact wrench is a diagnostic proof only; actual material/rig calibration and owner production authorization remain missing')

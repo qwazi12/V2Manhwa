@@ -28,6 +28,7 @@ LOCALIZED={
     'ordinary-prop-playback-review/playback-review':('film/ordinary_prop_playback.py','OPAV-02'),
     'ordinary-prop-owner-review-work-order/owner-review-preparation':('film/ordinary_prop_playback.py','OPAV-03'),
     'grounded-turn-proof/grounded-turn':('motion/grounded_turn_record.py','GTRN-01'),
+    'hand-wave-proof/hand-wave':('motion/hand_wave_record.py','WAVE-01'),
     'typed-story-scene-jobs/typed-story-scene-jobs':('plan/story_scene_jobs_record.py',('TSJ-01','TSJ-02')),
     'typed-story-scene-join/typed-story-scene-join':('plan/story_scene_join_record.py',('TSC-01','TSC-02')),
     'environment-light-design/physical-light':('render/environment_light_calibration.py','ELC-01'),

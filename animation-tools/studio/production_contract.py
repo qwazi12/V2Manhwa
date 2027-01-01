@@ -189,6 +189,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('grounded-jump-force-source','motion','data',mode='source',many=True,optional=True)
         r('grounded-jump-force-calibration-review','motion','grounded-jump-force-calibration-review',direct=('grounded-jump-force-work-order','grounded-jump-force-source'),optional=True,workers=('motion/grounded_jump_force.py',))
         r('grounded-turn-proof','motion','grounded-turn-proof',direct=('plan','layout','stage','motion','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/grounded_turn_record.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
+        r('hand-wave-proof','motion','hand-wave-proof',direct=('plan','layout','stage','motion','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/hand_wave_record.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
         # The current seat bearing cycle is a draft numerical lane only.
         # Separate stage/motion avoid any production artifact inheriting a
         # diagnostic source proof. Single exact scene rig required by solver.
