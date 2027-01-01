@@ -16,6 +16,9 @@ class Tests(unittest.TestCase):
         with patch.object(L,'numerical_mix',side_effect=AssertionError('independent checker cannot call producer')):
             E=P.verify_arrays(q,s,v,a)
         self.assertEqual(E['protected_samples'],3);self.assertEqual(E['cue_scope'][0]['asset_samples'],[1,4]);self.assertEqual(E['peak'],12)
+        cue=E['cue_scope'][0];self.assertEqual(cue['source_slice_peak_abs_pcm16'],4)
+        self.assertEqual(cue['entry_step_from_zero_pcm16'],[2,2]);self.assertEqual(cue['exit_step_to_zero_pcm16'],[-4,-4])
+        self.assertIn('NO_AUDIBLE_CLICK_OR_LISTENING_CLAIM',cue['boundary_authority'])
         refs={k:'a'*64 for k in a};r=P.report_data(q,dict(id='plan',sha256='b'*64),E,refs,dict(roles={},source_voice=None));self.assertEqual(r['mode'],'LOCAL_AUTHORIZED_SOURCE_ONLY');self.assertEqual(r['common_mix'],{'24':'a'*64,'48':'a'*64,'60':'a'*64});self.assertFalse(r['production_eligible'])
         for k in a:self.assertEqual(P.verify_arrays(q,s,v,{k:a[k]},partial=True)['pcm_sha256'][k],E['pcm_sha256'][k])
     def test_wrong_numeric(self):
@@ -38,6 +41,26 @@ class Tests(unittest.TestCase):
         # Preserve identical mix arithmetic but misassign one source slice.
         a['effects'][2]+=1;a['mix'][2]+=1
         with self.assertRaises(ValueError):P.verify_arrays(q,s,v,a)
+    def test_cancelled_clipped_source_and_silent_cue(self):
+        # Hypothetical readback buffers only. Two individually saturated
+        # sources cancel exactly, so aggregate peak falsely looked safe.
+        q,s,v,a=self.fixture();c=copy.deepcopy(q['cues'][0]);c['id']='second';c['cause']['id']='other-contact';c['asset']=dict(c['asset'],id='second-source',sha256='e'*64)
+        q['cues'].append(c);s['original'][:]=32767;s['second-source']=np.full((5,1),-32767,dtype='<i2')
+        a['effects'][:]=0;a['mix']=v.copy()
+        with self.assertRaisesRegex(ValueError,'source slice clips'):L.numerical_mix(q,s,v)
+        with self.assertRaisesRegex(ValueError,'source slice clips'):P.verify_arrays(q,s,v,a)
+        q,s,v,a=self.fixture();s['original'][:]=0;a['effects'][:]=0;a['mix']=v.copy()
+        with self.assertRaisesRegex(ValueError,'silent assigned effect'):L.numerical_mix(q,s,v)
+        with self.assertRaisesRegex(ValueError,'silent assigned effect'):P.verify_arrays(q,s,v,a)
+    def test_conflicting_reused_asset_identity(self):
+        q,s,v,a=self.fixture();c=copy.deepcopy(q['cues'][0]);c['id']='second';c['cause']['id']='other-contact';c['film_samples']=[1,4]
+        q['cues'].append(c);a['effects'][1:4]+=np.repeat(s['original'][1:4],2,axis=1);a['mix'][1:4]+=np.repeat(s['original'][1:4],2,axis=1)
+        self.assertEqual(len(P.verify_arrays(q,s,v,a)['cue_scope']),2)
+        self.assertTrue(np.array_equal(L.numerical_mix(q,s,v)['mix'],a['mix']))
+        for key,value in [('version',2),('fp','0'*64),('sha256','f'*64),('version',True)]:
+            bad=copy.deepcopy(q);bad['cues'][1]['asset'][key]=value
+            with self.subTest(key=key),self.assertRaisesRegex(ValueError,'same source ID'):L.numerical_mix(bad,s,v)
+            with self.assertRaisesRegex(ValueError,'same source ID'):P.verify_arrays(bad,s,v,a)
     def test_no_media_boundary(self):
         with patch.object(P,'prepare') as pre,patch.object(P.SW,'wav_bytes') as writer:
             with self.assertRaisesRegex(ValueError,'build-only'):P.run_stems(None,None,None,[],approved_media=False)

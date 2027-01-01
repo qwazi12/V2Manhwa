@@ -18,7 +18,7 @@ from finish import sound_assets as A,sound_master as SM,sound_editorial as E
 from world import state_gate as WG
 from manifest import Manifest
 import signer as SG
-RULES='local-sfx-mix-plan-3';FORMAT='local-sfx-mix-plan-1';KIND='local-sfx-mix-plan';REVIEW='local-sfx-review-1'
+RULES='local-sfx-mix-plan-4';FORMAT='local-sfx-mix-plan-1';KIND='local-sfx-mix-plan';REVIEW='local-sfx-review-1'
 MAX_N=48000*900
 def need(ok,why):
     if not ok:raise ValueError(why)
@@ -91,6 +91,7 @@ def plan_data(D,ed):
     for i,c in cs.items():
         r=rows[i];need(c['status']=='CANDIDATE_EXACT_CAUSE' and r['status']=='CANDIDATE_LOCAL_BINDING' and not r['reasons'] and not c['reasons'] and not c['voice_overlap'],'unresolved source event, asset, duplicate or speech overlap: '+i)
         A0=assets[r['asset']];need(not A0['issues'] and A0['measured_pcm'] and A0['class']==c['kind'] and c['kind'] in A.CLASSES,'unverified asset class or PCM duration')
+        need(c.get('material') is None or c['material']==A0.get('material'),'reused source material differs from exact cue')
         need(r['asset_source']==A0['blob'] and r['rights_source']==A0['rights'] and r['cause']==c['cause'] and r['film_samples']==c['samples'],'foreign exact asset/cause/film binding')
         a,b=r['film_samples'];x,y=r['asset_samples'];need(all(type(z) is int for z in (a,b,x,y)) and 0<=a<b<=N and 0<=x<y<=A0['measured_pcm']['samples_per_channel'] and b-a==y-x and x==A0['onset_sample'],'invalid onset or asset duration')
         need(not any(max(a,s['samples'][0])<min(b,s['samples'][1]) for s in slots),'protected voice overlap cannot be shifted')
@@ -122,13 +123,22 @@ def numerical_mix(P,arrays,voice):
     need(not np.any(voice[~protected]),'original voice outside protected slots; no automatic alteration')
     need(not np.any(np.abs(voice.astype(np.int32))>=32767),'original voice clips; no normalization')
     fx=np.zeros((N,2),np.int64)
-    seen=set()
+    seen=set();causes=set();asset_refs={}
     for c in P['cues']:
-        need(c['id'] not in seen and c['gain']==[1,1],'duplicate cue or unapproved gain');seen.add(c['id'])
+        cause=c['cause'];key=(cause['type'],cause['id'])
+        need(c['id'] not in seen and key not in causes and c['gain']==[1,1],'duplicate cue/cause or unapproved gain')
+        seen.add(c['id']);causes.add(key)
+        asset=c['asset'];ref=SM.enc(dict(asset=asset,duration=c['asset_duration']));i=asset['id']
+        need(i not in asset_refs or asset_refs[i]==ref,'same source ID reused with different exact asset version/hash/duration')
+        asset_refs[i]=ref
         a,b=c['film_samples'];x,y=c['asset_samples'];z=arrays[c['asset']['id']]
         need(z.dtype==np.dtype('<i2') and z.ndim==2 and z.shape[1] in (1,2) and len(z)==c['asset_duration'],'actual source array differs from declared PCM clock')
         need(0<=a<b<=N and 0<=x<y<=len(z) and y-x==b-a and not protected[a:b].any(),'wrong source/time or protected narration overlap')
-        fx[a:b]+=z[x:y] # mono intentionally duplicated into two identical channels
+        # Check each exact selected slice even if another overlapping effect
+        # cancels its clipped samples in the final aggregate.
+        clip=z[x:y];need(np.any(clip),'silent assigned effect: actual onset/acoustic content missing')
+        need(np.max(np.abs(clip.astype(np.int32)))<32767,'assigned source slice clips; no hidden cancellation or normalization')
+        fx[a:b]+=clip # mono intentionally duplicated into two identical channels
     mix=fx+voice.astype(np.int64)
     need(np.max(np.abs(fx))<32767 and np.max(np.abs(mix))<32767,'local source mix clips; explicit revised gain/approval needed')
     need(np.array_equal(mix[protected],voice[protected]),'protected narrator altered')

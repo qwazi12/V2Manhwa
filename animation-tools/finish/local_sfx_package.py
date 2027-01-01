@@ -16,7 +16,7 @@ import sound_worker as SW
 from manifest import Manifest
 from rendered import finding
 from world import state_gate as WG
-RULES='local-sfx-package-2';PCM_RULES='local-sfx-pcm-1';LISTEN_RULES='local-sfx-package-listening-2';MASTER_RULES='local-sfx-master-2'
+RULES='local-sfx-package-3';PCM_RULES='local-sfx-pcm-2';LISTEN_RULES='local-sfx-package-listening-3';MASTER_RULES='local-sfx-master-3'
 REPORT='local-sfx-stem-report';PCM='local-sfx-stem-pcm';MASTER='local-sfx-master'
 COMMAND='finish/local_sfx_package.py'
 BASE='sound/local-stems/'
@@ -42,14 +42,26 @@ def verify_arrays(P,source,original,stems,*,partial=False):
     slots=[];ordered=sorted(P['slots'],key=lambda s:s['samples']);cursor=0
     for s in ordered:
         a,b=s['samples'];need(type(a) is int and type(b) is int and cursor<=a<b<=N,'invalid protected voice samples');slots.append((a,b));cursor=b
-    cues=[];seen=set();causes=set()
+    cues=[];seen=set();causes=set();asset_refs={}
     for c in P['cues']:
         a,b=c['film_samples'];x,y=c['asset_samples'];z=source[c['asset']['id']];cause=c['cause'];key=(cause['type'],cause['id'])
         need(c['id'] not in seen and key not in causes and c['gain']==[1,1],'duplicate causal cue or unauthorized gain');seen.add(c['id']);causes.add(key)
+        asset=c['asset'];ref=SM.enc(dict(asset=asset,duration=c['asset_duration']));i=asset['id']
+        need(i not in asset_refs or asset_refs[i]==ref,'same source ID reused with different exact asset version/hash/duration')
+        asset_refs[i]=ref
         need(type(z) is np.ndarray and z.dtype==np.dtype('<i2') and z.ndim==2 and z.shape[1] in (1,2) and len(z)==c['asset_duration'],'source PCM geometry mismatch')
         need(all(type(i) is int for i in (a,b,x,y)) and 0<=a<b<=N and 0<=x<y<=len(z) and b-a==y-x and not any(max(a,s)<min(b,t) for s,t in slots),'cue bounds, duration or protected voice conflict')
         clip=z[x:y];need(np.any(clip),'silent assigned effect: actual onset/acoustic content missing')
-        cues.append(dict(id=c['id'],cause=cause,asset=c['asset'],film_samples=[a,b],asset_samples=[x,y],asset_pcm_sha256=SM.pcm_hash(clip)))
+        source_peak=int(np.max(np.abs(clip.astype(np.int32))))
+        need(source_peak<32767,'assigned source slice clips despite aggregate level; no hidden normalization')
+        # Exact contribution edges only: another simultaneous cue may
+        # change the summed transition. These integers do not prove audible
+        # clicks or listener approval; no unauthorized fades are added.
+        stereo=lambda row:[int(row[0]),int(row[-1])]
+        cues.append(dict(id=c['id'],cause=cause,asset=c['asset'],film_samples=[a,b],asset_samples=[x,y],
+            asset_pcm_sha256=SM.pcm_hash(clip),source_slice_peak_abs_pcm16=source_peak,
+            entry_step_from_zero_pcm16=stereo(clip[0]),exit_step_to_zero_pcm16=[-v for v in stereo(clip[-1])],
+            boundary_authority='EXACT_CUE_CONTRIBUTION_ONLY_NO_AUDIBLE_CLICK_OR_LISTENING_CLAIM'))
     peak=0;protected=0
     for i in range(0,N,RATE*5):
         j=min(i+RATE*5,N);fx=np.zeros((j-i,2),dtype=np.int64);mask=np.zeros(j-i,bool)
@@ -145,7 +157,7 @@ def listening_gate(c):
         _,P,R,st,pid=current_report(c.m,c.id)
         out=[_f('LSL-01','PASS','exact registered local mix scope and source PCM',R)]
         if R['unresolved_editorial']:out.append(_f('LSL-03','NEEDS REVIEW','unresolved source/editorial obligations require completion; no listening waiver'))
-        out.append(_f('LSL-02','NEEDS REVIEW','independent enrolled reviewer must listen to exact full local mix and current cue/source scopes',R,review=True))
+        out.append(_f('LSL-02','NEEDS REVIEW','independent enrolled reviewer must listen to exact full local mix, cue/source scopes and measured source-slice insertion/end transitions; no automatic audible click judgment',R,review=True))
         return out
     except (Exception,SystemExit) as e:return [_f('LSL-01','FAIL',str(e)[:500])]
 
@@ -235,5 +247,5 @@ def run_master(m,root,project,selected,guards=(),output=None,*,declared=None,cod
     except Exception:
         MC.cleanup_exact(p,q,SM.sha(raw));raise
     return dict(format=RULES,mode='local-master',authority='STAGED_LOCAL_SOURCE_MASTER_ONLY',release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),outputs=outs,requires_gate=MASTER_RULES,production_approved=False)
-REGISTRY=[dict(id=i,family='local-sfx-package',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/local_sfx_package.py:'+g,inputs=['local-sfx-mix-plan-1','local-sfx-source',REPORT+'-1',PCM],unit='stereo sample range',tolerance='exact source PCM slices and sample clock; rights/listening independent',tolerance_source='source bytes and registered current local mix intent',severity='review' if i=='LSL-02' else 'blocking',controls=['local_sfx_package:test_exact_numeric'],faults=['local_sfx_package:test_wrong_numeric']) for i,p,g in [('LSP-01','exact individual local PCM source replay','pcm_gate'),('LSR-01','exact local stem package and common mix','report_gate'),('LSL-01','exact current local mix listening scope','listening_gate'),('LSL-02','independent postmix listening exact PCM','listening_gate'),('LSL-03','unresolved source editorial conditions cannot be waived','listening_gate'),('LSM-01','current independently accepted local-source internal master','master_gate')]]
+REGISTRY=[dict(id=i,family='local-sfx-package',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/local_sfx_package.py:'+g,inputs=['local-sfx-mix-plan-1','local-sfx-source',REPORT+'-1',PCM],unit='stereo sample range',tolerance='exact source PCM slices and sample clock; rights/listening independent',tolerance_source='source bytes and registered current local mix intent',severity='review' if i=='LSL-02' else 'blocking',controls=['local_sfx_package:test_exact_numeric'],faults=['local_sfx_package:test_wrong_numeric','local_sfx_package:test_cancelled_clipped_source_and_silent_cue','local_sfx_package:test_conflicting_reused_asset_identity']) for i,p,g in [('LSP-01','exact individual local PCM source replay','pcm_gate'),('LSR-01','exact local stem package and common mix','report_gate'),('LSL-01','exact current local mix listening scope','listening_gate'),('LSL-02','independent postmix listening exact PCM','listening_gate'),('LSL-03','unresolved source editorial conditions cannot be waived','listening_gate'),('LSM-01','current independently accepted local-source internal master','master_gate')]]
 if __name__=='__main__':raise SystemExit('trusted in-process local sound packaging only; no standalone media execution')

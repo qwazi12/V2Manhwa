@@ -26,7 +26,7 @@ class Tests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'build-only'):SW.compute_local(None,None,None,approved_media=False)
             x.assert_not_called()
     def test_faults(self):
-        for fault in ('missing','duplicate','early','overlap','held','music'):
+        for fault in ('missing','duplicate','early','overlap','held','music','material'):
             d,e,v,z=self.fixture()
             if fault=='missing':d['bindings']=[]
             if fault=='duplicate':d['bindings']*=2
@@ -34,6 +34,7 @@ class Tests(unittest.TestCase):
             if fault=='overlap':e['voice_slots'][0]['samples']=[4,8]
             if fault=='held':d['bindings'][0]['status']='HOLD'
             if fault=='music':d['catalog'][0]['class']='music'
+            if fault=='material':e['cues'][0]['material']='stone';d['catalog'][0]['material']='wood'
             with self.assertRaises(ValueError):L.plan_data(d,e)
         d,e,v,z=self.fixture();P=L.plan_data(d,e)
         with self.assertRaises(ValueError):L.numerical_mix(P,{},v)
