@@ -27,10 +27,11 @@ for _f in ('character', 'world', 'motion'):
     if str(HERE.parent / _f) not in sys.path: sys.path.insert(0, str(HERE.parent / _f))
 import skeleton as SK          # noqa: E402
 import contact_wrench as CW    # noqa: E402
-import actions as A, stage as ST          # noqa: E402
+import actions as A, stage as ST
+import hand_transition as HT          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.3'
+VERSION = 'mot-1.4'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -585,7 +586,7 @@ class Solver:
         intervals=cache.get(key)
         if intervals is None:
             sk=P.sk;palm=sk.patches[s+'palm'];normal=np.array(palm['normal']);radial=-normal
-            pose={j:{m:v*alpha for m,v in a.items()} for j,a in P.hand[s].items()}
+            pose=HT.blend(s,P.hand[s],alpha)
             J=sk.fk(pose);w=J[s+'wrist'];a0=np.array(palm['center'])+normal*(radius+GAP);intervals=[]
             for f in SK.FINGERS:
                 pts=np.array([J[s+f+str(k)]-w-a0 for k in (1,2,3,4)])
@@ -672,7 +673,7 @@ class Solver:
         B, sk, M = P.B, P.sk, P.M; yaw = float(B.yaw[k]); lean = float(B.lean[k]) + HINGE * float(B.crouch[k]) / M['leg']; pose = dict(trunk(lean), root=dict(pos=[float(v) for v in p], yaw=yaw, pitch=.7 * lean))          # sitting lower, the hips go back and the trunk forward
         for s in 'LR':
             pose[s + 'shoulder'] = dict(flex=float(B.arm[s]['flex'][k])); pose[s + 'elbow'] = dict(flex=float(B.arm[s]['elbow'][k])); c = float(B.close[s][k])
-            if c > 1e-9: pose.update({j: {m: v * c for m, v in a.items()} for j, a in P.hand[s].items()})
+            if c > 1e-9: pose.update(HT.blend(s,P.hand[s],c))
         loose = float(ease((k - B.loose_from) / (.45 * self.hz))) if B.loose_from is not None and k > B.loose_from else 0.
         for s in 'LR':
             at = P.ankle[s][k]
@@ -705,7 +706,12 @@ class Solver:
         for s in 'LR':
             for g in B.arm[s]['goals']:
                 if k < g['a'] or g['d'] is not None and k > g['d']: continue
-                w = float(ease((k - g['a']) / max(1, g['b'] - g['a'])) * (1 - (ease((k - g['c']) / max(1, g['d'] - g['c'])) if g['c'] is not None else 0)))
+                # An explicitly pre-existing hold is already in its solved
+                # closed arm/wrist pose at the inclusive initial tick; it
+                # has no acquisition ramp. Ordinary reach still starts open.
+                grip=g.get('grip')
+                preexisting=(g['a']==g['b']==0 and grip is not None and grip['approach'] is None and grip['hold'][0]==0 and g.get('rel'))
+                w = float((1. if preexisting else ease((k - g['a']) / max(1, g['b'] - g['a']))) * (1 - (ease((k - g['c']) / max(1, g['d'] - g['c'])) if g['c'] is not None else 0)))
                 if w <= 0: continue
                 if g.get('frozen') is not None and not g.get('rel'): wrist, Mh = g['frozen']
                 else: wrist, Mh = self.hand_target(P, g, k, pose, Pj, Mj)
@@ -1045,7 +1051,7 @@ def solve(stage, skeletons):
         if M is not None:
             json.dumps(M,allow_nan=False)
             hard={'run','slip','fall','support','pull','grab','release'}
-            if any(r['verb'] in hard for r in stage['requests']):
+            if any(r['verb'] in hard or r['verb']=='hold_prop' for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
                 if gate_dir not in sys.path:sys.path.insert(0,gate_dir)
