@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 for d in (ROOT,ROOT/'studio'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
-from series import catalog as CAT, reader_bridge as RB
+from series import catalog as CAT, reader_bridge as RB, legacy_catalog_adapter as LEG
 from series.core import sha_obj
 from plan import readings as RD, story, planner, schema as X
 from studio import project_factory as PF, signer as SG
@@ -33,7 +33,8 @@ def pin(F,ref,label):
 def stable_ref(p,b):return dict(path=str(p),sha256=digest(b))
 
 def chapter(spec,F,trust,checked_at):
-    exact(spec,'catalog manifest registry scope locator_map permission_records at','chapter source')
+    fields=set('catalog manifest registry scope locator_map permission_records at'.split())
+    need(type(spec) is dict and set(spec) in (fields,fields|{'legacy_research'}),'chapter source exact fields required')
     raw={k:pin(F,spec[k],k) for k in ('catalog','manifest','registry','scope','locator_map')}
     c,m,r,s,loc=(parse(raw[k],k) for k in ('catalog','manifest','registry','scope','locator_map'))
     RB.manifest(m,'current');n=m['chapter'];need(CAT.utc(spec['at'])<=CAT.utc(checked_at),'as-of time is in the future')
@@ -76,6 +77,30 @@ def chapter(spec,F,trust,checked_at):
     # both readers. This does NOT prove semantic interpretation of every fact.
     q=base['request'];ctx=q['chapter_context'];ctx['world_reference']=dict(
         format='authorized-series-context-1',registry_world=ctx['world_reference'],catalog_as_of=asof)
+    legacy_summary=None
+    if 'legacy_research' in spec:
+        # The optional record and explicit binding roster are caller-pinned
+        # local inputs. No legacy URL is followed, no content is reproduced,
+        # and the record cannot authorize any new fact or design asset.
+        l=spec['legacy_research'];exact(l,'record bindings','legacy research')
+        legacy_raw=pin(F,l['record'],'legacy research record')
+        binding_raw=pin(F,l['bindings'],'legacy research bindings')
+        B=parse(binding_raw,'legacy research bindings')
+        exact(B,'format bindings','legacy research bindings')
+        need(B['format']=='legacy-catalog-bindings-1' and type(B['bindings']) is list,'legacy research binding roster required')
+        receipt=LEG.compare(legacy_raw,l['record']['sha256'],series_id=m['series_id'],chapter=n,at=spec['at'],checked_at=checked_at,catalog=c,catalog_sha=c['catalog_sha256'],manifests=manifests,resolver=resolver,verify=verify,bindings=B['bindings'])
+        # Deliberately omit volatile checked_at and current answer SHA from
+        # the reader seal. Rechecking later at the same decision must not
+        # invalidate a response merely because wall time advanced. Changes
+        # to exact inputs, source decision or matched refs do change it.
+        matched=sorted({x['catalog_fact'] for x in receipt['rows'] if x['catalog_fact']})
+        legacy_summary=dict(format='legacy-research-context-1',authority='EXISTING_AUTHORIZED_CANON_REFERENCES_ONLY',
+                            record_sha256=l['record']['sha256'],bindings_sha256=l['bindings']['sha256'],
+                            matched_catalog_fact_ids=matched,held_slots=receipt['holds'],total_slots=len(receipt['rows']),
+                            disposition_counts={r:sum(x['reason']==r for x in receipt['rows']) for r in sorted({x['reason'] for x in receipt['rows']})})
+        ctx['world_reference']['legacy_research']=legacy_summary
+        if receipt['holds'] or not receipt['complete_source_inventory']:
+            ctx['unresolved'].append(dict(code='LEGACY_RESEARCH_CONTEXT_UNRESOLVED'))
     ctx['world_authority']='authorized source context and registry claims only, not geometry, visual proof or semantic review'
     ctx['reader_guidance']+=' The sealed world reference includes the authorized series catalog as of this chapter. Account for it as context; do not borrow future facts or turn context into unseen events.'
     if asof['blocked'] or asof['refused'] or asof['conflicts']:
@@ -89,7 +114,7 @@ def chapter(spec,F,trust,checked_at):
     # coverage checks, but never serialize resolver/private lookup paths.
     return base,dict(status='AUTHORIZED_LOCAL_SOURCE',chapter=n,series_id=m['series_id'],catalog_sha256=c['catalog_sha256'],
                      manifest_sha256=m['manifest_sha256'],as_of_sha256=asof['answer_sha256'],
-                     authorized_items=len(living),panel_ids=ctx['ordered_panels']),dict(catalog=c,asof=asof,manifests=manifests,resolver=resolver,verify=verify,at=spec['at'],n=n)
+                     authorized_items=len(living),panel_ids=ctx['ordered_panels'],**({'legacy_research':legacy_summary} if legacy_summary is not None else {})),dict(catalog=c,asof=asof,manifests=manifests,resolver=resolver,verify=verify,at=spec['at'],n=n)
 
 def chapter_plan_checks(P,q,context):
     c=context['catalog'];n=context['n'];at=context['at'];kw={k:context[k] for k in ('resolver','verify','manifests')}
