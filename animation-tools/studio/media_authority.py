@@ -63,6 +63,7 @@ def require(m,project,mode,declared):
 
 @contextmanager
 def stage_scope(m,project,mode,declared):
+    need(_CTX.get() is not None,'no independently signed media execution scope')
     need(Path(m.trust).resolve()==Path(SG.PINNED).resolve(),'actual media stage requires pinned enrolled production trust, never a caller fixture registry')
     require(m,project,mode,declared)
     token=_ACTIVE.set(mode)
