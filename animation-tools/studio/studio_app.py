@@ -71,7 +71,26 @@ def verify_data_graph(project):
         need(mode not in RUN.GENERATED_PRIVATE_MODES,'actual generated source observations and recipe pixel checks require signed media stage')
         need(mode not in RUN.POSE_ACQUISITION_MODES+RUN.AMODAL_INTAKE_MODES+RUN.HISTORICAL_CHAR_MODES+RUN.HISTORICAL_OBSERVATION_MODES+RUN.GENERATED_PRIVATE_MODES+RUN.CEL_PRIVATE_MODES+RUN.NATIVE_RENDER_EVIDENCE_MODES+(RUN.HISTORICAL_READOPT_MODE,),'pose acquisition including private embedded media JSON requires signed media run only')
         need(mode not in RUN.PRIVATE_SOURCE_READ_MODES+RUN.PREVIEW_TECH_MEDIA,'environment rank stage reads or writes actual raster bytes; signed media run only')
-        if mode!='source-continuity-requirements' and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+(RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.TYPED_STORY_SCENE_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2],RUN.NARRATOR_BODY_MODE,'sound-procurement','depth-rank-ledger','rank-provider','environment-frame-plan','environment-rank-layer-plan','actor-shadow-geometry','native-effect-work','native-effect-style','native-effect-geometry'):
+        if mode=='approved-source-continuity':
+            # This registered symbolic ledger is distinct from the diagnostic
+            # source-continuity mode. Only the exact typed plan and its own
+            # obligation set may enter the closed data route.
+            owners={}
+            for stage in project['stages']:
+                for o in stage.get('makes',()):
+                    need(o['id'] not in owners,'ambiguous symbolic plan producer')
+                    owners[o['id']]=(stage,o)
+            need(not st.get('diagnostic') and not RUN.media_stage(st) and st['department']=='world'
+                 and all(i in owners for i in st['inputs']),'exact symbolic plan inputs required')
+            (plan,p),(req,q)=[owners[i] for i in st['inputs']]
+            need([p['kind'],q['kind']]==['plan-2','source-continuity-requirements']
+                 and not (plan.get('diagnostic') or req.get('diagnostic') or req.get('guard_inputs'))
+                 and RUN.coordinator_mode(plan)=='compile-plan'
+                 and RUN.coordinator_mode(req)=='source-continuity-requirements'
+                 and req['inputs']==[p['id']] and req['needs']==[plan['id']]
+                 and st['needs']==[plan['id'],req['id']],
+                 'symbolic continuity requires its exact current typed plan and selected obligations')
+        elif mode!='source-continuity-requirements' and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+(RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.TYPED_STORY_SCENE_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2],RUN.NARRATOR_BODY_MODE,'sound-procurement','depth-rank-ledger','rank-provider','environment-frame-plan','environment-rank-layer-plan','actor-shadow-geometry','native-effect-work','native-effect-style','native-effect-geometry'):
             need(st.get('diagnostic') is True,'performance/world continuity/rank coordinator is diagnostic metadata only')
         elif mode==RUN.ELEVATED_FORCE_MODE:
             need(st.get('diagnostic') is True,'exact elevation force procurement is diagnostic metadata only')

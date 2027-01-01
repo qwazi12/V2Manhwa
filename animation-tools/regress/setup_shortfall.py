@@ -24,6 +24,14 @@ class Tests(unittest.TestCase):
         scope = S.F.load(report['outputs']['production-scope.json'])
         closure = T.Tests.compose(self,home,S.F.load(report['project']),scope,128)
         self.assertFalse(closure['limit_reached'])
+        for st in closure['project']['stages']:
+            if st.get('run',[None])[-1]!='approved-source-continuity':
+                continue
+            for patch in (dict(inputs=st['inputs'][::-1]),dict(diagnostic=True),
+                          dict(needs=st['needs'][:1]),dict(guard_inputs=[st['inputs'][0]])):
+                changed=[dict(s,**patch) if s is st else s for s in closure['project']['stages']]
+                with self.assertRaises(M.APP.Held):
+                    M.APP.verify_data_graph(dict(closure['project'],stages=changed))
         for key in ('project_sha256','scope_sha256','added'):
             self.assertEqual(audit[key],closure[key])
         self.assertFalse(audit['execution_authorized'] or audit['production_release'])
@@ -96,6 +104,7 @@ class Tests(unittest.TestCase):
         for role in ('plan','character-source-context','original-design-intent','design-work-orders'):
             self.assertTrue(data['roles'][role]['stage_ids'])
         self.assertTrue({r['stage'] for r in data['added']} <= set(data['unique_bound_commands']))
+        self.assertTrue(data['roles']['approved-source-continuity']['stage_ids'])
 
     def test_absent_order_and_status_only_are_not_credited(self):
         claims = ['WAIT_CURRENT_APPROVAL','PAYMENT_REQUIRED','MEDIA_AUTHORIZATION_REQUIRED',
