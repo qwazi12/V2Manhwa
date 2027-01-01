@@ -108,7 +108,7 @@ def collision(sk,J,F,solids):
 def arm_floor_and_self(sk,side,J,F,floor_y):
     from finish import layerplan as LP
     from gates.convex_solid import segment_segment
-    rows=LP.parts_of('actor',sk);moving={side+'shoulder',side+'elbow',side+'wrist'}|{j for j in SK.JOINTS if j.startswith(side) and any(f in j for f in SK.FINGERS)}|{side+'hand'}
+    rows=LP.parts_of('actor',sk.data);moving={side+'shoulder',side+'elbow',side+'wrist'}|{j for j in SK.JOINTS if j.startswith(side) and any(f in j for f in SK.FINGERS)}|{side+'hand'}
     P={}
     for p in rows:
         d=sk.parts[p['name']];o=J[d['frame']];R=F[d['frame']];a,b=[o+R@np.asarray(d[k]) for k in ('a','b')];P[p['name']]=(p,a,b,float(d['radius']),d['frame'] in moving)
@@ -118,7 +118,7 @@ def arm_floor_and_self(sk,side,J,F,floor_y):
         for m0,(q,x,y,z,m1) in P.items():
             if m1 or set(p['bone'])&set(q['bone']):continue
             if N.separates(np.minimum(a,b)-r,np.maximum(a,b)+r,np.minimum(x,y)-z,np.maximum(x,y)+z):continue
-            wait(segment_segment(a,b,x,y)>=r+z-.001,'possible actual arm/body capsule overlap '+n+'/'+m0)
+            distance=float(segment_segment(a,b,x,y));wait(distance>=r+z-.001,'possible actual arm/body capsule overlap '+n+'/'+m0+f' (capsule overlap {r+z-distance:.6f} m)')
 def coupled_event(sk,rows,leaf_transforms,d,scope,handle,life,seed):
     """Actual finite hand pose trajectory. Raised Held carries exact event/tick.
     No output on any geometric refusal; no fabricated state or force."""
