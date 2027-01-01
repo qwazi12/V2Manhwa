@@ -15,7 +15,7 @@ from studio import media_authority as MA,semantic_witness as SW
 from assets import historical_character_archive as HA
 from motion import worker as W,preview_visual as PV
 import rendered as RD
-WORKER='render/ordinary_prop_scene_bridge.py';RULES='ordinary-prop-scene-bridge-3'
+WORKER='render/ordinary_prop_scene_bridge.py';RULES='ordinary-prop-scene-bridge-4'
 ACQ='ordinary-prop-scene-frame-acquisition';FRAME='ordinary-prop-scene-frame-proof';RENDERED='ordinary-prop-rendered'
 VISIBLE='ordinary-prop-scene-visible-mask';AMODAL='ordinary-prop-scene-amodal-mask';PLATE='ordinary-prop-scene-empty-plate'
 MODES=(ACQ,FRAME,RENDERED);AMODAL_JOB='ordinary-prop-scene-amodal-job';READ_MODES=(*MODES,VISIBLE,AMODAL,AMODAL_JOB,PLATE,'ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics','ordinary-prop-visual-story-jobs','ordinary-prop-visual-story-review');MASKS={VISIBLE:'observer-delivery',AMODAL:'independent-amodal',PLATE:'plate-replay'}
@@ -66,7 +66,9 @@ def native_context(c,m,rec,selected,guards,mode):
     from render import actor_material_palette as AMP
     AMP.bind(Q,M,native,rec,qi)
     wi=req['inputs']['work']['id'];need(wi in m._upstream(ri),'foreign current prop render work');work=RPV.jd(rec,wi);layout=RPV.jd(rec,work['inputs']['layout']['id']);locations={z['id']:z['location'] for z in layout['shots']};local_props={z['id']:z['location'] for z in layout['objects'] if z['role']=='prop'}
-    source_plans=[i for i in m._upstream(wi) if rec[i][1]['kind']=='plan-2'];wait(len(source_plans)==1,'whole prop independent class requires unique current source plan');source_plan=RPV.jd(rec,source_plans[0]);names={v['id']:v['name'] for v in source_plan['props']};need(set(local_props)<=set(names),'native prop identity not bound to source plan')
+    from studio import prop_plan_scope as PPS
+    source_plan=RPV.jd(rec,PPS.source_plan_id(m,c,rec,wi,qi,work))
+    names={v['id']:v['name'] for v in source_plan['props']};need(set(local_props)<=set(names),'native prop identity not bound to source plan')
     need(len({NNO.label(names[k]) for k in local_props})==len(local_props),'identical source prop classes require independent instance association')
     # Each propagated prop annotation comes from the actual independent
     # source-view OPA acquisition, never the source/candidate raster alpha.
