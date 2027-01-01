@@ -179,6 +179,9 @@ def after_scenes(m,project,home,project_path,base_sha,stages,graph,packet,succes
         phase = 'typed source, approvals or execution records changed during scene setup'
         need(_proof(m,project,base_sha,stages,graph,fields,local_plans)==proof,phase)
         MA.active(SP.M.MODE)
+        if not requests and not waiting:
+            from studio import typed_preview_requests as TPV
+            return TPV.after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders)
         if not requests:
             held = CA.held('current independent preview evidence required for all scoped picture plans and guides')
             if waiting:
