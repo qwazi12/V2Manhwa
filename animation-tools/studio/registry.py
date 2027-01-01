@@ -71,6 +71,8 @@ SUITES = {
     'grounded_jump_coupled_inverse':'regress/grounded_jump_coupled_inverse.py',
     'aperture_stance':'regress/aperture_stance.py',
     'sound_acoustic_perspective_desk':'regress/sound_acoustic_perspective_desk.py',
+    'sound_scene_coverage':'regress/sound_scene_coverage.py',
+    'grounded_jump_continuous':'regress/grounded_jump_continuous.py',
     'sound_waveform_qc':'regress/sound_waveform_qc.py',
     'sound_acoustic_perspective':'regress/sound_acoustic_perspective.py',
     'coupled_aperture':'regress/coupled_aperture.py',
