@@ -37,7 +37,7 @@ def current_context(c,sheet_id):
     from manifest import Manifest
     from assets import design_adoption as DA,design_jobs as DJ
     m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
-    rec=PC.exact(m,c,c.id);a=rec[sheet_id][1];S=W.exact_json(rec[sheet_id][0].read_bytes(),'character sheet')
+    rec=PC.exact(m,c,sheet_id);a=rec[sheet_id][1];S=W.exact_json(rec[sheet_id][0].read_bytes(),'character sheet')
     base=rec[sheet_id][0].parent;dp=(base/S['design_set']['file']).resolve();need(dp.is_relative_to(base.resolve()),'design set path escapes sheet root')
     D=W.exact_json(dp.read_bytes(),'approved design set');assets=D['assets']+S['hands'];authored=[x for x in assets if 'authored' in x]
     if not authored:return None
@@ -55,5 +55,5 @@ def current_context(c,sheet_id):
         path=(dp.parent if z in D['assets'] else base)/z['file'];ids=[i for i,(p,b) in rec.items() if p==path.resolve() and b['sha256']==z['sha256']];need(len(ids)==1 and z['authored']['raw']['id'] in m._all_upstream(ids[0]),'original candidate bytes not retained in registered derived view')
         ref=z['authored'];need(shape(ref) and all(DJ.pin(m,ref[k]['id'])[0]==ref[k] for k in ('source','source_record','intent')) and OA.authorized(m,ref['intent']['id']) and DA.approved_live(m,ref['source_record']['id'],'source-context'),'authored source/intent stale, unapproved or foreign')
         need(z['id'] not in result,'duplicate authored asset identity');result[z['id']]=ref
-    need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'original design scope changed during replay')
+    need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,sheet_id)==rec,'original design scope changed during replay')
     return result
