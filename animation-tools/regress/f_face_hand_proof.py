@@ -144,6 +144,35 @@ class Tests(unittest.TestCase):
         self.assertTrue(F.raw_actor(s,z))
         z['face']['eyes']='open'
         with self.assertRaises(ValueError):F.raw_actor(s,z)
+    def test_actual_face_transition_rear_and_partial_occlusion(self):
+        # Distinct canonical source contexts/expressions. Actual reviewer may
+        # still identify a visible rear head, but cannot approve the source
+        # expression changing behind it or use one eye to claim both.
+        from character import fixture as FX
+        from f_component_jobs import data
+        from finish import layerplan as LP,performance_exposure as PE
+        from gates import rendered as RD
+        for shape,actor,expr,sha in (('tall','station-clerk','relief','b'*64),('small','harbor-sailor','fear','c'*64)):
+            S,*_=data();b=FX.BODIES[shape];S.update(character=actor,height=b['height'],offsets=FX.offsets(b),widths=FX.widths(b));K=SK.build(S,'1'*64,1);sk=SK.Skeleton(K);pose=sk.grounded({});J,axes=sk.fk(pose,frames=True)
+            o=J['head'];A=axes['head'];head=dict(origin=o,axes=A,front_center=K['patches']['head_front']['center'],radius=K['parts']['head']['radius'])
+            parts=[p for p in LP.parts_of(actor,K) if p['name'] in ('head','neck')]
+            measure={p['id']:dict(state='visible',visible={},hidden={}) for p in parts}
+            pack={'source_views':{'turnarounds':{k:dict(yaw=y,sha256=H) for k,y in [('front',0),('back',180)]},'expressions':{expr:dict(sha256=sha),'eyes-open':dict(sha256=H)}}}
+            state=dict(expression=next(k for k,v in PE.ROLE.items() if v==expr),eyes='open',attention=None)
+            def scope(sign):
+                eye=o+sign*A[:,2]*2.;M=RD.camera_matrix(eye,o,45,100,100);return F.face_scope(actor,parts,measure,pack,[100,100],head,dict(eye_m=eye,matrix=M),state)
+            s=self.scope();s['actor']=actor;s['face']=f=scope(-1);self.assertEqual(f['view'],'back')
+            z=self.raw(s);z['actor']=actor;z['face'].update(expression_sha256=sha,eyes='not-visible',eye_sha256=None,eye_marks={},gaze='not-visible')
+            with self.assertRaisesRegex(ValueError,'back head cannot certify actual expression'):F.raw_actor(s,z)
+            z['face'].update(expression='not-visible',expression_sha256=None);self.assertTrue(F.raw_actor(s,z))
+            # Front reappearance at changed expression, one observed eye
+            # may be real but does not prove exact full expression/eye state.
+            measure[actor+'.head']['state']='partial';s['face']=f=scope(1);self.assertEqual(f['view'],'front')
+            axis=np.array(f['eye_axis']);axis/=np.linalg.norm(axis);centre=np.array([50.,50.]);eyes={'L':(centre+4*axis).tolist(),'R':(centre-4*axis).tolist()}
+            z=self.raw(s);z['actor']=actor;z['face'].update(expression_sha256=sha,eye_marks={'L':eyes['L']})
+            mask=np.ones((100,100),bool);rx,ry=map(round,eyes['R']);mask[ry,rx]=False
+            with self.assertRaisesRegex(PC.Hold,'frontal facial expression/eye coverage unresolved'):F.raw_actor(s,z,lambda *_:mask)
+            mask[ry,rx]=True;z['face']['eye_marks']['R']=eyes['R'];self.assertTrue(F.raw_actor(s,z,lambda *_:mask))
     def test_exact_all_rate_coverage(self):
         m={'format':'motion-3','hz':[240,1],'samples_n':241,'samples':[{'i':i,'actors':{'a':{}}} for i in range(241)]}
         c={'rates':{str(r):[dict(n=n,i=n*(240//r),shot='s',image_sha256=f'{r*1000+n:064x}') for n in range(r)] for r in (24,48,60)}}

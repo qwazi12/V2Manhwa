@@ -14,8 +14,8 @@ from character import skeleton as SK,sheet as SH
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-frame-proof';RULES=KIND+'-6';WORKER='finish/face_hand_proof.py'
-REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-2'
+KIND='face-hand-frame-proof';RULES=KIND+'-7';WORKER='finish/face_hand_proof.py'
+REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-3'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','native-render-frame-observation':'frame'}
 need=MF.need;hold=MF.hold
 STATES=('visible','partial','occluded','out')
@@ -211,12 +211,23 @@ def raw_actor(scope,o,mask=None):
         need(z=={'state':f['visibility']},'hidden/out head cannot claim actual facial observation')
     else:
         fields={'state','view','view_sha256','expression','expression_sha256','eyes','eye_sha256','eye_marks','gaze','joins'}
-        need(type(z) is dict and set(z)==fields and z['state']==f['visibility'] and z['view']==f['view'] and z['view_sha256']==f['view_ref']['sha256'] and z['expression']==f['expression'] and z['expression_sha256']==f['expression_ref']['sha256'],'wrong independently observed head identity/view/expression')
+        need(type(z) is dict and set(z)==fields and z['state']==f['visibility'] and z['view']==f['view'] and z['view_sha256']==f['view_ref']['sha256'],'wrong independently observed head identity/view')
+        if f['view']=='back':
+            # Source semantic state persists behind a visible rear head, but
+            # neither an approved expression file nor a correct back-view
+            # silhouette is evidence that its facial features were observed.
+            need(z['expression']=='not-visible' and z['expression_sha256'] is None,'back head cannot certify actual expression')
+        else:need(z['expression']==f['expression'] and z['expression_sha256']==f['expression_ref']['sha256'],'wrong independently observed head expression')
         need(z['joins']==f['joints']['visible_joins'],'missing/foreign actual independently observed head/neck seam')
         if f['eye_visible']:
             need(z['eyes']==f['eyes'] and z['eye_sha256']==f['eye_ref']['sha256'],'independent actual visible eye state differs from approved source')
             marks=z['eye_marks'];hold(type(marks) is dict and set(marks)<={'L','R'} and marks,'actual observed eye landmarks missing')
-            if f['view']=='front' and f['visibility']=='visible':hold(set(marks)=={'L','R'},'fully visible frontal face lacks independently observed both eyes')
+            if f['view']=='front':
+                # Partial head paint does not establish which facial features
+                # are hidden. One arbitrary visible eye cannot certify the
+                # exact whole frontal eye/face expression. No independently
+                # approved feature-local occlusion geometry exists yet.
+                hold(set(marks)=={'L','R'},'frontal facial expression/eye coverage unresolved: both independently observed eyes or feature-local occlusion proof required')
             for side,p in marks.items():
                 need(type(p) is list and len(p)==2 and all(type(x) in (float,int) and math.isfinite(x) for x in p),'invalid independently observed eye landmark')
                 if mask is not None:hold(inside(mask(scope['actor']+'.head','visible'),p,0),'actual observed eye is outside independently observed head support')
@@ -392,4 +403,4 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     with q.open('xb') as f:f.write(raw)
     MC.assert_only(p,q)
     return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
-REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and active costume/hair attachment owner evidence, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; any independently observed two-eye ordering against actual projected anatomical left, not screen x; palm/back ordering must agree with canonical projected wrist/index/little; smallest altitude >=2 px; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze','f_face_hand_proof:test_source_projected_palm_back_reversal_two_rigs','f_face_hand_proof:test_projected_anatomical_eye_order_two_rolled_rigs','f_final_attachment_evidence:test_two_independent_rigs_detached_and_unknown'])]
+REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and active costume/hair attachment owner evidence, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; any independently observed two-eye ordering against actual projected anatomical left, not screen x; palm/back ordering must agree with canonical projected wrist/index/little; smallest altitude >=2 px; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze','f_face_hand_proof:test_source_projected_palm_back_reversal_two_rigs','f_face_hand_proof:test_projected_anatomical_eye_order_two_rolled_rigs','f_face_hand_proof:test_actual_face_transition_rear_and_partial_occlusion','f_final_attachment_evidence:test_two_independent_rigs_detached_and_unknown'])]
