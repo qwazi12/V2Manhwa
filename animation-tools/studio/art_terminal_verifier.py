@@ -48,7 +48,8 @@ def budget_key(a):
     b=a['budget'];return AD.digest(dict(project=a['project'],budget_id=b['id'],budget_version=b['version'],budget_sha256=b['sha256'],scope_sha256=a['scope_sha256']))
 def common(a):return {k:a[k] for k in ('project','authorization_sha256','provider_request_sha256','adapter','executable_sha256','command_sha256','scope_sha256')}|{'attempt_id':a['reservation']['attempt_id']}
 def auth_current(m,a,aid):
-    PC.auth_shape(a);aa,p,_=current(m,aid,'art-execution-authorization');need(same(read(p),a) and a['project']==m.project,'wrong registered authorization');jid=a['job_set']['id'];job,_=resolve(m,a['job_set'],PC.JOB_KIND);need(jid in selected(aa,m),'authorization lacks selected production job set');need(PC.closure_digest(m,jid)==a['closure_sha256'] and a['inputs']==sorted((pin(m.d['artifacts'][r['id']]) for r in job['parents']),key=lambda p:p['id']),'job set guard/data lineage or selected input roster changed');need(m.source_ok() and m.d['source']['event']==a['source_event'],'stale/revoked owner source scope');v=signed(m,job,AD.AUTH_GATE,AD.AUTH_RULES,'owner');need(v['event']==a['owner_art_event'],'owner dispatch scope changed');return aa,job
+    from finish.art_authority_shape import check
+    check(a);aa,p,_=current(m,aid,'art-execution-authorization');need(same(read(p),a) and a['project']==m.project,'wrong registered authorization');jid=a['job_set']['id'];job,_=resolve(m,a['job_set'],a['job_set']['kind']);need(jid in selected(aa,m),'authorization lacks selected production job set');need(PC.closure_digest(m,jid)==a['closure_sha256'] and a['inputs']==sorted((pin(m.d['artifacts'][r['id']]) for r in job['parents']),key=lambda p:p['id']),'job set guard/data lineage or selected input roster changed');need(m.source_ok() and m.d['source']['event']==a['source_event'],'stale/revoked owner source scope');v=signed(m,job,AD.AUTH_GATE,AD.AUTH_RULES,'owner');need(v['event']==a['owner_art_event'],'owner dispatch scope changed');return aa,job
 
 def _enrolled(m,a,backend=None):
     """Actual code uses pinned trust + shipped immutable capability only."""
@@ -85,6 +86,10 @@ def _charge_bundle(m,a,proof,*,fixture=False,runtime=None):
     if terminal['outcome']=='completed':
         need(G.hash_ok(terminal['process_sha256']),'completed attempt has no independent process');da,dp=resolve(m,terminal['delivery_evidence'],'provider-terminal-delivery-evidence');delivery=read(dp);signed(m,da,'executor-delivery-content','executor-delivery-content-1');need(selected(ta,m)=={aid,da['id']} and selected(da,m)=={aid,job['id']},'terminal content is not exact selected authorization/job set lineage')
         exact(delivery,'format project authorization_sha256 provider_request_sha256 attempt_id status adapter executable_sha256 command_sha256 files');need(delivery['format']==PC.RECEIPT_EVIDENCE and delivery['status']=='completed' and all(delivery[k]==common(a)[k] for k in ('project','authorization_sha256','provider_request_sha256','attempt_id','adapter','executable_sha256','command_sha256')),'foreign terminal payload');rows=delivery['files'];need(type(rows) is list and [r.get('job') for r in rows]==sorted(a['jobs']) and all(set(r)=={'job','canvas','sha256','bytes'} and G.hash_ok(r['sha256']) and AD.whole(r['bytes'],1) and r['bytes']<=32*1024*1024 and type(r['canvas']) is list and len(r['canvas'])==2 and all(AD.whole(v,1) for v in r['canvas']) for r in rows),'incomplete actual returned job/byte roster')
+        if job['kind']=='design-art-job-set':
+            from assets import design_dispatch as DD
+            JD=read(m.file(job['id']));need(JD.get('format')==DD.FORMAT,'wrong design job set payload');by={j['id']:j for j in JD['jobs']}
+            need(all(x['job'] in by and x['canvas']==by[x['job']]['canvas'] for x in rows),'design return wrong candidate canvas or role')
     else:
         need(terminal['delivery_evidence'] is None and selected(ta,m)=={aid},'failed terminal has foreign delivered content');da=delivery=None
     ba,bp,_=current(m,bid,'provider-charge-source');bill=read(bp);signed(m,ba,'provider-charge-source','provider-charge-source-1');rid=role(m,ba,'provider-billing-record');qid=role(m,ba,'provider-request');ra,rp,_=current(m,rid,'provider-billing-record');qa,qp,_=current(m,qid,'provider-request');q=read(qp);need(selected(ba,m)=={aid,rid,qid} and aid in selected(ra,m),'billing source lacks attempt lineage and raw evidence')
@@ -117,19 +122,22 @@ def _actual_settlement(m,a,d):
     from finish.art_dispatch_store import Store
     st=Store(m,'live');snap=st.snapshot();head=snap['head'];rec=st.reservation_record(head,d['attempt_id']);settled=st.settlement_record(head,d['attempt_id']);need(rec['event_sha256']==d['reservation_event_sha256'] and rec['authorization']==a and rec['attempt']['status']=='completed','current durable reservation differs');a0=snap['attempts'][d['attempt_id']];runtime={k:a0[k] for k in ('begin','started','terminal')};return settled,runtime
 
-def verify_terminal_delivery(m,a,d,settled):
+def verify_terminal_delivery(m,a,d,settled,*,raw_kind=PC.RAW_KIND):
     """PC2 delivery verifier. Witness exact historical event, not mutable head."""
     try:
+        from assets import design_dispatch as DD
+        need((a['job_set']['kind'],raw_kind) in ((PC.JOB_KIND,PC.RAW_KIND),(DD.JOB_KIND,DD.RAW_KIND)),'cross-kind return refused')
         m=live_m(m);_enrolled(m,a);actual,runtime=_actual_settlement(m,a,d);need(actual==settled,'caller settlement differs from actual journal');b=_charge_bundle(m,a,actual['proof'],runtime=runtime);_settlement(m,a,d,actual,b)
         need(d['authorization']==b['authorization'] and d['terminal_attestation']==b['terminal'] and d['charge_evidence']==b['charge'] and d['terminal_evidence']==b['delivery'],'delivery pin substitution');need(b['delivery_payload'] is not None and d['charged_micro']==actual['proof']['charged_micro'],'completed delivery/charge absent');rows=[]
         for x in d['files']:
-            ra,p=resolve(m,x['raw'],PC.RAW_KIND);need(set((b['authorization']['id'],b['terminal']['id'],b['charge']['id'],b['delivery']['id'],d['settlement_attestation']['id'],b['job_set']['id']))<=selected(ra,m),'raw lacks exact settlement/input parents');need(p.stat().st_size==x['bytes'] and ra['sha256']==x['sha256'],'actual raw byte identity/count differs');rows.append({k:x[k] for k in ('job','canvas','sha256','bytes')})
+            ra,p=resolve(m,x['raw'],raw_kind);required={b['authorization']['id'],b['terminal']['id'],b['charge']['id'],b['delivery']['id'],d['settlement_attestation']['id'],b['job_set']['id']};need((selected(ra,m)==required if raw_kind==DD.RAW_KIND else required<=selected(ra,m)),'raw lacks exact settlement/input parents');need(p.stat().st_size==x['bytes'] and ra['sha256']==x['sha256'],'actual raw byte identity/count differs');rows.append({k:x[k] for k in ('job','canvas','sha256','bytes')})
         need(sorted(rows,key=lambda x:x['job'])==b['delivery_payload']['files'],'actual delivery roster mismatch');return True
     except (Exception,SystemExit):return False
 
 def verify_raw_delivery(c,j,a,t,h,measure):
     """PC2 direct raw scope verifier; raw alpha/anatomy still separate."""
     try:
+        need(a['job_set']['kind']==PC.JOB_KIND,'design return cannot be production cel')
         m=live_m(c.m);_enrolled(m,a);ra,p,_=current(m,c.id,PC.RAW_KIND);sid=role(m,ra,'provider-settlement-attestation');sp=read(m.file(sid));d=dict(attempt_id=a['reservation']['attempt_id'],reservation_event_sha256=sp['reservation_event_sha256'],terminal_event_sha256=sp['terminal_event_sha256'],settlement_attestation=pin(m.d['artifacts'][sid]));actual,runtime=_actual_settlement(m,a,d);b=_charge_bundle(m,a,actual['proof'],runtime=runtime);_settlement(m,a,d,actual,b)
         need(selected(ra,m)=={sid,b['job_set']['id'],b['authorization']['id'],b['terminal']['id'],b['charge']['id'],b['delivery']['id']} and t==b['delivery_payload'] and h==b['charge_payload'],'raw independent terminal/settlement evidence mismatch');want=dict(job=j['id'],canvas=j['canvas'],sha256=ra['sha256'],bytes=p.stat().st_size);need(want in t['files'] and j['id'] in a['jobs'],'raw returned bytes out of scope');need(isinstance(measure,dict),'missing independent decoded raw measurement');return True
     except (Exception,SystemExit):return False

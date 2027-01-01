@@ -10,7 +10,7 @@ from types import MappingProxyType
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
-from finish import art_dispatch as AD,production_cels as PC
+from finish import art_dispatch as AD,production_cels as PC,art_authority_shape as AS
 from studio import provider_guard as GUARD
 from manifest import Manifest,dependency_refs
 RULES='art-execution-authorization-1'
@@ -31,17 +31,18 @@ def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_n
     if code_only is not False:return blocked('CODE_ONLY','owner has not authorized live drawing or a provider call')
     try:
         from gateset import witness
+        from assets import design_dispatch as DD
         from policy import POLICY
         m=Manifest(m.path,project=m.project,trust=m.trust);A=m.d['artifacts'];q=AD._loose(guard.get('request'))
         check(isinstance(q,dict) and isinstance(q.get('scope'),dict),'BAD_PROVIDER','exact signed provider request missing')
+        a=A.get(job_set_id);check(a and a['kind'] in AS.JOB_KINDS and a.get('draft') is False,'DRAFT','live authorization requires a typed nondiagnostic art work order')
+        is_design=a['kind']==DD.JOB_KIND;WOR=DD if is_design else PC
         s=q['scope'];check(s.get('operation')==OPERATION and s.get('project')==m.project and
-            s.get('role')==AD.ROLE and s.get('stage')==AD.STAGE,'BAD_SCOPE','provider scope is not the current studio drawing role')
+            s.get('role')==(DD.ROLE if is_design else AD.ROLE) and s.get('stage')==(DD.STAGE if is_design else AD.STAGE),'BAD_SCOPE','provider scope is not the exact current work-order drawing role')
         check(adapter not in ('dry_run','not_enrolled') and AD.ident(adapter),'BAD_ADAPTER','dry-run or unenrolled plan cannot authorize a live reservation')
         want=dict(provider=s['provider'],model=s['model'],version=s['executable_version'],adapter=adapter,
-            scope_sha256=GUARD.digest(s),ceiling_micro=q['quote_micro'],attempt=attempt)
-        a=A.get(job_set_id)
-        check(a and a['kind']==PC.JOB_KIND and a.get('draft') is False,'DRAFT','live authorization requires a distinct non-diagnostic production cel job set')
-        reasons,F=PC.standing(m,job_set_id,root,project,job_ids,want)
+            scope_sha256=GUARD.digest(s),ceiling_micro=q['quote_micro'],attempt=attempt,executable_sha256=s['executable_sha256'])
+        reasons,F=WOR.standing(m,job_set_id,root,project,job_ids,want)
         check(not reasons,'ART_SCOPE','; '.join(x['code']+': '+x['detail'] for x in reasons))
         check(not a.get('draft'),'DRAFT','diagnostic work order cannot become production authorization')
         check(m.source_ok(),'SOURCE_NOT_PERMITTED','current exact source permission required')
@@ -52,11 +53,12 @@ def prepare_live(m,job_set_id,job_ids,*,root,project,adapter,attempt,guard,now_n
         check(not problems,'UPSTREAM_BLOCKED','; '.join(p['code']+': '+p['detail'] for p in problems))
         # The work-order technical approval itself must run in this process.
         # Owner art-dispatch approval is a separate exact scope checked by AD.
-        rv=POLICY['gates'].get(a['kind'],{}).get('cel-jobs')
+        job_gate=DD.GATE if is_design else 'cel-jobs';job_rule='DAJ-01' if is_design else 'CELR-01'
+        rv=POLICY['gates'].get(a['kind'],{}).get(job_gate)
         from gateset import witness_rows
-        live=witness_rows(m,job_set_id,a['version'],a['fp'],'cel-jobs',rv) if rv else None
+        live=witness_rows(m,job_set_id,a['version'],a['fp'],job_gate,rv) if rv else None
         check(bool(live) and not any(f['verdict']=='FAIL' for f in live) and
-              any(f['rule']=='CELR-01' and f['verdict']=='PASS' and f.get('evidence',{}).get('kind')=='measured' for f in live),
+              any(f['rule']==job_rule and f['verdict']=='PASS' and f.get('evidence',{}).get('kind')=='measured' for f in live),
               'WORK_ORDER_UNCHECKED','exact current independently derived technical job-set witness required')
         # No silent bypass of future/unknown job-set gates. Only the explicit
         # owner authorization and technical work-order checks may govern this
@@ -150,11 +152,11 @@ def authorization_gate(c):
         from studio import art_executor_runtime as RT
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PG._closure(m,c.id,PG._declared(c));p,a=rec[c.id]
         check(a['kind']=='art-execution-authorization' and a.get('draft') is False and p==Path(c.file).resolve(),'AUTH_SCOPE','not an exact production authorization')
-        x=GUARD.parse(p.read_bytes(),a['sha256'],'authorization');PC.auth_shape(x)
+        x=GUARD.parse(p.read_bytes(),a['sha256'],'authorization');AS.check(x)
         check(x['project']==m.project,'AUTH_SCOPE','foreign project')
         parents=[rec[r['id']][1] for r in a['parents'] if rec[r['id']][1]['kind']!='code'];by={z['kind']:z for z in parents}
-        check(len(parents)==len(by) and set(by)==set(GUARD_KINDS.values())|{PC.JOB_KIND},'GUARD_SCOPE','exact selected job and five provider guard document roles required')
-        check(PC.pin(by[PC.JOB_KIND])==x['job_set'],'AUTH_SCOPE','wrong selected production work order')
+        check(len(parents)==len(by) and set(by)==set(GUARD_KINDS.values())|{x['job_set']['kind']},'GUARD_SCOPE','exact selected job and five provider guard document roles required')
+        check(PC.pin(by[x['job_set']['kind']])==x['job_set'],'AUTH_SCOPE','wrong selected production work order')
         raw={k:rec[by[v]['id']][0].read_bytes() for k,v in GUARD_KINDS.items()};pins={k:by[v]['sha256'] for k,v in GUARD_KINDS.items()}
         check(all(AD.digest(GUARD.parse(raw[k],pins[k],k)) for k in raw),'GUARD_SCOPE','guard document not exact')
         check(pins['request']==x['provider_request_sha256'],'GUARD_SCOPE','original request differs')
