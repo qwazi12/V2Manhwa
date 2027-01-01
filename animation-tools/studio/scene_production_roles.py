@@ -154,6 +154,42 @@ def whole_source_origin(m,files,D,roots,wit,require_lineage):
     a=SA.compile(read(m,si),read(m,ri))
     return dict(source=sp,reading=rp,source_event=m.d['source']['event'],canonical_scenes=[q['id'] for q in a['scenes']],clock=a['clock'],assembly_sha256=a['assembly_sha256'],native_range=[0,a['clock']['native_samples']-1])
 
+def chapter_narrator_source(m,project,files,D,q,si,gi,wit,require_lineage):
+    """Source-only canonical panel narration scope, before metric/runtime
+    plans. Never substitute typed-story location partition or measured PCM."""
+    from narration import chapter_scene_narration_record as N
+    from studio import media_authority as MA,signer as SG
+    from contextlib import nullcontext
+    A=m.d['artifacts'];need(q in N.MODES and not gi and N.roles(q,(A[i]['kind'] for i in si)),'exact canonical chapter narrator source-only roles')
+    if q==N.REQUEST:
+        by={A[i]['kind']:i for i in si};roots=si
+    else:
+        qi=one_exact([i for i in si if A[i]['kind']==N.REQUEST],'current exact chapter narrator timing request')
+        scoped_declaration(D,qi,N.REQUEST,N.WORKER,N.REQUEST,N.declaration(N.REQUEST,qi))
+        with (MA.stage_scope(m,project,N.REQUEST,D[qi][1]) if require_lineage else nullcontext()):
+            qp=exact_current(m,files,D,qi,wit,'chapter-narration-timing-request',require_lineage);requested=read(m,qi)
+        roots=semantic(m,qi);need(not semantic(m,qi,True) and N.roles(N.REQUEST,(A[i]['kind'] for i in roots)),'foreign exact selected chapter timing request source roles')
+        by={A[i]['kind']:i for i in roots}
+        ai=one_exact([i for i in si if A[i]['kind']==N.AUDIO],'given exact original chapter narrator audio')
+        need(not semantic(m,ai) and not semantic(m,ai,True) and {i for i,a in A.items() if a['kind']==N.AUDIO}=={ai},'foreign or ambiguous original narrator audio source')
+    co=CH.prelocal_scope(m,files,D,roots,wit,require_lineage,project);wi=by[N.C.WORK]
+    need(co['source_work']==pin(m,wi),'foreign exact canonical chapter narrator documentary source work')
+    with (MA.stage_scope(m,project,N.C.WORK,N.C.declaration(N.C.WORK,wi)) if require_lineage else nullcontext()):
+        w=read(m,wi);package=read(m,co['chapter_source']['id']);src=read(m,co['normalized']['id']);rd=read(m,co['reading']['id'])
+        request=package['request'];scope=N.C.source_scope(request,src,rd)
+        need(w['scene_scope']==scope and w['jobs']==N.C.jobs(scope),'current chapter narrator panel and design source roster differs')
+        natural,timing=N.T.request(request,src,rd)
+    original=by['audio-intent'];need({i for i,a in A.items() if a['kind']=='audio-intent'}=={original} and not semantic(m,original) and not semantic(m,original,True) and wit(original,'audio-intent'),'exact current given original chapter audio intent')
+    intent=read(m,original);need(intent.get('narration')=='spoken' and intent.get('effects') is True and intent.get('source_speech','narrator_only')=='narrator_only','exact chapter narrator-only original source intent')
+    mi=by[N.R.SOURCE];need(not semantic(m,mi) and not semantic(m,mi,True),'foreign chapter original narration metadata source')
+    if q==N.NARRATOR:
+        need(requested['format']==N.rules(N.REQUEST) and requested['work']==co['source_work'] and requested['source']==co['chapter_source'] and requested['reading']==co['reading'] and requested['source_event']==co['source_event'] and requested['global_audio_intent']==pin(m,original) and requested['original_metadata']==pin(m,mi) and requested['timing']['request']==timing and requested['actual_pcm_verified'] is False and requested['independent_review_verified'] is False and requested['production_release'] is False,'stale or foreign current original canonical chapter narration timing request')
+        if require_lineage:need(requested['source_scope_sha256']==SG.digest(m.source_scope()),'foreign original narrator owner source grant')
+    ordered=[x['scene'] for x in natural['scenes']]
+    need(ordered==[x['scene'] for x in scope['scenes']],'canonical chapter narrator scene roster differs')
+    clock=dict(plan_fps=24,native_hz=[240,1],new_plan_frames=natural['new_frames'],exports=natural['exports'],authority='NEW_NATURAL_LOCAL_PROPOSAL_NOT_MEASURED_NARRATION')
+    return dict(**co,source=co['normalized'],canonical_scenes=ordered,clock=clock,schedule_sha256=natural['schedule_sha256'],native_range=natural['native_range'],original_audio_intent=pin(m,original),original_metadata=pin(m,mi),measured_narration_verified=False,production_release=False)
+
 def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls):
     """Selected whole-source constructor must bind all canonical scene
     lanes, not a subset or a local plan hidden in a guard. Actual global
@@ -654,8 +690,11 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                 for i in list(full):full|=actual_ancestors(m,i,guards=True)
                 need(not any(A[i]['kind'] in (RT.PLAN,G.LM.RETURN,RT.STAGE,CH.RT.PLAN,CH.LM.RETURN,CH.RT.STAGE,CH.MW.KIND) for i in full),'whole-source narrator source-only constructor cannot consume local scene authority')
                 global_roles(whole_mode,m,si)
-                origin=whole_source_origin(m,files,D,si,wit,require_lineage)
+                chapter_source=whole_mode in ('chapter-scene-narration-timing-request','approved-chapter-scene-narration-timing')
+                need(chapter_source or not any(A[i]['kind'] in ('chapter-scene-design-work-orders','chapter-scene-asset-source-authority','chapter-source-record') for i in full),'canonical chapter narrator cannot use original typed source constructor')
+                origin=chapter_narrator_source(m,project,files,D,whole_mode,si,gi,wit,require_lineage) if chapter_source else whole_source_origin(m,files,D,si,wit,require_lineage)
                 out.update(scope='whole-source-source-construction',constructor=st['id'],global_constructor=dict(mode=whole_mode,source=origin,selected=sorted(si),guards=sorted(gi),production_release=False),canonical_scenes=origin['canonical_scenes'],clock=origin['clock'])
+                if chapter_source:out['origin']=CH.ORIGIN;out['chapter_source_cohort']=origin
                 return out
             if mode(st) in (OP.MODE,CH.OP.PLAN):
                 pd={o['id'] for o in st['makes']};need(len(pd)==len(si)==1 and si==set(st['inputs']),'wrong exact ordinary local plan constructor')
