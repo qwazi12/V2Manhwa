@@ -129,6 +129,9 @@ def main(argv=None):
     if argv[:1]==['retake']:
         from studio import retake_report
         return retake_report.main(argv[1:])
+    if argv[:1]==['sound-review-packet']:
+        from studio import sound_review_packet
+        return sound_review_packet.main(argv[1:])
     if argv[:1]==['sound-reuse-desk']:
         from studio import sound_reuse_desk
         return sound_reuse_desk.main(argv[1:])
