@@ -42,6 +42,19 @@ class Tests(unittest.TestCase):
                 for role in (key,key.replace('budget','ledger')):
                     batch=P.planned(role,req,bound,graph[0])
                     s,=batch
+                    offered=dict(role=role,department=req[role].department)
+                    # The automatic metadata planner independently supplies the same batch.
+                    from studio import provider_stage_requests as stages
+                    profile=P.PS.profile(k)
+                    current=dict(bound)
+                    current[profile.job]=['job']
+                    for n,tool in enumerate(profile.tools):
+                        current[tool]=['proof-'+str(n)]
+                        current[tool+'-input']=['original-'+str(n)]
+                    scope=dict(bindings=current,render_mode='bloodshot')
+                    item,=stages.enrich(project,scope,req,graph,[offered],home=ROOT)
+                    self.assertEqual(item['proposals'],batch)
+                    self.assertEqual(item['status'],'DECLARATION_SET_READY_NOT_APPROVED')
                     prefix=str(len(bound))
                     p,r,target=(home/(prefix+n+'.json') for n in ('project','requests','next'))
                     bundle=dict(format=DG.RULES,requests=batch)
