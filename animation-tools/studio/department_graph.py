@@ -108,6 +108,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.SOURCE_PERFORMANCE_MODES:
+        from motion import source_performance as SF
+        need(set(params)=={'output_id'},'exact source performance output identity')
+        return RUN.SOURCE_PERFORMANCE_WORKER,'planning' if mode==SF.KIND else 'motion',[SF.declaration(mode,params['output_id'])]
     if mode==RUN.NATIVE_OBLIGATION_MODE:
         from studio import native_obligation_intent as NOI
         need(set(params)=={'output_id'},'exact native obligation intent output ID')

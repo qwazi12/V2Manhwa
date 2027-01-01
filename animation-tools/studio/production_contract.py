@@ -264,6 +264,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('precipitation-contact-budget','world','precipitation-contact-budget',direct=(*weather,'precipitation-spec','precipitation-tracks','precipitation-exposure','stage',*rigs),mode='diagnostic',optional=True,workers=('world/precipitation_contact.py',))
     r('weather-source-state-evidence','world','source-state-effects',direct=('source-normalized','reading-comparison','plan','precipitation-tracks','precipitation-exposure'),workers=('world/record_worker.py',),mode='diagnostic',optional=True)
     r('audio-intent','sound','audio-intent',workers=('studio/project_factory.py',))
+    if native:
+        r('source-performance-requirements','planning','source-performance-requirements',direct=('plan','source-normalized','reading-comparison','audio-intent'),workers=('motion/source_performance.py',),exact_parents={'plan-2':1,'story-source':1,'story-reading':1,'audio-intent':1})
+        r('source-performance-treatment','motion','source-performance-treatment',direct=('plan','source-normalized','reading-comparison','audio-intent','source-performance-requirements','stage','motion'),mode='diagnostic',optional=True,workers=('motion/source_performance.py',),exact_parents={'plan-2':1,'story-source':1,'story-reading':1,'audio-intent':1,'source-performance-requirements':1,'stage':1,'motion':1})
     narr=()
     if audio_mode=='spoken':
         for i in ('narration-text','narration-audio','narration-words','narration-scope','narration-plan'):r(i,'sound','narration-source-audio' if i=='narration-audio' else 'data',mode='source')
@@ -395,7 +398,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # binding gap is reported separately below. Never pretend ancestry proves
     # that renderer actually consumed the pixels.
     if native:r('native-obligation-intent','quality','native-obligation-intent',direct=('plan','motion','exposure','picture','sound-plan'),workers=('studio/native_obligation_intent.py',),exact_parents={'plan-2':1,'motion':1,'xsheet':1,'picture-plan':1,'sound-plan':1})
-    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join','native-obligation-intent') if native else ()),*(('approved-chapter-coverage',) if chapter else ())),workers=('render/request_production.py',))
+    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join','native-obligation-intent','source-performance-requirements') if native else ()),*(('approved-chapter-coverage',) if chapter else ())),workers=('render/request_production.py',))
     if native:
         r('prop-render-work','render','prop-render-work',direct=('render-request','background-layout','prop-continuity-production','stage','actor-tracks','environment-props'),workers=('render/prop_render_work.py',))
         r('prop-layer-scope','render','prop-layer-scope',direct=('render-request','prop-render-work'),workers=('render/prop_layer_scope.py',))
@@ -512,6 +515,7 @@ GATE_FLOOR={
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'approved-native-state-join':{'native-state-join'},
+ 'source-performance-requirements':{'source-performance'},'source-performance-treatment':{'source-treatment'},
  'native-obligation-intent':{'native-obligations'},
  'native-prop-contact-force-proof':{'contact-force'},
  'ordinary-prop-amodal-capability':{'prop-amodal','ordinary-prop-amodal-capability-review'},'ordinary-prop-amodal-acquisition':{'prop-amodal','ordinary-prop-amodal-review'},**{k:{'prop-amodal'} for k in ('ordinary-prop-amodal-job','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete')},
@@ -667,7 +671,7 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
-    if role in ('native-obligation-intent','native-prop-contact-force-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
+    if role in ('source-performance-requirements','source-performance-treatment','native-obligation-intent','native-prop-contact-force-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
     if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'

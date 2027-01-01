@@ -17,6 +17,8 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'source-performance-requirements/source-performance':('motion/source_performance.py','SPREQ-01'),
+    'source-performance-treatment/source-treatment':('motion/source_performance.py',('SPT-01','SPT-02')),
     'native-obligation-intent/native-obligations':('studio/native_obligation_intent.py','NOI-01'),
     'native-prop-contact-force-proof/contact-force':('world/native_prop_contact_force.py',('NPCF-01','NPCF-02')),
     'aperture-joint-bridge-candidate/aperture-joint-bridge':('motion/aperture_joint_bridge.py',('APERTURE-JOINT-BRIDGE-01','APERTURE-JOINT-BRIDGE-02')),
