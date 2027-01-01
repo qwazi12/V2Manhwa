@@ -715,6 +715,12 @@ ROUTES={
  'conversion':{'conversion':(conversion.gate,['gates/conversion.py','grey3d/motion3_conversion.py','grey3d/motion3_coordinates.py'])},
  'soundtrack':{'soundtrack':(soundtrack.gate,['gates/soundtrack.py','grey3d/motion3_clock.py','finish/mix_requirements.py','finish/sound_master.py','finish/sound_worker.py','finish/procedural_sound_source.py','studio/manifest.py','studio/signer.py','gates/rendered.py','studio/observer.py'])},
 }
+# Reviewer identity is a transitive dependency of every affected native design gate.
+_design_identity_dependencies={'assets/c2_metadata.py','assets/component_catalog.py','assets/design_adoption.py','assets/generated_design_observation.py','assets/rig_successors.py'}
+for _gate_map in ROUTES.values():
+    for _callback,_files in _gate_map.values():
+        if _design_identity_dependencies.intersection(_files) and 'assets/design_review_identity.py' not in _files:
+            _files.append('assets/design_review_identity.py')
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken
