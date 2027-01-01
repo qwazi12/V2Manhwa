@@ -40,6 +40,8 @@ def profile_issues(project):
         makes=stage.get('makes');kinds={o['kind'] for o in makes if isinstance(o,dict) and isinstance(o.get('kind'),str)} if isinstance(makes,list) else set()
         if 'files' in stage and isinstance(stage.get('kind'),str):kinds.add(stage['kind'])
         if kinds&forbidden:bad.append(str(stage.get('id'))+': opposite production render profile')
+        if 'renderrequest' in kinds and stage.get('run')!=['{py}','render/request_production.py','approved-render-request']:
+            bad.append(str(stage.get('id'))+': explicit production profile requires exact independently guarded render request')
         if 'film' in kinds:
             cmd=stage.get('run')
             if mode=='optical' and cmd!=['{py}','film/optical_master.py',OM.MASTER]:bad.append(str(stage.get('id'))+': optical film must use exact optical master worker')
