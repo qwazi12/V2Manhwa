@@ -285,6 +285,24 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
         elif v in ('look','reach','grab','turn','support','pull'):raise ReviewRequired(aid+' needs explicit target geometry')
         for key in ('part','params','motion_phases'):
             if key in extra:q[key]=extra[key]
+        # A told head action already has an exact source effect boundary.
+        # Preserve that boundary in the ordinary draft native request rather
+        # than choosing a generic phase share. Nod amplitude is independent
+        # choreography and is NEVER invented here. Unsupported/ambiguous
+        # target roles or a competing explicit authored phase stay held by
+        # the separate head proof; older diagnostic paths remain unchanged.
+        if verb in ('look','notice','nod') and act.get('role')=='told' and act.get('prov',{}).get('kind')=='source' and 'motion_phases' not in q:
+            matches=[e for e in plan['reader']['events'] if e['id']==act.get('event') and e['actor']==w and e['verb']==verb and e.get('target')==target]
+            desired={'person':target} if target in cast and target!=w else {'thing':target} if target in props else None if target is None else {}
+            params=q.get('params') or {}
+            head_scope=(v=='look' and desired not in (None,{}) and not params) or (v=='nod' and (desired is None or isinstance(desired,dict) and 'person' in desired) and set(params)=={'nod_deg','nod_source'} and type(params['nod_deg']) in (int,float) and math.isfinite(params['nod_deg']) and 5<=params['nod_deg']<=25 and isinstance(params['nod_source'],str) and params['nod_source'].strip())
+            if len(matches)==1 and head_scope and q.get('target')==desired and act.get('target_part') in (None,'head','face'):
+                from grey3d.motion3_clock import rational,exact_index
+                rate=rational(ST.HZ);per=exact_index(rate/rational(plan['timing']['hz']),'head native source clock')
+                t=plan['timing']['actions'][aid];a,b=[i*per for i in t['f']];e=t['effect']*per
+                if a<e<b and e-a>=.15*float(rate) and (v=='look' or b-e>=.15*float(rate)):
+                    q['motion_phases']=dict(turn_to=[a,e],hold=[e,b]) if v=='look' else dict(down=[a,e],up=[e,b])
+                    declared.append(dict(field='requests.'+aid+'.derived_source_head_phases',value=q['motion_phases'],reason='exact told source action/effect bound to native head proxy; eyes, calibrated performance and visual source review remain held'))
         if witness:
             WID=witness;holder=WID['actor'];prop_id=WID['target']
             from grey3d.motion3_clock import rational,exact_index
