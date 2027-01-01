@@ -26,6 +26,7 @@ LOCALIZED={
     'ordinary-prop-scene-empty-plate/plate-replay':('render/ordinary_prop_scene_media.py','OPSM-04'),
     'metric-source-work-order/metric-source':('motion/layout_requirements_record.py','MSW-01'),
     'metric-source-candidate/metric-source':('motion/layout_requirements_record.py','MSC-01'),
+    'world-geometry-role-candidate/geometry-role':('world/geometry_roles.py',('WORLD-GEOMETRY-ROLE-01','WORLD-GEOMETRY-ROLE-02')),
     'finite-world-occlusion-candidate/finite-occlusion':('world/finite_occlusion.py',('FINITE-OCCLUSION-01','FINITE-OCCLUSION-02')),
     'ordinary-prop-scene-frame-acquisition/scene-acquisition':('render/ordinary_prop_scene_bridge.py','OPS-01'),
     'ordinary-prop-scene-frame-proof/scene-frame':('render/ordinary_prop_scene_bridge.py','OPS-02'),
@@ -73,7 +74,7 @@ LOCALIZED={
     'reader-reveal-register/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-03'),
     'reader-reveal-comparison/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-04'),
     'renderrequest/request':('render/request_production.py', 'ARQ-01'),
-    'motion/support':('gates/support.py', ('SUP-01', 'SUP-02', 'SUP-03', 'SUP-04', 'SUP-05', 'SUP-06', 'SUP-07', 'SUP-08', 'SUP-09', 'SUP-10', 'SUP-11')),
+    'motion/support':('gates/support.py', ('SUP-01', 'SUP-02', 'SUP-03', 'SUP-04', 'SUP-05', 'SUP-06', 'SUP-07', 'SUP-08', 'SUP-09', 'SUP-10', 'SUP-11', 'SUP-12')),
 
     'articulation-assembly-jobs/assembly-jobs':('assets/articulation_pipeline.py','AAJ-01'),
     'articulation-pose-evidence/pose-evidence':('assets/articulation_pipeline.py','APE-01'),

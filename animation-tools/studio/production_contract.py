@@ -401,6 +401,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # that renderer actually consumed the pixels.
     if native:r('native-obligation-intent','quality','native-obligation-intent',direct=('plan','motion','exposure','picture','sound-plan'),workers=('studio/native_obligation_intent.py',),exact_parents={'plan-2':1,'motion':1,'xsheet':1,'picture-plan':1,'sound-plan':1})
     if native:r('actor-perception-envelope','world','actor-perception-envelope',direct=('plan','source-normalized','reading-comparison','audio-intent','source-performance-requirements','stage','motion',*rigs),mode='diagnostic',optional=True,workers=('world/actor_perception.py',))
+    if native:r('world-geometry-author','world','data',mode='source',optional=True)
+    if native:r('world-geometry-role-candidate','world','world-geometry-role-candidate',direct=('stage','motion','background-layout','world-geometry-author'),mode='diagnostic',optional=True,workers=('world/geometry_roles.py',),exact_parents={'stage':1,'motion':1,'background-layout':1,'data':1})
     if native:r('finite-world-occlusion-candidate','world','finite-world-occlusion-candidate',direct=('background-layout','motion','camera','picture','environment-art-work-orders'),mode='diagnostic',optional=True,workers=('world/finite_occlusion.py',),exact_parents={'background-layout':1,'motion':1,'camera':1,'picture-plan':1,'environment-art-work-orders':1})
     r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join','native-obligation-intent','source-performance-requirements') if native else ()),*(('approved-chapter-coverage',) if chapter else ())),workers=('render/request_production.py',))
     if native:
@@ -536,6 +538,7 @@ GATE_FLOOR={
  'ordinary-prop-scene-visible-mask':{'observer-delivery'},'ordinary-prop-scene-amodal-job':{'amodal-job','native-amodal-packet-review'},'ordinary-prop-scene-amodal-mask':{'independent-amodal'},'ordinary-prop-scene-empty-plate':{'plate-replay'},
  'ordinary-prop-actor-frame-semantics':{'actor-frame-semantics'},'ordinary-prop-actor-sequence-semantics':{'actor-sequence-semantics'},
  'actor-perception-envelope':{'perception-envelope'},
+ 'world-geometry-role-candidate':{'geometry-role'},
  'finite-world-occlusion-candidate':{'finite-occlusion'},
  'ordinary-prop-scene-frame-acquisition':{'scene-acquisition'},'ordinary-prop-scene-frame-proof':{'scene-frame'},'ordinary-prop-rendered':{'scene-rendered'},'ordinary-prop-visual-video':{'delivered'},
  'source-performance-requirements':{'source-performance'},'source-performance-treatment':{'source-treatment'},
@@ -696,7 +699,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
     if role.startswith('ordinary-prop-visual-video@'):return 'ordinary-prop-visual-video'
-    if role in ('ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','finite-world-occlusion-candidate','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-rendered','source-performance-requirements','source-performance-treatment','native-obligation-intent','native-prop-contact-force-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
+    if role in ('world-geometry-role-candidate','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','finite-world-occlusion-candidate','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-rendered','source-performance-requirements','source-performance-treatment','native-obligation-intent','native-prop-contact-force-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
     if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'

@@ -122,6 +122,10 @@ def declaration(mode,sid,params):
         r=params['fps'];n=params['frame'];d=params['draws'];need(type(r) is int and r in (24,48,60) and type(n) is int and n>=0 and RUN.design_draws(d),'invalid exact native mask scope')
         i=n*(240//r);oid=params['output_id'];o=dict(id=oid,kind=mode,path=oid+'/'+mode+'-'+d['item']+('.json' if mode==PM.JOB else '.png'),draws=d,shot=params['shot'],frames=[i,i+1],fps=r,frame=n,logical=params['logical'])
         return RUN.PROP_SCENE_MEDIA_WORKER,'visual-qc',[o]
+    if mode==RUN.WORLD_GEOMETRY_ROLE_MODE:
+        from world import geometry_roles as WG
+        need(set(params)=={'output_id'},'exact world geometry role diagnostic output')
+        return RUN.WORLD_GEOMETRY_ROLE_WORKER,'world',[WG.declaration(params['output_id'])]
     if mode==RUN.FINITE_OCCLUSION_MODE:
         from world import finite_occlusion as FO
         need(set(params)=={'output_id'},'exact finite visibility diagnostic output identity')
@@ -582,6 +586,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)
             need(c['skeleton']>0 and c==Counter({'plan-2':1,'story-source':1,'story-reading':1,'audio-intent':1,'source-performance-requirements':1,'stage':1,'motion':1,'skeleton':c['skeleton']}) and set(selected)==available,'exact current source perception and native rig scope')
+        if mode==RUN.WORLD_GEOMETRY_ROLE_MODE:
+            from world import geometry_roles as WG
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(tuple(kinds[i] for i in selected)==WG.ROLES and set(selected)==available,'exact ordered current world geometry author scope')
         if mode==RUN.FINITE_OCCLUSION_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
@@ -880,6 +888,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
+        if mode==RUN.WORLD_GEOMETRY_ROLE_MODE:st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)

@@ -84,6 +84,7 @@ SUITES = {
     'sound_relative_slide':'regress/sound_relative_slide.py',
     'f6_gait_terminal_candidate':'regress/f6_gait_terminal_candidate.py',
     'native_obligation_intent':'regress/native_obligation_intent.py',
+    'world_geometry_roles':'regress/world_geometry_roles.py',
     'finite_occlusion':'regress/finite_occlusion.py',
     'f6_terminal_footfall':'regress/f6_terminal_footfall.py',
     'studio_generality':'regress/studio_generality.py',
