@@ -97,7 +97,7 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
         # Establish native intent before parsing unique declarations: a
         # duplicate ID in a malformed canonical project must not fall back
         # to legacy arbitrary role selection.
-        out['applicable']=any(isinstance(s,dict) and not s.get('diagnostic') and (tuple(s.get('run',[])) in (*PLAN_WORKERS,NOI_WORKER) or project.get('render_mode') in ('bloodshot','optical','ordinary-prop') and any(isinstance(o,dict) and o.get('kind') in ('plan-2','native-obligation-intent') for o in s.get('makes',[]))) for s in project.get('stages',[]))
+        out['applicable']=any(isinstance(s,dict) and not s.get('diagnostic') and (tuple(s.get('run') or ()) in (*PLAN_WORKERS,NOI_WORKER) or project.get('render_mode') in ('bloodshot','optical','ordinary-prop') and any(isinstance(o,dict) and o.get('kind') in ('plan-2','native-obligation-intent') for o in (s.get('makes') or []))) for s in project.get('stages',[]))
         D=declarations(project);plan_decls={i:p for i,p in D.items() if p[1]['kind']=='plan-2' and tuple(p[0].get('run',[])) in PLAN_WORKERS and not p[0].get('diagnostic')}
         noi_decls={i:p for i,p in D.items() if p[1]['kind']=='native-obligation-intent' and tuple(p[0].get('run',[]))==NOI_WORKER and not p[0].get('diagnostic')}
         declared_plans={i for i,p in D.items() if p[1]['kind'] in ('plan','plan-2') and not p[0].get('diagnostic')}
@@ -199,6 +199,6 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
                 except Exception as e:issue('soundtrack',ss[0],e)
         return out
     except Exception as e:
-        out['applicable']=bool(out['applicable'] or project.get('render_mode') in ('optical','ordinary-prop'))
+        out['applicable']=bool(out['applicable'] or project.get('render_mode') in ('bloodshot','optical','ordinary-prop'))
         if out['applicable']:issue('plan','project',e)
         return out
