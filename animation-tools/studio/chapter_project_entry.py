@@ -155,7 +155,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         with p.open('xb') as w:w.write(b)
         created.append(p);out[label]=stable_ref(p,b);return out[label]
     def write(label,obj):return publish(label,PF.canon(obj))
-    source_status={};context=None;q=None;package=None;plan=None;plan_ref=None;comparison=None;chapter_replay=None
+    source_status={};context=None;q=None;package=None;plan=None;plan_ref=None;scene_plan_ref=None;comparison=None;chapter_replay=None
     try:
         if spec['mode']=='chapter':
             package,source_status,context=chapter(spec['source'],F,Path(trust or SG.PINNED),checked_at)
@@ -214,6 +214,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                                 try:
                                     assembly=CSA.compile(plan,q)
                                     write('chapter-scene-assembly.json',assembly)
+                                    scene_plan_ref=write('chapter-scene-source-candidate.json',plan)
                                     hold('scene-assembly','exact source scene/edit plan available; independent metric scene layouts, measured narration and physical continuity still required')
                                 except (CSA.Refused,CI.Refused,planner.PlanError) as e:hold('scene-assembly',str(e))
                             hold('plan','canonical source panel/scene or camera intent requires independent resolution; no single metric scene invented');plan=None
@@ -234,6 +235,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         if spec.get('reading_review') is not None:fs['reading_review']=spec['reading_review']
         if chapter_replay is not None:fs['chapter_source']=chapter_replay
         if plan_ref is not None:fs['plan']=plan_ref
+        if scene_plan_ref is not None:fs['scene_plan']=scene_plan_ref
         fs_raw=PF.canon(fs);fs_ref=publish('factory-spec.json',fs_raw)
         freport=PF.create(fs_raw,fs_ref['sha256'],home);P=freport['project']
         pr=write('project.json',P)

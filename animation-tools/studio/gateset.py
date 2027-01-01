@@ -107,6 +107,7 @@ import motion_camera as MCAM
 from narration import timing_record as NTR,source_review as NRW
 from film import semantic_jobs_record as SJR
 from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
+from plan import chapter_scene_record as CHSC
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from series import research_record as SERSEARCH
 from motion import narrator_disposition as ND,native_turn_record as NTURN
@@ -133,6 +134,7 @@ PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','stu
 CSRCODE=['series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/legacy_catalog_adapter.py','studio/chapter_project_entry.py','studio/signer.py','studio/source_routes.py','studio/manifest.py']
 BSCODE=['render/isolated_backend.py','render/candidate_coordinator.py','render/worker.py','render/raster_provenance.py','render/proof_on_record.py','render/request.py','finish/production_cels.py','studio/manifest.py']
 SNCODE=['studio/source_normalization.py','series/source_text.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','world/state_gate.py']
+CHSCCODE=list(dict.fromkeys(['plan/chapter_scene_record.py','plan/chapter_scene_assembly.py','plan/chapter_intent.py','plan/grounding_guard.py','plan/coverage.py','plan/actions.json','plan/camera.json','plan/lexicon.json','grey3d/motion3_clock.py']+SNCODE+CSRCODE))
 PERFCODE=['finish/speech_performance.py','finish/performance_record.py','finish/performance_exposure.py','finish/performance_work_orders.py','finish/native_guides.py','assets/design_jobs.py','studio/project_factory.py']+CELCODE+PACK+SNCODE
 NOCCODE=['render/native_occlusion_record.py','render/native_occlusion.py','render/environment_recipe.py','render/environment_visual.py','render/native_raster_worker.py','render/native_raster_materialize.py','render/raster_provenance.py','render/proof_on_record.py','studio/observer.py','studio/signer.py','finish/background_observation.py','studio/manifest.py']+PRODUCTIONCEL
 DRCCODE=['render/depth_rank_consumer.py','render/bloodshot_layers.py','render/request.py']+NOCCODE
@@ -191,6 +193,8 @@ ROUTES={
  PERFREC.WORK:{'performance-work-orders':(PERFREC.work,PERFCODE)},
  SN.SOURCE:{'normalize-source':(SN.source_gate,SNCODE)},
  SN.READING:{'normalize-reading':(SN.reading_gate,SNCODE)},
+ CHSC.SOURCE:{'scene-source-replay':(CHSC.source_gate,CHSCCODE)},
+ CHSC.KIND:{'scene-assembly-replay':(CHSC.assembly_gate,CHSCCODE)},
  'design-art-job-set':{'design-art-jobs':(CSR.design_art_gate,['assets/design_dispatch.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_jobs.py','assets/original_authoring.py','series/original_source_record.py','assets/design_job_worker.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-candidate-set':{'design-candidate':(CSR.design_candidate_gate,['assets/design_dispatch.py','assets/design_returns.py','assets/component_jobs.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-return-bytes':{'design-return-source':(CSR.design_return_source_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
