@@ -64,6 +64,8 @@ class Tests(unittest.TestCase):
           lambda d:d['body_review']['events'][0].update(actor='customer'),
           lambda d:d['body_review']['events'][0].update(mode='CUTAWAY',body_actions=[]),
           lambda d:d['source_speech']['events'][0]['reviewed_source_disposition'].update(decision='VISUAL_CARRY_REQUIRED'),
+          lambda d:d['source_speech']['events'][0]['reviewed_source_disposition'].update(word_range=[-1,1]),
+          lambda d:d['source_speech']['events'][0]['source'].update(span=[-10,-1]),
           lambda d:d['body_review']['events'][0].update(mouth_policy='LIP_SYNC')]
         for change in mutations:
             d=copy.deepcopy(self.d);change(d)

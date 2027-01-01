@@ -35,14 +35,14 @@ def roster(P):
     """Independent exact source speech roster (no audio/pose assumptions)."""
     from plan import schema as X
     need(P['format']=='plan-2' and P['plan_sha256']==X.sha({k:v for k,v in P.items() if k!='plan_sha256'}),'stale semantic source plan')
-    units={u['id']:u for u in P['source']['units']};out=[]
+    units={u['id']:u for u in P['source']['units']};actors={a['id'] for a in P['characters']};out=[]
     for e in P['reader']['events']:
         if not e.get('words') and e['verb'] not in ('speak','shout'):continue
-        need(e['verb'] in ('speak','shout'),'foreign speech event')
+        need(e['verb'] in ('speak','shout') and e['actor'] in actors and e['unit'] in units,'foreign speech event, actor or unit')
         aa=[a for a in P['actions'] if a['role']=='told' and a['event']==e['id']]
         need(len(aa)==1 and all(aa[0][k]==e[k] for k in ('actor','unit','verb','words')),'source speech actor/action differs')
         a=aa[0];prov=a['prov'];lo,hi=prov['span']
-        need(prov['kind']=='source' and prov['unit']==e['unit'] and units[e['unit']]['text'][lo:hi]==prov['quote']==e['quote'],'foreign source dialogue span')
+        need(prov['kind']=='source' and prov['unit']==e['unit'] and type(lo)==type(hi)==int and 0<=lo<hi<=len(units[e['unit']]['text']) and units[e['unit']]['text'][lo:hi]==prov['quote']==e['quote'],'foreign source dialogue span')
         where=[s['id'] for s in P['shots'] if a['id'] in s['actions'] and e['unit'] in s['units']]
         need(len(where)==1,'source speech action needs exact sole source shot')
         out.append(dict(event=e['id'],actor=e['actor'],unit=e['unit'],action=a['id'],shot=where[0],words=e.get('words'),source=copy.deepcopy(prov),frame_window=P['timing']['actions'][a['id']]['f']))
@@ -58,7 +58,8 @@ def reviewed_scope(P,speech,*,plan_raw=None):
     for q,e in zip(speech['events'],expect):
         need(set(q)==set(e)|{'reviewed_source_disposition','mouth_policy','body_authority'} and all(q[k]==v for k,v in e.items()),'source speech action/words/window differs')
         r=q['reviewed_source_disposition']
-        need(r['task_id']=='event:'+e['event'] and r['decision']=='NARRATED' and r.get('word_range') is not None and q['mouth_policy']==MOUTH and q['body_authority']=='NONE','narrator-only treatment does not prove narrated source meaning; visual-only/unreviewed source speech remains held')
+        wr=r.get('word_range');need(type(wr) is list and len(wr)==2 and all(type(x) is int for x in wr) and 0<=wr[0]<wr[1],'invalid independently reviewed narrator word range')
+        need(r['task_id']=='event:'+e['event'] and r['decision']=='NARRATED' and r.get('shot_id') is None and q['mouth_policy']==MOUTH and q['body_authority']=='NONE','narrator-only treatment does not prove narrated source meaning; visual-only/unreviewed source speech remains held')
     return expect
 
 def body_rows(P,speech,body,*,plan_raw=None):
@@ -153,6 +154,7 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,code_onl
     """In-process metadata coordinator: exact independent body proof only."""
     from finish import production_cel_worker as CW,production_cels as PC,art_dispatch as AD
     from motion import worker as W
+    need(type(code_only) is bool,'explicit runtime mode required')
     if code_only:
         need(output is None,'code-only preview cannot write narrator disposition')
         return dict(format=FORMAT,authority='CODE_ONLY_NO_OUTPUT',production_eligible=False)
