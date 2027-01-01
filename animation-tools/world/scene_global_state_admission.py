@@ -14,7 +14,8 @@ from plan import story_scene_assembly as SA,story_scene_jobs as SJ,scene_metric_
 from world import approved_native_state_join as J,actor_state as ACT,motion3_air as AIR,native_continuity_proof as NC,prop_production as PP,precipitation_coordinator as TREE
 from studio import media_authority as MA,role_output as RO,scene_ordinary_plan as OP
 from grey3d.motion3_clock import MotionClock
-KIND=MODE='approved-scene-global-state-admission';RULES=KIND+'-1';WORKER='world/scene_global_state_admission.py'
+from world import source_recurrence_review as RR
+KIND=MODE='approved-scene-global-state-admission';RULES=KIND+'-2';WORKER='world/scene_global_state_admission.py'
 LOCAL_JOIN_RULE='approved-native-state-join-3'
 need=PC.need
 PHYSICAL_GATES=('bound','temporal','support','grasp','swept-body','swept-world-support','swept-world-solids')
@@ -83,6 +84,8 @@ def local(metric,mwp,scene,job,payload):
     need([q['id'] for q in S['shots']]==[q['id'] for q in P['shots']]==[q['id'] for q in C['shots']] and all(s['i']==c['i']==[10*x for x in p['f']] for s,c,p in zip(S['shots'],C['shots'],P['shots'])),'native scene shot clock differs from canonical source')
     met=next(z for z in metric['scenes'] if z['scene']==sid);rigs={v['source_entity']:v['rig'] for v in met['actor_intrinsics']}
     need(set(rigs)==set(M['skeletons'])==set(job['actor_ids']) and {v['id']:v for v in rigs.values()}=={v['id']:v for v in j['rigs']} and len(j['rigs'])==len(rigs) and all(M['skeletons'][who]['sha256']==v['sha256'] for who,v in rigs.items()),'foreign or missing exact source local actor rig identities')
+    props={v['source_entity']:{k:v[k] for k in ('canonical_entity','intrinsic_sha256','source_work_job')} for v in met['prop_intrinsics']}
+    need(len(props)==len(met['prop_intrinsics']) and set(props)==set(M['things'])==set(job['prop_ids']) and all(PC.hx(v['intrinsic_sha256']) for v in props.values()),'foreign or missing exact source local prop intrinsic identities')
     n=j['native'];need(all(x.get('production_release') is False for x in (r,j,n)) and j['physical_verified'] is False and j['visual_verified'] is False and n['physical_verified'] is False and n['visual_verified'] is False,'forged global/physical/visual authority in local state input')
     need(not any(q['status']=='FAIL' for q in n['source_obligation_findings']),'local state join source event contradiction')
     opening=endpoint(P,S,M,T,A,0);closing=endpoint(P,S,M,T,A,N)
@@ -92,7 +95,7 @@ def local(metric,mwp,scene,job,payload):
     w=payload['physical_witnesses']
     if w is None:debts.append(dict(lane='independent-local-motion-physical-gates',reason='No current real independent registered machine gate witness supplied by live admission'))
     else:need(type(w) is dict and set(w)==set(PHYSICAL_GATES) and all(v['artifact']==mp and v['verdict'] in ('PASS','NOT APPLICABLE') and PC.hx(v['rows_sha256']) and isinstance(v['rule_version'],str) for v in w.values()),'malformed local physical gate evidence')
-    return dict(scene=sid,location=scene['location'],source_units=job['source_units'],source_events=job['source_events'],global_editorial_i=span,local_native_i=[0,N],join=jp,roles=want,rigs=rigs,physical_gate_witnesses=w,opening=opening,closing=closing,local_review_debts=debts,global_physical_world=None,global_transport_verified=False,production_release=False)
+    return dict(scene=sid,location=scene['location'],source_units=job['source_units'],source_events=job['source_events'],global_editorial_i=span,local_native_i=[0,N],join=jp,roles=want,rigs=rigs,prop_intrinsics=props,physical_gate_witnesses=w,opening=opening,closing=closing,local_review_debts=debts,global_physical_world=None,global_transport_verified=False,production_release=False)
 
 def scope(source,reading,metric,mwp,inputs):
     docpin(mwp,MW.KIND,metric);need(metric['source']['sha256']==W.sha(W.canon(source,ascii=False)+b'\n') and metric['reading']['sha256']==W.sha(W.canon(reading,ascii=False)+b'\n'),'foreign exact original normalized source/reader bytes')
@@ -111,6 +114,7 @@ def scope(source,reading,metric,mwp,inputs):
         # independent local poses. Actual transit cannot be deduced from
         # equal states or a named destination.
         if t['role']=='people':need(prev['rigs'][who]==cur['rigs'][who],'recurring source actor rig identity changed across independent scenes')
+        else:need(prev['prop_intrinsics'][who]==cur['prop_intrinsics'][who],'recurring source prop intrinsic identity changed across independent scenes')
         src={k:dict(previous=x['semantic'][k],current=v) for k,v in y['semantic'].items() if x['semantic'][k]!=v};need(src==t['state_changes'],'canonical source boundary state delta differs')
         actual={k:dict(previous=x.get(k),current=y.get(k)) for k in set(x)|set(y) if k not in ('role','semantic','source_state_digest') and x.get(k)!=y.get(k)}
         transitions.append(dict(entity=who,role=t['role'],from_scene=prev['scene'],to_scene=cur['scene'],from_location=prev['location'],to_location=cur['location'],source_state_changes=src,observed_local_boundary_changes=actual,before=x,after=y,physical_elapsed=None,physical_transfer=None,status='HOLD_INDEPENDENT_SOURCE_TRANSITION_CAUSAL_STATE_AND_ELAPSED_EVIDENCE'))
@@ -130,7 +134,9 @@ def scope(source,reading,metric,mwp,inputs):
     need(rows[0]['global_editorial_i'][0]==0 and rows[-1]['global_editorial_i'][1]==asm['clock']['native_samples']-1,'wrong global exact editorial terminal')
     holds=[dict(scene=r['scene'],debt=x) for r in rows for x in r['local_review_debts']]
     holds.extend(dict(transition=x) for x in transitions+locations)
-    return dict(format=RULES,metric_work=mwp,source=metric['source'],reading=metric['reading'],source_event=metric['source_event'],assembly_sha256=asm['assembly_sha256'],jobs_sha256=jobs['roster_sha256'],global_native_range=[0,asm['clock']['native_samples']-1],scenes=rows,editorial_cuts=cut,source_cross_scene_event_order=asm['cross_scene_source_relations'],source_identity_transitions=transitions,recurring_location_transitions=locations,holds=holds,status='HOLD_EXACT_LOCAL_PHYSICAL_OR_SOURCE_TRANSITION_PROOF' if holds else 'CURRENT_LOCAL_PHYSICAL_AND_GLOBAL_EDITORIAL_SCOPE_ONLY',global_physical_world=None,actual_global_transport_verified=False,actual_diegetic_elapsed_verified=False,production_release=False)
+    d=dict(format=RULES,metric_work=mwp,source=metric['source'],reading=metric['reading'],source_event=metric['source_event'],assembly_sha256=asm['assembly_sha256'],jobs_sha256=jobs['roster_sha256'],global_native_range=[0,asm['clock']['native_samples']-1],scenes=rows,editorial_cuts=cut,source_cross_scene_event_order=asm['cross_scene_source_relations'],source_identity_transitions=transitions,recurring_location_transitions=locations,holds=holds,status='HOLD_EXACT_LOCAL_PHYSICAL_OR_SOURCE_TRANSITION_PROOF' if holds else 'CURRENT_LOCAL_PHYSICAL_AND_GLOBAL_EDITORIAL_SCOPE_ONLY',global_physical_world=None,actual_global_transport_verified=False,actual_diegetic_elapsed_verified=False,production_release=False)
+
+    d['transition_work']=RR.source_work(d,source,reading);return d
 
 def physical_witnesses(m,i,rec):
     """Require current in-process actual independent machine evidence.
@@ -200,7 +206,16 @@ def gate(c):
         s=PC.selected(a);g=PC.guarded(a);st=declared_scope(c.project,o,s,g,rec);rel=Path(a['path']);want=Path(o['path']);ok=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts)
         need(not rel.is_absolute() and '..' not in rel.parts and ok and rec[c.id][0]==m.root.resolve()/rel and rec[c.id][0]==Path(c.file).resolve(),'foreign global source state output path')
         d=derive(m,c,{i:r for i,r in rec.items() if i!=c.id},s,g);need(c.file.read_bytes()==W.canon(d)+b'\n' and PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'global state proof differs from independent current replay')
-        return [row('SGSA-01','PASS','exact source-local ordinary state and editorial coverage; no global physical world'),row('SGSA-02','NEEDS REVIEW' if d['holds'] else 'PASS',d['holds'][:2] if d['holds'] else 'exact local physical/world evidence and source editorial state scope only; no global transfer inferred or final release')]
+        result=row('SGSA-01','PASS','exact source-local ordinary state and editorial coverage; no global physical world')
+        work=d['transition_work'];owed=work['local_debts'] or any(r['hold_reasons'] for r in work['rows'])
+        if owed:return [result,row('SGSA-02','NEEDS REVIEW',work['local_debts'][:2] or [r['hold_reasons'] for r in work['rows'] if r['hold_reasons']])]
+        if work['rows']:
+            try:
+                src=read(rec,d['source']['id']);rd=read(rec,d['reading']['id']);w=RR.independent(m,c.id,d,pin(rec,c.id),src,rd)
+            except PC.Hold as e:return [result,row('SGSA-02','NEEDS REVIEW',e)]
+            except (ValueError,KeyError,TypeError) as e:return [result,row('SGSA-02','FAIL',e)]
+            q=row('SGSA-02','PASS','exact independently reviewed source-event elapsed and stable recurring identity hard cuts; no global physical transfer');q['evidence']['source_review']=w;return [result,q]
+        return [result,row('SGSA-02','PASS','exact independent local physical/world evidence and source editorial scope; no recurring transition obligation, global transfer or release')]
     except (PC.Hold,MA.Refused) as e:return [row('SGSA-01','NEEDS REVIEW',e)]
     except (Exception,SystemExit) as e:return [row('SGSA-01','FAIL',e)]
-REGISTRY=[dict(id=i,family=KIND,department='world',purpose=p,applies_to=['studio'],inputs=[MW.KIND,J.KIND],unit='artifact',tolerance='exact canonical all-source scene state, actual current local independent physical gate standing and source identity; no elapsed/transfer inference',tolerance_source='current original source/local world and physical proof',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent source-approved local state/motion and recurring transition measurement unavailable; actual numeric fixture scope is not approval',faults=['scene_global_state_admission:test_complete_source_local_state_and_cross_cut_hold','scene_global_state_admission:test_no_private_scope']) for i,p in [('SGSA-01','exact complete source-local current ordinary native state scope'),('SGSA-02','independent local physical/world and recurring state/transition obligations held until real evidence')]]
+REGISTRY=[dict(id=i,family=KIND,department='world',purpose=p,applies_to=['studio'],inputs=[MW.KIND,J.KIND],unit='artifact',tolerance='exact canonical all-source scene state, actual current local independent physical gate standing and source identity; no elapsed/transfer inference',tolerance_source='current original source/local world and physical proof',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent source-approved local state/motion and recurring transition measurement unavailable; actual numeric fixture scope is not approval',faults=['scene_global_state_admission:test_complete_source_local_state_and_cross_cut_hold','scene_global_state_admission:test_no_private_scope','source_recurrence_review:test_two_actual_source_native_recurrence_work','source_recurrence_review:test_exact_reader_order_refusal']) for i,p in [('SGSA-01','exact complete source-local current ordinary native state scope'),('SGSA-02','independent local physical/world and recurring state/transition obligations held until real evidence')]]

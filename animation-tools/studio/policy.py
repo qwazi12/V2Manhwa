@@ -351,7 +351,7 @@ POLICY=dict(
   'approved-scene-global-mux-admission':{'global-av-mux-admission':'approved-scene-global-mux-admission-1'},
   'approved-scene-global-mux-output':{'global-av-mux-output':'approved-scene-global-mux-output-1'},
   'approved-scene-global-mux-decoded':{'global-av-mux-decoded':'approved-scene-global-mux-decoded-1','aggregate-final-playback':'not-built'},
-  'approved-scene-global-state-admission':{'global-state-admission':'approved-scene-global-state-admission-1'},
+  'approved-scene-global-state-admission':{'global-state-admission':'approved-scene-global-state-admission-2'},
   'approved-scene-global-audio-admission':{'global-audio-admission':'approved-scene-global-audio-admission-1'},
   'approved-scene-global-audio-pcm':{'global-audio-pcm':'approved-scene-global-audio-pcm-1'},
   'approved-scene-global-audio-master':{'global-audio-master':'approved-scene-global-audio-master-1'},
