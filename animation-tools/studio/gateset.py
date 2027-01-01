@@ -108,7 +108,7 @@ from narration import timing_record as NTR,source_review as NRW
 from film import semantic_jobs_record as SJR
 from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
-from motion import narrator_disposition as ND
+from motion import narrator_disposition as ND,native_turn_record as NTR
 from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
@@ -117,7 +117,7 @@ from finish import native_effect_work as NEW, native_effect_geometry as NEG
 from render import native_optical_recipe as NOR, native_optical_proof as NOP, native_optical_consumer as NCR, optical_successor as OSP
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC, environment_frame_plan as EFP, environment_rank_layers as ERL, environment_rank_consumer as ERC, actor_shadow as ASG
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
-NATIVE=['studio/native_gates.py','plan/chapter_intent.py','series/source_text.py','gates/rendered.py','motion/narrator_disposition.py','finish/speech_performance.py','narration/source_review.py']
+NATIVE=['studio/native_gates.py','motion/native_turn_record.py','motion/native_turn_worker.py','motion/native_loaded_turn.py','motion/loaded_turn_author.py','plan/loaded_turn_source.py','world/body_parcels.py','world/rigid_angular.py','plan/chapter_intent.py','series/source_text.py','gates/rendered.py','motion/narrator_disposition.py','finish/speech_performance.py','narration/source_review.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
 WINDCODE=['world/wind_worker.py','world/wind_adapter.py','world/motion3_air.py','motion/worker.py','grey3d/motion3_clock.py','gates/rendered.py']
 WSPCODE=['world/source_proof.py','assets/pack_gate.py','world/plan_world.py','motion/solve.py','world/wind_adapter.py','finish/cel_on_record.py']
@@ -153,6 +153,8 @@ CONT_CODE=['world/continuity_record.py','world/continuity_adoption.py','world/co
 from motion import preview_technical as PVT,preview_execution as PVX
 PREVIEWTECH=['motion/preview_execution.py','motion/preview_child.py','motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
 ROUTES={
+ NTR.AUTHOR:{'turn-author':(NTR.author,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
+ NTR.PROOF:{'turn-proof':(NTR.replay,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
  SPQ.KIND:{'procurement':(SPQ.gate,['finish/sound_procurement.py','finish/sound_editorial.py','finish/sound_assets.py','finish/reviewed_sound.py','finish/sound_world_events.py','finish/sound_master.py','finish/narrator_inputs.py','studio/manifest.py','world/state_gate.py'])},
  RSB.KIND:{'reviewed-binding':(RSB.gate,['finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/local_sfx_mix.py','studio/manifest.py','studio/signer.py'])},
  CR.LEDGER:{'source-continuity':(CR.source,CONT_CODE)},
@@ -336,7 +338,7 @@ ROUTES={
  'skeleton':{'skeleton':(bodies.skeleton,CHAR)},
  'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR+ORIG+ARTPOSE+PACK+CSRCODE)},
  'motion':{'temporal':(bodies.g_temporal,['gates/temporal.py','gates/bodies.py']),      # the clock first: while TMP-01 does not pass, support and grasp are not asked (gates/bodies.py)
-           'support':(bodies.g_support,['gates/support.py','gates/convex_solid.py','gates/prop_transport_gate.py','world/prop_transport.py','gates/temporal.py','gates/bodies.py']),
+           'support':(bodies.g_support,['gates/support.py','gates/convex_solid.py','gates/prop_transport_gate.py','world/prop_transport.py','world/loaded_turn_transport.py','world/body_parcels.py','world/rigid_angular.py','motion/native_loaded_turn.py','motion/loaded_turn_author.py','gates/temporal.py','gates/bodies.py']),
            'grasp':(bodies.g_grasp,['gates/grasp.py','gates/temporal.py','gates/bodies.py','world/contact_wrench.py']),
            'export':(bodies.export,['gates/timeline.py','gates/bodies.py']),
            'bound':(bodies.bound,['gates/bodies.py'])},

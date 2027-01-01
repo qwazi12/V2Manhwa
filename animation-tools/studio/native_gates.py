@@ -117,7 +117,11 @@ def layout(c):
 
 def stage(c):
     def go():
-        pi,p,P=one(c,'plan-2');li,l,L=one(c,LAYOUT);d=json.loads(c.file.read_text());layout=layout_data(c,L,P,p);speech=narrator_input(c,P,p,layout);ex=ST.from_plan(P,layout,narrator_disposition=speech)
+        pi,p,P=one(c,'plan-2');li,l,L=one(c,LAYOUT);d=json.loads(c.file.read_text());layout=layout_data(c,L,P,p);speech=narrator_input(c,P,p,layout)
+        from motion import native_turn_record as NTR
+        ex=NTR.stage_from_context(c,pi,li) if any(c.m.d['artifacts'][q['id']]['kind']==NTR.AUTHOR for q in c.m.d['artifacts'][c.id]['parents']) else None
+        if ex is not None and speech is not None:raise Refused('combined native turn/narrator author not independently proved')
+        if ex is None:ex=ST.from_plan(P,layout,narrator_disposition=speech)
         if canonical(d)!=canonical(ex):raise Refused('stage is not exact deterministic re-derivation of plan/layout')
         probs=ST.problems(d,tuple(ST.VERB.values())); F=[]
         if probs:F += [row(c,'NAT-STAGE','NEEDS REVIEW' if s.startswith('unresolved:') else 'FAIL',s,kind='declared' if s.startswith('unresolved:') else 'measured') for s in probs]

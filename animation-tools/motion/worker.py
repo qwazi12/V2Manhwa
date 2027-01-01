@@ -256,7 +256,15 @@ def stage_data(entries,plan_id,layout_id,diagnostic):
         parent(entries,layout_id,aid)
         _,plan_raw=read_json(entries,plan_id,{'plan-2'})
         ND.validate(plan,raw,plan_raw=plan_raw)
-    stage=ST.from_plan(plan,layout,narrator_disposition=raw);bad=ST.problems(stage,AC.VERBS)
+    turn_ids=[i for i,r in entries.items() if r['kind']=='native-turn-authoring']
+    require(len(turn_ids)<=1 and not (turn_ids and dispositions),'ambiguous or combined native turn/narrator author has no exact combined source proof')
+    if turn_ids:
+        require(diagnostic,'native loaded-turn author is diagnostic only')
+        registered_code(entries,HERE/'native_turn_worker.py',HERE/'native_loaded_turn.py',HERE/'loaded_turn_author.py',ROOT/'plan'/'loaded_turn_source.py',ROOT/'world'/'body_parcels.py',ROOT/'world'/'rigid_angular.py')
+        from motion import native_turn_worker as NT
+        stage=NT.stage_from_record(entries,plan_id,layout_id,turn_ids[0],diagnostic=True)
+    else:stage=ST.from_plan(plan,layout,narrator_disposition=raw)
+    bad=ST.problems(stage,AC.VERBS)
     require(not bad,'metric stage refused: '+'; '.join(bad[:10]))
     if not diagnostic:require(not stage.get('declared') and not stage.get('unresolved'),'metric layout/action defaults require review before non-diagnostic motion')
     return plan,l,layout,stage,ST.clock(stage)
@@ -285,10 +293,16 @@ def run(inputs,plan_id,layout_id,mapping,model_id,output,*,diagnostic=False,widt
         prior,_=read_json(entries,stage_id,{'data','stage','metric-stage'});require(prior.get('format')=='stage-1' and canon(prior)==canon(stage),'registered stage-1 differs from exact plan/layout rederive')
         parent(entries,stage_id,plan_id);parent(entries,stage_id,layout_id)
         for aid,r in entries.items():
-            if r['kind']=='narrator-disposition':parent(entries,stage_id,aid)
+            if r['kind'] in ('narrator-disposition','native-turn-authoring'):parent(entries,stage_id,aid)
         if not diagnostic:require(not entries[stage_id]['draft'],'draft stage cannot authorize non-diagnostic movement')
     if 'supported_posture' in stage:registered_code(entries,HERE/'posture_stage.py',HERE/'supported_posture.py')
     skels=skeleton_inputs(entries,mapping,layout,diagnostic)
+    turn_ids=[i for i,r in entries.items() if r['kind']=='native-turn-authoring']
+    if turn_ids:
+        from motion import native_turn_worker as NT
+        a=NT.author_record(entries,plan_id,layout_id,turn_ids[0],diagnostic=True)
+        require(set(a['rigs'])==set(skels) and all(a['rigs'][k]==NT.pin(v[0],entries) for k,v in skels.items()),'native turn exact selected rig pins differ')
+        require(a['model']==NT.pin(model_id,entries),'native turn exact selected model differs')
     if not diagnostic:require(all(not r['draft'] for r in entries.values()),'draft input prevents non-diagnostic solve')
     # Import only after verifying every file in snapshot (solve reads model at import).
     import solve as S
