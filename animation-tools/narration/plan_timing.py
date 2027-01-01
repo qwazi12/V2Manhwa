@@ -1,4 +1,4 @@
-"""Pure pre-motion timing compiler for a narrow one-source-unit/one-beat/one-shot mode.
+"""Pure pre-motion timing compiler for exact one-beat/one-shot source cohorts.
 
 Inputs are the exact independently pinned canonical source plan and previously
 aligned narration metadata. This does not verify the audio, perform ASR, approve
@@ -84,11 +84,31 @@ def _compile_plan(plan_raw,alignment_raw,pins):
     # Explicit narrow mode: the semantic partition already came from authorized
     # narration planner. It must match the independent source-unit ledger exactly.
     need(len(B)==len(p['beats'])==len(rows),'one narration shot per source beat needed in this mode')
-    windows={};S=[]
+    windows={};S=[];chapter_rel=[r for r in p['reader'].get('relations',[]) if r.get('type') in ('chapter-context','chapter-credit')]
+    # A canonical chapter beat often contains several *source* units: the
+    # actual event plus exact composition/context/corroboration of that
+    # panel. They share the measured beat/shot window. They are not new
+    # movements, nor may a producer silently omit or reorder them.
+    chapter=bool(chapter_rel or any('exact chapter context' in str(s.get('prov',{}).get('why','')) for s in p['shots']))
+    original={}
+    if chapter:
+        need(len(p['shots'])==len(B),'chapter needs exact one source-informed shot per narration beat; separate multi-shot allocation required')
+        for shot in p['shots']:
+            need(len(shot['beats'])==1 and shot['beats'][0] not in original,'ambiguous original chapter shot/beat relation')
+            original[shot['beats'][0]]=shot
+    source_order=[u['id'] for u in p['source']['units']]
     for b,e,(s,a,z) in zip(p['beats'],B,rows):
-        need(len(b['units'])==1 and e['id']==b['id']==s['beat_id'] and e['source_ids']==s['source_ids']==b['units'] and e['shot_ids']==[s['id']] and e['native_range']==s['native_range'] and e['word_range']==s['word_range'],'mismatched source/beat/shot partition')
-        u=b['units'][0];need(u not in windows and P.SHOT_MIN<=z-a<=P.SHOT_MAX,'duplicate source unit or forbidden shot duration')
-        windows[u]=(a,z);S.append((s,a,z,b))
+        U=b['units'];need(type(U) is list and U and len(U)==len(set(U)) and all(u in source_order for u in U) and U==[u for u in source_order if u in set(U)],'foreign, duplicate or reordered source beat cohort')
+        need(e['id']==b['id']==s['beat_id'] and e['source_ids']==s['source_ids']==U and e['shot_ids']==[s['id']] and e['native_range']==s['native_range'] and e['word_range']==s['word_range'],'mismatched source/beat/shot partition')
+        need(not set(U)&set(windows) and P.SHOT_MIN<=z-a<=P.SHOT_MAX,'duplicate source unit or forbidden shot duration')
+        if chapter:
+            o=original.get(b['id']);need(o and o['id']==s['id'] and o['units']==U,'canonical chapter shot identifier or source cohort changed')
+        for u in U:windows[u]=(a,z)
+        S.append((s,a,z,b))
+    if chapter:
+        # Any omitted source unit needs exact reviewed handling elsewhere;
+        # this bounded retime may only consume the full ordered chapter cohort.
+        need(list(windows)==source_order,'canonical chapter narration cohort omitted or reordered source units')
     A=p['actions'];need(all(x['unit'] in windows for x in A),'action outside narrated source')
     starts={a['id']:windows[a['unit']][0] for a in A}
     # Only action durations within library bounds are attempted. Earliest-start
@@ -116,21 +136,41 @@ def _compile_plan(plan_raw,alignment_raw,pins):
         for a,who,role,verbs,can in P.owes(V):
             b=P.answer(V,a,who,verbs)
             q['reactions'].append(dict(id=f"r{len(q['reactions'])+1:02d}",to=a['id'],actor=who,role=role,by=b and b['id'],none_because=None if b else 'no answer fits in narrated window' if can else 'off their feet and unable to answer',prov=b['prov'] if b else P.inferred('their state at that moment',a['id'],who)))
-        part=[]
+        part=[];guidance={}
         for sh,a,z,b in S:
-            main=max((x for x in q['actions'] if x['unit']==b['units'][0] and x['role']=='told'),key=lambda x:P.ACTIONS[x['verb']]['weight'])
+            told=[x for x in q['actions'] if x['unit'] in b['units'] and x['role']=='told']
+            need(told,'narration beat contains no exact told source action')
+            main=max(told,key=lambda x:P.ACTIONS[x['verb']]['weight'])
             part.append((a,z,main))
+            if chapter:
+                old=original[b['id']]
+                related=[r for r in chapter_rel if r.get('type')=='chapter-context' and r.get('unit') in b['units']]
+                hashes={r.get('context_sha256') for r in related}
+                need(len(hashes)==1 and all(isinstance(v,str) and re.fullmatch(r'[0-9a-f]{64}',v) for v in hashes),'exact original source chapter context evidence missing')
+                guide_actors=[who for who in [old['focus'],*old['extra']] if who in V.people]
+                guidance[(a,z)]=dict(panels=list(dict.fromkeys(r['panel'] for r in related)),actors=guide_actors,context_sha256=next(iter(hashes)))
         light=q['shots'][0]['light']
-        q.update(contacts=P.contacts(V),sounds=P.sounds(V),holds=P.holds(V),shots=P.shots(V,q['stage']['order'],q['stage']['axis'],light,partition=part),presence=P.presence(V))
+        q.update(contacts=P.contacts(V),sounds=P.sounds(V),holds=P.holds(V),shots=P.shots(V,q['stage']['order'],q['stage']['axis'],light,partition=part,chapter_guidance=guidance),presence=P.presence(V))
+        changed=None
         for shot,(sh,a,z,b) in zip(q['shots'],S):
             shot['id']=sh['id']
-            need(shot['units']==sh['source_ids'],'regenerated action coverage differs')
+            if shot['units']!=sh['source_ids']:
+                changed='regenerated action source cohort differs';break
+            if chapter:
+                old=original[b['id']]
+                if not (shot['beats']==old['beats'] and shot['focus']==old['focus'] and shot['part']==old['part'] and set(old['extra'])<=set(shot['extra'])):
+                    changed='retimed shot loses canonical original source visibility or source action focus';break
+                if set(shot['actions'])!=set(old['actions']):
+                    changed='retimed chapter source action ownership differs';break
+                shot['prov']['why']+='; exact original canonical chapter beat/shot visibility preserved under measured narration window'
+        if changed:
+            last=[changed];continue
         q=X.seal(json.loads(X.canon(q)))
         findings=X.check(q)
         # Never hide a new temporal, reaction, camera or contact finding.
         last=[(f['rule'],f['observed']) for f in findings if f['verdict'] in ('FAIL','NEEDS REVIEW')]
         if last:continue
-        receipt=dict(format='narration-plan-timing-1',version=1,status='NEEDS REVIEW',production_blocking=True,input_sha256=dict(pins),output_sha256=sha(X.canon(q).encode()),alignment_input_sha256=al['input_sha256'],plan_sha256=q['plan_sha256'],mode='one-source-unit-per-beat-and-shot',timing_witness=al['timing_witness'],silence_obligations=al['silence_obligations'],semantic_scope_witness='Pending independent source-to-narration interpretation; equal source IDs alone do not prove meaning.',windows=[dict(shot=sh['id'],source_ids=sh['source_ids'],frames=[a,z]) for sh,a,z,b in S])
+        receipt=dict(format='narration-plan-timing-1',version=1,status='NEEDS REVIEW',production_blocking=True,input_sha256=dict(pins),output_sha256=sha(X.canon(q).encode()),alignment_input_sha256=al['input_sha256'],plan_sha256=q['plan_sha256'],mode='exact-ordered-source-cohort-per-beat-and-shot' if chapter or any(len(b['units'])>1 for b in q['beats']) else 'one-source-unit-per-beat-and-shot',timing_witness=al['timing_witness'],silence_obligations=al['silence_obligations'],semantic_scope_witness='Pending independent source-to-narration interpretation; equal source IDs alone do not prove meaning.',windows=[dict(shot=sh['id'],source_ids=sh['source_ids'],frames=[a,z]) for sh,a,z,b in S])
         return q,receipt
     raise Refused('no verified feasible action/shot schedule for exact narration windows; revise narration or plan, do not speed blindly: '+str(last[:4]))
 def compile_plan(plan_raw,alignment_raw,pins):
