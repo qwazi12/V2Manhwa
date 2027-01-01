@@ -174,6 +174,9 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
     if c['placement_policy']!='nearest-region-centroid':raise ReviewRequired('unsupported metric placement policy')
     gap=num(c['clearance_m'],'scene clearance');require(gap>=0,'negative scene clearance')
     if plan.get('unresolved'):raise ReviewRequired('frozen plan unresolved; no layout from incomplete story')
+    from motion import population_preflight as POP
+    try:POP.verify(plan)
+    except ValueError as e:raise ReviewRequired(str(e)) from e
     from motion import passive_support as PP
     try:passive=PP.scope(plan,c.get(PP.PARAM,{}))
     except ValueError as e:raise ReviewRequired(str(e)) from e

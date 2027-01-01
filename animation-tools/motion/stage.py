@@ -339,6 +339,9 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
     # but must never manufacture an action or silently hide that decision.
     for issue in plan.get('unresolved', []):
         un.append(dict(field='plan.unresolved.'+str(issue.get('unit','unknown')),why='unresolved source '+str(issue.get('kind','unknown'))+': '+str(issue.get('words',''))+'; '+str(issue.get('why','independent reading required'))))
+    from motion import population_preflight as POP
+    try:POP.verify(plan)
+    except (ValueError,KeyError,TypeError,AttributeError) as e:un.append(dict(field='plan.source_population',why=str(e)))
     from motion import passive_support as PP
     try:passive=PP.scope(plan,L.get(PP.PARAM,{}))
     except (ValueError,KeyError,TypeError,StopIteration) as e:

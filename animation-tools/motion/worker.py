@@ -118,6 +118,8 @@ def plan_and_layout(entries,plan_id,layout_id,diagnostic):
     plan,_=read_json(entries,plan_id,{'data','plan','plan-2'} if diagnostic else {'plan','plan-2'})
     require(plan.get('format')=='plan-2','motion worker requires plan-2')
     seal=sha(canon({k:v for k,v in plan.items() if k!='plan_sha256'},ascii=False));require(plan.get('plan_sha256')==seal,'semantic plan seal changed')
+    from motion import population_preflight as POP
+    POP.verify(plan)
     l,_=read_json(entries,layout_id,{'data','metric-layout','world'})
     require(set(l)=={'format','basis','unit','units','source','plan_sha256','plan_semantic_sha256','layout'} and l['format']==LAYOUT,'unsupported metric layout envelope')
     require(l['basis']=='rh-yup-m' and l['unit']=='m' and l['units']==UNITS,'metric layout has unsupported/unknown units or basis')
