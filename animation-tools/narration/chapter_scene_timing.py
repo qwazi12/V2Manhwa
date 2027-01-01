@@ -50,6 +50,10 @@ def fit(q,S,R,text,aligned):
     need(type(text) is str and W.sha(text.encode())==aligned['input_sha256']['text'],'foreign narrator transcript')
     words=aligned['words'];tokens=AL.lexical(text)
     need(len(words)==len(tokens) and all(w['i']==i and w['chars']==[a,b] and w['text']==t for i,(w,(a,b,t)) in enumerate(zip(words,tokens))),'missing or stale exact original narrator words')
+    for row in words+aligned['silence_obligations']:
+        expected_native=[rat(Fraction(*v)*240) for v in row['time']]
+        need(row['native_exact']==expected_native,'foreign exact native word/gap time')
+        NP.sample_span(row) # exact 48 kHz integral sample range
     actual=aligned['shots'];expected=Q['shots'];need(len(actual)==len(expected) and all(all(a[k]==b[k] for k in ('id','beat_id','source_ids')) for a,b in zip(actual,expected)),'foreign or omitted canonical chapter shot')
     B=aligned['beats'];need(len(B)==len(actual) and all(b['id']==s['beat_id'] and b['shot_ids']==[s['id']] and all(b[k]==s[k] for k in ('source_ids','word_range','native_range')) for b,s in zip(B,actual)),'global narrator beat/source partition differs')
     need(all(Fraction(s['word_range'][1]-s['word_range'][0])<=3*Fraction(*s['duration']) for s in actual),'narrator exceeds checked words per second')
@@ -58,6 +62,11 @@ def fit(q,S,R,text,aligned):
     tasks=[dict(id='unit:'+u['id'],unit=u['id'],kind='unit',source=u) for u in S['units'] if u['id'] not in Q['credit_only_source_units']]
     tasks.extend(dict(id='event:'+e['id'],unit=e['unit'],kind='event',source=e) for e in story.ledger(R))
     tasks.extend(dict(id='relation:'+str(i),unit=r['unit'],kind='relation',source=r) for i,r in enumerate(R['relations']) if r['unit'] not in Q['credit_only_source_units'])
+    for n in N['scenes']:
+        for i,e in enumerate(n['plan']['reader'].get('source_effects',[])):
+            anchor=e.get('relation',e.get('source'))
+            need(type(anchor) is dict and anchor.get('unit'),'unbound local chapter source effect')
+            tasks.append(dict(id='effect:'+n['scene']+':'+str(i),unit=anchor['unit'],kind='effect',source=e))
     need(len({x['id'] for x in tasks})==len(tasks) and all(t['unit'] in {u for sh in expected for u in sh['source_ids']} for t in tasks),'source meaning task has no exact retained scene scope')
     review_scope=dict(format=FORMAT+'-independent-review-request',source_sha256=S['sha256'],reading_sha256=X.sha(R),request_sha256=q['request_sha256'],input_sha256=aligned['input_sha256'],total_samples=C.terminal_i*200,shots=actual,words=[dict(word=w,samples=NP.sample_span(w)) for w in words],gaps=[dict(gap=g,samples=NP.sample_span(g)) for g in aligned['silence_obligations']],source_tasks=tasks,excluded_credit_units=Q['credit_only_source_units'])
     rows=[];all_words=[];all_gaps=[];at=0
