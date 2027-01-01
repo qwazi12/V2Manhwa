@@ -214,10 +214,15 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('sound-plan','sound','sound-plan',direct=('motion','shots',*rigs,'wind-source','wind-contract','wind-pin','wind-field'),guards=tuple(arts) if native else (),workers=('finish/soundplan.py',))
     if sound_mode=='local-sfx':
         r('local-sfx-sources','sound','local-sfx-source',mode='supplied',many=True,optional=True)
-        r('local-sfx-request-review','sound','data',mode='source',many=True)
-        r('reviewed-sfx-binding','sound','reviewed-sfx-binding',direct=('source-normalized','reading-comparison','plan','stage','motion','shots','audio-intent','sound-plan','wind-source','wind-contract','wind-pin','wind-field',*rigs,'local-sfx-request-review','local-sfx-sources'),workers=('finish/reviewed_sound.py',))
-        r('local-sfx-mix-reviews','sound','data',mode='source',many=True)
-        r('local-sfx-mix-plan','sound','local-sfx-mix-plan',direct=('reviewed-sfx-binding','local-sfx-mix-reviews'),workers=('finish/local_sfx_mix.py',))
+        r('local-sfx-rights-documents','sound','data',mode='source',many=True,optional=True)
+        native_sound=('source-normalized','reading-comparison','plan','stage','motion','shots','audio-intent','sound-plan','wind-source','wind-contract','wind-pin','wind-field',*rigs)
+        r('local-sfx-procurement-inventory','sound','data',mode='source',optional=True)
+        r('sound-procurement','sound','sound-procurement-draft',direct=(*native_sound,'local-sfx-sources','local-sfx-rights-documents','local-sfx-procurement-inventory'),mode='diagnostic',optional=True,workers=('finish/sound_coordinator.py',))
+        # Late exact signed manifest request + independent semantic decisions
+        # on the current sound-plan, not output-dependent raw review roots.
+        # Procurement is an advisory side branch, never production ancestry.
+        r('reviewed-sfx-binding','sound','reviewed-sfx-binding',direct=(*native_sound,'local-sfx-rights-documents','local-sfx-sources'),workers=('finish/reviewed_sound.py',))
+        r('local-sfx-mix-plan','sound','local-sfx-mix-plan',direct=('reviewed-sfx-binding',),workers=('finish/local_sfx_mix.py',),exact_parents={'reviewed-sfx-binding':1})
         r('sound-worker','sound',{'local-sfx-stem-pcm':3,'local-sfx-stem-report':1},direct=('local-sfx-mix-plan',),workers=('finish/local_sfx_package.py',))
         r('sound-master','sound','local-sfx-master',direct=('sound-worker','local-sfx-mix-plan'),workers=('finish/local_sfx_package.py',))
     else:
@@ -296,7 +301,7 @@ GATE_FLOOR={
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
  'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
  'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
- 'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
+ 'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
  'video':{'delivered'},'rendered':{'rendered'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
@@ -400,6 +405,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='narration':return 'narration-set'
     if role=='reviewed-narration-timing':return role
     if role=='plan' and audio_mode=='spoken':return 'reviewed-narration-plan'
+    if role=='sound-procurement':return 'sound-procurement'
     if role=='reviewed-sfx-binding':return 'reviewed-sfx-binding'
     if role=='local-sfx-mix-plan':return 'local-sfx-plan'
     if role=='sound-worker':return 'local-stems' if sound_mode=='local-sfx' else 'sound-stems'

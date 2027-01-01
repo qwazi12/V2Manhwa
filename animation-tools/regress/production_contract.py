@@ -62,6 +62,7 @@ class Tests(unittest.TestCase):
                             name=next(names) if a['kind']=='sound-worker-pcm' else 'soundtrack.json' if a['kind']=='soundtrack' else 'sound-worker-report.json'
                             a['path']='sound/worker/'+name
                     elif mode=='sound-master':o['path']='sound/master/sound-master.json'
+                    elif mode=='sound-procurement':o['path']='sound-procurement.json'
                     elif mode=='reviewed-sfx-binding':o['path']='sound/reviewed-bindings/reviewed-sfx-binding.json'
                     elif mode=='local-sfx-plan':o['path']='sound/local-mix-plan/local-sfx-mix-plan.json'
                     elif mode=='local-stems':
@@ -113,6 +114,7 @@ class Tests(unittest.TestCase):
                 self.assertFalse({'sound-master','sound-worker-pcm','sound-worker-report'}&set(k))
         self.assertEqual(P.expected_coordinator('sound-worker','local-sfx'),'local-stems')
         self.assertEqual(P.expected_coordinator('sound-master','local-sfx'),'local-master')
+        self.assertNotIn('local-sfx-request-review',local);self.assertNotIn('local-sfx-mix-reviews',local);self.assertEqual(local['local-sfx-mix-plan'].direct,('reviewed-sfx-binding',));self.assertTrue(local['sound-procurement'].optional);self.assertNotIn('sound-procurement',local['reviewed-sfx-binding'].direct)
     def test_local_complete_scope_and_mixed_mode_fault(self):
         self.sound_mode='local-sfx'
         self.req=P.requirements('typed-text','spoken',['hero','friend'],[24,48,60],sound_mode=self.sound_mode)

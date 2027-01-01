@@ -13,7 +13,7 @@ class Tests(unittest.TestCase):
         cls.control=runpy.run_path(str(R/'regress'/'sound_editorial.py'))['Tests'];cls.control.setUpClass()
     @classmethod
     def tearDownClass(cls):cls.control.tearDownClass()
-    def project(self,h,k):
+    def project(self,h,k,with_request=True):
         F=self.control.fixtures[k];o=h/'out';o.mkdir();trust,people=keys.make(h/'keys',{'owner':'owner','reviewer':'reviewer'});m=Manifest(o/'manifest.json','original source successor',trust=trust);ids=[]
         def put(i,kind,d=None,parents=(),raw=None,draft=False):
             p=o/(i+('.bin' if i=='blob' else '.txt' if i=='proof' else '.json'));p.write_bytes(E.W.canon(d) if raw is None else raw);m.register(i,kind,p.name,parents=parents,draft=draft);ids.append(i)
@@ -27,7 +27,7 @@ class Tests(unittest.TestCase):
             put('rights','data',dict(format='local-sfx-rights-1',asset_sha256=Q.exact_ref('blob',m)['sha256'],basis='USER_ORIGINAL_AUTHORIZED',grantor='fixture owner',title='fixture approval',issued_on='2026-01-01',scope=dict(commercial=True,synchronization=True,redistribution=True,territory='worldwide',expiry=None),attribution=None,proof=Q.exact_ref('proof',m)))
             assets=[dict(id='stone-step',blob=Q.exact_ref('blob',m),rights=Q.exact_ref('rights',m),material=ed['cues'][0]['material'],supplied_by='fixture owner',original_locator='inert fixture only',acquired_on='2026-01-02',duration_samples=9600,onset_sample=100,**{'class':'footstep'})]
             assign=[dict(cue=c['id'],asset='stone-step',asset_offset_samples=100) for c in ed['cues']]
-        put('request','data',dict(format=Q.REQUEST,editorial_sha256=Q.SG.digest(ed),assets=assets,assignments=assign))
+        if with_request:put('request','data',dict(format=Q.REQUEST,editorial_sha256=Q.SG.digest(ed),assets=assets,assignments=assign))
         m.source('original synthetic data-only fixture',True,by=people['owner'])
         return m,ids,put,people,assets
     def reviews(self,m,ids,put,people,assets):

@@ -60,8 +60,9 @@ def build(m,ids):
 
 def request(m,ids,choices):
     """Exact EXPLICIT assignment payload for existing reviewed binding. No
-    registration/write/signing; operator must register request and refresh
-    exact source/right/listening/semantic approvals with existing workflow.
+    registration/write/signing; owner signs exact current sound-plan verdict,
+    then independent reviewer signs source semantic decisions. Legacy file
+    review remains a separate existing workflow; no new source root needed.
     No draft artifact becomes authority for production.
     """
     d=build(m,ids);rows={r['cue']:r for r in d['rows']};catalog={z['id']:z for z in d['catalog']};need(type(choices) is list and len(choices)<=len(rows) and d['source_permission_current'],'exact current source permission/assignment list required')
@@ -71,7 +72,10 @@ def request(m,ids,choices):
         hit=[x for x in rows[c]['options'] if x['asset']==aid and x['status']=='CURRENT_RIGHTS_LISTENING_CANDIDATE'];need(len(hit)==1,'selected audio lacks exact causal/material/rights/listening/offset proof')
         z=catalog[aid];assets[aid]={k:z[k] for k in RS.ASSET_FIELDS};use[c]=dict(cue=c,asset=aid,asset_offset_samples=z['onset_sample']);source_ids.update([z['blob']['id'],z['rights']['id'],z['rights_record']['proof']['id']])
     pending=[r['cue'] for r in d['rows'] if r['cue'] not in use]
-    return dict(format='sound-procurement-request-handoff-1',request=dict(format=RS.REQUEST,editorial_sha256=d['editorial_sha256'],assets=list(assets.values()),assignments=list(use.values())),source_ids=sorted(source_ids),unassigned=pending,unresolved=d['unresolved'],authority='UNSIGNED_REQUEST_PAYLOAD_ONLY_REFRESH_EXACT_SOURCE_SCOPE_RIGHTS_LISTENING_AND_SEMANTIC_REVIEW',production_eligible=False,provider_authorized=False)
+    q=dict(format=RS.REQUEST,editorial_sha256=d['editorial_sha256'],assets=list(assets.values()),assignments=list(use.values()));selected=sorted(source_ids)
+    from finish import sound_review_handoff as H
+    carrier,ed,cat,rows,payload=H.source_plan(m,selected,q)
+    return dict(format='sound-procurement-request-handoff-2',request=q,source_ids=selected,unassigned=pending,unresolved=d['unresolved'],late_owner_review=dict(carrier=SR.pin(m,carrier),gate=H.ASSIGN,rule_version=H.RULES,evidence=H.assignment_row(payload)),authority='UNSIGNED_REQUEST_PAYLOAD_ONLY_OWNER_ACTUAL_MANIFEST_SIGNATURE_THEN_INDEPENDENT_SEMANTIC_REVIEW_NO_NEW_SOURCE_ROOT',production_eligible=False,provider_authorized=False)
 
 def gate(c):
     from finish import performance_record as PR

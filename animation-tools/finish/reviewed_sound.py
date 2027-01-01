@@ -15,7 +15,7 @@ from finish import sound_assets as A,sound_editorial as E,sound_master as SM
 from world import state_gate as WG,record_worker as REC
 from manifest import Manifest
 import signer as SG
-RULES='reviewed-local-sfx-binding-2';FORMAT='reviewed-local-sfx-binding-1';KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
+RULES='reviewed-local-sfx-binding-3';FORMAT='reviewed-local-sfx-binding-1';KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
 COMMAND='finish/reviewed_sound.py';OUTPUT='sound/reviewed-bindings/reviewed-sfx-binding.json'
 ASSET_FIELDS='id blob rights class material supplied_by original_locator acquired_on duration_samples onset_sample'.split()
 def need(ok,why):
@@ -98,7 +98,13 @@ def facts(m,request_id,payload,r):
     a=m.d['artifacts'][request_id]
     return SG.facts(action='review-source-bound-local-sfx-successor',project=m.project,artifact=request_id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],gate='reviewed-local-sfx',rule_version=RULES,decision='approved-exact-dispositions',evidence=SG.digest(payload),signer=r['by'],key_id=r['key_id'],event=r['event'],time=r['time'])
 
-def derive(m,selected,request_id,review_id):
+def derive(m,selected,request_id=None,review_id=None):
+    if request_id is None and review_id is None:
+        from finish import sound_review_handoff as H
+        ed,assets,rows,owner,review,decisions,payload_sha=H.derive(m,list(selected));dec={q['id']:q['decision'] for q in decisions};use={c['id'] for c in ed['cues'] if dec['cue:'+c['id']]=='USE_EXACT_LOCAL_CUE'}
+        active=[r for r in rows if r['cue'] in use];active_ed=dict(ed,cues=[q for q in ed['cues'] if q['id'] in use])
+        return dict(format=FORMAT,version=RULES,authority='REVIEWED_LOCAL_SOURCE_EDITORIAL_BINDING_ONLY',parents={i:REC.pin(i,entries(m,[i])) for i in sorted(selected)},catalog=list(assets.values()),bindings=active,editorial=active_ed,full_editorial=ed,full_bindings=rows,request=owner,review=review,review_mode='LATE_MANIFEST_SOUND_PLAN_DECISIONS',review_payload_sha256=payload_sha,dispositions=decisions,unresolved=[],sample_rate=48000,samples_per_channel=ed['samples_per_channel'],rates=ed['rates'],production_eligible=False,status='REVIEWED_SOURCE_BINDING_NO_MIX_OR_RELEASE')
+    need(request_id is not None and review_id is not None,'partial legacy reviewed request/review pair')
     m=Manifest(m.path,project=m.project,trust=m.trust);selected=list(selected);need(review_id not in selected and len(set(selected))==len(selected),'duplicate or aliased selected evidence roles')
     before=SM.security_closure(m,[*selected,review_id]);need(m.source_ok(),'exact owner source scope absent')
     need(all(not m.d['artifacts'][i]['draft'] for i in before),'draft selected or guard ancestry cannot become reviewed successor')
@@ -123,6 +129,7 @@ def picks(m,parents):
         fmt=doc(m,i).get('format')
         if fmt==REQUEST:req.append(i)
         if fmt==REVIEW:rev.append(i)
+    if not req and not rev:return [i for i in parents if m.d['artifacts'][i]['kind']!='code'],None,None
     need(len(req)==1==len(rev),'exact reviewed assignment request and semantic review required')
     selected=[i for i in parents if i!=rev[0] and m.d['artifacts'][i]['kind']!='code']
     return selected,req[0],rev[0]
@@ -134,7 +141,7 @@ def gate(c):
         sel,req,rev=picks(m,parent_ids(m,c.id));D=derive(m,sel,req,rev);need(A.W.canon(D)==A.W.canon(doc(m,c.id)) and WG.snapshot(c)[1]==S,'reviewed successor differs from exact rederive')
         return [row('PASS','complete exact independent source, cue and non-sound dispositions with original local source approvals; no audio or release')]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
-REGISTRY=[dict(id='RSB-01',family='reviewed-local-sfx',department='sound',purpose='reviewed original-source successor accounts for every cue and source/environment obligation without draft adoption',applies_to=['studio','sound-cue'],checker='finish/reviewed_sound.py:gate',inputs=['plan-2','motion-3','sound-plan-2','reviewed-sfx-request-1','reviewed-sfx-semantic-review-1'],unit='source-event',tolerance='exact original source/native version and signed per-obligation dispositions',tolerance_source='independent causal source review and approved local assets',severity='blocking',controls=['reviewed_sound:test_actual_native_review','sound_world_events:test_actual_editorial_controlled_dispositions'],faults=['reviewed_sound:test_unresolved_and_stale','sound_world_events:test_false_onset_material_or_load'])]
+REGISTRY=[dict(id='RSB-01',family='reviewed-local-sfx',department='sound',purpose='reviewed original-source successor accounts for every cue and source/environment obligation without draft adoption',applies_to=['studio','sound-cue'],checker='finish/reviewed_sound.py:gate',inputs=['plan-2','motion-3','sound-plan-2','reviewed-sfx-request-1','reviewed-sfx-semantic-review-1'],unit='source-event',tolerance='exact original source/native version and signed per-obligation dispositions',tolerance_source='independent causal source review and approved local assets',severity='blocking',controls=['sound_review_handoff:test_late_native_procurement_to_master_lineage_without_new_source_root','reviewed_sound:test_actual_native_review','sound_world_events:test_actual_editorial_controlled_dispositions'],faults=['sound_review_handoff:test_actual_missing_or_foreign_role_held','reviewed_sound:test_unresolved_and_stale','sound_world_events:test_false_onset_material_or_load'])]
 
 def run_reviewed(m,root,project,selected,guards=(),output=None,*,declared=None,code_only=True):
     need(type(code_only) is bool,'explicit reviewed metadata mode')
@@ -148,7 +155,7 @@ def run_reviewed(m,root,project,selected,guards=(),output=None,*,declared=None,c
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     direct=[i for i in selected if rec[i][1]['kind']!='code'];need(set(direct)==set(s['inputs']),'direct selected successor inputs differ')
     paths={Path(rec[i][0]).resolve() for i in [*selected,*guards] if rec[i][1]['kind']=='code'}
-    need({Path(root).resolve()/z for z in (COMMAND,'finish/sound_editorial.py','finish/sound_assets.py','finish/local_sfx_mix.py','finish/sound_master.py')}<=paths,'missing exact reviewed successor checker code')
+    need({Path(root).resolve()/z for z in (COMMAND,'finish/sound_editorial.py','finish/sound_assets.py','finish/local_sfx_mix.py','finish/sound_master.py','finish/sound_review_handoff.py')}<=paths,'missing exact reviewed successor checker code')
     sel,req,rev=picks(live,direct)
     PC.approved(c,live,[*selected,*guards]);D=derive(live,sel,req,rev)
     CW.snapshot_same(live,c,rec,selected,guards);CW.attempt_folder(live,p);q=MC.target(p,declared);raw=SM.enc(D);MC.create_parent(p,q)

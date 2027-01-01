@@ -18,7 +18,7 @@ from finish import sound_assets as A,sound_master as SM,sound_editorial as E
 from world import state_gate as WG
 from manifest import Manifest
 import signer as SG
-RULES='local-sfx-mix-plan-2';FORMAT='local-sfx-mix-plan-1';KIND='local-sfx-mix-plan';REVIEW='local-sfx-review-1'
+RULES='local-sfx-mix-plan-3';FORMAT='local-sfx-mix-plan-1';KIND='local-sfx-mix-plan';REVIEW='local-sfx-review-1'
 MAX_N=48000*900
 def need(ok,why):
     if not ok:raise ValueError(why)
@@ -52,7 +52,7 @@ def authorization(m,bid,D,reviews):
     need(m.source_ok(),'current exact owner source permission missing')
     known={r['id'] for r in m.d['source']['scope']['inputs']};required={i for i,x in D['parents'].items() if x['kind'] in ('local-sfx-source','data')}
     if D.get('format')=='reviewed-local-sfx-binding-1':
-        required={D['request']['id']}|{i for a in D['catalog'] for i in (a['blob']['id'],a['rights']['id'],a['rights_record']['proof']['id'])}
+        required=({D['request']['id']} if D.get('review_mode')!='LATE_MANIFEST_SOUND_PLAN_DECISIONS' else set())|{i for a in D['catalog'] for i in (a['blob']['id'],a['rights']['id'],a['rights_record']['proof']['id'])}
     need(required<=known,'local source/rights/request absent from signed source scope')
     # A descendant assignment signature cannot approve its source ancestor.
     # Each catalog asset must have current exact prior documentary and
@@ -60,6 +60,10 @@ def authorization(m,bid,D,reviews):
     asset_fields='id blob rights class material supplied_by original_locator acquired_on duration_samples onset_sample'.split()
     for a in D['catalog']:
         A.verify_source_reviews(m,{k:a[k] for k in asset_fields})
+    if not reviews:
+        need(D.get('review_mode')=='LATE_MANIFEST_SOUND_PLAN_DECISIONS','legacy binding requires exact separate file review parents')
+        from finish import sound_review_handoff as H
+        return H.local_reviews(m,bid,D)
     need(set(reviews)=={'rights','listening'} and len(set(reviews.values()))==2,'two distinct typed review records required')
     used=set();principals={};keys={}
     for k,i in reviews.items():
@@ -98,9 +102,10 @@ def plan_data(D,ed):
 def derive(m,bid,reviews):
     # All exact source/direct/guard dependencies, including omitted siblings.
     m=Manifest(m.path,project=m.project,trust=m.trust);before=SM.security_closure(m,[bid,*reviews.values()]);D,ed,eid=live_catalog(m,bid)
-    authorization(m,bid,D,reviews)
+    decisions=authorization(m,bid,D,reviews)
     P=plan_data(D,ed);P['parents']={k:SM.pin(i,m.d['artifacts'][i]) for k,i in dict(bindings=bid,editorial=eid,**reviews).items()}
-    need(before==SM.security_closure(m,[bid,*reviews.values()]),'local mix ancestry changed')
+    if decisions is not None:P['late_assignment_review']=decisions
+    need(before==SM.security_closure(m,[bid,*reviews.values()]) and Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'local mix ancestry or signed decision changed')
     return P
 
 def numerical_mix(P,arrays,voice):
@@ -144,7 +149,7 @@ def _voice(m,ed,N):
     return SM.pcm(SM.read(m.file(aid),a['sha256']),N,mono=True)
 
 def selected(m,plan_id):
-    members=ids(m,plan_id);need(len(members)==3,'mix plan requires exact binding and two review parents')
+    members=ids(m,plan_id);need(len(members) in (1,3),'mix plan requires exact binding and late decisions or two file review parents')
     b=[i for i in members if m.d['artifacts'][i]['kind'] in (A.KIND,'reviewed-sfx-binding')];need(len(b)==1,'missing exact binding parent');bid=b[0]
     reviews={}
     for i in members:
@@ -162,7 +167,7 @@ def gate(c):
         else:F.append(row('LM-02','NEEDS REVIEW','legacy diagnostic or unresolved editorial obligations remain blocked; actual downstream review does not waive missing source evidence'))
         return F
     except (Exception,SystemExit) as e:return [row('LM-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='local-sfx-mix',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/local_sfx_mix.py:gate',inputs=['sound-asset-bindings-1','local-sfx-review-1','sound-editorial-1'],unit='sound-cue',tolerance='exact signed source assignment and 48k sample arithmetic',tolerance_source='independent causal sound plan and documentary rights/listening',severity='blocking',controls=['local_sfx_mix:test_numeric','reviewed_sound:test_actual_native_review'],faults=['local_sfx_mix:test_faults','reviewed_sound:test_unresolved_and_stale']) for i,p in [('LM-01','exact current signed local source assignment intent'),('LM-02','complete independently reviewed source binding may pass intent only; legacy or unresolved editorial stays held and actual downstream sound/listening remains mandatory')]]
+REGISTRY=[dict(id=i,family='local-sfx-mix',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/local_sfx_mix.py:gate',inputs=['sound-asset-bindings-1','local-sfx-review-1','sound-editorial-1'],unit='sound-cue',tolerance='exact signed source assignment and 48k sample arithmetic',tolerance_source='independent causal sound plan and documentary rights/listening',severity='blocking',controls=['sound_review_handoff:test_late_native_procurement_to_master_lineage_without_new_source_root','local_sfx_mix:test_numeric','reviewed_sound:test_actual_native_review'],faults=['sound_review_handoff:test_actual_missing_or_foreign_role_held','local_sfx_mix:test_faults','reviewed_sound:test_unresolved_and_stale']) for i,p in [('LM-01','exact current signed local source assignment intent'),('LM-02','complete independently reviewed source binding may pass intent only; legacy or unresolved editorial stays held and actual downstream sound/listening remains mandatory')]]
 
 def execute_authorized(c,m,plan_id,*,approved_media=False):
     need(approved_media is True,'owner build-only hold; local mix execution not authorized')
@@ -198,8 +203,8 @@ def run_plan(m,root,project,selected_ids,guards=(),output=None,*,declared=None,c
     need(len(hits)==1,'missing exact local mix stage');s=hits[0]
     need(s.get('run')==['{py}',COMMAND,'plan'] and s.get('cwd','.')=='.' and s.get('makes')==[declared] and not s.get('diagnostic'),'wrong trusted local mix plan command')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
-    direct=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(len(direct)==3 and set(direct)==set(s['inputs']),'exact three selected direct local mix roles required')
-    want_code={Path(root).resolve()/z for z in (COMMAND,'finish/sound_assets.py','finish/sound_editorial.py','finish/sound_worker.py','finish/sound_master.py')}
+    direct=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(len(direct) in (1,3) and set(direct)==set(s['inputs']),'exact binding with late decisions or two direct file reviews required')
+    want_code={Path(root).resolve()/z for z in (COMMAND,'finish/sound_assets.py','finish/sound_editorial.py','finish/sound_worker.py','finish/sound_master.py','finish/sound_review_handoff.py')}
     need(want_code<={Path(rec[i][0]).resolve() for i in [*selected_ids,*guards] if rec[i][1]['kind']=='code'},'missing exact local mix direct code')
     b=[i for i in direct if rec[i][1]['kind'] in (A.KIND,'reviewed-sfx-binding')];need(len(b)==1,'exact selected binding missing');bid=b[0]
     rev={}
