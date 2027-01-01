@@ -1073,7 +1073,10 @@ def run_suites(names=None, folder=RECEIPTS, suites=None, checkers=None, root=R, 
 
 
 def read_receipts(source):
-    """{suite path: receipt} from a folder of them or a list. One that cannot be read is left out, so its tests count as not run"""
+    """Read receipts by exact suite path; duplicate identity is an explicit hold.
+    Missing/unreadable rows do not count as evidence. Never choose by order,
+    apparent freshness, or success when multiple records claim one suite.
+    """
     rows = source
     if not isinstance(source, (list, tuple)):
         rows = []
@@ -1082,7 +1085,17 @@ def read_receipts(source):
                 rows.append(json.loads(f.read_text()))
             except (OSError, ValueError):
                 continue
-    return {r['suite']: r for r in rows if isinstance(r, dict) and r.get('format') == 'receipt-1' and isinstance(r.get('suite'), str) and isinstance(r.get('ran'), list) and isinstance(r.get('checkers'), dict)}
+    result={};seen={}
+    for r in rows:
+        if not isinstance(r,dict) or r.get('format')!='receipt-1' or not isinstance(r.get('suite'),str):continue
+        suite=r['suite'];seen[suite]=seen.get(suite,0)+1
+        if seen[suite]>1:
+            # Include malformed-but-identifiable claimants in ambiguity;
+            # a conflicting record cannot disappear behind a valid one.
+            result[suite]=dict(format='receipt-conflict-1',suite=suite,count=seen[suite])
+        elif isinstance(r.get('ran'),list) and isinstance(r.get('checkers'),dict):
+            result[suite]=r
+    return result
 
 
 def not_run(ref, row, receipts, now, suites=SUITES):
@@ -1097,6 +1110,9 @@ def not_run(ref, row, receipts, now, suites=SUITES):
         r = receipts.get(path)
         if r is None:
             why = why or f'{path} has no receipt'
+            continue
+        if r.get('format')=='receipt-conflict-1':
+            why=f'{path} has duplicate receipt records; select independently pinned exact run outside registry'
             continue
         # A named test may have printed an ok row before another test,
         # teardown or process failed. The suite's exact exit must succeed.
