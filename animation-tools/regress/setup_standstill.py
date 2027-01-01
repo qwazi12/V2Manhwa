@@ -13,9 +13,9 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
-from regress import stage_one_coverage as S, design_work_inputs as D, typed_stage_requests as T
+from regress import stage_one_coverage as S, typed_stage_requests as T
 from regress.setup_standin_refusal import assert_refused
-from regress.setup_reader_inputs import signed_inputs
+from regress import setup_design_frontier as DF
 from studio import production_contract as PC, setup_shortfall as M, run as RUN
 from studio import provider_stage_requests as PS
 
@@ -148,19 +148,7 @@ def relocate(home, value):
 
 class Tests(unittest.TestCase):
     def story(self,story,scenes):
-        home=F.Tests.home(self)
-        spec,_=F.fixture(home,scenes)
-        if scenes==F.B:
-            S.add_action(home,spec)
-        spec,profile=D.entry(home,given=spec)
-        report,args=F.Tests.prepare(self,home,spec)
-        _,project,_=F.APP.prepared(*args)
-        signed=signed_inputs(self,home,spec,project)
-        home=F.Tests.home(self)
-        spec=relocate(home,signed)
-        report,args=F.Tests.prepare(self,home,spec)
-        _,project,_=F.APP.prepared(*args)
-        scope=F.load(report['outputs']['production-scope.json'])
+        home,spec,profile,report,args,project,scope=DF.prepare(self,scenes,relocate)
         self.assertEqual(scope['rates'],[24,48,60])
         self.assertIn('reading-comparison',scope['bindings'])
         audit=M.measure(*args)
@@ -188,6 +176,7 @@ class Tests(unittest.TestCase):
         self.assertFalse(any(x.get('proposal') or x.get('proposals') for x in result['remaining']))
         source,=[v for v in products.values() if v.get('role')=='source-normalized']
         assert_refused(self,home,project,scope,source)
+        frontier=DF.observe(self,home,project,scope,products,audit['added'])
         req=PC.requirements('typed-text',cast=scope['cast'],rates=scope['rates'],**profile['production'])
         rows={r['role']:r for r in result['remaining']}
         self.assertEqual(len(rows),len(result['remaining']))
@@ -205,7 +194,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(rows['plan']['status'],'WAIT_LOCAL_PLAN')
         else:
             self.assertIn('design-work-orders',bound)
-        summary=dict(story=story,rates=scope['rates'],rounds=rounds,offered=bound,
+        summary=dict(story=story,design_frontier=frontier,rates=scope['rates'],rounds=rounds,offered=bound,
                      inputs=[k for k in bound if req[k].mode in M.INPUT],
                      missing_orders=audit['distinct']['missing_orders'],**decision)
         c=decision['counts']
