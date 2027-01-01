@@ -43,6 +43,10 @@ def passive(stage,thing):
         target=r.get('target') or {}
         if target.get('thing')!=name:continue
         if r.get('verb')=='look' and set(target)=={'thing'}:continue
+        if r.get('verb')=='point' and set(target)=={'thing'}:
+            from motion import hand_point as HP
+            try:HP.stage_record(stage,r);continue
+            except (ValueError,TypeError,KeyError,StopIteration):pass
         if r.get('verb')=='turn' and set(target)=={'thing'}:
             from motion import grounded_turn as GT
             try:GT.stage_record(stage,r);continue
@@ -57,6 +61,10 @@ def plan_passive(plan,pid,shape,*,held=(),visual_only=None):
         # This permits only a noncontact source target relation; the exact
         # grounded turn metric stage and actual finite solid clearance are
         # separately checked. It cannot authorize handling or a raw angle.
+        if a.get('verb')=='point':
+            from motion import hand_point as HP
+            prop=next((q for q in plan['props'] if q['id']==pid),None)
+            if prop and prop['kind']=='fixed' and prop['name'].casefold() in HP.FIXTURES and prop['prov']['kind']=='source' and not prop.get('owner') and a['role']=='told' and a['read_as']=='point' and a['prov']['kind']=='source' and a['prov']['quote'].casefold() in ('point','points','pointed','pointing') and a.get('hand') in ('Lhand','Rhand') and not any(a.get(k) for k in ('recipient','target_part','mutual')):continue
         if a.get('verb') in ('look','notice') or (a.get('verb')=='turn' and a.get('role')=='told' and (a.get('prov') or {}).get('kind')=='source' and 'toward '+pid in a.get('manner',[])) or (visual_only is not None and visual_only(plan,a)):continue
         raise Refused(f"thing {pid}: unequal rectangular box {a.get('verb')} contact/handling needs independent face-specific calibration; HOLD ({a['id']})")
 
