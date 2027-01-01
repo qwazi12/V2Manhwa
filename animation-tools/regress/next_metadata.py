@@ -30,6 +30,24 @@ class Tests(unittest.TestCase):
                 pp={x['role']:x for x in self.go(p,s,h)['roles']}
                 self.assertEqual(pp['plan']['status'],'DECLARATION_READY_NOT_APPROVED',pp['plan'])
                 self.assertFalse(N.propose(PC.canon(p),PC.canon(s),PC.sha(PC.canon(s)),h)['release_authorized'])
+    def test_multi_role_closure_stops_at_unsupplied_and_repin(self):
+        for text in ('In a factory, a guard waits.','In a garden, a guard waits.'):
+            with tempfile.TemporaryDirectory() as d:
+                h=Path(d).resolve();p,s,f=self.setup(h,text)
+                for role in ('reader-first','reader-second','reader-register','reader-review','reader-attestations'):
+                    q=h/(role+'.json');q.write_text('{}');p['stages'].append(dict(id=role,department='intake',kind='data',files=[str(q)]));s['bindings'][role]=[role]
+                s['project_sha256']=PC.sha(PC.canon(p));raw=PC.canon(s);pin=PC.sha(raw)
+                one=N.compose_ready(PC.canon(p),raw,pin,h,limit=1);self.assertEqual([x['role'] for x in one['added']],['source-normalized']);self.assertTrue(one['limit_reached'])
+                z=N.compose_ready(PC.canon(p),raw,pin,h)
+                self.assertEqual([x['role'] for x in z['added']][:3],['source-normalized','reading-comparison','plan'])
+                self.assertEqual(z['project_sha256'],PC.sha(PC.canon(z['project'])));self.assertEqual(z['scope_sha256'],PC.sha(PC.canon(z['scope'])))
+                self.assertEqual(z['prior_scope_sha256'],pin);self.assertFalse(z['execution_authorized']);self.assertFalse(z['media_authorized']);self.assertFalse(z['release_authorized'])
+                self.assertEqual(z,N.compose_ready(PC.canon(p),raw,pin,h))
+                self.assertFalse(any(x['status']=='DECLARATION_READY_NOT_APPROVED' for x in z['remaining']))
+                self.assertTrue(any(x['status']=='SOURCE_OR_REVIEW_REQUIRED' for x in z['remaining']))
+                self.assertFalse(any(RUN.media_stage(k) for k in z['project']['stages'] if 'run' in k))
+                with self.assertRaises(ValueError):N.compose_ready(PC.canon(z['project']),raw,pin,h)
+                with self.assertRaises(ValueError):N.compose_ready(PC.canon(p),raw,pin,h,limit=0)
     def test_foreign_or_changed_source_refused(self):
         with tempfile.TemporaryDirectory() as d:
             h=Path(d).resolve();p,s,f=self.setup(h,'A guard waits.')

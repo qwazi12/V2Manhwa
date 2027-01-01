@@ -68,17 +68,42 @@ def propose(project_raw,scope_raw,scope_sha,home):
         rows.append(row)
     return dict(format=RULES,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,roles=rows,authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
 
+def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32):
+    """Compose the declaration closure of all currently bound metadata roles.
+    No supplied role is synthesized, no provider is called, and a subsequent
+    independently pinned project/scope is mandatory. Runtime gates still own
+    every transitively selected input; composition is not approval or execution.
+    """
+    need(type(limit) is int and 1<=limit<=128,'finite declaration expansion limit required')
+    project=PC.strict(project_raw);scope=PC.scope_data(scope_raw,scope_sha,project_raw,project)
+    prior_project,prior_scope=PC.sha(project_raw),scope_sha
+    added=[]
+    for _ in range(limit):
+        report=propose(project_raw,scope_raw,scope_sha,home)
+        ready=next((r for r in report['roles'] if r['status']=='DECLARATION_READY_NOT_APPROVED'),None)
+        if ready is None:break
+        role=ready['role'];q=ready['proposal']
+        need(role not in scope['bindings'] and q['id'] not in {s['id'] for s in project['stages']},'unexpected role or stage collision')
+        project=DG.extend(project,[q],home,render_mode=scope.get('render_mode','bloodshot'))['project']
+        scope['bindings'][role]=[q['id']]
+        project_raw=PC.canon(project);scope['project_sha256']=PC.sha(project_raw)
+        scope_raw=PC.canon(scope);scope_sha=PC.sha(scope_raw)
+        added.append(dict(role=role,stage=q['id'],mode=q['mode']))
+    remaining=propose(project_raw,scope_raw,scope_sha,home)['roles']
+    return dict(format='metadata-declaration-closure-1',prior_project_sha256=prior_project,prior_scope_sha256=prior_scope,project=project,scope=scope,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,added=added,remaining=remaining,limit_reached=len(added)==limit and any(x['status']=='DECLARATION_READY_NOT_APPROVED' for x in remaining),authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
+
 def main(argv=None):
     import argparse,json,sys
     a=argparse.ArgumentParser(description=__doc__)
     for k in ('project','project-sha256','scope','scope-sha256'):a.add_argument('--'+k,required=True)
+    a.add_argument('--compose-ready',action='store_true');a.add_argument('--limit',type=int,default=32)
     n=a.parse_args(argv)
     try:
         p=Path(n.project).absolute();scope=Path(n.scope).absolute()
         need(p.is_file() and p==p.resolve() and scope.is_file() and scope==scope.resolve() and scope.is_relative_to(p.parent),'exact local project and scope paths required')
         raw=p.read_bytes();need(PC.sha(raw)==n.project_sha256,'exact independent project pin required')
         RUN.load(p,None,n.project_sha256)
-        result=propose(raw,scope.read_bytes(),n.scope_sha256,p.parent)
+        result=compose_ready(raw,scope.read_bytes(),n.scope_sha256,p.parent,limit=n.limit) if n.compose_ready else propose(raw,scope.read_bytes(),n.scope_sha256,p.parent)
         print(json.dumps(result,indent=1));return 0
     except (ValueError,OSError,TypeError,KeyError,RUN.Invalid) as e:
         print(json.dumps(dict(status='BLOCKED',reason=str(e)[:250],execution_authorized=False)),file=sys.stderr);return 3
