@@ -97,6 +97,58 @@ class Tests(unittest.TestCase):
                 # Missing current crop prevents dispatch; never substitute other art.
                 bad=dict(g.pins);bad.pop(roots[0]);v=B.continuation(g.p,g.h,dict(source_work=inputs['source_work'],audio_intent=a,design_selection=choices),bad);self.assertNotIn('grouped_design_jobs',v['global_roles'])
                 with self.assertRaises(ValueError):B.continuation(g.p,g.h,dict(source_work=inputs['source_work'],audio_intent=a,design_selection=['foreign']),g.pins)
+    def test_chapter_scoped_provider_tools(self):
+        from studio import provider_tool_inputs as PTI
+        from assets import chapter_scene_design_dispatch as D
+        with tempfile.TemporaryDirectory() as t:
+            g,data,inputs=fixture(Path(t).resolve(),('oak','Mira','waits',['shop','yard'],['cup','crate']))
+            fields=dict(source_work=inputs['source_work'],audio_intent=intent(g,'wordless'))
+            tools={}
+            for key in PTI.ROOTS:
+                path=g.h/(key+'.txt')
+                raw=('inert declaration '+key).encode()
+                path.write_bytes(raw)
+                tools[key]=dict(path=str(path),sha256=W.sha(raw))
+            def source(label,ref,kind,*,given,department):
+                self.assertTrue(given)
+                p=g.raw(label,kind,ref['sha256'],ref['path'])
+                st=g.p['stages'][-1]
+                st.update(id='src-'+label,department=department)
+                st['assets'][ref['path']]['is']='exact caller-pinned '+label
+                g.owners[p['id']]=st['id']
+            PTI.attach_chapter(tools,g.h,source)
+            out=B.continuation(g.p,g.h,fields,g.pins)
+            req=next(x for x in out['requests'] if x['mode']==D.REQUEST)
+            self.assertEqual(req['inputs'],['source-work',*(k+':design-tool-'+k for k in D.TOOL)])
+            self.assertFalse(out['can_execute'])
+            by,outputs,*_=PC.project_structure(g.p,PL.POLICY,ROOT,g.h)
+            owners={o['id']:(sid,o) for sid,rows in outputs.items() for o in rows}
+            def resolve(current):
+                return PTI.chapter_tools(by,owners,g.pins,g.h,current=current)
+            env=PTI.environment_tools(resolve(lambda i,k:g.pins[i]))
+            for k,p in env.items():
+                prefix='environment-tool-' if k in ('provider-model','provider-command') else 'art-'
+                self.assertEqual(p['id'],k+':'+prefix+k)
+            self.assertEqual(len(env),4)
+            with self.assertRaises(ValueError):resolve(lambda i,k:None)
+            with self.assertRaises(ValueError):resolve(lambda i,k:dict(g.pins[i],version=999))
+            key='environment-tool-provider-command'
+            sid=PTI.ROOTS[key]
+            i='provider-command:'+key
+            for bad in [dict(g.pins,extra=pin('extra','provider-command')),
+                        {j:p for j,p in g.pins.items() if j!=i},
+                        dict(g.pins,**{i:dict(g.pins[i],sha256='0'*64)})]:
+                with self.assertRaises(ValueError):B.continuation(g.p,g.h,fields,bad)
+            for field,value in [('department','drawing'),('diagnostic',True)]:
+                with patch.dict(by[sid],{field:value}):
+                    with self.assertRaises(ValueError):resolve(lambda i,k:g.pins[i])
+            for bad in [{j:p for j,p in tools.items() if j!=key},dict(tools,foreign=tools[key]),
+                        dict(tools,**{key:tools['art-provider-command']})]:
+                with self.assertRaises(ValueError):PTI.attach_chapter(bad,g.h,lambda *a,**kw:None)
+                with self.assertRaises(ValueError):
+                    PTI.verify_report(dict(factory=dict(chapter_design_tools=tools)),dict(chapter_design_tools=bad))
+            Path(tools[key]['path']).unlink()
+            with self.assertRaises(ValueError):PTI.attach_chapter(tools,g.h,lambda *a,**kw:None)
     def test_current_local_metadata_to_complete_ordinary_graph(self):
         with tempfile.TemporaryDirectory() as t:
             for args in [('oak','Mira','waits',['shop','yard'],['cup','crate']),('ash','Niko','waits',['hall'],['clock'])]:

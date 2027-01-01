@@ -519,8 +519,7 @@ def create(spec_bytes,spec_sha256,home):
             if tools is None:
                 hold('design-tools','The chapter design request needs exact registered tool roots for '+', '.join(CSD.TOOL),'studio')
             else:
-                need(type(tools) is dict and set(tools)==set(CSD.TOOL),'exact chapter design tool roster required')
-                for kind in CSD.TOOL:source_stage(kind,tools[kind],kind,given=True)
+                PTI.attach_chapter(tools,home,source_stage)
             for st in stages:
                 if st['id'] in (source_replay,'series-research','source-normalization','reading-normalization',work_order_stage,'series-research-continuity'):st['diagnostic']=False
             stage(CAS.SOURCE,'character-design',[sr['stage'],source_replay,'series-research','source-normalization','reading-normalization'],[CAS.WORKER,CAS.SOURCE],[CAS.declaration(CAS.SOURCE,CAS.SOURCE)]);stages[-1]['inputs']=[sr['id'],'chapter-source-record','series-research','story-source','story-reading'];stages[-1]['diagnostic']=False

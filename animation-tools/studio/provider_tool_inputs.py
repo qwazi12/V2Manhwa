@@ -39,6 +39,9 @@ def validate_spec(spec):
 def verify_report(entry, spec):
     """Re-pinning a generated project cannot replace or omit an original."""
     original = entry['factory']
+    need(('chapter_design_tools' in original)==('chapter_design_tools' in spec)
+         and original.get('chapter_design_tools')==spec.get('chapter_design_tools'),
+         'chapter tool inputs differ from original entry')
     need((FIELD in original)==(FIELD in spec) and original.get(FIELD)==spec.get(FIELD),
          'provider tool inputs differ from original entry')
     if FIELD in original:
@@ -140,3 +143,69 @@ def verify(project, scope, by, out, home, req):
     given = {k+'-input' for k in V.ROLES}
     need({k:v for k,v in scope['bindings'].items() if k in given}==expected,
          'provider input bindings differ from the typed factory roots')
+
+
+def attach_chapter(tools,home,source_stage):
+    """The legacy roster is limited to design. Scoped roots keep distinct consumers."""
+    from assets import chapter_scene_design_dispatch as CSD
+    need(type(tools) is dict,'exact chapter design tool roster required')
+    if set(tools)==set(CSD.TOOL):
+        for kind in CSD.TOOL:
+            source_stage(kind,tools[kind],kind,given=True)
+        return
+    need(set(tools)==set(V.ROLES),'exact scoped chapter provider tool roster required')
+    seen,ids=set(),set()
+    for key in sorted(tools):
+        dept,kind=V.ROLES[key]
+        ref=tools[key]
+        need(type(ref) is dict and set(ref)=={'path','sha256'} and type(ref['path']) is str
+             and PC.hash_ok(ref['sha256']),'expected exact tool pin for '+key)
+        path=_path(ref['path'],home)
+        normalized=str(path).casefold()
+        i=(kind,path.stem.casefold())
+        need(normalized not in seen and i not in ids,'repeated chapter tool or file')
+        seen.add(normalized)
+        ids.add(i)
+        source_stage(key+'-input',ref,kind,given=True,department=dept)
+
+
+def chapter_tools(by,owners,pins,home,*,current=None):
+    """Resolve all scoped chapter roles. Never infer a role from path or kind."""
+    declared={sid for sid,st in by.items() if sid in ROOTS.values() or st.get('kind') in KINDS}
+    if not declared.intersection(ROOTS.values()):
+        need(not any(by[s].get('department')!='intake' for s in declared),'unscoped chapter tool')
+        return None
+    need(declared==set(ROOTS.values()),'incomplete or ambiguous chapter tool scope')
+    found={}
+    seen=set()
+    for key,sid in ROOTS.items():
+        dept,kind=V.ROLES[key]
+        st=by[sid]
+        rows=[(i,o) for i,(s,o) in owners.items() if s==sid]
+        need(len(rows)==1,'exact chapter tool declaration required')
+        i,o=rows[0]
+        path=o['path']
+        need(o.get('source') and o['kind']==kind and PC.hash_ok(o.get('hash'))
+             and st==dict(id=sid,department=dept,kind=kind,files=[path],
+                assets={path:{'sha256':o['hash'],'is':'exact caller-pinned '+key+'-input'}})
+             and i in pins and pins[i]['kind']==kind and pins[i]['id']==i
+             and pins[i]['sha256']==o['hash'] and path.casefold() not in seen,
+             'wrong original chapter tool '+key)
+        seen.add(path.casefold())
+        proof='auto-'+key
+        stage=dict(id=proof,department=dept,needs=[sid],inputs=[i],guard_inputs=[],
+                   run=['{py}',V.WORKER,V.MODE],makes=[V.declaration(proof,key)])
+        V.validate_inputs(stage,by,[i],home)
+        if current is not None:
+            need(current(i,kind)==pins[i],'outside current chapter source grant '+key)
+        found[key]=pins[i]
+    need({i for i,p in pins.items() if p['kind'] in KINDS}=={v['id'] for v in found.values()},
+         'foreign or repeated chapter tool')
+    return found
+
+
+def environment_tools(scoped):
+    from world import native_environment_intent as NEI
+    need(scoped and set(scoped)==set(ROOTS),'original environment tool roles required')
+    return {k:scoped[('art-' if k in ('provider-executable','provider-config') else 'environment-tool-')+k]
+            for k in NEI.TOOL}

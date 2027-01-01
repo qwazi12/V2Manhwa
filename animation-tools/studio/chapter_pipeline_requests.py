@@ -135,9 +135,12 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         new_design=production is None or production['character_mode']=='native-generated'
         need(new_design or inputs.get('design_selection') is None,'new design selection conflicts with existing character source')
         if new_design and (not inputs.get('actor_binding') or inputs.get('design_selection') is not None):
+            from studio import provider_tool_inputs as PTI
+            scoped=PTI.chapter_tools(by,owners,current_pins,home)
             tools=[]
             for k in DD.TOOL:
-                found=[v for v in current_pins.values() if v['kind']==k]
+                found=([scoped['design-tool-'+k]] if scoped is not None else
+                       [v for v in current_pins.values() if v['kind']==k])
                 if len(found)==1:tools.append(role(found[0],k,source=True))
                 else:hold('design-tools','missing or ambiguous exact given '+k)
             if len(tools)==len(DD.TOOL):
