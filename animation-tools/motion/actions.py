@@ -48,6 +48,7 @@ def ramp(arr, a, b, delta):
 def phases(rq):
     """sample ranges of the request's phases: its own where given, else the action's shares of its length"""
     names = PHASES[rq['verb']]; a, b = rq['i']; given = rq.get('phases') or {}
+    if rq['verb']=='release' and 'hold_before_open' in given:names=('hold_before_open',*names)
     if given:
         if set(given)!=set(names):raise Refused(rq['id'],'explicit phases must provide each named phase exactly once')
         cursor=a
@@ -403,6 +404,10 @@ def release(B, W, rq):
         if not O.spans or O.spans[-1]['kind']!='regain' or O.spans[-1]['b']>a:
             raise Refused(rq['id'],'cannot release a loaded person before recovery completes',actor=B.id)
     k0, k1 = ph['open']
+    if 'hold_before_open' in ph:
+        relation=grip.get('supported_contact',{}).get('source_relation',{})
+        if relation.get('format')!='supported-lift-source-1' or relation.get('release')!=rq['id'] or not grip.get('transport'):
+            raise Refused(rq['id'],'pre-opening closed hold requires exact straight supported transport source release',actor=B.id)
     if grip.get('supported_contact'):
         if grip.get('transport') and ('place' not in grip['transport'] or grip['transport']['place']['unload'][1]>k0):raise Refused(rq['id'],'prop release before verified placement/unload',actor=B.id)
         if (k1-k0)/B.hz<.1:raise Refused(rq['id'],'supported grip release requires at least 0.1 s actual opening',actor=B.id)

@@ -64,8 +64,12 @@ class Tests(unittest.TestCase):
                     states.append(state)
                 hand=next(h[0] for h,v in states[g]['people'][w['actor']]['hands'].items() if v==w['target'])
                 def track(r_i):
-                    return {'things':{w['target']:{'grip_state':[dict(i=[0,g-1],holder=None,hand=None,support='support'),dict(i=[g,r_i-1],holder=w['actor'],hand=hand,support=None),dict(i=[r_i,clock.terminal_i],holder=None,hand=None,support='destination')]}}}
+                    lift=p['timing']['actions'][w['lift']]['effect']*per;place=p['timing']['actions'][w['put_down']]['effect']*per
+                    return {'things':{w['target']:{'grip_state':[dict(i=[0,g-1],holder=None,hand=None,support='table_top'),dict(i=[g,lift-1],holder=w['actor'],hand=hand,support='table_top'),dict(i=[lift,place-1],holder=w['actor'],hand=hand,support=None),dict(i=[place,r_i-1],holder=w['actor'],hand=hand,support='destination_top'),dict(i=[r_i,clock.terminal_i],holder=None,hand=None,support='destination_top')]}}}
                 self.assertEqual(SFS.owner_conflicts(p,track(rel),r,states,clock),[])
+                for left,right in ((1,2),(2,3)):
+                    wrong=track(rel);ph=wrong['things'][w['target']]['grip_state'];event=ph[right]['i'][0];ph[left]['i'][1]-=3;ph[right]['i'][0]-=3
+                    drift=SFS.owner_conflicts(p,wrong,r,states,clock);self.assertEqual(len(drift),1);self.assertEqual(drift[0]['i'],[event-3,event-1]);self.assertEqual(drift[0]['native_owner'],drift[0]['source_owner']);self.assertTrue(drift[0]['source_support_known'])
                 conflict=SFS.owner_conflicts(p,track(rel-3),r,states,clock);self.assertEqual(len(conflict),1);self.assertEqual(conflict[0]['i'],[rel-3,rel-1]);self.assertIsNone(conflict[0]['native_owner'])
                 held=dict(diagnostic=True,status='BLOCKED',native_prop_owner_conflicts=conflict,actor_state_plan=None)
                 self.assertIn('world-compile.json',W.serialized_outputs(held,'world-compile'))

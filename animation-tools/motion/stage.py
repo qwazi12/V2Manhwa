@@ -195,6 +195,50 @@ def hand_insert_contract(plan,shot):
         return dict(format='hand-insert-1',actor=who,sides=q['sides'],actions=q['actions'],continued_from_shot=prev['id'])
     return dict(format='hand-insert-1',actor=who,sides=sorted({x['side'] for x in rows}),actions=rows)
 
+def straight_prop_phases(verb, timing, at, supplied):
+    """Source effect selects the native transition, not generic phase shares.
+    The last full grip tick precedes release, and the opening transition (residual shallow contact may be measured)
+    and withdrawal must fit inside the existing source action window.
+    Explicit incompatible layout phases are refused, never silently retimed.
+    """
+    a,b=map(at,timing['f']);e=at(timing['effect'])
+    if not isinstance(supplied,dict):raise ValueError('explicit native material phases must be an object')
+    if verb=='grab':
+        if supplied:
+            result=supplied
+        else:
+            midpoint=a+(e-a)//3
+            result=dict(approach=[a,midpoint],close=[midpoint,e],hold=[e,b])
+        valid=result.get('close',[None,None])[1]==e
+    elif verb=='prop_lift':
+        result=supplied or {'take_load':[a,e-1],'raise':[e-1,b]}
+        valid=result.get('raise',[None,None])[0]==e-1
+    elif verb=='prop_place':
+        result=supplied or dict(lower=[a,e],unload=[e,b])
+        valid=result.get('lower',[None,None])[1]==e
+    elif verb=='release':
+        midpoint=e-1+(b-e+1)//2
+        result=supplied or dict(open=[e-1,midpoint],withdraw=[midpoint,b])
+        valid=result.get('open',[None,None])[0]==e-1
+        # Opening phase cannot start at the request's beginning: prior ticks
+        # are an explicit stationary, unloaded, still-closed hold.
+        result=dict(result)
+        if a<e-1:
+            result.setdefault('hold_before_open',[a,e-1])
+    else:raise ValueError('unsupported source transport transition')
+    from motion.actions import PHASES
+    names=('hold_before_open','open','withdraw') if 'hold_before_open' in result else PHASES[verb]
+    cursor=a
+    if not valid or set(result)!=set(names):raise ValueError('native '+verb+' phases contradict exact source effect '+str(e))
+    for name in names:
+        v=result[name]
+        if not isinstance(v,list) or len(v)!=2 or any(type(x)is not int for x in v) or v[0]!=cursor or v[1]<=cursor:raise ValueError('native '+verb+' phases must be ordered, contiguous and nonempty')
+        if name in ('take_load','raise','lower','unload','open','close') and v[1]-v[0]<24:raise ValueError('source effect leaves insufficient 0.1s native material transition')
+        cursor=v[1]
+    if cursor!=b:raise ValueError('native '+verb+' phases do not cover exact source window')
+    return result
+
+
 def initial_source_side(plan,prop,who,hand):
     """Single exact source side, not independent grip approval."""
     rows=[r for r in plan.get('reader',{}).get('initial_ownership',[]) if r.get('target')==prop]
@@ -452,8 +496,15 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
             dec.append(dict(field=f'requests.{a["id"]}.eye_target',value=target,reason='head orientation is a gaze proxy; independent eye articulation is not present in this skeleton'))
         authored={k:[at(v[0]),at(v[1])] for k,v in (T.get('phases') or {}).items()}
         engine_phases=extra.get('motion_phases') or {}
-        if authored and not engine_phases:dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
+        if authored and not engine_phases and not any(w['source_relation'].get('format')=='supported-lift-source-1' and a['id'] in (w['source_relation']['grip'],w['source_relation']['lift'],w['source_relation']['put_down'],w['source_relation']['release']) for w in supported.values()):dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
         params=dict(extra.get('params') or {})
+        straight=[w for w in supported.values() if w['source_relation'].get('format')=='supported-lift-source-1' and a['id'] in (w['source_relation']['grip'],w['source_relation']['lift'],w['source_relation']['put_down'],w['source_relation']['release'])]
+        if straight:
+            try:
+                if len(straight)!=1:raise ValueError('ambiguous exact source transport transition')
+                engine_phases=straight_prop_phases(engine,T,at,engine_phases)
+                dec.append(dict(field=f"requests.{a['id']}.source_transport_effect",value=at(T['effect']),reason='exact sealed source effect; no material or source approval'))
+            except (ValueError,TypeError,KeyError,IndexError) as exc:un.append(dict(field=f"requests.{a['id']}.source_transport_effect",why=str(exc)))
         if engine=='elevated_step':
             try:
                 from motion import elevated_step as ES

@@ -29,7 +29,7 @@ def source(k,root):
  l['requests'][wit['carry']]=dict(params=dict(carry_route=dict(origin_xz=[float(origin_x),0.],goal_xz=[float(origin_x),D],ground_surface=ground,first_foot='L' if k==0 else 'R',source='authored synthetic exact route fixture')))
  l['requests'][wit['put_down']]=dict(params=dict(destination_surface='destination_top',destination_xz=[float(t['at']['p'][0]),float(t['at']['p'][1])+D]))
  T=p['timing']['actions'][wit['grip']];a,b=[x*10 for x in T['f']];e=T['effect']*10;l['requests'][wit['grip']]['motion_phases']=dict(approach=[a,a+10],close=[a+10,e],hold=[e,b])
- T=p['timing']['actions'][wit['release']];a,b=[x*10 for x in T['f']];e=T['effect']*10;l['requests'][wit['release']]=dict(motion_phases=dict(open=[a,e],withdraw=[e,b]))
+ T=p['timing']['actions'][wit['release']];a,b=[x*10 for x in T['f']];e=T['effect']*10;l['requests'][wit['release']]=dict(motion_phases=dict(hold_before_open=[a,e-1],open=[e-1,e-1+(b-e+1)//2],withdraw=[e-1+(b-e+1)//2,b]))
  st=F.ST.from_plan(p,l);assert not F.ST.problems(st),F.ST.problems(st)
  return st,rig,p,l,wit
 
@@ -72,7 +72,19 @@ class Tests(unittest.TestCase):
     def test_independent_divergent_small_source_layout_refused(self):
         s,rig,p,l,w,m,why=self.divergent
         self.assertFalse(F.ST.problems(s));self.assertIsNone(m)
-        self.assertTrue(any('supported hand approach' in q['why'] or 'table_top' in q['why'] for q in why),why)
+        self.assertTrue(any('supported hand approach' in q['why'] or 'table_top' in q['why'] or (q.get('request')==w['release'] and 'accel' in q['why'] and 'not continuous enough' in q['why']) for q in why),why)
+    def test_exact_source_effects_and_prior_layout_refused(self):
+        s,rig,p,l,w,m=self.controls[0];tim=p['timing']['actions']
+        obj=m['things'][w['target']];events={e['kind']:e['i'] for e in obj['events']}
+        for event,role in (('grasp_acquired','grip'),('prop_lifted','lift'),('prop_placed','put_down'),('grasp_released','release')):
+            self.assertEqual(events[event],tim[w[role]]['effect']*10)
+        r=copy.deepcopy(l);t=tim[w['release']];a,b=[i*10 for i in t['f']];e=t['effect']*10
+        r['requests'][w['release']]['motion_phases']=dict(open=[a,e],withdraw=[e,b])
+        self.assertTrue(any('exact source effect' in x for x in F.ST.problems(F.ST.from_plan(p,r))))
+        for role,wrong in (('lift',{'take_load':[490,720],'raise':[720,950]}),('put_down',{'lower':[1710,1900],'unload':[1900,2090]})):
+            q=copy.deepcopy(l);q['requests'][w[role]]['motion_phases']=wrong
+            self.assertTrue(any('exact source effect' in x for x in F.ST.problems(F.ST.from_plan(p,q))))
+
     def test_missing_or_wrong_metric_route_and_loaded_turn(self):
         s,rig,p,l,w,m=self.controls[0]
         q=copy.deepcopy(l);q['requests'][w['carry']]['params'].pop('carry_route')

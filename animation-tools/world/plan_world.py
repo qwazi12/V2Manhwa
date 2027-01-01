@@ -209,7 +209,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
     if M is not None:SFS.verify_native_supports(S,M,support_roles)
     owner_conflicts=SFS.owner_conflicts(P,M,support_roles,native_states,clock) if M is not None else []
     for conflict in owner_conflicts:
-        un('actor',conflict['prop'],'native measured grip holder/side contradicts source ownership; no inferred acquisition/release or offscreen transfer',conflict['i'])
+        un('actor',conflict['prop'],'native measured grip holder/side/support contradicts source ownership or fixed-support state; no inferred acquisition/release or offscreen transfer',conflict['i'])
     # Exact alias from plan vocabulary to world state, with finite seated
     # release determined by actual native contact roster (not planned label).
     seated={}

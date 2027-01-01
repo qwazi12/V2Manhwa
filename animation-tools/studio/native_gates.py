@@ -153,7 +153,7 @@ def world_compile(c):
         if c.file.read_bytes()!=outputs[key]:raise Refused('world compiler output differs from exact registered independent replay')
         F=[row(c,'NAT-WORLD-COMPILE','PASS','exact diagnostic '+kind+' lane rederived from current plan, stage, directives and motion if supplied; no approval of sibling world lanes')]
         for conflict in out.get('native_prop_owner_conflicts',[]):
-            q=row(c,'NAT-WORLD-COMPILE','FAIL',f"native grip-state ownership contradicts sealed source: {conflict}",entity=conflict['prop'])
+            q=row(c,'NAT-WORLD-COMPILE','FAIL',f"native grip/support state contradicts sealed source: {conflict}",entity=conflict['prop'])
             q.update(unit='sample',units=[],missing_units=[[conflict['i'][0],conflict['i'][1]+1]],native_scope=conflict['i']);F.append(q)
         F.append(row(c,'NAT-WORLD-COMPILE','NEEDS REVIEW','diagnostic compiler only: independently source-approved directives/material inventory not on record',kind='declared'))
         return F
