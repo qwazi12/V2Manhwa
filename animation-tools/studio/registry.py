@@ -17,7 +17,7 @@ name. Change any of those files and the receipt no longer holds. A rule whose co
 What this does not prove: that a test which ran really exercises its rule (a person still reads the tests), or that a receipt was not typed by hand:
 receipts are plain files, and whoever can write into out/receipts can forge one. In a real project the runner's own record of the gates it ran
 in this process is asked for as well (obligations.findings_from_run)."""
-import ast, dis, hashlib, importlib, importlib.util, json, os, platform, re, subprocess, sys, types
+import ast, bisect, dis, hashlib, io, importlib, importlib.util, json, os, platform, re, subprocess, sys, types
 from pathlib import Path
 from functools import lru_cache
 R = Path(__file__).resolve().parent.parent
@@ -1036,6 +1036,79 @@ def test_exists(ref, suites=SUITES, _cache={}):
     return f'{ref}: no such test in {suites[suite]}'
 
 
+class StaticTestIndex:
+    """One validation's test-source facts only, never verdicts/receipts.
+
+    Exact name/prefix semantics match test_exists(). Every positive and
+    missing suite path is independently rechecked at the end of validation.
+    """
+    def __init__(self,root=None,suites=None):
+        self.root=Path(R if root is None else root)
+        self.suites=dict(SUITES if suites is None else suites)
+        self.files={}
+        self.matches={}
+
+    @staticmethod
+    def stamp(path):
+        s=path.stat()
+        return (s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+
+    @staticmethod
+    def contains(texts,want):
+        i=bisect.bisect_left(texts,want)
+        while i<len(texts) and texts[i].startswith(want):
+            text=texts[i]
+            if len(text)==len(want) or not re.match(r'[\w-]',text[len(want)]):
+                return True
+            i+=1
+        return False
+
+    def source(self,path):
+        if path not in self.files:
+            if not path.is_file():
+                self.files[path]=(None,None,None)
+            else:
+                stamp=self.stamp(path)
+                raw=path.read_bytes()
+                # Match Path.read_text's decoding and universal newline semantics.
+                text=io.TextIOWrapper(io.BytesIO(raw)).read()
+                if self.stamp(path)!=stamp:
+                    raise ValueError(f'test suite changed while reading: {path}')
+                tree=list(ast.walk(ast.parse(text)))
+                texts=sorted(set([n.value.lower() for n in tree if isinstance(n,ast.Constant) and isinstance(n.value,str)]+[n.name.lower() for n in tree if isinstance(n,ast.FunctionDef)]))
+                self.files[path]=(stamp,hashlib.sha256(raw).hexdigest(),texts)
+        return self.files[path]
+
+    def one(self,ref):
+        suite,_,name=str(ref).partition('#')[0].partition(':')
+        if suite not in self.suites:return f'{ref}: no such suite'
+        path=self.root/self.suites[suite]
+        _,digest,texts=self.source(path)
+        if digest is None:return f'{ref}: {self.suites[suite]} does not exist'
+        key=(path,name.lower())
+        if key not in self.matches:
+            wants={name.lower(),name.lower().replace('_',' ')}
+            self.matches[key]=bool(name and any(self.contains(texts,w) for w in wants))
+        return '' if self.matches[key] else f'{ref}: no such test in {self.suites[suite]}'
+
+    def own(self,name):
+        name=str(name)
+        # Preserve original suite eligibility, including missing-path
+        # classification. Read each distinct suite only once.
+        hits=[self.one(f'{s}:{name}') for s in self.suites if s.startswith('f')]
+        return '' if any(t=='' for t in hits) else f'{name}: no regress/f*.py suite contains it'
+
+    def verify(self):
+        for p,(stamp,digest,_) in self.files.items():
+            if stamp is None:
+                if p.is_file():raise ValueError(f'test suite appeared during validation: {p}')
+            else:
+                if not p.is_file() or self.stamp(p)!=stamp:
+                    raise ValueError(f'test suite changed during validation: {p}')
+                actual=hashlib.sha256(p.read_bytes()).hexdigest()
+                if actual!=digest or self.stamp(p)!=stamp:
+                    raise ValueError(f'test suite changed during validation: {p}')
+
 def checker_problem(row, _cache={}):
     file, _, func = str(row.get('checker') or '').partition(':')
     if not file:
@@ -1053,7 +1126,7 @@ def checker_problem(row, _cache={}):
     return ''
 
 
-def gaps(row, wires, receipts, now):
+def gaps(row, wires, receipts, now, test_index=None):
     """[(code, detail)] of one rule"""
     out = []
     missing = [f for f in FIELDS if f not in ('controls', 'faults') and row.get(f) in (None, '', [])]
@@ -1068,7 +1141,7 @@ def gaps(row, wires, receipts, now):
     for field, code in (('controls', 'NO CONTROL'), ('faults', 'NO FAULT')):
         refs = row.get(field) or []
         refs = [refs] if isinstance(refs, str) else list(refs)
-        dead = [test_exists(x) for x in refs] if row.get('legacy') or all(':' in str(x) for x in refs) else [own_test(row, x) for x in refs]
+        dead = [(test_index.one(x) if test_index is not None else test_exists(x)) for x in refs] if row.get('legacy') or all(':' in str(x) for x in refs) else [(test_index.own(x) if test_index is not None else own_test(row,x)) for x in refs]
         dead = [d for d in dead if d]
         if not refs:
             out.append((code, 'none named'))
@@ -1103,6 +1176,7 @@ def validate(rules, wires=None, extra=(), receipts=None, now=None):
     receipts = read_receipts(RECEIPTS if receipts is None else receipts)
     now = Digests() if now is None else now
     out = list(extra)
+    test_index=StaticTestIndex()
     if not rules:
         out.append(finding('EMPTY', 'registry', 'at least one rule', 'the registry holds no rules'))
     seen = {}
@@ -1112,8 +1186,9 @@ def validate(rules, wires=None, extra=(), receipts=None, now=None):
         if len(rows) > 1:
             out.append(finding('DUPLICATE ID', id, 'one meaning for one id', f"{len(rows)} rules: " + '; '.join(str(r.get('purpose')) for r in rows)))
     for row in rules:
-        for code, detail in gaps(row, wires, receipts, now):
+        for code, detail in gaps(row, wires, receipts, now, test_index):
             out.append(finding(code, row.get('id'), 'a rule with a checker, a control, a fault case and a route from the runner', detail))
+    test_index.verify()
     return out
 
 

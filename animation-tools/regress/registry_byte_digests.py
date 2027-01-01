@@ -40,4 +40,31 @@ class Tests(unittest.TestCase):
             self.assertEqual(x,{('fixture.py','route'),('a/one.py','*')})
             self.assertEqual(y,{('fixture.py','route'),('b/two.py','*')})
             self.assertEqual(r.call_count,1)
+    def test_static_test_index_matches_original_unicode_prefix_and_missing(self):
+        a=self.r/'pkg/a.py'
+        a.write_text('def test_α():pass\n"some words: label"\n"some other words-extra"\n"prefix—value"\n"prefix_name"\n"prefix-extra"\n')
+        suites={'f':'pkg/a.py','f2':'pkg/missing.py','other':'pkg/b.py'}
+        with patch.object(REG,'R',self.r):
+            idx=REG.StaticTestIndex(self.r,suites)
+            for ref in ('f:test_α','f:test_','f:some_words','f:some other words','f:prefix','f:prefix_name','f:wrong','f:', 'f2:wrong','not:named','f:some words#note'):
+                self.assertEqual(idx.one(ref),REG.test_exists(ref,suites))
+            with patch.object(REG,'SUITES',suites):
+                # Existing own_test default test_exists captures canonical suites,
+                # so use independently explicit original per-suite matcher.
+                for name in ('test_α','some_words','prefix','wrong'):
+                    found=any(not REG.test_exists(k+':'+name,suites) for k in suites if k.startswith('f'))
+                    self.assertEqual(idx.own(name)=='',found)
+            idx.verify()
+    def test_static_test_index_rejects_reverted_source_and_appearing_suite(self):
+        a=self.r/'pkg/a.py';a.write_text('def test_control():pass\n')
+        idx=REG.StaticTestIndex(self.r,{'f':'pkg/a.py','f2':'pkg/new.py'})
+        self.assertEqual(idx.one('f:test_control'),'');self.assertNotEqual(idx.one('f2:test_control'),'')
+        st=a.stat();a.write_text('def test_changed():pass\n');a.write_text('def test_control():pass\n')
+        os.utime(a,ns=(st.st_atime_ns,st.st_mtime_ns))
+        with self.assertRaises(ValueError):idx.verify()
+        fresh=REG.StaticTestIndex(self.r,{'f':'pkg/a.py','f2':'pkg/new.py'})
+        fresh.one('f:test_control');fresh.one('f2:test_control');(self.r/'pkg/new.py').write_text('def test_control():pass\n')
+        with self.assertRaises(ValueError):fresh.verify()
+        latest=REG.StaticTestIndex(self.r,{'f':'pkg/a.py','f2':'pkg/new.py'})
+        self.assertEqual(latest.one('f2:test_control'),'');latest.verify()
 if __name__=='__main__':unittest.main(verbosity=2)
