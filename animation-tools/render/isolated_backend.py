@@ -10,11 +10,11 @@ sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'render')]
 from manifest import Manifest
 from render import raster_provenance as RPV,proof_on_record as P,request as RQ
 from finish import production_cels as PC
-RULES='bloodshot-isolated-backend-2'
+RULES='bloodshot-isolated-backend-3'
 EXE_KIND='bloodshot-executable'
 KIND='bloodshot-backend'
 REVIEW='bloodshot-isolation';OWNER='bloodshot-execute'
-REVIEW_RULE='bloodshot-isolation-1';OWNER_RULE='bloodshot-execute-1'
+REVIEW_RULE='bloodshot-isolation-2';OWNER_RULE='bloodshot-execute-1'
 SANDBOX=Path('/usr/bin/sandbox-exec')
 SYSTEM_READS=('/System/Library','/usr/lib')
 CHECKS=('exact_executable','job_read_only','host_home_denied','outside_write_denied','network_denied','fork_denied','private_home_cwd','process_reaped')
@@ -110,10 +110,12 @@ def authorize(c):
     PC.approved(c,m,[c.id])
     # M0 verifies signed exact reviewer/owner; additionally forbid one key
     # signing both actual isolation and permission as an independent review.
-    v=m.verdict(c.id,REVIEW,REVIEW_RULE);o=m.verdict(c.id,OWNER,OWNER_RULE)
+    from studio.art_terminal_verifier import signed
+    from studio import source_review_identity as SRI
+    v=signed(m,rec[c.id][1],REVIEW,REVIEW_RULE,'reviewer');o=signed(m,rec[c.id][1],OWNER,OWNER_RULE,'owner')
     from render import backend_qualification as BQ
     _,independent_reviewer=BQ.require_current(m,c,rec,d['runtime_observation']['id'],d['executable'])
-    need(v and o and v['verdict']==o['verdict']=='PASS' and v.get('key_id') and o.get('key_id') and v.get('key_id')!=o.get('key_id') and independent_reviewer!=o.get('key_id'),'independent current runtime reviewer and owner backend permission required')
+    SRI.apart(v['key_id'],o['key_id']);SRI.apart(independent_reviewer,o['key_id'])
     return m,rec,d,exe
 
 def copied_tree(job):

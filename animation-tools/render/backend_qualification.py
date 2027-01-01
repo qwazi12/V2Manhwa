@@ -15,7 +15,7 @@ from render import isolated_backend as IB,raster_provenance as RPV,proof_on_reco
 from world import background_gate as G
 from motion import worker as MW
 from studio import media_authority as MA,signer as SG
-RULES='bloodshot-runtime-qualification-1';KIND='bloodshot-runtime-observation';WORKER='render/backend_qualification.py'
+RULES='bloodshot-runtime-qualification-2';KIND='bloodshot-runtime-observation';WORKER='render/backend_qualification.py'
 MODE=IB.KIND;OUT='bloodshot-backend.json';ROLES=['renderrequest','bloodshotlayers',IB.EXE_KIND,KIND]
 # Only shipped, experimentally validated independent local verifier
 # identities can be enrolled. No arbitrary caller callbacks or mock entries.
@@ -40,7 +40,7 @@ def pin(a):return PC.pin(a)
 def transport_hash():
     # Includes the actual scene writer, fixed command/profile implementation,
     # process supervisor and current owner source/scope authority.
-    names=('render/isolated_backend.py',WORKER,'render/worker.py','render/candidate_coordinator.py','render/bloodshot_scene.py','studio/media_authority.py','studio/manifest.py')
+    names=('render/isolated_backend.py',WORKER,'render/worker.py','render/candidate_coordinator.py','render/bloodshot_scene.py','studio/media_authority.py','studio/manifest.py','studio/source_review_identity.py','studio/art_terminal_verifier.py')
     base=Path(__file__).resolve().parents[1]
     return PC.digest([[n,P.sha(P.safe_bytes(base/n,P.MAX_JSON))] for n in names])
 
@@ -66,7 +66,9 @@ def facts(m,d):
 
 def independent(m,d,artifact):
     sig=d['reviewer'];want=facts(m,d);PC.wait(isinstance(sig,dict),'independent runtime reviewer missing')
-    need(set(sig)==set(SG.FORM)|{'sig'} and all(sig.get(k)==v for k,v in want.items() if k not in ('signer','key_id','event','time')) and not SG.counts({k:sig[k] for k in SG.FORM},sig['sig'],m.trust,'reviewer',m.ledger()),'untrusted current independent runtime probe review')
+    need(set(sig)==set(SG.FORM)|{'sig'} and all(sig.get(k)==v for k,v in want.items() if k not in ('signer','key_id','event','time')),'untrusted current independent runtime probe review')
+    from studio import source_review_identity as SRI
+    reviewer=SRI.role(m,sig,'reviewer')
     v=CAPABILITIES.get(d['capability']);PC.wait(v is not None,'actual independent local runtime verifier not enrolled')
     need(v==dict(verifier=d['verifier'],host=d['host'],executable_sha256=d['executable']['sha256'],sandbox_sha256=d['sandbox_sha256'],policy_sha256=d['policy_sha256'],transport_sha256=d['transport_sha256']),'foreign runtime verifier capability or local implementation')
     # A detached signed transcript or a caller-claimed PASS cannot create
@@ -74,7 +76,7 @@ def independent(m,d,artifact):
     # actually observed these exact probes, recorded under this manifest.
     key=(str(Path(m.path).resolve()),artifact['sha256'])
     PC.wait(_OBSERVED.get(key)==PC.digest(d),'actual independently observed runtime isolation not witnessed in this coordinator')
-    return sig['key_id']
+    return reviewer
 
 def given(c):
     m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
@@ -125,4 +127,4 @@ def stage(m,root,project,ids,guards,output,o,*,mode,approved_media=False):
     CW.snapshot_same(live,c,rec,ids,guards);MA.active(MODE);need(P.sha(f.read_bytes())==P.sha(raw),'backend metadata changed')
     return dict(format=RULES,mode=MODE,output=o|{'sha256':P.sha(raw)},selected=[pin(rec[i][1]) for i in ids],guards=[pin(rec[i][1]) for i in guards],production_eligible=False,authority='INDEPENDENT_RUNTIME_BOUND_BACKEND_METADATA_ONLY')
 
-REGISTRY=[dict(id='BRQ-01',family='render',department='render',purpose='actual independent current local fixed isolation qualification',applies_to=['studio'],checker=WORKER+':gate',inputs=[KIND,IB.EXE_KIND],unit='backend',tolerance='exact registered host/executable/tool/transport and independent probe witness',tolerance_source='actual independently observed local isolation verifier, not renderer output or signed claims',severity='blocking',controls=[],note='No actual independent real local runtime verifier enrolled',faults=['backend_qualification:test_no_live_enrollment','backend_qualification:test_wrong_probe'])]
+REGISTRY=[dict(id='BRQ-01',family='render',department='render',purpose='actual independent current local fixed isolation qualification',applies_to=['studio'],checker=WORKER+':gate',inputs=[KIND,IB.EXE_KIND],unit='backend',tolerance='exact registered host/executable/tool/transport and independent probe witness',tolerance_source='actual independently observed local isolation verifier, not renderer output or signed claims',severity='blocking',controls=[],note='No actual independent real local runtime verifier enrolled',faults=['backend_qualification:test_no_live_enrollment','backend_qualification:test_wrong_probe','optical_review_identity:test_actual_runtime_still_unenrolled'])]

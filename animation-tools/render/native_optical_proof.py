@@ -14,7 +14,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from render import native_optical_consumer as C,native_optical_recipe as R,raster_provenance as RPV
 from world import background_plan as B,background_gate as G
 from studio import media_authority as MA
-RULES='native-optical-proof-1';INTENT='native-optical-observation-intent'
+RULES='native-optical-proof-2';INTENT='native-optical-observation-intent'
 STYLE=C.STYLE_PROOF;RECEIVER=C.RECEIVER_PROOF
 MODES=(STYLE,RECEIVER)
 STYLE_RULE='NOP-STYLE-01';RECEIVER_RULE='NOP-RECEIVER-01';INTENT_RULE='NOP-INTENT-01'
@@ -45,12 +45,13 @@ def facts(project,d,a,role):
     return SG.facts(action='review-independent-optical-source',project=project,artifact=a['id'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],gate=d['mode']+'-'+role,rule=STYLE_RULE if d['mode']==STYLE else RECEIVER_RULE,rule_version=RULES,entity=a['id'],unit='optical-source-observation',units=[r['unit'] for r in d['observations']],decision='PASS',evidence=B.digest({k:v for k,v in d.items() if k not in ('owner','reviewer')}))
 
 def signatures(m,d,a):
+    from studio import source_review_identity as SRI
     ids=[]
     for role in ('owner','reviewer'):
         s=d[role];want=facts(m.project,d,a,role)
-        need(all(s.get(k)==v for k,v in want.items() if k not in ('signer','key_id','event','time')) and not SG.counts({k:s[k] for k in SG.FORM},s['sig'],m.trust,role,m.ledger()),'untrusted/stale external optical '+role+' review')
-        ids.append(s['key_id'])
-    need(ids[0]!=ids[1],'independent owner and reviewer required')
+        need(all(s.get(k)==v for k,v in want.items() if k not in ('signer','key_id','event','time')),'untrusted/stale external optical '+role+' review')
+        ids.append(SRI.role(m,s,role))
+    SRI.apart(ids[1],ids[0])
 
 def obligations(mode,recipe,gd,style,ed,package,actors,source_pins,receiver_picture=None):
     """Exact numeric observation work list. Expected fields are not measured
@@ -194,6 +195,6 @@ def gate_for(c,mode,rule):
 def style_gate(c):return gate_for(c,STYLE,STYLE_RULE)
 def receiver_gate(c):return gate_for(c,RECEIVER,RECEIVER_RULE)
 REGISTRY=[
- dict(id=INTENT_RULE,token='INTENT_RULE',family='world',department='effects',purpose='external optical observation source and signature structure only',applies_to=['environment','material'],checker='render/native_optical_proof.py:intent_gate',inputs=[INTENT],unit='environment-frame',tolerance='exact typed structured claims; no signature/actual observation credit',tolerance_source='external optical evidence format',severity='blocking',controls=['native_optical_proof:test_signature_content'],faults=['native_optical_proof:test_wrong_source_or_measurement']),
+ dict(id=INTENT_RULE,token='INTENT_RULE',family='world',department='effects',purpose='external optical observation source and signature structure only',applies_to=['environment','material'],checker='render/native_optical_proof.py:intent_gate',inputs=[INTENT],unit='environment-frame',tolerance='exact typed structured claims; no signature/actual observation credit',tolerance_source='external optical evidence format',severity='blocking',controls=['native_optical_proof:test_signature_content','optical_review_identity:test_native_optical_roles'],faults=['native_optical_proof:test_wrong_source_or_measurement']),
  dict(id=STYLE_RULE,token='STYLE_RULE',family='world',department='effects',purpose='independent source optical style/material evidence; missing observer held',applies_to=['environment','material'],checker='render/native_optical_proof.py:style_gate',inputs=[STYLE,INTENT,R.KIND],unit='environment-frame',tolerance='exact source style observation, actual enrolled outcome and independent signatures',tolerance_source='source-bound external calibrated observation',severity='blocking',controls=['native_optical_proof:test_style_units'],faults=['native_optical_proof:test_wrong_source_or_measurement','native_optical_proof:test_registered_scope_hold']),
  dict(id=RECEIVER_RULE,token='RECEIVER_RULE',family='world',department='effects',purpose='independent complete receiver reconstruction and metric actor occlusion evidence',applies_to=['environment','frame','character'],checker='render/native_optical_proof.py:receiver_gate',inputs=[RECEIVER,INTENT,R.KIND],unit='environment-frame',tolerance='exact source art, metric whole receiver and actor coverage; no hidden underpaint waiver',tolerance_source='source-bound independent optical receiver observation',severity='blocking',controls=['native_optical_proof:test_receiver_obligations'],faults=['native_optical_proof:test_wrong_source_or_measurement','native_optical_proof:test_registered_scope_hold'])]

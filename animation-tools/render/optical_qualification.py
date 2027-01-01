@@ -23,8 +23,8 @@ REVIEW='production-optical-independent-review'
 RULE='POQ-01';HOLD='POQ-02'
 PATH='production-optical-qualification.json'
 CAPABILITIES=MappingProxyType({
-    SOURCE:dict(gate='independent-optical-production-source',version='production-optical-upstream-1',rule='POS-SOURCE',checker='render/optical_production.py',owner_gate='production-optical-source-owner',reviewer_gate='production-optical-source-reviewer'),
-    EXECUTION:dict(gate='independent-optical-production-execution',version='production-optical-upstream-1',rule='POS-EXEC',checker='render/optical_production.py',owner_gate='production-optical-execution-owner',reviewer_gate='production-optical-execution-reviewer'),
+    SOURCE:dict(gate='independent-optical-production-source',version='production-optical-upstream-2',rule='POS-SOURCE',checker='render/optical_production.py',owner_gate='production-optical-source-owner',reviewer_gate='production-optical-source-reviewer'),
+    EXECUTION:dict(gate='independent-optical-production-execution',version='production-optical-upstream-2',rule='POS-EXEC',checker='render/optical_production.py',owner_gate='production-optical-execution-owner',reviewer_gate='production-optical-execution-reviewer'),
     REVIEW:dict(gate='independent-optical-production-review',version='production-optical-review-1',rule='POR-REVIEW',checker='render/optical_review.py',owner_gate='production-optical-final-owner',reviewer_gate='production-optical-final-reviewer'),
 })
 need=PC.need
@@ -120,7 +120,8 @@ def prepare(m,root,project,selected,guards,o):
     return live,rec,doc
 
 def verify_capabilities(m,rec,ids,doc):
-    from studio import gateset as G,policy as P
+    from studio import gateset as G,policy as P,source_review_identity as SRI
+    from studio.art_terminal_verifier import signed
     for i,k in zip(ids,(SOURCE,EXECUTION,REVIEW)):
         a=rec[i][1];e=CAPABILITIES.get(k)
         PC.wait(e is not None,'actual independent '+k+' capability not enrolled')
@@ -131,8 +132,8 @@ def verify_capabilities(m,rec,ids,doc):
             g=e[field];rv=gates.get(g)
             PC.wait(rv and rv!='not-built' and humans.get(g)==role,'independent production '+role+' approval route unavailable')
             v=m.verdict(i,g,rv);PC.wait(v and v.get('verdict')=='PASS' and v.get('key_id'),'exact current signed production '+role+' review missing')
-            signers.append(v['key_id'])
-        need(len(set(signers))==2,'independent production owner/reviewer keys required')
+            signers.append(signed(m,a,g,rv,role)['key_id'])
+        SRI.apart(signers[1],signers[0])
         rr=G.witness_rows(m,i,a['version'],a['fp'],e['gate'],e['version'])
         PC.wait(rr and all(x['verdict']=='PASS' for x in rr),'actual current independent capability witness absent or incomplete')
         hits=[x for x in rr if x['rule']==e['rule'] and x.get('evidence',{}).get('checker')==e['checker'] and x['evidence'].get('kind')=='measured']
@@ -162,5 +163,5 @@ def gate(c):
     except (PC.Hold,MA.Refused) as e:return [finding(HOLD,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [finding(RULE,'FAIL',str(e)[:300])]
 REGISTRY=[
- dict(id=RULE,token='RULE',family='render',department='render',purpose='exact approved-only production optical source, execution and independent review',applies_to=['studio','frame'],checker='render/optical_qualification.py:gate',inputs=[KIND,SOURCE,EXECUTION,REVIEW],unit='candidate-execution',tolerance='no draft ancestry or missing/wrong independent scope or decoded pixel evidence',tolerance_source='approved current source and independent final frame/sequence review',severity='blocking',controls=['optical_qualification:test_complete_join'],faults=['optical_qualification:test_bad_join','optical_qualification:test_draft_ancestry']),
+ dict(id=RULE,token='RULE',family='render',department='render',purpose='exact approved-only production optical source, execution and independent review',applies_to=['studio','frame'],checker='render/optical_qualification.py:gate',inputs=[KIND,SOURCE,EXECUTION,REVIEW],unit='candidate-execution',tolerance='no draft ancestry or missing/wrong independent scope or decoded pixel evidence',tolerance_source='approved current source and independent final frame/sequence review',severity='blocking',controls=['optical_qualification:test_complete_join'],faults=['optical_qualification:test_bad_join','optical_qualification:test_draft_ancestry','optical_review_identity:test_registered_production_review_owner_not_reviewer']),
  dict(id=HOLD,token='HOLD',family='render',department='render',purpose='production optical executor, independent final review and mux integration must be enrolled',applies_to=['studio'],checker='render/optical_qualification.py:gate',inputs=[KIND],unit='candidate-execution',tolerance='actual independent capability never assumed',tolerance_source='registered production evidence gates',severity='blocking',controls=['optical_qualification:test_complete_join'],faults=['optical_qualification:test_no_scope'])]

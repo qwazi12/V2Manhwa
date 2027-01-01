@@ -12,7 +12,7 @@ from render import optical_successor as O, worker as RW
 from finish import production_cels as PC,production_cel_worker as CW
 from studio import media_authority as MA
 from world import background_plan as B
-RULES='optical-candidate-1'
+RULES='optical-candidate-2'
 MODE='optical-candidate'
 KIND='optical-render-candidate'
 PATH='optical-candidate/render-candidate.json'
@@ -120,15 +120,15 @@ def backend_shape(d,refs):
     need(isinstance(d['capability'],str) and d['capability'],'missing optical runtime capability')
 
 def authorize_backend(m,a,d,refs,exe):
-    from studio import signer as SG
+    from studio import signer as SG,source_review_identity as SRI
     backend_shape(d,refs);need(a['kind']==BACKEND and not a.get('draft'),'wrong backend intent role')
     signers=[]
     for role in ('owner','reviewer'):
         s=d[role];w=backend_facts(m,a,d,role)
         PC.wait(isinstance(s,dict),'missing independent isolation signature')
-        need(set(s)==set(SG.FORM)|{'sig'} and all(s.get(k)==v for k,v in w.items() if k not in ('signer','key_id','event','time')) and not SG.counts({k:s[k] for k in SG.FORM},s['sig'],m.trust,role,m.ledger()),'foreign or stale optical isolation signature')
-        signers.append(s['key_id'])
-    need(len(set(signers))==2,'independent owner/reviewer required')
+        need(set(s)==set(SG.FORM)|{'sig'} and all(s.get(k)==v for k,v in w.items() if k not in ('signer','key_id','event','time')),'foreign or stale optical isolation signature')
+        signers.append(SRI.role(m,s,role))
+    SRI.apart(signers[1],signers[0])
     # A signed declaration is not enrollment. Code-owned independent actual
     # runtime evidence (same executable, OS, sandbox/profile and test outcome)
     # must be enrolled by the studio, never supplied by project or fixture.
@@ -261,9 +261,9 @@ def gate(c):
         return [finding(RULE,'PASS','current isolated runtime and exact decoded private optical frames witnessed'),finding(HOLD,'NEEDS REVIEW','independent final sequence observer and production source approvals remain held')]
     except (PC.Hold,MA.Refused) as e:return [finding(HOLD,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [finding(RULE,'FAIL',str(e)[:300])]
-REGISTRY=[dict(id=HOLD,token='HOLD',family='render',department='render',purpose='independent optical candidate runtime, exact output readback and final sequence approval remain held',applies_to=['studio','frame'],checker='render/optical_candidate.py:gate',inputs=[KIND,O.KIND],unit='candidate-execution',tolerance='no detached receipts, no fixed painter replay or production promotion',tolerance_source='current independent optical source, isolated backend and final observer',severity='blocking',controls=['optical_candidate:test_complete_receipt'],faults=['optical_candidate:test_bad_receipt','optical_candidate:test_no_scope'])]
+REGISTRY=[dict(id=HOLD,token='HOLD',family='render',department='render',purpose='independent optical candidate runtime, exact output readback and final sequence approval remain held',applies_to=['studio','frame'],checker='render/optical_candidate.py:gate',inputs=[KIND,O.KIND],unit='candidate-execution',tolerance='no detached receipts, no fixed painter replay or production promotion',tolerance_source='current independent optical source, isolated backend and final observer',severity='blocking',controls=['optical_candidate:test_complete_receipt'],faults=['optical_candidate:test_bad_receipt','optical_candidate:test_no_scope','optical_review_identity:test_private_optical_backend_owner_not_reviewer'])]
 
-REGISTRY.append(dict(id=RULE,token='RULE',family='render',department='render',purpose='actual isolated optical runtime and exact decoded source-equivalent private result',applies_to=['studio','frame'],checker='render/optical_candidate.py:gate',inputs=[KIND,O.KIND,BACKEND],unit='candidate-execution',tolerance='exact source and CLI receipt with independent readback',tolerance_source='signed isolated backend and current source per-frame witnesses',severity='blocking',controls=['optical_candidate:test_complete_receipt'],faults=['optical_candidate:test_bad_receipt','optical_candidate:test_no_scope']))
+REGISTRY.append(dict(id=RULE,token='RULE',family='render',department='render',purpose='actual isolated optical runtime and exact decoded source-equivalent private result',applies_to=['studio','frame'],checker='render/optical_candidate.py:gate',inputs=[KIND,O.KIND,BACKEND],unit='candidate-execution',tolerance='exact source and CLI receipt with independent readback',tolerance_source='signed isolated backend and current source per-frame witnesses',severity='blocking',controls=['optical_candidate:test_complete_receipt'],faults=['optical_candidate:test_bad_receipt','optical_candidate:test_no_scope','optical_review_identity:test_private_optical_backend_owner_not_reviewer']))
 
 def backend_gate(c):
     a=c.m.d['artifacts'][c.id]

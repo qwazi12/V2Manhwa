@@ -29,7 +29,7 @@ class T(unittest.TestCase):
     def test_no_live_enrollment(self):
         d,t=fake();m=SimpleNamespace(project='fixture',trust=None,ledger=lambda:None)
         sig={k:v for k,v in B.facts(m,d).items()};sig['sig']='fixture';d['reviewer']=sig
-        with patch.object(B.SG,'counts',return_value=''):
+        with patch.object(B.SG,'counts',return_value=''),patch.object(B.SG,'verify',return_value='reviewer'):
             with self.assertRaises(B.PC.Hold):B.independent(m,d,{'sha256':H})
         self.assertFalse(B.CAPABILITIES);self.assertFalse(B._OBSERVED)
     def test_no_scope_before_access(self):

@@ -14,7 +14,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from render import optical_qualification as Q,optical_candidate as OC,isolated_backend as IB,worker as RW,ranked_candidate as RC,raster_provenance as RPV,native_occlusion_record as N,proof_on_record as P,bloodshot_scene as BS
 from world import background_plan as B
 from studio import media_authority as MA,signer as SG,observer as OB
-RULES='production-optical-upstream-1'
+RULES='production-optical-upstream-2'
 RAW='production-optical-source-frame'
 DELIVERY='production-optical-source-delivery'
 INTENT='production-optical-frame-attestation'
@@ -50,13 +50,14 @@ def observation_facts(m,d,role):
     a=d['raw']
     return SG.facts(action='production-optical-source-frame-review',project=m.project,artifact=a['id'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],gate='production-optical-source-'+role,rule='POS-FRAME',rule_version=RULES,entity=a['id'],unit='native-optical-source-frame',units=sorted(Q.SOURCE_UNITS),decision='PASS',evidence=B.digest({k:v for k,v in d.items() if k not in ('owner','reviewer')}))
 def signatures(m,d,facts):
+    from studio import source_review_identity as SRI
     keys=[]
     for role in ('owner','reviewer'):
         x=d[role];want=facts(m,d,role)
         PC.wait(isinstance(x,dict),'missing independent optical '+role+' signature')
-        need(set(x)==set(SG.FORM)|{'sig'} and all(x.get(k)==v for k,v in want.items() if k not in ('signer','key_id','event','time')) and not SG.counts({k:x[k] for k in SG.FORM},x['sig'],m.trust,role,m.ledger()),'untrusted/stale signed optical source review')
-        keys.append(x['key_id'])
-    need(len(set(keys))==2,'independent optical owner/reviewer keys required')
+        need(set(x)==set(SG.FORM)|{'sig'} and all(x.get(k)==v for k,v in want.items() if k not in ('signer','key_id','event','time')),'untrusted/stale signed optical source review')
+        keys.append(SRI.role(m,x,role))
+    SRI.apart(keys[1],keys[0])
 
 def source_shape(d,clock,request,baseline,plan,shots,world,occlusion,raw,scope,decoded):
     PC.keys(d,'format request baseline plan shots world occlusion raw clock frame_scope_sha256 baseline_frame_sha256 approved_frame_sha256 source_evidence capability observer owner reviewer authority','independent approved optical frame attestation')
@@ -340,4 +341,4 @@ def input_gate(c):
             d=RPV.jd(rec,c.id);need(d.get('format')==a['kind']+'-1','wrong typed optical intent format')
     except (Exception,SystemExit) as e:v,msg='FAIL',str(e)[:300]
     return [dict(rule='POS-INPUT',verdict=v,entity=c.id,shot='all',frames=None,unit='candidate-execution',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='typed source supplied identity only',evidence=dict(kind='measured',checker='render/optical_production.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
-REGISTRY=[dict(id=r,token=r,family='render',department='render',purpose='exact approved-only optical evidence and output, independent actual capability mandatory',applies_to=['studio','frame'],checker='render/optical_production.py:'+f,inputs=k,unit='candidate-execution',tolerance='exact source observation, native scope, independent execution/readback',tolerance_source='current approved native source and isolated renderer',severity='blocking',controls=['optical_production:test_source_shape','optical_production:test_execution_contract'],faults=['optical_production:test_bad_source','optical_production:test_no_scope']) for r,f,k in [('POS-INPUT','input_gate',[DELIVERY,INTENT,BACKEND]),('POS-RAW','raw_gate',[RAW,DELIVERY]),('POS-SOURCE','gate',[SOURCE,RAW,INTENT]),('POS-EXEC','gate',[EXECUTION,SOURCE,BACKEND])]]
+REGISTRY=[dict(id=r,token=r,family='render',department='render',purpose='exact approved-only optical evidence and output, independent actual capability mandatory',applies_to=['studio','frame'],checker='render/optical_production.py:'+f,inputs=k,unit='candidate-execution',tolerance='exact source observation, native scope, independent execution/readback',tolerance_source='current approved native source and isolated renderer',severity='blocking',controls=['optical_production:test_source_shape','optical_production:test_execution_contract'],faults=['optical_production:test_bad_source','optical_production:test_no_scope','optical_review_identity:test_optical_physical_and_pose_roles']) for r,f,k in [('POS-INPUT','input_gate',[DELIVERY,INTENT,BACKEND]),('POS-RAW','raw_gate',[RAW,DELIVERY]),('POS-SOURCE','gate',[SOURCE,RAW,INTENT]),('POS-EXEC','gate',[EXECUTION,SOURCE,BACKEND])]]

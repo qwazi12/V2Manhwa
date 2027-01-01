@@ -48,7 +48,7 @@ class Test(unittest.TestCase):
             with self.assertRaises(PC.Invalid):N.signatures(m,d,a)
     def test_registered_scope_hold(self):
         from manifest import Manifest
-        from studio import gateset as G,policy as P
+        from studio import run as RUN,gateset as G,policy as P
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp);m=Manifest(p/'manifest.json',project='fixture')
