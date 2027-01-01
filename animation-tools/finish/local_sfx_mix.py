@@ -29,6 +29,10 @@ def entries(m,ids):
 def ids(m,i):return [r['id'] for r in m.d['artifacts'][i]['parents']]
 def doc(m,i):return json.loads(SM.read(m.file(i),m.d['artifacts'][i]['sha256']))
 def live_catalog(m,bid):
+    from finish import reviewed_sound as RS
+    if m.d['artifacts'][bid]['kind']==RS.KIND:
+        sel,req,rev=RS.picks(m,ids(m,bid));D=RS.derive(m,sel,req,rev)
+        need(A.W.canon(D)==A.W.canon(doc(m,bid)),'reviewed successor differs from live independent replay');return D,D['editorial'],bid
     need(m.d['artifacts'][bid]['kind']==A.KIND,'wrong selected local asset bindings kind')
     D=A.selected(entries(m,ids(m,bid)));need(A.W.canon(D)==A.W.canon(doc(m,bid)),'catalog changed or forged')
     es=[i for i,x in D['parents'].items() if x['kind']=='sound-editorial'];need(len(es)==1,'missing exact editorial parent')
@@ -46,6 +50,8 @@ def review_facts(m,bid,D,kind,r):
 def authorization(m,bid,D,reviews):
     need(m.source_ok(),'current exact owner source permission missing')
     known={r['id'] for r in m.d['source']['scope']['inputs']};required={i for i,x in D['parents'].items() if x['kind'] in ('local-sfx-source','data')}
+    if D.get('format')=='reviewed-local-sfx-binding-1':
+        required={D['request']['id']}|{i for a in D['catalog'] for i in (a['blob']['id'],a['rights']['id'],a['rights_record']['proof']['id'])}
     need(required<=known,'local source/rights/request absent from signed source scope')
     # A descendant assignment signature cannot approve its source ancestor.
     # Each catalog asset must have current exact prior documentary and
@@ -67,7 +73,8 @@ def authorization(m,bid,D,reviews):
     need(principals['rights']!=principals['listening'] and keys['rights']!=keys['listening'],'independent rights/listening principals required')
 
 def plan_data(D,ed):
-    need(D['format']==A.FORMAT and D['authority']=='LOCAL_BYTES_AND_EDITORIAL_CANDIDATES_ONLY','wrong current local asset binding')
+    from finish import reviewed_sound as RS
+    need((D['format'],D['authority']) in ((A.FORMAT,'LOCAL_BYTES_AND_EDITORIAL_CANDIDATES_ONLY'),(RS.FORMAT,'REVIEWED_LOCAL_SOURCE_EDITORIAL_BINDING_ONLY')),'wrong current local asset binding')
     need(D['samples_per_channel']==ed['samples_per_channel'] and D['sample_rate']==ed['sample_rate']==48000 and D['rates']==ed['rates']==[24,48,60],'foreign 48k clock')
     N=D['samples_per_channel'];need(type(N) is int and 0<N<=MAX_N,'invalid bounded film clock')
     cs=WG.rows(ed,'cues');assets=WG.rows(D,'catalog')
@@ -137,7 +144,7 @@ def _voice(m,ed,N):
 
 def selected(m,plan_id):
     members=ids(m,plan_id);need(len(members)==3,'mix plan requires exact binding and two review parents')
-    b=[i for i in members if m.d['artifacts'][i]['kind']==A.KIND];need(len(b)==1,'missing exact binding parent');bid=b[0]
+    b=[i for i in members if m.d['artifacts'][i]['kind'] in (A.KIND,'reviewed-sfx-binding')];need(len(b)==1,'missing exact binding parent');bid=b[0]
     reviews={}
     for i in members:
         if i==bid:continue
@@ -190,7 +197,7 @@ def run_plan(m,root,project,selected_ids,guards=(),output=None,*,declared=None,c
     direct=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(len(direct)==3 and set(direct)==set(s['inputs']),'exact three selected direct local mix roles required')
     want_code={Path(root).resolve()/z for z in (COMMAND,'finish/sound_assets.py','finish/sound_editorial.py','finish/sound_worker.py','finish/sound_master.py')}
     need(want_code<={Path(rec[i][0]).resolve() for i in [*selected_ids,*guards] if rec[i][1]['kind']=='code'},'missing exact local mix direct code')
-    b=[i for i in direct if rec[i][1]['kind']==A.KIND];need(len(b)==1,'exact selected binding missing');bid=b[0]
+    b=[i for i in direct if rec[i][1]['kind'] in (A.KIND,'reviewed-sfx-binding')];need(len(b)==1,'exact selected binding missing');bid=b[0]
     rev={}
     for i in direct:
         if i==bid:continue
