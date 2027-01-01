@@ -19,7 +19,7 @@
     "continuation/department_profile": {
       "owner": "Setup",
       "stage": 1,
-      "state": "open"
+      "state": "built"
     },
     "continuation/design_selection": {
       "owner": "Setup",
@@ -135,7 +135,7 @@
     "coordinator/approved-chapter-scene-completion": {
       "owner": "Scenes",
       "stage": 2,
-      "state": "open",
+      "state": "built",
       "worker": "studio/chapter_scene_completion.py"
     },
     "coordinator/approved-chapter-scene-local-metric-return": {
@@ -23968,7 +23968,7 @@
     "role/preview-request@24:drawing": {
       "owner": "Scenes",
       "stage": 2,
-      "state": "open",
+      "state": "built",
       "variants": [
         {
           "department": "layout",
@@ -23986,7 +23986,7 @@
     "role/preview-request@24:physical": {
       "owner": "Scenes",
       "stage": 2,
-      "state": "open",
+      "state": "built",
       "variants": [
         {
           "department": "layout",
@@ -24004,7 +24004,7 @@
     "role/preview-request@48:drawing": {
       "owner": "Scenes",
       "stage": 2,
-      "state": "open",
+      "state": "built",
       "variants": [
         {
           "department": "layout",
@@ -24022,7 +24022,7 @@
     "role/preview-request@48:physical": {
       "owner": "Scenes",
       "stage": 2,
-      "state": "open",
+      "state": "built",
       "variants": [
         {
           "department": "layout",
@@ -24040,7 +24040,7 @@
     "role/preview-request@60:drawing": {
       "owner": "Scenes",
       "stage": 2,
-      "state": "open",
+      "state": "built",
       "variants": [
         {
           "department": "layout",
@@ -24058,7 +24058,7 @@
     "role/preview-request@60:physical": {
       "owner": "Scenes",
       "stage": 2,
-      "state": "open",
+      "state": "built",
       "variants": [
         {
           "department": "layout",
@@ -29043,7 +29043,7 @@
       "many": false,
       "owner": "Scenes",
       "stage": 2,
-      "state": "open"
+      "state": "built"
     },
     "visual/ledger": {
       "kind": "bloodshotlayers",
@@ -29078,7 +29078,7 @@
       "many": false,
       "owner": "Scenes",
       "stage": 2,
-      "state": "open"
+      "state": "built"
     },
     "visual/preview_accepts": {
       "kind": "native-preview-acceptance",
@@ -29155,7 +29155,7 @@
       "many": false,
       "owner": "Scenes",
       "stage": 2,
-      "state": "open"
+      "state": "built"
     },
     "world-input/air_field_reference": {
       "kinds": [],
@@ -29275,7 +29275,7 @@
     "world/actor_visibility": {
       "owner": "Scenes",
       "stage": 2,
-      "state": "open"
+      "state": "built"
     },
     "world/air_calibration": {
       "owner": "Scenes",
