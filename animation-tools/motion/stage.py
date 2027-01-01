@@ -74,6 +74,10 @@ def problems(stage, verbs=()):
         if s.get('object') not in objects: P.append(f"surface {s['id']}: its object is not on the stage")
         if not (isinstance(s.get('local'), list) and len(s['local']) >= 3 and all(vec(p, 3) for p in s['local'])): P.append(f"surface {s['id']}: a finite polygon of three points or more is needed")
         if not isinstance(s.get('friction'), dict) or s['friction'].get('value') is not None and (not known(s['friction']) or s['friction']['value']<0): P.append(f"surface {s['id']}: friction must be stated as a value with its source, or as null")
+        if 'material_source' in s:
+            try:
+                if prop_material(s['material_source'])['id']!=s.get('material'):raise ValueError('surface material identity differs from source')
+            except (ValueError,TypeError,KeyError) as e:P.append(f"surface {s['id']}: {e}")
     for p in stage['people']:
         if not isinstance(p.get('skeleton'), str): P.append(f"{p['id']}: no skeleton is named")
         if not vec(p.get('at'), 2) or p.get('surface') not in surfaces or not number(p.get('facing')): P.append(f"{p['id']}: a place [x, z] on a surface of the stage and a facing are needed")
@@ -325,7 +329,7 @@ def weather_obligation(plan,a):
     if plan.get('status')!='BLOCKED':return None
     return dict(event=a['event'],verb=a['verb'],source=x[0]['source'],physical_status='HOLD')
 
-def from_plan(plan, layout=None, *, narrator_disposition=None):
+def from_plan(plan, layout=None, *, narrator_disposition=None, environment_surface_materials=None):
     """A plan says who does what and when. It gives no metres, kilograms or polygons, so everything of that kind comes from `layout`
     (the same sections as a stage, each record found by its id; requests: {action id: {target, part, params}}) or is listed as unresolved.
     Nothing is filled in silently: a layout value that carries {"declared": reason} is copied to `declared`."""
@@ -472,10 +476,25 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
             except ValueError as exc:un.append(dict(field=f"things.{p['id']}.material",why=str(exc)))
 
     surfaces = []
-    for pl in plan['places']:
-        for s in pl['surfaces']:
-            surfaces.append(dict(id=s['id'], object=take('surfaces', s['id'], 'object', 'a plan names no object'), material=s.get('material'), friction=amount('surfaces', s['id'], 'friction', 'a plan gives no friction'),
-                                 local=take('surfaces', s['id'], 'local', 'a plan gives no polygon: there is no endless floor')))
+    # Optional explicitly typed documentary source map from the independently
+    # reviewed environment caller. Never read a material override from raw
+    # layout, and never assign environment material to separate prop supports.
+    named=[s for pl in plan['places'] for s in pl['surfaces']]
+    material_sources=None
+    if environment_surface_materials is not None:
+        ids=[s['id'] for s in named]
+        if type(environment_surface_materials) is not dict or len(ids)!=len(set(ids)) or set(environment_surface_materials)!=set(ids):
+            raise ValueError('exact independently source-reviewed plan-named surface material roster required')
+        material_sources={i:prop_material(v) for i,v in environment_surface_materials.items()}
+        for s in named:
+            if s.get('material') not in (None,'','unknown','not stated','unresolved') and s['material']!=material_sources[s['id']]['id']:
+                raise ValueError('documentary surface material contradicts literal source '+s['id'])
+    for s in named:
+        face=dict(id=s['id'], object=take('surfaces', s['id'], 'object', 'a plan names no object'), material=s.get('material'), friction=amount('surfaces', s['id'], 'friction', 'a plan gives no friction'),
+                                 local=take('surfaces', s['id'], 'local', 'a plan gives no polygon: there is no endless floor'))
+        if material_sources is not None:
+            m=material_sources[s['id']];face.update(material=m['id'],material_source=m)
+        surfaces.append(face)
     surfaces+=surface_records
     requests = []
     for a in plan['actions']:
