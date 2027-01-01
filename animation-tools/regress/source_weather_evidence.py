@@ -4,7 +4,8 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
 from world import source_weather_evidence as W,record_worker as REC,source_state_effects as S,precipitation_exposure as PPE
 from f_world_record_worker import entries
-from precipitation_exposure import actual
+import importlib.util
+_s=importlib.util.spec_from_file_location('_fixture_precipitation_exposure',ROOT/'regress'/'precipitation_exposure.py');_f=importlib.util.module_from_spec(_s);_s.loader.exec_module(_f);actual=_f.actual
 import gateset as GS,policy as PL
 class Cases(unittest.TestCase):
     @classmethod

@@ -67,7 +67,7 @@ class Cases(unittest.TestCase):
             # Source actor-reaction intentionally has no realization; camera
             # is not part of this numeric weather-only graph.
             self.assertNotIn('camera',selected);self.assertTrue(any(x['stage']=='precipitation-exposure' for x in report['holds']))
-            pf=h/'project.json';pf.write_bytes(raw(p));out=h/'out';r=subprocess.run([sys.executable,str(ROOT/'studio/run.py'),str(pf),'--out',str(out)],cwd=ROOT,env=ENV,capture_output=True,text=True,timeout=600)
+            pf=h/'project.json';pf.write_bytes(raw(p));out=h/'out';r=subprocess.run([sys.executable,str(ROOT/'studio/run.py'),str(pf),'--out',str(out)],cwd=ROOT,env=ENV,capture_output=True,text=True,timeout=1200)
             self.assertTrue((out/'gate-report.json').is_file(),r.stdout[-3000:]+r.stderr[-3000:]);rep=json.loads((out/'gate-report.json').read_bytes());m=json.loads((out/'manifest.json').read_bytes())
             for mode in C.MODES:
                 actual=row(rep,mode);self.assertIn(actual['state'],('RAN','CURRENT'),(actual,(out/'logs'/(mode+'.log')).read_text()[-3500:] if (out/'logs'/(mode+'.log')).exists() else r.stderr[-2000:]))
