@@ -111,6 +111,18 @@ def idle(B, W, rq):
     B.lean[k] += .4 * env * np.sin(2 * math.pi * t / BREATH); B.state(rq, 'waits', rq.get('target') and 'target')
 
 
+def narrator_recount(B,W,rq):
+    """Retain source speech as nonkinematic metadata; no invented idle,
+    actor lip/voice or movement substitute. Body requests execute separately."""
+    from motion import narrator_disposition as ND
+    p=rq.get('params') or {}
+    if set(p)!={'disposition_sha256','source_event','mouth_policy','audio_policy'} or not ND.hexsha(p['disposition_sha256']) or p['mouth_policy']!=ND.MOUTH or p['audio_policy']!=ND.AUDIO or not ND.text(p['source_event']):
+        raise Refused(rq['id'],'exact reviewed source narrator treatment required',actor=B.id)
+    B.state(rq,'source words conveyed by narrator; no actor lip or voice',rq.get('target'))
+    W.declare('requests.'+rq['id']+'.source_narrator_recount',dict(**p,i=list(rq['i'])),
+              'source speech event retained as nonkinematic performance metadata; separate actual body and expression/attention/audio checks remain owed')
+
+
 def look(B, W, rq):
     """turn_to: the head goes to the target no faster than it may; hold: it stays on it. The eyes are the head's front."""
     ph = phases(rq)
@@ -489,5 +501,5 @@ def pull(B, W, rq):
     ramp(B.lean, *ph['load'], -4.); ramp(B.lean, *ph['settle'], 4.); B.state(rq, 'pulls', dict(person=who)); O.states.append(dict(i=list(rq['i']), action='pulled', request=rq['id'], purpose='is pulled back', attention=dict(person=B.id)))
 
 
-VERBS = dict(prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
+VERBS = dict(narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
              support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)

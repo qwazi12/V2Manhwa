@@ -328,6 +328,12 @@ class Solver:
                     raise Refused(r['id'],'unsupported physiology directive: explicit freeze requires exact source and reason on idle/look',actor=P.id)
                 freeze[a:b+1]=True;W.unknown(f"people.{P.id}.physiology.{a}-{b}",'explicit authored freeze; consciousness/condition and physical support need independent state proof')
             if v in ('idle','look'):authored[a:b+1]=True
+            elif v=='narrator_recount':
+                # Approved source-speech state has no kinematic action.
+                # It neither invents an idle request nor overrides actual
+                # body/contact constraints. Source-living safe gaps retain
+                # their independent diagnostic respiration proxy.
+                pass
             else:blocked[a:b+1]=True
         # Any incoming or outgoing grip/approach can put a moving target or
         # attached load in this body. Do not perturb that unsolved interaction.

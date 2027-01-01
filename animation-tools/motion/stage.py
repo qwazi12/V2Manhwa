@@ -100,6 +100,11 @@ def problems(stage, verbs=()):
         t = r.get('target')
         if t is not None and not (isinstance(t, dict) and (vec(t.get('point'), 3) or vec(t.get('place'), 2) or t.get('person') in people or t.get('thing') in things or number(t.get('facing')) or number(t.get('distance')))): P.append(f"request {r['id']}: target {t!r} names nothing on the stage")
         if r.get('recipient') is not None and r['recipient'] not in people: P.append(f"request {r['id']}: recipient {r['recipient']!r} is not on the stage")
+    from motion import narrator_disposition as ND
+    if any(r.get('verb')=='narrator_recount' for r in stage['requests']) or 'source_performance' in stage:
+        try:
+            if not ND.native_stage_scope(stage):P.append('narrator source performance request does not match explicit reviewed source/body scope')
+        except (ValueError,TypeError,KeyError,AttributeError):P.append('malformed narrator source performance scope')
     next_i=0
     for s in stage['shots']:
         if not span(s.get('i'), last) or s['i'][0]!=next_i or s['i'][1]<=next_i or any(s['i'][0]%clock(stage).export_step(fps) or s['i'][1]%clock(stage).export_step(fps) for fps in EXPORTS) or s.get('size') not in SIZES or s.get('angle') not in ANGLES or s.get('move') not in MOVES or not number(s.get('lens')): P.append(f"shot {s['id']}: i, size, angle, move and lens are needed")
@@ -195,7 +200,7 @@ def initial_source_side(plan,prop,who,hand):
     except (KeyError,StopIteration,TypeError):return False
     return bool(m and m[1].lower()==want and m[2].lower()=='hand' and exact==h)
 
-def from_plan(plan, layout=None):
+def from_plan(plan, layout=None, *, narrator_disposition=None):
     """A plan says who does what and when. It gives no metres, kilograms or polygons, so everything of that kind comes from `layout`
     (the same sections as a stage, each record found by its id; requests: {action id: {target, part, params}}) or is listed as unresolved.
     Nothing is filled in silently: a layout value that carries {"declared": reason} is copied to `declared`."""
@@ -215,6 +220,14 @@ def from_plan(plan, layout=None):
         if isinstance(v, dict) and 'source' in v: return dict(value=v.get('value'), source=v['source'])
         un.append(dict(field=f'{section}.{id}.{field}', why=why + '; left unknown')); return dict(value=None, source='')
     n = at(plan['timing']['frames']) + 1
+    speech={}
+    from motion import narrator_disposition as ND
+    if narrator_disposition is not None or 'narrator_disposition_sha256' in L:
+        try:
+            if narrator_disposition is None or L.get('narrator_disposition_sha256')!=ND.sha(narrator_disposition):
+                raise ValueError('missing or stale separate exact selected narrator disposition')
+            speech=ND.validate(plan,narrator_disposition)
+        except (ValueError,TypeError,KeyError,AttributeError) as e:un.append(dict(field='source_speech',why=str(e)))
     people = [dict(id=c['id'], skeleton=take('people', c['id'], 'skeleton', 'a plan names no skeleton file'), at=take('people', c['id'], 'at', 'a plan gives no positions'),
                    surface=take('people', c['id'], 'surface', 'a plan names a surface but no polygon'), facing=take('people', c['id'], 'facing', 'a plan gives no facing in degrees'),
                    posture=((plan.get('opening') or {}).get('people') or {}).get(c['id'], {}).get('posture')) for c in plan['characters']]
@@ -324,7 +337,16 @@ def from_plan(plan, layout=None):
                 except ImportError:import performance as PERF
                 obligation=PERF.speech_obligation(plan,a,at)
                 dec.append(dict(field=f'requests.{a["id"]}.dialogue',value=obligation,reason='source performance state only, not actual spoken sound or mouth articulation'))
-                un.append(dict(field=f'requests.{a["id"]}.verb',why='speech/listening needs exact audio/phoneme or authorized narrator-recount treatment and independent performance witness'))
+                if a['id'] in speech and a['verb'] in ('speak','shout'):
+                    r=speech[a['id']]
+                    if extra:raise ValueError('reviewed narrator speech event cannot carry hidden metric/body overrides')
+                    target=a.get('target');native_target=dict(person=target) if target in {q['id'] for q in people} else None
+                    if target is not None and native_target is None:raise ValueError('narrator source speech target has no exact actor identity')
+                    requests.append(dict(id=a['id'],actor=a['actor'],verb='narrator_recount',i=[at(T['f'][0]),at(T['f'][1])],phases={},
+                        source_phases={k:[at(v[0]),at(v[1])] for k,v in T['phases'].items()},target=native_target,recipient=a.get('recipient'),part=None,
+                        params=dict(disposition_sha256=ND.sha(narrator_disposition),source_event=r['source_speech']['event'],mouth_policy=ND.MOUTH,audio_policy=ND.AUDIO)))
+                    dec.append(dict(field=f'requests.{a["id"]}.narrator_recount',value=r,reason='reviewed original source speech state; separate actual body/reaction action or cutaway; no actor lip/voice or movement substitution'))
+                else:un.append(dict(field=f'requests.{a["id"]}.verb',why='speech/listening needs exact audio/phoneme or authorized narrator-recount treatment and independent performance witness'))
             except ValueError as exc:un.append(dict(field=f'requests.{a["id"]}.verb',why=str(exc)))
             continue
         prop=a.get('target') in {q['id'] for q in plan['props']}
@@ -403,6 +425,9 @@ def from_plan(plan, layout=None):
     if wind is None and any(a['verb'] == 'gust' for a in plan['actions']): un.append(dict(field='wind', why='the plan has wind but no speed or direction'))
     result=dict(format=FORMAT, hz=HZ, samples_n=n, people=people, things=things, objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'), dict) else L.get('objects') or [], surfaces=surfaces, wind=wind, requests=requests, shots=shots,
                 declared=dec + list(L.get('declared') or []), unresolved=un, source=dict(format=plan.get('format'), plan_sha256=plan.get('plan_sha256')))
+    if speech:
+        result['source']['narrator_disposition_sha256']=ND.sha(narrator_disposition)
+        result['source_performance']=[dict(**speech[a['id']],native_i=[at(f) for f in plan['timing']['actions'][a['id']]['f']]) for a in plan['actions'] if a['id'] in speech]
     if any(p.get('posture')=='sitting' for p in people) or 'seat_support' in L:
         try:
             from motion import posture_stage as PS

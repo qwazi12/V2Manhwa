@@ -154,7 +154,7 @@ def anchor_target(anchor,surface,radius,gap):
     # Same placement policy, with one actor footprint at goal. No made-up x,z.
     named={'goal':dict(anchor=anchor['id'],radius=radius,height=0.)};return placement(named,[],surface,{anchor['id']:anchor},gap)['goal']
 
-def generate(plan_raw,contract,skeletons):
+def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
     """-> metric-layout-1 JSON, or structured refusal/review. No actual motion."""
     require(type(plan_raw) is bytes,'layout generator requires exact plan bytes');plan=W.exact_json(plan_raw,'plan');require(isinstance(plan,dict) and plan.get('format')=='plan-2','layout requires plan-2')
     seal=W.sha(W.canon({k:v for k,v in plan.items() if k!='plan_sha256'},ascii=False));require(plan.get('plan_sha256')==seal,'plan semantic seal stale')
@@ -196,6 +196,10 @@ def generate(plan_raw,contract,skeletons):
     for pid,t in things.items():
         if pid in held:continue
         p=pos[pid];layout_things[pid]['at']=dict(surface=anchors[t['anchor']]['surface'],p=p.tolist());declared.append(dict(field='things.'+pid+'.at',value=p.tolist(),reason='derived nearest centroid from explicit prop region '+t['anchor']+' and dimensions; '+t['source']))
+    speech={}
+    if narrator_disposition is not None:
+        from motion import narrator_disposition as ND
+        speech=ND.validate(plan,narrator_disposition,plan_raw=plan_raw)
     routes=obj(c['routes'],'metric routes');actions=obj(c['action_constraints'],'action constraints');require(set(actions)<={a['id'] for a in plan['actions']},'unknown action geometry constraint');req={}
     for place,route in routes.items():
         keys(route,('goal_anchor','source'),(),'route '+place);require(place in {p['id'] for p in plan['places']} and route['goal_anchor'] in anchors,'unknown route place/goal');text(route['source'],place+' route source')
@@ -203,6 +207,9 @@ def generate(plan_raw,contract,skeletons):
         aid,w,verb=act['id'],act['actor'],act['verb'];extra=actions.get(aid,{})
         if ST.visual_only(plan,act):
             require(not extra,aid+' no geometry may be attached to visual-only connecting time')
+            continue
+        if aid in speech and verb in ('speak','shout'):
+            require(not extra,aid+' source narrator performance metadata cannot override actual metric body actions')
             continue
         if verb not in ST.VERB or w not in cast:raise ReviewRequired('unsupported action/body in metric layout: '+aid+' '+str(verb))
         if extra:keys(extra,('source',),('goal_anchor','look_anchor','bearing_deg','part','target_part','target_patch','params','motion_phases'),'action constraint '+aid);text(extra['source'],aid+' action source')
@@ -234,12 +241,13 @@ def generate(plan_raw,contract,skeletons):
         req[aid]=q
     layout=dict(people=people,surfaces={sid:{k:v for k,v in s.items() if k!='source'} for sid,s in c['surfaces'].items()},objects=c['objects'],things=layout_things,requests=req,declared=declared)
     # Independent stage shape check before returning. No production approval.
-    stage=ST.from_plan(plan,layout);bad=ST.problems(stage)
+    if narrator_disposition is not None:layout['narrator_disposition_sha256']=W.sha(narrator_disposition)
+    stage=ST.from_plan(plan,layout,narrator_disposition=narrator_disposition);bad=ST.problems(stage)
     require(not bad,'generated metric layout refuses stage validation: '+'; '.join(bad[:12]))
     return dict(format=W.LAYOUT,basis='rh-yup-m',unit='m',units=W.UNITS,source=c['source']+'; '+VERSION+'; derived engineering placement, not source-confirmed metric geometry; contract_sha256='+W.sha(W.canon(c)),plan_sha256=W.sha(plan_raw),plan_semantic_sha256=seal,layout=layout)
 
 
-def run(inputs,plan_id,constraints_id,mapping,output,*,diagnostic):
+def run(inputs,plan_id,constraints_id,mapping,output,*,diagnostic,narrator_disposition_id=None):
     require(diagnostic,'generated metric placement is diagnostic until independent metric/source/design approval')
     snap,snap_sha,entries=W.snapshot(inputs)
     W.registered_code(entries,HERE/'layout.py',HERE/'worker.py',HERE/'stage.py',ROOT/'character'/'skeleton.py')
@@ -247,17 +255,25 @@ def run(inputs,plan_id,constraints_id,mapping,output,*,diagnostic):
     skeletons={}
     for k,aid in mapping.items():
         d,b=W.read_json(entries,aid,{'data','skeleton'});require(entries[aid]['kind']=='skeleton' or d.get('fixture') is True,'raw skeleton input only for explicit numeric diagnostic fixture');skeletons[k]=b
-    out=generate(raw,contract,skeletons);W.fresh(snap,snap_sha,entries);lraw=W.canon(out)+b'\n'
+    d_ids=[i for i,x in entries.items() if x['kind']=='narrator-disposition']
+    require(d_ids==([narrator_disposition_id] if narrator_disposition_id else []),'exact selected narrator-disposition input required')
+    disposition=None
+    if narrator_disposition_id:
+        W.registered_code(entries,HERE/'narrator_disposition.py')
+        _,disposition=W.read_json(entries,narrator_disposition_id,{'narrator-disposition'})
+        require(entries[narrator_disposition_id]['draft'] is True,'narrator disposition must remain diagnostic metadata')
+    out=generate(raw,contract,skeletons,narrator_disposition=disposition);W.fresh(snap,snap_sha,entries);lraw=W.canon(out)+b'\n'
     receipt=dict(format='metric-layout-generator-receipt-1',version=VERSION,diagnostic_only=True,production_approval=False,source=dict(plan_id=plan_id,plan_sha256=entries[plan_id]['sha256'],constraints_id=constraints_id,constraints_sha256=entries[constraints_id]['sha256'],skeletons={k:dict(id=i,sha256=entries[i]['sha256']) for k,i in mapping.items()}),inputs=W.refs(entries),snapshot_sha256=snap_sha,outputs={'layout.json':W.sha(lraw)},derived=out['layout']['declared'])
+    if narrator_disposition_id:receipt['source']['narrator_disposition']=dict(id=narrator_disposition_id,sha256=entries[narrator_disposition_id]['sha256'])
     W.atomic_output(Path(output),{'layout.json':lraw,'receipt.json':W.canon(receipt)+b'\n'});return receipt
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--plan',required=True);p.add_argument('--constraints',required=True);p.add_argument('--skeleton',action='append',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--plan',required=True);p.add_argument('--constraints',required=True);p.add_argument('--skeleton',action='append',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');p.add_argument('--narrator-disposition');a=p.parse_args()
     try:
         mapping={}
         for v in a.skeleton:
             require('=' in v,'skeleton expects KEY=ARTIFACT_ID');k,i=v.split('=',1);require(k not in mapping,'duplicate rig key');mapping[k]=i
-        receipt=run(a.inputs,a.plan,a.constraints,mapping,a.output,diagnostic=a.diagnostic);print(json.dumps(dict(status='WRITTEN-DIAGNOSTIC-LAYOUT',outputs=receipt['outputs'],production_approval=False)));return 0
+        receipt=run(a.inputs,a.plan,a.constraints,mapping,a.output,diagnostic=a.diagnostic,narrator_disposition_id=a.narrator_disposition);print(json.dumps(dict(status='WRITTEN-DIAGNOSTIC-LAYOUT',outputs=receipt['outputs'],production_approval=False)));return 0
     except (Refused,W.Refused,ValueError,KeyError,TypeError,AttributeError,ArithmeticError,OSError) as e:
         print(json.dumps(dict(format='metric-layout-refused-1',verdict='NEEDS REVIEW' if isinstance(e,ReviewRequired) else 'FAIL',why=str(e),production_approval=False)),file=sys.stderr);return 2
 
