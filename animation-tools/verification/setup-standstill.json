@@ -10,22 +10,6 @@
      "role": "plan"
     },
     {
-     "downstream": 1591,
-     "role": "design-tool-provider-command"
-    },
-    {
-     "downstream": 1591,
-     "role": "design-tool-provider-config"
-    },
-    {
-     "downstream": 1591,
-     "role": "design-tool-provider-executable"
-    },
-    {
-     "downstream": 1591,
-     "role": "design-tool-provider-model"
-    },
-    {
      "downstream": 1579,
      "role": "design-tool-provider-auth-attestation"
     },
@@ -246,14 +230,6 @@
      "role": "component-settlement@aactor2"
     },
     {
-     "downstream": 97,
-     "role": "art-provider-config"
-    },
-    {
-     "downstream": 97,
-     "role": "art-provider-executable"
-    },
-    {
      "downstream": 82,
      "role": "art-provider-auth-attestation"
     },
@@ -266,24 +242,8 @@
      "role": "art-provider-quota-attestation"
     },
     {
-     "downstream": 76,
-     "role": "environment-tool-provider-command"
-    },
-    {
-     "downstream": 76,
-     "role": "environment-tool-provider-model"
-    },
-    {
      "downstream": 72,
      "role": "environment-provider-request"
-    },
-    {
-     "downstream": 69,
-     "role": "art-provider-command"
-    },
-    {
-     "downstream": 69,
-     "role": "art-provider-model"
     },
     {
      "downstream": 68,
@@ -387,9 +347,9 @@
     }
    ],
    "counts": {
-    "held_by_policy": 119,
-    "no_planner": 94,
-    "not_reached": 1521,
+    "held_by_policy": 129,
+    "no_planner": 84,
+    "not_reached": 1531,
     "outside_stage_1": 2,
     "planner_refused": 1
    },
@@ -403,6 +363,10 @@
       "adaptive-rig-bindings",
       "air-model-field-reference",
       "air-model-review-packet",
+      "art-provider-command-input",
+      "art-provider-config-input",
+      "art-provider-executable-input",
+      "art-provider-model-input",
       "cel-observer-capability",
       "component-dispatch-intent@aactor1",
       "component-dispatch-intent@aactor2",
@@ -411,7 +375,13 @@
       "design-dispatch-intent@aactor1",
       "design-dispatch-intent@aactor2",
       "design-selection",
+      "design-tool-provider-command-input",
+      "design-tool-provider-config-input",
+      "design-tool-provider-executable-input",
+      "design-tool-provider-model-input",
       "design-work-intent",
+      "environment-tool-provider-command-input",
+      "environment-tool-provider-model-input",
       "native-observer-capability",
       "native-segment-model",
       "ordinary-prop-amodal-capability",
@@ -564,22 +534,6 @@
       "design-studio-readiness@aactor1",
       "design-studio-readiness@aactor2",
       "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "NO_EXECUTABLE_STAGE",
-     "roles": [
-      "art-provider-command",
-      "art-provider-config",
-      "art-provider-executable",
-      "art-provider-model",
-      "design-tool-provider-command",
-      "design-tool-provider-config",
-      "design-tool-provider-executable",
-      "design-tool-provider-model",
-      "environment-tool-provider-command",
-      "environment-tool-provider-model"
      ],
      "state": "no_planner"
     },
@@ -840,6 +794,22 @@
       "sound-worker",
       "source-performance-requirements",
       "world-source-evidence"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "NO_EXECUTABLE_STAGE",
+     "roles": [
+      "art-provider-command",
+      "art-provider-config",
+      "art-provider-executable",
+      "art-provider-model",
+      "design-tool-provider-command",
+      "design-tool-provider-config",
+      "design-tool-provider-executable",
+      "design-tool-provider-model",
+      "environment-tool-provider-command",
+      "environment-tool-provider-model"
      ],
      "state": "not_reached"
     },
@@ -2308,22 +2278,6 @@
   {
    "blocking_order": [
     {
-     "downstream": 899,
-     "role": "design-tool-provider-command"
-    },
-    {
-     "downstream": 899,
-     "role": "design-tool-provider-config"
-    },
-    {
-     "downstream": 899,
-     "role": "design-tool-provider-executable"
-    },
-    {
-     "downstream": 899,
-     "role": "design-tool-provider-model"
-    },
-    {
      "downstream": 898,
      "role": "design-provider-request@aactor1"
     },
@@ -2440,14 +2394,6 @@
      "role": "component-settlement@aactor1"
     },
     {
-     "downstream": 97,
-     "role": "art-provider-config"
-    },
-    {
-     "downstream": 97,
-     "role": "art-provider-executable"
-    },
-    {
      "downstream": 82,
      "role": "art-provider-auth-attestation"
     },
@@ -2460,24 +2406,8 @@
      "role": "art-provider-quota-attestation"
     },
     {
-     "downstream": 76,
-     "role": "environment-tool-provider-command"
-    },
-    {
-     "downstream": 76,
-     "role": "environment-tool-provider-model"
-    },
-    {
      "downstream": 72,
      "role": "environment-provider-request"
-    },
-    {
-     "downstream": 69,
-     "role": "art-provider-command"
-    },
-    {
-     "downstream": 69,
-     "role": "art-provider-model"
     },
     {
      "downstream": 68,
@@ -2585,9 +2515,9 @@
     }
    ],
    "counts": {
-    "held_by_policy": 70,
-    "no_planner": 69,
-    "not_reached": 847,
+    "held_by_policy": 80,
+    "no_planner": 59,
+    "not_reached": 857,
     "outside_stage_1": 2,
     "planner_refused": 0
    },
@@ -2601,11 +2531,21 @@
       "adaptive-rig-bindings",
       "air-model-field-reference",
       "air-model-review-packet",
+      "art-provider-command-input",
+      "art-provider-config-input",
+      "art-provider-executable-input",
+      "art-provider-model-input",
       "cel-observer-capability",
       "component-dispatch-intent@aactor1",
       "continuity-author-review",
       "continuity-author-source",
       "design-dispatch-intent@aactor1",
+      "design-tool-provider-command-input",
+      "design-tool-provider-config-input",
+      "design-tool-provider-executable-input",
+      "design-tool-provider-model-input",
+      "environment-tool-provider-command-input",
+      "environment-tool-provider-model-input",
       "native-observer-capability",
       "native-segment-model",
       "ordinary-prop-amodal-capability",
@@ -2710,22 +2650,6 @@
       "component-studio-readiness@aactor1",
       "design-studio-readiness@aactor1",
       "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "NO_EXECUTABLE_STAGE",
-     "roles": [
-      "art-provider-command",
-      "art-provider-config",
-      "art-provider-executable",
-      "art-provider-model",
-      "design-tool-provider-command",
-      "design-tool-provider-config",
-      "design-tool-provider-executable",
-      "design-tool-provider-model",
-      "environment-tool-provider-command",
-      "environment-tool-provider-model"
      ],
      "state": "no_planner"
     },
@@ -2968,6 +2892,22 @@
       "sound-plan",
       "sound-worker",
       "world-source-evidence"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "NO_EXECUTABLE_STAGE",
+     "roles": [
+      "art-provider-command",
+      "art-provider-config",
+      "art-provider-executable",
+      "art-provider-model",
+      "design-tool-provider-command",
+      "design-tool-provider-config",
+      "design-tool-provider-executable",
+      "design-tool-provider-model",
+      "environment-tool-provider-command",
+      "environment-tool-provider-model"
      ],
      "state": "not_reached"
     },
