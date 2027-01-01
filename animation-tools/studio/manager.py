@@ -157,6 +157,8 @@ def replay(d):
             need(all(leases[k]+v<=plan['quotas'][k] for k,v in s.demand().items()),'journal exceeded resource quota')
             need(sum(c['department']==b['department'] for c in active_claims)<plan['departments'][b['department']] and sum(c['worker']==b['worker'] for c in active_claims)<w['slots'],'journal exceeded worker/department quota')
             need(i not in claims and (sid not in latest or claims[latest[sid]]['status'] not in ('CLAIMED',)),'duplicate active claim')
+            targets=set(b['target_ids']);read_ids={r.id for r in ss.refs}
+            need(not any(targets.intersection(r['id'] for r in c['snapshot']['refs']) or read_ids.intersection(c['target_ids']) or sid in closure[c['stage']] or c['stage'] in closure[sid] for c in active_claims),'journal overlapping active producer/consumer claims')
             rewitnesses.pop(sid,None)
             claim=dict(b,status='CLAIMED',started_ns=e['time_ns'],assignment_event=e['sha256'],assignment_generation=0);claims[i]=claim;latest[sid]=i;ordinal[sid]=ordinal.get(sid,0)+1
         else:
@@ -416,7 +418,7 @@ class Manager:
         if q['ordinals'].get(sid,0)>=s.max_attempts:return 'FAILED',['bounded attempt budget exhausted; new plan/review required']
         try:require_retry_history(m,q,sid)
         except (ValueError,TypeError,KeyError,OSError) as e:return 'BLOCKED',['prior terminal evidence must be independently reconciled: '+str(e)]
-        if c and active_retry_conflicts(q,sid):return 'BLOCKED',['active affected dependent must be stopped/reconciled before retry']
+        if active_retry_conflicts(q,sid):return 'BLOCKED',['active affected dependent must be stopped/reconciled before claim or retry']
 
         if now>=q['created']+q['plan']['budget']['wall_ns']:return 'BLOCKED',['project wall-time budget exhausted']
         if row['quote_micro']>0:return 'BLOCKED',['paid quote requires separate owner authorization; manager does not authorize spend']
@@ -532,9 +534,8 @@ class Manager:
             need(worker in self.capability(q,sid,worker),'worker does not have declared no-paid capability')
             actual=self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in snapshot.refs]);need(snapshot==actual,'claim snapshot differs from exact current registered closure')
             probs=self.issues(m,[r.id for r in snapshot.refs]);need(not probs or s.diagnostic,'claimed inputs have unresolved gates')
-            prev=q['claims'].get(q['latest'].get(sid))
             require_retry_history(m,q,sid)
-            need(not prev or not active_retry_conflicts(q,sid),'active affected dependent must be stopped/reconciled before retry')
+            need(not active_retry_conflicts(q,sid),'active affected dependent must be stopped/reconciled before claim or retry')
             active=[c for c in q['claims'].values() if c['status']=='CLAIMED'];used={k:0 for k in p['quotas']}
             need(not any(set(x['target_ids'])&{r.id for r in snapshot.refs} for x in active),'current selected/guard input producer still active')
 
