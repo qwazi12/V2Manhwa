@@ -20,6 +20,7 @@ from studio import media_authority as MA,observer as OB,signer as SG
 WORKER='render/optical_calibrated_acquisition.py';RULES='optical-calibrated-acquisition-1'
 JOB='optical-calibrated-view-job';VIEW='optical-calibrated-pose-view';REF=MP.REFERENCE
 CAMERA_REQUEST='optical-calibrated-camera-request'
+VIEW_REQUEST='optical-calibrated-view-request'
 CAMERA_INTENT='optical-calibrated-camera-intent';DELIVERY='optical-calibrated-view-delivery';VIEW_INTENT='optical-calibrated-view-intent';REF_INTENT='optical-calibrated-reference-intent'
 MODES=(JOB,VIEW,REF);GIVEN=(CAMERA_INTENT,DELIVERY,VIEW_INTENT,REF_INTENT)
 CAPABILITIES=MappingProxyType({});AUTH='INDEPENDENT_CALIBRATED_MULTIVIEW_SOURCE_ONLY'
@@ -38,7 +39,7 @@ def declaration(mode,o):
 
 def roles(mode,kinds):
     if mode==JOB:need(kinds[:6]==BASE and kinds[6:] in ([k,'background-layout',j] for k in ('asset-pack','approved-multiview-asset-pack') for j in (CAMERA_INTENT,CAMERA_REQUEST)),'exact current native actor pack and world controls required')
-    elif mode==VIEW:need(kinds==[JOB,DELIVERY,VIEW_INTENT],'exact approved calibrated job/delivery/observed pose intent')
+    elif mode==VIEW:need(kinds in ([JOB,DELIVERY,VIEW_INTENT],[JOB,DELIVERY,VIEW_REQUEST]),'exact approved calibrated job/delivery/observed pose intent')
     elif mode==REF:need(kinds[:6]==BASE and 2<=len(kinds[6:-1])<=16 and all(k==VIEW for k in kinds[6:-1]) and kinds[-1]==REF_INTENT,'exact current native part and 2–16 calibrated independent source views')
     else:raise ValueError('unsupported calibrated source mode')
 
@@ -185,13 +186,25 @@ def observe_view(m,job,payload,delivery,bytes_,path):
     PC.wait(ok,'actual independent calibrated source view unavailable: '+why)
     return report
 
-def view_source(m,c,rec,ids,o):
+def view_payload(m,c,rec,ids,o):
     ji,di,ii=ids;job=read(rec,ji);need(job['format']==JOB+'-1' and job['authority']=='PROPOSED_VIEW_NOT_ACQUIRED' and job['view']==o['view'] and job['layer']==o['logical'] and job['clock']['shot']==o['shot'] and job['clock']['i']==o['frames'][0] and job['clock']['fps']==o['fps'],'foreign exact native posed viewpoint')
-    p=read(rec,ii);payload=intent_shape(p,VIEW_INTENT,o,[ref(rec,ji),ref(rec,di)]);OP.signatures(m,p,signatures)
+    from render import native_environment_package as NEP
+    pi=job['base']['package']['id'];need(pi in rec and ref(rec,pi)==job['base']['package'],'foreign exact calibrated view package')
+    if NEP.source_scope(m,c,pi):
+        from render import optical_calibrated_view_request as VR
+        need(rec[ii][1]['kind']==VIEW_REQUEST,'native calibrated view requires exact current derived view request')
+        payload=VR.response(m,c,rec,ids,o)
+    else:
+        need(rec[ii][1]['kind']==VIEW_INTENT,'legacy calibrated view requires separate supplied view intent')
+        p=read(rec,ii);payload=intent_shape(p,VIEW_INTENT,o,[ref(rec,ji),ref(rec,di)]);OP.signatures(m,p,signatures)
+    return job,payload
+
+def view_source(m,c,rec,ids,o):
+    ji,di,ii=ids;job,payload=view_payload(m,c,rec,ids,o)
     PC.wait(payload['visual_review'].get('distinct_independent_source')=='OBSERVED_MATCH','source picture must be independent newly observed pose view')
+    PC.wait(payload['capability'] in CAPABILITIES,'actual independent calibrated pose/facet observer not enrolled')
     raw=P.safe_bytes(rec[di][0],P.MAX_PNG);source_sha=P.sha(raw);need(source_sha==rec[di][1]['sha256'],'actual delivered calibrated source changed')
     need(not any(a['sha256']==source_sha and a['kind'] in ('bloodshot-raster','production-cel','design-view-materialized','native-preview-rgba','native-preview-depth-map','native-preview-label-map','environment-layer-rgba') for i,(_,a) in rec.items() if i!=di),'calibrated source is copied renderer/cel/proxy or old source-view bytes')
-    PC.wait(payload['capability'] in CAPABILITIES,'actual independent calibrated pose/facet observer not enrolled')
     # Exact approved actor source re-encoding is not new source evidence.
     import cv2,numpy as np
     candidate=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_UNCHANGED);need(candidate is not None,'invalid calibrated source image')
@@ -364,7 +377,7 @@ def reference_doc(m,c,rec,ids,o):
     for vi in ids[6:-1]:
         a=rec[vi][1];vo=declared(c,vi,VIEW);need(scope_match(o,vo),'foreign posed source frame/layer');parents=PC.selected(a);roles(VIEW,[rec[x][1]['kind'] for x in parents]);ji,di,ii=parents
         job=read(rec,ji);need(job['base']==base and job['clock']==cl and job['layer']==o['logical'] and job['source_pose_sha256']==B.digest(j) and job['receiver_scope_sha256']==B.digest(target),'calibrated view of different exact pose/receiver')
-        PC.approved(c,m,[vi,ji,di,ii]);packet=read(rec,ii);p=intent_shape(packet,VIEW_INTENT,vo,[ref(rec,ji),ref(rec,di)]);OP.signatures(m,packet,signatures)
+        PC.approved(c,m,[vi,ji,di,ii]);checked_job,p=view_payload(m,c,rec,parents,vo);need(checked_job==job,'current independently scoped view job changed')
         need(a['sha256']==rec[di][1]['sha256'] and a['sha256'] not in seen_bytes,'view raster differs or is duplicated across independent calibrated perspectives');seen_bytes.add(a['sha256'])
         vid=job['view'];need(vid not in views,'duplicate calibrated pose viewpoint')
         views[vid]=dict(source=ref(rec,vi),matrix=job['proposed']['matrix'],size=job['proposed']['size']);reports[vid]=view_report(job,p)
