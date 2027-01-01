@@ -2,6 +2,7 @@
 No generated art, observer enrollment, or production signatures.
 """
 import json,sys,tempfile,unittest,copy
+from unittest.mock import patch
 from pathlib import Path
 R=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(R/'regress'),str(R/'studio'),str(R)]
@@ -32,6 +33,11 @@ class Controls(unittest.TestCase):
         self.put('other','character-sheet',dict(s,version=2))
         self.put('rig','skeleton',rig,['other'],guard_parents=['sheet'])
         self.assert_rule(B.skeleton(self.ctx('rig')),'BND-01','FAIL')
+    def test_duplicate_sheet_alias_refused(self):
+        b=F.BODIES['tall'];s=dict(character='fixture-tall',id='fixture-sheet',version=1,fixture=True,height=b['height'],offsets=F.offsets(b),widths=F.widths(b))
+        p=self.put('sheet','character-sheet',s);self.put('alias','character-sheet',s)
+        self.put('rig','skeleton',SK.build(s,sha(p)),['sheet','alias'])
+        self.assert_rule(B.skeleton(self.ctx('rig')),'BND-01','FAIL')
     def motion(self):
         rig=Path(numeric_skeleton(self.p,'tall'));self.m.register('rig','skeleton',rig.name,draft=True)
         _,_,stage=fixture(0);motion,report=S.solve(stage,{'tall':str(rig)});self.assertIsNotNone(motion,report);return motion
@@ -42,6 +48,22 @@ class Controls(unittest.TestCase):
     def test_foreign_guard_rig_and_left_handed(self):
         m=self.motion();m['basis']='lh-yup-m';self.put('motion','motion',m,guard_parents=['rig']);f=B.bound(self.ctx('motion'))
         self.assert_rule(f,'BND-02','FAIL');self.assert_rule(f,'BND-04','FAIL')
+    def test_duplicate_rig_alias_refused(self):
+        m=self.motion();self.m.register('alias','skeleton',self.m.file('rig').name,draft=True)
+        self.put('motion','motion',m,['rig','alias']);f=B.bound(self.ctx('motion'))
+        self.assert_rule(f,'BND-02','FAIL')
+    def test_alias_articulation_does_not_authorize_rig(self):
+        m=self.motion();self.m.register('alias','skeleton',self.m.file('rig').name,draft=True)
+        self.put('articulation','articulation',{'format':'articulation-1'},['alias'])
+        self.put('motion','motion',m,['rig','articulation']);c=self.ctx('motion')
+        # Negative contract control only: even a hypothetical fresh approval
+        # of another rig identity cannot grant this selected rig readiness.
+        # No manifest PASS, no live observer, no actual art.
+        with patch.object(c,'found',return_value='PASS'):
+            f=B.bound(c)
+        self.assert_rule(f,'BND-02','PASS')
+        self.assert_rule(f,'BND-03','NEEDS REVIEW')
+        self.assertTrue(all(x['evidence']['kind']=='declared' for x in f if x['rule']=='BND-03'))
     def test_missing_actual_drawings_unwaivable(self):
         self.put('draw','drawings',dict(format='drawings-1',frames=[]))
         f=B.drawings(self.ctx('draw'));self.assert_rule(f,'BND-05','FAIL')

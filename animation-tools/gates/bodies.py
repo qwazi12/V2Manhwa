@@ -25,7 +25,7 @@ for d in ('studio', 'gates', 'character'):
 import temporal, support, grasp, timeline, observe, rendered as RD
 from manifest import sha
 
-VERSION = RULES = 'bnd-2'
+VERSION = RULES = 'bnd-3'
 WANT = {'BND-01': 'made from the character sheet on record', 'BND-02': 'stands on a skeleton on record as an input of this movement', 'BND-03': 'the articulation of this skeleton passed in this run',
         'BND-04': 'motion-3, right-handed, y up, metres', 'BND-05': 'every actor of the movement is drawn, or shown to be hidden, on every drawn frame',
         'BND-06': 'the layer on record for this actor, side and part, in the version now in force'}
@@ -42,7 +42,18 @@ def inside(folder, name):
     p = (Path(folder) / str(name or '.')).resolve(); root = Path(folder).resolve()
     if p != root and root not in p.parents: raise ValueError(f'{name} is outside the folder of the file that names it')
     return p
-def by_sha(c, kind): return {c.m.d['artifacts'][i]['sha256']: (i, p) for i, p in c.parents(kind)}
+def by_sha(c, kind):
+    # One exact selected artifact per hash. Equal content under another id
+    # is not permission to choose its owner or approval lineage by accident.
+    A=c.m.d['artifacts'];direct={r['id']:r for r in A.get(c.id,{}).get('parents',[])}
+    rows={};ambiguous=set()
+    for i,p in c.parents(kind):
+        a=A.get(i,{});r=direct.get(i);p=Path(p);h=a.get('sha256')
+        if not r or any(r.get(k)!=a.get(k) for k in ('version','fp','sha256')) or not p.is_file() or p.is_symlink() or sha(p)!=h:continue
+        if h in rows:ambiguous.add(h)
+        rows[h]=(i,p)
+    return {h:v for h,v in rows.items() if h not in ambiguous}
+
 def canonical(c, item=None, *, shot=None, frame=None, actors=None):
     """Independent current manifest cel roster, optionally scoped to an exact frame.
     No producer layer claims are used to choose actors, parts, or versions.
@@ -199,12 +210,23 @@ g_support, g_grasp = after_the_clock(support.check, support.REGISTRY), after_the
 def bound(c):
     d, _, lost = movement_of(c, c.file); have = by_sha(c, 'skeleton'); A = c.m.d['artifacts']; people = sorted({w for s in d.get('samples') or [] for w in s.get('actors') or {}} | set(d.get('presence') or {}) | set(d.get('skeletons') or {}))
     F = [item('BND-04', d.get('format') == 'motion-3' and d.get('basis') == 'rh-yup-m', c.id, 'motion-3, rh-yup-m', f"{d.get('format')}, {d.get('basis')}")]
-    ready = {p['sha256'] for i, _ in c.parents('articulation') if c.found(i, 'articulation') == 'PASS' for p in A[i]['parents'] if A.get(p['id'], {}).get('kind') == 'skeleton'}
+    ready=set()
+    # The approved articulation must descend from the same selected rig
+    # identity/version/hash, not an identical-byte alias or guard-only rig.
+    for i,_ in by_sha(c,'articulation').values():
+        if c.found(i,'articulation')!='PASS':continue
+        refs=[p for p in A[i]['parents'] if A.get(p['id'],{}).get('kind')=='skeleton']
+        if len(refs)!=1:continue
+        r=refs[0];a=A[r['id']];hit=have.get(r.get('sha256'))
+        if hit and hit[0]==r['id'] and all(r.get(k)==a.get(k) for k in ('version','fp','sha256')):ready.add(r['id'])
+
     all_ = [[0, d['samples_n'] - 1]] if whole(d.get('samples_n')) and d['samples_n'] > 0 else ['every sample']      # a person stands on one skeleton for the whole movement
     for w in people:
         h = ((d.get('skeletons') or {}).get(w) or {}).get('sha256')
-        F += [item('BND-02', h in have and w not in lost, w, f'on {have[h][0] if h in have else ""}', 'its skeleton is not an input on record'), item('BND-03', h in ready, w, 'approved to be animated', 'no articulation of this skeleton passed in this run', 'NEEDS REVIEW')]
-        for f in F[-2:]: done = f['verdict'] == 'PASS'; f.update(unit='sample', units=all_ if done else [], missing=[] if done else all_)
+        F += [item('BND-02', h in have and w not in lost, w, f'on {have[h][0] if h in have else ""}', 'its skeleton is not an input on record'), item('BND-03', h in have and have[h][0] in ready, w, 'approved to be animated', 'no articulation of this skeleton passed in this run', 'NEEDS REVIEW')]
+        for f in F[-2:]:
+            done = f['verdict'] == 'PASS'; f.update(unit='sample', units=all_ if done else [], missing=[] if done else all_)
+            if not done and f['rule']=='BND-03':f['evidence']['kind']='declared'
     return F
 
 
@@ -350,9 +372,9 @@ def folded(rule, who, rows):
 
 def _r(id, applies, unit, department, controls, faults): return dict(id=id, family='record', purpose=WANT[id], applies_to=applies, inputs=['manifest.json'] + (['parts-2'] if unit == 'frame' else []), unit=unit, tolerance='exact', tolerance_source='exact comparison', department=department, severity='blocking',
                                                                     controls=['bnd_binding:' + x for x in controls], faults=['bnd_binding:' + x for x in faults], checker='gates/bodies.py')
-REGISTRY = [_r('BND-01', ['character'], 'item', 'character', ['test_sheet_exact_registered'], ['test_sheet_foreign_or_guard_only']),
-            _r('BND-02', ['character'], 'sample', 'animation', ['test_native_motion_exact_rig_and_basis'], ['test_foreign_guard_rig_and_left_handed']),
-            _r('BND-03', ['character'], 'sample', 'character', [], ['test_native_motion_exact_rig_and_basis']),
+REGISTRY = [_r('BND-01', ['character'], 'item', 'character', ['test_sheet_exact_registered'], ['test_sheet_foreign_or_guard_only','test_duplicate_sheet_alias_refused']),
+            _r('BND-02', ['character'], 'sample', 'animation', ['test_native_motion_exact_rig_and_basis'], ['test_foreign_guard_rig_and_left_handed','test_duplicate_rig_alias_refused']),
+            _r('BND-03', ['character'], 'sample', 'character', [], ['test_native_motion_exact_rig_and_basis','test_alias_articulation_does_not_authorize_rig']),
             _r('BND-04', ['studio'], 'item', 'animation', ['test_native_motion_exact_rig_and_basis'], ['test_foreign_guard_rig_and_left_handed']),
             _r('BND-05', ['character'], 'frame', 'drawing', [], ['test_missing_actual_drawings_unwaivable']),
             _r('BND-06', ['layer'], 'frame', 'compositing', ['test_exact_layer_metadata_and_foreign_layer_scope'], ['test_exact_layer_metadata_and_foreign_layer_scope'])]
