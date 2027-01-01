@@ -511,7 +511,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         available={a['id'] for n in q['needs'] for a in out[n]};selected=q['inputs'] if 'inputs' in q else selected_roles(q['selectors'],q['needs'],out)
         need(isinstance(selected,list) and selected and all(isinstance(x,str) for x in selected) and len(selected)==len(set(selected)) and set(selected)<=available,'selected role must be an actual direct dependency artifact')
         worker,dept,makes=declaration(mode,sid,q['params'])
-        need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) or (mode=='environment-rank-raster' and re.fullmatch('environment-rank-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
+        need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) or (mode=='environment-rank-raster' and re.fullmatch('environment-rank-[a-f0-9]{64}',o['id'])) or (mode==RUN.ORDINARY_PROP_RASTER_MODE and re.fullmatch('prop-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
         need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
         if profile is not None:
             prior=kinds_present;added={x['kind'] for x in makes}

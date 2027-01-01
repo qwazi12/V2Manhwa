@@ -17,6 +17,32 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'local-sfx-duck-intent/duck-intent':('finish/local_sfx_ducking.py', ('DUCK-01', 'DUCK-02')),
+    'chapter-source-integrity/source-integrity':('series/source_integrity.py', ('CSI-01', 'CSI-02')),
+    'prop-render-work/prop-render-work':('render/prop_render_work.py', ('PRW-01', 'PRW-02')),
+    'prop-layer-scope/prop-layer-scope':('render/prop_layer_scope.py', ('PLS-01', 'PLS-02')),
+    'prop-raster-request-set/prop-raster-requests':('render/prop_raster_requests.py', ('PRRS-01', 'PRRS-02')),
+    'prop-layer-rgba/prop-raster-source':('render/ordinary_prop_raster.py', 'OPR-01'),
+    'ordinary-prop-ledger/prop-layer-ledger':('render/ordinary_prop_ledger.py', ('OPL-01', 'OPL-02')),
+    'aperture-work/aperture-work':('world/aperture_work.py', ('APW-01', 'APW-02')),
+    'aperture-kinematic-review/aperture-kinematic':('world/native_aperture.py', 'NAP-01'),
+    'aperture-source-authority/aperture-source-authority':('world/native_aperture.py', 'NAP-02'),
+    'native-aperture-state/native-aperture-state':('world/native_aperture.py', 'NAP-03'),
+    'aperture-motion-candidate/aperture-motion-candidate':('motion/aperture_adapter.py', ('APM-01', 'APM-02')),
+    'precipitation-retention-model/precipitation-retention-model':('world/precipitation_retention.py', ('PRECIP-RETENTION-01', 'PRECIP-RETENTION-02')),
+    'qualified-precipitation-work/qualified-precipitation-work':('finish/qualified_precipitation_work.py', ('QPW-01', 'QPW-02')),
+    'precipitation-model-request/precipitation-model-request':('world/precipitation_model_qualification.py', 'PRECIP-MODEL-REQUEST'),
+    'precipitation-model-qualification/precipitation-model-qualification':('world/precipitation_model_qualification.py', 'PRECIP-MODEL-QUALIFICATION'),
+    'air-model-calibration-request/air-model-request':('world/air_model_qualification.py', 'AIR-MODEL-REQUEST'),
+    'air-model-calibration/air-model-qualification':('world/air_model_qualification.py', 'AIR-MODEL-QUALIFICATION'),
+    'approved-native-state-join/native-state-join':('world/approved_native_state_join.py', 'NATIVE-STATE-JOIN-01'),
+    'reader-commitment-set/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-01'),
+    'reader-reveal-set/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-02'),
+    'reader-reveal-register/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-03'),
+    'reader-reveal-comparison/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-04'),
+    'renderrequest/request':('render/request_production.py', 'ARQ-01'),
+    'motion/support':('gates/support.py', ('SUP-01', 'SUP-02', 'SUP-03', 'SUP-04', 'SUP-05', 'SUP-06', 'SUP-07', 'SUP-08', 'SUP-09', 'SUP-10', 'SUP-11')),
+
     'articulation-assembly-jobs/assembly-jobs':('assets/articulation_pipeline.py','AAJ-01'),
     'articulation-pose-evidence/pose-evidence':('assets/articulation_pipeline.py','APE-01'),
     'articulation-component-calibration/calibration-data':('assets/articulation_raster.py','PCL-01'),
@@ -86,6 +112,18 @@ def verified_delegate(f,checker,rule,pair,files):
             mod=f.__globals__.get('RD')
             if Path(getattr(mod,'__file__','')).resolve()!=(ROOT/checker).resolve():return False
             return any(isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and isinstance(x.func.value,ast.Name) and x.func.value.id=='RD' and x.func.attr=='check' and any(k.arg=='optical' and isinstance(k.value,ast.Constant) and k.value.value is True for k in x.keywords) for x in ast.walk(t))
+        if pair=='motion/support' and checker=='gates/support.py':
+            if f.__module__!='bodies' or f.__name__!='g_support':return False
+            delegate=f.__globals__.get('_plain_support')
+            if not callable(delegate) or not getattr(delegate,'__closure__',None):return False
+            cells=dict(zip(delegate.__code__.co_freevars,[x.cell_contents for x in delegate.__closure__]));check=cells.get('check')
+            return callable(check) and check.__name__=='check' and Path(inspect.getfile(check)).resolve()==(ROOT/checker).resolve() and any(isinstance(x,ast.Call) and isinstance(x.func,ast.Name) and x.func.id=='_plain_support' for x in ast.walk(t))
+        if pair=='renderrequest/request' and checker=='render/request.py':
+            if f.__module__!='gateset' or f.__name__!='approved_render_request_gate':return False
+            from render import request_production as ARQ
+            if Path(ARQ.__file__).resolve()!=(ROOT/'render/request_production.py').resolve() or Path(ARQ.RQ.__file__).resolve()!=(ROOT/checker).resolve():return False
+            dt=ast.parse(textwrap.dedent(inspect.getsource(ARQ.gate)))
+            return any(isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and isinstance(x.func.value,ast.Name) and x.func.value.id=='RQ' and x.func.attr=='gate' for x in ast.walk(dt)) and any(isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and isinstance(x.func.value,ast.Name) and x.func.value.id=='ARQ' and x.func.attr=='gate' for x in ast.walk(t))
         fn=str(rule.get('checker','')).partition(':')[2]
         if not fn:return False
         module=Path(checker).stem;pkg=Path(checker).parent.as_posix().replace('/','.')
@@ -173,6 +211,7 @@ def build(receipt_source=REG.RECEIPTS):
                 owners={own,*files[:1]}
                 explicit=LOCALIZED.get(pair)
                 if explicit and explicit[0] in files:owners.add(explicit[0])
+                if pair=='renderrequest/request' and 'render/request.py' in files:owners.add('render/request.py')
                 if pair=='production-cel/visual-art' and own=='finish/production_cels.py' and 'finish/cel_picture_observation.py' in files:
                     owners.add('finish/cel_picture_observation.py') # actual independent cel observation subgate emits CELV-07
                 if pair=='world-directives/source-proof' and own=='world/continuity_record.py' and f.__name__=='world_directives_source_proof' and 'world/continuity_adoption.py' in files:
@@ -192,7 +231,7 @@ def build(receipt_source=REG.RECEIPTS):
                 for rule in rules:
                     ck=REG.checker_file(rule)
                     if rule['id'] in superseded or ck not in owners:continue
-                    if explicit and (ck!=explicit[0] or rule['id'] not in ((explicit[1],) if isinstance(explicit[1],str) else explicit[1])):continue
+                    if explicit and (ck!=explicit[0] or rule['id'] not in ((explicit[1],) if isinstance(explicit[1],str) else explicit[1])) and not (pair=='renderrequest/request' and ck=='render/request.py' and rule['id']=='RQ-01'):continue
                     qualified=bool(str(rule.get('checker','')).partition(':')[2])
                     reached=REG.wired(rule,wires)
                     token=rule.get('token') or rule.get('emits') or rule['id']
