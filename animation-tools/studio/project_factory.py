@@ -198,6 +198,13 @@ def create(spec_bytes,spec_sha256,home):
         for i,r in enumerate(cs['original_refs']):
             kind='panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'
             raws_refs.append(source_stage('chapter-original-'+str(i),r,kind))
+        if want_population and q['chapter_context']['unresolved']:
+            # Exact original integrity can publish an evidence work list even
+            # when full source semantics/normalization remain held. This is
+            # a separate diagnostic branch, not replacement chapter authority.
+            from series import source_integrity as SI
+            stage(SI.KIND,'intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],[RUN.SOURCE_INTEGRITY_WORKER,SI.MODE],[output(SI.KIND,SI.KIND,SI.PATH)]);stages[-1]['inputs']=[sr['id'],csref['id'],*[r['id'] for r in raws_refs]]
+            population_stage(None,SI.KIND,SI.KIND)
         if s.get('scene_plan') is not None or chapter_cov or scene_native or derive_plan or s.get('reader_roster') is not None or s.get('prior_chapter') is not None:
             stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['plan/chapter_scene_record.py','chapter-current-source-replay'],[output('chapter-source-record','chapter-source-record','chapter-source-record.json')]);stages[-1]['inputs']=[sr['id'],csref['id'],*[r['id'] for r in raws_refs]]
         else:stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['series/chapter_source_record.py','--inputs','{inputs}','--spec',csref['id'],'--package',sr['id'],'--output','{stage}/chapter-source'],[output('chapter-source-record','chapter-source-record','chapter-source/chapter-source-record.json')])
@@ -229,7 +236,7 @@ def create(spec_bytes,spec_sha256,home):
     elif s.get('prior_chapter') is not None:raise FactoryError('prior chapter supplied without canonical current chapter')
     sdeps=[sr['stage']]+([source_replay] if source_replay else [])
     stage('source-normalization','intake',sdeps,['studio/source_normalization.py','normalize-source'],[output('story-source','story-source','story-source.json')]);stages[-1]['inputs']=[sr['id']]+(['chapter-source-record'] if source_replay else [])
-    if want_population:
+    if want_population and PW.KIND not in st_ids:
         if q is None or source_replay:population_stage('source-normalization',source_replay,'chapter-source-record' if source_replay else None)
         else:hold(PW.KIND,'exact original chapter source or diagnostic chapter-integrity replay is required before population work orders')
     work_order_stage=None
