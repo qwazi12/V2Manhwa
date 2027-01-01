@@ -18,6 +18,7 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'original-source':(RUN.ORIGINAL_SOURCE_WORKER,'intake','original-story-source-record','original-source-record.json'),
  'design-jobs':(RUN.DESIGN_JOB_WORKER,'character-design','design-job-set','design-jobs.json'),
  'design-art-jobs':(RUN.DESIGN_ART_WORKER,'character-design','design-art-job-set','design-art-jobs.json'),
  'design-candidate-batch':(RUN.DESIGN_RETURN_WORKER,'character-design','design-art-candidate-set','design-candidate-batch.json'),
