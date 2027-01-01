@@ -83,8 +83,8 @@ def run(inputs,plan_id,kit_id,rigs,prop_id,output,*,diagnostic=True):
     _,pr=W.read_json(entries,plan_id,{'data','plan-2'});_,kr=W.read_json(entries,kit_id,{'data','world'});prop,_=W.read_json(entries,prop_id,{'data'})
     exact(prop,'format props','prop asset roster');need(prop['format']=='metric-prop-geometry-1','wrong prop asset roster')
     skeletons={};mapping={}
-    for who,aid in sorted(rigs.items()):
-        d,b=W.read_json(entries,aid,{'data','skeleton'});need(entries[aid]['kind']=='skeleton' or d.get('fixture') is True,'raw skeleton only for numeric fixture');skeletons[aid]=b;mapping[who]=aid
+    for who,(key,aid) in sorted(rigs.items()):
+        d,b=W.read_json(entries,aid,{'data','skeleton'});need(entries[aid]['kind']=='skeleton' or d.get('fixture') is True,'raw skeleton only for numeric fixture');need(key not in skeletons or skeletons[key]==b,'same rig key resolves to foreign bytes');skeletons[key]=b;mapping[who]=key
     c,l,r=compile(pr,kr,pins={'plan':entries[plan_id]['sha256'],'kit':entries[kit_id]['sha256']},skeletons=skeletons,rig_bindings=mapping,prop_assets=prop['props'])
     W.fresh(snap,h,entries);cr=W.canon(c)+b'\n';lr=W.canon(l)+b'\n';r.update(snapshot_sha256=h,registered_inputs=W.refs(entries),outputs={'constraints.json':W.sha(cr),'layout.json':W.sha(lr)})
     W.atomic_output(Path(output),{'constraints.json':cr,'layout.json':lr,'receipt.json':W.canon(r)+b'\n'});return r
@@ -95,7 +95,7 @@ def main():
     try:
         mapping={}
         for x in a.rig:
-            k,i=x.split('=',1);need(k not in mapping,'duplicate actor rig');mapping[k]=i
+            actor,key,aid=x.split('=',2);need(actor not in mapping and key and aid,'invalid/duplicate actor rig mapping');mapping[actor]=(key,aid)
         r=run(a.inputs,a.plan,a.kit,mapping,a.props,a.output,diagnostic=a.diagnostic);print(json.dumps({'status':'WRITTEN-DRAFT','outputs':r['outputs'],'production_eligible':False}));return 0
     except (ValueError,KeyError,TypeError,AttributeError,OSError,ArithmeticError) as e:print(json.dumps({'status':'BLOCKED','reason':str(e)[:300]}),file=sys.stderr);return 2
 if __name__=='__main__':
