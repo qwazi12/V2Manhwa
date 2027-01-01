@@ -47,7 +47,7 @@ def declaration(mode,sid,params):
     if mode in ('intent','master'):
         need(set(params)=={'output_id','fps'} and type(params['fps']) is int and params['fps'] in (24,48,60),'exact selected delivery rate required')
         f=params['fps'];k,p=('final-mux-intent',f'mux-intents/{f}/final-mux-intent.json') if mode=='intent' else ('film',f'masters/{f}/master.mov')
-        return RUN.MUX_WORKER,'render',[dict(id=params['output_id'],kind=k,path=p,fps=f)]
+        return RUN.MUX_WORKER,'final',[dict(id=params['output_id'],kind=k,path=p,fps=f)]
     raise ValueError('unknown fixed production department mode')
 def extend(project,requests,home,*,root=ROOT,policy=None):
     """Append typed, topologically ordered fixed worker stages to an existing graph.
