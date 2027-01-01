@@ -114,6 +114,7 @@ SUITES = {
     'optical_calibrated_view_request':'regress/optical_calibrated_view_request.py',
     'optical_calibrated_camera_request':'regress/optical_calibrated_camera_request.py',
     'optical_frame_attestation_request':'regress/optical_frame_attestation_request.py',
+    'absent_actor_metric':'regress/absent_actor_metric.py',
     'optical_metric_request':'regress/optical_metric_request.py',
     'native_light_authoring':'regress/native_light_authoring.py',
     'render_request_pack_authority':'regress/render_request_pack_authority.py',

@@ -233,7 +233,8 @@ def finding(c,rule,v,msg):
     a=c.m.d['artifacts'][c.id];return dict(rule=rule,verdict=v,entity=c.id,shot=a.get('shot') or 'all',frames=a.get('frames'),unit='item',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='actual current independent visual/source and calibrated finite physical geometry; unknown never waived',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
 
 def checked(c,rule,call):
-    try:call();return [finding(c,rule,'PASS','exact current independently approved source and calibrated observation proof')]
+    try:
+        result=call();return [finding(c,rule,'PASS',result if isinstance(result,str) else 'exact current independently approved source and calibrated observation proof')]
     except (PC.Hold,MA.Refused,RPV.Hold) as e:return [finding(c,rule,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [finding(c,rule,'FAIL',str(e)[:300])]
 
@@ -307,6 +308,23 @@ def actor_gate(c):
         common,e=M.actor_scope(m,ctx,rec,ids,q,F,o);_,_,_,target=M.expected_environment(m,ctx,rec,qi,pi,o)
         common.update(package=ref(rec,pi),plan=ref(rec,q['inputs']['layerplan']['id']),camera=ref(rec,q['inputs']['camera']['id']))
         cd=d if mode==N.COVER else RPV.jd(rec,M.one(rec,ids,N.COVER));dd=None if mode==N.COVER else d
+        from render import absent_actor_metric as AAM
+        if AAM.absent_scope(e,F['movement']):
+            # Actual current zero-RGBA cel witness, exact native absence and
+            # independently measured literal empty raster. No absent surface
+            # is reconstructed, no actor/prop/offscreen physical proof waived.
+            refs=[j for j in ids if rec[j][1]['kind']==REFERENCE]
+            if mode==N.DEPTH:
+                refs += [j for j in PC.selected(rec[M.one(rec,ids,N.COVER)][1]) if rec[j][1]['kind']==REFERENCE]
+            AAM.source(m,ctx,rec,common,e,F['movement'])
+            AAM.measurement_scope(cd,dd,common,target,ref(rec,M.one(rec,ids,N.COVER)) if dd is not None else None)
+            N.checked_review(m,cd,rec[ri][1])
+            AAM.measurements(cd,dd,(q['size'][1],q['size'][0]),refs)
+            import numpy as np
+            actual=RPV.decode_image(RPV.stable(rec,ri,P.MAX_PNG),q['size'],'raster')
+            need(not np.any(actual),'approved source-absent raster contains nonzero RGBA')
+            CW.snapshot_same(m,ctx,rec,ids,gs)
+            return 'exact source-absent native part and independently witnessed transparent cel/empty raster; no posed reference owed'
         witness=cd.get('independent_coverage_witness') if mode==N.COVER else dd.get('metric_depth_witness')
         PC.wait(witness is not None,'independent calibrated actor reference unavailable')
         need(witness['reference']['id'] in ids,'reference must be exact selected source')
@@ -326,4 +344,4 @@ def reference_gate(c):
     from render import optical_calibrated_acquisition as CA
     return CA.gate(c)
 
-REGISTRY=[dict(id=r,family='render',department='quality',purpose='exact source or independently calibrated native metric observation',applies_to=['studio'],checker=WORKER+':'+f,inputs=[REFERENCE,N.COVER,N.DEPTH,EV.KIND,EV.OBS_KIND],unit='item',tolerance='approved source pixels, exact native scope, independent current observation and finite camera geometry',tolerance_source='registered source and actual calibrated independent observation',severity='blocking',controls=[],note='Pure finite numerical two-shape control is not an actual independently enrolled observer/source acquisition; no live positive coverage',faults=['optical_metric_proof:test_bad_calibration','optical_metric_proof:test_missing_observer','optical_review_identity:test_optical_physical_and_pose_roles']) for r,f in [('OMP-SOURCE','source_visual'),('OMP-RAW','raw_visual'),('OMP-ENV','environment_depth'),('OMP-ENV-ALL','environment_aggregate'),('OMP-ACTOR','actor_gate'),('OMP-OCCLUSION','occlusion_gate')]]
+REGISTRY=[dict(id=r,family='render',department='quality',purpose='exact source or independently calibrated native metric observation',applies_to=['studio'],checker=WORKER+':'+f,inputs=[REFERENCE,N.COVER,N.DEPTH,EV.KIND,EV.OBS_KIND],unit='item',tolerance='approved source pixels, exact native scope, independent current observation and finite camera geometry',tolerance_source='registered source and actual calibrated independent observation',severity='blocking',controls=[],note='Pure finite numerical two-shape control is not an actual independently enrolled observer/source acquisition; no live positive coverage',faults=['optical_metric_proof:test_bad_calibration','optical_metric_proof:test_missing_observer','optical_review_identity:test_optical_physical_and_pose_roles']+(['absent_actor_metric:test_two_absent_native_sources_and_actual_metric_gate_frontier'] if r=='OMP-ACTOR' else [])) for r,f in [('OMP-SOURCE','source_visual'),('OMP-RAW','raw_visual'),('OMP-ENV','environment_depth'),('OMP-ENV-ALL','environment_aggregate'),('OMP-ACTOR','actor_gate'),('OMP-OCCLUSION','occlusion_gate')]]

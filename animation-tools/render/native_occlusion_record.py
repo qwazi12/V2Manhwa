@@ -158,16 +158,23 @@ def inputs(c):
         from render import optical_metric_proof as MP
         from studio import media_authority as MA
         try:
-            # Exact selected calibrated physical reference for both
-            # independent expected support and observed metrics.
-            for z,w in ((ca,cd.get('independent_coverage_witness')),(da,dd.get('metric_depth_witness'))):
-                PC.wait(w is not None,'independent calibrated actor observation unavailable')
-                need(w['reference']['id'] in PC.selected(z),'calibrated physical reference not exact selected input')
-            need(cd['independent_coverage_witness']['reference']==dd['metric_depth_witness']['reference'],'coverage and depth refer to different calibrated posed surfaces')
-            cm=dict(common,package=d['package'],plan=pin(rec[plan_id][1]),camera=pin(rec[q['inputs']['camera']['id']][1]))
-            proof_camera=[x['matrix'] for x in F['camera']['samples'][d['shot']] if x['i']==d['i']];need(len(proof_camera)==1,'exact native camera missing')
-            MP.actor_observation(m,c,rec,cd,dd,cm,scope,actual,shape,proof_camera[0],ob_clock,coverage_only=True)
-            MP.actor_observation(m,c,rec,cd,dd,cm,scope,actual,shape,proof_camera[0],ob_clock)
+            from render import absent_actor_metric as AAM
+            if AAM.absent_scope(e,F['movement']):
+                refs=[j for z in (ca,da) for j in PC.selected(z) if rec[j][1]['kind']==MP.REFERENCE]
+                AAM.source(m,c,rec,common,e,F['movement'])
+                AAM.measurements(cd,dd,shape,refs)
+                need(not np.any(actual),'approved source-absent raster contains nonzero RGBA')
+            else:
+                # Exact selected calibrated physical reference for both
+                # independent expected support and observed metrics.
+                for z,w in ((ca,cd.get('independent_coverage_witness')),(da,dd.get('metric_depth_witness'))):
+                    PC.wait(w is not None,'independent calibrated actor observation unavailable')
+                    need(w['reference']['id'] in PC.selected(z),'calibrated physical reference not exact selected input')
+                need(cd['independent_coverage_witness']['reference']==dd['metric_depth_witness']['reference'],'coverage and depth refer to different calibrated posed surfaces')
+                cm=dict(common,package=d['package'],plan=pin(rec[plan_id][1]),camera=pin(rec[q['inputs']['camera']['id']][1]))
+                proof_camera=[x['matrix'] for x in F['camera']['samples'][d['shot']] if x['i']==d['i']];need(len(proof_camera)==1,'exact native camera missing')
+                MP.actor_observation(m,c,rec,cd,dd,cm,scope,actual,shape,proof_camera[0],ob_clock,coverage_only=True)
+                MP.actor_observation(m,c,rec,cd,dd,cm,scope,actual,shape,proof_camera[0],ob_clock)
         except (PC.Hold,MA.Refused) as ex:holds.append(k+': '+str(ex))
         specs.append(ss);source_refs[k]=dict(raster=row['raster'],coverage=row['coverage'],depth=row['depth'],recipe=ss['recipe_id'])
     need(all(seen[k]==set(by[k]) for k in seen),'unused selected actor evidence')

@@ -96,6 +96,9 @@ def actor_import(m,c,rec,ids,q,F,o,d):
     witness=d.get('independent_coverage_witness') if mode==N.COVER else d.get('metric_depth_witness')
     N.witness_shape(witness)
     refs_=[i for i in ids if rec[i][1]['kind']=='optical-actor-metric-surface-reference']
+    from render import absent_actor_metric as AAM
+    if e['part'] is None and AAM.absent_scope(e,F['movement']):
+        AAM.measurements(d if mode==N.COVER else cd,None if mode==N.COVER else d,shape,refs_)
     need((witness is None and not refs_) or (witness is not None and len(refs_)==1 and witness['reference']==pin(rec,refs_[0])),'foreign or missing calibrated reference selected parent')
     return d
 
