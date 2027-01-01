@@ -225,6 +225,12 @@ def chapter_source_integrity_gate(c):
 def approved_native_state_join_gate(c):
     from world import approved_native_state_join as NJ
     return NJ.gate(c)
+def native_aperture_gate(c):
+    from world import native_aperture as NAP
+    return NAP.gate(c)
+def aperture_adapter_gate(c):
+    from motion import aperture_adapter as AP
+    return AP.gate(c)
 def aperture_work_gate(c):
     from world import aperture_work as APW
     return APW.gate(c)
@@ -288,6 +294,10 @@ ROUTES={
  'approved-continuity-authoring':{'approved-continuity-authoring':(CR.author,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py']),'source-authority':(CAUTH.gate,CONT_CODE+['studio/signer.py','finish/production_cels.py','world/actor_state.py'])},
  ACC.KIND:{'approved-continuity-compile':(ACC.gate,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py'])},
  'approved-native-state-join':{'native-state-join':(approved_native_state_join_gate,['world/approved_native_state_join.py','world/native_continuity_proof.py','world/approved_continuity_compile.py','world/approved_world_compile.py','world/air_model_qualification.py','world/source_state_effects.py','world/visibility_worker.py','world/actor_state.py','world/prop_production.py','studio/manifest.py','studio/signer.py'])},
+ 'aperture-kinematic-review':{'aperture-kinematic':(native_aperture_gate,['world/native_aperture.py','world/aperture_work.py','studio/source_normalization.py','studio/native_gates.py','motion/stage.py','studio/signer.py','studio/manifest.py'])},
+ 'aperture-source-authority':{'aperture-source-authority':(native_aperture_gate,['world/native_aperture.py','world/aperture_work.py','studio/art_terminal_verifier.py','studio/signer.py','studio/manifest.py'])},
+ 'native-aperture-state':{'native-aperture-state':(native_aperture_gate,['world/native_aperture.py','world/aperture_work.py','motion/stage.py','studio/signer.py','studio/manifest.py'])},
+ 'aperture-motion-candidate':{'aperture-motion-candidate':(aperture_adapter_gate,['motion/aperture_adapter.py','world/native_aperture.py','world/aperture_work.py','motion/stage.py','motion/solve.py','motion/layout_approved.py','studio/native_gates.py','studio/manifest.py'])},
  'aperture-work':{'aperture-work':(aperture_work_gate,['world/aperture_work.py','motion/stage.py','motion/layout_approved.py','world/source_state_effects.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
  'precipitation-retention-model':{'precipitation-retention-model':(precipitation_retention_gate,['world/precipitation_retention.py','world/precipitation_model_qualification.py','finish/qualified_precipitation_work.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py'])},
  'qualified-precipitation-work':{'qualified-precipitation-work':(qualified_precipitation_work_gate,['finish/qualified_precipitation_work.py','world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','finish/native_guides.py','finish/native_guide_worker.py','finish/layerplan.py','grey3d/motion3_clock.py','studio/manifest.py'])},

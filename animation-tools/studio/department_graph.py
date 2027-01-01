@@ -68,6 +68,8 @@ SINGLE={
  'approved-wind-pin':(RUN.APPROVED_WIND_WORKER,'world','wind-pin','wind-pin.json'),
  'approved-wind-field':(RUN.APPROVED_WIND_WORKER,'world','wind-field','wind-field.json'),
  'approved-native-state-join':(RUN.STATE_JOIN_WORKER,'world','approved-native-state-join','approved-native-state-join.json'),
+ **{k:(RUN.NATIVE_APERTURE_WORKER,'world',k,k+'.json') for k in RUN.NATIVE_APERTURE_MODES},
+ 'aperture-motion-candidate':(RUN.APERTURE_ADAPTER_WORKER,'motion','aperture-motion-candidate','aperture-motion-candidate.json'),
  'aperture-work':(RUN.APERTURE_WORKER,'world','aperture-work','aperture-work.json'),
  'precipitation-retention-model':(RUN.PRECIP_RETENTION_WORKER,'effects','precipitation-retention-model','precipitation-retention-model.json'),
  'qualified-precipitation-work':(RUN.QUAL_PRECIP_WORKER,'effects','qualified-precipitation-work','qualified-precipitation-work.json'),
@@ -530,6 +532,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
             need(cnt.pop('skeleton',0)>0 and cnt==Counter(NJ.ROLES.values()) and set(selected)==available,'exact current approved independent native state join roles')
+        if mode in RUN.NATIVE_APERTURE_MODES:
+            from world import native_aperture as NAP
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};k=[kinds[i] for i in selected];expected=NAP.ROLE_REVIEW if mode==NAP.REVIEW else [NAP.REVIEW] if mode==NAP.AUTH else [NAP.AUTH]
+            need(k==expected and set(selected)==available,'exact ordered independent finite hinge review/authority/native state')
+        if mode==RUN.APERTURE_ADAPTER_MODE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};k=[kinds[i] for i in selected]
+            need(k[:3]==['native-aperture-state','plan-2','metric-layout'] and k[3:] and all(x=='skeleton' for x in k[3:]) and set(selected)==available,'exact diagnostic partial solver source/layout/current aperture geometry and rig scope')
         if mode==RUN.APERTURE_MODE:
             from world import aperture_work as APW
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
@@ -732,7 +741,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
+        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         by[sid]=st;out[sid]=PC.source_outputs(st,home,policy,root)

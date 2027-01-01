@@ -54,6 +54,8 @@ SUITES = {
     'approved_native_state_join':'regress/approved_native_state_join.py',
     'f6_foot_roll_lazy':'regress/f6_foot_roll_lazy.py',
     'f_prop_raster_requests':'regress/f_prop_raster_requests.py',
+    'native_aperture':'regress/native_aperture.py',
+    'aperture_adapter':'regress/aperture_adapter.py',
     'aperture_work':'regress/aperture_work.py',
     'chapter_integrity_routes':'regress/chapter_integrity_routes.py',
     'chapter_source_integrity':'regress/chapter_source_integrity.py',

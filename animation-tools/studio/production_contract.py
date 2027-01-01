@@ -233,6 +233,12 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('wind-field','world','wind-field',direct=(*wind_inputs,'air-tracks','wind-source','wind-contract','wind-pin'),any_=('world-source-evidence',),workers=('world/wind_worker.py',))
     if native:
         r('aperture-authoring-source','world','data',mode='source',optional=True)
+        r('aperture-housing-evidence','world','data',mode='source',optional=True)
+        r('aperture-material-reference','world','data',mode='source',optional=True)
+        r('aperture-kinematic-review','world','aperture-kinematic-review',direct=('source-normalized','reading-comparison','plan','layout','aperture-authoring-source','aperture-housing-evidence','aperture-material-reference'),optional=True,workers=('world/native_aperture.py',))
+        r('aperture-source-authority','world','aperture-source-authority',direct=('aperture-kinematic-review',),optional=True,workers=('world/native_aperture.py',))
+        r('native-aperture-state','world','native-aperture-state',direct=('aperture-source-authority',),optional=True,workers=('world/native_aperture.py',))
+        r('aperture-motion-candidate','motion','aperture-motion-candidate',direct=('native-aperture-state','plan','layout',*rigs),mode='diagnostic',optional=True,workers=('motion/aperture_adapter.py',))
         r('aperture-work','world','aperture-work',direct=('source-normalized','reading-comparison','plan','layout','aperture-authoring-source'),mode='diagnostic',optional=True,workers=('world/aperture_work.py',))
     r('ambient-response-request','world','data',mode='source',optional=True)
     r('source-ambient-response','world','source-ambient-response',direct=('source-normalized','reading-comparison','plan','motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin','ambient-response-request'),mode='diagnostic',optional=True,workers=('world/source_ambient_response.py',))
@@ -484,6 +490,7 @@ GATE_FLOOR={
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'approved-native-state-join':{'native-state-join'},
  'prop-raster-request-set':{'prop-raster-requests'},
+ 'aperture-kinematic-review':{'aperture-kinematic','aperture-kinematic-owner','aperture-kinematic-reviewer'},'aperture-source-authority':{'aperture-source-authority'},'native-aperture-state':{'native-aperture-state'},'aperture-motion-candidate':{'aperture-motion-candidate'},
  'aperture-work':{'aperture-work'},
  'precipitation-retention-model':{'precipitation-retention-model'},
  **{k:{'reader-protocol'} for k in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison')},
@@ -639,6 +646,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
     if role=='approved-native-state-join':return role
+    if role in ('aperture-kinematic-review','aperture-source-authority','native-aperture-state','aperture-motion-candidate'):return role
     if role in ('aperture-work','precipitation-retention-model','qualified-precipitation-work','precipitation-model-request','precipitation-model-qualification'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
     if (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
