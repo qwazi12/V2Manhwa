@@ -1245,6 +1245,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             ks=[kinds[i] for i in selected]
             ok=(N.roles(mode,ks) and (mode!=N.NARRATOR or ks==[N.REQUEST,N.AUDIO])) if mode in N.MODES else M.roles(mode,ks) if mode in M.MODES else A.roles(ks)
             need(ok and set(selected)==available,'exact current approved source-global audio/narrator roles only')
+            if mode==RUN.GLOBAL_AUDIO_ADMISSION_MODE:need(RUN.global_audio_admission_inputs(dict(id=sid,needs=q['needs']),list(by.values()),selected,home),'exact canonical chapter audio producers')
         if mode in RUN.GLOBAL_VISUAL_MODES:
             need(RUN.global_visual_successor_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected),list(by.values()),selected) and set(selected)==available,'exact current whole-source visual per-rate source producers required')
         if mode in RUN.GLOBAL_FINAL_PLAYBACK_MODES:

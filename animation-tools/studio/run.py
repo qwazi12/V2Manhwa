@@ -363,6 +363,34 @@ def chapter_local_audio_inputs(st,stages,chosen,home):
         if len(ws)!=1 or len(ms)!=1 or ws[0] not in owners[ms[0]].get('inputs',[]):raise ValueError('foreign original chapter narrator source work')
     return True
 
+def global_audio_admission_inputs(st,stages,chosen,home):
+    from finish import scene_global_audio_production as A,chapter_local_audio_intent as CI,scene_local_effects_master as LM
+    from studio import chapter_global_source_scope as CG
+    from narration import chapter_scene_narration_record as CN
+    by={q['id']:q for q in stages};owners={i:q for q in stages for i in stage_artifact_ids(q,home)}
+    selected=[owners[i] for i in chosen]
+    kinds={i:next((o['kind'] for o in owners[i].get('makes',[]) if o['id']==i),owners[i].get('kind')) for i in chosen}
+    if CG.KIND not in kinds.values():return True
+    if not A.roles(kinds.values()) or len(selected)!=len(st.get('needs',[])) or {q['id'] for q in selected}!=set(st['needs']) or any(q.get('diagnostic') for q in selected):raise ValueError('exact current chapter audio admission roster required')
+    expect={CG.KIND:CG.MODE,CI.KIND:CI.MODE,LM.KIND:LM.MODE,CN.NARRATOR:CN.NARRATOR}
+    for i,k in kinds.items():
+        q=owners[i]
+        if k=='audio-intent':
+            if 'files' not in q or len(stage_artifact_ids(q,home))!=1:raise ValueError('chapter global audio requires original given intent')
+        elif coordinator_mode(q)!=expect[k]:raise ValueError('wrong current chapter global audio predecessor')
+    cg=next(i for i,k in kinds.items() if k==CG.KIND);ai=next(i for i,k in kinds.items() if k=='audio-intent')
+    local=[i for i,k in kinds.items() if k==CI.KIND];masters=[i for i,k in kinds.items() if k==LM.KIND]
+    narrator=[i for i,k in kinds.items() if k==CN.NARRATOR]
+    plans=[]
+    for i in local:
+        q=owners[i];chapter_local_audio_inputs(q,stages,q['inputs'],home)
+        if not {cg,ai,*narrator}<=set(q['inputs']) or any(coordinator_mode(owners[j])==CN.NARRATOR for j in q['inputs'] if j not in narrator):raise ValueError('foreign chapter local narrator or source')
+        plans.extend(j for j in q['inputs'] if coordinator_mode(owners[j])==CG.OP.PLAN)
+    expected=[j for j in owners[cg]['inputs'] if coordinator_mode(owners[j])==CG.OP.PLAN]
+    found=[j for i in masters for j in owners[i].get('inputs',[]) if j in local]
+    if len(plans)!=len(set(plans)) or set(plans)!=set(expected) or len(found)!=len(set(found)) or set(found)!=set(local):raise ValueError('missing/duplicate/foreign chapter scene local effects')
+    return True
+
 def chapter_global_audio_inputs(st,stages,chosen,home):
     from finish import chapter_global_audio_work as A
     by={q['id']:q for q in stages};roles=[]
@@ -1708,7 +1736,7 @@ def coordinator_mode(st):
         from finish import scene_global_audio_production as A,scene_global_audio_mix as M
         n=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
         want=(N.declaration(mode,o.get('id')) if mode in GLOBAL_NARRATOR_MODES else M.declaration(mode,o.get('id')) if mode in GLOBAL_AUDIO_MIX_MODES else A.declaration(o.get('id'))) if isinstance(o,dict) else None
-        count_ok=isinstance(n,list) and (len(n)==4 if mode==N.REQUEST else len(n)==2 if mode in (N.NARRATOR,M.MASTER) else len(n)>=2 if mode==M.PCM else len(n)>=5)
+        count_ok=isinstance(n,list) and (len(n)==4 if mode==N.REQUEST else len(n)==2 if mode in (N.NARRATOR,M.MASTER) else len(n)>=2 if mode==M.PCM else len(n)>=4)
         if st.get('diagnostic') or st.get('guard_inputs') or st.get('cwd','.')!='.' or not count_ok or len(set(n))!=len(n) or o!=want:raise ValueError('exact non-draft whole-source global audio stage required')
         return mode
     if mode in GLOBAL_VISUAL_MODES:
@@ -3116,6 +3144,7 @@ def load(project,out,expected_project_sha=None):
                 if coordinator_mode(st) in CHAPTER_SCENE_ASSET_MODES:chapter_scene_asset_inputs(st,S,chosen,home)
                 if coordinator_mode(st) in CHAPTER_DESIGN_MODES:chapter_design_inputs(st,S,chosen,home)
                 if coordinator_mode(st) in (CHAPTER_LOCAL_AUDIO_INTENT_MODE,CHAPTER_LOCAL_AUDIO_WORK_MODE):chapter_local_audio_inputs(st,S,chosen,home)
+                if coordinator_mode(st)==GLOBAL_AUDIO_ADMISSION_MODE:global_audio_admission_inputs(st,S,chosen,home)
                 if coordinator_mode(st)==CHAPTER_GLOBAL_AUDIO_WORK_MODE:chapter_global_audio_inputs(st,S,chosen,home)
                 if coordinator_mode(st)==CHAPTER_GLOBAL_STATE_MODE:chapter_global_state_inputs(st,S,chosen)
                 if coordinator_mode(st)==CHAPTER_GLOBAL_SOURCE_MODE:chapter_global_source_inputs(st,S,chosen)
