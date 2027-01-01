@@ -166,7 +166,7 @@ from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW,mouth_frame_proof as MFP,mouth_coverage as MCV,mouth_source_requirements as MSR,face_hand_proof as FHP,face_hand_coverage as FHC,optical_face_hand as OFH,optical_mouth as OMC
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from studio import provider_tool_validation as PTV
+from studio import provider_tool_validation as PTV, typed_audio_intent as TAI
 from finish import native_effect_work as NEW
 from finish import native_effect_material as NEM, native_effect_geometry as NEG
 from render import native_optical_recipe as NOR, native_optical_proof as NOP, native_optical_consumer as NCR, optical_successor as OSP
@@ -673,6 +673,7 @@ ROUTES={
  AAG.CONSTRAINT:{'approved-constraints':(AAG.gate,['motion/layout_approved.py','motion/layout_requirements_record.py','motion/layout_requirements.py','assets/design_jobs.py','assets/design_adoption.py','assets/design_dispatch.py','assets/historical_character_readoption.py','motion/layout_author.py','motion/adaptive_support.py','world/source_fixed_support.py','plan/approach.py','motion/layout_author_record.py','motion/layout.py','motion/place_scope.py','motion/rectangular_props.py','motion/worker.py','world/source_proof.py','studio/art_terminal_verifier.py','finish/production_cels.py','gates/bodies.py'])},
  'adaptive-constraints':{'author':(LAR.gate,['motion/layout_author_record.py','motion/layout_author.py','motion/adaptive_support.py','world/source_fixed_support.py','plan/approach.py','motion/layout.py','motion/place_scope.py','motion/rectangular_props.py','motion/worker.py','world/state_gate.py','world/record_worker.py','studio/manifest.py'])},
  'native-raster-plan':{'native-raster-plan':(NRP.gate,['render/native_raster_plan.py','render/raster_provenance.py','finish/semantic_raster_binding.py','render/proof_on_record.py','finish/production_cels.py','finish/background_projection_preflight.py','render/request.py','gates/rendered.py']),'materialization':(NRP.materialization_gate,['render/native_raster_plan.py','render/raster_provenance.py','finish/semantic_raster_binding.py','render/proof_on_record.py','render/native_raster_worker.py','finish/semantic_raster_binding.py','render/native_layer_provenance.py','finish/semantic_raster_binding.py','render/ordinary_auxiliary.py','studio/manifest.py','studio/signer.py','gates/rendered.py'])},
+ TAI.KIND:{TAI.KIND:(TAI.gate,TAI.CODE)},
  PTV.KIND:{PTV.GATE:(PTV.gate,[PTV.WORKER,'studio/character_code_guards.py','studio/code_closure.py','studio/role_output.py','studio/run.py','studio/lineage.py','studio/production_contract.py','finish/production_cels.py','finish/production_cel_worker.py',*PDRCODE])},
  **{k:{'source-record':(PDR.source,PDRCODE)} for k in PDR.TOOL+PDR.EVIDENCE},
  **{k:{'document':(PDR.docs,PDRCODE)} for k in PDR.DOC},

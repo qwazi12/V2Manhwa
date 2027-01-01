@@ -3534,6 +3534,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                 from studio import media_authority as MA
                 MA.require(m,P,mode,st['makes'][0])
             ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
+            from studio import typed_audio_intent as TAI
+            TAI.before_use(m,P,st,dependency_ids,made)
             scripts_to_register=[]
             for x in st['run'][1:]:                                 # every script the command names is an input too
                 if '{out}' in x or '{stage}' in x: continue

@@ -73,7 +73,8 @@ def validate_plan(raw,source_raw,source_mode,pair=None):
 def rig(raw):
     d=W.exact_json(raw,'skeleton');errors=SK.problems(d);need(not errors,'invalid skeleton: '+'; '.join(errors[:5]));return d
 
-NAMES={'plan-2':'plan.json','skeleton':'skeleton.json','articulation':'articulation.json','metric-constraints':'constraints.json','metric-layout':'layout.json',
+from studio import typed_audio_intent as TAI
+NAMES={TAI.KIND:TAI.KIND+'.json','plan-2':'plan.json','skeleton':'skeleton.json','articulation':'articulation.json','metric-constraints':'constraints.json','metric-layout':'layout.json',
        'world-directives':'world-directives.json','wind-authoring':'wind-authoring.json','audio-intent':'audio-intent.json','narration':'narration.json'}
 FORMATS={'articulation':'articulation-1','metric-constraints':ML.CONTRACT,'metric-layout':W.LAYOUT,'world-directives':PW.FORMAT,
          'wind-authoring':'wind-authoring-1','audio-intent':'audio-intent-1','narration':'narration-set-1'}
@@ -102,7 +103,8 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
     need(len({i for i,_ in bound})==len(bound),'duplicate bound source reference')
     for i,v in bound:get(i,v)
     b=get(source_id,sha256)
-    if kind=='plan-2':
+    if kind==TAI.KIND:b=TAI.adopt(E,source_id,b,bound,get)
+    elif kind=='plan-2':
         need(story_id is not None and source_mode in ('typed-text','chapter-package'),'plan adoption needs exact source binding')
         p=None
         if pair_ids:
@@ -424,8 +426,10 @@ def create(spec_bytes,spec_sha256,home):
             # global layout/audio retime to local plans. References are not
             # consumed or registered as scene inputs; caller must provide exact
             # local-scoped successors after independent scene planning.
+            applied=TAI.attach(s,home,source_stage,typed,stages,department,sr)
             unapplied={}
             for key in ('plan','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm'):
+                if applied and key=='audio_intent':continue
                 if key in s and s[key] is not None:
                     reason=('global supplied plan cannot replace independent local scene plans' if key=='plan' else 'exact scene-local metric/world or editorial narration successor required; supplied single-world input not consumed')
                     unapplied[key]=dict(value=copy.deepcopy(s[key]),reason=reason);hold('typed-scene-'+key,reason)

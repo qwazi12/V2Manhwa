@@ -77,6 +77,10 @@ class Tests(unittest.TestCase):
         # Preserve every original pinned root. No arbitrary role bindings or
         # replacement inputs are provided to the automatic setup.
         base = dict(name=p['name'],fps=p['fps'],stages=[s for s in p['stages'] if 'files' in s])
+        with self.assertRaisesRegex(ValueError,'typed audio source/check'):
+            DS.prepare(base,home,orders,pin)
+        base = dict(base,source=p['source'],stages=[s for s in p['stages']
+                    if 'files' in s or s['id']=='typed-audio-intent-check'])
         setup = DS.prepare(base,home,orders,pin)
         requests = setup['bundle']['requests']
         self.assertEqual([q['mode'] for q in requests],['normalize-source'])

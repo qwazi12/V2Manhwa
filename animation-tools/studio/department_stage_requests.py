@@ -417,6 +417,8 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
     graph = PC.project_structure(project,PL.POLICY,DG.ROOT,home)
     by,out = graph[:2]
     roots, diagnostic = _source_graph(project,home,profile,graph)
+    from studio import typed_audio_intent as TAI
+    if TAI.KIND in by:roots.update(TAI.bindings(project,by,out,home,profile))
     from studio import department_stage_bindings as DB
     preview_roots = DB.prepared_bindings(by,out,profile['rates'],home)
     need(not preview_roots or profile['character_mode']!='supplied', 'foreign preview profile')
@@ -470,9 +472,15 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
         # once; never append one global normalizer per scene.
         cast = sorted({a for scene in scenes for a in scene['actors']})
         source_project = dict(project,render_mode=profile['render_mode'])
+        # Keep every required sound binding in a partial production scope.
+        # A raw intent by itself must still fail exact proof validation.
+        known = {'source':['src-story']}
+        if TAI.KIND in by:
+            known.update({k:roots[k] for k in (TAI.KIND,TAI.INTENT,'department-work-profile')})
+        assigned = {sid for ids in known.values() for sid in ids}
         partial = dict(format=PC.FORMAT,project=project['name'],project_sha256=PC.digest(source_project),
-                       source_sha256=digest,cast=cast,bindings={'source':['src-story']},
-                       auxiliary=[k for k in by if k!='src-story'],
+                       source_sha256=digest,cast=cast,bindings=known,
+                       auxiliary=[k for k in by if k not in assigned],
                        environment_mode=PC.environment_profile(profile['character_mode'],profile['render_mode']),
                        **{k:profile[k] for k in DO.CHOICES})
         base = NM.propose(PC.canon(source_project),PC.canon(partial),PC.digest(partial),home)
