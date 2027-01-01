@@ -21,6 +21,7 @@ OWNER='chapter-scene-design-intent-owner';REVIEW='chapter-scene-design-intent-re
 TOOL=NI.TOOL
 need=PC.need
 
+def rules(mode):return RULES
 def declaration(mode,i):
     need(mode in MODES and AD.ident(i),'exact chapter design mode')
     return dict(id=i,kind=REQUEST if mode==REQUEST else DD.JOB_KIND,path=RO.scoped(i,mode+'.json'))
@@ -103,6 +104,8 @@ def dispatch(m,c,rec,s,g):
     wi=d['work_order']['id'];work=read(rec,wi);need(d['work_order']==PC.pin(rec[wi][1]),'foreign chapter work pin')
     ci=work['chapter_record']['id'];need(ci in m._upstream(wi),'foreign/guard-only chapter authority')
     refs=[i for i in ids if i!=ri];need(set(refs)<=m._upstream(ci),'foreign/guard-only original crop reference')
+    given={p['id']:p for p in m.d['source']['scope']['inputs']}
+    need(all(i in given and all(PC.pin(rec[i][1])[k]==given[i][k] for k in ('id','kind','version','fp','sha256')) for i in refs),'original crop not in exact user-authorized local source root')
     result=recipe(work,d['work_order'],d,PC.pin(a),p,[PC.pin(rec[i][1]) for i in refs])
     # Never pay twice for the same canonical source job across unrelated dispatch sets.
     for i,x in m.d['artifacts'].items():
@@ -136,3 +139,5 @@ def gate(c):
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);d=request(m,c,rec,PC.selected(a),PC.guarded(a));need(c.file.read_bytes()==W.canon(d)+b'\n' and PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec and Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'stale chapter design intent request');return row('PASS','current scope request only')
     except (MA.Refused,PC.Hold) as e:return row('NEEDS REVIEW',e)
     except Exception as e:return row('FAIL',e)
+
+REGISTRY=[dict(id='CSD-01',family='chapter-scene-design-dispatch',department='character-design',purpose='current canonical chapter source work and exact typed design tool request',applies_to=['studio'],checker=WORKER+':gate',inputs=[C.WORK,*TOOL,REQUEST],unit='artifact',tolerance='exact current source scope, typed model and current work roster',tolerance_source='current owner-authorized source and independently reviewed canonical source identity',severity='blocking',controls=[],no_control_reason='actual owner/source/reviewer and approved artwork unavailable; inert data-only fixtures are not live evidence',faults=['chapter_scene_design_dispatch:test_two_canonical_chapter_rosters','chapter_scene_design_dispatch:test_private_scope_before_source'])]

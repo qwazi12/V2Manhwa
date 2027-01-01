@@ -65,7 +65,7 @@ def source_scope(q,S,R):
             held+=['EXACT_INDEPENDENT_CURRENT_SOURCE_DESIGN_AND_ART_APPROVAL_REQUIRED','UNKNOWN_HIDDEN_GEOMETRY_OR_ART_REQUIRES_REVIEW']
             scoped[entity]=dict(subject=dict(source_entity=row['id'],canonical_entity=entity,asset_actor=DA.stable_actor(entity) if kind=='character' else None,kind=kind),registry=dict(id=e['id'],sha256=e['sha256'],version=e['version'],evidence=e['evidence'],current_registry_state_claim=e['state']),identity_coverage=coverage,source_state_facts=DJ._refs(facts),source_state_candidate=state,requirements=req,source_panels=[],scene_uses=[],holds=sorted(set(held)),design_approved=False,provider_authorized=False,reuse_authorized=False,production_ready=False)
     scenes=[];cursor=0;covered=[];all_ids={a['id'] for a in P['actions']}
-    multi=CS.compile(P,q) if len(groups)>1 else None
+    multi=CS.compile(P,q)
     for idx,g in enumerate(groups):
         lo,hi=g['i'];name=f'scene-{idx+1:03d}';need(lo==cursor and hi>lo,'canonical chapter scene chronology gap/overlap');cursor=hi
         if multi:need(multi['scenes'][idx]['id']==name and multi['scenes'][idx]['panel_ids']==g['panels'] and multi['scenes'][idx]['window']['plan_frames']==g['i'],'foreign exact canonical editorial scene')
