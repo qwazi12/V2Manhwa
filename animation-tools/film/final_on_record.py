@@ -18,7 +18,7 @@ for p in (ROOT,ROOT/'gates'):
 import rendered as R
 import timeline as TL
 from grey3d.motion3_clock import MotionClock
-RULES=VERSION='final-decoded-3'
+RULES=VERSION='final-decoded-4'
 CHECKER=('film/final_on_record.py',RULES)
 # Internal master is byte-identical RGB and PCM after decode.
 AUDIO_SR=48000;AUDIO_BLOCK=960
@@ -110,14 +110,18 @@ def pcm_identity(src,x,ns):
     if not np.array_equal(src,x):
         j=int(np.flatnonzero(np.any(src!=x,axis=1))[0]);raise Bad(f'PCM differs at sample {j}')
     return ns,len(range(0,ns,AUDIO_BLOCK))
-def audio_compare(src,movie,ns,codec):
+def audio_compare(src,movie,ns,codec,*,local_voice_proof=None):
     need(codec=='pcm_s16le','internal master must use PCM s16le')
     q=subprocess.run(['ffmpeg','-v','error','-nostdin','-threads','1','-i',str(movie),'-map','0:a:0','-f','s16le','-threads','1','-'],capture_output=True,check=True)
     need(len(q.stdout)%4==0,'malformed decoded audio stream')
     x=np.frombuffer(q.stdout,'<i2').reshape(-1,2);need(len(x)==audio_ticks(movie,ns),'decoded audio bytes differ from audio ticks')
-    return pcm_identity(src,x,ns)
+    result=pcm_identity(src,x,ns)
+    if local_voice_proof is not None:
+        import local_sound_mux as LS
+        LS.verify_protected(x,local_voice_proof,ns)
+    return result
 
-def check(movie,rate,motion,shots,request,candidate,observed,sound_plan,sound_report,mix_path,*,candidate_base,observed_base,artifact=('film','','',''),registered=False):
+def check(movie,rate,motion,shots,request,candidate,observed,sound_plan,sound_report,mix_path,*,candidate_base,observed_base,artifact=('film','','',''),registered=False,local_voice_proof=None):
     F=[];done=[]
     def f(rule,v,why,units=(),required=None,kind='measured',unit='file',**more):
         F.append(R.finding(rule,v,why,'actual decoded film against exact current registered sources',entity='film',units=units,required=required,unit=unit,kind=kind,source='independent ffmpeg decoded media; source PNG and source PCM',artifact=artifact,checker=CHECKER,at=str(rate),**more))
@@ -152,15 +156,18 @@ def check(movie,rate,motion,shots,request,candidate,observed,sound_plan,sound_re
             else:done.append(k)
         need(len(done)+len(bad)==N,'decoder did not provide all source frames')
         f('FIN-03','FAIL' if bad else 'PASS',f'{len(bad)} wrong frames; first failures {bad[:12]}; exact BGR byte identity enforced',done,range(N),unit='frames',fault_samples=bad[:32])
-        need(sound_plan['format']=='sound-plan-2' and sound_report['format']=='sound-worker-report-1','wrong sound plan or actual worker report')
+        import local_sound_mux as LS
+        islocal=sound_report.get('format')==LS.FORMATS['sound_report']
+        need(sound_plan['format']=='sound-plan-2' and (islocal or sound_report['format']=='sound-worker-report-1'),'wrong sound plan or actual worker report')
+        need((local_voice_proof is not None)==islocal,'local final decoder requires independent exact original source voice proof; no mixed mode')
         ns=int(clock.duration*AUDIO_SR);need(clock.duration*AUDIO_SR==ns,'noninteger audio horizon')
         need(sound_plan.get('sample_rate')==AUDIO_SR and Fraction(*sound_plan['seconds_exact'])==clock.duration,'sound plan and motion duration differ')
-        need(sound_report['samples_per_channel']==ns,'sound worker sample count differs')
+        need((sound_report['clock']['samples_per_channel'] if islocal else sound_report['samples_per_channel'])==ns,'sound worker sample count differs')
         wav,pcm=pcm_wav(mix_path);need(len(wav)==ns,'exact source mix duration differs')
         mr=sound_report['stems']['mix'];need(digest(raw(mix_path))==mr['sha256'] and pcm==mr['pcm_sha256'],'source mix bytes or PCM identity differs')
         need(a['codec_name']=='pcm_s16le' and int(a['sample_rate'])==AUDIO_SR and a['channels']==2,'unsupported output sound codec/rate/channels')
-        actual,blocks=audio_compare(wav,movie,ns,a['codec_name'])
-        f('FIN-04','PASS',f'{actual} decoded audio samples/channel, {blocks} exact-time 20 ms stereo comparisons; byte-identical PCM, no clipping or extra samples',range(blocks),unit='audio blocks')
+        actual,blocks=audio_compare(wav,movie,ns,a['codec_name'],**({'local_voice_proof':local_voice_proof} if islocal else {}))
+        f('FIN-04','PASS',f'{actual} decoded audio samples/channel, {blocks} exact-time 20 ms stereo comparisons; byte-identical PCM, no clipping or extra samples'+('; protected original local narrator independently exact' if islocal else ''),range(blocks),unit='audio blocks')
         need(TL.file_sha(movie)==before,'movie changed during independent decode')
         ready=registered and not bad
         f('FIN-05','NEEDS REVIEW','complete measured media for independent scoped full playback; no automatic artistic or owner approval' if ready else 'technical decode alone is not artistic approval; missing complete registered source/actual frame coverage prevents proxy review',range(N) if ready else [],range(N),kind='proxy' if ready else 'declared',unit='frames')
@@ -180,6 +187,7 @@ def gate(c):
         from studio.manifest import Manifest,record_fingerprint,dependency_refs
         from studio.policy import POLICY
         import mux_worker as MUX
+        import local_sound_mux as LS
         A=c.m.d['artifacts'];m=c.m;a=A[c.id]
         def facts(i,direct=False):
             q=A[i];p=m.file(i)
@@ -225,15 +233,16 @@ def gate(c):
         for i,(v,z) in sources.items():
             if v['kind']!='code' and z.suffix=='.json':
                 d=strict_json(raw(z))
-                if isinstance(d,dict) and d.get('format')==MUX.FORMAT:intents.append((i,d))
+                if isinstance(d,dict) and MUX.format_ok(d):intents.append((i,d))
         need(len(intents)==1,'exactly one current final-mux-intent-2 direct parent required')
         intent_id,intent=intents[0];roles=intent['roles'];need(sources[intent_id][0]['kind']=='final-mux-intent' and intent.get('master')==MUX.MASTER and set(roles)==set(ROLES)==set(MUX.ROLES),'exact current typed nine-role mux intent required')
         refs={};docs={};paths={}
         for k,fmt in ROLES.items():
             r=roles[k];i=r['id'];need(i in sources and i!=intent_id and i not in refs.values(),'foreign or duplicate mux input '+k)
-            v,p=sources[i];need(v['kind']==MUX.ROLES[k],'wrong typed registered mux source role '+k);need(set(r)=={'id','version','fingerprint','sha256'} and all(r[h]==v[z] for h,z in (('version','version'),('fingerprint','fp'),('sha256','sha256'))),'stale mux intent reference '+k)
+            v,p=sources[i];need(v['kind']==MUX.role_types(intent)[k],'wrong typed registered mux source role '+k);need(set(r)=={'id','version','fingerprint','sha256'} and all(r[h]==v[z] for h,z in (('version','version'),('fingerprint','fp'),('sha256','sha256'))),'stale mux intent reference '+k)
             refs[k]=i;paths[k]=p
             if fmt:
+                if LS.local(intent):fmt=LS.FORMATS.get(k,fmt)
                 d=strict_json(raw(p));need(d.get('format')==fmt,'wrong typed input '+k);docs[k]=d
             else:need(p.suffix.lower()=='.wav','mix role is not WAV')
         intent_parents={p['id']:p for p in sources[intent_id][0]['parents']}
@@ -250,8 +259,11 @@ def gate(c):
         need(all(request['inputs']['movement'].get(k)==roles['motion'][k] for k in ('id','version','fingerprint','sha256')),'request names other registered movement')
         cr=candidate['request']
         need(cr['request_id']==refs['render_request'] and cr['request_sha256']==roles['render_request']['sha256'] and cr['request_fp']==roles['render_request']['fingerprint'],'render candidate belongs to another request')
-        need(sp['motion']['sha256']==roles['motion']['sha256'] and sr['motion_sha256']==roles['motion']['sha256'],'sound source belongs to other movement')
-        need(sr['plan_sha256']==digest(json.dumps(sp,sort_keys=True,separators=(',',':'),allow_nan=False).encode()),'sound report belongs to other plan')
+        need(sp['motion']['sha256']==roles['motion']['sha256'],'sound source belongs to other movement')
+        if LS.local(intent):need(sr['source_lineage']['roles']=={k:roles[k] for k in ('motion','shots','sound_plan')},'local sound report exact source lineage differs')
+        else:
+            need(sr['motion_sha256']==roles['motion']['sha256'],'sound report belongs to other movement')
+            need(sr['plan_sha256']==digest(json.dumps(sp,sort_keys=True,separators=(',',':'),allow_nan=False).encode()),'sound report belongs to other plan')
         # Mux source artwork must be the registered observed candidate; current
         # observed/approved raster may itself depend on former stage artifacts.
         up=set(m._upstream(refs['rendered']));need(refs['render_candidate'] in up,'independent rendered source is not descended from exact render candidate')
@@ -260,10 +272,10 @@ def gate(c):
         rate=parse_rate(intent['rate'])
         clock=MotionClock.from_motion(docs['motion']);pcm=clock.duration*48000
         need(pcm.denominator==1,'native duration does not fit exact PCM')
-        MUX.master_binding(intent,sp,sr,docs['sound_master'],pcm.numerator,roles['mix']['sha256'])
+        MUX.master_binding(intent,sp,sr,docs['sound_master'],pcm.numerator,roles['mix']['sha256'],docs['motion'])
         MUX.live_master(m,POLICY,refs['sound_master'],refs['sound_report'])
         problems=m.problems([r['id'] for r in dependency_refs(a)],POLICY)
-        F=check(file,rate,docs['motion'],docs['shots'],request,candidate,docs['rendered'],sp,sr,paths['mix'],candidate_base=paths['render_candidate'].parent,observed_base=paths['rendered'].parent,artifact=me,registered=True)
+        F=check(file,rate,docs['motion'],docs['shots'],request,candidate,docs['rendered'],sp,sr,paths['mix'],candidate_base=paths['render_candidate'].parent,observed_base=paths['rendered'].parent,artifact=me,registered=True,**({'local_voice_proof':LS.protected_voice(m,sr)} if LS.local(intent) else {}))
         need(security()==before,'final selected/guard closure changed during independent review')
         problems=m.problems([r['id'] for r in dependency_refs(a)],POLICY)
         if problems:

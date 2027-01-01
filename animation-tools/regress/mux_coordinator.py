@@ -7,6 +7,7 @@ R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'film'),str(R/'studio'
 from film import mux_coordinator as C
 import mux_worker as MW
 from manifest import Manifest
+from studio import media_authority as MA
 import keys
 F=runpy.run_path(str(R/'regress'/'mux_worker.py'))['fixture']
 class Fixture:
@@ -97,10 +98,11 @@ class Tests(unittest.TestCase):
         with patch.object(C,'prepare') as p,patch.object(MW,'execute') as e:
             for flag in (False,None,1,'yes'):
                 with self.assertRaises(C.Refused):C.run_master(x.m,R,x.project,[],approved_media=flag)
+            with self.assertRaisesRegex(ValueError,'independently authorized current stage'):C.run_master(x.m,R,x.project,[],approved_media=True)
             p.assert_not_called();e.assert_not_called()
     def test_missing_tool_pins_and_selected_rate_mismatch(self):
         x=self.x
-        with patch.object(C.PC,'approved'):
+        with patch.object(C.PC,'approved'),patch.object(MA,'active'):
             x.registered_intent()
             I=__import__('json').loads(x.m.file('intent').read_bytes());ids={k:MW.name(x.m,i) for k,i in x.roles.items()};D=dict(intent=MW.name(x.m,'intent'),parents=ids)
             p=x.attempt('master')
@@ -114,7 +116,7 @@ class Tests(unittest.TestCase):
         self.assertFalse(list(p.iterdir()))
     def test_master_mock_missing_output_never_published(self):
         x=self.x
-        with patch.object(C.PC,'approved'):
+        with patch.object(C.PC,'approved'),patch.object(MA,'active'):
             x.registered_intent()
             I=__import__('json').loads(x.m.file('intent').read_bytes());ids={k:MW.name(x.m,i) for k,i in x.roles.items()};rows=[dict(n=0)]
             D=dict(intent=MW.name(x.m,'intent'),parents=ids,source_sha256='c'*64,pcm_sha256='d'*64,samples_per_channel=4000,guard_closure_sha256='e'*64,guard_parents=x.m.d['artifacts']['intent']['guard_parents'])

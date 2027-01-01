@@ -18,7 +18,7 @@ from finish import sound_assets as A,sound_master as SM,sound_editorial as E
 from world import state_gate as WG
 from manifest import Manifest
 import signer as SG
-RULES='local-sfx-mix-plan-1';FORMAT=RULES;KIND='local-sfx-mix-plan';REVIEW='local-sfx-review-1'
+RULES='local-sfx-mix-plan-2';FORMAT='local-sfx-mix-plan-1';KIND='local-sfx-mix-plan';REVIEW='local-sfx-review-1'
 MAX_N=48000*900
 def need(ok,why):
     if not ok:raise ValueError(why)
@@ -157,7 +157,9 @@ def gate(c):
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==KIND,'wrong mix intent kind');bid,rev=selected(m,c.id);P=derive(m,bid,rev)
         need(P==doc(m,c.id),'local mix intent changed');need(WG.snapshot(c)[1]==S,'parent changed during mix intent gate')
         F=[row('LM-01','PASS','exact current source, causal cue and two independent signed decisions')]
-        F.append(row('LM-02','NEEDS REVIEW','actual film mix/export source audibility and unresolved environmental editorial obligations still require independent completion'))
+        if m.d['artifacts'][bid]['kind']=='reviewed-sfx-binding' and P['unresolved_editorial']==[]:
+            F.append(row('LM-02','PASS','exact independently reviewed original source obligations complete; actual stems and postmix listening are separate mandatory downstream gates'))
+        else:F.append(row('LM-02','NEEDS REVIEW','legacy diagnostic or unresolved editorial obligations remain blocked; actual downstream review does not waive missing source evidence'))
         return F
     except (Exception,SystemExit) as e:return [row('LM-01','FAIL',e)]
 REGISTRY=[dict(id=i,family='local-sfx-mix',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/local_sfx_mix.py:gate',inputs=['sound-asset-bindings-1','local-sfx-review-1','sound-editorial-1'],unit='sound-cue',tolerance='exact signed source assignment and 48k sample arithmetic',tolerance_source='independent causal sound plan and documentary rights/listening',severity='blocking',controls=['local_sfx_mix:test_numeric'],faults=['local_sfx_mix:test_faults']) for i,p in [('LM-01','exact current signed local source assignment intent'),('LM-02','independent actual full film sound and unresolved editorial work remain review')]]

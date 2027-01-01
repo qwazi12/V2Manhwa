@@ -16,7 +16,7 @@ import sound_worker as SW
 from manifest import Manifest
 from rendered import finding
 from world import state_gate as WG
-RULES='local-sfx-package-1';PCM_RULES='local-sfx-pcm-1';LISTEN_RULES='local-sfx-package-listening-1';MASTER_RULES='local-sfx-master-1'
+RULES='local-sfx-package-2';PCM_RULES='local-sfx-pcm-1';LISTEN_RULES='local-sfx-package-listening-2';MASTER_RULES='local-sfx-master-2'
 REPORT='local-sfx-stem-report';PCM='local-sfx-stem-pcm';MASTER='local-sfx-master'
 COMMAND='finish/local_sfx_package.py'
 BASE='sound/local-stems/'
@@ -82,9 +82,25 @@ def existing_sources(m,P,bid):
         if i not in source:source[i]=SM.pcm(SM.read(m.file(i),a['sha256']),c['asset_duration'],mono=True)
     return source,L._voice(m,ed,P['samples_per_channel'])
 
-def report_data(P,plan_pin,evidence,byte_refs):
+def source_lineage(m,bid):
+    """Exact original native sound/visual clock and supplied narration pins.
+    Derived from the independently rederived editorial source, not a caller
+    selecting a replacement voice or another already-valid sound plan."""
+    D,ed,_=L.live_catalog(m,bid)
+    roles={}
+    for role,kind in [('motion','motion'),('shots','shot-plan'),('sound_plan','sound-plan')]:
+        hit=[i for i,r in ed['parents'].items() if r['kind']==kind];need(len(hit)==1,'missing exact local original '+role);roles[role]=pin(m,hit[0])
+    shot=L.doc(m,roles['shots']['id']);n=(shot.get('registered') or {}).get('narration')
+    voice=None
+    if ed['voice_slots']:
+        need(isinstance(n,dict) and n.get('inputs',{}).get('audio'),'exact original narration archive missing')
+        i=n['inputs']['audio'];need(n['id'] in m._upstream(roles['shots']['id']) and i in m._upstream(n['id']),'narration not in current exact shot ancestry')
+        voice=dict(set=pin(m,n['id']),audio=pin(m,i))
+    else:need(n is None,'foreign narrator in wordless local source')
+    return dict(roles=roles,source_voice=voice)
+def report_data(P,plan_pin,evidence,byte_refs,lineage):
     need(set(byte_refs)=={'effects','voice','mix'},'wrong stem byte roster')
-    return dict(format=REPORT+'-1',version=RULES,authority='EXACT_LOCAL_SOURCE_STEMS_CANDIDATE_NO_FILM_OR_RELEASE',mode='LOCAL_AUTHORIZED_SOURCE_ONLY',plan=plan_pin,clock=dict(sample_rate=RATE,channels=2,samples_per_channel=P['samples_per_channel'],rates=[24,48,60]),stems={k:dict(path=k+'.wav',sha256=byte_refs[k],pcm_sha256=evidence['pcm_sha256'][k]) for k in sorted(byte_refs)},common_mix={str(r):byte_refs['mix'] for r in (24,48,60)},evidence=evidence,unresolved_editorial=P['unresolved_editorial'],status='NEEDS REVIEW',production_eligible=False)
+    return dict(format=REPORT+'-1',version=RULES,authority='EXACT_LOCAL_SOURCE_STEMS_CANDIDATE_NO_FILM_OR_RELEASE',mode='LOCAL_AUTHORIZED_SOURCE_ONLY',plan=plan_pin,source_lineage=lineage,clock=dict(sample_rate=RATE,channels=2,samples_per_channel=P['samples_per_channel'],rates=[24,48,60]),stems={k:dict(path=k+'.wav',sha256=byte_refs[k],pcm_sha256=evidence['pcm_sha256'][k]) for k in sorted(byte_refs)},common_mix={str(r):byte_refs['mix'] for r in (24,48,60)},evidence=evidence,unresolved_editorial=P['unresolved_editorial'],status='NEEDS REVIEW',production_eligible=False)
 def plan_parent(m,i):
     parents=L.ids(m,i);got=[p for p in parents if m.d['artifacts'][p]['kind']==L.KIND]
     need(len(got)==1 and all(p in got or m.d['artifacts'][p]['kind']=='code' for p in parents),'exact direct local mix plan only')
@@ -103,7 +119,7 @@ def current_report(m,rid):
     before=SM.security_closure(m,[rid]);pid=plan_parent(m,rid);P,b,rev=exact_plan(m,pid);R=L.doc(m,rid);st=work_siblings(m,rid,R)
     complete=SM.security_closure(m,[rid,*st.values()]);sources,voice=existing_sources(m,P,b)
     hashes={k:m.d['artifacts'][i]['sha256'] for k,i in st.items()};actual={k:SM.pcm(SM.read(m.file(i),hashes[k]),P['samples_per_channel']) for k,i in st.items()}
-    E=verify_arrays(P,sources,voice,actual);expected=report_data(P,pin(m,pid),E,hashes)
+    E=verify_arrays(P,sources,voice,actual);expected=report_data(P,pin(m,pid),E,hashes,source_lineage(m,b))
     need(same(R,expected),'local report differs from independent exact source/PCM byte replay')
     need(complete==SM.security_closure(m,[rid,*st.values()]) and m.source_ok(),'local PCM/rights/authority changed during review')
     return m,P,R,st,pid
@@ -133,11 +149,14 @@ def listening_gate(c):
         return out
     except (Exception,SystemExit) as e:return [_f('LSL-01','FAIL',str(e)[:500])]
 
-def independent_listening(m,rid):
+def independent_listening(m,rid,*,replayed_rows=None):
     from gateset import witness_rows
     import signer as SG
     a=m.d['artifacts'][rid];v=m.verdict(rid,'listening',LISTEN_RULES)
-    rows=witness_rows(m,rid,a['version'],a['fp'],'listening',LISTEN_RULES)
+    rows=witness_rows(m,rid,a['version'],a['fp'],'listening',LISTEN_RULES) if replayed_rows is None else replayed_rows
+    # A separate final decoder can supply independently rederived canonical
+    # rows only after exact comparison with the actual current gate record.
+    if replayed_rows is not None:need(v is not None and same(replayed_rows,v['evidence']),'independent replay differs from current listening gate')
     need(rows and v and any(x['rule']=='LSL-01' and x['verdict']=='PASS' for x in rows) and not any(x['verdict']=='FAIL' or x['rule']=='LSL-03' for x in rows),'current complete postmix machine/listening scope missing')
     found=[x for x in rows if x['rule']=='LSL-02' and x['verdict']=='NEEDS REVIEW'];need(len(found)==1,'exact independent postmix listening finding missing')
     e=found[0];roles=json.loads((m.trust/'roles.json').read_text())
@@ -152,8 +171,10 @@ def master_data(c,m,rid):
     live,P,R,st,pid=current_report(m,rid)
     need(not R['unresolved_editorial'],'unresolved source/editorial obligations cannot be waived by listening')
     PC.approved(c,live,[rid,pid,*st.values()]);listener=independent_listening(live,rid)
+    return master_descriptor(live,rid,P,R,st,pid,listener)
+def master_descriptor(live,rid,P,R,st,pid,listener):
     refs={'report':pin(live,rid),'plan':pin(live,pid),**{k:pin(live,i) for k,i in st.items()}}
-    return dict(format=MASTER+'-1',version=MASTER_RULES,authority='EXACT_APPROVED_LOCAL_SOURCE_PCM_MASTER_INTERNAL_ONLY',mode='LOCAL_AUTHORIZED_SOURCE_ONLY',roles=refs,clock=R['clock'],pcm=R['evidence'],common_mix=R['common_mix'],listening=listener,report_sha256=live.d['artifacts'][rid]['sha256'],production_eligible=False)
+    return dict(format=MASTER+'-1',version=MASTER_RULES,authority='EXACT_APPROVED_LOCAL_SOURCE_PCM_MASTER_INTERNAL_ONLY',mode='LOCAL_AUTHORIZED_SOURCE_ONLY',roles=refs,clock=R['clock'],pcm=R['evidence'],common_mix=R['common_mix'],source_lineage=R['source_lineage'],listening=listener,report_sha256=live.d['artifacts'][rid]['sha256'],production_eligible=False)
 def master_gate(c):
     try:
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==MASTER,'wrong local master kind');G=L.doc(m,c.id)
@@ -195,7 +216,7 @@ def run_stems(m,root,project,selected,guards=(),output=None,*,declared=None,appr
     # Independent readback of actual staged bytes, not writer claims.
     actual={k:SM.pcm(SM.read(q.parent/(k+'.wav'),h),P['samples_per_channel']) for k,h in refs.items()}
     need(verify_arrays(P,S,V,actual)==E,'staged local PCM differs')
-    R=report_data(P,pin(m,pid),E,refs)
+    R=report_data(P,pin(m,pid),E,refs,source_lineage(m,b))
     with q.open('xb') as f:f.write(SM.enc(R));f.flush();os.fsync(f.fileno())
     outs=SC.assert_package(p,L0);need(R==json.loads(q.read_bytes()),'staged local report changed')
     CW.snapshot_same(m,c,rec,selected,guards);need(exact_plan(m,pid)[0]==P and m.source_ok(),'local source changes during staging')

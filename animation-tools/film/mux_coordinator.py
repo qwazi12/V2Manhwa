@@ -41,9 +41,10 @@ def direct_roles(rec,selected,stage,mode):
     for i in selected:
         a=rec[i][1];kind=a['kind']
         if kind=='code':continue
-        choices=[k for k,v in want.items() if v==kind];need(len(choices)==1 and choices[0] not in typed,'duplicate/foreign selected mux role '+kind)
+        choices=[k for k,v in want.items() if kind in (MW.kind_options(k) if k in MW.ROLES else {v})];need(len(choices)==1 and choices[0] not in typed,'duplicate/foreign selected mux role '+kind)
         typed[choices[0]]=i
     need(set(typed)==set(want) and len(set(typed.values()))==len(want) and set(stage['inputs'])==set(typed.values()),'exact selected mux role roster differs from declaration; guard-only cannot substitute')
+    MW.mode_from_kinds({r:rec[typed[r]][1]['kind'] for r in MW.LS.KINDS})
     return typed
 def code_inputs(rec,selected,guards,root):
     # The live runner registers static code closure; require the actual
@@ -140,11 +141,13 @@ def run_master(m,root,project,selected,guards=(),output=None,*,declared=None,app
     tools=tool_pins(tools);CW.snapshot_same(live,c,rec,selected,guards);CW.attempt_folder(live,p)
     q=target(p,declared);create_parent(p,q);receipt=None
     try:
+        MA.active('master')
         receipt=MW.execute(live,POLICY,iid,q,tools['ffmpeg']['path'],tools['ffmpeg']['sha256'],tools['ffprobe']['path'],tools['ffprobe']['sha256'],production_enable=True,timeout=timeout)
         need(receipt['format']=='lossless-mux-execution-2' and receipt['authority']=='LOCAL_CANDIDATE_NOT_RELEASE_OR_PLAYBACK_APPROVAL' and receipt['status']=='NEEDS REVIEW' and receipt['tools']==tools,'wrong master execution receipt or claimed production authority')
         required=receipt['registration'];want=[iid,*ids.values()]
         need(len(required['required_parents'])==len(want) and set(required['required_parents'])==set(want) and required['gate']=='final-decoded' and required['rule_version']==FIN.RULES,'execution receipt exact final registration parents/gate differ')
         inp=receipt['inputs'];need(inp['intent']==identity['intent'] and inp['parents']==identity['parents'] and inp['source_sha256']==identity['source_sha256'] and inp['pcm_sha256']==identity['pcm_sha256'] and inp['samples_per_channel']==identity['samples_per_channel'] and inp['rate']==I['rate'] and inp['size']==I['size'] and inp['frames_sha256']==MW.sha(MW.enc(rows)) and inp['guard_closure_sha256']==identity['guard_closure_sha256'] and inp['guard_parents']==identity['guard_parents'],'execution receipt exact source/PCM/clock/guard scope differs')
+        MA.active('master')
         MW._actual_ok(receipt['decode_findings'])
         assert_only(p,q);actual=MW._file_identity(q);need(receipt['output']==dict(path=str(q),**actual),'staged master bytes differ from independent receipt')
         CW.snapshot_same(live,c,rec,selected,guards);tool_pins(tools)

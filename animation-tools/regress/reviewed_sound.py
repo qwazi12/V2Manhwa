@@ -45,6 +45,14 @@ class Tests(unittest.TestCase):
                 D=Q.derive(m,sel,'request','review');self.assertFalse(D['production_eligible']);self.assertEqual(len(D['bindings']),5 if k==0 else 0);self.assertEqual(D['unresolved'],[])
                 put('successor',Q.KIND,D,[*sel,'review']);c=GS.Ctx(R,{},m.file('successor'),m=m,id='successor');self.assertEqual(Q.gate(c)[0]['verdict'],'PASS',Q.gate(c))
                 direct,ed,_=L.live_catalog(m,'successor');P=L.plan_data(direct,ed);self.assertEqual(len(P['cues']),len(D['bindings']));self.assertFalse(P['production_eligible'])
+                # Two separately signed exact assignment decisions, then
+                # real metadata gate on reviewed successor, no audio output.
+                reviews={}
+                for kind,who in [('rights','owner'),('listening','reviewer')]:
+                    Sg=people[who];r=dict(format=L.REVIEW,kind=kind,payload=L.review_payload(m,'successor',D,kind),by=Sg.principal,key_id=Sg.id,event=kind+'-'+m.d['scope_id'],time='fixture')
+                    r['sig']=Sg.sign(L.SG.canon(L.review_facts(m,'successor',D,kind,r)));i=kind+'-assignment';put(i,'data',r,['successor']);reviews[kind]=i
+                M=L.derive(m,'successor',reviews);put('mix-intent',L.KIND,M,['successor',*reviews.values()]);lc=GS.Ctx(R,{},m.file('mix-intent'),m=m,id='mix-intent')
+                self.assertEqual([f['verdict'] for f in L.gate(lc)],['PASS','PASS'],L.gate(lc));self.assertFalse(M['production_eligible'])
                 # Actual runner upstream production still blocked by missing
                 # real production authorities; do not mistake fixture gate.
                 bad=copy.deepcopy(D);bad['dispositions'].pop();put('successor',Q.KIND,bad,[*sel,'review']);self.assertEqual(Q.gate(c)[0]['verdict'],'FAIL')

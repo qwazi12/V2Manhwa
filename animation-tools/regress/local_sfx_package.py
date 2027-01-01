@@ -16,7 +16,7 @@ class Tests(unittest.TestCase):
         with patch.object(L,'numerical_mix',side_effect=AssertionError('independent checker cannot call producer')):
             E=P.verify_arrays(q,s,v,a)
         self.assertEqual(E['protected_samples'],3);self.assertEqual(E['cue_scope'][0]['asset_samples'],[1,4]);self.assertEqual(E['peak'],12)
-        refs={k:'a'*64 for k in a};r=P.report_data(q,dict(id='plan',sha256='b'*64),E,refs);self.assertEqual(r['mode'],'LOCAL_AUTHORIZED_SOURCE_ONLY');self.assertEqual(r['common_mix'],{'24':'a'*64,'48':'a'*64,'60':'a'*64});self.assertFalse(r['production_eligible'])
+        refs={k:'a'*64 for k in a};r=P.report_data(q,dict(id='plan',sha256='b'*64),E,refs,dict(roles={},source_voice=None));self.assertEqual(r['mode'],'LOCAL_AUTHORIZED_SOURCE_ONLY');self.assertEqual(r['common_mix'],{'24':'a'*64,'48':'a'*64,'60':'a'*64});self.assertFalse(r['production_eligible'])
         for k in a:self.assertEqual(P.verify_arrays(q,s,v,{k:a[k]},partial=True)['pcm_sha256'][k],E['pcm_sha256'][k])
     def test_wrong_numeric(self):
         for fault in ('phantom','changed_asset','overlap','duplicate','wrong_offset','clipping','voice','missing'):
